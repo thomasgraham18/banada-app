@@ -23,7 +23,7 @@ use std::{
     time::SystemTime,
 };
 
-use banada_core::village::{self as wire, Act, Ask, News, Once, Out, Pot, Project, Reply, Word, CHIP_LEAST, MOST_ENDS_IN};
+use banada_core::village::{self as wire, Act, Ask, Goal, GoalNews, News, Once, Out, Pot, Project, Raised, Reply, Word, CHIP_LEAST, MOST_ENDS_IN, ACTIVE_SECS, SHARES_EACH};
 use serde::{Deserialize, Serialize};
 
 use crate::accounts::People;
@@ -55,6 +55,67 @@ struct Data {
     uses: BTreeMap<String, Vec<Used>>,
     /// Oldest first.
     receipts: Vec<Receipt>,
+    /// The goal being raised.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    raising: Option<Raising>,
+    /// Those finished, first first. Never removed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    raised: Vec<Done>,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+struct Raising {
+    goal: String,
+    /// Who gave, first first. The count is for the limit and the total, and
+    /// is never served to anyone but its owner.
+    #[serde(default)]
+    who: Vec<Gave>,
+    /// When each friend was last known to have opened Banada: what the size
+    /// is counted from. Only ever added to, so that a buddy wipe or a lineup
+    /// that can't be read for a moment never shrinks a goal into being built.
+    #[serde(default)]
+    seen: BTreeMap<String, u64>,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+struct Gave {
+    key: String,
+    shares: u8,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+struct Done {
+    goal: String,
+    givers: Vec<String>,
+    at: u64,
+}
+
+impl Raising {
+    fn given(&self) -> u32 {
+        self.who.iter().map(|g| u32::from(g.shares)).sum()
+    }
+
+    /// The shares it takes: by who has opened Banada in the last two weeks.
+    fn needed(&self, now: u64) -> u32 {
+        wire::goal_size(self.seen.values().filter(|at| now.saturating_sub(**at) <= ACTIVE_SECS).count())
+    }
+
+    /// Note who is around. True if that is worth writing down: someone new,
+    /// or a day or more later than was known.
+    fn note(&mut self, active: &[(String, u64)]) -> bool {
+        let mut changed = false;
+        for (key, at) in active {
+            if self.seen.get(key).is_none_or(|had| *at >= had.saturating_add(DAY)) {
+                self.seen.insert(key.clone(), *at);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    fn of(&self, key: &str) -> u8 {
+        self.who.iter().find(|g| g.key == key).map_or(0, |g| g.shares)
+    }
 }
 
 /// One project's pot. No amounts per friend are kept.
@@ -157,6 +218,8 @@ impl Data {
             || self.uses.values().flatten().any(|u| u.to.iter().any(|k| k == key))
             || self.receipts.iter().any(|r| r.who == key)
             || self.pots.values().any(|p| p.who.iter().any(|k| k == key))
+            || self.raising.iter().any(|r| r.seen.contains_key(key) || r.who.iter().any(|g| g.key == key))
+            || self.raised.iter().any(|d| d.givers.iter().any(|k| k == key))
     }
 }
 
@@ -182,7 +245,82 @@ fn decide(data: &mut Data, ask: &Ask, sender: &Sender, now: u64) -> (Word, u32) 
     match ask.act {
         Act::Use => use_once(data, ask, sender, now),
         Act::Chip => chip(data, ask, sender, now),
+        Act::Share => share(data, ask, sender, now),
     }
+}
+
+/// One share of the goal being raised: at most `SHARES_EACH` a friend, and
+/// none once it has what it needs. Returns 1 if it counted.
+fn share(data: &mut Data, ask: &Ask, sender: &Sender, now: u64) -> (Word, u32) {
+    // A group that shrank may already have given enough.
+    finish(data, now);
+    let Some(goal) = wire::goal(&ask.thing) else { return (Word::No, 0) };
+    if data.raised.iter().any(|d| d.goal == goal.word()) {
+        return (Word::Full, 0);
+    }
+    let Some(raising) = data.raising.as_mut().filter(|r| r.goal == goal.word()) else { return (Word::No, 0) };
+    if ask.shells == 0 {
+        return (Word::No, 0);
+    }
+    if raising.of(sender.who) >= SHARES_EACH {
+        return (Word::Already, 0);
+    }
+    match raising.who.iter_mut().find(|g| g.key == sender.who) {
+        Some(gave) => gave.shares += 1,
+        None => raising.who.push(Gave { key: sender.who.to_owned(), shares: 1 }),
+    }
+    // Whoever gives is around.
+    raising.note(&[(sender.who.to_owned(), now)]);
+    data.serial += 1;
+    finish(data, now);
+    (Word::Ok, 1)
+}
+
+/// The goal being raised has what it takes: it stands, for good.
+fn finish(data: &mut Data, now: u64) -> bool {
+    if data.raising.as_ref().is_none_or(|r| r.seen.is_empty() || r.given() < r.needed(now)) {
+        return false;
+    }
+    let Some(done) = data.raising.take() else { return false };
+    data.raised.push(Done { goal: done.goal, givers: done.who.into_iter().map(|g| g.key).collect(), at: now });
+    data.serial += 1;
+    true
+}
+
+/// The goal as Banada Admin shows it.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct GoalLine {
+    /// Being raised, with the shares given, the shares it takes and who gave
+    /// (first names).
+    pub raising: Option<(Goal, u32, u32, Vec<String>)>,
+    pub raised: Vec<Goal>,
+}
+
+/// For the owner. Reads only.
+pub fn goals(dir: &Path, people: &People, now: u64) -> Result<GoalLine, Unreadable> {
+    let data = read(dir).map_err(|()| Unreadable)?;
+    let raising = data.raising.as_ref().and_then(|r| {
+        let names = r.who.iter().map(|g| first_name(&people.name(&g.key))).filter(|n| !n.is_empty()).collect();
+        Some((wire::goal(&r.goal)?, r.given(), r.needed(now), names))
+    });
+    Ok(GoalLine { raising, raised: data.raised.iter().filter_map(|d| wire::goal(&d.goal)).collect() })
+}
+
+/// The owner picks what is raised next. Not while another has shares in it,
+/// and not one that already stands: `Ok(false)`, nothing changed.
+pub fn pick_goal(dir: &Path, goal: Goal, active: &[(String, u64)]) -> io::Result<bool> {
+    let _lock = lock(dir)?;
+    let mut data = read(dir).map_err(|()| io::Error::other("village.json can't be read"))?;
+    let started = data.raising.as_ref().is_some_and(|r| r.given() > 0);
+    if started || data.raised.iter().any(|d| d.goal == goal.word()) {
+        return Ok(false);
+    }
+    let mut raising = Raising { goal: goal.word().to_owned(), who: Vec::new(), seen: BTreeMap::new() };
+    raising.note(active);
+    data.raising = Some(raising);
+    data.serial += 1;
+    write(dir, &data)?;
+    Ok(true)
 }
 
 /// Shells into a project's pot: never more than it still needs, and at least
@@ -323,6 +461,27 @@ impl Village {
         }
         data.uses.values_mut().flatten().flat_map(|u| u.to.iter_mut()).for_each(swap);
         data.receipts.iter_mut().for_each(|r| swap(&mut r.who));
+        if let Some(raising) = &mut data.raising {
+            // Given as the PC and as the account: one giver, both counts.
+            let mut merged: Vec<Gave> = Vec::new();
+            for mut gave in std::mem::take(&mut raising.who) {
+                swap(&mut gave.key);
+                match merged.iter_mut().find(|m| m.key == gave.key) {
+                    Some(m) => m.shares = m.shares.saturating_add(gave.shares),
+                    None => merged.push(gave),
+                }
+            }
+            raising.who = merged;
+            if let Some(at) = raising.seen.remove(old) {
+                let had = raising.seen.entry(new.to_owned()).or_insert(at);
+                *had = (*had).max(at);
+            }
+        }
+        for done in &mut data.raised {
+            done.givers.iter_mut().for_each(swap);
+            let mut seen = BTreeSet::new();
+            done.givers.retain(|k| seen.insert(k.clone()));
+        }
         for kitty in data.pots.values_mut() {
             kitty.who.iter_mut().for_each(swap);
             let mut seen = BTreeSet::new();
@@ -375,6 +534,23 @@ impl Village {
         Ok(Reply { word, taken, village: None })
     }
 
+    /// Note who has opened Banada (`active`: key and when), and finish the
+    /// goal if a shrunken group has already given enough. Writes only when
+    /// there is something to note or finish.
+    pub fn settle_goal(&self, active: &[(String, u64)], now: u64) {
+        let due = self.look().data.as_ref().and_then(|d| d.raising.clone()).is_some_and(|mut r| r.note(active) || (!r.seen.is_empty() && r.given() >= r.needed(now)));
+        if !due {
+            return;
+        }
+        let Ok(_lock) = lock(&self.dir) else { return };
+        let Ok(mut data) = read(&self.dir) else { return };
+        let noted = data.raising.as_mut().is_some_and(|r| r.note(active));
+        if finish(&mut data, now) || noted {
+            // Failing, it is finished by the next one who asks.
+            drop(write(&self.dir, &data));
+        }
+    }
+
     /// The village as `asker` sees it. `shown`: the friends with a card in
     /// the lineup; `people` gives their names and public keys.
     pub fn news(&self, asker: &str, shown: &BTreeSet<String>, people: &People, now: u64) -> News {
@@ -397,6 +573,14 @@ impl Village {
             }
         }
         let mine = data.uses.get(asker).map(Vec::as_slice).unwrap_or_default();
+        news.goal = data.raising.as_ref().map(|r| GoalNews {
+            goal: r.goal.clone(),
+            given: r.given(),
+            needed: r.needed(now),
+            names: r.who.iter().filter(|g| shown.contains(&g.key)).map(|g| first_name(&people.name(&g.key))).filter(|n| !n.is_empty()).collect(),
+            mine: r.of(asker),
+        });
+        news.raised = data.raised.iter().map(|d| Raised { goal: d.goal.clone(), mine: d.givers.iter().any(|k| k == asker) }).collect();
         news.left = Once::ALL.iter().map(|o| (o.word().to_owned(), left(mine, *o, now))).collect();
         news
     }
@@ -846,5 +1030,71 @@ mod tests {
         let news = village.news(JO, &[SAM.to_owned()].into(), &people, NOW);
         assert_eq!((news.built.as_slice(), news.pots["bell"].put, news.pots["bell"].names.clone()), ([Project::Bell].as_slice(), 3000, vec!["Sam".to_owned()]));
         assert_eq!(news.pots["walrus"].put, 10);
+    }
+
+    fn give(n: u32, goal: Goal) -> Ask {
+        Ask { id: id(n), act: Act::Share, thing: goal.word().into(), shells: 500u32.into(), ends_in: 0, void: false }
+    }
+
+    fn around(n: u32) -> Vec<(String, u64)> {
+        (0..n).map(|i| (format!("friend{i}"), NOW)).collect()
+    }
+
+    #[test]
+    fn a_share_counts_once_and_ten_each() {
+        let (dir, village) = village("shares");
+        let jo = Sender { who: JO, pc: JO, ..sam() };
+        assert_eq!(got(&village, &give(1, Goal::Harbour), &sam(), NOW), (Word::No, 0), "none picked");
+        assert!(pick_goal(&dir.0, Goal::Lighthouse, &around(20)).unwrap());
+        assert_eq!(got(&village, &give(2, Goal::Harbour), &sam(), NOW), (Word::No, 0), "not that one");
+        for n in 10..20 {
+            assert_eq!(got(&village, &give(n, Goal::Lighthouse), &sam(), NOW), (Word::Ok, 1));
+        }
+        assert_eq!(got(&village, &give(20, Goal::Lighthouse), &sam(), NOW), (Word::Already, 0));
+        // The same id again, and its void, are told the same and add nothing.
+        assert_eq!(got(&village, &give(10, Goal::Lighthouse), &sam(), NOW), (Word::Ok, 1));
+        assert_eq!(got(&village, &Ask { void: true, ..give(10, Goal::Lighthouse) }, &sam(), NOW), (Word::Ok, 1));
+        assert_eq!(got(&village, &give(30, Goal::Lighthouse), &jo, NOW), (Word::Ok, 1));
+        let seen = news(&village, JO, NOW).goal.unwrap();
+        // Twenty around, and Sam and Jo who gave.
+        assert_eq!((seen.given, seen.needed, seen.mine), (11, 110, 1));
+        // Started: it can't be swapped away.
+        assert!(!pick_goal(&dir.0, Goal::Harbour, &[]).unwrap());
+    }
+
+    #[test]
+    fn a_full_goal_stands_and_takes_no_more() {
+        let (dir, village) = village("full-goal");
+        assert!(pick_goal(&dir.0, Goal::Lighthouse, &[(SAM.to_owned(), NOW), (JO.to_owned(), NOW)]).unwrap());
+        for n in 1..=10 {
+            assert_eq!(got(&village, &give(n, Goal::Lighthouse), &sam(), NOW), (Word::Ok, 1));
+        }
+        let jo = Sender { who: JO, pc: JO, ..sam() };
+        assert_eq!(got(&village, &give(11, Goal::Lighthouse), &jo, NOW), (Word::Full, 0));
+        let mine = |who| news(&village, who, NOW).raised;
+        assert_eq!(mine(SAM), [Raised { goal: "lighthouse".into(), mine: true }]);
+        assert_eq!(mine(JO), [Raised { goal: "lighthouse".into(), mine: false }]);
+        assert!(news(&village, SAM, NOW).goal.is_none());
+        assert!(!pick_goal(&dir.0, Goal::Lighthouse, &[]).unwrap(), "it stands already");
+        assert!(pick_goal(&dir.0, Goal::Harbour, &[]).unwrap());
+    }
+
+    #[test]
+    fn only_a_real_absence_shrinks_a_goal() {
+        let (dir, village) = village("shrink");
+        assert!(pick_goal(&dir.0, Goal::LongTable, &around(3)).unwrap());
+        for n in 1..=6 {
+            assert_eq!(got(&village, &give(n, Goal::LongTable), &sam(), NOW).0, Word::Ok);
+        }
+        // A buddy wipe or an unreadable lineup: nobody is reported.
+        village.settle_goal(&[], NOW);
+        assert_eq!(news(&village, SAM, NOW).goal.unwrap().needed, 20);
+        // Two weeks on, only Sam has been back.
+        let later = NOW + ACTIVE_SECS + 1;
+        village.settle_goal(&[(SAM.to_owned(), later)], later);
+        assert_eq!(news(&village, SAM, later).raised.len(), 1);
+        // Signing in keeps the keepsake.
+        village.rename(SAM, "1000001");
+        assert!(news(&village, "1000001", later).raised[0].mine);
     }
 }

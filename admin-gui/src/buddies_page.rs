@@ -14,12 +14,12 @@ use banada_admin::{
     accounts::People,
     buddies::{self, Row},
     usage,
-    village::{self, PotLine, Unreadable},
+    village::{self, GoalLine, PotLine, Unreadable},
 };
 use banada_core::{
     buddy::{Gift, Purse, Wipe},
     pc_card::{PcCard, Storage},
-    village::Decor,
+    village::{Decor, Goal, ACTIVE_SECS},
 };
 use banada_ui::{
     self as kit,
@@ -45,6 +45,8 @@ pub struct BuddiesUi {
     rows: Option<Vec<(Row, String)>>,
     /// The village's pots, read with them.
     pots: Option<Result<Vec<PotLine>, Unreadable>>,
+    /// The goal being raised.
+    goal: Option<Result<GoalLine, Unreadable>>,
     /// Species claimed by signed-in friends, and how many there are.
     claimed: (usize, usize),
     /// The friend picked in the list: the one shown big.
@@ -202,6 +204,20 @@ fn pots(app: &App) -> Option<Result<Vec<PotLine>, Unreadable>> {
     Some(village::board(&dir, &people))
 }
 
+fn goal(app: &App) -> Option<Result<GoalLine, Unreadable>> {
+    let dir = usage::dir_for_site(&app.ws.as_ref()?.site());
+    let people = People::load(&dir, Access::read(&dir).unwrap_or_default());
+    Some(village::goals(&dir, &people, now()))
+}
+
+/// Who has opened Banada lately, for the size of a newly picked goal.
+fn active(dir: &std::path::Path) -> Vec<(String, u64)> {
+    let people = People::load(dir, Access::read(dir).unwrap_or_default());
+    let since = now().saturating_sub(ACTIVE_SECS);
+    let rows = buddies::rows(dir).into_iter().filter(|r| r.card.is_some() && r.last >= since && people.is_friend(&r.key));
+    rows.map(|r| (r.key, r.last)).collect()
+}
+
 fn claimed(app: &App) -> (usize, usize) {
     let Some(ws) = &app.ws else { return (0, 0) };
     let dir = usage::dir_for_site(&ws.site());
@@ -215,6 +231,8 @@ enum Action {
     Cancel(String, String),
     /// `true`: the igloos too.
     Wipe(bool),
+    /// What the group raises next.
+    Raise(Goal),
 }
 
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
@@ -224,6 +242,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         app.buddies_ui.rows = Some(rows);
         app.buddies_ui.claimed = claimed(app);
         app.buddies_ui.pots = pots(app);
+        app.buddies_ui.goal = goal(app);
     }
     let mut refresh = false;
     let mut action: Option<Action> = None;
@@ -259,6 +278,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let play = &mut ui_state.play;
     let claimed = ui_state.claimed;
     let pots = ui_state.pots.as_ref();
+    let goal = ui_state.goal.as_ref();
 
     layout::page(ui, "buddies", |ui| {
         refresh = layout::header(ui, "Buddies", "Everyone's buddy and igloo, and what you give them.", |ui| {
@@ -301,6 +321,12 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                         }
                     }
                 });
+                if let Some(line) = goal {
+                    ui.add_space(neon::section_gap());
+                    if let Some(pick) = village_card::draw_goal(ui, line) {
+                        action = Some(Action::Raise(pick));
+                    }
+                }
                 if let Some(pots) = pots {
                     ui.add_space(neon::section_gap());
                     village_card::draw(ui, pots);
@@ -383,6 +409,14 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             state.said = Some(match buddies::wipe(&dir, everything, now) {
                 Ok(_) => (true, "Buddies wiped. Each friend hatches again the next time their Banada is open.".to_owned()),
                 Err(e) => (false, format!("Couldn't wipe the buddies: {e}")),
+            });
+            refresh = true;
+        }
+        Some(Action::Raise(pick)) => {
+            state.said = Some(match village::pick_goal(&dir, pick, &active(&dir)) {
+                Ok(true) => (true, format!("{} is being raised. Friends see it within a minute.", pick.label())),
+                Ok(false) => (false, "Shares are already in the one being raised, or that one stands already.".to_owned()),
+                Err(e) => (false, format!("Couldn't pick it: {e}")),
             });
             refresh = true;
         }

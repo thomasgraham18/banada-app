@@ -135,6 +135,8 @@ pub enum Nav {
     Rulings,
     /// "Level up" on the buddy's page: buy the next level.
     LevelUp,
+    /// Home's goal line: the village page, where a share is given.
+    GiveShare,
 }
 
 pub struct App {
@@ -1740,7 +1742,7 @@ impl eframe::App for App {
             Page::Home => {
                 let playing = buddy::village_row::anybody_playing(media, friends.others());
                 let burst = games.village.burst(cx.settings.get().may_disturb() && !friends.others().is_empty());
-                nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), &games.stall.shelf(), friends, self.media.song(), self.jam.link().is_some(), account, parcel, playing, burst).or(nav);
+                nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), &games.stall.shelf(), friends, self.media.song(), self.jam.link().is_some(), account, parcel, playing, burst, games.room.new_at_the_table()).or(nav);
             }
             Page::Activity => {
                 let repaint = ctx.clone();
@@ -1844,6 +1846,10 @@ impl eframe::App for App {
             Some(Nav::CheckContent) => {
                 let repaint = ctx.clone();
                 self.content.check_now(move || repaint.request_repaint());
+            }
+            Some(Nav::GiveShare) => {
+                self.games.show_village();
+                self.go(Page::SnowMarket);
             }
             Some(Nav::Rulings) => {
                 self.games.room.side.open_rulings();

@@ -1123,6 +1123,13 @@ impl Lineup {
         shown(&self.locked(), people).map(|(id, _)| id.clone()).collect()
     }
 
+    /// Who of those has written something since `since` (their app writes at
+    /// least on each new day it is opened).
+    pub fn active_keys(&self, people: &People, since: u64) -> Vec<(String, u64)> {
+        let state = self.locked();
+        shown(&state, people).filter_map(|(id, _)| state.kept.get(id).filter(|k| k.last >= since).map(|k| (id.clone(), k.last))).collect()
+    }
+
     /// Who of those is here right now (and not appearing offline).
     pub fn here_keys(&self, people: &People, now: u64) -> Vec<String> {
         let state = self.locked();

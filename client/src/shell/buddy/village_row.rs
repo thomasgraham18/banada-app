@@ -9,7 +9,7 @@ use std::{f32::consts::TAU, time::Instant};
 
 use banada_core::{
     buddy::Friend,
-    village::{Decor, Once, Place, Project},
+    village::{Decor, Goal, Once, Place, Project},
 };
 use banada_ui::{
     self as kit,
@@ -343,6 +343,29 @@ pub fn project_height(project: Project, size: f32) -> f32 {
     (84.0 - village_art::extent(Piece::Project(project)).top()) * project_k(project, size) + 6.0
 }
 
+/// The room a raised goal takes in a row, and how high it stands: in units
+/// of its 96 box, which `size` points are one of.
+pub fn goal_width(goal: Goal, size: f32) -> f32 {
+    size * match goal {
+        Goal::Lighthouse => 62.0,
+        Goal::LongTable => 94.0,
+        Goal::Harbour => 94.0,
+    }
+}
+
+pub fn goal_height(goal: Goal, size: f32) -> f32 {
+    6.0 + size * match goal {
+        Goal::Lighthouse => 84.0,
+        Goal::LongTable => 46.0,
+        Goal::Harbour => 62.0,
+    }
+}
+
+/// A goal the group raised, standing on `foot` (the middle of its place).
+pub fn paint_goal(painter: &Painter, goal: Goal, foot: Pos2, size: f32) {
+    village_art::paint_at(painter, Piece::Goal(goal), foot, size, Color32::TRANSPARENT, Pose::default());
+}
+
 /// The bell's angle, this long after a friend came in.
 fn swing(since: f32) -> f32 {
     if since < SWING { 0.35 * (since * TAU * 1.25).sin() * (1.0 - since / SWING) } else { 0.0 }
@@ -444,6 +467,11 @@ pub fn preview(painter: &Painter, rect: Rect, what: Piece, d: &Dressed, finishes
             let save = VillageSave { built: vec![project], ..Default::default() };
             let scene = Scene { save: &save, finishes, playing: true, came: None, site: &Site::Unknown, burst: None };
             paint_project(painter, project, pos2(middle - 40.0, ground), size, &[glow], &scene, None);
+            buddy(rect.right() - 48.0, 68.0);
+        }
+        Piece::Goal(goal) => {
+            line();
+            paint_goal(painter, goal, pos2(middle - 40.0, ground), 1.3);
             buddy(rect.right() - 48.0, 68.0);
         }
         _ => {

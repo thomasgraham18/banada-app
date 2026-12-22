@@ -44,6 +44,8 @@ pub fn show(
     playing: bool,
     // A firework going off over the village.
     burst: Option<Burst>,
+    // Games newly opened in the game room.
+    new_games: Option<String>,
 ) -> Option<Nav> {
     let mut nav = None;
     let has_buddy = buddy::has_buddy(cx.settings.get());
@@ -85,6 +87,11 @@ pub fn show(
             if buddy.welcome && welcome_card(ui, &cx.settings.get().buddy.name, cx) {
                 buddy.welcome = false;
             }
+            if let Some(words) = new_games.as_deref().filter(|_| has_buddy && !buddy.welcome) {
+                if new_line(ui, words) {
+                    nav = Some(Nav::Go(Page::GameNight));
+                }
+            }
             // One thing at a time: the summary first.
             if let Some(ruling) = buddy.talk.home.as_ref().filter(|_| has_buddy && !buddy.welcome) {
                 if crate::shell::games::room::talk::home_line(ui, ruling) {
@@ -103,6 +110,14 @@ pub fn show(
                 let moves = buddy.moves();
                 if let Some((key, treat)) = lineup::show(ui, you.as_ref(), friends.others(), &village, moves, now, &outing, short, (friends.crown(), friends.tusk(), friends.night_crown()), &buddy.talk) {
                     nav = Some(Nav::SendVisit(key, treat));
+                }
+                ui.add_space(if short { 0.0 } else { space::S });
+            }
+            // What the group is raising, under the village.
+            if let Some((goal, news)) = friends.site().goal().filter(|_| has_buddy) {
+                let can_go = buddy::Opened::of(&cx.settings.get().buddy).has(Page::SnowMarket);
+                if crate::shell::buddy::goal_bar::show(ui, goal, news, can_go) {
+                    nav = Some(Nav::GiveShare);
                 }
                 ui.add_space(if short { 0.0 } else { space::S });
             }
@@ -169,6 +184,21 @@ pub fn show(
         });
     });
     nav
+}
+
+/// A game the owner has just opened. True: go and see.
+fn new_line(ui: &mut egui::Ui, words: &str) -> bool {
+    let frame = kit::card_frame().inner_margin(egui::Margin::symmetric(space::M as i8, space::S as i8));
+    let card = frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        kit::mono_label(ui, "New at the table", 10.0, kit::pal::amber(), 0.18);
+        ui.add(egui::Label::new(RichText::new(words).font(text(14.0)).color(kit::pal::text())).selectable(false).wrap());
+    });
+    let response = card.response.interact(egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("New at the table: {words}")));
+    let clicked = response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Open the game room").clicked();
+    ui.add_space(space::M);
+    clicked
 }
 
 /// What waited, in one place, for someone back after a long while. True: put
