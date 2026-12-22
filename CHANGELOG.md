@@ -7,9 +7,13 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+<!-- release: big -->
 ### Added
 - **The Walrus's Cut:** a property game round the frozen lake for 2 to 6, under Game Night. Claim spots, build igloos and
   lodges, and shout HEY! when Mr. Walrus counts you short. Play it against buddies or with friends, for fun or for shells.
+- **Your buddy in 3D:** every buddy is a real character now, with its own shape at every age and moves of its own.
+  It breathes, sleeps, waves, shivers and does the one thing only its kind does. Hats, scarves and crowns are 3D too,
+  and Mr. Walrus has a face for every hand. The chess pieces are the buddies as well. Your buddy looks the same on the desktop, in the tray and on your postcard.
 - **The small games talk back:** buddy chatter and tells at every table, **Play again**, and Mr. Walrus rules on the worst moments.
 - **Kings of the Ice:** chess with your buddy as your king, on the Game Night page. Play a friend, or play against the
   buddies any time (go easy, their own game, try hard, or take on Mr. Walrus). Click a piece or drag it, watch each

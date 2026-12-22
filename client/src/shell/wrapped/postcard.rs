@@ -4,10 +4,9 @@
 //! repairs and PC checks.
 
 use banada_core::buddy::Stage;
-use banada_ui as kit;
 use banada_ui::{
     buddy::{self as art, Dressed},
-    sprite,
+    buddy3d, sprite,
 };
 
 use super::{count, metres, time_played};
@@ -171,15 +170,6 @@ fn friend_lines(friends: &[String], room: f32) -> Vec<String> {
     lines
 }
 
-/// The card is a night scene in every theme, so the buddy on it wears Igloo's
-/// colours, not the running theme's.
-fn night_colours(mut drawing: String) -> String {
-    for (now, night) in [(kit::pal::cyan(), CYAN), (kit::pal::mint(), MINT), (kit::pal::amber(), AMBER), (kit::pal::violet(), VIOLET), (kit::pal::warm_white(), WARM), (kit::pal::coral(), CORAL)] {
-        drawing = drawing.replace(&sprite::hex(now), night);
-    }
-    drawing
-}
-
 /// The whole picture as SVG. The same input gives the same text.
 pub fn svg(data: &Data, lines: Lines) -> String {
     let [w, h] = VIEW;
@@ -189,10 +179,6 @@ pub fn svg(data: &Data, lines: Lines) -> String {
             r#"<filter id="{id}" filterUnits="userSpaceOnUse" x="0" y="0" width="{w}" height="{h}" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="0" stdDeviation="3.5" flood-color="{color}" flood-opacity="0.8"/></filter>"#
         ));
     }
-    let pal = night_colours(sprite::hex(art::glow_color(data.dressed.buddy.glow)));
-    out.push_str(&format!(
-        r#"<filter id="pal" filterUnits="userSpaceOnUse" x="0" y="0" width="{w}" height="{h}" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="0" stdDeviation="3.5" flood-color="{pal}" flood-opacity="0.8"/></filter>"#
-    ));
     out.push_str(&format!(
         r#"</defs><rect width="{w}" height="{h}" fill="{GROUND}"/><rect x="10" y="10" width="620" height="380" fill="none" stroke="{CYAN}" stroke-opacity="0.6" filter="url(#cyan)"/>"#
     ));
@@ -201,12 +187,6 @@ pub fn svg(data: &Data, lines: Lines) -> String {
     Text { at: (608.0, 46.0), family: MONO, size: 12.0, color: AMBER, spacing: 3.0, anchor: "end", ..t() }.draw(&mut out, "WRAPPED \u{b7} 2026");
 
     let d = data.dressed;
-    let size = 140.0 * (0.4 + 0.6 * d.relative_size().min(1.0));
-    let y = 76.0 + (140.0 - size);
-    out.push_str(&format!(
-        r#"<g filter="url(#pal)">{}</g>"#,
-        night_colours(art::svg(&d, 36.0 + (140.0 - size) / 2.0, y, size))
-    ));
     let left = 200.0;
     let room = 608.0 - left;
     let who = match data.player.as_deref().filter(|_| lines.name) {
@@ -282,7 +262,25 @@ pub fn svg(data: &Data, lines: Lines) -> String {
 
 /// The picture's pixels (RGBA, all opaque), `SIZE` of them.
 pub fn render(data: &Data, lines: Lines) -> Option<Vec<u8>> {
-    sprite::render([0.0, 0.0, VIEW[0], VIEW[1]], &svg(data, lines), SIZE)
+    let mut picture = sprite::render([0.0, 0.0, VIEW[0], VIEW[1]], &svg(data, lines), SIZE)?;
+    // The buddy goes on top: it stands on 76 + 121, in the middle of the 140 left of the words.
+    let k = SIZE[0] as f32 / VIEW[0];
+    let size = 140.0 * (0.4 + 0.6 * data.dressed.relative_size().min(1.0)) * k;
+    let side = buddy3d::side(&data.dressed, size);
+    let (buddy, size) = buddy3d::picture(&data.dressed, side, false, None)?;
+    let under = (side as f32 - size) / 2.0 + art::feet(size);
+    let (x0, y0) = ((106.0 * k - side as f32 / 2.0).round() as i32, (197.0 * k + under).round() as i32 - side as i32);
+    for (i, over) in buddy.as_chunks::<4>().0.iter().enumerate() {
+        let (x, y) = (x0 + (i as u32 % side) as i32, y0 + (i as u32 / side) as i32);
+        if over[3] == 0 || x < 0 || y < 0 || x >= SIZE[0] as i32 || y >= SIZE[1] as i32 {
+            continue;
+        }
+        let at = (y as usize * SIZE[0] as usize + x as usize) * 4;
+        for (to, from) in picture[at..at + 4].iter_mut().zip(over) {
+            *to = from.saturating_add((u16::from(*to) * u16::from(255 - over[3]) / 255) as u8);
+        }
+    }
+    Some(picture)
 }
 
 /// Those pixels as a PNG.

@@ -755,8 +755,11 @@ fn status_badge(ui: &mut egui::Ui, state: Option<&State>) {
 
 /// The overview: running it on one side, how it is set up on the other,
 /// one under the other where there isn't room for both.
+const TWO_COLUMNS: f32 = 940.0;
+
 fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Option<Do> {
-    if ui.available_width() < kit::BOARD_TWO {
+    // Its two columns need more than a board's: the Java and restart rows are wide.
+    if ui.available_width() < TWO_COLUMNS {
         let run = overview_run(ui, page, s);
         return overview_setup(ui, page, s).or(run);
     }

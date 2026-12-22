@@ -3,7 +3,7 @@
 //! pieces. All original; line colours are the tokens'.
 
 use banada_core::buddy::{Glow, Moment};
-use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Stroke, Vec2};
+use eframe::egui::{pos2, vec2, Color32, Id, Painter, Pos2, Rect, Stroke, Vec2};
 
 use crate::{
     buddy::{feet, paint_buddy, Dressed, BEAR_CX, BEAR_GROUND, BEAR_R},
@@ -145,12 +145,6 @@ fn worn(item: Item) -> Option<Drawing> {
         ),
         _ => return None,
     })
-}
-
-/// Something worn, for the buddy's own drawing: its colour and its lines
-/// (44 x 44, no group around them).
-pub(crate) fn wear_lines(item: Item) -> Option<(Color32, String)> {
-    worn(item).map(|d| (d.color, d.svg))
 }
 
 /// The things that stand by the igloo, in Home's 640 x 250 scene units.
@@ -541,7 +535,7 @@ pub fn paint_moment(painter: &Painter, rect: Rect, moment: Moment, d: &Dressed) 
         let statue = Dressed { hat: None, wear: None, ..*d };
         let k = rect.height() / 44.0;
         let size = 34.0 * k;
-        let foot = pos2(rect.center().x, rect.top() + 34.0 * k + feet(&statue, size));
+        let foot = pos2(rect.center().x, rect.top() + 34.0 * k + feet(size));
         // Ice: seen through, but less so where ink on snow is faint already.
         let alpha = if crate::look().light { 0.8 } else { 0.55 };
         paint_buddy(painter, &statue, foot, size, Pose { alpha, ..Pose::default() });
@@ -564,64 +558,10 @@ pub enum Walrus {
     Thinking,
 }
 
-const WALRUS: Vec2 = Vec2::new(240.0, 190.0);
-
-fn walrus_eyes(face: Walrus) -> (&'static str, &'static str) {
-    match face {
-        Walrus::Calm => ("walrus-calm", r##"<path d="M88 66 Q94 61 100 66 M140 66 Q146 61 152 66" fill="none"/><circle cx="94" cy="71" r="2.8" fill="#b49cff" stroke="none"/><circle cx="146" cy="71" r="2.8" fill="#b49cff" stroke="none"/>"##),
-        Walrus::Pleased => ("walrus-pleased", r##"<path d="M86 73 Q94 64 102 73 M138 73 Q146 64 154 73" fill="none"/>"##),
-        Walrus::Winking => ("walrus-winking", r##"<path d="M86 71 Q94 78 102 71 M138 58 Q147 51 156 59" fill="none"/><circle cx="147" cy="70" r="3.4" fill="#b49cff" stroke="none"/>"##),
-        Walrus::Surprised => ("walrus-surprised", r##"<path d="M84 57 Q93 49 102 56 M138 56 Q147 49 156 57" fill="none"/><circle cx="94" cy="70" r="5.5"/><circle cx="146" cy="70" r="5.5"/><circle cx="94" cy="70" r="2.3" fill="#b49cff" stroke="none"/><circle cx="146" cy="70" r="2.3" fill="#b49cff" stroke="none"/>"##),
-        Walrus::Thinking => ("walrus-thinking", r##"<path d="M86 65 H101 M138 59 Q146 54 154 60" fill="none"/><circle cx="96" cy="71" r="2.8" fill="#b49cff" stroke="none"/><circle cx="148" cy="70" r="2.8" fill="#b49cff" stroke="none"/>"##),
-    }
-}
-
-/// The head: its rolls, eyes, tusks, whisker pads, nose and whiskers, the
-/// whiskers `thin` wide. `tie` goes behind the tusks.
-fn walrus_head(eyes: &str, tie: &str, thin: f32) -> String {
-    let whiskers: String = [(-1.0f32, 98.0f32), (1.0, 142.0)]
-        .iter()
-        .map(|(side, x)| {
-            let bristles: String = [(-7.0f32, 34.0f32), (1.0, 38.0), (9.0, 34.0)]
-                .iter()
-                .map(|(dy, len)| {
-                    let (x, y) = (x + side * 19.0, 102.0 + dy);
-                    format!(r##"<path d="M{x} {y} q{} {} {} {}" fill="none" stroke-width="{thin}"/>"##, side * len * 0.5, dy * 0.2 - 2.0, side * len, dy * 0.8 + 5.0)
-                })
-                .collect();
-            let dots: String = [(-9.0, -4.0), (0.0, -7.0), (-3.0, 4.0), (7.0, 1.0)]
-                .iter()
-                .map(|(dx, dy)| format!(r##"<circle cx="{}" cy="{}" r="1.4" fill="{VI}" stroke="none"/>"##, x + dx * side, 103.0 + dy))
-                .collect();
-            bristles + &dots
-        })
-        .collect();
-    format!(
-        r##"<path d="M66 86 Q56 24 120 20 Q184 24 174 86 Q184 118 160 130 Q120 142 80 130 Q56 118 66 86 Z"/><path d="M104 40 Q120 34 136 40 M110 48 Q120 44 130 48" fill="none" stroke-width="1.5" opacity=".7"/>{eyes}{tie}<path d="M96 114 Q93 146 103 166 Q111 146 111 116 Z" stroke="{WW}"/><path d="M144 114 Q147 146 137 166 Q129 146 129 116 Z" stroke="{WW}"/><ellipse cx="98" cy="102" rx="24" ry="19"/><ellipse cx="142" cy="102" rx="24" ry="19"/><path d="M108 82 Q120 76 132 82 Q130 93 120 94 Q110 93 108 82 Z"/>{whiskers}"##
-    )
-}
-
-fn walrus(face: Walrus) -> Drawing {
-    let (key, eyes) = walrus_eyes(face);
-    let tie = format!(r##"<path d="M120 154 L104 145 V164 Z M120 154 L136 145 V164 Z" stroke="{AM}"/><circle cx="120" cy="154" r="3.5" stroke="{AM}"/>"##);
-    let head = walrus_head(eyes, &tie, 1.4);
-    // Shoulders and waistcoat; the head and its bow tie; two flippers on the table.
-    let svg = format!(
-        r##"<path d="M22 188 Q20 120 66 104 H174 Q220 120 218 188 Z"/><path d="M92 132 L76 188 M148 132 L164 188" fill="none" stroke-width="1.5" opacity=".6"/>{head}<path d="M8 188 Q10 164 40 162 Q66 164 70 188 M26 188 V178 M40 188 V176 M54 188 V178"/><path d="M232 188 Q230 164 200 162 Q174 164 170 188 M214 188 V178 M200 188 V176 M186 188 V178"/>"##
-    );
-    Drawing { line: 2.4, ..Drawing::new(key, WALRUS, crate::pal::violet(), svg) }
-}
-
-/// Its head alone, with thicker lines, for a small picture.
-fn walrus_face() -> Drawing {
-    let (_, eyes) = walrus_eyes(Walrus::Calm);
-    let svg = format!(r##"<g transform="translate(-38 -16)">{}</g>"##, walrus_head(eyes, "", 3.0));
-    Drawing { line: 4.5, ..Drawing::new("walrus-face", vec2(164.0, 156.0), crate::pal::violet(), svg) }
-}
-
 /// Mr. Walrus's face, as large as fits in `rect`.
 pub fn paint_walrus_face(painter: &Painter, rect: Rect, pose: Pose) {
-    walrus_face().paint(painter, rect, 5.0, pose);
+    let side = rect.width().min(rect.height());
+    crate::buddy3d::paint_villager_head(painter, crate::model_files::Villager::Walrus, Rect::from_center_size(rect.center(), Vec2::splat(side)), pose);
 }
 
 /// The Lucky Tusk: one walrus tusk in line style, `height` tall, its point
@@ -635,18 +575,38 @@ pub fn paint_tusk(painter: &Painter, foot: Pos2, height: f32) {
     painter.line_segment([at(0.06, 0.2), at(0.50, 0.2)], Stroke::new(line, crate::pal::amber()));
 }
 
-/// The Old Walrus's drawing for a picture made elsewhere (a chess king): its
-/// shapes, and the box they are drawn in (width, height). Lines and fills are
-/// the caller's to choose, where a shape doesn't name its own.
-pub(crate) fn walrus_shapes(face: Walrus) -> (String, Vec2) {
-    let drawing = walrus(face);
-    (drawing.svg, drawing.size)
-}
-
-/// Mr. Walrus behind its table, whose edge is `foot`'s height.
+/// Mr. Walrus behind its table, whose edge is `foot`'s height: what is under
+/// the edge is hidden. It moves when `pose.play` says how late it is.
 pub fn paint_walrus(painter: &Painter, foot: Pos2, width: f32, face: Walrus, pose: Pose) {
-    let size = WALRUS * (width / WALRUS.x);
-    walrus(face).paint(painter, Rect::from_min_size(foot - vec2(size.x / 2.0, size.y), size), 7.0, pose);
+    // Without movement: the moment of the move that shows the face best.
+    let (clip, still) = match face {
+        Walrus::Calm => ("idle", 0.0),
+        Walrus::Pleased => ("pleased", 0.7),
+        Walrus::Surprised => ("surprised", 0.4),
+        Walrus::Winking => ("wink", 0.5),
+        Walrus::Thinking => ("think", 1.2),
+    };
+    let (clip, t) = match pose.play {
+        None => (clip, still),
+        // Each face from its start when it comes up, then now and then again.
+        Some((_, now)) => {
+            let since = painter.ctx().data_mut(|d| {
+                let held = d.get_temp_mut_or(Id::unique("walrus-face"), (face, now));
+                if held.0 != face || now < held.1 {
+                    *held = (face, now);
+                }
+                now - held.1
+            });
+            let round = since % 6.0;
+            match face {
+                Walrus::Calm | Walrus::Thinking => (clip, since),
+                _ if round < 1.5 => (clip, round),
+                _ => ("idle", now),
+            }
+        }
+    };
+    let painter = painter.with_clip_rect(painter.clip_rect().with_max_y(foot.y));
+    crate::buddy3d::paint_villager(&painter, crate::model_files::Villager::Walrus, clip, t, foot, width * 0.045, 4.5, pose);
 }
 
 // ----------------------------------------------------------------- Cards ---
@@ -768,24 +728,8 @@ pub(crate) mod tests {
         all.extend(Item::ALL.iter().filter_map(|i| lights(*i)));
         all.extend([campfire(true), kite_flying()]);
         all.extend([card_back(false), card_back(true)]);
-        all.extend([Walrus::Calm, Walrus::Pleased, Walrus::Winking, Walrus::Surprised, Walrus::Thinking].map(walrus));
         all.extend((0..4).map(suit));
-        all.push(walrus_face());
         all
-    }
-
-    /// Side by side from (520, 10), for `buddy::tests::art_sheet`.
-    pub(crate) fn sheet() -> String {
-        let (mut x, mut y, mut out) = (520.0, 10.0, String::new());
-        for d in all() {
-            let k = if d.size.x < 100.0 { 1.7 } else { 1.0 };
-            if x + d.size.x * k > 1290.0 {
-                (x, y) = (520.0, y + 165.0);
-            }
-            out.push_str(&format!(r#"<g transform="translate({x} {y}) scale({k})">{}</g>"#, d.lines()));
-            x += d.size.x * k + 14.0;
-        }
-        out
     }
 
     #[test]
@@ -805,7 +749,7 @@ pub(crate) mod tests {
     #[test]
     fn worn_things_are_the_ones_with_a_place() {
         for item in Item::ALL {
-            assert_eq!(item.is_worn(), wear_lines(*item).is_some(), "{item:?}");
+            assert_eq!(item.is_worn(), worn(*item).is_some(), "{item:?}");
         }
     }
 }

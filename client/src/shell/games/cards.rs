@@ -261,7 +261,7 @@ impl Felt {
         } else {
             Walrus::Calm
         };
-        igloo_art::paint_walrus(&painter, at(450.0, EDGE), 196.0 * k, face, Default::default());
+        igloo_art::paint_walrus(&painter, at(450.0, EDGE), 196.0 * k, face, super::at_the_table(ui, view.moves));
         painter.rect_filled(Rect::from_min_max(at(0.0, EDGE), rect.max).shrink2(vec2(2.0, 0.0)).with_max_y(rect.bottom() - 2.0), 0, kit::look().ground);
         kit::paint::neon_line(&painter, vec![at(24.0, EDGE), at(876.0, EDGE)], 3.0, kit::pal::violet());
         let line = view.greeting.filter(|_| round.is_none()).map_or_else(|| self.walrus_says(round, &outcomes, view.helped, busy), str::to_owned);

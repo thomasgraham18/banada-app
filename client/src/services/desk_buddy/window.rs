@@ -26,6 +26,8 @@ use windows_sys::{
     },
 };
 
+use banada_ui::{buddy3d, sprite::Play};
+
 use super::{picture, safety, safety::Reason, Asked, Picture, Shared};
 use crate::services::log;
 
@@ -389,9 +391,9 @@ struct Stroll {
     rng: Rng,
 }
 
-/// How to draw it this frame: mirrored, tipped (degrees), squashed (percent).
+/// How to draw it this frame: looking left, its move, and which picture of it.
 struct Frame {
-    pose: (bool, i32, i32),
+    pose: (bool, Play, u32),
     lift: f32,
     alpha: u8,
 }
@@ -399,10 +401,9 @@ struct Frame {
 impl Stroll {
     fn step(&mut self, dt: f32, min: f32, max: f32, scale: f32) -> Frame {
         self.clock += dt;
-        let (mut angle, mut tall, mut lift, mut alpha) = (0i32, 100i32, 0.0f32, 255u8);
+        let (mut play, mut lift, mut alpha) = (Play::Idle, 0.0f32, 255u8);
         self.act = match self.act {
             Act::Standing(left) if left > 0.0 => {
-                tall = if (self.clock * 2.0).sin() > 0.6 { 97 } else { 100 };
                 Act::Standing(left - dt)
             }
             Act::Standing(_) if self.rng.next() < 0.2 => Act::Napping(15.0 + 30.0 * self.rng.next()),
@@ -414,8 +415,7 @@ impl Stroll {
             Act::Walking(t) => {
                 let step = 45.0 * scale * dt;
                 self.left = self.target < self.x;
-                angle = ((t * 9.0).sin() * 3.0).round() as i32 * 2;
-                lift = (t * 9.0).sin().abs() * 4.0 * scale;
+                play = Play::Walk;
                 if (self.target - self.x).abs() <= step {
                     self.x = self.target;
                     Act::Standing(4.0 + 10.0 * self.rng.next())
@@ -425,8 +425,8 @@ impl Stroll {
                 }
             }
             Act::Napping(left) if left > 0.0 => {
-                alpha = 160;
-                tall = if (self.clock * 1.2).sin() > 0.0 { 90 } else { 93 };
+                alpha = 200;
+                play = Play::Sleep;
                 Act::Napping(left - dt)
             }
             Act::Napping(_) => Act::Standing(3.0),
@@ -434,10 +434,11 @@ impl Stroll {
         if self.hop > 0.0 {
             lift = ((0.6 - self.hop) / 0.6 * std::f32::consts::PI).sin() * 30.0 * scale;
             self.hop -= dt;
+            play = Play::Happy;
             alpha = 255;
         }
         self.x = self.x.clamp(min, max);
-        Frame { pose: (self.left, angle, tall), lift, alpha }
+        Frame { pose: (self.left, play, (f64::from(self.clock) * buddy3d::FRAMES) as u32), lift, alpha }
     }
 
     fn poked(&mut self) {
@@ -477,7 +478,7 @@ pub(super) fn run(shared: Arc<Shared>, tell: Sender<Asked>, wake: Box<dyn Fn() +
         let mut asked_windows: Option<Instant> = None;
         let mut windows_ok = true;
         let mut scale = 0.0f32;
-        let mut pictures: HashMap<(bool, i32, i32), Picture> = HashMap::new();
+        let mut pictures: HashMap<(bool, Play, u32), Picture> = HashMap::new();
         let mut drawn_for = None;
         let mut shown = None;
         let mut window: HWND = null_mut();
@@ -606,10 +607,13 @@ pub(super) fn run(shared: Arc<Shared>, tell: Sender<Asked>, wake: Box<dyn Fn() +
             }
             let size = SIZE_AT_96 * scale;
             let (min, max) = (area.left as f32 + size / 2.0, area.right as f32 - size / 2.0);
-            let frame = stroll.step(FRAME_MS as f32 / 1000.0, min, max.max(min), scale);
-            let (left, angle, tall) = frame.pose;
+            let mut frame = stroll.step(FRAME_MS as f32 / 1000.0, min, max.max(min), scale);
+            // The moves go round, so every picture is drawn once.
+            let (left, play, n) = &mut frame.pose;
+            *n %= ((buddy3d::length(&dressed, *play) * buddy3d::FRAMES).round() as u32).max(1);
+            let (left, play, t) = (*left, *play, (f64::from(*n) + 0.5) / buddy3d::FRAMES);
             if let Entry::Vacant(free) = pictures.entry(frame.pose) {
-                if let Some(p) = picture(&dressed, size, left, angle as f32, tall as f32 / 100.0) {
+                if let Some(p) = picture(&dressed, size, left, play, t) {
                     free.insert(p);
                 }
             }

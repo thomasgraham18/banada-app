@@ -132,6 +132,7 @@ pub fn act(time: f64, d: &Dressed, size: f32) -> Act {
     let down = 1.0 - (phase * PI).sin();
     let hops = count % s.hop.0 == s.hop.0 - 1;
     Act {
+        play: None,
         x: side * s.sway * size,
         lift: if hops { (phase * PI).sin() * s.hop.1 * size } else { 0.0 },
         angle: side * s.lean,

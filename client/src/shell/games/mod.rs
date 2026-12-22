@@ -26,8 +26,9 @@ use banada_core::buddy::{Friend, NightBest, Stage};
 use banada_ui::{
     self as kit,
     buddy::{self as art, same_spot, Dressed, Hat},
+    buddy3d,
     igloo_art::{self, Food},
-    mono, space, text, text_strong, Item,
+    mono, space, sprite, text, text_strong, Item,
 };
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Painter, Pos2, Rect, Response, RichText, Sense, Stroke, Vec2};
 
@@ -717,6 +718,15 @@ fn grid<T>(ui: &mut egui::Ui, items: &[T], min: f32, most: usize, height: f32, m
 fn floe_color(save: &IglooSave, dressed: &Dressed) -> Color32 {
     let picked = save.floe.filter(|_| save.uses(Item::FloeColours));
     art::glow_color(picked.unwrap_or(dressed.buddy.glow))
+}
+
+/// How Mr. Walrus stands behind a table: moving, where things may move.
+fn at_the_table(ui: &egui::Ui, moves: bool) -> sprite::Pose {
+    let moves = moves && ui.input(|i| i.focused);
+    if moves {
+        ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / buddy3d::FRAMES));
+    }
+    sprite::Pose { play: moves.then(|| (sprite::Play::Idle, ui.input(|i| i.time))), ..sprite::Pose::default() }
 }
 
 #[cfg(test)]

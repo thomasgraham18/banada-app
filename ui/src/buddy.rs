@@ -2,14 +2,15 @@
 //! moods' props, the hats, the igloo they live beside and the Snow Run scene.
 //! Everything is the approved boards' SVG (`buddy_art`, or the strings here).
 
-use banada_core::buddy::{Buddy, Card, Feat, Glow, Species, Stage};
+use banada_core::buddy::{Buddy, Card, Feat, Glow, Stage};
 use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     aura::paint_aura,
+    buddy3d,
     buddy_art as art,
-    sprite::{self, hex, Pose},
+    sprite::{self, hex, Play, Pose},
     tokens::*,
     Item,
 };
@@ -22,9 +23,6 @@ const MI: &str = "#5ef2c2";
 const AM: &str = "#ffb36b";
 const VI: &str = "#b49cff";
 const WW: &str = "#fff3e0";
-
-/// The room a buddy's 6 px glow needs around it.
-const PAD: f32 = 20.0;
 
 pub fn glow_color(glow: Glow) -> Color32 {
     match glow {
@@ -145,13 +143,16 @@ impl Dressed {
 
     /// Its size next to a grown one (the "Growing up" board: 56, 84, 116, 132).
     pub fn relative_size(&self) -> f32 {
-        match if self.night { Stage::Elder } else { self.stage } {
+        // How its species compares with the others at that age, softened: a
+        // megalodon is big, but still fits beside a puffin.
+        let (age, usual) = match if self.night { Stage::Elder } else { self.stage } {
             // A touch bigger than the board's 56, to stay readable on Home.
-            Stage::Hatchling => 0.58,
-            Stage::Fledgling => 84.0 / 116.0,
-            Stage::Grown => 1.0,
-            Stage::Elder => 132.0 / 116.0,
-        }
+            Stage::Hatchling => (0.58, 1.0),
+            Stage::Fledgling => (84.0 / 116.0, 1.1),
+            Stage::Grown => (1.0, 1.25),
+            Stage::Elder => (132.0 / 116.0, 1.45),
+        };
+        age * (buddy3d::size(self) / usual).sqrt()
     }
 
     /// What people read for its age: "Grown fox", "Elder fox", "Starborn fox".
@@ -165,182 +166,10 @@ impl Dressed {
     }
 }
 
-/// Where a hat sits: a point of the 44 x 44 hat drawing, where that goes on
-/// the 120 x 120 buddy, and how big.
-fn hat_place(species: Species, hat: Hat) -> ((f32, f32), (f32, f32), f32) {
-    use Species::*;
-    match hat {
-        // The middle of its brim, on the top of the head.
-        Hat::Toque | Hat::ChefHat | Hat::ExplorerCap => {
-            let (x, y, s) = match species {
-                Puffin => (61.0, 29.0, 0.80),
-                Fox => (60.0, 41.0, 0.66),
-                Seal => (74.0, 34.0, 0.84),
-                Owl => (60.0, 34.0, 0.92),
-                Narwhal => (62.0, 49.0, 0.84),
-                Penguin => (60.0, 27.0, 0.92),
-                Bear => (60.0, 31.0, 0.84),
-                Hare => (60.0, 49.0, 0.74),
-                Reindeer => (60.0, 44.0, 0.70),
-                Lynx => (60.0, 42.0, 0.66),
-                Otter => (60.0, 31.0, 0.74),
-                Crab => (60.0, 37.0, 0.66),
-                // Out of the Ice: on the block it is still in.
-                _ => (60.0, 30.0, 0.90),
-            };
-            // The cap's brim is a little higher in its drawing.
-            ((22.0, if hat == Hat::ExplorerCap { 31.0 } else { 33.0 }), (x, y), s)
-        }
-        // The middle of the band, on the neck.
-        Hat::Scarf => {
-            let (x, y, s) = match species {
-                Puffin => (58.0, 57.0, 1.00),
-                Fox => (60.0, 80.0, 0.84),
-                Seal => (72.0, 65.0, 0.96),
-                Owl => (60.0, 73.0, 1.50),
-                Narwhal => (62.0, 80.0, 1.15),
-                Penguin => (60.0, 62.0, 1.50),
-                Bear => (60.0, 74.0, 1.12),
-                Hare => (60.0, 80.0, 0.90),
-                Reindeer => (60.0, 83.0, 0.84),
-                Lynx => (60.0, 80.0, 0.84),
-                Otter => (60.0, 64.0, 0.86),
-                Crab => (60.0, 88.0, 1.20),
-                _ => (60.0, 78.0, 1.40),
-            };
-            ((22.0, 21.0), (x, y), s)
-        }
-        // Between the two glasses, on the eyes.
-        Hat::Goggles => {
-            let (x, y, s) = match species {
-                Puffin => (62.0, 38.0, 0.72),
-                Fox => (60.0, 52.0, 1.05),
-                Seal => (74.0, 43.0, 0.72),
-                Owl => (60.0, 50.0, 1.22),
-                Narwhal => (80.0, 64.0, 0.72),
-                Penguin => (60.0, 40.0, 1.00),
-                Bear => (60.0, 44.0, 1.08),
-                Hare => (60.0, 59.0, 0.90),
-                Reindeer => (60.0, 58.0, 1.00),
-                Lynx => (60.0, 52.0, 1.05),
-                Otter => (60.0, 41.0, 0.90),
-                Crab => (60.0, 41.0, 0.90),
-                _ => (60.0, 58.0, 1.00),
-            };
-            ((22.0, 22.0), (x, y), s)
-        }
-        // Where the band meets the brim, on the forehead, the brim clear of
-        // the eyes.
-        Hat::Visor => {
-            let (x, y, s) = match species {
-                Puffin => (61.0, 25.0, 0.74),
-                Fox => (60.0, 37.0, 0.82),
-                Seal => (74.0, 29.0, 0.76),
-                Owl => (60.0, 28.0, 0.96),
-                Narwhal => (78.0, 50.0, 0.68),
-                Penguin => (60.0, 25.0, 0.88),
-                Bear => (60.0, 28.0, 0.94),
-                Hare => (60.0, 45.0, 0.80),
-                Reindeer => (60.0, 43.0, 0.82),
-                Lynx => (60.0, 37.0, 0.82),
-                Otter => (60.0, 27.0, 0.74),
-                Crab => (60.0, 26.0, 0.80),
-                _ => (60.0, 26.0, 0.90),
-            };
-            ((22.0, 22.0), (x, y), s)
-        }
-        // Held at its side, standing on the ground, clear of tail and legs.
-        Hat::Lantern => {
-            let x = match species {
-                Narwhal => 30.0,
-                Otter => 24.0,
-                Crab => 110.0,
-                _ => 102.0,
-            };
-            ((22.0, 36.0), (x, 104.0), 0.72)
-        }
-    }
-}
-
-/// The place of something from the market, as the hat that sits there.
-fn wear_place(species: Species, item: Item) -> ((f32, f32), (f32, f32), f32) {
-    match item {
-        Item::AuroraScarf => hat_place(species, Hat::Scarf),
-        Item::BowTie => {
-            let (_, at, s) = hat_place(species, Hat::Scarf);
-            ((22.0, 20.0), at, s * 0.62)
-        }
-        Item::SnowShades => {
-            let ((x, _), at, s) = hat_place(species, Hat::Goggles);
-            ((x, 21.0), at, s)
-        }
-        // The band over the top of the head, the muffs beside it.
-        _ => {
-            use Species::*;
-            let (x, y, s) = match species {
-                Puffin => (61.0, 22.0, 0.94),
-                Fox => (60.0, 33.0, 1.30),
-                Seal => (74.0, 27.0, 1.04),
-                Owl => (60.0, 26.0, 1.56),
-                Narwhal => (70.0, 44.0, 0.80),
-                Penguin => (60.0, 18.0, 1.56),
-                Bear => (60.0, 23.0, 1.46),
-                Hare => (60.0, 43.0, 1.18),
-                Reindeer => (60.0, 36.0, 1.24),
-                Lynx => (60.0, 34.0, 1.30),
-                Otter => (60.0, 23.0, 1.20),
-                Crab => (60.0, 33.0, 1.10),
-                _ => (60.0, 24.0, 1.40),
-            };
-            ((22.0, 6.0), (x, y), s)
-        }
-    }
-}
-
-/// Where the crown's lowest line goes on the 120 x 120 buddy: above whatever
-/// is on its head (ears, antlers, a hat, earmuffs).
-pub(crate) fn crown_place(d: &Dressed) -> (f32, f32) {
-    use Species::*;
-    // The head's middle, and the top of the bare animal there.
-    let (x, bare) = match d.buddy.species {
-        Puffin => (61.0, 24.0),
-        Fox => (60.0, 20.0),
-        Seal => (74.0, 29.0),
-        Owl => (60.0, 22.0),
-        Narwhal => (62.0, 48.0),
-        Penguin => (60.0, 22.0),
-        Bear => (60.0, 20.0),
-        Hare => (60.0, 10.0),
-        Reindeer => (60.0, 12.0),
-        Lynx => (60.0, 14.0),
-        Otter => (60.0, 26.0),
-        Crab => (60.0, 30.0),
-        _ => (60.0, 22.0),
-    };
-    // How far the hat or earmuffs reach up from where they sit.
-    let above = |((_, hy), (_, y), s): ((f32, f32), (f32, f32), f32), top: f32| y - (hy - top) * s;
-    let hat = d.hat.and_then(|hat| {
-        let top = match hat {
-            Hat::Toque => 2.0,
-            Hat::ChefHat => 7.0,
-            Hat::ExplorerCap => 5.0,
-            Hat::Visor => 14.0,
-            Hat::Scarf | Hat::Goggles | Hat::Lantern => return None,
-        };
-        Some(above(hat_place(d.buddy.species, hat), top))
-    });
-    let muffs = (d.wear == Some(Item::Earmuffs)).then(|| above(wear_place(d.buddy.species, Item::Earmuffs), 4.0));
-    let top = [hat, muffs].into_iter().flatten().fold(bare, f32::min);
-    (x, top - 4.0)
-}
-
-/// The crown: its band's underside at 0, 0.
-const CROWN: &str = r##"<path d="M-12 -6 L-14 -20 L-6 -14 L0 -23 L6 -14 L14 -20 L12 -6 Z"/><path d="M-12 0 H12" fill="none"/>"##;
-
 /// Where its eyes are on the drawing (0 to 1), and how far they reach.
 pub fn eyes(d: &Dressed) -> (Vec2, f32) {
-    let (_, (x, y), s) = hat_place(d.buddy.species, Hat::Goggles);
-    (vec2(x, y) / 120.0, s * 40.0 / 120.0)
+    let [x, y] = buddy3d::spot(d, "at_eyes").unwrap_or([0.5, 0.4]);
+    (vec2(x, y), 0.34)
 }
 
 /// Only one of these two fits: they sit in the same place.
@@ -352,106 +181,6 @@ pub fn same_spot(hat: Hat, item: Item) -> bool {
             | (Hat::Visor, Item::SnowShades | Item::Earmuffs)
             | (Hat::Toque | Hat::ChefHat | Hat::ExplorerCap, Item::Earmuffs)
     )
-}
-
-/// The stroke for a buddy shown `points` wide, in its own units: the
-/// boards draw it thicker when small so it stays readable.
-fn stroke_width(points: f32) -> f32 {
-    (2.2 * 90.0 / points).clamp(2.2, 5.0)
-}
-
-/// The dotted look's colours, from the top left of the drawing to the bottom
-/// right.
-fn sky_colours() -> String {
-    let stops: String = [(0.0, crate::pal::cyan()), (0.34, crate::pal::warm_white()), (0.67, crate::pal::mint()), (1.0, crate::pal::violet())]
-        .map(|(at, c)| format!(r#"<stop offset="{at}" stop-color="{}"/>"#, hex(c)))
-        .concat();
-    format!(r#"<defs><linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="22" y1="18" x2="100" y2="108">{stops}</linearGradient></defs>"#)
-}
-
-/// The same shapes with their lines as round dots. Still filled with the
-/// ground, so later shapes hide the dots behind them; eyes stay solid.
-fn dotted(species: Species, sw: f32) -> String {
-    // Dots 3 across and 5.2 apart at full size; bigger and closer when shown
-    // small, so the shape still reads.
-    let dot = 3.0 + (sw - 2.2) * 1.6;
-    let apart = 5.2 + (sw - 2.2) * 1.8;
-    let fine = format!(r#"stroke-width="{:.2}" stroke-dasharray="0.1 {:.2}""#, dot * 0.62, apart * 0.66);
-    let shapes = art::species(species)
-        .replace(r#"fill="currentColor""#, &format!(r#"fill="{}""#, hex(crate::pal::warm_white())))
-        .replace("currentColor", "url(#sky)")
-        .replace(r#""ACC""#, r#""url(#sky)""#)
-        .replace(r#"stroke-width="1.4""#, &fine)
-        .replace(r#"stroke-width="1.6""#, &fine)
-        .replace(r#" stroke-width="2.8""#, "");
-    format!(
-        r##"{}<g fill="{GROUND_HEX}" stroke="url(#sky)" stroke-width="{dot:.2}" stroke-dasharray="0.1 {apart:.2}" stroke-linecap="round" stroke-linejoin="round">{shapes}</g>"##,
-        sky_colours()
-    )
-}
-
-/// The buddy's shapes, coloured.
-fn body(d: &Dressed, sw: f32) -> String {
-    let glow = hex(glow_color(d.buddy.glow));
-    let accent = hex(glow_color(d.buddy.accent));
-    // A hatchling has one colour only.
-    let second = if d.stage == Stage::Hatchling { &glow } else { &accent };
-    let shapes = art::species(d.buddy.species).replace("ACC", second);
-    let line = &glow;
-    let shapes = shapes.replace("currentColor", line);
-    let mut out = if d.night {
-        dotted(d.buddy.species, sw)
-    } else {
-        format!(r##"<g fill="{GROUND_HEX}" stroke="{line}" stroke-width="{sw:.2}" stroke-linecap="round" stroke-linejoin="round">{shapes}</g>"##)
-    };
-    if let Some(hat) = d.hat {
-        let ((hx, hy), (x, y), s) = hat_place(d.buddy.species, hat);
-        let fill = if hat == Hat::Goggles { "none" } else { GROUND_HEX };
-        // The eyeshade lets a little light through, green as at any table.
-        let tint = if hat == Hat::Visor { format!(r##"<path d="{}" fill="{MI}" fill-opacity=".3" stroke="none"/>"##, art::VISOR_BRIM) } else { String::new() };
-        out.push_str(&format!(
-            r##"<g transform="translate({x} {y}) scale({s}) translate(-{hx} -{hy})" fill="{fill}" stroke="{AM}" stroke-width="{:.2}" stroke-linecap="round" stroke-linejoin="round">{}{tint}</g>"##,
-            sw / s,
-            hat.art()
-        ));
-    }
-    if let Some((item, (color, lines))) = d.wear.and_then(|i| Some((i, crate::igloo_art::wear_lines(i)?))) {
-        let ((hx, hy), (x, y), s) = wear_place(d.buddy.species, item);
-        out.push_str(&format!(
-            r##"<g transform="translate({x} {y}) scale({s}) translate(-{hx} -{hy})" fill="{GROUND_HEX}" stroke="{}" stroke-width="{:.2}" stroke-linecap="round" stroke-linejoin="round">{lines}</g>"##,
-            hex(color),
-            sw / s,
-        ));
-    }
-    if d.crown {
-        let (x, y) = crown_place(d);
-        out.push_str(&format!(
-            r##"<g transform="translate({x} {y}) scale({CROWN_SCALE})" fill="{GROUND_HEX}" stroke="{AM}" stroke-width="{:.2}" stroke-linecap="round" stroke-linejoin="round">{CROWN}</g>"##,
-            sw / CROWN_SCALE,
-        ));
-        if d.star {
-            out.push_str(&format!(
-                r##"<g transform="translate({x} {y}) scale({CROWN_SCALE})" fill="{AM}" stroke="{AM}" stroke-width="{:.2}" stroke-linejoin="round"><path d="M0 -38 L2.4 -32 L8.5 -31.5 L3.8 -27.6 L5.3 -21.8 L0 -25 L-5.3 -21.8 L-3.8 -27.6 L-8.5 -31.5 L-2.4 -32 Z"/></g>"##,
-                sw / CROWN_SCALE / 2.0,
-            ));
-        }
-    }
-    out
-}
-
-const CROWN_SCALE: f32 = 0.9;
-
-/// The buddy as SVG, `size` units square with its top left at (`x`, `y`), for a
-/// picture that egui doesn't paint (the postcard). Without its aura.
-pub fn svg(d: &Dressed, x: f32, y: f32, size: f32) -> String {
-    let around = if d.night { format!("{}{}{}", ribbon(), stars(0), stars(1)) } else { String::new() };
-    format!(r#"<g transform="translate({x} {y}) scale({})">{around}{}</g>"#, size / 120.0, body(d, stroke_width(size)))
-}
-
-pub(crate) fn key(d: &Dressed) -> String {
-    let b = &d.buddy;
-    let one_colour = d.stage == Stage::Hatchling;
-    format!("{}/{}/{}/{one_colour}/{:?}/{:?}/{}/{}{}", b.species.word(), b.glow.word(), b.accent.word(), d.hat, d.wear, d.night, d.crown, d.star)
 }
 
 /// A little star: its middle, reach, and where its line goes.
@@ -508,9 +237,12 @@ fn paint_around(painter: &Painter, rect: Rect, pose: Pose, time: Option<f64>, al
 }
 
 /// Draw the buddy `size` points square, standing on `foot` (the middle of
-/// its bottom edge). Without its aura, and of its stage only the colours
-/// show: see `paint_stage`.
+/// its bottom edge), or a little smaller where it reaches out of that with its
+/// antlers or hat. Without its aura, see `paint_stage`.
 pub fn paint_buddy(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: Pose) {
+    let ground = foot - vec2(0.0, feet(size));
+    let size = size * (0.92 / buddy3d::tall(d)).min(1.0);
+    let foot = ground + vec2(0.0, feet(size));
     if d.night {
         paint_around(painter, square(foot, size), pose, None, 1.0, 1.0);
     }
@@ -523,22 +255,15 @@ fn square(foot: Pos2, size: f32) -> Rect {
 
 fn paint_body(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: Pose) {
     let rect = square(foot, size);
-    let (color, blur) = if d.night { (crate::pal::warm_white(), 4.0) } else { (glow_color(d.buddy.glow), 6.0) };
-    let sw = stroke_width(size);
-    let view = [0.0, 0.0, 120.0, 120.0];
-    sprite::paint(painter, &key(d), view, PAD, rect, pose, |f| f.glow(blur, color, &body(d, sw)));
+    if !buddy3d::paint(painter, d, rect, pose) {
+        paint_ice(painter, rect.shrink(size * 0.1), 0, pose);
+    }
 }
 
 /// How far above its drawing's bottom edge its feet are, for a buddy of
 /// `size`.
-pub fn feet(d: &Dressed, size: f32) -> f32 {
-    let feet = match d.buddy.species {
-        Species::Seal | Species::Narwhal => 97.0,
-        Species::Owl | Species::Penguin => 106.0,
-        Species::Crab => 110.0,
-        _ => 104.0,
-    };
-    size * (120.0 - feet) / 120.0
+pub fn feet(size: f32) -> f32 {
+    size * (1.0 - buddy3d::FEET)
 }
 
 /// The buddy in its aura (an elder's is brighter). `size` is a grown one's; younger ones come out smaller. `time` moves
@@ -551,7 +276,9 @@ pub fn paint_stage(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: 
     if d.night {
         paint_around(painter, square(foot, own), pose, time, 1.0, 1.0);
     }
-    paint_body(painter, d, foot, own, pose);
+    // Where its picture moves, it breathes.
+    let play = pose.play.or(time.map(|t| (Play::Idle, t)));
+    paint_body(painter, d, foot, own, Pose { play, ..pose });
 }
 
 /// The change into a Starborn, `t` from 0 to 1: the solid line fades while
@@ -809,35 +536,21 @@ pub fn paint_feat(painter: &Painter, rect: Rect, feat: Feat, earned: bool) {
 /// The tray icon: the buddy's head, with an amber dot when it holds
 /// something for you. Plain (not premultiplied) RGBA, `size` pixels square.
 pub fn tray_icon(d: &Dressed, holding: bool, size: u32) -> Option<Vec<u8>> {
-    let (x, y, w) = match d.buddy.species {
-        Species::Puffin => (40.0, 10.0, 62.0),
-        Species::Fox => (28.0, 18.0, 64.0),
-        Species::Seal => (46.0, 18.0, 56.0),
-        Species::Owl => (28.0, 24.0, 64.0),
-        Species::Narwhal => (56.0, 28.0, 62.0),
-        Species::Penguin => (30.0, 14.0, 60.0),
-        Species::Bear => (30.0, 16.0, 60.0),
-        Species::Hare => (24.0, 8.0, 74.0),
-        Species::Reindeer => (23.0, 11.0, 74.0),
-        Species::Lynx => (25.0, 9.0, 70.0),
-        Species::Otter => (30.0, 16.0, 60.0),
-        Species::Crab => (14.0, 14.0, 92.0),
-        _ => (22.0, 18.0, 76.0),
-    };
-    // Only what is worn on the head shows.
-    let hat = d.hat.filter(|h| matches!(h, Hat::Toque | Hat::Goggles | Hat::ChefHat | Hat::ExplorerCap | Hat::Visor));
-    let wear = d.wear.filter(|i| matches!(i, Item::Earmuffs | Item::SnowShades));
-    let mut svg = body(&Dressed { hat, wear, night: false, ..*d }, w / 12.0);
+    let mut rgba = buddy3d::head(d, size)?;
     if holding {
-        svg.push_str(&format!(
-            r##"<circle cx="{}" cy="{}" r="{}" fill="{AM}" stroke="{GROUND_HEX}" stroke-width="{}"/>"##,
-            x + w * 0.83,
-            y + w * 0.17,
-            w * 0.15,
-            w * 0.05
-        ));
+        // Bottom to top of the corner, over whatever is there.
+        let (s, r) = (size as f32, size as f32 * 0.15);
+        for (i, p) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let (x, y) = ((i as u32 % size) as f32 + 0.5, (i as u32 / size) as f32 + 0.5);
+            let far = (x - s * 0.83).hypot(y - s * 0.17);
+            for (color, reach) in [(crate::GROUND, r + s * 0.025), (crate::AMBER, r - s * 0.025)] {
+                let over = (reach + 0.5 - far).clamp(0.0, 1.0);
+                for (to, c) in p.iter_mut().zip([color.r(), color.g(), color.b(), 255]) {
+                    *to = (f32::from(*to) * (1.0 - over) + f32::from(c) * over).round() as u8;
+                }
+            }
+        }
     }
-    let mut rgba = sprite::render([x, y, w, w], &svg, [size, size])?;
     for p in rgba.as_chunks_mut::<4>().0 {
         let a = u32::from(p[3]);
         for c in &mut p[..3] {
@@ -969,122 +682,68 @@ impl Scene<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use banada_core::buddy::Species;
 
     #[test]
-    fn every_buddy_draws_in_every_hat() {
-        for species in Species::ALL {
-            for hat in [None, Some(Hat::Toque), Some(Hat::Scarf), Some(Hat::Goggles), Some(Hat::Lantern), Some(Hat::ChefHat), Some(Hat::ExplorerCap), Some(Hat::Visor)] {
-                let mut d = Dressed::plain(Buddy::of("x"));
-                d.buddy.species = *species;
-                d.hat = hat;
-                let rgba = sprite::render([0.0, 0.0, 120.0, 120.0], &body(&d, 2.2), [60, 60]).expect("valid SVG");
-                assert!(rgba.chunks(4).filter(|p| p[3] > 0).count() > 400, "{species:?} {hat:?}");
-            }
-        }
-    }
-
-    /// Every buddy in everything it can wear, and all the games' drawings, on
-    /// one sheet to look at: `BANADA_SHEET=<file.png> cargo test -p banada-ui
-    /// art_sheet -- --ignored`.
-    #[test]
-    #[ignore = "writes a picture"]
-    fn art_sheet() {
-        let Ok(file) = std::env::var("BANADA_SHEET") else { return };
-        let mut svg = format!(r#"<rect width="1300" height="1500" fill="{GROUND_HEX}"/>"#);
-        for (row, species) in Species::ALL.iter().enumerate() {
-            let mut d = Dressed::plain(Buddy::of("x"));
-            d.buddy.species = *species;
-            for (col, wear) in [Item::AuroraScarf, Item::Earmuffs, Item::SnowShades, Item::BowTie].into_iter().enumerate() {
-                d.wear = Some(wear);
-                svg.push_str(&format!(r#"<g transform="translate({} {})">{}</g>"#, col * 125, row * 125, body(&d, 2.4)));
-            }
-        }
-        svg.push_str(&crate::igloo_art::tests::sheet());
-        let rgba = sprite::render([0.0, 0.0, 1300.0, 1500.0], &svg, [1300, 1500]).unwrap();
-        let mut png = png::Encoder::new(std::fs::File::create(file).unwrap(), 1300, 1500);
-        png.set_color(png::ColorType::Rgba);
-        png.write_header().unwrap().write_image_data(&rgba).unwrap();
-    }
-
-    /// Every buddy with its crown: bare, in the toque, in earmuffs, and
-    /// Starborn. `BANADA_CROWN_SHEET=<file.png> cargo test -p banada-ui
-    /// crown_sheet -- --ignored`.
-    #[test]
-    #[ignore = "writes a picture"]
-    fn crown_sheet() {
-        let Ok(file) = std::env::var("BANADA_CROWN_SHEET") else { return };
-        let (w, h) = (1280.0, 170.0 * 12.0);
-        let mut out = format!(r#"<rect width="{w}" height="{h}" fill="{GROUND_HEX}"/>"#);
-        for (row, species) in Species::ALL.iter().enumerate() {
-            let mut d = Dressed::plain(Buddy::of("x"));
-            (d.buddy.species, d.crown) = (*species, true);
-            let looks = [d, Dressed { hat: Some(Hat::Toque), ..d }, Dressed { wear: Some(Item::Earmuffs), ..d }, Dressed { night: true, ..d }];
-            for (col, look) in looks.iter().enumerate() {
-                out.push_str(&svg(look, col as f32 * 260.0 + 20.0, row as f32 * 170.0 + 40.0, 120.0));
-            }
-            out.push_str(&svg(&d, 1100.0, row as f32 * 170.0 + 90.0, 56.0));
-        }
-        let size = [w as u32, h as u32];
-        let rgba = sprite::render([0.0, 0.0, w, h], &out, size).unwrap();
-        let mut png = png::Encoder::new(std::fs::File::create(file).unwrap(), size[0], size[1]);
-        png.set_color(png::ColorType::Rgba);
-        png.write_header().unwrap().write_image_data(&rgba).unwrap();
-    }
-
-    #[test]
-    fn every_buddy_draws_dotted() {
+    fn everything_to_wear_fits_everybody() {
         for species in Species::ALL {
             let mut d = Dressed::plain(Buddy::of("x"));
             d.buddy.species = *species;
-            let draw = |d: &Dressed| sprite::render([-20.0, -20.0, 160.0, 160.0], &svg(d, 0.0, 0.0, 120.0), [160, 160]).expect("valid SVG");
-            let solid = draw(&d);
-            let night = draw(&Dressed { night: true, ..d });
-            assert_ne!(solid, night, "{species:?}");
-            assert!(night.chunks(4).filter(|p| p[3] > 0).count() > 800, "{species:?}");
-            assert_eq!(Dressed { night: true, ..d }.age_name(), Stage::Elder.name(*species).replace("Elder", "Starborn"));
-        }
-    }
-
-    /// Every buddy as an elder next to its dotted look, large and as small as
-    /// the sidebar draws it: `BANADA_NIGHT_SHEET=<file.png> cargo test -p
-    /// banada-ui night_sheet -- --ignored`.
-    #[test]
-    #[ignore = "writes a picture"]
-    fn night_sheet() {
-        let Ok(file) = std::env::var("BANADA_NIGHT_SHEET") else { return };
-        const CELL: (f32, f32) = (460.0, 200.0);
-        let (w, h) = (CELL.0 * 3.0, CELL.1 * 4.0);
-        let mut out = format!(r#"<rect width="{w}" height="{h}" fill="{GROUND_HEX}"/>"#);
-        for (i, species) in Species::ALL.iter().enumerate() {
-            let (x, y) = ((i % 3) as f32 * CELL.0, (i / 3) as f32 * CELL.1);
-            let mut d = Dressed::plain(Buddy::of("x"));
-            d.buddy.species = *species;
-            d.stage = Stage::Elder;
-            let night = Dressed { night: true, ..d };
-            out.push_str(&svg(&d, x + 6.0, y + 36.0, 150.0));
-            out.push_str(&svg(&night, x + 186.0, y + 36.0, 150.0));
-            out.push_str(&svg(&night, x + 370.0, y + 40.0, 56.0));
-            out.push_str(&svg(&Dressed { hat: Some(Hat::Toque), ..night }, x + 376.0, y + 120.0, 44.0));
-        }
-        let size = [w as u32, h as u32];
-        let rgba = sprite::render([0.0, 0.0, w, h], &out, size).unwrap();
-        let mut png = png::Encoder::new(std::fs::File::create(file).unwrap(), size[0], size[1]);
-        png.set_color(png::ColorType::Rgba);
-        png.write_header().unwrap().write_image_data(&rgba).unwrap();
-    }
-
-    #[test]
-    fn everything_from_the_market_fits_everybody() {
-        for species in Species::ALL {
-            let mut d = Dressed::plain(Buddy::of("x"));
-            d.buddy.species = *species;
-            let draw = |d: &Dressed| sprite::render([0.0, 0.0, 120.0, 120.0], &body(d, 2.2), [60, 60]).expect("valid SVG");
+            let draw = |d: &Dressed| buddy3d::picture(d, 64, false, None).unwrap().0;
             let plain = draw(&d);
             for item in Item::ALL.iter().filter(|i| i.is_worn()) {
                 d.wear = Some(*item);
                 assert_ne!(draw(&d), plain, "{species:?} {item:?}");
             }
+            d.wear = None;
+            for hat in Hat::ALL {
+                d.hat = Some(hat);
+                assert_ne!(draw(&d), plain, "{species:?} {hat:?}");
+            }
         }
+    }
+
+    /// Every buddy at every age, or (`BANADA_WORN`) grown ones in everything,
+    /// on one sheet to look at: `BANADA_SHEET=<file.png> cargo test -p
+    /// banada-ui buddy_sheet -- --ignored`.
+    #[test]
+    #[ignore = "writes a picture"]
+    fn buddy_sheet() {
+        let Ok(file) = std::env::var("BANADA_SHEET") else { return };
+        let some: Option<Vec<String>> = std::env::var("BANADA_WORN").ok().map(|w| w.split(',').map(str::to_owned).collect());
+        let mut looks: Vec<Vec<Dressed>> = Vec::new();
+        for (i, &species) in Species::ALL.iter().enumerate() {
+            let at = |i: usize| Glow::ALL[i % 4];
+            let bare = Dressed::plain(Buddy { species, glow: at(i), accent: at(i + 1), ..Buddy::of("x") });
+            match &some {
+                None => looks.push(Stage::ALL.map(|stage| Dressed { stage, ..bare }).to_vec()),
+                Some(some) if some.iter().any(|s| s == species.word()) => {
+                    let mut row: Vec<Dressed> = Hat::ALL.map(|h| Dressed { hat: Some(h), ..bare }).to_vec();
+                    row.extend(Item::ALL.iter().filter(|i| i.is_worn()).map(|i| Dressed { wear: Some(*i), ..bare }));
+                    row.extend([Dressed { crown: true, ..bare }, Dressed { crown: true, star: true, hat: Some(Hat::Toque), ..bare }]);
+                    looks.push(row);
+                }
+                _ => {}
+            }
+        }
+        const SIDE: usize = 180;
+        let (across, per_row) = if some.is_some() { (looks[0].len(), looks[0].len()) } else { (16, 4) };
+        let all: Vec<Dressed> = looks.into_iter().flatten().collect();
+        let _ = per_row;
+        let high = all.len().div_ceil(across);
+        let mut px = [GROUND.r(), GROUND.g(), GROUND.b()].repeat(across * high * SIDE * SIDE);
+        for (i, d) in all.iter().enumerate() {
+            let one = buddy3d::picture(d, SIDE as u32, false, None).unwrap().0;
+            for (n, p) in one.as_chunks::<4>().0.iter().enumerate() {
+                let o = (((i / across) * SIDE + n / SIDE) * across * SIDE + (i % across) * SIDE + n % SIDE) * 3;
+                for c in 0..3 {
+                    px[o + c] = p[c] + (u32::from(px[o + c]) * (255 - u32::from(p[3])) / 255) as u8;
+                }
+            }
+        }
+        let mut png = png::Encoder::new(std::fs::File::create(file).unwrap(), (across * SIDE) as u32, (high * SIDE) as u32);
+        png.set_color(png::ColorType::Rgb);
+        png.write_header().unwrap().write_image_data(&px).unwrap();
     }
 
     #[test]
@@ -1113,7 +772,7 @@ mod tests {
     }
 
     /// The buddies' heads as Discord shows them, on the app's ground, into
-    /// `assets/buddies/`: `cargo test -p banada-ui write_buddy_pictures -- --ignored`.
+    /// `assets/buddies/3d/` (the folder above is what 0.32.0 and older show): `cargo test -p banada-ui write_buddy_pictures -- --ignored`.
     /// Discord fetches them from the public repository's main branch.
     #[test]
     #[ignore = "writes assets/buddies"]
@@ -1121,13 +780,13 @@ mod tests {
         const SIZE: usize = 128;
         // Room around the head: Discord cuts the picture to a circle.
         const HEAD: usize = 88;
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/buddies");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/buddies/3d");
         std::fs::create_dir_all(&dir).unwrap();
-        for &species in Species::BASIC {
+        for &species in Species::ALL {
             for &glow in Glow::ALL {
                 for &accent in Glow::ALL {
                     let buddy = Buddy { species, glow, accent, ..Buddy::of("x") };
-                    let head = tray_icon(&Dressed::plain(buddy), false, HEAD as u32).unwrap();
+                    let head = tray_icon(&Dressed { stage: Stage::Fledgling, ..Dressed::plain(buddy) }, false, HEAD as u32).unwrap();
                     let ground = [crate::GROUND.r(), crate::GROUND.g(), crate::GROUND.b()];
                     let mut picture = ground.repeat(SIZE * SIZE);
                     for (i, p) in head.as_chunks::<4>().0.iter().enumerate() {
@@ -1139,10 +798,14 @@ mod tests {
                         }
                     }
                     let name = format!("{}-{}-{}.png", species.word(), glow.word(), accent.word());
-                    let file = std::fs::File::create(dir.join(name)).unwrap();
+                    let file = std::fs::File::create(dir.join(&name)).unwrap();
                     let mut png = png::Encoder::new(file, SIZE as u32, SIZE as u32);
                     png.set_color(png::ColorType::Rgb);
                     png.write_header().unwrap().write_image_data(&picture).unwrap();
+                    // The bot's posts take theirs from the folder above.
+                    if !Species::BASIC.contains(&species) {
+                        std::fs::copy(dir.join(&name), dir.join("..").join(&name)).unwrap();
+                    }
                 }
             }
         }

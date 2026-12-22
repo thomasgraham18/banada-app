@@ -1775,7 +1775,7 @@ fn year_event(deed: &Deed, doing: Option<Doing>) -> Option<Event> {
     }
 }
 
-/// A buddy's picture in `assets/buddies/`.
+/// A buddy's picture in `assets/buddies/3d/`.
 fn buddy_picture(b: &banada_core::buddy::Buddy) -> String {
     format!("{}-{}-{}.png", b.species.word(), b.glow.word(), b.accent.word())
 }
@@ -2151,8 +2151,8 @@ mod tests {
     #[test]
     fn every_buddy_has_a_picture_for_discord() {
         use banada_core::buddy::{Buddy, Glow, Species};
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/buddies");
-        for &species in Species::BASIC {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/buddies/3d");
+        for &species in Species::ALL {
             for &glow in Glow::ALL {
                 for &accent in Glow::ALL {
                     let name = buddy_picture(&Buddy { species, glow, accent, ..Buddy::of("x") });
