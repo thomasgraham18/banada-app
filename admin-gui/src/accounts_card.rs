@@ -1,12 +1,17 @@
 //! "People" on the Usage page: everyone who signed in with Discord
 //! (`banada_admin::accounts`), and which approved PCs nobody signed in on yet.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::mpsc,
+    time::Duration,
+};
 
 use banada_admin::{
     access::Access,
     accounts::{self, Account, Accounts, ApprovedBy},
     mc_friends::{self, McSettings},
+    mojang,
     usage::{self, Friend},
 };
 use banada_ui::{self as kit, portrait::Portraits, Tone};
@@ -32,6 +37,18 @@ pub struct AccountsUi {
     minecraft: McSettings,
     /// Why the list for the server couldn't be written.
     minecraft_problem: Option<String>,
+    mc_names: McNames,
+}
+
+/// Setting someone's Minecraft name by hand.
+#[derive(Default)]
+struct McNames {
+    /// Whose is being typed, and what so far.
+    typing: Option<(String, String)>,
+    /// Whose is being asked about, and Mojang's answer to come.
+    asking: Option<(String, mpsc::Receiver<Result<String, String>>)>,
+    /// Why the last one for them didn't work.
+    failed: Option<(String, String)>,
 }
 
 /// What was pressed. The first is always whose (their Discord id).
@@ -52,6 +69,11 @@ pub enum Action {
     ChooseServer,
     /// Unlink someone's Minecraft name.
     ClearName(String),
+    /// Open the box for someone's Minecraft name, or close it.
+    TypeName(String),
+    CancelName,
+    /// Link the Minecraft name typed for them.
+    SetName(String, String),
 }
 
 impl AccountsUi {
@@ -144,7 +166,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access, friends:
             let typed = state.names.entry(id.clone()).or_insert_with(|| account.label.clone().unwrap_or_default());
             let asking = state.asking.as_ref() == Some(id);
             let (minecraft, same_name) = (state.minecraft.on, state.alike.contains(id));
-            if let Some(a) = person(ui, id, account, &state.all, friends, now, asking, typed, &mut state.portraits, minecraft, same_name) {
+            if let Some(a) = person(ui, id, account, &state.all, friends, now, asking, typed, &mut state.portraits, minecraft, &mut state.mc_names, same_name) {
                 action = Some(a);
             }
         }
@@ -191,6 +213,58 @@ fn minecraft_switch(ui: &mut egui::Ui, settings: &McSettings, problem: Option<&s
     action
 }
 
+/// Their Minecraft name, and the owner's way to set or clear it.
+fn minecraft_name(ui: &mut egui::Ui, id: &str, account: &Account, linked: Option<&str>, names: &mut McNames) -> Option<Action> {
+    let mut action = None;
+    let looking = names.asking.as_ref().is_some_and(|(who, _)| who == id);
+    let free = names.asking.is_none();
+    let typing = names.typing.as_ref().is_some_and(|(who, _)| who == id);
+    let ((), (change, clear)) = kit::split_row(
+        ui,
+        |ui| {
+            let words = match linked {
+                Some(name) if account.may_play() => format!("Minecraft: {name}"),
+                Some(name) if account.approved => format!("Minecraft: {name} · not whitelisted until you press Keep approved"),
+                Some(name) => format!("Minecraft: {name} · not whitelisted"),
+                None => "No Minecraft name yet".to_owned(),
+            };
+            ui.label(RichText::new(words).color(kit::pal::text_body()));
+        },
+        |ui| {
+            let clear = linked.is_some() && kit::small_button(ui, "Clear name", !looking);
+            let label = if linked.is_some() { "Change name" } else { "Set name" };
+            (!typing && kit::small_button(ui, label, free), clear)
+        },
+    );
+    if change {
+        action = Some(Action::TypeName(id.to_owned()));
+    }
+    if clear {
+        action = Some(Action::ClearName(id.to_owned()));
+    }
+    if let Some((_, text)) = names.typing.as_mut().filter(|(who, _)| who == id) {
+        // Right to left, so the box takes what the buttons leave.
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), 40.0), Layout::right_to_left(Align::Center), |ui| {
+            let ready = free && !text.trim().is_empty();
+            if outline_button(ui, "Cancel", free) {
+                action = Some(Action::CancelName);
+            }
+            let mut link = outline_button(ui, "Link name", ready);
+            let field = text_field_hint(ui, text, free, "Their Minecraft name");
+            link |= ready && field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if link {
+                action = Some(Action::SetName(id.to_owned(), text.trim().to_owned()));
+            }
+        });
+    }
+    if looking {
+        ui.label(RichText::new("Asking Mojang…").color(kit::pal::muted()));
+    } else if let Some((_, why)) = names.failed.as_ref().filter(|(who, _)| who == id) {
+        ui.label(RichText::new(why).color(kit::pal::error()));
+    }
+    action
+}
+
 /// How an approved account got in.
 fn approved_words(account: &Account) -> String {
     match account.approved_by {
@@ -212,6 +286,7 @@ fn person(
     typed: &mut String,
     portraits: &mut Portraits,
     minecraft: bool,
+    mc_names: &mut McNames,
     same_name: bool,
 ) -> Option<Action> {
     let mut action = None;
@@ -249,21 +324,8 @@ fn person(
     });
     let linked = account.minecraft.as_ref().and_then(|m| m.name.as_deref());
     if minecraft || linked.is_some() {
-        let ((), clear) = kit::split_row(
-            ui,
-            |ui| {
-                let words = match linked {
-                    Some(name) if account.may_play() => format!("Minecraft: {name}"),
-                    Some(name) if account.approved => format!("Minecraft: {name} · not whitelisted until you press Keep approved"),
-                    Some(name) => format!("Minecraft: {name} · not whitelisted"),
-                    None => "No Minecraft name yet".to_owned(),
-                };
-                ui.label(RichText::new(words).color(kit::pal::text_body()));
-            },
-            |ui| linked.is_some() && kit::small_button(ui, "Clear name", true),
-        );
-        if clear {
-            action = Some(Action::ClearName(who()));
+        if let Some(a) = minecraft_name(ui, id, account, linked, mc_names) {
+            action = Some(a);
         }
     }
     for pc in &account.devices {
@@ -343,10 +405,25 @@ pub fn apply(app: &mut App, action: Action) -> bool {
             app.accounts.asking = None;
             return false;
         }
+        Action::TypeName(id) => {
+            let linked = app.accounts.all.accounts.get(id).and_then(|a| a.minecraft.as_ref()).and_then(|m| m.name.clone());
+            app.accounts.mc_names.typing = Some((id.clone(), linked.unwrap_or_default()));
+            app.accounts.mc_names.failed = None;
+            return false;
+        }
+        Action::CancelName => {
+            app.accounts.mc_names.typing = None;
+            app.accounts.mc_names.failed = None;
+            return false;
+        }
         _ => {}
     }
     let Some(root) = app.ws.as_ref().map(|ws| ws.root.clone()) else { return false };
     let Some(dir) = app.ws.as_ref().map(|ws| usage::dir_for_site(&ws.site())) else { return false };
+    if let Action::SetName(id, name) = action {
+        set_name(app, root, id, name);
+        return false;
+    }
     if matches!(action, Action::Minecraft(_) | Action::ChooseServer) {
         return change_minecraft(app, &root, &action);
     }
@@ -361,6 +438,7 @@ pub fn apply(app: &mut App, action: Action) -> bool {
         Action::BuddyOf(id, pc) => (accounts::use_buddy_of(&dir, id, pc), "They have that buddy now. Its name, days and hats stay."),
         Action::ClearName(id) => (accounts::clear_minecraft(&dir, id), "Unlinked their Minecraft name."),
         Action::AskBlock(_) | Action::CancelBlock | Action::Minecraft(_) | Action::ChooseServer => return false,
+        Action::TypeName(_) | Action::CancelName | Action::SetName(..) => return false,
     };
     app.accounts.asking = None;
     if let Action::Rename(id, _) = &action {
@@ -373,6 +451,42 @@ pub fn apply(app: &mut App, action: Action) -> bool {
         Err(e) => (format!("That didn't work: {e}"), true),
     });
     true
+}
+
+/// Ask Mojang and link the name, on a thread of its own (`tick` hears back).
+fn set_name(app: &mut App, root: std::path::PathBuf, id: String, name: String) {
+    if app.accounts.mc_names.asking.is_some() {
+        return;
+    }
+    let (tx, rx) = mpsc::channel();
+    app.accounts.mc_names.failed = None;
+    app.accounts.mc_names.asking = Some((id.clone(), rx));
+    std::thread::spawn(move || {
+        let _ = tx.send(mc_friends::link_by_owner(&root, mojang::API, &id, &name));
+    });
+}
+
+/// Runs every frame: take Mojang's answer when it is there.
+pub fn tick(app: &mut App, ctx: &egui::Context) {
+    let Some((id, rx)) = &app.accounts.mc_names.asking else { return };
+    let answer = match rx.try_recv() {
+        Ok(answer) => answer,
+        Err(mpsc::TryRecvError::Empty) => return ctx.request_repaint_after(Duration::from_millis(100)),
+        Err(mpsc::TryRecvError::Disconnected) => Err("That didn't work. Try again.".to_owned()),
+    };
+    let id = id.clone();
+    app.accounts.mc_names.asking = None;
+    match answer {
+        Ok(name) => {
+            app.accounts.mc_names.typing = None;
+            app.status = Some((format!("Linked the Minecraft name {name}."), false));
+            load(app);
+        }
+        Err(why) => {
+            app.status = Some((why.clone(), true));
+            app.accounts.mc_names.failed = Some((id, why));
+        }
+    }
 }
 
 /// The switch or the folder.
@@ -479,7 +593,16 @@ mod tests {
         assert!(show(&mut state, &access, None).0.iter().any(|t| t.contains("approval removed")));
         assert_eq!(show(&mut state, &access, Some("Block")).1, Some(Action::AskBlock(sam.clone())));
         state.asking = Some(sam.clone());
-        assert_eq!(show(&mut state, &access, Some("Block them")).1, Some(Action::Block(sam, true)));
+        assert_eq!(show(&mut state, &access, Some("Block them")).1, Some(Action::Block(sam.clone(), true)));
+        // The owner sets their Minecraft name, once the switch is on.
+        state.asking = None;
+        state.minecraft.on = true;
+        assert_eq!(show(&mut state, &access, Some("Set name")).1, Some(Action::TypeName(sam.clone())));
+        state.mc_names.typing = Some((sam.clone(), " Steve ".to_owned()));
+        assert_eq!(show(&mut state, &access, Some("Link name")).1, Some(Action::SetName(sam.clone(), "Steve".to_owned())));
+        assert_eq!(show(&mut state, &access, Some("Cancel")).1, Some(Action::CancelName));
+        state.mc_names.failed = Some((sam, "No Minecraft account is called Steve.".to_owned()));
+        assert!(show(&mut state, &access, None).0.iter().any(|t| t.contains("no minecraft account is called")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
