@@ -13,8 +13,8 @@ pub const TOP: u32 = Standing::TOP;
 /// How often one can prestige.
 pub const PRESTIGES: u32 = Standing::PRESTIGES;
 /// Level l to l+1 costs `BASE * (UP / 100)^(l-1) * 10^(TENS * prestige)`.
-const BASE: u64 = 1_000;
-const UP: u32 = 132;
+const BASE: u64 = 80;
+const UP: u32 = 139;
 const TENS: u32 = 7;
 /// What every level costs after the last prestige: 10 to this.
 const MASTER: u32 = 72;
@@ -150,9 +150,9 @@ mod tests {
     #[test]
     fn levels_cost_more_each_and_ten_million_times_more_each_prestige() {
         let price = |l, p| next_price(&rich(Shells::ZERO, l, p)).unwrap();
-        assert_eq!([1, 2, 3, 4].map(|l| price(l, 0)), [1_000u32, 1_320, 1_743, 2_300].map(Shells::from));
-        assert_eq!(price(1, 1), Shells::pow10(10));
-        assert_eq!(price(1, 9), Shells::pow10(66));
+        assert_eq!([1, 2, 3, 4].map(|l| price(l, 0)), [80u32, 112, 155, 215].map(Shells::from));
+        assert_eq!(price(1, 1), Shells::pow10(7).times(80));
+        assert_eq!(price(1, 9), Shells::pow10(63).times(80));
         let last = price(49, 9);
         assert!(last > Shells::pow10(71) && last < Shells::pow10(72), "{last}");
         assert_eq!(next_price(&rich(Shells::ZERO, 50, 3)), None, "prestige first");

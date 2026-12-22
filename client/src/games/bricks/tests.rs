@@ -276,7 +276,7 @@ fn a_day_of_work_at_the_top_does_not_overflow() {
 fn away_is_capped_and_a_day_holds_only_a_day() {
     let mut s = with_crew(Crew::Snowman, 1);
     let away = back(&mut s, NOW + 30 * HOUR).unwrap();
-    assert_eq!((away.seconds, away.gain.made), (8 * HOUR, sh(6 * 60 * 8)));
+    assert_eq!((away.seconds, away.gain.made), (12 * HOUR, sh(6 * 60 * 12)));
     assert!(away.gain.bonus >= sh(u64::from(economy::BRICKS_DAY)));
     // Looking often loses nothing.
     let mut now = NOW + 30 * HOUR;
@@ -285,10 +285,10 @@ fn away_is_capped_and_a_day_holds_only_a_day() {
         assert_eq!(back(&mut s, now).unwrap().seconds, HOUR);
     }
     s.bricks.long_nights = 9;
-    assert_eq!(away_cap(&s.bricks), 12 * HOUR);
+    assert_eq!(away_cap(&s.bricks), 16 * HOUR);
     now += 20 * HOUR;
-    // 18 hours are paid: 6 are left of the day, then nothing.
-    assert_eq!(back(&mut s, now).unwrap().seconds, 6 * HOUR);
+    // 22 hours are paid: 2 are left of the day, then nothing.
+    assert_eq!(back(&mut s, now).unwrap().seconds, 2 * HOUR);
     now += HOUR;
     assert_eq!(back(&mut s, now), None);
     // The next day pays again.
@@ -490,7 +490,7 @@ fn the_ledger_wants_work_and_shells_and_doubles() {
     // Away work counts.
     s.bricks.read_ms = 0;
     back(&mut s, NOW + 30 * HOUR);
-    assert_eq!(s.bricks.read_ms, 8 * HOUR * 1_000);
+    assert_eq!(s.bricks.read_ms, 12 * HOUR * 1_000);
     s.bricks.pages = PAGES - 1;
     let last = page_price(&s.bricks);
     assert!(last > Shells::pow10(70) && last < Shells::PURSE, "{last}");
