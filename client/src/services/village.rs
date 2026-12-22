@@ -28,7 +28,8 @@ use std::{
 use banada_core::{
     identity::new_install_id,
     net::Posted,
-    village::{Act, Ask, News, Once, Out, Pot, Project, Reply, Word},
+    village::{Act, Ask, Goal, GoalNews, News, Once, Out, Pot, Project, Reply, Word, SHARES_EACH},
+    shells::Shells,
 };
 
 use super::{account, log};
@@ -49,6 +50,8 @@ const APPEARING_OFFLINE: &str = "Not while you appear offline.";
 const ONE_AT_A_TIME: &str = "Still waiting on your last one. Try again in a moment.";
 
 /// What is known of the village's site.
+// One of these is kept, so the room the news takes is no matter.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, PartialEq, Debug, Default)]
 pub enum Site {
     /// No answer yet (or not let in).
@@ -81,6 +84,14 @@ impl Site {
             _ => (&[][..], 0),
         };
         out.iter().filter(move |o| u64::from(o.left) > gone)
+    }
+
+    /// The goal being raised, if this Banada knows it.
+    pub fn goal(&self) -> Option<(Goal, &GoalNews)> {
+        match self {
+            Site::Open { news, .. } => news.goal.as_ref().and_then(|g| Some((banada_core::village::goal(&g.goal)?, g))),
+            _ => None,
+        }
     }
 
     /// The pot of `project`; `None`: nothing is known of the pots.
@@ -117,6 +128,12 @@ pub enum Note {
     Topped,
     /// The pot needed nothing more.
     Full,
+    /// A share counted.
+    Shared,
+    /// All ten shares are given.
+    AllGiven,
+    /// The goal stands already.
+    Stands,
 }
 
 impl Note {
@@ -131,6 +148,9 @@ impl Note {
             Note::Chipped => "Your shells are in the pot.",
             Note::Topped => "The pot needed less. The rest is back in your purse.",
             Note::Full => "That pot is full. Nothing was spent.",
+            Note::Shared => "Your share is in.",
+            Note::AllGiven => "You've given all ten. Nothing was spent.",
+            Note::Stands => "It's finished already. Nothing was spent.",
         }
     }
 }
@@ -243,6 +263,35 @@ impl Village {
             && save.village.pending.is_none()
             && shells > 0
             && save.shells >= shells
+    }
+
+    /// The goal being raised, as the site has it.
+    pub fn goal(&self) -> Option<(Goal, &GoalNews)> {
+        self.site.goal()
+    }
+
+    /// May a share be given? Also while appearing offline.
+    pub fn can_share(&self, save: &IglooSave, price: Shells) -> bool {
+        self.goal().is_some_and(|(goal, news)| news.mine < SHARES_EACH && !save.village.raised.contains(&goal))
+            && save.village.pending.is_none()
+            && save.shells >= price
+    }
+
+    /// The click: set the price of a share aside. It goes out from `poll`.
+    pub fn share(&mut self, igloo: &mut Igloo) -> bool {
+        let Some((goal, _)) = self.goal() else { return false };
+        self.can_share(igloo.get(), rules::share_price(igloo.get())) && self.begin(igloo, |s, id| rules::hold_share(s, id, goal))
+    }
+
+    /// What to say under the goal's button.
+    pub fn share_status(&self, save: &IglooSave) -> Option<String> {
+        if let Some(pending) = &save.village.pending {
+            return Some(match pending.act {
+                Act::Share => self.waiting(pending),
+                Act::Use | Act::Chip => ONE_AT_A_TIME.to_owned(),
+            });
+        }
+        self.note.as_ref().filter(|(act, ..)| *act == Act::Share).map(|(.., note)| note.words().to_owned())
     }
 
     /// The click: set the shells aside. They go out from `poll`.
@@ -391,6 +440,9 @@ impl Village {
             igloo.update(|s| rules::settle(s, id, reply.taken));
             self.note = ended(match reply.word {
                 _ if reply.taken > 0 && pending.act == Act::Use => Note::Done,
+                _ if reply.taken > 0 && pending.act == Act::Share => Note::Shared,
+                Word::Already if pending.act == Act::Share => Note::AllGiven,
+                Word::Full if pending.act == Act::Share => Note::Stands,
                 _ if pending.held <= reply.taken && reply.taken > 0 => Note::Chipped,
                 _ if reply.taken > 0 => Note::Topped,
                 Word::Void => Note::Back,
@@ -427,6 +479,13 @@ impl Village {
         let Site::Open { news, .. } = &self.site else { return };
         if news.built.iter().any(|p| !igloo.get().village.built(*p)) {
             igloo.update(|s| rules::add_built(&mut s.village, &news.built));
+        }
+        let village = &igloo.get().village;
+        let missing = |done: &banada_core::village::Raised| {
+            banada_core::village::goal(&done.goal).is_some_and(|g| !village.raised.contains(&g) || (done.mine && !village.keepsakes.contains(&g)))
+        };
+        if news.raised.iter().any(missing) {
+            igloo.update(|s| rules::add_raised(&mut s.village, &news.raised));
         }
     }
 

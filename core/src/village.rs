@@ -144,6 +144,32 @@ impl Once {
     }
 }
 
+things! {
+    /// A building the whole group raises together, one at a time, picked by
+    /// the owner. No deadline and no way to fail.
+    Goal:
+    Lighthouse = "lighthouse", "Isla's lighthouse";
+    LongTable = "longtable", "The long table";
+    Harbour = "harbour", "The old harbour";
+}
+
+/// The most shares one friend can give one goal.
+pub const SHARES_EACH: u8 = 10;
+/// Shares a goal takes for every friend who opened Banada lately.
+pub const SHARES_PER_FRIEND: u32 = 5;
+/// "Lately": within this many seconds.
+pub const ACTIVE_SECS: u64 = 14 * 24 * 60 * 60;
+
+/// The shares a goal takes while `active` friends are around.
+pub fn goal_size(active: usize) -> u32 {
+    u32::try_from(active.max(1)).unwrap_or(u32::MAX).saturating_mul(SHARES_PER_FRIEND)
+}
+
+/// The goal of this word.
+pub fn goal(word: &str) -> Option<Goal> {
+    Goal::ALL.iter().copied().find(|g| g.word() == word)
+}
+
 /// What someone says is out at their spot, cut down to what can be: known
 /// spot things, none twice, at most two.
 pub fn clean_spot(words: Vec<String>) -> Vec<String> {
@@ -189,6 +215,11 @@ pub enum Act {
     Use,
     /// Shells into a project's pot.
     Chip,
+    /// One share of the goal being raised. The price is the sender's own
+    /// (a day of their village), so the site counts shares, not shells:
+    /// `Reply::taken` is 1 if the share counted (spend all of it), else 0
+    /// (give all of it back).
+    Share,
 }
 
 /// `POST /village`.
@@ -235,7 +266,7 @@ pub struct Reply {
 }
 
 /// A village block too new to be read is none: what was `taken` still settles.
-fn if_readable<'de, D: Deserializer<'de>>(d: D) -> Result<Option<News>, D::Error> {
+fn if_readable<'de, T: DeserializeOwned, D: Deserializer<'de>>(d: D) -> Result<Option<T>, D::Error> {
     Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).ok())
 }
 
@@ -246,6 +277,29 @@ pub struct Pot {
     pub put: u32,
     #[serde(default)]
     pub names: Vec<String>,
+}
+
+/// The goal being raised, as one friend sees it. Who gave, never how much.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GoalNews {
+    /// A `Goal`'s word (a newer site may have others).
+    pub goal: String,
+    pub given: u32,
+    pub needed: u32,
+    /// First names, in the order they first gave.
+    pub names: Vec<String>,
+    /// The shares the asker has given.
+    pub mine: u8,
+}
+
+/// A goal that was finished. It stands in everyone's village.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Raised {
+    pub goal: String,
+    /// The asker gave, so has its keepsake.
+    pub mine: bool,
 }
 
 /// A use-once thing out in the village now.
@@ -273,6 +327,10 @@ pub struct News {
     pub out: Vec<Out>,
     /// How many of each use-once thing the asker has left today.
     pub left: BTreeMap<String, u8>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "if_readable")]
+    pub goal: Option<GoalNews>,
+    #[serde(deserialize_with = "readable")]
+    pub raised: Vec<Raised>,
 }
 
 /// A list without the things a newer site added.
