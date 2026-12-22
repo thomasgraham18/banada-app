@@ -103,8 +103,7 @@ impl BuddyUi {
             kit::page_scroll(ui, |ui| {
                 let save = settings.get().buddy.clone();
                 let subtitle = format!("{} {}", lines::nature(&dressed.buddy), together(save.days));
-                let opened = Opened::of(&save);
-                nav = games::header_with(ui, Page::Buddy, "Your buddy", &save.name, igloo, (opened, &save.name), None);
+                nav = games::header_with(ui, Page::Buddy, "Your buddy", &save.name, igloo, &games::Who::of(settings.get()), None);
                 ui.label(RichText::new(subtitle).font(text(15.0)).color(kit::pal::text_body()));
                 ui.add_space(space::M);
                 let chosen = self.tab as usize;

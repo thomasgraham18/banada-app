@@ -32,6 +32,11 @@ pub const LAMP: &str = r##"<path d="M14 12 Q22 0 30 12"/><rect x="12" y="12" wid
 pub const CHEF_HAT: &str = r##"<path d="M12 30 Q3 28 6 19 Q9 13 15 16 Q16 7 22 7 Q28 7 29 16 Q35 13 38 19 Q41 28 32 30 Z"/><path d="M12 30 H32 V36 H12 Z"/>"##;
 pub const EXPLORER_CAP: &str = r##"<path d="M9 30 Q9 15 22 15 Q35 15 35 30 Z"/><path d="M5 30 H39 Q37 35 29 34"/><path d="M22 15 V5 L32 8.5 L22 12"/>"##;
 
+/// Card shark's hat, a dealer's eyeshade: a thin strap and, open above it,
+/// the wide brim (`VISOR_BRIM`, which the buddy's own drawing tints).
+pub const VISOR: &str = r##"<path d="M8 24 V20 Q22 11 36 20 V24"/><path d="M8 24 Q22 16 36 24 L43 29 Q39 37 22 37 Q5 37 1 29 Z"/><path d="M7 30 Q22 34 37 30" fill="none"/>"##;
+pub const VISOR_BRIM: &str = "M8 24 Q22 16 36 24 L43 29 Q39 37 22 37 Q5 37 1 29 Z";
+
 /// The achievements' own drawings, 44 x 44 like the hats (not on the boards).
 pub fn feat(f: Feat) -> &'static str {
     match f {
@@ -53,6 +58,13 @@ pub fn feat(f: Feat) -> &'static str {
         Feat::MendedNet => r##"<path d="M6 8 H38 M8 8 Q8 32 22 39 Q36 32 36 8 M12 8 L32 30 M22 8 L35 21 M32 8 L12 30 M22 8 L9 21"/><path d="M22 18 L28 24 L22 30 L16 24 Z M20 22 L24 26 M24 22 L20 26"/>"##,
         // Three flakes under a crescent moon.
         Feat::CalmWinter => r##"<path d="M27 6 A10 10 0 1 0 33 20 A8 8 0 0 1 27 6 Z M9 29 V37 M5 33 H13 M22 29 V37 M18 33 H26 M35 29 V37 M31 33 H39"/>"##,
+        // Two cards, one behind the other.
+        Feat::DealtIn => r##"<path d="M6 14 L21 10 L27 34 L12 38 Z M22 10 L23 6 L38 10 L32 34 L27 33 M16.5 19 L19 24 L16.5 29 L14 24 Z"/>"##,
+        Feat::CardShark => VISOR,
+        // A face of stone that gives nothing away.
+        Feat::StoneFace => r##"<path d="M12 38 L10 16 Q11 6 22 6 Q33 6 34 16 L32 38 Z M14 18 H20 M24 18 H30 M22 18 V27 H19 M16 32 H28"/>"##,
+        // Three curtains of light over the snow.
+        Feat::NorthernLights => r##"<path d="M4 15 Q13 5 22 11 Q31 17 40 7 M8 16 V26 M15 13 V30 M22 15 V23 M29 17 V29 M36 15 V22 M4 39 Q13 33 22 38 Q31 33 40 39"/>"##,
         Feat::ParcelService => r##"<rect x="7" y="15" width="30" height="22"/><path d="M7 23 H37 M22 15 V37 M22 15 Q12 14 13 8 Q19 5 22 15 Q25 5 31 8 Q32 14 22 15"/>"##,
         Feat::Handy => r##"<path d="M34 9 L28 15 L29 19 L33 20 L38 14 Q40 24 31 26 Q28 26 26 25 L13 38 Q9 40 6 36 Q4 33 7 30 L20 18 Q18 7 28 6 Q32 6 34 9 Z"/>"##,
         Feat::Marathon => r##"<circle cx="22" cy="24" r="14"/><path d="M22 16 V24 L28 28 M18 5 H26 M22 5 V10"/>"##,

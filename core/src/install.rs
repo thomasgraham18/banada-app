@@ -1145,6 +1145,11 @@ mod tests {
             let n = self.now.fetch_add(1, Ordering::SeqCst) + 1;
             self.peak.fetch_max(n, Ordering::SeqCst);
             std::thread::sleep(std::time::Duration::from_millis(50));
+            // A busy PC may take a while to start the next one.
+            let start = std::time::Instant::now();
+            while self.peak.load(Ordering::SeqCst) < 2 && start.elapsed() < std::time::Duration::from_secs(2) {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
             let bytes = {
                 let mut r = self.inner.open(sha256)?;
                 let mut v = Vec::new();

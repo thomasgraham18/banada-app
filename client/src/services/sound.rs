@@ -1,7 +1,8 @@
 //! Sound for the buddy's games, straight through Windows: a long stretch of
 //! samples that can start anywhere and says how far it has played, and short
-//! sounds on top. One channel, `synth::RATE` samples a second. A PC without
-//! a sound card just stays silent.
+//! sounds on top. The music says its own rate and channels; the short sounds
+//! are one channel, `synth::RATE` samples a second. A PC without a sound card
+//! just stays silent.
 
 use std::sync::Arc;
 #[cfg(windows)]
@@ -25,17 +26,41 @@ use crate::games::pulse::synth::{self, RATE};
 use crate::games::pulse::synth::RATE;
 use crate::games::pulse::synth::Sound;
 
+/// A stretch of music: its samples, the channels taking turns.
+#[derive(Default)]
+pub struct Song {
+    pub pcm: Vec<i16>,
+    /// Frames a second.
+    pub rate: u32,
+    pub channels: u16,
+}
+
+impl Song {
+    pub fn seconds(&self) -> f64 {
+        let a_second = f64::from(self.rate) * f64::from(self.channels);
+        if a_second > 0.0 {
+            self.pcm.len() as f64 / a_second
+        } else {
+            0.0
+        }
+    }
+}
+
 #[cfg(windows)]
-fn format() -> WAVEFORMATEX {
-    WAVEFORMATEX {
+fn open_output((rate, channels): (u32, u16)) -> Option<HWAVEOUT> {
+    let mut out: HWAVEOUT = std::ptr::null_mut();
+    let format = WAVEFORMATEX {
         wFormatTag: WAVE_FORMAT_PCM as u16,
-        nChannels: 1,
-        nSamplesPerSec: RATE,
-        nAvgBytesPerSec: RATE * 2,
-        nBlockAlign: 2,
+        nChannels: channels,
+        nSamplesPerSec: rate,
+        nAvgBytesPerSec: rate * u32::from(channels) * 2,
+        nBlockAlign: channels * 2,
         wBitsPerSample: 16,
         cbSize: 0,
-    }
+    };
+    // SAFETY: both pointers are valid for the call; no callback is used.
+    let failed = unsafe { waveOutOpen(&mut out, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL) };
+    (failed == 0).then_some(out)
 }
 
 #[cfg(windows)]
@@ -51,7 +76,7 @@ impl Player {
         None
     }
 
-    pub fn play(&mut self, _pcm: &Arc<Vec<i16>>, _from: usize) -> bool {
+    pub fn play(&mut self, _song: &Arc<Song>, _from: f64) -> bool {
         match self.0 {}
     }
 
@@ -59,7 +84,7 @@ impl Player {
         match self.0 {}
     }
 
-    pub fn position(&self) -> Option<usize> {
+    pub fn position(&self) -> Option<f64> {
         match self.0 {}
     }
 }
@@ -68,27 +93,35 @@ impl Player {
 #[cfg(windows)]
 pub struct Player {
     out: HWAVEOUT,
+    /// The rate and channels `out` was opened for.
+    format: (u32, u16),
     /// What Windows is playing now: its header and the samples it points
     /// into. Both must stay put until `stop`.
-    playing: Option<(Box<WAVEHDR>, Arc<Vec<i16>>)>,
-    /// The sample it started from.
+    playing: Option<(Box<WAVEHDR>, Arc<Song>)>,
+    /// The frame it started from.
     from: usize,
 }
 
 #[cfg(windows)]
 impl Player {
     pub fn open() -> Option<Player> {
-        let mut out: HWAVEOUT = std::ptr::null_mut();
-        let format = format();
-        // SAFETY: both pointers are valid for the call; no callback is used.
-        let failed = unsafe { waveOutOpen(&mut out, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL) };
-        (failed == 0).then_some(Player { out, playing: None, from: 0 })
+        let format = (RATE, 1);
+        open_output(format).map(|out| Player { out, format, playing: None, from: 0 })
     }
 
-    /// Play from this sample on, instead of whatever was playing.
-    pub fn play(&mut self, pcm: &Arc<Vec<i16>>, from: usize) -> bool {
+    /// Play from this many seconds in, instead of whatever was playing.
+    pub fn play(&mut self, song: &Arc<Song>, from: f64) -> bool {
         self.stop();
-        let Some(rest) = pcm.get(from..).filter(|r| !r.is_empty()) else { return false };
+        let channels = usize::from(song.channels);
+        let frame = (from.max(0.0) * f64::from(song.rate)) as usize;
+        let Some(rest) = song.pcm.get(frame * channels..).filter(|r| !r.is_empty()) else { return false };
+        let format = (song.rate, song.channels);
+        if format != self.format {
+            let Some(out) = open_output(format) else { return false };
+            // SAFETY: open, and nothing plays on it: it was stopped above.
+            unsafe { waveOutClose(self.out) };
+            (self.out, self.format) = (out, format);
+        }
         let mut header = Box::new(WAVEHDR {
             // Windows only reads it.
             lpData: rest.as_ptr().cast_mut().cast(),
@@ -107,24 +140,24 @@ impl Player {
             }
         };
         if started {
-            self.from = from;
-            self.playing = Some((header, pcm.clone()));
+            self.from = frame;
+            self.playing = Some((header, song.clone()));
         }
         started
     }
 
     pub fn stop(&mut self) {
-        let Some((mut header, pcm)) = self.playing.take() else { return };
+        let Some((mut header, song)) = self.playing.take() else { return };
         // SAFETY: `out` is open. After the reset Windows is done with the header.
         unsafe {
             waveOutReset(self.out);
             waveOutUnprepareHeader(self.out, &mut *header, HEADER);
         }
-        drop(pcm);
+        drop(song);
     }
 
-    /// The sample that is heard now. `None` while nothing plays.
-    pub fn position(&self) -> Option<usize> {
+    /// How many seconds into the song is heard now. `None` while nothing plays.
+    pub fn position(&self) -> Option<f64> {
         self.playing.as_ref()?;
         let mut time = MMTIME { wType: TIME_SAMPLES, ..Default::default() };
         // SAFETY: `out` is open and `time` is a whole MMTIME; which part of the
@@ -135,11 +168,11 @@ impl Player {
             }
             match time.wType {
                 TIME_SAMPLES => time.u.sample,
-                TIME_BYTES => time.u.cb / 2,
+                TIME_BYTES => time.u.cb / (2 * u32::from(self.format.1)),
                 _ => return None,
             }
         };
-        Some(self.from + played as usize)
+        Some((self.from as f64 + f64::from(played)) / f64::from(self.format.0))
     }
 }
 
@@ -207,15 +240,20 @@ mod tests {
     #[ignore = "needs a sound output"]
     fn a_sound_output_says_how_far_it_is() {
         let mut player = Player::open().expect("no sound output");
-        assert!(player.play(&Arc::new(vec![0; 3 * RATE as usize]), RATE as usize));
-        std::thread::sleep(std::time::Duration::from_millis(1000));
-        let at = player.position().expect("no position") as f32 / RATE as f32;
-        assert!((1.4..2.2).contains(&at), "{at}");
-        // From somewhere else, and stopped.
-        assert!(player.play(&Arc::new(vec![0; 3 * RATE as usize]), 0));
-        std::thread::sleep(std::time::Duration::from_millis(500));
-        let at = player.position().expect("no position") as f32 / RATE as f32;
-        assert!((0.1..0.8).contains(&at), "{at}");
+        // The synth's kind of song, then a stereo recording's.
+        for (rate, channels) in [(RATE, 1), (44_100, 2)] {
+            let song = Arc::new(Song { pcm: vec![0; 3 * rate as usize * usize::from(channels)], rate, channels });
+            assert!((song.seconds() - 3.0).abs() < 1e-9);
+            assert!(player.play(&song, 1.0));
+            std::thread::sleep(std::time::Duration::from_millis(1000));
+            let at = player.position().expect("no position");
+            assert!((1.4..2.2).contains(&at), "{at}");
+            // From somewhere else.
+            assert!(player.play(&song, 0.0));
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let at = player.position().expect("no position");
+            assert!((0.1..0.8).contains(&at), "{at}");
+        }
         player.stop();
     }
 }

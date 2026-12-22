@@ -377,13 +377,27 @@ impl Server {
     /// no longer at revision `had`. Gives the status and the answer.
     pub fn wait_for_table(&self, had: Option<u64>) -> Result<(u16, Vec<u8>)> {
         // Five seats and what is owed are a few KB.
+        self.wait_for("/table", had, Duration::from_secs(crate::table::ASK_TIMEOUT_SECS))
+    }
+
+    /// `GET /holdem` (`holdem`), the same for Igloo Hold'em's table.
+    pub fn wait_for_holdem(&self, had: Option<u64>) -> Result<(u16, Vec<u8>)> {
+        // At most 200 dues of one friend's: well under the limit.
+        self.wait_for("/holdem", had, Duration::from_secs(crate::holdem::ASK_TIMEOUT_SECS))
+    }
+
+    /// `GET /room` (`rooms`), the same for the other games' shared table.
+    pub fn wait_for_room(&self, had: Option<u64>) -> Result<(u16, Vec<u8>)> {
+        self.wait_for("/room", had, Duration::from_secs(crate::rooms::HOLD_SECS + 15))
+    }
+
+    fn wait_for(&self, path: &str, had: Option<u64>, timeout: Duration) -> Result<(u16, Vec<u8>)> {
         const MAX: u64 = 64 * 1024;
         let url = match had {
-            Some(had) => format!("{}/table?had={had}", self.base_url),
-            None => format!("{}/table", self.base_url),
+            Some(had) => format!("{}{path}?had={had}", self.base_url),
+            None => format!("{}{path}", self.base_url),
         };
         let net = |message: String| Error::Network { url: url.clone(), message };
-        let timeout = Duration::from_secs(crate::table::ASK_TIMEOUT_SECS);
         let response = self.client.get(&url).timeout(timeout).send().map_err(|e| net(with_causes(&e)))?;
         let status = response.status().as_u16();
         let mut bytes = Vec::new();
@@ -407,6 +421,22 @@ impl Server {
             return Err(Error::ContentRejected("the pack list is older than one this PC already had".into()));
         }
         Ok(())
+    }
+
+    /// Polar Pulse's music pack (see `music`), signed. Never from a saved
+    /// copy, and never without a key.
+    pub fn fetch_music(&self) -> Result<crate::music::Pack> {
+        let url = format!("{}/music.json", self.base_url);
+        if self.key.is_none() {
+            return Err(Error::ContentRejected("the music pack needs the content key".into()));
+        }
+        let (bytes, _) = self.get_signed_live("the music pack", &url)?;
+        crate::music::Pack::parse(&bytes)
+    }
+
+    /// Where the music pack's files are downloaded from.
+    pub fn music_files(&self) -> MusicFiles<'_> {
+        MusicFiles(self)
     }
 
     /// Returns the manifest plus the hash of the exact bytes received
@@ -445,20 +475,13 @@ impl Server {
     }
 }
 
-impl BlobSource for Server {
-    fn open(&self, sha256: &Sha256) -> Result<Box<dyn Read + '_>> {
-        Ok(Box::new(self.get(&self.blob_url(sha256), BLOB_TIMEOUT)?))
-    }
-
-    /// Asks for `Range: bytes=<offset>-`. A 206 whose Content-Range starts
-    /// at `offset` continues the file; a 200 (the server ignored the range)
-    /// starts it over. Anything else is an error, or (a range the server
-    /// won't serve, or a 206 for some other part) a plain full request.
-    fn open_from(&self, sha256: &Sha256, offset: u64) -> Result<(Box<dyn Read + '_>, u64)> {
+impl Server {
+    /// `url` from byte `offset` on (see `BlobSource::open_from`).
+    fn open_file(&self, url: String, offset: u64) -> Result<(Box<dyn Read + '_>, u64)> {
+        let whole = || -> Result<Box<dyn Read + '_>> { Ok(Box::new(self.get(&url, BLOB_TIMEOUT)?)) };
         if offset == 0 {
-            return Ok((self.open(sha256)?, 0));
+            return Ok((whole()?, 0));
         }
-        let url = self.blob_url(sha256);
         let net = |e: reqwest::Error| Error::Network {
             url: url.clone(),
             message: e.to_string(),
@@ -470,7 +493,7 @@ impl BlobSource for Server {
             206 if content_range_start(&response) == Some(offset) => Ok((Box::new(response), offset)),
             206 | 416 => {
                 drop(response);
-                Ok((self.open(sha256)?, 0))
+                Ok((whole()?, 0))
             }
             403 => Err(Error::NotApproved),
             code => Err(Error::Network {
@@ -478,6 +501,33 @@ impl BlobSource for Server {
                 message: format!("HTTP status {code}"),
             }),
         }
+    }
+}
+
+impl BlobSource for Server {
+    fn open(&self, sha256: &Sha256) -> Result<Box<dyn Read + '_>> {
+        Ok(Box::new(self.get(&self.blob_url(sha256), BLOB_TIMEOUT)?))
+    }
+
+    /// Asks for `Range: bytes=<offset>-`. A 206 whose Content-Range starts
+    /// at `offset` continues the file; a 200 (the server ignored the range)
+    /// starts it over. Anything else is an error, or (a range the server
+    /// won't serve, or a 206 for some other part) a plain full request.
+    fn open_from(&self, sha256: &Sha256, offset: u64) -> Result<(Box<dyn Read + '_>, u64)> {
+        self.open_file(self.blob_url(sha256), offset)
+    }
+}
+
+/// The music pack's files (`/music/<sha256>`).
+pub struct MusicFiles<'a>(&'a Server);
+
+impl BlobSource for MusicFiles<'_> {
+    fn open(&self, sha256: &Sha256) -> Result<Box<dyn Read + '_>> {
+        Ok(self.open_from(sha256, 0)?.0)
+    }
+
+    fn open_from(&self, sha256: &Sha256, offset: u64) -> Result<(Box<dyn Read + '_>, u64)> {
+        self.0.open_file(format!("{}/music/{sha256}", self.0.base_url), offset)
     }
 }
 

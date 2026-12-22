@@ -26,6 +26,7 @@ mod prism_page;
 mod release_card;
 mod release_run;
 mod mods_page;
+mod music_card;
 mod self_update;
 mod server_page;
 mod theme;

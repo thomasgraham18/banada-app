@@ -314,10 +314,14 @@ pub struct MenuItem<'a> {
     pub hint: Option<String>,
 }
 
+/// Between a menu and the group set apart from it, at least.
+const MENU_APART: f32 = 24.0;
+
 /// The same switch for a whole menu of places: one strip, the chosen one
-/// filled. The words close up before it breaks onto a second row. Returns the
-/// one clicked.
-pub fn menu(ui: &mut Ui, items: &[MenuItem], chosen: usize) -> Option<usize> {
+/// filled, and the last `apart` items as a strip of their own at the right
+/// end. The words close up before anything breaks onto a second row. Returns
+/// the one clicked.
+pub fn menu(ui: &mut Ui, items: &[MenuItem], chosen: usize, apart: usize) -> Option<usize> {
     let room = ui.available_width();
     // The largest lettering that fits on one row: (size, spacing, least room
     // beside a word).
@@ -328,7 +332,8 @@ pub fn menu(ui: &mut Ui, items: &[MenuItem], chosen: usize) -> Option<usize> {
             .map(|i| ui.painter().layout_job(spaced_job(&i.label.to_uppercase(), mono_bold(size), crate::pal::text(), spacing)))
             .collect();
         let words: f32 = galleys.iter().map(|g| g.size().x).sum();
-        let pad = ((room - words) / items.len().max(1) as f32).floor();
+        let split = if apart > 0 { MENU_APART } else { 0.0 };
+        let pad = ((room - words - split) / items.len().max(1) as f32).floor();
         let fits = pad >= least;
         // Too many even for the smallest: rows of the usual size.
         if fitted.is_none() || fits {
@@ -339,58 +344,68 @@ pub fn menu(ui: &mut Ui, items: &[MenuItem], chosen: usize) -> Option<usize> {
         }
     }
     let (galleys, pad) = fitted?;
-    // Rows, as (first, past the last).
-    let mut rows = vec![(0, 0)];
-    let mut x = 0.0;
-    for (i, galley) in galleys.iter().enumerate() {
-        let width = galley.size().x + pad;
-        if x + width > room && x > 0.0 {
-            rows.push((i, i));
-            x = 0.0;
-        }
-        x += width;
-        if let Some(row) = rows.last_mut() {
-            row.1 = i + 1;
-        }
-    }
     let height = 32.0;
     let gap = 6.0;
-    let (all, _) = ui.allocate_exact_size(vec2(room, rows.len() as f32 * (height + gap) - gap), Sense::hover());
-    let mut clicked = None;
-    for (r, &(first, end)) in rows.iter().enumerate() {
-        let top = all.top() + r as f32 * (height + gap);
-        let mut x = all.left();
-        for i in first..end {
-            let item = &items[i];
-            let enabled = item.enabled && ui.is_enabled();
-            let side = Rect::from_min_size(egui::pos2(x, top), vec2(galleys[i].size().x + pad, height));
-            x += side.width();
-            let response = ui.interact(side, ui.scope_id().with(("menu", i)), if enabled { Sense::click() } else { Sense::hover() });
-            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, i == chosen, item.label));
-            let painter = ui.painter();
-            let text_color = if i == chosen {
-                painter.rect_filled(side, 0, item.color);
-                crate::pal::on_fill()
-            } else if !enabled {
-                crate::pal::muted().gamma_multiply(0.45)
-            } else {
-                if response.hovered() {
-                    painter.rect_filled(side, 0, item.color.gamma_multiply(0.10));
-                    ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-                }
-                // A place with a colour of its own shows it before it is chosen.
-                if item.color == accent() { crate::pal::muted() } else { item.color }
-            };
-            painter.galley_with_override_text_color(side.center() - galleys[i].size() / 2.0, galleys[i].clone(), text_color);
-            if enabled && response.clicked() && i != chosen {
-                clicked = Some(i);
-            }
-            if let Some(hint) = &item.hint {
-                response.on_hover_text(hint);
-            }
+    let width = |i: usize| galleys[i].size().x + pad;
+    // Where each one goes: (row, left edge from the menu's).
+    let first_apart = items.len().saturating_sub(apart);
+    let mut places = Vec::with_capacity(items.len());
+    let (mut row, mut x) = (0, 0.0);
+    for i in 0..first_apart {
+        if x + width(i) > room && x > 0.0 {
+            (row, x) = (row + 1, 0.0);
         }
-        let strip = Rect::from_min_max(egui::pos2(all.left(), top), egui::pos2(x, top + height));
-        ui.painter().rect_stroke(strip, 0, Stroke::new(1.0, crate::pal::muted().gamma_multiply(0.5)), StrokeKind::Inside);
+        places.push((row, x));
+        x += width(i);
+    }
+    // The group apart stays together, on the last row if there is room.
+    let wide: f32 = (first_apart..items.len()).map(width).sum();
+    if apart > 0 && x + MENU_APART + wide > room && x > 0.0 {
+        row += 1;
+    }
+    let mut x = (room - wide).max(0.0);
+    for i in first_apart..items.len() {
+        places.push((row, x));
+        x += width(i);
+    }
+    let (all, _) = ui.allocate_exact_size(vec2(room, (row + 1) as f32 * (height + gap) - gap), Sense::hover());
+    let mut clicked = None;
+    // Each strip's outline: one for every run in a row.
+    let mut strips: Vec<((usize, bool), Rect)> = Vec::new();
+    for (i, &(row, x)) in places.iter().enumerate() {
+        let item = &items[i];
+        let enabled = item.enabled && ui.is_enabled();
+        let side = Rect::from_min_size(all.min + vec2(x, row as f32 * (height + gap)), vec2(width(i), height));
+        let strip = (row, i >= first_apart);
+        match strips.last_mut() {
+            Some((last, rect)) if *last == strip => *rect = rect.union(side),
+            _ => strips.push((strip, side)),
+        }
+        let response = ui.interact(side, ui.scope_id().with(("menu", i)), if enabled { Sense::click() } else { Sense::hover() });
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, i == chosen, item.label));
+        let painter = ui.painter();
+        let text_color = if i == chosen {
+            painter.rect_filled(side, 0, item.color);
+            crate::pal::on_fill()
+        } else if !enabled {
+            crate::pal::muted().gamma_multiply(0.45)
+        } else {
+            if response.hovered() {
+                painter.rect_filled(side, 0, item.color.gamma_multiply(0.10));
+                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+            }
+            item.color
+        };
+        painter.galley_with_override_text_color(side.center() - galleys[i].size() / 2.0, galleys[i].clone(), text_color);
+        if enabled && response.clicked() && i != chosen {
+            clicked = Some(i);
+        }
+        if let Some(hint) = &item.hint {
+            response.on_hover_text(hint);
+        }
+    }
+    for (_, rect) in strips {
+        ui.painter().rect_stroke(rect, 0, Stroke::new(1.0, crate::pal::muted().gamma_multiply(0.5)), StrokeKind::Inside);
     }
     clicked
 }

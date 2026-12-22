@@ -1,9 +1,9 @@
 //! What belongs to the buddy games, drawn like the buddies: treats, the
-//! Snow Market's things, the Old Walrus, the cards' suits and Polar Pulse's
+//! Snow Market's things, Mr. Walrus, the cards' suits and Polar Pulse's
 //! pieces. All original; line colours are the tokens'.
 
 use banada_core::buddy::{Glow, Moment};
-use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Vec2};
+use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Stroke, Vec2};
 
 use crate::{
     buddy::{feet, paint_buddy, Dressed, BEAR_CX, BEAR_GROUND, BEAR_R},
@@ -470,6 +470,25 @@ fn picture(item: Item) -> Drawing {
             crate::pal::violet(),
             format!(r##"<rect x="4" y="9" width="52" height="26"/><rect x="8" y="13" width="44" height="18" stroke="{MI}" stroke-width="1.3"/><path d="M15 22 H36 M41 22 H45" fill="none" stroke="{WW}"/>"##),
         ),
+        Item::IceChips => {
+            // One chip of a stack, `y` its top face.
+            let chip = |x: f32, y: f32, c: &str| {
+                format!(
+                    r##"<g stroke="{c}"><path d="M{l} {y} v5 a13 4.5 0 0 0 26 0 v-5"/><ellipse cx="{x}" cy="{y}" rx="13" ry="4.5"/><path d="M{a} {b} v4 M{x} {d} v4 M{e} {b} v4" fill="none" stroke="{WW}" stroke-width="1.4"/></g>"##,
+                    l = x - 13.0,
+                    a = x - 7.0,
+                    b = y + 4.0,
+                    d = y + 5.0,
+                    e = x + 7.0,
+                )
+            };
+            // Each stack from the bottom up, so a chip covers the one below.
+            let stacks: String = [(17.0, 34.0, CY), (17.0, 27.0, MI), (17.0, 20.0, CY), (17.0, 13.0, VI), (44.0, 34.0, VI), (44.0, 27.0, CY)]
+                .map(|(x, y, c)| chip(x, y, c))
+                .concat();
+            let top = format!(r##"<g fill="none" stroke="{WW}" stroke-width="1.2"><ellipse cx="17" cy="13" rx="6" ry="1.8"/><ellipse cx="44" cy="27" rx="6" ry="1.8"/></g>"##);
+            Drawing::new("ice-chips", size, crate::pal::cyan(), stacks + &top)
+        }
         _ => worn(item).or_else(|| corner(item)).unwrap_or_else(shell),
     }
 }
@@ -529,7 +548,7 @@ pub fn paint_moment(painter: &Painter, rect: Rect, moment: Moment, d: &Dressed) 
     }
 }
 
-// -------------------------------------------------------- The Old Walrus ---
+// -------------------------------------------------------- Mr. Walrus ---
 
 /// The dealer's face.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -580,7 +599,18 @@ fn walrus(face: Walrus) -> Drawing {
     Drawing { line: 2.4, ..Drawing::new(key, WALRUS, crate::pal::violet(), svg) }
 }
 
-/// The Old Walrus behind its table, whose edge is `foot`'s height.
+/// The Lucky Tusk: one walrus tusk in line style, `height` tall, its point
+/// down and its middle above `foot`. The band at the root says it is a prize.
+pub fn paint_tusk(painter: &Painter, foot: Pos2, height: f32) {
+    let at = |x: f32, y: f32| foot + vec2((x - 0.36) * height * 0.9, (y - 1.0) * height);
+    // Down the outer side to the point, and back up the inner one.
+    let outline = [(0.08, 0.0), (0.05, 0.3), (0.13, 0.6), (0.32, 0.85), (0.72, 1.0), (0.55, 0.72), (0.48, 0.45), (0.50, 0.2), (0.52, 0.0), (0.08, 0.0)];
+    let line = (height / 14.0).clamp(1.0, 2.0);
+    crate::paint::neon_line(painter, outline.iter().map(|&(x, y)| at(x, y)).collect(), line, crate::pal::warm_white());
+    painter.line_segment([at(0.06, 0.2), at(0.50, 0.2)], Stroke::new(line, crate::pal::amber()));
+}
+
+/// Mr. Walrus behind its table, whose edge is `foot`'s height.
 pub fn paint_walrus(painter: &Painter, foot: Pos2, width: f32, face: Walrus, pose: Pose) {
     let size = WALRUS * (width / WALRUS.x);
     walrus(face).paint(painter, Rect::from_min_size(foot - vec2(size.x / 2.0, size.y), size), 7.0, pose);

@@ -1,5 +1,5 @@
 //! The friends' table of Igloo 21 (`banada_core::table`): five seats, one
-//! clock, the Old Walrus. Only the site server has it.
+//! clock, Mr. Walrus. Only the site server has it.
 //!
 //! The table itself (`Game`) is in memory: a restart takes it away, and each
 //! app gets back a bet on a round that never ended. Only what is owed for
@@ -158,6 +158,7 @@ struct Place {
 }
 
 pub struct Game {
+    scored: Vec<(u64, String, i32)>,
     places: [Place; SEATS],
     friends: Friends,
     dice: fn() -> u64,
@@ -187,6 +188,7 @@ impl Game {
     /// started last time).
     pub fn new(owed: Owed, rev: u64, dice: fn() -> u64) -> Game {
         Game {
+            scored: Vec::new(),
             places: Default::default(),
             friends: Friends::new(),
             dice,
@@ -422,6 +424,12 @@ impl Game {
         self.changed();
     }
 
+    /// Rounds scored since last asked: the round, whose, and what it brought
+    /// in half bets (a win is +2), so that a full purse counts for nothing.
+    pub fn take_scored(&mut self) -> Vec<(u64, String, i32)> {
+        std::mem::take(&mut self.scored)
+    }
+
     fn end(&mut self, at: u64) {
         // The Walrus drew only for those it mattered to: all the same cards.
         let longest = self.places.iter().filter_map(|p| Some(&p.spot.as_ref()?.table.round.as_ref()?.dealer)).max_by_key(|d| d.len());
@@ -434,6 +442,13 @@ impl Game {
         let ahead = |s: &Spot| s.table.round.as_ref().is_some_and(|r| r.gain().shells > 0);
         let bonus = bets.len() >= 2 && bets.iter().all(|(_, s)| ahead(s));
         let at_secs = at / 1000;
+        let round = self.round;
+        self.scored.extend(bets.iter().filter_map(|(key, s)| {
+            let gain = s.table.round.as_ref()?.gain().shells;
+            Some((round, key.clone(), i32::try_from(gain * 2 / i64::from(s.bet.max(1))).ok()?))
+        }));
+        // Nobody may be listening.
+        self.scored.drain(..self.scored.len().saturating_sub(50));
         let settled: Vec<(String, Settled)> = bets
             .into_iter()
             .filter(|(_, s)| !s.fun || bonus)
@@ -754,6 +769,11 @@ impl Live {
             self.with(&mut game, |game| game.tick(self.now()));
         }
         game.answer(key, self.now())
+    }
+
+    /// Rounds scored since last asked (`Game::take_scored`).
+    pub fn take_scored(&self) -> Vec<(u64, String, i32)> {
+        self.locked().take_scored()
     }
 
     /// Keys of the friends at the table (for the lineup).

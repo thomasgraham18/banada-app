@@ -72,7 +72,7 @@ pub fn show(
                 let how = |key: &str| friends.outing(key);
                 let outing = lineup::Outing { name: &settings.buddy.name, hidden: settings.appear_offline, how: &how, shells: igloo.shells, treats_left: visits::treats_left(igloo, now) };
                 let village = village_row::Scene { save: &igloo.village, playing, came: friends.came_at(), site: friends.site(), burst };
-                if let Some((key, treat)) = lineup::show(ui, you.as_ref(), friends.others(), &village, buddy.moves(), now, &outing, short, friends.crown()) {
+                if let Some((key, treat)) = lineup::show(ui, you.as_ref(), friends.others(), &village, buddy.moves(), now, &outing, short, (friends.crown(), friends.tusk(), friends.night_crown())) {
                     nav = Some(Nav::SendVisit(key, treat));
                 }
                 ui.add_space(if short { 0.0 } else { space::S });

@@ -7,10 +7,12 @@ mod bricks;
 mod cards;
 mod daily;
 mod friends_table;
+mod holdem;
 mod market;
 mod pantry;
 mod pulse;
 mod pulse_view;
+pub mod room;
 mod village;
 
 use std::time::Duration;
@@ -47,10 +49,13 @@ pub struct Games {
     cards: cards::Cards,
     pulse: pulse::Pulse,
     bricks: bricks::Bricks,
+    holdem: holdem::Holdem,
     /// The village's use-once things (`App::poll` moves it along).
     pub village: crate::services::village::Village,
     /// The player's crown, for the friends' table.
     crown: bool,
+    /// The games at the shared table.
+    pub room: room::GameRoom,
 }
 
 /// What a page may use.
@@ -75,12 +80,14 @@ impl Desk<'_> {
 
 impl Games {
     pub fn new(data_dir: Option<std::path::PathBuf>, settings: &mut SettingsStore) -> Self {
+        let pulse = pulse::Pulse::with_data(data_dir.as_deref());
+        let room = room::GameRoom::new(data_dir.clone());
         let igloo = Igloo::open(data_dir, &settings.get().install_id);
         // The settings came from another PC, or the igloo's file is gone.
         if settings.get().buddy.wear.is_some_and(|w| !igloo.get().owned.contains(&w)) {
             settings.update(|s| s.buddy.wear = None);
         }
-        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse: Default::default(), bricks: Default::default(), village: Default::default(), crown: false }
+        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse, bricks: Default::default(), holdem: Default::default(), village: Default::default(), crown: false, room }
     }
 
     /// The owner's buddy wipe (`Igloo::wipe`): the pages start afresh too.
@@ -90,8 +97,9 @@ impl Games {
         self.pantry = Default::default();
         self.market = Default::default();
         self.cards = Default::default();
-        self.pulse = Default::default();
+        self.pulse.fresh();
         self.bricks = Default::default();
+        self.holdem = Default::default();
     }
 
     /// Banada went to the tray: Brick by Brick's crew is on its own, and
@@ -99,6 +107,7 @@ impl Games {
     pub fn hidden(&mut self) {
         self.bricks.hidden();
         self.cards.table.left();
+        self.holdem.hidden();
     }
 
     /// The friends' table is on screen.
@@ -113,6 +122,26 @@ impl Games {
         self.crown = crown;
         self.cards.table.poll(ctx, &mut self.igloo, notes);
         self.cards.table.stranger(friends)
+    }
+
+    /// Hold'em's friends' table is on screen.
+    pub fn at_holdem_table(&self) -> bool {
+        self.holdem.at_friends_table()
+    }
+
+    /// The same as `poll_table`, for Igloo Hold'em's table.
+    pub fn poll_holdem(&mut self, ctx: &egui::Context, friends: &[Friend], notes: &mut Notifications) -> bool {
+        self.holdem.poll(ctx, friends, &mut self.igloo, notes)
+    }
+
+    #[cfg(feature = "ui-testing")]
+    pub fn test_night(&mut self, state: &str, friends: &[Friend]) {
+        self.room.test_night(state, friends);
+    }
+
+    /// The game room and Game Night, on every page. Returns what to pop up.
+    pub fn poll_room(&mut self, ctx: &egui::Context, signed_in: bool, friends: &[Friend], notes: &mut Notifications) -> Vec<room::News> {
+        self.room.poll(ctx, signed_in, &mut self.igloo, friends, notes)
     }
 
     /// Every frame: the day's shells, what growing up brings, and Brick by
@@ -163,6 +192,8 @@ impl Games {
             }
             Page::Igloo21 => self.cards.left(),
             Page::Bricks => self.bricks.left(),
+            Page::Holdem => self.holdem.left(),
+            Page::GameNight => self.room.left(),
             _ => {}
         }
     }
@@ -179,6 +210,8 @@ impl Games {
             Page::SnowMarket => self.market.show(ui, &mut desk),
             Page::Igloo21 => self.cards.show(ui, &mut desk, friends, self.crown),
             Page::Bricks => self.bricks.show(ui, &mut desk, friends),
+            Page::Holdem => self.holdem.show(ui, &mut desk, friends),
+            Page::GameNight => self.room.show(ui, &mut desk, friends),
             _ => self.pulse.show(ui, &mut desk, friends, rides),
         }
     }
@@ -271,7 +304,32 @@ impl Games {
         let days = settings.get().buddy.days;
         let bricks = self.bricks.preview(&words, &mut self.igloo, days).then_some(Page::Bricks);
         let hands = words.iter().any(|w| w.starts_with("hands-") || w.starts_with("table-")).then_some(Page::Igloo21);
-        bricks.or(hands).or_else(|| words.contains(&"market").then_some(Page::SnowMarket))
+        let mut poker = None;
+        for state in words.iter().filter_map(|w| w.strip_prefix("poker-")) {
+            self.holdem.preview(state, &mut self.igloo, settings, friends);
+            poker = Some(Page::Holdem);
+        }
+        for state in words.iter().filter_map(|w| w.strip_prefix("holdem-")) {
+            self.holdem.preview_friends(state, &mut self.igloo, settings, friends);
+            poker = Some(Page::Holdem);
+        }
+        bricks.or(hands).or(poker).or_else(|| words.contains(&"market").then_some(Page::SnowMarket))
+    }
+
+    /// UI testing: `do poker <state>` (`Holdem::preview`).
+    #[cfg(feature = "ui-testing")]
+    pub fn test_holdem(&mut self, state: &str, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
+        self.holdem.preview(state, &mut self.igloo, settings, friends);
+    }
+
+    /// The states `do poker` knows.
+    #[cfg(feature = "ui-testing")]
+    pub const HOLDEM_STATES: [&'static str; 6] = holdem::STATES;
+
+    /// UI testing: `do holdem <state>` (`Holdem::preview_friends`).
+    #[cfg(feature = "ui-testing")]
+    pub fn test_holdem_friends(&mut self, state: &str, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
+        self.holdem.preview_friends(state, &mut self.igloo, settings, friends);
     }
 
     /// UI testing: `do table <state>` (`Cards::show_table`).
@@ -374,9 +432,11 @@ pub use market::{name_frame, trail};
 
 /// The pages the buddy's things are on, in the order the menu lists them
 /// after the buddy itself.
-pub const PLACES: [(Page, &str, &str); 6] = [
+pub const PLACES: [(Page, &str, &str); 8] = [
+    (Page::GameNight, "Game Night", "Games with the boys"),
     (Page::PolarPulse, "Polar Pulse", "A music run over the ice"),
-    (Page::Igloo21, "Igloo 21", "Cards with the Old Walrus"),
+    (Page::Igloo21, "Igloo 21", "Cards with Mr. Walrus"),
+    (Page::Holdem, "Igloo Hold'em", "Poker with your buddies"),
     (Page::SnowRun, "Snow Run", "A slide for fish"),
     (Page::Bricks, "Brick by Brick", "Bricks and a village"),
     (Page::Pantry, "Pantry", "Treats and tricks"),
@@ -405,46 +465,74 @@ pub fn title_row(ui: &mut egui::Ui, eyebrow: &str, title: &str, right: impl FnOn
 }
 
 /// Title, purse, and the menu of the buddy's places.
-fn header(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, who: (Opened, &str)) -> Option<Nav> {
+fn header(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, who: &Who) -> Option<Nav> {
     header_with(ui, here, eyebrow, title, save, who, None)
 }
 
 /// The same, with what the purse just gained or lost beside it.
-pub(in crate::shell) fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, (opened, buddy): (Opened, &str), change: Option<&(String, Color32)>) -> Option<Nav> {
+pub(in crate::shell) fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, who: &Who, change: Option<&(String, Color32)>) -> Option<Nav> {
     title_row(ui, eyebrow, title, |ui| {
         ui.add_space(space::M);
         purse(ui, save, change);
     });
-    let nav = menu(ui, here, opened, buddy);
+    let nav = menu(ui, here, who);
     ui.add_space(space::L);
     nav
 }
 
+/// Who the menu is for.
+pub(in crate::shell) struct Who {
+    pub opened: Opened,
+    pub name: String,
+    /// The buddy's own glow.
+    pub color: Color32,
+}
+
+impl Who {
+    pub fn of(settings: &Settings) -> Who {
+        Who { opened: Opened::of(&settings.buddy), name: settings.buddy.name.clone(), color: art::glow_color(buddy::of(settings).buddy.glow) }
+    }
+}
+
+/// The colour a place has in the menu: each game its own, and the shops theirs.
+fn place_color(page: Page) -> Color32 {
+    match page {
+        // The line colour, as it has always been lit.
+        Page::PolarPulse => kit::accent(),
+        Page::Igloo21 => kit::pal::cards(),
+        Page::SnowRun => kit::pal::run(),
+        Page::Bricks => kit::pal::bricks(),
+        Page::Holdem => kit::pal::holdem(),
+        Page::GameNight => kit::pal::violet(),
+        Page::Pantry => kit::pal::amber(),
+        Page::SnowMarket => kit::pal::mint(),
+        _ => kit::accent(),
+    }
+}
+
 /// The buddy and its places in one menu, the same on each of them: a click
-/// swaps what is under it. The buddy goes by its name; the shops keep their
-/// own colours, and the Snow Market is only listed once it is open.
-pub fn menu(ui: &mut egui::Ui, here: Page, opened: Opened, buddy: &str) -> Option<Nav> {
-    let places: Vec<(Page, &str)> = std::iter::once((Page::Buddy, buddy))
+/// swaps what is under it. The buddy goes by its name, in its own colour; the
+/// shops are a group apart on the right, and the Snow Market is only listed
+/// once it is open.
+pub(in crate::shell) fn menu(ui: &mut egui::Ui, here: Page, who: &Who) -> Option<Nav> {
+    let places: Vec<(Page, &str)> = std::iter::once((Page::Buddy, who.name.as_str()))
         .chain(PLACES.iter().map(|(page, name, _)| (*page, *name)))
-        .filter(|(page, _)| *page != Page::SnowMarket || opened.has(*page))
+        .filter(|(page, _)| *page != Page::SnowMarket || who.opened.has(*page))
         .collect();
     let items: Vec<kit::MenuItem> = places
         .iter()
         .map(|&(page, label)| {
-            let color = match page {
-                Page::Pantry => kit::pal::amber(),
-                Page::SnowMarket => kit::pal::mint(),
-                _ => kit::accent(),
-            };
-            let enabled = opened.has(page);
+            let color = if page == Page::Buddy { who.color } else { place_color(page) };
+            let enabled = who.opened.has(page);
             // What each one is, or when it will open.
             let about = PLACES.iter().find(|(p, ..)| *p == page).map(|(_, _, about)| (*about).to_owned());
-            let hint = if enabled { about } else { Some(Opened::when(page, buddy)) };
+            let hint = if enabled { about } else { Some(Opened::when(page, &who.name)) };
             kit::MenuItem { label, color, enabled, hint }
         })
         .collect();
     let chosen = places.iter().position(|(page, _)| *page == here).unwrap_or(0);
-    kit::menu(ui, &items, chosen).map(|i| Nav::Go(places[i].0))
+    let shops = places.iter().filter(|(page, _)| matches!(page, Page::Pantry | Page::SnowMarket)).count();
+    kit::menu(ui, &items, chosen, shops).map(|i| Nav::Go(places[i].0))
 }
 
 /// Small mono capitals around a point.
@@ -580,7 +668,7 @@ mod tests {
                 assert_eq!(games.igloo.get().owned.len(), Item::ALL.len());
             }
             for size in [vec2(700.0, 600.0), vec2(1300.0, 900.0)] {
-                for page in [Page::Pantry, Page::SnowMarket, Page::Igloo21, Page::PolarPulse, Page::Bricks] {
+                for page in [Page::Pantry, Page::SnowMarket, Page::Igloo21, Page::Holdem, Page::PolarPulse, Page::Bricks] {
                     for _ in 0..3 {
                         let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
                         let mut out = ctx.run_ui(input, |ui| {

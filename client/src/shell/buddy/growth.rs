@@ -235,6 +235,8 @@ pub fn progress(feat: Feat, save: &BuddySave) -> Option<(u32, u32)> {
         Feat::Unpacked | Feat::FullIgloo | Feat::NightWatch | Feat::OpenDoor | Feat::OutVisiting => return None,
         // Once is enough: no bar to fill.
         Feat::WeatherReport | Feat::ClearSkies | Feat::DugOut | Feat::MendedNet => return None,
+        // Seen at the Hold'em table, once.
+        Feat::DealtIn | Feat::CardShark | Feat::StoneFace | Feat::NorthernLights => return None,
     };
     Some((have.min(need), need))
 }

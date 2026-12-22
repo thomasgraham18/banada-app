@@ -447,6 +447,8 @@ pub fn sign_in(
         }
         let before = all.of_device(install_id).cloned();
         let moved = before.as_ref().is_some_and(|b| *b != profile.id);
+        // Was the PC let in along with the account it was signed in to?
+        let came_along = moved && before.as_ref().and_then(|b| all.accounts.get(b)).is_some_and(|b| b.approved);
         if moved {
             let theirs: Vec<&String> = all
                 .sessions
@@ -506,6 +508,10 @@ pub fn sign_in(
             approve_devices(dir, &account.devices)?;
         } else if account.denied || (account.automatic() && heard.is_some_and(Heard::refuses)) {
             revoke_devices(dir, &account.devices)?;
+        } else if came_along {
+            // That stays with the other account. A PC the owner let in by
+            // itself keeps its own.
+            revoke_devices(dir, &[install_id.to_owned()])?;
         }
         let token = random_secret()?;
         let session = Session { account: profile.id.clone(), device: install_id.to_owned(), created: now, used: now };
@@ -827,7 +833,16 @@ pub struct People {
 
 impl People {
     pub fn load(dir: &Path, access: Access) -> People {
-        let (accounts, labels) = (Accounts::read(dir).unwrap_or_default(), usage::load_labels(dir));
+        People::of(dir, access, Accounts::read(dir).unwrap_or_default())
+    }
+
+    /// `load`, but accounts that can't be read are an error, not "none".
+    pub fn try_load(dir: &Path, access: Access) -> Result<People, String> {
+        Ok(People::of(dir, access, Accounts::read(dir)?))
+    }
+
+    fn of(dir: &Path, access: Access, accounts: Accounts) -> People {
+        let labels = usage::load_labels(dir);
         let same_name = same_names(dir, &accounts, &labels);
         People { access, accounts, labels, same_name }
     }
@@ -1058,6 +1073,48 @@ mod tests {
         sign_out(&dir, &jos).unwrap();
         assert!(sign_in(&dir, DESK, &sam(), None, None, NOW).is_ok());
         assert!(sign_in(&dir, DESK, &jo(), None, None, NOW + SESSION_FOR + DAY).is_ok());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_pc_let_in_with_an_account_moves_on_without_that() {
+        let dir = tmp("moves-on");
+        let packs = |pc: &str| Access::read(&dir).unwrap().is_approved(pc);
+        // Jo waits, on a laptop the owner let in by itself.
+        approve_pc(&dir, LAPTOP);
+        sign_in(&dir, LAPTOP, &jo(), None, None, NOW).unwrap();
+        let sams = sign_in(&dir, DESK, &sam(), Some(&holder()), None, NOW).unwrap();
+        assert!(packs(DESK));
+        // Whatever the bot can say about Jo, short of the role.
+        let mut last = sams;
+        for said in [None, Some(member(None)), Some(no_role(true)), Some(member(Some(false))), Some(gone())] {
+            last = sign_in(&dir, DESK, &jo(), said.as_ref(), Some(&last), NOW).unwrap();
+            assert_eq!(asks(&dir, DESK, Some(&last), NOW), Err(Refusal::Waiting("1000002".into())));
+            assert!(!packs(DESK), "{said:?}");
+            assert!(packs(LAPTOP), "the owner's own yes to a PC stays");
+            // Back in their own account Sam has everything again, bot or no bot.
+            last = sign_in(&dir, DESK, &sam(), None, Some(&last), NOW).unwrap();
+            assert!(asks(&dir, DESK, Some(&last), NOW).is_ok() && packs(DESK));
+        }
+        // Really switching: the bot couldn't be asked at first, then it says yes.
+        last = sign_in(&dir, DESK, &jo(), None, Some(&last), NOW).unwrap();
+        heard(&dir, "1000002", &holder(), NOW).unwrap();
+        assert!(asks(&dir, DESK, Some(&last), NOW).is_ok() && packs(DESK));
+        // Between two approved accounts nothing is lost on the way.
+        last = sign_in(&dir, DESK, &sam(), None, Some(&last), NOW).unwrap();
+        assert!(packs(DESK));
+        sign_in(&dir, DESK, &jo(), None, Some(&last), NOW).unwrap();
+        assert!(packs(DESK) && packs(LAPTOP));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_pc_the_owner_let_in_keeps_that_between_accounts_still_waiting() {
+        let dir = tmp("own-yes");
+        approve_pc(&dir, DESK);
+        let sams = sign_in(&dir, DESK, &sam(), None, None, NOW).unwrap();
+        sign_in(&dir, DESK, &jo(), None, Some(&sams), NOW).unwrap();
+        assert!(Access::read(&dir).unwrap().is_approved(DESK));
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -138,6 +138,11 @@ impl Cached {
         self.with(Access::clone)
     }
 
+    /// The file as it is now; `None` while it can't be read.
+    pub fn try_get(&self) -> Option<Access> {
+        Access::read(&self.dir).ok()
+    }
+
     /// Shortcut for `get().allows(id)` without cloning the list.
     pub fn allows(&self, id: Option<&str>) -> bool {
         self.with(|a| a.allows(id))

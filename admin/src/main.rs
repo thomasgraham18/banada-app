@@ -57,6 +57,18 @@ enum Command {
         #[arg(long)]
         site: PathBuf,
     },
+    /// Publish Polar Pulse's music pack (night-1.ogg to night-6.ogg in
+    /// `--from`) for approved friends, or take it off with --remove.
+    Music {
+        #[arg(long)]
+        site: PathBuf,
+        #[arg(long, required_unless_present = "remove")]
+        from: Option<PathBuf>,
+        #[arg(long)]
+        remove: bool,
+        #[arg(long)]
+        content_key: Option<PathBuf>,
+    },
     /// List blobs no manifest uses; add --yes to delete them.
     Prune {
         #[arg(long)]
@@ -266,6 +278,21 @@ fn run(cli: Cli) -> banada_admin::Result<ExitCode> {
             );
             let signed = sign_site(&opts.site, &key, &report.written)?;
             println!("{signed} signature(s) written.");
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Music { site, from, remove, content_key } => {
+            match from {
+                Some(from) if !remove => {
+                    let key = content_key_for(content_key)?;
+                    let pack = banada_admin::music::publish_music(&site, &from, &key)?;
+                    let nights: Vec<String> = pack.tracks.iter().map(|t| t.night.to_string()).collect();
+                    println!("Music pack published: Nights {}. Only approved PCs get it, and only while access control is on.", nights.join(", "));
+                }
+                _ => {
+                    banada_admin::music::remove_music(&site)?;
+                    println!("Music pack taken off the site.");
+                }
+            }
             Ok(ExitCode::SUCCESS)
         }
         Command::Sign { site, content_key, trust_site_as_it_is } => {

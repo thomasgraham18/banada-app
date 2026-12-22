@@ -12,3 +12,8 @@ content-key*
 # Local update-feed tests (scripts/release.ps1 into the example server).
 example-server/app/
 __pycache__/
+# Polar Pulse's recordings are for approved friends only, never the repo.
+example-server/music/
+example-server/music.json*
+night-*.ogg
+night-*.wav

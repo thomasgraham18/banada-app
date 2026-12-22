@@ -1,4 +1,4 @@
-//! Igloo 21: the table with the Old Walrus. The rules and the money are in
+//! Igloo 21: the table with Mr. Walrus. The rules and the money are in
 //! `games::blackjack`, which decides a whole action at once; this page lays
 //! the cards down one by one, and only once they are safely on disk, so
 //! quitting never takes a card back.
@@ -591,7 +591,7 @@ impl Cards {
                 }
                 let over = shown.table.round.as_ref().filter(|r| r.over() && !busy && mode == Mode::Solo);
                 let change = over.map(result).filter(|r| !r.change.is_empty()).map(|r| (r.change, r.color));
-                nav = header_with(ui, Page::Igloo21, "Cards with the Old Walrus", "Igloo 21", &shown, (Opened::of(&desk.settings.get().buddy), &desk.name()), change.as_ref());
+                nav = header_with(ui, Page::Igloo21, "Cards with Mr. Walrus", "Igloo 21", &shown, &Who::of(desk.settings.get()), change.as_ref());
                 if offered {
                     let modes = [Mode::Solo, Mode::Friends, Mode::Today];
                     let chosen = modes.iter().position(|m| *m == mode).unwrap_or(0);
@@ -637,7 +637,7 @@ impl Cards {
                 kit::dashed_note(
                     ui,
                     "House rules",
-                    "Get closer to 21 than the walrus without going over. Eight decks. The walrus draws to 16 and stands on every 17. A blackjack (an ace and \
+                    "Get closer to 21 than the Walrus without going over. Eight decks. The Walrus draws to 16 and stands on every 17. A blackjack (an ace and \
                      a ten with your first two cards) pays 3 to 2, in whole shells. Double on the first two cards of any hand for one more card. Split two cards \
                      of the same value, up to four hands; split aces get one card each. When the walrus shows an ace, insurance costs half your bet and pays 2 to 1 \
                      if it has a blackjack. Surrender instead of your first move gives half your bet back. Insurance and surrender are for shells only. A won treat brings another one; a blackjack turns a sardine into a salmon. Play shells only: they can't be \
@@ -722,7 +722,7 @@ impl Cards {
         if walrus_would_help(save) {
             let gift = WALRUS_TO.saturating_sub(save.total());
             kit::centred_row(ui, "gift", |ui| {
-                ui.label(RichText::new("The Old Walrus noticed your empty purse.").font(text(14.0)).color(kit::pal::text()));
+                ui.label(RichText::new("Mr. Walrus noticed your empty purse.").font(text(14.0)).color(kit::pal::text()));
                 if kit::small_button(ui, &format!("Take {gift} shells"), true) {
                     self.helped = desk.igloo.update(walrus);
                 }
@@ -754,7 +754,7 @@ impl Cards {
         let words = if even {
             "Pays 1 to 1 now, whatever it has.".to_owned()
         } else {
-            format!("Pays {} if the walrus has a blackjack.", 2 * cost)
+            format!("Pays {} if the Walrus has a blackjack.", 2 * cost)
         };
         ui.vertical_centered(|ui| ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::text())));
     }
@@ -851,7 +851,7 @@ const FIRST_HAND: &str = "Get closer to 21 than the Walrus without going over";
 
 /// What is printed on the table.
 const TABLE_RULES: [&str; 2] = [
-    "8 decks · walrus stands on soft 17 · blackjack pays 3 to 2",
+    "8 decks · Walrus stands on soft 17 · blackjack pays 3 to 2",
     "Insurance pays 2 to 1 · split up to 4 hands · late surrender",
 ];
 
@@ -889,7 +889,7 @@ fn ending(round: &Round, change: String) -> Ending {
     let only = if round.hands.len() == 1 { round.hands[0].outcome } else { None };
     let (title, color) = match only {
         Some(Outcome::Blackjack) => ("Blackjack!", kit::pal::mint()),
-        Some(Outcome::Bust) => ("Over 21, walrus wins", kit::pal::amber()),
+        Some(Outcome::Bust) => ("Over 21, the Walrus wins", kit::pal::amber()),
         Some(Outcome::Lose) if rules::natural(&round.dealer) => ("Walrus has blackjack", if round.insured > 0 { kit::pal::warm_white() } else { kit::pal::amber() }),
         Some(Outcome::EvenMoney) => ("Even money", kit::pal::mint()),
         Some(Outcome::Surrender) => ("Surrendered", kit::pal::warm_white()),
@@ -910,7 +910,7 @@ fn ending(round: &Round, change: String) -> Ending {
         n => format!(" · insurance lost {n}"),
     };
     let even = if round.insured > 0 { "insurance covers it" } else { "bet returned" };
-    Ending { title, even, change, totals: format!("You {mine} · walrus {dealer}{insurance}"), color }
+    Ending { title, even, change, totals: format!("You {mine} · Walrus {dealer}{insurance}"), color }
 }
 
 fn change(gain: Gain) -> String {
@@ -1237,9 +1237,9 @@ mod tests {
         };
         let said = ending(&[0, 25], 50, 100, rules::stand);
         assert_eq!((said.0, said.1.as_str(), said.2), ("Walrus has blackjack", "", "insurance covers it"));
-        assert_eq!(said.3, "You 17 · walrus 21 · insurance paid 100");
+        assert_eq!(said.3, "You 17 · Walrus 21 · insurance paid 100");
         let said = ending(&[0, 7], 12, 25, rules::stand);
-        assert_eq!((said.0, said.1.as_str(), said.3.as_str()), ("Walrus wins", "-37 shells", "You 17 · walrus 19 · insurance lost 12"));
+        assert_eq!((said.0, said.1.as_str(), said.3.as_str()), ("Walrus wins", "-37 shells", "You 17 · Walrus 19 · insurance lost 12"));
         let said = ending(&[9, 25], 0, 25, rules::surrender);
         assert_eq!((said.0, said.1.as_str()), ("Surrendered", "-12 shells"));
     }
@@ -1249,7 +1249,7 @@ mod tests {
         let shells = Stake::Shells(25);
         for (stake, dealer, hands, title, change) in [
             (shells, vec![8, 25], vec![vec![9, 33]], "Walrus wins", "-25 shells"),
-            (shells, vec![8, 24], vec![vec![9, 33, 50]], "Over 21, walrus wins", "-25 shells"),
+            (shells, vec![8, 24], vec![vec![9, 33, 50]], "Over 21, the Walrus wins", "-25 shells"),
             (shells, vec![0, 25], vec![vec![9, 33]], "Walrus has blackjack", "-25 shells"),
             (shells, vec![8, 3, 25], vec![vec![9, 33]], "Walrus is over, you win", "+25 shells"),
             (shells, vec![7, 25], vec![vec![9, 34]], "You win", "+25 shells"),

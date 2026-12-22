@@ -45,10 +45,11 @@ pub enum Hat {
     Lantern,
     ChefHat,
     ExplorerCap,
+    Visor,
 }
 
 impl Hat {
-    pub const ALL: [Hat; 6] = [Hat::Toque, Hat::Scarf, Hat::Goggles, Hat::Lantern, Hat::ChefHat, Hat::ExplorerCap];
+    pub const ALL: [Hat; 7] = [Hat::Toque, Hat::Scarf, Hat::Goggles, Hat::Lantern, Hat::ChefHat, Hat::ExplorerCap, Hat::Visor];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -58,6 +59,7 @@ impl Hat {
             Hat::Lantern => "Lantern",
             Hat::ChefHat => "Chef hat",
             Hat::ExplorerCap => "Explorer cap",
+            Hat::Visor => "Visor",
         }
     }
 
@@ -70,6 +72,7 @@ impl Hat {
             Hat::Lantern => "lantern",
             Hat::ChefHat => "chef_hat",
             Hat::ExplorerCap => "explorer_cap",
+            Hat::Visor => "visor",
         }
     }
 
@@ -82,6 +85,7 @@ impl Hat {
             Hat::Lantern => Feat::NightWatch,
             Hat::ChefHat => Feat::OpenDoor,
             Hat::ExplorerCap => Feat::OutVisiting,
+            Hat::Visor => Feat::CardShark,
         }
     }
 
@@ -103,6 +107,7 @@ impl Hat {
             Hat::Lantern => art::LAMP,
             Hat::ChefHat => art::CHEF_HAT,
             Hat::ExplorerCap => art::EXPLORER_CAP,
+            Hat::Visor => art::VISOR,
         }
     }
 }
@@ -120,12 +125,14 @@ pub struct Dressed {
     /// The crown of the hands of the day. No hat: it can't be put on, and
     /// only Home and the board show it.
     pub crown: bool,
+    /// With `crown`: it is Game Night's, with a star on top.
+    pub star: bool,
 }
 
 impl Dressed {
     /// Grown up, no hat: how it is shown on the drop.
     pub fn plain(buddy: Buddy) -> Self {
-        Dressed { buddy, stage: Stage::Grown, hat: None, wear: None, night: false, crown: false }
+        Dressed { buddy, stage: Stage::Grown, hat: None, wear: None, night: false, crown: false, star: false }
     }
 
     /// A friend's, from the lineup.
@@ -133,7 +140,7 @@ impl Dressed {
         let stage = card.stage();
         // A hat from a newer Banada is left off.
         let hat = card.hat.as_deref().and_then(|h| Hat::ALL.into_iter().find(|hat| hat.word() == h));
-        Dressed { buddy: card.buddy, stage, hat: hat.filter(|_| stage > Stage::Hatchling), wear: None, night: card.night.is_some(), crown: false }
+        Dressed { buddy: card.buddy, stage, hat: hat.filter(|_| stage > Stage::Hatchling), wear: None, night: card.night.is_some(), crown: false, star: false }
     }
 
     /// Its size next to a grown one (the "Growing up" board: 56, 84, 116, 132).
@@ -218,6 +225,25 @@ fn hat_place(species: Species, hat: Hat) -> ((f32, f32), (f32, f32), f32) {
             };
             ((22.0, 22.0), (x, y), s)
         }
+        // Where the band meets the brim, on the forehead, the brim clear of
+        // the eyes.
+        Hat::Visor => {
+            let (x, y, s) = match species {
+                Puffin => (61.0, 25.0, 0.74),
+                Fox => (60.0, 37.0, 0.82),
+                Seal => (74.0, 29.0, 0.76),
+                Owl => (60.0, 28.0, 0.96),
+                Narwhal => (78.0, 50.0, 0.68),
+                Penguin => (60.0, 25.0, 0.88),
+                Bear => (60.0, 28.0, 0.94),
+                Hare => (60.0, 45.0, 0.80),
+                Reindeer => (60.0, 43.0, 0.82),
+                Lynx => (60.0, 37.0, 0.82),
+                Otter => (60.0, 27.0, 0.74),
+                Crab => (60.0, 26.0, 0.80),
+            };
+            ((22.0, 22.0), (x, y), s)
+        }
         // Held at its side, standing on the ground, clear of tail and legs.
         Hat::Lantern => {
             let x = match species {
@@ -291,6 +317,7 @@ fn crown_place(d: &Dressed) -> (f32, f32) {
             Hat::Toque => 2.0,
             Hat::ChefHat => 7.0,
             Hat::ExplorerCap => 5.0,
+            Hat::Visor => 14.0,
             Hat::Scarf | Hat::Goggles | Hat::Lantern => return None,
         };
         Some(above(hat_place(d.buddy.species, hat), top))
@@ -315,6 +342,7 @@ pub fn same_spot(hat: Hat, item: Item) -> bool {
         (hat, item),
         (Hat::Scarf, Item::AuroraScarf | Item::BowTie)
             | (Hat::Goggles, Item::SnowShades)
+            | (Hat::Visor, Item::SnowShades | Item::Earmuffs)
             | (Hat::Toque | Hat::ChefHat | Hat::ExplorerCap, Item::Earmuffs)
     )
 }
@@ -372,8 +400,10 @@ fn body(d: &Dressed, sw: f32) -> String {
     if let Some(hat) = d.hat {
         let ((hx, hy), (x, y), s) = hat_place(d.buddy.species, hat);
         let fill = if hat == Hat::Goggles { "none" } else { GROUND_HEX };
+        // The eyeshade lets a little light through, green as at any table.
+        let tint = if hat == Hat::Visor { format!(r##"<path d="{}" fill="{MI}" fill-opacity=".3" stroke="none"/>"##, art::VISOR_BRIM) } else { String::new() };
         out.push_str(&format!(
-            r##"<g transform="translate({x} {y}) scale({s}) translate(-{hx} -{hy})" fill="{fill}" stroke="{AM}" stroke-width="{:.2}" stroke-linecap="round" stroke-linejoin="round">{}</g>"##,
+            r##"<g transform="translate({x} {y}) scale({s}) translate(-{hx} -{hy})" fill="{fill}" stroke="{AM}" stroke-width="{:.2}" stroke-linecap="round" stroke-linejoin="round">{}{tint}</g>"##,
             sw / s,
             hat.art()
         ));
@@ -392,6 +422,12 @@ fn body(d: &Dressed, sw: f32) -> String {
             r##"<g transform="translate({x} {y}) scale({CROWN_SCALE})" fill="{GROUND_HEX}" stroke="{AM}" stroke-width="{:.2}" stroke-linecap="round" stroke-linejoin="round">{CROWN}</g>"##,
             sw / CROWN_SCALE,
         ));
+        if d.star {
+            out.push_str(&format!(
+                r##"<g transform="translate({x} {y}) scale({CROWN_SCALE})" fill="{AM}" stroke="{AM}" stroke-width="{:.2}" stroke-linejoin="round"><path d="M0 -38 L2.4 -32 L8.5 -31.5 L3.8 -27.6 L5.3 -21.8 L0 -25 L-5.3 -21.8 L-3.8 -27.6 L-8.5 -31.5 L-2.4 -32 Z"/></g>"##,
+                sw / CROWN_SCALE / 2.0,
+            ));
+        }
     }
     out
 }
@@ -408,7 +444,7 @@ pub fn svg(d: &Dressed, x: f32, y: f32, size: f32) -> String {
 fn key(d: &Dressed) -> String {
     let b = &d.buddy;
     let one_colour = d.stage == Stage::Hatchling;
-    format!("{}/{}/{}/{one_colour}/{:?}/{:?}/{}/{}", b.species.word(), b.glow.word(), b.accent.word(), d.hat, d.wear, d.night, d.crown)
+    format!("{}/{}/{}/{one_colour}/{:?}/{:?}/{}/{}{}", b.species.word(), b.glow.word(), b.accent.word(), d.hat, d.wear, d.night, d.crown, d.star)
 }
 
 /// A little star: its middle, reach, and where its line goes.
@@ -784,7 +820,7 @@ pub fn tray_icon(d: &Dressed, holding: bool, size: u32) -> Option<Vec<u8>> {
         Species::Crab => (14.0, 14.0, 92.0),
     };
     // Only what is worn on the head shows.
-    let hat = d.hat.filter(|h| matches!(h, Hat::Toque | Hat::Goggles | Hat::ChefHat | Hat::ExplorerCap));
+    let hat = d.hat.filter(|h| matches!(h, Hat::Toque | Hat::Goggles | Hat::ChefHat | Hat::ExplorerCap | Hat::Visor));
     let wear = d.wear.filter(|i| matches!(i, Item::Earmuffs | Item::SnowShades));
     let mut svg = body(&Dressed { hat, wear, night: false, ..*d }, w / 12.0);
     if holding {
@@ -932,7 +968,7 @@ mod tests {
     #[test]
     fn every_buddy_draws_in_every_hat() {
         for species in Species::ALL {
-            for hat in [None, Some(Hat::Toque), Some(Hat::Scarf), Some(Hat::Goggles), Some(Hat::Lantern), Some(Hat::ChefHat), Some(Hat::ExplorerCap)] {
+            for hat in [None, Some(Hat::Toque), Some(Hat::Scarf), Some(Hat::Goggles), Some(Hat::Lantern), Some(Hat::ChefHat), Some(Hat::ExplorerCap), Some(Hat::Visor)] {
                 let mut d = Dressed::plain(Buddy::of("x"));
                 d.buddy.species = *species;
                 d.hat = hat;
