@@ -498,7 +498,14 @@ impl BuddyUi {
             }
             let ground = rect.top() + 112.0;
             let x = rect.left() + rect.width() * 0.42;
-            art::paint_buddy(painter, &grown, standing(&grown, pos2(x, ground), size), size, Pose::default());
+            let play = match mood {
+                Mood::Installing(_) => kit::sprite::Play::Walk,
+                Mood::FriendIn => kit::sprite::Play::Wave,
+                Mood::Broke => kit::sprite::Play::Shiver,
+                Mood::Update(_) => kit::sprite::Play::Happy,
+                _ => kit::sprite::Play::Idle,
+            };
+            art::paint_buddy(painter, &grown, standing(&grown, pos2(x, ground), size), size, Pose { play: Some((play, 0.4)), ..Pose::default() });
             paint_prop(painter, *mood, self.visitor.as_ref(), pos2(x, ground), size, 0.75, false);
             if let Mood::Installing(Some(done)) = mood {
                 let (from, to) = (pos2(rect.left() + 18.0, ground + 8.0), pos2(rect.right() - 18.0, ground + 8.0));
