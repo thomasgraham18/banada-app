@@ -14,6 +14,21 @@ Semantic Versioning.
   at the Snow Market have something to say when you walk in.
 - **The keeper:** meet Ellie Mae, on Home. She walks the lanterns in the evening and at night and sleeps by day.
   Give her a belly rub. Everybody has a different name for her.
+- Banada Admin: **Update everyone.** The Minecraft page shows Prism, your server and your friends side by side, and
+  one button brings them up to what is in Prism.
+- Banada Admin: before an update takes mods off the server, the world is backed up.
+- Banada Admin: Start and Restart on the Server page ask first when friends don't have the mods the server has.
+- Banada Admin: the Minecraft page lists the settings that are different on the server.
+- Banada Admin and Banada Panel: the server isn't started (or changed by an update) while it is already running
+  somewhere else, such as from start.bat.
+
+### Changed
+- Banada Admin: the Server page's **Pack sync** tab is gone. The pack moves in one place, the Minecraft page, and
+  your server goes with the pack you linked with it.
+- Banada Admin: **Push to client pack** is now **Copy to Prism**. The file goes to friends with the next update.
+- Banada Admin: "Leave alone" is now "Only me", and mods that only work in players' games are no longer offered
+  for the server.
+- Banada Admin: packs linked to Prism no longer offer "Import a zip…".
 
 ### Behind the scenes
 - Banada Bot can answer a friend as their buddy when they mention it. Off until the owner turns it on in Discord.
