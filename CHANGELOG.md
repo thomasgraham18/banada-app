@@ -8,6 +8,8 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Changed
+- **WinUtil's app list is much shorter:** the apps sit side by side in columns. Hold the mouse over one to read what
+  it is, and press its arrow for the website.
 - **Settings is in tabs** (General, Buddy, Friends, Updates and Help) with much less text, so there's far less
   scrolling. The longer explanations show when you hold the mouse over a line.
 - A Minecraft pack with an update now just says which version you have and how big the download is. Hold the mouse

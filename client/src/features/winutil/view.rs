@@ -1,6 +1,6 @@
 //! Drawing the WinUtil page.
 
-use banada_core::winutil::{Item, Kind, Lists, Undo, PROJECT_URL};
+use banada_core::winutil::{App, Item, Kind, Lists, Undo, PROJECT_URL};
 use banada_ui::{self as kit, plural, space, text_medium, text_strong, Tone};
 use eframe::egui::{self, RichText};
 
@@ -32,6 +32,28 @@ fn description(ui: &mut egui::Ui, text: &str) {
     if !text.is_empty() {
         ui.label(RichText::new(text).color(kit::pal::muted()));
     }
+}
+
+/// The narrowest an app's cell in the grid may be, and how tall it is.
+const APP_CELL: f32 = 230.0;
+const APP_ROW: f32 = 30.0;
+const APP_ICON: f32 = 20.0;
+
+/// What an app is, shown while the mouse is on its icon or name.
+fn app_tip(response: egui::Response, app: &App) {
+    let show = |ui: &mut egui::Ui| {
+        ui.set_max_width(320.0);
+        ui.label(RichText::new(&app.name).font(text_medium(14.0)).color(kit::pal::text()));
+        if app.foss {
+            kit::badge(ui, "Open source", Tone::Ok);
+        }
+        description(ui, &app.description);
+        if !app.installable {
+            ui.label(RichText::new("WinUtil can't install this one.").color(kit::pal::amber()));
+        }
+    };
+    // A box that can't be ticked has its own kind of hover.
+    response.on_hover_ui(show).on_disabled_hover_ui(show);
 }
 
 /// The last look before anything runs.
@@ -167,12 +189,14 @@ impl WinUtil {
         self.saved = Some(saved);
     }
 
-    fn tick(&self, ui: &mut egui::Ui, key: &str, name: &str, enabled: bool, action: &mut Option<Action>) {
+    fn tick(&self, ui: &mut egui::Ui, key: &str, name: &str, enabled: bool, action: &mut Option<Action>) -> egui::Response {
         let mut on = self.picks.ticked.contains(key);
         let label = RichText::new(name).font(text_medium(15.0)).color(kit::pal::text());
-        if ui.add_enabled(enabled, egui::Checkbox::new(&mut on, label)).changed() {
+        let response = ui.add_enabled(enabled, egui::Checkbox::new(&mut on, label));
+        if response.changed() {
             *action = Some(Action::Tick(key.to_owned(), on));
         }
+        response
     }
 
     fn draw_presets(&self, ui: &mut egui::Ui, lists: &Lists, built_in: bool, action: &mut Option<Action>) {
@@ -190,32 +214,58 @@ impl WinUtil {
         ui.add_space(space::M);
     }
 
+    /// The apps as a grid: as many columns as fit, descriptions on hover.
     fn draw_apps(&mut self, ui: &mut egui::Ui, lists: &Lists, search: &str, action: &mut Option<Action>) -> bool {
         let groups = groups(&lists.apps, |a| matches(search, &[&a.name, &a.description]), |a| &a.category);
+        let width = ui.available_width();
+        let columns = ((width / APP_CELL) as usize).max(2);
+        let cell = (width - space::M * (columns - 1) as f32) / columns as f32;
         for (name, apps) in &groups {
             kit::section_label(ui, name);
-            for app in apps {
+            ui.add_space(space::XS);
+            for row in apps.chunks(columns) {
                 ui.horizontal(|ui| {
-                    let icon = self.icons.get(ui.ctx(), &app.key, lists.icons.get(&app.key));
-                    let size = egui::vec2(24.0, 24.0);
-                    match icon {
-                        Some(t) => ui.add(egui::Image::new((t.id(), size))),
-                        None => ui.allocate_response(size, egui::Sense::hover()),
-                    };
-                    self.tick(ui, &app.key, &app.name, app.installable, action);
-                    if app.foss {
-                        kit::badge(ui, "Open source", Tone::Ok);
-                    }
-                    if app.link.starts_with("https://") {
-                        ui.hyperlink_to("Website", &app.link);
+                    ui.spacing_mut().item_spacing.x = space::M;
+                    for app in row {
+                        let layout = egui::Layout::left_to_right(egui::Align::Center);
+                        ui.allocate_ui_with_layout(egui::vec2(cell, APP_ROW), layout, |ui| {
+                            ui.set_min_size(egui::vec2(cell, APP_ROW));
+                            self.app_cell(ui, lists, app, action);
+                        });
                     }
                 });
-                description(ui, &app.description);
-                kit::divider(ui);
             }
             ui.add_space(space::L);
         }
         !groups.is_empty()
+    }
+
+    /// Icon, tick box with the name, and an arrow to the app's website.
+    fn app_cell(&mut self, ui: &mut egui::Ui, lists: &Lists, app: &App, action: &mut Option<Action>) {
+        ui.spacing_mut().item_spacing.x = space::S;
+        // What the icon and the arrow take, so a long name is cut short
+        // instead of pushing into the next column.
+        let name_width = ui.available_width() - 2.0 * (APP_ICON + space::S);
+        let size = egui::vec2(APP_ICON, APP_ICON);
+        let icon = match self.icons.get(ui.ctx(), &app.key, lists.icons.get(&app.key)) {
+            Some(t) => ui.add(egui::Image::new((t.id(), size)).sense(egui::Sense::hover())),
+            None => ui.allocate_response(size, egui::Sense::hover()),
+        };
+        app_tip(icon, app);
+        let ticked = ui
+            .scope(|ui| {
+                ui.set_max_width(name_width);
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                self.tick(ui, &app.key, &app.name, app.installable, action)
+            })
+            .inner;
+        app_tip(ticked, app);
+        if app.link.starts_with("https://") {
+            let link = ui.hyperlink_to("\u{2197}", &app.link);
+            let label = format!("{} website", app.name);
+            link.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &label));
+            link.on_hover_text("Website");
+        }
     }
 
     fn draw_items(
