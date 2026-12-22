@@ -50,15 +50,17 @@ if ($UpdateUrl -notmatch '^https://') { Fail "-UpdateUrl must start with https:/
 Write-Host "Releasing Banada Panel $Version" -ForegroundColor Cyan
 
 # 2. Build. BANADA_PANEL_UPDATE_URL is read at compile time.
+# CARGO_TARGET_DIR (a shared build cache) moves where the exes land.
+$target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root "target" }
 cargo build --release -p banada-admin --bin banada-admin -j 2
 if ($LASTEXITCODE -ne 0) { Fail "cargo build failed" }
-$admin = Join-Path $root "target\release\banada-admin.exe"
+$admin = Join-Path $target "release\banada-admin.exe"
 $env:BANADA_PANEL_UPDATE_URL = $UpdateUrl
 cargo build --release -p banada-panel -j 2
 $built = $LASTEXITCODE
 Remove-Item Env:BANADA_PANEL_UPDATE_URL -ErrorAction SilentlyContinue
 if ($built -ne 0) { Fail "cargo build failed" }
-$exe = Join-Path $root "target\release\banada-panel.exe"
+$exe = Join-Path $target "release\banada-panel.exe"
 
 $out = Join-Path $root "target\banada-panel-artifacts\$Version"
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
