@@ -49,8 +49,9 @@ use super::{
 };
 use crate::{
     features::{Feature, GameServer},
-    games::{economy::Trick, save::IglooSave, visits::Guest as Staying},
+    games::{economy::Trick, save::IglooSave, visits::{self, Guest as Staying}},
     services::{
+        friends::Sent,
         deeds::Deed,
         local_date, local_hour,
         media::Playing,
@@ -328,7 +329,8 @@ pub fn post(settings: &Settings, doing: Option<Doing>) -> CardPost {
     let status = doing.filter(|_| card.is_some() && !appear_offline);
     let visitors = card.is_some().then_some(!settings.skip_visits);
     let edits = card.is_some();
-    CardPost { card, keep, appear_offline, status, visitors, edits, wipe: settings.buddy_wipe, ..CardPost::default() }
+    let replies = card.is_some();
+    CardPost { card, keep, appear_offline, status, visitors, edits, replies, wipe: settings.buddy_wipe, ..CardPost::default() }
 }
 
 /// Why the buddy is awake while everything is up to date.
@@ -362,6 +364,10 @@ pub struct BuddyUi {
     jam: jam::Jam,
     /// The visit whose guest it has said something about.
     welcomed: Option<String>,
+    /// A visitor is by the igloo: the buddy stays up for it.
+    guest_over: bool,
+    /// It has told of its last outing (`take_told_home`).
+    told_home: bool,
     /// Friends who are here now and have a name.
     here: Vec<talk::Guest>,
     /// Can the player see the window, and since when can't they.
@@ -426,6 +432,8 @@ impl Default for BuddyUi {
             chatting: false,
             voice: Default::default(),
             jam: Default::default(),
+            guest_over: false,
+            told_home: false,
             welcomed: None,
             here: Vec::new(),
             open: false,
@@ -583,6 +591,11 @@ impl BuddyUi {
     /// The player went to see what broke.
     pub fn seen(&mut self) {
         self.broke = false;
+    }
+
+    /// True once after it has said what it had to tell from its last outing.
+    pub fn take_told_home(&mut self) -> bool {
+        std::mem::take(&mut self.told_home)
     }
 
     pub fn came_in(&mut self, friend: Option<&Friend>) {
@@ -771,7 +784,7 @@ impl BuddyUi {
     /// Dozing: nothing to do, nothing to say, no treat to be glad about, and
     /// nothing keeps it up.
     fn asleep(&self) -> bool {
-        self.mood == Mood::UpToDate && self.up.is_none() && !self.happy && !self.jams() && !self.chatting && !self.voice.speaking() && self.reveal.is_none()
+        !self.guest_over && self.mood == Mood::UpToDate && self.up.is_none() && !self.happy && !self.jams() && !self.chatting && !self.voice.speaking() && self.reveal.is_none()
     }
 
     /// Its small talk on Home right now, if any. `focused`: the player looks
@@ -813,7 +826,8 @@ impl BuddyUi {
 
     /// The top of Home: the Sleepy Bear igloo on its violet line with the buddy
     /// beside it. The board's scene is 640 x 250. `awake`: a friend is here.
-    pub fn home_scene(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, igloo: &IglooSave, owner: &str, awake: bool) -> Option<Nav> {
+    /// `waving`: how a wave at a visit stands.
+    pub fn home_scene(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, igloo: &IglooSave, owner: &str, awake: bool, waving: &dyn Fn(&str) -> Option<Sent>) -> Option<Nav> {
         const SCENE: Vec2 = vec2(640.0, 250.0);
         let moves = self.moves();
         let mut nav = None;
@@ -847,6 +861,14 @@ impl BuddyUi {
         let focused = focused || self.preview_talk;
         let guest = igloo.guests.first().filter(|_| !settings.get().skip_visits).cloned();
         let reveal = self.reveal_at(settings, focused, moves);
+        self.guest_over = guest.is_some();
+        // Back from an outing: it says so, once, when it is looked at.
+        if let Some(line) = igloo.home_line.as_ref().filter(|_| focused && reveal.is_none() && !self.voice.greets() && !self.voice.speaking()) {
+            if settings.get().buddy_may_chat() {
+                self.voice.say(line.clone(), Instant::now());
+            }
+            self.told_home = true;
+        }
         // Quiet while the scene plays.
         let small_talk = match reveal {
             Some(_) => None,
@@ -896,7 +918,20 @@ impl BuddyUi {
             jam::paint_notes(ui.painter(), &dressed, pos2(home_x, ground), size, (moves && focused).then_some(time));
         }
         if let Some(guest) = &guest {
-            visit::paint(ui, guest, &dressed, self.mood, pos2(left, ground), moves, self.jams());
+            let now = crate::shell::now_secs();
+            let wave = match igloo.guestbook.iter().find(|e| e.id == guest.id) {
+                Some(entry) if !visits::waveable(entry, now) => visit::Wave::Yes(entry.waved.then_some(Sent::Ok)),
+                Some(_) if settings.get().appear_offline => visit::Wave::Hidden,
+                Some(_) => visit::Wave::Yes(waving(&guest.id)),
+                None => visit::Wave::No,
+            };
+            if visit::paint(ui, guest, &dressed, self.mood, pos2(left, ground), moves, self.jams(), &wave) {
+                nav = Some(Nav::Wave(guest.id.clone()));
+            }
+            // Room for the button, which hangs below the scene.
+            if wave.button().is_some() {
+                ui.add_space((ground + visit::WAVE_DOWN + 16.0 - row.bottom()).max(0.0));
+            }
         }
 
         // The buddy is a button: its menu.

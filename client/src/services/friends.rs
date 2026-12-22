@@ -19,7 +19,9 @@
 //!
 //! Buddy visits come the same way (`games::visits`). Sending the player's
 //! buddy over is a post of its own (`send_visit`): the site decides, and only
-//! says ok, not again today, or not possible.
+//! says ok, not again today, or not possible. A treat can go with it, and a
+//! visitor can be waved at (`wave`); the news of both comes back with the
+//! lineup (`backs`).
 //!
 //! With usage turned off in Settings no card goes out, and the player isn't
 //! in anyone's lineup. The site is often off: a failure is only logged.
@@ -37,7 +39,7 @@ use std::{
 use banada_core::{
     account::{parse_me, Me},
     buddy::{parse_gifts, parse_lineup, parse_lineup_keys, parse_taken, parse_wipe, CardPost, Friend, Gift, Species, Wipe, MAX_GOT},
-    visit::{parse_reply, parse_visits, Ask, Visit, Word},
+    visit::{parse_backs, parse_reply, parse_visits, Ask, Back, Treat, Visit, Word},
     pc_card::{PackNews, PcCard},
 };
 
@@ -68,6 +70,10 @@ pub enum Sent {
     No,
     /// The site is from before visits.
     Unsupported,
+    /// Their Banada can't take treats yet.
+    NoTreat,
+    /// This week's treats are used up.
+    Enough,
     /// No answer.
     Failed,
 }
@@ -81,6 +87,7 @@ struct Answer {
     me: Option<Me>,
     gifts: Vec<Gift>,
     visits: Vec<Visit>,
+    backs: Vec<Back>,
     /// The species other friends have claimed (one per person).
     taken: Vec<Species>,
     /// Signed in, but not let in yet.
@@ -97,16 +104,23 @@ pub enum Mine {
     Waiting,
 }
 
-type Visiting = Arc<dyn Fn(&str) -> Sent + std::marker::Send + Sync>;
+/// How a `/visit` went, and whether a treat went along.
+type Visiting = Arc<dyn Fn(&Ask) -> (Sent, bool) + std::marker::Send + Sync>;
+
+/// An answer to a `/visit` of ours.
+enum Went {
+    Visit(String, Sent, Option<Treat>),
+    Wave(String, Sent),
+}
 
 /// The UTC day, as the site counts them.
 fn today() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400)
 }
 
-fn post_visit(key: &str) -> Sent {
-    let Ok(body) = serde_json::to_value(Ask { to: key.to_owned() }) else { return Sent::Failed };
-    let Ok((server, turn)) = account::social_server() else { return Sent::Failed };
+fn post_visit(ask: &Ask) -> (Sent, bool) {
+    let Ok(body) = serde_json::to_value(ask) else { return (Sent::Failed, false) };
+    let Ok((server, turn)) = account::social_server() else { return (Sent::Failed, false) };
     match server.post_answer("/visit", &body) {
         Ok((status, answer)) => {
             account::heard(status, turn);
@@ -114,23 +128,32 @@ fn post_visit(key: &str) -> Sent {
         }
         Err(e) => {
             log::info(format!("visit: no answer: {e}"));
-            Sent::Failed
+            (Sent::Failed, false)
         }
     }
 }
 
-fn read_visit(status: u16, answer: &[u8]) -> Sent {
-    match status {
+fn read_visit(status: u16, answer: &[u8]) -> (Sent, bool) {
+    let sent = match status {
         200 => match parse_reply(answer) {
-            Some(Word::Ok) => Sent::Ok,
-            Some(Word::Already) => Sent::Already,
-            Some(Word::No) | None => Sent::No,
+            Some(reply) => {
+                let sent = match reply.visit {
+                    Word::Ok => Sent::Ok,
+                    Word::Already => Sent::Already,
+                    Word::No => Sent::No,
+                    Word::NoTreat => Sent::NoTreat,
+                    Word::Enough => Sent::Enough,
+                };
+                return (sent, reply.treat && sent == Sent::Ok);
+            }
+            None => Sent::No,
         },
         // A site from before visits.
         404 | 405 => Sent::Unsupported,
         401 | 403 => Sent::No,
         _ => Sent::Failed,
-    }
+    };
+    (sent, false)
 }
 
 type Send = Arc<dyn Fn(&CardPost) -> Result<Answer, String> + std::marker::Send + Sync>;
@@ -176,15 +199,22 @@ pub struct Friends {
     again: bool,
     /// Buddy visits from the last answer, for the shell.
     visits: Vec<Visit>,
+    /// News of the player's own outings, for the shell.
+    backs: Vec<Back>,
     /// Since when the player's own buddy is Starborn, if the site said so.
     night: Option<u64>,
     visiting: Visiting,
-    went_tx: Sender<(String, Sent)>,
-    went_rx: Receiver<(String, Sent)>,
+    went_tx: Sender<Went>,
+    went_rx: Receiver<Went>,
     /// Per friend: how sending went, when, and on which day.
     outings: HashMap<String, (Sent, Instant, u64)>,
-    /// Friends the buddy just reached, for the shell.
-    reached: Vec<String>,
+    /// Friends the buddy just reached, and the treat that went along, for
+    /// the shell.
+    reached: Vec<(String, Option<Treat>)>,
+    /// Per visit: how waving at it went, and when.
+    waves: HashMap<String, (Sent, Instant)>,
+    /// Visits whose wave the site just took, for the shell.
+    waved: Vec<String>,
 }
 
 impl Default for Friends {
@@ -197,7 +227,7 @@ impl Default for Friends {
             match status {
                 200 => {
                     let friends = parse_lineup(&answer).ok_or_else(|| "the answer isn't a lineup".to_owned())?;
-                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), visits: parse_visits(&answer), taken: parse_taken(&answer), wipe: parse_wipe(&answer), waiting: false, turn })
+                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), visits: parse_visits(&answer), backs: parse_backs(&answer), taken: parse_taken(&answer), wipe: parse_wipe(&answer), waiting: false, turn })
                 }
                 403 => Ok(Answer { waiting: true, turn, ..Answer::default() }),
                 _ => Err(format!("the site answered {status}")),
@@ -229,6 +259,9 @@ impl Friends {
             wipe: None,
             again: false,
             visits: Vec::new(),
+            backs: Vec::new(),
+            waves: HashMap::new(),
+            waved: Vec::new(),
             night: None,
             visiting: Arc::new(post_visit),
             went_tx,
@@ -249,18 +282,52 @@ impl Friends {
         std::mem::take(&mut self.visits)
     }
 
-    /// Send the player's buddy to the friend with this lineup key.
-    pub fn send_visit(&mut self, key: &str, repaint: impl Fn() + std::marker::Send + 'static) {
+    /// News of the player's own outings that just came. Say it, then call
+    /// `got`.
+    pub fn backs(&mut self) -> Vec<Back> {
+        std::mem::take(&mut self.backs)
+    }
+
+    /// Send the player's buddy to the friend with this lineup key, with a
+    /// treat if given.
+    pub fn send_visit(&mut self, key: &str, treat: Option<Treat>, repaint: impl Fn() + std::marker::Send + 'static) {
         if matches!(self.outing(key), Some(Sent::Sending | Sent::Ok | Sent::Already)) {
             return;
         }
         self.outings.insert(key.to_owned(), (Sent::Sending, Instant::now(), today()));
-        let (visiting, tx, key) = (self.visiting.clone(), self.went_tx.clone(), key.to_owned());
+        let ask = Ask { to: key.to_owned(), treat, ..Ask::default() };
+        self.ask_visit(ask, move |ask, sent, carried| Went::Visit(ask.to.clone(), sent, ask.treat.filter(|_| carried)), repaint);
+    }
+
+    /// Wave back at the visitor of this visit.
+    pub fn wave(&mut self, visit: &str, repaint: impl Fn() + std::marker::Send + 'static) {
+        if matches!(self.waving(visit), Some(Sent::Sending | Sent::Ok)) {
+            return;
+        }
+        self.waves.insert(visit.to_owned(), (Sent::Sending, Instant::now()));
+        let ask = Ask { wave: visit.to_owned(), ..Ask::default() };
+        self.ask_visit(ask, |ask, sent, _| Went::Wave(ask.wave.clone(), sent), repaint);
+    }
+
+    fn ask_visit(&self, ask: Ask, went: impl FnOnce(&Ask, Sent, bool) -> Went + std::marker::Send + 'static, repaint: impl Fn() + std::marker::Send + 'static) {
+        let (visiting, tx) = (self.visiting.clone(), self.went_tx.clone());
         thread::spawn(move || {
-            let sent = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| visiting(&key))).unwrap_or(Sent::Failed);
-            let _ = tx.send((key, sent));
+            let (sent, carried) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| visiting(&ask))).unwrap_or((Sent::Failed, false));
+            let _ = tx.send(went(&ask, sent, carried));
             repaint();
         });
+    }
+
+    /// How the wave at this visit stands; `None`: it can be tried.
+    pub fn waving(&self, visit: &str) -> Option<Sent> {
+        let (sent, at) = *self.waves.get(visit)?;
+        (matches!(sent, Sent::Sending | Sent::Ok) || at.elapsed() < TRY_AGAIN).then_some(sent)
+    }
+
+    /// Visits waved at since the last call.
+    pub fn waved(&mut self) -> Vec<String> {
+        self.collect_outings();
+        std::mem::take(&mut self.waved)
     }
 
     /// How sending to this friend stands; `None`: it can be tried.
@@ -269,23 +336,33 @@ impl Friends {
         let holds = match sent {
             Sent::Sending => true,
             Sent::Ok | Sent::Already => day == today(),
-            Sent::No | Sent::Unsupported | Sent::Failed => at.elapsed() < TRY_AGAIN,
+            Sent::No | Sent::Unsupported | Sent::Failed | Sent::NoTreat | Sent::Enough => at.elapsed() < TRY_AGAIN,
         };
         holds.then_some(sent)
     }
 
     /// Friends the player's buddy reached since the last call.
-    pub fn reached(&mut self) -> Vec<String> {
+    pub fn reached(&mut self) -> Vec<(String, Option<Treat>)> {
         self.collect_outings();
         std::mem::take(&mut self.reached)
     }
 
     fn collect_outings(&mut self) {
-        while let Ok((key, sent)) = self.went_rx.try_recv() {
-            if sent == Sent::Ok {
-                self.reached.push(key.clone());
+        while let Ok(went) = self.went_rx.try_recv() {
+            match went {
+                Went::Visit(key, sent, treat) => {
+                    if sent == Sent::Ok {
+                        self.reached.push((key.clone(), treat));
+                    }
+                    self.outings.insert(key, (sent, Instant::now(), today()));
+                }
+                Went::Wave(visit, sent) => {
+                    if sent == Sent::Ok {
+                        self.waved.push(visit.clone());
+                    }
+                    self.waves.insert(visit, (sent, Instant::now()));
+                }
             }
-            self.outings.insert(key, (sent, Instant::now(), today()));
         }
     }
 
@@ -419,6 +496,7 @@ impl Friends {
                     self.gifts = answer.gifts;
                     self.wipe = answer.wipe;
                     self.visits = answer.visits;
+                    self.backs = answer.backs;
                     self.taken = answer.taken;
                 }
                 if answer.waiting {
@@ -543,10 +621,16 @@ impl Friends {
         self.visits.push(visit);
     }
 
+    /// As if the lineup's answer brought this news of an outing.
+    #[cfg(feature = "ui-testing")]
+    pub fn test_back(&mut self, back: Back) {
+        self.backs.push(back);
+    }
+
     /// What the site says from now on when the buddy is sent over.
     #[cfg(feature = "ui-testing")]
     pub fn test_answer(&mut self, sent: Sent) {
-        self.visiting = Arc::new(move |_| sent);
+        self.visiting = Arc::new(move |ask| (sent, sent == Sent::Ok && ask.treat.is_some()));
         self.outings.clear();
     }
 }
@@ -612,22 +696,35 @@ mod tests {
             (403, "", Sent::No),
             (429, "", Sent::Failed),
         ] {
-            assert_eq!(read_visit(status, body.as_bytes()), sent, "{status} {body}");
+            assert_eq!(read_visit(status, body.as_bytes()), (sent, false), "{status} {body}");
         }
+        assert_eq!(read_visit(200, br#"{"visit":"ok","treat":true}"#), (Sent::Ok, true));
+        assert_eq!(read_visit(200, br#"{"visit":"enough"}"#), (Sent::Enough, false));
+        assert_eq!(read_visit(200, br#"{"visit":"no_treat"}"#), (Sent::NoTreat, false));
         let mut friends = Friends::with(Arc::new(|_| Err("not used".into())));
-        friends.visiting = Arc::new(|key| if key == "sam" { Sent::Ok } else { Sent::Unsupported });
+        friends.visiting = Arc::new(|ask| (if ask.to == "sam" || !ask.wave.is_empty() { Sent::Ok } else { Sent::Unsupported }, ask.to == "sam" && ask.treat.is_some()));
         let (tx, rx) = mpsc::channel();
         for key in ["sam", "jo"] {
             let tx = tx.clone();
-            friends.send_visit(key, move || {
+            friends.send_visit(key, Some(Treat::Salmon), move || {
                 let _ = tx.send(());
             });
             assert_eq!(friends.outing(key), Some(Sent::Sending));
             rx.recv_timeout(Duration::from_secs(10)).unwrap();
         }
-        assert_eq!(friends.reached(), ["sam"]);
+        assert_eq!(friends.reached(), [("sam".to_owned(), Some(Treat::Salmon))]);
         assert!(friends.reached().is_empty());
         assert_eq!((friends.outing("sam"), friends.outing("jo"), friends.outing("kim")), (Some(Sent::Ok), Some(Sent::Unsupported), None));
+        // A wave is asked once, and says when the site took it.
+        let tx2 = tx.clone();
+        friends.wave("v1", move || {
+            let _ = tx2.send(());
+        });
+        rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(friends.waved(), ["v1"]);
+        assert_eq!(friends.waving("v1"), Some(Sent::Ok));
+        friends.wave("v1", || panic!("asked twice"));
+        assert!(friends.waved().is_empty());
     }
 
     #[test]
