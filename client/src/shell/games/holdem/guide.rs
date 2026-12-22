@@ -52,7 +52,7 @@ pub fn hands(ui: &mut egui::Ui) {
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), HANDS.len() as f32 * 24.0 + 44.0), Sense::hover());
     let card = Rect::from_min_size(pos2(row.center().x - width / 2.0, row.top()), vec2(width, row.height()));
     let painter = ui.painter();
-    painter.rect_stroke(card, 0, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
+    painter.rect_stroke(card, kit::radius::BUTTON, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
     centred(painter, pos2(card.center().x, card.top() + 18.0), "Hands, best to worst", 12.0, kit::accent(), 0.18);
     for (i, (hand, what)) in HANDS.iter().enumerate() {
         let y = card.top() + 46.0 + 24.0 * i as f32;

@@ -228,7 +228,7 @@ impl Pantry {
             let known = jar >= trick.at();
             let doing = matches!(self.doing, Some((Doing::Trick(_), _)));
             let color = if known { kit::pal::mint() } else { kit::look().line };
-            ui.painter().rect_stroke(rect, 0, Stroke::new(1.0, color.gamma_multiply(0.7)), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, color.gamma_multiply(0.7)), egui::StrokeKind::Inside);
             let painter = ui.painter();
             let name = if known { kit::pal::warm_white() } else { kit::pal::text_body() };
             kit::paint::text_elided(painter, rect.min + vec2(14.0, 22.0), trick.label(), text_strong(15.0), name, rect.width() - 20.0);

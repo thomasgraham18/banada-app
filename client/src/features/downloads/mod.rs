@@ -527,8 +527,18 @@ impl Downloads {
             ui.add_space(space::S);
             ui.label(RichText::new(message).color(kit::pal::amber()));
         }
-        ui.add_space(space::XL);
+        ui.add_space(space::L);
 
+        kit::split_wide(ui, 1100.0, 0.6, |ui, side| {
+            if side == kit::Side::Right {
+                self.draw_history(ui, action);
+            } else {
+                self.draw_available(ui, cx, action);
+            }
+        });
+    }
+
+    fn draw_available(&self, ui: &mut egui::Ui, cx: &Cx, action: &mut Option<Action>) {
         kit::section_label(ui, "Available");
         ui.add_space(space::S);
         match &self.list {
@@ -551,8 +561,6 @@ impl Downloads {
                 }
             }
         }
-        ui.add_space(space::XL);
-        self.draw_history(ui, action);
     }
 
     /// Where files go: one quiet line, not a card, so the downloads

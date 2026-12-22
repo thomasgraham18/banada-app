@@ -227,6 +227,44 @@ impl Shells {
         format!("{number}{}", LADDER[step].1)
     }
 
+    /// Roughly this many, for moving a shown total from one amount to the
+    /// next: never for an amount.
+    pub fn roughly(self) -> f64 {
+        self.0.iter().fold(0.0f64, |sum, limb| sum * 18_446_744_073_709_551_616.0 + *limb as f64)
+    }
+
+    /// `words` for a total that counts while it is watched: the decimals stay
+    /// ("1.20 million"), so it isn't a different width from one step to the next.
+    pub fn words_steady(self) -> String {
+        if self < 1_000_000 {
+            return self.words();
+        }
+        let (number, step) = self.three_kept();
+        format!("{number} {}", LADDER[step].0)
+    }
+
+    /// `short`, the same way.
+    pub fn short_steady(self) -> String {
+        if self < 10_000 {
+            return self.short();
+        }
+        let (number, step) = self.three_kept();
+        format!("{number}{}", LADDER[step].1)
+    }
+
+    /// `three` with its noughts left on.
+    fn three_kept(self) -> (String, usize) {
+        let digits = self.to_string();
+        let step = (digits.len() - 1) / 3;
+        let lead = digits.len() - step * 3;
+        let mut number = digits[..lead].to_owned();
+        if lead < 3 {
+            number.push('.');
+            number.push_str(&digits[lead..3]);
+        }
+        (number, step - 1)
+    }
+
     /// "1 shell", "1,285 shells", "70.2 billion shells".
     pub fn count(self) -> String {
         format!("{} shell{}", self.words(), if self == 1 { "" } else { "s" })

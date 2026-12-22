@@ -360,14 +360,30 @@ impl Fair {
                     self.run = None;
                 }
                 ui.add_space(space::M);
-                self.numbers(ui, counted);
-                ui.add_space(space::L);
-                self.simulator(ui);
-                ui.add_space(space::L);
-                if self.game == Game::Twentyone {
-                    self.checked(ui, counted, proofs);
+                if ui.available_width() >= 1100.0 {
+                    kit::split_wide(ui, 1100.0, 0.55, |ui, side| {
+                        if side == kit::Side::Left {
+                            self.numbers(ui, counted);
+                            ui.add_space(space::M);
+                            self.how(ui);
+                        } else {
+                            self.simulator(ui);
+                            ui.add_space(space::M);
+                            if self.game == Game::Twentyone {
+                                self.checked(ui, counted, proofs);
+                            }
+                        }
+                    });
+                } else {
+                    self.numbers(ui, counted);
+                    ui.add_space(space::L);
+                    self.simulator(ui);
+                    ui.add_space(space::L);
+                    if self.game == Game::Twentyone {
+                        self.checked(ui, counted, proofs);
+                    }
+                    self.how(ui);
                 }
-                self.how(ui);
             });
         });
         nav

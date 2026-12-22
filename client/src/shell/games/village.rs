@@ -292,7 +292,7 @@ fn outlined(ui: &mut egui::Ui, words: &str, name: &str, enabled: bool) -> bool {
         let hover = if response.hovered() { 1.0 } else { 0.0 };
         kit::paint::neon_rect(painter, rect, 1.0, color.gamma_multiply(0.55 + 0.45 * hover), 0.6 * hover);
     } else {
-        painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
+        painter.rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
     }
     painter.galley(pos2(rect.center().x - text_width / 2.0, rect.center().y - galley.size().y / 2.0), galley, color);
     enabled && response.on_hover_cursor(CursorIcon::PointingHand).clicked()

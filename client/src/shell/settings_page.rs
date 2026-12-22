@@ -307,11 +307,7 @@ pub fn show(
             ui.add_space(space::L);
 
             match *tab {
-                Tab::General => {
-                    look_card(ui, cx);
-                    ui.add_space(space::M);
-                    habits_card(ui, cx);
-                }
+                Tab::General => columns(ui, cx, look_card, habits_card),
                 Tab::Buddy => columns(ui, cx, |ui, cx| buddy_card(ui, cx, desk_away), visits_card),
                 Tab::Friends => columns(
                     ui,

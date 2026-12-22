@@ -146,42 +146,48 @@ pub fn show(
                 nav = Some(go);
             }
 
-            ui.add_space(space::XXL);
-            let updates = ui.scope(|ui| updates_section(ui, features, content));
-            if let Some(go) = updates.inner {
-                nav = Some(go);
-            }
-            if std::mem::take(&mut buddy.show_updates) {
-                updates.response.scroll_to_me(Some(egui::Align::Center));
-            }
-
-            ui.add_space(space::XXL);
-            let ((), see_all) = kit::split_row(
-                ui,
-                |ui| kit::section_label(ui, "Recent activity"),
-                |ui| !cx.notes.is_empty() && kit::link(ui, "See all", kit::accent(), true),
-            );
-            if see_all {
-                nav = Some(Nav::Go(Page::Activity));
-            }
-            ui.add_space(space::S);
-            if cx.notes.is_empty() {
-                ui.label(
-                    RichText::new("Nothing yet. Installs and other work will show up here.").color(kit::pal::muted()),
-                );
-            } else {
-                kit::card(ui, |ui| {
-                    for (i, note) in cx.notes.newest_first().take(RECENT).enumerate() {
-                        if i > 0 {
-                            ui.separator();
-                        }
-                        notification_row(ui, note);
+            ui.add_space(space::XL);
+            // Side by side on a wide screen.
+            let show_updates = std::mem::take(&mut buddy.show_updates);
+            kit::split_wide(ui, 1100.0, 0.5, |ui, side| {
+                if side == kit::Side::Left {
+                    let updates = ui.scope(|ui| updates_section(ui, features, content));
+                    if let Some(go) = updates.inner {
+                        nav = Some(go);
                     }
-                });
-            }
+                    if show_updates {
+                        updates.response.scroll_to_me(Some(egui::Align::Center));
+                    }
+                } else if recent(ui, cx) {
+                    nav = Some(Nav::Go(Page::Activity));
+                }
+            });
         });
     });
     nav
+}
+
+/// The last few notifications. True: see them all.
+fn recent(ui: &mut egui::Ui, cx: &Cx) -> bool {
+    let ((), see_all) = kit::split_row(
+        ui,
+        |ui| kit::section_label(ui, "Recent activity"),
+        |ui| !cx.notes.is_empty() && kit::link(ui, "See all", kit::accent(), true),
+    );
+    ui.add_space(space::S);
+    if cx.notes.is_empty() {
+        ui.label(RichText::new("Nothing yet. Installs and other work will show up here.").color(kit::pal::muted()));
+    } else {
+        kit::card(ui, |ui| {
+            for (i, note) in cx.notes.newest_first().take(RECENT).enumerate() {
+                if i > 0 {
+                    ui.separator();
+                }
+                notification_row(ui, note);
+            }
+        });
+    }
+    see_all
 }
 
 /// Debug builds: is this word in `BANADA_BUDDY_PREVIEW`?
