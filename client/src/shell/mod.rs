@@ -91,6 +91,8 @@ pub enum Page {
     Igloo21,
     Holdem,
     Bricks,
+    /// Levels and prestige, bought with shells.
+    Levels,
     /// The game room: chess, the board game and the small games.
     GameNight,
     Pantry,
@@ -408,6 +410,7 @@ impl App {
             Page::PolarPulse => "polar-pulse",
             Page::Igloo21 => "igloo-21",
             Page::Bricks => "brick-by-brick",
+            Page::Levels => "levels",
             Page::Holdem => "igloo-holdem",
             Page::GameNight => "game-night",
             Page::Pantry => "pantry",
@@ -428,6 +431,7 @@ impl App {
             "polar-pulse" => Some(Page::PolarPulse),
             "igloo-21" => Some(Page::Igloo21),
             "brick-by-brick" => Some(Page::Bricks),
+            "levels" => Some(Page::Levels),
             "igloo-holdem" => Some(Page::Holdem),
             "game-night" => Some(Page::GameNight),
             "pantry" => Some(Page::Pantry),
@@ -593,6 +597,7 @@ impl App {
                 card.pulse = self.games.igloo.update(|i| i.claim_rides(&settings.buddy_of));
                 // For the owner's Buddies page only (`games::gift`).
                 post.purse = Some(gift::purse(self.games.igloo.get()));
+                post.standing = Some(crate::games::levels::standing(self.games.igloo.get()));
                 // Friends see what is out at the spot.
                 post.spot = self.games.igloo.get().village.spot().iter().map(|d| d.word().to_owned()).collect();
             }
@@ -1320,7 +1325,7 @@ fn fit_games_label(ui: &egui::Ui, number: usize, name: &str) -> String {
 
 /// A page of the buddy's games and shops.
 fn is_game(page: Page) -> bool {
-    matches!(page, Page::GameNight | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::SnowRun | Page::Bricks | Page::Pantry | Page::SnowMarket)
+    matches!(page, Page::GameNight | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::SnowRun | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket)
 }
 
 /// Is `current` the page of this sidebar entry? The buddy's entry stays lit on
@@ -1479,12 +1484,12 @@ impl eframe::App for App {
             return;
         }
         // Keys, clicks or the mouse moving on a game is playing with the buddy.
-        if matches!(self.page, Page::GameNight | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks)
+        if matches!(self.page, Page::GameNight | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Levels)
             && ui.input(|i| i.focused && !i.events.is_empty())
         {
             self.buddy.at_play(&mut self.settings, &mut self.notes);
         }
-        if matches!(self.page, Page::GameNight | Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Pantry | Page::SnowMarket) && !buddy::has_buddy(self.settings.get()) {
+        if matches!(self.page, Page::GameNight | Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket) && !buddy::has_buddy(self.settings.get()) {
             self.go(Page::Home);
         }
         // A game or shop that has not opened yet (the page open last time).
@@ -1643,7 +1648,7 @@ impl eframe::App for App {
             Page::Settings => settings_page::show(ui, &mut cx, settings_tab, updates, content, report, account, desk_away),
             Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get(), shelf, &|visit| friends.waving(visit)).or(nav),
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
-            Page::GameNight | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Pantry | Page::SnowMarket => {
+            Page::GameNight | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket => {
                 let moves = buddy.moves();
                 nav = games.show(page, ui, cx.settings, friends.others(), friends.rides(), cx.notes, moves).or(nav);
             }

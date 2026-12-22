@@ -188,6 +188,8 @@ struct Face {
     buddy: Option<Dressed>,
     pal: String,
     owner: String,
+    /// A friend's level.
+    standing: Option<banada_core::buddy::Standing>,
 }
 
 /// Something put down that waits for the save.
@@ -451,14 +453,14 @@ impl FriendsTable {
 
     fn face(&self, seat: usize, chair: &Chair, answer: &Answer, desk: &Desk, friends: &[Friend], crown: bool) -> Option<Face> {
         if answer.me == Some(seat) || chair.you {
-            return Some(Face { buddy: Some(Dressed { crown, ..desk.dressed() }), pal: desk.name(), owner: "You".into() });
+            return Some(Face { buddy: Some(Dressed { crown, ..desk.dressed() }), pal: desk.name(), owner: "You".into(), standing: None });
         }
         if chair.key.is_empty() {
             return None;
         }
         Some(match friends.iter().find(|f| f.key == chair.key) {
-            Some(f) => Face { buddy: Some(Dressed { crown: f.crown || f.night_crown, star: f.night_crown, ..Dressed::from_card(&f.card) }), pal: f.card.name.clone(), owner: lineup::owner(f).to_owned() },
-            None => Face { buddy: None, pal: "A buddy".into(), owner: "A friend".into() },
+            Some(f) => Face { buddy: Some(Dressed { crown: f.crown || f.night_crown, star: f.night_crown, ..Dressed::from_card(&f.card) }), pal: f.card.name.clone(), owner: lineup::owner(f).to_owned(), standing: f.standing },
+            None => Face { buddy: None, pal: "A buddy".into(), owner: "A friend".into(), standing: None },
         })
     }
 
@@ -964,8 +966,13 @@ impl Baize<'_> {
             }
         }
         let name = painter.layout_job(egui::text::LayoutJob::simple_singleline(face.pal.clone(), text_strong(13.0), fade(kit::pal::warm_white())));
-        let half = (column.width() - 6.0).min(name.size().x) / 2.0;
-        kit::paint::text_elided(painter, pos2(middle - half, name_line), &face.pal, text_strong(13.0), fade(kit::pal::warm_white()), column.width() - 6.0);
+        let tag = face.standing.as_ref().map_or(0.0, |s| levels::rank_tag_width(painter, 16.0, s) + 3.0);
+        let room = column.width() - 6.0 - tag;
+        let left = middle - (tag + room.min(name.size().x)) / 2.0;
+        if let Some(standing) = &face.standing {
+            levels::rank_tag(painter, pos2(left, name_line), 16.0, standing);
+        }
+        kit::paint::text_elided(painter, pos2(left + tag, name_line), &face.pal, text_strong(13.0), fade(kit::pal::warm_white()), room);
         let (under, color) = if chair.show {
             (if column.width() < 140.0 { "For show".to_owned() } else { "Plays for show".to_owned() }, kit::pal::muted())
         } else {

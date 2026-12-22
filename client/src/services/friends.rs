@@ -43,6 +43,7 @@ use banada_core::{
     visit::{parse_backs, parse_reply, parse_visits, Ask, Back, Treat, Visit, Word},
     pc_card::{PackNews, PcCard},
     village::{parse_village, News},
+    shells::Shells,
     song::Song,
 };
 
@@ -197,6 +198,20 @@ fn parse_night_crown(answer: &[u8]) -> bool {
 /// The player's own `"crown": true` in the lineup's answer.
 fn parse_crown(answer: &[u8]) -> bool {
     serde_json::from_slice::<serde_json::Value>(answer).ok().and_then(|a| a.get("crown")?.as_bool()).unwrap_or(false)
+}
+
+/// The post with its purses as only how long they are: shells tick up all the
+/// time, and that alone mustn't send the card sooner.
+fn at_a_glance(post: &CardPost) -> CardPost {
+    let long = |n: Shells| Shells::from(n.to_string().len() as u32);
+    let mut post = post.clone();
+    if let Some(purse) = &mut post.purse {
+        purse.shells = long(purse.shells);
+    }
+    if let Some(standing) = &mut post.standing {
+        standing.purse = long(standing.purse);
+    }
+    post
 }
 
 type Send = Arc<dyn Fn(&CardPost) -> Result<Answer, String> + std::marker::Send + Sync>;
@@ -594,7 +609,7 @@ impl Friends {
             Duration::ZERO
         } else if self.failed {
             AFTER_FAILURE
-        } else if post != self.sent {
+        } else if at_a_glance(&post) != at_a_glance(&self.sent) {
             AFTER_CHANGE
         } else {
             EVERY
@@ -757,6 +772,7 @@ impl Friends {
             holds: vec![],
             at: None,
             night_crown: false,
+            standing: None,
             song: None, jam: None,
             spot: Vec::new(),
         };
@@ -772,6 +788,12 @@ impl Friends {
         list[0].card.pulse = vec![ride(true, 100, 3), ride(false, 100, 1), ride(false, 62, 0)];
         list[2].card.pulse = vec![ride(false, 100, 2), ride(false, 47, 0)];
         list[4].card.pulse = vec![ride(false, 81, 0)];
+        // Kim's Banada is from before standings.
+        let standing = |level, prestige, master, shells: u64, things| Some(banada_core::buddy::Standing { level, prestige, master, purse: Shells::from(shells), things });
+        list[0].standing = standing(23, 4, 0, 70_200_000_000, 31);
+        list[1].standing = standing(7, 0, 0, 12_800, 6);
+        list[2].standing = standing(1, 10, 187, 903_000_000_000_000, 31);
+        list[4].standing = standing(50, 7, 0, 640, 2);
         // Sam shares both, Jo only the PC.
         let pc = |processor: &str, graphics: &str, memory_gb, storage| {
             Some(PcCard { processor: processor.into(), graphics: graphics.into(), memory_gb, storage })
@@ -912,7 +934,7 @@ mod tests {
 
     fn friend(name: &str, here: bool) -> Friend {
         let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-        Friend { key: name.into(), owner: name.into(), card, here, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, holds: vec![], at: None }
+        Friend { key: name.into(), owner: name.into(), card, here, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, standing: None, holds: vec![], at: None }
     }
 
     #[test]
@@ -1112,5 +1134,17 @@ mod tests {
             assert!(post(None, true));
             assert!(!post(None, true));
         }
+    }
+
+    #[test]
+    fn shells_ticking_up_dont_send_the_card_sooner() {
+        use banada_core::buddy::{Purse, Standing};
+        let with = |shells: u32, level: u32| {
+            let standing = Standing { level, purse: shells.into(), ..Standing::default() };
+            at_a_glance(&CardPost { purse: Some(Purse { shells: shells.into(), ..Purse::default() }), standing: Some(standing), ..CardPost::default() })
+        };
+        assert_eq!(with(1_000, 3), with(9_999, 3));
+        assert_ne!(with(9_999, 3), with(10_000, 3), "another digit");
+        assert_ne!(with(1_000, 3), with(1_000, 4), "another level");
     }
 }

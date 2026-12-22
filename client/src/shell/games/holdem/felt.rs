@@ -36,6 +36,8 @@ pub struct Seat {
     pub note: Option<&'static str>,
     /// It holds the Lucky Tusk.
     pub tusk: bool,
+    /// A friend's level.
+    pub standing: Option<banada_core::buddy::Standing>,
 }
 
 pub struct Scene<'a> {
@@ -395,11 +397,18 @@ impl Felt {
         let small = (11.0 * u).max(10.0);
         let name_color = if mine.is_some() { kit::accent() } else { kit::pal::warm_white() };
         let tusk = if info.tusk { 12.0 * u } else { 0.0 };
-        let room = block.right() - x - 2.0 - tusk;
-        kit::paint::text_elided(painter, pos2(x, block.top() + 10.0 * u), &info.name, text_strong((12.5 * u).max(11.0)), fade(name_color), room);
+        let emblem = (17.0 * u).max(14.0);
+        let tag = info.standing.as_ref().map_or(0.0, |s| levels::rank_tag_width(painter, emblem, s) + 3.0);
+        let room = (block.right() - x - 2.0 - tusk - tag).max(0.0);
+        if let Some(standing) = &info.standing {
+            levels::rank_tag(painter, pos2(x, block.top() + 10.0 * u), emblem, standing);
+        }
+        // The name goes after it; the lines under it stay where they are.
+        let after = x + tag;
+        kit::paint::text_elided(painter, pos2(after, block.top() + 10.0 * u), &info.name, text_strong((12.5 * u).max(11.0)), fade(name_color), room);
         if info.tusk {
             let wide = painter.layout_no_wrap(info.name.clone(), text_strong((12.5 * u).max(11.0)), name_color).size().x.min(room);
-            igloo_art::paint_tusk(painter, pos2(x + wide + 7.0 * u, block.top() + 17.0 * u), 15.0 * u);
+            igloo_art::paint_tusk(painter, pos2(after + wide + 7.0 * u, block.top() + 17.0 * u), 15.0 * u);
         }
         let chips = if gone { "Out".to_owned() } else { thousands(spot.stack) };
         // In the smallest table the letters stop shrinking, so the lines do too.

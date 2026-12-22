@@ -3,15 +3,15 @@
 //! the last of a climb; after the tenth prestige every level costs the same
 //! and `master` counts them.
 
-use banada_core::shells::Shells;
+use banada_core::{buddy::Standing, shells::Shells};
 use serde::{Deserialize, Serialize};
 
 use super::{bricks, save::IglooSave};
 
 /// The last level of a climb.
-pub const TOP: u32 = 50;
+pub const TOP: u32 = Standing::TOP;
 /// How often one can prestige.
-pub const PRESTIGES: u32 = 10;
+pub const PRESTIGES: u32 = Standing::PRESTIGES;
 /// Level l to l+1 costs `BASE * (UP / 100)^(l-1) * 10^(TENS * prestige)`.
 const BASE: u64 = 1_000;
 const UP: u32 = 132;
@@ -50,13 +50,28 @@ impl Rank {
     }
 }
 
+/// The kinds of Snow Market things owned and village decorations built,
+/// each once. What is used up by using it is never kept, so never counts.
+pub fn things(save: &IglooSave) -> u32 {
+    fn kinds<T: PartialEq>(of: &[T]) -> usize {
+        of.iter().enumerate().filter(|(i, t)| !of[..*i].contains(t)).count()
+    }
+    let village = &save.village;
+    u32::try_from(kinds(&save.owned) + kinds(&village.owned) + kinds(&village.built)).unwrap_or(u32::MAX)
+}
+
+/// What friends are told: the card's post carries it.
+pub fn standing(save: &IglooSave) -> Standing {
+    let r = &save.rank;
+    Standing { level: r.level(), prestige: r.prestige(), master: r.master, purse: save.shown(), things: things(save) }
+}
+
 /// What level `l` of a climb costs to leave.
 fn step_price(level: u32, prestige: u32) -> Shells {
     bricks::grown(BASE, UP, level - 1, TENS * prestige)
 }
 
 /// What the next level costs. `None`: at the top, prestige first.
-#[cfg_attr(not(test), allow(dead_code))] // the screens of the next step
 pub fn next_price(save: &IglooSave) -> Option<Shells> {
     price_for(save, 1)
 }
@@ -72,7 +87,6 @@ pub fn price_for(save: &IglooSave, k: u32) -> Option<Shells> {
 }
 
 /// How many levels the purse affords in one go.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn most(save: &IglooSave) -> u32 {
     let r = &save.rank;
     if r.is_master() {
@@ -85,7 +99,6 @@ pub fn most(save: &IglooSave) -> u32 {
 }
 
 /// Buy `k` levels, all or none.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn buy(save: &mut IglooSave, k: u32) -> bool {
     let Some(price) = price_for(save, k).filter(|_| k > 0) else { return false };
     if !save.shells.pay(price) {
@@ -100,13 +113,11 @@ pub fn buy(save: &mut IglooSave, k: u32) -> bool {
     true
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn can_prestige(save: &IglooSave) -> bool {
     !save.rank.is_master() && save.rank.level() >= TOP
 }
 
 /// From level 50 back to 1, one prestige up. Free.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn prestige(save: &mut IglooSave) -> bool {
     if !can_prestige(save) {
         return false;

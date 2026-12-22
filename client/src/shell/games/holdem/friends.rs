@@ -440,6 +440,7 @@ impl FriendsSide {
                 clock: (view.turn == Some(i) && answer.phase == Phase::Acting && !busy).then(|| (left as f32 / TURN_MS).min(1.0)),
                 note,
                 tusk: tusk == Some(chair.key.as_str()),
+                standing: friends.iter().find(|f| f.key == chair.key && !chair.you).and_then(|f| f.standing),
             })
         });
         let name = |i: usize| faces.get(i).and_then(Option::as_ref).map_or_else(|| "somebody".to_owned(), |f| f.name.clone());

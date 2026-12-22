@@ -31,7 +31,7 @@ use std::{
 use banada_core::{
     account::{Keep, Outcome},
     aura::Aura,
-    buddy::{growth, or_default, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, Wipe, MAX_GOT, NAME_CHARS, NightBest, Reroll},
+    buddy::{growth, or_default, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, Standing, Wipe, MAX_GOT, NAME_CHARS, NightBest, Reroll},
     identity::clean_name,
     visit::{is_back_id, Ask, Kind, Reply, Word, MAX_KEY},
     hands::{self as daily, Answer},
@@ -95,6 +95,9 @@ struct Kept {
     /// What its igloo held when the app last wrote (owner's eyes only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     purse: Option<Purse>,
+    /// Level, purse and things, as friends see them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    standing: Option<Standing>,
     /// The owner's gifts the app put in its igloo (`Gift::id`), oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     got: Vec<String>,
@@ -529,6 +532,7 @@ impl Lineup {
             card = None;
         }
         let purse = purse.filter(|_| !stale);
+        let standing = post.standing.filter(|_| card.is_some()).map(Standing::honest);
         // Only an accepted card that isn't hiding may tell a sender that their
         // buddy got here.
         let may_tell = card.is_some() && !post.appear_offline;
@@ -591,7 +595,7 @@ impl Lineup {
                 // A clock that runs ahead is cut back to now on every post:
                 // not a change worth writing down.
                 let told = |n: &Option<PackNews>| n.as_ref().map(|n| (n.pack.clone(), n.version.clone(), n.verb));
-                let changed = kept.card != card || kept.keep != keep || kept.purse != purse || kept.pc != pc_card || told(&kept.news) != told(&news);
+                let changed = kept.card != card || kept.keep != keep || kept.purse != purse || kept.standing != standing || kept.pc != pc_card || told(&kept.news) != told(&news);
                 (kept.pc, kept.news) = (pc_card, news);
                 if card.is_some() {
                     kept.shared_by = pc.to_owned();
@@ -609,6 +613,7 @@ impl Lineup {
                 kept.card = card;
                 kept.keep = keep.clone();
                 kept.purse = purse;
+                kept.standing = standing;
                 let mut changed = note_got(kept, &got) || changed;
                 changed |= post.replies && kept.card.is_some() && !std::mem::replace(&mut kept.replies, true);
                 changed |= note_visitors(kept, pc, visitors);
@@ -628,7 +633,7 @@ impl Lineup {
                 let mut kept = Kept {
                     claimed: is_account.then(|| card.buddy.species.word().to_owned()),
                     told_stage: Some(card.natural_stage()),
-                    card: Some(card), hatched: now, told: false, told_growth, told_feats, keep: keep.clone(), purse, got: Vec::new(), last: now,
+                    card: Some(card), hatched: now, told: false, told_growth, told_feats, keep: keep.clone(), purse, standing, got: Vec::new(), last: now,
                     visitors: None,
                     replies: post.replies,
                     off_pcs: BTreeSet::new(),
@@ -730,7 +735,7 @@ impl Lineup {
                     .or_else(|| holdem.contains(id).then(|| game_id(NightGame::Holdem)))
                     .or_else(|| seated.contains(id).then(|| game_id(NightGame::Igloo21)))
                     .filter(|_| !state.hides(id, now));
-                Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news, song, jam, spot, crown: crowned.contains(id), at_table: seated.contains(id) && !state.hides(id, now), at_holdem: holdem.contains(id) && !state.hides(id, now), tusk: tusk.as_ref() == Some(id), night_crown: self.night_crown.lock().unwrap_or_else(|e| e.into_inner()).contains(id), holds, at }
+                Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news, song, jam, spot, crown: crowned.contains(id), at_table: seated.contains(id) && !state.hides(id, now), at_holdem: holdem.contains(id) && !state.hides(id, now), tusk: tusk.as_ref() == Some(id), night_crown: self.night_crown.lock().unwrap_or_else(|e| e.into_inner()).contains(id), standing: kept.and_then(|k| k.standing), holds, at }
             })
             .collect();
         // The owner's gifts it hasn't put in its igloo yet.
@@ -799,7 +804,7 @@ impl Lineup {
         if kept.shared_by.is_empty() || kept.shared_by == pc {
             let card = usage && post.card.is_some();
             if !card {
-                changed |= kept.card.take().is_some() | kept.purse.take().is_some();
+                changed |= kept.card.take().is_some() | kept.purse.take().is_some() | kept.standing.take().is_some();
                 changed |= !std::mem::take(&mut kept.spot).is_empty();
             }
             if !card || post.pc.is_none() {
@@ -1345,6 +1350,7 @@ mod tests {
     }
 
     use super::*;
+    use banada_core::shells::Shells;
     use crate::{
         access::Access,
         accounts::{self, Profile},
@@ -1547,6 +1553,30 @@ mod tests {
         assert!(!cancel_gift(&dir, SAM, &id).unwrap());
         let row = rows(&dir).into_iter().find(|r| r.key == SAM).unwrap();
         assert_eq!(row.gifts.iter().map(|(g, got)| (g.id.clone(), *got)).collect::<Vec<_>>(), [(id, true)]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn standing_is_kept_cut_down_and_shown_to_friends() {
+        let (dir, people) = setup("standing");
+        let lineup = Lineup::open(&dir);
+        let post = |standing: Option<Standing>| {
+            let CardPost { card, .. } = serde_json::from_slice(&body("Pixel", 1)).unwrap();
+            serde_json::to_vec(&CardPost { card, standing, ..CardPost::default() }).unwrap()
+        };
+        let jo_sees = |lineup: &Lineup| {
+            let answer = lineup.post(JO, JO, true, &body("Moose", 1), &people, NOW).unwrap();
+            parse_lineup(answer.as_bytes()).unwrap().into_iter().find(|f| f.owner == "Sam").unwrap().standing
+        };
+        let wild = Standing { level: 80, prestige: 30, master: 2, purse: Shells::MAX, things: 9 };
+        lineup.post(SAM, SAM, true, &post(Some(wild)), &people, NOW).unwrap();
+        let kept = Standing { level: 50, prestige: 10, master: 2, purse: Shells::PURSE, things: 9 };
+        assert_eq!(jo_sees(&lineup), Some(kept));
+        // Still there after the site starts again.
+        assert_eq!(jo_sees(&Lineup::open(&dir)), Some(kept));
+        // An app from before says nothing.
+        lineup.post(SAM, SAM, true, &post(None), &people, NOW).unwrap();
+        assert_eq!(jo_sees(&lineup), None);
         let _ = fs::remove_dir_all(&dir);
     }
 

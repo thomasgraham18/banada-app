@@ -19,6 +19,8 @@ use banada_ui::{self as kit, buddy::Dressed, space, text, text_strong};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Painter, Rect, RichText};
 use serde_json::Value;
 
+use super::levels;
+
 mod board;
 mod lines;
 #[cfg(test)]
@@ -763,7 +765,7 @@ fn face(room: &RoomView, i: usize, desk: &Desk, friends: &[Friend]) -> SeatFace 
         None if seat.buddy => ("A buddy".to_owned(), Some(Dressed::plain(buddy::of(desk.settings.get()).buddy))),
         None => ("A friend".to_owned(), None),
     };
-    SeatFace { name, dressed, buddy: seat.buddy, away: seat.away }
+    SeatFace { name, dressed, buddy: seat.buddy, away: seat.away, standing: friend.filter(|_| !you).and_then(|f| f.standing) }
 }
 
 /// The seats before the start.
@@ -776,7 +778,18 @@ fn waiting(ui: &mut egui::Ui, room: &RoomView, faces: &[SeatFace]) {
                 let foot = buddy::standing(d, egui::pos2(rect.center().x, rect.top() + 72.0), size);
                 kit::buddy::paint_buddy(ui.painter(), d, foot, size, Default::default());
             }
-            ui.painter().text(egui::pos2(rect.center().x, rect.bottom() - 10.0), egui::Align2::CENTER_CENTER, &face.name, text_strong(13.0), kit::pal::warm_white());
+            let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+            let at = egui::pos2(rect.center().x, rect.bottom() - 10.0);
+            let Some(standing) = &face.standing else {
+                painter.text(at, egui::Align2::CENTER_CENTER, &face.name, text_strong(13.0), kit::pal::warm_white());
+                continue;
+            };
+            let tag = levels::rank_tag_width(&painter, 18.0, standing);
+            let room = rect.width() - tag - 4.0;
+            let name = painter.layout_no_wrap(face.name.clone(), text_strong(13.0), kit::pal::warm_white()).size().x.min(room);
+            let left = at - egui::vec2((tag + 4.0 + name) / 2.0, 0.0);
+            levels::rank_tag(&painter, left, 18.0, standing);
+            kit::paint::text_elided(&painter, left + egui::vec2(tag + 4.0, 0.0), &face.name, text_strong(13.0), kit::pal::warm_white(), room);
         }
     });
     ui.add_space(space::S);

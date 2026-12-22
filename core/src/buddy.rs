@@ -497,6 +497,40 @@ fn known_doing<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Doing>, 
     Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).ok())
 }
 
+/// Where a friend stands, for the village's boards and the emblem beside
+/// their name. Only for show, like the card.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Standing {
+    /// 1 to `TOP`.
+    pub level: u32,
+    /// 0 to `PRESTIGES`; at the last, `master` counts the levels.
+    pub prestige: u32,
+    pub master: u32,
+    /// What their purse shows.
+    pub purse: Shells,
+    /// Snow Market things and village decorations they have.
+    pub things: u32,
+}
+
+impl Standing {
+    pub const TOP: u32 = 50;
+    pub const PRESTIGES: u32 = 10;
+    /// Far more things than there are.
+    const MOST_THINGS: u32 = 1_000;
+
+    /// Cut down to what can be.
+    pub fn honest(self) -> Standing {
+        Standing {
+            level: self.level.clamp(1, Self::TOP),
+            prestige: self.prestige.min(Self::PRESTIGES),
+            master: self.master,
+            purse: self.purse.min(Shells::PURSE),
+            things: self.things.min(Self::MOST_THINGS),
+        }
+    }
+}
+
 /// The `POST /buddies` body. Without a card (usage is off in Settings) the
 /// friend is left out of the lineup.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -510,6 +544,9 @@ pub struct CardPost {
     /// Admin. Only sent with a card, and never passed on to friends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub purse: Option<Purse>,
+    /// Passed on to friends, unlike `purse`. A site from before ignores it.
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
+    pub standing: Option<Standing>,
     /// The owner's gifts (`Gift::id`) and the visits (`Visit::id`) this app
     /// has put in its igloo, so the site stops sending them. At most `MAX_GOT`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -781,6 +818,10 @@ pub struct Friend {
     /// Wears the crown of the hands of the day (`hands`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub crown: bool,
+    /// Their level, purse and things. `None`: their Banada or the site is
+    /// from before.
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
+    pub standing: Option<Standing>,
     /// Sits at the friends' table of Igloo 21 (`table`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub at_table: bool,
@@ -1114,6 +1155,26 @@ mod tests {
     }
 
     #[test]
+    fn standing_goes_both_ways_and_a_bad_one_costs_nothing() {
+        let standing = Standing { level: 23, prestige: 4, master: 0, purse: Shells::pow10(20), things: 12 };
+        let post = CardPost { standing: Some(standing), ..CardPost::default() };
+        let sent = serde_json::to_string(&post).unwrap();
+        assert_eq!(serde_json::from_str::<CardPost>(&sent).unwrap(), post);
+        // What an app from before sends.
+        assert_eq!(serde_json::from_str::<CardPost>(r#"{"card":null}"#).unwrap().standing, None);
+        assert_eq!(serde_json::from_str::<CardPost>(r#"{"card":null,"standing":7}"#).unwrap().standing, None);
+        let friend = |extra: &str| {
+            let text = format!(r#"{{"friends":[{{"key":"k","name":"Pixel","species":"fox","glow":"mint","accent":"amber","temper":"nosy","days":2{extra}}}]}}"#);
+            parse_lineup(text.as_bytes()).unwrap().remove(0).standing
+        };
+        assert_eq!(friend(""), None, "from an older site");
+        assert_eq!(friend(r#","standing":{"level":"many"}"#), None, "still in the lineup");
+        assert_eq!(friend(r#","standing":{"level":3,"purse":900,"later":true}"#), Some(Standing { level: 3, purse: 900u32.into(), ..Standing::default() }));
+        let wild = Standing { level: 999, prestige: 99, master: 5, purse: Shells::MAX, things: u32::MAX }.honest();
+        assert_eq!((wild.level, wild.prestige, wild.master, wild.purse, wild.things), (50, 10, 5, Shells::PURSE, 1_000));
+    }
+
+    #[test]
     fn every_kind_turns_up() {
         let all: Vec<Buddy> = ids(4000).map(|id| Buddy::of(&id)).collect();
         // Worked out from an id alone: only the first eight, as before there were more.
@@ -1226,7 +1287,7 @@ mod tests {
     #[test]
     fn a_lineup_skips_friends_it_cannot_read() {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, holds: vec![], at: None };
+        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, standing: None, holds: vec![], at: None };
         let mut unicorn = serde_json::to_value(&friend).unwrap();
         unicorn["species"] = "unicorn".into();
         let answer = serde_json::json!({ "friends": [friend, unicorn] }).to_string();
@@ -1303,7 +1364,7 @@ mod tests {
             assert!(serde_json::from_str::<CardPost>(odd).unwrap().spot.is_empty(), "{odd}");
         }
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("a"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-        let friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None, treats: false, at_table: false, song: None, jam: None, spot: vec!["flag".into()], crown: false, at_holdem: false, tusk: false, night_crown: false, holds: vec![], at: None };
+        let friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None, treats: false, at_table: false, song: None, jam: None, spot: vec!["flag".into()], crown: false, at_holdem: false, tusk: false, night_crown: false, standing: None, holds: vec![], at: None };
         let mut answer = serde_json::to_value(&friend).unwrap();
         let read = |v: serde_json::Value| parse_lineup(serde_json::json!({ "friends": [v] }).to_string().as_bytes()).unwrap().remove(0);
         assert_eq!(read(answer.clone()), friend);
@@ -1314,7 +1375,7 @@ mod tests {
     #[test]
     fn the_holdem_seat_and_tusk_are_left_out_when_off() {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("a"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-        let mut friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, holds: vec![], at: None };
+        let mut friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, standing: None, holds: vec![], at: None };
         let plain = serde_json::to_string(&friend).unwrap();
         assert!(!plain.contains("at_holdem") && !plain.contains("tusk"));
         assert_eq!(serde_json::from_str::<Friend>(&plain).unwrap(), friend);

@@ -9,6 +9,7 @@ pub(in crate::shell) mod chess_screen;
 mod daily;
 mod friends_table;
 mod holdem;
+pub(in crate::shell) mod levels;
 mod market;
 mod pantry;
 mod pictures;
@@ -55,6 +56,7 @@ pub struct Games {
     pulse: pulse::Pulse,
     bricks: bricks::Bricks,
     holdem: holdem::Holdem,
+    levels: levels::Levels,
     /// The village's use-once things (`App::poll` moves it along).
     pub village: crate::services::village::Village,
     /// The player's crown, for the friends' table.
@@ -92,7 +94,7 @@ impl Games {
         if settings.get().buddy.wear.is_some_and(|w| !igloo.get().owned.contains(&w)) {
             settings.update(|s| s.buddy.wear = None);
         }
-        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse, bricks: Default::default(), holdem: Default::default(), village: Default::default(), crown: false, room }
+        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse, bricks: Default::default(), holdem: Default::default(), levels: Default::default(), village: Default::default(), crown: false, room }
     }
 
     /// The owner's buddy wipe (`Igloo::wipe`): the pages start afresh too.
@@ -198,6 +200,7 @@ impl Games {
             Page::Igloo21 => self.cards.left(),
             Page::Bricks => self.bricks.left(),
             Page::Holdem => self.holdem.left(),
+            Page::Levels => self.levels.left(),
             Page::GameNight => {
                 self.room.left();
                 self.room.side.close();
@@ -219,6 +222,7 @@ impl Games {
             Page::Igloo21 => self.cards.show(ui, &mut desk, friends, self.crown),
             Page::Bricks => self.bricks.show(ui, &mut desk, friends),
             Page::Holdem => self.holdem.show(ui, &mut desk, friends),
+            Page::Levels => self.levels.show(ui, &mut desk),
             Page::GameNight => self.room.show(ui, &mut desk, friends),
             _ => self.pulse.show(ui, &mut desk, friends, rides),
         }
@@ -321,7 +325,8 @@ impl Games {
             self.holdem.preview_friends(state, &mut self.igloo, settings, friends);
             poker = Some(Page::Holdem);
         }
-        bricks.or(hands).or(poker).or_else(|| words.contains(&"market").then_some(Page::SnowMarket))
+        let levels = self.levels.preview(&words, &mut self.igloo).then_some(Page::Levels);
+        bricks.or(levels).or(hands).or(poker).or_else(|| words.contains(&"market").then_some(Page::SnowMarket))
     }
 
     /// UI testing: `do poker <state>` (`Holdem::preview`).
@@ -442,11 +447,12 @@ pub use market::{name_frame, trail};
 /// the buddy itself, in this order; Igloo 21 and Hold'em are in Mr. Walrus's
 /// game room (`IN_THE_ROOM`). A game at the shared table is not a place: it
 /// is a `Look` line with a picture in `room/screens.rs`, and nothing else.
-pub const PLACES: [(Page, &str, &str); 8] = [
+pub const PLACES: [(Page, &str, &str); 9] = [
     (Page::GameNight, "Mr. Walrus's game room", "Games with the boys"),
     (Page::PolarPulse, "Polar Pulse", "A music run over the ice"),
     (Page::SnowRun, "Snow Run", "A slide for fish"),
     (Page::Bricks, "Brick by Brick", "Bricks and a village"),
+    (Page::Levels, "Levels", "Show how far you've come"),
     (Page::Igloo21, "Igloo 21", "Cards with Mr. Walrus"),
     (Page::Holdem, "Igloo Hold'em", "Poker with your buddies"),
     (Page::Pantry, "Pantry", "Treats and tricks"),
@@ -521,6 +527,7 @@ fn place_color(page: Page) -> Color32 {
         Page::SnowRun => kit::pal::run(),
         Page::Bricks => kit::pal::bricks(),
         Page::Holdem => kit::pal::holdem(),
+        Page::Levels => kit::pal::violet(),
         Page::GameNight => kit::pal::cards(),
         Page::Pantry => kit::pal::amber(),
         Page::SnowMarket => kit::pal::mint(),
@@ -609,6 +616,7 @@ pub(in crate::shell) fn menu(ui: &mut egui::Ui, here: Page, who: &Who) -> Option
             Page::PolarPulse => pictures::polar_pulse(painter, small, line),
             Page::SnowRun => pictures::snow_run(painter, small, line),
             Page::Bricks => pictures::bricks(painter, small, line),
+            Page::Levels => pictures::levels(painter, small, line),
             Page::Pantry => pictures::pantry(painter, small, line),
             _ => pictures::market(painter, small, line),
         }
@@ -844,7 +852,7 @@ mod tests {
                 games.igloo.update(|s| s.shells = Shells::pow10(40));
             }
             for size in [vec2(700.0, 600.0), vec2(1300.0, 900.0)] {
-                for page in [Page::Pantry, Page::SnowMarket, Page::Igloo21, Page::Holdem, Page::PolarPulse, Page::Bricks, Page::GameNight] {
+                for page in [Page::Pantry, Page::SnowMarket, Page::Igloo21, Page::Holdem, Page::PolarPulse, Page::Bricks, Page::Levels, Page::GameNight] {
                     for _ in 0..3 {
                         let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
                         let mut out = ctx.run_ui(input, |ui| {

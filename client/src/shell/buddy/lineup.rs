@@ -10,7 +10,7 @@
 
 use banada_core::shells::Shells;
 use banada_core::{
-    buddy::{growth, Card, Doing, Feat, Friend, NightBest, Stage, DAY_POINTS},
+    buddy::{growth, Card, Doing, Feat, Friend, NightBest, Stage, Standing, DAY_POINTS},
     pc_card::{PackNews, PcCard},
     village::{clean_spot, Decor, Once, Project},
     song::Song,
@@ -32,6 +32,7 @@ use crate::{
 };
 
 use super::village_row::{self, Scene, THING};
+use crate::shell::games::levels;
 use crate::services::village::{Site, BURST_SECS};
 
 /// A grown buddy's size, as on the board.
@@ -64,6 +65,8 @@ const NEWS: f32 = 32.0;
 const CARD_WIDTH: f32 = 420.0;
 /// How many the Snow Run board shows.
 const BOARD: usize = 5;
+/// The emblem beside a name.
+const EMBLEM: f32 = 20.0;
 
 /// Is a friend here right now? The Home igloo wakes up for one.
 pub fn anyone_here(others: &[Friend]) -> bool {
@@ -231,6 +234,8 @@ struct Place<'a> {
     at_table: bool,
     /// Sitting at Hold'em's.
     at_holdem: bool,
+    /// Their level, beside the name. Friends only.
+    standing: Option<Standing>,
     /// Holds Hold'em's Lucky Tusk.
     tusk: bool,
     /// The line for the table they sit at (`at`, any game).
@@ -338,7 +343,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
     if others.is_empty() {
         return None;
     }
-    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, at_holdem: false, tusk, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: village.save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown: crown || star, star, at: None, holds: &talk.holds, court: talk.court.iter().any(String::is_empty) });
+    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, at_holdem: false, standing: None, tusk, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: village.save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown: crown || star, star, at: None, holds: &talk.holds, court: talk.court.iter().any(String::is_empty) });
     let theirs = others.iter().map(|f| Place {
         key: &f.key,
         owner: owner(f),
@@ -348,6 +353,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
         at_table: f.at_table && f.here,
         at_holdem: f.at_holdem && f.here,
         tusk: f.tusk,
+        standing: f.standing,
         at: f.at.as_deref().filter(|_| f.here).map(at_table),
         holds: &f.holds,
         court: talk.court.contains(&f.key),
@@ -586,7 +592,19 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
         moving = true;
     }
     let color = if place.here { kit::pal::warm_white() } else { kit::pal::muted() };
-    painter.text(foot + vec2(0.0, 13.0 + under), Align2::CENTER_CENTER, &place.card.name, text_strong(14.0), color);
+    match &place.standing {
+        Some(standing) => {
+            // The emblem and level, then the name, centred together.
+            let name = painter.layout_no_wrap(place.card.name.clone(), text_strong(14.0), color);
+            let tag = levels::rank_tag_width(painter, EMBLEM, standing);
+            let left = foot + vec2(-(tag + 5.0 + name.size().x) / 2.0, 13.0 + under);
+            levels::rank_tag(painter, left, EMBLEM, standing);
+            painter.galley(left + vec2(tag + 5.0, -name.size().y / 2.0), name, color);
+        }
+        None => {
+            painter.text(foot + vec2(0.0, 13.0 + under), Align2::CENTER_CENTER, &place.card.name, text_strong(14.0), color);
+        }
+    }
     let color = if place.here { kit::pal::mint() } else { kit::pal::muted() };
     let who: String = told_apart(place.owner).chars().take(12).collect();
     let galley = painter.layout_job(kit::spaced_job(&who.to_uppercase(), kit::mono(10.0), color, 0.14));
@@ -752,7 +770,15 @@ fn card_top(ui: &mut egui::Ui, place: &Place, moves: bool) {
         ui.add_space(space::S);
         ui.vertical(|ui| {
             ui.add_space(space::XL);
-            ui.label(RichText::new(&place.card.name).font(text_strong(20.0)).color(kit::pal::warm_white()));
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(&place.card.name).font(text_strong(20.0)).color(kit::pal::warm_white()));
+                if let Some(standing) = &place.standing {
+                    let wide = levels::rank_tag_width(ui.painter(), EMBLEM, standing);
+                    let (rect, response) = ui.allocate_exact_size(vec2(wide, EMBLEM), Sense::hover());
+                    levels::rank_tag(ui.painter(), rect.left_center(), EMBLEM, standing);
+                    response.on_hover_text(levels::words(standing));
+                }
+            });
             kit::mono_label(ui, place.owner, 11.0, if place.here { kit::pal::mint() } else { kit::pal::muted() }, 0.14);
             let b = dressed.buddy;
             muted(ui, &format!("{} · {}", dressed.age_name(), b.species.label()));
@@ -886,7 +912,7 @@ mod tests {
 
     fn friend(owner: &str, best: u32) -> Friend {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None, night: None, pulse: vec![] };
-        Friend { key: owner.into(), owner: owner.into(), card, here: false, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, holds: vec![], at: None }
+        Friend { key: owner.into(), owner: owner.into(), card, here: false, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, standing: None, holds: vec![], at: None }
     }
 
     #[test]
@@ -945,7 +971,7 @@ mod tests {
         use banada_core::village::Out;
         use crate::services::village::Site;
         let card = friend("Sam", 0).card;
-        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, tusk: false, at: None, holds: &[], court: false, pc: None, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![], crown: false, star: false };
+        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, standing: None, tusk: false, at: None, holds: &[], court: false, pc: None, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![], crown: false, star: false };
         let mut places = [place(""), place("sam"), place("jo")];
         let out = |thing, by: &str, left| Out { id: "p".into(), thing, by: by.into(), left };
         let news = banada_core::village::News {
@@ -971,7 +997,7 @@ mod tests {
         let card = friend("Sam", 0).card;
         for (i, a) in ground.iter().enumerate() {
             for b in &ground[i + 1..] {
-                let place = Place { key: "sam", owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, tusk: false, at: None, holds: &[], court: false, pc: None, news: None, treats: false, song: None, spot: vec![*a, *b], lantern: false, sparkler: false, cocoa: vec!["Moose".into()], crown: false, star: false };
+                let place = Place { key: "sam", owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, standing: None, tusk: false, at: None, holds: &[], court: false, pc: None, news: None, treats: false, song: None, spot: vec![*a, *b], lantern: false, sparkler: false, cocoa: vec!["Moose".into()], crown: false, star: false };
                 let at = place.spots();
                 assert_eq!(at.things.len(), 3);
                 assert!(at.things.windows(2).all(|w| w[1] - w[0] >= THING), "{a:?} {b:?}");

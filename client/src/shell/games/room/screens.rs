@@ -25,6 +25,8 @@ pub struct SeatFace {
     /// The buddy plays this seat.
     pub buddy: bool,
     pub away: bool,
+    /// A friend's level, if theirs is known.
+    pub standing: Option<banada_core::buddy::Standing>,
 }
 
 /// A game in progress, as one seat sees it.

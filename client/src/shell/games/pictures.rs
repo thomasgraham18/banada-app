@@ -54,6 +54,25 @@ pub fn bricks(painter: &Painter, rect: Rect, color: Color32) {
     lines(painter, rect, (72.0, 48.0), color, &wall);
 }
 
+/// A snowflake badge: a hexagon with its arms.
+pub fn levels(painter: &Painter, rect: Rect, color: Color32) {
+    lines(
+        painter,
+        rect,
+        (48.0, 48.0),
+        color,
+        &[
+            &[(24.0, 14.0), (32.7, 19.0), (32.7, 29.0), (24.0, 34.0), (15.3, 29.0), (15.3, 19.0), (24.0, 14.0)],
+            &[(24.0, 14.0), (24.0, 2.0)],
+            &[(32.7, 19.0), (43.0, 13.0)],
+            &[(32.7, 29.0), (43.0, 35.0)],
+            &[(24.0, 34.0), (24.0, 46.0)],
+            &[(15.3, 29.0), (5.0, 35.0)],
+            &[(15.3, 19.0), (5.0, 13.0)],
+        ],
+    );
+}
+
 /// A jar with its lid.
 pub fn pantry(painter: &Painter, rect: Rect, color: Color32) {
     lines(

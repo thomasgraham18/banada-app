@@ -244,7 +244,7 @@ impl Screen for PotTable {
             .seats
             .iter()
             .zip(table.seats)
-            .map(|(seat, face)| Some(Face { buddy: face.dressed, pal: face.name.clone(), owner: format!("TOTAL {}", points(seat.score)) }))
+            .map(|(seat, face)| Some(Face { buddy: face.dressed, pal: face.name.clone(), owner: format!("TOTAL {}", points(seat.score)), standing: face.standing }))
             .collect();
         if faces.len() != answer.seats.len() {
             return None;

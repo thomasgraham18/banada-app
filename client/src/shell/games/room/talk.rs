@@ -206,7 +206,7 @@ mod tests {
 
     fn friend(key: &str, owner: &str) -> Friend {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of(key), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-        Friend { key: key.into(), owner: owner.into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, holds: vec![], at: None }
+        Friend { key: key.into(), owner: owner.into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, standing: None, holds: vec![], at: None }
     }
 
     fn line(id: u64, word: &str, about: &str, by: Option<&str>) -> Line {

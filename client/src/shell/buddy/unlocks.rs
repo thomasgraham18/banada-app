@@ -77,7 +77,7 @@ impl Opened {
     /// Can this page be gone to?
     pub fn has(self, page: Page) -> bool {
         match page {
-            Page::PolarPulse | Page::Bricks => self.games,
+            Page::PolarPulse | Page::Bricks | Page::Levels => self.games,
             Page::SnowMarket => self.market,
             _ => true,
         }

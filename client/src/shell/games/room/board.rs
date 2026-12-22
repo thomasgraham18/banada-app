@@ -3,20 +3,81 @@
 use std::{collections::BTreeMap, sync::mpsc::Receiver};
 
 use banada_core::{
-    buddy::Friend,
+    buddy::{Friend, Standing},
     talk::{Tally, TalkAnswer},
 };
 use banada_ui::{self as kit, space, text, text_strong};
 use eframe::egui::{self, pos2, vec2, Align2, RichText, Sense};
 
-use super::{super::{pick_box, Desk}, lines, talk};
+use super::{super::{levels, pick_box, Desk}, lines, talk};
 use crate::{
+    games::levels::standing,
     services::talk::fetch_board,
     shell::buddy::{self, lineup},
 };
 
 /// The picker: a game's id, and `""` for all of them together.
 const PICKS: [&str; 9] = ["", "chess", "board", "fourinarow", "fleet", "dice", "cards", "draw", "holdem"];
+
+/// The village's boards: from the lineup in hand, nothing asked of the site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Village {
+    Richest,
+    Level,
+    Collector,
+}
+
+impl Village {
+    const ALL: [Village; 3] = [Village::Richest, Village::Level, Village::Collector];
+
+    fn name(self) -> &'static str {
+        match self {
+            Village::Richest => "Richest igloo",
+            Village::Level => "Highest level",
+            Village::Collector => "Collector",
+        }
+    }
+
+    /// Whoever has the most is first.
+    fn score(self, s: &Standing) -> (banada_core::shells::Shells, [u32; 3]) {
+        match self {
+            Village::Richest => (s.purse, [0; 3]),
+            // `master` only counts after the last prestige, where the level
+            // starts over at 1.
+            Village::Level => (Default::default(), [s.prestige, s.master, s.level]),
+            Village::Collector => (Default::default(), [s.things, 0, 0]),
+        }
+    }
+
+    fn value(self, s: &Standing) -> String {
+        match self {
+            Village::Richest => s.purse.short(),
+            Village::Level => levels::words(s),
+            Village::Collector => banada_ui::format::plural(s.things as usize, "thing"),
+        }
+    }
+}
+
+/// A place on a village board: the number, whose (an index into the friends,
+/// `None`: the player) and where they stand. Equals share a number, the
+/// player first; friends without a standing are left out.
+fn ranked(board: Village, mine: Standing, friends: &[Friend]) -> Vec<(usize, Option<usize>, Standing)> {
+    let mut rows: Vec<(Option<usize>, Standing)> = std::iter::once((None, mine))
+        .chain(friends.iter().enumerate().filter_map(|(i, f)| Some((Some(i), f.standing?))))
+        .collect();
+    rows.sort_by_key(|(_, s)| std::cmp::Reverse(board.score(s)));
+    let mut place = 0;
+    let mut before = None;
+    rows.into_iter()
+        .enumerate()
+        .map(|(i, (who, s))| {
+            if before.replace(board.score(&s)) != Some(board.score(&s)) {
+                place = i + 1;
+            }
+            (place, who, s)
+        })
+        .collect()
+}
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 enum Open {
@@ -30,6 +91,8 @@ enum Open {
 pub struct Side {
     open: Open,
     pick: &'static str,
+    /// A village board is shown instead of a game's.
+    village: Option<Village>,
     /// The boards asked for since the page was opened (`None`: no answer).
     got: BTreeMap<&'static str, Option<TalkAnswer>>,
     asking: Option<(&'static str, Receiver<Option<TalkAnswer>>)>,
@@ -94,13 +157,29 @@ impl Side {
                 let name = if id.is_empty() { "All games" } else { lines::title(id).unwrap_or(id) };
                 let galley = ui.painter().layout_no_wrap(name.to_owned(), text_strong(13.0), kit::pal::text());
                 let (rect, _) = ui.allocate_exact_size(vec2(galley.size().x + 24.0, 30.0), Sense::hover());
-                if pick_box(ui, rect, id, name, self.pick == id, true).clicked() {
-                    self.pick = id;
+                if pick_box(ui, rect, id, name, self.village.is_none() && self.pick == id, true).clicked() {
+                    (self.pick, self.village) = (id, None);
+                }
+                ui.painter().galley(rect.center() - galley.size() / 2.0, galley, kit::pal::text());
+            }
+        });
+        ui.add_space(space::S);
+        kit::mono_label(ui, "Village", 11.0, kit::pal::muted(), 0.16);
+        ui.horizontal_wrapped(|ui| {
+            for board in Village::ALL {
+                let galley = ui.painter().layout_no_wrap(board.name().to_owned(), text_strong(13.0), kit::pal::text());
+                let (rect, _) = ui.allocate_exact_size(vec2(galley.size().x + 24.0, 30.0), Sense::hover());
+                if pick_box(ui, rect, board.name(), board.name(), self.village == Some(board), true).clicked() {
+                    self.village = Some(board);
                 }
                 ui.painter().galley(rect.center() - galley.size() / 2.0, galley, kit::pal::text());
             }
         });
         ui.add_space(space::M);
+        if let Some(board) = self.village {
+            village_board(ui, board, desk, friends);
+            return;
+        }
         self.hear(ui.ctx(), desk, friends);
         let muted = |ui: &mut egui::Ui, words: &str| {
             ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::muted()));
@@ -193,6 +272,35 @@ impl Side {
     }
 }
 
+fn village_board(ui: &mut egui::Ui, board: Village, desk: &Desk, friends: &[Friend]) {
+    let rows = ranked(board, standing(desk.igloo.get()), friends);
+    let width = ui.available_width().min(520.0);
+    kit::card(ui, |ui| {
+        ui.set_width(width - 32.0);
+        kit::mono_label(ui, board.name(), 11.0, kit::accent(), 0.16);
+        ui.add_space(space::XS);
+        for (place, who, standing) in &rows {
+            let friend = who.map(|i| &friends[i]);
+            let name = friend.map_or("You", |f| lineup::owner(f));
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+            let painter = ui.painter();
+            let color = if friend.is_none() { kit::accent() } else if *place == 1 { kit::pal::warm_white() } else { kit::pal::text() };
+            painter.text(rect.left_center(), Align2::LEFT_CENTER, format!("{place}."), kit::mono(14.0), color);
+            let mut x = rect.left() + 32.0;
+            if board == Village::Level {
+                levels::emblem(painter, egui::Rect::from_min_size(pos2(x, rect.center().y - 12.0), egui::Vec2::splat(24.0)), &levels::rank_of(standing));
+                x += 32.0;
+            }
+            let value = painter.layout_no_wrap(board.value(standing), kit::mono(14.0), color);
+            let room = rect.right() - x - value.size().x - 12.0;
+            kit::paint::text_elided(painter, pos2(x, rect.center().y), name, text(15.0), color, room.max(0.0));
+            painter.galley(pos2(rect.right() - value.size().x, rect.center().y - value.size().y / 2.0), value, color);
+        }
+        ui.add_space(space::S);
+        ui.label(RichText::new("As of each friend's last visit.").font(text(13.0)).color(kit::pal::muted()));
+    });
+}
+
 /// UI testing: a board with the lineup on it; nobody has won at drawing.
 #[cfg(feature = "ui-testing")]
 fn made_up(game: &str, me: &str, friends: &[Friend]) -> TalkAnswer {
@@ -205,5 +313,30 @@ fn made_up(game: &str, me: &str, friends: &[Friend]) -> TalkAnswer {
             let holder = (game != "draw").then(|| keys[0].to_owned());
             TalkAnswer { board: Some(GameBoard { game: game.to_owned(), month: rows(&[6, 4, 3, 1]), all: rows(&[23, 19, 8, 2]), holder }), ..TalkAnswer::default() }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_village_boards_order_and_share_places() {
+        let friend = |key: &str, standing: Option<Standing>| {
+            let text = format!(r#"{{"friends":[{{"key":"{key}","name":"Pixel","species":"fox","glow":"mint","accent":"amber","temper":"nosy","days":2}}]}}"#);
+            Friend { standing, ..banada_core::buddy::parse_lineup(text.as_bytes()).unwrap().remove(0) }
+        };
+        let of = |level, prestige, master, purse: u32, things| Standing { level, prestige, master, purse: purse.into(), things };
+        let friends = [
+            friend("a", Some(of(50, 3, 0, 900, 4))),
+            friend("b", None),
+            friend("c", Some(of(1, 10, 2, 40, 9))),
+            friend("d", Some(of(2, 4, 0, 40, 4))),
+        ];
+        let mine = of(1, 10, 0, 900, 4);
+        let order = |board| ranked(board, mine, &friends).iter().map(|(place, who, _)| (*place, *who)).collect::<Vec<_>>();
+        assert_eq!(order(Village::Richest), [(1, None), (1, Some(0)), (3, Some(2)), (3, Some(3))]);
+        assert_eq!(order(Village::Level), [(1, Some(2)), (2, None), (3, Some(3)), (4, Some(0))]);
+        assert_eq!(order(Village::Collector), [(1, Some(2)), (2, None), (2, Some(0)), (2, Some(3))]);
     }
 }
