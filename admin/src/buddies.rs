@@ -461,6 +461,9 @@ impl Lineup {
             card = None;
         }
         let purse = purse.filter(|_| !stale);
+        // Only an accepted card that isn't hiding may tell a sender that their
+        // buddy got here.
+        let may_tell = card.is_some() && !post.appear_offline;
         // Does this post say that an edit of the buddy itself has arrived?
         let edited = {
             let had = state.kept.get(id).map(|k| k.got.as_slice()).unwrap_or_default();
@@ -568,7 +571,7 @@ impl Lineup {
         // The sender hears that their buddy is back, unless that would give
         // away a host who appears offline.
         let arrived = state.visits.got(id, &visits_got);
-        if !state.stays_home(id, now) {
+        if may_tell && !state.stays_home(id, now) {
             for visit in &arrived {
                 state.visits.came_home(id, visit, now);
             }
@@ -717,6 +720,10 @@ impl Lineup {
                 if !state.visits.may_treat(id) {
                     break 'word Word::Enough;
                 }
+                // No room without dropping a treat somebody paid for.
+                if state.visits.waiting(&host).iter().filter(|w| w.treat.is_some()).count() >= visits::WAITING_PER_HOST {
+                    break 'word Word::No;
+                }
             }
             let before = state.visits.clone();
             state.visits.add(id, &host, Kind::Sent, ask.treat, (self.dice)(), now);
@@ -766,7 +773,13 @@ impl Lineup {
     /// is the one that stays (`accounts::use_buddy_of`), with its name.
     pub fn move_in(&self, install_id: &str, account: &str, now: u64) -> std::io::Result<bool> {
         let mut state = self.locked();
-        let Some(mut pc) = state.kept.remove(install_id) else { return Ok(false) };
+        let Some(mut pc) = state.kept.remove(install_id) else {
+            // A wipe can leave the visits without a buddy: they move too.
+            if state.visits.rename(install_id, account) {
+                drop(state.visits.save(&self.dir));
+            }
+            return Ok(false);
+        };
         state.seen.remove(install_id);
         let mut from_pc = pc.card.as_ref().map(Keep::of_card);
         let older = match state.kept.get_mut(account) {
@@ -783,6 +796,7 @@ impl Lineup {
                 have.hatched = have.hatched.min(pc.hatched);
                 // Discord hears nothing twice.
                 have.told |= pc.told;
+                have.replies |= pc.replies;
                 have.off_pcs.extend(std::mem::take(&mut pc.off_pcs));
                 if !have.off_pcs.is_empty() {
                     have.visitors = Some(false);

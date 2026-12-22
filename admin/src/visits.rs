@@ -36,7 +36,7 @@ pub const WAVE_SECS: u64 = 7 * 24 * 60 * 60;
 /// News kept waiting for one sender; the oldest makes room.
 pub const BACKS_PER_SENDER: usize = 20;
 /// Visits remembered as not waved at yet, over all hosts.
-const OPEN_KEPT: usize = 500;
+const OPEN_KEPT: usize = 1000;
 /// The most recent arrivals remembered (`Book::arrived`).
 const RECENT_KEPT: usize = 500;
 
