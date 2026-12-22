@@ -1,7 +1,8 @@
 //! Sound for the buddy's games, straight through Windows: a long stretch of
 //! samples that can start anywhere and says how far it has played, and short
-//! sounds on top. One channel, `synth::RATE` samples a second. A PC without
-//! a sound card just stays silent.
+//! sounds on top. Stereo, `synth::RATE` samples a second for each side, left and
+//! right taking turns; places in a song are counted in pairs. A PC without a
+//! sound card just stays silent.
 
 use std::sync::Arc;
 #[cfg(windows)]
@@ -23,16 +24,16 @@ use windows_sys::Win32::Media::{
 use crate::games::pulse::synth::{self, RATE};
 #[cfg(not(windows))]
 use crate::games::pulse::synth::RATE;
-use crate::games::pulse::synth::Sound;
+use crate::games::pulse::synth::{Sound, SIDES};
 
 #[cfg(windows)]
 fn format() -> WAVEFORMATEX {
     WAVEFORMATEX {
         wFormatTag: WAVE_FORMAT_PCM as u16,
-        nChannels: 1,
+        nChannels: SIDES as u16,
         nSamplesPerSec: RATE,
-        nAvgBytesPerSec: RATE * 2,
-        nBlockAlign: 2,
+        nAvgBytesPerSec: RATE * SIDES as u32 * 2,
+        nBlockAlign: SIDES as u16 * 2,
         wBitsPerSample: 16,
         cbSize: 0,
     }
@@ -88,7 +89,7 @@ impl Player {
     /// Play from this sample on, instead of whatever was playing.
     pub fn play(&mut self, pcm: &Arc<Vec<i16>>, from: usize) -> bool {
         self.stop();
-        let Some(rest) = pcm.get(from..).filter(|r| !r.is_empty()) else { return false };
+        let Some(rest) = pcm.get(from * SIDES..).filter(|r| !r.is_empty()) else { return false };
         let mut header = Box::new(WAVEHDR {
             // Windows only reads it.
             lpData: rest.as_ptr().cast_mut().cast(),
@@ -135,7 +136,7 @@ impl Player {
             }
             match time.wType {
                 TIME_SAMPLES => time.u.sample,
-                TIME_BYTES => time.u.cb / 2,
+                TIME_BYTES => time.u.cb / (2 * SIDES as u32),
                 _ => return None,
             }
         };
@@ -162,10 +163,10 @@ pub fn wav(pcm: &[i16]) -> Vec<u8> {
     out.extend(b"WAVEfmt ");
     out.extend(16u32.to_le_bytes());
     out.extend(1u16.to_le_bytes()); // PCM
-    out.extend(1u16.to_le_bytes()); // one channel
+    out.extend((SIDES as u16).to_le_bytes());
     out.extend(RATE.to_le_bytes());
-    out.extend((RATE * 2).to_le_bytes());
-    out.extend(2u16.to_le_bytes());
+    out.extend((RATE * SIDES as u32 * 2).to_le_bytes());
+    out.extend((SIDES as u16 * 2).to_le_bytes());
     out.extend(16u16.to_le_bytes());
     out.extend(b"data");
     out.extend(bytes.to_le_bytes());
@@ -207,12 +208,12 @@ mod tests {
     #[ignore = "needs a sound output"]
     fn a_sound_output_says_how_far_it_is() {
         let mut player = Player::open().expect("no sound output");
-        assert!(player.play(&Arc::new(vec![0; 3 * RATE as usize]), RATE as usize));
+        assert!(player.play(&Arc::new(vec![0; 3 * SIDES * RATE as usize]), RATE as usize));
         std::thread::sleep(std::time::Duration::from_millis(1000));
         let at = player.position().expect("no position") as f32 / RATE as f32;
         assert!((1.4..2.2).contains(&at), "{at}");
         // From somewhere else, and stopped.
-        assert!(player.play(&Arc::new(vec![0; 3 * RATE as usize]), 0));
+        assert!(player.play(&Arc::new(vec![0; 3 * SIDES * RATE as usize]), 0));
         std::thread::sleep(std::time::Duration::from_millis(500));
         let at = player.position().expect("no position") as f32 / RATE as f32;
         assert!((0.1..0.8).contains(&at), "{at}");

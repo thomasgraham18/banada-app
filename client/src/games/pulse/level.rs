@@ -185,7 +185,7 @@ impl Night {
                     night.tunes.push(Tune::new(rest, kit));
                 }
                 "kit" if !in_tune => kit.read(rest).ok_or_else(bad)?,
-                "swing" | "echo" | "reverb" if !in_tune => night.echo.read(word, rest).ok_or_else(bad)?,
+                "swing" | "echo" | "reverb" | "level" if !in_tune => night.echo.read(word, rest).ok_or_else(bad)?,
                 word if in_tune && Tune::knows(word) => {
                     let key = night.key;
                     night.tunes.last_mut().ok_or_else(bad)?.read(word, rest, key).ok_or_else(bad)?;

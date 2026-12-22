@@ -13,22 +13,28 @@
 //! arp  13581358                 (the same)
 //! chd  x..x..x.                 chord stabs; without it the chord is held
 //! drum k...k...                 any number of drum lines, on top of each other
+//! kit pad=strings               a second player holding the chord under stabs
+//! kit kick=thud                 which kick: punch, thud, long or rumble
 //! duck 0.6                      how far every kick pushes the music down
 //! sweep 0.1 1                   the filter on chords and bass, closed to open
 //! open 0.5                      how far the acid line's filter is open
 //! kit bass=reese                another player for this tune only
 //! rise / hit / under / wind     a build into the next group, a crash on the
 //!                               first beat, under water, a howling wind
+//! cut                           silence for the last beat, before a drop
 //! ```
 //!
 //! A lane is one bar (played in every bar) or four, each bar written in 8 or
 //! 16 steps. In a melody `.` lets the note ring and `-` stops it; in the bass,
 //! arp and chord lanes `.` is a rest. In drum lanes: k kick, b heartbeat,
 //! s snare, c clap, h hat, o open hat, q shaker, r ride, C crash, t tom,
-//! n snap, m rim.
+//! n snap, m rim, T taiko, P timpani (on the chord's root), g and j high and
+//! low conga, a tambourine, u brush.
 
 /// Sixteenths in a bar, and in a group.
 pub const STEPS: usize = 16;
+#[cfg(test)]
+pub const LANE_STEPS: usize = 4 * STEPS;
 
 /// Who plays a part.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -48,6 +54,23 @@ pub enum Inst {
     Bell,
     Glass,
     Organ,
+    Strings,
+    /// Strings bowed short.
+    Spicc,
+    Cello,
+    Pizz,
+    Harp,
+    Kalimba,
+    Upright,
+    Piano,
+    Felt,
+    Rhodes,
+    Brass,
+    Horn,
+    Choir,
+    Flute,
+    /// A booming bass that drops into its note.
+    Boom,
 }
 
 impl Inst {
@@ -68,9 +91,35 @@ impl Inst {
             "bell" => Inst::Bell,
             "glass" => Inst::Glass,
             "organ" => Inst::Organ,
+            "strings" => Inst::Strings,
+            "spicc" => Inst::Spicc,
+            "cello" => Inst::Cello,
+            "pizz" => Inst::Pizz,
+            "harp" => Inst::Harp,
+            "kalimba" => Inst::Kalimba,
+            "upright" => Inst::Upright,
+            "piano" => Inst::Piano,
+            "felt" => Inst::Felt,
+            "rhodes" => Inst::Rhodes,
+            "brass" => Inst::Brass,
+            "horn" => Inst::Horn,
+            "choir" => Inst::Choir,
+            "flute" => Inst::Flute,
+            "boom" => Inst::Boom,
             _ => return None,
         })
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Kick {
+    Punch,
+    /// Soft, no click.
+    Thud,
+    /// Rings on, for half time.
+    Long,
+    /// With a low tail behind it.
+    Rumble,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -82,11 +131,14 @@ pub struct Kit {
     pub arp: Inst,
     /// What rings on every hop.
     pub cue: Inst,
+    /// Holds the chord under the stabs.
+    pub pad: Option<Inst>,
+    pub kick: Kick,
 }
 
 impl Default for Kit {
     fn default() -> Kit {
-        Kit { lead: Inst::Square, lead2: Inst::Pluck, chords: Inst::Pad, bass: Inst::Sub, arp: Inst::Pluck, cue: Inst::Bell }
+        Kit { lead: Inst::Square, lead2: Inst::Pluck, chords: Inst::Pad, bass: Inst::Sub, arp: Inst::Pluck, cue: Inst::Bell, pad: None, kick: Kick::Punch }
     }
 }
 
@@ -95,6 +147,20 @@ impl Kit {
     pub fn read(&mut self, text: &str) -> Option<()> {
         for pair in text.split_whitespace() {
             let (part, inst) = pair.split_once('=')?;
+            if part == "kick" {
+                self.kick = match inst {
+                    "punch" => Kick::Punch,
+                    "thud" => Kick::Thud,
+                    "long" => Kick::Long,
+                    "rumble" => Kick::Rumble,
+                    _ => return None,
+                };
+                continue;
+            }
+            if part == "pad" {
+                self.pad = if inst == "none" { None } else { Some(Inst::named(inst)?) };
+                continue;
+            }
             let inst = Inst::named(inst)?;
             *match part {
                 "lead" => &mut self.lead,
@@ -119,11 +185,13 @@ pub struct Echo {
     pub time: f32,
     pub back: f32,
     pub reverb: f32,
+    /// How loud the Night is as a whole, so all six match.
+    pub level: f32,
 }
 
 impl Default for Echo {
     fn default() -> Echo {
-        Echo { swing: 0.0, time: 6.0, back: 0.25, reverb: 0.15 }
+        Echo { swing: 0.0, time: 6.0, back: 0.25, reverb: 0.15, level: 1.0 }
     }
 }
 
@@ -133,6 +201,7 @@ impl Echo {
         match word {
             "swing" => self.swing = numbers.next()??.min(0.5),
             "reverb" => self.reverb = numbers.next()??.min(1.0),
+            "level" => self.level = numbers.next()??.min(2.0),
             "echo" => {
                 self.time = numbers.next()??;
                 self.back = numbers.next()??.min(0.7);
@@ -265,7 +334,7 @@ fn lane(text: &str, fill: impl Fn(u8) -> u8, allowed: &[u8]) -> Option<Vec<u8>> 
 const MELODY: &[u8] = b"123456789abcdefzyx.-_";
 const TONES: &[u8] = b"13578._";
 const STABS: &[u8] = b"xX._";
-const DRUMS: &[u8] = b"kbschoqrCtnm.";
+const DRUMS: &[u8] = b"kbschoqrCtnmTPgjau.";
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Tune {
@@ -288,6 +357,7 @@ pub struct Tune {
     pub hit: bool,
     pub under: bool,
     pub wind: bool,
+    pub cut: bool,
 }
 
 impl Tune {
@@ -310,11 +380,12 @@ impl Tune {
             hit: false,
             under: false,
             wind: false,
+            cut: false,
         }
     }
 
     pub fn knows(word: &str) -> bool {
-        ["chords", "lead", "lead2", "acid", "bass", "arp", "chd", "drum", "duck", "sweep", "open", "kit", "rise", "hit", "under", "wind"].contains(&word)
+        ["chords", "lead", "lead2", "acid", "bass", "arp", "chd", "drum", "duck", "sweep", "open", "kit", "rise", "hit", "under", "wind", "cut"].contains(&word)
     }
 
     /// One line of the tune's block. `None`: it can't be read.
@@ -345,6 +416,7 @@ impl Tune {
             "hit" => self.hit = true,
             "under" => self.under = true,
             "wind" => self.wind = true,
+            "cut" => self.cut = true,
             _ => return None,
         }
         Some(())
