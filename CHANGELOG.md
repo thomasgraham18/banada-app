@@ -7,6 +7,11 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Fixed
+- The dealer is called **Mr. Walrus** everywhere; some pages still said "the Old Walrus".
+- Igloo 21 wrote "the walrus" in some places and "the Walrus" in others.
+- Brick by Brick's "Early risers" memory now says five more snowmen each time it is picked, which is what it does.
+
 ## [0.32.0] - 2026-12-22
 
 ### Added

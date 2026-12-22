@@ -49,7 +49,7 @@ pub struct Today {
     pub replays: u32,
     /// Sardines from Snow Run.
     pub sardines: u32,
-    /// The Old Walrus's treat.
+    /// Mr. Walrus's treat.
     pub walrus: bool,
     /// Brick by Brick: the first haul or tap was paid.
     pub brick_first: bool,
