@@ -102,6 +102,11 @@ impl Games {
         self.cards.table.left();
     }
 
+    /// The friends' table is on screen.
+    pub fn at_friends_table(&self) -> bool {
+        self.cards.table.on_screen()
+    }
+
     /// Every frame, on any page and in the tray: what the friends' table has
     /// to say about the shells held there. `crown`: the player wears it. True:
     /// someone sits there whom `friends` doesn't have yet.

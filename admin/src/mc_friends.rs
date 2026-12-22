@@ -1,6 +1,7 @@
 //! Friends on the owner's Minecraft whitelist. Banada only says who should be
 //! on it, in a file in the server folder (`mccp_core::mcfriends`); whichever
-//! app runs the server does the rest.
+//! app runs the server does the rest. Their buddies are listed next to it
+//! (`mc_buddies`), under the same switch.
 //!
 //! Who: every account that `may_play` and has a Minecraft name. The owner's
 //! switch and server folder are `<workspace>\minecraft-friends.json`.
@@ -17,7 +18,7 @@ use mccp_core::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{accounts::Accounts, usage};
+use crate::{accounts::Accounts, mc_buddies, usage};
 
 const FILE: &str = "minecraft-friends.json";
 
@@ -73,17 +74,22 @@ pub fn change_settings(workspace: &Path, settings: &McSettings) -> std::io::Resu
     }
 }
 
-/// Bring the file in the server folder up to date. Nothing happens while the
+/// Bring the files in the server folder up to date. Nothing happens while the
 /// switch is off (`withdraw` takes the file away), before anyone has signed
 /// in, or when the accounts can't be read: a list is never emptied by trouble.
 pub fn export(workspace: &Path) -> Result<(), String> {
-    if !McSettings::load(workspace).on {
+    let settings = McSettings::load(workspace);
+    if !settings.on && settings.server.is_none() {
         return Ok(());
     }
     let _lock = lock(workspace).map_err(|e| e.to_string())?;
     // Read again, now that nobody can change it under us.
     let settings = McSettings::load(workspace);
-    let Some(server) = settings.server.filter(|_| settings.on) else { return Ok(()) };
+    let Some(server) = settings.server else { return Ok(()) };
+    // A file that couldn't be deleted when the switch went off goes now.
+    if !settings.on {
+        return withdraw(&server).map_err(|e| e.to_string());
+    }
     if !server.join("server.properties").is_file() {
         return Err(format!("{} doesn't look like a Minecraft server folder.", server.display()));
     }
@@ -91,22 +97,24 @@ pub fn export(workspace: &Path) -> Result<(), String> {
     if !dir.join("accounts.json").is_file() {
         return Ok(());
     }
-    let friends = wanted(&Accounts::read(&dir)?);
+    let accounts = Accounts::read(&dir)?;
+    let friends = wanted(&accounts);
     let bytes = serde_json::to_vec_pretty(&Wanted::new(friends)).map_err(|e| e.to_string())?;
     let file = server.join(WANTED);
     if fs::read(&file).ok().as_deref() != Some(&bytes[..]) {
         write_replacing(&file, &bytes).map_err(|e| e.to_string())?;
     }
-    Ok(())
+    mc_buddies::export(&dir, &accounts, &server)
 }
 
 /// Stop asking for anything in a server folder. Whoever is on its whitelist
 /// stays on it.
 fn withdraw(server: &Path) -> std::io::Result<()> {
-    match fs::remove_file(server.join(WANTED)) {
+    let gone = [WANTED, mc_buddies::FILE].map(|file| match fs::remove_file(server.join(file)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
-    }
+    });
+    gone.into_iter().collect()
 }
 
 /// What the player's own app is told. Nothing while the switch is off.

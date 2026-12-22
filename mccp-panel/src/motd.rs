@@ -79,10 +79,9 @@ pub(super) fn draw(ui: &mut egui::Ui, maker: &mut MotdMaker, code: &mut String) 
     preview(ui, &maker.motd, "Your server");
     ui.add_space(12.0);
 
-    for n in 0..LINES {
+    for (n, line) in maker.motd.lines.iter_mut().enumerate().take(LINES) {
         kit::mono_label(ui, &format!("Line {}", n + 1), 11.0, kit::pal::muted(), 0.2);
         ui.add_space(4.0);
-        let line = &mut maker.motd.lines[n];
         let mut remove = None;
         let count = line.len();
         for (i, piece) in line.iter_mut().enumerate() {

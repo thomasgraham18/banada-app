@@ -179,7 +179,7 @@ fn minecraft_switch(ui: &mut egui::Ui, settings: &McSettings, problem: Option<&s
         Some(folder) => format!(
             "{folder}. Friends with your chosen role, or whom you approve, are added once they save their Minecraft \
              name. Names you added by hand are never removed. Nothing proves a saved name is \
-             theirs, so clear a wrong one. Turning this off leaves everyone on the whitelist. Keep Whitelist on in the \
+             theirs, so clear a wrong one. Their buddies are listed there too, for a mod to show. Turning this off leaves everyone on the whitelist. Keep Whitelist on in the \
              server's settings, or anyone can join."
         ),
         None => "Choose the folder your Minecraft server runs from first.".to_owned(),

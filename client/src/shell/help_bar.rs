@@ -7,7 +7,7 @@ use banada_ui::{self as kit, space};
 use eframe::egui::{self, vec2, Color32, Margin, RichText, ViewportCommand, ViewportId};
 
 use crate::services::{
-    help::{Help, Over, State},
+    help::{megabytes, Help, Over, State},
     notify::{Level, Notifications},
 };
 
@@ -160,7 +160,9 @@ impl HelpBar {
                         say(ui, "Stopping…".into());
                     }
                     State::Preparing(Some(done)) => {
-                        say(ui, "Getting the remote help program (only the first time)".into());
+                        let size = banada_core::remote_help::SIZE;
+                        let here = (*done as f64 * size as f64) as u64;
+                        say(ui, format!("Getting the remote help program (only the first time): {} of {} MB", megabytes(here), megabytes(size)));
                         kit::progress_bar(ui, *done, 160.0);
                     }
                     State::Preparing(None) => {
