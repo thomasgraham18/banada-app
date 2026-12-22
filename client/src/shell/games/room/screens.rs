@@ -52,6 +52,10 @@ pub struct Look {
 /// `None`: this app has no screen for it, so it is not offered.
 pub fn screen(game: NightGame) -> Option<(Look, Box<dyn Screen>)> {
     match game {
+        NightGame::Igloo21 => Some((
+            Look { about: "Ten rounds, everyone gets the same bet. Most ahead of the Walrus takes the pot.", color: banada_ui::pal::cards },
+            Box::new(crate::shell::games::friends_table::PotTable::default()),
+        )),
         _ => None,
     }
 }

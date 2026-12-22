@@ -7,6 +7,10 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Igloo 21 for the pot:** ten rounds against the Old Walrus with the same bet for everyone; whoever ends furthest
+  ahead takes the shells the table put in. Find it under Game Night, or from the friends' table.
+
 ## [0.32.0] - 2026-12-22
 
 ### Added
