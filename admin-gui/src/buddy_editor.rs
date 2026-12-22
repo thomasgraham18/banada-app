@@ -4,6 +4,7 @@
 //! may be taken out again.
 
 use banada_admin::buddies::Row;
+use banada_core::shells::Shells;
 use banada_core::{
     aura::{Aura, Charm, Colours, Motion, Shape, PACE},
     buddy::{Buddy, Edit, Gift, Glow, Purse, Species, Stage, Temper, MAX_GIFT, NAME_CHARS},
@@ -35,6 +36,8 @@ struct Look {
 pub struct EditForm {
     was: Look,
     now: Look,
+    /// The shells field as typed: a purse holds far more than a drag reaches.
+    shells: String,
     /// Its stage by its days, shown while none is set.
     natural: Stage,
     /// How often "Another aura" was pressed.
@@ -55,7 +58,20 @@ impl EditForm {
             purse: row.purse.clone(),
             night: card.night.is_some(),
         };
-        Some(EditForm { now: was.clone(), was, natural: card.natural_stage(), rolled: 0 })
+        let shells = was.purse.as_ref().map_or_else(String::new, |p| p.shells.to_string());
+        Some(EditForm { now: was.clone(), was, shells, natural: card.natural_stage(), rolled: 0 })
+    }
+
+    /// Digits only (commas and spaces are dropped), at most a full purse.
+    /// Nothing typed: the shells stay as they were.
+    fn type_shells(&mut self) {
+        self.shells.retain(|c| c.is_ascii_digit());
+        self.shells.truncate(200);
+        let Some(purse) = &mut self.now.purse else { return };
+        match self.shells.parse::<Shells>() {
+            Ok(n) => purse.shells = n.min(Shells::PURSE),
+            Err(_) => purse.shells = self.was.purse.as_ref().map_or(Shells::ZERO, |p| p.shells),
+        }
     }
 
     /// Only what differs from how it is.
@@ -214,12 +230,23 @@ pub fn draw(ui: &mut egui::Ui, key: &str, f: &mut EditForm) -> Option<Gift> {
         combo(ui, "wearing", &worn, &mut now.wearing, |h| h.map_or("Nothing", Hat::label));
     });
 
-    if let Some(purse) = &mut now.purse {
+    if f.now.purse.is_some() {
         ui.add_space(8.0);
         name_of(ui, "Igloo (exact numbers, replacing what is there)");
         ui.horizontal_wrapped(|ui| {
+            let label = ui.label(RichText::new("Shells").color(kit::pal::text_body()));
+            if ui.add(egui::TextEdit::singleline(&mut f.shells).desired_width(220.0)).labelled_by(label.id).changed() {
+                f.type_shells();
+            }
+            if let Some(purse) = &f.now.purse {
+                ui.label(RichText::new(purse.shells.words()).color(kit::pal::muted()));
+            }
+        });
+    }
+    let now = &mut f.now;
+    if let Some(purse) = &mut now.purse {
+        ui.horizontal_wrapped(|ui| {
             for (label, n) in [
-                ("Shells", &mut purse.shells),
                 ("Sardines", &mut purse.sardines),
                 ("Salmon", &mut purse.salmon),
                 ("Aurora jellies", &mut purse.jellies),
@@ -281,7 +308,7 @@ mod tests {
         let row = Row {
             key: "k".into(),
             card: Some(card),
-            purse: Some(Purse { shells: 10, ..Purse::default() }),
+            purse: Some(Purse { shells: 10u32.into(), ..Purse::default() }),
             pc: None,
             hatched: 0,
             hats: vec!["toque".into()],
@@ -297,6 +324,14 @@ mod tests {
         let e = f.edit();
         assert!(e.set_stage && e.stage == Some(Stage::Elder));
         assert_eq!((e.name, e.buddy, e.hats, e.purse), (None, None, None, None));
+        // The shells field takes typed digits, up to a full purse.
+        for (typed, shells) in [("12,000,000,000", Shells::pow10(9).times(12)), ("", Shells::from(10u32)), (&*"9".repeat(90), Shells::PURSE)] {
+            f.shells = typed.into();
+            f.type_shells();
+            assert_eq!(f.now.purse.as_ref().map(|p| p.shells), Some(shells), "{typed}");
+        }
+        f.shells = "10".into();
+        f.type_shells();
         f.now.hats.clear();
         f.now.name = " Comet ".into();
         let e = f.edit();

@@ -2,6 +2,7 @@
 //! paces it and draws it. The order is always: change, save, and only once
 //! that is on disk (`Igloo::settled`), draw.
 
+use banada_core::shells::Shells;
 use std::time::Duration;
 
 use banada_core::holdem::{
@@ -365,7 +366,7 @@ impl SoloTable {
             let prize = if desk.igloo.get().today.poker_solo {
                 "Today's prize has been played for. This one is just for fun.".to_owned()
             } else {
-                format!("In today's first game the Walrus pays {} shells for first place and {} for second.", SOLO_PRIZE[0], SOLO_PRIZE[1])
+                format!("In today's first game the Walrus pays {} shells for first place and {} for second.", Shells::from(SOLO_PRIZE[0]).words(), Shells::from(SOLO_PRIZE[1]).words())
             };
             ui.label(RichText::new(prize).font(text(14.0)).color(kit::pal::text()));
             ui.label(RichText::new("Everyone starts with 1,000 chips. Chips are never shells.").font(text(14.0)).color(kit::pal::muted()));
@@ -381,7 +382,7 @@ impl SoloTable {
             let color = if solo.paid.is_some_and(|n| n > 0) { kit::pal::mint() } else { kit::pal::text() };
             let prize = match solo.paid {
                 Some(0) => format!("The Walrus pays first and second. {} place gets a friendly nod.", ordinal(place)),
-                Some(n) => format!("The Walrus slides you {n} shells."),
+                Some(n) => format!("The Walrus slides you {} shells.", Shells::from(n).words()),
                 None => "Today's prize was already played for. Good game all the same.".to_owned(),
             };
             ui.label(RichText::new(prize).font(text(15.0)).color(color));

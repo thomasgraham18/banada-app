@@ -2,8 +2,9 @@
 //! in and whether it is built. Nothing here can be changed, and no amounts per
 //! friend are kept anywhere to be shown.
 
+use banada_core::shells::Shells;
 use banada_admin::village::{PotLine, Unreadable};
-use banada_ui::{self as kit, format::thousands};
+use banada_ui as kit;
 use eframe::egui::{self, RichText};
 
 use crate::{layout, theme::*};
@@ -27,7 +28,7 @@ pub fn draw(ui: &mut egui::Ui, pots: &Result<Vec<PotLine>, Unreadable>) {
                     ui.spacing_mut().item_spacing.y = 4.0;
                     ui.label(RichText::new(line.project.label()).font(bold(13.5)).color(kit::pal::text()));
                     let (state, color) = if line.built { ("built", kit::pal::mint()) } else { ("not built yet", kit::pal::muted()) };
-                    let amount = format!("{} / {} · {state}", thousands(line.put), thousands(line.project.pot()));
+                    let amount = format!("{} / {} · {state}", Shells::from(line.put).words(), Shells::from(line.project.pot()).words());
                     ui.label(RichText::new(amount).font(mono(12.0)).color(color));
                     let fraction = line.put as f32 / line.project.pot().max(1) as f32;
                     kit::progress_bar(ui, fraction.min(1.0), ui.available_width());

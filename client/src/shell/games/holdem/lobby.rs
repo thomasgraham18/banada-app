@@ -1,6 +1,7 @@
 //! The friends' table between games: who is seated and what for, the month's
 //! wins and who holds the Lucky Tusk; and how the last game ended.
 
+use banada_core::shells::Shells;
 use std::time::Duration;
 
 use banada_core::holdem::{Answer, Ask, GameEnd, Kind, SEATS};
@@ -24,7 +25,7 @@ pub(super) fn ordinal(n: usize) -> &'static str {
 fn kind_line(kind: Kind) -> String {
     match kind {
         Kind::Chips => "Chips game: free, the Walrus pays".to_owned(),
-        Kind::Shells(n) => format!("Shell game: {n} shells each, winners take the pot"),
+        Kind::Shells(n) => format!("Shell game: {} shells each, winners take the pot", Shells::from(n).words()),
     }
 }
 
@@ -37,9 +38,9 @@ fn why_not(save: &IglooSave, kind: Kind) -> Option<String> {
     Some(if save.poker.hold.is_some() {
         "A buy-in of yours is in a game in the game room. One at a time.".to_owned()
     } else if save.shells < stake {
-        format!("A seat is {stake} shells.")
+        format!("A seat is {} shells.", Shells::from(stake).words())
     } else {
-        format!("The Walrus's help can't buy a seat: you'd need {}.", stake.saturating_add(save.helped))
+        format!("The Walrus's help can't buy a seat: you'd need {}.", (Shells::from(stake) + save.helped).words())
     })
 }
 
@@ -75,7 +76,7 @@ pub(super) fn show(side: &mut FriendsSide, ui: &mut egui::Ui, desk: &mut Desk, f
             }
             for n in money::BUY_INS {
                 let kind = Kind::Shells(n);
-                if choice(ui, &format!("{n} shells"), side.choice == kind, money::can_buy(save, kind)) {
+                if choice(ui, &format!("{} shells", Shells::from(n).short()), side.choice == kind, money::can_buy(save, kind)) {
                     side.choice = kind;
                     ui.ctx().request_repaint();
                 }
@@ -214,11 +215,11 @@ fn outcome(end: &GameEnd, me: &str) -> (String, String) {
         (Some(Kind::Shells(n)), mine) => {
             let pot = n * end.places.len() as u32;
             match mine {
-                Some(p) if p.pay > 0 => format!("The pot was {pot} shells. You take {}.", p.pay),
-                _ => format!("The pot was {pot} shells."),
+                Some(p) if p.pay > 0 => format!("The pot was {} shells. You take {}.", Shells::from(pot).words(), Shells::from(p.pay).words()),
+                _ => format!("The pot was {} shells.", Shells::from(pot).words()),
             }
         }
-        (_, Some(p)) if p.pay > 0 => format!("The Walrus slides you {} shells.", p.pay),
+        (_, Some(p)) if p.pay > 0 => format!("The Walrus slides you {} shells.", Shells::from(p.pay).words()),
         (_, Some(_)) => "No shells from the Walrus this time.".to_owned(),
         _ => "Well played, all.".to_owned(),
     };

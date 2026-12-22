@@ -133,7 +133,6 @@ fn post(ask: &TalkAsk) -> Option<TalkAnswer> {
 /// Tell the site the player just finished a solo game against `buddy_of`'s
 /// buddy (their lineup key), so that they hear of it. `won`: the player won.
 /// Call it once per finished game. Never waits, never tries again.
-#[allow(dead_code)] // for the game pages, as they come
 pub fn post_away(game: &str, buddy_of: &str, won: bool) {
     let ask = TalkAsk::Away(AwayPost { game: game.to_owned(), buddy_of: buddy_of.to_owned(), won });
     thread::spawn(move || {
