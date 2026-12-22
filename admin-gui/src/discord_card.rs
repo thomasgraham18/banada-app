@@ -148,14 +148,14 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let mut test = false;
     kit::card(ui, |ui| {
         let d = &mut app.discord;
-        ui.label(RichText::new("Discord").font(bold(16.0)).color(TEXT));
+        ui.label(RichText::new("Discord").font(bold(16.0)).color(kit::pal::text()));
         ui.label(
             RichText::new(
                 "Banada Bot posts pack updates and new buddies in your updates channel, answers /server, and DMs you when a \
                  friend asks for help, sends a report or an install fails. In Discord, pick the channel with \
                  /banada-updates. The token is the \"Banada link token\" in the bot's log.",
             )
-            .color(DESC),
+            .color(kit::pal::text_body()),
         );
         ui.add_space(8.0);
         field_label(ui, "Bot address");
@@ -186,22 +186,22 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         });
         match (&d.result, busy) {
             (_, true) => {
-                ui.label(RichText::new("Asking the bot…").color(MUTED));
+                ui.label(RichText::new("Asking the bot…").color(kit::pal::muted()));
             }
             (Some(Ok(words)), _) => {
                 ui.horizontal(|ui| {
-                    kit::dot(ui, GREEN, 8.0);
-                    ui.label(RichText::new(words).color(TEXT));
+                    kit::dot(ui, kit::pal::mint(), 8.0);
+                    ui.label(RichText::new(words).color(kit::pal::text()));
                 });
             }
             (Some(Err(why)), _) => {
                 ui.horizontal(|ui| {
-                    kit::dot(ui, RED, 8.0);
-                    ui.label(RichText::new(why).color(RED));
+                    kit::dot(ui, kit::pal::error(), 8.0);
+                    ui.label(RichText::new(why).color(kit::pal::error()));
                 });
             }
             (None, _) if !d.saved.is_set_up() => {
-                ui.label(RichText::new("Off until the address and token are saved.").color(MUTED));
+                ui.label(RichText::new("Off until the address and token are saved.").color(kit::pal::muted()));
             }
             (None, _) => {}
         }

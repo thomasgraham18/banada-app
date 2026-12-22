@@ -67,7 +67,7 @@ impl VillageTab {
 
         section(ui, "Village projects");
         if let Some(words) = desk.village.closed_words() {
-            ui.label(RichText::new(words).color(kit::MUTED));
+            ui.label(RichText::new(words).color(kit::pal::muted()));
             ui.add_space(space::S);
         }
         for project in Project::ALL {
@@ -101,8 +101,8 @@ impl VillageTab {
             Piece::Once(o) => (o.label(), rules::about_once(o)),
             _ => ("", ""),
         };
-        ui.label(RichText::new(name).font(text_strong(18.0)).color(kit::WARM_WHITE));
-        ui.label(RichText::new(words).font(text(14.0)).color(kit::TEXT));
+        ui.label(RichText::new(name).font(text_strong(18.0)).color(kit::pal::warm_white()));
+        ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::text()));
         ui.add_space(space::S);
         match self.looking_at {
             Piece::Decor(thing) => decor_action(ui, thing, desk, week),
@@ -114,14 +114,14 @@ impl VillageTab {
 }
 
 fn muted(ui: &mut egui::Ui, words: &str) {
-    ui.label(RichText::new(words).color(kit::MUTED));
+    ui.label(RichText::new(words).color(kit::pal::muted()));
 }
 
 /// Where a use-once asking stands, or why none can be made.
 fn status_line(ui: &mut egui::Ui, desk: &Desk) {
     let offline = desk.settings.get().appear_offline;
     if let Some(words) = desk.village.status(desk.igloo.get(), offline) {
-        let color = if words == Note::Done.words() { kit::MINT } else { kit::MUTED };
+        let color = if words == Note::Done.words() { kit::pal::mint() } else { kit::pal::muted() };
         ui.label(RichText::new(words).color(color));
         ui.add_space(space::S);
     }
@@ -194,7 +194,7 @@ fn project_action(ui: &mut egui::Ui, project: Project, desk: &mut Desk) {
         }
         return;
     }
-    kit::tag(ui, "Built", kit::MINT);
+    kit::tag(ui, "Built", kit::pal::mint());
     if project != Project::Wish {
         return;
     }
@@ -208,7 +208,7 @@ fn project_action(ui: &mut egui::Ui, project: Project, desk: &mut Desk) {
     }
     if wished {
         if let Some(line) = last.and_then(|i| WISHES.get(usize::from(i))) {
-            ui.label(RichText::new(*line).font(text(15.0)).color(kit::WARM_WHITE));
+            ui.label(RichText::new(*line).font(text(15.0)).color(kit::pal::warm_white()));
         }
         muted(ui, "One wish a day.");
     } else if short > 0 {
@@ -241,7 +241,7 @@ fn share(project: Project, pot: Option<&Pot>) -> f32 {
 
 /// The pot in mono over a thin line.
 fn pot_line(ui: &mut egui::Ui, project: Project, pot: Option<&Pot>) {
-    kit::mono_label(ui, &pot_words(project, pot), 12.0, kit::TEXT, 0.08);
+    kit::mono_label(ui, &pot_words(project, pot), 12.0, kit::pal::text(), 0.08);
     kit::progress_bar(ui, share(project, pot), ui.available_width().min(260.0));
 }
 
@@ -275,7 +275,7 @@ fn button_words(ui: &egui::Ui, words: &str, color: Color32) -> (std::sync::Arc<e
 
 /// An outlined button whose words are shorter than its name.
 fn outlined(ui: &mut egui::Ui, words: &str, name: &str, enabled: bool) -> bool {
-    let color = if enabled { kit::accent() } else { kit::MUTED.gamma_multiply(0.7) };
+    let color = if enabled { kit::accent() } else { kit::pal::muted().gamma_multiply(0.7) };
     let (galley, text_width) = button_words(ui, words, color);
     let (rect, response) = ui.allocate_exact_size(vec2(text_width + BUTTON_PAD, 30.0), if enabled { Sense::click() } else { Sense::hover() });
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
@@ -308,22 +308,22 @@ fn stall(ui: &mut egui::Ui, rect: Rect, thing: Decor, on: bool, week: u64, desk:
         painter.rect_filled(picture.expand(6.0), 0, kit::look().ground.gamma_multiply(0.6));
     }
     let left = rect.left() + 14.0;
-    kit::paint::text_elided(painter, pos2(left, rect.bottom() - 44.0), thing.label(), text_strong(15.0), if here { kit::WARM_WHITE } else { kit::MUTED }, rect.width() - 24.0);
+    kit::paint::text_elided(painter, pos2(left, rect.bottom() - 44.0), thing.label(), text_strong(15.0), if here { kit::pal::warm_white() } else { kit::pal::muted() }, rect.width() - 24.0);
     let y = rect.bottom() - 20.0;
     if save.village.uses(thing) {
-        small_caps(painter, pos2(left, y), "In use", kit::MINT);
+        small_caps(painter, pos2(left, y), "In use", kit::pal::mint());
     } else if owned {
-        small_caps(painter, pos2(left, y), "Yours", kit::TEXT_BODY);
+        small_caps(painter, pos2(left, y), "Yours", kit::pal::text_body());
     } else if !here {
-        small_caps(painter, pos2(left, y), "Back on Monday", kit::MUTED);
+        small_caps(painter, pos2(left, y), "Back on Monday", kit::pal::muted());
     } else {
         let price = rules::price(thing);
-        let color = if save.shells >= price { kit::WARM_WHITE } else { kit::MUTED };
+        let color = if save.shells >= price { kit::pal::warm_white() } else { kit::pal::muted() };
         let w = amount(painter, pos2(left, y), 18.0, igloo_art::paint_shell, &thousands(price), color);
         if rules::just_in(thing, week) {
-            let galley = painter.layout_job(kit::spaced_job("BACK AGAIN", mono(10.0), kit::AMBER, 0.12));
+            let galley = painter.layout_job(kit::spaced_job("BACK AGAIN", mono(10.0), kit::pal::amber(), 0.12));
             if w + galley.size().x + 40.0 < rect.width() {
-                painter.galley(pos2(rect.right() - 12.0 - galley.size().x, y - galley.size().y / 2.0), galley, kit::AMBER);
+                painter.galley(pos2(rect.right() - 12.0 - galley.size().x, y - galley.size().y / 2.0), galley, kit::pal::amber());
             }
         }
     }
@@ -343,10 +343,10 @@ fn project_card(ui: &mut egui::Ui, project: Project, on: bool, desk: &mut Desk) 
     let pot = desk.village.pot(project);
     let shells = desk.igloo.get().shells;
     let layout = |ui: &egui::Ui, words: String, size: f32, color: Color32, wrap: f32| ui.painter().layout(words, text(size), color, wrap);
-    let about = layout(ui, rules::about_project(project).to_owned(), 13.0, kit::TEXT_BODY, wide);
+    let about = layout(ui, rules::about_project(project).to_owned(), 13.0, kit::pal::text_body(), wide);
     // A built one with nobody to name says nothing about it.
     let names = names_line(pot.as_ref().filter(|p| !built || !p.names.is_empty()));
-    let names = (!names.is_empty()).then(|| layout(ui, names, 12.0, kit::MUTED, wide));
+    let names = (!names.is_empty()).then(|| layout(ui, names, 12.0, kit::pal::muted(), wide));
 
     // Heights from the card's top. The pot's figures, its line and the names.
     let under = 38.0 + about.size().y;
@@ -371,7 +371,7 @@ fn project_card(ui: &mut egui::Ui, project: Project, on: bool, desk: &mut Desk) 
         });
         note = words.map(|words| {
             let good = words == Note::Chipped.words() || words == Note::Topped.words();
-            layout(ui, words, 12.0, if good { kit::MINT } else { kit::MUTED }, row_wide)
+            layout(ui, words, 12.0, if good { kit::pal::mint() } else { kit::pal::muted() }, row_wide)
         });
     }
     let note_at = bottom + 8.0;
@@ -384,17 +384,17 @@ fn project_card(ui: &mut egui::Ui, project: Project, on: bool, desk: &mut Desk) 
     let art = pos2(rect.left() + 56.0, rect.top() + tall.min(104.0) / 2.0);
     village_art::paint_fit(painter, Piece::Project(project), Rect::from_center_size(art, vec2(88.0, 88.0)), glow(desk));
     let left = rect.left() + ART;
-    kit::paint::text_elided(painter, pos2(left, rect.top() + 24.0), project.label(), text_strong(15.0), kit::WARM_WHITE, wide);
-    painter.galley(pos2(left, rect.top() + 38.0), about, kit::TEXT_BODY);
+    kit::paint::text_elided(painter, pos2(left, rect.top() + 24.0), project.label(), text_strong(15.0), kit::pal::warm_white(), wide);
+    painter.galley(pos2(left, rect.top() + 38.0), about, kit::pal::text_body());
     if let Some(names) = names {
-        painter.galley(pos2(left, rect.top() + names_at), names, kit::MUTED);
+        painter.galley(pos2(left, rect.top() + names_at), names, kit::pal::muted());
     }
     if built {
         let tag = Rect::from_min_size(pos2(left, rect.top() + under + 4.0), vec2(wide, 22.0));
-        kit::tag(&mut ui.new_child(egui::UiBuilder::new().id_salt((project.word(), "built")).max_rect(tag)), "Built", kit::MINT);
+        kit::tag(&mut ui.new_child(egui::UiBuilder::new().id_salt((project.word(), "built")).max_rect(tag)), "Built", kit::pal::mint());
         return clicked;
     }
-    small_caps(painter, pos2(left, rect.top() + under + 16.0), &pot_words(project, pot.as_ref()), kit::TEXT);
+    small_caps(painter, pos2(left, rect.top() + under + 16.0), &pot_words(project, pot.as_ref()), kit::pal::text());
     // The pot's line, as `kit::progress_bar` draws one.
     let line = Rect::from_min_size(pos2(left, rect.top() + under + 28.0), vec2(wide.min(260.0), 3.0));
     painter.rect_filled(line, 0, kit::look().track);
@@ -404,7 +404,7 @@ fn project_card(ui: &mut egui::Ui, project: Project, on: bool, desk: &mut Desk) 
         kit::paint::neon_line(painter, vec![pos2(line.left(), y), pos2(line.left() + filled, y)], 3.0, kit::accent());
     }
     if let Some(note) = note {
-        painter.galley(pos2(rect.left() + row_left, rect.top() + note_at), note, kit::MUTED);
+        painter.galley(pos2(rect.left() + row_left, rect.top() + note_at), note, kit::pal::muted());
     }
     let row = Rect::from_min_size(pos2(rect.left() + row_left, rect.top() + row_at), vec2(row_wide, 66.0));
     let mut child = ui.new_child(egui::UiBuilder::new().id_salt((project.word(), "chips")).max_rect(row));
@@ -431,8 +431,8 @@ fn once_card(ui: &mut egui::Ui, rect: Rect, once: Once, on: bool, desk: &mut Des
     let painter = ui.painter();
     village_art::paint_fit(painter, Piece::Once(once), Rect::from_center_size(pos2(rect.center().x, rect.top() + 60.0), vec2(92.0, 92.0)), glow(desk));
     let left = rect.left() + 14.0;
-    kit::paint::text_elided(painter, pos2(left, rect.top() + 122.0), once.label(), text_strong(15.0), kit::WARM_WHITE, rect.width() - 24.0);
-    small_caps(painter, pos2(left, rect.top() + 146.0), &format!("{left_today} left today"), kit::MUTED);
+    kit::paint::text_elided(painter, pos2(left, rect.top() + 122.0), once.label(), text_strong(15.0), kit::pal::warm_white(), rect.width() - 24.0);
+    small_caps(painter, pos2(left, rect.top() + 146.0), &format!("{left_today} left today"), kit::pal::muted());
     let place = Rect::from_min_max(pos2(left, rect.bottom() - 44.0), rect.max - vec2(14.0, 14.0));
     let mut child = ui.new_child(egui::UiBuilder::new().id_salt(once.word()).max_rect(place));
     // Its name is not the card's, so both can be found.

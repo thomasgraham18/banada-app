@@ -95,12 +95,12 @@ fn who(ui: &mut egui::Ui, room: Rect, scene: &Scene) {
         ui.spacing_mut().item_spacing.x = 8.0;
         kit::tag(ui, b.species.label(), kit::accent());
         kit::tag(ui, b.glow.label(), glow_color(b.glow));
-        kit::tag(ui, b.temper.label(), kit::AMBER);
+        kit::tag(ui, b.temper.label(), kit::pal::amber());
     });
     if let Some(aura) = &b.aura {
-        kit::tag(&mut ui, &format!("Aura · {}", aura.shape.label()), kit::MINT);
+        kit::tag(&mut ui, &format!("Aura · {}", aura.shape.label()), kit::pal::mint());
     }
-    let words = RichText::new(scene.words).font(text(15.0)).color(kit::TEXT);
+    let words = RichText::new(scene.words).font(text(15.0)).color(kit::pal::text());
     ui.label(if scene.words.starts_with('"') { words.italics() } else { words });
 }
 
@@ -111,20 +111,20 @@ fn card(ui: &mut egui::Ui, answers: &Answers) -> Rect {
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 0.0;
-            kit::mono_label(ui, "How we met", 12.0, kit::MINT, 0.3);
+            kit::mono_label(ui, "How we met", 12.0, kit::pal::mint(), 0.3);
             ui.add_space(6.0);
-            ui.label(RichText::new("It was paying attention.").font(text(14.0)).color(kit::MUTED));
+            ui.label(RichText::new("It was paying attention.").font(text(14.0)).color(kit::pal::muted()));
             ui.add_space(4.0);
             for (what, word) in answers.how_we_met() {
                 let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
                 ui.painter().hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0, kit::look().line));
-                ui.painter().text(row.left_center(), egui::Align2::LEFT_CENTER, what, text(15.0), kit::TEXT);
-                kit::tag(&mut part(ui, row, Layout::right_to_left(Align::Center)), word, kit::MINT);
+                ui.painter().text(row.left_center(), egui::Align2::LEFT_CENTER, what, text(15.0), kit::pal::text());
+                kit::tag(&mut part(ui, row, Layout::right_to_left(Align::Center)), word, kit::pal::mint());
             }
         })
         .response
         .rect;
-    kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::MINT.gamma_multiply(0.75), 0.4);
+    kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::pal::mint().gamma_multiply(0.75), 0.4);
     rect
 }
 
@@ -133,13 +133,13 @@ pub fn window(ctx: &egui::Context, name: &str, answers: &Answers) -> bool {
     let frame = egui::Frame::new().fill(kit::look().ground).stroke(Stroke::new(1.0, kit::look().line)).inner_margin(24);
     let modal = egui::Modal::new(egui::Id::unique("how-we-met")).frame(frame).show(ctx, |ui| {
         ui.set_width(440.0);
-        ui.label(RichText::new(format!("You and {name}")).font(text_strong(17.0)).color(kit::WARM_WHITE));
+        ui.label(RichText::new(format!("You and {name}")).font(text_strong(17.0)).color(kit::pal::warm_white()));
         ui.add_space(space::S);
         card(ui, answers);
         ui.add_space(space::M);
         ui.horizontal(|ui| {
             let close = kit::small_button(ui, "Close", true);
-            ui.label(RichText::new("Only you can see this.").color(kit::MUTED));
+            ui.label(RichText::new("Only you can see this.").color(kit::pal::muted()));
             close
         })
         .inner

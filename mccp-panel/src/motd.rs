@@ -80,7 +80,7 @@ pub(super) fn draw(ui: &mut egui::Ui, maker: &mut MotdMaker, code: &mut String) 
     ui.add_space(12.0);
 
     for n in 0..LINES {
-        kit::mono_label(ui, &format!("Line {}", n + 1), 11.0, MUTED, 0.2);
+        kit::mono_label(ui, &format!("Line {}", n + 1), 11.0, kit::pal::muted(), 0.2);
         ui.add_space(4.0);
         let line = &mut maker.motd.lines[n];
         let mut remove = None;
@@ -130,7 +130,7 @@ pub(super) fn draw(ui: &mut egui::Ui, maker: &mut MotdMaker, code: &mut String) 
     }
 
     // The raw code, with the line break shown as \n so it fits one field.
-    kit::mono_label(ui, "Code", 11.0, MUTED, 0.2);
+    kit::mono_label(ui, "Code", 11.0, kit::pal::muted(), 0.2);
     ui.add_space(4.0);
     let mut raw = code.replace('\n', "\\n");
     if text_field(ui, &mut raw, true).changed() {
@@ -177,11 +177,11 @@ fn toggle(ui: &mut egui::Ui, letter: &str, on: &mut bool, name: &str) -> bool {
     let painter = ui.painter();
     let hovered = response.hovered();
     let (fill, text, stroke) = if *on {
-        (accent(), kit::ON_ACCENT, accent())
+        (accent(), kit::pal::on_fill(), accent())
     } else if hovered {
-        (accent().gamma_multiply(0.10), kit::TEXT, accent())
+        (accent().gamma_multiply(0.10), kit::pal::text(), accent())
     } else {
-        (Color32::TRANSPARENT, kit::MUTED, accent().gamma_multiply(0.4))
+        (Color32::TRANSPARENT, kit::pal::muted(), accent().gamma_multiply(0.4))
     };
     painter.rect_filled(rect, 0, fill);
     painter.rect_stroke(rect, 0, Stroke::new(1.0, stroke), StrokeKind::Inside);

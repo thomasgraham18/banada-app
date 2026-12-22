@@ -24,7 +24,7 @@ use banada_ui::{
 };
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Painter, Pos2, Rect, Response, RichText, Sense, Stroke, Vec2};
 
-use super::{buddy, page_frame, Nav, Page};
+use super::{buddy, buddy::Opened, page_frame, Nav, Page};
 use crate::{
     games::{
         bricks::Landmark,
@@ -164,6 +164,12 @@ impl Games {
         }
     }
 
+    /// UI testing: the month the Snow Market takes it to be.
+    #[cfg(feature = "ui-testing")]
+    pub fn pretend_month(&mut self, month: &str) -> bool {
+        self.market.pretend(month)
+    }
+
     /// Debug builds: words in `BANADA_BUDDY_PREVIEW` that set up a page for a
     /// picture. They change the data of the copy they run in. Returns the page
     /// to open, if a word asks for one.
@@ -171,6 +177,10 @@ impl Games {
     pub fn preview_from_env(&mut self, settings: &mut SettingsStore) -> Option<Page> {
         let Ok(words) = std::env::var("BANADA_BUDDY_PREVIEW") else { return None };
         let words: Vec<&str> = words.split_whitespace().collect();
+        // First, so that `everything` goes by the month asked for.
+        for month in words.iter().filter_map(|w| w.strip_prefix("month-")) {
+            self.market.pretend(month);
+        }
         let slug = |i: &Item| i.label().to_lowercase().replace(' ', "-");
         for word in &words {
             match *word {
@@ -210,9 +220,13 @@ impl Games {
                 }
                 "poor" => self.igloo.update(|s| (s.shells, s.sardines, s.salmon) = (10, 0, 0)),
                 "everything" => {
+                    let today = self.market.today();
                     self.igloo.update(|s| {
-                        s.owned = Item::ALL.to_vec();
-                        s.out = Item::ALL.iter().copied().filter(|i| !i.is_worn()).collect();
+                        s.owned = Item::ALL.iter().copied().filter(|i| crate::games::market::released(*i, &today)).collect();
+                        s.out.clear();
+                        for item in s.owned.clone().into_iter().filter(|i| !i.is_worn()) {
+                            crate::games::market::toggle(s, item);
+                        }
                         s.floe = Some(banada_core::buddy::Glow::Mint);
                     });
                 }
@@ -296,7 +310,7 @@ fn purse(ui: &mut egui::Ui, save: &IglooSave, change: Option<&(String, Color32)>
     let counts = Treat::ALL.map(|t| (t, t.count(save)));
     let shells = thousands(save.total());
     // As wide as what is in it (`amount`'s measures), so it ends at the edge.
-    let wide = |n: &str, height: f32| height + 6.0 + ui.painter().layout_job(kit::spaced_job(n, mono(height * 0.62), kit::TEXT, 0.06)).size().x;
+    let wide = |n: &str, height: f32| height + 6.0 + ui.painter().layout_job(kit::spaced_job(n, mono(height * 0.62), kit::pal::text(), 0.06)).size().x;
     let width = wide(&shells, 24.0) + 18.0 + counts.iter().map(|(_, n)| wide(&n.to_string(), 22.0) + 12.0).sum::<f32>() - 12.0;
     let change = change.map(|(words, color)| (ui.painter().layout_no_wrap(words.clone(), mono(15.0), *color), *color));
     let before = change.as_ref().map_or(0.0, |(g, _)| g.size().x + 18.0);
@@ -307,9 +321,9 @@ fn purse(ui: &mut egui::Ui, save: &IglooSave, change: Option<&(String, Color32)>
     }
     let mut x = rect.left() + before;
     let y = rect.center().y;
-    x += amount(painter, pos2(x, y), 24.0, igloo_art::paint_shell, &shells, kit::WARM_WHITE) + 18.0;
+    x += amount(painter, pos2(x, y), 24.0, igloo_art::paint_shell, &shells, kit::pal::warm_white()) + 18.0;
     for (treat, n) in counts {
-        let color = if n > 0 { kit::TEXT } else { kit::MUTED };
+        let color = if n > 0 { kit::pal::text() } else { kit::pal::muted() };
         x += amount(painter, pos2(x, y), 22.0, |p, r| igloo_art::paint_food(p, r, food(treat), n > 0), &n.to_string(), color) + 12.0;
     }
     response.on_hover_text("Shells are play money: found and won here, never bought with real money.");
@@ -318,7 +332,7 @@ fn purse(ui: &mut egui::Ui, save: &IglooSave, change: Option<&(String, Color32)>
 /// The shells alone, for the buddy's menu.
 pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
-    amount(ui.painter(), rect.left_center(), 22.0, igloo_art::paint_shell, &format!("{} shells", thousands(save.total())), kit::WARM_WHITE);
+    amount(ui.painter(), rect.left_center(), 22.0, igloo_art::paint_shell, &format!("{} shells", thousands(save.total())), kit::pal::warm_white());
 }
 
 pub use market::{name_frame, trail};
@@ -334,12 +348,12 @@ pub const PLACES: [(Page, &str, &str); 6] = [
 ];
 
 /// Title, purse, and links to the other pages.
-fn header(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave) -> Option<Nav> {
-    header_with(ui, here, eyebrow, title, save, None)
+fn header(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, who: (Opened, &str)) -> Option<Nav> {
+    header_with(ui, here, eyebrow, title, save, who, None)
 }
 
 /// The same, with what the purse just gained or lost beside it.
-fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, change: Option<&(String, Color32)>) -> Option<Nav> {
+fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, (opened, buddy): (Opened, &str), change: Option<&(String, Color32)>) -> Option<Nav> {
     let mut nav = None;
     kit::split_row(
         ui,
@@ -354,19 +368,22 @@ fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: 
             });
         },
     );
-    if let Some(go) = games_row(ui, here) {
+    if let Some(go) = games_row(ui, here, opened, buddy) {
         nav = Some(go);
     }
     ui.add_space(space::M);
     nav
 }
 
+/// A colour of the running theme, asked for when drawn.
+type Colour = fn() -> Color32;
+
 /// The two shops, kept apart from the games on the right, each in its own colour.
-const SHOPS: [(Page, &str, Color32); 2] = [(Page::Pantry, "Pantry", kit::AMBER), (Page::SnowMarket, "Snow Market", kit::MINT)];
+const SHOPS: [(Page, &str, Colour); 2] = [(Page::Pantry, "Pantry", kit::pal::amber), (Page::SnowMarket, "Snow Market", kit::pal::mint)];
 
 /// The row under a game page's title: the games as links on the left, the
 /// shops as boxes on the right. Snow Run shows it too.
-pub fn games_row(ui: &mut egui::Ui, here: Page) -> Option<Nav> {
+pub fn games_row(ui: &mut egui::Ui, here: Page, opened: Opened, buddy: &str) -> Option<Nav> {
     let (games, shops) = kit::split_row(
         ui,
         |ui| {
@@ -374,9 +391,12 @@ pub fn games_row(ui: &mut egui::Ui, here: Page) -> Option<Nav> {
             let mut nav = None;
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 22.0;
-                for (page, name, _) in PLACES.iter().filter(|(p, ..)| !SHOPS.iter().any(|(s, ..)| s == p)) {
+                if kit::link(ui, buddy, kit::accent(), true) {
+                    nav = Some(Nav::Go(Page::Buddy));
+                }
+                for (page, name, _) in PLACES.iter().filter(|(p, ..)| opened.has(*p) && !SHOPS.iter().any(|(s, ..)| s == p)) {
                     if *page == here {
-                        ui.label(RichText::new(*name).font(text(14.0)).color(kit::MUTED));
+                        ui.label(RichText::new(*name).font(text(14.0)).color(kit::pal::muted()));
                     } else if kit::link(ui, name, kit::accent(), true) {
                         nav = Some(Nav::Go(*page));
                     }
@@ -388,8 +408,8 @@ pub fn games_row(ui: &mut egui::Ui, here: Page) -> Option<Nav> {
             ui.spacing_mut().item_spacing.x = space::S;
             let mut nav = None;
             // Right to left: the last shop goes on first.
-            for (page, name, color) in SHOPS.iter().rev() {
-                if shop_box(ui, name, *color, *page == here) {
+            for (page, name, color) in SHOPS.iter().rev().filter(|(p, ..)| opened.has(*p)) {
+                if shop_box(ui, name, color(), *page == here) {
                     nav = Some(Nav::Go(*page));
                 }
             }
@@ -460,13 +480,22 @@ fn grid<T>(ui: &mut egui::Ui, items: &[T], min: f32, most: usize, height: f32, m
 }
 
 /// The six places as boxes, on the buddy's own page.
-pub fn places(ui: &mut egui::Ui, save: &IglooSave, dressed: &Dressed) -> Option<Nav> {
+pub fn places(ui: &mut egui::Ui, save: &IglooSave, dressed: &Dressed, opened: Opened, buddy: &str) -> Option<Nav> {
     let mut nav = None;
     grid(ui, &PLACES, 150.0, 3, 96.0, |ui, rect, _, (page, name, about)| {
-        if pick_box(ui, rect, name, name, false, true).clicked() {
+        let open = opened.has(*page);
+        let response = pick_box(ui, rect, name, name, false, open);
+        if response.clicked() {
             nav = Some(Nav::Go(*page));
         }
-        let painter = ui.painter();
+        // Not open yet: faded, with when it will be.
+        let mut painter = ui.painter().clone();
+        let later = Opened::when(*page, buddy);
+        let about = if open { (*about).to_owned() } else { later };
+        if !open {
+            painter.set_opacity(0.4);
+        }
+        let painter = &painter;
         let icon = Rect::from_center_size(pos2(rect.left() + 32.0, rect.top() + 30.0), Vec2::splat(36.0));
         match page {
             Page::PolarPulse => {
@@ -479,8 +508,8 @@ pub fn places(ui: &mut egui::Ui, save: &IglooSave, dressed: &Dressed) -> Option<
             Page::Pantry => igloo_art::paint_food(painter, icon, Food::Salmon, true),
             _ => igloo_art::paint_shell(painter, icon.shrink(4.0)),
         }
-        painter.text(pos2(rect.left() + 14.0, rect.bottom() - 34.0), Align2::LEFT_CENTER, name, text_strong(14.0), kit::WARM_WHITE);
-        kit::paint::text_elided(painter, pos2(rect.left() + 14.0, rect.bottom() - 15.0), about, text(12.0), kit::MUTED, rect.width() - 24.0);
+        painter.text(pos2(rect.left() + 14.0, rect.bottom() - 34.0), Align2::LEFT_CENTER, name, text_strong(14.0), kit::pal::warm_white());
+        kit::paint::text_elided(painter, pos2(rect.left() + 14.0, rect.bottom() - 15.0), &about, text(12.0), kit::pal::muted(), rect.width() - 24.0);
     });
     nav
 }
@@ -573,7 +602,7 @@ mod tests {
                     for item in Item::ALL {
                         for week in 0..4 {
                             s.shells += 1000;
-                            market::buy(s, *item, week);
+                            market::buy(s, *item, week, "2030-01-15");
                         }
                     }
                 });

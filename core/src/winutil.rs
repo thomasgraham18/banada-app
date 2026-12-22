@@ -1,5 +1,5 @@
-//! Chris Titus Tech's Windows Utility ("WinUtil", MIT): getting its newest
-//! release and reading what it offers.
+//! Chris Titus Tech's Windows Utility ("WinUtil", MIT): getting the release
+//! checked for this Banada and reading what it offers.
 //!
 //! WinUtil ships as one PowerShell script, `winutil.ps1`, on its GitHub
 //! releases (what `irm christitus.com/win` runs). The lists its own window
@@ -7,9 +7,11 @@
 //! JSON inside that script, so one checked file gives both the lists Banada
 //! draws and the code that later does the work, always of the same version.
 //!
-//! The script is not signed. It is only accepted from the project's own
-//! release page and with the SHA-256 GitHub lists for it, and the saved copy
-//! is checked again on every read. Nothing here runs it: the lists are read
+//! The script is not signed, and it runs as administrator, so only one
+//! release is used: the one checked for this Banada (`checked`), from the
+//! project's own release page, with exactly its size and SHA-256. The saved
+//! copy is checked against that again on every read. A newer one comes with a
+//! Banada update (steps in `agent.md`). Nothing here runs it: the lists are read
 //! as text, never by PowerShell.
 
 use std::{
@@ -26,18 +28,20 @@ use crate::{
     error::{Error, Result},
     fetch,
     manifest::Sha256,
-    prism_setup::{github_client, github_json, UrlSource},
+    prism_setup::{github_client, UrlSource},
 };
 
-pub const LATEST_URL: &str = "https://api.github.com/repos/ChrisTitusTech/winutil/releases/latest";
 /// The project's page, for the credit and "Open the original".
 pub const PROJECT_URL: &str = "https://github.com/ChrisTitusTech/winutil";
 const DOWNLOAD_PREFIX: &str = "https://github.com/ChrisTitusTech/winutil/releases/download/";
 const SCRIPT: &str = "winutil.ps1";
 /// Which release is saved, beside the script.
 const SAVED: &str = "winutil.json";
-/// The script is about 1.3 MB; far more than that isn't it.
-const MAX_SIZE: u64 = 32 * 1024 * 1024;
+
+// The release checked for this Banada.
+const CHECKED_VERSION: &str = "26.12.13";
+const CHECKED_SIZE: u64 = 1_335_256;
+const CHECKED_SHA256: &str = "3c79bce5c8ab8ee69594ca407173b8b402bba5f732ea354b11407a3fbde7e538";
 
 fn refuse(why: impl Into<String>) -> Error {
     Error::WinUtil(why.into())
@@ -53,51 +57,14 @@ pub struct Release {
     pub sha256: Sha256,
 }
 
-/// Read a release description (GitHub's API).
-pub fn pick_release(json: &[u8]) -> Result<Release> {
-    #[derive(Deserialize)]
-    struct Asset {
-        name: String,
-        browser_download_url: String,
-        size: u64,
-        #[serde(default)]
-        digest: Option<String>,
+/// The one release this Banada uses.
+pub fn checked() -> Release {
+    Release {
+        version: CHECKED_VERSION.to_owned(),
+        url: format!("{DOWNLOAD_PREFIX}{CHECKED_VERSION}/{SCRIPT}"),
+        size: CHECKED_SIZE,
+        sha256: Sha256::from_hex(CHECKED_SHA256).expect("the checked release's hash is a SHA-256"),
     }
-    #[derive(Deserialize)]
-    struct Description {
-        tag_name: String,
-        assets: Vec<Asset>,
-        #[serde(default)]
-        draft: bool,
-        #[serde(default)]
-        prerelease: bool,
-    }
-    let d: Description =
-        serde_json::from_slice(json).map_err(|e| refuse(format!("the release description can't be read: {e}")))?;
-    if d.draft || d.prerelease {
-        return Err(refuse("the newest release is a test version"));
-    }
-    let version = d.tag_name;
-    if version.is_empty() || !version.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
-        return Err(refuse(format!("odd release name `{version}`")));
-    }
-    let asset =
-        d.assets.into_iter().find(|a| a.name == SCRIPT).ok_or_else(|| refuse(format!("the release has no {SCRIPT}")))?;
-    if asset.browser_download_url != format!("{DOWNLOAD_PREFIX}{version}/{SCRIPT}") {
-        return Err(refuse("the script isn't on WinUtil's own download page"));
-    }
-    if asset.size == 0 || asset.size > MAX_SIZE {
-        return Err(refuse(format!("the script has an unlikely size ({} bytes)", asset.size)));
-    }
-    let digest = asset.digest.ok_or_else(|| refuse("GitHub lists no checksum for the script"))?;
-    let hex = digest.strip_prefix("sha256:").ok_or_else(|| refuse("the script's checksum isn't a SHA-256"))?;
-    let sha256 = Sha256::from_hex(hex).map_err(refuse)?;
-    Ok(Release { version, url: asset.browser_download_url, size: asset.size, sha256 })
-}
-
-/// Ask GitHub for the newest release.
-pub fn latest() -> Result<Release> {
-    pick_release(&github_json(LATEST_URL)?)
 }
 
 /// The saved script: its version, its exact text and what it offers.
@@ -115,14 +82,19 @@ struct SavedInfo {
     sha256: String,
 }
 
-/// The copy saved by an earlier `download`, if it is still exactly that.
-/// `None` when there is none, or it was changed or can't be read any more.
+/// The copy saved by an earlier `download`, if it is exactly the checked
+/// release. `None` when there is none, it is another release (one an older
+/// Banada saved), or it was changed or can't be read any more.
 pub fn saved(dir: &Path) -> Option<Saved> {
+    saved_as(dir, &checked().sha256)
+}
+
+fn saved_as(dir: &Path, expected: &Sha256) -> Option<Saved> {
     let info: SavedInfo = serde_json::from_slice(&fs::read(dir.join(SAVED)).ok()?).ok()?;
     let path = dir.join(SCRIPT);
     let bytes = fs::read(&path).ok()?;
     let sha256 = Sha256::from_hex(&info.sha256).ok()?;
-    if hash(&bytes) != info.sha256.to_ascii_lowercase() {
+    if sha256 != *expected || hash(&bytes) != expected.to_hex() {
         return None;
     }
     let lists = Lists::read(std::str::from_utf8(&bytes).ok()?).ok()?;
@@ -130,8 +102,8 @@ pub fn saved(dir: &Path) -> Option<Saved> {
 }
 
 /// Download `release` into `dir`, check it, read its lists, and only then
-/// let it replace the saved copy: a release Banada can't read leaves the
-/// older one in use.
+/// let it replace the saved copy: a release Banada can't read leaves what was
+/// there.
 pub fn download(release: &Release, dir: &Path, cancel: &AtomicBool, on_bytes: &mut dyn FnMut(u64)) -> Result<Saved> {
     fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
     let path = dir.join(SCRIPT);
@@ -504,30 +476,11 @@ fn config<T: DeserializeOwned>(script: &str, name: &str) -> Result<T> {
 mod tests {
     use super::*;
 
-    const HASH: &str = "3c79bce5c8ab8ee69594ca407173b8b402bba5f732ea354b11407a3fbde7e538";
-
-    fn release(tag: &str, url: &str, digest: Option<&str>, pre: bool) -> Vec<u8> {
-        let digest = digest.map(|d| format!(r#","digest":"{d}""#)).unwrap_or_default();
-        format!(
-            r#"{{"tag_name":"{tag}","prerelease":{pre},"assets":[
-              {{"name":"winutil.ps1","size":1335256,"browser_download_url":"{url}"{digest}}}]}}"#
-        )
-        .into_bytes()
-    }
-
     #[test]
-    fn takes_only_a_release_it_can_check() {
-        let url = format!("{DOWNLOAD_PREFIX}26.12.13/winutil.ps1");
-        let digest = format!("sha256:{HASH}");
-        let r = pick_release(&release("26.12.13", &url, Some(&digest), false)).unwrap();
-        assert_eq!((r.version.as_str(), r.size, r.sha256.to_hex().as_str()), ("26.12.13", 1335256, HASH));
-
-        assert!(pick_release(&release("26.12.13", &url, None, false)).is_err());
-        assert!(pick_release(&release("26.12.13", &url, Some("md5:abc"), false)).is_err());
-        assert!(pick_release(&release("26.12.13", &url, Some(&digest), true)).is_err());
-        assert!(pick_release(&release("26.12.13", "https://example.com/winutil.ps1", Some(&digest), false)).is_err());
-        assert!(pick_release(&release("../x", &url, Some(&digest), false)).is_err());
-        assert!(pick_release(b"<html>").is_err());
+    fn the_checked_release_is_on_winutils_own_page() {
+        let r = checked();
+        assert_eq!((r.version.as_str(), r.size, r.sha256.to_hex().as_str()), (CHECKED_VERSION, CHECKED_SIZE, CHECKED_SHA256));
+        assert_eq!(r.url, "https://github.com/ChrisTitusTech/winutil/releases/download/26.12.13/winutil.ps1");
     }
 
     /// A small script with the same shape as the real one.
@@ -627,11 +580,15 @@ mod tests {
             let sha256 = Sha256::from_hex(&hash(text.as_bytes())).unwrap();
             accept(&Release { version: version.into(), url: String::new(), size: 1, sha256 }, &part, &dir)
         };
+        let want = Sha256::from_hex(&hash(script().as_bytes())).unwrap();
+        let saved = |dir: &Path| saved_as(dir, &want);
         assert!(saved(&dir).is_none());
         put(&script(), "1").unwrap();
         assert_eq!(saved(&dir).unwrap().version, "1");
+        // Whole and readable, but not the checked release.
+        assert!(super::saved(&dir).is_none());
 
-        // A release Banada can't read leaves the older one in place.
+        // A release Banada can't read leaves the other in place.
         assert!(put("Write-Host hi", "2").is_err());
         assert_eq!(saved(&dir).unwrap().version, "1");
 
@@ -645,9 +602,9 @@ mod tests {
     /// (`cargo test -p banada-core winutil -- --ignored`).
     #[test]
     #[ignore]
-    fn the_newest_release_can_be_read() {
+    fn the_checked_release_can_be_read() {
         let dir = std::env::temp_dir().join(format!("banada-winutil-live-{}", std::process::id()));
-        let release = latest().unwrap();
+        let release = checked();
         let s = download(&release, &dir, &AtomicBool::new(false), &mut |_| {}).unwrap();
         let l = &s.lists;
         println!(

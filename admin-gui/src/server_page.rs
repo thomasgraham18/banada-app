@@ -149,14 +149,14 @@ pub fn draw_cards(app: &mut App, ui: &mut egui::Ui) {
         kit::card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    ui.label(RichText::new("Waiting to be published").font(bold(16.0)).color(TEXT));
+                    ui.label(RichText::new("Waiting to be published").font(bold(16.0)).color(kit::pal::text()));
                     let line = if changes.is_empty() {
                         "Nothing new: everything is published.".to_owned()
                     } else {
                         let total: u64 = changes.iter().map(|c| c.bytes).sum();
                         format!("{} · {} in total", plural(changes.len(), "pack"), human_size(total))
                     };
-                    ui.label(RichText::new(line).color(MUTED));
+                    ui.label(RichText::new(line).color(kit::pal::muted()));
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     // Also offered with no changes: it writes a missing pack list.
@@ -173,12 +173,12 @@ pub fn draw_cards(app: &mut App, ui: &mut egui::Ui) {
             for c in &changes {
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(&c.name).font(bold(14.0)).color(TEXT));
+                    ui.label(RichText::new(&c.name).font(bold(14.0)).color(kit::pal::text()));
                     ui.label(RichText::new(&c.what).color(ACCENT));
-                    ui.label(RichText::new(human_size(c.bytes)).color(MUTED));
+                    ui.label(RichText::new(human_size(c.bytes)).color(kit::pal::muted()));
                 });
                 if let Some(problem) = &c.problem {
-                    ui.label(RichText::new(format!("Can't publish yet: {problem}")).color(RED));
+                    ui.label(RichText::new(format!("Can't publish yet: {problem}")).color(kit::pal::error()));
                 }
             }
             if !changes.is_empty() {
@@ -189,7 +189,7 @@ pub fn draw_cards(app: &mut App, ui: &mut egui::Ui) {
                     egui::TextEdit::multiline(&mut app.publish_notes)
                         .desired_rows(2)
                         .desired_width(f32::INFINITY)
-                        .hint_text(RichText::new("e.g. Added Create, fixed the crash at spawn").color(MUTED))
+                        .hint_text(RichText::new("e.g. Added Create, fixed the crash at spawn").color(kit::pal::muted()))
                         .margin(egui::Margin::symmetric(14, 11)),
                 );
             }
@@ -200,7 +200,7 @@ pub fn draw_cards(app: &mut App, ui: &mut egui::Ui) {
                         "Left out because they have no files yet: {}.",
                         empty.join(", ")
                     ))
-                    .color(AMBER),
+                    .color(kit::pal::amber()),
                 );
             }
             if drafts > 0 {
@@ -210,7 +210,7 @@ pub fn draw_cards(app: &mut App, ui: &mut egui::Ui) {
                         "{} not included: open one and press Publish when it's ready.",
                         plural(drafts, "draft")
                     ))
-                    .color(MUTED),
+                    .color(kit::pal::muted()),
                 );
             }
         });
@@ -219,10 +219,10 @@ pub fn draw_cards(app: &mut App, ui: &mut egui::Ui) {
 
     if let Some(site) = app.site.as_mut() {
         kit::card(ui, |ui| {
-            let title = ui.label(RichText::new("Message to friends").font(bold(16.0)).color(TEXT));
+            let title = ui.label(RichText::new("Message to friends").font(bold(16.0)).color(kit::pal::text()));
             ui.label(
                 RichText::new("Shown on everyone's Home, e.g. \"Server restarts Friday 8pm\". Leave empty for none.")
-                    .color(MUTED),
+                    .color(kit::pal::muted()),
             );
             ui.add_space(8.0);
             let mut message = site.form.message.clone().unwrap_or_default();
@@ -256,27 +256,27 @@ pub fn draw_cards(app: &mut App, ui: &mut egui::Ui) {
                 } else {
                     "Friends have this."
                 };
-                ui.label(RichText::new(note).color(MUTED));
+                ui.label(RichText::new(note).color(kit::pal::muted()));
             });
         });
         ui.add_space(16.0);
     }
 
     kit::card(ui, |ui| {
-        ui.label(RichText::new("Your server").font(bold(16.0)).color(TEXT));
+        ui.label(RichText::new("Your server").font(bold(16.0)).color(kit::pal::text()));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             let (color, words) = if app.server.is_some() {
-                (GREEN, format!("Serving on this PC, port {}", app.config.serve_port))
+                (kit::pal::mint(), format!("Serving on this PC, port {}", app.config.serve_port))
             } else if app.server_elsewhere {
-                (GREEN, format!("Served by the background server, port {}", app.config.serve_port))
+                (kit::pal::mint(), format!("Served by the background server, port {}", app.config.serve_port))
             } else if let Some(e) = &app.server_error {
-                (RED, e.clone())
+                (kit::pal::error(), e.clone())
             } else {
-                (MUTED, "Not serving".to_owned())
+                (kit::pal::muted(), "Not serving".to_owned())
             };
             kit::dot(ui, color, 8.0);
-            ui.label(RichText::new(words).color(TEXT));
+            ui.label(RichText::new(words).color(kit::pal::text()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 // Nothing to start or stop here when the background server does it.
                 if app.server.is_some() || !app.server_elsewhere {
@@ -290,10 +290,10 @@ pub fn draw_cards(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             kit::dot(ui, tunnel_color, 8.0);
-            ui.label(RichText::new(format!("{}: {tunnel_words}", app.config.base_url)).color(TEXT));
+            ui.label(RichText::new(format!("{}: {tunnel_words}", app.config.base_url)).color(kit::pal::text()));
         });
         if !tunnel_help.is_empty() {
-            ui.label(RichText::new(tunnel_help).color(MUTED));
+            ui.label(RichText::new(tunnel_help).color(kit::pal::muted()));
         }
         ui.add_space(12.0);
         if let Some(dir) = crate::log::dir() {

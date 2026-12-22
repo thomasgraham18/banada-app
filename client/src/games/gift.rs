@@ -6,7 +6,7 @@
 use banada_core::buddy::{Gift, Purse};
 use banada_ui::Item;
 
-use super::save::IglooSave;
+use super::{market, save::IglooSave};
 
 /// Gift ids remembered as put in.
 const REMEMBERED: usize = 200;
@@ -60,12 +60,14 @@ pub fn apply(save: &mut IglooSave, gift: &Gift) -> Option<String> {
     for thing in gift.give.iter().filter_map(|w| item(w)) {
         if !save.owned.contains(&thing) {
             save.owned.push(thing);
+            market::note_got(save, thing, &crate::services::local_date());
             given.push(thing.label().to_lowercase());
         }
     }
     for thing in gift.take.iter().filter_map(|w| item(w)) {
         save.owned.retain(|i| *i != thing);
         save.out.retain(|i| *i != thing);
+        save.got_on.retain(|(i, _)| *i != thing);
         if thing == Item::FloeColours {
             save.floe = None;
         }
@@ -81,6 +83,7 @@ pub fn apply(save: &mut IglooSave, gift: &Gift) -> Option<String> {
         save.owned = exact.owned.iter().filter_map(|w| item(w)).collect();
         let owned = &save.owned;
         save.out.retain(|i| owned.contains(i));
+        save.got_on.retain(|(i, _)| owned.contains(i));
         if !save.owned.contains(&Item::FloeColours) {
             save.floe = None;
         }
@@ -103,6 +106,26 @@ mod tests {
         assert_eq!((save.shells, save.salmon, save.jar), (5, 2, 40));
         assert_eq!(save.owned, [Item::Sled]);
         assert!(save.out.is_empty() && save.floe.is_none());
+    }
+
+    /// The site and Banada Admin keep a thing by its word, so a newer app's
+    /// things pass through them; an app that doesn't know one leaves it out.
+    #[test]
+    fn every_thing_travels_and_unknown_ones_are_left_out() {
+        let owned: Vec<String> = Item::ALL.iter().filter_map(|i| word(*i)).collect();
+        let mut newer = owned.clone();
+        newer.push("jetpack".into());
+        let purse_of = |owned: &[String]| Purse { owned: owned.to_vec(), ..Purse::default() };
+        assert_eq!(purse_of(&newer).tidy().owned, newer);
+        let gift = Gift { id: "n1".into(), give: newer.clone(), ..Gift::default() }.cleaned().unwrap();
+        let mut save = IglooSave::default();
+        apply(&mut save, &gift);
+        assert_eq!(save.owned.len(), Item::ALL.len());
+        assert_eq!(save.got_on.len(), 6, "the monthly things");
+        let edit = banada_core::buddy::Edit { purse: Some(purse_of(&["jetpack".into(), "paper_star".into()])), ..Default::default() };
+        apply(&mut save, &Gift { id: "n2".into(), edit: Some(edit), ..Gift::default() });
+        assert_eq!((save.owned.clone(), save.got_on.len()), (vec![Item::PaperStar], 1));
+        assert_eq!(purse(&save).owned, ["paper_star"]);
     }
 
     #[test]

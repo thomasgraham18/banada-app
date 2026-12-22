@@ -7,7 +7,6 @@ use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Vec2};
 
 use crate::{
     sprite::{self, hex, Pose},
-    tokens::*,
 };
 
 /// Room for the glow, in points.
@@ -20,14 +19,14 @@ const VIEW: [f32; 4] = [0.0, 0.0, 240.0, 240.0];
 
 fn pair(colours: Colours) -> (Color32, Color32) {
     match colours {
-        Colours::CyanViolet => (CYAN, VIOLET),
-        Colours::CyanMint => (CYAN, MINT),
-        Colours::MintAmber => (MINT, AMBER),
-        Colours::MintCyan => (MINT, CYAN),
-        Colours::AmberCoral => (AMBER, CORAL),
-        Colours::AmberWhite => (AMBER, WARM_WHITE),
-        Colours::VioletMint => (VIOLET, MINT),
-        Colours::VioletCoral => (VIOLET, CORAL),
+        Colours::CyanViolet => (crate::pal::cyan(), crate::pal::violet()),
+        Colours::CyanMint => (crate::pal::cyan(), crate::pal::mint()),
+        Colours::MintAmber => (crate::pal::mint(), crate::pal::amber()),
+        Colours::MintCyan => (crate::pal::mint(), crate::pal::cyan()),
+        Colours::AmberCoral => (crate::pal::amber(), crate::pal::coral()),
+        Colours::AmberWhite => (crate::pal::amber(), crate::pal::warm_white()),
+        Colours::VioletMint => (crate::pal::violet(), crate::pal::mint()),
+        Colours::VioletCoral => (crate::pal::violet(), crate::pal::coral()),
     }
 }
 
