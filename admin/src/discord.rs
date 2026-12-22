@@ -428,7 +428,7 @@ pub fn alert_for(post: Post, body: &[u8], friend: Option<&str>) -> Option<Alert>
                 friend: friend.unwrap_or("").to_owned(),
             })
         }
-        Post::Buddies | Post::Visit => None,
+        Post::Buddies | Post::Visit | Post::Hands => None,
         // Only the "please help" itself (never "still here" or the end), and
         // never anything from the body: it holds the session's password.
         Post::Help => (v["do"].as_str() == Some("ask")).then(|| Alert {

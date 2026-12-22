@@ -1437,6 +1437,117 @@ fn a_visit_is_for_friends_and_rings_the_doorbell() {
     server.stop();
 }
 
+#[test]
+fn a_whole_run_of_the_hands_of_the_day() {
+    use banada_admin::{access::Access, usage};
+    use banada_core::{
+        blackjack::Table,
+        buddy::{Buddy, Card, CardPost},
+        hands::{parse_answer, Answer, Ask, Play, Word},
+        identity::ClientId,
+    };
+    let dir = Dir::new("hands");
+    publish_site(&dir, "http://localhost");
+    let folder = usage::dir_for_site(&dir.site());
+    let (sam, stranger) = ("a".repeat(32), "b".repeat(32));
+    let mut access = Access { on: false, ..Access::default() };
+    access.set_approved(&sam, true).unwrap();
+    access.save(&folder).unwrap();
+    let start = || serve_inbox(&dir, |_| {});
+    let mut server = start();
+    let site = |server: &ServerHandle, id: &str| {
+        let id = ClientId { install_id: id.into(), usage: true, version: "0.31.0".into() };
+        Server::new(&format!("http://{}", server.local_addr())).unwrap().identified(&id).unwrap()
+    };
+    // The answer and its raw text.
+    let ask = |server: &ServerHandle, ask: &Ask| -> (Answer, String) {
+        let (status, body) = site(server, &sam).post_answer("/hands", &serde_json::to_value(ask).unwrap()).unwrap();
+        assert_eq!(status, 200);
+        (parse_answer(&body).unwrap(), String::from_utf8(body).unwrap())
+    };
+
+    // Friends only, small bodies only, and nothing but a post.
+    assert_eq!(site(&server, &stranger).post_status("/hands", &serde_json::json!({})).unwrap(), 403);
+    assert_eq!(request(server.local_addr(), "GET", "/hands", "").status, 404);
+    assert_eq!(site(&server, &sam).post_status("/hands", &serde_json::json!({ "x": "y".repeat(300) })).unwrap(), 413);
+    assert_eq!(site(&server, &sam).post_status("/hands", &serde_json::json!({ "play": "peek" })).unwrap(), 400);
+    // A friend without a buddy to show is told so.
+    assert_eq!(ask(&server, &Ask::default()).0.word, Word::NoCard);
+    let card = Card { name: "Pixel".into(), buddy: Buddy::of(&sam), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
+    let post = serde_json::to_value(CardPost { card: Some(card), ..CardPost::default() }).unwrap();
+    site(&server, &sam).post_answer("/buddies", &post).unwrap();
+
+    let (mut answer, _) = ask(&server, &Ask::default());
+    assert_eq!((answer.word, answer.chips, answer.step), (Word::Ok, 1000, 0));
+    let book = || fs::read_to_string(folder.join("hands-of-the-day.json")).unwrap();
+    let kept: serde_json::Value = serde_json::from_str(&book()).unwrap();
+    let shoes: Vec<(u64, u64)> = kept["today"]["shoes"].as_array().unwrap().iter().map(|s| (s["player"].as_u64().unwrap(), s["walrus"].as_u64().unwrap())).collect();
+    assert_eq!(shoes.len(), 10);
+    let mut restarted = false;
+    while !answer.finished {
+        let play = [Play::Decline, Play::Stand, Play::Deal(10)].into_iter().find(|p| answer.can(*p)).unwrap();
+        let next = Ask { day: answer.day, step: answer.step, play: Some(play), got: false };
+        let (now, text) = ask(&server, &next);
+        assert_eq!(now.step, answer.step + 1);
+        // No seed, ever; no hidden card while the round goes on; no board yet.
+        for (player, walrus) in &shoes {
+            assert!(!text.contains(&player.to_string()) && !text.contains(&walrus.to_string()));
+        }
+        let round = now.round.as_ref().unwrap();
+        if !round.over() {
+            let raw: serde_json::Value = serde_json::from_str(&text).unwrap();
+            let mut walrus = Table::shuffled(shoes[now.hand as usize - 1].1);
+            assert_eq!(raw["round"]["dealer"], serde_json::json!([walrus.draw().0]));
+            assert_eq!(raw["past"].as_array().map_or(0, Vec::len), now.hand as usize - 1);
+        }
+        assert_eq!(now.board.is_empty(), !now.finished);
+        // The same again changes nothing.
+        assert_eq!(ask(&server, &next).0.step, now.step);
+        // Stopped in the middle of a hand, the site carries on there.
+        if !restarted && !round.over() {
+            server.stop();
+            server = start();
+            site(&server, &sam).post_answer("/buddies", &post).unwrap();
+            assert_eq!(ask(&server, &Ask::default()).0, ask(&server, &Ask::default()).0);
+            assert_eq!(ask(&server, &Ask::default()).0.round, now.round);
+            restarted = true;
+        }
+        answer = now;
+    }
+    assert_eq!((answer.hand, answer.past.len(), answer.board.len(), answer.reward), (10, 10, 1, true));
+    assert_eq!(answer.board[0].chips, answer.chips);
+    assert!(!ask(&server, &Ask { day: answer.day, step: answer.step, play: None, got: true }).0.reward);
+    server.stop();
+
+    // A damaged book is set aside, and the day starts over.
+    fs::write(folder.join("hands-of-the-day.json"), b"{nonsense").unwrap();
+    let server = start();
+    site(&server, &sam).post_answer("/buddies", &post).unwrap();
+    assert_eq!(ask(&server, &Ask::default()).0.step, 0);
+    assert!(folder.join("hands-of-the-day.damaged.json").exists());
+    server.stop();
+}
+
+#[test]
+fn one_address_has_only_so_many_hands_posts_an_hour() {
+    use banada_admin::{access::Access, usage};
+    use banada_core::identity::ClientId;
+    let dir = Dir::new("hands-limit");
+    publish_site(&dir, "http://localhost");
+    let folder = usage::dir_for_site(&dir.site());
+    let sam = "a".repeat(32);
+    let mut access = Access { on: false, ..Access::default() };
+    access.set_approved(&sam, true).unwrap();
+    access.save(&folder).unwrap();
+    let server = serve_inbox(&dir, |_| {});
+    let id = ClientId { install_id: sam, usage: true, version: "0.31.0".into() };
+    let site = Server::new(&format!("http://{}", server.local_addr())).unwrap().identified(&id).unwrap();
+    let post = || site.post_status("/hands", &serde_json::json!({})).unwrap();
+    assert!((0..400).all(|_| post() == 200));
+    assert_eq!(post(), 429);
+    server.stop();
+}
+
 // ----------------------------------------------------- Stalled clients ---
 
 /// A server with an inbox, with its limits set by `f`.
