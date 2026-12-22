@@ -148,6 +148,8 @@ pub struct ServerOptions {
     pub uploads: uploads::Limits,
     /// Discord's API (tests bring their own).
     pub discord_api: String,
+    /// Mojang's API, for Minecraft names (tests bring their own).
+    pub mojang_api: String,
 }
 
 impl ServerOptions {
@@ -163,6 +165,7 @@ impl ServerOptions {
             inbox: None,
             uploads: uploads::Limits::default(),
             discord_api: crate::discord_login::API.to_owned(),
+            mojang_api: crate::mojang::API.to_owned(),
         }
     }
 
@@ -192,6 +195,15 @@ const HELP_PER_IP_PER_HOUR: u32 = 600;
 /// `/help/history`: an app asks at most every few minutes.
 const HISTORY_PER_HOUR: u32 = 1500;
 const HISTORY_PER_IP_PER_HOUR: u32 = 120;
+
+/// `/account/minecraft`: saving a name is rare.
+const NAMES_PER_HOUR: u32 = 120;
+const NAMES_PER_IP_PER_HOUR: u32 = 20;
+/// Questions to Mojang per friend per hour.
+const LOOKUPS_PER_HOUR: usize = 10;
+const MAX_NAME_BYTES: usize = 256;
+/// How often the list for the Minecraft server is brought up to date.
+const FRIENDS_EVERY: Duration = Duration::from_secs(3);
 
 /// Pieces of friends' files taken at the same time, in all and per friend. A
 /// slow upload holds a thread (and a piece in memory), and packs must still
@@ -330,6 +342,11 @@ struct Shared {
     /// And for `/auth/...`.
     auth_posts: Mutex<Posts>,
     discord_api: String,
+    mojang_api: String,
+    /// And for `/account/minecraft`.
+    name_posts: Mutex<Posts>,
+    /// When each account's recent Mojang questions were asked.
+    lookups: Mutex<HashMap<String, Vec<Instant>>>,
     /// When the bot was last asked about each waiting account.
     asked_bot: Mutex<HashMap<String, Instant>>,
     /// Doorbells held right now (`MAX_WAITING`).
@@ -469,6 +486,9 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         visit_posts: Mutex::default(),
         auth_posts: Mutex::default(),
         discord_api: opts.discord_api,
+        mojang_api: opts.mojang_api,
+        name_posts: Mutex::default(),
+        lookups: Mutex::default(),
         asked_bot: Mutex::default(),
         waiting: AtomicUsize::new(0),
     });
@@ -479,6 +499,10 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         // Without it approvals only stop wearing off, so a failure to start
         // it isn't one to start the server.
         drop(thread::Builder::new().name("site-recheck".into()).spawn(move || recheck(&shared, every)));
+    }
+    if shared.inbox.is_some() {
+        let shared = shared.clone();
+        drop(thread::Builder::new().name("site-mc-friends".into()).spawn(move || keep_friends_listed(&shared)));
     }
     let dispatcher = {
         let http = http.clone();
@@ -493,6 +517,21 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         shared,
         running: Some(Running { http, dispatcher }),
     })
+}
+
+/// Whatever changed an approval (a sign-in, the role check, Banada Admin),
+/// the Minecraft server's list follows.
+fn keep_friends_listed(shared: &Shared) {
+    let Some(workspace) = shared.inbox.as_ref().and_then(|dir| dir.parent()) else { return };
+    let mut next = Instant::now();
+    while !shared.stopping.load(Ordering::SeqCst) {
+        if Instant::now() >= next {
+            next = Instant::now() + FRIENDS_EVERY;
+            // Banada Admin shows what is wrong; here it is tried again.
+            let _ = crate::mc_friends::export(workspace);
+        }
+        thread::sleep(Duration::from_millis(200));
+    }
 }
 
 /// Counts one response in flight; uncounts it when dropped (even on panic).
@@ -1349,9 +1388,99 @@ fn answer_auth(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     if accounts::Accounts::read(dir).ok().and_then(|all| all.accounts.get(&profile.id).map(|a| a.approved)) == Some(true) {
         move_buddy_in(dir, lineup, &client.id, &profile.id);
     }
-    let me = accounts::Accounts::read(dir).ok().and_then(|all| all.me(&profile.id, lineup.keep_of(&profile.id)));
+    let me = accounts::Accounts::read(dir).ok().and_then(|all| {
+        let mut me = all.me(&profile.id, lineup.keep_of(&profile.id))?;
+        crate::mc_friends::fill(dir.parent().unwrap_or(dir), &all, &profile.id, &mut me);
+        Some(me)
+    });
     let Some(me) = me else { return reply(request, 503, "try again later\n") };
     let answer = serde_json::to_string(&banada_core::account::SignedIn { token, me }).unwrap_or_default();
+    let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
+    let bytes = send(request, 200, false, &headers, Body::Text(&answer), shared);
+    (200, bytes)
+}
+
+/// `POST /account/minecraft`, `{"name": "Steve"}` or `{"name": null}`: a
+/// signed-in friend links their Minecraft account. Returns (status, body bytes).
+fn answer_minecraft(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
+    use crate::mojang::{self, LookupError};
+    let reply = |request: tiny_http::Request, status: u16, text: &str| {
+        let bytes = send(request, status, false, &error_headers(), Body::Text(text), shared);
+        (status, bytes)
+    };
+    let Some(dir) = &shared.inbox else { return reply(request, 404, "not found\n") };
+    let workspace = dir.parent().unwrap_or(dir);
+    let len = match request.body_length() {
+        Some(n) if n <= MAX_NAME_BYTES => n,
+        _ => return reply(request, 413, "too large\n"),
+    };
+    // Only a session says who they are: an approved PC alone never counts.
+    if bearer(&request).is_none() {
+        return reply(request, 401, "sign in first\n");
+    }
+    let account = match friend(shared, &request) {
+        Ok(accounts::Friend { account: Some(account), .. }) => account,
+        Ok(_) => return reply(request, 401, "sign in first\n"),
+        Err((status, text)) => return reply(request, status, text),
+    };
+    // Counted only now, so strangers can't use up the friends' hour.
+    let now = now_secs();
+    let ip = origin(&request).ip.unwrap_or_default();
+    if !within_limits(&shared.name_posts, NAMES_PER_HOUR, NAMES_PER_IP_PER_HOUR, ip, now) {
+        return reply(request, 429, "too many, try again later\n");
+    }
+    let settings = crate::mc_friends::McSettings::load(workspace);
+    if !settings.on || settings.server.is_none() {
+        return reply(request, 404, "not found\n");
+    }
+    let Some(body) = read_body(&mut request, len, BODY_WITHIN) else { return give_up(request, shared) };
+    let name = match serde_json::from_slice::<serde_json::Value>(&body) {
+        Ok(v) if v["name"].is_null() && v.get("name").is_some() => None,
+        Ok(v) => match v["name"].as_str().map(str::trim).filter(|n| mccp_core::mcplayers::valid_name(n)) {
+            Some(name) => Some(name.to_owned()),
+            None => return reply(request, 400, "not a minecraft name\n"),
+        },
+        Err(_) => return reply(request, 400, "bad request\n"),
+    };
+    let spelled = match name {
+        None => match accounts::clear_minecraft(dir, &account) {
+            Ok(()) => None,
+            Err(_) => return reply(request, 503, "try again later\n"),
+        },
+        Some(name) => {
+            let allowed = {
+                let mut lookups = lock(&shared.lookups);
+                let theirs = lookups.entry(account.clone()).or_default();
+                theirs.retain(|at| at.elapsed() < Duration::from_secs(3600));
+                let allowed = theirs.len() < LOOKUPS_PER_HOUR;
+                if allowed {
+                    theirs.push(Instant::now());
+                }
+                allowed
+            };
+            if !allowed {
+                return reply(request, 429, "too many, try again later\n");
+            }
+            let player = match mojang::player(&shared.mojang_api, &name) {
+                Ok(player) => player,
+                Err(LookupError::Nobody) => return reply(request, 422, "no such account\n"),
+                Err(LookupError::Trouble) => return reply(request, 502, "mojang doesn't answer\n"),
+            };
+            match accounts::set_minecraft(dir, &account, &player.uuid, &player.name, now) {
+                Ok(Ok(new)) => {
+                    if new {
+                        crate::discord::alert_minecraft(dir, &account, &player.name);
+                    }
+                    Some(player.name)
+                }
+                Ok(Err(accounts::NotLinked::Taken)) => return reply(request, 409, "somebody else's\n"),
+                Ok(Err(accounts::NotLinked::TooOften)) => return reply(request, 429, "changed too often\n"),
+                Err(_) => return reply(request, 503, "try again later\n"),
+            }
+        }
+    };
+    let _ = crate::mc_friends::export(workspace);
+    let answer = serde_json::json!({ "name": spelled }).to_string();
     let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
     let bytes = send(request, 200, false, &headers, Body::Text(&answer), shared);
     (200, bytes)
@@ -1534,6 +1663,7 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Method::Post if shared.inbox.is_some() && request.url().starts_with("/upload/") => return answer_upload(request, shared),
         Method::Post if shared.inbox.is_some() && request.url().starts_with("/auth/") => return answer_auth(request, shared),
         Method::Post if shared.inbox.is_some() && request.url() == "/help/history" => return answer_history(request, shared),
+        Method::Post if shared.inbox.is_some() && request.url() == "/account/minecraft" => return answer_minecraft(request, shared),
         Method::Post if shared.inbox.is_some() => return answer_post(request, shared),
         _ => {
             let mut headers = error_headers();

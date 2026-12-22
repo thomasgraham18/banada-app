@@ -88,7 +88,7 @@ impl Wheel {
             let angle = away * ANGLE;
             let middle = (1.0 - away.abs()).clamp(0.0, 1.0);
             let alpha = 1.0 - 0.8 * (away.abs() / reach).min(1.0);
-            let color = MUTED.lerp_to_gamma(WARM_WHITE, middle).gamma_multiply(alpha);
+            let color = crate::pal::muted().lerp_to_gamma(crate::pal::warm_white(), middle).gamma_multiply(alpha);
             let galley = painter.layout_no_wrap(self.name(i).to_owned(), text_medium(21.0), Color32::PLACEHOLDER);
             // Scaled as a picture: laying the text out in every size on the
             // way would fill the font texture.

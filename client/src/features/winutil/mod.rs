@@ -1,7 +1,7 @@
 //! The WinUtil feature: Chris Titus Tech's Windows Utility, shown in
-//! Banada's own look. The lists come straight from the project's newest
-//! GitHub release (`banada_core::winutil`), so what Chris changes shows up
-//! here without a Banada update.
+//! Banada's own look. The lists come straight from one GitHub release of the
+//! project, the one checked for this Banada (`banada_core::winutil`); a newer
+//! one comes with a Banada update.
 //!
 //! Everyone sees the tab (the owner's choice, 2026-12-21), friends who don't
 //! know Windows well included, so risky tweaks must stay clearly marked.
@@ -39,8 +39,8 @@ use plan::Plan;
 const ID: &str = "winutil";
 /// How many runs' logs stay on disk.
 const KEEP_RUNS: usize = 10;
-/// How often an open page asks GitHub again (its API allows 60 questions
-/// an hour from one address).
+/// How often an open page reads again which preferences are on (and tries a
+/// failed download again).
 const RECHECK: Duration = Duration::from_secs(60 * 60);
 
 /// The parts of the page.
@@ -81,7 +81,7 @@ impl Picks {
         *self = Picks::default();
     }
 
-    /// Drop what a newer release no longer has.
+    /// Drop what the release no longer has.
     fn keep_known(&mut self, known: &BTreeSet<&str>) {
         self.ticked.retain(|k| known.contains(k.as_str()));
         self.toggles.retain(|k, _| known.contains(k.as_str()));
@@ -89,8 +89,8 @@ impl Picks {
     }
 }
 
-/// A finished look at GitHub: what to show, and what went wrong if the
-/// newest couldn't be had.
+/// A finished load: what to show, and what went wrong if WinUtil couldn't be
+/// had.
 struct Loaded {
     saved: Option<Saved>,
     /// Which preferences are on right now.
@@ -178,7 +178,7 @@ impl WinUtil {
             .chain(l.built_in.iter().map(|b| b.key.as_str()))
             .collect();
         self.picks.keep_known(&known);
-        // A plan made from an older release may name things that are gone.
+        // A plan made from another release may name things that are gone.
         if self.saved.as_ref().is_some_and(|old| old.sha256 != saved.sha256) {
             self.plan = None;
         }
@@ -303,20 +303,17 @@ fn pick_preset(picks: &mut Picks, lists: &winutil::Lists, keys: &[String]) {
     picks.ticked.extend(keys.iter().filter(|k| built_in(k) || tweak(k)).cloned());
 }
 
-/// Get the newest release if it isn't the saved one. Without a connection
-/// the saved copy (checked again on reading) still does.
+/// The saved copy (checked again on reading), else the checked release from
+/// GitHub.
 fn look() -> Loaded {
     let result = crate::services::dirs::data_dir().map(|data| {
         let dir = data.join("winutil");
-        let have = winutil::saved(&dir);
-        let newest = winutil::latest().and_then(|release| match &have {
-            Some(s) if s.sha256 == release.sha256 => Ok(None),
-            _ => winutil::download(&release, &dir, &AtomicBool::new(false), &mut |_| {}).map(Some),
-        });
-        match newest {
-            Ok(Some(fresh)) => (Some(fresh), None),
-            Ok(None) => (have, None),
-            Err(e) => (have, Some(e)),
+        match winutil::saved(&dir) {
+            Some(have) => (Some(have), None),
+            None => match winutil::download(&winutil::checked(), &dir, &AtomicBool::new(false), &mut |_| {}) {
+                Ok(fresh) => (Some(fresh), None),
+                Err(e) => (None, Some(e)),
+            },
         }
     });
     let (saved, problem) = result.unwrap_or_else(|e| (None, Some(e)));
@@ -394,7 +391,7 @@ impl Feature for WinUtil {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
-        // Only an open page asks GitHub.
+        // Only an open page fetches anything.
         if self.looked.is_none_or(|t| t.elapsed() >= RECHECK) {
             self.load(cx.egui);
         }

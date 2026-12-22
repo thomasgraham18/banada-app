@@ -6,17 +6,19 @@
 //! Who opted in has more: a line under the buddy about the pack they just
 //! installed or updated, and their PC in the card that opens on a click
 //! (`friend_card`). "You" shows exactly what friends get. A friend's card also
-//! sends the player's buddy over.
+//! sends the player's buddy over, with a treat if wanted.
 
 use banada_core::{
     buddy::{growth, Card, Doing, Feat, Friend, Stage, DAY_POINTS},
     pc_card::{PackNews, PcCard},
     song::Song,
+    visit::Treat,
 };
 use banada_ui::{self as kit, buddy::{self as art, Dressed}, space, sprite::Pose, text_strong};
 use eframe::egui::{self, pos2, vec2, Align, Align2, Layout, Rect, RichText, Sense, Stroke};
 
 use crate::{
+    games::visits,
     services::{
         friends::{self, Sent},
         settings::Settings,
@@ -121,6 +123,10 @@ pub struct Outing<'a> {
     /// Appear Offline: it stays home.
     pub hidden: bool,
     pub how: &'a dyn Fn(&str) -> Option<Sent>,
+    /// What there is to buy a treat with.
+    pub shells: u32,
+    /// Treats that can still go this week.
+    pub treats_left: usize,
 }
 
 /// The button's words, whether it can be pressed, and the line under it.
@@ -137,7 +143,22 @@ fn button(mine: &str, hidden: bool, how: Option<Sent>) -> (String, bool, Option<
         Some(Sent::No) => (send, false, Some("Not possible right now.")),
         Some(Sent::Unsupported) => (send, false, Some("The server can't do visits yet.")),
         Some(Sent::Failed) => (send, true, Some("The server didn't answer. Try again?")),
+        Some(Sent::NoTreat) => (send, true, Some("Their Banada can't take treats yet.")),
+        Some(Sent::Enough) => (send, true, Some("No more treats this week.")),
     }
+}
+
+/// The buttons that send the buddy over with a treat: the words, and whether
+/// there are shells and treats left for it. `None` when a visit can't go now,
+/// or their Banada can't take one.
+fn treat_buttons(mine: &Outing, takes: bool, can_send: bool) -> Option<[(Treat, String, bool); 2]> {
+    (takes && can_send).then(|| {
+        [Treat::Sardine, Treat::Salmon].map(|treat| {
+            let price = visits::price(treat);
+            let words = format!("With {} · {price}", treat.words());
+            (treat, words, mine.treats_left > 0 && mine.shells >= price)
+        })
+    })
 }
 
 /// The player as friends get them.
@@ -181,17 +202,19 @@ struct Place<'a> {
     /// Only while it is fresh.
     news: Option<&'a PackNews>,
     song: Option<&'a Song>,
+    /// Their Banada can take a treat.
+    treats: bool,
 }
 
 /// Nothing at all until there is someone besides the player. Returns the key
-/// of the friend the player sends their buddy to.
+/// of the friend the player sends their buddy to, and the treat to go with it.
 /// `short`: the window is low, so the village is drawn smaller.
 #[allow(clippy::too_many_arguments)]
-pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: bool, now: u64, outing: &Outing, short: bool) -> Option<String> {
+pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: bool, now: u64, outing: &Outing, short: bool) -> Option<(String, Option<Treat>)> {
     if others.is_empty() {
         return None;
     }
-    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, pc: y.pc.as_ref(), news: y.news.as_ref(), song: y.song.as_ref() });
+    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref() });
     let theirs = others.iter().map(|f| Place {
         key: &f.key,
         owner: owner(f),
@@ -201,6 +224,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
         pc: f.pc.as_ref(),
         news: f.news.as_ref().filter(|n| n.fresh(now)),
         song: f.song.as_ref().filter(|_| f.here),
+        treats: f.treats,
     });
     let places: Vec<Place> = me.into_iter().chain(theirs).collect();
     // Whose card is open.
@@ -253,7 +277,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
             let half = wide.min(rect.width()) / 2.0;
             let (from, to) = (rect.center().x - half, rect.center().x + half);
             let y = rect.top() + head + 1.0;
-            kit::paint::neon_line(ui.painter(), vec![pos2(from, y), pos2(to, y)], 3.0, kit::VIOLET);
+            kit::paint::neon_line(ui.painter(), vec![pos2(from, y), pos2(to, y)], 3.0, kit::pal::violet());
         }
         for (i, x) in row {
             let place = &places[i];
@@ -266,7 +290,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
     let shown = open.as_deref().and_then(|key| places.iter().find(|p| p.key == key));
     let keep = shown.is_some_and(|place| {
         let (keep, sent) = friend_card(ui.ctx(), place, mine.filter(|_| place.key.is_empty()), moves, outing);
-        send = sent.then(|| place.key.to_owned());
+        send = sent.map(|treat| (place.key.to_owned(), treat));
         keep
     });
     ui.data_mut(|d| match open.filter(|_| keep) {
@@ -278,6 +302,12 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
         }
     });
     send
+}
+
+/// Whose, where there is little room. A friend who goes by someone else's
+/// name comes as "Name (@username)": the username tells them apart.
+fn told_apart(owner: &str) -> String {
+    owner.rsplit_once(" (@").map_or_else(|| owner.to_owned(), |(_, user)| format!("@{}", user.trim_end_matches(')')))
 }
 
 /// One buddy outside, its ground `head` under the top of its place, its words
@@ -297,25 +327,25 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
     }
     let stand = super::standing(&dressed, foot, SIZE * size * dressed.relative_size());
     art::paint_stage(painter, &dressed, stand, SIZE * size, Pose { alpha, ..Pose::default() }, time);
-    let color = if place.here { kit::WARM_WHITE } else { kit::MUTED };
+    let color = if place.here { kit::pal::warm_white() } else { kit::pal::muted() };
     painter.text(foot + vec2(0.0, 13.0 + under), Align2::CENTER_CENTER, &place.card.name, text_strong(14.0), color);
-    let color = if place.here { kit::MINT } else { kit::MUTED };
-    let who: String = place.owner.chars().take(12).collect();
+    let color = if place.here { kit::pal::mint() } else { kit::pal::muted() };
+    let who: String = told_apart(place.owner).chars().take(12).collect();
     let galley = painter.layout_job(kit::spaced_job(&who.to_uppercase(), kit::mono(10.0), color, 0.14));
     painter.galley(pos2(foot.x - galley.size().x / 2.0, foot.y + 24.0 + under), galley, color);
     if let Some(doing) = place.status {
-        painter.text(foot + vec2(0.0, 46.0 + under), Align2::CENTER_CENTER, doing.label(), kit::text(12.0), kit::MUTED);
+        painter.text(foot + vec2(0.0, 46.0 + under), Align2::CENTER_CENTER, doing.label(), kit::text(12.0), kit::pal::muted());
     }
     let mut top = if place.status.is_some() { 56.0 } else { 38.0 };
     if let Some(song) = place.song {
         // One line: a long title is cut off, the card has it whole.
-        let mut job = egui::text::LayoutJob::simple(song.title.clone(), kit::text(11.0), kit::MINT, PLACE - NOTE - 8.0);
+        let mut job = egui::text::LayoutJob::simple(song.title.clone(), kit::text(11.0), kit::pal::mint(), PLACE - NOTE - 8.0);
         job.wrap.max_rows = 1;
         job.wrap.break_anywhere = true;
         let galley = painter.layout_job(job);
         let left = pos2(foot.x - (NOTE + galley.size().x) / 2.0, foot.y + top + under);
-        note(painter, left + vec2(3.0, galley.size().y / 2.0), kit::MINT);
-        painter.galley(left + vec2(NOTE, 0.0), galley, kit::MINT);
+        note(painter, left + vec2(3.0, galley.size().y / 2.0), kit::pal::mint());
+        painter.galley(left + vec2(NOTE, 0.0), galley, kit::pal::mint());
         top += SONG;
     }
     if let Some(news) = place.news {
@@ -348,24 +378,29 @@ fn note(painter: &egui::Painter, middle: egui::Pos2, color: egui::Color32) {
 
 /// A friend's card over the page: their buddy, their news and their PC, as
 /// far as they share them, and for a friend the button that sends the player's
-/// buddy over. `you`: it is the player's own. Returns whether it stays open,
-/// and whether that button was pressed.
-fn friend_card(ctx: &egui::Context, place: &Place, you: Option<&You>, moves: bool, outing: &Outing) -> (bool, bool) {
+/// buddy over, with or without a treat. `you`: it is the player's own. Returns
+/// whether it stays open, and what was pressed to send.
+fn friend_card(ctx: &egui::Context, place: &Place, you: Option<&You>, moves: bool, outing: &Outing) -> (bool, Option<Option<Treat>>) {
     let visit = (!place.key.is_empty()).then(|| button(outing.name, outing.hidden, (outing.how)(place.key)));
+    let treats = visit.as_ref().and_then(|v| treat_buttons(outing, place.treats, v.1));
     let screen = ctx.content_rect();
     let width = CARD_WIDTH.min(screen.width() - 80.0);
     let frame = egui::Frame::new().fill(kit::look().ground).stroke(Stroke::new(1.0, kit::look().line)).inner_margin(24);
     let modal = egui::Modal::new(egui::Id::unique("friend-card-window")).frame(frame).show(ctx, |ui| {
         ui.set_width(width);
         // A short window scrolls; the buttons stay in sight.
-        let below = if visit.is_some() { 200.0 } else { 170.0 };
+        let below = match () {
+            _ if treats.is_some() => 270.0,
+            _ if visit.is_some() => 200.0,
+            _ => 170.0,
+        };
         egui::ScrollArea::vertical().max_height((screen.height() - below).max(160.0)).show(ui, |ui| {
             ui.set_width(width);
             card_top(ui, place, moves);
             if let Some(song) = place.song {
                 ui.add_space(space::M);
                 let line = if you.is_some() { song.line("You") } else { song.line(place.owner) };
-                ui.label(RichText::new(line).font(kit::text_medium(15.0)).color(kit::MINT));
+                ui.label(RichText::new(line).font(kit::text_medium(15.0)).color(kit::pal::mint()));
             }
             if let Some(news) = place.news {
                 ui.add_space(space::M);
@@ -397,12 +432,23 @@ fn friend_card(ctx: &egui::Context, place: &Place, you: Option<&You>, moves: boo
             }
         });
         ui.add_space(space::M);
-        let (close, send) = ui
+        let (close, mut send) = ui
             .horizontal_wrapped(|ui| {
                 let send = visit.as_ref().is_some_and(|(label, can, _)| kit::small_button(ui, label, *can));
-                (kit::small_button(ui, "Close", true), send)
+                (kit::small_button(ui, "Close", true), send.then_some(None))
             })
             .inner;
+        if let Some(treats) = &treats {
+            ui.add_space(space::S);
+            muted(ui, &format!("Or send a treat along, paid in shells. {} left this week.", outing.treats_left));
+            ui.horizontal_wrapped(|ui| {
+                for (treat, label, can) in treats {
+                    if kit::small_button(ui, label, *can) {
+                        send = Some(Some(*treat));
+                    }
+                }
+            });
+        }
         if let Some(note) = visit.as_ref().and_then(|v| v.2) {
             muted(ui, note);
         }
@@ -413,7 +459,7 @@ fn friend_card(ctx: &egui::Context, place: &Place, you: Option<&You>, moves: boo
 }
 
 fn muted(ui: &mut egui::Ui, words: &str) {
-    ui.label(RichText::new(words).color(kit::MUTED));
+    ui.label(RichText::new(words).color(kit::pal::muted()));
 }
 
 /// The buddy with its name and whose it is.
@@ -427,8 +473,8 @@ fn card_top(ui: &mut egui::Ui, place: &Place, moves: bool) {
         ui.add_space(space::S);
         ui.vertical(|ui| {
             ui.add_space(space::XL);
-            ui.label(RichText::new(&place.card.name).font(text_strong(20.0)).color(kit::WARM_WHITE));
-            kit::mono_label(ui, place.owner, 11.0, if place.here { kit::MINT } else { kit::MUTED }, 0.14);
+            ui.label(RichText::new(&place.card.name).font(text_strong(20.0)).color(kit::pal::warm_white()));
+            kit::mono_label(ui, place.owner, 11.0, if place.here { kit::pal::mint() } else { kit::pal::muted() }, 0.14);
             let b = dressed.buddy;
             muted(ui, &format!("{} · {}", dressed.age_name(), b.species.label()));
         });
@@ -443,7 +489,7 @@ fn pc_facts(ui: &mut egui::Ui, pc: &PcCard) {
                 ui.set_min_width(92.0);
                 muted(ui, what);
             });
-            ui.add(egui::Label::new(RichText::new(value).color(kit::TEXT)).wrap());
+            ui.add(egui::Label::new(RichText::new(value).color(kit::pal::text())).wrap());
         });
     }
     ui.add_space(space::M);
@@ -452,7 +498,7 @@ fn pc_facts(ui: &mut egui::Ui, pc: &PcCard) {
         let (rect, _) = ui.allocate_exact_size(vec2(108.0, 50.0), Sense::hover());
         kit::paint::glow_text(ui.painter(), rect.left_center(), Align2::LEFT_CENTER, &score.to_string(), kit::mono_bold(44.0), kit::accent(), kit::accent());
         muted(ui, "of 1000");
-        kit::tag(ui, pc.tier(), kit::MINT);
+        kit::tag(ui, pc.tier(), kit::pal::mint());
     });
     kit::progress_bar(ui, score as f32 / 1000.0, ui.available_width());
     muted(ui, "Worked out from these parts. The graphics card counts most.");
@@ -469,13 +515,13 @@ fn pc_rows(pc: &PcCard) -> Vec<(&'static str, String)> {
 fn progress(ui: &mut egui::Ui, place: &Place, d: &Dressed) {
     ui.set_max_width(260.0);
     let b = d.buddy;
-    ui.label(RichText::new(&place.card.name).font(text_strong(15.0)).color(kit::WARM_WHITE));
-    ui.label(RichText::new(format!("{} · {}", b.species.label(), b.temper.label().to_lowercase())).color(kit::MUTED));
+    ui.label(RichText::new(&place.card.name).font(text_strong(15.0)).color(kit::pal::warm_white()));
+    ui.label(RichText::new(format!("{} · {}", b.species.label(), b.temper.label().to_lowercase())).color(kit::pal::muted()));
     for line in facts(place.card, d) {
-        ui.label(RichText::new(line).color(kit::TEXT));
+        ui.label(RichText::new(line).color(kit::pal::text()));
     }
     if place.owner != "You" {
-        let (words, color) = if place.here { ("Online right now", kit::MINT) } else { ("Not online right now", kit::MUTED) };
+        let (words, color) = if place.here { ("Online right now", kit::pal::mint()) } else { ("Not online right now", kit::pal::muted()) };
         ui.label(RichText::new(words).color(color));
     }
 }
@@ -508,7 +554,7 @@ pub fn board(mine: Dressed, best: u32, others: &[Friend]) -> Vec<(String, Dresse
     let mut rows: Vec<_> = others
         .iter()
         .filter(|f| f.card.best > 0)
-        .map(|f| (owner(f).to_owned(), Dressed::from_card(&f.card), f.card.best))
+        .map(|f| (told_apart(owner(f)), Dressed::from_card(&f.card), f.card.best))
         .collect();
     rows.sort_by_key(|r| std::cmp::Reverse(r.2));
     // Ahead of whoever has the same.
@@ -529,7 +575,14 @@ mod tests {
 
     fn friend(owner: &str, best: u32) -> Friend {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None, night: None };
-        Friend { key: owner.into(), owner: owner.into(), card, here: false, status: None, pc: None, news: None, song: None }
+        Friend { key: owner.into(), owner: owner.into(), card, here: false, treats: false, status: None, pc: None, news: None, song: None }
+    }
+
+    #[test]
+    fn a_shared_name_is_told_apart_under_the_buddy() {
+        assert_eq!(told_apart("Sam"), "Sam");
+        assert_eq!(told_apart("Sam (@mallory)"), "@mallory");
+        assert_eq!(told_apart("Sam (@sam) (@eve)"), "@eve");
     }
 
     #[test]

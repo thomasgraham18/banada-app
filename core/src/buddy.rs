@@ -438,6 +438,10 @@ pub struct CardPost {
     /// keeps them from one that can't, which would count them as arrived.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edits: bool,
+    /// This app takes treats and shows what comes back from a visit
+    /// (`visit::Back`). The site keeps both from one that can't.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub replies: bool,
     /// The newest buddy wipe (`Wipe::number`) this app has been through.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub wipe: u32,
@@ -639,6 +643,9 @@ pub struct Friend {
     /// friends see it.
     #[serde(default)]
     pub here: bool,
+    /// Their Banada can take a treat (`visit::Treat`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub treats: bool,
     /// Only for someone who is `here`.
     #[serde(default, deserialize_with = "known_doing", skip_serializing_if = "Option::is_none")]
     pub status: Option<Doing>,
@@ -772,9 +779,69 @@ impl Stage {
     }
 }
 
+/// A little moment between two stages, by growth points: the buddy picks up
+/// a habit and something to keep. Worked out from the points, never sent.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Moment {
+    Snowball,
+    Stargazer,
+    SnowAngel,
+    Sculptor,
+}
+
+impl Moment {
+    /// In the order they come.
+    pub const ALL: [Moment; 4] = [Moment::Snowball, Moment::Stargazer, Moment::SnowAngel, Moment::Sculptor];
+
+    /// Growth points at which it happens.
+    pub fn from_points(self) -> u32 {
+        match self {
+            Moment::Snowball => 400,
+            Moment::Stargazer => 650,
+            Moment::SnowAngel => 1400,
+            Moment::Sculptor => 1900,
+        }
+    }
+
+    /// The word kept in the buddy's save and memories.
+    pub fn word(self) -> &'static str {
+        match self {
+            Moment::Snowball => "snowball",
+            Moment::Stargazer => "stargazer",
+            Moment::SnowAngel => "snow_angel",
+            Moment::Sculptor => "sculptor",
+        }
+    }
+
+    /// What people read.
+    pub fn label(self) -> &'static str {
+        match self {
+            Moment::Snowball => "Snowball season",
+            Moment::Stargazer => "Stargazing",
+            Moment::SnowAngel => "Snow angels",
+            Moment::Sculptor => "Ice carving",
+        }
+    }
+
+    /// The ones a buddy with this many points has come to.
+    pub fn reached(points: u32) -> impl Iterator<Item = Moment> {
+        Moment::ALL.into_iter().filter(move |m| points >= m.from_points())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moments_come_between_the_stages() {
+        assert_eq!(Moment::reached(399).count(), 0);
+        assert_eq!(Moment::reached(650).collect::<Vec<_>>(), [Moment::Snowball, Moment::Stargazer]);
+        assert_eq!(Moment::reached(u32::MAX).count(), 4);
+        for m in Moment::ALL {
+            assert!(Stage::ALL.iter().all(|s| s.from_points() != m.from_points()), "{m:?}");
+        }
+    }
 
     #[test]
     fn every_animal_has_its_own_words_for_its_age() {
@@ -936,7 +1003,7 @@ mod tests {
     #[test]
     fn a_lineup_skips_friends_it_cannot_read() {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None };
-        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None, song: None };
+        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None };
         let mut yeti = serde_json::to_value(&friend).unwrap();
         yeti["species"] = "yeti".into();
         let answer = serde_json::json!({ "friends": [friend, yeti] }).to_string();

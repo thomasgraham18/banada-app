@@ -57,18 +57,29 @@ pub fn title_bar(ui: &mut Ui, left: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// The small mark (Neon Script B) at the left end of the title bar.
+/// The small mark (Neon Script B) at the left end of the title bar, its
+/// line in the theme's accent.
 fn mark(ui: &mut Ui) {
-    let id = egui::Id::unique("title-bar-mark");
+    let theme = crate::theme();
+    let id = egui::Id::unique(("title-bar-mark", theme.label()));
     let texture = ui.ctx().data(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
-        let bytes = include_bytes!("../../assets/icon/banada-mark-64.rgba");
-        let image = egui::ColorImage::from_rgba_unmultiplied([64, 64], bytes);
+        let image = egui::ColorImage::from_rgba_unmultiplied([64, 64], mark_pixels(theme));
         let texture = ui.ctx().load_texture("title-bar-mark", image, egui::TextureOptions::LINEAR);
         ui.ctx().data_mut(|d| d.insert_temp(id, texture.clone()));
         texture
     });
     ui.add_space(10.0);
     ui.add(egui::Image::new(&texture).fit_to_exact_size(vec2(24.0, 24.0)));
+}
+
+fn mark_pixels(theme: crate::Theme) -> &'static [u8] {
+    match theme {
+        crate::Theme::Igloo => include_bytes!("../../assets/icon/banada-mark-igloo-64.rgba"),
+        crate::Theme::Dark => include_bytes!("../../assets/icon/banada-mark-dark-64.rgba"),
+        crate::Theme::Hearth => include_bytes!("../../assets/icon/banada-mark-hearth-64.rgba"),
+        crate::Theme::Aurora => include_bytes!("../../assets/icon/banada-mark-aurora-64.rgba"),
+        crate::Theme::Daylight => include_bytes!("../../assets/icon/banada-mark-daylight-64.rgba"),
+    }
 }
 
 /// One of the three buttons at the right of the title bar.
@@ -80,7 +91,7 @@ fn window_button(ui: &mut Ui, icon: paint::Icon, close: bool, name: &str) -> egu
     if t > 0.0 {
         ui.painter().rect_filled(rect, 0.0, hover.gamma_multiply(t));
     }
-    let color = if close && response.hovered() { Color32::WHITE } else { TEXT_BODY.lerp_to_gamma(TEXT, t) };
+    let color = if close && response.hovered() { Color32::WHITE } else { crate::pal::text_body().lerp_to_gamma(crate::pal::text(), t) };
     paint::icon(ui.painter(), Rect::from_center_size(rect.center(), vec2(16.0, 16.0)), icon, color);
     response
 }

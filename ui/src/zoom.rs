@@ -9,7 +9,7 @@
 use eframe::egui::{self, vec2, Align2, Key, Modifiers, RichText, Vec2};
 use serde::{Deserialize, Serialize};
 
-use crate::{card_frame, look, mono_bold, TEXT, TITLE_BAR_HEIGHT};
+use crate::{card_frame, look, mono_bold, TITLE_BAR_HEIGHT};
 
 /// The sizes to choose from, in percent.
 const STEPS: [u16; 7] = [80, 90, 100, 110, 125, 150, 175];
@@ -148,7 +148,7 @@ fn show_note(ctx: &egui::Context, chosen: Zoom, factor: f32) {
         .interactable(false)
         .show(ctx, |ui| {
             card_frame().fill(look().ground).show(ui, |ui| {
-                ui.add(egui::Label::new(RichText::new(words).font(mono_bold(13.0)).color(TEXT)).extend());
+                ui.add(egui::Label::new(RichText::new(words).font(mono_bold(13.0)).color(crate::pal::text())).extend());
             });
         });
 }
@@ -161,7 +161,7 @@ pub fn picker(ui: &mut egui::Ui, chosen: Zoom) -> Option<Zoom> {
         if crate::small_button(ui, "Smaller", chosen.smaller() != chosen) {
             change = Some(Change::Smaller);
         }
-        ui.label(RichText::new(format!("{}%", chosen.percent())).font(mono_bold(13.0)).color(TEXT));
+        ui.label(RichText::new(format!("{}%", chosen.percent())).font(mono_bold(13.0)).color(crate::pal::text()));
         if crate::small_button(ui, "Bigger", chosen.bigger() != chosen) {
             change = Some(Change::Bigger);
         }

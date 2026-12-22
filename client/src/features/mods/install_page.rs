@@ -216,15 +216,15 @@ fn paint_step_mark(ui: &egui::Ui, center: egui::Pos2, mark: StepMark) {
     let p = ui.painter();
     match mark {
         StepMark::Done => {
-            kit::paint::neon_circle(p, center, 6.0, 2.0, GREEN);
-            p.circle_filled(center, 2.5, GREEN);
+            kit::paint::neon_circle(p, center, 6.0, 2.0, kit::pal::mint());
+            p.circle_filled(center, 2.5, kit::pal::mint());
         }
         StepMark::Running => {
             kit::paint::neon_circle(p, center, 6.0, 2.0, accent());
         }
         StepMark::Failed => {
-            kit::paint::neon_circle(p, center, 6.0, 2.0, RED);
-            p.circle_filled(center, 2.5, RED);
+            kit::paint::neon_circle(p, center, 6.0, 2.0, kit::pal::error());
+            p.circle_filled(center, 2.5, kit::pal::error());
         }
         StepMark::Waiting => {
             p.circle_stroke(center, 6.5, Stroke::new(1.0, line()));
@@ -293,7 +293,7 @@ pub(super) fn draw_install_page(ui: &mut egui::Ui, page: &InstallPage) -> Option
                         } else {
                             page.file.clone()
                         };
-                        ui.label(RichText::new(current).font(regular(12.0)).color(MUTED));
+                        ui.label(RichText::new(current).font(regular(12.0)).color(kit::pal::muted()));
                         ui.add_space(space::L);
 
                         // The steps.
@@ -301,13 +301,13 @@ pub(super) fn draw_install_page(ui: &mut egui::Ui, page: &InstallPage) -> Option
                             let name = capitalized(page.step_label(i, false));
                             let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::hover());
                             let (mark, color, font) = if failed && i == page.phase {
-                                (StepMark::Failed, TEXT, kit::text_medium(14.0))
+                                (StepMark::Failed, kit::pal::text(), kit::text_medium(14.0))
                             } else if i < page.phase || matches!(page.outcome, Some(Outcome::Done(_))) {
-                                (StepMark::Done, DESC, text(14.0))
+                                (StepMark::Done, kit::pal::text_body(), text(14.0))
                             } else if i == page.phase && running {
-                                (StepMark::Running, TEXT, kit::text_medium(14.0))
+                                (StepMark::Running, kit::pal::text(), kit::text_medium(14.0))
                             } else {
-                                (StepMark::Waiting, MUTED, text(14.0))
+                                (StepMark::Waiting, kit::pal::muted(), text(14.0))
                             };
                             let y = rect.center().y;
                             paint_step_mark(ui, egui::pos2(rect.left() + 8.0, y), mark);
@@ -331,7 +331,7 @@ pub(super) fn draw_install_page(ui: &mut egui::Ui, page: &InstallPage) -> Option
                                     ui.label(
                                         RichText::new(format!("{}  {}", line.time, line.text))
                                             .font(regular(12.0))
-                                            .color(MUTED),
+                                            .color(kit::pal::muted()),
                                     );
                                 }
                             });
@@ -341,10 +341,10 @@ pub(super) fn draw_install_page(ui: &mut egui::Ui, page: &InstallPage) -> Option
                     // Footer row: a note (or the result) and the button.
                     ui.horizontal(|ui| {
                         let (note, color) = match &page.outcome {
-                            None => ("Your original files are backed up before anything is copied.".to_string(), MUTED),
-                            Some(Outcome::Done(m)) => (m.clone(), GREEN),
-                            Some(Outcome::Failed(m)) => (m.clone(), RED),
-                            Some(Outcome::Cancelled(m)) => (m.clone(), MUTED),
+                            None => ("Your original files are backed up before anything is copied.".to_string(), kit::pal::muted()),
+                            Some(Outcome::Done(m)) => (m.clone(), kit::pal::mint()),
+                            Some(Outcome::Failed(m)) => (m.clone(), kit::pal::error()),
+                            Some(Outcome::Cancelled(m)) => (m.clone(), kit::pal::muted()),
                         };
                         let button_width = 200.0;
                         ui.allocate_ui_with_layout(

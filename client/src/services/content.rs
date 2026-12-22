@@ -48,7 +48,7 @@ pub enum Status {
     Online { at: String },
     /// The server didn't answer. `last_ok` is when it last did, if ever.
     Offline { last_ok: Option<String> },
-    /// The server answered with a list that isn't validly signed.
+    /// The server answered with a list that isn't validly signed, or is old.
     Refused,
 }
 
@@ -63,7 +63,7 @@ impl Status {
                 format!("Server offline · last checked {at}. Installed packs still work.")
             }
             Status::Offline { last_ok: None } => "Server offline · not reached yet. Installed packs still work.".into(),
-            Status::Refused => "The server's mod list isn't signed, so it wasn't used.".into(),
+            Status::Refused => "The server's pack list couldn't be trusted, so it wasn't used.".into(),
         }
     }
 
@@ -74,7 +74,7 @@ impl Status {
             Status::Online { at } => vec!["Up to date".into(), format!("Checked {at}")],
             Status::Offline { last_ok: Some(at) } => vec!["Server offline".into(), format!("Last checked {at}")],
             Status::Offline { last_ok: None } => vec!["Server offline".into()],
-            Status::Refused => vec!["Unsigned list refused".into()],
+            Status::Refused => vec!["Pack list refused".into()],
         }
     }
 }

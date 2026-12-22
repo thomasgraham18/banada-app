@@ -6,7 +6,7 @@
 use banada_ui as kit;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Rect, Shape, Stroke};
 
-pub use kit::{human_size, link, plural, primary_button, MUTED, TEXT};
+pub use kit::{human_size, link, plural, primary_button};
 
 /// Admin's own look: violet lines on black. Screens here use these constants,
 /// never `kit::CYAN` or `kit::BG`, which are the Banada app's colours.
@@ -14,16 +14,10 @@ pub const ACCENT: Color32 = kit::BLACK.accent;
 pub const BG: Color32 = kit::BLACK.ground;
 pub const LINE: Color32 = kit::BLACK.line;
 
-/// Body text in rows and descriptions.
-pub const DESC: Color32 = kit::TEXT_BODY;
 /// Lines between table rows.
 pub const ROW_LINE: Color32 = kit::BLACK.line_soft;
 pub const SEL_BG: Color32 = kit::BLACK.selected;
 pub const HOVER_BG: Color32 = kit::BLACK.hover;
-pub const GREEN: Color32 = kit::OK;
-pub const AMBER: Color32 = kit::WARN;
-pub const RED: Color32 = kit::ERROR;
-
 
 /// UI text.
 pub fn regular(size: f32) -> FontId {
