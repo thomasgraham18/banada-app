@@ -1380,7 +1380,7 @@ impl eframe::App for App {
                     .show(ui, |ui| features[i].ui(ui, &mut cx));
             }
             Page::Home => {
-                let playing = buddy::village_row::anybody_playing(media);
+                let playing = buddy::village_row::anybody_playing(media, friends.others());
                 let burst = games.village.burst(cx.settings.get().may_disturb() && !friends.others().is_empty());
                 nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends, self.media.song(), account, parcel, playing, burst).or(nav);
             }

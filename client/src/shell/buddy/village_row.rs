@@ -7,7 +7,10 @@
 
 use std::{f32::consts::TAU, time::Instant};
 
-use banada_core::village::{Decor, Once, Place, Project};
+use banada_core::{
+    buddy::Friend,
+    village::{Decor, Once, Place, Project},
+};
 use banada_ui::{
     self as kit,
     buddy::{self as art, Dressed},
@@ -46,10 +49,11 @@ pub struct Scene<'a> {
     pub burst: Option<Burst>,
 }
 
-/// Is anybody playing music? The one question the bandstand asks: for now it
-/// is the player's own.
-pub fn anybody_playing(media: &Media) -> bool {
-    media.track().is_some_and(|t| t.playing) || media.playing().is_some()
+/// Is anybody playing music? The one question the bandstand asks: the player's
+/// own, or the song of a friend who is here and shares it (a paused song isn't
+/// sent, and the site keeps it from someone appearing offline).
+pub fn anybody_playing(media: &Media, friends: &[Friend]) -> bool {
+    media.track().is_some_and(|t| t.playing) || media.playing().is_some() || friends.iter().any(|f| f.here && f.song.is_some())
 }
 
 /// The time for what moves; `None` draws it still.
@@ -444,6 +448,33 @@ pub fn preview(painter: &Painter, rect: Rect, what: Piece, d: &Dressed) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bandstand_hears_ones_own_music_and_friends_songs() {
+        use crate::services::media::{Controls, Repeat, Track};
+        use banada_core::{
+            buddy::{Buddy, Card},
+            song::Song,
+        };
+
+        let friend = |here: bool, song: bool| {
+            let card = Card { name: "Moose".into(), buddy: Buddy::of("jo"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
+            let song = song.then(|| Song { title: "One Dance".into(), artist: "Drake".into() });
+            Friend { key: "jo".into(), owner: "Jo".into(), card, here, treats: false, status: None, pc: None, news: None, song, spot: vec![], crown: false }
+        };
+        let own = |playing: bool| {
+            let mut media = Media::default();
+            media.make_up(Track { title: "Night Drive".into(), artist: "The Floes".into(), art: None, playing, time: None, controls: Controls::default(), shuffle: false, repeat: Repeat::Off, volume: None });
+            media
+        };
+        let quiet = Media::default();
+        assert!(anybody_playing(&own(true), &[]));
+        assert!(anybody_playing(&quiet, &[friend(true, false), friend(true, true)]));
+        // Away, or here with nothing playing (a paused song isn't sent).
+        assert!(!anybody_playing(&quiet, &[friend(false, true)]));
+        assert!(!anybody_playing(&own(false), &[friend(true, false)]));
+        assert!(!anybody_playing(&quiet, &[]));
+    }
 
     #[test]
     fn what_crosses_the_sky_takes_its_turn() {

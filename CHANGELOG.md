@@ -27,6 +27,7 @@ Semantic Versioning.
 - Fireworks, sky lanterns, sparklers and a round of cocoa in the Village tab: use one and your friends see it.
 - Village projects everyone chips shells into: a gate, a great spruce, a bell, a bandstand, a Snow Walrus and a wishing hole. When a pot is full it is built in every friend's village, for good. You see who chipped in, never how much.
 - Once the wishing hole is built, toss in 5 shells a day and get a wish back.
+- The village bandstand lights up while you, or a friend who is showing their song, has music playing.
 
 ## [0.30.0] - 2026-12-21
 
