@@ -34,6 +34,8 @@ fn buddies_always_finish_a_game() {
             assert!(moves < 2000, "seed {seed} never ends");
         }
         assert_eq!(g.round, rounds_for(n));
+        let places = Rules::places(&g, n);
+        assert_eq!((places.len(), &places[0]), (n, &Rules::winners(&g).unwrap()));
         let scores = g.scores();
         assert!(scores.iter().map(|s| s.sock).sum::<i32>() <= g.sock);
         caught += g.players.iter().map(|p| p.caught).sum::<u32>();

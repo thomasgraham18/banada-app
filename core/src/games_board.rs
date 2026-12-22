@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use crate::{
     gamenight_result::NightGame,
+    pot::Pot,
     rooms::{BotStyle, Dice, Rules},
 };
 
@@ -679,6 +680,14 @@ impl Game {
             .collect()
     }
 
+    /// Where a seat stands: highest total; then more spots; then later in
+    /// the order.
+    fn rank(&self, seat: usize) -> (i32, usize, usize) {
+        let n = self.players.len();
+        let owned = self.spots.iter().filter(|p| p.owner == Some(seat)).count();
+        (self.scores()[seat].total(), owned, (seat + n - self.first) % n)
+    }
+
     fn act(&mut self, m: Move, dice: &mut Dice) -> bool {
         let seat = self.turn;
         let cash = self.players[seat].cash;
@@ -759,6 +768,7 @@ impl Rules for Game {
     const MIN_SEATS: usize = 2;
     const MAX_SEATS: usize = MAX_PLAYERS;
     const TURN_SECS: Option<u32> = Some(25);
+    const POT: Pot = Pot::May;
     const WATCHABLE: bool = true;
     const SOLO_BUDDIES: usize = 3;
     const FILL_SEATS: usize = 4;
@@ -834,10 +844,19 @@ impl Rules for Game {
         if self.phase != Phase::Over {
             return None;
         }
-        let n = self.players.len();
-        let scores = self.scores();
-        // Highest total; then more spots; then later in the order.
-        (0..n).max_by_key(|&s| (scores[s].total(), self.spots.iter().filter(|p| p.owner == Some(s)).count(), (s + n - self.first) % n)).map(|s| vec![s])
+        (0..self.players.len()).max_by_key(|&s| self.rank(s)).map(|s| vec![s])
+    }
+
+    /// Richest first at the Thaw, ties broken as for the winner.
+    fn places(&self, seats: usize) -> Vec<Vec<usize>> {
+        let mut order: Vec<usize> = (0..seats.min(self.players.len())).collect();
+        order.sort_by_key(|&s| std::cmp::Reverse(self.rank(s)));
+        order.into_iter().map(|s| vec![s]).collect()
+    }
+
+    /// A game cut short within three rounds pays nothing and isn't told.
+    fn counts(&self) -> bool {
+        self.phase == Phase::Over || self.round > 3
     }
 
     fn bot(&self, seat: usize, style: BotStyle, dice: &mut Dice) -> Move {

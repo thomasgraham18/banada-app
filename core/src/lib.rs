@@ -32,6 +32,7 @@ pub mod net;
 pub mod paths;
 pub mod pc;
 pub mod pc_card;
+pub mod pot;
 pub mod prism_setup;
 pub mod quiz;
 pub mod receipt;

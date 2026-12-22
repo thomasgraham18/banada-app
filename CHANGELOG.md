@@ -19,6 +19,13 @@ Semantic Versioning.
 - **Game Night:** pick an evening and the Banada bot posts it in Discord. Everyone's buddies gather round one table,
   you vote on Igloo Hold'em or Igloo 21, and the winner's buddy wears the Night Crown until the next one. Turning up
   and playing earns shells, and so does your first game against the buddies each day. Needs the new site server and bot.
+- **Play friends for shells:** a table of Cold Bluff or Whiteout can have a buy-in of 25, 50 or 100
+  shells and the winners take the pot. Needs the new site server.
+- **Igloo 21 for the pot:** ten rounds against Mr. Walrus with the same bet for everyone; whoever ends furthest
+  ahead takes the shells the table put in. Find it under Game Night, or from the friends' table.
+
+### Changed
+- **Mr. Walrus's help can't buy a seat** among friends, on any day, until those shells are spent.
 
 ### Fixed
 - In the smallest window, **Request help** no longer covers the sidebar's last lines.

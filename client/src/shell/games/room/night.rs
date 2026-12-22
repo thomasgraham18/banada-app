@@ -45,9 +45,11 @@ pub fn name_of(game: NightGame) -> &'static str {
     }
 }
 
-/// The games that can be ticked: the two card tables and the room's.
+/// The games that can be ticked: the two card tables and the room's. A night's
+/// Igloo 21 is the ordinary table, not the room's game for the pot.
 fn votable() -> Vec<NightGame> {
-    [NightGame::Holdem, NightGame::Igloo21].into_iter().chain(KINDS.iter().map(|k| k.game).filter(|&g| look_of(g).is_some())).collect()
+    let tables = [NightGame::Holdem, NightGame::Igloo21];
+    tables.into_iter().chain(KINDS.iter().map(|k| k.game).filter(|g| !tables.contains(g) && look_of(*g).is_some())).collect()
 }
 
 /// Local midnight today, for `now`.
@@ -261,5 +263,16 @@ fn seats(ui: &mut egui::Ui, state: &NightState, night: &NightView, desk: &Desk, 
     }
     if night.guests.is_empty() {
         painter.text(centre, Align2::CENTER_CENTER, "Nobody yet", text(13.0), kit::pal::muted());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_vote_lists_each_game_once() {
+        let games = votable();
+        assert!(games.iter().all(|g| games.iter().filter(|o| *o == g).count() == 1), "{games:?}");
     }
 }
