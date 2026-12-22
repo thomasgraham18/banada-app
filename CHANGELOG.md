@@ -8,6 +8,7 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **The small games talk back:** buddy chatter and tells at every table, **Play again**, and Mr. Walrus rules on the worst moments.
 - **Trophies and Thaw & Order:** a trophy shelf for every buddy (the newest one carried on Home), boards for every
   game, and Mr. Walrus's rulings on who did what to whom. News of friends who played your buddy while you were out,
   and a switch, "Friends hear about my games".

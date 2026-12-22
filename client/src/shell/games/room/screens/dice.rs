@@ -21,7 +21,7 @@ const RULES: &str = "1. Everyone rolls in secret.  2. Say how many of one face t
 /// Mr. Walrus's walkthrough: what he says, the small print, the click.
 const WALRUS: [(&str, &str, &str); 3] = [
     (
-        "Say you can see two 4s under your cup. Others hide more, so bid \"three 4s\".",
+        "Say there are two 4s under your cup. Others hide more, so bid \"three 4s\".",
         "A bid means: at least that many on the whole table, yours included. About one hidden die in six shows any face, and a 1 is just a 1.",
         "Bid three 4s",
     ),
@@ -35,9 +35,9 @@ const WALRUS: [(&str, &str, &str); 3] = [
 /// Said once a run, unasked.
 static WELCOMED: AtomicBool = AtomicBool::new(false);
 /// The table's height: less in a small window, so the picker stays on screen.
-const AREA: (f32, f32) = (310.0, 400.0);
+const AREA: (f32, f32) = (330.0, 400.0);
 /// What the page needs above and below the table.
-const CHROME: f32 = 350.0;
+const CHROME: f32 = 430.0;
 /// Seconds a tell shows.
 const TELL: f64 = 2.0;
 /// Seconds between one cup lifting and the next.
@@ -324,17 +324,13 @@ impl Screen for ColdBluff {
         if !WELCOMED.swap(true, Ordering::Relaxed) {
             self.step = Some(0);
         }
-        ui.label(RichText::new(RULES).font(text(12.0)).color(kit::pal::muted()));
-        if kit::secondary_button(ui, "How to play", true) {
-            self.step = Some(0);
-        }
         self.walkthrough(ui.ctx());
 
         let width = ui.available_width();
         let height = (ui.ctx().content_rect().height() - CHROME).clamp(AREA.0, AREA.1);
         let (area, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         let painter = ui.painter_at(area);
-        let centre = area.center() - vec2(0.0, 16.0);
+        let centre = area.center() - vec2(0.0, 4.0);
         let radius = vec2((width / 2.0 - 80.0).clamp(120.0, 300.0), height / 2.0 - 64.0);
         painter.add(egui::epaint::EllipseShape::stroke(centre, radius * 0.78, Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.5))));
 
@@ -456,6 +452,11 @@ impl Screen for ColdBluff {
             ui.add_space(space::S);
             let temper = table.seats.get(seat).and_then(|s| s.dressed).map(|d| d.buddy.temper);
             chosen = self.picker(ui, &view, temper);
+        }
+        ui.add_space(space::M);
+        ui.label(RichText::new(RULES).font(text(12.0)).color(kit::pal::muted()));
+        if kit::secondary_button(ui, "How to play", true) {
+            self.step = Some(0);
         }
 
         // Tells fade and cups lift with nobody touching anything.

@@ -16,9 +16,26 @@ pub type Drawing = fn(&Painter, Rect, Color32);
 
 /// A game adds its line here: `"chess" => Some(chess::trophy),`.
 fn drawing(game: &str) -> Option<Drawing> {
-    #[allow(clippy::match_single_binding)]
     match game {
+        // Four blocks climbing.
+        "fourinarow" => Some(|p, r, c| sketch(p, r, c, &[&[(0.08,0.72),(0.28,0.72),(0.28,0.92),(0.08,0.92),(0.08,0.72)], &[(0.29,0.51),(0.49,0.51),(0.49,0.71),(0.29,0.71),(0.29,0.51)], &[(0.5,0.3),(0.7,0.3),(0.7,0.5),(0.5,0.5),(0.5,0.3)], &[(0.71,0.09),(0.91,0.09),(0.91,0.29),(0.71,0.29),(0.71,0.09)]])),
+        // A tail coming up out of a drill hole.
+        "fleet" => Some(|p, r, c| sketch(p, r, c, &[&[(0.12,0.82),(0.3,0.72),(0.7,0.72),(0.88,0.82),(0.7,0.92),(0.3,0.92),(0.12,0.82)], &[(0.44,0.74),(0.48,0.45),(0.22,0.2),(0.42,0.22),(0.52,0.34),(0.62,0.12),(0.82,0.1),(0.6,0.46),(0.58,0.74)]])),
+        // A card with a snowflake.
+        "cards" => Some(|p, r, c| sketch(p, r, c, &[&[(0.24,0.08),(0.76,0.08),(0.76,0.92),(0.24,0.92),(0.24,0.08)], &[(0.5,0.3),(0.5,0.7)], &[(0.33,0.4),(0.67,0.6)], &[(0.33,0.6),(0.67,0.4)]])),
+        // A die under a tipped cup.
+        "dice" => Some(|p, r, c| sketch(p, r, c, &[&[(0.2,0.55),(0.3,0.08),(0.78,0.18),(0.82,0.66),(0.2,0.55)], &[(0.12,0.66),(0.38,0.66),(0.38,0.92),(0.12,0.92),(0.12,0.66)], &[(0.23,0.79),(0.27,0.79)]])),
+        // A star drawn in one line, and the stick that drew it.
+        "draw" => Some(|p, r, c| sketch(p, r, c, &[&[(0.42,0.1),(0.55,0.62),(0.1,0.3),(0.7,0.28),(0.22,0.66),(0.42,0.1)], &[(0.58,0.92),(0.9,0.55)]])),
         _ => None,
+    }
+}
+
+fn sketch(painter: &Painter, rect: Rect, color: Color32, paths: &[&[(f32, f32)]]) {
+    let at = |x: f32, y: f32| pos2(rect.left() + x * rect.width(), rect.top() + y * rect.height());
+    let line = (rect.height() / 22.0).clamp(1.0, 2.0);
+    for path in paths {
+        neon_line(painter, path.iter().map(|&(x, y)| at(x, y)).collect(), line, color);
     }
 }
 

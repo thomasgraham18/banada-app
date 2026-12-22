@@ -14,6 +14,31 @@ use banada_core::{rooms, talk};
 pub fn ruling(game: &str, word: &str) -> Option<&'static [&'static str]> {
     match (game, word) {
         // Each game's own words go here, above the book's.
+        ("fourinarow", "missed_three") => Some(&[
+            "The court finds {about} guilty of not looking. {by} thanks them.",
+            "Guilty: {about}, of leaving the winning chute wide open.",
+            "In the matter of {by} against {about}, the gap was in plain sight.",
+        ]),
+        ("fleet", "clean_sheet") => Some(&[
+            "The court notes that {about} won without losing a single creature.",
+            "Guilty: {about}, of hiding far too well.",
+            "Let the record show a clean lake for {about}. The court is suspicious.",
+        ]),
+        ("cards", "one_card_left") => Some(&[
+            "The court finds {about} guilty of holding one card too long.",
+            "So close. The court has seen {about}'s last card and was not impressed.",
+            "Let the record show one card in {about}'s hand. It stayed there.",
+        ]),
+        ("dice", "called_wrong") => Some(&[
+            "The court finds {about} guilty of calling an honest bid a bluff.",
+            "{about} cried Bluff. {by} was telling the truth. Case closed.",
+            "Let the record show that {by} was honest, and {about} did not believe it.",
+        ]),
+        ("draw", "nobody_got_it") => Some(&[
+            "The court has studied the drawing by {about} and also has no idea.",
+            "Guilty: {about}, of art that nobody could identify.",
+            "Exhibit A, drawn by {about}. The court cannot say what it is.",
+        ]),
         (_, talk::STREAK) => Some(&[
             "{by} beat {about} {n} times running. The court calls it a habit.",
             "Guilty: {about}, of losing to {by} {n} times in a row.",

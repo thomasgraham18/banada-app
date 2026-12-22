@@ -191,9 +191,22 @@ impl GameRoom {
         let done: Vec<(u64, bool)> = self.solo.iter().filter_map(|r| Some((r.id, r.won(ME)?))).filter(|d| !igloo.get().room_paid.contains(&d.0)).collect();
         for (id, won) in done {
             let shells = igloo.update(|i| economy::solo_game(i, id, won));
+            self.tell_away(id, won);
             if shells > 0 {
                 notes.push(Level::Success, format!("Mr. Walrus paid you {shells} shells"), "For your first game against the buddies today.");
             }
+        }
+    }
+
+    /// The friend whose buddy was played against hears how it went.
+    fn tell_away(&self, id: u64, won: bool) {
+        let Some(room) = self.solo.iter().find(|r| r.id == id) else { return };
+        let winners = room.shown(ME, now_ms()).winners;
+        let real = |i: usize| room.seats().get(i).filter(|s| s.buddy.is_some() && !s.key.starts_with("twin-"));
+        // The buddy that won; if the player did, the first one at the table.
+        let buddy = if won { (0..room.seats().len()).find_map(real) } else { winners.first().and_then(|&w| real(w)) };
+        if let (Some(buddy), Some(game)) = (buddy, serde_json::to_value(room.kind().game).ok().as_ref().and_then(Value::as_str)) {
+            crate::services::talk::post_away(game, &buddy.key, won);
         }
     }
 
