@@ -72,6 +72,23 @@ pub struct Settings {
     /// Back up the world before the daily restart.
     #[serde(default, rename = "mc_restart_backup")]
     pub restart_backup: bool,
+    /// Back up the running server's world every this many hours (0: never).
+    #[serde(default, rename = "mc_backup_hours")]
+    pub backup_hours: u32,
+    /// Automatic backups to keep, besides one a day for a week.
+    #[serde(default = "default_backup_keep", rename = "mc_backup_keep")]
+    pub backup_keep: u32,
+    /// No automatic backup when nobody has played since the last one.
+    #[serde(default = "yes", rename = "mc_backup_skip_idle")]
+    pub backup_skip_idle: bool,
+}
+
+fn default_backup_keep() -> u32 {
+    8
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn default_min_mb() -> u32 {
@@ -92,6 +109,9 @@ impl Default for Settings {
             auto_restart: false,
             restart_at: String::new(),
             restart_backup: false,
+            backup_hours: 0,
+            backup_keep: default_backup_keep(),
+            backup_skip_idle: true,
         }
     }
 }
@@ -581,7 +601,7 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
                 Tab::ModSettings => modsettings::draw(ui, page, folder, extra),
                 Tab::Players => players::draw(ui, page, folder),
                 Tab::Settings => settings::draw(ui, page),
-                Tab::Backups => backups::draw(ui, page, folder),
+                Tab::Backups => backups::draw(ui, page, s, folder),
                 Tab::Extra => {
                     if let Some(extra) = extra {
                         let info = page.scan.as_ref().and_then(|scan| scan.info.as_ref().ok()).cloned();
@@ -976,6 +996,7 @@ fn start(page: &mut McServerUi, s: &Settings) {
             page.process = Some(p);
             page.players.reset();
             page.live.reset();
+            page.backups.server_started();
             page.mod_settings.server_started();
             page.started_at = Some(SystemTime::now());
             page.crash = None;

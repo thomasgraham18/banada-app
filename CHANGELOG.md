@@ -19,6 +19,8 @@ Semantic Versioning.
 - Your buddy no longer gets a box around it when you point at it in the folded sidebar.
 
 ### Added
+- **Banada Panel and Admin can back up your world by themselves:** every few hours while the server runs, keeping the
+  latest ones and one a day for a week. Off until you turn it on, under Backups. Backups you make are never deleted.
 - **Banada sends its own activity log** to the person who runs it: what it did, what was slow and what broke, so
   problems can be found without you reporting them. No paths, file names you send, messages or passwords. The
   usage switch in Settings stops it. Needs the new site server.
