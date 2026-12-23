@@ -7,6 +7,11 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Game hours:** Banada now keeps how long you play each game, by month and year, on a new "Game hours"
+  page under Play. It counts Steam and Epic games, Minecraft, and full-screen games Windows knows about, while
+  Banada is running. It stays on your PC, and a box on the page switches it off.
+
 ### Fixed
 - Mr. Walrus's game room: the column with Game night, the tables and the picked game no longer runs off the right edge of the window.
 - Game tables stand in the middle of the page, over their buttons, and grow with the window: Igloo 21, Hold'em, chess, the game room's boards and Snow Run.

@@ -38,6 +38,7 @@ const MAX_BYTES: usize = 64 * 1024;
 /// A file far too big to be ours isn't even read.
 const MAX_READ: u64 = 4 * 1024 * 1024;
 const PACKS: usize = 40;
+const GAMES: usize = 100;
 const FRIENDS: usize = 40;
 const MOMENTS: usize = 60;
 /// Longest pack or friend name kept, in characters.
@@ -58,6 +59,8 @@ const WAITING: usize = 2000;
 pub enum Event {
     /// Banada was in front of the player, at this hour.
     Opened { hour: u16 },
+    /// A minute of a game on this PC (`services::playtime`).
+    Game { name: String },
     /// A minute of a pack; `sitting`: minutes of it in a row, this one too.
     Minute { pack: String, sitting: u32 },
     Installed,
@@ -343,6 +346,9 @@ pub struct Year {
     /// Days a friend was in at the same time, "MM-DD".
     #[serde(deserialize_with = "lenient")]
     pub company: BTreeSet<String>,
+    /// Minutes of each game on this PC, January first.
+    #[serde(deserialize_with = "lenient", skip_serializing_if = "BTreeMap::is_empty")]
+    pub games: BTreeMap<String, [u32; 12]>,
     /// Minutes played, by the pack's name.
     #[serde(deserialize_with = "lenient")]
     pub packs: BTreeMap<String, u32>,
@@ -397,6 +403,11 @@ pub struct Year {
     pub other: serde_json::Map<String, Value>,
 }
 
+/// A game's minutes over the whole year.
+pub fn total(months: &[u32; 12]) -> u32 {
+    months.iter().fold(0, |sum, m| sum.saturating_add(*m))
+}
+
 fn short(name: &str) -> String {
     name.chars().take(NAME).collect()
 }
@@ -440,6 +451,12 @@ impl Year {
                 if *sitting > self.longest.minutes {
                     self.longest = Longest { minutes: *sitting, day: date.to_owned(), pack };
                 }
+            }
+            Event::Game { name } => {
+                let Some(month) = date.get(..2).and_then(|m| m.parse::<usize>().ok()).and_then(|m| m.checked_sub(1)) else { return false };
+                let name = short(name);
+                make_room(&mut self.games, &name, GAMES, total);
+                count(&mut self.games.entry(name).or_default()[month], 1);
             }
             Event::Installed => count(&mut self.installs, 1),
             Event::Updated => count(&mut self.updates, 1),
@@ -551,6 +568,7 @@ impl Year {
                 || !(year.moments.pop().is_some()
                     || drop_least(&mut year.friends, |p| p.days.count())
                     || drop_least(&mut year.packs, |m| *m)
+                    || drop_least(&mut year.games, total)
                     || !std::mem::take(&mut year.other).is_empty())
             {
                 return bytes;
