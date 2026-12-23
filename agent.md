@@ -415,6 +415,7 @@ updates run for real: in the server folder, `start-seconds` slows a start, and a
 - `holdem <empty|seated|shells|turn|raise|waiting|runout|choosing|showdown|over|late|full|away|off|live>`: the Hold'em friends'
   table against a made-up site (with the held shells, two friends for Home's line and one holding the Lucky Tusk); `live` goes
   back to the real one.
+- `board <walrus|icefall|under-the-ice|whiteout|cold-bluff|snow-doodle>`: a game room board against buddies, also a held one.
 - `night <none|planned|doors|playing|off>`: Game Night against a made-up site (after `friends`).
 - `decor <key|all|none>`: own and set out a village decoration (a full spot lets its oldest go);
   `village built|empty`: the village's projects (the made-up pots are cleared);

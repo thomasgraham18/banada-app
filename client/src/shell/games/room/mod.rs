@@ -105,6 +105,8 @@ type Picture = fn(&Painter, Rect, Color32);
 
 /// Wider than this and the tables are a column beside the shelf.
 const WIDE_ROOM: f32 = 1100.0;
+/// Lower than this and a board has the whole page.
+const LOW_ROOM: f32 = 800.0;
 
 /// How many of the shelf's tiles are up front, on a row of their own.
 const FEATURED: usize = 5;
@@ -512,7 +514,9 @@ impl GameRoom {
         self.tick_solo(ui.ctx());
         let mut nav = None;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
-        if let Some(id) = self.roomy_table() {
+        // In a low window the header gives its room to the board.
+        let low = ui.available_height() < LOW_ROOM;
+        if let Some(id) = self.roomy_table(low) {
             // All the page is the game's; it scrolls only if zoomed very far.
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 egui::Frame::new().inner_margin(12).show(ui, |ui| self.table(ui, id, desk, friends));
@@ -566,10 +570,11 @@ impl GameRoom {
         nav.or_else(|| self.go.take().map(Nav::Go))
     }
 
-    /// The table on screen, if its game is on and wants the whole page.
-    fn roomy_table(&self) -> Option<u64> {
+    /// The table on screen, if its game is on and wants the whole page: always,
+    /// or because the window is `low`.
+    fn roomy_table(&self, low: bool) -> Option<u64> {
         let room = self.room(self.at.as_ref()?.0)?;
-        (room.started && screen(room.game).is_some_and(|s| s.1.roomy())).then_some(room.id)
+        (room.started && screen(room.game).is_some_and(|s| low || s.1.roomy())).then_some(room.id)
     }
 
     fn arrive(&mut self) {
@@ -622,6 +627,33 @@ impl GameRoom {
         });
         let crown = friends.get(1).map(|f| f.key.clone()).into_iter().collect();
         self.pretend = (state != "off").then(|| NightState { night, crown, won: 2, you: "me".to_owned(), now, ..Default::default() });
+    }
+
+    /// `board <game>` of the screen tests: a game against buddies, also of one
+    /// that is still held.
+    #[cfg(feature = "ui-testing")]
+    pub(super) fn test_board(&mut self, game: NightGame, settings: &crate::services::settings::SettingsStore, friends: &[Friend]) -> bool {
+        self.closed.held.remove(&game);
+        let Some(kind) = kind_of(game) else { return false };
+        let id = SOLO + now_ms();
+        let mut room = Room::open(id, kind, ME, Vec::new(), serde_json::json!({ "solo": true }), now_ms());
+        let own = style(&buddy::of(settings.get()));
+        let mut pals: Vec<(String, BotStyle)> = friends.iter().map(|f| (f.key.clone(), style(&Dressed::from_card(&f.card)))).collect();
+        let buddies = kind.solo_buddies.max(kind.min.saturating_sub(1)).max(1);
+        pals.extend((pals.len()..buddies).map(|i| (format!("twin-{i}"), BotStyle { temper: own.temper, skill: Stage::Fledgling as u8 })));
+        // Drawing is for friends only: the lineup sits down.
+        if kind.fill == 0 {
+            for (key, _) in pals.iter().take(3) {
+                room.sit(key, now_ms());
+            }
+        }
+        if !room.start(ME, &pals, buddies, now_ms(), &mut dice) {
+            return false;
+        }
+        self.solo.retain(|r| r.kind().game != game);
+        self.solo.push(room);
+        self.at = Some((id, None));
+        true
     }
 
     /// A made-up game against a buddy, for the screen tests: `saved` is a
