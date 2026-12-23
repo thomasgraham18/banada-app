@@ -1,6 +1,5 @@
 //! A page with no table on it (a lobby, how a game ended, an explainer, a
-//! board): one column in the middle that grows with the window as the tables
-//! do. Sizes are given in units, a point each in a small window.
+//! board): one column in the middle as large as the tables are. Sizes are given in units, a point each in a small window.
 
 use eframe::egui::{Layout, UiBuilder};
 
@@ -8,20 +7,20 @@ use super::*;
 
 /// The room a page is written for at its smallest, in points.
 pub(in crate::shell) const PAGE: Vec2 = Vec2::new(760.0, 560.0);
-/// A page is never written larger than this many times.
-const MOST: f32 = 2.2;
+/// How large a page is written in a 1080 high window (`fit::comfort`).
+const PAGE_AT: f32 = 1.05;
 
 impl Stage {
     /// The sheet of a page in `rect` that is written for `least` points.
-    pub fn page(rect: Rect, least: Vec2) -> Stage {
-        let u = (rect.width() / least.x).min(rect.height() / least.y).clamp(1.0, MOST);
+    pub fn page(ctx: &egui::Context, rect: Rect, least: Vec2) -> Stage {
+        let u = (rect.width() / least.x).min(rect.height() / least.y).min(PAGE_AT * fit::comfort(ctx)).max(1.0);
         Stage { frame: rect, small: false, u, w: rect.width() / u, h: rect.height() / u }
     }
 }
 
 /// A scrolling page in `rect`, in the middle of it top to bottom while it fits.
 pub(in crate::shell) fn on_page<R>(ui: &mut egui::Ui, rect: Rect, least: Vec2, salt: &str, add: impl FnOnce(&mut egui::Ui, &Stage) -> R) -> R {
-    let page = Stage::page(rect, least);
+    let page = Stage::page(ui.ctx(), rect, least);
     let mut child = ui.new_child(UiBuilder::new().id_salt(salt).max_rect(rect));
     child.set_clip_rect(rect.intersect(ui.clip_rect()));
     kit::page_scroll(&mut child, |ui| {

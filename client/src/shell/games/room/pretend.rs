@@ -76,7 +76,6 @@ impl GameRoom {
         };
         self.service = Some(Service::fake(Arc::new(move |_| Ok(answer.clone()))));
         (self.closed, self.pretend) = (Closed::default(), None);
-        self.lobby.chosen = Some(NightGame::Dice);
         if let Some(kind) = kind_of(NightGame::Dice) {
             self.pick_stake(kind, 50);
         }

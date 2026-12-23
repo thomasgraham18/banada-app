@@ -103,14 +103,12 @@ pub struct Column {
     pub fit: Fit,
     pub y: f32,
     pub width: f32,
-    /// The ultrawide form.
-    pub big: bool,
 }
 
 /// The night's part. Returns what was pressed and where it ends (units).
 pub fn show(ui: &mut egui::Ui, at: &Column, state: &NightState, picking: &mut Picking, hidden: &BTreeSet<NightGame>, desk: &Desk, friends: &[Friend]) -> (Option<Press>, f32) {
     let (fit, y) = (at.fit, at.y);
-    let size = if at.big { 68.0 } else { 60.0 };
+    let size = 56.0;
     let title = fit.title(ui.painter(), 4.0, y + size / 2.0, Align::Min, size, at.width, "Game night");
     let about = "Pick an evening. Everyone's buddies pull up a chair, you vote on the game, and the winner's wears the Night Crown.";
     ui.interact(title, ui.scope_id().with("night-title"), Sense::hover()).on_hover_text(about);
@@ -154,7 +152,7 @@ fn call(ui: &mut egui::Ui, at: &Column, state: &NightState, title_end: f32, pick
     }
     beside_title(&painter, fit, title_end + 20.0, width - 112.0, y + 40.0, state.won);
 
-    let gap = if at.big { 10.0 } else { 7.0 };
+    let gap = (width / 70.0).clamp(5.0, 10.0);
     let wide = (width - 6.0 * gap) / 7.0;
     for i in 0..7 {
         let day = picking.week * 7 + i;
@@ -192,7 +190,7 @@ fn call(ui: &mut egui::Ui, at: &Column, state: &NightState, title_end: f32, pick
     }
 
     // The time, in half hours.
-    let time = if at.big { 270.0 } else { 220.0 };
+    let time = (width * 0.44).clamp(180.0, 270.0);
     let row = y + 184.0;
     painter.rect_stroke(fit.rect(0.0, row, time, 66.0), fit.len(14.0), Stroke::new(fit.len(1.5).max(1.0), kit::look().line), StrokeKind::Inside);
     for (x, words, name, to) in [(8.0, "\u{2013}", "Earlier time", picking.slot.checked_sub(1)), (time - 56.0, "+", "Later time", Some(picking.slot + 1).filter(|s| *s <= 47))] {
@@ -214,10 +212,8 @@ fn call(ui: &mut egui::Ui, at: &Column, state: &NightState, title_end: f32, pick
     let when_at = start + picking.day * DAY + picking.slot * 1800;
     let (.., hour, minute) = mccp_core::time::local(when_at);
     fit.text(&painter, time / 2.0, row + 33.0, Align::Center, mono_bold, 27.0, kit::pal::text(), &format!("{hour:02}:{minute:02}"));
-    let day = if picking.day == 0 { "today" } else { weekday(when_at) };
-    let words = if at.big { format!("Call it for {day}") } else { "Call a night".to_owned() };
     let rect = fit.rect(time + 14.0, row, width - time - 14.0, 66.0);
-    if button(ui, fit, rect, "Call a night", &words, kit::accent(), when_at >= state.now + NOTICE_SECS) {
+    if button(ui, fit, rect, "Call a night", "Call a night", kit::accent(), when_at >= state.now + NOTICE_SECS) {
         *press = Some(Press::Ask(NightAsk::Call { at: when_at }));
     }
     row + 66.0
@@ -299,11 +295,13 @@ fn table(ui: &mut egui::Ui, at: &Column, state: &NightState, night: &NightView, 
             let answers = [Rsvp::In, Rsvp::Maybe, Rsvp::Cant];
             let chosen = me.and_then(|g| g.rsvp).and_then(|r| answers.iter().position(|a| *a == r)).unwrap_or(usize::MAX);
             let off = night.caller == state.you;
-            let tabs = if off { width - 214.0 } else { width };
+            // In a narrow column the answers need most of the line.
+            let (word, wide) = if width < 480.0 { ("Call off", 128.0) } else { ("Call it off", 200.0) };
+            let tabs = if off { width - wide - 14.0 } else { width };
             if let Some(i) = fit.segmented(ui, fit.rect(0.0, y, tabs, 56.0), &["I'm in", "Maybe", "Can't"], chosen) {
                 *press = Some(Press::Ask(NightAsk::Rsvp { answer: answers[i] }));
             }
-            if off && button(ui, fit, fit.rect(width - 200.0, y, 200.0, 56.0), "Call it off", "Call it off", kit::pal::muted(), true) {
+            if off && button(ui, fit, fit.rect(width - wide, y, wide, 56.0), "Call it off", word, kit::pal::muted(), true) {
                 *press = Some(Press::Ask(NightAsk::CallOff));
             }
         }

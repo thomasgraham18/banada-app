@@ -45,8 +45,9 @@ use crate::{
 /// A site that sleeps on it: what is held comes back only after this many
 /// tries in vain (and a day of silence).
 pub(super) const TRIES: usize = 3;
-/// A turn as the clock bar counts it.
+/// A turn, and the winner's choice to show, as the clock bar counts them.
 const TURN_MS: f32 = 20_000.0;
+const CHOOSE_MS: f32 = 5_000.0;
 const EMOTES: [(&str, Emote); 6] = [
     ("Cheer", Emote::Cheer),
     ("Gasp", Emote::Gasp),
@@ -110,6 +111,8 @@ pub struct FriendsSide {
     said: bool,
     felt: Felt,
     controls: Controls,
+    /// The reactions are out.
+    reacting: bool,
     /// What this player would sit down to.
     pub(super) choice: Kind,
     seats: [Since; SEATS],
@@ -145,6 +148,7 @@ impl Default for FriendsSide {
             said: false,
             felt: Felt::default(),
             controls: Controls::default(),
+            reacting: false,
             choice: Kind::Chips,
             seats: Default::default(),
             step: (0, 0),
@@ -366,8 +370,8 @@ impl FriendsSide {
     }
 
     /// `ui` is the whole page, under which the top row is drawn already.
-    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], time: f64) -> Option<Nav> {
-        let stage = tt::Stage::new(ui.max_rect());
+    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], list: &mut bool, time: f64) -> Option<Nav> {
+        let stage = tt::Stage::new(ui.ctx(), ui.max_rect());
         if desk.settings.get().account.is_none() && sign_in::offered(desk.settings.get()) {
             return below(ui, &stage, |ui, page| trouble(ui, page, &mut self.service, Problem::SignedOut, desk.moves));
         }
@@ -402,7 +406,7 @@ impl FriendsSide {
         if answer.table.is_some() {
             self.watched = Some(answer.game);
             self.ending = None;
-            return self.table(ui, &stage, desk, friends, &answer, problem, time);
+            return self.table(ui, &stage, desk, friends, &answer, problem, list, time);
         }
         below(ui, &stage, |ui, page| {
             let mut nav = None;
@@ -446,7 +450,7 @@ impl FriendsSide {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn table(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk, friends: &[Friend], answer: &Answer, problem: Option<Problem>, time: f64) -> Option<Nav> {
+    fn table(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk, friends: &[Friend], answer: &Answer, problem: Option<Problem>, list: &mut bool, time: f64) -> Option<Nav> {
         let view = answer.table.as_ref()?;
         let busy = self.felt.lay(ui, view, desk.moves, time);
         let me = mine_of(answer);
@@ -501,25 +505,20 @@ impl FriendsSide {
             ui.ctx().request_repaint_after(left);
             line.clone_into(&mut walrus);
         }
-        // The line across the table is the clock.
-        let secs = left.div_ceil(1000);
-        let seconds = format!("{secs} {}", if secs == 1 { "second" } else { "seconds" });
-        let acting = answer.phase == Phase::Acting && !busy;
-        let bar = match view.turn {
-            _ if answer.settling => ("Game over".to_owned(), kit::pal::violet()),
-            _ if busy => ("Dealing".to_owned(), kit::pal::violet()),
-            _ if answer.phase == Phase::Choosing => (format!("All folded · {seconds}"), kit::pal::violet()),
-            _ if answer.phase == Phase::Dealing => ("No more betting".to_owned(), kit::pal::amber()),
-            Some(i) if me.is_some_and(|m| m.0 == i) => (format!("Your turn · {seconds}"), kit::pal::cyan()),
-            Some(i) => (format!("{}'s turn · {seconds}", name(i)), kit::pal::violet()),
-            None => ("The next card".to_owned(), kit::pal::violet()),
+        // The clock of a turn, or of the winner's choice.
+        let acting = answer.phase == Phase::Acting && view.turn.is_some();
+        let whole = match answer.phase {
+            _ if busy || answer.settling => None,
+            Phase::Choosing => Some(CHOOSE_MS),
+            _ => acting.then_some(TURN_MS),
         };
-        let part = if acting && view.turn.is_some() { (left as f32 / TURN_MS).clamp(0.0, 1.0) } else { 1.0 };
+        let own = me.is_some_and(|m| view.turn == Some(m.0)) || answer.phase == Phase::Choosing;
+        let clock = whole.map(|whole| (left as f32 / whole, left.div_ceil(1000), own));
         let settings = matches!(problem, Some(Problem::SignedOut | Problem::NoCard));
         let trouble_line = problem.map(|p| (trouble_words(p), if settings { "Open Settings" } else { "Try again" }));
-        let scene = Scene { view, mine: answer.mine.as_ref(), seats: &seats, walrus: &walrus, aurora: desk.igloo.get().uses(Item::CardBacks), moves: desk.moves, time, bar: (bar.0, part, bar.1), trouble: trouble_line, aside: false };
+        let scene = Scene { view, mine: answer.mine.as_ref(), seats: &seats, walrus: &walrus, aurora: desk.igloo.get().uses(Item::CardBacks), moves: desk.moves, time, clock, trouble: trouble_line };
         let mut nav = None;
-        if self.felt.draw(ui, stage, &scene).trouble {
+        if self.felt.draw(ui, stage, &scene, list).trouble {
             if settings {
                 nav = Some(Nav::Go(Page::Settings));
             } else {
@@ -544,8 +543,8 @@ impl FriendsSide {
             && view.seats.iter().filter(|s| !s.out && !s.folded).count() == 1
             && view.end.as_ref().is_some_and(|e| e.won.get(seat).is_some_and(|&n| n > 0));
         if chair.away && !self.left {
-            controls::beside(ui, stage, "You're away, so your seat plays by itself.");
-            if controls::call_to_action(ui, stage, "I'm back", "play your own cards again", self.free(), moves) {
+            controls::line(ui, stage, (840.0, 566.0), "You're away, so your seat plays by itself.", kit::pal::text());
+            if controls::call_to_action(ui, stage, controls::MIDDLE, "I'm back", "play your own cards again", self.free(), moves) {
                 self.send(ui, Ask::Back);
             }
         } else if my_turn && !busy {
@@ -560,7 +559,7 @@ impl FriendsSide {
             }
         } else if answer.phase == Phase::Choosing && won_alone && !busy {
             let mut show = controls::shows(ui, stage, 0, self.free(), moves);
-            if controls::call_to_action(ui, stage, "Keep them", "nobody sees your cards", self.free(), moves) {
+            if controls::call_to_action(ui, stage, controls::MIDDLE, "Keep them", "nobody sees your cards", self.free(), moves) {
                 show = Some(0);
             }
             if let Some(cards) = show {
@@ -573,33 +572,49 @@ impl FriendsSide {
                 _ if mine.is_none() => "You're in from the next hand.".to_owned(),
                 _ if busy => String::new(),
                 _ if answer.phase == Phase::Choosing => "Waiting to see whether the winner shows.".to_owned(),
-                _ if view.end.is_some() => {
-                    // Who beat what, while the cards can be looked at.
-                    let how = super::words::ending(view, Some(seat), name).map_or_else(String::new, |e| e.sentence + " ");
-                    format!("{how}The next hand is on its way.")
-                }
+                _ if view.end.is_some() => "The next hand is on its way.".to_owned(),
                 _ if answer.phase == Phase::Dealing => "No more betting. Here they come.".to_owned(),
                 _ => view.turn.map_or_else(String::new, |i| format!("Waiting for {}.", name(i))),
             };
-            controls::line(ui, stage, stage.pick(50.0, 40.0), &line, kit::pal::text());
+            controls::line(ui, stage, (770.0, 512.0), &line, kit::pal::muted());
             self.since = time;
         }
         let wait = self.reacted + REACT_EVERY_MS as f64 / 1000.0 - time;
         if wait > 0.0 {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(wait));
         }
+        self.reactions(ui, stage, moves, wait <= 0.0, time);
+    }
+
+    /// "React" near the player's buddy, clear of the moves, and the six it opens.
+    fn reactions(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, moves: bool, ready: bool, time: f64) {
         let x0 = stage.cx() - stage.span() / 2.0;
+        let [x, y, w, h] = if stage.small { [x0 + 176.0, 450.0, 70.0, 24.0] } else { [x0 + 2.0, 765.0, 86.0, 34.0] };
+        let place = stage.area(x, y, w, h);
+        let panel = if stage.small { stage.area(x0, 328.0, 290.0, 62.0) } else { stage.area(x0, 530.0, 346.0, 76.0) };
+        if self.reacting {
+            let away = ui.input(|i| i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(|p| !panel.contains(p) && !place.contains(p)));
+            if away || ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                self.reacting = false;
+                ui.ctx().request_repaint();
+            }
+        }
+        if controls::press(ui, stage, [x, y, w, h], Action::new("React", "", kit::pal::cyan()), (13.0, 12.0), (11.0, 10.0), moves) {
+            self.reacting = !self.reacting;
+            ui.ctx().request_repaint();
+        }
+        if !self.reacting {
+            return;
+        }
+        ui.painter().rect_filled(panel, kit::radius::CARD, kit::look().ground);
+        ui.interact(panel, ui.scope_id().with("reactions"), Sense::click());
         for (i, (label, what)) in EMOTES.into_iter().enumerate() {
-            let rect = if stage.small {
-                [x0 + [0.0, 90.0][i % 2], 329.0 + (i / 2) as f32 * 21.0, [86.0, 108.0][i % 2], 20.0]
-            } else {
-                let (x, w) = [(0.0, 104.0), (112.0, 104.0), (224.0, 160.0), (0.0, 120.0), (128.0, 120.0), (256.0, 160.0)][i];
-                [x0 + x, 642.0 + (i / 3) as f32 * 34.0, w, 30.0]
-            };
-            ui.add_enabled_ui(wait <= 0.0, |ui| {
-                if controls::press(ui, stage, rect, Action::new(label, "", kit::pal::cyan()), (13.0, 12.0), (10.0, 10.0), moves) {
+            let (col, row) = ((i % 3) as f32, (i / 3) as f32);
+            let rect = if stage.small { [x0 + 2.0 + col * 96.0, 332.0 + row * 29.0, 92.0, 26.0] } else { [x0 + 4.0 + col * 114.0, 534.0 + row * 36.0, 110.0, 32.0] };
+            ui.add_enabled_ui(ready, |ui| {
+                if controls::press(ui, stage, rect, Action::new(label, "", kit::pal::cyan()), (12.0, 12.0), (10.0, 10.0), moves) {
                     self.send(ui, Ask::React { what });
-                    self.reacted = time;
+                    (self.reacted, self.reacting) = (time, false);
                 }
             });
         }
@@ -608,16 +623,15 @@ impl FriendsSide {
     fn watching(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk, answer: &Answer) {
         let kind = answer.kind.unwrap_or(Kind::Chips);
         let can = answer.late && money::can_buy(desk.igloo.get(), kind) && self.free();
-        let (x, y, w) = controls::area(stage);
-        let (top, tall, gap) = stage.pick((6.0, 66.0, 16.0), (0.0, 70.0, 12.0));
-        let each = (w - gap) / 2.0;
+        let (top, tall, each, gap) = stage.pick((746.0, 72.0, 272.0, 16.0), (494.0, 62.0, 212.0, 16.0));
+        let pair = stage.cx() - each - gap / 2.0;
         if answer.late {
             let mut action = Action::new("Take a seat", "1,000 chips", kit::pal::coral()).lit();
             if !can {
                 (action.state, action.color) = (tt::State::Outline, kit::pal::muted());
             }
             ui.add_enabled_ui(can, |ui| {
-                if controls::press(ui, stage, [x, y + top, each, tall], action, (26.0, 15.0), (20.0, 13.0), desk.moves) {
+                if controls::press(ui, stage, [pair, top, each, tall], action, (26.0, 15.0), (20.0, 13.0), desk.moves) {
                     self.sit(desk, answer.game, kind);
                     ui.ctx().request_repaint();
                 }
@@ -625,9 +639,9 @@ impl FriendsSide {
         }
         let label = if answer.queued { "Don't keep me a seat" } else { "Next game" };
         let line = if answer.queued { "watch the next one instead" } else { "keep me a seat" };
-        let left = if answer.late { x + each + gap } else { x + (w - each) / 2.0 };
+        let left = if answer.late { stage.cx() + gap / 2.0 } else { stage.cx() - each / 2.0 };
         ui.add_enabled_ui(self.free(), |ui| {
-            if controls::press(ui, stage, [left, y + top, each, tall], Action::new(label, line, kit::pal::cyan()), (22.0, 15.0), (16.0, 13.0), desk.moves) {
+            if controls::press(ui, stage, [left, top, each, tall], Action::new(label, line, kit::pal::cyan()), (18.0, 14.0), (15.0, 12.0), desk.moves) {
                 self.send(ui, Ask::Queue { on: !answer.queued });
             }
         });
@@ -648,10 +662,7 @@ impl FriendsSide {
             _ if answer.chairs.iter().all(|c| !c.key.is_empty() && c.real) => "All six seats are taken. You can watch.".to_owned(),
             _ => "A game is on. You can watch.".to_owned(),
         };
-        let at = stage.at(x + w / 2.0, y + top + tall + stage.pick(8.0, 8.0));
-        let style = tt::Type::body(stage, stage.pick(16.0, 14.0));
-        let rect = tt::paragraph(ui.painter(), at, Align2::CENTER_TOP, stage.len(w), 6, &line, &style, kit::pal::text());
-        tt::named(ui, rect, &line);
+        controls::line(ui, stage, (top + tall + 8.0, top + tall + 6.0), &line, kit::pal::muted());
     }
 }
 

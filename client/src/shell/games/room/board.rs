@@ -10,7 +10,7 @@ use banada_core::{
     gamenight_result::NightGame,
     talk::{night_game, Tally, TalkAnswer},
 };
-use banada_ui::{self as kit, space, text, text_strong};
+use banada_ui::{self as kit, fit, space, text, text_strong};
 use eframe::egui::{self, pos2, vec2, Align2, RichText, Sense};
 
 use super::{super::{levels, pick_box, Desk}, lines, talk};
@@ -22,6 +22,12 @@ use crate::{
 
 /// The picker: a game's id, and `""` for all of them together.
 const PICKS: [&str; 9] = ["", "chess", "board", "fourinarow", "fleet", "dice", "cards", "draw", "holdem"];
+
+/// At the usual size, the widest the two lists of a game's board are side by
+/// side (further apart, a name and its number are hard to read across), and
+/// the width of a village board.
+const BOTH_LISTS: f32 = 1100.0;
+const VILLAGE_WIDE: f32 = 520.0;
 
 /// The village's boards: from the lineup in hand, nothing asked of the site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,11 +103,11 @@ pub struct Side {
     open: Open,
     /// Games held back from this player: they have no board to pick.
     pub held: BTreeSet<NightGame>,
-    pick: &'static str,
+    pub(super) pick: &'static str,
     /// A village board is shown instead of a game's.
-    village: Option<Village>,
+    pub(super) village: Option<Village>,
     /// The boards asked for since the page was opened (`None`: no answer).
-    got: BTreeMap<&'static str, Option<TalkAnswer>>,
+    pub(super) got: BTreeMap<&'static str, Option<TalkAnswer>>,
     asking: Option<(&'static str, Receiver<Option<TalkAnswer>>)>,
     /// Thaw & Order, kept up to date by the shell (`App::talk_news`).
     pub rulings: Vec<talk::Ruling>,
@@ -144,24 +150,29 @@ impl Side {
     }
 
     /// The open page.
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, desk: &Desk, friends: &[Friend]) {
-        if kit::secondary_button(ui, "All tables", true) {
-            self.close();
-        }
-        ui.add_space(space::M);
-        match self.open {
-            Open::Rulings => {
-                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-                talk::list(ui, &self.rulings, now);
+    /// `by`: how much bigger than usual, for this window (`fit::comfort`).
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, desk: &Desk, friends: &[Friend], by: f32) {
+        // A column of its own: the bar above keeps its size.
+        ui.vertical(|ui| {
+            fit::flow(ui, by);
+            if kit::secondary_button_scaled(ui, "All tables", true, by) {
+                self.close();
             }
-            Open::Boards => self.boards(ui, desk, friends),
-            Open::Tables => {}
-        }
+            ui.add_space(space::M * by);
+            match self.open {
+                Open::Rulings => {
+                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                    talk::list(ui, &self.rulings, now, by);
+                }
+                Open::Boards => self.boards(ui, desk, friends, by),
+                Open::Tables => {}
+            }
+        });
     }
 
-    fn boards(&mut self, ui: &mut egui::Ui, desk: &Desk, friends: &[Friend]) {
-        kit::section_label(ui, "Boards");
-        ui.add_space(space::S);
+    fn boards(&mut self, ui: &mut egui::Ui, desk: &Desk, friends: &[Friend], by: f32) {
+        kit::section_label_scaled(ui, "Boards", by);
+        ui.add_space(space::S * by);
         ui.horizontal_wrapped(|ui| {
             let held: Vec<&str> = PICKS.into_iter().filter(|id| night_game(id).is_some_and(|g| self.held.contains(&g))).collect();
             if held.contains(&self.pick) {
@@ -169,40 +180,34 @@ impl Side {
             }
             for id in PICKS.into_iter().filter(|id| !held.contains(id)) {
                 let name = if id.is_empty() { "All games" } else { lines::title(id).unwrap_or(id) };
-                let galley = ui.painter().layout_no_wrap(name.to_owned(), text_strong(13.0), kit::pal::text());
-                let (rect, _) = ui.allocate_exact_size(vec2(galley.size().x + 24.0, 30.0), Sense::hover());
-                if pick_box(ui, rect, id, name, self.village.is_none() && self.pick == id, true).clicked() {
+                if pick(ui, id, name, self.village.is_none() && self.pick == id, by) {
                     (self.pick, self.village) = (id, None);
                 }
-                ui.painter().galley(rect.center() - galley.size() / 2.0, galley, kit::pal::text());
             }
         });
-        ui.add_space(space::S);
-        kit::mono_label(ui, "Village", 11.0, kit::pal::muted(), 0.16);
+        ui.add_space(space::S * by);
+        kit::mono_label(ui, "Village", 11.0 * by, kit::pal::muted(), 0.16);
         ui.horizontal_wrapped(|ui| {
             for board in Village::ALL {
-                let galley = ui.painter().layout_no_wrap(board.name().to_owned(), text_strong(13.0), kit::pal::text());
-                let (rect, _) = ui.allocate_exact_size(vec2(galley.size().x + 24.0, 30.0), Sense::hover());
-                if pick_box(ui, rect, board.name(), board.name(), self.village == Some(board), true).clicked() {
+                if pick(ui, board.name(), board.name(), self.village == Some(board), by) {
                     self.village = Some(board);
                 }
-                ui.painter().galley(rect.center() - galley.size() / 2.0, galley, kit::pal::text());
             }
         });
-        ui.add_space(space::M);
+        ui.add_space(space::M * by);
         if let Some(board) = self.village {
-            village_board(ui, board, desk, friends);
+            village_board(ui, board, desk, friends, by);
             return;
         }
         self.hear(ui.ctx(), desk, friends, self.pick);
         let muted = |ui: &mut egui::Ui, words: &str| {
-            ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::muted()));
+            ui.label(RichText::new(words).font(text(14.0 * by)).color(kit::pal::muted()));
         };
         let answer = match self.got.get(self.pick) {
             None => return muted(ui, "Asking the Walrus..."),
             Some(None) => {
                 muted(ui, "The server didn't answer. The boards are kept there.");
-                if kit::secondary_button(ui, "Try again", true) {
+                if kit::secondary_button_scaled(ui, "Try again", true, by) {
                     self.got.remove(self.pick);
                 }
                 return;
@@ -234,27 +239,29 @@ impl Side {
         }
         if let Some(holder) = holder {
             let words = if holder == "You" { "You hold the trophy.".to_owned() } else { format!("{holder} holds the trophy.") };
-            ui.label(RichText::new(words).font(text_strong(15.0)).color(kit::pal::amber()));
-            ui.add_space(space::S);
+            ui.label(RichText::new(words).font(text_strong(15.0 * by)).color(kit::pal::amber()));
+            ui.add_space(space::S * by);
         }
-        ui.columns(2, |both| {
-            for (ui, (title, rows)) in both.iter_mut().zip(&columns) {
-                kit::card(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    kit::mono_label(ui, title, 11.0, kit::accent(), 0.16);
-                    ui.add_space(space::XS);
-                    if rows.is_empty() {
-                        muted(ui, "Nobody yet.");
-                    }
-                    for (i, (name, wins)) in rows.iter().enumerate() {
-                        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
-                        let painter = ui.painter();
-                        let color = if i == 0 { kit::pal::warm_white() } else { kit::pal::text() };
-                        painter.text(pos2(rect.left(), rect.center().y), Align2::LEFT_CENTER, format!("{}.  {name}", i + 1), text(15.0), color);
-                        painter.text(pos2(rect.right(), rect.center().y), Align2::RIGHT_CENTER, wins.to_string(), kit::mono(14.0), color);
-                    }
-                });
-            }
+        // Even, so that both columns land on egui's grid.
+        let gap = ui.spacing().item_spacing.x;
+        let wide = ((ui.available_width() - gap).min(BOTH_LISTS * by) / 2.0).floor() * 2.0 + gap;
+        ui.allocate_ui(vec2(wide, 0.0), |ui| {
+            ui.columns(2, |both| {
+                for (ui, (title, rows)) in both.iter_mut().zip(&columns) {
+                    kit::card_scaled(ui, by, |ui| {
+                        kit::mono_label(ui, title, 11.0 * by, kit::accent(), 0.16);
+                        ui.add_space(space::XS * by);
+                        if rows.is_empty() {
+                            muted(ui, "Nobody yet.");
+                        }
+                        for (i, (name, wins)) in rows.iter().enumerate() {
+                            let color = if i == 0 { kit::pal::warm_white() } else { kit::pal::text() };
+                            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0 * by), Sense::hover());
+                            row(ui.painter(), rect, &format!("{}.  {name}", i + 1), &wins.to_string(), color, by);
+                        }
+                    });
+                }
+            });
         });
     }
 
@@ -287,32 +294,49 @@ impl Side {
     }
 }
 
-fn village_board(ui: &mut egui::Ui, board: Village, desk: &Desk, friends: &[Friend]) {
+/// A game or a village board's name, to pick it by. True when pressed.
+fn pick(ui: &mut egui::Ui, id: &str, name: &str, on: bool, by: f32) -> bool {
+    let galley = ui.painter().layout_no_wrap(name.to_owned(), text_strong(13.0 * by), kit::pal::text());
+    let (rect, _) = ui.allocate_exact_size(vec2(galley.size().x + 24.0 * by, 30.0 * by), Sense::hover());
+    let pressed = pick_box(ui, rect, id, name, on, true).clicked();
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, kit::pal::text());
+    pressed
+}
+
+/// A line of a board: the name, cut short where it has to be, and the figure
+/// at the right.
+fn row(painter: &egui::Painter, rect: egui::Rect, name: &str, value: &str, color: egui::Color32, by: f32) {
+    let value = painter.layout_no_wrap(value.to_owned(), kit::mono(14.0 * by), color);
+    let room = rect.width() - value.size().x - 12.0 * by;
+    kit::paint::text_elided(painter, rect.left_center(), name, text(15.0 * by), color, room.max(0.0));
+    painter.galley(pos2(rect.right() - value.size().x, rect.center().y - value.size().y / 2.0), value, color);
+}
+
+fn village_board(ui: &mut egui::Ui, board: Village, desk: &Desk, friends: &[Friend], by: f32) {
     let rows = ranked(board, standing(desk.igloo.get()), friends);
-    let width = ui.available_width().min(520.0);
-    kit::card(ui, |ui| {
-        ui.set_width(width - 32.0);
-        kit::mono_label(ui, board.name(), 11.0, kit::accent(), 0.16);
-        ui.add_space(space::XS);
-        for (place, who, standing) in &rows {
-            let friend = who.map(|i| &friends[i]);
-            let name = friend.map_or("You", |f| lineup::owner(f));
-            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
-            let painter = ui.painter();
-            let color = if friend.is_none() { kit::accent() } else if *place == 1 { kit::pal::warm_white() } else { kit::pal::text() };
-            painter.text(rect.left_center(), Align2::LEFT_CENTER, format!("{place}."), kit::mono(14.0), color);
-            let mut x = rect.left() + 32.0;
-            if board == Village::Level {
-                levels::emblem(painter, egui::Rect::from_min_size(pos2(x, rect.center().y - 12.0), egui::Vec2::splat(24.0)), &levels::rank_of(standing));
-                x += 32.0;
+    let wide = ui.available_width().min(VILLAGE_WIDE * by);
+    ui.allocate_ui(vec2(wide, 0.0), |ui| {
+        kit::card_scaled(ui, by, |ui| {
+            kit::mono_label(ui, board.name(), 11.0 * by, kit::accent(), 0.16);
+            ui.add_space(space::XS * by);
+            for (place, who, standing) in &rows {
+                let friend = who.map(|i| &friends[i]);
+                let name = friend.map_or("You", |f| lineup::owner(f));
+                let (mut rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0 * by), Sense::hover());
+                let painter = ui.painter();
+                let color = if friend.is_none() { kit::accent() } else if *place == 1 { kit::pal::warm_white() } else { kit::pal::text() };
+                painter.text(rect.left_center(), Align2::LEFT_CENTER, format!("{place}."), kit::mono(14.0 * by), color);
+                rect.min.x += 32.0 * by;
+                if board == Village::Level {
+                    let size = egui::Vec2::splat(24.0 * by);
+                    levels::emblem(painter, egui::Rect::from_min_size(pos2(rect.left(), rect.center().y - size.y / 2.0), size), &levels::rank_of(standing));
+                    rect.min.x += 32.0 * by;
+                }
+                row(painter, rect, name, &board.value(standing), color, by);
             }
-            let value = painter.layout_no_wrap(board.value(standing), kit::mono(14.0), color);
-            let room = rect.right() - x - value.size().x - 12.0;
-            kit::paint::text_elided(painter, pos2(x, rect.center().y), name, text(15.0), color, room.max(0.0));
-            painter.galley(pos2(rect.right() - value.size().x, rect.center().y - value.size().y / 2.0), value, color);
-        }
-        ui.add_space(space::S);
-        ui.label(RichText::new("As of each friend's last visit.").font(text(13.0)).color(kit::pal::muted()));
+            ui.add_space(space::S * by);
+            ui.label(RichText::new("As of each friend's last visit.").font(text(13.0 * by)).color(kit::pal::muted()));
+        });
     });
 }
 

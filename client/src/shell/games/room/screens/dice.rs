@@ -470,19 +470,20 @@ impl Screen for ColdBluff {
 
 /// A small on/off switch with its words beside it.
 fn switch(ui: &mut egui::Ui, on: &mut bool, words: &str) -> egui::Response {
-    let galley = ui.painter().layout_no_wrap(words.to_owned(), kit::text(14.0), kit::pal::muted());
-    let (rect, mut response) = ui.allocate_exact_size(egui::vec2(44.0 + 10.0 + galley.size().x, 24.0), egui::Sense::click());
+    let by = kit::fit::flowing(ui);
+    let galley = ui.painter().layout_no_wrap(words.to_owned(), kit::text(14.0 * by), kit::pal::muted());
+    let (rect, mut response) = ui.allocate_exact_size(egui::vec2(54.0 * by + galley.size().x, 24.0 * by), egui::Sense::click());
     if response.clicked() {
         *on = !*on;
         response.mark_changed();
     }
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, *on, words));
-    let pill = egui::Rect::from_min_size(rect.min, egui::vec2(44.0, 24.0));
+    let pill = egui::Rect::from_min_size(rect.min, egui::vec2(44.0, 24.0) * by);
     let color = if *on { kit::accent() } else { kit::pal::muted() };
     let painter = ui.painter();
-    painter.rect_stroke(pill, 12.0, egui::Stroke::new(1.5, if *on { color } else { kit::look().line }), egui::StrokeKind::Inside);
-    let knob = if *on { pill.right() - 12.0 } else { pill.left() + 12.0 };
-    painter.circle_filled(egui::pos2(knob, pill.center().y), 7.5, color);
-    painter.galley(egui::pos2(pill.right() + 10.0, rect.center().y - galley.size().y / 2.0), galley, kit::pal::muted());
+    painter.rect_stroke(pill, 12.0 * by, egui::Stroke::new(1.5, if *on { color } else { kit::look().line }), egui::StrokeKind::Inside);
+    let knob = if *on { pill.right() - 12.0 * by } else { pill.left() + 12.0 * by };
+    painter.circle_filled(egui::pos2(knob, pill.center().y), 7.5 * by, color);
+    painter.galley(egui::pos2(pill.right() + 10.0 * by, rect.center().y - galley.size().y / 2.0), galley, kit::pal::muted());
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

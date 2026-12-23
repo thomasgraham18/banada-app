@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 
+use super::player::HEIGHT as PLAYER;
 use banada_ui::{self as kit, NAV_FOLDED_WIDTH, NAV_WIDTH, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, pos2, vec2, Event, LayerId, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Shape, TouchPhase, Vec2, ViewportId};
 
@@ -49,6 +50,22 @@ const WINDOWS: [(f32, f32, f32); 30] = [
     (1504.0, 1002.7, 1.5),
     (2048.0, 864.0, 1.25),
 ];
+/// The same with Banada's own zoom, and with the music player along the foot:
+/// width, height, display scale, zoom, player.
+const ZOOMED: [(f32, f32, f32, f32, bool); 12] = [
+    (1920.0, 1080.0, 1.0, 0.8, false),
+    (1920.0, 1080.0, 1.0, 1.1, false),
+    (1920.0, 1080.0, 1.0, 1.25, true),
+    (1920.0, 1080.0, 1.0, 1.5, false),
+    (1536.0, 864.0, 1.25, 1.25, false),
+    (1600.0, 960.0, 1.0, 1.25, false),
+    (2560.0, 1440.0, 1.0, 1.75, false),
+    (3440.0, 1440.0, 1.0, 1.25, false),
+    (1280.0, 800.0, 1.0, 0.9, false),
+    (1280.0, 720.0, 1.5, 1.0, true),
+    (1920.0, 1080.0, 1.0, 1.0, true),
+    (5120.0, 1440.0, 1.0, 1.0, true),
+];
 /// Text is at least this many points.
 const LEAST_TEXT: f32 = 9.0;
 /// Closer than this is touching, not wrong.
@@ -66,14 +83,22 @@ pub(crate) fn check(mut page: impl FnMut(&mut egui::Ui)) -> Vec<String> {
     let mut wrong: BTreeMap<String, Vec<String>> = BTreeMap::new();
     // One context for every window: fonts are the slow part to make.
     let ctx = context();
-    for (wide, high, scale) in WINDOWS {
-        for (side, sidebar) in [("", NAV_WIDTH), (", sidebar folded", NAV_FOLDED_WIDTH)] {
-            let size = format!("{wide}x{high} at {}%{side}", (scale * 100.0) as u32);
-            for found in Window::new(&ctx, vec2(wide, high), scale, sidebar).check(&mut page) {
-                let at = wrong.entry(found).or_default();
-                if at.last() != Some(&size) {
-                    at.push(size.clone());
-                }
+    let plain = WINDOWS.iter().flat_map(|&(wide, high, scale)| [NAV_WIDTH, NAV_FOLDED_WIDTH].map(|sidebar| (vec2(wide, high), scale, sidebar, 1.0, false)));
+    let zoomed = ZOOMED.iter().map(|&(wide, high, scale, zoom, player)| (vec2(wide, high), scale, NAV_WIDTH, zoom, player));
+    for (size, scale, sidebar, zoom, player) in plain.chain(zoomed) {
+        let mut name = format!("{}x{} at {}%", size.x, size.y, (scale * 100.0) as u32);
+        for (said, words) in [(sidebar < NAV_WIDTH, ", sidebar folded"), (player, ", music player")] {
+            name += if said { words } else { "" };
+        }
+        if zoom != 1.0 {
+            name += &format!(", zoom {}%", (zoom * 100.0) as u32);
+        }
+        let mut window = Window::new(&ctx, size / zoom, scale, sidebar);
+        (window.zoom, window.player) = (zoom, player);
+        for found in window.check(&mut page) {
+            let at = wrong.entry(found).or_default();
+            if at.last() != Some(&name) {
+                at.push(name.clone());
             }
         }
     }
@@ -118,6 +143,8 @@ struct Window {
     size: Vec2,
     scale: f32,
     sidebar: f32,
+    zoom: f32,
+    player: bool,
     time: f64,
 }
 
@@ -141,18 +168,22 @@ impl Window {
             m.reset_areas();
         });
         kit::sprite::draw_no_pictures(ctx);
-        Window { ctx: ctx.clone(), size, scale, sidebar, time: 0.0 }
+        Window { ctx: ctx.clone(), size, scale, sidebar, zoom: 1.0, player: false, time: 0.0 }
     }
 
     fn frame(&mut self, events: Vec<Event>, page: &mut impl FnMut(&mut egui::Ui)) -> Frame {
         self.time += 0.5;
         let mut input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)), time: Some(self.time), predicted_dt: 0.5, events, ..Default::default() };
         input.viewports.entry(ViewportId::ROOT).or_default().native_pixels_per_point = Some(self.scale);
-        let sidebar = self.sidebar;
+        self.ctx.set_zoom_factor(self.zoom);
+        let (sidebar, player) = (self.sidebar, self.player);
         let mut frame = Frame::default();
         let mut out = self.ctx.run_ui(input, |ui| {
             egui::Panel::top("sizes-title").exact_size(TITLE_BAR_HEIGHT).frame(egui::Frame::new()).show(ui, |_| {});
             egui::Panel::left("sizes-nav").exact_size(sidebar).resizable(false).frame(egui::Frame::new()).show(ui, |_| {});
+            if player {
+                egui::Panel::bottom("sizes-player").exact_size(PLAYER).frame(egui::Frame::new()).show(ui, |_| {});
+            }
             page(ui);
             frame = read(ui.ctx());
         });
@@ -248,13 +279,16 @@ impl Window {
     /// At the end of the scrolling: nothing may still be cut off by the
     /// window's bottom.
     fn look_below(&self, frame: &Frame, wrong: &mut Vec<String>) {
-        let bottom = self.size.y;
-        // Cut by the window, not by a box of its own that scrolls inside it.
-        let lost = |rect: Rect, clip: Rect| rect.bottom() > bottom + 0.5 && clip.bottom() >= bottom - 1.0;
-        for line in frame.lines.iter().filter(|l| lost(l.ink, l.clip)) {
+        // Cut by the window, not by a box of its own that scrolls inside it. A
+        // modal may lie over the music player.
+        let lost = |rect: Rect, clip: Rect, layer: LayerId| {
+            let bottom = self.size.y - if self.player && layer == LayerId::background() { PLAYER } else { 0.0 };
+            rect.bottom() > bottom + 0.5 && clip.bottom() >= bottom - 1.0
+        };
+        for line in frame.lines.iter().filter(|l| lost(l.ink, l.clip, l.layer)) {
             wrong.push(format!("{:?} is under the bottom of the window", line.words));
         }
-        for click in frame.clicks.iter().filter(|c| lost(c.rect, c.seen)) {
+        for click in frame.clicks.iter().filter(|c| lost(c.rect, c.seen, c.layer)) {
             wrong.push(format!("the button at {} is under the bottom of the window", self.named(click, frame)));
         }
     }

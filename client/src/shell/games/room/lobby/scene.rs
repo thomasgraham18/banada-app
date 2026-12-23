@@ -23,13 +23,15 @@ const HALF: f32 = 160.0;
 const TABLE_TOP: f32 = 565.0;
 
 pub struct Scene<'a> {
+    /// The game's name on the sign; none: the room's own.
+    pub sign: Option<&'a str>,
     /// The game's colour and drawing.
     pub color: Color32,
     pub picture: Picture,
     pub dressed: Dressed,
     pub name: &'a str,
-    /// How many may play.
-    pub players: (usize, usize),
+    /// How many may play; none: no other seats are shown.
+    pub players: Option<(usize, usize)>,
     /// Seconds since the game was laid on the table.
     pub since: f64,
     pub moves: bool,
@@ -37,9 +39,10 @@ pub struct Scene<'a> {
     pub deep: f32,
 }
 
-/// Where the dashed seats go, the middle of each, by how many there are.
+/// Where the dashed seats go, the middle of each, by how many there are. A
+/// large table shows five: more would stand over the buddy.
 fn seats(others: usize) -> &'static [(f32, f32)] {
-    const ALL: [(f32, f32); 7] = [(376.0, 501.0), (914.0, 501.0), (1036.0, 521.0), (1146.0, 561.0), (1236.0, 621.0), (254.0, 521.0), (144.0, 561.0)];
+    const ALL: [(f32, f32); 5] = [(376.0, 501.0), (914.0, 501.0), (1036.0, 521.0), (1146.0, 561.0), (1236.0, 621.0)];
     match others {
         // Two play: the one other sits at the right.
         1 => &ALL[1..2],
@@ -58,7 +61,7 @@ pub fn draw(ui: &egui::Ui, fit: Fit, scene: &Scene) {
     // The lamp's light.
     let lamp = scene.deep / 2.0;
     kit::fit::pool(painter, fit.pos(645.0, 330.0 + lamp), fit.vec(600.0, 390.0 + lamp), pink.gamma_multiply(0.12 * kit::look().glow));
-    sign(painter, fit, pink);
+    sign(painter, fit, scene);
 
     let still = at_the_table(ui, scene.moves);
     igloo_art::paint_walrus(painter, fit.pos(645.0, 625.0 + head), fit.len(405.0 + head / 2.0), igloo_art::Walrus::Calm, still);
@@ -67,7 +70,7 @@ pub fn draw(ui: &egui::Ui, fit: Fit, scene: &Scene) {
     let feet = buddy::standing(&scene.dressed, fit.pos(187.0, 690.0 + head), size);
     art::paint_buddy(painter, &scene.dressed, feet, size, still);
 
-    let others = scene.players.1.saturating_sub(1);
+    let others = scene.players.map_or(0, |p| p.1.saturating_sub(1));
     for &(x, y) in seats(others) {
         seat(painter, fit, fit.pos(x, y + head));
     }
@@ -78,12 +81,18 @@ pub fn draw(ui: &egui::Ui, fit: Fit, scene: &Scene) {
     let drop = fit.len(drop(scene.since, scene.moves));
     (scene.picture)(painter, art.translate(vec2(0.0, drop)), scene.color);
 
-    for (x, width, name, under, color) in [
-        (220.0, 200.0, scene.name.to_owned(), "You".to_owned(), kit::accent()),
-        (1060.0, 240.0, format!("{} free", kit::plural(others, "seat")), players_words(scene.players), kit::pal::muted()),
-    ] {
-        fit.words(painter, x, middle - 21.0, Align::Center, text_strong, 25.0, 0.0, kit::pal::text(), width, &name);
+    let words = |x: f32, width: f32, name: &str, under: &str, color: Color32| {
+        fit.words(painter, x, middle - 21.0, Align::Center, text_strong, 25.0, 0.0, kit::pal::text(), width, name);
         fit.words(painter, x, middle + 11.0, Align::Center, mono_bold, 16.0, 0.16, color, width, &under.to_uppercase());
+    };
+    words(220.0, 200.0, scene.name, "You", kit::accent());
+    if let Some((least, most)) = scene.players {
+        // Drawn small, the cloth has no room for the last word.
+        let mut players = players_words((least, most));
+        if fit.len(330.0) < 125.0 && least < most {
+            players = players.replace(" players", "");
+        }
+        words(1045.0, 330.0, &format!("{} free", kit::plural(others, "seat")), &players, kit::pal::muted());
     }
 }
 
@@ -96,16 +105,20 @@ pub fn players_words((least, most): (usize, usize)) -> String {
     }
 }
 
-/// The neon sign, hung over the table.
-fn sign(painter: &Painter, fit: Fit, pink: Color32) {
+/// The neon sign, hung over the table: the game's name in its colour.
+fn sign(painter: &Painter, fit: Fit, scene: &Scene) {
+    let color = if scene.sign.is_some() { scene.color } else { kit::pal::cards() };
     for x in [330.0, 960.0] {
         painter.line_segment([fit.pos(x, 0.0), fit.pos(x, 44.0)], Stroke::new(fit.len(3.0).max(1.0), kit::look().line));
     }
     let plate = fit.rect(195.0, 44.0, 900.0, 170.0);
     painter.rect_filled(plate, fit.len(34.0), kit::look().ground);
-    fit.card(painter, plate, 34.0, 3.5, pink, 1.0);
-    painter.rect_stroke(fit.rect(207.0, 56.0, 876.0, 146.0), fit.len(25.0), Stroke::new(fit.len(2.0).max(1.0), pink.gamma_multiply(0.35)), StrokeKind::Inside);
-    fit.title(painter, 645.0, 131.0, Align::Center, 88.0, 850.0, "Mr. Walrus\u{2019}s game room");
+    fit.card(painter, plate, 34.0, 3.5, color, 1.0);
+    painter.rect_stroke(fit.rect(207.0, 56.0, 876.0, 146.0), fit.len(25.0), Stroke::new(fit.len(2.0).max(1.0), color.gamma_multiply(0.35)), StrokeKind::Inside);
+    match scene.sign {
+        Some(name) => fit.title_in(painter, 645.0, 131.0, Align::Center, 100.0, 830.0, (Color32::WHITE.lerp_to_gamma(color, 0.55), color), name),
+        None => fit.title(painter, 645.0, 131.0, Align::Center, 88.0, 850.0, "Mr. Walrus\u{2019}s game room"),
+    };
 }
 
 /// A free chair: a dashed ring with a plus.

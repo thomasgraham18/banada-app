@@ -7,18 +7,22 @@ use std::{
 };
 
 use banada_core::{
-    buddy::Friend,
+    buddy::{Friend, Standing},
     gamenight::{Guest, NightState, NightView, Phase, Rsvp},
     open_games::Closed,
     pot::{Buy, Due, PotState},
     rooms::SeatView,
+    talk::{GameBoard, Line, Tally, TalkAnswer},
 };
 use eframe::egui::{vec2, Event, PointerButton, Pos2, Rect};
 
 use super::*;
+use super::lobby::games::{shelf, Choice};
 use crate::games::economy::pot::{self as money, SILENT_SECS};
 
 struct Rig {
+    /// Where the page last asked to go.
+    nav: Option<Nav>,
     ctx: egui::Context,
     room: GameRoom,
     igloo: Igloo,
@@ -87,7 +91,7 @@ impl Rig {
             Ok(says.lock().unwrap().clone())
         }));
         let room = GameRoom { service: Some(service), ..GameRoom::default() };
-        let mut rig = Rig { ctx, room, igloo, settings: crate::shell::games::tests::settings(), notes: Notifications::default(), answer, asked, dir, time: 1.0, said: Vec::new(), window: vec2(1100.0, 2400.0) };
+        let mut rig = Rig { nav: None, ctx, room, igloo, settings: crate::shell::games::tests::settings(), notes: Notifications::default(), answer, asked, dir, time: 1.0, said: Vec::new(), window: vec2(1100.0, 2400.0) };
         rig.settle();
         rig
     }
@@ -101,10 +105,11 @@ impl Rig {
         self.time += 0.2;
         let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.window)), time: Some(self.time), events, ..Default::default() };
         let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true, village: &mut Default::default() };
-        let room = &mut self.room;
+        let (room, mut nav) = (&mut self.room, None);
         let mut out = self.ctx.run_ui(input, |ui| {
-            room.show(ui, &mut desk, &[]);
+            nav = room.show(ui, &mut desk, &[]);
         });
+        self.nav = nav.or(self.nav.take());
         out.textures_delta.clear();
         self.said.clear();
         out.shapes.iter().for_each(|s| read(&s.shape, &mut self.said));
@@ -140,6 +145,12 @@ impl Rig {
 
     fn says(&self, words: &str) -> usize {
         self.said.iter().filter(|(t, _)| t.to_lowercase().contains(&words.to_lowercase())).count()
+    }
+
+    /// What `game`'s chip for `stake` says of why it's off.
+    fn off(&self, game: &str, stake: u32) -> Option<String> {
+        let kind = kinds().find(|k| k.name == game).unwrap();
+        self.room.buy_ins(self.igloo.get(), kind).0.into_iter().find(|c| c.stake == stake)?.why
     }
 
     /// Click `game`'s tile, so that its card is the one shown.
@@ -259,15 +270,16 @@ fn a_seat_the_site_shows_stays_held() {
 
 #[test]
 fn what_cannot_be_paid_is_off_and_says_why() {
-    for (name, shells, helped, why) in [
-        ("poor", 30, 0, "You need 50 shells."),
-        ("helped", 50, 40, "The Walrus's help can't buy a seat: you'd need 65 shells."),
+    for (name, shells, helped, stake, why) in [
+        ("poor", 30, 0, 50, "You need 50 shells."),
+        ("helped", 50, 40, 25, "The Walrus's help can't buy a seat: you'd need 65 shells."),
     ] {
         let mut rig = Rig::new(name, shells, takes_buy_ins());
         rig.igloo.update(|s| s.helped = helped);
         rig.settle();
         rig.pick("Snowballs");
-        assert!(rig.says(why) > 0, "{why}: {:?}", rig.said);
+        // The chip says so under the pointer; a game for fun isn't in doubt.
+        assert_eq!((rig.off("Snowballs", stake).as_deref(), rig.says(why)), (Some(why), 0));
         rig.press("50", 0);
         rig.press("open a table", 0);
         assert!(rig.asked().iter().all(|a| buy_of(a).is_none()));
@@ -276,7 +288,7 @@ fn what_cannot_be_paid_is_off_and_says_why() {
     // A site that can't say takes no buy-in.
     let mut rig = Rig::new("shut", 500, Answer::default());
     rig.pick("Icicles");
-    assert!(rig.says("The server can't take buy-ins just now.") > 0, "{:?}", rig.said);
+    assert_eq!(rig.off("Icicles", 50).as_deref(), Some("The server can't take buy-ins just now."));
     rig.press("open a table", 0);
     assert_eq!((rig.asked(), rig.money()), (vec![], (500, 500)));
 }
@@ -382,8 +394,8 @@ fn signed_out_for_a_day_the_buy_in_comes_back() {
 
 const LONG: &str = "Wwwwwwwwwwwwwwwwwwww";
 
-fn friends(name: &str) -> Vec<Friend> {
-    (0..6)
+fn friends(name: &str, n: usize) -> Vec<Friend> {
+    (0..n)
         .map(|i| {
             let text = format!(r#"{{"friends":[{{"key":"f{i}","name":"{name}","owner":"{name}","species":"fox","glow":"mint","accent":"amber","temper":"nosy","days":40,"here":true}}]}}"#);
             banada_core::buddy::parse_lineup(text.as_bytes()).unwrap().remove(0)
@@ -422,7 +434,7 @@ fn a_bare_room_fits_every_window() {
 
 #[test]
 fn a_full_room_fits_every_window() {
-    let friends = friends(LONG);
+    let friends = friends(LONG, 6);
     let seats = ["f0", "f1", "f2", "f3"];
     let tables = [NightGame::Chess, NightGame::FourInARow, NightGame::Dice, NightGame::Cards];
     for (name, phase) in [("planned", Phase::Planned), ("playing", Phase::Playing)] {
@@ -432,9 +444,28 @@ fn a_full_room_fits_every_window() {
         let mut rig = Rig::new(name, 500, answer);
         rig.igloo.update(|s| s.shells = Shells::PURSE);
         rig.settings.update(|s| s.buddy.name = LONG.into());
-        rig.room.lobby.chosen = Some(NightGame::Chess);
+        rig.room.lobby.chosen = Some(Choice::Table(NightGame::Chess));
         fits(&format!("Game room, four tables and a night {name}"), &mut rig, &friends);
     }
+}
+
+/// Every tile: the pointer shows it on the table, a click picks it, and only
+/// the button starts it.
+#[test]
+fn every_game_on_the_shelf_behaves_the_same() {
+    let mut rig = Rig::new("shelf", 500, takes_buy_ins());
+    rig.settle();
+    assert_eq!(rig.room.lobby.chosen, None);
+    for tile in shelf().into_iter().take(9) {
+        rig.press(tile.name, 0);
+        assert_eq!(rig.room.lobby.chosen, Some(tile.choice), "{}", tile.name);
+        assert!(rig.nav.is_none(), "{} started", tile.name);
+        let button = if tile.choice.table().is_some() { "Open a table" } else { "Play" };
+        assert!(rig.said.iter().any(|(t, _)| t.eq_ignore_ascii_case(button)), "{}: {:?}", tile.name, rig.said);
+    }
+    rig.press("Snow Run", 0);
+    rig.press("Play", 0);
+    assert!(matches!(rig.nav, Some(Nav::Go(Page::SnowRun))));
 }
 
 /// No night called yet, and nights won before: the words beside the title.
@@ -443,5 +474,31 @@ fn a_room_with_a_night_to_call_fits_every_window() {
     let mut answer = takes_buy_ins();
     answer.night = NightState { you: "me".to_owned(), now: now_ms() / 1000, won: 12, ..Default::default() };
     let mut rig = Rig::new("call", 500, answer);
-    fits("Game room, a night to call", &mut rig, &friends(LONG));
+    fits("Game room, a night to call", &mut rig, &friends(LONG, 6));
+}
+
+#[test]
+fn the_boards_fit_every_window() {
+    let mut friends = friends(LONG, 8);
+    friends.iter_mut().for_each(|f| f.standing = Some(Standing { level: 50, prestige: 9, purse: Shells::PURSE, things: 99, ..Standing::default() }));
+    let rows: Vec<Tally> = friends.iter().map(|f| Tally { key: f.key.clone(), wins: 4_000_000 }).collect();
+    let board = GameBoard { game: "chess".into(), month: rows.clone(), all: rows, holder: Some("f0".into()) };
+    let mut rig = Rig::new("boards", 500, takes_buy_ins());
+    rig.room.side.open_boards();
+    rig.room.side.pick = "chess";
+    rig.room.side.got.insert("chess", Some(TalkAnswer { board: Some(board), ..TalkAnswer::default() }));
+    fits("A game's board", &mut rig, &friends);
+    rig.room.side.village = Some(board::Village::Level);
+    fits("A village board", &mut rig, &friends);
+}
+
+#[test]
+fn the_rulings_fit_every_window() {
+    let friends = friends(LONG, 8);
+    let moments: Vec<Line> = (1..6).map(|id| Line { id, game: "chess".into(), word: "streak".into(), about: "f0".into(), by: Some("f1".into()), n: 30, at: 1000 }).collect();
+    let mut rig = Rig::new("rulings", 500, takes_buy_ins());
+    rig.room.side.rulings = talk::rulings(&moments, &friends, "me", LONG);
+    assert_eq!(rig.room.side.rulings.len(), 5);
+    rig.room.side.open_rulings();
+    fits("Thaw & Order", &mut rig, &friends);
 }

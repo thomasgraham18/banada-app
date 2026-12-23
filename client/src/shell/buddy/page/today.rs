@@ -5,9 +5,8 @@
 use banada_ui::{
     self as kit,
     fit::{Arrangement, Fit, Sheet},
-    text,
 };
-use eframe::egui::{self, pos2, vec2, Align, Rect};
+use eframe::egui::{self, pos2, vec2, Rect};
 
 use super::{super::{lineup::You, profile, *}, card, doors, link, nearly, tiles, walk, won, Me, TABS_Y};
 use crate::shell::{Nav, Page};
@@ -19,8 +18,8 @@ const CARD_AS_DRAWN: f32 = 1263.0;
 const LINE: f32 = 696.0;
 
 /// How wide the column left of the card is, in units.
-pub(super) fn left_width(big: bool) -> f32 {
-    if big { 580.0 } else { 470.0 }
+pub(super) fn left_width(sheet: &Sheet) -> f32 {
+    sheet.wide([400.0, 480.0, 640.0])
 }
 
 /// Where everything stands in the full arrangement, in units.
@@ -40,11 +39,12 @@ struct Columns {
     extra: f32,
 }
 
-fn columns(size: egui::Vec2, big: bool) -> Columns {
-    let left = left_width(big);
-    let (wide, gap_left, gap_right) = if big { (720.0, 50.0, 60.0) } else { (640.0, 44.0, 44.0) };
-    let card = left + gap_left;
-    let right = card + wide + gap_right;
+fn columns(sheet: &Sheet) -> Columns {
+    let size = sheet.size;
+    let left = left_width(sheet);
+    let (wide, gap) = (sheet.wide([540.0, 640.0, 740.0]), sheet.wide([30.0, 48.0, 90.0]));
+    let card = left + gap;
+    let right = card + wide + gap;
     let (top, bottom) = (TABS_Y, size.y - 26.0);
     let extra = (bottom - top - CARD_AS_DRAWN).max(0.0);
     Columns { left, card: (card, wide), right: (right, size.x - right), top, bottom, ground: top + LINE + extra * 0.62, extra }
@@ -53,7 +53,7 @@ fn columns(size: egui::Vec2, big: bool) -> Columns {
 /// Returns what was chosen and how far down the page reaches, in units.
 pub(super) fn show(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, settings: &mut SettingsStore, you: Option<&You>) -> (Option<Nav>, f32) {
     match sheet.arrangement {
-        Arrangement::Full { big } => full(buddy, ui, sheet, big, me, settings, you),
+        Arrangement::Full => full(buddy, ui, sheet, me, settings, you),
         Arrangement::Small => small(buddy, ui, sheet, me, settings, you),
     }
 }
@@ -63,22 +63,22 @@ fn door_flags(me: &Me, settings: &Settings) -> (bool, bool) {
     (settings.appear_offline, me.friends.others().is_empty() && settings.skip_usage_id)
 }
 
-fn full(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, big: bool, me: &Me, settings: &mut SettingsStore, you: Option<&You>) -> (Option<Nav>, f32) {
+fn full(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, settings: &mut SettingsStore, you: Option<&You>) -> (Option<Nav>, f32) {
     let fit = sheet.fit;
-    let at = columns(sheet.size, big);
+    let at = columns(sheet);
     let Columns { left, card: (card_x, card_w), right: (x, wide), top, bottom, ground, extra } = at;
     let painter = ui.painter().clone();
     let width = sheet.size.x;
     let past_card = card_x + card_w;
     // The line: lit behind it, waiting ahead.
-    fit.neon_line(&painter, 0.0, card_x, ground, 3.0, kit::accent());
-    painter.rect_filled(fit.rect(past_card, ground, width - past_card, 3.0), 0.0, kit::look().line);
+    fit.neon_line(&painter, -sheet.beside, card_x, ground, 3.0, kit::accent());
+    painter.rect_filled(fit.rect(past_card, ground, width - past_card + sheet.beside, 3.0), 0.0, kit::look().line);
     fit.neon_line(&painter, past_card - 4.0, past_card + 26.0, ground, 3.0, kit::accent());
 
     won::show(ui, fit, 0.0, top + 92.0, left, &me.save, &buddy.talk.holds, false);
     // Older ages grow with a taller window.
     let grown = 1.0 + (extra / 1100.0).min(0.4);
-    let oldest = if big { 280.0 } else { 240.0 };
+    let oldest = 240.0;
     walk::behind(ui, fit, 0.0, left, ground, oldest * grown, me);
 
     let (hidden, alone) = door_flags(me, settings.get());
@@ -89,43 +89,44 @@ fn full(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, big: bool, me: &M
     let mut nav = doors::show(ui, fit, 0.0, ground + 138.0, left, row, count, me, hidden, alone, &mut all);
     buddy.all_guests = all;
 
-    let line = Some(ground - top - 3.0);
     let rect = Rect::from_min_size(pos2(card_x, top), vec2(card_w, bottom - top));
-    nav = card::show(buddy, ui, fit, rect, profile::Shape::Standing, line, me, settings, you).or(nav);
+    nav = card::show(buddy, ui, fit, rect, profile::Shape::Standing, me, settings, you).or(nav);
 
     // Today.
-    let size = if big { 92.0 } else { 78.0 };
-    let note = if big { "Any mix fills it. Miss a day and nothing is lost." } else { "Miss a day and nothing is lost." };
+    let size = 72.0;
+    let note = "Miss a day and nothing is lost.";
     tiles::count(ui, fit, x, top - 4.0, wide, size, note, me);
     let all = tiles::all(&me.save, me.igloo);
     let best = tiles::best(&all, &me.save);
     let next = best.map_or(0, |i| all[i].points());
     tiles::slots(fit, &painter, x, top + 118.0, wide, 22.0, &me.save, next);
     let grow = (extra * 0.16).min(70.0);
-    let (tall, gap) = if big { (116.0 + grow, 18.0) } else { (122.0 + grow, 16.0) };
     let each = (wide - 60.0) / 4.0;
+    // Narrow ones are taller: their words may take two lines.
+    let (tall, gap) = (if each < 190.0 { 146.0 } else { 122.0 } + grow, 16.0);
     for (i, one) in all.iter().enumerate() {
         let rect = Rect::from_min_size(pos2(x + (i % 4) as f32 * (each + 20.0), top + 162.0 + (i / 4) as f32 * (tall + gap)), vec2(each, tall));
         nav = tiles::paint(ui, fit, rect, one, best == Some(i)).or(nav);
     }
 
     // The walk ahead.
-    let elder = (if big { 282.0 } else { 262.0 }) * grown;
     let tiles_end = top + 162.0 + 2.0 * tall + gap;
-    let title = ground - if big { 218.0 } else { 228.0 };
-    walk::title(ui, fit, x, title.max(tiles_end + 24.0), me);
-    let ahead = walk::Ahead { from: past_card, to: width, ground, tall: elder, big };
+    let elder = (262.0 * grown).min(ground - tiles_end - 12.0);
+    let title = ground - 228.0;
+    walk::title(ui, fit, x, title.max(tiles_end + 44.0), me);
+    let ahead = walk::Ahead { from: past_card, to: width, ground, tall: elder };
     walk::ahead(buddy, ui, fit, ahead, me, settings);
 
     // Nearly yours fills the rest.
     let near = nearly::all(&me.save, me.igloo, me.dressed.buddy.species, me.opened.has(Page::Levels));
     let y = ground + 138.0;
     super::heading(ui, fit, x, y + 10.0, kit::accent(), "Nearly yours");
-    let cards = if big { 4 } else { 3 };
+    let cards = 3;
     let each = (wide - 20.0 * (cards - 1) as f32) / cards as f32;
+    let more = nearly::second_line(ui, fit, each, &near[..near.len().min(cards)]);
     for (i, one) in near.iter().take(cards).enumerate() {
         let rect = Rect::from_min_size(pos2(x + i as f32 * (each + 20.0), y + 38.0), vec2(each, bottom - y - 38.0));
-        nearly::paint(ui, fit, rect, i, one);
+        nearly::paint(ui, fit, rect, i, one, more);
     }
     if near.is_empty() {
         nearly::nothing(ui, fit, x, y + 38.0, wide);
@@ -159,7 +160,7 @@ fn small_walk(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, y: f32, width: f
     painter.rect_filled(fit.rect(from, ground, width - from, 3.0), 0.0, kit::look().line);
     let ages = if one_line { split - 20.0 } else { width };
     walk::behind(ui, fit, 0.0, ages, first, 220.0, me);
-    let ahead = walk::Ahead { from, to: width, ground, tall: 230.0, big: false };
+    let ahead = walk::Ahead { from, to: width, ground, tall: 230.0 };
     walk::ahead(buddy, ui, fit, ahead, me, settings);
     ground + 110.0
 }
@@ -168,13 +169,9 @@ fn small(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, setting
     let fit = sheet.fit;
     let width = sheet.size.x;
     let painter = ui.painter().clone();
-    let tabs_end = 540.0;
-    let days = kit::format::plural(me.save.days.max(1) as usize, "day");
-    // The card lying down has no Rename of its own: it goes beside these.
-    const RENAME: f32 = 100.0;
-    fit.words(&painter, width - RENAME, 104.0, Align::Max, text, 18.0, 0.0, kit::pal::muted(), width - RENAME - tabs_end, &format!("{days} together"));
+    // The card lying down has no Rename of its own: it goes beside the tabs.
     let rect = Rect::from_min_size(pos2(0.0, LYING_Y), vec2(width, LYING_TALL));
-    let mut nav = card::show(buddy, ui, fit, rect, profile::Shape::LyingDown, None, me, settings, you);
+    let mut nav = card::show(buddy, ui, fit, rect, profile::Shape::LyingDown, me, settings, you);
     if link(ui, fit, width, 104.0, kit::accent(), "Rename") {
         buddy.open_rename(&me.save.name);
         ui.ctx().request_repaint();
@@ -207,7 +204,7 @@ fn small(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, setting
     const CARD_TALL: f32 = 330.0;
     for (i, one) in near.iter().take(4).enumerate() {
         let at = pos2((i % cards) as f32 * (each + 20.0), y + (i / cards) as f32 * (CARD_TALL + 20.0));
-        nearly::paint(ui, fit, Rect::from_min_size(at, vec2(each, CARD_TALL)), i, one);
+        nearly::paint(ui, fit, Rect::from_min_size(at, vec2(each, CARD_TALL)), i, one, 0.0);
     }
     if near.is_empty() {
         nearly::nothing(ui, fit, 0.0, y, width);

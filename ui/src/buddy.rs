@@ -508,10 +508,14 @@ fn bear(ground: &str) -> String {
     )
 }
 
-/// The parcel it carries while an update waits (40 x 40).
+/// The parcel it carries while an update waits (40 x 40): solid, like the
+/// stickers it stands among, so it reads as a box and not as a missing picture.
 pub fn paint_parcel(painter: &Painter, rect: Rect) {
+    const BOX: &str = "M4 14 H36 V20 H34 V36 H6 V20 H4 Z";
+    const BOW: &str = "M20 14 C14 3 6 4 8 9 C9 13 15 14 20 14 C25 14 31 13 32 9 C34 4 26 3 20 14 Z";
     sprite::paint(painter, "parcel", [0.0, 0.0, 40.0, 40.0], 16.0, rect, Pose::default(), |f| {
-        f.glow(5.0, crate::pal::amber(), &format!(r##"<g fill="{GROUND_HEX}" stroke="{AM}" stroke-width="2" stroke-linejoin="round"><rect x="6" y="12" width="28" height="22"/><path d="M6 20 H34 M20 12 V34"/></g>"##))
+        let edge = f.glow(4.0, crate::pal::amber(), &format!(r##"<g stroke="{AM}" stroke-width="6" stroke-linejoin="round" fill="{AM}"><path d="{BOX}"/><path d="{BOW}"/></g>"##));
+        format!(r##"{edge}<g stroke="{GROUND_HEX}" stroke-width="1.6" stroke-linejoin="round"><rect x="6" y="19" width="28" height="17" fill="#c98a54"/><rect x="4" y="14" width="32" height="6" fill="#e3ab74"/><path d="M17 14 H23 V36 H17 Z" fill="{CO}"/><path d="{BOW}" fill="{CO}"/></g>"##)
     });
 }
 

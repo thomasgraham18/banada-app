@@ -376,6 +376,10 @@ pub struct Igloo {
     /// The number of the newest save, and of the newest one written.
     made: u64,
     written: u64,
+    /// When it was last handed over to be written, and whether what came in
+    /// since still has to be.
+    sent: Option<Instant>,
+    unsent: bool,
     saver: Option<(Saves, JoinHandle<()>)>,
     done: Receiver<(u64, bool)>,
     failed: bool,
@@ -418,7 +422,7 @@ impl Igloo {
         }
         let (done_tx, done) = mpsc::channel();
         let saver = keep.and_then(|dir| spawn_saver(dir, done_tx));
-        Igloo { save, install_id: install_id.to_owned(), made: 0, written: 0, saver, done, failed: false, unkept: false, failed_at: Instant::now(), year: Vec::new(), shells_due: None, shells_told: None }
+        Igloo { save, install_id: install_id.to_owned(), made: 0, written: 0, sent: None, unsent: false, saver, done, failed: false, unkept: false, failed_at: Instant::now(), year: Vec::new(), shells_due: None, shells_told: None }
     }
 
     pub fn get(&self) -> &IglooSave {
@@ -427,6 +431,27 @@ impl Igloo {
 
     /// Change it and save it, if anything changed.
     pub fn update<R>(&mut self, change: impl FnOnce(&mut IglooSave) -> R) -> R {
+        let (result, changed) = self.change(change);
+        if changed {
+            self.send();
+        }
+        result
+    }
+
+    /// `update` for what comes in all the time and is made up for if Banada
+    /// stops at once (the village's work, by `BrickSave::last`): written every
+    /// `pause` at most, or with the next `update`.
+    pub fn update_often<R>(&mut self, pause: Duration, change: impl FnOnce(&mut IglooSave) -> R) -> R {
+        let (result, changed) = self.change(change);
+        self.unsent |= changed;
+        if self.unsent && self.sent.is_none_or(|at| at.elapsed() >= pause) {
+            self.send();
+        }
+        result
+    }
+
+    /// Change it. Was anything changed?
+    fn change<R>(&mut self, change: impl FnOnce(&mut IglooSave) -> R) -> (R, bool) {
         let before = self.save.clone();
         let result = change(&mut self.save);
         // Shells spent take the Walrus's help with them. Not during a solo
@@ -434,7 +459,8 @@ impl Igloo {
         if !self.save.table.playing() {
             self.save.helped = self.save.helped.min(self.save.total().up_to_u32());
         }
-        if self.save != before {
+        let changed = self.save != before;
+        if changed {
             let events = year::igloo_events(&before, &self.save);
             if !events.is_empty() {
                 let day = local_date();
@@ -442,9 +468,8 @@ impl Igloo {
                     self.note(&day, event);
                 }
             }
-            self.send();
         }
-        result
+        (result, changed)
     }
 
     fn note(&mut self, day: &str, event: year::Event) {
@@ -510,6 +535,7 @@ impl Igloo {
     }
 
     fn send(&mut self) {
+        (self.sent, self.unsent) = (Some(Instant::now()), false);
         if let Some((tx, _)) = &self.saver {
             self.made += 1;
             let _ = tx.send((self.made, to_bytes(&self.save, &self.install_id)));
@@ -578,6 +604,9 @@ impl Igloo {
 impl Drop for Igloo {
     /// Quitting waits for the last save (a few milliseconds).
     fn drop(&mut self) {
+        if self.unsent {
+            self.send();
+        }
         if let Some((tx, thread)) = self.saver.take() {
             drop(tx);
             let _ = thread.join();
@@ -604,6 +633,26 @@ fn spawn_saver(dir: PathBuf, done: Sender<(u64, bool)>) -> Option<(Saves, JoinHa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_comes_in_all_the_time_is_written_now_and_then_and_never_lost() {
+        let dir = std::env::temp_dir().join(format!("banada-igloo-often-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut igloo = Igloo::open(Some(dir.clone()), "me");
+        for _ in 0..5 {
+            igloo.update_often(Duration::from_secs(60), |s| s.shells += Shells::from(1u32));
+        }
+        assert_eq!((igloo.made, igloo.unsent), (1, true));
+        // Any other change takes it along.
+        igloo.update(|s| s.sardines += 1);
+        assert_eq!((igloo.made, igloo.unsent), (2, false));
+        igloo.update_often(Duration::from_secs(60), |s| s.shells += Shells::from(1u32));
+        assert_eq!(igloo.made, 2);
+        drop(igloo);
+        assert_eq!(Igloo::open(Some(dir.clone()), "me").get().shells, Shells::from(6u32));
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     /// `igloo.json` as Banada 0.32.0 itself wrote it (for the install id "me").
     #[test]

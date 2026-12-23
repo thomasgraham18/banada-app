@@ -16,7 +16,7 @@ use banada_core::{
     open_games::Closed,
     rooms::{Answer, Ask, BotStyle, GameKind, Room, RoomView, Saved, KINDS},
 };
-use banada_ui::{self as kit, buddy::Dressed, space};
+use banada_ui::{self as kit, buddy::Dressed, fit, space};
 use eframe::egui;
 use serde_json::Value;
 
@@ -175,7 +175,7 @@ impl GameRoom {
             return;
         }
         self.closed = closed.clone();
-        if self.lobby.chosen.is_some_and(|g| self.closed.held.contains(&g)) {
+        if self.lobby.chosen.and_then(lobby::games::Choice::table).is_some_and(|g| self.closed.held.contains(&g)) {
             self.lobby.chosen = None;
         }
         let Some(dir) = &self.solo_dir else { return };
@@ -453,13 +453,14 @@ impl GameRoom {
             let table = self.at.as_ref().map(|a| a.0).filter(|&id| self.room(id).is_some());
             if table.is_some() || self.side.open() {
                 // A table, or a side page: the bar, and it under it.
+                let by = fit::comfort(ui.ctx());
                 kit::page_scroll(ui, |ui| {
                     let who = Who::of(desk.settings.get());
                     nav = menu(ui, Page::GameNight, &who, Some(&Purse { save: desk.igloo.get(), change: None }));
                     ui.add_space(space::M);
                     match table {
                         Some(id) => self.table(ui, id, desk, friends),
-                        None => self.side.show(ui, desk, friends),
+                        None => self.side.show(ui, desk, friends, by),
                     }
                 });
                 return;
@@ -467,7 +468,16 @@ impl GameRoom {
             // A table asked for a moment ago, now there.
             self.arrive();
             let margin = egui::Margin { left: kit::PAGE_MARGIN_X as i8, right: kit::PAGE_MARGIN_X as i8, top: kit::PAGE_MARGIN_TOP as i8, bottom: 0 };
-            egui::Frame::new().inner_margin(margin).show(ui, |ui| nav = lobby::show(self, ui, desk, friends));
+            let mut page = |ui: &mut egui::Ui| egui::Frame::new().inner_margin(margin).show(ui, |ui| nav = lobby::show(self, ui, desk, friends));
+            let sheet = fit::Fit::page(&ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect() - margin)));
+            if sheet.arrangement == fit::Arrangement::Full && sheet.fit.pos(0.0, sheet.size.y).y > ui.max_rect().bottom() + 1.0 {
+                // Too low a window for the whole page. The bar stands in the
+                // margin, so that the page is as wide as without it.
+                fit::bar_in_margin(ui);
+                egui::ScrollArea::vertical().id_salt("room-page").auto_shrink([false, false]).show(ui, |ui| page(ui));
+            } else {
+                page(ui);
+            }
         });
         nav.or_else(|| self.go.take().map(Nav::Go))
     }

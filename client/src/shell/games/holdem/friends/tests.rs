@@ -43,7 +43,7 @@ impl Rig {
         let (table, friends, time) = (&mut self.table, self.friends.others(), self.time);
         let mut out = self.ctx.run_ui(input, |ui| {
             table.poll(ui.ctx(), desk.igloo, desk.notes);
-            table.show(ui, &mut desk, friends, time);
+            table.show(ui, &mut desk, friends, &mut false, time);
         });
         out.textures_delta.clear();
         let mut said = String::new();
@@ -58,6 +58,19 @@ impl Rig {
         for _ in 0..120 {
             said = self.frame();
             std::thread::sleep(Duration::from_millis(3));
+        }
+        said
+    }
+
+    /// Frames until `done`: a busy PC can take longer than [`Rig::settle`] to
+    /// save and to hear from the site.
+    fn until(&mut self, done: impl Fn(&Rig) -> bool) -> String {
+        let mut said = self.settle();
+        for _ in 0..40 {
+            if done(self) {
+                break;
+            }
+            said = self.settle();
         }
         said
     }
@@ -80,7 +93,7 @@ fn every_state_says_what_it_should() {
         ("empty", &["Take a seat", "The first to sit picks", "Chips game: free, the Walrus pays", "This month's wins"][..]),
         ("seated", &["Deal", "Deals in 2", "Leave seat", "Chips game: free, the Walrus pays"]),
         ("shells", &["Shell game: you bet 50 shells, an evening", "Deals in 2"]),
-        ("turn", &["Call", "Fold", "Raise", "Nervous sweat", "Plays for its owner"]),
+        ("turn", &["Call", "Fold", "Raise", "React", "stand-in"]),
         ("raise", &["Call", "Half pot"]),
         ("waiting", &["Waiting for "]),
         ("runout", &["Nothing left to bet", "No more betting"]),
@@ -103,7 +116,7 @@ fn every_state_says_what_it_should() {
 #[test]
 fn a_seat_is_saved_before_it_is_asked_for_and_leaving_the_lobby_gives_it_back() {
     let mut rig = Rig::new("empty", "sit");
-    rig.settle();
+    rig.until(|r| r.table.service.answer().is_some());
     rig.igloo.update(|s| s.shells = 200u32.into());
     let game = rig.table.service.answer().map_or(0, |a| a.game);
     {
@@ -111,11 +124,11 @@ fn a_seat_is_saved_before_it_is_asked_for_and_leaving_the_lobby_gives_it_back() 
         rig.table.sit(&mut desk, game, Kind::Shells(50));
     }
     assert!(!rig.table.free() && rig.table.service.answer().and_then(mine_of).is_none(), "not sent before it is saved");
-    let said = rig.settle();
+    let said = rig.until(|r| r.table.service.answer().and_then(mine_of).is_some());
     assert!(rig.table.service.answer().and_then(mine_of).is_some(), "{said}");
     assert_eq!((rig.igloo.get().shells, rig.igloo.get().total(), rig.igloo.get().poker.hold.map(|h| h.chips)), (150u32.into(), 200u32.into(), Some(50)));
     rig.table.service.send(Ask::Leave);
-    rig.settle();
+    rig.until(|r| r.igloo.get().poker.hold.is_none());
     assert_eq!((rig.igloo.get().shells, rig.igloo.get().poker.hold), (200u32.into(), None));
 }
 
@@ -137,7 +150,7 @@ fn without_a_folder_to_save_in_nothing_is_paid() {
 #[test]
 fn a_finished_game_is_paid_once_and_told() {
     let mut rig = Rig::new("over", "paid");
-    rig.settle();
+    rig.until(|r| r.table.service.answer().is_some_and(|a| a.owed.is_empty()));
     // 1140, plus the 130 the pot owes; 50 were already held.
     assert_eq!((rig.igloo.get().shells, rig.igloo.get().poker.hold), (1270u32.into(), None));
     assert!(rig.table.service.answer().is_some_and(|a| a.owed.is_empty()), "the site was told");
@@ -153,7 +166,7 @@ fn a_finished_game_is_paid_once_and_told() {
 #[test]
 fn a_hand_that_ended_is_counted_once() {
     let mut rig = Rig::new("showdown", "counted");
-    rig.settle();
+    rig.until(|r| r.igloo.get().stats.holdem.friends.hands > 0);
     rig.settle();
     assert_eq!(rig.igloo.get().stats.holdem.friends.hands, 1);
 }

@@ -93,9 +93,15 @@ fn rank(igloo: &IglooSave, species: Species) -> Option<Near> {
 /// How tall a card is that holds `picture` units of picture.
 const AROUND_PICTURE: f32 = 166.0;
 
+/// The room that a second line under a name takes in cards `width` wide, so
+/// that the lines of a whole row stand level.
+pub(super) fn second_line(ui: &egui::Ui, fit: Fit, width: f32, row: &[Near]) -> f32 {
+    row.iter().map(|one| fit.second_line(ui.painter(), text, 18.0, width - 44.0, &one.under)).fold(0.0, f32::max)
+}
+
 /// Card `n` of the row (its colour goes by it; the first shines) filling
-/// `rect` (units).
-pub(super) fn paint(ui: &mut egui::Ui, fit: Fit, rect: Rect, n: usize, one: &Near) {
+/// `rect` (units); `more`: the room kept for a second line under its name.
+pub(super) fn paint(ui: &mut egui::Ui, fit: Fit, rect: Rect, n: usize, one: &Near, more: f32) {
     let (x, y, w, h) = (rect.left(), rect.top(), rect.width(), rect.height());
     let color = [kit::pal::mint(), kit::pal::amber(), kit::accent(), kit::pal::violet()][n % 4];
     let painter = ui.painter().clone();
@@ -103,9 +109,11 @@ pub(super) fn paint(ui: &mut egui::Ui, fit: Fit, rect: Rect, n: usize, one: &Nea
     let line = if n == 0 { color } else { kit::look().line };
     fit.card(&painter, at, 20.0, 1.5, line, if n == 0 { 0.8 } else { 0.0 });
 
-    // The picture fills what the words leave.
-    let tall = (h - AROUND_PICTURE).max(40.0);
-    let picture = fit.rect(x + w * 0.05, y + 22.0, w * 0.9, tall);
+    // The picture stands in the middle of what the words leave.
+    let h = h - more;
+    let room = (h - AROUND_PICTURE).max(40.0);
+    let (wide, tall) = (w * 0.66, room.min(190.0));
+    let picture = fit.rect(x + (w - wide) / 2.0, y + 28.0 + (room - tall) / 2.0, wide, tall);
     match one.prize {
         Prize::Feat(feat) => art::paint_feat(&painter, picture, feat, 1.0),
         Prize::Hat(hat) => art::paint_hat(&painter, picture, hat, true),
@@ -116,10 +124,12 @@ pub(super) fn paint(ui: &mut egui::Ui, fit: Fit, rect: Rect, n: usize, one: &Nea
     }
     let bar = y + h - 100.0;
     fit.progress(&painter, fit.rect(x + 22.0, bar, w - 44.0, 4.0), one.near, color);
-    let right = figures(fit, &painter, x + w - 22.0, bar + 33.0, Align::Max, 17.0, color, &one.right);
-    let room = w - 56.0 - right.width() / fit.k;
+    // How far it is stands beside the name, or over the line in a narrow card.
+    let narrow = w < 300.0;
+    let right = figures(fit, &painter, x + w - 22.0, if narrow { bar - 18.0 } else { bar + 33.0 }, Align::Max, 17.0, color, &one.right);
+    let room = if narrow { w - 44.0 } else { w - 56.0 - right.width() / fit.k };
     fit.words(&painter, x + 22.0, bar + 33.0, Align::Min, text_strong, 23.0, 0.0, kit::pal::text(), room, &one.name);
-    fit.words(&painter, x + 22.0, bar + 63.0, Align::Min, text, 18.0, 0.0, kit::pal::muted(), w - 44.0, &one.under);
+    fit.two_lines(&painter, x + 22.0, bar + 63.0, Align::Min, text, 18.0, kit::pal::muted(), w - 44.0, &one.under);
     let response = ui.interact(at, ui.scope_id().with(("nearly", n)), Sense::hover());
     let words = format!("{}: {}, {}", one.name, one.under, one.right);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));

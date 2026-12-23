@@ -10,10 +10,6 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
-- A simple first launch for someone new: one Minecraft sign with one button, four pictures for everything else, and Mr. Walrus with somebody stuck in a block of ice. The buddy, the village and the games come when you crack it. Settings has "Just the useful stuff" to put a buddy away on one PC.
-- **Game hours:** Banada now keeps how long you play each game, by month and year, on a new "Game hours"
-  page under Play. It counts Steam and Epic games, Minecraft, and full-screen games Windows knows about, while
-  Banada is running. It stays on your PC, and a box on the page switches it off.
 - **Arrange your place:** press Arrange on Home and drag your things to any free spot that is big enough,
   or click a thing and then a place. Drop one on another to swap them. "Your things" puts them out and away.
 
@@ -27,6 +23,58 @@ Semantic Versioning.
 - **Play is the Minecraft sign** that hangs over the village, and what's new is in short lines under
   the greeting, each one clickable. The buttons for Mods, Files and the rest run along the bottom,
   and longer things, like the owner's message and Updates, are further down the page.
+
+## [0.60.27] - 2026-12-23
+
+### Changed
+- **A calmer Igloo 21:** solo, the hands of the day and the friends' table have the same clean table, with big cards and totals, your buddy in one spot, and only one thing glowing at a time. A move you can't make isn't shown.
+- The result stands in big words for a moment and then the table clears itself for the next bet. A click, Space or Enter clears it sooner.
+- Placing a bet has its own screen: the amount in big numbers, the chips in the middle and one Deal button.
+- At the friends' table the clock is a thin bar, and the four reactions are behind a React button under your buddy.
+- **A calmer Igloo Hold'em:** smaller cards in the middle, your own hand in the centre with its name beside it, and the list of hands behind a "Best hands" button.
+- **Every game in the game room works the same way:** point at one to see it on Mr. Walrus's table, click to pick it, then press Play or open a table. No game starts from one click any more.
+- The neon sign over the table shows the name of the game you picked, in its own colour. With none picked it is Mr. Walrus's game room.
+- Your shell count at the top right goes up all the time, on every page of your buddy and its games, and its digits roll smoothly one after the other.
+- The walk on your buddy's page is calmer: only the next surprise is counted down to, and the tree and the snowman are gone.
+
+### Fixed
+- A bet no longer grows by itself when your chips become worth more. It stays as close as it can to the shells you bet last time, and only says "same as last time" when it is.
+- The outline in the game room follows your pointer, so it always matches the game on the table.
+- What your buddy grows into is hidden in the ice again until it gets there.
+- Your buddy's card stands in front of the glowing line and the village things.
+- In small windows the other Hold'em players' cards no longer cover their buddies.
+- The game room no longer says "You need ... shells" under a bet you can afford. A chip that is too much says so when you point at it.
+- A friend's open table you can't afford says once what you need, instead of the price twice in a row.
+
+## [0.60.11] - 2026-12-23
+
+### Changed
+- **Calmer card tables:** Igloo 21 and Igloo Hold'em stop growing at a comfortable size, so a full screen has room to breathe. Every window shows the same table, only sized to fit, and on a wide screen the ice carries on to the edges.
+- The Hold'em table no longer shows your treats, which can't be bet there, and hints on buttons only pop up when the button had no room for its words.
+
+### Fixed
+- The glow round big numbers is smooth again instead of blocky, and the shell counter's digits are no longer sliced while they roll.
+- Mr. Walrus's speech bubble at the friends' table no longer covers how your evening is going.
+- **Your buddy's page and the game room fit your screen:** the same page for everyone, sized to the window. Things are smaller and calmer at 1080p and on very wide screens, and a full-screen 1080p window no longer falls back to the small-window page.
+- Zooming in or out with Ctrl and + or - now really makes your buddy's page and the game room bigger or smaller, and they scroll when they no longer fit.
+- The game room scrolls to its end in a low window.
+- Very wide windows have a wall of ice at the sides instead of empty space.
+- Trophies no longer touch each other, and long names go on to a second line instead of being cut.
+- The Story tab keeps its chapters and your buddy together in the middle, and the words on the About tab stay inside their cards.
+- Your buddy's little head at the bottom of the menu no longer has a piece of wing beside it.
+
+## [0.60.0] - 2026-12-23
+
+<!-- release: big -->
+
+### Added
+- A simple first launch for someone new: one Minecraft sign with one button, four pictures for everything else, and Mr. Walrus with somebody stuck in a block of ice. The buddy, the village and the games come when you crack it. Settings has "Just the useful stuff" to put a buddy away on one PC.
+- **Game hours:** Banada now keeps how long you play each game, by month and year, on a new "Game hours"
+  page under Play. It counts Steam and Epic games, Minecraft, and full-screen games Windows knows about, while
+  Banada is running. It stays on your PC, and a box on the page switches it off.
+
+### Changed
+- Your buddy's Story and About tabs, the game room's Boards and Thaw & Order now grow with the window.
 - **Brick by Brick, redrawn:** bigger lists and buttons that grow with the window. Every row says what you get, what it costs and when you can have it, and Hunter points out what pays back fastest.
 - **Buildings pay at once:** each one adds 10% to everything your village earns from the moment it stands, and keeps it through a Thaw. The one-off shell gift for building is gone.
 - **Tools you can feel:** each pair of mittens makes taps half as strong again, and each ice pick makes the Flurry 20 seconds longer. Their prices now follow your village.
