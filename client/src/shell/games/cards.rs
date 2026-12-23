@@ -1804,9 +1804,12 @@ mod tests {
         assert!(!words.contains("HAS BLACKJACK") && !words.contains("an ace and a ten:"), "no hint of what is under the ace");
         rig.with(|cards, desk, _| cards.act(desk, Some(Stake::Shells(12)), rules::insure));
         let words = rig.frames(2.4, true);
-        for want in ["WALRUS WINS", "blackjack. Insurance paid 24 shells.", "999"] {
+        for want in ["WALRUS WINS", "blackjack. Insurance paid 24 shells."] {
             assert!(words.contains(want), "{want}: {words}");
         }
+        // The purse's digits have rolled there.
+        let words = rig.frames(1.6, true);
+        assert!(words.contains("999"), "{words}");
     }
 
     #[test]
