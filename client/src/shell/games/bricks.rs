@@ -262,12 +262,12 @@ impl Bricks {
         if visitors > 0 && !rate.is_zero() {
             words.push_str(&format!(" · crew + {}", kit::plural(visitors, "visitor")));
         }
+        let nav = menu(ui, Page::Bricks, &Who::of(desk.settings.get()), Some(&super::Purse { save, change: None }));
+        ui.add_space(space::S);
         title_row(ui, "Mini-games · idle", "Brick by Brick", |ui| {
-            ui.spacing_mut().item_spacing.y = 4.0;
-            super::total(ui, ui.scope_id().with("shells"), save, 32.0);
+            ui.add_space(space::L);
             kit::mono_label(ui, &words, 11.0, kit::accent(), 0.1);
         });
-        let nav = menu(ui, Page::Bricks, &Who::of(desk.settings.get()));
         ui.add_space(space::L);
         nav
     }
