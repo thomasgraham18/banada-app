@@ -206,8 +206,8 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     }
 
     // Ellie Mae's rounds are on the clear snow left of the bear's door.
-    let rounds = layout.to_screen(scene::Group::Yard, 390.0, 1072.0);
-    let k = stand.k * 0.85;
+    let rounds = layout.to_screen(scene::Group::Yard, 435.0, 1112.0);
+    let k = stand.k * 0.62;
     // Her rounds begin 40 units in from the left of her own stage.
     let keeper = Stand { foot: egui::pos2(rounds.x + k * (524.0 - 40.0), rounds.y), k };
     let igloo_box = banada_ui::buddy::igloo_box(home);

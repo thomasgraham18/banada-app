@@ -9,6 +9,19 @@ Semantic Versioning.
 
 <!-- release: big -->
 
+### Added
+- A simple first launch for someone new: one Minecraft sign with one button, four pictures for everything else, and Mr. Walrus with somebody stuck in a block of ice. The buddy, the village and the games come when you crack it. Settings has "Just the useful stuff" to put a buddy away on one PC.
+- **Game hours:** Banada now keeps how long you play each game, by month and year, on a new "Game hours"
+  page under Play. It counts Steam and Epic games, Minecraft, and full-screen games Windows knows about, while
+  Banada is running. It stays on your PC, and a box on the page switches it off.
+- **A new player card:** a friend's card, and your own, is your buddy in its own neon frame with its level, a few
+  numbers and the send buttons at the foot. FLIP turns it over to the rest. In a low window a
+  friend's card lies down, so it stays easy to read.
+- The buddy's places are one slim bar with your treats and every digit of your shells beside it. In a small window
+  only the place you are on keeps its name.
+- Installing Banada has nothing to press: run the setup, watch the bar, and Banada opens. It now puts an icon on the desktop too.
+- Game hours and the bar of places fit small and very wide windows better: small print never gets too tiny to read.
+
 ### Changed
 - **Home is now one village.** With a buddy, your bear igloo, your friends' little igloos, the
   village's buildings and everything you have set out share one place that fills the page. Click a
@@ -19,11 +32,10 @@ Semantic Versioning.
 - **Brick by Brick, redrawn:** bigger lists and buttons that grow with the window. Every row says what you get, what it costs and when you can have it, and Hunter points out what pays back fastest.
 - **Buildings pay at once:** each one adds 10% to everything your village earns from the moment it stands, and keeps it through a Thaw. The one-off shell gift for building is gone.
 - **Tools you can feel:** each pair of mittens makes taps half as strong again, and each ice pick makes the Flurry 20 seconds longer. Their prices now follow your village.
-
-### Added
-- **Game hours:** Banada now keeps how long you play each game, by month and year, on a new "Game hours"
-  page under Play. It counts Steam and Epic games, Minecraft, and full-screen games Windows knows about, while
-  Banada is running. It stays on your PC, and a box on the page switches it off.
+- **A new table at Igloo 21,** alone and in the hands of the day: the whole game on one screen with no scrolling, big buttons that say what each move does or costs, what your bet would win or lose before you deal, Undo and Max by the chips, and the rules one press away.
+- **The friends' table at Igloo 21 has a new look**, the pot game too: your friends sit around Mr. Walrus,
+  your cards and buttons are big at the bottom, and every button says what it does.
+- **A new Igloo Hold'em table**, solo and with friends: it fills the page with the others along the top in the order they play, and you at the bottom. Every number says what it is, every move says what it costs, what each player did is written out, and the five cards that win are lit. "Give up" is now "Leave game".
 
 ### Fixed
 - Mr. Walrus's game room: the column with Game night, the tables and the picked game no longer runs off the right edge of the window.

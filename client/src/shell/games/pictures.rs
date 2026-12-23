@@ -4,7 +4,6 @@
 use banada_ui::{
     self as kit,
     buddy::Dressed,
-    igloo_art,
     sprite::Pose,
     sticker::{self, Sticker},
 };
@@ -25,11 +24,6 @@ pub fn buddy_tile(painter: &Painter, rect: Rect, dressed: &Dressed, alpha: f32) 
     let size = (rect.height() * 1.1).min(rect.width());
     let foot = buddy::standing(dressed, rect.center_bottom(), size);
     kit::buddy::paint_buddy(painter, dressed, foot, size, Pose { alpha, ..Pose::default() });
-}
-
-/// Mr. Walrus's face: in its own violet, whatever the tile's colour.
-pub fn walrus(painter: &Painter, rect: Rect, alpha: f32) {
-    igloo_art::paint_walrus_face(painter, rect, Pose { alpha, ..Pose::default() });
 }
 
 /// A beat over the ice.

@@ -1,7 +1,7 @@
 //! The words that teach the game: the buddy's one-minute explanation and the
 //! list of hands.
 
-use super::super::*;
+use super::super::{tabletop as tt, *};
 
 /// What the buddy says the first time.
 const HOW: [&str; 4] = [
@@ -24,40 +24,38 @@ const HANDS: [(&str, &str); 9] = [
 ];
 
 /// The first-time explanation. True when it has been read.
-pub fn explain(ui: &mut egui::Ui, buddy: &Dressed, name: &str) -> bool {
+pub fn explain(ui: &mut egui::Ui, page: &tt::Stage, buddy: &Dressed, name: &str, moves: bool) -> bool {
     let mut done = false;
-    ui.vertical_centered(|ui| {
-        let width = ui.available_width().min(640.0);
-        let (rect, _) = ui.allocate_exact_size(vec2(width, 76.0), Sense::hover());
-        let size = 72.0;
-        let foot = crate::shell::buddy::standing(buddy, pos2(rect.center().x, rect.bottom() - 4.0), size);
+    tt::column(ui, page, 640.0, |ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), page.len(96.0)), Sense::hover());
+        let size = page.len(92.0);
+        let foot = crate::shell::buddy::standing(buddy, pos2(rect.center().x, rect.bottom() - page.len(4.0)), size);
         art::paint_buddy(ui.painter(), buddy, foot, size, Default::default());
-        kit::mono_label(ui, &format!("{name} explains, in a minute"), 12.0, kit::accent(), 0.18);
-        ui.add_space(space::S);
-        ui.allocate_ui(vec2(width, 0.0), |ui| {
-            for line in HOW {
-                ui.label(RichText::new(line).font(text(14.0)).color(kit::pal::text()));
-                ui.add_space(space::XS);
-            }
-        });
-        ui.add_space(space::S);
-        done = kit::primary_button(ui, "Got it", true);
+        tt::heading(ui, page, &format!("{name} explains, in a minute"), kit::accent());
+        tt::gap(ui, page, 8.0);
+        for line in HOW {
+            tt::say(ui, page, line, 17.0, kit::pal::text());
+            tt::gap(ui, page, 4.0);
+        }
+        tt::gap(ui, page, 8.0);
+        done = tt::button(ui, page, "Got it", "", tt::Weight::Main, true, 240.0, moves);
     });
     done
 }
 
 /// The small card of hands, best first.
-pub fn hands(ui: &mut egui::Ui) {
-    let width = ui.available_width().min(460.0);
-    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), HANDS.len() as f32 * 24.0 + 44.0), Sense::hover());
-    let card = Rect::from_min_size(pos2(row.center().x - width / 2.0, row.top()), vec2(width, row.height()));
+pub fn hands(ui: &mut egui::Ui, page: &tt::Stage) {
+    let k = page.u;
+    let width = ui.available_width().min(page.len(460.0));
+    let (row, _) = ui.allocate_exact_size(vec2(width, (HANDS.len() as f32 * 26.0 + 44.0) * k), Sense::hover());
+    let card = row;
     let painter = ui.painter();
     painter.rect_stroke(card, kit::radius::BUTTON, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
-    centred(painter, pos2(card.center().x, card.top() + 18.0), "Hands, best to worst", 12.0, kit::accent(), 0.18);
+    centred(painter, pos2(card.center().x, card.top() + 18.0 * k), "Hands, best to worst", 13.0 * k, kit::accent(), 0.18);
     for (i, (hand, what)) in HANDS.iter().enumerate() {
-        let y = card.top() + 46.0 + 24.0 * i as f32;
-        painter.text(pos2(card.left() + 18.0, y), Align2::LEFT_CENTER, format!("{}", i + 1), mono(12.0), kit::pal::muted());
-        painter.text(pos2(card.left() + 44.0, y), Align2::LEFT_CENTER, *hand, text_strong(14.0), kit::pal::warm_white());
-        painter.text(pos2(card.right() - 18.0, y), Align2::RIGHT_CENTER, *what, text(12.0), kit::pal::text_body());
+        let y = card.top() + (46.0 + 26.0 * i as f32) * k;
+        painter.text(pos2(card.left() + 18.0 * k, y), Align2::LEFT_CENTER, format!("{}", i + 1), mono(13.0 * k), kit::pal::muted());
+        painter.text(pos2(card.left() + 44.0 * k, y), Align2::LEFT_CENTER, *hand, text_strong(15.0 * k), kit::pal::warm_white());
+        painter.text(pos2(card.right() - 18.0 * k, y), Align2::RIGHT_CENTER, *what, text(13.0 * k), kit::pal::text_body());
     }
 }

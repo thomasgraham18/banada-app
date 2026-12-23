@@ -479,6 +479,20 @@ pub struct Settings {
     pub sign_in_needed: bool,
     /// "Not now" at the door: don't stand in the way again.
     pub door_later: bool,
+    /// They pressed "Crack the ice": no more of the simple Banada
+    /// (`shell::simple`).
+    pub wants_buddy: bool,
+    /// "Just the useful stuff": the simple Banada again, the buddy kept. This
+    /// PC's own, never sent.
+    pub just_useful: bool,
+    /// Mr. Walrus made his offer during the first download: only once.
+    pub offer_made: bool,
+    /// "Not now": he stays, quiet and small.
+    pub offer_declined: bool,
+    /// The big button was pressed before this PC was let in.
+    pub press_pending: bool,
+    /// The lights coming on are still to be seen.
+    pub reveal_due: bool,
     /// Fields from a newer version, kept as they are.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
@@ -596,6 +610,12 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         sign_in_ready: take(&mut fields, "sign_in_ready"),
         sign_in_needed: take(&mut fields, "sign_in_needed"),
         door_later: take(&mut fields, "door_later"),
+        wants_buddy: take(&mut fields, "wants_buddy"),
+        just_useful: take(&mut fields, "just_useful"),
+        offer_made: take(&mut fields, "offer_made"),
+        offer_declined: take(&mut fields, "offer_declined"),
+        press_pending: take(&mut fields, "press_pending"),
+        reveal_due: take(&mut fields, "reveal_due"),
         other: fields,
     }
 }

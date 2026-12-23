@@ -25,12 +25,21 @@ pub(super) fn country(out: &mut String, layout: &Layout, p: &Palette) {
     group(out, down, &woods(layout, p));
     let knoll = "M1010 700C1040 600 1120 560 1290 556C1420 552 1440 520 1560 512C1690 506 1720 560 1700 600C1680 650 1520 650 1440 670C1370 690 1360 735 1250 745C1120 752 1020 740 1010 700Z";
     let right = "M1890 610C1890 540 1990 510 2110 512C2260 516 2300 560 2400 590C2540 620 2650 660 2645 720C2640 790 2520 800 2420 790C2320 780 2300 720 2220 690C2100 660 1890 680 1890 610Z";
-    let back = bank("t1", knoll, "", (540.0, 740.0), 20.0, p) + &bank("t2", right, "", (540.0, 780.0), 20.0, p);
-    group(out, village, &back);
+    // The friends' hills rise as they move in: the first plot is on the right
+    // one, the second on the left, the fifth on the low one.
+    let friends = layout.plots.len();
+    if friends > 1 {
+        group(out, village, &bank("t1", knoll, "", (540.0, 740.0), 20.0, p));
+    }
+    if friends > 0 {
+        group(out, village, &bank("t2", right, "", (540.0, 780.0), 20.0, p));
+    }
     let yours = "M-90 880C120 800 300 790 480 800C700 812 960 850 1080 930C1190 1000 1290 1080 1290 1170C1290 1250 1330 1330 1180 1460";
     group(out, layout.offset(Group::Yard), &bank("t3", yours, "V2200H-90Z", (790.0, 1440.0), 22.0, p));
     let low = "M2290 1130C2300 1040 2420 1010 2560 1012C2720 1016 2800 1060 2800 1120C2800 1190 2680 1220 2540 1220C2400 1218 2280 1200 2290 1130Z";
-    group(out, village, &bank("t4", low, "", (1010.0, 1220.0), 22.0, p));
+    if friends > 4 {
+        group(out, village, &bank("t4", low, "", (1010.0, 1220.0), 22.0, p));
+    }
 }
 
 fn mountains(layout: &Layout, p: &Palette) -> String {

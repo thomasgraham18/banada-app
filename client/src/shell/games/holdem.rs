@@ -1,7 +1,8 @@
 //! Igloo Hold'em: the page, with its two sides. Solo against buddies is in
 //! `solo`; the friends' table on the site is in `friends` (the table) and
 //! `lobby` (between games); `felt` and `controls` draw any Hold'em table, from
-//! a `TableView` and the player's `Mine`.
+//! a `TableView` and the player's `Mine`, and `words` says what it says. While
+//! a game is on, the page is a stage (`tabletop`): no scrolling and no menu.
 
 mod controls;
 mod felt;
@@ -10,8 +11,14 @@ mod guide;
 mod lines;
 mod lobby;
 mod solo;
+mod words;
 
-use super::*;
+use eframe::egui::UiBuilder;
+
+use super::{
+    tabletop::{self as tt, Top, TopRow},
+    *,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Side {
@@ -63,36 +70,47 @@ impl Holdem {
         }
         let mut nav = None;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
-            kit::page_scroll(ui, |ui| {
-                nav = header(ui, Page::Holdem, "Mr. Walrus's game room", "Igloo Hold'em", desk.igloo.get(), &Who::of(desk.settings.get()));
-                // Closer to the menu than the other pages: the table needs the room.
-                ui.add_space(-space::S);
-                ui.horizontal(|ui| {
-                    let chosen = usize::from(side == Side::Friends);
-                    if offered {
-                        if let Some(picked) = kit::segmented(ui, ["Solo", "Friends' table"], chosen, [kit::accent(); 2], true) {
-                            self.side = Some([Side::Solo, Side::Friends][picked]);
-                            if picked == 0 {
-                                self.friends.left();
-                            }
-                            ui.ctx().request_repaint();
-                        }
+            let stage = tt::Stage::new(ui.max_rect());
+            let playing = side == Side::Solo && opened.solo_holdem() && self.solo.playing(desk);
+            // What the purse has to do with this table.
+            let note = match side {
+                Side::Solo if playing => Some("not used here, this table has its own chips".to_owned()),
+                Side::Solo => None,
+                Side::Friends => self.friends.purse_note(desk.igloo.get(), stage.small),
+            };
+            let note = note.as_deref().map(|n| if (stage.small || stage.u < 1.0) && n.starts_with("not used") { "not used here" } else { n });
+            let row = TopRow {
+                title: "Igloo Hold'em",
+                modes: if offered { &[("Solo", "Solo"), ("Friends' table", "Friends")] } else { &[] },
+                chosen: usize::from(side == Side::Friends),
+                right: (playing && !self.solo.leaving()).then_some("Leave game"),
+                save: desk.igloo.get(),
+                note: note.map(|n| (n, kit::pal::muted())),
+            };
+            match tt::top_row(ui, &stage, &row, desk.moves) {
+                Some(Top::AllGames) => nav = Some(Nav::Go(Page::GameNight)),
+                Some(Top::Mode(picked)) => {
+                    self.side = Some([Side::Solo, Side::Friends][picked]);
+                    if picked == 0 {
+                        self.friends.left();
                     }
-                    if side == Side::Solo && opened.solo_holdem() {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| self.solo.tools(ui, desk));
-                    }
-                });
-                ui.add_space(space::S);
-                match side {
-                    Side::Friends => {
-                        if let Some(go) = self.friends.show(ui, desk, friends, time) {
-                            nav = Some(go);
-                        }
-                    }
-                    Side::Solo if !opened.solo_holdem() => locked(ui, &desk.name()),
-                    Side::Solo => self.solo.show(ui, desk, friends, time),
+                    ui.ctx().request_repaint();
                 }
-            });
+                Some(Top::Right) => {
+                    self.solo.ask_to_leave();
+                    ui.ctx().request_repaint();
+                }
+                None => {}
+            }
+            match side {
+                Side::Friends => {
+                    if let Some(go) = self.friends.show(ui, desk, friends, time) {
+                        nav = Some(go);
+                    }
+                }
+                Side::Solo if !opened.solo_holdem() => below(ui, &stage, |ui, page| locked(ui, page, &desk.name())),
+                Side::Solo => self.solo.show(ui, desk, friends, time),
+            }
         });
         nav
     }
@@ -120,17 +138,45 @@ impl Holdem {
 #[cfg(feature = "ui-testing")]
 pub const STATES: [&str; 6] = ["new", "turn", "showdown", "won", "lost", "locked"];
 
-/// Solo, before the day it opens.
-fn locked(ui: &mut egui::Ui, buddy: &str) {
-    notice(ui, "In a few days", &format!("{buddy} is still learning the rules. Solo opens in a few days."));
+/// The page under the top row, where no table is being played on: it grows
+/// with the window, and scrolls.
+fn below<R>(ui: &mut egui::Ui, stage: &tt::Stage, add: impl FnOnce(&mut egui::Ui, &tt::Stage) -> R) -> R {
+    let all = ui.max_rect();
+    let top = stage.raised(all.top()).at(0.0, stage.pick(130.0, 56.0)).y.max(all.top());
+    let rect = Rect::from_min_max(pos2(all.left(), top), all.max);
+    tt::on_page(ui, rect, vec2(760.0, 660.0), "holdem-below", add)
 }
 
-fn notice(ui: &mut egui::Ui, label: &str, words: &str) {
-    ui.add_space(space::XL);
-    ui.vertical_centered(|ui| {
-        kit::mono_label(ui, label, 12.0, kit::accent(), 0.2);
-        ui.add_space(space::S);
-        ui.label(RichText::new(words).font(text(16.0)).color(kit::pal::text()));
+/// The list of hands, over the table. True: it was put away.
+fn guide_over(ui: &mut egui::Ui, stage: &tt::Stage) -> bool {
+    let all = ui.max_rect();
+    let top = stage.raised(all.top()).at(0.0, stage.pick(100.0, 48.0)).y;
+    let rect = Rect::from_min_max(pos2(all.left(), top), all.max);
+    // Nothing under it can be pressed.
+    ui.interact(rect, ui.scope_id().with("guide-shade"), Sense::click_and_drag());
+    ui.painter().rect_filled(rect, 0, kit::look().ground);
+    let page = tt::Stage::page(rect, vec2(520.0, 360.0));
+    let room = Rect::from_center_size(rect.center(), vec2(rect.width(), page.len(340.0).min(rect.height())));
+    let mut child = ui.new_child(UiBuilder::new().id_salt("guide").max_rect(room));
+    let mut back = false;
+    child.vertical_centered(|ui| {
+        guide::hands(ui, &page);
+        tt::gap(ui, &page, 8.0);
+        back = tt::button(ui, &page, "Back to the table", "", tt::Weight::Main, true, 240.0, false);
+    });
+    back
+}
+
+/// Solo, before the day it opens.
+fn locked(ui: &mut egui::Ui, page: &tt::Stage, buddy: &str) {
+    notice(ui, page, "In a few days", &format!("{buddy} is still learning the rules. Solo opens in a few days."));
+}
+
+fn notice(ui: &mut egui::Ui, page: &tt::Stage, label: &str, words: &str) {
+    tt::column(ui, page, 640.0, |ui| {
+        tt::heading(ui, page, label, kit::accent());
+        tt::gap(ui, page, 8.0);
+        tt::say(ui, page, words, 20.0, kit::pal::text());
     });
 }
 

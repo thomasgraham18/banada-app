@@ -115,7 +115,9 @@ pub(super) fn add<'a>(ui: &egui::Ui, stage: &mut Stage<'a>, painter: &Painter, w
     let dressed = place.dressed();
     // Toward the outside of the plot, and away from their buddy.
     let out = (plot.keepsake.x - plot.igloo.x).signum();
-    let mut things = place.spot.iter().filter(|d| !d.on_igloo()).filter_map(|d| scene::keepsake_of(*d, place.card.buddy.glow));
+    // Among many, the front plots stand too close for things on the ground.
+    let roomy = !(layout.crowded() && plot.front);
+    let mut things = place.spot.iter().filter(|d| roomy && !d.on_igloo()).filter_map(|d| scene::keepsake_of(*d, place.card.buddy.glow));
     let shown = Shown { away: !place.here, finish: 0 };
     if let Some((what, width)) = things.next() {
         stage.thing(what, scene::Place { width, ..plot.keepsake }, shown);
@@ -184,7 +186,8 @@ fn mounted<'a>(stage: &mut Stage<'a>, plot: Plot, house: Rect, place: &'a lineup
 /// The player's own name over their igloo, `at`.
 pub(super) fn add_you(stage: &mut Stage, painter: &Painter, who: usize, place: &lineup::Place, at: Pos2, line: String) -> Person {
     let layout = stage.layout;
-    let marks = if layout.small() || layout.crowded() { Marks::none() } else { Marks::of(painter, place, font(layout)) };
+    // The badge alone: it is a place's name, so no rank goes before it.
+    let marks = if layout.small() || layout.crowded() { Marks::none() } else { Marks { rank: None, ..Marks::of(painter, place, font(layout)) } };
     let mut plate = Plate::new("Your place", line, kit::pal::cyan());
     (plate.lead, plate.tail) = (marks.lead(), marks.tail());
     // Among many, the player's own line stays.

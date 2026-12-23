@@ -69,6 +69,9 @@ pub struct You {
     pub(super) pc: Option<PcCard>,
     news: Option<PackNews>,
     song: Option<Song>,
+    /// Minutes played and fish caught, for your own card.
+    pub(super) played: u32,
+    pub(super) fish: u32,
     /// What is switched on (`pc` is `None` for a moment after starting).
     pub(super) shares_pc: bool,
     pub(super) shares_news: bool,
@@ -89,6 +92,8 @@ pub fn you(settings: &Settings, igloo: &IglooSave, rides: &[NightBest], pc: impl
         key: super::key(settings),
         card,
         standing: crate::games::levels::standing(igloo),
+        played: settings.buddy.played,
+        fish: settings.buddy.fish,
         pc: post.pc,
         news: post.news,
         song: post.song,
@@ -97,6 +102,12 @@ pub fn you(settings: &Settings, igloo: &IglooSave, rides: &[NightBest], pc: impl
         shares_song: settings.share_song,
         offline: post.appear_offline,
     })
+}
+
+impl You {
+    pub(super) fn standing(&self) -> Standing {
+        self.standing
+    }
 }
 
 pub(super) struct Place<'a> {

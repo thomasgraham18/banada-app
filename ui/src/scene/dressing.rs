@@ -378,14 +378,20 @@ impl<'a> Stage<'a> {
     /// name and a line under it.
     pub fn raising(&mut self, what: Sticker, at: Place, done: f32, name: &str, line: &str) {
         self.site(what, at, done);
-        // The lighthouse's name clears its rock.
-        let below = if what == Sticker::Lighthouse { 52.0 } else { 34.0 };
+        // Names go under a site: the lighthouse's clears its rock, and the
+        // great spruce's goes over its tip, clear of the gate before it.
+        let above = what == Sticker::GreatSpruce;
+        let mark = match what {
+            Sticker::GreatSpruce => self.layout.rect(at, what.size()).center_top(),
+            Sticker::Lighthouse => self.layout.to_screen(at.group, at.x, at.y + 52.0),
+            _ => self.layout.to_screen(at.group, at.x, at.y + 34.0),
+        };
         let mut plate = Plate::new(name, line, ink::AMBER_LINE);
-        (plate.raised, plate.above) = (Some(done), false);
+        (plate.raised, plate.above) = (Some(done), above);
         if look().light {
             plate.colour = look().amber;
         }
-        self.plate(self.layout.to_screen(at.group, at.x, at.y + below), plate);
+        self.plate(mark, plate);
     }
 
     /// The next thing the player could have, as a plan on its plot, with what

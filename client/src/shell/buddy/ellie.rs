@@ -13,7 +13,7 @@ use super::story::keeper::SAYS;
 const SCALE: f32 = 3.6;
 /// Where her rounds begin and end, across the scene.
 const FROM: f32 = 40.0;
-const TO: f32 = 150.0;
+const TO: f32 = 95.0;
 /// One way, and the look around at its end.
 const WALK: f64 = 6.0;
 const LOOK: f64 = 6.0;

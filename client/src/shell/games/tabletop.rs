@@ -6,20 +6,26 @@
 //! Places are given in drawing units on a `Stage`, the text rooms in points.
 //! Words never leave their room: they are written smaller, then cut short.
 
-// The tables are built on this one at a time: until all of them are, some of
-// it has no caller.
-#![allow(dead_code)]
-
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
-use eframe::egui::{epaint::TextShape, text::LayoutJob, Align, FontId, Galley, Shape, StrokeKind, UiBuilder};
+use eframe::egui::{epaint::TextShape, text::LayoutJob, Align, FontId, Galley, Shape, StrokeKind};
 use igloo_art::Walrus;
+use kit::fit::{self, Button, Fit, Kind, Part, Under};
 
-use super::*;
+use super::{purse, *};
 
-/// Narrower or lower than this and the small arrangement is drawn.
-const SMALL_BELOW: Vec2 = Vec2::new(1000.0, 700.0);
+mod page;
+pub(in crate::shell) use page::*;
+#[cfg(test)]
+pub(in crate::shell) mod sweep;
+
+/// A big stage scaled under this has hard to read words: the small
+/// arrangement is drawn instead, larger.
+const BIG_LEAST: f32 = 0.8;
+/// On a page this much wider than high the small one would leave most of it
+/// empty, so the big one may shrink further there, to this.
+const LOW_PAGE: (f32, f32) = (2.2, 0.55);
 /// The small stage, in units.
 const SMALL: Vec2 = Vec2::new(700.0, 624.0);
 /// The big stage: this high, and never narrower than this.
@@ -47,13 +53,28 @@ pub(in crate::shell) struct Stage {
 
 impl Stage {
     pub fn new(rect: Rect) -> Stage {
-        let small = rect.width() < SMALL_BELOW.x || rect.height() < SMALL_BELOW.y;
-        let least = if small { SMALL } else { BIG };
-        let u = (rect.width() / least.x).min(rect.height() / least.y).max(0.01);
+        Stage::without(rect, (0.0, 0.0))
+    }
+
+    /// The stage in `rect` when the stage's top `head` units (big, small) are
+    /// not in it: something else is drawn there, or nothing is.
+    pub fn without(rect: Rect, head: (f32, f32)) -> Stage {
+        let scale = |least: Vec2, head: f32| (rect.width() / least.x).min(rect.height() / (least.y - head)).max(0.01);
+        let big = scale(BIG, head.0);
+        let low = rect.width() > rect.height() * LOW_PAGE.0;
+        let small = big < if low { LOW_PAGE.1 } else { BIG_LEAST };
+        let (least, head, u) = if small { (SMALL, head.1, scale(SMALL, head.1)) } else { (BIG, head.0, big) };
         // A big stage takes the whole width: its sides spread with it.
         let w = if small { SMALL.x } else { rect.width() / u };
         let h = least.y;
-        Stage { frame: Rect::from_center_size(rect.center(), vec2(w, h) * u), small, u, w, h }
+        let centre = rect.center() - vec2(0.0, head * u / 2.0);
+        Stage { frame: Rect::from_center_size(centre, vec2(w, h) * u), small, u, w, h }
+    }
+
+    /// The same stage moved up to `top`: a page's top row stays at its top
+    /// when the page is higher than the table.
+    pub fn raised(&self, top: f32) -> Stage {
+        Stage { frame: self.frame.translate(vec2(0.0, (top - self.frame.top()).min(0.0))), ..*self }
     }
 
     /// The middle, in units from the left.
@@ -66,9 +87,14 @@ impl Stage {
         if self.small { small } else { big }
     }
 
+    /// The stage's units: from its top left, at its scale.
+    pub fn fit(&self) -> Fit {
+        Fit::new(self.frame.min, self.u)
+    }
+
     /// Units from the stage's top left.
     pub fn at(&self, x: f32, y: f32) -> Pos2 {
-        self.frame.min + vec2(x, y) * self.u
+        self.fit().pos(x, y)
     }
 
     /// `dx` units from the middle (left of it below zero), `y` from the top.
@@ -78,12 +104,12 @@ impl Stage {
 
     /// Units as points.
     pub fn len(&self, units: f32) -> f32 {
-        units * self.u
+        self.fit().len(units)
     }
 
     /// A rectangle by its top left corner, in units.
     pub fn area(&self, x: f32, y: f32, w: f32, h: f32) -> Rect {
-        Rect::from_min_size(self.at(x, y), vec2(w, h) * self.u)
+        self.fit().rect(x, y, w, h)
     }
 
     /// A rectangle whose left edge is `dx` from the middle.
@@ -165,24 +191,6 @@ impl Type {
     }
 }
 
-/// The size at which something `width_at(size)` wide goes into `room`, not
-/// under `floor` (nor over `size`), and whether it goes.
-fn fit(size: f32, floor: f32, room: f32, width_at: impl Fn(f32) -> f32) -> (f32, bool) {
-    let floor = floor.min(size);
-    let mut at = size;
-    loop {
-        let wide = width_at(at);
-        if wide <= room {
-            return (at, true);
-        }
-        if at <= floor {
-            return (at, false);
-        }
-        // Down in half points, and always down.
-        at = ((at * room / wide * 2.0).floor() / 2.0).min(at - 0.5).max(floor);
-    }
-}
-
 fn job(words: &str, style: &Type, size: f32, color: Color32) -> LayoutJob {
     let words = if style.caps { words.to_uppercase() } else { words.to_owned() };
     kit::spaced_job(&words, FontId::new(size, style.font.family.clone()), color, style.spacing)
@@ -190,12 +198,8 @@ fn job(words: &str, style: &Type, size: f32, color: Color32) -> LayoutJob {
 
 /// One line that goes into `room` points: smaller, then cut short.
 fn line_galley(painter: &Painter, room: f32, words: &str, style: &Type, color: Color32) -> Arc<Galley> {
-    let (size, goes) = fit(style.font.size, style.floor, room, |size| painter.layout_job(job(words, style, size, color)).size().x);
-    let mut job = job(words, style, size, color);
-    if !goes {
-        job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
-    }
-    painter.layout_job(job)
+    let shown = if style.caps { words.to_uppercase() } else { words.to_owned() };
+    fit::line(painter, room, style.floor, style.font.clone(), style.spacing, color, &shown)
 }
 
 /// Up to `rows` lines `room` wide.
@@ -357,90 +361,29 @@ impl<'a> Action<'a> {
     }
 }
 
-/// A rounded rectangle's edge, dashed.
-fn dashed_box(painter: &Painter, rect: Rect, round: f32, width: f32, color: Color32) {
-    let r = round.min(rect.width().min(rect.height()) / 2.0);
-    let corners = [(rect.right() - r, rect.top() + r, -0.25), (rect.right() - r, rect.bottom() - r, 0.0), (rect.left() + r, rect.bottom() - r, 0.25), (rect.left() + r, rect.top() + r, 0.5)];
-    let mut points: Vec<Pos2> = corners
-        .iter()
-        .flat_map(|&(x, y, from)| (0..=4).map(move |i| pos2(x, y) + Vec2::angled((from + i as f32 / 16.0) * TAU) * r))
-        .collect();
-    points.push(points[0]);
-    painter.extend(Shape::dashed_line(&points, Stroke::new(width, color), 8.0, 6.0));
-}
-
-/// Draw a button in `rect` (points). True: pressed. `moves`: things may move.
+/// Draw a button in `rect` (points): `kit`'s one button, in the stage's
+/// sizes. True: pressed. `moves`: things may move.
 pub(in crate::shell) fn action_button(ui: &mut egui::Ui, stage: &Stage, rect: Rect, action: &Action, moves: bool) -> bool {
-    let cant = action.state == State::Cant;
-    let enabled = !cant && ui.is_enabled();
-    let id = ui.scope_id().with(("action", action.name));
-    let response = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, action.name));
-    let hover = if moves { ui.ctx().animate_bool_with_time(id, enabled && response.hovered(), 0.12) } else { f32::from(u8::from(enabled && response.hovered())) };
-    let pressed = enabled && response.is_pointer_button_down_on();
-    let rect = if moves { rect.translate(vec2(0.0, kit::bounce(ui, &response))) } else { rect };
-    let painter = ui.painter();
-    let look = kit::look();
-    let round = f32::from(kit::radius::CARD).min(rect.height() / 3.0);
-    let edge = if action.heavy { 2.0 } else { 1.5 };
-    // Switched off from outside (not "can't"): quiet, but not dashed.
-    let color = if enabled { action.color } else { kit::pal::muted() };
-    match action.state {
-        State::Cant => {
-            painter.rect_filled(rect, round, look.ground);
-            dashed_box(painter, rect.shrink(1.0), round, 1.5, look.line);
-        }
-        State::Lit if enabled => {
-            painter.rect_filled(rect, round, color);
-            kit::paint::neon_rect(painter, rect, edge, color, 0.7 + 0.3 * hover);
-            if pressed {
-                painter.rect_filled(rect, round, look.ground.gamma_multiply(0.18));
-            }
-        }
-        _ => {
-            painter.rect_filled(rect, round, look.ground);
-            let fill = if pressed { 0.16 } else { 0.08 * hover };
-            if fill > 0.0 {
-                painter.rect_filled(rect, round, color.gamma_multiply(fill));
-            }
-            let rest = if !enabled { 0.0 } else if action.heavy { 0.55 } else { 0.25 };
-            kit::paint::neon_rect(painter, rect, edge, color, rest + (1.0 - rest) * hover);
-        }
+    let (name, line) = stage.pick(action.big, action.small);
+    let parts = [Part::Words(action.shows.unwrap_or(action.name))];
+    let mut button = match action.state {
+        State::Outline => Button::outline(action.name, &parts, action.color),
+        State::Lit => Button::lit(action.name, &parts),
+        State::Cant => Button::cant(action.name, &parts),
+    };
+    if action.state == State::Lit {
+        button.kind = Kind::Lit(action.color);
     }
-    if response.has_focus() {
-        painter.rect_stroke(rect.expand(3.0), round, Stroke::new(1.5, look.accent_hover), StrokeKind::Outside);
-    }
-    let lit = action.state == State::Lit && enabled;
-    let (name_size, line_size) = stage.pick(action.big, action.small);
-    let mut name = Type::name(stage, name_size);
-    name.glow = enabled && !lit;
-    let name_color = if lit { kit::pal::on_fill() } else if cant { look.line } else { color };
-    let line_color = if lit { kit::pal::on_fill() } else if cant || !enabled { kit::pal::muted() } else { kit::pal::text() };
-    let room = rect.width() - 10.0;
-    let mut line = Type::body(stage, line_size);
-    let face = action.shows.unwrap_or(action.name);
-    // A low button: both a little smaller.
-    let gap = line.font.size * 0.25;
-    let tall = name.font.size * 1.2 + if action.line.is_empty() { 0.0 } else { line.font.size * 1.3 + gap };
-    let squeeze = ((rect.height() - 6.0) / tall).min(1.0);
-    name.font.size = (name.font.size * squeeze).max(name.floor);
-    line.font.size = (line.font.size * squeeze).max(line.floor);
-    let name_galley = line_galley(painter, room, face, &name, name_color);
-    let line_galley = (!action.line.is_empty()).then(|| line_galley(painter, room, action.line, &line, line_color));
-    let under = line_galley.as_ref().map_or(0.0, |g| g.size().y + gap * squeeze);
-    let top = rect.center().y - (name_galley.size().y + under) / 2.0;
-    let extra = name_galley.job.sections.first().map_or(0.0, |s| s.format.extra_letter_spacing);
-    let x = rect.center().x - (name_galley.size().x - extra) / 2.0;
-    let below = top + name_galley.size().y + gap * squeeze;
-    put(painter, pos2(x, top), name_galley, &name, name_color);
-    if let Some(galley) = line_galley {
-        put(painter, pos2(rect.center().x - galley.size().x / 2.0, below), galley, &line, line_color);
-    }
-    if !action.line.is_empty() {
-        // The line is painted, so it is said here too.
-        response.clone().on_hover_text(action.line);
-    }
-    enabled && response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+    // Points are units here: the stage has its own least sizes.
+    button.size = stage.label(name);
+    button.under = (!action.line.is_empty()).then(|| Under::Words(action.line.to_owned()));
+    button.under_size = stage.font(line);
+    button.under_ink = (action.state == State::Outline).then(kit::pal::text);
+    button.spacing = 0.1;
+    button.radius = f32::from(kit::radius::CARD).min(rect.height() / 3.0);
+    (button.border, button.glow) = if action.heavy { (2.0, true) } else { (1.5, false) };
+    (button.halo, button.still) = (true, !moves);
+    Fit::new(rect.min, 1.0).button(ui, rect, &button).clicked()
 }
 
 // --------------------------------------------------------------- Top row ---
@@ -481,84 +424,79 @@ fn right_side(end: f32, drawn: f32, least: f32, button: f32, gap: f32, wants: f3
     (left, (end - left - button - gap).max(0.0))
 }
 
-/// Every digit of the purse, against `right`, in `room` points: the number's
-/// name under it, then `note` and the treats.
-fn purse_at(ui: &mut egui::Ui, stage: &Stage, shells: &kit::roll::Rolled, right: f32, top: f32, room: f32, row: &TopRow) {
-    let size = stage.pick(stage.label(38.0).clamp(18.0, 40.0), stage.label(20.0).clamp(16.0, 24.0));
-    let painter = ui.painter().clone();
-    let icon = size * 0.95;
-    let gap = 6.0;
-    let mut y = top;
-    // Small: the note takes this line's place, so the row stays low.
-    let over = match (stage.small, row.note) {
-        (false, _) => Some(("Your shells", kit::pal::muted())),
-        (true, None) => Some(("Your shells", kit::pal::muted())),
-        (true, Some(note)) => Some(note),
-    };
-    if let Some((label, color)) = over {
-        let style = Type::label(stage, 15.0);
-        y = words(&painter, pos2(right, y), Align2::RIGHT_TOP, room, label, &style, color).bottom();
-    }
-    let laid = shells.lay(&painter, (room - icon - gap).max(1.0), &mono(size), LEAST_LABEL + 2.0, 0.0);
-    let rect = Rect::from_min_size(pos2(right - laid.size.x, y), laid.size);
-    igloo_art::paint_shell(&painter, Rect::from_center_size(pos2(rect.left() - gap - icon / 2.0, rect.center().y), Vec2::splat(icon)));
-    shells.paint(&painter, &laid, rect, true, kit::pal::warm_white());
-    named(ui, rect, &format!("{} shells", shells.text));
-    y = rect.bottom();
-
-    let under = Type::label(stage, 13.0);
-    let name = shells.name.as_deref();
-    let treats = Treat::ALL.map(|t| (t, t.count(row.save)));
+/// How the purse is written in the top row.
+fn purse_sizes(stage: &Stage) -> purse::Sizes {
+    let digits = stage.pick(stage.label(38.0).clamp(18.0, 40.0), stage.label(20.0).clamp(16.0, 24.0));
     let tall = stage.pick(20.0, 16.0);
-    // As wide as what is in them (`amount`'s measures).
-    let wide: f32 = treats.iter().map(|(_, n)| tall + 6.0 + painter.layout_job(kit::spaced_job(&n.to_string(), mono(tall * 0.62), kit::pal::text(), 0.06)).size().x + 10.0).sum::<f32>() - 10.0;
-    // Big: the name has its own line. Small: it shares the treats'.
-    if let (false, Some(name)) = (stage.small, name) {
-        y = words(&painter, pos2(right, y), Align2::RIGHT_TOP, room, name, &under, kit::pal::muted()).bottom();
-    }
-    let line = Rect::from_min_size(pos2(right - wide, y + 1.0), vec2(wide, tall));
-    let mut x = line.left();
-    for (treat, n) in treats {
-        let color = if n > 0 { kit::pal::text() } else { kit::pal::muted() };
-        x += amount(&painter, pos2(x, line.center().y), tall, |p, r| igloo_art::paint_food(p, r, food(treat), n > 0), &n.to_string(), color) + 10.0;
-    }
-    let what = treats.map(|(t, n)| kit::plural(n as usize, match t { Treat::Sardine => "sardine", Treat::Salmon => "salmon", Treat::Jelly => "jelly" })).join(", ");
-    ui.interact(line, ui.scope_id().with("treats"), Sense::hover())
-        .on_hover_text("Shells are play money: found and won here, never bought with real money.")
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &what));
-    let beside = (room - wide - 12.0).max(0.0);
-    match (stage.small, name, row.note) {
-        (true, Some(name), _) if beside > 40.0 => {
-            words(&painter, pos2(line.left() - 10.0, line.center().y), Align2::RIGHT_CENTER, beside, name, &under, kit::pal::muted());
-        }
-        (true, Some(name), _) => {
-            words(&painter, pos2(right, line.bottom()), Align2::RIGHT_TOP, room, name, &under, kit::pal::muted());
-        }
-        (false, _, Some((note, color))) => {
-            let style = Type::body(stage, 16.0);
-            let one = painter.layout_no_wrap(note.to_owned(), style.font.clone(), color).size().x;
-            let (at, align, space) = if one <= beside {
-                (pos2(line.left() - 12.0, line.center().y), Align2::RIGHT_CENTER, beside)
-            } else {
-                (pos2(right, line.bottom()), Align2::RIGHT_TOP, room)
-            };
-            let put_at = words(&painter, at, align, space, note, &style, color);
-            named(ui, put_at, note);
-        }
-        _ => {}
+    purse::Sizes {
+        digits: mono(digits),
+        least: LEAST_LABEL + 2.0,
+        label: mono(stage.label(13.0)),
+        // Closer where the number's name shares the treats' line.
+        spacing: stage.pick(0.12, 0.02),
+        count: mono(tall * 0.62),
+        shell: digits * 0.95,
+        treat: tall,
+        gap: 6.0,
     }
 }
 
-/// How wide `segmented` will be (its own measures).
-fn switch_width(ui: &egui::Ui, names: &[&str]) -> f32 {
-    names.iter().map(|n| ui.painter().layout_job(kit::spaced_job(&n.to_uppercase(), kit::mono_bold(12.0), kit::pal::text(), 0.08)).size().x + 24.0).sum()
+/// The switch's words: they grow with the stage, unlike `kit::segmented`'s.
+fn switch_type(stage: &Stage) -> Type {
+    let mut style = Type::label(stage, stage.pick(14.0, 11.0));
+    style.spacing = 0.1;
+    style
 }
+
+/// How wide each name is in the switch.
+fn switch_widths(painter: &Painter, stage: &Stage, faces: &[&str]) -> Vec<f32> {
+    let style = switch_type(stage);
+    faces.iter().map(|n| painter.layout_job(job(n, &style, style.font.size, kit::pal::text())).size().x + style.font.size * 1.7).collect()
+}
+
+/// The modes side by side in one outline, the chosen one filled. `names` are
+/// their accessible names. Returns a newly picked one.
+fn switch(ui: &mut egui::Ui, stage: &Stage, at: Pos2, faces: &[&str], names: &[&str], chosen: usize) -> Option<usize> {
+    let painter = ui.painter().clone();
+    let style = switch_type(stage);
+    let widths = switch_widths(&painter, stage, faces);
+    let tall = style.font.size * 2.3;
+    let all = Rect::from_min_size(pos2(at.x, at.y - tall / 2.0), vec2(widths.iter().sum(), tall));
+    let round = tall * 0.36;
+    painter.rect_stroke(all, round, Stroke::new(1.5, kit::look().line), StrokeKind::Outside);
+    let mut picked = None;
+    let mut x = all.left();
+    for (i, ((face, name), wide)) in faces.iter().zip(names).zip(widths).enumerate() {
+        let rect = Rect::from_min_size(pos2(x, all.top()), vec2(wide, tall));
+        x += wide;
+        let response = ui.interact(rect, ui.scope_id().with(("switch", i)), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i == chosen, *name));
+        let on = i == chosen;
+        if on {
+            painter.rect_filled(rect, round, kit::accent());
+            kit::paint::neon_rect(&painter, rect, 1.0, kit::accent(), 0.6);
+        } else if response.hovered() {
+            painter.rect_filled(rect, round, kit::accent().gamma_multiply(0.1));
+        }
+        let color = if on { kit::pal::on_fill() } else if response.hovered() { kit::pal::text() } else { kit::pal::muted() };
+        let galley = line_galley(&painter, wide, face, &style, color);
+        let extra = style.font.size * style.spacing;
+        put(&painter, rect.center() - (galley.size() - vec2(extra, 0.0)) / 2.0, galley, &style, color);
+        if response.on_hover_cursor(CursorIcon::PointingHand).clicked() && !on {
+            picked = Some(i);
+        }
+    }
+    picked
+}
+
+/// Where the purse lay in the last top row drawn.
+const PURSE: &str = "tabletop purse";
 
 /// "All games", the title, the switch, the right-hand button and the purse.
 /// Returns what was pressed.
 pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool) -> Option<Top> {
+    let stage = &stage.raised(ui.max_rect().top());
     let mut pressed = None;
-    let shells = kit::roll::roll(ui.ctx(), egui::Id::unique("purse shells"), row.save.shown());
     let margin = stage.len(stage.pick(40.0, 16.0));
     let middle = stage.at(0.0, stage.pick(44.0, 23.0)).y;
     let gap = stage.len(stage.pick(18.0, 8.0));
@@ -577,7 +515,7 @@ pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, 
 
     let names: Vec<&str> = row.modes.iter().map(|(long, _)| *long).collect();
     let faces: Vec<&str> = row.modes.iter().map(|(long, short)| stage.pick(*long, *short)).collect();
-    let switch = if names.len() > 1 { switch_width(ui, &faces) } else { 0.0 };
+    let switch_wide = if names.len() > 1 { switch_widths(&painter, stage, &faces).iter().sum() } else { 0.0 };
     let button = row.right.map_or(0.0, |name| {
         let style = Type::name(stage, stage.pick(15.0, 12.0));
         (painter.layout_job(job(name, &style, style.font.size, kit::pal::text())).size().x + 20.0).max(stage.len(stage.pick(120.0, 70.0)))
@@ -586,8 +524,8 @@ pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, 
 
     // The title is written smaller before anything is crowded out.
     let title_size = stage.len(stage.pick(50.0, 29.0)).max(20.0);
-    let title_room = end - back.right() - 3.0 * gap - switch - button - 180.0;
-    let (title_size, _) = fit(title_size, 18.0, title_room, |size| painter.layout_no_wrap(row.title.to_owned(), kit::script(size), kit::pal::warm_white()).size().x);
+    let title_room = end - back.right() - 3.0 * gap - switch_wide - button - 180.0;
+    let (title_size, _) = fit::shrink(title_size, 18.0, title_room, |size| painter.layout_no_wrap(row.title.to_owned(), kit::script(size), kit::pal::warm_white()).size().x);
     let galley = painter.layout_no_wrap(row.title.to_owned(), kit::script(title_size), kit::pal::warm_white());
     let at = pos2(back.right() + gap, middle - galley.size().y / 2.0);
     let title_end = at.x + galley.size().x;
@@ -596,24 +534,16 @@ pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, 
     painter.galley(at, galley, kit::pal::warm_white());
 
     let mut x = title_end + gap;
-    if switch > 0.0 {
-        let place = Rect::from_min_size(pos2(x, middle - 15.0), vec2(switch, 30.0));
-        let mut child = ui.new_child(UiBuilder::new().id_salt("switch").max_rect(place).layout(egui::Layout::left_to_right(egui::Align::Min)));
-        let accent = kit::accent();
-        let picked = match (&faces[..], &names[..]) {
-            (&[a, b], &[c, d]) => kit::segmented_as(&mut child, [a, b], [c, d], row.chosen, [accent; 2], true),
-            (&[a, b, e], &[c, d, f]) => kit::segmented_as(&mut child, [a, b, e], [c, d, f], row.chosen, [accent; 3], true),
-            _ => None,
-        };
-        if let Some(i) = picked {
+    if switch_wide > 0.0 {
+        if let Some(i) = switch(ui, stage, pos2(x, middle), &faces, &names, row.chosen) {
             pressed = Some(Top::Mode(i));
         }
-        x = place.right() + gap;
+        x += switch_wide + gap;
     }
 
     // The purse as it would be written with all the room there is.
-    let size = stage.pick(stage.label(38.0).clamp(18.0, 40.0), stage.label(20.0).clamp(16.0, 24.0));
-    let wants = shells.lay(&painter, f32::INFINITY, &mono(size), size, 0.0).size.x + size + 6.0;
+    let sizes = purse_sizes(stage);
+    let wants = if stage.small { purse::wants_low(ui, &sizes, row.save) } else { purse::wants(ui, &sizes, row.save) };
     let drawn = if stage.small { stage.at(456.0, 0.0).x } else { stage.at(stage.w - 420.0, 0.0).x };
     let (left, room) = right_side(end, drawn, x, button, button_gap, wants);
     if let Some(name) = row.right {
@@ -622,7 +552,9 @@ pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, 
             pressed = Some(Top::Right);
         }
     }
-    purse_at(ui, stage, &shells, end, stage.at(0.0, stage.pick(12.0, 2.0)).y, room, row);
+    let at = pos2(end, stage.at(0.0, stage.pick(4.0, 2.0)).y);
+    let purse = purse::paint(ui, purse::Room::Column { at, wide: room, low: stage.small }, &sizes, row.save, row.note);
+    ui.data_mut(|d| d.insert_temp(egui::Id::unique(PURSE), purse));
     pressed
 }
 
@@ -645,7 +577,7 @@ impl Ledge {
     pub fn across(stage: &Stage) -> Ledge {
         let (cx, half) = (stage.cx(), stage.span() / 2.0);
         let (y, height) = stage.pick((250.0, 170.0), (142.0, 92.0));
-        let bubble = stage.pick((pos2(cx + 190.0, 120.0), 300.0), (pos2(cx + 120.0, 72.0), 190.0));
+        let bubble = stage.pick((pos2(cx + 190.0, 120.0), 300.0), (pos2(cx + 120.0, 64.0), 214.0));
         Ledge { foot: pos2(cx, y), height, line: (cx - half, cx + half), bubble }
     }
 
@@ -675,7 +607,13 @@ pub(in crate::shell) fn ledge(ui: &egui::Ui, stage: &Stage, ledge: &Ledge, face:
     let style = Type::body(stage, stage.pick(18.0, 14.0));
     let pad = vec2(0.8, 0.5) * style.font.size;
     let galley = lines_galley(painter, stage.len(most) - 2.0 * pad.x, 4, says, &style, kit::pal::text(), Align::Min);
-    let bubble = Rect::from_min_size(stage.at(corner.x, corner.y), galley.size() + 2.0 * pad);
+    let mut bubble = Rect::from_min_size(stage.at(corner.x, corner.y), galley.size() + 2.0 * pad);
+    // Under the purse, however far down that reaches.
+    if let Some(purse) = ui.data(|d| d.get_temp::<Rect>(egui::Id::unique(PURSE))) {
+        if bubble.intersects(purse) {
+            bubble = bubble.translate(vec2(0.0, purse.bottom() + 3.0 - bubble.top()));
+        }
+    }
     painter.rect_filled(bubble, kit::radius::BUTTON, kit::look().ground);
     painter.rect_stroke(bubble, kit::radius::BUTTON, Stroke::new(1.5, violet), StrokeKind::Inside);
     painter.galley(bubble.min + pad, galley, kit::pal::text());
@@ -747,6 +685,12 @@ pub(in crate::shell) struct Ring<'a> {
     pub color: Color32,
 }
 
+/// What `digits` says beyond the short `amount` over it: "50 shells" under
+/// "50" is only "shells".
+pub(in crate::shell) fn more_than<'a>(digits: &'a str, amount: &str) -> &'a str {
+    digits.strip_prefix(amount).and_then(|rest| rest.strip_prefix(", ").or_else(|| rest.strip_prefix(' '))).unwrap_or(digits)
+}
+
 pub(in crate::shell) fn bet_ring(ui: &egui::Ui, stage: &Stage, rect: Rect, ring: &Ring) {
     let painter = ui.painter();
     let d = rect.width().min(rect.height());
@@ -762,8 +706,8 @@ pub(in crate::shell) fn bet_ring(ui: &egui::Ui, stage: &Stage, rect: Rect, ring:
     let mut under = Type::body(stage, 20.0);
     under.font.size = (d * 0.051).max(LEAST_WORDS);
     let room = d * 0.86;
-    let whole = fit(under.font.size, under.floor, room, |size| painter.layout_no_wrap(ring.digits.to_owned(), FontId::new(size, under.font.family.clone()), kit::pal::muted()).size().x).1;
-    let line = if whole { ring.digits } else { ring.name };
+    let whole = fit::shrink(under.font.size, under.floor, room, |size| painter.layout_no_wrap(ring.digits.to_owned(), FontId::new(size, under.font.family.clone()), kit::pal::muted()).size().x).1;
+    let line = if whole { more_than(ring.digits, ring.amount) } else { ring.name };
     words(painter, pos2(c.x, top + d * 0.44), Align2::CENTER_TOP, room, line, &under, kit::pal::muted());
     let n = ring.chips.len();
     if n > 0 {
@@ -891,7 +835,7 @@ pub(in crate::shell) fn card(painter: &Painter, rect: Rect, face: Option<(&str, 
 
 /// The place of a card still to come: dashed, with what it will be.
 pub(in crate::shell) fn card_place(painter: &Painter, stage: &Stage, rect: Rect, label: &str) {
-    dashed_box(painter, rect, rect.width() * 0.11, 1.5, kit::look().line);
+    fit::dashed(painter, rect, rect.width() * 0.11, 1.5, kit::look().line);
     paragraph(painter, rect.center(), Align2::CENTER_CENTER, rect.width() - 8.0, 3, label, &Type::body(stage, 16.0), kit::pal::muted());
 }
 
@@ -977,15 +921,30 @@ mod tests {
 
     #[test]
     fn a_low_or_narrow_page_gets_the_small_one_centred() {
-        assert!(stage(999.0, 900.0).small);
-        assert!(stage(1600.0, 699.0).small);
-        assert!(!stage(1000.0, 700.0).small);
+        assert!(stage(1183.0, 900.0).small);
+        assert!(stage(1500.0, 719.0).small);
+        assert!(!stage(1184.0, 720.0).small);
+        // Low but very wide: the big one, unless it gets too small to read.
+        assert!(!stage(1600.0, 600.0).small);
+        assert!(stage(1600.0, 490.0).small);
         // The smallest window.
         let s = stage(700.0, 624.0);
         assert_eq!((s.small, s.u, s.w, s.h, s.span()), (true, 1.0, 700.0, 624.0, 668.0));
-        let s = stage(1600.0, 624.0);
-        assert_eq!((s.u, s.frame.left()), (1.0, 10.0 + 450.0));
+        let s = stage(1300.0, 624.0);
+        assert_eq!((s.u, s.frame.left()), (1.0, 10.0 + 300.0));
         assert_eq!(s.pick("big", "small"), "small");
+    }
+
+    #[test]
+    fn on_a_high_page_the_top_row_stays_at_the_top_and_the_table_is_centred() {
+        let s = stage(1480.0, 1100.0);
+        assert_eq!((s.raised(20.0).frame.top(), s.raised(20.0).u), (20.0, s.u));
+        // Never down.
+        assert_eq!(s.raised(500.0), s);
+        // A table given only what is under the row lies where it would have.
+        let under = Rect::from_min_max(pos2(10.0, 100.0), pos2(1490.0, 920.0));
+        let whole = stage(1480.0, 900.0);
+        assert_eq!(Stage::without(under, (80.0, 48.0)), whole);
     }
 
     #[test]
@@ -993,16 +952,6 @@ mod tests {
         let s = stage(350.0, 312.0);
         assert_eq!((s.u, s.font(18.0), s.label(12.0)), (0.5, LEAST_WORDS, LEAST_LABEL));
         assert_eq!((s.font(40.0), s.label(30.0)), (20.0, 15.0));
-    }
-
-    #[test]
-    fn text_shrinks_to_its_room_and_stops_at_the_floor() {
-        let wide = |size: f32| size * 10.0;
-        assert_eq!(fit(20.0, 11.0, 300.0, wide), (20.0, true));
-        assert_eq!(fit(20.0, 11.0, 150.0, wide), (15.0, true));
-        assert_eq!(fit(20.0, 11.0, 50.0, wide), (11.0, false));
-        // Already under the floor: not made bigger.
-        assert_eq!(fit(9.0, 11.0, 50.0, wide), (9.0, false));
     }
 
     #[test]
