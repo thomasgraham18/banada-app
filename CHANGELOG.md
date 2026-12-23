@@ -7,6 +7,18 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+<!-- release: big -->
+
+### Changed
+- **Brick by Brick, redrawn:** bigger lists and buttons that grow with the window. Every row says what you get, what it costs and when you can have it, and Hunter points out what pays back fastest.
+- **Buildings pay at once:** each one adds 10% to everything your village earns from the moment it stands, and keeps it through a Thaw. The one-off shell gift for building is gone.
+- **Tools you can feel:** each pair of mittens makes taps half as strong again, and each ice pick makes the Flurry 20 seconds longer. Their prices now follow your village.
+
+### Added
+- **Game hours:** Banada now keeps how long you play each game, by month and year, on a new "Game hours"
+  page under Play. It counts Steam and Epic games, Minecraft, and full-screen games Windows knows about, while
+  Banada is running. It stays on your PC, and a box on the page switches it off.
+
 ### Fixed
 - Mr. Walrus's game room: the column with Game night, the tables and the picked game no longer runs off the right edge of the window.
 - Game tables stand in the middle of the page, over their buttons, and grow with the window: Igloo 21, Hold'em, chess, the game room's boards and Snow Run.

@@ -1,6 +1,7 @@
 //! Finding game folders and checking folders the player picks.
 
 pub mod prism;
+pub mod playtime;
 pub mod running;
 pub mod steam;
 mod vdf;
