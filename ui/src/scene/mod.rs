@@ -12,6 +12,7 @@ mod front;
 mod ground;
 mod layout;
 mod light;
+mod marker;
 mod mesh;
 mod palette;
 mod places;
@@ -30,6 +31,7 @@ pub use dressing::{goal_sticker, keepsake_of, project_sticker, Lively, Neighbour
 pub use ground::{Built, Growth};
 pub use layout::{depth, Group, Layout, Place, Strip};
 pub use light::Lights;
+pub use marker::{marker_rect, paint_marker, Mark};
 pub use palette::Palette;
 pub use places::{goal, project, spot, HOME, MOON, OLDER_BUDDY, PAL, PATH_LAMPS, SECOND_IGLOO};
 pub use plate::{plate, Placed, Plate};

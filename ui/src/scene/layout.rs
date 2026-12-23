@@ -208,15 +208,26 @@ impl Layout {
     /// points above it, with no friend there: the middle, else on the way in,
     /// else before the player's pond.
     pub fn clear_at_foot(&self, wide: f32, up: f32) -> Pos2 {
-        let clear = |x: &f32| {
-            self.plots.iter().filter(|p| p.front).flat_map(|p| [p.igloo, p.buddy]).all(|at| {
-                let from = self.to_screen(at.group, at.x, at.y).x - x;
-                from.abs() > (at.width * self.per_unit(at.y) + wide) * 0.6
-            })
-        };
         let middle = self.scene.center().x;
         let way_in = self.scene.left() + self.way_in[0] * self.scale;
-        let x = [middle, way_in].into_iter().find(clear).unwrap_or(self.scene.left() + self.scene.width() * 0.25);
+        let x = [middle, way_in].into_iter().find(|x| self.no_friend_at(*x, wide)).unwrap_or(self.scene.left() + self.scene.width() * 0.25);
+        pos2(x, self.scene.bottom() - up)
+    }
+
+    /// No friend in front stands within something `wide` points wide at `x`.
+    fn no_friend_at(&self, x: f32, wide: f32) -> bool {
+        self.plots.iter().filter(|p| p.front).flat_map(|p| [p.igloo, p.buddy]).all(|at| {
+            let from = self.to_screen(at.group, at.x, at.y).x - x;
+            from.abs() > (at.width * self.per_unit(at.y) + wide) * 0.6
+        })
+    }
+
+    /// The same from the right: as near that corner as there is room, and
+    /// clear of whatever stands at `taken`, `theirs` points wide.
+    pub fn clear_at_right(&self, wide: f32, up: f32, (taken, theirs): (f32, f32)) -> Pos2 {
+        let right = self.scene.right() - wide / 2.0 - 16.0;
+        let free = |x: &f32| (x - taken).abs() > (wide + theirs) / 2.0 + 4.0 && self.no_friend_at(*x, wide);
+        let x = (0..40).map(|n| right - n as f32 * wide / 4.0).find(free).unwrap_or(right);
         pos2(x, self.scene.bottom() - up)
     }
 
