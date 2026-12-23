@@ -7,6 +7,9 @@ use std::{
 };
 
 use banada_core::{
+    buddy::Friend,
+    gamenight::{Guest, NightState, NightView, Phase, Rsvp},
+    open_games::Closed,
     pot::{Buy, Due, PotState},
     rooms::SeatView,
 };
@@ -28,9 +31,7 @@ struct Rig {
     time: f64,
     /// The words of the last frame, with where each stands.
     said: Vec<(String, Pos2)>,
-    /// The window's size, and how far right the last frame drew.
     window: egui::Vec2,
-    widest: f32,
 }
 
 impl Drop for Rig {
@@ -86,7 +87,7 @@ impl Rig {
             Ok(says.lock().unwrap().clone())
         }));
         let room = GameRoom { service: Some(service), ..GameRoom::default() };
-        let mut rig = Rig { ctx, room, igloo, settings: crate::shell::games::tests::settings(), notes: Notifications::default(), answer, asked, dir, time: 1.0, said: Vec::new(), window: vec2(1100.0, 2400.0), widest: 0.0 };
+        let mut rig = Rig { ctx, room, igloo, settings: crate::shell::games::tests::settings(), notes: Notifications::default(), answer, asked, dir, time: 1.0, said: Vec::new(), window: vec2(1100.0, 2400.0) };
         rig.settle();
         rig
     }
@@ -105,7 +106,6 @@ impl Rig {
             room.show(ui, &mut desk, &[]);
         });
         out.textures_delta.clear();
-        self.widest = out.shapes.iter().map(|s| s.shape.visual_bounding_rect()).filter(|r| r.is_finite()).fold(0.0, |most, r| most.max(r.right()));
         self.said.clear();
         out.shapes.iter().for_each(|s| read(&s.shape, &mut self.said));
         // A glow draws its words many times, a few points apart: once each.
@@ -380,21 +380,59 @@ fn signed_out_for_a_day_the_buy_in_comes_back() {
     }
 }
 
-/// Nothing of the game room may run off the window's right edge. The column
-/// beside the games once did: the time picker was wider than it, so every
-/// card under it was too, and their buttons could not be reached.
+const LONG: &str = "Wwwwwwwwwwwwwwwwwwww";
+
+fn friends(name: &str) -> Vec<Friend> {
+    (0..6)
+        .map(|i| {
+            let text = format!(r#"{{"friends":[{{"key":"f{i}","name":"{name}","owner":"{name}","species":"fox","glow":"mint","accent":"amber","temper":"nosy","days":40,"here":true}}]}}"#);
+            banada_core::buddy::parse_lineup(text.as_bytes()).unwrap().remove(0)
+        })
+        .collect()
+}
+
+/// The room's own page at every window size (`shell::sizes`).
+fn fits(name: &str, rig: &mut Rig, friends: &[Friend]) {
+    crate::shell::sizes::fits(name, |ui| {
+        let mut desk = Desk { igloo: &mut rig.igloo, settings: &mut rig.settings, notes: &mut rig.notes, moves: false, village: &mut Default::default() };
+        rig.room.show(ui, &mut desk, friends);
+    });
+}
+
+fn night(phase: Phase, friends: &[Friend]) -> NightState {
+    let guest = |key: &str| Guest { key: key.to_owned(), rsvp: Some(Rsvp::In), votes: vec![NightGame::Holdem], seated: phase != Phase::Planned, ..Default::default() };
+    let at = now_ms() / 1000 + if phase == Phase::Planned { 7 * 3600 } else { 0 };
+    let view = NightView {
+        at,
+        caller: "me".to_owned(),
+        phase,
+        guests: std::iter::once("me").chain(friends.iter().map(|f| f.key.as_str())).map(guest).collect(),
+        game: (phase == Phase::Playing).then(|| "holdem".to_owned()),
+        round: 0,
+    };
+    NightState { night: Some(view), you: "me".to_owned(), now: now_ms() / 1000, won: 12, ..Default::default() }
+}
+
 #[test]
-fn the_page_is_never_wider_than_the_window() {
-    let seats = ["me", "lucky", "one", "two", "three", "four"];
-    let tables = [NightGame::Chess, NightGame::FourInARow, NightGame::Dice];
-    let mut answer = takes_buy_ins();
-    answer.rooms = tables.iter().enumerate().map(|(i, &game)| view(i as u64 + 1, game, &seats, (i == 0).then_some(0), (i == 2).then_some(25))).collect();
-    let mut rig = Rig::new("wide", 1000, answer);
-    // Logical widths of the pages: the smallest window up to an ultrawide one,
-    // which covers screens scaled to 125% and 150%.
-    for wide in [700.0, 1020.0, 1140.0, 1280.0, 1670.0, 2300.0, 2870.0, 3180.0] {
-        rig.window = vec2(wide, 1200.0);
-        rig.settle();
-        assert!(rig.widest <= wide + 1.0, "{wide} wide, drawn to {}", rig.widest);
+fn a_bare_room_fits_every_window() {
+    let mut rig = Rig::new("bare", 0, takes_buy_ins());
+    rig.room.closed = Closed::at_first();
+    fits("Game room, no friends and few games", &mut rig, &[]);
+}
+
+#[test]
+fn a_full_room_fits_every_window() {
+    let friends = friends(LONG);
+    let seats = ["f0", "f1", "f2", "f3"];
+    let tables = [NightGame::Chess, NightGame::FourInARow, NightGame::Dice, NightGame::Cards];
+    for (name, phase) in [("planned", Phase::Planned), ("playing", Phase::Playing)] {
+        let mut answer = takes_buy_ins();
+        answer.rooms = tables.iter().enumerate().map(|(i, &game)| view(i as u64 + 1, game, &seats[i..], (i == 0).then_some(0), (i == 2).then_some(25))).collect();
+        answer.night = night(phase, &friends);
+        let mut rig = Rig::new(name, 500, answer);
+        rig.igloo.update(|s| s.shells = Shells::PURSE);
+        rig.settings.update(|s| s.buddy.name = LONG.into());
+        rig.room.lobby.chosen = Some(NightGame::Chess);
+        fits(&format!("Game room, four tables and a night {name}"), &mut rig, &friends);
     }
 }
