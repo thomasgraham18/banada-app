@@ -964,6 +964,8 @@ fn start(seed: u64) -> IglooSave {
         s.owned = vec![Item::Sled, Item::Snowman];
         s.village.built = Project::ALL.to_vec();
         s.rank = Rank { level: 48, prestige: if kind == 3 { 9 } else { 2 }, master: 0 };
+        // As loading a village of an older Winter does.
+        s.bricks.settle_guest_star();
     }
     s
 }

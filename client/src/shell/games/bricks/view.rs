@@ -78,6 +78,7 @@ fn space_of(ui: &mut egui::Ui, s: &Stage, tall: f32) {
 }
 
 /// A line of words, on the left of `rect` at `y` (points from its top).
+#[allow(clippy::too_many_arguments)]
 fn left(ui: &egui::Ui, rect: Rect, x: f32, y: f32, room: f32, text: &str, style: &Type, color: Color32) -> Rect {
     words(ui.painter(), rect.min + vec2(x, y), Align2::LEFT_CENTER, room, text, style, color)
 }
@@ -221,7 +222,7 @@ impl Bricks {
 
     fn many_switch(&mut self, ui: &mut egui::Ui, s: &Stage, moves: bool) {
         let chosen = Many::ALL.iter().position(|m| *m == self.many).unwrap_or(0);
-        if let Some(i) = switch(ui, s, ["1", "10", "To double", "Max"], chosen, (46.0, 150.0), moves) {
+        if let Some(i) = switch(ui, s, ["1", "10", "To double", "Max"], chosen, (46.0, 180.0), moves) {
             self.many = Many::ALL[i];
         }
     }

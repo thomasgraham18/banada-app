@@ -409,7 +409,7 @@ fn friends_with_an_igloo_who_are_in_are_visiting() {
 }
 
 #[test]
-fn a_landmark_speeds_the_crew_up_at_once_and_a_thaw_changes_nothing() {
+fn a_landmark_speeds_the_crew_up_at_once_and_a_thaw_keeps_it() {
     let mut s = with_crew(Crew::Snowman, 10);
     s.shells = sh(200);
     assert_eq!(base_rate(&s), sh(60));
@@ -424,6 +424,7 @@ fn a_landmark_speeds_the_crew_up_at_once_and_a_thaw_changes_nothing() {
     build_all(&mut s, &two);
     assert_eq!(s.bricks.boosts(), 16, "eight stars, and eight built again");
     thaw(&mut s, Memory::LongNights, 60).unwrap();
+    // The guest igloos get a star at every Thaw, as they always have.
     assert_eq!((s.bricks.stars, s.bricks.boosts()), (17, 17));
 }
 
@@ -431,19 +432,21 @@ fn a_landmark_speeds_the_crew_up_at_once_and_a_thaw_changes_nothing() {
 fn a_save_from_before_has_its_bonus_and_no_guest_igloo_twice() {
     let old: BrickSave = serde_json::from_str(r#"{"crew":[10,0,0,0,0,0],"built":["igloo","lanterns"],"paid":["igloo","lanterns"],"guests":[{"key":"a","name":"A"}],"guests_paid":1}"#).unwrap();
     assert_eq!(old.boosts(), 3, "what stands in the first Winter counts at once");
-    // In a later Winter the guest igloos were there for the last Thaw.
-    let later = BrickSave { night: 2, stars: 8, ..old.clone() };
-    assert_eq!(later.boosts(), 10);
-    // Ones first built after a Thaw count at once.
-    let mut s = IglooSave::default();
-    build_all(&mut s, &[]);
-    thaw(&mut s, Memory::LongNights, 1).unwrap();
-    let before = s.bricks.boosts();
-    s.shells = price(&s.bricks, Landmark::Igloo);
-    build(&mut s, &[]).unwrap();
-    assert_eq!(s.bricks.boosts(), before + 1);
-    build_all(&mut s, &friends(1));
-    assert_eq!(s.bricks.boosts(), before + u64::from(s.bricks.standing()));
+    let settled = |night, stars, landmarks, guests: &[Guest]| {
+        let mut b = BrickSave { night, stars, guests: guests.to_vec(), globes: vec![Globe { night: night - 1, landmarks, ..Globe::default() }], ..old.clone() };
+        b.settle_guest_star();
+        b.boosts() - u64::from(stars)
+    };
+    // Guest igloos that stood at the last Thaw have their star already.
+    assert_eq!(settled(2, 8, 8, &old.guests), 2);
+    // With none at that Thaw, the ones built since count at once.
+    assert_eq!(settled(2, 7, 7, &old.guests), 3);
+    assert_eq!(settled(3, 16, 8, &old.guests), 3, "the second Winter had the rink too");
+    // And ones first built after updating.
+    let mut b = BrickSave { night: 2, stars: 7, globes: vec![Globe { night: 1, landmarks: 7, ..Globe::default() }], ..BrickSave::default() };
+    b.settle_guest_star();
+    b.guests = old.guests.clone();
+    assert_eq!(b.boosts(), 8);
 }
 
 #[test]
@@ -636,28 +639,27 @@ fn the_head_start_is_given_once_and_only_to_a_village_nobody_started() {
 
 #[test]
 fn there_is_always_a_next_thing_and_its_wait() {
-    // One snowman, 6 a minute, nothing in the purse: the cheapest is it again.
+    // One snowman, 6 a minute, nothing in the purse.
     let mut s = with_crew(Crew::Snowman, 1);
-    let next = coming(&s, &[], 0).unwrap();
-    assert_eq!((next.aim, next.price, next.minutes), (Aim::Crew(Crew::Snowman), sh(18), Some(3)));
     assert_eq!(buys(&s, &[]), Some(Buys::Toward { aim: Aim::Crew(Crew::Snowman), percent: 0 }));
-    s.shells = sh(9);
-    assert_eq!(buys(&s, &[]), Some(Buys::Toward { aim: Aim::Crew(Crew::Snowman), percent: 50 }));
+    assert_eq!([sh(18), sh(19), sh(0)].map(|price| wait(&s, price, 0)), [Some(3), Some(4), Some(0)]);
+    assert_eq!(wait(&IglooSave::default(), sh(15), 0), None, "nobody is earning");
     s.shells = sh(40);
     assert_eq!(buys(&s, &[]), Some(Buys::Enough { aim: Aim::Crew(Crew::Snowman), count: 2 }));
-    assert_eq!(coming(&s, &[], 0).unwrap().aim, Aim::Tool(Tool::Mittens));
-    // With nobody earning, the cheapest and no wait to tell.
-    assert_eq!(coming(&IglooSave::default(), &[], 0).map(|c| (c.price, c.minutes)), Some((sh(15), None)));
 }
 
 #[test]
-fn a_locked_page_is_next_no_sooner_than_it_unlocks() {
-    let mut s = with_crew(Crew::Kiln, 100);
-    s.bricks.tools = [TOOL_LEVELS; 2];
-    s.bricks.built = Landmark::ALL.to_vec();
-    s.shells = page_price(&s.bricks);
-    let all = coming(&s, &[], 0);
-    assert!(all.is_none_or(|c| c.aim != Aim::Page || c.minutes == Some(240)), "{all:?}");
+fn what_a_row_promises_is_what_hiring_adds() {
+    let mut s = with_crew(Crew::Snowman, 24);
+    (s.bricks.stars, s.bricks.pages, s.rank.prestige) = (3, 2, 1);
+    for (crew, k) in [(Crew::Snowman, 1), (Crew::Snowman, 10), (Crew::Kiln, 3)] {
+        let said = gain_of(&s, crew, k, 2);
+        let mut after = s.clone();
+        after.bricks.crew[crew as usize] += k;
+        let real = rate(&after, 2, false).saturating_sub(rate(&s, 2, false));
+        assert!(said <= real + sh(1) && real <= said + sh(1), "{said} for {real}");
+    }
+    assert_eq!(crew_made(&s), sh(24 * 6 * 4 * 11 / 10));
 }
 
 #[test]

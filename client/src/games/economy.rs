@@ -4,7 +4,7 @@
 //!
 //! What Mr. Walrus pays grows with the village (`worth`): so many minutes of
 //! its work, and never less than the flat sum it used to be. Pots, table bets,
-//! gifts, landmarks and his help are flat.
+//! gifts and his help are flat.
 
 use banada_core::gamenight::{Due, MOST_GAME_DUE, MOST_NIGHT_DUE};
 use banada_core::{

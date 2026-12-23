@@ -308,8 +308,8 @@ pub struct BrickSave {
     pub night: u32,
     pub stars: u32,
     /// The guest igloos standing had their frost star at the last Thaw, so
-    /// they give nothing on top of it until the next. `None`: a save from
-    /// before landmarks paid at once.
+    /// they give nothing on top of it until the next. `None`: no Thaw since
+    /// landmarks paid at once (`settle_guest_star` reads an older one).
     pub guest_star: Option<bool>,
     pub early_risers: u32,
     pub long_nights: u32,
@@ -373,8 +373,22 @@ impl BrickSave {
     /// the moment it stands, and for good once a Thaw has made it a star.
     /// Guest igloos stay through a Thaw, so theirs isn't counted twice.
     pub fn boosts(&self) -> u64 {
-        let starred = self.guest_star.unwrap_or(self.night() > 1) && self.has(Landmark::Guests);
+        let starred = self.guest_star == Some(true) && self.has(Landmark::Guests);
         u64::from(self.stars) + u64::from(self.standing() - u32::from(starred))
+    }
+
+    /// Whether a save from before landmarks paid at once had guest igloos at
+    /// its last Thaw, read off that Winter's snow globe: the tower needs every
+    /// other landmark first, so any more than those were the guest igloos.
+    pub(super) fn settle_guest_star(&mut self) {
+        if self.guest_star.is_some() || self.night() == 1 {
+            return;
+        }
+        let had = match self.globes.last() {
+            Some(globe) => globe.landmarks as usize > Landmark::ALL.iter().filter(|l| **l != Landmark::Guests && l.opens_in() <= globe.night).count(),
+            None => true,
+        };
+        self.guest_star = Some(had);
     }
 
     pub fn has_crew(&self) -> bool {
@@ -617,13 +631,6 @@ fn boosted(save: &IglooSave, made: Shells, visitors: usize) -> Shells {
     doubled(made, b.pages.min(PAGES)).times(percent).times(10 + u64::from(save.rank.prestige()))
 }
 
-/// What a kind brings a minute right now, with everything that counts. With
-/// none hired yet, what one would bring.
-pub fn rate_of(save: &IglooSave, crew: Crew, visitors: usize, flurry: bool) -> Shells {
-    let made = if save.bricks.count(crew) == 0 { Shells::from(crew.rate()) } else { crew_rate(&save.bricks, crew) };
-    boosted(save, made, visitors).part(if flurry { 2 } else { 1 }, 1_000)
-}
-
 // ------------------------------------------------------------- What it says ---
 
 /// Whole minutes until the village has earned `price` by itself. 0: the purse
@@ -657,7 +664,7 @@ pub fn order_left(save: &IglooSave, visitors: usize) -> Option<u64> {
 // ----------------------------------------------------------------- Shells ---
 
 /// What a change brought in: what the village made, and what was paid on top
-/// (the day's first, the day's order, a landmark, the first Thaw).
+/// (the day's first, the day's order, the first Thaw).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Gain {
     pub made: Shells,
@@ -892,16 +899,6 @@ pub fn buys(save: &IglooSave, friends: &[Friend]) -> Option<Buys> {
     Some(Buys::Toward { aim, percent: (save.shells.ratio(price) * 100.0) as u32 })
 }
 
-/// The nearest thing not yet to be had.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Coming {
-    pub aim: Aim,
-    pub price: Shells,
-    /// How long the village takes to get there by itself. `None`: it earns
-    /// nothing yet.
-    pub minutes: Option<u64>,
-}
-
 /// Whole minutes, rounded up, to earn `short` at `rate` a minute.
 fn minutes_to(short: Shells, rate: Shells) -> Option<u64> {
     if short.is_zero() {
@@ -916,25 +913,6 @@ fn minutes_to(short: Shells, rate: Shells) -> Option<u64> {
     let part = f64::from(rate.ratio(short));
     // A hair off, so a whole number of minutes isn't rounded up to the next.
     Some(if part > 0.0 { (1.0 / part - 1e-4).ceil() as u64 } else { u64::MAX })
-}
-
-/// What comes next and how long it takes: the shortest wait, and with no crew
-/// the cheapest. `None`: everything on sale can be had now.
-pub fn coming(save: &IglooSave, friends: &[Friend], visitors: usize) -> Option<Coming> {
-    let rate = rate(save, visitors, false);
-    on_sale(save, friends)
-        .into_iter()
-        .filter_map(|(aim, price)| {
-            let short = price.saturating_sub(save.shells);
-            let mut minutes = minutes_to(short, rate);
-            match page_ready(save) {
-                Ready::No { ms_left, .. } if aim == Aim::Page => minutes = minutes.map(|m| m.max(ms_left.div_ceil(60_000))),
-                _ if short.is_zero() => return None,
-                _ => {}
-            }
-            Some(Coming { aim, price, minutes })
-        })
-        .min_by_key(|c| (c.minutes.unwrap_or(u64::MAX), c.price))
 }
 
 // ------------------------------------------------------------------ Away ---

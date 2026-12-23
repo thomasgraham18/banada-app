@@ -634,7 +634,7 @@ impl Bricks {
                 ];
                 let stays = [
                     "The guest igloos".to_owned(),
-                    format!("Their +{}%: it stays as frost stars, and building them again adds to it", stars * rules::STAR_PERCENT),
+                    format!("NEW: {stars} frost stars, +{}% for good. Building the landmarks again adds to it", stars * rules::STAR_PERCENT),
                     "One memory, your pick".to_owned(),
                     "A snow globe of this Winter".to_owned(),
                     "Your shells, treats, Mr. Walrus upgrades and everything else".to_owned(),
@@ -1048,19 +1048,6 @@ mod tests {
         assert_eq!(Many::Next.batch(&save, Crew::Snowman).0, 5);
         let (max, _) = Many::Max.batch(&save, Crew::Snowman);
         assert!(!rules::hire(&mut save.clone(), Crew::Snowman, max + 1, 1));
-    }
-
-    #[test]
-    fn the_crew_rows_add_up_to_the_total() {
-        let mut save = IglooSave::default();
-        save.bricks.crew = [101, 33, 27, 3, 1, 1];
-        (save.bricks.pages, save.bricks.stars, save.rank.prestige) = (7, 13, 3);
-        for (visitors, flurry) in [(0, false), (3, false), (10, true)] {
-            let total = rules::rate(&save, visitors, flurry);
-            let rows: Shells = Crew::ALL.iter().map(|c| rules::rate_of(&save, *c, visitors, flurry)).sum();
-            let short = total.checked_sub(rows).expect("rows never say more than the total");
-            assert!(short < Shells::from(12u32), "{rows} of {total}");
-        }
     }
 
     /// Every view of the page, empty and full, narrow and wide, lays out.
