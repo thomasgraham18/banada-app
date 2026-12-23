@@ -13,6 +13,7 @@ mod holdem;
 pub(in crate::shell) mod levels;
 mod market;
 mod stall;
+mod tabletop;
 mod pantry;
 mod pictures;
 mod pulse;
