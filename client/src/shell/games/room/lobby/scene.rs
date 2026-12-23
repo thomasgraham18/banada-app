@@ -69,7 +69,7 @@ pub fn draw(ui: &egui::Ui, fit: Fit, scene: &Scene) {
 
     // Drawn small, the cloth has no room for the last word.
     let mut players = players_words(scene.players);
-    if fit.len(330.0) < 100.0 {
+    if fit.len(330.0) < 100.0 && scene.players.0 < scene.players.1 {
         players = players.replace(" players", "");
     }
     let others = scene.players.1.saturating_sub(1);

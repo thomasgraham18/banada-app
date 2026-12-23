@@ -225,6 +225,8 @@ pub(super) fn show(buddy: &BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, s
     // Trophies and keepsakes, side by side or one under the other.
     let won = trophy_things(&buddy.talk.holds);
     let kept = keepsakes(me, shelf);
+    // With nothing on either yet, they leave the room to the rest.
+    let low = small || (won.is_empty() && kept.is_empty());
     // The shelves share the width by what stands on them.
     let share = won.len() as f32 / (won.len() + kept.len()).max(1) as f32;
     let trophy_width = if small { width } else { (width - 60.0) * share.clamp(0.4, 0.62) };
@@ -234,10 +236,10 @@ pub(super) fn show(buddy: &BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, s
         fit.label(&painter, trophy_width, top + 10.0, Align::Max, 16.0, kit::pal::muted(), &format!("Next: {next}"));
     }
     heading(ui, fit, kx, ky + 10.0, kit::accent(), "Keepsakes");
-    let shelf_height = shelves::height(trophy_width, won.len(), small).max(if small { 0.0 } else { shelves::height(kw, kept.len(), false) });
-    let mut nav = shelves::show(ui, fit, 0.0, top + 40.0, trophy_width, kit::pal::amber(), won, "Win a game with friends and it stands here.", small);
+    let shelf_height = shelves::height(trophy_width, won.len(), low).max(if small { 0.0 } else { shelves::height(kw, kept.len(), low) });
+    let mut nav = shelves::show(ui, fit, 0.0, top + 40.0, trophy_width, kit::pal::amber(), won, "Win a game with friends and it stands here.", low);
     let kept_count = kept.len();
-    let chosen = shelves::show(ui, fit, kx, ky + 40.0, kw, kit::pal::violet(), kept, "What you are given and build together is kept here.", small);
+    let chosen = shelves::show(ui, fit, kx, ky + 40.0, kw, kit::pal::violet(), kept, "What you are given and build together is kept here.", low);
     nav = chosen.or(nav);
     let mut y = if small { ky + 40.0 + shelves::height(kw, kept_count, true) + 54.0 } else { top + 40.0 + shelf_height + 50.0 };
 
