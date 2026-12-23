@@ -7,6 +7,9 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- **A new Igloo Hold'em table**, solo and with friends: it fills the page with the others along the top in the order they play, and you at the bottom. Every number says what it is, every move says what it costs, what each player did is written out, and the five cards that win are lit. "Give up" is now "Leave game".
+
 ### Fixed
 - Mr. Walrus's game room: the column with Game night, the tables and the picked game no longer runs off the right edge of the window.
 - Game tables stand in the middle of the page, over their buttons, and grow with the window: Igloo 21, Hold'em, chess, the game room's boards and Snow Run.
