@@ -145,18 +145,7 @@ fn bet_words(offer: &Offer) -> (String, String) {
     }
 }
 
-/// "Your bet" on one line, its middle at `y`, at most `width` units.
-pub fn bet_line(ui: &egui::Ui, fit: Fit, x: f32, y: f32, width: f32, offer: &Offer) {
-    let painter = ui.painter();
-    let (figure, words) = bet_words(offer);
-    let label = fit.label(painter, x, y, Align::Min, 16.0, kit::pal::amber(), "Your bet");
-    let mut at = x + label.width() / fit.k + 16.0;
-    let figure = fit.words(painter, at, y, Align::Min, mono_bold, 21.0, 0.0, kit::pal::text(), x + width - at, &figure);
-    at += figure.width() / fit.k + 8.0;
-    fit.words(painter, at, y, Align::Min, text, 18.0, 0.0, kit::pal::muted(), (x + width - at).max(1.0), &words);
-}
-
-/// The same stacked, its top at `y`.
+/// "Your bet" and what it is, its top at `y`.
 pub fn bet_block(ui: &egui::Ui, fit: Fit, x: f32, y: f32, width: f32, offer: &Offer) {
     let painter = ui.painter();
     let (figure, words) = bet_words(offer);

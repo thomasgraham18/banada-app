@@ -371,10 +371,11 @@ pub fn segmented<const N: usize>(ui: &mut Ui, labels: [&str; N], chosen: usize, 
 /// its `names` for screen readers and tests.
 pub fn segmented_as<const N: usize>(ui: &mut Ui, labels: [&str; N], names: [&str; N], chosen: usize, colors: [Color32; N], enabled: bool) -> Option<usize> {
     let enabled = enabled && ui.is_enabled();
-    let font = mono_bold(12.0);
+    let by = crate::fit::flowing(ui);
+    let font = mono_bold((12.0 * by).max(crate::fit::LEAST_TEXT));
     let galleys = labels.map(|l| ui.painter().layout_job(spaced_job(&l.to_uppercase(), font.clone(), crate::pal::text(), 0.08)));
-    let widths: [f32; N] = std::array::from_fn(|i| galleys[i].size().x + 24.0);
-    let height = 30.0;
+    let widths: [f32; N] = std::array::from_fn(|i| galleys[i].size().x + 24.0 * by);
+    let height = 30.0 * by;
     let (rect, _) = ui.allocate_exact_size(vec2(widths.iter().sum(), height), Sense::hover());
     let mut clicked = None;
     let mut x = rect.left();

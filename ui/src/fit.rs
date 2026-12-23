@@ -33,8 +33,9 @@ use crate::{
 /// The sheet the full arrangement is drawn on.
 pub const SHEET: Vec2 = Vec2::new(2150.0, 1404.0);
 /// The most sheet a page is given. Up to there a wide window's extra room goes
-/// between and around things, not into bigger ones.
-pub const MOST_SHEET: Vec2 = Vec2::new(4600.0, 1800.0);
+/// into its columns and between them; past it the page stands in the middle
+/// and only its lines go on to the edges (`Sheet::beside`).
+pub const MOST_SHEET: Vec2 = Vec2::new(4600.0, 1900.0);
 /// The least width of the full arrangement: its columns close up to that
 /// before everything gets smaller.
 pub const NARROWEST: f32 = 1600.0;
@@ -47,16 +48,14 @@ pub const LEAST_FULL: f32 = 0.47;
 const LOWEST: f32 = 0.38;
 /// The small arrangement's scale.
 pub const SMALL: f32 = 0.64;
-/// From this width in units the full arrangement has its wide form.
-pub const BIG: f32 = 2600.0;
 /// No text is written smaller than this, in points: past it, a line is cut.
 pub const LEAST_TEXT: f32 = 9.0;
 
 /// Which arrangement of a page to draw.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Arrangement {
-    /// The whole page at once. `big`: the ultrawide form, else the 1920 one.
-    Full { big: bool },
+    /// The whole page at once, the same in every window.
+    Full,
     /// One column or two, which scrolls.
     Small,
 }
@@ -68,6 +67,53 @@ pub struct Sheet {
     pub arrangement: Arrangement,
     /// The width there is, and the window's height under the page's top.
     pub size: Vec2,
+    /// The room at each side of the page, in units, in a very wide window.
+    pub beside: f32,
+}
+
+impl Sheet {
+    /// A measure of the full arrangement at this width, from what it is on
+    /// sheets 1600, 2200 and 3400 units wide.
+    pub fn wide(&self, [narrow, usual, most]: [f32; 3]) -> f32 {
+        let along = |from: f32, to: f32| ((self.size.x - from) / (to - from)).max(0.0);
+        // Past the widest it goes on growing at the same pace.
+        narrow + (usual - narrow) * along(NARROWEST, 2200.0).min(1.0) + (most - usual) * along(2200.0, 3400.0)
+    }
+
+    /// In a window wider than the page: a wall of ice blocks at both sides,
+    /// clearest at the window's edges and gone before the page begins. Drawn
+    /// behind everything, and it stays put when the page scrolls.
+    pub fn walls(&self, ui: &egui::Ui) {
+        const BLOCK: Vec2 = Vec2::new(190.0, 95.0);
+        const JOINT: f32 = 7.0;
+        if self.beside < BLOCK.x {
+            return;
+        }
+        let painter = ui.painter();
+        let place = ui.clip_rect();
+        let page = self.fit.pos(0.0, 0.0).x..=self.fit.pos(self.size.x, 0.0).x;
+        let strip = self.fit.len(self.beside);
+        let block = self.fit.vec(BLOCK.x, BLOCK.y);
+        let line = Stroke::new(self.fit.len(1.5).max(1.0), look().line);
+        for row in 0..(place.height() / block.y).ceil() as usize {
+            // Every other row starts half a block in.
+            let start = if row % 2 == 0 { 0.0 } else { -block.x / 2.0 };
+            for i in 0..=(strip / block.x).ceil() as usize {
+                let in_from_edge = start + i as f32 * block.x;
+                let seen = 1.0 - (in_from_edge + block.x) / strip;
+                if seen <= 0.0 {
+                    break;
+                }
+                let color = line.color.gamma_multiply((1.6 * seen).min(1.0));
+                let y = place.top() + row as f32 * block.y;
+                for x in [place.left() + in_from_edge, place.right() - in_from_edge - block.x] {
+                    let one = Rect::from_min_size(pos2(x, y), block).shrink(self.fit.len(JOINT / 2.0));
+                    debug_assert!(one.right() < *page.start() || one.left() > *page.end());
+                    painter.rect_stroke(one, self.fit.len(10.0), Stroke::new(line.width, color), StrokeKind::Inside);
+                }
+            }
+        }
+    }
 }
 
 /// Units to points: `origin` is the unit (0, 0), `k` the scale.
@@ -82,7 +128,7 @@ pub struct Fit {
 /// some size on they stop and the window only gives them room. What fits is
 /// for each page to see to.
 fn comfort_at(high: f32) -> f32 {
-    (1.0 + (high / 1080.0 - 1.0) * 0.6).clamp(1.0, 1.35)
+    (1.0 + (high / 1080.0 - 1.0) * 0.6).clamp(1.0, 1.6)
 }
 
 /// `page`'s size as it would be without Banada's own zoom. Pages take their
@@ -90,6 +136,16 @@ fn comfort_at(high: f32) -> f32 {
 /// being fitted away.
 pub fn unzoomed(ctx: &egui::Context, page: Vec2) -> Vec2 {
     page + ctx.content_rect().size() * (ctx.zoom_factor() - 1.0)
+}
+
+/// The scroll bar of what follows stands in the page's margin, so that a page
+/// is as wide, and as large, with it as without.
+pub fn bar_in_margin(ui: &mut egui::Ui) {
+    ui.spacing_mut().scroll = egui::style::ScrollStyle {
+        // Always there to be seen, not only under the pointer.
+        dormant_handle_opacity: 0.5,
+        ..egui::style::ScrollStyle::floating()
+    };
 }
 
 /// How big things are in this window, as a factor of their usual size.
@@ -111,7 +167,7 @@ fn choose(comfort: f32, usual: Vec2, content: Vec2) -> (f32, Arrangement) {
         // Zoomed in until the columns no longer stand side by side: the small
         // arrangement, at the size the page has.
         _ if content.x / k < NARROWEST - 1.0 => (k.max(SMALL * 0.9), Arrangement::Small),
-        _ => (k, Arrangement::Full { big: content.x / k > BIG }),
+        _ => (k, Arrangement::Full),
     }
 }
 
@@ -132,13 +188,14 @@ impl Fit {
         let (k, arrangement) = choose(comfort(ctx), unzoomed(ctx, content), content);
         let mut size = vec2(content.x, content.y - PAGE_MARGIN_TOP) / k;
         let mut origin = ui.cursor().min;
-        if let Arrangement::Full { .. } = arrangement {
+        let mut beside = 0.0;
+        if arrangement == Arrangement::Full {
             let least = SHEET.y - PAGE_MARGIN_TOP / LEAST_FULL;
-            let wide = size.x.min(MOST_SHEET.x);
-            origin.x += (size.x - wide) / 2.0 * k;
-            size = vec2(wide, size.y.clamp(least, MOST_SHEET.y));
+            beside = ((size.x - MOST_SHEET.x) / 2.0).max(0.0);
+            origin.x += beside * k;
+            size = vec2(size.x - 2.0 * beside, size.y.clamp(least, MOST_SHEET.y));
         }
-        Sheet { fit: Fit::new(origin, k), arrangement, size }
+        Sheet { fit: Fit::new(origin, k), arrangement, size, beside }
     }
 
     /// The same scale, with unit (0, 0) somewhere else (units).
@@ -193,6 +250,34 @@ impl Fit {
     #[allow(clippy::too_many_arguments)]
     pub fn text(self, painter: &Painter, x: f32, y: f32, align: Align, of: fn(f32) -> FontId, units: f32, color: Color32, words: &str) -> Rect {
         self.words(painter, x, y, align, of, units, 0.0, color, f32::INFINITY, words)
+    }
+
+    /// Words (`align` across, about `x`) with their first line's middle at
+    /// `y`, which go on to a second line when they are wider than `width`.
+    /// Returns how much lower that makes what follows.
+    #[allow(clippy::too_many_arguments)]
+    pub fn two_lines(self, painter: &Painter, x: f32, y: f32, align: Align, of: fn(f32) -> FontId, units: f32, color: Color32, width: f32, words: &str) -> f32 {
+        let (galley, more) = self.wrapped(painter, align, of, units, color, width, words);
+        let first = galley.rows.first().map_or(0.0, |row| row.height());
+        painter.galley(self.pos(x, y) - vec2(0.0, first / 2.0), galley, color);
+        more
+    }
+
+    /// The units that `two_lines` returns, before anything is drawn.
+    pub fn second_line(self, painter: &Painter, of: fn(f32) -> FontId, units: f32, width: f32, words: &str) -> f32 {
+        self.wrapped(painter, Align::Min, of, units, pal::text(), width, words).1
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn wrapped(self, painter: &Painter, align: Align, of: fn(f32) -> FontId, units: f32, color: Color32, width: f32, words: &str) -> (Arc<Galley>, f32) {
+        let mut job = spaced_job(words, self.font(of, units), color, 0.0);
+        job.halign = align;
+        job.wrap.max_width = self.len(width);
+        job.wrap.max_rows = 2;
+        let galley = painter.layout_job(job);
+        let first = galley.rows.first().map_or(0.0, |row| row.height());
+        let more = (galley.size().y - first) / self.k;
+        (galley, more)
     }
 
     /// The small spaced mono label in capitals, 16 units in the drawings.
@@ -258,7 +343,7 @@ impl Fit {
     /// clicked.
     pub fn segmented(self, ui: &mut egui::Ui, rect: Rect, names: &[&str], chosen: usize) -> Option<usize> {
         let font = self.font(mono_bold, 16.0);
-        let pad = self.len(6.0);
+        let pad = self.len(14.0);
         let galleys: Vec<_> = names.iter().map(|n| self.galley(ui.painter(), font.clone(), 0.12, pal::muted(), &n.to_uppercase())).collect();
         let widths = shares(rect.width(), &galleys.iter().map(|g| g.size().x + 2.0 * pad).collect::<Vec<_>>());
         let radius = self.len(14.0);
@@ -384,6 +469,14 @@ fn shares(width: f32, least: &[f32]) -> Vec<f32> {
     }
 }
 
+/// By how much `flow` has scaled `ui`: for widgets with sizes of their own.
+pub fn flowing(ui: &egui::Ui) -> f32 {
+    ui.spacing().interact_size.x / INTERACT_WIDE
+}
+
+/// egui's own.
+const INTERACT_WIDE: f32 = 40.0;
+
 /// Text, boxes and gaps in `ui`, all `by` the same amount.
 pub fn flow(ui: &mut egui::Ui, by: f32) {
     let style = ui.style_mut();
@@ -477,7 +570,7 @@ mod tests {
     fn things_grow_a_little_and_stop() {
         assert_eq!((comfort_at(720.0), comfort_at(1080.0)), (1.0, 1.0));
         assert!((comfort_at(1440.0) - 1.2).abs() < 0.001);
-        assert_eq!((comfort_at(2160.0), comfort_at(9000.0)), (1.35, 1.35));
+        assert_eq!((comfort_at(2160.0), comfort_at(9000.0)), (1.6, 1.6));
     }
 
     #[test]
@@ -491,7 +584,7 @@ mod tests {
             (1600.0, 960.0), (1472.0, 792.0), (1302.0, 696.0),
         ];
         for (w, h) in screens {
-            assert!(matches!(page(w, h, 1.0).1, Arrangement::Full { .. }), "{w} by {h}");
+            assert!(matches!(page(w, h, 1.0).1, Arrangement::Full), "{w} by {h}");
         }
         assert_eq!(page(1920.0, 1080.0, 1.0).0, USUAL);
         assert!((page(3440.0, 1440.0, 1.0).0 - USUAL * 1.2).abs() < 0.001);
@@ -503,7 +596,7 @@ mod tests {
         // In points the scale stays, so on the screen it grows with the zoom.
         for zoom in [0.8, 0.9, 1.1, 1.25] {
             assert_eq!(page(1920.0, 1080.0, zoom).0, USUAL, "{zoom}");
-            assert!(matches!(page(1920.0, 1080.0, zoom).1, Arrangement::Full { .. }), "{zoom}");
+            assert!(matches!(page(1920.0, 1080.0, zoom).1, Arrangement::Full), "{zoom}");
         }
         assert_eq!(page(1920.0, 1080.0, 1.75), (USUAL, Arrangement::Small));
     }

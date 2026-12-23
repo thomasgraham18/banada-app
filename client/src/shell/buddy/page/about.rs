@@ -11,6 +11,13 @@ const GAP: f32 = 16.0;
 /// A mood's card at the usual size: its least width, and its height.
 const MOOD_CARD: (f32, f32) = (170.0, 202.0);
 
+/// Its height in two rows, where its words are on one line.
+const TWO_ROWS: f32 = 178.0;
+/// What stands under the moods: the notes and the reroll.
+const UNDER: f32 = 218.0;
+/// The most the note about its icon is wide.
+const NOTE: f32 = 660.0;
+
 pub(super) fn show(buddy: &mut BuddyUi, ui: &mut egui::Ui, me: &Me, settings: &mut SettingsStore, taken: Option<&[Species]>, by: f32) {
     ui.scope(|ui| {
         fit::flow(ui, by);
@@ -26,7 +33,11 @@ fn parts(buddy: &mut BuddyUi, ui: &mut egui::Ui, me: &Me, settings: &mut Setting
          Can't see it? Click the ^ arrow by the clock, then drag {0} out.",
         me.save.name
     );
-    kit::dashed_note_scaled(ui, "Icon by the clock", &found, by);
+    // As wide as its words, not as the page.
+    ui.scope(|ui| {
+        ui.set_max_width(ui.available_width().min(NOTE * by));
+        kit::dashed_note_scaled(ui, "Icon by the clock", &found, by);
+    });
     buddy.reroll(ui, &me.dressed, settings, taken, by);
 }
 
@@ -122,8 +133,20 @@ impl BuddyUi {
         let all = [Mood::UpToDate, Mood::Update(1), Mood::Installing(Some(0.43)), Mood::ServerAsleep, Mood::FriendIn, Mood::Broke];
         // Its words need the grown-up look: a hatchling's props would cover it.
         let grown = Dressed { stage: d.stage.max(Stage::Fledgling), ..*d };
-        let size = 88.0 * by;
-        tiles(ui, &all, vec2(MOOD_CARD.0, MOOD_CARD.1) * by, GAP * by, |ui, rect, mood| {
+        // In two rows where the window is tall enough for them and what is
+        // under them; larger cards show a larger buddy.
+        let gap = GAP * by;
+        let room = (ui.clip_rect().bottom() - ui.cursor().top() - UNDER * by) / 2.0 - gap;
+        let most = if room >= TWO_ROWS * by { 3 } else { all.len() };
+        let per_row = per_row(ui.available_width(), all.len(), MOOD_CARD.0 * by, gap).min(most);
+        let each = (ui.available_width() + gap) / per_row as f32 - gap;
+        let wide = each / (MOOD_CARD.0 * by);
+        let tall = if per_row == 3 { 1.0 + (room / by - TWO_ROWS) / 88.0 } else { wide };
+        let larger = wide.min(tall).clamp(1.0, 2.2);
+        let size = 88.0 * by * larger;
+        let taller = 88.0 * by * (larger - 1.0);
+        let tall = if per_row == 3 { TWO_ROWS } else { MOOD_CARD.1 };
+        tiles(ui, &all, per_row, vec2(each, tall * by + taller), gap, |ui, rect, mood| {
             let now = std::mem::discriminant(mood) == std::mem::discriminant(&self.mood);
             let (name, color) = mood.on_the_board();
             let painter = ui.painter();
@@ -132,7 +155,7 @@ impl BuddyUi {
             } else {
                 painter.rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
             }
-            let ground = rect.top() + 112.0 * by;
+            let ground = rect.top() + 112.0 * by + taller;
             let x = rect.left() + rect.width() * 0.42;
             let play = match mood {
                 Mood::Installing(_) => kit::sprite::Play::Walk,
@@ -142,14 +165,14 @@ impl BuddyUi {
                 _ => kit::sprite::Play::Idle,
             };
             art::paint_buddy(painter, &grown, standing(&grown, pos2(x, ground), size), size, Pose { play: Some((play, 0.4)), ..Pose::default() });
-            paint_prop(painter, *mood, self.visitor.as_ref(), pos2(x, ground), size, 0.75 * by, false);
+            paint_prop(painter, *mood, self.visitor.as_ref(), pos2(x, ground), size, 0.75 * by * larger, false);
             if let Mood::Installing(Some(done)) = mood {
                 let (from, to) = (pos2(rect.left() + 18.0 * by, ground + 8.0 * by), pos2(rect.right() - 18.0 * by, ground + 8.0 * by));
                 painter.line_segment([from, to], Stroke::new(3.0 * by, kit::look().track));
                 kit::paint::neon_line(painter, vec![from, from.lerp(to, *done)], 3.0 * by, kit::pal::cyan());
             }
-            let at = rect.min + vec2(14.0, 130.0) * by;
-            let galley = painter.layout_job(kit::spaced_job(&name.to_uppercase(), kit::mono(11.0 * by), color, 0.12));
+            let at = rect.min + vec2(14.0, 130.0) * by + vec2(0.0, taller);
+            let galley = painter.layout_job(kit::spaced_job(&name.to_uppercase(), kit::mono((11.0 * by).max(fit::LEAST_TEXT)), color, 0.12));
             painter.galley(at, galley, color);
             let what = painter.layout(mood.explained().to_owned(), text(13.0 * by), kit::pal::text(), rect.width() - 24.0 * by);
             painter.galley(at + vec2(0.0, 20.0 * by), what, kit::pal::text());
@@ -184,17 +207,19 @@ impl Mood {
     }
 }
 
-/// Equal boxes of at least `least.x`, `least.y` high, as many in a row as fit.
-fn tiles<T>(ui: &mut egui::Ui, items: &[T], least: Vec2, gap: f32, mut draw: impl FnMut(&mut egui::Ui, Rect, &T)) {
-    let width = ui.available_width();
-    let fit = (((width + gap) / (least.x + gap)) as usize).clamp(1, items.len().max(1));
-    // No lonely last box: 6 go in rows of 6, 3, 2.
-    let per_row = (1..=fit).rev().find(|n| items.len().is_multiple_of(*n)).unwrap_or(fit);
-    let each = (width - gap * (per_row - 1) as f32) / per_row as f32;
+/// How many boxes at least `least` wide go in a row, with no lonely last one:
+/// 6 go in rows of 6, 3 or 2.
+fn per_row(width: f32, count: usize, least: f32, gap: f32) -> usize {
+    let fit = (((width + gap) / (least + gap)) as usize).clamp(1, count.max(1));
+    (1..=fit).rev().find(|n| count.is_multiple_of(*n)).unwrap_or(fit)
+}
+
+/// Boxes of one `size`, `per_row` in a row.
+fn tiles<T>(ui: &mut egui::Ui, items: &[T], per_row: usize, size: Vec2, gap: f32, mut draw: impl FnMut(&mut egui::Ui, Rect, &T)) {
     let rows = items.len().div_ceil(per_row);
-    let (all, _) = ui.allocate_exact_size(vec2(width, rows as f32 * (least.y + gap) - gap), Sense::hover());
+    let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), rows as f32 * (size.y + gap) - gap), Sense::hover());
     for (i, item) in items.iter().enumerate() {
-        let at = all.min + vec2((i % per_row) as f32 * (each + gap), (i / per_row) as f32 * (least.y + gap));
-        draw(ui, Rect::from_min_size(at, vec2(each, least.y)), item);
+        let at = all.min + vec2((i % per_row) as f32 * (size.x + gap), (i / per_row) as f32 * (size.y + gap));
+        draw(ui, Rect::from_min_size(at, size), item);
     }
 }

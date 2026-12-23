@@ -859,9 +859,10 @@ impl Screen for ChessScreen {
     fn options(&mut self, ui: &mut egui::Ui) -> Value {
         let choices = &mut self.choices;
         let colors = [kit::accent(); 4];
+        let by = kit::fit::flowing(ui);
         let label = |ui: &mut egui::Ui, words: &str| {
-            ui.add_space(space::XS);
-            ui.label(RichText::new(words).font(text(13.0)).color(kit::pal::muted()));
+            ui.add_space(space::XS * by);
+            ui.label(RichText::new(words).font(text(13.0 * by)).color(kit::pal::muted()));
         };
         label(ui, "How hard buddies try");
         ui.horizontal(|ui| {
