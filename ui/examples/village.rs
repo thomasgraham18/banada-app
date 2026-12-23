@@ -14,9 +14,9 @@ use banada_core::{
 use banada_ui::{
     buddy::{Dressed, Hat},
     gpu,
-    scene::{self, spots::Spot, Backdrop, Built, Growth, Layout, Neighbour, Shown, Stage},
+    scene::{self, spots::Spot, Backdrop, Built, Growth, Layout, Neighbour, SecondIgloo, Shown, Stage},
     sticker::Sticker,
-    Theme,
+    Item, Theme,
 };
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Stroke, StrokeKind};
 
@@ -78,7 +78,14 @@ fn dress(stage: &mut Stage, want: &Want) {
         Growth::Half => "Waffles is home",
         Growth::Full => "Waffles has the fire going",
     };
-    stage.home(true, waffles, full, line);
+    stage.home(true);
+    stage.buddy(waffles, scene::PAL);
+    if full {
+        stage.dome_lights(Item::StringLights, 0);
+        stage.paper_star(0);
+    }
+    let name = stage.home_name(full);
+    stage.plate(name, scene::Plate::new("Your place", line, banada_ui::look().cyan));
     let yard = match want.growth {
         Growth::Start => 0,
         Growth::Half => 7,
@@ -92,9 +99,11 @@ fn dress(stage: &mut Stage, want: &Want) {
         }
     }
     if full {
-        stage.second_igloo(Some(buddy("lynx")));
-        stage.kite();
-        stage.sky();
+        stage.second_igloo(SecondIgloo { chimney: Some(0), vane: Some((0, false)), window: None });
+        stage.buddy(buddy("lynx"), scene::OLDER_BUDDY);
+        stage.kite(0);
+        stage.balloon(0.0, 0.0, 0);
+        stage.terns(0.0, 0);
     }
     let plots = stage.layout.plots.clone();
     for (n, (plot, friend)) in plots.into_iter().zip(FRIENDS).enumerate() {
@@ -111,14 +120,14 @@ fn dress(stage: &mut Stage, want: &Want) {
         }
         Growth::Half => {
             for project in [Project::GreatSpruce, Project::Wish, Project::Arch] {
-                stage.project(project, "Banada");
+                stage.project(project, "Banada", Default::default());
             }
             stage.raising(Sticker::Lighthouse, scene::goal(Goal::Lighthouse), 0.62, "Isla\u{2019}s lighthouse", "62% raised together");
             stage.raising(Sticker::Bandstand, scene::project(Project::Bandstand), 0.30, "Bandstand", "1,050 of 3,500 shells");
         }
         Growth::Full => {
             for project in Project::ALL {
-                stage.project(*project, "Banada");
+                stage.project(*project, "Banada", Default::default());
             }
             for goal in Goal::ALL {
                 stage.goal(*goal);

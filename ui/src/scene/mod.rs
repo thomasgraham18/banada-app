@@ -26,12 +26,12 @@ pub mod spots;
 mod walks;
 
 pub use backdrop::Backdrop;
-pub use dressing::{goal_sticker, project_sticker, Neighbour};
+pub use dressing::{goal_sticker, keepsake_of, project_sticker, Lively, Neighbour, SecondIgloo};
 pub use ground::{Built, Growth};
 pub use layout::{depth, Group, Layout, Place, Strip};
 pub use light::Lights;
 pub use palette::Palette;
-pub use places::{goal, project, spot, HOME, MOON, PAL, PATH_LAMPS, SECOND_IGLOO};
-pub use plate::{plate, Plate};
+pub use places::{goal, project, spot, HOME, MOON, OLDER_BUDDY, PAL, PATH_LAMPS, SECOND_IGLOO};
+pub use plate::{plate, Placed, Plate};
 pub use plots::{Plot, MOST_PLOTS};
 pub use stand::{Shown, Stage};

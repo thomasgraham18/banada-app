@@ -15,7 +15,7 @@ use super::{
     mesh,
     palette::Palette,
     places::{self, MOON},
-    plate::{self, Plate},
+    plate::{self, Placed, Plate},
 };
 use crate::{
     buddy::{feet, paint_buddy, Dressed},
@@ -133,9 +133,24 @@ impl<'a> Stage<'a> {
     }
 
     /// A name over a roof, or a goal under its site: its bottom middle (or,
-    /// below, its top middle) at `at` on screen.
-    pub fn plate(&mut self, at: Pos2, plate: Plate) {
+    /// below, its top middle) at `at` on screen. Returns its number among the
+    /// plates, which is where `paint` says it went.
+    pub fn plate(&mut self, at: Pos2, plate: Plate) -> usize {
         self.plates.push((at, plate));
+        self.plates.len() - 1
+    }
+
+    /// How many plates there are, which is the next one's number.
+    pub fn plate_count(&self) -> usize {
+        self.plates.len()
+    }
+
+    /// Something of the caller's own that stands at `at`, `width` points wide:
+    /// the darker patch under it, and `draw` in its turn.
+    pub fn custom(&mut self, at: Place, width: f32, draw: impl FnOnce(&Painter) + 'a) {
+        let foot = self.layout.to_screen(at.group, at.x, at.y);
+        self.patch(foot, width);
+        self.add(at, draw);
     }
 
     /// The darker patch under something this wide whose foot is at `foot`.
@@ -217,11 +232,23 @@ impl<'a> Stage<'a> {
     /// is 1.
     pub fn buddy(&mut self, d: Dressed, at: Place) {
         let high = at.width * self.layout.per_unit(at.y);
-        let ground = self.layout.to_screen(at.group, at.x, at.y);
         let tall = buddy3d::tall(&d);
         // `paint_buddy` draws a tall one smaller.
         let size = high / tall.min(0.92);
-        let square = size * (0.92 / tall).min(1.0);
+        let time = self.time;
+        self.stand_buddy(d, at, size * (0.92 / tall).min(1.0), move |painter, ground| {
+            // Mirrored: they look left, towards the middle of their own plot.
+            let pose = Pose { flip: true, play: time.map(|t| (crate::sprite::Play::Idle, t)), ..Pose::default() };
+            paint_buddy(painter, &d, ground + vec2(0.0, feet(size)), size, pose);
+        });
+    }
+
+    /// The patch, shadow and lip of snow of a buddy standing at `at` (as tall
+    /// as `at.width` where the scale is 1), with `draw` between them: it gets
+    /// where the feet are. `square`: the side of the square it is drawn in.
+    pub fn stand_buddy(&mut self, d: Dressed, at: Place, square: f32, draw: impl FnOnce(&Painter, Pos2) + 'a) {
+        let high = at.width * self.layout.per_unit(at.y);
+        let ground = self.layout.to_screen(at.group, at.x, at.y);
         let width = high * 0.8;
         self.patch(ground, width);
         self.lay(move |painter| {
@@ -236,18 +263,14 @@ impl<'a> Stage<'a> {
             shape.vertices.iter_mut().for_each(|v| v.pos = warp(v.pos));
             painter.add(Shape::mesh(shape));
         });
-        let time = self.time;
-        self.add(at, move |painter| {
-            // Mirrored: they look left, towards the middle of their own plot.
-            let pose = Pose { flip: true, play: time.map(|t| (crate::sprite::Play::Idle, t)), ..Pose::default() };
-            paint_buddy(painter, &d, ground + vec2(0.0, feet(size)), size, pose);
-        });
+        self.add(at, move |painter| draw(painter, ground));
         self.lip(at, width, self.palette.snow(at.y - 40.0));
     }
 
     /// Paint it all: what lies, what stands from the back, the light, what is
     /// in front, and the names over everything.
-    pub fn paint(mut self, painter: &Painter) {
+    /// Returns where each plate went.
+    pub fn paint(mut self, painter: &Painter) -> Vec<Placed> {
         let painter = painter.with_clip_rect(self.layout.scene.intersect(painter.clip_rect()));
         for draw in self.under.drain(..) {
             draw(&painter);
@@ -262,9 +285,7 @@ impl<'a> Stage<'a> {
         }
         self.lights.paint(&painter);
         front::paint(&painter, self.layout, &self.palette);
-        for (at, plate) in &self.plates {
-            plate::plate(&painter, self.layout, *at, plate);
-        }
+        self.plates.iter().map(|(at, plate)| plate::plate(&painter, self.layout, *at, plate)).collect()
     }
 
     /// The top of the Sleepy Bear, for what is put on it and over it.

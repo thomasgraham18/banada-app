@@ -248,6 +248,14 @@ impl Layout {
         Rect::from_min_size(foot - vec2(size.x / 2.0, size.y), size)
     }
 
+    /// Points along the path from the player's door to the way in, `step` map
+    /// units apart, on screen.
+    pub fn yard_walk(&self, step: f32) -> Vec<Pos2> {
+        let flat = super::curve::Flat::new(&self.yard_path);
+        let count = (flat.length() / step) as usize;
+        (1..count).map(|i| self.scene.min + flat.at(step * i as f32).to_vec2() * self.scale).collect()
+    }
+
     /// The Play sign, hung from the top right.
     pub fn sign(&self) -> Rect {
         let z = self.sign_scale;

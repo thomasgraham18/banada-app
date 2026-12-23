@@ -359,6 +359,18 @@ pub fn paint_igloo(painter: &Painter, rect: Rect, awake: bool) {
     crate::sticker::paint_in(painter, crate::sticker::fitted(place, what, 1.0), what, Pose::default());
 }
 
+/// The box of `paint_igloo` around an igloo whose sticker was drawn in
+/// `picture`: what hangs on the dome is placed by it.
+pub fn igloo_box(picture: Rect) -> Rect {
+    let what = Sticker::IglooAwake.size();
+    let (wide, high) = (308.0, 269.0);
+    // How many of the box's units the picture was wide.
+    let across = what.x * (wide / what.x).min(high / what.y);
+    let k = picture.width() / across;
+    let min = picture.center_bottom() - vec2(BEAR_CX - BEAR_VIEW[0], BEAR_GROUND + 9.0) * k;
+    Rect::from_min_size(min, vec2(BEAR_VIEW[2], BEAR_VIEW[3]) * k)
+}
+
 /// The igloo at the end of a Night of Polar Pulse, in lines as everything
 /// there is (the box of `paint_igloo`).
 pub fn paint_run_igloo(painter: &Painter, rect: Rect) {
