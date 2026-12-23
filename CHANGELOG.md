@@ -6,10 +6,10 @@ numbers releases by how big they are (see "Version numbers" in `agent.md`), not 
 Semantic Versioning.
 
 ## [Unreleased]
-
 <!-- release: big -->
 
 ### Added
+- A simple first launch for someone new: one Minecraft sign with one button, four pictures for everything else, and Mr. Walrus with somebody stuck in a block of ice. The buddy, the village and the games come when you crack it. Settings has "Just the useful stuff" to put a buddy away on one PC.
 - **Game hours:** Banada now keeps how long you play each game, by month and year, on a new "Game hours"
   page under Play. It counts Steam and Epic games, Minecraft, and full-screen games Windows knows about, while
   Banada is running. It stays on your PC, and a box on the page switches it off.
@@ -23,7 +23,13 @@ Semantic Versioning.
   friend's card lies down, so it stays easy to read.
 - The buddy's places are one slim bar with your treats and every digit of your shells beside it. In a small window
   only the place you are on keeps its name.
+- Installing Banada has nothing to press: run the setup, watch the bar, and Banada opens. It now puts an icon on the desktop too.
 - Game hours and the bar of places fit small and very wide windows better: small print never gets too tiny to read.
+- **Your buddy's page is redrawn** to use the whole window. Today shows its card, what is left to do today, the
+  walk to its next age, what you are close to getting and who came to the door. Collection has its trophies,
+  keepsakes, hats and achievements. "Not your animal? Try another" is now on About.
+- On your buddy's page, achievements now have little pictures of their own and say in a short line what
+  wins them. Only the buddy on its card wears its aura, and a buddy one day old has "1 day together".
 - **A new game room:** every game stands on a shelf with what it is under its name. Pick one and it lands on
   Mr. Walrus's table with you at it, with your bet as chips under it. Open tables, Game night, the boards and
   Thaw & Order are beside it. Igloo 21, Hold'em, Polar Pulse and Snow Run open with one click. On a small

@@ -185,7 +185,7 @@ impl App {
 
     /// `do talk`: made-up friends with trophies, rulings and boards.
     #[cfg(feature = "ui-testing")]
-    pub(in crate::shell) fn test_talk(&mut self) {
+    pub(in crate::shell) fn test_talk(&mut self, own: &[&str]) {
         use banada_core::talk::{Away, DETHRONED, FIRST_WIN, STREAK};
         if self.friends.others().is_empty() {
             self.friends.make_up(3);
@@ -203,13 +203,12 @@ impl App {
         ];
         let away = vec![Away { id: "away-9".into(), game: "chess".into(), by: key(0), won: false, at: now - 900 }];
         let words = |list: &[&str]| list.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
-        let own = words(&["fourinarow", "night_crown", "fourinarow_silver", "fourinarow_bronze", "chess_bronze", "every_friend"]);
         let theirs = vec![
             words(&["chess", "tusk", "chess_gold", "chess_silver", "chess_bronze", "dice_bronze", "three_nights"]),
             words(&["dice", "cards_bronze", "every_game"]),
             words(&["fleet_bronze"]),
         ];
-        self.friends.test_talk(&mine, News { moments, away }, own, theirs);
+        self.friends.test_talk(&mine, News { moments, away }, words(own), theirs);
         self.games.room.side.fake = true;
     }
 }

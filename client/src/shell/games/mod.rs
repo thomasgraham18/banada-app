@@ -485,7 +485,6 @@ pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
     kit::mono_label(ui, &under, 11.0, kit::pal::muted(), 0.1);
 }
 
-pub use levels::{card as level_card, Press as LevelPress};
 pub use bricks::paint_ledger;
 pub use market::{name_frame, trail};
 pub use stall::{paint_home as paint_stall, Scene as StallScene};

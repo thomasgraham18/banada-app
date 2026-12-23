@@ -11,7 +11,6 @@ pub mod badge;
 pub mod brick_art;
 pub mod buddy;
 pub mod buddy3d;
-mod buddy_art;
 pub mod chess_art;
 pub mod finish;
 pub mod fit;

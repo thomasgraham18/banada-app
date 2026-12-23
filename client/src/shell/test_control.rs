@@ -15,7 +15,8 @@ use std::{
 };
 
 use banada_core::{
-    buddy::{Gift, Species, Stage},
+    buddy::{Feat, Gift, Species, Stage},
+    village::Goal,
     visit::{Back, Kind, Left, Visit, Treat},
 };
 use banada_ui::buddy::Hat;
@@ -26,6 +27,7 @@ use serde_json::{json, Value};
 use super::{buddy, App, Page};
 use crate::{
     games::{
+        bricks::Globe,
         finishes::{Finished, Thing},
         gift,
     },
@@ -139,6 +141,9 @@ impl App {
 
     /// Is the first meeting over every page?
     fn covered(&self) -> bool {
+        if super::simple::simple(self.settings.get()) {
+            return false;
+        }
         self.buddy.door(self.settings.get()) == super::sign_in::Door::SignIn || self.buddy.has_the_window(&self.settings)
     }
 
@@ -177,7 +182,65 @@ impl App {
                 }
                 self.buddy.test_make(&mut self.settings, species, stage, hat);
                 // The sharing choices would cover every page (`sharing` asks again).
-                self.settings.update(|s| optins::mark_seen(s, &optins::ALL.iter().collect::<Vec<_>>()));
+                self.settings.update(|s| {
+                    optins::mark_seen(s, &optins::ALL.iter().collect::<Vec<_>>());
+                    s.just_useful = false;
+                });
+                self.test_state()
+            }
+            // Holding a block of ice takes a real hand: this is one.
+            "thaw" => {
+                self.buddy.test_thaw();
+                Ok(json!(true))
+            }
+            // The simple Banada's sign, made up (`Feature::sign`).
+            "sign" => {
+                use crate::features::SignState;
+                let state = match first.unwrap_or_default() {
+                    "none" => None,
+                    "loading" => Some(SignState::Loading),
+                    "install" => Some(SignState::Install),
+                    "working" => {
+                        let percent: f32 = words.next().map_or(Ok(38.0), str::parse).map_err(|_| "sign working <percent> [seconds left]")?;
+                        let left = words.next().map_or(Some(230), |w| w.parse().ok()).map(Duration::from_secs);
+                        Some(SignState::Working { share: Some(percent / 100.0), left, words: "Getting Minecraft ready".into() })
+                    }
+                    "ready" => Some(SignState::Ready),
+                    "update" => Some(SignState::Update),
+                    "failed" => Some(SignState::Failed("The download stopped. Nothing is broken.".into())),
+                    // Not signed in yet, or signed in and waiting.
+                    "waiting" => {
+                        self.pretend_account(false);
+                        Some(SignState::Install)
+                    }
+                    "asks" => Some(SignState::Asks),
+                    other => return Err(format!("sign <install|working 38|ready|update|failed|waiting|asks|loading|none>, not {other}.")),
+                };
+                self.simple.fake = state;
+                Ok(json!(true))
+            }
+            // Signing in as the site would set it up.
+            "account" => {
+                match first.unwrap_or_default() {
+                    "off" => self.settings.update(|s| (s.sign_in_ready, s.account) = (false, None)),
+                    "needed" => self.settings.update(|s| (s.sign_in_ready, s.account) = (true, None)),
+                    "waiting" => self.pretend_account(false),
+                    "in" => self.pretend_account(true),
+                    other => return Err(format!("account <off|needed|waiting|in>, not {other}.")),
+                }
+                Ok(json!(true))
+            }
+            "reveal" => {
+                self.need_buddy()?;
+                let new = first != Some("back");
+                self.settings.update(|s| (s.reveal_due, s.wants_buddy) = (true, new));
+                self.simple.reveal = Default::default();
+                self.test_state()
+            }
+            "useful" => {
+                let on = first != Some("off");
+                self.settings.update(|s| (s.just_useful, s.offer_declined) = (on, on));
+                self.go(Page::Home);
                 self.test_state()
             }
             "shells" | "treats" => {
@@ -211,7 +274,13 @@ impl App {
             }
             "talk" => {
                 self.need_buddy()?;
-                self.test_talk();
+                self.test_talk(&["fourinarow", "night_crown", "fourinarow_silver", "fourinarow_bronze", "chess_bronze", "every_friend"]);
+                self.test_state()
+            }
+            // Filled shelves and all four numbers on the card.
+            "trophies" => {
+                self.need_buddy()?;
+                self.test_trophies();
                 self.test_state()
             }
             "friends" => {
@@ -460,8 +529,43 @@ impl App {
                 self.test_state()
             }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, table <state>, chess <state>, crown [off], winter, decor <key|all|none>, village built|empty|pot <project> <n>, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, table <state>, chess <state>, crown [off], trophies, winter, decor <key|all|none>, village built|empty|pot <project> <n>, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, sign <state>, account <off|needed|waiting|in>, reveal [back], useful [off], state.".into()),
         }
+    }
+
+    /// Made-up wins and crowns, keepsakes, and a while of playing, fishing
+    /// and sliding behind it.
+    fn test_trophies(&mut self) {
+        self.test_talk(&["night_crown", "fourinarow", "fourinarow_gold", "board", "fourinarow_silver", "chess_bronze", "dice_bronze", "every_friend"]);
+        self.settings.update(|s| {
+            let save = &mut s.buddy;
+            (save.days, save.played, save.best, save.fish, save.brought) = (41, 15_600, 1_840, 212, 9);
+            save.feats = vec![Feat::Unpacked, Feat::IceLegs, Feat::Marathon, Feat::GoneFishing, Feat::Regular];
+            save.hats = vec![Hat::Toque, Hat::Goggles];
+        });
+        let friends: Vec<String> = self.friends.others().iter().map(|f| f.owner.clone()).take(4).collect();
+        self.games.igloo.update(|i| {
+            (i.hosted, i.visited) = (friends.clone(), friends.iter().take(1).cloned().collect());
+            let globe = |night, landmarks, friends| Globe { night, day: 20, landmarks, friends };
+            i.bricks.globes = vec![globe(1, 14, Vec::new()), globe(2, 9, friends.iter().take(2).cloned().collect())];
+            i.bricks.book_closed = Some("2026-12-01".into());
+            i.village.keepsakes = Goal::ALL.iter().copied().take(2).collect();
+        });
+    }
+
+    fn pretend_account(&mut self, approved: bool) {
+        let me = banada_core::account::Me {
+            key: "preview".into(),
+            name: "Sammy".into(),
+            avatar: None,
+            approved,
+            buddy: banada_core::buddy::Buddy::of("preview"),
+            pick_key: banada_core::buddy::pick_key("preview"),
+            suggested_name: String::new(),
+            keep: None,
+            minecraft: None,
+        };
+        self.settings.update(|s| (s.sign_in_ready, s.account, s.buddy_of) = (true, Some(me), "preview".into()));
     }
 
     fn test_state(&self) -> Result<Value, String> {
@@ -485,6 +589,7 @@ impl App {
             "page": self.page_id(self.page),
             "first_meeting": self.covered(),
             "sharing_choices": !optins::unseen(settings).is_empty(),
+            "simple": super::simple::simple(settings),
             "buddy": buddy,
             "shells": igloo.shells,
             "treats": { "sardine": igloo.sardines, "salmon": igloo.salmon, "jelly": igloo.jellies },

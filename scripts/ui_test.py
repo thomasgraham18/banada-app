@@ -636,7 +636,7 @@ def states(mcp, look):
             reach(mcp, to) if to else top(mcp)
         return go
 
-    look("guestbook-empty", page("buddy", "Guestbook"))
+    look("guestbook-empty", page("buddy", "Came to the door"))
     do("page home")
     settle()
     press(reach(mcp, "Pixel, Sam"))
@@ -653,7 +653,7 @@ def states(mcp, look):
     do("visit Pixel sardine 3")
     do("visit Moose footprints wander 1")
     look("visitor", page("home"))
-    look("guestbook", page("buddy", "Guestbook"))
+    look("guestbook", page("buddy", "Came to the door"))
     do("winter")
     settle(6)  # the year's files are looked at every few seconds
     look("winter-parcel", page("home"))

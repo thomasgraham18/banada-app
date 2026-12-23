@@ -190,10 +190,11 @@ pub fn server_asleep(site_off: bool, features: &[Box<dyn Feature>]) -> bool {
     site_off || features.iter().any(|f| f.game_server() == Some(GameServer::Asleep))
 }
 
-/// Has the player a buddy to show? Not before they met it, and not once
-/// they signed out (or the site wants them to sign in, if it can).
+/// Has the player a buddy to show? Not before they met it, not once they
+/// signed out (or the site wants them to sign in, if it can), and not while
+/// they asked for just the useful stuff (the buddy is kept).
 pub fn has_buddy(settings: &Settings) -> bool {
-    !settings.buddy.name.is_empty() && past_door(settings)
+    !settings.buddy.name.is_empty() && !settings.just_useful && past_door(settings)
 }
 
 /// Is the player past the door (signed in, or the site doesn't want that)?
@@ -203,8 +204,10 @@ fn past_door(settings: &Settings) -> bool {
 
 /// May the app ask the site about buddies before there is one (for the
 /// animals already taken)? Not with usage off: nothing goes out then.
+/// Nor with just the useful stuff: a post without a card would take the kept
+/// buddy out of its friends' sight.
 pub fn may_ask(settings: &Settings) -> bool {
-    !settings.skip_usage_id && past_door(settings)
+    !settings.skip_usage_id && !settings.just_useful && past_door(settings)
 }
 
 /// What the player's hand-picked buddy is filed under in the pack list.
@@ -268,6 +271,10 @@ pub fn wipe(settings: &mut Settings, wipe: &Wipe) -> Option<bool> {
     }
     let everything = wipe.everything > settings.buddy_wipe;
     settings.buddy_wipe = wipe.number;
+    // There is a new buddy to hatch: the whole Banada for that.
+    if !settings.buddy.name.is_empty() {
+        settings.just_useful = false;
+    }
     let old = &settings.buddy;
     // None yet, or one that hatched after the wipe while the site was off.
     if old.name.is_empty() || old.hatched_at >= wipe.at {
@@ -436,7 +443,7 @@ pub struct BuddyUi {
     rerolling: bool,
     /// The part of its page shown.
     pub(super) tab: page::Tab,
-    /// The guestbook shows every line, not only the newest.
+    /// The whole guestbook is open over its page.
     all_guests: bool,
     up: Option<Up>,
     pub mood: Mood,
@@ -505,9 +512,9 @@ pub struct BuddyUi {
     rink: bool,
     /// It was just woken from a doze: it stretches.
     woke: Option<Instant>,
-    /// Its page shows the ice around newly unlocked stages break: which
-    /// stage it had when last seen, and since when.
-    thaw: Option<(usize, Instant)>,
+    /// Its page shows the ice around the newly unlocked stage break, since
+    /// then.
+    thaw: Option<Instant>,
     /// Home should scroll to its Updates list (the player said yes to several).
     pub show_updates: bool,
     /// Windows' "Animation effects" switch, looked up now and then.
@@ -1816,6 +1823,10 @@ impl BuddyUi {
 /// goes the way the app itself would.
 #[cfg(feature = "ui-testing")]
 impl BuddyUi {
+    pub fn test_thaw(&mut self) {
+        self.hatch.thaw = true;
+    }
+
     /// Have this buddy, through the owner's testing editor's change
     /// (`BuddySave::edit`), and leave the first meeting behind.
     pub fn test_make(&mut self, settings: &mut SettingsStore, species: Species, stage: Stage, hat: Option<Hat>) {
