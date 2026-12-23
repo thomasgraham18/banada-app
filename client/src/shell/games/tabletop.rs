@@ -1,6 +1,6 @@
 //! What the card tables are drawn with: the stage they stand on, the top row,
-//! the walrus's ledge, buttons, numbers, chips, cards, the line that is also
-//! the clock, and the ladder to 21. It draws and lays out, and knows no game
+//! the walrus's ledge, buttons, words, chips, cards and Hold'em's line that
+//! is also its clock. It draws and lays out, and knows no game
 //! and no save: a table says what to write and hears what was pressed.
 //!
 //! Places are given in drawing units on a `Stage`, the text rooms in points.
@@ -151,11 +151,6 @@ impl Stage {
         if self.small { 668.0 } else { (self.w - 80.0).min(1040.0 + self.air()) }
     }
 
-    /// How far from the middle a big stage's side columns stand, in units.
-    pub fn side(&self) -> f32 {
-        (self.cx() - 170.0).min(404.0 + self.air() / 2.0)
-    }
-
     /// The size in points of a sentence written `units` high.
     pub fn font(&self, units: f32) -> f32 {
         (units * self.u).max(LEAST_WORDS)
@@ -284,7 +279,6 @@ pub(in crate::shell) fn paragraph(painter: &Painter, at: Pos2, align: Align2, ro
 pub(in crate::shell) enum Mark {
     /// A table's own chips (`chip_token`).
     Token,
-    Shell,
 }
 
 /// `words` with a picture in front of it, placed as one.
@@ -298,7 +292,6 @@ pub(in crate::shell) fn marked(painter: &Painter, at: Pos2, align: Align2, room:
     let icon = Rect::from_center_size(pos2(rect.left() + side / 2.0, rect.center().y), Vec2::splat(side));
     match mark {
         Mark::Token => chip_token(painter, icon.center(), side, kit::pal::amber()),
-        Mark::Shell => igloo_art::paint_shell(painter, icon),
     }
     put(painter, pos2(icon.right() + gap, rect.center().y - galley.size().y / 2.0), galley, style, color);
     rect
@@ -713,87 +706,6 @@ pub(in crate::shell) fn turn_bar(ui: &egui::Ui, stage: &Stage, y: f32, label: &s
     named(ui, plate, label);
 }
 
-/// A label over an amount.
-#[derive(Clone, Copy, Debug)]
-pub(in crate::shell) struct Number<'a> {
-    pub label: &'a str,
-    pub amount: &'a str,
-    pub label_color: Color32,
-    pub color: Color32,
-    /// The amount's size in units.
-    pub size: f32,
-    pub glow: bool,
-}
-
-/// `at` is the top of the number, at its left, middle or right (`align`);
-/// `room` in points. Returns what it covers.
-pub(in crate::shell) fn number(ui: &egui::Ui, stage: &Stage, at: Pos2, align: Align, room: f32, n: &Number) -> Rect {
-    let painter = ui.painter();
-    let anchor = Align2([align, Align::Min]);
-    let label = words(painter, at, anchor, room, n.label, &Type::label(stage, stage.pick(16.0, 12.0)), n.label_color);
-    let mut style = Type::number(stage, n.size);
-    style.glow = n.glow;
-    let below = pos2(at.x, label.bottom() + stage.len(stage.pick(6.0, 2.0)));
-    let amount = words(painter, below, anchor, room, n.amount, &style, n.color);
-    let all = label.union(amount);
-    named(ui, all, &format!("{} {}", n.label, n.amount));
-    all
-}
-
-/// The bet: a ring in `rect` (points) with `label`, the short amount, under
-/// it every digit (`digits`) or, where those don't fit, `name` (the number's
-/// words), and the chips laid on it.
-#[derive(Clone, Copy, Debug)]
-pub(in crate::shell) struct Ring<'a> {
-    pub label: &'a str,
-    pub amount: &'a str,
-    pub digits: &'a str,
-    pub name: &'a str,
-    /// Each chip's colour and words.
-    pub chips: &'a [(Color32, &'a str)],
-    pub color: Color32,
-}
-
-/// What `digits` says beyond the short `amount` over it: "50 shells" under
-/// "50" is only "shells".
-pub(in crate::shell) fn more_than<'a>(digits: &'a str, amount: &str) -> &'a str {
-    digits.strip_prefix(amount).and_then(|rest| rest.strip_prefix(", ").or_else(|| rest.strip_prefix(' '))).unwrap_or(digits)
-}
-
-pub(in crate::shell) fn bet_ring(ui: &egui::Ui, stage: &Stage, rect: Rect, ring: &Ring) {
-    let painter = ui.painter();
-    let d = rect.width().min(rect.height());
-    let c = rect.center();
-    let top = c.y - d / 2.0;
-    kit::paint::neon_circle(painter, c, d / 2.0 - 2.0, (d * 0.01).max(2.0), ring.color);
-    let mut label = Type::label(stage, 17.0);
-    label.font.size = (d * 0.043).max(LEAST_LABEL);
-    words(painter, pos2(c.x, top + d * 0.098), Align2::CENTER_TOP, d * 0.6, ring.label, &label, ring.color);
-    let mut big = Type::number(stage, 92.0).glowing();
-    big.font.size = (d * 0.235).max(LEAST_WORDS);
-    let amount = words(painter, pos2(c.x, top + d * 0.18), Align2::CENTER_TOP, d * 0.8, ring.amount, &big, kit::pal::warm_white());
-    let mut under = Type::body(stage, 20.0);
-    under.font.size = (d * 0.051).max(LEAST_WORDS);
-    let room = d * 0.86;
-    let whole = fit::shrink(under.font.size, under.floor, room, |size| painter.layout_no_wrap(ring.digits.to_owned(), FontId::new(size, under.font.family.clone()), kit::pal::muted()).size().x).1;
-    let line = if whole { more_than(ring.digits, ring.amount) } else { ring.name };
-    // A word that only finishes the number stands right under it; more digits
-    // stand a little apart.
-    let y = if whole && line != ring.digits { amount.bottom() - d * 0.02 } else { top + d * 0.44 };
-    words(painter, pos2(c.x, y), Align2::CENTER_TOP, room, line, &under, kit::pal::muted());
-    let n = ring.chips.len();
-    if n > 0 {
-        let chip_d = d * 0.23;
-        let step = if n > 1 { (d * 0.26).min(d * 0.52 / (n - 1) as f32) } else { 0.0 };
-        for (i, (color, value)) in ring.chips.iter().enumerate() {
-            let x = c.x + step * (i as f32 - (n - 1) as f32 / 2.0);
-            let y = top + d * 0.69 + if i % 2 == 1 { d * 0.035 } else { 0.0 };
-            chip(painter, pos2(x, y), chip_d, *color, value, false);
-        }
-    }
-    named(ui, rect, &format!("{} {} ({line})", ring.label, ring.amount));
-}
-
 /// How it ended: large glowing words centred on `dx` from the middle at `y`,
 /// and a plain sentence under them. `shown`: 0 to 1, as it comes up.
 #[allow(clippy::too_many_arguments)]
@@ -813,25 +725,6 @@ pub(in crate::shell) fn headline(ui: &egui::Ui, stage: &Stage, dx: f32, y: f32, 
         let said = paragraph(&painter, under, Align2::CENTER_TOP, stage.len(room), 2, line, &Type::body(stage, stage.pick(18.0, 14.0)), kit::pal::text());
         named(ui, said, line);
     }
-}
-
-/// The outlined plate that says how it ended. `shown`: 0 to 1, as it comes up.
-pub(in crate::shell) fn result_plate(ui: &egui::Ui, stage: &Stage, rect: Rect, label: &str, color: Color32, shown: f32) {
-    if shown <= 0.0 {
-        return;
-    }
-    let ease = 1.0 - (1.0 - shown.min(1.0)).powi(3);
-    let painter = ui.painter();
-    let rect = Rect::from_center_size(rect.center(), rect.size() * vec2(0.8 + 0.2 * ease, 1.0));
-    let faded = color.gamma_multiply(ease);
-    let round = f32::from(kit::radius::CARD).min(rect.height() / 3.0);
-    painter.rect_filled(rect, round, kit::look().ground);
-    kit::paint::neon_rect(painter, rect, 2.0, faded, 0.9 * ease);
-    let mut style = Type::name(stage, stage.pick(30.0, 19.0)).glowing();
-    style.spacing = 0.08;
-    style.font.size = style.font.size.min(rect.height() * 0.5);
-    words(painter, rect.center(), Align2::CENTER_CENTER, rect.width() - rect.height().max(32.0), label, &style, faded);
-    named(ui, rect, label);
 }
 
 // ------------------------------------------------------- Chips and cards ---
@@ -900,7 +793,12 @@ pub(in crate::shell) enum Shade {
 /// 2, star 3), or its back (`None`; `aurora`: the bought one).
 pub(in crate::shell) fn card(painter: &Painter, rect: Rect, face: Option<(&str, u8)>, shade: Shade, aurora: bool) {
     let Some((rank, suit)) = face else {
-        igloo_art::paint_card_back(painter, rect, aurora, Default::default());
+        // The bought backs keep their drawing.
+        if aurora {
+            igloo_art::paint_card_back(painter, rect, aurora, Default::default());
+        } else {
+            plain_back(painter, rect);
+        }
         return;
     };
     let w = rect.width();
@@ -921,75 +819,25 @@ pub(in crate::shell) fn card(painter: &Painter, rect: Rect, face: Option<(&str, 
     igloo_art::paint_suit(&clipped, large, suit);
 }
 
+/// A card's back as thin as its front: it doesn't glow.
+fn plain_back(painter: &Painter, rect: Rect) {
+    let w = rect.width();
+    let violet = kit::pal::violet();
+    painter.rect_filled(rect, w * 0.13, kit::look().ground);
+    painter.rect_stroke(rect, w * 0.13, Stroke::new((w * 0.016).max(1.3), violet.gamma_multiply(0.8)), StrokeKind::Inside);
+    let ink = Stroke::new((w * 0.022).max(1.0), violet.gamma_multiply(0.55));
+    // An igloo: the dome, its floor and the door.
+    let floor = rect.center() + vec2(0.0, w * 0.13);
+    let dome = |r: f32, from: Pos2| Shape::line((0..=16).map(|i| from + Vec2::angled(TAU / 2.0 * (1.0 + i as f32 / 16.0)) * r).collect(), ink);
+    painter.add(dome(w * 0.27, floor));
+    painter.add(dome(w * 0.09, floor + vec2(w * 0.07, 0.0)));
+    painter.line_segment([floor - vec2(w * 0.32, 0.0), floor + vec2(w * 0.32, 0.0)], ink);
+}
+
 /// The place of a card still to come: dashed, with what it will be.
 pub(in crate::shell) fn card_place(painter: &Painter, stage: &Stage, rect: Rect, label: &str) {
     fit::dashed(painter, rect, rect.width() * 0.11, 1.5, kit::look().line);
     paragraph(painter, rect.center(), Align2::CENTER_CENTER, rect.width() - 8.0, 3, label, &Type::body(stage, 16.0), kit::pal::muted());
-}
-
-// ------------------------------------------------------------ The ladder ---
-
-/// Where `total` (or a mark) stands on a ladder from 0 to 24 that starts at
-/// `left` and is `width` long. Past 24 it stays at the end.
-fn ladder_x(total: u32, left: f32, width: f32) -> f32 {
-    left + width * total.min(24) as f32 / 24.0
-}
-
-/// Your total against 17 and 21 at `y` units, centred. A soft total is given
-/// as the higher number.
-pub(in crate::shell) fn ladder(ui: &egui::Ui, stage: &Stage, y: f32, total: u32) {
-    let painter = ui.painter();
-    let width = stage.pick((stage.w * 0.56).min(1000.0), 480.0);
-    let left = stage.cx() - width / 2.0;
-    let x = |n: u32| ladder_x(n, left, width);
-    let at = |n: u32, dy: f32| stage.at(x(n), y + dy);
-    let thick = stage.len(stage.pick(4.0, 3.0)).max(2.0);
-    let over = total > 21;
-    let (cyan, violet, mint, coral) = (kit::pal::cyan(), kit::pal::violet(), kit::pal::mint(), kit::pal::coral());
-    painter.line_segment([at(0, 0.0), at(21, 0.0)], Stroke::new(thick, kit::look().line));
-    painter.extend(Shape::dashed_line(&[at(21, 0.0), at(24, 0.0)], Stroke::new(thick, coral), 8.0, 6.0));
-    kit::paint::neon_line(painter, vec![at(0, 0.0), at(total.min(21), 0.0)], thick, cyan);
-    if over {
-        kit::paint::neon_line(painter, vec![at(21, 0.0), at(total, 0.0)], thick, coral);
-    }
-    let tick = stage.pick(14.0, 9.0);
-    for (n, color) in [(17, violet), (21, mint)] {
-        painter.line_segment([at(n, -tick), at(n, tick)], Stroke::new(stage.len(3.0).max(2.0), color));
-    }
-    let circle = stage.len(stage.pick(46.0, 32.0)).max(24.0);
-    let rise = stage.pick(27.0, 19.0);
-    words(painter, at(17, -rise), Align2::CENTER_BOTTOM, stage.len(60.0), "17", &Type::number(stage, stage.pick(18.0, 14.0)), violet);
-    words(painter, at(21, -rise), Align2::CENTER_BOTTOM, stage.len(60.0), "21", &Type::number(stage, stage.pick(24.0, 16.0)).glowing(), mint);
-    // Under the line, below the circle. The two captions that stay, then
-    // yours, a row lower where it would run into them.
-    let row = at(0, 0.0).y + circle / 2.0 + 2.0;
-    let style = Type::body(stage, stage.pick(16.0, 12.0));
-    let apart = stage.len(x(21) - x(17));
-    let mine = if over { coral } else { cyan };
-    let you = if over { "you, over 21" } else { "you" };
-    let galley = painter.layout_no_wrap(you.to_owned(), style.font.clone(), mine);
-    let mut place = Align2::CENTER_TOP.anchor_size(pos2(at(total, 0.0).x, row), galley.size());
-    // His caption is the short one where "you" would come close to the long.
-    let long = stage.pick("Walrus must stop", "he stops");
-    let wide = painter.layout_no_wrap(long.to_owned(), style.font.clone(), violet).size().x.min(apart * 1.2);
-    let near = (place.center().x - at(17, 0.0).x).abs() < (place.width() + wide) / 2.0 + stage.len(24.0);
-    let stop = words(painter, pos2(at(17, 0.0).x, row), Align2::CENTER_TOP, apart * 1.2, if near { "he stops" } else { long }, &style, violet);
-    let beyond = pos2(at(21, 0.0).x + 10.0, row);
-    let lose = words(painter, beyond, Align2::LEFT_TOP, (stage.frame.right() - beyond.x).max(0.0), stage.pick("over 21, you lose", "over: you lose"), &style, coral);
-    // Right beside 17 there is no room for "you": the circle says where.
-    let crowded = !over && place.intersects(stop.expand(stage.len(16.0)));
-    if !crowded && place.intersects(lose.expand(4.0)) {
-        place = place.translate(vec2(0.0, galley.size().y));
-    }
-    if !crowded {
-        painter.galley(place.min, galley, mine);
-    }
-    let c = at(total, 0.0);
-    painter.circle_filled(c, circle / 2.0, kit::look().ground);
-    kit::paint::neon_circle(painter, c, circle / 2.0, 2.0, mine);
-    words(painter, c, Align2::CENTER_CENTER, circle - 6.0, &total.to_string(), &Type::number(stage, stage.pick(22.0, 15.0)), kit::pal::warm_white());
-    let all = Rect::from_min_max(pos2(at(0, 0.0).x, c.y - stage.len(rise + 24.0)), pos2(at(24, 0.0).x, place.bottom().max(stop.bottom())));
-    named(ui, all, &format!("You have {total}. The Walrus must stop at 17. Over 21, you lose."));
 }
 
 #[cfg(test)]
@@ -1008,7 +856,7 @@ mod tests {
         assert!(!s.small);
         assert_eq!((s.u, s.h), (BIG_AT, 900.0));
         assert!((s.w - 1700.0 / BIG_AT).abs() < 0.01);
-        assert_eq!((s.span(), s.side()), (1040.0, 404.0));
+        assert_eq!(s.span(), 1040.0);
         assert_eq!(s.frame.left(), 10.0);
         // Held back by the width.
         let s = stage(960.0, 1100.0);
@@ -1067,15 +915,6 @@ mod tests {
     }
 
     #[test]
-    fn the_ladder_places_totals_and_pins_the_far_ones() {
-        assert_eq!(ladder_x(0, 100.0, 480.0), 100.0);
-        assert_eq!(ladder_x(17, 100.0, 480.0), 440.0);
-        assert_eq!(ladder_x(21, 100.0, 480.0), 520.0);
-        assert_eq!(ladder_x(22, 100.0, 480.0), 540.0);
-        assert_eq!(ladder_x(30, 100.0, 480.0), 580.0);
-    }
-
-    #[test]
     fn the_button_makes_way_for_a_long_purse() {
         // Room to spare: it stands where it is drawn.
         assert_eq!(right_side(1000.0, 600.0, 400.0, 100.0, 10.0, 200.0), (600.0, 290.0));
@@ -1102,13 +941,8 @@ mod tests {
                     assert!(!action_button(ui, &s, s.centred(0.0, 300.0, 200.0, 80.0), &Action::new("Hit", "take a card", kit::pal::mint()).main(), true));
                     assert!(!action_button(ui, &s, s.centred(0.0, 400.0, 90.0, 40.0), &Action::new("Split", "", kit::pal::violet()).cant("needs two equal cards"), true));
                     assert!(!chip_choice(ui, s.mid(0.0, 500.0), s.len(80.0), kit::pal::mint(), "60M", "Add 60M shells to the bet", true, true));
-                    bet_ring(ui, &s, s.centred(0.0, 154.0, 252.0, 252.0), &Ring { label: "Your bet", amount: "1.8B", digits: "1,800,000,000 shells", name: "1.80 billion shells", chips: &[(kit::pal::violet(), "1.2B"); 9], color: kit::pal::amber() });
-                    number(ui, &s, s.mid(0.0, 300.0), Align::Center, 80.0, &Number { label: "You have left", amount: "46.4B", label_color: kit::pal::muted(), color: kit::pal::warm_white(), size: 30.0, glow: true });
                     turn_bar(ui, &s, 428.0, "Your turn", 0.6, kit::pal::cyan());
-                    result_plate(ui, &s, s.centred(0.0, 242.0, 380.0, 40.0), "You win 1.8B shells", kit::pal::mint(), 1.0);
-                    for total in [4, 14, 17, 21, 26] {
-                        ladder(ui, &s, 270.0, total);
-                    }
+                    headline(ui, &s, 0.0, 350.0, 600.0, "You win 1.8B", "Your 19 beats his 18.", kit::pal::mint(), 1.0);
                     card(ui.painter(), s.area(0.0, 0.0, 80.0, 112.0), Some(("10", 1)), Shade::Dim, false);
                     card_place(ui.painter(), &s, s.area(90.0, 0.0, 62.0, 87.0), "next card");
                     marked(ui.painter(), s.mid(0.0, 200.0), Align2::CENTER_TOP, 100.0, Mark::Token, "bet 60", &Type::strong(&s, 20.0), kit::pal::amber());

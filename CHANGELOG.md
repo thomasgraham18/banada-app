@@ -7,6 +7,15 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- **A calmer Igloo 21:** solo, the hands of the day and the friends' table have the same clean table, with big cards and totals, your buddy in one spot, and only one thing glowing at a time. A move you can't make isn't shown.
+- The result stands in big words for a moment and then the table clears itself for the next bet. A click, Space or Enter clears it sooner.
+- Placing a bet has its own screen: the amount in big numbers, the chips in the middle and one Deal button.
+- At the friends' table the clock is a thin bar, and the four reactions are behind a React button under your buddy.
+
+### Fixed
+- A bet no longer grows by itself when your chips become worth more. It stays as close as it can to the shells you bet last time, and only says "same as last time" when it is.
+
 ## [0.60.11] - 2026-12-23
 
 ### Changed
