@@ -6,6 +6,7 @@ mod activity;
 pub(crate) mod buddy;
 pub(crate) mod games;
 mod help_bar;
+mod hours_page;
 mod check_page;
 mod credits;
 mod home;
@@ -49,6 +50,7 @@ use crate::{
         voice::Voice,
         jam::Jam,
         games_running::GameWatch,
+        playtime::Playtime,
         optins,
         doorbell::Doorbell,
         friends::{self, CardTable, Friends, Mine},
@@ -104,6 +106,8 @@ pub enum Page {
     Fair,
     Pantry,
     SnowMarket,
+    /// The hours of each game on this PC.
+    Hours,
 }
 
 /// Something a page asks the shell to do (collected while drawing).
@@ -168,6 +172,9 @@ pub struct App {
     discord: Discord,
     /// The game running on this PC, for Discord (opt-in).
     game_watch: GameWatch,
+    /// The game hours counter, and their page.
+    playtime: Playtime,
+    hours: hours_page::HoursPage,
     /// The ticks on the sharing choices screen.
     choices: optins_page::Choices,
     media: Media,
@@ -310,6 +317,8 @@ impl App {
             past_help: Default::default(),
             discord: Default::default(),
             game_watch: Default::default(),
+            playtime: Default::default(),
+            hours: Default::default(),
             choices: Default::default(),
             media: Default::default(),
             desk_buddy: Default::default(),
@@ -478,6 +487,7 @@ impl App {
             Page::Fair => "fair-games",
             Page::Pantry => "pantry",
             Page::SnowMarket => "snow-market",
+            Page::Hours => "game-hours",
             Page::Feature(i) => self.features[i].id(),
         }
     }
@@ -500,6 +510,7 @@ impl App {
             "fair-games" => Some(Page::Fair),
             "pantry" => Some(Page::Pantry),
             "snow-market" => Some(Page::SnowMarket),
+            "game-hours" => Some(Page::Hours),
             _ => self.features.iter().position(|f| f.id() == id).map(Page::Feature),
         }
     }
@@ -979,6 +990,10 @@ impl App {
         if let Some(list) = self.friends.lineup() {
             self.year.lineup(list.iter().map(String::as_str));
         }
+        // Game hours count with or without a buddy.
+        let day = crate::services::local_date();
+        let played: Vec<_> = self.playtime.minutes().map(|name| year::Note { day: day.clone(), event: year::Event::Game { name } }).collect();
+        self.year.record(&played);
         if counts {
             self.year.record(&notes);
             self.year.snapshot(&crate::services::local_date(), &self.settings.get().buddy, self.games.igloo.get());
@@ -987,6 +1002,8 @@ impl App {
 
     /// Keep the Discord profile up to date, and say once that it shows Banada.
     fn poll_discord(&mut self, ctx: &egui::Context) {
+        let repaint = ctx.clone();
+        self.playtime.watch(!self.settings.get().skip_game_hours, || Box::new(move || repaint.request_repaint()));
         let shown = !self.settings.get().hide_from_discord;
         let playing = self.features.iter().find_map(|f| f.playing());
         self.game_watch.watch(shown && self.settings.get().discord_show_game, || {
@@ -1159,6 +1176,7 @@ impl App {
             .enumerate()
             .map(|(i, f)| entry(f.icon(), f.title(), Page::Feature(i), false, f.group()))
             .collect();
+        grouped.push(entry(kit::Icon::Pulse, "Game hours", Page::Hours, false, Some(Group::Play)));
         grouped.push(entry(kit::Icon::Monitor, "Check my PC", Page::CheckPc, false, Some(Group::Tools)));
         // Disk space clears folders of this PC: not for a pretend friend.
         if !crate::services::pretend::on() {
@@ -1784,6 +1802,7 @@ impl eframe::App for App {
                 let burst = games.village.burst(cx.settings.get().may_disturb() && !friends.others().is_empty());
                 nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), &games.stall.shelf(), friends, self.media.song(), self.jam.link().is_some(), account, parcel, playing, burst, games.haul(), games.room.new_at_the_table()).or(nav);
             }
+            Page::Hours => hours_page::show(ui, &mut self.hours, cx.settings),
             Page::Activity => {
                 let repaint = ctx.clone();
                 past_help.look(move || repaint.request_repaint());

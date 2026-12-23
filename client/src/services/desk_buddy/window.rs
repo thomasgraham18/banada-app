@@ -129,7 +129,7 @@ fn exes_in(dir: &Path, depth: u32, names: &mut HashSet<String>, stop: &AtomicBoo
 
 /// What Windows itself has seen run as a game (Game Bar's list): this catches
 /// games from outside the stores. `false`: the list is there and can't be read.
-fn windows_games(names: &mut HashSet<String>) -> bool {
+pub(crate) fn windows_games(names: &mut HashSet<String>) -> bool {
     let mut list: HKEY = null_mut();
     // SAFETY: the key is closed below, and every buffer comes with its length.
     unsafe {
