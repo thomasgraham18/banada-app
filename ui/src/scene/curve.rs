@@ -13,7 +13,7 @@ impl Flat {
     /// `numbers`: x, y of the start, then x, y of the two handles and the end
     /// of each cubic (an SVG path's `M` and `C`s).
     pub fn new(numbers: &[f32]) -> Flat {
-        let points: Vec<Pos2> = numbers.chunks_exact(2).map(|p| pos2(p[0], p[1])).collect();
+        let points: Vec<Pos2> = numbers.as_chunks::<2>().0.iter().map(|p| pos2(p[0], p[1])).collect();
         let mut flat = vec![(points[0], 0.0)];
         let mut far = 0.0;
         for i in 0..(points.len() - 1) / 3 {

@@ -47,8 +47,8 @@ fn to_way_in(layout: &Layout, plot: &Plot) -> Vec<f32> {
     let door = plot.foot();
     let map = door + village;
     // Nearest of the way in's first seven points, depth counting double.
-    let far = |p: &[f32]| (p[0] - map.x).hypot((p[1] - map.y) * 2.0);
-    let near = layout.way_in[..14].chunks_exact(2).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(&layout.way_in[..2]);
+    let far = |p: &[f32; 2]| (p[0] - map.x).hypot((p[1] - map.y) * 2.0);
+    let near = layout.way_in[..14].as_chunks::<2>().0.iter().min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(&[0.0; 2]);
     let (x, y) = (near[0], near[1]);
     let across = x - map.x;
     vec![
@@ -64,7 +64,7 @@ fn to_way_in(layout: &Layout, plot: &Plot) -> Vec<f32> {
 pub fn walks(layout: &Layout, harbour: bool) -> Vec<Walk> {
     let village = layout.offset(Group::Village);
     let moved = |points: &[f32]| -> Vec<f32> {
-        points.chunks_exact(2).flat_map(|p| <[f32; 2]>::from(pos2(p[0], p[1]) + village)).collect()
+        points.as_chunks::<2>().0.iter().flat_map(|p| <[f32; 2]>::from(pos2(p[0], p[1]) + village)).collect()
     };
     let mut walks = vec![
         Walk { points: layout.way_in.to_vec(), width: 190.0 },
