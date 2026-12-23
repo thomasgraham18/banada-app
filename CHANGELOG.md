@@ -6,6 +6,7 @@ numbers releases by how big they are (see "Version numbers" in `agent.md`), not 
 Semantic Versioning.
 
 ## [Unreleased]
+
 <!-- release: big -->
 
 ### Added
@@ -18,6 +19,10 @@ Semantic Versioning.
 - **Brick by Brick, redrawn:** bigger lists and buttons that grow with the window. Every row says what you get, what it costs and when you can have it, and Hunter points out what pays back fastest.
 - **Buildings pay at once:** each one adds 10% to everything your village earns from the moment it stands, and keeps it through a Thaw. The one-off shell gift for building is gone.
 - **Tools you can feel:** each pair of mittens makes taps half as strong again, and each ice pick makes the Flurry 20 seconds longer. Their prices now follow your village.
+- **A new table at Igloo 21,** alone and in the hands of the day: the whole game on one screen with no scrolling, big buttons that say what each move does or costs, what your bet would win or lose before you deal, Undo and Max by the chips, and the rules one press away.
+- **The friends' table at Igloo 21 has a new look**, the pot game too: your friends sit around Mr. Walrus,
+  your cards and buttons are big at the bottom, and every button says what it does.
+- **A new Igloo Hold'em table**, solo and with friends: it fills the page with the others along the top in the order they play, and you at the bottom. Every number says what it is, every move says what it costs, what each player did is written out, and the five cards that win are lit. "Give up" is now "Leave game".
 - **A new player card:** a friend's card, and your own, is your buddy in its own neon frame with its level, a few
   numbers and the send buttons at the foot. FLIP turns it over to the rest. In a low window a
   friend's card lies down, so it stays easy to read.
