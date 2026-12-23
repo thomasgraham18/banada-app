@@ -123,17 +123,17 @@ fn line(table: &Seated, view: &View) -> String {
 }
 
 /// A player beside the board.
-fn player(painter: &egui::Painter, face: &SeatFace, seat: u8, center: Pos2, turn: bool) {
+fn player(painter: &egui::Painter, face: &SeatFace, seat: u8, center: Pos2, turn: bool, k: f32) {
     if let Some(d) = &face.dressed {
-        let size = 60.0;
-        let foot = buddy::standing(d, center + vec2(0.0, 30.0), size);
+        let size = 60.0 * k;
+        let foot = buddy::standing(d, center + vec2(0.0, 30.0) * k, size);
         art::paint_buddy(painter, d, foot, size, Pose { flip: seat == 1, ..Default::default() });
     }
     let name = if face.away { format!("{} (away)", face.name) } else { face.name.clone() };
-    painter.text(center + vec2(0.0, 48.0), egui::Align2::CENTER_CENTER, name, text_strong(14.0), color(seat));
-    block(painter, Rect::from_center_size(center + vec2(0.0, 82.0), vec2(34.0, 34.0)), color(seat), turn, 1.0);
+    painter.text(center + vec2(0.0, 48.0) * k, egui::Align2::CENTER_CENTER, name, text_strong(14.0 * k), color(seat));
+    block(painter, Rect::from_center_size(center + vec2(0.0, 82.0) * k, vec2(34.0, 34.0) * k), color(seat), turn, 1.0);
     if turn {
-        painter.text(center + vec2(0.0, 112.0), egui::Align2::CENTER_CENTER, "to drop", text(12.0), kit::pal::muted());
+        painter.text(center + vec2(0.0, 112.0) * k, egui::Align2::CENTER_CENTER, "to drop", text(12.0 * k), kit::pal::muted());
     }
 }
 
@@ -146,6 +146,8 @@ impl Screen for Icefall {
         let (area, _) = ui.allocate_exact_size(vec2(width, TOP + cell * ROWS as f32 + 8.0), Sense::hover());
         let board = Rect::from_min_size(pos2(area.center().x - cell * COLS as f32 / 2.0, area.top() + TOP), vec2(cell * COLS as f32, cell * ROWS as f32));
         let painter = ui.painter_at(area);
+        // The two players grow with the blocks.
+        let k = (cell / 66.0).clamp(1.0, 1.6);
         let now = ui.input(|i| i.time);
         let at = |i: usize| Rect::from_min_size(pos2(board.left() + (i % COLS) as f32 * cell, board.bottom() - (i / COLS + 1) as f32 * cell), vec2(cell, cell));
 
@@ -196,7 +198,7 @@ impl Screen for Icefall {
 
         for (seat, x) in [(0u8, board.left() - SIDE / 2.0), (1, board.right() + SIDE / 2.0)] {
             if let Some(face) = table.seats.get(usize::from(seat)) {
-                player(&painter, face, seat, pos2(x, board.center().y - 40.0), !table.over && view.turn == usize::from(seat));
+                player(&painter, face, seat, pos2(x, board.center().y - 40.0 * k), !table.over && view.turn == usize::from(seat), k);
             }
         }
 
@@ -216,7 +218,7 @@ impl Screen for Icefall {
         }
         for (seat, x) in [(0usize, board.left() - SIDE / 2.0), (1, board.right() + SIDE / 2.0)] {
             let Some(face) = table.seats.get(seat).filter(|f| f.buddy) else { continue };
-            let mouth = pos2(x, board.center().y - 76.0);
+            let mouth = pos2(x, board.center().y - 76.0 * k);
             let turn = !table.over && view.turn == seat;
             let held = self.said[seat].filter(|s| now < s.1).map(|s| s.0);
             let yawn = (turn && temper(face) == Some(Temper::Sleepy) && blocks % 4 >= 2).then_some("*yaaawn*");

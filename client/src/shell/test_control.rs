@@ -47,11 +47,12 @@ const MOST_DAYS: u32 = 3_650;
 const MOST_FRIENDS: usize = 60;
 const MOST_THINGS: u32 = 1_000_000;
 
-const PAGES: [Page; 16] = [
+const PAGES: [Page; 17] = [
     Page::Home,
     Page::Activity,
     Page::CheckPc,
     Page::Space,
+    Page::Hours,
     Page::Settings,
     Page::Buddy,
     Page::SnowRun,
@@ -343,6 +344,18 @@ impl App {
                 let states = ["none", "planned", "doors", "playing", "off"];
                 let state = one_of(first, &states, str::to_owned, "state")?;
                 self.games.test_night(state, self.friends.others());
+                self.go(Page::GameNight);
+                self.test_state()
+            }
+            "board" => {
+                use banada_core::gamenight_result::NightGame as G;
+                self.need_buddy()?;
+                let games = ["walrus", "icefall", "under-the-ice", "whiteout", "cold-bluff", "snow-doodle"];
+                let name = one_of(first, &games, str::to_owned, "game")?;
+                let game = [G::Board, G::FourInARow, G::Fleet, G::Cards, G::Dice, G::Draw][games.iter().position(|g| *g == name).unwrap_or(0)];
+                if !self.games.test_board(game, &self.settings, self.friends.others()) {
+                    return Err(format!("Couldn't set up {name}."));
+                }
                 self.go(Page::GameNight);
                 self.test_state()
             }

@@ -345,6 +345,12 @@ pub fn link(ui: &mut Ui, label: &str, color: Color32, enabled: bool) -> bool {
 /// filled with its colour (`colors`) and dark text. Returns the side that
 /// was clicked this frame, if any (0 = left, 1 = right).
 pub fn segmented<const N: usize>(ui: &mut Ui, labels: [&str; N], chosen: usize, colors: [Color32; N], enabled: bool) -> Option<usize> {
+    segmented_as(ui, labels, labels, chosen, colors, enabled)
+}
+
+/// `segmented` that writes `labels` (short names, say) while each side keeps
+/// its `names` for screen readers and tests.
+pub fn segmented_as<const N: usize>(ui: &mut Ui, labels: [&str; N], names: [&str; N], chosen: usize, colors: [Color32; N], enabled: bool) -> Option<usize> {
     let enabled = enabled && ui.is_enabled();
     let font = mono_bold(12.0);
     let galleys = labels.map(|l| ui.painter().layout_job(spaced_job(&l.to_uppercase(), font.clone(), crate::pal::text(), 0.08)));
@@ -356,8 +362,8 @@ pub fn segmented<const N: usize>(ui: &mut Ui, labels: [&str; N], chosen: usize, 
     for (i, galley) in galleys.into_iter().enumerate() {
         let side = Rect::from_min_size(egui::pos2(x, rect.top()), vec2(widths[i], height));
         x += widths[i];
-        let response = ui.interact(side, ui.scope_id().with(("segmented", labels[i])), if enabled { Sense::click() } else { Sense::hover() });
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, i == chosen, labels[i]));
+        let response = ui.interact(side, ui.scope_id().with(("segmented", names[i])), if enabled { Sense::click() } else { Sense::hover() });
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, i == chosen, names[i]));
         let painter = ui.painter();
         let text_color = if i == chosen {
             let color = if enabled { colors[i] } else { crate::pal::muted() };

@@ -13,6 +13,7 @@ mod holdem;
 pub(in crate::shell) mod levels;
 mod market;
 mod stall;
+pub(in crate::shell) mod tabletop;
 mod pantry;
 mod pictures;
 mod pulse;
@@ -159,6 +160,11 @@ impl Games {
     #[cfg(feature = "ui-testing")]
     pub fn test_night(&mut self, state: &str, friends: &[Friend]) {
         self.room.test_night(state, friends);
+    }
+
+    #[cfg(feature = "ui-testing")]
+    pub fn test_board(&mut self, game: banada_core::gamenight_result::NightGame, settings: &SettingsStore, friends: &[Friend]) -> bool {
+        self.room.test_board(game, settings, friends)
     }
 
     /// The game room and Game Night, on every page. Returns what to pop up.
