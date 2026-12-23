@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use banada_ui::{self as kit, plural, space, text_strong};
+use banada_ui::{self as kit, fit, plural, space, text_strong};
 use eframe::egui::{self, RichText};
 
 use super::page_frame;
@@ -57,29 +57,11 @@ fn tally(year: &Year) -> (Vec<(&str, u32)>, [u32; 12]) {
     (games, months)
 }
 
-/// How much bigger than usual the page is drawn: it grows with the room it
-/// has, by whichever of the two sides is shorter of it, and never shrinks.
-fn scale(width: f32, height: f32) -> f32 {
-    (width / 1100.0).min(height / 700.0).clamp(1.0, 1.7)
-}
-
 /// The page's widest, at its usual size: further apart than this, a name and
 /// its time are hard to read across.
 const WIDEST: f32 = 1300.0;
 /// Narrower than this, months go under the games instead of beside them.
 const TWO_COLUMNS: f32 = 540.0;
-
-/// Text, boxes and gaps, all by the same amount.
-fn grow(ui: &mut egui::Ui, by: f32) {
-    let style = ui.style_mut();
-    for font in style.text_styles.values_mut() {
-        font.size *= by;
-    }
-    style.spacing.item_spacing *= by;
-    style.spacing.icon_width *= by;
-    style.spacing.icon_width_inner *= by;
-    style.spacing.interact_size *= by;
-}
 
 /// A name, its time, and a line as long as its share of the longest.
 fn row(ui: &mut egui::Ui, name: &str, minutes: u32, most: u32) {
@@ -101,66 +83,74 @@ pub fn show(ui: &mut egui::Ui, page: &mut HoursPage, settings: &mut SettingsStor
     // New minutes show without a touch.
     ui.ctx().request_repaint_after(READ_AGAIN);
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
-        let by = scale(ui.available_width(), ui.available_height());
+        let by = fit::flow_scale(ui.available_size());
         kit::page_scroll(ui, |ui| {
-            ui.set_max_width(ui.available_width().min(WIDEST * by));
-            grow(ui, by);
-            let subtitle = "How long you've played each game. It stays on this PC.";
-            kit::page_header(ui, "Game hours", Some(subtitle), |ui| {
-                // Right to left: the newest first here reads oldest first.
-                if page.years.len() > 1 {
-                    for &y in page.years.iter().rev() {
-                        if ui.selectable_label(y == shown, y.to_string()).clicked() {
-                            page.picked = Some(y);
-                        }
-                    }
-                }
-            });
-            let mut on = !settings.get().skip_game_hours;
-            let count = ui.checkbox(&mut on, "Count my game hours").on_hover_text(
-                "Steam and Epic games, Minecraft, and games Windows knows about while they fill the screen. Counted while \
-                 Banada is running, also by the clock.",
-            );
-            if count.changed() {
-                settings.update(|s| s.skip_game_hours = !on);
-            }
-            ui.add_space(space::M);
-            let (games, months) = page.year.as_ref().map(tally).unwrap_or_default();
-            if games.is_empty() {
-                let words = if on { "Nothing yet. Play something and it shows up here." } else { "Counting is off." };
-                ui.label(RichText::new(words).color(kit::pal::muted()));
-                return;
-            }
-            let all = months.iter().fold(0u32, |sum, m| sum.saturating_add(*m));
-            kit::card(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(format!("{} in {shown}", time(all))).font(text_strong(28.0 * by)).color(kit::accent()));
-                    ui.label(RichText::new(plural(games.len(), "game")).color(kit::pal::muted()));
-                });
-            });
-            ui.add_space(space::M);
-            kit::split_wide(ui, TWO_COLUMNS, 0.6, |ui, side| {
-                if side == kit::Side::Left {
-                    kit::section_label(ui, "BY GAME");
-                    ui.add_space(space::S);
-                    kit::card(ui, |ui| {
-                        let most = games.first().map_or(0, |g| g.1);
-                        for &(name, minutes) in &games {
-                            row(ui, name, minutes, most);
-                        }
-                    });
-                } else {
-                    kit::section_label(ui, "BY MONTH");
-                    ui.add_space(space::S);
-                    kit::card(ui, |ui| {
-                        let most = months.into_iter().max().unwrap_or(0);
-                        for (name, minutes) in MONTHS.iter().zip(months).filter(|(_, m)| *m > 0) {
-                            row(ui, name, minutes, most);
-                        }
-                    });
-                }
+            // A column of its own: the page's own width is already set.
+            ui.vertical(|ui| {
+                ui.set_max_width(ui.available_width().min(WIDEST * by));
+                fit::flow(ui, by);
+                column(ui, page, settings, shown, by);
             });
         });
+    });
+}
+
+/// The page's column: the header, the switch, and the two lists.
+fn column(ui: &mut egui::Ui, page: &mut HoursPage, settings: &mut SettingsStore, shown: u16, by: f32) {
+    let subtitle = "How long you've played each game. It stays on this PC.";
+    kit::page_header(ui, "Game hours", Some(subtitle), |ui| {
+        // Right to left: the newest first here reads oldest first.
+        if page.years.len() > 1 {
+            for &y in page.years.iter().rev() {
+                if ui.selectable_label(y == shown, y.to_string()).clicked() {
+                    page.picked = Some(y);
+                }
+            }
+        }
+    });
+    let mut on = !settings.get().skip_game_hours;
+    let count = ui.checkbox(&mut on, "Count my game hours").on_hover_text(
+        "Steam and Epic games, Minecraft, and games Windows knows about while they fill the screen. Counted while \
+         Banada is running, also by the clock.",
+    );
+    if count.changed() {
+        settings.update(|s| s.skip_game_hours = !on);
+    }
+    ui.add_space(space::M);
+    let (games, months) = page.year.as_ref().map(tally).unwrap_or_default();
+    if games.is_empty() {
+        let words = if on { "Nothing yet. Play something and it shows up here." } else { "Counting is off." };
+        ui.label(RichText::new(words).color(kit::pal::muted()));
+        return;
+    }
+    let all = months.iter().fold(0u32, |sum, m| sum.saturating_add(*m));
+    kit::card(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(format!("{} in {shown}", time(all))).font(text_strong(28.0 * by)).color(kit::accent()));
+            ui.label(RichText::new(plural(games.len(), "game")).color(kit::pal::muted()));
+        });
+    });
+    ui.add_space(space::M);
+    kit::split_wide(ui, TWO_COLUMNS, 0.6, |ui, side| {
+        if side == kit::Side::Left {
+            kit::section_label(ui, "BY GAME");
+            ui.add_space(space::S);
+            kit::card(ui, |ui| {
+                let most = games.first().map_or(0, |g| g.1);
+                for &(name, minutes) in &games {
+                    row(ui, name, minutes, most);
+                }
+            });
+        } else {
+            kit::section_label(ui, "BY MONTH");
+            ui.add_space(space::S);
+            kit::card(ui, |ui| {
+                let most = months.into_iter().max().unwrap_or(0);
+                for (name, minutes) in MONTHS.iter().zip(months).filter(|(_, m)| *m > 0) {
+                    row(ui, name, minutes, most);
+                }
+            });
+        }
     });
 }
 
@@ -170,11 +160,18 @@ mod tests {
     use crate::services::year::Event;
 
     #[test]
-    fn grows_with_the_window_and_never_shrinks() {
-        assert_eq!(scale(600.0, 600.0), 1.0);
-        // A wide, low window grows by its height.
-        assert_eq!(scale(3000.0, 700.0), 1.0);
-        assert_eq!(scale(3000.0, 1400.0), 1.7);
+    fn fits_every_window() {
+        let mut settings = SettingsStore::open(None).0;
+        let mut year = Year::default();
+        for (i, name) in ["Minecraft", "The Elder Scrolls V: Skyrim Special Edition - Anniversary Upgrade", "Balatro"].into_iter().cycle().take(24).enumerate() {
+            let day = format!("2027-{:02}-02", i % 12 + 1);
+            assert!(year.apply(&day, &Event::Game { name: format!("{name} {}", i / 3) }));
+        }
+        // Read "in an hour": the made-up year is not read over.
+        let now = year::year_of(&services::local_date()).unwrap_or(0);
+        let read = Some((Instant::now() + Duration::from_secs(3600), year::who(settings.get()), now));
+        let mut page = HoursPage { read, years: vec![now, now - 1, now - 2], year: Some(year), ..HoursPage::default() };
+        crate::shell::sizes::fits("Game hours", |ui| show(ui, &mut page, &mut settings));
     }
 
     #[test]

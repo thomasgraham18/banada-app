@@ -16,6 +16,8 @@ mod settings_page;
 mod sign_in;
 mod simple;
 mod snow_run;
+#[cfg(test)]
+pub(crate) mod sizes;
 pub mod tour;
 mod window_size;
 mod space_page;

@@ -24,7 +24,7 @@ pub(in crate::shell) use page::day_words;
 mod corner;
 mod ellie;
 mod potter;
-mod profile;
+pub(in crate::shell) mod profile;
 mod quiz;
 mod smalltalk;
 pub(in crate::shell) mod story;
@@ -375,7 +375,7 @@ pub fn aura_time(ui: &egui::Ui, d: &Dressed, moves: bool) -> Option<f64> {
 
 /// Enough treats this week: a bonus day.
 pub use growth::treated;
-pub use unlocks::{had_one_before, Opened, NOT_YET};
+pub use unlocks::{had_one_before, Opened};
 
 /// What friends may see of it. `None`: not met yet, or the player turned
 /// usage off.

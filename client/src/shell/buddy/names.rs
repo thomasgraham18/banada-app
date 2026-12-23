@@ -50,6 +50,18 @@ pub fn surprise(wheel: &mut Wheel) {
 }
 
 impl BuddyUi {
+    /// The name wheel is open.
+    #[allow(dead_code)] // the buddy page is next to use it
+    pub fn renaming(&self) -> bool {
+        self.rename.is_some()
+    }
+
+    /// Open the wheel, as "Change name" does.
+    #[allow(dead_code)] // the buddy page is next to use it
+    pub fn open_rename(&mut self, current: &str) {
+        self.rename = Some(wheel(current));
+    }
+
     /// "Change name", and once that is pressed the wheel. The name only
     /// changes when the player says so. `rows`: how high the wheel is.
     pub fn name_picker(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, rows: usize) {
