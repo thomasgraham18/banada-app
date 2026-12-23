@@ -41,7 +41,8 @@ pub fn offer(room: &GameRoom, save: &IglooSave, kind: &'static GameKind, options
     let (chips, stake) = room.buy_ins(save, kind);
     let slow = stake > 0 && kind.by_post(options);
     let (unit, free) = money::terms(save, stake);
-    let mut notes: Vec<String> = chips.iter().find_map(|c| c.why.clone()).into_iter().collect();
+    // Why the picked chip is off; the others say theirs under the pointer.
+    let mut notes: Vec<String> = chips.iter().filter(|c| c.stake == stake).find_map(|c| c.why.clone()).into_iter().collect();
     if slow {
         notes.push("A game over days is for fun only.".to_owned());
     }
