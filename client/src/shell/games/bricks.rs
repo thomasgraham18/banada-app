@@ -14,8 +14,10 @@ use banada_ui::{
 
 use super::*;
 
+mod island;
 mod view;
 
+use island::Spot;
 use view::Tab;
 use crate::{
     games::bricks::{self as rules, Aim, Away, Buys, Crew, Flurry, Gain, Globe, Landmark, Memory, Tool},
@@ -261,95 +263,43 @@ impl Bricks {
         }
     }
 
-    /// Landmarks at the back, the friends' street, and home at the front.
-    fn village(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], k: f32) {
-        let width = ui.available_width();
+    /// The island in `rect`, and what a click on it does.
+    fn village(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], rect: Rect) {
         let save = desk.igloo.get().bricks.clone();
         let next = rules::next(&save, friends);
-        let coming = |l: Landmark| next.filter(|(n, _)| *n == l).map(|(_, price)| price);
         let shells = desk.igloo.get().shells;
-        let can = next.is_some_and(|(_, price)| shells >= price);
-        let mut build = false;
-
-        // The skyline.
-        let places: Vec<(Landmark, Place)> = [
-            (Landmark::Hut, Place::FishingHut),
-            (Landmark::Depot, Place::Depot),
-            (Landmark::Cocoa, Place::Cocoa),
-            (Landmark::Rink, Place::Rink),
-            (Landmark::Lighthouse, Place::Lighthouse),
-            (Landmark::HotSpring, Place::HotSpring),
-            (Landmark::Tower, Place::Tower),
-        ]
-        .into_iter()
-        .filter(|(l, _)| save.has(*l) || coming(*l).is_some())
-        .collect();
-        if !places.is_empty() {
-            let (rect, _) = ui.allocate_exact_size(vec2(width, 112.0 * k), Sense::hover());
-            let ground = rect.bottom() - 18.0 * k;
-            ui.painter().hline(rect.x_range(), ground, Stroke::new(1.0, kit::look().line));
-            let each = width / 7.0;
-            for (i, (landmark, place)) in places.iter().enumerate() {
-                let x = rect.left() + each * (i as f32 + 0.5);
-                let tall = brick_art::place_height(*place) * k;
-                let height = tall * ((each - 6.0) / (tall * place.shape())).min(0.9);
-                let price = coming(*landmark);
-                let alpha = if price.is_some() { 0.4 } else { 1.0 };
-                brick_art::paint_place(ui.painter(), pos2(x, ground), height, *place, alpha);
-                let slot = Rect::from_min_max(pos2(x - each / 2.0, rect.top()), pos2(x + each / 2.0, rect.bottom()));
-                if let Some(price) = price {
-                    label(ui.painter(), pos2(x, rect.bottom() - 8.0), &fits(price), kit::pal::amber(), each * 1.4, k);
-                    build |= build_spot(ui, slot, *landmark, price, can);
-                } else {
-                    ui.interact(slot, ui.scope_id().with(landmark.label()), Sense::hover()).on_hover_text(landmark.label());
-                }
-            }
-            ui.add_space(space::S);
+        let visiting: Vec<String> = rules::visitors(desk.igloo.get(), friends).iter().map(|f| f.key.clone()).collect();
+        let time = ui.input(|i| i.time);
+        let moving = desk.moves && kit::smooth::watched(ui.ctx());
+        let hunter = self.hunter_clip(ui, moving);
+        let isle = island::Isle { save: &save, friends, visiting: &visiting, next, time: moving.then_some(time), hunter };
+        let spots = island::paint(ui.painter(), rect, &isle);
+        if moving {
+            kit::smooth::next(ui.ctx());
         }
 
-        // The friends' street: one igloo each.
-        let slots = save.guests.len() + usize::from(coming(Landmark::Guests).is_some());
-        if slots > 0 {
-            const PER_ROW: usize = 5;
-            let rows = slots.div_ceil(PER_ROW);
-            let each = width / PER_ROW as f32;
-            let (rect, _) = ui.allocate_exact_size(vec2(width, rows as f32 * 78.0 * k), Sense::hover());
-            let time = ui.input(|i| i.time);
-            let visiting: Vec<String> = rules::visitors(desk.igloo.get(), friends).iter().map(|f| f.key.clone()).collect();
-            for i in 0..slots {
-                let cell = Rect::from_min_size(rect.min + vec2((i % PER_ROW) as f32 * each, (i / PER_ROW) as f32 * 78.0 * k), vec2(each, 78.0 * k));
-                let ground = cell.bottom() - 18.0 * k;
-                let x = cell.center().x;
-                ui.painter().hline(cell.x_range(), ground, Stroke::new(1.0, kit::look().line));
-                let Some(guest) = save.guests.get(i) else {
-                    let price = coming(Landmark::Guests).unwrap_or(Shells::ZERO);
-                    brick_art::paint_hut(ui.painter(), pos2(x, ground), 70.0 * k, None, 0.4);
-                    label(ui.painter(), pos2(x, cell.bottom() - 8.0), &fits(price), kit::pal::amber(), each, k);
-                    build |= build_spot(ui, cell, Landmark::Guests, price, can);
-                    continue;
-                };
-                let friend = friends.iter().find(|f| f.key == guest.key);
-                let here = visiting.contains(&guest.key);
-                let name = match (guest.name.as_str(), friend) {
-                    ("", Some(f)) => f.card.name.clone(),
-                    ("", None) => "A friend".to_owned(),
-                    (name, _) => name.to_owned(),
-                };
-                let hut_x = if here { x - 14.0 * k } else { x };
-                brick_art::paint_hut(ui.painter(), pos2(hut_x, ground), 66.0 * k, here.then_some(kit::pal::amber()), if here { 1.0 } else { 0.6 });
-                if let Some(friend) = friend {
-                    let dressed = Dressed::from_card(&friend.card);
-                    let size = 40.0 * k * (0.5 + 0.5 * dressed.relative_size().min(1.0));
-                    let foot = pos2(hut_x + k * if here { 40.0 } else { 26.0 }, ground + if here { 0.0 } else { 1.0 });
-                    let full = size / dressed.relative_size();
-                    let pose = Pose { alpha: if here { 1.0 } else { 0.35 }, ..Pose::default() };
-                    let aura = buddy::alive(ui, &dressed, desk.moves && here);
-                    art::paint_stage(ui.painter(), &dressed, buddy::standing(&dressed, foot, size), full, pose, aura);
+        let mut build = false;
+        for (slot, spot) in spots {
+            match spot {
+                Spot::Built(landmark) => {
+                    ui.interact(slot, ui.scope_id().with(("spot", landmark.label())), Sense::hover()).on_hover_text(landmark.label());
                 }
-                let words = if here { format!("{name} · here") } else { name };
-                label(ui.painter(), pos2(x, cell.bottom() - 8.0), &words, if here { kit::pal::mint() } else { kit::pal::muted() }, each - 4.0, k);
-                if let (true, Some(friend)) = (here, friend) {
-                    let spot = ui.interact(cell.shrink(2.0), ui.scope_id().with(("guest", i)), Sense::click());
+                Spot::Next(landmark, price) => build |= build_spot(ui, slot, landmark, price, shells >= price),
+                Spot::Hunter => {
+                    let response = ui.interact(slot, ui.scope_id().with("foreman"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Hunter"));
+                    if response.on_hover_text("Hunter, the foreman").clicked() {
+                        self.nod(ui);
+                    }
+                }
+                Spot::Guest(i) => {
+                    let Some(guest) = save.guests.get(i) else { continue };
+                    let Some(friend) = friends.iter().find(|f| f.key == guest.key && visiting.contains(&f.key)) else {
+                        let name = friends.iter().find(|f| f.key == guest.key).map_or(guest.name.as_str(), |f| f.card.name.as_str());
+                        ui.interact(slot, ui.scope_id().with(("guest", i)), Sense::hover()).on_hover_text(format!("{name}'s igloo"));
+                        continue;
+                    };
+                    let spot = ui.interact(slot, ui.scope_id().with(("guest", i)), Sense::click());
                     let waved = desk.igloo.get().today.waved;
                     let pal = &friend.card.name;
                     let hint = if waved {
@@ -368,53 +318,13 @@ impl Bricks {
                     }
                 }
             }
-            ui.add_space(space::S);
         }
 
-        // Home.
-        let (rect, _) = ui.allocate_exact_size(vec2(width, 112.0 * k), Sense::hover());
-        let ground = rect.bottom() - 18.0 * k;
-        kit::paint::neon_line(ui.painter(), vec![pos2(rect.left(), ground + 1.5), pos2(rect.right(), ground + 1.5)], 3.0, kit::pal::violet());
-        let home = pos2(rect.left() + 82.0 * k, ground);
-        let home_slot = Rect::from_min_max(rect.min, pos2(rect.left() + 164.0 * k, rect.bottom()));
-        if save.has(Landmark::Igloo) {
-            brick_art::paint_hut(ui.painter(), home, 160.0 * k, Some(kit::pal::amber()), 1.0);
-            label(ui.painter(), pos2(home.x, rect.bottom() - 7.0), "Your igloo", kit::accent(), 160.0 * k, k);
-        } else {
-            brick_art::paint_hut(ui.painter(), home, 160.0 * k, None, 0.4);
-            let price = coming(Landmark::Igloo).unwrap_or_else(|| rules::price(&save, Landmark::Igloo));
-            label(ui.painter(), pos2(home.x, rect.bottom() - 7.0), &format!("Your igloo · {}", fits(price)), kit::pal::amber(), 180.0 * k, k);
-            if coming(Landmark::Igloo).is_some() {
-                build |= build_spot(ui, home_slot, Landmark::Igloo, price, can);
-            }
-        }
-        // The lantern path, in this Winter's colour.
-        let lamp = lamp(save.night());
-        let lanterns = coming(Landmark::Lanterns);
-        if save.has(Landmark::Lanterns) || lanterns.is_some() {
-            let alpha = if lanterns.is_some() { 0.4 } else { 1.0 };
-            for (i, tall) in [48.0, 38.0, 48.0].into_iter().enumerate() {
-                brick_art::paint_lantern(ui.painter(), pos2(rect.left() + k * (182.0 + 18.0 * i as f32), ground), tall * k, lamp, alpha);
-            }
-            if let Some(price) = lanterns {
-                label(ui.painter(), pos2(rect.left() + 200.0 * k, rect.bottom() - 7.0), &fits(price), kit::pal::amber(), 80.0 * k, k);
-                let slot = Rect::from_min_max(pos2(rect.left() + 170.0 * k, rect.top()), pos2(rect.left() + 232.0 * k, rect.bottom()));
-                build |= build_spot(ui, slot, Landmark::Lanterns, price, can);
-            }
-        }
-        brick_art::paint_stack(ui.painter(), pos2(rect.right() - 46.0 * k, ground), 50.0 * k);
-
-        self.foreman(ui, pos2(rect.right() - 126.0 * k, ground), desk.moves, k);
-
-        // The buddy's words, in the sky over home.
-        let time = ui.input(|i| i.time);
+        // The buddy's words, in the sky over the island.
         match (&self.says, self.said_at) {
             (Some(says), Some(at)) if time - at < SPOKEN => {
-                let tag = Rect::from_min_max(pos2(rect.left() + 244.0 * k, rect.top()), pos2((rect.left() + 500.0 * k).min(rect.right() - 176.0 * k), ground - 24.0 * k));
-                // Where the row is too tight for words, they wait.
-                if tag.width() > 100.0 {
-                    buddy::speech_tag(ui, tag, pos2(tag.left() + 14.0, ground - 8.0), says, None, false);
-                }
+                let tag = Rect::from_center_size(pos2(rect.center().x, rect.top() + 26.0), vec2(rect.width().min(320.0), 52.0));
+                buddy::speech_tag(ui, tag, pos2(tag.left() + 14.0, tag.bottom()), says, None, false);
             }
             _ => self.says = None,
         }
@@ -424,18 +334,27 @@ impl Bricks {
         }
     }
 
+    /// What Hunter is doing: sitting, or the slow blink after a click.
+    fn hunter_clip(&self, ui: &egui::Ui, moving: bool) -> (&'static str, f64) {
+        const BLINK: f64 = 2.5;
+        match self.nodded.map(|at| at.elapsed().as_secs_f64()).filter(|t| *t < BLINK) {
+            Some(t) if moving => ("blink", t),
+            _ => ("sit", if moving { ui.input(|i| i.time) } else { 0.0 }),
+        }
+    }
+
+    fn nod(&mut self, ui: &egui::Ui) {
+        self.nodded = Some(Instant::now());
+        ui.ctx().request_repaint();
+    }
+
     /// Hunter, the foreman: sits on the half-built wall and watches the work.
     /// He says nothing; a click gets the slow blink.
     fn foreman(&mut self, ui: &mut egui::Ui, foot: Pos2, moves: bool, k: f32) {
-        const BLINK: f64 = 2.5;
         let (wall, scale) = (30.0 * k, 2.6 * k);
         brick_art::paint_half_wall(ui.painter(), foot, wall);
         let moving = moves && kit::smooth::watched(ui.ctx());
-        let since = self.nodded.map(|at| at.elapsed().as_secs_f64()).filter(|t| *t < BLINK);
-        let (clip, t) = match since {
-            Some(t) if moving => ("blink", t),
-            _ => ("sit", if moving { ui.input(|i| i.time) } else { 0.0 }),
-        };
+        let (clip, t) = self.hunter_clip(ui, moving);
         let seat = foot - vec2(0.0, brick_art::wall_seat(wall));
         igloo_art::paint_foreman(ui.painter(), clip, t, moving, seat, scale);
         if moving {
@@ -445,8 +364,7 @@ impl Bricks {
         let response = ui.interact(hit, ui.scope_id().with("foreman"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Hunter"));
         if response.on_hover_text("Hunter, the foreman").clicked() {
-            self.nodded = Some(Instant::now());
-            ui.ctx().request_repaint();
+            self.nod(ui);
         }
     }
 
@@ -837,18 +755,6 @@ fn lamp(night: u32) -> Color32 {
     [kit::pal::amber(), kit::pal::mint(), kit::pal::violet(), kit::pal::coral_glow()][(night.max(1) as usize - 1) % 4]
 }
 
-/// How tall the village is at its usual size: the landmarks' row, the
-/// friends' street and home.
-fn scene_height(save: &rules::BrickSave, friends: &[Friend]) -> f32 {
-    let next = rules::next(save, friends).map(|(l, _)| l);
-    let is = |l: Landmark| save.has(l) || next == Some(l);
-    let places = [Landmark::Hut, Landmark::Depot, Landmark::Cocoa, Landmark::Rink, Landmark::Lighthouse, Landmark::HotSpring, Landmark::Tower];
-    let skyline = if places.into_iter().any(is) { 112.0 + space::S } else { 0.0 };
-    let slots = save.guests.len() + usize::from(next == Some(Landmark::Guests));
-    let street = if slots > 0 { slots.div_ceil(5) as f32 * 78.0 + space::S } else { 0.0 };
-    skyline + street + 112.0
-}
-
 fn crew_name(crew: Crew, many: bool) -> &'static str {
     let (one, more) = match crew {
         Crew::Snowman => ("snowman", "snowmen"),
@@ -995,6 +901,13 @@ impl Bricks {
                 (b.pages, b.read_ms, s.shells) = (4, u64::MAX / 2, Shells::from(20_000_000_000u64));
                 b.crew = [120, 60, 30, 10, 2, 0];
             }
+            if has("full") {
+                b.night = 3;
+                b.built = Landmark::ALL.into_iter().filter(|l| *l != Landmark::Guests).collect();
+                (b.paid, b.guests_paid) = (b.built.clone(), 10);
+                let names = ["Sam", "Alex", "Jo", "Kim", "Waffle", "Christopher", "Max", "Riley", "Noor", "Bo"];
+                b.guests = names.iter().enumerate().map(|(i, name)| Guest { key: guests.get(i).map_or_else(|| (*name).to_owned(), |g| g.0.into()), name: (*name).into() }).collect();
+            }
             if has("ledger-full") {
                 b.pages = rules::PAGES;
             }
@@ -1084,51 +997,25 @@ mod tests {
     /// no words lie over other words.
     #[test]
     fn the_page_fits_every_window() {
-        let ctx = egui::Context::default();
-        kit::setup(&ctx);
         let mut settings = super::super::tests::settings();
         let mut notes = Notifications::default();
-        let mut igloo = Igloo::open(None, "test");
-        for words in [vec!["bricks"], vec!["ledger"], vec!["thaw", "billion"]] {
-            // The body beside the sidebar, from the smallest window to 3440x1440.
-            for size in [(720.0, 626.0), (774.0, 540.0), (860.0, 900.0), (1000.0, 760.0), (1024.0, 1300.0), (1280.0, 686.0), (1340.0, 1000.0), (1460.0, 1260.0), (1660.0, 1040.0), (2200.0, 900.0), (3200.0, 1400.0)] {
-                let mut page = Bricks::default();
-                page.preview(&words, &mut igloo, 12);
-                page.showing = Showing::Village;
-                page.poll(&mut igloo, &[], false, &mut notes);
-                for tab in [Tab::Crew, Tab::Build, Tab::Walrus, Tab::Tools] {
-                    page.tab = tab;
-                    let size = vec2(size.0, size.1);
-                    let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
-                    let mut shapes = Vec::new();
-                    // Twice: the second knows what the first measured.
-                    for _ in 0..2 {
-                        let mut out = ctx.run_ui(input.clone(), |ui| {
-                            let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: false, village: &mut Default::default() };
-                            page.show(ui, &mut desk, &[]);
-                        });
-                        out.textures_delta.clear();
-                        shapes = out.shapes;
-                    }
-                    let mut said: Vec<(Rect, String)> = Vec::new();
-                    for clipped in &shapes {
-                        let egui::Shape::Text(t) = &clipped.shape else { continue };
-                        let rect = t.visual_bounding_rect();
-                        let words = t.galley.text().to_owned();
-                        // The rolling counter clips its digits one by one.
-                        if !clipped.clip_rect.intersects(rect) || words.len() == 1 && words.chars().all(|c| c.is_ascii_digit()) {
-                            continue;
-                        }
-                        assert!(rect.min.x >= -1.0 && rect.max.x <= size.x + 1.0, "{size:?} {tab:?}: \"{words}\" is cut off at {rect:?}");
-                        // Room for the letters' own leading.
-                        let ink = rect.shrink2(vec2(1.0, rect.height() * 0.15));
-                        if let Some((_, other)) = said.iter().find(|(r, o)| *o != words && r.intersect(ink).is_positive()) {
-                            panic!("{size:?} {tab:?}: \"{words}\" lies over \"{other}\"");
-                        }
-                        said.push((ink, words));
-                    }
-                    assert!(said.len() > 15, "{size:?}: the page drew");
-                }
+        // A young village, a book of the Walrus's pages with big numbers, and
+        // every landmark's and friend's place taken.
+        // A narrow window shows one list at a time: the full village goes
+        // through all four, the others show the crew.
+        let tabs: &[Tab] = &[Tab::Crew, Tab::Build, Tab::Walrus, Tab::Tools];
+        for (words, tabs) in [(vec!["bricks"], &tabs[..1]), (vec!["ledger"], &tabs[..1]), (vec!["bricks", "full"], tabs)] {
+            let mut igloo = Igloo::open(None, "test");
+            let mut page = Bricks::default();
+            page.preview(&words, &mut igloo, 12);
+            page.showing = Showing::Village;
+            page.poll(&mut igloo, &[], false, &mut notes);
+            for &tab in tabs {
+                page.tab = tab;
+                crate::shell::sizes::fits("Brick by Brick", |ui| {
+                    let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: false, village: &mut Default::default() };
+                    page.show(ui, &mut desk, &[]);
+                });
             }
         }
     }

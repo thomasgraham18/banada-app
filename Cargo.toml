@@ -26,6 +26,24 @@ opt-level = 2
 [profile.dev.package.banada-ui]
 opt-level = 2
 
+# Letters: the all-sizes test (`shell/sizes.rs`) draws every page at every size.
+[profile.dev.package.egui]
+opt-level = 2
+[profile.dev.package.epaint]
+opt-level = 2
+[profile.dev.package.harfrust]
+opt-level = 2
+[profile.dev.package.read-fonts]
+opt-level = 2
+[profile.dev.package.skrifa]
+opt-level = 2
+[profile.dev.package.vello_cpu]
+opt-level = 2
+[profile.dev.package.vello_common]
+opt-level = 2
+[profile.dev.package.fearless_simd]
+opt-level = 2
+
 # Shells arithmetic and card shuffles: the economy suite does millions.
 [profile.dev.package.banada-core]
 opt-level = 2

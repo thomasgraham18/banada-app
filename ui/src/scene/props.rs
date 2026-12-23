@@ -129,7 +129,7 @@ impl<'a> Stage<'a> {
     }
 
     /// The faint blue plan of a thing not there yet.
-    pub(super) fn ghost(&mut self, what: Sticker, at: Place, alpha: f32) {
+    pub fn ghost(&mut self, what: Sticker, at: Place, alpha: f32) {
         let rect = self.layout.rect(at, what.size());
         self.add(at.moved(0.0, 1.0), move |painter| sticker::paint_ghost(painter, rect, what, alpha));
     }

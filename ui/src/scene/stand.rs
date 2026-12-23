@@ -90,6 +90,10 @@ fn silhouette(ctx: &Context, d: &Dressed) -> Option<(TextureHandle, f32, f32)> {
     if let Some(found) = ctx.data(|data| data.get_temp::<(TextureHandle, f32, f32)>(id)) {
         return Some(found);
     }
+    // Drawn outside `sprite`, so it has to ask for itself.
+    if crate::sprite::blank(ctx) {
+        return None;
+    }
     const SIDE: u32 = 128;
     let (mut rgba, square) = buddy3d::picture(d, SIDE, false, None)?;
     for p in rgba.as_chunks_mut::<4>().0 {

@@ -531,11 +531,9 @@ impl Bricks {
         let tap = s.len(330.0).max(150.0);
         match height {
             Some(height) => {
-                let tall = scene_height(&save, friends);
-                let fit_width = ui.available_width() / 460.0;
-                let k = ((height - tap - head.height()) / tall).min(fit_width).clamp(0.55, 2.4);
-                ui.add_space(((height - tap - head.height() - tall * k) * 0.4).max(0.0));
-                self.village(ui, desk, friends, k);
+                let room = (height - tap - head.height()).max(160.0);
+                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), room), Sense::hover());
+                self.village(ui, desk, friends, rect);
                 ui.add_space(space::M);
             }
             // One column: the village is a strip, so the button stays in sight.

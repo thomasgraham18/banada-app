@@ -15,6 +15,7 @@ Semantic Versioning.
   Banada is running. It stays on your PC, and a box on the page switches it off.
 
 ### Changed
+- **Brick by Brick's village is an island:** every building stands on its own spot with its name and what it gives, the next one is staked out, your friends' igloos are round the square and Hunter has a work site of his own.
 - **Brick by Brick, redrawn:** bigger lists and buttons that grow with the window. Every row says what you get, what it costs and when you can have it, and Hunter points out what pays back fastest.
 - **Buildings pay at once:** each one adds 10% to everything your village earns from the moment it stands, and keeps it through a Thaw. The one-off shell gift for building is gone.
 - **Tools you can feel:** each pair of mittens makes taps half as strong again, and each ice pick makes the Flurry 20 seconds longer. Their prices now follow your village.
