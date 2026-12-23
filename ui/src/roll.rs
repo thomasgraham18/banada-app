@@ -49,8 +49,10 @@ const BIG: f64 = 1.4;
 const WAY: f32 = 0.62;
 /// A turning digit is drawn in this many bands, fainter towards the edges.
 const BANDS: usize = 12;
-/// The fastest a wheel turns, in digits a second: slow enough to see it roll.
-const FASTEST: f32 = 16.0;
+/// The fastest a wheel turns, in digits a second: a calm roll, however much
+/// comes in. After spending it turns back faster, to what there is.
+const FASTEST: f32 = 10.0;
+const BACK: f32 = 24.0;
 
 /// Where one total is on its way.
 #[derive(Clone, Default)]
@@ -105,8 +107,9 @@ impl Counter {
         } else if self.step > 0.0 && change > self.step * 8.0 {
             BIG
         } else {
-            // As long as the last step took to come, so it never stops between.
-            (now - self.started).clamp(0.3, 1.2)
+            // A little longer than the last step took to come: the next one is
+            // there before this one is over, so it never stops between.
+            ((now - self.started) * 1.1).clamp(0.3, 1.2)
         };
         if change > 0.0 && self.takes < BIG {
             self.step = change;
@@ -134,7 +137,7 @@ impl Counter {
                 continue;
             };
             let left = if up { want - *wheel } else { *wheel - want }.rem_euclid(10.0);
-            let by = FASTEST * dt;
+            let by = if up { FASTEST } else { BACK } * dt;
             if left <= by || left > 9.9 {
                 *wheel = want;
             } else {
@@ -296,6 +299,26 @@ mod tests {
     }
 
     #[test]
+    fn income_every_second_is_one_long_roll() {
+        let (mut c, mut purse) = (Counter::at(5_000u32.into(), 0.0), 5_000u32);
+        let (mut due, mut last) = (1.0, Shells::from(5_000u32));
+        for frame in 1..=1_200 {
+            let now = f64::from(frame) / 60.0;
+            // The village's second is up to two frames late.
+            if now >= due {
+                purse += 300;
+                c.aim(purse.into(), now);
+                due = now + 1.0 + f64::from(frame % 3) / 60.0;
+            }
+            let shown = c.shown(now).0;
+            assert!(shown <= Shells::from(purse));
+            // From the third second on it moves in every frame.
+            assert!(now < 2.1 || shown > last, "it stands still at {now}");
+            last = shown;
+        }
+    }
+
+    #[test]
     fn spending_is_over_quickly_and_ends_exact() {
         let mut c = Counter::at(500_000_000u32.into(), 0.0);
         c.aim(200_000_000u32.into(), 1.0);
@@ -308,7 +331,7 @@ mod tests {
         let mut c = Counter::at(0u32.into(), 0.0);
         c.turn("1,299", 0.0, true, 0.016);
         // The last shell half in: all three wheels leave together.
-        assert!(!c.turn("1,299", 0.7, true, 0.05));
+        assert!(!c.turn("1,299", 0.7, true, 0.1));
         assert_eq!(c.wheels, [9.5, 9.5, 2.5, 1.0]);
         for _ in 0..600 {
             c.turn("1,300", 0.0, true, 0.016);
