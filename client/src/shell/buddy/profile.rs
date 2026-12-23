@@ -295,7 +295,7 @@ fn parts(ui: &mut egui::Ui, place: &Place, you: Option<&You>, tags: &[&str], ope
         rank(ui, standing, place.card.buddy.species);
     }
     right_now(ui, place, you);
-    numbers(ui, place);
+    numbers(ui, place, you.is_some());
     if let Some(words) = place.standing.as_ref().and_then(village_words) {
         section(ui, "Brick by Brick");
         muted(ui, &words);
@@ -430,8 +430,17 @@ fn village_words(s: &Standing) -> Option<String> {
     Some(parts.join(" \u{b7} "))
 }
 
-fn numbers(ui: &mut egui::Ui, place: &Place) {
-    let list = number_list(place.standing.as_ref(), earned(&place.card.feats).len());
+/// `own`: the player's own card, where their shells are written out in full.
+fn numbers(ui: &mut egui::Ui, place: &Place, own: bool) {
+    let mut list = number_list(place.standing.as_ref(), earned(&place.card.feats).len());
+    if let Some(s) = place.standing.as_ref().filter(|s| own && s.purse > Shells::ZERO) {
+        list.retain(|(_, label)| *label != "Shells");
+        ui.add_space(space::M);
+        let digits = kit::roll::digits(s.purse);
+        ui.add(egui::Label::new(RichText::new(digits).font(kit::mono_bold(18.0)).color(kit::pal::warm_white())).wrap());
+        let under = s.purse.name().map_or_else(|| "Shells".to_owned(), |_| format!("{} shells", s.purse.words()));
+        ui.label(RichText::new(under).font(kit::text(12.0)).color(kit::pal::muted()));
+    }
     if list.is_empty() {
         return;
     }
