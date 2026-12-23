@@ -34,7 +34,7 @@ const LEAST_LABEL: f32 = 10.0;
 /// centred. Big: 900 units high and as wide as the page allows (1480 at
 /// least). Small: 700 by 624.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(super) struct Stage {
+pub(in crate::shell) struct Stage {
     /// Where the sheet lies, in points.
     pub frame: Rect,
     pub small: bool,
@@ -121,7 +121,7 @@ impl Stage {
 
 /// How something is written. Sizes are given in units.
 #[derive(Clone, Debug)]
-pub(super) struct Type {
+pub(in crate::shell) struct Type {
     pub font: FontId,
     /// Extra between letters, as a share of the size.
     pub spacing: f32,
@@ -229,7 +229,7 @@ fn put(painter: &Painter, at: Pos2, galley: Arc<Galley>, style: &Type, color: Co
 }
 
 /// One line at `at`, in no more than `room` points. Returns where it went.
-pub(super) fn words(painter: &Painter, at: Pos2, align: Align2, room: f32, words: &str, style: &Type, color: Color32) -> Rect {
+pub(in crate::shell) fn words(painter: &Painter, at: Pos2, align: Align2, room: f32, words: &str, style: &Type, color: Color32) -> Rect {
     let galley = line_galley(painter, room, words, style, color);
     // Letter spacing also follows the last letter: not part of the word.
     let extra = galley.job.sections.first().map_or(0.0, |s| s.format.extra_letter_spacing);
@@ -241,7 +241,7 @@ pub(super) fn words(painter: &Painter, at: Pos2, align: Align2, room: f32, words
 /// A sentence on up to `rows` lines `room` wide. `align` says which of its
 /// corners, edges or middle `at` is.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn paragraph(painter: &Painter, at: Pos2, align: Align2, room: f32, rows: usize, words: &str, style: &Type, color: Color32) -> Rect {
+pub(in crate::shell) fn paragraph(painter: &Painter, at: Pos2, align: Align2, room: f32, rows: usize, words: &str, style: &Type, color: Color32) -> Rect {
     let galley = lines_galley(painter, room, rows, words, style, color, align.x());
     let size = galley.size();
     let rect = align.anchor_size(at, size);
@@ -256,7 +256,7 @@ pub(super) fn paragraph(painter: &Painter, at: Pos2, align: Align2, room: f32, r
 
 /// A small picture in front of words.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Mark {
+pub(in crate::shell) enum Mark {
     /// A table's own chips (`chip_token`).
     Token,
     Shell,
@@ -264,7 +264,7 @@ pub(super) enum Mark {
 
 /// `words` with a picture in front of it, placed as one.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn marked(painter: &Painter, at: Pos2, align: Align2, room: f32, mark: Mark, words: &str, style: &Type, color: Color32) -> Rect {
+pub(in crate::shell) fn marked(painter: &Painter, at: Pos2, align: Align2, room: f32, mark: Mark, words: &str, style: &Type, color: Color32) -> Rect {
     let side = style.font.size;
     let gap = side * 0.3;
     let galley = line_galley(painter, (room - side - gap).max(0.0), words, style, color);
@@ -280,7 +280,7 @@ pub(super) fn marked(painter: &Painter, at: Pos2, align: Align2, room: f32, mark
 }
 
 /// Name painted words for screen readers and tests.
-pub(super) fn named(ui: &egui::Ui, rect: Rect, words: &str) {
+pub(in crate::shell) fn named(ui: &egui::Ui, rect: Rect, words: &str) {
     let id = ui.scope_id().with(("said", rect.min.x as i32, rect.min.y as i32));
     ui.interact(rect, id, Sense::hover()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
 }
@@ -288,7 +288,7 @@ pub(super) fn named(ui: &egui::Ui, rect: Rect, words: &str) {
 // --------------------------------------------------------------- Buttons ---
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub(super) enum State {
+pub(in crate::shell) enum State {
     /// An outline in its colour.
     #[default]
     Outline,
@@ -300,7 +300,7 @@ pub(super) enum State {
 
 /// A button's look.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Action<'a> {
+pub(in crate::shell) struct Action<'a> {
     /// Its name, for screen readers and tests, and on its face (in capitals)
     /// unless `shows` says otherwise.
     pub name: &'a str,
@@ -366,7 +366,7 @@ fn dashed_box(painter: &Painter, rect: Rect, round: f32, width: f32, color: Colo
 }
 
 /// Draw a button in `rect` (points). True: pressed. `moves`: things may move.
-pub(super) fn action_button(ui: &mut egui::Ui, stage: &Stage, rect: Rect, action: &Action, moves: bool) -> bool {
+pub(in crate::shell) fn action_button(ui: &mut egui::Ui, stage: &Stage, rect: Rect, action: &Action, moves: bool) -> bool {
     let cant = action.state == State::Cant;
     let enabled = !cant && ui.is_enabled();
     let id = ui.scope_id().with(("action", action.name));
@@ -443,7 +443,7 @@ pub(super) fn action_button(ui: &mut egui::Ui, stage: &Stage, rect: Rect, action
 
 /// What was pressed in the top row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Top {
+pub(in crate::shell) enum Top {
     /// The table should go: `Some(Nav::Go(Page::GameNight))`. The game room
     /// has already been told to show its list.
     AllGames,
@@ -453,7 +453,7 @@ pub(super) enum Top {
     Right,
 }
 
-pub(super) struct TopRow<'a> {
+pub(in crate::shell) struct TopRow<'a> {
     /// The script title.
     pub title: &'a str,
     /// The switch: each mode's name and its short name. Two, three, or none
@@ -552,7 +552,7 @@ fn switch_width(ui: &egui::Ui, names: &[&str]) -> f32 {
 
 /// "All games", the title, the switch, the right-hand button and the purse.
 /// Returns what was pressed.
-pub(super) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool) -> Option<Top> {
+pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool) -> Option<Top> {
     let mut pressed = None;
     let shells = kit::roll::roll(ui.ctx(), egui::Id::unique("purse shells"), row.save.shown());
     let margin = stage.len(stage.pick(40.0, 16.0));
@@ -626,7 +626,7 @@ pub(super) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: boo
 
 /// Where Mr. Walrus stands, his line and his bubble, all in units.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(super) struct Ledge {
+pub(in crate::shell) struct Ledge {
     /// The middle of where he stands; the line runs at this height.
     pub foot: Pos2,
     pub height: f32,
@@ -660,7 +660,7 @@ impl Ledge {
 const WALRUS_WIDTH: f32 = 1.2;
 
 /// Mr. Walrus on his violet line, saying `says`.
-pub(super) fn ledge(ui: &egui::Ui, stage: &Stage, ledge: &Ledge, face: Walrus, says: Option<&str>, moves: bool) {
+pub(in crate::shell) fn ledge(ui: &egui::Ui, stage: &Stage, ledge: &Ledge, face: Walrus, says: Option<&str>, moves: bool) {
     let painter = ui.painter();
     let foot = stage.at(ledge.foot.x, ledge.foot.y);
     igloo_art::paint_walrus(painter, foot, stage.len(ledge.height * WALRUS_WIDTH), face, super::at_the_table(ui, moves));
@@ -682,7 +682,7 @@ pub(super) fn ledge(ui: &egui::Ui, stage: &Stage, ledge: &Ledge, face: Walrus, s
 
 /// The line across the table at `y` units that is also the clock: `part`
 /// (0 to 1) of it is lit, with `label` in a box on it.
-pub(super) fn turn_bar(ui: &egui::Ui, stage: &Stage, y: f32, label: &str, part: f32, color: Color32) {
+pub(in crate::shell) fn turn_bar(ui: &egui::Ui, stage: &Stage, y: f32, label: &str, part: f32, color: Color32) {
     let painter = ui.painter();
     let (left, span) = (stage.cx() - stage.span() / 2.0, stage.span());
     let width = stage.len(stage.pick(4.0, 3.0)).max(2.0);
@@ -704,7 +704,7 @@ pub(super) fn turn_bar(ui: &egui::Ui, stage: &Stage, y: f32, label: &str, part: 
 
 /// A label over an amount.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Number<'a> {
+pub(in crate::shell) struct Number<'a> {
     pub label: &'a str,
     pub amount: &'a str,
     pub label_color: Color32,
@@ -716,7 +716,7 @@ pub(super) struct Number<'a> {
 
 /// `at` is the top of the number, at its left, middle or right (`align`);
 /// `room` in points. Returns what it covers.
-pub(super) fn number(ui: &egui::Ui, stage: &Stage, at: Pos2, align: Align, room: f32, n: &Number) -> Rect {
+pub(in crate::shell) fn number(ui: &egui::Ui, stage: &Stage, at: Pos2, align: Align, room: f32, n: &Number) -> Rect {
     let painter = ui.painter();
     let anchor = Align2([align, Align::Min]);
     let label = words(painter, at, anchor, room, n.label, &Type::label(stage, stage.pick(16.0, 12.0)), n.label_color);
@@ -733,7 +733,7 @@ pub(super) fn number(ui: &egui::Ui, stage: &Stage, at: Pos2, align: Align, room:
 /// it every digit (`digits`) or, where those don't fit, `name` (the number's
 /// words), and the chips laid on it.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Ring<'a> {
+pub(in crate::shell) struct Ring<'a> {
     pub label: &'a str,
     pub amount: &'a str,
     pub digits: &'a str,
@@ -743,7 +743,7 @@ pub(super) struct Ring<'a> {
     pub color: Color32,
 }
 
-pub(super) fn bet_ring(ui: &egui::Ui, stage: &Stage, rect: Rect, ring: &Ring) {
+pub(in crate::shell) fn bet_ring(ui: &egui::Ui, stage: &Stage, rect: Rect, ring: &Ring) {
     let painter = ui.painter();
     let d = rect.width().min(rect.height());
     let c = rect.center();
@@ -775,7 +775,7 @@ pub(super) fn bet_ring(ui: &egui::Ui, stage: &Stage, rect: Rect, ring: &Ring) {
 }
 
 /// The outlined plate that says how it ended. `shown`: 0 to 1, as it comes up.
-pub(super) fn result_plate(ui: &egui::Ui, stage: &Stage, rect: Rect, label: &str, color: Color32, shown: f32) {
+pub(in crate::shell) fn result_plate(ui: &egui::Ui, stage: &Stage, rect: Rect, label: &str, color: Color32, shown: f32) {
     if shown <= 0.0 {
         return;
     }
@@ -801,7 +801,7 @@ fn arc(c: Pos2, r: f32, from: f32, part: f32) -> Vec<Pos2> {
 }
 
 /// A chip, `d` points across, with its worth on it.
-pub(super) fn chip(painter: &Painter, c: Pos2, d: f32, color: Color32, value: &str, dim: bool) {
+pub(in crate::shell) fn chip(painter: &Painter, c: Pos2, d: f32, color: Color32, value: &str, dim: bool) {
     let color = if dim { color.gamma_multiply(0.4) } else { color };
     painter.circle_filled(c, d * 0.47, kit::look().ground);
     kit::paint::neon_circle(painter, c, d * 0.47, (d * 0.035).max(1.2), color);
@@ -817,7 +817,7 @@ pub(super) fn chip(painter: &Painter, c: Pos2, d: f32, color: Color32, value: &s
 /// A chip that can be clicked. `name`: its accessible name and hover text
 /// ("Add 60M shells to the bet"). True: pressed.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn chip_choice(ui: &mut egui::Ui, c: Pos2, d: f32, color: Color32, value: &str, name: &str, enabled: bool, moves: bool) -> bool {
+pub(in crate::shell) fn chip_choice(ui: &mut egui::Ui, c: Pos2, d: f32, color: Color32, value: &str, name: &str, enabled: bool, moves: bool) -> bool {
     let enabled = enabled && ui.is_enabled();
     let id = ui.scope_id().with(("chip", name));
     let response = ui.interact(Rect::from_center_size(c, Vec2::splat(d)), id, if enabled { Sense::click() } else { Sense::hover() });
@@ -836,7 +836,7 @@ pub(super) fn chip_choice(ui: &mut egui::Ui, c: Pos2, d: f32, color: Color32, va
 }
 
 /// A table's own chips as a sign (never the shell), `d` points across.
-pub(super) fn chip_token(painter: &Painter, c: Pos2, d: f32, color: Color32) {
+pub(in crate::shell) fn chip_token(painter: &Painter, c: Pos2, d: f32, color: Color32) {
     let k = d / 24.0;
     painter.circle_stroke(c, 10.5 * k, Stroke::new(1.8 * k, color));
     for i in 0..6 {
@@ -845,10 +845,10 @@ pub(super) fn chip_token(painter: &Painter, c: Pos2, d: f32, color: Color32) {
 }
 
 /// A card's height for each point of its width.
-pub(super) const CARD_TALL: f32 = 1.4;
+pub(in crate::shell) const CARD_TALL: f32 = 1.4;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub(super) enum Shade {
+pub(in crate::shell) enum Shade {
     #[default]
     Plain,
     /// Part of the winning hand.
@@ -858,7 +858,7 @@ pub(super) enum Shade {
 
 /// A card `rect.width()` wide: its rank and suit (snowflake 0, fish 1, moon
 /// 2, star 3), or its back (`None`; `aurora`: the bought one).
-pub(super) fn card(painter: &Painter, rect: Rect, face: Option<(&str, u8)>, shade: Shade, aurora: bool) {
+pub(in crate::shell) fn card(painter: &Painter, rect: Rect, face: Option<(&str, u8)>, shade: Shade, aurora: bool) {
     let Some((rank, suit)) = face else {
         igloo_art::paint_card_back(painter, rect, aurora, Default::default());
         return;
@@ -886,7 +886,7 @@ pub(super) fn card(painter: &Painter, rect: Rect, face: Option<(&str, u8)>, shad
 }
 
 /// The place of a card still to come: dashed, with what it will be.
-pub(super) fn card_place(painter: &Painter, stage: &Stage, rect: Rect, label: &str) {
+pub(in crate::shell) fn card_place(painter: &Painter, stage: &Stage, rect: Rect, label: &str) {
     dashed_box(painter, rect, rect.width() * 0.11, 1.5, kit::look().line);
     paragraph(painter, rect.center(), Align2::CENTER_CENTER, rect.width() - 8.0, 3, label, &Type::body(stage, 16.0), kit::pal::muted());
 }
@@ -901,7 +901,7 @@ fn ladder_x(total: u32, left: f32, width: f32) -> f32 {
 
 /// Your total against 17 and 21 at `y` units, centred. A soft total is given
 /// as the higher number.
-pub(super) fn ladder(ui: &egui::Ui, stage: &Stage, y: f32, total: u32) {
+pub(in crate::shell) fn ladder(ui: &egui::Ui, stage: &Stage, y: f32, total: u32) {
     let painter = ui.painter();
     let width = stage.pick((stage.w * 0.56).min(1000.0), 480.0);
     let left = stage.cx() - width / 2.0;
