@@ -1,9 +1,15 @@
 //! The page frame by frame, without a window.
 
+use banada_core::holdem::{Card, Legal, Move, Spot, Street, TableView};
+
 use super::*;
 use crate::{games::holdem::ME, services::friends::Friends};
 
 struct Rig {
+    /// Sent with the next frame.
+    events: Vec<egui::Event>,
+    /// The window.
+    size: Vec2,
     ctx: egui::Context,
     page: Holdem,
     igloo: Igloo,
@@ -11,6 +17,7 @@ struct Rig {
     notes: Notifications,
     friends: Friends,
     time: f64,
+    last: Vec<egui::epaint::ClippedShape>,
 }
 
 impl Rig {
@@ -23,22 +30,59 @@ impl Rig {
         kit::setup(&ctx);
         let (mut settings, mut friends, mut page) = (super::super::tests::settings(), Friends::default(), Holdem::default());
         page.preview(state, &mut igloo, &mut settings, &mut friends);
-        Rig { ctx, page, igloo, settings, notes: Notifications::default(), friends, time: 5.0 }
+        Rig { ctx, page, igloo, settings, notes: Notifications::default(), friends, time: 5.0, events: Vec::new(), size: vec2(1100.0, 900.0), last: Vec::new() }
     }
 
     /// One frame; what it says.
     fn frame(&mut self) -> String {
         self.time += 0.1;
-        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1100.0, 900.0))), time: Some(self.time), ..Default::default() };
+        self.shapes();
+        let mut said = String::new();
+        self.last.iter().for_each(|s| read(&s.shape, &mut said));
+        said
+    }
+
+    /// One frame; what it painted.
+    fn shapes(&mut self) {
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)), time: Some(self.time), events: std::mem::take(&mut self.events), ..Default::default() };
         let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true, village: &mut Default::default() };
         let (page, friends) = (&mut self.page, self.friends.others());
         let mut out = self.ctx.run_ui(input, |ui| {
             page.show(ui, &mut desk, friends);
         });
         out.textures_delta.clear();
-        let mut said = String::new();
-        out.shapes.iter().for_each(|s| read(&s.shape, &mut said));
-        said
+        self.last = out.shapes;
+    }
+
+    /// Every line of words on screen, with where it lies (not the copies that
+    /// make words glow).
+    fn lines(&self) -> Vec<(String, Rect)> {
+        fn walk(shape: &egui::Shape, all: &mut Vec<(String, Rect)>) {
+            match shape {
+                egui::Shape::Text(t) if t.override_text_color.is_none() && !t.galley.text().is_empty() => {
+                    // The ink, so that a line's own spacing counts for nothing.
+                    all.push((t.galley.text().to_owned(), t.galley.mesh_bounds.translate(t.pos.to_vec2())));
+                }
+                egui::Shape::Vec(more) => more.iter().for_each(|s| walk(s, all)),
+                _ => {}
+            }
+        }
+        let mut all = Vec::new();
+        self.last.iter().for_each(|s| walk(&s.shape, &mut all));
+        all
+    }
+
+    /// Press what says `words`.
+    fn click(&mut self, words: &str) {
+        let at = self.lines().into_iter().find(|(w, _)| w.eq_ignore_ascii_case(words)).unwrap_or_else(|| panic!("nothing says {words}")).1.center();
+        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        self.events = vec![egui::Event::PointerMoved(at)];
+        self.frame();
+        self.events = vec![button(true)];
+        self.frame();
+        self.events = vec![button(false)];
+        self.frame();
+        self.frames(8);
     }
 
     fn frames(&mut self, n: usize) -> String {
@@ -148,4 +192,146 @@ fn a_whole_game_plays_to_its_result_and_pays_once() {
     let shells = save.shells;
     rig.frames(20);
     assert_eq!(rig.igloo.get().shells, shells);
+}
+
+#[test]
+fn leave_game_asks_first_and_costs_what_it_says() {
+    let mut rig = Rig::new("turn");
+    rig.frames(30);
+    let over = |rig: &Rig| rig.igloo.get().poker.solo.as_ref().is_some_and(|s| s.over());
+    rig.click("Leave game");
+    let said = rig.frames(2);
+    assert!(!over(&rig), "the first press only asks");
+    assert!(said.contains("Leave this game? It counts as finishing last.") && said.contains("counts as finishing last"), "{said}");
+    rig.click("Keep playing");
+    assert!(!over(&rig) && rig.frames(2).contains("FOLD"));
+    rig.click("Leave game");
+    // The second "Leave game" is the one that leaves.
+    rig.click("Leave game");
+    assert!(over(&rig));
+}
+
+#[test]
+fn the_others_sit_in_playing_order_from_the_one_after_you() {
+    let taken = |seats: &[usize]| std::array::from_fn(|i| seats.contains(&i));
+    for (me, seats, want) in [
+        (0, &[0, 3][..], &[3][..]),
+        (3, &[0, 3], &[0]),
+        (0, &[0, 2, 4], &[2, 4]),
+        (2, &[0, 2, 4, 5], &[4, 5, 0]),
+        // A gap where somebody never sat.
+        (4, &[0, 1, 3, 4, 5], &[5, 0, 1, 3]),
+        (0, &[0, 1, 2, 3, 4, 5], &[1, 2, 3, 4, 5]),
+        (5, &[0, 1, 2, 3, 4, 5], &[0, 1, 2, 3, 4]),
+    ] {
+        assert_eq!(words::seat_order(Some(me), taken(seats)), want, "{me} of {seats:?}");
+    }
+    assert_eq!(words::seat_order(None, taken(&[1, 4, 5])), [1, 4, 5]);
+}
+
+/// A flop with a bet of 60: seat 0 to act, seat 1 has bet, seat 2 called.
+fn a_view() -> TableView {
+    let spot = |stack, bet, last| Spot { stack, bet, last, ..Spot::default() };
+    let mut seats = vec![
+        spot(980, 0, None),
+        spot(920, 60, Some(Move::Raise { to: 60 })),
+        spot(920, 60, Some(Move::Call)),
+        spot(950, 0, Some(Move::Check)),
+        spot(940, 0, Some(Move::Fold)),
+        spot(1000, 0, None),
+    ];
+    seats[4].folded = true;
+    TableView { hand: 7, step: 3, street: Street::Flop, button: 5, blinds: (20, 40), level: 1, board: vec![], pots: vec![360], bet: 60, turn: Some(0), seats, end: None }
+}
+
+#[test]
+fn every_move_is_said_in_words_with_its_amount() {
+    let mut view = a_view();
+    let said = |view: &TableView, seat| words::doing(view, seat, Some(0), Some(60)).0;
+    assert_eq!([1, 2, 3, 4, 5].map(|i| said(&view, i)), ["bet 60", "called 60", "checked", "folded", "plays after you"]);
+    view.seats[1] = Spot { stack: 860, bet: 120, last: Some(Move::Raise { to: 120 }), ..Spot::default() };
+    assert_eq!(said(&view, 1), "raised to 120");
+    // Before the flop the blinds are the bet, so a raise is a raise.
+    view.street = Street::Preflop;
+    assert_eq!(words::doing(&view, 1, Some(0), Some(120)).0, "raised to 120");
+    view.seats[5] = Spot { stack: 960, bet: 40, ..Spot::default() };
+    assert_eq!(said(&view, 5), "blind 40");
+    view.seats[2].all_in = true;
+    assert_eq!(said(&view, 2), "all in");
+    view.turn = Some(3);
+    assert_eq!(said(&view, 3), "thinking...");
+    view.seats[5] = Spot { stack: 1000, ..Spot::default() };
+    // Seat 3 is on turn, so 5 comes before the player in seat 0.
+    assert_eq!(said(&view, 5), "plays before you");
+    view.turn = Some(5);
+    view.seats[3] = Spot { stack: 1000, ..Spot::default() };
+    assert_eq!(said(&view, 3), "plays after you");
+    view.seats[5] = Spot { out: true, ..Spot::default() };
+    assert_eq!(said(&view, 5), "out");
+}
+
+#[test]
+fn the_buttons_say_what_they_cost() {
+    let lines = |legal: Legal, stack, to| words::moves(&legal, stack, to).map(|b| (b.face, b.line, b.can));
+    let all = |f: &str, l: &str, c: bool| (f.to_owned(), l.to_owned(), c);
+    assert_eq!(
+        lines(Legal { check: false, call: Some(60), raise: Some((120, 980)) }, 980, 120),
+        [all("Fold", "quit this hand", true), all("Call 60", "stay in, 920 left", true), all("Raise to 120", "make them pay more", true)]
+    );
+    assert_eq!(
+        lines(Legal { check: true, call: None, raise: Some((40, 1200)) }, 1200, 1200),
+        [all("Fold", "checking is free", true), all("Check", "stay in for free", true), all("All in", "put in all your 1,200", true)]
+    );
+    assert_eq!(
+        lines(Legal { check: false, call: Some(500), raise: None }, 500, 0),
+        [all("Fold", "quit this hand", true), all("Call 500", "all your chips, all in", true), all("Raise", "calling takes all you have", false)]
+    );
+    // The accessible names are the old ones.
+    let names = words::moves(&Legal { check: false, call: Some(60), raise: Some((120, 980)) }, 980, 120).map(|b| b.name);
+    assert_eq!(names, ["Fold", "Call 60", "Raise 120"]);
+}
+
+#[test]
+fn hands_are_named_for_what_they_are() {
+    for (words_, said) in [("Pair of nines", "a pair of nines"), ("Two pair, kings and nines", "kings and nines"), ("Three of a kind, twos", "three twos"), ("Straight, nine high", "a straight, nine high"), ("Straight flush, nine high, fish", "a straight flush, nine high, fish"), ("Flush, moons", "a flush in moons"), ("High card, ace", "ace high")] {
+        assert_eq!(words::phrase(words_), said);
+    }
+    assert_eq!(words::category("Straight flush, nine high, fish"), Some(0));
+    assert_eq!(words::category("Straight, nine high"), Some(4));
+    // Nines on the table are everyone's; with one of them in hand they aren't.
+    let card = |rank: u8, suit: u8| Card(suit * 13 + rank - 1);
+    let board = [card(9, 0), card(9, 1), card(4, 2)];
+    assert!(words::on_the_table("Pair of nines", &[card(13, 0), card(12, 0)], &board));
+    assert!(!words::on_the_table("Three of a kind, nines", &[card(9, 2), card(12, 0)], &board));
+    assert!(!words::on_the_table("Pair of nines", &[card(9, 2), card(12, 0)], &[]));
+    // A higher flush than the table's is the player's own.
+    let fish = [card(2, 1), card(4, 1), card(6, 1), card(8, 1), card(10, 1)];
+    assert!(!words::on_the_table("Flush, fish", &[card(1, 1), card(3, 0)], &fish));
+    assert!(words::on_the_table("Flush, fish", &[card(3, 0), card(5, 0)], &fish));
+}
+
+/// The smallest window's page, a full table and names as long as they get:
+/// every line of words is on it and none lies over another.
+#[test]
+fn it_all_fits_the_smallest_window_with_long_names() {
+    let mut rig = Rig::new("turn");
+    // What the shell leaves a page of a 960 by 660 window.
+    rig.size = vec2(700.0, 624.0);
+    rig.igloo.update(|s| {
+        s.shells = 48_200_000_000u64.into();
+        for pal in s.poker.solo.iter_mut().flat_map(|solo| solo.seats.iter_mut()).flatten() {
+            pal.name = "Bartholomew Featherstonehaugh".to_owned();
+        }
+    });
+    rig.frames(30);
+    let lines = rig.lines();
+    let screen = Rect::from_min_size(Pos2::ZERO, rig.size);
+    assert!(lines.len() > 30, "{lines:?}");
+    for (i, (words, at)) in lines.iter().enumerate() {
+        assert!(screen.expand(0.5).contains_rect(*at), "off the page: {words} {at:?}");
+        for (other, there) in &lines[i + 1..] {
+            let both = at.intersect(*there);
+            assert!(!both.is_positive() || both.width() < 1.0 || both.height() < 1.0, "{words} {at:?} and {other} {there:?}");
+        }
+    }
 }

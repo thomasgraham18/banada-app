@@ -4,16 +4,24 @@
 
 use std::time::Duration;
 
+use eframe::egui::UiBuilder;
+
 use banada_core::holdem::{
     advice, decide, mine, table, Game, Gesture, Mine, Move, Rng, Shown, Style, TableView, Emote, REGULARS, SEATS,
 };
 
 use super::{
-    super::{cards::REST, *},
-    controls::Controls,
-    felt::{self, Felt, Scene, Seat},
-    guide,
+    super::{
+        cards::REST,
+        tabletop::{self as tt, Action},
+        *,
+    },
+    below,
+    controls::{self, Controls},
+    felt::{Felt, Scene, Seat},
+    guide, guide_over,
     lines::{self, Event},
+    words,
 };
 use crate::games::{
     blackjack::fresh_seed,
@@ -23,8 +31,6 @@ use crate::games::{
 
 /// The seats the buddies take, by how many there are (3 to 5).
 const CHAIRS: [&[usize]; 3] = [&[2, 3, 5], &[1, 2, 3, 4], &[1, 2, 3, 4, 5]];
-/// What stands under the table: the moves, the slider and the page's margin.
-const UNDER: f32 = 130.0;
 
 /// The game in memory, and what of the save it was made from.
 struct Live {
@@ -274,48 +280,61 @@ impl SoloTable {
         now != self.drawn || !self.live.as_ref().zip(solo).is_some_and(|(l, s)| l.is_of(s))
     }
 
-    /// The buttons at the end of the switch's row.
-    pub fn tools(&mut self, ui: &mut egui::Ui, desk: &mut Desk) {
+    /// A game is on the table: it can be left.
+    pub fn playing(&self, desk: &Desk) -> bool {
         let save = desk.igloo.get();
-        if !save.poker.explained {
-            return;
-        }
-        let playing = save.poker.solo.as_ref().is_some_and(|s| !s.over());
-        if playing && kit::small_button(ui, "Give up", !self.leaving) {
-            (self.leaving, self.hands) = (true, false);
-            ui.ctx().request_repaint();
-        }
-        if kit::small_button(ui, if self.hands { "Back to the table" } else { "Hands, best to worst" }, true) {
-            self.hands = !self.hands;
-            ui.ctx().request_repaint();
-        }
+        save.poker.explained && save.poker.solo.as_ref().is_some_and(|s| !s.over())
     }
 
+    /// "Leave game" was pressed: are you sure?
+    pub fn leaving(&self) -> bool {
+        self.leaving
+    }
+
+    pub fn ask_to_leave(&mut self) {
+        (self.leaving, self.hands) = (true, false);
+    }
+
+    /// `ui` is the whole page, under which the top row is drawn already.
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], time: f64) {
-        if !desk.igloo.get().poker.explained {
-            if guide::explain(ui, &desk.dressed(), &desk.name()) {
-                desk.igloo.update(|s| s.poker.explained = true);
-                ui.ctx().request_repaint();
+        let stage = tt::Stage::new(ui.max_rect());
+        let save = desk.igloo.get();
+        let at_table = save.poker.explained && save.poker.solo.as_ref().is_some_and(|s| !s.over() || self.ending);
+        if at_table {
+            self.table(ui, &stage, desk, time);
+            return;
+        }
+        below(ui, &stage, |ui| {
+            if !desk.igloo.get().poker.explained {
+                if guide::explain(ui, &desk.dressed(), &desk.name()) {
+                    desk.igloo.update(|s| s.poker.explained = true);
+                    ui.ctx().request_repaint();
+                }
+                return;
             }
-            return;
-        }
-        if self.hands {
-            guide::hands(ui);
-            return;
-        }
-        match &desk.igloo.get().poker.solo {
-            None => self.setup(ui, desk, friends, time),
-            Some(s) if s.over() && self.choosing => self.setup(ui, desk, friends, time),
-            Some(s) if s.over() && !self.ending => self.result(ui, desk, time),
-            Some(_) => self.table(ui, desk, time),
-        }
+            kit::centred_row(ui, "holdem-hands", |ui| {
+                if kit::small_button(ui, if self.hands { "Back to the table" } else { "Hands, best to worst" }, true) {
+                    self.hands = !self.hands;
+                    ui.ctx().request_repaint();
+                }
+            });
+            ui.add_space(space::S);
+            if self.hands {
+                guide::hands(ui);
+                return;
+            }
+            match &desk.igloo.get().poker.solo {
+                Some(s) if s.over() && !self.choosing => self.result(ui, desk, time),
+                _ => self.setup(ui, desk, friends, time),
+            }
+        });
     }
 
     fn start(&mut self, desk: &mut Desk, others: Vec<Pal>, time: f64) {
         let solo = Solo::start(self.seed, seated(myself(desk.settings.get()), others));
         desk.igloo.update(|s| s.poker.solo = Some(solo));
         self.seed = fresh_seed();
-        (self.live, self.drawn, self.ending, self.choosing, self.leaving) = (None, None, false, false, false);
+        (self.live, self.drawn, self.ending, self.choosing, self.leaving, self.hands) = (None, None, false, false, false, false);
         self.since = time;
     }
 
@@ -456,13 +475,12 @@ impl SoloTable {
         }
     }
 
-    fn table(&mut self, ui: &mut egui::Ui, desk: &mut Desk, time: f64) {
+    fn table(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk, time: f64) {
         // The cards are laid and the others move before anything is drawn.
-        if !self.leaving {
+        // Nobody moves while the player is asking themselves something.
+        if !self.leaving && !self.hands {
             self.pace(ui, desk, time);
         }
-        let under = UNDER;
-        let rect = felt::place(ui, under);
         let Some((view, own)) = self.drawn.clone() else {
             ui.ctx().request_repaint_after(Duration::from_millis(10));
             return;
@@ -477,6 +495,7 @@ impl SoloTable {
         });
         let name = |i: usize| if i == ME { "you".to_owned() } else { solo.pal(i).map_or_else(String::new, |p| p.name.clone()) };
         let alone = view.end.is_some() && view.seats.iter().filter(|s| !s.out && !s.folded).count() == 1 && view.end.as_ref().is_some_and(|e| e.won.get(ME).is_some_and(|&n| n > 0));
+        let call = own.legal.and_then(|l| l.call);
         let walrus = match () {
             _ if self.leaving => "Leave this game? It counts as finishing last.".to_owned(),
             _ if self.busy && view.board.is_empty() => "Mind the cold ones.".to_owned(),
@@ -486,50 +505,82 @@ impl SoloTable {
             _ if view.end.is_some() => "Chips to the winner.".to_owned(),
             _ if view.turn == Some(ME) && own.cards.len() == 2 && view.hand == 1 && view.board.is_empty() => "Your turn. Fold, call or raise.".to_owned(),
             _ => match view.turn {
-                Some(ME) => "Your turn. No hurry.".to_owned(),
+                Some(ME) => call.map_or_else(|| "Your turn. No hurry.".to_owned(), |n| format!("{} to stay in. No hurry.", thousands(n))),
                 Some(i) => format!("{} is thinking.", name(i)),
                 None => "Here comes the next one.".to_owned(),
             },
         };
+        let runout = view.end.is_none() && view.turn.is_none();
+        let bar = match view.turn {
+            _ if self.leaving => ("Leaving the table?".to_owned(), kit::pal::coral()),
+            _ if self.busy => ("Dealing".to_owned(), kit::pal::violet()),
+            Some(ME) => ("Your turn".to_owned(), kit::pal::cyan()),
+            Some(i) => (format!("{}'s turn", name(i)), kit::pal::violet()),
+            None if runout && self.live.as_ref().and_then(|l| l.game.hand()).is_some_and(|h| h.no_more_betting()) => ("No more betting".to_owned(), kit::pal::amber()),
+            None => ("The next card".to_owned(), kit::pal::violet()),
+        };
         let save = desk.igloo.get();
-        let scene = Scene { view: &view, mine: Some(&own), seats: &seats, walrus: &walrus, aurora: save.uses(Item::CardBacks), moves: desk.moves, time };
-        self.felt.draw(ui, rect, &scene);
-        ui.add_space(space::S);
+        let scene = Scene { view: &view, mine: Some(&own), seats: &seats, walrus: &walrus, aurora: save.uses(Item::CardBacks), moves: desk.moves, time, bar: (bar.0, 1.0, bar.1), trouble: None, aside: true };
+        let pressed = self.felt.draw(ui, stage, &scene);
+        if pressed.hands {
+            self.hands = true;
+            ui.ctx().request_repaint();
+        }
         if self.leaving {
-            self.leave(ui, desk);
+            self.leave(ui, stage, desk);
         } else if view.end.is_some() && !self.busy {
-            self.after_hand(ui, desk, &view, &solo, time);
+            self.after_hand(ui, stage, desk, &view, &solo, time);
+        } else if view.turn == Some(ME) && own.legal.is_some() {
+            self.moves(ui, stage, desk, &view, &own, &solo, time);
         } else {
-            self.moves(ui, desk, &view, &own, &solo, time);
+            let spot = view.seats.get(ME);
+            let line = match () {
+                _ if self.busy => String::new(),
+                _ if spot.is_some_and(|s| s.folded) => "You folded. Watch the rest of the hand.".to_owned(),
+                _ if spot.is_some_and(|s| s.all_in) => "You're all in. Here they come.".to_owned(),
+                _ => view.turn.map_or_else(String::new, |i| format!("Waiting for {}.", name(i))),
+            };
+            controls::line(ui, stage, stage.pick(50.0, 40.0), &line, kit::pal::text());
+        }
+        if self.hands && guide_over(ui, stage) {
+            self.hands = false;
+            ui.ctx().request_repaint();
         }
     }
 
-    fn leave(&mut self, ui: &mut egui::Ui, desk: &mut Desk) {
-        kit::centred_row(ui, "holdem-leave", |ui| {
-            ui.spacing_mut().item_spacing.x = space::M;
-            if kit::primary_button(ui, "Keep playing", true) {
-                self.leaving = false;
-                ui.ctx().request_repaint();
-            }
-            if kit::secondary_button(ui, "Give up", true) {
-                desk.igloo.update(rules::give_up);
-                self.leaving = false;
-                ui.ctx().request_repaint();
-            }
-        });
+    fn leave(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk) {
+        if controls::call_to_action(ui, stage, "Keep playing", "stay at the table", true, desk.moves) {
+            self.leaving = false;
+            ui.ctx().request_repaint();
+        }
+        let (x, y, w) = controls::area(stage);
+        let rect = if stage.small { [x + 40.0, y + 124.0, w - 80.0, 58.0] } else { [x, y + 16.0, (w - 460.0).min(300.0), 96.0] };
+        let action = Action::new("Leave game", "counts as finishing last", kit::pal::coral());
+        // Its own scope: the top row's "Leave game" was pressed a moment ago,
+        // and one id for both would answer to that press too.
+        let mut scope = ui.new_child(UiBuilder::new().id_salt("leave-confirm").max_rect(ui.max_rect()));
+        if controls::press(&mut scope, stage, rect, action, (24.0, 15.0), (18.0, 13.0), desk.moves) {
+            desk.igloo.update(rules::give_up);
+            self.leaving = false;
+            ui.ctx().request_repaint();
+        }
     }
 
-    /// The moves, with the line under them.
-    fn moves(&mut self, ui: &mut egui::Ui, desk: &mut Desk, view: &TableView, own: &Mine, solo: &Solo, time: f64) {
+    /// The moves, and asking the buddy.
+    #[allow(clippy::too_many_arguments)]
+    fn moves(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk, view: &TableView, own: &Mine, solo: &Solo, time: f64) {
         let rested = time - self.since >= REST;
         if !rested {
             ui.ctx().request_repaint_after(Duration::from_millis(50));
         }
         let ready = own.legal.is_some() && !self.busy && rested && !solo.over();
+        let chosen = self.controls.moves(ui, stage, view, own, ready, desk.moves);
+        let x = stage.cx() + stage.span() / 2.0;
+        let rect = if stage.small { [526.0, 304.0, 148.0, 40.0] } else { [x - 290.0, 646.0, 280.0, 38.0] };
         let mut ask = false;
-        let chosen = self.controls.moves(ui, view, own, ready, |ui| {
-            ui.add_space(space::M);
-            ask = kit::small_button(ui, "What would you do?", ready && !solo.asked);
+        ui.add_enabled_ui(ready && !solo.asked, |ui| {
+            let action = Action::new("What would you do?", "", kit::pal::cyan());
+            ask = controls::press(ui, stage, rect, action, (15.0, 13.0), (11.0, 12.0), desk.moves);
         });
         if ask {
             let me = myself(desk.settings.get());
@@ -570,7 +621,7 @@ impl SoloTable {
         self.since = time - REST / 2.0;
     }
 
-    fn after_hand(&mut self, ui: &mut egui::Ui, desk: &mut Desk, view: &TableView, solo: &Solo, time: f64) {
+    fn after_hand(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk, view: &TableView, solo: &Solo, time: f64) {
         let rested = time - self.since >= REST;
         if !rested {
             ui.ctx().request_repaint_after(Duration::from_millis(50));
@@ -579,19 +630,16 @@ impl SoloTable {
         let mine = view.end.as_ref().is_some_and(|e| e.won.get(ME).is_some_and(|&n| n > 0));
         let alone = mine && view.seats.iter().filter(|s| !s.out && !s.folded).count() == 1;
         let mut show = 0;
-        let mut next = false;
-        kit::centred_row(ui, "holdem-next", |ui| {
-            ui.spacing_mut().item_spacing.x = space::S;
-            if alone && !solo.over() {
-                for (label, bits) in [("Show left", Shown::FIRST), ("Show right", Shown::SECOND), ("Show both", Shown::FIRST | Shown::SECOND)] {
-                    if kit::secondary_button(ui, label, solo.show & bits != bits) {
-                        show = bits;
-                    }
-                }
-                ui.add_space(space::M);
+        if alone && !solo.over() {
+            show = controls::shows(ui, stage, solo.show, true, desk.moves).unwrap_or(0);
+        } else {
+            let name = |i: usize| solo.pal(i).map_or_else(String::new, |p| p.name.clone());
+            if let Some(end) = words::ending(view, Some(ME), &name) {
+                controls::beside(ui, stage, &end.sentence);
             }
-            next = kit::primary_button(ui, if solo.over() { "See the result" } else { "Next hand" }, rested);
-        });
+        }
+        let (label, under) = if solo.over() { ("See the result", "the game is over".to_owned()) } else { ("Next hand", words::next_blinds(view)) };
+        let next = controls::call_to_action(ui, stage, label, &under, rested, desk.moves);
         if show != 0 {
             desk.igloo.update(|s| {
                 if let Some(solo) = &mut s.poker.solo {
