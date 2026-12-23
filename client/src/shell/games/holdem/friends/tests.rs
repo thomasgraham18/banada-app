@@ -150,7 +150,7 @@ fn without_a_folder_to_save_in_nothing_is_paid() {
 #[test]
 fn a_finished_game_is_paid_once_and_told() {
     let mut rig = Rig::new("over", "paid");
-    rig.settle();
+    rig.until(|r| r.table.service.answer().is_some_and(|a| a.owed.is_empty()));
     // 1140, plus the 130 the pot owes; 50 were already held.
     assert_eq!((rig.igloo.get().shells, rig.igloo.get().poker.hold), (1270u32.into(), None));
     assert!(rig.table.service.answer().is_some_and(|a| a.owed.is_empty()), "the site was told");
@@ -166,7 +166,7 @@ fn a_finished_game_is_paid_once_and_told() {
 #[test]
 fn a_hand_that_ended_is_counted_once() {
     let mut rig = Rig::new("showdown", "counted");
-    rig.settle();
+    rig.until(|r| r.igloo.get().stats.holdem.friends.hands > 0);
     rig.settle();
     assert_eq!(rig.igloo.get().stats.holdem.friends.hands, 1);
 }

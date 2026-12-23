@@ -74,7 +74,7 @@ pub(in crate::shell::games) fn my_total(ui: &egui::Ui, stage: &Stage, total: &st
 /// Where your buddy stands (from the middle, its foot) and how high it is:
 /// the same in every state of the table.
 pub(in crate::shell::games) fn buddy_place(stage: &Stage) -> (f32, f32, f32) {
-    stage.pick((-404.0, 618.0, 136.0), (-274.0, 414.0, 96.0))
+    stage.pick((-404.0, 613.0, 136.0), (-274.0, 415.0, 96.0))
 }
 
 /// The bet of the hand on the table, at the right of your cards.

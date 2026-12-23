@@ -589,7 +589,7 @@ impl FriendsSide {
     /// "React" under the player's buddy, and the six it opens.
     fn reactions(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, moves: bool, ready: bool, time: f64) {
         let x0 = stage.cx() - stage.span() / 2.0;
-        let [x, y, w, h] = if stage.small { [x0, 473.0, 70.0, 18.0] } else { [x0 + 136.0, 697.0, 84.0, 30.0] };
+        let [x, y, w, h] = if stage.small { [x0, 473.0, 70.0, 18.0] } else { [x0 + 136.0, 704.0, 84.0, 30.0] };
         let place = stage.area(x, y, w, h);
         let panel = if stage.small { stage.area(x0, 328.0, 290.0, 62.0) } else { stage.area(x0, 530.0, 346.0, 76.0) };
         if self.reacting {
