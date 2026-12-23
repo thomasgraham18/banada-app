@@ -14,9 +14,6 @@ Semantic Versioning.
 - **Game hours:** Banada now keeps how long you play each game, by month and year, on a new "Game hours"
   page under Play. It counts Steam and Epic games, Minecraft, and full-screen games Windows knows about, while
   Banada is running. It stays on your PC, and a box on the page switches it off.
-- **Game hours:** Banada now keeps how long you play each game, by month and year, on a new "Game hours"
-  page under Play. It counts Steam and Epic games, Minecraft, and full-screen games Windows knows about, while
-  Banada is running. It stays on your PC, and a box on the page switches it off.
 - **A new player card:** a friend's card, and your own, is your buddy in its own neon frame with its level, a few
   numbers and the send buttons at the foot. FLIP turns it over to the rest. In a low window a
   friend's card lies down, so it stays easy to read.
