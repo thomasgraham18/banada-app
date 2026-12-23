@@ -182,9 +182,12 @@ pub fn paint(ui: &mut egui::Ui, guest: &Guest, crown: bool, host: &Dressed, mood
         ui.label(egui::RichText::new(format!("Visiting for about {} more", kit::plural(guest.minutes_left as usize, "minute"))).color(kit::pal::muted()));
     });
     let Some((label, can)) = wave.button() else { return false };
-    let rect = Rect::from_center_size(pos2(x - 30.0, ground.y + WAVE_DOWN), egui::vec2(140.0, 30.0));
+    let rect = Rect::from_center_size(pos2(x - 30.0, ground.y + WAVE_DOWN), egui::vec2(0.0, 30.0));
     let layout = egui::Layout::top_down(egui::Align::Center);
-    ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(layout), |ui| kit::small_button(ui, label, can)).inner
+    // Backed like the words above it, as things in the yard may stand behind.
+    // No width to start from, so that the backing is the button's own size.
+    let back = egui::Frame::new().fill(kit::look().surface.gamma_multiply(0.85)).corner_radius(kit::neon::RADIUS);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(layout), |ui| back.show(ui, |ui| kit::small_button(ui, label, can)).inner).inner
 }
 
 /// Counts the time the visitor is watched: only with the window open.
