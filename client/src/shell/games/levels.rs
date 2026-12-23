@@ -55,7 +55,7 @@ fn moving_emblem(painter: &Painter, rect: Rect, rank: &Rank, time: Option<f64>) 
         let unit = size / 200.0;
         let n = number(rank).to_string();
         let color = badge::number_color(tier);
-        let tall = (badge::NUMBER_TALL * unit).max(8.0);
+        let tall = (badge::NUMBER_TALL * unit).max(9.0);
         let mut galley = painter.layout_no_wrap(n.clone(), kit::mono_bold(tall), color);
         let wide = badge::NUMBER_WIDE * unit;
         if galley.size().x > wide {

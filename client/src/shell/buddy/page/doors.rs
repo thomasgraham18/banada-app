@@ -92,7 +92,7 @@ fn row(ui: &mut egui::Ui, fit: Fit, rect: Rect, entry: &Entry, me: &Me, hidden: 
     fit.words(&painter, tx, mid - 24.0, Align::Min, text_strong, 20.0, 0.0, kit::pal::text(), room, &name);
     fit.words(&painter, tx, mid + 3.0, Align::Min, text, 17.0, 0.0, kit::pal::muted(), room, &left);
     let day = when(entry.made, now).to_uppercase();
-    fit.words(&painter, tx, mid + 28.0, Align::Min, banada_ui::mono, 14.0, 0.0, kit::pal::muted(), room, &day);
+    fit.words(&painter, tx, mid + 28.0, Align::Min, banada_ui::mono, 15.5, 0.0, kit::pal::muted(), room, &day);
     let response = ui.interact(fit.rect(x, y, w - 170.0, h), ui.scope_id().with(("visit", &entry.id, entry.made)), Sense::hover());
     let how = if entry.wander { "wandered over" } else { "came over" };
     let with = entry.treat.map_or("", |t| if t == Treat::Sardine { " with a sardine" } else { " with a salmon" });

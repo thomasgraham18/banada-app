@@ -833,7 +833,7 @@ fn paint_purse(ui: &mut egui::Ui, fit: Fit, width: f32, taken: f32, narrow: bool
     let treats = if taken + purse_needs(ui, fit, narrow, purse) + all_wide > width { Vec::new() } else { treats };
     let treats_all = if treats.is_empty() { 0.0 } else { all_wide };
 
-    let label = ui.painter().layout_job(kit::spaced_job("YOUR SHELLS", fit.font(mono_bold, 14.0), kit::pal::muted(), 0.16));
+    let label = ui.painter().layout_job(kit::spaced_job("YOUR SHELLS", mono_bold(fit.size(14.0).max(9.0)), kit::pal::muted(), 0.16));
     let room = (width - taken - 24.0 - shell_wide - 16.0 - treats_all).max(label.size().x / fit.k);
     let size = if narrow { 29.0 } else { 34.0 };
     let laid = shells.lay(ui.painter(), fit.len(room), &mono_bold(fit.size(size)), fit.size(17.0), 0.0);

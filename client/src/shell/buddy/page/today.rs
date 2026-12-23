@@ -4,7 +4,7 @@
 
 use banada_ui::{
     self as kit,
-    fit::{Arrangement, Sheet},
+    fit::{Arrangement, Fit, Sheet},
     text,
 };
 use eframe::egui::{self, pos2, vec2, Align, Rect};
@@ -111,7 +111,8 @@ fn full(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, big: bool, me: &M
 
     // The walk ahead.
     let elder = (if big { 282.0 } else { 262.0 }) * grown;
-    walk::title(ui, fit, x, ground - elder.max(208.0) - 10.0, me);
+    let tiles_end = top + 162.0 + 2.0 * tall + gap;
+    walk::title(ui, fit, x, (ground - elder.max(208.0) - 10.0).max(tiles_end + 24.0), me);
     let ahead = walk::Ahead { from: past_card, to: width, ground, tall: elder, big };
     walk::ahead(buddy, ui, fit, ahead, me, settings);
 
@@ -142,6 +143,25 @@ const TILE_TALL: f32 = 102.0;
 const TILE_STEP: f32 = 116.0;
 /// Under this width there are two columns, else four.
 const TWO_COLUMNS: f32 = 1200.0;
+
+/// The walk on a small page: its ages, a mark for today, and what is ahead,
+/// on one line where there is room and on two where there is not. Returns
+/// where the page goes on.
+fn small_walk(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, me: &Me, settings: &mut SettingsStore) -> f32 {
+    let painter = ui.painter().clone();
+    walk::title(ui, fit, 0.0, y + 10.0, me);
+    let first = y + 300.0;
+    let one_line = width >= TWO_COLUMNS;
+    let split = if one_line { width * 0.36 } else { width };
+    let (from, ground) = if one_line { (split, first) } else { (0.0, first + 340.0) };
+    fit.neon_line(&painter, 0.0, split, first, 3.0, kit::accent());
+    painter.rect_filled(fit.rect(from, ground, width - from, 3.0), 0.0, kit::look().line);
+    let ages = if one_line { split - 20.0 } else { width };
+    walk::behind(ui, fit, 0.0, ages, first, 220.0, me);
+    let ahead = walk::Ahead { from, to: width, ground, tall: 230.0, big: false };
+    walk::ahead(buddy, ui, fit, ahead, me, settings);
+    ground + 110.0
+}
 
 fn small(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, settings: &mut SettingsStore, you: Option<&You>) -> (Option<Nav>, f32) {
     let fit = sheet.fit;
@@ -176,16 +196,7 @@ fn small(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, setting
     won::show(ui, fit, 0.0, y, width, &me.save, &buddy.talk.holds);
     y += won::TALL + 40.0;
 
-    // The walk: its ages, a mark for today, and what is ahead.
-    walk::title(ui, fit, 0.0, y + 10.0, me);
-    let ground = y + 300.0;
-    let split = (width * 0.36).max(300.0);
-    fit.neon_line(&painter, 0.0, split, ground, 3.0, kit::accent());
-    painter.rect_filled(fit.rect(split, ground, width - split, 3.0), 0.0, kit::look().line);
-    walk::behind(ui, fit, 0.0, split - 20.0, ground, 220.0, me);
-    let ahead = walk::Ahead { from: split, to: width, ground, tall: 230.0, big: false };
-    walk::ahead(buddy, ui, fit, ahead, me, settings);
-    y = ground + 110.0;
+    y = small_walk(buddy, ui, fit, y, width, me, settings);
 
     let near = nearly::all(&me.save, me.igloo, me.dressed.buddy.species, me.opened.has(Page::Levels));
     super::heading(ui, fit, 0.0, y + 10.0, kit::accent(), "Nearly yours");

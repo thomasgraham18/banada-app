@@ -111,21 +111,7 @@ fn hat_card(ui: &mut egui::Ui, fit: Fit, rect: Rect, hat: Hat, me: &Me, big: boo
     let worn = state == HatState::Worn;
     fit.card(&painter, at, 20.0, if worn { 2.5 } else { 1.5 }, line, if worn { 1.0 } else if can && response.hovered() { 0.5 } else { 0.0 });
 
-    let middle = x + w / 2.0;
-    let room = h - 118.0;
-    if worn {
-        let dressed = me.dressed;
-        let own = fit.len((h - 134.0).min(w * 0.8) / banada_ui::buddy3d::tall(&dressed).max(0.92));
-        let foot = fit.pos(middle, y + 18.0 + room - 8.0);
-        art::paint_stage(&painter, &dressed, standing(&dressed, foot, own), own / dressed.relative_size(), Default::default(), None);
-    } else {
-        let side = (h - 126.0).min(w * 0.8);
-        let place = Rect::from_center_size(fit.pos(middle, y + 18.0 + room / 2.0), egui::Vec2::splat(fit.len(side)));
-        art::paint_hat(&painter, place, hat, state != HatState::Locked);
-    }
-    let name = if state == HatState::Locked { kit::pal::text_body() } else { kit::pal::text() };
-    fit.words(&painter, middle, y + h - 85.0, Align::Center, text_strong, 21.0, 0.0, name, w - 16.0, hat.label());
-
+    // What the card says of it, on as many lines as it takes to be read.
     let count = growth::progress_with_visits(hat.feat(), &me.save, me.igloo).filter(|_| state == HatState::Locked);
     let (note, color) = match state {
         HatState::Worn => ("Wearing it", mint),
@@ -133,14 +119,35 @@ fn hat_card(ui: &mut egui::Ui, fit: Fit, rect: Rect, hat: Hat, me: &Me, big: boo
         HatState::TooSmall => ("Earned \u{b7} fits once it's grown", kit::accent()),
         HatState::Locked => (hat.how(), kit::pal::muted()),
     };
-    let size = if big { 18.0 } else { 16.0 };
     let so_far = count.map(|(have, need)| format!(" {have} of {need}"));
-    let counted = so_far.as_ref().map(|words| painter.layout_no_wrap(words.clone(), fit.font(text, size), kit::pal::amber()));
-    let beside = counted.as_ref().map_or(0.0, |g| g.size().x / fit.k);
-    let said = fit.words(&painter, middle - beside / 2.0, y + h - 56.0, Align::Center, text, size, 0.0, color, w - 16.0 - beside, note);
-    if let Some(counted) = counted {
-        painter.galley(pos2(said.right(), said.center().y - counted.size().y / 2.0), counted, kit::pal::amber());
+    let font = egui::FontId::new(fit.size(if big { 18.0 } else { 16.0 }).max(9.0), text(1.0).family);
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = fit.len(w - 16.0);
+    job.halign = egui::Align::Center;
+    job.append(note, 0.0, egui::TextFormat::simple(font.clone(), color));
+    if let Some(so_far) = &so_far {
+        job.append(so_far, 0.0, egui::TextFormat::simple(font.clone(), kit::pal::amber()));
     }
+    let said = painter.layout_job(job);
+    // Lines beyond the first push the name and the picture up.
+    let more = (said.size().y - said.rows.first().map_or(0.0, |r| r.height())) / fit.k;
+
+    let middle = x + w / 2.0;
+    let room = h - 118.0 - more;
+    if worn {
+        let dressed = me.dressed;
+        let own = fit.len((h - 134.0 - more).min(w * 0.8) / banada_ui::buddy3d::tall(&dressed).max(0.92));
+        let foot = fit.pos(middle, y + 18.0 + room - 8.0);
+        art::paint_stage(&painter, &dressed, standing(&dressed, foot, own), own / dressed.relative_size(), Default::default(), None);
+    } else {
+        let side = (h - 126.0 - more).min(w * 0.8);
+        let place = Rect::from_center_size(fit.pos(middle, y + 18.0 + room / 2.0), egui::Vec2::splat(fit.len(side)));
+        art::paint_hat(&painter, place, hat, state != HatState::Locked);
+    }
+    let name = if state == HatState::Locked { kit::pal::text_body() } else { kit::pal::text() };
+    fit.words(&painter, middle, y + h - 85.0 - more, Align::Center, text_strong, 21.0, 0.0, name, w - 16.0, hat.label());
+    let line = said.rows.first().map_or(0.0, |r| r.height());
+    painter.galley(pos2(fit.pos(middle, 0.0).x, fit.pos(0.0, y + h - 56.0 - more).y - line / 2.0), said, color);
     let words = format!("{}: {note}{}", hat.label(), so_far.unwrap_or_default());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, can, worn, &words));
     let response = response.on_hover_text(hat.how());
@@ -177,12 +184,17 @@ fn achievement(ui: &mut egui::Ui, fit: Fit, rect: Rect, feat: Feat, near: f32, m
     let tx = x + 90.0;
     let room = w - 90.0 - 12.0;
     let bar = !earned && near > 0.0;
-    let mid = y + h / 2.0 - if bar { 6.0 } else { 0.0 };
+    // How it is won wraps where one line would be too small to read.
+    let font = egui::FontId::new(fit.size(16.0).max(9.0), text(1.0).family);
+    let how = painter.layout(feat.how().to_owned(), font, kit::pal::muted(), fit.len(room));
+    let lines = how.size().y / fit.k;
+    let tall = 26.0 + lines + if bar { 12.0 } else { 0.0 };
+    let from = y + (h - tall) / 2.0;
     let name = if earned { amber } else { kit::pal::text() };
-    fit.words(&painter, tx, mid - 11.0, Align::Min, text_strong, 19.0, 0.0, name, room, feat.label());
-    fit.words(&painter, tx, mid + 13.0, Align::Min, text, 16.0, 0.0, kit::pal::muted(), room, feat.how());
+    fit.words(&painter, tx, from + 12.0, Align::Min, text_strong, 19.0, 0.0, name, room, feat.label());
+    painter.galley(fit.pos(tx, from + 26.0), how, kit::pal::muted());
     if bar {
-        fit.progress(&painter, fit.rect(tx, mid + 28.0, room, 4.0), near, kit::accent());
+        fit.progress(&painter, fit.rect(tx, from + tall - 4.0, room, 4.0), near, kit::accent());
     }
     let response = ui.interact(at, ui.scope_id().with(("feat", feat.word())), Sense::hover());
     let said = format!("{}: {}", feat.label(), if earned { "earned" } else { feat.how() });

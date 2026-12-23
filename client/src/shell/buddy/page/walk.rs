@@ -168,6 +168,26 @@ pub(super) struct Ahead {
     pub big: bool,
 }
 
+/// The room a mark's words take on the line.
+const MARK_ROOM: f32 = 120.0;
+
+/// Marks as near to where they are `wanted` as they can stand between `from`
+/// and `to` without their words meeting. In a short line they close up.
+pub(super) fn spread(mut wanted: Vec<f32>, from: f32, to: f32) -> Vec<f32> {
+    let apart = MARK_ROOM.min((to - from) / wanted.len().saturating_sub(1).max(1) as f32);
+    let mut least = from;
+    for x in &mut wanted {
+        *x = x.max(least);
+        least = *x + apart;
+    }
+    let mut most = to;
+    for x in wanted.iter_mut().rev() {
+        *x = x.min(most);
+        most = *x - apart;
+    }
+    wanted
+}
+
 /// The moments to come and the next stage.
 pub(super) fn ahead(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Ahead, me: &Me, settings: &mut SettingsStore) {
     let Ahead { from, to, ground, tall, big } = at;
@@ -199,13 +219,12 @@ pub(super) fn ahead(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Ahead,
     }
 
     let amber = kit::pal::amber();
-    let mut least = start;
-    for (n, coming) in moments.iter().enumerate() {
+    let wanted = moments.iter().enumerate().map(|(n, coming)| {
         let along = (coming.day - days) as f32 / (last - days).max(1) as f32;
-        let x = if n == 0 { start + span * along * 0.5 } else { start + span * along };
-        // Never on top of one another.
-        let x = x.max(least).min(end - 110.0);
-        least = x + 120.0;
+        start + span * along * if n == 0 { 0.5 } else { 1.0 }
+    });
+    let places = spread(wanted.collect(), start, end - 110.0);
+    for (n, (coming, x)) in moments.iter().zip(places).enumerate() {
         if n == 0 {
             // A dark globe: something is in it.
             let foot = fit.pos(x, ground - 18.0);

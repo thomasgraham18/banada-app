@@ -300,10 +300,11 @@ impl Fit {
                 Under::Words(w) => (w, self.font(text_medium, 16.0), if button.kind == Kind::Lit { ink } else { pal::muted() }),
                 Under::Figures(w) => (w, self.font(mono_bold, 14.5), pal::muted()),
             };
+            let font = FontId::new(font.size.max(9.0), font.family);
             let color = if button.kind == Kind::Lit { color } else { color.gamma_multiply(alpha) };
             let galley = self.galley(painter, font.clone(), 0.0, color, words);
             if galley.size().x > room {
-                let smaller = FontId::new((font.size * room / galley.size().x * 2.0).floor() / 2.0, font.family);
+                let smaller = FontId::new(((font.size * room / galley.size().x * 2.0).floor() / 2.0).max(9.0), font.family);
                 (self.galley(painter, smaller, 0.0, color, words), color)
             } else {
                 (galley, color)
