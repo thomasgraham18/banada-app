@@ -91,7 +91,7 @@ impl Screen {
                 (clip_rect.right().max(0.0) as usize).min(size[0]),
                 (clip_rect.bottom().max(0.0) as usize).min(size[1]),
             ];
-            for corner in mesh.indices.chunks_exact(3) {
+            for corner in mesh.indices.as_chunks::<3>().0 {
                 let [a, b, c] = [0, 1, 2].map(|i| mesh.vertices[corner[i] as usize]);
                 triangle(&mut out, size[0], clip, texture, [a, b, c]);
             }

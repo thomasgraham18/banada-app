@@ -312,7 +312,7 @@ impl ColdBluff {
 
 impl Screen for ColdBluff {
     fn options(&mut self, ui: &mut egui::Ui) -> Value {
-        ui.checkbox(&mut self.odds_for_all, "Odds hint for everyone (always on against buddies)");
+        switch(ui, &mut self.odds_for_all, "Show everyone the odds").on_hover_text("Always on against buddies.");
         serde_json::json!({ "odds": self.odds_for_all })
     }
 
@@ -466,4 +466,23 @@ impl Screen for ColdBluff {
         }
         chosen.and_then(|m| serde_json::to_value(m).ok())
     }
+}
+
+/// A small on/off switch with its words beside it.
+fn switch(ui: &mut egui::Ui, on: &mut bool, words: &str) -> egui::Response {
+    let galley = ui.painter().layout_no_wrap(words.to_owned(), kit::text(14.0), kit::pal::muted());
+    let (rect, mut response) = ui.allocate_exact_size(egui::vec2(44.0 + 10.0 + galley.size().x, 24.0), egui::Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, *on, words));
+    let pill = egui::Rect::from_min_size(rect.min, egui::vec2(44.0, 24.0));
+    let color = if *on { kit::accent() } else { kit::pal::muted() };
+    let painter = ui.painter();
+    painter.rect_stroke(pill, 12.0, egui::Stroke::new(1.5, if *on { color } else { kit::look().line }), egui::StrokeKind::Inside);
+    let knob = if *on { pill.right() - 12.0 } else { pill.left() + 12.0 };
+    painter.circle_filled(egui::pos2(knob, pill.center().y), 7.5, color);
+    painter.galley(egui::pos2(pill.right() + 10.0, rect.center().y - galley.size().y / 2.0), galley, kit::pal::muted());
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

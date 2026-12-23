@@ -66,6 +66,8 @@ pub trait Screen {
 /// How a game looks in the list.
 pub struct Look {
     pub about: &'static str,
+    /// What it is, in a few words, under its name on the shelf.
+    pub short: &'static str,
     pub color: fn() -> Color32,
     /// A simple line drawing for its tile, fitted into the rect.
     pub picture: fn(&Painter, Rect, Color32),
@@ -78,17 +80,17 @@ pub fn screen(game: NightGame) -> Option<(Look, Box<dyn Screen>)> {
         return Some(made_up);
     }
     match game {
-        NightGame::Board => Some((Look { about: "Claim the village, build igloos, catch the Walrus short-changing you. 2 to 6.", color: kit::accent, picture: pictures::walrus_cut }, Box::new(super::super::row::Row))),
+        NightGame::Board => Some((Look { about: "Claim the village, build igloos, catch the Walrus short-changing you.", short: "Property board game", color: kit::accent, picture: pictures::walrus_cut }, Box::new(super::super::row::Row))),
         NightGame::Igloo21 => Some((
-            Look { about: "Ten rounds, everyone gets the same bet. Most ahead of the Walrus takes the pot.", color: banada_ui::pal::cards, picture: pictures::igloo21_pot },
+            Look { about: "Ten rounds, everyone gets the same bet. Most ahead of the Walrus takes the pot.", short: "Blackjack, one pot", color: banada_ui::pal::cards, picture: pictures::igloo21_pot },
             Box::new(crate::shell::games::friends_table::PotTable::default()),
         )),
-        NightGame::Chess => Some((Look { about: "Chess, with your buddy as king.", color: kit::accent, picture: pictures::chess }, Box::<ChessScreen>::default())),
-        NightGame::FourInARow => Some((Look { about: "Drop ice blocks and line up four. Two players.", color: banada_ui::pal::cyan, picture: pictures::four_in_a_row }, Box::new(four::Icefall::default()))),
-        NightGame::Fleet => Some((Look { about: "Hide creatures under the ice and drill for the other side's. Two players.", color: banada_ui::pal::violet, picture: pictures::fleet }, Box::new(fleet::Lake::default()))),
-        NightGame::Cards => Some((Look { about: "Match colour or number, and empty your hand before the storm. Two to six players.", color: banada_ui::pal::violet, picture: pictures::whiteout }, Box::new(cards::Whiteout::default()))),
-        NightGame::Dice => Some((Look { about: "Hide your dice, lie about them, call the liar. Two to six players.", color: banada_ui::pal::violet, picture: pictures::cold_bluff }, Box::new(dice::ColdBluff::default()))),
-        NightGame::Draw => Some((Look { about: "Draw in the snow while friends guess. Made for a call.", color: banada_ui::pal::amber, picture: pictures::doodle }, Box::new(draw::Doodle::default()))),
+        NightGame::Chess => Some((Look { about: "Chess, with your buddy as king.", short: "Chess", color: kit::accent, picture: pictures::chess }, Box::<ChessScreen>::default())),
+        NightGame::FourInARow => Some((Look { about: "Drop ice blocks and line up four.", short: "Four in a row", color: banada_ui::pal::cyan, picture: pictures::four_in_a_row }, Box::new(four::Icefall::default()))),
+        NightGame::Fleet => Some((Look { about: "Hide creatures under the ice and drill for the other side's.", short: "Battleships", color: banada_ui::pal::violet, picture: pictures::fleet }, Box::new(fleet::Lake::default()))),
+        NightGame::Cards => Some((Look { about: "Match colour or number, and empty your hand before the storm.", short: "Empty your hand first", color: banada_ui::pal::violet, picture: pictures::whiteout }, Box::new(cards::Whiteout::default()))),
+        NightGame::Dice => Some((Look { about: "Hide your dice, lie about them, call the liar.", short: "Liar\u{2019}s dice", color: banada_ui::pal::violet, picture: pictures::cold_bluff }, Box::new(dice::ColdBluff::default()))),
+        NightGame::Draw => Some((Look { about: "Draw in the snow while friends guess. Made for a call.", short: "Draw and guess", color: banada_ui::pal::amber, picture: pictures::doodle }, Box::new(draw::Doodle::default()))),
         _ => None,
     }
 }

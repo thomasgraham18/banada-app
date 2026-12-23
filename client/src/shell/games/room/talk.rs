@@ -28,6 +28,10 @@ pub struct Ruling {
     pub copy: String,
     /// Who it is about: a lineup key, empty for the player.
     pub about: String,
+    /// Who did it to them, the same way; `None`: nobody did.
+    pub by: Option<String>,
+    /// The game's id on the wire.
+    pub id_of_game: String,
     /// Seconds since 1970.
     pub at: u64,
 }
@@ -66,7 +70,8 @@ pub fn rulings(moments: &[Line], friends: &[Friend], me: &str, name: &str) -> Ve
             let named = lines::fill(ruling, line.id, about.or(Some(name)), by.map(|by| by.or(Some(name))), line.n)?;
             let copy = format!("Thaw & Order, {game}: {named}");
             let about = if line.about == me { String::new() } else { line.about.clone() };
-            Some(Ruling { id: line.id, game, words, copy, about, at: line.at })
+            let by = line.by.as_ref().map(|key| if key == me { String::new() } else { key.clone() });
+            Some(Ruling { id: line.id, game, words, copy, about, by, id_of_game: line.game.clone(), at: line.at })
         })
         .collect()
 }
@@ -180,7 +185,7 @@ impl App {
 
     /// `do talk`: made-up friends with trophies, rulings and boards.
     #[cfg(feature = "ui-testing")]
-    pub(in crate::shell) fn test_talk(&mut self) {
+    pub(in crate::shell) fn test_talk(&mut self, own: &[&str]) {
         use banada_core::talk::{Away, DETHRONED, FIRST_WIN, STREAK};
         if self.friends.others().is_empty() {
             self.friends.make_up(3);
@@ -198,13 +203,12 @@ impl App {
         ];
         let away = vec![Away { id: "away-9".into(), game: "chess".into(), by: key(0), won: false, at: now - 900 }];
         let words = |list: &[&str]| list.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
-        let own = words(&["fourinarow", "night_crown", "fourinarow_silver", "fourinarow_bronze", "chess_bronze", "every_friend"]);
         let theirs = vec![
             words(&["chess", "tusk", "chess_gold", "chess_silver", "chess_bronze", "dice_bronze", "three_nights"]),
             words(&["dice", "cards_bronze", "every_game"]),
             words(&["fleet_bronze"]),
         ];
-        self.friends.test_talk(&mine, News { moments, away }, own, theirs);
+        self.friends.test_talk(&mine, News { moments, away }, words(own), theirs);
         self.games.room.side.fake = true;
     }
 }

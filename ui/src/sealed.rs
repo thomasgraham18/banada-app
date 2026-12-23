@@ -3,15 +3,14 @@
 //! its extras, its name) can be read from it, not even while it flickers.
 
 use banada_core::buddy::{Buddy, Stage};
-use eframe::egui::{pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Stroke, Vec2};
+use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Stroke, Vec2};
 
 use crate::{
     buddy::Dressed,
     buddy3d,
-    fonts::mono_bold,
     look,
     sprite::{self, hex, Pose},
-    };
+};
 
 /// Seconds between the small changes of the signal, and between flickers.
 const TICK: f64 = 0.45;
@@ -19,7 +18,6 @@ const FLICKER_EVERY: f64 = 7.0;
 const FLICKER: f64 = 0.22;
 /// The signal is cut in this many strips, each out of place on its own.
 const STRIPS: usize = 9;
-const SIGNS: &[u8] = b"#%&/<>=+*?$@";
 
 /// Numbers that look random, the same for the same question.
 fn noise(seed: u32, tick: u64, i: usize) -> f32 {
@@ -54,30 +52,6 @@ impl Signal {
     /// Seconds until it looks different.
     pub fn next(self) -> f64 {
         if self.flicker { 0.05 } else { 0.2 }
-    }
-
-    /// What stands where its name would: always six signs, never letters.
-    fn name(self) -> [char; 6] {
-        std::array::from_fn(|i| SIGNS[(noise(self.seed, self.tick / 2, 100 + i) * SIGNS.len() as f32) as usize % SIGNS.len()] as char)
-    }
-}
-
-/// The scrambled name, its colours split, around `middle`.
-pub fn paint_name(painter: &Painter, middle: Pos2, size: f32, signal: Signal) {
-    let step = size * 0.72;
-    let split = if signal.flicker { 3.0 } else { 1.2 };
-    for (i, c) in signal.name().into_iter().enumerate() {
-        let at = middle + vec2((i as f32 - 2.5) * step, 0.0);
-        // Now and then a sign is only a block.
-        if noise(signal.seed, signal.tick / 2, 200 + i) < 0.3 {
-            let block = Rect::from_center_size(at, vec2(step * 0.8, size * 0.8));
-            painter.rect_filled(block.translate(vec2(-split, 0.0)), 0, crate::pal::error().gamma_multiply(0.45));
-            painter.rect_filled(block.translate(vec2(split, 0.0)), 0, crate::pal::cyan().gamma_multiply(0.45));
-            continue;
-        }
-        for (x, color) in [(-split, crate::pal::error().gamma_multiply(0.8)), (split, crate::pal::cyan().gamma_multiply(0.8)), (0.0, crate::pal::warm_white().gamma_multiply(0.75))] {
-            painter.text(at + vec2(x, 0.0), Align2::CENTER_CENTER, c, mono_bold(size), color);
-        }
     }
 }
 
@@ -191,13 +165,6 @@ pub fn paint_burst(painter: &Painter, rect: Rect, t: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_name_never_shows_letters_and_keeps_changing() {
-        let names: Vec<_> = (0..200).map(|i| Signal::at(3, f64::from(i) * 0.1).name()).collect();
-        assert!(names.iter().flatten().all(|c| !c.is_alphanumeric()));
-        assert!(names.windows(2).filter(|w| w[0] != w[1]).count() > 10);
-    }
 
     #[test]
     fn it_flickers_rarely_and_briefly() {

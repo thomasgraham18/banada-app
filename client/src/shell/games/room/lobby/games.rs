@@ -1,0 +1,248 @@
+//! The games on the shelf, "Pick a game": every game that isn't held, standing
+//! on lit lines.
+
+use std::collections::BTreeSet;
+
+use banada_core::{gamenight_result::NightGame, rooms::GameKind};
+use banada_ui::{self as kit, fit::Fit, text, text_strong};
+use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Painter, Rect, Sense};
+
+use super::super::{kind_of, kinds, look_of};
+use crate::shell::{
+    buddy::Opened,
+    games::{pictures, place_color, press_give, Page},
+};
+
+/// A tile on the shelf.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Choice {
+    /// A game with a page of its own: a click goes straight there.
+    Page(Page),
+    /// A game at the shared table: a click lays it on Mr. Walrus's table.
+    Table(NightGame),
+}
+
+/// A game's drawing, fitted into the rect.
+pub type Picture = fn(&Painter, Rect, Color32);
+
+#[derive(Clone, Copy)]
+pub struct Tile {
+    pub choice: Choice,
+    pub name: &'static str,
+    /// What it is, in a few words.
+    pub short: &'static str,
+    pub color: Color32,
+    pub picture: Picture,
+}
+
+/// Which games the shelf shows.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Filter {
+    #[default]
+    All,
+    /// Played at a table.
+    Table,
+    /// Ridden alone.
+    Solo,
+}
+
+impl Filter {
+    pub const ALL: [(Filter, &'static str); 3] = [(Filter::All, "All"), (Filter::Table, "Table"), (Filter::Solo, "Solo")];
+
+    fn shows(self, choice: Choice) -> bool {
+        let solo = matches!(choice, Choice::Page(Page::PolarPulse | Page::SnowRun));
+        match self {
+            Filter::All => true,
+            Filter::Table => !solo,
+            Filter::Solo => solo,
+        }
+    }
+}
+
+/// The order they stand in. A game not named here goes to the end.
+const ORDER: [Choice; 12] = [
+    Choice::Page(Page::Igloo21),
+    Choice::Page(Page::Holdem),
+    Choice::Table(NightGame::Chess),
+    Choice::Page(Page::PolarPulse),
+    Choice::Page(Page::SnowRun),
+    Choice::Table(NightGame::Dice),
+    Choice::Table(NightGame::Board),
+    Choice::Table(NightGame::FourInARow),
+    Choice::Table(NightGame::Igloo21),
+    Choice::Table(NightGame::Fleet),
+    Choice::Table(NightGame::Cards),
+    Choice::Table(NightGame::Draw),
+];
+
+fn tile(choice: Choice) -> Option<Tile> {
+    match choice {
+        Choice::Page(page) => {
+            let (name, short, picture): (_, _, Picture) = match page {
+                Page::Igloo21 => ("Igloo 21", "Blackjack", pictures::igloo21),
+                Page::Holdem => ("Igloo Hold'em", "Poker", pictures::holdem),
+                Page::PolarPulse => ("Polar Pulse", "Ride the beat, solo", pictures::polar_pulse),
+                Page::SnowRun => ("Snow Run", "Endless slide, solo", pictures::snow_run),
+                _ => return None,
+            };
+            Some(Tile { choice, name, short, color: place_color(page), picture })
+        }
+        Choice::Table(game) => {
+            let (kind, look) = (kind_of(game)?, look_of(game)?);
+            Some(Tile { choice, name: kind.name, short: look.short, color: (look.color)(), picture: look.picture })
+        }
+    }
+}
+
+/// What there is to play: the games with pages of their own and every game
+/// with a screen.
+pub fn shelf() -> Vec<Tile> {
+    let others = kinds().map(|k: &GameKind| Choice::Table(k.game)).filter(|c| !ORDER.contains(c));
+    ORDER.into_iter().chain(others).filter_map(tile).collect()
+}
+
+/// Tiles of games that are held back aren't there at all.
+pub fn shown(held: &BTreeSet<NightGame>, filter: Filter) -> Vec<Tile> {
+    let mut tiles = shelf();
+    tiles.retain(|t| filter.shows(t.choice) && !matches!(t.choice, Choice::Table(game) if held.contains(&game)));
+    tiles
+}
+
+/// How the shelf is drawn: units.
+pub struct Shelf {
+    pub cols: usize,
+    /// A row's height and its picture's, above the line.
+    pub row: f32,
+    pub picture: f32,
+    pub font: f32,
+    /// The full arrangement writes what each game is under its name.
+    pub told: bool,
+}
+
+/// What the shelf needs to know of each game.
+pub struct Marks<'a> {
+    pub opened: Opened,
+    /// The buddy's name, for when a closed one opens.
+    pub buddy: &'a str,
+    /// The game on the table.
+    pub on_table: Choice,
+    /// Who waits at an open table of a game.
+    pub waiting: &'a [(NightGame, String)],
+    pub moves: bool,
+}
+
+#[derive(Default)]
+pub struct Pointed {
+    pub clicked: Option<Choice>,
+    /// A game with a page of its own under the pointer.
+    pub hovered: Option<Page>,
+}
+
+/// The tiles in rows, the first at `(0, y)`, `width` units wide.
+pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, how: &Shelf, tiles: &[Tile], marks: &Marks) -> Pointed {
+    let mut pointed = Pointed::default();
+    let each = width / how.cols as f32;
+    let painter = ui.painter().clone();
+    for row in 0..tiles.len().div_ceil(how.cols) {
+        fit.neon_line(&painter, 0.0, width, y + row as f32 * how.row + how.picture, 2.5, kit::pal::run().gamma_multiply(0.9));
+    }
+    for (i, one) in tiles.iter().enumerate() {
+        let (left, top) = ((i % how.cols) as f32 * each + 6.0, y + (i / how.cols) as f32 * how.row);
+        let (wide, tall) = (each - 12.0, how.row - 18.0);
+        let cell = fit.rect(left, top, wide, tall);
+        let open = match one.choice {
+            Choice::Page(page) => marks.opened.has(page),
+            Choice::Table(_) => true,
+        };
+        let on = marks.on_table == one.choice;
+        let sense = if open { Sense::click() } else { Sense::hover() };
+        let response = ui.interact(cell, ui.scope_id().with(("shelf", one.name)), sense);
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, open, on, one.name));
+        let color = if open { one.color } else { one.color.gamma_multiply(0.35) };
+        if on {
+            kit::fit::soft(&painter, cell, fit.len(20.0), one.color.gamma_multiply(0.14 * kit::look().glow), fit.len(24.0), true);
+            fit.card(&painter, cell, 20.0, 2.5, one.color, 1.0);
+        } else if open && response.hovered() {
+            painter.rect_filled(cell, fit.len(20.0), one.color.gamma_multiply(0.07));
+        }
+        // It stands on the line, a little over it.
+        let art = fit.rect(left + wide * 0.09, top + 16.0, wide * 0.82, how.picture - 10.0);
+        let art = art.shrink(press_give(ui, &response, open && marks.moves) * fit.k);
+        stand(&painter, art, one, open);
+        let middle = left + wide / 2.0;
+        let under = top + how.picture + 14.0 + how.font * 0.7;
+        fit.words(&painter, middle, under, Align::Center, text_strong, how.font, 0.0, color, wide, one.name);
+        if how.told {
+            let color = kit::pal::muted().gamma_multiply(if open { 1.0 } else { 0.5 });
+            fit.words(&painter, middle, under + how.font * 0.7 + 12.0, Align::Center, text, 17.0, 0.0, color, wide, one.short);
+        }
+        if let Some((_, who)) = marks.waiting.iter().find(|w| one.choice == Choice::Table(w.0)) {
+            tag(&painter, fit, left + wide - 6.0, top + 4.0, wide - 12.0, &format!("{who} waits"));
+        }
+        if open && response.hovered() {
+            if let Choice::Page(page) = one.choice {
+                pointed.hovered = Some(page);
+            }
+        }
+        if !open {
+            if let Choice::Page(page) = one.choice {
+                response.on_hover_text(Opened::when(page, marks.buddy));
+            }
+        } else if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            pointed.clicked = Some(one.choice);
+        }
+    }
+    pointed
+}
+
+/// A game's drawing standing on the bottom of `art`: the pictures centre
+/// themselves, so each gets a box of its own shape there.
+fn stand(painter: &Painter, art: Rect, one: &Tile, open: bool) {
+    let side = art.height().min(art.width());
+    let art = Rect::from_min_max(pos2(art.left(), art.bottom() - side), art.max);
+    let alpha = if open { 255 } else { 90 };
+    (one.picture)(painter, art, Color32::from_white_alpha(alpha));
+}
+
+/// "Alex waits", its right top corner at `(right, top)`.
+fn tag(painter: &Painter, fit: Fit, right: f32, top: f32, most: f32, words: &str) {
+    let mint = kit::pal::mint();
+    let font = fit.font(kit::mono_bold, 14.0);
+    let mut job = kit::spaced_job(words, font, mint, 0.06);
+    job.wrap = egui::text::TextWrapping { max_width: fit.len(most - 18.0), max_rows: 1, break_anywhere: true, ..Default::default() };
+    let galley = painter.layout_job(job);
+    let size = galley.size() + vec2(fit.len(18.0), fit.len(10.0));
+    let at = fit.pos(right, top);
+    let plate = Rect::from_min_size(pos2(at.x - size.x, at.y), size);
+    painter.rect_filled(plate, fit.len(8.0), kit::look().ground);
+    fit.card(painter, plate, 8.0, 1.5, mint, 0.6);
+    painter.galley(plate.center() - galley.size() / 2.0, galley, mint);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_game_with_a_screen_has_a_tile() {
+        let tiles = shelf();
+        for kind in kinds().filter(|k| look_of(k.game).is_some()) {
+            assert!(tiles.iter().any(|t| t.choice == Choice::Table(kind.game)), "{}", kind.name);
+        }
+        assert_eq!(tiles[0].choice, Choice::Page(Page::Igloo21));
+        assert_eq!(tiles[1].choice, Choice::Page(Page::Holdem));
+        // Chess and the two ridden alone are up front with the card tables.
+        let front: Vec<Choice> = tiles.iter().take(5).map(|t| t.choice).collect();
+        assert_eq!(front[2..], [Choice::Table(NightGame::Chess), Choice::Page(Page::PolarPulse), Choice::Page(Page::SnowRun)]);
+    }
+
+    #[test]
+    fn held_games_and_the_filters() {
+        let held = BTreeSet::from([NightGame::Chess]);
+        let all = shown(&held, Filter::All);
+        assert!(all.iter().all(|t| t.choice != Choice::Table(NightGame::Chess)));
+        let solo = shown(&held, Filter::Solo);
+        assert_eq!(solo.iter().map(|t| t.name).collect::<Vec<_>>(), ["Polar Pulse", "Snow Run"]);
+        assert_eq!(shown(&held, Filter::Table).len() + solo.len(), all.len());
+    }
+}

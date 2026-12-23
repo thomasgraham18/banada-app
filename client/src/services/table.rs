@@ -96,7 +96,7 @@ pub mod fake {
 
     /// The states there is a picture of.
     #[cfg(feature = "ui-testing")]
-    pub const STATES: [&str; 11] = ["empty", "seated", "betting", "asking", "picking", "ready", "split", "over", "bonus", "full", "off"];
+    pub const STATES: [&str; 13] = ["empty", "seated", "betting", "asking", "picking", "ready", "split", "over", "bonus", "full", "off", "rich", "rich-betting"];
 
     /// What `Service::fake` asks.
     pub type Site = live::Site<Answer>;
@@ -107,6 +107,8 @@ pub mod fake {
     pub const DONE: u64 = 99;
     /// What the player has bet where a state has a bet.
     pub const BET: u32 = 50;
+    /// Shells a chip in `rich` and `rich-betting`, where 150 chips are 1.8B.
+    pub const RICH_UNIT: u32 = 12_000_000;
 
     fn hand(cards: &[u8], outcome: Option<Outcome>) -> Hand {
         Hand { cards: cards.iter().copied().map(Card).collect(), doubled: false, done: outcome.is_some(), outcome }
@@ -150,7 +152,8 @@ pub mod fake {
                 seats.iter_mut().filter(|c| c.bet > 0).for_each(|c| c.asks = true);
                 seats[3].ready = true;
             }
-            "picking" | "ready" => {
+            "rich-betting" => answer.left_ms = (BET_SECS - 6) * 1000,
+            "picking" | "ready" | "rich" => {
                 answer.phase = Phase::Picking;
                 (answer.left_ms, answer.beat) = ((PICK_SECS - 8) * 1000, 1);
                 answer.walrus = vec![Card(8)];
@@ -161,6 +164,10 @@ pub mod fake {
                     seats[2].ready = true;
                 }
                 seats[3].reaction = Some(Reaction { what: Emote::Laugh, n: 1 });
+                if state == "rich" {
+                    bets(&mut seats, [0, 25, 150, 100, 0]);
+                    seats.iter_mut().for_each(|c| c.unit = RICH_UNIT.into());
+                }
             }
             "split" => {
                 answer.phase = Phase::Picking;

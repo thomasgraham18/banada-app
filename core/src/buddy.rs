@@ -220,6 +220,29 @@ impl Feat {
         }
     }
 
+    /// `how` for a small card.
+    pub fn short(self) -> &'static str {
+        match self {
+            Feat::NightWatch => "Here with the server off",
+            Feat::ParcelService => "10 updates or packs",
+            Feat::Regular => "Banada on 7 days",
+            Feat::Furniture => "Banada on 100 days",
+            Feat::OpenDoor => "5 friends' buddies over",
+            Feat::OutVisiting => "Visited 5 friends",
+            Feat::ClearSkies => "A spotless check",
+            Feat::DugOut => "Sorted out a finding",
+            Feat::Handy => "Used three tools",
+            Feat::Lookout => "Checked in 4 months",
+            Feat::MendedNet => "Repaired a pack",
+            Feat::CalmWinter => "Clear in 3 months",
+            Feat::DealtIn => "Finished a Hold'em game",
+            Feat::CardShark => "Beat three friends",
+            Feat::StoneFace => "Won a pot with nothing",
+            Feat::NorthernLights => "A straight flush",
+            _ => self.how(),
+        }
+    }
+
     pub fn of(word: &str) -> Option<Feat> {
         Feat::ALL.iter().copied().find(|f| f.word() == word)
     }
