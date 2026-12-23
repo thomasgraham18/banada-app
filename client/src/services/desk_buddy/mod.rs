@@ -22,6 +22,8 @@ pub mod safety;
 pub use safety::Reason;
 #[cfg(windows)]
 mod window;
+#[cfg(windows)]
+pub(crate) use window::windows_games;
 
 /// What the player asked of it, on the window.
 #[cfg_attr(not(windows), allow(dead_code))]

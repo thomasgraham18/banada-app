@@ -415,6 +415,9 @@ pub struct Settings {
     /// No word when a friend opens or sits down at a table, in any game
     /// (stored this way round so a missing field means "say so").
     pub skip_table_news: bool,
+    /// Game hours aren't counted (stored this way round so a missing field
+    /// means they are).
+    pub skip_game_hours: bool,
     /// "Friends hear about my games" is off (stored this way round so a
     /// missing field means they do).
     pub skip_games_talk: bool,
@@ -560,6 +563,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         appear_offline: take(&mut fields, "appear_offline"),
         skip_visits: take(&mut fields, "skip_visits"),
         skip_table_news: take(&mut fields, "skip_table_news"),
+        skip_game_hours: take(&mut fields, "skip_game_hours"),
         skip_games_talk: take(&mut fields, "skip_games_talk"),
         talk: take(&mut fields, "talk"),
         do_not_disturb: take(&mut fields, "do_not_disturb"),

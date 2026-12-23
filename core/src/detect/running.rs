@@ -1,7 +1,8 @@
 //! Which installed Steam or Epic game is running: the running programs' paths
 //! against the folders the two stores installed their games into. What is found
-//! only ever goes to the player's own Discord profile
-//! (`Settings::discord_show_game`): never to Banada's site, reports or the log.
+//! only goes to the player's own Discord profile
+//! (`Settings::discord_show_game`) and into the game hours kept on this PC
+//! (`playtime`): never to Banada's site, reports or the log.
 
 use std::path::Path;
 
