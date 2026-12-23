@@ -502,16 +502,11 @@ fn purse_at(ui: &mut egui::Ui, stage: &Stage, shells: &kit::roll::Rolled, right:
     named(ui, rect, &format!("{} shells", shells.text));
     y = rect.bottom();
 
-    let under = Type::label(stage, 13.0);
+    let under = name_style(stage);
     let name = shells.name.as_deref();
     let treats = Treat::ALL.map(|t| (t, t.count(row.save)));
-    let tall = stage.pick(20.0, 16.0);
-    // As wide as what is in them (`amount`'s measures).
-    let wide: f32 = treats.iter().map(|(_, n)| tall + 6.0 + painter.layout_job(kit::spaced_job(&n.to_string(), mono(tall * 0.62), kit::pal::text(), 0.06)).size().x + 10.0).sum::<f32>() - 10.0;
-    // Big: the name has its own line. Small: it shares the treats'.
-    if let (false, Some(name)) = (stage.small, name) {
-        y = words(&painter, pos2(right, y), Align2::RIGHT_TOP, room, name, &under, kit::pal::muted()).bottom();
-    }
+    let tall = treats_tall(stage);
+    let wide = treats_width(&painter, tall, row.save);
     let line = Rect::from_min_size(pos2(right - wide, y + 1.0), vec2(wide, tall));
     let mut x = line.left();
     for (treat, n) in treats {
@@ -522,27 +517,44 @@ fn purse_at(ui: &mut egui::Ui, stage: &Stage, shells: &kit::roll::Rolled, right:
     ui.interact(line, ui.scope_id().with("treats"), Sense::hover())
         .on_hover_text("Shells are play money: found and won here, never bought with real money.")
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &what));
+    // The number's name stands beside the treats, so that the purse stays low
+    // over the table; under them where there is no room for every word of it.
     let beside = (room - wide - 12.0).max(0.0);
-    match (stage.small, name, row.note) {
-        (true, Some(name), _) if beside > 40.0 => {
+    let mut bottom = line.bottom();
+    if let Some(name) = name {
+        if name_width(&painter, stage, name) <= beside {
             words(&painter, pos2(line.left() - 10.0, line.center().y), Align2::RIGHT_CENTER, beside, name, &under, kit::pal::muted());
+        } else {
+            bottom = words(&painter, pos2(right, bottom), Align2::RIGHT_TOP, room, name, &under, kit::pal::muted()).bottom();
         }
-        (true, Some(name), _) => {
-            words(&painter, pos2(right, line.bottom()), Align2::RIGHT_TOP, room, name, &under, kit::pal::muted());
-        }
-        (false, _, Some((note, color))) => {
-            let style = Type::body(stage, 16.0);
-            let one = painter.layout_no_wrap(note.to_owned(), style.font.clone(), color).size().x;
-            let (at, align, space) = if one <= beside {
-                (pos2(line.left() - 12.0, line.center().y), Align2::RIGHT_CENTER, beside)
-            } else {
-                (pos2(right, line.bottom()), Align2::RIGHT_TOP, room)
-            };
-            let put_at = words(&painter, at, align, space, note, &style, color);
-            named(ui, put_at, note);
-        }
-        _ => {}
     }
+    if let (false, Some((note, color))) = (stage.small, row.note) {
+        let style = Type::body(stage, 14.0);
+        let put_at = words(&painter, pos2(right, bottom), Align2::RIGHT_TOP, room, note, &style, color);
+        named(ui, put_at, note);
+    }
+}
+
+fn treats_tall(stage: &Stage) -> f32 {
+    stage.pick(20.0, 16.0)
+}
+
+/// As wide as what is in them (`amount`'s measures).
+fn treats_width(painter: &Painter, tall: f32, save: &IglooSave) -> f32 {
+    Treat::ALL.iter().map(|t| tall + 6.0 + painter.layout_job(kit::spaced_job(&t.count(save).to_string(), mono(tall * 0.62), kit::pal::text(), 0.06)).size().x + 10.0).sum::<f32>() - 10.0
+}
+
+/// A number's name: closer set where the table is narrow.
+fn name_style(stage: &Stage) -> Type {
+    let mut style = Type::label(stage, 13.0);
+    style.spacing = stage.pick(style.spacing, 0.02);
+    style
+}
+
+/// How wide a number's name is, written in full.
+fn name_width(painter: &Painter, stage: &Stage, name: &str) -> f32 {
+    let style = name_style(stage);
+    painter.layout_job(job(name, &style, style.font.size, kit::pal::text())).size().x
 }
 
 /// How wide `segmented` will be (its own measures).
@@ -609,7 +621,9 @@ pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, 
 
     // The purse as it would be written with all the room there is.
     let size = stage.pick(stage.label(38.0).clamp(18.0, 40.0), stage.label(20.0).clamp(16.0, 24.0));
-    let wants = shells.lay(&painter, f32::INFINITY, &mono(size), size, 0.0).size.x + size + 6.0;
+    let number = shells.lay(&painter, f32::INFINITY, &mono(size), size, 0.0).size.x + size + 6.0;
+    let named_row = shells.name.as_deref().map_or(0.0, |n| name_width(&painter, stage, n) + 13.0) + treats_width(&painter, treats_tall(stage), row.save);
+    let wants = number.max(named_row);
     let drawn = if stage.small { stage.at(456.0, 0.0).x } else { stage.at(stage.w - 420.0, 0.0).x };
     let (left, room) = right_side(end, drawn, x, button, button_gap, wants);
     if let Some(name) = row.right {
@@ -618,7 +632,7 @@ pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, 
             pressed = Some(Top::Right);
         }
     }
-    purse_at(ui, stage, &shells, end, stage.at(0.0, stage.pick(12.0, 2.0)).y, room, row);
+    purse_at(ui, stage, &shells, end, stage.at(0.0, stage.pick(4.0, 2.0)).y, room, row);
     pressed
 }
 
