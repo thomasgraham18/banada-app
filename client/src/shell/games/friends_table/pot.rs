@@ -143,11 +143,11 @@ impl PotTable {
         let x = s.cx() + s.pick(400.0, 262.0);
         let label = Type::label(s, s.pick(13.0, 11.0));
         if let Some(total) = &total {
-            felt.write(ui, x, s.pick(474.0, 318.0), 190.0, "Your total", &label, kit::pal::muted());
-            let r = felt.write(ui, x, s.pick(494.0, 334.0), 190.0, total, &Type::number(s, s.pick(36.0, 26.0)), kit::pal::warm_white());
+            felt.write_low(ui, x, s.pick(474.0, 318.0), 190.0, "Your total", &label, kit::pal::muted());
+            let r = felt.write_low(ui, x, s.pick(494.0, 334.0), 190.0, total, &Type::number(s, s.pick(36.0, 26.0)), kit::pal::warm_white());
             top::named(ui, r, &format!("Your total {total}"));
         }
-        let r = felt.write(ui, x, s.pick(546.0, 374.0), 190.0, &round, &label, kit::pal::muted());
+        let r = felt.write_low(ui, x, s.pick(546.0, 374.0), 190.0, &round, &label, kit::pal::muted());
         top::named(ui, r, &round);
     }
 

@@ -320,7 +320,7 @@ pub(in crate::shell::games) fn split_places(stage: &Stage, n: usize) -> Split {
 /// With split hands it runs higher, clear of the words over them.
 pub(in crate::shell::games) fn hand_clock_y(stage: &Stage, split: bool) -> f32 {
     match split {
-        true => stage.pick(408.0, 270.0),
+        true => stage.pick(406.0, 270.0),
         false => stage.pick(430.0, 284.0),
     }
 }

@@ -157,6 +157,12 @@ impl Felt<'_> {
         top::words(ui.painter(), self.stage.at(x, y), Align2::CENTER_TOP, self.stage.len(room), words, style, color)
     }
 
+    /// The same in the player's half.
+    #[allow(clippy::too_many_arguments)]
+    pub fn write_low(&self, ui: &egui::Ui, x: f32, y: f32, room: f32, words: &str, style: &Type, color: Color32) -> Rect {
+        top::words(ui.painter(), self.low().at(x, y), Align2::CENTER_TOP, self.stage.len(room), words, style, color)
+    }
+
     /// The Walrus on his line, with `says` in a bubble if he has something.
     pub fn walrus(&self, ui: &egui::Ui, face: Walrus, says: &str) {
         let s = &self.stage;
@@ -440,15 +446,15 @@ impl Felt<'_> {
                 _ if hand.done => "Played",
                 _ => "Next",
             };
-            self.write(ui, middle, label_y, wide, what, &Type::label(s, s.pick(14.0, 11.0)), if active { kit::pal::cyan() } else { kit::pal::muted() });
+            self.write_low(ui, middle, label_y, wide, what, &Type::label(s, s.pick(14.0, 11.0)), if active { kit::pal::cyan() } else { kit::pal::muted() });
             let color = if active { kit::pal::warm_white() } else { kit::pal::text() };
-            let number = self.write(ui, middle, total_y, wide, &total, &Type::number(s, s.pick(34.0, 22.0)), color);
+            let number = self.write_low(ui, middle, total_y, wide, &total, &Type::number(s, s.pick(34.0, 22.0)), color);
             if active {
                 painter.hline(number.x_range().expand(s.len(14.0)), number.bottom(), Stroke::new(2.0, kit::pal::cyan()));
             }
             top::named(ui, number, &format!("{what}: {total}"));
             if let Some(bet) = bets(hand) {
-                let r = self.write(ui, middle, total_y + s.pick(48.0, 32.0), wide, &bet, &Type::body(s, s.pick(15.0, 12.0)), kit::pal::muted());
+                let r = self.write_low(ui, middle, total_y + s.pick(48.0, 32.0), wide, &bet, &Type::body(s, s.pick(15.0, 12.0)), kit::pal::muted());
                 top::named(ui, r, &bet);
             }
         }
