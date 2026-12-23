@@ -33,8 +33,9 @@ pub fn area(stage: &tt::Stage) -> (f32, f32, f32) {
     if stage.small {
         (276.0, 424.0, 408.0)
     } else {
-        let left = stage.cx() - stage.span() / 2.0 + 650.0;
-        (left, 744.0, stage.span() - 650.0)
+        // The buddy, the chips and the two cards have the left of it.
+        let left = stage.cx() - stage.span() / 2.0 + 440.0;
+        (left, 744.0, stage.span() - 440.0)
     }
 }
 
@@ -124,7 +125,7 @@ impl Controls {
             [0.0, 1.0, 2.0].map(|i| [x + i * (b + 16.0), y, b, 72.0])
         };
         // A narrow big stage: smaller letters.
-        let narrow = w < 900.0;
+        let narrow = w < 780.0;
         let mv = match legal.call {
             Some(_) => Move::Call,
             None => Move::Check,
@@ -161,16 +162,19 @@ impl Controls {
         let (low, high) = range.unwrap_or((0, 0));
         let step = view.blinds.1.max(1);
         let call = legal.call.unwrap_or(0);
-        let track_wide = w * if w < 900.0 { 0.2 } else { 0.3 };
         let (minus, track, plus, presets) = if stage.small {
             let y = 518.0;
             let presets = [0.0, 1.0, 2.0].map(|i| [x + i * 139.0, 566.0, 130.0, 40.0]);
             ([x, y, 36.0, 36.0], [x + 48.0, y, w - 96.0, 36.0], [x + w - 36.0, y, 36.0, 36.0], presets)
         } else {
-            let (y, from) = (828.0, x + track_wide + 118.0);
-            let each = (x + w - from - 20.0) / 3.0;
-            let presets = [0.0, 1.0, 2.0].map(|i| [from + i * (each + 10.0), y, each, 44.0]);
-            ([x, y, 44.0, 44.0], [x + 60.0, y, track_wide - 20.0, 44.0], [x + track_wide + 52.0, y, 44.0, 44.0], presets)
+            // The slider takes what the three shortcuts leave: they are
+            // whole with five-digit amounts.
+            let (y, gap) = (828.0, 8.0);
+            let each = (w * 0.23).max(160.0);
+            let from = x + w - 3.0 * each - 2.0 * gap;
+            let presets = [0.0, 1.0, 2.0].map(|i| [from + i * (each + gap), y, each, 44.0]);
+            let track_wide = from - x - 2.0 * (38.0 + gap) - 12.0;
+            ([x, y, 38.0, 44.0], [x + 38.0 + gap, y, track_wide, 44.0], [from - 12.0 - 38.0, y, 38.0, 44.0], presets)
         };
         let can = range.is_some() && low < high;
         for (rect, name, face, by) in [(minus, "Raise less", "-", -1i64), (plus, "Raise more", "+", 1)] {
@@ -224,7 +228,7 @@ impl Controls {
             let color = if i == 2 { kit::pal::coral() } else { kit::pal::amber() };
             scope.add_enabled_ui(to.is_some(), |ui| {
                 let action = Action::new(name, "", color).shows(&face);
-                if press(ui, stage, presets[i], action, (if w < 900.0 { 14.0 } else { 16.0 }, 13.0), (13.0, 12.0), moves) {
+                if press(ui, stage, presets[i], action, (if w < 780.0 { 14.0 } else { 16.0 }, 13.0), (13.0, 12.0), moves) {
                     self.raise = to.unwrap_or(self.raise);
                     ui.ctx().request_repaint();
                 }

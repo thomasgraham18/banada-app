@@ -593,8 +593,7 @@ impl FriendsSide {
             let rect = if stage.small {
                 [x0 + [0.0, 90.0][i % 2], 329.0 + (i / 2) as f32 * 21.0, [86.0, 108.0][i % 2], 20.0]
             } else {
-                let (x, w) = [(0.0, 104.0), (112.0, 104.0), (224.0, 160.0), (0.0, 120.0), (128.0, 120.0), (256.0, 160.0)][i];
-                [x0 + x, 642.0 + (i / 3) as f32 * 34.0, w, 30.0]
+                [x0 + (i % 2) as f32 * 134.0, 602.0 + (i / 2) as f32 * 34.0, 130.0, 30.0]
             };
             ui.add_enabled_ui(wait <= 0.0, |ui| {
                 if controls::press(ui, stage, rect, Action::new(label, "", kit::pal::cyan()), (13.0, 12.0), (10.0, 10.0), moves) {

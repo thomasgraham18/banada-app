@@ -339,7 +339,7 @@ fn it_all_fits_the_smallest_window_with_long_names() {
 #[test]
 fn holdem_fits_every_window() {
     let solo = [("new", true), ("turn", false), ("showdown", false), ("won", true), ("locked", true)];
-    let friends = [("empty", true), ("seated", true), ("turn", false), ("runout", false), ("showdown", false), ("over", true), ("off", true)];
+    let friends = [("empty", true), ("seated", true), ("turn", false), ("runout", false), ("showdown", false), ("over", true), ("off", true), ("full", false), ("away", false), ("late", false), ("choosing", false), ("shells", true)];
     let all = solo.iter().map(|&(s, scrolls)| (false, s, scrolls)).chain(friends.iter().map(|&(s, scrolls)| (true, s, scrolls)));
     for (turn, (with_friends, state, scrolls)) in all.enumerate() {
         let mut rig = Rig::new("new");
