@@ -8,6 +8,8 @@ use super::{super::story, super::tale, alone, Me};
 /// The least and most width of a column of the story, at the usual size.
 const STORY_COLUMN: f32 = 440.0;
 const WIDEST_COLUMN: f32 = 620.0;
+/// The least height of the buddy on its line, with the words under it.
+const LINE_ROOM: f32 = 330.0;
 
 pub(super) fn show(ui: &mut egui::Ui, me: &Me, by: f32) {
     ui.scope(|ui| {
@@ -54,12 +56,16 @@ fn its_story(ui: &mut egui::Ui, me: &Me, by: f32) {
 
 /// The buddy on its line where the next chapter will be, with `words` under it.
 fn on_its_line(ui: &mut egui::Ui, me: &Me, by: f32, words: &str) {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 330.0 * by), Sense::hover());
+    // Larger where the window has the height, and in the middle of what is left.
+    let least = LINE_ROOM * by;
+    let tall = (ui.clip_rect().bottom() - ui.cursor().top() - space::XL * by).clamp(least, least * 2.0);
+    let larger = (tall / least).min(1.5);
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), tall), Sense::hover());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
     let painter = ui.painter();
-    let foot = rect.center_bottom() - vec2(0.0, 64.0 * by);
+    let foot = rect.center_bottom() - vec2(0.0, 64.0 * by + (tall - least * larger) / 2.0);
     let half = (rect.width() / 2.0).min(420.0 * by);
     kit::paint::neon_line(painter, vec![foot - vec2(half, 0.0), foot + vec2(half, 0.0)], 2.0, kit::accent());
-    alone(painter, &me.dressed, foot, 190.0 * by * me.dressed.relative_size(), Default::default());
+    alone(painter, &me.dressed, foot, 190.0 * larger * by * me.dressed.relative_size(), Default::default());
     painter.text(foot + vec2(0.0, 34.0 * by), Align2::CENTER_CENTER, words, text(15.0 * by), kit::pal::muted());
 }
