@@ -567,7 +567,7 @@ impl SoloTable {
         let ready = own.legal.is_some() && !self.busy && rested && !solo.over();
         let chosen = self.controls.moves(ui, stage, view, own, ready, desk.moves);
         let x = stage.cx() + stage.span() / 2.0;
-        let rect = if stage.small { [526.0, 304.0, 148.0, 40.0] } else { [x - 290.0, 646.0, 280.0, 38.0] };
+        let rect = if stage.small { [526.0, 304.0, 148.0, 40.0] } else { [x - 230.0, 642.0, 220.0, 38.0] };
         let mut ask = false;
         ui.add_enabled_ui(ready && !solo.asked, |ui| {
             let action = Action::new("What would you do?", "", kit::pal::cyan());
