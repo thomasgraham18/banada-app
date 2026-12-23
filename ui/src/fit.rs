@@ -1,5 +1,11 @@
-//! Pages drawn in "drawing units": the approved drawings are laid out on a
-//! large sheet and the whole page is multiplied by one scale, so it keeps its
+//! The two ways a page follows the window's size.
+//!
+//! **Flowing pages** (lists, settings, numbers) are laid out by `ui` as usual:
+//! call `flow_scale` with the room the page has and `flow` inside it, and text
+//! and gaps grow with the window.
+//!
+//! **Drawn pages** are in "drawing units": the approved drawings are laid out
+//! on a large sheet and the whole page is multiplied by one scale, so it keeps its
 //! proportions from the smallest window to an ultrawide. `Fit` turns units
 //! into points and holds the painters those pages share. Sizes, spacing and
 //! colours are the drawings' own (CSS px are egui points at a scale of 1).
@@ -14,10 +20,14 @@ use eframe::egui::{
     StrokeKind, Vec2,
 };
 
+mod button;
+
+pub use button::{dashed, Button, Kind, Part, Under};
+
 use crate::{
     look, mono_bold, pal, script, spaced_job,
     sticker::{self, Sticker},
-    text, text_medium, text_strong, PAGE_MARGIN_TOP, TITLE_BAR_HEIGHT,
+    text, text_strong, PAGE_MARGIN_TOP, TITLE_BAR_HEIGHT,
 };
 
 /// The sheet the full arrangement is drawn on.
@@ -30,6 +40,8 @@ pub const LEAST_FULL: f32 = 0.58;
 pub const SMALL: f32 = 0.74;
 /// From this width in units the full arrangement has its wide form.
 pub const BIG: f32 = 2600.0;
+/// No text is written smaller than this, in points: past it, a line is cut.
+pub const LEAST_TEXT: f32 = 9.0;
 
 /// Which arrangement of a page to draw.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -108,9 +120,10 @@ impl Fit {
         Rect::from_min_size(self.pos(x, y), self.vec(w, h))
     }
 
-    /// A font size in points for one in units, to the half point.
+    /// A font size in points for one in units, to the half point, and never
+    /// under `LEAST_TEXT`.
     pub fn size(self, units: f32) -> f32 {
-        ((units * self.k * 2.0).round() / 2.0).max(1.0)
+        ((units * self.k * 2.0).round() / 2.0).max(LEAST_TEXT)
     }
 
     /// `of` (`text`, `mono_bold`, `script`...) at `units`.
@@ -123,16 +136,12 @@ impl Fit {
     }
 
     /// One line of words, `spacing` in em between letters, with its middle at
-    /// `y` and `x` its left, middle or right by `align`. Shrinks to `most`
-    /// units wide. Returns where it went, in points.
+    /// `y` and `x` its left, middle or right by `align`. No wider than `most`
+    /// units (`line`). Returns where it went, in points.
     #[allow(clippy::too_many_arguments)]
     pub fn words(self, painter: &Painter, x: f32, y: f32, align: Align, of: fn(f32) -> FontId, units: f32, spacing: f32, color: Color32, most: f32, words: &str) -> Rect {
-        let mut galley = self.galley(painter, self.font(of, units), spacing, color, words);
-        let room = self.len(most);
-        if galley.size().x > room && room > 0.0 {
-            let smaller = (self.size(units) * room / galley.size().x * 2.0).floor() / 2.0;
-            galley = self.galley(painter, of(smaller.max(1.0)), spacing, color, words);
-        }
+        let room = if most > 0.0 { self.len(most) } else { f32::INFINITY };
+        let galley = line(painter, room, LEAST_TEXT, self.font(of, units), spacing, color, words);
         let rect = Align2([align, Align::Center]).anchor_size(self.pos(x, y), galley.size());
         painter.galley(rect.min, galley, color);
         rect
@@ -158,7 +167,7 @@ impl Fit {
         let mut galley = lay(self.size(units));
         let room = self.len(most);
         if galley.size().x > room && room > 0.0 {
-            galley = lay((self.size(units) * room / galley.size().x).floor().max(1.0));
+            galley = lay((self.size(units) * room / galley.size().x).floor().max(LEAST_TEXT));
         }
         let rect = Align2([align, Align::Center]).anchor_size(self.pos(x, y), galley.size());
         crate::paint::glow_galley(painter, rect.min, &galley, pal::coral_glow());
@@ -239,104 +248,6 @@ impl Fit {
         clicked
     }
 
-    /// A button filling `rect`.
-    pub fn button(self, ui: &mut egui::Ui, rect: Rect, button: &Button) -> Response {
-        let enabled = button.enabled && ui.is_enabled();
-        let sense = if enabled { Sense::click() } else { Sense::hover() };
-        let response = ui.interact(rect, ui.scope_id().with(("fit-button", button.name)), sense);
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, button.name));
-        let hot = enabled && response.hovered();
-        let alpha = if enabled { 1.0 } else { 0.4 };
-        let painter = ui.painter();
-        let radius = self.len(button.radius);
-        let shine = look().glow * alpha;
-        let ink = match button.kind {
-            Kind::Lit => {
-                let coral = pal::coral();
-                soft(painter, rect, radius, coral.gamma_multiply(if hot { 0.8 } else { 0.53 } * shine), self.len(22.0), false);
-                painter.rect_filled(rect, radius, coral.gamma_multiply(alpha));
-                pal::on_fill()
-            }
-            Kind::Outline(color) | Kind::Quiet(color) => {
-                let quiet = matches!(button.kind, Kind::Quiet(_));
-                let line = if quiet && !hot { look().line } else { color };
-                if button.glow || hot {
-                    soft(painter, rect, radius, color.gamma_multiply(0.45 * shine), self.len(22.0), false);
-                }
-                painter.rect_filled(rect, radius, look().ground);
-                painter.rect_stroke(rect, radius, Stroke::new(self.len(button.border).max(1.0), line.gamma_multiply(alpha)), StrokeKind::Inside);
-                color.gamma_multiply(alpha)
-            }
-        };
-
-        // The words and pictures in a row, over the small line if there is one.
-        let gap = self.len(button.gap);
-        let lay = |shrink: f32| {
-            let font = mono_bold((self.size(button.size) * shrink * 2.0).floor() / 2.0);
-            let parts: Vec<(Option<Arc<Galley>>, Vec2)> = button
-                .parts
-                .iter()
-                .map(|part| match part {
-                    Part::Words(words) => {
-                        let galley = self.galley(painter, font.clone(), button.spacing, ink, &words.to_uppercase());
-                        let size = galley.size();
-                        (Some(galley), size)
-                    }
-                    Part::Picture(what, tall) => (None, what.size() * (self.len(*tall) * shrink / what.size().y)),
-                })
-                .collect();
-            let wide = parts.iter().map(|p| p.1.x).sum::<f32>() + gap * shrink * (parts.len().max(1) - 1) as f32;
-            (parts, wide)
-        };
-        let room = rect.width() - self.len(16.0);
-        let (mut parts, mut wide) = lay(1.0);
-        let mut shrunk = 1.0;
-        if wide > room && wide > 0.0 {
-            shrunk = (room / wide).max(0.3);
-            (parts, wide) = lay(shrunk);
-        }
-        let under = button.under.as_ref().map(|under| {
-            let (words, font, color) = match under {
-                Under::Words(w) => (w, self.font(text_medium, 16.0), if button.kind == Kind::Lit { ink } else { pal::muted() }),
-                Under::Figures(w) => (w, self.font(mono_bold, 14.5), pal::muted()),
-            };
-            let color = if button.kind == Kind::Lit { color } else { color.gamma_multiply(alpha) };
-            let galley = self.galley(painter, font.clone(), 0.0, color, words);
-            if galley.size().x > room {
-                let smaller = FontId::new((font.size * room / galley.size().x * 2.0).floor() / 2.0, font.family);
-                (self.galley(painter, smaller, 0.0, color, words), color)
-            } else {
-                (galley, color)
-            }
-        });
-        let tall = parts.iter().map(|p| p.1.y).fold(0.0, f32::max);
-        let below = under.as_ref().map_or(0.0, |(g, _)| g.size().y + self.len(4.0));
-        let top = rect.center().y - (tall + below) / 2.0;
-        let mut x = rect.center().x - wide / 2.0;
-        for ((galley, size), part) in parts.into_iter().zip(button.parts) {
-            let middle = top + tall / 2.0;
-            let at = Rect::from_min_size(pos2(x, middle - size.y / 2.0), size);
-            match (galley, part) {
-                (Some(galley), _) => {
-                    painter.galley(at.min, galley, ink);
-                }
-                (None, Part::Picture(what, _)) => {
-                    sticker::paint_in(painter, at, *what, crate::sprite::Pose { alpha, ..Default::default() });
-                }
-                _ => {}
-            }
-            x += size.x + gap * shrunk;
-        }
-        if let Some((galley, color)) = under {
-            painter.galley(pos2(rect.center().x - galley.size().x / 2.0, top + tall + self.len(4.0)), galley, color);
-        }
-        if enabled {
-            response.on_hover_cursor(CursorIcon::PointingHand)
-        } else {
-            response
-        }
-    }
-
     /// Things standing on a lit line, each in an equal share of the width: the
     /// line is `picture` units under `y`, the names under it. Returns each
     /// one's place, for hover and clicks (name the widgets yourself with
@@ -368,74 +279,42 @@ impl Fit {
     }
 }
 
+/// The size at which something `width_at(size)` wide goes into `room`, not
+/// under `floor` (nor over `size`), and whether it goes.
+pub fn shrink(size: f32, floor: f32, room: f32, width_at: impl Fn(f32) -> f32) -> (f32, bool) {
+    let floor = floor.min(size);
+    let mut at = size;
+    loop {
+        let wide = width_at(at);
+        if wide <= room {
+            return (at, true);
+        }
+        if at <= floor {
+            return (at, false);
+        }
+        // Down in half points, and always down.
+        at = ((at * room / wide * 2.0).floor() / 2.0).min(at - 0.5).max(floor);
+    }
+}
+
+/// One line that goes into `room` points: written smaller, down to `floor`,
+/// then cut short. `spacing` is in em between letters.
+pub fn line(painter: &Painter, room: f32, floor: f32, font: FontId, spacing: f32, color: Color32, words: &str) -> Arc<Galley> {
+    let job = |size: f32| spaced_job(words, FontId::new(size, font.family.clone()), color, spacing);
+    let (size, goes) = shrink(font.size, floor, room, |size| painter.layout_job(job(size)).size().x);
+    let mut job = job(size);
+    if !goes {
+        job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
+    }
+    painter.layout_job(job)
+}
+
 /// A thing on a shelf: its sticker, its name and a small line (both may be
 /// empty).
 pub struct Shelved<'a> {
     pub sticker: Sticker,
     pub name: &'a str,
     pub under: &'a str,
-}
-
-/// What a button holds, side by side: words (shown in capitals) or a sticker
-/// this many units tall.
-pub enum Part<'a> {
-    Words(&'a str),
-    Picture(Sticker, f32),
-}
-
-/// The small line under a button's words.
-pub enum Under {
-    /// A sentence, in DM Sans.
-    Words(String),
-    /// A sum, in DM Mono.
-    Figures(String),
-}
-
-/// How a button looks.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Kind {
-    /// Filled coral: the one call to action of a page.
-    Lit,
-    /// Outlined in this colour, its words too.
-    Outline(Color32),
-    /// A quiet outline in the line colour, its words in this one.
-    Quiet(Color32),
-}
-
-/// What `Fit::button` draws. Sizes are units. Start from `lit`, `outline` or
-/// `quiet` and change what differs.
-pub struct Button<'a> {
-    /// The accessible name.
-    pub name: &'a str,
-    pub parts: &'a [Part<'a>],
-    pub under: Option<Under>,
-    pub kind: Kind,
-    pub size: f32,
-    pub spacing: f32,
-    pub gap: f32,
-    pub border: f32,
-    pub radius: f32,
-    /// An outline one that shines while it rests.
-    pub glow: bool,
-    pub enabled: bool,
-}
-
-impl<'a> Button<'a> {
-    fn new(name: &'a str, parts: &'a [Part<'a>], kind: Kind, border: f32) -> Self {
-        Button { name, parts, under: None, kind, size: 18.0, spacing: 0.12, gap: 14.0, border, radius: 14.0, glow: false, enabled: true }
-    }
-
-    pub fn lit(name: &'a str, parts: &'a [Part<'a>]) -> Self {
-        Button::new(name, parts, Kind::Lit, 2.5)
-    }
-
-    pub fn outline(name: &'a str, parts: &'a [Part<'a>], color: Color32) -> Self {
-        Button::new(name, parts, Kind::Outline(color), 1.5)
-    }
-
-    pub fn quiet(name: &'a str, parts: &'a [Part<'a>], color: Color32) -> Self {
-        Button::new(name, parts, Kind::Quiet(color), 1.5)
-    }
 }
 
 /// `width` shared as CSS `flex: 1` shares it: equally, but nobody narrower
@@ -461,6 +340,29 @@ fn shares(width: f32, least: &[f32]) -> Vec<f32> {
             return out.iter().map(|w| w * squeeze).collect();
         }
     }
+}
+
+/// The room a flowing page is made for at its usual size, and the most it
+/// grows.
+const FLOWING: Vec2 = Vec2::new(1100.0, 700.0);
+const FLOW_MOST: f32 = 1.7;
+
+/// How much bigger than usual a flowing page is drawn in `room`: it grows with
+/// whichever side has less to spare, and never shrinks.
+pub fn flow_scale(room: Vec2) -> f32 {
+    (room.x / FLOWING.x).min(room.y / FLOWING.y).clamp(1.0, FLOW_MOST)
+}
+
+/// Text, boxes and gaps in `ui`, all `by` the same amount.
+pub fn flow(ui: &mut egui::Ui, by: f32) {
+    let style = ui.style_mut();
+    for font in style.text_styles.values_mut() {
+        font.size *= by;
+    }
+    style.spacing.item_spacing *= by;
+    style.spacing.icon_width *= by;
+    style.spacing.icon_width_inner *= by;
+    style.spacing.interact_size *= by;
 }
 
 /// The points around a rounded rectangle, `PER` to a corner.
@@ -546,11 +448,29 @@ mod tests {
     }
 
     #[test]
+    fn a_flowing_page_grows_and_never_shrinks() {
+        assert_eq!(flow_scale(vec2(600.0, 600.0)), 1.0);
+        // A wide, low window grows by its height.
+        assert_eq!(flow_scale(vec2(3000.0, 700.0)), 1.0);
+        assert_eq!(flow_scale(vec2(3000.0, 1400.0)), FLOW_MOST);
+    }
+
+    #[test]
     fn units_become_points() {
         let fit = Fit::new(pos2(10.0, 20.0), 0.5);
         assert_eq!(fit.rect(4.0, 6.0, 100.0, 40.0), Rect::from_min_size(pos2(12.0, 23.0), vec2(50.0, 20.0)));
-        assert_eq!(fit.size(17.0), 8.5);
+        assert_eq!((fit.size(21.0), fit.size(17.0)), (10.5, LEAST_TEXT));
         assert_eq!(fit.at(10.0, 0.0).pos(0.0, 0.0), pos2(15.0, 20.0));
+    }
+
+    #[test]
+    fn text_shrinks_to_its_room_and_stops_at_the_floor() {
+        let wide = |size: f32| size * 10.0;
+        assert_eq!(shrink(20.0, 11.0, 300.0, wide), (20.0, true));
+        assert_eq!(shrink(20.0, 11.0, 150.0, wide), (15.0, true));
+        assert_eq!(shrink(20.0, 11.0, 50.0, wide), (11.0, false));
+        // Already under the floor: not made bigger.
+        assert_eq!(shrink(9.0, 11.0, 50.0, wide), (9.0, false));
     }
 
     #[test]
