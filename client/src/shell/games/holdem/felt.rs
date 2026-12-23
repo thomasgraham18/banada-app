@@ -282,7 +282,7 @@ impl Felt {
 
         // The buddy, and its tell.
         if let Some(d) = &info.look {
-            let (cx, foot, tall) = if stage.small { (30.0, 140.0, 58.0) } else if tight { (40.0, 236.0, 82.0) } else { (66.0, 236.0, 116.0) };
+            let (cx, foot, tall) = if stage.small { (30.0, 140.0, 58.0) } else if tight { (40.0, 236.0, 76.0) } else { (66.0, 236.0, 116.0) };
             self.buddy(&faded, ui, stage, scene, info, d, stage.at(x + cx, foot), tall);
         }
 
@@ -294,9 +294,9 @@ impl Felt {
             let [cx, cy, w] = match (stage.small, face.is_some()) {
                 (true, true) => [6.0 + i as f32 * 24.0, 108.0, 22.0],
                 (true, false) => [38.0 + i as f32 * 8.0, 108.0 + i as f32 * 3.0, 15.0],
-                (false, true) if tight => [82.0 + i as f32 * 36.0, 192.0, 32.0],
+                (false, true) if tight => [82.0 + i as f32 * 34.0, 194.0, 30.0],
                 (false, true) => [wide - 108.0 + i as f32 * 52.0, 140.0, 48.0],
-                (false, false) if tight => [82.0 + i as f32 * 18.0, 192.0 + i as f32 * 3.0, 30.0],
+                (false, false) if tight => [82.0 + i as f32 * 17.0, 195.0 + i as f32 * 3.0, 26.0],
                 (false, false) => [wide - 76.0 + i as f32 * 18.0, 136.0 + i as f32 * 8.0, 42.0],
             };
             if !stage.small && !tight {
@@ -312,7 +312,7 @@ impl Felt {
 
         // Its name, with the level, the rank and the tusk.
         let font = text_strong(stage.font(stage.pick(20.0, 14.5)));
-        let name_y = stage.at(0.0, stage.pick(if tight { 123.0 } else { 136.0 }, 76.0)).y;
+        let name_y = stage.at(0.0, stage.pick(if tight { 117.0 } else { 136.0 }, 76.0)).y;
         let mut at = stage.at(text_x, 0.0).x;
         let right = stage.at((cards_left - 6.0).min(x + wide - 4.0), 0.0).x;
         let emblem = font.size * 1.25;
@@ -344,9 +344,9 @@ impl Felt {
         let room = stage.len((cards_left.min(x + wide) - text_x - 4.0).max(20.0));
         let chips = if gone { "0".to_owned() } else { thousands(spot.stack) };
         let big = Type::number(stage, if stage.small { 23.0 } else if tight { 34.0 } else { 40.0 });
-        tt::words(painter, stage.at(text_x, stage.pick(if tight { 134.0 } else { 148.0 }, 86.0)), Align2::LEFT_TOP, room, &chips, &big, fade(kit::pal::warm_white()));
+        tt::words(painter, stage.at(text_x, stage.pick(if tight { 127.0 } else { 148.0 }, 86.0)), Align2::LEFT_TOP, room, &chips, &big, fade(kit::pal::warm_white()));
         let small = Type::body(stage, stage.pick(16.0, 12.0));
-        let noun = stage.at(text_x, stage.pick(if tight { 170.0 } else { 190.0 }, 110.0));
+        let noun = stage.at(text_x, stage.pick(if tight { 164.0 } else { 190.0 }, 110.0));
         let noun = tt::words(painter, noun, Align2::LEFT_TOP, stage.len(x + wide - text_x), "chips left", &small, fade(kit::pal::muted()));
 
         // The dealer's disc, and whether somebody else is at the seat.
@@ -355,7 +355,7 @@ impl Felt {
         let mut at = pos2(stage.at(text_x, 0.0).x, row + row_tall / 2.0);
         if tight {
             // Beside the two cards, the word for who plays under the disc.
-            at = stage.at(x + 154.0, 203.0);
+            at = stage.at(x + 154.0, 205.0);
         }
         if view.button == seat {
             at.x = dealer(painter, stage, at, row_tall, !six) + stage.len(6.0);

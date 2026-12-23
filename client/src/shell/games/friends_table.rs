@@ -1020,8 +1020,8 @@ fn side_bet(ui: &egui::Ui, felt: &Felt, label: &str, bet: u32, unit: Shells, fun
     let amount = show(bet);
     // In a small table each thing goes under the one before, to stay clear of
     // the line across the table.
-    let top_y = s.pick(490.0, 294.0);
-    let number = Number { label, amount: &amount, label_color: kit::pal::amber(), color: kit::pal::warm_white(), size: s.pick(56.0, 30.0), glow: true };
+    let top_y = s.pick(498.0, 294.0);
+    let number = Number { label, amount: &amount, label_color: kit::pal::amber(), color: kit::pal::warm_white(), size: s.pick(51.0, 30.0), glow: true };
     let shown_at = top::number(ui, s, s.at(x, top_y), egui::Align::Center, s.len(room), &number);
     let under_of = |r: Rect, gap: f32| (r.bottom() - s.at(0.0, 0.0).y) / s.u + gap;
     // Under it, however large the number came out.
