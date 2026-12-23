@@ -31,6 +31,10 @@ Semantic Versioning.
 - Banada Admin can open a pretend friend (Today > Only me): the installed Banada as somebody's very first start, with
   the name, role and approval you pick, against a pretend site on your PC. It starts from zero every time.
 
+### Changed
+- **Every digit of your shells:** your total is written out in full, never rounded, with the number's name small
+  under it. A very long one gets smaller, then wraps.
+
 ## [0.51.0] - 2026-12-22
 
 ### Added

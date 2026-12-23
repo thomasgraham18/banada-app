@@ -264,12 +264,7 @@ impl Bricks {
         }
         title_row(ui, "Mini-games · idle", "Brick by Brick", |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
-            let total = kit::roll::roll(ui.ctx(), ui.scope_id().with("shells"), save.shown(), kit::roll::Form::Words);
-            let size = total.size(ui.painter(), &mono(32.0), 0.04);
-            let (rect, _) = ui.allocate_exact_size(vec2(size.x + 40.0, size.y), Sense::hover());
-            let icon = Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(30.0));
-            igloo_art::paint_shell(ui.painter(), icon);
-            total.paint(ui.painter(), pos2(rect.left() + 40.0, rect.center().y), &mono(32.0), 0.04, kit::pal::warm_white());
+            super::total(ui, ui.scope_id().with("shells"), save, 32.0);
             kit::mono_label(ui, &words, 11.0, kit::accent(), 0.1);
         });
         let nav = menu(ui, Page::Bricks, &Who::of(desk.settings.get()));
