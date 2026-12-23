@@ -190,7 +190,7 @@ impl Felt<'_> {
         }
         let (at, align, room, rows) = match (s.small, me) {
             // Over the seats' names, and short of the purse at the right.
-            (false, _) => (s.mid(105.0, 72.0), Align2::LEFT_TOP, s.len(300.0), 2),
+            (false, _) => (s.mid(105.0, 72.0), Align2::LEFT_TOP, s.len(235.0), 2),
             (true, None) => (s.mid(0.0, 292.0), Align2::CENTER_TOP, s.len(440.0), 2),
             // Left of the ring, over what you have left.
             (true, Some(_)) if !cards => (s.at(16.0, 166.0), Align2::LEFT_TOP, s.len(214.0), 4),
@@ -202,7 +202,12 @@ impl Felt<'_> {
         // Laid out once unseen, to know the box.
         let hidden = painter.with_clip_rect(Rect::NOTHING);
         let size = top::paragraph(&hidden, at, align, room - 2.0 * pad.x, rows, says, &style, kit::pal::text()).size();
-        let bubble = align.anchor_size(at, size + 2.0 * pad);
+        let mut bubble = align.anchor_size(at, size + 2.0 * pad);
+        // Beside the purse, even when that has a line about tonight.
+        if let Some(purse) = top::purse_place(ui).filter(|p| !s.small && p.intersects(bubble)) {
+            let left = (purse.left() - s.len(10.0) - bubble.width()).max(s.mid(56.0, 0.0).x);
+            bubble = bubble.translate(vec2(left.min(bubble.left()) - bubble.left(), 0.0));
+        }
         painter.rect_filled(bubble, kit::radius::BUTTON, kit::look().ground);
         painter.rect_stroke(bubble, kit::radius::BUTTON, Stroke::new(1.2, kit::pal::violet()), egui::StrokeKind::Inside);
         top::paragraph(painter, bubble.min + pad, Align2::LEFT_TOP, size.x + 1.0, rows, says, &style, kit::pal::text());

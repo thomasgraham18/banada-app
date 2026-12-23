@@ -80,7 +80,7 @@ fn every_state_says_what_it_should() {
         ("empty", &["Take a seat", "The first to sit picks", "Chips game: free, the Walrus pays", "This month's wins"][..]),
         ("seated", &["Deal", "Deals in 2", "Leave seat", "Chips game: free, the Walrus pays"]),
         ("shells", &["Shell game: you bet 50 shells, an evening", "Deals in 2"]),
-        ("turn", &["Call", "Fold", "Raise", "Nervous sweat", "Plays for its owner"]),
+        ("turn", &["Call", "Fold", "Raise", "Nervous sweat", "stand-in"]),
         ("raise", &["Call", "Half pot"]),
         ("waiting", &["Waiting for "]),
         ("runout", &["Nothing left to bet", "No more betting"]),

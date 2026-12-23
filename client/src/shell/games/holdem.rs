@@ -78,7 +78,7 @@ impl Holdem {
                 Side::Solo => None,
                 Side::Friends => self.friends.purse_note(desk.igloo.get(), stage.small),
             };
-            let note = note.as_deref().map(|n| if (stage.small || stage.u < 1.0) && n.starts_with("not used") { "not used here" } else { n });
+            let note = note.as_deref().map(|n| if n.starts_with(super::purse::UNUSED) { super::purse::UNUSED } else { n });
             let row = TopRow {
                 title: "Igloo Hold'em",
                 modes: if offered { &[("Solo", "Solo"), ("Friends' table", "Friends")] } else { &[] },

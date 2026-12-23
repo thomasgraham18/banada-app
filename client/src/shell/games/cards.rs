@@ -496,7 +496,7 @@ impl Felt {
         // back lies where the other one is.
         let cards_there = if round.over() { round.dealer.len() } else { round.dealer.len().max(2) };
         let shown = self.laid.dealer.min(cards_there);
-        let (from, y, w, most, limit) = stage.pick((-112.0, 264.0, 106.0, 118.0, 390.0), (-64.0, 150.0, 60.0, 68.0, 150.0));
+        let (from, y, w, most, limit) = stage.pick((-106.0, 263.0, 100.0, 112.0, 390.0), (-64.0, 150.0, 60.0, 68.0, 150.0));
         let apart = step(shown, from, w, most, limit);
         let slid = (((time - self.at) as f32) / SLIDE).clamp(0.0, 1.0);
         // The hidden card turns over: narrow to its edge, then wide again.

@@ -43,6 +43,8 @@ pub(super) enum Room {
 
 /// Something about the purse: what was just won, or that it isn't used.
 pub(super) type Note<'a> = Option<(&'a str, Color32)>;
+/// The note of a table that takes neither shells nor treats.
+pub(super) const UNUSED: &str = "not used here";
 
 const PLAY_MONEY: &str = "Shells are play money: found and won here, never bought with real money.";
 /// The treats and how tall each stands beside the biggest.
@@ -222,6 +224,11 @@ fn column(ui: &mut egui::Ui, at: Pos2, wide: f32, low: bool, sizes: &Sizes, shel
         let name = against(ui, pos2(right, y), galley);
         all |= name;
         y = name.bottom();
+    }
+    // Nothing about treats where they can't be used: the note stands there.
+    if let (false, Some((words, color))) = (low, note.filter(|n| n.0.starts_with(UNUSED))) {
+        let galley = line(ui, sizes, wide, &words.to_uppercase(), color);
+        return all | against(ui, pos2(right, y), galley);
     }
     let treats = Treats::lay(ui, sizes, save);
     let (treats_wide, middle) = (treats.wide(), y + 1.0 + sizes.treat / 2.0);

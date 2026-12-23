@@ -438,7 +438,7 @@ fn igloo_wall(ui: &egui::Ui, stage: &Stage) {
     let half = stage.len(stage.span() / 2.0);
     let ink = |p: Pos2| {
         let out = ((p.x - page.center().x).abs() - half * 0.75) / (half * 0.5);
-        line.gamma_multiply(0.16 + 0.34 * out.clamp(0.0, 1.0))
+        line.gamma_multiply(0.16 + 0.5 * out.clamp(0.0, 1.0))
     };
     let on = |r: f32, a: f32| foot + vec2(-a.cos() * r * wide, -a.sin() * r);
     let far = page.height() * 1.6;
@@ -639,6 +639,11 @@ pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, 
     pressed
 }
 
+/// Where [`top_row`] drew the purse this frame.
+pub(super) fn purse_place(ui: &egui::Ui) -> Option<Rect> {
+    ui.data(|d| d.get_temp::<Rect>(egui::Id::unique(PURSE)))
+}
+
 // ------------------------------------------------------------- The ledge ---
 
 /// Where Mr. Walrus stands, his line and his bubble, all in units.
@@ -693,7 +698,7 @@ pub(in crate::shell) fn ledge(ui: &egui::Ui, stage: &Stage, ledge: &Ledge, face:
     let galley = lines_galley(painter, stage.len(most) - 2.0 * pad.x, 4, says, &style, kit::pal::text(), Align::Min);
     let mut bubble = Rect::from_min_size(stage.at(corner.x, corner.y), galley.size() + 2.0 * pad);
     // Under the purse, however far down that reaches.
-    if let Some(purse) = ui.data(|d| d.get_temp::<Rect>(egui::Id::unique(PURSE))) {
+    if let Some(purse) = purse_place(ui) {
         if bubble.intersects(purse) {
             bubble = bubble.translate(vec2(0.0, purse.bottom() + 3.0 - bubble.top()));
         }

@@ -341,7 +341,7 @@ impl Felt {
         }
 
         // Its chips, with their noun.
-        let room = stage.len((cards_left.min(x + wide) - text_x - 4.0).max(20.0));
+        let room = stage.len((cards_left.min(x + wide) - text_x - stage.pick(12.0, 4.0)).max(20.0));
         let chips = if gone { "0".to_owned() } else { thousands(spot.stack) };
         let big = Type::number(stage, if stage.small { 23.0 } else if tight { 34.0 } else { 40.0 });
         tt::words(painter, stage.at(text_x, stage.pick(if tight { 127.0 } else { 148.0 }, 86.0)), Align2::LEFT_TOP, room, &chips, &big, fade(kit::pal::warm_white()));
@@ -377,9 +377,11 @@ impl Felt {
         if let Some(note) = info.note.filter(|_| !stage.small && !tight) {
             let style = Type::label(stage, stage.pick(13.0, 10.0));
             let room = (stage.at(x + wide - 2.0, 0.0).x - at.x).max(0.0);
-            // Beside the dealer's disc it takes two lines.
-            let foot = at + vec2(0.0, row_tall / 2.0);
-            tt::paragraph(painter, foot, Align2::LEFT_BOTTOM, room, 2, note, &style, kit::pal::cyan());
+            // Beside the dealer's disc there is only room for a word.
+            let fits = painter.layout_no_wrap(note.to_uppercase(), style.font.clone(), kit::pal::cyan()).size().x * 1.15 <= room;
+            let said = if fits || note == "Away" { note } else { "stand-in" };
+            let drawn = tt::words(painter, at, Align2::LEFT_CENTER, room, said, &style, kit::pal::cyan());
+            tt::named(ui, drawn, note);
         }
 
         // What it did, under the ledge.
@@ -477,7 +479,7 @@ impl Felt {
             dealer(painter, stage, at, tall, true);
         }
         let big = Type::number(stage, stage.pick(56.0, 46.0)).glowing();
-        let room = stage.len(stage.pick(138.0, 150.0));
+        let room = stage.len(stage.pick(132.0, 150.0));
         let number = tt::words(painter, stage.at(left, stage.pick(768.0, 442.0)), Align2::LEFT_TOP, room, &thousands(spot.stack), &big, kit::pal::warm_white());
         let noun = Type::body(stage, stage.pick(18.0, 14.0));
         let at = pos2(number.left(), stage.at(0.0, stage.pick(834.0, 492.0)).y.max(number.bottom()));
