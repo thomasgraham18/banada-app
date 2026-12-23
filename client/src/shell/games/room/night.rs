@@ -126,13 +126,12 @@ fn call(ui: &mut egui::Ui, state: &NightState, picking: &mut Picking, press: &mu
         (picking.day, picking.slot) = (1, 40);
     }
     let at = start + picking.day * DAY + picking.slot * 1800;
-    ui.horizontal(|ui| {
-        let day = when(at, state.now);
-        let (day, time) = day.rsplit_once(' ').unwrap_or((&day, ""));
-        stepper(ui, &mut picking.day, 0..=AHEAD_DAYS - 1, day.to_owned());
-        ui.add_space(space::M);
-        stepper(ui, &mut picking.slot, 0..=47, time.to_owned());
-    });
+    // One under the other: side by side they are wider than the column beside
+    // the games, and pushed it off the window.
+    let day = when(at, state.now);
+    let (day, time) = day.rsplit_once(' ').unwrap_or((&day, ""));
+    ui.horizontal(|ui| stepper(ui, &mut picking.day, 0..=AHEAD_DAYS - 1, day.to_owned()));
+    ui.horizontal(|ui| stepper(ui, &mut picking.slot, 0..=47, time.to_owned()));
     ui.add_space(space::S);
     if kit::primary_button(ui, "Call a night", at >= state.now + NOTICE_SECS) {
         *press = Some(Press::Ask(NightAsk::Call { at }));

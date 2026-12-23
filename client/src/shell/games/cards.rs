@@ -179,15 +179,20 @@ impl Default for Cards {
     }
 }
 
+/// How far a table grows over the size it was drawn at.
+pub(super) const GROWS: f32 = 2.6;
+
 /// A place for the table, in the middle: as wide as the page, but no taller
 /// than leaves the buttons under it in sight. `more`: what they need beyond
 /// one row.
 pub(super) fn table_place(ui: &mut egui::Ui, more: f32) -> Rect {
     let used = ui.next_widget_position().y - ui.min_rect().top();
     let room = ui.clip_rect().height() - used - UNDER - more;
-    let width = ui.available_width().min(1100.0).min(room.max(200.0) * TABLE.x / TABLE.y);
+    let width = ui.available_width().min(room.max(200.0) * TABLE.x / TABLE.y).min(TABLE.x * GROWS);
     let size = vec2(width, width * TABLE.y / TABLE.x);
-    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width().min(1100.0), size.y), Sense::hover());
+    // The whole row is taken, so the table stands in the middle of the page,
+    // over its buttons.
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), size.y), Sense::hover());
     Rect::from_min_size(pos2(row.center().x - size.x / 2.0, row.top()), size)
 }
 
@@ -258,6 +263,8 @@ impl Felt {
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::accent().gamma_multiply(0.4), 0.3);
         let k = rect.width() / TABLE.x;
+        // Words grow with a big table; in a small one they stay readable.
+        let big = k.max(1.0);
         let at = |x: f32, y: f32| rect.min + vec2(x, y) * k;
         let round = view.round;
         // How it ended, once everybody can see it.
@@ -286,13 +293,13 @@ impl Felt {
         painter.rect_filled(Rect::from_min_max(at(0.0, EDGE), rect.max).shrink2(vec2(2.0, 0.0)).with_max_y(rect.bottom() - 2.0), 0, kit::look().ground);
         kit::paint::neon_line(&painter, vec![at(24.0, EDGE), at(876.0, EDGE)], 3.0, kit::pal::violet());
         let line = view.aside.or(view.greeting.filter(|_| round.is_none())).map_or_else(|| self.walrus_says(round, &outcomes, view.helped, busy), str::to_owned);
-        let galley = painter.layout(line, text(14.0), kit::pal::text(), 320.0 * k);
-        let bubble = Rect::from_min_size(at(540.0, 40.0), galley.size() + vec2(24.0, 18.0));
+        let galley = painter.layout(line, text(14.0 * big), kit::pal::text(), 320.0 * k);
+        let bubble = Rect::from_min_size(at(540.0, 40.0), galley.size() + vec2(24.0, 18.0) * big);
         painter.rect_stroke(bubble, 0, Stroke::new(1.0, kit::pal::violet().gamma_multiply(0.7)), egui::StrokeKind::Inside);
         // The tail ends just off the walrus's cheek.
         let tip = [bubble.left_center() + vec2(0.0, -7.0), at(508.0, 80.0), bubble.left_center() + vec2(0.0, 7.0)];
         painter.add(egui::Shape::line(tip.to_vec(), Stroke::new(1.0, kit::pal::violet().gamma_multiply(0.7))));
-        painter.galley(bubble.min + vec2(12.0, 9.0), galley, kit::pal::text());
+        painter.galley(bubble.min + vec2(12.0, 9.0) * big, galley, kit::pal::text());
 
         let aurora = view.aurora;
         // The shoe the cards come from.
@@ -344,7 +351,7 @@ impl Felt {
             }
             if shown >= 2 {
                 let sees: Vec<_> = if self.laid.open { round.dealer.iter().take(shown).copied().collect() } else { round.dealer.iter().take(1).copied().collect() };
-                count(&painter, at(x - 34.0, 213.0), &sees, kit::pal::violet());
+                count(&painter, at(x - 34.0, 213.0), &sees, kit::pal::violet(), big);
             }
 
             let hands = round.hands.len();
@@ -375,7 +382,7 @@ impl Felt {
                 }
                 let cards = &hand.cards[..laid];
                 if !crowded {
-                    count(&painter, at(x - 34.0, 369.0), cards, if active { kit::accent() } else { kit::pal::muted() });
+                    count(&painter, at(x - 34.0, 369.0), cards, if active { kit::accent() } else { kit::pal::muted() }, big);
                 }
                 if hands == 1 || active {
                     mine = rules::total(cards).0;
@@ -396,10 +403,10 @@ impl Felt {
                     // No room beside the cards: the total goes underneath.
                     let (words, color) = label.unwrap_or(("", kit::pal::text_body()));
                     let dot = if words.is_empty() { "" } else { " · " };
-                    let size = if k < 0.85 { 9.0 } else { 11.0 };
+                    let size = if k < 0.85 { 9.0 } else { 11.0 * big };
                     centred(&painter, at(middle, y), &format!("{}{dot}{words}", total_words(cards)), size, color, 0.06);
                 } else if let Some((words, color)) = label.filter(|_| hands == 2) {
-                    centred(&painter, at(middle, y), words, 12.0, color, 0.16);
+                    centred(&painter, at(middle, y), words, 12.0 * big, color, 0.16);
                 }
             }
             // The stake, beside the cards.
@@ -413,7 +420,7 @@ impl Felt {
             let ending = if view.chips { result_in_chips(round) } else { result(round, view.unit) };
             banner(&painter, strip, k, &ending, self.result_shown(time, view.moves));
         } else {
-            let size = (10.0 * k).clamp(8.5, 10.0);
+            let size = (10.0 * k).max(8.5);
             let rules = [(-9.0, TABLE_RULES[0], kit::pal::muted()), (9.0, TABLE_RULES[1], kit::pal::muted())];
             // What the game is, until the first hand.
             let first = [(-17.0, FIRST_HAND, kit::pal::warm_white()), (1.0, TABLE_RULES[0], kit::pal::muted()), (17.0, TABLE_RULES[1], kit::pal::muted())];
@@ -1079,10 +1086,10 @@ pub(super) fn total_words(cards: &[rules::Card]) -> String {
 }
 
 /// A total in a small box.
-fn count(painter: &Painter, at: Pos2, cards: &[rules::Card], color: Color32) {
-    let galley = painter.layout_no_wrap(total_words(cards), mono(14.0), kit::pal::warm_white());
-    let rect = Rect::from_center_size(at, galley.size() + vec2(12.0, 8.0));
-    let rect = rect.translate(vec2(-(rect.width() - 30.0).max(0.0) / 2.0, 0.0));
+fn count(painter: &Painter, at: Pos2, cards: &[rules::Card], color: Color32, big: f32) {
+    let galley = painter.layout_no_wrap(total_words(cards), mono(14.0 * big), kit::pal::warm_white());
+    let rect = Rect::from_center_size(at, galley.size() + vec2(12.0, 8.0) * big);
+    let rect = rect.translate(vec2(-(rect.width() - 30.0 * big).max(0.0) / 2.0, 0.0));
     painter.rect_filled(rect, 0, kit::look().ground);
     painter.rect_stroke(rect, 0, Stroke::new(1.0, color), egui::StrokeKind::Inside);
     painter.galley(rect.center() - galley.size() / 2.0, galley, kit::pal::warm_white());
@@ -1122,7 +1129,7 @@ fn stake(painter: &Painter, at: Pos2, k: f32, stake: Stake, stakes: u32, chips: 
             kit::plural(stakes as usize, if stake == Stake::Salmon { "salmon bet" } else { "sardine bet" })
         }
     };
-    centred(painter, at + vec2(28.0, 58.0) * k, &words, 11.0, kit::pal::text_body(), 0.1);
+    centred(painter, at + vec2(28.0, 58.0) * k, &words, 11.0 * k.max(1.0), kit::pal::text_body(), 0.1);
 }
 
 /// `worth`: what the chip says. `unit`: "shells" or "chips".

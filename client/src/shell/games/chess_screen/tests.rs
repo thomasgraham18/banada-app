@@ -52,10 +52,10 @@ fn a_pawn_on_the_last_rank_asks_what_to_be() {
 }
 
 #[test]
-fn the_squares_are_56_in_the_smallest_window_and_80_in_the_usual_one() {
+fn the_squares_grow_with_the_window() {
     assert_eq!(square_for(vec2(676.0, 548.0)), 56.0);
-    assert_eq!(square_for(vec2(996.0, 688.0)), 80.0);
-    assert_eq!(square_for(vec2(2000.0, 2000.0)), 80.0);
+    assert_eq!(square_for(vec2(996.0, 688.0)), 84.0);
+    assert_eq!(square_for(vec2(3000.0, 2000.0)), 140.0);
     assert_eq!(square_for(vec2(200.0, 100.0)), 32.0);
 }
 

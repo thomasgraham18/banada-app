@@ -318,7 +318,7 @@ impl Lake {
             ui.label(RichText::new("Hide your creatures under the ice.").font(text_strong(16.0)).color(kit::pal::warm_white()));
             ui.label(RichText::new("Drag to move. Right-click or press R to turn.").font(text(13.0)).color(kit::pal::muted()));
         });
-        let cell = ((ui.available_height() - 110.0) / SIDE as f32).min((ui.available_width() - 2.0 * EDGE) / SIDE as f32).clamp(28.0, 52.0);
+        let cell = ((ui.available_height() - 110.0) / SIDE as f32).min((ui.available_width() - 2.0 * EDGE) / SIDE as f32).clamp(28.0, 96.0);
         let size = cell * SIDE as f32;
         let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), size + 30.0), Sense::hover());
         let grid = Grid { at: pos2(area.center().x - size / 2.0, area.top() + 8.0), cell };
@@ -439,7 +439,7 @@ impl Screen for Lake {
         let fixed = 2.0 * EDGE + GAP;
         let wide = (ui.available_width() - fixed) / (SIDE as f32 * 1.7);
         let tall = (ui.available_height() - TOP - BOTTOM - 80.0) / SIDE as f32;
-        let big = wide.min(tall).clamp(22.0, 50.0);
+        let big = wide.min(tall).clamp(22.0, 90.0);
         let small = big * 0.7;
         let (w1, w2) = (big * SIDE as f32, small * SIDE as f32);
         let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), TOP + w1 + BOTTOM), Sense::hover());

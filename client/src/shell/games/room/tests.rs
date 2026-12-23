@@ -28,6 +28,9 @@ struct Rig {
     time: f64,
     /// The words of the last frame, with where each stands.
     said: Vec<(String, Pos2)>,
+    /// The window's size, and how far right the last frame drew.
+    window: egui::Vec2,
+    widest: f32,
 }
 
 impl Drop for Rig {
@@ -83,7 +86,7 @@ impl Rig {
             Ok(says.lock().unwrap().clone())
         }));
         let room = GameRoom { service: Some(service), ..GameRoom::default() };
-        let mut rig = Rig { ctx, room, igloo, settings: crate::shell::games::tests::settings(), notes: Notifications::default(), answer, asked, dir, time: 1.0, said: Vec::new() };
+        let mut rig = Rig { ctx, room, igloo, settings: crate::shell::games::tests::settings(), notes: Notifications::default(), answer, asked, dir, time: 1.0, said: Vec::new(), window: vec2(1100.0, 2400.0), widest: 0.0 };
         rig.settle();
         rig
     }
@@ -95,13 +98,14 @@ impl Rig {
     fn frame(&mut self, events: Vec<Event>) {
         self.poll();
         self.time += 0.2;
-        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1100.0, 2400.0))), time: Some(self.time), events, ..Default::default() };
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.window)), time: Some(self.time), events, ..Default::default() };
         let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true, village: &mut Default::default() };
         let room = &mut self.room;
         let mut out = self.ctx.run_ui(input, |ui| {
             room.show(ui, &mut desk, &[]);
         });
         out.textures_delta.clear();
+        self.widest = out.shapes.iter().map(|s| s.shape.visual_bounding_rect()).filter(|r| r.is_finite()).fold(0.0, |most, r| most.max(r.right()));
         self.said.clear();
         out.shapes.iter().for_each(|s| read(&s.shape, &mut self.said));
         // A glow draws its words many times, a few points apart: once each.
@@ -371,5 +375,24 @@ fn signed_out_for_a_day_the_buy_in_comes_back() {
         });
         rig.room.poll(&rig.ctx.clone(), false, &mut rig.igloo, &[], &mut rig.notes);
         assert_eq!(rig.money(), after);
+    }
+}
+
+/// Nothing of the game room may run off the window's right edge. The column
+/// beside the games once did: the time picker was wider than it, so every
+/// card under it was too, and their buttons could not be reached.
+#[test]
+fn the_page_is_never_wider_than_the_window() {
+    let seats = ["me", "lucky", "one", "two", "three", "four"];
+    let tables = [NightGame::Chess, NightGame::FourInARow, NightGame::Dice];
+    let mut answer = takes_buy_ins();
+    answer.rooms = tables.iter().enumerate().map(|(i, &game)| view(i as u64 + 1, game, &seats, (i == 0).then_some(0), (i == 2).then_some(25))).collect();
+    let mut rig = Rig::new("wide", 1000, answer);
+    // Logical widths of the pages: the smallest window up to an ultrawide one,
+    // which covers screens scaled to 125% and 150%.
+    for wide in [700.0, 1020.0, 1140.0, 1280.0, 1670.0, 2300.0, 2870.0, 3180.0] {
+        rig.window = vec2(wide, 1200.0);
+        rig.settle();
+        assert!(rig.widest <= wide + 1.0, "{wide} wide, drawn to {}", rig.widest);
     }
 }

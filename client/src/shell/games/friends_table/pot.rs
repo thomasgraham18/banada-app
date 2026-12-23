@@ -176,7 +176,7 @@ impl PotTable {
     /// The buttons, or what is being waited for, or how it all came out.
     fn controls(&mut self, ui: &mut egui::Ui, view: &View, answer: &Answer, table: &Seated, time: f64) -> Option<Play> {
         let line = |ui: &mut egui::Ui, line: &str| {
-            ui.allocate_ui_with_layout(vec2(ui.available_width(), 36.0), egui::Layout::left_to_right(egui::Align::Center), |ui| words(ui, line, kit::pal::text()));
+            ui.allocate_ui_with_layout(vec2(ui.available_width(), 36.0), egui::Layout::top_down(egui::Align::Center), |ui| words(ui, line, kit::pal::text()));
         };
         if (table.over || view.phase == At::Over) && !self.cloth.busy(answer) {
             kit::centred_row(ui, "order", |ui| {
@@ -252,10 +252,9 @@ impl Screen for PotTable {
 
         // As wide as the page, and as tall as leaves the buttons in sight.
         let used = ui.next_widget_position().y - ui.min_rect().top();
-        let width = ui.available_width().min(1100.0);
+        let page = ui.available_width();
         let under = kit::PAGE_MARGIN_TOP + 124.0;
-        let height = (ui.clip_rect().height() - used - under).min(500.0).min(width * 0.56).max(270.0);
-        let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+        let rect = super::place(ui, page, ui.clip_rect().height() - used - under);
 
         let busy = self.cloth.busy(&answer);
         let last = answer.mine().filter(|_| answer.over && !busy).and_then(|c| c.gain);

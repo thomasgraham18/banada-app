@@ -399,7 +399,7 @@ impl Screen for Doodle {
 
         let tools = if drawer { TOOLS } else { 0.0 };
         let gaps = if drawer { 2.0 } else { 1.0 } * ui.spacing().item_spacing.x;
-        let wide = (ui.available_width() - tools - SIDE - gaps).min((ui.available_height() - 60.0) * 4.0 / 3.0).clamp(280.0, 800.0);
+        let wide = (ui.available_width() - tools - SIDE - gaps).min((ui.available_height() - 60.0) * 4.0 / 3.0).clamp(280.0, 1400.0);
         ui.horizontal_top(|ui| {
             ui.add_space(((ui.available_width() - tools - wide - SIDE - gaps) / 2.0).max(0.0));
             if drawer {

@@ -35,7 +35,7 @@ const WALRUS: [(&str, &str, &str); 3] = [
 /// Said once a run, unasked.
 static WELCOMED: AtomicBool = AtomicBool::new(false);
 /// The table's height: less in a small window, so the picker stays on screen.
-const AREA: (f32, f32) = (330.0, 400.0);
+const AREA: (f32, f32) = (330.0, 700.0);
 /// What the page needs above and below the table.
 const CHROME: f32 = 430.0;
 /// Seconds a tell shows.
@@ -331,7 +331,7 @@ impl Screen for ColdBluff {
         let (area, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         let painter = ui.painter_at(area);
         let centre = area.center() - vec2(0.0, 4.0);
-        let radius = vec2((width / 2.0 - 80.0).clamp(120.0, 300.0), height / 2.0 - 64.0);
+        let radius = vec2((width / 2.0 - 80.0).clamp(120.0, 620.0), height / 2.0 - 64.0);
         painter.add(egui::epaint::EllipseShape::stroke(centre, radius * 0.78, Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.5))));
 
         // Your seat at the bottom, the others clockwise from it.

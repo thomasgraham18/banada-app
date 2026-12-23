@@ -142,7 +142,7 @@ impl Screen for Icefall {
         let view: View = serde_json::from_value(table.view.clone()).unwrap_or_default();
         let width = ui.available_width();
         let room = ui.available_height() - TOP - 44.0;
-        let cell = ((width - 2.0 * SIDE) / COLS as f32).min(room / ROWS as f32).clamp(28.0, 66.0);
+        let cell = ((width - 2.0 * SIDE) / COLS as f32).min(room / ROWS as f32).clamp(28.0, 130.0);
         let (area, _) = ui.allocate_exact_size(vec2(width, TOP + cell * ROWS as f32 + 8.0), Sense::hover());
         let board = Rect::from_min_size(pos2(area.center().x - cell * COLS as f32 / 2.0, area.top() + TOP), vec2(cell * COLS as f32, cell * ROWS as f32));
         let painter = ui.painter_at(area);

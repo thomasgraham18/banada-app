@@ -270,8 +270,16 @@ impl SnowRun {
                 });
                 nav = super::games::menu(ui, Page::SnowRun, &super::games::Who::of(settings.get()));
                 ui.add_space(space::L);
-                let width = ui.available_width().min(SCENE.x);
-                let (rect, response) = ui.allocate_exact_size(vec2(width, width * SCENE.y / SCENE.x), Sense::click_and_drag());
+                // As large as the window allows, in the middle, with room left
+                // for the words under it.
+                let used = ui.next_widget_position().y - ui.min_rect().top();
+                let page = ui.available_width();
+                let room = ui.clip_rect().height() - used - 200.0;
+                let width = page.min(SCENE.x.max(room * SCENE.x / SCENE.y)).min(SCENE.x * 2.4);
+                let size = vec2(width, width * SCENE.y / SCENE.x);
+                let (row, _) = ui.allocate_exact_size(vec2(page, size.y), Sense::hover());
+                let rect = egui::Rect::from_min_size(egui::pos2(row.center().x - width / 2.0, row.top()), size);
+                let response = ui.interact(rect, ui.scope_id().with("slide"), Sense::click_and_drag());
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Snow Run: jump"));
                 self.play(ui, &response);
                 if self.phase == Phase::Over && !std::mem::replace(&mut self.world.counted, true) {

@@ -673,16 +673,23 @@ impl GameRoom {
             let buy = room.stake.filter(|_| room.your.is_none() && !room.started);
             let why = buy.and_then(|n| self.off(desk.igloo.get(), n));
             kit::card(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(kind.name).font(text_strong(16.0)));
-                    ui.label(RichText::new(names.join(", ")).font(text(13.0)).color(kit::pal::muted()));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let label = match () {
-                            _ if room.your.is_some() && room.your.is_some_and(|s| room.turn.contains(&s)) => "Your move".to_owned(),
-                            _ if room.your.is_some() => "Open".to_owned(),
-                            _ if !room.started => buy.map_or("Join", |_| pot::SIT).to_owned(),
-                            _ => "Watch".to_owned(),
-                        };
+                // The button first, so that many names wrap beside it rather
+                // than push it out of the column.
+                let label = match () {
+                    _ if room.your.is_some() && room.your.is_some_and(|s| room.turn.contains(&s)) => "Your move".to_owned(),
+                    _ if room.your.is_some() => "Open".to_owned(),
+                    _ if !room.started => buy.map_or("Join", |_| pot::SIT).to_owned(),
+                    _ => "Watch".to_owned(),
+                };
+                kit::split_row(
+                    ui,
+                    |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new(kind.name).font(text_strong(16.0)));
+                            ui.label(RichText::new(names.join(", ")).font(text(13.0)).color(kit::pal::muted()));
+                        });
+                    },
+                    |ui| {
                         let may = room.your.is_some() || !room.started || room.view.is_some();
                         let can = buy.is_none() || (why.is_none() && self.free());
                         if may && kit::secondary_button(ui, &label, can) {
@@ -691,8 +698,8 @@ impl GameRoom {
                             }
                             self.at = Some((room.id, None));
                         }
-                    });
-                });
+                    },
+                );
                 if room.settling {
                     pot::note(ui, "Counting the pot.");
                 } else if let Some(stake) = room.stake {

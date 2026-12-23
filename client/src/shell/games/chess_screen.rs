@@ -299,7 +299,7 @@ fn time_left(view: &View, game: &Game, seat: usize, now: u64) -> u64 {
 /// The square's side, for the room there is.
 fn square_for(room: Vec2) -> f32 {
     let fit = (room.y / 8.0).min((room.x - GAP - PANEL_MIN) / 8.0);
-    ((fit / 4.0).floor() * 4.0).clamp(32.0, 80.0)
+    ((fit / 4.0).floor() * 4.0).clamp(32.0, 140.0)
 }
 
 fn why_not(why: Refused) -> &'static str {
@@ -833,6 +833,8 @@ impl Screen for ChessScreen {
         let mut play = None;
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
+            // The board and its panel stand in the middle of the page.
+            ui.add_space(((room.x - square * 8.0 - GAP - panel) / 2.0).floor().max(0.0));
             play = self.board(ui, table, &view, set);
             if let Some(Play::Move(m)) = play {
                 let warning = (helped(&view, table) && lookout(ui, &view)).then(|| warn(&self.game, m)).flatten();

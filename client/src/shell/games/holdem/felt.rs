@@ -117,7 +117,7 @@ impl Felt {
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         let view = scene.view;
         let (w, h) = (rect.width(), rect.height());
-        let u = (h / FULL).min(w / 720.0).clamp(0.74, 1.35);
+        let u = (h / FULL).min(w / 720.0).clamp(0.74, 2.4);
         let at = |x: f32, y: f32| rect.min + vec2(w * x, h * y);
         kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::accent().gamma_multiply(0.4), 0.3);
         let busy = self.holes < 2 * order(view).len() || self.board < view.board.len();
@@ -146,7 +146,7 @@ impl Felt {
         let walrus = h * 0.235 * 1.15;
         igloo_art::paint_walrus(&painter, pos2(cx, edge), walrus, face, crate::shell::games::at_the_table(ui, scene.moves));
         let left = cx + walrus / 2.0 + 20.0;
-        let galley = painter.layout(scene.walrus.to_owned(), text((13.0 * u).max(11.0)), kit::pal::text(), (rect.right() - left - 34.0).min(250.0));
+        let galley = painter.layout(scene.walrus.to_owned(), text((13.0 * u).max(11.0)), kit::pal::text(), (rect.right() - left - 34.0).min(250.0 * u.max(1.0)));
         let middle = rect.top() + (edge - rect.top()) / 2.0;
         let bubble = Rect::from_min_size(pos2(left, middle - galley.size().y / 2.0 - 6.0), galley.size() + vec2(18.0, 12.0));
         painter.rect_stroke(bubble, 0, Stroke::new(1.0, kit::pal::violet().gamma_multiply(0.7)), egui::StrokeKind::Inside);
@@ -450,8 +450,9 @@ fn block_tall(u: f32) -> f32 {
 pub fn place(ui: &mut egui::Ui, under: f32) -> Rect {
     let used = ui.next_widget_position().y - ui.min_rect().top() + kit::PAGE_MARGIN_TOP;
     let room = ui.clip_rect().height() - used - under;
-    let width = ui.available_width().min(1100.0);
-    let height = room.clamp(248.0, (width * 0.52).max(248.0));
+    let page = ui.available_width();
+    let height = room.clamp(248.0, (page * 0.52).clamp(248.0, 1100.0));
+    let width = page.min((height * 1.95).max(1100.0));
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     Rect::from_min_size(pos2(row.center().x - width / 2.0, row.top()), vec2(width, height))
 }

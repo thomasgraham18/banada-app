@@ -454,12 +454,11 @@ impl FriendsTable {
         }
         // As wide as the page, and as tall as leaves the buttons in sight.
         let used = ui.next_widget_position().y - ui.min_rect().top();
-        let width = ui.available_width().min(1100.0);
+        let page = ui.available_width();
         // The page's top margin, the buttons and the reactions under them.
         // Looking on, there is the way to the pot under the buttons.
         let under = kit::PAGE_MARGIN_TOP + 124.0 + if answer.me.is_none() { 40.0 } else { 0.0 };
-        let height = (ui.clip_rect().height() - used - under).min(500.0).min(width * 0.56).max(270.0);
-        let (row, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+        let row = place(ui, page, ui.clip_rect().height() - used - under);
         let walrus = self.walrus(ui, desk, &answer, friends, time);
         self.table(ui, row, desk, &answer, &faces, walrus, time);
         ui.add_space(space::S);
@@ -576,11 +575,12 @@ impl FriendsTable {
         }
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         let right = rect.right() - 20.0;
+        let k = felt_scale(rect.height());
         // Clear of the Walrus's cards in the middle.
-        let wide = (rect.width() / 2.0 - 20.0 - rect.height() * 0.25).clamp(120.0, 320.0);
+        let wide = (rect.width() / 2.0 - 20.0 - rect.height() * 0.25).clamp(120.0, 320.0 * k);
         let mut top = rect.top() + rect.height() * (0.23 + 0.045) + 24.0;
         let mut line = |words: String, color: Color32| {
-            let galley = painter.layout(words, text(11.0), color, wide);
+            let galley = painter.layout(words, text(11.0 * k), color, wide);
             let at = Rect::from_min_size(pos2(right - galley.size().x, top), galley.size());
             painter.galley(at.min, galley, color);
             top = at.bottom() + 2.0;
@@ -697,7 +697,7 @@ impl FriendsTable {
 
     /// Words where the buttons are, as tall as they are.
     fn line(&self, ui: &mut egui::Ui, line: &str) {
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), 36.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), 36.0), egui::Layout::top_down(egui::Align::Center), |ui| {
             words(ui, line, kit::pal::text());
         });
     }
@@ -875,6 +875,7 @@ impl Baize<'_> {
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::accent().gamma_multiply(0.4), 0.3);
         let (w, h) = (rect.width(), rect.height());
+        let k = felt_scale(h);
         let y = |f: f32| rect.top() + h * f;
         let middle = rect.center().x;
         let aurora = self.aurora;
@@ -885,7 +886,7 @@ impl Baize<'_> {
         igloo_art::paint_walrus(&painter, pos2(middle, edge), walrus_wide, face, super::at_the_table(ui, self.moves));
         kit::paint::neon_line(&painter, vec![pos2(rect.left() + 20.0, edge), pos2(rect.right() - 20.0, edge)], 3.0, kit::pal::violet());
         let left = middle + walrus_wide / 2.0 + 24.0;
-        let galley = painter.layout(says, text(13.0), kit::pal::text(), (rect.right() - left - 36.0).min(260.0));
+        let galley = painter.layout(says, text(13.0 * k), kit::pal::text(), (rect.right() - left - 36.0).min(260.0 * k));
         let bubble = Rect::from_min_size(pos2(left, edge / 2.0 + rect.top() / 2.0 - galley.size().y / 2.0 - 7.0), galley.size() + vec2(20.0, 14.0));
         painter.rect_stroke(bubble, 0, Stroke::new(1.0, kit::pal::violet().gamma_multiply(0.7)), egui::StrokeKind::Inside);
         painter.galley(bubble.min + vec2(10.0, 7.0), galley, kit::pal::text());
@@ -894,7 +895,7 @@ impl Baize<'_> {
         // to stay clear of the tags over the seats.
         let wc = card_size((h * 0.17).min(h * 0.455 - 9.5 - 3.0 - (h * 0.23 + 7.0)));
         let shown = self.cloth.walrus;
-        let step = (wc.x + 6.0).min(200.0 / shown.max(1) as f32);
+        let step = (wc.x + 6.0).min(200.0 * k / shown.max(1) as f32);
         let from = middle - (step * shown.saturating_sub(1) as f32 + wc.x) / 2.0;
         let slid = self.slid();
         let shoe = pos2(rect.right() - 60.0, edge + 8.0);
@@ -907,13 +908,13 @@ impl Baize<'_> {
         }
         let seen: Vec<Card> = answer.walrus.iter().copied().take(if self.cloth.open { shown } else { shown.min(1) }).collect();
         if !seen.is_empty() {
-            total_box(&painter, pos2(from - 22.0, top + wc.y / 2.0), &cards::total_words(&seen), kit::pal::violet());
+            total_box(&painter, pos2(from - 22.0 * k, top + wc.y / 2.0), &cards::total_words(&seen), kit::pal::violet(), k);
         }
 
         // The clock on the left, the way the cards come on the right.
-        clock(&painter, pos2(rect.left() + 20.0, edge + h * 0.045), (w * 0.22).min(210.0));
+        clock(&painter, pos2(rect.left() + 20.0, edge + h * 0.045), (w * 0.22).min(210.0 * k));
         let right = rect.right() - 20.0;
-        let label = painter.layout_job(kit::spaced_job("CARDS COME OUT RIGHT TO LEFT", mono(10.0), kit::pal::muted(), 0.1));
+        let label = painter.layout_job(kit::spaced_job("CARDS COME OUT RIGHT TO LEFT", mono(10.0 * k), kit::pal::muted(), 0.1));
         let line_y = edge + h * 0.045 + 18.0;
         painter.galley(pos2(right - label.size().x, edge + h * 0.045 - 6.0), label.clone(), kit::pal::muted());
         let tip = pos2(right - label.size().x * 0.7, line_y);
@@ -935,7 +936,7 @@ impl Baize<'_> {
                     let place = Rect::from_center_size(pos2(column.center().x, y(0.60)), card_size(h * 0.19));
                     let points = [place.left_top(), place.right_top(), place.right_bottom(), place.left_bottom(), place.left_top()];
                     painter.extend(egui::Shape::dashed_line(&points, Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.45)), 4.0, 4.0));
-                    centred(&painter, pos2(column.center().x, y(0.82)), "Free seat", 10.0, kit::pal::muted(), 0.14);
+                    centred(&painter, pos2(column.center().x, y(0.82)), "Free seat", 10.0 * k, kit::pal::muted(), 0.14);
                 }
             }
         }
@@ -954,6 +955,7 @@ impl Baize<'_> {
     #[allow(clippy::too_many_arguments)]
     fn seat(&self, painter: &Painter, column: Rect, i: usize, chair: &Chair, face: &Face, answer: &Answer, shoe: Pos2, ui: &egui::Ui, on_it: &OnIt) {
         let h = column.height();
+        let k = felt_scale(h);
         let y = |f: f32| column.top() + h * f;
         let middle = column.center().x;
         let mine = answer.me == Some(i);
@@ -976,8 +978,8 @@ impl Baize<'_> {
         };
         if let Some((words, color)) = tag {
             let at = pos2(middle, y(0.455));
-            let galley = painter.layout_job(kit::spaced_job(&words.to_uppercase(), mono(10.0), fade(color), 0.14));
-            let frame = Rect::from_center_size(at, galley.size() + vec2(14.0, 6.0));
+            let galley = painter.layout_job(kit::spaced_job(&words.to_uppercase(), mono(10.0 * k), fade(color), 0.14));
+            let frame = Rect::from_center_size(at, galley.size() + vec2(14.0, 6.0) * k);
             painter.rect_stroke(frame, 0, Stroke::new(1.0, fade(color).gamma_multiply(0.8)), egui::StrokeKind::Inside);
             painter.galley(at - galley.size() / 2.0 + vec2(0.7, 0.0), galley, fade(color));
         }
@@ -1000,16 +1002,16 @@ impl Baize<'_> {
             let from = centre - (step * laid.len().saturating_sub(1) as f32 + card.x) / 2.0;
             let active = dealt && lies && chair.active() == Some(n);
             let faded = dim || hands > 1 && !active && !answer.over;
-            for (k, c) in laid.iter().enumerate() {
-                let to = pos2(from + step * k as f32, top);
-                let at = if self.cloth.newest == Some((Some((i, n)), k)) { shoe.lerp(to, slid) } else { to };
+            for (nth, c) in laid.iter().enumerate() {
+                let to = pos2(from + step * nth as f32, top);
+                let at = if self.cloth.newest == Some((Some((i, n)), nth)) { shoe.lerp(to, slid) } else { to };
                 paint_card(painter, Rect::from_min_size(at, card), Some(*c), aurora, faded);
             }
             if hands > 1 && !laid.is_empty() {
                 let color = if active { kit::accent() } else { kit::pal::muted() };
                 let done = hand.outcome.filter(|_| lies && rules::total(laid).0 > 21);
                 let words = if done.is_some() { format!("{} over", cards::total_words(laid)) } else { cards::total_words(laid) };
-                total_box(painter, pos2(centre, top + card.y + 12.0), &words, color);
+                total_box(painter, pos2(centre, top + card.y + 12.0 * k), &words, color, k);
             }
         }
 
@@ -1019,22 +1021,22 @@ impl Baize<'_> {
         let total = laid.map(|c| cards::total_words(c));
         let gain = chair.gain.filter(|_| answer.over && lies && !self.cloth.busy(answer));
         let parts = on_it(chair, gain);
-        let lay = |words: &str, color: Color32| painter.layout_no_wrap(words.to_owned(), mono(12.0), fade(color));
-        let boxed = total.as_ref().map(|t| painter.layout_no_wrap(t.clone(), mono(13.0), kit::pal::warm_white()).size().x + 10.0);
+        let lay = |words: &str, color: Color32| painter.layout_no_wrap(words.to_owned(), mono(12.0 * k), fade(color));
+        let boxed = total.as_ref().map(|t| painter.layout_no_wrap(t.clone(), mono(13.0 * k), kit::pal::warm_white()).size().x + 10.0 * k);
         let mut wide = boxed.map_or(0.0, |b| b + 8.0);
         for (words, color, shell) in &parts {
-            wide += lay(words, *color).size().x + if *shell { 16.0 } else { 0.0 } + 8.0;
+            wide += lay(words, *color).size().x + if *shell { 16.0 * k } else { 0.0 } + 8.0;
         }
         let mut x = middle - (wide - 8.0) / 2.0;
         if let (Some(total), Some(width)) = (&total, boxed) {
             let color = if mine && !dim { kit::accent() } else { fade(kit::pal::muted()) };
-            total_box(painter, pos2(x + width / 2.0, line), total, color);
+            total_box(painter, pos2(x + width / 2.0, line), total, color, k);
             x += width + 8.0;
         }
         for (words, color, shell) in parts {
             if shell {
-                igloo_art::paint_shell(painter, Rect::from_center_size(pos2(x + 6.0, line), Vec2::splat(13.0)));
-                x += 16.0;
+                igloo_art::paint_shell(painter, Rect::from_center_size(pos2(x + 6.0 * k, line), Vec2::splat(13.0 * k)));
+                x += 16.0 * k;
             }
             let galley = lay(&words, color);
             painter.galley(pos2(x, line - galley.size().y / 2.0), galley.clone(), fade(color));
@@ -1043,9 +1045,9 @@ impl Baize<'_> {
 
         // The buddy, and what it is up to. In a small table the lines under it
         // move up, to stay off the frame.
-        let owner_line = y(0.978).min(column.bottom() - 9.0);
-        let name_line = y(0.933).min(owner_line - 13.0);
-        let foot = pos2(middle, y(0.908).min(name_line - 8.0));
+        let owner_line = y(0.978).min(column.bottom() - 9.0 * k);
+        let name_line = y(0.933).min(owner_line - 13.0 * k);
+        let foot = pos2(middle, y(0.908).min(name_line - 8.0 * k));
         if let Some(d) = &face.buddy {
             // No taller than the room under what is bet.
             let size = (h * 0.125).min(column.width() * 0.5).min(foot.y - line - 6.0) * (0.6 + 0.4 * d.relative_size().min(1.0));
@@ -1077,35 +1079,35 @@ impl Baize<'_> {
                     Emote::Laugh => "Ha ha",
                     Emote::Facepalm => "Oh no",
                 };
-                let galley = painter.layout_no_wrap(words.to_owned(), text(12.0), kit::pal::warm_white());
-                let size_of = galley.size() + vec2(10.0, 4.0);
+                let galley = painter.layout_no_wrap(words.to_owned(), text(12.0 * k), kit::pal::warm_white());
+                let size_of = galley.size() + vec2(10.0, 4.0) * k;
                 let at = pos2((foot.x + size * 0.45).min(column.right() - size_of.x), foot.y - size * 0.95);
                 let bubble = Rect::from_min_size(at, size_of);
                 painter.rect_filled(bubble, 0, kit::look().ground);
                 painter.rect_stroke(bubble, 0, Stroke::new(1.0, kit::accent()), egui::StrokeKind::Inside);
-                painter.galley(bubble.min + vec2(5.0, 2.0), galley, kit::pal::warm_white());
+                painter.galley(bubble.min + vec2(5.0, 2.0) * k, galley, kit::pal::warm_white());
             }
         }
-        let name = painter.layout_job(egui::text::LayoutJob::simple_singleline(face.pal.clone(), text_strong(13.0), fade(kit::pal::warm_white())));
-        let tag = face.standing.as_ref().map_or(0.0, |s| levels::rank_tag_width(painter, 16.0, s) + 3.0);
+        let name = painter.layout_job(egui::text::LayoutJob::simple_singleline(face.pal.clone(), text_strong(13.0 * k), fade(kit::pal::warm_white())));
+        let tag = face.standing.as_ref().map_or(0.0, |s| levels::rank_tag_width(painter, 16.0 * k, s) + 3.0);
         // The rank only where the whole name still fits after it.
-        let mark = face.standing.as_ref().zip(face.buddy.as_ref().filter(|_| face.named)).map(|(s, d)| levels::rank_mark(painter, d.buddy.species, s, text_strong(13.0), fade(kit::pal::warm_white())));
+        let mark = face.standing.as_ref().zip(face.buddy.as_ref().filter(|_| face.named)).map(|(s, d)| levels::rank_mark(painter, d.buddy.species, s, text_strong(13.0 * k), fade(kit::pal::warm_white())));
         let mark = mark.filter(|m| tag + m.width() + name.size().x <= column.width() - 6.0);
         let before = mark.as_ref().map_or(0.0, levels::RankMark::width);
         let room = column.width() - 6.0 - tag - before;
         let left = middle - (tag + before + room.min(name.size().x)) / 2.0;
         if let Some(standing) = &face.standing {
-            levels::rank_tag(painter, pos2(left, name_line), 16.0, standing);
+            levels::rank_tag(painter, pos2(left, name_line), 16.0 * k, standing);
         }
         let bar = mark.and_then(|m| m.paint(painter, pos2(left + tag, name_line)));
         levels::classified_hover(ui, bar);
-        kit::paint::text_elided(painter, pos2(left + tag + before, name_line), &face.pal, text_strong(13.0), fade(kit::pal::warm_white()), room);
+        kit::paint::text_elided(painter, pos2(left + tag + before, name_line), &face.pal, text_strong(13.0 * k), fade(kit::pal::warm_white()), room);
         let (under, color) = if chair.show {
             (if column.width() < 140.0 { "For show".to_owned() } else { "Plays for show".to_owned() }, kit::pal::muted())
         } else {
             (face.owner.chars().take(12).collect(), if mine { kit::accent() } else { kit::pal::muted() })
         };
-        centred(painter, pos2(middle, owner_line), &under, 10.0, color, 0.14);
+        centred(painter, pos2(middle, owner_line), &under, 10.0 * k, color, 0.14);
     }
 }
 
@@ -1140,10 +1142,12 @@ fn gain_color(gain: i64) -> Color32 {
 
 /// How a round ended, framed in the felt's corner: a headline over a line.
 fn result_box(painter: &Painter, room: Rect, title: &str, color: Color32, line: String) {
-    let wide = (room.width() - 16.0).min(300.0);
-    let lay = |size: f32| painter.layout_job(kit::spaced_job(&title.to_uppercase(), kit::mono_bold(size), color, 0.04));
+    // `room` is the felt over the Walrus's edge, so it says how big the felt is.
+    let k = felt_scale((room.height() + 11.0) / 0.23);
+    let wide = (room.width() - 16.0).min(300.0 * k);
+    let lay = |size: f32| painter.layout_job(kit::spaced_job(&title.to_uppercase(), kit::mono_bold(size * k), color, 0.04));
     let title = lay(15.0 * (wide / lay(15.0).size().x).min(1.0));
-    let line = painter.layout(line, text(11.0), kit::pal::text(), wide);
+    let line = painter.layout(line, text(11.0 * k), kit::pal::text(), wide);
     let size = vec2(title.size().x.max(line.size().x) + 16.0, title.size().y + line.size().y + 8.0);
     let frame = Rect::from_min_size(room.min, size);
     painter.rect_filled(frame, 0, kit::look().ground);
@@ -1189,6 +1193,20 @@ fn move_row(ui: &mut egui::Ui, round: &Round, asking: bool, insurance: (String, 
     play
 }
 
+/// How big the felt's words and boxes are, for its height.
+pub(super) fn felt_scale(height: f32) -> f32 {
+    (height / 500.0).clamp(1.0, 2.2)
+}
+
+/// A place for the felt on a page this wide with this much room under it:
+/// as large as both allow, in the middle.
+pub(super) fn place(ui: &mut egui::Ui, page: f32, room: f32) -> Rect {
+    let height = room.min(page * 0.56).clamp(270.0, 1100.0);
+    let width = page.min((height * 2.2).max(1100.0));
+    let (row, _) = ui.allocate_exact_size(vec2(page, height), Sense::hover());
+    Rect::from_min_size(pos2(row.center().x - width / 2.0, row.top()), vec2(width, height))
+}
+
 /// The widest card, no wider than `most`, at which `n` in `room` still each
 /// show their rank: a large card's takes more of it than a small one's.
 fn card_width(room: f32, n: usize, most: f32) -> f32 {
@@ -1222,9 +1240,9 @@ pub(super) fn paint_card(painter: &Painter, rect: Rect, card: Option<Card>, auro
 }
 
 /// A total in a small box around a point.
-fn total_box(painter: &Painter, at: Pos2, words: &str, color: Color32) {
-    let galley = painter.layout_no_wrap(words.to_owned(), mono(13.0), kit::pal::warm_white());
-    let rect = Rect::from_center_size(at, galley.size() + vec2(10.0, 4.0));
+fn total_box(painter: &Painter, at: Pos2, words: &str, color: Color32, k: f32) {
+    let galley = painter.layout_no_wrap(words.to_owned(), mono(13.0 * k), kit::pal::warm_white());
+    let rect = Rect::from_center_size(at, galley.size() + vec2(10.0, 4.0) * k);
     painter.rect_filled(rect, 0, kit::look().ground);
     painter.rect_stroke(rect, 0, Stroke::new(1.0, color), egui::StrokeKind::Inside);
     painter.galley(rect.center() - galley.size() / 2.0, galley, kit::pal::warm_white());

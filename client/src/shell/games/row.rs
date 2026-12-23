@@ -176,8 +176,11 @@ pub fn show(ui: &mut egui::Ui, view: &View, table: &Table) -> Option<Move> {
     // Room for a column beside the board, or else the seats go above it and
     // the story below.
     let beside = width >= 480.0 + GAP + SIDE;
-    let w = if beside { (width - SIDE - GAP).min(760.0) } else { width.min(760.0) };
-    let h = (w * 0.64).clamp(372.0, 480.0);
+    // As large as the page allows, without the board's foot going out of sight.
+    let tall = (ui.clip_rect().height() - 220.0).max(480.0);
+    let w = if beside { width - SIDE - GAP } else { width };
+    let w = w.min(tall / 0.64).min(1100.0);
+    let h = (w * 0.64).clamp(372.0, 704.0);
     if !beside {
         ui.horizontal_wrapped(|ui| {
             for seat in 0..view.players.len() {
@@ -189,7 +192,8 @@ pub fn show(ui: &mut egui::Ui, view: &View, table: &Table) -> Option<Move> {
     }
     // One block for both, so what is placed inside can't move what follows.
     let across = if beside { w + GAP + SIDE } else { w };
-    let (area, _) = ui.allocate_exact_size(vec2(across, h), Sense::hover());
+    let (line, _) = ui.allocate_exact_size(vec2(width.max(across), h), Sense::hover());
+    let area = Rect::from_min_size(pos2(line.center().x - across / 2.0, line.top()), vec2(across, h));
     let rect = Rect::from_min_size(area.min, vec2(w, h));
     board(ui, rect, view, table, &mut chosen);
     if beside {

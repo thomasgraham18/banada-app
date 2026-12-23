@@ -367,7 +367,8 @@ impl Daily {
         // A hand whose cards are still coming has no square yet.
         let done = &answer.past[..answer.past.len().saturating_sub(usize::from(busy && over))];
         let chips = self.purse.filter(|_| busy).unwrap_or(answer.chips);
-        ui.horizontal(|ui| {
+        // Over the middle of the table.
+        kit::centred_row(ui, "hand", |ui| {
             kit::mono_label(ui, &format!("Hand {number} of {HANDS}"), 13.0, kit::accent(), 0.2);
             ui.add_space(space::L);
             kit::mono_label(ui, &format!("{} chips", thousands(chips)), 15.0, kit::pal::warm_white(), 0.1);
