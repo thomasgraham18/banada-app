@@ -286,9 +286,9 @@ impl Felt {
                 (true, true) => [6.0 + i as f32 * 24.0, 108.0, 22.0],
                 (true, false) => [38.0 + i as f32 * 8.0, 108.0 + i as f32 * 3.0, 15.0],
                 (false, true) if tight => [wide - 86.0 + i as f32 * 42.0, 146.0, 40.0],
-                (false, true) => [wide - 108.0 + i as f32 * 52.0, 112.0, 48.0],
+                (false, true) => [wide - 108.0 + i as f32 * 52.0, 124.0, 48.0],
                 (false, false) if tight => [wide - 42.0 + i as f32 * 10.0, 150.0 + i as f32 * 6.0, 30.0],
-                (false, false) => [wide - 76.0 + i as f32 * 18.0, 116.0 + i as f32 * 8.0, 42.0],
+                (false, false) => [wide - 76.0 + i as f32 * 18.0, 126.0 + i as f32 * 8.0, 42.0],
             };
             if !stage.small && !tight {
                 cards_left = cards_left.min(x + cx);
@@ -303,7 +303,7 @@ impl Felt {
 
         // Its name, with the level, the rank and the tusk.
         let font = text_strong(stage.font(stage.pick(20.0, 14.5)));
-        let name_y = stage.at(0.0, stage.pick(130.0, 76.0)).y;
+        let name_y = stage.at(0.0, stage.pick(136.0, 76.0)).y;
         let mut at = stage.at(text_x, 0.0).x;
         let right = stage.at((cards_left - 6.0).min(x + wide - 4.0), 0.0).x;
         let emblem = font.size * 1.25;
@@ -333,13 +333,13 @@ impl Felt {
         let room = stage.len((cards_left.min(x + wide) - text_x - 4.0).max(20.0));
         let chips = if gone { "0".to_owned() } else { thousands(spot.stack) };
         let big = Type::number(stage, if stage.small { 23.0 } else if tight { 34.0 } else { 40.0 });
-        tt::words(painter, stage.at(text_x, stage.pick(142.0, 86.0)), Align2::LEFT_TOP, room, &chips, &big, fade(kit::pal::warm_white()));
+        tt::words(painter, stage.at(text_x, stage.pick(148.0, 86.0)), Align2::LEFT_TOP, room, &chips, &big, fade(kit::pal::warm_white()));
         let small = Type::body(stage, stage.pick(16.0, 12.0));
-        let noun = stage.at(text_x, stage.pick(185.0, 110.0));
+        let noun = stage.at(text_x, stage.pick(190.0, 110.0));
         let noun = tt::words(painter, noun, Align2::LEFT_TOP, stage.len(x + wide - text_x), "chips left", &small, fade(kit::pal::muted()));
 
         // The dealer's disc, and whether somebody else is at the seat.
-        let row = (noun.bottom() + stage.len(stage.pick(4.0, 0.0))).max(stage.at(0.0, stage.pick(208.0, 123.0)).y);
+        let row = (noun.bottom() + stage.len(stage.pick(4.0, 0.0))).max(stage.at(0.0, stage.pick(212.0, 123.0)).y);
         let row_tall = stage.len(stage.pick(26.0, 14.0)).max(14.0);
         let mut at = pos2(stage.at(text_x, 0.0).x, row + row_tall / 2.0);
         if view.button == seat {
