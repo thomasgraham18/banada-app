@@ -146,6 +146,12 @@ impl App {
         let state = sign.as_ref().map(|(_, s)| &s.state);
         let settings = self.settings.get();
         let is_simple = simple(settings);
+        // Waiting for the owner's yes: ask, so it goes on by itself.
+        if is_simple && !settings.just_useful && settings.sign_in_ready && settings.account.as_ref().is_some_and(|a| !a.approved) {
+            let wait = self.account.wait_for_yes(&mut self.settings, ctx);
+            ctx.request_repaint_after(wait);
+        }
+        let settings = self.settings.get();
         if settings.press_pending {
             if let_in(settings) {
                 if let (Some((i, _)), Some(SignState::Install | SignState::Update | SignState::Ready | SignState::Failed(_))) = (&sign, state) {
