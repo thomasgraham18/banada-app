@@ -164,6 +164,11 @@ impl Games {
     }
 
     #[cfg(feature = "ui-testing")]
+    pub fn test_waiting(&mut self, friends: &[Friend]) -> bool {
+        self.room.test_waiting(&mut self.igloo, friends)
+    }
+
+    #[cfg(feature = "ui-testing")]
     pub fn test_board(&mut self, game: banada_core::gamenight_result::NightGame, settings: &SettingsStore, friends: &[Friend]) -> bool {
         self.room.test_board(game, settings, friends)
     }

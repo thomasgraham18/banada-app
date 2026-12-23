@@ -347,6 +347,15 @@ impl App {
                 self.go(Page::GameNight);
                 self.test_state()
             }
+            // Friends waiting at open tables, and a site that takes buy-ins.
+            "waiting" => {
+                self.need_buddy()?;
+                if !self.games.test_waiting(self.friends.others()) {
+                    return Err("Nobody to wait. Make some first: friends <n>.".into());
+                }
+                self.go(Page::GameNight);
+                self.test_state()
+            }
             "board" => {
                 use banada_core::gamenight_result::NightGame as G;
                 self.need_buddy()?;

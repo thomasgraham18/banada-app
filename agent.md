@@ -424,6 +424,7 @@ updates run for real: in the server folder, `start-seconds` slows a start, and a
   back to the real one.
 - `board <walrus|icefall|under-the-ice|whiteout|cold-bluff|snow-doodle>`: a game room board against buddies, also a held one.
 - `night <none|planned|doors|playing|off>`: Game Night against a made-up site (after `friends`).
+- `waiting`: the game room with friends' tables to join (one for shells) on a made-up site that takes buy-ins (after `friends` and `shells`).
 - `decor <key|all|none>`: own and set out a village decoration (a full spot lets its oldest go);
   `village built|empty`: the village's projects (the made-up pots are cleared);
   `village pot <project> <n>`: one made-up pot, full is built (after `friends`). Home only shows the
