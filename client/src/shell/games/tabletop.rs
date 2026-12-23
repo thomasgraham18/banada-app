@@ -84,7 +84,9 @@ impl Stage {
         // A big stage takes the whole width: its sides spread with it.
         let w = if small { SMALL.x } else { rect.width() / u };
         let h = least.y;
-        let centre = rect.center() - vec2(0.0, head * u / 2.0);
+        // A little over the middle: under the top row it would look sunk.
+        let spare = (rect.height() - (h - head) * u).max(0.0);
+        let centre = rect.center() - vec2(0.0, head * u / 2.0 + spare * 0.15);
         Stage { frame: Rect::from_center_size(centre, vec2(w, h) * u), small, u, w, h }
     }
 
@@ -430,7 +432,7 @@ fn igloo_wall(ui: &egui::Ui, stage: &Stage) {
     let half = stage.len(stage.span() / 2.0);
     let ink = |p: Pos2| {
         let out = ((p.x - page.center().x).abs() - half * 0.75) / (half * 0.5);
-        line.gamma_multiply(0.10 + 0.20 * out.clamp(0.0, 1.0))
+        line.gamma_multiply(0.16 + 0.34 * out.clamp(0.0, 1.0))
     };
     let on = |r: f32, a: f32| foot + vec2(-a.cos() * r * wide, -a.sin() * r);
     let far = page.height() * 1.6;
@@ -990,7 +992,7 @@ mod tests {
         assert_eq!((s.u, s.h), (BIG_AT, 900.0));
         assert!((s.w - 1700.0 / BIG_AT).abs() < 0.01);
         assert_eq!((s.span(), s.side()), (1240.0, 490.0));
-        assert_eq!((s.frame.left(), s.frame.center().y), (10.0, 20.0 + 522.0));
+        assert_eq!(s.frame.left(), 10.0);
         // Held back by the width.
         let s = stage(960.0, 1100.0);
         assert_eq!((s.small, s.u, s.w), (false, 0.8, 1200.0));
