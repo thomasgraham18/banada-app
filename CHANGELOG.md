@@ -8,20 +8,14 @@ Semantic Versioning.
 ## [Unreleased]
 <!-- release: big -->
 
-### Added
-- A simple first launch for someone new: one Minecraft sign with one button, four pictures for everything else, and Mr. Walrus with somebody stuck in a block of ice. The buddy, the village and the games come when you crack it. Settings has "Just the useful stuff" to put a buddy away on one PC.
-
-### Changed
-- Installing Banada has nothing to press: run the setup, watch the bar, and Banada opens. It now puts an icon on the desktop too.
-
-<!-- release: big -->
-
 ### Changed
 - **Brick by Brick, redrawn:** bigger lists and buttons that grow with the window. Every row says what you get, what it costs and when you can have it, and Hunter points out what pays back fastest.
 - **Buildings pay at once:** each one adds 10% to everything your village earns from the moment it stands, and keeps it through a Thaw. The one-off shell gift for building is gone.
 - **Tools you can feel:** each pair of mittens makes taps half as strong again, and each ice pick makes the Flurry 20 seconds longer. Their prices now follow your village.
+- Installing Banada has nothing to press: run the setup, watch the bar, and Banada opens. It now puts an icon on the desktop too.
 
 ### Added
+- A simple first launch for someone new: one Minecraft sign with one button, four pictures for everything else, and Mr. Walrus with somebody stuck in a block of ice. The buddy, the village and the games come when you crack it. Settings has "Just the useful stuff" to put a buddy away on one PC.
 - **Game hours:** Banada now keeps how long you play each game, by month and year, on a new "Game hours"
   page under Play. It counts Steam and Epic games, Minecraft, and full-screen games Windows knows about, while
   Banada is running. It stays on your PC, and a box on the page switches it off.
