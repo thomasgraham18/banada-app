@@ -112,9 +112,11 @@ impl BuddyUi {
                     Tab::Story | Tab::About => None,
                 };
                 match tall {
-                    // The scroll area adds its own margin under the page.
+                    // From the page's top, wherever the parts left the cursor;
+                    // the scroll area adds its own margin under the page.
                     Some(tall) => {
-                        ui.allocate_exact_size(vec2(ui.available_width(), (sheet.fit.len(tall) - space::XL).max(0.0)), Sense::hover());
+                        let reach = vec2(ui.available_width(), (sheet.fit.len(tall) - space::XL).max(0.0));
+                        ui.allocate_rect(Rect::from_min_size(sheet.fit.origin, reach), Sense::hover());
                     }
                     // These two are laid out as ever, under the tabs.
                     None => {

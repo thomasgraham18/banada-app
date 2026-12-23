@@ -7,6 +7,9 @@
 ; logs) lives in %LOCALAPPDATA%\BanadaMods and is NOT removed on uninstall:
 ; the receipts are what lets Banada undo mods it installed in games.
 ;
+; Run by hand there is nothing to press: a progress bar, then Banada opens
+; (errors still show).
+;
 ; Banada updates itself by running a newer copy of this installer with
 ; /VERYSILENT /SUPPRESSMSGBOXES /NORESTART; the [Run] section then starts
 ; the new version again.
@@ -34,6 +37,7 @@ DefaultDirName={localappdata}\Programs\Banada
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
+DisableFinishedPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -53,9 +57,6 @@ UninstallDisplayIcon={app}\banada.exe
 UninstallDisplayName=Banada
 SetupLogging=yes
 
-[Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "banada.exe"; Flags: ignoreversion
 
@@ -63,16 +64,33 @@ Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "banada.exe"; Flags: ignorev
 ; The AppUserModelID lets Banada's Windows pop-ups show under its own name
 ; (services/background.rs APP_ID). It must match that, and never change.
 Name: "{autoprograms}\Banada"; Filename: "{app}\banada.exe"; AppUserModelID: "Banada.App"; Check: NewShortcut('{autoprograms}\Banada.lnk')
-Name: "{autodesktop}\Banada"; Filename: "{app}\banada.exe"; Tasks: desktopicon; Check: NewShortcut('{autodesktop}\Banada.lnk')
+Name: "{autodesktop}\Banada"; Filename: "{app}\banada.exe"; Check: NewShortcut('{autodesktop}\Banada.lnk')
 
 [Registry]
 ; "Start Banada when I sign in" (Settings) adds this value; uninstalling removes it.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Banada"; Flags: uninsdeletevalue dontcreatekey
 
 [Run]
-; Normal install: offer to start Banada on the last page.
-Filename: "{app}\banada.exe"; Description: "{cm:LaunchProgram,Banada}"; Flags: nowait postinstall skipifsilent
-; Silent install (an update from inside Banada): start the new version.
-Filename: "{app}\banada.exe"; Flags: nowait; Check: WizardSilent
+; Start Banada: after a hand-run install, and after a silent one (an update
+; from inside Banada). This one line covers both, so it starts once.
+Filename: "{app}\banada.exe"; Flags: nowait
 
 #include "shortcuts.iss"
+
+var
+  Pressed: Integer; // the last page pressed past, so none is pressed twice
+
+// Inno Setup shows its Ready page even with every page off, and stops to ask
+// when Banada is open (it sits in the tray). Press Next on those two. A
+// Preparing page without that question is an error: leave it up.
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if WizardSilent or (Pressed = CurPageID) then
+    exit;
+  if (CurPageID = wpReady) or ((CurPageID = wpPreparing) and WizardForm.PreparingYesRadio.Visible) then
+  begin
+    Pressed := CurPageID;
+    // WM_COMMAND, as a click sends it: works with the window in the background.
+    PostMessage(WizardForm.NextButton.Parent.Handle, $0111, 0, WizardForm.NextButton.Handle);
+  end;
+end;

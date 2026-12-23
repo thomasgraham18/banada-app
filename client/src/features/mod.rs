@@ -107,6 +107,40 @@ pub struct GuideStep {
     pub done: bool,
 }
 
+/// The simple Banada's one big button (`Feature::sign`): a pack that goes from
+/// nothing to playing with one press.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sign {
+    /// The pack's id in the catalog.
+    pub entry_id: String,
+    pub state: SignState,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SignState {
+    /// The pack list isn't here yet.
+    Loading,
+    /// Nothing installed: "Install and play".
+    Install,
+    /// Everything between the press and playing, as one piece of work.
+    Working {
+        /// 0 to 1 over all of it, never going back; `None`: can't be said.
+        share: Option<f32>,
+        /// Time left, once it can be said honestly.
+        left: Option<std::time::Duration>,
+        /// What is happening, in plain words.
+        words: String,
+    },
+    /// Installed: "Play".
+    Ready,
+    /// "Update and play".
+    Update,
+    /// Why it stopped, in plain words; a press tries again.
+    Failed(String),
+    /// It needs an answer that only the feature's own page can ask for.
+    Asks,
+}
+
 /// Is `available` a newer version than `installed`? Compared as semver;
 /// if either isn't semver, any difference counts.
 pub fn is_newer(available: &str, installed: &str) -> bool {
@@ -205,6 +239,16 @@ pub trait Feature {
     fn played(&self) -> Option<String> {
         self.playing().map(|p| p.name)
     }
+    /// The pack for the simple Banada's sign, if this feature has one. `None`:
+    /// not this feature, or it has no pack to offer.
+    fn sign(&self) -> Option<Sign> {
+        None
+    }
+    /// The sign's button: whatever is still missing is got, then the game
+    /// starts if `start` (else it stops at `Ready`).
+    fn press_sign(&mut self, _start: bool, _cx: &mut Cx) {}
+    /// "Start the game when it's done" was switched while it works.
+    fn start_after(&mut self, _start: bool) {}
     /// The first-run steps, while the player has nothing to play yet and
     /// this feature has something to offer. `None` once it doesn't apply.
     fn guide(&self) -> Option<Vec<GuideStep>> {

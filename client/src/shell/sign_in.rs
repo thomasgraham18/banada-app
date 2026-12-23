@@ -28,6 +28,9 @@ pub fn door(s: &Settings, begun: bool) -> Door {
         (Some(_), true) => Door::Hatch,
         // Nobody can sign in yet: straight to the buddy.
         (None, true) if !s.sign_in_ready => Door::Hatch,
+        // Who asked for the ice (`shell::simple`) signs in for it, whatever was
+        // said at the door before.
+        (None, true) if s.wants_buddy => if begun { Door::Hatch } else { Door::SignIn },
         (None, true) if !s.door_later && !s.sign_in_needed => if begun { Door::Hatch } else { Door::SignIn },
         _ => Door::Open,
     }
@@ -89,7 +92,8 @@ pub fn door_page(ui: &mut egui::Ui, account: &mut Account, settings: &mut Settin
                 button(ui, account);
                 ui.add_space(space::M);
                 if account.step() == Step::Idle && kit::link(ui, "Not now, just the packs", kit::pal::muted(), true) {
-                    settings.update(|s| s.door_later = true);
+                    // Back to the simple Banada, where the ice still waits.
+                    settings.update(|s| (s.door_later, s.wants_buddy, s.reveal_due) = (true, false, false));
                 }
             });
         });

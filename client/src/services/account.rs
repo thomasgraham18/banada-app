@@ -31,6 +31,7 @@ use std::{
 
 use banada_core::{
     account::{self, authorize_url, random_secret, read_callback, Callback, Me, SignIn, SignedIn},
+    buddy::CardPost,
     net::Server,
 };
 use eframe::egui;
@@ -129,7 +130,13 @@ pub struct Account {
     pub minecraft: MinecraftField,
     /// The player's Discord picture.
     pub portraits: banada_ui::portrait::Portraits,
+    /// Asking whether the owner has said yes: when last, and the answer.
+    asked_in: Option<Instant>,
+    let_in: Option<Receiver<Option<Me>>>,
 }
+
+/// How often somebody waiting to be let in asks.
+const ASK_LET_IN: Duration = Duration::from_secs(20);
 
 /// "Your Minecraft name" in Settings.
 #[derive(Default)]
@@ -190,6 +197,15 @@ impl MinecraftField {
             }
         }
     }
+}
+
+/// `None`: not yet (or the site didn't say).
+fn am_i_in(wipe: u32) -> Option<Me> {
+    let (server, turn) = social_server().ok()?;
+    let ask = serde_json::to_value(CardPost { wipe, ..CardPost::default() }).ok()?;
+    let (status, bytes) = server.post_answer("/buddies", &ask).ok()?;
+    heard(status, turn);
+    account::parse_me(&bytes).filter(|me| status == 200 && me.approved && is_current(turn))
 }
 
 fn save_minecraft(name: Option<String>) -> Result<Option<String>, String> {
@@ -354,6 +370,37 @@ impl Account {
             let _ = std::fs::remove_file(file);
         }
         settings.update(signed_out);
+    }
+
+    /// Somebody signed in and waiting, who has no buddy yet: nothing else of
+    /// theirs asks the site, so this does, now and then, until it says yes.
+    /// A card-less lineup post: refused while waiting, and answered with who
+    /// they are once they're in. Returns how long until the next one.
+    pub fn wait_for_yes(&mut self, settings: &mut SettingsStore, ctx: &egui::Context) -> Duration {
+        match self.let_in.as_ref().map(Receiver::try_recv) {
+            Some(Ok(answer)) => {
+                self.let_in = None;
+                if let Some(me) = answer {
+                    settings.update(|s| know(s, me));
+                    return ASK_LET_IN;
+                }
+            }
+            Some(Err(mpsc::TryRecvError::Disconnected)) => self.let_in = None,
+            Some(Err(mpsc::TryRecvError::Empty)) | None => {}
+        }
+        let left = self.asked_in.map_or(Duration::ZERO, |at| ASK_LET_IN.saturating_sub(at.elapsed()));
+        if self.let_in.is_some() || !left.is_zero() {
+            return left.max(Duration::from_secs(1));
+        }
+        self.asked_in = Some(Instant::now());
+        let (tx, rx) = mpsc::channel();
+        self.let_in = Some(rx);
+        let (wipe, ctx) = (settings.get().buddy_wipe, ctx.clone());
+        thread::spawn(move || {
+            let _ = tx.send(am_i_in(wipe));
+            ctx.request_repaint();
+        });
+        ASK_LET_IN
     }
 
     /// Every frame while the window is open: may friends sign in by now?

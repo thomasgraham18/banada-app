@@ -6,8 +6,9 @@
 //! with the SHA-256 GitHub lists for it (`digest`): the download is checked
 //! against that before anything runs it. A release without a digest, a file
 //! name or address that doesn't look like Prism's, or a size that's way off
-//! is refused. The caller runs the checked installer normally: the friend
-//! clicks through it, nothing is installed silently.
+//! is refused. Only the checked file is run: with its normal window from the
+//! Minecraft page's button, and quietly (`/S`) when the friend pressed the
+//! one "Install and play" button, falling back to the window if that fails.
 
 use std::{
     io::Read,

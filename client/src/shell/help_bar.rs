@@ -96,6 +96,23 @@ impl HelpBar {
             });
     }
 
+    /// The same from a button drawn elsewhere (the simple Banada's header):
+    /// the words first, and then the asking.
+    pub fn popup_from(&mut self, from: &egui::Response, owner: &str) {
+        egui::Popup::from_toggle_button_response(from)
+            .align(egui::RectAlign::BOTTOM_END)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                let before = self.help.ready();
+                ui.allocate_ui_with_layout(vec2(230.0, 96.0), egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    self.nav_button(ui, owner);
+                });
+                if before && !self.help.ready() {
+                    ui.close();
+                }
+            });
+    }
+
     /// The bar at the top of the window, and the small one on top of everything.
     pub fn show(&mut self, ui: &mut egui::Ui, owner: &str, notes: &mut Notifications) {
         let state = self.help.state();
