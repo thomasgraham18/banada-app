@@ -234,6 +234,7 @@ fn habits_card(ui: &mut egui::Ui, cx: &mut Cx) {
         if shown.changed() {
             cx.settings.update(|s| s.skip_player = !player);
         }
+        useful_switch(ui, cx);
         if super::buddy::has_buddy(cx.settings.get()) {
             ui.add_space(space::M);
             let on = cx.settings.get().buddy.tour.is_some();
@@ -244,6 +245,25 @@ fn habits_card(ui: &mut egui::Ui, cx: &mut Cx) {
             ui.label(RichText::new(hint).color(kit::pal::muted()));
         }
     });
+}
+
+/// Put the buddy away for the simple Banada, or bring it back. It is kept
+/// as it is either way.
+fn useful_switch(ui: &mut egui::Ui, cx: &mut Cx) {
+    let settings = cx.settings.get();
+    let name = settings.buddy.name.clone();
+    if super::buddy::has_buddy(settings) {
+        ui.add_space(space::M);
+        if kit::small_button(ui, "Just the useful stuff", true) {
+            cx.settings.update(|s| (s.just_useful, s.offer_declined) = (true, true));
+        }
+        ui.label(RichText::new(format!("The simple Banada, without {name} and the games. Nothing is lost.")).color(kit::pal::muted()));
+    } else if settings.just_useful && !name.is_empty() {
+        ui.add_space(space::M);
+        if kit::small_button(ui, &super::simple::words::bring_back(&name), true) {
+            super::simple::bring_back(cx.settings);
+        }
+    }
 }
 
 /// What Banada tells its own site, and the switch to stop it.

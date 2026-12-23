@@ -13,6 +13,7 @@ mod optins_page;
 mod player;
 mod settings_page;
 mod sign_in;
+mod simple;
 mod snow_run;
 pub mod tour;
 mod window_size;
@@ -236,6 +237,8 @@ pub struct App {
     #[cfg(feature = "ui-testing")]
     control: test_control::Control,
     tour: tour::TourUi,
+    /// The simple Banada: somebody without a buddy.
+    simple: simple::Simple,
 }
 
 /// This long away and coming back gets one calm summary.
@@ -292,6 +295,7 @@ impl App {
         let mut app = App {
             features,
             tour: Default::default(),
+            simple: Default::default(),
             page: Page::Home,
             tasks,
             notes,
@@ -711,8 +715,9 @@ impl App {
                 self.settings.update(|s| s.buddy.night = Some(since));
             }
         }
+        // The owner's gifts wait at the site until there is a buddy.
         let gifts = self.friends.gifts();
-        if !gifts.is_empty() {
+        if !gifts.is_empty() && buddy::has_buddy(self.settings.get()) {
             let owner = self.owner();
             for gift in &gifts {
                 let given = self.games.igloo.update(|i| gift::apply(i, gift));
@@ -787,6 +792,7 @@ impl App {
         // Whoever is signed in by now, before the buddy counts today.
         self.record_year();
         self.poll_buddy(ctx);
+        self.poll_simple(ctx);
         let repaint = {
             let ctx = ctx.clone();
             move || ctx.request_repaint()
@@ -1622,6 +1628,17 @@ impl eframe::App for App {
             kit::window::resize_edges(ui);
             return;
         }
+        // The lights coming on for a buddy just met (or brought back), then
+        // the simple Banada for who has none. Neither is asked about sharing
+        // until there is a buddy.
+        if self.reveal_waits() {
+            self.reveal_ui(ui);
+            return;
+        }
+        if simple::simple(self.settings.get()) {
+            self.simple_ui(ui);
+            return;
+        }
         // The very first time, a parcel waits at the door: only that. Also
         // while a buddy that already hatched finds its aura.
         let door = self.buddy.door(self.settings.get()) == sign_in::Door::SignIn;
@@ -1667,45 +1684,7 @@ impl eframe::App for App {
 
         let mut nav = if wrapping { None } else { self.nav_panel(ui) };
 
-        if self.close_blocked {
-            egui::Panel::top("shell-close-blocked")
-                .frame(
-                    egui::Frame::new()
-                        .fill(kit::pal::amber().gamma_multiply(0.06))
-                        .stroke(egui::Stroke::new(1.0, kit::pal::amber().gamma_multiply(0.5)))
-                        .inner_margin(Margin::symmetric(space::L as i8, space::S as i8)),
-                )
-                .show(ui, |ui| {
-                    if self.close_when_idle {
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.label(
-                                RichText::new("Stopping safely… Banada closes as soon as it can.")
-                                    .color(kit::pal::amber()),
-                            );
-                        });
-                        return;
-                    }
-                    let (_, close_anyway) = kit::split_row(
-                        ui,
-                        |ui| {
-                            ui.label(
-                                RichText::new("Wait for the current task to finish, then close the app.")
-                                    .color(kit::pal::amber()),
-                            );
-                        },
-                        |ui| kit::secondary_button(ui, "Close anyway", true),
-                    );
-                    if close_anyway {
-                        // Ask every task to stop where it safely can.
-                        let ids: Vec<_> = self.tasks.running().map(|t| t.id).collect();
-                        for id in ids {
-                            self.tasks.cancel(id);
-                        }
-                        self.close_when_idle = true;
-                    }
-                });
-        }
+        self.close_blocked_banner(ui);
 
         let owner = self.owner();
         self.help.show(ui, &owner, &mut self.notes);
@@ -2217,6 +2196,49 @@ impl App {
         } else {
             self.quitting = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    /// Closing was asked for while something runs.
+    fn close_blocked_banner(&mut self, ui: &mut egui::Ui) {
+        if self.close_blocked {
+            egui::Panel::top("shell-close-blocked")
+                .frame(
+                    egui::Frame::new()
+                        .fill(kit::pal::amber().gamma_multiply(0.06))
+                        .stroke(egui::Stroke::new(1.0, kit::pal::amber().gamma_multiply(0.5)))
+                        .inner_margin(Margin::symmetric(space::L as i8, space::S as i8)),
+                )
+                .show(ui, |ui| {
+                    if self.close_when_idle {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(
+                                RichText::new("Stopping safely… Banada closes as soon as it can.")
+                                    .color(kit::pal::amber()),
+                            );
+                        });
+                        return;
+                    }
+                    let (_, close_anyway) = kit::split_row(
+                        ui,
+                        |ui| {
+                            ui.label(
+                                RichText::new("Wait for the current task to finish, then close the app.")
+                                    .color(kit::pal::amber()),
+                            );
+                        },
+                        |ui| kit::secondary_button(ui, "Close anyway", true),
+                    );
+                    if close_anyway {
+                        // Ask every task to stop where it safely can.
+                        let ids: Vec<_> = self.tasks.running().map(|t| t.id).collect();
+                        for id in ids {
+                            self.tasks.cancel(id);
+                        }
+                        self.close_when_idle = true;
+                    }
+                });
         }
     }
 
