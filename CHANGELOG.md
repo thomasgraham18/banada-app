@@ -7,6 +7,10 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- **The friends' table at Igloo 21 has a new look**, the pot game too: your friends sit around Mr. Walrus,
+  your cards and buttons are big at the bottom, and every button says what it does.
+
 ### Fixed
 - Mr. Walrus's game room: the column with Game night, the tables and the picked game no longer runs off the right edge of the window.
 - Game tables stand in the middle of the page, over their buttons, and grow with the window: Igloo 21, Hold'em, chess, the game room's boards and Snow Run.
