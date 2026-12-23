@@ -59,41 +59,44 @@ pub fn show(ui: &mut egui::Ui, fit: Fit, place: &Place, boards: &Boards, thaw: &
     }
     let painter = ui.painter();
     for ([x, y, w, h], podium_card) in [(first, true), (second, false)] {
+        // A tall card is laid out upright, whichever way the two stand.
+        let upright = columns || h > 0.7 * w;
         // The art is drawn on a board of its own, scaled to the card.
-        let (art, ground) = if columns {
+        // A row's art: taller cards draw it larger, while the words keep room.
+        let row = ((h - 20.0) / 205.0).min((w - 284.0) / 260.0).min(1.5);
+        let (art, ground) = if upright {
             // 370 wide, its ground line `room` under its top.
-            let k = (w / 370.0).min(h / 290.0);
+            let k = (w / 370.0).min(h / 440.0);
             let room = (h / k - 150.0).min(350.0);
             let art = Fit::new(fit.pos(x + (w - 370.0 * k) / 2.0, y + h - (room + 150.0) * k), fit.k * k);
             (art, room)
         } else {
-            // The art is 205 tall; a low row gets it smaller.
-            let k = ((h - 20.0) / 205.0).min(1.0);
-            (Fit::new(fit.pos(x + 18.0, y + (h - 205.0 * k) / 2.0), fit.k * k), 200.0)
+            // The art is 205 tall and its line 260 wide.
+            (Fit::new(fit.pos(x + 18.0, y + (h - 205.0 * row) / 2.0), fit.k * row), 200.0)
         };
         if podium_card {
-            podium(painter, art, ground, columns, &boards.podium);
+            podium(painter, art, ground, upright, &boards.podium);
         } else {
-            versus(painter, art, ground, columns, thaw);
+            versus(painter, art, ground, upright, thaw);
         }
         let color = if podium_card { kit::pal::amber() } else { kit::pal::violet() };
-        let (left, span) = if columns { (12.0, 346.0) } else { (0.0, 260.0) };
+        let (left, span) = if upright { (12.0, 346.0) } else { (0.0, 260.0) };
         art.neon_line(painter, left, left + span, ground, 2.5, color);
         let (name, words) = if podium_card { ("Boards", &boards.line) } else { ("Thaw & Order", &thaw.line) };
-        let (left, top, wide) = if columns {
+        let (left, top, wide) = if upright {
             let under = 112.0 * (w / 370.0).clamp(0.9, 1.0);
             (x + 20.0, y + h - under, w - 30.0)
         } else {
-            (x + 296.0, f32::NAN, w - 314.0)
+            (x + 36.0 + 260.0 * row, f32::NAN, w - 260.0 * row - 54.0)
         };
-        let size = if columns { 18.0 } else { 17.5 };
+        let size = if upright { 18.0 } else { 17.5 };
         let mut job = kit::spaced_job(words, fit.font(text, size), kit::pal::muted(), 0.0);
         job.wrap.max_width = fit.len(wide);
         job.wrap.max_rows = 4;
         let galley = painter.layout_job(job);
         let tall = 34.0 + galley.size().y / fit.k;
         let top = if top.is_nan() { y + (h - tall) / 2.0 } else { top };
-        fit.words(painter, left, top + 14.0, Align::Min, text_strong, if columns { 24.0 } else { 23.0 }, 0.0, kit::pal::text(), wide, name);
+        fit.words(painter, left, top + 14.0, Align::Min, text_strong, if upright { 24.0 } else { 23.0 }, 0.0, kit::pal::text(), wide, name);
         painter.galley(fit.pos(left, top + 32.0), galley, kit::pal::muted());
     }
     open

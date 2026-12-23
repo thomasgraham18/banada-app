@@ -147,7 +147,7 @@ fn call(ui: &mut egui::Ui, at: &Column, state: &NightState, picking: &mut Pickin
         (picking.day, picking.slot) = (1, 40);
     }
     if state.won > 0 {
-        fit.text(&painter, 4.0, y + 74.0, Align::Min, text, 17.0, kit::pal::muted(), &format!("Pick an evening. You've won {}.", state.won));
+        fit.text(&painter, 4.0, y + 78.0, Align::Min, text, 17.0, kit::pal::muted(), &format!("Pick an evening. You've won {}.", state.won));
     }
 
     // Arrows to the other week, and on a wide page what happens next.
@@ -330,6 +330,8 @@ fn table(ui: &mut egui::Ui, at: &Column, state: &NightState, night: &NightView, 
 /// The room the round table takes, and its middle.
 const SEATS_TALL: f32 = 270.0;
 const SEATS_MIDDLE: f32 = 122.0;
+/// The most a name at the table may take.
+const SEAT_NAME: f32 = 130.0;
 
 /// The round table: seated and IN buddies round it, MAYBEs behind, dimmed.
 #[allow(clippy::too_many_arguments)]
@@ -366,16 +368,23 @@ fn seats(ui: &egui::Ui, fit: Fit, top: f32, width: f32, state: &NightState, nigh
         })
         .collect();
     placed.sort_by(|a, b| a.0.y.total_cmp(&b.0.y));
-    for (spot, name, dressed, dim) in placed {
-        let alpha = if dim { 0.4 } else { 1.0 };
+    for (spot, _, dressed, dim) in &placed {
+        let alpha = if *dim { 0.4 } else { 1.0 };
         if let Some(d) = dressed {
             let size = fit.len(86.0) * (0.65 + 0.35 * d.relative_size().min(1.0));
-            let foot = buddy::standing(&d, spot + vec2(0.0, fit.len(28.0)), size);
-            art::paint_buddy(painter, &d, foot, size, kit::sprite::Pose { alpha, ..Default::default() });
+            let foot = buddy::standing(d, *spot + vec2(0.0, fit.len(28.0)), size);
+            art::paint_buddy(painter, d, foot, size, kit::sprite::Pose { alpha, ..Default::default() });
         }
+    }
+    // Every name over every buddy.
+    for (spot, name, _, dim) in placed {
+        let alpha = if dim { 0.4 } else { 1.0 };
         let color = if name == "You" { kit::accent() } else { kit::pal::warm_white() };
-        let galley = painter.layout_no_wrap(name.to_owned(), fit.font(kit::text_strong, 16.0), color.gamma_multiply(alpha));
-        painter.galley(pos2(spot.x - galley.size().x / 2.0, spot.y + fit.len(36.0)), galley, color);
+        let galley = kit::fit::line(painter, fit.len(SEAT_NAME), kit::fit::LEAST_TEXT, fit.font(kit::text_strong, 16.0), 0.0, color.gamma_multiply(alpha), name);
+        // A seat at the side keeps its name inside the column.
+        let (left, half) = (fit.pos(0.0, 0.0).x, galley.size().x / 2.0);
+        let middle = spot.x.max(left + half).min(left + fit.len(width) - half);
+        painter.galley(pos2(middle - half, spot.y + fit.len(36.0)), galley, color);
     }
     if night.guests.is_empty() {
         fit.text(painter, width / 2.0, top + SEATS_MIDDLE, Align::Center, text, 17.0, kit::pal::muted(), "Nobody yet");

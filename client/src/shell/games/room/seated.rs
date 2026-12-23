@@ -140,19 +140,6 @@ fn result_words(game: &str, names: &[&str], winners: &[usize]) -> String {
     }
 }
 
-#[cfg(test)]
-mod result_tests {
-    use super::result_words;
-
-    #[test]
-    fn a_result_reads_as_a_sentence() {
-        let names = ["Sam", "Jo", "Ash"];
-        assert_eq!(result_words("Chess", &names[..2], &[1]), "Chess in Banada: Jo beat Sam.");
-        assert_eq!(result_words("Icefall", &names, &[0]), "Icefall in Banada: Sam beat Jo and Ash.");
-        assert_eq!(result_words("Chess", &names[..2], &[]), "Chess in Banada: Sam and Jo drew.");
-    }
-}
-
 /// Who is in `room`'s seat `i`.
 pub(super) fn face(room: &RoomView, i: usize, desk: &Desk, friends: &[Friend]) -> SeatFace {
     let seat = &room.seats[i];
@@ -205,4 +192,17 @@ fn waiting(ui: &mut egui::Ui, room: &RoomView, faces: &[SeatFace]) {
     let line = if room.seats.len() < 2 { "Waiting for the others." } else { "Start when everyone's in." };
     ui.label(RichText::new(line).font(text(13.0)).color(kit::pal::muted()));
     ui.add_space(space::S);
+}
+
+#[cfg(test)]
+mod result_tests {
+    use super::result_words;
+
+    #[test]
+    fn a_result_reads_as_a_sentence() {
+        let names = ["Sam", "Jo", "Ash"];
+        assert_eq!(result_words("Chess", &names[..2], &[1]), "Chess in Banada: Jo beat Sam.");
+        assert_eq!(result_words("Icefall", &names, &[0]), "Icefall in Banada: Sam beat Jo and Ash.");
+        assert_eq!(result_words("Chess", &names[..2], &[]), "Chess in Banada: Sam and Jo drew.");
+    }
 }
