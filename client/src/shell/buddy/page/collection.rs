@@ -136,12 +136,13 @@ fn hat_card(ui: &mut egui::Ui, fit: Fit, rect: Rect, hat: Hat, me: &Me, big: boo
     let room = h - 118.0 - more;
     if worn {
         let dressed = me.dressed;
-        let own = fit.len((h - 134.0 - more).min(w * 0.8) / banada_ui::buddy3d::tall(&dressed).max(0.92));
+        // Its aura rises over it, so it stands a little under the room's height.
+        let own = fit.len((h - 134.0 - more).min(w * 0.8) * 0.86 / banada_ui::buddy3d::tall(&dressed).max(0.92));
         let foot = fit.pos(middle, y + 18.0 + room - 8.0);
         art::paint_stage(&painter, &dressed, standing(&dressed, foot, own), own / dressed.relative_size(), Default::default(), None);
     } else {
-        let side = (h - 126.0 - more).min(w * 0.8);
-        let place = Rect::from_center_size(fit.pos(middle, y + 18.0 + room / 2.0), egui::Vec2::splat(fit.len(side)));
+        // As wide as the card lets it be: most hats are wider than tall.
+        let place = Rect::from_center_size(fit.pos(middle, y + 18.0 + room / 2.0), fit.vec(w * 0.8, h - 126.0 - more));
         art::paint_hat(&painter, place, hat, state != HatState::Locked);
     }
     let name = if state == HatState::Locked { kit::pal::text_body() } else { kit::pal::text() };
@@ -280,7 +281,7 @@ pub(super) fn show(buddy: &BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, s
     let rows = Feat::ALL.len().div_ceil(columns);
     let each = (width - 18.0 * (columns - 1) as f32) / columns as f32;
     let room = height - 26.0 - y - (rows - 1) as f32 * 14.0;
-    let tall = (room / rows as f32).clamp(96.0, 160.0);
+    let tall = (room / rows as f32).clamp(96.0, 230.0);
     for (i, (feat, near)) in nearest_first(me).into_iter().enumerate() {
         let at = pos2((i % columns) as f32 * (each + 18.0), y + (i / columns) as f32 * (tall + 14.0));
         achievement(ui, fit, Rect::from_min_size(at, vec2(each, tall)), feat, near, me);

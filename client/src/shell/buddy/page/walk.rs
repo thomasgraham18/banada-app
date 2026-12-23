@@ -121,6 +121,7 @@ fn dot(fit: Fit, painter: &egui::Painter, x: f32, ground: f32, color: egui::Colo
 }
 
 /// A name and a line under a mark on the line.
+#[allow(clippy::too_many_arguments)]
 fn caption(fit: Fit, painter: &egui::Painter, x: f32, ground: f32, width: f32, name: &str, under: &str, color: egui::Color32) {
     fit.words(painter, x, ground + 36.0, Align::Center, text_strong, 21.0, 0.0, kit::pal::text(), width, name);
     fit.words(painter, x, ground + 63.0, Align::Center, text, 17.0, 0.0, color, width, under);
@@ -275,7 +276,7 @@ pub(super) fn title(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, me: &Me) {
     heading(ui, fit, x, y, kit::accent(), &words);
     let points = growth::total(&me.save);
     let said = match me.dressed.stage.next() {
-        Some(next) if next == Stage::Elder => format!("{} is growing into it. This one only takes time.", me.save.name),
+        Some(Stage::Elder) => format!("{} is growing into it. This one only takes time.", me.save.name),
         Some(next) => format!(
             "{} of {} points to {}. Doing things together gets there sooner.",
             thousands(points),
@@ -291,6 +292,7 @@ pub(super) fn title(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, me: &Me) {
 impl BuddyUi {
     /// The next stage, dimmed, standing at `at` (units). When the buddy has
     /// just grown it breaks out of the ice, once, when it can be seen.
+    #[allow(clippy::too_many_arguments)]
     fn next_stage(&mut self, ui: &mut egui::Ui, fit: Fit, at: Vec2, tall: f32, next: Stage, me: &Me, settings: &mut SettingsStore) {
         let d = &me.dressed;
         let block = fit.rect(at.x - tall / 2.0, at.y - tall, tall, tall);

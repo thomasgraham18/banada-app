@@ -112,7 +112,8 @@ fn full(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, big: bool, me: &M
     // The walk ahead.
     let elder = (if big { 282.0 } else { 262.0 }) * grown;
     let tiles_end = top + 162.0 + 2.0 * tall + gap;
-    walk::title(ui, fit, x, (ground - elder.max(208.0) - 10.0).max(tiles_end + 24.0), me);
+    let title = ground - if big { 218.0 } else { 228.0 };
+    walk::title(ui, fit, x, title.max(tiles_end + 24.0), me);
     let ahead = walk::Ahead { from: past_card, to: width, ground, tall: elder, big };
     walk::ahead(buddy, ui, fit, ahead, me, settings);
 

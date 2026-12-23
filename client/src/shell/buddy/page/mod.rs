@@ -190,6 +190,7 @@ pub(in crate::shell) fn day_words(day: &str) -> Option<String> {
 }
 
 /// Mono figures that keep their place, their middle at `y`.
+#[allow(clippy::too_many_arguments)]
 fn figures(fit: Fit, painter: &egui::Painter, x: f32, y: f32, align: Align, units: f32, color: Color32, words: &str) -> egui::Rect {
     fit.text(painter, x, y, align, mono_bold, units, color, words)
 }

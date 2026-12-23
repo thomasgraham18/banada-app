@@ -133,6 +133,7 @@ pub(super) fn count(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, siz
 
 /// The day as a long slot for turning up and ten short ones, lit by points;
 /// those the best tile would light are marked.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn slots(fit: Fit, painter: &egui::Painter, x: f32, y: f32, width: f32, tall: f32, save: &BuddySave, next: u32) {
     const FIRST: f32 = 180.0;
     let mint = kit::pal::mint();
@@ -189,7 +190,12 @@ pub(super) fn paint(ui: &mut egui::Ui, fit: Fit, rect: Rect, one: &Tile, best: b
     let white = kit::pal::text().gamma_multiply(alpha);
     let under = if one.done { mint.gamma_multiply(alpha) } else if best { kit::pal::text_body() } else { kit::pal::muted() };
     let picture = |ui: &egui::Ui, rect: Rect| sticker::paint_in(ui.painter(), sticker::fitted(rect, one.sticker, 0.5), one.sticker, pose);
-    if w < 360.0 {
+    if w < 360.0 && h < 116.0 {
+        // Too narrow and low to stand the picture over the words.
+        picture(ui, fit.rect(x + 10.0, y + (h - 56.0) / 2.0, 56.0, 56.0));
+        fit.words(&painter, x + 74.0, y + h / 2.0 - 10.0, Align::Min, text_strong, 18.0, 0.0, white, w - 74.0 - 48.0, one.title);
+        fit.words(&painter, x + 74.0, y + h / 2.0 + 16.0, Align::Min, text, 15.5, 0.0, under, w - 82.0, &one.under);
+    } else if w < 360.0 {
         picture(ui, fit.rect(x + 14.0, y + 10.0, 80.0, h - 72.0));
         fit.words(&painter, x + 14.0, y + h - 42.0, Align::Min, text_strong, 18.0, 0.0, white, w - 24.0, one.title);
         fit.words(&painter, x + 14.0, y + h - 19.0, Align::Min, text, 15.5, 0.0, under, w - 24.0, &one.under);

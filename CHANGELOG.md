@@ -13,6 +13,9 @@ Semantic Versioning.
   Banada is running. It stays on your PC, and a box on the page switches it off.
 
 ### Changed
+- **Your buddy's page is redrawn** to use the whole window. Today shows its card, what is left to do today, the
+  walk to its next age, what you are close to getting and who came to the door. Collection has its trophies,
+  keepsakes, hats and achievements. "Not your animal? Try another" is now on About.
 - **A new player card:** a friend's card, and your own, is your buddy in its own neon frame with its level, a few
   numbers and the send buttons at the foot. FLIP turns it over to the rest.
 - The buddy's places are one slim bar with your treats and every digit of your shells beside it. In a small window

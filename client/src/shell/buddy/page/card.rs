@@ -41,7 +41,10 @@ pub(super) fn data(buddy: &BuddyUi, me: &Me, settings: &Settings, you: Option<&Y
         data.standing = None;
     }
     // What the card's face has no room for.
-    let brought = kit::plural(me.save.brought as usize, "pack or update");
+    let brought = match me.save.brought {
+        1 => "1 pack or update".to_owned(),
+        n => format!("{n} packs or updates"),
+    };
     data.lately.push((format!("{brought} brought in, {} in Snow Run.", kit::plural(me.save.slides as usize, "slide")), kit::pal::text_body()));
     data
 }

@@ -112,6 +112,7 @@ fn row(ui: &mut egui::Ui, fit: Fit, rect: Rect, entry: &Entry, me: &Me, hidden: 
 }
 
 /// The newest `count` lines, each `h` tall, from `y` down.
+#[allow(clippy::too_many_arguments)]
 fn lines(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, w: f32, h: f32, count: usize, me: &Me, hidden: bool) -> Option<Nav> {
     let mut nav = None;
     let now = crate::shell::now_secs();
