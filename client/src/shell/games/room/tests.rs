@@ -147,6 +147,12 @@ impl Rig {
         self.said.iter().filter(|(t, _)| t.to_lowercase().contains(&words.to_lowercase())).count()
     }
 
+    /// What `game`'s chip for `stake` says of why it's off.
+    fn off(&self, game: &str, stake: u32) -> Option<String> {
+        let kind = kinds().find(|k| k.name == game).unwrap();
+        self.room.buy_ins(self.igloo.get(), kind).0.into_iter().find(|c| c.stake == stake)?.why
+    }
+
     /// Click `game`'s tile, so that its card is the one shown.
     fn pick(&mut self, game: &str) {
         self.press(game, 0);
@@ -264,15 +270,16 @@ fn a_seat_the_site_shows_stays_held() {
 
 #[test]
 fn what_cannot_be_paid_is_off_and_says_why() {
-    for (name, shells, helped, why) in [
-        ("poor", 30, 0, "You need 50 shells."),
-        ("helped", 50, 40, "The Walrus's help can't buy a seat: you'd need 65 shells."),
+    for (name, shells, helped, stake, why) in [
+        ("poor", 30, 0, 50, "You need 50 shells."),
+        ("helped", 50, 40, 25, "The Walrus's help can't buy a seat: you'd need 65 shells."),
     ] {
         let mut rig = Rig::new(name, shells, takes_buy_ins());
         rig.igloo.update(|s| s.helped = helped);
         rig.settle();
         rig.pick("Snowballs");
-        assert!(rig.says(why) > 0, "{why}: {:?}", rig.said);
+        // The chip says so under the pointer; a game for fun isn't in doubt.
+        assert_eq!((rig.off("Snowballs", stake).as_deref(), rig.says(why)), (Some(why), 0));
         rig.press("50", 0);
         rig.press("open a table", 0);
         assert!(rig.asked().iter().all(|a| buy_of(a).is_none()));
@@ -281,7 +288,7 @@ fn what_cannot_be_paid_is_off_and_says_why() {
     // A site that can't say takes no buy-in.
     let mut rig = Rig::new("shut", 500, Answer::default());
     rig.pick("Icicles");
-    assert!(rig.says("The server can't take buy-ins just now.") > 0, "{:?}", rig.said);
+    assert_eq!(rig.off("Icicles", 50).as_deref(), Some("The server can't take buy-ins just now."));
     rig.press("open a table", 0);
     assert_eq!((rig.asked(), rig.money()), (vec![], (500, 500)));
 }
