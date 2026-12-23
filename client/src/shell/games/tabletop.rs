@@ -353,7 +353,7 @@ impl<'a> Action<'a> {
     }
     /// The filled call to action (Deal, Next hand, ...), at its size.
     pub fn lit(mut self) -> Self {
-        (self.state, self.big, self.small, self.heavy) = (State::Lit, (52.0, 21.0), (30.0, 15.0), true);
+        (self.state, self.big, self.small, self.heavy) = (State::Lit, (52.0, 19.0), (30.0, 15.0), true);
         self
     }
     /// Dashed and not to be pressed; `why` takes the line's place.
@@ -827,10 +827,10 @@ pub(in crate::shell) fn result_plate(ui: &egui::Ui, stage: &Stage, rect: Rect, l
     let round = f32::from(kit::radius::CARD).min(rect.height() / 3.0);
     painter.rect_filled(rect, round, kit::look().ground);
     kit::paint::neon_rect(painter, rect, 2.0, faded, 0.9 * ease);
-    let mut style = Type::name(stage, stage.pick(32.0, 20.0)).glowing();
+    let mut style = Type::name(stage, stage.pick(30.0, 19.0)).glowing();
     style.spacing = 0.08;
-    style.font.size = style.font.size.min(rect.height() * 0.6);
-    words(painter, rect.center(), Align2::CENTER_CENTER, rect.width() - 16.0, label, &style, faded);
+    style.font.size = style.font.size.min(rect.height() * 0.5);
+    words(painter, rect.center(), Align2::CENTER_CENTER, rect.width() - rect.height().max(32.0), label, &style, faded);
     named(ui, rect, label);
 }
 

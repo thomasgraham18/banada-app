@@ -175,7 +175,9 @@ impl Fit {
     /// The words and pictures in a row, over the small line if there is one.
     /// Whether its second line was cut short.
     fn written(self, painter: &egui::Painter, rect: Rect, button: &Button, enabled: bool, ink: Color32) -> bool {
-        let room = rect.width() - self.len(16.0).min(rect.width() * 0.12);
+        // Words that fill a filled button to its edge look squeezed.
+        let (margin, most) = if matches!(button.kind, Kind::Lit(_)) { (32.0, 0.14) } else { (16.0, 0.12) };
+        let room = rect.width() - self.len(margin).min(rect.width() * most);
         let under_ink = button.under_ink.unwrap_or(match button.kind {
             Kind::Lit(_) => ink,
             _ => pal::muted(),
