@@ -270,11 +270,6 @@ impl<'a> Stage<'a> {
         }
     }
 
-    /// A place in the yard for something bought, with the thing on it.
-    pub fn yard(&mut self, spot: Spot, what: Sticker, shown: Shown) {
-        self.thing(what, places::spot(spot), shown);
-    }
-
     /// A friend's plot: their igloo, lit and smoking while they are in, their
     /// buddy and chosen thing, and their name over the roof.
     pub fn neighbour(&mut self, plot: Plot, n: Neighbour) {

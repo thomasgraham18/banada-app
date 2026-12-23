@@ -115,6 +115,8 @@ pub enum Page {
 /// Something a page asks the shell to do (collected while drawing).
 pub enum Nav {
     Go(Page),
+    /// Something moved, put out or put away in Home's Arrange mode.
+    Yard(crate::games::yard::Change),
     /// Press a feature card's button (index into `features`).
     CardAction(usize),
     /// Start a content update: the feature's index and the pack's id.
@@ -531,6 +533,9 @@ impl App {
         if self.page == Page::Space {
             self.disk_space.left();
         }
+        if self.page == Page::Home {
+            self.buddy.arranging = None;
+        }
         if self.page == Page::SnowRun {
             self.snow_run.left(&mut self.settings);
         }
@@ -689,7 +694,7 @@ impl App {
                 post.purse = Some(gift::purse(self.games.igloo.get()));
                 post.standing = Some(crate::games::levels::standing(self.games.igloo.get()));
                 // Friends see what is out at the spot.
-                post.spot = self.games.igloo.get().village.spot().iter().map(|d| d.word().to_owned()).collect();
+                post.spot = self.games.igloo.get().village.for_friends().iter().map(|d| d.word().to_owned()).collect();
             }
             let wait = self.friends.poll(&buddy::key(settings), post, move || repaint.request_repaint());
             ctx.request_repaint_after(wait);
@@ -1851,6 +1856,10 @@ impl eframe::App for App {
                 ctx.request_repaint();
             }
             Some(Nav::CollectHaul) => self.games.collect_haul(),
+            Some(Nav::Yard(change)) => {
+                let shelf = self.games.stall.shelf();
+                self.games.igloo.update(|s| change.apply(s, &games::stall_on_hand(&shelf)));
+            }
             Some(Nav::Keepsake) => {
                 self.wrapped.keepsake(self.settings.get());
                 ctx.request_repaint();

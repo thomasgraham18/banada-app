@@ -94,7 +94,7 @@ fn dress(stage: &mut Stage, want: &Want) {
     let mut lamps = scene::PATH_LAMPS.iter().rev();
     for &(spot, what) in &YARD[..yard] {
         match spot {
-            Some(spot) => stage.yard(spot, what, Shown::default()),
+            Some(spot) => stage.thing(what, scene::spot(spot), Shown::default()),
             None => stage.thing(what, *lamps.next().expect("two lamps"), Shown::default()),
         }
     }

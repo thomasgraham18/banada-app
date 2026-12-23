@@ -20,7 +20,7 @@ const CARD: f32 = 262.0;
 const PICTURE: f32 = 82.0;
 
 /// The things this PC can draw: what everything about room is judged by.
-fn on_hand(shelf: &Shelf) -> Vec<&Thing> {
+pub fn on_hand(shelf: &Shelf) -> Vec<&Thing> {
     shelf.entries.iter().filter(|e| e.picture.is_some()).map(|e| &e.thing).collect()
 }
 

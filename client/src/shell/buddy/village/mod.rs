@@ -2,6 +2,7 @@
 //! (`yard`), the friends around them (`friends`, who has which plot: `order`),
 //! and what the group builds (`sites`), all on the ground of `banada_ui::scene`.
 
+pub mod arrange;
 mod friends;
 pub mod order;
 mod sites;
@@ -12,7 +13,7 @@ use std::time::Duration;
 use banada_core::{song::Song, village::{Decor, Goal, Project}};
 use banada_ui::{
     self as kit,
-    scene::{self, Backdrop, Built, Growth, Layout, Stage},
+    scene::{self, spots::Spot, Backdrop, Built, Growth, Layout, Stage},
     village_art::{self, Piece},
     Item,
 };
@@ -23,7 +24,7 @@ use super::{
     lineup, village_row, BuddyUi, Opened,
 };
 use crate::{
-    games::{save::IglooSave, visits},
+    games::{save::IglooSave, visits, yard as rules},
     services::{
         friends::{Friends, Sent},
         pc,
@@ -31,7 +32,7 @@ use crate::{
         stall::Shelf,
         village::{Burst, BURST_SECS},
     },
-    shell::{Nav, Page},
+    shell::{games as games_ui, Nav, Page},
 };
 
 /// What the village keeps between frames.
@@ -103,9 +104,16 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     let first = usize::from(you.is_some());
 
     let residents = settings.get().buddy.residents.clone();
+    let things = games_ui::stall_on_hand(seen.stall);
+    let standing = rules::standing(igloo, &things);
+    // Arrange's own state, for as long as this frame takes it.
+    let mut arranging = buddy.arranging.take();
+    let held = arranging.as_ref().and_then(|a| a.held().cloned());
     let yard = yard::Yard {
         igloo,
         stall: seen.stall,
+        standing: &standing,
+        held: held.as_ref(),
         residents: &residents,
         glow: moment.dressed.buddy.glow,
         time,
@@ -117,7 +125,7 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
             n if n >= Project::ALL.len() => Growth::Full,
             _ => Growth::Half,
         },
-        pond: igloo.uses(Item::FishingHole) || igloo.uses(Item::IceRink),
+        pond: standing.iter().any(|(_, at)| matches!(at, Spot::FishingHole | Spot::IceRink)),
         moon: village.uses(Decor::Moon),
         harbour_path: village.raised.contains(&Goal::Harbour) || goal.is_some_and(|g| g.0 == Goal::Harbour),
     };
@@ -143,6 +151,9 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     let more = layout.plots.last().filter(|_| !rest.is_empty()).map(|plot| friends::add_more(&mut stage, *plot, rest.len()));
     yard.paths(&mut stage, &igloos);
     stage.home(awake);
+    if let Some(arranging) = &arranging {
+        arrange::ground(&mut stage, arranging, &yard, &things, ui.input(|i| i.pointer.interact_pos()));
+    }
     yard.add(&mut stage);
     let (foot, _) = moment.now();
     stage.stand_buddy(moment.dressed, scene::PAL, moment.now().1, |painter, _| moment.paint(painter));
@@ -174,10 +185,14 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     }
 
     // What is clicked: the group's sites, the friends, then the player's own.
-    let mut nav = sites::after(ui, raising, &placed, can_go);
-    yard.name_older(ui, layout);
-    let mut clicked = friends::after(ui, in_village, &places, &placed);
-    if let Some(more) = more {
+    // While arranging, only the yard answers.
+    let still = arranging.is_none();
+    let mut nav = sites::after(ui, raising, &placed, can_go && still);
+    let mut clicked = friends::after(ui, in_village, &places, &placed, still);
+    if still {
+        yard.name_older(ui, layout);
+    }
+    if let Some(more) = more.filter(|_| still) {
         clicked = friends::more(ui, more, &rest, &places, &placed).or(clicked);
     }
     // Keys borrow from `places`; the buddy is free again after them.
@@ -205,13 +220,20 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
         }
     }
 
-    // Ellie Mae's rounds are on the clear snow left of the bear's door.
-    let rounds = layout.to_screen(scene::Group::Yard, 435.0, 1112.0);
+    // Ellie Mae's rounds are on the clear snow left of the bear's door; with
+    // things set out there she keeps behind them, close by the bear.
+    let taken = standing.iter().any(|(_, at)| matches!(at, Spot::Snowman | Spot::Chair | Spot::Campfire));
+    let (x, y) = if taken { (490.0, 1045.0) } else { (435.0, 1112.0) };
+    let rounds = layout.to_screen(scene::Group::Yard, x, y);
     let k = stand.k * 0.62;
     // Her rounds begin 40 units in from the left of her own stage.
     let keeper = Stand { foot: egui::pos2(rounds.x + k * (524.0 - 40.0), rounds.y), k };
     let igloo_box = banada_ui::buddy::igloo_box(home);
-    nav = buddy.after_home(ui, settings, &door, moment, keeper, layout.scene, layout.sign(), igloo_box).or(nav);
+    match &mut arranging {
+        Some(arranging) => nav = arrange::show(ui, arranging, &yard, &things, layout, &placed, can_go).or(nav),
+        None => nav = buddy.after_home(ui, settings, &door, moment, keeper, layout.scene, layout.sign(), igloo_box).or(nav),
+    }
+    buddy.arranging = arranging;
     buddy.village = view;
     nav
 }

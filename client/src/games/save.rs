@@ -40,6 +40,7 @@ use super::{
     pulse::world::Run,
     stats::Counted,
     village::VillageSave,
+    yard,
     visits::{Entry, Guest},
 };
 use crate::services::{account::patiently, local_date, year};
@@ -223,6 +224,9 @@ pub struct IglooSave {
     /// The finishes bought for things by the igloo and in the village.
     #[serde(deserialize_with = "finishes::lenient", skip_serializing_if = "Finishes::is_empty")]
     pub finishes: Finishes,
+    /// Where Arrange moved things in the yard to.
+    #[serde(deserialize_with = "yard::lenient", skip_serializing_if = "yard::Places::is_empty")]
+    pub places: yard::Places,
     /// Sardines from the fishing hut in `week`.
     pub hut_sardines: u32,
     /// The file was changed outside Banada at some point.
@@ -472,6 +476,7 @@ impl Igloo {
             new = IglooSave {
                 village: save.village.clone(),
                 finishes: save.finishes.clone(),
+                places: save.places.clone(),
                 shells: save.shells,
                 helped: save.helped,
                 sardines: save.sardines,

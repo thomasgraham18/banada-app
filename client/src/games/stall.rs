@@ -4,12 +4,14 @@
 //! the name are all the save needs.
 
 use banada_core::stall::{Place, Thing};
+use banada_ui::scene::spots::Spot;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::save::IglooSave;
 
-/// The most things from the stall by the igloo at once, and of them in the sky.
-pub const OUT_AT_ONCE: usize = 3;
+/// The most things from the stall on the ground at once (the yard's free
+/// places), and in the sky.
+pub const ON_GROUND: usize = Spot::FREE.len();
 pub const IN_THE_SKY: usize = 1;
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -56,18 +58,16 @@ fn place(things: &[&Thing], id: &str) -> Option<Place> {
 /// The things that are by the igloo, the longest out first: of those marked
 /// out and known, the newest that fit.
 pub fn shown(save: &IglooSave, things: &[&Thing]) -> Vec<(String, Place)> {
-    let (mut all, mut sky) = (Vec::new(), 0);
+    let (mut all, mut ground, mut sky) = (Vec::new(), 0, 0);
     for b in save.bought.iter().rev().filter(|b| b.out) {
         let Some(at) = place(things, &b.id) else { continue };
-        if at == Place::Sky {
-            sky += 1;
-            if sky > IN_THE_SKY {
-                continue;
-            }
-        }
-        all.push((b.id.clone(), at));
-        if all.len() == OUT_AT_ONCE {
-            break;
+        let (many, most) = match at {
+            Place::Sky => (&mut sky, IN_THE_SKY),
+            Place::Ground => (&mut ground, ON_GROUND),
+        };
+        if *many < most {
+            *many += 1;
+            all.push((b.id.clone(), at));
         }
     }
     all.reverse();
@@ -109,7 +109,7 @@ pub(crate) mod tests {
 
     fn stall() -> Vec<Thing> {
         use Place::{Ground, Sky};
-        [("one", Ground), ("two", Ground), ("three", Ground), ("four", Ground), ("moon", Sky), ("star", Sky)].map(|(id, p)| thing(id, p, 100)).to_vec()
+        [("one", Ground), ("two", Ground), ("three", Ground), ("four", Ground), ("five", Ground), ("six", Ground), ("seven", Ground), ("moon", Sky), ("star", Sky)].map(|(id, p)| thing(id, p, 100)).to_vec()
     }
 
     fn out(save: &IglooSave, things: &[&Thing]) -> Vec<String> {
@@ -136,23 +136,22 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn three_at_once_and_one_of_them_in_the_sky() {
+    fn six_on_the_ground_and_one_in_the_sky() {
         let things = stall();
         let all: Vec<&Thing> = things.iter().collect();
         let mut s = IglooSave { shells: 1000u32.into(), ..Default::default() };
-        for id in ["moon", "one", "two"] {
+        for id in ["moon", "one", "two", "star", "three", "four", "five", "six"] {
             assert!(buy(&mut s, id, TODAY, &all));
         }
-        assert!(buy(&mut s, "star", TODAY, &all));
-        assert_eq!(out(&s, &all), ["one", "two", "star"], "the sky has one");
-        assert!(buy(&mut s, "three", TODAY, &all));
-        assert_eq!(out(&s, &all), ["two", "star", "three"], "the longest out goes in");
+        assert_eq!(out(&s, &all), ["one", "two", "star", "three", "four", "five", "six"], "the sky has one");
+        assert!(buy(&mut s, "seven", TODAY, &all));
+        assert_eq!(out(&s, &all), ["two", "star", "three", "four", "five", "six", "seven"], "the longest out goes in");
         put_out(&mut s, "one", &all);
-        assert_eq!(out(&s, &all), ["star", "three", "one"]);
+        assert_eq!(out(&s, &all), ["star", "three", "four", "five", "six", "seven", "one"]);
         put_away(&mut s, "star");
         put_out(&mut s, "moon", &all);
-        assert_eq!(out(&s, &all), ["three", "one", "moon"]);
-        assert_eq!(s.bought.len(), 5);
+        assert_eq!(out(&s, &all), ["three", "four", "five", "six", "seven", "one", "moon"]);
+        assert_eq!(s.bought.len(), 9);
     }
 
     #[test]

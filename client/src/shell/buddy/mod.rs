@@ -495,6 +495,8 @@ pub struct BuddyUi {
     thaw: Option<Instant>,
     /// Home should scroll to its Updates list (the player said yes to several).
     pub show_updates: bool,
+    /// Home's Arrange mode, while it is on.
+    pub arranging: Option<village::arrange::Arranging>,
     /// Windows' "Animation effects" switch, looked up now and then.
     motion: (bool, Option<Instant>),
     /// Debug builds: `BANADA_BUDDY_PREVIEW`.
@@ -570,6 +572,7 @@ impl Default for BuddyUi {
             woke: None,
             thaw: None,
             show_updates: false,
+            arranging: None,
             motion: (true, None),
             #[cfg(debug_assertions)]
             preview: None,

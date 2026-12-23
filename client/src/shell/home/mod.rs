@@ -148,6 +148,19 @@ mod tests {
     };
 
     fn fits(count: usize, haul: Option<banada_core::shells::Shells>) {
+        page_fits(count, haul, IglooSave::default(), false);
+    }
+
+    /// Everything bought, out as far as it goes; a few things put away.
+    fn full_yard() -> IglooSave {
+        use banada_ui::Item;
+        let mut igloo = IglooSave { owned: Item::ALL.to_vec(), out: Item::ALL.to_vec(), ..Default::default() };
+        crate::games::village::test_everything(&mut igloo.village);
+        igloo.out.retain(|i| !matches!(i, Item::Sled | Item::Mailbox));
+        igloo
+    }
+
+    fn page_fits(count: usize, haul: Option<banada_core::shells::Shells>, igloo: IglooSave, arranging: bool) {
         let mut tasks = Tasks::new(std::sync::Arc::new(|| {}));
         let mut notes = Notifications::default();
         let (mut settings, _) = SettingsStore::open(None);
@@ -157,10 +170,13 @@ mod tests {
         });
         let ctx = egui::Context::default();
         let features = crate::features::all(&mut Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx });
-        let (content, igloo, stall) = (ContentChecks::default(), IglooSave::default(), Shelf::default());
+        let (content, stall) = (ContentChecks::default(), Shelf::default());
         let (mut buddy, mut account, mut friends) = (BuddyUi::default(), Account::default(), Friends::default());
         friends.make_up(count);
-        sizes::fits(&format!("Home with {count} friends"), |ui| {
+        sizes::fits(&format!("Home with {count} friends, arranging: {arranging}"), |ui| {
+            if arranging {
+                buddy.arranging.get_or_insert_with(Default::default);
+            }
             let ctx = ui.ctx().clone();
             let mut cx = Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx };
             show(ui, &features, &mut cx, &content, &mut buddy, &igloo, &stall, &friends, None, false, &mut account, None, false, None, haul, None);
@@ -180,6 +196,26 @@ mod tests {
     #[test]
     fn the_village_fits_with_many_friends() {
         fits(16, None);
+    }
+
+    #[test]
+    fn a_full_yard_fits() {
+        page_fits(5, None, full_yard(), false);
+    }
+
+    #[test]
+    fn arranging_fits() {
+        page_fits(5, None, full_yard(), true);
+    }
+
+    #[test]
+    fn arranging_fits_with_many_friends() {
+        page_fits(16, None, full_yard(), true);
+    }
+
+    #[test]
+    fn a_full_yard_fits_with_many_friends() {
+        page_fits(16, None, full_yard(), false);
     }
 
     #[test]

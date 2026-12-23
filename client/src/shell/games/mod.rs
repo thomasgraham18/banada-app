@@ -500,7 +500,7 @@ pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
 
 pub use bricks::paint_ledger;
 pub use market::{name_frame, trail};
-pub use stall::{draw as draw_stall, fitted as fit_stall, out_at_home as stall_at_home};
+pub use stall::{draw as draw_stall, fitted as fit_stall, on_hand as stall_on_hand, out_at_home as stall_at_home};
 
 /// The pages the buddy's things are on. The menu has a tile for each after
 /// the buddy itself, in this order, but for those in Mr. Walrus's game room

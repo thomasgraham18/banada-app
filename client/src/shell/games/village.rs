@@ -243,14 +243,11 @@ fn decor_action(ui: &mut egui::Ui, thing: Decor, desk: &mut Desk, week: u64) {
         return;
     }
     let on = save.village.uses(thing);
-    let full = !on && thing.place() == Place::Spot && save.village.spot().len() >= banada_core::village::SPOT_MOST;
-    if kit::secondary_button(ui, if on { "Put it away" } else { "Put it out" }, !full) {
+    if kit::secondary_button(ui, if on { "Put it away" } else { "Put it out" }, true) {
         desk.igloo.update(|s| rules::toggle(s, thing));
     }
-    if full {
-        muted(ui, "Two are out already. Put one away first.");
-    } else if thing.place() == Place::Spot {
-        muted(ui, "Two can be out at a time.");
+    if thing.place() == Place::Spot {
+        muted(ui, "Friends see the two you put out last.");
     }
 }
 

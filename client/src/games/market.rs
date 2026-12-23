@@ -184,22 +184,9 @@ pub fn note_got(save: &mut IglooSave, item: Item, today: &str) {
     }
 }
 
-/// The most things on the ground by the igloo at once.
-pub const ON_GROUND: usize = 3;
-
-/// Set it out. A set of dome lights puts the others away, and a fourth thing
-/// on the ground the one that has been out longest.
+/// Set it out. A set of dome lights puts the others away.
 fn set_out(save: &mut IglooSave, item: Item) {
-    save.out.retain(|i| *i != item);
-    if item.is_dome_light() {
-        save.out.retain(|i| !i.is_dome_light());
-    }
-    if item.on_the_ground() {
-        while save.out.iter().filter(|i| i.on_the_ground()).count() >= ON_GROUND {
-            let Some(oldest) = save.out.iter().position(|i| i.on_the_ground()) else { break };
-            save.out.remove(oldest);
-        }
-    }
+    save.out.retain(|i| *i != item && !(item.is_dome_light() && i.is_dome_light()));
     save.out.push(item);
 }
 
@@ -210,33 +197,6 @@ pub fn toggle(save: &mut IglooSave, item: Item) {
     } else if save.owned.contains(&item) {
         set_out(save, item);
     }
-}
-
-/// Where the things on the ground stand, in Home's scene units: each with its
-/// middle and how far below the ground line its bottom is. A wide one takes
-/// the far left if it is free; the others fill from the left in the order
-/// they were set out.
-pub fn ground_places(save: &IglooSave) -> Vec<(Item, f32, f32)> {
-    const PLACES: [f32; ON_GROUND] = [46.0, 128.0, 214.0];
-    let mut out: Vec<Item> = save.out.iter().copied().filter(|i| i.on_the_ground() && save.uses(*i)).collect();
-    // More than fit (an older Banada let every one out): the newest.
-    out.drain(..out.len().saturating_sub(ON_GROUND));
-    if let Some(wide) = out.iter().position(|i| matches!(i, Item::FishingHole | Item::IceRink)) {
-        let wide = out.remove(wide);
-        out.insert(0, wide);
-    }
-    out.into_iter()
-        .zip(PLACES)
-        .map(|(item, x)| {
-            let down = match item {
-                Item::FishingHole => 10.0,
-                Item::IceRink => 9.0,
-                Item::Campfire => 2.0,
-                _ => 1.0,
-            };
-            (item, x, down)
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -358,31 +318,5 @@ mod tests {
         assert!(!buy(&mut s, Item::PaperStar, 0, "2026-11-30"), "not here yet");
         assert!(buy(&mut s, Item::PaperStar, 0, "2026-12-22"));
         assert_eq!(s.got_on, [(Item::PaperStar, "2026-12-22".to_owned())]);
-    }
-
-    #[test]
-    fn three_things_fit_on_the_ground() {
-        let mut s = IglooSave { owned: Item::ALL.to_vec(), ..Default::default() };
-        for item in [Item::Snowman, Item::StringLights, Item::FishingHole, Item::Sled, Item::PaperStar, Item::Kite] {
-            toggle(&mut s, item);
-        }
-        let ground = |s: &IglooSave| ground_places(s).iter().map(|(i, x, _)| (*i, *x as u32)).collect::<Vec<_>>();
-        // The fishing hole takes the far left, though the snowman came first.
-        assert_eq!(ground(&s), [(Item::FishingHole, 46), (Item::Snowman, 128), (Item::Sled, 214)]);
-        toggle(&mut s, Item::Mailbox);
-        assert!(!s.uses(Item::Snowman), "the oldest goes inside");
-        assert_eq!(ground(&s), [(Item::FishingHole, 46), (Item::Sled, 128), (Item::Mailbox, 214)]);
-        assert!([Item::StringLights, Item::PaperStar, Item::Kite].iter().all(|i| s.uses(*i)), "these don't count");
-        s.shells = 5000u32.into();
-        s.owned.retain(|i| *i != Item::Campfire);
-        assert!(buy(&mut s, Item::Campfire, 0, LATER) || buy(&mut s, Item::Campfire, 1, LATER));
-        assert_eq!(ground(&s), [(Item::Sled, 46), (Item::Mailbox, 128), (Item::Campfire, 214)]);
-        // Two wide ones: the second stands beside the first.
-        toggle(&mut s, Item::IceRink);
-        toggle(&mut s, Item::FishingHole);
-        assert_eq!(ground(&s), [(Item::IceRink, 46), (Item::Campfire, 128), (Item::FishingHole, 214)]);
-        // More out than fit, as an older Banada could leave it: the newest.
-        s.out = vec![Item::Snowman, Item::Sled, Item::Mailbox, Item::Snowdrops];
-        assert_eq!(ground(&s), [(Item::Sled, 46), (Item::Mailbox, 128), (Item::Snowdrops, 214)]);
     }
 }

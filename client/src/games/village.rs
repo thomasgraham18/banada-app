@@ -202,10 +202,17 @@ pub fn settle(save: &mut IglooSave, id: &str, took: u32) -> bool {
 }
 
 impl VillageSave {
-    /// What is out beside the little igloo (never more than two, whatever a
-    /// file says).
+    /// What is out at the spot, the longest out first, each once.
     pub fn spot(&self) -> Vec<Decor> {
-        self.out.iter().copied().filter(|d| d.place() == Place::Spot && self.owned.contains(d)).take(SPOT_MOST).collect()
+        let at_spot = |(n, d): &(usize, &Decor)| d.place() == Place::Spot && self.owned.contains(d) && !self.out[..*n].contains(d);
+        self.out.iter().enumerate().filter(at_spot).map(|(_, d)| *d).collect()
+    }
+
+    /// What friends see of them: the two put out most recently.
+    pub fn for_friends(&self) -> Vec<Decor> {
+        let mut spot = self.spot();
+        spot.drain(..spot.len().saturating_sub(SPOT_MOST));
+        spot
     }
 
     /// The path that is out: the last one, should a file have more.
@@ -307,7 +314,7 @@ pub fn just_in(thing: Decor, week: u64) -> bool {
 }
 
 /// Buy it, if it is on the stall, not here yet and there are shells for it.
-/// It goes into use right away, unless two are already out at the spot.
+/// It goes into use right away.
 pub fn buy(save: &mut IglooSave, thing: Decor, week: u64) -> bool {
     if save.village.owned.contains(&thing) || !on_the_stall(thing, week) || !save.shells.pay(price(thing)) {
         return false;
@@ -317,34 +324,22 @@ pub fn buy(save: &mut IglooSave, thing: Decor, week: u64) -> bool {
     true
 }
 
-/// Set out a bought thing that isn't. False at a spot that is full.
-fn set_out(village: &mut VillageSave, thing: Decor) -> bool {
-    match thing.place() {
-        Place::Spot if village.spot().len() >= SPOT_MOST => return false,
-        Place::Spot => trim_spot(village),
-        Place::Path => village.out.retain(|d| d.place() != Place::Path),
-        Place::Sky => village.out.retain(|d| *d != thing),
-    }
+/// Set out a bought thing. A path puts the other one away.
+fn set_out(village: &mut VillageSave, thing: Decor) {
+    village.out.retain(|d| *d != thing && !(thing.place() == Place::Path && d.place() == Place::Path));
     village.out.push(thing);
-    true
-}
-
-/// What a file had out beyond the two shown goes, so that nothing hidden turns
-/// up when one is put away, and whatever is set out counts.
-fn trim_spot(village: &mut VillageSave) {
-    let spot = village.spot();
-    village.out.retain(|d| d.place() != Place::Spot || spot.contains(d));
 }
 
 /// Set a bought thing out, or put it away. False if nothing changed.
 pub fn toggle(save: &mut IglooSave, thing: Decor) -> bool {
     if save.village.uses(thing) {
-        trim_spot(&mut save.village);
         save.village.out.retain(|d| *d != thing);
-        true
+    } else if save.village.owned.contains(&thing) {
+        set_out(&mut save.village, thing);
     } else {
-        save.village.owned.contains(&thing) && set_out(&mut save.village, thing)
+        return false;
     }
+    true
 }
 
 /// Toss shells into the wishing hole and get a wish back: once a Banada day,
@@ -385,28 +380,25 @@ pub fn preview_word(word: &str) -> bool {
         || Once::ALL.iter().any(|o| o.word() == word)
 }
 
-/// Own `thing` and set it out, for a picture. A full spot lets its oldest go.
+/// Own `thing` and set it out, for a picture.
 #[cfg(any(debug_assertions, feature = "ui-testing"))]
 pub fn test_set_out(village: &mut VillageSave, thing: Decor) {
     if !village.owned.contains(&thing) {
         village.owned.push(thing);
     }
-    if village.uses(thing) {
-        return;
+    if !village.uses(thing) {
+        set_out(village, thing);
     }
-    let spot = village.spot();
-    if thing.place() == Place::Spot && spot.len() >= SPOT_MOST {
-        village.out.retain(|d| *d != spot[0]);
-    }
-    set_out(village, thing);
 }
 
 /// Everything owned, and out as far as the rules let it be.
 #[cfg(any(debug_assertions, feature = "ui-testing"))]
 pub fn test_everything(village: &mut VillageSave) {
-    use Decor::*;
     village.owned = Decor::ALL.to_vec();
-    village.out = vec![Flag, Chimney, Moon, Snowfall, Balloon, Terns, Bunting];
+    village.out.clear();
+    for thing in Decor::ALL.iter().filter(|d| **d != Decor::Boardwalk && **d != Decor::Paws) {
+        set_out(village, *thing);
+    }
 }
 
 /// The preview words, in order: `village` puts everything out and builds every
@@ -489,20 +481,15 @@ mod tests {
     }
 
     #[test]
-    fn at_most_two_out_at_the_spot() {
+    fn all_can_be_out_and_friends_see_the_two_put_out_last() {
         let mut s = rich(&[Flag, Spruce, Chimney]);
-        assert_eq!(s.village.spot(), [Flag, Spruce], "the third is put away");
-        assert!(!s.village.uses(Chimney));
-        assert!(!toggle(&mut s, Chimney), "full");
-        assert!(toggle(&mut s, Flag));
-        assert!(toggle(&mut s, Chimney));
-        assert_eq!(s.village.spot(), [Spruce, Chimney]);
-        // A file that was edited to hold more shows two.
-        s.village.owned = vec![Flag, Spruce, Chimney, Fort];
-        s.village.out = vec![Flag, Spruce, Chimney, Fort];
-        assert_eq!(s.village.spot(), [Flag, Spruce]);
-        assert!(toggle(&mut s, Flag) && toggle(&mut s, Fort));
-        assert_eq!(s.village.spot(), [Spruce, Fort]);
+        assert_eq!(s.village.spot(), [Flag, Spruce, Chimney]);
+        assert_eq!(s.village.for_friends(), [Spruce, Chimney]);
+        assert!(toggle(&mut s, Flag) && toggle(&mut s, Flag));
+        assert_eq!(s.village.for_friends(), [Chimney, Flag]);
+        // A file that was edited to hold one twice has it once.
+        s.village.out = vec![Flag, Flag, Fort];
+        assert_eq!(s.village.spot(), [Flag], "not owned isn't out");
     }
 
     #[test]

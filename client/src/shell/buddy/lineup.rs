@@ -203,7 +203,7 @@ pub(super) fn cocoa_line(from: &[String]) -> Option<String> {
 /// Game Night's.
 pub(super) fn own_place<'a>(y: &'a You, save: &VillageSave, talk: &'a Shown, crowns: (bool, bool, bool)) -> Place<'a> {
     let (crown, tusk, star) = crowns;
-    Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, at_holdem: false, standing: Some(y.standing), tusk, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown: crown || star, star, at: None, holds: &talk.holds, court: talk.court.iter().any(String::is_empty) }
+    Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, at_holdem: false, standing: Some(y.standing), tusk, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: save.for_friends(), lantern: false, sparkler: false, cocoa: Vec::new(), crown: crown || star, star, at: None, holds: &talk.holds, court: talk.court.iter().any(String::is_empty) }
 }
 
 /// A friend's place. `court`: a ruling is about them today.

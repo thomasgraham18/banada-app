@@ -85,7 +85,7 @@ impl Market {
                 }
                 if self.tab == Tab::Corner && !self.on_village {
                     ui.add_space(space::S);
-                    ui.label(RichText::new("Three things fit by the igloo. Put out a fourth and the oldest is put away.").font(text(13.0)).color(kit::pal::muted()));
+                    ui.label(RichText::new("Everything you put out stands in your yard. Arrange, on Home, moves it around.").font(text(13.0)).color(kit::pal::muted()));
                 }
                 ui.add_space(space::M);
                 if self.on_village {

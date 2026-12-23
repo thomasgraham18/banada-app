@@ -5,9 +5,11 @@
 use banada_core::{
     account::Resident,
     buddy::Glow,
+    stall::Picture,
     village::Decor,
 };
 use banada_ui::{
+    self as kit,
     buddy::{self as art, Dressed},
     scene::{self, spots::Spot, Layout, SecondIgloo, Shown, Stage},
     sprite::Pose,
@@ -20,43 +22,44 @@ use eframe::egui::{self, pos2, vec2, Painter, Pos2, Rect, Sense};
 use super::super::village_row::{self, crossing, finished};
 use crate::{
     games::{
-        finishes::{self, Finishes, Thing},
-        market,
+        finishes::{self, Finishes},
         save::IglooSave,
         village::VillageSave,
+        yard as rules,
     },
-    services::stall::Shelf,
+    services::stall::{Entry, Shelf},
     shell::games as games_ui,
 };
 
-/// Where a thing of the Snow Market's that stands on the ground goes, and its
-/// picture.
-pub fn item_spot(item: Item) -> Option<(Spot, Sticker)> {
-    Some(match item {
-        Item::Sled => (Spot::Sled, Sticker::Sled),
-        Item::Snowman => (Spot::Snowman, Sticker::Snowman),
-        Item::FishingHole => (Spot::FishingHole, Sticker::FishingHole),
-        Item::IceRink => (Spot::IceRink, Sticker::IceRink),
-        Item::Mailbox => (Spot::Mailbox, Sticker::Mailbox),
-        Item::Snowdrops => (Spot::Snowdrops, Sticker::Snowdrops),
-        Item::Campfire => (Spot::Campfire, Sticker::CampfireA),
-        _ => return None,
+/// The picture of a thing from the Snow Market or the village that stands in
+/// the yard. `glow`: the buddy's, for the flag.
+fn picture(thing: finishes::Thing, glow: Glow) -> Option<Sticker> {
+    Some(match thing {
+        finishes::Thing::Item(item) => match item {
+            Item::Sled => Sticker::Sled,
+            Item::Snowman => Sticker::Snowman,
+            Item::FishingHole => Sticker::FishingHole,
+            Item::IceRink => Sticker::IceRink,
+            Item::Mailbox => Sticker::Mailbox,
+            Item::Snowdrops => Sticker::Snowdrops,
+            Item::Campfire => Sticker::CampfireA,
+            _ => return None,
+        },
+        finishes::Thing::Decor(decor) => scene::keepsake_of(decor, glow)?.0,
     })
 }
 
-/// The same for a village decoration. `glow`: the buddy's, for the flag.
-pub fn decor_spot(thing: Decor, glow: Glow) -> Option<(Spot, Sticker)> {
-    let spot = match thing {
-        Decor::Flag => Spot::Flag,
-        Decor::Spruce => Spot::Spruce,
-        Decor::SnowLantern => Spot::SnowLantern,
-        Decor::Stones => Spot::Stones,
-        Decor::Chair => Spot::Chair,
-        Decor::FishRack => Spot::FishRack,
-        Decor::Fort => Spot::Fort,
-        _ => return None,
-    };
-    Some((spot, scene::keepsake_of(thing, glow)?.0))
+/// How a thing in the yard looks.
+#[derive(Clone, Copy)]
+pub enum Look<'a> {
+    /// And the finish it is in.
+    Sticker(Sticker, u8),
+    Stall(&'a Entry, &'a Picture),
+}
+
+/// Where a thing stands when it is at `spot`: it keeps its own width.
+fn place(thing: &rules::Thing, spot: Spot) -> scene::Place {
+    scene::Place { width: thing.home().map_or(spot.width(), Spot::width), ..scene::spot(spot) }
 }
 
 /// The wind turns the vane this often, and the sky's travellers come by.
@@ -73,6 +76,10 @@ const STALL_SKY: (f32, f32) = (430.0, 640.0);
 pub struct Yard<'a> {
     pub igloo: &'a IglooSave,
     pub stall: &'a Shelf,
+    /// What is out, and where (`games::yard::standing`).
+    pub standing: &'a [(rules::Thing, Spot)],
+    /// Picked up in Arrange: it isn't drawn in its place.
+    pub held: Option<&'a rules::Thing>,
     pub residents: &'a [Resident],
     /// The player's buddy's glow.
     pub glow: Glow,
@@ -81,13 +88,13 @@ pub struct Yard<'a> {
     pub moves: bool,
 }
 
-fn coat(finishes: &Finishes, thing: Thing) -> u8 {
+fn coat(finishes: &Finishes, thing: finishes::Thing) -> u8 {
     finishes::shown(finishes, thing)
 }
 
-impl Yard<'_> {
+impl<'a> Yard<'a> {
     fn coat(&self, thing: Decor) -> u8 {
-        coat(&self.igloo.finishes, Thing::Decor(thing))
+        coat(&self.igloo.finishes, finishes::Thing::Decor(thing))
     }
 
     /// Does anything here move by itself?
@@ -100,29 +107,22 @@ impl Yard<'_> {
     }
 
     /// Put it all on the stage.
-    pub fn add<'s>(&'s self, stage: &mut Stage<'s>) {
+    pub fn add<'s>(&'s self, stage: &mut Stage<'s>)
+    where
+        'a: 's,
+    {
         let layout = stage.layout;
-        let (igloo, village) = (self.igloo, &self.igloo.village);
-        let item = |i: Item| coat(&igloo.finishes, Thing::Item(i));
+        let igloo = self.igloo;
+        let item = |i: Item| coat(&igloo.finishes, finishes::Thing::Item(i));
         if let Some(light) = igloo.dome_light() {
             stage.dome_lights(light, item(light));
         }
         if igloo.uses(Item::PaperStar) {
             stage.paper_star(item(Item::PaperStar));
         }
-        for (thing, ..) in market::ground_places(igloo) {
-            if let Some((spot, what)) = item_spot(thing) {
-                stage.yard(spot, what, Shown { away: false, finish: item(thing) });
-            }
-        }
         if igloo.uses(Item::PathLamps) {
             for at in scene::PATH_LAMPS {
                 stage.thing(Sticker::Lantern, at, Shown { away: false, finish: item(Item::PathLamps) });
-            }
-        }
-        for thing in village.spot() {
-            if let Some((spot, what)) = decor_spot(thing, self.glow) {
-                stage.yard(spot, what, Shown { away: false, finish: self.coat(thing) });
             }
         }
         if igloo.uses(Item::Kite) {
@@ -130,33 +130,65 @@ impl Yard<'_> {
         }
         self.second_igloo(stage);
         self.sky(stage);
-        let mut free = Spot::FREE.into_iter();
-        for (entry, picture, place) in games_ui::stall_at_home(igloo, self.stall) {
-            let (at, (tall, wide), hangs) = match place {
-                banada_core::stall::Place::Sky => (scene::Place::new(scene::Group::Yard, STALL_SKY.0, STALL_SKY.1, HANGS.1), HANGS, true),
-                banada_core::stall::Place::Ground => {
-                    let Some(spot) = free.next() else { continue };
-                    (scene::spot(spot), STANDS, false)
+        for (thing, spot) in self.standing.iter().filter(|(t, _)| self.held != Some(t)) {
+            let Some(look) = self.look(thing) else { continue };
+            let at = place(thing, *spot);
+            match look {
+                Look::Sticker(what, finish) => stage.thing(what, at, Shown { away: false, finish }),
+                Look::Stall(..) => {
+                    let rect = self.rect(layout, thing, look, *spot);
+                    stage.custom(at, rect.width(), move |painter| self.paint(painter, look, rect));
                 }
-            };
-            let k = layout.per_unit(at.y);
-            let size = games_ui::fit_stall(picture, tall * k, wide * k);
-            let foot = layout.to_screen(at.group, at.x, at.y);
-            let middle = if hangs { foot } else { foot - vec2(0.0, size.y / 2.0) };
-            let rect = Rect::from_center_size(middle, size);
-            let moves = self.moves;
-            let draw = move |painter: &Painter| games_ui::draw_stall(painter, entry, picture, rect, moves);
-            if hangs {
-                stage.add(at, draw);
-            } else {
-                stage.custom(at, size.x, draw);
             }
+        }
+        for (entry, picture, hung) in games_ui::stall_at_home(igloo, self.stall) {
+            if hung != banada_core::stall::Place::Sky {
+                continue;
+            }
+            let at = scene::Place::new(scene::Group::Yard, STALL_SKY.0, STALL_SKY.1, HANGS.1);
+            let k = layout.per_unit(at.y);
+            let size = games_ui::fit_stall(picture, HANGS.0 * k, HANGS.1 * k);
+            let rect = Rect::from_center_size(layout.to_screen(at.group, at.x, at.y), size);
+            stage.add(at, move |painter| self.paint(painter, Look::Stall(entry, picture), rect));
+        }
+    }
+
+    pub fn look(&self, thing: &rules::Thing) -> Option<Look<'a>> {
+        Some(match thing {
+            rules::Thing::Own(own) => Look::Sticker(picture(*own, self.glow)?, coat(&self.igloo.finishes, *own)),
+            rules::Thing::Stall(id) => {
+                let entry = self.stall.entry(id)?;
+                Look::Stall(entry, entry.picture.as_deref()?)
+            }
+        })
+    }
+
+    /// Its picture's place on screen when it stands at `spot`.
+    pub fn rect(&self, layout: &Layout, thing: &rules::Thing, look: Look, spot: Spot) -> Rect {
+        let at = place(thing, spot);
+        let size = match look {
+            Look::Sticker(what, _) => return layout.rect(at, what.size()),
+            Look::Stall(_, picture) => {
+                let k = layout.per_unit(at.y);
+                games_ui::fit_stall(picture, STANDS.0 * k, STANDS.1 * k)
+            }
+        };
+        Rect::from_min_size(layout.to_screen(at.group, at.x, at.y) - vec2(size.x / 2.0, size.y), size)
+    }
+
+    /// Its picture alone, in `rect`: for the tray and for what is dragged.
+    pub fn paint(&self, painter: &Painter, look: Look, rect: Rect) {
+        match look {
+            Look::Sticker(what, finish) => kit::finish::paint(painter, finish, self.time, |painter| {
+                sticker::paint_in(painter, rect, what, Pose::default());
+            }),
+            Look::Stall(entry, picture) => games_ui::draw_stall(painter, entry, picture, rect, self.moves),
         }
     }
 
     fn second_igloo<'s>(&'s self, stage: &mut Stage<'s>) {
         let village = &self.igloo.village;
-        let bought = |d: Decor| village.spot().contains(&d).then(|| self.coat(d));
+        let bought = |d: Decor| village.uses(d).then(|| self.coat(d));
         let turned = self.time.is_some_and(|t| (t / VANE) as u64 % 3 == 1);
         let second = SecondIgloo {
             chimney: bought(Decor::Chimney),
@@ -317,25 +349,4 @@ fn neighbours(igloos: &[Rect], s: f32) -> Vec<(Rect, Rect)> {
 /// The use-once things that are the player's own to show.
 pub(super) fn once(place: Option<&super::super::lineup::Place>) -> (bool, bool, bool) {
     place.map_or((false, false, false), |p| (p.lantern, p.sparkler, !p.cocoa.is_empty()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use banada_core::village::Place;
-
-    #[test]
-    fn every_thing_that_stands_has_a_place_of_its_own() {
-        let items = Item::ALL.iter().filter(|i| i.on_the_ground()).map(|i| item_spot(*i).unwrap_or_else(|| panic!("{i:?}")).0);
-        let decor = Decor::ALL
-            .iter()
-            .filter(|d| d.place() == Place::Spot && !d.on_igloo())
-            .map(|d| decor_spot(*d, Glow::Cyan).unwrap_or_else(|| panic!("{d:?}")).0);
-        let mut all: Vec<Spot> = items.chain(decor).collect();
-        let many = all.len();
-        all.sort();
-        all.dedup();
-        assert_eq!(all.len(), many, "no two share one");
-        assert_eq!(all, Spot::ALL.iter().copied().filter(|s| !s.is_free()).collect::<Vec<_>>());
-    }
 }

@@ -231,9 +231,9 @@ fn set_apart(hits: &mut [Rect]) {
     }
 }
 
-/// Marks, the clicks and what pointing tells. Returns the key of whoever was
-/// clicked.
-pub(super) fn after(ui: &mut egui::Ui, people: Vec<Person>, places: &[lineup::Place], placed: &[Placed]) -> Option<String> {
+/// Marks, and with `clicks` the clicks and what pointing tells. Returns the key
+/// of whoever was clicked.
+pub(super) fn after(ui: &mut egui::Ui, people: Vec<Person>, places: &[lineup::Place], placed: &[Placed], clicks: bool) -> Option<String> {
     let mut clicked = None;
     let mut hits: Vec<Rect> = people.iter().map(|p| placed.get(p.plate).map_or(Rect::NOTHING, |on| p.body.map_or(on.rect, |body| body.union(on.rect)))).collect();
     set_apart(&mut hits);
@@ -241,6 +241,9 @@ pub(super) fn after(ui: &mut egui::Ui, people: Vec<Person>, places: &[lineup::Pl
         let place = &places[person.who];
         let Some(&Placed { name: words, .. }) = placed.get(person.plate) else { continue };
         let bar = person.marks.paint(ui.painter(), place, words);
+        if !clicks {
+            continue;
+        }
         let response = ui.interact(hit, ui.scope_id().with(("friend", person.who)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name(place)));
         if response.clicked() {

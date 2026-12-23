@@ -11,6 +11,10 @@ use eframe::egui::{self, pos2, vec2, CursorIcon, Rect, Sense};
 use super::{below, greeting, news, sign, strip, Do, Home, Section};
 use crate::shell::{buddy, hosts, page_frame, sign_in, Nav};
 
+/// The chevron that says there is more below.
+const MORE: egui::Vec2 = vec2(40.0, 24.0);
+/// About the Arrange button's size.
+const ARRANGE: egui::Vec2 = vec2(96.0, 30.0);
 /// Wide and high enough for more lines of news.
 const BIG: (f32, f32) = (1600.0, 900.0);
 
@@ -65,8 +69,38 @@ fn first_screen(ui: &mut egui::Ui, home: &mut Home, first: Rect) -> Top {
         nav = Some(go);
     }
 
-    // The greeting and the news, top left.
-    let z = layout.sign_scale;
+    let band = Rect::from_min_max(pos2(first.left(), layout.scene.bottom()), first.max);
+    let mut asked = if layout.strip.height > 0.0 { strip::show(ui, band, layout.strip, home.features) } else { None };
+    let mut rest = Vec::new();
+    if home.buddy.arranging.is_some() {
+        arranging_words(ui, home, &layout);
+    } else {
+        let (shown, other) = greeting_and_sign(ui, home, &layout, first, &seen);
+        rest = other;
+        asked = shown.or(asked);
+        if !crate::games::yard::owned(home.igloo, &crate::shell::games::stall_on_hand(home.stall)).is_empty() {
+            arrange_button(ui, home, &layout);
+        }
+        // There is more below, until the page has been scrolled to it.
+        if first.top() >= ui.clip_rect().top() - 1.0 && more_below(ui, layout.clear_at_foot(MORE.x, 16.0)) {
+            asked = Some(Do::Below(Section::More));
+        }
+    }
+
+    let scroll = match asked {
+        Some(Do::Nav(go)) => {
+            nav = Some(go);
+            None
+        }
+        Some(Do::Below(section)) => Some(section),
+        None => None,
+    };
+    Top { nav, rest, scroll, tiles: layout.strip.height <= 0.0 }
+}
+
+/// The greeting and the news at the top left, and the sign at the top right.
+/// Returns what was asked for, and the news there was no room for.
+fn greeting_and_sign(ui: &mut egui::Ui, home: &mut Home, layout: &Layout, first: Rect, seen: &buddy::village::Seen) -> (Option<Do>, Vec<news::Line>) {
     let friends = home.friends.others();
     let settings = home.cx.settings.get();
     let name = settings.buddy.name.clone();
@@ -86,48 +120,69 @@ fn first_screen(ui: &mut egui::Ui, home: &mut Home, first: Rect) -> Top {
         ruling: ruling.as_deref(),
         message: home.content.message().map(|m| (m, home.content.owner())),
         sign_in: sign_in.then_some(name.as_str()),
-        firework: buddy::village::firework_from(&seen, &me, &name),
+        firework: buddy::village::firework_from(seen, &me, &name),
     };
     let big = first.width() >= BIG.0 && first.height() >= BIG.1;
     let (shown, rest) = news::split(news::lines(facts), if big { 5 } else { 3 });
-    let (corner, size, wide) = news_column(&layout);
     let hello = if friends.is_empty() { "Welcome home" } else { greeting(crate::services::local_hour()) };
-    let painter = ui.painter().clone();
-    let galley = painter.layout_no_wrap(hello.to_owned(), kit::script((82.0 * z).max(34.0)), kit::pal::warm_white());
-    kit::paint::glow_galley(&painter, corner, &galley, kit::pal::coral_glow());
-    let under = corner.y + galley.size().y + 4.0;
-    painter.galley(corner, galley, kit::pal::warm_white());
+    let under = heading(ui, layout, hello);
+    let (corner, size, wide) = news_column(layout);
     let mut asked = news::show(ui, pos2(corner.x, under), wide, size, shown);
-
-    if let Some(go) = sign::show(ui, &layout, home.features, &home.playables, home.parcel.is_none()) {
+    if let Some(go) = sign::show(ui, layout, home.features, &home.playables, home.parcel.is_none()) {
         asked = Some(go);
     }
+    (asked, rest)
+}
 
-    let band = Rect::from_min_max(pos2(first.left(), layout.scene.bottom()), first.max);
-    if layout.strip.height > 0.0 {
-        if let Some(go) = strip::show(ui, band, layout.strip, home.features) {
-            asked = Some(go);
-        }
-    }
-    // There is more below, until the page has been scrolled to it.
-    if first.top() >= ui.clip_rect().top() - 1.0 && more_below(ui, layout.clear_at_foot(40.0, 16.0)) {
-        asked = Some(Do::Below(Section::More));
-    }
+/// The script words at the top left. Returns where what goes under them starts.
+fn heading(ui: &egui::Ui, layout: &Layout, words: &str) -> f32 {
+    let (corner, ..) = news_column(layout);
+    let painter = ui.painter();
+    let galley = painter.layout_no_wrap(words.to_owned(), kit::script((82.0 * layout.sign_scale).max(34.0)), kit::pal::warm_white());
+    kit::paint::glow_galley(painter, corner, &galley, kit::pal::coral_glow());
+    let under = corner.y + galley.size().y + 4.0;
+    painter.galley(corner, galley, kit::pal::warm_white());
+    under
+}
 
-    let scroll = match asked {
-        Some(Do::Nav(go)) => {
-            nav = Some(go);
-            None
-        }
-        Some(Do::Below(section)) => Some(section),
-        None => None,
-    };
-    Top { nav, rest, scroll, tiles: layout.strip.height <= 0.0 }
+/// In Arrange mode: what to do in place of the greeting and the news, and Done
+/// where the sign was. Esc is Done too, or lets go of what is dragged.
+fn arranging_words(ui: &mut egui::Ui, home: &mut Home, layout: &Layout) {
+    let under = heading(ui, layout, "Arrange your place");
+    let (corner, size, wide) = news_column(layout);
+    let area = Rect::from_min_size(pos2(corner.x, under), vec2(wide, 0.0));
+    let mut words = ui.new_child(egui::UiBuilder::new().id_salt("home-arrange").max_rect(area));
+    for line in ["Drag anything to a free spot.", "Or click a thing, then a place."] {
+        words.label(egui::RichText::new(line).font(kit::text(size)).color(kit::pal::text()));
+    }
+    let sign = layout.sign();
+    let corner = Rect::from_min_max(pos2(sign.right() - 120.0, sign.top()), sign.right_bottom());
+    let right = egui::Layout::right_to_left(egui::Align::Min);
+    let mut over = ui.new_child(egui::UiBuilder::new().id_salt("home-done").max_rect(corner).layout(right));
+    let done = kit::primary_button(&mut over, "Done", true);
+    let escaped = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    let let_go = escaped && home.buddy.arranging.as_mut().is_some_and(|a| a.drop_held());
+    if done || (escaped && !let_go) {
+        home.buddy.arranging = None;
+        ui.ctx().request_repaint();
+    }
+}
+
+/// The way into Arrange mode, at the bottom right of the village.
+fn arrange_button(ui: &mut egui::Ui, home: &mut Home, layout: &Layout) {
+    let chevron = (layout.clear_at_foot(MORE.x, 16.0).x, MORE.x);
+    let at = Rect::from_center_size(layout.clear_at_right(ARRANGE.x, ARRANGE.y / 2.0 + 10.0, chevron), ARRANGE);
+    let mut over = ui.new_child(egui::UiBuilder::new().id_salt("home-arrange-button").max_rect(at));
+    over.painter().rect_filled(at, banada_ui::radius::BUTTON, kit::look().surface.gamma_multiply(0.8));
+    if kit::secondary_button(&mut over, "Arrange", true) {
+        home.buddy.arranging = Some(Default::default());
+        ui.ctx().request_repaint();
+    }
 }
 
 /// The chevron at the foot of the village, and whether it was clicked.
 fn more_below(ui: &mut egui::Ui, at: egui::Pos2) -> bool {
-    let tip = Rect::from_center_size(at, vec2(40.0, 24.0));
+    let tip = Rect::from_center_size(at, MORE);
     let more = ui.interact(tip, ui.scope_id().with("home-down"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
     more.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "More below"));
     ui.painter().rect_filled(tip, 12.0, kit::look().surface.gamma_multiply(0.7));

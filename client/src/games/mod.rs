@@ -24,3 +24,4 @@ pub mod stall;
 pub mod stats;
 pub mod village;
 pub mod visits;
+pub mod yard;
