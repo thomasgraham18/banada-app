@@ -69,8 +69,8 @@ fn ticket(room: &GameRoom, at: &RoomView, desk: &Desk, friends: &[Friend]) -> Op
     };
     let notes = match at.stake {
         _ if at.settling => vec!["Counting the pot.".to_owned()],
-        // To be paid: what it takes. Paid: what is down.
-        Some(stake) => buy.map(|n| pot::seat_line(desk.igloo.get(), n)).or_else(|| pot::pot_line(desk.igloo.get(), at, stake)).into_iter().chain(why).collect(),
+        // To be paid: what it takes, or why it can't be. Paid: what is down.
+        Some(stake) => why.or_else(|| buy.map(|n| pot::seat_line(desk.igloo.get(), n))).or_else(|| pot::pot_line(desk.igloo.get(), at, stake)).into_iter().collect(),
         None => vec!["For fun".to_owned()],
     };
     let with = (faces.len() > 1).then(|| faces.iter().map(|f| f.name.as_str()).collect::<Vec<_>>().join(", "));
