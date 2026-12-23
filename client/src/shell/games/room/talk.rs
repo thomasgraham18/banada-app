@@ -111,27 +111,30 @@ pub fn home_line(ui: &mut egui::Ui, ruling: &Ruling) -> bool {
     clicked
 }
 
-/// The whole list, newest first.
-pub(super) fn list(ui: &mut egui::Ui, rulings: &[Ruling], now: u64) {
-    kit::section_label(ui, "Thaw & Order");
-    ui.add_space(space::S);
+/// The widest a ruling's card is, at the usual size.
+const WIDEST: f32 = 900.0;
+
+/// The whole list, newest first, `by` times its usual size.
+pub(super) fn list(ui: &mut egui::Ui, rulings: &[Ruling], now: u64, by: f32) {
+    ui.set_max_width(ui.available_width().min(WIDEST * by));
+    kit::section_label_scaled(ui, "Thaw & Order", by);
+    ui.add_space(space::S * by);
     if rulings.is_empty() {
-        ui.label(RichText::new("The court has nothing on its desk. Play someone and give it work.").font(text(14.0)).color(kit::pal::muted()));
+        ui.label(RichText::new("The court has nothing on its desk. Play someone and give it work.").font(text(14.0 * by)).color(kit::pal::muted()));
         return;
     }
     for ruling in rulings.iter().rev() {
-        kit::card(ui, |ui| {
-            ui.set_width(ui.available_width());
+        kit::card_scaled(ui, by, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(ruling.game).font(text_strong(13.0)).color(kit::pal::amber()));
-                ui.label(RichText::new(ago(now.saturating_sub(ruling.at))).font(text(12.0)).color(kit::pal::muted()));
+                ui.label(RichText::new(ruling.game).font(text_strong(13.0 * by)).color(kit::pal::amber()));
+                ui.label(RichText::new(ago(now.saturating_sub(ruling.at))).font(text(12.0 * by)).color(kit::pal::muted()));
             });
-            ui.label(RichText::new(&ruling.words).font(text(15.0)).color(kit::pal::text()));
+            ui.label(RichText::new(&ruling.words).font(text(15.0 * by)).color(kit::pal::text()));
             if kit::link(ui, "Copy", kit::accent(), true) {
                 ui.ctx().copy_text(ruling.copy.clone());
             }
         });
-        ui.add_space(space::S);
+        ui.add_space(space::S * by);
     }
 }
 

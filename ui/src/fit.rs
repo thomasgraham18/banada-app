@@ -16,7 +16,7 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, pos2, vec2, Align, Align2, Color32, CursorIcon, FontId, Galley, Mesh, Painter, Pos2, Rect, Response, Sense, Shape, Stroke,
+    self, emath::GuiRounding as _, pos2, vec2, Align, Align2, Color32, CursorIcon, FontId, Galley, Mesh, Painter, Pos2, Rect, Response, Sense, Shape, Stroke,
     StrokeKind, Vec2,
 };
 
@@ -359,7 +359,8 @@ pub fn flow(ui: &mut egui::Ui, by: f32) {
     for font in style.text_styles.values_mut() {
         font.size *= by;
     }
-    style.spacing.item_spacing *= by;
+    // On egui's grid, or what is laid out with it lands between pixels.
+    style.spacing.item_spacing = (style.spacing.item_spacing * by).round_ui();
     style.spacing.icon_width *= by;
     style.spacing.icon_width_inner *= by;
     style.spacing.interact_size *= by;

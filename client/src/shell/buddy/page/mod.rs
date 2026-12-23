@@ -19,7 +19,7 @@ use banada_core::{buddy::Friend, village::Decor};
 use banada_ui::{
     self as kit,
     buddy::{self as art, Dressed},
-    fit::{Arrangement, Fit, Sheet},
+    fit::{self, Arrangement, Fit, Sheet},
     mono_bold,
     sprite::Pose,
 };
@@ -89,6 +89,8 @@ impl BuddyUi {
     pub fn page(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &Friends, igloo: &IglooSave, shelf: Shelf, you: Option<You>) -> Option<Nav> {
         let mut nav = None;
         egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
+            // For the tabs that flow (Story and About).
+            let by = fit::flow_scale(ui.available_size());
             kit::page_scroll(ui, |ui| {
                 let sheet = Fit::page(ui);
                 let me = Me { save: settings.get().buddy.clone(), dressed: of(settings.get()), opened: Opened::of(&settings.get().buddy), igloo, friends };
@@ -118,13 +120,13 @@ impl BuddyUi {
                         let reach = vec2(ui.available_width(), (sheet.fit.len(tall) - space::XL).max(0.0));
                         ui.allocate_rect(Rect::from_min_size(sheet.fit.origin, reach), Sense::hover());
                     }
-                    // These two are laid out as ever, under the tabs.
+                    // These two flow under the tabs.
                     None => {
                         ui.allocate_exact_size(vec2(ui.available_width(), sheet.fit.len(tabs_y(&sheet) + TABS_TALL) + space::L), Sense::hover());
                         if self.tab == Tab::Story {
-                            story_tab::show(ui, &me);
+                            story_tab::show(ui, &me, by);
                         } else {
-                            about::show(self, ui, &me, settings, friends.taken_if_heard());
+                            about::show(self, ui, &me, settings, friends.taken_if_heard(), by);
                         }
                     }
                 }

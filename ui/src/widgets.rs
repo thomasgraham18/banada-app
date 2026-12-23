@@ -111,11 +111,18 @@ pub const CARD_LINE_GAP: f32 = 9.0;
 
 /// A card that fills the available width.
 pub fn card<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
-    card_frame().show(ui, |ui| {
+    card_scaled(ui, 1.0, add_contents)
+}
+
+/// `card`, its margins and gaps `by` times their usual size.
+pub fn card_scaled<R>(ui: &mut Ui, by: f32, add_contents: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
+    let frame = card_frame();
+    let margin = frame.inner_margin * by;
+    frame.inner_margin(margin).show(ui, |ui| {
         ui.set_width(ui.available_width());
         // Cards hold a few short lines (name, details, status): give them
         // more air than the default 6 px, so they don't read as one block.
-        ui.spacing_mut().item_spacing.y = CARD_LINE_GAP;
+        ui.spacing_mut().item_spacing.y = CARD_LINE_GAP * by;
         add_contents(ui)
     })
 }
@@ -198,7 +205,7 @@ pub fn bounce(ui: &Ui, response: &egui::Response) -> f32 {
 /// The three buttons share one drawing: an outline, a mono label in
 /// capitals with wide letter spacing, a glow that grows on hover, and a
 /// focus ring for the keyboard. None of them is filled.
-fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Option<f32>) -> bool {
+fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Option<f32>, by: f32) -> bool {
     let enabled = enabled && ui.is_enabled();
     let (font, spacing, height, pad, min_width, color, line) = match kind {
         ButtonKind::Primary => (mono_bold(14.0), 0.25, PRIMARY_HEIGHT, 24.0, 120.0, crate::pal::coral(), 1.5),
@@ -206,6 +213,8 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Optio
         ButtonKind::Small => (mono_bold(12.0), 0.12, 30.0, 12.0, 0.0, accent(), 1.0),
     };
     let color = if enabled { color } else { crate::pal::muted().gamma_multiply(0.7) };
+    let font = FontId::new(font.size * by, font.family);
+    let (height, pad, min_width) = (height * by, pad * by, min_width * by);
     let job = spaced_job(&label.to_uppercase(), font, color, spacing);
     let galley = ui.painter().layout_job(job);
     // Letter spacing also follows the last letter; leave it out when centring.
@@ -221,7 +230,7 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Optio
     // In a row a cyan button takes the coral one's height and sits in the
     // middle of it, so that the two stand level.
     let beside = kind == ButtonKind::Secondary && wide.is_none() && ui.layout().main_dir().is_horizontal();
-    let room = if beside { vec2(size.x, PRIMARY_HEIGHT) } else { size };
+    let room = if beside { vec2(size.x, PRIMARY_HEIGHT * by) } else { size };
     let (rect, response) = ui.allocate_exact_size(room, if enabled { Sense::click() } else { Sense::hover() });
     let rect = Rect::from_center_size(rect.center(), size);
     // It gives under the finger and springs back.
@@ -277,24 +286,34 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Optio
 /// coral, glowing. At most one per screen; use `secondary_button` or
 /// `small_button` for the rest.
 pub fn primary_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
-    button(ui, label, enabled, ButtonKind::Primary, None)
+    button(ui, label, enabled, ButtonKind::Primary, None, 1.0)
 }
 
 /// Any other action: outlined in cyan, glowing under the mouse.
 pub fn secondary_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
-    button(ui, label, enabled, ButtonKind::Secondary, None)
+    button(ui, label, enabled, ButtonKind::Secondary, None, 1.0)
+}
+
+/// `secondary_button` on a flowing page drawn `by` times its usual size.
+pub fn secondary_button_scaled(ui: &mut Ui, label: &str, enabled: bool, by: f32) -> bool {
+    button(ui, label, enabled, ButtonKind::Secondary, None, by)
 }
 
 /// A compact action inside a row or a banner.
 pub fn small_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
-    button(ui, label, enabled, ButtonKind::Small, None)
+    button(ui, label, enabled, ButtonKind::Small, None, 1.0)
+}
+
+/// `small_button`, `by` times its usual size (`secondary_button_scaled`).
+pub fn small_button_scaled(ui: &mut Ui, label: &str, enabled: bool, by: f32) -> bool {
+    button(ui, label, enabled, ButtonKind::Small, None, by)
 }
 
 /// A move at the card table: every one as wide as the next, so a row of
 /// them sits evenly under the cards. `primary`: coral.
 pub fn move_button(ui: &mut Ui, label: &str, enabled: bool, primary: bool, width: f32) -> bool {
     let kind = if primary { ButtonKind::Primary } else { ButtonKind::Secondary };
-    button(ui, label, enabled, kind, Some(width))
+    button(ui, label, enabled, kind, Some(width), 1.0)
 }
 
 /// How wide each of `moves` buttons is, so that they fit in one row.
@@ -714,7 +733,12 @@ pub fn page_header_with<A>(
 /// A small label above a group of things ("RECENT ACTIVITY"): mono
 /// capitals in cyan.
 pub fn section_label(ui: &mut Ui, label: &str) {
-    mono_label(ui, label, 12.0, accent(), 0.2);
+    section_label_scaled(ui, label, 1.0);
+}
+
+/// `section_label` on a flowing page drawn `by` times its usual size.
+pub fn section_label_scaled(ui: &mut Ui, label: &str, by: f32) {
+    mono_label(ui, label, 12.0 * by, accent(), 0.2);
 }
 
 /// A row with words on the left and actions (buttons, links) on the right.
@@ -870,13 +894,18 @@ pub fn divider(ui: &mut Ui) {
 /// A dashed box with a coral mono label over a line of body text (the
 /// "NEVER TOUCHED" reassurance under the settings choice).
 pub fn dashed_note(ui: &mut Ui, label: &str, body: &str) -> Response {
+    dashed_note_scaled(ui, label, body, 1.0)
+}
+
+/// `dashed_note`, `by` times its usual size.
+pub fn dashed_note_scaled(ui: &mut Ui, label: &str, body: &str, by: f32) -> Response {
     let response = Frame::new()
-        .inner_margin(Margin::symmetric(18, 14))
+        .inner_margin(Margin::symmetric(18, 14) * by)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 4.0;
-            mono_label(ui, label, 12.0, crate::pal::coral(), 0.15);
-            ui.label(RichText::new(body).font(text(14.0)).color(crate::pal::muted()));
+            ui.spacing_mut().item_spacing.y = 4.0 * by;
+            mono_label(ui, label, 12.0 * by, crate::pal::coral(), 0.15);
+            ui.label(RichText::new(body).font(text(14.0 * by)).color(crate::pal::muted()));
         })
         .response;
     let r = response.rect;

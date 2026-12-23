@@ -16,7 +16,7 @@ use banada_core::{
     open_games::Closed,
     rooms::{Answer, Ask, BotStyle, GameKind, Room, RoomView, Saved, KINDS},
 };
-use banada_ui::{self as kit, buddy::Dressed, space};
+use banada_ui::{self as kit, buddy::Dressed, fit, space};
 use eframe::egui;
 use serde_json::Value;
 
@@ -453,13 +453,14 @@ impl GameRoom {
             let table = self.at.as_ref().map(|a| a.0).filter(|&id| self.room(id).is_some());
             if table.is_some() || self.side.open() {
                 // A table, or a side page: the bar, and it under it.
+                let by = fit::flow_scale(ui.available_size());
                 kit::page_scroll(ui, |ui| {
                     let who = Who::of(desk.settings.get());
                     nav = menu(ui, Page::GameNight, &who, Some(&Purse { save: desk.igloo.get(), change: None }));
                     ui.add_space(space::M);
                     match table {
                         Some(id) => self.table(ui, id, desk, friends),
-                        None => self.side.show(ui, desk, friends),
+                        None => self.side.show(ui, desk, friends, by),
                     }
                 });
                 return;

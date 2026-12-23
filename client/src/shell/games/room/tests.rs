@@ -7,11 +7,12 @@ use std::{
 };
 
 use banada_core::{
-    buddy::Friend,
+    buddy::{Friend, Standing},
     gamenight::{Guest, NightState, NightView, Phase, Rsvp},
     open_games::Closed,
     pot::{Buy, Due, PotState},
     rooms::SeatView,
+    talk::{GameBoard, Line, Tally, TalkAnswer},
 };
 use eframe::egui::{vec2, Event, PointerButton, Pos2, Rect};
 
@@ -382,8 +383,8 @@ fn signed_out_for_a_day_the_buy_in_comes_back() {
 
 const LONG: &str = "Wwwwwwwwwwwwwwwwwwww";
 
-fn friends(name: &str) -> Vec<Friend> {
-    (0..6)
+fn friends(name: &str, n: usize) -> Vec<Friend> {
+    (0..n)
         .map(|i| {
             let text = format!(r#"{{"friends":[{{"key":"f{i}","name":"{name}","owner":"{name}","species":"fox","glow":"mint","accent":"amber","temper":"nosy","days":40,"here":true}}]}}"#);
             banada_core::buddy::parse_lineup(text.as_bytes()).unwrap().remove(0)
@@ -422,7 +423,7 @@ fn a_bare_room_fits_every_window() {
 
 #[test]
 fn a_full_room_fits_every_window() {
-    let friends = friends(LONG);
+    let friends = friends(LONG, 6);
     let seats = ["f0", "f1", "f2", "f3"];
     let tables = [NightGame::Chess, NightGame::FourInARow, NightGame::Dice, NightGame::Cards];
     for (name, phase) in [("planned", Phase::Planned), ("playing", Phase::Playing)] {
@@ -443,5 +444,31 @@ fn a_room_with_a_night_to_call_fits_every_window() {
     let mut answer = takes_buy_ins();
     answer.night = NightState { you: "me".to_owned(), now: now_ms() / 1000, won: 12, ..Default::default() };
     let mut rig = Rig::new("call", 500, answer);
-    fits("Game room, a night to call", &mut rig, &friends(LONG));
+    fits("Game room, a night to call", &mut rig, &friends(LONG, 6));
+}
+
+#[test]
+fn the_boards_fit_every_window() {
+    let mut friends = friends(LONG, 8);
+    friends.iter_mut().for_each(|f| f.standing = Some(Standing { level: 50, prestige: 9, purse: Shells::PURSE, things: 99, ..Standing::default() }));
+    let rows: Vec<Tally> = friends.iter().map(|f| Tally { key: f.key.clone(), wins: 4_000_000 }).collect();
+    let board = GameBoard { game: "chess".into(), month: rows.clone(), all: rows, holder: Some("f0".into()) };
+    let mut rig = Rig::new("boards", 500, takes_buy_ins());
+    rig.room.side.open_boards();
+    rig.room.side.pick = "chess";
+    rig.room.side.got.insert("chess", Some(TalkAnswer { board: Some(board), ..TalkAnswer::default() }));
+    fits("A game's board", &mut rig, &friends);
+    rig.room.side.village = Some(board::Village::Level);
+    fits("A village board", &mut rig, &friends);
+}
+
+#[test]
+fn the_rulings_fit_every_window() {
+    let friends = friends(LONG, 8);
+    let moments: Vec<Line> = (1..6).map(|id| Line { id, game: "chess".into(), word: "streak".into(), about: "f0".into(), by: Some("f1".into()), n: 30, at: 1000 }).collect();
+    let mut rig = Rig::new("rulings", 500, takes_buy_ins());
+    rig.room.side.rulings = talk::rulings(&moments, &friends, "me", LONG);
+    assert_eq!(rig.room.side.rulings.len(), 5);
+    rig.room.side.open_rulings();
+    fits("Thaw & Order", &mut rig, &friends);
 }
