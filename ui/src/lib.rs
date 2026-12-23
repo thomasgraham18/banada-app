@@ -30,6 +30,7 @@ pub mod notch;
 pub mod portrait;
 pub mod quiz_art;
 pub mod roll;
+pub mod scene;
 pub mod sealed;
 pub mod signature;
 pub mod smooth;

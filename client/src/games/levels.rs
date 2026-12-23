@@ -64,7 +64,7 @@ pub fn things(save: &IglooSave) -> u32 {
 /// What friends are told: the card's post carries it.
 pub fn standing(save: &IglooSave) -> Standing {
     let r = &save.rank;
-    Standing { level: r.level(), prestige: r.prestige(), master: r.master, purse: save.shown(), things: things(save), envelope: save.envelope.filter(|_| r.is_master()), winter: save.bricks.night(), landmarks: save.bricks.stars.saturating_add(save.bricks.standing()), pages: save.bricks.pages }
+    Standing { level: r.level(), prestige: r.prestige(), master: r.master, purse: save.shown(), things: things(save), envelope: save.envelope.filter(|_| r.is_master()), winter: save.bricks.night(), landmarks: u32::try_from(save.bricks.boosts()).unwrap_or(u32::MAX), pages: save.bricks.pages }
 }
 
 /// A Master opens one of the two envelopes, once: it is never swapped. All of
