@@ -7,6 +7,8 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.52.0] - 2026-12-22
+
 ### Added
 - Banada Admin can switch off the 1 million limit on a gift of shells (Buddies > Give or take > No limit on
   shells), and takes big amounts in Banada's number words. A friend needs this Banada to get all of it.
