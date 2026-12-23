@@ -252,6 +252,10 @@ impl App {
         let mut notes = Notifications::default();
         let data_dir = crate::services::dirs::data_dir().ok();
         let (mut settings, damaged) = SettingsStore::open(data_dir.clone());
+        // A reset in an older Banada may have closed places the player had.
+        if let Some(data) = &data_dir {
+            settings.update(|s| buddy::had_one_before(s, data));
+        }
         kit::set_theme(settings.get().theme);
         kit::setup(&cc.egui_ctx);
         if damaged {

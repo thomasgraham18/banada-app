@@ -368,7 +368,7 @@ pub fn aura_time(ui: &egui::Ui, d: &Dressed, moves: bool) -> Option<f64> {
 
 /// Enough treats this week: a bonus day.
 pub use growth::treated;
-pub use unlocks::Opened;
+pub use unlocks::{had_one_before, Opened, NOT_YET};
 
 /// What friends may see of it. `None`: not met yet, or the player turned
 /// usage off.
@@ -670,7 +670,8 @@ impl BuddyUi {
                 s.buddy.since = crate::services::local_date();
                 // `style` has just put the time there.
                 s.buddy.hatched_at = s.buddy.styled;
-                s.buddy.gradual = Some(true);
+                // Not for one who was here before a reset (`had_one_before`).
+                s.buddy.gradual = s.buddy.gradual.or(Some(true));
                 s.buddy.told_open = 0;
                 // Mr. Walrus shows a new buddy's friend round.
                 s.buddy.tour = Some(Default::default());

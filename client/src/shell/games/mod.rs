@@ -615,14 +615,13 @@ fn tile_height(width: f32) -> f32 {
 
 /// The buddy and its places in one menu, the same on each of them: a click
 /// swaps what is under it. A row of picture tiles, the buddy's by its name
-/// and in its own colour; the shops are a group apart on the right, and the
-/// Snow Market is only listed once it is open. On a game in the game room a
+/// and in its own colour; the shops are a group apart on the right. A place
+/// that isn't open yet is dim and says so under its name. On a game in the game room a
 /// slim strip under the tiles goes to its other games; the room itself lists
 /// them all.
 pub(in crate::shell) fn menu(ui: &mut egui::Ui, here: Page, who: &Who) -> Option<Nav> {
     let places: Vec<(Page, &str)> = std::iter::once((Page::Buddy, who.name.as_str()))
         .chain(PLACES.iter().map(|(page, name, _)| (*page, *name)).filter(|(page, _)| *page != Page::Levels && (*page == Page::GameNight || !IN_THE_ROOM.contains(page))))
-        .filter(|(page, _)| *page != Page::SnowMarket || who.opened.has(*page))
         .collect();
     let shops = places.iter().filter(|(page, _)| matches!(page, Page::Pantry | Page::SnowMarket)).count();
     let lit = match here {
@@ -672,7 +671,14 @@ pub(in crate::shell) fn menu(ui: &mut egui::Ui, here: Page, who: &Who) -> Option
             }
             painter.rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, color.gamma_multiply(if hot { 0.8 } else { 0.45 * alpha })), egui::StrokeKind::Inside);
         }
-        let art = Rect::from_min_max(rect.min + vec2(6.0, if low { 4.0 } else { 8.0 }), pos2(rect.right() - 6.0, rect.bottom() - under));
+        // Room under the name for when it opens.
+        let note = (!who.opened.has(page)).then(|| {
+            let mut job = kit::spaced_job(buddy::NOT_YET, mono(if low { 8.0 } else { 9.0 }), kit::pal::text(), 0.0);
+            (job.wrap.max_width, job.wrap.max_rows, job.halign) = (each - 6.0, 2, egui::Align::Center);
+            ui.painter().layout_job(job)
+        });
+        let below = note.as_ref().map_or(0.0, |g| g.size().y);
+        let art = Rect::from_min_max(rect.min + vec2(6.0, if low { 4.0 } else { 8.0 }), pos2(rect.right() - 6.0, rect.bottom() - under - below));
         let art = art.shrink(press_give(ui, &response, enabled && ui.style().animation_time > 0.0));
         let painter = ui.painter();
         let line = color.gamma_multiply(alpha);
@@ -685,8 +691,11 @@ pub(in crate::shell) fn menu(ui: &mut egui::Ui, here: Page, who: &Who) -> Option
             Page::Pantry => pictures::pantry(painter, small, line),
             _ => pictures::market(painter, small, line),
         }
-        let middle = rect.bottom() - under / 2.0 - 1.0;
+        let middle = rect.bottom() - below - under / 2.0 - 1.0;
         painter.galley_with_override_text_color(pos2(rect.center().x, middle - galley.size().y / 2.0), galley, line);
+        if let Some(note) = note {
+            painter.galley_with_override_text_color(pos2(rect.center().x, rect.bottom() - note.size().y - 3.0), note, color.gamma_multiply(0.75));
+        }
         let hint = if who.opened.has(page) {
             PLACES.iter().find(|(p, ..)| *p == page).map(|(_, _, about)| (*about).to_owned())
         } else {

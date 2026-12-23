@@ -20,6 +20,8 @@ Semantic Versioning.
 ### Fixed
 
 - Banada no longer closes when you open your buddy's page at some display scales, such as 125%.
+- Starting your buddy over no longer closes Polar Pulse, the levels or the Snow Market if you had a buddy before.
+- The Snow Market's tile is there before it opens, and says that it opens when your buddy has grown.
 - Raising a building together: a share is now described as 24 hours of your village's work, not a day.
 
 ## [0.51.0] - 2026-12-22

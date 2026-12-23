@@ -1,12 +1,18 @@
 //! What of the buddy's things is open yet. A new buddy starts with Snow Run,
 //! the Pantry, Igloo 21 and Brick by Brick; Polar Pulse and the levels thaw a
 //! few days later, and the Snow Market once it has grown up a stage. A buddy that was
-//! here before this keeps everything (`BuddySave::gradual`).
+//! here before this keeps everything (`BuddySave::gradual`), and so does one
+//! that hatched after a reset (`BuddySave::residents`, or `had_one_before`).
+
+use std::path::Path;
 
 use banada_core::buddy::Stage;
 
 use super::growth;
-use crate::{services::settings::BuddySave, shell::Page};
+use crate::{
+    services::settings::{BuddySave, Settings},
+    shell::Page,
+};
 
 /// The day together on which the later games open.
 pub const GAMES_DAY: u32 = 4;
@@ -59,9 +65,37 @@ impl News {
     }
 }
 
+/// Said on the tile of a place that isn't open yet.
+pub const NOT_YET: &str = "Opens when grown";
+
+/// Does it open as it grows? Never once a reset has moved an older buddy into
+/// the village: a reset takes no places away.
+fn gradual(save: &BuddySave) -> bool {
+    save.gradual == Some(true) && save.residents.is_empty()
+}
+
+/// A reset from a Banada that kept no residents (0.32.0): did the copy it put
+/// aside in the data folder hold another buddy than this one? Then the player
+/// keeps everything, hatched again or not yet. Looked at when Banada starts.
+pub fn had_one_before(settings: &mut Settings, data: &Path) {
+    let now = &settings.buddy;
+    if now.gradual == Some(false) {
+        return;
+    }
+    let another = |number: u32| {
+        let kept = std::fs::read(data.join(format!("before-wipe-{number}")).join("buddy.json")).ok();
+        kept.and_then(|b| serde_json::from_slice::<BuddySave>(&b).ok())
+            // The same buddy: it hatched after the wipe and was left alone.
+            .is_some_and(|old| !old.name.is_empty() && (old.hatched_at, &old.name) != (now.hatched_at, &now.name))
+    };
+    if (1..=settings.buddy_wipe).any(another) {
+        settings.buddy.gradual = Some(false);
+    }
+}
+
 impl Opened {
     pub fn of(save: &BuddySave) -> Opened {
-        if save.gradual != Some(true) {
+        if !gradual(save) {
             return Opened { games: true, market: true };
         }
         let grown = growth::stage(save) >= MARKET_STAGE;
@@ -94,7 +128,7 @@ impl Opened {
     /// What has opened and not been announced, with what `told_open` then
     /// becomes. Never for a buddy that had everything from the start.
     pub fn news(save: &BuddySave) -> Option<(u8, Vec<News>)> {
-        if save.gradual != Some(true) {
+        if !gradual(save) {
             return None;
         }
         let open = Opened::of(save);
@@ -140,6 +174,47 @@ mod tests {
             assert!(Opened::of(&save).solo_holdem());
             assert_eq!(Opened::news(&save), None);
         }
+    }
+
+    #[test]
+    fn a_reset_takes_no_places_away() {
+        let mut settings = Settings { buddy: new_buddy(30), ..Settings::default() };
+        settings.buddy.hats.clear();
+        let wipe = banada_core::buddy::Wipe { number: 1, at: 100, everything: 1 };
+        assert_eq!(super::super::wipe(&mut settings, &wipe), Some(true));
+        // It hatches again as `first_meeting` has it.
+        settings.buddy.name = "Toast".into();
+        settings.buddy.days = 1;
+        settings.buddy.gradual = settings.buddy.gradual.or(Some(true));
+        assert_eq!(open_pages(&settings.buddy).len(), 7);
+        assert_eq!(Opened::news(&settings.buddy), None);
+        // The account brings the old one along to another PC.
+        let mut other = new_buddy(1);
+        other.take(&settings.buddy.keep());
+        assert_eq!(open_pages(&other).len(), 7);
+    }
+
+    #[test]
+    fn a_reset_on_0_32_0_is_found_in_its_copy() {
+        let data = std::env::temp_dir().join(format!("banada-before-wipe-{}", std::process::id()));
+        let kept = data.join("before-wipe-2");
+        std::fs::create_dir_all(&kept).unwrap();
+        let write = |buddy: &BuddySave| std::fs::write(kept.join("buddy.json"), serde_json::to_vec(buddy).unwrap()).unwrap();
+        let run = |buddy: BuddySave| {
+            let mut settings = Settings { buddy, buddy_wipe: 2, ..Settings::default() };
+            had_one_before(&mut settings, &data);
+            settings.buddy.gradual
+        };
+        let now = BuddySave { hatched_at: 500, ..new_buddy(1) };
+        write(&BuddySave { name: "Old".into(), hatched_at: 7, ..BuddySave::default() });
+        assert_eq!(run(now.clone()), Some(false));
+        // Reset, and not hatched again yet.
+        assert_eq!(run(BuddySave::default()), Some(false));
+        // A new friend whose own buddy was put aside and left alone.
+        write(&now);
+        assert_eq!(run(now.clone()), Some(true));
+        std::fs::remove_dir_all(&data).unwrap();
+        assert_eq!(run(now), Some(true));
     }
 
     #[test]

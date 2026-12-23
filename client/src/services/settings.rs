@@ -324,7 +324,10 @@ impl BuddySave {
         self.made = keep.made;
         self.hats_set = keep.hats_set;
         self.reroll = keep.reroll;
-        self.gradual = keep.gradual.or(self.gradual);
+        // What is open here is never closed again.
+        if self.gradual != Some(false) {
+            self.gradual = keep.gradual.or(self.gradual);
+        }
         self.chosen |= keep.chosen;
         banada_core::account::move_in(&mut self.residents, &keep.residents);
         // What another PC knows without the answers: those never leave it.
