@@ -7,6 +7,8 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.60.11] - 2026-12-23
+
 ### Changed
 - **Calmer card tables:** Igloo 21 and Igloo Hold'em stop growing at a comfortable size, so a full screen has room to breathe. Every window shows the same table, only sized to fit, and on a wide screen the ice carries on to the edges.
 - The Hold'em table no longer shows your treats, which can't be bet there, and hints on buttons only pop up when the button had no room for its words.
