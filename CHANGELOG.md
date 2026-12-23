@@ -17,9 +17,11 @@ Semantic Versioning.
   walk to its next age, what you are close to getting and who came to the door. Collection has its trophies,
   keepsakes, hats and achievements. "Not your animal? Try another" is now on About.
 - **A new player card:** a friend's card, and your own, is your buddy in its own neon frame with its level, a few
-  numbers and the send buttons at the foot. FLIP turns it over to the rest.
+  numbers and the send buttons at the foot. FLIP turns it over to the rest. In a low window a
+  friend's card lies down, so it stays easy to read.
 - The buddy's places are one slim bar with your treats and every digit of your shells beside it. In a small window
   only the place you are on keeps its name.
+- Game hours and the bar of places fit small and very wide windows better: small print never gets too tiny to read.
 
 ### Fixed
 - Mr. Walrus's game room: the column with Game night, the tables and the picked game no longer runs off the right edge of the window.

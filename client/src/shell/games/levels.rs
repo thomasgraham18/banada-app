@@ -6,7 +6,7 @@ use banada_core::{
     ranks::{self, Branch, Envelope},
     shells::Shells,
 };
-use banada_ui::badge;
+use banada_ui::{badge, fit::LEAST_TEXT};
 use eframe::egui::{FontId, Galley};
 use std::{sync::Arc, time::Duration};
 
@@ -51,16 +51,19 @@ fn moving_emblem(painter: &Painter, rect: Rect, rank: &Rank, time: Option<f64>) 
     let beast = badge::beast(rank.prestige());
     badge::paint(painter, rect, beast, tier, time.filter(|_| master));
     if size >= badge::SMALL {
-        // The Master's number can be long: it shrinks to fit the foot.
+        // The Master's number can be long: it shrinks to fit the foot, and
+        // is left off where that would be too small to read.
         let unit = size / 200.0;
         let n = number(rank).to_string();
         let color = badge::number_color(tier);
-        let tall = (badge::NUMBER_TALL * unit).max(9.0);
-        let mut galley = painter.layout_no_wrap(n.clone(), kit::mono_bold(tall), color);
+        let tall = (badge::NUMBER_TALL * unit).max(LEAST_TEXT);
         let wide = badge::NUMBER_WIDE * unit;
-        if galley.size().x > wide {
-            galley = painter.layout_no_wrap(n, kit::mono_bold(tall * wide / galley.size().x), color);
+        let galley = painter.layout_no_wrap(n.clone(), kit::mono_bold(tall), color);
+        let tall = tall * (wide / galley.size().x).min(1.0);
+        if tall < LEAST_TEXT {
+            return;
         }
+        let galley = painter.layout_no_wrap(n, kit::mono_bold(tall), color);
         let middle = rect.center() + vec2(0.0, badge::NUMBER_AT * unit);
         painter.galley(middle - galley.size() / 2.0, galley, color);
     }

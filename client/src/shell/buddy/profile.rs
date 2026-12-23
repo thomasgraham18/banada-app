@@ -45,6 +45,10 @@ pub(in crate::shell) const CARD: Vec2 = Vec2::new(680.0, 1300.0);
 /// The small strip as drawn.
 #[allow(dead_code)] // for a place that shows a buddy small
 pub(in crate::shell) const STRIP: Vec2 = Vec2::new(640.0, 190.0);
+/// The card lying down as drawn.
+pub(in crate::shell) const LYING: Vec2 = Vec2::new(870.0, 390.0);
+/// Smaller than this a standing card can't be read: a modal lies it down.
+const STANDING_LEAST: f32 = 0.62;
 /// The corners of the card.
 const ROUND: f32 = 36.0;
 /// The frame is this thick; what is inside is placed from within it.
@@ -70,6 +74,8 @@ pub(in crate::shell) struct CardData {
     pub line: String,
     /// Online or not, and what they do. Friends only.
     pub online: Option<(bool, String)>,
+    /// Yours only: what your buddy is up to, for the strip.
+    pub doing: Option<String>,
     /// Their level; `None` from an older Banada.
     pub standing: Option<Standing>,
     /// The big numbers, each with its label.
@@ -272,6 +278,7 @@ impl CardData {
             line: who_line(if own { "Your".to_owned() } else { format!("{}'s", place.owner) }, &dressed),
             dressed,
             online,
+            doing: None,
             standing: place.standing,
             numbers,
             holds: place.holds.to_vec(),
@@ -289,7 +296,7 @@ impl CardData {
     }
 
     /// Your own card, from your settings and igloo. What the page knows
-    /// besides (`holds`, `tusk`, `tags`, `lately`, `pc`, `spot`,
+    /// besides (`doing`, `holds`, `tusk`, `tags`, `lately`, `pc`, `spot`,
     /// `friends_see`) starts empty, to be filled in.
         pub fn own(settings: &Settings, igloo: &IglooSave) -> CardData {
         let save = &settings.buddy;
@@ -305,6 +312,7 @@ impl CardData {
             line: who_line("Your".to_owned(), &dressed),
             dressed,
             online: None,
+            doing: None,
             standing: Some(standing),
             numbers,
             holds: Vec::new(),
@@ -341,25 +349,31 @@ fn played_words(minutes: u32) -> Option<String> {
     }
 }
 
-/// The modal over the page, scaled down to fit a low window. `you`: it is the
-/// player's own. `tags`: what they lead the group in. Returns whether it stays
-/// open, and what was pressed to send.
+/// The modal over the page: standing, or lying down where the window is too
+/// low to read it standing. `you`: it is the player's own. `tags`: what they
+/// lead the group in. Returns whether it stays open, and what was pressed to
+/// send.
 pub(super) fn card(ctx: &egui::Context, place: &Place, you: Option<&You>, tags: &[&'static str], moves: bool, outing: &Outing) -> (bool, Option<Option<Treat>>) {
     let data = CardData::of(place, you, tags);
     let foot = if place.key.is_empty() { Foot::None } else { Foot::Friend(SendFoot::of(outing, place.key, place.treats)) };
-    let tall = CARD.y - missing(&data, &foot);
     // Room for the shine around it and the Close button under it.
     const SHINE: f32 = 20.0;
     const CLOSE: f32 = 48.0;
     let screen = ctx.content_rect();
     let room = vec2(screen.width() - 2.0 * SHINE - 16.0, screen.height() - kit::TITLE_BAR_HEIGHT - 2.0 * SHINE - CLOSE);
-    let k = (room.y / tall).min(room.x / CARD.x).clamp(0.2, 1.0);
+    let fits = |card: Vec2| (room.x / card.x).min(room.y / card.y);
+    let standing = vec2(CARD.x, CARD.y - missing(&data, &foot));
+    let (shape, size, k) = if fits(standing) >= STANDING_LEAST {
+        (Shape::Standing, standing, fits(standing).min(1.0))
+    } else {
+        (Shape::LyingDown, LYING, fits(LYING).min(fit::MOST))
+    };
     let frame = egui::Frame::new().inner_margin(SHINE as i8);
     let modal = egui::Modal::new(egui::Id::unique("friend-card-window")).frame(frame).show(ctx, |ui| {
-        let (rect, _) = ui.allocate_exact_size(vec2(CARD.x, tall) * k, Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(size * k, Sense::hover());
         ui.set_clip_rect(rect.expand(SHINE + 40.0));
-        let at = Rect::from_min_size(Pos2::ZERO, vec2(CARD.x, tall));
-        let drawn = show(ui, Fit::new(rect.min, k), at, Shape::Standing, &data, &foot, How { moves, ..How::default() });
+        let at = Rect::from_min_size(Pos2::ZERO, size);
+        let drawn = show(ui, Fit::new(rect.min, k), at, shape, &data, &foot, How { moves, ..How::default() });
         let under = Rect::from_min_size(pos2(rect.left(), rect.bottom() + kit::space::M), vec2(rect.width(), CLOSE - kit::space::M));
         let mut row = ui.new_child(egui::UiBuilder::new().max_rect(under).layout(egui::Layout::top_down(Align::Center)));
         // Filled, so the page behind does not show through the button.
@@ -858,11 +872,12 @@ fn lying(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData, foot: &Foot, 
     }
     let card = ui.max_rect();
     buddy_on(ui, fit, card, 186.0, ground, (h - 130.0).min(264.0), 290.0, (44.0, 320.0), data, how, state);
-    let flip = flip_mark(ui, fit, 352.0, h - 92.0);
+    // In the corner under the buttons, clear of the buddy and its aura.
+    let flip = flip_mark(ui, fit, w - 62.0, h - 68.0);
     let (x, wide) = (384.0, w - 34.0 - 384.0 - 2.0 * FRAME);
     let badge = if data.standing.is_some() { 104.0 } else { 0.0 };
-    fit.title(&painter, x, 62.0, Align::Min, 82.0, wide - badge - 8.0, &data.name);
-    let mut y = 108.0;
+    fit.title(&painter, x, 56.0, Align::Min, 82.0, wide - badge - 8.0, &data.name);
+    let mut y = 114.0;
     if let Some(standing) = &data.standing {
         emblem(ui, fit, x + wide - badge + 6.0, 10.0, badge, standing);
         level_row(ui, fit, x, y + 16.0, wide, (28.0, 18.0), standing, data);
@@ -872,9 +887,13 @@ fn lying(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData, foot: &Foot, 
     }
     if !data.numbers.is_empty() {
         number_row(ui, fit, x, y, wide, (27.0, 15.0), &data.numbers);
-        y += 72.0;
+        y += 68.0;
     }
-    buttons(ui, fit, x, y.min(h - 62.0 - 24.0), wide, 62.0, (19.0, 17.0), false, foot, pressed);
+    let top = y.min(h - 86.0);
+    buttons(ui, fit, x, top, wide, 62.0, (19.0, 17.0), false, foot, pressed);
+    if let Foot::Friend(SendFoot { send: (.., Some(why)), .. }) = foot {
+        fit.words(&painter, x + wide / 2.0 - 40.0, top + 62.0 + 20.0, Align::Center, text, 16.0, 0.0, kit::pal::muted(), wide - 90.0, why);
+    }
     flip
 }
 
@@ -887,18 +906,19 @@ fn strip(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData) {
     art::paint_buddy(&painter, dressed, super::standing(dressed, fit.pos(100.0, 164.0), own), own, Pose::default());
     let (x, wide) = (206.0, size.x - 28.0 - 206.0);
     let badge = if data.standing.is_some() { 66.0 } else { 0.0 };
-    fit.title(&painter, x, 50.0, Align::Min, 60.0, wide - badge - 6.0, &data.name);
+    fit.title(&painter, x, 44.0, Align::Min, 60.0, wide - badge - 6.0, &data.name);
     if let Some(standing) = &data.standing {
         emblem(ui, fit, x + wide - badge, 16.0, badge, standing);
-        let level = fit.words(&painter, x, 93.0, Align::Min, text_strong, 20.0, 0.0, kit::pal::warm_white(), wide, &levels::words(standing));
+        let level = fit.words(&painter, x, 98.0, Align::Min, text_strong, 20.0, 0.0, kit::pal::warm_white(), wide, &levels::words(standing));
         let rank = Branch::of(dressed.buddy.species).rank(ranks::level_of(standing));
         let rank = if standing.envelope.is_some() { "" } else { rank };
         painter.text(pos2(level.right() + fit.len(8.0), level.center().y), egui::Align2::LEFT_CENTER, rank, fit.font(text, 18.0), kit::pal::muted());
-        level_bar(fit, &painter, x, 108.0, wide, 9.0, standing, data, glow);
+        level_bar(fit, &painter, x, 114.0, wide, 9.0, standing, data, glow);
     }
-    if let Some((on, words)) = &data.online {
-        let color = if *on { kit::pal::mint() } else { kit::pal::muted() };
-        let said = fit.words(&painter, x + 16.0, 148.0, Align::Min, text, 18.0, 0.0, color, wide - 16.0, words);
+    let status = data.online.as_ref().map(|(on, words)| (*on, words)).or(data.doing.as_ref().map(|words| (true, words)));
+    if let Some((on, words)) = status {
+        let color = if on { kit::pal::mint() } else { kit::pal::muted() };
+        let said = fit.words(&painter, x + 16.0, 154.0, Align::Min, text, 18.0, 0.0, color, wide - 16.0, words);
         painter.circle_filled(pos2(said.left() - fit.len(11.0), said.center().y), fit.len(5.0), color);
     }
 }
@@ -949,7 +969,6 @@ fn paint_back(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData) -> bool 
     inside.set_clip_rect(area.intersect(ui.clip_rect()));
     egui::ScrollArea::vertical().id_salt("card-back").auto_shrink([false, false]).show(&mut inside, |ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
-        ui.set_width(area.width() - kit::SCROLL_BAR_WIDTH);
         for (words, color) in &data.lately {
             say(ui, fit, words, 19.0, *color);
         }
@@ -1034,7 +1053,10 @@ fn paint_back(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData) -> bool 
         }
         if let Some(shells) = data.shells.filter(|s| *s > Shells::ZERO) {
             section(ui, fit, "Your shells");
-            say(ui, fit, &kit::roll::digits(shells), 24.0, kit::pal::warm_white()).on_hover_text(shells.words());
+            // One long word: it may break anywhere, onto more lines.
+            let mut digits = egui::text::LayoutJob::simple(kit::roll::digits(shells), fit.font(text, 24.0), kit::pal::warm_white(), ui.available_width());
+            digits.wrap.break_anywhere = true;
+            ui.label(digits).on_hover_text(shells.words());
         }
         if !data.friends_see.is_empty() {
             section(ui, fit, "What friends see");
@@ -1260,7 +1282,7 @@ mod tests {
         (own.name, own.holds) = ("Biscuit".into(), vec!["night".into()]);
         let foot = Foot::Own(OwnFoot::of(&IglooSave::default(), own.dressed.buddy.species));
         for size in [vec2(960.0, 660.0), vec2(3440.0, 1440.0)] {
-            for (shape, at) in [(Shape::Standing, CARD), (Shape::LyingDown, vec2(870.0, 390.0)), (Shape::Strip, STRIP)] {
+            for (shape, at) in [(Shape::Standing, CARD), (Shape::LyingDown, LYING), (Shape::Strip, STRIP)] {
                 for flipped in [false, true] {
                     let state = State { key: String::new(), play: Play::Wave, since: 0.0, clicks: 0, flipped, turned: -TURN };
                     ctx.data_mut(|d| d.insert_temp(state_id(), state));
@@ -1274,6 +1296,66 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A friend's card with everything on it and the longest words.
+    fn full_friend() -> Friend {
+        let name = "Bartholomew Snowdrop".to_owned();
+        let feats = Feat::ALL.iter().map(|f| f.word().to_owned()).collect();
+        let card = Card { name, buddy: Buddy::of("Kim"), days: 4000, hat: None, best: 123_456, extra: 0, feats, grown: None, night: None, pulse: vec![] };
+        let standing = Standing { level: 50, prestige: 4, purse: Shells::PURSE, winter: 12, landmarks: 40, pages: 30, ..Standing::default() };
+        let holds = ["night", "chess", "cards"].map(str::to_owned).to_vec();
+        Friend { owner: "Maximiliana".into(), here: true, treats: true, holds, ..friend(card, Some(standing)) }
+    }
+
+    fn turned(ctx: &egui::Context, key: &str, flipped: bool) {
+        let state = State { key: key.into(), play: Play::Wave, since: 0.0, clicks: 0, flipped, turned: -TURN };
+        ctx.data_mut(|d| d.insert_temp(state_id(), state));
+    }
+
+    #[test]
+    fn the_modal_fits_every_window() {
+        let kim = full_friend();
+        let outing = Outing { name: "Maximiliana Wintrop", hidden: false, how: &|_| Some(Sent::Enough), shells: 9000, treats_left: 3 };
+        for flipped in [false, true] {
+            crate::shell::sizes::fits("A friend's card", |ui| {
+                turned(ui.ctx(), "kim", flipped);
+                card_of(ui.ctx(), &kim, &outing);
+            });
+        }
+    }
+
+    #[test]
+    fn every_shape_fits_every_window() {
+        let settings = crate::services::settings::SettingsStore::open(None).0;
+        let igloo = IglooSave { shells: Shells::PURSE, ..IglooSave::default() };
+        let mut own = CardData::own(settings.get(), &igloo);
+        (own.name, own.doing) = ("Bartholomew Snowdrop".into(), Some("Pottering by the door".into()));
+        let foot = Foot::Own(OwnFoot::of(&igloo, own.dressed.buddy.species));
+        for (shape, at) in [(Shape::Standing, CARD), (Shape::LyingDown, LYING), (Shape::Strip, STRIP)] {
+            for flipped in [false, true] {
+                crate::shell::sizes::fits(&format!("{shape:?}, flipped {flipped}"), |ui| {
+                    turned(ui.ctx(), "", flipped);
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        egui::ScrollArea::vertical().show(ui, |ui| {
+                            // As a page draws it: at its sheet's scale, no wider than the page.
+                            let k = Fit::page(ui).fit.k.min(ui.available_width() / at.x);
+                            let (rect, _) = ui.allocate_exact_size(at * k, Sense::hover());
+                            show(ui, Fit::new(rect.min, k), Rect::from_min_size(Pos2::ZERO, at), shape, &own, &foot, How::default());
+                        });
+                    });
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn your_level_and_what_the_next_one_is_come_from_one_place() {
+        let settings = crate::services::settings::SettingsStore::open(None).0;
+        let mut igloo = IglooSave::default();
+        igloo.rank.level = 23;
+        let own = CardData::own(settings.get(), &igloo);
+        assert_eq!((own.standing.map(|s| s.level), OwnFoot::of(&igloo, own.dressed.buddy.species).level), (Some(23), 24));
     }
 
     #[test]

@@ -18,6 +18,7 @@ mod pantry;
 mod pictures;
 mod pulse;
 mod pulse_view;
+mod purse;
 pub mod room;
 mod row;
 mod village;
@@ -711,7 +712,8 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
     let border = fit.len(1.5);
     // A window wide enough for every name may still not have room for them
     // beside a long purse: they fold away rather than run under it.
-    let room = fit.len(width - purse.map_or(0.0, |p| purse_needs(ui, fit, small, p))) - divider - 2.0 * border;
+    let wants = purse.map_or(0.0, |p| purse::wants(ui, &purse_sizes(fit, small), p.save) + fit.len(PURSE_GAP));
+    let room = fit.len(width) - wants - divider - 2.0 * border;
     let narrow = small || measure(false).0 > room;
     let (spots_wide, spots) = measure(narrow);
     let gap = fit.len(if narrow { 9.0 } else { 12.0 });
@@ -794,86 +796,28 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
         }
     }
     if let Some(purse) = purse {
-        paint_purse(ui, fit, width, bar_wide / fit.k, small, purse);
+        let rect = Rect::from_min_max(pos2(bar.right() + fit.len(PURSE_GAP), fit.origin.y), fit.pos(width, height));
+        let note = purse.change.map(|(words, color)| (words.as_str(), *color));
+        purse::paint(ui, purse::Room::Row(rect), &purse_sizes(fit, small), purse.save, note);
     }
     nav
 }
 
-/// The least the purse takes at the end of the bar, in units: the shell, every
-/// digit at its full size and the gap before them.
-fn purse_needs(ui: &egui::Ui, fit: Fit, small: bool, purse: &Purse) -> f32 {
-    let (shell, size) = if small { (34.0, 29.0) } else { (42.0, 34.0) };
-    let shell_wide = Sticker::Shell.size().x / Sticker::Shell.size().y * shell;
-    let number = ui.painter().layout_no_wrap(kit::roll::digits(purse.save.shown()), fit.font(mono_bold, size), kit::pal::text());
-    24.0 + shell_wide + 16.0 + number.size().x / fit.k
-}
+/// Between the last place and the purse, in units.
+const PURSE_GAP: f32 = 24.0;
 
-/// Treats, the shell and every digit of the shells against the right edge of
-/// the bar's row. `taken`: how much of it the places have, in units. A long
-/// number is written smaller, never cut; its name is under the pointer.
-fn paint_purse(ui: &mut egui::Ui, fit: Fit, width: f32, taken: f32, narrow: bool, purse: &Purse) {
-    let save = purse.save;
-    let middle = bar_height(width) / 2.0;
-    let shells = kit::roll::roll(ui.ctx(), egui::Id::unique("purse shells"), save.shown());
-    let shell_tall = if narrow { 34.0 } else { 42.0 };
-    let shell_wide = Sticker::Shell.size().x / Sticker::Shell.size().y * shell_tall;
-
-    // The treats, where there is room for them.
-    let treats: Vec<(Treat, Sticker, f32, std::sync::Arc<egui::Galley>, u32)> = [(Treat::Sardine, Sticker::Sardine, 26.0), (Treat::Salmon, Sticker::Salmon, 30.0), (Treat::Jelly, Sticker::Jelly, 34.0)]
-        .into_iter()
-        .filter(|_| !narrow)
-        .map(|(treat, what, tall)| {
-            let n = treat.count(save);
-            let color = if n > 0 { kit::pal::text() } else { kit::pal::muted() };
-            (treat, what, tall, ui.painter().layout_no_wrap(n.to_string(), fit.font(mono, 22.0), color), n)
-        })
-        .collect();
-    let treat_wide = |t: &(Treat, Sticker, f32, std::sync::Arc<egui::Galley>, u32)| t.1.size().x / t.1.size().y * t.2 + 8.0 + t.3.size().x / fit.k;
-    let all_wide = treats.iter().map(|t| treat_wide(t) + 16.0).sum::<f32>() + 26.0;
-    let treats = if taken + purse_needs(ui, fit, narrow, purse) + all_wide > width { Vec::new() } else { treats };
-    let treats_all = if treats.is_empty() { 0.0 } else { all_wide };
-
-    let label = ui.painter().layout_job(kit::spaced_job("YOUR SHELLS", mono_bold(fit.size(14.0).max(9.0)), kit::pal::muted(), 0.16));
-    let room = (width - taken - 24.0 - shell_wide - 16.0 - treats_all).max(label.size().x / fit.k);
-    let size = if narrow { 29.0 } else { 34.0 };
-    let laid = shells.lay(ui.painter(), fit.len(room), &mono_bold(fit.size(size)), fit.size(17.0), 0.0);
-    let tall = label.size().y + fit.len(5.0) + laid.size.y;
-    let top = fit.pos(0.0, middle).y - tall / 2.0;
-    let right = fit.pos(width, 0.0).x;
-    let number = Rect::from_min_size(pos2(right - laid.size.x, top + label.size().y + fit.len(5.0)), laid.size);
-    let block = laid.size.x.max(label.size().x);
-    ui.painter().galley(pos2(right - label.size().x, top), label, kit::pal::muted());
-    shells.paint(ui.painter(), &laid, number, true, kit::pal::warm_white());
-
-    let mut x = right - block - fit.len(16.0 + shell_wide);
-    let shell = Rect::from_min_size(pos2(x, fit.pos(0.0, middle - shell_tall / 2.0).y), fit.vec(shell_wide, shell_tall));
-    kit::sticker::paint_in(ui.painter(), shell, Sticker::Shell, Default::default());
-    let all = Rect::from_min_max(pos2(x, top), pos2(right, number.bottom()));
-    let words = format!("Your shells: {}", shells.text);
-    let response = ui.interact(all, ui.scope_id().with("purse-shells"), Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
-    let play = "Shells are play money: found and won here, never bought with real money.";
-    response.on_hover_text(shells.name.as_ref().map_or_else(|| play.to_owned(), |name| format!("{name} shells\n{play}")));
-
-    x -= fit.len(16.0 + if treats.is_empty() { 0.0 } else { 26.0 });
-    for (_, what, tall, count, n) in treats.into_iter().rev() {
-        let wide = fit.len(what.size().x / what.size().y * tall);
-        x -= count.size().x;
-        let at = pos2(x, fit.pos(0.0, middle).y - count.size().y / 2.0);
-        ui.painter().galley(at, count.clone(), kit::pal::text());
-        x -= fit.len(8.0) + wide;
-        let picture = Rect::from_min_size(pos2(x, fit.pos(0.0, middle - tall / 2.0).y), vec2(wide, fit.len(tall)));
-        let alpha = if n > 0 { 1.0 } else { 0.45 };
-        kit::sticker::paint_in(ui.painter(), picture, what, sprite::Pose { alpha, ..Default::default() });
-        let place = Rect::from_min_max(picture.min, pos2(at.x + count.size().x, picture.max.y));
-        let response = ui.interact(place, ui.scope_id().with(("purse-treat", what)), Sense::hover());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{what:?}: {n}")));
-        x -= fit.len(16.0);
-    }
-    if let Some((words, color)) = purse.change {
-        let galley = ui.painter().layout_no_wrap(words.clone(), fit.font(mono, 22.0), *color);
-        let at = pos2(x - galley.size().x, fit.pos(0.0, middle).y - galley.size().y / 2.0);
-        ui.painter().galley(at, galley, *color);
+/// How the purse is written at the end of the bar.
+fn purse_sizes(fit: Fit, small: bool) -> purse::Sizes {
+    let (shell, digits) = if small { (34.0, 29.0) } else { (42.0, 34.0) };
+    purse::Sizes {
+        digits: fit.font(mono_bold, digits),
+        least: fit.size(17.0),
+        label: fit.font(mono_bold, 14.0),
+        spacing: 0.16,
+        count: fit.font(mono, 22.0),
+        shell: fit.len(shell),
+        treat: fit.len(34.0),
+        gap: fit.len(16.0),
     }
 }
 
@@ -1057,6 +1001,21 @@ mod tests {
             .clear();
             assert!((used - wanted).abs() < 1.0, "at {width}: {used} for {wanted}");
             assert!(used <= 73.0, "slim: {used}");
+        }
+    }
+
+    #[test]
+    fn the_bar_fits_every_window() {
+        let mut settings = settings();
+        settings.update(|s| s.buddy.name = "Bartholomew Snowdrop".into());
+        for shells in [Shells::from(9_223_372_036_854_775_807u64), Shells::PURSE] {
+            let save = IglooSave { shells, sardines: 999, salmon: 999, jellies: 999, ..IglooSave::default() };
+            let change = ("+1,000,000".to_owned(), kit::pal::mint());
+            crate::shell::sizes::fits("The bar of places", |ui| {
+                egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
+                    kit::page_scroll(ui, |ui| menu(ui, Page::Pantry, &Who::of(settings.get()), Some(&Purse { save: &save, change: Some(&change) })));
+                });
+            });
         }
     }
 
