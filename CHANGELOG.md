@@ -24,6 +24,7 @@ Semantic Versioning.
 - What your buddy grows into is hidden in the ice again until it gets there.
 - Your buddy's card stands in front of the glowing line and the village things.
 - In small windows the other Hold'em players' cards no longer cover their buddies.
+- A friend's open table you can't afford says once what you need, instead of the price twice in a row.
 
 ## [0.60.11] - 2026-12-23
 
