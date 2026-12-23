@@ -20,7 +20,7 @@ use std::{
     io::ErrorKind,
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver, Sender},
-    thread,
+    thread::{self, JoinHandle},
 };
 
 use banada_core::{
@@ -656,7 +656,7 @@ pub fn save(dir: &Path, settings: &Settings) -> std::io::Result<()> {
 /// The settings in use, and a background thread that saves them.
 pub struct SettingsStore {
     settings: Settings,
-    saves: Option<Sender<Settings>>,
+    saves: Option<(Sender<Settings>, JoinHandle<()>)>,
     failures: Receiver<()>,
     /// What happened, for the year's count, until `App::poll` takes it.
     year: Vec<year::Note>,
@@ -698,7 +698,7 @@ impl SettingsStore {
         let before = self.settings.clone();
         change(&mut self.settings);
         if self.settings != before {
-            if let Some(tx) = &self.saves {
+            if let Some((tx, _)) = &self.saves {
                 let _ = tx.send(self.settings.clone());
             }
         }
@@ -724,11 +724,22 @@ impl SettingsStore {
     }
 }
 
+impl Drop for SettingsStore {
+    /// Quitting waits for the last save: what a game had going is written as
+    /// Banada closes.
+    fn drop(&mut self) {
+        if let Some((tx, thread)) = self.saves.take() {
+            drop(tx);
+            let _ = thread.join();
+        }
+    }
+}
+
 /// One thread writes every save in order; if several are queued only the
 /// newest is written. It ends when the store is dropped.
-fn spawn_saver(dir: PathBuf, failures: Sender<()>) -> Option<Sender<Settings>> {
+fn spawn_saver(dir: PathBuf, failures: Sender<()>) -> Option<(Sender<Settings>, JoinHandle<()>)> {
     let (tx, rx) = mpsc::channel::<Settings>();
-    thread::Builder::new()
+    let thread = thread::Builder::new()
         .name("settings".into())
         .spawn(move || {
             while let Ok(mut latest) = rx.recv() {
@@ -741,7 +752,7 @@ fn spawn_saver(dir: PathBuf, failures: Sender<()>) -> Option<Sender<Settings>> {
             }
         })
         .ok()?;
-    Some(tx)
+    Some((tx, thread))
 }
 
 #[cfg(test)]

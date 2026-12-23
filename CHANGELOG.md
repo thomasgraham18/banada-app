@@ -10,6 +10,8 @@ Semantic Versioning.
 ### Fixed
 - Mr. Walrus's game room: the column with Game night, the tables and the picked game no longer runs off the right edge of the window.
 - Game tables stand in the middle of the page, over their buttons, and grow with the window: Igloo 21, Hold'em, chess, the game room's boards and Snow Run.
+- **Polar Pulse and Snow Run keep how far you got** if you close Banada, it updates or it crashes in the
+  middle of a run. In Snow Run, leaving the page now counts the slide too.
 
 ## [0.52.0] - 2026-12-22
 

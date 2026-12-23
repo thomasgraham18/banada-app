@@ -214,6 +214,10 @@ pub fn metres(n: u32) -> String {
     format!("{} m", banada_ui::format::thousands(n))
 }
 
+/// The best distance is written down this often on the way, so a slide cut off
+/// by Banada closing or crashing still counts that far.
+const KEEP_EVERY: u32 = 25;
+
 #[derive(Default)]
 pub struct SnowRun {
     phase: Phase,
@@ -221,6 +225,11 @@ pub struct SnowRun {
     /// How long Space has been held, if it is.
     held: Option<f32>,
     slid: Option<(u32, u32)>,
+    /// The best when this slide began.
+    had_best: u32,
+    /// Fish of this slide already written down, and those the Pantry is still owed.
+    kept_fish: u32,
+    caught: u32,
     /// Sardines the fish of this run came to.
     sardines: u32,
     /// What the buddy says about the slide that just ended.
@@ -229,9 +238,46 @@ pub struct SnowRun {
 }
 
 impl SnowRun {
-    /// The player left the page: the next visit starts afresh.
-    pub fn left(&mut self) {
-        *self = SnowRun::default();
+    /// The player left the page, or Banada is closing: a slide on its way ends
+    /// here and counts. The next visit starts afresh.
+    pub fn left(&mut self, settings: &mut SettingsStore) {
+        if self.phase == Phase::Sliding {
+            self.end(settings);
+        }
+        *self = SnowRun { slid: self.slid, caught: self.caught, ..SnowRun::default() };
+    }
+
+    /// Write down what the slide has so far.
+    fn keep(&mut self, settings: &mut SettingsStore) {
+        let (metres, fish) = (self.world.metres(), self.world.fish.saturating_sub(self.kept_fish));
+        if fish == 0 && metres < settings.get().buddy.best.saturating_add(KEEP_EVERY) {
+            return;
+        }
+        settings.update(|s| {
+            s.buddy.best = s.buddy.best.max(metres);
+            s.buddy.fish = s.buddy.fish.saturating_add(fish);
+        });
+        self.kept_fish += fish;
+        self.caught += fish;
+    }
+
+    /// The slide is over: count it, once.
+    fn end(&mut self, settings: &mut SettingsStore) {
+        if std::mem::replace(&mut self.world.counted, true) {
+            return;
+        }
+        self.keep(settings);
+        let metres = self.world.metres();
+        settings.update(|s| {
+            s.buddy.best = s.buddy.best.max(metres);
+            s.buddy.slides = s.buddy.slides.saturating_add(1);
+        });
+        self.slid = Some((metres, self.world.fish));
+    }
+
+    /// Fish caught since last asked, for the Pantry.
+    pub fn take_fish(&mut self) -> u32 {
+        std::mem::take(&mut self.caught)
     }
 
     /// Debug builds: `over` in `BANADA_BUDDY_PREVIEW` shows a run that ended.
@@ -251,9 +297,9 @@ impl SnowRun {
         self.slid.take()
     }
 
-    /// The fish came to this many sardines for the Pantry.
+    /// Some of this run's fish came to this many sardines for the Pantry.
     pub fn brought(&mut self, sardines: u32) {
-        self.sardines = sardines;
+        self.sardines += sardines;
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, server_asleep: bool, friends: &[Friend], trail: bool) -> Option<Nav> {
@@ -281,16 +327,16 @@ impl SnowRun {
                 let rect = egui::Rect::from_min_size(egui::pos2(row.center().x - width / 2.0, row.top()), size);
                 let response = ui.interact(rect, ui.scope_id().with("slide"), Sense::click_and_drag());
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Snow Run: jump"));
+                if self.phase != Phase::Sliding {
+                    self.had_best = best;
+                }
                 self.play(ui, &response);
-                if self.phase == Phase::Over && !std::mem::replace(&mut self.world.counted, true) {
-                    let (metres, fish) = (self.world.metres(), self.world.fish);
-                    settings.update(|s| {
-                        s.buddy.best = s.buddy.best.max(metres);
-                        s.buddy.fish = s.buddy.fish.saturating_add(fish);
-                        s.buddy.slides = s.buddy.slides.saturating_add(1);
-                    });
-                    self.slid = Some((metres, fish));
-                    self.says = buddy::talk::after_slide(metres, metres > best, settings, &mut self.dice);
+                if self.phase == Phase::Sliding {
+                    self.keep(settings);
+                } else if self.phase == Phase::Over && !self.world.counted {
+                    self.end(settings);
+                    let metres = self.world.metres();
+                    self.says = buddy::talk::after_slide(metres, metres > self.had_best, settings, &mut self.dice);
                 }
                 self.draw(ui, rect, &dressed, trail);
                 if let (Phase::Over, Some(says)) = (self.phase, &self.says) {
@@ -548,6 +594,26 @@ mod tests {
             assert!(w.speed() > START_SPEED);
             assert!(w.fish > 10, "seed {seed}: {} fish", w.fish);
         }
+    }
+
+    #[test]
+    fn a_slide_cut_off_in_the_middle_still_counts() {
+        let (mut settings, _) = SettingsStore::open(None);
+        let mut run = SnowRun { phase: Phase::Sliding, world: World::new(7919), ..SnowRun::default() };
+        while run.world.fish < 3 {
+            let input = bot(&run.world);
+            run.world.step(DT, input);
+            run.keep(&mut settings);
+        }
+        // Banada crashes here: nearly all of it is already written down.
+        let (metres, fish) = (run.world.metres(), run.world.fish);
+        assert!(settings.get().buddy.best + KEEP_EVERY > metres);
+        assert_eq!((settings.get().buddy.fish, run.take_fish()), (fish, fish));
+        // Closed or left instead: all of it, and the slide counts once.
+        run.left(&mut settings);
+        run.left(&mut settings);
+        assert_eq!((settings.get().buddy.best, settings.get().buddy.fish, settings.get().buddy.slides), (metres, fish, 1));
+        assert_eq!((run.just_slid(), run.just_slid()), (Some((metres, fish)), None));
     }
 
     #[test]

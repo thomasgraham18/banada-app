@@ -56,6 +56,8 @@ pub enum Phase {
 pub struct Ride {
     pub night: usize,
     pub practice: bool,
+    /// The Night's best when this ride began: the one to beat.
+    pub had_best: u32,
     pub phase: Phase,
     pub world: World,
     /// How high it was a tick ago, to draw between ticks.
@@ -81,6 +83,7 @@ impl Ride {
         Ride {
             night,
             practice,
+            had_best: 0,
             phase: Phase::Tuning,
             before: world.y,
             clock: f64::from(world.tick) / n.ticks_a_second(),
@@ -300,7 +303,8 @@ impl Pulse {
         let from = lanterns.last().cloned();
         let wait = if from.is_some() { COUNT_IN } else { 0.0 };
         let world = from.unwrap_or_else(|| World::new(has_wings(&desk.dressed())));
-        self.ride = Some(Ride { lanterns, wait, ..Ride::new(night, practice, world) });
+        let had_best = desk.igloo.get().night(night).best;
+        self.ride = Some(Ride { lanterns, wait, had_best, ..Ride::new(night, practice, world) });
         if !practice {
             desk.igloo.update(|s| s.night_mut(night).attempts += 1);
         }
@@ -422,18 +426,20 @@ impl Pulse {
                 sound::play_once(Sound::Pearl);
             }
         }
+        // As far as it gets is kept at once: closing Banada, an update or a
+        // crash of it mid-ride loses nothing.
+        self.keep_best(desk.igloo);
+        let Some(ride) = &mut self.ride else { return };
         if ride.world.crashed {
             ride.phase = Phase::Crashed(0.0);
             self.hush();
             if !muted {
                 sound::play_once(Sound::Crash);
             }
-            self.keep_best(desk.igloo);
         } else if ride.world.home {
             let mut haul = Haul::default();
             if !ride.practice {
                 let (which, pearls, aurora) = (ride.night, ride.world.pearls, ride.world.aurora(night));
-                self.keep_best(desk.igloo);
                 haul = desk.igloo.update(|s| economy::cleared(s, which, pearls, aurora));
             }
             if let Some(ride) = &mut self.ride {
@@ -820,6 +826,27 @@ mod tests {
         // The kept inputs really lead home.
         let again = crate::games::pulse::world::replay(&nights()[0], &night.run.unwrap()).unwrap();
         assert!(again.home && again.aurora(&nights()[0]));
+    }
+
+    #[test]
+    fn a_ride_cut_off_in_the_middle_keeps_how_far_it_got() {
+        let mut rig = Rig::new();
+        rig.start(false);
+        rig.ride(1200);
+        // Banada closes, updates or crashes here: nothing more runs.
+        let night = &nights()[0];
+        let percent = rig.get().world.percent(night);
+        assert!(percent > 0 && rig.get().phase == Phase::Riding);
+        assert_eq!(rig.igloo.get().night(0).best, percent);
+        assert_eq!(rig.igloo.get().pulse_bests()[0].percent, percent as u8);
+        // The one to beat is still the one from before this ride.
+        assert_eq!(rig.get().had_best, 0);
+
+        // Practice keeps nothing.
+        let mut rig = Rig::new();
+        rig.start(true);
+        rig.ride(1200);
+        assert_eq!(rig.igloo.get().night(0).best, 0);
     }
 
     #[test]
