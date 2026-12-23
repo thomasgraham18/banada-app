@@ -19,30 +19,29 @@ use eframe::egui::{self, pos2, Align, Sense, Shape, Stroke, Vec2};
 
 use super::{super::*, alone, heading, Me};
 
-/// The ice around a stage nobody has seen yet, how long it strains, and how
-/// long it takes to burst.
+/// The ice round the stage to come: how long it strains when the buddy has
+/// just grown, and how long it takes to burst.
 const STRAIN: f32 = 1.1;
 const BURST: f32 = 0.9;
 /// Under a Starborn's name, which only a Starborn buddy has.
 const STARBORN_BRINGS: &str = "Four Elders, one evening. The sky kept a copy.";
 
-/// What the next stage looks like: seen, or its ice (0 to 1: straining) or
-/// the pieces of it (0 to 1).
+/// The next stage's ice (0 to 1: straining), or the pieces of the last one's
+/// (0 to 1) round the stage it has just reached.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Ice {
-    Open,
     Sealed(f32),
     Burst(f32),
 }
 
-/// `since` seconds after it first showed.
+/// `since` seconds after the buddy was first seen grown.
 pub(super) fn ice(since: f32) -> Ice {
-    if since >= STRAIN + BURST {
-        Ice::Open
-    } else if since < STRAIN {
+    if since < STRAIN {
         Ice::Sealed(since / STRAIN)
-    } else {
+    } else if since < STRAIN + BURST {
         Ice::Burst((since - STRAIN) / BURST)
+    } else {
+        Ice::Sealed(0.0)
     }
 }
 
@@ -51,29 +50,14 @@ pub(super) fn behind_it(stage: Stage) -> Vec<Stage> {
     Stage::ALL.into_iter().filter(|s| *s < stage).collect()
 }
 
-/// A moment still to come.
-#[derive(Debug, PartialEq)]
-pub(super) struct Coming {
-    /// The day together it comes on, at the soonest.
-    pub day: u32,
-    pub moment: Moment,
-    pub title: String,
-    pub under: Option<&'static str>,
-}
-
-/// The moments it hasn't come to, the first as a countdown. None is named.
-pub(super) fn coming(days: u32, points: u32) -> Vec<Coming> {
-    Moment::ALL
-        .into_iter()
-        .filter(|m| !m.is_reached(days, points))
-        .enumerate()
-        .map(|(i, moment)| {
-            let by_points = moment.from_points().saturating_sub(points).div_ceil(DAY_POINTS);
-            let left = by_points.max(moment.least_days().saturating_sub(days)).max(1);
-            let (title, under) = if i == 0 { (days_to_go(left), Some("A surprise")) } else { (format!("Day {}", days + left), None) };
-            Coming { day: days + left, moment, title, under }
-        })
-        .collect()
+/// How many days, at the soonest, until the next moment it hasn't come to.
+/// Which one it is stays a surprise.
+pub(super) fn next_moment(days: u32, points: u32) -> Option<u32> {
+    let left = |moment: &Moment| {
+        let by_points = moment.from_points().saturating_sub(points).div_ceil(DAY_POINTS);
+        by_points.max(moment.least_days().saturating_sub(days)).max(1)
+    };
+    Moment::ALL.iter().find(|m| !m.is_reached(days, points)).map(left)
 }
 
 fn days_to_go(n: u32) -> String {
@@ -161,27 +145,7 @@ pub(super) struct Ahead {
     pub tall: f32,
 }
 
-/// The room a mark's words take on the line.
-const MARK_ROOM: f32 = 120.0;
-
-/// Marks as near to where they are `wanted` as they can stand between `from`
-/// and `to` without their words meeting. In a short line they close up.
-pub(super) fn spread(mut wanted: Vec<f32>, from: f32, to: f32) -> Vec<f32> {
-    let apart = MARK_ROOM.min((to - from) / wanted.len().saturating_sub(1).max(1) as f32);
-    let mut least = from;
-    for x in &mut wanted {
-        *x = x.max(least);
-        least = *x + apart;
-    }
-    let mut most = to;
-    for x in wanted.iter_mut().rev() {
-        *x = x.min(most);
-        most = *x - apart;
-    }
-    wanted
-}
-
-/// The moments to come and the next stage.
+/// The next surprise and, in its ice, the next stage.
 pub(super) fn ahead(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Ahead, me: &Me, settings: &mut SettingsStore) {
     let Ahead { from, to, ground, tall } = at;
     let painter = ui.painter().clone();
@@ -189,52 +153,21 @@ pub(super) fn ahead(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Ahead,
     let points = growth::total(&me.save);
     let days = me.save.days.max(1);
     let next = d.stage.next();
-    // The box the next stage stands in, at the far end.
-    let room = next.map_or(40.0, |_| tall);
-    let end = to - room * 0.55;
-    let moments = coming(days, points);
-    let last = moments.last().map_or(Stage::Elder.least_days(), |m| m.day.max(Stage::Elder.least_days()));
-    let start = from + 64.0;
-    let span = (end - start - 110.0).max(1.0);
-
-    // Things of the village along the way.
-    let way = end - from;
-    if way > 500.0 {
-        for (what, along, high) in [(Sticker::GreatSpruce, 0.51, 116.0), (Sticker::Snowman, 0.75, 90.0)] {
-            let foot = fit.pos(from + way * along, ground + 6.0);
-            sticker::stand(&painter, foot, fit.len(high), what, Pose { alpha: 0.6, ..Pose::default() });
-        }
-    }
-
     let amber = kit::pal::amber();
-    let wanted = moments.iter().enumerate().map(|(n, coming)| {
-        let along = (coming.day - days) as f32 / (last - days).max(1) as f32;
-        start + span * along * if n == 0 { 0.5 } else { 1.0 }
-    });
-    let places = spread(wanted.collect(), start, end - 110.0);
-    for (n, (coming, x)) in moments.iter().zip(places).enumerate() {
-        if n == 0 {
-            // A dark globe: something is in it.
-            let foot = fit.pos(x, ground - 18.0);
-            fit::pool(&painter, foot - Vec2::new(0.0, fit.len(50.0)), fit.vec(62.0, 62.0), amber.gamma_multiply(0.35));
-            sticker::stand(&painter, foot, fit.len(100.0), Sticker::SnowGlobe, Pose { alpha: 0.25, ..Pose::default() });
-            fit.text(&painter, x, ground - 76.0, Align::Center, text_strong, 32.0, amber, "?");
-        }
-        let line = if n == 0 { amber } else { amber.gamma_multiply(0.75) };
+    if let Some(left) = next_moment(days, points) {
+        // Halfway to the next stage. A dark globe: something is in it.
+        let x = (from + to - next.map_or(0.0, |_| tall * 0.55)) / 2.0;
+        let foot = fit.pos(x, ground - 18.0);
+        fit::pool(&painter, foot - Vec2::new(0.0, fit.len(50.0)), fit.vec(62.0, 62.0), amber.gamma_multiply(0.35));
+        sticker::stand(&painter, foot, fit.len(100.0), Sticker::SnowGlobe, Pose { alpha: 0.25, ..Pose::default() });
+        fit.text(&painter, x, ground - 76.0, Align::Center, text_strong, 32.0, amber, "?");
         let c = fit.pos(x, ground + 1.0);
         let r = fit.len(13.0);
         let corners = vec![c - Vec2::new(r, 0.0), c - Vec2::new(0.0, r), c + Vec2::new(r, 0.0), c + Vec2::new(0.0, r)];
-        painter.add(Shape::convex_polygon(corners, kit::look().ground, Stroke::new(fit.len(2.5).max(1.0), line)));
-        match coming.under {
-            Some(under) => {
-                fit.words(&painter, x, ground + 39.0, Align::Center, text_strong, 21.0, 0.0, amber, 180.0, &coming.title);
-                fit.words(&painter, x, ground + 65.0, Align::Center, text, 17.0, 0.0, kit::pal::muted(), 180.0, under);
-            }
-            None => {
-                fit.words(&painter, x, ground + 39.0, Align::Center, text, 17.0, 0.0, kit::pal::muted(), 115.0, &coming.title);
-            }
-        }
-        told(ui, fit, (x, ground), (40.0, 40.0), ("moment", n), "Something small, later.");
+        painter.add(Shape::convex_polygon(corners, kit::look().ground, Stroke::new(fit.len(2.5).max(1.0), amber)));
+        fit.words(&painter, x, ground + 39.0, Align::Center, text_strong, 21.0, 0.0, amber, 180.0, &days_to_go(left));
+        fit.words(&painter, x, ground + 65.0, Align::Center, text, 17.0, 0.0, kit::pal::muted(), 180.0, "A surprise");
+        told(ui, fit, (x, ground), (40.0, 40.0), "moment", "Something small, later.");
     }
 
     let Some(next) = next else {
@@ -245,9 +178,10 @@ pub(super) fn ahead(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Ahead,
         fit.words(&painter, to, ground + 36.0, Align::Max, text, 19.0, 0.0, kit::pal::text_body(), (to - from) * 0.5, words);
         return;
     };
-    buddy.next_stage(ui, fit, Vec2::new(to - tall / 2.0, ground), tall, next, me, settings);
+    buddy.next_stage(ui, fit, Vec2::new(to - tall / 2.0, ground), tall, me, settings);
     let painter = ui.painter().clone();
-    let x = to - tall * 0.42;
+    // Under the middle of the ice.
+    let x = to - tall * 0.55;
     dot(fit, &painter, x, ground, amber);
     let name = next.name(d.buddy.species);
     let far = away(next, days, points);
@@ -277,10 +211,11 @@ pub(super) fn title(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, me: &Me) {
 }
 
 impl BuddyUi {
-    /// The next stage, dimmed, standing at `at` (units). When the buddy has
-    /// just grown it breaks out of the ice, once, when it can be seen.
+    /// The next stage in its ice, at `at` (units): what it looks like shows
+    /// when the buddy gets there. When it has just grown, the ice bursts round
+    /// what it became, once, when that can be seen, and the next one's stands.
     #[allow(clippy::too_many_arguments)]
-    fn next_stage(&mut self, ui: &mut egui::Ui, fit: Fit, at: Vec2, tall: f32, next: Stage, me: &Me, settings: &mut SettingsStore) {
+    fn next_stage(&mut self, ui: &mut egui::Ui, fit: Fit, at: Vec2, tall: f32, me: &Me, settings: &mut SettingsStore) {
         let d = &me.dressed;
         let block = fit.rect(at.x - tall / 2.0, at.y - tall, tall, tall);
         let here = Stage::ALL.iter().position(|s| *s == d.stage).unwrap_or(0);
@@ -298,27 +233,26 @@ impl BuddyUi {
             _ => since,
         };
         let painter = ui.painter().clone();
-        let state = if moves { ice(since) } else { Ice::Open };
-        let time = ui.input(|i| i.time);
-        let alpha = match state {
+        // The ice's own point is under its middle: it stands in the line, clear
+        // of the page's edge.
+        let ice_block = block.scale_from_center(0.9).translate(block.size() * Vec2::new(-0.05, 0.12));
+        match ice(if moves { since } else { f32::INFINITY }) {
             Ice::Sealed(strain) => {
-                let alive = kit::smooth::watched(ui.ctx());
-                let signal = if alive { Signal::at(0, time) } else { Signal::still(0) };
-                sealed::paint_frozen(&painter, d.buddy, block, signal, 0.0, strain);
-                ui.ctx().request_repaint_after(Duration::from_millis(16));
-                return;
+                let alive = moves && kit::smooth::watched(ui.ctx());
+                let signal = if alive { Signal::at(0, ui.input(|i| i.time)) } else { Signal::still(0) };
+                sealed::paint_frozen(&painter, d.buddy, ice_block, signal, 0.0, strain);
+                if strain > 0.0 {
+                    ui.ctx().request_repaint();
+                } else if alive && ui.is_rect_visible(block) {
+                    ui.ctx().request_repaint_after(Duration::from_secs_f64(signal.next()));
+                }
             }
             Ice::Burst(t) => {
-                sealed::paint_burst(&painter, block, t);
+                alone(&painter, d, pos2(block.center().x, block.bottom()), block.height(), Pose { alpha: 1.0 - t, ..Pose::default() });
+                sealed::paint_burst(&painter, ice_block, t);
                 ui.ctx().request_repaint();
-                t
             }
-            Ice::Open => 1.0,
-        };
-        let hat = me.save.wearing.filter(|h| me.save.hats.contains(h));
-        let then = Dressed { stage: next, hat, night: false, ..*d };
-        fit::pool(&painter, block.center(), Vec2::splat(block.width() * 0.62), kit::pal::amber().gamma_multiply(0.22));
-        alone(&painter, &then, pos2(block.center().x, block.bottom()), block.height(), Pose { alpha: 0.6 * alpha, ..Pose::default() });
+        }
     }
 }
 

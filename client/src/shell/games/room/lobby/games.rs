@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use banada_core::{gamenight_result::NightGame, rooms::GameKind};
 use banada_ui::{self as kit, fit::Fit, text, text_strong};
-use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Painter, Rect, Sense};
+use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Painter, Rect, Response, Sense};
 
 use super::super::{kind_of, kinds, look_of};
 use crate::shell::{
@@ -16,10 +16,37 @@ use crate::shell::{
 /// A tile on the shelf.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Choice {
-    /// A game with a page of its own: a click goes straight there.
+    /// A game with a page of its own, which Play opens.
     Page(Page),
-    /// A game at the shared table: a click lays it on Mr. Walrus's table.
+    /// A game at the shared table.
     Table(NightGame),
+}
+
+impl Choice {
+    /// The game, when it is one at the shared table.
+    pub fn table(self) -> Option<NightGame> {
+        match self {
+            Choice::Table(game) => Some(game),
+            Choice::Page(_) => None,
+        }
+    }
+
+    /// Ridden alone.
+    pub fn alone(self) -> bool {
+        matches!(self, Choice::Page(Page::PolarPulse | Page::SnowRun))
+    }
+
+    /// What it is, in a sentence under the table.
+    pub fn about(self) -> &'static str {
+        match self {
+            Choice::Table(game) => look_of(game).map_or("", |l| l.about),
+            Choice::Page(Page::Igloo21) => "Get closer to 21 than Mr. Walrus, without going over.",
+            Choice::Page(Page::Holdem) => "The best five cards take the pot. Bluffing allowed.",
+            Choice::Page(Page::PolarPulse) => "Ride the beat over the ice, as far as it goes.",
+            Choice::Page(Page::SnowRun) => "Slide as far as you can, and jump what's in the way.",
+            Choice::Page(_) => "",
+        }
+    }
 }
 
 /// A game's drawing, fitted into the rect.
@@ -50,11 +77,10 @@ impl Filter {
     pub const ALL: [(Filter, &'static str); 3] = [(Filter::All, "All"), (Filter::Table, "Table"), (Filter::Solo, "Solo")];
 
     fn shows(self, choice: Choice) -> bool {
-        let solo = matches!(choice, Choice::Page(Page::PolarPulse | Page::SnowRun));
         match self {
             Filter::All => true,
-            Filter::Table => !solo,
-            Filter::Solo => solo,
+            Filter::Table => !choice.alone(),
+            Filter::Solo => choice.alone(),
         }
     }
 }
@@ -125,7 +151,7 @@ pub struct Marks<'a> {
     /// The buddy's name, for when a closed one opens.
     pub buddy: &'a str,
     /// The game on the table.
-    pub on_table: Choice,
+    pub on_table: Option<Choice>,
     /// Who waits at an open table of a game.
     pub waiting: &'a [(NightGame, String)],
     pub moves: bool,
@@ -134,8 +160,8 @@ pub struct Marks<'a> {
 #[derive(Default)]
 pub struct Pointed {
     pub clicked: Option<Choice>,
-    /// A game with a page of its own under the pointer.
-    pub hovered: Option<Page>,
+    /// The game under the pointer, when it isn't the one on the table.
+    pub hovered: Option<Choice>,
 }
 
 /// The tiles in rows, the first at `(0, y)`, `width` units wide.
@@ -146,24 +172,31 @@ pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, how: &Shelf, tiles:
     for row in 0..tiles.len().div_ceil(how.cols) {
         fit.neon_line(&painter, 0.0, width, y + row as f32 * how.row + how.picture, 2.5, kit::pal::run().gamma_multiply(0.9));
     }
-    for (i, one) in tiles.iter().enumerate() {
-        let (left, top) = ((i % how.cols) as f32 * each + 6.0, y + (i / how.cols) as f32 * how.row);
-        let (wide, tall) = (each - 12.0, how.row - 18.0);
-        let cell = fit.rect(left, top, wide, tall);
-        let open = match one.choice {
-            Choice::Page(page) => marks.opened.has(page),
-            Choice::Table(_) => true,
-        };
-        let on = marks.on_table == one.choice;
-        let sense = if open { Sense::click() } else { Sense::hover() };
-        let response = ui.interact(cell, ui.scope_id().with(("shelf", one.name)), sense);
+    let place = |i: usize| ((i % how.cols) as f32 * each + 6.0, y + (i / how.cols) as f32 * how.row);
+    let (wide, tall) = (each - 12.0, how.row - 18.0);
+    let opened = |choice: Choice| !matches!(choice, Choice::Page(page) if !marks.opened.has(page));
+    let responses: Vec<Response> = tiles
+        .iter()
+        .enumerate()
+        .map(|(i, one)| {
+            let (left, top) = place(i);
+            let sense = if opened(one.choice) { Sense::click() } else { Sense::hover() };
+            ui.interact(fit.rect(left, top, wide, tall), ui.scope_id().with(("shelf", one.name)), sense)
+        })
+        .collect();
+    // The outline follows the pointer, so that it always matches the table.
+    pointed.hovered = tiles.iter().zip(&responses).find(|(t, r)| r.hovered() && opened(t.choice)).map(|(t, _)| t.choice).filter(|c| marks.on_table != Some(*c));
+    let marked = pointed.hovered.or(marks.on_table);
+    for (i, (one, response)) in tiles.iter().zip(responses).enumerate() {
+        let (left, top) = place(i);
+        let cell = response.rect;
+        let open = opened(one.choice);
+        let on = marks.on_table == Some(one.choice);
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, open, on, one.name));
         let color = if open { one.color } else { one.color.gamma_multiply(0.35) };
-        if on {
+        if marked == Some(one.choice) {
             kit::fit::soft(&painter, cell, fit.len(20.0), one.color.gamma_multiply(0.14 * kit::look().glow), fit.len(24.0), true);
             fit.card(&painter, cell, 20.0, 2.5, one.color, 1.0);
-        } else if open && response.hovered() {
-            painter.rect_filled(cell, fit.len(20.0), one.color.gamma_multiply(0.07));
         }
         // It stands on the line, a little over it.
         let art = fit.rect(left + wide * 0.09, top + 16.0, wide * 0.82, how.picture - 10.0);
@@ -172,19 +205,14 @@ pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, how: &Shelf, tiles:
         let middle = left + wide / 2.0;
         let under = top + how.picture + 14.0 + how.font * 0.7;
         if how.told {
-            let more = fit.two_lines(&painter, middle, under, Align::Center, text_strong, how.font, color, wide, one.name);
+            let more = fit.two_lines(&painter, middle, under, Align::Center, text_strong, how.font, color, wide - 16.0, one.name);
             let color = kit::pal::muted().gamma_multiply(if open { 1.0 } else { 0.5 });
-            fit.two_lines(&painter, middle, under + how.font * 0.7 + 12.0 + more, Align::Center, text, 17.0, color, wide, one.short);
+            fit.two_lines(&painter, middle, under + how.font * 0.7 + 12.0 + more, Align::Center, text, 17.0, color, wide - 16.0, one.short);
         } else {
-            fit.words(&painter, middle, under, Align::Center, text_strong, how.font, 0.0, color, wide, one.name);
+            fit.words(&painter, middle, under, Align::Center, text_strong, how.font, 0.0, color, wide - 16.0, one.name);
         }
         if let Some((_, who)) = marks.waiting.iter().find(|w| one.choice == Choice::Table(w.0)) {
             tag(&painter, fit, left + wide - 6.0, top + 4.0, wide - 12.0, &format!("{who} waits"));
-        }
-        if open && response.hovered() {
-            if let Choice::Page(page) = one.choice {
-                pointed.hovered = Some(page);
-            }
         }
         if !open {
             if let Choice::Page(page) = one.choice {

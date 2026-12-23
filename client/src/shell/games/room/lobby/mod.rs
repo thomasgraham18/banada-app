@@ -24,13 +24,13 @@ use banada_ui::{
     buddy::{self as art, Dressed},
     fit::{Arrangement, Fit, Sheet},
     sticker::{self, Sticker},
-    text, text_strong,
+    text,
 };
 use eframe::egui::{self, pos2, vec2, Align, CursorIcon, Painter, Pos2, Rect, Sense, Stroke, UiBuilder, Vec2};
 use serde_json::Value;
 
 use self::games::{Choice, Filter, Marks, Shelf, Tile};
-use super::{kind_of, look_of, now_ms, screens::screen, GameRoom, ME};
+use super::{kind_of, now_ms, screens::screen, GameRoom, ME};
 use crate::shell::{
     buddy::{self, lineup, Opened},
     games::{top_bar, Desk, Page, Purse, Who},
@@ -45,8 +45,8 @@ const GLOW: f32 = 24.0;
 
 #[derive(Default)]
 pub struct Lobby {
-    /// The game picked on the shelf.
-    pub chosen: Option<NightGame>,
+    /// The game picked on the shelf: the one on the table.
+    pub chosen: Option<Choice>,
     filter: Filter,
     pub picking: night::Picking,
     /// The choices made for the picked game, as its screen last had them.
@@ -54,7 +54,7 @@ pub struct Lobby {
     /// How large those choices were drawn (points), to lay the page round them.
     options_size: Vec2,
     /// The game on the table, and when it was laid there.
-    laid: (Option<NightGame>, f64),
+    laid: (Option<Choice>, f64),
     /// The dock's choices were asked for, on a window too low to just show them.
     unfolded: bool,
     /// How tall the small page's dock was (units).
@@ -66,8 +66,6 @@ pub struct Lobby {
 /// What a frame of the page shows.
 struct Seen {
     tiles: Vec<Tile>,
-    /// The game on the table: picked, else the first.
-    table: Option<NightGame>,
     tickets: Vec<waiting::Ticket>,
     /// Who waits at an open table, by game.
     waits: Vec<(NightGame, String)>,
@@ -98,10 +96,8 @@ pub(super) fn show(room: &mut GameRoom, ui: &mut egui::Ui, desk: &mut Desk, frie
     let sheet = Fit::page(ui);
     let seen = look(room, ui.ctx(), desk, friends);
     let now = ui.input(|i| i.time);
-    if room.lobby.laid.0 != seen.table {
-        // The first one is there already; a later one drops in.
-        let at = if room.lobby.laid.0.is_none() { now - 1.0 } else { now };
-        room.lobby.laid = (seen.table, at);
+    if room.lobby.laid.0 != room.lobby.chosen {
+        room.lobby.laid = (room.lobby.chosen, now);
         (room.lobby.options, room.lobby.options_size, room.lobby.unfolded) = (Value::Null, Vec2::ZERO, false);
     }
     let mut did = Did::default();
@@ -123,11 +119,6 @@ fn look(room: &mut GameRoom, ctx: &egui::Context, desk: &Desk, friends: &[Friend
         .chain(room.service.as_ref().and_then(|s| s.answer()).into_iter().flat_map(|a| a.rooms.clone()))
         .collect();
     let tiles = games::shown(held, room.lobby.filter);
-    let first = games::shown(held, Filter::All).iter().find_map(|t| match t.choice {
-        Choice::Table(game) => Some(game),
-        Choice::Page(_) => None,
-    });
-    let table = room.lobby.chosen.or(first);
     let waits = rooms
         .iter()
         .filter(|r| !r.started && r.your.is_none())
@@ -138,7 +129,7 @@ fn look(room: &mut GameRoom, ctx: &egui::Context, desk: &Desk, friends: &[Friend
     let night = room.pretend.clone().or(night);
     let tickets = waiting::tickets(room, &rooms, desk, friends);
     let (boards, thaw) = (boards(room, ctx, desk, friends), thaw(room, desk, friends));
-    Seen { tiles, table, tickets, waits, night, boards, thaw }
+    Seen { tiles, tickets, waits, night, boards, thaw }
 }
 
 /// The buddy of the lineup key `key`; the player's own for theirs.
@@ -192,16 +183,11 @@ fn thaw(room: &GameRoom, desk: &Desk, friends: &[Friend]) -> cards::Thaw {
 
 /// Do what was pressed.
 fn act(room: &mut GameRoom, ctx: &egui::Context, desk: &mut Desk, friends: &[Friend], did: Did) -> Option<Nav> {
-    let mut nav = did.nav;
-    match did.shelf {
-        Some(Choice::Page(page)) => nav = Some(Nav::Go(page)),
-        Some(Choice::Table(game)) => {
-            room.lobby.chosen = Some(game);
-            ctx.request_repaint();
-        }
-        None => {}
+    if did.shelf.is_some() {
+        room.lobby.chosen = did.shelf;
+        ctx.request_repaint();
     }
-    if let (Some(pressed), Some(kind)) = (did.bet, room.lobby.laid.0.and_then(kind_of)) {
+    if let (Some(pressed), Some(kind)) = (did.bet, room.lobby.laid.0.and_then(Choice::table).and_then(kind_of)) {
         let options = room.lobby.options.clone();
         match pressed {
             bet::Pressed::Stake(stake) => room.pick_stake(kind, stake),
@@ -227,7 +213,7 @@ fn act(room: &mut GameRoom, ctx: &egui::Context, desk: &mut Desk, friends: &[Fri
         Some(night::Press::Play(game)) => room.play_night(game),
         None => {}
     }
-    nav
+    did.nav
 }
 
 fn bar(ui: &mut egui::Ui, fit: Fit, width: f32, desk: &Desk) -> Option<Nav> {
@@ -244,7 +230,7 @@ struct Picker {
     width: f32,
 }
 
-fn picker(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, picker: &Picker, desk: &Desk, seen: &Seen, did: &mut Did) -> Option<Page> {
+fn picker(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, picker: &Picker, desk: &Desk, seen: &Seen, did: &mut Did) -> Option<Choice> {
     let (middle, size) = picker.title;
     fit.title(ui.painter(), 6.0, middle, Align::Min, size, picker.tabs[0] - 36.0, "Pick a game");
     let [x, y, wide, tall] = picker.tabs;
@@ -254,8 +240,7 @@ fn picker(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, picker: &Picker, des
         ui.ctx().request_repaint();
     }
     let who = Who::of(desk.settings.get());
-    let on_table = seen.table.map_or(Choice::Page(Page::GameNight), Choice::Table);
-    let marks = Marks { opened: who.opened, buddy: &who.name, on_table, waiting: &seen.waits, moves: desk.moves };
+    let marks = Marks { opened: who.opened, buddy: &who.name, on_table: room.lobby.chosen, waiting: &seen.waits, moves: desk.moves };
     let pointed = games::draw(ui, fit, picker.top, picker.width, &picker.how, &seen.tiles, &marks);
     did.shelf = pointed.clicked.or(did.shelf);
     pointed.hovered
@@ -312,7 +297,7 @@ fn full(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
         ui.allocate_rect(at.rect(0.0, 0.0, width, y + tall), Sense::hover());
     });
 
-    table(room, ui, fit, Table { x: table_x, width: middle, bottom, height: h }, desk, friends, seen, hovered, did);
+    table(room, ui, fit, Table { x: table_x, width: middle, bottom, height: h }, desk, hovered, did);
     ui.allocate_rect(fit.rect(0.0, 0.0, w, h), Sense::hover());
 }
 
@@ -423,6 +408,10 @@ fn options(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wid
 
 /// The most the bet and its buttons spread out, in units.
 const MOST_BET: f32 = 960.0;
+/// The lit button's share of that.
+const OPEN: f32 = 0.56;
+/// Said of the game under the pointer.
+const CLICK: &str = "Click to put it on the table.";
 
 /// The middle column's place.
 struct Table {
@@ -433,11 +422,9 @@ struct Table {
 }
 
 /// Mr. Walrus's table, the words under it and the bet at the bottom.
-#[allow(clippy::too_many_arguments)]
-fn table(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, place: Table, desk: &Desk, friends: &[Friend], seen: &Seen, hovered: Option<Page>, did: &mut Did) {
-    let _ = friends;
+fn table(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, place: Table, desk: &Desk, hovered: Option<Choice>, did: &mut Did) {
     let Table { x, width, bottom, height } = place;
-    let kind = seen.table.and_then(kind_of);
+    let kind = room.lobby.chosen.and_then(Choice::table).and_then(kind_of);
     let offer = kind.map(|kind| bet::offer(room, desk.igloo.get(), kind, &room.lobby.options));
     // Where the bet starts, from the bottom up.
     let notes = offer.as_ref().map(|o| bet::notes(ui, fit, width.min(MOST_BET), o, false));
@@ -449,7 +436,7 @@ fn table(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, place: Table, desk: &
     let sign_top = TOP - 34.0;
     let under = 34.0;
     let options_tall = room.lobby.options_size.y / fit.k;
-    let words_tall = 92.0 + if options_tall > 0.0 { options_tall + 10.0 } else { 0.0 };
+    let words_tall = 50.0 + if options_tall > 0.0 { options_tall + 10.0 } else { 0.0 };
     let most = width / scene::WIDTH;
     let room_for = bet_top - 8.0 - sign_top - words_tall - under;
     let k = most.min(room_for / scene::HEIGHT).max(most * 0.4);
@@ -463,23 +450,19 @@ fn table(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, place: Table, desk: &
     let y0 = sign_top + down + tall + under;
     let middle = x + width / 2.0;
 
-    let shown = hovered.and_then(|page| games::shelf().into_iter().find(|t| t.choice == Choice::Page(page))).or_else(|| games::shelf().into_iter().find(|t| seen.table.is_some_and(|g| t.choice == Choice::Table(g))));
-    let Some(shown) = shown else { return };
-    let players = match shown.choice {
-        Choice::Table(game) => kind_of(game).map(|k| (k.min, k.max)),
-        Choice::Page(_) => None,
-    };
+    let shown = hovered.or(room.lobby.chosen).and_then(|c| games::shelf().into_iter().find(|t| t.choice == c));
     let since = ui.input(|i| i.time) - room.lobby.laid.1;
     if scene::dropping(since, desk.moves) {
         kit::smooth::next(ui.ctx());
     }
     let name = desk.name();
     let scene = scene::Scene {
-        color: shown.color,
-        picture: shown.picture,
+        sign: shown.map(|s| s.name),
+        color: shown.map_or(kit::pal::violet(), |s| s.color),
+        picture: shown.map_or(|_, _, _| {}, |s| s.picture),
         dressed: desk.dressed(),
         name: &name,
-        players: players.unwrap_or((1, if matches!(shown.choice, Choice::Page(Page::PolarPulse | Page::SnowRun)) { 1 } else { 5 })),
+        players: shown.and_then(|s| s.choice.table()).and_then(kind_of).map(|k| (k.min, k.max)),
         since: if hovered.is_some() { 1.0 } else { since },
         moves: desk.moves,
         deep,
@@ -487,18 +470,26 @@ fn table(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, place: Table, desk: &
     scene::draw(ui, board, &scene);
 
     let painter = ui.painter();
-    fit.words(painter, middle, y0 + 19.0, Align::Center, text_strong, 38.0, 0.0, shown.color, width, shown.name);
-    let about = match shown.choice {
-        Choice::Table(game) => look_of(game).map_or("", |l| l.about),
-        Choice::Page(_) => shown.short,
-    };
-    fit.words(painter, middle, y0 + 65.0, Align::Center, text, 21.0, 0.0, kit::pal::text(), width, about);
+    let about = shown.map_or("Pick a game and he puts it on the table.", |s| s.choice.about());
+    fit.words(painter, middle, y0 + 23.0, Align::Center, text, 21.0, 0.0, kit::pal::text(), width, about);
     if hovered.is_some() {
-        fit.words(painter, middle, y0 + 100.0, Align::Center, text, 18.0, 0.0, kit::pal::muted(), width, "Click it to play.");
+        fit.words(painter, middle, y0 + 58.0, Align::Center, text, 18.0, 0.0, kit::pal::muted(), width, CLICK);
         return;
     }
-    let (Some(offer), Some((notes, _)), Choice::Table(game)) = (offer, notes, shown.choice) else { return };
-    options(room, ui, fit, middle, y0 + 90.0, width, game);
+    fair_link(ui, fit, middle, bottom - 27.0, true, desk, did);
+    let game = match room.lobby.chosen {
+        Some(Choice::Table(game)) => game,
+        Some(choice @ Choice::Page(page)) => {
+            let wide = width.min(MOST_BET) * OPEN;
+            if bet::play(ui, fit, fit.rect(middle - wide / 2.0, bottom - 190.0, wide, 112.0), 25.0, choice) {
+                did.nav = Some(Nav::Go(page));
+            }
+            return;
+        }
+        None => return,
+    };
+    let (Some(offer), Some((notes, _))) = (offer, notes) else { return };
+    options(room, ui, fit, middle, y0 + 48.0, width, game);
 
     // The bet, from the bottom up, no wider than is comfortable.
     let (x, width) = (middle - width.min(MOST_BET) / 2.0, width.min(MOST_BET));
@@ -514,9 +505,8 @@ fn table(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, place: Table, desk: &
     } else {
         bet::paint_notes(ui, fit, x, bet_top, notes);
     }
-    let split = width * 0.56;
+    let split = width * OPEN;
     let (open, buddies) = (at(0.0, bottom - 190.0, split, 112.0), at(split + 20.0, bottom - 190.0, width - split - 20.0, 112.0));
-    fair_link(ui, fit, middle, bottom - 27.0, true, desk, did);
     did.bet = bet::buttons(ui, fit, open, buddies, &bet::Look { open: 25.0, buddies: 19.0, tip: None }, &offer).or(pressed);
 }
 

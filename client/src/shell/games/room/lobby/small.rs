@@ -12,17 +12,17 @@ use eframe::egui::{self, vec2, Align, Rect, Sense, Stroke, StrokeKind, UiBuilder
 use super::{
     bar, bet, card_row, cards, fair_link,
     games::{self, Choice, Shelf},
-    night_part, options, picker, scene, tickets, waiting, Did, Picker, Seen, GLOW,
+    night_part, options, picker, scene, tickets, waiting, Did, Picker, Seen, CLICK, GLOW,
 };
-use crate::shell::games::{Desk, Page};
-use super::super::{kind_of, look_of, GameRoom};
+use crate::shell::{games::Desk, Nav};
+use super::super::{kind_of, GameRoom};
 
 /// The small page: everything in one column that scrolls, over the dock.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn show(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, friends: &[Friend], seen: &Seen, did: &mut Did) {
     let fit = sheet.fit;
     let (width, height) = (sheet.size.x, sheet.size.y);
-    let dock = if seen.table.is_some() { room.lobby.dock.max(198.0).min(height * 0.7) } else { 0.0 };
+    let dock = room.lobby.dock.max(HEAD).min(height * 0.7);
     let mut hovered = None;
     let above = Rect::from_min_size(fit.pos(-GLOW, -10.0), fit.vec(width + 2.0 * GLOW, height - dock + 10.0));
     let mut content = ui.new_child(UiBuilder::new().max_rect(above));
@@ -64,41 +64,64 @@ pub(super) fn show(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &
     });
     // Too low to say the pot's words without covering the shelf.
     let low = height < 1100.0;
-    docked(room, ui, fit, width, height - dock, height, low, desk, seen, hovered, did);
+    docked(room, ui, fit, width, height - dock, height, low, desk, hovered, did);
 }
 
-/// The dock at the foot of the small page: the picked game, and opening it.
+/// The dock with only a game's name and what it is.
+const HEAD: f32 = 116.0;
+
+/// The dock at the foot of the small page: the game picked or pointed at, and
+/// opening the picked one.
 #[allow(clippy::too_many_arguments)]
-fn docked(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, width: f32, top: f32, bottom: f32, low: bool, desk: &Desk, seen: &Seen, hovered: Option<Page>, did: &mut Did) {
-    let shown = hovered.map(Choice::Page).or_else(|| seen.table.map(Choice::Table));
-    let Some(shown) = shown.and_then(|c| games::shelf().into_iter().find(|t| t.choice == c)) else { return };
+fn docked(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, width: f32, top: f32, bottom: f32, low: bool, desk: &Desk, hovered: Option<Choice>, did: &mut Did) {
+    let shown = hovered.or(room.lobby.chosen).and_then(|c| games::shelf().into_iter().find(|t| t.choice == c));
+    let color = shown.map_or(kit::pal::cards(), |s| s.color);
+    let ui_ctx = ui.ctx().clone();
     let plate = fit.rect(-14.0, top, width + 28.0, bottom - top + 20.0);
     let painter = ui.painter().clone();
     let radius = fit.len(26.0);
-    soft(&painter, plate, radius, shown.color.gamma_multiply(0.4 * kit::look().glow), fit.len(24.0), false);
+    soft(&painter, plate, radius, color.gamma_multiply(0.4 * kit::look().glow), fit.len(24.0), false);
     painter.rect_filled(plate, radius, kit::look().ground);
-    painter.rect_stroke(plate, radius, Stroke::new(fit.len(2.5).max(1.0), shown.color), StrokeKind::Inside);
+    painter.rect_stroke(plate, radius, Stroke::new(fit.len(2.5).max(1.0), color), StrokeKind::Inside);
     // Nothing under it takes its clicks.
     ui.interact(plate.with_max_y(fit.pos(0.0, bottom).y), ui.scope_id().with("room-dock"), Sense::click());
+    let fits = |room: &mut GameRoom, needs: f32| {
+        if (needs - room.lobby.dock).abs() > 1.0 {
+            room.lobby.dock = needs;
+            ui_ctx.request_repaint();
+        }
+    };
+    let Some(shown) = shown else {
+        fit.words(&painter, width / 2.0, top + 38.0, Align::Center, text_strong, 26.0, 0.0, color, width, "Mr. Walrus\u{2019}s game room");
+        fit.words(&painter, width / 2.0, top + 74.0, Align::Center, text, 18.0, 0.0, kit::pal::text(), width, "Pick a game and he puts it on the table.");
+        return fits(room, HEAD);
+    };
     (shown.picture)(&painter, fit.rect(6.0, top + 18.0, 106.0, 70.0), shown.color);
     let name = fit.words(&painter, 124.0, top + 34.0, Align::Min, text_strong, 26.0, 0.0, shown.color, width - 350.0, shown.name);
-    let about = match shown.choice {
-        Choice::Table(game) => {
-            let players = kind_of(game).map_or_else(String::new, |k| format!(" {}.", upper_first(&scene::players_words((k.min, k.max)))));
-            format!("{}{players}", look_of(game).map_or("", |l| l.about))
-        }
-        Choice::Page(_) => format!("{}. Click it to play.", shown.short),
-    };
+    let mut about = shown.choice.about().to_owned();
+    if let Some(kind) = shown.choice.table().and_then(kind_of) {
+        about += &format!(" {}.", upper_first(&scene::players_words((kind.min, kind.max))));
+    }
     let mut job = kit::spaced_job(&about, fit.font(text, 18.0), kit::pal::text(), 0.0);
     job.wrap.max_width = fit.len(width - 124.0);
     job.wrap.max_rows = 2;
     let galley = painter.layout_job(job);
     let mut y = (top + 52.0 + galley.size().y / fit.k).max(top + 94.0) + 6.0;
     painter.galley(fit.pos(124.0, top + 52.0), galley, kit::pal::text());
-    let Choice::Table(game) = shown.choice else { return };
     if hovered.is_some() {
+        fit.words(&painter, width - 10.0, top + 34.0, Align::Max, text, 17.0, 0.0, kit::pal::muted(), 216.0, CLICK);
         return;
     }
+    let game = match shown.choice {
+        Choice::Table(game) => game,
+        Choice::Page(page) => {
+            let wide = width.min(560.0);
+            if bet::play(ui, fit, fit.rect((width - wide) / 2.0, y + 2.0, wide, 66.0), 18.0, shown.choice) {
+                did.nav = Some(Nav::Go(page));
+            }
+            return fits(room, y + 2.0 + 66.0 + 18.0 - top);
+        }
+    };
     let Some(kind) = kind_of(game) else { return };
 
     // One small choice goes beside the name; more take rows of their own.
@@ -149,11 +172,7 @@ fn docked(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, width: f32, top: f32
     let open = fit.rect(x, y + 6.0, span * 0.56, 66.0);
     let buddies = fit.rect(x + 14.0 + span * 0.56, y + 6.0, span * 0.44, 66.0);
     did.bet = bet::buttons(ui, fit, open, buddies, &bet::Look { open: 18.0, buddies: 16.0, tip }, &offer).or(pressed);
-    let needs = y + 6.0 + 66.0 + 18.0 - top;
-    if (needs - room.lobby.dock).abs() > 1.0 {
-        room.lobby.dock = needs;
-        ui.ctx().request_repaint();
-    }
+    fits(room, y + 6.0 + 66.0 + 18.0 - top);
 }
 
 fn upper_first(words: &str) -> String {

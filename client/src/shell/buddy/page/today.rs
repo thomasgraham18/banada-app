@@ -89,9 +89,8 @@ fn full(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, settings
     let mut nav = doors::show(ui, fit, 0.0, ground + 138.0, left, row, count, me, hidden, alone, &mut all);
     buddy.all_guests = all;
 
-    let line = Some(ground - top - 3.0);
     let rect = Rect::from_min_size(pos2(card_x, top), vec2(card_w, bottom - top));
-    nav = card::show(buddy, ui, fit, rect, profile::Shape::Standing, line, me, settings, you).or(nav);
+    nav = card::show(buddy, ui, fit, rect, profile::Shape::Standing, me, settings, you).or(nav);
 
     // Today.
     let size = 72.0;
@@ -114,7 +113,7 @@ fn full(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, settings
     let tiles_end = top + 162.0 + 2.0 * tall + gap;
     let elder = (262.0 * grown).min(ground - tiles_end - 12.0);
     let title = ground - 228.0;
-    walk::title(ui, fit, x, title.max(tiles_end + 24.0), me);
+    walk::title(ui, fit, x, title.max(tiles_end + 44.0), me);
     let ahead = walk::Ahead { from: past_card, to: width, ground, tall: elder };
     walk::ahead(buddy, ui, fit, ahead, me, settings);
 
@@ -172,7 +171,7 @@ fn small(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, setting
     let painter = ui.painter().clone();
     // The card lying down has no Rename of its own: it goes beside the tabs.
     let rect = Rect::from_min_size(pos2(0.0, LYING_Y), vec2(width, LYING_TALL));
-    let mut nav = card::show(buddy, ui, fit, rect, profile::Shape::LyingDown, None, me, settings, you);
+    let mut nav = card::show(buddy, ui, fit, rect, profile::Shape::LyingDown, me, settings, you);
     if link(ui, fit, width, 104.0, kit::accent(), "Rename") {
         buddy.open_rename(&me.save.name);
         ui.ctx().request_repaint();

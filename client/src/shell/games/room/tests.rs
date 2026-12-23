@@ -17,9 +17,12 @@ use banada_core::{
 use eframe::egui::{vec2, Event, PointerButton, Pos2, Rect};
 
 use super::*;
+use super::lobby::games::{shelf, Choice};
 use crate::games::economy::pot::{self as money, SILENT_SECS};
 
 struct Rig {
+    /// Where the page last asked to go.
+    nav: Option<Nav>,
     ctx: egui::Context,
     room: GameRoom,
     igloo: Igloo,
@@ -88,7 +91,7 @@ impl Rig {
             Ok(says.lock().unwrap().clone())
         }));
         let room = GameRoom { service: Some(service), ..GameRoom::default() };
-        let mut rig = Rig { ctx, room, igloo, settings: crate::shell::games::tests::settings(), notes: Notifications::default(), answer, asked, dir, time: 1.0, said: Vec::new(), window: vec2(1100.0, 2400.0) };
+        let mut rig = Rig { nav: None, ctx, room, igloo, settings: crate::shell::games::tests::settings(), notes: Notifications::default(), answer, asked, dir, time: 1.0, said: Vec::new(), window: vec2(1100.0, 2400.0) };
         rig.settle();
         rig
     }
@@ -102,10 +105,11 @@ impl Rig {
         self.time += 0.2;
         let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.window)), time: Some(self.time), events, ..Default::default() };
         let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true, village: &mut Default::default() };
-        let room = &mut self.room;
+        let (room, mut nav) = (&mut self.room, None);
         let mut out = self.ctx.run_ui(input, |ui| {
-            room.show(ui, &mut desk, &[]);
+            nav = room.show(ui, &mut desk, &[]);
         });
+        self.nav = nav.or(self.nav.take());
         out.textures_delta.clear();
         self.said.clear();
         out.shapes.iter().for_each(|s| read(&s.shape, &mut self.said));
@@ -433,9 +437,28 @@ fn a_full_room_fits_every_window() {
         let mut rig = Rig::new(name, 500, answer);
         rig.igloo.update(|s| s.shells = Shells::PURSE);
         rig.settings.update(|s| s.buddy.name = LONG.into());
-        rig.room.lobby.chosen = Some(NightGame::Chess);
+        rig.room.lobby.chosen = Some(Choice::Table(NightGame::Chess));
         fits(&format!("Game room, four tables and a night {name}"), &mut rig, &friends);
     }
+}
+
+/// Every tile: the pointer shows it on the table, a click picks it, and only
+/// the button starts it.
+#[test]
+fn every_game_on_the_shelf_behaves_the_same() {
+    let mut rig = Rig::new("shelf", 500, takes_buy_ins());
+    rig.settle();
+    assert_eq!(rig.room.lobby.chosen, None);
+    for tile in shelf().into_iter().take(9) {
+        rig.press(tile.name, 0);
+        assert_eq!(rig.room.lobby.chosen, Some(tile.choice), "{}", tile.name);
+        assert!(rig.nav.is_none(), "{} started", tile.name);
+        let button = if tile.choice.table().is_some() { "Open a table" } else { "Play" };
+        assert!(rig.said.iter().any(|(t, _)| t.eq_ignore_ascii_case(button)), "{}: {:?}", tile.name, rig.said);
+    }
+    rig.press("Snow Run", 0);
+    rig.press("Play", 0);
+    assert!(matches!(rig.nav, Some(Nav::Go(Page::SnowRun))));
 }
 
 /// No night called yet, and nights won before: the words beside the title.

@@ -192,9 +192,6 @@ pub(in crate::shell) type Buddy<'a> = &'a mut dyn FnMut(&mut egui::Ui, &Painter,
 /// How a card is drawn, past what it says.
 #[derive(Default)]
 pub(in crate::shell) struct How<'a> {
-    /// Neon stubs at the card's sides at this height (units from its top),
-    /// where a page's line runs into it.
-    pub line: Option<f32>,
     /// Windows wants things to move.
     pub moves: bool,
     pub buddy: Option<Buddy<'a>>,
@@ -760,11 +757,6 @@ fn standing(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData, foot: &Foo
 
     if data.dressed.buddy.aura.is_none() {
         ring(&painter, fit, middle, ground, w * 0.93, art::glow_color(data.dressed.buddy.accent));
-    }
-    if let Some(line) = how.line {
-        let long = w * 0.12;
-        fit.neon_line(&painter, -FRAME, long - FRAME, line, 3.0, kit::accent());
-        fit.neon_line(&painter, size.x + FRAME - long, size.x + FRAME, line, 3.0, kit::accent());
     }
     let card = ui.max_rect();
     buddy_on(ui, fit, card, middle, ground - 10.0, picture * 0.82, w * 0.58, (70.0, size.x - 70.0), data, how, state);

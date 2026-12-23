@@ -290,15 +290,21 @@ impl Fit {
     /// `most` units wide.
     #[allow(clippy::too_many_arguments)]
     pub fn title(self, painter: &Painter, x: f32, y: f32, align: Align, units: f32, most: f32, words: &str) -> Rect {
-        let lay = |size: f32| painter.layout_no_wrap(words.to_owned(), script(size), pal::warm_white());
+        self.title_in(painter, x, y, align, units, most, (pal::warm_white(), pal::coral_glow()), words)
+    }
+
+    /// `title` with its own colour and glow.
+    #[allow(clippy::too_many_arguments)]
+    pub fn title_in(self, painter: &Painter, x: f32, y: f32, align: Align, units: f32, most: f32, (color, glow): (Color32, Color32), words: &str) -> Rect {
+        let lay = |size: f32| painter.layout_no_wrap(words.to_owned(), script(size), color);
         let mut galley = lay(self.size(units));
         let room = self.len(most);
         if galley.size().x > room && room > 0.0 {
             galley = lay((self.size(units) * room / galley.size().x).floor().max(LEAST_TEXT));
         }
         let rect = Align2([align, Align::Center]).anchor_size(self.pos(x, y), galley.size());
-        crate::paint::glow_galley(painter, rect.min, &galley, pal::coral_glow());
-        painter.galley(rect.min, galley, pal::warm_white());
+        crate::paint::glow_galley(painter, rect.min, &galley, glow);
+        painter.galley(rect.min, galley, color);
         rect
     }
 
