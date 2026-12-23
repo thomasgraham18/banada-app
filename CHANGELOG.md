@@ -6,6 +6,10 @@ numbers releases by how big they are (see "Version numbers" in `agent.md`), not 
 Semantic Versioning.
 
 ## [Unreleased]
+<!-- release: big -->
+
+### Added
+- A simple first launch for someone new: one Minecraft sign with one button, four pictures for everything else, and Mr. Walrus with somebody stuck in a block of ice. The buddy, the village and the games come when you crack it. Settings has "Just the useful stuff" to put a buddy away on one PC.
 
 ### Fixed
 - Mr. Walrus's game room: the column with Game night, the tables and the picked game no longer runs off the right edge of the window.
