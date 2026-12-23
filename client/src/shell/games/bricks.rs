@@ -204,6 +204,13 @@ impl Bricks {
         self.card.as_ref().filter(|c| !c.start && c.away.seconds >= HOME_HAUL).map(|c| c.away.gain.made)
     }
 
+    /// UI testing: `do haul <shells>`, as after a night away.
+    #[cfg(feature = "ui-testing")]
+    pub fn test_haul(&mut self, made: Shells) {
+        let gain = rules::Gain { made, bonus: Shells::default() };
+        self.card = Some(Card { away: rules::Away { seconds: HOME_HAUL, gain }, sardine: false, start: false });
+    }
+
     /// Home's Collect. The shells are in the purse already.
     pub fn collect(&mut self) {
         self.card = None;

@@ -8,20 +8,21 @@
 //! going on, else `talk` (when it speaks and what about) with the words in
 //! `smalltalk` and the running jokes in `jokes`. While music plays it dances:
 //! `jam`. A friend's buddy over for a visit: `visit`.
-//! The row of friends on Home: `lineup`; the card it opens: `profile`.
+//! Home's village is `village` (and the buddy in it `at_home`); the friends
+//! in it `lineup`; the card a friend opens: `profile`.
 
 pub(crate) mod growth;
 mod hatch;
 mod jam;
 mod jokes;
 pub mod goal_bar;
+pub mod at_home;
 pub mod lineup;
 mod lines;
 mod met;
 mod names;
 pub mod page;
 pub(in crate::shell) use page::day_words;
-mod corner;
 mod ellie;
 mod potter;
 mod profile;
@@ -34,6 +35,7 @@ pub mod tricks;
 pub mod village_row;
 mod unhinged;
 pub(crate) mod unlocks;
+pub mod village;
 pub mod visit;
 
 use std::time::{Duration, Instant};
@@ -66,8 +68,7 @@ use crate::{
     features::{Feature, GameServer},
     games::{
         economy::Trick,
-        finishes::{self, Thing},
-        save::IglooSave,
+                save::IglooSave,
         visits::{self, Guest as Staying},
     },
     services::{
@@ -212,31 +213,6 @@ pub fn picked_under(settings: &Settings) -> String {
     match &settings.account {
         Some(me) if !me.pick_key.is_empty() => me.pick_key.clone(),
         _ => pick_key(&settings.install_id),
-    }
-}
-
-/// The last two who moved into the village, at the left of Home's scene,
-/// waving now and then.
-fn residents(ui: &mut egui::Ui, residents: &[Resident], left: f32, ground: f32, k: f32, moves: bool) {
-    const EVERY: f64 = 9.0;
-    let time = ui.input(|i| i.time);
-    for (n, resident) in residents.iter().rev().take(2).enumerate() {
-        let size = 42.0 * k;
-        let foot = pos2(left + (30.0 + 48.0 * n as f32) * k, ground);
-        // Each at its own time.
-        let into = (time + n as f64 * 3.7) % EVERY;
-        let angle = if moves && into < 1.2 { (into * 16.0).sin() as f32 * 0.16 } else { 0.0 };
-        if moves {
-            let wait = if into < 1.2 { 1.0 / 30.0 } else { EVERY - into };
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(wait));
-        }
-        let dressed = Dressed { buddy: resident.buddy, ..Dressed::plain(resident.buddy) };
-        art::paint_buddy(ui.painter(), &dressed, foot, size, Pose { angle, ..Pose::default() });
-        let hit = Rect::from_center_size(foot - vec2(0.0, size / 2.0), Vec2::splat(size));
-        let words = format!("{} lives in the village now", resident.name);
-        let response = ui.interact(hit, ui.scope_id().with(("resident", n)), Sense::hover());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
-        response.on_hover_text(words);
     }
 }
 
@@ -464,6 +440,8 @@ pub struct BuddyUi {
     petted: Option<Instant>,
     /// Ellie Mae, on Home.
     keeper: ellie::Keeper,
+    /// Home's village.
+    village: village::View,
     /// The names to pick another from, while the player does.
     rename: Option<Wheel>,
     /// When the running work began.
@@ -562,6 +540,7 @@ impl Default for BuddyUi {
             closed: None,
             petted: None,
             keeper: Default::default(),
+            village: Default::default(),
             rename: None,
             working_since: None,
             server_told: None,
@@ -1124,251 +1103,6 @@ impl BuddyUi {
     }
 
     // ------------------------------------------------------------- Home ---
-
-    /// The top of Home: the Sleepy Bear igloo on its violet line with the buddy
-    /// beside it. The board's scene is 640 x 250. `awake`: a friend is here.
-    /// `k`: how large the scene is drawn (`scene_scale`). What is written in
-    /// it (the speech tag, captions) stays its size. `waving`: how a wave at a
-    /// visit stands.
-    #[allow(clippy::too_many_arguments)]
-    pub fn home_scene(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, igloo: &IglooSave, owner: &str, awake: bool, k: f32, stall: &crate::services::stall::Shelf, waving: &dyn Fn(&str) -> Option<Sent>, crowned: &dyn Fn(&str) -> bool) -> Option<Nav> {
-        const SCENE: Vec2 = vec2(640.0, 250.0);
-        let moves = self.moves();
-        let mut nav = None;
-        // Room for a long speech tag, which grows upwards. A short window has
-        // none to spare: there it may reach into the page's margin.
-        if k >= 1.0 {
-            ui.add_space(space::M);
-        }
-        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), SCENE.y * k), Sense::hover());
-        let dressed = Dressed { crown: crowned(""), ..of(settings.get()) };
-        let size = 92.0 * dressed.relative_size();
-        let guest = igloo.guests.first().filter(|_| !settings.get().skip_visits).cloned();
-        let company = company(self.mood, size, guest.as_ref().map(|g| Dressed::from_card(&g.card).relative_size() * visit::SIZE));
-        // In a window too narrow for all of them, the whole scene moves left.
-        let left = (row.center().x - SCENE.x / 2.0 * k).min(row.right() - company.right * k);
-        // A place in the scene, on the screen.
-        let at = |x: f32, y: f32| pos2(left + x * k, row.top() + y * k);
-        if awake {
-            art::paint_aurora(ui.painter(), Rect::from_min_size(at(0.0, 0.0), vec2(640.0, 70.0) * k));
-        }
-        let igloo_h = paint_igloo(ui.painter(), at(110.0, 40.0), awake, k);
-        let ground = at(0.0, 250.0 - (210.0 - igloo_h) / 2.0 - igloo_h * 7.0 / 190.0).y;
-        // The igloo's line stops at the buddy: on to under whoever stands here.
-        if !matches!(self.mood, Mood::Installing(_)) && company.line > LINE_END {
-            kit::paint::neon_line(ui.painter(), vec![pos2(at(LINE_END, 0.0).x, ground), pos2(at(company.line, 0.0).x, ground)], 3.0, kit::pal::violet());
-        }
-        // Its corner: what came from the Snow Market.
-        let place = Rect::from_min_size(at(110.0, 40.0 + (210.0 - igloo_h) / 2.0), vec2(420.0, igloo_h) * k);
-        let lamps = igloo.uses(Item::PathLamps).then_some(Item::PathLamps);
-        for item in igloo.dome_light().into_iter().chain(lamps) {
-            let n = finishes::shown(&igloo.finishes, Thing::Item(item));
-            let time = (moves && kit::smooth::watched(ui.ctx())).then(|| ui.input(|i| i.time));
-            kit::finish::paint(ui.painter(), n, time, |p| igloo_art::paint_lights(p, item, place));
-        }
-        corner::paint(ui, igloo, place, left, ground, moves, k, lamps.is_some());
-        residents(ui, &settings.get().buddy.residents, at(0.0, 0.0).x, ground, k, moves);
-        // And from the owner's stall, past everybody on the ground.
-        let free_from = if matches!(self.mood, Mood::Installing(_)) { 650.0 } else { company.line.max(578.0) + 10.0 };
-        let shown = ui.clip_rect();
-        let scene = crate::shell::games::StallScene {
-            ground: (ground - row.top()) / k,
-            free_from,
-            left_room: (shown.left() - left) / k,
-            right_room: (shown.right() - left) / k,
-            residents: !settings.get().buddy.residents.is_empty(),
-            line: (!matches!(self.mood, Mood::Installing(_))).then(|| company.line.max(LINE_END)),
-        };
-        crate::shell::games::paint_stall(ui, igloo, stall, pos2(left, row.top()), k, &scene, moves);
-        self.rink = igloo.uses(Item::IceRink);
-
-        let time = ui.input(|i| i.time);
-        let focused = ui.input(|i| i.focused);
-        let pick = self.voice.words_for(self.mood);
-        #[cfg(debug_assertions)]
-        let focused = focused || self.preview_talk || self.preview_habit.is_some();
-        let reveal = self.reveal_at(settings, focused, moves);
-        self.guest_over = guest.is_some();
-        // Back from an outing: it says so, once, when it is looked at.
-        if let Some(line) = igloo.home_line.as_ref().filter(|_| focused && reveal.is_none() && !self.voice.speaking()) {
-            if settings.get().buddy_may_chat() {
-                self.voice.tell(line.clone(), Instant::now());
-            }
-            self.told_home = true;
-        }
-        // Quiet while the scene plays.
-        let small_talk = match reveal {
-            Some(_) => None,
-            None => self.small_talk(ui.ctx(), focused, settings, owner, guest.as_ref()),
-        };
-        let mut act = Act::default();
-        // Its news waits until it is looked at; without movement there is nothing to show.
-        if focused || !moves {
-            self.show_off_at(time, moves);
-        }
-        let moving = moves && kit::smooth::watched(ui.ctx());
-        if moving {
-            act = self.act(time, &dressed, size);
-            if let Some(t) = self.petted.map(|at| at.elapsed().as_secs_f32() / PETTED.as_secs_f32()).filter(|t| *t < 1.0) {
-                act = Act { play: Some((Play::Happy, f64::from(t * PETTED.as_secs_f32()))), ..Act::default() };
-            }
-            if let Some(since) = self.woke.map(|at| at.elapsed().as_secs_f64()).filter(|t| *t < buddy3d::length(&dressed, Play::Wake)) {
-                act = Act { play: Some((Play::Wake, since)), ..Act::default() };
-            }
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
-        }
-
-        let home_x = at(HOME_X, 0.0).x;
-        let x = home_x + act.x * k;
-        // The buddy as drawn here.
-        let drawn = size * k;
-        if let Mood::Installing(progress) = self.mood {
-            // The line it paces, in place of the ground.
-            let line = Rect::from_min_max(pos2(at(446.0, 0.0).x, ground - 1.5), pos2(at(640.0, 0.0).x, ground + 1.5));
-            let painter = ui.painter();
-            painter.rect_filled(line, 0, kit::look().track);
-            let lit = line.width() * progress.unwrap_or(0.0).clamp(0.0, 1.0);
-            if lit > 0.0 {
-                kit::paint::neon_line(painter, vec![line.left_center(), line.left_center() + vec2(lit, 0.0)], 3.0, kit::pal::cyan());
-            }
-        }
-        let asleep = self.asleep();
-        let pose = Pose {
-            // It faces the igloo.
-            flip: act.away == act.turned,
-            alpha: if asleep { 0.85 } else { 1.0 },
-            angle: act.angle,
-            scale: act.scale,
-            play: act.play,
-        };
-        let foot = standing(&dressed, pos2(x, ground - act.lift * k), drawn);
-        // The angel it made lies under it; the rest is in front.
-        let extra = |under: bool| {
-            if let Some(extra) = act.extra.filter(|e| matches!(e, potter::Extra::Angel(_)) == under) {
-                potter::paint(ui.painter(), extra, pos2(home_x, ground), pos2(x, ground), drawn, act.turned);
-            }
-        };
-        extra(true);
-        if let Some(t) = reveal {
-            art::paint_reveal(ui.painter(), &dressed, foot, 92.0 * k, pose, alive(ui, &dressed, moves), t);
-            ui.ctx().request_repaint();
-        } else {
-            art::paint_stage(ui.painter(), &dressed, foot, 92.0 * k, pose, alive(ui, &dressed, moves));
-        }
-        extra(false);
-        // A parcel stays on the ground while its owner dances.
-        let prop_x = if self.jams() { home_x } else { x };
-        match company.arrival {
-            // Whoever just came in stands beside it, looking at it.
-            Some((x, own)) => {
-                let pal = arrived(self.visitor.as_ref());
-                let foot = standing(&pal, pos2(at(x, 0.0).x, ground), own * k);
-                art::paint_buddy(ui.painter(), &pal, foot, own * k, Pose { flip: true, ..Pose::default() });
-            }
-            None => paint_prop(ui.painter(), self.mood, self.visitor.as_ref(), pos2(prop_x, ground), drawn, k, asleep),
-        }
-        if self.jams() {
-            jam::paint_notes(ui.painter(), &dressed, pos2(home_x, ground), drawn, moving.then_some(time));
-        }
-        if let Some(guest) = &guest {
-            let now = crate::shell::now_secs();
-            let wave = match igloo.guestbook.iter().find(|e| e.id == guest.id) {
-                Some(entry) if !visits::waveable(entry, now) => visit::Wave::Yes(entry.waved.then_some(Sent::Ok)),
-                Some(_) if settings.get().appear_offline => visit::Wave::Hidden,
-                Some(_) => visit::Wave::Yes(waving(&guest.id)),
-                None => visit::Wave::No,
-            };
-            if visit::paint(ui, guest, crowned(&guest.from), &dressed, self.mood, pos2(left, ground), company.guest * k, moves, self.jams(), k, &wave) {
-                nav = Some(Nav::Wave(guest.id.clone()));
-            }
-            // Room for the button, which hangs below the scene.
-            if wave.button().is_some() {
-                ui.add_space((ground + visit::WAVE_DOWN + 16.0 - row.bottom()).max(0.0));
-            }
-        }
-
-        // Ellie Mae, on the other side of the igloo from the buddy.
-        let aside = if settings.get().buddy.residents.is_empty() { 0.0 } else { 90.0 };
-        let keeper = self.keeper.show(ui, left, ground, k, aside, moves);
-
-        // The buddy is a button: its menu.
-        let hit = Rect::from_min_max(pos2(x - drawn * 0.45, ground - drawn * 0.9), pos2(x + drawn * 0.45, ground + 4.0));
-        let response = ui.interact(hit, ui.scope_id().with("buddy"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &settings.get().buddy.name));
-        #[cfg(debug_assertions)]
-        if std::mem::take(&mut self.preview_menu) {
-            egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&response));
-        }
-        nav = self.menu(&response, settings, igloo, owner).or(nav);
-        let was_chatting = self.chatting;
-        self.chatting = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
-        let save = &settings.get().buddy;
-        let answers = save.met.as_ref().and_then(|m| m.answers);
-        if let (true, Some(answers)) = (self.how_we_met, &answers) {
-            self.how_we_met = met::window(ui.ctx(), &save.name, answers);
-        }
-        if self.chatting && !was_chatting {
-            self.voice.answered();
-            // Woken up: it has something to say.
-            let silent = !settings.get().buddy_may_chat() || self.voice.speaking();
-            if talk::calm(self.mood) && !silent {
-                self.talk(settings, owner, |scene, m, dice| talk::speak(false, scene, m, dice));
-            }
-        }
-
-        // What it says. Asleep, it says nothing.
-        let mut tagged = false;
-        // Its pointer ends just over the speaker's head, wherever it is and
-        // however small; the box stands clear of the dome.
-        let head = ground - drawn * HEAD;
-        // As wide as ever, however small the scene.
-        let half = (TAG_RIGHT - TAG_LEFT) / 2.0;
-        let middle = at(TAG_LEFT + half, 0.0).x.min(row.right() - half);
-        let tag = Rect::from_min_max(pos2(middle - half, row.top()), pos2(middle + half, head - POINTER));
-        let tip = pos2(x.clamp(tag.left() + 12.0, tag.right() - 12.0), head);
-        if let Some(said) = keeper {
-            // She keeps the place: while she speaks, the buddy waits.
-            tagged = true;
-            let middle = said.head.x.max(row.left() + half);
-            let area = Rect::from_min_max(pos2(middle - half, row.top()), pos2(middle + half, said.head.y - POINTER));
-            speech_tag(ui, area, said.head, said.line, None, false);
-        } else if let Some(words) = small_talk {
-            tagged = true;
-            speech_tag(ui, tag, tip, &words, None, false);
-        } else if reveal.is_some() {
-            tagged = true;
-        } else if self.up == Some(Up::Missing) && !matches!(self.mood, Mood::Installing(_) | Mood::Broke) {
-            tagged = true;
-            if speech_tag(ui, tag, tip, lines::MISSING, Some("Help it look"), true) {
-                self.quiz = Some(Default::default());
-            }
-        } else if self.mood != Mood::UpToDate && self.tells() {
-            let turn = match (self.mood, self.working_since) {
-                (Mood::Installing(_), Some(at)) => (at.elapsed().as_secs() / NEW_WORDS.as_secs()) as u32,
-                _ => 0,
-            };
-            let visitor = self.visitor.as_ref().map_or(("A friend", "Their buddy"), |f| (lineup::owner(f), f.card.name.as_str()));
-            let words = lines::say(self.mood, &dressed, owner, pick.wrapping_add(turn), visitor, answers.as_ref());
-            let link = match self.mood {
-                Mood::Broke => Some(send_to(owner)),
-                _ if self.offers_a_slide() => Some("Go for a slide".to_owned()),
-                _ => None,
-            };
-            tagged = true;
-            if speech_tag(ui, tag, tip, &words, link.as_deref(), matches!(self.mood, Mood::Update(_))) {
-                nav = match self.mood {
-                    Mood::Broke => Some(Nav::Go(Page::CheckPc)),
-                    Mood::Update(_) => Some(Nav::BringUpdates),
-                    _ => Some(Nav::Go(Page::SnowRun)),
-                };
-            }
-        }
-        // The sleeping igloo's Z's go where a speech tag would be.
-        if !awake && !tagged {
-            art::paint_snooze(ui.painter(), place);
-        }
-        nav
-    }
 
     /// A moment was just told: the new habit starts when the buddy is next
     /// seen at rest, once. Without movement there is nothing to show.
@@ -1937,67 +1671,6 @@ impl Default for Act {
     }
 }
 
-/// Across Home's scene, from its left: where the buddy stands at home, and
-/// where the line under the igloo's own drawing ends.
-const HOME_X: f32 = 524.0;
-const LINE_END: f32 = 528.0;
-/// Between it and whoever stands beside it.
-const BESIDE: f32 = 4.0;
-/// How high its head is, and so where the speech tag points, for each point
-/// of its size; how long that pointer is; and the tag's sides.
-const HEAD: f32 = 0.82;
-const POINTER: f32 = 22.0;
-const TAG_LEFT: f32 = 476.0;
-const TAG_RIGHT: f32 = 668.0;
-
-/// Where those around the buddy stand in Home's scene.
-#[derive(Debug)]
-struct Company {
-    /// Whoever just came in: the middle and the size of their buddy.
-    arrival: Option<(f32, f32)>,
-    /// The middle of a visiting buddy.
-    guest: f32,
-    /// How far right the ground has to reach.
-    line: f32,
-    /// How far right the scene reaches.
-    right: f32,
-}
-
-/// `size`: the buddy at home, as drawn; `guest`: the visitor, if one is over.
-fn company(mood: Mood, size: f32, guest: Option<f32>) -> Company {
-    let arrival = (mood == Mood::FriendIn).then(|| {
-        let own = (size * 0.82).max(58.0);
-        (HOME_X + size / 2.0 + BESIDE + own / 2.0, own)
-    });
-    // What it holds beside itself, as far as that reaches (`paint_prop`).
-    let k = size / 100.0;
-    let held = match mood {
-        Mood::Update(_) => 33.0 * k + 40.0,
-        Mood::ServerAsleep => 33.0 * k + 34.0,
-        Mood::Broke => 40.0 * k + 26.0,
-        _ => 0.0,
-    };
-    let own = guest.unwrap_or(0.0);
-    let guest_x = match mood {
-        // On the other side: it paces, or somebody just took this one.
-        Mood::Installing(_) => 436.0,
-        Mood::FriendIn => 420.0,
-        _ => (HOME_X + held.max(size / 2.0) + BESIDE + own / 2.0).max(598.0),
-    };
-    // Feet are narrower than the drawing.
-    let mut line = HOME_X + size * 0.4;
-    if let Some((x, own)) = arrival {
-        line = x + own * 0.45;
-    } else if guest.is_some() && guest_x > HOME_X {
-        line = guest_x + own * 0.45;
-    }
-    let right = [Some(TAG_RIGHT), arrival.map(|(x, own)| x + own / 2.0), guest.map(|own| guest_x + own / 2.0)]
-        .into_iter()
-        .flatten()
-        .fold(0.0, f32::max);
-    Company { arrival, guest: guest_x, line, right }
-}
-
 /// The buddy of whoever just came in.
 fn arrived(visitor: Option<&Friend>) -> Dressed {
     // Before anyone came in (the moods list): the board's fox.
@@ -2164,21 +1837,6 @@ mod tests {
         assert_eq!(mood(false, &facts(2, None, true)), Mood::Update(2));
         assert_eq!(mood(true, &facts(2, None, true)), Mood::Broke);
         assert_eq!(mood(true, &facts(2, Some(Some(0.5)), true)), Mood::Installing(Some(0.5)));
-    }
-
-    #[test]
-    fn nobody_stands_in_anybody() {
-        for size in [92.0 * 0.58, 92.0 * 84.0 / 116.0, 92.0, 92.0 * 132.0 / 116.0] {
-            let with = company(Mood::FriendIn, size, Some(80.0));
-            let (x, own) = with.arrival.expect("someone came in");
-            assert!(x - own / 2.0 >= HOME_X + size / 2.0 + BESIDE - 0.1, "the arrival is beside it");
-            assert!(with.line >= x + own * 0.4 && with.right >= x + own / 2.0);
-            assert!(with.guest + 40.0 <= HOME_X - size / 2.0, "the visitor makes way");
-            for mood in [Mood::UpToDate, Mood::Update(1), Mood::ServerAsleep, Mood::Broke] {
-                let with = company(mood, size, Some(80.0));
-                assert!(with.arrival.is_none() && with.guest - 40.0 >= HOME_X + size / 2.0 && with.line > with.guest, "{mood:?}");
-            }
-        }
     }
 
     #[test]

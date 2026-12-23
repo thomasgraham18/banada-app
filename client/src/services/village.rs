@@ -95,7 +95,7 @@ impl Site {
     }
 
     /// The pot of `project`; `None`: nothing is known of the pots.
-    fn pot(&self, project: Project) -> Option<Pot> {
+    pub fn pot(&self, project: Project) -> Option<Pot> {
         match self {
             Site::Open { news, .. } => Some(news.pots.get(project.word()).cloned().unwrap_or_default()),
             _ => None,

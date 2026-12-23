@@ -157,6 +157,11 @@ impl Games {
     }
 
     #[cfg(feature = "ui-testing")]
+    pub fn test_haul(&mut self, made: u64) {
+        self.bricks.test_haul(made.into());
+    }
+
+    #[cfg(feature = "ui-testing")]
     pub fn test_night(&mut self, state: &str, friends: &[Friend]) {
         self.room.test_night(state, friends);
     }
@@ -526,7 +531,7 @@ pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
 pub use levels::{card as level_card, Press as LevelPress};
 pub use bricks::paint_ledger;
 pub use market::{name_frame, trail};
-pub use stall::{paint_home as paint_stall, Scene as StallScene};
+pub use stall::{draw as draw_stall, fitted as fit_stall, out_at_home as stall_at_home};
 
 /// The pages the buddy's things are on. The menu has a tile for each after
 /// the buddy itself, in this order, but for those in Mr. Walrus's game room

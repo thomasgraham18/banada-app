@@ -337,6 +337,16 @@ impl BuddySave {
     }
 }
 
+/// A friend's plot in Home's village. Its number is its place in the list.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VillagePlot {
+    /// Their key in the lineup.
+    pub key: String,
+    /// The last day they were seen here, "YYYY-MM-DD"; empty: never.
+    pub here: String,
+}
+
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -359,6 +369,10 @@ pub struct Settings {
     /// that isn't here is as it comes (`features::Group::open_at_first`).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub sidebar_groups: BTreeMap<String, bool>,
+    /// The friends' plots on Home, in the order first seen, so that each
+    /// keeps theirs.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub village_plots: Vec<VillagePlot>,
     /// The page open last (a page id: "home", "activity", a feature id).
     pub last_page: String,
     /// The player turned off automatic update checks (stored this way
@@ -544,6 +558,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         window_maximized: take(&mut fields, "window_maximized"),
         sidebar_folded: take(&mut fields, "sidebar_folded"),
         sidebar_groups: take(&mut fields, "sidebar_groups"),
+        village_plots: take(&mut fields, "village_plots"),
         last_page: take(&mut fields, "last_page"),
         skip_update_checks: take(&mut fields, "skip_update_checks"),
         downloads_folder: take(&mut fields, "downloads_folder"),

@@ -91,21 +91,6 @@ fn ago(secs: u64) -> String {
     }
 }
 
-/// Home's one line. True: open the whole list.
-pub fn home_line(ui: &mut egui::Ui, ruling: &Ruling) -> bool {
-    let frame = kit::card_frame().inner_margin(egui::Margin::symmetric(space::M as i8, space::S as i8));
-    let card = frame.show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        kit::mono_label(ui, &format!("Thaw & Order \u{b7} {}", ruling.game), 10.0, kit::pal::amber(), 0.18);
-        ui.add(egui::Label::new(RichText::new(&ruling.words).font(text(14.0)).color(kit::pal::text())).selectable(false).wrap());
-    });
-    let response = card.response.interact(egui::Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Thaw & Order: {}", ruling.words)));
-    let clicked = response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Every ruling").clicked();
-    ui.add_space(space::M);
-    clicked
-}
-
 /// The whole list, newest first.
 pub(super) fn list(ui: &mut egui::Ui, rulings: &[Ruling], now: u64) {
     kit::section_label(ui, "Thaw & Order");

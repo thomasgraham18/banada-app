@@ -3,6 +3,9 @@
 Last updated: 2026-12-22. Read `agent.md` first for conventions and rules.
 
 ## Where things stand
+- **The new Home village** (stage 1) is on branch `claude/project-thread-bg6ly3`, not released. Seen on Linux only.
+  Today's limits and save format are unchanged; still to do, in a later stage: everything owned out at once, and
+  Arrange mode. The no-buddy page is as it was.
 - **Brick by Brick's new rules and panels** are on main, unreleased. The village scene in the middle is still the old
   one: redraw it with the shared scene code from the village work (`village/build-spec.md` in the owner's project
   files) once that is on main. Small fixed-size leftovers: the header and menu above the page.

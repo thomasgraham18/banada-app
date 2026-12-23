@@ -13,7 +13,7 @@ use banada_ui::{
     buddy3d,
     sprite::{Play, Pose},
 };
-use eframe::egui::{self, pos2, Align2, Rect, Sense};
+use eframe::egui::{self, pos2, Rect, Sense};
 
 use super::{alive, jam, standing, Act, Mood};
 use crate::services::friends::Sent;
@@ -171,7 +171,11 @@ pub fn paint(ui: &mut egui::Ui, guest: &Guest, crown: bool, host: &Dressed, mood
     }
     let words = format!("{}'s {}", guest.who, guest.card.name);
     let caption = if jams { "Dancing together" } else { pair.words() };
-    ui.painter().text(pos2(x - 30.0, ground.y + 20.0), Align2::CENTER_CENTER, caption, kit::text(12.0), kit::pal::muted());
+    // Readable over the snow.
+    let said = ui.painter().layout_no_wrap(caption.to_owned(), kit::text(12.0), kit::pal::text());
+    let pill = Rect::from_center_size(pos2(x - 30.0, ground.y + 20.0), said.size() + egui::vec2(16.0, 6.0));
+    ui.painter().rect_filled(pill, 10.0, kit::look().surface.gamma_multiply(0.85));
+    ui.painter().galley(pill.min + egui::vec2(8.0, 3.0), said, kit::pal::text());
     let hit = Rect::from_min_max(pos2(x - size * 0.45, ground.y - size * 0.9), pos2(x + size * 0.45, ground.y));
     ui.interact(hit, ui.scope_id().with("visitor"), Sense::hover()).on_hover_ui(|ui| {
         ui.label(egui::RichText::new(words).font(kit::text_strong(14.0)).color(kit::pal::warm_white()));

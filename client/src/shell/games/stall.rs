@@ -1,5 +1,5 @@
 //! The owner's own Snow Market things: their cards under "New on the stall",
-//! and where they are drawn by the igloo on Home.
+//! and what of them is out in Home's village.
 
 use banada_core::{
     manifest::Sha256,
@@ -11,7 +11,7 @@ use eframe::egui::{Align, Layout, TextureHandle, TextureOptions, UiBuilder};
 
 use super::*;
 use crate::{
-    games::{market, stall as rules},
+    games::stall as rules,
     services::stall::{Entry, Shelf},
 };
 
@@ -44,13 +44,13 @@ fn texture(ctx: &egui::Context, hash: &Sha256, picture: &Picture) -> TextureHand
 
 /// How large a picture is drawn: `tall` high, or less if that is wider than
 /// `wide`.
-fn fitted(picture: &Picture, tall: f32, wide: f32) -> Vec2 {
+pub fn fitted(picture: &Picture, tall: f32, wide: f32) -> Vec2 {
     let (w, h) = (picture.width.max(1) as f32, picture.height.max(1) as f32);
     vec2(w, h) * (tall / h).min(wide / w)
 }
 
 /// Its picture resting at `at`, moving as the thing does if `live`.
-fn draw(painter: &Painter, entry: &Entry, picture: &Picture, at: Rect, live: bool) {
+pub fn draw(painter: &Painter, entry: &Entry, picture: &Picture, at: Rect, live: bool) {
     let texture = texture(painter.ctx(), &entry.thing.sha256, picture);
     let thing = &entry.thing;
     let moving = Moving { movement: thing.movement(), sky: thing.place() == Some(Place::Sky), phase: motion::phase(&thing.id) };
@@ -115,87 +115,16 @@ fn card(ui: &mut egui::Ui, rect: Rect, entry: &Entry, things: &[&Thing], today: 
 
 // ------------------------------------------------------------------ Home ---
 
-/// How tall a thing stands and hangs, and the widest it may be, in the
-/// scene's units.
-const STANDS: (f32, f32) = (54.0, 64.0);
-const HANGS: (f32, f32) = (40.0, 80.0);
-/// Where the one in the sky hangs: over the bear's left ear, clear of the
-/// paper star, the speech tag and the snoring.
-const SKY: (f32, f32) = (172.0, 21.0);
-/// From one thing to the next on the ground.
-const APART: f32 = 70.0;
-
-/// What Home's scene already has in it, in its units from its left edge and
-/// top.
-pub struct Scene {
-    /// The line things stand on.
-    pub ground: f32,
-    /// From here rightwards the ground is empty (the buddy and company end).
-    pub free_from: f32,
-    /// How far left and right of the scene there is window left.
-    pub left_room: f32,
-    pub right_room: f32,
-    /// Buddies that moved into the village stand at the far left.
-    pub residents: bool,
-    /// Where the scene's ground line ends; `None`: there is none past the igloo.
-    pub line: Option<f32>,
-}
-
-/// Where things on the ground may stand (their middles), the best first: to
-/// the right of everybody, then what the Snow Market's own things leave free,
-/// then left of the scene.
-fn spots(save: &IglooSave, scene: &Scene) -> Vec<f32> {
-    let half = STANDS.1 / 2.0;
-    let mut out: Vec<f32> = (0..rules::OUT_AT_ONCE)
-        .map(|n| scene.free_from + half + APART * n as f32)
-        .take_while(|x| x + half <= scene.right_room)
-        .collect();
-    let taken: Vec<(Item, f32)> = market::ground_places(save).into_iter().map(|(item, x, _)| (item, x)).collect();
-    // The market's own places; the third is in front of the igloo, so last.
-    out.extend([128.0, 46.0, 214.0].into_iter().filter(|spot| {
-        let wide = |item| matches!(item, Item::FishingHole | Item::IceRink);
-        let free = taken.iter().all(|(item, x)| (x - spot).abs() > if wide(*item) { 90.0 } else { 60.0 });
-        free && !(scene.residents && *spot < 100.0)
-    }));
-    out.extend([-44.0, -44.0 - APART].into_iter().filter(|x| x - half >= scene.left_room));
-    out
-}
-
-/// Where the things that are out go: each with the box it is drawn in.
-fn places(save: &IglooSave, shelf: &Shelf, scene: &Scene) -> Vec<(String, Rect)> {
-    let mut free = spots(save, scene).into_iter();
+/// What is out, to stand in Home's village: each with its picture and whether
+/// it stands on the ground or hangs in the sky.
+pub fn out_at_home<'a>(save: &IglooSave, shelf: &'a Shelf) -> Vec<(&'a Entry, &'a Picture, Place)> {
     rules::shown(save, &on_hand(shelf))
         .into_iter()
         .filter_map(|(id, place)| {
-            let picture = shelf.entry(&id)?.picture.as_ref()?;
-            let at = match place {
-                Place::Sky => Rect::from_center_size(pos2(SKY.0, SKY.1), fitted(picture, HANGS.0, HANGS.1)),
-                Place::Ground => {
-                    let size = fitted(picture, STANDS.0, STANDS.1);
-                    Rect::from_min_size(pos2(free.next()? - size.x / 2.0, scene.ground - size.y), size)
-                }
-            };
-            Some((id, at))
+            let entry = shelf.entry(&id)?;
+            Some((entry, entry.picture.as_deref()?, place))
         })
         .collect()
-}
-
-/// `corner`: the scene's top left on screen; `k`: how large it is drawn;
-/// `moves`: Windows wants movement.
-pub fn paint_home(ui: &egui::Ui, save: &IglooSave, shelf: &Shelf, corner: Pos2, k: f32, scene: &Scene, moves: bool) {
-    let all = places(save, shelf, scene);
-    // The ground goes on under what stands past its end.
-    let reach = all.iter().map(|(_, at)| at).filter(|at| at.bottom() >= scene.ground).fold(0.0_f32, |far, at| far.max(at.right()));
-    if let Some(from) = scene.line.filter(|from| reach > *from) {
-        let y = corner.y + scene.ground * k;
-        kit::paint::neon_line(ui.painter(), vec![pos2(corner.x + from * k, y), pos2(corner.x + (reach + 6.0) * k, y)], 3.0, kit::pal::violet());
-    }
-    for (id, at) in all {
-        let Some(entry) = shelf.entry(&id) else { continue };
-        let Some(picture) = &entry.picture else { continue };
-        let at = Rect::from_min_size(corner + at.min.to_vec2() * k, at.size() * k);
-        draw(ui.painter(), entry, picture, at, moves);
-    }
 }
 
 #[cfg(test)]
@@ -216,33 +145,11 @@ mod tests {
         IglooSave { bought, ..Default::default() }
     }
 
-    fn scene(right_room: f32) -> Scene {
-        Scene { ground: 225.0, free_from: 590.0, left_room: 0.0, right_room, residents: false, line: None }
-    }
-
-    #[test]
-    fn they_stand_past_the_buddy_and_hang_over_the_igloo() {
-        let got = places(&bought(&["one", "two", "moon"]), &shelf(), &scene(800.0));
-        let at = |id: &str| got.iter().find(|(i, _)| i == id).unwrap().1;
-        assert!(at("one").left() >= 590.0 && at("two").left() > at("one").right() && at("two").right() <= 800.0);
-        assert_eq!((at("one").bottom(), at("moon").center()), (225.0, pos2(SKY.0, SKY.1)));
-        assert!(at("moon").bottom() < 60.0);
-    }
-
-    #[test]
-    fn with_no_room_on_the_right_they_take_the_places_left_free() {
-        let mut save = bought(&["one", "two", "three"]);
-        let got = places(&save, &shelf(), &scene(640.0));
-        assert_eq!(got.iter().map(|(_, r)| r.center().x).collect::<Vec<_>>(), [128.0, 46.0, 214.0]);
-        // A sled of the Snow Market's own stands at the first of its places.
-        (save.owned, save.out) = (vec![Item::Sled], vec![Item::Sled]);
-        let got = places(&save, &shelf(), &scene(670.0));
-        assert_eq!(got.iter().map(|(_, r)| r.center().x).collect::<Vec<_>>(), [622.0, 128.0, 214.0]);
-    }
-
     #[test]
     fn a_thing_without_its_picture_is_not_drawn() {
-        assert!(places(&bought(&["lost", "gone-from-the-pack"]), &shelf(), &scene(900.0)).is_empty());
+        let shelf = shelf();
+        assert!(out_at_home(&bought(&["lost", "gone-from-the-pack"]), &shelf).is_empty());
+        assert_eq!(out_at_home(&bought(&["one", "moon"]), &shelf).len(), 2);
     }
 
     #[test]

@@ -10,6 +10,12 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Changed
+- **Home is now one village.** With a buddy, your bear igloo, your friends' little igloos, the
+  village's buildings and everything you have set out share one place that fills the page. Click a
+  friend's igloo for their card. Each friend keeps their spot.
+- **Play is the Minecraft sign** that hangs over the village, and what's new is in short lines under
+  the greeting, each one clickable. The buttons for Mods, Files and the rest run along the bottom,
+  and longer things, like the owner's message and Updates, are further down the page.
 - **Brick by Brick, redrawn:** bigger lists and buttons that grow with the window. Every row says what you get, what it costs and when you can have it, and Hunter points out what pays back fastest.
 - **Buildings pay at once:** each one adds 10% to everything your village earns from the moment it stands, and keeps it through a Thaw. The one-off shell gift for building is gone.
 - **Tools you can feel:** each pair of mittens makes taps half as strong again, and each ice pick makes the Flurry 20 seconds longer. Their prices now follow your village.

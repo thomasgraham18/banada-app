@@ -141,7 +141,7 @@ pub enum Nav {
     LevelUp,
     /// Home's Brick by Brick line: the haul has been seen.
     CollectHaul,
-    /// Home's goal line: the village page, where a share is given.
+    /// A site in Home's village: the market's village tab, where one gives.
     GiveShare,
 }
 

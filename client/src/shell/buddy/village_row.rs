@@ -1,11 +1,11 @@
-//! The village decorations on Home, around the friends' lineup: the sky over
-//! the first row, the path, what stands at a spot and on a little igloo, and
-//! the village's projects. Also the market's small preview of each.
+//! The village's things as small drawings: what stands at a spot and on a
+//! little igloo, the use-once things, the sky, the path and the projects. The
+//! market previews each, and Home's village uses some of them.
 //!
 //! What moves does so only by the time given: with movement off, or the window
 //! in the background, everything stands as a still drawing.
 
-use std::{f32::consts::TAU, time::Instant};
+use std::f32::consts::TAU;
 
 use banada_core::{
     buddy::Friend,
@@ -27,7 +27,7 @@ use crate::{
     },
     services::{
         media::Media,
-        village::{Burst, Site, BURST_SECS},
+        village::BURST_SECS,
     },
 };
 
@@ -36,24 +36,9 @@ pub const THING: f32 = 44.0;
 /// A little igloo (as in the lineup).
 const IGLOO: Vec2 = vec2(84.0, 44.0);
 /// How long the bell swings for a friend who came in.
-const SWING: f32 = 2.0;
+pub const SWING: f32 = 2.0;
 /// How often what moves is drawn again.
 pub const FRAME: f64 = 1.0 / 15.0;
-
-/// What the village needs besides the lineup.
-pub struct Scene<'a> {
-    pub save: &'a VillageSave,
-    /// The player's own finishes (nobody else's are known).
-    pub finishes: &'a Finishes,
-    /// Somebody is playing music (`anybody_playing`).
-    pub playing: bool,
-    /// When a friend last went from away to here.
-    pub came: Option<Instant>,
-    /// The village as the site has it: the use-once things out.
-    pub site: &'a Site,
-    /// A firework going off.
-    pub burst: Option<Burst>,
-}
 
 /// Is anybody playing music? The one question the bandstand asks: the player's
 /// own, or the song of a friend who is here and shares it (a paused song isn't
@@ -170,16 +155,6 @@ pub fn paint_burst(painter: &Painter, area: Rect, since: f32, time: Option<f64>)
 }
 
 // ------------------------------------------------------------------- Sky ---
-
-/// The extra room over the first row while something is in the sky.
-pub fn sky_room(save: &VillageSave, short: bool) -> f32 {
-    let any = Decor::ALL.iter().any(|d| d.place() == Place::Sky && save.uses(*d));
-    match (any, short) {
-        (false, _) => 0.0,
-        (true, false) => 56.0,
-        (true, true) => 36.0,
-    }
-}
 
 /// Something that crosses for `lasts` seconds of every `period`, `ahead` of
 /// its time: how far across it is, or how long until it starts.
@@ -320,9 +295,6 @@ pub fn paint_bunting(painter: &Painter, igloos: &[Rect], ground: f32, size: f32)
 
 // -------------------------------------------------------------- Projects ---
 
-/// The order they stand in after the last friend; the gate goes before the first.
-pub const AFTER: [Project; 5] = [Project::GreatSpruce, Project::Bell, Project::Bandstand, Project::Walrus, Project::Wish];
-
 /// Points to the unit of the 96 box, where the village is `size` large.
 fn project_k(project: Project, size: f32) -> f32 {
     match project {
@@ -333,47 +305,19 @@ fn project_k(project: Project, size: f32) -> f32 {
     }
 }
 
-/// The room it takes in a row.
-pub fn project_width(project: Project, size: f32) -> f32 {
-    (village_art::extent(Piece::Project(project)).width() + 4.0) * project_k(project, size)
-}
-
-/// How high it stands over the ground, with a little air.
-pub fn project_height(project: Project, size: f32) -> f32 {
-    (84.0 - village_art::extent(Piece::Project(project)).top()) * project_k(project, size) + 6.0
-}
-
-/// The room a raised goal takes in a row, and how high it stands: in units
-/// of its 96 box, which `size` points are one of.
-pub fn goal_width(goal: Goal, size: f32) -> f32 {
-    size * match goal {
-        Goal::Lighthouse => 62.0,
-        Goal::LongTable => 94.0,
-        Goal::Harbour => 94.0,
-    }
-}
-
-pub fn goal_height(goal: Goal, size: f32) -> f32 {
-    6.0 + size * match goal {
-        Goal::Lighthouse => 84.0,
-        Goal::LongTable => 46.0,
-        Goal::Harbour => 62.0,
-    }
-}
-
 /// A goal the group raised, standing on `foot` (the middle of its place).
 pub fn paint_goal(painter: &Painter, goal: Goal, foot: Pos2, size: f32) {
     village_art::paint_at(painter, Piece::Goal(goal), foot, size, Color32::TRANSPARENT, Pose::default());
 }
 
 /// The bell's angle, this long after a friend came in.
-fn swing(since: f32) -> f32 {
+pub fn swing(since: f32) -> f32 {
     if since < SWING { 0.35 * (since * TAU * 1.25).sin() * (1.0 - since / SWING) } else { 0.0 }
 }
 
 /// One built project standing on `foot` (the middle of its place). `glows`:
-/// a bauble each for the lineup. True while something of it moves.
-pub fn paint_project(painter: &Painter, project: Project, foot: Pos2, size: f32, glows: &[Color32], scene: &Scene, time: Option<f64>) -> bool {
+/// a bauble each for these.
+pub fn paint_project(painter: &Painter, project: Project, foot: Pos2, size: f32, glows: &[Color32], playing: bool, time: Option<f64>) {
     let k = project_k(project, size);
     // The wishing hole's drawing is not in the middle of its box.
     let foot = foot + vec2(if project == Project::Wish { 2.0 * k } else { 0.0 }, 0.0);
@@ -394,22 +338,17 @@ pub fn paint_project(painter: &Painter, project: Project, foot: Pos2, size: f32,
         }
         Project::Bell => {
             draw(Piece::BellFrame, foot, Pose::default());
-            let since = scene.came.map(|c| c.elapsed().as_secs_f32()).filter(|s| *s < SWING);
-            let angle = since.filter(|_| time.is_some()).map_or(0.0, swing);
-            draw(Piece::Bell, foot, Pose { angle, ..Pose::default() });
-            return since.is_some();
+            draw(Piece::Bell, foot, Pose::default());
         }
         Project::Bandstand => {
             draw(Piece::Stand, foot, Pose::default());
-            if scene.playing {
+            if playing {
                 let bob = time.map_or(0.0, |t| (t * 4.0).sin() as f32 * 1.5 * k);
                 draw(Piece::Notes, foot - vec2(0.0, bob), Pose::default());
-                return true;
             }
         }
         _ => draw(Piece::Project(project), foot, Pose::default()),
     }
-    false
 }
 
 // --------------------------------------------------------------- Preview ---
@@ -464,9 +403,7 @@ pub fn preview(painter: &Painter, rect: Rect, what: Piece, d: &Dressed, finishes
         Piece::Project(project) => {
             line();
             let size = 1.3;
-            let save = VillageSave { built: vec![project], ..Default::default() };
-            let scene = Scene { save: &save, finishes, playing: true, came: None, site: &Site::Unknown, burst: None };
-            paint_project(painter, project, pos2(middle - 40.0, ground), size, &[glow], &scene, None);
+            paint_project(painter, project, pos2(middle - 40.0, ground), size, &[glow], true, None);
             buddy(rect.right() - 48.0, 68.0);
         }
         Piece::Goal(goal) => {
@@ -525,17 +462,6 @@ mod tests {
     fn the_bell_swings_for_two_seconds() {
         assert!(swing(0.2).abs() > 0.2);
         assert_eq!((swing(2.0), swing(60.0)), (0.0, 0.0));
-    }
-
-    #[test]
-    fn the_sky_needs_room_only_with_something_in_it() {
-        let mut save = VillageSave::default();
-        assert_eq!(sky_room(&save, false), 0.0);
-        (save.owned, save.out) = (vec![Decor::Paws, Decor::Flag], vec![Decor::Paws, Decor::Flag]);
-        assert_eq!(sky_room(&save, false), 0.0);
-        save.owned.push(Decor::Moon);
-        save.out.push(Decor::Moon);
-        assert_eq!((sky_room(&save, false), sky_room(&save, true)), (56.0, 36.0));
     }
 
     /// Ground things stay in their slot of `THING`.
