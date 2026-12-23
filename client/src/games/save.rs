@@ -347,6 +347,7 @@ pub(super) fn from_bytes(bytes: &[u8], install_id: &str) -> Option<IglooSave> {
     save.edited |= first != seal("banada-igloo", install_id, body).as_bytes();
     save.shells += super::village::orphaned_hold(&save, body);
     super::bricks::from_bricks(&mut save);
+    save.bricks.settle_guest_star();
     if !save.table.is_sound() {
         save.table = Table::default();
     }

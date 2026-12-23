@@ -24,8 +24,12 @@ pub const FLURRY_DRAIN_MS: u64 = 2_000;
 pub const FLURRY_MS: u64 = 60_000;
 /// Each visiting friend speeds the crew up by this many percent.
 pub const VISITOR_PERCENT: u64 = 5;
-/// Each frost star, in percent.
+/// Each landmark standing and each frost star, in percent.
 pub const STAR_PERCENT: u64 = 10;
+/// What each level of the mittens adds to a tap, in percent.
+pub const MITTEN_PERCENT: u64 = 50;
+/// What each level of the ice pick adds to a flurry, in ms.
+pub const PICK_MS: u64 = 20_000;
 /// The crew works on for this long while Banada is away, in seconds.
 pub const AWAY_CAP: u64 = 12 * HOUR;
 const HOUR: u64 = 3_600;
@@ -48,7 +52,6 @@ pub const LOAD_LEAST: u64 = 60;
 /// Minutes of work a wave is worth.
 pub const WAVE_MINUTES: u64 = 10;
 pub const GUESTS: usize = 10;
-const GUEST_SHELLS: u32 = 20;
 /// Pages in Mr. Walrus's ledger; each doubles what the village earns.
 pub const PAGES: u32 = 191;
 /// Page `k` (from 0) costs `PAGE_BASE * (PAGE_UP / 100)^k`.
@@ -68,8 +71,6 @@ pub const GLOBES: usize = 24;
 /// Snowmen each Early risers memory starts a Night with.
 pub const EARLY_SNOWMEN: u32 = 5;
 pub const TOOL_LEVELS: u32 = 3;
-/// What each level of a tool adds to a tap.
-const TOOL_ADDS: [u64; TOOL_LEVELS as usize] = [1, 3, 10];
 /// `carry` is in these: a shell a minute for a millisecond, in thousandths.
 const SHELL: u64 = 1_000 * 60_000;
 /// A save from before the village earned shells counted `carry` in tenths
@@ -138,10 +139,21 @@ impl Tool {
         }
     }
 
-    fn prices(self) -> [u64; TOOL_LEVELS as usize] {
+    /// The least each level costs.
+    fn floors(self) -> [u32; TOOL_LEVELS as usize] {
         match self {
             Tool::Mittens => [50, 500, 5_000],
             Tool::IcePick => [2_000, 20_000, 200_000],
+        }
+    }
+
+    /// Each level's price in minutes of the village's work, so it still means
+    /// something when the village is big. Low, because a Thaw takes the tools:
+    /// at a hundred taps a day the ice pick pays for itself in days.
+    fn minutes(self) -> [u64; TOOL_LEVELS as usize] {
+        match self {
+            Tool::Mittens => [2, 5, 10],
+            Tool::IcePick => [5, 10, 20],
         }
     }
 }
@@ -216,21 +228,6 @@ impl Landmark {
             Landmark::Tower => 100_000_000,
         }
     }
-
-    /// Paid the first time it is ever built. For guest igloos: each.
-    pub fn shells(self) -> u32 {
-        match self {
-            Landmark::Igloo => 25,
-            Landmark::Lanterns => 50,
-            Landmark::Hut => 75,
-            Landmark::Guests => GUEST_SHELLS,
-            Landmark::Depot => 100,
-            Landmark::Cocoa => 150,
-            Landmark::Lighthouse => 250,
-            Landmark::Tower => 400,
-            Landmark::Rink | Landmark::HotSpring => 0,
-        }
-    }
 }
 
 /// Kept for good after a Thaw.
@@ -303,12 +300,17 @@ pub struct BrickSave {
     pub built: Vec<Landmark>,
     /// These stay through a Thaw.
     pub guests: Vec<Guest>,
-    /// Ever paid for in shells.
+    /// Ever built. Landmarks once paid shells the first time; kept so that
+    /// saves from then still load.
     pub paid: Vec<Landmark>,
     pub guests_paid: u32,
     /// The Night after the first is 2; 0 counts as 1.
     pub night: u32,
     pub stars: u32,
+    /// The guest igloos standing had their frost star at the last Thaw, so
+    /// they give nothing on top of it until the next. `None`: no Thaw since
+    /// landmarks paid at once (`settle_guest_star` reads an older one).
+    pub guest_star: Option<bool>,
     pub early_risers: u32,
     pub long_nights: u32,
     pub warm_mittens: bool,
@@ -365,6 +367,28 @@ impl BrickSave {
     /// Landmarks standing this Night; the guest igloos count as one.
     pub fn standing(&self) -> u32 {
         Landmark::ALL.iter().filter(|l| self.has(**l)).count() as u32
+    }
+
+    /// Landmarks and frost stars that speed the crew up: each landmark from
+    /// the moment it stands, and for good once a Thaw has made it a star.
+    /// Guest igloos stay through a Thaw, so theirs isn't counted twice.
+    pub fn boosts(&self) -> u64 {
+        let starred = self.guest_star == Some(true) && self.has(Landmark::Guests);
+        u64::from(self.stars) + u64::from(self.standing() - u32::from(starred))
+    }
+
+    /// Whether a save from before landmarks paid at once had guest igloos at
+    /// its last Thaw, read off that Winter's snow globe: the tower needs every
+    /// other landmark first, so any more than those were the guest igloos.
+    pub(super) fn settle_guest_star(&mut self) {
+        if self.guest_star.is_some() || self.night() == 1 {
+            return;
+        }
+        let had = match self.globes.last() {
+            Some(globe) => globe.landmarks as usize > Landmark::ALL.iter().filter(|l| **l != Landmark::Guests && l.opens_in() <= globe.night).count(),
+            None => true,
+        };
+        self.guest_star = Some(had);
     }
 
     pub fn has_crew(&self) -> bool {
@@ -525,12 +549,16 @@ pub fn hire(save: &mut IglooSave, crew: Crew, k: u32, now: u64) -> bool {
     true
 }
 
-pub fn tool_price(save: &BrickSave, tool: Tool) -> Option<u64> {
-    tool.prices().get(save.level(tool) as usize).copied()
+/// The next level's price: minutes of the village's work, in round figures,
+/// and never less than the floor. `None`: there is no next level.
+pub fn tool_price(save: &IglooSave, tool: Tool) -> Option<Shells> {
+    let level = save.bricks.level(tool) as usize;
+    let floor = *tool.floors().get(level)?;
+    Some(economy::two_figures(minutes_of_work(save, tool.minutes()[level])).max(Shells::from(floor)))
 }
 
 pub fn buy_tool(save: &mut IglooSave, tool: Tool) -> bool {
-    let Some(price) = tool_price(&save.bricks, tool) else { return false };
+    let Some(price) = tool_price(save, tool) else { return false };
     if !save.shells.pay(price) {
         return false;
     }
@@ -538,13 +566,20 @@ pub fn buy_tool(save: &mut IglooSave, tool: Tool) -> bool {
     true
 }
 
-/// Shells a tap. `stage`: 0 for a hatchling to 3.
+/// How long a flurry lasts, in ms.
+pub fn flurry_ms(save: &BrickSave) -> u64 {
+    FLURRY_MS + PICK_MS * u64::from(save.level(Tool::IcePick))
+}
+
+/// Shells a tap. `stage`: 0 for a hatchling to 3. The mittens make it half as
+/// strong again for each level, rounded up.
 pub fn tap_power(save: &IglooSave, stage: u32) -> Shells {
     let b = &save.bricks;
-    let tools: u64 = Tool::ALL.iter().map(|t| TOOL_ADDS[..b.level(*t) as usize].iter().sum::<u64>()).sum();
-    let mittens = if b.warm_mittens { 2 } else { 1 };
-    let hands = Shells::from((1 + u64::from(stage.min(3)) + tools) * mittens);
-    hands.max(base_rate(save).div_rem(TAP_PART).0.times(mittens))
+    let warm = if b.warm_mittens { 2 } else { 1 };
+    let hands = Shells::from((1 + u64::from(stage.min(3))) * warm);
+    let plain = hands.max(base_rate(save).div_rem(TAP_PART).0.times(warm));
+    let percent = 100 + MITTEN_PERCENT * u64::from(b.level(Tool::Mittens));
+    (plain.times(percent) + Shells::from(99u32)).div_rem(100).0
 }
 
 /// Shells a minute with no flurry and nobody visiting: what the crew does
@@ -592,21 +627,44 @@ fn thousandths(save: &IglooSave, visitors: usize) -> Shells {
 
 fn boosted(save: &IglooSave, made: Shells, visitors: usize) -> Shells {
     let b = &save.bricks;
-    let percent = 100 + STAR_PERCENT * u64::from(b.stars) + VISITOR_PERCENT * visitors.min(GUESTS) as u64;
+    let percent = 100 + STAR_PERCENT * b.boosts() + VISITOR_PERCENT * visitors.min(GUESTS) as u64;
     doubled(made, b.pages.min(PAGES)).times(percent).times(10 + u64::from(save.rank.prestige()))
 }
 
-/// What a kind brings a minute right now, with everything that counts. With
-/// none hired yet, what one would bring.
-pub fn rate_of(save: &IglooSave, crew: Crew, visitors: usize, flurry: bool) -> Shells {
-    let made = if save.bricks.count(crew) == 0 { Shells::from(crew.rate()) } else { crew_rate(&save.bricks, crew) };
-    boosted(save, made, visitors).part(if flurry { 2 } else { 1 }, 1_000)
+// ------------------------------------------------------------- What it says ---
+
+/// Whole minutes until the village has earned `price` by itself. 0: the purse
+/// holds it. `None`: it earns nothing yet.
+pub fn wait(save: &IglooSave, price: Shells, visitors: usize) -> Option<u64> {
+    minutes_to(price.saturating_sub(save.shells), rate(save, visitors, false))
+}
+
+/// What hiring `k` more of a kind would add a minute, with every boost.
+pub fn gain_of(save: &IglooSave, crew: Crew, k: u32, visitors: usize) -> Shells {
+    let mut more = save.bricks.clone();
+    let n = &mut more.crew[crew as usize];
+    *n = n.saturating_add(k);
+    let after = boosted(save, crew_sum(&more), visitors);
+    after.saturating_sub(thousandths(save, visitors)).part(1, 1_000)
+}
+
+/// What the crew makes a minute before the village's and friends' percentages.
+pub fn crew_made(save: &IglooSave) -> Shells {
+    let b = &save.bricks;
+    doubled(crew_sum(b), b.pages.min(PAGES)).times(10 + u64::from(save.rank.prestige())).part(1, 10)
+}
+
+/// Whole minutes until the village's own work fills the day's order.
+pub fn order_left(save: &IglooSave, visitors: usize) -> Option<u64> {
+    let (_, part) = order(save);
+    let left = load(save).times(u64::from(LOADS)).part(((1.0 - part.min(1.0)) * 1_000.0) as u64, 1_000);
+    minutes_to(left, rate(save, visitors, false))
 }
 
 // ----------------------------------------------------------------- Shells ---
 
 /// What a change brought in: what the village made, and what was paid on top
-/// (the day's first, the day's order, a landmark, the first Thaw).
+/// (the day's first, the day's order, the first Thaw).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Gain {
     pub made: Shells,
@@ -719,7 +777,8 @@ impl Flurry {
     }
 
     /// A tap at `now` (ms on any steady clock). False: too fast to count.
-    pub fn tap(&mut self, now: u64) -> bool {
+    /// `lasts`: how long a flurry it fills goes on (`flurry_ms`).
+    pub fn tap(&mut self, now: u64, lasts: u64) -> bool {
         self.taps.retain(|t| now.saturating_sub(*t) < 1_000);
         if self.taps.len() >= TAPS_A_SECOND {
             return false;
@@ -728,7 +787,7 @@ impl Flurry {
         if self.left == 0 {
             (self.meter, self.quiet) = (self.meter + 1, 0);
             if self.meter >= FLURRY_TAPS {
-                self.left = FLURRY_MS;
+                self.left = lasts;
             }
         }
         true
@@ -810,7 +869,7 @@ pub enum Buys {
 /// ledger's page is in only while it can't be signed yet or once it can.
 fn on_sale(save: &IglooSave, friends: &[Friend]) -> Vec<(Aim, Shells)> {
     let mut all: Vec<(Aim, Shells)> = Crew::ALL.into_iter().filter(|c| crew_shows(save, *c)).map(|c| (Aim::Crew(c), crew_price(&save.bricks, c))).collect();
-    all.extend(Tool::ALL.into_iter().filter_map(|t| tool_price(&save.bricks, t).map(|p| (Aim::Tool(t), Shells::from(p)))));
+    all.extend(Tool::ALL.into_iter().filter_map(|t| tool_price(save, t).map(|p| (Aim::Tool(t), p))));
     all.extend(next(&save.bricks, friends).map(|(l, p)| (Aim::Landmark(l), p)));
     if save.bricks.pages < PAGES && save.bricks.has_crew() {
         all.push((Aim::Page, page_price(&save.bricks)));
@@ -833,21 +892,11 @@ pub fn buys(save: &IglooSave, friends: &[Friend]) -> Option<Buys> {
     if let Some((crew, count)) = Crew::ALL.into_iter().rev().map(|c| (c, most(save, c))).find(|(_, n)| *n > 0) {
         return enough(Aim::Crew(crew), count);
     }
-    if let Some(tool) = Tool::ALL.into_iter().find(|t| tool_price(&save.bricks, *t).is_some_and(|p| save.shells >= Shells::from(p))) {
+    if let Some(tool) = Tool::ALL.into_iter().find(|t| tool_price(save, *t).is_some_and(|p| save.shells >= p)) {
         return enough(Aim::Tool(tool), 1);
     }
     let (aim, price) = on_sale(save, friends).into_iter().filter(|(aim, price)| *aim != Aim::Page && *price > save.shells).min_by_key(|(_, price)| *price)?;
     Some(Buys::Toward { aim, percent: (save.shells.ratio(price) * 100.0) as u32 })
-}
-
-/// The nearest thing not yet to be had.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Coming {
-    pub aim: Aim,
-    pub price: Shells,
-    /// How long the village takes to get there by itself. `None`: it earns
-    /// nothing yet.
-    pub minutes: Option<u64>,
 }
 
 /// Whole minutes, rounded up, to earn `short` at `rate` a minute.
@@ -864,25 +913,6 @@ fn minutes_to(short: Shells, rate: Shells) -> Option<u64> {
     let part = f64::from(rate.ratio(short));
     // A hair off, so a whole number of minutes isn't rounded up to the next.
     Some(if part > 0.0 { (1.0 / part - 1e-4).ceil() as u64 } else { u64::MAX })
-}
-
-/// What comes next and how long it takes: the shortest wait, and with no crew
-/// the cheapest. `None`: everything on sale can be had now.
-pub fn coming(save: &IglooSave, friends: &[Friend], visitors: usize) -> Option<Coming> {
-    let rate = rate(save, visitors, false);
-    on_sale(save, friends)
-        .into_iter()
-        .filter_map(|(aim, price)| {
-            let short = price.saturating_sub(save.shells);
-            let mut minutes = minutes_to(short, rate);
-            match page_ready(save) {
-                Ready::No { ms_left, .. } if aim == Aim::Page => minutes = minutes.map(|m| m.max(ms_left.div_ceil(60_000))),
-                _ if short.is_zero() => return None,
-                _ => {}
-            }
-            Some(Coming { aim, price, minutes })
-        })
-        .min_by_key(|c| (c.minutes.unwrap_or(u64::MAX), c.price))
 }
 
 // ------------------------------------------------------------------ Away ---
@@ -968,9 +998,9 @@ pub fn price(save: &BrickSave, landmark: Landmark) -> Shells {
     (1..save.night().min(DEAREST_NIGHT)).fold(base, |p, _| p.times(1_000))
 }
 
-/// Build the next landmark, if there are shells for it. The shells only come
-/// the first time it is ever built.
-pub fn build(save: &mut IglooSave, friends: &[Friend]) -> Option<(Landmark, Gain)> {
+/// Build the next landmark, if there are shells for it. It speeds the crew up
+/// from now on (`BrickSave::boosts`).
+pub fn build(save: &mut IglooSave, friends: &[Friend]) -> Option<Landmark> {
     let (landmark, price) = next(&save.bricks, friends)?;
     if price == Shells::MAX || save.shells < price {
         return None;
@@ -980,21 +1010,16 @@ pub fn build(save: &mut IglooSave, friends: &[Friend]) -> Option<(Landmark, Gain
         return None;
     }
     let b = &mut save.bricks;
-    let first = if landmark == Landmark::Guests {
+    if landmark == Landmark::Guests {
         b.guests.push(guest?);
-        let new = b.guests.len() as u32 > b.guests_paid;
         b.guests_paid = b.guests_paid.max(b.guests.len() as u32);
-        new
     } else {
         b.built.push(landmark);
-        let new = !b.paid.contains(&landmark);
-        if new {
+        if !b.paid.contains(&landmark) {
             b.paid.push(landmark);
         }
-        new
-    };
-    let bonus = if first { economy::earn(save, landmark.shells()) } else { Shells::ZERO };
-    Some((landmark, Gain { made: Shells::ZERO, bonus }))
+    }
+    Some(landmark)
 }
 
 // -------------------------------------------------------------- Visitors ---
@@ -1081,7 +1106,7 @@ pub fn memories(save: &BrickSave) -> impl Iterator<Item = Memory> + '_ {
     })
 }
 
-/// The village melts: a frost star for each landmark, a memory, a snow globe.
+/// The village melts: a frost star for each landmark (so its boost stays), a memory, a snow globe.
 /// Crew and tools go; guest igloos, the shells and the ledger stay. `day`:
 /// Banada's day.
 pub fn thaw(save: &mut IglooSave, memory: Memory, day: u32) -> Option<Gain> {
@@ -1097,6 +1122,7 @@ pub fn thaw(save: &mut IglooSave, memory: Memory, day: u32) -> Option<Gain> {
     let over = b.globes.len().saturating_sub(GLOBES);
     b.globes.drain(..over);
     b.stars = b.stars.saturating_add(landmarks);
+    b.guest_star = Some(!b.guests.is_empty());
     b.night = b.night().saturating_add(1);
     match memory {
         Memory::EarlyRisers => b.early_risers = b.early_risers.saturating_add(1),
