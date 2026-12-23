@@ -396,6 +396,8 @@ updates run for real: in the server folder, `start-seconds` slows a start, and a
 
 **`do` commands** (the features' own code paths, scratch data only):
 - `pages`, `page <id>`, `state`.
+- `solo <hand|lost|pushed|bust|blackjack|split|both|four|insurance|even|surrendered>`: that hand on Igloo 21's solo table.
+- `unit <n>`: a chip at Igloo 21 is worth `n` shells, whatever the village, so that large bets can be seen.
 - `buddy <species> <stage> [hat]`, `shells <n>`, `treats <n>`, `skip-days <n>`, `sharing` (ask the choices again), `as-new` (the buddy opens its games and shop as it grows, like a new one).
 - `finish <0-8>`: that finish on everything owned (0: none bought).
 - `month <yyyy-mm>`: the month the Snow Market takes it to be (what has arrived, what rests).

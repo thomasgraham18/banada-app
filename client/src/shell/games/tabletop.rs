@@ -13,7 +13,7 @@
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
-use eframe::egui::{epaint::TextShape, text::LayoutJob, Align, FontId, Galley, Shape, StrokeKind, UiBuilder};
+use eframe::egui::{epaint::TextShape, text::LayoutJob, Align, FontId, Galley, Shape, StrokeKind};
 use igloo_art::Walrus;
 
 use super::*;
@@ -481,6 +481,13 @@ fn right_side(end: f32, drawn: f32, least: f32, button: f32, gap: f32, wants: f3
     (left, (end - left - button - gap).max(0.0))
 }
 
+/// As wide as the treats are written (`amount`'s measures).
+fn treats_width(painter: &Painter, stage: &Stage, save: &IglooSave) -> f32 {
+    let tall = stage.pick(20.0, 16.0);
+    let one = |t: Treat| tall + 6.0 + painter.layout_job(kit::spaced_job(&t.count(save).to_string(), mono(tall * 0.62), kit::pal::text(), 0.06)).size().x + 10.0;
+    Treat::ALL.map(one).iter().sum::<f32>() - 10.0
+}
+
 /// Every digit of the purse, against `right`, in `room` points: the number's
 /// name under it, then `note` and the treats.
 fn purse_at(ui: &mut egui::Ui, stage: &Stage, shells: &kit::roll::Rolled, right: f32, top: f32, room: f32, row: &TopRow) {
@@ -510,8 +517,7 @@ fn purse_at(ui: &mut egui::Ui, stage: &Stage, shells: &kit::roll::Rolled, right:
     let name = shells.name.as_deref();
     let treats = Treat::ALL.map(|t| (t, t.count(row.save)));
     let tall = stage.pick(20.0, 16.0);
-    // As wide as what is in them (`amount`'s measures).
-    let wide: f32 = treats.iter().map(|(_, n)| tall + 6.0 + painter.layout_job(kit::spaced_job(&n.to_string(), mono(tall * 0.62), kit::pal::text(), 0.06)).size().x + 10.0).sum::<f32>() - 10.0;
+    let wide = treats_width(&painter, stage, row.save);
     // Big: the name has its own line. Small: it shares the treats'.
     if let (false, Some(name)) = (stage.small, name) {
         y = words(&painter, pos2(right, y), Align2::RIGHT_TOP, room, name, &under, kit::pal::muted()).bottom();
@@ -528,7 +534,7 @@ fn purse_at(ui: &mut egui::Ui, stage: &Stage, shells: &kit::roll::Rolled, right:
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &what));
     let beside = (room - wide - 12.0).max(0.0);
     match (stage.small, name, row.note) {
-        (true, Some(name), _) if beside > 40.0 => {
+        (true, Some(name), _) if painter.layout_job(job(name, &under, under.font.size, kit::pal::muted())).size().x <= beside => {
             words(&painter, pos2(line.left() - 10.0, line.center().y), Align2::RIGHT_CENTER, beside, name, &under, kit::pal::muted());
         }
         (true, Some(name), _) => {
@@ -549,9 +555,52 @@ fn purse_at(ui: &mut egui::Ui, stage: &Stage, shells: &kit::roll::Rolled, right:
     }
 }
 
-/// How wide `segmented` will be (its own measures).
-fn switch_width(ui: &egui::Ui, names: &[&str]) -> f32 {
-    names.iter().map(|n| ui.painter().layout_job(kit::spaced_job(&n.to_uppercase(), kit::mono_bold(12.0), kit::pal::text(), 0.08)).size().x + 24.0).sum()
+/// The switch's words: they grow with the stage, unlike `kit::segmented`'s.
+fn switch_type(stage: &Stage) -> Type {
+    let mut style = Type::label(stage, stage.pick(14.0, 11.0));
+    style.spacing = 0.1;
+    style
+}
+
+/// How wide each name is in the switch.
+fn switch_widths(painter: &Painter, stage: &Stage, faces: &[&str]) -> Vec<f32> {
+    let style = switch_type(stage);
+    faces.iter().map(|n| painter.layout_job(job(n, &style, style.font.size, kit::pal::text())).size().x + style.font.size * 1.7).collect()
+}
+
+/// The modes side by side in one outline, the chosen one filled. `names` are
+/// their accessible names. Returns a newly picked one.
+fn switch(ui: &mut egui::Ui, stage: &Stage, at: Pos2, faces: &[&str], names: &[&str], chosen: usize) -> Option<usize> {
+    let painter = ui.painter().clone();
+    let style = switch_type(stage);
+    let widths = switch_widths(&painter, stage, faces);
+    let tall = style.font.size * 2.3;
+    let all = Rect::from_min_size(pos2(at.x, at.y - tall / 2.0), vec2(widths.iter().sum(), tall));
+    let round = tall * 0.36;
+    painter.rect_stroke(all, round, Stroke::new(1.5, kit::look().line), StrokeKind::Outside);
+    let mut picked = None;
+    let mut x = all.left();
+    for (i, ((face, name), wide)) in faces.iter().zip(names).zip(widths).enumerate() {
+        let rect = Rect::from_min_size(pos2(x, all.top()), vec2(wide, tall));
+        x += wide;
+        let response = ui.interact(rect, ui.scope_id().with(("switch", i)), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i == chosen, *name));
+        let on = i == chosen;
+        if on {
+            painter.rect_filled(rect, round, kit::accent());
+            kit::paint::neon_rect(&painter, rect, 1.0, kit::accent(), 0.6);
+        } else if response.hovered() {
+            painter.rect_filled(rect, round, kit::accent().gamma_multiply(0.1));
+        }
+        let color = if on { kit::pal::on_fill() } else if response.hovered() { kit::pal::text() } else { kit::pal::muted() };
+        let galley = line_galley(&painter, wide, face, &style, color);
+        let extra = style.font.size * style.spacing;
+        put(&painter, rect.center() - (galley.size() - vec2(extra, 0.0)) / 2.0, galley, &style, color);
+        if response.on_hover_cursor(CursorIcon::PointingHand).clicked() && !on {
+            picked = Some(i);
+        }
+    }
+    picked
 }
 
 /// "All games", the title, the switch, the right-hand button and the purse.
@@ -577,7 +626,7 @@ pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, 
 
     let names: Vec<&str> = row.modes.iter().map(|(long, _)| *long).collect();
     let faces: Vec<&str> = row.modes.iter().map(|(long, short)| stage.pick(*long, *short)).collect();
-    let switch = if names.len() > 1 { switch_width(ui, &faces) } else { 0.0 };
+    let switch_wide = if names.len() > 1 { switch_widths(&painter, stage, &faces).iter().sum() } else { 0.0 };
     let button = row.right.map_or(0.0, |name| {
         let style = Type::name(stage, stage.pick(15.0, 12.0));
         (painter.layout_job(job(name, &style, style.font.size, kit::pal::text())).size().x + 20.0).max(stage.len(stage.pick(120.0, 70.0)))
@@ -586,7 +635,7 @@ pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, 
 
     // The title is written smaller before anything is crowded out.
     let title_size = stage.len(stage.pick(50.0, 29.0)).max(20.0);
-    let title_room = end - back.right() - 3.0 * gap - switch - button - 180.0;
+    let title_room = end - back.right() - 3.0 * gap - switch_wide - button - 180.0;
     let (title_size, _) = fit(title_size, 18.0, title_room, |size| painter.layout_no_wrap(row.title.to_owned(), kit::script(size), kit::pal::warm_white()).size().x);
     let galley = painter.layout_no_wrap(row.title.to_owned(), kit::script(title_size), kit::pal::warm_white());
     let at = pos2(back.right() + gap, middle - galley.size().y / 2.0);
@@ -596,24 +645,21 @@ pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, 
     painter.galley(at, galley, kit::pal::warm_white());
 
     let mut x = title_end + gap;
-    if switch > 0.0 {
-        let place = Rect::from_min_size(pos2(x, middle - 15.0), vec2(switch, 30.0));
-        let mut child = ui.new_child(UiBuilder::new().id_salt("switch").max_rect(place).layout(egui::Layout::left_to_right(egui::Align::Min)));
-        let accent = kit::accent();
-        let picked = match (&faces[..], &names[..]) {
-            (&[a, b], &[c, d]) => kit::segmented_as(&mut child, [a, b], [c, d], row.chosen, [accent; 2], true),
-            (&[a, b, e], &[c, d, f]) => kit::segmented_as(&mut child, [a, b, e], [c, d, f], row.chosen, [accent; 3], true),
-            _ => None,
-        };
-        if let Some(i) = picked {
+    if switch_wide > 0.0 {
+        if let Some(i) = switch(ui, stage, pos2(x, middle), &faces, &names, row.chosen) {
             pressed = Some(Top::Mode(i));
         }
-        x = place.right() + gap;
+        x += switch_wide + gap;
     }
 
     // The purse as it would be written with all the room there is.
     let size = stage.pick(stage.label(38.0).clamp(18.0, 40.0), stage.label(20.0).clamp(16.0, 24.0));
-    let wants = shells.lay(&painter, f32::INFINITY, &mono(size), size, 0.0).size.x + size + 6.0;
+    let mut wants = shells.lay(&painter, f32::INFINITY, &mono(size), size, 0.0).size.x + size + 6.0;
+    // Small: the number's name shares a line with the treats.
+    if let (true, Some(name)) = (stage.small, &shells.name) {
+        let style = Type::label(stage, 13.0);
+        wants = wants.max(painter.layout_job(job(name, &style, style.font.size, kit::pal::muted())).size().x + 12.0 + treats_width(&painter, stage, row.save));
+    }
     let drawn = if stage.small { stage.at(456.0, 0.0).x } else { stage.at(stage.w - 420.0, 0.0).x };
     let (left, room) = right_side(end, drawn, x, button, button_gap, wants);
     if let Some(name) = row.right {
@@ -645,7 +691,7 @@ impl Ledge {
     pub fn across(stage: &Stage) -> Ledge {
         let (cx, half) = (stage.cx(), stage.span() / 2.0);
         let (y, height) = stage.pick((250.0, 170.0), (142.0, 92.0));
-        let bubble = stage.pick((pos2(cx + 190.0, 120.0), 300.0), (pos2(cx + 120.0, 72.0), 190.0));
+        let bubble = stage.pick((pos2(cx + 190.0, 120.0), 300.0), (pos2(cx + 120.0, 64.0), 214.0));
         Ledge { foot: pos2(cx, y), height, line: (cx - half, cx + half), bubble }
     }
 
