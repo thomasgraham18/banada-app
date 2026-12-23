@@ -368,8 +368,8 @@ impl View<'_> {
             let along = world.tick as f32 / self.night.len() as f32;
             kit::paint::neon_line(painter, vec![from, from.lerp(to, along)], 3.0, kit::accent());
         }
-        if mine.best > 0 && !mine.cleared && !ride.practice {
-            let x = egui::lerp(from.x..=to.x, mine.best as f32 / 100.0);
+        if ride.had_best > 0 && !mine.cleared && !ride.practice {
+            let x = egui::lerp(from.x..=to.x, ride.had_best as f32 / 100.0);
             painter.line_segment([pos2(x, from.y - 5.0), pos2(x, from.y + 5.0)], Stroke::new(2.0, kit::pal::amber()));
         }
         let what = if ride.practice { "practice, nothing counts".to_owned() } else { format!("try {}", mine.attempts) };
@@ -424,7 +424,7 @@ impl View<'_> {
             Phase::Paused => self.say("Paused", "Space goes on after a short breath", kit::pal::warm_white()),
             Phase::Crashed(t) if t >= OUCH && !ride.practice => {
                 let percent = ride.world.percent(self.night);
-                let best = if percent > 0 && percent >= mine.best { "a new best".to_owned() } else { format!("best {} %", mine.best) };
+                let best = if percent > 0 && percent >= ride.had_best { "a new best".to_owned() } else { format!("best {} %", mine.best) };
                 self.say(&format!("{percent} %"), &format!("{best} · Space to go again"), kit::pal::warm_white());
             }
             Phase::Home(haul) => {

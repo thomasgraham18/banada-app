@@ -515,7 +515,7 @@ impl App {
             self.disk_space.left();
         }
         if self.page == Page::SnowRun {
-            self.snow_run.left();
+            self.snow_run.left(&mut self.settings);
         }
         // Arriving at Settings for something: open the tab it is on.
         if page == Page::Settings {
@@ -535,6 +535,19 @@ impl App {
         self.open_group_of(page);
         let id = self.page_id(page).to_owned();
         self.settings.update(|s| s.last_page = id);
+    }
+
+    /// Snow Run's fish go to the Pantry as they are caught; a slide that ended
+    /// counts for the buddy and the year.
+    fn count_slide(&mut self) {
+        let caught = self.snow_run.take_fish();
+        if caught > 0 {
+            self.snow_run.brought(self.games.igloo.update(|i| fished(i, caught)));
+        }
+        if let Some((metres, fish)) = self.snow_run.just_slid() {
+            self.buddy.slid(metres, &mut self.settings, &mut self.notes);
+            self.settings.note(Event::Slide { metres, fish });
+        }
     }
 
     /// The site's doorbell (`services::doorbell`): listen from the start, also
@@ -751,11 +764,7 @@ impl App {
         if !self.help.help.active() {
             self.help_counted = false;
         }
-        if let Some((metres, fish)) = self.snow_run.just_slid() {
-            self.buddy.slid(metres, &mut self.settings, &mut self.notes);
-            self.settings.note(Event::Slide { metres, fish });
-            self.snow_run.brought(self.games.igloo.update(|i| fished(i, fish)));
-        }
+        self.count_slide();
         // The bot has the song: this PC's player stops, so it isn't heard twice.
         if let Some(song) = self.voice.poll(ctx) {
             if self.media.track().is_some_and(|t| t.playing && t.title == song.title) {
@@ -1527,6 +1536,9 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         // Nobody stays connected to a PC where Banada isn't open.
         self.help.help.shut_down();
+        // A slide on its way counts as far as it got.
+        self.snow_run.left(&mut self.settings);
+        self.count_slide();
         self.games.igloo.hand_over_shells();
         self.record_year();
     }

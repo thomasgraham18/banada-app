@@ -7,6 +7,10 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Fixed
+- **Polar Pulse and Snow Run keep how far you got** if you close Banada, it updates or it crashes in the
+  middle of a run. In Snow Run, leaving the page now counts the slide too.
+
 ## [0.52.0] - 2026-12-22
 
 ### Added
