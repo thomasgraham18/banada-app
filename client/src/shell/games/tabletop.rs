@@ -27,11 +27,11 @@ const BIG_LEAST: f32 = 0.7;
 /// How large each stage is drawn in a 1080 high window (`fit::comfort`): a
 /// calm group in the middle, with room left round it. Filling the page was
 /// overwhelming (the owner, 0.60.0).
-const BIG_AT: f32 = 0.85;
+const BIG_AT: f32 = 0.88;
 const SMALL_AT: f32 = 1.0;
 /// A table is a picture more than a page of words: it grows a little faster
 /// than `comfort`, and so takes about the same share of every screen.
-const GROWS: f32 = 1.5;
+const GROWS: f32 = 1.9;
 /// The most of a page a big stage takes, unless it would be under `BIG_AT`.
 const BIG_SHARE: f32 = 0.9;
 /// The small stage, in units.
@@ -141,14 +141,19 @@ impl Stage {
         self.mid_area(dx - w / 2.0, y, w, h)
     }
 
+    /// What an ultrawide page adds to the table's width: a little more air.
+    fn air(&self) -> f32 {
+        ((self.w - 2000.0) * 0.32).clamp(0.0, 220.0)
+    }
+
     /// How wide the lines across the table are, in units; they are centred.
     pub fn span(&self) -> f32 {
-        if self.small { 668.0 } else { (self.w - 80.0).min(1240.0) }
+        if self.small { 668.0 } else { (self.w - 80.0).min(1240.0 + self.air()) }
     }
 
     /// How far from the middle a big stage's side columns stand, in units.
     pub fn side(&self) -> f32 {
-        (self.cx() - 170.0).min(490.0)
+        (self.cx() - 170.0).min(490.0 + self.air() / 2.0)
     }
 
     /// The size in points of a sentence written `units` high.
@@ -406,14 +411,15 @@ fn to_the_edges(ui: &egui::Ui, stage: &Stage, y: f32, width: f32, color: Color32
     let page = ui.max_rect();
     let y = stage.at(0.0, y).y;
     let half = stage.len(stage.span() / 2.0);
-    const PARTS: usize = 24;
     for (from, to) in [(stage.mid(0.0, 0.0).x - half, page.left()), (stage.mid(0.0, 0.0).x + half, page.right())] {
         if (to - from).abs() < 2.0 || (to < from) != (from < stage.mid(0.0, 0.0).x) {
             continue;
         }
-        for i in 0..PARTS {
-            let x = |i: usize| egui::lerp(from..=to, i as f32 / PARTS as f32);
-            let dim = 0.55 * (1.0 - i as f32 / PARTS as f32);
+        // Steps of whole points: shorter ones land on each other.
+        let parts = (((to - from).abs() / 12.0) as usize).clamp(1, 60);
+        for i in 0..parts {
+            let x = |i: usize| egui::lerp(from..=to, i as f32 / parts as f32).round();
+            let dim = 0.55 * (1.0 - i as f32 / parts as f32);
             ui.painter().line_segment([pos2(x(i), y), pos2(x(i + 1), y)], Stroke::new(width, color.gamma_multiply(dim)));
         }
     }
@@ -1017,13 +1023,13 @@ mod tests {
             Stage::sized(grown, page.size(), page, (0.0, 0.0)).frame.height() / page.height()
         };
         for high in [1080.0, 1200.0, 1440.0, 1600.0] {
-            assert!((0.68..0.80).contains(&share(high)), "{high}: {}", share(high));
+            assert!((0.70..0.84).contains(&share(high)), "{high}: {}", share(high));
         }
         // Zoomed to 125 %: less room in points, the same size in them, so larger.
         let usual = vec2(1660.0, 1044.0);
         let zoomed = Rect::from_min_size(Pos2::ZERO, vec2(1276.0, 828.0));
         let s = Stage::sized(1.0, usual, zoomed, (0.0, 0.0));
-        assert!(!s.small && s.u * 1.25 > 1.1 * BIG_AT, "{}", s.u);
+        assert!(!s.small && s.u * 1.25 > 1.08 * BIG_AT, "{}", s.u);
     }
 
     #[test]
