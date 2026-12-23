@@ -13,6 +13,9 @@ Semantic Versioning.
   Banada is running. It stays on your PC, and a box on the page switches it off.
 
 ### Changed
+- **A new game room:** every game stands on a shelf with what it is under its name. Pick one and it lands on
+  Mr. Walrus's table with you at it, with your bet as chips under it. Open tables, Game night, the boards and
+  Thaw & Order are beside it. Igloo 21, Hold'em, Polar Pulse and Snow Run open with one click.
 - **A new player card:** a friend's card, and your own, is your buddy in its own neon frame with its level, a few
   numbers and the send buttons at the foot. FLIP turns it over to the rest.
 - The buddy's places are one slim bar with your treats and every digit of your shells beside it. In a small window

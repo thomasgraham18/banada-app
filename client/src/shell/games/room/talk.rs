@@ -28,6 +28,10 @@ pub struct Ruling {
     pub copy: String,
     /// Who it is about: a lineup key, empty for the player.
     pub about: String,
+    /// Who did it to them, the same way; `None`: nobody did.
+    pub by: Option<String>,
+    /// The game's id on the wire.
+    pub id_of_game: String,
     /// Seconds since 1970.
     pub at: u64,
 }
@@ -66,7 +70,8 @@ pub fn rulings(moments: &[Line], friends: &[Friend], me: &str, name: &str) -> Ve
             let named = lines::fill(ruling, line.id, about.or(Some(name)), by.map(|by| by.or(Some(name))), line.n)?;
             let copy = format!("Thaw & Order, {game}: {named}");
             let about = if line.about == me { String::new() } else { line.about.clone() };
-            Some(Ruling { id: line.id, game, words, copy, about, at: line.at })
+            let by = line.by.as_ref().map(|key| if key == me { String::new() } else { key.clone() });
+            Some(Ruling { id: line.id, game, words, copy, about, by, id_of_game: line.game.clone(), at: line.at })
         })
         .collect()
 }

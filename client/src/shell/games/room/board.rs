@@ -126,21 +126,25 @@ impl Side {
         self.got.clear();
     }
 
-    /// Over the tables: the two ways in. Or one of the pages, and true.
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, desk: &Desk, friends: &[Friend]) -> bool {
-        if self.open == Open::Tables {
-            ui.horizontal(|ui| {
-                if kit::secondary_button(ui, "Boards", true) {
-                    self.got.clear();
-                    self.open = Open::Boards;
-                }
-                if kit::secondary_button(ui, "Thaw & Order", true) {
-                    self.open = Open::Rulings;
-                }
-            });
-            ui.add_space(space::M);
-            return false;
-        }
+    pub(super) fn open_boards(&mut self) {
+        self.got.clear();
+        self.open = Open::Boards;
+    }
+
+    /// Is one of these pages what the room shows?
+    pub(super) fn open(&self) -> bool {
+        self.open != Open::Tables
+    }
+
+    /// The month's board of all games for the room's card. `None`: still
+    /// asking; `Some(None)`: no answer.
+    pub(super) fn month(&mut self, ctx: &egui::Context, desk: &Desk, friends: &[Friend]) -> Option<Option<&TalkAnswer>> {
+        self.hear(ctx, desk, friends, "");
+        self.got.get("").map(Option::as_ref)
+    }
+
+    /// The open page.
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, desk: &Desk, friends: &[Friend]) {
         if kit::secondary_button(ui, "All tables", true) {
             self.close();
         }
@@ -153,7 +157,6 @@ impl Side {
             Open::Boards => self.boards(ui, desk, friends),
             Open::Tables => {}
         }
-        true
     }
 
     fn boards(&mut self, ui: &mut egui::Ui, desk: &Desk, friends: &[Friend]) {
@@ -191,7 +194,7 @@ impl Side {
             village_board(ui, board, desk, friends);
             return;
         }
-        self.hear(ui.ctx(), desk, friends);
+        self.hear(ui.ctx(), desk, friends, self.pick);
         let muted = |ui: &mut egui::Ui, words: &str| {
             ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::muted()));
         };
@@ -255,10 +258,11 @@ impl Side {
         });
     }
 
-    fn hear(&mut self, ctx: &egui::Context, desk: &Desk, friends: &[Friend]) {
+    /// Ask for `pick`'s board, once, and take what has come.
+    fn hear(&mut self, ctx: &egui::Context, desk: &Desk, friends: &[Friend], pick: &'static str) {
         #[cfg(feature = "ui-testing")]
         if self.fake {
-            self.got.insert(self.pick, Some(made_up(self.pick, &buddy::key(desk.settings.get()), friends)));
+            self.got.insert(pick, Some(made_up(pick, &buddy::key(desk.settings.get()), friends)));
             return;
         }
         let _ = (desk, friends);
@@ -275,10 +279,10 @@ impl Side {
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
         }
-        if self.asking.is_none() && !self.got.contains_key(self.pick) {
-            let game = (!self.pick.is_empty()).then(|| self.pick.to_owned());
+        if self.asking.is_none() && !self.got.contains_key(pick) {
+            let game = (!pick.is_empty()).then(|| pick.to_owned());
             let wake = ctx.clone();
-            self.asking = Some((self.pick, fetch_board(game, move || wake.request_repaint())));
+            self.asking = Some((pick, fetch_board(game, move || wake.request_repaint())));
         }
     }
 }

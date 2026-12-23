@@ -117,6 +117,17 @@ fn why_not(save: &IglooSave, stake: u32) -> Option<String> {
     })
 }
 
+/// One way to play a new table: for fun, or a buy-in.
+pub(super) struct Chip {
+    pub(super) stake: u32,
+    /// What is written on it.
+    pub(super) short: String,
+    /// Its accessible name, and what it says under the pointer.
+    pub(super) name: String,
+    /// Why it can't be paid.
+    pub(super) why: Option<String>,
+}
+
 pub(super) fn note(ui: &mut egui::Ui, words: &str) {
     ui.label(RichText::new(words).font(text(13.0)).color(kit::pal::muted()));
 }
@@ -243,44 +254,34 @@ impl GameRoom {
         }
     }
 
-    /// "For fun / 25 / 50 / 100" for a game that may be played for a pot.
-    /// Returns the one picked, 0 for fun.
-    pub(super) fn buy_ins(&mut self, ui: &mut egui::Ui, save: &IglooSave, kind: &GameKind) -> u32 {
+    /// What a new table of `kind` can be played for: its chips, and the
+    /// stake picked (0: for fun). Empty for a game never played for a pot.
+    pub(super) fn buy_ins(&self, save: &IglooSave, kind: &GameKind) -> (Vec<Chip>, u32) {
         if kind.pot == Pot::Never {
-            return 0;
+            return (Vec::new(), 0);
         }
-        let choices: Vec<u32> = (kind.pot == Pot::May).then_some(0).into_iter().chain(BUY_INS).collect();
-        let picked = self.pots.picked.get(&(kind.game as u64)).copied().unwrap_or(choices[0]);
-        let labels: Vec<String> = choices
-            .iter()
-            .map(|&n| match money::terms(save, n) {
-                _ if n == 0 => "For fun".to_owned(),
-                (_, true) => stake_time(n).1.to_owned(),
-                (unit, false) => format!("{}, {}", money::price(save, n).max(unit).short(), stake_time(n).1),
+        let chips: Vec<Chip> = (kind.pot == Pot::May)
+            .then_some(0)
+            .into_iter()
+            .chain(BUY_INS)
+            .map(|stake| {
+                let (short, name) = match money::terms(save, stake) {
+                    _ if stake == 0 => ("FOR\nFUN".to_owned(), "For fun".to_owned()),
+                    (_, true) => ("\u{2013}".to_owned(), stake_time(stake).1.to_owned()),
+                    (unit, false) => {
+                        let price = money::price(save, stake).max(unit).short();
+                        (price.clone(), format!("{price}, {}", stake_time(stake).1))
+                    }
+                };
+                Chip { stake, short, name, why: self.off(save, stake) }
             })
             .collect();
-        let why: Vec<Option<String>> = choices.iter().map(|&n| self.off(save, n)).collect();
-        let items: Vec<kit::MenuItem> = labels
-            .iter()
-            .zip(&why)
-            .map(|(label, why)| kit::MenuItem { label, color: kit::accent(), enabled: why.is_none(), hint: why.clone() })
-            .collect();
-        let chosen = choices.iter().position(|&n| n == picked).unwrap_or(0);
-        let clicked = ui.push_id(("buy-ins", kind.game as u64), |ui| kit::menu(ui, &items, chosen, 0)).inner;
-        if let Some(i) = clicked {
-            self.pots.picked.insert(kind.game as u64, choices[i]);
-            ui.ctx().request_repaint();
-        }
-        if let Some(why) = why.iter().flatten().next() {
-            note(ui, why);
-        }
-        let now = clicked.map_or(picked, |i| choices[i]);
-        // What is bet and what can be won, before a table is opened.
-        if now != 0 {
-            let (unit, free) = money::terms(save, now);
-            note(ui, &money::win_words(save, now, unit, free, 2, false));
-        }
-        now
+        let first = chips[0].stake;
+        (chips, self.pots.picked.get(&(kind.game as u64)).copied().unwrap_or(first))
+    }
+
+    pub(super) fn pick_stake(&mut self, kind: &GameKind, stake: u32) {
+        self.pots.picked.insert(kind.game as u64, stake);
     }
 
     /// The top row of a pot table: leaving a game that began costs the

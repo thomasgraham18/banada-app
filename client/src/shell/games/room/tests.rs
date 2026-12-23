@@ -199,9 +199,10 @@ fn each_game_offers_what_it_may_be_played_for() {
     for (game, fun, stakes) in [("Snowballs", true, true), ("Icicles", false, true), ("Doodles", false, false)] {
         rig.pick(game);
         let has = |game, label| rig.under(game, label).is_some();
-        assert_eq!((has(game, "for fun"), has(game, "you bet 25 shells, a coffee.")), (fun && stakes, !fun && stakes), "{game}: {:?}", rig.said);
+        // For fun is picked at first and writes no bet; a buy-in does.
+        assert_eq!((has(game, "for\nfun"), has(game, "shells, a coffee. winner takes the pot")), (fun && stakes, !fun && stakes), "{game}: {:?}", rig.said);
         assert_eq!(has(game, "against buddies"), game != "Icicles", "{game}: {:?}", rig.said);
-        assert!(["25, a coffee", "50, an evening", "100, a day's work"].iter().all(|b| has(game, b) == stakes), "{game}: {:?}", rig.said);
+        assert!(["25", "50", "100"].iter().all(|b| has(game, b) == stakes), "{game}: {:?}", rig.said);
     }
 }
 
@@ -218,7 +219,8 @@ fn a_buy_in_is_on_disk_before_it_is_asked_for_and_a_fun_table_has_none() {
     }
     // The pick stays, and the button says what it costs.
     rig.pick("Snowballs");
-    rig.press("50, an evening", rig.under("Snowballs", "50, an evening").unwrap());
+    rig.press("50", rig.under("Snowballs", "50").unwrap());
+    assert_eq!(rig.says("bet 50, friends can sit down"), 1, "{:?}", rig.said);
     rig.press("open a table", rig.under("Snowballs", "open a table").unwrap());
     let asked = rig.asked();
     let [Ask::Open { game: NightGame::Dice, pot: Some(buy), .. }] = &asked[..] else { panic!("{asked:?}") };
@@ -266,7 +268,7 @@ fn what_cannot_be_paid_is_off_and_says_why() {
         rig.settle();
         rig.pick("Snowballs");
         assert!(rig.says(why) > 0, "{why}: {:?}", rig.said);
-        rig.press("50, an evening", 0);
+        rig.press("50", 0);
         rig.press("open a table", 0);
         assert!(rig.asked().iter().all(|a| buy_of(a).is_none()));
         assert_eq!(rig.money(), (shells, shells));
