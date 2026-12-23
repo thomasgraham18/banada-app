@@ -1,6 +1,7 @@
-//! The Hold'em table, for both kinds of game: the others stand along the top
-//! ledge in the order they play, Mr. Walrus deals at the left, the pot and the
-//! shared cards lie in the middle and the player has the bottom. It draws from
+//! The Hold'em table, for both kinds of game: the others stand along a thin
+//! line at the top in the order they play, Mr. Walrus deals at the left, the
+//! pot and the shared cards lie in the middle and the player has the bottom. At
+//! the end of a hand the result stands where the pot was. It draws from
 //! a `TableView`, the player's `Mine` and what is known of each seat, nothing
 //! else. The moves are `controls`', the sentences `words`'.
 
@@ -56,20 +57,16 @@ pub struct Scene<'a> {
     pub aurora: bool,
     pub moves: bool,
     pub time: f64,
-    /// The line across the table: what it says, how much of it is lit and in
-    /// what colour. At the end of a hand the result is said there instead.
-    pub bar: (String, f32, Color32),
+    /// The turn's clock at the friends' table: how much of it is left (0 to
+    /// 1), its seconds, and whether it is the player's own.
+    pub clock: Option<(f32, u64, bool)>,
     /// Something wrong with the server: said where the blinds are.
     pub trouble: Option<(&'a str, &'static str)>,
-    /// The player's own bubble goes under the Walrus's line, not over the
-    /// buddy (where the reactions don't stand).
-    pub aside: bool,
 }
 
 /// What was pressed on the table itself.
 #[derive(Default)]
 pub struct Pressed {
-    pub hands: bool,
     pub trouble: bool,
 }
 
@@ -138,7 +135,8 @@ impl Felt {
         usize::from(self.holes > at) + usize::from(self.holes > order.len() + at)
     }
 
-    pub fn draw(&self, ui: &mut egui::Ui, stage: &tt::Stage, scene: &Scene) -> Pressed {
+    /// `list`: the list of hands is open. It stays as it is left.
+    pub fn draw(&self, ui: &mut egui::Ui, stage: &tt::Stage, scene: &Scene, list: &mut bool) -> Pressed {
         let view = scene.view;
         let busy = self.holes < 2 * order(view).len() || self.board < view.board.len();
         let me = scene.mine.map(|m| m.seat);
@@ -146,72 +144,98 @@ impl Felt {
         let end = if busy { None } else { words::ending(view, me, &name) };
         let mut pressed = Pressed::default();
 
-        self.ledge(ui, stage, scene, busy, end.is_some());
+        self.walrus(ui, stage, scene, busy, end.is_some(), &mut pressed);
         self.middle(ui, stage, scene, end.as_ref());
+
+        // The others, on a thin line.
         let others = words::seat_order(me, std::array::from_fn(|i| scene.seats[i].is_some()));
         let left = stage.cx() - stage.span() / 2.0;
-        let each = stage.span() / others.len().max(1) as f32;
+        let each = stage.span() / 5.0;
+        let from = stage.cx() - each * others.len().min(5) as f32 / 2.0;
+        // Watching, six sit along the top.
+        let (from, each) = if others.len() > 5 { (left, stage.span() / 6.0) } else { (from, each) };
+        let mut open = [false; SEATS];
         for (i, &seat) in others.iter().enumerate() {
             let Some(info) = scene.seats[seat].as_ref() else { continue };
-            let wide = each.min(stage.pick(360.0, 150.0));
-            let x = left + each * i as f32 + (each - wide) / 2.0;
-            self.seat(ui, stage, scene, seat, info, (x, wide), end.as_ref());
+            open[seat] = self.seat(ui, stage, scene, seat, info, (from + each * i as f32, each), end.as_ref());
         }
-        let violet = kit::pal::violet();
-        let line = stage.pick(240.0, 140.0);
-        kit::paint::neon_line(ui.painter(), vec![stage.at(left, line), stage.at(left + stage.span(), line)], stage.len(3.0).max(2.0), violet);
+        let line = stage.pick(212.0, 136.0);
+        tt::hairline(ui, stage, (left, left + stage.span()), line, kit::pal::violet().gamma_multiply(0.45));
         if let Some(mine) = scene.mine {
             self.own(ui, stage, scene, mine, end.as_ref());
+            self.best_hands(ui, stage, mine, list);
         }
-        self.beside(ui, stage, scene, &mut pressed);
-        let (label, part, color) = match &end {
-            Some(e) => (e.plate.clone(), 1.0, if e.mine { kit::pal::mint() } else { kit::pal::warm_white() }),
-            None => scene.bar.clone(),
-        };
-        tt::turn_bar(ui, stage, stage.pick(716.0, 402.0), &label, part, color);
-        self.bubbles(ui, stage, scene, &others, each);
+        if let Some((part, secs, own)) = scene.clock {
+            clock(ui, stage, part, secs, own);
+        }
+        self.bubbles(ui, stage, scene, &others, (from, each), &open);
         pressed
     }
 
-    /// The Walrus at the left, on his own line, with what he says.
-    fn ledge(&self, ui: &egui::Ui, stage: &tt::Stage, scene: &Scene, busy: bool, ended: bool) {
-        let won = scene.mine.is_some_and(|m| !busy && scene.view.end.as_ref().is_some_and(|e| e.won.get(m.seat).is_some_and(|&n| n > 0)));
+    /// The Walrus at the left, on his own line, with what he says; under him
+    /// the hand's number and the blinds.
+    fn walrus(&self, ui: &mut egui::Ui, stage: &tt::Stage, scene: &Scene, busy: bool, ended: bool, pressed: &mut Pressed) {
+        let view = scene.view;
+        let won = scene.mine.is_some_and(|m| !busy && view.end.as_ref().is_some_and(|e| e.won.get(m.seat).is_some_and(|&n| n > 0)));
         let face = match () {
             _ if won => Walrus::Pleased,
             _ if busy => Walrus::Dealing,
             _ if ended => Walrus::Winking,
             _ => Walrus::Calm,
         };
-        let ledge = if stage.small {
-            tt::Ledge { height: 88.0, ..tt::Ledge::beside(stage) }
-        } else {
-            // Clear of the shared cards, with the reactions under him.
-            let x0 = stage.cx() - stage.span() / 2.0;
-            tt::Ledge { foot: pos2(x0 + 132.0, 592.0), height: 176.0, line: (x0, x0 + 264.0), bubble: (pos2(x0, 308.0), 264.0) }
-        };
-        tt::ledge(ui, stage, &ledge, face, Some(scene.walrus), scene.moves);
+        let x0 = stage.cx() - stage.span() / 2.0;
+        let ledge = tt::Ledge::beside(stage);
+        tt::ledge(ui, stage, &ledge, face, None, scene.moves);
+        // His bubble grows upwards, so that a long line never covers him.
+        let foot = stage.at(x0, stage.pick(342.0, 218.0));
+        // Never up over what the seats did: a very long one hangs lower.
+        let top = stage.at(x0, stage.pick(244.0, 160.0)).y;
+        bubble(ui, stage, foot, Align2::LEFT_BOTTOM, top, stage.pick(200.0, 170.0), scene.walrus, stage.pick(16.0, 14.0), kit::look().line);
+
+        let at = stage.at(x0, stage.pick(484.0, 332.0));
+        let small = Type::body(stage, stage.pick(15.0, 12.0));
+        let room = stage.len(stage.pick(264.0, 168.0));
+        let painter = ui.painter();
+        if let Some((trouble, button)) = scene.trouble {
+            let rect = tt::paragraph(painter, at, Align2::LEFT_TOP, room, 3, trouble, &small, kit::pal::coral());
+            tt::named(ui, rect, trouble);
+            let place = Rect::from_min_size(pos2(at.x, rect.bottom() + 4.0), vec2(stage.len(150.0).max(100.0), stage.len(30.0).max(22.0)));
+            let action = tt::Action::new(button, "", kit::pal::cyan()).quiet();
+            pressed.trouble = tt::action_button(ui, stage, place, &action, scene.moves);
+            return;
+        }
+        let (blinds, what) = words::blinds(view);
+        let said = format!("Hand {} · {}", view.hand, blinds.to_lowercase());
+        let rect = tt::words(painter, at, Align2::LEFT_TOP, room, &said, &small, kit::pal::muted());
+        tt::named(ui, rect, &format!("Hand {} · {blinds}, {what}", view.hand));
     }
 
-    /// The pot, the five shared cards and what they are.
+    /// The pot, or how the hand ended; the five shared cards and what they are.
     fn middle(&self, ui: &egui::Ui, stage: &tt::Stage, scene: &Scene, end: Option<&words::Ending>) {
         let view = scene.view;
         let painter = ui.painter();
-        let (label, amount) = end.map_or_else(|| words::pot(view), |e| (e.label.clone(), e.amount));
-        let won = end.is_some_and(|e| e.mine);
-        let top = Type::label(stage, stage.pick(15.0, 12.0));
-        let tint = if won { kit::pal::mint() } else { kit::pal::amber() };
         let room = stage.len(stage.pick(640.0, 330.0));
-        let at = stage.mid(0.0, stage.pick(300.0, 173.0));
-        let rect = tt::words(painter, at, Align2::CENTER_CENTER, room, &label, &top, tint);
-        tt::named(ui, rect, &label);
-        let mut big = Type::number(stage, stage.pick(68.0, 42.0)).glowing();
-        big.spacing = 0.0;
-        let at = stage.mid(0.0, stage.pick(358.0, 210.0));
-        let color = if won { kit::pal::mint() } else { kit::pal::warm_white() };
-        let rect = tt::marked(painter, at, Align2::CENTER_CENTER, room, tt::Mark::Token, &thousands(amount), &big, color);
-        tt::named(ui, rect, &format!("{} chips in the pot", thousands(amount)));
+        if let Some(e) = end {
+            let color = if e.mine { kit::pal::mint() } else { kit::pal::amber() };
+            tt::headline(ui, stage, 0.0, stage.pick(278.0, 168.0), stage.pick(640.0, 660.0), &e.title, &e.sentence, color, 1.0);
+        } else {
+            let (label, amount) = words::pot(view);
+            let top = Type::label(stage, stage.pick(13.0, 11.0));
+            let rect = tt::words(painter, stage.mid(0.0, stage.pick(284.0, 174.0)), Align2::CENTER_TOP, room, &label, &top, kit::pal::muted());
+            tt::named(ui, rect, &label);
+            let big = Type::number(stage, stage.pick(46.0, 32.0));
+            let amount = thousands(amount);
+            let token = stage.len(stage.pick(32.0, 22.0));
+            let gap = stage.len(stage.pick(12.0, 8.0));
+            let wide = painter.layout_no_wrap(amount.clone(), big.font.clone(), kit::pal::warm_white()).size().x;
+            let at = stage.mid(0.0, stage.pick(304.0, 188.0));
+            let at = pos2(at.x + (token + gap) / 2.0, at.y);
+            let number = tt::words(painter, at, Align2::CENTER_TOP, wide.max(room / 2.0), &amount, &big, kit::pal::warm_white());
+            tt::chip_token(painter, pos2(number.left() - gap - token / 2.0, number.center().y), token, kit::pal::amber());
+            tt::named(ui, number, &format!("{amount} chips in the pot"));
+        }
 
-        let (w, step, y, x0) = stage.pick((104.0, 114.0, 402.0, -280.0), (62.0, 66.0, 240.0, -163.0));
+        let (w, step, y, x0) = stage.pick((82.0, 90.0, 368.0, -224.0), (58.0, 64.0, 236.0, -157.0));
         let slid = self.slid(scene);
         let shoe = stage.mid(-w / 2.0, y - 40.0);
         for i in 0..5 {
@@ -219,8 +243,8 @@ impl Felt {
             let card = view.board.get(i).filter(|_| i < self.board);
             let Some(&card) = card else {
                 let coming = match i {
-                    4 => "last card",
-                    _ if i == self.board => "next card",
+                    4 => "last",
+                    _ if i == self.board => "next",
                     _ => "",
                 };
                 tt::card_place(painter, stage, place, coming);
@@ -233,10 +257,10 @@ impl Felt {
             };
             face_up(painter, from, Some(card), shade, scene.aurora);
         }
-        let under = end.map_or("Everyone shares these five cards.", |e| e.under.as_str());
-        let style = Type::body(stage, stage.pick(18.0, 13.0));
-        let at = stage.mid(0.0, stage.pick(568.0, 344.0) + 10.0);
-        let rect = tt::words(painter, at, Align2::CENTER_CENTER, stage.len(stage.pick(700.0, 420.0)), under, &style, kit::pal::muted());
+        let under = end.map_or("Everyone shares these cards", |e| e.under.as_str());
+        let style = Type::body(stage, stage.pick(15.0, 12.0));
+        let at = stage.mid(0.0, stage.pick(494.0, 322.0));
+        let rect = tt::words(painter, at, Align2::CENTER_TOP, stage.len(stage.pick(600.0, 330.0)), under, &style, kit::pal::muted());
         tt::named(ui, rect, under);
     }
 
@@ -252,7 +276,7 @@ impl Felt {
         let order = order(scene.view);
         let newest = self.holes < 2 * order.len() && self.holes > 0 && i + 1 == self.has(scene.view, seat) && order.iter().position(|&s| s == seat) == Some((self.holes - 1) % order.len());
         if newest {
-            let shoe = stage.mid(0.0, stage.pick(402.0, 240.0));
+            let shoe = stage.mid(0.0, stage.pick(425.0, 268.0));
             Rect::from_min_size(shoe.lerp(to.min, self.slid(scene)), to.size())
         } else {
             to
@@ -260,11 +284,12 @@ impl Felt {
     }
 
     /// One of the others: the buddy, its name and chips, its cards and what it
-    /// did. `column`: its left edge and width, in units.
+    /// did. `column`: its left edge and width, in units. True: its cards lie
+    /// open.
     #[allow(clippy::too_many_arguments)]
-    fn seat(&self, ui: &egui::Ui, stage: &tt::Stage, scene: &Scene, seat: usize, info: &Seat, (x, wide): (f32, f32), end: Option<&words::Ending>) {
+    fn seat(&self, ui: &egui::Ui, stage: &tt::Stage, scene: &Scene, seat: usize, info: &Seat, (x, wide): (f32, f32), end: Option<&words::Ending>) -> bool {
         let view = scene.view;
-        let Some(spot) = view.seats.get(seat) else { return };
+        let Some(spot) = view.seats.get(seat) else { return false };
         let gone = spot.out && spot.stack == 0;
         let dim = gone || spot.folded;
         let fade = |c: Color32| if dim { c.gamma_multiply(0.45) } else { c };
@@ -273,144 +298,132 @@ impl Felt {
             faded.multiply_opacity(0.45);
         }
         let painter = ui.painter();
-        // Four or five along the table: the cards go under the chips, so that
-        // nothing reaches into a neighbour's place.
-        let tight = !stage.small && wide < 320.0;
-        let text_x = x + if stage.small { 64.0 } else if tight { 82.0 } else { 136.0 };
-        let six = tight && wide < 210.0;
-        let open: Vec<Card> = if end.is_some() || view.end.is_none() { spot.cards.clone() } else { Vec::new() };
+        let busy = self.holes < 2 * order(view).len() || self.board < view.board.len();
+        let turn = !busy && view.end.is_none() && view.turn == Some(seat);
+        let cards: Vec<Card> = if end.is_some() || view.end.is_none() { spot.cards.clone() } else { Vec::new() };
+        let open = !cards.is_empty();
+        // Six along the top, watching: everything stands closer.
+        let tight = wide < stage.pick(200.0, 120.0);
+        let text_dx = if tight { stage.pick(68.0, 40.0) } else { stage.pick(92.0, 50.0) };
 
         // The buddy, and its tell.
         if let Some(d) = &info.look {
-            let (cx, foot, tall) = if stage.small { (30.0, 140.0, 58.0) } else if tight { (40.0, 236.0, 76.0) } else { (66.0, 236.0, 116.0) };
+            let (cx, foot, tall) = if tight { stage.pick((32.0, 212.0, 56.0), (18.0, 132.0, 32.0)) } else { stage.pick((46.0, 212.0, 72.0), (24.0, 132.0, 46.0)) };
             self.buddy(&faded, ui, stage, scene, info, d, stage.at(x + cx, foot), tall);
         }
 
-        // The cards: open ones, or two backs while it is in the hand.
-        let has = if spot.out || spot.folded && open.is_empty() { 0 } else { self.has(view, seat) };
-        let mut cards_left = x + wide;
+        // Two small backs while it is in the hand; open cards over the buddy,
+        // clear of it.
+        let has = if spot.out || spot.folded && !open { 0 } else { self.has(view, seat) };
         for i in 0..has {
-            let face = open.get(i).copied();
+            let face = cards.get(i).copied();
+            let k = i as f32;
             let [cx, cy, w] = match (stage.small, face.is_some()) {
-                (true, true) => [6.0 + i as f32 * 24.0, 108.0, 22.0],
-                (true, false) => [38.0 + i as f32 * 8.0, 108.0 + i as f32 * 3.0, 15.0],
-                (false, true) if tight => [82.0 + i as f32 * 34.0, 194.0, 30.0],
-                (false, true) => [wide - 108.0 + i as f32 * 52.0, 140.0, 48.0],
-                (false, false) if tight => [82.0 + i as f32 * 17.0, 195.0 + i as f32 * 3.0, 26.0],
-                (false, false) => [wide - 76.0 + i as f32 * 18.0, 136.0 + i as f32 * 8.0, 42.0],
+                (false, true) if tight => [3.0 + k * 34.0, 96.0, 32.0],
+                (false, true) => [11.0 + k * 39.0, 86.0, 36.0],
+                (false, false) => [wide.min(208.0) - if tight { 32.0 } else { 44.0 } + k * 8.0, 136.0 + k * 4.0, if tight { 18.0 } else { 20.0 }],
+                (true, true) => [1.0 + k * 26.0, 50.0, 24.0],
+                (true, false) => [12.0 + k * 8.0, 58.0 + k * 3.0, 14.0],
             };
-            if !stage.small && !tight {
-                cards_left = cards_left.min(x + cx);
-            }
             let place = self.dealt(stage, scene, seat, i, stage.area(x + cx, cy, w, w * tt::CARD_TALL));
+            let painter = if dim { &faded } else { painter };
             let shade = match end {
                 Some(e) if face.is_some_and(|c| e.five.contains(&c)) && end_won(view, seat) => Shade::Lit,
                 _ => Shade::Plain,
             };
-            face_up(if dim { &faded } else { painter }, place, face, shade, scene.aurora);
+            if face.is_some() || scene.aurora {
+                face_up(painter, place, face, shade, scene.aurora);
+            } else {
+                let round = place.width() * 0.13;
+                painter.rect_filled(place, round, kit::look().ground);
+                painter.rect_stroke(place, round, Stroke::new(stage.len(1.7).max(1.0), kit::pal::violet().gamma_multiply(0.8)), egui::StrokeKind::Inside);
+            }
         }
 
-        // Its name, with the level, the rank and the tusk.
-        let font = text_strong(stage.font(stage.pick(20.0, 14.5)));
-        let name_y = stage.at(0.0, stage.pick(if tight { 117.0 } else { 136.0 }, 76.0)).y;
+        // Its name, with the level, the rank and the tusk. Whose turn it is:
+        // the name in cyan.
+        let text_x = x + text_dx;
+        let right = stage.at(x + wide - stage.pick(4.0, 2.0), 0.0).x;
+        let size = stage.pick(16.0, 13.0);
+        let font = text_strong(stage.font(size));
+        let name_y = stage.at(0.0, stage.pick(132.0, 88.0)).y;
         let mut at = stage.at(text_x, 0.0).x;
-        let right = stage.at((cards_left - 6.0).min(x + wide - 4.0), 0.0).x;
         let emblem = font.size * 1.25;
-        // On a small table the level goes before the name is cut off.
-        let tag_fits = |tag: f32| !stage.small || tag + painter.layout_no_wrap(info.name.clone(), font.clone(), kit::pal::warm_white()).size().x <= right - at;
+        // The level goes before the name is cut off.
+        let tag_fits = |tag: f32| tag + painter.layout_no_wrap(info.name.clone(), font.clone(), kit::pal::warm_white()).size().x <= right - at;
         if let Some(standing) = info.standing.as_ref().filter(|s| tag_fits(levels::rank_tag_width(painter, emblem, s) + 3.0)) {
             let tag = levels::rank_tag_width(painter, emblem, standing) + 3.0;
             levels::rank_tag(painter, pos2(at, name_y), emblem, standing);
             at += tag;
         }
-        let color = fade(kit::pal::warm_white());
-        let tusk = if info.tusk { font.size } else { 0.0 };
+        let color = fade(if turn { kit::pal::cyan() } else { kit::pal::text() });
         // The rank only where the whole name still fits after it.
         let mark = info.standing.as_ref().zip(info.look.as_ref().filter(|_| info.named)).map(|(s, d)| levels::rank_mark(painter, d.buddy.species, s, font.clone(), color));
-        let mark = mark.filter(|m| at + m.width() + painter.layout_no_wrap(info.name.clone(), font.clone(), color).size().x + tusk <= right);
+        let mark = mark.filter(|m| at + m.width() + painter.layout_no_wrap(info.name.clone(), font.clone(), color).size().x <= right);
         if let Some(mark) = mark {
             let width = mark.width();
             levels::classified_hover(ui, mark.paint(painter, pos2(at, name_y)));
             at += width;
         }
-        let style = Type::strong(stage, stage.pick(20.0, 14.5));
-        let name = tt::words(painter, pos2(at, name_y), Align2::LEFT_CENTER, (right - at - tusk).max(10.0), &info.name, &style, color);
+        let style = Type::strong(stage, size);
+        let name = tt::words(painter, pos2(at, name_y), Align2::LEFT_CENTER, (right - at).max(10.0), &info.name, &style, color);
         tt::named(ui, name, &info.name);
+        // The Lucky Tusk lies at the buddy's feet, as the player's does.
         if info.tusk {
-            igloo_art::paint_tusk(painter, pos2(name.right() + font.size * 0.5, name_y + font.size * 0.5), font.size);
+            let at = stage.at(x + text_dx - 8.0, stage.pick(210.0, 132.0));
+            igloo_art::paint_tusk(painter, at, stage.len(stage.pick(22.0, 16.0)));
         }
 
-        // Its chips, with their noun.
-        let room = stage.len((cards_left.min(x + wide) - text_x - stage.pick(12.0, 4.0)).max(20.0));
+        // Its chips, with their noun: the dealer and who plays the seat.
+        let room = stage.len(wide - text_dx - 2.0);
         let chips = if gone { "0".to_owned() } else { thousands(spot.stack) };
-        let big = Type::number(stage, if stage.small { 23.0 } else if tight { 34.0 } else { 40.0 });
-        tt::words(painter, stage.at(text_x, stage.pick(if tight { 127.0 } else { 148.0 }, 86.0)), Align2::LEFT_TOP, room, &chips, &big, fade(kit::pal::warm_white()));
-        let small = Type::body(stage, stage.pick(16.0, 12.0));
-        let noun = stage.at(text_x, stage.pick(if tight { 164.0 } else { 190.0 }, 110.0));
-        let noun = tt::words(painter, noun, Align2::LEFT_TOP, stage.len(x + wide - text_x), "chips left", &small, fade(kit::pal::muted()));
-
-        // The dealer's disc, and whether somebody else is at the seat.
-        let row = (noun.bottom() + stage.len(stage.pick(4.0, 0.0))).max(stage.at(0.0, stage.pick(212.0, 123.0)).y);
-        let row_tall = stage.len(stage.pick(if tight { 18.0 } else { 26.0 }, 14.0)).max(14.0);
-        let mut at = pos2(stage.at(text_x, 0.0).x, row + row_tall / 2.0);
-        if tight {
-            // Beside the two cards, the word for who plays under the disc.
-            at = stage.at(x + 154.0, 205.0);
-        }
-        if view.button == seat {
-            at.x = dealer(painter, stage, at, row_tall, !six) + stage.len(6.0);
-        }
-        if let Some(note) = info.note.filter(|_| stage.small) {
-            // No room in the row: a word for it, over the buddy.
-            let said = if note == "Away" { "away" } else { "stand-in" };
-            let style = Type::body(stage, 11.0);
-            let drawn = tt::words(painter, stage.at(x + 2.0, 68.0), Align2::LEFT_TOP, stage.len(58.0), said, &style, kit::pal::cyan());
-            tt::named(ui, drawn, note);
-        }
-        if let Some(note) = info.note.filter(|_| tight) {
-            let said = if note == "Away" { "away" } else { "stand-in" };
-            let style = Type::body(stage, 14.0);
-            let (at, room) = if six { (stage.at(x + 4.0, 140.0), 72.0) } else { (stage.at(x + 154.0, 229.0), wide - 156.0) };
-            let drawn = tt::words(painter, at, Align2::LEFT_CENTER, stage.len(room), said, &style, kit::pal::cyan());
-            tt::named(ui, drawn, note);
-        }
-        if let Some(note) = info.note.filter(|_| !stage.small && !tight) {
-            let style = Type::label(stage, stage.pick(13.0, 10.0));
-            let room = (stage.at(x + wide - 2.0, 0.0).x - at.x).max(0.0);
-            // Beside the dealer's disc there is only room for a word.
-            let fits = painter.layout_no_wrap(note.to_uppercase(), style.font.clone(), kit::pal::cyan()).size().x * 1.15 <= room;
-            let said = if fits || note == "Away" { note } else { "stand-in" };
-            let drawn = tt::words(painter, at, Align2::LEFT_CENTER, room, said, &style, kit::pal::cyan());
+        let big = Type::number(stage, stage.pick(25.0, 19.0));
+        let backs = stage.len(match () {
+            _ if stage.small => wide - text_dx - 2.0,
+            // Clear of the two small backs.
+            _ if tight => wide - text_dx - 40.0,
+            _ => 70.0,
+        });
+        let number = tt::words(painter, stage.at(text_x, stage.pick(143.0, 97.0)), Align2::LEFT_TOP, backs, &chips, &big, fade(kit::pal::warm_white()));
+        let note = info.note.map(|note| (note, if note == "Away" { "away" } else { "stand-in" }));
+        let dealer = view.button == seat;
+        let noun = match (note, dealer) {
+            (Some((_, said)), true) if stage.small => format!("D · {said}"),
+            (Some((_, said)), true) => format!("{said} · dealer"),
+            (Some((_, said)), false) => said.to_owned(),
+            (None, true) if stage.small => "chips · dealer".to_owned(),
+            (None, true) => "chips left · dealer".to_owned(),
+            (None, false) => "chips left".to_owned(),
+        };
+        let small = Type::body(stage, stage.pick(14.0, 11.0));
+        let below = stage.at(text_x, stage.pick(170.0, 120.0)).y.max(number.bottom());
+        let drawn = tt::words(painter, pos2(number.left(), below), Align2::LEFT_TOP, room, &noun, &small, fade(kit::pal::muted()));
+        if let Some((note, _)) = note {
             tt::named(ui, drawn, note);
         }
 
-        // What it did, under the ledge.
+        // What it did, under the line.
         let opened = self.opened.filter(|o| (o.0, o.1) == (view.hand, view.street)).map(|o| o.2);
         let (mut doing, tone) = words::doing(view, seat, scene.mine.map(|m| m.seat), opened);
         // Nothing of the end, and nobody thinking, while cards are on their way.
-        let busy = self.holes < 2 * order(view).len() || self.board < view.board.len();
         if busy && (tone == Tone::Turn || view.end.is_some()) {
             doing = String::new();
         }
         if doing.is_empty() {
-            return;
+            return open;
         }
         let color = match tone {
             Tone::Chips => kit::pal::amber(),
             Tone::Quiet => kit::pal::muted().gamma_multiply(if dim { 0.7 } else { 1.0 }),
             Tone::Turn => kit::pal::cyan(),
-            Tone::Plain => kit::pal::warm_white(),
+            Tone::Plain => kit::pal::text(),
             Tone::Won => kit::pal::mint(),
         };
-        let style = Type::strong(stage, stage.pick(20.0, 13.5));
-        let at = stage.at(x + wide / 2.0, stage.pick(254.0, 145.0));
-        let room = stage.len(wide - 4.0);
-        let rect = if tone == Tone::Chips {
-            tt::marked(painter, at, Align2::CENTER_TOP, room, tt::Mark::Token, &doing, &style, color)
-        } else {
-            tt::paragraph(painter, at, Align2::CENTER_TOP, room, 2, &doing, &style, color)
-        };
+        let style = Type::body(stage, stage.pick(15.0, 12.0));
+        let at = stage.at(text_x, stage.pick(222.0, 141.0));
+        let rect = tt::paragraph(painter, at, Align2::LEFT_TOP, room, 2, &doing, &style, color);
         tt::named(ui, rect, &format!("{}: {doing}", info.name));
+        open
     }
 
     /// A buddy standing on `foot`, `tall` units when grown, with its tells and
@@ -462,35 +475,31 @@ impl Felt {
         let x0 = stage.cx() - stage.span() / 2.0;
         if let Some(info) = scene.seats[mine.seat].as_ref() {
             if let Some(d) = &info.look {
-                let (x, foot, tall) = stage.pick((50.0, 872.0, 120.0), (48.0, 612.0, 118.0));
+                let (x, foot, tall) = stage.pick((62.0, 706.0, 116.0), (34.0, 470.0, 80.0));
                 self.buddy(painter, ui, stage, scene, info, d, stage.at(x0 + x, foot), tall);
             }
             if info.tusk {
-                igloo_art::paint_tusk(painter, stage.at(x0 + stage.pick(92.0, 104.0), stage.pick(868.0, 606.0)), stage.len(stage.pick(30.0, 24.0)));
+                igloo_art::paint_tusk(painter, stage.at(x0 + stage.pick(108.0, 62.0), stage.pick(702.0, 468.0)), stage.len(stage.pick(28.0, 20.0)));
             }
         }
-        let left = x0 + 108.0;
-        let label = Type::label(stage, stage.pick(16.0, 12.0));
-        let y = stage.pick(744.0, 424.0);
-        let title = tt::words(painter, stage.at(left, y), Align2::LEFT_TOP, stage.len(120.0), "You have", &label, kit::accent());
-        if view.button == mine.seat {
-            let tall = stage.len(stage.pick(20.0, 14.0)).max(14.0);
-            let at = if stage.small { pos2(title.right() + stage.len(10.0), title.center().y) } else { stage.at(left, 878.0) };
-            dealer(painter, stage, at, tall, true);
-        }
-        let big = Type::number(stage, stage.pick(56.0, 46.0)).glowing();
-        let room = stage.len(stage.pick(132.0, 150.0));
-        let number = tt::words(painter, stage.at(left, stage.pick(768.0, 442.0)), Align2::LEFT_TOP, room, &thousands(spot.stack), &big, kit::pal::warm_white());
-        let noun = Type::body(stage, stage.pick(18.0, 14.0));
-        let at = pos2(number.left(), stage.at(0.0, stage.pick(834.0, 492.0)).y.max(number.bottom()));
-        let noun = tt::marked(painter, at, Align2::LEFT_TOP, room, tt::Mark::Token, "chips left", &noun, kit::pal::text());
+        let left = stage.at(x0 + stage.pick(136.0, 80.0), 0.0).x;
+        let y = |big: f32, small: f32| stage.at(0.0, stage.pick(big, small)).y;
+        let room = stage.len(stage.pick(200.0, 150.0));
+        let label = Type::label(stage, stage.pick(13.0, 11.0));
+        let you = if view.button == mine.seat { "You have · dealer" } else { "You have" };
+        tt::words(painter, pos2(left, y(602.0, 394.0)), Align2::LEFT_TOP, room, you, &label, kit::pal::cyan());
+        let big = Type::number(stage, stage.pick(44.0, 32.0));
+        let number = tt::words(painter, pos2(left, y(622.0, 408.0)), Align2::LEFT_TOP, room, &thousands(spot.stack), &big, kit::pal::warm_white());
+        let noun = Type::body(stage, stage.pick(15.0, 12.0));
+        let at = pos2(number.left(), y(672.0, 448.0).max(number.bottom()));
+        let noun = tt::marked(painter, at, Align2::LEFT_TOP, room, tt::Mark::Token, "chips left", &noun, kit::pal::muted());
         tt::named(ui, number.union(noun), &format!("You have {} chips left", thousands(spot.stack)));
 
         // The two cards.
-        let (x, y, w, gap) = stage.pick((260.0, 744.0, 72.0, 8.0), (108.0, 518.0, 62.0, 6.0));
+        let (x, y, w, gap) = stage.pick((-98.0, 574.0, 94.0, 8.0), (-68.0, 384.0, 64.0, 6.0));
         let has = if spot.out { 0 } else { self.has(view, mine.seat) };
         for (i, &card) in mine.cards.iter().enumerate().take(has) {
-            let place = stage.area(x0 + x + i as f32 * (w + gap), y, w, w * tt::CARD_TALL);
+            let place = stage.mid_area(x + i as f32 * (w + gap), y, w, w * tt::CARD_TALL);
             let shade = match end {
                 _ if spot.folded => Shade::Dim,
                 Some(e) if e.five.contains(&card) && end_won(view, mine.seat) => Shade::Lit,
@@ -500,135 +509,147 @@ impl Felt {
             face_up(painter, self.dealt(stage, scene, mine.seat, i, place), Some(card), shade, scene.aurora);
         }
 
-        // What they make, or what became of them.
+        // What they make, or what became of them, with a short sentence.
         let busy = self.holes < 2 * order(view).len() || self.board < view.board.len();
         if busy || mine.words.is_empty() || spot.out {
             return;
         }
-        let mut hand = words::phrase(&mine.words);
-        hand = hand.strip_prefix("a ").map(str::to_owned).unwrap_or(hand);
-        let shared = words::on_the_table(&mine.words, &mine.cards, &view.board);
-        let folded = spot.folded;
-        if end.is_some_and(|e| e.mine) && !stage.small {
-            // The line across the table says it.
-            return;
-        }
-        let color = if folded { kit::pal::muted() } else { kit::pal::mint() };
-        if stage.small {
-            let said = match () {
-                _ if end.is_some_and(|e| e.mine) => return,
-                _ if folded => "You folded".to_owned(),
-                _ if shared => format!("{hand}, on the table, everyone has it"),
-                _ => format!("You have {}", words::phrase(&mine.words)),
-            };
-            let style = Type::strong(stage, 15.0);
-            let rect = tt::words(painter, stage.mid(0.0, 374.0), Align2::CENTER_CENTER, stage.len(if scene.aside { 420.0 } else { 260.0 }), &said, &style, color);
-            tt::named(ui, rect, &said);
+        let name = if spot.folded {
+            "You folded".to_owned()
         } else {
-            // The hand's name under the two cards, and that it is everyone's.
-            let name = if folded { "folded".to_owned() } else { hand };
-            let style = Type::strong(stage, 20.0);
-            let room = stage.len(196.0);
-            let rect = tt::words(painter, stage.at(x0 + 336.0, 860.0), Align2::CENTER_CENTER, room, &name, &style, color);
-            tt::named(ui, rect, &name);
-            if shared && !folded {
-                let small = Type::body(stage, 14.0);
-                let under = tt::words(painter, stage.at(x0 + 336.0, 881.0), Align2::CENTER_CENTER, room, "everyone has it", &small, kit::pal::muted());
-                tt::named(ui, under, "everyone has it");
-            }
+            let said = words::phrase(&mine.words);
+            let said = said.strip_prefix("a ").unwrap_or(&said);
+            let mut all = said.chars();
+            all.next().map_or_else(String::new, |c| c.to_uppercase().chain(all).collect())
+        };
+        let dx = stage.pick(122.0, 80.0);
+        let room = stage.len(stage.span() / 2.0 - dx);
+        let color = if spot.folded { kit::pal::muted() } else { kit::pal::mint() };
+        let style = Type::strong(stage, stage.pick(20.0, 15.0));
+        let at = stage.mid(dx, stage.pick(612.0, 390.0));
+        let rect = tt::words(painter, at, Align2::LEFT_TOP, room, &name, &style, color);
+        tt::named(ui, rect, &name);
+        if !spot.folded {
+            let shared = words::on_the_table(&mine.words, &mine.cards, &view.board);
+            let what = match () {
+                _ if shared && mine.words.starts_with("Pair") => "both on the table, so everyone has it",
+                _ if shared => "on the table, so everyone has it",
+                _ if view.board.is_empty() => "your two cards, so far",
+                _ => "your best five cards",
+            };
+            let small = Type::body(stage, stage.pick(15.0, 12.0));
+            let at = pos2(at.x, stage.at(0.0, stage.pick(640.0, 412.0)).y.max(rect.bottom()));
+            let under = tt::paragraph(painter, at, Align2::LEFT_TOP, room, 2, what, &small, kit::pal::muted());
+            tt::named(ui, under, what);
         }
     }
 
-    /// The right column: the blinds in words and the hands, best first, or a
-    /// button to them where there is no room.
-    fn beside(&self, ui: &mut egui::Ui, stage: &tt::Stage, scene: &Scene, pressed: &mut Pressed) {
-        let view = scene.view;
-        let (blinds, what) = words::blinds(view);
-        let blinds = format!("Hand {} · {blinds}", view.hand);
-        let label = Type::label(stage, stage.pick(15.0, 12.0));
-        let body = Type::body(stage, stage.pick(16.0, 12.5));
-        let (at, room) = if stage.small { (stage.at(600.0, 176.0), stage.len(172.0)) } else { (stage.mid(0.0, 640.0), stage.len(520.0)) };
-        {
-            let painter = ui.painter();
-            if let Some((trouble, button)) = scene.trouble {
-                let rect = tt::paragraph(painter, at - vec2(0.0, stage.len(8.0)), Align2::CENTER_TOP, room, 3, trouble, &body, kit::pal::coral());
-                tt::named(ui, rect, trouble);
-                let wide = stage.len(150.0).max(100.0);
-                let place = Rect::from_min_size(pos2(at.x - wide / 2.0, rect.bottom() + 4.0), vec2(wide, stage.len(30.0).max(22.0)));
-                let action = tt::Action::new(button, "", kit::pal::cyan()).quiet();
-                pressed.trouble = tt::action_button(ui, stage, place, &action, scene.moves);
-            } else {
-                let title = if stage.small {
-                    // The hand's number has a line of its own here.
-                    let hand = tt::words(painter, at, Align2::CENTER_TOP, room, &format!("Hand {}", view.hand), &label, kit::pal::muted());
-                    let (blinds, _) = words::blinds(view);
-                    tt::words(painter, pos2(at.x, hand.bottom()), Align2::CENTER_TOP, room, &blinds, &label, kit::pal::amber())
-                } else {
-                    tt::words(painter, at, Align2::CENTER_TOP, room, &blinds, &label, kit::pal::amber())
-                };
-                let under = pos2(at.x, title.bottom() + stage.len(stage.pick(6.0, 2.0)));
-                let under = tt::paragraph(painter, under, Align2::CENTER_TOP, room, 2, &what, &body, kit::pal::muted());
-                tt::named(ui, title.union(under), &format!("{blinds}, {what}"));
+    /// "Best hands" under the hand's name, and the list it opens at the right.
+    fn best_hands(&self, ui: &mut egui::Ui, stage: &tt::Stage, mine: &Mine, list: &mut bool) {
+        let button = if stage.small { [stage.cx() + 80.0, 442.0, 130.0, 32.0] } else { [stage.cx() + 122.0, 668.0, 164.0, 36.0] };
+        let [x, y, w, h] = button;
+        let place = stage.area(x, y, w, h);
+        let panel = if stage.small { stage.mid_area(170.0, 158.0, 164.0, 224.0) } else { stage.mid_area(300.0, 262.0, 220.0, 276.0) };
+        if *list {
+            // A click elsewhere closes it, and still does what it was for.
+            let away = ui.input(|i| i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(|p| !panel.contains(p) && !place.contains(p)));
+            if away || ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                *list = false;
+                ui.ctx().request_repaint();
             }
         }
-        if stage.small {
-            let action = tt::Action::new("Hands, best to worst", "best to worst", kit::pal::cyan()).shows("Hands");
-            pressed.hands = press(ui, stage, [526.0, 246.0, 148.0, 48.0], action, (14.0, 12.5), (14.0, 12.5), scene.moves);
-            return;
+        let action = tt::Action::new("Best hands", "", kit::pal::cyan()).shows("Best hands    ");
+        if press(ui, stage, button, action, (13.0, 13.0), (12.0, 12.0), false) {
+            *list = !*list;
+            ui.ctx().request_repaint();
         }
         let painter = ui.painter();
-        let x = stage.cx() + stage.span() / 2.0 - 120.0;
-        tt::words(painter, stage.at(x, 296.0), Align2::CENTER_TOP, stage.len(230.0), "Hands, best first", &label, kit::pal::muted());
-        let lit = scene.mine.filter(|m| !m.cards.is_empty()).and_then(|m| words::category(&m.words));
+        // A small triangle: down to open, up to close.
+        let c = pos2(place.right() - stage.len(stage.pick(24.0, 18.0)), place.center().y);
+        let r = stage.len(5.0).max(3.0);
+        let tip = if *list { -r * 0.7 } else { r * 0.7 };
+        let color = if *list { kit::pal::cyan() } else { kit::pal::text() };
+        painter.add(egui::Shape::convex_polygon(vec![c + vec2(-r, -tip), c + vec2(r, -tip), c + vec2(0.0, tip)], color, Stroke::NONE));
+        if !*list {
+            return;
+        }
+        // Ground-coloured, so that nothing shows through.
+        let round = f32::from(kit::radius::CARD);
+        painter.rect_filled(panel, round, kit::look().ground);
+        painter.rect_stroke(panel, round, Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.8)), egui::StrokeKind::Inside);
+        ui.interact(panel, ui.scope_id().with("best-hands"), Sense::click());
+        let cx = panel.center().x;
+        let top = panel.top();
+        let room = panel.width() - 16.0;
+        let head = Type::label(stage, stage.pick(13.0, 11.0));
+        tt::words(painter, pos2(cx, top + stage.len(stage.pick(18.0, 12.0))), Align2::CENTER_CENTER, room, "Best at the top", &head, kit::pal::muted());
+        let lit = (!mine.cards.is_empty()).then(|| words::category(&mine.words)).flatten();
         for (i, hand) in words::HANDS.iter().enumerate() {
-            let row = stage.area(x - 110.0, 328.0 + i as f32 * 34.0, 220.0, 30.0);
-            let style = Type::body(stage, 18.0);
-            let (said, color) = if lit == Some(i) {
-                let round = f32::from(kit::radius::BUTTON);
-                painter.rect_filled(row, round, kit::look().ground);
-                kit::paint::neon_rect(painter, row, 2.0, kit::pal::mint(), 0.6);
-                (format!("{hand} · you"), kit::pal::mint())
+            let (first, step) = stage.pick((46.0, 24.0), (34.0, 21.0));
+            let at = pos2(cx, top + stage.len(first + step * i as f32));
+            let (said, style, color) = if lit == Some(i) {
+                (format!("{hand} · you"), Type::strong(stage, stage.pick(16.0, 13.0)), kit::pal::mint())
             } else {
-                ((*hand).to_owned(), kit::pal::muted())
+                ((*hand).to_owned(), Type::body(stage, stage.pick(16.0, 13.0)), kit::pal::text())
             };
-            tt::words(painter, row.center(), Align2::CENTER_CENTER, row.width() - 8.0, &said, &style, color);
+            let rect = tt::words(painter, at, Align2::CENTER_CENTER, room, &said, &style, color);
+            tt::named(ui, rect, &said);
         }
     }
 
-    /// Speech bubbles go over everything.
-    fn bubbles(&self, ui: &egui::Ui, stage: &tt::Stage, scene: &Scene, others: &[usize], each: f32) {
+    /// Speech bubbles go over everything, but never over open cards.
+    fn bubbles(&self, ui: &egui::Ui, stage: &tt::Stage, scene: &Scene, others: &[usize], (from, each): (f32, f32), open: &[bool; SEATS]) {
         let left = stage.cx() - stage.span() / 2.0;
         let me = scene.mine.map(|m| m.seat);
-        for seat in 0..SEATS {
+        for (seat, &open) in open.iter().enumerate() {
             let said = scene.seats[seat].as_ref().and_then(|s| s.said.as_ref()).filter(|(_, since)| scene.time - since < SAID);
             let Some((words, since)) = said else { continue };
             ui.ctx().request_repaint_after(Duration::from_secs_f64((SAID - (scene.time - since)).max(0.01)));
             let (corner, most) = if me == Some(seat) {
-                match (scene.aside, stage.small) {
-                    (true, false) => ((left, 600.0), 264.0),
-                    (true, true) => ((left, 334.0), 200.0),
-                    (false, false) => ((left, 730.0), 320.0),
-                    (false, true) => ((left, 430.0), 200.0),
-                }
+                stage.pick(((left, 536.0), 264.0), ((left, 356.0), 168.0))
             } else {
                 let Some(i) = others.iter().position(|&s| s == seat) else { continue };
-                let x = left + each * i as f32 + (each - each.min(stage.pick(360.0, 150.0))) / 2.0;
+                let x = from + each * i as f32;
                 let most = stage.pick(300.0, 170.0);
-                ((x.min(left + stage.span() - most), stage.pick(100.0, 62.0)), most)
+                let y = if open { stage.pick(244.0, 92.0) } else { stage.pick(100.0, 56.0) };
+                ((x.min(left + stage.span() - most), y), most)
             };
-            let painter = ui.painter();
-            let style = Type::body(stage, stage.pick(17.0, 13.0));
-            let pad = vec2(0.6, 0.35) * stage.font(17.0);
-            let at = stage.at(corner.0, corner.1);
-            // Measured first, so that the box fits the words.
-            let size = painter.layout(words.clone(), style.font.clone(), kit::pal::warm_white(), stage.len(most) - 2.0 * pad.x).size();
-            let bubble = Rect::from_min_size(at, size + 2.0 * pad);
-            painter.rect_filled(bubble, kit::radius::BUTTON, kit::look().ground);
-            painter.rect_stroke(bubble, kit::radius::BUTTON, Stroke::new(1.5, kit::accent()), egui::StrokeKind::Inside);
-            tt::paragraph(painter, bubble.min + pad, Align2::LEFT_TOP, size.x + 1.0, 3, words, &style, kit::pal::warm_white());
-            tt::named(ui, bubble, words);
+            bubble(ui, stage, stage.at(corner.0, corner.1), Align2::LEFT_TOP, 0.0, most, words, stage.pick(16.0, 13.0), kit::accent());
         }
     }
+}
+
+/// Words in a thin box `most` units wide at most; `align` says which corner
+/// `at` is. It starts no higher than `top` (points).
+#[allow(clippy::too_many_arguments)]
+fn bubble(ui: &egui::Ui, stage: &tt::Stage, at: Pos2, align: Align2, top: f32, most: f32, words: &str, units: f32, edge: Color32) {
+    let painter = ui.painter();
+    let style = Type::body(stage, units);
+    let pad = vec2(0.8, 0.5) * style.font.size;
+    // Measured first, so that the box fits the words.
+    let room = stage.len(most) - 2.0 * pad.x;
+    let size = painter.layout(words.to_owned(), style.font.clone(), kit::pal::text(), room).size();
+    let rect = align.anchor_size(at, size + 2.0 * pad);
+    let rect = rect.translate(vec2(0.0, (top - rect.top()).max(0.0)));
+    painter.rect_filled(rect, kit::radius::BUTTON, kit::look().ground);
+    painter.rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+    tt::paragraph(painter, rect.min + pad, Align2::LEFT_TOP, size.x + 1.0, 5, words, &style, kit::pal::text());
+    tt::named(ui, rect, words);
+}
+
+/// The turn's clock: a thin bar with its seconds, over the moves.
+fn clock(ui: &egui::Ui, stage: &tt::Stage, part: f32, secs: u64, own: bool) {
+    let (w, y, h) = stage.pick((380.0, 722.0, 6.0), (260.0, 480.0, 4.0));
+    let whole = stage.mid_area(-w / 2.0, y, w, h);
+    let painter = ui.painter();
+    let color = if own { kit::pal::mint() } else { kit::pal::violet() };
+    painter.rect_filled(whole, whole.height() / 2.0, kit::look().line.gamma_multiply(0.5));
+    let lit = Rect::from_min_size(whole.min, vec2(whole.width() * part.clamp(0.0, 1.0), whole.height()));
+    painter.rect_filled(lit, whole.height() / 2.0, color);
+    let style = Type::number(stage, stage.pick(20.0, 13.0));
+    let at = pos2(whole.right() + stage.len(14.0), whole.center().y);
+    let said = tt::words(painter, at, Align2::LEFT_CENTER, stage.len(90.0).max(40.0), &format!("{secs} s"), &style, color);
+    tt::named(ui, said, &format!("{secs} {} left", if secs == 1 { "second" } else { "seconds" }));
 }
 
 fn end_won(view: &TableView, seat: usize) -> bool {
@@ -640,15 +661,3 @@ fn face_up(painter: &Painter, rect: Rect, card: Option<Card>, shade: Shade, auro
     tt::card(painter, rect, card.map(|c| (c.face(), c.suit())), shade, aurora);
 }
 
-/// The dealer's disc and the word, from `left_middle`. Returns where they end.
-fn dealer(painter: &Painter, stage: &tt::Stage, left_middle: Pos2, d: f32, word: bool) -> f32 {
-    let c = left_middle + vec2(d / 2.0, 0.0);
-    painter.circle(c, d / 2.0, kit::look().ground, Stroke::new(1.5, kit::pal::warm_white()));
-    painter.text(c, Align2::CENTER_CENTER, "D", mono((d * 0.55).max(9.0)), kit::pal::warm_white());
-    if !word {
-        return c.x + d / 2.0;
-    }
-    let style = Type::body(stage, stage.pick(15.0, 11.0));
-    let at = pos2(c.x + d / 2.0 + 4.0, c.y);
-    tt::words(painter, at, Align2::LEFT_CENTER, stage.len(90.0).max(60.0), "dealer", &style, kit::pal::muted()).right()
-}

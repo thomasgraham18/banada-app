@@ -13,8 +13,6 @@ mod lobby;
 mod solo;
 mod words;
 
-use eframe::egui::UiBuilder;
-
 use super::{
     tabletop::{self as tt, Top, TopRow},
     *,
@@ -30,6 +28,8 @@ enum Side {
 pub struct Holdem {
     /// The side picked; until then solo, if it is open.
     side: Option<Side>,
+    /// The list of hands is open: as it was left while the page is open.
+    list: bool,
     solo: solo::SoloTable,
     /// Its shells are settled on every page (`poll`).
     friends: friends::FriendsSide,
@@ -37,6 +37,7 @@ pub struct Holdem {
 
 impl Holdem {
     pub fn left(&mut self) {
+        self.list = false;
         self.solo = Default::default();
         self.friends.left();
     }
@@ -104,12 +105,12 @@ impl Holdem {
             }
             match side {
                 Side::Friends => {
-                    if let Some(go) = self.friends.show(ui, desk, friends, time) {
+                    if let Some(go) = self.friends.show(ui, desk, friends, &mut self.list, time) {
                         nav = Some(go);
                     }
                 }
                 Side::Solo if !opened.solo_holdem() => below(ui, &stage, |ui, page| locked(ui, page, &desk.name())),
-                Side::Solo => self.solo.show(ui, desk, friends, time),
+                Side::Solo => self.solo.show(ui, desk, friends, &mut self.list, time),
             }
         });
         nav
@@ -145,26 +146,6 @@ fn below<R>(ui: &mut egui::Ui, stage: &tt::Stage, add: impl FnOnce(&mut egui::Ui
     let top = stage.raised(all.top()).at(0.0, stage.pick(130.0, 56.0)).y.max(all.top());
     let rect = Rect::from_min_max(pos2(all.left(), top), all.max);
     tt::on_page(ui, rect, vec2(760.0, 660.0), "holdem-below", add)
-}
-
-/// The list of hands, over the table. True: it was put away.
-fn guide_over(ui: &mut egui::Ui, stage: &tt::Stage) -> bool {
-    let all = ui.max_rect();
-    let top = stage.raised(all.top()).at(0.0, stage.pick(100.0, 48.0)).y;
-    let rect = Rect::from_min_max(pos2(all.left(), top), all.max);
-    // Nothing under it can be pressed.
-    ui.interact(rect, ui.scope_id().with("guide-shade"), Sense::click_and_drag());
-    ui.painter().rect_filled(rect, 0, kit::look().ground);
-    let page = tt::Stage::page(ui.ctx(), rect, vec2(520.0, 360.0));
-    let room = Rect::from_center_size(rect.center(), vec2(rect.width(), page.len(340.0).min(rect.height())));
-    let mut child = ui.new_child(UiBuilder::new().id_salt("guide").max_rect(room));
-    let mut back = false;
-    child.vertical_centered(|ui| {
-        guide::hands(ui, &page);
-        tt::gap(ui, &page, 8.0);
-        back = tt::button(ui, &page, "Back to the table", "", tt::Weight::Main, true, 240.0, false);
-    });
-    back
 }
 
 /// Solo, before the day it opens.

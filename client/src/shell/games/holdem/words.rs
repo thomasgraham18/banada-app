@@ -130,15 +130,11 @@ pub fn pot(view: &TableView) -> (String, u32) {
 /// How a hand ended.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Ending {
-    /// The words on the turn line.
-    pub plate: String,
-    /// Over the pot.
-    pub label: String,
-    /// All that was won.
-    pub amount: u32,
+    /// The headline: who won what.
+    pub title: String,
     /// Under the shared cards.
     pub under: String,
-    /// Beside "Next hand".
+    /// Under the headline: with which hand, or who took which.
     pub sentence: String,
     /// The player took some of it.
     pub mine: bool,
@@ -161,7 +157,7 @@ fn capital(words: &str) -> String {
 pub fn ending(view: &TableView, me: Option<usize>, name: &dyn Fn(usize) -> String) -> Option<Ending> {
     let end = view.end.as_ref()?;
     let main = end.pots.first()?;
-    let amount = end.pots.iter().map(|p| p.amount).sum();
+    let amount = thousands(main.amount);
     let mine = me.is_some_and(|m| end.won.get(m).is_some_and(|&n| n > 0));
     let lead = me.filter(|m| main.winners.contains(m)).or_else(|| main.winners.first().copied())?;
     let winners = who(&main.winners, me, name);
@@ -173,13 +169,9 @@ pub fn ending(view: &TableView, me: Option<usize>, name: &dyn Fn(usize) -> Strin
         _ if you => "win",
         _ => "wins",
     };
-    let label = match () {
-        _ if split => "The pot is shared".to_owned(),
-        _ => format!("{} {verb} the pot", capital(&winners)),
-    };
-    let plate = match hand {
-        Some(w) => format!("{} {verb} with {}", capital(&winners), phrase(w)),
-        None => format!("Everyone folded, {winners} {verb}"),
+    let title = match () {
+        _ if split => format!("The pot of {amount} is shared"),
+        _ => format!("{} {verb} {amount}", capital(&winners)),
     };
     let five = end.five.get(lead).cloned().unwrap_or_default();
     let under = match () {
@@ -228,7 +220,7 @@ pub fn ending(view: &TableView, me: Option<usize>, name: &dyn Fn(usize) -> Strin
             }
         }
     };
-    Some(Ending { plate, label, amount, under, sentence, mine, five })
+    Some(Ending { title, under, sentence, mine, five })
 }
 
 /// The blinds in words, and what they are for.
