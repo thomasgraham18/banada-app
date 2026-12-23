@@ -7,6 +7,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- **A new player card:** a friend's card, and your own, is your buddy in its own neon frame with its level, a few
+  numbers and the send buttons at the foot. FLIP turns it over to the rest.
+- The buddy's places are one slim bar with your treats and every digit of your shells beside it. In a small window
+  only the place you are on keeps its name.
+
 ### Fixed
 - Mr. Walrus's game room: the column with Game night, the tables and the picked game no longer runs off the right edge of the window.
 - Game tables stand in the middle of the page, over their buttons, and grow with the window: Igloo 21, Hold'em, chess, the game room's boards and Snow Run.
