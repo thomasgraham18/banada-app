@@ -7,6 +7,15 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Fixed
+- **Your buddy's page and the game room fit your screen:** the same page for everyone, sized to the window. Things are smaller and calmer at 1080p and on very wide screens, and a full-screen 1080p window no longer falls back to the small-window page.
+- Zooming in or out with Ctrl and + or - now really makes your buddy's page and the game room bigger or smaller, and they scroll when they no longer fit.
+- The game room scrolls to its end in a low window.
+- Very wide windows have a wall of ice at the sides instead of empty space.
+- Trophies no longer touch each other, and long names go on to a second line instead of being cut.
+- The Story tab keeps its chapters and your buddy together in the middle, and the words on the About tab stay inside their cards.
+- Your buddy's little head at the bottom of the menu no longer has a piece of wing beside it.
+
 ## [0.60.0] - 2026-12-23
 
 <!-- release: big -->

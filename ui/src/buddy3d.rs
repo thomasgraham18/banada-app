@@ -480,12 +480,21 @@ pub(crate) fn paint_villager_head(painter: &Painter, who: Villager, rect: Rect, 
     });
 }
 
-/// What is under a head ends in a round edge of colour `edge`.
+/// What is under a head ends in a round edge of colour `edge`, and what the
+/// picture's sides would cut is left out.
 fn round_off(pixels: &mut [u8], side: u32, edge: Rgb) {
     let (middle, reach) = (side as f32 / 2.0, side as f32 / 3.2 * 1.12);
+    let cut = [0, side - 1].map(|x| (0..side / 2).any(|y| pixels[((y * side + x) * 4 + 3) as usize] > 0));
     for (i, p) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let (x, y) = ((i as u32 % side) as f32 + 0.5 - middle, (i as u32 / side) as f32 + 0.5 - middle);
-        if y <= 0.0 || p[3] == 0 {
+        if p[3] == 0 {
+            continue;
+        }
+        if y <= 0.0 {
+            // A wing or a tail behind it that the picture's side would cut.
+            if cut[usize::from(x > 0.0)] && x.abs() > reach {
+                *p = [0; 4];
+            }
             continue;
         }
         let far = x.hypot(y);
