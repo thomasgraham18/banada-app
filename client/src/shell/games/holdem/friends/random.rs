@@ -21,7 +21,10 @@ use banada_core::{
 
 use super::*;
 use crate::{
-    games::{economy::holdem::SILENT_SECS, save::IglooSave},
+    games::{
+        economy::{holdem::SILENT_SECS, pot},
+        save::IglooSave,
+    },
     services::holdem::{Problem, Service},
 };
 
@@ -86,6 +89,9 @@ struct World {
     late: Vec<(usize, &'static str, Ask)>,
     games: BTreeSet<u64>,
     walrus: u64,
+    /// What trophy seats and the day's limit left the shells away from the
+    /// pots' own sums.
+    skew: i64,
     count: BTreeMap<&'static str, u32>,
     dice: Rng,
 }
@@ -141,7 +147,7 @@ impl World {
             .collect();
         let ctx = egui::Context::default();
         let settings = crate::shell::games::tests::settings();
-        World { room, dir, now, ctx, settings, notes: Notifications::default(), pcs, up, asked, wires: Vec::new(), late: Vec::new(), games: BTreeSet::new(), walrus: 0, count: BTreeMap::new(), dice }
+        World { room, dir, now, ctx, settings, notes: Notifications::default(), pcs, up, asked, wires: Vec::new(), late: Vec::new(), games: BTreeSet::new(), walrus: 0, skew: 0, count: BTreeMap::new(), dice }
     }
 
     fn roll(&mut self, n: u32) -> u32 {
@@ -163,7 +169,15 @@ impl World {
         self.room.heard(account, self.now);
         self.room.act(account, ask, self.now);
         self.room.tick(self.now);
-        let answer = self.room.answer(account, self.now);
+        self.note_end();
+        self.room.answer(account, self.now)
+    }
+
+    /// Count the game that ended last, once. The site remembers it only until
+    /// the next one ends or it restarts, so this is asked after every step
+    /// that can end a game: the Walrus's prizes are counted from here.
+    fn note_end(&mut self) {
+        let answer = self.room.answer(FRIENDS[0], self.now);
         if let Some(end) = answer.last.as_ref().filter(|e| self.games.insert(e.game)) {
             let paid: u64 = end.places.iter().filter(|p| p.real).map(|p| u64::from(p.pay)).sum();
             match end.kind {
@@ -178,7 +192,6 @@ impl World {
                 None => panic!("a game with no kind"),
             }
         }
-        answer
     }
 
     /// Take what PC `i` has just sent off its transport.
@@ -207,16 +220,37 @@ impl World {
     }
 
     fn account(&mut self, i: usize, before: &IglooSave, after: &IglooSave) {
-        let owed = self.pcs[i].side.service.answer().map_or(&[][..], |a| &a.owed);
-        let due_to: i64 = after
-            .poker
-            .done
-            .iter()
-            .filter(|t| !before.poker.done.contains(t))
-            .map(|t| owed.iter().find(|d| d.ticket == *t).expect("settled by what was owed"))
-            .map(|due| i64::from(due.pay) - i64::from(due.stake))
-            .sum();
-        assert_eq!(net(after), net(before) + due_to, "{before:?} {after:?}");
+        let owed = self.pcs[i].side.service.answer().map_or_else(Vec::new, |a| a.owed.clone());
+        // What each settled seat should move, by the rules. A seat for the
+        // trophy moves nothing, and a win stops at the day's limit.
+        let (mut should, mut won, mut skew) = (0, 0, 0);
+        for ticket in after.poker.done.iter().filter(|t| !before.poker.done.contains(t)) {
+            let due = owed.iter().find(|d| d.ticket == *ticket).expect("settled by what was owed");
+            let hold = before.poker.hold.filter(|h| h.ticket == *ticket).map(|h| (h.unit, h.free));
+            let back = before.poker.returned.iter().find(|r| r.ticket == *ticket).map(|r| (r.unit, r.free));
+            let (unit, free) = hold.or(back).expect("a seat of this PC's");
+            assert!(unit <= 1u32, "these villages bet one shell a chip");
+            let due_to = i64::from(due.pay) - i64::from(due.stake);
+            let moves = if due.stake == 0 {
+                due_to
+            } else if free {
+                self.saw("trophy");
+                0
+            } else if due_to > 0 {
+                let room = i64::from(pot::room_for(before, due.stake, unit).up_to_u32()) - won;
+                if due_to > room {
+                    self.saw("cut");
+                }
+                won += due_to.min(room);
+                due_to.min(room)
+            } else {
+                due_to
+            };
+            should += moves;
+            skew += moves - due_to;
+        }
+        assert_eq!(net(after), net(before) + should, "{before:?} {after:?}");
+        self.skew += skew;
         if after.poker.owes > before.poker.owes {
             self.saw("owed");
         }
@@ -403,6 +437,7 @@ impl World {
             self.room.heard(pc.account, self.now);
         }
         self.room.tick(self.now);
+        self.note_end();
     }
 
     fn event(&mut self) {
@@ -542,7 +577,9 @@ impl World {
 #[test]
 fn whatever_happens_shells_only_change_by_what_the_walrus_pays() {
     let mut seen: BTreeMap<&str, u32> = BTreeMap::new();
-    for seed in [3, 11, 29, 71, 97, 131, 173, 211] {
+    // 42: a game ended while time went by and was not counted before the site
+    // forgot it. 113: a trophy seat. 593: a win past the day's limit.
+    for seed in [3, 11, 29, 42, 71, 97, 113, 131, 173, 211, 593] {
         let mut world = World::new(seed);
         let start = world.total();
         for _ in 0..4000 {
@@ -550,15 +587,16 @@ fn whatever_happens_shells_only_change_by_what_the_walrus_pays() {
         }
         world.settle();
         assert!(world.pcs.iter().all(|p| p.igloo.get().poker.hold.is_none()), "seed {seed}: something is still held");
-        // Exactly: the Walrus's prizes.
-        assert_eq!(world.total(), start + i64::try_from(world.walrus).unwrap(), "seed {seed}");
+        // Exactly: the Walrus's prizes, and what the rules say a trophy seat
+        // and the day's limit leave out.
+        assert_eq!(world.total(), start + i64::try_from(world.walrus).unwrap() + world.skew, "seed {seed}");
         for (what, n) in &world.count {
             *seen.entry(what).or_default() += n;
         }
         let _ = fs::remove_dir_all(&world.dir);
     }
     println!("{seen:?}");
-    for what in ["chips", "shells", "lost", "late", "out of order", "restart", "crash", "disk full", "seat not saved", "ledger failed", "signed in as another", "given back after a day"] {
+    for what in ["chips", "shells", "lost", "late", "out of order", "restart", "crash", "disk full", "seat not saved", "ledger failed", "signed in as another", "given back after a day", "trophy", "cut"] {
         assert!(seen.get(what).is_some_and(|&n| n > 0), "{what}: {seen:?}");
     }
 }
