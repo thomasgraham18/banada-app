@@ -178,6 +178,21 @@ mod tests {
     }
 
     #[test]
+    fn fits_every_window() {
+        let mut settings = SettingsStore::open(None).0;
+        let mut year = Year::default();
+        for (i, name) in ["Minecraft", "The Elder Scrolls V: Skyrim Special Edition - Anniversary Upgrade", "Balatro"].into_iter().cycle().take(24).enumerate() {
+            let day = format!("2027-{:02}-02", i % 12 + 1);
+            assert!(year.apply(&day, &Event::Game { name: format!("{name} {}", i / 3) }));
+        }
+        // Read "in an hour": the made-up year is not read over.
+        let now = year::year_of(&services::local_date()).unwrap_or(0);
+        let read = Some((Instant::now() + Duration::from_secs(3600), year::who(settings.get()), now));
+        let mut page = HoursPage { read, years: vec![now, now - 1, now - 2], year: Some(year), ..HoursPage::default() };
+        crate::shell::sizes::fits("Game hours", |ui| show(ui, &mut page, &mut settings));
+    }
+
+    #[test]
     fn adds_up_games_and_months() {
         let mut year = Year::default();
         for (day, name) in [("2027-01-02", "A"), ("2027-03-02", "B"), ("2027-03-03", "B")] {
