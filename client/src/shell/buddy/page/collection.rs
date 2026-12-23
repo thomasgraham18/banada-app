@@ -12,7 +12,7 @@ use eframe::egui::{self, pos2, vec2, Align, CursorIcon, Rect, Sense};
 
 use super::{
     super::{growth, *},
-    day_words, heading,
+    alone, day_words, heading,
     shelves::{self, Art, Thing},
     Me, TABS_Y, TABS_Y_SMALL,
 };
@@ -117,7 +117,7 @@ fn hat_card(ui: &mut egui::Ui, fit: Fit, rect: Rect, hat: Hat, me: &Me, big: boo
         HatState::Worn => ("Wearing it", mint),
         HatState::Earned => ("Put it on", kit::accent()),
         HatState::TooSmall => ("Earned \u{b7} fits once it's grown", kit::accent()),
-        HatState::Locked => (hat.how(), kit::pal::muted()),
+        HatState::Locked => (hat.todo(), kit::pal::muted()),
     };
     let so_far = count.map(|(have, need)| format!(" {have} of {need}"));
     let font = egui::FontId::new(fit.size(if big { 18.0 } else { 16.0 }).max(9.0), text(1.0).family);
@@ -136,10 +136,8 @@ fn hat_card(ui: &mut egui::Ui, fit: Fit, rect: Rect, hat: Hat, me: &Me, big: boo
     let room = h - 118.0 - more;
     if worn {
         let dressed = me.dressed;
-        // Its aura rises over it, so it stands a little under the room's height.
-        let own = fit.len((h - 134.0 - more).min(w * 0.8) * 0.86 / banada_ui::buddy3d::tall(&dressed).max(0.92));
-        let foot = fit.pos(middle, y + 18.0 + room - 8.0);
-        art::paint_stage(&painter, &dressed, standing(&dressed, foot, own), own / dressed.relative_size(), Default::default(), None);
+        let size = fit.len((h - 126.0 - more).min(w * 0.8));
+        alone(&painter, &dressed, fit.pos(middle, y + 18.0 + room - 8.0), size, Default::default());
     } else {
         // As wide as the card lets it be: most hats are wider than tall.
         let place = Rect::from_center_size(fit.pos(middle, y + 18.0 + room / 2.0), fit.vec(w * 0.8, h - 126.0 - more));
@@ -180,14 +178,14 @@ fn achievement(ui: &mut egui::Ui, fit: Fit, rect: Rect, feat: Feat, near: f32, m
     let at = fit.rect(x, y, w, h);
     let amber = kit::pal::amber();
     fit.card(&painter, at, 18.0, 1.5, if earned { amber } else { kit::look().line }, if earned { 0.45 } else { 0.0 });
-    let icon = Rect::from_center_size(fit.pos(x + 45.0, y + h / 2.0), egui::Vec2::splat(fit.len((h - 20.0).min(62.0))));
-    art::paint_feat(&painter, icon, feat, earned);
+    let icon = Rect::from_center_size(fit.pos(x + 45.0, y + h / 2.0), fit.vec(62.0, (h - 20.0).min(66.0)));
+    art::paint_feat(&painter, icon, feat, near);
     let tx = x + 90.0;
     let room = w - 90.0 - 12.0;
     let bar = !earned && near > 0.0;
     // How it is won wraps where one line would be too small to read.
     let font = egui::FontId::new(fit.size(16.0).max(9.0), text(1.0).family);
-    let how = painter.layout(feat.how().to_owned(), font, kit::pal::muted(), fit.len(room));
+    let how = painter.layout(feat.short().to_owned(), font, kit::pal::muted(), fit.len(room));
     let lines = how.size().y / fit.k;
     let tall = 26.0 + lines + if bar { 12.0 } else { 0.0 };
     let from = y + (h - tall) / 2.0;
@@ -198,7 +196,7 @@ fn achievement(ui: &mut egui::Ui, fit: Fit, rect: Rect, feat: Feat, near: f32, m
         fit.progress(&painter, fit.rect(tx, from + tall - 4.0, room, 4.0), near, kit::accent());
     }
     let response = ui.interact(at, ui.scope_id().with(("feat", feat.word())), Sense::hover());
-    let said = format!("{}: {}", feat.label(), if earned { "earned" } else { feat.how() });
+    let said = format!("{}: {}", feat.label(), if earned { "earned" } else { feat.short() });
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
     let hint = match (growth::progress_with_visits(feat, &me.save, me.igloo), Hat::of(feat)) {
         (Some((have, need)), _) if !earned => format!("{have} of {need}"),
@@ -233,18 +231,18 @@ pub(super) fn show(buddy: &BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, s
         _ if big => 1420.0,
         _ => 1010.0,
     };
-    let (kx, ky, kw) = if small { (0.0, top + 40.0 + shelves::height(width, won.len()) + 30.0, width) } else { (trophy_width + 60.0, top, width - trophy_width - 60.0) };
+    let (kx, ky, kw) = if small { (0.0, top + 40.0 + shelves::height(width, won.len(), true) + 30.0, width) } else { (trophy_width + 60.0, top, width - trophy_width - 60.0) };
     heading(ui, fit, 0.0, top + 10.0, kit::accent(), "Trophies");
     if let Some(next) = trophies::next_to_win(&buddy.talk.holds).filter(|_| trophy_width >= 700.0) {
         fit.label(&painter, trophy_width, top + 10.0, Align::Max, 16.0, kit::pal::muted(), &format!("Next: {next}"));
     }
     heading(ui, fit, kx, ky + 10.0, kit::accent(), "Keepsakes");
-    let shelf_height = shelves::height(trophy_width, won.len()).max(if small { 0.0 } else { shelves::height(kw, kept.len()) });
-    let mut nav = shelves::show(ui, fit, 0.0, top + 40.0, trophy_width, kit::pal::amber(), won, "Win a game with friends and it stands here.");
+    let shelf_height = shelves::height(trophy_width, won.len(), small).max(if small { 0.0 } else { shelves::height(kw, kept.len(), false) });
+    let mut nav = shelves::show(ui, fit, 0.0, top + 40.0, trophy_width, kit::pal::amber(), won, "Win a game with friends and it stands here.", small);
     let kept_count = kept.len();
-    let chosen = shelves::show(ui, fit, kx, ky + 40.0, kw, kit::pal::violet(), kept, "What you are given and build together is kept here.");
+    let chosen = shelves::show(ui, fit, kx, ky + 40.0, kw, kit::pal::violet(), kept, "What you are given and build together is kept here.", small);
     nav = chosen.or(nav);
-    let mut y = if small { ky + 40.0 + shelves::height(kw, kept_count) + 30.0 } else { top + 40.0 + shelf_height + 50.0 };
+    let mut y = if small { ky + 40.0 + shelves::height(kw, kept_count, true) + 30.0 } else { top + 40.0 + shelf_height + 50.0 };
 
     // Hats.
     heading(ui, fit, 0.0, y + 10.0, kit::accent(), "Hats");

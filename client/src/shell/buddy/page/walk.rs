@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use banada_core::buddy::{Moment, Stage, DAY_POINTS};
 use banada_ui::{
     self as kit,
-    buddy::{self as art, Dressed},
+    buddy::Dressed,
     fit::{self, Fit},
     format::thousands,
     sealed::{self, Signal},
@@ -15,9 +15,9 @@ use banada_ui::{
     sticker::{self, Sticker},
     text, text_strong,
 };
-use eframe::egui::{self, pos2, Align, Pos2, Sense, Shape, Stroke, Vec2};
+use eframe::egui::{self, pos2, Align, Sense, Shape, Stroke, Vec2};
 
-use super::{super::*, heading, Me};
+use super::{super::*, alone, heading, Me};
 
 /// The ice around a stage nobody has seen yet, how long it strains, and how
 /// long it takes to burst.
@@ -99,12 +99,6 @@ pub(super) fn walk_words(d: &Dressed) -> String {
     }
 }
 
-/// A buddy standing on `foot`, about `tall` points high.
-fn stand(painter: &egui::Painter, d: &Dressed, foot: Pos2, tall: f32, pose: Pose) {
-    let own = tall / banada_ui::buddy3d::tall(d).max(0.92);
-    art::paint_stage(painter, d, standing(d, foot, own), own / d.relative_size(), pose, None);
-}
-
 /// A hover place over (x, y) units, `w` by `h`, that says `words`.
 fn told(ui: &mut egui::Ui, fit: Fit, middle: (f32, f32), size: (f32, f32), id: impl std::hash::Hash + std::fmt::Debug, words: &str) {
     let rect = fit.rect(middle.0 - size.0 / 2.0, middle.1 - size.1 / 2.0, size.0, size.1);
@@ -143,8 +137,8 @@ pub(super) fn behind(ui: &mut egui::Ui, fit: Fit, x: f32, width: f32, ground: f3
         let then = Dressed { stage, hat: hat.filter(|_| stage > Stage::Hatchling), night: false, ..me.dressed };
         let middle = x + each * (i as f32 + 0.5);
         // Younger ones are smaller, and three have less room each.
-        let high = (tall * [0.76, 1.0, 1.0][i.min(2)]).min(each * 1.15);
-        stand(&painter, &then, fit.pos(middle, ground), fit.len(high), Pose::default());
+        let high = (tall * [0.82, 1.0, 1.0][i.min(2)]).min(each * 1.15);
+        alone(&painter, &then, fit.pos(middle, ground), fit.len(high), Pose::default());
         dot(fit, &painter, middle, ground, kit::pal::mint());
         let under = match stage {
             Stage::Hatchling => "Day 1",
@@ -331,7 +325,7 @@ impl BuddyUi {
         let hat = me.save.wearing.filter(|h| me.save.hats.contains(h));
         let then = Dressed { stage: next, hat, night: false, ..*d };
         fit::pool(&painter, block.center(), Vec2::splat(block.width() * 0.62), kit::pal::amber().gamma_multiply(0.22));
-        stand(&painter, &then, pos2(block.center().x, block.bottom()), block.height() * 0.95, Pose { alpha: 0.6 * alpha, ..Pose::default() });
+        alone(&painter, &then, pos2(block.center().x, block.bottom()), block.height(), Pose { alpha: 0.6 * alpha, ..Pose::default() });
     }
 }
 

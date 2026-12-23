@@ -258,7 +258,7 @@ impl CardData {
             (place.here, words)
         });
         let feats = earned(&c.feats);
-        let mut numbers = vec![(c.days.max(1).to_string(), "days together")];
+        let mut numbers = vec![days_together(c.days)];
         match you {
             // Yours is what you did; theirs is what they have.
             Some(you) => {
@@ -302,7 +302,7 @@ impl CardData {
         let save = &settings.buddy;
         let dressed = super::of(settings);
         let standing = games::levels::standing(igloo);
-        let mut numbers = vec![(save.days.max(1).to_string(), "days together")];
+        let mut numbers = vec![days_together(save.days)];
         numbers.extend(played_words(save.played).map(|p| (p, "played")));
         numbers.extend((save.best > 0).then(|| (metres(save.best), "best slide")));
         numbers.extend((save.fish > 0).then(|| (kit::format::thousands(save.fish), "fish caught")));
@@ -1020,7 +1020,7 @@ fn paint_back(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData) -> bool 
                 ui.spacing_mut().item_spacing = Vec2::splat(fit.len(8.0));
                 for &feat in &data.feats {
                     let (rect, response) = ui.allocate_exact_size(fit.vec(52.0, 52.0), Sense::hover());
-                    art::paint_feat(ui.painter(), rect, feat, true);
+                    art::paint_feat(ui.painter(), rect, feat, 1.0);
                     let words = format!("{}: {}", feat.label(), feat.how());
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
                     response.on_hover_text(words);
@@ -1068,6 +1068,12 @@ fn paint_back(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData) -> bool 
         ui.add_space(fit.len(12.0));
     });
     flip
+}
+
+/// The first big number: a buddy is at least a day old.
+fn days_together(days: u32) -> (String, &'static str) {
+    let days = days.max(1);
+    (days.to_string(), if days == 1 { "day together" } else { "days together" })
 }
 
 /// The achievements earned that this build knows.
@@ -1263,7 +1269,7 @@ mod tests {
     fn nothing_is_said_of_a_number_that_is_nothing() {
         let card = Card { name: "Comet".into(), buddy: Buddy::of("Kim"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
         let kim = friend(card.clone(), Some(Standing::default()));
-        assert_eq!(CardData::of(&of_friend(&kim, false, 100), None, &[]).numbers, [("1".to_owned(), "days together")]);
+        assert_eq!(CardData::of(&of_friend(&kim, false, 100), None, &[]).numbers, [("1".to_owned(), "day together")]);
         let card = Card { feats: vec![Feat::ALL[0].word().into(), Feat::ALL[1].word().into()], ..card };
         let kim = friend(card, None);
         let numbers = CardData::of(&of_friend(&kim, false, 100), None, &[]).numbers;

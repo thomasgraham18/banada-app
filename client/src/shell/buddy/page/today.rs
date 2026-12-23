@@ -75,7 +75,7 @@ fn full(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, big: bool, me: &M
     painter.rect_filled(fit.rect(past_card, ground, width - past_card, 3.0), 0.0, kit::look().line);
     fit.neon_line(&painter, past_card - 4.0, past_card + 26.0, ground, 3.0, kit::accent());
 
-    won::show(ui, fit, 0.0, top + 92.0, left, &me.save, &buddy.talk.holds);
+    won::show(ui, fit, 0.0, top + 92.0, left, &me.save, &buddy.talk.holds, false);
     // Older ages grow with a taller window.
     let grown = 1.0 + (extra / 1100.0).min(0.4);
     let oldest = if big { 280.0 } else { 240.0 };
@@ -170,11 +170,12 @@ fn small(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, setting
     let painter = ui.painter().clone();
     let tabs_end = 540.0;
     let days = kit::format::plural(me.save.days.max(1) as usize, "day");
-    fit.words(&painter, width, 104.0, Align::Max, text, 18.0, 0.0, kit::pal::muted(), width - tabs_end, &format!("{days} together"));
+    // The card lying down has no Rename of its own: it goes beside these.
+    const RENAME: f32 = 100.0;
+    fit.words(&painter, width - RENAME, 104.0, Align::Max, text, 18.0, 0.0, kit::pal::muted(), width - RENAME - tabs_end, &format!("{days} together"));
     let rect = Rect::from_min_size(pos2(0.0, LYING_Y), vec2(width, LYING_TALL));
     let mut nav = card::show(buddy, ui, fit, rect, profile::Shape::LyingDown, None, me, settings, you);
-    // The card lying down has no Rename of its own.
-    if link(ui, fit, width, 130.0, kit::accent(), "Rename") {
+    if link(ui, fit, width, 104.0, kit::accent(), "Rename") {
         buddy.open_rename(&me.save.name);
         ui.ctx().request_repaint();
     }
@@ -194,8 +195,7 @@ fn small(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, setting
     }
     let mut y = TILES_Y + all.len().div_ceil(columns) as f32 * TILE_STEP + 26.0;
 
-    won::show(ui, fit, 0.0, y, width, &me.save, &buddy.talk.holds);
-    y += won::TALL + 40.0;
+    y += won::show(ui, fit, 0.0, y, width, &me.save, &buddy.talk.holds, true) + 40.0;
 
     y = small_walk(buddy, ui, fit, y, width, me, settings);
 

@@ -18,9 +18,10 @@ mod won;
 use banada_core::{buddy::Friend, village::Decor};
 use banada_ui::{
     self as kit,
-    buddy::Dressed,
+    buddy::{self as art, Dressed},
     fit::{Arrangement, Fit, Sheet},
     mono_bold,
+    sprite::Pose,
 };
 use eframe::egui::{self, Align, Color32, Sense};
 
@@ -168,6 +169,12 @@ fn link(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, color: Color32, words: &str
         ui.painter().hline(rect.x_range(), rect.bottom(), egui::Stroke::new(1.0, color));
     }
     response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+/// A buddy without its aura, `size` points square, standing on `foot`: how it
+/// is drawn everywhere on the page but on its card.
+fn alone(painter: &egui::Painter, d: &Dressed, foot: egui::Pos2, size: f32, pose: Pose) {
+    art::paint_buddy(painter, d, standing(d, foot, size), size, pose);
 }
 
 /// "Three", "Ten"; above ten in figures.

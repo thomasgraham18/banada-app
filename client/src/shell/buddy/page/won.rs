@@ -8,13 +8,17 @@ use eframe::egui::{self, Align, Sense, Stroke, StrokeKind};
 use super::heading;
 use crate::{services::settings::BuddySave, shell::games::room::shelf};
 
-/// How tall the whole block is, in units.
-pub(super) const TALL: f32 = 190.0;
+/// How tall the whole block is, in units, and how much less with an empty
+/// shelf made low.
+const TALL: f32 = 190.0;
+const LOWER: f32 = 50.0;
 /// A trophy's share of the shelf.
 const TROPHY: f32 = 92.0;
 
-/// The block with its top at `y`, `width` units wide.
-pub(super) fn show(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, save: &BuddySave, holds: &[String]) {
+/// The block with its top at `y`, `width` units wide; `low`: an empty shelf
+/// takes less room. Returns its height.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn show(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, save: &BuddySave, holds: &[String], low: bool) -> f32 {
     let amber = kit::pal::amber();
     heading(ui, fit, x, y + 10.0, kit::accent(), "Won so far");
     let painter = ui.painter().clone();
@@ -38,14 +42,15 @@ pub(super) fn show(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, save
             shown += 1;
         }
     }
+    let less = if shown == 0 && low { LOWER } else { 0.0 };
     if shown == 0 {
-        fit.words(&painter, x + width / 2.0, y + 108.0, Align::Center, text, 18.0, 0.0, kit::pal::muted(), width, "Win a game with friends and it stands here.");
+        fit.words(&painter, x + width / 2.0, y + 108.0 - less, Align::Center, text, 18.0, 0.0, kit::pal::muted(), width, "Win a game with friends and it stands here.");
     }
-    fit.neon_line(&painter, x, x + width, y + 148.0, 3.0, amber);
+    fit.neon_line(&painter, x, x + width, y + 148.0 - less, 3.0, amber);
 
     let step = (width - 6.0 * (Feat::ALL.len() - 1) as f32) / Feat::ALL.len() as f32;
     for (i, _) in Feat::ALL.iter().enumerate() {
-        let tick = fit.rect(x + i as f32 * (step + 6.0), y + 172.0, step, 10.0);
+        let tick = fit.rect(x + i as f32 * (step + 6.0), y + 172.0 - less, step, 10.0);
         if i < save.feats.len() {
             kit::fit::soft(&painter, tick, fit.len(3.0), amber.gamma_multiply(0.8 * kit::look().glow), fit.len(10.0), false);
             painter.rect_filled(tick, fit.len(3.0), amber);
@@ -53,4 +58,5 @@ pub(super) fn show(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, save
             painter.rect_stroke(tick, fit.len(3.0), Stroke::new(fit.len(1.5).max(1.0), kit::look().line), StrokeKind::Inside);
         }
     }
+    TALL - less
 }

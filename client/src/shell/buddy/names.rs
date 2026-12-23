@@ -3,7 +3,7 @@
 //! was typed by the player; it stays, and is on their own wheel too.
 
 use banada_ui::{self as kit, space, wheel::Wheel};
-use eframe::egui::{self, Key};
+use eframe::egui::{self, Align, Key};
 
 use super::BuddyUi;
 use crate::services::settings::SettingsStore;
@@ -77,12 +77,25 @@ impl BuddyUi {
         let enter = response.has_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         let chosen = kit::small_button(ui, &format!("Call it {new}"), new != current) || (enter && new != current);
         let mut done = chosen;
+        // Over the card the two stand in the middle, under the wheel: as wide
+        // as they came out last time.
+        let id = ui.scope_id().with("rename-row");
+        let centred = ui.layout().horizontal_align() == Align::Center;
+        let last: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
+        let lead = if centred { ((ui.available_width() - last) / 2.0).max(0.0) } else { 0.0 };
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = space::S;
+            ui.add_space(lead);
+            let start = ui.cursor().left();
             if kit::small_button(ui, "Surprise me", true) {
                 surprise(wheel);
             }
             done |= kit::small_button(ui, "Never mind", true);
+            let wide = ui.min_rect().right() - start;
+            if wide != last {
+                ui.data_mut(|d| d.insert_temp(id, wide));
+                ui.ctx().request_repaint();
+            }
         });
         if chosen {
             settings.update(|s| s.buddy.style(|b| b.name = new));

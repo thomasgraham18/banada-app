@@ -48,7 +48,7 @@ fn told(feat: Feat, have: u32, need: u32) -> (String, String) {
         Feat::Wardrobe => one("hat", "hats"),
         Feat::OpenDoor => format!("{} more friend's buddy over", in_words(left)),
         Feat::OutVisiting => format!("Visit {} more", if left == 1 { "friend".to_owned() } else { format!("{} friends", left) }),
-        _ => feat.how().to_owned(),
+        _ => feat.short().to_owned(),
     };
     match feat {
         Feat::IceLegs | Feat::Avalanche => (under, crate::shell::snow_run::metres(have)),
@@ -103,14 +103,16 @@ pub(super) fn paint(ui: &mut egui::Ui, fit: Fit, rect: Rect, n: usize, one: &Nea
     let line = if n == 0 { color } else { kit::look().line };
     fit.card(&painter, at, 20.0, 1.5, line, if n == 0 { 0.8 } else { 0.0 });
 
-    // The picture fills what the words leave, and no wider than the card.
-    let tall = (h - AROUND_PICTURE).max(40.0).min(w * 0.8);
-    let middle = fit.pos(x + w / 2.0, y + 22.0 + (h - AROUND_PICTURE).max(40.0) / 2.0);
-    let square = Rect::from_center_size(middle, Vec2::splat(fit.len(tall)));
+    // The picture fills what the words leave.
+    let tall = (h - AROUND_PICTURE).max(40.0);
+    let picture = fit.rect(x + w * 0.05, y + 22.0, w * 0.9, tall);
     match one.prize {
-        Prize::Feat(feat) => art::paint_feat(&painter, square, feat, true),
-        Prize::Hat(hat) => art::paint_hat(&painter, square, hat, true),
-        Prize::Rank(standing) => levels::emblem(&painter, square, &levels::rank_of(&standing)),
+        Prize::Feat(feat) => art::paint_feat(&painter, picture, feat, 1.0),
+        Prize::Hat(hat) => art::paint_hat(&painter, picture, hat, true),
+        Prize::Rank(standing) => {
+            let square = Rect::from_center_size(picture.center(), Vec2::splat(picture.width().min(picture.height())));
+            levels::emblem(&painter, square, &levels::rank_of(&standing));
+        }
     }
     let bar = y + h - 100.0;
     fit.progress(&painter, fit.rect(x + 22.0, bar, w - 44.0, 4.0), one.near, color);

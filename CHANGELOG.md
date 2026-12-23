@@ -27,6 +27,8 @@ Semantic Versioning.
 - **Your buddy's page is redrawn** to use the whole window. Today shows its card, what is left to do today, the
   walk to its next age, what you are close to getting and who came to the door. Collection has its trophies,
   keepsakes, hats and achievements. "Not your animal? Try another" is now on About.
+- On your buddy's page, achievements now have little pictures of their own and say in a short line what
+  wins them. Only the buddy on its card wears its aura, and a buddy one day old has "1 day together".
 
 ### Fixed
 - Mr. Walrus's game room: the column with Game night, the tables and the picked game no longer runs off the right edge of the window.

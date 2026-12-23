@@ -15,7 +15,8 @@ use std::{
 };
 
 use banada_core::{
-    buddy::{Gift, Species, Stage},
+    buddy::{Feat, Gift, Species, Stage},
+    village::Goal,
     visit::{Back, Kind, Left, Visit, Treat},
 };
 use banada_ui::buddy::Hat;
@@ -26,6 +27,7 @@ use serde_json::{json, Value};
 use super::{buddy, App, Page};
 use crate::{
     games::{
+        bricks::Globe,
         finishes::{Finished, Thing},
         gift,
     },
@@ -211,7 +213,13 @@ impl App {
             }
             "talk" => {
                 self.need_buddy()?;
-                self.test_talk();
+                self.test_talk(&["fourinarow", "night_crown", "fourinarow_silver", "fourinarow_bronze", "chess_bronze", "every_friend"]);
+                self.test_state()
+            }
+            // Filled shelves and all four numbers on the card.
+            "trophies" => {
+                self.need_buddy()?;
+                self.test_trophies();
                 self.test_state()
             }
             "friends" => {
@@ -451,8 +459,28 @@ impl App {
                 self.test_state()
             }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, table <state>, chess <state>, crown [off], winter, decor <key|all|none>, village built|empty|pot <project> <n>, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, table <state>, chess <state>, crown [off], trophies, winter, decor <key|all|none>, village built|empty|pot <project> <n>, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, state.".into()),
         }
+    }
+
+    /// Made-up wins and crowns, keepsakes, and a while of playing, fishing
+    /// and sliding behind it.
+    fn test_trophies(&mut self) {
+        self.test_talk(&["night_crown", "fourinarow", "fourinarow_gold", "board", "fourinarow_silver", "chess_bronze", "dice_bronze", "every_friend"]);
+        self.settings.update(|s| {
+            let save = &mut s.buddy;
+            (save.days, save.played, save.best, save.fish, save.brought) = (41, 15_600, 1_840, 212, 9);
+            save.feats = vec![Feat::Unpacked, Feat::IceLegs, Feat::Marathon, Feat::GoneFishing, Feat::Regular];
+            save.hats = vec![Hat::Toque, Hat::Goggles];
+        });
+        let friends: Vec<String> = self.friends.others().iter().map(|f| f.owner.clone()).take(4).collect();
+        self.games.igloo.update(|i| {
+            (i.hosted, i.visited) = (friends.clone(), friends.iter().take(1).cloned().collect());
+            let globe = |night, landmarks, friends| Globe { night, day: 20, landmarks, friends };
+            i.bricks.globes = vec![globe(1, 14, Vec::new()), globe(2, 9, friends.iter().take(2).cloned().collect())];
+            i.bricks.book_closed = Some("2026-12-01".into());
+            i.village.keepsakes = Goal::ALL.iter().copied().take(2).collect();
+        });
     }
 
     fn test_state(&self) -> Result<Value, String> {

@@ -120,7 +120,8 @@ fn shelves_take_what_does_not_fit_onto_the_next() {
     assert_eq!(shelves::split(1010.0, 4), (4, 1));
     assert_eq!(shelves::split(1010.0, 14), (6, 3));
     assert_eq!(shelves::split(1010.0, 0), (1, 1));
-    assert!(shelves::height(1010.0, 14) > shelves::height(1010.0, 4));
+    assert!(shelves::height(1010.0, 14, false) > shelves::height(1010.0, 4, false));
+    assert!(shelves::height(1010.0, 0, true) < shelves::height(1010.0, 0, false));
 }
 
 /// The page at every window size, on each of the tabs drawn on a sheet.

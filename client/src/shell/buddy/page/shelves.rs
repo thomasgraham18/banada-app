@@ -20,6 +20,8 @@ use crate::shell::{games, Nav};
 const PICTURE: f32 = 176.0;
 const LEAST: f32 = 168.0;
 const STEP: f32 = 262.0;
+/// Where the line of an empty shelf made low runs.
+const EMPTY_LOW: f32 = 62.0;
 
 /// What a thing on a shelf is drawn as.
 pub(super) enum Art {
@@ -75,23 +77,28 @@ pub(super) fn split(width: f32, count: usize) -> (usize, usize) {
     (fit.min(count.max(1)), count.max(1).div_ceil(fit))
 }
 
-/// The height of `count` things on shelves `width` units wide.
-pub(super) fn height(width: f32, count: usize) -> f32 {
+/// The height of `count` things on shelves `width` units wide; `low`: an
+/// empty one takes less room.
+pub(super) fn height(width: f32, count: usize, low: bool) -> f32 {
+    if count == 0 && low {
+        return EMPTY_LOW + 8.0;
+    }
     PICTURE + 70.0 + (split(width, count).1 - 1) as f32 * STEP
 }
 
 /// The shelves with their top at (x, y); `empty` is written on one with
 /// nothing to stand on it. Returns what a click chose.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn show(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, color: Color32, things: Vec<Thing>, empty: &str) -> Option<Nav> {
+pub(super) fn show(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, color: Color32, things: Vec<Thing>, empty: &str, low: bool) -> Option<Nav> {
     let painter = ui.painter().clone();
     let (per, shelves) = split(width, things.len());
     let each = width / per as f32;
+    let line = if things.is_empty() && low { EMPTY_LOW } else { PICTURE };
     for n in 0..shelves {
-        fit.neon_line(&painter, x, x + width, y + n as f32 * STEP + PICTURE, 3.0, color);
+        fit.neon_line(&painter, x, x + width, y + n as f32 * STEP + line, 3.0, color);
     }
     if things.is_empty() {
-        fit.words(&painter, x + width / 2.0, y + PICTURE - 40.0, Align::Center, text, 19.0, 0.0, kit::pal::muted(), width, empty);
+        fit.words(&painter, x + width / 2.0, y + line - 30.0, Align::Center, text, 19.0, 0.0, kit::pal::muted(), width, empty);
     }
     let mut nav = None;
     for (i, thing) in things.into_iter().enumerate() {

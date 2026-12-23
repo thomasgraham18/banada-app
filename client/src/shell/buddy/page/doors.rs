@@ -11,7 +11,7 @@ use banada_ui::{
 };
 use eframe::egui::{self, pos2, vec2, Align, Rect, Sense, Stroke};
 
-use super::{super::visit::Wave, heading, link, Me};
+use super::{super::visit::Wave, alone, heading, link, Me};
 use crate::{
     games::visits::{self, Entry},
     services::friends::Sent,
@@ -73,13 +73,12 @@ fn row(ui: &mut egui::Ui, fit: Fit, rect: Rect, entry: &Entry, me: &Me, hidden: 
     let painter = ui.painter().clone();
     let wide = w >= 560.0;
     let face = if wide { 110.0 } else { 92.0 };
-    let size = fit.len((h - 14.0).min(if wide { 112.0 } else { 94.0 }));
+    let size = fit.len((h - 14.0).min(face - 4.0));
     let foot = fit.pos(x + face / 2.0, y + h - 8.0);
     // Their buddy as it is now, or a stranger's footprints.
     if let Some(friend) = me.pal(&entry.pal) {
         let dressed = Dressed::from_card(&friend.card);
-        let own = size / banada_ui::buddy3d::tall(&dressed).max(0.92);
-        art::paint_buddy(&painter, &dressed, super::super::standing(&dressed, foot, own), own, Pose::default());
+        alone(&painter, &dressed, foot, size, Pose::default());
     } else {
         art::paint_little_igloo(&painter, Rect::from_center_size(foot - vec2(0.0, size / 3.0), vec2(size, size * 0.55)), kit::accent());
     }
