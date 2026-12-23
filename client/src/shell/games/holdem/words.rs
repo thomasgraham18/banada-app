@@ -100,7 +100,7 @@ pub fn doing(view: &TableView, seat: usize, me: Option<usize>, opened: Option<u3
         _ if view.turn == Some(seat) => ("thinking...".to_owned(), Tone::Turn),
         Some(Move::Fold) => quiet("folded"),
         Some(Move::Check) => quiet("checked"),
-        Some(Move::Call) => (format!("called {}", thousands(spot.bet)), Tone::Chips),
+        Some(Move::Call) => (format!("called {}", thousands(spot.bet)), Tone::Quiet),
         Some(Move::Raise { to }) if view.street != Street::Preflop && opened.is_none_or(|o| o == to) => (format!("bet {}", thousands(to)), Tone::Chips),
         Some(Move::Raise { to }) => (format!("raised to {}", thousands(to)), Tone::Chips),
         // The blinds, put in before anyone's turn.

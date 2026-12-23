@@ -1,7 +1,8 @@
 //! The shell total as a mechanical counter, every digit of it. It climbs
 //! steadily to what is in the purse, never past it, and each digit turns like a
 //! wheel: up when shells come in, down when they are spent. Digits are one
-//! width, so nothing shifts. A long total is written smaller, then broken at its
+//! width, so nothing shifts, and one leaves its place as the next comes in,
+//! never over each other. A long total is written smaller, then broken at its
 //! commas: it is never cut or rounded. Its name ("1.23 billion") goes beside it.
 
 use crate::smooth;
@@ -43,8 +44,15 @@ fn broken(text: &str, most: usize) -> Vec<&str> {
 const DOWN: f64 = 0.35;
 /// A win much bigger than the last step takes this long to count up.
 const BIG: f64 = 1.4;
-/// The fastest a wheel turns, in digits a second.
-const FASTEST: f32 = 30.0;
+/// From one digit of a wheel to the next, as a share of the line's height:
+/// a little more than a digit is tall.
+const WAY: f32 = 0.62;
+/// A turning digit is drawn in this many bands, fainter towards the edges.
+const BANDS: usize = 12;
+/// The fastest a wheel turns, in digits a second: a calm roll, however much
+/// comes in. After spending it turns back faster, to what there is.
+const FASTEST: f32 = 10.0;
+const BACK: f32 = 24.0;
 
 /// Where one total is on its way.
 #[derive(Clone, Default)]
@@ -65,10 +73,10 @@ impl Counter {
         Counter { from: value, to: value, started: now, takes: 0.0, seen: now, ..Counter::default() }
     }
 
-    /// The amount on show at `now`.
-    fn shown(&self, now: f64) -> Shells {
+    /// The amount on show at `now`, and how much of the next shell is in.
+    fn shown(&self, now: f64) -> (Shells, f64) {
         if self.takes <= 0.0 || now >= self.started + self.takes {
-            return self.to;
+            return (self.to, 0.0);
         }
         let t = ((now - self.started) / self.takes).clamp(0.0, 1.0);
         let up = self.to >= self.from;
@@ -78,9 +86,12 @@ impl Counter {
         const PARTS: u64 = 1 << 20;
         let done = (t * PARTS as f64) as u64;
         if up {
-            self.from + self.to.saturating_sub(self.from).part(done, PARTS)
+            let all = self.to.saturating_sub(self.from);
+            let come = all.roughly() * done as f64 / PARTS as f64;
+            // Of many shells at once nobody sees a part of one.
+            (self.from + all.part(done, PARTS), if come < 1e9 { come.fract() } else { 0.0 })
         } else {
-            self.from.saturating_sub(self.from.saturating_sub(self.to).part(done, PARTS))
+            (self.from.saturating_sub(self.from.saturating_sub(self.to).part(done, PARTS)), 0.0)
         }
     }
 
@@ -88,7 +99,7 @@ impl Counter {
         if value == self.to {
             return;
         }
-        let shown = self.shown(now);
+        let shown = self.shown(now).0;
         let down = value < shown;
         let change = if down { -shown.saturating_sub(value).roughly() } else { value.saturating_sub(shown).roughly() };
         self.takes = if down {
@@ -96,8 +107,9 @@ impl Counter {
         } else if self.step > 0.0 && change > self.step * 8.0 {
             BIG
         } else {
-            // As long as the last step took to come, so it never stops between.
-            (now - self.started).clamp(0.3, 1.2)
+            // A little longer than the last step took to come: the next one is
+            // there before this one is over, so it never stops between.
+            ((now - self.started) * 1.1).clamp(0.3, 1.2)
         };
         if change > 0.0 && self.takes < BIG {
             self.step = change;
@@ -107,25 +119,31 @@ impl Counter {
         self.started = now;
     }
 
-    /// Turn the wheels towards `text`. True while any is still turning.
-    fn turn(&mut self, text: &str, up: bool, dt: f32) -> bool {
-        let digits: Vec<f32> = text.chars().rev().filter_map(|c| c.to_digit(10)).map(|d| d as f32).collect();
-        self.wheels.truncate(digits.len());
+    /// Turn the wheels towards `text`, with `part` of one more on its way in.
+    /// True while any is still turning.
+    fn turn(&mut self, text: &str, part: f64, up: bool, dt: f32) -> bool {
+        // Each digit stands a moment before it gives way.
+        let t = ((part as f32 - 0.4) / 0.6).clamp(0.0, 1.0);
+        let mut carry = t * t * (3.0 - 2.0 * t);
+        self.wheels.truncate(text.chars().filter(char::is_ascii_digit).count());
         let mut turning = false;
-        for (i, &want) in digits.iter().enumerate() {
+        for (i, digit) in text.chars().rev().filter_map(|c| c.to_digit(10)).enumerate() {
+            // As in a car: a wheel moves on while the one after it leaves its
+            // 9, so that together they never say more than there is.
+            let want = digit as f32 + carry;
+            carry = if digit == 9 { carry } else { 0.0 };
             let Some(wheel) = self.wheels.get_mut(i) else {
                 self.wheels.push(want);
                 continue;
             };
             let left = if up { want - *wheel } else { *wheel - want }.rem_euclid(10.0);
-            if !(0.02..=9.98).contains(&left) {
+            let by = if up { FASTEST } else { BACK } * dt;
+            if left <= by || left > 9.9 {
                 *wheel = want;
-                continue;
+            } else {
+                *wheel = (*wheel + if up { by } else { -by }).rem_euclid(10.0);
+                turning = true;
             }
-            let by = (left * 16.0).clamp(4.0, FASTEST) * dt;
-            let by = by.min(left);
-            *wheel = (*wheel + if up { by } else { -by }).rem_euclid(10.0);
-            turning = true;
         }
         turning
     }
@@ -152,7 +170,7 @@ pub struct Laid {
 
 /// This frame of the total called `id`. Asks for the next one while it moves.
 pub fn roll(ctx: &egui::Context, id: egui::Id, value: Shells) -> Rolled {
-    let (now, dt) = ctx.input(|i| (i.time, i.stable_dt.min(0.05)));
+    let (now, dt) = ctx.input(|i| (i.time, i.stable_dt.min(0.5)));
     let looking = smooth::watched(ctx);
     let mut c = ctx.data_mut(|d| d.get_temp::<Counter>(id)).unwrap_or_else(|| Counter::at(value, now));
     // Just arrived on the page, or nobody is looking: no counting.
@@ -161,9 +179,9 @@ pub fn roll(ctx: &egui::Context, id: egui::Id, value: Shells) -> Rolled {
     }
     c.aim(value, now);
     c.seen = now;
-    let shown = c.shown(now);
+    let (shown, part) = c.shown(now);
     let text = digits(shown);
-    let turning = c.turn(&text, c.to >= c.from, dt);
+    let turning = c.turn(&text, part, c.to >= c.from, dt);
     if turning || shown != c.to {
         smooth::next(ctx);
     }
@@ -234,16 +252,24 @@ impl Rolled {
                     digit -= 1;
                     let at = self.wheels.get(digit).copied().unwrap_or(0.0);
                     let (low, part) = (at.floor() as u32 % 10, at.fract());
-                    let window = painter.with_clip_rect(Rect::from_min_size(pos2(x, top), vec2(wide + extra, *height)).intersect(painter.clip_rect()));
-                    // One digit gives way to the next: a short way, fading, so
-                    // that none is ever seen cut or over the line next to it.
-                    let way = height * 0.2;
-                    for (d, y, seen) in [(low, top - part * way, 1.0 - part), ((low + 1) % 10, top + (1.0 - part) * way, part)] {
-                        let c = char::from_digit(d, 10).unwrap_or('0');
-                        let color = color.gamma_multiply((seen * 2.2 - 0.85).clamp(0.0, 1.0));
-                        window.galley(pos2(x, y), Self::glyph(painter, c, font, color), color);
-                        if part == 0.0 {
-                            break;
+                    let glyph = |d: u32| Self::glyph(painter, char::from_digit(d, 10).unwrap_or('0'), font, color);
+                    if part == 0.0 {
+                        painter.galley(pos2(x, top), glyph(low), color);
+                    } else {
+                        // The next digit comes in right behind the last, as on
+                        // a drum: never over each other, and gone before the
+                        // edge, so none is cut or over what stands next to it.
+                        let way = height * WAY;
+                        let pair = [(glyph(low), top - part * way), (glyph((low + 1) % 10), top + (1.0 - part) * way)];
+                        for band in 0..BANDS {
+                            let from = band as f32 / BANDS as f32;
+                            let window = Rect::from_min_size(pos2(x, top + from * height), vec2(wide + extra, height / BANDS as f32));
+                            let off = (from + 0.5 / BANDS as f32 - 0.5).abs();
+                            let color = color.gamma_multiply(((0.5 - off) / 0.2).clamp(0.0, 1.0));
+                            let window = painter.with_clip_rect(window.intersect(painter.clip_rect()));
+                            for (galley, y) in &pair {
+                                window.galley_with_override_text_color(pos2(x, *y), galley.clone(), color);
+                            }
                         }
                     }
                 } else {
@@ -265,27 +291,50 @@ mod tests {
         c.aim(131u32.into(), 1.0);
         let mut last = Shells::from(100u32);
         for i in 0..=60 {
-            let shown = c.shown(1.0 + f64::from(i) / 60.0);
+            let shown = c.shown(1.0 + f64::from(i) / 60.0).0;
             assert!(shown >= last && shown <= Shells::from(131u32), "{shown}");
             last = shown;
         }
-        assert_eq!(c.shown(3.0), Shells::from(131u32));
+        assert_eq!(c.shown(3.0).0, Shells::from(131u32));
+    }
+
+    #[test]
+    fn income_every_second_is_one_long_roll() {
+        let (mut c, mut purse) = (Counter::at(5_000u32.into(), 0.0), 5_000u32);
+        let (mut due, mut last) = (1.0, Shells::from(5_000u32));
+        for frame in 1..=1_200 {
+            let now = f64::from(frame) / 60.0;
+            // The village's second is up to two frames late.
+            if now >= due {
+                purse += 300;
+                c.aim(purse.into(), now);
+                due = now + 1.0 + f64::from(frame % 3) / 60.0;
+            }
+            let shown = c.shown(now).0;
+            assert!(shown <= Shells::from(purse));
+            // From the third second on it moves in every frame.
+            assert!(now < 2.1 || shown > last, "it stands still at {now}");
+            last = shown;
+        }
     }
 
     #[test]
     fn spending_is_over_quickly_and_ends_exact() {
         let mut c = Counter::at(500_000_000u32.into(), 0.0);
         c.aim(200_000_000u32.into(), 1.0);
-        assert!(c.shown(1.1) < Shells::from(500_000_000u32));
-        assert_eq!(c.shown(1.0 + DOWN), Shells::from(200_000_000u32));
+        assert!(c.shown(1.1).0 < Shells::from(500_000_000u32));
+        assert_eq!(c.shown(1.0 + DOWN).0, Shells::from(200_000_000u32));
     }
 
     #[test]
     fn wheels_come_to_rest_on_the_number() {
         let mut c = Counter::at(0u32.into(), 0.0);
-        c.turn("1,299", true, 0.016);
+        c.turn("1,299", 0.0, true, 0.016);
+        // The last shell half in: all three wheels leave together.
+        assert!(!c.turn("1,299", 0.7, true, 0.1));
+        assert_eq!(c.wheels, [9.5, 9.5, 2.5, 1.0]);
         for _ in 0..600 {
-            c.turn("1,300", true, 0.016);
+            c.turn("1,300", 0.0, true, 0.016);
         }
         assert_eq!(c.wheels, [0.0, 0.0, 3.0, 1.0]);
     }
@@ -309,8 +358,8 @@ mod tests {
         let big = Shells::pow10(40);
         let mut c = Counter::at(big, 0.0);
         c.aim(big + Shells::from(1_000u32), 1.0);
-        let mid = c.shown(1.2);
+        let mid = c.shown(1.2).0;
         assert!(mid > big && mid < big + Shells::from(1_000u32), "{mid}");
-        assert_eq!(c.shown(3.0), big + Shells::from(1_000u32));
+        assert_eq!(c.shown(3.0).0, big + Shells::from(1_000u32));
     }
 }

@@ -1,4 +1,4 @@
-use banada_core::buddy::{Buddy, Moment, Stage};
+use banada_core::buddy::{Buddy, Stage};
 
 use super::*;
 use crate::{games::visits::Entry, services::settings::SettingsStore};
@@ -79,26 +79,19 @@ fn the_stages_behind_and_ahead_follow_the_card() {
 }
 
 #[test]
-fn a_surprise_is_never_named_before_it_comes() {
-    for (days, points) in [(1, 10), (41, 560), (79, 700), (200, 200), (1, u32::MAX)] {
-        let coming = walk::coming(days, points);
-        for (i, one) in coming.iter().enumerate() {
-            let said = format!("{} {}", one.title, one.under.unwrap_or_default());
-            assert!(Moment::ALL.iter().all(|m| !said.to_lowercase().contains(&m.label().to_lowercase())), "{said}");
-            assert_eq!(one.under.is_some(), i == 0);
-            assert!(one.day > days);
-        }
+fn the_next_surprise_is_counted_down_to() {
+    assert_eq!(walk::next_moment(41, 560), Some(4));
+    for (days, points) in [(1, 10), (79, 700), (200, 200), (1, u32::MAX)] {
+        assert!(walk::next_moment(days, points).is_none_or(|left| left > 0));
     }
-    assert_eq!(walk::coming(41, 560)[0].title, "In 4 days");
-    assert_eq!(walk::coming(41, 560)[1].title, "Day 80");
-    assert!(walk::coming(180, 5_000).is_empty());
+    assert_eq!(walk::next_moment(180, 5_000), None);
 }
 
 #[test]
-fn a_new_stage_breaks_out_of_the_ice() {
+fn a_new_stage_breaks_out_of_the_ice_and_the_next_one_stays_in_it() {
     assert!(matches!(walk::ice(0.5), walk::Ice::Sealed(s) if s > 0.4));
     assert!(matches!(walk::ice(1.2), walk::Ice::Burst(_)));
-    assert_eq!(walk::ice(2.0), walk::Ice::Open);
+    assert_eq!(walk::ice(2.1), walk::Ice::Sealed(0.0));
 }
 
 #[test]

@@ -609,7 +609,7 @@ pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, 
             pressed = Some(Top::Right);
         }
     }
-    let at = pos2(end, stage.at(0.0, stage.pick(4.0, 2.0)).y);
+    let at = pos2(end, stage.at(0.0, stage.pick(14.0, 2.0)).y);
     let purse = purse::paint(ui, purse::Room::Column { at, wide: room, low: stage.small }, &sizes, row.save, row.note);
     ui.data_mut(|d| d.insert_temp(egui::Id::unique(PURSE), purse));
     pressed
@@ -683,28 +683,6 @@ pub(in crate::shell) fn ledge(ui: &egui::Ui, stage: &Stage, ledge: &Ledge, face:
 }
 
 // ------------------------------------------------ Lines, numbers, plates ---
-
-/// The line across the table at `y` units that is also the clock: `part`
-/// (0 to 1) of it is lit, with `label` in a box on it.
-pub(in crate::shell) fn turn_bar(ui: &egui::Ui, stage: &Stage, y: f32, label: &str, part: f32, color: Color32) {
-    let painter = ui.painter();
-    let (left, span) = (stage.cx() - stage.span() / 2.0, stage.span());
-    let width = stage.len(stage.pick(4.0, 3.0)).max(2.0);
-    painter.line_segment([stage.at(left, y), stage.at(left + span, y)], Stroke::new(width, kit::look().line));
-    let part = part.clamp(0.0, 1.0);
-    if part > 0.0 {
-        kit::paint::neon_line(painter, vec![stage.at(left, y), stage.at(left + span * part, y)], width, color);
-    }
-    let style = Type::label(stage, stage.pick(17.0, 13.0)).glowing();
-    let galley = line_galley(painter, stage.len(span) - 40.0, label, &style, color);
-    let size = vec2(galley.size().x + stage.len(36.0), galley.size().y.max(stage.len(stage.pick(31.0, 23.0))) + 3.0);
-    let plate = Rect::from_center_size(stage.mid(0.0, y), size);
-    painter.rect_filled(plate, kit::radius::BUTTON, kit::look().ground);
-    painter.rect_stroke(plate, kit::radius::BUTTON, Stroke::new(1.5, color), StrokeKind::Inside);
-    let extra = style.font.size * style.spacing;
-    put(painter, plate.center() - (galley.size() - vec2(extra, 0.0)) / 2.0, galley, &style, color);
-    named(ui, plate, label);
-}
 
 /// How it ended: large glowing words centred on `dx` from the middle at `y`,
 /// and a plain sentence under them. `shown`: 0 to 1, as it comes up.
@@ -941,7 +919,6 @@ mod tests {
                     assert!(!action_button(ui, &s, s.centred(0.0, 300.0, 200.0, 80.0), &Action::new("Hit", "take a card", kit::pal::mint()).main(), true));
                     assert!(!action_button(ui, &s, s.centred(0.0, 400.0, 90.0, 40.0), &Action::new("Split", "", kit::pal::violet()).cant("needs two equal cards"), true));
                     assert!(!chip_choice(ui, s.mid(0.0, 500.0), s.len(80.0), kit::pal::mint(), "60M", "Add 60M shells to the bet", true, true));
-                    turn_bar(ui, &s, 428.0, "Your turn", 0.6, kit::pal::cyan());
                     headline(ui, &s, 0.0, 350.0, 600.0, "You win 1.8B", "Your 19 beats his 18.", kit::pal::mint(), 1.0);
                     card(ui.painter(), s.area(0.0, 0.0, 80.0, 112.0), Some(("10", 1)), Shade::Dim, false);
                     card_place(ui.painter(), &s, s.area(90.0, 0.0, 62.0, 87.0), "next card");

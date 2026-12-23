@@ -10,7 +10,8 @@ use banada_ui::{
 use eframe::egui::{self, vec2, Align, CursorIcon, Galley, Rect, Sense, Shape, Stroke};
 use serde_json::Value;
 
-use super::super::{pot, GameRoom};
+
+use super::{super::{pot, GameRoom}, games::Choice};
 use crate::games::{
     economy::{pot as money, stake_time},
     save::IglooSave,
@@ -199,6 +200,9 @@ pub fn buttons(ui: &mut egui::Ui, fit: Fit, open: Rect, buddies: Rect, look: &Lo
         _ if offer.bet.is_zero() => "for the trophy, friends can sit down".to_owned(),
         _ => format!("bet {}, friends can sit down", offer.bet.short()),
     };
+    let against = offer.kind.pot != banada_core::pot::Pot::Only && offer.kind.fill > 0;
+    // Alone it stands in the middle.
+    let open = if against { open } else { Rect::from_center_size(open.union(buddies).center(), open.size()) };
     let parts = [Part::Words("Open a table")];
     let lit = Button { under: Some(Under::Words(under)), size: look.open, border: 3.0, radius: 20.0, enabled: offer.can_open, ..Button::lit("Open a table", &parts) };
     let mut response = fit.button(ui, open, &lit);
@@ -208,7 +212,7 @@ pub fn buttons(ui: &mut egui::Ui, fit: Fit, open: Rect, buddies: Rect, look: &Lo
     if response.clicked() {
         pressed = Some(Pressed::Open);
     }
-    if offer.kind.pot != banada_core::pot::Pot::Only && offer.kind.fill > 0 {
+    if against {
         let parts = [Part::Words("Against buddies")];
         let quiet = Button { under: Some(Under::Words("starts now, for fun".to_owned())), size: look.buddies, radius: 20.0, ..Button::outline("Against buddies", &parts, kit::accent()) };
         if fit.button(ui, buddies, &quiet).clicked() {
@@ -216,4 +220,12 @@ pub fn buttons(ui: &mut egui::Ui, fit: Fit, open: Rect, buddies: Rect, look: &Lo
         }
     }
     pressed
+}
+
+/// The way into a game with a page of its own. Whether it was pressed.
+pub fn play(ui: &mut egui::Ui, fit: Fit, at: Rect, size: f32, game: Choice) -> bool {
+    let under = if game.alone() { "starts when you're ready" } else { "alone or with friends" };
+    let parts = [Part::Words("Play")];
+    let lit = Button { under: Some(Under::Words(under.to_owned())), size, border: 3.0, radius: 20.0, ..Button::lit("Play", &parts) };
+    fit.button(ui, at, &lit).clicked()
 }

@@ -50,7 +50,7 @@ pub(super) fn columns(stage: &Stage, me: Option<usize>, n: usize) -> Vec<Column>
     let (left, right) = sides(me, n);
     // How far from the middle each place is, from the walrus outwards.
     let (inner, w): (&[f32], f32) = match (stage.small, me.is_some()) {
-        (false, true) => (&[250.0, 430.0], 170.0),
+        (false, true) => (&[270.0, 450.0], 170.0),
         (false, false) => (&[262.0, 372.0, 482.0], 104.0),
         (true, true) => (&[138.0, 262.0], 116.0),
         (true, false) => (&[110.0, 195.0, 280.0], 82.0),

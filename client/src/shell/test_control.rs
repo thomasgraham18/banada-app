@@ -486,6 +486,13 @@ impl App {
                 self.games.igloo.update(|i| i.table_unit = unit);
                 self.test_state()
             }
+            // So many of each helper in the village: shells that come in.
+            "crew" => {
+                let n = number(first, 500u32)?;
+                self.need_buddy()?;
+                self.games.igloo.update(|i| i.bricks.crew = [n; 6]);
+                self.test_state()
+            }
             "crown" => {
                 self.need_buddy()?;
                 self.friends.test_crown(first != Some("off"));

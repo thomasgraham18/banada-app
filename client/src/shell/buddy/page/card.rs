@@ -36,6 +36,8 @@ pub(super) fn data(buddy: &BuddyUi, me: &Me, settings: &Settings, you: Option<&Y
         }
     };
     data.dressed = me.dressed;
+    // What stands at its spot is on Home; here the card is over the page's line.
+    data.spot.clear();
     // Levels show once they have thawed.
     if !me.opened.has(Page::Levels) {
         data.standing = None;
@@ -60,7 +62,7 @@ pub(super) fn foot(me: &Me) -> profile::Foot {
 
 /// Draw the card at `at` (units) and do what is pressed on it.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn show(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Rect, shape: profile::Shape, line: Option<f32>, me: &Me, settings: &mut SettingsStore, you: Option<&You>) -> Option<Nav> {
+pub(super) fn show(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Rect, shape: profile::Shape, me: &Me, settings: &mut SettingsStore, you: Option<&You>) -> Option<Nav> {
     let data = data(buddy, me, settings.get(), you);
     let foot = foot(me);
     let moves = buddy.moves();
@@ -68,7 +70,7 @@ pub(super) fn show(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Rect, s
     let mut paint = |ui: &mut egui::Ui, painter: &Painter, ground: Pos2, full: f32, play: Option<(Play, f64)>| {
         live(living, ui, painter, ground, full, play, &me.dressed, moves);
     };
-    let how = profile::How { line, moves, buddy: Some(&mut paint) };
+    let how = profile::How { moves, buddy: Some(&mut paint) };
     let drawn = profile::show(ui, fit, at, shape, &data, &foot, how);
     let nav = drawn.pressed.and_then(|pressed| match pressed {
         profile::Pressed::LevelUp => Some(Nav::LevelUp(1)),

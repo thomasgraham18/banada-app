@@ -321,7 +321,7 @@ impl Felt {
             let [cx, cy, w] = match (stage.small, face.is_some()) {
                 (false, true) if tight => [3.0 + k * 34.0, 96.0, 32.0],
                 (false, true) => [11.0 + k * 39.0, 86.0, 36.0],
-                (false, false) => [wide.min(208.0) - if tight { 32.0 } else { 44.0 } + k * 8.0, 136.0 + k * 4.0, if tight { 18.0 } else { 20.0 }],
+                (false, false) => [wide.min(208.0) - if tight { 32.0 } else { 38.0 } + k * 8.0, 136.0 + k * 4.0, if tight { 18.0 } else { 20.0 }],
                 (true, true) => [1.0 + k * 26.0, 50.0, 24.0],
                 (true, false) => [12.0 + k * 8.0, 58.0 + k * 3.0, 14.0],
             };
@@ -370,7 +370,7 @@ impl Felt {
         tt::named(ui, name, &info.name);
         // The Lucky Tusk lies at the buddy's feet, as the player's does.
         if info.tusk {
-            let at = stage.at(x + text_dx - 8.0, stage.pick(210.0, 132.0));
+            let at = stage.at(x + text_dx - 14.0, stage.pick(210.0, 132.0));
             igloo_art::paint_tusk(painter, at, stage.len(stage.pick(22.0, 16.0)));
         }
 
@@ -382,7 +382,7 @@ impl Felt {
             _ if stage.small => wide - text_dx - 2.0,
             // Clear of the two small backs.
             _ if tight => wide - text_dx - 40.0,
-            _ => 70.0,
+            _ => 68.0,
         });
         let number = tt::words(painter, stage.at(text_x, stage.pick(143.0, 97.0)), Align2::LEFT_TOP, backs, &chips, &big, fade(kit::pal::warm_white()));
         let note = info.note.map(|note| (note, if note == "Away" { "away" } else { "stand-in" }));

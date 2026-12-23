@@ -175,7 +175,7 @@ impl GameRoom {
             return;
         }
         self.closed = closed.clone();
-        if self.lobby.chosen.is_some_and(|g| self.closed.held.contains(&g)) {
+        if self.lobby.chosen.and_then(lobby::games::Choice::table).is_some_and(|g| self.closed.held.contains(&g)) {
             self.lobby.chosen = None;
         }
         let Some(dir) = &self.solo_dir else { return };

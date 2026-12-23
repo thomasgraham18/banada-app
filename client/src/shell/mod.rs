@@ -1060,7 +1060,8 @@ impl App {
         if self.hidden {
             self.games.hidden();
         } else if buddy::has_buddy(self.settings.get()) {
-            if let Some(again) = self.games.poll(self.settings.get(), self.friends.others(), &mut self.notes) {
+            let counting = in_entry(self.page, Page::Buddy) && kit::smooth::watched(ctx);
+            if let Some(again) = self.games.poll(self.settings.get(), self.friends.others(), counting, &mut self.notes) {
                 ctx.request_repaint_after(again);
             }
         }

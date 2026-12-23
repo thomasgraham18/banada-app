@@ -12,9 +12,18 @@ Semantic Versioning.
 - The result stands in big words for a moment and then the table clears itself for the next bet. A click, Space or Enter clears it sooner.
 - Placing a bet has its own screen: the amount in big numbers, the chips in the middle and one Deal button.
 - At the friends' table the clock is a thin bar, and the four reactions are behind a React button under your buddy.
+- **A calmer Igloo Hold'em:** smaller cards in the middle, your own hand in the centre with its name beside it, and the list of hands behind a "Best hands" button.
+- **Every game in the game room works the same way:** point at one to see it on Mr. Walrus's table, click to pick it, then press Play or open a table. No game starts from one click any more.
+- The neon sign over the table shows the name of the game you picked, in its own colour. With none picked it is Mr. Walrus's game room.
+- Your shell count at the top right goes up all the time, on every page of your buddy and its games, and its digits roll smoothly one after the other.
+- The walk on your buddy's page is calmer: only the next surprise is counted down to, and the tree and the snowman are gone.
 
 ### Fixed
 - A bet no longer grows by itself when your chips become worth more. It stays as close as it can to the shells you bet last time, and only says "same as last time" when it is.
+- The outline in the game room follows your pointer, so it always matches the game on the table.
+- What your buddy grows into is hidden in the ice again until it gets there.
+- Your buddy's card stands in front of the glowing line and the village things.
+- In small windows the other Hold'em players' cards no longer cover their buddies.
 
 ## [0.60.11] - 2026-12-23
 

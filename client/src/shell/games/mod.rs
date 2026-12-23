@@ -180,9 +180,9 @@ impl Games {
     }
 
     /// Every frame: the day's shells, what growing up brings, and Brick by
-    /// Brick's crew. Only once the player has met the buddy. Returns when the
+    /// Brick's crew. `counting`: the purse is on show. Only once the player has met the buddy. Returns when the
     /// crew wants to be looked at again.
-    pub fn poll(&mut self, settings: &Settings, friends: &[Friend], notes: &mut Notifications) -> Option<Duration> {
+    pub fn poll(&mut self, settings: &Settings, friends: &[Friend], counting: bool, notes: &mut Notifications) -> Option<Duration> {
         let save = &settings.buddy;
         if save.name.is_empty() {
             return None;
@@ -196,7 +196,7 @@ impl Games {
                 economy::hut_sardine(i, hut)
             });
         }
-        let again = (save.days > 0).then(|| self.bricks.poll(&mut self.igloo, friends, sardine, notes));
+        let again = (save.days > 0).then(|| self.bricks.poll(&mut self.igloo, friends, sardine, counting, notes));
         let stage = buddy::of(settings).stage;
         if stage > Stage::Hatchling && self.igloo.get().stages_paid < stage as u32 {
             let shells = self.igloo.update(|i| economy::grew_up(i, stage));
@@ -972,12 +972,12 @@ mod tests {
         let mut games = Games::new(None, &mut settings);
         settings.update(|s| s.buddy.days = 1);
         for _ in 0..3 {
-            games.poll(settings.get(), &[], &mut notes);
+            games.poll(settings.get(), &[], false, &mut notes);
         }
         assert_eq!((games.igloo.get().shells, games.igloo.get().jellies), (100u32.into(), 0));
         settings.update(|s| s.buddy.days = 21);
         for _ in 0..3 {
-            games.poll(settings.get(), &[], &mut notes);
+            games.poll(settings.get(), &[], false, &mut notes);
         }
         assert_eq!((games.igloo.get().shells, games.igloo.get().jellies), ((100u32 + 20 + 250).into(), 1));
         assert_eq!(notes.newest_first().count(), 1);
@@ -988,7 +988,7 @@ mod tests {
         let mut settings = settings();
         settings.update(|s| s.buddy.name.clear());
         let mut games = Games::new(None, &mut settings);
-        games.poll(settings.get(), &[], &mut Notifications::default());
+        games.poll(settings.get(), &[], false, &mut Notifications::default());
         assert_eq!(games.igloo.get().shells, 0);
     }
 
