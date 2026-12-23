@@ -14,7 +14,7 @@ const MOOD_CARD: (f32, f32) = (170.0, 202.0);
 /// Its height in two rows, where its words are on one line.
 const TWO_ROWS: f32 = 178.0;
 /// What stands under the moods: the notes and the reroll.
-const UNDER: f32 = 218.0;
+const UNDER: f32 = 232.0;
 /// The most the note about its icon is wide.
 const NOTE: f32 = 660.0;
 

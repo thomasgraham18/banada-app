@@ -386,6 +386,7 @@ and look at the pictures. The report only finds some faults; the owner still doe
 ```
 python3 scripts/ui_test.py start client --fresh      # or: start admin
 python3 scripts/ui_test.py tour --pages mods,pantry  # no --pages: every page; pictures and report.txt in target/ui-test/tour/<app>/
+python3 scripts/ui_sizes.py --pages today,game-night  # after a layout change: 25 window sizes, zoomed, scrolled, new player; --quick: 5 sizes
 python3 scripts/ui_test.py tree                      # then click / type / key / scroll / resize / shot
 python3 scripts/ui_test.py do "buddy fox grown toque"  # client only, see below
 python3 scripts/ui_test.py stop                      # ends only what `start` started
