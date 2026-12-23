@@ -14,13 +14,6 @@ Semantic Versioning.
 - **Game hours:** Banada now keeps how long you play each game, by month and year, on a new "Game hours"
   page under Play. It counts Steam and Epic games, Minecraft, and full-screen games Windows knows about, while
   Banada is running. It stays on your PC, and a box on the page switches it off.
-- **A new player card:** a friend's card, and your own, is your buddy in its own neon frame with its level, a few
-  numbers and the send buttons at the foot. FLIP turns it over to the rest. In a low window a
-  friend's card lies down, so it stays easy to read.
-- The buddy's places are one slim bar with your treats and every digit of your shells beside it. In a small window
-  only the place you are on keeps its name.
-- Installing Banada has nothing to press: run the setup, watch the bar, and Banada opens. It now puts an icon on the desktop too.
-- Game hours and the bar of places fit small and very wide windows better: small print never gets too tiny to read.
 
 ### Changed
 - **Home is now one village.** With a buddy, your bear igloo, your friends' little igloos, the
@@ -36,6 +29,22 @@ Semantic Versioning.
 - **The friends' table at Igloo 21 has a new look**, the pot game too: your friends sit around Mr. Walrus,
   your cards and buttons are big at the bottom, and every button says what it does.
 - **A new Igloo Hold'em table**, solo and with friends: it fills the page with the others along the top in the order they play, and you at the bottom. Every number says what it is, every move says what it costs, what each player did is written out, and the five cards that win are lit. "Give up" is now "Leave game".
+- **A new player card:** a friend's card, and your own, is your buddy in its own neon frame with its level, a few
+  numbers and the send buttons at the foot. FLIP turns it over to the rest. In a low window a
+  friend's card lies down, so it stays easy to read.
+- The buddy's places are one slim bar with your treats and every digit of your shells beside it. In a small window
+  only the place you are on keeps its name.
+- Installing Banada has nothing to press: run the setup, watch the bar, and Banada opens. It now puts an icon on the desktop too.
+- Game hours and the bar of places fit small and very wide windows better: small print never gets too tiny to read.
+- **Your buddy's page is redrawn** to use the whole window. Today shows its card, what is left to do today, the
+  walk to its next age, what you are close to getting and who came to the door. Collection has its trophies,
+  keepsakes, hats and achievements. "Not your animal? Try another" is now on About.
+- On your buddy's page, achievements now have little pictures of their own and say in a short line what
+  wins them. Only the buddy on its card wears its aura, and a buddy one day old has "1 day together".
+- **A new game room:** every game stands on a shelf with what it is under its name. Pick one and it lands on
+  Mr. Walrus's table with you at it, with your bet as chips under it. Open tables, Game night, the boards and
+  Thaw & Order are beside it. Igloo 21, Hold'em, Polar Pulse and Snow Run open with one click. On a small
+  window a game's options open with an Options button.
 
 ### Fixed
 - Mr. Walrus's game room: the column with Game night, the tables and the picked game no longer runs off the right edge of the window.

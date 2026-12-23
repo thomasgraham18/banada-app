@@ -43,7 +43,7 @@ use crate::{
 /// The standing card as drawn: its width and height in units.
 pub(in crate::shell) const CARD: Vec2 = Vec2::new(680.0, 1300.0);
 /// The small strip as drawn.
-#[allow(dead_code)] // the buddy page is next to use it
+#[allow(dead_code)] // for a place that shows a buddy small
 pub(in crate::shell) const STRIP: Vec2 = Vec2::new(640.0, 190.0);
 /// The card lying down as drawn.
 pub(in crate::shell) const LYING: Vec2 = Vec2::new(870.0, 390.0);
@@ -101,7 +101,6 @@ pub(in crate::shell) struct CardData {
 }
 
 /// What stands at the foot of the card.
-#[allow(dead_code)] // the buddy page is next to use it
 pub(in crate::shell) enum Foot {
     None,
     /// Yours: Level up and buying many.
@@ -123,7 +122,6 @@ pub(in crate::shell) struct OwnFoot {
     pub next_rank: Option<String>,
 }
 
-#[allow(dead_code)] // the buddy page is next to use it
 impl OwnFoot {
     pub fn of(save: &IglooSave, species: banada_core::buddy::Species) -> OwnFoot {
         use games::levels as rules;
@@ -164,7 +162,6 @@ impl SendFoot {
 
 /// What was pressed on a card.
 #[derive(Clone, Copy, PartialEq, Debug)]
-#[allow(dead_code)] // the buddy page is next to use it
 pub(in crate::shell) enum Pressed {
     LevelUp,
     BuyMost,
@@ -178,7 +175,6 @@ pub(in crate::shell) enum Pressed {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-#[allow(dead_code)] // the buddy page is next to use it
 pub(in crate::shell) enum Shape {
     /// The whole card, any size (`CARD` as drawn). It turns over.
     Standing,
@@ -189,12 +185,12 @@ pub(in crate::shell) enum Shape {
 }
 
 /// Paints the buddy on the card instead of `show`: standing on the point, a
-/// grown one `size` points square (as `kit::buddy::paint_stage`).
-pub(in crate::shell) type Buddy<'a> = &'a mut dyn FnMut(&mut egui::Ui, &Painter, Pos2, f32);
+/// grown one `size` points square (as `kit::buddy::paint_stage`), making the
+/// move "Say hi" asked for.
+pub(in crate::shell) type Buddy<'a> = &'a mut dyn FnMut(&mut egui::Ui, &Painter, Pos2, f32, Option<(Play, f64)>);
 
 /// How a card is drawn, past what it says.
 #[derive(Default)]
-#[allow(dead_code)] // the buddy page is next to use it
 pub(in crate::shell) struct How<'a> {
     /// Neon stubs at the card's sides at this height (units from its top),
     /// where a page's line runs into it.
@@ -204,7 +200,6 @@ pub(in crate::shell) struct How<'a> {
     pub buddy: Option<Buddy<'a>>,
 }
 
-#[allow(dead_code)] // the buddy page is next to use it
 pub(in crate::shell) struct Drawn {
     pub pressed: Option<Pressed>,
     /// The lower half of the card, in points: where the name wheel goes.
@@ -236,7 +231,7 @@ pub(super) fn forget(ctx: &egui::Context) {
 impl CardData {
     /// A place in the lineup. `you`: it is the player's own. `tags`: what
     /// they lead the group in.
-    fn of(place: &Place, you: Option<&You>, tags: &[&'static str]) -> CardData {
+    pub(super) fn of(place: &Place, you: Option<&You>, tags: &[&'static str]) -> CardData {
         let dressed = place.dressed();
         let own = you.is_some();
         let by = if own { "You" } else { place.owner };
@@ -263,7 +258,7 @@ impl CardData {
             (place.here, words)
         });
         let feats = earned(&c.feats);
-        let mut numbers = vec![(c.days.max(1).to_string(), "days together")];
+        let mut numbers = vec![days_together(c.days)];
         match you {
             // Yours is what you did; theirs is what they have.
             Some(you) => {
@@ -303,12 +298,11 @@ impl CardData {
     /// Your own card, from your settings and igloo. What the page knows
     /// besides (`doing`, `holds`, `tusk`, `tags`, `lately`, `pc`, `spot`,
     /// `friends_see`) starts empty, to be filled in.
-    #[allow(dead_code)] // the buddy page is next to use it
-    pub fn own(settings: &Settings, igloo: &IglooSave) -> CardData {
+        pub fn own(settings: &Settings, igloo: &IglooSave) -> CardData {
         let save = &settings.buddy;
         let dressed = super::of(settings);
         let standing = games::levels::standing(igloo);
-        let mut numbers = vec![(save.days.max(1).to_string(), "days together")];
+        let mut numbers = vec![days_together(save.days)];
         numbers.extend(played_words(save.played).map(|p| (p, "played")));
         numbers.extend((save.best > 0).then(|| (metres(save.best), "best slide")));
         numbers.extend((save.fish > 0).then(|| (kit::format::thousands(save.fish), "fish caught")));
@@ -419,7 +413,6 @@ fn missing(data: &CardData, foot: &Foot) -> f32 {
 
 /// The name wheel over the lower half of a card (`Drawn::lower`), while it is
 /// open (`BuddyUi::open_rename` on `Pressed::Rename`).
-#[allow(dead_code)] // the buddy page is next to use it
 pub(in crate::shell) fn rename_over(ui: &mut egui::Ui, lower: Rect, buddy: &mut super::BuddyUi, settings: &mut crate::services::settings::SettingsStore) {
     ui.painter().rect_filled(lower, kit::radius::CARD, kit::look().ground);
     ui.painter().rect_stroke(lower, kit::radius::CARD, Stroke::new(1.0, kit::accent().gamma_multiply(0.6)), StrokeKind::Inside);
@@ -529,16 +522,15 @@ fn buddy_on(ui: &mut egui::Ui, fit: Fit, card: Rect, x: f32, ground: f32, tall: 
     let foot = fit.pos(x, ground);
     // An aura reaches far: it stops at the card's inner line.
     let painter = ui.painter().with_clip_rect(card.shrink(fit.len(FRAME)).intersect(ui.clip_rect()));
-    if let Some(paint) = how.buddy.as_mut() {
-        paint(ui, &painter, foot, own / relative);
-        return;
-    }
     let time = super::alive(ui, dressed, how.moves);
     let play = time.and_then(|t| {
         let into = t - state.since;
         (into >= 0.0 && into < buddy3d::length(dressed, state.play)).then_some((state.play, into))
     });
-    art::paint_stage(&painter, dressed, super::standing(dressed, foot, own), own / relative, Pose { play, ..Pose::default() }, time);
+    match how.buddy.as_mut() {
+        Some(paint) => paint(ui, &painter, foot, own / relative, play),
+        None => art::paint_stage(&painter, dressed, super::standing(dressed, foot, own), own / relative, Pose { play, ..Pose::default() }, time),
+    }
 
     // The trophy in the right corner, and a thing of its spot in each corner
     // that is free.
@@ -851,15 +843,21 @@ fn standing(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData, foot: &Foo
         let top = y - 22.0;
         level_bar(fit, &painter, x, top, wide, 14.0, standing, data, glow);
         level_row(ui, fit, x, top - 27.0, wide, (34.0, 20.0), standing, data);
-        if matches!(foot, Foot::Own(_)) {
-            let response = ui.interact(fit.rect(x, top - 46.0, wide, 68.0), ui.scope_id().with("levels"), Sense::click());
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "All about levels"));
-            if response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text("All about levels").clicked() {
-                *pressed = Some(Pressed::Levels);
-            }
-        }
+        levels_link(ui, fit.rect(x, top - 46.0, wide, 68.0), foot, pressed);
     }
     flip
+}
+
+/// Your own level, in `rect`, leads to the Levels page.
+fn levels_link(ui: &mut egui::Ui, rect: Rect, foot: &Foot, pressed: &mut Option<Pressed>) {
+    if !matches!(foot, Foot::Own(_)) {
+        return;
+    }
+    let response = ui.interact(rect, ui.scope_id().with("levels"), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "All about levels"));
+    if response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text("All about levels").clicked() {
+        *pressed = Some(Pressed::Levels);
+    }
 }
 
 /// The card lying down. True: FLIP was pressed.
@@ -884,6 +882,7 @@ fn lying(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData, foot: &Foot, 
         emblem(ui, fit, x + wide - badge + 6.0, 10.0, badge, standing);
         level_row(ui, fit, x, y + 16.0, wide, (28.0, 18.0), standing, data);
         level_bar(fit, &painter, x, y + 34.0, wide, 11.0, standing, data, glow);
+        levels_link(ui, fit.rect(x, y, wide, 56.0), foot, pressed);
         y += 69.0;
     }
     if !data.numbers.is_empty() {
@@ -1021,7 +1020,7 @@ fn paint_back(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData) -> bool 
                 ui.spacing_mut().item_spacing = Vec2::splat(fit.len(8.0));
                 for &feat in &data.feats {
                     let (rect, response) = ui.allocate_exact_size(fit.vec(52.0, 52.0), Sense::hover());
-                    art::paint_feat(ui.painter(), rect, feat, true);
+                    art::paint_feat(ui.painter(), rect, feat, 1.0);
                     let words = format!("{}: {}", feat.label(), feat.how());
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
                     response.on_hover_text(words);
@@ -1069,6 +1068,12 @@ fn paint_back(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData) -> bool 
         ui.add_space(fit.len(12.0));
     });
     flip
+}
+
+/// The first big number: a buddy is at least a day old.
+fn days_together(days: u32) -> (String, &'static str) {
+    let days = days.max(1);
+    (days.to_string(), if days == 1 { "day together" } else { "days together" })
 }
 
 /// The achievements earned that this build knows.
@@ -1264,7 +1269,7 @@ mod tests {
     fn nothing_is_said_of_a_number_that_is_nothing() {
         let card = Card { name: "Comet".into(), buddy: Buddy::of("Kim"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
         let kim = friend(card.clone(), Some(Standing::default()));
-        assert_eq!(CardData::of(&of_friend(&kim, false, 100), None, &[]).numbers, [("1".to_owned(), "days together")]);
+        assert_eq!(CardData::of(&of_friend(&kim, false, 100), None, &[]).numbers, [("1".to_owned(), "day together")]);
         let card = Card { feats: vec![Feat::ALL[0].word().into(), Feat::ALL[1].word().into()], ..card };
         let kim = friend(card, None);
         let numbers = CardData::of(&of_friend(&kim, false, 100), None, &[]).numbers;

@@ -169,6 +169,11 @@ impl Games {
     }
 
     #[cfg(feature = "ui-testing")]
+    pub fn test_waiting(&mut self, friends: &[Friend]) -> bool {
+        self.room.test_waiting(&mut self.igloo, friends)
+    }
+
+    #[cfg(feature = "ui-testing")]
     pub fn test_board(&mut self, game: banada_core::gamenight_result::NightGame, settings: &SettingsStore, friends: &[Friend]) -> bool {
         self.room.test_board(game, settings, friends)
     }
@@ -493,7 +498,6 @@ pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
     kit::mono_label(ui, &under, 11.0, kit::pal::muted(), 0.1);
 }
 
-pub use levels::{card as level_card, Press as LevelPress};
 pub use bricks::paint_ledger;
 pub use market::{name_frame, trail};
 pub use stall::{draw as draw_stall, fitted as fit_stall, out_at_home as stall_at_home};

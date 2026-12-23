@@ -31,8 +31,6 @@ use crate::{
     },
 };
 
-/// Room for one thing on the ground beside a little igloo.
-pub const THING: f32 = 44.0;
 /// A little igloo (as in the lineup).
 const IGLOO: Vec2 = vec2(84.0, 44.0);
 /// How long the bell swings for a friend who came in.
@@ -463,6 +461,9 @@ mod tests {
         assert!(swing(0.2).abs() > 0.2);
         assert_eq!((swing(2.0), swing(60.0)), (0.0, 0.0));
     }
+
+    /// Room for one thing on the ground beside a little igloo.
+    const THING: f32 = 44.0;
 
     /// Ground things stay in their slot of `THING`.
     #[test]

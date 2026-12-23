@@ -1,6 +1,6 @@
 //! Drawing the buddies and what belongs to them: the hatch's ice block, the
 //! moods' props, the hats, the igloo they live beside and the Snow Run scene.
-//! Everything is the approved boards' SVG (`buddy_art`, or the strings here).
+//! Props and scenery are the approved boards' SVG; hats and achievements are stickers.
 
 use crate::sticker::Sticker;
 use banada_core::buddy::{Buddy, Card, Feat, Glow, Stage};
@@ -10,7 +10,6 @@ use serde::{Deserialize, Serialize};
 use crate::{
     aura::paint_glow,
     buddy3d,
-    buddy_art as art,
     sprite::{self, hex, Play, Pose},
     Item,
 };
@@ -95,6 +94,19 @@ impl Hat {
     /// What it takes, as on the board.
     pub fn how(self) -> &'static str {
         self.feat().how()
+    }
+
+    /// How to win it, as a thing to do, in a line.
+    pub fn todo(self) -> &'static str {
+        match self {
+            Hat::Toque => "Install a pack",
+            Hat::Scarf => "Play with three friends",
+            Hat::Goggles => "Slide 1,000 m",
+            Hat::Lantern => "Come by when the server is off",
+            Hat::ChefHat => "Have 5 friends over",
+            Hat::ExplorerCap => "Visit 5 friends",
+            Hat::Visor => "Beat 3 friends at Hold'em",
+        }
     }
 
     fn sticker(self) -> Sticker {
@@ -543,28 +555,50 @@ pub fn paint_note(painter: &Painter, at: Pos2, tall: f32, pair: bool, color: Col
 pub fn paint_hat(painter: &Painter, rect: Rect, hat: Hat, earned: bool) {
     let what = hat.sticker();
     let pose = Pose { alpha: if earned { 1.0 } else { 0.35 }, ..Pose::default() };
-    let rect = rect.shrink(rect.width() * 0.06);
+    let rect = rect.shrink2(rect.size() * 0.06);
     crate::sticker::paint_in(painter, crate::sticker::fitted(rect, what, 0.5), what, pose);
 }
 
-/// An achievement's drawing (its hat, if it comes with one); dim until earned.
-pub fn paint_feat(painter: &Painter, rect: Rect, feat: Feat, earned: bool) {
-    let Some(lines) = art::feat(feat) else {
-        if let Some(hat) = Hat::of(feat) {
-            paint_hat(painter, rect, hat, earned);
-        }
-        return;
+/// Each achievement's picture, as the Collection's drawing has them.
+fn feat_sticker(feat: Feat) -> Sticker {
+    match feat {
+        Feat::Unpacked => Sticker::Hut,
+        Feat::IceLegs => Sticker::SnowRun,
+        Feat::Marathon => Sticker::Bell,
+        Feat::GoneFishing => Sticker::Salmon,
+        Feat::Regular => Sticker::FlagAmber,
+        Feat::ParcelService => Sticker::PlaceDepot,
+        Feat::OpenDoor => Sticker::HatChef,
+        Feat::FullIgloo => Sticker::IglooAwake,
+        Feat::Wardrobe => Sticker::HatToque,
+        Feat::Furniture => Sticker::DeckChair,
+        Feat::Avalanche => Sticker::GreatSpruce,
+        Feat::OutVisiting => Sticker::Mailbox,
+        Feat::Handy => Sticker::Spyglass,
+        Feat::NightWatch => Sticker::SnowLantern,
+        Feat::WeatherReport => Sticker::VanePost,
+        Feat::ClearSkies => Sticker::Balloon,
+        Feat::DugOut => Sticker::Snowballs,
+        Feat::Lookout => Sticker::Lighthouse,
+        Feat::MendedNet => Sticker::FishRack,
+        Feat::CalmWinter => Sticker::Snowman,
+        Feat::DealtIn => Sticker::Igloo21,
+        Feat::CardShark => Sticker::Holdem,
+        Feat::StoneFace => Sticker::StoneStack,
+        Feat::NorthernLights => Sticker::AuroraScarf,
+    }
+}
+
+/// An achievement's picture. `near`: how far along it is, full colour when
+/// done (1), a bit dimmed when begun, dark when not.
+pub fn paint_feat(painter: &Painter, rect: Rect, feat: Feat, near: f32) {
+    let alpha = match () {
+        _ if near >= 1.0 => 1.0,
+        _ if near > 0.0 => 0.7,
+        _ => 0.38,
     };
-    let color = if earned { crate::pal::amber() } else { crate::pal::muted() };
-    let pose = Pose { alpha: if earned { 1.0 } else { 0.5 }, ..Pose::default() };
-    sprite::paint(painter, &format!("feat{feat:?}{earned}"), [0.0, 0.0, 44.0, 44.0], 16.0, rect, pose, |f| {
-        let lines = format!(
-            r##"<g fill="none" stroke="{}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{}</g>"##,
-            hex(color),
-            lines
-        );
-        if earned { f.glow(5.0, color, &lines) } else { lines }
-    });
+    let what = feat_sticker(feat);
+    crate::sticker::paint_in(painter, crate::sticker::fitted(rect, what, 0.5), what, Pose { alpha, ..Pose::default() });
 }
 
 /// The tray icon: the buddy's head, with an amber dot when it holds
@@ -782,12 +816,9 @@ mod tests {
     }
 
     #[test]
-    fn the_run_igloo_draws_and_every_achievement_has_a_picture() {
+    fn the_run_igloo_draws() {
         let pixels = sprite::render(BEAR_VIEW, &neon(1.0, &bear(GROUND_HEX)), [404, 190]).expect("valid SVG");
         assert!(pixels.chunks(4).filter(|p| p[3] > 0).count() > 4000);
-        for feat in Feat::ALL {
-            assert_ne!(art::feat(*feat).is_some(), Hat::of(*feat).is_some(), "{feat:?}");
-        }
     }
 
     #[test]

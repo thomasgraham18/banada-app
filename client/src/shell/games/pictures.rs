@@ -82,11 +82,6 @@ pub fn holdem(painter: &Painter, rect: Rect, color: Color32) {
     sticker_tile(painter, rect, Sticker::Holdem, color);
 }
 
-/// A pair of scales.
-pub fn fair(painter: &Painter, rect: Rect, color: Color32) {
-    sticker_tile(painter, rect, Sticker::FairGames, color);
-}
-
 /// The board, with its ice blocks stacked.
 pub fn four_in_a_row(painter: &Painter, rect: Rect, color: Color32) {
     sticker_tile(painter, rect, Sticker::Icefall, color);

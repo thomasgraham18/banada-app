@@ -199,6 +199,13 @@ pub(super) fn cocoa_line(from: &[String]) -> Option<String> {
     Some(if rest.is_empty() { format!("Cocoa from {last}") } else { format!("Cocoa from {} and {last}", rest.join(", ")) })
 }
 
+/// The player's own place. `crowns`: the hands' crown, the Lucky Tusk and
+/// Game Night's.
+pub(super) fn own_place<'a>(y: &'a You, save: &VillageSave, talk: &'a Shown, crowns: (bool, bool, bool)) -> Place<'a> {
+    let (crown, tusk, star) = crowns;
+    Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, at_holdem: false, standing: Some(y.standing), tusk, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown: crown || star, star, at: None, holds: &talk.holds, court: talk.court.iter().any(String::is_empty) }
+}
+
 /// A friend's place. `court`: a ruling is about them today.
 pub(super) fn of_friend(f: &Friend, court: bool, now: u64) -> Place<'_> {
     Place {
@@ -232,7 +239,7 @@ pub(super) fn of_friend(f: &Friend, court: bool, now: u64) -> Place<'_> {
 /// tusk and Game Night's crown.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn people<'a>(mine: Option<&'a You>, others: &'a [Friend], save: &VillageSave, site: &Site, (crown, tusk, star): (bool, bool, bool), talk: &'a Shown, now: u64) -> Vec<Place<'a>> {
-    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, at_holdem: false, standing: Some(y.standing), tusk, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown: crown || star, star, at: None, holds: &talk.holds, court: talk.court.iter().any(String::is_empty) });
+    let me = mine.map(|y| own_place(y, save, talk, (crown, tusk, star)));
     let theirs = others.iter().map(|f| of_friend(f, talk.court.contains(&f.key), now));
     let mut places: Vec<Place> = me.into_iter().chain(theirs).collect();
     let keys: Vec<&str> = mine.map(|y| y.key.as_str()).into_iter().chain(others.iter().map(|f| f.key.as_str())).collect();

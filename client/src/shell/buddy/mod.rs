@@ -49,7 +49,7 @@ use banada_core::{
 use banada_ui::{
     self as kit,
     buddy::{self as art, Dressed, Hat},
-    igloo_art, Item,
+    Item,
     space, text, text_strong,
     buddy3d,
     sprite::{Play, Pose},
@@ -419,7 +419,7 @@ pub struct BuddyUi {
     rerolling: bool,
     /// The part of its page shown.
     pub(super) tab: page::Tab,
-    /// The guestbook shows every line, not only the newest.
+    /// The whole guestbook is open over its page.
     all_guests: bool,
     up: Option<Up>,
     pub mood: Mood,
@@ -490,9 +490,9 @@ pub struct BuddyUi {
     rink: bool,
     /// It was just woken from a doze: it stretches.
     woke: Option<Instant>,
-    /// Its page shows the ice around newly unlocked stages break: which
-    /// stage it had when last seen, and since when.
-    thaw: Option<(usize, Instant)>,
+    /// Its page shows the ice around the newly unlocked stage break, since
+    /// then.
+    thaw: Option<Instant>,
     /// Home should scroll to its Updates list (the player said yes to several).
     pub show_updates: bool,
     /// Windows' "Animation effects" switch, looked up now and then.

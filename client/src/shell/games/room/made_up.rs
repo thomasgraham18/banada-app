@@ -60,5 +60,5 @@ impl Screen for Board {
 }
 
 pub fn screen(game: NightGame) -> Option<(Look, Box<dyn Screen>)> {
-    KINDS.iter().any(|k| k.game == game).then(|| (Look { about: "Made up.", color: banada_ui::accent, picture: super::super::pictures::igloo21 }, Box::new(Board) as Box<dyn Screen>))
+    KINDS.iter().any(|k| k.game == game).then(|| (Look { about: "Made up.", short: "Made up", color: banada_ui::accent, picture: super::super::pictures::igloo21 }, Box::new(Board) as Box<dyn Screen>))
 }
