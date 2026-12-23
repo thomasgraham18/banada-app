@@ -186,6 +186,11 @@ impl App {
                 });
                 self.test_state()
             }
+            // Holding a block of ice takes a real hand: this is one.
+            "thaw" => {
+                self.buddy.test_thaw();
+                Ok(json!(true))
+            }
             // The simple Banada's sign, made up (`Feature::sign`).
             "sign" => {
                 use crate::features::SignState;

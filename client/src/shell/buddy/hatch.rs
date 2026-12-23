@@ -105,6 +105,9 @@ pub struct Hatch {
     failed: bool,
     /// The block being held, and since when.
     held: Option<(usize, f64)>,
+    /// UI-testing builds: `do thaw` holds the first block all the way.
+    #[cfg(feature = "ui-testing")]
+    pub thaw: bool,
 }
 
 impl Hatch {
@@ -274,6 +277,10 @@ impl Hatch {
                         if progress >= 1.0 {
                             thawed = Some(species);
                         }
+                    }
+                    #[cfg(feature = "ui-testing")]
+                    if i == 0 && std::mem::take(&mut self.thaw) {
+                        thawed = Some(species);
                     }
                     let cracked = (progress * 3.0) as u8;
                     let shake = if moves && held { (time * 30.0).sin() as f32 * 0.04 * progress } else { 0.0 };

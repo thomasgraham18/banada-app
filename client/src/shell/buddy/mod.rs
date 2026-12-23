@@ -1823,6 +1823,10 @@ impl BuddyUi {
 /// goes the way the app itself would.
 #[cfg(feature = "ui-testing")]
 impl BuddyUi {
+    pub fn test_thaw(&mut self) {
+        self.hatch.thaw = true;
+    }
+
     /// Have this buddy, through the owner's testing editor's change
     /// (`BuddySave::edit`), and leave the first meeting behind.
     pub fn test_make(&mut self, settings: &mut SettingsStore, species: Species, stage: Stage, hat: Option<Hat>) {
