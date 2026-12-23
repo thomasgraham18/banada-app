@@ -43,7 +43,7 @@ impl Rig {
         let (table, friends, time) = (&mut self.table, self.friends.others(), self.time);
         let mut out = self.ctx.run_ui(input, |ui| {
             table.poll(ui.ctx(), desk.igloo, desk.notes);
-            table.show(ui, &mut desk, friends, time);
+            table.show(ui, &mut desk, friends, &mut false, time);
         });
         out.textures_delta.clear();
         let mut said = String::new();
@@ -93,7 +93,7 @@ fn every_state_says_what_it_should() {
         ("empty", &["Take a seat", "The first to sit picks", "Chips game: free, the Walrus pays", "This month's wins"][..]),
         ("seated", &["Deal", "Deals in 2", "Leave seat", "Chips game: free, the Walrus pays"]),
         ("shells", &["Shell game: you bet 50 shells, an evening", "Deals in 2"]),
-        ("turn", &["Call", "Fold", "Raise", "Nervous sweat", "stand-in"]),
+        ("turn", &["Call", "Fold", "Raise", "React", "stand-in"]),
         ("raise", &["Call", "Half pot"]),
         ("waiting", &["Waiting for "]),
         ("runout", &["Nothing left to bet", "No more betting"]),

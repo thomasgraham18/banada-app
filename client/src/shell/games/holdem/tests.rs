@@ -74,7 +74,7 @@ impl Rig {
 
     /// Press what says `words`.
     fn click(&mut self, words: &str) {
-        let at = self.lines().into_iter().find(|(w, _)| w.eq_ignore_ascii_case(words)).unwrap_or_else(|| panic!("nothing says {words}")).1.center();
+        let at = self.lines().into_iter().find(|(w, _)| w.trim().eq_ignore_ascii_case(words)).unwrap_or_else(|| panic!("nothing says {words}")).1.center();
         let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
         self.events = vec![egui::Event::PointerMoved(at)];
         self.frame();
@@ -209,6 +209,28 @@ fn leave_game_asks_first_and_costs_what_it_says() {
     // The second "Leave game" is the one that leaves.
     rig.click("Leave game");
     assert!(over(&rig));
+}
+
+#[test]
+fn the_list_of_hands_is_put_away_and_the_move_still_made() {
+    let mut rig = Rig::new("turn");
+    let open = |rig: &mut Rig| rig.frames(2).contains("BEST AT THE TOP");
+    rig.frames(30);
+    assert!(!open(&mut rig), "closed until asked for");
+    rig.click("Best hands");
+    assert!(open(&mut rig));
+    rig.click("Best hands");
+    assert!(!open(&mut rig));
+    rig.click("Best hands");
+    rig.events = vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }];
+    rig.frame();
+    assert!(!open(&mut rig), "Escape");
+    rig.click("Best hands");
+    let moved = |rig: &Rig| rig.igloo.get().poker.solo.as_ref().map_or(0, |s| s.moves.len());
+    let before = moved(&rig);
+    rig.click("Fold");
+    assert!(!open(&mut rig), "a press elsewhere");
+    assert!(moved(&rig) > before, "and it still did its own job");
 }
 
 #[test]
