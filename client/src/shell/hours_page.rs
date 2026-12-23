@@ -83,7 +83,7 @@ pub fn show(ui: &mut egui::Ui, page: &mut HoursPage, settings: &mut SettingsStor
     // New minutes show without a touch.
     ui.ctx().request_repaint_after(READ_AGAIN);
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
-        let by = fit::flow_scale(ui.available_size());
+        let by = fit::comfort(ui.ctx());
         kit::page_scroll(ui, |ui| {
             // A column of its own: the page's own width is already set.
             ui.vertical(|ui| {

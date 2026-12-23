@@ -95,7 +95,7 @@ fn hat_state(hat: Hat, save: &BuddySave, dressed: &Dressed) -> HatState {
 
 /// One hat's card filling `rect` (units). True when it is to be put on or
 /// taken off.
-fn hat_card(ui: &mut egui::Ui, fit: Fit, rect: Rect, hat: Hat, me: &Me, big: bool) -> bool {
+fn hat_card(ui: &mut egui::Ui, fit: Fit, rect: Rect, hat: Hat, me: &Me) -> bool {
     let (x, y, w, h) = (rect.left(), rect.top(), rect.width(), rect.height());
     let state = hat_state(hat, &me.save, &me.dressed);
     let at = fit.rect(x, y, w, h);
@@ -120,7 +120,7 @@ fn hat_card(ui: &mut egui::Ui, fit: Fit, rect: Rect, hat: Hat, me: &Me, big: boo
         HatState::Locked => (hat.todo(), kit::pal::muted()),
     };
     let so_far = count.map(|(have, need)| format!(" {have} of {need}"));
-    let font = egui::FontId::new(fit.size(if big { 18.0 } else { 16.0 }).max(9.0), text(1.0).family);
+    let font = egui::FontId::new(fit.size(16.0).max(9.0), text(1.0).family);
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = fit.len(w - 16.0);
     job.halign = egui::Align::Center;
@@ -210,7 +210,6 @@ fn achievement(ui: &mut egui::Ui, fit: Fit, rect: Rect, feat: Feat, near: f32, m
 pub(super) fn show(buddy: &BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, settings: &mut SettingsStore, shelf: Shelf) -> (Option<Nav>, f32) {
     let fit = sheet.fit;
     let (width, height) = (sheet.size.x, sheet.size.y);
-    let big = matches!(sheet.arrangement, Arrangement::Full { big: true });
     let small = sheet.arrangement == Arrangement::Small;
     let painter = ui.painter().clone();
     let tabs = if small { TABS_Y_SMALL } else { TABS_Y };
@@ -226,23 +225,23 @@ pub(super) fn show(buddy: &BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, s
     // Trophies and keepsakes, side by side or one under the other.
     let won = trophy_things(&buddy.talk.holds);
     let kept = keepsakes(me, shelf);
-    let trophy_width = match () {
-        _ if small => width,
-        _ if big => 1420.0,
-        _ => 1010.0,
-    };
-    let (kx, ky, kw) = if small { (0.0, top + 40.0 + shelves::height(width, won.len(), true) + 30.0, width) } else { (trophy_width + 60.0, top, width - trophy_width - 60.0) };
+    // With nothing on either yet, they leave the room to the rest.
+    let low = small || (won.is_empty() && kept.is_empty());
+    // The shelves share the width by what stands on them.
+    let share = won.len() as f32 / (won.len() + kept.len()).max(1) as f32;
+    let trophy_width = if small { width } else { (width - 60.0) * share.clamp(0.4, 0.62) };
+    let (kx, ky, kw) = if small { (0.0, top + 40.0 + shelves::height(width, won.len(), true) + 54.0, width) } else { (trophy_width + 60.0, top, width - trophy_width - 60.0) };
     heading(ui, fit, 0.0, top + 10.0, kit::accent(), "Trophies");
     if let Some(next) = trophies::next_to_win(&buddy.talk.holds).filter(|_| trophy_width >= 700.0) {
         fit.label(&painter, trophy_width, top + 10.0, Align::Max, 16.0, kit::pal::muted(), &format!("Next: {next}"));
     }
     heading(ui, fit, kx, ky + 10.0, kit::accent(), "Keepsakes");
-    let shelf_height = shelves::height(trophy_width, won.len(), small).max(if small { 0.0 } else { shelves::height(kw, kept.len(), false) });
-    let mut nav = shelves::show(ui, fit, 0.0, top + 40.0, trophy_width, kit::pal::amber(), won, "Win a game with friends and it stands here.", small);
+    let shelf_height = shelves::height(trophy_width, won.len(), low).max(if small { 0.0 } else { shelves::height(kw, kept.len(), low) });
+    let mut nav = shelves::show(ui, fit, 0.0, top + 40.0, trophy_width, kit::pal::amber(), won, "Win a game with friends and it stands here.", low);
     let kept_count = kept.len();
-    let chosen = shelves::show(ui, fit, kx, ky + 40.0, kw, kit::pal::violet(), kept, "What you are given and build together is kept here.", small);
+    let chosen = shelves::show(ui, fit, kx, ky + 40.0, kw, kit::pal::violet(), kept, "What you are given and build together is kept here.", low);
     nav = chosen.or(nav);
-    let mut y = if small { ky + 40.0 + shelves::height(kw, kept_count, true) + 30.0 } else { top + 40.0 + shelf_height + 50.0 };
+    let mut y = if small { ky + 40.0 + shelves::height(kw, kept_count, true) + 54.0 } else { top + 40.0 + shelf_height + 50.0 };
 
     // Hats.
     heading(ui, fit, 0.0, y + 10.0, kit::accent(), "Hats");
@@ -252,11 +251,11 @@ pub(super) fn show(buddy: &BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, s
     let fits = ((width + 18.0) / 218.0) as usize;
     let columns = if fits >= Hat::ALL.len() { Hat::ALL.len() } else { fits.clamp(2, 4) };
     let each = (width - 18.0 * (columns - 1) as f32) / columns as f32;
-    let tall = if big { 270.0 } else { 250.0 } + (spare * 0.2).min(90.0);
+    let tall = 250.0 + (spare * 0.2).min(90.0);
     let mut swap = None;
     for (i, &hat) in Hat::ALL.iter().enumerate() {
         let at = pos2((i % columns) as f32 * (each + 18.0), y + (i / columns) as f32 * (tall + 18.0));
-        if hat_card(ui, fit, Rect::from_min_size(at, vec2(each, tall)), hat, me, big) {
+        if hat_card(ui, fit, Rect::from_min_size(at, vec2(each, tall)), hat, me) {
             swap = Some(hat);
         }
     }
@@ -271,11 +270,7 @@ pub(super) fn show(buddy: &BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, s
     let of = format!("{} of {}, nearest first", me.save.feats.len(), Feat::ALL.len());
     fit.label(&painter, width, y + 10.0, Align::Max, 16.0, kit::pal::amber(), &of);
     y += 38.0;
-    let columns = match () {
-        _ if small => ((width / 300.0) as usize).clamp(2, 4),
-        _ if big => 8,
-        _ => 6,
-    };
+    let columns = if small { ((width / 300.0) as usize).clamp(2, 4) } else { 6 };
     let rows = Feat::ALL.len().div_ceil(columns);
     let each = (width - 18.0 * (columns - 1) as f32) / columns as f32;
     let room = height - 26.0 - y - (rows - 1) as f32 * 14.0;

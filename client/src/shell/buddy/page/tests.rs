@@ -1,4 +1,4 @@
-use banada_core::buddy::{Buddy, Moment, Stage};
+use banada_core::buddy::{Buddy, Stage};
 
 use super::*;
 use crate::{games::visits::Entry, services::settings::SettingsStore};
@@ -79,26 +79,19 @@ fn the_stages_behind_and_ahead_follow_the_card() {
 }
 
 #[test]
-fn a_surprise_is_never_named_before_it_comes() {
-    for (days, points) in [(1, 10), (41, 560), (79, 700), (200, 200), (1, u32::MAX)] {
-        let coming = walk::coming(days, points);
-        for (i, one) in coming.iter().enumerate() {
-            let said = format!("{} {}", one.title, one.under.unwrap_or_default());
-            assert!(Moment::ALL.iter().all(|m| !said.to_lowercase().contains(&m.label().to_lowercase())), "{said}");
-            assert_eq!(one.under.is_some(), i == 0);
-            assert!(one.day > days);
-        }
+fn the_next_surprise_is_counted_down_to() {
+    assert_eq!(walk::next_moment(41, 560), Some(4));
+    for (days, points) in [(1, 10), (79, 700), (200, 200), (1, u32::MAX)] {
+        assert!(walk::next_moment(days, points).is_none_or(|left| left > 0));
     }
-    assert_eq!(walk::coming(41, 560)[0].title, "In 4 days");
-    assert_eq!(walk::coming(41, 560)[1].title, "Day 80");
-    assert!(walk::coming(180, 5_000).is_empty());
+    assert_eq!(walk::next_moment(180, 5_000), None);
 }
 
 #[test]
-fn a_new_stage_breaks_out_of_the_ice() {
+fn a_new_stage_breaks_out_of_the_ice_and_the_next_one_stays_in_it() {
     assert!(matches!(walk::ice(0.5), walk::Ice::Sealed(s) if s > 0.4));
     assert!(matches!(walk::ice(1.2), walk::Ice::Burst(_)));
-    assert_eq!(walk::ice(2.0), walk::Ice::Open);
+    assert_eq!(walk::ice(2.1), walk::Ice::Sealed(0.0));
 }
 
 #[test]
@@ -118,19 +111,21 @@ fn a_visit_is_told_in_a_line() {
 #[test]
 fn shelves_take_what_does_not_fit_onto_the_next() {
     assert_eq!(shelves::split(1010.0, 4), (4, 1));
-    assert_eq!(shelves::split(1010.0, 14), (6, 3));
+    assert_eq!(shelves::split(1010.0, 14), (9, 2));
     assert_eq!(shelves::split(1010.0, 0), (1, 1));
     assert!(shelves::height(1010.0, 14, false) > shelves::height(1010.0, 4, false));
     assert!(shelves::height(1010.0, 0, true) < shelves::height(1010.0, 0, false));
 }
 
-/// The page at every window size, on each of the tabs drawn on a sheet.
-fn fits_everywhere(what: &str, setup: impl Fn(&mut SettingsStore, &mut Friends, &mut IglooSave) -> Shelf) {
+const SHEETS: [Tab; 2] = [Tab::Today, Tab::Collection];
+
+/// The page at every window size, on each of `tabs`.
+fn fits_everywhere(what: &str, tabs: &[Tab], setup: impl Fn(&mut SettingsStore, &mut Friends, &mut IglooSave) -> Shelf) {
     let (mut settings, _) = SettingsStore::open(None);
     settings.update(|s| s.install_id = "0123456789abcdef0123456789abcdef".into());
     let (mut friends, mut igloo) = (Friends::default(), IglooSave::default());
     let shelf = setup(&mut settings, &mut friends, &mut igloo);
-    for tab in [Tab::Today, Tab::Collection] {
+    for &tab in tabs {
         let mut buddy = BuddyUi { tab, ..BuddyUi::default() };
         buddy.talk.holds = if settings.get().buddy.best > 0 {
             ["night_crown", "fourinarow_gold", "board_gold", "chess_bronze", "tusk", "every_game", "dice_bronze"].map(str::to_owned).to_vec()
@@ -171,7 +166,7 @@ const WINTER: Shelf = Shelf { founding: true, winter: true, running: Some((2027,
 
 #[test]
 fn a_grown_buddy_with_everything_fits() {
-    fits_everywhere("Grown", |settings, friends, igloo| {
+    fits_everywhere("Grown", &SHEETS, |settings, friends, igloo| {
         everything(settings, friends, igloo, "Waffles", 41);
         WINTER
     });
@@ -179,7 +174,7 @@ fn a_grown_buddy_with_everything_fits() {
 
 #[test]
 fn a_hatchling_with_nothing_fits() {
-    fits_everywhere("Hatchling", |settings, _, _| {
+    fits_everywhere("Hatchling", &SHEETS, |settings, _, _| {
         settings.update(|s| (s.buddy.name, s.buddy.days, s.buddy.gradual) = ("Pip".into(), 1, Some(true)));
         Shelf::default()
     });
@@ -187,9 +182,31 @@ fn a_hatchling_with_nothing_fits() {
 
 #[test]
 fn an_elder_with_a_long_name_and_huge_shells_fits() {
-    fits_everywhere("Elder", |settings, friends, igloo| {
+    fits_everywhere("Elder", &SHEETS, |settings, friends, igloo| {
         everything(settings, friends, igloo, "Snickerdoodle Bumble", 400);
         igloo.shells = banada_core::shells::Shells::pow10(18);
         WINTER
+    });
+}
+
+#[test]
+fn the_story_fits_untold_and_told() {
+    fits_everywhere("Untold", &[Tab::Story], |settings, _, _| {
+        settings.update(|s| s.buddy.name = "Snickerdoodle Bumble".into());
+        Shelf::default()
+    });
+    fits_everywhere("Told", &[Tab::Story], |settings, _, _| {
+        settings.update(|s| s.buddy.name = "Snickerdoodle Bumble".into());
+        BuddyUi::default().test_tell(settings, usize::MAX);
+        Shelf::default()
+    });
+}
+
+/// With the reroll's two buddies under the moods: the most it ever shows.
+#[test]
+fn the_about_tab_fits() {
+    fits_everywhere("Choosing", &[Tab::About], |settings, _, _| {
+        settings.update(|s| (s.buddy.name, s.buddy.reroll) = ("Snickerdoodle Bumble".into(), Some(Reroll { offer: banada_core::buddy::Species::Seal, done: false })));
+        Shelf::default()
     });
 }

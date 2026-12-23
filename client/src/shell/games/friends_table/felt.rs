@@ -6,15 +6,18 @@
 use banada_core::blackjack::Hand;
 
 use super::*;
-use crate::shell::games::tabletop::{self as top, Action, Ledge, Shade, Stage, Type};
+use crate::shell::games::{
+    cards::board,
+    tabletop::{self as top, Action, Ledge, Shade, Stage, Type},
+};
 
 /// The top of the stage that is not the table's: the page's top row is over
 /// it, or nothing is. Big and small stage.
 const HEAD: (f32, f32) = (80.0, 48.0);
 
 /// The table's stage in `rect`, which starts where the drawing's `HEAD` ends.
-pub(super) fn stage_in(rect: Rect) -> Stage {
-    Stage::without(rect, HEAD)
+pub(super) fn stage_in(ctx: &egui::Context, rect: Rect) -> Stage {
+    Stage::without(ctx, rect, HEAD)
 }
 
 /// Who sits left and right of the Walrus, of `n` seats: the others in seat
@@ -42,23 +45,30 @@ pub(super) struct Column {
     pub w: f32,
 }
 
+/// The friends stand on the walrus's line, the nearest in turn closest to him.
 pub(super) fn columns(stage: &Stage, me: Option<usize>, n: usize) -> Vec<Column> {
     let (left, right) = sides(me, n);
-    let (x0, span, cx) = (stage.cx() - stage.span() / 2.0, stage.span(), stage.cx());
-    // Room for the Walrus and his cards.
-    let gap = if me.is_some() { stage.pick(190.0, 72.0) } else { stage.pick(150.0, 58.0) };
-    let w = (span / 2.0 - gap) / if me.is_some() { 2.0 } else { 3.0 };
-    let at = |seats: Vec<usize>, from: f32| seats.into_iter().enumerate().map(move |(i, seat)| Column { seat, x: from + w * i as f32, w });
-    // Seated, the few of a small game sit nearest him; looking on, the two
-    // groups keep to the ends.
-    let left_from = if me.is_some() { cx - gap - w * left.len() as f32 } else { x0 };
-    let right_from = if me.is_some() { cx + gap } else { x0 + span - w * right.len() as f32 };
-    at(left, left_from).chain(at(right, right_from)).collect()
+    // How far from the middle each place is, from the walrus outwards.
+    let (inner, w): (&[f32], f32) = match (stage.small, me.is_some()) {
+        (false, true) => (&[320.0, 480.0], 156.0),
+        (false, false) => (&[262.0, 372.0, 482.0], 104.0),
+        (true, true) => (&[138.0, 262.0], 116.0),
+        (true, false) => (&[110.0, 195.0, 280.0], 82.0),
+    };
+    let cx = stage.cx();
+    let at = |seat: usize, dx: f32| Column { seat, x: cx + dx - w / 2.0, w };
+    let left = left.into_iter().rev().zip(inner).map(|(seat, d)| at(seat, -d));
+    let mut all: Vec<Column> = left.collect();
+    all.reverse();
+    // Looking on there are two at the right, and they keep to the outside.
+    let skip = if me.is_none() { 1 } else { 0 };
+    all.extend(right.into_iter().zip(&inner[skip..]).map(|(seat, d)| at(seat, *d)));
+    all
 }
 
-/// Where a seat's cards, totals and stake go, in units.
+/// Where a seat's cards, totals and words go, in units.
 pub(super) struct SeatPlan {
-    /// Each hand's cards, and where its total is written.
+    /// Each hand's cards, and where its total is written (its middle).
     pub hands: Vec<(Vec<Rect>, Pos2)>,
     /// Where the first line under the cards starts.
     pub under: f32,
@@ -71,64 +81,50 @@ fn units(x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect::from_min_size(pos2(x, y), vec2(w, h))
 }
 
-/// `counts`: the cards of each hand; `stacked`: nobody sits below, so the
-/// column is tall and narrow.
-pub(super) fn seat_plan(stage: &Stage, column: Column, stacked: bool, counts: &[usize]) -> SeatPlan {
-    let top = if stacked { stage.pick(340.0, 200.0) } else { stage.pick(266.0, 150.0) };
+/// Small cards under the names. `counts`: the cards of each hand.
+pub(super) fn seat_plan(stage: &Stage, column: Column, counts: &[usize]) -> SeatPlan {
+    let top = stage.pick(266.0, 182.0);
     let tall = top::CARD_TALL;
-    let pad = stage.pick(18.0, 4.0);
-    if counts.is_empty() {
-        return SeatPlan { hands: Vec::new(), under: top };
-    }
     let most = counts.iter().copied().max().unwrap_or(0).max(1);
-    let fit = |room: f32, largest: f32, step: f32| {
+    // A card's width and the step to the next, in `room`.
+    let fit = |room: f32, largest: f32| {
         let cw = largest.min(room / (1.0 + SHOWS * (most - 1) as f32));
-        let step = if most > 1 { step.min((room - cw) / (most - 1) as f32) } else { 0.0 };
+        let step = if most > 1 { (cw + 4.0).min((room - cw) / (most - 1) as f32) } else { 0.0 };
         (cw, step)
     };
     if counts.len() <= 1 {
-        let n = counts[0];
-        let total = if stacked { 0.0 } else { stage.pick(64.0, 36.0) };
-        let (cw, step) = fit((column.w - pad - total - 6.0).max(10.0), stage.pick(56.0, 34.0), stage.pick(62.0, 37.0));
-        let wide = cw + step * n.saturating_sub(1) as f32;
-        let x = if stacked { column.x + (column.w - wide) / 2.0 } else { column.x + pad };
+        let Some(&n) = counts.first() else { return SeatPlan { hands: Vec::new(), under: top } };
+        let (cw, step) = fit(column.w - 4.0, stage.pick(40.0, 24.0));
+        let x = column.x + (column.w - cw - step * n.saturating_sub(1) as f32) / 2.0;
         let cards = (0..n).map(|i| units(x + step * i as f32, top, cw, cw * tall)).collect();
-        let bottom = top + stage.pick(56.0, 34.0) * tall;
-        let (at, under) = if stacked {
-            (pos2(column.x + column.w / 2.0, bottom + stage.pick(18.0, 11.0)), bottom + stage.pick(36.0, 22.0))
-        } else {
-            (pos2(x + wide + stage.pick(8.0, 3.0) + total / 2.0, top), bottom + stage.pick(10.0, 5.0))
-        };
-        return SeatPlan { hands: vec![(cards, at)], under };
+        let total = top + cw * tall + stage.pick(14.0, 10.0);
+        return SeatPlan { hands: vec![(cards, pos2(column.x + column.w / 2.0, total))], under: total + stage.pick(14.0, 9.0) };
     }
-    // Split: a row for each hand, or a grid of three or four where the column
-    // is wide.
-    let few = counts.len() <= 2;
-    let across = if !few && column.w >= stage.pick(220.0, 180.0) { 2 } else { 1 };
-    let cell = (column.w - pad) / across as f32;
-    let total = stage.pick(40.0, 24.0);
-    let (cw, step) = fit((cell - total - 8.0).max(10.0), if few { stage.pick(44.0, 30.0) } else { stage.pick(36.0, 24.0) }, stage.pick(34.0, 21.0));
+    // Split: a row for each hand, two across for three or four.
+    let across = if counts.len() > 2 { 2 } else { 1 };
+    let cell = column.w / across as f32;
+    let total = stage.pick(30.0, 18.0);
+    let (cw, step) = fit((cell - total - 4.0).max(8.0), stage.pick(30.0, 18.0));
     let pitch = cw * tall + stage.pick(8.0, 4.0);
-    let hands: Vec<(Vec<Rect>, Pos2)> = counts
+    let hands = counts
         .iter()
         .enumerate()
         .map(|(h, &n)| {
-            let x = column.x + pad + cell * (h % across) as f32;
             let y = top + pitch * (h / across) as f32;
-            let cards: Vec<Rect> = (0..n).map(|i| units(x + step * i as f32, y, cw, cw * tall)).collect();
-            let right = x + cw + step * n.saturating_sub(1) as f32;
-            (cards, pos2(right + 3.0 + total / 2.0, y + cw * tall / 2.0))
+            let wide = cw + step * n.saturating_sub(1) as f32;
+            let x = column.x + cell * (h % across) as f32 + (cell - wide - total) / 2.0;
+            let cards = (0..n).map(|i| units(x + step * i as f32, y, cw, cw * tall)).collect();
+            (cards, pos2(x + wide + total / 2.0, y + cw * tall / 2.0))
         })
         .collect();
     let rows = counts.len().div_ceil(across);
-    SeatPlan { hands, under: top + pitch * rows as f32 + stage.pick(4.0, 1.0) }
+    SeatPlan { hands, under: top + pitch * rows as f32 }
 }
 
-/// A thing written under a seat's cards: words, their colour, and whether a
-/// shell stands before them.
-pub(super) type Part = (String, Color32, bool);
-/// What stands under a seat's cards, told what the round brought it once
-/// its cards lie there.
+/// A thing written at a seat: words and their colour.
+pub(super) type Part = (String, Color32);
+/// What stands at a seat, told what the round brought it once its cards lie
+/// there. The first is under the name, the rest under the cards.
 pub(super) type OnIt<'a> = dyn Fn(&Chair, Option<i64>) -> Vec<Part> + 'a;
 
 /// What the table is drawn with.
@@ -140,71 +136,62 @@ pub(super) struct Felt<'a> {
     /// The aurora card backs.
     pub aurora: bool,
     pub time: f64,
+    /// Between rounds: the cards are off the table.
+    pub bare: bool,
 }
 
 pub(super) fn gain_color(gain: i64) -> Color32 {
-    if gain > 0 { kit::pal::mint() } else if gain < 0 { kit::pal::coral() } else { kit::pal::text_body() }
+    if gain > 0 { kit::pal::mint() } else if gain < 0 { kit::pal::amber() } else { kit::pal::text_body() }
 }
 
 impl Felt<'_> {
+    /// The stage for the player's half: a little lower than alone with the
+    /// Walrus, clear of what stands under the friends.
+    pub fn low(&self) -> Stage {
+        self.stage.lowered(self.stage.pick(24.0, 0.0))
+    }
+
     /// Words centred at `x` units, their top at `y`.
     #[allow(clippy::too_many_arguments)]
     pub fn write(&self, ui: &egui::Ui, x: f32, y: f32, room: f32, words: &str, style: &Type, color: Color32) -> Rect {
         top::words(ui.painter(), self.stage.at(x, y), Align2::CENTER_TOP, self.stage.len(room), words, style, color)
     }
 
+    /// The same in the player's half.
     #[allow(clippy::too_many_arguments)]
-    pub fn label(&self, ui: &egui::Ui, x: f32, y: f32, room: f32, words: &str, units: f32, color: Color32) -> Rect {
-        self.write(ui, x, y, room, words, &Type::label(&self.stage, units), color)
+    pub fn write_low(&self, ui: &egui::Ui, x: f32, y: f32, room: f32, words: &str, style: &Type, color: Color32) -> Rect {
+        top::words(ui.painter(), self.low().at(x, y), Align2::CENTER_TOP, self.stage.len(room), words, style, color)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn number(&self, ui: &egui::Ui, x: f32, y: f32, room: f32, words: &str, units: f32, color: Color32) -> Rect {
-        self.write(ui, x, y, room, words, &Type::number(&self.stage, units).glowing(), color)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn line(&self, ui: &egui::Ui, x: f32, y: f32, room: f32, rows: usize, words: &str, units: f32, color: Color32) -> Rect {
+    /// The Walrus on his line, with `says` in a bubble if he has something.
+    pub fn walrus(&self, ui: &egui::Ui, face: Walrus, says: &str) {
         let s = &self.stage;
-        let rect = top::paragraph(ui.painter(), s.at(x, y), Align2::CENTER_TOP, s.len(room), rows, words, &Type::body(s, units), color);
-        top::named(ui, rect, words);
-        rect
-    }
-
-    /// The Walrus on his line. What he says goes where there is room for it.
-    pub fn walrus(&self, ui: &egui::Ui, face: Walrus, says: &str, answer: &Answer) {
-        let me = answer.me;
-        let split_left = sides(me, answer.seats.len()).0.iter().any(|&i| self.cloth.hands[i].len() > 1);
-        let s = &self.stage;
-        let mut ledge = Ledge::across(s);
-        ledge.foot.x = s.cx();
+        let ledge = Ledge::across(s);
         top::ledge(ui, s, &ledge, face, None, self.moves);
         if says.is_empty() {
             return;
         }
-        let cards = self.cloth.walrus > 0;
-        // In a small table with cards on it there is only the one place, under
-        // your left neighbours, and none once the round is over.
-        if s.small && cards && (me.is_none() || answer.over || split_left) {
-            return;
-        }
-        let (at, align, room, rows) = match (s.small, me) {
-            (false, _) => (s.mid(125.0, 82.0), Align2::LEFT_TOP, s.len(s.span() / 2.0 - 140.0), 2),
-            (true, None) => (s.mid(0.0, 292.0), Align2::CENTER_TOP, s.len(440.0), 2),
-            // Left of the ring, over what you have left.
-            (true, Some(_)) if !cards => (s.at(16.0, 166.0), Align2::LEFT_TOP, s.len(214.0), 4),
-            (true, Some(_)) => (s.at(16.0, 221.0), Align2::LEFT_TOP, s.len(264.0), 2),
-        };
-        let style = Type::body(s, s.pick(17.0, 12.5));
+        // Over the seats' names, and short of the purse at the right.
+        let (at, room) = s.pick((s.mid(102.0, 72.0), 176.0), (s.mid(52.0, 54.0), 230.0));
+        let style = Type::body(s, s.pick(16.0, 12.0));
         let pad = vec2(0.6, 0.35) * style.font.size;
         let painter = ui.painter();
         // Laid out once unseen, to know the box.
         let hidden = painter.with_clip_rect(Rect::NOTHING);
-        let size = top::paragraph(&hidden, at, align, room - 2.0 * pad.x, rows, says, &style, kit::pal::text()).size();
-        let bubble = align.anchor_size(at, size + 2.0 * pad);
+        let size = top::paragraph(&hidden, at, Align2::LEFT_TOP, s.len(room) - 2.0 * pad.x, s.pick(4, 3), says, &style, kit::pal::text()).size();
+        let mut bubble = Align2::LEFT_TOP.anchor_size(at, size + 2.0 * pad);
+        if let Some(purse) = top::purse_place(ui).filter(|p| !s.small && p.intersects(bubble)) {
+            let left = (purse.left() - s.len(10.0) - bubble.width()).max(s.mid(56.0, 0.0).x);
+            bubble = bubble.translate(vec2(left.min(bubble.left()) - bubble.left(), 0.0));
+        }
         painter.rect_filled(bubble, kit::radius::BUTTON, kit::look().ground);
-        painter.rect_stroke(bubble, kit::radius::BUTTON, Stroke::new(1.2, kit::pal::violet()), egui::StrokeKind::Inside);
-        top::paragraph(painter, bubble.min + pad, Align2::LEFT_TOP, size.x + 1.0, rows, says, &style, kit::pal::text());
+        let edge = Stroke::new(1.0, kit::look().line);
+        painter.rect_stroke(bubble, kit::radius::BUTTON, edge, egui::StrokeKind::Inside);
+        // Its corner points at him: a friend stands close by.
+        let (x, y, d) = (bubble.left() + 0.5, bubble.bottom() - s.len(18.0).max(12.0), s.len(6.0).max(4.0));
+        painter.line_segment([pos2(x, y - d), pos2(x, y + d)], Stroke::new(2.0, kit::look().ground));
+        painter.line(vec![pos2(x, y - d), pos2(x - d * 1.6, y + d), pos2(x, y + d)], edge);
+        top::paragraph(painter, bubble.min + pad, Align2::LEFT_TOP, size.x + 1.0, s.pick(4, 3), says, &style, kit::pal::text());
         top::named(ui, bubble, says);
     }
 
@@ -225,7 +212,7 @@ impl Felt<'_> {
         if self.cloth.newest != Some(place) {
             return to;
         }
-        let shoe = self.stage.at(self.stage.cx() + self.stage.span() / 2.0 - 60.0, self.stage.pick(258.0, 148.0));
+        let shoe = self.stage.mid(0.0, self.stage.pick(210.0, 118.0));
         Rect::from_min_size(shoe.lerp(to.min, self.slid()), to.size())
     }
 
@@ -234,38 +221,18 @@ impl Felt<'_> {
     pub fn walrus_cards(&self, ui: &egui::Ui, answer: &Answer) {
         let s = &self.stage;
         let n = self.cloth.walrus;
-        if n == 0 {
+        if n == 0 || self.bare {
             return;
         }
-        let (largest, top_y, widest): (f32, f32, f32) = s.pick((90.0, 266.0, 200.0), (48.0, 150.0, 130.0));
-        // With more cards they shrink, so that each still shows its rank and
-        // the total stays clear of the seats.
-        let cw = largest.min(widest / (1.0 + SHOWS * (n - 1) as f32));
-        let step = if n > 1 { (cw + 6.0).min((widest - cw) / (n - 1) as f32) } else { 0.0 };
-        let wide = cw + step * (n - 1) as f32;
-        let from = s.cx() - wide / 2.0;
         for i in 0..n {
-            let to = s.area(from + step * i as f32, top_y, cw, cw * top::CARD_TALL);
+            let to = board::walrus_card(s, n, i, true);
             let known = answer.walrus.get(i).filter(|_| i != 1 || self.cloth.open);
             self.card_at(ui.painter(), self.arriving(to, (None, i)), known.copied(), Shade::Plain);
         }
         let seen: Vec<Card> = answer.walrus.iter().copied().take(if self.cloth.open { n } else { n.min(1) }).collect();
-        if seen.is_empty() {
-            return;
-        }
-        let total = cards::total_words(&seen);
-        let violet = kit::pal::violet();
-        let says = if answer.over && self.cloth.open { "Walrus has" } else { "Walrus shows" };
-        let painter = ui.painter();
-        if s.small {
-            let all = format!("{says} {total}");
-            let r = self.write(ui, s.cx(), 221.0, 200.0, &all, &Type::strong(s, 14.0), violet);
-            top::named(ui, r, &all);
-        } else {
-            let right = s.at(from - 16.0, 292.0);
-            top::words(painter, right, Align2::RIGHT_TOP, s.len(110.0), "Walrus", &Type::label(s, 15.0), violet);
-            let r = top::words(painter, right + vec2(0.0, s.len(24.0)), Align2::RIGHT_TOP, s.len(110.0), &total, &Type::number(s, 54.0).glowing(), kit::pal::warm_white());
-            top::named(ui, r, &format!("{says} {total}"));
+        if !seen.is_empty() {
+            let says = if answer.over && self.cloth.open { "Walrus has" } else { "Walrus shows" };
+            board::walrus_total(ui, s, says, &cards::total_words(&seen), true);
         }
     }
 
@@ -274,7 +241,7 @@ impl Felt<'_> {
     pub fn buddy(&self, ui: &egui::Ui, d: &Dressed, seat: usize, chair: &Chair, x: f32, y: f32, high: f32, won: bool, edge: f32) {
         let s = &self.stage;
         let foot = s.at(x, y);
-        let size = s.len(high) * (0.6 + 0.4 * d.relative_size().min(1.0));
+        let size = s.len(high) * (0.5 + 0.5 * d.relative_size().min(1.0));
         let time = self.time;
         let reaction = chair.reaction.filter(|_| time - self.reactions[seat].1 < REACT_SHOW_MS as f64 / 1000.0);
         let since = (time - self.reactions[seat].1) as f32;
@@ -311,58 +278,35 @@ impl Felt<'_> {
         let at = pos2((foot.x + size * 0.3).min(s.at(edge, 0.0).x - size_of.x), foot.y - size * 0.98);
         let bubble = Rect::from_min_size(at, size_of);
         painter.rect_filled(bubble, kit::radius::BUTTON, kit::look().ground);
-        painter.rect_stroke(bubble, kit::radius::BUTTON, Stroke::new(1.2, kit::accent()), egui::StrokeKind::Inside);
+        painter.rect_stroke(bubble, kit::radius::BUTTON, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
         painter.galley(bubble.min + pad, galley, kit::pal::warm_white());
     }
 
-    /// One of the others: buddy, name, whose, ready or not, cards, stake.
-    #[allow(clippy::too_many_arguments)]
-    pub fn seat(&self, ui: &egui::Ui, column: Column, stacked: bool, chair: &Chair, face: Option<&Face>, answer: &Answer, on_it: &OnIt) {
+    /// One of the others: buddy on the line, name and bet under it, then
+    /// cards. An empty seat is left empty.
+    pub fn seat(&self, ui: &egui::Ui, column: Column, chair: &Chair, face: Option<&Face>, answer: &Answer, on_it: &OnIt) {
         let s = &self.stage;
         let Column { seat: i, x, w } = column;
         let middle = x + w / 2.0;
-        let line_y = s.pick(250.0, 142.0);
+        let Some(face) = face else { return };
         let painter = ui.painter();
-        let Some(face) = face else {
-            let top_y = if stacked { s.pick(262.0, 150.0) } else { s.pick(266.0, 150.0) };
-            let place = s.area(x + s.pick(12.0, 4.0), top_y, w - s.pick(24.0, 8.0), s.pick(110.0, 66.0));
-            let points = [place.left_top(), place.right_top(), place.right_bottom(), place.left_bottom(), place.left_top()];
-            painter.extend(egui::Shape::dashed_line(&points, Stroke::new(1.2, kit::look().line), 8.0, 6.0));
-            let r = top::words(painter, place.center(), Align2::CENTER_CENTER, place.width() - 6.0, "Free seat", &Type::label(s, 14.0), kit::pal::muted());
-            top::named(ui, r, "Free seat");
-            return;
-        };
         let dim = chair.show || chair.gone;
         let fade = |c: Color32| if dim { c.gamma_multiply(0.55) } else { c };
-        let lies = self.cloth.lies(answer, i);
+        let lies = !self.bare && self.cloth.lies(answer, i);
         let dealt = matches!(answer.phase, Phase::Asking | Phase::Picking);
-        let gain = chair.gain.filter(|_| answer.over && lies && !self.cloth.busy(answer));
+        let gain = chair.gain.filter(|_| !self.bare && answer.over && lies && !self.cloth.busy(answer));
 
-        // Ready or still picking: never what was picked.
-        let tag = match () {
-            _ if chair.gone => None,
-            _ if chair.away => Some(("Away", kit::pal::muted())),
-            _ if dealt && chair.ready => Some(("Ready", kit::pal::mint())),
-            _ if dealt && lies && (chair.asks || answer.phase == Phase::Picking && chair.active().is_some()) => Some((s.pick("Picking...", "Picking"), kit::accent())),
-            _ => None,
-        };
-        let (tx, room, name_y, owner_y, tag_y) = if stacked {
-            (middle, w - 8.0, s.pick(262.0, 150.0), s.pick(288.0, 166.0), s.pick(312.0, 182.0))
-        } else {
-            (x + s.pick(124.0, 55.0), w - s.pick(128.0, 57.0), s.pick(152.0, 62.0), s.pick(178.0, 80.0), s.pick(206.0, 102.0))
-        };
-        // Shorter where the column is narrow.
-        let show = "plays for show";
-        let fits = painter.layout_no_wrap(show.to_owned(), Type::body(s, s.pick(15.0, 12.0)).font, kit::pal::muted()).size().x <= s.len(room);
-        let owner = if chair.show { if fits { show } else { "for show" }.to_owned() } else { face.owner.clone() };
-        let align = if stacked { Align2::CENTER_TOP } else { Align2::LEFT_TOP };
+        if let Some(d) = &face.buddy {
+            self.buddy(ui, d, i, chair, middle, s.pick(208.0, 142.0), s.pick(68.0, 46.0), gain.is_some_and(|g| g > 0), x + w);
+        }
 
         // The name, with today's rank before it where all of it still fits.
-        let font = text_strong(s.font(s.pick(21.0, 14.5)));
+        let name_y = s.pick(216.0, 146.0);
+        let font = text_strong(s.font(s.pick(17.0, 13.0)));
         let white = fade(kit::pal::warm_white());
-        let room_at = s.len(room);
+        let room_at = s.len(w - 4.0);
         let name = painter.layout_no_wrap(face.pal.clone(), font.clone(), white);
-        let tag_high = s.len(s.pick(20.0, 14.0)).max(11.0);
+        let tag_high = s.len(s.pick(18.0, 13.0)).max(11.0);
         let rank = face.standing.as_ref().map_or(0.0, |st| levels::rank_tag_width(painter, tag_high, st) + 3.0);
         // A long rank tag gives way to the name.
         let rank = if rank + name.size().x > room_at { 0.0 } else { rank };
@@ -371,28 +315,33 @@ impl Felt<'_> {
         let before = mark.as_ref().map_or(0.0, levels::RankMark::width);
         let left_of = room_at - rank - before;
         let wide = rank + before + left_of.min(name.size().x);
-        let start = s.at(tx, name_y) + vec2(if stacked { -wide / 2.0 } else { 0.0 }, name.size().y / 2.0);
+        let start = s.at(middle, name_y) + vec2(-wide / 2.0, name.size().y / 2.0);
         if let Some(standing) = face.standing.as_ref().filter(|_| rank > 0.0) {
             levels::rank_tag(painter, start, tag_high, standing);
         }
         let bar = mark.and_then(|m| m.paint(painter, start + vec2(rank, 0.0)));
         levels::classified_hover(ui, bar);
         kit::paint::text_elided(painter, start + vec2(rank + before, 0.0), &face.pal, font, white, left_of);
-        let small = Type::body(s, s.pick(15.0, 12.0));
-        top::words(painter, s.at(tx, owner_y), align, room_at, &owner, &small, fade(kit::pal::muted()));
-        if let Some((words, color)) = tag {
-            let r = top::words(painter, s.at(tx, tag_y), align, room_at, words, &Type::label(s, 15.0), fade(color));
-            top::named(ui, r, &format!("{}: {words}", face.pal));
-        }
+        // Whose it is: told to who asks.
+        let whole = Rect::from_min_size(s.at(x, name_y), vec2(s.len(w), name.size().y));
+        ui.interact(whole, ui.scope_id().with(("whose", i)), Sense::hover()).on_hover_text(&face.owner);
 
-        if let Some(d) = &face.buddy {
-            let (bx, high): (f32, f32) = if stacked { (middle, s.pick(92.0f32, 56.0).min(w * 0.8)) } else { (x + s.pick(62.0, 27.0), s.pick(96.0, 54.0)) };
-            self.buddy(ui, d, i, chair, bx, line_y, high, gain.is_some_and(|g| g > 0), x + w);
+        let small = Type::body(s, s.pick(15.0, 11.5));
+        let said = |y: f32, words: &str, color: Color32| {
+            let r = self.write(ui, middle, y, w - 4.0, words, &small, fade(color));
+            top::named(ui, r, &format!("{}: {words}", face.pal));
+        };
+        let parts = on_it(chair, gain);
+        if let Some((words, color)) = parts.first() {
+            said(s.pick(240.0, 163.0), words, *color);
+        }
+        if self.bare {
+            return;
         }
 
         // The cards, each hand with its own total.
         let counts: Vec<usize> = self.cloth.hands[i].iter().map(Vec::len).collect();
-        let plan = seat_plan(s, column, stacked, &counts);
+        let plan = seat_plan(s, column, &counts);
         let split = counts.len() > 1;
         for (n, ((laid, (places, at)), hand)) in self.cloth.hands[i].iter().zip(&plan.hands).zip(&chair.hands).enumerate() {
             let active = dealt && lies && chair.active() == Some(n);
@@ -406,61 +355,56 @@ impl Felt<'_> {
             }
             let over = lies && rules::total(laid).0 > 21 && hand.done;
             let total = cards::total_words(laid);
-            let color = if over { fade(kit::pal::coral()) } else if split && active { kit::accent() } else { fade(kit::pal::warm_white()) };
-            let said = format!("has {total}");
-            let r = if split {
-                top::words(painter, s.at(at.x, at.y), Align2::CENTER_CENTER, s.len(s.pick(40.0, 24.0)), &total, &Type::number(s, s.pick(24.0, 16.0)), color)
-            } else if stacked {
-                top::words(painter, s.at(at.x, at.y), Align2::CENTER_CENTER, s.len(w - 4.0), &said, &Type::strong(s, s.pick(20.0, 14.0)), color)
-            } else {
-                let room = s.len(s.pick(64.0, 36.0));
-                let label = top::words(painter, s.at(at.x, at.y), Align2::CENTER_TOP, room, "has", &Type::label(s, 14.0), fade(kit::pal::muted()));
-                top::words(painter, pos2(label.center().x, label.bottom() + s.len(2.0)), Align2::CENTER_TOP, room, &total, &Type::number(s, s.pick(42.0, 28.0)), color).union(label)
-            };
-            top::named(ui, r, &format!("{} {said}", face.pal));
+            let color = if over { kit::pal::amber() } else if split && active { kit::accent() } else { kit::pal::text() };
+            let room = s.len(if split { s.pick(30.0, 18.0) } else { w - 4.0 });
+            let r = top::words(painter, s.at(at.x, at.y), Align2::CENTER_CENTER, room, &total, &Type::number(s, s.pick(20.0, 14.0)), fade(color));
+            top::named(ui, r, &format!("{} has {total}", face.pal));
         }
 
-        // What is on it, under the cards.
+        // Ready or still picking: never what was picked.
+        let tag = match () {
+            _ if chair.gone => None,
+            _ if chair.away => Some(("Away", kit::pal::muted())),
+            _ if dealt && chair.ready => Some(("Ready", kit::pal::mint())),
+            _ if dealt && lies && (chair.asks || answer.phase == Phase::Picking && chair.active().is_some()) => Some(("Picking...", kit::accent())),
+            _ => None,
+        };
         let mut y = plan.under;
-        for (words, color, shell) in on_it(chair, gain) {
-            let style = Type::body(s, s.pick(17.0, 12.5));
-            let at = if stacked { s.at(middle, y) } else { s.at(x + s.pick(18.0, 4.0), y) };
-            let room = s.len(w - s.pick(20.0, 6.0));
-            let r = if shell {
-                top::marked(painter, at, align, room, top::Mark::Shell, &words, &style, fade(color))
-            } else {
-                top::words(painter, at, align, room, &words, &style, fade(color))
-            };
-            top::named(ui, r, &format!("{}: {words}", face.pal));
-            y += s.pick(24.0, 15.0);
+        for (words, color) in tag.into_iter().chain(parts.iter().skip(1).map(|(w, c)| (w.as_str(), *c))) {
+            said(y, words, color);
+            y += s.pick(21.0, 14.0);
         }
     }
 
     /// Everyone but you, along the top.
     pub fn seats(&self, ui: &egui::Ui, answer: &Answer, faces: &[Option<Face>], on_it: &OnIt) {
-        let watching = answer.me.is_none();
         for column in columns(&self.stage, answer.me, answer.seats.len()) {
             let i = column.seat;
-            self.seat(ui, column, watching, &answer.seats[i], faces[i].as_ref(), answer, on_it);
+            self.seat(ui, column, &answer.seats[i], faces[i].as_ref(), answer, on_it);
         }
     }
 
-    /// Your buddy at the left, big, doing what it does.
+    /// Your buddy at the left, where it always stands.
     pub fn my_buddy(&self, ui: &egui::Ui, answer: &Answer, face: Option<&Face>, won: bool) {
         let s = &self.stage;
         let Some((seat, chair)) = answer.me.zip(answer.mine()) else { return };
         let Some(d) = face.and_then(|f| f.buddy.as_ref()) else { return };
-        let (x, y, high) = if s.small { (s.cx() - 266.0, 386.0, 96.0) } else { (s.cx() - s.side(), 652.0, 180.0) };
-        self.buddy(ui, d, seat, chair, x, y, high, won, s.cx() - s.pick(180.0, 80.0));
+        // Three or four hands on a small table take its place.
+        if s.small && !self.bare && self.cloth.hands[seat].len() > 2 {
+            return;
+        }
+        let (dx, y, high) = board::buddy_place(s);
+        let y = y + s.pick(24.0, 0.0);
+        self.buddy(ui, d, seat, chair, s.cx() + dx, y, high, won, s.cx() - s.pick(180.0, 80.0));
     }
 
     /// Your hand, or your hands, big in the middle. `bets`: what is on each
     /// hand, written under it after a split.
     pub fn my_hands(&self, ui: &egui::Ui, answer: &Answer, bets: &dyn Fn(&Hand) -> Option<String>) {
-        let s = &self.stage;
+        let s = &self.low();
         let Some((seat, chair)) = answer.me.zip(answer.mine()) else { return };
         let laid = &self.cloth.hands[seat];
-        if laid.iter().all(Vec::is_empty) {
+        if self.bare || laid.iter().all(Vec::is_empty) {
             return;
         }
         let painter = ui.painter();
@@ -469,159 +413,85 @@ impl Felt<'_> {
         let gain = chair.gain.filter(|_| ended);
         if laid.len() == 1 {
             let cards = &laid[0];
-            let n = cards.len();
-            let cx = s.cx();
-            let (cw, top_y, step, left, right): (f32, f32, f32, f32, f32) = s.pick((138.0, 500.0, 150.0, cx - 144.0, cx + 310.0), (80.0, 302.0, 86.0, cx - 58.0, cx + 148.0));
-            let step = if n > 1 { step.min((right - left - cw) / (n - 1) as f32) } else { 0.0 };
+            let (won, lost) = (gain.is_some_and(|g| g > 0), gain.is_some_and(|g| g < 0));
             for (i, card) in cards.iter().enumerate() {
-                let to = s.area(left + step * i as f32, top_y, cw, cw * top::CARD_TALL);
-                let shade = if gain.is_some_and(|g| g > 0) { Shade::Lit } else { Shade::Plain };
+                let to = board::my_card(s, cards.len(), i);
+                let shade = if won { Shade::Lit } else if lost { Shade::Dim } else { Shade::Plain };
                 self.card_at(painter, self.arriving(to, (Some((seat, 0)), i)), Some(*card), shade);
             }
-            let total = cards::total_words(cards);
-            let value = rules::total(cards).0;
-            let color = if value > 21 { kit::pal::coral() } else if gain.is_some_and(|g| g > 0) { kit::pal::mint() } else { kit::pal::warm_white() };
-            let label = if value > 21 { kit::pal::coral() } else if gain.is_some_and(|g| g > 0) { kit::pal::mint() } else { kit::accent() };
-            let at = s.at(left - s.pick(28.0, 12.0), s.pick(514.0, 310.0));
-            let room = s.len(s.pick(230.0, 100.0));
-            let have = top::words(painter, at, Align2::RIGHT_TOP, room, "You have", &Type::label(s, s.pick(16.0, 12.0)), label);
-            // In a small table the reactions reach to under here.
-            let room = s.len(s.pick(230.0, 68.0));
-            let number = top::words(painter, pos2(at.x, have.bottom() + s.len(6.0)), Align2::RIGHT_TOP, room, &total, &Type::number(s, s.pick(120.0, 66.0)).glowing(), color);
-            top::named(ui, have.union(number), &format!("You have {total}"));
+            let color = if won { kit::pal::mint() } else if lost { kit::pal::muted() } else if rules::total(cards).0 > 21 { kit::pal::amber() } else { kit::pal::warm_white() };
+            board::my_total(ui, s, &cards::total_words(cards), kit::pal::cyan(), color);
             return;
         }
-        // Split: each hand in its own box.
-        let n = laid.len();
-        let (from, to, y, h) = if s.small { (140.0, 500.0, 288.0, 98.0) } else { (s.cx() - s.side() + 182.0, s.cx() + s.side() - 140.0, 488.0, 210.0) };
-        let gap = s.pick(16.0, 6.0);
-        let widest: f32 = s.pick(380.0, 176.0);
-        let bw = widest.min((to - from - gap * (n - 1) as f32) / n as f32);
-        let start = (from + to - (bw * n as f32 + gap * (n - 1) as f32)) / 2.0;
+        // Split: each hand in its own column.
+        let board::Split { left, wide, gap, card_w, label_y, cards_y, total_y } = board::split_places(s, laid.len());
         for (k, (cards, hand)) in laid.iter().zip(&chair.hands).enumerate() {
-            let x = start + (bw + gap) * k as f32;
+            let middle = s.cx() + left + (wide + gap) * k as f32 + wide / 2.0;
             let dealt = matches!(answer.phase, Phase::Asking | Phase::Picking);
             let active = dealt && lies && chair.active() == Some(k);
-            let frame = s.area(x, y, bw, h);
-            let cyan = kit::accent();
-            if active {
-                kit::paint::neon_rect(painter, frame, 2.5, cyan, 0.8);
-            } else {
-                painter.rect_stroke(frame, kit::radius::CARD, Stroke::new(1.2, kit::look().line), egui::StrokeKind::Inside);
-            }
-            // Cards over the total, which has its word beside it.
-            let cw = s.pick(76.0, 36.0f32).min((bw - 16.0) / (1.0 + SHOWS * (cards.len().max(1) - 1) as f32));
-            let step = if cards.len() > 1 { (cw * 1.08).min((bw - 16.0 - cw) / (cards.len() - 1) as f32) } else { 0.0 };
-            let wide = cw + step * cards.len().saturating_sub(1) as f32;
-            for (i, card) in cards.iter().enumerate() {
-                let to = s.area(x + (bw - wide) / 2.0 + step * i as f32, y + s.pick(12.0, 6.0), cw, cw * top::CARD_TALL);
-                let shade = if !active && !ended { Shade::Dim } else { Shade::Plain };
-                self.card_at(painter, self.arriving(to, (Some((seat, k)), i)), Some(*card), shade);
-            }
             if cards.is_empty() {
                 continue;
             }
+            let step = if cards.len() > 1 { (card_w + 4.0).min((wide - card_w) / (cards.len() - 1) as f32) } else { 0.0 };
+            let start = middle - (card_w + step * (cards.len() - 1) as f32) / 2.0;
+            for (i, card) in cards.iter().enumerate() {
+                let to = s.area(start + step * i as f32, cards_y, card_w, card_w * top::CARD_TALL);
+                let shade = if !active && !ended { Shade::Dim } else { Shade::Plain };
+                self.card_at(painter, self.arriving(to, (Some((seat, k)), i)), Some(*card), shade);
+            }
             let total = cards::total_words(cards);
-            let over = rules::total(cards).0 > 21;
             let what = match () {
                 _ if active => "This hand",
-                _ if over => "Over",
-                _ if hand.done => "Done",
+                _ if rules::total(cards).0 > 21 => "Over 21",
+                _ if hand.done => "Played",
                 _ => "Next",
             };
-            let middle = x + bw / 2.0;
-            let color = if over { kit::pal::coral() } else if active { kit::pal::warm_white() } else { kit::pal::text_body() };
-            let said = format!("{what}: {total}");
-            let r = if s.small {
-                // One line: the buddy's reactions are under these.
-                self.write(ui, middle, y + h - 35.0, bw - 4.0, &format!("{what} {total}"), &Type::strong(s, 15.0), color)
-            } else {
-                let low = y + h - 84.0;
-                self.label(ui, middle, low, bw - 6.0, what, 13.0, if active { cyan } else { kit::pal::muted() });
-                self.number(ui, middle, low + 18.0, bw - 6.0, &total, 38.0, color)
-            };
-            top::named(ui, r, &said);
+            self.write_low(ui, middle, label_y, wide, what, &Type::label(s, s.pick(14.0, 11.0)), if active { kit::pal::cyan() } else { kit::pal::muted() });
+            let color = if active { kit::pal::warm_white() } else { kit::pal::text() };
+            let number = self.write_low(ui, middle, total_y, wide, &total, &Type::number(s, s.pick(34.0, 22.0)), color);
+            if active {
+                painter.hline(number.x_range().expand(s.len(14.0)), number.bottom(), Stroke::new(2.0, kit::pal::cyan()));
+            }
+            top::named(ui, number, &format!("{what}: {total}"));
             if let Some(bet) = bets(hand) {
-                self.line(ui, middle, y + h - s.pick(24.0, 17.0), bw - 6.0, 1, &bet, s.pick(16.0, 12.0), kit::pal::amber());
+                let r = self.write_low(ui, middle, total_y + s.pick(48.0, 32.0), wide, &bet, &Type::body(s, s.pick(15.0, 12.0)), kit::pal::muted());
+                top::named(ui, r, &bet);
             }
         }
     }
 
-    /// Where the line that is also the clock runs.
-    pub fn bar_y(&self) -> f32 {
-        self.stage.pick(716.0, 428.0)
-    }
-
-    /// Words where the buttons are.
-    pub fn waiting(&self, ui: &egui::Ui, words: &str) {
-        let s = &self.stage;
-        self.line(ui, s.cx(), s.pick(790.0, 510.0), s.span() - 40.0, 2, words, s.pick(24.0, 16.0), kit::pal::text());
-    }
-
     /// The moves (insurance or even money first), the same at both tables.
-    /// `open`: they can be pressed now. `can`: the rules would take this.
+    /// `open`: they can be pressed now. `can`: the rules would take this; a
+    /// move they wouldn't isn't drawn.
     pub fn move_row(&self, ui: &mut egui::Ui, round: &Round, asking: bool, words: &MoveWords, open: bool, can: impl Fn(Play) -> bool) -> Option<Play> {
-        let s = self.stage;
-        let (x0, span) = (s.cx() - s.span() / 2.0, s.span());
+        let s = self.low();
         let mut play = None;
         let mut press = |ui: &mut egui::Ui, rect: Rect, action: Action, what: Play| {
+            if !can(what) {
+                return;
+            }
             let pressed = ui.add_enabled_ui(open, |ui| top::action_button(ui, &s, rect, &action, self.moves)).inner;
             if pressed {
                 play = Some(what);
             }
         };
+        let [d, h, st, sp, su] = board::move_places(&s);
         if asking {
-            let (w, h, y, g) = s.pick((420.0, 120.0, 748.0, 24.0), (300.0, 100.0, 462.0, 12.0));
-            let left = s.area(s.cx() - w - g / 2.0, y, w, h);
-            let right = s.area(s.cx() + g / 2.0, y, w, h);
-            press(ui, left, Action::new("No thanks", "play on without it", kit::pal::cyan()).main(), Play::Decline);
-            if round.even_money() {
-                let a = Action::new("Even money", &words.even, kit::pal::amber()).main();
-                press(ui, right, if can(Play::EvenMoney) { a } else { a.cant("not now") }, Play::EvenMoney);
+            let even = round.even_money();
+            board::question(ui, &s, if even { "Even money?" } else { "Insurance?" }, if even { &words.even } else { &words.insure });
+            press(ui, h, Action::new("No thanks", "play on without it", kit::pal::cyan()).main(), Play::Decline);
+            if even {
+                press(ui, st, Action::new("Even money", "take it now", kit::pal::amber()).main(), Play::EvenMoney);
             } else {
-                let a = Action::new(&words.insure_name, &words.insure, kit::pal::amber()).main();
-                press(ui, right, if can(Play::Insure) { a } else { a.cant("not enough shells") }, Play::Insure);
+                press(ui, st, Action::new(&words.insure_name, &words.cost, kit::pal::amber()).main().shows("Insurance"), Play::Insure);
             }
             return play;
         }
-        let hand = &round.hands[round.active().unwrap_or(0)];
-        let first = round.hands.len() == 1 && hand.cards.len() == 2;
-        let pair = hand.cards.len() == 2 && hand.cards[0].value() == hand.cards[1].value();
-        let double = Action::new("Double", &words.double, kit::pal::amber());
-        let double = match () {
-            _ if can(Play::Double) => double,
-            _ if hand.cards.len() != 2 => double.cant("only on two cards"),
-            _ => double.cant("not enough shells"),
-        };
-        let split = Action::new("Split", &words.split, kit::pal::violet());
-        let split = match () {
-            _ if can(Play::Split) => split,
-            _ if !pair => split.cant("needs two equal cards"),
-            _ if round.hands.len() >= MAX_HANDS => split.cant("four hands is the most"),
-            _ => split.cant("not enough shells"),
-        };
-        let surrender = Action::new("Surrender", &words.surrender, kit::pal::muted());
-        let surrender = match () {
-            _ if can(Play::Surrender) => surrender,
-            _ if !first => surrender.cant("only on a first move"),
-            _ => surrender.cant("not on this bet"),
-        };
-        let hit = Action::new("Hit", "take a card", kit::pal::mint()).main();
-        let stand = Action::new("Stand", &words.stand, kit::pal::coral()).main();
-        let [d, h, st, sp, su] = if s.small {
-            let (g, b, t) = (10.0, (span - 10.0) / 2.0, (span - 20.0) / 3.0);
-            [s.area(x0, 546.0, t, 60.0), s.area(x0, 452.0, b, 86.0), s.area(x0 + b + g, 452.0, b, 86.0), s.area(x0 + t + g, 546.0, t, 60.0), s.area(x0 + 2.0 * (t + g), 546.0, t, 60.0)]
-        } else {
-            let g = 16.0;
-            let b = ((span - 4.0 * g) * 0.235).min(330.0);
-            let t = (span - 2.0 * b - 4.0 * g) / 3.0;
-            [s.area(x0, 756.0, t, 104.0), s.area(x0 + t + g, 748.0, b, 120.0), s.area(x0 + t + b + 2.0 * g, 748.0, b, 120.0), s.area(x0 + t + 2.0 * b + 3.0 * g, 756.0, t, 104.0), s.area(x0 + 2.0 * t + 2.0 * b + 4.0 * g, 756.0, t, 104.0)]
-        };
-        press(ui, d, double.sizes(s.pick(24.0, 18.0), s.pick(17.0, 13.0)), Play::Double);
-        press(ui, h, if can(Play::Hit) { hit } else { hit.cant("not now") }, Play::Hit);
-        press(ui, st, if can(Play::Stand) { stand } else { stand.cant("not now") }, Play::Stand);
-        press(ui, sp, split.sizes(s.pick(24.0, 18.0), s.pick(17.0, 13.0)), Play::Split);
-        press(ui, su, surrender.sizes(s.pick(24.0, 18.0), s.pick(17.0, 13.0)), Play::Surrender);
+        press(ui, d, Action::new("Double", &words.double, kit::pal::amber()), Play::Double);
+        press(ui, h, Action::new("Hit", "take a card", kit::pal::mint()).main(), Play::Hit);
+        press(ui, st, Action::new("Stand", &words.stand, kit::pal::coral()).main(), Play::Stand);
+        press(ui, sp, Action::new("Split", &words.split, kit::pal::violet()), Play::Split);
+        press(ui, su, Action::new("Surrender", &words.surrender, kit::pal::muted()), Play::Surrender);
         play
     }
 }
@@ -633,6 +503,9 @@ pub(super) struct MoveWords {
     pub split: String,
     pub surrender: String,
     pub insure_name: String,
+    /// Under the insurance button.
+    pub cost: String,
+    /// The sentence under each question.
     pub insure: String,
     pub even: String,
 }

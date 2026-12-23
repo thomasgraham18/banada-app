@@ -19,7 +19,7 @@ use super::{
     below,
     controls::{self, Controls},
     felt::{Felt, Scene, Seat},
-    guide, guide_over,
+    guide,
     lines::{self, Event},
     words,
 };
@@ -68,6 +68,7 @@ pub struct SoloTable {
     opponents: usize,
     /// The last hand stays on screen until this is pressed.
     ending: bool,
+    /// The list of hands between games.
     hands: bool,
     leaving: bool,
     /// Choosing who to play, though a game is over.
@@ -292,16 +293,17 @@ impl SoloTable {
     }
 
     pub fn ask_to_leave(&mut self) {
-        (self.leaving, self.hands) = (true, false);
+        self.leaving = true;
     }
 
     /// `ui` is the whole page, under which the top row is drawn already.
-    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], time: f64) {
-        let stage = tt::Stage::new(ui.max_rect());
+    /// `list`: the table's list of hands is open.
+    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], list: &mut bool, time: f64) {
+        let stage = tt::Stage::new(ui.ctx(), ui.max_rect());
         let save = desk.igloo.get();
         let at_table = save.poker.explained && save.poker.solo.as_ref().is_some_and(|s| !s.over() || self.ending);
         if at_table {
-            self.table(ui, &stage, desk, time);
+            self.table(ui, &stage, desk, list, time);
             return;
         }
         below(ui, &stage, |ui, page| {
@@ -466,10 +468,10 @@ impl SoloTable {
         }
     }
 
-    fn table(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk, time: f64) {
+    fn table(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk, list: &mut bool, time: f64) {
         // The cards are laid and the others move before anything is drawn.
         // Nobody moves while the player is asking themselves something.
-        if !self.leaving && !self.hands {
+        if !self.leaving {
             self.pace(ui, desk, time);
         }
         let Some((view, own)) = self.drawn.clone() else {
@@ -501,22 +503,9 @@ impl SoloTable {
                 None => "Here comes the next one.".to_owned(),
             },
         };
-        let runout = view.end.is_none() && view.turn.is_none();
-        let bar = match view.turn {
-            _ if self.leaving => ("Leaving the table?".to_owned(), kit::pal::coral()),
-            _ if self.busy => ("Dealing".to_owned(), kit::pal::violet()),
-            Some(ME) => ("Your turn".to_owned(), kit::pal::cyan()),
-            Some(i) => (format!("{}'s turn", name(i)), kit::pal::violet()),
-            None if runout && self.live.as_ref().and_then(|l| l.game.hand()).is_some_and(|h| h.no_more_betting()) => ("No more betting".to_owned(), kit::pal::amber()),
-            None => ("The next card".to_owned(), kit::pal::violet()),
-        };
         let save = desk.igloo.get();
-        let scene = Scene { view: &view, mine: Some(&own), seats: &seats, walrus: &walrus, aurora: save.uses(Item::CardBacks), moves: desk.moves, time, bar: (bar.0, 1.0, bar.1), trouble: None, aside: true };
-        let pressed = self.felt.draw(ui, stage, &scene);
-        if pressed.hands {
-            self.hands = true;
-            ui.ctx().request_repaint();
-        }
+        let scene = Scene { view: &view, mine: Some(&own), seats: &seats, walrus: &walrus, aurora: save.uses(Item::CardBacks), moves: desk.moves, time, clock: None, trouble: None };
+        self.felt.draw(ui, stage, &scene, list);
         if self.leaving {
             self.leave(ui, stage, desk);
         } else if view.end.is_some() && !self.busy {
@@ -529,23 +518,19 @@ impl SoloTable {
                 _ if self.busy => String::new(),
                 _ if spot.is_some_and(|s| s.folded) => "You folded. Watch the rest of the hand.".to_owned(),
                 _ if spot.is_some_and(|s| s.all_in) => "You're all in. Here they come.".to_owned(),
+                _ if view.turn.is_none() && self.live.as_ref().and_then(|l| l.game.hand()).is_some_and(|h| h.no_more_betting()) => "No more betting. Here they come.".to_owned(),
                 _ => view.turn.map_or_else(String::new, |i| format!("Waiting for {}.", name(i))),
             };
-            controls::line(ui, stage, stage.pick(50.0, 40.0), &line, kit::pal::text());
-        }
-        if self.hands && guide_over(ui, stage) {
-            self.hands = false;
-            ui.ctx().request_repaint();
+            controls::line(ui, stage, (770.0, 512.0), &line, kit::pal::muted());
         }
     }
 
     fn leave(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk) {
-        if controls::call_to_action(ui, stage, "Keep playing", "stay at the table", true, desk.moves) {
+        if controls::call_to_action(ui, stage, [(-300.0, 320.0), (-250.0, 260.0)], "Keep playing", "stay at the table", true, desk.moves) {
             self.leaving = false;
             ui.ctx().request_repaint();
         }
-        let (x, y, w) = controls::area(stage);
-        let rect = if stage.small { [x + 40.0, y + 124.0, w - 80.0, 58.0] } else { [x, y + 16.0, (w - 460.0).min(300.0), 96.0] };
+        let rect = if stage.small { [stage.cx() + 30.0, 494.0, 220.0, 62.0] } else { [stage.cx() + 44.0, 746.0, 256.0, 84.0] };
         let action = Action::new("Leave game", "counts as finishing last", kit::pal::coral());
         // Its own scope: the top row's "Leave game" was pressed a moment ago,
         // and one id for both would answer to that press too.
@@ -566,13 +551,9 @@ impl SoloTable {
         }
         let ready = own.legal.is_some() && !self.busy && rested && !solo.over();
         let chosen = self.controls.moves(ui, stage, view, own, ready, desk.moves);
-        let x = stage.cx() + stage.span() / 2.0;
-        let rect = if stage.small { [526.0, 304.0, 148.0, 40.0] } else { [x - 290.0, 646.0, 280.0, 38.0] };
-        let mut ask = false;
-        ui.add_enabled_ui(ready && !solo.asked, |ui| {
-            let action = Action::new("What would you do?", "", kit::pal::cyan());
-            ask = controls::press(ui, stage, rect, action, (15.0, 13.0), (11.0, 12.0), desk.moves);
-        });
+        let x0 = stage.cx() - stage.span() / 2.0;
+        let at = stage.at(x0, stage.pick(508.0, 350.0));
+        let ask = link(ui, stage, at, "What would you do?", ready && !solo.asked);
         if ask {
             let me = myself(desk.settings.get());
             let style = Style::new(me.buddy.temper, me.skill, &me.key);
@@ -623,14 +604,9 @@ impl SoloTable {
         let mut show = 0;
         if alone && !solo.over() {
             show = controls::shows(ui, stage, solo.show, true, desk.moves).unwrap_or(0);
-        } else {
-            let name = |i: usize| solo.pal(i).map_or_else(String::new, |p| p.name.clone());
-            if let Some(end) = words::ending(view, Some(ME), &name) {
-                controls::beside(ui, stage, &end.sentence);
-            }
         }
         let (label, under) = if solo.over() { ("See the result", "the game is over".to_owned()) } else { ("Next hand", words::next_blinds(view)) };
-        let next = controls::call_to_action(ui, stage, label, &under, rested, desk.moves);
+        let next = controls::call_to_action(ui, stage, controls::MIDDLE, label, &under, rested, desk.moves);
         if show != 0 {
             desk.igloo.update(|s| {
                 if let Some(solo) = &mut s.poker.solo {
@@ -658,6 +634,24 @@ impl SoloTable {
             ui.ctx().request_repaint();
         }
     }
+}
+
+/// Words underlined, to be pressed: quieter than any button.
+fn link(ui: &mut egui::Ui, stage: &tt::Stage, at: Pos2, name: &str, enabled: bool) -> bool {
+    let style = tt::Type::body(stage, stage.pick(15.0, 12.0));
+    let size = ui.painter().layout_no_wrap(name.to_owned(), style.font.clone(), kit::pal::muted()).size();
+    let rect = Rect::from_min_size(at, size);
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let response = ui.interact(rect, ui.scope_id().with("ask-buddy"), sense);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
+    let color = match () {
+        _ if !enabled => kit::pal::muted().gamma_multiply(0.5),
+        _ if response.hovered() || response.has_focus() => kit::pal::text(),
+        _ => kit::pal::muted(),
+    };
+    let drawn = tt::words(ui.painter(), at, Align2::LEFT_TOP, size.x + 2.0, name, &style, color);
+    ui.painter().line_segment([drawn.left_bottom(), drawn.right_bottom()], Stroke::new(1.0, color));
+    enabled && response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
 // ------------------------------------------------------------- Previews ---

@@ -6,8 +6,10 @@
 use banada_core::shells::Shells;
 use std::time::Duration;
 
+pub(super) mod board;
+
 use super::{
-    tabletop::{self, action_button, Action, Ledge, Number, Ring, Shade, Stage, Top, TopRow, Type},
+    tabletop::{self, action_button, Action, Ledge, Shade, Stage, Top, TopRow, Type},
     *,
 };
 use crate::{
@@ -29,8 +31,13 @@ pub(super) const WALRUS_BEAT: f64 = 0.6;
 pub(super) const SLIDE: f32 = 0.22;
 /// How long the result takes to appear.
 const RESULT: f32 = 0.25;
-/// "Deal again" comes up where STAND was: a click too many must not bet.
+/// A new button comes up where another was: a click too many must not press it.
 pub(super) const REST: f64 = 0.7;
+/// How long a result stands before the table clears by itself, longer after a
+/// split, and how soon a press may hurry it.
+pub(super) const STANDS: f64 = 2.5;
+pub(super) const SPLIT_STANDS: f64 = 4.0;
+pub(super) const SKIP_AFTER: f64 = 0.35;
 /// How many cards lie on the table so far.
 #[derive(Clone, PartialEq, Debug, Default)]
 struct Laid {
@@ -136,6 +143,10 @@ pub struct Cards {
     rules: bool,
     /// What Mr. Walrus has for this visit of the story, once solo showed.
     story: Option<Story>,
+    /// Since when the finished hand's result has stood.
+    stood: Option<f64>,
+    /// It has had its moment: the table is clear for the next bet.
+    cleared: Option<f64>,
 }
 
 /// His lines for one visit (none most of the time), and which is showing.
@@ -147,7 +158,7 @@ struct Story {
 
 impl Default for Cards {
     fn default() -> Self {
-        Cards { bet: Bet::of(25), treat: None, felt: Felt::default(), daily: Default::default(), table: Default::default(), mode: Mode::Solo, answered: -REST, purse: None, helped: false, problem: None, played: false, story: None, rules: false }
+        Cards { bet: Bet::of(25), treat: None, felt: Felt::default(), daily: Default::default(), table: Default::default(), mode: Mode::Solo, answered: -REST, purse: None, helped: false, problem: None, played: false, story: None, rules: false, stood: None, cleared: None }
     }
 }
 
@@ -183,6 +194,12 @@ impl Felt {
     /// The walrus's second card lies open.
     pub(super) fn turned(&self) -> bool {
         self.laid.open
+    }
+
+    /// How many cards of the hand being played lie there.
+    pub(super) fn laid_in_play(&self, round: &Round) -> usize {
+        let h = round.active().unwrap_or(round.hands.len().saturating_sub(1));
+        self.laid.hands.get(h).copied().unwrap_or(0)
     }
 
     /// The total of the hand being played, as its cards lie there.
@@ -241,8 +258,6 @@ pub(super) struct View<'a> {
     pub greeting: Option<&'static str>,
     /// Something of the story, said in place of any of those.
     pub aside: Option<&'a str>,
-    /// "Tonight: up 50 shells", under what the walrus's cards say.
-    pub tonight: Option<&'a str>,
 }
 
 /// What a chip is worth at this table.
@@ -280,28 +295,6 @@ impl Money {
         format!("{} {}", self.short(n), self.noun(n))
     }
 
-    /// "1,800,000,000 shells": every digit.
-    fn digits(self, n: u32) -> String {
-        format!("{} {}", grouped(self.of(n)), self.noun(n))
-    }
-
-    /// "1.8 billion shells", for where the digits don't go.
-    fn words(self, n: u32) -> String {
-        format!("{} {}", self.of(n).words(), self.noun(n))
-    }
-}
-
-/// Every digit, in threes.
-fn grouped(n: Shells) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, d) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(d);
-    }
-    out
 }
 
 /// What one hand of `stake` brings or costs if it ends so: the rules' own sum.
@@ -363,21 +356,21 @@ fn pieces(n: u32, values: [u32; 3]) -> Vec<u32> {
     out
 }
 
-/// Each chip's colour and words.
-fn ring_chips(n: u32, values: [u32; 3], money: Money) -> Vec<(Color32, String)> {
-    pieces(n, values).into_iter().map(|v| (chip_color(v), money.short(v))).collect()
-}
-
 /// The chips put down for the next hand, and how they got there.
 #[derive(Clone, Default)]
 pub(super) struct Bet {
     pub n: u32,
     before: Vec<u32>,
+    /// The shells the player chose: what a chip is worth grows with the
+    /// village, and the bet must not grow with it.
+    meant: Option<Shells>,
+    /// Shells a chip when `n` was last looked at.
+    unit: Shells,
 }
 
 impl Bet {
     pub(super) fn of(n: u32) -> Bet {
-        Bet { n, before: Vec::new() }
+        Bet { n, ..Bet::default() }
     }
 
     pub(super) fn set(&mut self, n: u32) {
@@ -403,6 +396,30 @@ impl Bet {
     pub(super) fn keep_within(&mut self, most: u32) {
         self.n = self.n.min(most);
     }
+
+    /// A chip is now worth `unit`: keep as near as can be to the same shells.
+    pub(super) fn at(&mut self, unit: Shells, most: u32) {
+        if self.unit != unit {
+            if let Some(meant) = self.meant {
+                self.n = nearest_bet(meant, unit, most);
+                self.before.clear();
+            }
+            self.unit = unit;
+        }
+    }
+
+    /// The player has chosen what lies there now.
+    pub(super) fn chose(&mut self) {
+        self.meant = Some(rules::in_shells(self.n.into(), self.unit));
+    }
+
+    /// The last hand's bet, from the save, unless one was chosen since.
+    pub(super) fn remember(&mut self, n: u32, unit: Shells) {
+        if self.meant.is_none() {
+            (self.n, self.unit) = (n, unit);
+            self.chose();
+        }
+    }
 }
 
 /// Where the page goes on under the top row.
@@ -410,23 +427,9 @@ pub(super) fn under_row(rect: Rect, stage: &Stage) -> Rect {
     rect.with_min_y(stage.raised(rect.top()).at(0.0, stage.pick(96.0, 50.0)).y)
 }
 
-/// Where a small stage's middle is from: its own places are given from the
-/// left, as drawn.
-const SMALL_MIDDLE: f32 = 350.0;
-
-/// How far from the middle the buddy and the bet stand on a big stage.
-fn side(stage: &Stage) -> f32 {
-    stage.side().max(420.0)
-}
-
 /// Three or four hands on a small stage take the sides too.
 fn sides_taken(stage: &Stage, round: Option<&Round>) -> bool {
     stage.small && round.is_some_and(|r| r.hands.len() > 2)
-}
-
-/// The step between `n` things `wide` from `from`, none past `limit`.
-fn step(n: usize, from: f32, wide: f32, most: f32, limit: f32) -> f32 {
-    most.min((limit - from - wide) / n.saturating_sub(1).max(1) as f32)
 }
 
 /// Words at `dx` from the middle and `y`, centred, in `room` units.
@@ -459,28 +462,27 @@ impl Felt {
             Walrus::Calm
         };
         let line = view.aside.or(view.greeting.filter(|_| round.is_none())).map_or_else(|| self.walrus_says(round, &outcomes, view.helped, busy), str::to_owned);
-        tabletop::ledge(ui, stage, &Ledge::across(stage), face, Some(&line), view.moves);
+        tabletop::ledge(ui, stage, &board::solo_ledge(stage), face, Some(&line), view.moves);
 
         let mut mine = 0;
         if let Some(round) = round {
             self.walrus_cards(ui, stage, view, round, time, busy);
             mine = if round.hands.len() == 1 { self.one_hand(ui, stage, view, round, time, busy) } else { self.hands_apart(ui, stage, view, round, time, busy) };
             if let Some(ended) = ended {
+                let (title, sentence) = headline_words(ended, view.money);
                 let ending = ending_of(ended, view.money);
-                let words = plate_words(ended, &ending, view.money);
-                let rect = stage.pick(stage.centred(0.0, 424.0, 660.0, 64.0), stage.centred(0.0, 241.0, 440.0, 40.0));
-                tabletop::result_plate(ui, stage, rect, &words, ending.color, self.result_shown(time, view.moves));
+                board::result_words(ui, stage, &title, &sentence, ending.color, self.result_shown(time, view.moves));
                 // Both totals, for a screen reader.
-                tabletop::named(ui, stage.centred(0.0, rect.bottom(), 1.0, 1.0), &ending.totals);
+                tabletop::named(ui, stage.centred(0.0, stage.pick(350.0, 232.0), 1.0, 1.0), &ending.totals);
             }
-            if !sides_taken(stage, Some(round)) && ended.is_none() {
-                self.at_stake(ui, stage, view, round);
+            if !sides_taken(stage, Some(round)) {
+                self.at_stake(ui, stage, view, round, busy);
             }
         }
         self.player(ui, stage, view, time, mine, &outcomes, busy);
     }
 
-    /// Where card `i` of the walrus's lies, or of hand `h`, on its way or not.
+    /// Where a card lies on its way to `to`, or there.
     fn slid(&self, stage: &Stage, to: Rect, flying: bool, time: f64, moves: bool) -> Rect {
         if !flying || !moves {
             return to;
@@ -496,14 +498,12 @@ impl Felt {
         // back lies where the other one is.
         let cards_there = if round.over() { round.dealer.len() } else { round.dealer.len().max(2) };
         let shown = self.laid.dealer.min(cards_there);
-        let (from, y, w, most, limit) = stage.pick((-112.0, 264.0, 106.0, 118.0, 390.0), (-64.0, 150.0, 60.0, 68.0, 150.0));
-        let apart = step(shown, from, w, most, limit);
         let slid = (((time - self.at) as f32) / SLIDE).clamp(0.0, 1.0);
         // The hidden card turns over: narrow to its edge, then wide again.
         let turning = view.moves && self.laid.open && shown == 2 && slid < 1.0;
         let shade = if !busy && round.over() && came_out_ahead(round.gain()) { Shade::Dim } else { Shade::Plain };
         for i in 0..shown {
-            let to = stage.mid_area(from + apart * i as f32, y, w, w * tabletop::CARD_TALL);
+            let to = board::walrus_card(stage, shown, i, false);
             let c = round.dealer.get(i).copied();
             if i == 1 && turning {
                 let slid = 1.0 - (1.0 - slid).powi(3);
@@ -518,39 +518,11 @@ impl Felt {
         if shown >= 2 {
             let sees: Vec<_> = round.dealer.iter().take(if self.laid.open { shown } else { 1 }).copied().collect();
             let label = if self.laid.open { "Walrus has" } else { "Walrus shows" };
-            let at = from - stage.pick(28.0, 12.0);
-            let violet = kit::pal::violet();
-            tabletop::words(painter, stage.mid(at, y + stage.pick(20.0, 0.0)), Align2::RIGHT_TOP, stage.len(200.0), label, &Type::label(stage, stage.pick(16.0, 12.0)), violet);
-            let big = Type::number(stage, stage.pick(84.0, 46.0)).glowing();
-            tabletop::words(painter, stage.mid(at, y + stage.pick(46.0, 18.0)), Align2::RIGHT_TOP, stage.len(200.0), &total_words(&sees), &big, kit::pal::warm_white());
-        }
-
-        // Beside the cards: what they mean.
-        let right = from + apart * shown.saturating_sub(1) as f32 + w;
-        let x = stage.pick(140.0f32, 80.0).max(right + 16.0);
-        let room = stage.pick(360.0, (330.0 - x).max(60.0));
-        let mut y = stage.pick(300.0, 170.0);
-        let mut line = |words: &str, style: &Type, color: Color32| {
-            let at = tabletop::paragraph(ui.painter(), stage.mid(x, y), Align2::LEFT_TOP, stage.len(room), 3, words, style, color);
-            tabletop::named(ui, at, words);
-            y += at.height() / stage.u + stage.pick(8.0, 4.0);
-        };
-        let small = Type::body(stage, stage.pick(17.0, 12.0));
-        if round.over() && !busy {
-            let style = Type::body(stage, stage.pick(20.0, 14.0));
-            for words in result_lines(round, view.money) {
-                line(&words, &style, kit::pal::warm_white());
-            }
-        } else if !self.laid.open && !round.asks && shown == 2 {
-            line("His second card stays face down until you stand.", &small, kit::pal::muted());
-        }
-        if let Some(tonight) = view.tonight.filter(|_| !busy) {
-            line(tonight, &small, kit::pal::muted());
+            board::walrus_total(ui, stage, label, &total_words(&sees), false);
         }
     }
 
-    /// The player's one hand, and the ladder to 21 while it is played. Returns
-    /// its total.
+    /// The player's one hand. Returns its total.
     fn one_hand(&self, ui: &egui::Ui, stage: &Stage, view: &View, round: &Round, time: f64, busy: bool) -> u32 {
         let Some(hand) = round.hands.first() else { return 0 };
         let laid = self.laid.hands.first().copied().unwrap_or(0).min(hand.cards.len());
@@ -561,56 +533,29 @@ impl Felt {
         let gain = round.gain();
         let (won, lost) = (ended && came_out_ahead(gain), ended && !came_out_ahead(gain) && gain != Gain::default());
         let shade = if won { Shade::Lit } else if lost { Shade::Dim } else { Shade::Plain };
-        let (from, y, w, most) = stage.pick((-144.0, 500.0, 138.0, 150.0), (-72.0, 306.0, 80.0, 86.0));
-        let limit = stage.pick(side(stage) - 150.0, 150.0);
-        let apart = step(laid, from, w, most, limit);
         for (i, c) in hand.cards.iter().take(laid).enumerate() {
-            let to = stage.mid_area(from + apart * i as f32, y, w, w * tabletop::CARD_TALL);
+            let to = board::my_card(stage, laid, i);
             let rect = self.slid(stage, to, self.newest == Some((Some(0), i)), time, view.moves);
             tabletop::card(ui.painter(), rect, Some((c.face(), c.suit())), shade, view.aurora);
         }
         let cards = &hand.cards[..laid];
-        let color = if won { kit::pal::mint() } else { kit::pal::cyan() };
-        let at = from - stage.pick(28.0, 12.0);
-        let room = stage.len(stage.pick(240.0, 130.0));
-        tabletop::words(ui.painter(), stage.mid(at, y + stage.pick(14.0, 8.0)), Align2::RIGHT_TOP, room, "You have", &Type::label(stage, stage.pick(16.0, 12.0)), color);
-        let big = Type::number(stage, stage.pick(130.0, 72.0)).glowing();
-        let number = if won { kit::pal::mint() } else { kit::pal::warm_white() };
-        let shown = tabletop::words(ui.painter(), stage.mid(at, y + stage.pick(42.0, 28.0)), Align2::RIGHT_TOP, room, &total_words(cards), &big, number);
-        tabletop::named(ui, shown, &format!("You have {}", total_words(cards)));
-        let total = rules::total(cards).0;
-        if !ended {
-            tabletop::ladder(ui, stage, stage.pick(440.0, 260.0), total);
-        }
-        total
+        let number = if won { kit::pal::mint() } else if lost { kit::pal::muted() } else { kit::pal::warm_white() };
+        board::my_total(ui, stage, &total_words(cards), kit::pal::cyan(), number);
+        rules::total(cards).0
     }
 
-    /// Split: each hand in its own box, the one being played framed. Returns
-    /// the total of that one.
+    /// Split: each hand in its own column, the one being played marked.
+    /// Returns the total of that one.
     fn hands_apart(&self, ui: &egui::Ui, stage: &Stage, view: &View, round: &Round, time: f64, busy: bool) -> u32 {
         let n = round.hands.len();
         let ended = round.over() && !busy;
-        // The room between the buddy and the bet, or all of it.
-        let half = match (stage.small, n > 2) {
-            (false, _) => side(stage) - 130.0,
-            (true, false) => 190.0,
-            (true, true) => 334.0,
-        };
-        let gap = stage.pick(28.0, 8.0);
-        let wide = ((2.0 * half - gap * (n - 1) as f32) / n as f32).min(380.0);
-        let left = -(wide * n as f32 + gap * (n - 1) as f32) / 2.0;
-        let (top, tall) = stage.pick((492.0, 204.0), (290.0, 128.0));
-        let rows = wide >= 320.0;
+        let p = board::split_places(stage, n);
+        let board::Split { left, wide, gap, card_w, label_y, cards_y, total_y } = p;
         let mut mine = 0;
         for (h, hand) in round.hands.iter().enumerate() {
             let x = left + (wide + gap) * h as f32;
+            let middle = x + wide / 2.0;
             let active = !busy && round.active() == Some(h);
-            let rect = stage.mid_area(x, top, wide, tall);
-            if active {
-                kit::paint::neon_rect(ui.painter(), rect, 2.5, kit::pal::cyan(), 0.7);
-            } else {
-                ui.painter().rect_stroke(rect, kit::radius::CARD, Stroke::new(1.5, kit::look().line), egui::StrokeKind::Inside);
-            }
             let laid = self.laid.hands.get(h).copied().unwrap_or(0).min(hand.cards.len());
             if laid == 0 {
                 continue;
@@ -623,17 +568,10 @@ impl Felt {
                 None if active || round.over() => Shade::Plain,
                 None => Shade::Dim,
             };
-            // Wide boxes: cards at the left, words at the right. Narrow: words
-            // over cards.
-            let (card_w, card_x, card_y) = match (rows, stage.small) {
-                (true, _) => (86.0f32, x + 16.0, top + 16.0),
-                (false, false) => (58.0, x + 10.0, top + 74.0),
-                (false, true) => (36.0, x + 8.0, top + 48.0),
-            };
-            let limit = if rows { x + wide - 120.0 } else { x + wide - card_w.min(8.0) };
-            let apart = step(laid, card_x, card_w, card_w + 6.0, limit);
+            let step = if laid > 1 { (card_w + 4.0).min((wide - card_w) / (laid - 1) as f32) } else { 0.0 };
+            let start = middle - (card_w + step * (laid - 1) as f32) / 2.0;
             for (i, c) in hand.cards.iter().take(laid).enumerate() {
-                let to = stage.mid_area(card_x + apart * i as f32, card_y, card_w, card_w * tabletop::CARD_TALL);
+                let to = stage.mid_area(start + step * i as f32, cards_y, card_w, card_w * tabletop::CARD_TALL);
                 let to = self.slid(stage, to, self.newest == Some((Some(h), i)), time, view.moves);
                 tabletop::card(ui.painter(), to, Some((c.face(), c.suit())), shade, view.aurora);
             }
@@ -650,52 +588,47 @@ impl Felt {
                 None if hand.done => ("Played", kit::pal::muted()),
                 None => ("Next", kit::pal::muted()),
             };
-            let cx = if rows { x + wide - 66.0 } else { x + wide / 2.0 };
-            let room = if rows { 110.0 } else { wide - 8.0 };
-            let (label_y, total_y, bet_y) = match (rows, stage.small) {
-                (true, _) => (20.0, 44.0, 156.0),
-                (false, false) => (10.0, 30.0, 170.0),
-                (false, true) => (6.0, 20.0, 108.0),
-            };
-            say(ui, stage, cx, top + label_y, room, state, &Type::label(stage, stage.pick(15.0, 11.0)), color);
-            let size = if rows { 64.0 } else { stage.pick(38.0, 24.0) };
+            say(ui, stage, middle, label_y, wide, state, &Type::label(stage, stage.pick(14.0, 11.0)), color);
             let number = if active { kit::pal::warm_white() } else { kit::pal::text() };
-            let total = Type::number(stage, size);
-            say(ui, stage, cx, top + total_y, room, &total_words(cards), &total, number);
-            let at = if rows { x + wide / 2.0 } else { cx };
+            let total = say(ui, stage, middle, total_y, wide, &total_words(cards), &Type::number(stage, stage.pick(34.0, 22.0)), number);
+            if active {
+                ui.painter().hline(total.x_range().expand(stage.len(14.0)), total.bottom(), Stroke::new(2.0, kit::pal::cyan()));
+            }
             let bet = format!("bet {}", stake_short(round.stake, 1 + u32::from(hand.doubled), view.money));
-            say(ui, stage, at, top + bet_y, wide - 8.0, &bet, &Type::body(stage, stage.pick(18.0, 12.0)), kit::pal::amber());
+            say(ui, stage, middle, total_y + stage.pick(48.0, 32.0), wide, &bet, &Type::body(stage, stage.pick(15.0, 12.0)), kit::pal::muted());
+            let rect = stage.mid_area(x, label_y, wide, total_y + stage.pick(68.0, 46.0) - label_y);
             tabletop::named(ui, rect, &format!("Hand {}: {}, {state}, {bet}", h + 1, total_words(cards)));
-        }
-        if !ended {
-            let each = stake_short(round.stake, 1, view.money);
-            let words = format!("You split: {n} hands, {each} on each.");
-            say(ui, stage, 0.0, stage.pick(440.0, 252.0), 600.0, &words, &Type::body(stage, stage.pick(20.0, 14.0)), kit::pal::warm_white());
         }
         mine
     }
 
     /// The bet of the hand on the table, at the right.
-    fn at_stake(&self, ui: &egui::Ui, stage: &Stage, view: &View, round: &Round) {
+    fn at_stake(&self, ui: &egui::Ui, stage: &Stage, view: &View, round: &Round, busy: bool) {
         // A split or a double is shown once its cards lie there.
         if self.laid.hands.len() != round.hands.len() {
             return;
         }
         let times = stakes(round);
         let amount = stake_short(round.stake, times, view.money);
-        let chips = match round.stake {
-            Stake::Shells(n) => ring_chips(n * times, chip_values(view.money.play), view.money),
-            _ => Vec::new(),
-        };
-        let under = match round.hands.len() {
-            1 => format!("Win: {}", signed(scaled(if_it_ends(round.stake, Outcome::Win), times), view.money)),
-            2 => "on both hands together".to_owned(),
-            n => format!("on all {n} hands together"),
-        };
-        let dx = stage.pick(side(stage) - 20.0, 590.0 - SMALL_MIDDLE);
-        let y = stage.pick(500.0, 306.0);
-        let treat = (!matches!(round.stake, Stake::Shells(_))).then(|| food(if round.stake == Stake::Salmon { Treat::Salmon } else { Treat::Sardine }));
-        side_bet(ui, stage, dx, y, "Your bet", &amount, &chips, treat, (!stage.small).then_some(under.as_str()));
+        let mut under = Vec::new();
+        if round.over() && !busy {
+            let gain = round.gain();
+            under.push(match () {
+                _ if came_out_ahead(gain) => ("won".to_owned(), kit::pal::mint()),
+                _ if gain == Gain::default() => ("bet back".to_owned(), kit::pal::muted()),
+                _ => ("lost".to_owned(), kit::pal::coral()),
+            });
+        } else {
+            under.push(match round.hands.len() {
+                1 => (format!("win {}", signed(scaled(if_it_ends(round.stake, Outcome::Win), times), view.money)), kit::pal::mint()),
+                2 => ("on both hands".to_owned(), kit::pal::muted()),
+                n => (format!("on all {n} hands"), kit::pal::muted()),
+            });
+            if round.insured > 0 {
+                under.push((format!("insurance {}", view.money.short(round.insured)), kit::pal::muted()));
+            }
+        }
+        board::bet_column(ui, stage, &amount, &under);
     }
 
     /// The buddy sits on the player's side and feels every card.
@@ -705,14 +638,7 @@ impl Felt {
         if sides_taken(stage, round) {
             return;
         }
-        let ended = round.is_some_and(|r| r.over() && !busy);
-        let (dx, foot_y, tall) = match (stage.small, round.is_none(), ended) {
-            (false, true, _) => (60.0 - side(stage), 672.0, 210.0),
-            (false, false, false) => (-side(stage), 692.0, 190.0),
-            (false, false, true) => (-side(stage), 672.0, 190.0),
-            (true, true, _) => (110.0 - SMALL_MIDDLE, 406.0, 140.0),
-            (true, false, _) => (84.0 - SMALL_MIDDLE, 414.0, 112.0),
-        };
+        let (dx, foot_y, tall) = board::buddy_place(stage);
         let d = view.buddy;
         let size = stage.len(tall) * (0.5 + 0.5 * d.relative_size().min(1.0));
         let t = time as f32;
@@ -749,18 +675,6 @@ impl Felt {
             let at = pos2(stands.x + (eyes.x - 0.5) * size, stands.y - (1.0 - eyes.y) * size);
             igloo_art::paint_paws(painter, at, reach * size * 1.15, art::glow_color(d.buddy.glow));
         }
-        let word = match () {
-            _ if cheers => "Hooray!",
-            _ if bust => "Can't look",
-            _ if lost => "Next time",
-            _ if outcomes.contains(&Outcome::Push) => "Phew",
-            _ if outcomes.contains(&Outcome::Surrender) => "Fair enough",
-            _ if nervous => "Hmm...",
-            _ => return,
-        };
-        let color = if cheers { kit::pal::mint() } else { kit::pal::text_body() };
-        let over = pos2(stage.mid(dx, 0.0).x, foot.y - size - stage.len(6.0));
-        tabletop::words(painter, over, Align2::CENTER_BOTTOM, stage.len(160.0), word, &Type::body(stage, stage.pick(18.0, 13.0)), color);
     }
 
     fn walrus_says(&self, round: Option<&Round>, outcomes: &[Outcome], helped: bool, busy: bool) -> String {
@@ -808,304 +722,31 @@ fn scaled(gain: Gain, times: u32) -> Gain {
     Gain { shells: gain.shells * t, sardines: gain.sardines * t, salmon: gain.salmon * t }
 }
 
-/// A bet at the right of the cards: its label, amount, chips or treat, and a
-/// line under them.
-#[allow(clippy::too_many_arguments)]
-fn side_bet(ui: &egui::Ui, stage: &Stage, dx: f32, y: f32, label: &str, amount: &str, chips: &[(Color32, String)], treat: Option<Food>, under: Option<&str>) {
-    let amber = kit::pal::amber();
-    let room = stage.pick(300.0, 170.0);
-    let top = say(ui, stage, dx, y, room, label, &Type::label(stage, stage.pick(16.0, 12.0)), amber);
-    let big = Type::number(stage, stage.pick(54.0, 32.0)).glowing();
-    let shown = say(ui, stage, dx, y + stage.pick(24.0, 18.0), room, amount, &big, kit::pal::warm_white());
-    tabletop::named(ui, top.union(shown), &format!("{label} {amount}"));
-    let at = y + stage.pick(130.0, 81.0);
-    if let Some(food) = treat {
-        igloo_art::paint_food(ui.painter(), Rect::from_center_size(stage.mid(dx, at), Vec2::splat(stage.len(stage.pick(76.0, 44.0)))), food, true);
-    } else {
-        let (d, apart) = stage.pick((76.0, 62.0), (46.0, 38.0));
-        // Closer together when there are many.
-        let apart = f32::min(apart, stage.pick(250.0, 120.0) / chips.len().saturating_sub(1).max(1) as f32);
-        let from = dx - apart * chips.len().saturating_sub(1) as f32 / 2.0;
-        for (i, (color, value)) in chips.iter().enumerate() {
-            tabletop::chip(ui.painter(), stage.mid(from + apart * i as f32, at), stage.len(d), *color, value, false);
-        }
-    }
-    if let Some(under) = under {
-        let color = if under.starts_with("Win:") { kit::pal::mint() } else { kit::pal::text() };
-        say(ui, stage, dx, y + stage.pick(180.0, 112.0), room, under, &Type::body(stage, stage.pick(19.0, 13.0)), color);
-    }
-}
-
 // ----------------------------------------------------------- Betting ---
-
-/// The bet as it is being put down.
-pub(super) struct Putting {
-    /// What would be bet: chips or a treat. None: nothing yet.
-    pub stake: Option<Stake>,
-    pub money: Money,
-    /// Chips that would be left, in words.
-    pub left: Option<String>,
-}
-
-/// Nothing was dealt yet: the ring with the bet, what is left, and what it
-/// would bring. `gift`: the walrus has something for an empty purse, and it
-/// takes the place of that. Returns true when the gift was taken.
-pub(super) fn bet_screen(ui: &mut egui::Ui, stage: &Stage, putting: &Putting, gift: Option<&str>, moves: bool) -> bool {
-    let money = putting.money;
-    let (amount, digits, name, chips) = match putting.stake {
-        Some(Stake::Shells(n)) => (money.short(n), money.digits(n), money.words(n), ring_chips(n, chip_values(money.play), money)),
-        Some(t) => {
-            let what = if t == Stake::Salmon { "salmon" } else { "sardine" };
-            ("1".to_owned(), what.to_owned(), what.to_owned(), Vec::new())
-        }
-        None => ("0".to_owned(), "nothing on yet".to_owned(), "nothing on yet".to_owned(), Vec::new()),
-    };
-    let chips: Vec<(Color32, &str)> = chips.iter().map(|(c, v)| (*c, v.as_str())).collect();
-    let rect = stage.pick(stage.centred(0.0, 280.0, 392.0, 392.0), stage.centred(0.0, 154.0, 252.0, 252.0));
-    let ring = Ring { label: "Your bet", amount: &amount, digits: &digits, name: &name, chips: &chips, color: kit::pal::amber() };
-    tabletop::bet_ring(ui, stage, rect, &ring);
-    if let Some(t @ (Stake::Sardine | Stake::Salmon)) = putting.stake {
-        let treat = if t == Stake::Salmon { Treat::Salmon } else { Treat::Sardine };
-        let d = rect.width();
-        let at = Rect::from_center_size(rect.center() + vec2(0.0, d * 0.19), Vec2::splat(d * 0.3));
-        igloo_art::paint_food(ui.painter(), at, food(treat), true);
-    }
-
-    if let Some(left) = &putting.left {
-        let dx = stage.pick(60.0 - side(stage), 110.0 - SMALL_MIDDLE);
-        let room = stage.len(stage.pick(300.0, 170.0));
-        let number = Number { label: "You have left", amount: left, label_color: kit::pal::muted(), color: kit::pal::warm_white(), size: stage.pick(48.0, 30.0), glow: false };
-        tabletop::number(ui, stage, stage.mid(dx, stage.pick(330.0, 170.0)), egui::Align::Center, room, &number);
-    }
-
-    let dx = stage.pick(side(stage) - 40.0, 590.0 - SMALL_MIDDLE);
-    let room = stage.pick(330.0, 190.0);
-    let label = Type::label(stage, stage.pick(16.0, 12.0));
-    if let Some(gift) = gift {
-        return gift_offer(ui, stage, dx, stage.pick(400.0, 200.0), gift, moves);
-    }
-    let Some(stake) = putting.stake else {
-        let range = format!("Put {} to {} on the table{}.", money.short(MIN_BET), money.named(MAX_BET), if money.play { "" } else { ", or a treat" });
-        if !money.play {
-            let at = tabletop::paragraph(ui.painter(), stage.mid(dx, stage.pick(420.0, 230.0)), Align2::CENTER_TOP, stage.len(room), 4, &range, &Type::body(stage, stage.pick(19.0, 13.0)), kit::pal::text());
-            tabletop::named(ui, at, &range);
-        }
-        return false;
-    };
-    let (mint, coral) = (kit::pal::mint(), kit::pal::coral());
-    let if_so = [
-        ("If you win", Outcome::Win, stage.pick((316.0, 344.0, 56.0), (170.0, 190.0, 32.0)), mint),
-        ("With a blackjack", Outcome::Blackjack, stage.pick((424.0, 450.0, 38.0), (244.0, 264.0, 24.0)), mint),
-        ("If you lose", Outcome::Lose, stage.pick((550.0, 576.0, 38.0), (312.0, 332.0, 24.0)), coral),
-    ];
-    for (words, outcome, (y, under, size), color) in if_so {
-        let amount = signed(if_it_ends(stake, outcome), money);
-        let top = say(ui, stage, dx, y, room, words, &label, color);
-        let mut style = Type::number(stage, size);
-        style.glow = y < stage.pick(320.0, 180.0);
-        let shown = say(ui, stage, dx, under, room, &amount, &style, color);
-        tabletop::named(ui, top.union(shown), &format!("{words} {amount}"));
-    }
-    if !stage.small {
-        let how = if stake == Stake::Sardine { "your sardine becomes a salmon" } else { "ace and a ten in your first two cards" };
-        say(ui, stage, dx, 494.0, room, how, &Type::body(stage, 17.0), kit::pal::muted());
-    }
-    false
-}
-
-fn gift_offer(ui: &mut egui::Ui, stage: &Stage, dx: f32, y: f32, gift: &str, moves: bool) -> bool {
-    let words = "Mr. Walrus noticed your empty purse.";
-    let at = tabletop::paragraph(ui.painter(), stage.mid(dx, y - stage.pick(12.0, 6.0)), Align2::CENTER_BOTTOM, stage.len(stage.pick(300.0, 170.0)), 3, words, &Type::body(stage, stage.pick(19.0, 13.0)), kit::pal::text());
-    tabletop::named(ui, at, words);
-    let rect = stage.centred(dx, y, stage.pick(300.0, 170.0), stage.pick(64.0, 44.0));
-    let name = format!("Take {gift} shells");
-    action_button(ui, stage, rect, &Action::new(&name, "", kit::pal::mint()), moves)
-}
-
-/// The next hand's bet, beside a finished one.
-pub(super) fn next_bet(ui: &mut egui::Ui, stage: &Stage, putting: &Putting, round: &Round, gift: Option<&str>, moves: bool) -> bool {
-    if sides_taken(stage, Some(round)) && gift.is_none() {
-        return false;
-    }
-    let dx = stage.pick(side(stage) + 20.0, 620.0 - SMALL_MIDDLE);
-    if let Some(gift) = gift {
-        return gift_offer(ui, stage, dx, stage.pick(560.0, 340.0), gift, moves);
-    }
-    let money = putting.money;
-    let (amount, chips, treat) = match putting.stake {
-        Some(Stake::Shells(n)) => (money.short(n), ring_chips(n, chip_values(money.play), money), None),
-        Some(Stake::Sardine) => ("1 sardine".into(), Vec::new(), Some(food(Treat::Sardine))),
-        Some(Stake::Salmon) => ("1 salmon".into(), Vec::new(), Some(food(Treat::Salmon))),
-        None => ("0".into(), Vec::new(), None),
-    };
-    let under = if putting.stake.is_some() { "stays on for the next hand" } else { "click a chip to bet" };
-    if stage.small {
-        side_bet(ui, stage, dx, 310.0, "Next bet", &amount, &[], None, None);
-        say(ui, stage, dx, 372.0, 150.0, under, &Type::body(stage, 12.0), kit::pal::muted());
-    } else {
-        side_bet(ui, stage, dx, 478.0, "Next bet", &amount, &chips, treat, Some(under));
-    }
-    false
-}
 
 fn chip_values(play: bool) -> [u32; 3] {
     if play { daily::CHIPS } else { [5, 25, 100] }
 }
 
-/// What the tray's buttons do.
+/// What the betting screen's buttons do.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Press {
     Chip(u32),
     Max,
     Undo,
     Clear,
-    Treat(Treat),
-    Deal,
 }
 
-/// The chips, the treats and Deal, under the amber line.
-pub(super) struct Tray<'a> {
-    pub money: Money,
-    pub bet: &'a Bet,
-    /// The most that may be bet, in chips.
-    pub most: u32,
-    /// The treat that is bet, and how many of each there are. None: no treats
-    /// here.
-    pub treats: Option<(Option<Treat>, [u32; 2])>,
-    /// "Deal" or "Deal again".
-    pub deal: &'a str,
-    pub line: &'a str,
-    /// Why nothing can be dealt.
-    pub cant: Option<&'a str>,
-    /// Long enough since the last card for Deal to take a press.
-    pub rested: bool,
-}
-
-/// An amber line, where the tray begins.
-fn tray_line(ui: &egui::Ui, stage: &Stage) {
-    let (half, y) = (stage.span() / 2.0, stage.pick(700.0, 420.0));
-    kit::paint::neon_line(ui.painter(), vec![stage.mid(-half, y), stage.mid(half, y)], stage.len(3.0).max(2.0), kit::pal::amber());
-}
-
-/// The big lit button of the tray.
-fn lit_button(ui: &mut egui::Ui, stage: &Stage, name: &str, line: &str, cant: Option<&str>, treats: bool, moves: bool) -> bool {
-    let left = -stage.span() / 2.0;
-    let rect = if stage.small {
-        stage.centred(-16.0, 530.0, 380.0, 80.0)
-    } else {
-        // Without treats it may stand further in.
-        let from = left + if treats { (stage.span() - 430.0).max(970.0) } else { stage.span() - 430.0 };
-        stage.mid_area(from, 740.0, -left - from, 124.0)
-    };
-    let mut action = Action::new(name, line, kit::pal::coral()).lit().sizes(stage.pick(if name.len() > 5 { 40.0 } else { 52.0 }, 30.0), stage.pick(21.0, 15.0));
-    if let Some(why) = cant {
-        action = action.cant(why);
+/// The multiple of 5 chips of `unit` shells that comes nearest to `meant`
+/// shells, within the table's bets and `most`.
+pub(super) fn nearest_bet(meant: Shells, unit: Shells, most: u32) -> u32 {
+    if meant == Shells::ZERO {
+        return 0;
     }
-    action_button(ui, stage, rect, &action, moves)
-}
-
-/// A hand of the day is over: on to the next, where Deal is.
-pub(super) fn next_hand(ui: &mut egui::Ui, stage: &Stage, name: &str, line: &str, moves: bool) -> bool {
-    tray_line(ui, stage);
-    lit_button(ui, stage, name, line, None, false, moves)
-}
-
-pub(super) fn tray(ui: &mut egui::Ui, stage: &Stage, tray: &Tray, moves: bool) -> Option<Press> {
-    let mut press = None;
-    let money = tray.money;
-    let left = -stage.span() / 2.0;
-    tray_line(ui, stage);
-    let amber = kit::pal::amber();
-    let label = Type::label(stage, stage.pick(15.0, 11.5));
-    let words = stage.pick("Click a chip to add it to your bet", "Click a chip to add it");
-    tabletop::words(ui.painter(), stage.mid(left, stage.pick(718.0, 429.0)), Align2::LEFT_TOP, stage.len(stage.pick(540.0, 400.0)), words, &label, amber);
-    let treat_bet = tray.treats.is_some_and(|(t, _)| t.is_some());
-    let (d, apart, y) = stage.pick((118.0, 132.0, 748.0), (68.0, 76.0, 449.0));
-    for (i, value) in chip_values(money.play).into_iter().enumerate() {
-        let c = stage.mid(left + apart * i as f32 + d / 2.0, y + d / 2.0);
-        let name = format!("Add {} {} to the bet", money.short(value), if money.play { "chips" } else { "shells" });
-        let fits = treat_bet && value <= tray.most || !treat_bet && tray.bet.n + value <= tray.most;
-        if tabletop::chip_choice(ui, c, stage.len(d), chip_color(value), &money.short(value), &name, fits, moves) {
-            press = Some(Press::Chip(value));
-        }
-    }
-
-    let cyan = kit::pal::cyan();
-    let max = stage.pick(stage.mid_area(left + 410.0, 752.0, 130.0, 108.0), stage.mid_area(left + 236.0, 450.0, 86.0, 66.0));
-    let most = money.short(tray.most);
-    let mut action = Action::new("Max", &most, cyan).sizes(stage.pick(24.0, 16.0), stage.pick(20.0, 13.0));
-    if tray.most < MIN_BET {
-        action = action.cant("none left");
-    }
-    let full = !treat_bet && tray.bet.n == tray.most;
-    if ui.add_enabled_ui(!full, |ui| action_button(ui, stage, max, &action, moves)).inner {
-        press = Some(Press::Max);
-    }
-    let small = stage.pick([stage.mid_area(left + 554.0, 752.0, 124.0, 50.0), stage.mid_area(left + 554.0, 810.0, 124.0, 50.0)], [stage.mid_area(left + 330.0, 450.0, 76.0, 30.0), stage.mid_area(left + 330.0, 486.0, 76.0, 30.0)]);
-    for (rect, name, on, what) in [(small[0], "Undo", tray.bet.can_undo() || treat_bet, Press::Undo), (small[1], "Clear", tray.bet.n > 0 || treat_bet, Press::Clear)] {
-        let action = Action::new(name, "", cyan).sizes(stage.pick(16.0, 12.0), 12.0);
-        if ui.add_enabled_ui(on, |ui| action_button(ui, stage, rect, &action, moves)).inner {
-            press = Some(what);
-        }
-    }
-
-    if let Some((chosen, have)) = tray.treats {
-        let x = left + stage.pick(720.0, 430.0);
-        let dim = kit::pal::muted();
-        tabletop::words(ui.painter(), stage.mid(x, stage.pick(718.0, 429.0)), Align2::LEFT_TOP, stage.len(230.0), "Or bet a treat", &label, dim);
-        for (i, treat) in [Treat::Sardine, Treat::Salmon].into_iter().enumerate() {
-            let rect = stage.pick(stage.mid_area(x + 116.0 * i as f32, 752.0, 104.0, 108.0), stage.mid_area(x + 121.0 * i as f32, 450.0, 113.0, 66.0));
-            if treat_box(ui, stage, rect, treat, have[i], chosen == Some(treat), moves) {
-                press = Some(Press::Treat(treat));
-            }
-        }
-    }
-
-    let pressed = ui.add_enabled_ui(tray.rested, |ui| lit_button(ui, stage, tray.deal, tray.line, tray.cant, tray.treats.is_some(), moves)).inner;
-    if pressed {
-        press = Some(Press::Deal);
-    }
-    press
-}
-
-/// A treat that can be bet instead of chips.
-fn treat_box(ui: &mut egui::Ui, stage: &Stage, rect: Rect, treat: Treat, have: u32, on: bool, moves: bool) -> bool {
-    let name = treat.label();
-    let enabled = have > 0 && ui.is_enabled();
-    let response = ui.interact(rect, ui.scope_id().with(("treat", name)), if enabled { Sense::click() } else { Sense::hover() });
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name));
-    let rect = if moves { rect.translate(vec2(0.0, kit::bounce(ui, &response))) } else { rect };
-    let color = if treat == Treat::Salmon { kit::pal::coral() } else { kit::pal::cyan() };
-    let color = if have > 0 { color } else { kit::look().line };
-    let painter = ui.painter();
-    let round = f32::from(kit::radius::CARD);
-    painter.rect_filled(rect, round, kit::look().ground);
-    if on {
-        painter.rect_filled(rect, round, color.gamma_multiply(0.18));
-        kit::paint::neon_rect(painter, rect, 3.0, color, 1.0);
-    } else {
-        let hot = enabled && response.hovered();
-        kit::paint::neon_rect(painter, rect, 1.5, color, if hot { 0.8 } else if enabled { 0.25 } else { 0.0 });
-    }
-    if response.has_focus() {
-        painter.rect_stroke(rect.expand(3.0), round, Stroke::new(1.5, kit::look().accent_hover), egui::StrokeKind::Outside);
-    }
-    let h = rect.height();
-    let icon = Rect::from_center_size(pos2(rect.center().x, rect.top() + h * stage.pick(0.3, 0.34)), Vec2::splat(h * stage.pick(0.42, 0.52)));
-    igloo_art::paint_food(painter, icon, food(treat), have > 0);
-    let text_color = if have > 0 { kit::pal::warm_white() } else { kit::pal::muted() };
-    let room = rect.width() - 8.0;
-    if stage.small {
-        let words = format!("{name} ×{have}");
-        tabletop::words(painter, pos2(rect.center().x, rect.bottom() - 6.0), Align2::CENTER_BOTTOM, room, &words, &Type::body(stage, 14.0), text_color);
-    } else {
-        tabletop::words(painter, pos2(rect.center().x, rect.top() + h * 0.54), Align2::CENTER_TOP, room, name, &Type::body(stage, 17.0), text_color);
-        let you = format!("you have {have}");
-        tabletop::words(painter, pos2(rect.center().x, rect.top() + h * 0.75), Align2::CENTER_TOP, room, &you, &Type::body(stage, 15.0), kit::pal::muted());
-    }
-    let hint = if have > 0 { format!("Bet one {}", name.to_lowercase()) } else { format!("No {} in the Pantry", name.to_lowercase()) };
-    let response = if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
-    response.on_hover_text(hint).clicked() && enabled
+    let low = rules::chips_in(meant, unit).min(MAX_BET) / 5 * 5;
+    let worth = |n: u32| rules::in_shells(n.into(), unit);
+    let up = worth(low + 5).saturating_sub(meant) < meant.saturating_sub(worth(low));
+    (if up { low + 5 } else { low }).max(MIN_BET).min(most.min(MAX_BET) / 5 * 5)
 }
 
 // ------------------------------------------------------------- Moves ---
@@ -1126,97 +767,40 @@ pub(super) struct Moving<'a> {
     pub money: Money,
     /// Double, split and surrender are allowed (and affordable).
     pub can: [bool; 3],
+    /// The stake could be put down once more.
+    pub affords: bool,
+    /// How many cards of the hand being played lie there.
+    pub cards: usize,
     /// A press is taken.
     pub ready: bool,
     /// Cards are on their way.
     pub busy: bool,
 }
 
-/// Why a double or a split can't be paid for.
-fn too_dear(stake: Stake, money: Money) -> &'static str {
-    match stake {
-        Stake::Shells(_) if money.play => "not enough chips",
-        Stake::Shells(_) => "not enough shells",
-        Stake::Sardine => "no sardine to add",
-        Stake::Salmon => "no salmon to add",
-    }
-}
-
-/// What each button says it does, or why it can't: Double, Hit, Stand, Split,
-/// Surrender. While cards move only what each does, so that nothing shows
-/// early.
+/// What each button says it does, and whether it is drawn: Double, Hit,
+/// Stand, Split, Surrender. While cards move only what lies there is looked
+/// at, so that nothing shows early.
 fn move_lines(m: &Moving, total: u32) -> [(String, bool); 5] {
     let round = m.round;
-    if m.busy {
-        let stands = format!("stay on {total}");
-        return ["one last card", "take a card", stands.as_str(), "two hands", "give up"].map(|w| (w.to_owned(), true));
-    }
-    let hand = &round.hands[round.active().unwrap_or(0)];
-    let two = hand.cards.len() == 2;
     let split = round.hands.len() > 1;
-    let [can_double, can_split, can_give_up] = m.can;
-    let double = if can_double {
-        let words = if split { format!("{} more, one last card", stake_short(round.stake, 1, m.money)) } else { format!("bet {}, one last card", stake_short(round.stake, 2, m.money)) };
-        (words, true)
-    } else {
-        ((if two { too_dear(round.stake, m.money) } else { "only on two cards" }).to_owned(), false)
+    let shells = matches!(round.stake, Stake::Shells(_));
+    let [can_double, can_split, can_give_up] = match m.busy {
+        true => [m.cards <= 2 && m.affords, false, m.cards <= 2 && !split && shells],
+        false => [m.can[0], m.can[1], m.can[2] && shells],
     };
-    let pair = two && hand.cards[0].value() == hand.cards[1].value();
-    let apart = if can_split {
-        (format!("two hands, {} more", stake_short(round.stake, 1, m.money)), true)
-    } else if !pair {
-        ("needs two equal cards".to_owned(), false)
-    } else if round.hands.len() >= rules::MAX_HANDS {
-        ("four hands at most".to_owned(), false)
-    } else {
-        (too_dear(round.stake, m.money).to_owned(), false)
-    };
+    let double = if split { format!("{} more, one last card", stake_short(round.stake, 1, m.money)) } else { format!("bet {}, one last card", stake_short(round.stake, 2, m.money)) };
+    let apart = format!("two hands, {} more", stake_short(round.stake, 1, m.money));
     let give_up = match round.stake {
-        Stake::Shells(n) if can_give_up => {
-            // What the rules take, taken from the bet.
-            let lost = if_it_ends(round.stake, Outcome::Surrender).shells.unsigned_abs() as u32;
-            (format!("give up, get {} back", m.money.short(n - lost)), true)
-        }
-        Stake::Shells(_) => ("only on a first move".to_owned(), false),
-        _ => ("only for shells".to_owned(), false),
+        // What the rules take, taken from the bet.
+        Stake::Shells(n) => format!("give up, get {} back", m.money.short(n - if_it_ends(round.stake, Outcome::Surrender).shells.unsigned_abs() as u32)),
+        _ => String::new(),
     };
-    [double, ("take a card".to_owned(), true), (format!("stay on {total}"), true), apart, give_up]
+    [(double, can_double), ("take a card".to_owned(), true), (format!("stay on {total}"), true), (apart, can_split), (give_up, can_give_up)]
 }
 
-/// The line that says whose turn it is, and the five moves under it.
+/// The moves that can be made, under the cards.
 pub(super) fn moves_row(ui: &mut egui::Ui, stage: &Stage, m: &Moving, total: u32, moves: bool) -> Option<Turn> {
-    let y = stage.pick(718.0, 429.0);
-    if m.busy {
-        tabletop::turn_bar(ui, stage, y, "Dealing", 1.0, kit::pal::violet());
-    } else {
-        let active = m.round.active().unwrap_or(0);
-        let words = match m.round.hands.len() {
-            1 => "Your turn".to_owned(),
-            2 => format!("Your turn, {} hand", ["left", "right"][active.min(1)]),
-            n => format!("Your turn, hand {} of {n}", active + 1),
-        };
-        tabletop::turn_bar(ui, stage, y, &words, 1.0, kit::pal::cyan());
-    }
     let lines = move_lines(m, total);
-    let s = stage.span();
-    let left = -s / 2.0;
-    let rects: [Rect; 5] = if stage.small {
-        let (half, third) = ((s - 10.0) / 2.0, (s - 20.0) / 3.0);
-        let low = |i: f32| stage.mid_area(left + i * (third + 10.0), 548.0, third, 62.0);
-        [low(0.0), stage.mid_area(left, 452.0, half, 86.0), stage.mid_area(left + half + 10.0, 452.0, half, 86.0), low(1.0), low(2.0)]
-    } else {
-        let g = 16.0;
-        let b = ((s - 4.0 * g) * 0.235).min(330.0);
-        let other = (s - 2.0 * b - 4.0 * g) / 3.0;
-        let at = |x: f32, w: f32, y: f32, h: f32| stage.mid_area(left + x, y, w, h);
-        [
-            at(0.0, other, 756.0, 104.0),
-            at(other + g, b, 748.0, 120.0),
-            at(other + b + 2.0 * g, b, 748.0, 120.0),
-            at(other + 2.0 * b + 3.0 * g, other, 756.0, 104.0),
-            at(2.0 * other + 2.0 * b + 4.0 * g, other, 756.0, 104.0),
-        ]
-    };
     let all = [
         (Turn::Double, "Double", kit::pal::amber()),
         (Turn::Hit, "Hit", kit::pal::mint()),
@@ -1225,12 +809,13 @@ pub(super) fn moves_row(ui: &mut egui::Ui, stage: &Stage, m: &Moving, total: u32
         (Turn::Surrender, "Surrender", kit::pal::muted()),
     ];
     let mut pressed = None;
-    for (((turn, name, color), (line, can)), rect) in all.into_iter().zip(&lines).zip(rects) {
-        let main = matches!(turn, Turn::Hit | Turn::Stand);
+    for (((turn, name, color), (line, shown)), rect) in all.into_iter().zip(&lines).zip(board::move_places(stage)) {
+        if !shown {
+            continue;
+        }
         let mut action = Action::new(name, line, color);
-        action = if main { action.main() } else { action.sizes(stage.pick(24.0, 18.0), stage.pick(17.0, 14.0)) };
-        if !can {
-            action = action.cant(line);
+        if matches!(turn, Turn::Hit | Turn::Stand) {
+            action = action.main();
         }
         if ui.add_enabled_ui(m.ready, |ui| action_button(ui, stage, rect, &action, moves)).inner {
             pressed = Some(turn);
@@ -1247,41 +832,44 @@ pub(super) enum Reply {
     Insure,
 }
 
-/// Insurance or even money, where the moves are: two buttons alike.
-/// `can_insure`: it can be paid for.
+/// Insurance or even money: the question in the gap, and two buttons where
+/// Hit and Stand are. `can_insure`: it can be paid for.
 pub(super) fn question_row(ui: &mut egui::Ui, stage: &Stage, round: &Round, money: Money, can_insure: bool, ready: bool, moves: bool) -> Option<Reply> {
     let even = round.even_money();
-    let title = if even { "He shows an ace: even money?" } else { "He shows an ace: insurance?" };
-    tabletop::turn_bar(ui, stage, stage.pick(718.0, 429.0), title, 1.0, kit::pal::cyan());
     let cost = round.insurance().unwrap_or(0);
-    let (no, yes, name, shows) = if even {
+    let (title, sentence, no, yes, name, shows) = if even {
         let now = amount_of(if_it_ends(round.stake, Outcome::EvenMoney), money);
         let wait = amount_of(if_it_ends(round.stake, Outcome::Blackjack), money);
-        (format!("wait: {wait}, unless he has one too"), format!("take {now} now, whatever he has"), "Even money".to_owned(), "Even money")
+        ("Even money?", format!("He shows an ace. Take {now} now, or wait: {wait}, unless he has one too."), "wait for his card", format!("take {now}"), "Even money".to_owned(), "Even money")
     } else {
         let pays = money.named(insurance_pays(round.stake, cost));
-        ("play on without it".to_owned(), format!("costs {}, pays {pays} if he has blackjack", money.short(cost)), format!("Insurance · {}", money.short(cost)), "Insurance")
+        let short = if can_insure { String::new() } else { format!(" You have {}.", too_dear(round.stake, money)) };
+        ("Insurance?", format!("It costs {} and pays {pays} if he has blackjack.{short}", money.short(cost)), "play on without it", format!("costs {}", money.short(cost)), format!("Insurance · {}", money.short(cost)), "Insurance")
     };
-    let (wide, y, tall, gap) = stage.pick((430.0, 748.0, 120.0, 16.0), ((stage.span() - 10.0) / 2.0, 452.0, 86.0, 10.0));
-    let size = stage.pick((36.0, 19.0), (26.0, 14.0));
-    let first = stage.mid_area(-wide - gap / 2.0, y, wide, tall);
-    let second = stage.mid_area(gap / 2.0, y, wide, tall);
-    let decline = Action::new("No thanks", &no, kit::pal::cyan()).main().sizes(size.0, size.1);
-    let mut offer = Action::new(&name, &yes, kit::pal::amber()).main().sizes(size.0, size.1).shows(shows);
-    let short = (!even && !can_insure).then(|| too_dear(round.stake, money));
-    if let Some(why) = short {
-        offer = offer.cant(why);
-    }
+    board::question(ui, stage, title, &sentence);
+    let [_, first, second, _, _] = board::move_places(stage);
+    let decline = Action::new("No thanks", no, kit::pal::cyan()).main();
+    let offer = Action::new(&name, &yes, kit::pal::amber()).main().shows(shows);
     let mut pressed = None;
     ui.add_enabled_ui(ready, |ui| {
         if action_button(ui, stage, first, &decline, moves) {
             pressed = Some(Reply::Decline);
         }
-        if action_button(ui, stage, second, &offer, moves) {
+        if (even || can_insure) && action_button(ui, stage, second, &offer, moves) {
             pressed = Some(if even { Reply::EvenMoney } else { Reply::Insure });
         }
     });
     pressed
+}
+
+/// What a double, a split or insurance would be short of.
+fn too_dear(stake: Stake, money: Money) -> &'static str {
+    match stake {
+        Stake::Shells(_) if money.play => "not enough chips",
+        Stake::Shells(_) => "not enough shells",
+        Stake::Sardine => "no sardine to add",
+        Stake::Salmon => "no salmon to add",
+    }
 }
 
 impl Cards {
@@ -1347,6 +935,10 @@ impl Cards {
                 _ => {}
             });
         }
+        // What was just set up is seen with its result.
+        if igloo.get().table.round.as_ref().is_some_and(Round::over) {
+            self.played = true;
+        }
     }
 
     /// UI testing and debug pictures: the hands of the day in one of the fake
@@ -1391,6 +983,7 @@ impl Cards {
         if !busy {
             self.purse = None;
         }
+        self.result_stands(ui, desk, busy, time);
         // Its shells are paid and its answers taken on the solo side too.
         self.daily.poll(ui, desk, time);
         if mode == Mode::Friends {
@@ -1403,7 +996,7 @@ impl Cards {
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             let page = ui.max_rect();
             ui.allocate_rect(page, Sense::hover());
-            let stage = Stage::new(page);
+            let stage = Stage::new(ui.ctx(), page);
             nav = self.top(ui, &stage, desk, mode, offered, busy);
             let under = under_row(page, &stage);
             match mode {
@@ -1420,6 +1013,10 @@ impl Cards {
                     }
                 }
             }
+            if mode == Mode::Solo && !self.rules && self.stood.is_some_and(|since| time - since >= SKIP_AFTER) && self.cleared.is_none() && hurried(ui, under) {
+                self.cleared = Some(time);
+                ui.ctx().request_repaint();
+            }
             if self.rules {
                 self.rules_panel(ui, under, mode);
             }
@@ -1434,13 +1031,13 @@ impl Cards {
             shown.shells = shells;
         }
         let note: Option<(String, Color32)> = match mode {
-            Mode::Solo => shown.table.round.as_ref().filter(|r| r.over() && !busy).and_then(|r| {
+            Mode::Solo => shown.table.round.as_ref().filter(|r| r.over() && !busy && self.cleared.is_none()).and_then(|r| {
                 let ending = result(r, shown.table_unit);
                 let money = Money { unit: shown.table_unit, play: false };
                 let gain = r.gain();
                 let words = match gain.shells {
                     0 => ending.change,
-                    n => format!("{}{}", if n < 0 { "-" } else { "+" }, money.named(n.unsigned_abs() as u32)),
+                    _ => signed(gain, money),
                 };
                 // Small: the note takes "Your shells"'s place, so it says whose.
                 let words = match stage.small {
@@ -1450,7 +1047,7 @@ impl Cards {
                 };
                 (!words.is_empty()).then_some((words, ending.color))
             }),
-            Mode::Friends => tonight(desk.igloo.get()).map(|words| (words, kit::pal::muted())),
+            Mode::Friends => None,
             Mode::Today => self.daily.at_table().then(|| ("play chips here".to_owned(), kit::pal::muted())),
         };
         let modes = [Mode::Solo, Mode::Friends, Mode::Today];
@@ -1481,13 +1078,39 @@ impl Cards {
         None
     }
 
+    /// The finished hand's result stands for its moment. A hand that was
+    /// already over when the page opened has had it.
+    fn result_stands(&mut self, ui: &egui::Ui, desk: &mut Desk, busy: bool, time: f64) {
+        let round = desk.igloo.get().table.round.as_ref();
+        let Some(round) = round.filter(|r| r.over() && !busy) else {
+            (self.stood, self.cleared) = (None, None);
+            return;
+        };
+        if self.cleared.is_some() {
+            return;
+        }
+        if !self.played {
+            self.cleared = Some(f64::MIN);
+            return;
+        }
+        let lasts = if round.hands.len() > 1 { SPLIT_STANDS } else { STANDS };
+        let left = lasts - (time - *self.stood.get_or_insert(time));
+        if left <= 0.0 {
+            self.cleared = Some(time);
+            ui.ctx().request_repaint();
+        } else {
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(left));
+        }
+    }
+
     /// Solo's table under the top row.
     fn solo_stage(&mut self, ui: &mut egui::Ui, stage: &Stage, desk: &mut Desk, busy: bool, time: f64) {
         let aside = self.aside(ui, desk, busy, time);
         let save = desk.igloo.get();
-        let round = save.table.round.clone();
+        // Once the result has had its moment the hand is off the table.
+        let round = save.table.round.clone().filter(|_| self.cleared.is_none());
+        let again = save.table.round.is_some();
         let money = Money { unit: save.table_unit, play: false };
-        let tonight = tonight(save);
         let view = View {
             round: round.as_ref(),
             moves: desk.moves,
@@ -1495,14 +1118,15 @@ impl Cards {
             buddy: desk.dressed(),
             helped: self.helped,
             money,
-            greeting: None,
+            greeting: again.then_some("Another one?"),
             aside: aside.as_deref(),
-            tonight: tonight.as_deref(),
         };
         self.felt.table(ui, stage, &view, time, busy);
         match &round {
             Some(round) if !round.over() || busy => self.playing(ui, stage, desk, round, busy, time),
-            _ => self.betting(ui, stage, desk, round.as_ref(), time),
+            // The result: nothing to press.
+            Some(_) => {}
+            None => self.betting(ui, stage, desk, time),
         }
     }
 
@@ -1572,6 +1196,7 @@ impl Cards {
         });
         self.purse = Some(before);
         (self.helped, self.played) = (false, true);
+        (self.stood, self.cleared) = (None, None);
     }
 
     // --------------------------------------------------------- Controls ---
@@ -1582,7 +1207,6 @@ impl Cards {
         let money = Money { unit: save.table_unit, play: false };
         // While the walrus turns its card and draws there is nothing to press.
         if busy && round.over() && self.felt.turned() {
-            tabletop::turn_bar(ui, stage, stage.pick(718.0, 429.0), "The Walrus plays", 1.0, kit::pal::violet());
             return;
         }
         // After an answer the other buttons come up in the same place.
@@ -1606,7 +1230,8 @@ impl Cards {
         let ready = !busy && !round.over() && rested;
         let active = round.active().unwrap_or(0);
         let total = self.felt.laid_total(round);
-        let moving = Moving { round, money, can: [rules::can_double(save), rules::can_split(save), rules::can_surrender(save)], ready, busy };
+        let can = [rules::can_double(save), rules::can_split(save), rules::can_surrender(save)];
+        let moving = Moving { round, money, can, affords: round.stake.affordable(save), cards: self.felt.laid_in_play(round), ready, busy };
         let stake = Some(round.stake);
         match moves_row(ui, stage, &moving, total, moves) {
             Some(Turn::Double) => self.act(desk, stake, rules::double),
@@ -1622,13 +1247,18 @@ impl Cards {
         ui.ctx().request_repaint();
     }
 
-    /// No hand is on: the ring or the next bet, and the tray.
-    fn betting(&mut self, ui: &mut egui::Ui, stage: &Stage, desk: &mut Desk, round: Option<&Round>, time: f64) {
+    /// No hand is on: the bet, the chips and Deal.
+    fn betting(&mut self, ui: &mut egui::Ui, stage: &Stage, desk: &mut Desk, time: f64) {
         let moves = desk.moves;
         let save = desk.igloo.get();
         let unit = economy::bet_unit(save);
         let money = Money { unit, play: false };
         let most = most_bet(save.shells, unit);
+        let last = save.table.round.as_ref().map(|r| (r.stake, save.table_unit));
+        if let Some((Stake::Shells(n), then)) = last {
+            self.bet.remember(n, then);
+        }
+        self.bet.at(unit, most);
         // A bet from last time may be more than there is now.
         self.bet.keep_within(most);
         self.treat = self.treat.filter(|t| t.count(save) > 0);
@@ -1639,87 +1269,101 @@ impl Cards {
         };
         let have = [Treat::Sardine, Treat::Salmon].map(|t| t.count(save));
         let gift = walrus_would_help(save).then(|| Shells::from(WALRUS_TO).saturating_sub(save.total()).short());
-        let left = save.shells.saturating_sub(match stake {
-            Some(Stake::Shells(n)) => rules::in_shells(n.into(), unit),
-            _ => Shells::ZERO,
+        let empty = save.total() == 0;
+        // Only if the shells are really the same.
+        let same = last.zip(stake).is_some_and(|((was, then), now)| match (was, now) {
+            (Stake::Shells(a), Stake::Shells(b)) => rules::in_shells(a.into(), then) == rules::in_shells(b.into(), unit),
+            (a, b) => a == b,
         });
         let untouched = save.table.untouched();
-        let tonight = tonight(save);
-        let putting = Putting { stake, money, left: Some(left.short()) };
-        let took = match round {
-            None => {
-                // What the game is, until the first hand.
-                if untouched {
-                    let rect = stage.pick((24.0 - stage.cx(), 130.0, 350.0), (-334.0, 74.0, 220.0));
-                    let at = tabletop::paragraph(ui.painter(), stage.mid(rect.0 + stage.pick(30.0, 0.0), rect.1), Align2::LEFT_TOP, stage.len(rect.2), 3, FIRST_HAND, &Type::body(stage, stage.pick(19.0, 13.0)), kit::pal::warm_white());
-                    tabletop::named(ui, at, FIRST_HAND);
-                } else if let Some(words) = &tonight {
-                    say(ui, stage, stage.pick(60.0 - side(stage), 110.0 - SMALL_MIDDLE), stage.pick(424.0, 228.0), 300.0, words, &Type::body(stage, stage.pick(17.0, 12.0)), kit::pal::muted());
-                }
-                bet_screen(ui, stage, &putting, gift.as_deref(), moves)
-            }
-            Some(round) => next_bet(ui, stage, &putting, round, gift.as_deref(), moves),
-        };
-        if took {
-            self.helped = desk.igloo.update(walrus);
-            ui.ctx().request_repaint();
-        }
 
-        let save = desk.igloo.get();
-        let again = round.is_some();
-        let same = round.is_some_and(|r| Some(r.stake) == stake);
-        let bet = stake.map(|s| stake_short(s, 1, money)).unwrap_or_default();
-        let line = match self.problem {
-            Some(problem) => problem.to_owned(),
-            None if same => format!("same bet, {bet}"),
-            None => format!("bet {bet} and get your cards"),
+        let treat_bet = self.treat.is_some();
+        let amount = stake.map_or_else(|| "0".to_owned(), |s| stake_short(s, 1, money));
+        let line = match stake {
+            _ if untouched => FIRST_HAND.to_owned(),
+            None if gift.is_some() => GIFT.to_owned(),
+            None => "click a chip to add it to your bet".to_owned(),
+            Some(s) => {
+                let win = format!("win {}", signed(if_it_ends(s, Outcome::Win), money));
+                if same { format!("same as last time · {win}") } else { win }
+            }
         };
+        let chips = chip_values(false).map(|value| board::Chip {
+            value,
+            face: money.short(value),
+            name: format!("Add {} shells to the bet", money.short(value)),
+            fits: if treat_bet { value <= most } else { self.bet.n + value <= most },
+        });
+        let chips = board::Chips { list: chips, max: money.short(most), max_on: most >= MIN_BET && (treat_bet || self.bet.n != most), undo: self.bet.can_undo() || treat_bet, clear: self.bet.n > 0 || treat_bet };
+        let table = board::Board { several: false, title: "Place your bet", amount: &amount, line: &line, chips: Some(chips) };
+        let press = board::board(ui, stage, &table, moves);
+        let treat = board::treats(ui, stage, self.treat, have, moves);
+        board::low_line(ui, stage, 940.0);
+
+        let bet = stake.map(|s| stake_short(s, 1, money)).unwrap_or_default();
+        let under = self.problem.map_or_else(|| format!("bet {bet}"), str::to_owned);
         let cant = match stake {
-            None if save.total() == 0 => Some("your purse is empty".to_owned()),
+            None if empty => Some("your purse is empty".to_owned()),
             None => Some("click a chip or pick a treat".to_owned()),
             Some(Stake::Shells(n)) if n < MIN_BET => Some(format!("bet {} or more", money.named(MIN_BET))),
             _ => None,
         };
-        let rested = !self.played || time - self.felt.at >= REST;
+        // A click too many on the result, or on Stand, must not deal.
+        let rest = (REST - (time - self.felt.at)).max(SKIP_AFTER - (time - self.cleared.unwrap_or(f64::MIN)));
+        let rested = !self.played || rest <= 0.0;
         if !rested {
-            ui.ctx().request_repaint_after(Duration::from_secs_f64((REST - (time - self.felt.at)).max(0.0)));
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(rest));
         }
-        let spec = Tray {
-            money,
-            bet: &self.bet,
-            most,
-            treats: Some((self.treat, have)),
-            deal: if again { "Deal again" } else { "Deal" },
-            line: &line,
-            cant: cant.as_deref(),
-            rested,
-        };
-        let press = tray(ui, stage, &spec, moves);
-        let Some(press) = press else { return };
-        match press {
-            Press::Chip(chip) => {
-                // A chip after a treat starts the bet anew.
-                let to = if self.treat.take().is_some() { chip } else { self.bet.n + chip };
-                self.bet.set(to);
-            }
-            Press::Max => {
-                self.treat = None;
-                self.bet.set(most);
-            }
-            Press::Undo if self.treat.is_some() => self.treat = None,
-            Press::Undo => self.bet.undo(chip_values(false)),
-            Press::Clear => {
-                self.treat = None;
-                self.bet.set(0);
-            }
-            Press::Treat(treat) => self.treat = (self.treat != Some(treat)).then_some(treat),
-            Press::Deal => {
-                if let Some(stake) = stake {
-                    self.deal(desk, stake, rules::fresh_seed, time);
+        let mut took = false;
+        let mut deal = false;
+        match &gift {
+            // Nothing to deal with: the gift is what there is to press.
+            Some(gift) if stake.is_none() => took = board::coral(ui, stage, &format!("Take {gift} shells"), "on the house", None, moves),
+            _ => {
+                deal = ui.add_enabled_ui(rested, |ui| board::coral(ui, stage, "Deal", &under, cant.as_deref(), moves)).inner;
+                if let Some(gift) = &gift {
+                    let beside = board::coral_place(stage);
+                    let rect = Rect::from_min_size(pos2(beside.right() + stage.len(14.0), beside.center().y - stage.len(24.0)), vec2(stage.len(stage.pick(180.0, 130.0)), stage.len(48.0)));
+                    took = action_button(ui, stage, rect, &Action::new(&format!("Take {gift} shells"), "", kit::pal::mint()), moves);
                 }
-                ui.ctx().request_repaint();
-                return;
             }
+        }
+        if took {
+            self.helped = desk.igloo.update(walrus);
+            self.problem = None;
+            ui.ctx().request_repaint();
+            return;
+        }
+        if deal {
+            if let Some(stake) = stake {
+                self.bet.chose();
+                self.deal(desk, stake, rules::fresh_seed, time);
+            }
+            ui.ctx().request_repaint();
+            return;
+        }
+        if let Some(treat) = treat {
+            self.treat = (self.treat != Some(treat)).then_some(treat);
+        } else {
+            let Some(press) = press else { return };
+            match press {
+                Press::Chip(chip) => {
+                    // A chip after a treat starts the bet anew.
+                    let to = if self.treat.take().is_some() { chip } else { self.bet.n + chip };
+                    self.bet.set(to);
+                }
+                Press::Max => {
+                    self.treat = None;
+                    self.bet.set(most);
+                }
+                Press::Undo if self.treat.is_some() => self.treat = None,
+                Press::Undo => self.bet.undo(chip_values(false)),
+                Press::Clear => {
+                    self.treat = None;
+                    self.bet.set(0);
+                }
+            }
+            self.bet.chose();
         }
         self.problem = None;
         // What is drawn above goes by the bet.
@@ -1742,7 +1386,7 @@ impl Cards {
         // Nothing under it takes a press.
         ui.interact(under, ui.scope_id().with("rules-behind"), Sense::click_and_drag());
         ui.painter().rect_filled(under, 0, kit::look().ground.gamma_multiply(0.85));
-        let page = Stage::page(under, tabletop::PAGE);
+        let page = Stage::page(ui.ctx(), under, tabletop::PAGE);
         let wide = under.width().min(page.len(680.0)) - 24.0;
         let place = Rect::from_min_size(pos2(under.center().x - wide / 2.0, under.top() + 8.0), vec2(wide, under.height() - 16.0));
         let mut over = ui.new_child(egui::UiBuilder::new().id_salt("rules").max_rect(place));
@@ -1760,6 +1404,14 @@ fn most_bet(purse: Shells, unit: Shells) -> u32 {
 }
 
 const FIRST_HAND: &str = "Get closer to 21 than the Walrus without going over";
+const GIFT: &str = "Mr. Walrus noticed your empty purse.";
+
+/// A press that hurries a result away: a click on the table, Space or Enter.
+pub(super) fn hurried(ui: &egui::Ui, table: Rect) -> bool {
+    let key = |key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
+    let click = ui.input(|i| i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(|p| table.contains(p)));
+    click || key(egui::Key::Space) || key(egui::Key::Enter)
+}
 
 /// What is printed on the table.
 const TABLE_RULES: [&str; 2] = [
@@ -1773,30 +1425,8 @@ fn came_out_ahead(gain: Gain) -> bool {
     gain.shells > 0 || gain.salmon > 0 || (gain.shells == 0 && gain.sardines > 0)
 }
 
-/// "Tonight: up 50 shells", for whoever has played for shells today.
-fn tonight(save: &IglooSave) -> Option<String> {
-    let today = &save.today;
-    // `table_net`: an evening from before the update, with no hand since.
-    let (won, lost) = match today.table_net {
-        Some(n) if n < 0 => (Shells::ZERO, Shells::from(n.unsigned_abs())),
-        Some(n) => (Shells::from(n.unsigned_abs()), Shells::ZERO),
-        None if today.table_played => (today.table_won, today.table_lost),
-        None => return None,
-    };
-    Some(if won > lost {
-        format!("Tonight: up {}", won.saturating_sub(lost).count())
-    } else if lost > won {
-        format!("Tonight: down {}", lost.saturating_sub(won).count())
-    } else {
-        "Tonight: even".to_owned()
-    })
-}
-
 /// How a round ended, in words.
 struct Ending {
-    title: &'static str,
-    /// Instead of the change, if there is none.
-    even: &'static str,
     /// "+25 shells"; empty if nothing changed.
     change: String,
     totals: String,
@@ -1818,43 +1448,42 @@ fn ending_of(round: &Round, money: Money) -> Ending {
     if money.play { result_in_chips(round) } else { result(round, money.unit) }
 }
 
-/// The plate: how it ended, and what it brought or cost.
-fn plate_words(round: &Round, ending: &Ending, money: Money) -> String {
+/// How it ended: the headline, and one short sentence under it.
+fn headline_words(round: &Round, money: Money) -> (String, String) {
     let gain = round.gain();
-    let title = ending.title;
-    let what = amount_of(gain, money);
     let only = if round.hands.len() == 1 { round.hands[0].outcome } else { None };
+    let what = match gain.shells {
+        0 => amount_of(gain, money),
+        n => money.short(n.unsigned_abs() as u32),
+    };
+    let mut sentence = result_lines(round, money).join(" ");
     if only == Some(Outcome::Surrender) {
-        let back = match round.stake {
-            Stake::Shells(n) => money.named(n - gain.shells.unsigned_abs() as u32),
-            _ => String::new(),
-        };
-        return format!("{title}, you get {back} back");
+        if let Stake::Shells(n) = round.stake {
+            sentence = format!("You get {} back.", money.short(n - gain.shells.unsigned_abs() as u32));
+        }
+        return ("Surrendered".to_owned(), sentence);
     }
+    let blackjack = only == Some(Outcome::Blackjack);
     // A sardine that came out a salmon.
     if gain.sardines < 0 && gain.salmon > 0 {
-        return format!("{title} Your sardine becomes a salmon");
+        return (if blackjack { "Blackjack!" } else { "You win" }.to_owned(), "Your sardine becomes a salmon.".to_owned());
     }
     let net = gain.shells + gain.sardines + gain.salmon;
-    if net == 0 {
-        return match title {
-            "Push" => "Push, your bet comes back".to_owned(),
-            _ => format!("{title}, {}", ending.even),
-        };
-    }
-    match title {
-        "You win" => format!("You win {what}"),
-        "Blackjack!" => format!("Blackjack! You win {what}"),
-        "Over 21, the Walrus wins" => format!("Over 21, you lose {what}"),
-        "Walrus is over, you win" => format!("{title} {what}"),
-        _ if net > 0 => format!("{title}, you win {what}"),
-        _ => format!("{title}, you lose {what}"),
-    }
+    let title = match () {
+        _ if net > 0 && blackjack => format!("Blackjack! You win {what}"),
+        _ if net > 0 => format!("You win {what}"),
+        _ if net < 0 => "Walrus wins".to_owned(),
+        _ if only == Some(Outcome::Push) => {
+            sentence.push_str(" Your bet comes back.");
+            "Push".to_owned()
+        }
+        _ => "Even".to_owned(),
+    };
+    (title, sentence)
 }
 
-/// Beside the walrus's cards: the two totals against each other, and the
-/// insurance.
-fn result_lines(round: &Round, money: Money) -> Vec<String> {
+/// The two totals against each other, and the insurance, in a sentence each.
+pub(super) fn result_lines(round: &Round, money: Money) -> Vec<String> {
     let dealer = rules::total(&round.dealer).0;
     let mut out = Vec::new();
     match round.hands.as_slice() {
@@ -1890,17 +1519,14 @@ fn ending(round: &Round, change: String, unit: Shells) -> Ending {
     let total = gain.shells + gain.sardines + gain.salmon;
     let dealer = rules::total(&round.dealer).0;
     let only = if round.hands.len() == 1 { round.hands[0].outcome } else { None };
-    let (title, color) = match only {
-        Some(Outcome::Blackjack) => ("Blackjack!", kit::pal::mint()),
-        Some(Outcome::Bust) => ("Over 21, the Walrus wins", kit::pal::amber()),
-        Some(Outcome::Lose) if rules::natural(&round.dealer) => ("Walrus has blackjack", if round.insured > 0 { kit::pal::warm_white() } else { kit::pal::amber() }),
-        Some(Outcome::EvenMoney) => ("Even money", kit::pal::mint()),
-        Some(Outcome::Surrender) => ("Surrendered", kit::pal::warm_white()),
-        Some(Outcome::Win) if dealer > 21 => ("Walrus is over, you win", kit::pal::mint()),
-        Some(Outcome::Push) => ("Push", kit::pal::warm_white()),
-        _ if total > 0 => ("You win", kit::pal::mint()),
-        _ if total < 0 => ("Walrus wins", kit::pal::amber()),
-        _ => ("Even", kit::pal::warm_white()),
+    let color = match only {
+        Some(Outcome::Blackjack | Outcome::EvenMoney) => kit::pal::mint(),
+        Some(Outcome::Lose) if rules::natural(&round.dealer) && round.insured > 0 => kit::pal::warm_white(),
+        Some(Outcome::Lose | Outcome::Bust) => kit::pal::amber(),
+        Some(Outcome::Surrender | Outcome::Push) => kit::pal::warm_white(),
+        _ if total > 0 => kit::pal::mint(),
+        _ if total < 0 => kit::pal::amber(),
+        _ => kit::pal::warm_white(),
     };
     let mine: Vec<String> = round.hands.iter().map(|h| h.total().to_string()).collect();
     let mine = match mine.split_last() {
@@ -1912,8 +1538,7 @@ fn ending(round: &Round, change: String, unit: Shells) -> Ending {
         n if rules::natural(&round.dealer) => format!(" · insurance paid {}", rules::in_shells((2 * n).into(), unit).short()),
         n => format!(" · insurance lost {}", rules::in_shells(n.into(), unit).short()),
     };
-    let even = if round.insured > 0 { "insurance covers it" } else { "bet returned" };
-    Ending { title, even, change, totals: format!("You {mine} · Walrus {dealer}{insurance}"), color }
+    Ending { change, totals: format!("You {mine} · Walrus {dealer}{insurance}"), color }
 }
 
 fn change(gain: Gain, unit: Shells) -> String {
@@ -2142,19 +1767,21 @@ mod tests {
             assert!(rig.frames(0.1, moves).contains("DEAL\n"));
             rig.with(|cards, desk, time| cards.deal(desk, Stake::Shells(25), || seed, time));
             let words = rig.frames(3.0, moves);
-            assert!(words.contains("STAND\n") && !words.contains("WALRUS WINS") && !words.contains("DEAL AGAIN"), "{words}");
+            assert!(words.contains("STAND\n") && !words.contains("WALRUS WINS") && !words.contains("DEAL\n"), "{words}");
             rig.with(|cards, desk, _| cards.act(desk, None, rules::stand));
             if moves {
                 // Not a word before the walrus has turned its card over.
                 assert!(!rig.frames(0.1, moves).contains("WALRUS WINS"));
             }
-            let words = rig.frames(8.0, moves);
-            for want in ["WALRUS WINS, YOU LOSE 25 SHELLS", "His ", "-25 SHELLS", "975", "DEAL AGAIN"] {
+            // Long enough for the cards and the result, not for it to go.
+            let words = rig.frames(if moves { 2.4 } else { 0.5 }, moves);
+            for want in ["WALRUS WINS", "His ", "-25", "975", "lost"] {
                 assert!(words.contains(want), "{want}: {words}");
             }
-            assert!(!words.contains("STAND\n"), "only one coral button");
-            // It stays until the next deal, which starts a new hand.
-            assert!(rig.frames(5.0, moves).contains("WALRUS WINS"));
+            assert!(!words.contains("STAND\n") && !words.contains("DEAL\n"), "nothing to press: {words}");
+            // It goes by itself, and the next bet can be put down.
+            let words = rig.frames(3.0, moves);
+            assert!(!words.contains("WALRUS WINS") && words.contains("DEAL\n") && words.contains("same as last time · win +25"), "{words}");
             rig.with(|cards, desk, time| cards.deal(desk, Stake::Shells(25), || 1, time));
             assert_eq!(rig.cards.problem, None);
             assert!(!rig.frames(0.1, true).contains("WALRUS WINS"));
@@ -2173,13 +1800,16 @@ mod tests {
         });
         let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
         let words = rig.frames(1.0, true);
-        assert!(words.contains("INSURANCE\n") && words.contains("costs 12, pays 24 shells if he has blackjack") && words.contains("NO THANKS") && !words.contains("STAND\n"), "{words}");
+        assert!(words.contains("INSURANCE\n") && words.contains("costs 12 and pays 24 shells if he has blackjack") && words.contains("NO THANKS") && !words.contains("STAND\n"), "{words}");
         assert!(!words.contains("HAS BLACKJACK") && !words.contains("an ace and a ten:"), "no hint of what is under the ace");
         rig.with(|cards, desk, _| cards.act(desk, Some(Stake::Shells(12)), rules::insure));
-        let words = rig.frames(4.0, true);
-        for want in ["WALRUS HAS BLACKJACK, YOU LOSE 1 SHELL", "Insurance paid 24 shells.", "999", "DEAL AGAIN"] {
+        let words = rig.frames(2.4, true);
+        for want in ["WALRUS WINS", "blackjack. Insurance paid 24 shells."] {
             assert!(words.contains(want), "{want}: {words}");
         }
+        // The purse's digits have rolled there.
+        let words = rig.frames(1.6, true);
+        assert!(words.contains("999"), "{words}");
     }
 
     #[test]
@@ -2196,40 +1826,124 @@ mod tests {
             rules::set_up(&mut s, Stake::Shells(bet), dealer, &[&[9, 32]]);
             s.table.round.as_mut().unwrap().insured = insured;
             end(&mut s);
-            let e = result(s.table.round.as_ref().unwrap(), Shells::ZERO);
-            (e.title, e.change, e.even, e.totals)
+            let round = s.table.round.as_ref().unwrap();
+            let money = Money { unit: Shells::ZERO, play: false };
+            let e = result(round, Shells::ZERO);
+            (headline_words(round, money), e.change, e.totals)
         };
         let said = ending(&[0, 25], 50, 100, rules::stand);
-        assert_eq!((said.0, said.1.as_str(), said.2), ("Walrus has blackjack", "", "insurance covers it"));
-        assert_eq!(said.3, "You 17 · Walrus 21 · insurance paid 100");
+        assert_eq!((said.0 .0.as_str(), said.1.as_str()), ("Even", ""));
+        assert_eq!(said.0 .1, "His ace and ten: blackjack. Insurance paid 100 shells.");
+        assert_eq!(said.2, "You 17 · Walrus 21 · insurance paid 100");
         let said = ending(&[0, 7], 12, 25, rules::stand);
-        assert_eq!((said.0, said.1.as_str(), said.3.as_str()), ("Walrus wins", "-37 shells", "You 17 · Walrus 19 · insurance lost 12"));
+        assert_eq!((said.0 .0.as_str(), said.1.as_str(), said.2.as_str()), ("Walrus wins", "-37 shells", "You 17 · Walrus 19 · insurance lost 12"));
         let said = ending(&[9, 25], 0, 25, rules::surrender);
-        assert_eq!((said.0, said.1.as_str()), ("Surrendered", "-12 shells"));
+        assert_eq!((said.0, said.1.as_str()), (("Surrendered".to_owned(), "You get 13 back.".to_owned()), "-12 shells"));
     }
 
     #[test]
     fn every_result_has_its_words() {
         let shells = Stake::Shells(25);
-        for (stake, dealer, hands, title, change) in [
-            (shells, vec![8, 25], vec![vec![9, 33]], "Walrus wins", "-25 shells"),
-            (shells, vec![8, 24], vec![vec![9, 33, 50]], "Over 21, the Walrus wins", "-25 shells"),
-            (shells, vec![0, 25], vec![vec![9, 33]], "Walrus has blackjack", "-25 shells"),
-            (shells, vec![8, 3, 25], vec![vec![9, 33]], "Walrus is over, you win", "+25 shells"),
-            (shells, vec![7, 25], vec![vec![9, 34]], "You win", "+25 shells"),
-            (shells, vec![7, 25], vec![vec![9, 33]], "Push", ""),
-            (shells, vec![7, 25], vec![vec![13, 11]], "Blackjack!", "+37 shells"),
-            (Stake::Sardine, vec![7, 25], vec![vec![13, 11]], "Blackjack!", "-1 sardine, +1 salmon"),
-            (Stake::Salmon, vec![7, 25], vec![vec![9, 34], vec![9, 34]], "You win", "+2 salmon"),
-            (shells, vec![7, 25], vec![vec![9, 34], vec![9, 32]], "Even", ""),
+        for (stake, dealer, hands, title, sentence, change) in [
+            (shells, vec![8, 25], vec![vec![9, 33]], "Walrus wins", "His 19 beats your 18.", "-25 shells"),
+            (shells, vec![8, 24], vec![vec![9, 33, 50]], "Walrus wins", "Your 28 went over 21.", "-25 shells"),
+            (shells, vec![0, 25], vec![vec![9, 33]], "Walrus wins", "His ace and ten: blackjack.", "-25 shells"),
+            (shells, vec![8, 3, 25], vec![vec![9, 33]], "You win 25", "He went over with 23.", "+25 shells"),
+            (shells, vec![7, 25], vec![vec![9, 34]], "You win 25", "Your 19 beats his 18.", "+25 shells"),
+            (shells, vec![7, 25], vec![vec![9, 33]], "Push", "18 each. Your bet comes back.", ""),
+            (shells, vec![7, 25], vec![vec![13, 11]], "Blackjack! You win 37", "Your ace and ten beat his 18.", "+37 shells"),
+            (Stake::Sardine, vec![7, 25], vec![vec![13, 11]], "Blackjack!", "Your sardine becomes a salmon.", "-1 sardine, +1 salmon"),
+            (Stake::Salmon, vec![7, 25], vec![vec![9, 34], vec![9, 34]], "You win 2 salmon", "He has 18.", "+2 salmon"),
+            (shells, vec![7, 25], vec![vec![9, 34], vec![9, 32]], "Even", "He has 18.", ""),
         ] {
             let mut s = IglooSave { shells: 100u32.into(), sardines: 5, salmon: 5, ..Default::default() };
             let hands: Vec<&[u8]> = hands.iter().map(Vec::as_slice).collect();
             rules::set_up(&mut s, stake, &dealer, &hands);
             hands.iter().for_each(|_| rules::stand(&mut s));
-            let ending = result(s.table.round.as_ref().unwrap(), Shells::ZERO);
-            assert_eq!((ending.title, ending.change.as_str()), (title, change));
+            let round = s.table.round.as_ref().unwrap();
+            let money = Money { unit: Shells::ZERO, play: false };
+            let got = headline_words(round, money);
+            assert_eq!((got.0.as_str(), got.1.as_str(), result(round, Shells::ZERO).change.as_str()), (title, sentence, change));
         }
+    }
+
+    #[test]
+    fn the_bet_keeps_its_shells_when_a_chip_grows() {
+        let shells = |n: u32, unit: u32| Shells::from(n) .times(u64::from(unit));
+        // 2.25M as 25 chips of 90,000; a chip then grows to 130,000.
+        let mut bet = Bet::of(25);
+        bet.at(90_000u32.into(), MAX_BET);
+        bet.chose();
+        bet.at(130_000u32.into(), MAX_BET);
+        // 15 chips are 1.95M, 20 are 2.6M.
+        assert_eq!(bet.n, 15);
+        // Growing again is measured from what was chosen, not from the last.
+        bet.at(450_000u32.into(), MAX_BET);
+        assert_eq!((bet.n, shells(bet.n, 450_000)), (5, shells(5, 450_000)));
+        bet.at(90_000u32.into(), MAX_BET);
+        assert_eq!(bet.n, 25);
+        // Never under the table's least, nor over what there is.
+        assert_eq!(nearest_bet(100u32.into(), 1_000_000u32.into(), MAX_BET), MIN_BET);
+        assert_eq!(nearest_bet(1_000_000u32.into(), 100u32.into(), 37), 35);
+        assert_eq!(nearest_bet(1_000_000u32.into(), 100u32.into(), 3), 0);
+        assert_eq!(nearest_bet(Shells::ZERO, 100u32.into(), MAX_BET), 0);
+    }
+
+    #[test]
+    fn a_reopened_page_says_same_only_for_the_same_shells() {
+        for (unit, same) in [(90_000u32, true), (130_000, false)] {
+            let ctx = egui::Context::default();
+            kit::setup(&ctx);
+            let mut igloo = Igloo::open(None, "x");
+            igloo.update(|s| {
+                s.shells = 100_000_000u32.into();
+                rules::set_up(s, Stake::Shells(25), &[8, 25], &[&[9, 33]]);
+                rules::stand(s);
+                s.table_unit = unit.into();
+            });
+            let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
+            // This village makes a chip worth less than either.
+            let words = rig.frames(1.0, true);
+            assert!(words.contains("DEAL\n") && !words.contains("WALRUS WINS"), "a finished hand goes straight to betting: {words}");
+            let now = economy::bet_unit(rig.igloo.get());
+            let chips = nearest_bet(rules::in_shells(25, unit.into()), now, most_bet(rig.igloo.get().shells, now));
+            assert_eq!(rig.cards.bet.n, chips);
+            let really = rules::in_shells(chips.into(), now) == rules::in_shells(25, unit.into());
+            assert_eq!(words.contains("same as last time"), really, "{unit} {same}: {words}");
+        }
+    }
+
+    #[test]
+    fn a_press_hurries_the_result_but_not_at_once() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let mut igloo = Igloo::open(None, "x");
+        igloo.update(|s| {
+            s.shells = 975u32.into();
+            rules::set_up(s, Stake::Shells(25), &[8, 25], &[&[9, 33]]);
+        });
+        let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
+        rig.frames(0.2, false);
+        rig.with(|cards, desk, _| cards.act(desk, None, rules::stand));
+        let space = |rig: &mut Rig| {
+            rig.time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1500.0, 900.0))),
+                time: Some(rig.time),
+                events: vec![egui::Event::Key { key: egui::Key::Space, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }],
+                ..Default::default()
+            };
+            let mut desk = Desk { igloo: &mut rig.igloo, settings: &mut rig.settings, notes: &mut rig.notes, moves: false, village: &mut Default::default() };
+            let cards = &mut rig.cards;
+            let mut out = rig.ctx.run_ui(input, |ui| drop(cards.show(ui, &mut desk, &[], false)));
+            out.textures_delta.clear();
+        };
+        assert!(rig.frames(0.1, false).contains("WALRUS WINS"));
+        space(&mut rig);
+        assert!(rig.frames(0.3, false).contains("WALRUS WINS"), "too soon to skip");
+        space(&mut rig);
+        let words = rig.frames(0.1, false);
+        assert!(!words.contains("WALRUS WINS") && words.contains("PLACE YOUR BET"), "{words}");
     }
 
     #[test]
@@ -2283,12 +1997,10 @@ mod tests {
         assert_eq!(signed(if_it_ends(stake, Outcome::Win), money), "+300M");
         assert_eq!(signed(if_it_ends(stake, Outcome::Blackjack), money), "+444M");
         assert_eq!(signed(if_it_ends(stake, Outcome::Lose), money), "-300M");
-        assert_eq!(money.digits(25), "300,000,000 shells");
-        assert_eq!(money.words(25), "300 million shells");
         assert_eq!(insurance_pays(stake, 12), 24);
         let mut s = IglooSave { shells: 1_000_000_000u32.into(), table_unit: 12_000_000u32.into(), ..Default::default() };
         rules::set_up(&mut s, stake, &[8, 25], &[&[9, 31]]);
-        let moving = Moving { round: s.table.round.as_ref().unwrap(), money, can: [true, false, true], ready: true, busy: false };
+        let moving = Moving { round: s.table.round.as_ref().unwrap(), money, can: [true, false, true], affords: true, cards: 2, ready: true, busy: false };
         let lines = move_lines(&moving, 16).map(|l| l.0);
         assert_eq!(lines[0], "bet 600M, one last card");
         assert_eq!(lines[4], "give up, get 156M back");
@@ -2297,38 +2009,16 @@ mod tests {
         rules::surrender(&mut s);
         assert_eq!(s.shells, before + rules::in_shells(13, money.unit));
         let round = s.table.round.as_ref().unwrap();
-        assert_eq!(plate_words(round, &ending_of(round, money), money), "Surrendered, you get 156M shells back");
+        assert_eq!(headline_words(round, money).1, "You get 156M back.");
         let treat = if_it_ends(Stake::Sardine, Outcome::Blackjack);
         assert_eq!(signed(treat, money), "-1 sardine, +1 salmon");
         assert_eq!(signed(if_it_ends(stake, Outcome::Blackjack), Money::PLAY), "+37");
     }
 
     #[test]
-    fn every_result_has_its_plate() {
-        for (stake, dealer, hand, want) in [
-            (Stake::Shells(25), vec![8, 25], vec![9, 33], "Walrus wins, you lose 25 shells"),
-            (Stake::Shells(25), vec![8, 24], vec![9, 33, 50], "Over 21, you lose 25 shells"),
-            (Stake::Shells(25), vec![0, 25], vec![9, 33], "Walrus has blackjack, you lose 25 shells"),
-            (Stake::Shells(25), vec![8, 3, 25], vec![9, 33], "Walrus is over, you win 25 shells"),
-            (Stake::Shells(25), vec![7, 25], vec![9, 34], "You win 25 shells"),
-            (Stake::Shells(25), vec![7, 25], vec![9, 33], "Push, your bet comes back"),
-            (Stake::Shells(25), vec![7, 25], vec![13, 11], "Blackjack! You win 37 shells"),
-            (Stake::Sardine, vec![7, 25], vec![13, 11], "Blackjack! Your sardine becomes a salmon"),
-            (Stake::Salmon, vec![7, 25], vec![9, 34], "You win 1 salmon"),
-        ] {
-            let mut s = IglooSave { shells: 100u32.into(), sardines: 5, salmon: 5, ..Default::default() };
-            rules::set_up(&mut s, stake, &dealer, &[&hand]);
-            rules::stand(&mut s);
-            let money = Money { unit: Shells::ZERO, play: false };
-            let round = s.table.round.as_ref().unwrap();
-            assert_eq!(plate_words(round, &ending_of(round, money), money), want);
-        }
-    }
-
-    #[test]
     fn nothing_hints_at_the_result_before_the_cards_lie_there() {
         // One hand the player wins and one the walrus does, by standing.
-        for (won, plate) in [(true, "YOU WIN"), (false, "YOU LOSE")] {
+        for (won, plate) in [(true, "YOU WIN"), (false, "WALRUS WINS")] {
             let seed = (1..)
                 .find(|seed| {
                     let mut s = IglooSave { shells: 1000u32.into(), ..Default::default() };
@@ -2345,7 +2035,7 @@ mod tests {
             let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
             rig.frames(0.1, true);
             rig.with(|cards, desk, time| cards.deal(desk, Stake::Shells(25), || seed, time));
-            let early = [plate, "WALRUS HAS\n", "beats your", "He went over", "Tonight", "DEAL AGAIN", "NEXT BET", "1,025", "+25 shells", "-25 shells", "+25 SHELLS", "-25 SHELLS", "Hooray!", "Next time"];
+            let early = [plate, "WALRUS HAS\n", "beats your", "He went over", "DEAL\n", "won\n", "lost\n", "1,025", "+25 shells", "-25 shells", "\n+25\n", "\n-25\n"];
             let check = |words: &str| {
                 for no in early {
                     assert!(!words.contains(no), "{no}: {words}");
@@ -2367,7 +2057,7 @@ mod tests {
                 }
                 // The frame that lays the last card may show it all.
                 if !words.contains(plate) {
-                    for no in ["DEAL AGAIN", "1,025", "Hooray!", "Next time", "beats your"] {
+                    for no in ["DEAL\n", "1,025", "beats your"] {
                         assert!(!words.contains(no), "{no}: {words}");
                     }
                 } else {
@@ -2376,7 +2066,7 @@ mod tests {
                 frames += 1;
                 assert!(frames < 200);
             }
-            assert!(rig.frames(2.0, true).contains(plate));
+            assert!(rig.frames(1.0, true).contains(plate));
         }
     }
 

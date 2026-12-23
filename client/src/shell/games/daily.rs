@@ -12,7 +12,7 @@ use banada_core::{
 };
 
 use super::{
-    cards::{self, Bet, Felt, Money, Moving, Press, Putting, Reply, Tray, Turn, View, REST},
+    cards::{self, board, Bet, Felt, Money, Moving, Press, Reply, Turn, View, REST},
     tabletop::{self, Stage, Type},
     *,
 };
@@ -246,7 +246,7 @@ impl Daily {
     /// Draws all of `ui` but the top row: the table as a stage, everything
     /// else as a page under the row.
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], time: f64) -> Option<Nav> {
-        let stage = Stage::new(ui.max_rect());
+        let stage = Stage::new(ui.ctx(), ui.max_rect());
         let under = cards::under_row(ui.max_rect(), &stage);
         let under_page = |ui: &mut egui::Ui, least: Vec2, add: &mut dyn FnMut(&mut egui::Ui, &Stage)| {
             tabletop::on_page(ui, under, least, "daily", |ui, page| add(ui, page));
@@ -400,7 +400,6 @@ impl Daily {
             money: Money::PLAY,
             greeting: (answer.hand > 0).then_some("Next one. How much?"),
             aside: None,
-            tonight: None,
         };
         self.felt.table(ui, stage, &view, time, busy);
         self.score(ui, stage, answer, round.as_ref(), busy);
@@ -410,7 +409,7 @@ impl Daily {
                 // It comes up where STAND was: a click too many must not skip.
                 let rested = self.felt.rested(ui, time);
                 let (label, line) = if answer.finished { ("See the board", "how everyone did".to_owned()) } else { ("Next hand", format!("on to hand {}", answer.hand + 1)) };
-                if ui.add_enabled_ui(rested, |ui| cards::next_hand(ui, stage, label, &line, desk.moves)).inner {
+                if ui.add_enabled_ui(rested, |ui| board::coral(ui, stage, label, &line, None, desk.moves)).inner {
                     self.moved = answer.hand;
                     ui.ctx().request_repaint();
                 }
@@ -426,15 +425,18 @@ impl Daily {
         // A hand whose cards are still coming has no square yet.
         let done = &answer.past[..answer.past.len().saturating_sub(usize::from(busy && over))];
         let chips = self.purse.filter(|_| busy).unwrap_or(answer.chips);
-        let dx = stage.pick(60.0 - stage.side().max(420.0), -266.0);
-        let y = stage.pick(if round.is_none() { 300.0 } else { 290.0 }, 160.0);
+        // Big: in the group's top left corner, clear of the Walrus's total.
+        // What went wrong with the site is written there when something did.
+        let dx = stage.pick(-360.0, -266.0);
+        let low = if round.is_none() { 300.0 } else { 290.0 };
+        let y = stage.pick(if self.hands.problem().is_some() { low } else { 92.0 }, 160.0);
         let painter = ui.painter();
         let label = Type::label(stage, stage.pick(16.0, 12.0));
         let room = stage.len(stage.pick(300.0, 160.0));
         let hand = format!("Hand {number} of {HANDS}");
-        let at = tabletop::words(painter, stage.mid(dx, y), Align2::CENTER_TOP, room, &hand, &label, kit::accent());
+        let at = tabletop::words(painter, stage.mid(dx, y), Align2::CENTER_TOP, room, &hand, &label, kit::pal::muted());
         tabletop::named(ui, at, &hand);
-        let big = Type::number(stage, stage.pick(46.0, 28.0));
+        let big = Type::number(stage, stage.pick(32.0, 24.0));
         let count = format!("{} chips", thousands(chips));
         let at = tabletop::words(painter, stage.mid(dx, y + stage.pick(26.0, 18.0)), Align2::CENTER_TOP, room, &count, &big, kit::pal::warm_white());
         tabletop::named(ui, at, &count);
@@ -460,7 +462,6 @@ impl Daily {
     #[allow(clippy::too_many_arguments)]
     fn moves(&mut self, ui: &mut egui::Ui, stage: &Stage, moves: bool, answer: &Answer, round: &Round, busy: bool, time: f64) {
         if busy && round.over() && self.felt.turned() {
-            tabletop::turn_bar(ui, stage, stage.pick(718.0, 429.0), "The Walrus plays", 1.0, kit::pal::violet());
             return;
         }
         // After an answer about insurance the other buttons come up in the
@@ -484,7 +485,8 @@ impl Daily {
         }
         let ready = free && !round.over() && rested;
         let can = [Play::Double, Play::Split, Play::Surrender].map(|p| answer.can(p));
-        let moving = Moving { round, money: Money::PLAY, can, ready, busy };
+        let affords = matches!(round.stake, rules::Stake::Shells(n) if n <= answer.chips);
+        let moving = Moving { round, money: Money::PLAY, can, affords, cards: self.felt.laid_in_play(round), ready, busy };
         if let Some(turn) = cards::moves_row(ui, stage, &moving, self.felt.laid_total(round), moves) {
             self.play(ui, match turn {
                 Turn::Double => Play::Double,
@@ -500,30 +502,31 @@ impl Daily {
         let most = answer.chips.min(MAX_BET) / MIN_BET * MIN_BET;
         self.bet.keep_within(most);
         let n = self.bet.n;
-        let stake = (n > 0).then_some(rules::Stake::Shells(n));
-        // The chips are in the score, so the ring needs no "left" of its own.
-        let putting = Putting { stake, money: Money::PLAY, left: None };
-        cards::bet_screen(ui, stage, &putting, None, moves);
-        let line = format!("bet {} and get your cards", Money::PLAY.named(n));
-        let cant = (n == 0).then_some("click a chip first");
-        let spec = Tray {
-            money: Money::PLAY,
-            bet: &self.bet,
-            most,
-            treats: None,
-            deal: "Deal",
-            line: &line,
-            cant,
-            rested: !self.hands.busy() && (n == 0 || answer.can(Play::Deal(n))),
+        let same = answer.round.as_ref().is_some_and(|r| r.stake == rules::Stake::Shells(n));
+        let line = match n {
+            0 => "click a chip to add it to your bet".to_owned(),
+            _ if same => format!("same as last time · win +{}", thousands(n)),
+            _ => format!("win +{}", thousands(n)),
         };
-        let Some(press) = cards::tray(ui, stage, &spec, moves) else { return };
-        match press {
-            Press::Chip(chip) => self.bet.set(n + chip),
-            Press::Max => self.bet.set(most),
-            Press::Undo => self.bet.undo(CHIPS),
-            Press::Clear => self.bet.set(0),
-            Press::Treat(_) => {}
-            Press::Deal => self.play(ui, Play::Deal(n)),
+        let chips = CHIPS.map(|value| board::Chip { value, face: thousands(value), name: format!("Add {value} chips to the bet"), fits: n + value <= most });
+        let chips = board::Chips { list: chips, max: thousands(most), max_on: n != most, undo: self.bet.can_undo(), clear: n > 0 };
+        let amount = thousands(n);
+        let table = board::Board { several: false, title: "Place your bet", amount: &amount, line: &line, chips: Some(chips) };
+        let press = board::board(ui, stage, &table, moves);
+        board::low_line(ui, stage, 940.0);
+        let under = format!("bet {}", Money::PLAY.named(n));
+        let cant = (n == 0).then_some("click a chip first");
+        let rested = !self.hands.busy() && (n == 0 || answer.can(Play::Deal(n)));
+        if ui.add_enabled_ui(rested, |ui| board::coral(ui, stage, "Deal", &under, cant, moves)).inner {
+            self.play(ui, Play::Deal(n));
+        } else {
+            match press {
+                Some(Press::Chip(chip)) => self.bet.set(n + chip),
+                Some(Press::Max) => self.bet.set(most),
+                Some(Press::Undo) => self.bet.undo(CHIPS),
+                Some(Press::Clear) => self.bet.set(0),
+                None => return,
+            }
         }
         ui.ctx().request_repaint();
     }

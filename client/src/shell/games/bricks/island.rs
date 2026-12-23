@@ -34,7 +34,7 @@ const GUESTS: [(f32, f32); 10] =
 /// The lantern path, from the player's door to the square.
 const LANTERNS: [(f32, f32); 3] = [(0.30, 0.86), (0.37, 0.77), (0.44, 0.67)];
 /// Where the plates that aren't under a picture go.
-const LANTERNS_NAMED: (f32, f32) = (0.24, 0.72);
+const LANTERNS_NAMED: (f32, f32) = (0.27, 0.68);
 const GUESTS_NAMED: (f32, f32) = (0.52, 0.87);
 const TREES: [(f32, f32, f32); 5] = [(0.045, 0.25, 70.0), (0.085, 0.21, 50.0), (0.51, 0.18, 55.0), (0.945, 0.29, 75.0), (0.905, 0.24, 52.0)];
 
@@ -108,9 +108,11 @@ fn fit(rect: Rect) -> Rect {
 }
 
 /// Paint the island in `rect`; gives what is on it and where.
-pub(super) fn paint(painter: &Painter, rect: Rect, isle: &Isle<'_>) -> Vec<(Rect, Spot)> {
+/// `most`: points to a unit, at most: in a larger space there is more snow
+/// between things, not larger things.
+pub(super) fn paint(painter: &Painter, rect: Rect, isle: &Isle<'_>, most: f32) -> Vec<(Rect, Spot)> {
     let area = fit(rect);
-    let across = (HIGH * area.width() / area.height().max(1.0)).max(LEAST_ACROSS);
+    let across = (HIGH * area.width() / area.height().max(1.0)).max(LEAST_ACROSS).max(area.width() / most.max(0.1));
     let high = across * area.height() / area.width().max(1.0);
     let layout = Layout::plain(area, across, TOP);
     let mut stage = Stage::new(&layout);

@@ -5,34 +5,25 @@
 //! (`tabletop`), so they look and behave the same everywhere.
 
 use super::*;
-use crate::shell::games::tabletop::{action_button, named, paragraph, words, Action, Stage, State, Type};
+use crate::shell::games::tabletop::{action_button, named, paragraph, words, Action, Stage, Type};
+use banada_ui::fit::{Arrangement, Fit, Sheet};
+use eframe::egui::Align;
 
-/// The approved drawing's body, in units: what the wide arrangement is scaled by.
-const DRAWN: Vec2 = Vec2::new(2900.0, 1200.0);
-/// Its side columns.
-const CREW_WIDE: f32 = 1050.0;
-const BUILD_WIDE: f32 = 800.0;
-/// Narrower or lower than this and the three columns don't fit.
-const THREE: Vec2 = Vec2::new(1100.0, 540.0);
-/// Narrower than this and everything is in one column.
-const TWO: f32 = 860.0;
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Shape {
-    Three,
-    Two,
-    One,
-}
-
-fn shape(size: Vec2) -> Shape {
-    if size.x >= THREE.x && size.y >= THREE.y {
-        Shape::Three
-    } else if size.x >= TWO {
-        Shape::Two
-    } else {
-        Shape::One
-    }
-}
+/// Lettering, in drawing units of the page's sheet: the brick drawing is set a
+/// little larger than the other pages', so it is taken down to match them.
+const LETTERING: f32 = 0.85;
+/// Points to a unit of the island, at most, for each of the page's.
+const MOST_ISLAND: f32 = 1.15;
+/// The side columns and the gap between them on sheets 1600, 2200 and 3400
+/// units wide: what is left is the island's.
+const CREW_WIDE: [f32; 3] = [640.0, 780.0, 900.0];
+const BUILD_WIDE: [f32; 3] = [500.0, 620.0, 720.0];
+const GAP: [f32; 3] = [30.0, 40.0, 64.0];
+/// The island needs this many points between the side columns; with less, the
+/// lists share one column beside it.
+const LEAST_ISLAND: f32 = 390.0;
+/// Two columns from this many points, else one.
+const TWO: f32 = 900.0;
 
 /// What is bought on a tab, where the columns are shared.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -60,12 +51,6 @@ impl Tab {
 /// Lettering and buttons at `u` points a drawing unit.
 fn units(rect: Rect, u: f32) -> Stage {
     Stage { frame: rect, small: false, u, w: rect.width() / u, h: rect.height() / u }
-}
-
-/// The unit of a column drawn `drawn` wide, where there is no three-column
-/// drawing to scale by: never so small that words can't be read.
-fn column_unit(width: f32, drawn: f32) -> f32 {
-    (width / drawn).clamp(0.5, 1.0)
 }
 
 /// Room for something `tall` units high, across the column.
@@ -138,71 +123,76 @@ impl Offer<'_> {
 }
 
 impl Bricks {
-    /// The page when no card is over it.
-    pub(super) fn game(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend]) {
+    /// The page when no card is over it: the same page in every window, sized
+    /// to it (`sheet`), from the cursor down.
+    pub(super) fn game(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], sheet: &Sheet) {
         let time = ui.input(|i| i.time);
         if self.lit.is_some_and(|(_, since, _)| time - since > LIT) {
             self.lit = None;
         }
-        let width = ui.available_width();
-        let height = (ui.clip_rect().bottom() - ui.cursor().top() - space::XL).max(0.0);
-        ui.spacing_mut().item_spacing = Vec2::ZERO;
-        match shape(vec2(width, height)) {
-            Shape::Three => {
-                let u = (width / DRAWN.x).min(height / DRAWN.y).max(0.36);
-                let gap = (40.0 * u).max(space::L);
-                let crew = (CREW_WIDE * u).max(370.0);
-                let build = (BUILD_WIDE * u).max(280.0);
-                let middle = width - crew - build - 2.0 * gap;
-                ui.horizontal_top(|ui| {
-                    column(ui, crew, |ui| self.crew_column(ui, desk, friends, u, height));
-                    ui.add_space(gap);
-                    column(ui, middle, |ui| self.village_column(ui, desk, friends, u, Some(height)));
-                    ui.add_space(gap);
-                    column(ui, build, |ui| {
-                        let s = units(ui.max_rect(), u);
-                        self.build_card(ui, desk, friends, &s);
-                        space_of(ui, &s, 22.0);
-                        self.walrus_card(ui, desk, friends, &s);
-                        space_of(ui, &s, 22.0);
-                        self.tools(ui, desk, friends, &s);
-                        space_of(ui, &s, 18.0);
-                        daily(ui, desk, friends, &s);
-                        space_of(ui, &s, 18.0);
-                        self.winter(ui, desk, &s);
+        let k = sheet.fit.k;
+        let u = k * LETTERING;
+        let top = ui.cursor().top() + 24.0 * k;
+        let width = sheet.size.x * k;
+        let height = (sheet.fit.origin.y + sheet.size.y * k - top).max(0.0);
+        let body = Rect::from_min_size(pos2(sheet.fit.origin.x, top), vec2(width, height));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            let [crew, build, gap] = [CREW_WIDE, BUILD_WIDE, GAP].map(|of| sheet.wide(of) * k);
+            let middle = width - crew - build - 2.0 * gap;
+            match sheet.arrangement {
+                // Three columns while the island between them has the room to
+                // be read.
+                Arrangement::Full if middle >= LEAST_ISLAND => {
+                    ui.horizontal_top(|ui| {
+                        column(ui, crew, |ui| self.crew_column(ui, desk, friends, u, height));
+                        ui.add_space(gap);
+                        column(ui, middle, |ui| self.village_column(ui, desk, friends, u, Some(height)));
+                        ui.add_space(gap);
+                        column(ui, build, |ui| {
+                            let s = units(ui.max_rect(), u);
+                            self.build_card(ui, desk, friends, &s);
+                            space_of(ui, &s, 26.0);
+                            self.walrus_card(ui, desk, friends, &s);
+                            space_of(ui, &s, 26.0);
+                            self.tools(ui, desk, friends, &s);
+                            space_of(ui, &s, 22.0);
+                            daily(ui, desk, friends, &s);
+                            space_of(ui, &s, 22.0);
+                            self.winter(ui, desk, &s);
+                        });
                     });
-                });
+                }
+                _ if width >= TWO => {
+                    let gap = GAP[1] * k;
+                    let list = (width * 0.5).min(900.0 * k);
+                    let scene = width - list - gap;
+                    ui.horizontal_top(|ui| {
+                        column(ui, scene, |ui| self.village_column(ui, desk, friends, u, Some(height.max(900.0 * u))));
+                        ui.add_space(gap);
+                        column(ui, list, |ui| self.shop(ui, desk, friends, u));
+                    });
+                }
+                _ => {
+                    self.village_column(ui, desk, friends, u, None);
+                    space_of(ui, &units(ui.max_rect(), u), 24.0);
+                    self.shop(ui, desk, friends, u);
+                }
             }
-            Shape::Two => {
-                let gap = space::XL;
-                let list = (width * 0.48).min(620.0);
-                let scene = width - list - gap;
-                ui.horizontal_top(|ui| {
-                    column(ui, scene, |ui| self.village_column(ui, desk, friends, column_unit(scene, 1160.0), Some(height)));
-                    ui.add_space(gap);
-                    column(ui, list, |ui| self.shop(ui, desk, friends, column_unit(list, CREW_WIDE)));
-                });
-            }
-            Shape::One => {
-                let u = column_unit(width, CREW_WIDE);
-                self.village_column(ui, desk, friends, u, None);
-                ui.add_space(space::M);
-                self.shop(ui, desk, friends, u);
-            }
-        }
+        });
     }
 
     /// The tabbed lists, where the three columns don't fit.
     fn shop(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], u: f32) {
         let s = units(ui.max_rect(), u);
         let chosen = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0);
-        if let Some(i) = switch(ui, &s, ["Crew", "Build", "Mr. Walrus", "Tools"], chosen, (64.0, 210.0), desk.moves) {
+        if let Some(i) = switch(ui, &s, &["Crew", "Build", "Mr. Walrus", "Tools"], chosen, 880.0) {
             self.tab = Tab::ALL[i];
         }
         ui.add_space(space::M);
         match self.tab {
             Tab::Crew => {
-                self.many_switch(ui, &s, desk.moves);
+                self.many_switch(ui, &s);
                 ui.add_space(space::S);
                 self.crew_rows(ui, desk, friends, &s, 112.0);
             }
@@ -220,9 +210,9 @@ impl Bricks {
 
     // -------------------------------------------------------------- Crew ---
 
-    fn many_switch(&mut self, ui: &mut egui::Ui, s: &Stage, moves: bool) {
+    fn many_switch(&mut self, ui: &mut egui::Ui, s: &Stage) {
         let chosen = Many::ALL.iter().position(|m| *m == self.many).unwrap_or(0);
-        if let Some(i) = switch(ui, s, ["1", "10", "To double", "Max"], chosen, (46.0, 180.0), moves) {
+        if let Some(i) = switch(ui, s, &["1", "10", "To double", "Max"], chosen, 620.0) {
             self.many = Many::ALL[i];
         }
     }
@@ -232,7 +222,7 @@ impl Bricks {
         let top = ui.cursor().top();
         let head = block(ui, &s, 80.0);
         left(ui, head, 0.0, head.height() / 2.0, head.width(), "Hire a crew", &Type::script(&s, 72.0), kit::pal::warm_white());
-        self.many_switch(ui, &s, desk.moves);
+        self.many_switch(ui, &s);
         space_of(ui, &s, 12.0);
         let hours = rules::away_cap(&desk.igloo.get().bricks) / 3600;
         let note = format!("They earn every minute, also while Banada is closed (up to {hours} hours).");
@@ -373,7 +363,7 @@ impl Bricks {
         let bought = save.bricks.pages.min(rules::PAGES);
         let ready = rules::page_ready(&save);
         let price = rules::page_price(&save.bricks);
-        let card = block(ui, s, 360.0);
+        let card = block(ui, s, 385.0);
         if let Some(scroll) = self.lit_now(Aim::Page) {
             light(ui, card, scroll);
         }
@@ -391,7 +381,7 @@ impl Bricks {
         }
         let now = rules::base_rate(&save);
         if !now.is_zero() {
-            left(ui, inner, 0.0, h * 0.39, w, &format!("{} \u{2192} {} a minute", fits(now), fits(now.times(2))), &Type::body(s, 26.0), kit::pal::mint());
+            left(ui, inner, 0.0, h * 0.42, w, &format!("{} \u{2192} {} a minute", fits(now), fits(now.times(2))), &Type::body(s, 26.0), kit::pal::mint());
         }
         let ms_left = match ready {
             rules::Ready::No { ms_left, .. } => ms_left,
@@ -403,8 +393,8 @@ impl Bricks {
             rules::Ready::No { hours_left, .. } => format!("{}, also while closed (up to {hours} h)", kit::plural(hours_left as usize, "hour")),
             _ => "done".to_owned(),
         };
-        left(ui, inner, 0.0, h * 0.52, w * 0.2, "1 Wait", &Type::label(s, 20.0), kit::pal::amber());
-        paragraph(ui.painter(), pos2(inner.left() + w * 0.22, inner.top() + h * 0.48), Align2::LEFT_TOP, w * 0.78, 2, &waiting, &Type::body(s, 23.0), if ms_left == 0 { kit::pal::mint() } else { kit::pal::text() });
+        left(ui, inner, 0.0, h * 0.54, w * 0.2, "1 Wait", &Type::label(s, 20.0), kit::pal::amber());
+        paragraph(ui.painter(), pos2(inner.left() + w * 0.22, inner.top() + h * 0.50), Align2::LEFT_TOP, w * 0.78, 2, &waiting, &Type::body(s, 23.0), if ms_left == 0 { kit::pal::mint() } else { kit::pal::text() });
         left(ui, inner, 0.0, h * 0.70, w * 0.2, "2 Pay", &Type::label(s, 20.0), kit::pal::amber());
         let held = (save.shells.ratio(price) * 100.0) as u32;
         let pay = if save.shells >= price { format!("{} shells", fits(price)) } else { format!("{} shells \u{b7} you have {held}%", fits(price)) };
@@ -524,16 +514,19 @@ impl Bricks {
         let s = units(ui.max_rect(), u);
         let save = desk.igloo.get().bricks.clone();
         let all = Landmark::ALL.into_iter().filter(|l| l.opens_in() <= save.night()).count();
-        let head = block(ui, &s, 56.0);
+        let sign = block(ui, &s, 104.0);
+        Fit::new(sign.min, s.u).title(ui.painter(), sign.width() / s.u / 2.0, 52.0, Align::Center, 84.0, sign.width() / s.u, "Brick by Brick");
+        let head = block(ui, &s, 44.0);
         let built = format!("Winter {} \u{b7} {} of {all} built \u{b7} each +{}%", save.night(), save.standing(), rules::STAR_PERCENT);
         words(ui.painter(), head.center(), Align2::CENTER_CENTER, head.width(), &built, &Type::label(&s, 22.0), kit::pal::muted());
 
-        let tap = s.len(330.0).max(150.0);
+        let tap = s.len(350.0).max(160.0);
         match height {
             Some(height) => {
-                let room = (height - tap - head.height()).max(160.0);
+                let room = (height - tap - sign.height() - head.height() - space::M - s.len(30.0)).max(160.0);
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), room), Sense::hover());
-                self.village(ui, desk, friends, rect);
+                // Things on the island stop growing where the lettering does.
+                self.village(ui, desk, friends, rect, s.u * MOST_ISLAND);
                 ui.add_space(space::M);
             }
             // One column: the village is a strip, so the button stays in sight.
@@ -675,22 +668,11 @@ impl Bricks {
 
 /// One of a few choices, the chosen one filled.
 /// `(height, width)` of one choice, in units.
-fn switch(ui: &mut egui::Ui, s: &Stage, labels: [&str; 4], chosen: usize, (tall, wide): (f32, f32), moves: bool) -> Option<usize> {
-    let row = block(ui, s, tall.max(24.0 / s.u));
-    let gap = s.len(10.0).max(4.0);
-    let each = ((row.width() - gap * 3.0) / 4.0).min(s.len(wide).max(wide * 0.4));
-    let mut picked = None;
-    for (i, label) in labels.into_iter().enumerate() {
-        let rect = Rect::from_min_size(pos2(row.left() + i as f32 * (each + gap), row.top()), vec2(each, row.height()));
-        let mut action = Action::new(label, "", kit::accent()).sizes(tall * 0.38, 0.0);
-        if i == chosen {
-            action.state = State::Lit;
-        }
-        if action_button(ui, s, rect, &action, moves) {
-            picked = Some(i);
-        }
-    }
-    picked
+/// The page's strip of tabs, no wider than `wide` units.
+fn switch(ui: &mut egui::Ui, s: &Stage, labels: &[&str], chosen: usize, wide: f32) -> Option<usize> {
+    let row = block(ui, s, 54.0_f32.max(26.0 / s.u));
+    let row = row.with_max_x(row.left() + row.width().min(s.len(wide)));
+    Fit::new(row.min, s.u).segmented(ui, row, labels, chosen)
 }
 
 /// A column `width` wide that starts where the one before it ended.

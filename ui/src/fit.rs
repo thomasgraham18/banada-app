@@ -1,8 +1,8 @@
 //! The two ways a page follows the window's size.
 //!
 //! **Flowing pages** (lists, settings, numbers) are laid out by `ui` as usual:
-//! call `flow_scale` with the room the page has and `flow` inside it, and text
-//! and gaps grow with the window.
+//! call `flow` with `comfort`'s factor inside it, and text and gaps have the
+//! size that suits the window.
 //!
 //! **Drawn pages** are in "drawing units": the approved drawings are laid out
 //! on a large sheet and the whole page is multiplied by one scale, so it keeps its
@@ -16,7 +16,7 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, pos2, vec2, Align, Align2, Color32, CursorIcon, FontId, Galley, Mesh, Painter, Pos2, Rect, Response, Sense, Shape, Stroke,
+    self, emath::GuiRounding as _, pos2, vec2, Align, Align2, Color32, CursorIcon, FontId, Galley, Mesh, Painter, Pos2, Rect, Response, Sense, Shape, Stroke,
     StrokeKind, Vec2,
 };
 
@@ -32,22 +32,30 @@ use crate::{
 
 /// The sheet the full arrangement is drawn on.
 pub const SHEET: Vec2 = Vec2::new(2150.0, 1404.0);
-/// The largest the full arrangement is drawn.
-pub const MOST: f32 = 1.3;
-/// Below this the small arrangement is used.
-pub const LEAST_FULL: f32 = 0.58;
+/// The most sheet a page is given. Up to there a wide window's extra room goes
+/// into its columns and between them; past it the page stands in the middle
+/// and only its lines go on to the edges (`Sheet::beside`).
+pub const MOST_SHEET: Vec2 = Vec2::new(4600.0, 1900.0);
+/// The least width of the full arrangement: its columns close up to that
+/// before everything gets smaller.
+pub const NARROWEST: f32 = 1600.0;
+/// The scale of a drawn page at the comfortable size (`comfort` is 1).
+pub const USUAL: f32 = 0.7;
+/// The full arrangement is never drawn smaller than this. A window a little
+/// too low for it scrolls; one too narrow, or lower than `LOWEST` of the
+/// sheet, gets the small arrangement.
+pub const LEAST_FULL: f32 = 0.47;
+const LOWEST: f32 = 0.38;
 /// The small arrangement's scale.
-pub const SMALL: f32 = 0.74;
-/// From this width in units the full arrangement has its wide form.
-pub const BIG: f32 = 2600.0;
+pub const SMALL: f32 = 0.64;
 /// No text is written smaller than this, in points: past it, a line is cut.
 pub const LEAST_TEXT: f32 = 9.0;
 
 /// Which arrangement of a page to draw.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Arrangement {
-    /// The whole page at once. `big`: the ultrawide form, else the 1920 one.
-    Full { big: bool },
+    /// The whole page at once, the same in every window.
+    Full,
     /// One column or two, which scrolls.
     Small,
 }
@@ -59,6 +67,53 @@ pub struct Sheet {
     pub arrangement: Arrangement,
     /// The width there is, and the window's height under the page's top.
     pub size: Vec2,
+    /// The room at each side of the page, in units, in a very wide window.
+    pub beside: f32,
+}
+
+impl Sheet {
+    /// A measure of the full arrangement at this width, from what it is on
+    /// sheets 1600, 2200 and 3400 units wide.
+    pub fn wide(&self, [narrow, usual, most]: [f32; 3]) -> f32 {
+        let along = |from: f32, to: f32| ((self.size.x - from) / (to - from)).max(0.0);
+        // Past the widest it goes on growing at the same pace.
+        narrow + (usual - narrow) * along(NARROWEST, 2200.0).min(1.0) + (most - usual) * along(2200.0, 3400.0)
+    }
+
+    /// In a window wider than the page: a wall of ice blocks at both sides,
+    /// clearest at the window's edges and gone before the page begins. Drawn
+    /// behind everything, and it stays put when the page scrolls.
+    pub fn walls(&self, ui: &egui::Ui) {
+        const BLOCK: Vec2 = Vec2::new(190.0, 95.0);
+        const JOINT: f32 = 7.0;
+        if self.beside < BLOCK.x {
+            return;
+        }
+        let painter = ui.painter();
+        let place = ui.clip_rect();
+        let page = self.fit.pos(0.0, 0.0).x..=self.fit.pos(self.size.x, 0.0).x;
+        let strip = self.fit.len(self.beside);
+        let block = self.fit.vec(BLOCK.x, BLOCK.y);
+        let line = Stroke::new(self.fit.len(1.5).max(1.0), look().line);
+        for row in 0..(place.height() / block.y).ceil() as usize {
+            // Every other row starts half a block in.
+            let start = if row % 2 == 0 { 0.0 } else { -block.x / 2.0 };
+            for i in 0..=(strip / block.x).ceil() as usize {
+                let in_from_edge = start + i as f32 * block.x;
+                let seen = 1.0 - (in_from_edge + block.x) / strip;
+                if seen <= 0.0 {
+                    break;
+                }
+                let color = line.color.gamma_multiply((1.6 * seen).min(1.0));
+                let y = place.top() + row as f32 * block.y;
+                for x in [place.left() + in_from_edge, place.right() - in_from_edge - block.x] {
+                    let one = Rect::from_min_size(pos2(x, y), block).shrink(self.fit.len(JOINT / 2.0));
+                    debug_assert!(one.right() < *page.start() || one.left() > *page.end());
+                    painter.rect_stroke(one, self.fit.len(10.0), Stroke::new(line.width, color), StrokeKind::Inside);
+                }
+            }
+        }
+    }
 }
 
 /// Units to points: `origin` is the unit (0, 0), `k` the scale.
@@ -68,22 +123,52 @@ pub struct Fit {
     pub k: f32,
 }
 
-/// The scale and arrangement for `content`: the width right of the sidebar
-/// less the page's margins, by the window's height under its title bar.
-pub fn choose(content: Vec2) -> (f32, Arrangement) {
-    let k = (content.y / SHEET.y).min(content.x / SHEET.x).min(MOST);
-    if k >= LEAST_FULL {
-        (k, Arrangement::Full { big: content.x / k > BIG })
-    } else {
-        (SMALL, Arrangement::Small)
-    }
+/// How big things are in a window `high` points high, as a factor of their
+/// usual size: the same up to a 1080 screen, then a little bigger, and from
+/// some size on they stop and the window only gives them room. What fits is
+/// for each page to see to.
+fn comfort_at(high: f32) -> f32 {
+    (1.0 + (high / 1080.0 - 1.0) * 0.6).clamp(1.0, 1.6)
 }
 
-/// The scale for a page as wide as what is left in `ui`.
-fn window_scale(ui: &egui::Ui) -> (f32, Arrangement, Vec2) {
-    let content = vec2(ui.available_width(), ui.ctx().content_rect().height() - TITLE_BAR_HEIGHT);
-    let (k, arrangement) = choose(content);
-    (k, arrangement, content)
+/// `page`'s size as it would be without Banada's own zoom. Pages take their
+/// size from this, so that zooming makes them bigger or smaller instead of
+/// being fitted away.
+pub fn unzoomed(ctx: &egui::Context, page: Vec2) -> Vec2 {
+    page + ctx.content_rect().size() * (ctx.zoom_factor() - 1.0)
+}
+
+/// The scroll bar of what follows stands in the page's margin, so that a page
+/// is as wide, and as large, with it as without.
+pub fn bar_in_margin(ui: &mut egui::Ui) {
+    ui.spacing_mut().scroll = egui::style::ScrollStyle {
+        // Always there to be seen, not only under the pointer.
+        dormant_handle_opacity: 0.5,
+        ..egui::style::ScrollStyle::floating()
+    };
+}
+
+/// How big things are in this window, as a factor of their usual size.
+pub fn comfort(ctx: &egui::Context) -> f32 {
+    comfort_at(ctx.content_rect().height() * ctx.zoom_factor())
+}
+
+/// The scale and arrangement of a drawn page. `usual` is its room without
+/// zoom, which gives its size; `content` the room there is, which has to be
+/// wide enough for the columns. Both are the width right of the sidebar less
+/// the page's margins, by the height from the title bar to the window's foot
+/// or the music player.
+fn choose(comfort: f32, usual: Vec2, content: Vec2) -> (f32, Arrangement) {
+    let k = (USUAL * comfort).min(usual.y / SHEET.y).min(usual.x / NARROWEST);
+    let low = k < LEAST_FULL && usual.y >= LOWEST * SHEET.y && usual.x >= LEAST_FULL * NARROWEST;
+    let k = if low { LEAST_FULL } else { k };
+    match () {
+        _ if k < LEAST_FULL => (SMALL, Arrangement::Small),
+        // Zoomed in until the columns no longer stand side by side: the small
+        // arrangement, at the size the page has.
+        _ if content.x / k < NARROWEST - 1.0 => (k.max(SMALL * 0.9), Arrangement::Small),
+        _ => (k, Arrangement::Full),
+    }
 }
 
 impl Fit {
@@ -92,11 +177,25 @@ impl Fit {
     }
 
     /// The sheet for the page that starts at `ui`'s cursor (inside the page's
-    /// margins, as `page_scroll` leaves it).
+    /// margins, as `page_scroll` leaves it). In a very wide window it stands
+    /// in the middle.
     pub fn page(ui: &egui::Ui) -> Sheet {
-        let (k, arrangement, content) = window_scale(ui);
-        let size = vec2(content.x, content.y - PAGE_MARGIN_TOP) / k;
-        Sheet { fit: Fit::new(ui.cursor().min, k), arrangement, size }
+        let ctx = ui.ctx();
+        // The page's own foot: the music player may stand under it.
+        let window = ctx.content_rect();
+        let foot = window.bottom().min(ui.clip_rect().bottom());
+        let content = vec2(ui.available_width(), foot - window.top() - TITLE_BAR_HEIGHT);
+        let (k, arrangement) = choose(comfort(ctx), unzoomed(ctx, content), content);
+        let mut size = vec2(content.x, content.y - PAGE_MARGIN_TOP) / k;
+        let mut origin = ui.cursor().min;
+        let mut beside = 0.0;
+        if arrangement == Arrangement::Full {
+            let least = SHEET.y - PAGE_MARGIN_TOP / LEAST_FULL;
+            beside = ((size.x - MOST_SHEET.x) / 2.0).max(0.0);
+            origin.x += beside * k;
+            size = vec2(size.x - 2.0 * beside, size.y.clamp(least, MOST_SHEET.y));
+        }
+        Sheet { fit: Fit::new(origin, k), arrangement, size, beside }
     }
 
     /// The same scale, with unit (0, 0) somewhere else (units).
@@ -153,6 +252,34 @@ impl Fit {
         self.words(painter, x, y, align, of, units, 0.0, color, f32::INFINITY, words)
     }
 
+    /// Words (`align` across, about `x`) with their first line's middle at
+    /// `y`, which go on to a second line when they are wider than `width`.
+    /// Returns how much lower that makes what follows.
+    #[allow(clippy::too_many_arguments)]
+    pub fn two_lines(self, painter: &Painter, x: f32, y: f32, align: Align, of: fn(f32) -> FontId, units: f32, color: Color32, width: f32, words: &str) -> f32 {
+        let (galley, more) = self.wrapped(painter, align, of, units, color, width, words);
+        let first = galley.rows.first().map_or(0.0, |row| row.height());
+        painter.galley(self.pos(x, y) - vec2(0.0, first / 2.0), galley, color);
+        more
+    }
+
+    /// The units that `two_lines` returns, before anything is drawn.
+    pub fn second_line(self, painter: &Painter, of: fn(f32) -> FontId, units: f32, width: f32, words: &str) -> f32 {
+        self.wrapped(painter, Align::Min, of, units, pal::text(), width, words).1
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn wrapped(self, painter: &Painter, align: Align, of: fn(f32) -> FontId, units: f32, color: Color32, width: f32, words: &str) -> (Arc<Galley>, f32) {
+        let mut job = spaced_job(words, self.font(of, units), color, 0.0);
+        job.halign = align;
+        job.wrap.max_width = self.len(width);
+        job.wrap.max_rows = 2;
+        let galley = painter.layout_job(job);
+        let first = galley.rows.first().map_or(0.0, |row| row.height());
+        let more = (galley.size().y - first) / self.k;
+        (galley, more)
+    }
+
     /// The small spaced mono label in capitals, 16 units in the drawings.
     #[allow(clippy::too_many_arguments)]
     pub fn label(self, painter: &Painter, x: f32, y: f32, align: Align, units: f32, color: Color32, words: &str) -> Rect {
@@ -163,15 +290,21 @@ impl Fit {
     /// `most` units wide.
     #[allow(clippy::too_many_arguments)]
     pub fn title(self, painter: &Painter, x: f32, y: f32, align: Align, units: f32, most: f32, words: &str) -> Rect {
-        let lay = |size: f32| painter.layout_no_wrap(words.to_owned(), script(size), pal::warm_white());
+        self.title_in(painter, x, y, align, units, most, (pal::warm_white(), pal::coral_glow()), words)
+    }
+
+    /// `title` with its own colour and glow.
+    #[allow(clippy::too_many_arguments)]
+    pub fn title_in(self, painter: &Painter, x: f32, y: f32, align: Align, units: f32, most: f32, (color, glow): (Color32, Color32), words: &str) -> Rect {
+        let lay = |size: f32| painter.layout_no_wrap(words.to_owned(), script(size), color);
         let mut galley = lay(self.size(units));
         let room = self.len(most);
         if galley.size().x > room && room > 0.0 {
             galley = lay((self.size(units) * room / galley.size().x).floor().max(LEAST_TEXT));
         }
         let rect = Align2([align, Align::Center]).anchor_size(self.pos(x, y), galley.size());
-        crate::paint::glow_galley(painter, rect.min, &galley, pal::coral_glow());
-        painter.galley(rect.min, galley, pal::warm_white());
+        crate::paint::glow_galley(painter, rect.min, &galley, glow);
+        painter.galley(rect.min, galley, color);
         rect
     }
 
@@ -211,12 +344,12 @@ impl Fit {
     }
 
     /// The tabs: one outlined strip in `rect`, the chosen one filled in the
-    /// accent. Each gets an equal share unless its word needs more. `names`
+    /// accent, with the same room around every word. `names`
     /// are the accessible names; they show in capitals. Returns the one
     /// clicked.
     pub fn segmented(self, ui: &mut egui::Ui, rect: Rect, names: &[&str], chosen: usize) -> Option<usize> {
         let font = self.font(mono_bold, 16.0);
-        let pad = self.len(6.0);
+        let pad = self.len(14.0);
         let galleys: Vec<_> = names.iter().map(|n| self.galley(ui.painter(), font.clone(), 0.12, pal::muted(), &n.to_uppercase())).collect();
         let widths = shares(rect.width(), &galleys.iter().map(|g| g.size().x + 2.0 * pad).collect::<Vec<_>>());
         let radius = self.len(14.0);
@@ -317,41 +450,24 @@ pub struct Shelved<'a> {
     pub under: &'a str,
 }
 
-/// `width` shared as CSS `flex: 1` shares it: equally, but nobody narrower
-/// than `least` while the others can give way.
+/// `width` shared so that every one has the same room to spare around its
+/// `least`; all give way alike when there is too little.
 fn shares(width: f32, least: &[f32]) -> Vec<f32> {
-    let n = least.len();
-    let mut held = vec![false; n];
-    loop {
-        let taken: f32 = (0..n).filter(|i| held[*i]).map(|i| least[i]).sum();
-        let free = held.iter().filter(|h| !**h).count().max(1);
-        let share = (width - taken) / free as f32;
-        let mut changed = false;
-        for i in 0..n {
-            if !held[i] && least[i] > share {
-                held[i] = true;
-                changed = true;
-            }
-        }
-        if !changed {
-            let out: Vec<f32> = (0..n).map(|i| if held[i] { least[i] } else { share }).collect();
-            let all: f32 = out.iter().sum();
-            let squeeze = if all > width { width / all } else { 1.0 };
-            return out.iter().map(|w| w * squeeze).collect();
-        }
+    let all: f32 = least.iter().sum();
+    if all > width {
+        return least.iter().map(|w| w * width / all).collect();
     }
+    let spare = (width - all) / least.len().max(1) as f32;
+    least.iter().map(|w| w + spare).collect()
 }
 
-/// The room a flowing page is made for at its usual size, and the most it
-/// grows.
-const FLOWING: Vec2 = Vec2::new(1100.0, 700.0);
-const FLOW_MOST: f32 = 1.7;
-
-/// How much bigger than usual a flowing page is drawn in `room`: it grows with
-/// whichever side has less to spare, and never shrinks.
-pub fn flow_scale(room: Vec2) -> f32 {
-    (room.x / FLOWING.x).min(room.y / FLOWING.y).clamp(1.0, FLOW_MOST)
+/// By how much `flow` has scaled `ui`: for widgets with sizes of their own.
+pub fn flowing(ui: &egui::Ui) -> f32 {
+    ui.spacing().interact_size.x / INTERACT_WIDE
 }
+
+/// egui's own.
+const INTERACT_WIDE: f32 = 40.0;
 
 /// Text, boxes and gaps in `ui`, all `by` the same amount.
 pub fn flow(ui: &mut egui::Ui, by: f32) {
@@ -359,7 +475,8 @@ pub fn flow(ui: &mut egui::Ui, by: f32) {
     for font in style.text_styles.values_mut() {
         font.size *= by;
     }
-    style.spacing.item_spacing *= by;
+    // On egui's grid, or what is laid out with it lands between pixels.
+    style.spacing.item_spacing = (style.spacing.item_spacing * by).round_ui();
     style.spacing.icon_width *= by;
     style.spacing.icon_width_inner *= by;
     style.spacing.interact_size *= by;
@@ -435,24 +552,45 @@ pub fn pool(painter: &Painter, center: Pos2, radius: Vec2, color: Color32) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn each_window_gets_its_arrangement() {
-        // The window less the sidebar and margins, under the title bar.
-        let of = |w: f32, h: f32| choose(vec2(w - 340.0, h - 36.0));
-        assert_eq!(of(3440.0, 1440.0), (1.0, Arrangement::Full { big: true }));
-        let (k, a) = of(1920.0, 1080.0);
-        assert!((k - 0.735).abs() < 0.001 && a == Arrangement::Full { big: false });
-        assert_eq!(of(1280.0, 800.0), (SMALL, Arrangement::Small));
-        assert_eq!(of(960.0, 660.0), (SMALL, Arrangement::Small));
-        assert_eq!(of(5120.0, 2880.0).0, MOST);
+    /// What a window `w` by `h` gets with the sidebar open, zoomed by `zoom`.
+    fn page(w: f32, h: f32, zoom: f32) -> (f32, Arrangement) {
+        let room = |zoom: f32| vec2(w, h) / zoom - vec2(340.0, TITLE_BAR_HEIGHT);
+        choose(comfort_at(h), room(1.0), room(zoom))
     }
 
     #[test]
-    fn a_flowing_page_grows_and_never_shrinks() {
-        assert_eq!(flow_scale(vec2(600.0, 600.0)), 1.0);
-        // A wide, low window grows by its height.
-        assert_eq!(flow_scale(vec2(3000.0, 700.0)), 1.0);
-        assert_eq!(flow_scale(vec2(3000.0, 1400.0)), FLOW_MOST);
+    fn things_grow_a_little_and_stop() {
+        assert_eq!((comfort_at(720.0), comfort_at(1080.0)), (1.0, 1.0));
+        assert!((comfort_at(1440.0) - 1.2).abs() < 0.001);
+        assert_eq!((comfort_at(2160.0), comfort_at(9000.0)), (1.6, 1.6));
+    }
+
+    #[test]
+    fn full_screens_and_the_first_window_show_the_whole_page() {
+        // The Steam survey's screens, some at 125% and 150%, and the window as
+        // it first opens on them.
+        let screens = [
+            (1280.0, 720.0), (1280.0, 800.0), (1360.0, 768.0), (1366.0, 768.0), (1440.0, 900.0), (1470.0, 956.0), (1512.0, 982.0),
+            (1536.0, 864.0), (1536.0, 960.0), (1600.0, 900.0), (1680.0, 1050.0), (1706.0, 1066.0), (1920.0, 1080.0), (1920.0, 1200.0),
+            (2048.0, 1152.0), (2560.0, 1080.0), (2560.0, 1440.0), (2560.0, 1600.0), (3440.0, 1440.0), (3840.0, 2160.0), (5120.0, 1440.0),
+            (1600.0, 960.0), (1472.0, 792.0), (1302.0, 696.0),
+        ];
+        for (w, h) in screens {
+            assert!(matches!(page(w, h, 1.0).1, Arrangement::Full), "{w} by {h}");
+        }
+        assert_eq!(page(1920.0, 1080.0, 1.0).0, USUAL);
+        assert!((page(3440.0, 1440.0, 1.0).0 - USUAL * 1.2).abs() < 0.001);
+        assert_eq!(page(960.0, 660.0, 1.0), (SMALL, Arrangement::Small));
+    }
+
+    #[test]
+    fn zoom_is_not_fitted_away() {
+        // In points the scale stays, so on the screen it grows with the zoom.
+        for zoom in [0.8, 0.9, 1.1, 1.25] {
+            assert_eq!(page(1920.0, 1080.0, zoom).0, USUAL, "{zoom}");
+            assert!(matches!(page(1920.0, 1080.0, zoom).1, Arrangement::Full), "{zoom}");
+        }
+        assert_eq!(page(1920.0, 1080.0, 1.75), (USUAL, Arrangement::Small));
     }
 
     #[test]
@@ -474,9 +612,9 @@ mod tests {
     }
 
     #[test]
-    fn tabs_share_like_flex() {
+    fn tabs_have_the_same_room_around_their_words() {
         assert_eq!(shares(100.0, &[10.0, 10.0]), [50.0, 50.0]);
-        assert_eq!(shares(100.0, &[70.0, 10.0, 10.0]), [70.0, 15.0, 15.0]);
+        assert_eq!(shares(100.0, &[70.0, 10.0, 11.0]), [73.0, 13.0, 14.0]);
         let tight = shares(100.0, &[80.0, 80.0]);
         assert!((tight.iter().sum::<f32>() - 100.0).abs() < 0.01);
     }

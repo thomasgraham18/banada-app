@@ -24,7 +24,7 @@ use crate::{
     shell::buddy::talk::{self, BrickNews, Dice},
 };
 
-/// The crew's clock ticks this often on the page, and elsewhere.
+/// The crew's clock ticks this often where the purse shows, and elsewhere.
 const TICK: Duration = Duration::from_secs(1);
 const IDLE_TICK: Duration = Duration::from_secs(10);
 /// Longer than this between two ticks and it was away (the PC slept).
@@ -102,8 +102,6 @@ pub struct Bricks {
     meter_clock: Option<Instant>,
     crew_clock: Option<Instant>,
     started: Option<Instant>,
-    /// The page is showing, so the counter should move every second.
-    on_page: bool,
     taps: u32,
     last_tap: f64,
     says: Option<String>,
@@ -126,7 +124,6 @@ impl Bricks {
     /// The player went elsewhere: what was half-way is dropped.
     pub fn left(&mut self) {
         self.showing = Showing::Village;
-        self.on_page = false;
         self.lit = None;
         (self.taps, self.says, self.said_at) = (0, None, None);
     }
@@ -154,12 +151,12 @@ impl Bricks {
     }
 
     /// Every frame while the window is open. `sardine`: the fishing hut has
-    /// just brought one. Returns when to come again.
-    pub fn poll(&mut self, igloo: &mut Igloo, friends: &[Friend], sardine: bool, notes: &mut Notifications) -> Duration {
+    /// just brought one. `counting`: the purse is on show, so it should go up
+    /// all the time. Returns when to come again.
+    pub fn poll(&mut self, igloo: &mut Igloo, friends: &[Friend], sardine: bool, counting: bool, notes: &mut Notifications) -> Duration {
         self.pass();
         let now = Instant::now();
-        // Elsewhere less often: every tick with a crew is a save.
-        let tick = if self.on_page { TICK } else { IDLE_TICK };
+        let tick = if counting { TICK } else { IDLE_TICK };
         let away = match self.crew_clock {
             Some(before) if now.duration_since(before) < tick => None,
             Some(before) if now.duration_since(before) < SLEPT => {
@@ -171,7 +168,7 @@ impl Bricks {
                 }
                 if igloo.get().bricks.crew.iter().any(|n| *n > 0) {
                     let visitors = rules::visitors(igloo.get(), friends).len();
-                    igloo.update(|s| {
+                    igloo.update_often(IDLE_TICK, |s| {
                         rules::work(s, ms, flurry, visitors);
                         rules::seen(&mut s.bricks, now_secs());
                     });
@@ -219,7 +216,6 @@ impl Bricks {
 
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend]) -> Option<Nav> {
         let mut nav = None;
-        self.on_page = true;
         self.pass();
         let due = rules::head_start_due(&desk.igloo.get().bricks);
         if let Some(shells) = due.then(|| desk.igloo.update(|s| rules::head_start(s, now_secs()))).flatten() {
@@ -228,16 +224,26 @@ impl Bricks {
         }
         ui.ctx().request_repaint_after(if self.flurry.meter > 0 { Duration::from_millis(200) } else { TICK });
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
+            kit::fit::bar_in_margin(ui);
             kit::page_scroll(ui, |ui| {
                 let who = Who::of(desk.settings.get());
-                nav = header(ui, Page::Bricks, "Mini-games \u{b7} idle", "Brick by Brick", desk.igloo.get(), &who);
+                let sheet = kit::fit::Fit::page(ui);
+                // The island's page has its own sign; the cards over it are
+                // titled as any page is.
+                let village = self.card.is_none() && matches!(self.showing, Showing::Village);
+                if village {
+                    sheet.walls(ui);
+                    nav = menu(ui, Page::Bricks, &who, Some(&Purse { save: desk.igloo.get(), change: None }));
+                } else {
+                    nav = header(ui, Page::Bricks, "Mini-games \u{b7} idle", "Brick by Brick", desk.igloo.get(), &who);
+                }
                 bought_note(ui, desk);
                 if self.card.is_some() {
                     self.away_card(ui, desk, friends);
                 } else if self.name_card(ui, desk) || self.book_card(ui, desk) {
                 } else {
                     match self.showing {
-                        Showing::Village => self.game(ui, desk, friends),
+                        Showing::Village => self.game(ui, desk, friends, &sheet),
                         Showing::Confirm => self.confirm(ui, desk),
                         Showing::Melting(since) => self.melt(ui, desk, since),
                         Showing::Memory => self.memory(ui, desk),
@@ -264,7 +270,7 @@ impl Bricks {
     }
 
     /// The island in `rect`, and what a click on it does.
-    fn village(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], rect: Rect) {
+    fn village(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], rect: Rect, most: f32) {
         let save = desk.igloo.get().bricks.clone();
         let next = rules::next(&save, friends);
         let shells = desk.igloo.get().shells;
@@ -273,7 +279,7 @@ impl Bricks {
         let moving = desk.moves && kit::smooth::watched(ui.ctx());
         let hunter = self.hunter_clip(ui, moving);
         let isle = island::Isle { save: &save, friends, visiting: &visiting, next, time: moving.then_some(time), hunter };
-        let spots = island::paint(ui.painter(), rect, &isle);
+        let spots = island::paint(ui.painter(), rect, &isle, most);
         if moving {
             kit::smooth::next(ui.ctx());
         }
@@ -974,7 +980,7 @@ mod tests {
         for words in [vec![], vec!["bricks"], vec!["bricks-away"], vec!["thaw"], vec!["globes"], vec!["ledger", "walrus-note"], vec!["ledger-full"]] {
             let mut page = Bricks::default();
             page.preview(&words, &mut igloo, 12);
-            page.poll(&mut igloo, &[], false, &mut notes);
+            page.poll(&mut igloo, &[], false, true, &mut notes);
             assert_eq!(page.card.is_some(), words == ["bricks-away"]);
             for showing in [page.showing, Showing::Melting(0.0), Showing::Memory] {
                 page.showing = showing;
@@ -1009,7 +1015,7 @@ mod tests {
             let mut page = Bricks::default();
             page.preview(&words, &mut igloo, 12);
             page.showing = Showing::Village;
-            page.poll(&mut igloo, &[], false, &mut notes);
+            page.poll(&mut igloo, &[], false, true, &mut notes);
             for &tab in tabs {
                 page.tab = tab;
                 crate::shell::sizes::fits("Brick by Brick", |ui| {

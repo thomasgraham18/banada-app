@@ -109,13 +109,16 @@ impl Fit {
         let rect = if moves && enabled { rect.translate(vec2(0.0, bounce(ui, &response))) } else { rect };
 
         let ink = self.face(ui.painter(), rect, button, enabled, hot, pressed);
-        self.written(ui.painter(), rect, button, enabled, ink);
+        let cut = self.written(ui.painter(), rect, button, enabled, ink);
         if response.has_focus() {
             let ring = Stroke::new(1.5, look().accent_hover);
             ui.painter().rect_stroke(rect.expand(3.0), self.len(button.radius), ring, StrokeKind::Outside);
         }
         if let Some(Under::Words(words) | Under::Figures(words)) = &button.under {
-            response.clone().on_hover_text(words);
+            // Only what the button had no room to say.
+            if cut {
+                response.clone().on_hover_text(words);
+            }
         }
         if enabled {
             response.on_hover_cursor(CursorIcon::PointingHand)
@@ -170,8 +173,11 @@ impl Fit {
     }
 
     /// The words and pictures in a row, over the small line if there is one.
-    fn written(self, painter: &egui::Painter, rect: Rect, button: &Button, enabled: bool, ink: Color32) {
-        let room = rect.width() - self.len(16.0).min(rect.width() * 0.12);
+    /// Whether its second line was cut short.
+    fn written(self, painter: &egui::Painter, rect: Rect, button: &Button, enabled: bool, ink: Color32) -> bool {
+        // Words that fill a filled button to its edge look squeezed.
+        let (margin, most) = if matches!(button.kind, Kind::Lit(_)) { (32.0, 0.14) } else { (16.0, 0.12) };
+        let room = rect.width() - self.len(margin).min(rect.width() * most);
         let under_ink = button.under_ink.unwrap_or(match button.kind {
             Kind::Lit(_) => ink,
             _ => pal::muted(),
@@ -220,10 +226,12 @@ impl Fit {
             }
             x += size.x + gap;
         }
+        let cut = under.as_ref().is_some_and(|g| g.elided);
         if let Some(galley) = under {
             let at = pos2(rect.center().x - galley.size().x / 2.0, top + tall + below - galley.size().y);
             painter.galley(at, galley, under_ink);
         }
+        cut
     }
 
     /// The row laid out no wider than `room`: everything smaller, and then the

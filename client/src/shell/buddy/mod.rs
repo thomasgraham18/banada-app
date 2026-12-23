@@ -1713,6 +1713,13 @@ impl BuddyUi {
         }
     }
 
+    /// `do story <n>` and the page's tests: its first `n` chapters are heard.
+    #[cfg(any(test, feature = "ui-testing"))]
+    pub(in crate::shell) fn test_tell(&mut self, settings: &mut SettingsStore, n: usize) {
+        let species = of(settings.get()).buddy.species;
+        settings.update(|s| s.buddy.memories.story = crate::services::memories::StoryAt { species: format!("{species:?}"), heard: n, ..crate::services::memories::StoryAt::default() });
+    }
+
     /// Debug builds: `BANADA_BUDDY_PREVIEW="update elder fox toque"` shows a
     /// mood, stage, species, hat or aura shape without waiting for it;
     /// `talk` its hello; `jam` its dance; `door`, `cracked` or `out` a step of the first

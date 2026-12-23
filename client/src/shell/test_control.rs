@@ -296,6 +296,13 @@ impl App {
                 buddy::BuddyUi::test_skip_days(&mut self.settings, &mut self.notes, n);
                 self.test_state()
             }
+            // Its story, told as far as that many chapters.
+            "story" => {
+                let n: u32 = number(first, MOST_THINGS)?;
+                self.need_buddy()?;
+                self.buddy.test_tell(&mut self.settings, n as usize);
+                self.test_state()
+            }
             // Growth points, by the days' extra: no stage set by hand stays.
             "points" => {
                 let n: u32 = number(first, MOST_THINGS)?;
@@ -479,6 +486,13 @@ impl App {
                 self.games.igloo.update(|i| i.table_unit = unit);
                 self.test_state()
             }
+            // So many of each helper in the village: shells that come in.
+            "crew" => {
+                let n = number(first, 500u32)?;
+                self.need_buddy()?;
+                self.games.igloo.update(|i| i.bricks.crew = [n; 6]);
+                self.test_state()
+            }
             "crown" => {
                 self.need_buddy()?;
                 self.friends.test_crown(first != Some("off"));
@@ -544,7 +558,7 @@ impl App {
                 self.test_state()
             }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, table <state>, chess <state>, crown [off], trophies, winter, decor <key|all|none>, village built|empty|pot <project> <n>, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, sign <state>, account <off|needed|waiting|in>, reveal [back], useful [off], state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, story <chapters>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, table <state>, chess <state>, crown [off], trophies, winter, decor <key|all|none>, village built|empty|pot <project> <n>, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, sign <state>, account <off|needed|waiting|in>, reveal [back], useful [off], state.".into()),
         }
     }
 
