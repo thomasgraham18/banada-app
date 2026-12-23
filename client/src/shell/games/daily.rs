@@ -12,7 +12,8 @@ use banada_core::{
 };
 
 use super::{
-    cards::{self, Felt, View, REST},
+    cards::{self, Bet, Felt, Money, Moving, Press, Putting, Reply, Tray, Turn, View, REST},
+    tabletop::{self, Stage, Type},
     *,
 };
 use crate::{
@@ -23,7 +24,7 @@ use crate::{
 
 /// How often the site is asked while the finished board is open.
 const AGAIN: Duration = Duration::from_secs(60);
-const CHIPS: [u32; 3] = [10, 50, 100];
+pub(super) const CHIPS: [u32; 3] = [10, 50, 100];
 /// The board and the hand's details side by side from this width.
 const WIDE: f32 = 860.0;
 const PANEL: f32 = 320.0;
@@ -42,7 +43,7 @@ pub struct Daily {
     playing: bool,
     /// The last hand "Next hand" was pressed for.
     moved: u32,
-    bet: u32,
+    bet: Bet,
     /// The chips shown until the cards lie there: no peeking at the result.
     purse: Option<u32>,
     /// When the player last answered about insurance.
@@ -54,7 +55,7 @@ pub struct Daily {
 
 impl Default for Daily {
     fn default() -> Self {
-        Daily { hands: Hands::default(), who: String::new(), opened: false, felt: Felt::default(), playing: false, moved: 0, bet: 50, purse: None, answered: -REST, picked: 0, yesterday: false }
+        Daily { hands: Hands::default(), who: String::new(), opened: false, felt: Felt::default(), playing: false, moved: 0, bet: Bet::of(50), purse: None, answered: -REST, picked: 0, yesterday: false }
     }
 }
 
@@ -238,9 +239,27 @@ impl Daily {
         }
     }
 
+    /// At the table, not on the page before it or the board.
+    pub fn at_table(&self) -> bool {
+        // The last hand stays on the table until "See the board".
+        self.hands.answer().is_some_and(|a| {
+            (self.playing || !a.finished && a.hand > 0) && !(a.finished && self.moved == a.hand)
+        })
+    }
+
+    /// Draws all of `ui` but the top row: the table as a stage, everything
+    /// else as a page under the row.
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], time: f64) -> Option<Nav> {
+        let stage = Stage::new(ui.max_rect());
+        let under = cards::under_row(ui.max_rect(), &stage);
+        let page = |ui: &mut egui::Ui, add: &mut dyn FnMut(&mut egui::Ui)| {
+            let mut below = ui.new_child(egui::UiBuilder::new().id_salt("daily").max_rect(under));
+            kit::page_scroll(&mut below, add);
+        };
         let Some(me) = desk.settings.get().account.as_ref().map(|a: &Me| a.key.clone()) else {
-            return self.trouble(ui, Problem::SignedOut);
+            let mut nav = None;
+            page(ui, &mut |ui| nav = self.trouble(ui, Problem::SignedOut));
+            return nav;
         };
         if self.who != me {
             // Somebody else's run says nothing about this one.
@@ -252,39 +271,47 @@ impl Daily {
         if !std::mem::replace(&mut self.opened, true) {
             self.hands.ask(None, repaint(ui.ctx()));
         }
+        let mut nav = None;
         let Some(answer) = self.hands.answer().cloned() else {
-            return match self.hands.problem().filter(|_| !self.hands.busy()) {
-                Some(problem) => self.trouble(ui, problem),
-                None => {
+            match self.hands.problem().filter(|_| !self.hands.busy()) {
+                Some(problem) => page(ui, &mut |ui| nav = self.trouble(ui, problem)),
+                None => page(ui, &mut |ui| {
                     ui.horizontal(|ui| {
                         ui.spinner();
                         words(ui, "Asking the server for today's hands.", kit::pal::text_body());
                     });
-                    None
-                }
-            };
-        };
-        let mut nav = None;
-        if let Some(problem) = self.hands.problem() {
-            nav = self.trouble(ui, problem);
-            ui.add_space(space::M);
-        }
-        self.playing |= !answer.finished && answer.hand > 0;
-        // The last hand stays on the table until "See the board".
-        let at_table = self.playing && !(answer.finished && self.moved == answer.hand);
-        if at_table {
-            self.table(ui, desk, &answer, time);
-        } else if self.yesterday && !answer.yesterday.is_empty() {
-            self.board(ui, desk, friends, &answer, &answer.yesterday, true);
-        } else if answer.finished {
-            self.board(ui, desk, friends, &answer, &answer.board, false);
-            if self.hands.age().is_none_or(|age| age >= AGAIN) {
-                self.hands.ask(None, repaint(ui.ctx()));
+                }),
             }
-            ui.ctx().request_repaint_after(AGAIN);
-        } else {
-            self.intro(ui, desk, friends, &answer);
+            return nav;
+        };
+        self.playing |= !answer.finished && answer.hand > 0;
+        if self.at_table() {
+            self.table(ui, &stage, desk, &answer, time);
+            if let Some(problem) = self.hands.problem() {
+                // Left of the walrus, where the table is empty.
+                let (x, y, w, h) = stage.pick((24.0 - stage.cx(), 100.0, 420.0, 180.0), (-334.0, 52.0, 230.0, 90.0));
+                let mut aside = ui.new_child(egui::UiBuilder::new().id_salt("trouble").max_rect(stage.mid_area(x, y, w, h)));
+                nav = self.trouble(&mut aside, problem);
+            }
+            return nav;
         }
+        page(ui, &mut |ui| {
+            if let Some(problem) = self.hands.problem() {
+                nav = self.trouble(ui, problem);
+                ui.add_space(space::M);
+            }
+            if self.yesterday && !answer.yesterday.is_empty() {
+                self.board(ui, desk, friends, &answer, &answer.yesterday, true);
+            } else if answer.finished {
+                self.board(ui, desk, friends, &answer, &answer.board, false);
+                if self.hands.age().is_none_or(|age| age >= AGAIN) {
+                    self.hands.ask(None, repaint(ui.ctx()));
+                }
+                ui.ctx().request_repaint_after(AGAIN);
+            } else {
+                self.intro(ui, desk, friends, &answer);
+            }
+        });
         nav
     }
 
@@ -359,68 +386,81 @@ impl Daily {
 
     // ------------------------------------------------------------ Playing ---
 
-    fn table(&mut self, ui: &mut egui::Ui, desk: &mut Desk, answer: &Answer, time: f64) {
+    fn table(&mut self, ui: &mut egui::Ui, stage: &Stage, desk: &mut Desk, answer: &Answer, time: f64) {
         let busy = self.felt.busy(answer.round.as_ref(), true);
         let round = self.round().cloned();
-        let over = round.as_ref().is_some_and(Round::over);
-        let number = if round.is_some() { answer.hand } else { answer.hand + 1 }.clamp(1, HANDS as u32);
-        // A hand whose cards are still coming has no square yet.
-        let done = &answer.past[..answer.past.len().saturating_sub(usize::from(busy && over))];
-        let chips = self.purse.filter(|_| busy).unwrap_or(answer.chips);
-        // Over the middle of the table.
-        kit::centred_row(ui, "hand", |ui| {
-            kit::mono_label(ui, &format!("Hand {number} of {HANDS}"), 13.0, kit::accent(), 0.2);
-            ui.add_space(space::L);
-            kit::mono_label(ui, &format!("{} chips", thousands(chips)), 15.0, kit::pal::warm_white(), 0.1);
-            ui.add_space(space::L);
-            let (rect, response) = ui.allocate_exact_size(vec2(HANDS as f32 * 18.0, 16.0), Sense::hover());
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{} of {HANDS} hands played", done.len())));
-            for i in 0..HANDS {
-                let at = pos2(rect.left() + 9.0 + 18.0 * i as f32, rect.center().y);
-                match done.get(i) {
-                    Some(played) => square(ui.painter(), at, 12.0, played.gain),
-                    None => {
-                        ui.painter().circle_filled(at, 1.5, kit::pal::muted().gamma_multiply(0.6));
-                    }
-                }
-            }
-        });
-        ui.add_space(space::S);
-        let rect = cards::table_place(ui, 0.0);
         let view = View {
             round: round.as_ref(),
             moves: desk.moves,
             aurora: desk.igloo.get().uses(Item::CardBacks),
             buddy: desk.dressed(),
             helped: false,
-            untouched: answer.hand == 0,
-            chips: true,
-            unit: Shells::from(1u32),
+            money: Money::PLAY,
             greeting: (answer.hand > 0).then_some("Next one. How much?"),
             aside: None,
+            tonight: None,
         };
-        self.felt.table(ui, rect, &view, time, busy);
-        ui.add_space(space::M);
+        self.felt.table(ui, stage, &view, time, busy);
+        self.score(ui, stage, answer, round.as_ref(), busy);
         match &round {
-            Some(round) if !round.over() || busy => self.moves(ui, answer, round, busy, time),
+            Some(round) if !round.over() || busy => self.moves(ui, stage, desk.moves, answer, round, busy, time),
             Some(_) => {
                 // It comes up where STAND was: a click too many must not skip.
                 let rested = self.felt.rested(ui, time);
-                let label = if answer.finished { "See the board" } else { "Next hand" };
-                if kit::centred_row(ui, "next", |ui| kit::primary_button(ui, label, rested)) {
+                let (label, line) = if answer.finished { ("See the board", "how everyone did".to_owned()) } else { ("Next hand", format!("on to hand {}", answer.hand + 1)) };
+                if ui.add_enabled_ui(rested, |ui| cards::next_hand(ui, stage, label, &line, desk.moves)).inner {
                     self.moved = answer.hand;
                     ui.ctx().request_repaint();
                 }
             }
-            None => self.bets(ui, answer),
+            None => self.bets(ui, stage, desk.moves, answer),
         }
+    }
+
+    /// Which hand it is, the chips and the hands so far, above the buddy.
+    fn score(&self, ui: &mut egui::Ui, stage: &Stage, answer: &Answer, round: Option<&Round>, busy: bool) {
+        let over = round.is_some_and(Round::over);
+        let number = if round.is_some() { answer.hand } else { answer.hand + 1 }.clamp(1, HANDS as u32);
+        // A hand whose cards are still coming has no square yet.
+        let done = &answer.past[..answer.past.len().saturating_sub(usize::from(busy && over))];
+        let chips = self.purse.filter(|_| busy).unwrap_or(answer.chips);
+        let dx = stage.pick(60.0 - stage.side().max(420.0), -266.0);
+        let y = stage.pick(if round.is_none() { 300.0 } else { 290.0 }, 160.0);
+        let painter = ui.painter();
+        let label = Type::label(stage, stage.pick(16.0, 12.0));
+        let room = stage.len(stage.pick(300.0, 160.0));
+        let hand = format!("Hand {number} of {HANDS}");
+        let at = tabletop::words(painter, stage.mid(dx, y), Align2::CENTER_TOP, room, &hand, &label, kit::accent());
+        tabletop::named(ui, at, &hand);
+        let big = Type::number(stage, stage.pick(46.0, 28.0));
+        let count = format!("{} chips", thousands(chips));
+        let at = tabletop::words(painter, stage.mid(dx, y + stage.pick(26.0, 18.0)), Align2::CENTER_TOP, room, &count, &big, kit::pal::warm_white());
+        tabletop::named(ui, at, &count);
+        let step = stage.pick(20.0, 14.0);
+        let row = y + stage.pick(94.0, 60.0);
+        let all = stage.centred(dx, row - step / 2.0, step * HANDS as f32, step);
+        for i in 0..HANDS {
+            let at = stage.mid(dx + step * (i as f32 - (HANDS - 1) as f32 / 2.0), row);
+            match done.get(i) {
+                Some(played) => square(painter, at, stage.len(step * 0.66), played.gain),
+                None => {
+                    painter.circle_filled(at, stage.len(2.0).max(1.0), kit::pal::muted().gamma_multiply(0.6));
+                }
+            }
+        }
+        tabletop::named(ui, all, &format!("{} of {HANDS} hands played", done.len()));
     }
 
     fn play(&mut self, ui: &egui::Ui, play: Play) {
         self.hands.ask(Some(play), repaint(ui.ctx()));
     }
 
-    fn moves(&mut self, ui: &mut egui::Ui, answer: &Answer, round: &Round, busy: bool, time: f64) {
+    #[allow(clippy::too_many_arguments)]
+    fn moves(&mut self, ui: &mut egui::Ui, stage: &Stage, moves: bool, answer: &Answer, round: &Round, busy: bool, time: f64) {
+        if busy && round.over() && self.felt.turned() {
+            tabletop::turn_bar(ui, stage, stage.pick(718.0, 429.0), "The Walrus plays", 1.0, kit::pal::violet());
+            return;
+        }
         // After an answer about insurance the other buttons come up in the
         // same place.
         let rested = time - self.answered >= REST;
@@ -429,75 +469,61 @@ impl Daily {
         }
         let free = !busy && !self.hands.busy();
         if round.asks && !busy {
-            let (even, cost) = (round.even_money(), round.insurance().unwrap_or(0));
-            kit::centred_row(ui, "question", |ui| {
-                ui.spacing_mut().item_spacing.x = space::M;
-                let mut play = None;
-                if kit::primary_button(ui, "No thanks", free) {
-                    play = Some(Play::Decline);
-                }
-                if even && kit::secondary_button(ui, "Even money", free) {
-                    play = Some(Play::EvenMoney);
-                }
-                if !even && kit::secondary_button(ui, &format!("Insurance · {cost}"), free && answer.can(Play::Insure)) {
-                    play = Some(Play::Insure);
-                }
-                if let Some(play) = play {
-                    self.answered = time;
-                    self.play(ui, play);
-                }
-            });
-            let line = if even { "Win your bet now, even if the Walrus has blackjack.".to_owned() } else { format!("Pays {} if the Walrus has a blackjack.", 2 * cost) };
-            ui.vertical_centered(|ui| words(ui, &line, kit::pal::text()));
+            let reply = cards::question_row(ui, stage, round, Money::PLAY, answer.can(Play::Insure), free && rested, moves);
+            if let Some(reply) = reply {
+                self.answered = time;
+                self.play(ui, match reply {
+                    Reply::Decline => Play::Decline,
+                    Reply::EvenMoney => Play::EvenMoney,
+                    Reply::Insure => Play::Insure,
+                });
+            }
             return;
         }
         let ready = free && !round.over() && rested;
-        let wide = kit::move_width(ui, 5);
-        kit::centred_row(ui, "moves", |ui| {
-            ui.spacing_mut().item_spacing.x = space::S;
-            let can = |play| ready && answer.can(play);
-            for (label, play, on) in [
-                ("Double", Play::Double, can(Play::Double)),
-                ("Hit", Play::Hit, can(Play::Hit)),
-                ("Stand", Play::Stand, ready),
-                ("Split", Play::Split, can(Play::Split)),
-                ("Surrender", Play::Surrender, can(Play::Surrender)),
-            ] {
-                if kit::move_button(ui, label, on, play == Play::Stand, wide) {
-                    self.play(ui, play);
-                }
-            }
-        });
+        let can = [Play::Double, Play::Split, Play::Surrender].map(|p| answer.can(p));
+        let moving = Moving { round, money: Money::PLAY, can, ready, busy };
+        if let Some(turn) = cards::moves_row(ui, stage, &moving, self.felt.laid_total(round), moves) {
+            self.play(ui, match turn {
+                Turn::Double => Play::Double,
+                Turn::Hit => Play::Hit,
+                Turn::Stand => Play::Stand,
+                Turn::Split => Play::Split,
+                Turn::Surrender => Play::Surrender,
+            });
+        }
     }
 
-    fn bets(&mut self, ui: &mut egui::Ui, answer: &Answer) {
+    fn bets(&mut self, ui: &mut egui::Ui, stage: &Stage, moves: bool, answer: &Answer) {
         let most = answer.chips.min(MAX_BET) / MIN_BET * MIN_BET;
-        self.bet = self.bet.min(most);
-        // In one row, so that Deal is in sight where STAND was.
-        kit::centred_row(ui, "chips", |ui| {
-            ui.spacing_mut().item_spacing = vec2(space::S, space::S);
-            for chip in CHIPS {
-                if cards::chip_button(ui, chip, Shells::from(chip), "chips", self.bet + chip <= most) {
-                    self.bet += chip;
-                    ui.ctx().request_repaint();
-                }
-            }
-            if kit::small_button(ui, "Clear", self.bet > 0) {
-                self.bet = 0;
-                ui.ctx().request_repaint();
-            }
-            ui.add_space(space::M);
-            let deal = Play::Deal(self.bet);
-            if kit::primary_button(ui, "Deal", !self.hands.busy() && answer.can(deal)) {
-                self.play(ui, deal);
-            }
-            ui.add_space(space::S);
-            let line = match self.bet {
-                0 => format!("Bet {MIN_BET} to {MAX_BET} chips."),
-                n => format!("Betting {n} chips."),
-            };
-            words(ui, &line, kit::pal::text());
-        });
+        self.bet.keep_within(most);
+        let n = self.bet.n;
+        let stake = (n > 0).then_some(rules::Stake::Shells(n));
+        // The chips are in the score, so the ring needs no "left" of its own.
+        let putting = Putting { stake, money: Money::PLAY, left: None };
+        cards::bet_screen(ui, stage, &putting, None, moves);
+        let line = format!("bet {} and get your cards", Money::PLAY.named(n));
+        let cant = (n == 0).then_some("click a chip first");
+        let spec = Tray {
+            money: Money::PLAY,
+            bet: &self.bet,
+            most,
+            treats: None,
+            deal: "Deal",
+            line: &line,
+            cant,
+            rested: !self.hands.busy() && (n == 0 || answer.can(Play::Deal(n))),
+        };
+        let Some(press) = cards::tray(ui, stage, &spec, moves) else { return };
+        match press {
+            Press::Chip(chip) => self.bet.set(n + chip),
+            Press::Max => self.bet.set(most),
+            Press::Undo => self.bet.undo(CHIPS),
+            Press::Clear => self.bet.set(0),
+            Press::Treat(_) => {}
+            Press::Deal => self.play(ui, Play::Deal(n)),
+        }
+        ui.ctx().request_repaint();
     }
 
     // ------------------------------------------------------------- Board ---
