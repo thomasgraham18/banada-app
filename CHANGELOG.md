@@ -10,6 +10,7 @@ Semantic Versioning.
 ### Changed
 - **Every game in the game room works the same way:** point at one to see it on Mr. Walrus's table, click to pick it, then press Play or open a table. No game starts from one click any more.
 - The neon sign over the table shows the name of the game you picked, in its own colour. With none picked it is Mr. Walrus's game room.
+- Your shell count at the top right goes up all the time, on every page of your buddy and its games, and its digits roll smoothly one after the other.
 - The walk on your buddy's page is calmer: only the next surprise is counted down to, and the tree and the snowman are gone.
 
 ### Fixed
