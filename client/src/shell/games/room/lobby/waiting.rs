@@ -49,7 +49,7 @@ fn ticket(room: &GameRoom, at: &RoomView, desk: &Desk, friends: &[Friend]) -> Op
     let button = match () {
         _ if turn => Some("Your move"),
         _ if mine => Some("Open"),
-        _ if !at.started => Some(buy.map_or("Join", |_| pot::SIT)),
+        _ if !at.started => Some("Join"),
         _ => at.view.is_some().then_some("Watch"),
     };
     let button = button.map(|word| (word, buy.is_none() || (why.is_none() && room.free())));
@@ -69,7 +69,8 @@ fn ticket(room: &GameRoom, at: &RoomView, desk: &Desk, friends: &[Friend]) -> Op
     };
     let notes = match at.stake {
         _ if at.settling => vec!["Counting the pot.".to_owned()],
-        Some(stake) => pot::pot_line(desk.igloo.get(), at, stake).into_iter().chain(why).collect(),
+        // To be paid: what it takes. Paid: what is down.
+        Some(stake) => buy.map(|n| pot::seat_line(desk.igloo.get(), n)).or_else(|| pot::pot_line(desk.igloo.get(), at, stake)).into_iter().chain(why).collect(),
         None => vec!["For fun".to_owned()],
     };
     let with = (faces.len() > 1).then(|| faces.iter().map(|f| f.name.as_str()).collect::<Vec<_>>().join(", "));
@@ -172,6 +173,7 @@ pub fn nobody(ui: &egui::Ui, fit: Fit, y: f32, width: f32) -> f32 {
     let painter = ui.painter();
     let mut job = kit::spaced_job("Nobody is waiting. Open a table and friends get told.", fit.font(text, 19.0), kit::pal::muted(), 0.0);
     job.wrap.max_width = fit.len(width);
+    job.wrap.max_rows = 3;
     let galley = painter.layout_job(job);
     let tall = galley.size().y / fit.k;
     painter.galley(fit.pos(0.0, y), galley, kit::pal::muted());

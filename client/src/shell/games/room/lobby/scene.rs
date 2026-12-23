@@ -1,6 +1,6 @@
 //! Mr. Walrus's table: the sign over it, the Walrus behind it, your buddy at
 //! it, the seats still free and the chosen game dropped on the cloth. Drawn on
-//! a board of 1290 by 960 units.
+//! a board of 1290 by 940 units, which a tall page makes deeper.
 
 use banada_ui::{
     self as kit,
@@ -8,7 +8,7 @@ use banada_ui::{
     fit::Fit,
     igloo_art, mono_bold, text, text_strong,
 };
-use eframe::egui::{self, vec2, Align, Color32, Mesh, Painter, Pos2, Shape, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, vec2, Align, Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 
 use super::games::Picture;
 use crate::shell::{buddy, games::at_the_table};
@@ -16,6 +16,11 @@ use crate::shell::{buddy, games::at_the_table};
 /// The board it is drawn on.
 pub const WIDTH: f32 = 1290.0;
 pub const HEIGHT: f32 = 940.0;
+/// The most a tall page adds to that.
+pub const DEEPEST: f32 = 460.0;
+/// The cloth's radius on a board of that height, and where its top is.
+const HALF: f32 = 160.0;
+const TABLE_TOP: f32 = 565.0;
 
 pub struct Scene<'a> {
     /// The game's colour and drawing.
@@ -28,6 +33,8 @@ pub struct Scene<'a> {
     /// Seconds since the game was laid on the table.
     pub since: f64,
     pub moves: bool,
+    /// Units the board is taller than the drawing's.
+    pub deep: f32,
 }
 
 /// Where the dashed seats go, the middle of each, by how many there are.
@@ -43,24 +50,31 @@ fn seats(others: usize) -> &'static [(f32, f32)] {
 pub fn draw(ui: &egui::Ui, fit: Fit, scene: &Scene) {
     let painter = ui.painter();
     let pink = kit::pal::cards();
+    // A deeper board: those behind the table come down and grow, and the
+    // cloth takes the rest.
+    let head = scene.deep * 0.25;
+    let half = HALF + (scene.deep - head) / 2.0;
+    let middle = TABLE_TOP + head + half;
     // The lamp's light.
-    kit::fit::pool(painter, fit.pos(645.0, 330.0), fit.vec(600.0, 390.0), pink.gamma_multiply(0.12 * kit::look().glow));
+    let lamp = scene.deep / 2.0;
+    kit::fit::pool(painter, fit.pos(645.0, 330.0 + lamp), fit.vec(600.0, 390.0 + lamp), pink.gamma_multiply(0.12 * kit::look().glow));
     sign(painter, fit, pink);
 
     let still = at_the_table(ui, scene.moves);
-    igloo_art::paint_walrus(painter, fit.pos(645.0, 625.0), fit.len(405.0), igloo_art::Walrus::Calm, still);
-    let size = fit.len(285.0);
-    let feet = buddy::standing(&scene.dressed, fit.pos(185.0, 638.0), size);
-    let time = still.play.map(|p| p.1);
-    art::paint_stage(painter, &scene.dressed, feet, size, Default::default(), time);
+    igloo_art::paint_walrus(painter, fit.pos(645.0, 625.0 + head), fit.len(405.0 + head / 2.0), igloo_art::Walrus::Calm, still);
+    // Alone, without its aura, looking at the table.
+    let size = fit.len(330.0);
+    let feet = buddy::standing(&scene.dressed, fit.pos(187.0, 690.0 + head), size);
+    art::paint_buddy(painter, &scene.dressed, feet, size, still);
 
     let others = scene.players.1.saturating_sub(1);
     for &(x, y) in seats(others) {
-        seat(painter, fit, fit.pos(x, y));
+        seat(painter, fit, fit.pos(x, y + head));
     }
-    cloth(painter, fit, scene.color);
+    cloth(painter, fit, scene.color, middle, half);
 
-    let art = fit.rect(475.0, 590.0, 340.0, 215.0);
+    let grown = 1.0 + scene.deep / 900.0;
+    let art = Rect::from_center_size(fit.pos(645.0, middle - 27.0), fit.vec(340.0, 215.0) * grown);
     let drop = fit.len(drop(scene.since, scene.moves));
     (scene.picture)(painter, art.translate(vec2(0.0, drop)), scene.color);
 
@@ -68,8 +82,8 @@ pub fn draw(ui: &egui::Ui, fit: Fit, scene: &Scene) {
         (220.0, 200.0, scene.name.to_owned(), "You".to_owned(), kit::accent()),
         (1060.0, 240.0, format!("{} free", kit::plural(others, "seat")), players_words(scene.players), kit::pal::muted()),
     ] {
-        fit.words(painter, x, 704.0, Align::Center, text_strong, 25.0, 0.0, kit::pal::text(), width, &name);
-        fit.words(painter, x, 736.0, Align::Center, mono_bold, 16.0, 0.16, color, width, &under.to_uppercase());
+        fit.words(painter, x, middle - 21.0, Align::Center, text_strong, 25.0, 0.0, kit::pal::text(), width, &name);
+        fit.words(painter, x, middle + 11.0, Align::Center, mono_bold, 16.0, 0.16, color, width, &under.to_uppercase());
     }
 }
 
@@ -124,41 +138,43 @@ fn neon(painter: &Painter, fit: Fit, points: Vec<Pos2>, width: f32, color: Color
     painter.add(Shape::line(points, Stroke::new(fit.len(width).max(1.0), color)));
 }
 
-/// The table: its side, and its cloth lit in the game's colour.
-fn cloth(painter: &Painter, fit: Fit, color: Color32) {
+/// The table: its side, and its cloth lit in the game's colour, its middle at
+/// `middle` and `half` as deep.
+fn cloth(painter: &Painter, fit: Fit, color: Color32, middle: f32, half: f32) {
     let ground = kit::look().ground;
     let rim = color.lerp_to_gamma(kit::pal::violet().lerp_to_gamma(kit::pal::run(), 0.5), 0.5);
     let dark = ground.lerp_to_gamma(rim, 0.06);
-    // The side hangs below the front half.
+    // The side hangs below the front half: heights from the cloth's middle.
+    let at = |x: f32, down: f32| fit.pos(x, middle + down * half / HALF);
     let bezier = |p: [(f32, f32); 4]| {
         (0..=32).map(move |i| {
             let t = i as f32 / 32.0;
             let u = 1.0 - t;
-            let at = |f: fn(&(f32, f32)) -> f32| u * u * u * f(&p[0]) + 3.0 * u * u * t * f(&p[1]) + 3.0 * u * t * t * f(&p[2]) + t * t * t * f(&p[3]);
-            fit.pos(at(|p| p.0), at(|p| p.1))
+            let along = |f: fn(&(f32, f32)) -> f32| u * u * u * f(&p[0]) + 3.0 * u * u * t * f(&p[1]) + 3.0 * u * t * t * f(&p[2]) + t * t * t * f(&p[3]);
+            at(along(|p| p.0), along(|p| p.1))
         })
     };
-    let mut side = vec![fit.pos(45.0, 725.0)];
-    side.extend(bezier([(45.0, 745.0), (45.0, 845.0), (315.0, 930.0), (645.0, 925.0)]));
-    side.extend(bezier([(645.0, 925.0), (975.0, 920.0), (1245.0, 845.0), (1245.0, 745.0)]));
-    side.push(fit.pos(1245.0, 725.0));
+    let mut side = vec![at(45.0, 0.0)];
+    side.extend(bezier([(45.0, 20.0), (45.0, 120.0), (315.0, 205.0), (645.0, 200.0)]));
+    side.extend(bezier([(645.0, 200.0), (975.0, 195.0), (1245.0, 120.0), (1245.0, 20.0)]));
+    side.push(at(1245.0, 0.0));
     painter.add(Shape::convex_polygon(side.clone(), dark, Stroke::NONE));
     neon(painter, fit, side, 3.0, rim);
 
     // The cloth, lighter towards the back of its middle.
-    let (center, radius) = (fit.pos(645.0, 725.0), fit.vec(600.0, 160.0));
-    let middle = ground.lerp_to_gamma(color, 0.17);
+    let (center, radius) = (fit.pos(645.0, middle), fit.vec(600.0, half));
+    let lit = ground.lerp_to_gamma(color, 0.17);
     let edge = ground.lerp_to_gamma(color, 0.04);
     let ring = ellipse(center, radius);
     let mut mesh = Mesh::default();
-    mesh.colored_vertex(center - vec2(0.0, radius.y * 0.3), middle);
+    mesh.colored_vertex(center - vec2(0.0, radius.y * 0.3), lit);
     ring.iter().for_each(|p| mesh.colored_vertex(*p, edge));
     for i in 1..ring.len() as u32 {
         mesh.add_triangle(0, i, i + 1);
     }
     painter.add(Shape::mesh(mesh));
     neon(painter, fit, ring, 4.0, color);
-    painter.add(Shape::line(ellipse(center, fit.vec(545.0, 135.0)), Stroke::new(fit.len(2.0).max(1.0), color.gamma_multiply(0.35))));
+    painter.add(Shape::line(ellipse(center, fit.vec(545.0, half - 25.0)), Stroke::new(fit.len(2.0).max(1.0), color.gamma_multiply(0.35))));
 }
 
 /// How long a game takes to land.

@@ -8,6 +8,7 @@ mod cards;
 pub mod games;
 pub mod night;
 mod scene;
+mod seats;
 mod small;
 mod waiting;
 
@@ -446,10 +447,14 @@ fn table(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, place: Table, desk: &
     let most = width / scene::WIDTH;
     let room_for = bet_top - 8.0 - sign_top - words_tall - under;
     let k = most.min(room_for / scene::HEIGHT).max(most * 0.4);
-    // A tall page shares what is left over and under the table.
-    let down = ((height - 1400.0) * 0.45).min(room_for - scene::HEIGHT * k).max(0.0);
+    // A tall page grows the table into its room, and shares what is still left
+    // over and under it.
+    let spare = (height - 1440.0).max(0.0) * 1.2;
+    let deep = ((room_for - scene::HEIGHT * k) / k).min(spare).clamp(0.0, scene::DEEPEST);
+    let tall = (scene::HEIGHT + deep) * k;
+    let down = ((height - 1400.0) * 0.45).min(room_for - tall).max(0.0);
     let board = Fit::new(fit.pos(x + (width - scene::WIDTH * k) / 2.0, sign_top + down), fit.k * k);
-    let y0 = sign_top + down + scene::HEIGHT * k + if wide { 6.0 } else { under };
+    let y0 = sign_top + down + tall + if wide { 6.0 } else { under };
     let middle = x + width / 2.0;
 
     let shown = hovered.and_then(|page| games::shelf().into_iter().find(|t| t.choice == Choice::Page(page))).or_else(|| games::shelf().into_iter().find(|t| seen.table.is_some_and(|g| t.choice == Choice::Table(g))));
@@ -471,6 +476,7 @@ fn table(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, place: Table, desk: &
         players: players.unwrap_or((1, if matches!(shown.choice, Choice::Page(Page::PolarPulse | Page::SnowRun)) { 1 } else { 5 })),
         since: if hovered.is_some() { 1.0 } else { since },
         moves: desk.moves,
+        deep,
     };
     scene::draw(ui, board, &scene);
 
@@ -501,7 +507,7 @@ fn table(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, place: Table, desk: &
             pressed = bet::chips(ui, fit, x, bottom - 172.0, 1.06 * k.min(1.0), &offer);
         }
         fair_link(ui, fit, x, bottom - 21.0, false, desk, did);
-        bet::buttons(ui, fit, open, buddies, &bet::Look { open: 25.0, buddies: 19.0 }, &offer).or(pressed)
+        bet::buttons(ui, fit, open, buddies, &bet::Look { open: 25.0, buddies: 19.0, tip: None }, &offer).or(pressed)
     } else {
         let mut pressed = None;
         if chips {
@@ -517,7 +523,7 @@ fn table(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, place: Table, desk: &
         let split = width * 0.56;
         let (open, buddies) = (at(0.0, bottom - 190.0, split, 112.0), at(split + 20.0, bottom - 190.0, width - split - 20.0, 112.0));
         fair_link(ui, fit, middle, bottom - 27.0, true, desk, did);
-        bet::buttons(ui, fit, open, buddies, &bet::Look { open: 25.0, buddies: 19.0 }, &offer).or(pressed)
+        bet::buttons(ui, fit, open, buddies, &bet::Look { open: 25.0, buddies: 19.0, tip: None }, &offer).or(pressed)
     };
     did.bet = stake;
 }

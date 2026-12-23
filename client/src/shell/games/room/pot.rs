@@ -88,6 +88,15 @@ pub(super) fn pot_line(save: &IglooSave, room: &RoomView, stake: u32) -> Option<
     Some(if free { format!("{} {in_it}.", money::TROPHY) } else { format!("{head} {}. {in_it}.", money::bet_words(stake, unit, free)) })
 }
 
+/// What a seat at a friend's table would take, on its ticket.
+pub(super) fn seat_line(save: &IglooSave, stake: u32) -> String {
+    if money::terms(save, stake).1 {
+        money::TROPHY.to_owned()
+    } else {
+        format!("Your seat: {} shells", money::price(save, stake).words())
+    }
+}
+
 /// What can be won, in one line.
 fn shares_line(save: &IglooSave, room: &RoomView, stake: u32, kind: &GameKind) -> Option<String> {
     let paid = room.seats.len().min(MOST_SEATS);

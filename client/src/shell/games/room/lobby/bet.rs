@@ -26,7 +26,7 @@ pub struct Offer {
     bet: Shells,
     /// The rules, the pot's words and why something is off.
     pub notes: Vec<String>,
-    can_open: bool,
+    pub can_open: bool,
 }
 
 /// What was pressed.
@@ -135,13 +135,13 @@ pub fn chips(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, zoom: f32, offer: &Off
     pressed
 }
 
-/// "84,000" and "shells, an evening. Winner takes the pot", or that nothing is.
+/// "84,000" and "shells, winner takes the pot", or that nothing is.
 fn bet_words(offer: &Offer) -> (String, String) {
     let time = stake_time(offer.stake).1;
     match () {
         _ if offer.stake == 0 => ("Nothing".to_owned(), "this one is for fun".to_owned()),
         _ if offer.bet.is_zero() => ("Nothing".to_owned(), format!("for the trophy, {time}")),
-        _ => (kit::roll::digits(offer.bet), format!("shells, {time}. Winner takes the pot")),
+        _ => (kit::roll::digits(offer.bet), "shells, winner takes the pot".to_owned()),
     }
 }
 
@@ -164,6 +164,7 @@ pub fn bet_block(ui: &egui::Ui, fit: Fit, x: f32, y: f32, width: f32, offer: &Of
     fit.words(painter, x, y + 52.0, Align::Min, mono, 32.0, 0.0, kit::pal::text(), width, &figure);
     let mut job = kit::spaced_job(&words, fit.font(text, 18.0), kit::pal::muted(), 0.0);
     job.wrap.max_width = fit.len(width);
+    job.wrap.max_rows = 2;
     painter.galley(fit.pos(x, y + 76.0), painter.layout_job(job), kit::pal::muted());
 }
 
@@ -175,6 +176,7 @@ pub fn notes(ui: &egui::Ui, fit: Fit, width: f32, offer: &Offer, centred: bool) 
         .map(|note| {
             let mut job = kit::spaced_job(note, fit.font(text, 17.0), kit::pal::muted(), 0.0);
             job.wrap.max_width = fit.len(width);
+            job.wrap.max_rows = 3;
             job.halign = if centred { Align::Center } else { Align::Min };
             ui.painter().layout_job(job)
         })
@@ -195,6 +197,8 @@ pub fn paint_notes(ui: &egui::Ui, fit: Fit, x: f32, mut y: f32, galleys: Vec<std
 pub struct Look {
     pub open: f32,
     pub buddies: f32,
+    /// Under the pointer on "Open a table".
+    pub tip: Option<String>,
 }
 
 /// "Open a table", the page's one lit button, and "Against buddies" for a
@@ -208,7 +212,11 @@ pub fn buttons(ui: &mut egui::Ui, fit: Fit, open: Rect, buddies: Rect, look: &Lo
     };
     let parts = [Part::Words("Open a table")];
     let lit = Button { under: Some(Under::Words(under)), size: look.open, border: 3.0, radius: 20.0, enabled: offer.can_open, ..Button::lit("Open a table", &parts) };
-    if fit.button(ui, open, &lit).clicked() {
+    let mut response = fit.button(ui, open, &lit);
+    if let Some(tip) = &look.tip {
+        response = response.on_hover_text(tip).on_disabled_hover_text(tip);
+    }
+    if response.clicked() {
         pressed = Some(Pressed::Open);
     }
     if offer.kind.pot != banada_core::pot::Pot::Only && offer.kind.fill > 0 {

@@ -46,7 +46,7 @@ pub(super) fn show(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &
             title: (y + 26.0, 52.0),
             tabs: [width - 300.0, y + 4.0, 300.0, 44.0],
             top: y + 66.0,
-            how: Shelf { cols: ((width / 210.0) as usize).clamp(2, 6), row: 196.0, picture: 128.0, font: 18.0, told: false },
+            how: Shelf { cols: ((width / 200.0) as usize).clamp(2, 6), row: 196.0, picture: 128.0, font: 18.0, told: false },
             width,
         };
         hovered = picker(room, ui, at, &shelf, desk, seen, did);
@@ -62,12 +62,14 @@ pub(super) fn show(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &
         fair_link(ui, at, width / 2.0, y, true, desk, did);
         ui.allocate_rect(at.rect(0.0, -10.0, width, y + 36.0), Sense::hover());
     });
-    docked(room, ui, fit, width, height - dock, height, desk, seen, hovered, did);
+    // Too low to say the pot's words without covering the shelf.
+    let low = height < 900.0;
+    docked(room, ui, fit, width, height - dock, height, low, desk, seen, hovered, did);
 }
 
 /// The dock at the foot of the small page: the picked game, and opening it.
 #[allow(clippy::too_many_arguments)]
-fn docked(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, width: f32, top: f32, bottom: f32, desk: &Desk, seen: &Seen, hovered: Option<Page>, did: &mut Did) {
+fn docked(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, width: f32, top: f32, bottom: f32, low: bool, desk: &Desk, seen: &Seen, hovered: Option<Page>, did: &mut Did) {
     let shown = hovered.map(Choice::Page).or_else(|| seen.table.map(Choice::Table));
     let Some(shown) = shown.and_then(|c| games::shelf().into_iter().find(|t| t.choice == c)) else { return };
     let plate = fit.rect(-14.0, top, width + 28.0, bottom - top + 20.0);
@@ -89,6 +91,7 @@ fn docked(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, width: f32, top: f32
     };
     let mut job = kit::spaced_job(&about, fit.font(text, 18.0), kit::pal::text(), 0.0);
     job.wrap.max_width = fit.len(width - 124.0);
+    job.wrap.max_rows = 2;
     let galley = painter.layout_job(job);
     let mut y = (top + 52.0 + galley.size().y / fit.k).max(top + 94.0) + 6.0;
     painter.galley(fit.pos(124.0, top + 52.0), galley, kit::pal::text());
@@ -121,20 +124,20 @@ fn docked(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, width: f32, top: f32
         y += size.y + 10.0;
     }
     let offer = bet::offer(room, desk.igloo.get(), kind, &room.lobby.options);
-    let (notes, tall) = bet::notes(ui, fit, width - 12.0, &offer, false);
-    bet::paint_notes(ui, fit, 6.0, y, notes);
-    y += tall;
+    // On a low window the words wait under the pointer, unless they say why
+    // no table can be opened.
+    let tip = (low && offer.can_open && !offer.notes.is_empty()).then(|| offer.notes.join(" "));
+    if tip.is_none() {
+        let (notes, tall) = bet::notes(ui, fit, width - 12.0, &offer, false);
+        bet::paint_notes(ui, fit, 6.0, y, notes);
+        y += tall;
+    }
     let chips = !offer.chips.is_empty();
     let mut pressed = None;
     let zoom = 0.7;
     let chips_wide = bet::chips_width(&offer, zoom);
     let mut x = 6.0;
     if chips {
-        // For fun, the chip says it all.
-        if offer.stake > 0 {
-            bet::bet_line(ui, fit, 6.0, y + 16.0, width - 12.0, &offer);
-            y += 36.0;
-        }
         pressed = bet::chips(ui, fit, 6.0, y, zoom, &offer);
         x = chips_wide + 25.0;
         // No room beside the chips: the buttons go under them.
@@ -145,7 +148,7 @@ fn docked(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, width: f32, top: f32
     let span = width - x - 14.0;
     let open = fit.rect(x, y + 6.0, span * 0.56, 66.0);
     let buddies = fit.rect(x + 14.0 + span * 0.56, y + 6.0, span * 0.44, 66.0);
-    did.bet = bet::buttons(ui, fit, open, buddies, &bet::Look { open: 18.0, buddies: 16.0 }, &offer).or(pressed);
+    did.bet = bet::buttons(ui, fit, open, buddies, &bet::Look { open: 18.0, buddies: 16.0, tip }, &offer).or(pressed);
     let needs = y + 6.0 + 66.0 + 18.0 - top;
     if (needs - room.lobby.dock).abs() > 1.0 {
         room.lobby.dock = needs;

@@ -200,7 +200,7 @@ fn each_game_offers_what_it_may_be_played_for() {
         rig.pick(game);
         let has = |game, label| rig.under(game, label).is_some();
         // For fun is picked at first and writes no bet; a buy-in does.
-        assert_eq!((has(game, "for\nfun"), has(game, "shells, a coffee. winner takes the pot")), (fun && stakes, !fun && stakes), "{game}: {:?}", rig.said);
+        assert_eq!((has(game, "for\nfun"), has(game, "bet 25, friends can sit down")), (fun && stakes, !fun && stakes), "{game}: {:?}", rig.said);
         assert_eq!(has(game, "against buddies"), game != "Icicles", "{game}: {:?}", rig.said);
         assert!(["25", "50", "100"].iter().all(|b| has(game, b) == stakes), "{game}: {:?}", rig.said);
     }
@@ -235,7 +235,7 @@ fn a_seat_the_site_shows_stays_held() {
     let mut rig = Rig::new("held", 200, takes_buy_ins());
     rig.answer.lock().unwrap().rooms = vec![view(3, NightGame::Dice, &["bo"], None, Some(50))];
     rig.settle();
-    assert_eq!(rig.says("your seat would be 50 shells, an evening. 1 in."), 1, "{:?}", rig.said);
+    assert_eq!(rig.says("your seat: 50 shells"), 1, "{:?}", rig.said);
     let (answer, asked) = (rig.answer.clone(), rig.asked.clone());
     // The site takes the seat as soon as it is asked.
     rig.room.service = Some(Service::fake(Arc::new(move |question| {
@@ -250,7 +250,7 @@ fn a_seat_the_site_shows_stays_held() {
         Ok(answer.lock().unwrap().clone())
     })));
     rig.settle();
-    rig.press("sit down", 0);
+    rig.press("join", 0);
     let asked = rig.asked();
     assert!(matches!(&asked[..], [Ask::Sit { room: 3, pot: Some(Buy { stake: 50, .. }) }]), "{asked:?}");
     assert_eq!(rig.money(), (150, 200));
@@ -435,4 +435,13 @@ fn a_full_room_fits_every_window() {
         rig.room.lobby.chosen = Some(NightGame::Chess);
         fits(&format!("Game room, four tables and a night {name}"), &mut rig, &friends);
     }
+}
+
+/// No night called yet, and nights won before: the words beside the title.
+#[test]
+fn a_room_with_a_night_to_call_fits_every_window() {
+    let mut answer = takes_buy_ins();
+    answer.night = NightState { you: "me".to_owned(), now: now_ms() / 1000, won: 12, ..Default::default() };
+    let mut rig = Rig::new("call", 500, answer);
+    fits("Game room, a night to call", &mut rig, &friends(LONG));
 }

@@ -13,18 +13,13 @@ use banada_core::{
 };
 use banada_ui::{
     self as kit,
-    buddy as art,
-    buddy::Dressed,
     fit::{Button, Fit, Part},
     mono_bold, text,
 };
-use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Pos2, Sense, Stroke, StrokeKind};
+use eframe::egui::{self, Align, Color32, CursorIcon, Sense, Stroke, StrokeKind};
 
-use super::super::look_of;
-use crate::shell::{
-    buddy::{self, lineup},
-    games::Desk,
-};
+use super::{super::look_of, seats};
+use crate::shell::games::Desk;
 
 const DAY: u64 = 86_400;
 
@@ -120,8 +115,10 @@ pub fn show(ui: &mut egui::Ui, at: &Column, state: &NightState, picking: &mut Pi
     let about = "Pick an evening. Everyone's buddies pull up a chair, you vote on the game, and the winner's wears the Night Crown.";
     ui.interact(title, ui.scope_id().with("night-title"), Sense::hover()).on_hover_text(about);
     let mut press = None;
+    // The script's last letter leans out past its box.
+    let title_end = (title.right() - fit.origin.x) / fit.k + 14.0;
     let end = match &state.night {
-        None => call(ui, at, state, picking, &mut press),
+        None => call(ui, at, state, title_end, picking, &mut press),
         Some(night) => table(ui, at, state, night, hidden, desk, friends, &mut press),
     };
     (press, end)
@@ -134,7 +131,7 @@ fn button(ui: &mut egui::Ui, fit: Fit, rect: egui::Rect, name: &str, words: &str
     fit.button(ui, rect, &look).clicked()
 }
 
-fn call(ui: &mut egui::Ui, at: &Column, state: &NightState, picking: &mut Picking, press: &mut Option<Press>) -> f32 {
+fn call(ui: &mut egui::Ui, at: &Column, state: &NightState, title_end: f32, picking: &mut Picking, press: &mut Option<Press>) -> f32 {
     let (fit, y, width) = (at.fit, at.y, at.width);
     let painter = ui.painter().clone();
     // The first half hour far enough ahead.
@@ -146,11 +143,7 @@ fn call(ui: &mut egui::Ui, at: &Column, state: &NightState, picking: &mut Pickin
     if picking.slot > 47 {
         (picking.day, picking.slot) = (1, 40);
     }
-    if state.won > 0 {
-        fit.text(&painter, 4.0, y + 78.0, Align::Min, text, 17.0, kit::pal::muted(), &format!("Pick an evening. You've won {}.", state.won));
-    }
-
-    // Arrows to the other week, and on a wide page what happens next.
+    // Arrows to the other week, and left of them what happens next.
     let weeks = AHEAD_DAYS.div_ceil(7);
     for (i, (words, name, step)) in [("<", "Earlier days", -1i64), (">", "Later days", 1)].into_iter().enumerate() {
         let to = picking.week.checked_add_signed(step).filter(|w| *w < weeks);
@@ -159,9 +152,7 @@ fn call(ui: &mut egui::Ui, at: &Column, state: &NightState, picking: &mut Pickin
             picking.week = to.unwrap_or(picking.week);
         }
     }
-    if at.big {
-        fit.text(&painter, width - 112.0, y + 40.0, Align::Max, text, 18.0, kit::pal::muted(), "Pick an evening, then everyone votes");
-    }
+    beside_title(&painter, fit, title_end + 20.0, width - 112.0, y + 40.0, state.won);
 
     let gap = if at.big { 10.0 } else { 7.0 };
     let wide = (width - 6.0 * gap) / 7.0;
@@ -232,6 +223,19 @@ fn call(ui: &mut egui::Ui, at: &Column, state: &NightState, picking: &mut Pickin
     row + 66.0
 }
 
+/// One line right of the title, ending at `right`: the longest wording that
+/// fits there, else none.
+fn beside_title(painter: &egui::Painter, fit: Fit, left: f32, right: f32, y: f32, won: u32) {
+    let won = (won > 0).then(|| format!("You've won {won}."));
+    let lead = won.as_ref().map_or_else(String::new, |w| format!("{w} "));
+    let wordings = [format!("{lead}Pick an evening, then everyone votes"), format!("{lead}Pick an evening")].into_iter().chain(won);
+    let room = fit.len(right - left);
+    let wide = |words: &String| painter.layout_no_wrap(words.clone(), fit.font(text, 18.0), kit::pal::muted()).size().x;
+    if let Some(words) = wordings.into_iter().find(|w| wide(w) <= room) {
+        fit.text(painter, right, y, Align::Max, text, 18.0, kit::pal::muted(), &words);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn table(ui: &mut egui::Ui, at: &Column, state: &NightState, night: &NightView, hidden: &BTreeSet<NightGame>, desk: &Desk, friends: &[Friend], press: &mut Option<Press>) -> f32 {
     let (fit, width) = (at.fit, at.width);
@@ -248,15 +252,15 @@ fn table(ui: &mut egui::Ui, at: &Column, state: &NightState, night: &NightView, 
     };
     let mut y = at.y + 84.0;
     fit.words(&painter, 4.0, y, Align::Min, mono_bold, 19.0, 0.04, kit::pal::amber(), width, &line);
-    y += 24.0;
-    seats(ui, fit, y, width, state, night, desk, friends);
-    y += SEATS_TALL;
+    y += 18.0;
+    seats::show(ui, fit, y, width, state, night, desk, friends);
+    y += seats::TALL;
 
     // The vote, until it closes.
     if night.phase != Phase::Playing {
         let mine = me.map(|g| g.votes.clone()).unwrap_or_default();
         fit.text(&painter, 0.0, y + 12.0, Align::Min, text, 17.0, kit::pal::muted(), "What would you play? Tick all of them.");
-        y += 34.0;
+        y += 28.0;
         let mut x = 0.0;
         for game in votable().into_iter().filter(|g| !hidden.contains(g)) {
             let count = night.guests.iter().filter(|g| g.votes.contains(&game)).count();
@@ -265,9 +269,9 @@ fn table(ui: &mut egui::Ui, at: &Column, state: &NightState, night: &NightView, 
             let galley = painter.layout_no_wrap(label.clone(), fit.font(text, 17.0), kit::pal::text());
             let wide = galley.size().x / fit.k + 28.0;
             if x > 0.0 && x + wide > width {
-                (x, y) = (0.0, y + 48.0);
+                (x, y) = (0.0, y + 42.0);
             }
-            let rect = fit.rect(x, y, wide, 40.0);
+            let rect = fit.rect(x, y, wide, 36.0);
             let response = ui.interact(rect, ui.scope_id().with(("night-vote", label.as_str())), Sense::click());
             response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &label));
             let color = if on { kit::accent() } else { kit::look().line };
@@ -287,7 +291,7 @@ fn table(ui: &mut egui::Ui, at: &Column, state: &NightState, night: &NightView, 
             }
             x += wide + 8.0;
         }
-        y += 56.0;
+        y += 46.0;
     }
 
     match night.phase {
@@ -325,70 +329,6 @@ fn table(ui: &mut egui::Ui, at: &Column, state: &NightState, night: &NightView, 
         }
     }
     y + 66.0
-}
-
-/// The room the round table takes, and its middle.
-const SEATS_TALL: f32 = 270.0;
-const SEATS_MIDDLE: f32 = 122.0;
-/// The most a name at the table may take.
-const SEAT_NAME: f32 = 130.0;
-
-/// The round table: seated and IN buddies round it, MAYBEs behind, dimmed.
-#[allow(clippy::too_many_arguments)]
-fn seats(ui: &egui::Ui, fit: Fit, top: f32, width: f32, state: &NightState, night: &NightView, desk: &Desk, friends: &[Friend]) {
-    let painter = ui.painter();
-    let centre = fit.pos(width / 2.0, top + SEATS_MIDDLE);
-    let radius = vec2((width * 0.4).min(320.0), 66.0) * fit.k;
-    painter.add(egui::epaint::EllipseShape::stroke(centre, radius * 0.72, Stroke::new(fit.len(2.0).max(1.0), kit::accent())));
-    if let Some(game) = night.chosen() {
-        fit.text(painter, width / 2.0, top + SEATS_MIDDLE, Align::Center, kit::text_strong, 19.0, kit::pal::warm_white(), name_of(game));
-    }
-    let mut guests: Vec<_> = night.guests.iter().filter(|g| g.seated || matches!(g.rsvp, Some(Rsvp::In | Rsvp::Maybe))).collect();
-    // The unsure stand at the back.
-    guests.sort_by_key(|g| u8::from(!g.seated && g.rsvp == Some(Rsvp::Maybe)));
-    let n = guests.len().max(1) as f32;
-    let mut placed: Vec<(Pos2, &str, Option<Dressed>, bool)> = guests
-        .iter()
-        .enumerate()
-        .map(|(i, guest)| {
-            let you = guest.key == state.you;
-            let friend = friends.iter().find(|f| f.key == guest.key);
-            let (name, dressed) = match friend {
-                _ if you => ("You", Some(desk.dressed())),
-                Some(f) => (lineup::owner(f), Some(Dressed::from_card(&f.card))),
-                None => ("A friend", None),
-            };
-            let crowned = state.crown.contains(&guest.key);
-            let dressed = dressed.map(|d| Dressed { crown: d.crown || crowned, star: crowned, ..d });
-            // Spread round the table, starting at the front.
-            let angle = std::f32::consts::TAU * (i as f32 + 0.5) / n;
-            let at = centre + vec2(angle.sin() * radius.x, angle.cos() * radius.y);
-            let waiting = !guest.seated && (night.phase != Phase::Planned || guest.rsvp == Some(Rsvp::Maybe));
-            (at, name, dressed, waiting)
-        })
-        .collect();
-    placed.sort_by(|a, b| a.0.y.total_cmp(&b.0.y));
-    for (spot, _, dressed, dim) in &placed {
-        let alpha = if *dim { 0.4 } else { 1.0 };
-        if let Some(d) = dressed {
-            let size = fit.len(86.0) * (0.65 + 0.35 * d.relative_size().min(1.0));
-            let foot = buddy::standing(d, *spot + vec2(0.0, fit.len(28.0)), size);
-            art::paint_buddy(painter, d, foot, size, kit::sprite::Pose { alpha, ..Default::default() });
-        }
-    }
-    // Every name over every buddy.
-    for (spot, name, _, dim) in placed {
-        let alpha = if dim { 0.4 } else { 1.0 };
-        let color = if name == "You" { kit::accent() } else { kit::pal::warm_white() };
-        let galley = kit::fit::line(painter, fit.len(SEAT_NAME), kit::fit::LEAST_TEXT, fit.font(kit::text_strong, 16.0), 0.0, color.gamma_multiply(alpha), name);
-        // A seat at the side keeps its name inside the column.
-        let (left, half) = (fit.pos(0.0, 0.0).x, galley.size().x / 2.0);
-        let middle = spot.x.max(left + half).min(left + fit.len(width) - half);
-        painter.galley(pos2(middle - half, spot.y + fit.len(36.0)), galley, color);
-    }
-    if night.guests.is_empty() {
-        fit.text(painter, width / 2.0, top + SEATS_MIDDLE, Align::Center, text, 17.0, kit::pal::muted(), "Nobody yet");
-    }
 }
 
 #[cfg(test)]
