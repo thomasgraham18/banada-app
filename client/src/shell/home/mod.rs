@@ -141,6 +141,47 @@ fn greeting(hour: u16) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::{
+        services::{notify::Notifications, settings::SettingsStore, stall::Shelf, tasks::Tasks},
+        shell::sizes,
+    };
+
+    fn fits(count: usize, haul: Option<banada_core::shells::Shells>) {
+        let mut tasks = Tasks::new(std::sync::Arc::new(|| {}));
+        let mut notes = Notifications::default();
+        let (mut settings, _) = SettingsStore::open(None);
+        settings.update(|s| {
+            s.install_id = "0123456789abcdef0123456789abcdef".into();
+            s.buddy.name = "Biscuit".into();
+        });
+        let ctx = egui::Context::default();
+        let features = crate::features::all(&mut Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx });
+        let (content, igloo, stall) = (ContentChecks::default(), IglooSave::default(), Shelf::default());
+        let (mut buddy, mut account, mut friends) = (BuddyUi::default(), Account::default(), Friends::default());
+        friends.make_up(count);
+        sizes::fits(&format!("Home with {count} friends"), |ui| {
+            let ctx = ui.ctx().clone();
+            let mut cx = Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx };
+            show(ui, &features, &mut cx, &content, &mut buddy, &igloo, &stall, &friends, None, false, &mut account, None, false, None, haul, None);
+        });
+    }
+
+    #[test]
+    fn the_village_fits_with_nobody() {
+        fits(0, None);
+    }
+
+    #[test]
+    fn the_village_fits_with_friends_and_news() {
+        fits(5, Some(2_100_000u32.into()));
+    }
+
+    #[test]
+    fn the_village_fits_with_many_friends() {
+        fits(16, None);
+    }
+
     #[test]
     fn the_greeting_follows_the_clock() {
         assert_eq!(super::greeting(4), "Good evening");

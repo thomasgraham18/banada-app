@@ -18,9 +18,9 @@ pub(super) fn show(ui: &mut egui::Ui, home: &mut Home) -> Option<Nav> {
     let mut nav = None;
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
         let panel = ui.available_size();
-        // A scroll bar over the picture, not a lane of its own beside it.
-        ui.spacing_mut().scroll = egui::style::ScrollStyle::floating();
-        egui::ScrollArea::vertical().id_salt("home").auto_shrink([false, false]).show(ui, |ui| {
+        // No bar over the picture: the arrow at the foot of the village says
+        // there is more, and goes there.
+        egui::ScrollArea::vertical().scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).id_salt("home").auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             // The first screen is the village and its strip, exactly. What is
             // placed on it doesn't move what comes below.
@@ -110,7 +110,7 @@ fn first_screen(ui: &mut egui::Ui, home: &mut Home, first: Rect) -> Top {
         }
     }
     // There is more below, until the page has been scrolled to it.
-    if first.top() >= ui.clip_rect().top() - 1.0 && more_below(ui, pos2(first.center().x, layout.scene.bottom() - 16.0)) {
+    if first.top() >= ui.clip_rect().top() - 1.0 && more_below(ui, layout.clear_at_foot(40.0, 16.0)) {
         asked = Some(Do::Below(Section::More));
     }
 

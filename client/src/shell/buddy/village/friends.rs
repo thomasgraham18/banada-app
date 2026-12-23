@@ -15,7 +15,7 @@ use super::super::{aura_time, lineup, standing, village_row};
 use crate::shell::games::{levels, room::shelf};
 
 /// The level's emblem on a plate, and between marks.
-const EMBLEM: f32 = 16.0;
+const EMBLEM: f32 = 19.0;
 const GAP: f32 = 5.0;
 /// The gavel's and the little crown's room.
 const MARK: f32 = 18.0;
@@ -208,15 +208,39 @@ fn name(place: &lineup::Place) -> String {
     format!("{}, {}", place.card.name, place.owner)
 }
 
+/// Neighbours stand close: where two would answer the same click, each gets
+/// its half.
+fn set_apart(hits: &mut [Rect]) {
+    for i in 1..hits.len() {
+        let (before, rest) = hits.split_at_mut(i);
+        let b = &mut rest[0];
+        for a in before {
+            let both = a.intersect(*b);
+            if !both.is_positive() {
+                continue;
+            }
+            let middle = both.center();
+            if both.width() <= both.height() {
+                let (west, east) = if a.center().x <= b.center().x { (&mut *a, &mut *b) } else { (&mut *b, &mut *a) };
+                (west.max.x, east.min.x) = (middle.x, middle.x);
+            } else {
+                let (north, south) = if a.center().y <= b.center().y { (&mut *a, &mut *b) } else { (&mut *b, &mut *a) };
+                (north.max.y, south.min.y) = (middle.y, middle.y);
+            }
+        }
+    }
+}
+
 /// Marks, the clicks and what pointing tells. Returns the key of whoever was
 /// clicked.
 pub(super) fn after(ui: &mut egui::Ui, people: Vec<Person>, places: &[lineup::Place], placed: &[Placed]) -> Option<String> {
     let mut clicked = None;
-    for person in people {
+    let mut hits: Vec<Rect> = people.iter().map(|p| placed.get(p.plate).map_or(Rect::NOTHING, |on| p.body.map_or(on.rect, |body| body.union(on.rect)))).collect();
+    set_apart(&mut hits);
+    for (person, hit) in people.into_iter().zip(hits) {
         let place = &places[person.who];
-        let Some(&Placed { rect, name: words }) = placed.get(person.plate) else { continue };
+        let Some(&Placed { name: words, .. }) = placed.get(person.plate) else { continue };
         let bar = person.marks.paint(ui.painter(), place, words);
-        let hit = person.body.map_or(rect, |body| body.union(rect));
         let response = ui.interact(hit, ui.scope_id().with(("friend", person.who)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name(place)));
         if response.clicked() {

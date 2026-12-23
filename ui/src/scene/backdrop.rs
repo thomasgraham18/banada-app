@@ -2,7 +2,7 @@
 //! kept until the size or the village changes, and shown stretched while the
 //! next one is being made, so the window never waits for it.
 
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 use eframe::egui::{pos2, vec2, Color32, ColorImage, Context, Painter, Rect, TextureHandle, TextureOptions};
 
@@ -16,7 +16,7 @@ use crate::{
     tokens::{theme, Theme},
 };
 
-/// The longest side of a picture, in pixels.
+/// The longest side of a picture, in pixels, where the graphics card takes it.
 const MOST: f32 = 3440.0;
 /// The aurora is soft: this many pixels to a unit of the picture.
 const AURORA_PIXELS: f32 = 0.2;
@@ -52,9 +52,10 @@ pub struct Backdrop {
     failed: Option<Key>,
 }
 
-fn key(layout: &Layout, built: Built, ppp: f32) -> Key {
-    let size = layout.scene.size() * ppp;
-    let fit = (MOST / size.max_elem()).min(1.0);
+fn key(layout: &Layout, built: Built, ctx: &Context) -> Key {
+    let size = layout.scene.size() * ctx.pixels_per_point();
+    let most = MOST.min(ctx.input(|i| i.max_texture_side) as f32);
+    let fit = (most / size.max_elem()).min(1.0);
     Key {
         area: [layout.area.width().round() as i32, layout.area.height().round() as i32],
         pixels: [(size.x * fit).round().max(1.0) as u32, (size.y * fit).round().max(1.0) as u32],
@@ -90,7 +91,7 @@ impl Backdrop {
     /// strength.
     pub fn paint(&mut self, painter: &Painter, layout: &Layout, built: Built, aurora: f32) {
         let ctx = painter.ctx();
-        let asked = key(layout, built, ctx.pixels_per_point());
+        let asked = key(layout, built, ctx);
         self.asked = Some(asked);
         self.take(ctx);
         if self.making.is_none() && self.failed != Some(asked) && self.shown.as_ref().is_none_or(|s| s.key != asked) {
@@ -110,7 +111,11 @@ impl Backdrop {
     /// Take the picture the thread has finished, if it has.
     fn take(&mut self, ctx: &Context) {
         let Some((key, done)) = &self.making else { return };
-        let Ok(images) = done.try_recv() else { return };
+        let images = match done.try_recv() {
+            Ok(images) => images,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => None,
+        };
         let key = *key;
         self.making = None;
         let Some(images) = images else {

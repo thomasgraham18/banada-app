@@ -204,6 +204,22 @@ impl Layout {
         layout
     }
 
+    /// A place for something `wide` points wide at the picture's foot, `up`
+    /// points above it, with no friend there: the middle, else on the way in,
+    /// else before the player's pond.
+    pub fn clear_at_foot(&self, wide: f32, up: f32) -> Pos2 {
+        let clear = |x: &f32| {
+            self.plots.iter().filter(|p| p.front).flat_map(|p| [p.igloo, p.buddy]).all(|at| {
+                let from = self.to_screen(at.group, at.x, at.y).x - x;
+                from.abs() > (at.width * self.per_unit(at.y) + wide) * 0.6
+            })
+        };
+        let middle = self.scene.center().x;
+        let way_in = self.scene.left() + self.way_in[0] * self.scale;
+        let x = [middle, way_in].into_iter().find(clear).unwrap_or(self.scene.left() + self.scene.width() * 0.25);
+        pos2(x, self.scene.bottom() - up)
+    }
+
     /// Too small for more than names on the plates.
     pub fn small(&self) -> bool {
         self.scale < 0.45
