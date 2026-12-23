@@ -302,7 +302,8 @@ fn full(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, big: bool, desk: &
         y = night_part(room, ui, at, y, width, big, desk, friends, seen, did);
         let columns = width >= 620.0;
         let least = if columns { cards::LEAST_COLUMN } else { 2.0 * cards::LEAST_ROW + 20.0 };
-        let tall = (bottom - TOP - y).max(least);
+        // Two units short of the end, or rounding cuts the last card's edge.
+        let tall = (bottom - TOP - y - 2.0).max(least);
         card_row(room, ui, at, cards::Place { y, width, height: tall, columns }, seen);
         ui.allocate_rect(at.rect(0.0, 0.0, width, y + tall), Sense::hover());
     });

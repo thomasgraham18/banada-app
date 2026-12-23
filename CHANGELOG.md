@@ -39,8 +39,6 @@ Semantic Versioning.
   Mr. Walrus's table with you at it, with your bet as chips under it. Open tables, Game night, the boards and
   Thaw & Order are beside it. Igloo 21, Hold'em, Polar Pulse and Snow Run open with one click. On a small
   window a game's options open with an Options button.
-- In the game room your buddy now sits at the table without its aura, the table grows in a tall window, the
-  smallest window shows two rows of games, and with a game night planned the boards are in sight sooner.
 
 ### Fixed
 - Mr. Walrus's game room: the column with Game night, the tables and the picked game no longer runs off the right edge of the window.

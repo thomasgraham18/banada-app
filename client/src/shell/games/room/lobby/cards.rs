@@ -65,10 +65,12 @@ pub fn show(ui: &mut egui::Ui, fit: Fit, place: &Place, boards: &Boards, thaw: &
         // A row's art: taller cards draw it larger, while the words keep room.
         let row = ((h - 20.0) / 205.0).min((w - 284.0) / 260.0).min(1.5);
         let (art, ground) = if upright {
-            // 370 wide, its ground line `room` under its top.
-            let k = (w / 370.0).min(h / 440.0);
-            let room = (h / k - 150.0).min(350.0);
-            let art = Fit::new(fit.pos(x + (w - 370.0 * k) / 2.0, y + h - (room + 150.0) * k), fit.k * k);
+            // 370 wide, its ground line `room` under its top. The words keep
+            // their place under the line, however small a low card's art is.
+            let words = (150.0 * w / 370.0).max(140.0);
+            let k = (w / 370.0).min((h - words) / 290.0);
+            let room = ((h - words) / k).min(350.0);
+            let art = Fit::new(fit.pos(x + (w - 370.0 * k) / 2.0, y + h - words - room * k), fit.k * k);
             (art, room)
         } else {
             // The art is 205 tall and its line 260 wide.
