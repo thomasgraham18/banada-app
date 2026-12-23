@@ -61,6 +61,19 @@ impl Rig {
         }
         said
     }
+
+    /// Frames until `done`: a busy PC can take longer than [`Rig::settle`] to
+    /// save and to hear from the site.
+    fn until(&mut self, done: impl Fn(&Rig) -> bool) -> String {
+        let mut said = self.settle();
+        for _ in 0..40 {
+            if done(self) {
+                break;
+            }
+            said = self.settle();
+        }
+        said
+    }
 }
 
 fn read(shape: &egui::Shape, words: &mut String) {
@@ -103,7 +116,7 @@ fn every_state_says_what_it_should() {
 #[test]
 fn a_seat_is_saved_before_it_is_asked_for_and_leaving_the_lobby_gives_it_back() {
     let mut rig = Rig::new("empty", "sit");
-    rig.settle();
+    rig.until(|r| r.table.service.answer().is_some());
     rig.igloo.update(|s| s.shells = 200u32.into());
     let game = rig.table.service.answer().map_or(0, |a| a.game);
     {
@@ -111,11 +124,11 @@ fn a_seat_is_saved_before_it_is_asked_for_and_leaving_the_lobby_gives_it_back() 
         rig.table.sit(&mut desk, game, Kind::Shells(50));
     }
     assert!(!rig.table.free() && rig.table.service.answer().and_then(mine_of).is_none(), "not sent before it is saved");
-    let said = rig.settle();
+    let said = rig.until(|r| r.table.service.answer().and_then(mine_of).is_some());
     assert!(rig.table.service.answer().and_then(mine_of).is_some(), "{said}");
     assert_eq!((rig.igloo.get().shells, rig.igloo.get().total(), rig.igloo.get().poker.hold.map(|h| h.chips)), (150u32.into(), 200u32.into(), Some(50)));
     rig.table.service.send(Ask::Leave);
-    rig.settle();
+    rig.until(|r| r.igloo.get().poker.hold.is_none());
     assert_eq!((rig.igloo.get().shells, rig.igloo.get().poker.hold), (200u32.into(), None));
 }
 
