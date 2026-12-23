@@ -639,8 +639,8 @@ def states(mcp, look):
     settle()
     press(reach(mcp, "Pixel, Sam"))
     look("friend-card")
-    press(reach(mcp, "PC, "))
-    look("friend-card-pc")
+    press(reach(mcp, "Flip"))
+    look("friend-card-back")
     escape()
     # One who shares little, and the player's own.
     for name, who in [("friend-card-bare", "Comet, Kim"), ("own-card", ", You")]:

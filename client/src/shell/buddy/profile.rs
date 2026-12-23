@@ -1,415 +1,1057 @@
-//! A friend's card, opened from the lineup on Home: who they are, their buddy
-//! large on the left, and on the right their level, what they are doing, a few
-//! numbers, trophies, achievements, best games and their PC, folded. A part
-//! with nothing in it is left out whole. The player's own card is the same
-//! one, as friends get it.
+//! The player card: one card for your own buddy and for a friend's, from
+//! anywhere. A buddy in its own neon frame, its level and a few numbers, and
+//! at the foot either Level up (yours) or the buttons that send your buddy
+//! over (theirs). FLIP turns it over to the rest. A part with nothing in it is
+//! left out, so an older Banada leaves no holes.
+//!
+//! `show` draws it into any place on a sheet (`Fit`), standing, lying down or
+//! as a small strip; what is pressed comes back to the caller. `card` is the
+//! same as the modal a friend opens from the lineup on Home.
 
 use banada_core::{
     buddy::{Feat, NightBest, Standing},
     pc_card::PcCard,
+    ranks::{self, Branch},
     shells::Shells,
     visit::Treat,
 };
-use banada_ui::{self as kit, buddy as art, buddy3d, space, sprite::{Play, Pose}, text_strong};
-use eframe::egui::{self, pos2, vec2, Align, Align2, Layout, Rect, RichText, Sense, Stroke};
+use banada_ui::{
+    self as kit,
+    buddy::{self as art, Dressed},
+    buddy3d,
+    fit::{self, Button, Fit, Part},
+    mono_bold,
+    sprite::{Play, Pose},
+    sticker::Sticker,
+    text, text_medium, text_strong,
+};
+use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Painter, Pos2, Rect, RichText, Sense, Shape as Draw, Stroke, StrokeKind, Vec2};
 
 use super::{
-    lineup::{cocoa_line, note, Outing, Place, You},
+    lineup::{cocoa_line, Outing, Place, You},
     village_row,
 };
 use crate::{
-    games::{pulse::level::nights, visits},
-    services::friends::Sent,
+    games::{self, pulse::level::nights, save::IglooSave, visits},
+    services::{friends::Sent, settings::Settings},
     shell::{
         games::{levels, room::shelf},
         snow_run::metres,
     },
 };
 
-/// The card, at its widest.
-const WIDTH: f32 = 880.0;
-/// From this width the buddy has a column of its own.
-const TWO_COLUMNS: f32 = 860.0;
-/// The buddy's column.
-const LEFT: f32 = 372.0;
-/// The card's rounded corners.
-const ROUND: u8 = 18;
-/// The card of a friend there is little to say about: one column.
-const NARROW: f32 = 460.0;
-/// The tallest the card's body gets.
-const HEIGHT: f32 = 560.0;
-/// The same without a level: there is less beside the buddy then.
-const LOWER: f32 = 450.0;
-/// Under the buddy's name: its two lines.
-const WORDS: f32 = 56.0;
-/// The room over the ground that an aura asks for, in the buddy's heights.
-const AURA: f32 = 1.4;
-/// A buddy's own height, the youngest and an elder.
-const YOUNG: f32 = 215.0;
-const OLD: f32 = 260.0;
-/// How far in the edges of its column fade.
-const FADE: f32 = 36.0;
-/// The level's emblem.
-const EMBLEM: f32 = 160.0;
-/// An achievement, and how many are shown before "+5".
-const FEAT: f32 = 36.0;
-const FEATS: usize = 12;
+/// The standing card as drawn: its width and height in units.
+pub(in crate::shell) const CARD: Vec2 = Vec2::new(680.0, 1300.0);
+/// The small strip as drawn.
+#[allow(dead_code)] // the buddy page is next to use it
+pub(in crate::shell) const STRIP: Vec2 = Vec2::new(640.0, 190.0);
+/// The corners of the card.
+const ROUND: f32 = 36.0;
+/// The frame is this thick; what is inside is placed from within it.
+const FRAME: f32 = 3.0;
+/// How long the card takes to turn over, in seconds.
+const TURN: f64 = 0.35;
 /// What a click on the buddy plays, one after the other.
 const MOVES: [Play; 3] = [Play::Happy, Play::Special, Play::Wave];
+/// The bottom block's heights, in units.
+const FOOT: f32 = 175.5;
+const NUMBERS: f32 = 91.0;
+const LEVEL: f32 = 68.0;
+/// A send button's line of why, under the buttons.
+const NOTE: f32 = 26.0;
+
+/// Everything a card says about one buddy.
+pub(in crate::shell) struct CardData {
+    /// Whose: what it remembers while open goes by this. Empty: yours.
+    pub key: String,
+    pub name: String,
+    pub dressed: Dressed,
+    /// "Sam's grown fox. Nosy by nature."
+    pub line: String,
+    /// Online or not, and what they do. Friends only.
+    pub online: Option<(bool, String)>,
+    /// Their level; `None` from an older Banada.
+    pub standing: Option<Standing>,
+    /// The big numbers, each with its label.
+    pub numbers: Vec<(String, &'static str)>,
+    /// Their trophies, newest first, and Hold'em's Lucky Tusk.
+    pub holds: Vec<String>,
+    pub tusk: bool,
+    /// What is out at their spot.
+    pub spot: Vec<banada_core::village::Decor>,
+    // The back.
+    /// Song, news, cocoa, court: a line each and its colour.
+    pub lately: Vec<(String, Color32)>,
+    /// What they lead the group in.
+    pub tags: Vec<&'static str>,
+    pub games: Vec<(&'static str, String)>,
+    pub village: Option<String>,
+    pub feats: Vec<Feat>,
+    pub pc: Option<PcCard>,
+    /// Yours only: what friends see of you.
+    pub friends_see: Vec<&'static str>,
+    /// Yours only: every digit of your shells.
+    pub shells: Option<Shells>,
+}
+
+/// What stands at the foot of the card.
+#[allow(dead_code)] // the buddy page is next to use it
+pub(in crate::shell) enum Foot {
+    None,
+    /// Yours: Level up and buying many.
+    Own(OwnFoot),
+    /// A friend's: send your buddy over.
+    Friend(SendFoot),
+}
+
+pub(in crate::shell) struct OwnFoot {
+    /// The level the button buys, and its price; `None`: at the top.
+    pub level: u32,
+    pub price: Option<Shells>,
+    pub affordable: bool,
+    /// How many the purse buys at once, and what they cost together.
+    pub most: u32,
+    pub most_price: Shells,
+    pub prestige_ready: bool,
+    /// "First Lieutenant at 25".
+    pub next_rank: Option<String>,
+}
+
+#[allow(dead_code)] // the buddy page is next to use it
+impl OwnFoot {
+    pub fn of(save: &IglooSave, species: banada_core::buddy::Species) -> OwnFoot {
+        use games::levels as rules;
+        let standing = rules::standing(save);
+        let price = rules::next_price(save);
+        let most = rules::most(save);
+        let next_rank = Branch::of(species).next(ranks::level_of(&standing)).filter(|_| !save.rank.is_master()).map(|(name, at)| format!("{name} at {at}"));
+        OwnFoot {
+            level: if save.rank.is_master() { save.rank.master + 1 } else { save.rank.level() + 1 },
+            price,
+            affordable: price.is_some_and(|p| save.shells >= p),
+            most,
+            most_price: rules::price_for(save, most).unwrap_or_default(),
+            prestige_ready: rules::can_prestige(save),
+            next_rank,
+        }
+    }
+}
+
+pub(in crate::shell) struct SendFoot {
+    /// The send button: its accessible name, whether it can be pressed, and
+    /// the line under it.
+    pub send: (String, bool, Option<&'static str>),
+    /// Your buddy's name.
+    pub mine: String,
+    /// The sardine and salmon buttons; `None`: a treat can't go now.
+    pub treats: Option<[(Treat, String, bool); 2]>,
+    pub treats_left: usize,
+}
+
+impl SendFoot {
+    pub fn of(outing: &Outing, key: &str, takes: bool) -> SendFoot {
+        let send = button(outing.name, outing.hidden, (outing.how)(key));
+        let treats = treat_buttons(outing, takes, send.1);
+        SendFoot { send, mine: outing.name.to_owned(), treats, treats_left: outing.treats_left }
+    }
+}
+
+/// What was pressed on a card.
+#[derive(Clone, Copy, PartialEq, Debug)]
+#[allow(dead_code)] // the buddy page is next to use it
+pub(in crate::shell) enum Pressed {
+    LevelUp,
+    BuyMost,
+    /// The level itself, or "Prestige ready": the Levels page.
+    Levels,
+    /// Send your buddy over, with a treat or without.
+    Send(Option<Treat>),
+    Rename,
+    /// The small strip.
+    Open,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+#[allow(dead_code)] // the buddy page is next to use it
+pub(in crate::shell) enum Shape {
+    /// The whole card, any size (`CARD` as drawn). It turns over.
+    Standing,
+    /// Low and wide (at least 760 units), for a small window. It turns over.
+    LyingDown,
+    /// The strip beside a name (`STRIP`).
+    Strip,
+}
+
+/// Paints the buddy on the card instead of `show`: standing on the point, a
+/// grown one `size` points square (as `kit::buddy::paint_stage`).
+pub(in crate::shell) type Buddy<'a> = &'a mut dyn FnMut(&mut egui::Ui, &Painter, Pos2, f32);
+
+/// How a card is drawn, past what it says.
+#[derive(Default)]
+#[allow(dead_code)] // the buddy page is next to use it
+pub(in crate::shell) struct How<'a> {
+    /// Neon stubs at the card's sides at this height (units from its top),
+    /// where a page's line runs into it.
+    pub line: Option<f32>,
+    /// Windows wants things to move.
+    pub moves: bool,
+    pub buddy: Option<Buddy<'a>>,
+}
+
+#[allow(dead_code)] // the buddy page is next to use it
+pub(in crate::shell) struct Drawn {
+    pub pressed: Option<Pressed>,
+    /// The lower half of the card, in points: where the name wheel goes.
+    pub lower: Rect,
+}
 
 /// What the card remembers while it is open.
 #[derive(Clone)]
-struct Open {
+struct State {
     /// Whose card.
     key: String,
     /// What the buddy does, and since when.
     play: Play,
     since: f64,
     clicks: usize,
-    /// The PC is unfolded.
-    pc: bool,
+    flipped: bool,
+    turned: f64,
 }
 
 fn state_id() -> egui::Id {
-    egui::Id::unique("friend-card-state")
+    egui::Id::unique("player-card-state")
 }
 
-/// The card closed: the next one starts afresh.
+/// The card closed: the next one starts afresh, front up.
 pub(super) fn forget(ctx: &egui::Context) {
-    ctx.data_mut(|d| d.remove::<Open>(state_id()));
+    ctx.data_mut(|d| d.remove::<State>(state_id()));
 }
 
-/// The card over the page. `you`: it is the player's own. `tags`: what they
-/// lead the group in. Returns whether it stays open, and what was pressed to
-/// send.
-pub(super) fn card(ctx: &egui::Context, place: &Place, you: Option<&You>, tags: &[&str], moves: bool, outing: &Outing) -> (bool, Option<Option<Treat>>) {
-    let kept = ctx.data(|d| d.get_temp::<Open>(state_id())).filter(|o| o.key == place.key);
-    let fresh = kept.is_none();
-    let mut open = kept.unwrap_or_else(|| Open { key: place.key.to_owned(), play: Play::Wave, since: ctx.input(|i| i.time), clicks: 0, pc: false });
-    let visit = (!place.key.is_empty()).then(|| button(outing.name, outing.hidden, (outing.how)(place.key)));
-    let treats = visit.as_ref().and_then(|v| treat_buttons(outing, place.treats, v.1));
-
-    let screen = ctx.content_rect();
-    let widest = if says_little(place, you) { NARROW } else { WIDTH };
-    let width = widest.min(screen.width() - 64.0) - 2.0 * space::L;
-    let glow = art::glow_color(place.card.buddy.glow);
-    let frame = egui::Frame::new().fill(kit::look().ground).corner_radius(ROUND).inner_margin(space::L as i8);
-    // The footer's height as last drawn: the body gets the rest.
-    let below = egui::Id::unique("friend-card-footer");
-    let footer_was: f32 = ctx.data(|d| d.get_temp(below)).unwrap_or(64.0);
-    let height = (screen.height() - 64.0 - 2.0 * space::L - footer_was).clamp(200.0, if place.standing.is_some() { HEIGHT } else { LOWER });
-
-    let modal = egui::Modal::new(egui::Id::unique("friend-card-window")).frame(frame).show(ctx, |ui| {
-        ui.set_width(width);
-        ui.spacing_mut().item_spacing = vec2(space::S, space::S);
-        let scroll = |salt: &str, max: f32| {
-            let area = egui::ScrollArea::vertical().id_salt(salt.to_owned()).max_height(max).auto_shrink([false, false]);
-            if fresh { area.vertical_scroll_offset(0.0) } else { area }
-        };
-        if width + 2.0 * space::L >= TWO_COLUMNS {
-            ui.allocate_ui_with_layout(vec2(width, height), Layout::left_to_right(Align::Min), |ui| {
-                let (left, _) = ui.allocate_exact_size(vec2(LEFT, height), Sense::hover());
-                buddy_column(ui, left, place, &mut open, moves);
-                ui.add_space(space::M);
-                let rest = ui.available_width();
-                ui.allocate_ui_with_layout(vec2(rest, height), Layout::top_down(Align::Min), |ui| {
-                    ui.set_width(rest);
-                    ui.set_height(height);
-                    // The name stays put; the rest scrolls under it.
-                    let top = ui.cursor().top();
-                    who(ui, place, you);
-                    let used = ui.cursor().top() - top;
-                    scroll("friend-card-right", height - used).show(ui, |ui| {
-                        ui.set_width(rest - space::M);
-                        parts(ui, place, you, tags, &mut open);
-                    });
-                });
-            });
-        } else {
-            scroll("friend-card-whole", height).show(ui, |ui| {
-                let wide = width - space::M;
-                ui.set_width(wide);
-                who(ui, place, you);
-                let (top, _) = ui.allocate_exact_size(vec2(wide, 340.0), Sense::hover());
-                buddy_column(ui, Rect::from_center_size(top.center(), vec2(LEFT.min(wide), top.height())), place, &mut open, moves);
-                parts(ui, place, you, tags, &mut open);
-            });
+impl CardData {
+    /// A place in the lineup. `you`: it is the player's own. `tags`: what
+    /// they lead the group in.
+    fn of(place: &Place, you: Option<&You>, tags: &[&'static str]) -> CardData {
+        let dressed = place.dressed();
+        let own = you.is_some();
+        let by = if own { "You" } else { place.owner };
+        let mut lately = Vec::new();
+        if let Some(song) = place.song {
+            lately.push((song.line(by), kit::pal::mint()));
         }
-        let top = ui.cursor().top();
-        let pressed = footer(ui, outing, visit.as_ref(), treats.as_ref());
-        (pressed, ui.min_rect().bottom() - top)
+        if let Some(news) = place.news {
+            lately.push((news.line(by), kit::accent()));
+        }
+        if let Some(cocoa) = cocoa_line(&place.cocoa) {
+            lately.push((cocoa, kit::pal::amber()));
+        }
+        if place.court {
+            lately.push(("In court today. See Thaw & Order.".to_owned(), kit::pal::amber()));
+        }
+        let c = place.card;
+        let online = (!own).then(|| {
+            let words = match (place.here, place.doing()) {
+                (false, _) => "Not online right now".to_owned(),
+                (true, Some(doing)) => format!("Online, {}", uncapital(doing)),
+                (true, None) => "Online now".to_owned(),
+            };
+            (place.here, words)
+        });
+        let feats = earned(&c.feats);
+        let mut numbers = vec![(c.days.max(1).to_string(), "days together")];
+        match you {
+            // Yours is what you did; theirs is what they have.
+            Some(you) => {
+                numbers.extend(played_words(you.played).map(|p| (p, "played")));
+                numbers.extend((c.best > 0).then(|| (metres(c.best), "best slide")));
+                numbers.extend((you.fish > 0).then(|| (kit::format::thousands(you.fish), "fish caught")));
+            }
+            None => {
+                numbers.extend(place.standing.as_ref().filter(|s| s.purse > Shells::ZERO).map(|s| (s.purse.short(), "shells")));
+                numbers.extend((c.best > 0).then(|| (metres(c.best), "best slide")));
+                numbers.extend((!feats.is_empty()).then(|| (format!("{} of {}", feats.len(), Feat::ALL.len()), "achievements")));
+            }
+        }
+        CardData {
+            key: place.key.to_owned(),
+            name: c.name.clone(),
+            line: who_line(if own { "Your".to_owned() } else { format!("{}'s", place.owner) }, &dressed),
+            dressed,
+            online,
+            standing: place.standing,
+            numbers,
+            holds: place.holds.to_vec(),
+            tusk: place.tusk,
+            spot: place.spot.clone(),
+            lately,
+            tags: tags.to_vec(),
+            games: best_games(c.best, &c.pulse),
+            village: place.standing.as_ref().and_then(village_words),
+            feats,
+            pc: place.pc.cloned(),
+            friends_see: you.map(hidden).unwrap_or_default(),
+            shells: you.map(|y| y.standing().purse),
+        }
+    }
+
+    /// Your own card, from your settings and igloo. What the page knows
+    /// besides (`holds`, `tusk`, `tags`, `lately`, `pc`, `spot`,
+    /// `friends_see`) starts empty, to be filled in.
+    #[allow(dead_code)] // the buddy page is next to use it
+    pub fn own(settings: &Settings, igloo: &IglooSave) -> CardData {
+        let save = &settings.buddy;
+        let dressed = super::of(settings);
+        let standing = games::levels::standing(igloo);
+        let mut numbers = vec![(save.days.max(1).to_string(), "days together")];
+        numbers.extend(played_words(save.played).map(|p| (p, "played")));
+        numbers.extend((save.best > 0).then(|| (metres(save.best), "best slide")));
+        numbers.extend((save.fish > 0).then(|| (kit::format::thousands(save.fish), "fish caught")));
+        CardData {
+            key: String::new(),
+            name: save.name.clone(),
+            line: who_line("Your".to_owned(), &dressed),
+            dressed,
+            online: None,
+            standing: Some(standing),
+            numbers,
+            holds: Vec::new(),
+            tusk: false,
+            spot: Vec::new(),
+            lately: Vec::new(),
+            tags: Vec::new(),
+            games: best_games(save.best, &igloo.pulse_bests()),
+            village: village_words(&standing),
+            feats: save.feats.clone(),
+            pc: None,
+            friends_see: Vec::new(),
+            shells: Some(igloo.shown()),
+        }
+    }
+}
+
+fn uncapital(words: &str) -> String {
+    let mut chars = words.chars();
+    chars.next().map(|c| c.to_lowercase().chain(chars).collect()).unwrap_or_default()
+}
+
+/// "Sam's grown fox. Nosy by nature."
+fn who_line(whose: String, d: &Dressed) -> String {
+    format!("{whose} {}. {} by nature.", d.age_name().to_lowercase(), d.buddy.temper.label())
+}
+
+/// "260 h" from the minutes played; `None`: not yet.
+fn played_words(minutes: u32) -> Option<String> {
+    match minutes {
+        0 => None,
+        1..60 => Some(format!("{minutes} min")),
+        _ => Some(format!("{} h", kit::format::thousands(minutes / 60))),
+    }
+}
+
+/// The modal over the page, scaled down to fit a low window. `you`: it is the
+/// player's own. `tags`: what they lead the group in. Returns whether it stays
+/// open, and what was pressed to send.
+pub(super) fn card(ctx: &egui::Context, place: &Place, you: Option<&You>, tags: &[&'static str], moves: bool, outing: &Outing) -> (bool, Option<Option<Treat>>) {
+    let data = CardData::of(place, you, tags);
+    let foot = if place.key.is_empty() { Foot::None } else { Foot::Friend(SendFoot::of(outing, place.key, place.treats)) };
+    let tall = CARD.y - missing(&data, &foot);
+    // Room for the shine around it and the Close button under it.
+    const SHINE: f32 = 20.0;
+    const CLOSE: f32 = 48.0;
+    let screen = ctx.content_rect();
+    let room = vec2(screen.width() - 2.0 * SHINE - 16.0, screen.height() - kit::TITLE_BAR_HEIGHT - 2.0 * SHINE - CLOSE);
+    let k = (room.y / tall).min(room.x / CARD.x).clamp(0.2, 1.0);
+    let frame = egui::Frame::new().inner_margin(SHINE as i8);
+    let modal = egui::Modal::new(egui::Id::unique("friend-card-window")).frame(frame).show(ctx, |ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(CARD.x, tall) * k, Sense::hover());
+        ui.set_clip_rect(rect.expand(SHINE + 40.0));
+        let at = Rect::from_min_size(Pos2::ZERO, vec2(CARD.x, tall));
+        let drawn = show(ui, Fit::new(rect.min, k), at, Shape::Standing, &data, &foot, How { moves, ..How::default() });
+        let under = Rect::from_min_size(pos2(rect.left(), rect.bottom() + kit::space::M), vec2(rect.width(), CLOSE - kit::space::M));
+        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(under).layout(egui::Layout::top_down(Align::Center)));
+        // Filled, so the page behind does not show through the button.
+        let close = kit::centred_row(&mut row, "close", |ui| {
+            let behind = ui.painter().add(egui::Shape::Noop);
+            let close = kit::small_button(ui, "Close", true);
+            ui.painter().set(behind, egui::Shape::rect_filled(ui.min_rect(), kit::radius::BUTTON, kit::look().ground));
+            close
+        });
+        ui.allocate_rect(under, Sense::hover());
+        (drawn.pressed, close)
     });
-    let ((close, send), footer_is) = modal.inner;
-    if (footer_is - footer_was).abs() > 0.5 {
-        ctx.data_mut(|d| d.insert_temp(below, footer_is));
-        ctx.request_repaint();
-    }
-    let rect = modal.response.rect;
-    // `neon_rect` with round corners: the same line, wider and fainter.
-    let painter = ctx.layer_painter(modal.response.layer_id);
-    for (wide, seen) in [(9.0, 0.05), (5.0, 0.12), (1.5, 1.0)] {
-        painter.rect_stroke(rect, ROUND, Stroke::new(wide, glow.gamma_multiply(if wide > 2.0 { seen * kit::look().glow } else { seen })), egui::StrokeKind::Middle);
-    }
-    ctx.data_mut(|d| d.insert_temp(state_id(), open));
+    let (pressed, close) = modal.inner;
+    let send = match pressed {
+        Some(Pressed::Send(treat)) => Some(treat),
+        _ => None,
+    };
     (!(close || modal.should_close()), send)
 }
 
-/// Nothing to put beside the buddy but the name: an older Banada, or somebody
-/// new who shares nothing.
-fn says_little(place: &Place, you: Option<&You>) -> bool {
-    let quiet = place.song.is_none() && place.news.is_none() && place.cocoa.is_empty() && !place.court;
-    let c = place.card;
-    you.is_none() && place.standing.is_none() && place.pc.is_none() && quiet && place.holds.is_empty() && earned(&c.feats).is_empty() && c.best == 0 && pulse_words(&c.pulse).is_none()
-}
-
-/// How tall the buddy is drawn: nearly the same at every age, so that each
-/// fills the stage. `tall`: how far it reaches above its feet, in its own
-/// heights. `stage`: the room over the ground.
-fn own_height(relative: f32, tall: f32, stage: f32) -> f32 {
-    let age = ((relative - 0.5) / 0.7).clamp(0.0, 1.0);
-    let own = (YOUNG + (OLD - YOUNG) * age) * (0.92 / tall).min(1.0);
-    own.min((stage - space::S) / tall.max(0.92))
-}
-
-/// The buddy, large and living, with its trophy and what is at its spot, and
-/// its name under the ground.
-fn buddy_column(ui: &mut egui::Ui, rect: Rect, place: &Place, open: &mut Open, moves: bool) {
-    let dressed = place.dressed();
-    let glow = art::glow_color(dressed.buddy.glow);
-    // An aura may reach over the margins, to the card's edge.
-    let painter = ui.painter().with_clip_rect(rect.expand2(vec2(space::L - 4.0, 0.0)).intersect(ui.clip_rect().expand(space::L - 4.0)));
-    let relative = dressed.relative_size();
-    let own = own_height(relative, buddy3d::tall(&dressed), rect.height() - WORDS - 64.0);
-    // Its name goes under the rings an aura draws on the ground.
-    let name_down = own * 0.2 + 16.0;
-    // In the middle of the column, with room over it for an aura.
-    let spare = (rect.height() - own * AURA - name_down - WORDS).max(0.0);
-    let ground = (rect.top() + spare / 2.0 + own * AURA).min(rect.bottom() - name_down - WORDS);
-    let foot = pos2(rect.center().x, ground);
-    kit::paint::glow(&painter, foot - vec2(0.0, own * 0.45), own * 0.85, glow.gamma_multiply(0.22));
-    kit::paint::neon_line(&painter, vec![pos2(rect.left() + space::S, ground), pos2(rect.right() - space::S, ground)], 1.5, glow);
-
-    // It lives also while they are away.
-    let time = super::alive(ui, &dressed, moves);
-    let play = time.and_then(|t| {
-        let into = t - open.since;
-        (into >= 0.0 && into < buddy3d::length(&dressed, open.play)).then_some((open.play, into))
-    });
-    art::paint_stage(&painter, &dressed, super::standing(&dressed, foot, own), own / relative, Pose { play, ..Pose::default() }, time);
-
-    // What an aura has beyond the column fades out instead of being cut off.
-    let clip = painter.clip_rect();
-    let ground_color = kit::look().ground;
-    for side in [clip.left(), clip.right() - FADE] {
-        let edge = Rect::from_min_size(pos2(side, clip.top()), vec2(FADE, clip.height()));
-        let left = side == clip.left();
-        kit::paint::gradient_rect(&painter, edge, 0.0, false, |t| ground_color.gamma_multiply(if left { 1.0 - t } else { t }));
+/// How much shorter the standing card is for what it doesn't have.
+fn missing(data: &CardData, foot: &Foot) -> f32 {
+    let mut less = 0.0;
+    if data.standing.is_none() {
+        less += LEVEL;
     }
-    let over = Rect::from_min_size(clip.min, vec2(clip.width(), FADE));
-    kit::paint::gradient_rect(&painter, over, 0.0, true, |t| ground_color.gamma_multiply(1.0 - t));
+    if data.numbers.is_empty() {
+        less += NUMBERS;
+    }
+    match foot {
+        Foot::None => less += FOOT,
+        Foot::Friend(f) if f.send.2.is_some() => less -= NOTE,
+        _ => {}
+    }
+    less
+}
 
-    let trophy = shelf::in_hand(place.holds, place.tusk).is_some();
-    shelf::paint_in_hand(&painter, pos2(rect.right() - 40.0, ground), 64.0, place.holds, place.tusk);
-    // A thing in each lower corner, where the buddy leaves room.
-    let size = 1.2;
-    let room = rect.width() / 2.0 - own * 0.4;
-    if room >= village_row::THING * size {
-        let at = [rect.left() + 32.0, rect.right() - 32.0];
-        let free = if trophy { 1 } else { 2 };
-        for (thing, x) in place.spot.iter().filter(|d| !d.on_igloo()).take(free).zip(at) {
-            village_row::paint_thing(&painter, *thing, x, ground, size, glow);
+/// The name wheel over the lower half of a card (`Drawn::lower`), while it is
+/// open (`BuddyUi::open_rename` on `Pressed::Rename`).
+#[allow(dead_code)] // the buddy page is next to use it
+pub(in crate::shell) fn rename_over(ui: &mut egui::Ui, lower: Rect, buddy: &mut super::BuddyUi, settings: &mut crate::services::settings::SettingsStore) {
+    ui.painter().rect_filled(lower, kit::radius::CARD, kit::look().ground);
+    ui.painter().rect_stroke(lower, kit::radius::CARD, Stroke::new(1.0, kit::accent().gamma_multiply(0.6)), StrokeKind::Inside);
+    let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(lower.shrink(8.0)).layout(egui::Layout::top_down(Align::Center)));
+    // As many names as the half card holds.
+    let rows = if lower.height() > 320.0 { 5 } else { 3 };
+    buddy.name_picker(&mut inside, settings, rows);
+}
+
+/// Draw the card `data` at `at` (units) on `fit`'s sheet. A card that is
+/// `Standing` or `LyingDown` turns over with its FLIP; on the buddy "Say hi"
+/// plays a move.
+pub(in crate::shell) fn show(ui: &mut egui::Ui, fit: Fit, at: Rect, shape: Shape, data: &CardData, foot: &Foot, mut how: How) -> Drawn {
+    let k = fit.k;
+    let rect = fit.rect(at.min.x, at.min.y, at.width(), at.height());
+    let lower = Rect::from_min_max(pos2(rect.left(), rect.center().y), rect.max).shrink(fit.len(12.0));
+    let glow = art::glow_color(data.dressed.buddy.glow);
+    let now = ui.input(|i| i.time);
+    let mut state = ui
+        .data(|d| d.get_temp::<State>(state_id()))
+        .filter(|s| s.key == data.key)
+        .unwrap_or_else(|| State { key: data.key.clone(), play: Play::Wave, since: now, clicks: 0, flipped: false, turned: -TURN });
+
+    // Turning over: the card narrows to nothing and opens on its other face.
+    let t = if ui.style().animation_time > 0.0 { ((now - state.turned) / TURN).clamp(0.0, 1.0) as f32 } else { 1.0 };
+    let wide = if t < 1.0 { (1.0 - 2.0 * t).abs().max(0.02) } else { 1.0 };
+    let back = shape != Shape::Strip && if t < 0.5 { !state.flipped } else { state.flipped };
+    if t < 1.0 {
+        ui.ctx().request_repaint();
+    }
+    let seen = Rect::from_center_size(rect.center(), vec2(rect.width() * wide, rect.height()));
+
+    frame(ui.painter(), fit, seen, at, shape, glow, back);
+    let mut pressed = None;
+    let before = ui.clip_rect();
+    ui.set_clip_rect(seen.expand(if t < 1.0 { 0.0 } else { fit.len(20.0) }).intersect(before));
+    let inner = Fit::new(rect.min + Vec2::splat(fit.len(FRAME)), k);
+    let size = at.size() - Vec2::splat(2.0 * FRAME);
+    ui.scope_builder(egui::UiBuilder::new().id_salt(("player-card", &data.key)).max_rect(rect), |ui| {
+        let flip = match shape {
+            _ if back => paint_back(ui, inner, size, data),
+            Shape::Standing => standing(ui, inner, size, data, foot, &mut how, &mut state, &mut pressed),
+            Shape::LyingDown => lying(ui, inner, size, data, foot, &mut how, &mut state, &mut pressed),
+            Shape::Strip => {
+                strip(ui, inner, size, data);
+                let response = ui.interact(rect, ui.scope_id().with("open"), Sense::click());
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{}'s card", data.name)));
+                if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                    pressed = Some(Pressed::Open);
+                }
+                false
+            }
+        };
+        if flip && t >= 1.0 {
+            (state.flipped, state.turned) = (!state.flipped, now);
+            ui.ctx().request_repaint();
         }
+    });
+    ui.set_clip_rect(before);
+    ui.data_mut(|d| d.insert_temp(state_id(), state));
+    Drawn { pressed, lower }
+}
+
+/// The frame in the buddy's glow, with the soft light behind the buddy.
+fn frame(painter: &Painter, fit: Fit, rect: Rect, at: Rect, shape: Shape, glow: Color32, back: bool) {
+    let round = fit.len(if shape == Shape::Strip { 26.0 } else { ROUND });
+    let shine = kit::look().glow;
+    fit::soft(painter, rect, round, glow.gamma_multiply(0.33 * shine), fit.len(60.0), false);
+    fit::soft(painter, rect, round, glow.gamma_multiply(0.8 * shine), fit.len(14.0), false);
+    painter.rect_filled(rect, round, kit::look().ground);
+    if shape != Shape::LyingDown && !back {
+        let middle = pos2(rect.center().x, rect.top() + rect.height() * 0.36);
+        let size = fit.vec(340.0_f32.min(at.width() * 0.5), 300.0_f32.min(at.height() * 0.6));
+        fit::pool(&painter.with_clip_rect(rect.shrink(fit.len(FRAME)).intersect(painter.clip_rect())), middle, size * vec2(rect.width() / fit.len(at.width()), 1.0), glow.gamma_multiply(0.17));
+    }
+    fit::soft(painter, rect.shrink(fit.len(FRAME)), round - fit.len(FRAME), glow.gamma_multiply(0.13 * shine), fit.len(50.0), true);
+    painter.rect_stroke(rect, round, Stroke::new(fit.len(FRAME).max(1.0), glow), StrokeKind::Inside);
+    painter.rect_stroke(rect.shrink(fit.len(13.0)), round - fit.len(9.0), Stroke::new(1.0, glow.gamma_multiply(0.33)), StrokeKind::Inside);
+}
+
+/// The plain ground ring, for a buddy with no aura of its own: `wide` units
+/// across, its middle at (x, y).
+fn ring(painter: &Painter, fit: Fit, x: f32, y: f32, wide: f32, color: Color32) {
+    let s = wide / 700.0;
+    let middle = fit.pos(x, y);
+    fit::pool(painter, middle, fit.vec(345.0 * s, 80.0 * s), color.gamma_multiply(0.5));
+    let ellipse = |rx: f32, ry: f32| fit.vec(rx * s, ry * s);
+    painter.add(Draw::ellipse_filled(middle, ellipse(280.0, 42.0), kit::look().ground.lerp_to_gamma(color, 0.07)));
+    for (extra, alpha) in [(16.0, 0.10), (8.0, 0.22)] {
+        painter.add(Draw::ellipse_stroke(middle, ellipse(280.0, 42.0), Stroke::new(fit.len((4.0 + extra) * s), color.gamma_multiply(alpha * kit::look().glow))));
+    }
+    painter.add(Draw::ellipse_stroke(middle, ellipse(280.0, 42.0), Stroke::new(fit.len(4.0 * s).max(1.0), color)));
+    painter.add(Draw::ellipse_stroke(middle, ellipse(222.0, 28.0), Stroke::new(fit.len(2.5 * s).max(1.0), color.gamma_multiply(0.45))));
+}
+
+/// The buddy on the card, standing at (x, ground) and `tall` units high at
+/// most `wide`, with what it holds and what is at its spot. It lives, and
+/// "Say hi" plays a move.
+#[allow(clippy::too_many_arguments)]
+fn buddy_on(ui: &mut egui::Ui, fit: Fit, card: Rect, x: f32, ground: f32, tall: f32, wide: f32, sides: (f32, f32), data: &CardData, how: &mut How, state: &mut State) {
+    let dressed = &data.dressed;
+    let relative = dressed.relative_size();
+    // An aura asks for more room than the buddy, and young ones stay a little
+    // smaller.
+    let age = ((relative - 0.5) / 0.7).clamp(0.0, 1.0);
+    let own = fit.len((tall * (0.85 + 0.15 * age) / buddy3d::tall(dressed).max(0.92)).min(wide));
+    let foot = fit.pos(x, ground);
+    // An aura reaches far: it stops at the card's inner line.
+    let painter = ui.painter().with_clip_rect(card.shrink(fit.len(FRAME)).intersect(ui.clip_rect()));
+    if let Some(paint) = how.buddy.as_mut() {
+        paint(ui, &painter, foot, own / relative);
+        return;
+    }
+    let time = super::alive(ui, dressed, how.moves);
+    let play = time.and_then(|t| {
+        let into = t - state.since;
+        (into >= 0.0 && into < buddy3d::length(dressed, state.play)).then_some((state.play, into))
+    });
+    art::paint_stage(&painter, dressed, super::standing(dressed, foot, own), own / relative, Pose { play, ..Pose::default() }, time);
+
+    // The trophy in the right corner, and a thing of its spot in each corner
+    // that is free.
+    let size = fit.len(1.3);
+    let trophy = shelf::in_hand(&data.holds, data.tusk).is_some();
+    shelf::paint_in_hand(&painter, fit.pos(sides.1, ground), fit.len(80.0), &data.holds, data.tusk);
+    let glow = art::glow_color(dressed.buddy.glow);
+    let at = [sides.0, sides.1];
+    let free = if trophy { 1 } else { 2 };
+    for (thing, x) in data.spot.iter().filter(|d| !d.on_igloo()).take(free).zip(at) {
+        village_row::paint_thing(&painter, *thing, fit.pos(x, 0.0).x, foot.y, size, glow);
     }
 
     let hit = Rect::from_center_size(foot - vec2(0.0, own * 0.45), vec2(own * 0.8, own * 0.9));
     let response = ui.interact(hit, ui.scope_id().with("say-hi"), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Say hi"));
-    if response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Say hi").clicked() {
-        open.play = MOVES[open.clicks % MOVES.len()];
-        open.clicks += 1;
-        open.since = ui.input(|i| i.time);
-    }
-
-    let b = dressed.buddy;
-    // "Elder megalodon" says it already.
-    let (age, species) = (dressed.age_name(), b.species.label());
-    let kind = if age.to_lowercase().contains(&species.to_lowercase()) { age } else { format!("{age} · {species}") };
-    // The rank stands before the name where the whole name still fits.
-    let (font, color) = (text_strong(20.0), kit::pal::warm_white());
-    let name = painter.layout_no_wrap(place.card.name.clone(), font.clone(), color);
-    let mark = place.standing.as_ref().map(|s| levels::rank_mark(&painter, b.species, s, font, color)).filter(|m| m.width() + name.size().x <= rect.width() - 16.0);
-    let before = mark.as_ref().map_or(0.0, levels::RankMark::width);
-    let left = foot + vec2(-(before + name.size().x) / 2.0, name_down);
-    let bar = mark.and_then(|m| m.paint(&painter, left));
-    painter.galley(left + vec2(before, -name.size().y / 2.0), name, color);
-    levels::classified_hover(ui, bar);
-    let lines = [
-        (kind, kit::text(14.0), kit::pal::muted(), 28.0),
-        (format!("Day {} together · {}", place.card.days.max(1), b.temper.label().to_lowercase()), kit::text(14.0), kit::pal::muted(), 48.0),
-    ];
-    for (words, font, color, down) in lines {
-        painter.text(foot + vec2(0.0, name_down + down), Align2::CENTER_CENTER, words, font, color);
+    if response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Say hi").clicked() {
+        state.play = MOVES[state.clicks % MOVES.len()];
+        state.clicks += 1;
+        state.since = ui.input(|i| i.time);
     }
 }
 
-/// `words` in the script, cut short where there is no room for all of it.
-fn name_title(ui: &mut egui::Ui, words: &str) {
-    let room = ui.available_width() - space::M;
-    let wide = |ui: &egui::Ui, w: &str| ui.painter().layout_no_wrap(w.to_owned(), kit::script(40.0), kit::pal::warm_white()).size().x;
-    let mut shown = words.to_owned();
-    let mut letters: Vec<char> = words.chars().collect();
-    while wide(ui, &shown) > room && letters.pop().is_some() {
-        shown = format!("{}...", letters.iter().collect::<String>().trim_end());
-    }
-    kit::script_title(ui, &shown, 40.0);
-}
-
-/// Whose card it is, and whether they are online.
-fn who(ui: &mut egui::Ui, place: &Place, you: Option<&You>) {
-    name_title(ui, place.owner);
-    let online = place.here && !you.is_some_and(|y| y.offline);
-    let color = if online { kit::pal::mint() } else { kit::pal::muted() };
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        ui.add_space(space::XS);
-        kit::dot(ui, color, space::S);
-        ui.add_space(space::S + space::XS);
-        ui.label(RichText::new(if online { "Online now" } else { "Not online right now" }).color(color));
-        if let Some(doing) = place.doing().filter(|_| online) {
-            ui.label(RichText::new(format!(" · {doing}")).color(kit::pal::text()));
-        }
-    });
-}
-
-/// A part's label, with room above it.
-fn section(ui: &mut egui::Ui, label: &str) {
-    ui.add_space(space::M);
-    kit::section_label(ui, label);
-    ui.add_space(space::XS);
-}
-
-/// Everything under the name, top to bottom.
-fn parts(ui: &mut egui::Ui, place: &Place, you: Option<&You>, tags: &[&str], open: &mut Open) {
-    if let Some(standing) = &place.standing {
-        ui.add_space(space::M);
-        rank(ui, standing, place.card.buddy.species);
-    }
-    right_now(ui, place, you);
-    numbers(ui, place, you.is_some());
-    if let Some(words) = place.standing.as_ref().and_then(village_words) {
-        section(ui, "Brick by Brick");
-        muted(ui, &words);
-    }
-    if !tags.is_empty() {
-        section(ui, "Best in the group");
-        ui.horizontal_wrapped(|ui| {
-            for tag in tags {
-                kit::tag(ui, tag, kit::pal::amber());
-            }
-        });
-    }
-    shelf::row(ui, place.holds);
-    achievements(ui, &place.card.feats);
-    best_games(ui, place.card.best, &place.card.pulse);
-    if let Some(pc) = place.pc {
-        pc_line(ui, pc, &mut open.pc);
-    }
-    if let Some(you) = you {
-        section(ui, "What friends see");
-        for words in hidden(you) {
-            muted(ui, words);
-        }
-        muted(ui, "Change it in Settings > What friends can see.");
-    }
-    ui.add_space(space::S);
-}
-
-/// The level, the proud spot: the emblem, and the words beside it.
-fn rank(ui: &mut egui::Ui, standing: &Standing, species: banada_core::buddy::Species) {
-    let rank = levels::rank_of(standing);
-    ui.horizontal(|ui| {
-        let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(EMBLEM), Sense::hover());
-        levels::emblem(ui.painter(), rect, &rank);
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, levels::words(standing)));
-        ui.add_space(space::S);
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = space::XS;
-            let master = rank.is_master();
-            ui.add_space(if master || rank.prestige() == 0 { 34.0 } else { 20.0 });
-            let title = if master { "Prestige Master".to_owned() } else { format!("Level {}", rank.level()) };
-            ui.label(RichText::new(title).font(text_strong(28.0)).color(kit::pal::warm_white()));
-            let under = match () {
-                _ if master => Some(kit::plural(rank.master as usize, "level")),
-                _ if rank.prestige() > 0 => Some(format!("Prestige {}", rank.prestige())),
-                _ => None,
-            };
-            if let Some(under) = under {
-                ui.label(RichText::new(under).font(text_strong(16.0)).color(kit::pal::amber()));
-            }
-            if !master {
-                ui.horizontal(|ui| {
-                    let (bar, _) = ui.allocate_exact_size(vec2(160.0, space::M), Sense::hover());
-                    ui.painter().line_segment([bar.left_center(), bar.right_center()], Stroke::new(3.0, kit::look().track));
-                    let full = (rank.level() as f32 / Standing::TOP as f32).min(1.0);
-                    kit::paint::neon_line(ui.painter(), vec![bar.left_center(), bar.left_center() + vec2(bar.width() * full, 0.0)], 3.0, kit::accent());
-                    muted(ui, &format!("{} of {}", rank.level(), Standing::TOP));
-                });
-            }
-            levels::service(ui, standing, species, false);
-        });
-    });
-}
-
-/// What is going on with them, only the lines there are.
-fn right_now(ui: &mut egui::Ui, place: &Place, you: Option<&You>) {
-    let by = if you.is_some() { "You" } else { place.owner };
-    let cocoa = cocoa_line(&place.cocoa);
-    if place.song.is_none() && place.news.is_none() && cocoa.is_none() && !place.court {
-        return;
-    }
-    // The news may be a few days old.
-    section(ui, "Lately");
-    let line = |ui: &mut egui::Ui, words: String, color: egui::Color32| {
-        ui.add(egui::Label::new(RichText::new(words).font(kit::text_medium(15.0)).color(color)).wrap());
+/// The two turning arrows and FLIP, their top at (x, y). True: pressed.
+fn flip_mark(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32) -> bool {
+    let response = ui.interact(fit.rect(x - 30.0, y - 6.0, 60.0, 62.0), ui.scope_id().with("flip"), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Flip"));
+    let color = if response.hovered() { kit::pal::text() } else { kit::accent() };
+    let painter = ui.painter();
+    // A wide aura can reach under the mark: a patch of the card keeps it clear.
+    painter.rect_filled(fit.rect(x - 25.0, y - 3.0, 50.0, 52.0), kit::radius::BUTTON, kit::look().ground.gamma_multiply(0.85));
+    let line = |points: &[(f32, f32)]| {
+        let points = points.iter().map(|&(a, b)| fit.pos(x - 15.0 + a, y + b)).collect();
+        painter.add(Draw::line(points, Stroke::new(fit.len(2.4).max(1.0), color)));
     };
-    if let Some(song) = place.song {
-        ui.horizontal_top(|ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(space::M, 20.0), Sense::hover());
-            note(ui.painter(), rect.center(), kit::pal::mint());
-            line(ui, song.line(by), kit::pal::mint());
+    line(&[(4.0, 10.0), (6.5, 5.5), (10.0, 3.0), (15.0, 2.0), (20.0, 3.0), (24.0, 7.0)]);
+    line(&[(26.0, 16.0), (23.5, 20.5), (20.0, 23.0), (15.0, 24.0), (10.0, 23.0), (6.0, 19.0)]);
+    line(&[(24.0, 1.0), (24.0, 7.0), (18.0, 7.0)]);
+    line(&[(6.0, 25.0), (6.0, 19.0), (12.0, 19.0)]);
+    fit.words(painter, x, y + 40.0, Align::Center, mono_bold, 15.0, 0.12, color, 90.0, "FLIP");
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+/// The level badge in a square `side` across.
+fn emblem(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, side: f32, standing: &Standing) {
+    let rect = fit.rect(x, y, side, side);
+    levels::emblem(ui.painter(), rect, &levels::rank_of(standing));
+    let response = ui.interact(rect, ui.scope_id().with("emblem"), Sense::hover());
+    let words = levels::words(standing);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &words));
+    response.on_hover_text(words);
+}
+
+/// "Level 23" at the left and the rank at the right, their middle at `y`.
+#[allow(clippy::too_many_arguments)]
+fn level_row(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, sizes: (f32, f32), standing: &Standing, data: &CardData) {
+    let species = data.dressed.buddy.species;
+    let painter = ui.painter().clone();
+    let title = fit.words(&painter, x, y, Align::Min, text_strong, sizes.0, 0.0, kit::pal::warm_white(), width, &levels::words(standing));
+    let font = fit.font(text, sizes.1);
+    let color = kit::pal::text_body();
+    let mark = levels::rank_mark(&painter, species, standing, font.clone(), color);
+    // The mark's width has the gap before a name in it.
+    let mut right = fit.pos(x + width, 0.0).x - mark.width() + fit.len(5.0);
+    let middle = title.center().y + fit.len((sizes.0 - sizes.1) * 0.22);
+    if let Some(envelope) = standing.envelope {
+        let unit = painter.layout_no_wrap(envelope.unit(Branch::of(species)).to_owned(), font, kit::pal::mint());
+        let wide = unit.size().x;
+        painter.galley(pos2(fit.pos(x + width, 0.0).x - wide, middle - unit.size().y / 2.0), unit, kit::pal::mint());
+        right -= wide + fit.len(10.0);
+    }
+    if right > title.right() + fit.len(8.0) {
+        let bar = mark.paint(&painter, pos2(right, middle));
+        levels::classified_hover(ui, bar);
+    }
+}
+
+/// Fifty steps to the top, lit as far as they are; the next rank's step
+/// stands taller.
+#[allow(clippy::too_many_arguments)]
+fn level_bar(fit: Fit, painter: &Painter, x: f32, y: f32, width: f32, tall: f32, standing: &Standing, data: &CardData, glow: Color32) {
+    let top = Standing::TOP;
+    let master = standing.prestige >= Standing::PRESTIGES;
+    let level = if master { top } else { standing.level };
+    let next = (!master).then(|| Branch::of(data.dressed.buddy.species).next(ranks::level_of(standing))).flatten().map(|n| n.1);
+    let step = (width - 4.0 * (top - 1) as f32) / top as f32;
+    for i in 0..top {
+        let marked = next == Some(i + 1);
+        let high = if marked { tall + 8.0 } else { tall };
+        let bar = fit.rect(x + i as f32 * (step + 4.0), y + tall + 8.0 - high, step, high);
+        let color = match () {
+            _ if i < level => Some(glow),
+            _ if marked => Some(kit::pal::amber()),
+            _ => None,
+        };
+        let round = fit.len(2.0);
+        if let Some(color) = color {
+            fit::soft(painter, bar, round, color.gamma_multiply(0.6 * kit::look().glow), fit.len(8.0), false);
+        }
+        painter.rect_filled(bar, round, color.unwrap_or(kit::look().track.gamma_multiply(0.7)));
+    }
+}
+
+/// The big numbers spread over `width`, their top at `y`.
+#[allow(clippy::too_many_arguments)]
+fn number_row(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, sizes: (f32, f32), numbers: &[(String, &'static str)]) {
+    let painter = ui.painter().clone();
+    let lay = |shrink: f32| {
+        numbers
+            .iter()
+            .map(|(value, label)| {
+                let big = painter.layout_no_wrap(value.clone(), text_strong(fit.size(sizes.0 * shrink)), kit::pal::warm_white());
+                let small = painter.layout_no_wrap((*label).to_owned(), text(fit.size(sizes.1 * shrink)), kit::pal::muted());
+                (big.size().x.max(small.size().x), big, small)
+            })
+            .collect::<Vec<_>>()
+    };
+    let room = fit.len(width);
+    let least = fit.len(14.0) * (numbers.len().max(1) - 1) as f32;
+    let mut laid = lay(1.0);
+    let used: f32 = laid.iter().map(|n| n.0).sum();
+    let mut all = used;
+    if used + least > room && used > 0.0 {
+        laid = lay((room - least) / used);
+        all = laid.iter().map(|n| n.0).sum();
+    }
+    let gap = if laid.len() > 1 { (room - all) / (laid.len() - 1) as f32 } else { 0.0 };
+    let mut at = fit.pos(x, y);
+    for ((wide, big, small), (value, label)) in laid.into_iter().zip(numbers) {
+        let below = at + vec2(0.0, big.size().y + fit.len(if sizes.0 > 30.0 { -2.0 } else { -3.0 }));
+        let place = Rect::from_min_max(at, pos2(at.x + wide, below.y + small.size().y));
+        painter.galley(at, big, kit::pal::warm_white());
+        painter.galley(below, small, kit::pal::muted());
+        let response = ui.interact(place, ui.scope_id().with(("number", *label)), Sense::hover());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{label}: {value}")));
+        at.x += wide + gap;
+    }
+}
+
+/// The foot's buttons in a row, their top at `y`, `tall` units high.
+/// `drawn`: the standing card's, with its second lines.
+#[allow(clippy::too_many_arguments)]
+fn buttons(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, tall: f32, sizes: (f32, f32), drawn: bool, foot: &Foot, pressed: &mut Option<Pressed>) {
+    let gap = if matches!(foot, Foot::Own(_)) { 16.0 } else { 14.0 };
+    match foot {
+        Foot::None => {}
+        Foot::Own(own) => {
+            if own.prestige_ready {
+                let parts = [Part::Words("Prestige ready")];
+                let mut lit = Button::lit("Prestige ready", &parts);
+                lit.size = sizes.0;
+                if fit.button(ui, fit.rect(x, y, width, tall), &lit).clicked() {
+                    *pressed = Some(Pressed::Levels);
+                }
+                return;
+            }
+            let big = (width - gap) * 2.0 / 3.0;
+            let price = own.price.map_or_else(String::new, kit::roll::digits);
+            let parts = [Part::Words("Level up"), Part::Picture(Sticker::Shell, 26.0), Part::Words(&price)];
+            let mut lit = Button::lit("Level up", &parts);
+            (lit.size, lit.enabled) = (sizes.0, own.affordable);
+            if fit.button(ui, fit.rect(x, y, big, tall), &lit).clicked() {
+                *pressed = Some(Pressed::LevelUp);
+            }
+            let words = if own.most > 0 { format!("Buy {}", own.most) } else { "Buy more".to_owned() };
+            let parts = [Part::Words(&words)];
+            let mut many = Button::quiet("Buy as many as I can", &parts, kit::pal::text());
+            (many.size, many.enabled, many.gap) = (sizes.1, own.most > 0, 0.0);
+            many.under = (drawn && own.most > 0).then(|| fit::Under::Figures(kit::roll::digits(own.most_price)));
+            if fit.button(ui, fit.rect(x + big + gap, y, width - big - gap, tall), &many).clicked() {
+                *pressed = Some(Pressed::BuyMost);
+            }
+        }
+        Foot::Friend(f) => {
+            let (name, can, _) = &f.send;
+            let shown = match name.strip_prefix("Send ").is_some() {
+                true => format!("Send {} over", f.mine),
+                false => name.clone(),
+            };
+            let parts = [Part::Words(&shown)];
+            let mut lit = Button::lit(name, &parts);
+            (lit.size, lit.enabled, lit.spacing) = (sizes.0, *can, 0.08);
+            let share = if f.treats.is_some() { (width - 2.0 * gap) / 4.1 } else { width / 2.1 };
+            if fit.button(ui, fit.rect(x, y, share * 2.1, tall), &lit).clicked() {
+                *pressed = Some(Pressed::Send(None));
+            }
+            let mut at = x + share * 2.1 + gap;
+            for (treat, words, can) in f.treats.iter().flatten() {
+                let what = if *treat == Treat::Sardine { Sticker::Sardine } else { Sticker::Salmon };
+                let price = visits::price(*treat).to_string();
+                let parts = [Part::Picture(what, 30.0), Part::Words(&price)];
+                let mut bring = Button::outline(words, &parts, kit::accent());
+                (bring.enabled, bring.gap) = (*can, 10.0);
+                if fit.button(ui, fit.rect(at, y, share, tall), &bring).clicked() {
+                    *pressed = Some(Pressed::Send(Some(*treat)));
+                }
+                at += share + gap;
+            }
+        }
+    }
+}
+
+/// The front of the standing card, `size` units inside its frame. True: FLIP
+/// was pressed.
+#[allow(clippy::too_many_arguments)]
+fn standing(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData, foot: &Foot, how: &mut How, state: &mut State, pressed: &mut Option<Pressed>) -> bool {
+    let (w, h) = (size.x + 2.0 * FRAME, size.y);
+    let glow = art::glow_color(data.dressed.buddy.glow);
+    let painter = ui.painter().clone();
+    // Where things stand is worked out for the whole card, so that a card
+    // with parts left out is only shorter.
+    let extra = h + 2.0 * FRAME + missing(data, foot) - 1240.0;
+    let picture = (500.0_f32.min(w * 0.69) + extra * 0.5).max(200.0);
+    let cy = 730.0 + extra * 0.62;
+    let ground = cy - 34.0;
+    let middle = w / 2.0 - FRAME;
+
+    // Name and badge.
+    let badge = if w < 680.0 { 146.0 } else { 168.0 };
+    let badge = if data.standing.is_some() { badge } else { 0.0 };
+    fit.title(&painter, 44.0, 104.0, Align::Min, 150.0_f32.min(w * 0.208), size.x - 44.0 - badge - 20.0, &data.name);
+    if let Some(standing) = &data.standing {
+        emblem(ui, fit, size.x - 12.0 - badge, 12.0, badge, standing);
+    }
+
+    if data.dressed.buddy.aura.is_none() {
+        ring(&painter, fit, middle, ground, w * 0.93, art::glow_color(data.dressed.buddy.accent));
+    }
+    if let Some(line) = how.line {
+        let long = w * 0.12;
+        fit.neon_line(&painter, -FRAME, long - FRAME, line, 3.0, kit::accent());
+        fit.neon_line(&painter, size.x + FRAME - long, size.x + FRAME, line, 3.0, kit::accent());
+    }
+    let card = ui.max_rect();
+    buddy_on(ui, fit, card, middle, ground - 10.0, picture * 0.82, w * 0.58, (70.0, size.x - 70.0), data, how, state);
+    let flip = flip_mark(ui, fit, size.x - 56.0, cy - 26.0);
+
+    // Who it is.
+    let line = painter.layout_no_wrap(data.line.clone(), fit.font(text, 20.0), kit::pal::text_body());
+    let rename = matches!(foot, Foot::Own(_)).then(|| painter.layout_no_wrap("Rename".to_owned(), fit.font(text, 17.0), kit::accent()));
+    let more = rename.as_ref().map_or(0.0, |g| fit.len(14.0) + g.size().x);
+    let room = fit.len(size.x - 40.0);
+    let line = if line.size().x + more > room {
+        let smaller = (fit.size(20.0) * (room - more) / line.size().x * 2.0).floor() / 2.0;
+        painter.layout_no_wrap(data.line.clone(), text(smaller.max(1.0)), kit::pal::text_body())
+    } else {
+        line
+    };
+    let y = fit.pos(0.0, cy + 48.0).y;
+    let left = fit.pos(middle, 0.0).x - (line.size().x + more) / 2.0;
+    let after = left + line.size().x + fit.len(14.0);
+    painter.galley(pos2(left, y - line.size().y / 2.0), line, kit::pal::text_body());
+    if let Some(rename) = rename {
+        let place = Rect::from_min_size(pos2(after, y - rename.size().y / 2.0), rename.size());
+        let response = ui.interact(place.expand(fit.len(6.0)), ui.scope_id().with("rename"), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Rename"));
+        painter.galley(place.min, rename, kit::accent());
+        if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            *pressed = Some(Pressed::Rename);
+        }
+    }
+    if let Some((on, words)) = &data.online {
+        let color = if *on { kit::pal::mint() } else { kit::pal::muted() };
+        let said = fit.words(&painter, middle + 8.0, cy + 76.0, Align::Center, text, 18.0, 0.0, color, size.x - 60.0, words);
+        painter.circle_filled(pos2(said.left() - fit.len(11.0), said.center().y), fit.len(5.0), color);
+    }
+
+    // From the bottom up: the foot, the numbers, the level.
+    let (x, wide) = (44.0, size.x - 88.0);
+    let mut y = h - 34.0;
+    if !matches!(foot, Foot::None) {
+        if let Foot::Friend(f) = foot {
+            if let Some(words) = f.send.2 {
+                fit.words(&painter, size.x / 2.0, y - 8.0, Align::Center, text, 16.0, 0.0, kit::pal::muted(), wide, words);
+                y -= NOTE;
+            }
+        }
+        let button_top = y - 80.0;
+        buttons(ui, fit, x, button_top, wide, 80.0, if w < 680.0 { (20.0, 17.0) } else { (22.0, 17.0) }, true, foot, pressed);
+        let row = button_top - 32.0;
+        let (left, right) = match foot {
+            Foot::Own(own) if own.prestige_ready => ("At the top".to_owned(), None),
+            Foot::Own(own) => {
+                let left = if own.affordable { format!("Level {} is yours for", own.level) } else { format!("Level {} costs", own.level) };
+                (left, own.next_rank.clone())
+            }
+            Foot::Friend(f) => {
+                let left = match f.treats_left {
+                    0 => "No treats left this week".to_owned(),
+                    n => format!("{} left this week", kit::plural(n, "treat")),
+                };
+                ("Say hello".to_owned(), Some(left))
+            }
+            Foot::None => (String::new(), None),
+        };
+        fit.label(&painter, x, row, Align::Min, 16.0, kit::pal::amber(), &left);
+        if let Some(right) = right {
+            fit.text(&painter, x + wide, row, Align::Max, text, 18.0, kit::pal::muted(), &right);
+        }
+        y = row - 37.5;
+        painter.hline(fit.pos(x, 0.0).x..=fit.pos(x + wide, 0.0).x, fit.pos(0.0, y).y, Stroke::new(fit.len(1.5).max(1.0), kit::look().track.gamma_multiply(0.7)));
+        y -= 26.0;
+    }
+    if !data.numbers.is_empty() {
+        let top = y - 67.0;
+        number_row(ui, fit, x, top, wide, if w < 680.0 { (32.0, 16.0) } else { (36.0, 17.0) }, &data.numbers);
+        y = top - 24.0;
+    }
+    if let Some(standing) = &data.standing {
+        let top = y - 22.0;
+        level_bar(fit, &painter, x, top, wide, 14.0, standing, data, glow);
+        level_row(ui, fit, x, top - 27.0, wide, (34.0, 20.0), standing, data);
+        if matches!(foot, Foot::Own(_)) {
+            let response = ui.interact(fit.rect(x, top - 46.0, wide, 68.0), ui.scope_id().with("levels"), Sense::click());
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "All about levels"));
+            if response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text("All about levels").clicked() {
+                *pressed = Some(Pressed::Levels);
+            }
+        }
+    }
+    flip
+}
+
+/// The card lying down. True: FLIP was pressed.
+#[allow(clippy::too_many_arguments)]
+fn lying(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData, foot: &Foot, how: &mut How, state: &mut State, pressed: &mut Option<Pressed>) -> bool {
+    let (w, h) = (size.x + 2.0 * FRAME, size.y + 2.0 * FRAME);
+    let glow = art::glow_color(data.dressed.buddy.glow);
+    let painter = ui.painter().clone();
+    let ground = h - 67.0 - FRAME;
+    if data.dressed.buddy.aura.is_none() {
+        ring(&painter, fit, 180.0, ground, 360.0, art::glow_color(data.dressed.buddy.accent));
+    }
+    let card = ui.max_rect();
+    buddy_on(ui, fit, card, 186.0, ground, (h - 130.0).min(264.0), 290.0, (44.0, 320.0), data, how, state);
+    let flip = flip_mark(ui, fit, 352.0, h - 92.0);
+    let (x, wide) = (384.0, w - 34.0 - 384.0 - 2.0 * FRAME);
+    let badge = if data.standing.is_some() { 104.0 } else { 0.0 };
+    fit.title(&painter, x, 62.0, Align::Min, 82.0, wide - badge - 8.0, &data.name);
+    let mut y = 108.0;
+    if let Some(standing) = &data.standing {
+        emblem(ui, fit, x + wide - badge + 6.0, 10.0, badge, standing);
+        level_row(ui, fit, x, y + 16.0, wide, (28.0, 18.0), standing, data);
+        level_bar(fit, &painter, x, y + 34.0, wide, 11.0, standing, data, glow);
+        y += 69.0;
+    }
+    if !data.numbers.is_empty() {
+        number_row(ui, fit, x, y, wide, (27.0, 15.0), &data.numbers);
+        y += 72.0;
+    }
+    buttons(ui, fit, x, y.min(h - 62.0 - 24.0), wide, 62.0, (19.0, 17.0), false, foot, pressed);
+    flip
+}
+
+/// The strip beside a name.
+fn strip(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData) {
+    let painter = ui.painter().clone();
+    let glow = art::glow_color(data.dressed.buddy.glow);
+    let dressed = &data.dressed;
+    let own = fit.len(168.0 / buddy3d::tall(dressed).max(0.92));
+    art::paint_buddy(&painter, dressed, super::standing(dressed, fit.pos(100.0, 164.0), own), own, Pose::default());
+    let (x, wide) = (206.0, size.x - 28.0 - 206.0);
+    let badge = if data.standing.is_some() { 66.0 } else { 0.0 };
+    fit.title(&painter, x, 50.0, Align::Min, 60.0, wide - badge - 6.0, &data.name);
+    if let Some(standing) = &data.standing {
+        emblem(ui, fit, x + wide - badge, 16.0, badge, standing);
+        let level = fit.words(&painter, x, 93.0, Align::Min, text_strong, 20.0, 0.0, kit::pal::warm_white(), wide, &levels::words(standing));
+        let rank = Branch::of(dressed.buddy.species).rank(ranks::level_of(standing));
+        let rank = if standing.envelope.is_some() { "" } else { rank };
+        painter.text(pos2(level.right() + fit.len(8.0), level.center().y), egui::Align2::LEFT_CENTER, rank, fit.font(text, 18.0), kit::pal::muted());
+        level_bar(fit, &painter, x, 108.0, wide, 9.0, standing, data, glow);
+    }
+    if let Some((on, words)) = &data.online {
+        let color = if *on { kit::pal::mint() } else { kit::pal::muted() };
+        let said = fit.words(&painter, x + 16.0, 148.0, Align::Min, text, 18.0, 0.0, color, wide - 16.0, words);
+        painter.circle_filled(pos2(said.left() - fit.len(11.0), said.center().y), fit.len(5.0), color);
+    }
+}
+
+/// A small outlined word, `tall` units, where `ui`'s row has got to.
+fn chip(ui: &mut egui::Ui, fit: Fit, words: &str, color: Color32, tall: f32, size: f32) {
+    let galley = ui.painter().layout_job(kit::spaced_job(&words.to_uppercase(), fit.font(mono_bold, size), color, 0.06));
+    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + fit.len(26.0), fit.len(tall)), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
+    ui.painter().rect_stroke(rect, fit.len(9.0), Stroke::new(fit.len(1.5).max(1.0), color), StrokeKind::Inside);
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
+}
+
+/// A part's label on the back, with room above it.
+fn section(ui: &mut egui::Ui, fit: Fit, label: &str) {
+    ui.add_space(fit.len(34.0));
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), fit.len(18.0)), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, label));
+    Fit::new(rect.min, fit.k).label(ui.painter(), 0.0, 9.0, Align::Min, 15.0, kit::accent(), label);
+    ui.add_space(fit.len(14.0));
+}
+
+/// A wrapped line on the back.
+fn say(ui: &mut egui::Ui, fit: Fit, words: &str, size: f32, color: Color32) -> egui::Response {
+    ui.add(egui::Label::new(RichText::new(words).font(fit.font(text, size)).color(color)).wrap())
+}
+
+/// The back of the card: everything the front has no room for. True: "Flip
+/// back" was pressed.
+fn paint_back(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData) -> bool {
+    let painter = ui.painter().clone();
+    let glow = art::glow_color(data.dressed.buddy.glow);
+    let (x, wide) = (44.0, size.x - 88.0);
+    // A short card has a shorter head.
+    let head = if size.y < 700.0 { 70.0 } else { 120.0 };
+    fit.title(&painter, x, 34.0 + head / 2.0, Align::Min, 84.0_f32.min(head * 0.8), wide - head - 12.0, &data.name);
+    let own = fit.len(head);
+    art::paint_buddy(&painter, &data.dressed, super::standing(&data.dressed, fit.pos(x + wide - head / 2.0, 34.0 + head * 0.95), own), own, Pose::default());
+
+    let button_tall = if size.y < 700.0 { 54.0 } else { 62.0 };
+    let button_top = size.y - 34.0 - button_tall;
+    let parts = [Part::Words("Flip back")];
+    let flip_back = Button::outline("Flip back", &parts, glow);
+    let flip = fit.button(ui, fit.rect(x, button_top, wide, button_tall), &flip_back).clicked();
+
+    let area = fit.rect(x, 34.0 + head + 6.0, wide, (button_top - 14.0 - 34.0 - head - 6.0).max(40.0));
+    let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(area));
+    inside.set_clip_rect(area.intersect(ui.clip_rect()));
+    egui::ScrollArea::vertical().id_salt("card-back").auto_shrink([false, false]).show(&mut inside, |ui| {
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        ui.set_width(area.width() - kit::SCROLL_BAR_WIDTH);
+        for (words, color) in &data.lately {
+            say(ui, fit, words, 19.0, *color);
+        }
+        if !data.holds.is_empty() {
+            section(ui, fit, "Trophies");
+            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), fit.len(95.0)), Sense::hover());
+            let each = (row.width() / data.holds.len().max(6) as f32).min(fit.len(100.0));
+            let spread = if data.holds.len() >= 6 { row.width() / data.holds.len() as f32 } else { each };
+            for (i, word) in data.holds.iter().enumerate() {
+                let place = Rect::from_min_size(pos2(row.left() + i as f32 * spread, row.top()), vec2(spread, fit.len(90.0)));
+                let art = place.shrink2(vec2(fit.len(4.0), 0.0)).intersect(Rect::from_min_max(pos2(place.left(), place.top() + fit.len(2.0)), place.max));
+                if let Some(words) = shelf::paint_trophy(ui.painter(), art, word) {
+                    let response = ui.interact(place, ui.scope_id().with(("trophy", i)), Sense::hover());
+                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
+                    response.on_hover_text(words);
+                }
+            }
+            let line = Fit::new(row.min, fit.k);
+            line.neon_line(ui.painter(), 0.0, row.width() / fit.k, 90.0, 3.0, kit::pal::amber());
+        }
+        if !data.tags.is_empty() {
+            section(ui, fit, "Best in the group");
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::splat(fit.len(10.0));
+                for tag in &data.tags {
+                    chip(ui, fit, tag, kit::pal::amber(), 38.0, 15.0);
+                }
+            });
+        }
+        if !data.games.is_empty() {
+            section(ui, fit, "Best games");
+            for (name, result) in &data.games {
+                let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), fit.len(62.0)), Sense::hover());
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{name}: {result}")));
+                let row_fit = Fit::new(row.min, fit.k);
+                let wide = row.width() / fit.k;
+                row_fit.text(ui.painter(), 0.0, 31.0, Align::Min, text_medium, 21.0, kit::pal::text(), name);
+                row_fit.words(ui.painter(), wide, 31.0, Align::Max, mono_bold, 17.0, 0.0, kit::pal::warm_white(), wide * 0.65, result);
+                ui.painter().hline(row.x_range(), row.bottom() - 1.0, Stroke::new(fit.len(1.5).max(1.0), kit::look().line.gamma_multiply(0.5)));
+            }
+        }
+        if let Some(words) = &data.village {
+            section(ui, fit, "Brick by Brick");
+            say(ui, fit, words, 19.0, kit::pal::text_body());
+        }
+        if !data.feats.is_empty() {
+            section(ui, fit, "Achievements");
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::splat(fit.len(8.0));
+                for &feat in &data.feats {
+                    let (rect, response) = ui.allocate_exact_size(fit.vec(52.0, 52.0), Sense::hover());
+                    art::paint_feat(ui.painter(), rect, feat, true);
+                    let words = format!("{}: {}", feat.label(), feat.how());
+                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
+                    response.on_hover_text(words);
+                }
+            });
+        }
+        section(ui, fit, "Traits");
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(fit.len(10.0));
+            let b = &data.dressed.buddy;
+            chip(ui, fit, b.species.label(), kit::accent(), 36.0, 14.0);
+            chip(ui, fit, &format!("{} glow", b.glow.label()), art::glow_color(b.glow), 36.0, 14.0);
+            chip(ui, fit, &format!("{} accent", b.accent.label()), art::glow_color(b.accent), 36.0, 14.0);
+            chip(ui, fit, b.temper.label(), kit::pal::violet(), 36.0, 14.0);
+            if let Some(aura) = &b.aura {
+                chip(ui, fit, &format!("Aura · {}", aura.shape.label()), kit::pal::mint(), 36.0, 14.0);
+            }
         });
-    }
-    if let Some(news) = place.news {
-        line(ui, news.line(by), kit::accent());
-    }
-    if let Some(cocoa) = cocoa {
-        line(ui, cocoa, kit::pal::amber());
-    }
-    if place.court {
-        line(ui, "In court today. See Thaw & Order.".to_owned(), kit::pal::amber());
-    }
+        if let Some(pc) = &data.pc {
+            let own = data.key.is_empty();
+            section(ui, fit, if own { "Your PC" } else { "Their PC" });
+            let facts: Vec<String> = pc_rows(pc).into_iter().map(|r| r.1).collect();
+            if !facts.is_empty() {
+                say(ui, fit, &facts.join(", "), 19.0, kit::pal::text_body());
+            }
+            let score = format!("PC, {}, {} of 1000", pc.tier(), pc.score());
+            let response = say(ui, fit, &format!("{} · {} of 1000", pc.tier(), pc.score()), 17.0, kit::pal::mint());
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &score));
+            response.on_hover_text("The graphics card counts most.");
+        }
+        if let Some(shells) = data.shells.filter(|s| *s > Shells::ZERO) {
+            section(ui, fit, "Your shells");
+            say(ui, fit, &kit::roll::digits(shells), 24.0, kit::pal::warm_white()).on_hover_text(shells.words());
+        }
+        if !data.friends_see.is_empty() {
+            section(ui, fit, "What friends see");
+            for words in &data.friends_see {
+                say(ui, fit, words, 17.0, kit::pal::muted());
+            }
+            say(ui, fit, "Change it in Settings > What friends can see.", 17.0, kit::pal::muted());
+        }
+        ui.add_space(fit.len(12.0));
+    });
+    flip
 }
 
 /// The achievements earned that this build knows.
 fn earned(feats: &[String]) -> Vec<Feat> {
     Feat::ALL.iter().copied().filter(|f| feats.iter().any(|w| w == f.word())).collect()
-}
-
-/// The big numbers, each with its label; one that is nothing is left out.
-fn number_list(standing: Option<&Standing>, feats: usize) -> Vec<(String, &'static str)> {
-    let mut list = Vec::new();
-    if let Some(s) = standing {
-        if s.purse > Shells::ZERO {
-            list.push((s.purse.short(), "Shells"));
-        }
-        if s.things > 0 {
-            list.push((s.things.to_string(), "Things bought"));
-        }
-    }
-    if feats > 0 {
-        list.push((format!("{feats} of {}", Feat::ALL.len()), "Achievements"));
-    }
-    list
 }
 
 /// What their village has, so a newcomer sees a road. `None`: nothing yet, or
@@ -430,58 +1072,6 @@ fn village_words(s: &Standing) -> Option<String> {
     Some(parts.join(" \u{b7} "))
 }
 
-/// `own`: the player's own card, where their shells are written out in full.
-fn numbers(ui: &mut egui::Ui, place: &Place, own: bool) {
-    let mut list = number_list(place.standing.as_ref(), earned(&place.card.feats).len());
-    if let Some(s) = place.standing.as_ref().filter(|s| own && s.purse > Shells::ZERO) {
-        list.retain(|(_, label)| *label != "Shells");
-        ui.add_space(space::M);
-        let digits = kit::roll::digits(s.purse);
-        ui.add(egui::Label::new(RichText::new(digits).font(kit::mono_bold(18.0)).color(kit::pal::warm_white())).wrap());
-        let under = s.purse.name().map_or_else(|| "Shells".to_owned(), |_| format!("{} shells", s.purse.words()));
-        ui.label(RichText::new(under).font(kit::text(12.0)).color(kit::pal::muted()));
-    }
-    if list.is_empty() {
-        return;
-    }
-    ui.add_space(space::M);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(space::L, space::S);
-        for (value, label) in list {
-            let big = ui.painter().layout_no_wrap(value.clone(), kit::mono_bold(22.0), kit::pal::warm_white());
-            let small = ui.painter().layout_no_wrap(label.to_owned(), kit::text(12.0), kit::pal::muted());
-            let size = vec2(big.size().x.max(small.size().x), big.size().y + small.size().y);
-            let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{label}: {value}")));
-            let under = rect.min + vec2(0.0, big.size().y);
-            ui.painter().galley(rect.min, big, kit::pal::warm_white());
-            ui.painter().galley(under, small, kit::pal::muted());
-        }
-    });
-}
-
-fn achievements(ui: &mut egui::Ui, feats: &[String]) {
-    let all = earned(feats);
-    if all.is_empty() {
-        return;
-    }
-    section(ui, "Achievements");
-    ui.horizontal_wrapped(|ui| {
-        for &feat in all.iter().take(FEATS) {
-            let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(FEAT), Sense::hover());
-            art::paint_feat(ui.painter(), rect, feat, true);
-            let words = format!("{}: {}", feat.label(), feat.how());
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
-            response.on_hover_text(words);
-        }
-        if all.len() > FEATS {
-            let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(FEAT), Sense::hover());
-            let more = format!("+{}", all.len() - FEATS);
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, more, kit::mono_bold(14.0), kit::pal::muted());
-        }
-    });
-}
-
 /// How far they got on Polar Pulse: the Nights cleared, or else the furthest
 /// they came. `None`: they haven't ridden.
 fn pulse_words(rides: &[NightBest]) -> Option<String> {
@@ -498,64 +1088,10 @@ fn pulse_words(rides: &[NightBest]) -> Option<String> {
     (ride.percent > 0).then(|| format!("{}% of {}", ride.percent, nights()[night].name))
 }
 
-fn best_games(ui: &mut egui::Ui, snow: u32, rides: &[NightBest]) {
+/// The games they did something in, and how well.
+fn best_games(snow: u32, rides: &[NightBest]) -> Vec<(&'static str, String)> {
     let rows = [("Snow Run", (snow > 0).then(|| metres(snow))), ("Polar Pulse", pulse_words(rides))];
-    if rows.iter().all(|r| r.1.is_none()) {
-        return;
-    }
-    section(ui, "Best games");
-    for (name, result) in rows.into_iter().filter_map(|(n, r)| Some((n, r?))) {
-        let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), space::XL), Sense::hover());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{name}: {result}")));
-        let painter = ui.painter();
-        painter.text(row.left_center(), Align2::LEFT_CENTER, name, kit::text_medium(15.0), kit::pal::text());
-        painter.text(row.right_center(), Align2::RIGHT_CENTER, result, kit::mono(13.0), kit::pal::warm_white());
-        painter.hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0, kit::look().line));
-    }
-}
-
-/// The PC in one line; a click opens its facts.
-fn pc_line(ui: &mut egui::Ui, pc: &PcCard, unfolded: &mut bool) {
-    ui.add_space(space::M);
-    let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), space::XL), Sense::click());
-    let words = format!("PC, {}, {} of 1000", pc.tier(), pc.score());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &words));
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    if response.clicked() {
-        *unfolded = !*unfolded;
-        if *unfolded {
-            response.scroll_to_me(Some(Align::Min));
-        }
-    }
-    let color = if response.hovered() { kit::accent() } else { kit::pal::muted() };
-    // A small arrow, drawn: to the right when folded, down when open.
-    let c = pos2(row.left() + 6.0, row.center().y);
-    let arrow = if *unfolded { [vec2(-5.0, -2.0), vec2(0.0, 3.0), vec2(5.0, -2.0)] } else { [vec2(-2.0, -5.0), vec2(3.0, 0.0), vec2(-2.0, 5.0)] };
-    ui.painter().add(egui::Shape::line(arrow.map(|a| c + a).to_vec(), Stroke::new(1.5, color)));
-    let inside = Rect::from_min_max(pos2(row.left() + space::L, row.top()), row.max);
-    let mut line = ui.new_child(egui::UiBuilder::new().max_rect(inside).layout(Layout::left_to_right(Align::Center)));
-    line.add(egui::Label::new(RichText::new("PC").font(kit::text_medium(15.0)).color(kit::pal::text())).selectable(false));
-    kit::tag(&mut line, pc.tier(), kit::pal::mint());
-    line.add(egui::Label::new(RichText::new(format!("{} of 1000", pc.score())).color(kit::pal::muted())).selectable(false));
-    if *unfolded {
-        pc_facts(ui, pc);
-    }
-}
-
-/// The facts, then the score they make.
-fn pc_facts(ui: &mut egui::Ui, pc: &PcCard) {
-    for (what, value) in pc_rows(pc) {
-        ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(vec2(92.0, 18.0), Layout::left_to_right(Align::Min), |ui| {
-                ui.set_min_width(92.0);
-                muted(ui, what);
-            });
-            ui.add(egui::Label::new(RichText::new(value).color(kit::pal::text())).wrap());
-        });
-    }
-    ui.add_space(space::S);
-    kit::progress_bar(ui, pc.score() as f32 / 1000.0, ui.available_width());
-    muted(ui, "The graphics card counts most.");
+    rows.into_iter().filter_map(|(n, r)| Some((n, r?))).collect()
 }
 
 /// What is known of a PC, in the order shown.
@@ -648,46 +1184,6 @@ fn treat_buttons(mine: &Outing, takes: bool, can_send: bool) -> Option<[(Treat, 
     })
 }
 
-/// The buttons under it all, always in sight. Returns whether Close was
-/// pressed, and what to send.
-fn footer(ui: &mut egui::Ui, outing: &Outing, visit: Option<&(String, bool, Option<&str>)>, treats: Option<&[(Treat, String, bool); 2]>) -> (bool, Option<Option<Treat>>) {
-    ui.add_space(space::S);
-    kit::divider(ui);
-    ui.add_space(space::S);
-    let (mut close, mut send) = (false, None);
-    ui.horizontal(|ui| {
-        if let Some((label, can, _)) = visit {
-            if kit::secondary_button(ui, label, *can) {
-                send = Some(None);
-            }
-        }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            close = kit::small_button(ui, "Close", true);
-        });
-    });
-    if let Some(treats) = treats {
-        ui.horizontal_wrapped(|ui| {
-            for (treat, label, can) in treats {
-                if kit::small_button(ui, label, *can) {
-                    send = Some(Some(*treat));
-                }
-            }
-            muted(ui, &match outing.treats_left {
-                0 => "No treats left this week.".to_owned(),
-                left => format!("{} left this week", kit::plural(left, "treat")),
-            });
-        });
-    }
-    if let Some(words) = visit.and_then(|v| v.2) {
-        muted(ui, words);
-    }
-    (close, send)
-}
-
-fn muted(ui: &mut egui::Ui, words: &str) {
-    ui.label(RichText::new(words).color(kit::pal::muted()));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -704,7 +1200,7 @@ mod tests {
     #[test]
     fn a_bare_friends_card_draws() {
         let card = Card { name: "Comet".into(), buddy: Buddy::of("Kim"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-        let kim = Friend { key: "kim".into(), owner: String::new(), card, here: false, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, standing: None, holds: vec![], at: None };
+        let kim = friend(card, None);
         let ctx = egui::Context::default();
         kit::setup(&ctx);
         let outing = Outing { name: "Pixel", hidden: false, how: &|_| None, shells: 0, treats_left: 0 };
@@ -719,6 +1215,10 @@ mod tests {
                 assert!(out.shapes.len() > 10);
             }
         }
+    }
+
+    fn friend(card: Card, standing: Option<Standing>) -> Friend {
+        Friend { key: "kim".into(), owner: String::new(), card, here: false, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, standing, holds: vec![], at: None }
     }
 
     fn card_of(ctx: &egui::Context, friend: &Friend, outing: &Outing) -> (bool, Option<Option<Treat>>) {
@@ -740,8 +1240,41 @@ mod tests {
 
     #[test]
     fn nothing_is_said_of_a_number_that_is_nothing() {
-        assert_eq!(number_list(None, 0), vec![]);
-        assert_eq!(number_list(Some(&Standing::default()), 2), [(format!("2 of {}", Feat::ALL.len()), "Achievements")]);
+        let card = Card { name: "Comet".into(), buddy: Buddy::of("Kim"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
+        let kim = friend(card.clone(), Some(Standing::default()));
+        assert_eq!(CardData::of(&of_friend(&kim, false, 100), None, &[]).numbers, [("1".to_owned(), "days together")]);
+        let card = Card { feats: vec![Feat::ALL[0].word().into(), Feat::ALL[1].word().into()], ..card };
+        let kim = friend(card, None);
+        let numbers = CardData::of(&of_friend(&kim, false, 100), None, &[]).numbers;
+        assert_eq!(numbers[1], (format!("2 of {}", Feat::ALL.len()), "achievements"));
+        assert_eq!((played_words(0), played_words(59), played_words(15_600)), (None, Some("59 min".into()), Some("260 h".into())));
+    }
+
+    /// Every shape, front and back, for a friend and for yourself, at the
+    /// smallest window and a large one.
+    #[test]
+    fn every_shape_draws() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let settings = crate::services::settings::SettingsStore::open(None).0;
+        let mut own = CardData::own(settings.get(), &IglooSave::default());
+        (own.name, own.holds) = ("Biscuit".into(), vec!["night".into()]);
+        let foot = Foot::Own(OwnFoot::of(&IglooSave::default(), own.dressed.buddy.species));
+        for size in [vec2(960.0, 660.0), vec2(3440.0, 1440.0)] {
+            for (shape, at) in [(Shape::Standing, CARD), (Shape::LyingDown, vec2(870.0, 390.0)), (Shape::Strip, STRIP)] {
+                for flipped in [false, true] {
+                    let state = State { key: String::new(), play: Play::Wave, since: 0.0, clicks: 0, flipped, turned: -TURN };
+                    ctx.data_mut(|d| d.insert_temp(state_id(), state));
+                    let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, size)), ..Default::default() };
+                    let mut out = ctx.run_ui(input, |ui| {
+                        let drawn = show(ui, Fit::new(egui::Pos2::ZERO, 0.6), Rect::from_min_size(egui::Pos2::ZERO, at), shape, &own, &foot, How::default());
+                        assert!(drawn.pressed.is_none());
+                    });
+                    out.textures_delta.clear();
+                    assert!(out.shapes.len() > 10, "{shape:?} {flipped}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -758,15 +1291,6 @@ mod tests {
         let rows = pc_rows(&PcCard { processor: "Ryzen".into(), memory_gb: 16, ..PcCard::default() });
         assert_eq!(rows, [("Processor", "Ryzen".to_owned()), ("Memory", "16 GB".to_owned())]);
         assert!(pc_rows(&PcCard::default()).is_empty());
-    }
-
-    #[test]
-    fn every_age_fills_the_stage() {
-        assert!(own_height(0.5, 0.9, 400.0) >= 200.0);
-        assert!(own_height(1.3, 0.9, 400.0) <= OLD);
-        // A tall one is drawn smaller, and a low window too.
-        assert!(own_height(1.0, 1.2, 400.0) * 1.2 <= OLD);
-        assert!(own_height(1.0, 1.0, 180.0) <= 180.0);
     }
 
     #[test]

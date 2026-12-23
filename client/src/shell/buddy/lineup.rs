@@ -181,6 +181,9 @@ pub struct You {
     pub(super) pc: Option<PcCard>,
     news: Option<PackNews>,
     song: Option<Song>,
+    /// Minutes played and fish caught, for your own card.
+    pub(super) played: u32,
+    pub(super) fish: u32,
     /// What is switched on (`pc` is `None` for a moment after starting).
     pub(super) shares_pc: bool,
     pub(super) shares_news: bool,
@@ -201,6 +204,8 @@ pub fn you(settings: &Settings, igloo: &IglooSave, rides: &[NightBest], pc: impl
         key: super::key(settings),
         card,
         standing: crate::games::levels::standing(igloo),
+        played: settings.buddy.played,
+        fish: settings.buddy.fish,
         pc: post.pc,
         news: post.news,
         song: post.song,
@@ -209,6 +214,12 @@ pub fn you(settings: &Settings, igloo: &IglooSave, rides: &[NightBest], pc: impl
         shares_song: settings.share_song,
         offline: post.appear_offline,
     })
+}
+
+impl You {
+    pub(super) fn standing(&self) -> Standing {
+        self.standing
+    }
 }
 
 pub(super) struct Place<'a> {
@@ -971,7 +982,7 @@ mod tests {
         let save = crate::games::village::VillageSave { owned: Decor::ALL.to_vec(), out: Decor::ALL.to_vec(), built: Project::ALL.to_vec(), ..Default::default() };
         let finishes = Finishes::new();
         let scene = Scene { save: &save, finishes: &finishes, playing: true, came: None, site: &Site::Unknown, burst: None };
-        let mine = You { key: "me".into(), card: friend("Me", 0).card, standing: Standing::default(), pc: None, news: None, shares_pc: false, shares_news: false, shares_song: false, song: None, offline: false };
+        let mine = You { key: "me".into(), card: friend("Me", 0).card, standing: Standing::default(), played: 0, fish: 0, pc: None, news: None, shares_pc: false, shares_news: false, shares_song: false, song: None, offline: false };
         let outing = Outing { name: "Pixel", hidden: false, how: &|_| None, shells: 0, treats_left: 0 };
         let drawn = |others: &[Friend]| {
             let mut used = 0.0;
