@@ -17,6 +17,7 @@ Semantic Versioning.
   numbers and the send buttons at the foot. FLIP turns it over to the rest.
 - The buddy's places are one slim bar with your treats and every digit of your shells beside it. In a small window
   only the place you are on keeps its name.
+- Game hours and the bar of places fit small and very wide windows better: small print never gets too tiny to read.
 
 ### Fixed
 - Mr. Walrus's game room: the column with Game night, the tables and the picked game no longer runs off the right edge of the window.
