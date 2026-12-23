@@ -1,5 +1,5 @@
 //! Igloo 21 for the pot at the room's shared table (`rooms::igloo21`): the
-//! friends' table's felt and card laying, with everyone's running total in
+//! friends' table's felt (`felt`) and card laying, with everyone's running total in
 //! place of bets. No shells pass through here; the room sees to the pot.
 
 use banada_core::{
@@ -9,7 +9,10 @@ use banada_core::{
 use serde_json::Value;
 
 use super::*;
-use crate::shell::games::room::screens::{Screen, Seated};
+use crate::shell::games::{
+    room::screens::{Screen, Seated},
+    tabletop::{self as top, Number},
+};
 
 /// How long the buttons rest after a pick the site hasn't answered yet.
 const SENT_SECS: f64 = 3.0;
@@ -132,67 +135,61 @@ fn takes_it(table: &Seated) -> (String, Color32) {
 }
 
 impl PotTable {
-    fn clock(&self, painter: &Painter, at: Pos2, width: f32, view: &View, time: f64) {
-        let label = |at: Pos2, words: &str, size: f32, color: Color32| {
-            let galley = painter.layout_job(kit::spaced_job(words, mono(size), color, 0.12));
-            painter.galley(at, galley, color);
-        };
-        label(at - vec2(0.0, 6.0), &format!("ROUND {} / {ROUNDS}", view.round), 12.0, kit::accent());
+    /// The line with the round, and the clock while picks are open.
+    fn bar(&self, ui: &egui::Ui, felt: &Felt, view: &View, time: f64) {
         let left = self.left.0.saturating_sub(((time - self.left.1) * 1000.0) as u64);
-        if left == 0 || !matches!(view.phase, At::Asking | At::Picking) {
-            return;
-        }
-        let y = at.y + 17.0;
-        painter.hline(at.x..=at.x + width, y, Stroke::new(3.0, kit::look().track));
-        let part = (left as f32 / (PICK_SECS * 1000) as f32).min(1.0);
-        kit::paint::neon_line(painter, vec![pos2(at.x, y), pos2(at.x + width * part, y)], 3.0, kit::accent());
-        let secs = left.div_ceil(1000);
-        label(pos2(at.x, y + 8.0), &format!("{secs} {} LEFT", if secs == 1 { "SECOND" } else { "SECONDS" }), 10.0, kit::pal::muted());
+        let round = format!("Round {} / {ROUNDS}", view.round);
+        let (words, part) = if left > 0 && matches!(view.phase, At::Asking | At::Picking) {
+            let secs = left.div_ceil(1000);
+            let words = format!("{round} · {secs} {}", if secs == 1 { "second" } else { "seconds" });
+            (words, (left as f32 / (PICK_SECS * 1000) as f32).min(1.0))
+        } else {
+            (round, 1.0)
+        };
+        top::turn_bar(ui, &felt.stage, felt.bar_y(), &words, part, kit::accent());
     }
 
-    fn result(&self, painter: &Painter, room: Rect, view: &View, table: &Seated) {
-        let walrus = format!("Walrus had {}.", rules::total(&view.walrus).0);
-        let mine = table.your.and_then(|s| view.seats.get(s));
-        if table.over && view.phase != At::Over {
+    fn result(&self, ui: &egui::Ui, felt: &Felt, view: &View, table: &Seated) {
+        let s = &felt.stage;
+        let mine = table.your.and_then(|seat| view.seats.get(seat));
+        let (title, color, line) = if table.over && view.phase != At::Over {
             let (title, color) = takes_it(table);
-            return result_box(painter, room, &title, color, "Nobody else is left at the table.".to_owned());
-        }
-        if view.phase == At::Over {
+            (title, color, "Nobody else is left at the table.".to_owned())
+        } else if view.phase == At::Over {
             let (title, color) = takes_it(table);
-            let last = mine.and_then(|s| s.last).map(|n| format!(" The last round brought you {}.", points(n))).unwrap_or_default();
-            return result_box(painter, room, &title, color, format!("{walrus}{last}"));
-        }
-        let Some((seat, last)) = mine.and_then(|s| Some((s, s.last?))) else { return };
-        let natural = seat.hands.len() == 1 && rules::natural(&seat.hands[0].cards);
-        let (how, color) = match last {
-            1.. if natural => ("Blackjack!", kit::pal::mint()),
-            1.. => ("You win", kit::pal::mint()),
-            0 => ("Even", kit::pal::warm_white()),
-            _ => ("Walrus wins", kit::pal::amber()),
+            let last = mine.and_then(|m| m.last).map(|n| format!("The last round brought you {}.", points(n))).unwrap_or_default();
+            (title, color, last)
+        } else {
+            let Some((seat, last)) = mine.and_then(|m| Some((m, m.last?))) else { return };
+            let natural = seat.hands.len() == 1 && rules::natural(&seat.hands[0].cards);
+            let (how, color) = match last {
+                1.. if natural => ("Blackjack!", kit::pal::mint()),
+                1.. => ("You win", kit::pal::mint()),
+                0 => ("Even", kit::pal::warm_white()),
+                _ => ("Walrus wins", kit::pal::coral()),
+            };
+            (format!("{how} · {} points", points(last)), color, String::new())
         };
-        result_box(painter, room, &format!("{how} · {}", points(last)), color, walrus);
+        top::result_plate(ui, s, s.centred(0.0, s.pick(424.0, 242.0), s.pick(660.0, 380.0), s.pick(64.0, 40.0)), &title, color, 1.0);
+        if !line.is_empty() {
+            felt.line(ui, s.cx(), s.pick(398.0, 284.0), s.pick(600.0, 270.0), 1, &line, s.pick(18.0, 13.0), kit::pal::text());
+        }
     }
 
     /// The buttons, or what is being waited for, or how it all came out.
-    fn controls(&mut self, ui: &mut egui::Ui, view: &View, answer: &Answer, table: &Seated, time: f64) -> Option<Play> {
-        let line = |ui: &mut egui::Ui, line: &str| {
-            ui.allocate_ui_with_layout(vec2(ui.available_width(), 36.0), egui::Layout::top_down(egui::Align::Center), |ui| words(ui, line, kit::pal::text()));
-        };
-        if (table.over || view.phase == At::Over) && !self.cloth.busy(answer) {
-            kit::centred_row(ui, "order", |ui| {
-                ui.spacing_mut().item_spacing.x = space::L;
-                for (place, s) in order(view) {
+    fn controls(&mut self, ui: &mut egui::Ui, felt: &Felt, view: &View, answer: &Answer, table: &Seated, time: f64) -> Option<Play> {
+        if (table.over || view.phase == At::Over) && !felt.cloth.busy(answer) {
+            let all: Vec<String> = order(view)
+                .into_iter()
+                .map(|(place, s)| {
                     let name = table.seats.get(s).map_or("A friend", |f| f.name.as_str());
-                    let color = if place == 1 { kit::pal::amber() } else { kit::pal::text() };
-                    ui.label(RichText::new(format!("{place}. {name}  {}", points(view.seats[s].score))).font(text_strong(16.0)).color(color));
-                }
-            });
+                    format!("{place}. {name}  {}", points(view.seats[s].score))
+                })
+                .collect();
+            felt.waiting(ui, &all.join("     "));
             return None;
         }
-        let Some((seat, chair)) = answer.me.zip(answer.mine()) else {
-            line(ui, "");
-            return None;
-        };
+        let (seat, chair) = answer.me.zip(answer.mine())?;
         let slow: Vec<String> = answer
             .seats
             .iter()
@@ -202,28 +199,42 @@ impl PotTable {
             .collect();
         let slow = if slow.is_empty() { String::new() } else { format!(" Waiting for {}.", listed(&slow)) };
         match answer.phase {
-            _ if self.cloth.busy(answer) && !self.cloth.lies(answer, seat) => line(ui, ""),
-            Phase::Betting if view.phase == At::Looking => line(ui, "Next round in a moment."),
-            Phase::Asking | Phase::Picking if chair.ready => line(ui, &format!("Ready.{slow}")),
-            Phase::Asking if !chair.asks => line(ui, &format!("Waiting for the others.{slow}")),
-            Phase::Picking if chair.active().is_none() => line(ui, &format!("Your hand is done.{slow}")),
+            _ if felt.cloth.busy(answer) && !felt.cloth.lies(answer, seat) => {}
+            Phase::Betting if view.phase == At::Looking => felt.waiting(ui, "Next round in a moment."),
+            Phase::Asking | Phase::Picking if chair.ready => felt.waiting(ui, &format!("Ready.{slow}")),
+            Phase::Asking if !chair.asks => felt.waiting(ui, &format!("Waiting for the others.{slow}")),
+            Phase::Picking if chair.active().is_none() => felt.waiting(ui, &format!("Your hand is done.{slow}")),
             Phase::Asking | Phase::Picking => {
-                let rest = REST - (time - self.cloth.mine_at);
+                let rest = REST - (time - felt.cloth.mine_at);
                 if rest > 0.0 {
                     ui.ctx().request_repaint_after(Duration::from_secs_f64(rest));
                 }
                 let waiting = self.sent.is_some_and(|(r, b, at)| (r, b) == (view.round, view.beat) && time - at < SENT_SECS);
-                let ready = rest <= 0.0 && !waiting && self.cloth.lies(answer, seat);
-                let insurance = ("Insurance".to_owned(), "Costs half a point, and pays a whole one if the Walrus has a blackjack.".to_owned());
-                return move_row(ui, &round_of(chair, answer), answer.phase == Phase::Asking, insurance, |p| ready && answer.can(p, 0));
+                let ready = rest <= 0.0 && !waiting && felt.cloth.lies(answer, seat);
+                let round = round_of(chair, answer);
+                let words = MoveWords {
+                    stand: format!("stay on {}", cards::total_words(&round.hands[round.active().unwrap_or(0)].cards)),
+                    double: "win or lose twice, one card".to_owned(),
+                    split: "two hands, each counts".to_owned(),
+                    surrender: "give up, lose half a point".to_owned(),
+                    insure_name: "Insurance".to_owned(),
+                    insure: "Costs half a point, and pays a whole one if the Walrus has a blackjack.".to_owned(),
+                    even: "Take your point now, even if the Walrus has blackjack.".to_owned(),
+                };
+                return felt.move_row(ui, &round, answer.phase == Phase::Asking, &words, ready, |p| answer.can(p, 0));
             }
-            _ => line(ui, ""),
+            _ => {}
         }
         None
     }
 }
 
 impl Screen for PotTable {
+    /// The whole page: the table does not scroll.
+    fn roomy(&self) -> bool {
+        true
+    }
+
     fn show(&mut self, ui: &mut egui::Ui, table: &Seated) -> Option<Value> {
         let view = serde_json::from_value::<View>(table.view.clone()).ok()?;
         let answer = answer_of(&view, table);
@@ -249,12 +260,10 @@ impl Screen for PotTable {
         if faces.len() != answer.seats.len() {
             return None;
         }
-
-        // As wide as the page, and as tall as leaves the buttons in sight.
-        let used = ui.next_widget_position().y - ui.min_rect().top();
-        let page = ui.available_width();
-        let under = kit::PAGE_MARGIN_TOP + 124.0;
-        let rect = super::place(ui, page, ui.clip_rect().height() - used - under);
+        // What is left of the page under the room's own buttons.
+        let mut rect = ui.available_rect_before_wrap();
+        rect.max.y = rect.max.y.min(ui.clip_rect().bottom() - 14.0);
+        rect.max.y = rect.max.y.max(rect.min.y + 420.0);
 
         let busy = self.cloth.busy(&answer);
         let last = answer.mine().filter(|_| answer.over && !busy).and_then(|c| c.gain);
@@ -265,15 +274,35 @@ impl Screen for PotTable {
             _ if busy => Walrus::Dealing,
             _ => Walrus::Calm,
         };
-        let baize = Baize { cloth: &self.cloth, reactions: &self.reactions, moves: table.moves, aurora: false, time };
-        let clock = |painter: &Painter, at: Pos2, width: f32| self.clock(painter, at, width, &view, time);
-        let corner = baize.felt(ui, rect, &answer, &faces, walrus, says(&view, busy), clock, &added);
-        if (answer.over || table.over) && !busy {
-            self.result(&ui.painter().with_clip_rect(rect.intersect(ui.clip_rect())), corner, &view, table);
+        let cloth = std::mem::take(&mut self.cloth);
+        let stage = felt::stage_in(rect);
+        let felt = Felt { stage, cloth: &cloth, reactions: &self.reactions.clone(), moves: table.moves, aurora: false, time };
+        felt.walrus(ui, walrus, &says(&view, busy), &answer);
+        felt.walrus_cards(ui, &answer);
+        felt.seats(ui, &answer, &faces, &added);
+        if let Some((seat, _)) = answer.me.zip(answer.mine()) {
+            felt.my_buddy(ui, &answer, faces[seat].as_ref(), last.is_some_and(|g| g > 0));
+            felt.my_hands(ui, &answer, &|_| None);
+            if let [cards] = cloth.hands[seat].as_slice() {
+                if !cards.is_empty() && !answer.over && !busy {
+                    top::ladder(ui, &stage, stage.pick(440.0, 262.0), rules::total(cards).0);
+                }
+            }
+            if let Some(mine) = view.seats.get(seat) {
+                let x = stage.pick(stage.cx() + stage.side() - 20.0, stage.cx() + 240.0);
+                let total = points(mine.score);
+                let number = Number { label: "Your total", amount: &total, label_color: kit::pal::amber(), color: kit::pal::warm_white(), size: stage.pick(56.0, 32.0), glow: true };
+                top::number(ui, &stage, stage.at(x, stage.pick(510.0, 318.0)), egui::Align::Center, stage.len(stage.pick(300.0, 170.0)), &number);
+            }
         }
-
-        ui.add_space(space::S);
-        let play = self.controls(ui, &view, &answer, table, time);
+        if (answer.over || table.over) && !busy {
+            self.result(ui, &felt, &view, table);
+        }
+        self.bar(ui, &felt, &view, time);
+        let play = self.controls(ui, &felt, &view, &answer, table, time);
+        // Taken up last: the buttons' own scopes must not add to it.
+        ui.allocate_rect(rect, Sense::hover());
+        self.cloth = cloth;
         if left > 0 {
             ui.ctx().request_repaint_after(Duration::from_millis(200));
         }

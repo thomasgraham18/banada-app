@@ -14,6 +14,8 @@ Semantic Versioning.
 - **Buildings pay at once:** each one adds 10% to everything your village earns from the moment it stands, and keeps it through a Thaw. The one-off shell gift for building is gone.
 - **Tools you can feel:** each pair of mittens makes taps half as strong again, and each ice pick makes the Flurry 20 seconds longer. Their prices now follow your village.
 - **A new table at Igloo 21,** alone and in the hands of the day: the whole game on one screen with no scrolling, big buttons that say what each move does or costs, what your bet would win or lose before you deal, Undo and Max by the chips, and the rules one press away.
+- **The friends' table at Igloo 21 has a new look**, the pot game too: your friends sit around Mr. Walrus,
+  your cards and buttons are big at the bottom, and every button says what it does.
 
 ### Added
 - **Game hours:** Banada now keeps how long you play each game, by month and year, on a new "Game hours"
