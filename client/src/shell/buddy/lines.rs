@@ -133,17 +133,6 @@ pub fn is_night(hour: u16) -> bool {
 /// What it says until it has its aura (`needs_aura`).
 pub const MISSING: &str = "I think I'm missing something.";
 
-/// Who it is, in a sentence, for its page.
-pub fn nature(b: &Buddy) -> &'static str {
-    match b.temper {
-        Temper::Sleepy => "Sleepy by nature: best left lying where it is.",
-        Temper::Nosy => "Nosy by nature: it reads everything you do.",
-        Temper::Brave => "Brave by nature: nothing gets past it.",
-        Temper::Chatty => "Chatty by nature: it always has news.",
-        Temper::Gremlin => "A gremlin by nature: whatever it was, it wasn't it.",
-    }
-}
-
 /// Its first words, to somebody who answered: a night owl says so.
 pub fn first_words(b: &Buddy, answers: &Answers) -> String {
     if !answers.night_owl() {

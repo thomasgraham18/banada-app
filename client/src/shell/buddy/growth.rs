@@ -12,11 +12,14 @@ use banada_core::{
 };
 use banada_ui::buddy::Hat;
 
-use crate::services::{
+use crate::{
+    games::{save::IglooSave, visits::FRIENDS_FOR_A_HAT},
+    services::{
     deeds::{Deed, Tool},
     notify::{Level, Notifications},
     settings::{BuddySave, SettingsStore},
     year::Event,
+    },
 };
 
 /// Buddies came to Banada then: no earlier for one that moved in before this
@@ -241,6 +244,16 @@ pub fn progress(feat: Feat, save: &BuddySave) -> Option<(u32, u32)> {
     Some((have.min(need), need))
 }
 
+/// `progress`, with the two visiting ones, which are counted in the igloo.
+pub fn progress_with_visits(feat: Feat, save: &BuddySave, igloo: &IglooSave) -> Option<(u32, u32)> {
+    let of = FRIENDS_FOR_A_HAT as u32;
+    match feat {
+        Feat::OpenDoor => Some(((igloo.hosted.len() as u32).min(of), of)),
+        Feat::OutVisiting => Some(((igloo.visited.len() as u32).min(of), of)),
+        _ => progress(feat, save),
+    }
+}
+
 /// Give what was just achieved. `seen`: the three nobody counts, if true now.
 pub fn achieve(seen: &[Feat], settings: &mut SettingsStore, notes: &mut Notifications) {
     for &feat in Feat::ALL {
@@ -280,10 +293,23 @@ pub fn achieve(seen: &[Feat], settings: &mut SettingsStore, notes: &mut Notifica
     }
 }
 
-/// One line of "what helps it grow": the words, its points, how often it
-/// counted today and how often it can (0 = as often as there are things).
+/// The things that help it grow, in the order its page shows them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Helps {
+    TurnedUp,
+    Brought,
+    Pack,
+    Hour,
+    BuddyGame,
+    Tool,
+    Slide,
+    Visit,
+}
+
+/// One of them: its points, how often it counted today and how often it can
+/// (0 = as often as there are things).
 pub struct Help {
-    pub words: &'static str,
+    pub what: Helps,
     pub points: u32,
     pub done: usize,
     pub of: usize,
@@ -293,16 +319,16 @@ pub fn helps(save: &BuddySave) -> [Help; 8] {
     let count = |deed: &Deed| usize::from(save.today.contains(&deed.key()));
     let starting = |with: &str| save.today.iter().filter(|k| k.starts_with(with)).count();
     let cared = CARING.iter().map(|&t| count(&Deed::Tool(t))).sum();
-    let help = |words, points, done, of| Help { words, points, done, of };
+    let help = |what, points, done, of| Help { what, points, done, of };
     [
-        help("Open Banada", DAY_POINTS, 1, 1),
-        help("Bring in an update or a pack", points(&Deed::Brought(String::new())), starting("brought:"), 0),
-        help("Use a tool: Check my PC, Repair", points(&Deed::Tool(Tool::CheckPc)), cared, CARING.len()),
-        help("Play a pack for 10 minutes", points(&Deed::Played(10)), count(&Deed::Played(10)), 1),
-        help("Play for an hour", points(&Deed::Played(60)), count(&Deed::Played(60)), 1),
-        help("Slide 100 m in Snow Run", points(&Deed::Slide), count(&Deed::Slide), 1),
-        help("Play a buddy game for 3 minutes", points(&Deed::Together), count(&Deed::Together), 1),
-        help("Send your buddy visiting, or get a visitor", points(&Deed::Visit), count(&Deed::Visit), 1),
+        help(Helps::TurnedUp, DAY_POINTS, 1, 1),
+        help(Helps::Brought, points(&Deed::Brought(String::new())), starting("brought:"), 0),
+        help(Helps::Pack, points(&Deed::Played(10)), count(&Deed::Played(10)), 1),
+        help(Helps::Hour, points(&Deed::Played(60)), count(&Deed::Played(60)), 1),
+        help(Helps::BuddyGame, points(&Deed::Together), count(&Deed::Together), 1),
+        help(Helps::Tool, points(&Deed::Tool(Tool::CheckPc)), cared, CARING.len()),
+        help(Helps::Slide, points(&Deed::Slide), count(&Deed::Slide), 1),
+        help(Helps::Visit, points(&Deed::Visit), count(&Deed::Visit), 1),
     ]
 }
 
@@ -381,7 +407,8 @@ mod tests {
         assert_eq!(did(&Deed::Visit, &mut settings, &mut notes, "2027-01-01"), 1);
         assert_eq!(did(&Deed::Tool(Tool::CheckPc), &mut settings, &mut notes, "2027-01-01"), 2);
         assert_eq!(settings.get().buddy.tools, ["help", "send", "check-pc"]);
-        let tools = &helps(&settings.get().buddy)[2];
+        let tools = &helps(&settings.get().buddy)[5];
+        assert_eq!(tools.what, Helps::Tool);
         assert_eq!((tools.done, tools.of), (1, 2));
     }
 

@@ -51,13 +51,11 @@ pub fn surprise(wheel: &mut Wheel) {
 
 impl BuddyUi {
     /// The name wheel is open.
-    #[allow(dead_code)] // the buddy page is next to use it
     pub fn renaming(&self) -> bool {
         self.rename.is_some()
     }
 
-    /// Open the wheel, as "Change name" does.
-    #[allow(dead_code)] // the buddy page is next to use it
+    /// Open the wheel, as "Change name" and the card's "Rename" do.
     pub fn open_rename(&mut self, current: &str) {
         self.rename = Some(wheel(current));
     }

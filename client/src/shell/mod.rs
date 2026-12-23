@@ -137,8 +137,8 @@ pub enum Nav {
     StopJam,
     /// Home's Thaw & Order line: the whole list, in the game room.
     Rulings,
-    /// "Level up" on the buddy's page: buy the next level.
-    LevelUp,
+    /// "Level up" on the buddy's page: buy this many levels.
+    LevelUp(u32),
     /// Home's Brick by Brick line: the haul has been seen.
     CollectHaul,
     /// Home's goal line: the village page, where a share is given.
@@ -1832,7 +1832,12 @@ impl eframe::App for App {
             Page::CheckPc => nav = check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)).or(nav),
             Page::Space => space_page::show(ui, disk_space, cx.settings.get().prism_exe.clone()),
             Page::Settings => settings_page::show(ui, &mut cx, settings_tab, updates, content, report, account, desk_away),
-            Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get(), shelf, &|visit| friends.waving(visit)).or(nav),
+            Page::Buddy => {
+                let igloo = games.igloo.get();
+                let wake = ctx.clone();
+                let you = buddy::lineup::you(cx.settings.get(), igloo, friends.rides(), || crate::services::pc::card(move || wake.request_repaint()), media.song(), now_secs());
+                nav = buddy.page(ui, cx.settings, friends, igloo, shelf, you).or(nav);
+            }
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
             Page::GameNight | Page::Fair | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket => {
                 let moves = buddy.moves();
@@ -1936,8 +1941,8 @@ impl eframe::App for App {
                 self.games.room.side.open_rulings();
                 self.go(Page::GameNight);
             }
-            Some(Nav::LevelUp) => {
-                self.games.igloo.update(|s| crate::games::levels::buy(s, 1));
+            Some(Nav::LevelUp(levels)) => {
+                self.games.igloo.update(|s| crate::games::levels::buy(s, levels));
                 ctx.request_repaint();
             }
             Some(Nav::Wave(visit)) => {

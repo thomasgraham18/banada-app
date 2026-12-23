@@ -1,4 +1,4 @@
-//! The trophy shelf, and the one trophy a buddy carries. What a friend holds
+//! The trophies, and the one a buddy carries. What a friend holds
 //! is `Friend::holds`, newest first (`banada_core::talk`); a word this build
 //! doesn't know is left out.
 //!
@@ -6,8 +6,8 @@
 //! until it has one it is a cup.
 
 use banada_core::talk::{self, EVERY_FRIEND, EVERY_GAME, NIGHT_CROWN, THREE_NIGHTS, TUSK};
-use banada_ui::{self as kit, igloo_art::paint_tusk, space, sprite::Pose, sticker::Sticker};
-use eframe::egui::{self, Painter, Pos2, Rect, Sense, Vec2};
+use banada_ui::{self as kit, igloo_art::paint_tusk, sprite::Pose, sticker::Sticker};
+use eframe::egui::{Painter, Pos2, Rect, Vec2};
 
 use super::lines;
 
@@ -86,17 +86,13 @@ pub fn paint_in_hand(painter: &Painter, foot: Pos2, height: f32, holds: &[String
         Some(game) => {
             let what = sticker(game, Metal::Gold);
             let size = Vec2::splat(height * 0.95);
-            let rect = Rect::from_min_size(foot - egui::vec2(size.x / 2.0, size.y), size);
+            let rect = Rect::from_min_size(foot - eframe::egui::vec2(size.x / 2.0, size.y), size);
             kit::sticker::paint_in(painter, kit::sticker::fitted(rect, what, 1.0), what, Pose::default());
         }
         None => {}
     }
 }
 
-/// How large a trophy is on the shelf.
-const TROPHY: f32 = 48.0;
-
-/// The shelf: everything held, newest first. Nothing if there is nothing.
 /// Draw the trophy `word` names into `rect`, standing on its bottom. Returns
 /// what it is and how it was earned; `None`: a trophy this build doesn't know,
 /// and nothing is drawn.
@@ -111,28 +107,39 @@ pub fn paint_trophy(painter: &Painter, rect: Rect, word: &str) -> Option<String>
     Some(one.words)
 }
 
-pub fn row(ui: &mut egui::Ui, holds: &[String]) {
-    let shown: Vec<Trophy> = holds.iter().filter_map(|w| trophy(w)).collect();
-    if shown.is_empty() {
-        return;
-    }
-    ui.add_space(space::M);
-    kit::section_label(ui, "Trophies");
-    ui.add_space(space::S);
-    ui.horizontal_wrapped(|ui| {
-        for one in shown {
-            let (rect, response) = ui.allocate_exact_size(Vec2::splat(TROPHY), Sense::hover());
-            let painter = ui.painter();
-            if one.game == "holdem" && one.metal.is_none() {
-                paint_tusk(painter, rect.center_bottom() - egui::vec2(0.0, 4.0), TROPHY - 8.0);
-            } else {
-                kit::sticker::paint(painter, rect.shrink(1.0), sticker(&one.game, one.metal.unwrap_or(Metal::Gold)));
-            }
-            painter.hline(rect.x_range().expand(ui.spacing().item_spacing.x / 2.0), rect.bottom(), egui::Stroke::new(1.0, kit::look().line));
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &one.words));
-            response.on_hover_text(one.words);
-        }
-    });
+/// The name under a trophy on the Collection's shelf, and the line under it.
+pub fn named(word: &str) -> Option<(&'static str, &'static str)> {
+    let one = trophy(word)?;
+    let special = match word {
+        TUSK => Some(("Lucky Tusk", "Last Hold'em game")),
+        NIGHT_CROWN => Some(("Night Crown", "Last Game Night")),
+        EVERY_FRIEND => Some(("Every friend", "Beat them all")),
+        EVERY_GAME => Some(("Every game", "Won at each")),
+        THREE_NIGHTS => Some(("Three Nights", "Won three")),
+        _ => None,
+    };
+    special.or_else(|| {
+        let how = match one.metal {
+            Some(Metal::Bronze) => "First win",
+            Some(Metal::Silver) => "10 wins",
+            Some(Metal::Gold) => "50 wins",
+            None => "Won the last one",
+        };
+        Some((lines::title(&one.game)?, how))
+    })
+}
+
+/// "Silver at Kings of the Ice, 10 wins": the next one the newest trophy
+/// short of gold leads to.
+pub fn next_to_win(holds: &[String]) -> Option<String> {
+    holds.iter().filter_map(|w| trophy(w)).find_map(|one| {
+        let (metal, wins) = match one.metal? {
+            Metal::Bronze => ("Silver", 10),
+            Metal::Silver => ("Gold", 50),
+            Metal::Gold => return None,
+        };
+        Some(format!("{metal} at {}, {wins} wins", lines::title(&one.game)?))
+    })
 }
 
 #[cfg(test)]
@@ -151,5 +158,15 @@ mod tests {
         assert_eq!(in_hand(&words(&["tusk", "chess"]), true), Some("tusk"));
         assert_eq!(in_hand(&words(&["chess_gold"]), false), None);
         assert_eq!(in_hand(&[], true), Some("tusk"), "an older site");
+    }
+
+    #[test]
+    fn a_trophy_has_a_name_and_leads_to_the_next() {
+        assert_eq!(named("night_crown"), Some(("Night Crown", "Last Game Night")));
+        assert_eq!(named("chess_bronze"), Some((lines::title("chess").unwrap(), "First win")));
+        assert_eq!(named("chess_tin"), None);
+        let holds = words(&["night_crown", "fleet_gold", "chess_bronze"]);
+        assert_eq!(next_to_win(&holds), Some(format!("Silver at {}, 10 wins", lines::title("chess").unwrap())));
+        assert_eq!(next_to_win(&words(&["fleet_gold"])), None);
     }
 }
