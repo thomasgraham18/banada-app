@@ -7,6 +7,9 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- **A new table at Igloo 21,** alone and in the hands of the day: the whole game on one screen with no scrolling, big buttons that say what each move does or costs, what your bet would win or lose before you deal, Undo and Max by the chips, and the rules one press away.
+
 ### Fixed
 - Mr. Walrus's game room: the column with Game night, the tables and the picked game no longer runs off the right edge of the window.
 - Game tables stand in the middle of the page, over their buttons, and grow with the window: Igloo 21, Hold'em, chess, the game room's boards and Snow Run.
