@@ -159,8 +159,6 @@ pub(super) struct Ahead {
     pub ground: f32,
     /// How large the next stage is drawn.
     pub tall: f32,
-    /// The wide form: more scenery along the way.
-    pub big: bool,
 }
 
 /// The room a mark's words take on the line.
@@ -185,7 +183,7 @@ pub(super) fn spread(mut wanted: Vec<f32>, from: f32, to: f32) -> Vec<f32> {
 
 /// The moments to come and the next stage.
 pub(super) fn ahead(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Ahead, me: &Me, settings: &mut SettingsStore) {
-    let Ahead { from, to, ground, tall, big } = at;
+    let Ahead { from, to, ground, tall } = at;
     let painter = ui.painter().clone();
     let d = &me.dressed;
     let points = growth::total(&me.save);
@@ -196,18 +194,13 @@ pub(super) fn ahead(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Ahead,
     let end = to - room * 0.55;
     let moments = coming(days, points);
     let last = moments.last().map_or(Stage::Elder.least_days(), |m| m.day.max(Stage::Elder.least_days()));
-    let start = from + 20.0 + if big { 60.0 } else { 44.0 };
+    let start = from + 64.0;
     let span = (end - start - 110.0).max(1.0);
 
     // Things of the village along the way.
     let way = end - from;
     if way > 500.0 {
-        let scenery: &[(Sticker, f32, f32)] = if big {
-            &[(Sticker::GreatSpruce, 0.41, 150.0), (Sticker::Snowman, 0.55, 112.0), (Sticker::Lantern, 0.62, 90.0), (Sticker::PlaceHotSpring, 0.79, 70.0)]
-        } else {
-            &[(Sticker::GreatSpruce, 0.51, 116.0), (Sticker::Snowman, 0.75, 90.0)]
-        };
-        for &(what, along, high) in scenery {
+        for (what, along, high) in [(Sticker::GreatSpruce, 0.51, 116.0), (Sticker::Snowman, 0.75, 90.0)] {
             let foot = fit.pos(from + way * along, ground + 6.0);
             sticker::stand(&painter, foot, fit.len(high), what, Pose { alpha: 0.6, ..Pose::default() });
         }

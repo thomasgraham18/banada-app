@@ -17,7 +17,7 @@ use banada_core::{
     gamenight::NightState,
     gamenight_result::NightGame,
     rooms::{Ask, RoomView},
-    talk::{night_game, Tally},
+    talk::Tally,
 };
 use banada_ui::{
     self as kit,
@@ -33,7 +33,7 @@ use self::games::{Choice, Filter, Marks, Shelf, Tile};
 use super::{kind_of, look_of, now_ms, screens::screen, GameRoom, ME};
 use crate::shell::{
     buddy::{self, lineup, Opened},
-    games::{pictures, top_bar, Desk, Page, Purse, Who},
+    games::{top_bar, Desk, Page, Purse, Who},
     Nav,
 };
 
@@ -59,6 +59,8 @@ pub struct Lobby {
     unfolded: bool,
     /// How tall the small page's dock was (units).
     dock: f32,
+    /// What the right column had left over (units), to open up its parts.
+    loose: f32,
 }
 
 /// What a frame of the page shows.
@@ -104,7 +106,7 @@ pub(super) fn show(room: &mut GameRoom, ui: &mut egui::Ui, desk: &mut Desk, frie
     }
     let mut did = Did::default();
     match sheet.arrangement {
-        Arrangement::Full { big } => full(room, ui, sheet, big, desk, friends, &seen, &mut did),
+        Arrangement::Full => full(room, ui, sheet, desk, friends, &seen, &mut did),
         Arrangement::Small => small::show(room, ui, sheet, desk, friends, &seen, &mut did),
     }
     act(room, ui.ctx(), desk, friends, did)
@@ -182,14 +184,10 @@ fn board_line(rows: &[(Option<&str>, u32)]) -> String {
 /// The newest ruling, and who it is about.
 fn thaw(room: &GameRoom, desk: &Desk, friends: &[Friend]) -> cards::Thaw {
     let Some(ruling) = room.side.rulings.last() else {
-        return cards::Thaw { line: "The court has nothing on its desk.".to_owned(), game: None, about: None, by: None };
+        return cards::Thaw { line: "The court has nothing on its desk.".to_owned(), about: None, by: None };
     };
     let buddy_of = |key: &str| if key.is_empty() { Some(desk.dressed()) } else { dressed(key, desk, friends).map(|d| d.1) };
-    let game = night_game(&ruling.id_of_game).and_then(|game| match look_of(game) {
-        Some(look) => Some((look.picture, (look.color)())),
-        None => (game == NightGame::Holdem).then(|| (pictures::holdem as games::Picture, kit::pal::holdem())),
-    });
-    cards::Thaw { line: ruling.words.clone(), game, about: buddy_of(&ruling.about), by: ruling.by.as_deref().and_then(buddy_of) }
+    cards::Thaw { line: ruling.words.clone(), about: buddy_of(&ruling.about), by: ruling.by.as_deref().and_then(buddy_of) }
 }
 
 /// Do what was pressed.
@@ -248,7 +246,7 @@ struct Picker {
 
 fn picker(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, picker: &Picker, desk: &Desk, seen: &Seen, did: &mut Did) -> Option<Page> {
     let (middle, size) = picker.title;
-    fit.title(ui.painter(), 6.0, middle, Align::Min, size, picker.tabs[0] - 16.0, "Pick a game");
+    fit.title(ui.painter(), 6.0, middle, Align::Min, size, picker.tabs[0] - 36.0, "Pick a game");
     let [x, y, wide, tall] = picker.tabs;
     let chosen = Filter::ALL.iter().position(|f| f.0 == room.lobby.filter).unwrap_or(0);
     if let Some(i) = fit.segmented(ui, fit.rect(x, y, wide, tall), &Filter::ALL.map(|f| f.1), chosen) {
@@ -264,14 +262,14 @@ fn picker(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, picker: &Picker, des
 }
 
 #[allow(clippy::too_many_arguments)]
-fn full(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, big: bool, desk: &mut Desk, friends: &[Friend], seen: &Seen, did: &mut Did) {
+fn full(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, friends: &[Friend], seen: &Seen, did: &mut Did) {
     let fit = sheet.fit;
     let (w, h) = (sheet.size.x, sheet.size.y);
+    sheet.walls(ui);
     did.nav = bar(ui, fit, w, desk);
     let bottom = h - UNDER;
-    // The columns between the 1920 drawing's widths and the ultrawide one's.
-    let wider = ((w - 2150.0) / 950.0).clamp(0.0, 1.0);
-    let (left, gap, middle) = (680.0 + 250.0 * wider, 44.0 + 16.0 * wider, 900.0 + 390.0 * wider);
+    let (left, middle, right) = (sheet.wide([490.0, 680.0, 960.0]), sheet.wide([660.0, 900.0, 1240.0]), sheet.wide([390.0, 500.0, 800.0]));
+    let gap = (w - left - middle - right) / 2.0;
     let table_x = left + gap;
     let right_x = table_x + middle + gap;
 
@@ -279,36 +277,43 @@ fn full(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, big: bool, desk: &
     let columns = if seen.tiles.len() <= 4 { 2 } else { 3 };
     let rows = seen.tiles.len().div_ceil(columns).max(2);
     let row = (bottom - TOP - 100.0 + 18.0) / rows as f32;
-    let size = if big { 76.0 } else { 66.0 };
-    let tabs = if big { 400.0 } else { 310.0 };
+    let size = 60.0;
+    let tabs = sheet.wide([260.0, 310.0, 340.0]);
     let shelf = Picker {
         title: (TOP - 6.0 + size / 2.0, size),
         tabs: [left - tabs, TOP + 10.0, tabs, 48.0],
         top: TOP + 100.0,
-        how: Shelf { cols: columns, row, picture: row * 0.56, font: if big { 23.0 } else { 20.0 }, told: true },
+        how: Shelf { cols: columns, row, picture: row * 0.56, font: 20.0, told: true },
         width: left,
     };
     let hovered = picker(room, ui, fit, &shelf, desk, seen, did);
 
     // Who is waiting, Game Night and the boards.
-    let column = Rect::from_min_size(fit.pos(right_x - GLOW, TOP), fit.vec(w - right_x + 2.0 * GLOW, bottom - TOP));
+    let column = Rect::from_min_size(fit.pos(right_x - GLOW, TOP), fit.vec(right + 2.0 * GLOW, bottom - TOP));
     let mut side = ui.new_child(UiBuilder::new().max_rect(column));
     egui::ScrollArea::vertical().id_salt("room-side").auto_shrink([false, false]).show(&mut side, |ui| {
         let at = Fit::new(ui.cursor().min + vec2(fit.len(GLOW), 0.0), fit.k);
-        let width = w - right_x;
+        let width = right;
+        // What was left over last frame opens up the parts.
+        let loose = room.lobby.loose;
         let mut y = 16.0;
         y += waiting::heading(ui, at, y, width, friends);
-        y = tickets(ui, at, y, width, false, &seen.tickets, 0, did) + 44.0 - 16.0;
-        y = night_part(room, ui, at, y, width, big, desk, friends, seen, did);
-        let columns = width >= 620.0;
-        let least = if columns { cards::LEAST_COLUMN } else { 2.0 * cards::LEAST_ROW + 20.0 };
+        y = tickets(ui, at, y, width, false, &seen.tickets, 0, did) + 28.0 + loose / 2.0;
+        y = night_part(room, ui, at, y, width, desk, friends, seen, did) + loose / 2.0;
         // Two units short of the end, or rounding cuts the last card's edge.
-        let tall = (bottom - TOP - y - 2.0).max(least);
-        card_row(room, ui, at, cards::Place { y, width, height: tall, columns }, seen);
+        let left = bottom - TOP - y - 2.0;
+        let tall = left.clamp(2.0 * cards::LEAST_ROW + cards::GAP, 2.0 * cards::most_row(width) + cards::GAP);
+        card_row(room, ui, at, cards::Place { y, width, height: tall }, seen);
+        let spare = (loose + left - tall).max(0.0);
+        if (spare - loose).abs() > 1.0 {
+            room.lobby.loose = spare;
+            ui.ctx().request_repaint();
+        }
         ui.allocate_rect(at.rect(0.0, 0.0, width, y + tall), Sense::hover());
     });
 
-    table(room, ui, fit, Table { x: table_x, width: middle, bottom, height: h, wide: middle >= 1180.0 }, desk, friends, seen, hovered, did);
+    table(room, ui, fit, Table { x: table_x, width: middle, bottom, height: h }, desk, friends, seen, hovered, did);
+    ui.allocate_rect(fit.rect(0.0, 0.0, w, h), Sense::hover());
 }
 
 /// The tickets from `start` in `seen`, or that nobody waits. More than two
@@ -345,11 +350,11 @@ fn tickets(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, compact: bool, ticke
 
 /// Game Night, once the site has been heard. Returns where the next part goes.
 #[allow(clippy::too_many_arguments)]
-fn night_part(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, big: bool, desk: &Desk, friends: &[Friend], seen: &Seen, did: &mut Did) -> f32 {
+fn night_part(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, desk: &Desk, friends: &[Friend], seen: &Seen, did: &mut Did) -> f32 {
     let Some(state) = &seen.night else { return y };
     // The night is everyone's, so nothing closed to friends is voted on.
     let hidden = room.closed.held.union(&room.closed.early).copied().collect();
-    let (press, end) = night::show(ui, &night::Column { fit, y, width, big }, state, &mut room.lobby.picking, &hidden, desk, friends);
+    let (press, end) = night::show(ui, &night::Column { fit, y, width }, state, &mut room.lobby.picking, &hidden, desk, friends);
     did.night = press.or(did.night.take());
     // Countdowns move.
     ui.ctx().request_repaint_after(std::time::Duration::from_secs(20));
@@ -392,6 +397,9 @@ fn fair_link(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, centred: bool, desk: &
     }
 }
 
+/// The page's scale at which the choices have their usual size.
+const OPTIONS_AT: f32 = 0.68;
+
 /// The picked game's choices, centred on `x` with their top at `y`.
 fn options(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, game: NightGame) {
     let Some((_, fresh)) = screen(game) else { return };
@@ -401,6 +409,8 @@ fn options(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wid
     let at = fit.pos(x, y) - vec2(size.x / 2.0, 0.0);
     let most = vec2(fit.len(width), ui.ctx().content_rect().height());
     let mut child = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_size(at, most)));
+    // The size of the page's own words, as far as they can be read.
+    kit::fit::flow(&mut child, (fit.k / OPTIONS_AT).max(0.8));
     child.spacing_mut().item_spacing.y = 4.0;
     room.lobby.options = screen.options(&mut child);
     let drawn = child.min_rect().size();
@@ -411,38 +421,33 @@ fn options(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wid
     }
 }
 
+/// The most the bet and its buttons spread out, in units.
+const MOST_BET: f32 = 960.0;
+
 /// The middle column's place.
 struct Table {
     x: f32,
     width: f32,
     bottom: f32,
     height: f32,
-    /// Wide enough for the chips and both buttons side by side.
-    wide: bool,
 }
 
 /// Mr. Walrus's table, the words under it and the bet at the bottom.
 #[allow(clippy::too_many_arguments)]
 fn table(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, place: Table, desk: &Desk, friends: &[Friend], seen: &Seen, hovered: Option<Page>, did: &mut Did) {
     let _ = friends;
-    let Table { x, width, bottom, height, wide } = place;
+    let Table { x, width, bottom, height } = place;
     let kind = seen.table.and_then(kind_of);
     let offer = kind.map(|kind| bet::offer(room, desk.igloo.get(), kind, &room.lobby.options));
     // Where the bet starts, from the bottom up.
-    let notes = offer.as_ref().map(|o| bet::notes(ui, fit, width, o, false));
+    let notes = offer.as_ref().map(|o| bet::notes(ui, fit, width.min(MOST_BET), o, false));
     let notes_tall = notes.as_ref().map_or(0.0, |n| n.1);
     let chips = offer.as_ref().is_some_and(|o| !o.chips.is_empty());
-    let raised = if wide { notes_tall + 8.0 } else { (notes_tall - 40.0).max(0.0) };
-    let bet_top = match (chips, wide) {
-        (true, true) => bottom - 216.0 - raised,
-        (true, false) => bottom - 352.0 - raised,
-        (false, true) => bottom - 178.0 - notes_tall - 8.0,
-        (false, false) => bottom - 190.0 - notes_tall - 8.0,
-    };
+    let bet_top = if chips { bottom - 372.0 - (notes_tall - 40.0).max(0.0) } else { bottom - 198.0 - notes_tall };
 
     // The table above it, smaller when the words need the room.
     let sign_top = TOP - 34.0;
-    let under = if wide { 6.0 } else { 34.0 };
+    let under = 34.0;
     let options_tall = room.lobby.options_size.y / fit.k;
     let words_tall = 92.0 + if options_tall > 0.0 { options_tall + 10.0 } else { 0.0 };
     let most = width / scene::WIDTH;
@@ -455,7 +460,7 @@ fn table(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, place: Table, desk: &
     let tall = (scene::HEIGHT + deep) * k;
     let down = ((height - 1400.0) * 0.45).min(room_for - tall).max(0.0);
     let board = Fit::new(fit.pos(x + (width - scene::WIDTH * k) / 2.0, sign_top + down), fit.k * k);
-    let y0 = sign_top + down + tall + if wide { 6.0 } else { under };
+    let y0 = sign_top + down + tall + under;
     let middle = x + width / 2.0;
 
     let shown = hovered.and_then(|page| games::shelf().into_iter().find(|t| t.choice == Choice::Page(page))).or_else(|| games::shelf().into_iter().find(|t| seen.table.is_some_and(|g| t.choice == Choice::Table(g))));
@@ -495,38 +500,24 @@ fn table(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, place: Table, desk: &
     let (Some(offer), Some((notes, _)), Choice::Table(game)) = (offer, notes, shown.choice) else { return };
     options(room, ui, fit, middle, y0 + 90.0, width, game);
 
-    // The bet, from the bottom up.
+    // The bet, from the bottom up, no wider than is comfortable.
+    let (x, width) = (middle - width.min(MOST_BET) / 2.0, width.min(MOST_BET));
     let at = |dx: f32, y: f32, w: f32, h: f32| fit.rect(x + dx, y, w, h);
-    let stake = if wide {
-        let k = width / 1290.0;
-        let line = bottom - 216.0;
-        bet::paint_notes(ui, fit, x, bet_top, notes);
-        let mut pressed = None;
-        let (open, buddies) = (at(546.0 * k, bottom - 178.0, 404.0 * k, 124.0), at(970.0 * k, bottom - 178.0, 320.0 * k, 124.0));
-        if chips {
-            bet::bet_line(ui, fit, x, line + 12.0, 530.0 * k, &offer);
-            pressed = bet::chips(ui, fit, x, bottom - 172.0, 1.06 * k.min(1.0), &offer);
-        }
-        fair_link(ui, fit, x, bottom - 21.0, false, desk, did);
-        bet::buttons(ui, fit, open, buddies, &bet::Look { open: 25.0, buddies: 19.0, tip: None }, &offer).or(pressed)
+    let mut pressed = None;
+    if chips {
+        let row = bet_top;
+        let zoom = 1.06_f32.min((width - 270.0) / bet::chips_width(&offer, 1.0));
+        let chips_wide = bet::chips_width(&offer, zoom);
+        bet::bet_block(ui, fit, x, row, width - chips_wide - 24.0, &offer);
+        pressed = bet::chips(ui, fit, x + width - chips_wide, row, zoom, &offer);
+        bet::paint_notes(ui, fit, x, row + 120.0, notes);
     } else {
-        let mut pressed = None;
-        if chips {
-            let row = bet_top;
-            let zoom = 1.06_f32.min((width - 250.0) / bet::chips_width(&offer, 1.0));
-            let chips_wide = bet::chips_width(&offer, zoom);
-            bet::bet_block(ui, fit, x, row, width - chips_wide - 24.0, &offer);
-            pressed = bet::chips(ui, fit, x + width - chips_wide, row, zoom, &offer);
-            bet::paint_notes(ui, fit, x, row + 114.0, notes);
-        } else {
-            bet::paint_notes(ui, fit, x, bet_top, notes);
-        }
-        let split = width * 0.56;
-        let (open, buddies) = (at(0.0, bottom - 190.0, split, 112.0), at(split + 20.0, bottom - 190.0, width - split - 20.0, 112.0));
-        fair_link(ui, fit, middle, bottom - 27.0, true, desk, did);
-        bet::buttons(ui, fit, open, buddies, &bet::Look { open: 25.0, buddies: 19.0, tip: None }, &offer).or(pressed)
-    };
-    did.bet = stake;
+        bet::paint_notes(ui, fit, x, bet_top, notes);
+    }
+    let split = width * 0.56;
+    let (open, buddies) = (at(0.0, bottom - 190.0, split, 112.0), at(split + 20.0, bottom - 190.0, width - split - 20.0, 112.0));
+    fair_link(ui, fit, middle, bottom - 27.0, true, desk, did);
+    did.bet = bet::buttons(ui, fit, open, buddies, &bet::Look { open: 25.0, buddies: 19.0, tip: None }, &offer).or(pressed);
 }
 
 #[cfg(test)]

@@ -67,6 +67,11 @@ pub fn draw(ui: &egui::Ui, fit: Fit, scene: &Scene) {
     let feet = buddy::standing(&scene.dressed, fit.pos(187.0, 690.0 + head), size);
     art::paint_buddy(painter, &scene.dressed, feet, size, still);
 
+    // Drawn small, the cloth has no room for the last word.
+    let mut players = players_words(scene.players);
+    if fit.len(330.0) < 100.0 {
+        players = players.replace(" players", "");
+    }
     let others = scene.players.1.saturating_sub(1);
     for &(x, y) in seats(others) {
         seat(painter, fit, fit.pos(x, y + head));
@@ -80,7 +85,7 @@ pub fn draw(ui: &egui::Ui, fit: Fit, scene: &Scene) {
 
     for (x, width, name, under, color) in [
         (220.0, 200.0, scene.name.to_owned(), "You".to_owned(), kit::accent()),
-        (1060.0, 240.0, format!("{} free", kit::plural(others, "seat")), players_words(scene.players), kit::pal::muted()),
+        (1045.0, 330.0, format!("{} free", kit::plural(others, "seat")), players, kit::pal::muted()),
     ] {
         fit.words(painter, x, middle - 21.0, Align::Center, text_strong, 25.0, 0.0, kit::pal::text(), width, &name);
         fit.words(painter, x, middle + 11.0, Align::Center, mono_bold, 16.0, 0.16, color, width, &under.to_uppercase());

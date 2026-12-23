@@ -171,10 +171,12 @@ pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, how: &Shelf, tiles:
         stand(&painter, art, one, open);
         let middle = left + wide / 2.0;
         let under = top + how.picture + 14.0 + how.font * 0.7;
-        fit.words(&painter, middle, under, Align::Center, text_strong, how.font, 0.0, color, wide, one.name);
         if how.told {
+            let more = fit.two_lines(&painter, middle, under, Align::Center, text_strong, how.font, color, wide, one.name);
             let color = kit::pal::muted().gamma_multiply(if open { 1.0 } else { 0.5 });
-            fit.words(&painter, middle, under + how.font * 0.7 + 12.0, Align::Center, text, 17.0, 0.0, color, wide, one.short);
+            fit.two_lines(&painter, middle, under + how.font * 0.7 + 12.0 + more, Align::Center, text, 17.0, color, wide, one.short);
+        } else {
+            fit.words(&painter, middle, under, Align::Center, text_strong, how.font, 0.0, color, wide, one.name);
         }
         if let Some((_, who)) = marks.waiting.iter().find(|w| one.choice == Choice::Table(w.0)) {
             tag(&painter, fit, left + wide - 6.0, top + 4.0, wide - 12.0, &format!("{who} waits"));

@@ -55,15 +55,15 @@ pub(super) fn show(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &
             y += waiting::heading(ui, at, y, width, friends);
             y = tickets(ui, at, y, width, true, &seen.tickets, 1, did) + 16.0;
         }
-        y = night_part(room, ui, at, y, width, false, desk, friends, seen, did);
+        y = night_part(room, ui, at, y, width, desk, friends, seen, did);
         let tall = 2.0 * cards::LEAST_ROW + 20.0;
-        card_row(room, ui, at, cards::Place { y, width, height: tall, columns: false }, seen);
+        card_row(room, ui, at, cards::Place { y, width, height: tall }, seen);
         y += tall + 36.0;
         fair_link(ui, at, width / 2.0, y, true, desk, did);
         ui.allocate_rect(at.rect(0.0, -10.0, width, y + 36.0), Sense::hover());
     });
     // Too low to say the pot's words without covering the shelf.
-    let low = height < 900.0;
+    let low = height < 1100.0;
     docked(room, ui, fit, width, height - dock, height, low, desk, seen, hovered, did);
 }
 

@@ -48,7 +48,7 @@ pub(in crate::shell) const STRIP: Vec2 = Vec2::new(640.0, 190.0);
 /// The card lying down as drawn.
 pub(in crate::shell) const LYING: Vec2 = Vec2::new(870.0, 390.0);
 /// Smaller than this a standing card can't be read: a modal lies it down.
-const STANDING_LEAST: f32 = 0.62;
+const STANDING_LEAST: f32 = 0.52;
 /// The corners of the card.
 const ROUND: f32 = 36.0;
 /// The frame is this thick; what is inside is placed from within it.
@@ -362,11 +362,13 @@ pub(super) fn card(ctx: &egui::Context, place: &Place, you: Option<&You>, tags: 
     let screen = ctx.content_rect();
     let room = vec2(screen.width() - 2.0 * SHINE - 16.0, screen.height() - kit::TITLE_BAR_HEIGHT - 2.0 * SHINE - CLOSE);
     let fits = |card: Vec2| (room.x / card.x).min(room.y / card.y);
+    // A little larger than the card on its own page: nothing else is there.
+    let most = 1.1 * fit::USUAL * fit::comfort(ctx);
     let standing = vec2(CARD.x, CARD.y - missing(&data, &foot));
     let (shape, size, k) = if fits(standing) >= STANDING_LEAST {
-        (Shape::Standing, standing, fits(standing).min(1.0))
+        (Shape::Standing, standing, fits(standing).min(most))
     } else {
-        (Shape::LyingDown, LYING, fits(LYING).min(1.3))
+        (Shape::LyingDown, LYING, fits(LYING).min(most))
     };
     let frame = egui::Frame::new().inner_margin(SHINE as i8);
     let modal = egui::Modal::new(egui::Id::unique("friend-card-window")).frame(frame).show(ctx, |ui| {

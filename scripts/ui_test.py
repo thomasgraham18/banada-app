@@ -481,7 +481,7 @@ def start(app, fresh, pack=False):
         if not shutil.which("Xvfb"):
             fail("there is no display and no Xvfb (apt-get install xvfb)")
         read, write = os.pipe()
-        xvfb = spawn(saved, "xvfb", ["Xvfb", "-displayfd", write, "-screen", "0", "3440x1440x24", "-nolisten", "tcp"],
+        xvfb = spawn(saved, "xvfb", ["Xvfb", "-displayfd", write, "-screen", "0", "5120x2160x24", "-nolisten", "tcp"],
                      env, scratch / "xvfb.log", pass_fds=[write])
         os.close(write)
         with os.fdopen(read) as pipe:

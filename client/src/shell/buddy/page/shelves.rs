@@ -18,7 +18,7 @@ use crate::shell::{games, Nav};
 /// A picture's height, a thing's least share of the width, and the step to the
 /// shelf below, in units.
 const PICTURE: f32 = 176.0;
-const LEAST: f32 = 168.0;
+const LEAST: f32 = 112.0;
 const STEP: f32 = 262.0;
 /// Where the line of an empty shelf made low runs.
 const EMPTY_LOW: f32 = 62.0;
@@ -39,7 +39,8 @@ pub(super) enum Art {
 
 impl Art {
     fn paint(&self, painter: &Painter, place: Rect) {
-        let k = place.height() / 164.0;
+        // The widest of them never touches the next.
+        let k = (place.height() / 164.0).min(place.width() / 140.0);
         let middle = |w: f32, h: f32| Rect::from_min_size(pos2(place.center().x - w * k / 2.0, place.bottom() - h * k), vec2(w * k, h * k));
         match self {
             Art::Trophy(word) => {
@@ -100,13 +101,15 @@ pub(super) fn show(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, colo
     if things.is_empty() {
         fit.words(&painter, x + width / 2.0, y + line - 30.0, Align::Center, text, 19.0, 0.0, kit::pal::muted(), width, empty);
     }
+    // The names are all one size: what most of them need to stay on one line.
+    let size = if each < 150.0 { 18.0 } else { 21.0 };
     let mut nav = None;
     for (i, thing) in things.into_iter().enumerate() {
         let (left, top) = (x + (i % per) as f32 * each, y + (i / per) as f32 * STEP);
         thing.art.paint(&painter, fit.rect(left + 3.0, top + PICTURE - 166.0, each - 6.0, 164.0));
         let middle = left + each / 2.0;
-        fit.words(&painter, middle, top + PICTURE + 30.0, Align::Center, text_strong, 21.0, 0.0, kit::pal::text(), each - 8.0, &thing.name);
-        fit.words(&painter, middle, top + PICTURE + 56.0, Align::Center, text, 17.0, 0.0, kit::pal::muted(), each - 8.0, &thing.under);
+        let more = fit.two_lines(&painter, middle, top + PICTURE + 30.0, Align::Center, text_strong, size, kit::pal::text(), each - 8.0, &thing.name);
+        fit.two_lines(&painter, middle, top + PICTURE + 56.0 + more, Align::Center, text, 17.0, kit::pal::muted(), each - 8.0, &thing.under);
         let place = fit.rect(left, top, each, PICTURE + 70.0);
         let click = thing.goes.is_some();
         let sense = if click { Sense::click() } else { Sense::hover() };

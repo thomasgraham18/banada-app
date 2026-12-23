@@ -84,7 +84,7 @@ fn tile(help: &Help, save: &BuddySave, igloo: &IglooSave) -> Tile {
     let done = help.done >= help.of.max(1);
     let wins = (!done).then(|| wins(help.what, save, igloo)).flatten();
     let under = match wins {
-        Some(feat) => format!("Wins {} too", feat.label()),
+        Some(feat) => format!("Wins {}", feat.label()),
         None if done => "Done".to_owned(),
         None => under.to_owned(),
     };
@@ -111,7 +111,6 @@ pub(super) fn best(tiles: &[Tile], save: &BuddySave) -> Option<usize> {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn count(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, size: f32, note: &str, me: &Me) {
     let painter = ui.painter().clone();
-    fit.title(&painter, x + 6.0, y + size / 2.0 - 4.0, Align::Min, size, width - 260.0, &title(&me.save));
     let got = DAY - to_go(&me.save);
     let right = x + width;
     let of = figures(fit, &painter, right, y + 35.0, Align::Max, 34.0, kit::pal::muted(), &format!(" / {DAY}"));
@@ -122,6 +121,8 @@ pub(super) fn count(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, siz
     if !note.is_empty() {
         all = all.union(fit.text(&painter, right, y + 70.0, Align::Max, text, 18.0, kit::pal::muted(), note));
     }
+    let taken = (all.width() / fit.k + 30.0).max(200.0);
+    fit.title(&painter, x + 6.0, y + size / 2.0 - 4.0, Align::Min, size, width - taken, &title(&me.save));
     let response = ui.interact(all, ui.scope_id().with("day-count"), Sense::hover());
     let words = format!("{got} of {DAY} points today");
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
@@ -171,6 +172,9 @@ fn dashed(painter: &egui::Painter, rect: Rect, radius: f32, stroke: Stroke) {
     painter.extend(Shape::dashed_line(&points, stroke, 4.0, 3.0));
 }
 
+/// From this height a tile has its picture over the words.
+const STACKED: f32 = 116.0;
+
 /// One tile filling `rect` (units). Narrow ones put the picture over the
 /// words. Returns where it goes when clicked.
 pub(super) fn paint(ui: &mut egui::Ui, fit: Fit, rect: Rect, one: &Tile, best: bool) -> Option<Nav> {
@@ -190,15 +194,18 @@ pub(super) fn paint(ui: &mut egui::Ui, fit: Fit, rect: Rect, one: &Tile, best: b
     let white = kit::pal::text().gamma_multiply(alpha);
     let under = if one.done { mint.gamma_multiply(alpha) } else if best { kit::pal::text_body() } else { kit::pal::muted() };
     let picture = |ui: &egui::Ui, rect: Rect| sticker::paint_in(ui.painter(), sticker::fitted(rect, one.sticker, 0.5), one.sticker, pose);
-    if w < 360.0 && h < 116.0 {
-        // Too narrow and low to stand the picture over the words.
+    if h >= STACKED {
+        // From the foot up: words that need a second line take it from the picture.
+        let room = w - 22.0;
+        let lower = fit.second_line(&painter, text, 15.5, room, &one.under);
+        let upper = lower + fit.second_line(&painter, text_strong, 18.0, room, one.title);
+        picture(ui, fit.rect(x + 14.0, y + 10.0, 80.0_f32.min(w - 74.0), h - 72.0 - upper));
+        fit.two_lines(&painter, x + 14.0, y + h - 42.0 - upper, Align::Min, text_strong, 18.0, white, room, one.title);
+        fit.two_lines(&painter, x + 14.0, y + h - 19.0 - lower, Align::Min, text, 15.5, under, room, &one.under);
+    } else if w < 360.0 {
         picture(ui, fit.rect(x + 10.0, y + (h - 56.0) / 2.0, 56.0, 56.0));
         fit.words(&painter, x + 74.0, y + h / 2.0 - 10.0, Align::Min, text_strong, 18.0, 0.0, white, w - 74.0 - 48.0, one.title);
         fit.words(&painter, x + 74.0, y + h / 2.0 + 16.0, Align::Min, text, 15.5, 0.0, under, w - 82.0, &one.under);
-    } else if w < 360.0 {
-        picture(ui, fit.rect(x + 14.0, y + 10.0, 80.0, h - 72.0));
-        fit.words(&painter, x + 14.0, y + h - 42.0, Align::Min, text_strong, 18.0, 0.0, white, w - 24.0, one.title);
-        fit.words(&painter, x + 14.0, y + h - 19.0, Align::Min, text, 15.5, 0.0, under, w - 24.0, &one.under);
     } else {
         picture(ui, fit.rect(x + 18.0, y + (h - 80.0) / 2.0, 84.0, 80.0));
         let room = w - 118.0 - 66.0;

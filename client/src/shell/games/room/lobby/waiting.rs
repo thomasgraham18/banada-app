@@ -114,12 +114,12 @@ pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, compact: bool, hot:
         painter.layout_job(job)
     };
     let amber = ticket.notes.join(" ");
-    let mut lines = vec![lay(&ticket.title, text_strong, if narrow { 20.0 } else { 23.0 }, kit::pal::text(), 1)];
+    let mut lines = vec![lay(&ticket.title, text_strong, if narrow { 20.0 } else { 23.0 }, kit::pal::text(), if narrow { 2 } else { 1 })];
     if compact {
         let both = if amber.is_empty() { ticket.what.clone() } else { format!("{} \u{b7} {amber}", ticket.what) };
         lines.push(lay(&both, text, 18.0, kit::pal::text(), 3));
     } else {
-        lines.push(lay(&ticket.what, text, 18.0, kit::pal::text(), 1));
+        lines.push(lay(&ticket.what, text, 18.0, kit::pal::text(), 2));
         if !amber.is_empty() {
             lines.push(lay(&amber, text, 18.0, kit::pal::amber(), 6));
         }
@@ -162,9 +162,11 @@ pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, compact: bool, hot:
 /// "Waiting for someone" and who is in, over the tickets. Returns its height.
 pub fn heading(ui: &egui::Ui, fit: Fit, y: f32, width: f32, friends: &[Friend]) -> f32 {
     let painter = ui.painter();
-    fit.label(painter, 0.0, y + 10.0, Align::Min, 16.0, kit::pal::mint(), "Waiting for someone");
+    let title = fit.label(painter, 0.0, y + 10.0, Align::Min, 16.0, kit::pal::mint(), "Waiting for someone");
     let here = friends.iter().filter(|f| f.here).count();
-    fit.label(painter, width, y + 10.0, Align::Max, 16.0, kit::pal::muted(), &format!("{} in", kit::plural(here, "friend")));
+    // The short form where the two would touch.
+    let words = if width - title.width() / fit.k < 210.0 { format!("{here} in") } else { format!("{} in", kit::plural(here, "friend")) };
+    fit.label(painter, width, y + 10.0, Align::Max, 16.0, kit::pal::muted(), &words);
     40.0
 }
 
