@@ -11,6 +11,9 @@ Semantic Versioning.
 ### Added
 - A simple first launch for someone new: one Minecraft sign with one button, four pictures for everything else, and Mr. Walrus with somebody stuck in a block of ice. The buddy, the village and the games come when you crack it. Settings has "Just the useful stuff" to put a buddy away on one PC.
 
+### Changed
+- Installing Banada has nothing to press: run the setup, watch the bar, and Banada opens. It now puts an icon on the desktop too.
+
 ### Fixed
 - Mr. Walrus's game room: the column with Game night, the tables and the picked game no longer runs off the right edge of the window.
 - Game tables stand in the middle of the page, over their buttons, and grow with the window: Igloo 21, Hold'em, chess, the game room's boards and Snow Run.
