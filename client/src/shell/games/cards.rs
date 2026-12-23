@@ -435,7 +435,7 @@ impl Bet {
 
 /// Where the page goes on under the top row.
 pub(super) fn under_row(rect: Rect, stage: &Stage) -> Rect {
-    rect.with_min_y(stage.at(0.0, stage.pick(96.0, 50.0)).y)
+    rect.with_min_y(stage.raised(rect.top()).at(0.0, stage.pick(96.0, 50.0)).y)
 }
 
 /// Where a small stage's middle is from: its own places are given from the
@@ -2137,7 +2137,7 @@ mod tests {
             while self.time < until {
                 self.time += 0.05;
                 let input = egui::RawInput {
-                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1100.0, 900.0))),
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1500.0, 900.0))),
                     time: Some(self.time),
                     ..Default::default()
                 };

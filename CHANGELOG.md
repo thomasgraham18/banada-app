@@ -16,6 +16,7 @@ Semantic Versioning.
 - **A new table at Igloo 21,** alone and in the hands of the day: the whole game on one screen with no scrolling, big buttons that say what each move does or costs, what your bet would win or lose before you deal, Undo and Max by the chips, and the rules one press away.
 - **The friends' table at Igloo 21 has a new look**, the pot game too: your friends sit around Mr. Walrus,
   your cards and buttons are big at the bottom, and every button says what it does.
+- **A new Igloo Hold'em table**, solo and with friends: it fills the page with the others along the top in the order they play, and you at the bottom. Every number says what it is, every move says what it costs, what each player did is written out, and the five cards that win are lit. "Give up" is now "Leave game".
 
 ### Added
 - **Game hours:** Banada now keeps how long you play each game, by month and year, on a new "Game hours"

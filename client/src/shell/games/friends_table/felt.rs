@@ -14,12 +14,7 @@ const HEAD: (f32, f32) = (80.0, 48.0);
 
 /// The table's stage in `rect`, which starts where the drawing's `HEAD` ends.
 pub(super) fn stage_in(rect: Rect) -> Stage {
-    let small = rect.width() < 1000.0 || rect.height() < 600.0;
-    let (head, least) = if small { (HEAD.1, vec2(700.0, 624.0)) } else { (HEAD.0, vec2(1480.0, 900.0)) };
-    let u = (rect.width() / least.x).min(rect.height() / (least.y - head)).max(0.01);
-    let w = if small { least.x } else { rect.width() / u };
-    let top = rect.center().y - (least.y - head) * u / 2.0 - head * u;
-    Stage { frame: Rect::from_min_size(pos2(rect.center().x - w * u / 2.0, top), vec2(w, least.y) * u), small, u, w, h: least.y }
+    Stage::without(rect, HEAD)
 }
 
 /// Who sits left and right of the Walrus, of `n` seats: the others in seat

@@ -11,14 +11,19 @@ use std::{
 };
 
 use banada_core::{
-    holdem::{Answer, Ask, Chair, Emote, Gesture, Kind, Mine, Phase, Regular, Shown, TableView, REGULARS, SEATS},
+    holdem::{Answer, Ask, Chair, Emote, Gesture, Kind, Mine, Phase, Regular, TableView, REGULARS, SEATS},
     table::REACT_EVERY_MS,
 };
 
 use super::{
-    super::{cards::REST, *},
-    controls::Controls,
-    felt::{self, Felt, Scene, Seat},
+    super::{
+        cards::REST,
+        tabletop::{self as tt, Action},
+        *,
+    },
+    below,
+    controls::{self, Controls},
+    felt::{Felt, Scene, Seat},
     lobby,
 };
 use crate::{
@@ -42,8 +47,6 @@ use crate::{
 pub(super) const TRIES: usize = 3;
 /// A turn as the clock bar counts it.
 const TURN_MS: f32 = 20_000.0;
-/// What stands under the table: the moves, the slider, the reactions.
-const UNDER: f32 = 168.0;
 const EMOTES: [(&str, Emote); 6] = [
     ("Cheer", Emote::Cheer),
     ("Gasp", Emote::Gasp),
@@ -351,16 +354,33 @@ impl FriendsSide {
         ui.ctx().request_repaint();
     }
 
+    /// What the purse has to do with a game that is on.
+    pub fn purse_note(&self, save: &IglooSave, narrow: bool) -> Option<String> {
+        let answer = self.service.answer().filter(|a| a.table.is_some())?;
+        Some(match answer.kind {
+            Some(Kind::Shells(n)) => match money::held(save).filter(|h| h.chips == n) {
+                Some(h) if h.free => "your buy-in: nothing, it's for the trophy".to_owned(),
+                // Little room beside a narrow table's purse.
+                Some(h) if narrow => format!("you bet {}", pot::bet_words(n, h.unit, false).split(", ").next().unwrap_or_default()),
+                Some(h) => format!("your buy-in: {}", pot::bet_words(n, h.unit, false)),
+                None => "a shell game, and you aren't in it".to_owned(),
+            },
+            _ => "not used here, this table has its own chips".to_owned(),
+        })
+    }
+
+    /// `ui` is the whole page, under which the top row is drawn already.
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], time: f64) -> Option<Nav> {
+        let stage = tt::Stage::new(ui.max_rect());
         if desk.settings.get().account.is_none() && sign_in::offered(desk.settings.get()) {
-            return trouble(ui, &mut self.service, Problem::SignedOut);
+            return below(ui, &stage, |ui| trouble(ui, &mut self.service, Problem::SignedOut));
         }
         if !std::mem::replace(&mut self.open, true) {
             self.service.retry();
             ui.ctx().request_repaint();
         }
         let Some(answer) = self.service.answer().cloned() else {
-            return match self.service.problem() {
+            return below(ui, &stage, |ui| match self.service.problem() {
                 Some(problem) => trouble(ui, &mut self.service, problem),
                 None => {
                     ui.horizontal(|ui| {
@@ -369,13 +389,8 @@ impl FriendsSide {
                     });
                     None
                 }
-            };
+            });
         };
-        let mut nav = None;
-        if let Some(problem) = self.service.problem() {
-            nav = trouble(ui, &mut self.service, problem);
-            ui.add_space(space::S);
-        }
         // Back again: the seat is the player's.
         if self.left && self.free() {
             self.left = false;
@@ -387,11 +402,18 @@ impl FriendsSide {
         if answer.left_ms > 0 {
             ui.ctx().request_repaint_after(Duration::from_millis(200));
         }
+        let problem = self.service.problem();
         if answer.table.is_some() {
             self.watched = Some(answer.game);
             self.ending = None;
-            self.table(ui, desk, friends, &answer, time);
-        } else {
+            return self.table(ui, &stage, desk, friends, &answer, problem, time);
+        }
+        below(ui, &stage, |ui| {
+            let mut nav = None;
+            if let Some(problem) = problem {
+                nav = trouble(ui, &mut self.service, problem);
+                ui.add_space(space::S);
+            }
             let ended = answer.last.as_ref().filter(|l| Some(l.game) == self.watched && l.game != self.seen);
             match ended {
                 Some(end) => {
@@ -404,8 +426,8 @@ impl FriendsSide {
                 }
                 None => lobby::show(self, ui, desk, friends, &answer),
             }
-        }
-        nav
+            nav
+        })
     }
 
     /// Reactions and tells are told from ones already seen.
@@ -427,10 +449,10 @@ impl FriendsSide {
         }
     }
 
-    fn table(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], answer: &Answer, time: f64) {
-        let Some(view) = &answer.table else { return };
+    #[allow(clippy::too_many_arguments)]
+    fn table(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk, friends: &[Friend], answer: &Answer, problem: Option<Problem>, time: f64) -> Option<Nav> {
+        let view = answer.table.as_ref()?;
         let busy = self.felt.lay(ui, view, desk.moves, time);
-        let rect = felt::place(ui, UNDER);
         let me = mine_of(answer);
         let faces: Vec<Option<Face>> = answer.chairs.iter().map(|c| (!c.key.is_empty()).then(|| face(c, desk, friends))).collect();
         let tusk = answer.tusk.as_deref();
@@ -456,7 +478,6 @@ impl FriendsSide {
                 gesture: since.tell,
                 reaction: since.said,
                 said: since.said.map(|(what, at)| (said_of(what).to_owned(), at)),
-                clock: (view.turn == Some(i) && answer.phase == Phase::Acting && !busy).then(|| (left as f32 / TURN_MS).min(1.0)),
                 note,
                 tusk: tusk == Some(chair.key.as_str()),
                 standing: friends.iter().find(|f| f.key == chair.key && !chair.you).and_then(|f| f.standing),
@@ -484,26 +505,41 @@ impl FriendsSide {
             ui.ctx().request_repaint_after(left);
             line.clone_into(&mut walrus);
         }
-        let scene = Scene { view, mine: answer.mine.as_ref(), seats: &seats, walrus: &walrus, aurora: desk.igloo.get().uses(Item::CardBacks), moves: desk.moves, time };
-        self.felt.draw(ui, rect, &scene);
-        // Close set: the reactions must fit under the moves in a small window.
-        ui.spacing_mut().item_spacing.y = 4.0;
-        ui.add_space(2.0);
-        match me {
-            Some((seat, chair)) => self.playing(ui, answer, view, (seat, chair), busy, &name, time),
-            None => self.watching(ui, desk, answer),
+        // The line across the table is the clock.
+        let secs = left.div_ceil(1000);
+        let seconds = format!("{secs} {}", if secs == 1 { "second" } else { "seconds" });
+        let acting = answer.phase == Phase::Acting && !busy;
+        let bar = match view.turn {
+            _ if answer.settling => ("Game over".to_owned(), kit::pal::violet()),
+            _ if busy => ("Dealing".to_owned(), kit::pal::violet()),
+            _ if answer.phase == Phase::Choosing => (format!("All folded · {seconds}"), kit::pal::violet()),
+            _ if answer.phase == Phase::Dealing => ("No more betting".to_owned(), kit::pal::amber()),
+            Some(i) if me.is_some_and(|m| m.0 == i) => (format!("Your turn · {seconds}"), kit::pal::cyan()),
+            Some(i) => (format!("{}'s turn · {seconds}", name(i)), kit::pal::violet()),
+            None => ("The next card".to_owned(), kit::pal::violet()),
+        };
+        let part = if acting && view.turn.is_some() { (left as f32 / TURN_MS).clamp(0.0, 1.0) } else { 1.0 };
+        let settings = matches!(problem, Some(Problem::SignedOut | Problem::NoCard));
+        let trouble_line = problem.map(|p| (trouble_words(p), if settings { "Open Settings" } else { "Try again" }));
+        let scene = Scene { view, mine: answer.mine.as_ref(), seats: &seats, walrus: &walrus, aurora: desk.igloo.get().uses(Item::CardBacks), moves: desk.moves, time, bar: (bar.0, part, bar.1), trouble: trouble_line, aside: false };
+        let mut nav = None;
+        if self.felt.draw(ui, stage, &scene).trouble {
+            if settings {
+                nav = Some(Nav::Go(Page::Settings));
+            } else {
+                self.service.retry();
+                ui.ctx().request_repaint();
+            }
         }
-    }
-
-    /// Words where the buttons are, as tall as they are.
-    fn line(&self, ui: &mut egui::Ui, line: &str) {
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), 36.0), egui::Layout::top_down(egui::Align::Center), |ui| {
-            words(ui, line, kit::pal::text());
-        });
+        match me {
+            Some((seat, chair)) => self.playing(ui, stage, desk.moves, answer, view, (seat, chair), busy, &name, time),
+            None => self.watching(ui, stage, desk, answer),
+        }
+        nav
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn playing(&mut self, ui: &mut egui::Ui, answer: &Answer, view: &TableView, (seat, chair): (usize, &Chair), busy: bool, name: &dyn Fn(usize) -> String, time: f64) {
+    fn playing(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, moves: bool, answer: &Answer, view: &TableView, (seat, chair): (usize, &Chair), busy: bool, name: &dyn Fn(usize) -> String, time: f64) {
         let spot = view.seats.get(seat);
         let mine: Option<&Mine> = answer.mine.as_ref();
         let out = spot.is_some_and(|s| s.stack == 0 && !s.all_in);
@@ -512,37 +548,25 @@ impl FriendsSide {
             && view.seats.iter().filter(|s| !s.out && !s.folded).count() == 1
             && view.end.as_ref().is_some_and(|e| e.won.get(seat).is_some_and(|&n| n > 0));
         if chair.away && !self.left {
-            kit::centred_row(ui, "holdem-back", |ui| {
-                ui.spacing_mut().item_spacing.x = space::M;
-                words(ui, "You're away, so your seat plays by itself.", kit::pal::text());
-                if kit::primary_button(ui, "I'm back", self.free()) {
-                    self.send(ui, Ask::Back);
-                }
-            });
+            controls::beside(ui, stage, "You're away, so your seat plays by itself.");
+            if controls::call_to_action(ui, stage, "I'm back", "play your own cards again", self.free(), moves) {
+                self.send(ui, Ask::Back);
+            }
         } else if my_turn && !busy {
             if let Some(mine) = mine {
                 let ready = mine.legal.is_some() && self.free() && time - self.since >= REST / 2.0;
                 if !ready {
                     ui.ctx().request_repaint_after(Duration::from_millis(100));
                 }
-                if let Some(mv) = self.controls.moves(ui, view, mine, ready, |_| {}) {
+                if let Some(mv) = self.controls.moves(ui, stage, view, mine, ready, moves) {
                     self.send(ui, Ask::Move { game: answer.game, hand: view.hand, step: view.step, play: mv });
                 }
             }
         } else if answer.phase == Phase::Choosing && won_alone && !busy {
-            let mut show = None;
-            kit::centred_row(ui, "holdem-show", |ui| {
-                ui.spacing_mut().item_spacing.x = space::S;
-                for (label, bits) in [("Show left", Shown::FIRST), ("Show right", Shown::SECOND), ("Show both", Shown::FIRST | Shown::SECOND)] {
-                    if kit::secondary_button(ui, label, self.free()) {
-                        show = Some(bits);
-                    }
-                }
-                ui.add_space(space::M);
-                if kit::primary_button(ui, "Keep them", self.free()) {
-                    show = Some(0);
-                }
-            });
+            let mut show = controls::shows(ui, stage, 0, self.free(), moves);
+            if controls::call_to_action(ui, stage, "Keep them", "nobody sees your cards", self.free(), moves) {
+                show = Some(0);
+            }
             if let Some(cards) = show {
                 self.send(ui, Ask::Show { game: answer.game, hand: view.hand, cards });
             }
@@ -553,43 +577,64 @@ impl FriendsSide {
                 _ if mine.is_none() => "You're in from the next hand.".to_owned(),
                 _ if busy => String::new(),
                 _ if answer.phase == Phase::Choosing => "Waiting to see whether the winner shows.".to_owned(),
-                _ if view.end.is_some() => "The next hand is on its way.".to_owned(),
+                _ if view.end.is_some() => {
+                    // Who beat what, while the cards can be looked at.
+                    let how = super::words::ending(view, Some(seat), name).map_or_else(String::new, |e| e.sentence + " ");
+                    format!("{how}The next hand is on its way.")
+                }
                 _ if answer.phase == Phase::Dealing => "No more betting. Here they come.".to_owned(),
                 _ => view.turn.map_or_else(String::new, |i| format!("Waiting for {}.", name(i))),
             };
-            self.line(ui, &line);
+            controls::line(ui, stage, stage.pick(50.0, 40.0), &line, kit::pal::text());
             self.since = time;
         }
         let wait = self.reacted + REACT_EVERY_MS as f64 / 1000.0 - time;
         if wait > 0.0 {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(wait));
         }
-        kit::centred_row(ui, "holdem-reactions", |ui| {
-            ui.spacing_mut().item_spacing = vec2(space::XS, space::XS);
-            for (label, what) in EMOTES {
-                if kit::small_button(ui, label, wait <= 0.0) {
+        let x0 = stage.cx() - stage.span() / 2.0;
+        for (i, (label, what)) in EMOTES.into_iter().enumerate() {
+            let rect = if stage.small {
+                [x0 + [0.0, 90.0][i % 2], 329.0 + (i / 2) as f32 * 21.0, [86.0, 108.0][i % 2], 20.0]
+            } else {
+                let (x, w) = [(0.0, 104.0), (112.0, 104.0), (224.0, 160.0), (0.0, 120.0), (128.0, 120.0), (256.0, 160.0)][i];
+                [x0 + x, 642.0 + (i / 3) as f32 * 34.0, w, 30.0]
+            };
+            ui.add_enabled_ui(wait <= 0.0, |ui| {
+                if controls::press(ui, stage, rect, Action::new(label, "", kit::pal::cyan()), (13.0, 12.0), (10.0, 10.0), moves) {
                     self.send(ui, Ask::React { what });
                     self.reacted = time;
                 }
-            }
-        });
+            });
+        }
     }
 
-    fn watching(&mut self, ui: &mut egui::Ui, desk: &mut Desk, answer: &Answer) {
+    fn watching(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk, answer: &Answer) {
         let kind = answer.kind.unwrap_or(Kind::Chips);
         let can = answer.late && money::can_buy(desk.igloo.get(), kind) && self.free();
-        kit::centred_row(ui, "holdem-watch", |ui| {
-            ui.spacing_mut().item_spacing.x = space::M;
-            if answer.late && kit::primary_button(ui, "Take a seat", can) {
-                self.sit(desk, answer.game, kind);
-                ui.ctx().request_repaint();
+        let (x, y, w) = controls::area(stage);
+        let (top, tall, gap) = stage.pick((6.0, 66.0, 16.0), (0.0, 70.0, 12.0));
+        let each = (w - gap) / 2.0;
+        if answer.late {
+            let mut action = Action::new("Take a seat", "1,000 chips", kit::pal::coral()).lit();
+            if !can {
+                (action.state, action.color) = (tt::State::Outline, kit::pal::muted());
             }
-            let label = if answer.queued { "Don't keep me a seat" } else { "Next game" };
-            if kit::secondary_button(ui, label, self.free()) {
+            ui.add_enabled_ui(can, |ui| {
+                if controls::press(ui, stage, [x, y + top, each, tall], action, (26.0, 15.0), (20.0, 13.0), desk.moves) {
+                    self.sit(desk, answer.game, kind);
+                    ui.ctx().request_repaint();
+                }
+            });
+        }
+        let label = if answer.queued { "Don't keep me a seat" } else { "Next game" };
+        let line = if answer.queued { "watch the next one instead" } else { "keep me a seat" };
+        let left = if answer.late { x + each + gap } else { x + (w - each) / 2.0 };
+        ui.add_enabled_ui(self.free(), |ui| {
+            if controls::press(ui, stage, [left, y + top, each, tall], Action::new(label, line, kit::pal::cyan()), (22.0, 15.0), (16.0, 13.0), desk.moves) {
                 self.send(ui, Ask::Queue { on: !answer.queued });
             }
         });
-        ui.add_space(space::XS);
         let line = match () {
             _ if answer.queued => "You're watching. A seat is kept for you in the next game.".to_owned(),
             _ if answer.late && !can && desk.igloo.get().shells < pot::price(desk.igloo.get(), money::stake(kind)) => format!("It's early enough to join, but a seat is {} shells.", pot::price(desk.igloo.get(), money::stake(kind)).words()),
@@ -607,7 +652,10 @@ impl FriendsSide {
             _ if answer.chairs.iter().all(|c| !c.key.is_empty() && c.real) => "All six seats are taken. You can watch.".to_owned(),
             _ => "A game is on. You can watch.".to_owned(),
         };
-        self.line(ui, &line);
+        let at = stage.at(x + w / 2.0, y + top + tall + stage.pick(8.0, 8.0));
+        let style = tt::Type::body(stage, stage.pick(16.0, 14.0));
+        let rect = tt::paragraph(ui.painter(), at, Align2::CENTER_TOP, stage.len(w), 6, &line, &style, kit::pal::text());
+        tt::named(ui, rect, &line);
     }
 }
 
@@ -626,8 +674,8 @@ fn walrus_says(answer: &Answer, view: &TableView, me: Option<usize>, busy: bool,
     }
 }
 
-fn trouble(ui: &mut egui::Ui, service: &mut Service, problem: Problem) -> Option<Nav> {
-    let line = match problem {
+fn trouble_words(problem: Problem) -> &'static str {
+    match problem {
         Problem::SignedOut => "Sign in with Discord to sit at the friends' table. You can do that in Settings.",
         Problem::NotLetIn => "You're signed in, but not let in yet. This opens once you are.",
         Problem::NoCard => "Friends can't see your buddy, so it has no seat. Turn \"Who uses Banada\" back on in Settings.",
@@ -635,7 +683,11 @@ fn trouble(ui: &mut egui::Ui, service: &mut Service, problem: Problem) -> Option
         Problem::TooOld => "The server needs an update before this works.",
         Problem::TooMany => "Too many tries just now. Give it a minute.",
         Problem::Trouble => "Something went wrong at the server.",
-    };
+    }
+}
+
+fn trouble(ui: &mut egui::Ui, service: &mut Service, problem: Problem) -> Option<Nav> {
+    let line = trouble_words(problem);
     ui.vertical_centered(|ui| {
         words(ui, line, kit::pal::text());
         words(ui, "Solo works as always.", kit::pal::muted());
