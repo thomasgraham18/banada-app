@@ -93,10 +93,15 @@ pub fn launch(exe: &Path, instance_folder: &str, server: Option<&str>) -> std::i
     command.spawn().map(drop)
 }
 
-/// Run Prism's official installer, the normal way (it installs for this
-/// Windows user and asks its own questions), and wait for it to close.
-pub fn run_installer(setup: &Path) -> std::io::Result<std::process::ExitStatus> {
-    Command::new(setup).current_dir(setup.parent().unwrap_or(Path::new("."))).status()
+/// Run Prism's official installer (it installs for this Windows user) and
+/// wait for it to close. `quiet`: NSIS's `/S`, no window and no questions;
+/// otherwise the normal way, with its own questions.
+pub fn run_installer(setup: &Path, quiet: bool) -> std::io::Result<std::process::ExitStatus> {
+    let mut command = Command::new(setup);
+    if quiet {
+        command.arg("/S");
+    }
+    command.current_dir(setup.parent().unwrap_or(Path::new("."))).status()
 }
 
 /// The first of these files that some program has open right now (a

@@ -16,10 +16,15 @@
 //!
 //! Installs, repairs, removals and getting Prism each run as a task
 //! (`Tasks::spawn`); the list loads on a plain background thread.
+//!
+//! The simple Banada's sign (`Feature::sign`) is one press that does whatever
+//! is still missing (Prism, the pack, the update) and starts the game, with
+//! the page's own functions. What it decides and says is in `sign`.
 
 mod playing;
 mod prism;
 mod servers;
+mod sign;
 
 use std::{
     cell::Cell,
@@ -48,7 +53,7 @@ use banada_ui::{self as kit, human_size, plural, space, text_strong, Tone};
 use eframe::egui::{self, RichText};
 
 use crate::{
-    features::{is_newer, mods::worker::Changes, Card, ContentUpdate, Cx, Feature, GameServer, GuideStep, Playable, Playing},
+    features::{is_newer, mods::worker::Changes, Card, ContentUpdate, Cx, Feature, GameServer, GuideStep, Playable, Playing, Sign},
     services::{
         deeds::{Deed, Tool},
         tasks::{Ended, Reporter, TaskId, TaskState},
@@ -60,6 +65,10 @@ use servers::Servers;
 const ID: &str = "minecraft";
 /// `Running::pack` of the "get Prism" task.
 const PRISM_TASK: &str = "";
+/// The progress line while Prism's installer runs.
+const SETTING_UP: &str = "Waiting for Prism Launcher's installer to finish";
+/// While not let in, the list is asked for this often if the sign was pressed.
+const ASK_AGAIN: Duration = Duration::from_secs(20);
 
 /// What's on this PC for one pack.
 #[derive(Clone, Debug, PartialEq)]
@@ -81,6 +90,8 @@ struct Pack {
     installed: Installed,
     /// What updating would change, when an older version is installed.
     changes: Option<Changes>,
+    /// Size of all the pack's files (0: not known).
+    bytes: u64,
 }
 
 impl Pack {
@@ -204,6 +215,16 @@ pub struct Minecraft {
     servers: Servers,
     /// Whether a pack is being played.
     games: Games,
+    /// The sign was pressed: the pack it is for (empty until the list is
+    /// here) and what is left to do.
+    pressed: Option<(String, sign::Chain)>,
+    /// How far the sign's work is.
+    meter: Option<sign::Meter>,
+    /// Asked to read again while a read was running.
+    read_again: bool,
+    /// When the list was last asked for.
+    read_at: Instant,
+    born: Instant,
 }
 
 impl Minecraft {
@@ -226,6 +247,11 @@ impl Minecraft {
             play_after: None,
             servers: Servers::default(),
             games: Games::default(),
+            pressed: None,
+            meter: None,
+            read_again: false,
+            read_at: Instant::now(),
+            born: Instant::now(),
         };
         me.load(cx, false);
         me
@@ -233,8 +259,11 @@ impl Minecraft {
 
     fn load(&mut self, cx: &Cx, quiet: bool) {
         if self.loader.is_some() {
+            // What it reads may be from before whatever just happened.
+            self.read_again = true;
             return;
         }
+        self.read_at = Instant::now();
         if !quiet {
             self.list = List::Loading;
         }
@@ -432,13 +461,15 @@ impl Minecraft {
         self.running.push(Running { task, pack: id, job: Job::Remove });
     }
 
-    fn start_get_prism(&mut self, cx: &mut Cx) {
+    /// `quiet`: from the sign, so Prism's installer asks nothing.
+    fn start_get_prism(&mut self, cx: &mut Cx, quiet: bool) {
         if self.busy(PRISM_TASK).is_some() {
             return;
         }
         self.failed.remove(PRISM_TASK);
         self.done.remove(PRISM_TASK);
-        let task = cx.tasks.spawn("Getting Prism Launcher", move |r| ended(get_prism(r), "minecraft: get Prism"));
+        let located = cx.settings.get().prism_exe.clone();
+        let task = cx.tasks.spawn("Getting Prism Launcher", move |r| ended(get_prism(r, quiet, located), "minecraft: get Prism"));
         self.running.push(Running {
             task,
             pack: PRISM_TASK.into(),
@@ -447,6 +478,23 @@ impl Minecraft {
     }
 
     fn perform(&mut self, cx: &mut Cx, action: Action) {
+        // Something done on the page: an old failure of the sign is over.
+        if matches!(
+            action,
+            Action::GetPrism | Action::Install(_) | Action::Launch(_) | Action::ConfirmRemove(_) | Action::ConfirmRepair(..)
+        ) && self.pressed.as_ref().is_some_and(|(_, c)| c.failed.is_some())
+        {
+            self.pressed = None;
+        }
+        // "Not now" to a question the sign's press led to ends that press.
+        let dropped = match action {
+            Action::CancelUpdate => self.choice.as_ref().map(|c| &c.pack),
+            Action::CancelClose => self.ask_close.as_ref().map(|a| &a.pack),
+            _ => None,
+        };
+        if dropped.is_some_and(|pack| self.pressed.as_ref().is_some_and(|(id, _)| id == pack)) {
+            self.pressed = None;
+        }
         match action {
             Action::Refresh => self.load(cx, false),
             Action::LocatePrism => {
@@ -470,7 +518,7 @@ impl Minecraft {
                 cx.settings.update(|s| s.prism_exe = None);
                 self.load(cx, true);
             }
-            Action::GetPrism => self.start_get_prism(cx),
+            Action::GetPrism => self.start_get_prism(cx, false),
             Action::Install(i) => {
                 // Pressed on the page: just update, don't start the game after.
                 self.play_after = None;
@@ -567,6 +615,162 @@ impl Minecraft {
         }
     }
 
+    /// The sign's pack: the one the press is for, else the one Home would
+    /// play first (or one half way there), else the first that joins a
+    /// server, else the first.
+    fn sign_pack(&self) -> Option<usize> {
+        let List::Loaded(packs) = &self.list else { return None };
+        let held = self.pressed.as_ref().and_then(|(id, _)| self.index_of(id));
+        held.or_else(|| packs.iter().position(|p| matches!(p.installed, Installed::Yes { complete: true, .. }) && p.info.is_ok()))
+            .or_else(|| packs.iter().position(|p| self.busy(&p.entry.id).is_some()))
+            .or_else(|| packs.iter().position(|p| p.installed != Installed::No))
+            .or_else(|| packs.iter().position(|p| server_of(p).is_some()))
+            .or_else(|| packs.iter().position(|p| p.info.is_ok()))
+            .or_else(|| (!packs.is_empty()).then_some(0))
+    }
+
+    /// The facts the sign goes by. `None`: no pack to offer.
+    fn facts(&self) -> Option<sign::Facts<'_>> {
+        let mut facts = sign::Facts {
+            list: sign::ListFact::Here,
+            reading: self.loader.is_some(),
+            prism: self.prism.is_some(),
+            have: sign::Have::No,
+            unusable: None,
+            name: "",
+            getting: None,
+            busy: None,
+            others: false,
+            asking: false,
+        };
+        facts.list = match &self.list {
+            List::Loading => sign::ListFact::Loading,
+            List::Failed(m) if *m == Error::NotApproved.user_message() => sign::ListFact::Refused,
+            List::Failed(m) => sign::ListFact::Broken(m),
+            List::Loaded(_) => sign::ListFact::Here,
+        };
+        if facts.list != sign::ListFact::Here {
+            return Some(facts);
+        }
+        let pack = self.pack(self.sign_pack()?)?;
+        let id = pack.entry.id.as_str();
+        facts.name = &pack.entry.name;
+        facts.unusable = pack.info.as_ref().err().map(String::as_str);
+        facts.have = match pack.installed {
+            Installed::Yes { complete: true, .. } if pack.update_available() => sign::Have::Old,
+            Installed::Yes { complete: true, .. } => sign::Have::Current,
+            _ => sign::Have::No,
+        };
+        facts.busy = if self.checking.as_ref().is_some_and(|c| c.pack == id) {
+            Some(sign::Busy::CheckingSettings)
+        } else {
+            self.busy(id).map(|job| match job {
+                Job::Repair => sign::Busy::Repairing,
+                Job::Remove => sign::Busy::Removing,
+                _ if matches!(pack.installed, Installed::Yes { complete: true, .. }) => sign::Busy::Updating,
+                _ => sign::Busy::Installing,
+            })
+        };
+        // Which half of getting Prism it is, as `measure` last saw it.
+        let setting_up = self.meter.as_ref().is_some_and(sign::Meter::setting_up);
+        facts.getting = self.running.iter().any(|r| r.job == Job::GetPrism).then_some(setting_up);
+        // The page is looking at another pack's settings: one at a time.
+        facts.reading |= self.checking.as_ref().is_some_and(|c| c.pack != id);
+        facts.others = self.running.iter().any(|r| r.job != Job::GetPrism && r.pack != id);
+        facts.asking = self.ask_close.as_ref().is_some_and(|a| a.pack == id) || self.choice.as_ref().is_some_and(|c| c.pack == id);
+        Some(facts)
+    }
+
+    /// Carry the sign's press on as far as it goes right now, and measure.
+    fn advance(&mut self, cx: &mut Cx) {
+        while let Some((held, mut chain)) = self.pressed.clone() {
+            let i = self.sign_pack();
+            let Some(facts) = self.facts() else {
+                // The list came and has no pack.
+                self.pressed = None;
+                break;
+            };
+            let step = chain.next(&facts);
+            let id = i.and_then(|i| self.pack(i)).map(|p| p.entry.id.clone()).unwrap_or_default();
+            self.pressed = Some((if id.is_empty() { held } else { id.clone() }, chain));
+            let Some(i) = i else { break };
+            self.plan(i);
+            match step {
+                sign::Step::Wait => break,
+                sign::Step::Done => self.pressed = None,
+                sign::Step::GetPrism => {
+                    self.start_get_prism(cx, true);
+                    break;
+                }
+                sign::Step::Install => {
+                    let installed = matches!(self.pack(i).map(|p| &p.installed), Some(Installed::Yes { .. }));
+                    let started = if installed {
+                        self.start_update_check(cx, i)
+                    } else {
+                        self.start_install(cx, i, BTreeSet::new())
+                    };
+                    if !started {
+                        self.sign_failed(sign::At::Pack, "");
+                    }
+                    break;
+                }
+                sign::Step::Launch => {
+                    self.launch(i);
+                    match self.failed.get(&id).cloned() {
+                        Some(why) => self.sign_failed(sign::At::Launch, &why),
+                        None => self.pressed = None,
+                    }
+                    break;
+                }
+            }
+        }
+        self.measure(cx);
+    }
+
+    fn sign_failed(&mut self, at: sign::At, why: &str) {
+        if let Some((_, chain)) = &mut self.pressed {
+            chain.failed = Some(sign::plain(at, why));
+        }
+    }
+
+    /// Set up the meter for pack `i`, once per piece of work.
+    fn plan(&mut self, i: usize) {
+        if self.meter.is_some() {
+            return;
+        }
+        let Some(pack) = self.pack(i) else { return };
+        let bytes = pack.changes.as_ref().filter(|_| pack.update_available()).map_or(pack.bytes, |c| c.bytes);
+        self.meter = Some(sign::Meter::new(self.prism.is_none(), bytes));
+    }
+
+    fn measure(&mut self, cx: &mut Cx) {
+        let id = self.sign_pack().and_then(|i| self.pack(i)).map(|p| p.entry.id.clone()).unwrap_or_default();
+        let getting = self.running.iter().find(|r| r.job == Job::GetPrism);
+        let ours = self.running.iter().find(|r| r.pack == id && matches!(r.job, Job::Install | Job::Repair));
+        let checking = self.checking.as_ref().is_some_and(|c| c.pack == id);
+        // (Prism got from the page's own button is no chain: nothing to measure.)
+        if self.pressed.is_none() && ours.is_none() && !checking {
+            self.meter = None;
+            return;
+        }
+        let at = if let Some(task) = ours.and_then(|r| cx.tasks.get(r.task)) {
+            Some((sign::Part::Pack, task.fraction))
+        } else if let Some(task) = getting.and_then(|r| cx.tasks.get(r.task)) {
+            let part = if task.status == SETTING_UP { sign::Part::SetUpPrism } else { sign::Part::GetPrism };
+            Some((part, task.fraction))
+        } else {
+            checking.then_some((sign::Part::Pack, None))
+        };
+        if let Some(i) = self.sign_pack() {
+            self.plan(i);
+        }
+        if let (Some(meter), Some((part, fraction))) = (&mut self.meter, at) {
+            meter.at(self.born.elapsed(), part, fraction);
+            // The time left counts down between the task's own reports.
+            cx.egui.request_repaint_after(Duration::from_secs(1));
+        }
+    }
+
     /// Take in a background re-load. A pack whose manifest couldn't be
     /// fetched this time keeps what was shown.
     fn merge(&mut self, packs: Vec<Pack>) {
@@ -574,14 +778,16 @@ impl Minecraft {
             List::Loaded(packs) => packs,
             _ => Vec::new(),
         };
-        let mut packs = crate::features::merge_fresh(old, packs, |p| p.entry.id.as_str(), |p| p.info.is_ok(), |_, _| {});
+        self.list = List::Loaded(crate::features::merge_fresh(old, packs, |p| p.entry.id.as_str(), |p| p.info.is_ok(), |_, _| {}));
         // What's on this PC was just read again: that's always the fresh one.
-        for p in &mut packs {
-            if let Ok(dir) = crate::services::dirs::data_dir() {
-                p.installed = installed(&dir, &p.entry.id);
-            }
+        self.read_installed();
+    }
+
+    fn read_installed(&mut self) {
+        let (List::Loaded(packs), Ok(dir)) = (&mut self.list, crate::services::dirs::data_dir()) else { return };
+        for p in packs {
+            p.installed = installed(&dir, &p.entry.id);
         }
-        self.list = List::Loaded(packs);
     }
 }
 
@@ -599,6 +805,7 @@ fn load_packs() -> Result<Vec<Pack>, String> {
             .map(|entry| {
                 let installed = data_dir.as_deref().map_or(Installed::No, |d| installed(d, &entry.id));
                 let previous = data_dir.as_deref().and_then(|d| receipt::load(d, &entry.id).ok().flatten());
+                let mut bytes = 0;
                 let (version, info, changes) = match server.fetch_manifest_for(&entry) {
                     Ok((m, _)) => {
                         let checked = if m.id != entry.id {
@@ -614,6 +821,7 @@ fn load_packs() -> Result<Vec<Pack>, String> {
                             .as_ref()
                             .filter(|r| r.version != m.version)
                             .map(|r| crate::features::mods::worker::changes(r, &m));
+                        bytes = m.files.iter().map(|f| f.size).sum();
                         (m.version.clone(), info, changes)
                     }
                     Err(e) => {
@@ -621,7 +829,7 @@ fn load_packs() -> Result<Vec<Pack>, String> {
                         (entry.version.clone(), Err(e.user_message()), None)
                     }
                 };
-                Pack { entry, version, info, installed, changes }
+                Pack { entry, version, info, installed, changes, bytes }
             })
             .collect())
     })();
@@ -1018,8 +1226,10 @@ fn remove_pack(id: &str, close_prism: bool, r: &Reporter) -> Result<String, Stop
 }
 
 /// Download Prism's official installer (checked against the SHA-256 its
-/// release lists) and run it.
-fn get_prism(r: &Reporter) -> Result<String, Stop> {
+/// release lists) and run it. `quiet`: it installs for this Windows user
+/// without asking anything; if that fails or leaves no Prism to be found, its
+/// normal window is shown once instead. `located`: the player's own pick.
+fn get_prism(r: &Reporter, quiet: bool, located: Option<PathBuf>) -> Result<String, Stop> {
     if let Some(folder) = crate::services::pretend::folder() {
         let dir = folder.join("prism");
         std::fs::create_dir_all(&dir).map_err(|e| Error::io(&dir, e))?;
@@ -1040,8 +1250,15 @@ fn get_prism(r: &Reporter) -> Result<String, Stop> {
         }
     };
     let setup = prism_setup::download(&asset, &dir, r.cancel_flag(), &mut on_bytes)?;
-    r.progress(None, "Waiting for Prism Launcher's installer to finish");
-    let status = prism::run_installer(&setup);
+    r.progress(None, SETTING_UP);
+    let mut status = prism::run_installer(&setup, quiet);
+    let worked = |status: &std::io::Result<std::process::ExitStatus>| {
+        status.as_ref().is_ok_and(|s| s.success()) && find_prism::find(&Lookup::real(), located.as_deref()).is_some()
+    };
+    if quiet && !worked(&status) && !r.cancel_flag().load(std::sync::atomic::Ordering::Relaxed) {
+        crate::services::log::error(format!("minecraft: Prism's quiet install didn't work ({status:?}); showing its window"));
+        status = prism::run_installer(&setup, false);
+    }
     let _ = std::fs::remove_file(&setup);
     let _ = std::fs::remove_dir(&dir);
     match status {
@@ -1236,6 +1453,39 @@ impl Feature for Minecraft {
         }
     }
 
+    fn sign(&self) -> Option<Sign> {
+        let facts = self.facts()?;
+        let entry_id = self.sign_pack().and_then(|i| self.pack(i)).map(|p| p.entry.id.clone()).unwrap_or_default();
+        let pressed = self.pressed.as_ref().map(|(_, chain)| chain);
+        Some(Sign { entry_id, state: sign::state(&facts, pressed, self.meter.as_ref()) })
+    }
+
+    fn press_sign(&mut self, start: bool, cx: &mut Cx) {
+        // From "Play" the press is to play.
+        let start = start || matches!(self.sign(), Some(Sign { state: crate::features::SignState::Ready, .. }));
+        match &mut self.pressed {
+            Some((_, chain)) if chain.failed.is_none() => chain.start = start,
+            _ => {
+                let id = self.sign_pack().and_then(|i| self.pack(i)).map(|p| p.entry.id.clone()).unwrap_or_default();
+                self.failed.remove(&id);
+                self.failed.remove(PRISM_TASK);
+                self.pressed = Some((id, sign::Chain::new(start)));
+            }
+        }
+        match &self.list {
+            List::Failed(m) if *m == Error::NotApproved.user_message() => self.load(cx, true),
+            List::Failed(_) => self.load(cx, false),
+            _ => {}
+        }
+        self.advance(cx);
+    }
+
+    fn start_after(&mut self, start: bool) {
+        if let Some((_, chain)) = &mut self.pressed {
+            chain.start = start;
+        }
+    }
+
     fn playing(&self) -> Option<Playing> {
         let List::Loaded(packs) = &self.list else { return None };
         packs.iter().find_map(|pack| {
@@ -1309,6 +1559,9 @@ impl Feature for Minecraft {
                         if self.play_after.as_deref() == Some(pack.as_str()) {
                             self.play_after = None;
                         }
+                        if self.pressed.as_ref().is_some_and(|(id, _)| *id == pack) {
+                            self.sign_failed(sign::At::Pack, &message);
+                        }
                         self.failed.insert(pack, message);
                     }
                 }
@@ -1328,8 +1581,11 @@ impl Feature for Minecraft {
                         Ok(packs) if quiet => self.merge(packs),
                         Ok(packs) => self.list = List::Loaded(packs),
                         // The server may just be off: keep what's shown.
-                        Err(_) if quiet && matches!(self.list, List::Loaded(_)) => {}
+                        Err(_) if quiet && matches!(self.list, List::Loaded(_)) => self.read_installed(),
                         Err(message) => self.list = List::Failed(message),
+                    }
+                    if std::mem::take(&mut self.read_again) {
+                        self.load(cx, true);
                     }
                 }
                 Err(TryRecvError::Empty) => {}
@@ -1341,12 +1597,20 @@ impl Feature for Minecraft {
         }
         let mut reload = false;
         let mut play = None;
+        // How the sign's own work ended, if it went wrong.
+        let mut stopped = None;
+        let mut cancelled = false;
         for r in &self.running {
+            let signs = self.pressed.as_ref().is_some_and(|(id, _)| r.job == Job::GetPrism || *id == r.pack);
             let after = self.play_after.as_deref() == Some(r.pack.as_str()) && r.job == Job::Install;
             match cx.tasks.get(r.task).map(|t| &t.state) {
                 Some(TaskState::Ended(Ended::Failed(message))) => {
                     self.failed.insert(r.pack.clone(), message.clone());
                     reload = true;
+                    if signs {
+                        let at = if r.job == Job::GetPrism { sign::At::Prism } else { sign::At::Pack };
+                        stopped = Some((at, message.clone()));
+                    }
                     if after {
                         self.play_after = None;
                     }
@@ -1360,6 +1624,7 @@ impl Feature for Minecraft {
                     }
                 }
                 Some(TaskState::Ended(Ended::Cancelled(message))) => {
+                    cancelled |= signs;
                     self.failed.remove(&r.pack);
                     self.done.insert(r.pack.clone(), message.clone());
                     reload = true;
@@ -1372,14 +1637,33 @@ impl Feature for Minecraft {
             }
         }
         self.running.retain(|r| cx.tasks.get(r.task).is_some_and(|t| t.running()));
+        if let Some((at, why)) = stopped {
+            self.sign_failed(at, &why);
+        }
+        if cancelled {
+            self.pressed = None;
+        }
         // "Update and play": the update is in, so start the game.
-        if let Some(i) = play.and_then(|id| self.index_of(&id)) {
+        if let Some(i) = play.as_ref().and_then(|id| self.index_of(id)) {
             self.launch(i);
+            // Started once: the sign's press has nothing left to do.
+            if self.pressed.as_ref().is_some_and(|(id, _)| Some(id) == play.as_ref()) {
+                self.pressed = None;
+            }
         }
         if reload {
             // Read what's installed (and whether Prism is there) again.
             self.load(cx, true);
         }
+        // Pressed, and not let in yet: ask now and then.
+        let waiting = self.pressed.is_some() && matches!(&self.list, List::Failed(m) if *m == Error::NotApproved.user_message());
+        if waiting {
+            if self.read_at.elapsed() >= ASK_AGAIN {
+                self.load(cx, true);
+            }
+            cx.egui.request_repaint_after(ASK_AGAIN);
+        }
+        self.advance(cx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
