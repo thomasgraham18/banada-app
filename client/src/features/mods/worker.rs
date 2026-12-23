@@ -553,6 +553,8 @@ impl Worker {
             .flatten();
         let folders = manifest
             .as_ref()
+            // A pretend friend isn't shown where this PC's games are.
+            .filter(|_| !crate::services::pretend::on())
             .map(|m| known_folders(m, previous.as_ref(), &detect::detect_game))
             .unwrap_or_default();
         let changes = match (&previous, &manifest) {
@@ -581,17 +583,23 @@ impl Worker {
         #[cfg(debug_assertions)]
         let picks = with_debug_game_dir(&manifest, picks);
 
-        // Every game/ask folder must be known before anything is downloaded.
-        let folders = match choose_folders(&manifest, &picks, previous.as_ref(), &detect::detect_game) {
-            Ok(folders) => folders,
-            Err(ask) => return Ok(InstallOutcome::NeedFolder(ask)),
+        // A pretend friend's packs never go near a game on this PC: every
+        // folder, of whatever kind, is one below their own.
+        let (places, folders) = if let Some(folder) = crate::services::pretend::folder() {
+            (pretend_places(&manifest, &folder.join("games").join(&manifest.id))?, Vec::new())
+        } else {
+            // Every game/ask folder must be known before anything is downloaded.
+            let folders = match choose_folders(&manifest, &picks, previous.as_ref(), &detect::detect_game) {
+                Ok(folders) => folders,
+                Err(ask) => return Ok(InstallOutcome::NeedFolder(ask)),
+            };
+            let chosen: BTreeMap<String, PathBuf> = folders
+                .iter()
+                .map(|f| (f.key.clone(), f.path.clone()))
+                .collect();
+            // Core finds every other kind of location (Documents, Workshop, ...) itself.
+            (Places::for_manifest(&manifest, &System::real(), &chosen)?, folders)
         };
-        let chosen: BTreeMap<String, PathBuf> = folders
-            .iter()
-            .map(|f| (f.key.clone(), f.path.clone()))
-            .collect();
-        // Core finds every other kind of location (Documents, Workshop, ...) itself.
-        let places = Places::for_manifest(&manifest, &System::real(), &chosen)?;
 
         // Progress arrives for every 64 KB chunk; only forward ~20 per second.
         let last_sent = Cell::new(Instant::now() - Duration::from_secs(1));
@@ -717,6 +725,18 @@ type Detect<'a> = &'a dyn Fn(&Location) -> Option<PathBuf>;
 /// The folder for every chosen (`game`/`ask`) location the pack puts files
 /// in, in key order. `Err` asks the player for the first one that's missing,
 /// so a pack with several is asked about them one round at a time.
+/// Every location of `manifest` as a folder of its own below `root`.
+fn pretend_places(manifest: &Manifest, root: &std::path::Path) -> Result<Places, Error> {
+    let mut places = Places::default();
+    for (i, (key, _)) in manifest.used_locations().enumerate() {
+        // Numbered: a key is the manifest's word, not a folder name.
+        let dir = root.join(i.to_string());
+        std::fs::create_dir_all(&dir).map_err(|e| Error::io(&dir, e))?;
+        places = places.with(key, dir);
+    }
+    Ok(places)
+}
+
 fn choose_folders(
     manifest: &Manifest,
     picks: &Picks,

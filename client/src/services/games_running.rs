@@ -63,7 +63,7 @@ impl GameWatch {
 
     fn start(&mut self, on: bool, packs: Option<Vec<Pack>>, wake: impl FnOnce() -> Box<dyn Fn() + Send>) {
         // A test run doesn't look through whoever's PC it runs on.
-        if !on || cfg!(feature = "ui-testing") {
+        if !on || cfg!(feature = "ui-testing") || super::pretend::on() {
             self.watch = None;
         } else if self.watch.as_ref().is_none_or(|w| w.packs != packs) {
             let (stop, stopped) = mpsc::channel();

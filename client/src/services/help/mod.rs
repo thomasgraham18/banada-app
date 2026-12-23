@@ -229,6 +229,10 @@ fn data_dir() -> Result<std::path::PathBuf, Error> {
 /// Call once at start: undo what an interrupted session left behind, trying
 /// again for as long as Banada is open.
 pub fn clean_up() {
+    // It puts RustDesk's settings back: not a pretend friend's to touch.
+    if crate::services::pretend::on() {
+        return;
+    }
     thread::spawn(|| {
         let Ok(dir) = data_dir() else { return };
         loop {
@@ -274,6 +278,10 @@ fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over
     // Never RustDesk, or its settings, from a test run.
     if cfg!(feature = "ui-testing") {
         return Over::Failed("Not in a UI-testing build.".into());
+    }
+    // Request help changes RustDesk's settings on this PC.
+    if crate::services::pretend::on() {
+        return Over::Failed("Request help is off for a pretend friend.".into());
     }
     // First see that a request can get through and that this PC may ask,
     // before downloading or starting anything: a "still here" for a session

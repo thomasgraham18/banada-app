@@ -28,6 +28,10 @@ mod fast_card {
 fn main() -> eframe::Result {
     let started = std::time::Instant::now();
     // Before anything is read or written.
+    if let Err(why) = services::pretend::start() {
+        eprintln!("Banada won't open a pretend friend: {why}");
+        std::process::exit(2);
+    }
     #[cfg(feature = "ui-testing")]
     if let Err(why) = ui_testing::check() {
         eprintln!("Banada UI-testing build won't start: {why}");
@@ -73,7 +77,7 @@ fn main() -> eframe::Result {
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([960.0, 660.0])
             // No Windows title bar: the app draws its own (`banada_ui::window`).
-            .with_title("Banada")
+            .with_title(if services::pretend::on() { "Banada: pretend friend" } else { "Banada" })
             .with_decorations(false)
             .with_icon(banada_ui::window_icon())
             // Started at sign-in: stay in the tray until the player opens it.

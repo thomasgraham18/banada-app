@@ -97,6 +97,7 @@ mod night;
 pub mod pack_details;
 pub mod pictures;
 mod pot;
+pub mod pretend;
 pub mod prism_sync;
 pub mod open_games;
 pub mod private;

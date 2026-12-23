@@ -24,6 +24,11 @@ Semantic Versioning.
 - The Snow Market's tile is there before it opens, and says that it opens when your buddy has grown.
 - Raising a building together: a share is now described as 24 hours of your village's work, not a day.
 
+### Behind the scenes
+
+- Banada Admin can open a pretend friend (Today > Only me): the installed Banada as somebody's very first start, with
+  the name, role and approval you pick, against a pretend site on your PC. It starts from zero every time.
+
 ## [0.51.0] - 2026-12-22
 
 ### Added

@@ -246,14 +246,20 @@ impl Group {
 }
 
 pub fn all(cx: &mut Cx) -> Vec<Box<dyn Feature>> {
-    vec![
+    let mut all: Vec<Box<dyn Feature>> = vec![
         Box::new(mods::Mods::new(cx)),
         Box::new(minecraft::Minecraft::new(cx)),
         Box::new(downloads::Downloads::new(cx)),
         Box::new(send::SendFiles::new()),
         Box::new(winutil::WinUtil::new()),
         Box::new(requests::Requests::new()),
-    ]
+    ];
+    // These two reach past a pretend friend's folder: WinUtil changes this
+    // PC, and Movies & shows asks the owner's real server.
+    if crate::services::pretend::on() {
+        all.retain(|f| !matches!(f.id(), "winutil" | "requests"));
+    }
+    all
 }
 
 #[cfg(test)]

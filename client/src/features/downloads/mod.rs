@@ -146,6 +146,9 @@ impl Downloads {
 
     /// Where downloads go right now: the chosen folder, else Downloads.
     fn destination(cx: &Cx) -> Option<PathBuf> {
+        if let Some(folder) = crate::services::pretend::folder() {
+            return Some(folder.join("downloads"));
+        }
         cx.settings.get().downloads_folder.clone().or_else(dirs::download_dir)
     }
 

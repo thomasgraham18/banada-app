@@ -1137,7 +1137,9 @@ pub(super) fn chip_button(ui: &mut egui::Ui, chip: u32, worth: Shells, unit: &st
         painter.circle_filled(c, 21.0, color.gamma_multiply(0.12));
     }
     kit::paint::neon_circle(painter, c, 21.0, 1.6, color);
-    for i in 0..8 {
+    // A long amount takes the place of the two marks beside it.
+    let long = label.len() > 4;
+    for i in (0..8).filter(|i| !long || i % 4 != 0) {
         let dir = Vec2::angled(i as f32 * std::f32::consts::TAU / 8.0);
         painter.line_segment([c + dir * 16.5, c + dir * 20.0], Stroke::new(1.6, color));
     }

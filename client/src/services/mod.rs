@@ -30,6 +30,7 @@ pub mod notify;
 pub mod optins;
 pub mod processes;
 pub mod pc;
+pub mod pretend;
 pub mod report;
 pub mod rooms;
 pub mod screen;
@@ -58,6 +59,13 @@ pub const SERVER_URL: &str = match option_env!("BANADA_SERVER_URL") {
     None if cfg!(debug_assertions) => "http://127.0.0.1:9",
     None => "https://banadaapp.thomasg.ca",
 };
+
+/// The site this run talks to: `SERVER_URL`, or Banada Admin's pretend one
+/// on this PC. Signatures are checked the same either way.
+pub fn site_url() -> &'static str {
+    static PRETEND: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    PRETEND.get_or_init(|| pretend::get().map(|p| p.site())).as_deref().unwrap_or(SERVER_URL)
+}
 
 /// The public key the pack list and manifests must be signed with
 /// (`banada-admin keygen`; the owner's content key). Test builds set
@@ -118,9 +126,14 @@ pub(crate) fn client_id() -> Option<banada_core::identity::ClientId> {
 /// (`saved\`), for `server_for_lists`.
 pub fn server() -> banada_core::error::Result<banada_core::net::Server> {
     let key = banada_core::signed::parse_key(CONTENT_KEY)?;
-    let mut server = banada_core::net::Server::new(SERVER_URL)?.verified(key).not_before(content_floor().unwrap_or(0));
+    let mut server = banada_core::net::Server::new(site_url())?.verified(key).not_before(content_floor().unwrap_or(0));
     if let Ok(dir) = dirs::data_dir() {
         server = server.saving_to(dir.join("saved"));
+    }
+    // The real site's pack list names the real site: a pretend friend asks
+    // the pretend one for those files too.
+    if pretend::on() {
+        server = server.only_here();
     }
     match client_id() {
         Some(id) => server.identified(&id),
@@ -150,6 +163,9 @@ pub fn open_folder(dir: &std::path::Path) {
 /// Open a web page or a page of Windows' settings. Only ever called with
 /// addresses written in Banada's own code.
 pub fn open_link(target: &'static str) {
+    if pretend::on() {
+        return;
+    }
     if let Err(e) = std::process::Command::new("explorer.exe").arg(target).spawn() {
         log::error(format!("couldn't open {target}: {e}"));
     }
@@ -158,6 +174,9 @@ pub fn open_link(target: &'static str) {
 /// Join a friend's Spotify Jam. A `JamLink` can only be a Jam's own https
 /// link. Not through Explorer, which mishandles an address with a `?`.
 pub fn open_jam(link: &banada_core::jam::JamLink) {
+    if pretend::on() {
+        return;
+    }
     if let Err(e) = std::process::Command::new("rundll32.exe").arg("url.dll,FileProtocolHandler").arg(link.url()).spawn() {
         log::error(format!("couldn't open the Jam link: {e}"));
     }

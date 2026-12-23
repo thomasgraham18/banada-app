@@ -187,6 +187,14 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `minecraft.rs`: `preview_export`, `import_export` (Prism export zip → `mock/minecraft/<id>/INSTANCE/`, never-shipped files left out, this PC's Java/play-time keys dropped from `instance.cfg`, staged then swapped in).
 - CLI commands: publish, check, prune, serve, keygen, release, pubkey, import-prism.
 
+**A pretend friend** (Today > Only me; `admin-gui/src/pretend_friend.rs`): the installed Banada opened as a first
+start with `--pretend-friend`, against `admin/src/pretend.rs` (the real site server on a free loopback port: real
+site folder read only, scratch workspace in Admin's config folder, stand-in Discord and bot). **The locks are in
+`core/src/pretend.rs` and ship in everyone's app: keep them narrow** (Admin's settings on the PC, only
+`%LOCALAPPDATA%\BanadaPretend`, only `127.0.0.1`, quit when refused; signatures, sign-in and approval as always).
+**Anything new that reaches past the data folder (another program, the registry, a game, a server, Windows) asks
+`services::pretend::on()` first.** A debug Admin may open another exe with `BANADA_PRETEND_APP`.
+
 **`admin-gui/`**: egui editor over the library.
 - `app.rs`: state, shell, status bar. The sidebar: Today, Inbox, Friends, Buddies, Mods & files, Minecraft, Server, Bot, Setup.
 - **The Admin style** is `ui/src/neon.rs` (`banada_ui::neon`: `panel` / `outline`, `call_to_action`, `heading`, `text_action`, `fold`, `field`, `quiet_choice`, `columns` by weight or `sized_columns` with fixed widths, `flow_arrow`), approved by the owner from the Minecraft page: use it when redoing a screen, with `layout::page`. See `reference/DESIGN.md`.

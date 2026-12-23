@@ -200,6 +200,8 @@ pub struct App {
     help_counted: bool,
     /// The site's doorbell: it rings when there is something new.
     doorbell: Doorbell,
+    /// A pretend friend who is "signed in already" has been signed in.
+    pretend_signed_in: bool,
     /// Whether the owner has closed Banada for work.
     closed: crate::services::closed::Closed,
     /// `access`, as of the last frame.
@@ -322,6 +324,7 @@ impl App {
             wrapped: Default::default(),
             help_counted: false,
             doorbell: Default::default(),
+            pretend_signed_in: false,
             closed: Default::default(),
             access: let_in,
             tray_shows: None,
@@ -329,7 +332,7 @@ impl App {
             close_blocked: false,
             close_when_idle: false,
             tray: Tray::new(&cc.egui_ctx),
-            taskbar: window_number(cc).and_then(|window| Taskbar::new(window, &cc.egui_ctx)),
+            taskbar: window_number(cc).filter(|_| !crate::services::pretend::on()).and_then(|window| Taskbar::new(window, &cc.egui_ctx)),
             show,
             hidden: background::started_in_tray(),
             quitting: false,
@@ -435,6 +438,20 @@ impl App {
         self.notes.push(Level::Info, title, body);
     }
 
+    /// What Banada Admin asked of a pretend friend: signed in already, or a
+    /// buddy that has grown a bit.
+    fn pretend_friend(&mut self, ctx: &egui::Context) {
+        let Some(friend) = crate::services::pretend::get() else { return };
+        let settings = self.settings.get();
+        if friend.signed_in && !self.pretend_signed_in && settings.sign_in_ready && settings.account.is_none() {
+            self.pretend_signed_in = true;
+            self.account.sign_in(ctx);
+        }
+        if friend.points > 0 && !settings.buddy.name.is_empty() && settings.buddy.extra < friend.points {
+            self.settings.update(|s| s.buddy.extra = friend.points);
+        }
+    }
+
     fn owner(&self) -> String {
         self.content.owner().unwrap_or("the owner").to_owned()
     }
@@ -484,7 +501,7 @@ impl App {
     }
 
     fn go(&mut self, page: Page) {
-        if page == self.page {
+        if page == self.page || (page == Page::Space && crate::services::pretend::on()) {
             return;
         }
         if self.page == Page::Activity {
@@ -750,7 +767,7 @@ impl App {
         let shares = shares_song(settings);
         // While sharing a Jam, also to see when the music has stopped.
         let hosting = self.jam.link().is_some();
-        let listens = shares || hosting || (!self.hidden && (dances || !settings.skip_player));
+        let listens = !crate::services::pretend::on() && (shares || hosting || (!self.hidden && (dances || !settings.skip_player)));
         self.media.listen(listens, self.hidden, || {
             let ctx = ctx.clone();
             Box::new(move || ctx.request_repaint())
@@ -777,6 +794,7 @@ impl App {
             self.quitting = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
+        self.pretend_friend(ctx);
         self.record_year();
         self.poll_discord(ctx);
         if self.settings.save_failed() {
@@ -1127,7 +1145,10 @@ impl App {
             .map(|(i, f)| entry(f.icon(), f.title(), Page::Feature(i), false, f.group()))
             .collect();
         grouped.push(entry(kit::Icon::Monitor, "Check my PC", Page::CheckPc, false, Some(Group::Tools)));
-        grouped.push(entry(kit::Icon::Drive, "Disk space", Page::Space, false, Some(Group::Tools)));
+        // Disk space clears folders of this PC: not for a pretend friend.
+        if !crate::services::pretend::on() {
+            grouped.push(entry(kit::Icon::Drive, "Disk space", Page::Space, false, Some(Group::Tools)));
+        }
         // A stable sort: within a section the order above stays. A feature
         // without a section comes first, under Home.
         grouped.sort_by_key(|e| e.group);
@@ -1430,6 +1451,25 @@ impl Drop for Stuck {
     }
 }
 
+/// On the title bar of a pretend friend's window, so it is never taken for
+/// the real Banada.
+fn pretend_mark(ui: &mut egui::Ui) {
+    let Some(friend) = crate::services::pretend::get() else { return };
+    ui.add_space(space::M);
+    kit::badge(ui, &format!("Pretend friend: {}", friend.name), kit::Tone::Warn);
+}
+
+/// Takes the web links out of what a pretend friend's frame asks Windows.
+struct NoLinks(egui::Context);
+
+impl Drop for NoLinks {
+    fn drop(&mut self) {
+        if crate::services::pretend::on() {
+            self.0.output_mut(|o| o.commands.retain(|c| !matches!(c, egui::OutputCommand::OpenUrl(_))));
+        }
+    }
+}
+
 /// The window as Windows knows it (its `HWND`).
 fn window_number(cc: &eframe::CreationContext<'_>) -> Option<isize> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -1494,6 +1534,9 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let _watch = Stuck(std::time::Instant::now(), "drawing");
         let ctx = ui.ctx().clone();
+        // Links clicked on a pretend friend's pages open nothing. (A click is
+        // drawn again at once, so this sees it before it leaves.)
+        let _links = NoLinks(ctx.clone());
         // Only a window that can be seen is drawn. eframe shows one that was
         // started in the tray (`--tray`) at its first frame, whatever we asked.
         if self.hidden {
@@ -1557,7 +1600,7 @@ impl eframe::App for App {
         egui::Panel::top("shell-title-bar")
             .exact_size(TITLE_BAR_HEIGHT)
             .frame(egui::Frame::new().fill(kit::look().ground))
-            .show(ui, |ui| kit::window::title_bar(ui, |_| ()));
+            .show(ui, |ui| kit::window::title_bar(ui, pretend_mark));
 
         // Closed for work: the owner's words and nothing else. Updates still
         // arrive (they are not part of what is closed).
@@ -2047,7 +2090,7 @@ impl App {
             None => {}
         }
         let settings = self.settings.get();
-        let out = settings.desk_buddy && settings.may_disturb() && !self.quitting && buddy::has_buddy(settings);
+        let out = settings.desk_buddy && !crate::services::pretend::on() && settings.may_disturb() && !self.quitting && buddy::has_buddy(settings);
         self.desk_buddy.sync(out.then(|| buddy::of(settings)), || {
             let ctx = ctx.clone();
             Box::new(move || ctx.request_repaint())

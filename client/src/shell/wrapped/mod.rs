@@ -53,6 +53,9 @@ pub fn edition(today: &str) -> Option<u16> {
 /// needs no name or id of anyone in the app. Looked for once.
 fn owners_pc() -> bool {
     static OWNERS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if crate::services::pretend::on() {
+        return false;
+    }
     *OWNERS.get_or_init(|| std::env::var_os("APPDATA").is_some_and(|dir| has_admin(std::path::Path::new(&dir))))
 }
 

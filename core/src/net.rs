@@ -92,6 +92,8 @@ pub struct Server {
     use_saved: bool,
     /// Set once anything was answered from a saved copy.
     served_saved: AtomicBool,
+    /// See `only_here`.
+    only_here: bool,
 }
 
 impl Server {
@@ -104,7 +106,25 @@ impl Server {
             floor: 0,
             use_saved: false,
             served_saved: AtomicBool::new(false),
+            only_here: false,
         })
+    }
+
+    /// Ask only this site, also for a file list the pack list places somewhere
+    /// else (it holds full addresses): for a pretend site serving the real
+    /// site's signed files (`pretend`).
+    pub fn only_here(mut self) -> Self {
+        self.only_here = true;
+        self
+    }
+
+    /// Where the file list at `url` is asked for.
+    fn file_list_url(&self, url: &str) -> String {
+        if !self.only_here {
+            return url.to_owned();
+        }
+        let name = url.rsplit_once("/manifests/").map_or("unknown.json", |(_, name)| name);
+        format!("{}/manifests/{name}", self.base_url)
     }
 
     /// Send `id`'s headers with every request, so the site's owner can see
@@ -477,6 +497,7 @@ impl Server {
     /// Returns the manifest plus the hash of the exact bytes received
     /// (stored in receipts). With a key set, the signature is checked first.
     pub fn fetch_manifest(&self, url: &str) -> Result<(Manifest, Sha256)> {
+        let url = &self.file_list_url(url);
         let bytes = self.get_signed("a pack's file list", url, |_| Ok(()))?;
         Ok((Manifest::parse(&bytes)?, Sha256::of_bytes(&bytes)))
     }
@@ -637,6 +658,16 @@ pub(crate) fn content_range_start(response: &reqwest::blocking::Response) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_here_never_follows_a_file_list_elsewhere() {
+        let listed = "https://banada.example/manifests/pack.json";
+        let here = Server::new("http://127.0.0.1:5000").unwrap().only_here();
+        assert_eq!(here.file_list_url(listed), "http://127.0.0.1:5000/manifests/pack.json");
+        assert!(here.file_list_url("https://evil.example/x").starts_with("http://127.0.0.1:5000/"));
+        assert_eq!(Server::new("http://127.0.0.1:5000").unwrap().file_list_url(listed), listed);
+    }
+
     use std::{
         io::Write,
         net::{TcpListener, TcpStream},

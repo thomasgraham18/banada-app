@@ -243,7 +243,10 @@ impl Minecraft {
         let (tx, rx) = mpsc::channel();
         let ctx = cx.egui.clone();
         thread::spawn(move || {
-            let prism = find_prism::find(&Lookup::real(), located.as_deref());
+            let prism = match crate::services::pretend::folder() {
+                Some(folder) => prism::pretend(folder),
+                None => find_prism::find(&Lookup::real(), located.as_deref()),
+            };
             let _ = tx.send(Loaded { prism, packs: load_packs() });
             ctx.request_repaint();
         });
@@ -551,7 +554,8 @@ impl Minecraft {
         match prism::launch(&prism.exe, &pack.folder(), server.as_deref()) {
             Ok(()) => {
                 self.failed.remove(&id);
-                self.done.insert(id, "Prism Launcher is starting the game.".into());
+                let words = if crate::services::pretend::on() { "Minecraft would start here." } else { "Prism Launcher is starting the game." };
+                self.done.insert(id, words.into());
             }
             Err(e) => {
                 crate::services::log::error(format!("minecraft: launching {}: {e}", prism.exe.display()));
@@ -1016,6 +1020,11 @@ fn remove_pack(id: &str, close_prism: bool, r: &Reporter) -> Result<String, Stop
 /// Download Prism's official installer (checked against the SHA-256 its
 /// release lists) and run it.
 fn get_prism(r: &Reporter) -> Result<String, Stop> {
+    if let Some(folder) = crate::services::pretend::folder() {
+        let dir = folder.join("prism");
+        std::fs::create_dir_all(&dir).map_err(|e| Error::io(&dir, e))?;
+        return Ok("Prism Launcher is installed (pretend: nothing was downloaded).".into());
+    }
     r.progress(None, "Finding the latest Prism Launcher");
     let asset = prism_setup::latest()?;
     let dir = prism::setup_dir(&crate::services::dirs::data_dir()?);
@@ -1267,12 +1276,16 @@ impl Feature for Minecraft {
     }
 
     fn poll(&mut self, cx: &mut Cx) {
-        if let List::Loaded(packs) = &self.list {
-            let wanted = packs.iter().filter_map(server_of);
-            self.servers.poll(wanted, cx.egui);
+        // A pretend friend asks no real Minecraft server how it is, and
+        // doesn't look at what is being played on this PC.
+        if !crate::services::pretend::on() {
+            if let List::Loaded(packs) = &self.list {
+                let wanted = packs.iter().filter_map(server_of);
+                self.servers.poll(wanted, cx.egui);
+            }
+            // For the Discord profile, and the buddy grows with playing.
+            self.games.poll(cx.egui);
         }
-        // For the Discord profile, and the buddy grows with playing.
-        self.games.poll(cx.egui);
         if let Some(checking) = &self.checking {
             let result = match checking.rx.try_recv() {
                 Ok(result) => Some(result),

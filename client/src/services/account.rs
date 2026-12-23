@@ -442,6 +442,12 @@ fn run(cancel: &AtomicBool, finishing: &AtomicBool, ctx: &egui::Context) -> Resu
         "Couldn't start signing in. Restart Banada and try again.".to_owned()
     };
     let (state, verifier) = (random_secret().map_err(odd)?, random_secret().map_err(odd)?);
+    // Admin's pretend site has a stand-in Discord that takes any code: no
+    // browser, and nothing asked of the real one.
+    if super::pretend::on() {
+        finishing.store(true, Ordering::Relaxed);
+        return ask_site("pretend-friend".into(), verifier, odd);
+    }
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, account::PORT)).map_err(|e| {
         log::error(format!("sign-in: port {}: {e}", account::PORT));
         "Another program is in the way of signing in. Close a second Banada if there is one, or restart this PC.".to_owned()
@@ -462,13 +468,18 @@ fn run(cancel: &AtomicBool, finishing: &AtomicBool, ctx: &egui::Context) -> Resu
     step("back from the browser, asking the site");
     finishing.store(true, Ordering::Relaxed);
     ctx.request_repaint();
+    ask_site(code, verifier, odd).inspect(|_| step("signed in"))
+}
+
+/// Give the site the code; it answers with the session.
+fn ask_site(code: String, verifier: String, odd: impl Fn(io::Error) -> String) -> Result<SignedIn, String> {
     let ask = SignIn { code, code_verifier: verifier, redirect_uri: account::REDIRECT.into() };
     let body = serde_json::to_value(&ask).map_err(|e| odd(e.into()))?;
     // With the session, if this PC still has one: the site wants it before
     // another account may take over.
     let answer = social_server().and_then(|(s, _)| s.post_answer("/auth/discord", &body));
     match answer {
-        Ok((200, body)) => serde_json::from_slice(&body).inspect(|_| step("signed in")).map_err(|_| "The server's answer makes no sense. Is Banada up to date?".into()),
+        Ok((200, body)) => serde_json::from_slice(&body).map_err(|_| "The server's answer makes no sense. Is Banada up to date?".into()),
         Ok((status, _)) => {
             log::error(format!("sign-in: the site answered {status}"));
             Err(refused(status).into())

@@ -75,7 +75,7 @@ pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 pub fn feed_url() -> String {
     match option_env!("BANADA_UPDATE_URL") {
         Some(url) => url.to_owned(),
-        None => format!("{}/app", super::SERVER_URL),
+        None => format!("{}/app", super::site_url()),
     }
 }
 
@@ -85,7 +85,7 @@ fn open_feed() -> banada_core::error::Result<UpdateFeed> {
     let key = update::parse_public_key(PUBLIC_KEY)?;
     let url = feed_url();
     match super::client_id() {
-        Some(id) if url.starts_with(super::SERVER_URL) => UpdateFeed::identified(&url, key, &id),
+        Some(id) if url.starts_with(super::site_url()) => UpdateFeed::identified(&url, key, &id),
         _ => UpdateFeed::new(&url, key),
     }
 }
@@ -242,7 +242,8 @@ impl Updates {
     }
 
     fn start_check(&mut self, repaint: impl Fn() + Send + 'static) {
-        if self.checking {
+        // A pretend friend is on the installed Banada: nothing to update.
+        if self.checking || super::pretend::on() {
             return;
         }
         self.checking = true;

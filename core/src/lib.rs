@@ -38,6 +38,7 @@ pub mod paths;
 pub mod pc;
 pub mod pc_card;
 pub mod pot;
+pub mod pretend;
 pub mod prism_setup;
 pub mod quiz;
 pub mod ranks;
