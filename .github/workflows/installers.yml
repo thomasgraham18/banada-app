@@ -20,3 +20,8 @@ jobs:
           persist-credentials: false
       - run: ./scripts/test_installers.ps1
         shell: pwsh
+      - run: ./scripts/try_prism_setup.ps1
+        if: always()
+        shell: pwsh
+        env:
+          TOKEN: ${{ github.token }}
