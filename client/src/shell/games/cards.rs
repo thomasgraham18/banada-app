@@ -592,11 +592,12 @@ impl Felt {
         let ended = round.over() && !busy;
         // The room between the buddy and the bet, or all of it.
         let half = match (stage.small, n > 2) {
-            (false, _) => side(stage) - 130.0,
+            (false, false) => side(stage) - 130.0,
+            (false, true) => side(stage) - 92.0,
             (true, false) => 190.0,
             (true, true) => 334.0,
         };
-        let gap = stage.pick(28.0, 8.0);
+        let gap = stage.pick(if n > 2 { 14.0 } else { 28.0 }, 8.0);
         let wide = ((2.0 * half - gap * (n - 1) as f32) / n as f32).min(380.0);
         let left = -(wide * n as f32 + gap * (n - 1) as f32) / 2.0;
         let (top, tall) = stage.pick((492.0, 204.0), (290.0, 128.0));
@@ -627,7 +628,7 @@ impl Felt {
             // over cards.
             let (card_w, card_x, card_y) = match (rows, stage.small) {
                 (true, _) => (86.0f32, x + 16.0, top + 16.0),
-                (false, false) => (58.0, x + 10.0, top + 74.0),
+                (false, false) => (54.0, x + 8.0, top + 74.0),
                 (false, true) => (36.0, x + 8.0, top + 48.0),
             };
             let limit = if rows { x + wide - 120.0 } else { x + wide - card_w.min(8.0) };
@@ -690,7 +691,7 @@ impl Felt {
         let under = match round.hands.len() {
             1 => format!("Win: {}", signed(scaled(if_it_ends(round.stake, Outcome::Win), times), view.money)),
             2 => "on both hands together".to_owned(),
-            n => format!("on all {n} hands together"),
+            n => format!("on all {n} hands"),
         };
         let dx = stage.pick(side(stage) - 20.0, 590.0 - SMALL_MIDDLE);
         let y = stage.pick(500.0, 306.0);
@@ -927,7 +928,7 @@ pub(super) fn next_bet(ui: &mut egui::Ui, stage: &Stage, putting: &Putting, roun
     if sides_taken(stage, Some(round)) && gift.is_none() {
         return false;
     }
-    let dx = stage.pick(side(stage) + 20.0, 620.0 - SMALL_MIDDLE);
+    let dx = stage.pick(side(stage) - 20.0, 620.0 - SMALL_MIDDLE);
     if let Some(gift) = gift {
         return gift_offer(ui, stage, dx, stage.pick(560.0, 340.0), gift, moves);
     }
@@ -994,7 +995,8 @@ fn lit_button(ui: &mut egui::Ui, stage: &Stage, name: &str, line: &str, cant: Op
         stage.centred(-16.0, 530.0, 380.0, 80.0)
     } else {
         // Without treats it may stand further in.
-        let from = left + if treats { (stage.span() - 430.0).max(970.0) } else { stage.span() - 430.0 };
+        // Beside the treats it takes the rest of the row, 280 units at least.
+        let from = left + if treats { 838.0 } else { stage.span() - 430.0 };
         stage.mid_area(from, 740.0, -left - from, 124.0)
     };
     let mut action = Action::new(name, line, kit::pal::coral()).lit().sizes(stage.pick(if name.len() > 5 { 40.0 } else { 52.0 }, 30.0), stage.pick(21.0, 15.0));
@@ -1020,7 +1022,7 @@ pub(super) fn tray(ui: &mut egui::Ui, stage: &Stage, tray: &Tray, moves: bool) -
     let words = stage.pick("Click a chip to add it to your bet", "Click a chip to add it");
     tabletop::words(ui.painter(), stage.mid(left, stage.pick(718.0, 429.0)), Align2::LEFT_TOP, stage.len(stage.pick(540.0, 400.0)), words, &label, amber);
     let treat_bet = tray.treats.is_some_and(|(t, _)| t.is_some());
-    let (d, apart, y) = stage.pick((118.0, 132.0, 748.0), (68.0, 76.0, 449.0));
+    let (d, apart, y) = stage.pick((110.0, 120.0, 752.0), (68.0, 76.0, 449.0));
     for (i, value) in chip_values(money.play).into_iter().enumerate() {
         let c = stage.mid(left + apart * i as f32 + d / 2.0, y + d / 2.0);
         let name = format!("Add {} {} to the bet", money.short(value), if money.play { "chips" } else { "shells" });
@@ -1031,7 +1033,7 @@ pub(super) fn tray(ui: &mut egui::Ui, stage: &Stage, tray: &Tray, moves: bool) -
     }
 
     let cyan = kit::pal::cyan();
-    let max = stage.pick(stage.mid_area(left + 410.0, 752.0, 130.0, 108.0), stage.mid_area(left + 236.0, 450.0, 86.0, 66.0));
+    let max = stage.pick(stage.mid_area(left + 372.0, 752.0, 112.0, 108.0), stage.mid_area(left + 236.0, 450.0, 86.0, 66.0));
     let most = money.short(tray.most);
     let mut action = Action::new("Max", &most, cyan).sizes(stage.pick(24.0, 16.0), stage.pick(20.0, 13.0));
     if tray.most < MIN_BET {
@@ -1041,7 +1043,7 @@ pub(super) fn tray(ui: &mut egui::Ui, stage: &Stage, tray: &Tray, moves: bool) -
     if ui.add_enabled_ui(!full, |ui| action_button(ui, stage, max, &action, moves)).inner {
         press = Some(Press::Max);
     }
-    let small = stage.pick([stage.mid_area(left + 554.0, 752.0, 124.0, 50.0), stage.mid_area(left + 554.0, 810.0, 124.0, 50.0)], [stage.mid_area(left + 330.0, 450.0, 76.0, 30.0), stage.mid_area(left + 330.0, 486.0, 76.0, 30.0)]);
+    let small = stage.pick([stage.mid_area(left + 496.0, 752.0, 104.0, 50.0), stage.mid_area(left + 496.0, 810.0, 104.0, 50.0)], [stage.mid_area(left + 330.0, 450.0, 76.0, 30.0), stage.mid_area(left + 330.0, 486.0, 76.0, 30.0)]);
     for (rect, name, on, what) in [(small[0], "Undo", tray.bet.can_undo() || treat_bet, Press::Undo), (small[1], "Clear", tray.bet.n > 0 || treat_bet, Press::Clear)] {
         let action = Action::new(name, "", cyan).sizes(stage.pick(16.0, 12.0), 12.0);
         if ui.add_enabled_ui(on, |ui| action_button(ui, stage, rect, &action, moves)).inner {
@@ -1050,11 +1052,11 @@ pub(super) fn tray(ui: &mut egui::Ui, stage: &Stage, tray: &Tray, moves: bool) -
     }
 
     if let Some((chosen, have)) = tray.treats {
-        let x = left + stage.pick(720.0, 430.0);
+        let x = left + stage.pick(618.0, 430.0);
         let dim = kit::pal::muted();
         tabletop::words(ui.painter(), stage.mid(x, stage.pick(718.0, 429.0)), Align2::LEFT_TOP, stage.len(230.0), "Or bet a treat", &label, dim);
         for (i, treat) in [Treat::Sardine, Treat::Salmon].into_iter().enumerate() {
-            let rect = stage.pick(stage.mid_area(x + 116.0 * i as f32, 752.0, 104.0, 108.0), stage.mid_area(x + 121.0 * i as f32, 450.0, 113.0, 66.0));
+            let rect = stage.pick(stage.mid_area(x + 104.0 * i as f32, 752.0, 96.0, 108.0), stage.mid_area(x + 121.0 * i as f32, 450.0, 113.0, 66.0));
             if treat_box(ui, stage, rect, treat, have[i], chosen == Some(treat), moves) {
                 press = Some(Press::Treat(treat));
             }
@@ -1650,8 +1652,9 @@ impl Cards {
             None => {
                 // What the game is, until the first hand.
                 if untouched {
-                    let rect = stage.pick((24.0 - stage.cx(), 130.0, 350.0), (-334.0, 74.0, 220.0));
-                    let at = tabletop::paragraph(ui.painter(), stage.mid(rect.0 + stage.pick(30.0, 0.0), rect.1), Align2::LEFT_TOP, stage.len(rect.2), 3, FIRST_HAND, &Type::body(stage, stage.pick(19.0, 13.0)), kit::pal::warm_white());
+                    // At the group's left edge, not the page's.
+                    let rect = stage.pick((-stage.span() / 2.0, 130.0, 320.0), (-334.0, 74.0, 220.0));
+                    let at = tabletop::paragraph(ui.painter(), stage.mid(rect.0, rect.1), Align2::LEFT_TOP, stage.len(rect.2), 3, FIRST_HAND, &Type::body(stage, stage.pick(19.0, 13.0)), kit::pal::warm_white());
                     tabletop::named(ui, at, FIRST_HAND);
                 } else if let Some(words) = &tonight {
                     say(ui, stage, stage.pick(60.0 - side(stage), 110.0 - SMALL_MIDDLE), stage.pick(424.0, 228.0), 300.0, words, &Type::body(stage, stage.pick(17.0, 12.0)), kit::pal::muted());

@@ -45,8 +45,8 @@ pub(super) struct Column {
 pub(super) fn columns(stage: &Stage, me: Option<usize>, n: usize) -> Vec<Column> {
     let (left, right) = sides(me, n);
     let (x0, span, cx) = (stage.cx() - stage.span() / 2.0, stage.span(), stage.cx());
-    // Room for the Walrus and his cards.
-    let gap = if me.is_some() { stage.pick(190.0, 72.0) } else { stage.pick(150.0, 58.0) };
+    // Room for the Walrus and his cards: the seats get all the rest.
+    let gap = stage.pick(166.0, if me.is_some() { 72.0 } else { 58.0 });
     let w = (span / 2.0 - gap) / if me.is_some() { 2.0 } else { 3.0 };
     let at = |seats: Vec<usize>, from: f32| seats.into_iter().enumerate().map(move |(i, seat)| Column { seat, x: from + w * i as f32, w });
     // Seated, the few of a small game sit nearest him; looking on, the two
@@ -189,7 +189,8 @@ impl Felt<'_> {
             return;
         }
         let (at, align, room, rows) = match (s.small, me) {
-            (false, _) => (s.mid(125.0, 82.0), Align2::LEFT_TOP, s.len(s.span() / 2.0 - 140.0), 2),
+            // Over the seats' names, and short of the purse at the right.
+            (false, _) => (s.mid(105.0, 72.0), Align2::LEFT_TOP, s.len(300.0), 2),
             (true, None) => (s.mid(0.0, 292.0), Align2::CENTER_TOP, s.len(440.0), 2),
             // Left of the ring, over what you have left.
             (true, Some(_)) if !cards => (s.at(16.0, 166.0), Align2::LEFT_TOP, s.len(214.0), 4),
@@ -237,7 +238,7 @@ impl Felt<'_> {
         if n == 0 {
             return;
         }
-        let (largest, top_y, widest): (f32, f32, f32) = s.pick((90.0, 266.0, 200.0), (48.0, 150.0, 130.0));
+        let (largest, top_y, widest): (f32, f32, f32) = s.pick((72.0, 266.0, 150.0), (48.0, 150.0, 130.0));
         // With more cards they shrink, so that each still shows its rank and
         // the total stays clear of the seats.
         let cw = largest.min(widest / (1.0 + SHOWS * (n - 1) as f32));
@@ -263,8 +264,10 @@ impl Felt<'_> {
             top::named(ui, r, &all);
         } else {
             let right = s.at(from - 16.0, 292.0);
-            top::words(painter, right, Align2::RIGHT_TOP, s.len(110.0), "Walrus", &Type::label(s, 15.0), violet);
-            let r = top::words(painter, right + vec2(0.0, s.len(24.0)), Align2::RIGHT_TOP, s.len(110.0), &total, &Type::number(s, 54.0).glowing(), kit::pal::warm_white());
+            // Narrow: the seat's total is close by.
+            let room = s.len(76.0);
+            top::words(painter, right, Align2::RIGHT_TOP, room, "Walrus", &Type::label(s, 15.0), violet);
+            let r = top::words(painter, right + vec2(0.0, s.len(24.0)), Align2::RIGHT_TOP, room, &total, &Type::number(s, 54.0).glowing(), kit::pal::warm_white());
             top::named(ui, r, &format!("{says} {total}"));
         }
     }
@@ -346,10 +349,12 @@ impl Felt<'_> {
             _ if dealt && lies && (chair.asks || answer.phase == Phase::Picking && chair.active().is_some()) => Some((s.pick("Picking...", "Picking"), kit::accent())),
             _ => None,
         };
-        let (tx, room, name_y, owner_y, tag_y) = if stacked {
-            (middle, w - 8.0, s.pick(262.0, 150.0), s.pick(288.0, 166.0), s.pick(312.0, 182.0))
-        } else {
-            (x + s.pick(124.0, 55.0), w - s.pick(128.0, 57.0), s.pick(152.0, 62.0), s.pick(178.0, 80.0), s.pick(206.0, 102.0))
+        // Seated on a big table the name and whose go over the whole column,
+        // with the buddy under them; "ready" stands beside the buddy.
+        let (tx, room, name_y, owner_y, tag_at, tag_room) = match (stacked, s.small) {
+            (true, _) => (middle, w - 8.0, s.pick(262.0, 150.0), s.pick(288.0, 166.0), (middle, s.pick(312.0, 182.0)), w - 8.0),
+            (false, false) => (x + 18.0, w - 22.0, 136.0, 162.0, (x + 96.0, 212.0), w - 98.0),
+            (false, true) => (x + 55.0, w - 57.0, 62.0, 80.0, (x + 55.0, 102.0), w - 57.0),
         };
         // Shorter where the column is narrow.
         let show = "plays for show";
@@ -381,12 +386,15 @@ impl Felt<'_> {
         let small = Type::body(s, s.pick(15.0, 12.0));
         top::words(painter, s.at(tx, owner_y), align, room_at, &owner, &small, fade(kit::pal::muted()));
         if let Some((words, color)) = tag {
-            let r = top::words(painter, s.at(tx, tag_y), align, room_at, words, &Type::label(s, 15.0), fade(color));
+            let style = Type::label(s, 15.0);
+            let wide = painter.layout_job(kit::spaced_job(&words.to_uppercase(), style.font.clone(), color, style.spacing)).size().x;
+            let words = if wide > s.len(tag_room) { words.trim_end_matches('.') } else { words };
+            let r = top::words(painter, s.at(tag_at.0, tag_at.1), align, s.len(tag_room), words, &style, fade(color));
             top::named(ui, r, &format!("{}: {words}", face.pal));
         }
 
         if let Some(d) = &face.buddy {
-            let (bx, high): (f32, f32) = if stacked { (middle, s.pick(92.0f32, 56.0).min(w * 0.8)) } else { (x + s.pick(62.0, 27.0), s.pick(96.0, 54.0)) };
+            let (bx, high): (f32, f32) = if stacked { (middle, s.pick(92.0f32, 56.0).min(w * 0.8)) } else { (x + s.pick(52.0, 27.0), s.pick(68.0, 54.0)) };
             self.buddy(ui, d, i, chair, bx, line_y, high, gain.is_some_and(|g| g > 0), x + w);
         }
 
@@ -493,7 +501,7 @@ impl Felt<'_> {
         }
         // Split: each hand in its own box.
         let n = laid.len();
-        let (from, to, y, h) = if s.small { (140.0, 500.0, 288.0, 98.0) } else { (s.cx() - s.side() + 182.0, s.cx() + s.side() - 140.0, 488.0, 210.0) };
+        let (from, to, y, h) = if s.small { (140.0, 500.0, 288.0, 98.0) } else { (s.cx() - s.side() + 150.0, s.cx() + s.side() - 140.0, 488.0, 210.0) };
         let gap = s.pick(16.0, 6.0);
         let widest: f32 = s.pick(380.0, 176.0);
         let bw = widest.min((to - from - gap * (n - 1) as f32) / n as f32);

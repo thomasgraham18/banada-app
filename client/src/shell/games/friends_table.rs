@@ -920,7 +920,7 @@ impl FriendsTable {
         let x0 = s.cx() - s.span() / 2.0;
         let whats = [("Cheer", "Cheer", Emote::Cheer), ("Gasp", "Gasp", Emote::Gasp), ("Laugh", "Laugh", Emote::Laugh), ("Facepalm", "Oh no", Emote::Facepalm)];
         for (i, (name, face, what)) in whats.into_iter().enumerate() {
-            let rect = if s.small { s.area(x0 + 49.0 * i as f32, 390.0, 47.0, 22.0) } else { s.area(s.cx() - s.side() - 168.0 + 85.0 * i as f32, 664.0, 80.0, 32.0) };
+            let rect = if s.small { s.area(x0 + 49.0 * i as f32, 390.0, 47.0, 22.0) } else { s.area(x0 + 68.0 * i as f32, 664.0, 64.0, 32.0) };
             let a = Action::new(name, "", kit::pal::cyan()).quiet().shows(face);
             if ui.add_enabled_ui(wait <= 0.0, |ui| top::action_button(ui, s, rect, &a, false)).inner {
                 self.service.send(Ask::React { what });
@@ -1025,20 +1025,24 @@ fn side_bet(ui: &egui::Ui, felt: &Felt, label: &str, bet: u32, unit: Shells, fun
     let shown_at = top::number(ui, s, s.at(x, top_y), egui::Align::Center, s.len(room), &number);
     let under_of = |r: Rect, gap: f32| (r.bottom() - s.at(0.0, 0.0).y) / s.u + gap;
     // Under it, however large the number came out.
-    let whole_y = under_of(shown_at, s.pick(3.0, 0.0)).max(s.pick(576.0, 0.0));
-    let drop = whole_y - s.pick(576.0, 0.0);
     let whole = if fun { "for fun".to_owned() } else { format!("{} shell{}", digits(worth), if worth == 1 { "" } else { "s" }) };
     let style = Type::body(s, s.pick(18.0, 11.5));
     let fits = ui.painter().layout_no_wrap(whole.clone(), style.font.clone(), kit::pal::muted()).size().x <= s.len(room);
     let whole = if fits { whole } else { worth.count() };
-    let whole = top::more_than(&whole, &amount).to_owned();
+    let short = top::more_than(&whole, &amount);
+    // A word that only finishes the number stands right under it.
+    let whole_y = if short == whole { under_of(shown_at, s.pick(3.0, 0.0)).max(s.pick(576.0, 0.0)) } else { under_of(shown_at, s.pick(-4.0, 0.0)) };
+    let drop = (whole_y - s.pick(576.0, 0.0)).max(0.0);
+    let whole = short.to_owned();
     let r = felt.write(ui, x, whole_y, room, &whole, &style, kit::pal::muted());
     top::named(ui, r, &whole);
     let d = s.pick(64.0, 28.0f32);
     let chips_y = if s.small { under_of(r, 1.0) + d / 2.0 } else { 636.0 + drop };
     let shown = &chips[..chips.len().min(5)];
+    // Closer together when there are many: split hands reach towards them.
+    let step = (d * 0.9).min(150.0 / shown.len().saturating_sub(1).max(1) as f32);
     for (i, &chip) in shown.iter().enumerate() {
-        let at = s.at(x + (i as f32 - (shown.len() - 1) as f32 / 2.0) * d * 0.9, chips_y);
+        let at = s.at(x + (i as f32 - (shown.len() - 1) as f32 / 2.0) * step, chips_y);
         top::chip(ui.painter(), at, s.len(d), chip_tint(chip), &show(chip), false);
     }
     let mut y = if s.small { chips_y + d / 2.0 } else { 674.0 + drop };

@@ -781,13 +781,16 @@ pub(in crate::shell) fn bet_ring(ui: &egui::Ui, stage: &Stage, rect: Rect, ring:
     words(painter, pos2(c.x, top + d * 0.098), Align2::CENTER_TOP, d * 0.6, ring.label, &label, ring.color);
     let mut big = Type::number(stage, 92.0).glowing();
     big.font.size = (d * 0.235).max(LEAST_WORDS);
-    words(painter, pos2(c.x, top + d * 0.18), Align2::CENTER_TOP, d * 0.8, ring.amount, &big, kit::pal::warm_white());
+    let amount = words(painter, pos2(c.x, top + d * 0.18), Align2::CENTER_TOP, d * 0.8, ring.amount, &big, kit::pal::warm_white());
     let mut under = Type::body(stage, 20.0);
     under.font.size = (d * 0.051).max(LEAST_WORDS);
     let room = d * 0.86;
     let whole = fit::shrink(under.font.size, under.floor, room, |size| painter.layout_no_wrap(ring.digits.to_owned(), FontId::new(size, under.font.family.clone()), kit::pal::muted()).size().x).1;
     let line = if whole { more_than(ring.digits, ring.amount) } else { ring.name };
-    words(painter, pos2(c.x, top + d * 0.44), Align2::CENTER_TOP, room, line, &under, kit::pal::muted());
+    // A word that only finishes the number stands right under it; more digits
+    // stand a little apart.
+    let y = if whole && line != ring.digits { amount.bottom() - d * 0.02 } else { top + d * 0.44 };
+    words(painter, pos2(c.x, y), Align2::CENTER_TOP, room, line, &under, kit::pal::muted());
     let n = ring.chips.len();
     if n > 0 {
         let chip_d = d * 0.23;
@@ -956,22 +959,30 @@ pub(in crate::shell) fn ladder(ui: &egui::Ui, stage: &Stage, y: f32, total: u32)
     let row = at(0, 0.0).y + circle / 2.0 + 2.0;
     let style = Type::body(stage, stage.pick(16.0, 12.0));
     let apart = stage.len(x(21) - x(17));
-    let stop = words(painter, pos2(at(17, 0.0).x, row), Align2::CENTER_TOP, apart * 1.2, stage.pick("Walrus must stop", "he stops"), &style, violet);
-    let beyond = pos2(at(21, 0.0).x + 10.0, row);
-    let lose = words(painter, beyond, Align2::LEFT_TOP, (stage.frame.right() - beyond.x).max(0.0), stage.pick("over 21, you lose", "over: you lose"), &style, coral);
     let mine = if over { coral } else { cyan };
     let you = if over { "you, over 21" } else { "you" };
     let galley = painter.layout_no_wrap(you.to_owned(), style.font.clone(), mine);
     let mut place = Align2::CENTER_TOP.anchor_size(pos2(at(total, 0.0).x, row), galley.size());
-    if place.intersects(stop.expand(4.0)) || place.intersects(lose.expand(4.0)) {
+    // His caption is the short one where "you" would come close to the long.
+    let long = stage.pick("Walrus must stop", "he stops");
+    let wide = painter.layout_no_wrap(long.to_owned(), style.font.clone(), violet).size().x.min(apart * 1.2);
+    let near = (place.center().x - at(17, 0.0).x).abs() < (place.width() + wide) / 2.0 + stage.len(24.0);
+    let stop = words(painter, pos2(at(17, 0.0).x, row), Align2::CENTER_TOP, apart * 1.2, if near { "he stops" } else { long }, &style, violet);
+    let beyond = pos2(at(21, 0.0).x + 10.0, row);
+    let lose = words(painter, beyond, Align2::LEFT_TOP, (stage.frame.right() - beyond.x).max(0.0), stage.pick("over 21, you lose", "over: you lose"), &style, coral);
+    // Right beside 17 there is no room for "you": the circle says where.
+    let crowded = !over && place.intersects(stop.expand(stage.len(16.0)));
+    if !crowded && place.intersects(lose.expand(4.0)) {
         place = place.translate(vec2(0.0, galley.size().y));
     }
-    painter.galley(place.min, galley, mine);
+    if !crowded {
+        painter.galley(place.min, galley, mine);
+    }
     let c = at(total, 0.0);
     painter.circle_filled(c, circle / 2.0, kit::look().ground);
     kit::paint::neon_circle(painter, c, circle / 2.0, 2.0, mine);
     words(painter, c, Align2::CENTER_CENTER, circle - 6.0, &total.to_string(), &Type::number(stage, stage.pick(22.0, 15.0)), kit::pal::warm_white());
-    let all = Rect::from_min_max(pos2(at(0, 0.0).x, c.y - stage.len(rise + 24.0)), pos2(at(24, 0.0).x, place.bottom()));
+    let all = Rect::from_min_max(pos2(at(0, 0.0).x, c.y - stage.len(rise + 24.0)), pos2(at(24, 0.0).x, place.bottom().max(stop.bottom())));
     named(ui, all, &format!("You have {total}. The Walrus must stop at 17. Over 21, you lose."));
 }
 

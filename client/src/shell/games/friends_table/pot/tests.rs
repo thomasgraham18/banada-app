@@ -103,3 +103,23 @@ fn points_show_a_half_only_when_there_is_one() {
 fn the_room_has_a_screen_for_it() {
     assert!(screen(NightGame::Igloo21).is_some());
 }
+
+#[test]
+fn the_pot_game_fits_every_window() {
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let mut dice = {
+        let mut n = 0;
+        move |m: u32| {
+            n += 7919;
+            n % m.max(1)
+        }
+    };
+    let mut room = Room::open(1, kind(NightGame::Igloo21).unwrap(), "a", vec![], Value::Null, 0);
+    assert!(room.sit("b", 0) && room.sit("c", 0) && room.start("a", &[], 0, 0, &mut dice));
+    let shown = room.shown("a", 0);
+    let faces: Vec<SeatFace> = ["Christopher", "Pip", "Sam"].map(|n| SeatFace { name: n.into(), dressed: None, buddy: false, away: false, standing: None }).into();
+    let seated = Seated { view: shown.view.as_ref().unwrap(), your: shown.your, turn: &shown.turn, over: false, winners: &[], seats: &faces, left_ms: shown.left_ms, moves: false };
+    let mut table = PotTable::default();
+    crate::shell::games::tabletop::sweep::sweep(&ctx, "pot", 0, false, |input| ctx.run_ui(input, |ui| drop(table.show(ui, &seated))));
+}
