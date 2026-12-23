@@ -349,8 +349,9 @@ impl Fair {
         }
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
+                nav = menu(ui, Page::Fair, &Who::of(settings), None);
+                ui.add_space(space::S);
                 title_row(ui, "Nothing up his sleeve", "Fair games", |_| {});
-                nav = menu(ui, Page::Fair, &Who::of(settings));
                 ui.add_space(space::L);
                 ui.label(RichText::new("The real odds, what millions of hands gave, and what you got yourself.").font(text(15.0)).color(kit::pal::text()));
                 ui.add_space(space::S);

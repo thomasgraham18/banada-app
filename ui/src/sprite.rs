@@ -243,11 +243,25 @@ pub fn paint_fixed(painter: &Painter, key: &str, view: [f32; 4], pad: f32, rect:
     });
 }
 
+fn blank_id() -> Id {
+    Id::unique("banada-no-pictures")
+}
+
+/// Tests of how pages are laid out: from now on `ctx` draws no pictures (no
+/// buddies, no stickers), which is where their time goes.
+pub fn draw_no_pictures(ctx: &Context) {
+    ctx.data_mut(|d| d.insert_temp(blank_id(), true));
+}
+
+fn blank(painter: &Painter) -> bool {
+    painter.ctx().data(|d| d.get_temp::<bool>(blank_id())).unwrap_or(false)
+}
+
 /// The same for a picture that isn't SVG: `make` gets the size in pixels of
 /// `rect` with `pad` around it, and gives premultiplied RGBA.
 pub(crate) fn paint_pixels(painter: &Painter, key: &str, pad: f32, rect: Rect, pose: Pose, make: impl FnOnce([u32; 2]) -> Option<Vec<u8>>) {
     let (outer, size) = area(painter, pad, rect);
-    if pose.alpha <= 0.0 || rect.width() < 1.0 || rect.height() < 1.0 || !painter.clip_rect().intersects(outer) {
+    if blank(painter) || pose.alpha <= 0.0 || rect.width() < 1.0 || rect.height() < 1.0 || !painter.clip_rect().intersects(outer) {
         return;
     }
     let coat = crate::finish::current(painter.ctx());
@@ -346,7 +360,7 @@ pub(crate) fn paint_live(painter: &Painter, key: &str, pad: f32, rect: Rect, pos
     /// Each with the pass it was last used in.
     type Canvases = Arc<Mutex<HashMap<Key, (TextureHandle, u64)>>>;
     let (outer, size) = area(painter, pad, rect);
-    if pose.alpha <= 0.0 || rect.width() < 1.0 || rect.height() < 1.0 || !painter.clip_rect().intersects(outer) {
+    if blank(painter) || pose.alpha <= 0.0 || rect.width() < 1.0 || rect.height() < 1.0 || !painter.clip_rect().intersects(outer) {
         return;
     }
     let (ctx, ppp) = (painter.ctx(), painter.ctx().pixels_per_point());

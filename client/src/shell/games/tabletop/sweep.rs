@@ -30,7 +30,7 @@ fn words_of(out: &egui::FullOutput) -> Vec<(String, Rect, bool)> {
     // each other, preferring one in its own colour.
     let mut kept: Vec<(String, Rect, bool, bool)> = Vec::new();
     for t in all {
-        match kept.iter_mut().find(|k| k.0 == t.0 && k.1.center().distance(t.1.center()) < 0.2 * t.1.height() + 2.0) {
+        match kept.iter_mut().find(|k| k.0 == t.0 && k.1.center().distance(t.1.center()) < 0.2 * t.1.size().max_elem() + 2.0) {
             Some(same) => {
                 if !t.2 || same.2 {
                     *same = t;

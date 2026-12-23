@@ -18,6 +18,7 @@ mod pantry;
 mod pictures;
 mod pulse;
 mod pulse_view;
+mod purse;
 pub mod room;
 mod row;
 mod village;
@@ -31,7 +32,8 @@ use banada_ui::{
     self as kit,
     buddy::{self as art, same_spot, Dressed, Hat},
     igloo_art::{self, Food},
-    mono, space, sprite, text, text_strong, Item,
+    fit::Fit,
+    mono, mono_bold, space, sprite, sticker::Sticker, text, text_strong, Item,
 };
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Painter, Pos2, Rect, Response, RichText, Sense, Stroke, Vec2};
 
@@ -472,51 +474,6 @@ fn amount(painter: &Painter, left_middle: Pos2, height: f32, picture: impl FnOnc
     width
 }
 
-/// What the title beside the purse keeps for itself.
-const TITLE_ROOM: f32 = 280.0;
-
-/// Every digit of the shells, against the right edge, with the name of the
-/// number small under it. For a title row's right side.
-fn total(ui: &mut egui::Ui, id: egui::Id, save: &IglooSave, size: f32) {
-    let shells = kit::roll::roll(ui.ctx(), id, save.shown());
-    let icon = size * 0.95;
-    // `available_width` is the whole row here: the title has not been laid out.
-    let room = (ui.available_width() - TITLE_ROOM).max(240.0) - icon - 8.0;
-    let laid = shells.lay(ui.painter(), room, &mono(size), 14.0, 0.04);
-    let (rect, _) = ui.allocate_exact_size(vec2(laid.size.x + icon + 8.0, laid.size.y), Sense::hover());
-    let at = pos2(rect.left() + icon / 2.0, rect.center().y);
-    igloo_art::paint_shell(ui.painter(), Rect::from_center_size(at, Vec2::splat(icon)));
-    shells.paint(ui.painter(), &laid, rect, true, kit::pal::warm_white());
-    if let Some(name) = &shells.name {
-        kit::mono_label(ui, name, 11.0, kit::pal::muted(), 0.1);
-    }
-}
-
-/// Shells and treats at the top right of every page. Right-aligned.
-/// `change`: what has just been won or lost, in front of them.
-fn purse(ui: &mut egui::Ui, save: &IglooSave, change: Option<&(String, Color32)>) {
-    let counts = Treat::ALL.map(|t| (t, t.count(save)));
-    ui.spacing_mut().item_spacing.y = 4.0;
-    total(ui, egui::Id::unique("purse shells"), save, 20.0);
-    // As wide as what is in it (`amount`'s measures), so it ends at the edge.
-    let wide = |n: &str, height: f32| height + 6.0 + ui.painter().layout_job(kit::spaced_job(n, mono(height * 0.62), kit::pal::text(), 0.06)).size().x;
-    let width = counts.iter().map(|(_, n)| wide(&n.to_string(), 22.0) + 12.0).sum::<f32>() - 12.0;
-    let change = change.map(|(words, color)| (ui.painter().layout_no_wrap(words.clone(), mono(15.0), *color), *color));
-    let before = change.as_ref().map_or(0.0, |(g, _)| g.size().x + 18.0);
-    let (rect, response) = ui.allocate_exact_size(vec2(width + before, 24.0), Sense::hover());
-    let painter = ui.painter();
-    if let Some((galley, color)) = change {
-        painter.galley(pos2(rect.left(), rect.center().y - galley.size().y / 2.0), galley, color);
-    }
-    let mut x = rect.left() + before;
-    let y = rect.center().y;
-    for (treat, n) in counts {
-        let color = if n > 0 { kit::pal::text() } else { kit::pal::muted() };
-        x += amount(painter, pos2(x, y), 22.0, |p, r| igloo_art::paint_food(p, r, food(treat), n > 0), &n.to_string(), color) + 12.0;
-    }
-    response.on_hover_text("Shells are play money: found and won here, never bought with real money.");
-}
-
 /// The shells alone, for the buddy's menu.
 pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
     let total = kit::roll::roll(ui.ctx(), egui::Id::unique("menu shells"), save.shown());
@@ -578,20 +535,20 @@ pub fn title_row(ui: &mut egui::Ui, eyebrow: &str, title: &str, right: impl FnOn
     ui.add_space((tall - used).max(0.0));
 }
 
-/// Title, purse, and the menu of the buddy's places.
+/// The bar of places with the purse, and the page's title under it.
 fn header(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, who: &Who) -> Option<Nav> {
     header_with(ui, here, eyebrow, title, save, who, None)
 }
 
 /// The same, with what the purse just gained or lost beside it.
 pub(in crate::shell) fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, who: &Who, change: Option<&(String, Color32)>) -> Option<Nav> {
-    title_row(ui, eyebrow, title, |ui| {
-        ui.add_space(space::S);
-        purse(ui, save, change);
-    });
-    let nav = menu(ui, here, who);
+    let nav = menu(ui, here, who, Some(&Purse { save, change }));
     // The game room's pages have the strip too, and their tables need the room.
     ui.add_space(space::S);
+    if !IN_THE_ROOM.contains(&here) {
+        ui.add_space(space::S);
+    }
+    title_row(ui, eyebrow, title, |_| {});
     nav
 }
 
@@ -640,119 +597,31 @@ fn all_games_pressed(ctx: &egui::Context) -> bool {
     ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique(ALL_GAMES))).is_some()
 }
 
-/// Narrower than this and the tiles are low, so that little height is lost.
-const WIDE_MENU: f32 = 760.0;
+/// Narrower than this, in drawing units, and only the chosen place shows its
+/// name.
+const NARROW_BAR: f32 = 1000.0;
 
-/// How tall the menu's tiles are.
-fn tile_height(width: f32) -> f32 {
-    if width < WIDE_MENU { 68.0 } else { 86.0 }
+/// What stands at the right end of the bar of places.
+pub(in crate::shell) struct Purse<'a> {
+    pub save: &'a IglooSave,
+    /// What has just been won or lost, in front of the purse.
+    pub change: Option<&'a (String, Color32)>,
 }
 
-/// The buddy and its places in one menu, the same on each of them: a click
-/// swaps what is under it. A row of picture tiles, the buddy's by its name
-/// and in its own colour; the shops are a group apart on the right. A place
-/// that isn't open yet is dim and says so under its name. On a game in the game room a
-/// slim strip under the tiles goes to its other games; the room itself lists
-/// them all.
-pub(in crate::shell) fn menu(ui: &mut egui::Ui, here: Page, who: &Who) -> Option<Nav> {
-    let places: Vec<(Page, &str)> = std::iter::once((Page::Buddy, who.name.as_str()))
-        .chain(PLACES.iter().map(|(page, name, _)| (*page, *name)).filter(|(page, _)| *page != Page::Levels && (*page == Page::GameNight || !IN_THE_ROOM.contains(page))))
-        .collect();
-    let shops = places.iter().filter(|(page, _)| matches!(page, Page::Pantry | Page::SnowMarket)).count();
-    let lit = match here {
-        Page::Fair => Page::GameNight,
-        // Levels is part of the buddy's own page.
-        Page::Levels => Page::Buddy,
-        _ if IN_THE_ROOM.contains(&here) => Page::GameNight,
-        _ => here,
-    };
+/// How tall the bar of places is on a page `width` units wide.
+pub(in crate::shell) fn bar_height(width: f32) -> f32 {
+    if width < NARROW_BAR { 60.0 } else { 72.0 }
+}
 
-    let width = ui.available_width();
-    let height = tile_height(width);
-    let low = width < WIDE_MENU;
-    let (gap, apart) = if low { (6.0, 16.0) } else { (8.0, 40.0) };
-    let n = places.len() as f32;
-    let each = ((width - gap * (n - 2.0) - apart) / n).floor().min(176.0);
-    let labels: Vec<&str> = places.iter().map(|&(page, name)| if low && page == Page::GameNight { "Game room" } else { name }).collect();
-    let (size, names) = tile_names(ui, &labels, each - 6.0, if low { 10.0 } else { 10.5 });
-    // Room for as many lines as the longest name takes.
-    let lines = names.iter().map(|g| g.rows.len()).max().unwrap_or(1) as f32;
-    let under = (size * lines * 1.3).ceil() + if low { 7.0 } else { 13.0 };
-
-    let (all, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    let mut nav = None;
-    for (i, ((page, name), galley)) in places.iter().copied().zip(names).enumerate() {
-        let first_shop = places.len() - shops;
-        let x = if i < first_shop { all.left() + i as f32 * (each + gap) } else { all.right() - (places.len() - i) as f32 * (each + gap) + gap };
-        let rect = Rect::from_min_size(pos2(x, all.top()), vec2(each, height));
-        let enabled = who.opened.has(page) && ui.is_enabled();
-        let chosen = page == lit;
-        let response = ui.interact(rect, ui.scope_id().with(("tile", i)), if enabled { Sense::click() } else { Sense::hover() });
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, chosen, name));
-        let color = if page == Page::Buddy { who.color } else { place_color(page) };
-        let hot = enabled && response.hovered();
-        let alpha = match () {
-            _ if !enabled => 0.35,
-            _ if chosen || hot => 1.0,
-            _ => 0.8,
-        };
-        let painter = ui.painter();
-        if chosen {
-            painter.rect_filled(rect, kit::radius::BUTTON, color.gamma_multiply(0.08));
-            kit::paint::neon_rect(painter, rect, 1.5, color, 0.7);
-        } else {
-            if hot {
-                painter.rect_filled(rect, kit::radius::BUTTON, color.gamma_multiply(0.07));
-            }
-            painter.rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, color.gamma_multiply(if hot { 0.8 } else { 0.45 * alpha })), egui::StrokeKind::Inside);
-        }
-        // Room under the name for when it opens.
-        let note = (!who.opened.has(page)).then(|| {
-            let mut job = kit::spaced_job(buddy::NOT_YET, mono(if low { 8.0 } else { 9.0 }), kit::pal::text(), 0.0);
-            (job.wrap.max_width, job.wrap.max_rows, job.halign) = (each - 6.0, 2, egui::Align::Center);
-            ui.painter().layout_job(job)
-        });
-        let below = note.as_ref().map_or(0.0, |g| g.size().y);
-        let art = Rect::from_min_max(rect.min + vec2(6.0, if low { 4.0 } else { 8.0 }), pos2(rect.right() - 6.0, rect.bottom() - under - below));
-        let art = art.shrink(press_give(ui, &response, enabled && ui.style().animation_time > 0.0));
-        let painter = ui.painter();
-        let line = color.gamma_multiply(alpha);
-        // Line drawings are kept a little inside what a buddy fills.
-        let small = art.shrink2(vec2(if low { 4.0 } else { 14.0 }, if low { 3.0 } else { 9.0 }));
-        match page {
-            Page::Buddy => pictures::buddy_tile(painter, art, &who.dressed, alpha),
-            Page::GameNight => pictures::walrus(painter, art.shrink2(vec2(0.0, 3.0)), alpha),
-            Page::Bricks => pictures::foreman(painter, art, alpha),
-            Page::Pantry => pictures::pantry(painter, small, line),
-            _ => pictures::market(painter, small, line),
-        }
-        let middle = rect.bottom() - below - under / 2.0 - 1.0;
-        painter.galley_with_override_text_color(pos2(rect.center().x, middle - galley.size().y / 2.0), galley, line);
-        if let Some(note) = note {
-            painter.galley_with_override_text_color(pos2(rect.center().x, rect.bottom() - note.size().y - 3.0), note, color.gamma_multiply(0.75));
-        }
-        let hint = if who.opened.has(page) {
-            PLACES.iter().find(|(p, ..)| *p == page).map(|(_, _, about)| (*about).to_owned())
-        } else {
-            Some(Opened::when(page, &who.name))
-        };
-        let pressed = enabled && response.clicked();
-        if enabled {
-            response.clone().on_hover_cursor(CursorIcon::PointingHand);
-        }
-        if let Some(hint) = hint {
-            response.on_hover_text(hint);
-        }
-        // The game room's own tile goes back to its list, too.
-        if pressed && (page != here || page == Page::GameNight) {
-            if page == Page::GameNight {
-                ui.data_mut(|d| d.insert_temp(egui::Id::unique(ALL_GAMES), true));
-            }
-            if page != here {
-                nav = Some(Nav::Go(page));
-            }
-        }
-    }
+/// The bar, and under it on a game in the game room a slim strip that goes to
+/// the room's other games; the room itself lists them all. For a page laid
+/// out by `ui`; a page on a sheet uses `top_bar`.
+pub(in crate::shell) fn menu(ui: &mut egui::Ui, here: Page, who: &Who, purse: Option<&Purse>) -> Option<Nav> {
+    let sheet = Fit::page(ui);
+    let (fit, width) = (sheet.fit, sheet.size.x);
+    let tall = fit.len(bar_height(width));
+    let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), tall), Sense::hover());
+    let mut nav = top_bar(ui, Fit::new(all.min, fit.k), width, here, who, purse);
 
     if IN_THE_ROOM.contains(&here) && here != Page::GameNight {
         ui.add_space(space::S);
@@ -774,24 +643,191 @@ pub(in crate::shell) fn menu(ui: &mut egui::Ui, here: Page, who: &Who) -> Option
     nav
 }
 
-/// The names under the tiles, centred, at the largest size at which no word
-/// is wider than `width`, so that none is broken or cut short.
-fn tile_names(ui: &egui::Ui, names: &[&str], width: f32, largest: f32) -> (f32, Vec<std::sync::Arc<egui::Galley>>) {
-    let job = |words: &str, size: f32| kit::spaced_job(&words.to_uppercase(), mono(size), kit::pal::text(), 0.02);
-    let mut size = largest;
-    while size > 7.0 && names.iter().flat_map(|n| n.split_whitespace()).any(|w| ui.painter().layout_job(job(w, size)).size().x > width) {
-        size -= 0.5;
+/// One place in the bar, measured.
+struct Spot<'a> {
+    page: Page,
+    name: &'a str,
+    /// What is written beside its picture; `None`: the picture alone.
+    words: Option<std::sync::Arc<egui::Galley>>,
+    picture: f32,
+    pad: (f32, f32),
+}
+
+impl Spot<'_> {
+    /// Its width in points.
+    fn wide(&self, gap: f32) -> f32 {
+        self.pad.0 + self.picture + self.words.as_ref().map_or(0.0, |g| gap + g.size().x) + self.pad.1
     }
-    let galleys = names
-        .iter()
-        .map(|name| {
-            let mut job = job(name, size);
-            (job.wrap.max_width, job.wrap.max_rows) = (width, 2);
-            job.halign = egui::Align::Center;
-            ui.painter().layout_job(job)
-        })
+}
+
+/// The height and width of a place's picture, in units.
+fn picture_size(page: Page, narrow: bool) -> (f32, f32) {
+    let wide_of = |what: Sticker, tall: f32| (tall, (what.size().x / what.size().y * tall).min(64.0));
+    match page {
+        Page::Buddy => {
+            let side = if narrow { 46.0 } else { 56.0 };
+            (side, side)
+        }
+        Page::GameNight => (if narrow { 42.0 } else { 52.0 }, if narrow { 46.0 } else { 56.0 }),
+        Page::Bricks => wide_of(Sticker::BrickStack, if narrow { 42.0 } else { 52.0 }),
+        Page::Pantry => wide_of(Sticker::TreatJarFull, if narrow { 42.0 } else { 52.0 }),
+        _ => wide_of(Sticker::MarketStall, if narrow { 42.0 } else { 52.0 }),
+    }
+}
+
+/// The buddy and its places in one slim bar at the sheet's unit (0, 0), the
+/// same on each of them, with the purse against the right edge of `width`
+/// units: a click swaps what is under it. In a narrow window only the chosen
+/// place keeps its name. A place that isn't open yet is dim and says when it
+/// opens under the pointer. Takes no room: it is `bar_height(width)` tall.
+pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: Page, who: &Who, purse: Option<&Purse>) -> Option<Nav> {
+    let places: Vec<(Page, &str)> = std::iter::once((Page::Buddy, who.name.as_str()))
+        .chain(PLACES.iter().map(|(page, name, _)| (*page, *name)).filter(|(page, _)| *page != Page::Levels && (*page == Page::GameNight || !IN_THE_ROOM.contains(page))))
         .collect();
-    (size, galleys)
+    let lit = match here {
+        Page::Fair => Page::GameNight,
+        // Levels is part of the buddy's own page.
+        Page::Levels => Page::Buddy,
+        _ if IN_THE_ROOM.contains(&here) => Page::GameNight,
+        _ => here,
+    };
+    let small = width < NARROW_BAR;
+    let height = bar_height(width);
+    // Measured with every name, then again with only the chosen one's.
+    let measure = |narrow: bool| -> (f32, Vec<Spot>) {
+        let spots: Vec<Spot> = places
+            .iter()
+            .map(|&(page, name)| {
+                let chosen = page == lit;
+                let words = (!narrow || chosen).then(|| {
+                    let shown = if page == Page::GameNight { "Game room" } else { name };
+                    let font = fit.font(mono_bold, if narrow { 16.0 } else { 17.0 });
+                    ui.painter().layout_job(kit::spaced_job(&shown.to_uppercase(), font, kit::pal::muted(), 0.12))
+                });
+                let pad = match (narrow, chosen) {
+                    (false, _) => (20.0, 28.0),
+                    (true, true) => (16.0, 16.0),
+                    (true, false) => (11.0, 11.0),
+                };
+                Spot { page, name, words, picture: fit.len(picture_size(page, narrow).1), pad: (fit.len(pad.0), fit.len(pad.1)) }
+            })
+            .collect();
+        let gap = fit.len(if narrow { 9.0 } else { 12.0 });
+        let wide = spots.iter().map(|s: &Spot| s.wide(gap)).sum::<f32>();
+        (wide, spots)
+    };
+    // The line between the games and the shops, with its room.
+    let divider = fit.len(13.5);
+    let border = fit.len(1.5);
+    // A window wide enough for every name may still not have room for them
+    // beside a long purse: they fold away rather than run under it.
+    let wants = purse.map_or(0.0, |p| purse::wants(ui, &purse_sizes(fit, small), p.save) + fit.len(PURSE_GAP));
+    let room = fit.len(width) - wants - divider - 2.0 * border;
+    let narrow = small || measure(false).0 > room;
+    let (spots_wide, spots) = measure(narrow);
+    let gap = fit.len(if narrow { 9.0 } else { 12.0 });
+    let bar_wide = spots_wide + divider + 2.0 * border;
+    let bar = Rect::from_min_size(fit.origin, vec2(bar_wide, fit.len(height)));
+    ui.painter().rect_stroke(bar, fit.len(18.0), Stroke::new(border.max(1.0), kit::look().line), egui::StrokeKind::Inside);
+
+    let mut nav = None;
+    let mut x = bar.left() + border;
+    for (i, spot) in spots.iter().enumerate() {
+        let (page, name) = (spot.page, spot.name);
+        if page == Page::Pantry {
+            let line = Rect::from_min_max(pos2(x + fit.len(6.0), bar.top() + fit.len(15.5)), pos2(x + fit.len(7.5), bar.bottom() - fit.len(15.5)));
+            ui.painter().rect_filled(line, 0.0, kit::look().line);
+            x += divider;
+        }
+        let rect = Rect::from_min_max(pos2(x, bar.top() + border), pos2(x + spot.wide(gap), bar.bottom() - border));
+        x = rect.right();
+        let open = who.opened.has(page);
+        let enabled = open && ui.is_enabled();
+        let chosen = page == lit;
+        let response = ui.interact(rect, ui.scope_id().with(("place", i)), if enabled { Sense::click() } else { Sense::hover() });
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, chosen, name));
+        let color = if page == Page::Buddy { who.color } else { place_color(page) };
+        let hot = enabled && response.hovered();
+        let alpha = if enabled { 1.0 } else { 0.35 };
+        let painter = ui.painter();
+        if chosen {
+            let lit = rect.expand(border);
+            fit.card(painter, lit, 16.0, 2.0, color, 0.9);
+        } else if hot {
+            painter.rect_filled(rect, fit.len(16.0), color.gamma_multiply(0.09));
+        }
+        let (tall, wide) = picture_size(page, narrow);
+        let art = Rect::from_min_size(pos2(rect.left() + spot.pad.0, rect.center().y - fit.len(tall) / 2.0), vec2(fit.len(wide), fit.len(tall)));
+        let art = art.shrink(press_give(ui, &response, enabled && ui.style().animation_time > 0.0) * fit.k);
+        let painter = ui.painter();
+        let tint = Color32::WHITE.gamma_multiply(alpha);
+        match page {
+            Page::Buddy => pictures::buddy_tile(painter, art, &who.dressed, alpha),
+            Page::GameNight => igloo_art::paint_walrus(painter, art.center() + vec2(0.0, art.height() * 0.36), art.width() * 0.82, igloo_art::Walrus::Calm, sprite::Pose { alpha, ..Default::default() }),
+            Page::Bricks => kit::sticker::paint_in(painter, kit::sticker::fitted(art, Sticker::BrickStack, 0.5), Sticker::BrickStack, sprite::Pose { alpha, ..Default::default() }),
+            Page::Pantry => pictures::pantry(painter, art, tint),
+            _ => pictures::market(painter, art, tint),
+        }
+        if let Some(words) = &spot.words {
+            let ink = match () {
+                _ if chosen => color,
+                _ if hot => kit::pal::text(),
+                _ => kit::pal::muted(),
+            };
+            let at = pos2(rect.left() + spot.pad.0 + spot.picture + gap, rect.center().y - words.size().y / 2.0);
+            painter.galley_with_override_text_color(at, words.clone(), ink.gamma_multiply(alpha));
+        }
+        let about = if open {
+            PLACES.iter().find(|(p, ..)| *p == page).map(|(_, _, about)| (*about).to_owned())
+        } else {
+            Some(Opened::when(page, &who.name))
+        };
+        let hint = match about {
+            Some(about) if spot.words.is_some() => Some(about),
+            Some(about) => Some(format!("{name}\n{about}")),
+            None => spot.words.is_none().then(|| name.to_owned()),
+        };
+        let pressed = enabled && response.clicked();
+        if enabled {
+            response.clone().on_hover_cursor(CursorIcon::PointingHand);
+        }
+        if let Some(hint) = hint {
+            response.on_hover_text(hint);
+        }
+        // The game room's own place goes back to its list, too.
+        if pressed && (page != here || page == Page::GameNight) {
+            if page == Page::GameNight {
+                ui.data_mut(|d| d.insert_temp(egui::Id::unique(ALL_GAMES), true));
+            }
+            if page != here {
+                nav = Some(Nav::Go(page));
+            }
+        }
+    }
+    if let Some(purse) = purse {
+        let rect = Rect::from_min_max(pos2(bar.right() + fit.len(PURSE_GAP), fit.origin.y), fit.pos(width, height));
+        let note = purse.change.map(|(words, color)| (words.as_str(), *color));
+        purse::paint(ui, purse::Room::Row(rect), &purse_sizes(fit, small), purse.save, note);
+    }
+    nav
+}
+
+/// Between the last place and the purse, in units.
+const PURSE_GAP: f32 = 24.0;
+
+/// How the purse is written at the end of the bar.
+fn purse_sizes(fit: Fit, small: bool) -> purse::Sizes {
+    let (shell, digits) = if small { (34.0, 29.0) } else { (42.0, 34.0) };
+    purse::Sizes {
+        digits: fit.font(mono_bold, digits),
+        least: fit.size(17.0),
+        label: fit.font(mono_bold, 14.0),
+        spacing: 0.16,
+        count: fit.font(mono, 22.0),
+        shell: fit.len(shell),
+        treat: fit.len(34.0),
+        gap: fit.len(16.0),
+    }
 }
 
 /// Small mono capitals around a point.
@@ -953,24 +989,42 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_is_one_row_of_tiles() {
+    fn the_places_are_one_slim_bar() {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
         let settings = settings();
-        // The page's width at the smallest window and the usual one.
-        for (width, height) in [(620.0, 68.0), (940.0, 86.0)] {
-            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 600.0))), ..Default::default() };
-            let mut used = 0.0;
+        // The page's width at the smallest window and on an ultrawide.
+        for (width, height) in [(620.0, 660.0), (3100.0, 1440.0), (980.0, 800.0)] {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, height))), ..Default::default() };
+            let (mut used, mut wanted) = (0.0, 0.0);
             ctx.run_ui(input, |ui| {
                 egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
+                    let sheet = Fit::page(ui);
+                    wanted = sheet.fit.len(bar_height(sheet.size.x));
                     let top = ui.cursor().top();
-                    menu(ui, Page::Pantry, &Who::of(settings.get()));
+                    menu(ui, Page::Pantry, &Who::of(settings.get()), None);
                     used = ui.cursor().top() - top - ui.spacing().item_spacing.y;
                 });
             })
             .textures_delta
             .clear();
-            assert_eq!(used, height, "at {width}");
+            assert!((used - wanted).abs() < 1.0, "at {width}: {used} for {wanted}");
+            assert!(used <= 73.0, "slim: {used}");
+        }
+    }
+
+    #[test]
+    fn the_bar_fits_every_window() {
+        let mut settings = settings();
+        settings.update(|s| s.buddy.name = "Bartholomew Snowdrop".into());
+        for shells in [Shells::from(9_223_372_036_854_775_807u64), Shells::PURSE] {
+            let save = IglooSave { shells, sardines: 999, salmon: 999, jellies: 999, ..IglooSave::default() };
+            let change = ("+1,000,000".to_owned(), kit::pal::mint());
+            crate::shell::sizes::fits("The bar of places", |ui| {
+                egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
+                    kit::page_scroll(ui, |ui| menu(ui, Page::Pantry, &Who::of(settings.get()), Some(&Purse { save: &save, change: Some(&change) })));
+                });
+            });
         }
     }
 

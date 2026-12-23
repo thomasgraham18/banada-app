@@ -40,15 +40,15 @@ import fake_pack  # noqa: E402
 REPO = Path(__file__).resolve().parent.parent
 BASE = REPO / "target" / "ui-test"
 STATE = BASE / "state.json"
-# Two checkouts can test at once: give each its own offset.
-OFFSET = int(os.environ.get("BANADA_UI_TEST_OFFSET", "0"))
-INSPECT = ("127.0.0.1", 5719 + OFFSET)
+# Two checkouts can run at once: give one of them BANADA_UI_TEST_SHIFT=20, say.
+SHIFT = int(os.environ.get("BANADA_UI_TEST_SHIFT", "0"))
+INSPECT = ("127.0.0.1", 5719 + SHIFT)
 # Neither may be 8787: the real site's tunnel points there.
-CLIENT_PORT = 8791 + OFFSET
+CLIENT_PORT = 8791 + SHIFT
 # The made-up Seerr, Plex and picture server (scripts/fake_seerr.py).
-SEERR_PORT = 8792 + OFFSET
+SEERR_PORT = 8792 + SHIFT
 SEERR = f"http://127.0.0.1:{SEERR_PORT}"
-ADMIN_PORT = 8790 + OFFSET
+ADMIN_PORT = 8790 + SHIFT
 EGUI_MCP_VERSION = "0.3.0"
 # (usual size, smallest the window can have), as in each main.rs.
 SIZES = {"client": ((1280, 800), (960, 660)), "admin": ((1280, 800), (960, 600))}
@@ -641,8 +641,8 @@ def states(mcp, look):
     settle()
     press(reach(mcp, "Pixel, Sam"))
     look("friend-card")
-    press(reach(mcp, "PC, "))
-    look("friend-card-pc")
+    press(reach(mcp, "Flip"))
+    look("friend-card-back")
     escape()
     # One who shares little, and the player's own.
     for name, who in [("friend-card-bare", "Comet, Kim"), ("own-card", ", You")]:

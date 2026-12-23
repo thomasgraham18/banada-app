@@ -59,13 +59,27 @@ pub fn join(foot: Pos2, per_unit: f32, right: f32, up: f32) -> Pos2 {
     foot + vec2(right, -up) * per_unit
 }
 
+/// In place of a finish: the picture as a faint blue plan of the thing.
+const GHOST: u8 = u8::MAX;
+
+/// Drawn towards blue by its own brightness, so it reads as not there yet.
+fn ghost(rgba: &mut [u8]) {
+    for p in rgba.as_chunks_mut::<4>().0 {
+        let grey = 0.3 * f32::from(p[0]) + 0.6 * f32::from(p[1]) + 0.1 * f32::from(p[2]);
+        let [r, g, b] = [0.6, 0.85, 1.2].map(|k| (grey * k).min(255.0) as u8);
+        *p = [r, g, b, p[3]];
+    }
+}
+
 fn texture(ctx: &Context, what: Sticker, coat: u8) -> TextureHandle {
     let id = Id::unique(("sticker", what, coat));
     if let Some(texture) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
         return texture;
     }
     let mut picture = eframe::icon_data::from_png_bytes(what.made().png).expect("a sticker is a PNG");
-    if coat > 0 {
+    if coat == GHOST {
+        ghost(&mut picture.rgba);
+    } else if coat > 0 {
         finish::recolor_sticker(&mut picture.rgba, picture.width, coat);
     }
     let image = ColorImage::from_rgba_unmultiplied([picture.width as usize, picture.height as usize], &picture.rgba);
@@ -104,23 +118,41 @@ pub fn paint_in(painter: &Painter, rect: Rect, what: Sticker, pose: Pose) {
     if pose.alpha <= 0.0 || !rect.is_positive() || !painter.clip_rect().intersects(rect.expand(rect.width().max(rect.height()) * 0.5)) {
         return;
     }
-    let coat = finish::current(painter.ctx());
-    let texture = texture(painter.ctx(), what, coat.map_or(0, |c| c.n));
     let foot = rect.min + what.foot() * rect.size();
     let turn = Rot2::from_angle(pose.angle);
     let place = |p: Pos2| {
         let from = p - foot;
         foot + turn * vec2(from.x * pose.scale.x * if pose.flip { -1.0 } else { 1.0 }, from.y * pose.scale.y)
     };
+    paint_warped(painter, rect, what, Color32::WHITE.gamma_multiply(pose.alpha.min(1.0)), place);
+}
+
+/// Over `rect`, every corner then moved by `warp` (a shadow laid over the
+/// ground, a reflection), its pixels multiplied by `tint`.
+pub(crate) fn paint_warped(painter: &Painter, rect: Rect, what: Sticker, tint: Color32, warp: impl Fn(Pos2) -> Pos2) {
+    let coat = finish::current(painter.ctx());
+    let texture = texture(painter.ctx(), what, coat.map_or(0, |c| c.n));
+    painter.add(quad(&texture, rect, tint, &warp));
+    // Banadium's light doesn't show on what is only its shadow.
+    let lit = tint.r() > 0 || tint.g() > 0 || tint.b() > 0;
+    if let Some(time) = coat.filter(|c| lit && c.n == finish::MOST).and_then(|c| c.time) {
+        glint(painter, &texture, rect, f32::from(tint.a()) / 255.0, time, warp);
+    }
+}
+
+/// The faint blue plan of a thing over `rect`.
+pub(crate) fn paint_ghost(painter: &Painter, rect: Rect, what: Sticker, alpha: f32) {
+    let texture = texture(painter.ctx(), what, GHOST);
+    painter.add(quad(&texture, rect, Color32::WHITE.gamma_multiply(alpha), &|p| p));
+}
+
+fn quad(texture: &TextureHandle, rect: Rect, tint: Color32, warp: &impl Fn(Pos2) -> Pos2) -> Shape {
     let mut mesh = Mesh::with_texture(texture.id());
-    mesh.add_rect_with_uv(rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE.gamma_multiply(pose.alpha.min(1.0)));
+    mesh.add_rect_with_uv(rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
     for v in &mut mesh.vertices {
-        v.pos = place(v.pos);
+        v.pos = warp(v.pos);
     }
-    painter.add(Shape::mesh(mesh));
-    if let Some(time) = coat.filter(|c| c.n == finish::MOST).and_then(|c| c.time) {
-        glint(painter, &texture, rect, pose.alpha, time, place);
-    }
+    Shape::mesh(mesh)
 }
 
 /// Banadium's passing light, as sprites have it: the picture added to itself
@@ -144,9 +176,131 @@ fn glint(painter: &Painter, texture: &TextureHandle, rect: Rect, alpha: f32, tim
     painter.add(Shape::mesh(mesh));
 }
 
+/// A sticker with the power out: the same picture tinted night blue, made
+/// into a texture of its own the first time, not every frame.
+fn unlit_texture(ctx: &Context, what: Sticker) -> TextureHandle {
+    let id = Id::unique(("sticker-unlit", what));
+    if let Some(texture) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
+        return texture;
+    }
+    let mut picture = eframe::icon_data::from_png_bytes(what.made().png).expect("a sticker is a PNG");
+    for pixel in picture.rgba.as_chunks_mut::<4>().0 {
+        let [r, g, b] = unlit([pixel[0], pixel[1], pixel[2]]);
+        (pixel[0], pixel[1], pixel[2]) = (r, g, b);
+    }
+    let image = ColorImage::from_rgba_unmultiplied([picture.width as usize, picture.height as usize], &picture.rgba);
+    let options = TextureOptions { mipmap_mode: Some(TextureFilter::Linear), ..TextureOptions::LINEAR };
+    let texture = ctx.load_texture(format!("sticker-unlit-{what:?}"), image, options);
+    ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
+    texture
+}
+
+/// The drawings' filter for the village in the dark: grayscale, dimmed, sepia,
+/// turned to blue, saturated, dimmed again (the CSS filters' own matrices).
+pub fn unlit(rgb: [u8; 3]) -> [u8; 3] {
+    let [r, g, b] = rgb.map(|c| f32::from(c) / 255.0);
+    let grey = ((0.2126 * r + 0.7152 * g + 0.0722 * b) * 0.55).clamp(0.0, 1.0);
+    let mut c = [(0.393 + 0.769 + 0.189) * grey, (0.349 + 0.686 + 0.168) * grey, (0.272 + 0.534 + 0.131) * grey].map(|c| c.clamp(0.0, 1.0));
+    let turn = |c: [f32; 3], m: [[f32; 3]; 3]| m.map(|row| (row[0] * c[0] + row[1] * c[1] + row[2] * c[2]).clamp(0.0, 1.0));
+    let (sin, cos) = 195.0_f32.to_radians().sin_cos();
+    c = turn(
+        c,
+        [
+            [0.213 + cos * 0.787 - sin * 0.213, 0.715 - cos * 0.715 - sin * 0.715, 0.072 - cos * 0.072 + sin * 0.928],
+            [0.213 - cos * 0.213 + sin * 0.143, 0.715 + cos * 0.285 + sin * 0.140, 0.072 - cos * 0.072 - sin * 0.283],
+            [0.213 - cos * 0.213 - sin * 0.787, 0.715 - cos * 0.715 + sin * 0.715, 0.072 + cos * 0.928 + sin * 0.072],
+        ],
+    );
+    let s = 4.0;
+    c = turn(
+        c,
+        [
+            [0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s],
+            [0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s],
+            [0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s],
+        ],
+    );
+    c.map(|c| (c * 0.36 * 255.0).round() as u8)
+}
+
+/// Exactly over `rect`, with the power out.
+pub fn paint_unlit(painter: &Painter, rect: Rect, what: Sticker) {
+    let mut mesh = Mesh::with_texture(unlit_texture(painter.ctx(), what).id());
+    mesh.add_rect_with_uv(rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    painter.add(Shape::mesh(mesh));
+}
+
+/// The part of the picture inside the circle, over `rect`: light spreading
+/// over the village.
+pub fn paint_in_circle(painter: &Painter, rect: Rect, what: Sticker, center: Pos2, radius: f32) {
+    let shape = circle_in(rect, center, radius);
+    if shape.len() < 3 {
+        return;
+    }
+    let texture = texture(painter.ctx(), what, 0);
+    let mut mesh = Mesh::with_texture(texture.id());
+    for &p in &shape {
+        let uv = pos2((p.x - rect.left()) / rect.width(), (p.y - rect.top()) / rect.height());
+        mesh.vertices.push(Vertex { pos: p, uv, color: Color32::WHITE });
+    }
+    for i in 1..shape.len() as u32 - 1 {
+        mesh.indices.extend([0, i, i + 1]);
+    }
+    painter.add(Shape::mesh(mesh));
+}
+
+/// The corners of what a circle and a rectangle share (empty: nothing).
+pub fn circle_in(rect: Rect, center: Pos2, radius: f32) -> Vec<Pos2> {
+    const CORNERS: usize = 96;
+    if radius <= 0.0 {
+        return Vec::new();
+    }
+    let mut shape: Vec<Pos2> = (0..CORNERS)
+        .map(|i| {
+            let (s, c) = (i as f32 / CORNERS as f32 * std::f32::consts::TAU).sin_cos();
+            center + vec2(c, s) * radius
+        })
+        .collect();
+    // Cut off what is past each of the four sides.
+    for (axis_x, edge, keep_above) in [(true, rect.left(), true), (true, rect.right(), false), (false, rect.top(), true), (false, rect.bottom(), false)] {
+        let along = |p: Pos2| if axis_x { p.x } else { p.y };
+        let inside = |p: Pos2| if keep_above { along(p) >= edge } else { along(p) <= edge };
+        let mut kept = Vec::with_capacity(shape.len() + 1);
+        for (i, &p) in shape.iter().enumerate() {
+            let before = shape[(i + shape.len() - 1) % shape.len()];
+            if inside(p) != inside(before) {
+                let t = (edge - along(before)) / (along(p) - along(before));
+                kept.push(before + (p - before) * t);
+            }
+            if inside(p) {
+                kept.push(p);
+            }
+        }
+        shape = kept;
+    }
+    shape
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dark_village_is_a_dim_blue() {
+        let [r, g, b] = unlit([255, 255, 255]);
+        assert!(b > r && b > g && b < 120, "{r} {g} {b}");
+        assert_eq!(unlit([0, 0, 0]), [0, 0, 0]);
+    }
+
+    #[test]
+    fn light_stays_inside_the_picture_and_the_circle() {
+        let rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(10.0, 10.0));
+        assert!(circle_in(rect, pos2(50.0, 5.0), 10.0).is_empty(), "not there yet");
+        let all = circle_in(rect, pos2(5.0, 5.0), 100.0);
+        assert!(all.iter().all(|p| rect.contains(*p)) && all.len() >= 4, "{all:?}");
+        let part = circle_in(rect, pos2(0.0, 5.0), 5.0);
+        assert!(!part.is_empty() && part.iter().all(|p| rect.expand(0.001).contains(*p)));
+    }
 
     #[test]
     fn every_sticker_opens_at_its_size() {

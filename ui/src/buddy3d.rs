@@ -506,7 +506,7 @@ fn head_in(d: &Dressed, side: u32, room: f32) -> Option<Vec<u8>> {
 }
 
 /// Where the feet are in a `picture`, from its top.
-fn square_foot(d: &Dressed, square: f32) -> f32 {
+pub(crate) fn square_foot(d: &Dressed, square: f32) -> f32 {
     square * (room(d) + FEET)
 }
 

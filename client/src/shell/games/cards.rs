@@ -2149,7 +2149,7 @@ mod tests {
                 assert!(!rig.frames(0.1, moves).contains("WALRUS WINS"));
             }
             let words = rig.frames(8.0, moves);
-            for want in ["WALRUS WINS, YOU LOSE 25 SHELLS", "His ", "-25 shells", "975", "DEAL AGAIN"] {
+            for want in ["WALRUS WINS, YOU LOSE 25 SHELLS", "His ", "-25 SHELLS", "975", "DEAL AGAIN"] {
                 assert!(words.contains(want), "{want}: {words}");
             }
             assert!(!words.contains("STAND\n"), "only one coral button");
@@ -2345,7 +2345,7 @@ mod tests {
             let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
             rig.frames(0.1, true);
             rig.with(|cards, desk, time| cards.deal(desk, Stake::Shells(25), || seed, time));
-            let early = [plate, "WALRUS HAS\n", "beats your", "He went over", "Tonight", "DEAL AGAIN", "NEXT BET", "1,025", "+25 shells", "-25 shells", "Hooray!", "Next time"];
+            let early = [plate, "WALRUS HAS\n", "beats your", "He went over", "Tonight", "DEAL AGAIN", "NEXT BET", "1,025", "+25 shells", "-25 shells", "+25 SHELLS", "-25 SHELLS", "Hooray!", "Next time"];
             let check = |words: &str| {
                 for no in early {
                     assert!(!words.contains(no), "{no}: {words}");

@@ -65,9 +65,6 @@ impl News {
     }
 }
 
-/// Said on the tile of a place that isn't open yet.
-pub const NOT_YET: &str = "Opens when grown";
-
 /// Does it open as it grows? Never once a reset has moved an older buddy into
 /// the village: a reset takes no places away.
 fn gradual(save: &BuddySave) -> bool {

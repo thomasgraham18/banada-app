@@ -97,6 +97,20 @@ pub fn paint_in_hand(painter: &Painter, foot: Pos2, height: f32, holds: &[String
 const TROPHY: f32 = 48.0;
 
 /// The shelf: everything held, newest first. Nothing if there is nothing.
+/// Draw the trophy `word` names into `rect`, standing on its bottom. Returns
+/// what it is and how it was earned; `None`: a trophy this build doesn't know,
+/// and nothing is drawn.
+pub fn paint_trophy(painter: &Painter, rect: Rect, word: &str) -> Option<String> {
+    let one = trophy(word)?;
+    if one.game == "holdem" && one.metal.is_none() {
+        paint_tusk(painter, rect.center_bottom(), rect.height().min(rect.width()));
+    } else {
+        let what = sticker(&one.game, one.metal.unwrap_or(Metal::Gold));
+        kit::sticker::paint_in(painter, kit::sticker::fitted(rect, what, 1.0), what, Pose::default());
+    }
+    Some(one.words)
+}
+
 pub fn row(ui: &mut egui::Ui, holds: &[String]) {
     let shown: Vec<Trophy> = holds.iter().filter_map(|w| trophy(w)).collect();
     if shown.is_empty() {
