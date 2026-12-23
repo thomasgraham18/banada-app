@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::{
     chatter::{bubble, pick},
-    Screen, SeatFace, Seated,
+    grow, Screen, SeatFace, Seated,
 };
 use crate::shell::buddy;
 
@@ -99,8 +99,8 @@ fn die(painter: &egui::Painter, rect: Rect, face: u8, color: Color32, lit: bool)
 }
 
 /// An upside-down bucket with a rope handle and a frost line.
-fn cup(painter: &egui::Painter, center: Pos2, color: Color32) {
-    let at = |x: f32, y: f32| center + vec2(x, y);
+fn cup(painter: &egui::Painter, center: Pos2, color: Color32, k: f32) {
+    let at = |x: f32, y: f32| center + vec2(x, y) * k;
     painter.add(Shape::closed_line(vec![at(-14.0, -18.0), at(14.0, -18.0), at(20.0, 18.0), at(-20.0, 18.0)], Stroke::new(2.0, color)));
     painter.add(Shape::line(vec![at(-9.0, -18.0), at(-5.0, -26.0), at(5.0, -26.0), at(9.0, -18.0)], Stroke::new(1.5, color)));
     painter.line_segment([at(-17.0, 6.0), at(17.0, 6.0)], Stroke::new(1.0, color.gamma_multiply(0.6)));
@@ -327,11 +327,12 @@ impl Screen for ColdBluff {
         self.walkthrough(ui.ctx());
 
         let width = ui.available_width();
+        let k = grow(ui.ctx());
         let height = (ui.ctx().content_rect().height() - CHROME).clamp(AREA.0, AREA.1);
         let (area, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         let painter = ui.painter_at(area);
         let centre = area.center() - vec2(0.0, 4.0);
-        let radius = vec2((width / 2.0 - 80.0).clamp(120.0, 620.0), height / 2.0 - 64.0);
+        let radius = vec2((width / 2.0 - 80.0 * k).clamp(120.0, 620.0), height / 2.0 - 64.0 * k);
         painter.add(egui::epaint::EllipseShape::stroke(centre, radius * 0.78, Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.5))));
 
         // Your seat at the bottom, the others clockwise from it.
@@ -351,39 +352,39 @@ impl Screen for ColdBluff {
             let color = if turn { kit::pal::cyan() } else { kit::pal::muted() };
             let alpha = if out && view.reveal.is_none() { 0.35 } else { 1.0 };
             if let Some(d) = &face.dressed {
-                let size = 52.0;
-                let foot = buddy::standing(d, at + vec2(-38.0, 10.0), size);
+                let size = 52.0 * k;
+                let foot = buddy::standing(d, at + vec2(-38.0, 10.0) * k, size);
                 art::paint_buddy(&painter, d, foot, size, kit::sprite::Pose { alpha, ..Default::default() });
             }
             if turn {
-                painter.circle_stroke(at + vec2(-12.0, -6.0), 48.0, Stroke::new(1.5, color));
+                painter.circle_stroke(at + vec2(-12.0, -6.0) * k, 48.0 * k, Stroke::new(1.5, color));
             }
             let up = view.reveal.as_ref().filter(|_| !table.moves || since >= step as f64 * LIFT);
             match up.and_then(|r| r.dice.get(seat).map(|d| (r, d))) {
                 Some((r, dice)) => {
-                    let side = 20.0;
+                    let side = 20.0 * k;
                     let left = at.x - side * dice.len() as f32 / 2.0;
                     for (i, &d) in dice.iter().enumerate() {
-                        let rect = Rect::from_min_size(pos2(left + i as f32 * side, at.y + 14.0), vec2(side - 2.0, side - 2.0));
+                        let rect = Rect::from_min_size(pos2(left + i as f32 * side, at.y + 14.0 * k), vec2(side - 2.0, side - 2.0));
                         let hit = d == r.bid.face;
                         die(&painter, rect, d, if hit { kit::pal::cyan() } else { kit::pal::muted() }, hit);
                     }
-                    cup(&painter, at + vec2(10.0, -30.0), color.gamma_multiply(0.6));
+                    cup(&painter, at + vec2(10.0, -30.0) * k, color.gamma_multiply(0.6), k);
                 }
                 None => {
-                    cup(&painter, at + vec2(8.0, -6.0), color.gamma_multiply(alpha));
+                    cup(&painter, at + vec2(8.0, -6.0) * k, color.gamma_multiply(alpha), k);
                     // Your own dice, face up to you alone.
                     let count = view.left.get(seat).copied().unwrap_or(0);
                     if mine && view.reveal.is_none() {
-                        let side = 28.0;
+                        let side = 28.0 * k;
                         let left = at.x - side * view.mine.len() as f32 / 2.0;
                         for (i, &d) in view.mine.iter().enumerate() {
-                            let rect = Rect::from_min_size(pos2(left + i as f32 * side, at.y + 14.0), vec2(side - 3.0, side - 3.0));
+                            let rect = Rect::from_min_size(pos2(left + i as f32 * side, at.y + 14.0 * k), vec2(side - 3.0, side - 3.0));
                             die(&painter, rect, d, kit::pal::warm_white(), false);
                         }
                     } else {
                         for i in 0..count {
-                            painter.circle_filled(pos2(at.x + (f32::from(i) - f32::from(count - 1) / 2.0) * 10.0, at.y + 22.0), 3.0, color);
+                            painter.circle_filled(pos2(at.x + (f32::from(i) - f32::from(count - 1) / 2.0) * 10.0 * k, at.y + 22.0 * k), 3.0 * k, color);
                         }
                     }
                 }
@@ -393,9 +394,9 @@ impl Screen for ColdBluff {
                 _ if face.away => format!("{} (away)", face.name),
                 _ => face.name.clone(),
             };
-            painter.text(at + vec2(0.0, 52.0), Align2::CENTER_CENTER, label, text_strong(13.0), color.gamma_multiply(alpha.max(0.6)));
-            let beside = at + vec2(56.0, -30.0);
-            let mouth = at + vec2(-38.0, -40.0);
+            painter.text(at + vec2(0.0, 52.0) * k, Align2::CENTER_CENTER, label, text_strong(13.0 * k), color.gamma_multiply(alpha.max(0.6)));
+            let beside = at + vec2(56.0, -30.0) * k;
+            let mouth = at + vec2(-38.0, -40.0) * k;
             let chatty = face.dressed.is_some_and(|d| d.buddy.temper == Temper::Chatty);
             if let Some(&(_, temper, _)) = self.tells.iter().find(|t| t.0 == seat) {
                 bubbles.push((beside, Some(temper), ""));
@@ -416,21 +417,21 @@ impl Screen for ColdBluff {
         // The bid, in the middle.
         match view.bids.last() {
             None => {
-                painter.text(centre, Align2::CENTER_CENTER, "Cups down", text(16.0), kit::pal::muted());
+                painter.text(centre, Align2::CENTER_CENTER, "Cups down", text(16.0 * k), kit::pal::muted());
             }
             Some(bid) => {
                 let words = format!("{} x", number(bid.count));
-                painter.text(centre + vec2(-6.0, -12.0), Align2::RIGHT_CENTER, words, text_strong(30.0), kit::pal::warm_white());
-                die(&painter, Rect::from_min_size(centre + vec2(6.0, -30.0), vec2(36.0, 36.0)), bid.face, kit::pal::warm_white(), false);
+                painter.text(centre + vec2(-6.0, -12.0) * k, Align2::RIGHT_CENTER, words, text_strong(30.0 * k), kit::pal::warm_white());
+                die(&painter, Rect::from_min_size(centre + vec2(6.0, -30.0) * k, vec2(36.0, 36.0) * k), bid.face, kit::pal::warm_white(), false);
                 let said = format!("{} said {}", name(table.seats, bid.seat), some(bid.count, bid.face));
-                painter.text(centre + vec2(0.0, 18.0), Align2::CENTER_CENTER, said, text(13.0), kit::pal::muted());
+                painter.text(centre + vec2(0.0, 18.0) * k, Align2::CENTER_CENTER, said, text(13.0 * k), kit::pal::muted());
                 let solo = table.seats.iter().filter(|s| !s.buddy).count() < 2;
                 if let Some(r) = &view.reveal {
                     let found = format!("Found: {}", some(r.found, r.bid.face));
-                    painter.text(centre + vec2(0.0, 40.0), Align2::CENTER_CENTER, found, text_strong(15.0), kit::pal::cyan());
+                    painter.text(centre + vec2(0.0, 40.0) * k, Align2::CENTER_CENTER, found, text_strong(15.0 * k), kit::pal::cyan());
                 } else if (view.odds || solo) && table.your.is_some() && !view.mine.is_empty() {
                     let hint = format!("Odds: {}", odds_word(odds(&view, bid.count, bid.face)));
-                    painter.text(centre + vec2(0.0, 40.0), Align2::CENTER_CENTER, hint, text_strong(14.0), kit::pal::amber());
+                    painter.text(centre + vec2(0.0, 40.0) * k, Align2::CENTER_CENTER, hint, text_strong(14.0 * k), kit::pal::amber());
                 }
             }
         }

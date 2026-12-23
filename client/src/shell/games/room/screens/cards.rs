@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::{
     chatter::{bubble, pick},
-    Screen, SeatFace, Seated,
+    grow, Screen, SeatFace, Seated,
 };
 use crate::shell::buddy;
 
@@ -147,34 +147,36 @@ fn paint_card(painter: &Painter, rect: Rect, card: Card, alpha: f32, lit: bool) 
         Stroke::new(if lit { 3.0 } else { 1.5 }, color.gamma_multiply(alpha)),
         StrokeKind::Inside,
     );
+    let k = rect.width() / CARD.x;
     let (big, small) = words(card.face);
     let size = if big.chars().count() <= 2 { 30.0 } else { 17.0 };
+    let size = size * k;
     painter.text(
-        rect.center() - vec2(0.0, 4.0),
+        rect.center() - vec2(0.0, 4.0) * k,
         Align2::CENTER_CENTER,
         big,
         text_strong(size),
         color.gamma_multiply(alpha),
     );
     painter.text(
-        rect.center_bottom() - vec2(0.0, 18.0),
+        rect.center_bottom() - vec2(0.0, 18.0) * k,
         Align2::CENTER_CENTER,
         small,
-        text(9.0),
+        text(9.0 * k),
         color.gamma_multiply(alpha),
     );
     match card.colour {
         Some(c) => {
-            mark(painter, rect.left_top() + vec2(12.0, 12.0), 6.0, c);
-            mark(painter, rect.right_bottom() - vec2(12.0, 10.0), 6.0, c);
+            mark(painter, rect.left_top() + vec2(12.0, 12.0) * k, 6.0 * k, c);
+            mark(painter, rect.right_bottom() - vec2(12.0, 10.0) * k, 6.0 * k, c);
         }
         // No colour: all four.
         None => {
             for c in 0..COLOURS {
                 mark(
                     painter,
-                    pos2(rect.left() + 12.0 + 12.7 * f32::from(c), rect.top() + 12.0),
-                    4.5,
+                    pos2(rect.left() + (12.0 + 12.7 * f32::from(c)) * k, rect.top() + 12.0 * k),
+                    4.5 * k,
                     c,
                 );
             }
@@ -376,11 +378,12 @@ impl Whiteout {
             .map(|i| (yours + i) % n)
             .filter(|&s| Some(s) != table.your)
             .collect();
+        let k = grow(ui.ctx());
         let width = ui.available_width();
-        let each = (width / order.len().max(1) as f32).min(170.0);
-        let (whole, _) = ui.allocate_exact_size(vec2(width, 130.0 + HEAD), Sense::hover());
+        let each = (width / order.len().max(1) as f32).min(170.0 * k);
+        let (whole, _) = ui.allocate_exact_size(vec2(width, (130.0 + HEAD) * k), Sense::hover());
         let painter = ui.painter_at(whole);
-        let area = Rect::from_min_max(whole.min + vec2(0.0, HEAD), whole.max);
+        let area = Rect::from_min_max(whole.min + vec2(0.0, HEAD * k), whole.max);
         // Drawn last, over everything.
         let mut said = Vec::new();
         let choosing = self.colour.is_some();
@@ -425,32 +428,32 @@ impl Whiteout {
                 }
             }
             if let Some(d) = &face.dressed {
-                let size = 46.0;
-                let foot = buddy::standing(d, pos2(column.center().x, column.top() + 54.0), size);
+                let size = 46.0 * k;
+                let foot = buddy::standing(d, pos2(column.center().x, column.top() + 54.0 * k), size);
                 let pose = pose(view, seat, d.buddy.temper, n);
                 art::paint_buddy(&painter, d, foot, size, pose);
                 if face.buddy {
                     let say = chat(table, view, seat, d.buddy.temper);
-                    let mouth = pos2(column.center().x + 14.0, column.top() + 8.0);
+                    let mouth = pos2(column.center().x + 14.0 * k, column.top() + 8.0 * k);
                     said.push((mouth, say));
                 }
             }
             painter.text(
-                pos2(column.center().x, column.top() + 66.0),
+                pos2(column.center().x, column.top() + 66.0 * k),
                 Align2::CENTER_CENTER,
                 seat_name(face),
-                text_strong(13.0),
+                text_strong(13.0 * k),
                 kit::pal::warm_white(),
             );
             let held = view.counts.get(seat).copied().unwrap_or(0);
             let shown = held.min(9);
-            let start = column.center().x - (shown as f32 - 1.0) * 4.0 - 8.0;
-            for k in 0..shown {
+            let start = column.center().x - ((shown as f32 - 1.0) * 4.0 + 8.0) * k;
+            for nth in 0..shown {
                 paint_back(
                     &painter,
                     Rect::from_min_size(
-                        pos2(start + 8.0 * k as f32, column.top() + 76.0),
-                        vec2(16.0, 23.0),
+                        pos2(start + 8.0 * k * nth as f32, column.top() + 76.0 * k),
+                        vec2(16.0, 23.0) * k,
                     ),
                 );
             }
@@ -463,20 +466,20 @@ impl Whiteout {
                 count = format!("{count}, {points} points");
             }
             painter.text(
-                pos2(column.center().x, column.top() + 112.0),
+                pos2(column.center().x, column.top() + 112.0 * k),
                 Align2::CENTER_CENTER,
                 count,
-                text(12.0),
+                text(12.0 * k),
                 kit::pal::muted(),
             );
             // A buddy shouts it in its own bubble.
             if held == 1 && !(face.buddy && face.dressed.is_some()) {
-                let at = pos2(column.center().x + 36.0, column.top() + 16.0);
+                let at = pos2(column.center().x + 36.0 * k, column.top() + 16.0 * k);
                 painter.text(
                     at,
                     Align2::CENTER_CENTER,
                     "Brrr!",
-                    text_strong(16.0),
+                    text_strong(16.0 * k),
                     kit::pal::cyan(),
                 );
             }
@@ -490,12 +493,13 @@ impl Whiteout {
     /// The draw pile, the top card and the storm. `true`: the pile was clicked.
     fn middle(&self, ui: &mut egui::Ui, table: &Seated, view: &View, may_draw: bool) -> bool {
         let width = ui.available_width();
-        let (area, _) = ui.allocate_exact_size(vec2(width, 164.0), Sense::hover());
+        let k = grow(ui.ctx());
+        let (area, _) = ui.allocate_exact_size(vec2(width, 164.0 * k), Sense::hover());
         let painter = ui.painter_at(area);
         let mid = area.center().x;
         let colour = hue(view.colour);
 
-        let pile = Rect::from_center_size(pos2(mid - 50.0, area.top() + 58.0), CARD);
+        let pile = Rect::from_center_size(pos2(mid - 50.0 * k, area.top() + 58.0 * k), CARD * k);
         paint_back(&painter, pile);
         let mut drew = false;
         if may_draw {
@@ -504,31 +508,31 @@ impl Whiteout {
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .clicked();
         }
-        let top = Rect::from_center_size(pos2(mid + 50.0, area.top() + 58.0), CARD);
+        let top = Rect::from_center_size(pos2(mid + 50.0 * k, area.top() + 58.0 * k), CARD * k);
         if let Some(card) = view.top {
             paint_card(&painter, top, card, 1.0, false);
         }
-        let ring = pile.union(top).expand(9.0);
+        let ring = pile.union(top).expand(9.0 * k);
         painter.rect_stroke(ring, 14.0, Stroke::new(2.0, colour), StrokeKind::Outside);
         // Under the ring, clear of its line.
         painter.text(
-            pos2(pile.center().x, ring.bottom() + 11.0),
+            pos2(pile.center().x, ring.bottom() + 11.0 * k),
             Align2::CENTER_CENTER,
             format!("{} left", view.pile),
-            text(11.0),
+            text(11.0 * k),
             kit::pal::muted(),
         );
         mark(
             &painter,
-            pos2(ring.right() + 26.0, ring.center().y - 12.0),
-            11.0,
+            pos2(ring.right() + 26.0 * k, ring.center().y - 12.0 * k),
+            11.0 * k,
             view.colour,
         );
         painter.text(
-            pos2(ring.right() + 26.0, ring.center().y + 12.0),
+            pos2(ring.right() + 26.0 * k, ring.center().y + 12.0 * k),
             Align2::CENTER_CENTER,
             NAMES[usize::from(view.colour % COLOURS)],
-            text(12.0),
+            text(12.0 * k),
             colour,
         );
         let n = table.seats.len().max(1);
@@ -540,38 +544,38 @@ impl Whiteout {
         };
         if !table.over {
             painter.text(
-                pos2(ring.left() - 12.0, ring.center().y),
+                pos2(ring.left() - 12.0 * k, ring.center().y),
                 Align2::RIGHT_CENTER,
                 format!("Next: {after}"),
-                text(12.0),
+                text(12.0 * k),
                 kit::pal::muted(),
             );
         }
 
         // The storm track: a dot for each step.
-        let y = area.bottom() - 14.0;
-        let start = mid - f32::from(STORM_END - 1) * 8.0;
+        let y = area.bottom() - 14.0 * k;
+        let start = mid - f32::from(STORM_END - 1) * 8.0 * k;
         for i in 0..STORM_END {
-            let at = pos2(start + 16.0 * f32::from(i), y);
+            let at = pos2(start + 16.0 * k * f32::from(i), y);
             if i < view.storm {
-                painter.circle_filled(at, 5.0, kit::pal::warm_white());
+                painter.circle_filled(at, 5.0 * k, kit::pal::warm_white());
             } else {
-                painter.circle_stroke(at, 5.0, Stroke::new(1.0, kit::pal::muted()));
+                painter.circle_stroke(at, 5.0 * k, Stroke::new(1.0, kit::pal::muted()));
             }
         }
         painter.text(
-            pos2(start - 12.0, y),
+            pos2(start - 12.0 * k, y),
             Align2::RIGHT_CENTER,
             "Storm",
-            text(12.0),
+            text(12.0 * k),
             kit::pal::muted(),
         );
-        let end = start + 16.0 * f32::from(STORM_END) - 4.0;
+        let end = start + (16.0 * f32::from(STORM_END) - 4.0) * k;
         painter.text(
             pos2(end, y),
             Align2::LEFT_CENTER,
             format!("{} of {STORM_END}", view.storm),
-            text(12.0),
+            text(12.0 * k),
             kit::pal::muted(),
         );
         drew
@@ -583,14 +587,16 @@ impl Whiteout {
         // By colour, then number, so that a match is easy to find.
         hand.sort_by_key(|c| (c.colour.unwrap_or(COLOURS), rank(c.face)));
         let width = ui.available_width();
-        let step = CARD.x + 6.0;
+        let k = grow(ui.ctx());
+        let (card_size, rise) = (CARD * k, RAISE * k);
+        let step = card_size.x + 6.0;
         let per = ((width / step) as usize).max(1);
         let mut quick = None;
         // Of two cards alike, only one is lifted.
         let mut up_already = false;
         for (r, row) in hand.chunks(per).enumerate() {
             let (area, _) =
-                ui.allocate_exact_size(vec2(width, CARD.y + RAISE + 4.0), Sense::hover());
+                ui.allocate_exact_size(vec2(width, card_size.y + rise + 4.0), Sense::hover());
             let painter = ui.painter_at(area);
             let left = area.center().x - (row.len() as f32 * step - 6.0) / 2.0;
             for (i, &card) in row.iter().enumerate() {
@@ -601,11 +607,11 @@ impl Whiteout {
                 let up = if lifted {
                     0.0
                 } else if playable {
-                    RAISE - 6.0
+                    rise - 6.0
                 } else {
-                    RAISE
+                    rise
                 };
-                let rect = Rect::from_min_size(pos2(left + step * i as f32, area.top() + up), CARD);
+                let rect = Rect::from_min_size(pos2(left + step * i as f32, area.top() + up), card_size);
                 let response =
                     ui.interact(rect, ui.scope_id().with(("card", r, i)), Sense::click());
                 response.widget_info(|| {

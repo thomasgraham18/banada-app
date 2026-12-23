@@ -92,3 +92,10 @@ pub fn screen(game: NightGame) -> Option<(Look, Box<dyn Screen>)> {
         _ => None,
     }
 }
+
+/// How much bigger than drawn a board's cards, cups and buddies are, in a
+/// window with room for it.
+pub fn grow(ctx: &eframe::egui::Context) -> f32 {
+    let window = ctx.content_rect().size();
+    (window.x / 1400.0).min(window.y / 750.0).clamp(1.0, 1.6)
+}

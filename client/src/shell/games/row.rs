@@ -218,7 +218,9 @@ fn board(ui: &mut egui::Ui, rect: Rect, view: &View, table: &Table, chosen: &mut
         let (x, y) = cell(space);
         Rect::from_min_size(rect.min + vec2(x as f32 * size.x, y as f32 * size.y), size).shrink(2.0)
     };
-    let small = egui::FontId::proportional(10.0);
+    // How much bigger than drawn the board is.
+    let k = (rect.width() / 760.0).max(1.0);
+    let small = egui::FontId::proportional(10.0 * k);
     let wrapped = |painter: &Painter, top: Pos2, text: &str, color: Color32| {
         let mut job = egui::text::LayoutJob::simple(text.to_owned(), small.clone(), color, size.x - 8.0);
         job.halign = egui::Align::Center;
@@ -242,7 +244,7 @@ fn board(ui: &mut egui::Ui, rect: Rect, view: &View, table: &Table, chosen: &mut
         if let Some((m, words)) = table.your.and_then(|me| offer(view, me, s)) {
             let click = ui.interact(r, ui.scope_id().with(("row_spot", s)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
             kit::paint::neon_rect(&painter, r.shrink(3.0), 1.4, kit::pal::amber(), if click.hovered() { 1.0 } else { 0.5 });
-            painter.text(r.center() + vec2(0.0, 6.0), Align2::CENTER_CENTER, words, small.clone(), kit::pal::amber());
+            painter.text(r.center() + vec2(0.0, 6.0 * k), Align2::CENTER_CENTER, words, small.clone(), kit::pal::amber());
             if click.clicked() {
                 *chosen = Some(m);
             }
@@ -254,10 +256,10 @@ fn board(ui: &mut egui::Ui, rect: Rect, view: &View, table: &Table, chosen: &mut
         .map(|seat| {
             let at = view.players[seat].pos;
             let here: Vec<usize> = (0..view.players.len()).filter(|&s| view.players[s].pos == at).collect();
-            let k = here.iter().position(|&s| s == seat).unwrap_or(0);
+            let nth = here.iter().position(|&s| s == seat).unwrap_or(0);
             let r = tile(at);
             let step = (r.width() - 16.0) / here.len().max(3) as f32;
-            (pos2(r.left() + 14.0 + step * k as f32, r.bottom() - 11.0), seat)
+            (pos2(r.left() + 14.0 + step * nth as f32, r.bottom() - 11.0), seat)
         })
         .collect();
     pieces.sort_by(|a, b| a.0.y.total_cmp(&b.0.y));
@@ -267,7 +269,7 @@ fn board(ui: &mut egui::Ui, rect: Rect, view: &View, table: &Table, chosen: &mut
         }
         painter.line_segment([foot + vec2(-9.0, 2.0), foot + vec2(9.0, 2.0)], Stroke::new(2.0, colour(seat)));
         match table.looks.get(seat).and_then(|l| l.as_ref()) {
-            Some(look) => banada_ui::buddy::paint_buddy(&painter, look, foot, 40.0, banada_ui::sprite::Pose::default()),
+            Some(look) => banada_ui::buddy::paint_buddy(&painter, look, foot, 40.0 * k, banada_ui::sprite::Pose::default()),
             None => {
                 painter.circle_stroke(foot - vec2(0.0, 7.0), 6.0, Stroke::new(1.6, colour(seat)));
             }
@@ -281,27 +283,28 @@ fn board(ui: &mut egui::Ui, rect: Rect, view: &View, table: &Table, chosen: &mut
 /// The lake: the Walrus, the dice, what he just counted and what to do.
 fn middle(ui: &mut egui::Ui, lake: Rect, view: &View, table: &Table, chosen: &mut Option<Move>) {
     let painter = ui.painter().with_clip_rect(lake.intersect(ui.clip_rect()));
+    let k = (lake.width() / 560.0).clamp(1.0, 1.5);
     let face = match view.events.last() {
         Some(Event::Hey { caught: true, .. }) => Walrus::Surprised,
         Some(Event::Hey { caught: false, .. }) => Walrus::Pleased,
         Some(Event::Bank { .. }) => Walrus::Thinking,
         _ => Walrus::Calm,
     };
-    banada_ui::igloo_art::paint_walrus(&painter, pos2(lake.left() + 40.0, lake.top() + 66.0), 68.0, face, Default::default());
-    painter.text(pos2(lake.left() + 40.0, lake.top() + 70.0), Align2::CENTER_TOP, format!("Sock {}p", view.sock), egui::FontId::monospace(10.0), kit::pal::muted());
-    painter.text(pos2(lake.right(), lake.top()), Align2::RIGHT_TOP, format!("round {} of {}", view.round, view.rounds), egui::FontId::monospace(11.0), kit::pal::muted());
-    die(&painter, pos2(lake.right() - 56.0, lake.top() + 36.0), view.dice[0], kit::accent());
-    die(&painter, pos2(lake.right() - 18.0, lake.top() + 36.0), view.dice[1], kit::accent());
+    banada_ui::igloo_art::paint_walrus(&painter, pos2(lake.left() + 40.0 * k, lake.top() + 66.0 * k), 68.0 * k, face, Default::default());
+    painter.text(pos2(lake.left() + 40.0 * k, lake.top() + 70.0 * k), Align2::CENTER_TOP, format!("Sock {}p", view.sock), egui::FontId::monospace(10.0 * k), kit::pal::muted());
+    painter.text(pos2(lake.right(), lake.top()), Align2::RIGHT_TOP, format!("round {} of {}", view.round, view.rounds), egui::FontId::monospace(11.0 * k), kit::pal::muted());
+    die(&painter, pos2(lake.right() - 56.0 * k, lake.top() + 36.0 * k), view.dice[0], kit::accent());
+    die(&painter, pos2(lake.right() - 18.0 * k, lake.top() + 36.0 * k), view.dice[1], kit::accent());
 
     // His latest receipts, each open to a shout.
-    let slips = Rect::from_min_max(pos2(lake.left() + 84.0, lake.top() + 14.0), pos2(lake.right() - 80.0, lake.top() + 92.0));
+    let slips = Rect::from_min_max(pos2(lake.left() + 84.0 * k, lake.top() + 14.0 * k), pos2(lake.right() - 80.0 * k, lake.top() + 92.0 * k));
     {
         let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(slips));
         for r in view.receipts.iter().rev().filter(|r| !r.closed).take(3) {
             ui.horizontal(|ui| {
                 // Owed and counted, both shown: spotting the gap is the game.
                 let text = format!("{}: {} {}p, counted {}p", name(table, r.seat), receipt_words(r.what), r.right, r.counted);
-                ui.label(RichText::new(text).size(10.5).color(kit::pal::text_body()));
+                ui.label(RichText::new(text).size(10.5 * k).color(kit::pal::text_body()));
                 if table.your.is_some() && view.phase != Phase::Over && kit::small_button(ui, "HEY!", true) {
                     *chosen = Some(Move::Hey { receipt: r.id });
                 }
@@ -309,7 +312,7 @@ fn middle(ui: &mut egui::Ui, lake: Rect, view: &View, table: &Table, chosen: &mu
         }
     }
 
-    let below = Rect::from_min_max(pos2(lake.left(), lake.top() + 96.0), lake.max);
+    let below = Rect::from_min_max(pos2(lake.left(), lake.top() + 96.0 * k), lake.max);
     {
         let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(below));
         ui.vertical_centered(|ui| {
@@ -319,7 +322,7 @@ fn middle(ui: &mut egui::Ui, lake: Rect, view: &View, table: &Table, chosen: &mu
             }
             if let Some(card) = view.card {
                 ui.label(RichText::new(CARDS[card].0).color(kit::accent()).strong());
-                ui.label(RichText::new(CARDS[card].1).size(11.0).color(kit::pal::text_body()));
+                ui.label(RichText::new(CARDS[card].1).size(11.0 * k).color(kit::pal::text_body()));
                 ui.add_space(4.0);
             }
             if table.your != Some(view.turn) {

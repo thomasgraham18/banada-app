@@ -161,6 +161,11 @@ impl Games {
         self.room.test_night(state, friends);
     }
 
+    #[cfg(feature = "ui-testing")]
+    pub fn test_board(&mut self, game: banada_core::gamenight_result::NightGame, settings: &SettingsStore, friends: &[Friend]) -> bool {
+        self.room.test_board(game, settings, friends)
+    }
+
     /// The game room and Game Night, on every page. Returns what to pop up.
     pub fn poll_room(&mut self, ctx: &egui::Context, signed_in: bool, friends: &[Friend], notes: &mut Notifications) -> Vec<room::News> {
         self.igloo.save_again(SAVE_AGAIN);

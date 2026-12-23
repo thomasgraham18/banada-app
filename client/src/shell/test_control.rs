@@ -346,6 +346,18 @@ impl App {
                 self.go(Page::GameNight);
                 self.test_state()
             }
+            "board" => {
+                use banada_core::gamenight_result::NightGame as G;
+                self.need_buddy()?;
+                let games = ["walrus", "icefall", "under-the-ice", "whiteout", "cold-bluff", "snow-doodle"];
+                let name = one_of(first, &games, str::to_owned, "game")?;
+                let game = [G::Board, G::FourInARow, G::Fleet, G::Cards, G::Dice, G::Draw][games.iter().position(|g| *g == name).unwrap_or(0)];
+                if !self.games.test_board(game, &self.settings, self.friends.others()) {
+                    return Err(format!("Couldn't set up {name}."));
+                }
+                self.go(Page::GameNight);
+                self.test_state()
+            }
             "chess" => {
                 self.need_buddy()?;
                 let state = one_of(first, &crate::shell::games::chess_screen::TEST_STATES, |s| s.to_string(), "state")?;
