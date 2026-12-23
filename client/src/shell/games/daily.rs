@@ -427,7 +427,7 @@ impl Daily {
         let chips = self.purse.filter(|_| busy).unwrap_or(answer.chips);
         // Big: in the group's top left corner, clear of the Walrus's total.
         // What went wrong with the site is written there when something did.
-        let dx = stage.pick(150.0 - stage.span() / 2.0, -266.0);
+        let dx = stage.pick(-360.0, -266.0);
         let low = if round.is_none() { 300.0 } else { 290.0 };
         let y = stage.pick(if self.hands.problem().is_some() { low } else { 92.0 }, 160.0);
         let painter = ui.painter();
