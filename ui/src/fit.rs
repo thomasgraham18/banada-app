@@ -1,8 +1,8 @@
 //! The two ways a page follows the window's size.
 //!
 //! **Flowing pages** (lists, settings, numbers) are laid out by `ui` as usual:
-//! call `flow_scale` with the room the page has and `flow` inside it, and text
-//! and gaps grow with the window.
+//! call `flow` with `comfort`'s factor inside it, and text and gaps have the
+//! size that suits the window.
 //!
 //! **Drawn pages** are in "drawing units": the approved drawings are laid out
 //! on a large sheet and the whole page is multiplied by one scale, so it keeps its
@@ -32,12 +32,21 @@ use crate::{
 
 /// The sheet the full arrangement is drawn on.
 pub const SHEET: Vec2 = Vec2::new(2150.0, 1404.0);
-/// The largest the full arrangement is drawn.
-pub const MOST: f32 = 1.3;
-/// Below this the small arrangement is used.
-pub const LEAST_FULL: f32 = 0.58;
+/// The most sheet a page is given. Up to there a wide window's extra room goes
+/// between and around things, not into bigger ones.
+pub const MOST_SHEET: Vec2 = Vec2::new(4600.0, 1800.0);
+/// The least width of the full arrangement: its columns close up to that
+/// before everything gets smaller.
+pub const NARROWEST: f32 = 1600.0;
+/// The scale of a drawn page at the comfortable size (`comfort` is 1).
+pub const USUAL: f32 = 0.7;
+/// The full arrangement is never drawn smaller than this. A window a little
+/// too low for it scrolls; one too narrow, or lower than `LOWEST` of the
+/// sheet, gets the small arrangement.
+pub const LEAST_FULL: f32 = 0.47;
+const LOWEST: f32 = 0.38;
 /// The small arrangement's scale.
-pub const SMALL: f32 = 0.74;
+pub const SMALL: f32 = 0.64;
 /// From this width in units the full arrangement has its wide form.
 pub const BIG: f32 = 2600.0;
 /// No text is written smaller than this, in points: past it, a line is cut.
@@ -68,22 +77,42 @@ pub struct Fit {
     pub k: f32,
 }
 
-/// The scale and arrangement for `content`: the width right of the sidebar
-/// less the page's margins, by the window's height under its title bar.
-pub fn choose(content: Vec2) -> (f32, Arrangement) {
-    let k = (content.y / SHEET.y).min(content.x / SHEET.x).min(MOST);
-    if k >= LEAST_FULL {
-        (k, Arrangement::Full { big: content.x / k > BIG })
-    } else {
-        (SMALL, Arrangement::Small)
-    }
+/// How big things are in a window `high` points high, as a factor of their
+/// usual size: the same up to a 1080 screen, then a little bigger, and from
+/// some size on they stop and the window only gives them room. What fits is
+/// for each page to see to.
+fn comfort_at(high: f32) -> f32 {
+    (1.0 + (high / 1080.0 - 1.0) * 0.6).clamp(1.0, 1.35)
 }
 
-/// The scale for a page as wide as what is left in `ui`.
-fn window_scale(ui: &egui::Ui) -> (f32, Arrangement, Vec2) {
-    let content = vec2(ui.available_width(), ui.ctx().content_rect().height() - TITLE_BAR_HEIGHT);
-    let (k, arrangement) = choose(content);
-    (k, arrangement, content)
+/// `page`'s size as it would be without Banada's own zoom. Pages take their
+/// size from this, so that zooming makes them bigger or smaller instead of
+/// being fitted away.
+pub fn unzoomed(ctx: &egui::Context, page: Vec2) -> Vec2 {
+    page + ctx.content_rect().size() * (ctx.zoom_factor() - 1.0)
+}
+
+/// How big things are in this window, as a factor of their usual size.
+pub fn comfort(ctx: &egui::Context) -> f32 {
+    comfort_at(ctx.content_rect().height() * ctx.zoom_factor())
+}
+
+/// The scale and arrangement of a drawn page. `usual` is its room without
+/// zoom, which gives its size; `content` the room there is, which has to be
+/// wide enough for the columns. Both are the width right of the sidebar less
+/// the page's margins, by the height from the title bar to the window's foot
+/// or the music player.
+fn choose(comfort: f32, usual: Vec2, content: Vec2) -> (f32, Arrangement) {
+    let k = (USUAL * comfort).min(usual.y / SHEET.y).min(usual.x / NARROWEST);
+    let low = k < LEAST_FULL && usual.y >= LOWEST * SHEET.y && usual.x >= LEAST_FULL * NARROWEST;
+    let k = if low { LEAST_FULL } else { k };
+    match () {
+        _ if k < LEAST_FULL => (SMALL, Arrangement::Small),
+        // Zoomed in until the columns no longer stand side by side: the small
+        // arrangement, at the size the page has.
+        _ if content.x / k < NARROWEST - 1.0 => (k.max(SMALL * 0.9), Arrangement::Small),
+        _ => (k, Arrangement::Full { big: content.x / k > BIG }),
+    }
 }
 
 impl Fit {
@@ -92,11 +121,24 @@ impl Fit {
     }
 
     /// The sheet for the page that starts at `ui`'s cursor (inside the page's
-    /// margins, as `page_scroll` leaves it).
+    /// margins, as `page_scroll` leaves it). In a very wide window it stands
+    /// in the middle.
     pub fn page(ui: &egui::Ui) -> Sheet {
-        let (k, arrangement, content) = window_scale(ui);
-        let size = vec2(content.x, content.y - PAGE_MARGIN_TOP) / k;
-        Sheet { fit: Fit::new(ui.cursor().min, k), arrangement, size }
+        let ctx = ui.ctx();
+        // The page's own foot: the music player may stand under it.
+        let window = ctx.content_rect();
+        let foot = window.bottom().min(ui.clip_rect().bottom());
+        let content = vec2(ui.available_width(), foot - window.top() - TITLE_BAR_HEIGHT);
+        let (k, arrangement) = choose(comfort(ctx), unzoomed(ctx, content), content);
+        let mut size = vec2(content.x, content.y - PAGE_MARGIN_TOP) / k;
+        let mut origin = ui.cursor().min;
+        if let Arrangement::Full { .. } = arrangement {
+            let least = SHEET.y - PAGE_MARGIN_TOP / LEAST_FULL;
+            let wide = size.x.min(MOST_SHEET.x);
+            origin.x += (size.x - wide) / 2.0 * k;
+            size = vec2(wide, size.y.clamp(least, MOST_SHEET.y));
+        }
+        Sheet { fit: Fit::new(origin, k), arrangement, size }
     }
 
     /// The same scale, with unit (0, 0) somewhere else (units).
@@ -342,17 +384,6 @@ fn shares(width: f32, least: &[f32]) -> Vec<f32> {
     }
 }
 
-/// The room a flowing page is made for at its usual size, and the most it
-/// grows.
-const FLOWING: Vec2 = Vec2::new(1100.0, 700.0);
-const FLOW_MOST: f32 = 1.7;
-
-/// How much bigger than usual a flowing page is drawn in `room`: it grows with
-/// whichever side has less to spare, and never shrinks.
-pub fn flow_scale(room: Vec2) -> f32 {
-    (room.x / FLOWING.x).min(room.y / FLOWING.y).clamp(1.0, FLOW_MOST)
-}
-
 /// Text, boxes and gaps in `ui`, all `by` the same amount.
 pub fn flow(ui: &mut egui::Ui, by: f32) {
     let style = ui.style_mut();
@@ -436,24 +467,45 @@ pub fn pool(painter: &Painter, center: Pos2, radius: Vec2, color: Color32) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn each_window_gets_its_arrangement() {
-        // The window less the sidebar and margins, under the title bar.
-        let of = |w: f32, h: f32| choose(vec2(w - 340.0, h - 36.0));
-        assert_eq!(of(3440.0, 1440.0), (1.0, Arrangement::Full { big: true }));
-        let (k, a) = of(1920.0, 1080.0);
-        assert!((k - 0.735).abs() < 0.001 && a == Arrangement::Full { big: false });
-        assert_eq!(of(1280.0, 800.0), (SMALL, Arrangement::Small));
-        assert_eq!(of(960.0, 660.0), (SMALL, Arrangement::Small));
-        assert_eq!(of(5120.0, 2880.0).0, MOST);
+    /// What a window `w` by `h` gets with the sidebar open, zoomed by `zoom`.
+    fn page(w: f32, h: f32, zoom: f32) -> (f32, Arrangement) {
+        let room = |zoom: f32| vec2(w, h) / zoom - vec2(340.0, TITLE_BAR_HEIGHT);
+        choose(comfort_at(h), room(1.0), room(zoom))
     }
 
     #[test]
-    fn a_flowing_page_grows_and_never_shrinks() {
-        assert_eq!(flow_scale(vec2(600.0, 600.0)), 1.0);
-        // A wide, low window grows by its height.
-        assert_eq!(flow_scale(vec2(3000.0, 700.0)), 1.0);
-        assert_eq!(flow_scale(vec2(3000.0, 1400.0)), FLOW_MOST);
+    fn things_grow_a_little_and_stop() {
+        assert_eq!((comfort_at(720.0), comfort_at(1080.0)), (1.0, 1.0));
+        assert!((comfort_at(1440.0) - 1.2).abs() < 0.001);
+        assert_eq!((comfort_at(2160.0), comfort_at(9000.0)), (1.35, 1.35));
+    }
+
+    #[test]
+    fn full_screens_and_the_first_window_show_the_whole_page() {
+        // The Steam survey's screens, some at 125% and 150%, and the window as
+        // it first opens on them.
+        let screens = [
+            (1280.0, 720.0), (1280.0, 800.0), (1360.0, 768.0), (1366.0, 768.0), (1440.0, 900.0), (1470.0, 956.0), (1512.0, 982.0),
+            (1536.0, 864.0), (1536.0, 960.0), (1600.0, 900.0), (1680.0, 1050.0), (1706.0, 1066.0), (1920.0, 1080.0), (1920.0, 1200.0),
+            (2048.0, 1152.0), (2560.0, 1080.0), (2560.0, 1440.0), (2560.0, 1600.0), (3440.0, 1440.0), (3840.0, 2160.0), (5120.0, 1440.0),
+            (1600.0, 960.0), (1472.0, 792.0), (1302.0, 696.0),
+        ];
+        for (w, h) in screens {
+            assert!(matches!(page(w, h, 1.0).1, Arrangement::Full { .. }), "{w} by {h}");
+        }
+        assert_eq!(page(1920.0, 1080.0, 1.0).0, USUAL);
+        assert!((page(3440.0, 1440.0, 1.0).0 - USUAL * 1.2).abs() < 0.001);
+        assert_eq!(page(960.0, 660.0, 1.0), (SMALL, Arrangement::Small));
+    }
+
+    #[test]
+    fn zoom_is_not_fitted_away() {
+        // In points the scale stays, so on the screen it grows with the zoom.
+        for zoom in [0.8, 0.9, 1.1, 1.25] {
+            assert_eq!(page(1920.0, 1080.0, zoom).0, USUAL, "{zoom}");
+            assert!(matches!(page(1920.0, 1080.0, zoom).1, Arrangement::Full { .. }), "{zoom}");
+        }
+        assert_eq!(page(1920.0, 1080.0, 1.75), (USUAL, Arrangement::Small));
     }
 
     #[test]

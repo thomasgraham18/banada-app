@@ -453,7 +453,7 @@ impl GameRoom {
             let table = self.at.as_ref().map(|a| a.0).filter(|&id| self.room(id).is_some());
             if table.is_some() || self.side.open() {
                 // A table, or a side page: the bar, and it under it.
-                let by = fit::flow_scale(ui.available_size());
+                let by = fit::comfort(ui.ctx());
                 kit::page_scroll(ui, |ui| {
                     let who = Who::of(desk.settings.get());
                     nav = menu(ui, Page::GameNight, &who, Some(&Purse { save: desk.igloo.get(), change: None }));

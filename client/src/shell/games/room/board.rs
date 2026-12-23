@@ -150,7 +150,7 @@ impl Side {
     }
 
     /// The open page.
-    /// `by`: how much bigger than usual, for this window (`fit::flow_scale`).
+    /// `by`: how much bigger than usual, for this window (`fit::comfort`).
     pub(super) fn show(&mut self, ui: &mut egui::Ui, desk: &Desk, friends: &[Friend], by: f32) {
         // A column of its own: the bar above keeps its size.
         ui.vertical(|ui| {

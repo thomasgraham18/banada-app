@@ -90,7 +90,7 @@ impl BuddyUi {
         let mut nav = None;
         egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
             // For the tabs that flow (Story and About).
-            let by = fit::flow_scale(ui.available_size());
+            let by = fit::comfort(ui.ctx());
             kit::page_scroll(ui, |ui| {
                 let sheet = Fit::page(ui);
                 let me = Me { save: settings.get().buddy.clone(), dressed: of(settings.get()), opened: Opened::of(&settings.get().buddy), igloo, friends };
