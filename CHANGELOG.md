@@ -14,11 +14,16 @@ Semantic Versioning.
 - **Game hours:** Banada now keeps how long you play each game, by month and year, on a new "Game hours"
   page under Play. It counts Steam and Epic games, Minecraft, and full-screen games Windows knows about, while
   Banada is running. It stays on your PC, and a box on the page switches it off.
+- **Arrange your place:** press Arrange on Home and drag your things to any free spot that is big enough,
+  or click a thing and then a place. Drop one on another to swap them. "Your things" puts them out and away.
 
 ### Changed
 - **Home is now one village.** With a buddy, your bear igloo, your friends' little igloos, the
   village's buildings and everything you have set out share one place that fills the page. Click a
   friend's igloo for their card. Each friend keeps their spot.
+- **Everything you own can be out at once.** No more picking three from the Snow Market or two from the
+  village. Six things from the owner's stall can stand on the ground, plus one in the sky. Friends see the two
+  village things you put out last.
 - **Play is the Minecraft sign** that hangs over the village, and what's new is in short lines under
   the greeting, each one clickable. The buttons for Mods, Files and the rest run along the bottom,
   and longer things, like the owner's message and Updates, are further down the page.
