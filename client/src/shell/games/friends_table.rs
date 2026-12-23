@@ -438,7 +438,7 @@ impl FriendsTable {
         ui.allocate_rect(rect, Sense::hover());
         let mut nav = None;
         if let Some(problem) = self.service.problem() {
-            let page = Stage::page(rect, top::PAGE);
+            let page = Stage::page(ui.ctx(), rect, top::PAGE);
             let high = page.len(96.0);
             let strip = Rect::from_min_size(rect.min, vec2(rect.width(), high)).shrink2(vec2(kit::PAGE_MARGIN_X, 0.0));
             let mut child = ui.new_child(egui::UiBuilder::new().id_salt("trouble").max_rect(strip));
@@ -460,7 +460,7 @@ impl FriendsTable {
         }
         let says = self.walrus(ui, desk, &answer, friends, time);
         let (cloth, reactions) = (std::mem::take(&mut self.cloth), self.reactions);
-        let stage = felt::stage_in(rect);
+        let stage = felt::stage_in(ui.ctx(), rect);
         let felt = Felt { stage, cloth: &cloth, reactions: &reactions, moves: desk.moves, aurora: desk.igloo.get().uses(Item::CardBacks), time };
         let busy = cloth.busy(&answer);
         felt.walrus(ui, walrus_face(&cloth, &answer, busy), &says, &answer);
@@ -1301,7 +1301,7 @@ mod tests {
 
     /// The smallest window leaves the table 700 wide, under the top row.
     fn smallest() -> Stage {
-        felt::stage_in(Rect::from_min_size(Pos2::ZERO, vec2(700.0, 576.0)))
+        felt::stage_in(&egui::Context::default(), Rect::from_min_size(Pos2::ZERO, vec2(700.0, 576.0)))
     }
 
     #[test]
@@ -1353,7 +1353,7 @@ mod tests {
                 out.textures_delta.clear();
                 shapes = out.shapes;
             }
-            let stage = felt::stage_in(Rect::from_min_size(Pos2::ZERO, size));
+            let stage = felt::stage_in(&egui::Context::default(), Rect::from_min_size(Pos2::ZERO, size));
             let columns = felt::columns(&stage, rig.table.service.answer().and_then(|a| a.me), SEATS);
             let mut texts = Vec::new();
             shapes.iter().for_each(|s| laid(&s.shape, &mut texts));
@@ -1610,7 +1610,7 @@ mod tests {
                     table.lay(ui, &desk, time);
                     // As under the page's top row.
                     let page = ui.max_rect();
-                    let stage = top::Stage::new(page);
+                    let stage = top::Stage::new(ui.ctx(), page);
                     let under = cards::under_row(page, &stage);
                     let mut child = ui.new_child(egui::UiBuilder::new().id_salt("friends").max_rect(under));
                     table.show(&mut child, &mut desk, friends.others(), false, time);

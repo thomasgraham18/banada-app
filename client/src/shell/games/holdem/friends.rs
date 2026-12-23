@@ -367,7 +367,7 @@ impl FriendsSide {
 
     /// `ui` is the whole page, under which the top row is drawn already.
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], time: f64) -> Option<Nav> {
-        let stage = tt::Stage::new(ui.max_rect());
+        let stage = tt::Stage::new(ui.ctx(), ui.max_rect());
         if desk.settings.get().account.is_none() && sign_in::offered(desk.settings.get()) {
             return below(ui, &stage, |ui, page| trouble(ui, page, &mut self.service, Problem::SignedOut, desk.moves));
         }

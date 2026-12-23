@@ -246,7 +246,7 @@ impl Daily {
     /// Draws all of `ui` but the top row: the table as a stage, everything
     /// else as a page under the row.
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], time: f64) -> Option<Nav> {
-        let stage = Stage::new(ui.max_rect());
+        let stage = Stage::new(ui.ctx(), ui.max_rect());
         let under = cards::under_row(ui.max_rect(), &stage);
         let under_page = |ui: &mut egui::Ui, least: Vec2, add: &mut dyn FnMut(&mut egui::Ui, &Stage)| {
             tabletop::on_page(ui, under, least, "daily", |ui, page| add(ui, page));

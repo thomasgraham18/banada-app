@@ -192,13 +192,25 @@ pub fn glow_text(
 /// The halo behind already laid-out text: copies of it in `glow`, faint,
 /// in a ring around where it will be drawn.
 pub fn glow_galley(painter: &Painter, pos: Pos2, galley: &std::sync::Arc<egui::Galley>, glow: Color32) {
-    let size = galley.size().y;
-    let strength = crate::look().glow;
-    for (r, alpha) in [(size * 0.09, 0.05), (size * 0.05, 0.10), (size * 0.025, 0.16)] {
-        for k in 0..8 {
-            let a = std::f32::consts::TAU * k as f32 / 8.0;
-            let offset = vec2(a.cos(), a.sin()) * r;
-            painter.galley_with_override_text_color(pos + offset, galley.clone(), glow.gamma_multiply(alpha * strength));
+    text_halo(painter, pos, galley, glow, 1.0);
+}
+
+/// The soft light round a line of text, painted under it. Text lands on whole
+/// pixels, so the rings stand a pixel or so apart and a big number has more of
+/// them: few and far apart they show as blocky copies.
+pub fn text_halo(painter: &Painter, pos: Pos2, galley: &std::sync::Arc<egui::Galley>, glow: Color32, strength: f32) {
+    let strength = strength * crate::look().glow;
+    let pixel = 1.0 / painter.ctx().pixels_per_point();
+    let reach = (galley.size().y * 0.08).clamp(pixel, 6.0);
+    let rings = ((reach / pixel).round() as usize).clamp(2, 6);
+    for ring in (1..=rings).rev() {
+        let out = ring as f32 / rings as f32;
+        let turns = 8 + 2 * ring;
+        // Fades outwards; the same light however many copies carry it.
+        let alpha = 2.6 * (1.0 - 0.85 * out) / (turns * rings) as f32;
+        for k in 0..turns {
+            let a = std::f32::consts::TAU * (k as f32 + 0.5 * (ring % 2) as f32) / turns as f32;
+            painter.galley_with_override_text_color(pos + vec2(a.cos(), a.sin()) * reach * out, galley.clone(), glow.gamma_multiply(alpha * strength));
         }
     }
 }

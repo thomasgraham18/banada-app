@@ -70,7 +70,7 @@ impl Holdem {
         }
         let mut nav = None;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
-            let stage = tt::Stage::new(ui.max_rect());
+            let stage = tt::Stage::new(ui.ctx(), ui.max_rect());
             let playing = side == Side::Solo && opened.solo_holdem() && self.solo.playing(desk);
             // What the purse has to do with this table.
             let note = match side {
@@ -155,7 +155,7 @@ fn guide_over(ui: &mut egui::Ui, stage: &tt::Stage) -> bool {
     // Nothing under it can be pressed.
     ui.interact(rect, ui.scope_id().with("guide-shade"), Sense::click_and_drag());
     ui.painter().rect_filled(rect, 0, kit::look().ground);
-    let page = tt::Stage::page(rect, vec2(520.0, 360.0));
+    let page = tt::Stage::page(ui.ctx(), rect, vec2(520.0, 360.0));
     let room = Rect::from_center_size(rect.center(), vec2(rect.width(), page.len(340.0).min(rect.height())));
     let mut child = ui.new_child(UiBuilder::new().id_salt("guide").max_rect(room));
     let mut back = false;

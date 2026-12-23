@@ -366,7 +366,7 @@ pub(super) fn card(ctx: &egui::Context, place: &Place, you: Option<&You>, tags: 
     let (shape, size, k) = if fits(standing) >= STANDING_LEAST {
         (Shape::Standing, standing, fits(standing).min(1.0))
     } else {
-        (Shape::LyingDown, LYING, fits(LYING).min(fit::MOST))
+        (Shape::LyingDown, LYING, fits(LYING).min(1.3))
     };
     let frame = egui::Frame::new().inner_margin(SHINE as i8);
     let modal = egui::Modal::new(egui::Id::unique("friend-card-window")).frame(frame).show(ctx, |ui| {

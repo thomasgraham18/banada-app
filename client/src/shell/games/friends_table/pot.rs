@@ -275,7 +275,7 @@ impl Screen for PotTable {
             _ => Walrus::Calm,
         };
         let cloth = std::mem::take(&mut self.cloth);
-        let stage = felt::stage_in(rect);
+        let stage = felt::stage_in(ui.ctx(), rect);
         let felt = Felt { stage, cloth: &cloth, reactions: &self.reactions.clone(), moves: table.moves, aurora: false, time };
         felt.walrus(ui, walrus, &says(&view, busy), &answer);
         felt.walrus_cards(ui, &answer);

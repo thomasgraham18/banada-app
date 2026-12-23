@@ -297,7 +297,7 @@ impl SoloTable {
 
     /// `ui` is the whole page, under which the top row is drawn already.
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], time: f64) {
-        let stage = tt::Stage::new(ui.max_rect());
+        let stage = tt::Stage::new(ui.ctx(), ui.max_rect());
         let save = desk.igloo.get();
         let at_table = save.poker.explained && save.poker.solo.as_ref().is_some_and(|s| !s.over() || self.ending);
         if at_table {

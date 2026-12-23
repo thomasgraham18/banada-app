@@ -1403,7 +1403,7 @@ impl Cards {
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             let page = ui.max_rect();
             ui.allocate_rect(page, Sense::hover());
-            let stage = Stage::new(page);
+            let stage = Stage::new(ui.ctx(), page);
             nav = self.top(ui, &stage, desk, mode, offered, busy);
             let under = under_row(page, &stage);
             match mode {
@@ -1742,7 +1742,7 @@ impl Cards {
         // Nothing under it takes a press.
         ui.interact(under, ui.scope_id().with("rules-behind"), Sense::click_and_drag());
         ui.painter().rect_filled(under, 0, kit::look().ground.gamma_multiply(0.85));
-        let page = Stage::page(under, tabletop::PAGE);
+        let page = Stage::page(ui.ctx(), under, tabletop::PAGE);
         let wide = under.width().min(page.len(680.0)) - 24.0;
         let place = Rect::from_min_size(pos2(under.center().x - wide / 2.0, under.top() + 8.0), vec2(wide, under.height() - 16.0));
         let mut over = ui.new_child(egui::UiBuilder::new().id_salt("rules").max_rect(place));

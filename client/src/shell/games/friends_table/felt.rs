@@ -13,8 +13,8 @@ use crate::shell::games::tabletop::{self as top, Action, Ledge, Shade, Stage, Ty
 const HEAD: (f32, f32) = (80.0, 48.0);
 
 /// The table's stage in `rect`, which starts where the drawing's `HEAD` ends.
-pub(super) fn stage_in(rect: Rect) -> Stage {
-    Stage::without(rect, HEAD)
+pub(super) fn stage_in(ctx: &egui::Context, rect: Rect) -> Stage {
+    Stage::without(ctx, rect, HEAD)
 }
 
 /// Who sits left and right of the Walrus, of `n` seats: the others in seat

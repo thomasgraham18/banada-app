@@ -9,7 +9,7 @@
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
-use eframe::egui::{epaint::TextShape, text::LayoutJob, Align, FontId, Galley, Shape, StrokeKind};
+use eframe::egui::{text::LayoutJob, Align, FontId, Galley, Shape, StrokeKind};
 use igloo_art::Walrus;
 use kit::fit::{self, Button, Fit, Kind, Part, Under};
 
@@ -20,25 +20,33 @@ pub(in crate::shell) use page::*;
 #[cfg(test)]
 pub(in crate::shell) mod sweep;
 
-/// A big stage scaled under this has hard to read words: the small
-/// arrangement is drawn instead, larger.
-const BIG_LEAST: f32 = 0.8;
-/// On a page this much wider than high the small one would leave most of it
-/// empty, so the big one may shrink further there, to this.
-const LOW_PAGE: (f32, f32) = (2.2, 0.55);
+/// A big stage that fits only under this has hard to read words: the small
+/// arrangement is drawn instead. Only in really small windows: everybody sees
+/// the same table, the size Banada opens in included.
+const BIG_LEAST: f32 = 0.7;
+/// How large each stage is drawn in a 1080 high window (`fit::comfort`): a
+/// calm group in the middle, with room left round it. Filling the page was
+/// overwhelming (the owner, 0.60.0).
+const BIG_AT: f32 = 0.85;
+const SMALL_AT: f32 = 1.0;
+/// A table is a picture more than a page of words: it grows a little faster
+/// than `comfort`, and so takes about the same share of every screen.
+const GROWS: f32 = 1.5;
+/// The most of a page a big stage takes, unless it would be under `BIG_AT`.
+const BIG_SHARE: f32 = 0.9;
 /// The small stage, in units.
 const SMALL: Vec2 = Vec2::new(700.0, 624.0);
 /// The big stage: this high, and never narrower than this.
-const BIG: Vec2 = Vec2::new(1480.0, 900.0);
+const BIG: Vec2 = Vec2::new(1200.0, 900.0);
 /// The least size of a sentence, and of a mono label, in points.
 const LEAST_WORDS: f32 = 11.0;
 const LEAST_LABEL: f32 = 10.0;
 
 // ------------------------------------------------------------- The stage ---
 
-/// The rest of the page under a table: a sheet of units, scaled to fit and
-/// centred. Big: 900 units high and as wide as the page allows (1480 at
-/// least). Small: 700 by 624.
+/// The page under a table: a sheet of units at a comfortable size, or smaller
+/// to fit, and centred. Big: 900 units high and as wide as the page (1200 at
+/// least), though a table stays together in the middle. Small: 700 by 624.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(in crate::shell) struct Stage {
     /// Where the sheet lies, in points.
@@ -52,18 +60,27 @@ pub(in crate::shell) struct Stage {
 }
 
 impl Stage {
-    pub fn new(rect: Rect) -> Stage {
-        Stage::without(rect, (0.0, 0.0))
+    pub fn new(ctx: &egui::Context, rect: Rect) -> Stage {
+        Stage::without(ctx, rect, (0.0, 0.0))
     }
 
     /// The stage in `rect` when the stage's top `head` units (big, small) are
     /// not in it: something else is drawn there, or nothing is.
-    pub fn without(rect: Rect, head: (f32, f32)) -> Stage {
-        let scale = |least: Vec2, head: f32| (rect.width() / least.x).min(rect.height() / (least.y - head)).max(0.01);
-        let big = scale(BIG, head.0);
-        let low = rect.width() > rect.height() * LOW_PAGE.0;
-        let small = big < if low { LOW_PAGE.1 } else { BIG_LEAST };
-        let (least, head, u) = if small { (SMALL, head.1, scale(SMALL, head.1)) } else { (BIG, head.0, big) };
+    pub fn without(ctx: &egui::Context, rect: Rect, head: (f32, f32)) -> Stage {
+        Stage::sized(fit::comfort(ctx).powf(GROWS), fit::unzoomed(ctx, rect.size()), rect, head)
+    }
+
+    /// `usual`: the page without Banada's zoom, which gives the size; `rect` is
+    /// what it has to fit in.
+    fn sized(grown: f32, usual: Vec2, rect: Rect, head: (f32, f32)) -> Stage {
+        let scale = |page: Vec2, least: Vec2, head: f32| (page.x / least.x).min(page.y / (least.y - head)).max(0.01);
+        let big = scale(rect.size(), BIG, head.0);
+        let small = big < BIG_LEAST;
+        let (least, head, u) = if small {
+            (SMALL, head.1, scale(rect.size(), SMALL, head.1).min(SMALL_AT * grown))
+        } else {
+            (BIG, head.0, (BIG_AT * grown).min((scale(usual, BIG, head.0) * BIG_SHARE).max(BIG_AT)).min(big))
+        };
         // A big stage takes the whole width: its sides spread with it.
         let w = if small { SMALL.x } else { rect.width() / u };
         let h = least.y;
@@ -124,12 +141,12 @@ impl Stage {
 
     /// How wide the lines across the table are, in units; they are centred.
     pub fn span(&self) -> f32 {
-        if self.small { 668.0 } else { (self.w - 120.0).min(1800.0) }
+        if self.small { 668.0 } else { (self.w - 80.0).min(1240.0) }
     }
 
     /// How far from the middle a big stage's side columns stand, in units.
     pub fn side(&self) -> f32 {
-        (self.cx() - 170.0).min(600.0)
+        (self.cx() - 170.0).min(490.0)
     }
 
     /// The size in points of a sentence written `units` high.
@@ -224,14 +241,7 @@ fn lines_galley(painter: &Painter, room: f32, rows: usize, words: &str, style: &
 /// `at.x` is where the line's `halign` side goes, `at.y` its top.
 fn put(painter: &Painter, at: Pos2, galley: Arc<Galley>, style: &Type, color: Color32) {
     if style.glow {
-        let strength = kit::look().glow;
-        let size = galley.size().y;
-        for (r, alpha) in [(size * 0.07, 0.05), (size * 0.035, 0.10)] {
-            for i in 0..8 {
-                let offset = Vec2::angled(i as f32 / 8.0 * TAU) * r;
-                painter.add(TextShape::new(at + offset, galley.clone(), color).with_override_text_color(color.gamma_multiply(alpha * strength)));
-            }
-        }
+        kit::paint::text_halo(painter, at, &galley, color, 0.7);
     }
     painter.galley(at, galley, color);
 }
@@ -386,6 +396,68 @@ pub(in crate::shell) fn action_button(ui: &mut egui::Ui, stage: &Stage, rect: Re
     Fit::new(rect.min, 1.0).button(ui, rect, &button).clicked()
 }
 
+// -------------------------------------------------------------- The room ---
+
+/// A line of the table goes on past it to both edges of the page, fading: a
+/// wide window has a room in it, not a table cut out of black.
+fn to_the_edges(ui: &egui::Ui, stage: &Stage, y: f32, width: f32, color: Color32) {
+    let page = ui.max_rect();
+    let y = stage.at(0.0, y).y;
+    let half = stage.len(stage.span() / 2.0);
+    const PARTS: usize = 24;
+    for (from, to) in [(stage.mid(0.0, 0.0).x - half, page.left()), (stage.mid(0.0, 0.0).x + half, page.right())] {
+        if (to - from).abs() < 2.0 || (to < from) != (from < stage.mid(0.0, 0.0).x) {
+            continue;
+        }
+        for i in 0..PARTS {
+            let x = |i: usize| egui::lerp(from..=to, i as f32 / PARTS as f32);
+            let dim = 0.55 * (1.0 - i as f32 / PARTS as f32);
+            ui.painter().line_segment([pos2(x(i), y), pos2(x(i + 1), y)], Stroke::new(width, color.gamma_multiply(dim)));
+        }
+    }
+}
+
+/// The igloo the table stands in: its courses of ice blocks, very faint,
+/// over the whole page and fainter still behind the table.
+fn igloo_wall(ui: &egui::Ui, stage: &Stage) {
+    let page = ui.max_rect();
+    let painter = ui.painter().with_clip_rect(page.intersect(ui.clip_rect()));
+    let line = kit::look().line;
+    let foot = pos2(page.center().x, page.bottom() + page.height() * 0.12);
+    // Wider than high, so that every window has the same wall in it.
+    let wide = (page.width() / page.height()).clamp(1.0, 3.0) * 0.62;
+    let course = stage.len(stage.pick(125.0, 105.0));
+    let half = stage.len(stage.span() / 2.0);
+    let ink = |p: Pos2| {
+        let out = ((p.x - page.center().x).abs() - half * 0.75) / (half * 0.5);
+        line.gamma_multiply(0.10 + 0.20 * out.clamp(0.0, 1.0))
+    };
+    let on = |r: f32, a: f32| foot + vec2(-a.cos() * r * wide, -a.sin() * r);
+    let far = page.height() * 1.6;
+    let mut r = course * 2.0;
+    let mut row = 0;
+    while r < far {
+        const STEPS: usize = 72;
+        let points: Vec<Pos2> = (0..=STEPS).map(|i| on(r, i as f32 / STEPS as f32 * TAU / 2.0)).collect();
+        for w in points.windows(2) {
+            if page.expand(4.0).contains(w[0]) || page.expand(4.0).contains(w[1]) {
+                painter.line_segment([w[0], w[1]], Stroke::new(1.0, ink(w[0])));
+            }
+        }
+        // Blocks of about one length, each course half a block on.
+        let blocks = ((r * TAU / 2.0) / (course * 2.1)).round().max(3.0);
+        for i in 0..=blocks as usize {
+            let a = (i as f32 + 0.5 * (row % 2) as f32) / blocks * TAU / 2.0;
+            let ends = [on(r, a), on(r + course, a)];
+            if a <= TAU / 2.0 && ends.iter().any(|p| page.contains(*p)) {
+                painter.line_segment(ends, Stroke::new(1.0, ink(ends[0])));
+            }
+        }
+        r += course;
+        row += 1;
+    }
+}
+
 // --------------------------------------------------------------- Top row ---
 
 /// What was pressed in the top row.
@@ -495,6 +567,7 @@ const PURSE: &str = "tabletop purse";
 /// "All games", the title, the switch, the right-hand button and the purse.
 /// Returns what was pressed.
 pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool) -> Option<Top> {
+    igloo_wall(ui, stage);
     let stage = &stage.raised(ui.max_rect().top());
     let mut pressed = None;
     let margin = stage.len(stage.pick(40.0, 16.0));
@@ -602,6 +675,9 @@ pub(in crate::shell) fn ledge(ui: &egui::Ui, stage: &Stage, ledge: &Ledge, face:
     igloo_art::paint_walrus(painter, foot, stage.len(ledge.height * WALRUS_WIDTH), face, super::at_the_table(ui, moves));
     let violet = kit::pal::violet();
     kit::paint::neon_line(painter, vec![stage.at(ledge.line.0, ledge.foot.y), stage.at(ledge.line.1, ledge.foot.y)], stage.len(3.0).max(2.0), violet);
+    if ledge.line.1 - ledge.line.0 > stage.span() - 1.0 {
+        to_the_edges(ui, stage, ledge.foot.y, stage.len(3.0).max(2.0), violet);
+    }
     let Some(says) = says else { return };
     let (corner, most) = ledge.bubble;
     let style = Type::body(stage, stage.pick(18.0, 14.0));
@@ -629,6 +705,7 @@ pub(in crate::shell) fn turn_bar(ui: &egui::Ui, stage: &Stage, y: f32, label: &s
     let (left, span) = (stage.cx() - stage.span() / 2.0, stage.span());
     let width = stage.len(stage.pick(4.0, 3.0)).max(2.0);
     painter.line_segment([stage.at(left, y), stage.at(left + span, y)], Stroke::new(width, kit::look().line));
+    to_the_edges(ui, stage, y, width, kit::look().line);
     let part = part.clamp(0.0, 1.0);
     if part > 0.0 {
         kit::paint::neon_line(painter, vec![stage.at(left, y), stage.at(left + span * part, y)], width, color);
@@ -901,32 +978,47 @@ mod tests {
     use super::*;
 
     fn stage(width: f32, height: f32) -> Stage {
-        Stage::new(Rect::from_min_size(pos2(10.0, 20.0), vec2(width, height)))
+        let page = Rect::from_min_size(pos2(10.0, 20.0), vec2(width, height));
+        Stage::sized(1.0, page.size(), page, (0.0, 0.0))
     }
 
     #[test]
     fn a_roomy_page_gets_the_big_stage() {
-        let s = stage(2960.0, 1350.0);
+        // Full screen at 1920 by 1080: it does not fill the page.
+        let s = stage(1700.0, 1044.0);
         assert!(!s.small);
-        assert_eq!((s.u, s.h), (1.5, 900.0));
-        assert!((s.w - 2960.0 / 1.5).abs() < 0.01);
-        assert_eq!(s.at(0.0, 0.0), pos2(10.0, 20.0));
-        assert_eq!(s.mid(0.0, 900.0), pos2(10.0 + 1480.0, 1370.0));
-        assert_eq!((s.len(100.0), s.span(), s.side()), (150.0, 1800.0, 600.0));
-        // Held back by the width: centred, top to bottom.
-        let s = stage(1480.0, 1100.0);
-        assert_eq!((s.u, s.w, s.frame.top()), (1.0, 1480.0, 120.0));
-        assert_eq!(s.centred(0.0, 10.0, 100.0, 20.0), Rect::from_min_size(pos2(700.0, 130.0), vec2(100.0, 20.0)));
+        assert_eq!((s.u, s.h), (BIG_AT, 900.0));
+        assert!((s.w - 1700.0 / BIG_AT).abs() < 0.01);
+        assert_eq!((s.span(), s.side()), (1240.0, 490.0));
+        assert_eq!((s.frame.left(), s.frame.center().y), (10.0, 20.0 + 522.0));
+        // Held back by the width.
+        let s = stage(960.0, 1100.0);
+        assert_eq!((s.small, s.u, s.w), (false, 0.8, 1200.0));
+    }
+
+    #[test]
+    fn a_table_takes_the_same_share_of_common_screens_and_zoom_changes_it() {
+        let share = |high: f32| {
+            let page = Rect::from_min_size(Pos2::ZERO, vec2(high * 1.6, high - 36.0));
+            let grown = (1.0 + (high / 1080.0 - 1.0) * 0.6f32).clamp(1.0, 1.35).powf(GROWS);
+            Stage::sized(grown, page.size(), page, (0.0, 0.0)).frame.height() / page.height()
+        };
+        for high in [1080.0, 1200.0, 1440.0, 1600.0] {
+            assert!((0.68..0.80).contains(&share(high)), "{high}: {}", share(high));
+        }
+        // Zoomed to 125 %: less room in points, the same size in them, so larger.
+        let usual = vec2(1660.0, 1044.0);
+        let zoomed = Rect::from_min_size(Pos2::ZERO, vec2(1276.0, 828.0));
+        let s = Stage::sized(1.0, usual, zoomed, (0.0, 0.0));
+        assert!(!s.small && s.u * 1.25 > 1.1 * BIG_AT, "{}", s.u);
     }
 
     #[test]
     fn a_low_or_narrow_page_gets_the_small_one_centred() {
-        assert!(stage(1183.0, 900.0).small);
-        assert!(stage(1500.0, 719.0).small);
-        assert!(!stage(1184.0, 720.0).small);
-        // Low but very wide: the big one, unless it gets too small to read.
-        assert!(!stage(1600.0, 600.0).small);
-        assert!(stage(1600.0, 490.0).small);
+        assert!(stage(839.0, 900.0).small);
+        assert!(stage(1500.0, 629.0).small);
+        // The size Banada opens in has the full table.
+        assert!(!stage(1010.0, 750.0).small);
         // The smallest window.
         let s = stage(700.0, 624.0);
         assert_eq!((s.small, s.u, s.w, s.h, s.span()), (true, 1.0, 700.0, 624.0, 668.0));
@@ -937,14 +1029,15 @@ mod tests {
 
     #[test]
     fn on_a_high_page_the_top_row_stays_at_the_top_and_the_table_is_centred() {
-        let s = stage(1480.0, 1100.0);
+        let s = stage(1200.0, 1100.0);
         assert_eq!((s.raised(20.0).frame.top(), s.raised(20.0).u), (20.0, s.u));
         // Never down.
         assert_eq!(s.raised(500.0), s);
         // A table given only what is under the row lies where it would have.
-        let under = Rect::from_min_max(pos2(10.0, 100.0), pos2(1490.0, 920.0));
-        let whole = stage(1480.0, 900.0);
-        assert_eq!(Stage::without(under, (80.0, 48.0)), whole);
+        let whole = stage(1660.0, 1044.0);
+        let under = Rect::from_min_max(pos2(10.0, 20.0 + 80.0 * whole.u), pos2(1670.0, 1064.0));
+        let s = Stage::sized(1.0, under.size(), under, (80.0, 48.0));
+        assert!((s.frame.top() - whole.frame.top()).abs() < 0.01 && s.u == whole.u, "{s:?} {whole:?}");
     }
 
     #[test]
@@ -983,7 +1076,7 @@ mod tests {
             for _ in 0..2 {
                 let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
                 ctx.run_ui(input, |ui| {
-                    let s = Stage::new(ui.max_rect());
+                    let s = Stage::new(ui.ctx(), ui.max_rect());
                     let row = TopRow { title: "Igloo Hold'em", modes: &[("Solo", "Solo"), ("Friends' table", "Friends")], chosen: 0, right: Some("Leave game"), save: &save, note: Some(("not used here, this table has its own chips", kit::pal::muted())) };
                     assert_eq!(top_row(ui, &s, &row, true), None);
                     ledge(ui, &s, &Ledge::across(&s), Walrus::Calm, Some("Evening. How much are you in for?"), false);
