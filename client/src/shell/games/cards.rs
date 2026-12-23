@@ -1394,6 +1394,13 @@ impl Cards {
         self.table.preview(state, igloo, settings, friends);
     }
 
+    /// UI testing: solo, with what comes next lying there at once.
+    #[cfg(feature = "ui-testing")]
+    pub(super) fn test_solo(&mut self) {
+        self.solo();
+        (self.felt, self.purse) = (Felt::default(), None);
+    }
+
     pub(super) fn solo(&mut self) {
         if self.mode != Mode::Solo {
             self.mode = Mode::Solo;

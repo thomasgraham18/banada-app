@@ -232,10 +232,19 @@ pub fn hands(save: &mut IglooSave, day: u32) -> Shells {
     earn_worth(save, HANDS_MINUTES, banada_core::hands::REWARD_SHELLS)
 }
 
+/// UI testing (`do unit <n>`): a chip is worth this, whatever the village, so
+/// that large bets can be seen.
+#[cfg(feature = "ui-testing")]
+pub static TEST_UNIT: std::sync::Mutex<Option<Shells>> = std::sync::Mutex::new(None);
+
 /// Shells a chip at Igloo 21 against Mr. Walrus: the top bet (`MAX_BET`
 /// chips) is one hour of the village's own work, and never under 200 shells.
 /// Two figures kept, rounded down.
 pub fn bet_unit(save: &IglooSave) -> Shells {
+    #[cfg(feature = "ui-testing")]
+    if let Some(unit) = *TEST_UNIT.lock().unwrap_or_else(|e| e.into_inner()) {
+        return unit;
+    }
     two_figures(bricks::minutes_of_work(save, 60).div_rem(u64::from(MAX_BET)).0)
 }
 
