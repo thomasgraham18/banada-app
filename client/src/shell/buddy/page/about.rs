@@ -13,6 +13,8 @@ const MOOD_CARD: (f32, f32) = (170.0, 202.0);
 
 /// Its height in two rows, where its words are on one line.
 const TWO_ROWS: f32 = 178.0;
+/// The least width of a card with its words on one line.
+const ONE_LINE: f32 = 290.0;
 /// What stands under the moods: the notes and the reroll.
 const UNDER: f32 = 232.0;
 /// The most the note about its icon is wide.
@@ -33,12 +35,23 @@ fn parts(buddy: &mut BuddyUi, ui: &mut egui::Ui, me: &Me, settings: &mut Setting
          Can't see it? Click the ^ arrow by the clock, then drag {0} out.",
         me.save.name
     );
-    // As wide as its words, not as the page.
-    ui.scope(|ui| {
-        ui.set_max_width(ui.available_width().min(NOTE * by));
+    // As wide as its words, not as the page, with the reroll beside it where
+    // there is room.
+    let room = ui.available_width();
+    let note = |ui: &mut egui::Ui| {
+        ui.set_max_width(room.min(NOTE * by));
         kit::dashed_note_scaled(ui, "Icon by the clock", &found, by);
-    });
-    buddy.reroll(ui, &me.dressed, settings, taken, by);
+    };
+    if room >= 1.6 * NOTE * by {
+        ui.horizontal_top(|ui| {
+            ui.vertical(note);
+            ui.add_space(space::L * by);
+            ui.vertical(|ui| buddy.reroll(ui, &me.dressed, settings, taken, by));
+        });
+    } else {
+        ui.scope(note);
+        buddy.reroll(ui, &me.dressed, settings, taken, by);
+    }
 }
 
 impl BuddyUi {
@@ -145,7 +158,7 @@ impl BuddyUi {
         let larger = wide.min(tall).clamp(1.0, 2.2);
         let size = 88.0 * by * larger;
         let taller = 88.0 * by * (larger - 1.0);
-        let tall = if per_row == 3 { TWO_ROWS } else { MOOD_CARD.1 };
+        let tall = if per_row == 3 && each >= ONE_LINE * by { TWO_ROWS } else { MOOD_CARD.1 };
         tiles(ui, &all, per_row, vec2(each, tall * by + taller), gap, |ui, rect, mood| {
             let now = std::mem::discriminant(mood) == std::mem::discriminant(&self.mood);
             let (name, color) = mood.on_the_board();
