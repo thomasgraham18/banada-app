@@ -96,6 +96,11 @@ impl Stage {
         Stage { frame: self.frame.translate(vec2(0.0, (top - self.frame.top()).min(0.0))), ..*self }
     }
 
+    /// The same stage `units` further down.
+    pub fn lowered(&self, units: f32) -> Stage {
+        Stage { frame: self.frame.translate(vec2(0.0, units * self.u)), ..*self }
+    }
+
     /// The middle, in units from the left.
     pub fn cx(&self) -> f32 {
         self.w / 2.0

@@ -50,7 +50,7 @@ pub(super) fn columns(stage: &Stage, me: Option<usize>, n: usize) -> Vec<Column>
     let (left, right) = sides(me, n);
     // How far from the middle each place is, from the walrus outwards.
     let (inner, w): (&[f32], f32) = match (stage.small, me.is_some()) {
-        (false, true) => (&[270.0, 450.0], 170.0),
+        (false, true) => (&[320.0, 480.0], 156.0),
         (false, false) => (&[262.0, 372.0, 482.0], 104.0),
         (true, true) => (&[138.0, 262.0], 116.0),
         (true, false) => (&[110.0, 195.0, 280.0], 82.0),
@@ -145,6 +145,12 @@ pub(super) fn gain_color(gain: i64) -> Color32 {
 }
 
 impl Felt<'_> {
+    /// The stage for the player's half: a little lower than alone with the
+    /// Walrus, clear of what stands under the friends.
+    pub fn low(&self) -> Stage {
+        self.stage.lowered(self.stage.pick(24.0, 0.0))
+    }
+
     /// Words centred at `x` units, their top at `y`.
     #[allow(clippy::too_many_arguments)]
     pub fn write(&self, ui: &egui::Ui, x: f32, y: f32, room: f32, words: &str, style: &Type, color: Color32) -> Rect {
@@ -160,21 +166,26 @@ impl Felt<'_> {
             return;
         }
         // Over the seats' names, and short of the purse at the right.
-        let (at, room) = s.pick((s.mid(105.0, 72.0), 235.0), (s.mid(52.0, 54.0), 230.0));
+        let (at, room) = s.pick((s.mid(102.0, 72.0), 176.0), (s.mid(52.0, 54.0), 230.0));
         let style = Type::body(s, s.pick(16.0, 12.0));
         let pad = vec2(0.6, 0.35) * style.font.size;
         let painter = ui.painter();
         // Laid out once unseen, to know the box.
         let hidden = painter.with_clip_rect(Rect::NOTHING);
-        let size = top::paragraph(&hidden, at, Align2::LEFT_TOP, s.len(room) - 2.0 * pad.x, 3, says, &style, kit::pal::text()).size();
+        let size = top::paragraph(&hidden, at, Align2::LEFT_TOP, s.len(room) - 2.0 * pad.x, s.pick(4, 3), says, &style, kit::pal::text()).size();
         let mut bubble = Align2::LEFT_TOP.anchor_size(at, size + 2.0 * pad);
         if let Some(purse) = top::purse_place(ui).filter(|p| !s.small && p.intersects(bubble)) {
             let left = (purse.left() - s.len(10.0) - bubble.width()).max(s.mid(56.0, 0.0).x);
             bubble = bubble.translate(vec2(left.min(bubble.left()) - bubble.left(), 0.0));
         }
         painter.rect_filled(bubble, kit::radius::BUTTON, kit::look().ground);
-        painter.rect_stroke(bubble, kit::radius::BUTTON, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
-        top::paragraph(painter, bubble.min + pad, Align2::LEFT_TOP, size.x + 1.0, 3, says, &style, kit::pal::text());
+        let edge = Stroke::new(1.0, kit::look().line);
+        painter.rect_stroke(bubble, kit::radius::BUTTON, edge, egui::StrokeKind::Inside);
+        // Its corner points at him: a friend stands close by.
+        let (x, y, d) = (bubble.left() + 0.5, bubble.bottom() - s.len(18.0).max(12.0), s.len(6.0).max(4.0));
+        painter.line_segment([pos2(x, y - d), pos2(x, y + d)], Stroke::new(2.0, kit::look().ground));
+        painter.line(vec![pos2(x, y - d), pos2(x - d * 1.6, y + d), pos2(x, y + d)], edge);
+        top::paragraph(painter, bubble.min + pad, Align2::LEFT_TOP, size.x + 1.0, s.pick(4, 3), says, &style, kit::pal::text());
         top::named(ui, bubble, says);
     }
 
@@ -377,13 +388,14 @@ impl Felt<'_> {
             return;
         }
         let (dx, y, high) = board::buddy_place(s);
+        let y = y + s.pick(24.0, 0.0);
         self.buddy(ui, d, seat, chair, s.cx() + dx, y, high, won, s.cx() - s.pick(180.0, 80.0));
     }
 
     /// Your hand, or your hands, big in the middle. `bets`: what is on each
     /// hand, written under it after a split.
     pub fn my_hands(&self, ui: &egui::Ui, answer: &Answer, bets: &dyn Fn(&Hand) -> Option<String>) {
-        let s = &self.stage;
+        let s = &self.low();
         let Some((seat, chair)) = answer.me.zip(answer.mine()) else { return };
         let laid = &self.cloth.hands[seat];
         if self.bare || laid.iter().all(Vec::is_empty) {
@@ -446,7 +458,7 @@ impl Felt<'_> {
     /// `open`: they can be pressed now. `can`: the rules would take this; a
     /// move they wouldn't isn't drawn.
     pub fn move_row(&self, ui: &mut egui::Ui, round: &Round, asking: bool, words: &MoveWords, open: bool, can: impl Fn(Play) -> bool) -> Option<Play> {
-        let s = self.stage;
+        let s = self.low();
         let mut play = None;
         let mut press = |ui: &mut egui::Ui, rect: Rect, action: Action, what: Play| {
             if !can(what) {

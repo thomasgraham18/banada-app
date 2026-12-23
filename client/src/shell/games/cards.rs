@@ -844,7 +844,7 @@ pub(super) fn question_row(ui: &mut egui::Ui, stage: &Stage, round: &Round, mone
     } else {
         let pays = money.named(insurance_pays(round.stake, cost));
         let short = if can_insure { String::new() } else { format!(" You have {}.", too_dear(round.stake, money)) };
-        ("Insurance?", format!("He shows an ace: insurance costs {}, pays {pays} if he has blackjack.{short}", money.short(cost)), "play on without it", format!("costs {}", money.short(cost)), format!("Insurance · {}", money.short(cost)), "Insurance")
+        ("Insurance?", format!("It costs {} and pays {pays} if he has blackjack.{short}", money.short(cost)), "play on without it", format!("costs {}", money.short(cost)), format!("Insurance · {}", money.short(cost)), "Insurance")
     };
     board::question(ui, stage, title, &sentence);
     let [_, first, second, _, _] = board::move_places(stage);
@@ -1800,7 +1800,7 @@ mod tests {
         });
         let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
         let words = rig.frames(1.0, true);
-        assert!(words.contains("INSURANCE\n") && words.contains("costs 12, pays 24 shells if he has blackjack") && words.contains("NO THANKS") && !words.contains("STAND\n"), "{words}");
+        assert!(words.contains("INSURANCE\n") && words.contains("costs 12 and pays 24 shells if he has blackjack") && words.contains("NO THANKS") && !words.contains("STAND\n"), "{words}");
         assert!(!words.contains("HAS BLACKJACK") && !words.contains("an ace and a ten:"), "no hint of what is under the ace");
         rig.with(|cards, desk, _| cards.act(desk, Some(Stake::Shells(12)), rules::insure));
         let words = rig.frames(2.4, true);

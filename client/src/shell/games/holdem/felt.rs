@@ -637,9 +637,9 @@ fn bubble(ui: &egui::Ui, stage: &tt::Stage, at: Pos2, align: Align2, top: f32, m
     tt::named(ui, rect, words);
 }
 
-/// The turn's clock: a thin bar with its seconds, over the moves.
+/// The turn's clock: a thin bar with its seconds, in the gap over your cards.
 fn clock(ui: &egui::Ui, stage: &tt::Stage, part: f32, secs: u64, own: bool) {
-    let (w, y, h) = stage.pick((380.0, 722.0, 6.0), (260.0, 480.0, 4.0));
+    let (w, y, h) = stage.pick((380.0, 541.0, 6.0), (260.0, 359.0, 4.0));
     let whole = stage.mid_area(-w / 2.0, y, w, h);
     let painter = ui.painter();
     let color = if own { kit::pal::mint() } else { kit::pal::violet() };

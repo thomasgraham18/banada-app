@@ -132,14 +132,14 @@ impl PotTable {
         let secs = left.div_ceil(1000);
         let said = format!("Round {} / {ROUNDS} · {secs} {}", view.round, if secs == 1 { "second" } else { "seconds" });
         let part = (left as f32 / (PICK_SECS * 1000) as f32).min(1.0);
-        board::clock(ui, &felt.stage, board::hand_clock_y(&felt.stage, me.and_then(|s| view.seats.get(s)).is_some_and(|c| c.hands.len() > 1)), part, secs, &said);
+        board::clock(ui, &felt.low(), board::hand_clock_y(&felt.low(), me.and_then(|s| view.seats.get(s)).is_some_and(|c| c.hands.len() > 1)), part, secs, &said);
     }
 
     /// Your total and which round it is, where the other tables have the bet.
     fn score(&self, ui: &egui::Ui, felt: &Felt, view: &View, seat: Option<usize>) {
         let total = seat.and_then(|s| view.seats.get(s)).map(|m| points(m.score));
         let round = format!("Round {} / {ROUNDS}", view.round);
-        let s = &felt.stage;
+        let s = &felt.low();
         let x = s.cx() + s.pick(400.0, 262.0);
         let label = Type::label(s, s.pick(13.0, 11.0));
         if let Some(total) = &total {
@@ -152,7 +152,7 @@ impl PotTable {
     }
 
     fn result(&self, ui: &egui::Ui, felt: &Felt, view: &View, table: &Seated) {
-        let s = &felt.stage;
+        let s = &felt.low();
         let mine = table.your.and_then(|seat| view.seats.get(seat));
         let (title, color, line) = if table.over && view.phase != At::Over {
             let (title, color) = takes_it(table);
@@ -185,7 +185,7 @@ impl PotTable {
                     format!("{place}. {name}  {}", points(view.seats[s].score))
                 })
                 .collect();
-            board::waiting(ui, &felt.stage, &all.join("     "));
+            board::waiting(ui, &felt.low(), &all.join("     "));
             return None;
         }
         let (seat, chair) = answer.me.zip(answer.mine())?;
@@ -199,10 +199,10 @@ impl PotTable {
         let slow = if slow.is_empty() { String::new() } else { format!(" Waiting for {}.", listed(&slow)) };
         match answer.phase {
             _ if felt.cloth.busy(answer) && !felt.cloth.lies(answer, seat) => {}
-            Phase::Betting if view.phase == At::Looking => board::waiting(ui, &felt.stage, "Next round in a moment."),
-            Phase::Asking | Phase::Picking if chair.ready => board::waiting(ui, &felt.stage, &format!("Ready.{slow}")),
-            Phase::Asking if !chair.asks => board::waiting(ui, &felt.stage, &format!("Waiting for the others.{slow}")),
-            Phase::Picking if chair.active().is_none() => board::waiting(ui, &felt.stage, &format!("Your hand is done.{slow}")),
+            Phase::Betting if view.phase == At::Looking => board::waiting(ui, &felt.low(), "Next round in a moment."),
+            Phase::Asking | Phase::Picking if chair.ready => board::waiting(ui, &felt.low(), &format!("Ready.{slow}")),
+            Phase::Asking if !chair.asks => board::waiting(ui, &felt.low(), &format!("Waiting for the others.{slow}")),
+            Phase::Picking if chair.active().is_none() => board::waiting(ui, &felt.low(), &format!("Your hand is done.{slow}")),
             Phase::Asking | Phase::Picking => {
                 let rest = REST - (time - felt.cloth.mine_at);
                 if rest > 0.0 {
@@ -218,7 +218,7 @@ impl PotTable {
                     surrender: "give up, lose half a point".to_owned(),
                     insure_name: "Insurance".to_owned(),
                     cost: "costs half a point".to_owned(),
-                    insure: "He shows an ace: insurance pays a whole point if he has blackjack.".to_owned(),
+                    insure: "It pays a whole point if he has blackjack.".to_owned(),
                     even: "He shows an ace. Take your point now, even if he has blackjack.".to_owned(),
                 };
                 return felt.move_row(ui, &round, answer.phase == Phase::Asking, &words, ready, |p| answer.can(p, 0));

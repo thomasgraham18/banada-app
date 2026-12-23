@@ -638,7 +638,7 @@ impl FriendsTable {
 
     /// How it ended: your headline, and what the whole table did.
     fn result(&self, ui: &egui::Ui, felt: &Felt, desk: &Desk, answer: &Answer) {
-        let s = &felt.stage;
+        let s = &felt.low();
         let mine = answer.mine().filter(|c| !c.hands.is_empty());
         let mut words = match mine {
             Some(chair) => {
@@ -678,7 +678,7 @@ impl FriendsTable {
     /// Your part of the table: buddy, cards, bet, and what you can do.
     fn mine(&mut self, ui: &mut egui::Ui, felt: &Felt, desk: &mut Desk, answer: &Answer, faces: &[Option<Face>], time: f64) {
         let Some((seat, chair)) = answer.me.zip(answer.mine()) else { return };
-        let s = felt.stage;
+        let s = felt.low();
         let cloth = felt.cloth;
         let busy = cloth.busy(answer);
         let dealt = matches!(answer.phase, Phase::Asking | Phase::Picking);
@@ -754,7 +754,7 @@ impl FriendsTable {
 
     /// The bet is in: what it is, and when the cards come.
     fn in_for(&self, ui: &mut egui::Ui, felt: &Felt, answer: &Answer, chair: &Chair) {
-        let s = felt.stage;
+        let s = felt.low();
         let amount = if chair.fun { chair.bet.to_string() } else { rules::in_shells(chair.bet.into(), chair.unit).short() };
         let win = gain_if(chair.bet, false, Outcome::Win).unsigned_abs();
         let line = if chair.fun { "for fun, no shells move".to_owned() } else { format!("win +{}", rules::in_shells(win, chair.unit).short()) };
@@ -791,7 +791,7 @@ impl FriendsTable {
     }
 
     fn watching(&mut self, ui: &mut egui::Ui, felt: &Felt, answer: &Answer, faces: &[Option<Face>]) -> Option<Nav> {
-        let s = felt.stage;
+        let s = felt.low();
         let there: Vec<String> = answer.seats.iter().zip(faces).filter(|(c, _)| !c.show && !c.gone).filter_map(|(_, f)| Some(f.as_ref()?.owner.clone())).collect();
         let who = match there.len() {
             0 => "Nobody is at the table yet.".to_owned(),
@@ -826,7 +826,7 @@ impl FriendsTable {
     /// The betting screen: chips, Max, Undo, Clear, the coral Bet and "Play
     /// for fun".
     fn bets(&mut self, ui: &mut egui::Ui, felt: &Felt, desk: &mut Desk, answer: &Answer, time: f64) {
-        let s = felt.stage;
+        let s = felt.low();
         let shells = desk.igloo.get().shells;
         let unit = economy::bet_unit(desk.igloo.get());
         let most = rules::chips_in(shells, unit).min(MAX_BET);
@@ -984,7 +984,7 @@ fn move_words(chair: &Chair, round: &Round, unit: Shells) -> MoveWords {
         surrender: format!("give up, get {} back", show(kept.max(0) as u32)),
         insure_name: format!("Insurance · {}", show(cost)),
         cost: format!("costs {}", show(cost)),
-        insure: format!("He shows an ace: insurance costs {}, pays {} if he has blackjack.", show(cost), show(paid.max(0) as u32)),
+        insure: format!("It costs {} and pays {} if he has blackjack.", show(cost), show(paid.max(0) as u32)),
         even: "He shows an ace. Win your bet now, even if he has blackjack.".to_owned(),
     }
 }
