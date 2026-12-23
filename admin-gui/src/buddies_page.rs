@@ -17,8 +17,9 @@ use banada_admin::{
     village::{self, GoalLine, PotLine, Unreadable},
 };
 use banada_core::{
-    buddy::{Gift, Purse, Wipe},
+    buddy::{Gift, Purse, Wipe, MAX_GIFT},
     pc_card::{PcCard, Storage},
+    shells::{ShellChange, Shells},
     village::{Decor, Goal, ACTIVE_SECS},
 };
 use banada_ui::{
@@ -55,6 +56,8 @@ pub struct BuddiesUi {
     play: Option<(Play, f64)>,
     /// The picked friend's give-or-take form, and what is in it.
     form: Option<(String, GiftForm)>,
+    /// Gifts of shells may go past `MAX_GIFT` (testing; off when Admin starts).
+    no_limit: bool,
     /// The picked friend's buddy as the testing editor holds it.
     editing: Option<(String, EditForm)>,
     /// The last thing done, for the line under the header.
@@ -86,6 +89,9 @@ enum Thing {
 #[derive(Clone, Default)]
 struct GiftForm {
     shells: i64,
+    /// The shells as typed with no limit ("-2.5"), and `Shells::step_names`' step.
+    typed: String,
+    step: usize,
     sardines: i64,
     salmon: i64,
     jellies: i64,
@@ -94,13 +100,31 @@ struct GiftForm {
 
 impl GiftForm {
     fn new() -> Self {
-        GiftForm { things: Item::ALL.iter().map(|i| (*i, Thing::Leave)).collect(), ..GiftForm::default() }
+        // Millions to start with: the limit is 1 million.
+        GiftForm { step: 2, things: Item::ALL.iter().map(|i| (*i, Thing::Leave)).collect(), ..GiftForm::default() }
     }
 
-    fn gift(&self) -> Gift {
+    /// The shells to give or take. `None`: what is typed isn't an amount.
+    fn change(&self, no_limit: bool) -> Option<ShellChange> {
+        if !no_limit {
+            return Some(self.shells.into());
+        }
+        let text = self.typed.trim();
+        if text.is_empty() {
+            return Some(ShellChange::default());
+        }
+        let (less, number) = match text.strip_prefix(['-', '\u{2212}']) {
+            Some(rest) => (true, rest),
+            None => (false, text.strip_prefix('+').unwrap_or(text)),
+        };
+        let by = Shells::typed(number, self.step)?;
+        Some(ShellChange { less: less && !by.is_zero(), by })
+    }
+
+    fn gift(&self, no_limit: bool) -> Gift {
         let words = |want: Thing| self.things.iter().filter(|(_, t)| *t == want).filter_map(|(i, _)| word(*i)).collect();
         Gift {
-            shells: self.shells.into(),
+            shells: self.change(no_limit).unwrap_or_default(),
             sardines: self.sardines,
             salmon: self.salmon,
             jellies: self.jellies,
@@ -271,6 +295,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     let form = &mut ui_state.form;
+    let no_limit = &mut ui_state.no_limit;
     let editing = &mut ui_state.editing;
     let said = &ui_state.said;
     let wiping = &mut ui_state.wiping;
@@ -355,7 +380,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 ui.push_id(&row.key, |ui| {
                     layout::card(ui, "Give or take", |_| (), |ui| {
                         if let Some((_, f)) = form.as_mut() {
-                            if let Some(a) = gift_form(ui, &row.key, f) {
+                            if let Some(a) = gift_form(ui, &row.key, f, no_limit) {
                                 action = Some(a);
                             }
                         }
@@ -646,11 +671,24 @@ fn wipe_card(ui: &mut egui::Ui, wiping: &mut Option<bool>, last: Wipe, now: u64)
     action
 }
 
-fn gift_form(ui: &mut egui::Ui, key: &str, f: &mut GiftForm) -> Option<Action> {
+fn gift_form(ui: &mut egui::Ui, key: &str, f: &mut GiftForm, no_limit: &mut bool) -> Option<Action> {
     let mut action = None;
     ui.add_space(10.0);
     ui.label(RichText::new("Give with a plus, take with a minus.").color(kit::pal::text_body()));
     ui.add_space(4.0);
+    if *no_limit {
+        ui.horizontal(|ui| {
+            let label = ui.label(RichText::new("Shells").color(kit::pal::text()));
+            ui.add(egui::TextEdit::singleline(&mut f.typed).hint_text("2.5, or -2.5 to take").desired_width(170.0)).labelled_by(label.id);
+            let names: Vec<&str> = Shells::step_names().collect();
+            egui::ComboBox::from_id_salt("step").selected_text(names[f.step]).show_ui(ui, |ui| {
+                for (step, name) in names.iter().enumerate() {
+                    ui.selectable_value(&mut f.step, step, *name);
+                }
+            });
+        });
+        ui.add_space(4.0);
+    }
     egui::Grid::new(("gift", key)).num_columns(3).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
         for (label, n, steps) in [
             ("Shells", &mut f.shells, [-100, 100, 500]),
@@ -658,6 +696,9 @@ fn gift_form(ui: &mut egui::Ui, key: &str, f: &mut GiftForm) -> Option<Action> {
             ("Salmon", &mut f.salmon, [-1, 1, 3]),
             ("Aurora jellies", &mut f.jellies, [-1, 1, 2]),
         ] {
+            if *no_limit && label == "Shells" {
+                continue;
+            }
             ui.label(RichText::new(label).color(kit::pal::text()));
             ui.add(egui::DragValue::new(n).range(-buddies_max()..=buddies_max()).speed(1.0));
             ui.horizontal(|ui| {
@@ -671,6 +712,22 @@ fn gift_form(ui: &mut egui::Ui, key: &str, f: &mut GiftForm) -> Option<Action> {
             ui.end_row();
         }
     });
+    ui.checkbox(no_limit, "No limit on shells (testing)");
+    let change = f.change(*no_limit);
+    let warning = match change {
+        None => Some("That isn't an amount. Type a number like 2.5 and pick its size."),
+        Some(c) if c.by > Shells::from(MAX_GIFT.unsigned_abs()) => Some(
+            "A friend whose Banada is older than this limit switch doesn't get it all: 1 million, or nothing \
+             until they update. For an exact number now, use the testing tool below.",
+        ),
+        Some(c) if !*no_limit && c.by == Shells::from(MAX_GIFT.unsigned_abs()) => {
+            Some("One gift stops at 1 million. Switch the limit off to give more.")
+        }
+        _ => None,
+    };
+    if let Some(text) = warning {
+        ui.label(RichText::new(text).color(kit::pal::amber()));
+    }
     ui.add_space(8.0);
     let chosen = f.things.iter().filter(|(_, t)| *t != Thing::Leave).count();
     let note = if chosen == 0 { String::new() } else { format!("{chosen} picked") };
@@ -700,9 +757,9 @@ fn gift_form(ui: &mut egui::Ui, key: &str, f: &mut GiftForm) -> Option<Action> {
     });
     });
     ui.add_space(10.0);
-    let gift = f.gift();
+    let gift = f.gift(*no_limit);
     ui.horizontal(|ui| {
-        let ready = !gift.is_empty();
+        let ready = !gift.is_empty() && change.is_some();
         if primary_button(ui, "Send", ready) {
             action = Some(Action::Send(key.to_owned(), Box::new(gift.clone())));
         }
@@ -714,7 +771,7 @@ fn gift_form(ui: &mut egui::Ui, key: &str, f: &mut GiftForm) -> Option<Action> {
 }
 
 fn buddies_max() -> i64 {
-    banada_core::buddy::MAX_GIFT
+    MAX_GIFT
 }
 
 #[cfg(test)]
@@ -726,8 +783,14 @@ mod tests {
         let g = Gift { shells: 50.into(), sardines: -1, jellies: 2, give: vec!["bow_tie".into()], take: vec!["sled".into()], ..Gift::default() };
         assert_eq!(describe(&g), "+50 shells, \u{2212}1 sardine, +2 aurora jellies, gives Bow tie, takes Little sled");
         let mut f = GiftForm::new();
-        assert!(f.gift().is_empty());
+        assert!(f.gift(false).is_empty());
         f.things[0].1 = Thing::Give;
-        assert_eq!(f.gift().give, ["aurora_scarf"]);
+        assert_eq!(f.gift(false).give, ["aurora_scarf"]);
+        // With no limit the typed amount counts, and only then.
+        (f.typed, f.step) = ("-2.5".into(), 3);
+        assert!(f.gift(false).shells.is_zero());
+        assert_eq!(f.gift(true).shells, ShellChange { less: true, by: Shells::pow10(8).times(25) });
+        f.typed = "lots".into();
+        assert_eq!(f.change(true), None);
     }
 }

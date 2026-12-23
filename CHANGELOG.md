@@ -8,6 +8,8 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- Banada Admin can switch off the 1 million limit on a gift of shells (Buddies > Give or take > No limit on
+  shells), and takes big amounts in Banada's number words. A friend needs this Banada to get all of it.
 - **New numbers:** the first time your shells reach a million, a billion and so on, the word fills the screen.
 - **Friends' villages:** a friend's card says what their Brick by Brick village has.
 - **Collect from Home:** when your crew has been busy while you were out, Home says so.

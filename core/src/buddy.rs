@@ -664,7 +664,8 @@ impl Purse {
 pub const MAX_GOT: usize = 20;
 /// The most things in one gift, and in a purse's list.
 pub const MAX_ITEMS: usize = 40;
-/// The most of anything one gift can give or take.
+/// The most of anything one gift can give or take. Shells can go past it, up
+/// to a full purse: Admin holds them to this until its limit is switched off.
 pub const MAX_GIFT: i64 = 1_000_000;
 
 /// A Snow Market thing's file word: lowercase letters and `_`.
@@ -745,7 +746,7 @@ impl Gift {
         if !id_ok {
             return None;
         }
-        self.shells.by = self.shells.by.min(Shells::from(MAX_GIFT.unsigned_abs()));
+        self.shells.by = self.shells.by.min(Shells::PURSE);
         for n in [&mut self.sardines, &mut self.salmon, &mut self.jellies] {
             *n = (*n).clamp(-MAX_GIFT, MAX_GIFT);
         }
@@ -1351,6 +1352,13 @@ mod tests {
         let others: Vec<Species> = Species::ALL.iter().copied().filter(|s| *s != Species::Fox).collect();
         assert!(ids(200).all(|id| !Species::ICE.contains(&Species::reroll(&id, Species::Fox, &[]).unwrap())));
         assert_eq!(Species::reroll("a", Species::Fox, &others), None);
+    }
+
+    #[test]
+    fn a_gift_of_shells_goes_up_to_a_full_purse_and_no_further() {
+        let shells = |by: Shells| Gift { id: "g".into(), shells: ShellChange { less: false, by }, ..Gift::default() }.cleaned().unwrap().shells.by;
+        assert_eq!(shells(Shells::pow10(12)), Shells::pow10(12));
+        assert_eq!(shells(Shells::MAX), Shells::PURSE);
     }
 
     #[test]
