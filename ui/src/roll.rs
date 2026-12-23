@@ -237,10 +237,10 @@ impl Rolled {
                     let window = painter.with_clip_rect(Rect::from_min_size(pos2(x, top), vec2(wide + extra, *height)).intersect(painter.clip_rect()));
                     // One digit gives way to the next: a short way, fading, so
                     // that none is ever seen cut or over the line next to it.
-                    let way = height * 0.3;
+                    let way = height * 0.2;
                     for (d, y, seen) in [(low, top - part * way, 1.0 - part), ((low + 1) % 10, top + (1.0 - part) * way, part)] {
                         let c = char::from_digit(d, 10).unwrap_or('0');
-                        let color = color.gamma_multiply((seen * 1.6 - 0.3).clamp(0.0, 1.0));
+                        let color = color.gamma_multiply((seen * 2.2 - 0.85).clamp(0.0, 1.0));
                         window.galley(pos2(x, y), Self::glyph(painter, c, font, color), color);
                         if part == 0.0 {
                             break;

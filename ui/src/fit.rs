@@ -338,7 +338,7 @@ impl Fit {
     }
 
     /// The tabs: one outlined strip in `rect`, the chosen one filled in the
-    /// accent. Each gets an equal share unless its word needs more. `names`
+    /// accent, with the same room around every word. `names`
     /// are the accessible names; they show in capitals. Returns the one
     /// clicked.
     pub fn segmented(self, ui: &mut egui::Ui, rect: Rect, names: &[&str], chosen: usize) -> Option<usize> {
@@ -444,29 +444,15 @@ pub struct Shelved<'a> {
     pub under: &'a str,
 }
 
-/// `width` shared as CSS `flex: 1` shares it: equally, but nobody narrower
-/// than `least` while the others can give way.
+/// `width` shared so that every one has the same room to spare around its
+/// `least`; all give way alike when there is too little.
 fn shares(width: f32, least: &[f32]) -> Vec<f32> {
-    let n = least.len();
-    let mut held = vec![false; n];
-    loop {
-        let taken: f32 = (0..n).filter(|i| held[*i]).map(|i| least[i]).sum();
-        let free = held.iter().filter(|h| !**h).count().max(1);
-        let share = (width - taken) / free as f32;
-        let mut changed = false;
-        for i in 0..n {
-            if !held[i] && least[i] > share {
-                held[i] = true;
-                changed = true;
-            }
-        }
-        if !changed {
-            let out: Vec<f32> = (0..n).map(|i| if held[i] { least[i] } else { share }).collect();
-            let all: f32 = out.iter().sum();
-            let squeeze = if all > width { width / all } else { 1.0 };
-            return out.iter().map(|w| w * squeeze).collect();
-        }
+    let all: f32 = least.iter().sum();
+    if all > width {
+        return least.iter().map(|w| w * width / all).collect();
     }
+    let spare = (width - all) / least.len().max(1) as f32;
+    least.iter().map(|w| w + spare).collect()
 }
 
 /// By how much `flow` has scaled `ui`: for widgets with sizes of their own.
@@ -620,9 +606,9 @@ mod tests {
     }
 
     #[test]
-    fn tabs_share_like_flex() {
+    fn tabs_have_the_same_room_around_their_words() {
         assert_eq!(shares(100.0, &[10.0, 10.0]), [50.0, 50.0]);
-        assert_eq!(shares(100.0, &[70.0, 10.0, 10.0]), [70.0, 15.0, 15.0]);
+        assert_eq!(shares(100.0, &[70.0, 10.0, 11.0]), [73.0, 13.0, 14.0]);
         let tight = shares(100.0, &[80.0, 80.0]);
         assert!((tight.iter().sum::<f32>() - 100.0).abs() < 0.01);
     }
