@@ -335,3 +335,31 @@ fn it_all_fits_the_smallest_window_with_long_names() {
         }
     }
 }
+
+#[test]
+fn holdem_fits_every_window() {
+    let solo = [("new", true), ("turn", false), ("showdown", false), ("won", true), ("locked", true)];
+    let friends = [("empty", true), ("seated", true), ("turn", false), ("runout", false), ("showdown", false), ("over", true), ("off", true)];
+    let all = solo.iter().map(|&(s, scrolls)| (false, s, scrolls)).chain(friends.iter().map(|&(s, scrolls)| (true, s, scrolls)));
+    for (turn, (with_friends, state, scrolls)) in all.enumerate() {
+        let mut rig = Rig::new("new");
+        rig.igloo.update(|s| s.shells = banada_core::shells::Shells::pow10(10));
+        if with_friends {
+            rig.page.preview_friends(state, &mut rig.igloo, &mut rig.settings, &mut rig.friends);
+        } else {
+            rig.page.preview(state, &mut rig.igloo, &mut rig.settings, &mut rig.friends);
+        }
+        for _ in 0..60 {
+            rig.frame();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let Rig { ctx, page, igloo, settings, notes, friends, .. } = &mut rig;
+        let what = if with_friends { format!("friends {state}") } else { format!("solo {state}") };
+        tt::sweep::sweep(ctx, &what, turn, scrolls, |input| {
+            let mut desk = Desk { igloo, settings, notes, moves: false, village: &mut Default::default() };
+            ctx.run_ui(input, |ui| {
+                page.show(ui, &mut desk, friends.others());
+            })
+        });
+    }
+}

@@ -190,8 +190,9 @@ impl Felt<'_> {
         }
         let (at, align, room, rows) = match (s.small, me) {
             (false, _) => (s.mid(125.0, 82.0), Align2::LEFT_TOP, s.len(s.span() / 2.0 - 140.0), 2),
-            (true, None) => (s.mid(0.0, 292.0), Align2::CENTER_TOP, s.len(440.0), 1),
-            (true, Some(_)) if !cards => (s.mid(0.0, 150.0), Align2::CENTER_TOP, s.len(132.0), 3),
+            (true, None) => (s.mid(0.0, 292.0), Align2::CENTER_TOP, s.len(440.0), 2),
+            // Left of the ring, over what you have left.
+            (true, Some(_)) if !cards => (s.at(16.0, 166.0), Align2::LEFT_TOP, s.len(214.0), 4),
             (true, Some(_)) => (s.at(16.0, 221.0), Align2::LEFT_TOP, s.len(264.0), 2),
         };
         let style = Type::body(s, s.pick(17.0, 12.5));
@@ -342,15 +343,18 @@ impl Felt<'_> {
             _ if chair.gone => None,
             _ if chair.away => Some(("Away", kit::pal::muted())),
             _ if dealt && chair.ready => Some(("Ready", kit::pal::mint())),
-            _ if dealt && lies && (chair.asks || answer.phase == Phase::Picking && chair.active().is_some()) => Some(("Picking...", kit::accent())),
+            _ if dealt && lies && (chair.asks || answer.phase == Phase::Picking && chair.active().is_some()) => Some((s.pick("Picking...", "Picking"), kit::accent())),
             _ => None,
         };
-        let owner = if chair.show { "plays for show".to_owned() } else { face.owner.clone() };
         let (tx, room, name_y, owner_y, tag_y) = if stacked {
             (middle, w - 8.0, s.pick(262.0, 150.0), s.pick(288.0, 166.0), s.pick(312.0, 182.0))
         } else {
             (x + s.pick(124.0, 55.0), w - s.pick(128.0, 57.0), s.pick(152.0, 62.0), s.pick(178.0, 80.0), s.pick(206.0, 102.0))
         };
+        // Shorter where the column is narrow.
+        let show = "plays for show";
+        let fits = painter.layout_no_wrap(show.to_owned(), Type::body(s, s.pick(15.0, 12.0)).font, kit::pal::muted()).size().x <= s.len(room);
+        let owner = if chair.show { if fits { show } else { "for show" }.to_owned() } else { face.owner.clone() };
         let align = if stacked { Align2::CENTER_TOP } else { Align2::LEFT_TOP };
 
         // The name, with today's rank before it where all of it still fits.

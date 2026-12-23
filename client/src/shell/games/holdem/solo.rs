@@ -304,29 +304,30 @@ impl SoloTable {
             self.table(ui, &stage, desk, time);
             return;
         }
-        below(ui, &stage, |ui| {
+        below(ui, &stage, |ui, page| {
             if !desk.igloo.get().poker.explained {
-                if guide::explain(ui, &desk.dressed(), &desk.name()) {
+                if guide::explain(ui, page, &desk.dressed(), &desk.name(), desk.moves) {
                     desk.igloo.update(|s| s.poker.explained = true);
                     ui.ctx().request_repaint();
                 }
                 return;
             }
-            kit::centred_row(ui, "holdem-hands", |ui| {
-                if kit::small_button(ui, if self.hands { "Back to the table" } else { "Hands, best to worst" }, true) {
+            tt::column(ui, page, 760.0, |ui| {
+                let label = if self.hands { "Back to the table" } else { "Hands, best to worst" };
+                if tt::button(ui, page, label, "", tt::Weight::Other, true, 250.0, desk.moves) {
                     self.hands = !self.hands;
                     ui.ctx().request_repaint();
                 }
+                tt::gap(ui, page, 8.0);
+                if self.hands {
+                    guide::hands(ui, page);
+                    return;
+                }
+                match &desk.igloo.get().poker.solo {
+                    Some(s) if s.over() && !self.choosing => self.result(ui, page, desk, time),
+                    _ => self.setup(ui, page, desk, friends, time),
+                }
             });
-            ui.add_space(space::S);
-            if self.hands {
-                guide::hands(ui);
-                return;
-            }
-            match &desk.igloo.get().poker.solo {
-                Some(s) if s.over() && !self.choosing => self.result(ui, desk, time),
-                _ => self.setup(ui, desk, friends, time),
-            }
         });
     }
 
@@ -338,88 +339,76 @@ impl SoloTable {
         self.since = time;
     }
 
-    fn setup(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], time: f64) {
+    fn setup(&mut self, ui: &mut egui::Ui, page: &tt::Stage, desk: &mut Desk, friends: &[Friend], time: f64) {
         let mut pals = pals_of(friends);
         if pals.is_empty() {
             pals = desk.igloo.get().poker.pals.clone();
         }
         let others = cast(&pals, &desk.name(), self.seed, self.opponents);
-        ui.vertical_centered(|ui| {
-            kit::mono_label(ui, "Who's playing?", 12.0, kit::accent(), 0.2);
-            ui.add_space(space::S);
-        });
-        kit::centred_row(ui, "holdem-count", |ui| {
-            if let Some(n) = kit::segmented(ui, ["3 buddies", "4 buddies", "5 buddies"], self.opponents - 3, [kit::accent(); 3], true) {
-                self.opponents = n + 3;
-                ui.ctx().request_repaint();
-            }
-        });
-        ui.add_space(space::M);
-        let width = ui.available_width().min(760.0);
-        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 118.0), Sense::hover());
-        let each = (width / others.len() as f32).min(140.0);
+        let k = page.u;
+        tt::heading(ui, page, "Who's playing?", kit::accent());
+        tt::gap(ui, page, 8.0);
+        if let Some(n) = tt::choice_row(ui, page, &["3 buddies", "4 buddies", "5 buddies"], self.opponents - 3) {
+            self.opponents = n + 3;
+            ui.ctx().request_repaint();
+        }
+        tt::gap(ui, page, 16.0);
+        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 130.0 * k), Sense::hover());
+        let each = (row.width() / others.len() as f32).min(140.0 * k);
         let from = row.center().x - each * others.len() as f32 / 2.0;
+        let style = tt::Type::strong(page, 16.0);
         for (i, pal) in others.iter().enumerate() {
             let middle = from + each * (i as f32 + 0.5);
             let d = pal.dressed();
-            let size = 74.0 * (0.65 + 0.35 * d.relative_size().min(1.0));
-            let foot = crate::shell::buddy::standing(&d, pos2(middle, row.top() + 84.0), size);
+            let size = 86.0 * k * (0.65 + 0.35 * d.relative_size().min(1.0));
+            let foot = crate::shell::buddy::standing(&d, pos2(middle, row.top() + 98.0 * k), size);
             art::paint_buddy(ui.painter(), &d, foot, size, Default::default());
-            kit::paint::text_elided(
-                ui.painter(),
-                pos2(middle - (ui.painter().layout_no_wrap(pal.name.clone(), text_strong(13.0), kit::pal::warm_white()).size().x / 2.0).min(each / 2.0 - 3.0), row.top() + 92.0),
-                &pal.name,
-                text_strong(13.0),
-                kit::pal::warm_white(),
-                each - 6.0,
-            );
+            let name = tt::words(ui.painter(), pos2(middle, row.top() + 106.0 * k), Align2::CENTER_TOP, each - 6.0, &pal.name, &style, kit::pal::warm_white());
+            tt::named(ui, name, &pal.name);
         }
-        ui.add_space(space::M);
-        ui.vertical_centered(|ui| {
-            if kit::primary_button(ui, "Deal", time - self.since >= REST) {
-                self.start(desk, others, time);
-                ui.ctx().request_repaint();
-            }
-            ui.add_space(space::S);
-            let prize = if desk.igloo.get().today.poker_solo {
-                "Today's prize has been played for. This one is just for fun.".to_owned()
-            } else {
-                let [first, second] = [1, 2].map(|place| economy::holdem::solo_worth(desk.igloo.get(), place).words());
-                format!("In today's first game the Walrus pays {first} shells for first place and {second} for second.")
-            };
-            ui.label(RichText::new(prize).font(text(14.0)).color(kit::pal::text()));
-            ui.label(RichText::new("Everyone starts with 1,000 chips. Chips are never shells.").font(text(14.0)).color(kit::pal::muted()));
-        });
+        tt::gap(ui, page, 16.0);
+        if tt::button(ui, page, "Deal", "", tt::Weight::Main, time - self.since >= REST, 260.0, desk.moves) {
+            self.start(desk, others, time);
+            ui.ctx().request_repaint();
+        }
+        tt::gap(ui, page, 8.0);
+        let prize = if desk.igloo.get().today.poker_solo {
+            "Today's prize has been played for. This one is just for fun.".to_owned()
+        } else {
+            let [first, second] = [1, 2].map(|place| economy::holdem::solo_worth(desk.igloo.get(), place).words());
+            format!("In today's first game the Walrus pays {first} shells for first place and {second} for second.")
+        };
+        tt::say(ui, page, &prize, 16.0, kit::pal::text());
+        tt::say(ui, page, "Everyone starts with 1,000 chips. Chips are never shells.", 16.0, kit::pal::muted());
     }
 
-    fn result(&mut self, ui: &mut egui::Ui, desk: &mut Desk, time: f64) {
+    fn result(&mut self, ui: &mut egui::Ui, page: &tt::Stage, desk: &mut Desk, time: f64) {
         let Some(solo) = desk.igloo.get().poker.solo.clone() else { return };
         let place = solo.place().unwrap_or(solo.places.len());
         let title = if place == 1 { "You win!".to_owned() } else { format!("You came {}", ordinal(place)) };
-        ui.vertical_centered(|ui| {
-            kit::script_title(ui, &title, 38.0);
-            let color = if solo.paid.is_some_and(|n| !n.is_zero()) { kit::pal::mint() } else { kit::pal::text() };
-            let prize = match solo.paid {
-                Some(n) if n.is_zero() => format!("The Walrus pays first and second. {} place gets a friendly nod.", ordinal(place)),
-                Some(n) => format!("The Walrus slides you {} shells.", n.words()),
-                None => "Today's prize was already played for. Good game all the same.".to_owned(),
-            };
-            ui.label(RichText::new(prize).font(text(15.0)).color(color));
-        });
-        ui.add_space(space::S);
-        let width = ui.available_width().min(380.0);
-        let each = 34.0;
-        let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), each * solo.places.len() as f32), Sense::hover());
+        let k = page.u;
+        tt::title(ui, page, &title);
+        let color = if solo.paid.is_some_and(|n| !n.is_zero()) { kit::pal::mint() } else { kit::pal::text() };
+        let prize = match solo.paid {
+            Some(n) if n.is_zero() => format!("The Walrus pays first and second. {} place gets a friendly nod.", ordinal(place)),
+            Some(n) => format!("The Walrus slides you {} shells.", n.words()),
+            None => "Today's prize was already played for. Good game all the same.".to_owned(),
+        };
+        tt::say(ui, page, &prize, 18.0, color);
+        tt::gap(ui, page, 8.0);
+        let width = ui.available_width().min(420.0 * k);
+        let each = 40.0 * k;
+        let (all, _) = ui.allocate_exact_size(vec2(width, each * solo.places.len() as f32), Sense::hover());
         for (i, &seat) in solo.places.iter().enumerate() {
-            let row = Rect::from_min_size(pos2(all.center().x - width / 2.0, all.top() + each * i as f32), vec2(width, each - 3.0));
+            let row = Rect::from_min_size(pos2(all.left(), all.top() + each * i as f32), vec2(width, each - 3.0 * k));
             let mine = seat == ME;
             let line = if mine { kit::accent() } else { kit::look().line };
             ui.painter().rect_stroke(row, kit::radius::BUTTON, Stroke::new(1.0, line), egui::StrokeKind::Inside);
-            ui.painter().text(pos2(row.left() + 14.0, row.center().y), Align2::LEFT_CENTER, ordinal(i + 1), mono(13.0), if i < 2 { kit::pal::amber() } else { kit::pal::muted() });
+            ui.painter().text(pos2(row.left() + 14.0 * k, row.center().y), Align2::LEFT_CENTER, ordinal(i + 1), mono(15.0 * k), if i < 2 { kit::pal::amber() } else { kit::pal::muted() });
             let look = if mine { Some(desk.dressed()) } else { solo.pal(seat).map(Pal::dressed) };
             if let Some(d) = look {
-                let size = 30.0;
-                let foot = crate::shell::buddy::standing(&d, pos2(row.left() + 76.0, row.bottom() - 2.0), size);
+                let size = 34.0 * k;
+                let foot = crate::shell::buddy::standing(&d, pos2(row.left() + 80.0 * k, row.bottom() - 2.0 * k), size);
                 art::paint_buddy(ui.painter(), &d, foot, size, Default::default());
             }
             let name = match solo.pal(seat) {
@@ -427,21 +416,23 @@ impl SoloTable {
                 Some(p) => p.name.clone(),
                 None => String::new(),
             };
-            ui.painter().text(pos2(row.left() + 104.0, row.center().y), Align2::LEFT_CENTER, name, text_strong(14.0), kit::pal::warm_white());
+            let style = tt::Type::strong(page, 16.0);
+            let at = tt::words(ui.painter(), pos2(row.left() + 108.0 * k, row.center().y), Align2::LEFT_CENTER, row.width() - 116.0 * k, &name, &style, kit::pal::warm_white());
+            tt::named(ui, at, &name);
         }
-        ui.add_space(space::M);
+        tt::gap(ui, page, 16.0);
         let rested = time - self.since >= REST;
         if !rested {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
         kit::centred_row(ui, "holdem-again", |ui| {
-            ui.spacing_mut().item_spacing.x = space::M;
-            if kit::primary_button(ui, "Play again", rested) {
+            ui.spacing_mut().item_spacing.x = 16.0 * k;
+            if tt::button(ui, page, "Play again", "", tt::Weight::Main, rested, 220.0, desk.moves) {
                 let others = cast(&desk.igloo.get().poker.pals, &desk.name(), self.seed, solo.opponents().clamp(3, 5));
                 self.start(desk, others, time);
                 ui.ctx().request_repaint();
             }
-            if kit::secondary_button(ui, "Choose the table", true) {
+            if tt::button(ui, page, "Choose the table", "", tt::Weight::Other, true, 220.0, desk.moves) {
                 (self.choosing, self.opponents) = (true, solo.opponents().clamp(3, 5));
                 ui.ctx().request_repaint();
             }

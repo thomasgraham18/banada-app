@@ -498,15 +498,19 @@ impl Felt {
             let rect = tt::words(painter, stage.mid(0.0, 374.0), Align2::CENTER_CENTER, stage.len(if scene.aside { 420.0 } else { 260.0 }), &said, &style, color);
             tt::named(ui, rect, &said);
         } else {
-            let said = match () {
-                _ if folded => "folded".to_owned(),
-                _ if shared => format!("{hand}, on the table, everyone has it"),
-                _ => hand,
-            };
-            let style = Type::strong(stage, 17.0);
-            let at = stage.at(x0 + 542.0, 810.0);
-            let rect = tt::paragraph(painter, at, Align2::LEFT_CENTER, stage.len(102.0), 6, &said, &style, color);
-            tt::named(ui, rect, &said);
+            // The hand's name, and under it that it is everyone's.
+            let name = if folded { "folded".to_owned() } else { hand };
+            let style = Type::strong(stage, 23.0);
+            let shared = (shared && !folded).then_some("everyone has it");
+            let at = stage.at(x0 + 540.0, 814.0);
+            let lift = if shared.is_some() { stage.len(11.0) } else { 0.0 };
+            let mut rect = tt::paragraph(painter, at - vec2(0.0, lift), Align2::LEFT_CENTER, stage.len(106.0), 3, &name, &style, color);
+            tt::named(ui, rect, &name);
+            if let Some(shared) = shared {
+                let small = Type::body(stage, 15.0);
+                rect = tt::paragraph(painter, pos2(rect.left(), rect.bottom() + stage.len(4.0)), Align2::LEFT_TOP, stage.len(106.0), 2, shared, &small, kit::pal::muted());
+                tt::named(ui, rect, shared);
+            }
         }
     }
 

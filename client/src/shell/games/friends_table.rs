@@ -42,8 +42,6 @@ const TRIES: usize = 3;
 const CHIPS: [u32; 3] = [5, 25, 100];
 /// What "Play for fun" bets if nothing was picked.
 const FUN_BET: u32 = 25;
-/// A card narrower than this shows only its rank and suit.
-const SMALL: f32 = 42.0;
 
 // ------------------------------------------------------- What lies there ---
 
@@ -275,10 +273,6 @@ fn listed(names: &[String]) -> String {
     }
 }
 
-fn words(ui: &mut egui::Ui, words: &str, color: Color32) {
-    ui.label(RichText::new(words).font(text(14.0)).color(color));
-}
-
 /// The promised round once it is behind us: its proof checked, or `Err` if it
 /// was played and there is nothing to check it with. The promise is used up.
 /// `held`: the bet this PC had down.
@@ -428,12 +422,13 @@ impl FriendsTable {
     /// The table takes all of `ui`: the page's top row is over it.
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], crown: bool, time: f64) -> Option<Nav> {
         let Some(answer) = self.service.answer().cloned() else {
-            return kit::page_scroll(ui, |ui| match self.service.problem() {
-                Some(problem) => self.trouble(ui, problem),
+            let rect = ui.available_rect_before_wrap();
+            return top::on_page(ui, rect, top::PAGE, "friends-away", |ui, page| match self.service.problem() {
+                Some(problem) => self.trouble(ui, page, problem),
                 None => {
-                    ui.horizontal(|ui| {
+                    ui.vertical_centered(|ui| {
                         ui.spinner();
-                        words(ui, "Looking for the table.", kit::pal::text_body());
+                        top::say(ui, page, "Looking for the table.", 18.0, kit::pal::text_body());
                     });
                     None
                 }
@@ -443,10 +438,12 @@ impl FriendsTable {
         ui.allocate_rect(rect, Sense::hover());
         let mut nav = None;
         if let Some(problem) = self.service.problem() {
-            let strip = Rect::from_min_size(rect.min, vec2(rect.width(), 64.0)).shrink2(vec2(kit::PAGE_MARGIN_X, 0.0));
+            let page = Stage::page(rect, top::PAGE);
+            let high = page.len(96.0);
+            let strip = Rect::from_min_size(rect.min, vec2(rect.width(), high)).shrink2(vec2(kit::PAGE_MARGIN_X, 0.0));
             let mut child = ui.new_child(egui::UiBuilder::new().id_salt("trouble").max_rect(strip));
-            nav = self.trouble(&mut child, problem);
-            rect.min.y += 68.0;
+            nav = self.trouble(&mut child, &page, problem);
+            rect.min.y += high + 4.0;
         }
         if self.left && !self.service.posting() {
             self.left = false;
@@ -499,7 +496,7 @@ impl FriendsTable {
         words
     }
 
-    fn trouble(&mut self, ui: &mut egui::Ui, problem: Problem) -> Option<Nav> {
+    fn trouble(&mut self, ui: &mut egui::Ui, page: &Stage, problem: Problem) -> Option<Nav> {
         let line = match problem {
             Problem::SignedOut => "Sign in with Discord to sit at the friends' table. You can do that in Settings.",
             Problem::NotLetIn => "You're signed in, but not let in yet. This opens once you are.",
@@ -509,20 +506,19 @@ impl FriendsTable {
             Problem::TooMany => "Too many tries just now. Give it a minute.",
             Problem::Trouble => "Something went wrong at the server.",
         };
-        ui.horizontal_wrapped(|ui| {
-            words(ui, line, kit::pal::text());
-            words(ui, "Solo works as always.", kit::pal::muted());
-        });
-        ui.add_space(space::XS);
         let mut nav = None;
-        ui.horizontal(|ui| {
-            if matches!(problem, Problem::SignedOut | Problem::NoCard) && kit::small_button(ui, "Open Settings", true) {
-                nav = Some(Nav::Go(Page::Settings));
-            }
-            if problem != Problem::SignedOut && kit::small_button(ui, "Try again", true) {
-                self.service.retry();
-                ui.ctx().request_repaint();
-            }
+        top::column(ui, page, 720.0, |ui| {
+            top::say(ui, page, line, 17.0, kit::pal::text());
+            top::say(ui, page, "Solo works as always.", 15.0, kit::pal::muted());
+            kit::centred_row(ui, "friends-trouble", |ui| {
+                if matches!(problem, Problem::SignedOut | Problem::NoCard) && top::button(ui, page, "Open Settings", "", top::Weight::Other, true, 190.0, false) {
+                    nav = Some(Nav::Go(Page::Settings));
+                }
+                if problem != Problem::SignedOut && top::button(ui, page, "Try again", "", top::Weight::Other, true, 190.0, false) {
+                    self.service.retry();
+                    ui.ctx().request_repaint();
+                }
+            });
         });
         nav
     }
@@ -1022,22 +1018,30 @@ fn side_bet(ui: &egui::Ui, felt: &Felt, label: &str, bet: u32, unit: Shells, fun
     let worth = rules::in_shells(bet.into(), unit);
     let show = |chips: u32| if fun { chips.to_string() } else { rules::in_shells(chips.into(), unit).short() };
     let amount = show(bet);
-    let top_y = s.pick(490.0, 308.0);
+    // In a small table each thing goes under the one before, to stay clear of
+    // the line across the table.
+    let top_y = s.pick(490.0, 294.0);
     let number = Number { label, amount: &amount, label_color: kit::pal::amber(), color: kit::pal::warm_white(), size: s.pick(56.0, 30.0), glow: true };
-    top::number(ui, s, s.at(x, top_y), egui::Align::Center, s.len(room), &number);
+    let shown_at = top::number(ui, s, s.at(x, top_y), egui::Align::Center, s.len(room), &number);
+    let under_of = |r: Rect, gap: f32| (r.bottom() - s.at(0.0, 0.0).y) / s.u + gap;
+    // Under it, however large the number came out.
+    let whole_y = under_of(shown_at, s.pick(3.0, 0.0)).max(s.pick(576.0, 0.0));
+    let drop = whole_y - s.pick(576.0, 0.0);
     let whole = if fun { "for fun".to_owned() } else { format!("{} shell{}", digits(worth), if worth == 1 { "" } else { "s" }) };
     let style = Type::body(s, s.pick(18.0, 11.5));
     let fits = ui.painter().layout_no_wrap(whole.clone(), style.font.clone(), kit::pal::muted()).size().x <= s.len(room);
     let whole = if fits { whole } else { worth.count() };
-    let r = felt.write(ui, x, s.pick(576.0, 358.0), room, &whole, &style, kit::pal::muted());
+    let whole = top::more_than(&whole, &amount).to_owned();
+    let r = felt.write(ui, x, whole_y, room, &whole, &style, kit::pal::muted());
     top::named(ui, r, &whole);
-    let d = s.pick(64.0, 32.0f32);
+    let d = s.pick(64.0, 28.0f32);
+    let chips_y = if s.small { under_of(r, 1.0) + d / 2.0 } else { 636.0 + drop };
     let shown = &chips[..chips.len().min(5)];
     for (i, &chip) in shown.iter().enumerate() {
-        let at = s.at(x + (i as f32 - (shown.len() - 1) as f32 / 2.0) * d * 0.9, s.pick(636.0, 388.0));
+        let at = s.at(x + (i as f32 - (shown.len() - 1) as f32 / 2.0) * d * 0.9, chips_y);
         top::chip(ui.painter(), at, s.len(d), chip_tint(chip), &show(chip), false);
     }
-    let mut y = s.pick(674.0, 405.0);
+    let mut y = if s.small { chips_y + d / 2.0 } else { 674.0 + drop };
     for (words, color) in under {
         let r = felt.write(ui, x, y, room, words, &Type::body(s, s.pick(17.0, 11.0)), *color);
         top::named(ui, r, words);
@@ -1135,24 +1139,6 @@ fn round_unit(answer: &Answer, chair: &Chair) -> Shells {
     if answer.phase == Phase::Betting { chair.past_unit } else { chair.unit }
 }
 
-/// A card, or its back. Small ones show only rank and suit, so both are read.
-pub(super) fn paint_card(painter: &Painter, rect: Rect, card: Option<Card>, aurora: bool, dim: bool) {
-    let Some(card) = card else {
-        return igloo_art::paint_card_back(painter, rect, aurora, Default::default());
-    };
-    if rect.width() >= SMALL {
-        return cards::face_up(painter, rect, card, dim);
-    }
-    let color = igloo_art::suit_color(card.suit());
-    let line = if dim { color.gamma_multiply(0.45) } else { color };
-    painter.rect_filled(rect, 0, kit::look().ground);
-    painter.rect_stroke(rect, 0, Stroke::new(1.2, line), egui::StrokeKind::Inside);
-    let size = (rect.width() * 0.45).clamp(11.0, 13.0);
-    painter.text(rect.min + vec2(2.0, 1.0), Align2::LEFT_TOP, card.face(), text_strong(size), if dim { kit::pal::muted() } else { kit::pal::warm_white() });
-    let side = (rect.width() * 0.45).min(14.0);
-    igloo_art::paint_suit(painter, Rect::from_min_size(rect.min + vec2(2.0, size + 6.0), Vec2::splat(side)), card.suit());
-}
-
 impl FriendsTable {
     /// UI testing and debug pictures (`Cards::show_table`).
     #[cfg(any(debug_assertions, feature = "ui-testing"))]
@@ -1231,8 +1217,12 @@ mod tests {
         /// Frames until the site has answered and the cards lie there; what
         /// the last one says.
         fn settle(&mut self) -> String {
+            self.frames(200)
+        }
+
+        fn frames(&mut self, n: usize) -> String {
             let mut said = String::new();
-            for _ in 0..200 {
+            for _ in 0..n {
                 self.time += 0.1;
                 let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 900.0))), time: Some(self.time), ..Default::default() };
                 let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true, village: &mut Default::default() };
@@ -1604,5 +1594,28 @@ mod tests {
         (answer.phase, answer.over) = (Phase::Picking, false);
         answer.walrus.truncate(1);
         assert_eq!(order(&mut cloth, &answer).len(), 3 + 4 + 2 + 2);
+    }
+
+    #[test]
+    fn the_friends_table_fits_every_window() {
+        for (turn, state) in ["empty", "betting", "picking", "split", "over", "full", "off"].into_iter().enumerate() {
+            let mut rig = Rig::new(state);
+            rig.igloo.update(|s| s.shells = banada_core::shells::Shells::pow10(10));
+            rig.frames(40);
+            let Rig { ctx, table, igloo, settings, notes, friends, .. } = &mut rig;
+            top::sweep::sweep(ctx, state, turn, state == "off", |input| {
+                let time = input.time.unwrap_or_default();
+                let mut desk = Desk { igloo, settings, notes, moves: false, village: &mut Default::default() };
+                ctx.run_ui(input, |ui| {
+                    table.lay(ui, &desk, time);
+                    // As under the page's top row.
+                    let page = ui.max_rect();
+                    let stage = top::Stage::new(page);
+                    let under = cards::under_row(page, &stage);
+                    let mut child = ui.new_child(egui::UiBuilder::new().id_salt("friends").max_rect(under));
+                    table.show(&mut child, &mut desk, friends.others(), false, time);
+                })
+            });
+        }
     }
 }

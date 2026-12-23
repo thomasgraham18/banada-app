@@ -31,15 +31,6 @@ pub(super) const SLIDE: f32 = 0.22;
 const RESULT: f32 = 0.25;
 /// "Deal again" comes up where STAND was: a click too many must not bet.
 pub(super) const REST: f64 = 0.7;
-/// A card's width for its height.
-pub(super) const CARD_SHAPE: f32 = igloo_art::CARD.x / igloo_art::CARD.y;
-/// The friends' tables are drawn on this grid (`table_place`).
-#[allow(dead_code)]
-const TABLE: Vec2 = Vec2::new(900.0, 440.0);
-/// The page's top margin, and the gap and the row of buttons under the table.
-#[allow(dead_code)]
-const UNDER: f32 = kit::PAGE_MARGIN_TOP + 132.0;
-
 /// How many cards lie on the table so far.
 #[derive(Clone, PartialEq, Debug, Default)]
 struct Laid {
@@ -158,25 +149,6 @@ impl Default for Cards {
     fn default() -> Self {
         Cards { bet: Bet::of(25), treat: None, felt: Felt::default(), daily: Default::default(), table: Default::default(), mode: Mode::Solo, answered: -REST, purse: None, helped: false, problem: None, played: false, story: None, rules: false }
     }
-}
-
-/// How far a table grows over the size it was drawn at.
-#[allow(dead_code)]
-pub(super) const GROWS: f32 = 2.6;
-
-/// A place for the table, in the middle: as wide as the page, but no taller
-/// than leaves the buttons under it in sight. `more`: what they need beyond
-/// one row.
-#[allow(dead_code)]
-pub(super) fn table_place(ui: &mut egui::Ui, more: f32) -> Rect {
-    let used = ui.next_widget_position().y - ui.min_rect().top();
-    let room = ui.clip_rect().height() - used - UNDER - more;
-    let width = ui.available_width().min(room.max(200.0) * TABLE.x / TABLE.y).min(TABLE.x * GROWS);
-    let size = vec2(width, width * TABLE.y / TABLE.x);
-    // The whole row is taken, so the table stands in the middle of the page,
-    // over its buttons.
-    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), size.y), Sense::hover());
-    Rect::from_min_size(pos2(row.center().x - size.x / 2.0, row.top()), size)
 }
 
 impl Felt {
@@ -1770,12 +1742,14 @@ impl Cards {
         // Nothing under it takes a press.
         ui.interact(under, ui.scope_id().with("rules-behind"), Sense::click_and_drag());
         ui.painter().rect_filled(under, 0, kit::look().ground.gamma_multiply(0.85));
-        let wide = under.width().min(680.0) - 24.0;
+        let page = Stage::page(under, tabletop::PAGE);
+        let wide = under.width().min(page.len(680.0)) - 24.0;
         let place = Rect::from_min_size(pos2(under.center().x - wide / 2.0, under.top() + 8.0), vec2(wide, under.height() - 16.0));
         let mut over = ui.new_child(egui::UiBuilder::new().id_salt("rules").max_rect(place));
         egui::Frame::new().fill(kit::look().ground).stroke(Stroke::new(1.5, kit::pal::cyan())).corner_radius(kit::radius::CARD).inner_margin(18).show(&mut over, |ui| {
             ui.set_width(ui.available_width());
-            egui::ScrollArea::vertical().max_height(place.height() - 40.0).show(ui, |ui| house_rules(ui, mode));
+            let friends = if mode == Mode::Friends { self.table.rules_words() } else { Vec::new() };
+            egui::ScrollArea::vertical().max_height(place.height() - 40.0).show(ui, |ui| house_rules(ui, &page, mode, &friends));
         });
     }
 }
@@ -1889,11 +1863,12 @@ fn result_lines(round: &Round, money: Money) -> Vec<String> {
             out.push(match hand.outcome {
                 Some(Outcome::Win) if dealer > 21 => format!("He went over with {dealer}."),
                 Some(Outcome::Win) => format!("Your {mine} beats his {dealer}."),
-                Some(Outcome::Lose) if rules::natural(&round.dealer) => "An ace and a ten: blackjack.".to_owned(),
+                Some(Outcome::Lose) if rules::natural(&round.dealer) => "His ace and ten: blackjack.".to_owned(),
                 Some(Outcome::Lose) => format!("His {dealer} beats your {mine}."),
                 Some(Outcome::Push) => format!("{mine} each."),
                 Some(Outcome::Bust) => format!("Your {mine} went over 21."),
-                Some(Outcome::Blackjack) => "An ace and a ten.".to_owned(),
+                Some(Outcome::Blackjack) if dealer > 21 => format!("Your ace and ten: blackjack. He went over with {dealer}."),
+                Some(Outcome::Blackjack) => format!("Your ace and ten beat his {dealer}."),
                 Some(Outcome::EvenMoney) => "Paid before he looked.".to_owned(),
                 Some(Outcome::Surrender) => "Half of your bet comes back.".to_owned(),
                 None => return out,
@@ -1983,39 +1958,19 @@ fn chip_color(chip: u32) -> Color32 {
     }
 }
 
-/// `worth`: what the chip says. `unit`: "shells" or "chips".
-pub(super) fn chip_button(ui: &mut egui::Ui, chip: u32, worth: Shells, unit: &str, enabled: bool) -> bool {
-    let label = worth.short();
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(48.0), if enabled { Sense::click() } else { Sense::hover() });
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, format!("Add {label} {unit} to the bet")));
-    let color = if enabled { chip_color(chip) } else { kit::pal::muted().gamma_multiply(0.5) };
-    let painter = ui.painter();
-    let c = rect.center();
-    if enabled && response.hovered() {
-        painter.circle_filled(c, 21.0, color.gamma_multiply(0.12));
-    }
-    kit::paint::neon_circle(painter, c, 21.0, 1.6, color);
-    // A long amount takes the place of the two marks beside it.
-    let long = label.len() > 4;
-    for i in (0..8).filter(|i| !long || i % 4 != 0) {
-        let dir = Vec2::angled(i as f32 * std::f32::consts::TAU / 8.0);
-        painter.line_segment([c + dir * 16.5, c + dir * 20.0], Stroke::new(1.6, color));
-    }
-    painter.text(c, Align2::CENTER_CENTER, &label, mono(if label.len() > 4 { 10.0 } else { 13.0 }), if enabled { kit::pal::warm_white() } else { kit::pal::muted() });
-    response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(format!("Add {label} {unit} to the bet")).clicked() && enabled
-}
-
 /// Igloo 21's rules, one short line each, and how this way to play goes.
-fn house_rules(ui: &mut egui::Ui, mode: Mode) {
+/// `friends`: what the friends' table says about its deal.
+fn house_rules(ui: &mut egui::Ui, page: &Stage, mode: Mode, friends: &[String]) {
+    let k = page.u;
     let words = |ui: &mut egui::Ui, words: &str, color: Color32| {
-        ui.add(egui::Label::new(RichText::new(words).font(text(14.0)).color(color)).wrap());
+        ui.add(egui::Label::new(RichText::new(words).font(text(14.0 * k)).color(color)).wrap());
     };
-    kit::mono_label(ui, "House rules", 12.0, kit::pal::coral(), 0.15);
+    tabletop::heading(ui, page, "House rules", kit::pal::coral());
     words(ui, "Get closer to 21 than the Walrus without going over.", kit::pal::warm_white());
     for line in TABLE_RULES {
         words(ui, line, kit::pal::mint());
     }
-    ui.add_space(space::XS);
+    ui.add_space(space::XS * k);
     for (name, what) in [
         ("Blackjack", "An ace and a ten as your first two cards. Paid in whole shells."),
         ("Double", "On your first two cards: double your bet and get one more card."),
@@ -2025,23 +1980,20 @@ fn house_rules(ui: &mut egui::Ui, mode: Mode) {
         ("Treats", "Win a treat bet and you get another. A blackjack turns a sardine into a salmon."),
     ] {
         ui.horizontal_top(|ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(86.0, 18.0), Sense::hover());
-            ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, name, text_strong(14.0), kit::pal::warm_white());
+            let (rect, _) = ui.allocate_exact_size(vec2(86.0, 18.0) * k, Sense::hover());
+            ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, name, text_strong(14.0 * k), kit::pal::warm_white());
             words(ui, what, kit::pal::text());
         });
     }
     words(ui, "Shells here are play money: they can't be bought or cashed in.", kit::pal::muted());
-    let table: &[&str] = match mode {
-        Mode::Solo => &[],
-        Mode::Friends => &[
-            "The cards go round right to left, then the Walrus.",
-            "His part of the shuffle is locked in before anyone bets, and every player's PC adds its own. Afterwards your PC checks the cards.",
-        ],
-        Mode::Today => &["Hands of the day: the same ten hands for every friend, with play chips. One try a day; most chips wins. No treats."],
+    let table: Vec<&str> = match mode {
+        Mode::Solo => Vec::new(),
+        Mode::Friends => friends.iter().map(String::as_str).collect(),
+        Mode::Today => vec!["Hands of the day: the same ten hands for every friend, with play chips. One try a day; most chips wins. No treats."],
     };
     if !table.is_empty() {
-        ui.add_space(space::S);
-        kit::mono_label(ui, "At this table", 12.0, kit::pal::coral(), 0.15);
+        ui.add_space(space::S * k);
+        tabletop::heading(ui, page, "At this table", kit::pal::coral());
         for line in table {
             words(ui, line, kit::pal::text());
         }
@@ -2425,6 +2377,26 @@ mod tests {
                 assert!(frames < 200);
             }
             assert!(rig.frames(2.0, true).contains(plate));
+        }
+    }
+
+    #[test]
+    fn solo_fits_every_window() {
+        for (turn, state) in ["new", "hand", "lost", "blackjack", "four", "split", "insurance", "surrendered"].into_iter().enumerate() {
+            let ctx = egui::Context::default();
+            kit::setup(&ctx);
+            let (mut cards, mut igloo) = (Cards::default(), Igloo::open(None, "x"));
+            let (mut settings, mut friends, mut notes) = (super::super::tests::settings(), crate::services::friends::Friends::default(), Notifications::default());
+            igloo.update(|s| {
+                (s.shells, s.table_unit) = (banada_core::shells::Shells::pow10(10), 12_000_000u32.into());
+            });
+            cards.preview(&[state], &mut igloo, &mut settings, &mut friends);
+            tabletop::sweep::sweep(&ctx, state, turn, false, |input| {
+                let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: false, village: &mut Default::default() };
+                ctx.run_ui(input, |ui| {
+                    cards.show(ui, &mut desk, &[], false);
+                })
+            });
         }
     }
 }

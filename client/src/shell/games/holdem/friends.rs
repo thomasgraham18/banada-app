@@ -202,10 +202,6 @@ pub(super) fn name_of(key: &str, desk: &Desk, friends: &[Friend]) -> Face {
     face
 }
 
-pub(super) fn words(ui: &mut egui::Ui, words: &str, color: Color32) {
-    ui.label(RichText::new(words).font(text(14.0)).color(color));
-}
-
 impl FriendsSide {
     /// Is the table on screen?
     pub fn on_screen(&self) -> bool {
@@ -373,19 +369,19 @@ impl FriendsSide {
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], time: f64) -> Option<Nav> {
         let stage = tt::Stage::new(ui.max_rect());
         if desk.settings.get().account.is_none() && sign_in::offered(desk.settings.get()) {
-            return below(ui, &stage, |ui| trouble(ui, &mut self.service, Problem::SignedOut));
+            return below(ui, &stage, |ui, page| trouble(ui, page, &mut self.service, Problem::SignedOut, desk.moves));
         }
         if !std::mem::replace(&mut self.open, true) {
             self.service.retry();
             ui.ctx().request_repaint();
         }
         let Some(answer) = self.service.answer().cloned() else {
-            return below(ui, &stage, |ui| match self.service.problem() {
-                Some(problem) => trouble(ui, &mut self.service, problem),
+            return below(ui, &stage, |ui, page| match self.service.problem() {
+                Some(problem) => trouble(ui, page, &mut self.service, problem, desk.moves),
                 None => {
-                    ui.horizontal(|ui| {
+                    ui.vertical_centered(|ui| {
                         ui.spinner();
-                        words(ui, "Looking for the table.", kit::pal::text_body());
+                        tt::say(ui, page, "Looking for the table.", 18.0, kit::pal::text_body());
                     });
                     None
                 }
@@ -408,11 +404,11 @@ impl FriendsSide {
             self.ending = None;
             return self.table(ui, &stage, desk, friends, &answer, problem, time);
         }
-        below(ui, &stage, |ui| {
+        below(ui, &stage, |ui, page| {
             let mut nav = None;
             if let Some(problem) = problem {
-                nav = trouble(ui, &mut self.service, problem);
-                ui.add_space(space::S);
+                nav = trouble(ui, page, &mut self.service, problem, desk.moves);
+                tt::gap(ui, page, 8.0);
             }
             let ended = answer.last.as_ref().filter(|l| Some(l.game) == self.watched && l.game != self.seen);
             match ended {
@@ -422,9 +418,9 @@ impl FriendsSide {
                         _ => time,
                     };
                     self.ending = Some((end.game, since));
-                    lobby::result(self, ui, desk, friends, &answer, end, since, time);
+                    tt::column(ui, page, 760.0, |ui| lobby::result(self, ui, page, desk, friends, &answer, end, since, time));
                 }
-                None => lobby::show(self, ui, desk, friends, &answer),
+                None => tt::column(ui, page, 800.0, |ui| lobby::show(self, ui, page, desk, friends, &answer)),
             }
             nav
         })
@@ -686,22 +682,21 @@ fn trouble_words(problem: Problem) -> &'static str {
     }
 }
 
-fn trouble(ui: &mut egui::Ui, service: &mut Service, problem: Problem) -> Option<Nav> {
-    let line = trouble_words(problem);
-    ui.vertical_centered(|ui| {
-        words(ui, line, kit::pal::text());
-        words(ui, "Solo works as always.", kit::pal::muted());
-    });
-    ui.add_space(space::XS);
+fn trouble(ui: &mut egui::Ui, page: &tt::Stage, service: &mut Service, problem: Problem, moves: bool) -> Option<Nav> {
     let mut nav = None;
-    kit::centred_row(ui, "holdem-trouble", |ui| {
-        if matches!(problem, Problem::SignedOut | Problem::NoCard) && kit::small_button(ui, "Open Settings", true) {
-            nav = Some(Nav::Go(Page::Settings));
-        }
-        if problem != Problem::SignedOut && kit::small_button(ui, "Try again", true) {
-            service.retry();
-            ui.ctx().request_repaint();
-        }
+    tt::column(ui, page, 640.0, |ui| {
+        tt::say(ui, page, trouble_words(problem), 19.0, kit::pal::text());
+        tt::say(ui, page, "Solo works as always.", 17.0, kit::pal::muted());
+        tt::gap(ui, page, 8.0);
+        kit::centred_row(ui, "holdem-trouble", |ui| {
+            if matches!(problem, Problem::SignedOut | Problem::NoCard) && tt::button(ui, page, "Open Settings", "", tt::Weight::Other, true, 200.0, moves) {
+                nav = Some(Nav::Go(Page::Settings));
+            }
+            if problem != Problem::SignedOut && tt::button(ui, page, "Try again", "", tt::Weight::Other, true, 200.0, moves) {
+                service.retry();
+                ui.ctx().request_repaint();
+            }
+        });
     });
     nav
 }

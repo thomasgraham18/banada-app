@@ -14,6 +14,11 @@ use igloo_art::Walrus;
 
 use super::*;
 
+mod page;
+pub(in crate::shell) use page::*;
+#[cfg(test)]
+pub(in crate::shell) mod sweep;
+
 /// A big stage scaled under this has hard to read words: the small
 /// arrangement is drawn instead, larger.
 const BIG_LEAST: f32 = 0.8;
@@ -440,7 +445,12 @@ pub(in crate::shell) fn action_button(ui: &mut egui::Ui, stage: &Stage, rect: Re
     let squeeze = ((rect.height() - 6.0) / tall).min(1.0);
     name.font.size = (name.font.size * squeeze).max(name.floor);
     line.font.size = (line.font.size * squeeze).max(line.floor);
-    let name_galley = line_galley(painter, room, face, &name, name_color);
+    let mut name_galley = line_galley(painter, room, face, &name, name_color);
+    if name_galley.elided {
+        // Closed up before it is cut.
+        name.spacing = 0.0;
+        name_galley = line_galley(painter, room, face, &name, name_color);
+    }
     let line_galley = (!action.line.is_empty()).then(|| line_galley(painter, room, action.line, &line, line_color));
     let under = line_galley.as_ref().map_or(0.0, |g| g.size().y + gap * squeeze);
     let top = rect.center().y - (name_galley.size().y + under) / 2.0;
@@ -498,7 +508,7 @@ fn right_side(end: f32, drawn: f32, least: f32, button: f32, gap: f32, wants: f3
 
 /// Every digit of the purse, against `right`, in `room` points: the number's
 /// name under it, then `note` and the treats.
-fn purse_at(ui: &mut egui::Ui, stage: &Stage, shells: &kit::roll::Rolled, right: f32, top: f32, room: f32, row: &TopRow) {
+fn purse_at(ui: &mut egui::Ui, stage: &Stage, shells: &kit::roll::Rolled, right: f32, top: f32, room: f32, row: &TopRow) -> Rect {
     let size = stage.pick(stage.label(38.0).clamp(18.0, 40.0), stage.label(20.0).clamp(16.0, 24.0));
     let painter = ui.painter().clone();
     let icon = size * 0.95;
@@ -519,6 +529,7 @@ fn purse_at(ui: &mut egui::Ui, stage: &Stage, shells: &kit::roll::Rolled, right:
     igloo_art::paint_shell(&painter, Rect::from_center_size(pos2(rect.left() - gap - icon / 2.0, rect.center().y), Vec2::splat(icon)));
     shells.paint(&painter, &laid, rect, true, kit::pal::warm_white());
     named(ui, rect, &format!("{} shells", shells.text));
+    let mut left = rect.left() - gap - icon;
     y = rect.bottom();
 
     let under = name_style(stage);
@@ -540,9 +551,10 @@ fn purse_at(ui: &mut egui::Ui, stage: &Stage, shells: &kit::roll::Rolled, right:
     // over the table; under them where there is no room for every word of it.
     let beside = (room - wide - 12.0).max(0.0);
     let mut bottom = line.bottom();
+    left = left.min(line.left());
     if let Some(name) = name {
         if name_width(&painter, stage, name) <= beside {
-            words(&painter, pos2(line.left() - 10.0, line.center().y), Align2::RIGHT_CENTER, beside, name, &under, kit::pal::muted());
+            left = left.min(words(&painter, pos2(line.left() - 10.0, line.center().y), Align2::RIGHT_CENTER, beside, name, &under, kit::pal::muted()).left());
         } else {
             bottom = words(&painter, pos2(right, bottom), Align2::RIGHT_TOP, room, name, &under, kit::pal::muted()).bottom();
         }
@@ -551,7 +563,9 @@ fn purse_at(ui: &mut egui::Ui, stage: &Stage, shells: &kit::roll::Rolled, right:
         let style = Type::body(stage, 14.0);
         let put_at = words(&painter, pos2(right, bottom), Align2::RIGHT_TOP, room, note, &style, color);
         named(ui, put_at, note);
+        (left, bottom) = (left.min(put_at.left()), put_at.bottom());
     }
+    Rect::from_min_max(pos2(left, top), pos2(right, bottom))
 }
 
 fn treats_tall(stage: &Stage) -> f32 {
@@ -624,6 +638,9 @@ fn switch(ui: &mut egui::Ui, stage: &Stage, at: Pos2, faces: &[&str], names: &[&
     picked
 }
 
+/// Where the purse lay in the last top row drawn.
+const PURSE: &str = "tabletop purse";
+
 /// "All games", the title, the switch, the right-hand button and the purse.
 /// Returns what was pressed.
 pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool) -> Option<Top> {
@@ -687,7 +704,8 @@ pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, 
             pressed = Some(Top::Right);
         }
     }
-    purse_at(ui, stage, &shells, end, stage.at(0.0, stage.pick(4.0, 2.0)).y, room, row);
+    let purse = purse_at(ui, stage, &shells, end, stage.at(0.0, stage.pick(4.0, 2.0)).y, room, row);
+    ui.data_mut(|d| d.insert_temp(egui::Id::unique(PURSE), purse));
     pressed
 }
 
@@ -740,7 +758,13 @@ pub(in crate::shell) fn ledge(ui: &egui::Ui, stage: &Stage, ledge: &Ledge, face:
     let style = Type::body(stage, stage.pick(18.0, 14.0));
     let pad = vec2(0.8, 0.5) * style.font.size;
     let galley = lines_galley(painter, stage.len(most) - 2.0 * pad.x, 4, says, &style, kit::pal::text(), Align::Min);
-    let bubble = Rect::from_min_size(stage.at(corner.x, corner.y), galley.size() + 2.0 * pad);
+    let mut bubble = Rect::from_min_size(stage.at(corner.x, corner.y), galley.size() + 2.0 * pad);
+    // Under the purse, however far down that reaches.
+    if let Some(purse) = ui.data(|d| d.get_temp::<Rect>(egui::Id::unique(PURSE))) {
+        if bubble.intersects(purse) {
+            bubble = bubble.translate(vec2(0.0, purse.bottom() + 3.0 - bubble.top()));
+        }
+    }
     painter.rect_filled(bubble, kit::radius::BUTTON, kit::look().ground);
     painter.rect_stroke(bubble, kit::radius::BUTTON, Stroke::new(1.5, violet), StrokeKind::Inside);
     painter.galley(bubble.min + pad, galley, kit::pal::text());
@@ -812,6 +836,12 @@ pub(in crate::shell) struct Ring<'a> {
     pub color: Color32,
 }
 
+/// What `digits` says beyond the short `amount` over it: "50 shells" under
+/// "50" is only "shells".
+pub(in crate::shell) fn more_than<'a>(digits: &'a str, amount: &str) -> &'a str {
+    digits.strip_prefix(amount).and_then(|rest| rest.strip_prefix(", ").or_else(|| rest.strip_prefix(' '))).unwrap_or(digits)
+}
+
 pub(in crate::shell) fn bet_ring(ui: &egui::Ui, stage: &Stage, rect: Rect, ring: &Ring) {
     let painter = ui.painter();
     let d = rect.width().min(rect.height());
@@ -828,7 +858,7 @@ pub(in crate::shell) fn bet_ring(ui: &egui::Ui, stage: &Stage, rect: Rect, ring:
     under.font.size = (d * 0.051).max(LEAST_WORDS);
     let room = d * 0.86;
     let whole = fit(under.font.size, under.floor, room, |size| painter.layout_no_wrap(ring.digits.to_owned(), FontId::new(size, under.font.family.clone()), kit::pal::muted()).size().x).1;
-    let line = if whole { ring.digits } else { ring.name };
+    let line = if whole { more_than(ring.digits, ring.amount) } else { ring.name };
     words(painter, pos2(c.x, top + d * 0.44), Align2::CENTER_TOP, room, line, &under, kit::pal::muted());
     let n = ring.chips.len();
     if n > 0 {

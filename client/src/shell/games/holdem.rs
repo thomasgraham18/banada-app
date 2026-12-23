@@ -78,7 +78,7 @@ impl Holdem {
                 Side::Solo => None,
                 Side::Friends => self.friends.purse_note(desk.igloo.get(), stage.small),
             };
-            let note = note.as_deref().map(|n| if stage.small && n.starts_with("not used") { "not used here" } else { n });
+            let note = note.as_deref().map(|n| if (stage.small || stage.u < 1.0) && n.starts_with("not used") { "not used here" } else { n });
             let row = TopRow {
                 title: "Igloo Hold'em",
                 modes: if offered { &[("Solo", "Solo"), ("Friends' table", "Friends")] } else { &[] },
@@ -108,7 +108,7 @@ impl Holdem {
                         nav = Some(go);
                     }
                 }
-                Side::Solo if !opened.solo_holdem() => below(ui, &stage, |ui| locked(ui, &desk.name())),
+                Side::Solo if !opened.solo_holdem() => below(ui, &stage, |ui, page| locked(ui, page, &desk.name())),
                 Side::Solo => self.solo.show(ui, desk, friends, time),
             }
         });
@@ -138,44 +138,45 @@ impl Holdem {
 #[cfg(feature = "ui-testing")]
 pub const STATES: [&str; 6] = ["new", "turn", "showdown", "won", "lost", "locked"];
 
-/// The page under the top row, where no table is being played on: it scrolls.
-fn below<R>(ui: &mut egui::Ui, stage: &tt::Stage, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+/// The page under the top row, where no table is being played on: it grows
+/// with the window, and scrolls.
+fn below<R>(ui: &mut egui::Ui, stage: &tt::Stage, add: impl FnOnce(&mut egui::Ui, &tt::Stage) -> R) -> R {
     let all = ui.max_rect();
-    let top = stage.at(0.0, stage.pick(138.0, 56.0)).y.max(all.top());
+    let top = stage.raised(all.top()).at(0.0, stage.pick(130.0, 56.0)).y.max(all.top());
     let rect = Rect::from_min_max(pos2(all.left(), top), all.max);
-    let mut child = ui.new_child(UiBuilder::new().id_salt("holdem-below").max_rect(rect));
-    child.set_clip_rect(rect.intersect(ui.clip_rect()));
-    kit::page_scroll(&mut child, add)
+    tt::on_page(ui, rect, vec2(760.0, 660.0), "holdem-below", add)
 }
 
 /// The list of hands, over the table. True: it was put away.
 fn guide_over(ui: &mut egui::Ui, stage: &tt::Stage) -> bool {
     let all = ui.max_rect();
-    let top = stage.at(0.0, stage.pick(100.0, 48.0)).y;
+    let top = stage.raised(all.top()).at(0.0, stage.pick(100.0, 48.0)).y;
     let rect = Rect::from_min_max(pos2(all.left(), top), all.max);
     // Nothing under it can be pressed.
     ui.interact(rect, ui.scope_id().with("guide-shade"), Sense::click_and_drag());
     ui.painter().rect_filled(rect, 0, kit::look().ground);
-    let room = Rect::from_center_size(rect.center(), vec2(rect.width(), 320.0_f32.min(rect.height())));
+    let page = tt::Stage::page(rect, vec2(520.0, 360.0));
+    let room = Rect::from_center_size(rect.center(), vec2(rect.width(), page.len(340.0).min(rect.height())));
     let mut child = ui.new_child(UiBuilder::new().id_salt("guide").max_rect(room));
-    guide::hands(&mut child);
-    child.add_space(space::S);
     let mut back = false;
-    child.vertical_centered(|ui| back = kit::secondary_button(ui, "Back to the table", true));
+    child.vertical_centered(|ui| {
+        guide::hands(ui, &page);
+        tt::gap(ui, &page, 8.0);
+        back = tt::button(ui, &page, "Back to the table", "", tt::Weight::Main, true, 240.0, false);
+    });
     back
 }
 
 /// Solo, before the day it opens.
-fn locked(ui: &mut egui::Ui, buddy: &str) {
-    notice(ui, "In a few days", &format!("{buddy} is still learning the rules. Solo opens in a few days."));
+fn locked(ui: &mut egui::Ui, page: &tt::Stage, buddy: &str) {
+    notice(ui, page, "In a few days", &format!("{buddy} is still learning the rules. Solo opens in a few days."));
 }
 
-fn notice(ui: &mut egui::Ui, label: &str, words: &str) {
-    ui.add_space(space::XL);
-    ui.vertical_centered(|ui| {
-        kit::mono_label(ui, label, 12.0, kit::accent(), 0.2);
-        ui.add_space(space::S);
-        ui.label(RichText::new(words).font(text(16.0)).color(kit::pal::text()));
+fn notice(ui: &mut egui::Ui, page: &tt::Stage, label: &str, words: &str) {
+    tt::column(ui, page, 640.0, |ui| {
+        tt::heading(ui, page, label, kit::accent());
+        tt::gap(ui, page, 8.0);
+        tt::say(ui, page, words, 20.0, kit::pal::text());
     });
 }
 

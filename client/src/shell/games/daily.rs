@@ -170,10 +170,6 @@ fn won_word(gain: i64) -> &'static str {
     }
 }
 
-fn words(ui: &mut egui::Ui, words: &str, color: Color32) {
-    ui.label(RichText::new(words).font(text(14.0)).color(color));
-}
-
 fn repaint(ctx: &egui::Context) -> impl Fn() + Send + 'static {
     let ctx = ctx.clone();
     move || ctx.request_repaint()
@@ -252,13 +248,12 @@ impl Daily {
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], time: f64) -> Option<Nav> {
         let stage = Stage::new(ui.max_rect());
         let under = cards::under_row(ui.max_rect(), &stage);
-        let page = |ui: &mut egui::Ui, add: &mut dyn FnMut(&mut egui::Ui)| {
-            let mut below = ui.new_child(egui::UiBuilder::new().id_salt("daily").max_rect(under));
-            kit::page_scroll(&mut below, add);
+        let under_page = |ui: &mut egui::Ui, least: Vec2, add: &mut dyn FnMut(&mut egui::Ui, &Stage)| {
+            tabletop::on_page(ui, under, least, "daily", |ui, page| add(ui, page));
         };
         let Some(me) = desk.settings.get().account.as_ref().map(|a: &Me| a.key.clone()) else {
             let mut nav = None;
-            page(ui, &mut |ui| nav = self.trouble(ui, Problem::SignedOut));
+            under_page(ui, tabletop::PAGE, &mut |ui, page| nav = self.trouble(ui, page, Problem::SignedOut));
             return nav;
         };
         if self.who != me {
@@ -274,11 +269,11 @@ impl Daily {
         let mut nav = None;
         let Some(answer) = self.hands.answer().cloned() else {
             match self.hands.problem().filter(|_| !self.hands.busy()) {
-                Some(problem) => page(ui, &mut |ui| nav = self.trouble(ui, problem)),
-                None => page(ui, &mut |ui| {
-                    ui.horizontal(|ui| {
+                Some(problem) => under_page(ui, tabletop::PAGE, &mut |ui, page| nav = self.trouble(ui, page, problem)),
+                None => under_page(ui, tabletop::PAGE, &mut |ui, page| {
+                    ui.vertical_centered(|ui| {
                         ui.spinner();
-                        words(ui, "Asking the server for today's hands.", kit::pal::text_body());
+                        tabletop::say(ui, page, "Asking the server for today's hands.", 18.0, kit::pal::text_body());
                     });
                 }),
             }
@@ -291,31 +286,34 @@ impl Daily {
                 // Left of the walrus, where the table is empty.
                 let (x, y, w, h) = stage.pick((24.0 - stage.cx(), 100.0, 420.0, 180.0), (-334.0, 52.0, 230.0, 90.0));
                 let mut aside = ui.new_child(egui::UiBuilder::new().id_salt("trouble").max_rect(stage.mid_area(x, y, w, h)));
-                nav = self.trouble(&mut aside, problem);
+                let page = Stage { u: 1.0, small: false, ..stage };
+                nav = self.trouble(&mut aside, &page, problem);
             }
             return nav;
         }
-        page(ui, &mut |ui| {
+        // The board is wider than the other pages.
+        let board = answer.finished || self.yesterday && !answer.yesterday.is_empty();
+        under_page(ui, if board { vec2(1000.0, 560.0) } else { tabletop::PAGE }, &mut |ui, page| {
             if let Some(problem) = self.hands.problem() {
-                nav = self.trouble(ui, problem);
-                ui.add_space(space::M);
+                nav = self.trouble(ui, page, problem);
+                tabletop::gap(ui, page, 16.0);
             }
             if self.yesterday && !answer.yesterday.is_empty() {
-                self.board(ui, desk, friends, &answer, &answer.yesterday, true);
+                tabletop::column(ui, page, BOARD + PANEL + 24.0, |ui| ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| self.board(ui, page, desk, friends, &answer, true)));
             } else if answer.finished {
-                self.board(ui, desk, friends, &answer, &answer.board, false);
+                tabletop::column(ui, page, BOARD + PANEL + 24.0, |ui| ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| self.board(ui, page, desk, friends, &answer, false)));
                 if self.hands.age().is_none_or(|age| age >= AGAIN) {
                     self.hands.ask(None, repaint(ui.ctx()));
                 }
                 ui.ctx().request_repaint_after(AGAIN);
             } else {
-                self.intro(ui, desk, friends, &answer);
+                tabletop::column(ui, page, 760.0, |ui| self.intro(ui, page, desk, friends, &answer));
             }
         });
         nav
     }
 
-    fn trouble(&mut self, ui: &mut egui::Ui, problem: Problem) -> Option<Nav> {
+    fn trouble(&mut self, ui: &mut egui::Ui, page: &Stage, problem: Problem) -> Option<Nav> {
         let line = match problem {
             Problem::SignedOut => "Sign in with Discord to play the hands of the day. You can do that in Settings.",
             Problem::NotLetIn => "You're signed in, but not let in yet. This opens once you are.",
@@ -325,26 +323,30 @@ impl Daily {
             Problem::TooMany => "Too many tries just now. Give it a minute.",
             Problem::Trouble => "Something went wrong at the server.",
         };
-        words(ui, line, kit::pal::text());
-        words(ui, "Solo works as always.", kit::pal::muted());
-        ui.add_space(space::S);
-        if matches!(problem, Problem::SignedOut | Problem::NoCard) && kit::secondary_button(ui, "Open Settings", true) {
-            return Some(Nav::Go(Page::Settings));
-        }
-        if problem != Problem::SignedOut && kit::secondary_button(ui, "Try again", !self.hands.busy()) {
-            self.hands.ask(None, repaint(ui.ctx()));
-        }
-        None
+        let mut nav = None;
+        tabletop::column(ui, page, 640.0, |ui| {
+            tabletop::say(ui, page, line, 19.0, kit::pal::text());
+            tabletop::say(ui, page, "Solo works as always.", 17.0, kit::pal::muted());
+            tabletop::gap(ui, page, 8.0);
+            if matches!(problem, Problem::SignedOut | Problem::NoCard) && tabletop::button(ui, page, "Open Settings", "", tabletop::Weight::Other, true, 200.0, false) {
+                nav = Some(Nav::Go(Page::Settings));
+            }
+            if problem != Problem::SignedOut && tabletop::button(ui, page, "Try again", "", tabletop::Weight::Other, !self.hands.busy(), 200.0, false) {
+                self.hands.ask(None, repaint(ui.ctx()));
+            }
+        });
+        nav
     }
 
     // ------------------------------------------------------ Before a run ---
 
-    fn intro(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], answer: &Answer) {
-        kit::script_title(ui, "Hands of the day", 34.0);
-        ui.add_space(space::S);
-        words(ui, "Ten hands against Mr. Walrus, the same ones for every friend, with 1,000 play chips.", kit::pal::text());
-        words(ui, &format!("One try a day. Most chips wins. Finish all ten to get {} shells.", economy::worth(desk.igloo.get(), economy::HANDS_MINUTES, REWARD_SHELLS).words()), kit::pal::text());
-        ui.add_space(space::L);
+    fn intro(&mut self, ui: &mut egui::Ui, page: &Stage, desk: &mut Desk, friends: &[Friend], answer: &Answer) {
+        let k = page.u;
+        tabletop::title(ui, page, "Hands of the day");
+        tabletop::gap(ui, page, 8.0);
+        tabletop::say(ui, page, "Ten hands against Mr. Walrus, the same ones for every friend, with 1,000 play chips.", 18.0, kit::pal::text());
+        tabletop::say(ui, page, &format!("One try a day. Most chips wins. Finish all ten to get {} shells.", economy::worth(desk.igloo.get(), economy::HANDS_MINUTES, REWARD_SHELLS).words()), 18.0, kit::pal::text());
+        tabletop::gap(ui, page, 24.0);
         let faces: Vec<(Face, bool)> = answer
             .played
             .iter()
@@ -356,28 +358,28 @@ impl Daily {
             1 => format!("{} has played today.", names[0]),
             _ => format!("{} have played today.", listed(&names)),
         };
-        kit::section_label(ui, &who);
+        tabletop::heading(ui, page, &who, kit::accent());
         if !faces.is_empty() {
-            ui.add_space(space::S);
-            ui.horizontal_wrapped(|ui| {
+            tabletop::gap(ui, page, 8.0);
+            kit::centred_row(ui, "daily-faces", |ui| {
                 for (face, crown) in &faces {
-                    let (rect, _) = ui.allocate_exact_size(vec2(92.0, 86.0), Sense::hover());
+                    let (rect, _) = ui.allocate_exact_size(vec2(96.0, 96.0) * k, Sense::hover());
                     let d = Dressed { crown: *crown, ..face.buddy };
-                    let size = 56.0 * d.relative_size().min(1.0);
-                    let foot = buddy::standing(&d, pos2(rect.center().x, rect.bottom() - 18.0), size);
+                    let size = 64.0 * k * d.relative_size().min(1.0);
+                    let foot = buddy::standing(&d, pos2(rect.center().x, rect.bottom() - 20.0 * k), size);
                     art::paint_buddy(ui.painter(), &d, foot, size, Default::default());
-                    ui.painter().text(pos2(rect.center().x, rect.bottom() - 8.0), Align2::CENTER_CENTER, &face.pal, text(13.0), kit::pal::text_body());
+                    ui.painter().text(pos2(rect.center().x, rect.bottom() - 9.0 * k), Align2::CENTER_CENTER, &face.pal, text(14.0 * k), kit::pal::text_body());
                 }
             });
         }
-        ui.add_space(space::L);
-        if kit::primary_button(ui, "Play today's hands", true) {
+        tabletop::gap(ui, page, 24.0);
+        if tabletop::button(ui, page, "Play today's hands", "", tabletop::Weight::Main, true, 320.0, desk.moves) {
             self.playing = true;
             ui.ctx().request_repaint();
         }
         if !answer.yesterday.is_empty() {
-            ui.add_space(space::M);
-            if kit::link(ui, "Yesterday's board", kit::accent(), true) {
+            tabletop::gap(ui, page, 16.0);
+            if tabletop::button(ui, page, "Yesterday's board", "", tabletop::Weight::Other, true, 240.0, desk.moves) {
                 self.yesterday = true;
                 ui.ctx().request_repaint();
             }
@@ -528,22 +530,23 @@ impl Daily {
 
     // ------------------------------------------------------------- Board ---
 
-    fn board(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], answer: &Answer, rows: &[Row], old: bool) {
+    fn board(&mut self, ui: &mut egui::Ui, page: &Stage, desk: &mut Desk, friends: &[Friend], answer: &Answer, old: bool) {
         let settings = desk.settings.get();
+        let rows = if old { &answer.yesterday } else { &answer.board };
         let rows: Vec<(&Row, Face)> = rows.iter().filter_map(|r| Some((r, face(&r.key, &self.who, settings, friends)?))).collect();
         kit::split_row(
             ui,
             |ui| {
-                kit::script_title(ui, if old { "How yesterday went" } else { "Same cards, who did best?" }, 34.0);
+                tabletop::title(ui, page, if old { "How yesterday went" } else { "Same cards, who did best?" });
             },
             |ui| {
-                ui.add_space(space::M);
+                ui.add_space(page.len(16.0));
                 if !old {
-                    kit::mono_label(ui, "New hands at midnight", 11.0, kit::pal::muted(), 0.14);
+                    kit::mono_label(ui, "New hands at midnight", page.len(12.0), kit::pal::muted(), 0.14);
                 }
             },
         );
-        ui.add_space(space::S);
+        ui.add_space(page.len(8.0));
         let width = ui.available_width();
         // Who played neither shows here nor counts as "not yet".
         let waiting: Vec<String> = friends.iter().filter(|f| !answer.played.contains(&f.key)).map(|f| lineup::owner(f).to_owned()).collect();
@@ -554,30 +557,31 @@ impl Daily {
             n => Some(format!("{n} friends haven't played yet")),
         };
         let waiting = waiting.filter(|_| !old);
-        if width >= WIDE {
-            let left = (width - PANEL - space::L).min(BOARD);
+        let k = page.u;
+        if width >= WIDE * k {
+            let left = (width - (PANEL + 24.0) * k).min(BOARD * k);
             ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = space::L;
+                ui.spacing_mut().item_spacing.x = 24.0 * k;
                 ui.vertical(|ui| {
                     ui.set_width(left);
-                    self.rows(ui, &rows, answer);
-                    legend(ui, waiting.as_deref());
+                    self.rows(ui, page, &rows, answer);
+                    legend(ui, page, waiting.as_deref());
                 });
                 ui.vertical(|ui| {
-                    ui.set_width(PANEL);
-                    self.details(ui, &rows);
+                    ui.set_width(PANEL * k);
+                    self.details(ui, page, &rows);
                 });
             });
         } else {
             ui.scope(|ui| {
-                ui.set_max_width(BOARD);
-                self.rows(ui, &rows, answer);
-                legend(ui, waiting.as_deref());
-                ui.add_space(space::L);
-                self.details(ui, &rows);
+                ui.set_max_width(BOARD * k);
+                self.rows(ui, page, &rows, answer);
+                legend(ui, page, waiting.as_deref());
+                ui.add_space(24.0 * k);
+                self.details(ui, page, &rows);
             });
         }
-        ui.add_space(space::M);
+        ui.add_space(16.0 * k);
         if !old {
             let crowned: Vec<String> = answer.crowned.iter().filter_map(|k| Some(face(k, &self.who, desk.settings.get(), friends)?.pal)).collect();
             let line = match crowned.len() {
@@ -585,78 +589,79 @@ impl Daily {
                 1 => format!("{} wears the crown. The next one is handed out at midnight.", crowned[0]),
                 _ => format!("{} wear the crown. The next one is handed out at midnight.", listed(&crowned)),
             };
-            reward(ui, &economy::worth(desk.igloo.get(), economy::HANDS_MINUTES, REWARD_SHELLS), &line);
-            ui.add_space(space::M);
+            reward(ui, page, &economy::worth(desk.igloo.get(), economy::HANDS_MINUTES, REWARD_SHELLS), &line);
+            ui.add_space(16.0 * k);
         }
         if old {
-            if kit::link(ui, "Back to today", kit::accent(), true) {
+            if tabletop::button(ui, page, "Back to today", "", tabletop::Weight::Other, true, 220.0, desk.moves) {
                 self.yesterday = false;
                 ui.ctx().request_repaint();
             }
-        } else if !answer.yesterday.is_empty() && kit::link(ui, "Yesterday's board", kit::accent(), true) {
+        } else if !answer.yesterday.is_empty() && tabletop::button(ui, page, "Yesterday's board", "", tabletop::Weight::Other, true, 240.0, desk.moves) {
             self.yesterday = true;
             ui.ctx().request_repaint();
         }
     }
 
     /// Place, buddy, name, the ten squares and the chips.
-    fn rows(&mut self, ui: &mut egui::Ui, rows: &[(&Row, Face)], answer: &Answer) {
+    fn rows(&mut self, ui: &mut egui::Ui, page: &Stage, rows: &[(&Row, Face)], answer: &Answer) {
         let width = ui.available_width();
-        let cell = if width < 540.0 { 22.0 } else { 25.0 };
-        let names = (width - 96.0 - cell * HANDS as f32 - 80.0).clamp(80.0, 150.0);
-        let x = |left: f32, i: usize| left + 96.0 + names + cell * (i as f32 + 0.5);
+        let k = page.u;
+        let cell = if width < 540.0 * k { 22.0 * k } else { 25.0 * k };
+        let names = (width - (96.0 + 80.0) * k - cell * HANDS as f32).clamp(80.0 * k, 150.0 * k);
+        let x = |left: f32, i: usize| left + 96.0 * k + names + cell * (i as f32 + 0.5);
         let picked = self.picked.min(HANDS - 1);
         let mut pick = None;
 
-        let (head, _) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
+        let (head, _) = ui.allocate_exact_size(vec2(width, 22.0 * k), Sense::hover());
         for i in 0..HANDS {
-            let rect = Rect::from_center_size(pos2(x(head.left(), i), head.center().y), vec2(cell, 22.0));
+            let rect = Rect::from_center_size(pos2(x(head.left(), i), head.center().y), vec2(cell, 22.0 * k));
             let response = ui.interact(rect, ui.scope_id().with(("hand", i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
             response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i == picked, format!("Hand {}", i + 1)));
             let color = if i == picked { kit::accent() } else if response.hovered() { kit::pal::text() } else { kit::pal::muted() };
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, i + 1, mono(11.0), color);
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, i + 1, mono(11.0 * k), color);
             if response.clicked() {
                 pick = Some(i);
             }
         }
-        ui.painter().text(head.right_center() - vec2(4.0, 0.0), Align2::RIGHT_CENTER, "CHIPS", mono(11.0), kit::pal::muted());
+        ui.painter().text(head.right_center() - vec2(4.0 * k, 0.0), Align2::RIGHT_CENTER, "CHIPS", mono(11.0 * k), kit::pal::muted());
 
         for (n, (row, face)) in rows.iter().enumerate() {
-            let (rect, _) = ui.allocate_exact_size(vec2(width, ROW), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(vec2(width, ROW * k), Sense::hover());
             let painter = ui.painter().clone();
-            let middle = rect.center().y + 4.0;
+            let middle = rect.center().y + 4.0 * k;
             // The same chips, the same place.
             let place = rows.iter().take_while(|r| r.0.chips > row.chips).count() + 1;
             let first = if place == 1 { kit::pal::amber() } else { kit::pal::muted() };
-            painter.text(pos2(rect.left() + 4.0, middle), Align2::LEFT_CENTER, place, mono(15.0), first);
+            painter.text(pos2(rect.left() + 4.0 * k, middle), Align2::LEFT_CENTER, place, mono(15.0 * k), first);
             let d = Dressed { crown: answer.crowned.contains(&row.key), ..face.buddy };
-            let size = 46.0 * d.relative_size().min(1.0);
-            art::paint_buddy(&painter, &d, buddy::standing(&d, pos2(rect.left() + 52.0, rect.bottom() - 8.0), size), size, Default::default());
-            let left = rect.left() + 90.0;
-            kit::paint::text_elided(&painter, pos2(left, middle - 9.0), &face.pal, text_strong(15.0), kit::pal::warm_white(), names - 4.0);
+            let size = 46.0 * k * d.relative_size().min(1.0);
+            art::paint_buddy(&painter, &d, buddy::standing(&d, pos2(rect.left() + 52.0 * k, rect.bottom() - 8.0 * k), size), size, Default::default());
+            let left = rect.left() + 90.0 * k;
+            kit::paint::text_elided(&painter, pos2(left, middle - 9.0 * k), &face.pal, text_strong(15.0 * k), kit::pal::warm_white(), names - 4.0);
             let mine = row.key == self.who;
             let owner: String = face.owner.chars().take(12).collect();
             let color = if mine { kit::accent() } else { kit::pal::muted() };
-            let galley = painter.layout_job(kit::spaced_job(&owner.to_uppercase(), mono(10.0), color, 0.14));
-            painter.galley(pos2(left, middle + 5.0), galley, color);
+            let galley = painter.layout_job(kit::spaced_job(&owner.to_uppercase(), mono(10.0 * k), color, 0.14));
+            painter.galley(pos2(left, middle + 5.0 * k), galley, color);
             for i in 0..HANDS {
                 let at = pos2(x(rect.left(), i), middle);
                 if i == picked {
                     let line = if mine { kit::accent() } else { kit::accent().gamma_multiply(0.55) };
-                    painter.rect_stroke(Rect::from_center_size(at, Vec2::splat(cell - 2.0)), 0, Stroke::new(1.0, line), egui::StrokeKind::Inside);
+                    painter.rect_stroke(Rect::from_center_size(at, Vec2::splat(cell - 2.0 * k)), 0, Stroke::new(1.0, line), egui::StrokeKind::Inside);
                 }
                 let Some(played) = row.hands.get(i) else {
-                    painter.circle_filled(at, 1.5, kit::pal::muted().gamma_multiply(0.6));
+                    painter.circle_filled(at, 1.5 * k, kit::pal::muted().gamma_multiply(0.6));
                     continue;
                 };
-                square(&painter, at, cell - 9.0, played.gain);
+                square(&painter, at, cell - 9.0 * k, played.gain);
                 let response = ui.interact(Rect::from_center_size(at, Vec2::splat(cell)), ui.scope_id().with(("square", n, i)), Sense::click());
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{}, hand {}: {}", face.pal, i + 1, won_word(played.gain))));
                 if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                     pick = Some(i);
                 }
             }
-            painter.text(pos2(rect.right() - 4.0, middle), Align2::RIGHT_CENTER, thousands(row.chips), kit::mono_bold(16.0), kit::pal::warm_white());
+            painter.text(pos2(rect.right() - 4.0 * k, middle), Align2::RIGHT_CENTER, thousands(row.chips), kit::mono_bold(16.0 * k), kit::pal::warm_white());
             painter.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, kit::look().line_soft));
         }
         if let Some(i) = pick {
@@ -666,14 +671,14 @@ impl Daily {
     }
 
     /// The picked hand: the cards everyone got, and what each did with them.
-    fn details(&mut self, ui: &mut egui::Ui, rows: &[(&Row, Face)]) {
+    fn details(&mut self, ui: &mut egui::Ui, page: &Stage, rows: &[(&Row, Face)]) {
         let i = self.picked.min(HANDS - 1);
         let played = || rows.iter().filter_map(|(row, _)| row.hands.get(i));
-        let frame = egui::Frame::new().stroke(Stroke::new(1.0, kit::accent().gamma_multiply(0.45))).inner_margin(16);
+        let frame = egui::Frame::new().stroke(Stroke::new(1.0, kit::accent().gamma_multiply(0.45))).inner_margin(page.len(16.0).min(48.0));
         frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
-            kit::section_label(ui, &format!("Hand {} · what everyone did", i + 1));
-            ui.add_space(space::M);
+            tabletop::heading(ui, page, &format!("Hand {} · what everyone did", i + 1), kit::accent());
+            ui.add_space(page.len(16.0));
             // The first two are the same for all; a split moved the second to
             // the last hand. The walrus drew furthest where anyone stayed in.
             let start = played().next().map(|p| {
@@ -683,8 +688,8 @@ impl Daily {
             });
             let walrus = played().map(|p| &p.round.dealer).max_by_key(|d| d.len());
             if let (Some(start), Some(walrus)) = (start, walrus) {
-                both_hands(ui, &start, walrus);
-                ui.add_space(space::M);
+                both_hands(ui, page, &start, walrus);
+                ui.add_space(page.len(16.0));
             }
             // The player first.
             let mut order: Vec<&(&Row, Face)> = rows.iter().collect();
@@ -692,32 +697,33 @@ impl Daily {
             for (row, face) in order {
                 kit::divider(ui);
                 let (line, gain) = row.hands.get(i).map_or(("Out of chips".to_owned(), None), |p| (did(p), Some(p.gain)));
-                entry(ui, &face.owner, &line, gain);
+                entry(ui, page, &face.owner, &line, gain);
             }
         });
     }
 }
 
 /// "Everyone got" at the left, "Walrus had" at the right.
-fn both_hands(ui: &mut egui::Ui, start: &[Card], walrus: &[Card]) {
-    let card = igloo_art::CARD * (62.0 / igloo_art::CARD.y);
+fn both_hands(ui: &mut egui::Ui, page: &Stage, start: &[Card], walrus: &[Card]) {
+    let k = page.u;
+    let card = igloo_art::CARD * (62.0 * k / igloo_art::CARD.y);
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(vec2(width, card.y + 22.0), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(width, card.y + 22.0 * k), Sense::hover());
     let (mine, theirs) = (cards::total_words(start), cards::total_words(walrus));
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("Everyone got {mine}, the Walrus had {theirs}")));
     let painter = ui.painter();
     let label = |at: Pos2, align: Align2, line: String| {
-        painter.text(at, align, line, mono(11.0), kit::pal::muted());
+        painter.text(at, align, line, mono(11.0 * k), kit::pal::muted());
     };
     label(rect.left_top(), Align2::LEFT_TOP, format!("EVERYONE GOT {mine}"));
     label(rect.right_top(), Align2::RIGHT_TOP, format!("WALRUS HAD {theirs}"));
-    let top = rect.top() + 22.0;
+    let top = rect.top() + 22.0 * k;
     for (i, c) in start.iter().enumerate() {
-        cards::face_up(painter, Rect::from_min_size(pos2(rect.left() + i as f32 * (card.x + 6.0), top), card), *c, false);
+        cards::face_up(painter, Rect::from_min_size(pos2(rect.left() + i as f32 * (card.x + 6.0 * k), top), card), *c, false);
     }
     // Over each other if it drew many.
-    let room = width - 2.0 * card.x - 20.0;
-    let step = (card.x + 6.0).min((room - card.x) / walrus.len().saturating_sub(1).max(1) as f32);
+    let room = width - 2.0 * card.x - 20.0 * k;
+    let step = (card.x + 6.0 * k).min((room - card.x) / walrus.len().saturating_sub(1).max(1) as f32);
     let from = rect.right() - card.x - step * walrus.len().saturating_sub(1) as f32;
     for (i, c) in walrus.iter().enumerate() {
         cards::face_up(painter, Rect::from_min_size(pos2(from + step * i as f32, top), card), *c, false);
@@ -725,48 +731,53 @@ fn both_hands(ui: &mut egui::Ui, start: &[Card], walrus: &[Card]) {
 }
 
 /// One friend's line in the details: who, what they did, what it came to.
-fn entry(ui: &mut egui::Ui, owner: &str, line: &str, gain: Option<i64>) {
+fn entry(ui: &mut egui::Ui, page: &Stage, owner: &str, line: &str, gain: Option<i64>) {
+    let k = page.u;
     let width = ui.available_width();
-    let (name, number) = (74.0, 46.0);
-    let galley = ui.painter().layout(line.to_owned(), text(13.0), kit::pal::text(), width - name - number - 8.0);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, galley.size().y + 8.0), Sense::hover());
+    let (name, number) = (74.0 * k, 46.0 * k);
+    let galley = ui.painter().layout(line.to_owned(), text(13.0 * k), kit::pal::text(), width - name - number - 8.0 * k);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, galley.size().y + 8.0 * k), Sense::hover());
     let gain = gain.map(|g| (if g > 0 { format!("+{g}") } else { g.to_string() }, if g > 0 { kit::pal::mint() } else if g < 0 { kit::pal::amber() } else { kit::pal::text() }));
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{owner}: {line} {}", gain.as_ref().map_or("", |g| &g.0))));
     let painter = ui.painter();
-    let top = rect.top() + 4.0;
-    kit::paint::text_elided(painter, pos2(rect.left(), top + 8.0), owner, text_strong(13.0), kit::pal::warm_white(), name - 8.0);
+    let top = rect.top() + 4.0 * k;
+    kit::paint::text_elided(painter, pos2(rect.left(), top + 8.0 * k), owner, text_strong(13.0 * k), kit::pal::warm_white(), name - 8.0 * k);
     painter.galley(pos2(rect.left() + name, top), galley, kit::pal::text());
     if let Some((number, color)) = gain {
-        painter.text(pos2(rect.right(), top + 1.0), Align2::RIGHT_TOP, number, mono(13.0), color);
+        painter.text(pos2(rect.right(), top + k), Align2::RIGHT_TOP, number, mono(13.0 * k), color);
     }
 }
 
-fn legend(ui: &mut egui::Ui, waiting: Option<&str>) {
-    ui.add_space(space::S);
+fn legend(ui: &mut egui::Ui, page: &Stage, waiting: Option<&str>) {
+    let k = page.u;
+    // Whole points, or a scaled row lands between two of them.
+    let side = (14.0 * k).round();
+    ui.add_space((8.0 * k).round());
     ui.horizontal_wrapped(|ui| {
         for (gain, label) in [(1, "Won"), (-1, "Lost"), (0, "Even")] {
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
-            square(ui.painter(), rect.center(), 14.0, gain);
-            kit::mono_label(ui, label, 11.0, kit::pal::muted(), 0.14);
-            ui.add_space(space::M);
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
+            square(ui.painter(), rect.center(), side, gain);
+            kit::mono_label(ui, label, 11.0 * k, kit::pal::muted(), 0.14);
+            ui.add_space((16.0 * k).round());
         }
     });
     if let Some(waiting) = waiting {
-        ui.add_space(space::XS);
-        kit::mono_label(ui, waiting, 11.0, kit::pal::muted(), 0.14);
+        ui.add_space((4.0 * k).round());
+        kit::mono_label(ui, waiting, 11.0 * k, kit::pal::muted(), 0.14);
     }
 }
 
 /// The shells for playing, and who wears the crown.
-fn reward(ui: &mut egui::Ui, shells: &Shells, crown: &str) {
+fn reward(ui: &mut egui::Ui, page: &Stage, shells: &Shells, crown: &str) {
+    let k = page.u;
     let response = egui::Frame::new()
         .inner_margin(egui::Margin::symmetric(16, 12))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_top(|ui| {
-                let (rect, _) = ui.allocate_exact_size(vec2(78.0, 20.0), Sense::hover());
-                amount(ui.painter(), rect.left_center(), 18.0, igloo_art::paint_shell, &format!("+{}", shells.short()), kit::pal::amber());
-                ui.add(egui::Label::new(RichText::new(format!("For playing today, the same for everyone. {crown}")).font(text(14.0)).color(kit::pal::text())).wrap());
+                let (rect, _) = ui.allocate_exact_size(vec2(78.0, 20.0) * k, Sense::hover());
+                amount(ui.painter(), rect.left_center(), 18.0 * k, igloo_art::paint_shell, &format!("+{}", shells.short()), kit::pal::amber());
+                ui.add(egui::Label::new(RichText::new(format!("For playing today, the same for everyone. {crown}")).font(text(14.0 * k)).color(kit::pal::text())).wrap());
             });
         })
         .response;
@@ -959,5 +970,21 @@ mod tests {
         assert!(said.contains("The server is off") && said.contains("TRY AGAIN"), "{said}");
         let said = Rig::new("signed-out").settle();
         assert!(said.contains("Sign in with Discord"), "{said}");
+    }
+
+    #[test]
+    fn the_hands_of_the_day_fit_every_window() {
+        for (turn, (state, scrolls)) in [("intro", true), ("playing", false), ("over", false), ("board", true)].into_iter().enumerate() {
+            let mut rig = Rig::new(state);
+            rig.settle();
+            let Rig { ctx, daily, igloo, settings, notes, friends, .. } = &mut rig;
+            crate::shell::games::tabletop::sweep::sweep(ctx, state, turn, scrolls, |input| {
+                let time = input.time.unwrap_or_default();
+                let mut desk = Desk { igloo, settings, notes, moves: false, village: &mut Default::default() };
+                ctx.run_ui(input, |ui| {
+                    daily.show(ui, &mut desk, friends.others(), time);
+                })
+            });
+        }
     }
 }
