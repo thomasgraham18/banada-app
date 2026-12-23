@@ -7,6 +7,8 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.60.27] - 2026-12-23
+
 ### Changed
 - **A calmer Igloo 21:** solo, the hands of the day and the friends' table have the same clean table, with big cards and totals, your buddy in one spot, and only one thing glowing at a time. A move you can't make isn't shown.
 - The result stands in big words for a moment and then the table clears itself for the next bet. A click, Space or Enter clears it sooner.
