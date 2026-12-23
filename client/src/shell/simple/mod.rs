@@ -5,6 +5,7 @@
 //! lights come on (`reveal`).
 
 mod home;
+mod layout;
 mod reveal;
 #[cfg(test)]
 mod tests;
@@ -13,7 +14,7 @@ pub mod words;
 use banada_ui::{self as kit, space, text, text_strong};
 use eframe::egui::{self, Margin, RichText};
 
-use super::{activity, buddy, check_page, settings_page, space_page, App, Nav, Page};
+use super::{activity, buddy, check_page, hours_page, settings_page, space_page, App, Nav, Page};
 use crate::{
     features::{Cx, GameServer, Sign, SignState},
     services::{
@@ -75,7 +76,7 @@ fn places(ids: &[&str]) -> [Vec<Page>; 4] {
     [
         pages(&[feature("mods"), feature("minecraft")]),
         pages(&[feature("downloads"), feature("send")]),
-        pages(&[Some(Page::CheckPc), feature("winutil"), disk]),
+        pages(&[Some(Page::CheckPc), feature("winutil"), disk, Some(Page::Hours)]),
         pages(&[feature("requests")]),
     ]
 }
@@ -318,7 +319,10 @@ impl App {
         let labels: Vec<String> = group
             .iter()
             .map(|p| match p {
+                // "WinUtil" says nothing to somebody who only came for Minecraft.
+                Page::Feature(i) if self.features[*i].id() == "winutil" => "Apps & tweaks".to_owned(),
                 Page::Feature(i) => self.features[*i].title().to_owned(),
+                Page::Hours => "Game hours".to_owned(),
                 Page::CheckPc => "Check my PC".to_owned(),
                 Page::Space => "Disk space".to_owned(),
                 Page::Activity => "Activity".to_owned(),
@@ -332,6 +336,7 @@ impl App {
             .frame(egui::Frame::new().inner_margin(Margin::symmetric(space::L as i8, space::S as i8)))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().interact_size.y = layout::LEAST_PRESS;
                     if kit::secondary_button(ui, "Back", true) {
                         go = Some(Page::Home);
                     }
@@ -352,7 +357,7 @@ impl App {
         let mut nav = None;
         {
             let desk_away = self.desk_buddy.away();
-            let App { features, tasks, notes, settings, updates, content, report, settings_tab, pc_check, disk_space, account, past_help, .. } = self;
+            let App { features, tasks, notes, settings, updates, content, report, settings_tab, pc_check, disk_space, hours, account, past_help, .. } = self;
             let mut cx = Cx { tasks, notes, settings, egui: &ctx };
             match page {
                 Page::Feature(i) => {
@@ -360,6 +365,7 @@ impl App {
                 }
                 Page::CheckPc => nav = check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
                 Page::Space => space_page::show(ui, disk_space, cx.settings.get().prism_exe.clone()),
+                Page::Hours => hours_page::show(ui, hours, cx.settings),
                 Page::Activity => {
                     let repaint = ctx.clone();
                     past_help.look(move || repaint.request_repaint());

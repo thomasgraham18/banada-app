@@ -1,22 +1,20 @@
-//! The simple Banada's one screen, drawn as the approved drawings have it: in
-//! their own units (a 1920 x 1080 window, title bar and all), scaled to the
-//! window there is. Wider windows spread the village out, narrower ones move
-//! the two sides together.
+//! The simple Banada's one screen, painted as `layout` says.
 
 use banada_core::buddy::{Buddy, Species};
 use banada_ui::{
     self as kit,
     buddy::Dressed,
-    mono,
     sticker::{self, Sticker},
-    text, text_medium, text_strong,
 };
 use eframe::egui::{
     self, epaint::{Mesh, TextShape}, pos2, text::LayoutJob, vec2, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, Vec2,
 };
 
-use super::{words, Gate};
+use super::{
+    layout::{self, Button, Figure, Home, Line, Link, Stage, Working, WIDE},
+    words, Gate,
+};
 use crate::features::SignState;
 
 pub const BG: Color32 = Color32::from_rgb(0x06, 0x0a, 0x1d);
@@ -35,62 +33,6 @@ const CABLE: Color32 = Color32::from_rgb(0x56, 0x60, 0x9a);
 const PANEL: Color32 = Color32::from_rgb(0x08, 0x0c, 0x22);
 const DARK_TUBE: Color32 = Color32::from_rgb(0x4a, 0x3a, 0x68);
 
-/// The drawings' own window, and the narrowest one there is a drawing of.
-const WIDE: f32 = 1920.0;
-const NARROW: f32 = 1574.0;
-const TALL: f32 = 1080.0;
-/// What the title bar takes of it.
-const TITLE: f32 = 36.0;
-
-/// The drawings' units on the screen.
-#[derive(Clone, Copy)]
-pub struct Stage {
-    /// The page, below the title bar.
-    pub rect: Rect,
-    /// Points to a unit.
-    pub k: f32,
-    /// The window in units.
-    pub width: f32,
-    pub height: f32,
-}
-
-impl Stage {
-    pub fn of(rect: Rect) -> Stage {
-        let k = (rect.height() / (TALL - TITLE)).min(rect.width() / NARROW).max(0.05);
-        Stage { rect, k, width: rect.width() / k, height: rect.height() / k + TITLE }
-    }
-
-    pub fn at(&self, x: f32, y: f32) -> Pos2 {
-        pos2(self.rect.left() + x * self.k, self.rect.top() + (y - TITLE) * self.k)
-    }
-
-    pub fn area(&self, x: f32, y: f32, w: f32, h: f32) -> Rect {
-        Rect::from_min_size(self.at(x, y), vec2(w, h) * self.k)
-    }
-
-    /// 0 at the drawings' own width or wider, 1 at the narrow drawing's.
-    pub fn squeeze(&self) -> f32 {
-        ((WIDE - self.width) / (WIDE - NARROW)).clamp(0.0, 1.0)
-    }
-
-    /// How far the sign's side and Mr. Walrus's side move from where the
-    /// 1920 drawing has them.
-    pub fn shifts(&self) -> (f32, f32) {
-        let t = self.squeeze();
-        let spare = (self.width - WIDE).max(0.0);
-        (spare / 2.0 - 160.0 * t, spare * 560.0 / 660.0 - 360.0 * t)
-    }
-
-    /// How much lower the ground is in a window taller than the drawings'.
-    pub fn drop(&self) -> f32 {
-        (self.height - TALL).max(0.0)
-    }
-
-    pub fn font(&self, font: impl Fn(f32) -> FontId, size: f32) -> FontId {
-        font(size * self.k)
-    }
-}
-
 pub fn spaced(painter: &Painter, at: Pos2, align: Align2, words: &str, font: FontId, color: Color32, spacing: f32) -> Rect {
     let galley = painter.layout_job(kit::spaced_job(words, font, color, spacing));
     let rect = align.anchor_size(at, galley.size());
@@ -100,19 +42,6 @@ pub fn spaced(painter: &Painter, at: Pos2, align: Align2, words: &str, font: Fon
 
 pub fn write(painter: &Painter, at: Pos2, align: Align2, words: &str, font: FontId, color: Color32) -> Rect {
     painter.text(at, align, words, font, color)
-}
-
-/// Lines of text from `at` down, `height` units apart, wrapped at `width`.
-#[allow(clippy::too_many_arguments)]
-fn lines(painter: &Painter, s: &Stage, at: Pos2, words: &str, font: FontId, color: Color32, height: f32, width: f32) -> Rect {
-    let mut job = LayoutJob::simple(words.to_owned(), font, color, width * s.k);
-    for section in &mut job.sections {
-        section.format.line_height = Some(height * s.k);
-    }
-    let galley = painter.layout_job(job);
-    let rect = Rect::from_min_size(at, galley.size());
-    painter.galley(at, galley, color);
-    rect
 }
 
 /// A soft round light (or shade): `color` in the middle, fading from `from`
@@ -181,10 +110,12 @@ fn roll(i: f64) -> f32 {
 
 pub fn stars(painter: &Painter, s: &Stage, dx: f32, count: u32, strength: f32) {
     let color = Color32::from_rgb(0xcf, 0xe6, 0xff);
+    // As high up a tall window as the drawings' sky.
+    let high = 560.0 + s.drop();
     for i in 0..count {
         let i = f64::from(i);
         let size = 2.0 + roll(i + 7.0) * 2.5;
-        let at = s.at(roll(i) * WIDE + dx + size / 2.0, 50.0 + roll(i + 99.0) * 560.0 + size / 2.0);
+        let at = s.at(roll(i) * WIDE + dx + size / 2.0, 50.0 + roll(i + 99.0) * high + size / 2.0);
         painter.circle_filled(at, size * s.k / 2.0, color.gamma_multiply(strength * (0.3 + roll(i + 5.0) * 0.7)));
     }
 }
@@ -248,9 +179,9 @@ fn ridge(painter: &Painter, s: &Stage, dx: f32, base: f32) {
     painter.add(Shape::line(points, Stroke::new(2.5 * s.k, Color32::from_rgb(0x39, 0x43, 0x7a).gamma_multiply(0.8))));
 }
 
-/// The sky and the village with the power out, `dx` across.
-pub fn dark_world(painter: &Painter, s: &Stage, dx: f32, houses: f32) {
-    let drop = s.drop();
+/// The sky and the village with the power out, `dx` across, its ground at
+/// `800 + drop`.
+pub fn dark_world(painter: &Painter, s: &Stage, dx: f32, houses: f32, drop: f32) {
     // A wide window gets a second village beside the first.
     let copies = ((s.width - dx.min(0.0)) / WIDE).ceil().max(1.0) as i32;
     for n in 0..copies {
@@ -267,9 +198,11 @@ fn ice_dragon() -> Dressed {
     Dressed::plain(Buddy { species: Species::Dragon, ..Buddy::of("somebody in the ice") })
 }
 
-/// The block with somebody in it: middle `x`, bottom `base`, `width` wide.
-fn ice(painter: &Painter, s: &Stage, x: f32, base: f32, width: f32) {
-    let rect = standing(s, Sticker::IceBlock0, x, base, width);
+/// The block with somebody in it.
+fn ice(painter: &Painter, figure: Figure) {
+    let width = figure.width;
+    let height = width * Sticker::IceBlock0.size().y / Sticker::IceBlock0.size().x;
+    let rect = Rect::from_min_size(figure.foot - vec2(width / 2.0, height), vec2(width, height));
     pool(painter, rect.center(), rect.size() * 1.35, CYAN.gamma_multiply(0.38), 0.55);
     sticker::paint(painter, rect, Sticker::IceBlock0);
     let inside = Rect::from_min_size(rect.min + vec2(0.165 * rect.width(), 0.345 * rect.height()), Vec2::splat(rect.width() * 0.52));
@@ -283,24 +216,20 @@ fn ice(painter: &Painter, s: &Stage, x: f32, base: f32, width: f32) {
     sticker::paint_in(painter, rect, Sticker::IceBlock0, kit::sprite::Pose { alpha: 0.22, ..Default::default() });
 }
 
-/// Mr. Walrus, sitting with his middle at `x` and his bottom at `base`, about
-/// `width` wide with his flippers.
-pub fn walrus(painter: &Painter, s: &Stage, x: f32, base: f32, width: f32, moves: bool) {
+/// Mr. Walrus, sitting on `figure`'s foot, about its width with his flippers.
+pub fn walrus(painter: &Painter, figure: Figure, moves: bool) {
     let time = painter.ctx().input(|i| i.time);
     let watched = moves && kit::smooth::watched(painter.ctx());
-    kit::igloo_art::paint_host(painter, "idle", if watched { time } else { 0.0 }, watched, s.at(x - width * 0.009, base - width * 0.07), width * s.k / 29.7);
+    let width = figure.width;
+    kit::igloo_art::paint_host(painter, "idle", if watched { time } else { 0.0 }, watched, figure.foot - vec2(width * 0.009, width * 0.07), width / 29.7);
     if watched {
         kit::smooth::next(painter.ctx());
     }
 }
 
-/// Who is speaking, over what he says.
-pub fn who(painter: &Painter, s: &Stage, x: f32, y: f32) {
-    spaced(painter, s.at(x, y), Align2::LEFT_TOP, &words::WHO.to_uppercase(), s.font(mono, 17.0), VIOLET, 0.16);
-}
-
-pub fn say(painter: &Painter, s: &Stage, x: f32, y: f32, size: f32, said: &str, width: f32) -> Rect {
-    lines(painter, s, s.at(x, y), said, s.font(text_medium, size), WHITE, size * 1.28, width)
+pub fn draw(painter: &Painter, line: &Line) {
+    let galley = painter.layout_job(line.job.clone());
+    painter.galley(line.at, galley, WHITE);
 }
 
 /// Something to press, named for those who can't see it.
@@ -313,11 +242,12 @@ pub fn press(ui: &egui::Ui, rect: Rect, name: &str) -> egui::Response {
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// An underlined link with its middle at `at`.
-fn link(ui: &egui::Ui, s: &Stage, at: Pos2, words: &str, size: f32, color: Color32) -> bool {
-    let rect = write(ui.painter(), at, Align2::CENTER_CENTER, words, s.font(text_medium, size), color);
-    let response = press(ui, rect.expand2(vec2(6.0, 8.0) * s.k), words);
+/// An underlined link.
+fn link(ui: &egui::Ui, s: &Stage, link: &Link, color: Color32, name: &str) -> bool {
+    let response = press(ui, link.hit, name);
+    draw(ui.painter(), &link.label);
     let thick = if response.hovered() { 3.0 } else { 2.0 };
+    let rect = link.label.rect;
     ui.painter().hline(rect.x_range(), rect.bottom() + 1.0 * s.k, Stroke::new(thick * s.k, color));
     response.clicked()
 }
@@ -418,289 +348,179 @@ pub struct Shown {
 pub fn show(ui: &mut egui::Ui, view: &View) -> Shown {
     let rect = ui.available_rect_before_wrap();
     ui.allocate_rect(rect, Sense::hover());
-    let s = Stage::of(rect);
     let painter = ui.painter_at(rect);
+    let measure = |job: LayoutJob| painter.layout_job(job).size();
+    let page = layout::home(rect, view, &measure);
+    let s = page.stage;
     painter.rect_filled(rect, 0, BG);
-    let (l, r) = s.shifts();
-    let drop = s.drop();
-    let offer = matches!(view.walrus, Walrus::Offer { .. });
-    dark_world(&painter, &s, 0.0, 0.0);
+    dark_world(&painter, &s, 0.0, 0.0, page.drop);
     // Shade behind the words, so the village doesn't fight them.
-    pool(&painter, s.at(1625.0 + l, 620.0), vec2(590.0, 400.0) * s.k, BG.gamma_multiply(0.82), 0.45);
-    pool(&painter, s.at(760.0 + l, 680.0), vec2(1000.0, 240.0) * s.k, BG.gamma_multiply(0.93), 0.4);
-    pool(&painter, s.at(760.0 + l, 890.0 + drop), vec2(1300.0, 220.0) * s.k, CORAL.gamma_multiply(0.13), 0.0);
-
-    let mut action = None;
-    // The sign's side gives way to the big offer where there isn't room.
-    let side = if offer {
-        let room = 1360.0 + r - 80.0;
-        let scale = (room / 1080.0).min(1.0);
-        let left = if scale < 1.0 { 40.0 } else { 220.0 + l };
-        Stage { rect: Rect::from_min_max(pos2(s.rect.left() + (left - 220.0 * scale) * s.k, s.rect.top()), s.rect.max), k: s.k * scale, ..s }
-    } else {
-        Stage { rect: s.rect.translate(vec2(l * s.k, 0.0)), ..s }
-    };
-    action = sign(ui, &painter, &side, view).or(action);
-
-    if !offer {
-        action = pictures(ui, &painter, &s, view, l).or(action);
+    let words = [page.friend.words(), page.button.as_ref().map(|b| b.rect), page.under.as_ref().map(|u| u.rect)];
+    for area in words.into_iter().flatten() {
+        pool(&painter, area.center(), area.size() * 1.6, BG.gamma_multiply(0.85), 0.5);
+    }
+    if let Some(button) = &page.button {
+        pool(&painter, pos2(button.rect.center().x, button.rect.bottom() + 230.0 * s.k), vec2(1300.0, 220.0) * s.k, CORAL.gamma_multiply(0.13), 0.0);
     }
 
-    // The top: the logo, Settings and Request help.
-    if s.squeeze() < 0.5 {
-        neon_script(&painter, s.at(125.0, 94.0), "Banada", 56.0 * s.k, None);
+    let mut action = sign(ui, &painter, &page, view);
+    action = pictures(ui, &painter, &page).or(action);
+
+    if let Some((at, size)) = page.logo {
+        neon_script(&painter, at, "Banada", size, None);
     }
-    let button = |words: &str, right: f32, color: Color32, edge: Color32| -> egui::Response {
-        let galley = painter.layout_job(kit::spaced_job(&words.to_uppercase(), s.font(mono, 17.0), color, 0.12));
-        let width = galley.size().x / s.k + 54.0;
-        let area = s.area(s.width - right - width, 66.0, width, 54.0);
-        let response = press(ui, area, words);
+    let button = |button: &Button, words: &str, edge: Color32| -> egui::Response {
+        let response = press(ui, button.rect, words);
         let fill = if response.hovered() { Color32::from_rgb(0x10, 0x18, 0x38) } else { BG };
-        painter.rect(area, (14.0 * s.k) as u8, fill, Stroke::new(2.0 * s.k, edge), StrokeKind::Inside);
-        painter.galley(area.center() - galley.size() / 2.0, galley, color);
+        painter.rect(button.rect, (14.0 * s.k) as u8, fill, Stroke::new((2.0 * s.k).max(1.0), edge), StrokeKind::Inside);
+        draw(&painter, &button.label);
         response
     };
-    let help = button("Request help", 44.0, CYAN, CYAN);
-    let help_width = help.rect.width() / s.k;
-    if button("Settings", 44.0 + help_width + 21.0, MUTED, LINE).clicked() {
+    let help = button(&page.help, "Request help", CYAN);
+    if button(&page.settings, "Settings", LINE).clicked() {
         action = Some(Action::Settings);
     }
 
-    action = friend(ui, &painter, &s, view, r).or(action);
+    action = friend(ui, &painter, &page, view).or(action);
     Shown { action, help }
 }
 
 /// The hanging sign and what is under it.
-fn sign(ui: &egui::Ui, painter: &Painter, s: &Stage, view: &View) -> Option<Action> {
-    let working = match &view.state {
-        Some(SignState::Working { share, .. }) if view.gate == Gate::Open => Some(share.unwrap_or(0.0).clamp(0.0, 1.0)),
-        _ => None,
-    };
+fn sign(ui: &egui::Ui, painter: &Painter, page: &Home, view: &View) -> Option<Action> {
+    let working = layout::working(view);
     let lit = working.is_none_or(|p| p >= 1.0) && view.gate != Gate::Owner;
-    cable(painter, s, 400.0, TITLE, 118.0);
-    cable(painter, s, 1117.0, TITLE, 118.0);
-    let board = s.area(220.0, 116.0, 1080.0, 356.0);
-    sign_box(painter, s, board, 44.0, lit);
-    let middle = s.at(755.0, 292.0);
+    let (s, board) = (&page.stage, &page.board);
+    let at = |x: f32, y: f32| board.rect.min + vec2(x, y) * board.k;
+    for x in [180.0, 897.0] {
+        let cable = Rect::from_min_max(pos2(at(x, 0.0).x, s.rect.top()), pos2(at(x + 3.0, 0.0).x, board.rect.top() + 2.0 * board.k));
+        painter.rect_filled(cable, 0, CABLE);
+    }
+    // The sign's own units.
+    let sk = Stage { k: board.k, ..*s };
+    sign_box(painter, &sk, board.rect, 44.0, lit);
+    let middle = at(535.0, 176.0);
+    let size = 250.0 * board.k;
     if lit {
-        neon_script(painter, middle, "Minecraft", 250.0 * s.k, None);
+        neon_script(painter, middle, "Minecraft", size, None);
     } else {
-        dark_script(painter, s, middle, "Minecraft", 250.0 * s.k);
+        dark_script(painter, &sk, middle, "Minecraft", size);
         if let Some(share) = working.filter(|p| *p > 0.0) {
-            neon_script(painter, middle, "Minecraft", 250.0 * s.k, Some(s.at(225.0 + 1070.0 * share, 0.0).x));
+            neon_script(painter, middle, "Minecraft", size, Some(at(5.0 + 1070.0 * share, 0.0).x));
         }
     }
-    if let Some(share) = working {
-        return while_working(ui, painter, s, view, share);
+    if let Some(drawn) = &page.working {
+        return while_working(ui, painter, &sk, drawn, view);
     }
-
-    cable(painter, s, 480.0, 472.0, 512.0);
-    cable(painter, s, 1037.0, 472.0, 512.0);
-    let area = s.area(350.0, 510.0, 820.0, 150.0);
-    let center = s.at(760.0, 585.0);
     let mut action = None;
-    if view.gate == Gate::Owner {
-        let words = format!("{} has to say yes", capital(&view.owner));
-        painter.rect(area, (34.0 * s.k) as u8, BG, Stroke::new(3.0 * s.k, AMBER), StrokeKind::Inside);
-        write(painter, center, Align2::CENTER_CENTER, &words, s.font(text_strong, 54.0), AMBER);
-    } else {
-        let (label, size) = match &view.state {
-            Some(SignState::Ready) => ("Play", 78.0),
-            Some(SignState::Update) => ("Update and play", 58.0),
-            Some(SignState::Failed(_)) => ("Try again", 58.0),
-            Some(SignState::Asks) => ("Continue", 58.0),
-            None if view.gate == Gate::Open => ("Open Minecraft", 58.0),
-            _ => ("Install and play", 58.0),
-        };
-        let ready = !(view.in_browser && view.gate == Gate::SignIn || view.gate == Gate::Open && view.state == Some(SignState::Loading));
-        let fill = if ready { CORAL } else { CORAL.gamma_multiply(0.45) };
-        halo(painter, s, area, 34.0, CORAL, 26.0, if ready { 0.45 } else { 0.1 });
-        halo(painter, s, area, 34.0, CORAL, 90.0, if ready { 0.07 } else { 0.0 });
-        let response = press(ui, area, label);
-        let fill = if ready && response.hovered() { fill.lerp_to_gamma(Color32::WHITE, 0.12) } else { fill };
-        painter.rect_filled(area, (34.0 * s.k) as u8, fill);
-        write(painter, center, Align2::CENTER_CENTER, label, s.font(text_strong, size), INK);
-        if ready && response.clicked() {
-            action = Some(Action::Press);
+    if let Some(button) = &page.button {
+        for x in [260.0, 817.0] {
+            let cable = Rect::from_min_max(pos2(at(x, 0.0).x, board.rect.bottom()), pos2(at(x + 3.0, 0.0).x, button.rect.top() + 2.0));
+            painter.rect_filled(cable, 0, CABLE);
+        }
+        let radius = (34.0 * board.k) as u8;
+        if view.gate == Gate::Owner {
+            painter.rect(button.rect, radius, BG, Stroke::new((3.0 * board.k).max(1.5), AMBER), StrokeKind::Inside);
+        } else {
+            let ready = !(view.in_browser && view.gate == Gate::SignIn || view.gate == Gate::Open && view.state == Some(SignState::Loading));
+            let fill = if ready { CORAL } else { CORAL.gamma_multiply(0.45) };
+            halo(painter, &sk, button.rect, 34.0, CORAL, 26.0, if ready { 0.45 } else { 0.1 });
+            halo(painter, &sk, button.rect, 34.0, CORAL, 90.0, if ready { 0.07 } else { 0.0 });
+            let name = button.label.job.text.clone();
+            let response = press(ui, button.rect, &name);
+            let fill = if ready && response.hovered() { fill.lerp_to_gamma(Color32::WHITE, 0.12) } else { fill };
+            painter.rect_filled(button.rect, radius, fill);
+            if ready && response.clicked() {
+                action = Some(Action::Press);
+            }
+        }
+        draw(painter, &button.label);
+    }
+    if let Some(under) = &page.under {
+        draw(painter, under);
+    }
+    if let Some(cancel) = &page.cancel {
+        if link(ui, s, cancel, CYAN, "Cancel") {
+            action = Some(Action::CancelSignIn);
         }
     }
-    under(ui, painter, s, view).or(action)
-}
-
-/// The one line under the button.
-fn under(ui: &egui::Ui, painter: &Painter, s: &Stage, view: &View) -> Option<Action> {
-    let plain = |words: &str| (String::new(), WHITE, words.to_owned());
-    let (strong, strong_color, rest) = match view.gate {
-        Gate::Owner => plain("You\u{2019}re signed in. This starts by itself once you\u{2019}re let in."),
-        Gate::SignIn if view.in_browser => plain("Go on in your web browser\u{2026}"),
-        Gate::SignIn => match &view.problem {
-            Some(why) => plain(why),
-            None => ("Discord asks if it\u{2019}s you. ".to_owned(), WHITE, "Then it downloads and starts.".to_owned()),
-        },
-        Gate::Open => match &view.state {
-            Some(SignState::Loading) => plain("Getting the list\u{2026}"),
-            Some(SignState::Install) => plain("It downloads, then starts."),
-            Some(SignState::Update) => plain("Your worlds stay."),
-            Some(SignState::Failed(why)) => plain(why),
-            Some(SignState::Asks) => plain("There is one thing to answer first."),
-            Some(SignState::Ready) if view.offline => plain("Couldn\u{2019}t check for updates. You can still play."),
-            Some(SignState::Ready) => match view.server {
-                Some(Some(players)) => {
-                    let on = match players {
-                        0 => "Nobody\u{2019}s on yet.".to_owned(),
-                        1 => "1 person is on.".to_owned(),
-                        n => format!("{n} people are on."),
-                    };
-                    ("Server\u{2019}s up. ".to_owned(), MINT, on)
-                }
-                Some(None) => plain("The server is off right now."),
-                None => return None,
-            },
-            _ => return None,
-        },
-    };
-    let mut job = LayoutJob::default();
-    let format = |font: FontId, color| egui::TextFormat { font_id: font, color, ..Default::default() };
-    job.append(&strong, 0.0, format(s.font(text_strong, 27.0), strong_color));
-    job.append(&rest, 0.0, format(s.font(text, 27.0), SOFT));
-    job.wrap.max_width = 1080.0 * s.k;
-    job.halign = egui::Align::Center;
-    let galley = painter.layout_job(job);
-    let at = s.at(760.0, 688.0);
-    let height = galley.size().y;
-    painter.galley(at, galley, SOFT);
-    if view.in_browser && view.gate == Gate::SignIn && link(ui, s, at + vec2(0.0, height + 30.0 * s.k), "Cancel", 24.0, CYAN) {
-        return Some(Action::CancelSignIn);
-    }
-    None
+    action
 }
 
 /// No button while it works: how long, and whether to start it after.
-fn while_working(ui: &egui::Ui, painter: &Painter, s: &Stage, view: &View, share: f32) -> Option<Action> {
-    let Some(SignState::Working { left, words: doing, .. }) = &view.state else { return None };
-    let big = match left.map(words::minutes) {
-        _ if left.is_some_and(|l| l.as_secs() < 50) => "Less than a minute left".to_owned(),
-        Some(1) => "About 1 minute left".to_owned(),
-        Some(n) => format!("About {n} minutes left"),
-        None => doing.clone(),
-    };
-    let size = if left.is_some() { 58.0 } else { 46.0 };
-    write(painter, s.at(760.0, 538.0), Align2::CENTER_CENTER, &big, s.font(text_strong, size), WHITE);
-    let line = if share >= 1.0 { doing.as_str() } else { "When the sign\u{2019}s lit, it\u{2019}s in. Microsoft asks who you are, once." };
-    write(painter, s.at(760.0, 597.0), Align2::CENTER_CENTER, line, s.font(text, 25.0), SOFT);
-
-    let label = "Start the game when it\u{2019}s done";
-    let galley = painter.layout_no_wrap(label.to_owned(), s.font(text, 25.0), WHITE);
-    let width = (62.0 + 18.0) * s.k + galley.size().x;
-    let left_edge = s.at(760.0, 0.0).x - width / 2.0;
-    let center_y = s.at(0.0, 654.0).y;
-    let track = Rect::from_min_size(pos2(left_edge, center_y - 17.0 * s.k), vec2(62.0, 34.0) * s.k);
-    let whole = Rect::from_min_size(track.min, vec2(width, 34.0 * s.k)).expand(4.0);
-    let response = ui.interact(whole, ui.scope_id().with("simple-start-after"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, view.start_after, label));
+fn while_working(ui: &egui::Ui, painter: &Painter, s: &Stage, drawn: &Working, view: &View) -> Option<Action> {
+    draw(painter, &drawn.big);
+    draw(painter, &drawn.small);
+    let response = ui.interact(drawn.hit, ui.scope_id().with("simple-start-after"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, view.start_after, drawn.label.job.text.clone()));
+    let track = drawn.track;
+    let half = track.height() / 2.0;
     if view.start_after {
         halo(painter, s, track, 17.0, MINT, 16.0, 0.35);
     }
-    painter.rect_filled(track, (17.0 * s.k) as u8, if view.start_after { MINT } else { LINE });
-    let knob = if view.start_after { track.right() - 17.0 * s.k } else { track.left() + 17.0 * s.k };
-    painter.circle_filled(pos2(knob, center_y), 13.0 * s.k, Color32::from_rgb(0x06, 0x16, 0x2a));
-    painter.galley(pos2(track.right() + 18.0 * s.k, center_y - galley.size().y / 2.0), galley, WHITE);
+    painter.rect_filled(track, half as u8, if view.start_after { MINT } else { LINE });
+    let knob = if view.start_after { track.right() - half } else { track.left() + half };
+    painter.circle_filled(pos2(knob, track.center().y), half * 0.76, Color32::from_rgb(0x06, 0x16, 0x2a));
+    draw(painter, &drawn.label);
     if response.has_focus() {
-        painter.rect_stroke(whole, 8, Stroke::new(2.0, WHITE), StrokeKind::Outside);
+        painter.rect_stroke(drawn.hit, 8, Stroke::new(2.0, WHITE), StrokeKind::Outside);
     }
     response.clicked().then_some(Action::StartAfter(!view.start_after))
 }
 
 /// The four places under the snow line.
-fn pictures(ui: &egui::Ui, painter: &Painter, s: &Stage, view: &View, l: f32) -> Option<Action> {
-    let all = [
-        (Sticker::PlaceDepot, 370.0, 150.0, "Other mods"),
-        (Sticker::Mailbox, 610.0, 92.0, "Shared files"),
-        (Sticker::Spyglass, 850.0, 104.0, "My PC"),
-        (Sticker::IceWindow, 1090.0, 120.0, "Movies & shows"),
-    ];
+fn pictures(ui: &egui::Ui, painter: &Painter, page: &Home) -> Option<Action> {
+    let all = [Sticker::PlaceDepot, Sticker::Mailbox, Sticker::Spyglass, Sticker::IceWindow];
     let mut action = None;
-    let squeeze = s.squeeze();
-    let drop = s.drop();
-    for (n, (what, x, width, name)) in all.into_iter().enumerate() {
-        if n == 3 && !view.movies {
-            continue;
-        }
-        let x = x + (300.0 + n as f32 * 205.0 - x) * squeeze + l;
-        let area = s.area(x - 100.0, 835.0 + drop, 200.0, 170.0);
-        let response = press(ui, area, name);
-        let lift = if response.hovered() || response.has_focus() { 8.0 } else { 0.0 };
-        sticker::paint(painter, standing(s, what, x, 955.0 + drop - lift, width), what);
+    for picture in &page.pictures {
+        let what = all[picture.n];
+        let response = press(ui, picture.area, &picture.name.job.text);
+        let lift = if response.hovered() || response.has_focus() { 8.0 * page.stage.k } else { 0.0 };
+        let size = vec2(picture.width, picture.width * what.size().y / what.size().x);
+        let at = picture.foot - vec2(size.x / 2.0, size.y + lift);
+        sticker::paint(painter, Rect::from_min_size(at, size), what);
         let color = if lift > 0.0 { CYAN } else { WHITE };
-        write(painter, s.at(x, 985.0 + drop), Align2::CENTER_CENTER, name, s.font(text_strong, 23.0), color);
+        let galley = painter.layout_job(picture.name.job.clone());
+        painter.galley_with_override_text_color(picture.name.at, galley, color);
         if response.clicked() {
-            action = Some(Action::Open(n));
+            action = Some(Action::Open(picture.n));
         }
     }
     action
 }
 
 /// Mr. Walrus's corner.
-fn friend(ui: &egui::Ui, painter: &Painter, s: &Stage, view: &View, r: f32) -> Option<Action> {
-    let drop = s.drop();
+fn friend(ui: &egui::Ui, painter: &Painter, page: &Home, view: &View) -> Option<Action> {
+    let (s, friend) = (&page.stage, &page.friend);
+    let below = friend.walrus.foot - vec2(friend.walrus.width * 0.15, 30.0 * s.k);
+    let (size, shade) = match view.walrus {
+        Walrus::Offer { .. } => (vec2(1100.0, 330.0), 0.18),
+        _ => (vec2(620.0, 200.0), 0.15),
+    };
+    pool(painter, below, size * s.k, CYAN.gamma_multiply(shade), 0.0);
+    if let Some(block) = friend.ice {
+        ice(painter, block);
+    }
+    walrus(painter, friend.walrus, view.moves);
+    for line in [&friend.who, &friend.said, &friend.small].into_iter().flatten() {
+        draw(painter, line);
+    }
     match &view.walrus {
-        Walrus::Greets => {
-            pool(painter, s.at(1640.0 + r, 950.0 + drop), vec2(620.0, 200.0) * s.k, CYAN.gamma_multiply(0.15), 0.0);
-            ice(painter, s, 1440.0 + r, 975.0 + drop, 170.0);
-            walrus(painter, s, 1690.0 + r, 988.0 + drop, 350.0, view.moves);
-            who(painter, s, 1400.0 + r, 490.0 + drop);
-            say(painter, s, 1400.0 + r, 522.0 + drop, 32.0, words::FIRST, 500.0);
-            who_is_it(ui, s, 1440.0 + r, drop, words::WHO_IS_IT).then_some(Action::WhoIsIt)
-        }
-        Walrus::Quiet => {
-            pool(painter, s.at(1640.0 + r, 950.0 + drop), vec2(620.0, 200.0) * s.k, CYAN.gamma_multiply(0.15), 0.0);
-            ice(painter, s, 1540.0 + r, 975.0 + drop, 120.0);
-            walrus(painter, s, 1710.0 + r, 985.0 + drop, 250.0, view.moves);
-            who_is_it(ui, s, 1540.0 + r, drop, words::WHO_IS_IT).then_some(Action::WhoIsIt)
-        }
-        Walrus::Away(name) => {
-            pool(painter, s.at(1640.0 + r, 950.0 + drop), vec2(620.0, 200.0) * s.k, CYAN.gamma_multiply(0.15), 0.0);
-            walrus(painter, s, 1690.0 + r, 985.0 + drop, 280.0, view.moves);
-            who_is_it(ui, s, 1650.0 + r, drop, &words::bring_back(name)).then_some(Action::BringBack)
-        }
-        Walrus::Offer { said, carries_on } => {
-            pool(painter, s.at(1500.0 + r, 960.0 + drop), vec2(1100.0, 330.0) * s.k, CYAN.gamma_multiply(0.18), 0.0);
-            ice(painter, s, 1190.0 + r, 1030.0 + drop, 320.0);
-            walrus(painter, s, 1590.0 + r, 1050.0 + drop, 570.0, view.moves);
-            let x = 1360.0 + r;
-            who(painter, s, x, 176.0);
-            let spoken = say(painter, s, x, 208.0, 40.0, said, 530.0);
-            let y = spoken.bottom() + 18.0 * s.k;
-            let mut small = words::OFFER.to_owned();
-            if *carries_on {
-                small = format!("{small}\n{}", words::CARRIES_ON);
+        Walrus::Greets | Walrus::Quiet => link(ui, s, &friend.link, CYAN, words::WHO_IS_IT).then_some(Action::WhoIsIt),
+        Walrus::Away(name) => link(ui, s, &friend.link, CYAN, &words::bring_back(name)).then_some(Action::BringBack),
+        Walrus::Offer { .. } => {
+            let mut action = None;
+            if let Some(crack) = &friend.crack {
+                let response = press(ui, crack.rect, words::CRACK);
+                halo(painter, s, crack.rect, 14.0, CYAN, 22.0, 0.3);
+                let fill = if response.hovered() { Color32::from_rgb(0x10, 0x1c, 0x3c) } else { BG };
+                painter.rect(crack.rect, (14.0 * s.k) as u8, fill, Stroke::new((3.0 * s.k).max(1.5), CYAN), StrokeKind::Inside);
+                draw(painter, &crack.label);
+                action = response.clicked().then_some(Action::Crack);
             }
-            let under = lines(painter, s, pos2(spoken.left(), y), &small, s.font(text, 22.0), SOFT, 31.0, 470.0);
-
-            let top = under.bottom() + 24.0 * s.k;
-            let galley = painter.layout_job(kit::spaced_job(&words::CRACK.to_uppercase(), s.font(mono, 23.0), CYAN, 0.12));
-            let button = Rect::from_min_size(pos2(under.left(), top), vec2(galley.size().x + 72.0 * s.k, 76.0 * s.k));
-            let response = press(ui, button, words::CRACK);
-            halo(painter, s, button, 14.0, CYAN, 22.0, 0.3);
-            let fill = if response.hovered() { Color32::from_rgb(0x10, 0x1c, 0x3c) } else { BG };
-            painter.rect(button, (14.0 * s.k) as u8, fill, Stroke::new(3.0 * s.k, CYAN), StrokeKind::Inside);
-            painter.galley(button.center() - galley.size() / 2.0, galley, CYAN);
-            let mut action = response.clicked().then_some(Action::Crack);
-            let not_now = pos2(button.right() + (34.0 + 46.0) * s.k, button.center().y - 2.0 * s.k);
-            if link(ui, s, not_now, words::NOT_NOW, 24.0, SOFT) {
+            if link(ui, s, &friend.link, SOFT, words::NOT_NOW) {
                 action = Some(Action::NotNow);
             }
             action
         }
     }
-}
-
-fn who_is_it(ui: &egui::Ui, s: &Stage, x: f32, drop: f32, words: &str) -> bool {
-    link(ui, s, s.at(x, 1014.0 + drop), words, 22.0, CYAN)
-}
-
-/// "the owner" at the start of a button.
-fn capital(name: &str) -> String {
-    let mut chars = name.chars();
-    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }

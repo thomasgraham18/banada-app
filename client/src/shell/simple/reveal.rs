@@ -12,11 +12,12 @@ use banada_ui::{
     text_strong,
 };
 use eframe::egui::{
-    self, epaint::Mesh, pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2,
+    self, epaint::Mesh, pos2, text::LayoutJob, vec2, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2,
 };
 
 use super::{
-    home::{self, Stage, BG, CORAL, CYAN, INK, MINT, PINK, WHITE},
+    home::{self, BG, CORAL, CYAN, INK, MINT, WHITE},
+    layout::{self, Stage},
     words,
 };
 use crate::{
@@ -57,6 +58,8 @@ struct Scene {
     s: Stage,
     /// Where the buddy stands, and how far the village moved with it.
     cx: f32,
+    /// The buddy's foot, in units.
+    foot: f32,
     center: Pos2,
     radius: f32,
 }
@@ -71,7 +74,6 @@ impl App {
     pub(crate) fn reveal_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let rect = ui.available_rect_before_wrap();
-        let s = Stage::of(rect);
         let moves = self.buddy.moves();
         let was_done = self.simple.reveal.done;
         let skip = ctx.input(|i| {
@@ -79,52 +81,55 @@ impl App {
         });
         let t = self.simple.reveal.progress(moves, skip);
         let painter = ui.painter_at(rect);
-        let spare = s.width - 1920.0;
-        let cx = 1040.0 + spare * if spare < 0.0 { 0.75 } else { 0.5 };
+        let settings = self.settings.get();
+        let name = settings.buddy.name.clone();
+        // He kept a place for one put away; a new one brought the power back.
+        let said = if settings.wants_buddy { words::reveal(&name) } else { words::welcome_back(&name) };
+        let friend = self.friends.others().first().map(buddy::lineup::owner).map(str::to_owned);
+        let measure = |job: LayoutJob| painter.layout_job(job).size();
+        let page = layout::reveal(rect, &name, &said, friend.as_deref(), &measure);
+        let s = page.stage;
+        let (cx, foot, drop) = (page.cx, page.foot, page.drop);
         let ease = 1.0 - (1.0 - (t / RING).min(1.0)).powi(3);
-        let scene = Scene { s, cx, center: s.at(cx, 640.0 + s.drop()), radius: RADIUS * ease * s.k };
+        let scene = Scene { s, cx, foot, center: s.at(cx, foot - 335.0), radius: RADIUS * ease * s.k };
         let dx = cx - 1040.0;
-        let drop = s.drop();
 
         painter.rect_filled(rect, 0, BG);
-        home::dark_world(&painter, &s, 0.0, 210.0 + dx);
-        labels(&painter, &scene, self.friends.others().first().map(buddy::lineup::owner), false);
-        lit_world(&painter, &scene, dx);
-        labels(&painter, &scene, self.friends.others().first().map(buddy::lineup::owner), true);
+        home::dark_world(&painter, &s, 0.0, 210.0 + dx, drop);
+        labels(&painter, &scene, &page, false);
+        lit_world(&painter, &scene, dx, drop);
+        labels(&painter, &scene, &page, true);
         burst(&painter, &scene);
 
         // The ring it stands on, the buddy, and its name over it.
-        let settings = self.settings.get();
-        let right = s.width - 1920.0;
-        let rx = 310.0_f32.min(1392.0 + right - 20.0 - cx).max(230.0);
-        let ring = scene.s.at(cx, 940.0 + drop);
+        // Short of his words.
+        let rx = ((page.who.rect.left() - rect.left()) / s.k - cx - 14.0).clamp(230.0, 310.0);
+        let rx = if s.width < 1574.0 { 250.0 } else { rx };
+        let ring = scene.s.at(cx, foot - 35.0);
         ellipse(&painter, ring, vec2(rx, 62.0) * s.k, Color32::from_rgb(0x07, 0x1a, 0x2c), Stroke::new(5.0 * s.k, MINT));
         ellipse(&painter, ring, vec2(rx * 0.79, 42.0) * s.k, Color32::TRANSPARENT, Stroke::new(2.5 * s.k, MINT.gamma_multiply(0.5)));
-        let dressed = buddy::of(settings);
-        let foot = scene.s.at(cx, 975.0 + drop);
-        art::paint_buddy(&painter, &dressed, foot, 430.0 * s.k, Pose::default());
-        let name = settings.buddy.name.clone();
-        let wide = painter.layout_no_wrap(name.clone(), kit::script(270.0), WHITE).size().x;
-        let size = 270.0 * (760.0 / wide).min(1.0);
-        home::neon_script(&painter, s.at(cx, 268.0), &name, size * s.k, None);
+        let dressed = buddy::of(self.settings.get());
+        art::paint_buddy(&painter, &dressed, scene.s.at(cx, foot), page.buddy.width(), Pose::default());
+        home::neon_script(&painter, page.name_at, &name, page.name_size, None);
 
-        home::walrus(&painter, &s, 1755.0 + right, 1050.0 + drop, 330.0, moves);
-        home::who(&painter, &s, 1392.0 + right, 882.0 + drop);
-        // He kept a place for one put away; a new one brought the power back.
-        let said = if settings.wants_buddy { words::reveal(&name) } else { words::welcome_back(&name) };
-        home::say(&painter, &s, 1392.0 + right, 914.0 + drop, 28.0, &said, 260.0);
+        home::walrus(&painter, page.walrus, moves);
+        // The wave front can pass behind his words: something dark under them.
+        let behind = page.who.rect.union(page.said.rect).expand(10.0 * s.k);
+        painter.rect_filled(behind, (14.0 * s.k) as u8, BG.gamma_multiply(0.85));
+        home::draw(&painter, &page.who);
+        home::draw(&painter, &page.said);
 
-        let play = self.sign_card(ui, &painter, &s, right);
+        let play = self.sign_card(ui, &painter, &s, page.card_x);
         self.sidebar(&painter, &s, t);
 
         // "Come in": the only way on.
         let label = "Come in";
-        let area = s.area(cx - 130.0, 1014.0 + drop, 260.0, 58.0);
+        let area = page.come_in.rect;
         let response = home::press(ui, area, label);
         let fill = if response.hovered() { Color32::from_rgb(0x10, 0x1c, 0x3c) } else { BG };
         home::halo(&painter, &s, area, 14.0, CYAN, 20.0, 0.3);
-        painter.rect(area, (14.0 * s.k) as u8, fill, Stroke::new(2.0 * s.k, CYAN), StrokeKind::Inside);
-        home::spaced(&painter, area.center(), Align2::CENTER_CENTER, &label.to_uppercase(), s.font(mono, 20.0), CYAN, 0.12);
+        painter.rect(area, (14.0 * s.k) as u8, fill, Stroke::new((2.0 * s.k).max(1.0), CYAN), StrokeKind::Inside);
+        home::draw(&painter, &page.come_in.label);
         if was_done && response.clicked() {
             self.settings.update(|s| (s.reveal_due, s.wants_buddy) = (false, true));
             self.go(Page::Home);
@@ -139,14 +144,18 @@ impl App {
     }
 
     /// The sign the player came for, small and never gone out. True: Play.
-    fn sign_card(&mut self, ui: &egui::Ui, painter: &Painter, s: &Stage, right: f32) -> bool {
-        let x = 1520.0 + right;
+    fn sign_card(&mut self, ui: &egui::Ui, painter: &Painter, s: &Stage, x: f32) -> bool {
         home::cable(painter, s, x + 80.0, 36.0, 72.0);
         home::cable(painter, s, x + 280.0, 36.0, 72.0);
         let board = s.area(x, 70.0, 360.0, 220.0);
         home::sign_box(painter, s, board, 28.0, true);
         home::neon_script(painter, s.at(x + 178.0, 141.0), "Minecraft", 82.0 * s.k, None);
         let Some((_, sign)) = self.sign() else { return false };
+        if let SignState::Working { left, .. } = &sign.state {
+            // Still coming: say so rather than leave the card empty.
+            let words = left.map_or_else(|| "Downloading".to_owned(), |left| format!("About {} min left", words::minutes(left)));
+            home::write(painter, s.at(x + 180.0, 233.0), Align2::CENTER_CENTER, &words, text_strong(s.size(30.0)), WHITE);
+        }
         let label = match sign.state {
             SignState::Ready => "Play",
             SignState::Update => "Update and play",
@@ -154,11 +163,12 @@ impl App {
             _ => return false,
         };
         let area = s.area(x + 28.0, 198.0, 304.0, 70.0);
+        let area = Rect::from_center_size(area.center(), vec2(area.width(), area.height().max(layout::LEAST_PRESS)));
         let response = home::press(ui, area, label);
         let fill = if response.hovered() { CORAL.lerp_to_gamma(Color32::WHITE, 0.12) } else { CORAL };
         home::halo(painter, s, area, 16.0, CORAL, 24.0, 0.35);
         painter.rect_filled(area, (16.0 * s.k) as u8, fill);
-        home::write(painter, area.center(), Align2::CENTER_CENTER, label, s.font(text_strong, 30.0), INK);
+        home::write(painter, area.center(), Align2::CENTER_CENTER, label, text_strong(s.size(30.0)), INK);
         response.clicked()
     }
 
@@ -193,36 +203,33 @@ impl App {
             } else {
                 (Color32::from_rgb(0x3d, 0x46, 0x7c), Color32::from_rgb(0x23, 0x2b, 0x55))
             };
-            let font = s.font(if n == 1 { mono_bold } else { mono }, 19.0);
+            let font = (if n == 1 { mono_bold } else { mono })(s.size(19.0));
             let painter = painter.with_clip_rect(s.area(30.0, y, 204.0, 60.0));
             home::write(&painter, s.at(30.0, y + 25.0), Align2::LEFT_CENTER, name, font, color);
             painter.rect_filled(s.area(30.0, y + 50.0, 204.0, 2.0), 0, line);
         }
         let help = s.area(30.0, 996.0 + drop, 204.0, 52.0);
+        let help = Rect::from_center_size(help.center(), vec2(help.width(), help.height().max(layout::LEAST_PRESS)));
         painter.rect(help, (14.0 * s.k) as u8, BG, Stroke::new(2.0 * s.k, CYAN), StrokeKind::Inside);
-        home::spaced(painter, help.center(), Align2::CENTER_CENTER, "REQUEST HELP", s.font(mono, 16.0), CYAN, 0.12);
+        home::spaced(painter, help.center(), Align2::CENTER_CENTER, "REQUEST HELP", mono(s.size(16.0)), CYAN, 0.12);
     }
 }
 
 /// The places' names: dim outside the light, in their colours inside.
-fn labels(painter: &Painter, scene: &Scene, friend: Option<&str>, lit: bool) {
+fn labels(painter: &Painter, scene: &Scene, page: &layout::Reveal, lit: bool) {
     let s = &scene.s;
-    let first = friend.map_or_else(|| "Your igloo".to_owned(), |name| format!("{name}\u{2019}s igloo"));
-    let all = [(first.as_str(), 555.0, CYAN), ("Harbour", 790.0, CYAN), ("Game room", 1350.0, PINK), ("Snow market", 1570.0, MINT)];
-    // Closer together where Mr. Walrus stands closer.
-    let spread = (1.0 - s.squeeze() * 0.2).min(1.0);
-    for (name, x, color) in all {
-        let at = s.at(scene.cx + (x - 1040.0) * spread, 832.0 + s.drop());
+    for (name, x, y, color, _) in &page.labels {
+        let at = s.at(*x, *y);
         if lit != scene.lit(at) {
             continue;
         }
-        let color = if lit { color } else { Color32::from_rgb(0x3d, 0x46, 0x7c) };
-        home::write(painter, at, Align2::CENTER_CENTER, name, s.font(text_strong, 22.0), color);
+        let color = if lit { *color } else { Color32::from_rgb(0x3d, 0x46, 0x7c) };
+        home::write(painter, at, Align2::CENTER_CENTER, name, text_strong(s.size(22.0)), color);
     }
 }
 
 /// The sky, the village and the snow inside the ring.
-fn lit_world(painter: &Painter, scene: &Scene, dx: f32) {
+fn lit_world(painter: &Painter, scene: &Scene, dx: f32, drop: f32) {
     let s = &scene.s;
     let (center, radius) = (scene.center, scene.radius);
     if radius <= 0.0 {
@@ -274,7 +281,6 @@ fn lit_world(painter: &Painter, scene: &Scene, dx: f32) {
             painter.circle_filled(at, (1.2 + (i % 3) as f32 * 0.6) * s.k, Color32::from_rgb(0xcf, 0xe6, 0xff).gamma_multiply(0.7));
         }
     }
-    let drop = s.drop();
     for (what, x, width) in home::VILLAGE {
         let place: Rect = home::standing(s, what, x + 210.0 + dx, 800.0 + drop, width);
         sticker::paint_in_circle(painter, place, what, center, radius);
@@ -345,7 +351,7 @@ fn burst(painter: &Painter, scene: &Scene) {
         return;
     }
     let roll = |i: u32| ((i * 61 + 17) % 101) as f32 / 101.0;
-    let drop = s.drop();
+    let drop = scene.foot - 975.0;
     let white = Color32::from_rgb(0xea, 0xff, 0xff);
     for i in 0..30 {
         let a = std::f32::consts::PI * (1.13 + 0.74 * i as f32 / 29.0);
