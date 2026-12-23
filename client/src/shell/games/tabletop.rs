@@ -143,6 +143,10 @@ impl Type {
     pub fn strong(stage: &Stage, units: f32) -> Type {
         Type::new(text_strong(stage.font(units)), 0.0, LEAST_WORDS, false)
     }
+    /// A heading in the neon script.
+    pub fn script(stage: &Stage, units: f32) -> Type {
+        Type::new(kit::script(stage.font(units)), 0.0, LEAST_WORDS, false).glowing()
+    }
     /// Small mono capitals, spread out.
     pub fn label(stage: &Stage, units: f32) -> Type {
         Type::new(mono(stage.label(units)), 0.12, LEAST_LABEL, true)

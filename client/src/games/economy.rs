@@ -38,7 +38,7 @@ pub const WALRUS_BELOW: u32 = 25;
 /// And tops the purse up to this.
 pub const WALRUS_TO: u32 = 50;
 /// Brick by Brick: the first away haul or tap of a day, the day's order, and
-/// the first Thaw. Its landmarks' shells are in `bricks::Landmark`.
+/// the first Thaw. Landmarks pay no shells: each speeds the crew up.
 /// The first game against buddies each day, won or only played.
 pub const SOLO_WON: u32 = 10;
 pub const SOLO_PLAYED: u32 = 5;
@@ -240,7 +240,7 @@ pub fn bet_unit(save: &IglooSave) -> Shells {
 }
 
 /// Two figures kept, rounded down, and never under 1.
-fn two_figures(mut unit: Shells) -> Shells {
+pub(super) fn two_figures(mut unit: Shells) -> Shells {
     let mut tens = 0;
     while unit >= 100u32 {
         unit = unit.div_rem(10).0;

@@ -332,7 +332,7 @@ impl World {
             5 => {
                 let tool = Tool::ALL[self.n(2) as usize];
                 self.act(format!("tool {tool:?}"), LEDGER, move |s| {
-                    let price = bricks::tool_price(&s.bricks, tool);
+                    let price = bricks::tool_price(s, tool);
                     if bricks::buy_tool(s, tool) { took(price.unwrap_or_default()) } else { none() }
                 });
             }
@@ -358,14 +358,9 @@ impl World {
         let friends = self.friends.clone();
         let next = bricks::next(&self.save().bricks, &friends);
         let Some((landmark, price)) = next else { return };
-        let key = if landmark == Landmark::Guests { 100 + self.save().bricks.guests.len() as u64 } else { landmark as u64 };
-        let given = self.act(format!("build {landmark:?}"), LEDGER, move |s| {
-            let Some((_, gain)) = bricks::build(s, &friends) else { return none() };
-            Moved { gave: gain.bonus, took: price, earns: false }
+        self.act(format!("build {landmark:?}"), LEDGER, move |s| {
+            if bricks::build(s, &friends).is_some() { took(price) } else { none() }
         });
-        if !given.is_zero() {
-            self.once(ONCE_EVER, "landmark", key);
-        }
     }
 
     fn shopping(&mut self, what: u64) {

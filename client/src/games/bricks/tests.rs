@@ -26,15 +26,12 @@ fn sh(n: u64) -> Shells {
     Shells::from(n)
 }
 
-/// Build everything there is this Night, for free: the purse ends as it was
-/// plus what the landmarks paid, which is returned.
-fn build_all(s: &mut IglooSave, friends: &[Friend]) -> Shells {
-    let mut paid = Shells::ZERO;
+/// Build everything there is this Night, for free: the purse ends as it was.
+fn build_all(s: &mut IglooSave, friends: &[Friend]) {
     while let Some((_, price)) = next(&s.bricks, friends) {
         s.shells += price;
-        paid += build(s, friends).unwrap().1.bonus;
+        build(s, friends).unwrap();
     }
-    paid
 }
 
 /// The prices as main worked them out, in bricks.
@@ -151,40 +148,61 @@ fn a_kind_of_crew_shows_once_the_one_before_is_in_reach() {
 }
 
 #[test]
-fn taps_grow_with_age_tools_and_the_village() {
+fn mittens_make_taps_half_as_strong_again_each_level() {
     let mut s = IglooSave { shells: 1_000_000u32.into(), ..Default::default() };
     assert_eq!([0, 3, 99].map(|stage| tap_power(&s, stage)), [1, 4, 4].map(sh));
+    let mut taps = Vec::new();
     for _ in 0..3 {
         assert!(buy_tool(&mut s, Tool::Mittens));
+        taps.push(tap_power(&s, 3));
     }
     assert!(!buy_tool(&mut s, Tool::Mittens), "three levels");
+    assert_eq!(taps, [6, 8, 10].map(sh));
+    // With no village they cost the floors, today's old prices.
     assert_eq!(s.shells, sh(1_000_000 - 5_550));
-    assert_eq!(tap_power(&s, 0), sh(15));
-    assert!(buy_tool(&mut s, Tool::IcePick));
-    assert_eq!(tap_power(&s, 1), sh(17));
     s.bricks.warm_mittens = true;
-    assert_eq!(tap_power(&s, 1), sh(34));
+    assert_eq!(tap_power(&s, 3), sh(20));
     // A big village: a two-thousandth of a minute's work, mittens on top.
     s.bricks.crew[Crew::Kiln as usize] = 10;
-    assert_eq!(tap_power(&s, 1), sh(200_000 / 2_000 * 2));
+    assert_eq!(tap_power(&s, 1), sh(200_000 / 2_000 * 2 * 5 / 2));
     s.bricks.tools = [u32::MAX; 2];
     s.bricks.crew = [0; 6];
-    assert_eq!(tap_power(&s, 3), sh((4 + 28) * 2));
+    assert_eq!(tap_power(&s, 3), sh(4 * 2 * 5 / 2));
+}
+
+#[test]
+fn tool_prices_follow_the_village_and_the_ice_pick_lengthens_the_flurry() {
+    let mut s = with_crew(Crew::Kiln, 10);
+    let minute = base_rate(&s);
+    assert_eq!(minute, sh(200_000));
+    assert_eq!(tool_price(&s, Tool::Mittens), Some(sh(400_000)));
+    assert_eq!(tool_price(&s, Tool::IcePick), Some(sh(1_000_000)));
+    assert_eq!(flurry_ms(&s.bricks), 60_000);
+    s.shells = Shells::MAX;
+    for _ in 0..3 {
+        assert!(buy_tool(&mut s, Tool::IcePick));
+    }
+    assert_eq!((tool_price(&s, Tool::IcePick), flurry_ms(&s.bricks)), (None, 120_000));
+    let mut f = Flurry::default();
+    for i in 0..u64::from(FLURRY_TAPS) {
+        f.tap(i * 200, flurry_ms(&s.bricks));
+    }
+    assert_eq!(f.left, 120_000);
 }
 
 #[test]
 fn eight_taps_a_second_count() {
     let mut f = Flurry::default();
-    assert_eq!((0..20).filter(|i| f.tap(i * 10)).count(), 8);
-    assert!(!f.tap(999));
-    assert!(f.tap(1_000), "the first tap is a second old");
+    assert_eq!((0..20).filter(|i| f.tap(i * 10, FLURRY_MS)).count(), 8);
+    assert!(!f.tap(999, FLURRY_MS));
+    assert!(f.tap(1_000, FLURRY_MS), "the first tap is a second old");
 }
 
 #[test]
 fn the_flurry_fills_drains_and_runs_out() {
     let mut f = Flurry::default();
     for i in 0..5 {
-        f.tap(i * 200);
+        f.tap(i * 200, FLURRY_MS);
     }
     f.pass(3_999);
     assert_eq!(f.meter, 4);
@@ -193,12 +211,12 @@ fn the_flurry_fills_drains_and_runs_out() {
     f.pass(60_000);
     assert_eq!(f.meter, 0);
     for i in 0..19 {
-        f.tap(100_000 + i * 200);
+        f.tap(100_000 + i * 200, FLURRY_MS);
     }
     assert!(!f.on());
-    f.tap(200_000);
+    f.tap(200_000, FLURRY_MS);
     assert!(f.on() && f.meter == FLURRY_TAPS);
-    f.tap(200_500);
+    f.tap(200_500, FLURRY_MS);
     assert_eq!((f.pass(45_000), f.on()), (45_000, true));
     assert_eq!((f.pass(45_000), f.on(), f.meter), (15_000, false, 0));
 }
@@ -360,8 +378,8 @@ fn guest_igloos_are_for_up_to_ten_friends_and_never_block() {
     let shells = s.shells;
     // Friends who turn up later still get theirs.
     let many = friends(13);
-    assert_eq!(build_all(&mut s, &many), sh(10 * 20));
-    assert_eq!((s.bricks.guests.len(), s.shells), (10, shells + 200));
+    build_all(&mut s, &many);
+    assert_eq!((s.bricks.guests.len(), s.shells), (10, shells));
     assert_eq!(s.bricks.guests[0], Guest { key: "key-F0".into(), name: "F0".into() });
     // Who signed in since keeps the same igloo.
     let mut signed = many.clone();
@@ -383,20 +401,49 @@ fn friends_with_an_igloo_who_are_in_are_visiting() {
     assert_eq!(visitors(&s, &list).iter().map(|f| f.owner.as_str()).collect::<Vec<_>>(), ["Sam", "Jo"]);
     s.guests.clear();
     assert_eq!(wave(&mut IglooSave::default()), None, "no crew yet: the wave is kept");
-    assert_eq!(wave(&mut s).unwrap().made, sh(600));
+    // Ten minutes of the crew, with the guest igloos' ten percent.
+    assert_eq!(wave(&mut s).unwrap().made, sh(660));
     assert_eq!(wave(&mut s), None, "once a day");
     economy::opened(&mut s, 2);
     assert!(wave(&mut s).is_some());
 }
 
 #[test]
-fn landmark_shells_are_paid_once_even_after_a_thaw() {
+fn a_landmark_speeds_the_crew_up_at_once_and_a_thaw_changes_nothing() {
+    let mut s = with_crew(Crew::Snowman, 10);
+    s.shells = sh(200);
+    assert_eq!(base_rate(&s), sh(60));
+    build(&mut s, &[]).unwrap();
+    assert_eq!((base_rate(&s), s.shells), (sh(66), Shells::ZERO), "no gift, ten percent");
+    let two = friends(2);
+    build_all(&mut s, &two);
+    // Seven landmarks, and the two guest igloos as one.
+    assert_eq!((s.bricks.boosts(), base_rate(&s)), (8, sh(108)));
+    assert!(thaw(&mut s, Memory::WarmMittens, 30).unwrap().bonus >= sh(u64::from(economy::FIRST_THAW)));
+    assert_eq!(s.bricks.boosts(), 8, "the same after the Thaw: the guest igloos aren't counted twice");
+    build_all(&mut s, &two);
+    assert_eq!(s.bricks.boosts(), 16, "eight stars, and eight built again");
+    thaw(&mut s, Memory::LongNights, 60).unwrap();
+    assert_eq!((s.bricks.stars, s.bricks.boosts()), (17, 17));
+}
+
+#[test]
+fn a_save_from_before_has_its_bonus_and_no_guest_igloo_twice() {
+    let old: BrickSave = serde_json::from_str(r#"{"crew":[10,0,0,0,0,0],"built":["igloo","lanterns"],"paid":["igloo","lanterns"],"guests":[{"key":"a","name":"A"}],"guests_paid":1}"#).unwrap();
+    assert_eq!(old.boosts(), 3, "what stands in the first Winter counts at once");
+    // In a later Winter the guest igloos were there for the last Thaw.
+    let later = BrickSave { night: 2, stars: 8, ..old.clone() };
+    assert_eq!(later.boosts(), 10);
+    // Ones first built after a Thaw count at once.
     let mut s = IglooSave::default();
-    let ten = friends(10);
-    assert_eq!(build_all(&mut s, &ten), sh(25 + 50 + 75 + 200 + 100 + 150 + 250 + 400));
-    assert_eq!(thaw(&mut s, Memory::WarmMittens, 30).unwrap().bonus, sh(u64::from(economy::FIRST_THAW)), "with no crew, the least");
-    assert_eq!(build_all(&mut s, &ten), Shells::ZERO, "the ice rink pays nothing either");
-    assert_eq!(thaw(&mut s, Memory::LongNights, 60).unwrap().bonus, Shells::ZERO);
+    build_all(&mut s, &[]);
+    thaw(&mut s, Memory::LongNights, 1).unwrap();
+    let before = s.bricks.boosts();
+    s.shells = price(&s.bricks, Landmark::Igloo);
+    build(&mut s, &[]).unwrap();
+    assert_eq!(s.bricks.boosts(), before + 1);
+    build_all(&mut s, &friends(1));
+    assert_eq!(s.bricks.boosts(), before + u64::from(s.bricks.standing()));
 }
 
 #[test]
@@ -554,7 +601,7 @@ fn edited_numbers_saturate() {
     assert!(s.shells > Shells::PURSE);
     assert_eq!((s.bricks.night, s.bricks.stars), (u32::MAX, u32::MAX));
     let mut f = Flurry::default();
-    f.tap(u64::MAX);
+    f.tap(u64::MAX, FLURRY_MS);
     f.pass(u64::MAX);
 }
 
