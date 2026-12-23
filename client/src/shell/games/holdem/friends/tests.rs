@@ -38,7 +38,7 @@ impl Rig {
 
     fn frame(&mut self) -> String {
         self.time += 0.1;
-        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 900.0))), time: Some(self.time), ..Default::default() };
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1500.0, 900.0))), time: Some(self.time), ..Default::default() };
         let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true, village: &mut Default::default() };
         let (table, friends, time) = (&mut self.table, self.friends.others(), self.time);
         let mut out = self.ctx.run_ui(input, |ui| {

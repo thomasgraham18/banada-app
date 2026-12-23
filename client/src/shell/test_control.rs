@@ -464,6 +464,21 @@ impl App {
                 self.test_state()
             }
             // The crown of the hands of the day on the player and a friend.
+            "solo" => {
+                self.need_buddy()?;
+                let words = ["hand", "lost", "pushed", "bust", "blackjack", "split", "both", "four", "insurance", "even", "surrendered"];
+                let word = one_of(first, &words, str::to_owned, "state")?;
+                self.games.test_solo(word, &mut self.settings, &mut self.friends);
+                self.go(Page::Igloo21);
+                self.test_state()
+            }
+            "unit" => {
+                let unit = number(first, Shells::PURSE)?;
+                self.need_buddy()?;
+                *crate::games::economy::TEST_UNIT.lock().unwrap_or_else(|e| e.into_inner()) = Some(unit);
+                self.games.igloo.update(|i| i.table_unit = unit);
+                self.test_state()
+            }
             "crown" => {
                 self.need_buddy()?;
                 self.friends.test_crown(first != Some("off"));

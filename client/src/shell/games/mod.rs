@@ -398,6 +398,14 @@ impl Games {
         self.cards.show_table(state, &mut self.igloo, settings, friends);
     }
 
+    /// UI testing: `do solo <word>`, a hand on Igloo 21's own table
+    /// (`Cards::preview`).
+    #[cfg(feature = "ui-testing")]
+    pub fn test_solo(&mut self, word: &str, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
+        self.cards.test_solo();
+        self.cards.preview(&[word], &mut self.igloo, settings, friends);
+    }
+
     /// UI testing: `do hands <state>` (`Cards::show_hands`).
     #[cfg(feature = "ui-testing")]
     pub fn test_hands(&mut self, state: &str, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
