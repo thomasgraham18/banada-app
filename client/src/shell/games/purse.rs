@@ -61,16 +61,6 @@ pub(super) fn wants(ui: &egui::Ui, sizes: &Sizes, save: &IglooSave) -> f32 {
     shell_wide(sizes.shell) + sizes.gap + number.size().x
 }
 
-/// The least width a low column asks for: the number's name beside the treats
-/// too, or it takes a line of its own.
-pub(super) fn wants_low(ui: &egui::Ui, sizes: &Sizes, save: &IglooSave) -> f32 {
-    let name = save.shown().name().map_or(0.0, |_| {
-        let galley = ui.painter().layout_job(kit::spaced_job(&save.shown().words_steady().to_uppercase(), sizes.label.clone(), Color32::WHITE, sizes.spacing));
-        galley.size().x + 2.0 * sizes.gap + 1.0
-    });
-    wants(ui, sizes, save).max(name + Treats::lay(ui, sizes, save).wide())
-}
-
 /// One line of the purse's capitals or sentences, no wider than `room`.
 fn line(ui: &egui::Ui, sizes: &Sizes, room: f32, words: &str, color: Color32) -> Arc<Galley> {
     fit::line(ui.painter(), room, LEAST_TEXT, sizes.label.clone(), sizes.spacing, color, words)
@@ -151,7 +141,7 @@ pub(super) fn paint(ui: &mut egui::Ui, room: Room, sizes: &Sizes, save: &IglooSa
             row(ui, rect, sizes, &shells, save, note);
             rect
         }
-        Room::Column { at, wide, low } => column(ui, at, wide, low, sizes, &shells, save, note),
+        Room::Column { at, wide, low } => column(ui, at, wide, low, sizes, &shells, note),
     }
 }
 
@@ -195,9 +185,9 @@ fn row(ui: &mut egui::Ui, rect: Rect, sizes: &Sizes, shells: &Rolled, save: &Igl
     }
 }
 
-/// "Your shells", the shell and number, the number's name, then the treats.
+/// "Your shells", the shell and number, then the note.
 #[allow(clippy::too_many_arguments)]
-fn column(ui: &mut egui::Ui, at: Pos2, wide: f32, low: bool, sizes: &Sizes, shells: &Rolled, save: &IglooSave, note: Note) -> Rect {
+fn column(ui: &mut egui::Ui, at: Pos2, wide: f32, low: bool, sizes: &Sizes, shells: &Rolled, note: Note) -> Rect {
     let right = at.x;
     // Low: the note takes the label's place.
     let (over, color) = match (low, note) {
@@ -206,7 +196,7 @@ fn column(ui: &mut egui::Ui, at: Pos2, wide: f32, low: bool, sizes: &Sizes, shel
     };
     let label = line(ui, sizes, wide, &over.to_uppercase(), color);
     let mut all = against(ui, at, label);
-    let mut y = all.bottom();
+    let y = all.bottom();
 
     let shell = shell_wide(sizes.shell);
     let laid = shells.lay(ui.painter(), (wide - shell - sizes.gap).max(1.0), &sizes.digits, sizes.least, 0.0);
@@ -215,38 +205,11 @@ fn column(ui: &mut egui::Ui, at: Pos2, wide: f32, low: bool, sizes: &Sizes, shel
     let left = number.left() - sizes.gap - shell;
     counted(ui, sizes, shells, number, number.center().y, Rect::from_min_max(pos2(left, number.top()), number.max));
     all |= Rect::from_min_max(pos2(left, number.top()), number.max);
-    y = number.bottom();
+    let y = number.bottom();
 
-    // Low: the number's name shares the treats' line.
-    let name = shells.name.as_ref().map(|n| n.to_uppercase());
-    if let (false, Some(name)) = (low, &name) {
-        let galley = line(ui, sizes, wide, name, kit::pal::muted());
-        let name = against(ui, pos2(right, y), galley);
-        all |= name;
-        y = name.bottom();
-    }
-    // Nothing about treats where they can't be used: the note stands there.
-    if let (false, Some((words, color))) = (low, note.filter(|n| n.0.starts_with(UNUSED))) {
-        let galley = line(ui, sizes, wide, &words.to_uppercase(), color);
-        return all | against(ui, pos2(right, y), galley);
-    }
-    let treats = Treats::lay(ui, sizes, save);
-    let (treats_wide, middle) = (treats.wide(), y + 1.0 + sizes.treat / 2.0);
-    let under = middle + sizes.treat / 2.0;
-    treats.paint(ui, right - treats_wide, middle);
-    all |= Rect::from_min_max(pos2(right - treats_wide, y), pos2(right, under));
-
-    // Beside the treats where it fits, else under them.
-    let more = match (low, &name, note) {
-        (true, Some(name), _) => Some((name.clone(), kit::pal::muted())),
-        (false, _, Some((words, color))) => Some((words.to_uppercase(), color)),
-        _ => None,
-    };
-    let Some((words, color)) = more else { return all };
-    let beside = wide - treats_wide - 2.0 * sizes.gap;
-    let one = ui.painter().layout_job(kit::spaced_job(&words, sizes.label.clone(), color, sizes.spacing)).size().x;
-    let galley = line(ui, sizes, if one <= beside { beside } else { wide }, &words, color);
-    let at = if one <= beside { pos2(right - treats_wide - 2.0 * sizes.gap, middle - galley.size().y / 2.0) } else { pos2(right, under) };
-    all | against(ui, at, galley)
+    // The number's name is on the pointer; treats show where they can be bet.
+    let Some((words, color)) = note.filter(|_| !low) else { return all };
+    let galley = line(ui, sizes, wide, &words.to_uppercase(), color);
+    all | against(ui, pos2(right, y), galley)
 }
 
