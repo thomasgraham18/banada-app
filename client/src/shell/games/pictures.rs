@@ -7,7 +7,7 @@ use banada_ui::{
     sprite::Pose,
     sticker::{self, Sticker},
 };
-use eframe::egui::{Color32, Painter, Rect};
+use eframe::egui::{pos2, Color32, ColorImage, Id, Painter, Rect, TextureFilter, TextureHandle, TextureOptions};
 
 use crate::shell::buddy;
 
@@ -34,6 +34,27 @@ pub fn polar_pulse(painter: &Painter, rect: Rect, color: Color32) {
 /// A slope with spikes of ice on it.
 pub fn snow_run(painter: &Painter, rect: Rect, color: Color32) {
     sticker_tile(painter, rect, Sticker::SnowRun, color);
+}
+
+/// Hunter, Brick by Brick's foreman, watching from his half-built wall. The
+/// picture is one file, so another can be dropped in its place.
+const FOREMAN: &[u8] = include_bytes!("../../../../assets/buddies/hunter-foreman.png");
+
+pub fn foreman(painter: &Painter, rect: Rect, alpha: f32) {
+    let id = Id::unique("hunter-foreman");
+    let texture = painter.ctx().data(|d| d.get_temp::<TextureHandle>(id)).unwrap_or_else(|| {
+        let picture = eframe::icon_data::from_png_bytes(FOREMAN).expect("the foreman's picture is a PNG");
+        let size = [picture.width as usize, picture.height as usize];
+        let image = ColorImage::from_rgba_unmultiplied(size, &picture.rgba);
+        let options = TextureOptions { mipmap_mode: Some(TextureFilter::Linear), ..TextureOptions::LINEAR };
+        let texture = painter.ctx().load_texture("hunter-foreman", image, options);
+        painter.ctx().data_mut(|d| d.insert_temp(id, texture.clone()));
+        texture
+    });
+    let size = texture.size_vec2();
+    let size = size * (rect.width() / size.x).min(rect.height() / size.y);
+    let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    painter.image(texture.id(), Rect::from_center_size(rect.center(), size), whole, Color32::WHITE.gamma_multiply(alpha));
 }
 
 /// The treat jar.

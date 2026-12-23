@@ -655,9 +655,10 @@ impl Player {
             }
             let guests = self.save.bricks.guests_paid;
             let new = !self.save.bricks.paid.contains(&landmark);
-            let Some((_, gain)) = bricks::build(&mut self.save, &self.friends) else { break };
+            if bricks::build(&mut self.save, &self.friends).is_none() {
+                break;
+            }
             self.spent += price;
-            self.gain(gain);
             if if landmark == Landmark::Guests { self.save.bricks.guests_paid > guests } else { new } {
                 self.news(format!("Built: {}", landmark.label()));
             }
@@ -723,7 +724,7 @@ impl Player {
         // Taps are a small part of it: bought when they hardly matter.
         let most = if self.taste == Taste::Buyer { self.save.shells } else { self.save.shells.part(1, 20) };
         for tool in Tool::ALL {
-            while let Some(price) = bricks::tool_price(&self.save.bricks, tool).map(Shells::from).filter(|p| *p <= most) {
+            while let Some(price) = bricks::tool_price(&self.save, tool).filter(|p| *p <= most) {
                 if !bricks::buy_tool(&mut self.save, tool) {
                     break;
                 }

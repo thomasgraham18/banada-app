@@ -201,11 +201,12 @@ impl Window {
     /// Everything but what is out of reach at the bottom.
     fn look(&self, frame: &Frame, wrong: &mut Vec<String>) {
         let sideways = |rect: Rect, clip: Rect, page: Rect| {
-            if rect.left() < page.left() - 0.5 {
+            // A letter's box has a pixel of its own around the ink.
+            if rect.left() < page.left() - HAIR {
                 Some("is past the left edge")
-            } else if rect.right() > page.right() + 0.5 {
+            } else if rect.right() > page.right() + HAIR {
                 Some("is past the right edge")
-            } else if rect.left() < clip.left() - 0.5 || rect.right() > clip.right() + 0.5 {
+            } else if rect.left() < clip.left() - HAIR || rect.right() > clip.right() + HAIR {
                 Some("is cut at the side")
             } else {
                 None

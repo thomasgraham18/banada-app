@@ -183,8 +183,7 @@ impl Friend {
                 bricks::Landmark::Guests => self.p.save.bricks.guests.len() as u32 >= self.p.save.bricks.guests_paid,
                 _ => !self.p.save.bricks.paid.contains(&l),
             });
-            if let Some((_, gain)) = bricks::build(&mut self.p.save, &self.p.friends) {
-                self.p.gain(gain);
+            if bricks::build(&mut self.p.save, &self.p.friends).is_some() {
                 (bought, new) = (bought + 1, new || first_time == Some(true));
                 continue;
             }
@@ -196,7 +195,7 @@ impl Friend {
                     continue;
                 }
             }
-            if let Some(tool) = Tool::ALL.into_iter().find(|t| bricks::tool_price(&self.p.save.bricks, *t).is_some_and(|p| Shells::from(p) <= self.p.save.shells)) {
+            if let Some(tool) = Tool::ALL.into_iter().find(|t| bricks::tool_price(&self.p.save, *t).is_some_and(|p| p <= self.p.save.shells)) {
                 if bricks::buy_tool(&mut self.p.save, tool) {
                     let level = self.p.save.bricks.level(tool);
                     new |= level > self.seen.tools[tool as usize];
@@ -246,7 +245,7 @@ impl Friend {
             while at < seconds.min(FIRST_MINUTES) {
                 if at % 60 < TAP_BURST {
                     for k in 0..TAPS_A_SECOND {
-                        if flurry.tap(at * 1_000 + k * 1_000 / TAPS_A_SECOND) {
+                        if flurry.tap(at * 1_000 + k * 1_000 / TAPS_A_SECOND, bricks::flurry_ms(&self.p.save.bricks)) {
                             let gain = bricks::tap(&mut self.p.save, stage);
                             self.p.gain(gain);
                         }

@@ -259,7 +259,7 @@ pub(super) fn shop(save: &mut IglooSave, friends: &[Friend], day: u32, now: u64,
         }
         let most = save.shells.part(1, 20);
         for tool in Tool::ALL {
-            if bricks::tool_price(&save.bricks, tool).is_some_and(|p| Shells::from(p) <= most) {
+            if bricks::tool_price(save, tool).is_some_and(|p| p <= most) {
                 bricks::buy_tool(save, tool);
             }
         }

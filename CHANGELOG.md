@@ -7,21 +7,27 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+<!-- release: big -->
+
 ### Added
 - **Game hours:** Banada now keeps how long you play each game, by month and year, on a new "Game hours"
   page under Play. It counts Steam and Epic games, Minecraft, and full-screen games Windows knows about, while
   Banada is running. It stays on your PC, and a box on the page switches it off.
 
 ### Changed
+- **Brick by Brick, redrawn:** bigger lists and buttons that grow with the window. Every row says what you get, what it costs and when you can have it, and Hunter points out what pays back fastest.
+- **Buildings pay at once:** each one adds 10% to everything your village earns from the moment it stands, and keeps it through a Thaw. The one-off shell gift for building is gone.
+- **Tools you can feel:** each pair of mittens makes taps half as strong again, and each ice pick makes the Flurry 20 seconds longer. Their prices now follow your village.
+- **A new player card:** a friend's card, and your own, is your buddy in its own neon frame with its level, a few
+  numbers and the send buttons at the foot. FLIP turns it over to the rest. In a low window a
+  friend's card lies down, so it stays easy to read.
+- The buddy's places are one slim bar with your treats and every digit of your shells beside it. In a small window
+  only the place you are on keeps its name.
+- Game hours and the bar of places fit small and very wide windows better: small print never gets too tiny to read.
 - **A new game room:** every game stands on a shelf with what it is under its name. Pick one and it lands on
   Mr. Walrus's table with you at it, with your bet as chips under it. Open tables, Game night, the boards and
   Thaw & Order are beside it. Igloo 21, Hold'em, Polar Pulse and Snow Run open with one click. On a small
   window a game's options open with an Options button.
-- **A new player card:** a friend's card, and your own, is your buddy in its own neon frame with its level, a few
-  numbers and the send buttons at the foot. FLIP turns it over to the rest.
-- The buddy's places are one slim bar with your treats and every digit of your shells beside it. In a small window
-  only the place you are on keeps its name.
-- Game hours and the bar of places fit small and very wide windows better: small print never gets too tiny to read.
 
 ### Fixed
 - Mr. Walrus's game room: the column with Game night, the tables and the picked game no longer runs off the right edge of the window.

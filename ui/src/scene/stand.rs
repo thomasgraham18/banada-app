@@ -1,0 +1,275 @@
+//! Standing something on the ground: the darker patch under it, its shadow laid
+//! away from the moon, itself tinted blue the further off it is, and a lip of
+//! snow over its foot. A `Stage` takes everything that stands and paints it
+//! back to front, the light on top.
+
+use eframe::egui::{
+    epaint::{Mesh, PathShape, PathStroke},
+    pos2, vec2, Color32, ColorImage, Context, Id, Painter, Pos2, Rect, Shape, TextureHandle, TextureOptions, Vec2,
+};
+
+use super::{
+    front,
+    layout::{depth, Layout, Place},
+    light::{self, Lights},
+    mesh,
+    palette::Palette,
+    places::{self, MOON},
+    plate::{self, Plate},
+};
+use crate::{
+    buddy::{feet, paint_buddy, Dressed},
+    buddy3d, finish,
+    sprite::Pose,
+    sticker::{self, Sticker},
+    tokens::theme,
+};
+
+type Draw<'a> = Box<dyn FnOnce(&Painter) + 'a>;
+
+/// How a sticker is shown.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Shown {
+    /// Its owner is away.
+    pub away: bool,
+    /// The finish it was bought in (`finish`), 0 for none.
+    pub finish: u8,
+}
+
+/// The village as it is being put together for one frame.
+pub struct Stage<'a> {
+    pub layout: &'a Layout,
+    pub palette: Palette,
+    /// Seconds, for what moves; `None` holds it still.
+    pub time: Option<f64>,
+    pub lights: Lights,
+    /// What lies flat on the ground, under everything that stands.
+    under: Vec<Draw<'a>>,
+    /// Each with how far down the picture it stands.
+    standing: Vec<(f32, Draw<'a>)>,
+    plates: Vec<(Pos2, Plate)>,
+    /// Where the lighthouse stands, while it shines.
+    pub(super) beam: Option<Place>,
+}
+
+/// How much of its own colour something keeps at depth `y` (in its group's
+/// units): blue comes first with distance, never grey.
+fn tint(y: f32, away: bool) -> Color32 {
+    let near = ((y - 520.0) / 520.0).clamp(0.0, 1.0);
+    let night = match near {
+        _ if away => Color32::from_rgb(128, 158, 219),
+        t if t < 0.3 => Color32::from_rgb(173, 204, 255),
+        t if t < 0.55 => Color32::from_rgb(199, 224, 255),
+        t if t < 0.85 => Color32::from_rgb(230, 242, 255),
+        _ => Color32::WHITE,
+    };
+    // By day distance hardly tints at all.
+    if crate::look().light { night.lerp_to_gamma(Color32::WHITE, 0.6) } else { night }
+}
+
+/// Lies flat: no shadow and no snow over its foot.
+fn flat(what: Sticker) -> bool {
+    matches!(what, Sticker::IceRink | Sticker::FishingHole | Sticker::WishingHole)
+}
+
+/// The shadow of a picture over `rect`, laid towards the viewer and skewed away
+/// from the moon. `nudge` moves it, for a soft edge.
+pub(super) fn shadow_of(rect: Rect, x: f32, nudge: f32) -> impl Fn(Pos2) -> Pos2 {
+    let skew = ((x - MOON.x) / 60.0).clamp(-24.0, 38.0).to_radians().tan();
+    let middle = pos2(rect.center().x, rect.bottom());
+    move |p: Pos2| {
+        let down = (middle.y - p.y) * 0.34;
+        pos2(p.x - skew * down + nudge, middle.y + down)
+    }
+}
+
+/// A buddy's shape in black, standing still, to lay down as its shadow: the
+/// texture, the side of its square in it, and where its feet are.
+fn silhouette(ctx: &Context, d: &Dressed) -> Option<(TextureHandle, f32, f32)> {
+    let id = Id::unique(("banada-village-silhouette", buddy3d::who(d)));
+    if let Some(found) = ctx.data(|data| data.get_temp::<(TextureHandle, f32, f32)>(id)) {
+        return Some(found);
+    }
+    const SIDE: u32 = 128;
+    let (mut rgba, square) = buddy3d::picture(d, SIDE, false, None)?;
+    for p in rgba.as_chunks_mut::<4>().0 {
+        *p = [0, 0, 0, p[3]];
+    }
+    let image = ColorImage::from_rgba_premultiplied([SIDE as usize; 2], &rgba);
+    let texture = ctx.load_texture("village-silhouette", image, TextureOptions::LINEAR);
+    let found = (texture, square / SIDE as f32, buddy3d::square_foot(d, square) / SIDE as f32);
+    ctx.data_mut(|data| data.insert_temp(id, found.clone()));
+    Some(found)
+}
+
+/// How dark a shadow is, of 255, for each of the two passes that soften it.
+fn shadow() -> u8 {
+    if crate::look().light { 24 } else { 40 }
+}
+
+impl<'a> Stage<'a> {
+    pub fn new(layout: &'a Layout) -> Stage<'a> {
+        Stage {
+            layout,
+            palette: Palette::of(theme()),
+            time: None,
+            lights: Lights::default(),
+            under: Vec::new(),
+            standing: Vec::new(),
+            plates: Vec::new(),
+            beam: None,
+        }
+    }
+
+    /// Something that lies on the ground.
+    pub fn lay(&mut self, draw: impl FnOnce(&Painter) + 'a) {
+        self.under.push(Box::new(draw));
+    }
+
+    /// Anything painted, standing as far down the picture as `at`.
+    pub fn add(&mut self, at: Place, draw: impl FnOnce(&Painter) + 'a) {
+        let row = at.y + self.layout.offset(at.group).y;
+        self.standing.push((row, Box::new(draw)));
+    }
+
+    /// A name over a roof, or a goal under its site: its bottom middle (or,
+    /// below, its top middle) at `at` on screen.
+    pub fn plate(&mut self, at: Pos2, plate: Plate) {
+        self.plates.push((at, plate));
+    }
+
+    /// The darker patch under something this wide whose foot is at `foot`.
+    fn patch(&mut self, foot: Pos2, width: f32) {
+        let shade = self.palette.shade.gamma_multiply(0.55);
+        let middle = foot + vec2(4.0 * self.layout.scale, -width * 0.02);
+        self.lay(move |painter| {
+            painter.add(mesh::soft_ellipse(middle, vec2(width * 0.5, width * 0.085), shade, 0.8, 1.2));
+        });
+    }
+
+    /// Stand a sticker at `at`. Gives where its picture is.
+    pub fn sticker(&mut self, what: Sticker, at: Place, shown: Shown) -> Rect {
+        let rect = self.layout.rect(at, what.size());
+        let foot = self.layout.to_screen(at.group, at.x, at.y);
+        let s = self.layout.scale;
+        let shadowed = !flat(what) && what != Sticker::Harbour;
+        if what != Sticker::Harbour && what != Sticker::Gate {
+            self.patch(foot, rect.width());
+        }
+        if shadowed {
+            let lying = rect.translate(vec2(0.0, -rect.height() * 0.03));
+            self.lay(move |painter| {
+                for nudge in [-2.0 * s, 2.0 * s] {
+                    sticker::paint_warped(painter, lying, what, Color32::from_black_alpha(shadow()), shadow_of(lying, at.x, nudge));
+                }
+            });
+        }
+        let (tint, time) = (tint(at.y, shown.away), self.time);
+        self.add(at, move |painter| {
+            finish::paint(painter, shown.finish, time, |painter| sticker::paint_warped(painter, rect, what, tint, |p| p));
+        });
+        if shadowed && !matches!(what, Sticker::Gate | Sticker::Bandstand) {
+            let island = what == Sticker::Lighthouse;
+            let color = if island { self.palette.lake } else { self.palette.snow(at.y - 40.0) };
+            self.lip(at, rect.width(), color);
+        }
+        rect
+    }
+
+    /// Snow banked over the foot of something `width` points wide.
+    fn lip(&mut self, at: Place, width: f32, color: Color32) {
+        let foot = self.layout.to_screen(at.group, at.x, at.y);
+        let s = self.layout.scale;
+        let b = width * 0.56;
+        let k = (width * 0.05).max(8.0 * s);
+        let edge = self.palette.lip_edge.gamma_multiply(0.7);
+        let line = (3.0 * depth(at.y)).max(2.0) * s;
+        self.add(at, move |painter| {
+            let p = |dx: f32, dy: f32| foot + vec2(dx * b, dy * k);
+            let top = mesh::chain(
+                p(-1.0, 0.7),
+                &[
+                    (p(-0.8, -1.1), p(-0.5, -0.5)),
+                    (p(-0.2, 0.3), p(0.1, -0.1)),
+                    (p(0.4, -0.5), p(0.62, -0.7)),
+                    (p(0.85, -0.9), p(1.0, 0.7)),
+                ],
+            );
+            // The underside, a quadratic whose x runs evenly from side to side.
+            let under = |x: f32| {
+                let t = ((foot.x + b - x) / (2.0 * b)).clamp(0.0, 1.0);
+                foot.y + k * ((1.0 - t) * (1.0 - t) * 0.7 + 2.0 * (1.0 - t) * t * 1.7 + t * t * 0.7)
+            };
+            let upper: Vec<(Pos2, Color32)> = top.iter().map(|&q| (q, color)).collect();
+            let lower: Vec<(Pos2, Color32)> = top.iter().map(|&q| (pos2(q.x, under(q.x).max(q.y)), color)).collect();
+            painter.add(mesh::ribbon(&upper, &lower));
+            painter.add(PathShape::line(top, PathStroke::new(1.0, color)));
+            for side in [
+                mesh::quadratic(p(-0.9, -0.1), p(-0.76, -0.95), p(-0.5, -0.5)),
+                mesh::quadratic(p(0.4, -0.45), p(0.75, -1.1), p(0.9, 0.0)),
+            ] {
+                painter.add(PathShape::line(side, PathStroke::new(line, edge)));
+            }
+        });
+    }
+
+    /// A buddy standing with its feet at `at`, `at.width` tall where the scale
+    /// is 1.
+    pub fn buddy(&mut self, d: Dressed, at: Place) {
+        let high = at.width * self.layout.per_unit(at.y);
+        let ground = self.layout.to_screen(at.group, at.x, at.y);
+        let tall = buddy3d::tall(&d);
+        // `paint_buddy` draws a tall one smaller.
+        let size = high / tall.min(0.92);
+        let square = size * (0.92 / tall).min(1.0);
+        let width = high * 0.8;
+        self.patch(ground, width);
+        self.lay(move |painter| {
+            let Some((texture, share, foot)) = silhouette(painter.ctx(), &d) else { return };
+            let side = square / share;
+            let rect = Rect::from_min_size(ground - vec2(side / 2.0, side * foot), Vec2::splat(side));
+            // Its feet are what the shadow turns about.
+            let warp = shadow_of(Rect::from_min_max(rect.min, pos2(rect.right(), ground.y)), at.x, 0.0);
+            let mut shape = Mesh::with_texture(texture.id());
+            // The picture as `picture` gives it looks right: mirrored, as they stand.
+            shape.add_rect_with_uv(rect, Rect::from_min_max(pos2(1.0, 0.0), pos2(0.0, 1.0)), Color32::from_white_alpha(shadow() * 2));
+            shape.vertices.iter_mut().for_each(|v| v.pos = warp(v.pos));
+            painter.add(Shape::mesh(shape));
+        });
+        let time = self.time;
+        self.add(at, move |painter| {
+            // Mirrored: they look left, towards the middle of their own plot.
+            let pose = Pose { flip: true, play: time.map(|t| (crate::sprite::Play::Idle, t)), ..Pose::default() };
+            paint_buddy(painter, &d, ground + vec2(0.0, feet(size)), size, pose);
+        });
+        self.lip(at, width, self.palette.snow(at.y - 40.0));
+    }
+
+    /// Paint it all: what lies, what stands from the back, the light, what is
+    /// in front, and the names over everything.
+    pub fn paint(mut self, painter: &Painter) {
+        let painter = painter.with_clip_rect(self.layout.scene.intersect(painter.clip_rect()));
+        for draw in self.under.drain(..) {
+            draw(&painter);
+        }
+        // A stable sort: parts of one thing keep their order.
+        self.standing.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, draw) in self.standing.drain(..) {
+            draw(&painter);
+        }
+        if let Some(lighthouse) = self.beam {
+            light::beams(&painter, self.layout, lighthouse, &mut self.lights);
+        }
+        self.lights.paint(&painter);
+        front::paint(&painter, self.layout, &self.palette);
+        for (at, plate) in &self.plates {
+            plate::plate(&painter, self.layout, *at, plate);
+        }
+    }
+
+    /// The top of the Sleepy Bear, for what is put on it and over it.
+    pub(super) fn home_top(&self) -> f32 {
+        let what = Sticker::IglooAwake.size();
+        places::HOME.y - places::HOME.width * depth(places::HOME.y) * what.y / what.x
+    }
+}
