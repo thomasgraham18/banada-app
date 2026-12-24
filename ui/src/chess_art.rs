@@ -37,8 +37,11 @@ pub struct Set<'a> {
     pub kings: [King<'a>; 2],
     /// Plain figurines only, no creatures.
     pub classic: bool,
-    /// A square's side, in points.
+    /// A square's side, in points: the size the pieces' pictures are made at.
     pub square: f32,
+    /// Drawn this much larger than made. A piece on its way between rows of a
+    /// board seen in perspective grows without a new picture every frame.
+    pub grow: f32,
 }
 
 impl<'a> Set<'a> {
@@ -90,19 +93,12 @@ pub fn act_of(set: &Set, piece: Piece) -> Act {
     species_of(set, piece).map_or(Act::Hop, Act::of)
 }
 
-/// The two square colours, light then dark: the theme's ground and line,
-/// mixed so that both coats stand clear on both.
-pub fn squares() -> [Color32; 2] {
-    squares_in(crate::look())
-}
-
-fn squares_in(look: &crate::Look) -> [Color32; 2] {
-    if look.light {
-        [look.ground.lerp_to_gamma(look.line, 0.22), look.ground.lerp_to_gamma(look.line, 0.72)]
-    } else {
-        [look.line.lerp_to_gamma(look.text, 0.12), look.ground.lerp_to_gamma(look.line, 0.62)]
-    }
-}
+/// The two squares of the board of ice, light then dark, each from its far
+/// left corner to its near right one. Ice is ice: the same in every theme.
+pub const ICE: [[Color32; 3]; 2] = [
+    [Color32::from_rgb(0x86, 0xa9, 0xe4), Color32::from_rgb(0x73, 0x9a, 0xd9), Color32::from_rgb(0x63, 0x89, 0xcb)],
+    [Color32::from_rgb(0x23, 0x40, 0x7f), Color32::from_rgb(0x1d, 0x36, 0x70), Color32::from_rgb(0x18, 0x2e, 0x63)],
+];
 
 /// A side's colours.
 struct Coat {
@@ -423,6 +419,7 @@ pub fn paint_piece(painter: &Painter, set: &Set, piece: Piece, foot: Pos2, momen
             pose.scale = Vec2::splat(grown);
         }
     }
+    pose.scale *= set.grow;
     let rect = Rect::from_min_size(pos2(at.x - s / 2.0, at.y - s), Vec2::splat(s));
     let play = if set.classic { None } else { play_of(set, piece, moment) };
     // The graphics card draws the creature, and what is over it lies on top.
@@ -457,8 +454,10 @@ pub fn placed_foot(from: Pos2, to: Pos2, placed: &Placed, square: f32) -> Pos2 {
 /// One moment of `taker` capturing `taken`: both pieces and the act's
 /// effects. `from` and `to` are the two squares' feet (for en passant, `to`
 /// is the square of the pawn that is taken; the caller slides on from there).
+/// `set` is sized for `to`; the taker begins `from_grow` times that.
 /// The board draws every other piece itself.
-pub fn paint_capture(painter: &Painter, set: &Set, taker: Piece, taken: Piece, from: Pos2, to: Pos2, t: f32) {
+#[allow(clippy::too_many_arguments)]
+pub fn paint_capture(painter: &Painter, set: &Set, taker: Piece, taken: Piece, from: Pos2, to: Pos2, from_grow: f32, t: f32) {
     let s = set.square;
     let act = act_of(set, taker);
     let f: Frame = signature::frame(act, t);
@@ -493,7 +492,8 @@ pub fn paint_capture(painter: &Painter, set: &Set, taker: Piece, taken: Piece, f
     if let Some(t) = f.streak {
         paint_streak(painter, taker_at - vec2(0.0, 0.35 * s), (to - from).normalized(), s, t);
     }
-    paint_piece(painter, set, taker, taker_at, Moment::Act(act, t));
+    let grown = Set { grow: from_grow + (1.0 - from_grow) * f.taker.along.clamp(0.0, 1.0), ..*set };
+    paint_piece(painter, &grown, taker, taker_at, Moment::Act(act, t));
     if let Some(t) = f.puff {
         paint_puff(painter, middle + vec2(0.0, 0.25 * s), s, t);
     }

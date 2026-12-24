@@ -21,16 +21,16 @@ fn contrast(a: Color32, b: Color32) -> f32 {
 }
 
 #[test]
-fn both_coats_stand_clear_on_both_squares_in_every_theme() {
-    for theme in Theme::ALL {
-        let squares = squares_in(theme.look());
-        assert!(contrast(squares[0], squares[1]) >= 1.35, "{theme:?}: the board's squares look alike");
-        assert!(light(squares[0]) > light(squares[1]), "{theme:?}");
-        for square in squares {
-            for coat in [&WHITE, &BLACK] {
-                let best = contrast(coat.fill, square).max(contrast(coat.rim, square));
-                assert!(best >= 3.0, "{theme:?} {square:?}: {best}");
-            }
+fn both_coats_stand_clear_on_both_squares() {
+    let [light_ice, dark_ice] = ICE;
+    assert!(contrast(light_ice[1], dark_ice[1]) >= 1.35, "the board's squares look alike");
+    assert!(light(light_ice[1]) > light(dark_ice[1]));
+    for square in light_ice.into_iter().chain(dark_ice) {
+        for coat in [&WHITE, &BLACK] {
+            let best = contrast(coat.fill, square).max(contrast(coat.rim, square));
+            // The approved drawing's middle blue is a shade under 3 to 1
+            // against Black's coat.
+            assert!(best >= 2.8, "{square:?}: {best}");
         }
     }
     // And the figurine on its plinth.
@@ -61,7 +61,7 @@ fn every_piece_draws() {
     let kings = kings.iter().map(King::Buddy).chain([King::Walrus]);
     for king in kings {
         for classic in [false, true] {
-            let set = Set { kings: [king, king], classic, square: 64.0 };
+            let set = Set { kings: [king, king], classic, square: 64.0, grow: 1.0 };
             for kind in KINDS {
                 for side in [Side::White, Side::Black] {
                     let piece = Piece { side, kind };
@@ -178,7 +178,7 @@ fn write(name: &str, width: usize, height: usize, pixels: &[[f32; 3]]) {
 
 fn square(painter: &egui::Painter, x: f32, y: f32, s: f32, dark: bool) -> egui::Pos2 {
     let rect = Rect::from_min_size(pos2(x, y), vec2(s, s));
-    painter.rect_filled(rect, 0.0, squares()[usize::from(dark)]);
+    painter.rect_filled(rect, 0.0, ICE[usize::from(dark)][1]);
     rect.center_bottom()
 }
 
@@ -205,7 +205,7 @@ fn chess_pictures() {
             crate::set_theme(theme);
             let mut canvas = Canvas::new();
             let shot = canvas.shoot(size * 6, size * 4, |p| {
-                let set = Set { kings: mine, classic: false, square: s };
+                let set = Set { kings: mine, classic: false, square: s, grow: 1.0 };
                 for (row, side) in [Side::White, Side::White, Side::Black, Side::Black].into_iter().enumerate() {
                     for (col, kind) in KINDS.into_iter().enumerate() {
                         let foot = square(p, col as f32 * s, row as f32 * s, s, (row + col) % 2 == 1);
@@ -231,11 +231,11 @@ fn chess_pictures() {
                     let row = usize::from(side == Side::Black) as f32;
                     for i in 0..29 {
                         let king = others.get(i).map_or(King::Walrus, King::Buddy);
-                        let set = Set { kings: [king, king], classic: false, square: s };
+                        let set = Set { kings: [king, king], classic: false, square: s, grow: 1.0 };
                         let foot = square(p, i as f32 * s, row * s, s, (i + row as usize) % 2 == 1);
                         paint_piece(p, &set, Piece { side, kind: Kind::King }, foot, Moment::Stand);
                     }
-                    let set = Set { kings: mine, classic: true, square: s };
+                    let set = Set { kings: mine, classic: true, square: s, grow: 1.0 };
                     for (col, kind) in KINDS.into_iter().enumerate() {
                         let foot = square(p, col as f32 * s, (row + 2.0) * s, s, (col + row as usize) % 2 == 1);
                         paint_piece(p, &set, Piece { side, kind }, foot, Moment::Stand);
@@ -255,7 +255,7 @@ fn chess_pictures() {
     let (cell_w, cell_h) = (4.0 * s + 12.0, 3.0 * s + 12.0);
     let (width, height) = ((cell_w * times.len() as f32) as usize, (cell_h * 7.0) as usize);
     let fox = dressed(Species::Fox);
-    let set = Set { kings: [King::Buddy(&fox), King::Walrus], classic: false, square: s };
+    let set = Set { kings: [King::Buddy(&fox), King::Walrus], classic: false, square: s, grow: 1.0 };
     let takers = [Kind::Queen, Kind::Rook, Kind::Bishop, Kind::Knight, Kind::Pawn, Kind::King];
     let shot = Canvas::new().shoot(width, height, |p| {
         for (row, kind) in takers.into_iter().enumerate() {
@@ -269,7 +269,7 @@ fn chess_pictures() {
                 let from = pos2(x + 0.5 * s, y + 3.0 * s);
                 let to = pos2(x + 2.5 * s, y + 2.0 * s);
                 let inside = p.with_clip_rect(Rect::from_min_size(pos2(x, y), vec2(4.0 * s, 3.0 * s)));
-                paint_capture(&inside, &set, Piece { side: Side::White, kind }, Piece { side: Side::Black, kind: Kind::Knight }, from, to, t);
+                paint_capture(&inside, &set, Piece { side: Side::White, kind }, Piece { side: Side::Black, kind: Kind::Knight }, from, to, 1.0, t);
             }
         }
         // Last row, the moments that are no capture.

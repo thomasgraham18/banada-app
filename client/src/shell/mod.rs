@@ -1422,9 +1422,9 @@ impl eframe::App for App {
         // draw on a transparent frame).
         ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
 
-        // Igloo 21 takes the whole window, without the signpost on the left.
-        // It is painted last: Home's village goes on behind it.
-        let post = (!wrapping && self.page != Page::Igloo21).then(|| self.signpost_room(ui));
+        // Igloo 21, Hold'em and a game of chess take the whole window, without the
+        // signpost on the left. It is painted last: Home's village goes on behind it.
+        let post = (!wrapping && !self.games.whole_window(self.page)).then(|| self.signpost_room(ui));
         let beside = post.map_or(0.0, |(room, _)| room.width());
         let mut nav = None;
 

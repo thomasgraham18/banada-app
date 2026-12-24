@@ -173,13 +173,15 @@ pub(in crate::shell) fn rank_tag_width(painter: &Painter, size: f32, standing: &
 pub struct Levels {
     /// The page asks "really?" before a prestige.
     confirming: bool,
+    /// "Buy as many as I can" was pressed, and takes most of the shells.
+    buying: bool,
     /// Mr. Walrus's two envelopes, while a Master is at them.
     scene: scene::Envelopes,
 }
 
 impl Levels {
     pub fn left(&mut self) {
-        self.confirming = false;
+        (self.confirming, self.buying) = (false, false);
         self.scene = Default::default();
     }
 
@@ -278,12 +280,14 @@ impl Levels {
             muted(ui, &format!("{} of {TOP}", rank.level()));
         }
         ui.add_space(space::S);
-        service(ui, &rules::standing(&save), Who::of(desk.settings.get()).dressed.buddy.species, true);
+        service(ui, &rules::standing(&save), crate::shell::buddy::of(desk.settings.get()).buddy.species, true);
         ui.add_space(space::M);
         if rules::can_prestige(&save) {
             self.prestige(ui, desk);
         } else {
             self.confirming = false;
+            let left = rules::left_after_most(&save);
+            self.buying &= left.is_some();
             let one = rules::next_price(&save).unwrap_or(Shells::MAX);
             let label = format!("Buy one level · {} shells", one.words());
             if kit::secondary_button(ui, &label, save.shells >= one) {
@@ -291,12 +295,32 @@ impl Levels {
             }
             ui.add_space(space::XS);
             let most = rules::most(&save);
-            let label = match rules::price_for(&save, most).filter(|_| most > 0) {
+            let price = rules::price_for(&save, most).filter(|_| most > 0);
+            if let (true, Some(left), Some(price)) = (self.buying, left, price) {
+                ui.label(RichText::new(format!("That leaves you {} shells.", left.words())).font(text_strong(15.0)).color(kit::pal::amber()));
+                // Where the first press was: pressed twice, nothing is bought.
+                if kit::secondary_button(ui, "Not now", true) {
+                    self.buying = false;
+                }
+                ui.add_space(space::XS);
+                if kit::primary_button(ui, &format!("Buy {most} levels · {} shells", price.words()), true) {
+                    self.buying = false;
+                    desk.igloo.update(|s| rules::buy(s, most));
+                }
+                ui.add_space(space::M);
+                muted(ui, "Levels are only for showing off.");
+                return;
+            }
+            let label = match price {
                 Some(price) => format!("Buy as many as I can ({most}) · {} shells", price.words()),
                 None => "Buy as many as I can (0)".to_owned(),
             };
             if kit::primary_button(ui, &label, most > 0) {
-                desk.igloo.update(|s| rules::buy(s, most));
+                // Most of the shells: asked first.
+                self.buying = left.is_some();
+                if !self.buying {
+                    desk.igloo.update(|s| rules::buy(s, most));
+                }
             }
         }
         ui.add_space(space::M);

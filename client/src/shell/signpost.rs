@@ -187,9 +187,13 @@ fn lay(area: Rect, window: Vec2, apart: &[bool], buddy: bool, folded: bool) -> P
         if folded {
             return Rect::from_min_size(pos2(area.left(), area.bottom() - quiet_high + i * size.y), size);
         }
-        let gap = ((area.width() - 4.0 * size.x) / 5.0).clamp(2.0, 12.0);
-        let from = area.center().x - (4.0 * size.x + 3.0 * gap) / 2.0;
-        Rect::from_min_size(pos2(from + i * (size.x + gap), area.bottom() - quiet_high), size)
+        // Request help has its word beside it, the others are pictures only.
+        let word = s.quiet * 1.15;
+        let gap = ((area.width() - 4.0 * size.x - word) / 5.0).clamp(0.0, 10.0);
+        let from = area.center().x - (4.0 * size.x + word + 3.0 * gap) / 2.0;
+        let after = if i > 1.0 { word } else { 0.0 };
+        let wide = if i == 1.0 { size.x + word } else { size.x };
+        Rect::from_min_size(pos2(from + i * (size.x + gap) + after, area.bottom() - quiet_high), vec2(wide, size.y))
     });
     // Folded, the buddy stands over the icons rather than behind them.
     let (up, tall) = if folded { (quiet_high + 14.0, LEAST_BUDDY) } else { (s.foot, s.buddy) };
@@ -497,7 +501,11 @@ impl App {
         post.paint(ui.painter());
         let mut nav = None;
         // Its snow waits empty while it is out on the page.
-        let out = matches!(self.page, Page::Feature(i) if self.features[i].has_the_buddy());
+        let out = match self.page {
+            Page::Home | Page::Buddy => true,
+            Page::Feature(i) => self.features[i].has_the_buddy(),
+            _ => false,
+        };
         if let Some((foot, tall)) = post.buddy.filter(|_| !out) {
             nav = self.buddy.on_the_snow(&mut ui, &self.settings, foot, tall);
         }
@@ -548,6 +556,10 @@ impl App {
                 response = to_the_right(response, &tip);
             }
             if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                // Pressed in the game room: back from a table to the list.
+                if sign.page == Page::GameNight && self.page == Page::GameNight {
+                    super::games::to_all_games(ui.ctx());
+                }
                 nav = Some(Nav::Go(sign.page));
             }
         }
@@ -603,11 +615,19 @@ fn dot(painter: &Painter, at: Pos2) {
     painter.circle_filled(at, 3.0, kit::accent());
 }
 
+/// `name` is what it is called and what its tip says. A wide `rect` has room
+/// for a word as well, which only Request help has.
 fn quiet_icon(ui: &mut egui::Ui, rect: Rect, icon: Icon, name: &str, chosen: bool) -> egui::Response {
     let response = ui.interact(rect, ui.scope_id().with(name), Sense::click());
     let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.12);
     let color = if chosen { kit::accent() } else { kit::pal::text_body().lerp_to_gamma(kit::pal::text(), hover) };
-    let at = Rect::from_center_size(rect.center(), Vec2::splat((rect.height() * 0.62).min(26.0)));
+    // Room for a word: the picture stands at its left.
+    let worded = rect.width() > rect.height() * 1.5;
+    let middle = if worded { pos2(rect.left() + rect.height() * 0.5, rect.center().y) } else { rect.center() };
+    let at = Rect::from_center_size(middle, Vec2::splat((rect.height() * 0.62).min(26.0)));
+    if worded {
+        ui.painter().text(pos2(rect.left() + rect.height() * 0.92, rect.center().y), egui::Align2::LEFT_CENTER, "Help", kit::text_strong((rect.height() * 0.44).min(17.0)), color);
+    }
     if chosen {
         paint::glow(ui.painter(), rect.center(), rect.height() * 0.6, kit::accent().gamma_multiply(0.3));
     }

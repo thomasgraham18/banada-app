@@ -15,21 +15,39 @@ fn sq(s: &str) -> Square {
     s.parse().unwrap()
 }
 
+/// The page's room in windows from the smallest to an ultrawide.
+const PAGES: [(f32, f32); 6] = [(960.0, 624.0), (1280.0, 764.0), (1010.0, 750.0), (1920.0, 1044.0), (3440.0, 1404.0), (700.0, 1300.0)];
+
 #[test]
-fn either_way_up_every_square_is_found_again() {
-    let rect = Rect::from_min_size(pos2(10.0, 20.0), Vec2::splat(448.0));
-    for flip in [false, true] {
-        let geo = Geometry { rect, square: 56.0, flip };
-        for s in Square::all() {
-            assert_eq!(geo.square_at(geo.rect_of(s).center()), Some(s), "{s} flipped {flip}");
+fn every_square_is_found_again_from_either_side_in_every_window() {
+    for (w, h) in PAGES {
+        for flip in [false, true] {
+            let at = Layout::new(Rect::from_min_size(pos2(10.0, 20.0), vec2(w, h)), flip);
+            for s in Square::all() {
+                assert_eq!(at.square_at(at.centre(s)), Some(s), "{s} at {w} by {h}, flipped {flip}");
+                // Right into its corners, slanted as they are.
+                for corner in at.quad(s, 0.02) {
+                    assert_eq!(at.square_at(corner), Some(s), "{s} at {w} by {h}, flipped {flip}");
+                }
+                assert!(at.piece(s) >= 24.0 && at.rect.contains(at.foot(s)), "{s} at {w} by {h}");
+            }
+            assert_eq!(at.square_at(at.at(-0.1, 4.0)), None);
+            assert_eq!(at.square_at(at.at(4.0, 8.1)), None);
         }
-        assert_eq!(geo.square_at(pos2(9.0, 30.0)), None);
     }
-    let white = Geometry { rect, square: 56.0, flip: false };
-    let black = Geometry { flip: true, ..white };
-    assert_eq!(white.square_at(rect.left_bottom() + vec2(1.0, -1.0)), Some(sq("a1")));
-    assert_eq!(black.square_at(rect.right_top() + vec2(-1.0, 1.0)), Some(sq("a1")));
-    assert_eq!(black.square_at(rect.left_bottom() + vec2(1.0, -1.0)), Some(sq("h8")));
+}
+
+#[test]
+fn the_board_is_seen_from_your_side_and_nearer_is_larger() {
+    let rect = Rect::from_min_size(Pos2::ZERO, vec2(1920.0, 1044.0));
+    let white = Layout::new(rect, false);
+    let black = Layout::new(rect, true);
+    for (at, near, far) in [(white, "a1", "a8"), (black, "h8", "h1")] {
+        assert!(at.centre(sq(near)).y > at.centre(sq(far)).y);
+        assert!(at.centre(sq(near)).x < rect.center().x);
+        assert!(at.width(sq(near)) > at.width(sq(far)) * 1.15);
+        assert!(at.piece(sq(near)) > at.piece(sq(far)));
+    }
 }
 
 #[test]
@@ -52,14 +70,6 @@ fn a_pawn_on_the_last_rank_asks_what_to_be() {
 }
 
 #[test]
-fn the_squares_grow_with_the_window() {
-    assert_eq!(square_for(vec2(676.0, 548.0)), 56.0);
-    assert_eq!(square_for(vec2(996.0, 688.0)), 84.0);
-    assert_eq!(square_for(vec2(3000.0, 2000.0)), 140.0);
-    assert_eq!(square_for(vec2(200.0, 100.0)), 32.0);
-}
-
-#[test]
 fn every_end_has_its_words() {
     let seats = faces();
     let g = game("e2e4 e7e5");
@@ -73,7 +83,7 @@ fn every_end_has_its_words() {
 }
 
 fn faces() -> Vec<SeatFace> {
-    let face = |name: &str, buddy| SeatFace { name: name.to_owned(), dressed: None, buddy, away: false, standing: None };
+    let face = |name: &str, buddy| SeatFace { name: name.to_owned(), dressed: None, buddy, owner: None, away: false, standing: None };
     vec![face("You", false), face("Bjorn", true)]
 }
 
@@ -103,17 +113,15 @@ struct Rig {
     view: View,
     your: usize,
     time: f64,
-    /// Where the board's top left ended up.
-    corner: Pos2,
 }
 
-const SQUARE: f32 = 56.0;
+const ROOM: egui::Vec2 = vec2(960.0, 624.0);
 
 impl Rig {
     fn new(moves: &str, your: usize) -> Rig {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
-        let mut rig = Rig { ctx, screen: ChessScreen::default(), view: view(moves), your, time: 1.0, corner: Pos2::ZERO };
+        let mut rig = Rig { ctx, screen: ChessScreen::default(), view: view(moves), your, time: 1.0 };
         rig.frame(Vec::new());
         rig.frame(Vec::new());
         rig
@@ -121,24 +129,21 @@ impl Rig {
 
     fn frame(&mut self, events: Vec<Event>) -> Option<Play> {
         self.time += 0.05;
-        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(700.0, 560.0))), time: Some(self.time), events, ..Default::default() };
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, ROOM)), time: Some(self.time), events, ..Default::default() };
         let value = serde_json::to_value(&self.view).unwrap();
         let seats = faces();
         let (screen, your) = (&mut self.screen, self.your);
-        let (mut sent, mut corner): (Option<Value>, Pos2) = (None, Pos2::ZERO);
+        let mut sent: Option<Value> = None;
         let mut out = self.ctx.run_ui(input, |ui| {
-            corner = ui.cursor().min;
             let table = Seated { view: &value, your: Some(your), turn: &[], over: false, winners: &[], seats: &seats, left_ms: None, moves: true };
             sent = sent.take().or(screen.show(ui, &table));
         });
         out.textures_delta.clear();
-        self.corner = corner;
         sent.map(|v| serde_json::from_value(v).unwrap())
     }
 
     fn at(&self, square: &str) -> Pos2 {
-        let geo = Geometry { rect: Rect::from_min_size(self.corner, Vec2::splat(SQUARE * 8.0)), square: SQUARE, flip: self.view.white != self.your };
-        geo.rect_of(sq(square)).center()
+        Layout::new(Rect::from_min_size(Pos2::ZERO, ROOM), self.view.white != self.your).centre(sq(square))
     }
 
     fn button(at: Pos2, pressed: bool) -> Event {

@@ -477,7 +477,11 @@ impl App {
             "poker" => {
                 self.need_buddy()?;
                 let state = one_of(first, &crate::shell::games::Games::HOLDEM_STATES, |s| s.to_string(), "state")?;
-                self.games.test_holdem(state, &mut self.settings, &mut self.friends);
+                // "lesson 3": its third step.
+                let step = words.next().filter(|_| state == "lesson");
+                let step = step.map(|w| number(Some(w), 5u8)).transpose()?;
+                let state = step.map_or_else(|| state.to_owned(), |n| format!("{state}{n}"));
+                self.games.test_holdem(&state, &mut self.settings, &mut self.friends);
                 self.go(Page::Holdem);
                 self.test_state()
             }

@@ -119,6 +119,8 @@ pub(in crate::shell) struct OwnFoot {
     /// How many the purse buys at once, and what they cost together.
     pub most: u32,
     pub most_price: Shells,
+    /// What that leaves, when it takes more than half: ask first.
+    pub leaves: Option<Shells>,
     pub prestige_ready: bool,
     /// "First Lieutenant at 25".
     pub next_rank: Option<String>,
@@ -130,13 +132,15 @@ impl OwnFoot {
         let standing = rules::standing(save);
         let price = rules::next_price(save);
         let most = rules::most(save);
+        let most_price = rules::price_for(save, most).unwrap_or_default();
         let next_rank = Branch::of(species).next(ranks::level_of(&standing)).filter(|_| !save.rank.is_master()).map(|(name, at)| format!("{name} at {at}"));
         OwnFoot {
             level: if save.rank.is_master() { save.rank.master + 1 } else { save.rank.level() + 1 },
             price,
             affordable: price.is_some_and(|p| save.shells >= p),
             most,
-            most_price: rules::price_for(save, most).unwrap_or_default(),
+            most_price,
+            leaves: rules::left_after_most(save),
             prestige_ready: rules::can_prestige(save),
             next_rank,
         }
@@ -676,6 +680,17 @@ fn number_row(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, sizes: (f
     }
 }
 
+/// Where it is kept that "are you sure?" is up, and since which pass.
+fn asks(ui: &egui::Ui) -> egui::Id {
+    ui.ctx().viewport_id().0.with("buy many levels")
+}
+
+/// Whether it is up. Gone once the card has been away.
+fn asking(ui: &egui::Ui) -> bool {
+    let now = ui.ctx().cumulative_pass_nr();
+    ui.data(|d| d.get_temp::<u64>(asks(ui))).is_some_and(|last| now <= last + 3)
+}
+
 /// The foot's buttons in a row, their top at `y`, `tall` units high.
 #[allow(clippy::too_many_arguments)]
 fn buttons(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, tall: f32, sizes: (f32, f32), foot: &Foot, pressed: &mut Option<Pressed>) {
@@ -690,6 +705,34 @@ fn buttons(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, tall: f32, s
                 if fit.button(ui, fit.rect(x, y, width, tall), &lit).clicked() {
                     *pressed = Some(Pressed::Levels);
                 }
+                return;
+            }
+            let id = asks(ui);
+            if let Some(leaves) = own.leaves.filter(|_| asking(ui)) {
+                let big = (width - gap) * 2.0 / 3.0;
+                let words = format!("Buy {} levels", own.most);
+                let price = kit::roll::digits(own.most_price);
+                let parts = [Part::Words(&words), Part::Picture(Sticker::Shell, 26.0), Part::Words(&price)];
+                let mut yes = Button::lit("Buy them all", &parts);
+                yes.size = sizes.1;
+                yes.under = Some(fit::Under::Words(format!("Leaves you {}", kit::roll::digits(leaves))));
+                let bought = fit.button(ui, fit.rect(x, y, big, tall), &yes).clicked();
+                let parts = [Part::Words("Not now")];
+                let mut no = Button::quiet("Not now", &parts, kit::pal::text());
+                no.size = sizes.1;
+                // Where "Buy" was: pressed twice by accident, nothing is bought.
+                let stay = fit.button(ui, fit.rect(x + big + gap, y, width - big - gap, tall), &no).clicked();
+                if bought {
+                    *pressed = Some(Pressed::BuyMost);
+                }
+                let pass = ui.ctx().cumulative_pass_nr();
+                ui.data_mut(|d| {
+                    if bought || stay {
+                        d.remove::<u64>(id);
+                    } else {
+                        d.insert_temp(id, pass);
+                    }
+                });
                 return;
             }
             // One level to buy is what "Level up" does already.
@@ -711,7 +754,12 @@ fn buttons(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, tall: f32, s
             (many.size, many.enabled, many.gap) = (sizes.1, own.most > 0, 0.0);
             many.under = (own.most > 0).then(|| fit::Under::Figures(kit::roll::digits(own.most_price)));
             if fit.button(ui, fit.rect(x + big + gap, y, width - big - gap, tall), &many).clicked() {
-                *pressed = Some(Pressed::BuyMost);
+                if own.leaves.is_some() {
+                    let pass = ui.ctx().cumulative_pass_nr();
+                    ui.data_mut(|d| d.insert_temp(id, pass));
+                } else {
+                    *pressed = Some(Pressed::BuyMost);
+                }
             }
         }
         Foot::Friend(f) => {
@@ -818,6 +866,7 @@ fn standing(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData, foot: &Foo
         let row = button_top - 32.0;
         let (left, right) = match foot {
             Foot::Own(own) if own.prestige_ready => ("At the top".to_owned(), None),
+            Foot::Own(own) if own.leaves.is_some() && asking(ui) => ("Most of your shells".to_owned(), None),
             Foot::Own(own) => {
                 let left = if own.affordable { format!("Level {} is yours for", own.level) } else { format!("Level {} costs", own.level) };
                 (left, own.next_rank.clone())
@@ -1239,6 +1288,18 @@ mod tests {
     }
     use super::super::lineup::of_friend;
     use banada_core::buddy::{Buddy, Card, Friend};
+
+    #[test]
+    fn a_buy_that_takes_most_of_the_shells_is_asked_about() {
+        let foot = |shells: u32| OwnFoot::of(&IglooSave { shells: Shells::from(shells), ..IglooSave::default() }, banada_core::buddy::Species::Owl);
+        let much = foot(5_000);
+        assert!(much.most > 1);
+        assert_eq!(much.leaves.map(|left| left + much.most_price), Some(Shells::from(5_000_u32)));
+        // One level is what "Level up" buys, and nothing to buy is nothing to ask.
+        let one = foot(100);
+        assert_eq!((one.most, one.leaves), (1, None));
+        assert_eq!(foot(0).leaves, None);
+    }
 
     #[test]
     fn a_bare_friends_card_draws() {
