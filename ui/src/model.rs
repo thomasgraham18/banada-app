@@ -68,10 +68,6 @@ impl Default for Move {
 pub struct Held(Vec<Place>, bool);
 
 impl Held {
-    /// Each joint moved, turned (radians, as `Move::turn`) and stretched: for a `built` model.
-    pub(crate) fn of(places: impl IntoIterator<Item = [V3; 3]>) -> Held {
-        Held(places.into_iter().map(|[at, turn, stretch]| Place { at, turn: turn_of(turn), stretch }).collect(), false)
-    }
 
     /// The most any joint is turned against another pose.
     #[cfg(test)]
@@ -103,9 +99,6 @@ pub struct Stance<'a> {
     /// Its own scarf in other colours, each in shade, plain and in light: the
     /// wool, then the stripes and the fringe.
     pub scarf: Option<[[Rgb; 3]; 2]>,
-    /// What is around it, and where its joints are: in the same scene, but it
-    /// stays put when the buddy turns.
-    pub around: Option<(&'a Model, &'a Held)>,
     /// Painted over in one of the other looks: only itself, not what it wears.
     pub look: Option<LookAt>,
 }
@@ -497,26 +490,6 @@ fn colour(word: &str) -> Option<Rgb> {
     Some([(n >> 16) as u8, (n >> 8) as u8, n as u8])
 }
 
-/// A part made in code (`aura.rs`), hung on a joint of its own.
-pub(crate) struct Part {
-    pub parent: Option<usize>,
-    pub line: f32,
-    pub solids: Vec<Solid>,
-    /// The joints its corners' `pulls` count, and how high each rests above this one.
-    pub bends: Vec<(usize, f32)>,
-}
-
-/// One closed shape in one of the model's colours.
-#[derive(Clone, Default)]
-pub(crate) struct Solid {
-    pub coat: usize,
-    pub points: Vec<V3>,
-    pub normals: Vec<V3>,
-    pub faces: Vec<[u32; 3]>,
-    /// Which of the joints it bends with each corner follows, and how much; the rest goes with the first.
-    pub pulls: Vec<(u16, f32)>,
-}
-
 type Extras = HashMap<String, serde_json::Value>;
 
 fn extras(raw: &gltf::json::Extras) -> Extras {
@@ -659,24 +632,6 @@ impl Model {
         self.nodes.iter().any(|n| n.base.as_deref() == Some(base))
     }
 
-    /// A model from parts made in code, in colours of its own. Parents come first.
-    pub(crate) fn built(ramps: Vec<Vec<(f32, Rgb)>>, parts: Vec<Part>) -> Model {
-        let nodes = parts.into_iter().map(|part| Node {
-            name: String::new(),
-            parent: part.parent,
-            rest: Place { at: [0.0; 3], turn: [0.0, 0.0, 0.0, 1.0], stretch: [1.0; 3] },
-            line: part.line,
-            // Never in the coloured border: that stays around the buddy.
-            border: false,
-            base: None,
-            skin: part.bends.iter().map(|(joint, up)| (*joint, [ONE[0], ONE[1], ONE[2], [0.0, -up, 0.0, 1.0]])).collect(),
-            meshes: part.solids.into_iter().map(|s| Mesh { own: Vec::new(), material: s.coat, points: s.points, normals: s.normals, faces: s.faces, pulls: s.pulls.iter().map(|(j, w)| ([0, *j, 0, 0], [1.0 - w, *w, 0.0, 0.0])).collect() }).collect(),
-        });
-        let nodes = nodes.collect();
-        let materials = ramps.into_iter().map(|ramp| Material { name: String::new(), slot: Slot::Own, ramp, drawn: None }).collect();
-        Model { materials, nodes, bounds: [0.0; 4], turn: 0.0, size: 1.0, hat: 1.0, eyes: 1.0, ink: INK, alive: false, baked: OnceLock::new() }
-    }
-
     /// How far it stands out from its middle, and how high it is: most of it, in its own units.
     pub(crate) fn girth(&self, stance: &Stance) -> [f32; 2] {
         let (view, places) = (turned([0.0, stance.yaw, 0.0]), self.places(stance));
@@ -793,9 +748,6 @@ impl Model {
         for (thing, spot, higher) in &stance.worn {
             let Some(m) = self.wearing(&places, spot, *higher) else { continue };
             thing.draw(&mut canvas, paint, &screen, &mul(&view, &m), &thing.places(&Stance::default()), &Stance::default());
-        }
-        if let Some((aura, held)) = stance.around {
-            aura.draw(&mut canvas, paint, &screen, &Self::view(0.0), &aura.placed(held), &Stance::default());
         }
         if let Some(look) = stance.look {
             self.points(&mut canvas, &look, &screen, &view, &places);
@@ -944,19 +896,7 @@ impl Model {
         out
     }
 
-    /// A model that stands around another, as one more of its `layers`.
-    pub(crate) fn layer(self: &Arc<Self>, held: &Held, paint: &Paint) -> (Arc<Model>, Vec<[f32; 4]>) {
-        (self.clone(), self.numbers(paint, &Self::view(0.0), &self.placed(held), &Stance::default()))
-    }
 
-    /// Only a `built` one, to look at in tests.
-    #[cfg(test)]
-    pub(crate) fn alone(&self, held: &Held, [w, h]: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
-        let paint = Paint { border: [0; 3], glow: [0; 3], accent: [0; 3], accent_steps: [[0; 3]; 3] };
-        let mut canvas = Canvas { fine: 1, w, h, depth: vec![f32::MIN; w * h], colour: vec![[0; 4]; w * h], border: vec![false; w * h] };
-        self.draw(&mut canvas, &paint, &Screen { k: scale, foot, fat: 1.0 }, &Self::view(0.0), &self.placed(held), &Stance::default());
-        canvas.colour.concat()
-    }
 
     /// A material's colours, on a part worn at `base`.
     fn ramp(&self, material: usize, base: Option<&str>, trim: bool, paint: &Paint, stance: &Stance) -> Vec<(f32, Rgb)> {

@@ -34,7 +34,6 @@ fn wave(t: f32) -> Stance<'static> {
         worn: Vec::new(),
         scarf: None,
         clip: None,
-        around: None,
         look: None,
         moves: vec![
             ("body", Move { stretch: [1.0 - breath / 2.0, 1.0 + breath, 1.0 - breath / 2.0], ..Move::default() }),
