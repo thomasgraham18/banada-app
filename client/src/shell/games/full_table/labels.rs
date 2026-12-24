@@ -7,8 +7,8 @@ use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, Painter, Pos2, Rect
 use super::{
     draw::{self, ink, rgb, rgba, Xf},
     motion,
-    places::{Places, Width},
-    Scene,
+    places::{Move, Places, Width},
+    rack, Scene,
 };
 use crate::shell::games::tabletop::{self as top, Type, LEAST_LABEL, LEAST_WORDS};
 
@@ -120,22 +120,66 @@ pub(in crate::shell::games) fn side_tag(ui: &egui::Ui, places: &Places, at: Pos2
     top::named(ui, r, words);
 }
 
+/// "By the book: Hit": one quiet line centred over `x` (units; it keeps on
+/// the page), its top at `y`, the move in the colour of `like`'s button. It
+/// fades in; `id`: a new one does so anew.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::shell::games) fn book(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, x: f32, y: f32, like: Move, says: &str) {
+    let painter = ui.painter();
+    let size = places.pick(17.0, 13.5);
+    let alpha = scene.motion.fade(motion::key("book", id), 0.25);
+    let plain = painter.layout_no_wrap("By the book:".to_owned(), kit::text_medium(places.font(size)), ink::BODY.gamma_multiply(alpha));
+    let tone = rack::move_color(like).gamma_multiply(alpha);
+    let strong = painter.layout_no_wrap(says.to_owned(), kit::text_strong(places.font(size)), tone);
+    let gap = places.len(7.0);
+    let wide = plain.size().x + gap + strong.size().x;
+    let edge = places.at(pos2(8.0, 0.0)).x;
+    let right = places.at(pos2(places.vw - 8.0, 0.0)).x;
+    let middle = places.at(pos2(x, y + size * 0.6));
+    let from = pos2((middle.x - wide / 2.0).min(right - wide).max(edge), middle.y - plain.size().y / 2.0);
+    let second = pos2(from.x + plain.size().x + gap, middle.y - strong.size().y / 2.0);
+    let all = Rect::from_min_size(from, vec2(wide, plain.size().y));
+    painter.galley(from, plain, ink::BODY);
+    painter.galley(second, strong, tone);
+    top::named(ui, all, &format!("By the book: {says}"));
+}
+
 /// How it ended: large words and a sentence under them, popping up. `id`: a
 /// new one pops anew.
 pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, title: &str, sentence: &str, tone: Tone) {
+    headline_at(ui, places, scene, id, places.head, title, sentence, tone);
+}
+
+/// A question (insurance, even money): the same, and with `by_the_book` its
+/// answer on the quiet line under the sentence, in the colour of that button.
+/// The heading then stands a little higher, so that all of it ends over your
+/// cards.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::shell::games) fn question(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, title: &str, sentence: &str, by_the_book: Option<Move>) {
+    let lift = if by_the_book.is_some() { places.pick(13.0, 8.0) } else { 0.0 };
+    let under = headline_at(ui, places, scene, id, places.head - lift, title, sentence, Tone::Even);
+    if let Some(like) = by_the_book {
+        book(ui, places, scene, u64::MAX, places.cx, under, like, "No thanks");
+    }
+}
+
+/// The headline with its top at `head` (units). Returns where the sentence ends.
+#[allow(clippy::too_many_arguments)]
+fn headline_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, head: f32, title: &str, sentence: &str, tone: Tone) -> f32 {
     let painter = ui.painter();
     let size = places.pick(32.0, 21.0);
-    let head = top::words(painter, places.at(pos2(places.cx, places.head + size / 2.0)), Align2::CENTER_CENTER, places.len(600.0), title, &mono(places, size, 0.06, true), tone.color());
-    top::named(ui, head, title);
+    let heading = top::words(painter, places.at(pos2(places.cx, head + size / 2.0)), Align2::CENTER_CENTER, places.len(600.0), title, &mono(places, size, 0.06, true), tone.color());
+    top::named(ui, heading, title);
     // (The words are drawn to measure them, then moved as one.)
-    let under = places.head + size + places.pick(9.0, 5.0);
+    let under = head + size + places.pick(9.0, 5.0);
     let body = sans(places, places.pick(16.0, 13.0));
     let galley = painter.layout(sentence.to_owned(), body.font.clone(), ink::TEXT, places.len(600.0));
     let mut job = (*galley.job).clone();
     job.halign = Align::Center;
     job.sections.iter_mut().for_each(|s| s.format.line_height = Some(body.font.size * 1.3));
     let galley = painter.layout_job(job);
-    let whole = Rect::from_min_max(places.at(pos2(places.cx - 300.0, places.head)), places.at(pos2(places.cx + 300.0, under)) + vec2(0.0, galley.size().y));
+    let ends = under + galley.size().y / places.s;
+    let whole = Rect::from_min_max(places.at(pos2(places.cx - 300.0, head)), places.at(pos2(places.cx + 300.0, under)) + vec2(0.0, galley.size().y));
     let (scale, alpha) = scene.motion.pop(motion::key("head", id));
     let words = Shape::galley(places.at(pos2(places.cx, under)), galley, ink::TEXT);
     let said = words.visual_bounding_rect();
@@ -144,6 +188,7 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
     if !sentence.is_empty() {
         top::named(ui, said, sentence);
     }
+    ends
 }
 
 /// What Mr. Walrus says, in its bubble; new words pop up.

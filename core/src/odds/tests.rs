@@ -1,29 +1,116 @@
 use super::*;
 
+/// The open card of each column: 2 to 10, then the ace. As `Card`s by rank.
+const OPEN: [u8; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
+
+/// Cards by rank (0 the ace, 9 the ten, 12 the king).
+fn cards(ranks: &[u8]) -> Vec<blackjack::Card> {
+    ranks.iter().map(|&r| blackjack::Card(r)).collect()
+}
+
+/// The moves against 2 3 4 5 6 7 8 9 10 A: H hit, S stand, D double, P split,
+/// R surrender.
+fn row(ranks: &[u8], double: bool, split: bool, surrender: bool) -> String {
+    let hand = cards(ranks);
+    OPEN.iter()
+        .map(|&up| match by_the_book(&hand, blackjack::Card(up), double, split, surrender) {
+            Move::Hit => 'H',
+            Move::Stand => 'S',
+            Move::Double => 'D',
+            Move::Split => 'P',
+            Move::Surrender => 'R',
+        })
+        .collect()
+}
+
 #[test]
-fn the_book_for_this_table() {
-    use Move::*;
-    // (total, soft, pair, up, the move on two cards, the move on more)
-    for (total, soft, pair, up, two, more) in [
-        (16, false, None, 10, Surrender, Hit),
-        (16, false, None, 1, Surrender, Hit),
-        (15, false, None, 10, Surrender, Hit),
-        (15, false, None, 1, Hit, Hit),
-        (16, false, Some(8), 10, Split, Hit),
-        (12, true, Some(1), 1, Split, Hit),
-        (20, false, Some(10), 6, Stand, Stand),
-        (10, false, Some(5), 6, Double, Hit),
-        (11, false, None, 10, Double, Hit),
-        (11, false, None, 1, Hit, Hit),
-        (18, true, None, 2, Stand, Stand),
-        (18, true, None, 6, Double, Stand),
-        (18, true, None, 9, Hit, Hit),
-        (12, false, None, 3, Hit, Hit),
-        (13, false, None, 2, Stand, Stand),
+fn the_book_for_hard_hands() {
+    //                              2345678910A
+    for (hand, first, later) in [
+        (&[1, 2][..], "HHHHHHHHHH", "HHHHHHHHHH"), // 5
+        (&[1, 3], "HHHHHHHHHH", "HHHHHHHHHH"),     // 6
+        (&[1, 4], "HHHHHHHHHH", "HHHHHHHHHH"),     // 7
+        (&[2, 4], "HHHHHHHHHH", "HHHHHHHHHH"),     // 8
+        (&[2, 5], "HDDDDHHHHH", "HHHHHHHHHH"),     // 9
+        (&[3, 5], "DDDDDDDDHH", "HHHHHHHHHH"),     // 10
+        (&[4, 5], "DDDDDDDDDH", "HHHHHHHHHH"),     // 11
+        (&[9, 1], "HHSSSHHHHH", "HHSSSHHHHH"),     // 12
+        (&[9, 2], "SSSSSHHHHH", "SSSSSHHHHH"),     // 13
+        (&[9, 3], "SSSSSHHHHH", "SSSSSHHHHH"),     // 14
+        (&[9, 4], "SSSSSHHHRH", "SSSSSHHHHH"),     // 15
+        (&[9, 5], "SSSSSHHRRR", "SSSSSHHHHH"),     // 16
+        (&[9, 6], "SSSSSSSSSS", "SSSSSSSSSS"),     // 17
+        (&[9, 7], "SSSSSSSSSS", "SSSSSSSSSS"),     // 18
+        (&[9, 8], "SSSSSSSSSS", "SSSSSSSSSS"),     // 19
+        (&[12, 10, 0], "SSSSSSSSSS", "SSSSSSSSSS"), // 21 of three
     ] {
-        assert_eq!(basic(total, soft, pair, up, true, true, true), two, "{total} {soft} {pair:?} vs {up}");
-        assert_eq!(basic(total, soft, None, up, false, false, false), more, "{total} {soft} vs {up}, later");
+        // Two cards with everything open, and with nothing open.
+        assert_eq!(row(hand, true, true, true), first, "{hand:?}");
+        assert_eq!(row(hand, false, false, false), later, "{hand:?}, nothing open");
     }
+}
+
+#[test]
+fn the_book_for_soft_hands() {
+    //                             2345678910A
+    for (other, first, later) in [
+        (1, "HHHDDHHHHH", "HHHHHHHHHH"), // A2
+        (2, "HHHDDHHHHH", "HHHHHHHHHH"), // A3
+        (3, "HHDDDHHHHH", "HHHHHHHHHH"), // A4
+        (4, "HHDDDHHHHH", "HHHHHHHHHH"), // A5
+        (5, "HDDDDHHHHH", "HHHHHHHHHH"), // A6
+        (6, "SDDDDSSHHH", "SSSSSSSHHH"), // A7: stands where it can't double
+        (7, "SSSSSSSSSS", "SSSSSSSSSS"), // A8
+        (8, "SSSSSSSSSS", "SSSSSSSSSS"), // A9
+    ] {
+        assert_eq!(row(&[0, other], true, true, true), first, "A and {other}");
+        assert_eq!(row(&[0, other], false, false, false), later, "A and {other}, nothing open");
+    }
+}
+
+#[test]
+fn the_book_for_pairs_and_what_it_falls_back_to() {
+    //                            2345678910A
+    for (rank, split, unsplit) in [
+        (1, "PPPPPPHHHH", "HHHHHHHHHH"),  // 2,2
+        (2, "PPPPPPHHHH", "HHHHHHHHHH"),  // 3,3
+        (3, "HHHPPHHHHH", "HHHHHHHHHH"),  // 4,4
+        (4, "DDDDDDDDHH", "DDDDDDDDHH"),  // 5,5
+        (5, "PPPPPHHHHH", "HHSSSHHHHH"),  // 6,6: else 12
+        (6, "PPPPPPHHHH", "SSSSSHHHRH"),  // 7,7: else 14, which hits the ten
+        (7, "PPPPPPPPPP", "SSSSSHHRRR"),  // 8,8: else 16
+        (8, "PPPPPSPPSS", "SSSSSSSSSS"),  // 9,9
+        (9, "SSSSSSSSSS", "SSSSSSSSSS"),  // 10,10
+        (0, "PPPPPPPPPP", "HHHHHHHHHH"),  // A,A: else a soft 12
+    ] {
+        // 7,7 is not given up: 14 never is.
+        let unsplit = if rank == 6 { "SSSSSHHHHH" } else { unsplit };
+        assert_eq!(row(&[rank, rank], true, true, true), split, "pair of {rank}");
+        assert_eq!(row(&[rank, rank], true, false, true), unsplit, "pair of {rank}, no split");
+    }
+    // A ten and a king are a pair by their value.
+    assert_eq!(row(&[9, 12], true, true, true), "SSSSSSSSSS");
+    // 8,8 is split rather than given up, also where surrender is open; where
+    // neither is, it hits the 9, the ten and the ace.
+    assert_eq!(row(&[7, 7], false, true, true), "PPPPPPPPPP");
+    assert_eq!(row(&[7, 7], false, false, false), "SSSSSHHHHH");
+    // No surrender: 16 and 15 hit.
+    assert_eq!(row(&[9, 5], true, true, false), "SSSSSHHHHH");
+    assert_eq!(row(&[9, 4], true, true, false), "SSSSSHHHHH");
+    // No double: soft 18 stands against 3 to 6, the others hit.
+    assert_eq!(row(&[0, 6], false, true, true), "SSSSSSSHHH");
+    assert_eq!(row(&[4, 5], false, true, true), "HHHHHHHHHH");
+}
+
+#[test]
+fn playing_by_the_book_costs_about_half_a_percent() {
+    // The real table: its shoe, its doubles, splits and surrender.
+    let mut run = twentyone(2026);
+    run.run(4_000_000);
+    let t = run.tally();
+    let cost = (t.put as f64 - t.back as f64) / (t.hands as f64 * f64::from(BET));
+    println!("by the book costs {:.3} % of the bet", cost * 100.0);
+    assert!((0.003..0.007).contains(&cost), "{cost}");
 }
 
 #[test]

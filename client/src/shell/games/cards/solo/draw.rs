@@ -6,10 +6,11 @@ use super::super::*;
 use super::show::Stage as At;
 use super::{kind_at, move_words, place_at, result_of, side_pile, side_spot, worth, Press, Show, Solo, CHIPS, MIDDLE};
 use crate::shell::games::full_table::{
-    ice,
+    book_words, ice,
     labels::{self, Tone},
     rack, spot, Move, Pile, Places, Spot, Width,
 };
+use banada_core::odds::by_the_book as by_the_book_move;
 use eframe::egui::{pos2, vec2};
 
 /// What was pressed on the table.
@@ -339,32 +340,40 @@ fn rule_of(kind: SideKind) -> String {
 /// The treats that can be bet instead: two small ones under Undo and Clear.
 fn treats(ui: &mut egui::Ui, places: &Places, save: &IglooSave, chosen: Option<Treat>, open: bool) -> Option<Treat> {
     let [_, clear, ..] = places.rack_buttons();
-    let (wide, high, gap) = (clear.width(), places.pick(44.0, 30.0), places.pick(10.0, 5.0));
-    let each = (wide - places.pick(4.0, 2.0)) / 2.0;
+    let (high, gap) = (places.pick(44.0, 30.0), places.pick(10.0, 5.0));
+    // Wider than Clear over them, out to the left: the count stands clear of
+    // the frame.
+    let (each, between) = (places.pick(52.0, 40.0), places.pick(4.0, 2.0));
+    let left = clear.right() - 2.0 * each - between;
     let mut pressed = None;
     for (i, treat) in TREAT_BETS.into_iter().enumerate() {
-        let rect = Rect::from_min_size(pos2(clear.left() + i as f32 * (each + places.pick(4.0, 2.0)), clear.bottom() + gap), vec2(each, high));
+        let rect = Rect::from_min_size(pos2(left + i as f32 * (each + between), clear.bottom() + gap), vec2(each, high));
         let area = places.area(rect);
         let have = treat.count(save);
+        // None: nothing there.
+        if have == 0 {
+            continue;
+        }
         let on = chosen == Some(treat);
-        let enabled = open && have > 0 && ui.is_enabled();
+        let enabled = open && ui.is_enabled();
         let name = treat.label();
         let response = ui.interact(area, ui.scope_id().with(("treat", name)), if enabled { Sense::click() } else { Sense::hover() });
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name));
         let painter = ui.painter();
         let edge = if on || enabled && response.hovered() { kit::pal::cyan() } else { kit::look().line };
-        painter.rect_stroke(area, places.len(10.0), Stroke::new(places.len(if on { 2.0 } else { 1.0 }), edge.gamma_multiply(if have > 0 { 1.0 } else { 0.4 })), egui::StrokeKind::Inside);
-        let side = area.height() * 0.68;
-        let icon = Rect::from_center_size(pos2(area.left() + side * 0.7, area.center().y), Vec2::splat(side));
-        igloo_art::paint_food(painter, icon, food(treat), have > 0);
+        painter.rect_stroke(area, places.len(10.0), Stroke::new(places.len(if on { 2.0 } else { 1.0 }), edge), egui::StrokeKind::Inside);
+        let side = area.height() * 0.62;
+        let icon = Rect::from_center_size(pos2(area.left() + places.len(3.0) + side / 2.0, area.center().y), Vec2::splat(side));
+        igloo_art::paint_food(painter, icon, food(treat), true);
         let color = if on { kit::pal::cyan() } else { kit::pal::muted() };
         let style = tabletop::Type { font: kit::mono_bold(places.label(places.pick(12.0, 11.0))), spacing: 0.0, floor: tabletop::LEAST_LABEL, glow: false, caps: false };
-        let at = pos2((icon.right() + area.right()) / 2.0, area.center().y);
-        tabletop::words(painter, at, Align2::CENTER_CENTER, area.right() - icon.right(), &have.to_string(), &style, color);
+        let end = area.right() - places.len(3.0);
+        let at = pos2((icon.right() + end) / 2.0, area.center().y);
+        tabletop::words(painter, at, Align2::CENTER_CENTER, end - icon.right(), &have.to_string(), &style, color);
         if response.has_focus() {
             painter.rect_stroke(area.expand(3.0), places.len(10.0), Stroke::new(1.5, kit::look().accent_hover), egui::StrokeKind::Outside);
         }
-        let tip = if have > 0 { format!("Bet one {} ({have} in the Pantry)", name.to_lowercase()) } else { format!("No {} in the Pantry", name.to_lowercase()) };
+        let tip = format!("Bet one {} ({have} in the Pantry)", name.to_lowercase());
         let response = if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
         if response.on_hover_text(tip).clicked() && enabled {
             pressed = Some(treat);
@@ -473,7 +482,23 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     if round.asks {
         return question(ui, frame, solo, round, ready).map(Pressed::Reply);
     }
-    moves(ui, frame, &show, round, in_turn?, ready).map(Pressed::Move)
+    let h = in_turn?;
+    if ready && !frame.desk.settings.get().skip_book {
+        by_the_book(ui, frame, solo, &show, round, h);
+    }
+    moves(ui, frame, &show, round, h, ready).map(Pressed::Move)
+}
+
+/// The quiet line over hand `h`: the best move for its cards against his open
+/// one.
+fn by_the_book(ui: &egui::Ui, frame: &Frame, solo: &mut Solo, show: &Show, round: &Round, h: usize) {
+    let (places, save) = (frame.places, frame.save);
+    let Some(hand) = show.hands.get(h) else { return };
+    let cards: Vec<_> = hand.cards.iter().map(|c| c.1).collect();
+    let Some(&open) = round.dealer.first() else { return };
+    let (like, says) = book_words(by_the_book_move(&cards, open, rules::can_double(save), rules::can_split(save), rules::can_surrender(save)));
+    let x = places.hand_x(h, show.hands.len());
+    labels::book(ui, places, &mut solo.scene, hand.key.into(), x, places.book, like, says);
 }
 
 /// "Pairs wins": the best side bet the first cards brought.
@@ -491,7 +516,9 @@ fn question(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo, round: &Round, re
     let places = frame.places;
     let can_insure = rules::can_insure(frame.save);
     let q = question_words(round, frame.money, can_insure);
-    labels::headline(ui, places, &mut solo.scene, solo.hand * 2 + u64::from(u32::MAX), q.title, &q.sentence, Tone::Even);
+    // The book says no thanks to insurance and even money alike.
+    let book = (ready && !frame.desk.settings.get().skip_book).then_some(Move::Surrender);
+    labels::question(ui, places, &mut solo.scene, solo.hand * 2 + u64::from(u32::MAX), q.title, &q.sentence, book);
     let rects = places.moves(&[Move::Hit, Move::Stand]);
     let mut pressed = None;
     if rack::answer_button(ui, places, rects[0], Move::Surrender, "No thanks", q.no, ready) {

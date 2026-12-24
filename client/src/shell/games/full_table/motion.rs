@@ -155,6 +155,13 @@ impl Motion {
         }
     }
 
+    /// How much of something that fades in over `long` seconds shows, from
+    /// when it first appears.
+    pub fn fade(&mut self, id: Id, long: f64) -> f32 {
+        let born = self.thing(id, Pos2::ZERO, false).born;
+        self.part(born, long).map_or(1.0, |t| bezier(EASE, t))
+    }
+
     /// Shake it.
     pub fn nudge(&mut self, id: Id) {
         let now = self.now;

@@ -122,3 +122,69 @@ fn the_walrus_finishes_his_move_and_goes_back_to_standing() {
     table.frame(vec![]);
     assert_eq!(table.scene.clip, Clip::Idle);
 }
+
+/// Where each text of a frame was inked, in points.
+fn inked(out: &egui::FullOutput) -> Vec<(String, Rect)> {
+    out.shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) => Some((t.galley.text().to_owned(), t.galley.mesh_bounds.translate(t.pos.to_vec2()))),
+            _ => None,
+        })
+        .collect()
+}
+
+/// One frame of `draw` in a room of `size`.
+fn drawn(size: (f32, f32), draw: impl FnMut(&mut egui::Ui, &Places, &mut Scene)) -> (Places, Vec<(String, Rect)>) {
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let places = Places::new(Rect::from_min_size(Pos2::ZERO, vec2(size.0, size.1)));
+    let (mut scene, mut draw) = (Scene::default(), draw);
+    scene.begin(1.0, false, [5, 25, 100]);
+    let input = egui::RawInput { screen_rect: Some(places.rect), ..Default::default() };
+    let mut out = ctx.run_ui(input, |ui| draw(ui, &places, &mut scene));
+    out.textures_delta.clear();
+    (places, inked(&out))
+}
+
+#[test]
+fn long_words_stay_clear_of_the_coral_buttons_edges() {
+    for size in [(1920.0, 1080.0), (960.0, 620.0), (700.0, 560.0)] {
+        for words in ["Deal 1.68B + 540M", "Deal 300M + 600M", "Bet 888.8B + 888.8B"] {
+            let (places, texts) = drawn(size, |ui, places, _| {
+                rack::coral(ui, places, words, "your bet and your side bets", true);
+            });
+            let button = places.area(places.coral());
+            assert_eq!(texts.len(), 2);
+            // The large words, not the line under them.
+            for (text, at) in texts.into_iter().take(1) {
+                let free = places.len(16.0) - 0.5;
+                assert!(at.left() - button.left() >= free && button.right() - at.right() >= free, "{size:?} {text:?} {at:?} in {button:?}");
+                assert!(!text.contains('…'), "{text:?} is cut");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_side_bets_names_fit_inside_their_tabs() {
+    let tab = |name| TabLook { name, says: name, on: false };
+    for size in [(1920.0, 1080.0), (1280.0, 720.0), (960.0, 620.0), (700.0, 560.0)] {
+        for place in Place::ALL {
+            let (places, texts) = drawn(size, |ui, places, scene| {
+                let tabs = [tab("Pairs"), tab("21+3"), tab("Bounty")];
+                let look = PlaceLook { name: "Your bet", empty: false, tabs: Some(tabs), names_inside: true, enabled: true };
+                spot::place(ui, places, scene, place, &look);
+            });
+            for (i, name) in ["PAIRS", "21+3", "BOUNTY"].into_iter().enumerate() {
+                let at = texts.iter().find(|t| t.0 == name).unwrap_or_else(|| panic!("{name}: {texts:?}")).1;
+                let outline = spot::shape_of(&places, place, At::Tab(i as u8));
+                // With a little room: a point further out is inside still.
+                let out = at.expand(1.0);
+                for corner in [out.left_top(), out.right_top(), out.left_bottom(), out.right_bottom()] {
+                    assert!(spot::inside(&outline, corner), "{size:?} {place:?} {name} at {at:?} reaches the tab's edge at {corner:?}");
+                }
+            }
+        }
+    }
+}

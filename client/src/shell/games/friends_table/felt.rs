@@ -6,8 +6,9 @@
 use banada_ui::{self as kit, sprite::Play as Move_};
 
 use super::*;
+use banada_core::odds::by_the_book;
 use crate::shell::games::{
-    full_table::{ice, labels, rack, Move, Pile, Places, Width},
+    full_table::{book_words, ice, labels, rack, Move, Pile, Places, Width},
     tabletop::{self as top, Type, LEAST_LABEL, LEAST_WORDS},
 };
 
@@ -383,13 +384,17 @@ impl Felt<'_> {
     /// The moves (insurance or even money first), the same at both tables.
     /// `open`: they can be pressed now. `can`: the rules would take this; a
     /// move they wouldn't isn't drawn.
+    /// `book`: the quiet "By the book" line too.
     #[allow(clippy::too_many_arguments)]
-    pub fn move_row(&self, ui: &mut egui::Ui, show: &mut show::Show, round: &Round, asking: bool, words: &MoveWords, open: bool, can: impl Fn(Play) -> bool) -> Option<Play> {
+    pub fn move_row(&self, ui: &mut egui::Ui, show: &mut show::Show, round: &Round, asking: bool, words: &MoveWords, open: bool, book: bool, can: impl Fn(Play) -> bool) -> Option<Play> {
         let p = &self.places;
+        let book = book && open;
         let offered: Vec<(Move, String, &str, Play)> = if asking {
             let even = round.even_money();
             let (title, sentence) = if even { ("Even money?", &words.even) } else { ("Insurance?", &words.insure) };
-            labels::headline(ui, p, &mut show.scene, round.dealer.len() as u64, title, sentence, labels::Tone::Even);
+            // No thanks to both, in its button's colour.
+            let says = (book && can(Play::Decline)).then_some(Move::Hit);
+            labels::question(ui, p, &mut show.scene, round.dealer.len() as u64, title, sentence, says);
             let other = if even { (Move::Stand, "Even money".to_owned(), "take it now", Play::EvenMoney) } else { (Move::Stand, words.insure_name.clone(), words.cost.as_str(), Play::Insure) };
             vec![(Move::Hit, "No thanks".to_owned(), "play on without it", Play::Decline), other]
         } else {
@@ -402,6 +407,14 @@ impl Felt<'_> {
             ]
         };
         let offered: Vec<_> = offered.into_iter().filter(|o| can(o.3)).collect();
+        // Over the hand in play, while it has a move.
+        let hand = round.active().and_then(|h| Some((h, round.hands.get(h)?)));
+        if let (true, false, Some((h, hand)), Some(&up)) = (book && !offered.is_empty(), asking, hand, round.dealer.first()) {
+            let surrender = can(Play::Surrender);
+            let best = by_the_book(&hand.cards, up, can(Play::Double), can(Play::Split), surrender);
+            let (like, says) = book_words(best);
+            labels::book(ui, p, &mut show.scene, h as u64, p.hand_x(h, round.hands.len()), p.book, like, says);
+        }
         // Hit and Stand keep their places.
         let kinds: Vec<Move> = offered.iter().map(|o| o.0).collect();
         let mut play = None;

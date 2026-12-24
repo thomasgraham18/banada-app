@@ -489,3 +489,23 @@ fn the_friends_table_fits_every_window() {
         });
     }
 }
+
+#[test]
+fn the_book_line_is_at_the_friends_table_until_switched_off() {
+    for (state, move_name) in [("picking", None), ("split", None), ("asking", Some("No thanks"))] {
+        let said = Rig::new(state).settle();
+        assert!(said.contains("By the book:\n"), "{state}: {said}");
+        if let Some(name) = move_name {
+            assert!(said.contains(&format!("By the book:\n{name}\n")), "{state}: {said}");
+        }
+        let mut rig = Rig::new(state);
+        rig.settings.update(|s| s.skip_book = true);
+        let said = rig.settle();
+        assert!(!said.contains("By the book"), "{state}, switched off: {said}");
+    }
+    // No move to press, no line.
+    for state in ["ready", "betting", "seated"] {
+        let said = Rig::new(state).settle();
+        assert!(!said.contains("By the book"), "{state}: {said}");
+    }
+}

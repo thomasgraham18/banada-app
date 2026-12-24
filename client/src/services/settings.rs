@@ -437,6 +437,9 @@ pub struct Settings {
     /// "Friends hear about my games" is off (stored this way round so a
     /// missing field means they do).
     pub skip_games_talk: bool,
+    /// Igloo 21's "By the book" line is off (stored this way round so a
+    /// missing field means it shows).
+    pub skip_book: bool,
     /// The rulings and away news already shown (`services::talk`).
     pub talk: super::talk::Seen,
     /// No Windows pop-ups, no chat from the buddy. Ask `may_disturb`.
@@ -597,6 +600,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         skip_table_news: take(&mut fields, "skip_table_news"),
         skip_game_hours: take(&mut fields, "skip_game_hours"),
         skip_games_talk: take(&mut fields, "skip_games_talk"),
+        skip_book: take(&mut fields, "skip_book"),
         talk: take(&mut fields, "talk"),
         do_not_disturb: take(&mut fields, "do_not_disturb"),
         share_pc_card: take(&mut fields, "share_pc_card"),

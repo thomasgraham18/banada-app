@@ -154,8 +154,16 @@ fn tab_face(painter: &Painter, places: &Places, scene: &mut Scene, at: Place, i:
         return;
     }
     if names_inside {
-        let style = mono(places, places.pick(13.0, 11.5), 0.0, true);
-        line(painter, places, middle.x, middle.y, Align2::CENTER_CENTER, places.r * 1.5, tab.name, &style, color);
+        // Small, a side tab is widest a little up and in from its middle, and
+        // its name is set tighter: "Bounty" has to fit.
+        let (spacing, at_name) = if places.small && i != 1 {
+            let dx = places.r * 1.39 * (f32::from(i) - 1.0);
+            (-0.04, pos2(places.ring(at).x + dx, places.ring(at).y - places.r * 0.775))
+        } else {
+            (0.0, middle)
+        };
+        let style = mono(places, places.pick(13.0, 10.5), spacing, true);
+        line(painter, places, at_name.x, at_name.y, Align2::CENTER_CENTER, places.r * 1.5, tab.name, &style, color);
     } else if !tab.on {
         // (Chips lie over it once there is a bet.)
         // As SVG sets it: its baseline 5 under the tab's middle.

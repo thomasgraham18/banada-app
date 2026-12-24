@@ -9,6 +9,8 @@ Semantic Versioning.
 
 ### Added
 - Banada Admin's pretend friend: choose their buddy and rank before Banada opens, instead of hatching one.
+- Igloo 21 says the best move by the odds over your hand ("By the book: Hit"), alone and at the friends'
+  table. A switch under Rules turns it off.
 
 ### Changed
 - Some games are put away for more work. Your scores, trophies and saves are kept.

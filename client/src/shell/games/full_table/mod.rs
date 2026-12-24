@@ -43,6 +43,18 @@ pub(super) enum Clip {
     Pleased,
 }
 
+/// The book's move, as its button is coloured and named.
+pub(super) fn book_words(best: banada_core::odds::Move) -> (Move, &'static str) {
+    use banada_core::odds::Move as Best;
+    match best {
+        Best::Hit => (Move::Hit, "Hit"),
+        Best::Stand => (Move::Stand, "Stand"),
+        Best::Double => (Move::Double, "Double"),
+        Best::Split => (Move::Split, "Split"),
+        Best::Surrender => (Move::Surrender, "Surrender"),
+    }
+}
+
 impl Clip {
     /// Its model's name for it, how long the drawing takes over it (seconds),
     /// and how much faster than the model's own that is.

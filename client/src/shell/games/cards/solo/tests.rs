@@ -176,3 +176,57 @@ fn giving_up_says_what_comes_back() {
     let [double, split, back] = move_words(Stake::Shells(25), money);
     assert_eq!((double.as_str(), split.as_str(), back.as_str()), ("bet 300M more, one card", "300M more, two hands", "get 156M back"));
 }
+
+/// The words painted on one frame of solo's page.
+fn painted(cards: &mut Cards, igloo: &mut Igloo, settings: &mut SettingsStore) -> Vec<String> {
+    fn read(shape: &egui::Shape, out: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
+            egui::Shape::Vec(all) => all.iter().for_each(|s| read(s, out)),
+            _ => {}
+        }
+    }
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let mut notes = Notifications::default();
+    let mut words = Vec::new();
+    for turn in 0..3 {
+        let mut desk = Desk { igloo, settings, notes: &mut notes, moves: false, village: &mut Default::default() };
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(960.0, 660.0))), time: Some(10.0 + 5.0 * f64::from(turn)), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            cards.show(ui, &mut desk, &[], false);
+        });
+        out.textures_delta.clear();
+        words.clear();
+        out.shapes.iter().for_each(|s| read(&s.shape, &mut words));
+    }
+    words
+}
+
+/// The move the line names, if it is up.
+fn line(words: &[String]) -> Option<String> {
+    let at = words.iter().position(|w| w == "By the book:")?;
+    words.get(at + 1).cloned()
+}
+
+#[test]
+fn the_book_line_is_up_while_a_move_can_be_pressed_and_can_be_switched_off() {
+    let mut settings = super::super::super::tests::settings();
+    let mut friends = crate::services::friends::Friends::default();
+    let mut up = |state: &str, off: bool| {
+        let (mut cards, mut igloo) = (Cards::default(), Igloo::open(None, "x"));
+        igloo.update(|s| s.shells = 10_000u32.into());
+        settings.update(|s| s.skip_book = off);
+        cards.preview(&[state], &mut igloo, &mut settings, &mut friends);
+        line(&painted(&mut cards, &mut igloo, &mut settings))
+    };
+    // A ten and a four against a nine.
+    assert_eq!(up("hand", false).as_deref(), Some("Hit"));
+    assert_eq!(up("pair", false).as_deref(), Some("Stand"));
+    assert_eq!(up("insurance", false).as_deref(), Some("No thanks"));
+    assert_eq!(up("even", false).as_deref(), Some("No thanks"));
+    assert_eq!(up("lost", false), None);
+    for state in ["hand", "insurance"] {
+        assert_eq!(up(state, true), None, "{state}, switched off");
+    }
+}

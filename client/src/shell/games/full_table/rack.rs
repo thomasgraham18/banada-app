@@ -117,17 +117,21 @@ fn light(places: &Places, area: Rect, round: f32, blur: f32, color: Color32) -> 
     Shadow { offset: [0, 0], blur: places.len(blur).min(255.0) as u8, spread: 0, color }.as_shape(area, round).into()
 }
 
-/// A button's two lines, one over the other in its middle.
+/// A button's two lines, one over the other in its middle. `air`: units the
+/// name keeps free on each side.
 #[allow(clippy::too_many_arguments)]
-fn two_lines(painter: &egui::Painter, places: &Places, area: Rect, (name, size, spacing): (&str, f32, f32), (under, under_size): (&str, f32), gap: f32, color: Color32, under_color: Color32) {
+fn two_lines(painter: &egui::Painter, places: &Places, area: Rect, air: f32, (name, size, spacing): (&str, f32, f32), (under, under_size): (&str, f32), gap: f32, color: Color32, under_color: Color32) {
     let tall = size + gap + under_size;
     let top_y = area.center().y - places.len(tall) / 2.0;
-    let room = area.width() - places.len(12.0);
     let style = mono(places, size, spacing, true);
+    let room = area.width() - places.len(2.0 * air);
     top::words(painter, pos2(area.center().x, top_y + places.len(size) / 2.0), Align2::CENTER_CENTER, room, name, &style, color);
     let under_at = pos2(area.center().x, top_y + places.len(size + gap + under_size / 2.0));
-    top::words(painter, under_at, Align2::CENTER_CENTER, room, under, &sans(places, under_size), under_color);
+    top::words(painter, under_at, Align2::CENTER_CENTER, area.width() - places.len(12.0), under, &sans(places, under_size), under_color);
 }
+
+/// What the coral button's large words keep free on each side, in units.
+const CORAL_AIR: f32 = 18.0;
 
 /// The one call to action, filled coral ("Deal 360M + 480M" over a line).
 /// Its accessible name is `words`.
@@ -145,10 +149,10 @@ pub(in crate::shell::games) fn coral(ui: &mut egui::Ui, places: &Places, words: 
         // Under the pointer: a little brighter.
         let fill = if response.hovered() { Color32::from_rgb(0xff, 0x94, 0x83) } else { ink::CORAL };
         painter.rect_filled(shown, round, fill);
-        two_lines(painter, places, shown, (words, size * k, 0.08), (under, under_size * k), 5.0, ink::GROUND, ink::GROUND);
+        two_lines(painter, places, shown, CORAL_AIR, (words, size * k, 0.08), (under, under_size * k), 5.0, ink::GROUND, ink::GROUND);
     } else {
         painter.rect_stroke(shown, round, Stroke::new(places.len(1.0), ink::LINE), StrokeKind::Inside);
-        two_lines(painter, places, shown, (words, size, 0.08), (under, under_size), 5.0, ink::MUTED, ink::MUTED);
+        two_lines(painter, places, shown, CORAL_AIR, (words, size, 0.08), (under, under_size), 5.0, ink::MUTED, ink::MUTED);
     }
     if response.has_focus() {
         painter.rect_stroke(shown.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
@@ -168,17 +172,22 @@ pub(in crate::shell::games) fn answer_button(ui: &mut egui::Ui, places: &Places,
     framed(ui, places, rect, like, true, name, under, enabled)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn framed(ui: &mut egui::Ui, places: &Places, rect: Rect, which: Move, big: bool, name: &str, under: &str, enabled: bool) -> bool {
-    let area = places.area(rect);
-    let response = press(ui, id(("move", name)), area, name, enabled);
-    let color = match which {
+/// A move's colour: its button's, and its name's on the "By the book" line.
+pub(super) fn move_color(which: Move) -> Color32 {
+    match which {
         Move::Double => ink::AMBER,
         Move::Hit => ink::MINT,
         Move::Stand => ink::CORAL,
         Move::Split => ink::VIOLET,
         Move::Surrender => ink::CYAN,
-    };
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn framed(ui: &mut egui::Ui, places: &Places, rect: Rect, which: Move, big: bool, name: &str, under: &str, enabled: bool) -> bool {
+    let area = places.area(rect);
+    let response = press(ui, id(("move", name)), area, name, enabled);
+    let color = move_color(which);
     let down = enabled && response.is_pointer_button_down_on();
     let k = if down { 0.98 } else { 1.0 };
     let shown = Rect::from_center_size(area.center(), area.size() * k);
@@ -194,7 +203,7 @@ fn framed(ui: &mut egui::Ui, places: &Places, rect: Rect, which: Move, big: bool
     painter.rect_stroke(shown, round, Stroke::new(edge, color.gamma_multiply(alpha)), StrokeKind::Inside);
     let size = if big { places.pick(28.0, 21.0) } else { places.pick(16.0, 13.0) };
     let under_size = if places.small { 12.5 } else if big { 15.0 } else { 14.0 };
-    two_lines(painter, places, shown, (name, size * k, 0.08), (under, under_size * k), places.pick(7.0, 5.0), color.gamma_multiply(alpha), ink::TEXT.gamma_multiply(alpha));
+    two_lines(painter, places, shown, 6.0, (name, size * k, 0.08), (under, under_size * k), places.pick(7.0, 5.0), color.gamma_multiply(alpha), ink::TEXT.gamma_multiply(alpha));
     if response.has_focus() {
         painter.rect_stroke(shown.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
     }

@@ -171,6 +171,8 @@ pub(in crate::shell::games) struct Places {
     pub dealer_y: f32,
     pub dealer_w: f32,
     pub head: f32,
+    /// The top of the "By the book" line, in the strip over your cards.
+    pub book: f32,
     pub mine_y: f32,
     pub mine_w: f32,
     pub pile: f32,
@@ -224,6 +226,7 @@ impl Places {
             dealer_y: pick(288.0, 160.0) + e,
             dealer_w: pick(78.0, 48.0),
             head: pick(409.0, 234.0) + e,
+            book: pick(438.0, 257.0) + e,
             mine_y: pick(478.0, 286.0) + e,
             mine_w: pick(104.0, 76.0),
             pile: pick(690.0, 432.0) + e,
@@ -282,7 +285,9 @@ impl Places {
             Spot::Tab(place, i) => self.tab(place, usize::from(i)),
             Spot::Hand { hand, of } => {
                 let of = usize::from(of);
-                pos2(self.hand_x(usize::from(hand), of), self.pile + if of > 1 { self.pick(18.0, 12.0) } else { 0.0 })
+                // (On the small table split bets stay on the line, to leave
+                // the side chips' row under them clear of the move clock.)
+                pos2(self.hand_x(usize::from(hand), of), self.pile + if of > 1 { self.pick(18.0, 0.0) } else { 0.0 })
             }
             Spot::SideRight { slot } => pos2(self.cx + self.pick(100.0, 66.0) + f32::from(slot) * self.pick(70.0, 48.0), self.pile + self.pick(5.0, 3.0)),
             Spot::SideUnder { from, hands, of, slot, count } => {
@@ -293,7 +298,7 @@ impl Places {
                 let room = self.column(of) * hands as f32;
                 let count = f32::from(count.max(1));
                 let step = self.pick(52.0_f32, 42.0).min(room / count);
-                pos2((first + last) / 2.0 + step * (f32::from(slot) - (count - 1.0) / 2.0), self.pile + self.pick(68.0, 43.0))
+                pos2((first + last) / 2.0 + step * (f32::from(slot) - (count - 1.0) / 2.0), self.pile + self.pick(68.0, 32.0))
             }
             Spot::Walrus => pos2(self.cx, self.yb),
             Spot::Pay => pos2(self.cx, self.yb + 10.0),

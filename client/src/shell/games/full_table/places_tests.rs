@@ -160,3 +160,12 @@ fn friends_sit_round_the_table_and_on_the_page() {
         apart("friends", &p, &things);
     }
 }
+
+#[test]
+fn the_book_line_lies_between_his_cards_and_yours() {
+    for p in rooms() {
+        // One line, at its least readable size where the room is small.
+        let tall = p.font(p.pick(17.0, 13.5)) * 1.2 / p.s;
+        assert!(p.book >= p.dealer_card(2, 0).bottom() && p.book + tall <= p.mine_y + 0.5, "{}x{}: {} + {tall}", p.rect.width(), p.rect.height(), p.book);
+    }
+}

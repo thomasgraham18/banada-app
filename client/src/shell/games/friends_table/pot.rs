@@ -226,7 +226,7 @@ impl PotTable {
                     insure: "It pays a whole point if he has blackjack.".to_owned(),
                     even: "He shows an ace. Take your point now, even if he has blackjack.".to_owned(),
                 };
-                return felt.move_row(ui, show, &round, answer.phase == Phase::Asking, &said, ready, |p| answer.can(p, 0));
+                return felt.move_row(ui, show, &round, answer.phase == Phase::Asking, &said, ready, false, |p| answer.can(p, 0));
             }
             _ => {}
         }

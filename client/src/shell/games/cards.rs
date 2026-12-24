@@ -700,7 +700,7 @@ impl Cards {
                 }
             }
             if self.rules {
-                self.rules_panel(ui, under, mode);
+                self.rules_panel(ui, under, mode, desk.settings);
             }
         });
         nav
@@ -787,7 +787,7 @@ impl Cards {
     }
 
     /// Igloo 21's rules, over the table until "Rules" or Escape again.
-    fn rules_panel(&self, ui: &mut egui::Ui, under: Rect, mode: Mode) {
+    fn rules_panel(&self, ui: &mut egui::Ui, under: Rect, mode: Mode, settings: &mut SettingsStore) {
         // Nothing under it takes a press.
         ui.interact(under, ui.scope_id().with("rules-behind"), Sense::click_and_drag());
         ui.painter().rect_filled(under, 0, kit::look().ground.gamma_multiply(0.85));
@@ -798,7 +798,19 @@ impl Cards {
         egui::Frame::new().fill(kit::look().ground).stroke(Stroke::new(1.5, kit::pal::cyan())).corner_radius(kit::radius::CARD).inner_margin(18).show(&mut over, |ui| {
             ui.set_width(ui.available_width());
             let friends = if mode == Mode::Friends { self.table.rules_words() } else { Vec::new() };
-            egui::ScrollArea::vertical().max_height(place.height() - 40.0).show(ui, |ui| house_rules(ui, &page, mode, &friends));
+            let mut high = place.height() - 40.0;
+            // The hands of the day have no such line: everybody would play alike.
+            if mode != Mode::Today {
+                let mut on = !settings.get().skip_book;
+                let top = ui.cursor().top();
+                let switch = ui.checkbox(&mut on, "By the book line").on_hover_text("The best move by the odds, over your hand.");
+                if switch.changed() {
+                    settings.update(|s| s.skip_book = !on);
+                }
+                ui.add_space(space::S);
+                high -= ui.cursor().top() - top;
+            }
+            egui::ScrollArea::vertical().max_height(high).show(ui, |ui| house_rules(ui, &page, mode, &friends));
         });
     }
 }
