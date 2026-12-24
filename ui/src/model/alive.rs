@@ -280,8 +280,10 @@ impl Model {
                 }
                 let mut at: V3 = std::array::from_fn(|k| own.at[k] + held.0[eye].at[k] - self.nodes[eye].rest.at[k]);
                 // Clear of the cheek and the lid.
-                at[2] += 0.22 * self.eyes;
-                let turn = if held.1 { turn_by([0.0, 0.0, 1.0, 0.0], own.turn) } else { own.turn };
+                let [x, z] = self.outwards(i);
+                at[0] += x * 0.22 * self.eyes;
+                at[2] += z * 0.22 * self.eyes;
+                let turn = if held.1 { turn_by([x, 0.0, z, 0.0], own.turn) } else { own.turn };
                 Some(super::Place { at, turn, ..own })
             }
             // The lid has nothing left to cover.
@@ -292,6 +294,28 @@ impl Model {
             }
             _ => None,
         }
+    }
+
+    /// Which way the closed eye on joint `i` looks (right and front): square to
+    /// the line between its ends. A head can stand turned on its body.
+    fn outwards(&self, i: usize) -> [f32; 2] {
+        let mut ends: Option<(&V3, &V3)> = None;
+        for part in &self.nodes {
+            // A part's skin names every joint there is: the points say which they follow.
+            let Some(k) = part.skin.iter().position(|(j, _)| *j == i) else { continue };
+            for mesh in &part.meshes {
+                for (p, (joints, weights)) in mesh.points.iter().zip(&mesh.pulls) {
+                    if usize::from(joints[0]) == k && weights[0] > 0.5 {
+                        let (a, b) = ends.unwrap_or((p, p));
+                        ends = Some((if p[0] < a[0] { p } else { a }, if p[0] > b[0] { p } else { b }));
+                    }
+                }
+            }
+        }
+        let Some((a, b)) = ends else { return [0.0, 1.0] };
+        let (x, z) = (b[0] - a[0], b[2] - a[2]);
+        let long = x.hypot(z);
+        if long < 1e-6 { [0.0, 1.0] } else { [-z / long, x / long] }
     }
 
     /// Its joints that swing, with the middle of what hangs on each.
