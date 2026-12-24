@@ -49,11 +49,6 @@ impl Plate {
     }
 }
 
-/// Where `plate` would be, painted at `at`.
-pub fn bounds(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate) -> Rect {
-    set(painter, layout, at, plate, false).rect
-}
-
 /// Paint `plate` at `at` on screen.
 pub fn plate(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate) -> Placed {
     set(painter, layout, at, plate, true)

@@ -24,9 +24,9 @@ Semantic Versioning.
   the greeting, each one clickable. So are updates, downloads and requests that
   wait. The row of buttons is gone, because everything on it is in the sidebar. Longer things, like the
   owner's message, are further down the page.
-- **Brick by Brick fits your screen** like the other new pages: the same page at every size, calmer, and on a wide screen the island gets the room.
-- **Tap the ice:** a giant block in the middle of the island is what you tap now. It cracks as you go and bursts when the crew starts earning double.
-- **Brick by Brick's village is an island:** every building stands on its own spot with its name and what it gives, the next one is staked out, your friends' igloos are round the square and Hunter has a work site of his own.
+- **Brick by Brick fits your screen** like the other new pages: the same page at every size, calmer, and on a wide screen the middle gets the room.
+- **A big pink neon cube** is what you tap now. It cracks as you go and bursts when the crew starts earning double.
+- **Your village is a ring of light** round the cube: each building's part lights up when you build it, the next one glows amber, and your friends sit under it, ready to be waved at.
 
 ### Fixed
 - Igloo 21 stays on "Place your bet" after a hand. It no longer jumps back to the result now and then.
