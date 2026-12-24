@@ -1,5 +1,5 @@
-//! Bot > Overview: what's playing, where Banada's posts go, and the link the
-//! site server uses (the card that used to be on Health).
+//! Bot > Music and Posts: what's playing, where Banada's posts go, and the
+//! link the site server uses.
 
 use banada_admin::botpanel;
 use banada_ui::{self as kit, neon};
@@ -30,16 +30,22 @@ pub(super) fn answered(bot: &mut BotUi, tag: Tag, answer: Value) {
     }
 }
 
-pub(super) fn draw(app: &mut App, ui: &mut egui::Ui) {
-    let parts = [neon::column(1.1, 0), neon::column(0.9, 0), neon::column(1.0, 1), neon::column(1.0, 1)];
-    neon::columns(ui, &parts, |ui, part| match part {
-        0 => music(&mut app.bot, ui),
-        1 => up_next(&mut app.bot, ui),
-        2 => {
-            posts(&mut app.bot, ui);
+/// Bot > Music: what's playing and waiting, and the bot itself.
+pub(super) fn music_tab(bot: &mut BotUi, ui: &mut egui::Ui) {
+    neon::columns(ui, &[neon::column(1.1, 0), neon::column(0.9, 1)], |ui, part| match part {
+        0 => music(bot, ui),
+        _ => {
+            up_next(bot, ui);
             ui.add_space(neon::section_gap());
-            footer(&mut app.bot, ui);
+            footer(bot, ui);
         }
+    });
+}
+
+/// Bot > Posts: where Banada posts, and what the bot is told.
+pub(super) fn posts_tab(app: &mut App, ui: &mut egui::Ui) {
+    neon::columns(ui, &[neon::column(1.0, 0), neon::column(1.0, 1)], |ui, part| match part {
+        0 => posts(&mut app.bot, ui),
         _ => crate::discord_card::draw(app, ui),
     });
 }

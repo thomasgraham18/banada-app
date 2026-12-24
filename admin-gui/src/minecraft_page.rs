@@ -16,7 +16,7 @@ use banada_ui::{self as kit, neon};
 use eframe::egui::{self, vec2, RichText};
 
 use crate::{
-    app::{chrome, App, Screen},
+    app::App,
     layout,
     mods_page::{self, confirm_words, free_id, message_line, Act, DeleteTarget},
     prism_page::{self, PrismDo},
@@ -96,7 +96,6 @@ pub(crate) fn packs(app: &App) -> Vec<PackDoc> {
 }
 
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
-    chrome(ui, app, Screen::Minecraft);
     let mut todo: Option<Do> = None;
     let busy = app.busy.is_some();
     let packs = packs(app);

@@ -2,19 +2,19 @@
 //! save to a folder). No games and no install settings: a download pack is a
 //! name, a description and files. They live in `mock/downloads/`.
 
+use crate::pages::{packs::PacksTab, Tab};
 use banada_admin::workspace::DOWNLOADS_FOLDER;
 use banada_ui::neon;
 use eframe::egui;
 
 use crate::{
-    app::{chrome, App, Screen},
+    app::{App, Screen},
     layout,
     mods_page::{self, confirm_box, message_line, name_box, pack_list, row_of, Act, Kind, PackRow},
     theme::*,
 };
 
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
-    chrome(ui, app, Screen::Downloads);
     let mut act: Option<Act> = None;
     let mut game: Option<Act> = None;
 
@@ -35,7 +35,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     });
     // Picking a game from here leads to it.
     if let Some(game) = game {
-        app.go(Screen::Mods);
+        app.go_to(Screen::Packs, Tab::Packs(PacksTab::Games));
         mods_page::perform(app, game);
     }
     if let Some(act) = act {

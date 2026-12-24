@@ -26,6 +26,7 @@ mod live;
 mod mods;
 mod modsettings;
 pub mod motd;
+mod page;
 mod players;
 mod settings;
 pub mod theme;
@@ -588,25 +589,10 @@ fn tick(page: &mut McServerUi, s: &mut Settings) {
 }
 
 fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Header, target: Option<&mut dyn ConfigTarget>) {
-    let folder = s.server.clone();
-    let egui = page.egui.clone();
-    // First visit (or the folder changed since the last reading): read it.
-    if let Some(folder) = &folder {
-        let stale = page.scan.as_ref().is_none_or(|scan| &scan.folder != folder);
-        if stale && page.loading.is_none() {
-            page.rescan(folder.clone(), &egui);
-        }
-    }
-    if page.javas.is_none() && page.java_loading.is_none() {
-        page.find_java(&egui);
-    }
+    let folder = look_at(page, s);
     let loading = page.loading.is_some();
     let alive = page.alive();
     let mut todo: Option<Do> = None;
-    // The question goes once it no longer applies.
-    if page.start_warning.is_none() || page.hold.is_some() || page.asked_start.is_some_and(|restart| restart != alive) {
-        page.asked_start = None;
-    }
     let mut anyway = None;
 
     egui::CentralPanel::default()
@@ -708,38 +694,40 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
             anyway = start_question(ui, page);
             tabs(ui, &mut page.tab);
             ui.add_space(16.0);
-            let d = match page.tab {
-                Tab::Overview => egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        // Clear of the scroll bar.
-                        egui::Frame::new().inner_margin(Margin { right: 12, ..Margin::ZERO }).show(ui, |ui| overview(ui, page, s)).inner
-                    })
-                    .inner,
-                Tab::Console => {
-                    let height = ui.available_height();
-                    let mut d = None;
-                    let parts = [neon::column(3.0, 0), neon::column(1.0, 1)];
-                    neon::columns(ui, &parts, |ui, part| match part {
-                        0 => d = console::draw(ui, page, height),
-                        _ => on_now(ui, page),
-                    });
-                    d
-                }
-                Tab::Mods => egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| mods::draw(ui, page, loading))
-                    .inner,
-                Tab::ModSettings => modsettings::draw(ui, page, folder, target),
-                Tab::Players => players::draw(ui, page, s, folder),
-                Tab::Settings => settings::draw(ui, page),
-                Tab::Backups => backups::draw(ui, page, s, folder),
-            };
+            let d = tab_body(ui, page, s, folder, loading, target);
             if d.is_some() {
                 todo = d;
             }
         });
 
+    act(page, s, todo, anyway);
+}
+
+/// Before either look of the page is drawn: read the folder and find Java if
+/// that hasn't been done, and drop a question that no longer applies.
+fn look_at(page: &mut McServerUi, s: &Settings) -> Option<PathBuf> {
+    let folder = s.server.clone();
+    let egui = page.egui.clone();
+    // First visit (or the folder changed since the last reading): read it.
+    if let Some(folder) = &folder {
+        let stale = page.scan.as_ref().is_none_or(|scan| &scan.folder != folder);
+        if stale && page.loading.is_none() {
+            page.rescan(folder.clone(), &egui);
+        }
+    }
+    if page.javas.is_none() && page.java_loading.is_none() {
+        page.find_java(&egui);
+    }
+    // The question goes once it no longer applies.
+    let alive = page.alive();
+    if page.start_warning.is_none() || page.hold.is_some() || page.asked_start.is_some_and(|restart| restart != alive) {
+        page.asked_start = None;
+    }
+    folder
+}
+
+/// Carry out what was pressed: `anyway` is "Start anyway".
+fn act(page: &mut McServerUi, s: &mut Settings, todo: Option<Do>, anyway: Option<Do>) {
     if let Some(d) = anyway {
         perform(page, s, d);
     } else if let Some(d) = todo {
@@ -750,6 +738,44 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
             }
             d => perform(page, s, d),
         }
+    }
+}
+
+/// The chosen tab.
+fn tab_body(
+    ui: &mut egui::Ui,
+    page: &mut McServerUi,
+    s: &mut Settings,
+    folder: &std::path::Path,
+    loading: bool,
+    target: Option<&mut dyn ConfigTarget>,
+) -> Option<Do> {
+    match page.tab {
+        Tab::Overview => egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                // Clear of the scroll bar.
+                egui::Frame::new().inner_margin(Margin { right: 12, ..Margin::ZERO }).show(ui, |ui| overview(ui, page, s)).inner
+            })
+            .inner,
+        Tab::Console => {
+            let height = ui.available_height();
+            let mut d = None;
+            let parts = [neon::column(3.0, 0), neon::column(1.0, 1)];
+            neon::columns(ui, &parts, |ui, part| match part {
+                0 => d = console::draw(ui, page, height),
+                _ => on_now(ui, page),
+            });
+            d
+        }
+        Tab::Mods => egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| mods::draw(ui, page, loading))
+            .inner,
+        Tab::ModSettings => modsettings::draw(ui, page, folder, target),
+        Tab::Players => players::draw(ui, page, s, folder),
+        Tab::Settings => settings::draw(ui, page),
+        Tab::Backups => backups::draw(ui, page, s, folder),
     }
 }
 

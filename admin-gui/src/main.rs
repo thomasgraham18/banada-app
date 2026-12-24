@@ -28,6 +28,8 @@ mod prism_page;
 mod release_card;
 mod release_run;
 mod mods_page;
+mod nav;
+mod pages;
 mod music_card;
 mod stall_card;
 mod owner_card;
@@ -36,7 +38,6 @@ mod self_update;
 mod server_page;
 mod theme;
 mod today_page;
-mod setup_page;
 mod testing_page;
 mod testing_run;
 #[cfg(any(feature = "ui-testing", test))]

@@ -333,6 +333,13 @@ pub fn server_lines(app: &mut App, ui: &mut egui::Ui) {
         }
     });
     layout::line_row(ui, tunnel_color, &format!("{}: {tunnel_words}", app.config.base_url), |_| ());
+    // The last thing asked of this PC's server.
+    let requests = app.server.is_some().then(|| app.server_stats.lock().ok()).flatten().and_then(|s| {
+        s.last.as_ref().map(|last| format!("{} · last {}", banada_ui::plural(s.count as usize, "request"), last_request(last)))
+    });
+    if let Some(words) = requests {
+        ui.add(egui::Label::new(RichText::new(words).color(kit::pal::muted())).truncate());
+    }
     if !tunnel_help.is_empty() {
         ui.label(RichText::new(tunnel_help).color(kit::pal::muted()));
     }
@@ -345,6 +352,17 @@ pub fn server_lines(app: &mut App, ui: &mut egui::Ui) {
     if toggle {
         app.toggle_server();
     }
+}
+
+/// "GET /manifests/a-long-pack-name.json 200", with a long path shortened.
+fn last_request(log: &banada_admin::RequestLog) -> String {
+    const MAX: usize = 28;
+    let path = if log.path.chars().count() > MAX {
+        format!("{}…", log.path.chars().take(MAX - 1).collect::<String>())
+    } else {
+        log.path.clone()
+    };
+    format!("{} {path} {}", log.method, log.status)
 }
 
 /// Publish one pack right away (inside a job), for the pages that publish

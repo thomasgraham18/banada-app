@@ -6,7 +6,8 @@ use banada_admin::desk::{State, What};
 use eframe::egui::{self, Color32, RichText};
 
 use crate::{
-    app::{chrome, tunnel_text, App, Screen},
+    app::{tunnel_text, App, Screen},
+    pages::{friends::FriendsTab, setup::SetupTab, Tab},
     health_page, layout,
     mods_page::message_line,
     server_page,
@@ -18,48 +19,57 @@ use crate::{
 struct Need {
     color: Color32,
     words: String,
-    go: Screen,
+    go: Target,
 }
+
+/// A page and its tab.
+type Target = (Screen, Tab);
+
+const SITE: Target = (Screen::Setup, Tab::Setup(SetupTab::Site));
+const KEYS: Target = (Screen::Setup, Tab::Setup(SetupTab::Keys));
+const SERVER: Target = (Screen::McServer, Tab::None);
+const INBOX: Target = (Screen::Friends, Tab::Friends(FriendsTab::Inbox));
+const PEOPLE: Target = (Screen::Friends, Tab::Friends(FriendsTab::Everyone));
 
 fn needs(app: &mut App) -> Vec<Need> {
     let mut needs = Vec::new();
     let mut add = |color, words: String, go| needs.push(Need { color, words, go });
     let serving = app.server.is_some() || app.server_elsewhere;
     if !serving || app.tunnel == Some(crate::worker::Tunnel::Down) {
-        add(kit::pal::error(), "Friends can't reach your site.".to_owned(), Screen::Settings);
+        add(kit::pal::error(), "Friends can't reach your site.".to_owned(), SITE);
     }
     if app.mcserver.crashed() {
         let why = app.mcserver.panel.crash_words().map(|w| format!(": {w}")).unwrap_or_default();
-        add(kit::pal::error(), format!("The Minecraft server crashed{why}"), Screen::McServer);
+        add(kit::pal::error(), format!("The Minecraft server crashed{why}"), SERVER);
     }
     let help = app.help.len();
     if help > 0 {
-        add(kit::pal::error(), format!("{} waiting for help.", banada_ui::plural(help, "friend")), Screen::Inbox);
+        add(kit::pal::error(), format!("{} waiting for help.", banada_ui::plural(help, "friend")), INBOX);
     }
     let open = app.inbox.open_items();
     if open > 0 {
-        add(kit::pal::amber(), format!("{} in the Inbox.", banada_ui::plural(open, "open item")), Screen::Inbox);
+        add(kit::pal::amber(), format!("{} in the Inbox.", banada_ui::plural(open, "open item")), INBOX);
     }
     if app.inbox.files.unseen() {
-        add(kit::pal::amber(), "A friend sent you new files.".to_owned(), Screen::Inbox);
+        add(kit::pal::amber(), "A friend sent you new files.".to_owned(), INBOX);
     }
     let waiting = usage_page::waiting_pcs(app);
     if waiting > 0 {
-        add(kit::pal::amber(), format!("{} waiting to be approved.", banada_ui::plural(waiting, "PC")), Screen::Usage);
+        add(kit::pal::amber(), format!("{} waiting to be approved.", banada_ui::plural(waiting, "PC")), PEOPLE);
     }
     if let Err(e) = &app.access {
-        add(kit::pal::error(), format!("Can't tell who may get packs: {e}"), Screen::Usage);
+        add(kit::pal::error(), format!("Can't tell who may get packs: {e}"), PEOPLE);
     }
     for words in health_page::server_trouble(app) {
-        add(kit::pal::amber(), words, Screen::Settings);
+        add(kit::pal::amber(), words, SITE);
     }
     if let Some(words) = health_page::key_trouble(app) {
-        add(kit::pal::amber(), words.to_owned(), Screen::Settings);
+        add(kit::pal::amber(), words.to_owned(), KEYS);
     }
     needs
 }
 
-fn status_tiles(app: &mut App) -> [(layout::Tile, Screen); 4] {
+fn status_tiles(app: &mut App) -> [(layout::Tile, Target); 4] {
     let serving = app.server.is_some() || app.server_elsewhere;
     let (tunnel_color, tunnel_words) = tunnel_text(app);
     let site = layout::Tile {
@@ -107,7 +117,7 @@ fn status_tiles(app: &mut App) -> [(layout::Tile, Screen); 4] {
         line: if app.inbox.files.unseen() { "New files".to_owned() } else { "No new files".to_owned() },
         color: if app.inbox.needs_a_look() || app.help.len() > 0 { kit::pal::amber() } else { kit::pal::mint() },
     };
-    [(site, Screen::Settings), (server, Screen::McServer), (friends, Screen::Usage), (inbox, Screen::Inbox)]
+    [(site, SITE), (server, SERVER), (friends, PEOPLE), (inbox, INBOX)]
 }
 
 /// The three newest things waiting in the Inbox. True when one is clicked.
@@ -160,7 +170,6 @@ fn on_the_server(app: &App, ui: &mut egui::Ui) -> bool {
 }
 
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
-    chrome(ui, app, Screen::Today);
     if app.usage.is_none() {
         usage_page::load(app);
     }
@@ -212,10 +221,10 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         neon::columns(ui, &[neon::column(1.0, 0), neon::column(1.0, 1)], |ui, column| {
             if column == 0 {
                 if newest_in_inbox(app, ui) {
-                    go = Some(Screen::Inbox);
+                    go = Some(INBOX);
                 }
             } else if on_the_server(app, ui) {
-                go = Some(Screen::McServer);
+                go = Some(SERVER);
             }
         });
     });
@@ -228,9 +237,9 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         app.site = None;
     }
     if let Some(id) = open_profile {
-        app.go(Screen::Usage);
+        app.go_to(PEOPLE.0, PEOPLE.1);
         app.usage_focus = Some(id);
-    } else if let Some(screen) = go {
-        app.go(screen);
+    } else if let Some((screen, tab)) = go {
+        app.go_to(screen, tab);
     }
 }

@@ -7,7 +7,7 @@ use banada_ui::{self as kit, neon};
 use eframe::egui::{self, RichText};
 
 use crate::{
-    app::{chrome, App, Screen},
+    app::App,
     config, layout,
     mods_page::message_line,
     testing_run::{time_words, Check, Done, Outcome, Runner, ALL},
@@ -39,7 +39,6 @@ fn open(path: &Path) {
 }
 
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
-    chrome(ui, app, Screen::Testing);
     if app.testing.repo.is_none() {
         let repo = find_repo();
         if let Some(repo) = &repo {

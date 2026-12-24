@@ -23,8 +23,9 @@ use eframe::egui::{self, Margin, RichText};
 use serde_json::Value;
 
 use crate::{
+    pages::bot::BotTab,
     layout,
-    app::{chrome, App, Screen},
+    app::App,
     config,
     theme::*,
 };
@@ -83,14 +84,6 @@ impl Default for Calls {
     }
 }
 
-#[derive(Default, Clone, Copy, PartialEq, Eq)]
-enum Tab {
-    #[default]
-    Overview,
-    Roles,
-    Settings,
-}
-
 /// What one server has, for the pickers.
 #[derive(Default)]
 pub struct Refs {
@@ -115,7 +108,6 @@ pub struct BotUi {
     trying: Option<Panel>,
     link_box: String,
     calls: Calls,
-    tab: Tab,
     /// The last `/api/status`.
     status: Option<Value>,
     asked_status: Option<Instant>,
@@ -159,6 +151,13 @@ impl BotUi {
         if !self.calls.failed.contains(&tag) {
             self.ask(egui, tag, "GET", path, None);
         }
+    }
+
+    /// What the last tab had to say or ask doesn't follow to the next.
+    pub fn leave_tab(&mut self) {
+        self.calls.failed.clear();
+        self.confirm = None;
+        self.said = None;
     }
 
     fn busy(&self, tag: &Tag) -> bool {
@@ -356,7 +355,6 @@ pub fn text_box(ui: &mut egui::Ui, value: &mut String, rows: usize) -> egui::Res
 }
 
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
-    chrome(ui, app, Screen::Bot);
     let egui = ui.ctx().clone();
     let bot = &mut app.bot;
     if !bot.read {
@@ -379,7 +377,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     });
 }
 
-/// The title, the three tabs and whether the bot is there.
+/// The title and whether the bot is there.
 fn header(app: &mut App, ui: &mut egui::Ui) {
     let bot = &mut app.bot;
     let connected = bot.panel.is_some();
@@ -399,15 +397,6 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
             ui.label(RichText::new(words).color(kit::pal::text_body())).on_hover_text(tag);
         });
     });
-    if connected {
-        if let Some(i) = kit::tabs(ui, &["Overview", "Role menus", "Settings"], bot.tab as usize) {
-            bot.tab = [Tab::Overview, Tab::Roles, Tab::Settings][i];
-            bot.calls.failed.clear();
-            bot.confirm = None;
-            bot.said = None;
-        }
-        ui.add_space(kit::BOARD_GAP);
-    }
 }
 
 fn uptime(ms: &Value) -> String {
@@ -458,10 +447,11 @@ fn body(app: &mut App, ui: &mut egui::Ui) {
         ui.spinner();
         return;
     }
-    match app.bot.tab {
-        Tab::Overview => overview::draw(app, ui),
-        Tab::Roles => roles::draw(&mut app.bot, ui),
-        Tab::Settings => settings::draw(&mut app.bot, ui),
+    match app.bot_tab {
+        BotTab::Music => overview::music_tab(&mut app.bot, ui),
+        BotTab::Posts => overview::posts_tab(app, ui),
+        BotTab::Roles => roles::draw(&mut app.bot, ui),
+        BotTab::Settings => settings::draw(&mut app.bot, ui),
     }
 }
 

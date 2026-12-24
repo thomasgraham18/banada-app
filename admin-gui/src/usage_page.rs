@@ -27,7 +27,7 @@ use banada_ui::{
 use eframe::egui::{self, vec2, Align, Layout, RichText, Sense};
 
 use crate::{
-    app::{chrome, App, Screen},
+    app::App,
     layout,
     theme::*,
 };
@@ -38,7 +38,6 @@ pub enum Tab {
     #[default]
     People,
     Pcs,
-    Blocked,
 }
 
 /// A "Block" that was pressed and not yet confirmed.
@@ -194,8 +193,15 @@ pub fn waiting_pcs(app: &App) -> usize {
         .count()
 }
 
-pub fn draw(app: &mut App, ui: &mut egui::Ui) {
-    chrome(ui, app, Screen::Usage);
+/// Which of the Friends tabs this page stands in for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    Everyone,
+    Games,
+    Door,
+}
+
+pub fn draw(app: &mut App, ui: &mut egui::Ui, view: View) {
     // Loaded when the page opens and on Refresh.
     if app.usage.is_none() {
         load(app);
@@ -217,7 +223,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let people = &mut app.accounts;
     let mut person: Option<crate::accounts_card::Action> = None;
     let roles = match &app.ws {
-        Some(ws) if app.usage_tab == Tab::People => crate::signin_card::server_roles(&mut app.signin, &ws.root, &app.egui),
+        Some(ws) if view == View::Games => crate::signin_card::server_roles(&mut app.signin, &ws.root, &app.egui),
         _ => Vec::new(),
     };
     let (games_now, own_pcs) = (&app.open_games, app.own_pcs);
@@ -260,10 +266,6 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let tab = &mut app.usage_tab;
     let selected = &mut app.usage_selected;
     let status = (app.progress.clone(), app.status.clone(), app.busy.clone());
-    let show_blocked = blocked_error.is_some() || !blocked.is_empty();
-    if *tab == Tab::Blocked && !show_blocked {
-        *tab = Tab::People;
-    }
     // Somebody waiting comes first, in the list and as the one opened.
     let waits = |f: &Friend| f.refused.is_some() && f.id.as_deref().is_some_and(|id| !access.is_approved(id) && !blocked.ids.contains(id));
     let mut order: Vec<&Friend> = friends.iter().collect();
@@ -271,7 +273,12 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let mut picked_another = false;
 
     layout::page(ui, "usage", |ui| {
-        (refresh, ask_clear) = layout::header(ui, "Friends", "Who uses Banada, and who may get packs.", |ui| {
+        let (title, line) = match view {
+            View::Everyone => ("Friends", "Who uses Banada."),
+            View::Games => ("Games", "Which games are open."),
+            View::Door => ("Who gets in", "Who may get packs, and who is blocked."),
+        };
+        (refresh, ask_clear) = layout::header(ui, title, line, |ui| {
             let refresh = outline_button(ui, "Refresh", true);
             (refresh, outline_button(ui, "Clear log", !confirm_clear))
         });
@@ -300,10 +307,28 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         if let Some(e) = blocked_error {
             ui.label(RichText::new(format!("Can't change who is blocked: {e}.")).color(kit::pal::error()));
         }
-        let mut tabs = vec![(Tab::People, format!("People ({})", people.people())), (Tab::Pcs, format!("PCs ({})", friends.len()))];
-        if show_blocked {
-            tabs.push((Tab::Blocked, format!("Blocked ({})", blocked.ids.len() + blocked.ips.len())));
+        match view {
+            View::Games => {
+                games = crate::games_card::show(ui, games_now, &people.friends(), &roles, own_pcs);
+                return;
+            }
+            View::Door => {
+                neon::columns(ui, &[neon::column(1.0, 0), neon::column(1.0, 1)], |ui, column| {
+                    if column == 0 {
+                        turn_on = access_card(ui, access, access_error, friends, blocked, code, &mut approve);
+                        ui.add_space(neon::section_gap());
+                        person = person.take().or_else(|| crate::accounts_card::signing_in(ui, people));
+                    } else if blocked_error.is_some() || !blocked.is_empty() {
+                        blocked_card(ui, blocked_error, friends, &mut blocking);
+                    } else {
+                        neon::note(ui, "Nobody is blocked.");
+                    }
+                });
+                return;
+            }
+            View::Everyone => {}
         }
+        let tabs = [(Tab::People, format!("People ({})", people.people())), (Tab::Pcs, format!("PCs ({})", friends.len()))];
         let labels: Vec<&str> = tabs.iter().map(|t| t.1.as_str()).collect();
         let chosen = tabs.iter().position(|t| t.0 == *tab).unwrap_or(0);
         if let Some(i) = kit::tabs(ui, &labels, chosen) {
@@ -313,11 +338,10 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         if !order.iter().any(|f| Some(card_key(f)) == *selected) {
             *selected = order.first().map(|f| card_key(f));
         }
-        let parts = [neon::column(1.0, 0), neon::column(1.3, 1), neon::column(1.0, 0)];
+        let parts = [neon::column(1.0, 0), neon::column(1.3, 1)];
         neon::columns(ui, &parts, |ui, column| match (column, *tab) {
             (0, Tab::People) => person = person.take().or_else(|| crate::accounts_card::list(ui, people, access, friends)),
             (1, Tab::People) => person = person.take().or_else(|| crate::accounts_card::detail(ui, people, friends)),
-            (0, Tab::Blocked) => blocked_card(ui, blocked_error, friends, &mut blocking),
             (0, Tab::Pcs) => {
                 hide = hide_line(ui, &strangers, hidden_count, asking_hide);
                 if friends.is_empty() {
@@ -365,15 +389,6 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                         rename = Some(r);
                     }
                 });
-            }
-            (2, _) => {
-                turn_on = access_card(ui, access, access_error, friends, blocked, code, &mut approve);
-                if *tab == Tab::People {
-                    ui.add_space(neon::section_gap());
-                    person = person.take().or_else(|| crate::accounts_card::signing_in(ui, people));
-                    ui.add_space(neon::section_gap());
-                    games = games.take().or_else(|| crate::games_card::show(ui, games_now, &people.friends(), &roles, own_pcs));
-                }
             }
             _ => {}
         });

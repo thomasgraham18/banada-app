@@ -2,6 +2,7 @@
 //! right. A game is just a name; everything about where files go is set per
 //! pack in the builder (under "Advanced options").
 
+use crate::pages::{packs::PacksTab, Tab};
 use banada_admin::{
     prune, unpublish,
     workspace::{delete_game, delete_pack, load_games, save_game, save_pack, GameDoc, PackDoc, DOWNLOADS_FOLDER},
@@ -12,7 +13,7 @@ use banada_ui::{self as kit, neon};
 use eframe::egui::{self, Sense, Id, Key, Margin, RichText};
 
 use crate::{
-    app::{chrome, App, Screen},
+    app::{App, Screen},
     layout,
     builder,
     theme::*,
@@ -350,7 +351,7 @@ pub fn rail(app: &App, ui: &mut egui::Ui) -> (Option<Act>, bool) {
     let mut act = None;
     let mut downloads = false;
     let busy = app.busy.is_some();
-    let on_downloads = app.screen == Screen::Downloads;
+    let on_downloads = app.screen == Screen::Packs && app.packs_tab == PacksTab::Downloads;
     ui.spacing_mut().item_spacing.y = 2.0;
     for g in app.mod_games() {
         let chosen = !on_downloads && g.slug == app.selected_game;
@@ -374,7 +375,6 @@ pub fn rail(app: &App, ui: &mut egui::Ui) -> (Option<Act>, bool) {
 }
 
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
-    chrome(ui, app, Screen::Mods);
     let mut act: Option<Act> = None;
     let mut downloads = false;
 
@@ -402,7 +402,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         perform(app, act);
     }
     if downloads {
-        app.go(Screen::Downloads);
+        app.go_to(Screen::Packs, Tab::Packs(PacksTab::Downloads));
     }
 }
 

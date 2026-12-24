@@ -6,6 +6,7 @@
 //! read again every few seconds on a background thread, so the dot in the
 //! navigation is right on every page.
 
+use crate::pages::friends::FriendsTab;
 use std::{
     collections::BTreeMap,
     sync::mpsc::{self, Receiver, TryRecvError},
@@ -25,7 +26,7 @@ use banada_ui::{self as kit, neon};
 use eframe::egui::{self, RichText};
 
 use crate::{
-    app::{chrome, App, Screen},
+    app::{App, Screen},
     layout,
     files_card::{self, FilesUi},
     logs_card::{self, LogsUi},
@@ -108,7 +109,7 @@ impl InboxUi {
 /// Every frame, on every page.
 pub fn tick(app: &mut App) {
     files_card::tick(app);
-    if app.screen != Screen::Inbox {
+    if app.screen != Screen::Friends || app.friends_tab != FriendsTab::Inbox {
         app.inbox.tab = None;
     }
     if app.inbox.tab != Some(Tab::Files) {
@@ -161,7 +162,6 @@ enum Act {
 }
 
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
-    chrome(ui, app, Screen::Inbox);
     let needs = app.inbox.open_items() + app.help.len();
     let new_files = app.inbox.files.unseen();
     // Decided once the folder has been read.
@@ -320,7 +320,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             app.status = Some(("Copied.".to_owned(), false));
         }
         Some(Act::Friend(id)) => {
-            app.go(Screen::Usage);
+            app.go_to(Screen::Friends, crate::pages::Tab::Friends(FriendsTab::Everyone));
             app.usage_focus = Some(id);
         }
         Some(Act::Note(id, session, note)) => {

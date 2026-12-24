@@ -1,6 +1,6 @@
 //! The window: owns all state, applies what the worker reports, and routes to
-//! the pages. Like the app, a left navigation leads to Mods, Downloads and
-//! Publish; a pack opens in the builder. Each page lives in its own file.
+//! the pages. The menu at the left (`nav`) leads to them; a pack opens in the
+//! builder. Each tab lives in its own file under `pages`.
 
 use std::{
     net::{Ipv4Addr, SocketAddr},
@@ -13,18 +13,17 @@ use banada_admin::{
     MINECRAFT_FOLDER,
     AdminError, Experience, PackPlan, RequestLog, ServerHandle, ServerOptions,
 };
-use banada_ui as kit;
+use banada_ui::{self as kit, panes};
 use eframe::egui::{self, Align, Layout, Margin, RichText};
 
 use crate::{
     builder::{self, BuilderState},
     config::{self, Config},
-    downloads_page,
     inbox_page::{self, InboxUi},
     mcserver_page::{self, McServerUi},
-    minecraft_page::{self, MinecraftUi, PendingImport},
-    mods_page::{self, GameForm},
-    server_page,
+    minecraft_page::{MinecraftUi, PendingImport},
+    mods_page::GameForm,
+    pages::{self, bot::BotTab, friends::FriendsTab, packs::PacksTab, release::ReleaseTab, setup::SetupTab, Tab},
     usage_page,
     theme::{self, *},
     worker::{self, Ctx, Event, Handle, Tunnel},
@@ -34,24 +33,23 @@ use crate::{
 pub enum Screen {
     /// Choosing the workspace folder, the first time.
     FirstRun,
-    /// What needs doing, releasing and the message to friends.
+    /// The village and what needs you.
     Today,
-    Mods,
-    Downloads,
-    Minecraft,
-    /// The Minecraft server friends join (nav label "Server").
-    McServer,
-    /// Friends who may need help.
-    Inbox,
-    Usage,
+    /// Releasing Banada and testing it (`pages::release`).
+    Release,
+    /// Friends, their help and files, the games and who gets in (`pages::friends`).
+    Friends,
     /// Everyone's buddy and igloo, with gifts.
     Buddies,
-    /// Banada Bot's panel.
+    /// The Minecraft server friends join (nav label "Server").
+    McServer,
+    /// Minecraft, other games' mods and downloads (`pages::packs`).
+    Packs,
+    /// Banada Bot's panel (`pages::bot`).
     Bot,
-    /// Checks the owner runs on this PC (see `testing_page`).
-    Testing,
-    /// The set-once things: server, keys, sign-in, music.
-    Settings,
+    /// The set-once things (`pages::setup`).
+    Setup,
+    /// One pack, opened from Packs.
     Builder,
 }
 
@@ -61,6 +59,14 @@ pub struct App {
     pub ws: Option<Workspace>,
     pub handle: Option<Handle>,
     pub screen: Screen,
+    /// The tab each page with tabs shows.
+    pub release_tab: ReleaseTab,
+    pub friends_tab: FriendsTab,
+    pub packs_tab: PacksTab,
+    pub bot_tab: BotTab,
+    pub setup_tab: SetupTab,
+    /// The line at the foot that says what was done.
+    pub toast: panes::Toast,
 
     pub games: Vec<GameDoc>,
     pub plans: Vec<PackPlan>,
@@ -99,7 +105,7 @@ pub struct App {
     /// The port is answered by the standalone `banada-server` (or another copy
     /// of the site server), so this window doesn't need to serve.
     pub server_elsewhere: bool,
-    /// Filled in by the server's threads; read by the status bar.
+    /// Filled in by the server's threads; read by Setup, Your site (`server_page::server_lines`).
     pub server_stats: Arc<Mutex<ServerStats>>,
     /// The usage page's rows; `None` = read them again.
     pub usage: Option<Vec<banada_admin::usage::Friend>>,
@@ -162,7 +168,7 @@ pub struct App {
     pub site: Option<crate::server_page::SiteUi>,
 }
 
-/// What the status bar shows about requests.
+/// What Setup shows about requests.
 #[derive(Default)]
 pub struct ServerStats {
     pub count: u64,
@@ -182,6 +188,12 @@ impl App {
             ws: None,
             handle: None,
             screen: Screen::FirstRun,
+            release_tab: Default::default(),
+            friends_tab: Default::default(),
+            packs_tab: Default::default(),
+            bot_tab: Default::default(),
+            setup_tab: Default::default(),
+            toast: Default::default(),
             games: Vec::new(),
             plans: Vec::new(),
             selected_game: String::new(),
@@ -334,7 +346,7 @@ impl App {
         }
     }
 
-    /// Start / Stop (status bar and Health page); remembered for next launch.
+    /// Start / Stop (Setup, Your site); remembered for next launch.
     pub fn toggle_server(&mut self) {
         if self.server.is_some() {
             self.stop_server();
@@ -494,25 +506,28 @@ impl eframe::App for App {
             .exact_size(kit::TITLE_BAR_HEIGHT)
             .frame(egui::Frame::new().fill(BG))
             .show(ui, |ui| kit::window::title_bar(ui, |_| ()));
+        // The menu stands beside everything else, the banners included.
+        if self.screen != Screen::FirstRun {
+            crate::nav::draw(self, ui);
+        }
         crate::help::banner(self, ui);
         crate::release_card::tick(self, ui.ctx());
         self.update_banner(ui);
         crate::release_card::strip(self, ui);
         match self.screen {
             Screen::FirstRun => draw_setup(self, ui),
-            Screen::Today => crate::today_page::draw(self, ui),
-            Screen::Mods => mods_page::draw(self, ui),
-            Screen::Downloads => downloads_page::draw(self, ui),
-            Screen::Minecraft => minecraft_page::draw(self, ui),
-            Screen::McServer => mcserver_page::draw(self, ui),
-            Screen::Inbox => inbox_page::draw(self, ui),
-            Screen::Usage => usage_page::draw(self, ui),
+            Screen::Today => pages::today::draw(self, ui),
+            Screen::Release => pages::release::draw(self, ui),
+            Screen::Friends => pages::friends::draw(self, ui),
             Screen::Buddies => crate::buddies::draw(self, ui),
-            Screen::Bot => crate::bot_page::draw(self, ui),
-            Screen::Testing => crate::testing_page::draw(self, ui),
-            Screen::Settings => crate::setup_page::draw(self, ui),
+            Screen::McServer => mcserver_page::draw(self, ui),
+            Screen::Packs => pages::packs::draw(self, ui),
+            Screen::Bot => pages::bot::draw(self, ui),
+            Screen::Setup => pages::setup::draw(self, ui),
             Screen::Builder => builder::draw(self, ui),
         }
+        let k = panes::window_scale(ui.ctx());
+        self.toast.show(ui.ctx(), k);
         // Last, so the window's edges sit on top of everything.
         kit::window::resize_edges(ui);
     }
@@ -542,95 +557,6 @@ pub fn top_bar(ui: &mut egui::Ui, trail: &str, last: &str, right: impl FnOnce(&m
         });
 }
 
-/// "GET /manifests/a-long-pack-name.json 200", with a long path shortened.
-fn last_request(log: &RequestLog) -> String {
-    const MAX: usize = 28;
-    let path = if log.path.chars().count() > MAX {
-        format!("{}…", log.path.chars().take(MAX - 1).collect::<String>())
-    } else {
-        log.path.clone()
-    };
-    format!("{} {path} {}", log.method, log.status)
-}
-
-/// The navigation's width, and in a narrow window.
-const NAV_WIDE: f32 = 208.0;
-const NAV_NARROW: f32 = 170.0;
-/// Room kept under the navigation for the version.
-const NAV_FOOTER: f32 = 28.0;
-/// Between the groups: people, content, setting up.
-const NAV_GAP: f32 = 10.0;
-
-/// The left navigation and the status bar, shared by every page except
-/// setup. `current` is the page to highlight.
-pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
-    status_bar(ui, app);
-    let mut go = None;
-    let pending = server_page::changes(app).len();
-    let waiting = app.inbox.needs_a_look() || app.help.len() > 0;
-    let refused = usage_page::waiting_pcs(app) > 0;
-    let setup_dot = crate::health_page::needs_attention(app);
-    let crashed = app.mcserver.crashed();
-    // In a narrow window (zoomed in) it gives the page its room.
-    let narrow = ui.ctx().content_rect().width() < kit::zoom::NARROW;
-    let (width, side, logo) = if narrow { (NAV_NARROW, 16, 28.0) } else { (NAV_WIDE, 20, 36.0) };
-    let panel = egui::Panel::left("nav")
-        .exact_size(width)
-        .resizable(false)
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: side, right: side, top: 20, bottom: 16 }))
-        .show(ui, |ui| {
-            brand(ui, logo);
-            ui.add_space(20.0);
-            ui.spacing_mut().item_spacing.y = 4.0;
-            // (where it goes, its name, lit while there, its dot, a gap after)
-            let on = |screen: Screen| current == screen;
-            let entries = [
-                (Screen::Today, "Today", on(Screen::Today), pending > 0, false),
-                (Screen::Inbox, "Inbox", on(Screen::Inbox), waiting, false),
-                (Screen::Usage, "Friends", on(Screen::Usage), refused, false),
-                (Screen::Buddies, "Buddies", on(Screen::Buddies), false, true),
-                (Screen::Mods, "Mods & files", on(Screen::Mods) || on(Screen::Downloads), false, false),
-                (Screen::Minecraft, "Minecraft", on(Screen::Minecraft), false, false),
-                (Screen::McServer, "Server", on(Screen::McServer), crashed, true),
-                (Screen::Bot, "Bot", on(Screen::Bot), false, false),
-                (Screen::Testing, "Testing", on(Screen::Testing), false, false),
-                (Screen::Settings, "Setup", on(Screen::Settings), setup_dot, false),
-            ];
-            // In a low window the entries move closer together, clear of the
-            // version under them.
-            // The "Compact" line sits above the version.
-            let footer = NAV_FOOTER + if narrow { 0.0 } else { 16.0 };
-            let each = (ui.available_height() - footer - 2.0 * NAV_GAP) / entries.len() as f32 - ui.spacing().item_spacing.y;
-            let height = each.min(kit::NAV_ENTRY_HEIGHT);
-            for (n, (screen, label, lit, dot, gap)) in entries.into_iter().enumerate() {
-                if kit::nav_entry_sized(ui, Some(n + 1), label, lit, dot, height).clicked() && app.screen != screen {
-                    go = Some(screen);
-                }
-                if gap {
-                    ui.add_space(NAV_GAP);
-                }
-            }
-            ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                let name = if narrow { concat!("v", env!("CARGO_PKG_VERSION")) } else { concat!("Banada Admin ", env!("CARGO_PKG_VERSION")) };
-                kit::mono_label(ui, name, 11.0, kit::pal::muted(), 0.06);
-                if !narrow {
-                    let words = if app.config.compact { "Compact: on" } else { "Compact: off" };
-                    if kit::link(ui, words, kit::pal::muted(), true) {
-                        app.config.compact = !app.config.compact;
-                        config::save(&app.config);
-                    }
-                }
-            });
-        });
-    // The sidebar's edge: a faint line.
-    let edge = panel.response.rect;
-    ui.painter()
-        .vline(edge.right(), edge.y_range(), egui::Stroke::new(1.0, ACCENT.gamma_multiply(0.2)));
-    if let Some(screen) = go {
-        app.go(screen);
-    }
-}
-
 impl App {
     /// The admin tool's own update notice, under the title bar, like the
     /// app's: after a release, restart into the admin build made with it.
@@ -646,58 +572,42 @@ impl App {
         let mc_running = self.mcserver.alive();
         let busy = self.busy.is_some();
         let mut restart = None;
-        egui::Panel::top("admin-update")
-            .frame(
-                egui::Frame::new()
-                    .fill(ACCENT.gamma_multiply(0.05))
-                    .stroke(egui::Stroke::new(1.0, ACCENT.gamma_multiply(0.5)))
-                    .inner_margin(Margin::symmetric(24, 8)),
-            )
-            .show(ui, |ui| {
-                use crate::self_update::Found;
-                let (words, exe) = match &found {
-                    Found::Ready { version, exe } => {
-                        let why = if mc_running {
-                            " Stop the Minecraft server first: it runs inside this tool."
-                        } else if busy {
-                            " It can restart once the current job finishes."
-                        } else {
-                            ""
-                        };
-                        (format!("Banada Admin {version} is ready (you have {}).{why}", crate::self_update::MINE), Some(exe.clone()))
-                    }
-                    Found::NoBuild { version } => (
-                        format!(
-                            "Banada {version} is released, but there's no admin {version} build on this PC yet. \
-                             Build it: cargo build --release -p banada-admin-gui"
-                        ),
-                        None,
-                    ),
+        use crate::self_update::Found;
+        let (words, version, exe) = match &found {
+            Found::Ready { version, exe } => {
+                let why = if mc_running {
+                    " Stop the Minecraft server first: it runs inside this tool."
+                } else if busy {
+                    " It can restart once the current job finishes."
+                } else {
+                    ""
                 };
-                let version = match &found {
-                    Found::Ready { version, .. } | Found::NoBuild { version } => version.clone(),
-                };
-                let ((), (l, r)) = kit::split_row(
-                    ui,
-                    |ui| {
-                        // Level with the middle of the small buttons.
-                        ui.add_space(5.0);
-                        ui.label(egui::RichText::new(words).color(kit::pal::text()));
-                    },
-                    |ui| {
-                        // Right to left: the first button added is the rightmost.
-                        let l = kit::small_button(ui, "Later", true);
-                        let r = exe.is_some() && kit::small_button(ui, "Restart to update", !mc_running && !busy);
-                        (l, r)
-                    },
-                );
-                if l {
-                    self.self_update.dismiss(&version);
-                }
-                if r {
-                    restart = exe;
-                }
-            });
+                let words = format!("Banada Admin {version} is ready (you have {}).{why}", crate::self_update::MINE);
+                (words, version.clone(), Some(exe.clone()))
+            }
+            Found::NoBuild { version } => (
+                format!(
+                    "Banada {version} is released, but there's no admin {version} build on this PC yet. \
+                     Build it: cargo build --release -p banada-admin-gui"
+                ),
+                version.clone(),
+                None,
+            ),
+        };
+        let k = panes::window_scale(ui.ctx());
+        let (later, now) = pages::strip(ui, "admin-update", |ui| {
+            panes::warn(ui, k, panes::CY, &words, |ui| {
+                let now = exe.is_some()
+                    && ui.add_enabled_ui(!mc_running && !busy, |ui| panes::btn(ui, k, panes::Btn::Line(panes::CY), "Restart to update").clicked()).inner;
+                (panes::btn(ui, k, panes::Btn::Quiet, "Later").clicked(), now)
+            })
+        });
+        if later {
+            self.self_update.dismiss(&version);
+        }
+        if now {
+            restart = exe;
+        }
         if let Some(exe) = restart {
             match crate::self_update::restart_into(&exe) {
                 Ok(()) => {
@@ -707,6 +617,22 @@ impl App {
                 Err(e) => self.status = Some((format!("Couldn't start {}: {e}", exe.display()), true)),
             }
         }
+    }
+
+    /// Open a page at one of its tabs.
+    pub fn go_to(&mut self, screen: Screen, tab: Tab) {
+        match tab {
+            Tab::None => {}
+            Tab::Release(t) => self.release_tab = t,
+            Tab::Friends(t) => self.friends_tab = t,
+            Tab::Packs(t) => self.packs_tab = t,
+            Tab::Bot(t) => {
+                self.bot_tab = t;
+                self.bot.leave_tab();
+            }
+            Tab::Setup(t) => self.setup_tab = t,
+        }
+        self.go(screen);
     }
 
     /// Switch pages (leaving the builder saves what it still holds).
@@ -722,7 +648,7 @@ impl App {
         if screen == Screen::Buddies {
             self.buddies_ui.refresh();
         }
-        if matches!(screen, Screen::Minecraft | Screen::McServer) {
+        if matches!(screen, Screen::Packs | Screen::McServer) {
             self.prism.look_again();
         }
         self.new_pack = None;
@@ -760,76 +686,6 @@ fn site_answers(port: u16) -> bool {
     }
     let mut head = [0u8; 12];
     stream.read_exact(&mut head).is_ok() && matches!(&head, b"HTTP/1.1 200" | b"HTTP/1.0 200" | b"HTTP/1.1 403")
-}
-
-/// Bottom status bar: this PC's server and the public address.
-fn status_bar(ui: &mut egui::Ui, app: &mut App) {
-    let (dot, text) = tunnel_text(app);
-    let host = app
-        .config
-        .base_url
-        .trim_start_matches("https://")
-        .trim_start_matches("http://")
-        .trim_end_matches('/')
-        .to_owned();
-    let port = app.config.serve_port;
-    let serving = app.server.is_some();
-    let elsewhere = app.server_elsewhere;
-    let error = app.server_error.clone();
-    let requests = if serving {
-        app.server_stats.lock().ok().and_then(|s| {
-            s.last.as_ref().map(|last| format!("{} · last {}", banada_ui::plural(s.count as usize, "request"), last_request(last)))
-        })
-    } else {
-        None
-    };
-    let mut toggle = false;
-    egui::Panel::bottom("status")
-        .exact_size(32.0)
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin::symmetric(12, 0)))
-        .show(ui, |ui| {
-            ui.horizontal_centered(|ui| {
-                ui.spacing_mut().item_spacing.x = 16.0;
-                status_dot(ui, dot);
-                ui.label(RichText::new(format!("{host}: {text}")).color(kit::pal::muted()));
-                match (&error, serving) {
-                    _ if elsewhere && !serving => {
-                        status_dot(ui, kit::pal::mint());
-                        ui.label(RichText::new(format!("Served by the background server, port {port}")).color(kit::pal::muted()));
-                    }
-                    (_, true) => {
-                        status_dot(ui, kit::pal::mint());
-                        ui.label(RichText::new(format!("Serving on this PC, port {port}")).color(kit::pal::muted()));
-                        ui.add_space(-8.0);
-                        toggle = link(ui, "Stop", kit::pal::muted(), true);
-                    }
-                    (Some(e), false) => {
-                        status_dot(ui, kit::pal::error());
-                        ui.add(egui::Label::new(RichText::new(e).color(kit::pal::error())).truncate());
-                        ui.add_space(-8.0);
-                        toggle = link(ui, "Start", ACCENT, true);
-                    }
-                    (None, false) => {
-                        status_dot(ui, kit::pal::muted());
-                        ui.label(RichText::new("Not serving").color(kit::pal::muted()));
-                        ui.add_space(-8.0);
-                        toggle = link(ui, "Start", ACCENT, true);
-                    }
-                }
-                if let Some(r) = &requests {
-                    ui.add(egui::Label::new(RichText::new(r).color(kit::pal::muted())).truncate());
-                }
-            });
-        });
-    if toggle {
-        app.toggle_server();
-    }
-}
-
-/// The small glowing dot before a status, tucked up against its text.
-fn status_dot(ui: &mut egui::Ui, color: egui::Color32) {
-    kit::dot(ui, color, 7.0);
-    ui.add_space(-8.0);
 }
 
 /// First run: pick the folder that will hold the packs.
@@ -874,7 +730,6 @@ fn draw_setup(app: &mut App, ui: &mut egui::Ui) {
                 });
             });
         });
-    status_bar(ui, app);
     if let Some(root) = chosen {
         app.start_workspace(root);
     }

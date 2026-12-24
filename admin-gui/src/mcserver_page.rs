@@ -7,10 +7,10 @@
 
 mod sync;
 
-use mccp_panel::Header;
+use crate::pages::{packs::PacksTab, Tab};
 
 use crate::{
-    app::{chrome, App, Screen},
+    app::{App, Screen},
     config, minecraft_page,
     prism_page::{self, PrismDo},
 };
@@ -51,7 +51,7 @@ fn after_panel(app: &mut App) {
     app.mcserver.panel.start_warning = prism_page::friends_warning(app);
     if app.mcserver.panel.take_fix_asked() {
         if let Some(pack) = app.prism.server_pack().map(str::to_owned) {
-            app.go(Screen::Minecraft);
+            app.go_to(Screen::Packs, Tab::Packs(PacksTab::Minecraft));
             prism_page::perform(app, PrismDo::Show(pack));
         }
     }
@@ -69,18 +69,12 @@ pub fn shut_down(app: &mut App) {
 }
 
 pub fn draw(app: &mut App, ui: &mut eframe::egui::Ui) {
-    chrome(ui, app, Screen::McServer);
     // Compare with Prism here too, for the warning on Start.
     let packs = minecraft_page::packs(app);
     prism_page::update(app, &packs);
     app.mcserver.panel.start_warning = prism_page::friends_warning(app);
-    let header = Header {
-        kicker: None,
-        title: "Server",
-        subtitle: Some("The Minecraft server your friends join: run it, watch it, and choose its mods."),
-    };
     let mut target = sync::ToPrism::new(app);
-    app.mcserver.panel.draw(ui, &mut app.config.mc, &header, Some(&mut target));
+    app.mcserver.panel.draw_page(ui, &mut app.config.mc, Some(&mut target));
     if target.copied {
         app.prism.look_again();
     }

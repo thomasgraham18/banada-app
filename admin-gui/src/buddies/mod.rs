@@ -32,7 +32,7 @@ use banada_core::{buddy::Species, village::Goal};
 use banada_ui::{fit, panes::style};
 use eframe::egui::{self, pos2, Rect};
 
-use crate::app::{chrome, App, Screen};
+use crate::app::App;
 use draft::{Draft, Extras};
 use frame::Frame;
 use style::K;
@@ -175,7 +175,6 @@ impl BuddiesUi {
 }
 
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
-    chrome(ui, app, Screen::Buddies);
     // The page is taken out while drawing: the Snow Market's part needs `app`.
     let mut page = std::mem::take(&mut app.buddies_ui.page);
     let mut acts = Vec::new();

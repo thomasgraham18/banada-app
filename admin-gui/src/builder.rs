@@ -11,6 +11,7 @@
 //! workspace's `mock/` directory (copies of the files they add), so the
 //! command-line tool and this editor always agree about what a pack contains.
 
+use crate::pages::{packs::PacksTab, Tab};
 use banada_ui::{self as kit, neon};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -32,7 +33,7 @@ use eframe::egui::{
 };
 
 use crate::{
-    app::{chrome, App, Screen},
+    app::{App, Screen},
     downloads_page, layout, mods_page,
     server_page::publish_line,
     theme::*,
@@ -132,9 +133,9 @@ pub fn is_download(app: &App) -> bool {
         || Experience::from(app.builder.form.experience.clone()) == Experience::Files
 }
 
-/// The page a pack belongs to: Downloads or Mods.
-pub fn area(app: &App) -> Screen {
-    if is_download(app) { Screen::Downloads } else { Screen::Mods }
+/// The Packs tab a pack belongs to: Downloads or Other games.
+pub fn area(app: &App) -> PacksTab {
+    if is_download(app) { PacksTab::Downloads } else { PacksTab::Games }
 }
 
 /// Open the builder for one pack.
@@ -429,13 +430,9 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let first_error = problems.iter().find(|p| p.is_error()).map(|p| p.text.clone());
     let selected_kind = locations.get(&app.builder.selected_location).map(|l| l.kind);
 
-    // ---- navigation and status bar, like every page
+    // ---- what the sections below share
     let download = is_download(app);
     let advanced = app.builder.advanced && !download;
-    chrome(ui, app, area(app));
-    if app.screen != Screen::Builder {
-        return;
-    }
 
     let plan = app.plan_for(&app.builder.pack).cloned();
     let items = app.builder.tree.as_ref().map_or(0, |t| t.locations.iter().map(DirNode::file_count).sum::<usize>());
@@ -577,11 +574,11 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         // These leave the open pack: it is saved first.
         use mods_page::Act as L;
         if matches!(list, L::SelectGame(_) | L::Open(..) | L::CreateGame(_) | L::CreatePack(..) | L::ConfirmDelete) {
-            app.go(area(app));
+            app.go_to(Screen::Packs, Tab::Packs(area(app)));
         }
         mods_page::perform(app, list);
     } else if to_downloads {
-        app.go(Screen::Downloads);
+        app.go_to(Screen::Packs, Tab::Packs(PacksTab::Downloads));
     }
 }
 

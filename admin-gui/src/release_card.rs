@@ -2,6 +2,8 @@
 //! show while a release runs. The work is `release_run`'s: this is what the
 //! owner sees and presses.
 
+use banada_ui::panes;
+use crate::pages::release::ReleaseTab;
 use std::{
     path::PathBuf,
     sync::{
@@ -131,27 +133,23 @@ pub fn tick(app: &mut App, egui: &egui::Context) {
     app.release.was_releasing = releasing;
 }
 
-/// The strip under the title bar on every other page while a release runs.
+/// The strip over every other page while a release runs.
 pub fn strip(app: &mut App, ui: &mut egui::Ui) {
-    if app.screen == Screen::Today {
+    // Both of these show the release itself.
+    if app.screen == Screen::Today || (app.screen == Screen::Release && app.release_tab == ReleaseTab::Release) {
         return;
     }
     let State::Running { step, version, .. } = app.release.status().state else { return };
-    let mut show = false;
-    egui::Panel::top("admin-release")
-        .frame(egui::Frame::new().fill(ACCENT.gamma_multiply(0.05)).inner_margin(Margin::symmetric(24, 6)))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let words = format!("Releasing Banada {version}: {}", run::step_words(&step).to_lowercase());
-                ui.label(RichText::new(words).color(kit::pal::text()));
-                ui.add_space(12.0);
-                kit::progress_bar_live(ui, run::progress(&step), 160.0);
-                ui.add_space(12.0);
-                show = kit::small_button(ui, "Show", true);
-            });
-        });
+    let k = panes::window_scale(ui.ctx());
+    let words = format!("Releasing Banada {version}: {}", run::step_words(&step).to_lowercase());
+    let show = crate::pages::strip(ui, "admin-release", |ui| {
+        panes::warn(ui, k, panes::CY, &words, |ui| {
+            kit::progress_bar_live(ui, run::progress(&step), 160.0);
+            panes::btn(ui, k, panes::Btn::Line(panes::CY), "Show").clicked()
+        })
+    });
     if show {
-        app.go(Screen::Today);
+        app.go_to(Screen::Release, crate::pages::Tab::Release(ReleaseTab::Release));
     }
 }
 
