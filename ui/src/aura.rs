@@ -364,7 +364,7 @@ pub fn lights(aura: &Aura, at: Stand, time: f64, since: Option<f64>, alpha: f32,
 /// pixel to a point: for pictures made without a window.
 pub(crate) fn draw_into(rgba: &mut [u8], wide: usize, mesh: &Mesh) {
     let high = rgba.len() / 4 / wide;
-    for t in mesh.indices.chunks_exact(3) {
+    for t in mesh.indices.as_chunks::<3>().0 {
         let [a, b, c] = [t[0], t[1], t[2]].map(|i| mesh.vertices[i as usize]);
         let area = (b.pos - a.pos).x * (c.pos - a.pos).y - (b.pos - a.pos).y * (c.pos - a.pos).x;
         if area.abs() < 1e-6 {

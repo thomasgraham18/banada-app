@@ -347,6 +347,7 @@ impl<'a> Stage<'a> {
         }
         let ground = self.layout.to_screen(at.group, at.x, at.y);
         self.add(at, move |painter| {
+            let dust = dust.stirred(crate::living::stirred(painter.ctx(), &buddy3d::who(&d)));
             let Some((_, share, foot)) = silhouette(painter.ctx(), &d) else { return };
             let side = square / share;
             let rect = Rect::from_min_size(ground - vec2(side / 2.0, side * foot), Vec2::splat(side));

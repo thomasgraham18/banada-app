@@ -635,7 +635,9 @@ pub(crate) fn headwear(d: &Dressed, side: u32, t: f64) -> Option<(Vec<u8>, Optio
     let square = side as f32 / (1.0 + 2.0 * room(d));
     let foot = [side as f32 / 2.0, square_foot(d, square)];
     let at = (Play::Idle, f64::from(living::within(&f, Play::Idle.clip(), t)));
-    let drawn = |d: &Dressed| draw(&f, d, at, [side as usize; 2], square / SQUARE, foot);
+    // Without the solid border, which one in its aura hasn't got: snow lies on the buddy itself.
+    let faint = Edge { low: [0; 3], high: [0; 3], strength: 0.0 };
+    let drawn = |d: &Dressed| draw_in(&f, d, &own_paint(d), at, None, None, Some(faint), [side as usize; 2], square / SQUARE, foot);
     let bare = (d.hat.is_some() || d.crown).then(|| drawn(&Dressed { hat: None, crown: false, ..*d }));
     Some((drawn(d), bare))
 }

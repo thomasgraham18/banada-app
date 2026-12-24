@@ -25,7 +25,7 @@ impl Ice {
     pub fn new(ctx: &Context, name: &str, png: &[u8]) -> Option<Ice> {
         let picture = eframe::icon_data::from_png_bytes(png).ok()?;
         let (w, h) = (picture.width as usize, picture.height as usize);
-        let grey: Vec<u8> = picture.rgba.chunks_exact(4).map(|p| p[0]).collect();
+        let grey: Vec<u8> = picture.rgba.as_chunks::<4>().0.iter().map(|p| p[0]).collect();
         let image = ColorImage::new([w, h], grey.iter().map(|&m| Color32::from_white_alpha(m)).collect());
         // Well inside the ice, spread about: every so often of those that are.
         let step = (w.min(h) / 24).max(1);

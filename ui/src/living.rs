@@ -52,6 +52,19 @@ struct Lives {
     pass: u64,
     drawn: HashMap<(String, [u32; 2]), u32>,
     all: HashMap<(String, [u32; 2], u32), Life>,
+    /// Who did one of the `PASTIMES`: when the last one began and was last seen.
+    stirred: HashMap<String, (f64, f64)>,
+}
+
+fn all_lives(ctx: &Context) -> Arc<Mutex<Lives>> {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<Lives>>>(Id::unique("banada-lives")).clone())
+}
+
+/// How many seconds ago `who`, just standing there, began to stretch or look
+/// about, and was last seen at it.
+pub(crate) fn stirred(ctx: &Context, who: &str) -> Option<[f32; 2]> {
+    let now = ctx.input(|i| i.time);
+    all_lives(ctx).lock().stirred.get(who).map(|&(began, last)| [(now - began) as f32, (now - last) as f32])
 }
 
 /// Where one is on the screen, for its eyes: its feet, points to a unit of its
@@ -98,7 +111,7 @@ pub(crate) fn within(f: &Figure, clip: &str, t: f64) -> f32 {
 /// The pose to draw for `who`, drawn this many pixels in `size`: `play` is the clip and how many seconds into it. `None`:
 /// it doesn't move; it stays as it was last seen moving, or is as in `still`.
 pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: Option<(&str, f64)>, still: (&str, f64), spot: Option<Spot>) -> Held {
-    let lives: Arc<Mutex<Lives>> = ctx.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<Lives>>>(Id::unique("banada-lives")).clone());
+    let lives = all_lives(ctx);
     let (now, pass) = (ctx.input(|i| i.time), ctx.cumulative_pass_nr());
     let mut lives = lives.lock();
     let lives = &mut *lives;
@@ -107,6 +120,7 @@ pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: O
         lives.drawn.clear();
         if lives.all.len() > 40 {
             lives.all.retain(|_, l| now - l.at < FORGET);
+            lives.stirred.retain(|_, (_, last)| now - *last < 2.0 * FORGET);
         }
     }
     let n = lives.drawn.entry((who.to_owned(), size)).or_default();
@@ -129,6 +143,13 @@ pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: O
     let rests = matches!(clip, "idle" | "sleep");
     let t = if rests { t + f64::from(chance(seed, 0)) * 60.0 } else { t };
     let own = (clip == "idle").then(|| pastime(seed, now, &|clip| f.moves.length(clip))).flatten();
+    if own.is_some() {
+        let (began, last) = lives.stirred.entry(who.to_owned()).or_insert((now, now));
+        if now - *last > 1.0 {
+            *began = now;
+        }
+        *last = now;
+    }
     let (clip, t) = own.unwrap_or((clip, t));
     let length = f64::from(f.moves.length(clip).unwrap_or(1.0)).max(0.01);
     let mut from = None;
