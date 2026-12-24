@@ -21,9 +21,12 @@ use std::{
 };
 
 mod alive;
+mod cloth;
+mod touch;
 
 pub use alive::Mood;
 pub(crate) use alive::{Now, Spirit};
+pub(crate) use touch::Touch;
 
 use crate::{
     drawn::{self, Drawn, Own, Spot},
