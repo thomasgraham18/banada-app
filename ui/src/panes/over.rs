@@ -58,7 +58,8 @@ pub fn ask(ctx: &egui::Context, k: K, title: &str, color: Color32, wide: bool, b
         .corner_radius(k.l(24.0))
         .inner_margin(k.l(30.0))
         .shadow(egui::Shadow { offset: [0, 0], blur: k.l(40.0).min(255.0) as u8, spread: 0, color: faint(color, 0.35) });
-    let modal = egui::Modal::new(egui::Id::unique("panes-ask")).frame(frame).backdrop_color(VEIL).show(ctx, |ui| {
+    // Each pop-up its own, so that one never takes the size the last one had.
+    let modal = egui::Modal::new(egui::Id::unique(("panes-ask", title))).frame(frame).backdrop_color(VEIL).show(ctx, |ui| {
         let inside = width - 2.0 * k.l(30.0);
         ui.set_width(inside);
         let id = ui.unique_id();
@@ -66,7 +67,9 @@ pub fn ask(ctx: &egui::Context, k: K, title: &str, color: Color32, wide: bool, b
             node.set_role(egui::accesskit::Role::Dialog);
             node.set_label(title);
         });
-        egui::ScrollArea::vertical().max_height(screen.y - 40.0 - 2.0 * k.l(30.0)).show(ui, |ui| {
+        let most = screen.y - 40.0 - 2.0 * k.l(30.0);
+        // As high as its words, also when they grow while it is open.
+        egui::ScrollArea::vertical().max_height(most).min_scrolled_height(most).show(ui, |ui| {
             ui.set_width(inside);
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             script_words(ui, k, 46.0, inside, false, title);
