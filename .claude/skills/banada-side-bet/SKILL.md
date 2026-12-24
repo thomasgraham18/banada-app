@@ -1,0 +1,79 @@
+---
+name: banada-side-bet
+description: Use when Thomas wants a new side bet at Igloo 21, or the payouts, odds or tooltip of an existing one changed.
+---
+
+# A new Igloo 21 side bet
+
+Thomas names an idea ("something with sevens"). You hand back a bet with exact odds, a pay table, a tooltip card with a little hand for each win, and, after their yes, the bet built and tested at every table that has side bets.
+
+This is shells, so it is money: count everything exactly, and never pay anything twice.
+
+## The order of work
+
+1. **Read** project memory: `banada-side-bets.md`, `banada-igloo21-best.md` (bets that were designed, chosen and rejected, with their odds), `banada-tooltips.md`. Then `SideKind` in `core/src/blackjack.rs`.
+2. **Design two or three versions**, with exact odds (below).
+3. **Show Thomas one table**: what wins, what it pays, how often it hits, the house's share. Recommend one and say in a sentence what it feels like to play. Draw its tooltip card too.
+4. **After their yes, build it** (below).
+5. **Have the money read by a second pair of eyes** (Opus): only the paying, the settling and the server part.
+6. **Show it working**, then merge as `agent.md` says. If the table itself is waiting for Thomas's yes, this waits with it.
+
+## A good bet
+
+- The house keeps **3.7 to 4.7%**, like the others. Below that shells leak out, above it feels mean. King's Bounty once kept 13% and had to be brought down.
+- It hits often enough to be fun: about one hand in seven to one in four, or a rare bet with a prize worth telling a friend about.
+- Four to seven winning lines, best first, whole numbers, all "to 1". The top prize is 25 to 500.
+- One sentence explains it. If it needs a second one, simplify the bet.
+- It is decided by the cards as dealt, if at all possible. A bet on the dealer's finished hand (Bust) needs him to draw out when he otherwise wouldn't, and may not be told to a player while others can still act on it.
+- It works for one hand. A bet that needs three hands is useless at the friends' table.
+- 5 to 25 chips, shells only, beside a normal bet.
+- Counting cards stays possible. Thomas wants no measures against it and no hints either. Check how much a perfect counter gains, so you know, and tell them if it is much more than King's Bounty's 2.7% of the bet per deal.
+
+## The odds
+
+Eight decks, 416 cards, counted card by card, never by playing many random hands.
+
+- `calc.py` in the project's files, `banada/igloo21-weekly-side-bets/`: `ev(f)` goes over your two cards and the dealer's open one, `dealer(...)` over his whole hand. Write your bet as a function that names the winning line, then try pay tables with `report`.
+- `count.py` beside it is the counting check.
+- The house's share is 1 minus the sum of chance times (pays + 1). The stake comes back with a win: that is the 1, and forgetting it is the usual mistake.
+- When two lines fit one hand, the better one pays. Say so if a win can add up, like two matches.
+
+## Building it
+
+The third spot changes every Monday, the same bet for everyone. If `SideKind::WEEKLY` isn't on main yet, that work is still on a branch: `banada-igloo21-best.md` says which. Agree with that thread first.
+
+| Where | What |
+|---|---|
+| `core/src/blackjack.rs` | A `SideKind`, in `EVERY` and `WEEKLY`; `slot`, `name` (one short word for the pill), `table`, `pays`. The numbers in `table` and `pays` must be the same. |
+| Its tests | The exact share in `every_side_bet_favours_the_house_a_little`; each line and each near miss in the "pay as their tables say" test. |
+| `core/src/table.rs`, `admin/src/table.rs` | The friends' table and the site. Usually nothing, unless the bet is settled late. |
+| `core/src/fair.rs`, `fair/tests.rs` | A finished round must replay to the same result on Fair games. |
+| `client/src/shell/games/cards.rs` | `side_words_of`: whole name, one sentence, "up to N to 1". The rules panel follows. |
+| `ui/src/tip.rs` | `side_bet_words` and `side_bet_rows`: an example hand for each line, in the order of `table`. A test compares the number of lines. |
+| `client/src/games/simulate/` | If players there should bet on it. |
+| `CHANGELOG.md` | One line under Added. |
+
+**The weekly turn.** Which bet a week gets is worked out from its place in `WEEKLY` and how long that list is. Adding one changes the coming weeks for everybody, and may change this week's. Print the next eight Mondays before and after and tell Thomas. Never let the bet change in the middle of a week in which friends are playing.
+
+**App and site must agree.** The site decides the friends' table's bet, so the site server has to be restarted with the release that brings it. An app that isn't updated must lose nothing: chips meant for another bet are not taken. An unknown name from a newer site must read as "none", not as an error.
+
+## The tooltip card
+
+- `Tip::tip_side_bet`, never egui's own hover text. Title, one sentence, then the lines: a small fanned hand, its name, what it pays.
+- Each hand is a real example of its line, and not also of a better one. Mix the suits when the suit doesn't matter.
+- "Paid when the round ends" only if it is.
+- Look at it: `cargo run -p banada-ui --example tips -- out.png 1280x960` (under `xvfb-run`, with `libxkbcommon-x11-0`).
+
+## Checks
+
+- `cargo test -p banada-core blackjack`, `cargo test -p banada-core fair`, `cargo test -p banada-ui tip`.
+- `cargo test -p banada-admin table` and `cargo test -p client --bin banada -- games::cards friends_table`.
+- `cargo economy`: nothing broken, and the shells of a normal player hardly move.
+- In the app: `scripts/ui_test.py`, `do "solo sides"` and `do "table bonus"`, at the smallest window too.
+- By hand: a win, a loss, a push of the main hand with a side win, a split, and closing the app in the middle of a round. Shells before and after must add up each time.
+
+## Never
+
+- Ship odds you only simulated.
+- Change what a bet pays while a round is open.
+- Add streak bonuses, growing jackpots, or anything that pushes someone to bet more. The bets are a bit of fun with made-up shells.

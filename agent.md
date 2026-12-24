@@ -245,6 +245,11 @@ site folder read only, scratch workspace in Admin's config folder, stand-in Disc
 - `scripts/release-now.ps1`: the owner's desktop shortcut "Release Banada" (`-MakeShortcut` makes it). Shows what origin/main would ship, asks once, then does all of "Releasing x.y.z" below and rebuilds Banada Bot if its main moved (and registers its slash commands, `npm run deploy`), then has the bot post the release in Discord (`scripts/announce-app.ps1`: address and token from `<workspace>\discord.json`, the bot's `announce` route with `kind: "app"`; a failure only warns; `-Preview` and `-Unattended` never post). It needs this checkout clean and on main. `-Preview` only prints. After rebuilding the bot by hand, tag its image `banadabot:git-<7-digit commit>`, so it knows.
 - `example-mock/` → `example-server/`: test data for publishing and serving.
 
+### Skills for adding things
+`.claude/skills/` has the method for jobs that come back. Read the one that fits before you start: `banada-page`,
+`banada-deck-and-chips`, `banada-side-bet`, `banada-voice-lines`, `banada-emote` (a draft), `banada-new-buddy`
+and `banada-release-check` (it never gives permission to release).
+
 ### Adding a page
 - The look: draw it first with `reference/page-kit/` (GUIDE.md), following the skill `banada-page` in `.claude/skills/banada-page/SKILL.md`, which has the method and the rules. `node check.js` there looks at every state and window size. No new look is merged before the owner has seen it and said yes.
 - Scaling (`kit::fit`): lists and settings flow (`flow_scale`, `flow`); a page from a drawing uses `Fit::page`; a card table `tabletop::Stage`. A much taller window than the sheet gets a `Fit::page` page's small arrangement (`Fit::page_whole` opts out); a `pieces` page with little on it uses `pieces::page_roomy`, which is larger in big windows.
