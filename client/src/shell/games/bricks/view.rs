@@ -523,7 +523,7 @@ impl Bricks {
         let built = format!("Winter {} \u{b7} {} of {all} built \u{b7} each +{}%", save.night(), save.standing(), rules::STAR_PERCENT);
         words(ui.painter(), head.center(), Align2::CENTER_CENTER, head.width(), &built, &Type::label(&s, 22.0), kit::pal::muted());
 
-        let tap = s.len(350.0).max(160.0);
+        let tap = s.len(215.0).max(128.0);
         match height {
             Some(height) => {
                 let room = (height - tap - sign.height() - head.height() - space::M - s.len(30.0)).max(160.0);
@@ -532,9 +532,12 @@ impl Bricks {
                 self.village(ui, desk, friends, rect, s.u * MOST_ISLAND);
                 ui.add_space(space::M);
             }
-            // One column: the village is a strip, so the button stays in sight.
+            // One column: the village is a strip, so the ice stays in sight.
             None => {
                 self.strip(ui, desk, friends);
+                let (ice, _) = ui.allocate_exact_size(vec2(ui.available_width(), s.len(330.0).max(190.0)), Sense::hover());
+                let wide = ice.height() * 0.78;
+                self.ice(ui, desk, Rect::from_center_size(ice.center() + vec2(0.0, ice.height() * 0.04), vec2(wide, wide * island::ICE_TALL)));
                 ui.add_space(space::M);
             }
         }
@@ -566,70 +569,26 @@ impl Bricks {
         self.foreman(ui, pos2(rect.right() - 36.0, ground), desk.moves, 0.8);
     }
 
-    /// The buddy, the one coral button, the flurry, and what the village earns.
+    /// Under the ice: how to tap it, the flurry it fills, and what the village
+    /// earns.
     fn tapping(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], s: &Stage, tall: f32) {
-        let dressed = desk.dressed();
-        let stage = dressed.stage as u32;
-        let time = ui.input(|i| i.time);
+        let stage = desk.dressed().stage as u32;
         let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), tall), Sense::hover());
         let (w, h) = (area.width(), area.height());
         let save = desk.igloo.get().clone();
         let visitors = rules::visitors(&save, friends).len();
         let power = rules::tap_power(&save, stage);
+        let middle = |share: f32| pos2(area.center().x, area.top() + h * share);
+        let line = |ui: &egui::Ui, share: f32, text: &str, kind: &Type, colour: Color32| {
+            let said = words(ui.painter(), middle(share), Align2::CENTER_CENTER, w, text, kind, colour);
+            named(ui, said, text);
+        };
 
-        let buddy_room = w * 0.19;
-        let earns_room = if w >= 560.0 { w * 0.29 } else { 0.0 };
-        let gap = s.len(20.0).max(6.0);
-        let share = if earns_room > 0.0 { 0.64 } else { 0.54 };
-        let button = Rect::from_min_max(pos2(area.left() + buddy_room, area.top()), pos2(area.right() - earns_room - gap, area.top() + h * share));
-        let line = format!("+{} shells a tap \u{b7} or press Space", fits(power));
-        let pressed = action_button(ui, s, button, &Action::new("Cut a brick", &line, kit::pal::coral()).lit().sizes(56.0, 27.0), desk.moves);
-        // Space is for this button wherever the focus is on the page.
-        let space = ui.input_mut(|i| {
-            let pressed = i.focused && i.events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::Space, pressed: true, repeat: false, .. }));
-            i.consume_key(egui::Modifiers::NONE, egui::Key::Space);
-            pressed
-        });
-        if pressed || space {
-            let started = *self.started.get_or_insert_with(Instant::now);
-            self.pass();
-            if self.flurry.tap(started.elapsed().as_millis() as u64, rules::flurry_ms(&save.bricks)) {
-                let was = desk.igloo.get().today.brick_first;
-                desk.igloo.update(|s| rules::tap(s, stage));
-                (self.taps, self.last_tap) = (self.taps.saturating_add(1), time);
-                if self.taps.is_multiple_of(STREAK) || (!was && self.taps == 1) {
-                    self.say(BrickNews::Streak, desk, time);
-                }
-            }
-        }
+        line(ui, 0.09, &format!("Tap the ice \u{b7} +{} shells a tap \u{b7} or press Space", fits(power)), &Type::strong(s, 28.0), kit::pal::warm_white());
 
-        // The buddy beside the button, hopping as it cuts.
-        let since = time - self.last_tap;
-        let hopping = desk.moves && self.taps > 0 && since < HOP;
-        let mut pose = Pose::default();
-        let size = (button.height() * 0.95).min(buddy_room * 0.8) * (0.55 + 0.45 * dressed.relative_size().min(1.0));
-        let mut foot = pos2(area.left() + buddy_room * 0.5, button.bottom() - 4.0);
-        if hopping {
-            let lift = (since / HOP * std::f64::consts::PI).sin() as f32;
-            foot.y -= 9.0 * lift;
-            pose.scale = vec2(1.0 - 0.06 * lift, 1.0 + 0.08 * lift);
-            ui.ctx().request_repaint();
-        }
-        let aura = buddy::alive(ui, &dressed, desk.moves);
-        let own = ui.painter().with_clip_rect(area.expand2(vec2(8.0, 40.0)).intersect(ui.clip_rect()));
-        art::paint_stage(&own, &dressed, buddy::standing(&dressed, foot, size), size / dressed.relative_size(), pose, aura);
-        if desk.moves && self.taps > 0 && since < 0.5 {
-            // A chip that rises from the button.
-            let k = (since / 0.5) as f32;
-            let at = pos2(button.right() - 20.0, button.top() - 2.0 - 14.0 * k);
-            words(ui.painter(), at, Align2::RIGHT_CENTER, button.width(), &format!("+{}", fits(power)), &Type::number(s, 34.0), kit::pal::warm_white().gamma_multiply(1.0 - k));
-            ui.ctx().request_repaint();
-        }
-
-        // The flurry, directly under the button.
         let full = if self.flurry.on() { self.flurry.left as f32 / rules::flurry_ms(&save.bricks) as f32 } else { self.flurry.meter as f32 / rules::FLURRY_TAPS as f32 };
-        let row = Rect::from_min_max(pos2(button.left(), button.bottom() + h * 0.07), pos2(button.right(), button.bottom() + h * 0.19));
         let n = rules::FLURRY_TAPS;
+        let row = Rect::from_center_size(middle(0.30), vec2(w.min(s.len(560.0).max(240.0)), h * 0.13));
         let step = row.width() / n as f32;
         let lit = (full * n as f32).round() as u32;
         for i in 0..n {
@@ -643,29 +602,17 @@ impl Bricks {
         let flurry = if self.flurry.on() {
             format!("Flurry! Crew earns double for {} s", self.flurry.left.div_ceil(1000))
         } else {
-            format!("{} more taps: crew earns double for {} s", n.saturating_sub(self.flurry.meter), rules::flurry_ms(&save.bricks) / 1000)
+            format!("{} more taps and it bursts: crew earns double for {} s", n.saturating_sub(self.flurry.meter), rules::flurry_ms(&save.bricks) / 1000)
         };
-        let under = pos2(button.center().x, row.bottom() + h * 0.08);
-        let said = words(ui.painter(), under, Align2::CENTER_CENTER, button.width(), &flurry, &Type::strong(s, 27.0), kit::pal::amber());
-        named(ui, said, &flurry);
+        line(ui, 0.50, &flurry, &Type::strong(s, 25.0), kit::pal::amber());
 
         // What the village earns, and what that is made of.
         let rate = rules::rate(&save, visitors, self.flurry.on());
+        let total = words(ui.painter(), middle(0.71), Align2::CENTER_CENTER, w, &format!("+{} shells a minute", fits(rate)), &Type::number(s, 40.0), kit::pal::mint());
+        named(ui, total, &format!("{} shells a minute", rate.words()));
         let village = rules::STAR_PERCENT * save.bricks.boosts();
-        let parts = [format!("crew {}", fits(rules::crew_made(&save))), format!("village +{village}%"), format!("friends here +{}%", rules::VISITOR_PERCENT * visitors as u64)];
-        if earns_room > 0.0 {
-            let block = Rect::from_min_max(pos2(area.right() - earns_room, area.top()), area.max);
-            let room = block.width();
-            left(ui, block, 0.0, h * 0.10, room, "Your village earns", &Type::label(s, 18.0), kit::pal::muted());
-            let total = left(ui, block, 0.0, h * 0.34, room, &format!("+{}", fits(rate)), &Type::number(s, 80.0).glowing(), kit::pal::mint());
-            named(ui, total, &format!("{} shells a minute", rate.words()));
-            left(ui, block, 0.0, h * 0.55, room, "shells a minute", &Type::body(s, 27.0), kit::pal::text());
-            left(ui, block, 0.0, h * 0.70, room, &parts[0], &Type::body(s, 20.0), kit::pal::muted());
-            left(ui, block, 0.0, h * 0.83, room, &format!("{} \u{b7} {}", parts[1], parts[2]), &Type::body(s, 20.0), kit::pal::muted());
-        } else {
-            let at = pos2(area.center().x, area.bottom() - h * 0.04);
-            words(ui.painter(), at, Align2::CENTER_CENTER, w, &format!("+{} shells a minute \u{b7} village +{village}%", fits(rate)), &Type::body(s, 26.0), kit::pal::mint());
-        }
+        let parts = format!("crew {} \u{b7} village +{village}% \u{b7} friends here +{}%", fits(rules::crew_made(&save)), rules::VISITOR_PERCENT * visitors as u64);
+        line(ui, 0.90, &parts, &Type::body(s, 21.0), kit::pal::muted());
     }
 }
 

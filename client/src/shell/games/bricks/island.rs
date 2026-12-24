@@ -35,29 +35,31 @@ const WIDEST: f32 = 2.1;
 
 /// Where friends' igloos stand, as shares of the island, in the order built.
 const GUESTS: [(f32, f32); 10] =
-    [(0.21, 0.52), (0.69, 0.45), (0.57, 0.75), (0.38, 0.35), (0.62, 0.33), (0.67, 0.67), (0.13, 0.68), (0.50, 0.98), (0.35, 0.57), (0.62, 0.56)];
-/// The lantern path, from the player's door to the square.
-const LANTERNS: [(f32, f32); 3] = [(0.30, 0.86), (0.37, 0.77), (0.44, 0.67)];
+    [(0.20, 0.52), (0.79, 0.47), (0.60, 0.84), (0.33, 0.27), (0.64, 0.28), (0.71, 0.80), (0.12, 0.68), (0.50, 0.99), (0.24, 0.64), (0.25, 0.39)];
+/// The lantern path, from the player's door to the ice.
+const LANTERNS: [(f32, f32); 3] = [(0.27, 0.85), (0.33, 0.79), (0.40, 0.73)];
 /// An island narrower than this, in points, names only what is next and
 /// Hunter's site: the rest is named on hover.
 const ROOMY: f32 = 480.0;
 /// Where the plates that aren't under a picture go.
-const LANTERNS_NAMED: (f32, f32) = (0.27, 0.68);
+const LANTERNS_NAMED: (f32, f32) = (0.27, 0.72);
+/// Where the ice stands: the middle of the island.
+const ICE: (f32, f32) = (0.50, 0.70);
 const GUESTS_NAMED: (f32, f32) = (0.52, 0.87);
 /// The igloo that name stands over, by its place in `GUESTS`.
 const GUESTS_NAMED_OVER: usize = 7;
-const TREES: [(f32, f32, f32); 5] = [(0.045, 0.25, 70.0), (0.085, 0.21, 50.0), (0.51, 0.18, 55.0), (0.945, 0.29, 75.0), (0.905, 0.24, 52.0)];
+const TREES: [(f32, f32, f32); 5] = [(0.045, 0.25, 70.0), (0.085, 0.21, 50.0), (0.42, 0.17, 55.0), (0.945, 0.29, 75.0), (0.905, 0.24, 52.0)];
 
 /// Where a landmark stands (shares of the island) and how wide it is.
 fn plot(l: Landmark) -> (f32, f32, f32) {
     match l {
         Landmark::Igloo => (0.14, 0.89, 250.0),
-        Landmark::Lanterns => (0.37, 0.77, 40.0),
+        Landmark::Lanterns => (0.33, 0.79, 40.0),
         Landmark::Hut => (0.11, 0.35, 190.0),
         Landmark::Guests => (0.53, 0.78, 170.0),
         Landmark::Depot => (0.27, 0.24, 210.0),
-        Landmark::Cocoa => (0.50, 0.55, 190.0),
-        Landmark::Rink => (0.74, 0.66, 210.0),
+        Landmark::Cocoa => (0.50, 0.24, 170.0),
+        Landmark::Rink => (0.81, 0.69, 200.0),
         Landmark::Lighthouse => (0.89, 0.40, 135.0),
         Landmark::HotSpring => (0.90, 0.56, 180.0),
         Landmark::Tower => (0.73, 0.25, 135.0),
@@ -89,7 +91,12 @@ pub(super) enum Spot {
     /// A friend's igloo, by its place in the save.
     Guest(usize),
     Hunter,
+    /// The block of ice in the middle, which the page draws and taps.
+    Ice,
 }
+
+/// The ice block's picture, height for width.
+pub(super) const ICE_TALL: f32 = 466.0 / 440.0;
 
 /// What the island shows.
 pub(super) struct Isle<'a> {
@@ -154,6 +161,12 @@ pub(super) fn paint(painter: &Painter, rect: Rect, isle: &Isle<'_>, most: f32) -
 
     ground(&mut stage, &layout, (across, back, deep), save, next);
     let mut names = Names::default();
+    // The ice is the largest thing on the island, in any shape of it.
+    let wide = (across * 0.34).min(high * 0.38);
+    let block = Place::new(Group::Village, ICE.0 * across, back + ICE.1 * deep, wide / depth(back + ICE.1 * deep));
+    let ice = layout.rect(block, vec2(1.0, ICE_TALL));
+    stage.lights.glow(&layout, block.moved(0.0, -wide * 0.3), wide * 0.8, kit::accent(), 0.5, 0.8);
+    names.bodies.push(body(ice));
     for (u, v, width) in TREES {
         stage.sticker(Sticker::Spruce, place(u, v, width), Shown::default());
     }
@@ -249,6 +262,8 @@ pub(super) fn paint(painter: &Painter, rect: Rect, isle: &Isle<'_>, most: f32) -
     }
 
     stage.paint(painter);
+    // Last, so a click on the ice is never taken by a neighbour.
+    spots.push((ice, Spot::Ice));
     spots
 }
 
@@ -404,13 +419,13 @@ fn ground(stage: &mut Stage<'_>, layout: &Layout, (across, back, deep): (f32, f3
         })
         .chain([at(0.82, 0.87)])
         .collect();
-    let square = at(0.50, 0.57);
+    let square = at(ICE.0, ICE.1 - 0.02);
     let (top, side, deep) = (edge(0.0), edge(14.0), edge(30.0));
     stage.lay(move |painter| {
         painter.add(Shape::convex_polygon(deep, p.cliff_low, Stroke::NONE));
         painter.add(Shape::convex_polygon(side, p.cliff_high, Stroke::NONE));
         painter.add(Shape::convex_polygon(top, p.land_mid, Stroke::new((3.0 * s).max(1.0), p.shore_edge)));
-        painter.add(Shape::ellipse_filled(square, vec2(150.0, 50.0) * s, p.path));
+        painter.add(Shape::ellipse_filled(square, vec2(across * 0.2, 60.0) * s, p.path));
         for door in paths {
             let line = [door, square];
             painter.extend(Shape::dashed_line(&line, Stroke::new((12.0 * s).max(3.0), p.path), 16.0 * s, 9.0 * s));
