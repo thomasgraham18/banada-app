@@ -1,5 +1,6 @@
 //! The simple Banada's one screen, painted as `layout` says.
 
+use crate::services::voices;
 use banada_core::buddy::{Buddy, Species};
 use banada_ui::{
     self as kit,
@@ -496,6 +497,15 @@ fn friend(ui: &egui::Ui, painter: &Painter, page: &Home, view: &View) -> Option<
     walrus(painter, friend.walrus, view.moves);
     for line in [&friend.who, &friend.said, &friend.small].into_iter().flatten() {
         draw(painter, line);
+    }
+    let heard: Option<&'static [&'static str]> = match &view.walrus {
+        Walrus::Greets => Some(&["12"]),
+        Walrus::Offer { said, .. } if said == words::PRESSED => Some(&["13"]),
+        Walrus::Offer { .. } => Some(&["16"]),
+        _ => None,
+    };
+    if let Some(line) = heard {
+        voices::tag(voices::TOUR, &format!("{line:?}"), voices::Line::Said(line), ui.input(|i| i.time));
     }
     match &view.walrus {
         Walrus::Greets | Walrus::Quiet => link(ui, s, &friend.link, CYAN, words::WHO_IS_IT).then_some(Action::WhoIsIt),

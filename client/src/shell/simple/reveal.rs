@@ -4,6 +4,7 @@
 //! About three seconds; a click or a key finishes it, and with Windows'
 //! animations off it is lit at once. It stays until "Come in".
 
+use crate::services::voices::{self, Line};
 use std::time::{Duration, Instant};
 
 use banada_ui::{self as kit, buddy as art, scene, sprite::Pose, sticker, text_strong};
@@ -81,6 +82,8 @@ impl App {
         let name = settings.buddy.name.clone();
         // He kept a place for one put away; a new one brought the power back.
         let said = if settings.wants_buddy { words::reveal(&name) } else { words::welcome_back(&name) };
+        let line: &'static [&'static str] = if settings.wants_buddy { &["14"] } else { &["15"] };
+        voices::tag(voices::TOUR, &format!("{line:?}"), Line::Said(line), ctx.input(|i| i.time));
         let measure = |job: LayoutJob| painter.layout_job(job).size();
         let page = layout::reveal(rect, signpost::width(ctx.content_rect().size()), &name, &said, &measure);
         let s = page.stage;

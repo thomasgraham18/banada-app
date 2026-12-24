@@ -8,6 +8,7 @@ pub mod order;
 mod sites;
 mod yard;
 
+use crate::services::place_sounds;
 use std::time::Duration;
 
 use banada_core::{song::Song, village::{Decor, Goal, Project}};
@@ -179,6 +180,10 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     }
     yard.add(&mut stage);
     let foot = moment.as_ref().map_or(pal, |m| m.now().0);
+    if let Some(moment) = &moment {
+        let (x, up) = moment.along();
+        place_sounds::home(ui.ctx(), igloo.uses(Item::Campfire), x, up);
+    }
     if let Some(moment) = &moment {
         stage.stand_buddy(moment.dressed, scene::PAL, moment.now().1, |painter, _| moment.paint(painter));
     }

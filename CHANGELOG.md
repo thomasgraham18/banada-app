@@ -18,6 +18,12 @@ Semantic Versioning.
 - Restarting the Minecraft server from Banada Admin asks first, and can warn players and back up.
 
 ### Added
+- **The card tables have sound:** cards sliding and turning and real chips at Igloo 21 and Hold'em. Settings
+  has a volume slider and an off switch.
+- **The village has sound:** wind, the campfire while it is out, and your buddy's steps in the snow, with
+  a volume slider and an off switch in Settings.
+- **The buddies have voices:** short made-up words when your buddy, Ellie or Mr. Walrus speaks, and a rare
+  remark from Hunter. Settings has a volume slider and off switches.
 - Banada Admin's "Tell everyone" can also reach Discord and players in Minecraft.
 - On Banada Admin's Server page: heal a player, see their health, level and deaths, start again with more
   memory after a crash that ran out of it, see what changed around each backup, and hear when the mods are
