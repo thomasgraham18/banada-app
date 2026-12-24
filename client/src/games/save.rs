@@ -184,6 +184,9 @@ pub struct IglooSave {
     pub held: Option<Held>,
     /// Shells a chip for the hand on the solo Igloo 21 table.
     pub table_unit: Shells,
+    /// Shells a chip at the last bet for shells, alone or with friends: what
+    /// the next one's worth is kept to while the purse hardly moves.
+    pub last_chip: Shells,
     /// The last round of the friends' table that was settled here.
     pub last_paid: u64,
     /// Rounds whose bet came back because the site was silent, the newest
@@ -606,6 +609,7 @@ impl Igloo {
                 rides_of: save.rides_of.clone(),
                 table: save.table.clone(),
                 table_unit: save.table_unit,
+                last_chip: save.last_chip,
                 held: save.held,
                 gave_up: save.gave_up.clone(),
                 bricks: save.bricks.clone(),
@@ -854,7 +858,8 @@ mod tests {
         assert!(igloo.update(|s| crate::games::economy::buy_treat(s, crate::games::economy::Treat::Salmon)));
         assert_eq!(igloo.update(|s| crate::games::economy::earn(s, 500u32)), 500);
         assert!(igloo.update(|s| crate::games::economy::table_bet(s, 3, 100, false)));
-        assert_eq!(igloo.update(crate::games::economy::table_give_up), 100);
+        let bet = crate::games::blackjack::in_shells(100, igloo.get().held.unwrap().unit);
+        assert_eq!(igloo.update(crate::games::economy::table_give_up), bet);
         let want = big.checked_sub(80u32 + 60).unwrap() + 500;
         assert!(!igloo.take_notes().is_empty(), "the year hears of it");
         drop(igloo);
@@ -874,8 +879,9 @@ mod tests {
         assert_eq!(save.shells, Shells::PURSE);
         assert!(crate::games::economy::table_bet(&mut save, 1, 25, false));
         save.shells = Shells::PURSE;
+        let bet = crate::games::blackjack::in_shells(25, save.held.unwrap().unit);
         crate::games::economy::table_give_up(&mut save);
-        assert_eq!(save.shells, Shells::PURSE + 25);
+        assert_eq!(save.shells, Shells::PURSE + bet);
     }
 
     fn folder(name: &str) -> PathBuf {

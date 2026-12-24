@@ -350,7 +350,7 @@ fn section() -> Section {
     Section {
         id: "full-hands",
         title: "Igloo 21 with three full hands".into(),
-        lead: format!("Each hand has its own top bet, an hour of village work. Careful players bet 1% of the purse a hand, {} rounds a day; normal ones 5% and small side bets, {} rounds; reckless ones the most that fits with full side bets, {} rounds, before they buy anything.", CAREFUL.rounds, NORMAL.rounds, RECKLESS.rounds),
+        lead: format!("Each hand has its own top bet: an hour of village work, or a twentieth of the purse if that is more. Careful players bet 1% of the purse a hand, {} rounds a day; normal ones 5% and small side bets, {} rounds; reckless ones the most that fits with full side bets, {} rounds, before they buy anything.", CAREFUL.rounds, NORMAL.rounds, RECKLESS.rounds),
         findings,
         charts: Vec::new(),
         tables,

@@ -8,6 +8,8 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **Bigger bets when you're rich:** the top bet at Igloo 21 is an hour of your village's work or about 5% of the shells
+  you hold, whichever is more. The chips change between rounds, in clear steps.
 - **Mr. Walrus reacts** at Igloo 21: a chuckle, a laugh, a hum or a grumble at how your hand goes.
 - **Table music:** quiet music by Kevin MacLeod at Igloo 21 and Hold'em, with its own volume and switch.
   It stops while anything else plays.
