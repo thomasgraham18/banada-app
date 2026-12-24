@@ -11,6 +11,7 @@ use banada_ui::{
 use eframe::egui::{self, pos2, vec2, Align, CursorIcon, Rect, Sense};
 
 use super::{
+    super::{feats_shown, hats_shown},
     super::{growth, *},
     alone, day_words, heading,
     shelves::{self, Art, Thing},
@@ -155,9 +156,8 @@ fn hat_card(ui: &mut egui::Ui, fit: Fit, rect: Rect, hat: Hat, me: &Me) -> bool 
 
 /// The achievements in the order shown: earned, then the nearest.
 fn nearest_first(me: &Me) -> Vec<(Feat, f32)> {
-    let mut all: Vec<(Feat, f32)> = Feat::ALL
-        .iter()
-        .map(|&feat| {
+    let mut all: Vec<(Feat, f32)> = feats_shown(&me.save.feats)
+        .map(|feat| {
             let near = if me.save.feats.contains(&feat) {
                 1.0
             } else {
@@ -252,15 +252,16 @@ pub(super) fn show(buddy: &BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, s
 
     // Hats.
     heading(ui, fit, 0.0, y + 10.0, kit::accent(), "Hats");
+    let hats: Vec<Hat> = hats_shown(&me.save.hats).collect();
     let owned = Hat::ALL.iter().filter(|h| me.save.hats.contains(h)).count();
-    fit.label(&painter, width, y + 10.0, Align::Max, 16.0, kit::pal::muted(), &format!("{owned} of {}", Hat::ALL.len()));
+    fit.label(&painter, width, y + 10.0, Align::Max, 16.0, kit::pal::muted(), &format!("{owned} of {}", hats.len()));
     y += 38.0;
     let fits = ((width + 18.0) / 218.0) as usize;
-    let columns = if fits >= Hat::ALL.len() { Hat::ALL.len() } else { fits.clamp(2, 4) };
+    let columns = if fits >= hats.len() { hats.len() } else { fits.clamp(2, 4) };
     let each = (width - 18.0 * (columns - 1) as f32) / columns as f32;
     let tall = 250.0 + (spare * 0.2).min(90.0);
     let mut swap = None;
-    for (i, &hat) in Hat::ALL.iter().enumerate() {
+    for (i, &hat) in hats.iter().enumerate() {
         let at = pos2((i % columns) as f32 * (each + 18.0), y + (i / columns) as f32 * (tall + 18.0));
         if hat_card(ui, fit, Rect::from_min_size(at, vec2(each, tall)), hat, me) {
             swap = Some(hat);
@@ -270,15 +271,16 @@ pub(super) fn show(buddy: &BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, s
         crate::shell::games::swap_hat(settings, hat);
         ui.ctx().request_repaint();
     }
-    y += Hat::ALL.len().div_ceil(columns) as f32 * (tall + 18.0) + 26.0;
+    y += hats.len().div_ceil(columns) as f32 * (tall + 18.0) + 26.0;
 
     // Achievements.
     heading(ui, fit, 0.0, y + 10.0, kit::accent(), "Achievements");
-    let of = format!("{} of {}, nearest first", me.save.feats.len(), Feat::ALL.len());
+    let all = feats_shown(&me.save.feats).count();
+    let of = format!("{} of {all}, nearest first", me.save.feats.len());
     fit.label(&painter, width, y + 10.0, Align::Max, 16.0, kit::pal::amber(), &of);
     y += 38.0;
     let columns = if small { ((width / 300.0) as usize).clamp(2, 4) } else { 6 };
-    let rows = Feat::ALL.len().div_ceil(columns);
+    let rows = all.div_ceil(columns);
     let each = (width - 18.0 * (columns - 1) as f32) / columns as f32;
     let room = height - 26.0 - y - (rows - 1) as f32 * 14.0;
     let tall = (room / rows as f32).clamp(96.0, 230.0);

@@ -13,6 +13,7 @@ use banada_ui::{
 use eframe::egui::{self, pos2, vec2, Painter, Pos2, Rect, Stroke};
 
 use super::{
+    super::shelved_page,
     super::{jam, lineup::You, potter, profile, Act, *},
     own_spot, Me,
 };
@@ -47,7 +48,8 @@ pub(super) fn data(buddy: &BuddyUi, me: &Me, settings: &Settings, you: Option<&Y
         1 => "1 pack or update".to_owned(),
         n => format!("{n} packs or updates"),
     };
-    data.lately.push((format!("{brought} brought in, {} in Snow Run.", kit::plural(me.save.slides as usize, "slide")), kit::pal::text_body()));
+    let slid = if shelved_page(Page::SnowRun) { String::new() } else { format!(", {} in Snow Run", kit::plural(me.save.slides as usize, "slide")) };
+    data.lately.push((format!("{brought} brought in{slid}."), kit::pal::text_body()));
     data
 }
 

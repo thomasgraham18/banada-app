@@ -27,6 +27,7 @@ use crate::{
     shell::{
         games::room::{at_table, talk::Shown},
         snow_run::metres,
+        Page,
     },
 };
 
@@ -335,12 +336,13 @@ fn facts(card: &Card, d: &Dressed) -> Vec<String> {
         lines.push(format!("{} in {} or sooner", next.name(d.buddy.species), kit::plural(days_until(next, card.days, growth(card.days, card.extra)), "day")));
     }
     if !card.feats.is_empty() {
-        lines.push(format!("{} of {} achievements", card.feats.len(), Feat::ALL.len()));
+        let won: Vec<Feat> = Feat::ALL.iter().copied().filter(|f| card.feats.iter().any(|w| w == f.word())).collect();
+        lines.push(format!("{} of {} achievements", card.feats.len(), super::feats_shown(&won).count()));
     }
     if let Some(hat) = d.hat {
         lines.push(format!("Wearing its {}", hat.label().to_lowercase()));
     }
-    if card.best > 0 {
+    if card.best > 0 && !super::shelved_page(Page::SnowRun) {
         lines.push(format!("Best Snow Run: {}", metres(card.best)));
     }
     lines
@@ -502,6 +504,6 @@ mod tests {
         let f = friend("Sam", 1980);
         let d = Dressed::from_card(&f.card);
         let [grown, elder] = [Stage::Grown, Stage::Elder].map(|s| s.name(d.buddy.species));
-        assert_eq!(facts(&f.card, &d), [&format!("{grown} · day 31"), &format!("{elder} in 149 days or sooner"), &format!("1 of {} achievements", Feat::ALL.len()), "Wearing its toque", "Best Snow Run: 1,980 m"]);
+        assert_eq!(facts(&f.card, &d), [&format!("{grown} · day 31"), &format!("{elder} in 149 days or sooner"), &format!("1 of {} achievements", super::super::feats_shown(&[]).count()), "Wearing its toque"]);
     }
 }

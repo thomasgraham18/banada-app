@@ -32,7 +32,7 @@ use serde_json::Value;
 use self::games::{Choice, Filter, Marks, Shelf, Tile};
 use super::{kind_of, now_ms, screens::screen, GameRoom, ME};
 use crate::shell::{
-    buddy::{self, lineup, Opened},
+    buddy::{self, lineup, shelved_page, Opened},
     games::{top_bar, Desk, Page, Purse, Who},
     Nav,
 };
@@ -234,10 +234,13 @@ fn picker(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, picker: &Picker, des
     let (middle, size) = picker.title;
     fit.title(ui.painter(), 6.0, middle, Align::Min, size, picker.tabs[0] - 36.0, "Pick a game");
     let [x, y, wide, tall] = picker.tabs;
-    let chosen = Filter::ALL.iter().position(|f| f.0 == room.lobby.filter).unwrap_or(0);
-    if let Some(i) = fit.segmented(ui, fit.rect(x, y, wide, tall), &Filter::ALL.map(|f| f.1), chosen) {
-        room.lobby.filter = Filter::ALL[i].0;
-        ui.ctx().request_repaint();
+    // Nothing to sort by while no game is ridden alone.
+    if games::shelf().iter().any(|t| t.choice.alone() && matches!(t.choice, Choice::Page(page) if !shelved_page(page))) {
+        let chosen = Filter::ALL.iter().position(|f| f.0 == room.lobby.filter).unwrap_or(0);
+        if let Some(i) = fit.segmented(ui, fit.rect(x, y, wide, tall), &Filter::ALL.map(|f| f.1), chosen) {
+            room.lobby.filter = Filter::ALL[i].0;
+            ui.ctx().request_repaint();
+        }
     }
     let who = Who::of(desk.settings.get());
     let marks = Marks { opened: who.opened, buddy: &who.name, on_table: room.lobby.chosen, waiting: &seen.waits, moves: desk.moves };
@@ -260,7 +263,8 @@ fn full(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
 
     // The shelf, its rows filling the height.
     let columns = if seen.tiles.len() <= 4 { 2 } else { 3 };
-    let rows = seen.tiles.len().div_ceil(columns).max(2);
+    // A short shelf keeps its games together rather than spread down the page.
+    let rows = seen.tiles.len().div_ceil(columns).max(3);
     let row = (bottom - TOP - 100.0 + 18.0) / rows as f32;
     let size = 60.0;
     let tabs = sheet.wide([260.0, 310.0, 340.0]);

@@ -90,6 +90,16 @@ fn kind_of(game: NightGame) -> Option<&'static GameKind> {
     kinds().find(|k| k.game == game)
 }
 
+/// Closes the shelved games too. Not in tests, which play them on made-up
+/// sites for other things' sake.
+fn put_away(closed: Closed) -> Closed {
+    if cfg!(test) {
+        closed
+    } else {
+        closed.shelve()
+    }
+}
+
 /// How a game looks, if this app has a screen for it.
 fn look_of(game: NightGame) -> Option<Look> {
     screen(game).map(|s| s.0)
@@ -156,7 +166,7 @@ impl GameRoom {
             .as_ref()
             .and_then(|d| std::fs::read(d.join(CLOSED_FILE)).ok())
             .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_else(Closed::at_first);
+            .map_or_else(Closed::at_first, put_away);
         let arrivals = arrivals::Arrivals::load(data_dir.as_deref());
         GameRoom { solo, solo_dir: data_dir, closed, arrivals, ..Default::default() }
     }
@@ -168,6 +178,8 @@ impl GameRoom {
     }
 
     fn heard_closed(&mut self, closed: &Closed) {
+        // Also from a site that doesn't know yet what has been shelved.
+        let closed = &put_away(closed.clone());
         if self.arrivals.heard(&closed.held) {
             self.arrivals.save(self.solo_dir.as_deref());
         }

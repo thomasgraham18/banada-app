@@ -16,7 +16,7 @@ use std::{
 
 use banada_core::{
     gamenight_result::NightGame,
-    open_games::{held, open_at_first, Closed},
+    open_games::{held, open_at_first, shelved_tables, Closed},
 };
 use serde::{Deserialize, Serialize};
 
@@ -119,6 +119,9 @@ pub struct Gate {
     roles_stamp: Option<SystemTime>,
     roles: MemberRoles,
     owner: private::Cached,
+    /// `open_games::SHELVED`, whatever is ticked. None in this crate's tests,
+    /// which play those games for other things' sake.
+    away: BTreeSet<NightGame>,
 }
 
 impl Gate {
@@ -130,6 +133,7 @@ impl Gate {
             roles_stamp: None,
             roles: MemberRoles::new(),
             owner: private::Cached::new(dir),
+            away: if cfg!(test) { BTreeSet::new() } else { shelved_tables().collect() },
         };
         gate.changed();
         gate
@@ -164,7 +168,7 @@ impl Gate {
 
     /// Closed to every friend who isn't the owner or a tester.
     pub fn held(&self) -> BTreeSet<NightGame> {
-        held(&self.choice.open)
+        held(&self.choice.open).union(&self.away).copied().collect()
     }
 
     pub fn is_held(&self, game: NightGame) -> bool {
@@ -181,13 +185,29 @@ impl Gate {
                 || self.choice.people.get(game).is_some_and(|p| p.contains(key))
                 || self.choice.roles.get(game).zip(theirs).is_some_and(|(roles, seen)| seen.roles.iter().any(|r| roles.contains_key(r)))
         };
-        let (early, held) = held.into_iter().partition(let_in);
-        Closed { held, early }
+        let (early, held): (BTreeSet<NightGame>, BTreeSet<NightGame>) = held.into_iter().partition(let_in);
+        let early = early.difference(&self.away).copied().collect();
+        Closed { held: held.union(&self.away).copied().collect(), early }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_shelved_game_is_closed_to_the_owner_too_however_it_is_ticked() {
+        let dir = std::env::temp_dir().join(format!("banada-shelved-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        super::open_all(&dir);
+        let mut gate = super::Gate::open(&dir);
+        gate.away = banada_core::open_games::shelved_tables().collect();
+        gate.choice.testers.insert("josh".into());
+        let told = gate.closed_to("josh", "pc");
+        assert!(told.early.is_empty());
+        assert_eq!(told.held, gate.away);
+        assert!(gate.away.iter().all(|g| gate.is_held(*g)) && !gate.away.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     use super::*;
 
     #[test]

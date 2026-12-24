@@ -7,6 +7,10 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- Some games are put away for more work. Your scores, trophies and saves are kept.
+- Igloo 21 for the pot stands next to Igloo 21 in Mr. Walrus's game room.
+
 ## [0.70.0] - 2026-12-24
 
 <!-- release: big -->

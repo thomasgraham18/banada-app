@@ -1,11 +1,10 @@
 //! "Won so far": the newest trophies on their shelf, and a tick for each
 //! achievement.
 
-use banada_core::buddy::Feat;
 use banada_ui::{self as kit, fit::Fit, text};
 use eframe::egui::{self, Align, Sense, Stroke, StrokeKind};
 
-use super::heading;
+use super::{super::feats_shown, heading};
 use crate::{services::settings::BuddySave, shell::games::room::shelf};
 
 /// How tall the whole block is, in units, and how much less with an empty
@@ -22,7 +21,8 @@ pub(super) fn show(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, save
     let amber = kit::pal::amber();
     heading(ui, fit, x, y + 10.0, kit::accent(), "Won so far");
     let painter = ui.painter().clone();
-    let of = format!("{} of {}", save.feats.len(), Feat::ALL.len());
+    let all = feats_shown(&save.feats).count();
+    let of = format!("{} of {all}", save.feats.len());
     let of = if width >= 560.0 { format!("{of} achievements") } else { of };
     fit.label(&painter, x + width, y + 10.0, Align::Max, 16.0, amber, &of);
 
@@ -48,8 +48,8 @@ pub(super) fn show(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, save
     }
     fit.neon_line(&painter, x, x + width, y + 148.0 - less, 3.0, amber);
 
-    let step = (width - 6.0 * (Feat::ALL.len() - 1) as f32) / Feat::ALL.len() as f32;
-    for (i, _) in Feat::ALL.iter().enumerate() {
+    let step = (width - 6.0 * (all - 1) as f32) / all as f32;
+    for i in 0..all {
         let tick = fit.rect(x + i as f32 * (step + 6.0), y + 172.0 - less, step, 10.0);
         if i < save.feats.len() {
             kit::fit::soft(&painter, tick, fit.len(3.0), amber.gamma_multiply(0.8 * kit::look().glow), fit.len(10.0), false);

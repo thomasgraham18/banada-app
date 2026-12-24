@@ -37,7 +37,7 @@ use banada_ui::{
 };
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Painter, Pos2, Rect, Response, RichText, Sense, Stroke, Vec2};
 
-use super::{buddy, buddy::Opened, page_frame, Nav, Page};
+use super::{buddy, buddy::{shelved_page, Opened}, page_frame, Nav, Page};
 use crate::{
     games::{
         bricks::Landmark,
@@ -642,10 +642,11 @@ pub(in crate::shell) fn menu(ui: &mut egui::Ui, here: Page, who: &Who, purse: Op
     if IN_THE_ROOM.contains(&here) && here != Page::GameNight {
         ui.add_space(space::S);
         let games = [("All games", Page::GameNight), ("Igloo 21", Page::Igloo21), ("Igloo Hold'em", Page::Holdem), ("Polar Pulse", Page::PolarPulse), ("Snow Run", Page::SnowRun)];
-        let items = games.map(|(label, page)| {
+        let games: Vec<_> = games.into_iter().filter(|g| !shelved_page(g.1)).collect();
+        let items: Vec<_> = games.iter().map(|&(label, page)| {
             let hint = PLACES.iter().find(|(p, ..)| *p == page && page != Page::GameNight).map(|(_, _, about)| (*about).to_owned());
             kit::MenuItem { label, color: place_color(page), enabled: who.opened.has(page), hint }
-        });
+        }).collect();
         let chosen = games.iter().position(|(_, p)| *p == here).unwrap_or(0);
         if let Some(i) = kit::menu(ui, &items, chosen, 0) {
             if games[i].1 == Page::GameNight {

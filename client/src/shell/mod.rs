@@ -404,7 +404,7 @@ impl App {
         // A buddy without its aura says so on Home.
         if app.settings.get().start_page == StartPage::LastUsed && !buddy::needs_aura(app.settings.get()) {
             let last = app.settings.get().last_page.clone();
-            app.page = app.page_from_id(&last).unwrap_or(Page::Home);
+            app.page = app.page_from_id(&last).filter(|p| !buddy::shelved_page(*p)).unwrap_or(Page::Home);
         }
         // A debug word that asks for its page.
         #[cfg(debug_assertions)]
