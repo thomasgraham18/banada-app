@@ -376,7 +376,8 @@ impl Places {
 
     /// The thin clock over the moves.
     pub fn move_clock(&self) -> Rect {
-        Rect::from_min_size(pos2(self.cx - self.pick(252.0, 258.0), self.act - self.pick(14.0, 9.0)), vec2(self.pick(504.0, 516.0), 4.0))
+        let (all, _, _) = self.keys_row();
+        Rect::from_min_size(pos2(self.cx - all / 2.0, self.act - self.pick(64.0, 51.0)), vec2(all, 4.0))
     }
 
     /// The middle of a place's bet ring. The outer places stand higher along
@@ -467,43 +468,48 @@ impl Places {
         Rect::from_min_size(pos2(x0 + step * i as f32, self.dealer_y), vec2(dw, dw * 1.4))
     }
 
-    /// Where the moves stand, one rectangle for each of `can`, in the drawing's
-    /// order: Double, Hit, Stand, Split, Surrender. Hit and Stand never move.
+    /// Where the moves stand, one rectangle for each of `can`. Each has a
+    /// place of its own: Double, Split and Surrender in a row, Hit and Stand
+    /// under them. None of them ever moves.
     pub fn moves(&self, can: &[Move]) -> Vec<Rect> {
-        let small_others = can.iter().filter(|m| !m.big()).count();
-        let mut other = 0;
         can.iter()
-            .map(|&m| {
-                let (x, y, w, h) = if self.small {
-                    if m.big() {
-                        (self.cx - 258.0 + if m == Move::Stand { 264.0 } else { 0.0 }, self.act, 252.0, 54.0)
-                    } else {
-                        let n = small_others as f32;
-                        let w = ((516.0 - 10.0 * (n - 1.0)) / n).min(204.0);
-                        let x = self.cx - (w * n + 10.0 * (n - 1.0)) / 2.0 + other as f32 * (w + 10.0);
-                        other += 1;
-                        (x, self.act + 63.0, w, 44.0)
-                    }
-                } else {
-                    let x = match m {
-                        Move::Double => self.cx - 456.0,
-                        Move::Hit => self.cx - 252.0,
-                        Move::Stand => self.cx + 6.0,
-                        Move::Split => self.cx + 264.0,
-                        // Beside Split it would pass the edge of the narrowest big
-                        // table by 4 units: it comes in that much.
-                        Move::Surrender => (self.cx + if can.contains(&Move::Split) { 448.0 } else { 264.0 }).min(self.vw - 178.0),
-                    };
-                    let w = match m {
-                        Move::Hit | Move::Stand => 246.0,
-                        Move::Double => 192.0,
-                        _ => 176.0,
-                    };
-                    if m.big() { (x, self.act, w, 82.0) } else { (x, self.act + 9.0, w, 64.0) }
-                };
-                Rect::from_min_size(pos2(x, y), vec2(w, h))
+            .map(|&m| match m {
+                Move::Hit => self.big_key(0),
+                Move::Stand => self.big_key(1),
+                Move::Double => self.upper_key(0.0),
+                Move::Split => self.upper_key(1.0),
+                Move::Surrender => self.upper_key(2.0),
             })
             .collect()
+    }
+
+    /// The row of Hit and Stand: its width, the space between, its height.
+    fn keys_row(&self) -> (f32, f32, f32) {
+        (self.pick(424.0, 412.0), self.pick(12.0, 10.0), self.pick(60.0, 50.0))
+    }
+
+    /// Hit (0) or Stand (1).
+    fn big_key(&self, i: usize) -> Rect {
+        let (all, gap, high) = self.keys_row();
+        let wide = (all - gap) / 2.0;
+        let x = self.cx - all / 2.0 + i as f32 * (wide + gap);
+        Rect::from_min_size(pos2(x, self.act + self.pick(6.0, 4.0)), vec2(wide, high))
+    }
+
+    /// Place `i` of the three over them; 0.5 and 1.5 are the two halves, for
+    /// a question's two answers.
+    fn upper_key(&self, i: f32) -> Rect {
+        let (all, gap, _) = self.keys_row();
+        let wide = (all - 2.0 * gap) / 3.0;
+        let high = self.pick(44.0, 36.0);
+        let x = self.cx - all / 2.0 + i * (wide + gap);
+        Rect::from_min_size(pos2(x, self.act - high - self.pick(8.0, 7.0)), vec2(wide, high))
+    }
+
+    /// Where the insurance or even money question's answers stand, over Hit
+    /// and Stand: No thanks, then the offer.
+    pub fn answers(&self) -> [Rect; 2] {
+        [self.upper_key(0.5), self.upper_key(1.5)]
     }
 
     // ------------------------------------------------------------- Around ---

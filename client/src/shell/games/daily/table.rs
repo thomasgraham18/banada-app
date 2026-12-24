@@ -636,12 +636,13 @@ impl Daily {
         let can_insure = answer.can(Play::Insure);
         let q = cards::question_words(round, Money::PLAY, can_insure);
         labels::headline(ui, places, &mut self.felt.scene, u64::from(answer.hand) * 2 + u64::from(u32::MAX), q.title, &q.sentence, Tone::Even);
-        let rects = places.moves(&[Move::Hit, Move::Stand]);
+        let rects = places.answers();
+        rack::resting_keys(ui, places);
         let mut reply = None;
-        if rack::answer_button(ui, places, rects[0], Move::Surrender, "No thanks", q.no, ready) {
+        if rack::answer_button(ui, places, rects[0], Move::Surrender, "No thanks", q.no, ready, false) {
             reply = Some(Play::Decline);
         }
-        if (round.even_money() || can_insure) && rack::answer_button(ui, places, rects[1], Move::Double, q.shows, &q.yes, ready) {
+        if (round.even_money() || can_insure) && rack::answer_button(ui, places, rects[1], Move::Double, q.shows, &q.yes, ready, true) {
             reply = Some(if round.even_money() { Play::EvenMoney } else { Play::Insure });
         }
         if let Some(reply) = reply {

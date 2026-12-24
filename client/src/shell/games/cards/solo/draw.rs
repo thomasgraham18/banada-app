@@ -586,13 +586,14 @@ fn question(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo, round: &Round, re
     // The book says no thanks to insurance and even money alike.
     let book = (ready && frame.desk.settings.get().book_shows(&frame.save.stats)).then_some(Move::Surrender);
     labels::question(ui, places, &mut solo.scene, solo.hand * 2 + u64::from(u32::MAX), q.title, &q.sentence, book);
-    let rects = places.moves(&[Move::Hit, Move::Stand]);
+    let rects = places.answers();
     kit::guide::mark(ui, crate::shell::tour::CARDS, places.area(rects[0]), kit::guide::Side::Above);
+    rack::resting_keys(ui, places);
     let mut pressed = None;
-    if rack::answer_button(ui, places, rects[0], Move::Surrender, "No thanks", q.no, ready) {
+    if rack::answer_button(ui, places, rects[0], Move::Surrender, "No thanks", q.no, ready, false) {
         pressed = Some(Reply::Decline);
     }
-    if (round.even_money() || can_insure) && rack::answer_button(ui, places, rects[1], Move::Double, q.shows, &q.yes, ready) {
+    if (round.even_money() || can_insure) && rack::answer_button(ui, places, rects[1], Move::Double, q.shows, &q.yes, ready, true) {
         pressed = Some(if round.even_money() { Reply::EvenMoney } else { Reply::Insure });
     }
     pressed

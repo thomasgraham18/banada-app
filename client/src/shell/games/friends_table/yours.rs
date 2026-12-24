@@ -354,7 +354,7 @@ impl FriendsTable {
         let fun = if n < MIN_BET { FUN_BET } else { n };
         let coral = p.coral();
         let rect = Rect::from_min_size(pos2(coral.right() + p.pick(14.0, 10.0), coral.top() + p.pick(6.0, 3.0)), vec2(p.pick(150.0, 120.0), coral.height() - p.pick(12.0, 6.0)));
-        if rack::move_button(ui, &p, rect, crate::shell::games::full_table::Move::Surrender, "Play for fun", "no shells", free) {
+        if rack::door_button(ui, &p, rect, "Play for fun", "no shells", free) {
             self.on_ring = 0;
             self.place(ui, desk, answer, fun, [0; 3], true);
             return;
@@ -505,7 +505,7 @@ impl FriendsTable {
         } else {
             pot = coral;
         }
-        rack::move_button(ui, &p, pot, crate::shell::games::full_table::Move::Surrender, "Play for the pot", "ten rounds, for shells", true).then_some(Nav::Go(Page::GameNight))
+        rack::door_button(ui, &p, pot, "Play for the pot", "ten rounds, for shells", true).then_some(Nav::Go(Page::GameNight))
     }
 }
 
