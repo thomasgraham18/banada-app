@@ -1,0 +1,385 @@
+//! A face that acts and parts that swing, on top of any move, for the models
+//! whose file asks for it (`alive`). Nothing here is animated by hand: it goes
+//! by the names of the joints, so whoever has them gets it.
+//!
+//! Swing: the end of an ear, tail or scarf is a weight on a spring that chases
+//! where the move wants it; the joint turns by how far behind it is. A belly
+//! is shifted and squashed instead.
+//!
+//! Face: moods, blinks and where it looks are small changes to `eye_`, `lid_`,
+//! `brow_` and `stache_`. A nearly closed eye gives way to its `shut_`, a
+//! curved line (`_l` is the model's own left, which is right on the
+//! screen).
+
+use super::{at, dot, turn_by, turned, unit, Held, Mat, Model, Quat, V3};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Mood {
+    #[default]
+    Calm,
+    Happy,
+    Smug,
+    Worried,
+    Sleepy,
+}
+
+impl Mood {
+    pub const ALL: [Mood; 5] = [Mood::Calm, Mood::Happy, Mood::Smug, Mood::Worried, Mood::Sleepy];
+
+    /// What a move leaves behind on its face.
+    pub(crate) fn after(clip: &str) -> Option<Mood> {
+        Some(match clip {
+            "pleased" | "happy" | "special" => Mood::Happy,
+            "wink" | "nod" => Mood::Smug,
+            "groan" | "shiver" => Mood::Worried,
+            "sleep" | "wake" | "idle_stretch" => Mood::Sleepy,
+            _ => return None,
+        })
+    }
+
+    /// Brows (both up, the outer ends up, the left one more), how open the
+    /// eyes are, lids down, and how far the ends of a moustache are up.
+    fn face(self) -> [f32; 6] {
+        match self {
+            Mood::Calm => [0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            Mood::Happy => [0.3, 0.1, 0.0, 0.76, 0.0, 0.28],
+            Mood::Smug => [-0.22, 0.1, 0.62, 0.56, 0.3, 0.16],
+            Mood::Worried => [0.16, -0.42, 0.0, 1.12, 0.0, -0.22],
+            Mood::Sleepy => [-0.1, -0.14, 0.0, 0.36, 0.42, -0.1],
+        }
+    }
+}
+
+/// How a joint swings: how many times a second, how soon it stops (1: at
+/// once), and how far it may go (radians, or units for a belly).
+fn spring(joint: &str) -> Option<(f32, f32, f32)> {
+    let is = |name: &str| joint == name || joint.strip_prefix(name).is_some_and(|r| r.starts_with('_'));
+    Some(if is("ear") {
+        (3.0, 0.25, 0.6)
+    } else if joint == "tail" {
+        (1.7, 0.35, 0.3)
+    } else if is("tail") {
+        (1.5, 0.3, 0.4)
+    } else if is("scarf_tail") {
+        (1.8, 0.22, 0.7)
+    } else if is("stache") {
+        (2.6, 0.22, 0.42)
+    } else if joint == "bow" {
+        (3.2, 0.25, 0.1)
+    } else if joint == "belly" {
+        (2.3, 0.2, 0.6)
+    } else {
+        return None;
+    })
+}
+
+struct Swing {
+    node: usize,
+    /// Where its weight is, from the joint, standing still.
+    tip: V3,
+    spring: (f32, f32, f32),
+    belly: bool,
+    /// Where the weight is now, and how fast it goes.
+    now: V3,
+    speed: V3,
+}
+
+/// What one of them is up to; goes on from frame to frame.
+#[derive(Default)]
+pub(crate) struct Spirit {
+    swings: Option<Vec<Swing>>,
+    then: Option<f64>,
+    face: Option<[f32; 6]>,
+    mood: Mood,
+    /// When the mood was last fed.
+    fed: f64,
+    eyes: [f32; 2],
+    head: [f32; 2],
+}
+
+/// Seconds a mood lasts after its move.
+const LINGER: f64 = 5.0;
+
+/// How it is this frame.
+pub(crate) struct Now<'a> {
+    pub time: f64,
+    pub clip: &'a str,
+    /// Where it looks, right and up as seen, -1 to 1. The head comes along by `head` (0 to 1).
+    pub look: [f32; 2],
+    pub head: f32,
+    /// 0: eyes open, 1: in the middle of a blink.
+    pub blink: f32,
+    /// Nobody has touched anything for long.
+    pub drowsy: bool,
+}
+
+impl Spirit {
+    pub(crate) fn feel(&mut self, mood: Mood, time: f64) {
+        (self.mood, self.fed) = (mood, time);
+    }
+
+    /// `held` is the pose of the move; it comes back alive.
+    pub(crate) fn live(&mut self, model: &Model, held: &mut Held, now: &Now) {
+        if let Some(mood) = Mood::after(now.clip) {
+            self.feel(mood, now.time);
+        } else if self.fed + LINGER < now.time {
+            self.mood = if now.drowsy { Mood::Sleepy } else { Mood::Calm };
+        }
+        // Not seen for a while, or time went back: it starts still.
+        let passed = self.then.map(|then| now.time - then).filter(|p| (0.0..0.25).contains(p)).map(|p| p as f32);
+        self.then = Some(now.time);
+        let near = |slow: f32| passed.map_or(1.0, |p| 1.0 - (-p / slow).exp());
+        let to = self.mood.face();
+        let face = self.face.get_or_insert(to);
+        for (v, to) in face.iter_mut().zip(to) {
+            *v += (to - *v) * near(0.16);
+        }
+        // The eyes are there first; the head follows.
+        for i in 0..2 {
+            self.eyes[i] += (now.look[i] - self.eyes[i]) * near(0.05);
+            self.head[i] += (now.look[i] * now.head - self.head[i]) * near(0.22);
+        }
+        held.1 |= self.mood == Mood::Happy;
+        self.act(model, held, now);
+        self.swing(model, held, passed);
+    }
+
+    fn act(&self, model: &Model, held: &mut Held, now: &Now) {
+        // A move that acts with the face itself gets less on top.
+        let much = if Mood::after(now.clip).is_some() { 0.35 } else { 1.0 };
+        let Some(face) = self.face else { return };
+        let [brows, tilt, one, open, lids, ends] = std::array::from_fn(|i| if i == 3 { 1.0 + (face[3] - 1.0) * much } else { face[i] * much });
+        let shut = (1.0 - now.blink).clamp(0.08, 1.0);
+        for (node, place) in model.nodes.iter().zip(&mut held.0) {
+            let (stem, side) = match node.name.as_str() {
+                n if n.ends_with("_l") => (&n[..n.len() - 2], 1.0),
+                n if n.ends_with("_r") => (&n[..n.len() - 2], -1.0),
+                n => (n, 0.0),
+            };
+            let turn = |place: &mut super::Place, turn: V3| place.turn = turn_by(super::turn_of(turn), place.turn);
+            match stem {
+                "eye" if side != 0.0 => {
+                    place.at[0] += 0.34 * self.eyes[0];
+                    place.at[1] += 0.24 * self.eyes[1] - 0.12 * now.blink;
+                    place.stretch[1] *= (open * shut).max(0.08);
+                }
+                "lid" if side != 0.0 => place.at[1] += 0.2 * self.eyes[1] - lids - 0.5 * now.blink,
+                "brow" if side != 0.0 => {
+                    place.at[1] += brows + one * if side > 0.0 { 0.8 } else { -0.1 } + 0.16 * self.eyes[1].max(0.0) - 0.16 * now.blink;
+                    place.at[0] += 0.08 * self.eyes[0];
+                    // The forehead slopes: out of it as they go up or tilt.
+                    place.at[2] += 0.5 * (brows + one * if side > 0.0 { 0.8 } else { 0.0 }).max(0.0) + 0.5 * tilt.abs();
+                    turn(place, [0.0, 0.0, side * tilt]);
+                }
+                "stache" if side != 0.0 => turn(place, [0.0, 0.0, side * ends + if side > 0.0 { 0.1 * one * much } else { 0.0 }]),
+                "head" if side == 0.0 => turn(place, [-if self.head[1] > 0.0 { 0.24 } else { 0.15 } * self.head[1], 0.42 * self.head[0], -0.05 * self.head[0]]),
+                _ => {}
+            }
+        }
+    }
+
+    fn swing(&mut self, model: &Model, held: &mut Held, passed: Option<f32>) {
+        let places = model.placed(held);
+        let swings = self.swings.get_or_insert_with(|| model.swings());
+        for s in swings {
+            let (joint, to) = (at(&places[s.node], [0.0; 3]), at(&places[s.node], s.tip));
+            let (often, stop, far) = s.spring;
+            let Some(passed) = passed else {
+                (s.now, s.speed) = (to, [0.0; 3]);
+                continue;
+            };
+            // Short steps, so that a slow frame doesn't throw it.
+            let steps = (passed * 240.0).ceil().max(1.0);
+            let (dt, w) = (passed / steps, often * std::f32::consts::TAU);
+            for _ in 0..steps as u32 {
+                for ((now, speed), to) in s.now.iter_mut().zip(&mut s.speed).zip(to) {
+                    *speed += ((to - *now) * w * w - 2.0 * stop * w * *speed) * dt;
+                    *now += *speed * dt;
+                }
+            }
+            let parent = model.nodes[s.node].parent.map(|p| back_of(&places[p]));
+            let own = |v: V3| parent.map_or(v, |m| std::array::from_fn(|i| dot(m[i], v)));
+            let place = &mut held.0[s.node];
+            if s.belly {
+                let by = own(std::array::from_fn(|i| s.now[i] - to[i]));
+                let l = dot(by, by).sqrt().max(1e-6);
+                // Softly towards the most it may go.
+                let k = far * (l / far).tanh() / l;
+                for (at, by) in place.at.iter_mut().zip(by) {
+                    *at += by * k;
+                }
+                let squash = (by[1] * k * 0.16).clamp(-0.1, 0.1);
+                place.stretch = [place.stretch[0] * (1.0 - squash * 0.6), place.stretch[1] * (1.0 + squash), place.stretch[2] * (1.0 - squash * 0.6)];
+            } else {
+                let (from, to) = (own(std::array::from_fn(|i| to[i] - joint[i])), own(std::array::from_fn(|i| s.now[i] - joint[i])));
+                place.turn = turn_by(towards(from, to, far), place.turn);
+            }
+        }
+    }
+}
+
+/// The turn from one way to another, softly never more than `far`.
+fn towards(from: V3, to: V3, far: f32) -> Quat {
+    let (a, b) = (unit(from), unit(to));
+    let axis = super::cross(a, b);
+    let angle = dot(axis, axis).sqrt().atan2(dot(a, b));
+    let (sin, cos) = (far * (angle / far).tanh() / 2.0).sin_cos();
+    let [x, y, z] = unit(axis);
+    [x * sin, y * sin, z * sin, cos]
+}
+
+/// The way back from a place's directions, as rows.
+fn back_of(m: &Mat) -> [V3; 3] {
+    let c = super::normals(m);
+    let size = dot([m[0][0], m[0][1], m[0][2]], c[0]);
+    c.map(|row| row.map(|v| v / if size.abs() < 1e-9 { 1.0 } else { size }))
+}
+
+/// An eye less open than this is shut.
+const SHUT: f32 = 0.3;
+
+impl Model {
+    /// The place of node `i`, if it is an eye or a closed one that now isn't
+    /// as in `held`: only one of the two shows.
+    pub(super) fn shut(&self, i: usize, held: &Held) -> Option<super::Place> {
+        let (name, own) = (self.nodes[i].name.as_str(), held.0[i]);
+        let find = |name: &str| self.nodes.iter().position(|n| n.name == name);
+        let open = |eye: usize| held.0[eye].stretch[1] / self.nodes[eye].rest.stretch[1].max(1e-6) >= SHUT;
+        match name {
+            "eye_l" | "eye_r" => {
+                find(if name == "eye_l" { "shut_l" } else { "shut_r" })?;
+                (!open(i)).then_some(super::Place { stretch: [0.01; 3], ..own })
+            }
+            "shut_l" | "shut_r" => {
+                let eye = find(if name == "shut_l" { "eye_l" } else { "eye_r" })?;
+                if open(eye) {
+                    return Some(super::Place { stretch: [0.01; 3], ..own });
+                }
+                let mut at: V3 = std::array::from_fn(|k| own.at[k] + held.0[eye].at[k] - self.nodes[eye].rest.at[k]);
+                // Clear of the cheek and the lid.
+                at[2] += 0.22;
+                let turn = if held.1 { turn_by([0.0, 0.0, 1.0, 0.0], own.turn) } else { own.turn };
+                Some(super::Place { at, turn, ..own })
+            }
+            // The lid has nothing left to cover.
+            "lid_l" | "lid_r" => {
+                find(if name == "lid_l" { "shut_l" } else { "shut_r" })?;
+                let eye = find(if name == "lid_l" { "eye_l" } else { "eye_r" })?;
+                (!open(eye)).then_some(super::Place { stretch: [0.01; 3], ..own })
+            }
+            _ => None,
+        }
+    }
+
+    /// Its joints that swing, with the middle of what hangs on each.
+    fn swings(&self) -> Vec<Swing> {
+        let mut out = Vec::new();
+        for (n, node) in self.nodes.iter().enumerate() {
+            let Some(spring) = spring(&node.name) else { continue };
+            let (mut sum, mut many) = ([0.0f32; 3], 0.0f32);
+            let mut add = |p: V3, w: f32| {
+                (0..3).for_each(|i| sum[i] += p[i] * w);
+                many += w;
+            };
+            for part in &self.nodes {
+                for (k, (_, back)) in part.skin.iter().enumerate().filter(|(_, (j, _))| *j == n) {
+                    for mesh in &part.meshes {
+                        for (p, (joints, weights)) in mesh.points.iter().zip(&mesh.pulls) {
+                            (0..4).filter(|i| usize::from(joints[*i]) == k && weights[*i] > 0.0).for_each(|i| add(at(back, *p), weights[i]));
+                        }
+                    }
+                }
+            }
+            node.meshes.iter().filter(|m| m.pulls.is_empty()).flat_map(|m| &m.points).for_each(|p| add(*p, 1.0));
+            if many < 1e-3 {
+                continue;
+            }
+            // A bit further out than the middle: it is the end that swings.
+            let belly = node.name == "belly";
+            let tip = sum.map(|v| v / many * if belly { 1.0 } else { 1.5 });
+            if belly || dot(tip, tip) > 0.05 {
+                out.push(Swing { node: n, tip, spring, belly, now: [0.0; 3], speed: [0.0; 3] });
+            }
+        }
+        out
+    }
+
+    /// Does it act and swing?
+    pub(crate) fn is_alive(&self) -> bool {
+        self.alive
+    }
+
+    /// Where its eyes are for a pose, right and up from its feet as seen.
+    pub(crate) fn gaze_from(&self, held: &Held, yaw: f32) -> Option<[f32; 2]> {
+        let i = self.nodes.iter().position(|n| n.name == "at_eyes")?;
+        let m = self.placed(held)[i];
+        let [x, y, _] = at(&super::mul(&turned([super::TILT, 0.0, 0.0]), &turned([0.0, yaw, 0.0])), [m[3][0], m[3][1], m[3][2]]);
+        Some([x, y])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Moves, Stance};
+
+    fn walrus() -> std::sync::Arc<crate::model_files::Figure> {
+        crate::model_files::villager(crate::model_files::Villager::Walrus).unwrap()
+    }
+
+    fn still(clip: &str, time: f64) -> Now<'_> {
+        Now { time, clip, look: [0.0; 2], head: 1.0, blink: 0.0, drowsy: false }
+    }
+
+    #[test]
+    fn standing_still_nothing_swings_and_a_jump_settles() {
+        let f = walrus();
+        let rest = |_: &Moves| f.model.hold(&Stance::default());
+        let mut s = Spirit::default();
+        for n in 0..120 {
+            let mut h = rest(&f.moves);
+            s.live(&f.model, &mut h, &still("idle", f64::from(n) / 60.0));
+            assert!(h.apart(&rest(&f.moves)) < 0.01, "{n}");
+        }
+        // Thrown up by five units and held there: it swings, and is still again in the end.
+        let (mut most, mut last) = (0.0f32, 0.0);
+        for n in 120..600 {
+            let mut h = rest(&f.moves);
+            h.0[f.model.nodes.iter().position(|n| n.name == "body").unwrap()].at[1] += 5.0;
+            let was = h.clone();
+            s.live(&f.model, &mut h, &still("idle", f64::from(n) / 60.0));
+            last = h.apart(&was);
+            most = most.max(last);
+        }
+        assert!((0.1..0.75).contains(&most) && last < 0.02, "{most} {last}");
+    }
+
+    #[test]
+    fn slow_frames_and_jumps_in_time_never_throw_it() {
+        let f = walrus();
+        let mut s = Spirit::default();
+        for (n, time) in [0.0, 0.2, 0.21, 0.45, 9.0, 3.0, 3.2, 3.4, 3.6].into_iter().enumerate() {
+            let mut h = f.model.hold(&Stance { clip: Some((&f.moves, "happy", n as f32 * 0.13)), ..Stance::default() });
+            let was = h.clone();
+            s.live(&f.model, &mut h, &still("happy", time));
+            assert!(h.0.iter().all(|p| p.at.iter().chain(&p.turn).all(|v| v.is_finite())) && h.apart(&was) < 0.9);
+        }
+    }
+
+    #[test]
+    fn it_looks_where_it_is_told_and_each_mood_has_its_own_face() {
+        let f = walrus();
+        let i = f.model.nodes.iter().position(|n| n.name == "eye_l").unwrap();
+        let eye = |mood, look| {
+            let (mut s, mut h) = (Spirit::default(), f.model.hold(&Stance::default()));
+            s.feel(mood, 0.0);
+            s.live(&f.model, &mut h, &Now { look, ..still("idle", 0.0) });
+            (h.0[i].at[0], h.0[i].stretch[1])
+        };
+        assert!(eye(Mood::Calm, [1.0, 0.0]).0 > eye(Mood::Calm, [-1.0, 0.0]).0 + 0.5);
+        let mut open = Mood::ALL.map(|m| (eye(m, [0.0; 2]).1 * 100.0) as i32).to_vec();
+        open.sort_unstable();
+        open.dedup();
+        assert_eq!(open.len(), 5);
+    }
+}

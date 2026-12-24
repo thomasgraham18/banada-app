@@ -20,6 +20,11 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+mod alive;
+
+pub use alive::Mood;
+pub(crate) use alive::{Now, Spirit};
+
 use crate::{
     drawn::{self, Drawn, Own, Spot},
     look::{self, LookAt},
@@ -58,12 +63,14 @@ impl Default for Move {
 
 /// Where every joint of a model is in its parent, at one moment.
 #[derive(Clone)]
-pub struct Held(Vec<Place>);
+///
+/// And whether it laughs: then its closed eyes are arches.
+pub struct Held(Vec<Place>, bool);
 
 impl Held {
     /// Each joint moved, turned (radians, as `Move::turn`) and stretched: for a `built` model.
     pub(crate) fn of(places: impl IntoIterator<Item = [V3; 3]>) -> Held {
-        Held(places.into_iter().map(|[at, turn, stretch]| Place { at, turn: turn_of(turn), stretch }).collect())
+        Held(places.into_iter().map(|[at, turn, stretch]| Place { at, turn: turn_of(turn), stretch }).collect(), false)
     }
 
     /// The most any joint is turned against another pose.
@@ -440,6 +447,8 @@ pub struct Model {
     pub hat: f32,
     /// Its dark line's colour.
     ink: Rgb,
+    /// Its face acts and its loose parts swing.
+    alive: bool,
     baked: OnceLock<Baked>,
 }
 
@@ -545,7 +554,7 @@ impl Model {
             })
             .collect();
         let mut turn = -0.2;
-        let (mut size, mut hat, mut ink) = (1.0, 1.0, INK);
+        let (mut size, mut hat, mut ink, mut alive) = (1.0, 1.0, INK, false);
         let mut nodes: Vec<Node> = Vec::new();
         // Where each of the file's nodes went, and the skins until all are known.
         let mut spots: HashMap<usize, usize> = HashMap::new();
@@ -564,6 +573,7 @@ impl Model {
             if e.contains_key("hat") {
                 hat = number("hat").clamp(0.1, 10.0);
             }
+            alive |= number("alive") > 0.0;
             if let Some(c) = e.get("ink").and_then(|v| colour(v.as_str()?)) {
                 ink = c;
             }
@@ -613,7 +623,7 @@ impl Model {
         for (own, joints, back) in skins {
             nodes[own].skin = joints.iter().map(|j| spots.get(j).copied()).zip(back).map(|(j, b)| Some((j?, b))).collect::<Option<_>>()?;
         }
-        let mut model = Model { materials, nodes, bounds: [0.0; 4], turn, size, hat, ink, baked: OnceLock::new() };
+        let mut model = Model { materials, nodes, bounds: [0.0; 4], turn, size, hat, ink, alive, baked: OnceLock::new() };
         let places = model.places(&Stance::default());
         let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for (i, node) in model.nodes.iter().enumerate() {
@@ -659,7 +669,7 @@ impl Model {
         });
         let nodes = nodes.collect();
         let materials = ramps.into_iter().map(|ramp| Material { name: String::new(), slot: Slot::Own, ramp, drawn: None }).collect();
-        Model { materials, nodes, bounds: [0.0; 4], turn: 0.0, size: 1.0, hat: 1.0, ink: INK, baked: OnceLock::new() }
+        Model { materials, nodes, bounds: [0.0; 4], turn: 0.0, size: 1.0, hat: 1.0, ink: INK, alive: false, baked: OnceLock::new() }
     }
 
     /// How far it stands out from its middle, and how high it is: most of it, in its own units.
@@ -700,6 +710,10 @@ impl Model {
                     place.stretch = std::array::from_fn(|i| place.stretch[i] * by[i]);
                 }
             }
+            // Something it holds in some moves only (`prop_`): away in the others.
+            if node.name.starts_with("prop_") && !clip.is_some_and(|(c, _)| c.joints.get(&node.name).is_some_and(|j| j.stretch.is_some())) {
+                place.stretch = [0.01; 3];
+            }
             for (_, m) in stance.moves.iter().filter(|(name, _)| *name == node.name) {
                 // Turned around the joint in its parent's directions, on top of how it rests.
                 place.turn = turn_by(turn_of(m.turn), place.turn);
@@ -712,7 +726,8 @@ impl Model {
             }
             place
         };
-        Held(self.nodes.iter().enumerate().map(place).collect())
+        let laughs = stance.clip.is_some_and(|(_, name, _)| matches!(name, "happy" | "pleased")) || from.is_some_and(|(held, left)| held.1 && *left > 0.5);
+        Held(self.nodes.iter().enumerate().map(place).collect(), laughs)
     }
 
     /// Where every part is, for a stance.
@@ -722,8 +737,8 @@ impl Model {
 
     fn placed(&self, held: &Held) -> Vec<Mat> {
         let mut out: Vec<Mat> = Vec::with_capacity(self.nodes.len());
-        for (node, place) in self.nodes.iter().zip(&held.0) {
-            let own = place.matrix();
+        for (i, (node, place)) in self.nodes.iter().zip(&held.0).enumerate() {
+            let own = self.shut(i, held).unwrap_or(*place).matrix();
             out.push(node.parent.map_or(own, |p| mul(&out[p], &own)));
         }
         out

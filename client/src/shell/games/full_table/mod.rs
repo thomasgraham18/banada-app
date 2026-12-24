@@ -169,6 +169,9 @@ impl Scene {
         let rect = Rect::from_min_size(at, rest.size());
         let deal = self.motion.deal(motion::key("card-in", id), rect.center(), places.shoe);
         let narrow = self.motion.flip(motion::key("card-turn", id), rect.center(), face.is_none());
+        if self.moves && (deal.shift.length() > 1.0 || (at - rest.min).length() > 1.0) {
+            banada_ui::living::watch(painter.ctx(), places.at(rect.center() + deal.shift));
+        }
         let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, scale: deal.scale * vec2(narrow, 1.0), light: if dim { 0.5 } else { 1.0 }, ..deal };
         if face.is_none() && self.aurora {
             cards::aurora(painter, places.area(rect), xf);

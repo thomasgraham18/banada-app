@@ -2,6 +2,8 @@
 //! in Blender: one move flows into the next, and while one just stands it
 //! also looks around, blinks, twitches an ear and sways its tail, each in its
 //! own time, so no two are in step and no loop is seen to come round.
+//! One whose file asks for it also has a face that acts, eyes that follow you
+//! and parts that swing (`model/alive.rs`).
 
 use std::{
     collections::HashMap,
@@ -10,10 +12,10 @@ use std::{
     sync::Arc,
 };
 
-use eframe::egui::{mutex::Mutex, Context, Id};
+use eframe::egui::{mutex::Mutex, Context, Id, Pos2};
 
 use crate::{
-    model::{eased, Held, Move, Stance},
+    model::{eased, Held, Mood, Move, Now, Spirit, Stance},
     model_files::Figure,
 };
 
@@ -36,6 +38,7 @@ struct Life {
     held: Held,
     /// The pose it is leaving, and since when.
     from: Option<(Held, f64)>,
+    spirit: Spirit,
 }
 
 #[derive(Default)]
@@ -45,6 +48,30 @@ struct Lives {
     pass: u64,
     drawn: HashMap<(String, [u32; 2]), u32>,
     all: HashMap<(String, [u32; 2], u32), Life>,
+}
+
+/// Where one is on the screen, for its eyes: its feet, points to a unit of its
+/// model (less than 0: drawn mirrored) and how far it is turned.
+#[derive(Clone, Copy)]
+pub(crate) struct Spot {
+    pub foot: Pos2,
+    pub scale: f32,
+    pub yaw: f32,
+}
+
+/// Seconds the mouse keeps its eyes after it stops, and until it gets drowsy.
+const NOTICE: f32 = 4.0;
+const DROWSY: f32 = 90.0;
+
+fn watched() -> Id {
+    Id::unique("banada-watched")
+}
+
+/// Something is going on at `at`, such as a card being dealt: whoever can
+/// looks there rather than at the mouse.
+pub fn watch(ctx: &Context, at: Pos2) {
+    let now = ctx.input(|i| i.time);
+    ctx.data_mut(|d| d.insert_temp(watched(), (at, now)));
 }
 
 /// Where in the clip `t` seconds are: it goes round, but for waking up, which
@@ -57,7 +84,7 @@ pub(crate) fn within(f: &Figure, clip: &str, t: f64) -> f32 {
 
 /// The pose to draw for `who`, drawn this many pixels in `size`: `play` is the clip and how many seconds into it. `None`:
 /// it doesn't move; it stays as it was last seen moving, or is as in `still`.
-pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: Option<(&str, f64)>, still: (&str, f64)) -> Held {
+pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: Option<(&str, f64)>, still: (&str, f64), spot: Option<Spot>) -> Held {
     let lives: Arc<Mutex<Lives>> = ctx.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<Lives>>>(Id::unique("banada-lives")).clone());
     let (now, pass) = (ctx.input(|i| i.time), ctx.cumulative_pass_nr());
     let mut lives = lives.lock();
@@ -92,8 +119,10 @@ pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: O
     let (clip, t) = own.unwrap_or((clip, t));
     let length = f64::from(f.moves.length(clip).unwrap_or(1.0)).max(0.01);
     let mut from = None;
+    let mut spirit = Spirit::default();
     if let Some(life) = lives.all.get_mut(&key) {
         from = life.from.take();
+        spirit = std::mem::take(&mut life.spirit);
         let off = (t - life.t - (now - life.at)).abs();
         let off = if clip == "wake" { off } else { (off % length).min(length - off % length) };
         if life.clip != clip || off > 0.1 {
@@ -102,10 +131,90 @@ pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: O
     }
     from = from.filter(|(_, since)| now - since < BLEND);
     let left = from.as_ref().map(|(held, since)| (held.clone(), 1.0 - eased(((now - since) / BLEND) as f32)));
-    let moves = if clip == "idle" { little(seed, now, &f.model.joints()) } else { Vec::new() };
-    let held = f.model.hold(&Stance { clip: Some((&f.moves, clip, within(f, clip, t))), moves, from: left, ..Stance::default() });
-    lives.all.insert(key, Life { clip: clip.to_owned(), t, at: now, held: held.clone(), from });
+    let alive = f.model.is_alive();
+    let mut moves = if clip == "idle" { little(seed, now, &f.model.joints()) } else { Vec::new() };
+    if alive {
+        // Its own are better.
+        moves.retain(|(joint, _)| !matches!(*joint, "head" | "eye_l" | "eye_r"));
+    }
+    let mut held = f.model.hold(&Stance { clip: Some((&f.moves, clip, within(f, clip, t))), moves, from: left, ..Stance::default() });
+    // What the next move starts from is the pose without the swing, which goes on by itself.
+    let pose = held.clone();
+    if alive {
+        let (look, head) = gaze(ctx, seed, now, f, &held, clip, spot);
+        let drowsy = clip == "idle" && ctx.input(|i| i.pointer.time_since_last_movement()) > DROWSY && now > f64::from(DROWSY);
+        let blink = if matches!(clip, "sleep" | "wake" | "wink" | "nod") { 0.0 } else { blink(seed, now) };
+        spirit.live(&f.model, &mut held, &Now { time: now, clip, look, head, blink, drowsy });
+    }
+    lives.all.insert(key, Life { clip: clip.to_owned(), t, at: now, held: pose, from, spirit });
     held
+}
+
+/// Where it looks (right and up, -1 to 1), and how much its head comes along.
+fn gaze(ctx: &Context, seed: u64, now: f64, f: &Figure, held: &Held, clip: &str, spot: Option<Spot>) -> ([f32; 2], f32) {
+    // In some moves it has something else to look at.
+    let head = match clip {
+        "idle" => 1.0,
+        "sleep" | "wake" | "groan" | "idle_look" | "idle_scratch" | "count" | "surprised" => return ([0.0; 2], 0.0),
+        _ => 0.35,
+    };
+    let own = || {
+        let [side, up] = glance(seed, now);
+        ([side * 2.2, -up * 2.5], head)
+    };
+    let going_on = ctx.data(|d| d.get_temp::<(Pos2, f64)>(watched())).filter(|(_, at)| now - at < 0.5).map(|(at, _)| at);
+    let mouse = || ctx.input(|i| i.pointer.latest_pos().filter(|_| i.pointer.time_since_last_movement() < NOTICE));
+    let (Some(spot), Some(to)) = (spot, going_on.or_else(mouse)) else { return own() };
+    let Some([x, y]) = f.model.gaze_from(held, spot.yaw) else { return own() };
+    let k = spot.scale.abs().max(0.01);
+    let off = [(to.x - spot.foot.x) / spot.scale - x, (spot.foot.y - to.y) / k - y].map(|v| v / 14.0);
+    // Far across the window is nothing to it.
+    if off[0].hypot(off[1]) > 5.0 {
+        return own();
+    }
+    (off.map(|v| v / (1.0 + v * v).sqrt()), head)
+}
+
+/// 1 in the middle of a blink: shut fast, opened slower, now and then twice.
+fn blink(seed: u64, now: f64) -> f32 {
+    let (n, t) = turn(seed ^ 0xb1, now, 3.4);
+    let one = |t: f32| if t < 0.0 { 0.0 } else if t < 0.06 { eased(t / 0.06) } else { 1.0 - eased((t - 0.09) / 0.15) };
+    let from = 0.2 + chance(seed, n * 2 + 1) * 2.4;
+    let kind = chance(seed, n * 2);
+    if kind > 0.8 { 0.0 } else { one(t - from).max(if kind < 0.15 { one(t - from - 0.3) } else { 0.0 }) }
+}
+
+/// One picture of a film: `(now, clip, seconds into it, where it looks in the
+/// picture, its mood)`.
+pub type Shot<'a> = (f64, &'a str, f64, Option<[f32; 2]>, Option<Mood>);
+
+/// A figure over time as the screen shows it, `size` pixels a side, without a
+/// window.
+/// For films of it (`examples/alive.rs`).
+pub fn film(f: &Figure, size: u32, paint: &crate::model::Paint, frames: &[Shot], mut each: impl FnMut(Vec<u8>)) {
+    let (ctx, yaw) = (Context::default(), Stance::default().yaw);
+    let (scale, foot) = (size as f32 / 29.0, [size as f32 / 2.0, size as f32 * 0.88]);
+    let mut spirit = Spirit::default();
+    let mut from: Option<(Held, f64)> = None;
+    let mut last: Option<(String, Held)> = None;
+    for (now, clip, t, look, mood) in frames {
+        if let Some((_, held)) = last.take().filter(|(was, _)| was != clip) {
+            from = Some((held, *now));
+        }
+        let left = from.as_ref().filter(|(_, since)| now - since < BLEND).map(|(h, since)| (h.clone(), 1.0 - eased(((now - since) / BLEND) as f32)));
+        let mut held = f.model.hold(&Stance { clip: Some((&f.moves, clip, within(f, clip, *t))), from: left, ..Stance::default() });
+        last = Some(((*clip).to_owned(), held.clone()));
+        if let Some([x, y]) = look {
+            watch(&ctx, Pos2::new(*x, *y));
+        }
+        let (own, head) = gaze(&ctx, 5, if look.is_some() { 0.0 } else { 1e6 + now }, f, &held, clip, Some(Spot { foot: foot.into(), scale, yaw }));
+        if let Some(mood) = mood {
+            spirit.feel(*mood, *now);
+        }
+        let blink = if matches!(*clip, "sleep" | "wake" | "wink" | "nod") { 0.0 } else { blink(5, *now) };
+        spirit.live(&f.model, &mut held, &Now { time: *now, clip, look: own, head, blink, drowsy: false });
+        each(f.model.render(paint, &Stance { yaw, from: Some((held, 1.0)), ..Stance::default() }, [size as usize; 2], scale, foot));
+    }
 }
 
 fn seed(of: &impl Hash) -> u64 {
@@ -269,7 +378,7 @@ mod tests {
         let frame = |now: f64, play: Option<(&str, f64)>| {
             let mut out = None;
             let input = eframe::egui::RawInput { time: Some(now), ..Default::default() };
-            ctx.run_ui(input, |ui| out = Some(hold(ui.ctx(), "fox", [64; 2], &f, play, ("idle", 0.0)))).textures_delta.clear();
+            ctx.run_ui(input, |ui| out = Some(hold(ui.ctx(), "fox", [64; 2], &f, play, ("idle", 0.0), None))).textures_delta.clear();
             out.unwrap()
         };
         let mut before = frame(10.0, Some(("walk", 0.0)));
