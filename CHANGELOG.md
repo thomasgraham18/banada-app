@@ -23,6 +23,11 @@ Semantic Versioning.
   memory after a crash that ran out of it, see what changed around each backup, and hear when the mods are
   ready for a new Minecraft.
 - Banada Admin says the likely reason for a friend's report when the facts show one.
+- Banada Admin's Release page lists the last versions and what each brought, and marks which one your friends
+  have and which only your own PCs have.
+- A friend's card in Banada Admin says how long they have played on your Minecraft server, once their
+  Minecraft name is known.
+- "Add a song" on Banada Admin's Bot page: type a name and Banada Bot plays it in the voice channel you are in.
 
 ### Fixed
 - In Banada Admin, an error now stays on screen until you press OK or something newer is said.

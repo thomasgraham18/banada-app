@@ -26,8 +26,10 @@ mod roles_group;
 mod roles_side;
 mod sections;
 mod settings;
+mod song;
 
 pub use popups::Pop;
+pub use song::Song;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum BotTab {

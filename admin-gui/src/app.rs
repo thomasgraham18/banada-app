@@ -135,6 +135,7 @@ pub struct App {
     pub self_update: crate::self_update::SelfUpdate,
     /// Releasing Banada from the Health page (see `release_card`).
     pub release: crate::release_card::ReleaseUi,
+    pub history: crate::pages::release::History,
     /// Today's open pop-ups and the message being told.
     pub today: crate::pages::today::TodayUi,
     pub testing: crate::testing_page::TestingUi,
@@ -220,6 +221,7 @@ impl App {
             usage_focus: None,
             self_update: Default::default(),
             release: Default::default(),
+            history: Default::default(),
             today: Default::default(),
             testing: Default::default(),
             help: Default::default(),

@@ -1,10 +1,11 @@
 //! What the panel asks a running server by itself, and what it reads beside
 //! the answers: a player's health and level (the console's own `data get`),
-//! how fast the server ticks, deaths and last visit from the world's own
-//! files, and the ready-made commands. Nothing here changes the world.
+//! how fast the server ticks, deaths, hours played and last visit from the
+//! world's own files, and the ready-made commands. Nothing here changes the world.
 
 use std::{
     fs,
+    io::Read,
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -108,18 +109,30 @@ fn renamed_rules(version: &str) -> bool {
     numbers >= (1, 21, 11)
 }
 
-/// A player's id from the server's `usercache.json`.
+/// Far more than a server's player files ever are: a bigger one is not read.
+const MAX_FILE: u64 = 4 * 1024 * 1024;
+
+fn read_small(path: &Path) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    fs::File::open(path).ok()?.take(MAX_FILE + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= MAX_FILE).then_some(bytes)
+}
+
+/// A player's id from the server's `usercache.json`, else its whitelist (the
+/// cache forgets people who have not been on for a month).
 fn uuid_of(server: &Path, name: &str) -> Option<String> {
     #[derive(serde::Deserialize)]
     struct Entry {
         name: String,
         uuid: String,
     }
-    let bytes = fs::read(server.join("usercache.json")).ok()?;
-    let all: Vec<Entry> = serde_json::from_slice(&bytes).ok()?;
-    let found = all.into_iter().find(|e| e.name.eq_ignore_ascii_case(name))?;
+    let found = ["usercache.json", crate::mcplayers::WHITELIST].iter().find_map(|file| {
+        let all: Vec<Entry> = serde_json::from_slice(&read_small(&server.join(file))?).ok()?;
+        all.into_iter().find(|e| e.name.eq_ignore_ascii_case(name))
+    })?;
     // It goes into a path.
-    found.uuid.chars().all(|c| c.is_ascii_hexdigit() || c == '-').then_some(found.uuid)
+    let plain = found.uuid.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+    (plain && !found.uuid.is_empty()).then_some(found.uuid)
 }
 
 /// A player's file in the world: `new` since 26.1, `old` before.
@@ -128,14 +141,26 @@ fn player_file(server: &Path, level: &str, [new, old]: [&str; 2], file: &str) ->
     [world.join(new), world.join(old)].into_iter().map(|d| d.join(file)).find(|p| p.is_file())
 }
 
+/// One of a player's own counts in the world's statistics. `None`: no readable
+/// statistics for them. A count they never made is left out, so it is 0.
+fn counted(server: &Path, level: &str, name: &str, count: &str) -> Option<u64> {
+    let uuid = uuid_of(server, name)?;
+    let path = player_file(server, level, ["players/stats", "stats"], &format!("{uuid}.json"))?;
+    let stats: serde_json::Value = serde_json::from_slice(&read_small(&path)?).ok()?;
+    let custom = stats.get("stats")?.get("minecraft:custom");
+    Some(custom.and_then(|c| c.get(count)).and_then(serde_json::Value::as_u64).unwrap_or(0))
+}
+
 /// How often a player has died, as the world's statistics last saved it (the
 /// server writes them when it saves, so it can be some minutes behind).
 pub fn deaths(server: &Path, level: &str, name: &str) -> Option<u32> {
-    let uuid = uuid_of(server, name)?;
-    let path = player_file(server, level, ["players/stats", "stats"], &format!("{uuid}.json"))?;
-    let stats: serde_json::Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
-    let custom = stats.get("stats")?.get("minecraft:custom");
-    Some(custom.and_then(|c| c.get("minecraft:deaths")).and_then(serde_json::Value::as_u64).unwrap_or(0) as u32)
+    counted(server, level, name, "minecraft:deaths").map(|n| u32::try_from(n).unwrap_or(u32::MAX))
+}
+
+/// How long a player has been on this server, in whole minutes (the game counts
+/// 20 ticks a second). `None` when the world doesn't say.
+pub fn minutes_played(server: &Path, level: &str, name: &str) -> Option<u64> {
+    counted(server, level, name, "minecraft:play_time").map(|ticks| ticks / (20 * 60)).filter(|m| *m > 0)
 }
 
 /// When the server last saved this player, which is about when they were last on.
@@ -193,6 +218,45 @@ mod tests {
         assert_eq!(deaths(&dir, "world", "Alex"), None);
         assert_eq!(deaths(&dir, "world", "Bad"), None);
         assert_eq!(last_seen(&dir, "world", "Steve"), None);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn hours_played_survive_missing_damaged_and_huge_files() {
+        let dir = std::env::temp_dir().join(format!("banada-mcask-time-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let old = dir.join("world/stats");
+        fs::create_dir_all(&old).unwrap();
+        let ticks = |n: u64| format!(r#"{{"stats":{{"minecraft:custom":{{"minecraft:play_time":{n}}}}}}}"#);
+        let played = || minutes_played(&dir, "world", "Steve");
+        // No list of players, then no statistics.
+        assert_eq!(played(), None);
+        fs::write(dir.join("usercache.json"), r#"[{"name":"Steve","uuid":"ab-1"}]"#).unwrap();
+        assert_eq!(played(), None);
+        fs::write(old.join("ab-1.json"), ticks(41 * 72_000)).unwrap();
+        assert_eq!(played(), Some(41 * 60));
+        // The newer folder wins.
+        fs::create_dir_all(dir.join("world/players/stats")).unwrap();
+        fs::write(dir.join("world/players/stats/ab-1.json"), ticks(2400)).unwrap();
+        assert_eq!(played(), Some(2));
+        fs::remove_dir_all(dir.join("world/players")).unwrap();
+        // Damaged, and without the count.
+        for bad in ["", "{\"stats\":", "[]", r#"{"stats":{}}"#] {
+            fs::write(old.join("ab-1.json"), bad).unwrap();
+            assert_eq!(played(), None, "{bad}");
+        }
+        // Huge: not read, though it would parse.
+        let pad = " ".repeat(MAX_FILE as usize);
+        fs::write(old.join("ab-1.json"), ticks(72_000) + &pad).unwrap();
+        assert_eq!(played(), None);
+        // A damaged or huge cache falls back to the whitelist.
+        fs::write(old.join("ab-1.json"), ticks(72_000)).unwrap();
+        fs::write(dir.join("usercache.json"), format!(r#"[{{"name":"Steve","uuid":"cd-2"}}]{pad}"#)).unwrap();
+        assert_eq!(played(), None);
+        fs::write(dir.join("whitelist.json"), r#"[{"name":"steve","uuid":"ab-1"}]"#).unwrap();
+        assert_eq!(played(), Some(60));
+        fs::write(dir.join("usercache.json"), "not json").unwrap();
+        assert_eq!(played(), Some(60));
         let _ = fs::remove_dir_all(dir);
     }
 }

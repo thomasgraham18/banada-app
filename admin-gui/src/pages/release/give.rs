@@ -12,7 +12,7 @@ use banada_ui::{
 };
 use eframe::egui::{self, Color32};
 
-use super::ask;
+use super::{ask, history};
 use crate::{
     app::App,
     release_card::{self, Pop, Press},
@@ -198,6 +198,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 "Run this tool from the Banada repository (or install it from a release) to release from here."
             };
             panes::empty(ui, k, Sticker::Sled, "Can\u{2019}t release from here", why);
+            history::draw(app, ui, k);
             return;
         }
         if app.ws.is_none() {
@@ -216,10 +217,15 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         panes::grid(ui, p, "release", &tracks, &[Cell::scroll(), Cell::scroll(), Cell::span()], |ui, column| match column {
             0 => left(app, ui, k, &status, &mut acts),
             1 => words(app, ui, k, &status),
-            _ => older(app, ui, k, &known),
+            _ => {
+                older(app, ui, k, &known);
+                panes::gap(ui, k, 18.0);
+                history::draw(app, ui, k);
+            }
         });
     });
     ask::draw(app, ui.ctx(), &status, &mut acts);
+    history::pop(app, ui.ctx());
     crate::buddies::play_over(app, ui.ctx());
 
     for act in acts {

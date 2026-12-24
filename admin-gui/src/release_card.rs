@@ -74,6 +74,11 @@ fn runs_dir() -> Option<PathBuf> {
 }
 
 impl ReleaseUi {
+    /// The checkout releases are made from, once it has been looked for.
+    pub fn repo(&self) -> Option<PathBuf> {
+        self.repo.clone().flatten()
+    }
+
     /// Is there a checkout to release from?
     pub fn has_repo(&self) -> bool {
         self.repo.as_ref().is_some_and(Option::is_some)

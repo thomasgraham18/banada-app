@@ -4,7 +4,8 @@
     python3 scripts/fake_bot.py [port] [--config DIR] [--quiet-music]
 
 With --config it writes the saved connection (`bot-panel.dat`, as Admin reads
-it on Linux, where it isn't encrypted) into that scratch admin config. Without
+it on Linux, where it isn't encrypted) into that scratch admin config, and the
+link token into its workspace's `discord.json` (for "Add a song"). Without
 it, paste the link it prints into the page. Made-up data only, on 127.0.0.1;
 the password is a fixed fake one. Standard library only.
 """
@@ -170,11 +171,28 @@ class Panel(BaseHTTPRequestHandler):
                 job.update(name=path.rsplit("/", 1)[1], lines=["Done (pretend)."])
             return self.send(200, job)
         # The link token's routes (the same pretend password).
+        if path == "/api/banada/play" and method == "POST":
+            return self.play(sent)
         if path == "/api/banada/test":
             return self.send(200, {"channel": "updates"})
         if path.startswith("/api/banada/"):
             return self.send(200, {"bot": "Banada#0000", "channel": "updates", "ok": True})
         return self.send(404, {"error": "Unknown API route."})
+
+    def play(self, sent):
+        """As the bot's `play` route. The song's words pick the answer."""
+        user = str((sent or {}).get("discordId", ""))
+        title = str((sent or {}).get("title", "")).strip()
+        if not re.fullmatch(r"\d{5,25}", user):
+            return self.send(400, {"error": "That isn't a Discord user id."})
+        if not title:
+            return self.send(400, {"error": "title is missing."})
+        print("play", user, title, flush=True)
+        for word, result in [("nowhere", "not_in_voice"), ("busy", "busy"), ("locked", "no_access")]:
+            if word in title.lower():
+                return self.send(200, {"result": result})
+        queue["upcoming"].append(song(title, "You", "3:00"))
+        return self.send(200, {"result": "queued", "channel": "Lounge"})
 
     do_GET = do_POST = do_PUT = do_DELETE = handle_one
 
@@ -183,5 +201,8 @@ server = ThreadingHTTPServer(("127.0.0.1", args.port), Panel)
 if args.config:
     args.config.mkdir(parents=True, exist_ok=True)
     (args.config / "bot-panel.dat").write_bytes(f"{args.port}\n{TOKEN}".encode())
+    link = args.config / "workspace" / "discord.json"
+    if link.parent.is_dir() and not link.exists():
+        link.write_text(json.dumps({"url": f"http://127.0.0.1:{args.port}", "token": TOKEN}))
 print(f"http://127.0.0.1:{args.port}/#token={TOKEN}", flush=True)
 server.serve_forever()

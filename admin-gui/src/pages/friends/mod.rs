@@ -26,6 +26,7 @@ mod everyone;
 mod files;
 mod friend;
 mod games;
+mod hours;
 mod inbox;
 mod likely;
 mod logs;
@@ -69,6 +70,8 @@ pub struct FriendsUi {
     item: Option<String>,
     /// The batch of files shown one by one.
     batch: Option<String>,
+    /// The opened person's time on the owner's Minecraft server.
+    hours: hours::Hours,
     log: logs::State,
     /// The closed message being edited, and the one on disk it started from.
     message: String,

@@ -10,7 +10,10 @@ use crate::app::{App, Screen};
 
 mod ask;
 mod give;
+mod history;
 mod testing;
+
+pub use history::History;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum ReleaseTab {

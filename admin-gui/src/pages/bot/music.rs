@@ -7,7 +7,7 @@ use banada_ui::{
 use eframe::egui::{self, Rect};
 use serde_json::{json, Value};
 
-use super::choose;
+use super::{choose, song};
 use crate::{
     app::App,
     bot_page::{text, Tag},
@@ -41,6 +41,8 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui, p: Page) {
                 }
                 panes::gap(ui, k, 14.0);
             }
+            song::draw(app, ui, k);
+            panes::gap(ui, k, 18.0);
             up_next(ui, k, shown.as_ref(), idle, &mut act);
         }
         1 => card(ui, p, shown.as_ref(), idle, &mut act),

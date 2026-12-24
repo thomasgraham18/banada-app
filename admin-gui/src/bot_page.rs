@@ -96,6 +96,8 @@ pub struct Guild {
 #[derive(Default)]
 pub struct BotUi {
     read: bool,
+    /// Bot > Music's "Add a song".
+    pub(crate) song: crate::pages::bot::Song,
     panel: Option<Panel>,
     /// A pasted link being tried.
     trying: Option<Panel>,

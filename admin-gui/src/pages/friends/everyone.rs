@@ -145,7 +145,13 @@ fn card(app: &App, ui: &mut egui::Ui, p: panes::Page, state: &mut FriendsUi, dat
             Some(d) if !person.waiting => format!("{} \u{b7} {}", d.animal(), person.line),
             _ => person.line.clone(),
         };
-        panes::says(ui, k, &words, "");
+        let linked = match &person.key {
+            Key::Account(id) => data.accounts.accounts.get(id).and_then(|a| a.minecraft.as_ref()?.name.as_deref()),
+            _ => None,
+        };
+        let server = app.config.mc.server.clone().or_else(|| app.accounts.minecraft.server.clone());
+        let played = linked.zip(server).and_then(|(name, server)| state.hours.words(ui.ctx(), server, name));
+        panes::says(ui, k, &words, played.as_deref().unwrap_or_default());
         if !person.pcs.is_empty() && !person.waiting {
             let (visits, pcs) = (person.visits.to_string(), person.pcs.len().to_string());
             let version = version.as_deref().unwrap_or("\u{2013}");
