@@ -24,7 +24,7 @@ Semantic Versioning.
 - **Your buddy feels your mouse:** stroke its head and it leans into your hand, poke it and it
   wobbles, and on Home you can pick it up. Let go, and it drops and walks back to its place.
 - **Everything matches the new buddies:** hats and things to wear, the shop, village things, trophies
-  and game pictures are painted in the same style.
+  and game pictures are painted in the same style, and so are Pip, Nana Moss and Isla.
 - **A new table for Igloo 21:** a full table with Mr. Walrus dealing. Pick a chip, put it on your spot
   and watch your chips fly and stack.
 - Alone, you can play up to three hands at once. They share the most you may bet.
