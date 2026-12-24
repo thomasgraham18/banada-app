@@ -418,7 +418,7 @@ pub fn draw(mc: &Minecraft, show: &mut Show, ui: &mut egui::Ui, cx: &Cx, action:
     };
     let reach = vec2(ui.available_width(), fit.len(bottom) - if full { kit::space::XL } else { 0.0 });
     ui.allocate_rect(Rect::from_min_size(fit.origin, reach.max(vec2(0.0, 0.0))), Sense::hover());
-    ask(mc, ui, cx, action);
+    ask(mc, ui, action);
 }
 
 fn header(ui: &mut egui::Ui, fit: Fit, wide: f32, seen: &Seen, can_refresh: bool, action: &mut Option<Action>) {

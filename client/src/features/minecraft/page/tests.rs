@@ -80,11 +80,7 @@ impl Rig {
     /// The question alone: the page behind it can't be reached meanwhile.
     fn asks(&mut self, name: &str) {
         crate::shell::sizes::fits(name, |ui| {
-            let ctx = ui.ctx().clone();
-            egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
-                let cx = Cx { tasks: &mut self.tasks, notes: &mut self.notes, settings: &mut self.settings, egui: &ctx, friends: &[] };
-                ask(&self.mc, ui, &cx, &mut None);
-            });
+            egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| ask(&self.mc, ui, &mut None));
         });
     }
 

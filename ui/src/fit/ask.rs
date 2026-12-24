@@ -22,14 +22,19 @@ pub enum Asked {
     Left,
 }
 
+/// The card's own frame, for a question with more to it than words.
+pub fn card(fit: super::Fit) -> egui::Frame {
+    egui::Frame::new()
+        .fill(look().surface)
+        .stroke(Stroke::new(fit.len(3.0).max(1.0), crate::accent()))
+        .corner_radius(fit.len(33.0).min(255.0) as u8)
+        .inner_margin(Margin::symmetric(fit.len(51.0).min(127.0) as i8, fit.len(45.0).min(127.0) as i8))
+}
+
 /// Ask over the whole page. `fit` gives the page's scale.
 pub fn ask(ctx: &egui::Context, fit: super::Fit, title: &str, body: &[&str], answers: &[Answer], enabled: bool) -> Asked {
     let accent = crate::accent();
-    let frame = egui::Frame::new()
-        .fill(look().surface)
-        .stroke(Stroke::new(fit.len(3.0).max(1.0), accent))
-        .corner_radius(fit.len(33.0).min(255.0) as u8)
-        .inner_margin(Margin::symmetric(fit.len(51.0).min(127.0) as i8, fit.len(45.0).min(127.0) as i8));
+    let frame = card(fit);
     let mut asked = Asked::Nothing;
     let modal = egui::Modal::new(egui::Id::unique("page-question")).frame(frame).show(ctx, |ui| {
         let width = fit.len(920.0).min(ctx.content_rect().width() - fit.len(160.0));
