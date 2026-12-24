@@ -81,6 +81,17 @@ impl Held {
     }
 }
 
+/// Where something worn goes.
+#[derive(Clone, Copy, Debug)]
+pub struct Put {
+    /// "at_head", "at_eyes", "at_neck" or "at_hand_r".
+    pub place: &'static str,
+    /// The thing whose fit on this model it takes. A crown on top of a hat takes the hat's.
+    pub like: &'static str,
+    /// How much higher, on top of another thing.
+    pub higher: f32,
+}
+
 /// How it stands: which way it faces and what its joints do.
 #[derive(Clone, Default)]
 pub struct Stance<'a> {
@@ -96,10 +107,8 @@ pub struct Stance<'a> {
     /// The model's own accessories left out, by where they sit ("neck",
     /// "hand", "head", "eyes"): something else is worn there.
     pub without: &'a [&'static str],
-    /// Put on it: a model of its own and the place it goes ("at_head",
-    /// "at_eyes", "at_neck", "at_hand_r"), growing with the head; and how much
-    /// higher, on top of another thing.
-    pub worn: Vec<(&'a Model, &'a str, f32)>,
+    /// Put on it: a model of its own, and where.
+    pub worn: Vec<(&'a Model, Put)>,
     /// Its own scarf in other colours, each in shade, plain and in light: the
     /// wool, then the stripes and the fringe.
     pub scarf: Option<[[Rgb; 3]; 2]>,
@@ -445,6 +454,9 @@ pub struct Model {
     pub size: f32,
     /// How big its head is next to a young one's: what it wears goes by it.
     pub hat: f32,
+    /// Where on its place each thing goes and how big it is there, for a head
+    /// of its own shape (`scripts/fit_worn.py`). The others grow with `hat`.
+    fits: HashMap<String, Mat>,
     /// Its dark line's colour.
     ink: Rgb,
     /// How big its eyes are next to a young fox's: how far they and the lids go.
@@ -517,6 +529,20 @@ pub(crate) struct Solid {
     pub pulls: Vec<(u16, f32)>,
 }
 
+/// One thing's fit as a file has it: `toque:x y z wide high deep lean aside tilt`, from its place and in
+/// the model's units; then, in radians, how far it leans back, looks to its left and tips over.
+fn fit(word: &str) -> Option<(String, Mat)> {
+    let (name, numbers) = word.split_once(':')?;
+    let n: Vec<f32> = numbers.split_whitespace().map(|v| v.parse().ok().filter(|v: &f32| v.is_finite())).collect::<Option<_>>()?;
+    let &[x, y, z, wide, high, deep, lean, aside, tilt] = n.as_slice() else { return None };
+    let mut m = turned([-lean, aside, tilt]);
+    for (row, by) in m.iter_mut().zip([wide, high, deep]) {
+        *row = row.map(|v| v * by.clamp(0.05, 10.0));
+    }
+    m[3] = [x, y, z, 1.0];
+    Some((name.trim().to_owned(), m))
+}
+
 type Extras = HashMap<String, serde_json::Value>;
 
 fn extras(raw: &gltf::json::Extras) -> Extras {
@@ -557,6 +583,7 @@ impl Model {
             .collect();
         let mut turn = -0.2;
         let (mut size, mut hat, mut eyes, mut ink, mut alive) = (1.0, 1.0, 1.0, INK, false);
+        let mut fits = HashMap::new();
         let mut nodes: Vec<Node> = Vec::new();
         // Where each of the file's nodes went, and the skins until all are known.
         let mut spots: HashMap<usize, usize> = HashMap::new();
@@ -579,6 +606,9 @@ impl Model {
                 eyes = number("eyes").clamp(0.1, 4.0);
             }
             alive |= number("alive") > 0.0;
+            if let Some(all) = e.get("fits").and_then(|v| v.as_str()) {
+                fits.extend(all.split(';').filter_map(fit));
+            }
             if let Some(c) = e.get("ink").and_then(|v| colour(v.as_str()?)) {
                 ink = c;
             }
@@ -628,7 +658,7 @@ impl Model {
         for (own, joints, back) in skins {
             nodes[own].skin = joints.iter().map(|j| spots.get(j).copied()).zip(back).map(|(j, b)| Some((j?, b))).collect::<Option<_>>()?;
         }
-        let mut model = Model { materials, nodes, bounds: [0.0; 4], turn, size, hat, eyes, ink, alive, baked: OnceLock::new() };
+        let mut model = Model { materials, nodes, bounds: [0.0; 4], turn, size, hat, eyes, fits, ink, alive, baked: OnceLock::new() };
         let places = model.places(&Stance::default());
         let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for (i, node) in model.nodes.iter().enumerate() {
@@ -674,7 +704,7 @@ impl Model {
         });
         let nodes = nodes.collect();
         let materials = ramps.into_iter().map(|ramp| Material { name: String::new(), slot: Slot::Own, ramp, drawn: None }).collect();
-        Model { materials, nodes, bounds: [0.0; 4], turn: 0.0, size: 1.0, hat: 1.0, eyes: 1.0, ink: INK, alive: false, baked: OnceLock::new() }
+        Model { materials, nodes, bounds: [0.0; 4], turn: 0.0, size: 1.0, hat: 1.0, eyes: 1.0, fits: HashMap::new(), ink: INK, alive: false, baked: OnceLock::new() }
     }
 
     /// How far it stands out from its middle, and how high it is: most of it, in its own units.
@@ -790,8 +820,8 @@ impl Model {
         if let Some(look) = stance.look.filter(|l| l.look == 2) {
             ring(&mut canvas, &screen, look.t);
         }
-        for (thing, spot, higher) in &stance.worn {
-            let Some(m) = self.wearing(&places, spot, *higher) else { continue };
+        for (thing, put) in &stance.worn {
+            let Some(m) = self.wearing(&places, *put) else { continue };
             thing.draw(&mut canvas, paint, &screen, &mul(&view, &m), &thing.places(&Stance::default()), &Stance::default());
         }
         if let Some((aura, held)) = stance.around {
@@ -857,13 +887,23 @@ impl Model {
         }
     }
 
-    /// Where something worn at `spot` goes: upright as its head is, however
-    /// the joint itself is stretched.
-    fn wearing(&self, places: &[Mat], spot: &str, higher: f32) -> Option<Mat> {
-        let mut m = places[self.nodes.iter().position(|n| n.name == spot)?];
+    /// Has it been fitted for this thing?
+    pub fn fits(&self, thing: &str) -> bool {
+        self.fits.contains_key(thing)
+    }
+
+    /// Where something worn goes: upright as its head is, however the joint
+    /// itself is stretched.
+    fn wearing(&self, places: &[Mat], Put { place, like, higher }: Put) -> Option<Mat> {
+        let mut m = places[self.nodes.iter().position(|n| n.name == place)?];
+        let fit = self.fits.get(like);
+        let by = if fit.is_some() { 1.0 } else { self.hat };
         for c in &mut m[..3] {
             let to = unit([c[0], c[1], c[2]]);
-            *c = [to[0] * self.hat, to[1] * self.hat, to[2] * self.hat, 0.0];
+            *c = [to[0] * by, to[1] * by, to[2] * by, 0.0];
+        }
+        if let Some(fit) = fit {
+            m = mul(&m, fit);
         }
         let up = m[1];
         for (to, up) in m[3].iter_mut().zip(up) {
@@ -932,11 +972,11 @@ impl Model {
 
     /// All of `render`'s picture for the graphics card: it and what it wears,
     /// each with its numbers, for `held` (from `hold`).
-    pub(crate) fn layers(self: &Arc<Self>, paint: &Paint, stance: &Stance, held: &Held, worn: &[(Arc<Model>, &str, f32)]) -> Vec<(Arc<Model>, Vec<[f32; 4]>)> {
+    pub(crate) fn layers(self: &Arc<Self>, paint: &Paint, stance: &Stance, held: &Held, worn: &[(Arc<Model>, Put)]) -> Vec<(Arc<Model>, Vec<[f32; 4]>)> {
         let (view, places) = (Self::view(stance.yaw), self.placed(held));
         let mut out = vec![(self.clone(), self.numbers(paint, &view, &places, stance))];
-        for (thing, spot, higher) in worn {
-            if let Some(m) = self.wearing(&places, spot, *higher) {
+        for (thing, put) in worn {
+            if let Some(m) = self.wearing(&places, *put) {
                 let plain = Stance::default();
                 out.push((thing.clone(), thing.numbers(paint, &mul(&view, &m), &thing.places(&plain), &plain)));
             }
