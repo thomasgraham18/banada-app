@@ -12,14 +12,23 @@
 //! The model's file says which parts get a dark line and count for the coloured
 //! border (`line`, `border` on the part), and each material's flat colour
 //! steps (`ramp`) and job (`slot`). The buddy's own two colours are put in
-//! here, so one file does for every friend.
+//! here, so one file does for every friend. Newer models are drawn with more
+//! than flat steps: `drawn.rs`.
 
 use std::{
     collections::HashMap,
     sync::{Arc, OnceLock},
 };
 
-use crate::look::{self, LookAt};
+mod alive;
+
+pub use alive::Mood;
+pub(crate) use alive::{Now, Spirit};
+
+use crate::{
+    drawn::{self, Drawn, Own, Spot},
+    look::{self, LookAt},
+};
 
 /// A colour, 0 to 255.
 pub type Rgb = [u8; 3];
@@ -54,12 +63,14 @@ impl Default for Move {
 
 /// Where every joint of a model is in its parent, at one moment.
 #[derive(Clone)]
-pub struct Held(Vec<Place>);
+///
+/// And whether it laughs: then its closed eyes are arches.
+pub struct Held(Vec<Place>, bool);
 
 impl Held {
     /// Each joint moved, turned (radians, as `Move::turn`) and stretched: for a `built` model.
     pub(crate) fn of(places: impl IntoIterator<Item = [V3; 3]>) -> Held {
-        Held(places.into_iter().map(|[at, turn, stretch]| Place { at, turn: turn_of(turn), stretch }).collect())
+        Held(places.into_iter().map(|[at, turn, stretch]| Place { at, turn: turn_of(turn), stretch }).collect(), false)
     }
 
     /// The most any joint is turned against another pose.
@@ -373,12 +384,15 @@ struct Material {
     slot: Slot,
     /// From where on the light scale (0 dark, 1 light) each colour counts.
     ramp: Vec<(f32, Rgb)>,
+    drawn: Option<Drawn>,
 }
 
 struct Mesh {
     material: usize,
     points: Vec<V3>,
     normals: Vec<V3>,
+    /// Each point's tint and shade. Empty: none has any.
+    own: Vec<Own>,
     faces: Vec<[u32; 3]>,
     /// For a part that bends: which joints (of its node's `skin`) pull each
     /// point, and how much. Empty: the whole part goes with its node.
@@ -431,11 +445,19 @@ pub struct Model {
     pub size: f32,
     /// How big its head is next to a young one's: what it wears goes by it.
     pub hat: f32,
+    /// Its dark line's colour.
+    ink: Rgb,
+    /// How big its eyes are next to a young fox's: how far they and the lids go.
+    eyes: f32,
+    /// Its face acts and its loose parts swing.
+    alive: bool,
     baked: OnceLock<Baked>,
 }
 
 /// The most colour steps a material has.
 pub(crate) const STEPS: usize = 4;
+/// The rows of numbers a coat takes.
+pub(crate) const COAT: usize = STEPS + drawn::ROWS;
 
 /// A model as the graphics card keeps it: everything in one list, each corner
 /// with the slots that pull it.
@@ -448,7 +470,7 @@ pub(crate) struct Baked {
     pub coats: Vec<Coat>,
 }
 
-/// Only numbers with a point, one after the other, as `gpu.rs` tells the card.
+/// One after the other as `gpu.rs` tells the card: numbers with a point, then four bytes.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub(crate) struct Corner {
@@ -459,6 +481,7 @@ pub(crate) struct Corner {
     pub coat: f32,
     pub line: f32,
     pub border: f32,
+    pub own: Own,
 }
 
 /// Parts that always have the same colours.
@@ -528,11 +551,12 @@ impl Model {
                     "accent_steps" => Slot::AccentSteps,
                     _ => Slot::Own,
                 };
-                Material { name: m.name().unwrap_or_default().to_owned(), slot, ramp }
+                let drawn = Drawn::read(word("drawn"), colour(word("weave")));
+                Material { name: m.name().unwrap_or_default().to_owned(), slot, ramp, drawn }
             })
             .collect();
         let mut turn = -0.2;
-        let (mut size, mut hat) = (1.0, 1.0);
+        let (mut size, mut hat, mut eyes, mut ink, mut alive) = (1.0, 1.0, 1.0, INK, false);
         let mut nodes: Vec<Node> = Vec::new();
         // Where each of the file's nodes went, and the skins until all are known.
         let mut spots: HashMap<usize, usize> = HashMap::new();
@@ -550,6 +574,13 @@ impl Model {
             }
             if e.contains_key("hat") {
                 hat = number("hat").clamp(0.1, 10.0);
+            }
+            if e.contains_key("eyes") {
+                eyes = number("eyes").clamp(0.1, 4.0);
+            }
+            alive |= number("alive") > 0.0;
+            if let Some(c) = e.get("ink").and_then(|v| colour(v.as_str()?)) {
+                ink = c;
             }
             let mut meshes = Vec::new();
             for p in node.mesh().iter().flat_map(|m| m.primitives()) {
@@ -570,7 +601,9 @@ impl Model {
                 if !(pulls.is_empty() || pulls.len() == points.len() && pulls.iter().all(sound)) {
                     return None;
                 }
-                meshes.push(Mesh { pulls, material: p.material().index()?, points, normals, faces: faces.as_chunks::<3>().0.to_vec() });
+                let own: Vec<Own> = reader.read_colors(0).map(|c| c.into_rgba_u8().collect()).unwrap_or_default();
+                (own.is_empty() || own.len() == points.len()).then_some(())?;
+                meshes.push(Mesh { own, pulls, material: p.material().index()?, points, normals, faces: faces.as_chunks::<3>().0.to_vec() });
             }
             let own = nodes.len();
             spots.insert(node.index(), own);
@@ -595,7 +628,7 @@ impl Model {
         for (own, joints, back) in skins {
             nodes[own].skin = joints.iter().map(|j| spots.get(j).copied()).zip(back).map(|(j, b)| Some((j?, b))).collect::<Option<_>>()?;
         }
-        let mut model = Model { materials, nodes, bounds: [0.0; 4], turn, size, hat, baked: OnceLock::new() };
+        let mut model = Model { materials, nodes, bounds: [0.0; 4], turn, size, hat, eyes, ink, alive, baked: OnceLock::new() };
         let places = model.places(&Stance::default());
         let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for (i, node) in model.nodes.iter().enumerate() {
@@ -637,11 +670,11 @@ impl Model {
             border: false,
             base: None,
             skin: part.bends.iter().map(|(joint, up)| (*joint, [ONE[0], ONE[1], ONE[2], [0.0, -up, 0.0, 1.0]])).collect(),
-            meshes: part.solids.into_iter().map(|s| Mesh { material: s.coat, points: s.points, normals: s.normals, faces: s.faces, pulls: s.pulls.iter().map(|(j, w)| ([0, *j, 0, 0], [1.0 - w, *w, 0.0, 0.0])).collect() }).collect(),
+            meshes: part.solids.into_iter().map(|s| Mesh { own: Vec::new(), material: s.coat, points: s.points, normals: s.normals, faces: s.faces, pulls: s.pulls.iter().map(|(j, w)| ([0, *j, 0, 0], [1.0 - w, *w, 0.0, 0.0])).collect() }).collect(),
         });
         let nodes = nodes.collect();
-        let materials = ramps.into_iter().map(|ramp| Material { name: String::new(), slot: Slot::Own, ramp }).collect();
-        Model { materials, nodes, bounds: [0.0; 4], turn: 0.0, size: 1.0, hat: 1.0, baked: OnceLock::new() }
+        let materials = ramps.into_iter().map(|ramp| Material { name: String::new(), slot: Slot::Own, ramp, drawn: None }).collect();
+        Model { materials, nodes, bounds: [0.0; 4], turn: 0.0, size: 1.0, hat: 1.0, eyes: 1.0, ink: INK, alive: false, baked: OnceLock::new() }
     }
 
     /// How far it stands out from its middle, and how high it is: most of it, in its own units.
@@ -682,6 +715,10 @@ impl Model {
                     place.stretch = std::array::from_fn(|i| place.stretch[i] * by[i]);
                 }
             }
+            // Something it holds in some moves only (`prop_`): away in the others.
+            if node.name.starts_with("prop_") && !clip.is_some_and(|(c, _)| c.joints.get(&node.name).is_some_and(|j| j.stretch.is_some())) {
+                place.stretch = [0.01; 3];
+            }
             for (_, m) in stance.moves.iter().filter(|(name, _)| *name == node.name) {
                 // Turned around the joint in its parent's directions, on top of how it rests.
                 place.turn = turn_by(turn_of(m.turn), place.turn);
@@ -694,7 +731,8 @@ impl Model {
             }
             place
         };
-        Held(self.nodes.iter().enumerate().map(place).collect())
+        let laughs = stance.clip.is_some_and(|(_, name, _)| matches!(name, "happy" | "pleased")) || from.is_some_and(|(held, left)| held.1 && *left > 0.5);
+        Held(self.nodes.iter().enumerate().map(place).collect(), laughs)
     }
 
     /// Where every part is, for a stance.
@@ -704,8 +742,8 @@ impl Model {
 
     fn placed(&self, held: &Held) -> Vec<Mat> {
         let mut out: Vec<Mat> = Vec::with_capacity(self.nodes.len());
-        for (node, place) in self.nodes.iter().zip(&held.0) {
-            let own = place.matrix();
+        for (i, (node, place)) in self.nodes.iter().zip(&held.0).enumerate() {
+            let own = self.shut(i, held).unwrap_or(*place).matrix();
             out.push(node.parent.map_or(own, |p| mul(&out[p], &own)));
         }
         out
@@ -860,7 +898,7 @@ impl Model {
                                 (std::array::from_fn(one), if weights[0] >= 0.999 { [1.0, 0.0, 0.0, 0.0] } else { *weights })
                             }
                         };
-                        out.corners.push(Corner { at: *at, facing: *facing, joints, weights, coat, line: node.line, border: if node.border { 1.0 } else { 0.0 } });
+                        out.corners.push(Corner { at: *at, facing: *facing, joints, weights, coat, line: node.line, border: if node.border { 1.0 } else { 0.0 }, own: mesh.own.get(n).copied().unwrap_or(drawn::PLAIN) });
                     }
                     out.faces.extend(mesh.faces.iter().flatten().map(|v| v + first));
                 }
@@ -870,23 +908,24 @@ impl Model {
     }
 
     /// The numbers a model's shape is drawn with, for `gpu.rs`: three rows for
-    /// each of its slots, then `STEPS` colours for each of its coats (red,
+    /// each of its slots, then `COAT` for each of its coats: `STEPS` colours (red,
     /// green, blue and from which light on; below 0, it is left out).
     fn numbers(&self, paint: &Paint, view: &Mat, places: &[Mat], stance: &Stance) -> Vec<[f32; 4]> {
         let baked = self.baked();
-        let mut out = Vec::with_capacity(baked.slots.len() * 3 + baked.coats.len() * STEPS);
+        let mut out = Vec::with_capacity(baked.slots.len() * 3 + baked.coats.len() * COAT);
         for (joint, back) in &baked.slots {
             let m = mul(view, &mul(&places[*joint], back));
             out.extend((0..3).map(|r| [m[0][r], m[1][r], m[2][r], m[3][r]]));
         }
         for coat in &baked.coats {
             if coat.base.as_deref().is_some_and(|b| stance.without.contains(&b)) {
-                out.extend([[0.0, 0.0, 0.0, -1.0]; STEPS]);
+                out.extend([[0.0, 0.0, 0.0, -1.0]; COAT]);
                 continue;
             }
             let ramp = self.ramp(coat.material, coat.base.as_deref(), coat.trim, paint, stance);
             // More steps than it has: the last one again, never reached.
             out.extend((0..STEPS).map(|i| ramp.get(i).map_or([0.0, 0.0, 0.0, 9.0], |(from, c)| [f32::from(c[0]) / 255.0, f32::from(c[1]) / 255.0, f32::from(c[2]) / 255.0, from.max(0.0)])));
+            out.extend(Drawn::rows(self.materials[coat.material].drawn.as_ref(), self.ink));
         }
         out
     }
@@ -959,12 +998,26 @@ impl Model {
                 shades.extend(facings.iter().map(|v| dot(*v, LIGHT) * 0.5 + 0.5));
                 let trim = ["stripe", "fringe"].iter().any(|n| node.name.starts_with(n));
                 let ramp = self.ramp(mesh.material, node.base.as_deref(), trim, paint, stance);
+                let (drawn, sharp) = (self.materials[mesh.material].drawn.as_ref(), k / fine);
                 for &[a, b, c] in &mesh.faces {
                     let (a, b, c) = (a as usize, b as usize, c as usize);
                     canvas.fill([points[a], points[b], points[c]], true, node.border, |[u, v, w]| {
                         let light = shades[a] * u + shades[b] * v + shades[c] * w;
+                        let own = |i: usize| mesh.own.get(i).copied().unwrap_or(drawn::PLAIN).map(|v| f32::from(v) / 255.0);
+                        if let (Some(d), None) = (drawn, stance.look) {
+                            let mix = |of: &[V3]| std::array::from_fn(|i| of[a][i] * u + of[b][i] * v + of[c][i] * w);
+                            let (oa, ob, oc) = (own(a), own(b), own(c));
+                            let own = std::array::from_fn(|i| oa[i] * u + ob[i] * v + oc[i] * w);
+                            return d.fill(&ramp, &Spot { facing: mix(&facings), lit: light, at: mix(&mesh.points), own }, LIGHT, sharp);
+                        }
                         let plain = ramp.iter().rev().find(|(from, _)| light >= *from).unwrap_or(&ramp[0]).1;
-                        let Some((look, kind)) = stance.look.zip(kind) else { return plain };
+                        let Some((look, kind)) = stance.look.zip(kind) else {
+                            if mesh.own.is_empty() {
+                                return plain;
+                            }
+                            let (oa, ob, oc) = (own(a), own(b), own(c));
+                            return std::array::from_fn(|i| (f32::from(plain[i]) * (oa[i] * u + ob[i] * v + oc[i] * w)).round() as u8);
+                        };
                         let between = |of: &[V3]| std::array::from_fn(|i| of[a][i] * u + of[b][i] * v + of[c][i] * w);
                         look.fill(kind, plain, light, between(&facings), between(&mesh.points))
                     });
@@ -979,7 +1032,7 @@ impl Model {
                         let [a, b, c] = [a as usize, b as usize, c as usize];
                         canvas.fill([points[a], points[b], points[c]], false, node.border, |[u, v, w]| match stance.look {
                             Some(look) => look.line(std::array::from_fn(|i| mesh.points[a][i] * u + mesh.points[b][i] * v + mesh.points[c][i] * w)),
-                            None => INK,
+                            None => self.ink,
                         });
                     }
                 }

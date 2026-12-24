@@ -235,7 +235,7 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
             let point = px[1] as f32 / (rect.height() + 2.0 * pad);
             let foot = [px[0] as f32 / 2.0 + off[0], (pad + rect.height() * FEET) * point + off[1]];
             let scale = rect.height() * point / SQUARE / f.model.size;
-            let held = living::hold(painter.ctx(), &who, px, &f, play.map(|(play, t)| (play.clip(), t)), (Play::Idle.clip(), 0.0));
+            let held = living::hold(painter.ctx(), &who, px, &f, play.map(|(play, t)| (play.clip(), t)), (Play::Idle.clip(), 0.0), Some(living::Spot { foot: rect.min + vec2(rect.width() / 2.0, rect.height() * FEET), scale: rect.height() / SQUARE / f.model.size * if pose.flip { -1.0 } else { 1.0 }, yaw: f.model.turn }));
             let w = worn(d, &f);
             let stance = Stance { yaw: f.model.turn, without: &w.without, scarf: w.scarf, ..Stance::default() };
             let paint = own_paint(d);
@@ -289,7 +289,7 @@ pub(crate) fn paint_villager(painter: &Painter, who: Villager, clip: &str, t: f6
         sprite::paint_live(painter, &key, 0.0, rect, pose, |px, off| {
             let point = px[1] as f32 / rect.height();
             let foot = [px[0] as f32 / 2.0 + off[0], (ground.y - rect.top()) * point + off[1]];
-            let held = living::hold(painter.ctx(), &key, px, &f, moves.then_some((clip, t)), (clip, t));
+            let held = living::hold(painter.ctx(), &key, px, &f, moves.then_some((clip, t)), (clip, t), Some(living::Spot { foot: ground, scale: scale * if pose.flip { -1.0 } else { 1.0 }, yaw }));
             let layers = f.model.layers(&paint, &Stance { yaw, ..Stance::default() }, &held, &[]);
             Shot { layers, px, scale: scale * point, foot, border: paint.border, tint: ([0; 3], 0.0), fine: gpu::fineness(px, scale * point * f.model.size) }
         });

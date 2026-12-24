@@ -5,7 +5,8 @@
 //! far apart the two are.
 //! `... -- speed`: how many frames a second twelve moving buddies get, at each
 //! Graphics setting, without waiting for the screen.
-//! With `auras` at the end, each of them in its aura.
+//! With `auras` at the end, each of them in its aura; with `walrus`, twelve
+//! of Mr. Walrus.
 
 use std::time::Instant;
 
@@ -31,10 +32,14 @@ struct Check {
     work: Vec<f32>,
     level: usize,
     auras: bool,
+    walrus: bool,
 }
 
 impl Check {
     fn paint(&self, painter: &egui::Painter, n: usize, foot: egui::Pos2, size: f32, pose: Pose, time: Option<f64>) {
+        if self.walrus && time.is_some() {
+            return igloo_art::paint_walrus(painter, foot, size, igloo_art::Walrus::Pleased, pose);
+        }
         let mut d = who(n);
         if self.auras {
             d.buddy.aura = Some(Aura { shape: Shape::ALL[n % 4], ..Aura::of(&n.to_string()) }.tidy());
@@ -131,12 +136,13 @@ impl eframe::App for Check {
 
 fn main() -> eframe::Result {
     let auras = std::env::args().any(|a| a == "auras");
+    let walrus = std::env::args().any(|a| a == "walrus");
     let mut args = std::env::args().skip(1);
     let out = (args.next().as_deref() == Some("compare")).then(|| args.next().unwrap_or("compare.png".into()));
     smooth::set(if out.is_some() { Graphics::Medium } else { Graphics::Potato });
     let options = eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_inner_size(SIZE), glow_options: eframe::egui_glow::GlowConfiguration { vsync: false, ..Default::default() }, ..Default::default() };
     eframe::run_native("Smooth", options, Box::new(move |cc| {
         println!("{}", unsafe { cc.gl.as_ref().map(|gl| eframe::glow::HasContext::get_parameter_string(&**gl, eframe::glow::RENDERER)).unwrap_or_default() });
-        Ok(Box::new(Check { out, frame: 0, began: Instant::now(), work: Vec::new(), level: 0, auras }))
+        Ok(Box::new(Check { out, frame: 0, began: Instant::now(), work: Vec::new(), level: 0, auras, walrus }))
     }))
 }
