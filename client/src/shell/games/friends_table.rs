@@ -441,7 +441,7 @@ impl FriendsTable {
         {
             let save = desk.igloo.get();
             let owns = rules::chips_in(self.purse.unwrap_or(save.shells), economy::bet_unit(save));
-            full_table::play_stack(ui, &places, &mut self.anim.scene, owns.into());
+            full_table::play_stack(ui, &places, &mut self.anim.scene, owns.into(), true);
         }
         felt.walrus_cards(ui, &mut self.anim, &answer);
         let thanks = self.thanks.filter(|t| time < t.1).map(|t| t.0.to_owned());

@@ -14,6 +14,9 @@ Semantic Versioning.
 - A click anywhere else puts your chip down, and the Deal button just says Deal and the amount.
 
 ### Added
+- **Your own stack at Igloo 21:** your shells stand on the felt as chips. Pick them up, drag them, stack them, spill them, and Restack when you're done.
+- Toss your bet while a hand is on and hit the chips in the air to keep them up.
+- A blackjack bursts into chips, and what you win flies home to your stack.
 - **A Games tab** beside Brick by Brick, straight to Mr. Walrus's game room.
 - **Bigger bets when you're rich:** the top bet at Igloo 21 is an hour of your village's work or about 5% of the shells
   you hold, whichever is more. The chips change between rounds, in clear steps.
