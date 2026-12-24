@@ -28,7 +28,14 @@ pub struct Stats {
     /// that can't be read starts over, and nothing else with it.
     #[serde(deserialize_with = "lenient")]
     pub proven: Proven,
+    /// Hands of Igloo 21 lost in a row, alone and at the friends' table.
+    pub losing: u32,
 }
+
+/// The "By the book" line's help: it shows for this many first hands, and
+/// after this many lost in a row until the next win.
+pub const BOOK_FIRST: u64 = 10;
+pub const BOOK_AFTER: u32 = 3;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -169,6 +176,24 @@ impl Stats {
             mine.solo.add(&theirs.solo);
             mine.friends.add(&theirs.friends);
         }
+    }
+
+    /// Follow the run of losses through a finished round, alone or at the
+    /// friends' table: a lost hand counts, a win ends the run, a push does
+    /// neither.
+    pub fn run(&mut self, round: &Round) {
+        for outcome in round.hands.iter().filter_map(|h| h.outcome) {
+            match outcome {
+                Outcome::Win | Outcome::Blackjack | Outcome::EvenMoney => self.losing = 0,
+                Outcome::Lose | Outcome::Bust | Outcome::Surrender => self.losing = self.losing.saturating_add(1),
+                Outcome::Push => {}
+            }
+        }
+    }
+
+    /// Does a player who asks for the book only when losing get it now?
+    pub fn book_wanted(&self) -> bool {
+        self.twentyone.solo.hands.saturating_add(self.twentyone.friends.hands) < BOOK_FIRST || self.losing >= BOOK_AFTER
     }
 
     /// A finished game. `won`: `None` for a draw.
@@ -336,3 +361,31 @@ impl Holdem {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod book_tests {
+    use super::*;
+
+    fn round(outcomes: &[Outcome]) -> Round {
+        let hands = outcomes.iter().map(|&o| crate::blackjack::Hand { cards: Vec::new(), doubled: false, done: true, outcome: Some(o) }).collect();
+        Round { stake: Stake::Shells(5), dealer: Vec::new(), hands, asks: false, insured: 0, sides: Vec::new() }
+    }
+
+    #[test]
+    fn the_book_is_for_new_players_and_after_three_lost_until_a_win() {
+        let mut stats = Stats::default();
+        assert!(stats.book_wanted());
+        stats.twentyone.solo.hands = 6;
+        stats.twentyone.friends.hands = 4;
+        assert!(!stats.book_wanted());
+        stats.run(&round(&[Outcome::Lose, Outcome::Bust]));
+        stats.run(&round(&[Outcome::Push]));
+        assert!(!stats.book_wanted());
+        stats.run(&round(&[Outcome::Surrender]));
+        assert!(stats.book_wanted());
+        stats.run(&round(&[Outcome::Push, Outcome::Lose]));
+        assert!(stats.book_wanted());
+        stats.run(&round(&[Outcome::Blackjack]));
+        assert!(!stats.book_wanted());
+    }
+}

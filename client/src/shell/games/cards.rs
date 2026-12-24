@@ -20,6 +20,7 @@ use crate::{
         economy::{walrus, walrus_would_help, WALRUS_TO},
         stats,
     },
+    services::settings::Book,
     shell::buddy::tale,
 };
 
@@ -501,12 +502,16 @@ impl Cards {
             high -= ui.cursor().top() - top;
             // The hands of the day have no such line: everybody would play alike.
             if mode != Mode::Today {
-                let mut on = !settings.get().skip_book;
                 let top = ui.cursor().top();
-                let switch = ui.checkbox(&mut on, "By the book line").on_hover_text("The best move by the odds, over your hand.");
-                if switch.changed() {
-                    settings.update(|s| s.skip_book = !on);
-                }
+                let mut book = settings.get().book();
+                ui.label("\"By the book\" line: the best move by the odds, over your hand.");
+                ui.horizontal_wrapped(|ui| {
+                    for (choice, words) in [(Book::Losing, "When I'm losing"), (Book::Always, "Always"), (Book::Never, "Never")] {
+                        if ui.radio_value(&mut book, choice, words).changed() {
+                            settings.update(|s| s.set_book(book));
+                        }
+                    }
+                });
                 ui.add_space(space::S);
                 high -= ui.cursor().top() - top;
             }

@@ -389,7 +389,7 @@ impl FriendsTable {
         let said = move_words(chair, &round, unit);
         // Not while a side bet's win is called out over the same strip.
         let calling = self.anim.called.as_ref().is_some_and(|c| self.anim.now() < c.0);
-        let book = !desk.settings.get().skip_book && !calling;
+        let book = desk.settings.get().book_shows(&desk.igloo.get().stats) && !calling;
         let play = felt.move_row(ui, &mut self.anim, &round, answer.phase == Phase::Asking, &said, ready, book, can);
         let Some(play) = play else { return };
         let ask = Ask::Pick { round: answer.round, beat: answer.beat, play };

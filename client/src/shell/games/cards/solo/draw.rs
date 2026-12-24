@@ -512,7 +512,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         return question(ui, frame, solo, round, ready).map(Pressed::Reply);
     }
     let h = in_turn?;
-    if ready && !frame.desk.settings.get().skip_book {
+    if ready && frame.desk.settings.get().book_shows(&frame.save.stats) {
         by_the_book(ui, frame, solo, &show, round, h);
     }
     moves(ui, frame, &show, round, h, ready).map(Pressed::Move)
@@ -546,7 +546,7 @@ fn question(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo, round: &Round, re
     let can_insure = rules::can_insure(frame.save);
     let q = question_words(round, frame.money, can_insure);
     // The book says no thanks to insurance and even money alike.
-    let book = (ready && !frame.desk.settings.get().skip_book).then_some(Move::Surrender);
+    let book = (ready && frame.desk.settings.get().book_shows(&frame.save.stats)).then_some(Move::Surrender);
     labels::question(ui, places, &mut solo.scene, solo.hand * 2 + u64::from(u32::MAX), q.title, &q.sentence, book);
     let rects = places.moves(&[Move::Hit, Move::Stand]);
     let mut pressed = None;
