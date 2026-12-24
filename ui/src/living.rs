@@ -12,10 +12,10 @@ use std::{
     sync::Arc,
 };
 
-use eframe::egui::{mutex::Mutex, Context, Id, Pos2};
+use eframe::egui::{mutex::Mutex, Context, Id, LayerId, Pos2, Vec2};
 
 use crate::{
-    model::{eased, Held, Mood, Move, Now, Spirit, Stance},
+    model::{eased, Held, Mood, Move, Now, Spirit, Stance, Touch},
     model_files::Figure,
 };
 
@@ -41,6 +41,8 @@ struct Life {
     /// The pose it is leaving, and since when.
     from: Option<(Held, f64)>,
     spirit: Spirit,
+    /// Where it stood.
+    foot: Option<Pos2>,
 }
 
 #[derive(Default)]
@@ -59,7 +61,16 @@ pub(crate) struct Spot {
     pub foot: Pos2,
     pub scale: f32,
     pub yaw: f32,
+    /// What it is drawn on: a mouse over something else on top of it doesn't touch it.
+    pub layer: LayerId,
+    /// It hangs from the hand.
+    pub lifted: bool,
 }
+
+/// The furthest it is moved at once, in units of its model: more, and it is
+/// just somewhere else now. And the fastest it counts for, in a second.
+const JUMP: f32 = 30.0;
+const DASH: f32 = 110.0;
 
 /// Seconds the mouse keeps its eyes after it stops, and until it gets drowsy.
 const NOTICE: f32 = 4.0;
@@ -122,9 +133,11 @@ pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: O
     let length = f64::from(f.moves.length(clip).unwrap_or(1.0)).max(0.01);
     let mut from = None;
     let mut spirit = Spirit::default();
+    let mut stood = None;
     if let Some(life) = lives.all.get_mut(&key) {
         from = life.from.take();
         spirit = std::mem::take(&mut life.spirit);
+        stood = life.foot.map(|foot| (foot, now - life.at));
         let off = (t - life.t - (now - life.at)).abs();
         let off = if clip == "wake" { off } else { (off % length).min(length - off % length) };
         if life.clip != clip || off > 0.1 {
@@ -146,10 +159,23 @@ pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: O
         let (look, head) = gaze(ctx, seed, now, f, &held, clip, spot);
         let drowsy = clip == "idle" && ctx.input(|i| i.pointer.time_since_last_movement()) > DROWSY && now > f64::from(DROWSY);
         let blink = if matches!(clip, "sleep" | "wake" | "wink" | "nod") { 0.0 } else { blink(seed, now) };
-        spirit.live(&f.model, &mut held, &Now { time: now, clip, look, head, blink, drowsy });
+        spirit.live(&f.model, &mut held, &Now { time: now, clip, look, head, blink, drowsy, touch: spot.map(|spot| touch(ctx, &spot, stood)).unwrap_or_default() });
     }
-    lives.all.insert(key, Life { clip: clip.to_owned(), t, at: now, held: pose, shown: held.clone(), from, spirit });
+    lives.all.insert(key, Life { clip: clip.to_owned(), t, at: now, held: pose, shown: held.clone(), from, spirit, foot: spot.map(|s| s.foot) });
     held
+}
+
+/// What the mouse does to the one at `spot`, that `stood` there so many seconds ago.
+fn touch(ctx: &Context, spot: &Spot, stood: Option<(Pos2, f64)>) -> Touch {
+    let units = |v: Vec2| [v.x / spot.scale, -v.y / spot.scale.abs()].map(|v| if v.is_finite() { v } else { 0.0 });
+    let (mouse, went, pressed) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.delta(), i.pointer.primary_pressed()));
+    let mouse = mouse.filter(|at| spot.lifted || ctx.layer_id_at(*at).is_none_or(|l| l == spot.layer));
+    let moved = stood.map_or([0.0; 2], |(foot, since)| {
+        let by = units(spot.foot - foot);
+        let far = by[0].hypot(by[1]);
+        if far > JUMP { [0.0; 2] } else { by.map(|v| v * (DASH * since as f32 / far.max(1e-6)).min(1.0)) }
+    });
+    Touch { hand: mouse.map(|at| units(at - spot.foot)), stroked: units(went), poked: pressed, lifted: spot.lifted, moved, yaw: spot.yaw }
 }
 
 /// Where it looks (right and up, -1 to 1), and how much its head comes along.
@@ -186,20 +212,48 @@ fn blink(seed: u64, now: f64) -> f32 {
     if kind > 0.8 { 0.0 } else { one(t - from).max(if kind < 0.15 { one(t - from - 0.3) } else { 0.0 }) }
 }
 
-/// One picture of a film: `(now, clip, seconds into it, where it looks in the
-/// picture, its mood)`.
-pub type Shot<'a> = (f64, &'a str, f64, Option<[f32; 2]>, Option<Mood>);
+/// One picture of a film.
+#[derive(Clone, Default)]
+pub struct Shot<'a> {
+    pub now: f64,
+    pub clip: &'a str,
+    /// Seconds into it.
+    pub t: f64,
+    pub mood: Option<Mood>,
+    /// Where the mouse is in the picture; it looks there.
+    pub mouse: Option<[f32; 2]>,
+    /// It is pressed just now, or holds it up.
+    pub pressed: bool,
+    pub lifted: bool,
+    /// How far from its place its feet are, in pixels.
+    pub away: [f32; 2],
+}
+
+/// Where a figure's feet are in a film's picture of `size` pixels a side, and how large it is there.
+fn filmed(f: &Figure, size: u32) -> (f32, [f32; 2]) {
+    (size as f32 / (33.0 * f.model.size), [size as f32 / 2.0, size as f32 * 0.88])
+}
+
+/// Where between its eyes is in a film's picture of `size` pixels a side.
+pub fn face_in_film(f: &Figure, size: u32) -> [f32; 2] {
+    let (scale, foot) = filmed(f, size);
+    let [x, y] = f.model.gaze_from(&f.model.hold(&Stance::default()), f.model.turn).unwrap_or([0.0, 10.0]);
+    [foot[0] + x * scale, foot[1] - y * scale]
+}
 
 /// A figure over time as the screen shows it, `size` pixels a side, without a
 /// window.
 /// For films of it (`examples/alive.rs`).
 pub fn film(f: &Figure, size: u32, paint: &crate::model::Paint, frames: &[Shot], mut each: impl FnMut(Vec<u8>)) {
     let (ctx, yaw) = (Context::default(), f.model.turn);
-    let (scale, foot) = (size as f32 / (33.0 * f.model.size), [size as f32 / 2.0, size as f32 * 0.88]);
+    let (scale, foot) = filmed(f, size);
     let mut spirit = Spirit::default();
     let mut from: Option<(Held, f64)> = None;
     let mut last: Option<(String, Held)> = None;
-    for (now, clip, t, look, mood) in frames {
+    let mut before: Option<&Shot> = None;
+    for shot in frames {
+        let Shot { now, clip, t, mood, mouse: look, .. } = shot;
+        let foot = [foot[0] + shot.away[0], foot[1] + shot.away[1]];
         if let Some((_, held)) = last.take().filter(|(was, _)| was != clip) {
             from = Some((held, *now));
         }
@@ -209,12 +263,22 @@ pub fn film(f: &Figure, size: u32, paint: &crate::model::Paint, frames: &[Shot],
         if let Some([x, y]) = look {
             watch(&ctx, Pos2::new(*x, *y));
         }
-        let (own, head) = gaze(&ctx, 5, if look.is_some() { 0.0 } else { 1e6 + now }, f, &held, clip, Some(Spot { foot: foot.into(), scale, yaw }));
+        let (own, head) = gaze(&ctx, 5, if look.is_some() { 0.0 } else { 1e6 + now }, f, &held, clip, Some(Spot { foot: foot.into(), scale, yaw, layer: LayerId::background(), lifted: shot.lifted }));
         if let Some(mood) = mood {
             spirit.feel(*mood, *now);
         }
         let blink = if matches!(*clip, "sleep" | "wake" | "wink" | "nod") { 0.0 } else { blink(5, *now) };
-        spirit.live(&f.model, &mut held, &Now { time: *now, clip, look: own, head, blink, drowsy: false });
+        let units = |a: [f32; 2], b: [f32; 2]| [(a[0] - b[0]) / scale, (b[1] - a[1]) / scale];
+        let touch = Touch {
+            hand: look.map(|at| units(at, foot)),
+            stroked: before.and_then(|b| Some(units((*look)?, b.mouse?))).unwrap_or_default(),
+            poked: shot.pressed,
+            lifted: shot.lifted,
+            moved: before.map_or([0.0; 2], |b| units(shot.away, b.away)),
+            yaw,
+        };
+        before = Some(shot);
+        spirit.live(&f.model, &mut held, &Now { time: *now, clip, look: own, head, blink, drowsy: false, touch });
         each(f.model.render(paint, &Stance { yaw, from: Some((held, 1.0)), ..Stance::default() }, [size as usize; 2], scale, foot));
     }
 }

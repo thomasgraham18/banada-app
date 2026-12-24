@@ -22,7 +22,7 @@ use crate::{
     gpu::{self, Shot},
     living,
     look::{self, LookAt},
-    model::{Held, Model, Paint, Rgb, Stance},
+    model::{Held, Model, Paint, Put, Rgb, Stance},
     model_files::{self, Figure, Villager},
     sprite::{self, Play, Pose},
     Item,
@@ -78,12 +78,12 @@ fn painted(d: &Dressed, seconds: f64) -> Option<LookAt> {
     Some(LookAt { look, t: (seconds / look::ROUND).rem_euclid(1.0) as f32, accent: shades(d.buddy.glow).0, name })
 }
 
-/// What it wears: each thing's file, the place on it, and how much higher.
+/// What it wears: each thing's file, and where it goes.
 /// Then the places where its own things make room, and its own scarf's
 /// colours: a scarf is worn as its own, which fits every neck.
 #[derive(Default)]
 struct Worn {
-    on: Vec<(&'static str, &'static str, f32)>,
+    on: Vec<(&'static str, Put)>,
     without: Vec<&'static str>,
     scarf: Option<[[Rgb; 3]; 2]>,
 }
@@ -94,10 +94,10 @@ const CREAM: [Rgb; 3] = [[0xc9, 0xbf, 0xd0], [0xff, 0xf3, 0xe0], [0xff, 0xff, 0x
 fn worn(d: &Dressed, f: &Figure) -> Worn {
     let mut w = Worn::default();
     // A crab has its eyes on top, and its neck underneath.
-    let crab = d.buddy.species == Species::Crab;
+    let crab = d.buddy.species == Species::Crab && !f.model.fits("toque");
     let (head, neck) = if crab { (6.0, 2.0) } else { (0.0, 0.0) };
     let mut put = |file, place, own, higher| {
-        w.on.push((file, place, higher));
+        w.on.push((file, Put { place, like: file, higher }));
         w.without.push(own);
     };
     match d.hat {
@@ -105,28 +105,35 @@ fn worn(d: &Dressed, f: &Figure) -> Worn {
         Some(Hat::ChefHat) => put("chef_hat", "at_head", "head", head),
         Some(Hat::ExplorerCap) => put("explorer_cap", "at_head", "head", head),
         Some(Hat::Visor) => put("visor", "at_head", "head", head),
-        Some(Hat::Goggles) => put("goggles", "at_eyes", "eyes", 0.0),
+        Some(Hat::Goggles) => {
+            put("goggles", "at_eyes", "eyes", 0.0);
+            put("goggles_strap", "at_eyes", "eyes", 0.0);
+        }
         Some(Hat::Lantern) => put("lantern", "at_hand_r", "hand", 0.0),
         Some(Hat::Scarf) if !f.model.wears("neck") => put("scarf", "at_neck", "neck", neck),
         Some(Hat::Scarf) | None => {}
     }
     match d.wear {
         Some(Item::BowTie) => put("bow_tie", "at_neck", "neck", neck),
-        Some(Item::SnowShades) => put("shades", "at_eyes", "eyes", 0.0),
+        Some(Item::SnowShades) => {
+            put("shades", "at_eyes", "eyes", 0.0);
+            put("shades_arms", "at_eyes", "eyes", 0.0);
+        }
         Some(Item::Earmuffs) => put("earmuffs", "at_head", "head", head),
         Some(Item::AuroraScarf) if !f.model.wears("neck") => put("aurora_scarf", "at_neck", "neck", neck),
         _ => {}
     }
     if d.crown {
-        // On top of whatever hat it has.
-        let higher = match (d.hat, d.wear) {
-            (Some(Hat::ChefHat), _) => 5.8,
-            (Some(Hat::Toque), _) => 4.4,
-            (Some(Hat::ExplorerCap), _) => 1.8,
-            (_, Some(Item::Earmuffs)) => 1.2,
-            _ => 0.0,
+        // On top of whatever hat it has, and as that sits.
+        let (like, higher) = match (d.hat, d.wear) {
+            (Some(Hat::ChefHat), _) => ("chef_hat", 5.8),
+            (Some(Hat::Toque), _) => ("toque", 4.4),
+            (Some(Hat::ExplorerCap), _) => ("explorer_cap", 1.8),
+            (_, Some(Item::Earmuffs)) => ("earmuffs", 1.2),
+            _ => ("crown", 0.0),
         };
-        put(if d.star { "night_crown" } else { "crown" }, "at_head", "head", head + higher);
+        w.on.push((if d.star { "night_crown" } else { "crown" }, Put { place: "at_head", like, higher: head + higher }));
+        w.without.push("head");
     }
     w.scarf = match (d.wear, d.hat) {
         (Some(Item::AuroraScarf), _) => Some([shades(Glow::Violet).2, shades(Glow::Mint).2]),
@@ -170,8 +177,8 @@ fn own_paint(d: &Dressed) -> Paint {
 }
 
 /// The files of what it wears, each with its place and how much higher.
-fn things(w: &Worn) -> Vec<(Arc<Model>, &'static str, f32)> {
-    w.on.iter().filter_map(|(file, place, higher)| Some((model_files::thing(file)?, *place, *higher))).collect()
+fn things(w: &Worn) -> Vec<(Arc<Model>, Put)> {
+    w.on.iter().filter_map(|(file, put)| Some((model_files::thing(file)?, *put))).collect()
 }
 
 /// It, looking to the left as its model does, `scale` pixels to a unit of a size 1 model, its feet at `foot`.
@@ -189,7 +196,7 @@ fn draw_in(f: &Figure, d: &Dressed, paint: &Paint, (play, t): At, from: Option<(
         clip: Some((&f.moves, play.clip(), t as f32)),
         from,
         without: &w.without,
-        worn: things.iter().map(|(m, place, higher)| (&**m, *place, *higher)).collect(),
+        worn: things.iter().map(|(m, put)| (&**m, *put)).collect(),
         scarf: w.scarf,
         around: aura.as_ref().map(|(a, held)| (&*a.model, held)),
         // Where nothing keeps time for it, the look goes by the move's.
@@ -235,7 +242,7 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
             let point = px[1] as f32 / (rect.height() + 2.0 * pad);
             let foot = [px[0] as f32 / 2.0 + off[0], (pad + rect.height() * FEET) * point + off[1]];
             let scale = rect.height() * point / SQUARE / f.model.size;
-            let held = living::hold(painter.ctx(), &who, px, &f, play.map(|(play, t)| (play.clip(), t)), (Play::Idle.clip(), 0.0), Some(living::Spot { foot: rect.min + vec2(rect.width() / 2.0, rect.height() * FEET), scale: rect.height() / SQUARE / f.model.size * if pose.flip { -1.0 } else { 1.0 }, yaw: f.model.turn }));
+            let held = living::hold(painter.ctx(), &who, px, &f, play.map(|(play, t)| (play.clip(), t)), (Play::Idle.clip(), 0.0), Some(living::Spot { foot: rect.min + vec2(rect.width() / 2.0, rect.height() * FEET), scale: rect.height() / SQUARE / f.model.size * if pose.flip { -1.0 } else { 1.0 }, yaw: f.model.turn, layer: painter.layer_id(), lifted: pose.lifted }));
             let w = worn(d, &f);
             let stance = Stance { yaw: f.model.turn, without: &w.without, scarf: w.scarf, ..Stance::default() };
             let paint = own_paint(d);
@@ -289,7 +296,7 @@ pub(crate) fn paint_villager(painter: &Painter, who: Villager, clip: &str, t: f6
         sprite::paint_live(painter, &key, 0.0, rect, pose, |px, off| {
             let point = px[1] as f32 / rect.height();
             let foot = [px[0] as f32 / 2.0 + off[0], (ground.y - rect.top()) * point + off[1]];
-            let held = living::hold(painter.ctx(), &key, px, &f, moves.then_some((clip, t)), (clip, t), Some(living::Spot { foot: ground, scale: scale * if pose.flip { -1.0 } else { 1.0 }, yaw }));
+            let held = living::hold(painter.ctx(), &key, px, &f, moves.then_some((clip, t)), (clip, t), Some(living::Spot { foot: ground, scale: scale * if pose.flip { -1.0 } else { 1.0 }, yaw, layer: painter.layer_id(), lifted: pose.lifted }));
             let layers = f.model.layers(&paint, &Stance { yaw, ..Stance::default() }, &held, &[]);
             Shot { layers, px, scale: scale * point, foot, border: paint.border, tint: ([0; 3], 0.0), fine: gpu::fineness(px, scale * point * f.model.size) }
         });
@@ -473,6 +480,18 @@ pub fn paint_head(painter: &Painter, d: &Dressed, rect: Rect, alpha: f32) {
 /// Its head filling `side` pixels square: for the tray, and Discord.
 pub fn head(d: &Dressed, side: u32) -> Option<Vec<u8>> {
     head_in(d, side, 1.0)
+}
+
+/// `f` (of `d`'s kind) with what `d` wears, seen from `yaw`, its head and neck
+/// filling `side` pixels or, `whole`, all of it; straight, or as it `moves`
+/// when it stands idle: to check that things fit it
+/// (`examples/worn.rs`).
+pub fn try_on(f: &Figure, d: &Dressed, side: u32, yaw: f32, whole: bool, moves: bool) -> Option<Vec<u8>> {
+    let w = worn(d, f);
+    let things = things(&w);
+    let stance = Stance { yaw, clip: moves.then_some((&f.moves, Play::Idle.clip(), 0.0)), without: &w.without, worn: things.iter().map(|(m, put)| (&**m, *put)).collect(), scarf: w.scarf, ..Stance::default() };
+    let (scale, foot) = if whole { (side as f32 / (34.0 * f.model.size), [side as f32 / 2.0, side as f32 * 0.86]) } else { head_place(f, &stance, side, 1.45)? };
+    Some(f.model.render(&own_paint(d), &stance, [side as usize; 2], scale, foot))
 }
 
 /// The scale and the foot that put a head in the middle of `side` pixels.

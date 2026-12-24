@@ -119,13 +119,14 @@ def scarf(a, b, stripes=()):
 
 
 def goggles(lens):
+    """What is on the eyes, and what goes round the head: each fits a head by itself."""
     cups = joined(*[turned(tube(lambda t, s=s: (s * 2.55 + 2.25 * np.sin(T * t), 2.25 * np.cos(T * t), .75 + 0 * t), .52, 28, 8), y=s * .22, about=(0, 0, .7)) for s in (-1, 1)])
     strap = tube(lambda t: (5.95 * np.sin(T * (.12 + .76 * t)), .1 + 0 * t, -4.9 + 5.7 * np.cos(T * (.12 + .76 * t))), (.3, .85), 36)
-    out_ = [('amber', cups, .2), ('leather', strap, .18)]
-    if lens: out_ = [('dark', joined(*[turned(orb((s * 2.5, -.1, .75), (2.35, 1.85, .55), 20), y=s * .24, about=(0, 0, .7)) for s in (-1, 1)], tube(lambda t: (-.8 + 1.6 * t, .55 + 0 * t, 1.05 + 0 * t), .3, 6)), .2),
-                     ('cyan', joined(*[turned(tube(lambda t, s=s: (s * 2.5 - 1.1 + 1.0 * t, .1 + .75 * t, 1.33 + 0 * t), (.12, .22), 5, 6, True), y=s * .24, about=(0, 0, .7)) for s in (-1, 1)]), 0),
-                     ('dark', tube(lambda t: (5.85 * np.sin(T * (.13 + .2 * t)), .5 + 0 * t, -4.9 + 5.6 * np.cos(T * (.13 + .2 * t))), .28, 12), .12), ('dark', tube(lambda t: (-5.85 * np.sin(T * (.13 + .2 * t)), .5 + 0 * t, -4.9 + 5.6 * np.cos(T * (.13 + .2 * t))), .28, 12), .12)]
-    return out_
+    if not lens: return [('amber', cups, .2)], [('leather', strap, .18)]
+    out_ = [('dark', joined(*[turned(orb((s * 2.5, -.1, .75), (2.35, 1.85, .55), 20), y=s * .24, about=(0, 0, .7)) for s in (-1, 1)], tube(lambda t: (-.8 + 1.6 * t, .55 + 0 * t, 1.05 + 0 * t), .3, 6)), .2),
+            ('cyan', joined(*[turned(tube(lambda t, s=s: (s * 2.5 - 1.1 + 1.0 * t, .1 + .75 * t, 1.33 + 0 * t), (.12, .22), 5, 6, True), y=s * .24, about=(0, 0, .7)) for s in (-1, 1)]), 0)]
+    arm = lambda s: tube(lambda t: (s * 5.85 * np.sin(T * (.13 + .2 * t)), .5 + 0 * t, -4.9 + 5.6 * np.cos(T * (.13 + .2 * t))), .28, 12)
+    return out_, [('dark', arm(1), .12), ('dark', arm(-1), .12)]
 
 
 def dome(wide, low, high, deep=None):
@@ -153,7 +154,7 @@ THINGS = {
                      ('cream', joined(tube(ring(5.95, -2.2, 0, 5.75), (.6, .7), 40), *[orb((s * 5.75, -4.6, -.4), (.95, 2.5, 1.7)) for s in (-1, 1)]), .2),
                      ('steel', tube(lambda t: (1.6 + 0 * t, 1.6 + 4.4 * t, 0 * t), .18, 4, 6, True), .1), ('red', slab([(1.7, 6.0), (4.9, 5.0), (1.7, 3.9)], .3), .16)],
     'visor': [('dark', tube(ring(5.95, -1.9, 0, 5.75), (.4, .85), 40), .2), ('green', turned(orb((0, -2.0, 5.4), (5.0, .45, 3.6), 28), x=.3, about=(0, -2, 4)), .22)],
-    'goggles': goggles(False), 'shades': goggles(True), 'scarf': scarf('amber', 'cream', (.55, .8)), 'aurora_scarf': scarf('violet', 'mint', (.35, .58, .8)), 'bow_tie': bow(), 'lantern': lantern(),
+    'goggles': goggles(False)[0], 'goggles_strap': goggles(False)[1], 'shades': goggles(True)[0], 'shades_arms': goggles(True)[1], 'scarf': scarf('amber', 'cream', (.55, .8)), 'aurora_scarf': scarf('violet', 'mint', (.35, .58, .8)), 'bow_tie': bow(), 'lantern': lantern(),
     'earmuffs': [('steel', tube(lambda t: (6.1 * np.cos(np.pi * t), -4.6 + 5.9 * np.sin(np.pi * t), 0 * t), (.35, .35), 32), .18), ('violet', joined(*[orb((s * 5.95, -5.0, 0), (1.35, 2.3, 2.3), 20) for s in (-1, 1)]), .24)],
     'crown': crown(),
     'night_crown': crown() + [('white', slab([(x, y + 6.3) for x, y in star(1.9)], .7), .2), ('gold', tube(lambda t: (0 * t, .4 + 4.4 * t, 0 * t - .1), .2, 4, 6), .1)],
