@@ -11,7 +11,7 @@ fn six_hands(s: &mut IglooSave) {
     let first = s.table.round.clone().unwrap();
     s.table.beside = vec![first.clone(), first];
     s.table.spots = vec![2, 1, 0];
-    rules::set_sides(s, [5, 10, 25]);
+    rules::set_sides(s, [5, 10, 25], SideKind::Bounty);
 }
 
 #[test]
@@ -112,7 +112,7 @@ fn a_few_hundred_rounds_end_the_same_however_they_were_laid() {
         let mut save = IglooSave { shells: 100_000u32.into(), ..Default::default() };
         let spots: &[u8] = [&[1u8][..], &[2, 1], &[2, 1, 0], &[0], &[2, 0]][roll(5) as usize];
         let bets: Vec<(u32, [u32; 3])> = spots.iter().map(|_| (5 + 5 * roll(8) as u32, std::array::from_fn(|_| if roll(3) == 0 { 5 } else { 0 }))).collect();
-        rules::deal_at_home_places(&mut save, &bets, spots, || seed).unwrap();
+        rules::deal_at_home_places(&mut save, &bets, spots, SideKind::Bounty, || seed).unwrap();
         three += u32::from(spots.len() == 3);
         let mut show = Show::default();
         let lay = |show: &mut Show, save: &IglooSave| {

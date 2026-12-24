@@ -221,7 +221,7 @@ pub mod fake {
             if let Some(mine) = answer.seats.get_mut(2).filter(|c| !c.hands.is_empty()) {
                 let cards = [mine.hands[0].cards[0], mine.hands[0].cards[1]];
                 let dealer = [answer.walrus[0], answer.walrus.get(1).copied().unwrap_or(Card(9))];
-                mine.sides = SideKind::ALL.into_iter().zip([5, 10, 5]).map(|(kind, chips)| Side { kind, chips, pays: kind.pays(cards, dealer) }).collect();
+                mine.sides = SideKind::slots(SideKind::Bounty).into_iter().zip([5, 10, 5]).map(|(kind, chips)| Side { kind, chips, pays: kind.pays(cards, &dealer) }).collect();
                 // As the site counts it: the side bets are in what it says.
                 let beside: i64 = mine.sides.iter().map(|s| s.gain()).sum();
                 mine.gain = mine.gain.map(|gain| gain + beside);
@@ -341,7 +341,7 @@ mod tests {
                 Ok(_) => Ok(rev(1)),
             }
         }));
-        let bet = Ask::Bet { round: 1, amount: 5, fun: false, salt: 0, unit: Default::default(), sides: [0; 3] };
+        let bet = Ask::Bet { round: 1, amount: 5, fun: false, salt: 0, unit: Default::default(), sides: [0; 3], third: None };
         // A question out before the bet failed says nothing about it.
         service.asked = 1;
         service.send(bet);

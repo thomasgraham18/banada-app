@@ -104,6 +104,8 @@ pub struct Game {
     dice: fn() -> u64,
     /// Draws a round's secret; `None` if the system has no random numbers.
     draw: fn() -> Option<[u8; 32]>,
+    /// This round's third side bet, settled by the first bet on it.
+    third: Option<rules::SideKind>,
     /// This round's.
     secret: Option<Secret>,
     /// Who was dealt in, and what each did since.
@@ -143,6 +145,7 @@ impl Game {
             dice,
             draw,
             secret: draw().map(Secret::new),
+            third: None,
             seated: Vec::new(),
             plays: Vec::new(),
             proof: None,
@@ -305,6 +308,8 @@ impl Game {
         }
         self.fill();
         // Who is dealt in, with what on it, seat 0 first.
+        let third = self.third(at);
+        self.third = Some(third);
         let mut seated = Vec::new();
         for (seat, place) in (0u8..).zip(&mut self.places) {
             let Some(who) = &mut place.who else { continue };
@@ -314,7 +319,8 @@ impl Game {
             let Some((bet, fun)) = bet else { continue };
             who.misses = 0;
             let sides = std::mem::take(&mut who.sides);
-            seated.push((Seated { seat, bet, salt: (!who.show).then_some(who.salt) }, fun, sides));
+            let bust = third == rules::SideKind::Bust && sides[2] > 0;
+            seated.push((Seated { seat, bet, salt: (!who.show).then_some(who.salt), bust }, fun, sides));
         }
         self.seated = seated.iter().map(|s| s.0).collect();
         self.plays.clear();
@@ -327,7 +333,7 @@ impl Game {
         let mut cards = 2;
         // Seat 4 first; the bets are within the limits.
         for &(Seated { seat, bet, .. }, fun, sides) in seated.iter().rev() {
-            if let Some(spot) = Spot::deal_with(bet, sides, &mut self.shoe, &walrus) {
+            if let Some(spot) = Spot::deal_with(bet, sides, third, &mut self.shoe, &walrus) {
                 cards += 2;
                 self.places[usize::from(seat)].spot = Some(Spot { fun, ..spot });
             }
@@ -444,6 +450,7 @@ impl Game {
         self.proof = self.secret.take().map(|secret| Proof { round, seal: secret.seal(round), secret: to_hex(&secret.open()), seats, plays });
         self.secret = (self.draw)().map(Secret::new);
         self.round = (self.dice)().max(1);
+        self.third = None;
         self.changed();
     }
 
@@ -498,11 +505,17 @@ impl Game {
                     }
                 }
             }
-            Ask::Bet { round, amount, fun, salt, unit, sides } => {
+            Ask::Bet { round, amount, fun, salt, unit, sides, third } => {
                 if self.phase != Phase::Betting || round != self.round || !(MIN_BET..=MAX_BET).contains(&amount) {
                     return;
                 }
                 if sides.iter().any(|n| *n != 0 && !(MIN_BET..=rules::SIDE_MAX).contains(n)) {
+                    return;
+                }
+                // Chips meant for another week's bet: take nothing, and the
+                // app gives it all back.
+                let this = self.third(now);
+                if !fun && sides[2] > 0 && third.unwrap_or(rules::SideKind::Bounty) != this {
                     return;
                 }
                 let Some(who) = self.place_of(key).and_then(|i| self.places[i].who.as_mut()) else { return };
@@ -512,6 +525,7 @@ impl Game {
                 (who.bet, who.salt, who.left, who.misses) = (Some((amount, fun)), salt, false, 0);
                 who.unit = unit;
                 who.sides = if fun { [0; 3] } else { sides };
+                self.third = Some(this);
                 self.deadline.get_or_insert(now.max(self.laid) + BET_SECS * 1000);
                 self.changed();
             }
@@ -583,6 +597,11 @@ impl Game {
         self.changed();
     }
 
+    /// The third side bet of the round being bet on or played.
+    fn third(&self, now: u64) -> rules::SideKind {
+        self.third.unwrap_or_else(|| rules::SideKind::third_at(now / 1000))
+    }
+
     /// The next time anything happens by itself.
     pub fn next_due(&self) -> Option<u64> {
         let quiet = self.places.iter().filter_map(|p| p.who.as_ref()).filter(|w| !w.show && !w.away && !w.gone).map(|w| w.seen + AWAY_SECS * 1000);
@@ -611,8 +630,13 @@ impl Game {
             bonus: self.bonus,
             owed,
             side_bets: true,
+            third: Some(self.third(now)),
             seal: self.secret.as_ref().map(|s| s.seal(self.round)),
-            proof: self.proof.clone(),
+            // Under another name with a Bust bet in it: an app from before
+            // would replay it without the Walrus drawing out, and call a
+            // true round rigged. So it sees none, and counts it unchecked.
+            proof: self.proof.clone().filter(|p| !p.seats.iter().any(|s| s.bust)),
+            bust_proof: self.proof.clone().filter(|p| p.seats.iter().any(|s| s.bust)),
         }
     }
 
@@ -651,7 +675,16 @@ impl Game {
                         // Two star kings pay more if the Walrus has blackjack:
                         // not said before his card is turned.
                         if !self.over {
-                            chair.sides.iter_mut().filter(|s| s.kind == rules::SideKind::Bounty).for_each(|s| s.pays = s.pays.min(rules::STAR_KINGS));
+                            // And a Bust bet is this seat's copy of his hand, drawn
+                            // out as soon as the seat is done: not said at all
+                            // while the others can still act on it.
+                            for side in &mut chair.sides {
+                                match side.kind {
+                                    rules::SideKind::Bounty => side.pays = side.pays.min(rules::STAR_KINGS),
+                                    rules::SideKind::Bust => side.pays = 0,
+                                    _ => {}
+                                }
+                            }
                         }
                     }
                 }
@@ -662,7 +695,7 @@ impl Game {
             if let Some((bet, fun)) = who.bet {
                 (chair.bet, chair.fun, chair.unit) = (bet, fun, who.unit);
                 if chair.you {
-                    chair.sides = rules::SideKind::ALL.into_iter().zip(who.sides).filter(|s| s.1 > 0).map(|(kind, chips)| rules::Side { kind, chips, pays: 0 }).collect();
+                    chair.sides = rules::SideKind::slots(self.third(now)).into_iter().zip(who.sides).filter(|s| s.1 > 0).map(|(kind, chips)| rules::Side { kind, chips, pays: 0 }).collect();
                 }
             }
         }

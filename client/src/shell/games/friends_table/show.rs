@@ -2,7 +2,7 @@
 //! pile at this moment, and the times of the drawing. Money is settled by
 //! `poll`; this only shows it.
 
-use banada_core::blackjack::SideKind;
+use banada_core::blackjack::{Side, SideKind};
 use banada_ui::feel::Blow;
 
 use super::*;
@@ -80,6 +80,11 @@ pub(super) struct Show {
     /// winners are happy.
     lost: [u64; SEATS],
     happy: Option<(u64, f64)>,
+}
+
+/// Is this side bet gone? Bust is only known once the round has `ended`.
+fn lost(side: &Side, ended: bool) -> bool {
+    side.pays == 0 && (side.kind != SideKind::Bust || ended)
 }
 
 impl Show {
@@ -262,13 +267,13 @@ impl Show {
         if settled && self.sides_gone != answer.round {
             self.sides_gone = answer.round;
             if self.looked {
-                for (i, side) in SideKind::ALL.iter().enumerate() {
-                    let Some(side) = chair.sides.iter().find(|s| s.kind == *side && s.chips > 0) else { continue };
+                for i in 0..3 {
+                    let Some(side) = chair.sides.iter().find(|s| s.kind.slot() == i && s.chips > 0) else { continue };
                     let (at, width) = Show::side_spot(&chosen, i, of);
-                    if side.pays == 0 {
+                    if lost(side, false) {
                         self.scene.flights.fly(Flight::new(side.chips.into(), at, Spot::Walrus, now + 0.07 * i as f64).widths(width, width.times(0.6)).ms(520.0));
                     } else {
-                        let kept: [u32; 3] = std::array::from_fn(|j| if chair.sides.iter().any(|s| s.kind == SideKind::ALL[j] && s.pays == 0) { 0 } else { chosen[j] });
+                        let kept: [u32; 3] = std::array::from_fn(|j| if chair.sides.iter().any(|s| s.kind.slot() == j && lost(s, false)) { 0 } else { chosen[j] });
                         let (at, width) = Show::side_spot(&kept, i, of);
                         self.scene.flights.knock(Pile::Side(Ring::Middle, i as u8), at, width, RINGS[0], now);
                     }
@@ -278,9 +283,9 @@ impl Show {
         }
 
         // Those that lost leave their places to the rest.
-        let alive: [u32; 3] = std::array::from_fn(|i| if settled && chair.sides.iter().any(|s| s.kind == SideKind::ALL[i] && s.pays == 0) { 0 } else { chosen[i] });
+        let alive: [u32; 3] = std::array::from_fn(|i| if settled && chair.sides.iter().any(|s| s.kind.slot() == i && lost(s, ended)) { 0 } else { chosen[i] });
         let back: Vec<u32> = chair.hands.iter().map(|h| words::comes_back(bet, h)).collect();
-        let wins: [u32; 3] = SideKind::ALL.map(|k| chair.sides.iter().find(|s| s.kind == k).map_or(0, |s| s.chips * words::pays_said(s, ended)));
+        let wins: [u32; 3] = std::array::from_fn(|i| chair.sides.iter().find(|s| s.kind.slot() == i).map_or(0, |s| s.chips * words::pays_said(s, ended)));
         if ended && self.end.is_none_or(|e| e.round != answer.round) {
             let won = back.iter().zip(&full).any(|(b, f)| b > f) || wins.iter().any(|w| *w > 0);
             let end = End { round: answer.round, at: now, won };
@@ -293,6 +298,11 @@ impl Show {
                 self.scene.blow(PAY + 0.62, Blow::BigWin);
             }
             let count = back.len();
+            // A lost Bust bet has lain there until now.
+            for side in chair.sides.iter().filter(|s| s.kind == SideKind::Bust && s.pays == 0) {
+                let (at, width) = Show::side_spot(&chosen, side.kind.slot(), count);
+                self.scene.flights.fly(Flight::new(side.chips.into(), at, Spot::Walrus, now + PAY).widths(width, width.times(0.6)).ms(520.0));
+            }
             for (h, (&b, &f)) in back.iter().zip(&full).enumerate() {
                 let spot = Spot::Hand { hand: h as u8, of: count as u8 };
                 let width = Width::hand(count);

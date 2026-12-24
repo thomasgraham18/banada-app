@@ -61,18 +61,19 @@ pub(super) fn result_lines(round: &Round, chips: &dyn Fn(u32) -> String) -> Vec<
     out
 }
 
-/// The side bets of a round as they were put down.
+/// The side bets of a round as they were put down, by spot.
 pub(super) fn side_chips(sides: &[Side]) -> [u32; 3] {
-    SideKind::ALL.map(|kind| sides.iter().find(|s| s.kind == kind).map_or(0, |s| s.chips))
+    std::array::from_fn(|i| sides.iter().find(|s| s.kind.slot() == i).map_or(0, |s| s.chips))
 }
 
 /// What a side bet pays as it may be said: before the round is over, nothing
 /// that would tell the Walrus's hidden card.
 pub(super) fn pays_said(side: &Side, over: bool) -> u32 {
-    if !over && side.kind == SideKind::Bounty {
-        side.pays.min(rules::STAR_KINGS)
-    } else {
-        side.pays
+    match side.kind {
+        SideKind::Bounty if !over => side.pays.min(rules::STAR_KINGS),
+        // His hand isn't all there to be seen.
+        SideKind::Bust if !over => 0,
+        _ => side.pays,
     }
 }
 
@@ -84,6 +85,7 @@ pub(super) fn side_head(sides: &[Side], over: bool, chips: &dyn Fn(u32) -> Strin
         SideKind::Pairs => "Pairs".to_owned(),
         SideKind::Poker => best.kind.called(pays).to_owned(),
         SideKind::Bounty => "A 20".to_owned(),
+        SideKind::Bust | SideKind::Lucky | SideKind::Match | SideKind::Suited => best.kind.called(pays).to_owned(),
     };
     (pays > 0).then(|| (format!("{} wins", best.kind.name()), format!("{what}, {pays} to 1: +{}", chips(best.chips * pays))))
 }

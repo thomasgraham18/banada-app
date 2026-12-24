@@ -234,7 +234,7 @@ fn counting(hands: usize, top: u32) -> f64 {
             let places = if good >= 1.0 { vec![(top, [0; 3]); hands] } else { vec![(MIN_BET, [0; 3])] };
             let spots: Vec<u8> = (0..places.len() as u8).collect();
             let mut fresh = false;
-            let dealt = rules::deal_at_home_places(&mut save, &places, &spots, || {
+            let dealt = rules::deal_at_home_places(&mut save, &places, &spots, rules::SideKind::Bounty, || {
                 fresh = true;
                 rng.next()
             });
@@ -303,7 +303,7 @@ fn purse_holds() -> Result<(i64, i64), String> {
             let places: Vec<_> = (0..1 + rng.below(3)).map(|_| ([MIN_BET, 100, MAX_BET, MAX_BET][rng.below(4) as usize], [any(rng), any(rng), any(rng)])).collect();
             let spots: Vec<u8> = (0..places.len() as u8).collect();
             let wants: u32 = places.iter().map(|p| p.0 + p.1.iter().sum::<u32>()).sum();
-            let dealt = rules::deal_at_home_places(&mut save, &places, &spots, || rng.next()).is_ok();
+            let dealt = rules::deal_at_home_places(&mut save, &places, &spots, rules::SideKind::Bounty, || rng.next()).is_ok();
             if dealt != (had >= wants) {
                 return Err(format!("{places:?} from {had}: dealt is {dealt}"));
             }

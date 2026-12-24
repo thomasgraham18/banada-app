@@ -157,7 +157,12 @@ pub(in crate::shell::games) fn round_at(table: &Table, spot: usize) -> Option<&R
 /// `over`: the hidden card may show in it.
 pub(in crate::shell::games) fn side_pays(table: &Table, spot: usize, kind: SideKind, over: bool) -> u32 {
     let pays = round_at(table, spot).and_then(|r| r.sides.iter().find(|s| s.kind == kind)).map_or(0, |s| s.pays);
-    if !over && kind == SideKind::Bounty { pays.min(rules::STAR_KINGS) } else { pays }
+    match kind {
+        SideKind::Bounty if !over => pays.min(rules::STAR_KINGS),
+        // His hand isn't all there to be seen.
+        SideKind::Bust if !over => 0,
+        _ => pays,
+    }
 }
 
 impl Show {
@@ -291,9 +296,10 @@ impl Show {
             Step::Dealer => self.dealer += 1,
             Step::Sides => {
                 // What lost goes to him.
-                self.sides.retain(|s| side_pays(table, s.spot, s.kind, false) > 0);
+                // A Bust bet stays: he hasn't drawn yet.
+                self.sides.retain(|s| s.kind == SideKind::Bust || side_pays(table, s.spot, s.kind, false) > 0);
                 self.sides.iter_mut().for_each(|s| s.settled = true);
-                self.side_head = !self.sides.is_empty();
+                self.side_head = self.sides.iter().any(|s| s.kind != SideKind::Bust);
             }
             Step::SidesSaid => self.side_head = false,
             Step::Split(h) => {
@@ -327,7 +333,9 @@ impl Show {
                     }
                 }
                 for side in &mut self.sides {
-                    side.pile = side.bet * (side_pays(table, side.spot, side.kind, true) + 1);
+                    // Only a lost Bust bet still lies here with nothing won.
+                    let pays = side_pays(table, side.spot, side.kind, true);
+                    side.pile = if pays > 0 { side.bet * (pays + 1) } else { 0 };
                 }
                 self.stage = Stage::Paid;
             }

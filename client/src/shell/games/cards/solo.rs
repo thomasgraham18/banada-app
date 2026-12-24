@@ -41,6 +41,9 @@ const MINT: Color32 = Color32::from_rgb(0x5e, 0xf2, 0xc2);
 /// found again from the save.
 pub(super) struct Solo {
     pub bets: Bets,
+    /// The third side bet the bet screen last showed: what is dealt, even if
+    /// Monday has come since.
+    third: SideKind,
     /// A bet was dealt and not yet put back for the next hand.
     owes: bool,
     scene: ft::Scene,
@@ -73,6 +76,7 @@ impl Default for Solo {
     fn default() -> Self {
         Solo {
             bets: Bets::default(),
+            third: super::third_now(),
             owes: false,
             scene: Default::default(),
             show: None,
@@ -105,7 +109,14 @@ fn place_at(spot: usize) -> Place {
 }
 
 fn kind_at(kind: SideKind) -> u8 {
-    SideKind::ALL.iter().position(|k| *k == kind).unwrap_or(0) as u8
+    kind.slot() as u8
+}
+
+/// The third side bet the table shows: the one on the cards while a hand is
+/// on, else the week's.
+fn third_of(table: &Table) -> SideKind {
+    let on = table.playing().then(|| table.rounds().flat_map(|r| &r.sides).find(|s| s.kind.slot() == 2)).flatten();
+    on.map_or_else(super::third_now, |s| s.kind)
 }
 
 fn hand_spot(hand: usize, of: usize) -> Spot {
@@ -596,7 +607,7 @@ impl Cards {
         let mut problem = None;
         if let Some(treat) = self.solo.bets.treat {
             let stake = if treat == Treat::Salmon { Stake::Salmon } else { Stake::Sardine };
-            self.act(desk, |s| problem = rules::deal_at_home(s, stake, [0; 3], seed).err());
+            self.act(desk, |s| problem = rules::deal_at_home(s, stake, [0; 3], super::third_now(), seed).err());
         } else {
             let Ok(places) = self.solo.bets.places() else { return };
             let spots: Vec<u8> = places.iter().map(|p| p.0 as u8).collect();
@@ -604,7 +615,8 @@ impl Cards {
             if bets.is_empty() {
                 return;
             }
-            self.act(desk, |s| problem = rules::deal_at_home_places(s, &bets, &spots, seed).err());
+            let third = self.solo.third;
+            self.act(desk, |s| problem = rules::deal_at_home_places(s, &bets, &spots, third, seed).err());
         }
         self.solo.problem = problem;
     }
