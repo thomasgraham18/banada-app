@@ -8,7 +8,7 @@ use super::{
     report::{Section, Series, Shape, Weight},
     Rng,
 };
-use crate::games::{blackjack::{MAX_BET, MIN_BET}, bricks, economy, save::IglooSave};
+use crate::games::{blackjack::{deal_at_home, decline, stand, SideKind, Stake, MAX_BET, MIN_BET}, bricks, economy, save::IglooSave};
 
 /// Hands an hour, for someone who only plays cards.
 const HANDS_AN_HOUR: u32 = 150;
@@ -52,6 +52,31 @@ fn average(bet: u32) -> f64 {
         (0..chunk).filter_map(|_| hand(&mut save, bet, rng)).sum::<i64>()
     });
     sums.iter().sum::<i64>() as f64 / f64::from(HANDS)
+}
+
+/// What each side bet brings back on average, in chips for every chip put on
+/// it, over `HANDS` deals of the real table.
+fn side_returns() -> [f64; 3] {
+    let chunk = 10_000;
+    let sums = shared(HANDS / chunk, 34, |rng| {
+        let mut save = purse(100_000_000);
+        let mut sum = [0i64; 3];
+        for _ in 0..chunk {
+            if deal_at_home(&mut save, Stake::Shells(MIN_BET), [MIN_BET; 3], || rng.next()).is_err() {
+                break;
+            }
+            // Settled by the deal, so the hand itself is left at once.
+            decline(&mut save);
+            while save.table.playing() {
+                stand(&mut save);
+            }
+            for (sum, side) in sum.iter_mut().zip(save.table.round.iter().flat_map(|r| &r.sides)) {
+                *sum += side.gain();
+            }
+        }
+        sum
+    });
+    std::array::from_fn(|i| sums.iter().map(|s| s[i]).sum::<i64>() as f64 / f64::from(HANDS) / f64::from(MIN_BET))
 }
 
 /// `TRY_HANDS` at the top bet from `PURSE`: what is left, and did it run out.
@@ -110,6 +135,11 @@ pub(super) fn section(year: &Year) -> Section {
     let mut findings = Vec::new();
     let words = format!("Playing by the book, a hand of Igloo 21 brings {edge:+.2}% of the bet on average. At {HANDS_AN_HOUR} hands an hour with the top bet that is {an_hour:+.0} shells an hour.");
     findings.push(finding(if edge > 0.0 { Weight::Look } else { Weight::Fine }, words));
+
+    for (kind, back) in SideKind::ALL.into_iter().zip(side_returns()) {
+        let words = format!("The {} side bet brings {:+.2}% of what is put on it on average.", kind.name(), back * 100.0);
+        findings.push(finding(if back > 0.0 { Weight::Broken } else { Weight::Fine }, words));
+    }
 
     let mut tries = shared(TRIES, 5, big_bets);
     let ruined = tries.iter().filter(|t| t.1).count() as f64 * 100.0 / f64::from(TRIES);

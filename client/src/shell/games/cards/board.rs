@@ -370,11 +370,13 @@ fn pill(ui: &mut egui::Ui, stage: &Stage, rect: Rect, side: &Pill) -> bool {
 /// A side bet that came in, under your total.
 pub(in crate::shell::games) fn side_badge(ui: &egui::Ui, stage: &Stage, words: &str) {
     let painter = ui.painter();
-    let (right, y) = stage.pick((-146.0, 608.0), (-98.0, 404.0));
-    let room = stage.len(stage.pick(210.0, 150.0));
-    let r = top::words(painter, stage.mid(right - 8.0, y), Align2::RIGHT_TOP, room, words, &Type::label(stage, stage.pick(14.0, 10.0)), kit::pal::mint());
-    painter.rect_stroke(r.expand2(vec2(stage.len(8.0), stage.len(4.0))), 40.0, Stroke::new(1.2, kit::pal::mint().gamma_multiply(0.8)), egui::StrokeKind::Outside);
-    top::named(ui, r, words);
+    // Two short lines, clear of your buddy.
+    let words = words.replace(" · ", "\n").to_uppercase();
+    let (right, y) = stage.pick((-154.0, 604.0), (-106.0, 402.0));
+    let room = stage.len(stage.pick(170.0, 112.0));
+    let r = top::paragraph(painter, stage.mid(right, y), Align2::RIGHT_TOP, room, 2, &words, &Type::strong(stage, stage.pick(14.0, 10.0)), kit::pal::mint());
+    painter.rect_stroke(r.expand2(vec2(stage.len(8.0), stage.len(3.0))), stage.len(10.0), Stroke::new(1.2, kit::pal::mint().gamma_multiply(0.8)), egui::StrokeKind::Outside);
+    top::named(ui, r, &words.replace('\n', " · "));
 }
 
 /// The treats that can be bet instead, small, at the right. Returns the one
@@ -384,10 +386,10 @@ pub(in crate::shell::games) fn treats(ui: &mut egui::Ui, stage: &Stage, chosen: 
     let top_y = rows(stage, false).amount + stage.pick(18.0, 6.0);
     let painter = ui.painter().clone();
     let label = Type::label(stage, stage.pick(13.0, 10.0));
-    top::words(&painter, stage.mid(x, top_y), Align2::CENTER_TOP, stage.len(stage.pick(190.0, 128.0)), "Or bet a treat", &label, kit::pal::muted());
+    top::words(&painter, stage.mid(x, top_y), Align2::CENTER_TOP, stage.len(stage.pick(190.0, 150.0)), "Or bet a treat", &label, kit::pal::muted());
     let mut pressed = None;
     for (i, treat) in [Treat::Sardine, Treat::Salmon].into_iter().enumerate() {
-        let (apart, w, down, h, picture) = stage.pick((88.0, 80.0, 26.0, 72.0, 44.0), (62.0, 58.0, 20.0, 52.0, 30.0));
+        let (apart, w, down, h, picture) = stage.pick((88.0, 80.0, 26.0, 72.0, 44.0), (70.0, 66.0, 20.0, 52.0, 30.0));
         let y = top_y + down;
         let rect = stage.centred(x + apart * (i as f32 - 0.5), y, w, h);
         let name = treat.label();

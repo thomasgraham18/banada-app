@@ -362,6 +362,32 @@ fn stale_and_repeated_bets_and_picks_change_nothing() {
 }
 
 #[test]
+fn side_bets_are_taken_with_the_bet_settled_once_and_only_their_own_to_see() {
+    rig(&[10, 7]);
+    let mut night = Night::seated(&["a", "b"]);
+    let round = night.look("a").round;
+    let ask = |sides, fun| Ask::Bet { round, amount: 10, fun, salt: 0, unit: Default::default(), sides };
+    // Outside 5 to 25 chips nothing is put down at all.
+    assert_eq!(mine(&night.ask("a", ask([4, 0, 0], false))).bet, 0);
+    assert_eq!(mine(&night.ask("a", ask([0, 26, 0], false))).bet, 0);
+    let down = night.ask("a", ask([5, 0, 25], false));
+    assert!(down.side_bets);
+    assert_eq!(mine(&down).sides.iter().map(|s| (s.chips, s.pays)).collect::<Vec<_>>(), vec![(5, 0), (25, 0)]);
+    // Nobody else hears of them, and a bet for fun has none.
+    let other = night.ask("b", ask([5, 5, 5], true));
+    assert!(mine(&other).sides.is_empty());
+    assert!(other.seats.iter().filter(|c| !c.you).all(|c| c.sides.is_empty()));
+    let over = night.finish(&["a", "b"]);
+    let a = night.look("a");
+    let settled = a.owed.iter().find(|s| s.round == round).unwrap();
+    let sides = &mine(&a).sides;
+    assert_eq!(settled.staked, 10 + 30, "{over:?}");
+    let beside: u32 = sides.iter().filter(|s| s.pays > 0).map(|s| s.chips * (s.pays + 1)).sum();
+    assert!(settled.back >= beside);
+    assert_eq!(mine(&a).gain, Some(i64::from(settled.back) - i64::from(settled.staked)));
+}
+
+#[test]
 fn insurance_and_even_money_are_answered_before_anything_shows() {
     let mut night = Night::seated(&["a", "b"]);
     night.bet("a", 20);

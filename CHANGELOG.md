@@ -10,11 +10,15 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- **Side bets at Igloo 21:** Perfect pairs, 21+3 and King's Bounty, beside your bet, solo and at the
+  friends' table. Press one to raise it, again to take it off; hover for what it pays.
 - Banada Admin has a Testing page: run the code tests, the economy year, the release script check and the screen pictures yourself, and open a pretend friend.
 - **Arrange your place:** press Arrange on Home and drag your things to any free spot that is big enough,
   or click a thing and then a place. Drop one on another to swap them. "Your things" puts them out and away.
 
 ### Changed
+- The betting screen at Igloo 21 has room to breathe: your bet at the top, the chips in the middle
+  and Deal at the bottom.
 - The first time the lights come on for a new buddy, it is Home's own village that lights up, and Come in walks you into it.
 - **Home is now one village.** With a buddy, your bear igloo, your friends' little igloos, the
   village's buildings and everything you have set out share one place that fills the page. Click a

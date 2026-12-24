@@ -87,7 +87,7 @@ pub mod fake {
     use std::sync::Mutex;
 
     use banada_core::{
-        blackjack::{Card, Hand, Outcome},
+        blackjack::{Card, Hand, Outcome, Side, SideKind},
         fair::Secret,
         table::{Chair, Emote, Phase, Reaction, Settled, ASK_SECS, BET_SECS, PICK_SECS, SEATS},
     };
@@ -122,7 +122,7 @@ pub mod fake {
         me.key = "me".into();
         // Seat 0 on the left, as the player sees it.
         let mut seats = vec![show(3), friend(0), me, friend(1), show(2)];
-        let mut answer = Answer { word: Word::Ok, rev: 1, round: ROUND, me: Some(2), ..Answer::default() };
+        let mut answer = Answer { word: Word::Ok, rev: 1, round: ROUND, me: Some(2), side_bets: true, ..Answer::default() };
         answer.seal = Some(Secret::new([42; 32]).seal(ROUND));
         let cards = |seats: &mut Vec<Chair>, all: [&[u8]; 5]| {
             for (chair, cards) in seats.iter_mut().zip(all) {
@@ -216,6 +216,17 @@ pub mod fake {
             _ => {}
         }
         answer.seats = seats;
+        // My side bets on the cards that lie there: 21+3 came in.
+        if answer.phase == Phase::Picking || answer.over {
+            if let Some(mine) = answer.seats.get_mut(2).filter(|c| !c.hands.is_empty()) {
+                let cards = [mine.hands[0].cards[0], mine.hands[0].cards[1]];
+                let dealer = [answer.walrus[0], answer.walrus.get(1).copied().unwrap_or(Card(9))];
+                mine.sides = SideKind::ALL.into_iter().zip([5, 10, 5]).map(|(kind, chips)| Side { kind, chips, pays: kind.pays(cards, dealer) }).collect();
+                // As the site counts it: the side bets are in what it says.
+                let beside: i64 = mine.sides.iter().map(|s| s.gain()).sum();
+                mine.gain = mine.gain.map(|gain| gain + beside);
+            }
+        }
         answer
     }
 

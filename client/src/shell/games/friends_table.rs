@@ -1138,6 +1138,10 @@ impl FriendsTable {
             _ => (25, 1),
         };
         self.bet.remember(bet, unit.into());
+        if state.ends_with("betting") {
+            self.sides.press(0, 50);
+            self.sides.press(1, 50);
+        }
         // A finished round is laid out, as if the page had watched it.
         self.cloth.looked = matches!(state, "over" | "bonus");
     }
