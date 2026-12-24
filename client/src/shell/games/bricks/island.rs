@@ -44,6 +44,8 @@ const ROOMY: f32 = 480.0;
 /// Where the plates that aren't under a picture go.
 const LANTERNS_NAMED: (f32, f32) = (0.27, 0.68);
 const GUESTS_NAMED: (f32, f32) = (0.52, 0.87);
+/// The igloo that name stands over, by its place in `GUESTS`.
+const GUESTS_NAMED_OVER: usize = 7;
 const TREES: [(f32, f32, f32); 5] = [(0.045, 0.25, 70.0), (0.085, 0.21, 50.0), (0.51, 0.18, 55.0), (0.945, 0.29, 75.0), (0.905, 0.24, 52.0)];
 
 /// Where a landmark stands (shares of the island) and how wide it is.
@@ -354,7 +356,8 @@ fn guests(
         names.tags.push(Tag { rank: 0, under: under(u, v), over: Some(pos2(rect.center().x, rect.top())), plate });
         spots.push((rect, Spot::Next(l, price)));
     }
-    if roomy && count > 0 {
+    // Only where an igloo stands under it: it floats over bare snow before.
+    if roomy && count > GUESTS_NAMED_OVER {
         let mut plate = Plate::new("Guest igloos", format!("+{}%", rules::STAR_PERCENT), look.mint);
         (plate.beside, plate.above) = (true, false);
         names.tags.push(Tag { rank: 4, under: under(GUESTS_NAMED.0, GUESTS_NAMED.1), over: None, plate });

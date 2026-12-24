@@ -374,7 +374,8 @@ impl Bricks {
         let (w, h) = (inner.width(), inner.height());
         let face = Rect::from_min_size(inner.min, Vec2::splat((h * 0.3).min(w * 0.18)));
         igloo_art::paint_walrus(ui.painter(), face.center_bottom(), face.height(), igloo_art::Walrus::Calm, Pose::default());
-        let x = face.width() + s.len(18.0);
+        // The picture is a little wider than its box.
+        let x = face.width() + s.len(40.0);
         left(ui, inner, x, h * 0.04, w - x, &format!("Mr. Walrus's upgrade \u{b7} {bought} bought"), &Type::label(s, 17.0), kit::pal::amber());
         paragraph(ui.painter(), pos2(inner.left() + x, inner.top() + h * 0.09), Align2::LEFT_TOP, w - x, 2, "Double everything you earn, forever", &Type::strong(s, 34.0), kit::pal::warm_white());
         if ready == rules::Ready::Full {
