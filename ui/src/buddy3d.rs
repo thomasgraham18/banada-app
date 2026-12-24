@@ -19,6 +19,7 @@ use eframe::egui::{mutex::Mutex, pos2, vec2, Color32, Context, Id, Painter, Pos2
 use crate::{
     aura::{self, Edge, Stand},
     dance,
+    emote::Emote,
     buddy::{Dressed, Hat},
     gpu::{self, Shot},
     lit, living,
@@ -174,6 +175,35 @@ pub fn length(d: &Dressed, play: Play) -> f64 {
     figure(d).and_then(|f| f.moves.length(play.clip())).map_or(1.0, f64::from)
 }
 
+/// This buddy's emote in what it wears, once it is worked out.
+fn emote_routine(d: &Dressed, f: &Arc<Figure>, emote: Emote) -> Option<Arc<crate::emote::Routine>> {
+    let who = format!("{}/{}/{:?}/{:?}/{}{}", model_files::name(d.buddy.species, d.alien), stage(d) as u8, d.hat, d.wear, d.crown, d.star);
+    crate::emote::routine(&who, f, || things(&worn(d, f)), emote)
+}
+
+/// This buddy's emote in what it wears, worked out here and now (a second or
+/// two): for films and checks.
+pub fn emote_make(d: &Dressed, emote: Emote) -> Option<crate::emote::Routine> {
+    let f = figure(d)?;
+    Some(crate::emote::Routine::make(&f, &things(&worn(d, &f)), emote))
+}
+
+/// Can this buddy do this emote right now? The first time it is asked, the
+/// emote starts being worked out for it (a second or two): ask again.
+pub fn emote_ready(d: &Dressed, emote: Emote) -> bool {
+    figure(d).is_some_and(|f| emote_routine(d, &f, emote).is_some())
+}
+
+/// Start working out everything on the wheel for this buddy, so a pick plays at once.
+pub fn emote_warm(d: &Dressed) {
+    if let Some(f) = figure(d) {
+        // The last asked for is made first.
+        for emote in Emote::WHEEL.into_iter().rev() {
+            emote_routine(d, &f, emote);
+        }
+    }
+}
+
 /// How much room around its square a dancing one takes, in the square's widths.
 const DANCE_ROOM: f32 = 0.5;
 
@@ -312,7 +342,7 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
     let aura = aura.zip(d.buddy.aura.as_ref());
     let pad = rect.width() * if aura.is_some() { room(d).max(AURA_ROOM) } else { room(d) };
     // It gets up on its hind legs and jumps.
-    let pad = if pose.dance.is_some() { pad.max(rect.width() * DANCE_ROOM) } else { pad };
+    let pad = if pose.dance.is_some() || pose.emote.is_some() { pad.max(rect.width() * DANCE_ROOM) } else { pad };
     // Unless it's mirrored it looks to the right.
     let play = pose.play;
     let pose = Pose { flip: !pose.flip, ..pose };
@@ -343,7 +373,12 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
             let point = px[1] as f32 / (rect.height() + 2.0 * pad);
             let foot = [px[0] as f32 / 2.0 + off[0], (pad + rect.height() * FEET) * point + off[1]];
             let scale = rect.height() * point / SQUARE / f.model.size;
-            let step = pose.dance.map(|beats| dance::of(&f, beats));
+            // An emote that isn't worked out yet: it stands until it is.
+            let emote = pose.emote.and_then(|(emote, t)| Some(emote_routine(d, &f, emote)?.at(t)));
+            let emoting = emote.is_some();
+            let step = emote.or_else(|| pose.dance.map(|beats| dance::of(&f, beats)));
+            // Under an emote it holds still: a paw at its chin stays at its chin.
+            let play = if emoting { Some((Play::Idle, 0.0)) } else { play };
             let yaw = f.model.turn + step.as_ref().map_or(0.0, |s| s.turn);
             let held = living::hold(painter.ctx(), &who, px, &f, play.map(|(play, t)| (play.clip(), t)), (Play::Idle.clip(), 0.0), Some(living::Spot { foot: rect.min + vec2(rect.width() / 2.0, rect.height() * FEET), scale: rect.height() / SQUARE / f.model.size * if pose.flip { -1.0 } else { 1.0 }, yaw, layer: painter.layer_id(), lifted: pose.lifted }), step.as_ref());
             let w = worn(d, &f);

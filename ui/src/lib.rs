@@ -17,6 +17,7 @@ pub mod chip_sets;
 pub mod crate_art;
 pub mod dance;
 pub mod decks;
+pub mod emote;
 mod drawn;
 pub mod feel;
 pub mod felt;

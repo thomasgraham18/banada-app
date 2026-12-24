@@ -6,7 +6,9 @@
 //! are balls along theirs. `settle` then turns the arms and legs, as little as it takes, until no
 //! ball is inside an egg, and smooths that over time so nothing twitches.
 
-use super::{at, mul, Mat, Model, Move, Moves, Stance, V3};
+use std::sync::Arc;
+
+use super::{at, mul, Mat, Model, Move, Moves, Put, Stance, V3};
 
 /// An egg round one part, in its joint's own directions.
 struct Egg {
@@ -140,14 +142,59 @@ impl Solids {
             }
         }
         let mut out = Solids { eggs, balls };
+        out.stand(model);
+        out
+    }
+
+    /// How deep each ball is in each egg when the buddy just stands.
+    fn stand(&mut self, model: &Model) {
         let places = model.placed(&model.hold(&Stance::default()));
-        let built: Vec<Vec<Vec<f32>>> = out.balls.iter().map(|side| side.iter().map(|ball| out.eggs.iter().map(|egg| out.deep(ball, egg, &places, 0.0)).collect()).collect()).collect();
-        for (side, depths) in out.balls.iter_mut().zip(built) {
+        let built: Vec<Vec<Vec<f32>>> = self.balls.iter().map(|side| side.iter().map(|ball| self.eggs.iter().map(|egg| self.deep(ball, egg, &places, 0.0)).collect()).collect()).collect();
+        for (side, depths) in self.balls.iter_mut().zip(built) {
             for (ball, depths) in side.iter_mut().zip(depths) {
                 ball.built = depths;
             }
         }
-        out
+    }
+
+    /// The same buddy in what it wears: an egg round each hat, pair of glasses
+    /// or scarf, where it sits, going along with the place it is worn at.
+    pub fn wearing(mut self, model: &Model, worn: &[(Arc<Model>, Put)]) -> Solids {
+        let places = model.placed(&model.hold(&Stance::default()));
+        let tall = (model.bounds[3] - model.bounds[1]).max(1.0);
+        for (thing, put) in worn {
+            let (Some(joint), Some(sits)) = (model.nodes.iter().position(|n| n.name == put.place), model.wearing(&places, *put)) else { continue };
+            // From the thing's own directions into those of the place it is worn at.
+            let way = mul(&back(&places[joint]), &sits);
+            let own = thing.places(&Stance::default());
+            let mut points: Vec<V3> = Vec::new();
+            for (i, node) in thing.nodes.iter().enumerate() {
+                for mesh in &node.meshes {
+                    for (n, p) in mesh.points.iter().enumerate() {
+                        let there = match mesh.pulls.get(n) {
+                            None => at(&own[i], *p),
+                            Some((joints, weights)) => {
+                                let most = (0..4).max_by(|a, b| weights[*a].total_cmp(&weights[*b])).unwrap_or(0);
+                                let (joint, skin) = node.skin[usize::from(joints[most])];
+                                at(&own[joint], at(&skin, *p))
+                            }
+                        };
+                        points.push(at(&way, there));
+                    }
+                }
+            }
+            if points.len() < 12 {
+                continue;
+            }
+            let count = points.len() as f32;
+            let middle: V3 = std::array::from_fn(|k| points.iter().map(|p| p[k]).sum::<f32>() / count);
+            let radii: V3 = std::array::from_fn(|k| (3.0 * points.iter().map(|p| (p[k] - middle[k]).powi(2)).sum::<f32>() / count).sqrt());
+            // What a paw holds is that arm's own.
+            let limb = LIMBS.iter().position(|l| put.place == format!("at_hand{}", &l[0][3..]));
+            self.eggs.push(Egg { joint, limb, middle, radii: radii.map(|r| (r * INSIDE).max(0.01 * tall)) });
+        }
+        self.stand(model);
+        self
     }
 
     /// How far inside an egg a ball is, in the model's units; 0 outside.
