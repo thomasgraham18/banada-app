@@ -7,6 +7,37 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- **Banada Admin is redrawn, every page, to look like Banada itself.** Eight pages instead of ten, with
+  what gets used most first: Today, Release, Friends, Buddies, Server, Packs, Bot and Setup. It fits any
+  window, from small to ultrawide.
+- In Banada Admin, Today is the village: the lighthouse is the site, the snow fort the Minecraft server, and
+  friends stand where they are. Under it is what needs doing, with a button for each.
+- Banada Admin's "Who gets in" is one place: open for only me, friends or anyone, who is asking, own PCs,
+  codes and who is blocked.
+- Restarting the Minecraft server from Banada Admin asks first, and can warn players and back up.
+
+### Added
+- Banada Admin's "Tell everyone" can also reach Discord and players in Minecraft.
+- On Banada Admin's Server page: heal a player, see their health, level and deaths, start again with more
+  memory after a crash that ran out of it, see what changed around each backup, and hear when the mods are
+  ready for a new Minecraft.
+- Banada Admin says the likely reason for a friend's report when the facts show one.
+
+### Fixed
+- In Banada Admin, an error now stays on screen until you press OK or something newer is said.
+- Banada Admin finds everyone who is waiting to come in, including a member who hasn't signed in, and the
+  counts agree on every page. Blocking someone names who else would be shut out, and says if it didn't work.
+- Banada Admin offers "Pick a buddy" and "Leave them out" for everyone again, and asks before signing
+  someone out of several PCs.
+- On Banada Admin's Server page you can type a number past the end of a slider, kick a player straight
+  from the list, and see why Start is greyed. Today shows a planned restart too, with a button to cancel it.
+- The backup made by a restart no longer pushes out Banada Admin's older scheduled backups.
+- Small fixes in Banada Admin: pop-up buttons stay in view in a small window, checking the bot's link saves
+  it first, and you can copy finished inbox items and a whole log.
+
+## [0.100.0] - 2026-12-24
+
 <!-- release: big -->
 <!-- release: 0.100.0 -->
 
@@ -81,17 +112,7 @@ Semantic Versioning.
 - Spotify Jam invites, and "Play in voice" on the music player. In Discord, Banada Bot's /play does the same.
 
 ### Fixed
-- In Banada Admin, an error now stays on screen until you press OK or something newer is said.
-- Banada Admin finds everyone who is waiting to come in, including a member who hasn't signed in, and the
-  counts agree on every page. Blocking someone names who else would be shut out, and says if it didn't work.
-- Banada Admin offers "Pick a buddy" and "Leave them out" for everyone again, and asks before signing
-  someone out of several PCs.
-- On Banada Admin's Server page you can type a number past the end of a slider, kick a player straight
-  from the list, and see why Start is greyed. Today shows a planned restart too, with a button to cancel it.
-- The backup made by a restart no longer pushes out Banada Admin's older scheduled backups.
-- Small fixes in Banada Admin: pop-up buttons stay in view in a small window, checking the bot's link saves
-  it first, and you can copy finished inbox items and a whole log.
-- A round at the friends' Igloo 21 table that finished while the server couldn't be reached is settled when it answers again, whichever way it went.
+- A round at the friends' Igloo 21 table that finished while the server couldn't be reached is settled when it answers again, whichever way it went. It is paid once, and you are told what was paid or taken.
 - The button that buys as many levels as you can now shows its price in a small window too, and it's gone when it would only buy one.
 - The card for your first million says you made it, not that you still have it.
 - Your Collection counts the achievements you've won, instead of saying "nearest first" above them.
