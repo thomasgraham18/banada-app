@@ -1,7 +1,7 @@
 //! The buddy's own page. A slim bar of places with the purse, and four tabs:
 //! Today (`today`: its card between the ages behind it and the walk ahead),
-//! Story (`story_tab`), Collection (`collection`) and About (`about`). Today and
-//! Collection are laid out in the drawings' units (`kit::fit`).
+//! Story (`story_tab`), Collection (`collection`) and About (`about`), all laid
+//! out in the drawings' units (`kit::fit`).
 
 mod about;
 mod card;
@@ -9,6 +9,7 @@ mod collection;
 mod doors;
 mod nearly;
 mod shelves;
+mod story_art;
 mod story_tab;
 mod tiles;
 mod today;
@@ -24,6 +25,9 @@ use banada_ui::{
     sprite::Pose,
 };
 use eframe::egui::{self, Align, Color32, Sense};
+
+pub use about::AboutView;
+pub use story_tab::StoryView;
 
 use super::{lineup::You, *};
 use crate::{
@@ -82,7 +86,7 @@ impl BuddyUi {
         self.tab = Tab::Today;
         self.rename = None;
         self.thaw = None;
-        self.rerolling = false;
+        (self.story, self.about) = Default::default();
     }
 
     /// `you`: the player as friends get them (`lineup::you`).
@@ -93,8 +97,6 @@ impl BuddyUi {
             kit::page_scroll(ui, |ui| {
                 let sheet = Fit::page(ui);
                 sheet.walls(ui);
-                // For the tabs that flow (Story and About): as large as the drawn ones.
-                let by = (sheet.fit.k / fit::USUAL).max(0.8);
                 let me = Me { save: settings.get().buddy.clone(), dressed: of(settings.get()), opened: Opened::of(&settings.get().buddy), igloo, friends };
                 let width = sheet.size.x;
                 let who = games::Who::of(settings.get());
@@ -102,41 +104,25 @@ impl BuddyUi {
                 nav = games::top_bar(ui, sheet.fit, width, Page::Buddy, &who, Some(&purse));
                 nav = self.tabs(ui, &sheet).or(nav.take());
                 // How far down the page reaches, in units.
+                let under = tabs_y(&sheet) + TABS_TALL;
                 let tall = match self.tab {
                     Tab::Today => {
                         let (chosen, tall) = today::show(self, ui, &sheet, &me, settings, you.as_ref());
                         nav = chosen.or(nav.take());
-                        Some(tall)
+                        tall
                     }
                     Tab::Collection => {
                         let (chosen, tall) = collection::show(self, ui, &sheet, &me, settings, shelf);
                         nav = chosen.or(nav.take());
-                        Some(tall)
+                        tall
                     }
-                    Tab::Story | Tab::About => None,
+                    Tab::Story => story_tab::show(self, ui, &sheet, &me, under),
+                    Tab::About => about::show(self, ui, &sheet, &me, settings, friends.taken_if_heard(), under),
                 };
-                match tall {
-                    // From the page's top, wherever the parts left the cursor;
-                    // the scroll area adds its own margin under the page.
-                    Some(tall) => {
-                        let reach = vec2(ui.available_width(), (sheet.fit.len(tall) - space::XL).max(0.0));
-                        ui.allocate_rect(Rect::from_min_size(sheet.fit.origin, reach), Sense::hover());
-                    }
-                    // These two flow under the tabs.
-                    None => {
-                        ui.allocate_exact_size(vec2(ui.available_width(), sheet.fit.len(tabs_y(&sheet) + TABS_TALL) + space::L), Sense::hover());
-                        // As wide as the sheet, and where it stands.
-                        let beside = sheet.fit.len(sheet.beside).round();
-                        let column = ui.available_rect_before_wrap().shrink2(vec2(beside, 0.0));
-                        ui.scope_builder(egui::UiBuilder::new().max_rect(column), |ui| {
-                            if self.tab == Tab::Story {
-                                story_tab::show(ui, &me, by);
-                            } else {
-                                about::show(self, ui, &me, settings, friends.taken_if_heard(), by);
-                            }
-                        });
-                    }
-                }
+                // From the page's top, wherever the parts left the cursor; the
+                // scroll area adds its own margin under the page.
+                let reach = vec2(ui.available_width(), (sheet.fit.len(tall) - space::XL).max(0.0));
+                ui.allocate_rect(Rect::from_min_size(sheet.fit.origin, reach), Sense::hover());
             });
         });
         nav
@@ -151,9 +137,15 @@ impl BuddyUi {
             (Arrangement::Full, Tab::Today) => today::left_width(sheet) + 20.0,
             (Arrangement::Full, _) => 580.0,
         };
+        // The story and about pages are centred, and so are their tabs.
+        let (x, wide) = match self.tab {
+            Tab::Story | Tab::About => ((sheet.size.x - 520.0) / 2.0, 520.0),
+            _ => (0.0, wide),
+        };
         let names = Tab::ALL.map(Tab::label);
-        if let Some(i) = fit.segmented(ui, fit.rect(0.0, y, wide, TABS_TALL), &names, self.tab as usize) {
+        if let Some(i) = fit.segmented(ui, fit.rect(x, y, wide, TABS_TALL), &names, self.tab as usize) {
             self.tab = Tab::ALL[i];
+            self.story.play = None;
             ui.ctx().request_repaint();
         }
         None
