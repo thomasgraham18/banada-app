@@ -32,6 +32,7 @@ pub fn hooked(app: &mut App, ui: &mut egui::Ui, k: panes::K) {
             app.bot.pop = Some(Pop::Token);
         }
     });
+    panes::gap(ui, k, 18.0);
     if test {
         app.discord.revert();
         discord_card::test(app);

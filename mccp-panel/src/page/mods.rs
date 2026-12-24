@@ -93,7 +93,6 @@ fn list(ui: &mut egui::Ui, k: K, cx: &mut Cx, mods: &[ModInfo], loader: Loader, 
     if let Some(at) = cx.page.mr.checked.filter(|_| cx.page.mr.report.is_some()) {
         head.push_str(&format!(" \u{b7} checked {}", words::ago(at.elapsed())));
     }
-    panes::note(ui, k, &head);
     let updates: Vec<String> = cx.page.mr.report.as_ref().map(|r| r.updates().map(|u| u.file.clone()).collect()).unwrap_or_default();
     let mut filter = std::mem::take(&mut cx.page.filter);
     panes::srch(ui, k, &mut filter, "Find a mod", |ui| {
@@ -123,7 +122,7 @@ fn list(ui: &mut egui::Ui, k: K, cx: &mut Cx, mods: &[ModInfo], loader: Loader, 
     }
     let all = cx.page.page.mods_all || !needle.is_empty();
     let title = if with.is_empty() { "Mods" } else { "The rest" };
-    panes::sec(ui, k, title, "", |ui| {
+    panes::sec(ui, k, title, &head, |ui| {
         let shown = if all { rest.len() } else { rest.len().min(FIRST) };
         for m in &rest[..shown] {
             row(ui, k, cx, m, loader, can_change);
