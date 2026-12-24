@@ -120,6 +120,8 @@ pub(super) struct Scene {
     drag: Option<drag::Drag>,
     /// Your own stack, to play with.
     heap: toys::Heap,
+    /// Your bets in play, tossed.
+    juggles: toys::Juggles,
     /// Blackjacks bursting into chips: where, and since when.
     bursts: Vec<(Spot, f64)>,
     faces: Vec<String>,
@@ -345,6 +347,11 @@ impl Scene {
         };
         let cut = stack.len().saturating_sub(high);
         stack.drain(..cut);
+        // Your bet in play can be tossed and juggled: its chips are then drawn
+        // at the end of the frame.
+        if matches!(pile, Pile::Hand(_)) && lying == total && self.juggles.lies(pile, pos2(slid.x + shake, rest.y), places.width(width), &stack, &words) {
+            return;
+        }
         let shapes = chips::pile(painter, self.look.chips, at, d, places.small, &stack, &words);
         let (w, h, down) = self.flights.squash(pile, self.now);
         let about = at + vec2(0.0, 0.03 * d);
@@ -369,6 +376,7 @@ impl Scene {
     /// frame asked for while anything moves.
     pub fn finish(&mut self, ui: &egui::Ui, places: &Places, say: &dyn Fn(u64) -> String) {
         self.flights.set = self.look.chips;
+        self.juggles.finish(ui, places, self.look.chips, self.now, self.moves);
         self.flights.paint(ui.painter(), places, self.now, say);
         toys::burst(ui.painter(), places, &mut self.bursts, self.now);
         self.jolt(ui);

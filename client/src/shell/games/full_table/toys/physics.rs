@@ -60,7 +60,15 @@ pub(super) struct Frame {
 
 impl Toss {
     pub fn new(chips: usize) -> Toss {
-        Toss { bodies: (0..chips).map(|i| Body { rest: i as f32, ..Body::default() }).collect(), ..Toss::default() }
+        Toss {
+            bodies: (0..chips)
+                .map(|i| Body {
+                    rest: i as f32,
+                    ..Body::default()
+                })
+                .collect(),
+            ..Toss::default()
+        }
     }
 
     pub fn aloft(&self) -> bool {
@@ -85,17 +93,35 @@ impl Toss {
         self.heat = (self.heat + 1.0).min(HEAT_MAX);
         (self.idle, self.pushes) = (0.0, self.pushes + 1);
         for (i, b) in self.bodies.iter_mut().enumerate() {
-            let up = if n > 1 { i as f32 / (n - 1) as f32 } else { 1.0 };
-            let weave = 0.45 + 0.4 * (i % half.max(1)) as f32 / half.max(1) as f32 + if i < half { 0.0 } else { 0.15 };
-            Self::push(b, (1.35 + 0.22 * energy) * weave, CEILING * (0.55 + 0.45 * up));
+            let up = if n > 1 {
+                i as f32 / (n - 1) as f32
+            } else {
+                1.0
+            };
+            let weave = 0.45
+                + 0.4 * (i % half.max(1)) as f32 / half.max(1) as f32
+                + if i < half { 0.0 } else { 0.15 };
+            Self::push(
+                b,
+                (1.35 + 0.22 * energy) * weave,
+                CEILING * (0.55 + 0.45 * up),
+            );
             let side = if i % 2 == 1 { 1.0 } else { -1.0 };
             let mut lean = if i < half { -1.0 } else { 1.0 } * (0.55 + 0.08 * energy);
             if energy >= HEAT_MAX - 1.0 {
                 // Wound right up: a ring.
-                lean = (i as f32 / n as f32 * std::f32::consts::TAU + self.pushes as f32 * 0.9).cos() * 1.3;
+                lean = (i as f32 / n as f32 * std::f32::consts::TAU + self.pushes as f32 * 0.9)
+                    .cos()
+                    * 1.3;
             }
             b.out = lean - tip * 0.6 * (0.3 + 0.7 * up);
-            let turns = if energy >= 5.0 { 2.0 } else if energy >= 2.0 || i + 1 == n { 1.0 } else { 0.0 };
+            let turns = if energy >= 5.0 {
+                2.0
+            } else if energy >= 2.0 || i + 1 == n {
+                1.0
+            } else {
+                0.0
+            };
             if turns > 0.0 {
                 b.turn_to = (((b.turn + 200.0) / 360.0).ceil() + turns - 1.0) * 360.0;
             }
@@ -128,7 +154,13 @@ impl Toss {
             let b = &mut self.bodies[i];
             b.v = (2.0 * gravity * (CEILING * 1.15 - b.h).clamp(0.35, 1.2)).sqrt();
             (b.up, b.float) = (true, Some(slow));
-            let way = if dx.abs() > 0.12 { dx.signum() } else if chance.0 < 0.5 { -1.0 } else { 1.0 };
+            let way = if dx.abs() > 0.12 {
+                dx.signum()
+            } else if chance.0 < 0.5 {
+                -1.0
+            } else {
+                1.0
+            };
             let spread = if j % 2 == 1 { 1.0 } else { -1.0 } * 0.12 * j as f32;
             let mut out = b.x + way * wide * (0.7 + chance.1 * 0.6) + spread;
             if out > wall.1 || out < wall.0 {
@@ -169,7 +201,11 @@ impl Toss {
             // Sideways: a spring out while rising, home while falling; a
             // juggled chip keeps drifting until it lands.
             let slow = b.up && b.float.is_some();
-            let target = if b.up && (b.v > 0.0 || b.float.is_some()) { b.out } else { 0.0 };
+            let target = if b.up && (b.v > 0.0 || b.float.is_some()) {
+                b.out
+            } else {
+                0.0
+            };
             let (stiff, damp) = if slow { (26.0, 8.0) } else { (170.0, 23.0) };
             b.vx += (stiff * (target - b.x) - damp * b.vx) * dt;
             b.x += b.vx * dt;
@@ -254,7 +290,9 @@ mod tests {
     }
 
     fn at_rest(t: &Toss) -> bool {
-        t.bodies.iter().enumerate().all(|(i, b)| b.h == 0.0 && b.x == 0.0 && b.tilt == 0.0 && b.rest == i as f32 && b.turn % 360.0 == 0.0)
+        t.bodies.iter().enumerate().all(|(i, b)| {
+            b.h == 0.0 && b.x == 0.0 && b.tilt == 0.0 && b.rest == i as f32 && b.turn % 360.0 == 0.0
+        })
     }
 
     #[test]
@@ -281,7 +319,10 @@ mod tests {
             }
             t.step(DT);
             for (b, w) in t.bodies.iter().zip(&mut was) {
-                assert!((b.x - w.0).abs() < 0.3 && (b.h - w.1).abs() < 0.3, "frame {frame}: {w:?} -> {b:?}");
+                assert!(
+                    (b.x - w.0).abs() < 0.3 && (b.h - w.1).abs() < 0.3,
+                    "frame {frame}: {w:?} -> {b:?}"
+                );
                 *w = (b.x, b.h);
             }
         }

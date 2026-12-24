@@ -68,6 +68,15 @@ pub(in crate::shell::games) fn clock(ui: &egui::Ui, places: &Places, bar: Rect, 
     top::named(ui, whole, says);
 }
 
+/// The seconds left, beside the clock's bar. They start where the bar ends, so
+/// that a figure more or less moves nothing.
+pub(in crate::shell::games) fn clock_secs(ui: &egui::Ui, places: &Places, bar: Rect, secs: u64) {
+    let whole = places.area(bar);
+    let color = if secs <= 5 { ink::CORAL } else { ink::MINT };
+    let at = pos2(whole.right() + places.len(places.pick(8.0, 6.0)), whole.center().y);
+    ui.painter().text(at, Align2::LEFT_CENTER, secs.to_string(), kit::mono_bold(places.label(places.pick(15.0, 12.0))), color);
+}
+
 /// What the cards come to, as the badge writes it: "8/18" only while the hand
 /// can still act (`live`) and its ace can be 1 or 11.
 pub(in crate::shell::games) fn badge_words(cards: &[Card], live: bool) -> String {

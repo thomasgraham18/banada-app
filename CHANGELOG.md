@@ -9,14 +9,19 @@ Semantic Versioning.
 
 ### Changed
 - **Mr. Walrus talks in his own lettering,** the same as Ask Mr. Walrus, wherever he speaks.
+- **New chips at Igloo 21:** cut ice with a ribbon of northern lights, a sign for each value and a clear ice 1K.
 - **Igloo 21's betting screen has room:** the chips stand clear of the bets and the outer hands spread out.
 - The table starts each round empty, and a big **Repeat** puts back every hand and side bet of the last one.
 - Each of your hands has its own top bet, and a chip that can't go somewhere says why.
 - A click anywhere else puts your chip down, and the Deal button just says Deal and the amount.
 
 ### Added
+- **Your own stack at Igloo 21:** your shells stand on the felt as chips. Pick them up, drag them, stack them, spill them, and Restack when you're done.
+- Toss your bet while a hand is on and hit the chips in the air to keep them up.
+- A blackjack bursts into chips, and what you win flies home to your stack.
 - **Chip sets** for Igloo 21 in the Snow Market, under Chips: one to match each deck but Under the
-  Kraken, each bought on its own for the deck's price.
+  Kraken, each bought on its own for the deck's price. Each has its own big chip, and they all glow,
+  glint or flicker a little.
 - **A Tactical deck**: matte black with chevrons.
 - **A Games tab** beside Brick by Brick, straight to Mr. Walrus's game room.
 - **Bigger bets when you're rich:** the top bet at Igloo 21 is an hour of your village's work or about 5% of the shells

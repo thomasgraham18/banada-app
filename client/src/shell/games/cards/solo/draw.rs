@@ -55,7 +55,7 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     solo.scene.box_look = solo.swap.look(&save.table, betting, time);
     solo.scene.shoe(ui.painter(), places);
     let owns = u64::from(rules::chips_in(solo.purse(save).shells, solo.unit(save)));
-    full_table::play_stack(ui, places, &mut solo.scene, owns);
+    full_table::play_stack(ui, places, &mut solo.scene, owns, false);
     // The printed rules fold away while a headline is up, or a hand needs
     // their room.
     let show = solo.show.as_ref().filter(|_| !betting);
@@ -364,11 +364,16 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
                 let need: u32 = again.iter().map(super::PlaceBet::total).sum();
                 let enough = need <= purse;
                 let under = if enough { "" } else { "not enough shells" };
-                if rack::go(ui, places, "Repeat", under, bets.up, open && rested && enough) {
+                if open && !rested && rack::repeat_typed(ui) {
+                    solo.bets.again = true;
+                }
+                let queued = rested && std::mem::take(&mut solo.bets.again) && open && enough;
+                if rack::go(ui, places, "Repeat", under, solo.bets.up, open && rested && enough) || queued {
                     return Some(Pressed::Bet(Press::Repeat(again)));
                 }
                 return dropped.map(Pressed::Drop).or(pressed.map(Pressed::Bet));
             }
+            solo.bets.again = false;
             if open && rested && cant.is_none() && solo.scene.box_look.swap.is_none() {
                 kit::guide::mark(ui, crate::shell::tour::CARDS, places.area(places.coral()), kit::guide::Side::Above);
             }
@@ -599,7 +604,7 @@ fn moves(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Option
     }
     let mut pressed = None;
     for ((turn, which, name), rect) in can.into_iter().zip(places.moves(&kinds)) {
-        if rack::move_button(ui, places, rect, which, name, ready) {
+        if rack::move_button(ui, places, rect, which, name, kinds.contains(&Move::Split), ready) {
             pressed = Some(turn);
         }
     }

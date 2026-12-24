@@ -44,7 +44,7 @@ pub(in crate::shell::games) fn head_of(table: &Table, money: Money) -> ft::label
     let title = match () {
         _ if all(Outcome::Bust) => "Bust",
         _ if all(Outcome::Surrender) => "Surrendered",
-        _ => "Walrus wins",
+        _ => "You lose",
     };
     Head { amount, ..Head::new(title, if beaten { "His blackjack beats 21" } else { "" }, Tone::Lose) }
 }

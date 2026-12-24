@@ -55,8 +55,9 @@ impl FriendsTable {
         self.reactions(ui, &p, time);
 
         if dealt && !answer.over {
-            if let Some((said, part, _)) = self.clock(answer) {
+            if let Some((said, part, secs)) = self.clock(answer) {
                 move_clock(ui, &p, part, &said);
+                labels::clock_secs(ui, &p, p.move_clock(), secs);
             }
         }
 
@@ -170,8 +171,12 @@ impl FriendsTable {
     }
 
     fn betting_clock(&self, ui: &egui::Ui, p: &Places, answer: &Answer) {
-        if let Some((said, part, _)) = self.clock(answer) {
+        if let Some((said, part, secs)) = self.clock(answer) {
             labels::clock(ui, p, p.bet_clock(), part, &said);
+            // (Watching, the words about the seats stand there.)
+            if answer.me.is_some() {
+                labels::clock_secs(ui, p, p.bet_clock(), secs);
+            }
         }
     }
 
@@ -352,7 +357,6 @@ impl FriendsTable {
             match done {
                 Ok(()) => self.anim.pressed(before, (self.bet.main, self.bet.sides), from),
                 Err(No::Bet) => self.anim.scene.nudge(Nudge::Pile(Pile::Bet(Ring::Middle))),
-                Err(No::Spot) => self.anim.scene.nudge(Nudge::Ring(Ring::Middle)),
                 Err(No::Side(i)) => {
                     self.anim.scene.nudge(Nudge::Label(i as u8));
                     self.anim.scene.nudge(Nudge::Pile(Pile::Side(Ring::Middle, i as u8)));
@@ -391,11 +395,18 @@ impl FriendsTable {
             let need = main + sides.iter().sum::<u32>();
             let enough = need <= affords;
             let under = if enough { "" } else { "not enough shells" };
-            if rack::go(ui, &p, "Repeat", under, self.bet.up, free && enough) && self.bet.press(Press::Repeat(main, sides), affords).is_ok() {
+            if !free && rack::repeat_typed(ui) {
+                self.bet.again = true;
+            }
+            let queued = free && std::mem::take(&mut self.bet.again) && enough;
+            if (rack::go(ui, &p, "Repeat", under, self.bet.up, free && enough) || queued) && self.bet.press(Press::Repeat(main, sides), affords).is_ok() {
                 self.anim.pressed((0, [0; 3]), (main, sides), Spot::Purse);
                 ui.ctx().request_repaint();
             }
-        } else if rack::go(ui, &p, &words, under, self.bet.up, can) {
+        } else if {
+            self.bet.again = false;
+            rack::go(ui, &p, &words, under, self.bet.up, can)
+        } {
             let sides = self.bet.sides;
             self.bet.placed(n);
             self.on_ring = 0;

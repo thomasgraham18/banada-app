@@ -137,7 +137,7 @@ pub(super) fn head_of(answer: &Answer, chair: &Chair) -> Head {
     let title = match () {
         _ if all(Outcome::Bust) => "Bust".to_owned(),
         _ if all(Outcome::Surrender) => "Surrendered".to_owned(),
-        _ => format!("Walrus wins{fun}"),
+        _ => format!("You lose{fun}"),
     };
     let amount = if chair.fun { String::new() } else { amount };
     Head { amount, ..Head::new(title, if beaten { "His blackjack beats 21" } else { "" }, Tone::Lose) }

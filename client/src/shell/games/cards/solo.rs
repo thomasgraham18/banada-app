@@ -508,6 +508,14 @@ impl Cards {
         self.solo.advance(ui, desk, time);
         let busy = self.solo.busy(&desk.igloo.get().table);
         let aside = self.aside(ui, desk, busy, time);
+        // R while the hand still lies there: on to the next, and the same bet.
+        if self.solo.resulting() && !self.rules && ft::rack::repeat_typed(ui) {
+            self.solo.bets.again = true;
+            if self.solo.result_at.is_some_and(|since| time - since >= SKIP_AFTER) {
+                self.solo.hurry(desk.igloo.get(), time);
+            }
+            ui.ctx().request_repaint();
+        }
         let pressed = draw::table(ui, &places, &mut self.solo, desk, aside.as_deref(), time);
         let shown = self.solo.purse(desk.igloo.get());
         let nav = self.top(ui, stage, desk, Mode::Solo, offered, shown);

@@ -10,8 +10,6 @@ pub(in crate::shell::games) enum Why {
     SideFull,
     /// A spot was clicked with no chip picked up.
     NoChip,
-    /// A side bet with no bet on the hand.
-    NoHand,
     /// The first hand is the middle one.
     Middle,
 }
@@ -24,7 +22,6 @@ impl Why {
             Why::Shells => "Not enough shells for that chip".to_owned(),
             Why::SideFull => format!("{side} is the most on a side bet"),
             Why::NoChip => "Pick up a chip first".to_owned(),
-            Why::NoHand => "Put a bet in the circle first".to_owned(),
             Why::Middle => "The first hand is the middle one".to_owned(),
         }
     }

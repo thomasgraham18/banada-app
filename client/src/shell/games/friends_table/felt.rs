@@ -115,7 +115,7 @@ pub(super) fn room(ui: &egui::Ui, places: &Places, show: &mut show::Show, print:
 
 /// The top middle of a friend's cards: the seat's own place, or yours.
 fn anchor(places: &Places, slot: Option<usize>) -> Pos2 {
-    slot.map_or_else(|| pos2(places.cx, places.mine_y), |i| places.seat(i).cards)
+    slot.map_or_else(|| pos2(places.cx, places.mine_y + places.pick(16.0, 11.0)), |i| places.seat(i).cards)
 }
 
 /// Where a friend's buddy has its feet.
@@ -449,7 +449,7 @@ impl Felt<'_> {
             let offered: Vec<_> = offered.into_iter().filter(|o| can(o.2)).collect();
             let kinds: Vec<Move> = offered.iter().map(|o| o.0).collect();
             for ((which, name, what), rect) in offered.iter().zip(p.moves(&kinds)) {
-                if rack::move_button(ui, p, rect, *which, name, open) {
+                if rack::move_button(ui, p, rect, *which, name, kinds.contains(&Move::Split), open) {
                     play = Some(*what);
                 }
             }

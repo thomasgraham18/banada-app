@@ -441,7 +441,7 @@ impl FriendsTable {
         {
             let save = desk.igloo.get();
             let owns = rules::chips_in(self.purse.unwrap_or(save.shells), economy::bet_unit(save));
-            full_table::play_stack(ui, &places, &mut self.anim.scene, owns.into());
+            full_table::play_stack(ui, &places, &mut self.anim.scene, owns.into(), true);
         }
         felt.walrus_cards(ui, &mut self.anim, &answer);
         let thanks = self.thanks.filter(|t| time < t.1).map(|t| t.0.to_owned());
@@ -461,7 +461,9 @@ impl FriendsTable {
             self.result(ui, &felt, desk, &answer);
             // A press hurries it away (not one on the tip).
             let on_tip = ui.input(|i| i.pointer.interact_pos()).is_some_and(|at| places.area(places.tip()).contains(at));
-            if self.stood.is_some_and(|s| time - s.1 >= SKIP_AFTER) && !on_tip && hurried(ui, rect) {
+            let again = super::full_table::rack::repeat_typed(ui);
+            self.bet.again |= again;
+            if self.stood.is_some_and(|s| time - s.1 >= SKIP_AFTER) && !on_tip && (hurried(ui, rect) || again) {
                 self.cleared = Some(answer.round);
                 ui.ctx().request_repaint();
             }
