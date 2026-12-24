@@ -45,6 +45,7 @@ pub(super) use flights::{Flight, Flights, Knock, Pile};
 pub(super) use why::Why;
 pub(super) use places::{Fan, HandAt, Move, Place, Places, Spot, Width};
 pub(super) use cards::Cover;
+pub(super) use toys::stack as play_stack;
 
 /// The chips of a full rack. A screen with fewer says so in `Places::chips`.
 pub(super) const RACK: usize = 5;
@@ -110,6 +111,8 @@ pub(super) struct Scene {
     motion: motion::Motion,
     /// The chip or pile in hand, and what the rack's chips say.
     drag: Option<drag::Drag>,
+    /// Your own stack, to play with.
+    heap: toys::Heap,
     faces: Vec<String>,
     /// How the player's cards look.
     pub look: Look,

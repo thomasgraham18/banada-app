@@ -1,8 +1,13 @@
 //! Things to play with at the table. None of them touches a bet, a move or a
 //! card's face.
 
-// Drawn and pressed once the new table is in.
+// The juggling is not hooked in yet.
 #![allow(dead_code)]
 
+mod heap;
 mod physics;
+mod show;
 mod stack;
+
+pub(super) use heap::Heap;
+pub(in crate::shell::games) use show::stack;
