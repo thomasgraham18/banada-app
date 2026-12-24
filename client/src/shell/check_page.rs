@@ -5,6 +5,7 @@
 //! owner's Inbox. Nothing is changed here: the buttons open Windows' own
 //! settings or the card maker's driver page.
 
+use banada_ui::tip::Tip as _;
 use std::{
     sync::mpsc::{self, Receiver, TryRecvError},
     thread,
@@ -186,7 +187,7 @@ fn verdict(ui: &mut Ui, size: Size, check: &mut PcCheck, face: Option<(Dressed, 
             let centred = |ui: &mut Ui, words: &str, font, color: Color32| {
                 ui.add(egui::Label::new(egui::RichText::new(words).font(font).color(color)).wrap().selectable(false))
             };
-            centred(ui, &title, size.font(text_strong, 30.0), color).on_hover_text(ABOUT);
+            centred(ui, &title, size.font(text_strong, 30.0), color).tip(ABOUT);
             centred(ui, words, size.font(text, 17.0), kit::pal::muted());
             // Centred: a button takes only its own width.
             let id = ui.scope_id().with("again-width");

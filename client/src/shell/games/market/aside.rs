@@ -1,6 +1,7 @@
 //! Beside the shelves: the stage, and under it the name, the words, the
 //! finishes and the one lit button.
 
+use banada_ui::tip::Tip as _;
 use super::*;
 
 /// The thing looked at, as far as the words and buttons under its stage go.
@@ -99,7 +100,7 @@ pub(crate) fn show(
                 let line = if response.hovered() { kit::accent() } else { kit::look().line };
                 painter.circle_stroke(place.center(), place.width() / 2.0 - 1.0, Stroke::new(1.0, line));
             }
-            if response.on_hover_text(name).on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            if response.tip(name).on_hover_cursor(CursorIcon::PointingHand).clicked() {
                 if n <= best {
                     desk.igloo.update(|s| finishes::show(s, thing, n));
                     act = Some(Act::Try(None));
@@ -133,7 +134,7 @@ pub(crate) fn show(
             if color == now || response.hovered() {
                 fit.card(painter, place, 28.0, 2.5, color, 0.7);
             }
-            if response.on_hover_text(glow.label()).on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            if response.tip(glow.label()).on_hover_cursor(CursorIcon::PointingHand).clicked() {
                 act = Some(Act::Floe(*glow));
             }
         }

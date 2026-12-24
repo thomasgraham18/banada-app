@@ -4,6 +4,9 @@ clicks/key-1.ogg
 clicks/key-2.ogg
 clicks/key-3.ogg
 clicks/key-4.ogg
+music/table-1.ogg
+music/table-2.ogg
+music/table-3.ogg
 places/campfire.ogg
 places/step-1.ogg
 places/step-2.ogg

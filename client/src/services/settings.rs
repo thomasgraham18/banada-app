@@ -549,6 +549,11 @@ pub struct Settings {
     pub card_volume: Option<u8>,
     /// No tap on the buttons. Its volume is `card_volume`.
     pub skip_clicks: bool,
+    /// No music at the card tables.
+    pub skip_table_music: bool,
+    /// Its volume's notch, as for the cards.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub music_volume: Option<u8>,
     /// Home stays quiet: no wind, fire or steps.
     pub skip_place_sounds: bool,
     /// Their volume's notch, as for the cards.
@@ -708,6 +713,8 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         skip_card_sounds: take(&mut fields, "skip_card_sounds"),
         card_volume: take(&mut fields, "card_volume"),
         skip_clicks: take(&mut fields, "skip_clicks"),
+        skip_table_music: take(&mut fields, "skip_table_music"),
+        music_volume: take(&mut fields, "music_volume"),
         skip_place_sounds: take(&mut fields, "skip_place_sounds"),
         place_volume: take(&mut fields, "place_volume"),
         skip_voices: take(&mut fields, "skip_voices"),

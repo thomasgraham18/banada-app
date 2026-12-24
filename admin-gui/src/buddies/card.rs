@@ -2,6 +2,7 @@
 //! level, and what has been changed but not sent, with the one button that
 //! sends it.
 
+use banada_ui::tip::Tip as _;
 use banada_core::buddy::{Stage, Standing, NAME_CHARS};
 use banada_ui::{
     badge,
@@ -224,7 +225,7 @@ fn big_buddy(ui: &mut egui::Ui, stage: Rect, d: &Dressed, state: &mut CardState)
     let foot = pos2(stage.center().x, stage.top() + stage.height() * 0.95);
     let pose = Pose { play: state.play.map(|(p, at)| (p, time - at)), ..Pose::default() };
     paint_stage(ui.painter(), d, foot, size, pose, moving.then_some(time));
-    response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Click it");
+    response.on_hover_cursor(CursorIcon::PointingHand).tip("Click it");
 }
 
 const MOVES: [(&str, Option<Play>); 6] = [
@@ -281,7 +282,7 @@ fn level(ui: &mut egui::Ui, s: &Shown, at: Rect, look: &super::draft::Look, colo
         painter.rect_filled(black, k.l(2.0), Color32::BLACK);
         painter.rect_stroke(black, k.l(2.0), Stroke::new(1.0, style::EDGE), StrokeKind::Inside);
         let unit = rank.envelope.map_or("", |e| e.unit(look.branch()));
-        ui.interact(black, ui.scope_id().with("classified"), Sense::hover()).on_hover_text(unit);
+        ui.interact(black, ui.scope_id().with("classified"), Sense::hover()).tip(unit);
     } else {
         let mut words = look.rank_name().to_owned();
         if rank.prestige >= banada_core::ranks::TITLE_FROM {
@@ -408,7 +409,7 @@ fn chips(ui: &mut egui::Ui, s: &Shown, area: Rect, draft: &mut Draft, list: Vec<
             let after = at.x + galley.size().x + k.l(7.0);
             painter.galley(at, galley, style::AM);
             painter.galley(pos2(after, at.y), cross.clone(), style::AM);
-            if response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Undo this").clicked() {
+            if response.on_hover_cursor(CursorIcon::PointingHand).tip("Undo this").clicked() {
                 undo = Some(part);
             }
         }

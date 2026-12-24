@@ -1,6 +1,7 @@
 //! Bot: Banada Bot in Discord. The calls and their answers are in
 //! `bot_page`; here they are drawn.
 
+use banada_ui::tip::Tip as _;
 use banada_admin::botpanel::CallError;
 use banada_ui::{
     panes::{self, Page, Place, CY, ER, MI, MUT},
@@ -102,7 +103,7 @@ fn bar(app: &mut App, ui: &mut egui::Ui, p: Page) {
         |ui| {
             let status = panes::st(ui, k, color, &words);
             if !tag.is_empty() {
-                status.on_hover_text(tag);
+                status.tip(tag);
             }
             if let Some(url) = url {
                 if panes::lk_in(ui, k, CY, "Open the web panel").clicked() {

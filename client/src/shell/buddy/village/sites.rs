@@ -2,6 +2,7 @@
 //! those still being raised, each as a site with how far it is. A click on a
 //! site goes to give to it.
 
+use banada_ui::tip::Tip as _;
 use banada_core::{
     shells::Shells,
     village::{Goal, GoalNews, Project},
@@ -75,7 +76,7 @@ pub(super) fn after(ui: &mut egui::Ui, raising: Vec<Raising>, placed: &[Placed],
         if can_go && response.clicked() {
             nav = Some(site.go);
         }
-        response.on_hover_ui(|ui| {
+        response.tip_ui(|ui| {
             ui.label(RichText::new(&site.words).color(banada_ui::pal::text()));
             if can_go {
                 ui.label(RichText::new("Click to give").color(banada_ui::accent()));

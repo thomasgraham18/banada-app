@@ -1,6 +1,7 @@
 //! "How it's dealt": the Walrus's open cards, the check of the friends' tables
 //! and the four things a deal does.
 
+use banada_ui::tip::Tip as _;
 use super::*;
 
 /// The open cards as they stand in the chart; counted from the ace.
@@ -118,7 +119,7 @@ impl Fair {
         let response = ui.interact(rect.expand(fit.len(6.0)), ui.scope_id().with("dealing-code"), Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, words));
         let url = format!("{SOURCE}{file}");
-        let response = response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(&url);
+        let response = response.on_hover_cursor(CursorIcon::PointingHand).tip(&url);
         if response.clicked() {
             ui.ctx().open_url(egui::OpenUrl::new_tab(url));
         }
@@ -155,7 +156,7 @@ fn open_cards(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, counted: &
         painter.rect_filled(fit.rect(left + each * 0.19, base - tall, each * 0.62, tall), fit.len(3.0), kit::accent());
         fit.text(&painter, left + each / 2.0, base + 20.0, Align::Center, mono_bold, 22.0, pal::warm_white(), face);
         let column = ui.interact(fit.rect(left, top, each, BARS + 40.0), ui.scope_id().with(("open-card", i)), Sense::hover());
-        column.on_hover_text(format!("{face}: {} times", count(n)));
+        column.tip(format!("{face}: {} times", count(n)));
     }
     let line = fit.pos(0.0, base - height(expected)).y;
     let (from, to) = (fit.pos(x, 0.0).x, fit.pos(x + wide, 0.0).x);

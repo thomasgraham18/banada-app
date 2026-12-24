@@ -1,5 +1,6 @@
 //! The slider, and a value that can also be typed.
 
+use crate::tip::Tip as _;
 use std::ops::RangeInclusive;
 
 use eframe::egui::{self, pos2, vec2, Align, CursorIcon, Rect, Response, Sense, Stroke, StrokeKind, UiBuilder};
@@ -122,7 +123,7 @@ fn slider(
             let name = format!("Type {label}: {words}");
             click.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
             focus_ring(ui, k, &click, box_rect, 6.0);
-            if click.on_hover_cursor(CursorIcon::Text).on_hover_text("Type the number").clicked() {
+            if click.on_hover_cursor(CursorIcon::Text).tip("Type the number").clicked() {
                 draft = Some(number(now));
                 ui.memory_mut(|m| m.request_focus(field));
             }
