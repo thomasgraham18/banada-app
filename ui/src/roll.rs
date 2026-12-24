@@ -4,6 +4,9 @@
 //! width, so nothing shifts, and one leaves its place as the next comes in,
 //! never over each other. A long total is written smaller, then broken at its
 //! commas: it is never cut or rounded. Its name ("1.23 billion") goes beside it.
+//!
+//! A click on your total switches it to the number with its name (46.4 billion)
+//! and back, everywhere it shows. The app keeps the choice (`take_switch`).
 
 use crate::smooth;
 use banada_core::shells::Shells;
@@ -20,6 +23,53 @@ pub fn digits(n: Shells) -> String {
         out.push(c);
     }
     out
+}
+
+fn in_words_id() -> egui::Id {
+    egui::Id::unique("shells in words")
+}
+
+fn switch_id() -> egui::Id {
+    egui::Id::unique("shells notation clicked")
+}
+
+/// Is your total written as "46.4 billion"?
+pub fn in_words(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp(in_words_id())).unwrap_or(false)
+}
+
+pub fn set_in_words(ctx: &egui::Context, on: bool) {
+    ctx.data_mut(|d| d.insert_temp(in_words_id(), on));
+}
+
+/// Your total was clicked: write it the other way.
+pub fn switch(ctx: &egui::Context) {
+    set_in_words(ctx, !in_words(ctx));
+    ctx.data_mut(|d| d.insert_temp(switch_id(), true));
+    ctx.request_repaint();
+}
+
+/// Was it clicked since the last ask? Then `in_words` is what to keep.
+pub fn take_switch(ctx: &egui::Context) -> bool {
+    ctx.data_mut(|d| d.remove_temp::<bool>(switch_id())).unwrap_or(false)
+}
+
+/// What a click on the total does now.
+pub fn hint(ctx: &egui::Context) -> &'static str {
+    if in_words(ctx) {
+        "Click for every digit"
+    } else {
+        "Click for millions, billions and up"
+    }
+}
+
+/// `n` as it is written now: every digit, or "46.4 billion".
+pub fn written(ctx: &egui::Context, n: Shells) -> String {
+    if in_words(ctx) {
+        n.long()
+    } else {
+        digits(n)
+    }
 }
 
 /// `text` broken after commas into lines of at most `most` letters, filled
@@ -155,6 +205,8 @@ pub struct Rolled {
     pub text: String,
     /// "1.23 billion", from a million up.
     pub name: Option<String>,
+    /// Written as "46.4 billion" instead of `text`.
+    long: Option<String>,
     wheels: Vec<f32>,
 }
 
@@ -164,6 +216,8 @@ pub struct Laid {
     spacing: f32,
     /// Where each line ends in the text.
     ends: Vec<usize>,
+    /// The lines of the number in words, when that is what shows.
+    words: Vec<String>,
     pub size: Vec2,
     line: f32,
 }
@@ -182,13 +236,15 @@ pub fn roll(ctx: &egui::Context, id: egui::Id, value: Shells) -> Rolled {
     let (shown, part) = c.shown(now);
     let text = digits(shown);
     let turning = c.turn(&text, part, c.to >= c.from, dt);
-    if turning || shown != c.to {
+    let long = in_words(ctx).then(|| shown.long());
+    // Words have no wheels to wait for.
+    if (turning && long.is_none()) || shown != c.to {
         smooth::next(ctx);
     }
     let wheels = c.wheels.clone();
     ctx.data_mut(|d| d.insert_temp(id, c));
     let name = shown.name().map(|_| shown.words_steady());
-    Rolled { text, name, wheels }
+    Rolled { text, name, long, wheels }
 }
 
 impl Rolled {
@@ -200,6 +256,20 @@ impl Rolled {
     /// to `least`, and past that on more lines. `spacing`: extra between
     /// letters, as a share of the font size. For a font of one width.
     pub fn lay(&self, painter: &Painter, room: f32, font: &FontId, least: f32, spacing: f32) -> Laid {
+        if let Some(long) = &self.long {
+            let at = |words: &str, size: f32| painter.layout_job(crate::spaced_job(words, FontId::new(size, font.family.clone()), Color32::WHITE, spacing)).size();
+            let wide = |lines: &[String], size: f32| lines.iter().map(|l| at(l, size).x).fold(0.0, f32::max);
+            let mut words = vec![long.clone()];
+            // Too long even at the least size: the name goes under the number.
+            if wide(&words, least) > room {
+                words = long.split(' ').map(str::to_owned).collect();
+            }
+            let full = wide(&words, font.size);
+            let size = if full <= room { font.size } else { (font.size * room / full).floor().max(least) };
+            let line = at(long, size).y;
+            let size_of = vec2(wide(&words, size), line * words.len() as f32);
+            return Laid { font: FontId::new(size, font.family.clone()), spacing, ends: Vec::new(), size: size_of, line, words };
+        }
         let zero = Self::glyph(painter, '0', font, Color32::WHITE);
         // What one letter takes, for each point of font size.
         let each = zero.size().x / font.size + spacing;
@@ -219,12 +289,17 @@ impl Rolled {
             Some(n)
         }).max().unwrap_or(0);
         let line = tall * size;
-        Laid { size: vec2(longest as f32 * size * each, line * ends.len() as f32), font, spacing, ends, line }
+        Laid { size: vec2(longest as f32 * size * each, line * ends.len() as f32), font, spacing, ends, line, words: Vec::new() }
     }
 
     /// Paint into `rect`, against its right edge or its left.
     pub fn paint(&self, painter: &Painter, laid: &Laid, rect: Rect, right: bool, color: Color32) {
         let Laid { font, spacing, line: height, .. } = laid;
+        for (row, words) in laid.words.iter().enumerate() {
+            let whole = painter.layout_job(crate::spaced_job(words, font.clone(), color, *spacing));
+            let left = if right { rect.right() - whole.size().x } else { rect.left() };
+            painter.galley(pos2(left, rect.top() + row as f32 * height), whole, color);
+        }
         let extra = font.size * spacing;
         let mut digit = self.text.chars().filter(char::is_ascii_digit).count();
         let mut from = 0;
@@ -351,6 +426,19 @@ mod tests {
             assert!(lines.iter().all(|l| l.len() <= most), "{most}: {lines:?}");
             assert!(lines.iter().take(lines.len() - 1).all(|l| l.ends_with(',')), "{lines:?}");
         }
+    }
+
+    #[test]
+    fn a_click_writes_the_total_with_its_name() {
+        let ctx = egui::Context::default();
+        let n = Shells::from(46_400_000_000u64);
+        assert_eq!(written(&ctx, n), "46,400,000,000");
+        assert!(!take_switch(&ctx));
+        switch(&ctx);
+        assert!(take_switch(&ctx) && !take_switch(&ctx));
+        assert_eq!(written(&ctx, n), "46.4 billion");
+        switch(&ctx);
+        assert_eq!(written(&ctx, n), "46,400,000,000");
     }
 
     #[test]

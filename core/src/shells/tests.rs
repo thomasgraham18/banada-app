@@ -384,3 +384,16 @@ fn a_price_is_typed_as_a_number_and_its_name() {
     assert_eq!(Shells::from(5_000_000_000_000u64).as_typed(), ("5".to_owned(), 4));
     assert_eq!(Shells::PURSE.as_typed().0, "1");
 }
+#[test]
+fn the_long_way_has_three_decimals_and_a_name() {
+    let long = |n: u64| Shells::from(n).long();
+    assert_eq!(long(999_999), "999,999");
+    assert_eq!(long(1_000_000), "1 million");
+    assert_eq!(long(46_400_000_000), "46.4 billion");
+    assert_eq!(long(1_070_999_999), "1.07 billion");
+    assert_eq!(long(106_684_000_000), "106.684 billion");
+    assert_eq!(long(999_999_999_999), "999.999 billion");
+    assert_eq!(long(4_600_000_000_000_000_000), "4.6 quintillion");
+    assert_eq!(Shells::PURSE.long(), "1 banadillion");
+    assert!(Shells::MAX.long().ends_with(" banadillion"));
+}

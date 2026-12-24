@@ -452,7 +452,7 @@ impl Bricks {
                 });
             });
             ui.add_space(space::S);
-            let galley = ui.painter().layout_job(kit::spaced_job(&format!("+{}", away.gain.made.words()), mono(28.0), kit::pal::warm_white(), 0.04));
+            let galley = ui.painter().layout_job(kit::spaced_job(&format!("+{}", away.gain.made.long()), mono(28.0), kit::pal::warm_white(), 0.04));
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), galley.size().y), Sense::hover());
             igloo_art::paint_shell(ui.painter(), Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), Vec2::splat(28.0)));
             ui.painter().galley(pos2(rect.left() + 38.0, rect.top()), galley, kit::pal::warm_white());
@@ -470,7 +470,7 @@ impl Bricks {
                 });
             };
             if !away.gain.bonus.is_zero() {
-                line(ui, &|p, r| igloo_art::paint_shell(p, r.shrink(2.0)), &format!("+{} daily bonus", away.gain.bonus.words()), kit::pal::amber());
+                line(ui, &|p, r| igloo_art::paint_shell(p, r.shrink(2.0)), &format!("+{} daily bonus", away.gain.bonus.long()), kit::pal::amber());
             }
             if sardine {
                 line(ui, &|p, r| igloo_art::paint_food(p, r, Food::Sardine, true), "1 sardine from the fishing hut", kit::pal::mint());
@@ -834,7 +834,7 @@ fn build_spot(ui: &mut egui::Ui, rect: Rect, landmark: Landmark, price: Shells, 
         kit::paint::neon_circle(ui.painter(), rect.center(), rect.width() / 2.0 + 3.0, 2.0, kit::pal::mint());
     }
     let response = if can { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
-    let words = format!("{}: {} shells{}", landmark.label(), price.words(), if can { ". Click to build it." } else { "" });
+    let words = format!("{}: {} shells{}", landmark.label(), price.long(), if can { ". Click to build it." } else { "" });
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, can, &words));
     response.on_hover_text(words).clicked() && can
 }
@@ -876,10 +876,9 @@ fn label(painter: &Painter, at: Pos2, words: &str, color: Color32, width: f32, k
     }
 }
 
-/// The amount in words where they are short, else "12.5Zg".
+/// The amount as Brick by Brick writes it: "106.684 quintillion".
 fn fits(n: Shells) -> String {
-    let words = n.words();
-    if words.len() <= 12 { words } else { n.short() }
+    n.long()
 }
 
 /// "6 h 12 min".
@@ -966,7 +965,7 @@ mod tests {
 
     #[test]
     fn numbers_read_well() {
-        assert_eq!([Shells::from(62_480u32), Shells::pow10(9), Shells::pow10(40)].map(fits), ["62,480", "1 billion", "10Wa"]);
+        assert_eq!([Shells::from(62_480u32), Shells::pow10(9), Shells::pow10(40)].map(fits), ["62,480", "1 billion", "10 walrusillion"]);
         assert_eq!([30, 60 * 45, 8 * 3600, 22_320].map(span), ["1 min", "45 min", "8 h", "6 h 12 min"]);
     }
 

@@ -294,9 +294,16 @@ impl Bricks {
 
             let gx = x + text + s.len(20.0);
             let gain = rules::gain_of(&save, crew, k, visitors);
-            left(ui, row, gx, h * 0.24 + lift, get, "You get", &Type::label(s, 17.0), kit::pal::mint());
-            left(ui, row, gx, h * 0.50 + lift, get, &format!("+{}", fits(gain)), &Type::number(s, 46.0), kit::pal::mint());
-            left(ui, row, gx, h * 0.76 + lift, get, "a minute", &Type::body(s, 22.0), kit::pal::text());
+            // A long number's name takes the line under it: beside it, it would
+            // be cut.
+            let said = fits(gain);
+            let (number, under, over) = match said.split_once(' ') {
+                Some((number, name)) => (number, name, "a minute"),
+                None => (said.as_str(), "a minute", "You get"),
+            };
+            left(ui, row, gx, h * 0.24 + lift, get, over, &Type::label(s, 17.0), kit::pal::mint());
+            left(ui, row, gx, h * 0.50 + lift, get, &format!("+{number}"), &Type::number(s, 46.0), kit::pal::mint());
+            left(ui, row, gx, h * 0.76 + lift, get, under, &Type::body(s, 22.0), kit::pal::text());
 
             let verb = match self.many {
                 Many::Next => format!("Hire {k}"),
@@ -593,7 +600,7 @@ impl Bricks {
 
         let rate = rules::rate(&save, visitors, on);
         let total = words(ui.painter(), middle(0.67), Align2::CENTER_CENTER, w, &format!("+{} shells a minute", fits(rate)), &Type::number(s, 46.0), kit::pal::mint());
-        named(ui, total, &format!("{} shells a minute", rate.words()));
+        named(ui, total, &format!("{} shells a minute", rate.long()));
         // What the buildings give together, and which is next.
         let village = rules::STAR_PERCENT * save.bricks.boosts();
         let all = Landmark::ALL.into_iter().filter(|l| l.opens_in() <= save.bricks.night()).count();
@@ -655,7 +662,7 @@ impl Bricks {
             if spot.on_hover_text(hint).clicked() {
                 if let Some(gain) = desk.igloo.update(rules::wave) {
                     let time = ui.input(|i| i.time);
-                    (self.says, self.said_at) = (Some(format!("{name} waved back. +{} shells.", gain.made.words())), Some(time));
+                    (self.says, self.said_at) = (Some(format!("{name} waved back. +{} shells.", gain.made.long())), Some(time));
                 }
             }
         }

@@ -1,5 +1,6 @@
 //! The purse as it stands in a corner of a page: the shell with every digit of
-//! your shells, the treats, and what has just happened to them. One painter for
+//! your shells (a click writes them as 46.4 billion), the treats, and what has just
+//! happened to them. One painter for
 //! the bar of places (a row) and the card tables' top row (lines under each
 //! other). It takes the room it is given: a long number is written smaller,
 //! never cut.
@@ -55,9 +56,9 @@ fn shell_wide(tall: f32) -> f32 {
     Sticker::Shell.size().x / Sticker::Shell.size().y * tall
 }
 
-/// The least width the purse asks for: the shell and every digit at full size.
+/// The least width the purse asks for: the shell and the number at full size.
 pub(super) fn wants(ui: &egui::Ui, sizes: &Sizes, save: &IglooSave) -> f32 {
-    let number = ui.painter().layout_no_wrap(kit::roll::digits(save.shown()), sizes.digits.clone(), Color32::WHITE);
+    let number = ui.painter().layout_no_wrap(kit::roll::written(ui.ctx(), save.shown()), sizes.digits.clone(), Color32::WHITE);
     shell_wide(sizes.shell) + sizes.gap + number.size().x
 }
 
@@ -128,9 +129,14 @@ fn counted(ui: &mut egui::Ui, sizes: &Sizes, shells: &Rolled, number: Rect, midd
     let shell = Rect::from_min_size(pos2(all.left(), middle - size.y / 2.0), size);
     kit::sticker::paint_in(ui.painter(), shell, Sticker::Shell, Default::default());
     let words = format!("Your shells: {}", shells.text);
-    let response = ui.interact(all.union(number).union(shell), ui.scope_id().with("purse-shells"), Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
-    response.on_hover_text(shells.name.as_ref().map_or_else(|| PLAY_MONEY.to_owned(), |name| format!("{name} shells\n{PLAY_MONEY}")));
+    let response = ui.interact(all.union(number).union(shell), ui.scope_id().with("purse-shells"), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &words));
+    if response.clicked() {
+        kit::roll::switch(ui.ctx());
+    }
+    let hint = kit::roll::hint(ui.ctx());
+    let about = shells.name.as_ref().map_or_else(|| PLAY_MONEY.to_owned(), |name| format!("{name} shells\n{PLAY_MONEY}"));
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!("{about}\n{hint}"));
 }
 
 /// Draw the purse of `save` in `room`. Returns where it lies.

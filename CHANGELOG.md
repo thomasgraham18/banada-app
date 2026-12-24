@@ -10,6 +10,9 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- Click your shells to read them as a number and a name (46.4 billion), and click again for every
+  digit. Banada remembers which you picked. Brick by Brick's prices and income are always written
+  this way.
 - **Side bets at Igloo 21:** Perfect pairs, 21+3 and King's Bounty, beside your bet, solo and at the
   friends' table. Press one to raise it, again to take it off; hover for what it pays.
 - Banada Admin has a Testing page: run the code tests, the economy year, the release script check and the screen pictures yourself, and open a pretend friend.

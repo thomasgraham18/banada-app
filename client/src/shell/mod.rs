@@ -1588,6 +1588,11 @@ impl eframe::App for App {
         }
         self.screen.look(ctx.input(|i| i.focused));
         kit::smooth::set(self.settings.get().graphics);
+        if kit::roll::take_switch(ui.ctx()) {
+            let on = kit::roll::in_words(ui.ctx());
+            self.settings.update(|s| s.shells_in_words = on);
+        }
+        kit::roll::set_in_words(ui.ctx(), self.settings.get().shells_in_words);
         kit::smooth::rest_when_away(self.settings.get().rest_when_away);
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);

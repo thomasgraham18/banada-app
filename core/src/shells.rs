@@ -275,6 +275,26 @@ impl Shells {
         (number, step - 1)
     }
 
+    /// The number in full with its name, as an idle game writes it: "46.4
+    /// billion", "106.684 quintillion". Up to three decimals, rounded down (so
+    /// never more than there is, and never "1000" of anything), with the
+    /// noughts at the end left off. Under a million every digit.
+    pub fn long(self) -> String {
+        if self < 1_000_000 {
+            return commas(self.up_to_u32());
+        }
+        let digits = self.to_string();
+        let step = (digits.len() - 1) / 3;
+        let lead = digits.len() - step * 3;
+        let mut number = digits[..lead].to_owned();
+        let part = digits[lead..lead + 3].trim_end_matches('0');
+        if !part.is_empty() {
+            number.push('.');
+            number.push_str(part);
+        }
+        format!("{number} {}", LADDER[step - 1].0)
+    }
+
     /// "1 shell", "1,285 shells", "70.2 billion shells".
     pub fn count(self) -> String {
         format!("{} shell{}", self.words(), if self == 1 { "" } else { "s" })

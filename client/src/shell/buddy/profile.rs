@@ -1048,9 +1048,14 @@ fn paint_back(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData) -> bool 
         if let Some(shells) = data.shells.filter(|s| *s > Shells::ZERO) {
             section(ui, fit, "Your shells");
             // One long word: it may break anywhere, onto more lines.
-            let mut digits = egui::text::LayoutJob::simple(kit::roll::digits(shells), fit.font(text, 24.0), kit::pal::warm_white(), ui.available_width());
+            let mut digits = egui::text::LayoutJob::simple(kit::roll::written(ui.ctx(), shells), fit.font(text, 24.0), kit::pal::warm_white(), ui.available_width());
             digits.wrap.break_anywhere = true;
-            ui.label(digits).on_hover_text(shells.words());
+            let response = ui.add(egui::Label::new(digits).sense(Sense::click()));
+            if response.clicked() {
+                kit::roll::switch(ui.ctx());
+            }
+            let hint = kit::roll::hint(ui.ctx());
+            response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!("{}\n{hint}", shells.words()));
         }
         if !data.friends_see.is_empty() {
             section(ui, fit, "What friends see");

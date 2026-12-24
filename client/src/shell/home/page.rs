@@ -118,7 +118,7 @@ fn greeting_and_sign(ui: &mut egui::Ui, home: &mut Home, layout: &Layout, seen: 
     let name = settings.buddy.name.clone();
     let me = buddy::key(settings);
     let sign_in = sign_in::offered(settings) && settings.account.is_none();
-    let made = home.haul.map(|made| made.words().to_string());
+    let made = home.haul.map(|made| made.long());
     let ruling = home.buddy.talk.home.as_ref().map(|r| r.words.clone());
     let updates: Vec<_> = home.features.iter().enumerate().flat_map(|(i, f)| f.updates().into_iter().map(move |u| (i, u))).collect();
     // What an update being fetched says already isn't said twice.

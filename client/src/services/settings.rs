@@ -358,6 +358,8 @@ pub struct Settings {
     pub rest_when_away: bool,
     /// How big everything is (Ctrl + and -).
     pub zoom: Zoom,
+    /// Your shells are written as "46.4 billion" (a click on them).
+    pub shells_in_words: bool,
     /// The window's size as the player left it, at 100 % zoom. `None`: never
     /// changed, so it opens as big as the screen allows (`shell::window_size`).
     pub window: Option<(f32, f32)>,
@@ -567,6 +569,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         graphics: take(&mut fields, "graphics"),
         rest_when_away: take(&mut fields, "rest_when_away"),
         zoom: take(&mut fields, "zoom"),
+        shells_in_words: take(&mut fields, "shells_in_words"),
         start_page: take(&mut fields, "start_page"),
         window: take(&mut fields, "window"),
         window_maximized: take(&mut fields, "window_maximized"),
