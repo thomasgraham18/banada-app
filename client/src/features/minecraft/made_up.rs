@@ -4,7 +4,7 @@
 
 use super::*;
 
-pub const STATES: [&str; 8] = ["ready", "update", "new", "busy", "playing", "offline", "failed", "two"];
+pub const STATES: [&str; 9] = ["ready", "update", "new", "busy", "playing", "offline", "failed", "two", "keep"];
 
 const SERVER: &str = "mc.example.net";
 
@@ -55,7 +55,7 @@ impl Minecraft {
         let data_dir = PathBuf::from("Prism Launcher");
         self.prism = Some(Prism { exe: data_dir.join("prismlauncher.exe"), data_dir, version: Some("10.0".into()), portable: false });
         let installed = match state {
-            "update" => Some("2.0.11"),
+            "update" | "keep" => Some("2.0.11"),
             "new" | "busy" | "failed" => None,
             _ => Some("2.0.12"),
         };
@@ -83,6 +83,11 @@ impl Minecraft {
             });
             self.running.push(Running { task, pack: "banada".into(), job: Job::Install });
             self.pressed = Some(("banada".into(), sign::Chain::new(true)));
+        }
+        if state == "keep" {
+            let files = ["options.txt", "config/xaerominimap.txt", "config/iris.properties"];
+            self.pressed = Some(("banada".into(), sign::Chain::new(true)));
+            self.choice = Some(Choice { pack: "banada".into(), files: files.iter().map(|f| ((*f).to_owned(), *f == "config/iris.properties")).collect() });
         }
         true
     }

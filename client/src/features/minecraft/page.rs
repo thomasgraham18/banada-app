@@ -39,7 +39,9 @@ pub struct Show {
     digs: Digs,
     /// A buddy that was clicked, and when.
     hop: Option<(String, f64)>,
-    /// When Play was pressed: the player's buddy runs in.
+    /// Whether the game ran when last looked.
+    in_game: Option<bool>,
+    /// When it started under the player's eyes: their buddy runs in.
     came: Option<f64>,
 }
 
@@ -370,6 +372,10 @@ pub fn draw(mc: &Minecraft, show: &mut Show, ui: &mut egui::Ui, cx: &Cx, action:
     let sheet = Fit::page(ui);
     let Sheet { fit, size, arrangement, .. } = sheet;
     let seen = look(mc, cx);
+    if seen.playing && show.in_game == Some(false) {
+        show.came = Some(ui.input(|i| i.time));
+    }
+    show.in_game = Some(seen.playing);
     let wide = size.x;
     let full = arrangement == Arrangement::Full;
     header(ui, fit, wide, &seen, mc.loader.is_none(), action);
@@ -552,7 +558,7 @@ fn isle(show: &mut Show, ui: &mut egui::Ui, place: Rect, fit: Fit, seen: &Seen) 
 
     if flying || hopping.is_some() || came.is_some() {
         ctx.request_repaint();
-    } else if moves && (!people.is_empty() || seen.awake) {
+    } else if moves && (people.iter().any(|p| p.1.is_some()) || scenery.iter().any(|s| s.0 == Sticker::CampfireA)) {
         kit::smooth::next(&ctx);
     }
     if let Some(wait) = show.digs.back_in(now) {
