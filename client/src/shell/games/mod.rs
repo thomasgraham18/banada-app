@@ -476,20 +476,6 @@ fn food(treat: Treat) -> Food {
     }
 }
 
-/// The one behind a counter and what they say, under the page's header.
-fn villager_says(ui: &mut egui::Ui, face: fn(&Painter, Rect), who: &str, words: &str) {
-    ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
-        face(ui.painter(), rect);
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            kit::mono_label(ui, who, 11.0, kit::accent(), 0.2);
-            ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::text()));
-        });
-    });
-    ui.add_space(space::M);
-}
-
 /// "Twelve shells" as a drawing and a number, left to right. Returns its width.
 fn amount(painter: &Painter, left_middle: Pos2, height: f32, picture: impl FnOnce(&Painter, Rect), n: &str, color: Color32) -> f32 {
     let galley = painter.layout_job(kit::spaced_job(n, mono(height * 0.62), color, 0.06));
@@ -908,47 +894,6 @@ fn shimmer(ui: &egui::Ui, desk: &Desk) -> Option<f64> {
 /// Draw `thing` as it is in the player's igloo: in the finish that is on it.
 fn finished<R>(painter: &Painter, desk: &Desk, thing: Thing, time: Option<f64>, draw: impl FnOnce(&Painter) -> R) -> R {
     kit::finish::paint(painter, finishes::shown(&desk.igloo.get().finishes, thing), time, draw)
-}
-
-/// Under an owned thing's words: the finish on it, those bought to pick from,
-/// and the next one for sale.
-fn finish_row(ui: &mut egui::Ui, desk: &mut Desk, thing: Thing) {
-    let save = desk.igloo.get();
-    if !thing.can() || !thing.owned(save) {
-        return;
-    }
-    let (best, shown, next, shells) = (finishes::best(&save.finishes, thing), finishes::shown(&save.finishes, thing), finishes::next(save, thing), save.shells);
-    ui.add_space(space::M);
-    ui.label(RichText::new(format!("Finish: {}", kit::finish::name(shown))).font(text_strong(14.0)).color(kit::pal::warm_white()));
-    if best > 0 {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
-            for n in 0..=best {
-                let name = kit::finish::name(n);
-                let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, n == shown, name));
-                kit::finish::swatch(ui.painter(), rect.shrink(7.0), n);
-                if n == shown || response.hovered() {
-                    kit::paint::neon_rect(ui.painter(), rect.shrink(2.0), 1.0, kit::accent(), 0.4);
-                }
-                if response.on_hover_text(name).on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                    desk.igloo.update(|s| finishes::show(s, thing, n));
-                }
-            }
-        });
-    }
-    let Some((n, price)) = next else {
-        ui.label(RichText::new("Every finish is yours.").color(kit::pal::mint()));
-        return;
-    };
-    let short = price.saturating_sub(shells);
-    let words = format!("Buy {} · {}", kit::finish::name(n), price.short());
-    if kit::secondary_button(ui, &words, short == 0) {
-        desk.igloo.update(|s| finishes::buy_finish(s, thing));
-    }
-    if short > 0 {
-        ui.label(RichText::new(format!("{} more to go.", short.short())).color(kit::pal::muted()));
-    }
 }
 
 /// Equal boxes in rows; `draw` gets each one's place.
