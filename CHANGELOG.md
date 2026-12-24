@@ -10,6 +10,9 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- **Your buddy really dances:** head bops, stomps, heel taps, paws over the eyes and a spin, to the beat of
+  the music this PC plays. Banada listens to the sound to find the beat; nothing is saved or sent. The
+  "Dances to my music" switch in Settings turns it off.
 - **Every buddy is redrawn, and so is Mr. Walrus:** the same characters with ink lines and painted fur, at
   every age. Their faces act, their eyes follow you, and scarves and capes hang like cloth.
 - **Your buddy feels your mouse:** stroke its head and it leans into your hand, poke it and it

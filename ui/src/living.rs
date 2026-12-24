@@ -15,6 +15,7 @@ use std::{
 use eframe::egui::{mutex::Mutex, Context, Id, LayerId, Pos2, Vec2};
 
 use crate::{
+    dance::Step,
     model::{eased, Held, Mood, Move, Now, Spirit, Stance, Touch},
     model_files::Figure,
 };
@@ -31,6 +32,7 @@ const FORGET: f64 = 20.0;
 
 /// One buddy on the screen, as it was last drawn.
 struct Life {
+    danced: bool,
     clip: String,
     t: f64,
     /// When that was.
@@ -110,7 +112,8 @@ pub(crate) fn within(f: &Figure, clip: &str, t: f64) -> f32 {
 
 /// The pose to draw for `who`, drawn this many pixels in `size`: `play` is the clip and how many seconds into it. `None`:
 /// it doesn't move; it stays as it was last seen moving, or is as in `still`.
-pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: Option<(&str, f64)>, still: (&str, f64), spot: Option<Spot>) -> Held {
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: Option<(&str, f64)>, still: (&str, f64), spot: Option<Spot>, dance: Option<&Step>) -> Held {
     let lives = all_lives(ctx);
     let (now, pass) = (ctx.input(|i| i.time), ctx.cumulative_pass_nr());
     let mut lives = lives.lock();
@@ -142,7 +145,7 @@ pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: O
     // What it does all the time, everyone does in their own time.
     let rests = matches!(clip, "idle" | "sleep");
     let t = if rests { t + f64::from(chance(seed, 0)) * 60.0 } else { t };
-    let own = (clip == "idle").then(|| pastime(seed, now, &|clip| f.moves.length(clip))).flatten();
+    let own = (clip == "idle" && dance.is_none()).then(|| pastime(seed, now, &|clip| f.moves.length(clip))).flatten();
     if own.is_some() {
         let (began, last) = lives.stirred.entry(who.to_owned()).or_insert((now, now));
         if now - *last > 1.0 {
@@ -161,15 +164,20 @@ pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: O
         stood = life.foot.map(|foot| (foot, now - life.at));
         let off = (t - life.t - (now - life.at)).abs();
         let off = if clip == "wake" { off } else { (off % length).min(length - off % length) };
-        if life.clip != clip || off > 0.1 {
+        // Into the dance and out of it, one pose flows into the other.
+        if life.clip != clip || off > 0.1 || life.danced != dance.is_some() {
             from = Some((life.held.clone(), now));
         }
     }
     from = from.filter(|(_, since)| now - since < BLEND);
     let left = from.as_ref().map(|(held, since)| (held.clone(), 1.0 - eased(((now - since) / BLEND) as f32)));
     let alive = f.model.is_alive();
-    let mut moves = if clip == "idle" { little(seed, now, &f.model.joints()) } else { Vec::new() };
-    if alive {
+    let mut moves = match dance {
+        Some(step) => step.moves.clone(),
+        None if clip == "idle" => little(seed, now, &f.model.joints()),
+        None => Vec::new(),
+    };
+    if alive && dance.is_none() {
         // Its own are better.
         moves.retain(|(joint, _)| !matches!(*joint, "head" | "eye_l" | "eye_r"));
     }
@@ -182,7 +190,7 @@ pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: O
         let blink = if matches!(clip, "sleep" | "wake" | "wink" | "nod") { 0.0 } else { blink(seed, now) };
         spirit.live(&f.model, &mut held, &Now { time: now, clip, look, head, blink, drowsy, touch: spot.map(|spot| touch(ctx, &spot, stood)).unwrap_or_default() });
     }
-    lives.all.insert(key, Life { clip: clip.to_owned(), t, at: now, held: pose, shown: held.clone(), from, spirit, foot: spot.map(|s| s.foot) });
+    lives.all.insert(key, Life { danced: dance.is_some(), clip: clip.to_owned(), t, at: now, held: pose, shown: held.clone(), from, spirit, foot: spot.map(|s| s.foot) });
     held
 }
 
@@ -471,7 +479,7 @@ mod tests {
         let frame = |now: f64, play: Option<(&str, f64)>| {
             let mut out = None;
             let input = eframe::egui::RawInput { time: Some(now), ..Default::default() };
-            ctx.run_ui(input, |ui| out = Some(hold(ui.ctx(), "fox", [64; 2], &f, play, ("idle", 0.0), None))).textures_delta.clear();
+            ctx.run_ui(input, |ui| out = Some(hold(ui.ctx(), "fox", [64; 2], &f, play, ("idle", 0.0), None, None))).textures_delta.clear();
             out.unwrap()
         };
         let mut before = frame(10.0, Some(("walk", 0.0)));

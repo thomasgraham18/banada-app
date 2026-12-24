@@ -33,11 +33,10 @@ fn main() {
             .map(|f| {
                 let paint = &paint;
                 scope.spawn(move || {
-                    let dancer = dance::Dancer::new(&f.model);
                     let shots: Vec<_> = (0..count)
                         .map(|n| {
                             let now = n as f64 / RATE;
-                            let step = dancer.step(now * bpm / 60.0);
+                            let step = dance::of(f, now * bpm / 60.0);
                             living::Shot { now, clip: "idle", t: now, moves: step.moves, turn: step.turn, room: 7.0, ..Default::default() }
                         })
                         .collect();

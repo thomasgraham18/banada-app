@@ -1,22 +1,24 @@
 //! The buddy dances to what the player listens to (`services::media`): `Jam`
-//! knows whether music is on and when to say something about it, `act` is the
-//! dance and `paint_notes` the notes around it. It doesn't hear the music
-//! itself, so everybody dances to one steady beat, each temper its own way.
+//! knows whether music is on, keeps time for the dance (`ui::dance`) by the
+//! beat heard (`services::beat`) or one of its own, and knows when to say
+//! something about a song; `act` is the dance and `paint_notes` the notes
+//! around it.
 
 use std::{
+    cell::Cell,
     f32::consts::PI,
     time::{Duration, Instant},
 };
 
-use banada_core::buddy::{Species, Temper};
+use banada_core::buddy::Temper;
 use banada_ui::{
     buddy::{self as art, Dressed},
-    sprite::Pose,
+    sprite::{Play, Pose},
 };
-use eframe::egui::{pos2, vec2, Painter, Pos2};
+use eframe::egui::{pos2, Painter, Pos2};
 
 use super::Act;
-use crate::services::media::Playing;
+use crate::services::{beat::Beat, media::Playing};
 
 /// It dances on through a silence this short: the gap between two songs.
 const GRACE: Duration = Duration::from_secs(3);
@@ -24,7 +26,8 @@ const GRACE: Duration = Duration::from_secs(3);
 const SETTLE: Duration = Duration::from_secs(3);
 /// At least this long between two remarks about songs.
 const REMARK_EVERY: Duration = Duration::from_secs(6 * 60);
-const BEATS_A_SECOND: f64 = 116.0 / 60.0;
+/// The tempo it dances at when it can't hear one.
+const OWN_BPM: f64 = 116.0;
 
 /// What a remark can be about. Empty words: not known to be a song.
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -44,6 +47,16 @@ pub struct Jam {
     /// This song had its chance of a remark.
     told: bool,
     remarked: Option<Instant>,
+    time: Cell<Time>,
+}
+
+/// Where the dance is: how many beats in, when that was, and how fast it goes
+/// (eased from one tempo to the next).
+#[derive(Clone, Copy, Default)]
+struct Time {
+    beats: f64,
+    counted: Option<Instant>,
+    bpm: f64,
 }
 
 impl Jam {
@@ -71,6 +84,30 @@ impl Jam {
         (!self.told).then(|| SETTLE.saturating_sub(now.duration_since(*since))).filter(|wait| !wait.is_zero())
     }
 
+    /// Every frame it dances: how many beats in it is now. It never jumps:
+    /// a beat heard elsewhere is drifted to.
+    pub fn count(&self, now: Instant, heard: Option<Beat>) -> f64 {
+        let mut time = self.time.get();
+        let passed = time.counted.replace(now).map(|at| now.saturating_duration_since(at).as_secs_f64());
+        let want = heard.map_or(OWN_BPM, |b| b.bpm);
+        // After a while away it starts from the top.
+        match passed.filter(|p| *p < 1.0) {
+            None => (time.bpm, time.beats) = (want, heard.map_or(0.0, |b| b.phase(now))),
+            Some(passed) => {
+                time.bpm += (want - time.bpm) * (passed * 2.0).min(1.0);
+                let step = passed * time.bpm / 60.0;
+                time.beats += step;
+                if let Some(beat) = heard {
+                    // How far off it is, the short way round; never backwards.
+                    let off = (beat.phase(now) - time.beats + 0.5).rem_euclid(1.0) - 0.5;
+                    time.beats += (off * (passed * 3.0).min(1.0)).max(-step * 0.5);
+                }
+            }
+        }
+        self.time.set(time);
+        time.beats
+    }
+
     pub fn on(&self) -> bool {
         self.song.is_some()
     }
@@ -87,61 +124,10 @@ impl Jam {
     }
 }
 
-/// How a buddy dances. Sizes are in its own size, angles in radians.
-struct Style {
-    /// Beats it takes per beat of the music.
-    tempo: f64,
-    /// How deep it bobs.
-    bob: f32,
-    lean: f32,
-    sway: f32,
-    /// It hops every so many beats, this high.
-    hop: (u64, f32),
-    /// It turns around every so many beats (0 = never).
-    turn: u64,
-}
-
-fn style(temper: Temper, species: Species) -> Style {
-    let mut s = match temper {
-        Temper::Sleepy => Style { tempo: 0.5, bob: 0.05, lean: 0.07, sway: 0.02, hop: (16, 0.05), turn: 0 },
-        Temper::Nosy => Style { tempo: 1.0, bob: 0.05, lean: 0.09, sway: 0.03, hop: (16, 0.12), turn: 8 },
-        // Feet on the ground, mostly.
-        Temper::Brave => Style { tempo: 1.0, bob: 0.09, lean: 0.05, sway: 0.01, hop: (8, 0.10), turn: 0 },
-        Temper::Chatty => Style { tempo: 1.0, bob: 0.07, lean: 0.12, sway: 0.04, hop: (8, 0.13), turn: 0 },
-        Temper::Gremlin => Style { tempo: 1.0, bob: 0.06, lean: 0.14, sway: 0.05, hop: (8, 0.16), turn: 4 },
-    };
-    match species {
-        // Low down: they slide more than they tilt.
-        _ if species.slides() => (s.lean, s.sway, s.hop.1) = (s.lean * 0.6, s.sway + 0.03, s.hop.1 * 0.6),
-        Species::Hare => s.hop = (s.hop.0 / 2, s.hop.1 * 1.4),
-        Species::Penguin | Species::Puffin => s.lean *= 1.2,
-        Species::Bear | Species::Mammoth | Species::Sloth | Species::Yeti => (s.bob, s.hop.1) = (s.bob * 1.2, s.hop.1 * 0.7),
-        _ => {}
-    }
-    s
-}
-
-/// Where it is in its dance at this time. `size`: how large it is drawn.
-pub fn act(time: f64, d: &Dressed, size: f32) -> Act {
-    let s = style(d.buddy.temper, d.buddy.species);
-    let beats = time * BEATS_A_SECOND * s.tempo;
-    let (count, phase) = (beats as u64, beats.fract() as f32);
-    // To one side on one beat, to the other on the next.
-    let side = (phase * PI).sin() * if count.is_multiple_of(2) { 1.0 } else { -1.0 };
-    // Down on the beat, up between two.
-    let down = 1.0 - (phase * PI).sin();
-    let hops = count % s.hop.0 == s.hop.0 - 1;
-    Act {
-        play: None,
-        x: side * s.sway * size,
-        lift: if hops { (phase * PI).sin() * s.hop.1 * size } else { 0.0 },
-        angle: side * s.lean,
-        scale: vec2(1.0 + 0.6 * s.bob * down, 1.0 - s.bob * down),
-        away: s.turn > 0 && (count / s.turn) % 2 == 1,
-        turned: false,
-        extra: None, lifted: false,
-        next: 1.0 / 30.0,
-    }
+/// Its dance `beats` beats in. A sleepy one takes it at half the pace.
+pub(super) fn act(time: f64, beats: f64, d: &Dressed) -> Act {
+    let beats = if d.buddy.temper == Temper::Sleepy { beats / 2.0 } else { beats };
+    Act { play: Some((Play::Idle, time)), dance: Some(beats), next: 0.0, ..Act::default() }
 }
 
 /// The notes around a buddy of `size` that stands on `ground`, in its glow.
@@ -170,8 +156,6 @@ pub fn paint_notes(painter: &Painter, d: &Dressed, ground: Pos2, size: f32, time
 #[cfg(test)]
 mod tests {
     use super::*;
-    use banada_core::buddy::{Buddy, Glow};
-    use eframe::egui::Vec2;
 
     fn song(title: &str, artist: &str) -> Playing {
         Playing { title: title.into(), artist: artist.into(), tellable: true }
@@ -246,20 +230,22 @@ mod tests {
     }
 
     #[test]
-    fn everybody_dances_and_nobody_leaves_the_floor() {
-        for &temper in Temper::ALL {
-            for &species in Species::ALL {
-                let d = Dressed::plain(Buddy { species, temper, glow: Glow::Mint, accent: Glow::Cyan, aura: None });
-                let acts: Vec<Act> = (0..1200).map(|i| act(1000.0 + f64::from(i) / 30.0, &d, 100.0)).collect();
-                assert!(acts.iter().all(|a| a.x.abs() < 10.0 && (0.0..30.0).contains(&a.lift) && a.angle.abs() < 0.2));
-                assert!(acts.iter().all(|a| (a.scale - Vec2::splat(1.0)).length() < 0.15));
-                assert!(acts.iter().any(|a| a.lift > 1.0) && acts.iter().any(|a| a.angle > 0.02) && acts.iter().any(|a| a.angle < -0.02));
-                // Smooth: no jump from one picture to the next.
-                for w in acts.windows(2) {
-                    assert!((w[0].x - w[1].x).abs() < 3.0 && (w[0].lift - w[1].lift).abs() < 6.0, "{temper:?} {species:?}");
-                    assert!((w[0].angle - w[1].angle).abs() < 0.05 && (w[0].scale - w[1].scale).length() < 0.05);
-                }
-            }
+    fn it_keeps_time_and_follows_the_beat_it_hears() {
+        let (clock, jam) = (Clock(Instant::now()), Jam::default());
+        let mut last = jam.count(clock.at(0.0), None);
+        for frame in 1..600u32 {
+            let now = jam.count(clock.at(frame as f32 / 60.0), None);
+            assert!((now - last - OWN_BPM / 3600.0).abs() < 0.001);
+            last = now;
         }
+        // A beat comes in: it gets there without a jump or a step back.
+        let beat = Beat { bpm: 90.0, at: clock.at(10.3) };
+        for frame in 600..900u32 {
+            let now = jam.count(clock.at(frame as f32 / 60.0), Some(beat));
+            assert!(now > last && now - last < 0.08, "{frame}: {}", now - last);
+            last = now;
+        }
+        let off = (beat.phase(clock.at(899.0 / 60.0)) - last + 0.5).rem_euclid(1.0) - 0.5;
+        assert!(off.abs() < 0.05, "{off}");
     }
 }

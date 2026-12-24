@@ -1,12 +1,15 @@
 //! Dance moves made in code, on the joints every buddy shares, so a move
-//! works for every kind without new model files. A first try: films of it are
-//! made by `examples/dance.rs`; the app does not use it yet.
+//! works for every kind without new model files. The buddy at home dances it to
+//! the song's beat (`Pose::dance`); films of it: `examples/dance.rs`.
 //!
 //! Time is counted in beats of the music. Everything lands on the beat.
 
 use std::f32::consts::{PI, TAU};
 
-use crate::model::{Model, Move, Stance};
+use crate::{
+    model::{Model, Move, Stance},
+    model_files::Figure,
+};
 
 /// A part of the routine: its name and how many beats it takes.
 pub const PARTS: [(&str, f64); 5] = [("Head bop", 8.0), ("Stomp", 8.0), ("Heel taps", 8.0), ("Goggles", 8.0), ("Spin", 4.0)];
@@ -57,7 +60,7 @@ pub fn part(beats: f64) -> (usize, f32) {
 /// How one buddy gets its paws over its eyes: how far the arms go up, out and
 /// bend, how much longer they get (cartoon reach) and how far the head ducks.
 #[derive(Clone, Copy, Debug, Default)]
-struct Reach {
+pub(crate) struct Reach {
     raise: f32,
     inward: f32,
     bend: f32,
@@ -65,21 +68,10 @@ struct Reach {
     duck: f32,
 }
 
-/// One buddy's way of dancing: the reach is worked out from its shape, once.
-pub struct Dancer<'a> {
-    model: &'a Model,
-    reach: Reach,
-}
-
-impl<'a> Dancer<'a> {
-    pub fn new(model: &'a Model) -> Self {
-        Dancer { model, reach: reach(model) }
-    }
-
-    /// Where it is in the routine after `beats` beats.
-    pub fn step(&self, beats: f64) -> Step {
-        step(self.model, self.reach, beats)
-    }
+/// Where `f` is in the routine after `beats` beats. Its reach is worked out
+/// from its shape the first time.
+pub fn of(f: &Figure, beats: f64) -> Step {
+    step(&f.model, *f.reach.get_or_init(|| reach(&f.model)), beats)
 }
 
 /// Tries the arm every which way and keeps what lands the paw just in front of

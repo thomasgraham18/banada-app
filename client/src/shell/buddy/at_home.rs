@@ -108,6 +108,7 @@ impl Moment {
             play: act.play,
             lifted: act.lifted,
             up: act.lift * k,
+            dance: act.dance,
         };
         let foot = standing(&self.dressed, pos2(x, ground - act.lift * k), drawn);
         // The angel it made lies under it; the rest is in front.
@@ -230,7 +231,12 @@ impl BuddyUi {
             if let Some(carried) = self.carried {
                 act = carried.act();
             }
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
+            if act.dance.is_some() {
+                // As often as the Graphics setting draws movement.
+                kit::smooth::next(ui.ctx());
+            } else {
+                ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
+            }
         }
         if !moving {
             self.carried = None;
@@ -274,7 +280,7 @@ impl BuddyUi {
                 None => visit::Wave::No,
             };
             let left = moment.stand.left();
-            if visit::paint(ui, guest, (door.crowned)(&guest.from), &dressed, moment.mood, pos2(left, ground), moment.company.guest * k, moves, self.jams(), k, &wave) {
+            if visit::paint(ui, guest, (door.crowned)(&guest.from), &dressed, moment.mood, pos2(left, ground), moment.company.guest * k, moves, self.jams().then(|| self.beats()), k, &wave) {
                 nav = Some(Nav::Wave(guest.id.clone()));
             }
         }
