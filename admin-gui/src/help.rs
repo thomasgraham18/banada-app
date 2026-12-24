@@ -1,7 +1,7 @@
 //! "<friend> wants help": a bar under the title bar on every page, with
 //! Connect, which opens the owner's RustDesk on the friend's PC with the
 //! one-time password filled in. The requests are small files the site server
-//! writes (`banada_admin::help`). The Inbox shows the same friends as cards.
+//! writes (`banada_admin::help`). The Inbox lists the same friends.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -18,7 +18,7 @@ use banada_admin::{
 };
 use banada_core::remote_help;
 use banada_ui::{self as kit, panes};
-use eframe::egui::{self, RichText, UserAttentionType, ViewportCommand};
+use eframe::egui::{self, UserAttentionType, ViewportCommand};
 
 use crate::app::App;
 
@@ -111,16 +111,6 @@ pub fn signed_in_as(accounts: &Accounts, alike: &BTreeSet<String>, install_id: &
     SignedIn { discord, unnamed: account.label.is_none(), same_name: alike.contains(id) }
 }
 
-/// The notes under or beside a name.
-pub fn name_notes(ui: &mut egui::Ui, signed: &SignedIn) {
-    if signed.unnamed {
-        ui.label(RichText::new("not named by you").size(12.0).color(kit::pal::muted()));
-    }
-    if signed.same_name {
-        kit::badge(ui, SAME_NAME, kit::Tone::Warn);
-    }
-}
-
 pub const SAME_NAME: &str = "same name as another friend";
 
 fn ago(asked: u64) -> String {
@@ -132,6 +122,7 @@ fn ago(asked: u64) -> String {
 }
 
 /// What was pressed for a friend who is asking.
+#[derive(Clone)]
 pub enum Do {
     Connect(Request, String),
     Remove(Request),
@@ -176,6 +167,16 @@ impl HelpDesk {
     pub fn len(&self) -> usize {
         self.waiting.len()
     }
+
+    /// Who is asking: the request, their name and what their sign-in says.
+    pub fn requests(&self) -> &[(Request, String, SignedIn)] {
+        &self.waiting
+    }
+
+    /// One is being connected to: no second one until it has answered.
+    pub fn busy(&self) -> bool {
+        self.connecting.is_some()
+    }
 }
 
 /// The bar, one line per friend. Nothing while nobody asks, and on the
@@ -218,30 +219,17 @@ pub fn banner(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-/// The same friends as cards, with what their PC looks like (`about`).
-pub fn cards(desk: &HelpDesk, ui: &mut egui::Ui, about: impl Fn(&mut egui::Ui, &Request)) -> Option<Do> {
-    let mut todo = None;
-    for (request, name, signed) in &desk.waiting {
-        kit::card(ui, |ui| {
-            row(ui, desk, request, name, signed, &mut todo);
-            about(ui, request);
-        });
-        ui.add_space(12.0);
-    }
-    todo
-}
-
 /// Where one friend's request stands: the banner and the Inbox's cards say the
 /// same.
-struct Asked<'a> {
-    connecting: bool,
-    error: Option<&'a String>,
-    new: bool,
-    password: Option<&'a String>,
+pub struct Asked<'a> {
+    pub connecting: bool,
+    pub error: Option<&'a String>,
+    pub new: bool,
+    pub password: Option<&'a String>,
 }
 
 impl<'a> Asked<'a> {
-    fn of(desk: &'a HelpDesk, request: &'a Request) -> Self {
+    pub fn of(desk: &'a HelpDesk, request: &'a Request) -> Self {
         Asked {
             connecting: desk.connecting.as_ref().is_some_and(|(s, _)| *s == request.session),
             error: desk.error.as_ref().filter(|(s, _)| *s == request.session).map(|(_, why)| why),
@@ -250,7 +238,7 @@ impl<'a> Asked<'a> {
         }
     }
 
-    fn words(&self, request: &Request, name: &str) -> String {
+    pub fn words(&self, request: &Request, name: &str) -> String {
         match (self.error, self.new) {
             (Some(why), _) => format!("That didn't work for {name}: {why}"),
             _ if self.connecting => format!("Connecting to {name}…"),
@@ -259,41 +247,12 @@ impl<'a> Asked<'a> {
         }
     }
 
-    fn connect_label(&self) -> &'static str {
+    pub fn connect_label(&self) -> &'static str {
         if self.new { "Connect" } else { "Connect again" }
     }
 
-    fn remove_label(&self) -> &'static str {
+    pub fn remove_label(&self) -> &'static str {
         if self.new { "Dismiss" } else { "End" }
-    }
-}
-
-/// One friend: what they want or how it goes, and the buttons.
-fn row(ui: &mut egui::Ui, desk: &HelpDesk, request: &Request, name: &str, signed: &SignedIn, todo: &mut Option<Do>) {
-    let asked = Asked::of(desk, request);
-    let Asked { connecting, error, password, .. } = asked;
-    let (_, (remove, connect)) = kit::split_row(
-        ui,
-        |ui| {
-            // Level with the middle of the small buttons.
-            ui.add_space(5.0);
-            let words = asked.words(request, name);
-            ui.label(RichText::new(words).color(if error.is_some() { kit::pal::error() } else { kit::pal::text() }));
-            name_notes(ui, signed);
-        },
-        |ui| {
-            // Right to left: the first button added is the rightmost.
-            let remove = kit::small_button(ui, asked.remove_label(), !connecting);
-            let label = asked.connect_label();
-            let connect = password.is_some() && kit::small_button(ui, label, desk.connecting.is_none());
-            (remove, connect)
-        },
-    );
-    if remove {
-        *todo = Some(Do::Remove(request.clone()));
-    }
-    if let (true, Some(password)) = (connect, password) {
-        *todo = Some(Do::Connect(request.clone(), password.clone()));
     }
 }
 

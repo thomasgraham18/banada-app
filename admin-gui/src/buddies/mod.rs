@@ -177,6 +177,12 @@ impl BuddiesUi {
         self.page.reading.refresh();
     }
 
+    /// "Give a gift" on a friend's card leads here, with them picked.
+    pub fn pick_friend(&mut self, key: &str) {
+        self.page.place = Place::Buddies;
+        self.page.picked = Some(key.to_owned());
+    }
+
     /// "Open a pretend friend" elsewhere in Admin leads here.
     pub fn pick_pretend(&mut self) {
         self.page.place = Place::Buddies;

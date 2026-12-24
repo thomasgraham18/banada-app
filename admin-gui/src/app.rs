@@ -24,7 +24,6 @@ use crate::{
     minecraft_page::{MinecraftUi, PendingImport},
     mods_page::GameForm,
     pages::{self, bot::BotTab, friends::FriendsTab, packs::PacksTab, release::ReleaseTab, setup::SetupTab, Tab},
-    usage_page,
     theme::{self, *},
     worker::{self, Ctx, Event, Handle, Tunnel},
 };
@@ -118,16 +117,9 @@ pub struct App {
     pub access: Result<banada_admin::access::Access, String>,
     /// Who is blocked (`blocked.json`), read with `usage`; `Err` as for `access`.
     pub blocked: Result<banada_admin::block::Blocked, String>,
-    /// "Block" was pressed: the Usage page asks to confirm.
-    pub confirm_block: Option<crate::usage_page::ConfirmBlock>,
-    /// The "approve a PC's code" field on the Usage page.
-    pub approve_code: String,
-    /// "Clear log" was pressed: the Usage page asks to confirm.
-    pub confirm_clear: bool,
     /// Names being typed on the usage page, by install id.
     /// Friends' buddies as their apps last sent them, by install id (read with `usage`).
     pub buddies: std::collections::BTreeMap<String, banada_core::buddy::Buddy>,
-    pub usage_names: std::collections::BTreeMap<String, String>,
     /// Which games are open, and whether a PC is picked as the owner's (read
     /// with `usage`).
     pub open_games: Result<banada_admin::open_games::Choice, String>,
@@ -136,13 +128,6 @@ pub struct App {
     pub known_pcs: std::collections::BTreeSet<String>,
     /// The PCs left out of the lists (`banada_admin::hidden`).
     pub hidden_pcs: std::collections::BTreeSet<String>,
-    /// "Hide them" was pressed and not yet confirmed.
-    pub hide_asking: bool,
-    /// The buddy being picked for a friend, on the Usage page: (install id, buddy).
-    pub buddy_pick: Option<(String, banada_core::buddy::Buddy)>,
-    /// Which view the Friends page shows, and the PC picked there.
-    pub usage_tab: usage_page::Tab,
-    pub usage_selected: Option<String>,
     /// The install id to open on the Usage page (picked on Health).
     pub usage_focus: Option<String>,
     /// "Banada Admin X is ready" (see `self_update`).
@@ -165,6 +150,8 @@ pub struct App {
     pub buddies_ui: crate::buddies::BuddiesUi,
     /// The people on the Usage page, read again with `usage`.
     pub accounts: crate::accounts_card::AccountsUi,
+    /// What the Friends page is showing and asking (`pages::friends`).
+    pub friends: pages::friends::FriendsUi,
     /// Health's "what's new" box (for the packs about to change).
     pub publish_notes: String,
     /// Health's message to friends; `None` = read it again.
@@ -219,21 +206,17 @@ impl App {
             server_stats: Arc::default(),
             usage: None,
             buddies: Default::default(),
-            usage_names: Default::default(),
             known_pcs: Default::default(),
             open_games: Ok(Default::default()),
             own_pcs: false,
             hidden_pcs: Default::default(),
-            hide_asking: false,
             signin: Default::default(),
             owner: Default::default(),
             accounts: Default::default(),
+            friends: Default::default(),
             buddies_ui: Default::default(),
             bot: Default::default(),
-            buddy_pick: None,
             usage_focus: None,
-            usage_tab: Default::default(),
-            usage_selected: None,
             self_update: Default::default(),
             release: Default::default(),
             today: Default::default(),
@@ -243,9 +226,6 @@ impl App {
             discord: Default::default(),
             access: Ok(Default::default()),
             blocked: Ok(Default::default()),
-            confirm_block: None,
-            approve_code: String::new(),
-            confirm_clear: false,
             health: None,
             publish_notes: String::new(),
             site: None,
