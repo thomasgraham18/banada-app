@@ -37,6 +37,8 @@ Semantic Versioning.
 - Game hours has a new look: your hours in big, a bar for each month you can click to see its games, and buttons at the top to get to the other PC tools.
 - **Kings of the Ice has a new table:** a board of ice with the other buddy in the igloo doorway behind it,
   yours beside it, and the seldom-used things under More. The menu steps aside while you play.
+- **Whiteout has a new table:** its own cards, igloo doorways with a weather for each colour, on the big
+  table with the storm growing in the doorway behind it. The menu steps aside while you play.
 - **The sidebar is a signpost now.** Seven signs with pictures: Home, your buddy, Games, Minecraft, Mods, Files and
   Movies. Your buddy stands in the snow at the bottom, unless it is on the page already. On Home the village runs on behind it.
 - Games have their own sign. Downloads and Send files share one, called Files, with a switch between them.

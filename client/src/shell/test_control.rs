@@ -449,7 +449,14 @@ impl App {
                 let games = ["walrus", "icefall", "under-the-ice", "whiteout", "cold-bluff", "snow-doodle"];
                 let name = one_of(first, &games, str::to_owned, "game")?;
                 let game = [G::Board, G::FourInARow, G::Fleet, G::Cards, G::Dice, G::Draw][games.iter().position(|g| *g == name).unwrap_or(0)];
-                if !self.games.test_board(game, &self.settings, self.friends.others()) {
+                // "board whiteout storm": a fixed position of it.
+                if let Some(state) = words.next().filter(|_| game == G::Cards) {
+                    use crate::shell::games::room::screens::{open_whiteout, WHITEOUT_STATES};
+                    let state = one_of(Some(state), &WHITEOUT_STATES, |s| s.to_string(), "state")?;
+                    if !open_whiteout(&mut self.games.room, state, self.friends.others()) {
+                        return Err(format!("Couldn't set up {name} {state}."));
+                    }
+                } else if !self.games.test_board(game, &self.settings, self.friends.others()) {
                     return Err(format!("Couldn't set up {name}."));
                 }
                 self.go(Page::GameNight);
