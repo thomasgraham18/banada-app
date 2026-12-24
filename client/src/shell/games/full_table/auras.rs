@@ -421,7 +421,7 @@ impl Auras {
     }
 
     /// Lightning from your stack to every bet.
-    fn to_bets(&mut self, color: u32, s: f32) {
+    fn lightning_to_bets(&mut self, color: u32, s: f32) {
         let from = self.own.iter().copied().reduce(|a, b| if b.at.x > a.at.x { b } else { a });
         for b in self.mains() {
             if let Some(from) = from {
@@ -611,7 +611,7 @@ impl Auras {
             if now.money > self.was.money {
                 self.ignite(&MONEY[now.money], now.money as f32 / 3.0, high, s);
                 if now.money == 3 {
-                    self.to_bets(RED, s);
+                    self.lightning_to_bets(RED, s);
                 }
             }
             if now.run > self.was.run {

@@ -462,14 +462,14 @@ impl FriendsTable {
                 self.anim.pressed((0, [0; 3]), (main, sides), Spot::Purse);
                 ui.ctx().request_repaint();
             }
-        } else if {
+        } else {
             self.bet.again = false;
-            rack::go(ui, &p, &words, under, self.bet.up, can)
-        } {
-            let sides = self.bet.sides;
-            self.bet.placed(n);
-            self.on_ring = 0;
-            self.place(ui, desk, answer, n, sides, false);
+            if rack::go(ui, &p, &words, under, self.bet.up, can) {
+                let sides = self.bet.sides;
+                self.bet.placed(n);
+                self.on_ring = 0;
+                self.place(ui, desk, answer, n, sides, false);
+            }
         }
     }
 
