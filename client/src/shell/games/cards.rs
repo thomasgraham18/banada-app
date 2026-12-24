@@ -11,8 +11,9 @@ mod bets;
 pub(super) mod solo;
 pub(super) mod tonight;
 
-use banada_core::blackjack::{SideKind, SIDE_MAX};
+use banada_core::blackjack::SideKind;
 use super::{
+    full_table::Places,
     tabletop::{self, Stage, Top, TopRow},
     *,
 };
@@ -22,7 +23,6 @@ use crate::{
         economy::{walrus, walrus_would_help, WALRUS_TO},
         stats,
     },
-    services::settings::Book,
     shell::buddy::tale,
 };
 
@@ -60,8 +60,8 @@ pub(super) fn side_rule(kind: SideKind) -> String {
 pub(super) const REST: f64 = 0.7;
 /// How long a result stands before the table clears by itself, longer after a
 /// split, and how soon a press may hurry it.
-pub(super) const STANDS: f64 = 2.5;
-pub(super) const SPLIT_STANDS: f64 = 4.0;
+pub(super) const STANDS: f64 = 7.5;
+pub(super) const SPLIT_STANDS: f64 = 7.5;
 pub(super) const SKIP_AFTER: f64 = 0.35;
 /// Which Igloo 21 is on screen.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -145,21 +145,6 @@ fn if_it_ends(stake: Stake, outcome: Outcome) -> Gain {
     Round { stake, dealer: vec![], hands: vec![hand], asks: false, insured: 0, sides: Vec::new() }.gain()
 }
 
-/// What insurance of `cost` brings if the walrus has its blackjack.
-fn insurance_pays(stake: Stake, cost: u32) -> u32 {
-    let dealer = vec![rules::Card(0), rules::Card(12)];
-    Round { stake, dealer, hands: vec![], asks: false, insured: cost, sides: Vec::new() }.gain().shells.unsigned_abs() as u32
-}
-
-/// "+1.8B", "-25", "+1 salmon".
-fn signed(gain: Gain, money: Money) -> String {
-    if gain.shells != 0 {
-        let sign = if gain.shells < 0 { "-" } else { "+" };
-        return format!("{sign}{}", money.short(gain.shells.unsigned_abs() as u32));
-    }
-    change(gain, money.unit)
-}
-
 /// The same without the sign, with its noun: "1.8B shells", "1 sardine".
 fn amount_of(gain: Gain, money: Money) -> String {
     if gain.shells != 0 {
@@ -167,15 +152,6 @@ fn amount_of(gain: Gain, money: Money) -> String {
     }
     let part = |n: i64, one: &str, many: &str| (n != 0).then(|| format!("{} {}", n.unsigned_abs(), if n.abs() == 1 { one } else { many }));
     [part(gain.sardines, "sardine", "sardines"), part(gain.salmon, "salmon", "salmon")].into_iter().flatten().collect::<Vec<_>>().join(" and ")
-}
-
-/// "1.8B", "2 sardines": `times` stakes.
-fn stake_short(stake: Stake, times: u32, money: Money) -> String {
-    match stake {
-        Stake::Shells(n) => money.short(n * times),
-        Stake::Sardine => kit::plural(times as usize, "sardine"),
-        Stake::Salmon => format!("{times} salmon"),
-    }
 }
 
 /// Where the page goes on under the top row.
@@ -217,38 +193,21 @@ pub(super) enum Reply {
     Insure,
 }
 
-/// The question when the Walrus shows an ace, and what answers it.
+/// What answers him when the Walrus shows an ace.
 pub(super) struct Question {
-    pub title: &'static str,
-    pub sentence: String,
-    /// Under "No thanks".
-    pub no: &'static str,
-    /// Under the other answer.
+    /// Under "Even money".
     pub yes: String,
     /// The other answer's name: its accessible one, and what is written on it.
     pub shows: &'static str,
 }
 
-pub(super) fn question_words(round: &Round, money: Money, can_insure: bool) -> Question {
+pub(super) fn question_words(round: &Round, money: Money) -> Question {
     let cost = round.insurance().unwrap_or(0);
     if round.even_money() {
         let now = amount_of(if_it_ends(round.stake, Outcome::EvenMoney), money);
-        let wait = amount_of(if_it_ends(round.stake, Outcome::Blackjack), money);
-        Question { title: "Even money?", sentence: format!("He shows an ace. Take {now} now, or wait: {wait}, unless he has one too."), no: "wait for his card", yes: format!("take {now}"), shows: "Even money" }
+        Question { yes: format!("take {now} now"), shows: "Even money" }
     } else {
-        let pays = money.named(insurance_pays(round.stake, cost));
-        let short = if can_insure { String::new() } else { format!(" You have {}.", too_dear(round.stake, money)) };
-        Question { title: "Insurance?", sentence: format!("It costs {} and pays {pays} if he has blackjack.{short}", money.short(cost)), no: "play on without it", yes: format!("costs {}", money.short(cost)), shows: "Insurance" }
-    }
-}
-
-/// What a double, a split or insurance would be short of.
-fn too_dear(stake: Stake, money: Money) -> &'static str {
-    match stake {
-        Stake::Shells(_) if money.play => "not enough chips",
-        Stake::Shells(_) => "not enough shells",
-        Stake::Sardine => "no sardine to add",
-        Stake::Salmon => "no salmon to add",
+        Question { yes: format!("{} more", money.short(cost)), shows: "Insurance" }
     }
 }
 
@@ -419,6 +378,8 @@ impl Cards {
         if self.rules && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             self.rules = false;
         }
+        // While the rules are read, keys play nothing.
+        crate::shell::games::full_table::rack::keys_off(ui.ctx(), self.rules);
         let mut nav = None;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             let page = ui.max_rect();
@@ -448,7 +409,7 @@ impl Cards {
                     }
                 }
             }
-            if self.rules && self.rules_panel(ui, under, mode, desk.settings) {
+            if self.rules && self.rules_panel(ui, page, mode, desk) {
                 nav = Some(Nav::Go(Page::Fair));
             }
         });
@@ -459,7 +420,7 @@ impl Cards {
     /// be seen.
     fn top(&mut self, ui: &mut egui::Ui, stage: &Stage, desk: &mut Desk, mode: Mode, offered: bool, shown: IglooSave) -> Option<Nav> {
         let note: Option<(String, Color32)> = match mode {
-            Mode::Solo => self.solo.note(&shown, stage.small),
+            Mode::Solo => None,
             Mode::Friends => None,
             Mode::Today => self.daily.at_table().then(|| ("play chips here".to_owned(), kit::pal::muted())),
         };
@@ -536,41 +497,76 @@ impl Cards {
         (!asked && !self.solo.helped).then_some(line)
     }
 
-    /// Igloo 21's rules, over the table until "Rules" or Escape again. True
-    /// when the odds were asked for.
-    fn rules_panel(&self, ui: &mut egui::Ui, under: Rect, mode: Mode, settings: &mut SettingsStore) -> bool {
+    /// Igloo 21's rules in a pop-up under "Rules", until "Rules" again,
+    /// Escape or a click beside it. True when the odds were asked for.
+    fn rules_panel(&mut self, ui: &mut egui::Ui, page: Rect, mode: Mode, desk: &mut Desk) -> bool {
+        let places = Places::long(page);
+        let beside = ui.interact(page, ui.scope_id().with("rules-behind"), Sense::click());
+        ui.painter().rect_filled(page, 0, Color32::from_rgba_unmultiplied(7, 11, 31, 128));
+        let unit = economy::bet_unit(desk.igloo.get());
+        let money = Money { unit, play: mode == Mode::Today };
+        let small = places.small;
+        let pick = |big: f32, little: f32| places.len(if small { little } else { big }).max(if small { little * 0.85 } else { big * 0.7 });
+        let (size, name_wide, gap) = (pick(15.0, 12.5), pick(118.0, 96.0), pick(20.0, 12.0));
+        let pad = vec2(pick(30.0, 20.0), pick(24.0, 16.0));
+        let mut lines: Vec<(String, String)> = vec![
+            ("The game".into(), "Get closer to 21 than the Walrus without going over. He stands on 17.".into()),
+            ("Blackjack".into(), "An ace and a ten as your first two cards. Pays 3 to 2.".into()),
+        ];
+        for kind in [SideKind::Pairs, SideKind::Poker, third_now()] {
+            let rule = side_rule(kind);
+            lines.push((kind.name().into(), rule));
+        }
+        let bets = match mode {
+            Mode::Today => "One hand, with play chips. The same ten hands for every friend, one try a day.".to_owned(),
+            Mode::Friends => format!("One hand, {} at most. Side bets up to {}. Right-click takes a chip back.", money.short(MAX_BET), money.short(rules::SIDE_MAX)),
+            Mode::Solo => format!("Up to three hands, {} on each. Side bets up to {}. Right-click takes a chip back.", money.short(MAX_BET), money.short(rules::SIDE_MAX)),
+        };
+        lines.push(("Your bets".into(), bets));
+        if mode == Mode::Friends {
+            lines.extend(self.table.rules_words().into_iter().map(|words| (String::new(), words)));
+        }
+        let right = page.right() - places.len(if small { 190.0 } else { 292.0 });
+        let top = page.top() + places.len(if small { 72.0 } else { 78.0 }).max(64.0);
+        let wide = (places.len(640.0).max(460.0)).min(page.width() - 24.0);
+        let left = (right - wide).max(page.left() + 12.0);
+        let room = Rect::from_min_max(pos2(left, top), pos2(left + wide, page.bottom() - 12.0));
+        let mut over = ui.new_child(egui::UiBuilder::new().id_salt("rules").max_rect(room));
         let mut odds = false;
-        // Nothing under it takes a press.
-        ui.interact(under, ui.scope_id().with("rules-behind"), Sense::click_and_drag());
-        ui.painter().rect_filled(under, 0, kit::look().ground.gamma_multiply(0.85));
-        let page = Stage::page(ui.ctx(), under, tabletop::PAGE);
-        let wide = under.width().min(page.len(680.0)) - 24.0;
-        let place = Rect::from_min_size(pos2(under.center().x - wide / 2.0, under.top() + 8.0), vec2(wide, under.height() - 16.0));
-        let mut over = ui.new_child(egui::UiBuilder::new().id_salt("rules").max_rect(place));
-        egui::Frame::new().fill(kit::look().ground).stroke(Stroke::new(1.5, kit::pal::cyan())).corner_radius(kit::radius::CARD).inner_margin(18).show(&mut over, |ui| {
+        let cyan = kit::pal::cyan();
+        let ground = Color32::from_rgb(7, 11, 31);
+        let glow = over.painter().add(egui::Shape::Noop);
+        let shown = egui::Frame::new().fill(ground).stroke(Stroke::new(2.0, cyan)).corner_radius(14).inner_margin(egui::Margin::symmetric(pad.x as i8, pad.y as i8)).show(&mut over, |ui| {
             ui.set_width(ui.available_width());
-            let friends = if mode == Mode::Friends { self.table.rules_words() } else { Vec::new() };
-            let mut high = place.height() - 40.0;
-            let top = ui.cursor().top();
-            odds = super::odds_link(ui, settings.get());
-            high -= ui.cursor().top() - top;
-            // The hands of the day have no such line: everybody would play alike.
-            if mode != Mode::Today {
-                let top = ui.cursor().top();
-                let mut book = settings.get().book();
-                ui.label("\"By the book\" line: the best move by the odds, over your hand.");
-                ui.horizontal_wrapped(|ui| {
-                    for (choice, words) in [(Book::Losing, "When I'm losing"), (Book::Always, "Always"), (Book::Never, "Never")] {
-                        if ui.radio_value(&mut book, choice, words).changed() {
-                            settings.update(|s| s.set_book(book));
-                        }
-                    }
-                });
-                ui.add_space(space::S);
-                high -= ui.cursor().top() - top;
-            }
-            egui::ScrollArea::vertical().max_height(high).show(ui, |ui| house_rules(ui, &page, mode, &friends));
+            ui.spacing_mut().item_spacing.y = pick(8.0, 5.0);
+            ui.label(RichText::new("Igloo 21").font(kit::script(pick(32.0, 24.0))).color(kit::pal::warm_white()));
+            egui::ScrollArea::vertical().max_height(room.height() - pad.y * 2.0 - pick(80.0, 60.0)).show(ui, |ui| {
+                for (name, what) in &lines {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        let (rect, _) = ui.allocate_exact_size(vec2(name_wide, size * 1.3), Sense::hover());
+                        ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, name, text_strong(size), cyan);
+                        ui.add(egui::Label::new(RichText::new(what).font(text(size)).color(kit::pal::text())).wrap());
+                    });
+                }
+                odds = super::odds_link(ui, desk.settings.get());
+            });
         });
+        let card = shown.response.rect;
+        let shadow = egui::epaint::Shadow { offset: [0, 0], blur: 18, spread: 1, color: cyan.gamma_multiply(0.38) };
+        over.painter().set(glow, shadow.as_shape(card, 14));
+        // Its thicker lip, and the tail up to "Rules".
+        over.painter().hline(card.left() + 10.0..=card.right() - 10.0, card.bottom() - 2.5, Stroke::new(3.0, cyan));
+        let x = (page.right() - places.len(if small { 56.0 } else { 72.0 }) - 8.0).clamp(card.left() + 18.0, card.right() - 18.0);
+        let tail = vec![pos2(x - 8.0, card.top() + 1.0), pos2(x, card.top() - 7.0), pos2(x + 8.0, card.top() + 1.0)];
+        over.painter().add(egui::Shape::convex_polygon(tail.clone(), ground, Stroke::NONE));
+        over.painter().add(egui::Shape::line(tail, Stroke::new(2.0, cyan)));
+        // A click beside it closes it (not one that opened it).
+        let on_card = ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| card.contains(p));
+        if beside.clicked() && !on_card {
+            self.rules = false;
+            ui.ctx().request_repaint();
+        }
         odds
     }
 }
@@ -585,147 +581,11 @@ pub(super) fn hurried(ui: &egui::Ui, table: Rect) -> bool {
     click || key(egui::Key::Space) || key(egui::Key::Enter)
 }
 
-/// What is printed on the table.
-const TABLE_RULES: [&str; 2] = [
-    "8 decks · Walrus stops at 17 · blackjack pays 3 to 2",
-    "Insurance pays 2 to 1 · split up to 4 hands · surrender gets half back",
-];
-
-/// The round as a whole left the player with more than before it. A sardine
-/// for a salmon is more.
-fn came_out_ahead(gain: Gain) -> bool {
-    gain.shells > 0 || gain.salmon > 0 || (gain.shells == 0 && gain.sardines > 0)
-}
-
-/// How it ended: the headline, and one short sentence under it.
-fn headline_words(round: &Round, money: Money) -> (String, String) {
-    let gain = round.hand_gain();
-    let only = if round.hands.len() == 1 { round.hands[0].outcome } else { None };
-    let what = match gain.shells {
-        0 => amount_of(gain, money),
-        n => money.short(n.unsigned_abs() as u32),
-    };
-    let mut sentence = result_lines(round, money).join(" ");
-    if only == Some(Outcome::Surrender) {
-        if let Stake::Shells(n) = round.stake {
-            sentence = format!("You get {} back.", money.short(n - gain.shells.unsigned_abs() as u32));
-        }
-        return ("Surrendered".to_owned(), sentence);
-    }
-    let blackjack = only == Some(Outcome::Blackjack);
-    // A sardine that came out a salmon.
-    if gain.sardines < 0 && gain.salmon > 0 {
-        return (if blackjack { "Blackjack!" } else { "You win" }.to_owned(), "Your sardine becomes a salmon.".to_owned());
-    }
-    let net = gain.shells + gain.sardines + gain.salmon;
-    let title = match () {
-        _ if net > 0 && blackjack => format!("Blackjack! You win {what}"),
-        _ if net > 0 => format!("You win {what}"),
-        _ if net < 0 => "Walrus wins".to_owned(),
-        _ if only == Some(Outcome::Push) => {
-            sentence.push_str(" Your bet comes back.");
-            "Push".to_owned()
-        }
-        _ => "Even".to_owned(),
-    };
-    (title, sentence)
-}
-
-/// The two totals against each other, and the insurance, in a sentence each.
-pub(super) fn result_lines(round: &Round, money: Money) -> Vec<String> {
-    let dealer = rules::total(&round.dealer).0;
-    let mut out = Vec::new();
-    match round.hands.as_slice() {
-        [hand] => {
-            let mine = hand.total();
-            out.push(match hand.outcome {
-                Some(Outcome::Win) if dealer > 21 => format!("He went over with {dealer}."),
-                Some(Outcome::Win) => format!("Your {mine} beats his {dealer}."),
-                Some(Outcome::Lose) if rules::natural(&round.dealer) => "His ace and ten: blackjack.".to_owned(),
-                Some(Outcome::Lose) => format!("His {dealer} beats your {mine}."),
-                Some(Outcome::Push) => format!("{mine} each."),
-                Some(Outcome::Bust) => format!("Your {mine} went over 21."),
-                Some(Outcome::Blackjack) if dealer > 21 => format!("Your ace and ten: blackjack. He went over with {dealer}."),
-                Some(Outcome::Blackjack) => format!("Your ace and ten beat his {dealer}."),
-                Some(Outcome::EvenMoney) => "Paid before he looked.".to_owned(),
-                Some(Outcome::Surrender) => "Half of your bet comes back.".to_owned(),
-                None => return out,
-            });
-        }
-        _ => out.push(format!("He has {dealer}.")),
-    }
-    if round.insured > 0 {
-        out.push(match rules::natural(&round.dealer) {
-            true => format!("Insurance paid {}.", money.named(insurance_pays(round.stake, round.insured))),
-            false => format!("Insurance lost {}.", money.named(round.insured)),
-        });
-    }
-    out
-}
-
-fn change(gain: Gain, unit: Shells) -> String {
-    let part = |n: i64, one: &str, many: &str| (n != 0).then(|| format!("{n:+} {}", if n.abs() == 1 { one } else { many }));
-    let shells = (gain.shells != 0).then(|| signed_shells(gain.shells, unit));
-    let parts = [shells, part(gain.sardines, "sardine", "sardines"), part(gain.salmon, "salmon", "salmon")];
-    parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
-}
-
-/// "+25 shells", "-1 shell": `n` chips of `unit` shells.
-pub(super) fn signed_shells(n: i64, unit: Shells) -> String {
-    let sign = if n < 0 { "-" } else { "+" };
-    format!("{sign}{}", rules::in_shells(n.unsigned_abs(), unit).count())
-}
 
 /// "4/14" while an ace can be both.
 pub(super) fn total_words(cards: &[rules::Card]) -> String {
     let (total, soft) = rules::total(cards);
     if soft && total != 21 { format!("{}/{total}", total - 10) } else { total.to_string() }
-}
-
-/// Igloo 21's rules, one short line each, and how this way to play goes.
-/// `friends`: what the friends' table says about its deal.
-fn house_rules(ui: &mut egui::Ui, page: &Stage, mode: Mode, friends: &[String]) {
-    let k = page.u;
-    let words = |ui: &mut egui::Ui, words: &str, color: Color32| {
-        ui.add(egui::Label::new(RichText::new(words).font(text(14.0 * k)).color(color)).wrap());
-    };
-    tabletop::heading(ui, page, "House rules", kit::pal::coral());
-    words(ui, "Get closer to 21 than the Walrus without going over.", kit::pal::warm_white());
-    for line in TABLE_RULES {
-        words(ui, line, kit::pal::mint());
-    }
-    ui.add_space(space::XS * k);
-    for (name, what) in [
-        ("Blackjack", "An ace and a ten as your first two cards. Paid in whole shells."),
-        ("Double", "On your first two cards: double your bet and get one more card."),
-        ("Split", "Two cards of the same value make two hands, up to 4. Split aces get one card each."),
-        ("Insurance", "Walrus shows an ace: costs half your bet, pays 2 to 1 if it has blackjack. Shells only."),
-        ("Surrender", "Instead of your first move: give up and get half your bet back. Shells only."),
-        ("Treats", "Win a treat bet and you get another. A blackjack turns a sardine into a salmon."),
-        ("Side bets", "Optional, beside a bet of shells, 5 to 25 chips each, paid when the hand is over. Pairs and 21+3 are always there. The third changes every Monday, the same for everyone."),
-        ("Pairs", "Your first two cards are a pair: 8 to 1, or 25 to 1 if they match in suit."),
-        ("21+3", "Your two cards and the Walrus's open one as a poker hand: flush 5, straight 10, three of a kind 30, straight flush 40, suited three of a kind 100 to 1."),
-        (third_now().name(), &side_rule(third_now())),
-    ] {
-        ui.horizontal_top(|ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(86.0, 18.0) * k, Sense::hover());
-            ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, name, text_strong(14.0 * k), kit::pal::warm_white());
-            words(ui, what, kit::pal::text());
-        });
-    }
-    words(ui, "Shells here are play money: they can't be bought or cashed in.", kit::pal::muted());
-    let table: Vec<&str> = match mode {
-        Mode::Solo => vec!["You can play up to three hands at once. Each has its own top bet and takes its own side bets."],
-        Mode::Friends => friends.iter().map(String::as_str).collect(),
-        Mode::Today => vec!["Hands of the day: the same ten hands for every friend, with play chips. One try a day; most chips wins. No treats."],
-    };
-    if !table.is_empty() {
-        ui.add_space(space::S * k);
-        tabletop::heading(ui, page, "At this table", kit::pal::coral());
-        for line in table {
-            words(ui, line, kit::pal::text());
-        }
-    }
 }
 
 #[cfg(test)]

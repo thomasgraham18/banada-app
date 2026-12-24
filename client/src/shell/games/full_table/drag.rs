@@ -4,7 +4,7 @@
 //! It knows no rule. The screen says which spots take a chip (by trying the
 //! same press a click makes) and does what was dropped.
 
-use eframe::egui::{self, vec2, Color32, CursorIcon, Painter, Pos2, Shape};
+use eframe::egui::{self, vec2, CursorIcon, Painter, Pos2};
 
 use crate::services::card_sounds::{self, Cue};
 
@@ -52,6 +52,8 @@ pub(in crate::shell::games) struct Draggable<'a> {
     pub takes: &'a dyn Fn(usize) -> Vec<(Place, At)>,
     /// Every spot on the table: a bet let go on another one stays.
     pub spots: &'a [(Place, At)],
+    /// A chip let go on Mr. Walrus tips him.
+    pub tips: bool,
 }
 
 /// What was let go where it does something. `from`: where.
@@ -65,6 +67,8 @@ pub(in crate::shell::games) enum Dropped {
     Refused { chip: usize, place: Place, at: At },
     /// The top chip of a spot, worth `chip`, off by a right click.
     Peel { place: Place, at: At, chip: u32 },
+    /// Rack chip `chip` let go on Mr. Walrus.
+    Tip { chip: usize, from: Spot },
 }
 
 /// The pile that lies at a spot, and how wide it is.
@@ -145,6 +149,9 @@ impl Scene {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
             if let Held::Chip(i) = held {
                 light(ui.painter(), places, &(look.takes)(i), p);
+                if look.tips {
+                    zone(ui.painter(), places, places.area(places.tip_zone()).contains(p));
+                }
             }
         }
         None
@@ -166,6 +173,9 @@ impl Scene {
             Held::Chip(chip) => {
                 if let Some((place, at)) = under(places, &(look.takes)(chip), p).filter(|_| open) {
                     return Some(Dropped::Put { chip, place, at, from });
+                }
+                if look.tips && places.area(places.tip_zone()).contains(p) {
+                    return Some(Dropped::Tip { chip, from });
                 }
                 // Back into the rack.
                 let amount = self.flights.values.get(chip).copied().unwrap_or(0);
@@ -209,7 +219,7 @@ impl Scene {
             }
             Held::Bet(place, spot, amount) => {
                 let d = places.len(places.width(pile_at(place, spot).2));
-                let shapes = chips::pile(painter, at, d, places.small, &chips::stack(amount, &self.flights.values), &say(amount));
+                let shapes = chips::pile(painter, at, d, &chips::stack(amount, &self.flights.values), &say(amount));
                 (shapes, d)
             }
         };
@@ -219,22 +229,32 @@ impl Scene {
     }
 }
 
-/// The spots that take the chip, lit; the one under it lit more.
+/// The spot the chip in hand is over, if it takes it, lit purple.
 fn light(painter: &Painter, places: &Places, takes: &[(Place, At)], p: Pos2) {
-    let on = under(places, takes, p);
-    for &(place, at) in takes {
-        let shape = spot::shape_of(places, place, at);
-        let hot = on == Some((place, at));
-        let fill: Color32 = ink::CYAN.gamma_multiply(if hot { 0.3 } else { 0.08 });
-        // A tab is not convex: filled by its box's worth of triangles.
-        painter.add(Shape::Path(egui::epaint::PathShape { points: shape.clone(), closed: true, fill: if matches!(at, At::Ring) { fill } else { Color32::TRANSPARENT }, stroke: Default::default() }));
-        if let At::Tab(_) = at {
+    let Some((place, at)) = under(places, takes, p) else { return };
+    let shape = spot::shape_of(places, place, at);
+    let fill = rgba(0x1230_63a0);
+    match at {
+        At::Ring => {
+            painter.add(draw::filled(shape.clone(), fill));
+        }
+        // An arc is not convex: filled strip by strip.
+        At::Tab(_) => {
             let half = shape.len() / 2;
             for j in 1..half {
                 painter.add(draw::filled(vec![shape[j - 1], shape[j], shape[shape.len() - 1 - j], shape[shape.len() - j]], fill));
             }
         }
-        painter.add(draw::closed(shape.clone(), places.len(if hot { 8.0 } else { 6.0 }), ink::CYAN.gamma_multiply(0.25)));
-        painter.add(draw::closed(shape, places.len(if hot { 3.0 } else { 2.0 }), ink::CYAN));
     }
+    spot::glow(painter, places, &shape, 1.0);
+    painter.add(draw::closed(shape, places.len(3.0), ink::VIOLET));
+}
+
+/// Where a chip in hand tips him: a quiet box, lit while the chip is over it.
+fn zone(painter: &Painter, places: &Places, over: bool) {
+    let area = places.area(places.tip_zone());
+    let color = if over { ink::AMBER } else { ink::LINE };
+    painter.rect(area, places.len(14.0), rgba(0x070b_1f66), egui::Stroke::new(places.len(if over { 3.0 } else { 1.5 }), color), egui::StrokeKind::Inside);
+    let at = egui::pos2(area.center().x, area.top() + places.len(16.0));
+    painter.text(at, egui::Align2::CENTER_CENTER, "TIP", banada_ui::mono_bold(places.label(places.pick(13.0, 11.0))), color);
 }

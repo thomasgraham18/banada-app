@@ -331,6 +331,12 @@ pub fn table_more(save: &mut IglooSave, round: u64, more: u32) -> bool {
     true
 }
 
+/// A tip for Mr. Walrus: shells spent, never more than there are. No card, bet
+/// or odds is touched.
+pub fn tip(save: &mut IglooSave, shells: Shells) -> bool {
+    save.shells.pay(shells)
+}
+
 /// What was just put down never left: it couldn't be saved.
 pub fn table_undo(save: &mut IglooSave, more: u32, bet: bool) {
     let Some(held) = save.held.as_mut() else { return };

@@ -28,7 +28,7 @@ use super::{
         solo::{
             fly,
             show::{self, Show, Stage as At, Step},
-            words::{move_words, result_of},
+            words::head_of,
         },
         Money, REST, SPLIT_STANDS, STANDS,
     },

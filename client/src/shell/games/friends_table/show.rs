@@ -6,7 +6,7 @@ use banada_core::blackjack::{Side, SideKind};
 use banada_ui::feel::Blow;
 
 use super::*;
-use crate::shell::games::full_table::{Flight, Flights, Knock, Pile, Place as Ring, Places, Scene, Spot, Width};
+use crate::shell::games::full_table::{Flight, Flights, HandAt, Knock, Pile, Place as Ring, Places, Scene, Spot, Width};
 
 /// From the result to Mr. Walrus paying, to his chips landing, and from a
 /// chip leaving for the purse to its number counting up.
@@ -28,6 +28,12 @@ fn ring_color(amount: u32) -> Color32 {
 /// (the fifth, seen only when looking on).
 pub(super) fn chip_spot(slot: Option<usize>) -> Spot {
     slot.map_or(Spot::Bet(Ring::Middle), |i| Spot::Seat(i as u8))
+}
+
+/// Where hand `h` of your `of` stands: you have the middle place.
+pub(super) fn my_hand(h: usize, of: usize) -> HandAt {
+    let of = of.max(1) as u8;
+    HandAt { place: Ring::Middle, h: h as u8, k: of, places: 1, count: of }
 }
 
 /// The round's end as it was first shown.
@@ -151,7 +157,7 @@ impl Show {
         let was = std::mem::replace(&mut self.theirs_bet[seat], staked);
         let now = self.now();
         if betting && was == 0 && staked > 0 && self.looked {
-            let from = slot.map_or(Spot::Me, |i| Spot::Buddy(i as u8));
+            let from = slot.map_or(Spot::RackMiddle, |i| Spot::Buddy(i as u8));
             let flight = Flight::new(staked.into(), from, chip_spot(slot), now).widths(Width::both(24.0), Width::SEAT).onto(Pile::Seat(seat as u8));
             let lands = self.theirs[seat].fly(flight);
             self.scene.flights.knock(Pile::Seat(seat as u8), chip_spot(slot), Width::SEAT, ring_color(staked), lands);
@@ -213,15 +219,9 @@ impl Show {
         self.hands.clear();
     }
 
-    /// Where side bet `i` lies while `of` hands are played.
-    pub fn side_spot(sides: &[u32; 3], i: usize, of: usize) -> (Spot, Width) {
-        let slot = sides[..i].iter().filter(|n| **n > 0).count() as u8;
-        let count = sides.iter().filter(|n| **n > 0).count() as u8;
-        if of <= 1 {
-            (Spot::SideRight { slot }, Width::SIDE)
-        } else {
-            (Spot::SideUnder { from: 0, hands: of as u8, of: of as u8, slot, count }, Width::UNDER)
-        }
+    /// Where side bet `i` lies while `of` hands are played: in its arc.
+    pub fn side_spot(i: usize, of: usize) -> (Spot, Width) {
+        (Spot::Side(my_hand(0, of), i as u8), Width::SIDE)
     }
 
     /// Your chips in a hand: they move to the pile line with the deal, more
@@ -244,17 +244,17 @@ impl Show {
             for (h, &n) in full.iter().enumerate() {
                 let was = self.hands.get(h).copied().unwrap_or(0);
                 let onto = Pile::Hand(h as u8);
-                let spot = Spot::Hand { hand: h as u8, of: of as u8 };
+                let spot = Spot::Hand(my_hand(h, of));
                 if new && h == 0 && self.bare {
                     self.scene.flights.fly(Flight::new(n.into(), Spot::Bet(Ring::Middle), spot, now).onto(onto).knock(Knock::None).ms(260.0));
                 } else if !new && n > was {
-                    let flight = Flight::new((n - was).into(), Spot::Purse, spot, now).widths(Width::both(30.0), Width::hand(of)).onto(onto).ms(520.0);
+                    let flight = Flight::new((n - was).into(), Spot::Purse, spot, now).widths(Width::both(30.0), Width::BET).onto(onto).ms(520.0);
                     self.scene.flights.fly(flight);
                 }
             }
             if new && self.bare {
                 for i in (0..3).filter(|&i| chosen[i] > 0) {
-                    let (to, width) = Show::side_spot(&chosen, i, of);
+                    let (to, width) = Show::side_spot(i, of);
                     let flight = Flight::new(chosen[i].into(), Spot::Tab(Ring::Middle, i as u8), to, now + 0.06 * i as f64).widths(Width::SIDE, width).onto(Pile::Side(Ring::Middle, i as u8)).knock(Knock::None).ms(320.0);
                     self.scene.flights.fly(flight);
                 }
@@ -269,12 +269,11 @@ impl Show {
             if self.looked {
                 for i in 0..3 {
                     let Some(side) = chair.sides.iter().find(|s| s.kind.slot() == i && s.chips > 0) else { continue };
-                    let (at, width) = Show::side_spot(&chosen, i, of);
+                    let (at, width) = Show::side_spot(i, of);
                     if lost(side, false) {
                         self.scene.flights.fly(Flight::new(side.chips.into(), at, Spot::Walrus, now + 0.07 * i as f64).widths(width, width.times(0.6)).ms(520.0));
                     } else {
-                        let kept: [u32; 3] = std::array::from_fn(|j| if chair.sides.iter().any(|s| s.kind.slot() == j && lost(s, false)) { 0 } else { chosen[j] });
-                        let (at, width) = Show::side_spot(&kept, i, of);
+                        let (at, width) = Show::side_spot(i, of);
                         self.scene.flights.knock(Pile::Side(Ring::Middle, i as u8), at, width, RINGS[0], now);
                     }
                 }
@@ -300,12 +299,12 @@ impl Show {
             let count = back.len();
             // A lost Bust bet has lain there until now.
             for side in chair.sides.iter().filter(|s| s.kind == SideKind::Bust && s.pays == 0) {
-                let (at, width) = Show::side_spot(&chosen, side.kind.slot(), count);
+                let (at, width) = Show::side_spot(side.kind.slot(), count);
                 self.scene.flights.fly(Flight::new(side.chips.into(), at, Spot::Walrus, now + PAY).widths(width, width.times(0.6)).ms(520.0));
             }
             for (h, (&b, &f)) in back.iter().zip(&full).enumerate() {
-                let spot = Spot::Hand { hand: h as u8, of: count as u8 };
-                let width = Width::hand(count);
+                let spot = Spot::Hand(my_hand(h, count));
+                let width = Width::BET;
                 if b < f {
                     self.scene.flights.fly(Flight::new((f - b).into(), spot, Spot::Pay, now + PAY).widths(width, width.times(0.5)).ms(560.0));
                 } else if b > f {
@@ -316,7 +315,7 @@ impl Show {
                 }
             }
             for i in (0..3).filter(|&i| wins[i] > 0) {
-                let (at, width) = Show::side_spot(&alive, i, count);
+                let (at, width) = Show::side_spot(i, count);
                 let paid = Flight::new(wins[i].into(), Spot::Pay, at, now + PAY + 0.14 + 0.12 * i as f64).widths(Width::both(24.0), width).onto(Pile::Side(Ring::Middle, i as u8)).knock(Knock::Mint).ms(620.0);
                 self.scene.flights.fly(paid);
                 let home = Flight::new((chosen[i] + wins[i]).into(), at, Spot::Purse, end.home() + 0.08 * i as f64).widths(width, Width::both(22.0)).ms(620.0);

@@ -42,7 +42,8 @@ pub(super) use drag::{pile_at, Draggable, Dropped};
 pub(super) use draw::{ink, Xf};
 pub(super) use flights::{Flight, Flights, Knock, Pile};
 pub(super) use why::Why;
-pub(super) use places::{Move, Place, Places, Spot, Width};
+pub(super) use places::{Fan, HandAt, Move, Place, Places, Spot, Width};
+pub(super) use cards::Cover;
 
 /// The chips of a full rack. A screen with fewer says so in `Places::chips`.
 pub(super) const RACK: usize = 5;
@@ -59,18 +60,10 @@ pub(super) enum Clip {
     Groan,
     /// He takes.
     Pleased,
-}
-
-/// The book's move, as its button is coloured and named.
-pub(super) fn book_words(best: banada_core::odds::Move) -> (Move, &'static str) {
-    use banada_core::odds::Move as Best;
-    match best {
-        Best::Hit => (Move::Hit, "Hit"),
-        Best::Stand => (Move::Stand, "Stand"),
-        Best::Double => (Move::Double, "Double"),
-        Best::Split => (Move::Split, "Split"),
-        Best::Surrender => (Move::Surrender, "Surrender"),
-    }
+    /// He looks at the corner of his hidden card.
+    Peek,
+    /// The rare long look before a deal, which ends in a nod.
+    Look,
 }
 
 impl Clip {
@@ -83,6 +76,8 @@ impl Clip {
             Clip::Nod => ("nod", 32.0 / 14.0, 1.0),
             Clip::Groan => ("groan", 39.0 / 14.0, 1.0),
             Clip::Pleased => ("pleased", 1.5, 1.0),
+            Clip::Peek => ("count", 1.1, 1.0),
+            Clip::Look => ("nod", 2.2, 1.0),
         }
     }
 }
@@ -246,6 +241,28 @@ impl Scene {
     /// moves slides over, and a card that was face down (`None`) turns over.
     /// `dim`: its hand is not in play.
     pub fn card(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, face: Option<Card>, dim: bool) {
+        self.card_covered(painter, places, id, rest, face, dim, Cover::No);
+    }
+
+    /// His hidden card while he lifts its corner: `lift` of the way up (0 to
+    /// 1), tilted as his flipper has it.
+    pub fn peeked(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, lift: f32) {
+        let at = self.motion.slide(motion::key("card-at", id), rest.min, 0.28);
+        let rect = places.area(Rect::from_min_size(at, rest.size()));
+        let xf = Xf { about: rect.center(), shift: vec2(0.0, -places.len(7.0) * lift), angle: -5f32.to_radians() * lift, ..Xf::about(rect.center()) };
+        let mut shapes = cards::shapes(painter, rect, places.s, None, Cover::No);
+        // The corner he turns up.
+        let c = rect.width() * 0.62 * lift;
+        if c > 0.5 {
+            let (left, low) = (rect.left(), rect.bottom());
+            shapes.push(draw::filled(vec![pos2(left, low - c), pos2(left + c, low - c), pos2(left + c, low)], draw::ink::WARM));
+        }
+        draw::paint(painter, shapes, xf);
+    }
+
+    /// The same, with the next card of its fan lying over it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn card_covered(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, face: Option<Card>, dim: bool, cover: Cover) -> bool {
         let at = self.motion.slide(motion::key("card-at", id), rest.min, 0.28);
         let rect = Rect::from_min_size(at, rest.size());
         if self.motion.appears(motion::key("card-in", id)) {
@@ -259,10 +276,12 @@ impl Scene {
         if self.moves && (deal.shift.length() > 1.0 || (at - rest.min).length() > 1.0) {
             banada_ui::living::watch(painter.ctx(), places.at(rect.center() + deal.shift));
         }
-        let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, scale: deal.scale * vec2(narrow, 1.0), light: if dim { 0.5 } else { 1.0 }, ..deal };
+        let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, scale: deal.scale * vec2(narrow, 1.0), light: if dim { 0.52 } else { 1.0 }, ..deal };
         if !cards::themed(painter, places.area(rect), xf, &self.look, face) {
-            draw::paint(painter, cards::shapes(painter, places.area(rect), places.s, face), xf);
+            draw::paint(painter, cards::shapes(painter, places.area(rect), places.s, face, cover), xf);
         }
+        // It has arrived, and may be counted.
+        deal.shift.length() < 6.0
     }
 
     /// A card's back lying at `rest` (units), tilted by `tilt` radians. It
@@ -275,7 +294,7 @@ impl Scene {
         let deal = self.motion.deal_after(motion::key("back-in", id), rest.center(), places.shoe, after);
         let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, angle: deal.angle + tilt, ..deal };
         if !cards::themed(painter, places.area(rest), xf, &self.look, None) {
-            draw::paint(painter, cards::shapes(painter, places.area(rest), places.s, None), xf);
+            draw::paint(painter, cards::shapes(painter, places.area(rest), places.s, None, Cover::No), xf);
         }
     }
 
@@ -294,8 +313,17 @@ impl Scene {
         let slid = self.motion.slide(motion::key("pile", pile), pos2(rest.x, 0.0), 0.25);
         let at = places.at(pos2(slid.x + shake, rest.y));
         let d = places.len(places.width(width));
-        let words = if plain || places.small && width == Width::UNDER { String::new() } else { say(lying) };
-        let shapes = chips::pile(painter, at, d, places.small, &chips::stack(lying, &self.flights.values), &words);
+        let words = if plain { String::new() } else { say(lying) };
+        let mut stack = chips::stack(lying, &self.flights.values);
+        // Side bets keep low in their arcs, a friend's bet lower than yours.
+        let high = match pile {
+            Pile::Side(..) => places.pick(3, 2),
+            Pile::Seat(_) => 4,
+            _ => stack.len(),
+        };
+        let cut = stack.len().saturating_sub(high);
+        stack.drain(..cut);
+        let shapes = chips::pile(painter, at, d, &stack, &words);
         let (w, h, down) = self.flights.squash(pile, self.now);
         let about = at + vec2(0.0, 0.03 * d);
         draw::paint(painter, shapes, Xf { scale: vec2(w, h), shift: vec2(0.0, places.len(down) * h), ..Xf::about(about) });

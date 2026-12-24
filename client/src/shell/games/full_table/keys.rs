@@ -27,7 +27,7 @@ fn flicker(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     let after = FRAMES.iter().position(|f| f.0 >= t).unwrap_or(FRAMES.len() - 1).max(1);
     let ((a, from), (b, to)) = (FRAMES[after - 1], FRAMES[after]);
-    from + (to - from) * (t - a) / (b - a)
+    (from + (to - from) * (t - a) / (b - a)).clamp(0.0, 1.0)
 }
 
 /// Whether a key is one of those that light up.
@@ -48,6 +48,9 @@ pub(super) struct Key {
     pub color: Color32,
     pub lit: Lit,
     pub enabled: bool,
+    /// Its colour when it can't be pressed, at full strength; `None`: its own,
+    /// faint.
+    pub dead: Option<Color32>,
 }
 
 /// When a lit key was first seen, and the last frame it was.
@@ -77,7 +80,12 @@ impl Key {
             since = Some(now - born);
             ui.ctx().request_repaint_after(STEP);
         }
-        let alpha = if self.enabled { shows } else { 0.38 };
+        let alpha = match () {
+            _ if self.enabled => shows,
+            _ if self.dead.is_some() => 1.0,
+            _ => 0.34,
+        };
+        let color = self.dead.filter(|_| !self.enabled).unwrap_or(self.color);
         if glowing {
             for (blur, strong) in GLOW {
                 let shadow = Shadow { offset: [0, 0], blur: places.len(blur).min(255.0) as u8, spread: 0, color: self.color.gamma_multiply(strong * shows) };
@@ -86,10 +94,10 @@ impl Key {
         }
         // The edge it stands on, then the cap.
         let under = Rect::from_min_max(cap.min, pos2(cap.max.x, self.rect.max.y + self.depth));
-        painter.rect_filled(under, self.round, self.color.gamma_multiply(alpha));
+        painter.rect_filled(under, self.round, color.gamma_multiply(alpha));
         let fill = if self.enabled && response.hovered() { rgb(0x142150) } else { rgb(0x0a1130) };
         painter.rect_filled(cap, self.round, fill);
-        painter.rect_stroke(cap, self.round, Stroke::new(self.edge, self.color.gamma_multiply(alpha * 0.9)), StrokeKind::Inside);
+        painter.rect_stroke(cap, self.round, Stroke::new(self.edge, color.gamma_multiply(alpha * 0.9)), StrokeKind::Inside);
         if let Some(since) = since.filter(|s| *s > FLICKER) {
             let fade = (((since - FLICKER) / 0.5) as f32).min(1.0) * BRIGHT;
             let from = (((since - FLICKER) / LAP).fract()) as f32;

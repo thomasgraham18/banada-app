@@ -16,8 +16,30 @@ const SUITS: [&str; 4] = [
     "M12 2.5L14.8 9L21.8 9.6L16.5 14.2L18.1 21L12 17.4L5.9 21L7.5 14.2L2.2 9.6L9.2 9Z",
 ];
 
+/// How far the next card lies over this one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(in crate::shell::games) enum Cover {
+    #[default]
+    No,
+    /// Part of it: the suit shows small on what is left.
+    Under,
+    /// Most of it: a "10" is squeezed too.
+    Tight,
+}
+
+impl Cover {
+    /// Card `i` of a fan.
+    pub fn of(fan: &super::Fan, i: usize) -> Cover {
+        match () {
+            _ if fan.tight(i) => Cover::Tight,
+            _ if fan.under(i) => Cover::Under,
+            _ => Cover::No,
+        }
+    }
+}
+
 /// A card filling `rect` (points), `s` points a unit; `None`: face down.
-pub(super) fn shapes(painter: &Painter, rect: Rect, s: f32, face: Option<Card>) -> Vec<Shape> {
+pub(super) fn shapes(painter: &Painter, rect: Rect, s: f32, face: Option<Card>, cover: Cover) -> Vec<Shape> {
     let w = rect.width() / s;
     // The corners of `border-radius: 9%/6.5%`, which come out round.
     let corner = rect.width() * 0.09;
@@ -45,13 +67,28 @@ pub(super) fn shapes(painter: &Painter, rect: Rect, s: f32, face: Option<Card>) 
     };
     let rank = if card.face() == "T" { "10" } else { card.face() };
     let size = w * 0.44 * s;
+    let squeeze = if cover == Cover::Tight && rank == "10" { 0.55 } else { 1.0 };
     let galley = painter.layout_job(kit::spaced_job(rank, kit::text_strong(size), ink::WARM, -0.04));
     // Line height 1: the line's middle is half the size under its top.
-    let at = inside.min + vec2(iw * 0.09, ih * 0.05 + size / 2.0 - galley.size().y / 2.0);
-    out.push(Shape::galley(at, galley, ink::WARM));
-    let side = iw * 0.44;
-    let corner_of = pos2(inside.right() - iw * 0.09 - side, inside.bottom() - ih * 0.07 - side);
-    out.extend(suit(corner_of, side, card.suit()));
+    let at = inside.min + vec2(iw * 0.09, ih * 0.06 + size / 2.0 - galley.size().y / 2.0);
+    if squeeze < 1.0 {
+        let text = Shape::galley(at, galley, ink::WARM);
+        for mut mesh in draw::tessellate(painter, vec![text]) {
+            for v in &mut mesh.vertices {
+                v.pos.x = at.x + (v.pos.x - at.x) * squeeze;
+            }
+            out.push(Shape::mesh(mesh));
+        }
+    } else {
+        out.push(Shape::galley(at, galley, ink::WARM));
+    }
+    if cover == Cover::No {
+        let side = iw * 0.44;
+        let corner_of = pos2(inside.right() - iw * 0.09 - side, inside.bottom() - ih * 0.07 - side);
+        out.extend(suit(corner_of, side, card.suit()));
+    } else {
+        out.extend(suit(inside.min + vec2(iw * 0.10, ih * 0.41), iw * 0.30, card.suit()));
+    }
     out
 }
 

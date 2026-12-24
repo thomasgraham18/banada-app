@@ -1,8 +1,9 @@
-//! What is pressed: the three chips with the picked one ringed, Undo, Clear,
-//! ×2 and Max, the coral button and the moves.
+//! What is pressed: the chips with the picked one lifted and glowing, the
+//! small keys Undo, Clear, ×2 and Max, the coral button, the moves, "Ask Mr.
+//! Walrus" and the tip.
 
 use banada_ui as kit;
-use eframe::egui::{self, epaint::Shadow, pos2, vec2, Align2, Color32, CursorIcon, Id, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, epaint::Shadow, pos2, vec2, Align2, Color32, CursorIcon, Id, Key as Letter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Vec2};
 
 use super::{
     chips,
@@ -22,6 +23,26 @@ use crate::{
 const LIFT: [f32; 4] = [0.3, 1.6, 0.5, 1.0];
 /// The ring round what has the keyboard.
 pub(super) const FOCUS: Color32 = Color32::from_rgb(0xc4, 0xf8, 0xff);
+
+/// Set while something lies over the table (the Rules): no key presses it.
+pub(in crate::shell::games) fn keys_off(ctx: &egui::Context, off: bool) {
+    ctx.data_mut(|d| d.insert_temp(Id::unique("full-table-keys-off"), off));
+}
+
+/// Was `key` just typed, for the table? Taken if so.
+pub(in crate::shell::games) fn typed(ui: &egui::Ui, key: Letter) -> bool {
+    let off = ui.ctx().data(|d| d.get_temp::<bool>(Id::unique("full-table-keys-off"))).unwrap_or(false);
+    // Space on a button the keyboard is on presses that button.
+    if off || !ui.is_enabled() || key == Letter::Space && ui.memory(|m| m.focused().is_some()) {
+        return false;
+    }
+    ui.input_mut(|i| {
+        let found = i.events.iter().position(|e| {
+            matches!(e, egui::Event::Key { key: k, pressed: true, repeat: false, modifiers, .. } if *k == key && !modifiers.ctrl && !modifiers.command && !modifiers.alt)
+        });
+        found.map(|at| i.events.remove(at)).is_some()
+    })
+}
 
 /// Something to press at `rect` (points), with its accessible name.
 pub(super) fn press(ui: &egui::Ui, id: Id, rect: Rect, name: &str, enabled: bool) -> Response {
@@ -43,7 +64,21 @@ pub(in crate::shell::games) struct RackChip<'a> {
     pub name: &'a str,
 }
 
-/// The chips of the rack. Returns the one clicked.
+/// The number keys of the rack's chips.
+const NUMBERS: [Letter; 5] = [Letter::Num1, Letter::Num2, Letter::Num3, Letter::Num4, Letter::Num5];
+
+/// A key's letter in its little box, its middle at `c`.
+fn kbd(painter: &egui::Painter, places: &Places, c: Pos2, words: &str, color: Color32, fill: Color32) {
+    let size = places.label(places.pick(10.0, 8.5));
+    let galley = painter.layout_no_wrap(words.to_uppercase(), kit::mono_bold(size), color);
+    let side = places.len(places.pick(15.0, 12.0)).max(galley.size().y);
+    let area = Rect::from_center_size(c, vec2(side.max(galley.size().x + places.len(6.0)), side));
+    painter.rect(area, places.len(4.0), fill, Stroke::new(1.0, color.gamma_multiply(0.75)), StrokeKind::Inside);
+    painter.galley(c - galley.size() / 2.0, galley, color);
+}
+
+/// The chips of the rack. Returns the one clicked, by the pointer or by its
+/// number.
 pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &mut Scene, chips_shown: &[RackChip], picked: usize, enabled: bool) -> Option<usize> {
     let mut clicked = None;
     scene.faces = chips_shown.iter().map(|c| c.label.to_owned()).collect();
@@ -59,24 +94,34 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
         let over = enabled && response.hovered() && near(response.hover_pos());
         let down = over && response.is_pointer_button_down_on();
         // The picked chip stands out of the rack; the small table's less.
-        let (lift, scale) = if on && places.small { (-2.0, 1.04) } else if down { (2.0, 0.95) } else if on { (-10.0, 1.06) } else if over { (-6.0, 1.0) } else { (0.0, 1.0) };
+        let (lift, scale) = match () {
+            _ if on => places.pick((-12.0, 1.18), (-6.0, 1.14)),
+            _ if down => (-2.0, 0.95),
+            _ if over => (-6.0, 1.0),
+            _ => (0.0, 1.0),
+        };
         let at = scene.motion.glide(motion::key("rack", i), pos2(lift, scale), 0.16, LIFT);
-        let mut shapes = chips::face(ui.painter(), centre, d, i, chip.label);
+        let mut shapes = Vec::new();
         if on {
-            let (out, wide) = places.pick((4.0, 3.0), (2.25, 2.0));
-            // Its glow, under the ring.
-            for (more, soft) in places.pick([(6.0, 0.10), (4.0, 0.18), (2.0, 0.28)], [(2.5, 0.10), (1.75, 0.18), (1.0, 0.28)]) {
-                let r = d / 2.0 + places.len(out + more);
-                shapes.push(draw::closed(draw::ellipse(centre, r, r), places.len(wide + 2.0), ink::WARM.gamma_multiply(soft)));
+            // A dark drop under it, then a glow of its own colour.
+            let drop = centre + vec2(0.0, places.len(10.0));
+            shapes.push(Shape::from(Shadow { offset: [0, 0], blur: places.len(8.0).min(255.0) as u8, spread: 0, color: Color32::from_black_alpha(160) }.as_shape(Rect::from_center_size(drop, Vec2::splat(d * 0.86)), d)));
+            for (blur, strong) in [(16.0, 0.75), (7.0, 0.9)] {
+                let glow = Shadow { offset: [0, 0], blur: places.len(blur).min(255.0) as u8, spread: 0, color: chips::color(i).gamma_multiply(strong) };
+                shapes.push(Shape::from(glow.as_shape(Rect::from_center_size(centre, Vec2::splat(d * 0.94)), d)));
             }
-            shapes.push(draw::closed(draw::ellipse(centre, d / 2.0 + places.len(out), d / 2.0 + places.len(out)), places.len(wide), ink::WARM));
         }
+        shapes.extend(chips::face(ui.painter(), centre, d, i, chip.label));
         if response.has_focus() {
             shapes.push(draw::closed(draw::ellipse(centre, d / 2.0 + places.len(4.0), d / 2.0 + places.len(4.0)), places.len(2.0), FOCUS));
         }
         let alpha = if enabled { 1.0 } else { 0.3 };
         draw::paint(ui.painter(), shapes, Xf { scale: Vec2::splat(at.y), shift: vec2(0.0, places.len(at.x)), alpha, ..Xf::about(centre) });
-        if response.clicked() && enabled && near(response.interact_pointer_pos()) {
+        if enabled {
+            kbd(ui.painter(), places, centre + vec2(0.0, d / 2.0 + places.len(places.pick(5.5, 3.0))), &(i + 1).to_string(), ink::BODY, ink::GROUND);
+        }
+        let key = NUMBERS.get(i).is_some_and(|&n| enabled && typed(ui, n));
+        if key || response.clicked() && enabled && near(response.interact_pointer_pos()) {
             clicked = Some(i);
             // Picked up. A click on the picked chip puts it down, which is
             // heard where it lands.
@@ -88,53 +133,56 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
     clicked
 }
 
-/// A plain button in `rect` (units): Undo, Rules, ... A key like the moves',
-/// with no light round it.
-pub(in crate::shell::games) fn out_button(ui: &mut egui::Ui, places: &Places, rect: Rect, face: &str, name: &str, enabled: bool) -> bool {
+/// A quiet key in `rect` (units): a key like the moves' with no light round it
+/// and, when greyed, why under its name.
+fn quiet_key(ui: &mut egui::Ui, places: &Places, rect: Rect, face: &str, why: &str, name: &str, enabled: bool) -> bool {
     let area = places.area(rect);
     let response = press(ui, id(("out", name)), area, name, enabled);
-    let hot = enabled && response.hovered();
-    let color = if hot { ink::CYAN } else { rgb(0x5a6cb4) };
-    let key = keys::Key { rect: area, round: places.len(10.0), depth: places.len(places.pick(4.0, 3.0)), edge: places.len(1.5), color, lit: keys::Lit::None, enabled };
-    let face_at = key.paint(ui, places, &response, id(("out-lit", name)));
+    let round = places.len(places.pick(13.0, 11.0));
+    let dead = Some(rgb(0x333b63));
+    let key = keys::Key { rect: area, round, depth: places.len(5.0), edge: places.len(2.0).max(1.0), color: rgb(0x8b97c6), lit: keys::Lit::None, enabled, dead };
+    let shown = key.paint(ui, places, &response, id(("out-lit", name)));
     let painter = ui.painter();
-    let alpha = if enabled { 1.0 } else { 0.38 };
-    let style = mono(places, places.pick(13.0, 11.5), 0.08, true);
-    let words = if hot { ink::CYAN } else { ink::TEXT };
-    top::words(painter, face_at.center(), Align2::CENTER_CENTER, area.width() - 4.0, face, &style, words.gamma_multiply(alpha));
+    let color = if enabled { rgb(0x8b97c6) } else { rgb(0x69739e) };
+    let style = mono(places, places.pick(13.0, 12.5), 0.07, true);
+    if why.is_empty() {
+        top::words(painter, shown.center(), Align2::CENTER_CENTER, area.width() - 6.0, face, &style, color);
+    } else {
+        let (size, under) = places.pick((13.0, 11.0), (12.0, 10.5));
+        two_lines(painter, places, shown, 4.0, (face, size, 0.07), (why, under), 3.0, color, color);
+    }
     if response.has_focus() {
-        painter.rect_stroke(area.expand(places.len(3.0)), places.len(10.0), Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
+        painter.rect_stroke(area.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
     }
     response.clicked() && enabled
 }
 
-/// What the Undo, Clear, ×2 and Max buttons may do, and how ×2 and Max are
-/// named ("Double your bet", "The most: 2.4B").
+/// A plain quiet key: Rules-like things beside the table's own.
+pub(in crate::shell::games) fn out_button(ui: &mut egui::Ui, places: &Places, rect: Rect, face: &str, name: &str, enabled: bool) -> bool {
+    quiet_key(ui, places, rect, face, "", name, enabled)
+}
+
+/// What the Undo, Clear, ×2 and Max buttons may do, how ×2 and Max are named
+/// ("Double your bet", "The most: 2.4B") and why they are greyed (empty: said
+/// nowhere).
 pub(in crate::shell::games) struct RackButtons<'a> {
     pub enabled: [bool; 4],
     pub double_name: &'a str,
     pub max_name: &'a str,
+    pub whys: [&'a str; 2],
 }
 
 /// Returns the one clicked: 0 Undo, 1 Clear, 2 ×2, 3 Max.
 pub(in crate::shell::games) fn rack_buttons(ui: &mut egui::Ui, places: &Places, look: &RackButtons) -> Option<usize> {
-    let faces = [("Undo", "Undo"), ("Clear", "Clear"), ("×2", look.double_name), ("Max", look.max_name)];
+    let faces = [("Undo", "Undo", ""), ("Clear", "Clear", ""), ("×2", look.double_name, look.whys[0]), ("Max", look.max_name, look.whys[1])];
     let mut clicked = None;
-    for (i, (rect, (face, name))) in places.rack_buttons().into_iter().zip(faces).enumerate() {
-        if out_button(ui, places, rect, face, name, look.enabled[i]) {
+    for (i, (rect, (face, name, why))) in places.rack_buttons().into_iter().zip(faces).enumerate() {
+        let why = if look.enabled[i] { "" } else { why };
+        if quiet_key(ui, places, rect, face, why, name, look.enabled[i]) {
             clicked = Some(i);
         }
     }
     clicked
-}
-
-/// A few words under ×2 and Max: why they are greyed.
-pub(in crate::shell::games) fn greyed_why(ui: &egui::Ui, places: &Places, words: &str) {
-    let max = places.rack_buttons()[3];
-    let at = places.at(pos2(max.center().x, max.bottom() + places.pick(13.0, 10.0)));
-    let style = sans(places, places.pick(13.0, 11.5));
-    let area = top::words(ui.painter(), at, Align2::CENTER_CENTER, places.len(max.width() + 24.0), words, &style, ink::WARM);
-    top::named(ui, area, words);
 }
 
 /// A soft light round a box, as `box-shadow: 0 0 blur color`.
@@ -152,35 +200,61 @@ fn two_lines(painter: &egui::Painter, places: &Places, area: Rect, air: f32, (na
     let room = area.width() - places.len(2.0 * air);
     top::words(painter, pos2(area.center().x, top_y + places.len(size) / 2.0), Align2::CENTER_CENTER, room, name, &style, color);
     let under_at = pos2(area.center().x, top_y + places.len(size + gap + under_size / 2.0));
-    top::words(painter, under_at, Align2::CENTER_CENTER, area.width() - places.len(12.0), under, &sans(places, under_size), under_color);
+    top::words(painter, under_at, Align2::CENTER_CENTER, area.width() - places.len(air), under, &sans(places, under_size), under_color);
 }
 
 /// What the coral button's large words keep free on each side, in units.
-const CORAL_AIR: f32 = 18.0;
+const CORAL_AIR: f32 = 12.0;
 
-/// The one call to action, filled coral ("Deal 360M + 480M" over a line).
-/// Its accessible name is `words`.
+/// The one call to action, a filled coral key ("Deal 360M", or with a line
+/// under it that says why it can't be pressed). Its accessible name is `words`.
 pub(in crate::shell::games) fn coral(ui: &mut egui::Ui, places: &Places, words: &str, under: &str, enabled: bool) -> bool {
     coral_at(ui, places, places.coral(), words, under, enabled)
 }
 
 /// The same in `rect` (units), where a page's call is wider.
 pub(in crate::shell::games) fn coral_at(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str, under: &str, enabled: bool) -> bool {
+    filled(ui, places, rect, words, under, "", false, enabled)
+}
+
+/// Deal or Repeat, which Space presses too. `quiet`: a chip is in hand, and it
+/// doesn't glow.
+pub(in crate::shell::games) fn go(ui: &mut egui::Ui, places: &Places, words: &str, under: &str, quiet: bool, enabled: bool) -> bool {
+    let pressed = enabled && typed(ui, Letter::Space);
+    filled(ui, places, places.coral(), words, under, "Space", quiet, enabled) || pressed
+}
+
+#[allow(clippy::too_many_arguments)]
+fn filled(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str, under: &str, letter: &str, quiet: bool, enabled: bool) -> bool {
     let area = places.area(rect);
     let response = press(ui, id("coral"), area, words, enabled);
-    let (k, shown) = weighed(ui, &response, area, enabled);
+    let p = if enabled { kit::feel::press(ui, &response).clamp(-0.3, 1.0) } else { 0.0 };
+    let depth = places.len(6.0);
+    let shown = area.translate(vec2(0.0, depth * p));
     let painter = ui.painter();
-    let round = places.len(16.0);
-    let (size, under_size) = places.pick((27.0, 14.5), (20.0, 12.5));
-    if enabled {
+    let round = places.len(15.0);
+    if enabled && !quiet {
         painter.add(light(places, shown, round, 26.0, rgba(0xff6a_5c80)));
-        // Under the pointer: a little brighter.
-        let fill = if response.hovered() { Color32::from_rgb(0xff, 0x94, 0x83) } else { ink::CORAL };
-        painter.rect_filled(shown, round, fill);
-        coral_words(painter, places, shown, (words, size * k), (under, under_size * k), ink::GROUND);
+    }
+    let (fill, ink_of, edge) = match () {
+        _ if !enabled => (rgb(0xa55f58), rgb(0x2a1116), rgb(0x6d3434)),
+        _ if response.hovered() => (Color32::from_rgb(0xff, 0x94, 0x83), ink::GROUND, rgb(0xa94d4d)),
+        _ => (ink::CORAL, ink::GROUND, rgb(0xa94d4d)),
+    };
+    painter.rect_filled(Rect::from_min_max(shown.min, pos2(area.right(), area.bottom() + depth)), round, edge);
+    painter.rect_filled(shown, round, fill);
+    let size = places.pick(22.0, 17.0);
+    if under.is_empty() {
+        let style = mono(places, size, 0.08, true);
+        let cap = if letter.is_empty() { 0.0 } else { places.len(places.pick(54.0, 42.0)) };
+        let room = shown.width() - places.len(2.0 * CORAL_AIR) - cap;
+        let at = pos2(shown.center().x - cap / 2.0, shown.center().y);
+        let named = top::words(painter, at, Align2::CENTER_CENTER, room, words, &style, ink_of);
+        if !letter.is_empty() {
+            kbd(painter, places, pos2(named.right() + places.len(12.0) + cap / 2.0 - places.len(6.0), shown.center().y), letter, ink_of, Color32::TRANSPARENT);
+        }
     } else {
-        painter.rect_stroke(shown, round, Stroke::new(places.len(1.0), ink::LINE), StrokeKind::Inside);
-        coral_words(painter, places, shown, (words, size), (under, under_size), ink::MUTED);
+        two_lines(painter, places, shown, CORAL_AIR, (words, places.pick(19.0, 15.0), 0.08), (under, places.pick(12.5, 11.0)), 4.0, ink_of, ink_of);
     }
     if response.has_focus() {
         painter.rect_stroke(shown.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
@@ -188,54 +262,49 @@ pub(in crate::shell::games) fn coral_at(ui: &mut egui::Ui, places: &Places, rect
     response.clicked() && enabled
 }
 
-/// The coral button's words: in its middle alone, or over a line that says
-/// why it can't be pressed.
-fn coral_words(painter: &egui::Painter, places: &Places, area: Rect, (name, size): (&str, f32), under: (&str, f32), color: Color32) {
-    if under.0.is_empty() {
-        let style = mono(places, size, 0.08, true);
-        top::words(painter, area.center(), Align2::CENTER_CENTER, area.width() - places.len(2.0 * CORAL_AIR), name, &style, color);
-    } else {
-        two_lines(painter, places, area, CORAL_AIR, (name, size, 0.08), under, 5.0, color, color);
+/// A move's key letter.
+fn letter_of(which: Move) -> (Letter, &'static str) {
+    match which {
+        Move::Hit => (Letter::H, "H"),
+        Move::Stand => (Letter::S, "S"),
+        Move::Double => (Letter::D, "D"),
+        Move::Split => (Letter::P, "P"),
+        Move::Surrender => (Letter::R, "R"),
     }
 }
 
-/// A table button under the finger: how much smaller or larger it is, and
-/// where it is drawn.
-fn weighed(ui: &egui::Ui, response: &egui::Response, area: Rect, enabled: bool) -> (f32, Rect) {
-    let p = if enabled { kit::feel::press(ui, response) } else { 0.0 };
-    let k = 1.0 - 0.035 * p;
-    (k, Rect::from_center_size(area.center() + vec2(0.0, 2.0 * p), area.size() * k))
-}
-
-/// A move of the hand in `rect` (units, from `Places::moves`): its name, which
-/// is its accessible name too, and a line. Double, Split and Surrender light
-/// up as they come.
-pub(in crate::shell::games) fn move_button(ui: &mut egui::Ui, places: &Places, rect: Rect, which: Move, name: &str, under: &str, enabled: bool) -> bool {
+/// A move of the hand in `rect` (units, from `Places::moves`): its name alone,
+/// which is its accessible name too. Double, Split and Surrender light up as
+/// they come.
+pub(in crate::shell::games) fn move_button(ui: &mut egui::Ui, places: &Places, rect: Rect, which: Move, name: &str, enabled: bool) -> bool {
     let lit = if which.big() { keys::Lit::None } else { keys::Lit::Comes };
-    framed(ui, places, rect, move_color(which), which.big(), lit, name, under, enabled)
+    let (key, letter) = letter_of(which);
+    let typed = enabled && typed(ui, key);
+    framed(ui, places, rect, move_color(which), which.big(), lit, name, "", letter, enabled) || typed
 }
 
-/// An answer to the insurance or even money question, in the colour of
-/// `like`. `offer`: it is the thing on offer, and lights up.
-#[allow(clippy::too_many_arguments)]
-pub(in crate::shell::games) fn answer_button(ui: &mut egui::Ui, places: &Places, rect: Rect, like: Move, name: &str, under: &str, enabled: bool, offer: bool) -> bool {
-    let (color, lit) = if offer { (ink::WARM, keys::Lit::Comes) } else { (move_color(like), keys::Lit::None) };
-    framed(ui, places, rect, color, false, lit, name, under, enabled)
+/// An answer to the insurance or even money question. `offer`: it is the thing
+/// on offer, lights up and keeps its price.
+pub(in crate::shell::games) fn answer_button(ui: &mut egui::Ui, places: &Places, rect: Rect, name: &str, under: &str, enabled: bool, offer: bool) -> bool {
+    let (color, lit) = if offer { (ink::WARM, keys::Lit::Comes) } else { (rgb(0x8b97c6), keys::Lit::None) };
+    let (key, letter) = if offer { (Letter::Y, "Y") } else { (Letter::N, "N") };
+    let typed = enabled && typed(ui, key);
+    framed(ui, places, rect, color, false, lit, name, under, letter, enabled) || typed
 }
 
 /// Hit and Stand while a question waits: in their places, not to be pressed.
 pub(in crate::shell::games) fn resting_keys(ui: &mut egui::Ui, places: &Places) {
     let [hit, stand] = [Move::Hit, Move::Stand].map(|m| (m, places.moves(&[m])[0]));
-    move_button(ui, places, hit.1, hit.0, "Hit", "take a card", false);
-    move_button(ui, places, stand.1, stand.0, "Stand", "stay", false);
+    move_button(ui, places, hit.1, hit.0, "Hit", false);
+    move_button(ui, places, stand.1, stand.0, "Stand", false);
 }
 
 /// A way out of the table that isn't a move: a key with no light.
 pub(in crate::shell::games) fn door_button(ui: &mut egui::Ui, places: &Places, rect: Rect, name: &str, under: &str, enabled: bool) -> bool {
-    framed(ui, places, rect, ink::CYAN, false, keys::Lit::None, name, under, enabled)
+    framed(ui, places, rect, ink::CYAN, false, keys::Lit::None, name, under, "", enabled)
 }
 
-/// A move's colour: its button's, and its name's on the "By the book" line.
+/// A move's colour: its button's.
 pub(super) fn move_color(which: Move) -> Color32 {
     match which {
         Move::Double => ink::AMBER,
@@ -247,21 +316,66 @@ pub(super) fn move_color(which: Move) -> Color32 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn framed(ui: &mut egui::Ui, places: &Places, rect: Rect, color: Color32, big: bool, lit: keys::Lit, name: &str, under: &str, enabled: bool) -> bool {
+fn framed(ui: &mut egui::Ui, places: &Places, rect: Rect, color: Color32, big: bool, lit: keys::Lit, name: &str, under: &str, letter: &str, enabled: bool) -> bool {
     let area = places.area(rect);
     let response = press(ui, id(("move", name)), area, name, enabled);
-    let round = places.len(if big { 14.0 } else { 11.0 });
-    let depth = places.len(if big { places.pick(6.0, 5.0) } else { places.pick(5.0, 4.0) });
-    let key = keys::Key { rect: area, round, depth, edge: places.len(2.5).max(1.5), color, lit, enabled };
+    let round = places.len(places.pick(13.0, 11.0));
+    let key = keys::Key { rect: area, round, depth: places.len(5.0), edge: places.len(2.0).max(1.5), color, lit, enabled, dead: None };
     let shown = key.paint(ui, places, &response, id(("move-lit", name)));
     let painter = ui.painter();
-    let alpha = if enabled { 1.0 } else { 0.38 };
-    let size = if big { places.pick(24.0, 20.0) } else { places.pick(15.0, 13.0) };
-    let under_size = if places.small { 12.0 } else if big { 14.0 } else { 13.0 };
-    let gap = places.pick(if big { 6.0 } else { 3.0 }, 2.0);
-    two_lines(painter, places, shown, 6.0, (name, size, 0.08), (under, under_size), gap, color.gamma_multiply(alpha), ink::TEXT.gamma_multiply(alpha));
+    let alpha = if enabled { 1.0 } else { 0.34 };
+    let ink_of = color.gamma_multiply(alpha);
+    let size = if big { places.pick(19.0, 15.0) } else { places.pick(13.0, 10.0) };
+    if under.is_empty() {
+        let style = mono(places, size, if big { 0.07 } else { 0.02 }, true);
+        let air = if letter.is_empty() { 6.0 } else { places.pick(20.0, 15.0) };
+        top::words(painter, shown.center(), Align2::CENTER_CENTER, shown.width() - places.len(2.0 * air), name, &style, ink_of);
+    } else {
+        two_lines(painter, places, shown, 6.0, (name, size, 0.02), (under, places.pick(12.0, 10.5)), places.pick(5.0, 3.0), ink_of, Color32::WHITE.gamma_multiply(alpha));
+    }
+    if !letter.is_empty() {
+        let inset = places.len(places.pick(15.5, 11.0));
+        kbd(painter, places, shown.min + vec2(inset, inset), letter, ink_of, Color32::TRANSPARENT);
+    }
     if response.has_focus() {
         painter.rect_stroke(area.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
     }
     response.clicked() && enabled
+}
+
+/// "Ask Mr. Walrus", level with his words.
+pub(in crate::shell::games) fn ask_button(ui: &mut egui::Ui, places: &Places) -> bool {
+    let area = places.area(places.ask());
+    let response = press(ui, id("ask"), area, "Ask Mr. Walrus", true);
+    let typed = typed(ui, Letter::A);
+    let painter = ui.painter();
+    let edge = if response.hovered() { ink::AMBER } else { ink::LINE };
+    painter.rect(area, places.len(11.0), rgba(0x070b_1fe6), Stroke::new(places.len(1.0).max(1.0), edge), StrokeKind::Inside);
+    let style = mono(places, places.pick(13.0, 11.0), 0.0, false);
+    let cap = places.len(places.pick(23.0, 17.0));
+    let at = pos2(area.center().x + cap / 2.0, area.center().y);
+    let said = top::words(painter, at, Align2::CENTER_CENTER, area.width() - cap - places.len(10.0), "Ask Mr. Walrus", &style, ink::WARM);
+    kbd(painter, places, pos2(said.left() - cap / 2.0 - places.len(2.0), area.center().y), "A", ink::WARM, Color32::TRANSPARENT);
+    if response.has_focus() {
+        painter.rect_stroke(area.expand(3.0), places.len(11.0), Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
+    }
+    response.clicked() || typed
+}
+
+/// The tip button: "Tip" over what it would give. A drop of a chip on the
+/// Walrus does the same.
+pub(in crate::shell::games) fn tip_button(ui: &mut egui::Ui, places: &Places, amount: &str) -> Response {
+    let area = places.area(places.tip());
+    let response = press(ui, id("tip"), area, &format!("Tip Mr. Walrus {amount}"), true);
+    let painter = ui.painter();
+    let edge = if response.hovered() { ink::AMBER } else { ink::LINE };
+    painter.rect(area, places.len(places.pick(11.0, 9.0)), rgba(0x070b_1fe6), Stroke::new(places.len(1.0).max(1.0), edge), StrokeKind::Inside);
+    let small = mono(places, places.pick(9.5, 8.0), 0.12, true);
+    let big = mono(places, places.pick(12.0, 10.0), 0.0, false);
+    top::words(painter, pos2(area.center().x, area.top() + area.height() * 0.32), Align2::CENTER_CENTER, area.width() - 4.0, "Tip", &small, ink::MUTED);
+    top::words(painter, pos2(area.center().x, area.top() + area.height() * 0.68), Align2::CENTER_CENTER, area.width() - 4.0, amount, &big, ink::WARM);
+    if response.has_focus() {
+        painter.rect_stroke(area.expand(3.0), places.len(11.0), Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
+    }
+    response
 }

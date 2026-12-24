@@ -3,7 +3,7 @@
 //! the save.
 
 use super::super::*;
-use super::{move_words, show::Stage as At, PlaceBet, Show};
+use super::{show::Stage as At, PlaceBet, Show};
 
 /// Three places of two split hands each.
 fn six_hands(s: &mut IglooSave) {
@@ -170,13 +170,6 @@ fn a_few_hundred_rounds_end_the_same_however_they_were_laid() {
     assert!(splits > 10 && insured > 5 && three > 50, "{splits} {insured} {three}");
 }
 
-#[test]
-fn giving_up_says_what_comes_back() {
-    let money = Money { unit: 12_000_000u32.into(), play: false };
-    let [double, split, back] = move_words(Stake::Shells(25), money);
-    assert_eq!((double.as_str(), split.as_str(), back.as_str()), ("bet 300M more, one card", "300M more, two hands", "get 156M back"));
-}
-
 /// The words painted on one frame of solo's page.
 fn painted(cards: &mut Cards, igloo: &mut Igloo, settings: &mut SettingsStore) -> Vec<String> {
     fn read(shape: &egui::Shape, out: &mut Vec<String>) {
@@ -203,30 +196,20 @@ fn painted(cards: &mut Cards, igloo: &mut Igloo, settings: &mut SettingsStore) -
     words
 }
 
-/// The move the line names, if it is up.
-fn line(words: &[String]) -> Option<String> {
-    let at = words.iter().position(|w| w == "By the book:")?;
-    words.get(at + 1).cloned()
-}
-
 #[test]
-fn the_book_line_is_up_while_a_move_can_be_pressed_and_can_be_switched_off() {
+fn the_walrus_answers_only_when_asked_and_by_the_book() {
     let mut settings = super::super::super::tests::settings();
     let mut friends = crate::services::friends::Friends::default();
-    let mut up = |state: &str, off: bool| {
-        let (mut cards, mut igloo) = (Cards::default(), Igloo::open(None, "x"));
+    for (state, answer) in [("hand", Some("I’d take a card.")), ("pair", Some("I’d stand.")), ("insurance", Some("No thanks, if it were me.")), ("lost", None)] {
+        let (mut cards, mut igloo, mut notes) = (Cards::default(), Igloo::open(None, "x"), Notifications::default());
         igloo.update(|s| s.shells = 10_000u32.into());
-        settings.update(|s| s.skip_book = off);
         cards.preview(&[state], &mut igloo, &mut settings, &mut friends);
-        line(&painted(&mut cards, &mut igloo, &mut settings))
-    };
-    // A ten and a four against a nine.
-    assert_eq!(up("hand", false).as_deref(), Some("Hit"));
-    assert_eq!(up("pair", false).as_deref(), Some("Stand"));
-    assert_eq!(up("insurance", false).as_deref(), Some("No thanks"));
-    assert_eq!(up("even", false).as_deref(), Some("No thanks"));
-    assert_eq!(up("lost", false), None);
-    for state in ["hand", "insurance"] {
-        assert_eq!(up(state, true), None, "{state}, switched off");
+        let words = painted(&mut cards, &mut igloo, &mut settings);
+        assert!(!words.iter().any(|w| w.starts_with("By the book")), "{state}: {words:?}");
+        assert_eq!(words.iter().any(|w| w == "Ask Mr. Walrus"), answer.is_some(), "{state}: {words:?}");
+        assert_eq!(cards.solo.asked, None, "{state}");
+        let desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: false, village: &mut Default::default() };
+        cards.ask(&desk);
+        assert_eq!(cards.solo.asked, answer, "{state}");
     }
 }
