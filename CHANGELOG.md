@@ -77,6 +77,8 @@ Semantic Versioning.
 <!-- release: 0.100.0 -->
 
 ### Added
+- **The tour shows you where to click:** what Mr. Walrus asks for glows neon green with a big arrow on it,
+  and the arrow follows as you go.
 - **Settings has a new look:** sections down the side, a box to find any setting, and a picture that shows
   what your choices do.
 - **A new table for Igloo 21:** a full table with Mr. Walrus dealing. Pick a chip, put it on your spot
@@ -147,6 +149,7 @@ Semantic Versioning.
 - Spotify Jam invites, and "Play in voice" on the music player. In Discord, Banada Bot's /play does the same.
 
 ### Fixed
+- **Hold'em:** coming straight back to the table no longer leaves your seat away and playing itself.
 - A round at the friends' Igloo 21 table that finished while the server couldn't be reached is settled when it answers again, whichever way it went. It is paid once, and you are told what was paid or taken.
 - The button that buys as many levels as you can now shows its price in a small window too, and it's gone when it would only buy one.
 - The card for your first million says you made it, not that you still have it.
