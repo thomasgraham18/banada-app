@@ -221,9 +221,9 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     }
 
     // Ellie Mae's rounds are on the clear snow left of the bear's door; with
-    // things set out there she keeps behind them, close by the bear.
-    let taken = standing.iter().any(|(_, at)| matches!(at, Spot::Snowman | Spot::Chair | Spot::Campfire));
-    let (x, y) = if taken { (490.0, 1045.0) } else { (435.0, 1112.0) };
+    // things set out before her she keeps behind them, by the bear's side.
+    let taken = standing.iter().any(|(_, at)| matches!(at, Spot::Sled | Spot::Chair | Spot::Campfire));
+    let (x, y) = if taken { (262.0, 1095.0) } else { (435.0, 1112.0) };
     let rounds = layout.to_screen(scene::Group::Yard, x, y);
     let k = stand.k * 0.62;
     // Her rounds begin 40 units in from the left of her own stage.

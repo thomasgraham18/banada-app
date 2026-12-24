@@ -7,6 +7,9 @@ use super::layout::Layout;
 
 /// The least size of anything written on screen, in points.
 const LEAST: f32 = 13.0;
+/// A name and the line under it, in the village's units.
+pub const PLATE_NAME: f32 = 26.0;
+const LINE: f32 = 19.0;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Plate {
@@ -48,9 +51,9 @@ pub fn plate(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate) -> Pla
     let look = crate::look();
     let s = layout.scale;
     let terse = layout.small() || layout.crowded();
-    let name_size = (26.0 * s).max(if layout.small() { 13.5 } else { 15.0 });
+    let name_size = (PLATE_NAME * layout.words()).max(if layout.small() { 13.5 } else { 15.0 });
     let name_size = if terse { (name_size * 0.86).max(LEAST) } else { name_size };
-    let line_size = (19.0 * s).max(12.5).max(LEAST);
+    let line_size = (LINE * layout.words()).max(12.5).max(LEAST);
     let name_colour = if plate.raised.is_some() {
         plate.colour
     } else if plate.away {

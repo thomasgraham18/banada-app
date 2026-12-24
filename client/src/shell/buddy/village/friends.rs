@@ -101,7 +101,7 @@ fn line_of(place: &lineup::Place) -> Option<String> {
 }
 
 fn font(layout: &Layout) -> egui::FontId {
-    kit::text_strong((26.0 * layout.scale).max(14.0))
+    kit::text_strong((scene::PLATE_NAME * layout.words()).max(14.0))
 }
 
 fn glow(place: &lineup::Place) -> Color32 {

@@ -230,16 +230,23 @@ pub fn show(ui: &mut egui::Ui, arranging: &mut Arranging, yard: &Yard, things: &
     change.map(Nav::Yard).or(shopping)
 }
 
-/// Under each free place, whose it is, where there is room to write it.
+/// Under each free place, whose it is; over it where a picture stands in the
+/// way, and left out where there is no room for it either.
 fn names(ui: &egui::Ui, yard: &Yard, layout: &Layout, plates: &[Placed], tray: Rect) {
-    let font = kit::text_strong((20.0 * layout.scale).clamp(11.0, 16.0));
+    let font = kit::text_strong((20.0 * layout.words()).clamp(11.0, 16.0));
     let mut taken: Vec<Rect> = plates.iter().map(|p| p.rect).chain([tray]).collect();
+    // What stands nearer than a place is drawn over its ground.
+    let pictures = yard.standing.iter().filter_map(|(thing, at)| Some((at.at().1, yard.rect(layout, thing, yard.look(thing)?, *at).shrink(4.0))));
+    let pictures: Vec<(f32, Rect)> = pictures.collect();
     for &spot in Spot::ALL.iter().filter(|s| occupant(yard, **s).is_none()) {
         let words = rules::belongs(spot).map_or_else(|| "New".to_owned(), |own| name(yard, &Thing::Own(own)));
         let galley = ui.painter().layout_no_wrap(words, font.clone(), colour(spot));
-        let under = scene::marker_rect(layout, spot).center_bottom();
-        let at = Rect::from_min_size(under - vec2(galley.size().x / 2.0, 0.0), galley.size());
-        if layout.scene.contains_rect(at) && !taken.iter().any(|t| t.intersects(at)) {
+        let marker = scene::marker_rect(layout, spot);
+        let hidden = |at: &Rect| pictures.iter().any(|(y, picture)| *y > spot.at().1 && picture.intersects(*at));
+        let free = |at: &Rect| layout.scene.contains_rect(*at) && !hidden(at) && !taken.iter().any(|t| t.intersects(*at));
+        let size = galley.size();
+        let places = [marker.center_bottom(), marker.center_top() - vec2(0.0, size.y)];
+        if let Some(at) = places.into_iter().map(|p| Rect::from_min_size(p - vec2(size.x / 2.0, 0.0), size)).find(free) {
             ui.painter().rect_filled(at.expand2(vec2(3.0, 0.0)), 4.0, kit::look().ground.gamma_multiply(0.6));
             ui.painter().galley(at.min, galley, colour(spot));
             taken.push(at);

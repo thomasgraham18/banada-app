@@ -33,13 +33,17 @@ SCROLLED = ["960x660", "1200x660"]
 
 # Each page: how to get there. A page with tabs names the tab to click.
 PAGES = {
+    "home": ("page home", None),
+    "arrange": ("page home", "Arrange"),
     "today": ("page buddy", "Today"),
     "story": ("page buddy", "Story"),
     "collection": ("page buddy", "Collection"),
     "about": ("page buddy", "About"),
     "game-night": ("page game-night", None),
 }
-FULL = ["buddy griffin grown toque", "shells 1185561", "friends 6", "talk", "waiting", "night none", "trophies", "story 3"]
+# Pages there is nothing for until something is owned.
+OWNED = ["arrange"]
+FULL = ["buddy griffin grown toque", "shells 1185561", "friends 6", "talk", "waiting", "night none", "trophies", "story 3", "village built", "items all", "decor all"]
 NEW = ["buddy griffin hatchling", "friends 1", "talk", "night none"]
 
 
@@ -49,6 +53,8 @@ class Camera:
 
     def open(self, page):
         words, tab = PAGES.get(page, (f"page {page}", None))
+        ui.do("page settings")  # what a page was doing ends when it is left
+        ui.settle(0.3)
         ui.do(words)
         ui.settle(0.4)
         if tab:
@@ -119,6 +125,8 @@ def main():
         camera = Camera(folder) if who == "full" else camera
         camera.mcp = ui.Mcp()
         for page in a.pages:
+            if who == "new" and page in OWNED:
+                continue
             if who == "new":
                 camera.round(page, QUICK[:4], who)
                 continue

@@ -24,7 +24,12 @@ pub(super) fn show(ui: &mut egui::Ui, home: &mut Home) -> Option<Nav> {
         let panel = ui.available_size();
         // No bar over the picture: the arrow at the foot of the village says
         // there is more, and goes there.
-        egui::ScrollArea::vertical().scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).id_salt("home").auto_shrink([false, false]).show(ui, |ui| {
+        let mut page = egui::ScrollArea::vertical().scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).id_salt("home").auto_shrink([false, false]);
+        // Arrange keeps the whole village in view, and Done with it.
+        if home.buddy.arranging.is_some() {
+            page = page.vertical_scroll_offset(0.0);
+        }
+        page.show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             // The first screen is the village and its strip, exactly. What is
             // placed on it doesn't move what comes below.
@@ -54,7 +59,7 @@ struct Top {
 fn first_screen(ui: &mut egui::Ui, home: &mut Home, first: Rect) -> Top {
     let mut nav = None;
     let plots = buddy::village::plots(home.cx.settings, home.friends);
-    let layout = Layout::new(first, plots.count);
+    let layout = Layout::at_comfort(first, plots.count, kit::fit::comfort(ui.ctx()));
     let owner = home.content.owner().unwrap_or("the owner").to_owned();
     let seen = buddy::village::Seen {
         igloo: home.igloo,
@@ -224,7 +229,7 @@ fn below_the_strip(ui: &mut egui::Ui, home: &mut Home, first: Rect, rest: Vec<ne
 fn news_column(layout: &Layout) -> (egui::Pos2, f32, f32) {
     let z = layout.sign_scale;
     let corner = layout.area.min + vec2(46.0 * z + 4.0, 26.0 * z);
-    let size = (20.0 * z).max(14.0);
+    let size = 14.0 * layout.comfort;
     let wide = (layout.sign().left() - corner.x - space::L).min(size * 30.0);
     (corner, size, wide)
 }

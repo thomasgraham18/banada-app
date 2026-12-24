@@ -47,7 +47,7 @@ pub const SECOND_IGLOO: Place = yard(318.0, 868.0, 330.0);
 /// Where one of those buddies stands.
 pub const OLDER_BUDDY: Place = yard(222.0, 912.0, 125.0);
 /// The two lamps on the yard's path.
-pub const PATH_LAMPS: [Place; 2] = [yard(748.0, 1215.0, 90.0), yard(1262.0, 1062.0, 85.0)];
+pub const PATH_LAMPS: [Place; 2] = [yard(748.0, 1215.0, 90.0), yard(1378.0, 1080.0, 85.0)];
 
 /// A place in the yard for something bought.
 pub fn spot(spot: Spot) -> Place {

@@ -64,6 +64,8 @@ fn place(thing: &rules::Thing, spot: Spot) -> scene::Place {
 
 /// The wind turns the vane this often, and the sky's travellers come by.
 const VANE: f64 = 6.5;
+/// How far from the left the balloon starts to climb, in map units.
+const BALLOON_CLIMBS: f32 = 1250.0;
 /// Where the older buddies stand, the newer first, and how tall.
 const OLDER: [scene::Place; 2] = [scene::OLDER_BUDDY, scene::Place::new(scene::Group::Yard, 318.0, 942.0, 105.0)];
 /// How large a picture from the owner's stall is, high and at most wide, in
@@ -223,7 +225,10 @@ impl<'a> Yard<'a> {
             let (from, to) = (width + 100.0, -100.0);
             if let Some(p) = along(240.0, 60.0, (from - home) / (from - to)) {
                 let bob = self.time.map_or(0.0, |t| (t * 0.7).sin() as f32 * 6.0);
-                stage.balloon(from + (to - from) * p - home, bob, self.coat(Decor::Balloon));
+                let x = from + (to - from) * p;
+                // It climbs out of sight before the words at the top left.
+                let climb = (BALLOON_CLIMBS - x).max(0.0) * 0.8;
+                stage.balloon(x - home, bob - climb, self.coat(Decor::Balloon));
             }
         }
         if village.uses(Decor::Terns) {

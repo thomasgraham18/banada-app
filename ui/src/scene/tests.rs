@@ -13,7 +13,7 @@ use crate::sticker::Sticker;
 
 /// The sizes a window is likely to have, and the shapes between the keyframes.
 fn sizes() -> impl Iterator<Item = (f32, f32)> {
-    let widths = (0..=27).map(|i| 700.0 + 100.0 * i as f32);
+    let widths = (0..=27).map(|i| 700.0 + 100.0 * i as f32).chain([4860.0]);
     let heights = [560.0, 624.0, 720.0, 844.0, 1044.0, 1264.0, 1400.0, 1700.0];
     widths.flat_map(move |w| heights.map(|h| (w, h)))
 }
@@ -21,8 +21,10 @@ fn sizes() -> impl Iterator<Item = (f32, f32)> {
 fn every_layout(check: impl Fn(&Layout, String)) {
     for (w, h) in sizes() {
         for friends in 0..=MOST_PLOTS {
-            let layout = Layout::new(Rect::from_min_size(pos2(260.0, 36.0), vec2(w, h)), friends);
-            check(&layout, format!("{w} x {h}, {friends} friends"));
+            for comfort in [1.0, 1.2, 1.6] {
+                let layout = Layout::at_comfort(Rect::from_min_size(pos2(260.0, 36.0), vec2(w, h)), friends, comfort);
+                check(&layout, format!("{w} x {h}, {friends} friends, comfort {comfort}"));
+            }
         }
     }
 }

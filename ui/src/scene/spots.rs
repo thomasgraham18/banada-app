@@ -45,25 +45,25 @@ macro_rules! spots {
 spots! {
     Spruce = 105.0, 880.0, 235.0, Large;
     FishRack = 150.0, 1055.0, 265.0, Large;
-    Snowman = 352.0, 1085.0, 190.0, Medium;
+    Snowman = 1228.0, 1190.0, 190.0, Medium;
     Stones = 85.0, 1205.0, 150.0, Small;
     Sled = 240.0, 1262.0, 215.0, Medium;
     Chair = 425.0, 1240.0, 175.0, Medium;
     Campfire = 590.0, 1215.0, 195.0, Medium;
     Snowdrops = 885.0, 1240.0, 130.0, Small;
     SnowLantern = 1010.0, 1262.0, 175.0, Medium;
-    Mailbox = 1112.0, 1170.0, 135.0, Small;
-    Flag = 1040.0, 925.0, 150.0, Small;
-    Fort = 1158.0, 985.0, 265.0, Large;
+    Mailbox = 1092.0, 1165.0, 135.0, Small;
+    Flag = 1115.0, 905.0, 150.0, Small;
+    Fort = 1172.0, 1404.0, 265.0, Large;
     IceRink = 430.0, 1428.0, 470.0, Rink;
     FishingHole = 850.0, 1425.0, 260.0, Large;
     // Kept free, for what the owner adds to the Snow Market.
-    Free1 = 1205.0, 1388.0, 165.0, Medium;
-    Free2 = 1222.0, 1185.0, 150.0, Small;
-    Free3 = 660.0, 1300.0, 150.0, Small;
+    Free1 = 1225.0, 985.0, 165.0, Medium;
+    Free2 = 1335.0, 985.0, 150.0, Small;
+    Free3 = 1430.0, 1275.0, 150.0, Small;
     Free4 = 60.0, 1345.0, 150.0, Small;
-    Free5 = 1310.0, 1345.0, 150.0, Small;
-    Free6 = 1290.0, 1255.0, 150.0, Small;
+    Free5 = 1395.0, 1362.0, 150.0, Small;
+    Free6 = 1395.0, 1190.0, 150.0, Small;
 }
 
 impl Spot {

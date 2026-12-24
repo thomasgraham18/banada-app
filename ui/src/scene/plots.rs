@@ -5,7 +5,7 @@
 
 use eframe::egui::{pos2, vec2, Pos2, Rect};
 
-use super::layout::{depth, lerp, Group, Layout, Place};
+use super::layout::{depth, lerp, Group, Layout, Place, WIDE_VILLAGE};
 
 pub const MOST_PLOTS: usize = 16;
 
@@ -59,18 +59,18 @@ const SIXTEENTH: usize = 15;
 type Front = (usize, [f32; 3], [f32; 3]);
 #[rustfmt::skip]
 const FRONT: [Front; 6] = [
-    (SIXTH, [1925.0, 1650.0, 270.0], [1580.0, 1650.0, 270.0]),
-    (FOURTEENTH, [2290.0, 1655.0, 270.0], [1890.0, 1665.0, 265.0]),
-    (SEVENTH, [2110.0, 1440.0, 255.0], [1570.0, 1425.0, 255.0]),
-    (TWELFTH, [2390.0, 1455.0, 255.0], [1860.0, 1440.0, 255.0]),
-    (SIXTEENTH, [2700.0, 1475.0, 255.0], [2150.0, 1425.0, 255.0]),
-    (TENTH, [2645.0, 1680.0, 265.0], [2200.0, 1600.0, 260.0]),
+    (SIXTH, [1985.0, 1650.0, 270.0], [1580.0, 1650.0, 270.0]),
+    (FOURTEENTH, [2350.0, 1655.0, 270.0], [1890.0, 1665.0, 265.0]),
+    (SEVENTH, [2170.0, 1440.0, 255.0], [1570.0, 1425.0, 255.0]),
+    (TWELFTH, [2450.0, 1455.0, 255.0], [1860.0, 1440.0, 255.0]),
+    (SIXTEENTH, [2760.0, 1475.0, 255.0], [2150.0, 1425.0, 255.0]),
+    (TENTH, [2705.0, 1680.0, 265.0], [2200.0, 1600.0, 260.0]),
 ];
 
 /// The bottom right corner of a narrow space: from the picture's right edge and
 /// its bottom, then width; and where the same friend is when it is a bit wider.
 const CORNER: [(usize, [f32; 3], f32, f32); 3] = [
-    (ELEVENTH, [-840.0, -90.0, 290.0], 110.0, 1.36),
+    (ELEVENTH, [-790.0, -60.0, 260.0], 110.0, 1.36),
     (EIGHTH, [-505.0, -70.0, 290.0], 300.0, 1.36),
     (THIRTEENTH, [-170.0, -120.0, 270.0], 495.0, 1.45),
 ];
@@ -89,8 +89,7 @@ fn home(layout: &Layout, n: usize) -> ([f32; 3], bool) {
     let bottom = layout.map.y - layout.lift;
     let moved: Option<[f32; 3]> = match corner {
         Some(&(_, [from_right, from_bottom, w], _, until)) if layout.aspect < until => {
-            let right = if first == 0 { lerp(3440.0, 2960.0, t) } else { lerp(2960.0, 2400.0, t) };
-            Some([right + from_right, bottom + from_bottom, w])
+            Some([layout.map.x + from_right, bottom + from_bottom, w])
         }
         Some(&(_, _, x, _)) if layout.aspect < 2.1 => Some([x, 618.0, width]),
         _ => FRONT.iter().find(|f| f.0 == n).and_then(|&(_, middle, tall)| {
@@ -98,12 +97,12 @@ fn home(layout: &Layout, n: usize) -> ([f32; 3], bool) {
                 Some(mixed(middle, tall))
             } else if y > 1200.0 && n != TENTH {
                 // Already in front when wide: it slides towards its middle place.
-                Some(mixed([x, y, width], middle))
+                Some(mixed([x + WIDE_VILLAGE, y, width], middle))
             } else {
                 (layout.aspect < MIDDLE).then_some(middle)
             };
             // Never below the picture's edge, which is higher when wider.
-            moved.map(|[x, y, width]| [x, y.min(bottom - 40.0), width])
+            moved.map(|[x, y, width]| [x + layout.spread, y.min(bottom - 40.0), width])
         }),
     };
     match moved {

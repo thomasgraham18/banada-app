@@ -73,37 +73,57 @@ const KEYS: [Key; 3] = [
     Key {
         aspect: 2.389,
         size: vec2(3440.0, 1440.0),
-        village: vec2(0.0, 0.0),
+        village: vec2(WIDE_VILLAGE, 0.0),
         yard: vec2(0.0, 0.0),
-        shore: vec2(0.0, 0.0),
-        table: vec2(0.0, 0.0),
+        shore: vec2(70.0, 0.0),
+        table: vec2(110.0, 0.0),
         kite: vec2(540.0, 330.0),
-        way_in: [1790., 1480., 1790., 1440., 1790., 1400., 1790., 1370., 1790., 1330., 1790., 1290., 1790., 1240., 1790., 1130., 1790., 1050., 1790., 950.],
-        yard_path: [650., 1045., 720., 1130., 960., 1130., 1130., 1080., 1330., 1020., 1480., 980., 1720., 930.],
+        way_in: [1890., 1480., 1890., 1440., 1890., 1400., 1890., 1370., 1890., 1330., 1890., 1290., 1890., 1240., 1890., 1130., 1890., 1050., 1890., 950.],
+        yard_path: [650., 1045., 720., 1130., 960., 1130., 1130., 1100., 1360., 1060., 1540., 1000., 1820., 930.],
     },
     Key {
         aspect: 1.72,
         size: vec2(2960.0, 1720.0),
-        village: vec2(-300.0, 60.0),
+        village: vec2(-200.0, 60.0),
         yard: vec2(20.0, 270.0),
-        shore: vec2(-375.0, 60.0),
-        table: vec2(370.0, 190.0),
+        shore: vec2(-290.0, 60.0),
+        table: vec2(460.0, 190.0),
         kite: vec2(420.0, 200.0),
-        way_in: [1700., 1780., 1690., 1650., 1560., 1560., 1500., 1470., 1480., 1400., 1490., 1360., 1490., 1300., 1490., 1190., 1490., 1110., 1490., 1010.],
-        yard_path: [670., 1315., 760., 1400., 1000., 1400., 1180., 1390., 1340., 1380., 1440., 1400., 1495., 1440.],
+        way_in: [1760., 1780., 1750., 1650., 1650., 1560., 1600., 1470., 1580., 1400., 1590., 1360., 1590., 1300., 1590., 1190., 1590., 1110., 1590., 1010.],
+        yard_path: [670., 1315., 760., 1400., 1000., 1400., 1190., 1390., 1380., 1380., 1520., 1400., 1590., 1440.],
     },
     Key {
         aspect: 1.224,
         size: vec2(2400.0, 1960.0),
-        village: vec2(-900.0, 30.0),
+        village: vec2(-800.0, 30.0),
         yard: vec2(20.0, 540.0),
-        shore: vec2(-975.0, 30.0),
+        shore: vec2(-890.0, 30.0),
         table: vec2(-185.0, 150.0),
         kite: vec2(215.0, 520.0),
-        way_in: [1560., 2020., 1550., 1850., 1440., 1720., 1180., 1500., 960., 1400., 890., 1380., 890., 1270., 890., 1160., 890., 1080., 890., 980.],
-        yard_path: [670., 1585., 760., 1670., 1000., 1690., 1150., 1660., 1290., 1630., 1330., 1640., 1395., 1670.],
+        way_in: [1600., 2020., 1590., 1850., 1500., 1720., 1270., 1510., 1040., 1400., 990., 1380., 990., 1270., 990., 1160., 990., 1080., 990., 980.],
+        yard_path: [670., 1585., 760., 1670., 1000., 1690., 1150., 1660., 1310., 1630., 1370., 1640., 1450., 1670.],
     },
 ];
+
+/// The most points to a unit, at the usual comfort (`kit::comfort`): past it
+/// the village stops growing and a window's room goes to the sky and the land.
+const MOST_SCALE: f32 = 0.7;
+/// The most sky that is added for it.
+const MOST_SKY: f32 = 500.0;
+/// The sign's scale on a 1080 screen, where it is as large as it gets at that
+/// comfort, and how wide a page is for a sign of full size.
+const SIGN: f32 = 0.573;
+const SIGN_WIDE: f32 = 2420.0;
+/// The height of the strip under the scene at the usual comfort.
+const STRIP: f32 = 73.0;
+/// The most points to a unit of words at the usual comfort.
+const WORDS: f32 = 0.6;
+/// How much of a wide space's extra width goes to the left of the yard, of
+/// the village and of the shore.
+const SPREAD: [f32; 3] = [0.12, 0.42, 0.5];
+
+/// How far right the village is in the widest keyframe.
+pub(super) const WIDE_VILLAGE: f32 = 100.0;
 
 pub(super) fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
@@ -134,6 +154,9 @@ pub struct Layout {
     pub(super) between: (usize, f32),
     /// How much lower the ground is than the keyframes have it, for more sky.
     pub(super) lift: f32,
+    pub comfort: f32,
+    /// How far right of its keyframe the village is, in a very wide space.
+    pub(super) spread: f32,
     village: Vec2,
     yard: Vec2,
     shore: Vec2,
@@ -149,9 +172,15 @@ impl Layout {
     /// `area`: everything the page has beside the sidebar and under the title
     /// bar, the strip's room included. `friends`: how many there are.
     pub fn new(area: Rect, friends: usize) -> Layout {
+        Layout::at_comfort(area, friends, 1.0)
+    }
+
+    /// `new` in a window where things are `comfort` times their usual size
+    /// (`kit::comfort`).
+    pub fn at_comfort(area: Rect, friends: usize, comfort: f32) -> Layout {
         let (cw, ch) = (area.width().max(1.0), area.height().max(1.0));
         let low = ch < 720.0;
-        let strip_least = if low { 0.0 } else { 73.0 };
+        let strip_least = if low { 0.0 } else { STRIP * comfort };
         let aspect = (cw / (ch - strip_least)).clamp(KEYS[2].aspect, KEYS[0].aspect);
         let first = usize::from(aspect <= KEYS[1].aspect);
         let (a, b) = (&KEYS[first], &KEYS[first + 1]);
@@ -159,21 +188,33 @@ impl Layout {
         let mix = |p: Vec2, q: Vec2| p + (q - p) * t;
         let size = mix(a.size, b.size);
         let shore = mix(a.shore, b.shore);
-        let sign_scale = (cw / 2900.0).clamp(0.42, 1.0);
+        let sign_scale = (cw / SIGN_WIDE).clamp(0.42, SIGN * comfort);
         // Sky is added until the sign at the top clears the lighthouse.
         let mut sky = 0.0;
+        let most = MOST_SCALE * comfort;
+        let scaled = |sky: f32| (cw / size.x).min((ch - strip_least) / (size.y + sky)).min(most);
         for _ in 0..16 {
-            let scale = (cw / size.x).min((ch - strip_least) / (size.y + sky));
-            sky = (292.0 * sign_scale / scale - 285.0 - shore.y).max(0.0);
+            sky = (292.0 * sign_scale / scaled(sky) - 285.0 - shore.y).max(0.0);
         }
-        let scale = (cw / size.x).min((ch - strip_least) / (size.y + sky));
-        let down = |p: Vec2| (p + vec2(0.0, sky)).round();
+        if scaled(sky) >= most {
+            sky = ((ch - strip_least) / most - size.y).clamp(sky, MOST_SKY.max(sky));
+        }
+        let scale = scaled(sky);
+        let map = vec2((size.x.max(cw / scale)).round(), (size.y + sky).round());
+        // What a wide space has over its keyframe spreads the groups out.
+        let extra = map.x - size.x.round();
+        let [to_yard, to_village, to_shore] = SPREAD.map(|share| (extra * share).round());
+        let down = |p: Vec2, right: f32| (p + vec2(right, sky)).round();
         let mut way_in: [f32; 20] = std::array::from_fn(|i| lerp(a.way_in[i], b.way_in[i], t));
         let mut yard_path: [f32; 14] = std::array::from_fn(|i| lerp(a.yard_path[i], b.yard_path[i], t));
         for path in [&mut way_in[..], &mut yard_path[..]] {
             path.iter_mut().skip(1).step_by(2).for_each(|y| *y += sky);
         }
-        let map = vec2((size.x.max(cw / scale)).round(), (size.y + sky).round());
+        way_in.iter_mut().step_by(2).for_each(|x| *x += to_village);
+        // From the one group to the other, bit by bit.
+        for (i, x) in yard_path.iter_mut().step_by(2).enumerate() {
+            *x += lerp(to_yard, to_village, (i as f32 - 2.0).max(0.0) / 4.0);
+        }
         let high = if low { ch } else { (ch - strip_least).min((map.y * scale).round()) };
         let strip_height = if low { 0.0 } else { ch - high };
         let columns = match cw {
@@ -191,10 +232,12 @@ impl Layout {
             aspect,
             between: (first, t),
             lift: map.y - lerp(a.size.y, b.size.y, t),
-            village: down(mix(a.village, b.village)),
-            yard: down(mix(a.yard, b.yard)),
-            shore: down(shore),
-            table: down(mix(a.table, b.table)),
+            comfort,
+            spread: to_village,
+            village: down(mix(a.village, b.village), to_village),
+            yard: down(mix(a.yard, b.yard), to_yard),
+            shore: down(shore, to_shore),
+            table: down(mix(a.table, b.table), to_village),
             kite: mix(a.kite, b.kite),
             way_in,
             yard_path,
@@ -229,6 +272,12 @@ impl Layout {
         let free = |x: &f32| (x - taken).abs() > (wide + theirs) / 2.0 + 4.0 && self.no_friend_at(*x, wide);
         let x = (0..40).map(|n| right - n as f32 * wide / 4.0).find(free).unwrap_or(right);
         pos2(x, self.scene.bottom() - up)
+    }
+
+    /// Points to a unit of the words on the plates: they stop growing before
+    /// the village does.
+    pub fn words(&self) -> f32 {
+        self.scale.min(WORDS * self.comfort)
     }
 
     /// Too small for more than names on the plates.

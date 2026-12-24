@@ -19,7 +19,9 @@ pub(super) fn country(out: &mut String, layout: &Layout, p: &Palette) {
     let down = vec2(0.0, village.y);
     group(out, down, &mountains(layout, p));
     group(out, shore, &sea(layout, p));
+    group(out, shore, &far_ice(layout, p));
     group(out, shore, &waves(layout, p));
+    group(out, shore, &bergs(p));
     group(out, shore, &floes(p));
     group(out, shore, &mainland(layout, p));
     group(out, down, &woods(layout, p));
@@ -34,8 +36,8 @@ pub(super) fn country(out: &mut String, layout: &Layout, p: &Palette) {
     if friends > 0 {
         group(out, village, &bank("t2", right, "", (540.0, 780.0), 20.0, p));
     }
-    let yours = "M-90 880C120 800 300 790 480 800C700 812 960 850 1080 930C1190 1000 1290 1080 1290 1170C1290 1250 1330 1330 1180 1460";
-    group(out, layout.offset(Group::Yard), &bank("t3", yours, "V2200H-90Z", (790.0, 1440.0), 22.0, p));
+    let yours = "M-1300 900L-90 880C120 800 300 790 480 800C700 812 960 850 1080 930C1190 1000 1290 1080 1290 1170C1290 1250 1330 1330 1180 1460";
+    group(out, layout.offset(Group::Yard), &bank("t3", yours, "V2200H-1300Z", (790.0, 1440.0), 22.0, p));
     let low = "M2290 1130C2300 1040 2420 1010 2560 1012C2720 1016 2800 1060 2800 1120C2800 1190 2680 1220 2540 1220C2400 1218 2280 1200 2290 1130Z";
     if friends > 4 {
         group(out, village, &bank("t4", low, "", (1010.0, 1220.0), 22.0, p));
@@ -92,6 +94,52 @@ fn sea(layout: &Layout, p: &Palette) -> String {
         )
 }
 
+/// The ice shelf on the horizon across the water, in two rows of low peaks.
+fn far_ice(layout: &Layout, p: &Palette) -> String {
+    let end = sea_end(layout);
+    let mut scatter = Scatter::new(1207);
+    [(56.0, 0.3), (30.0, 0.6)]
+        .into_iter()
+        .map(|(high, share): (f32, f32)| {
+            let mut line = "M2300 480".to_owned();
+            let mut x = 2300.0;
+            while x < end {
+                // A flat top now and then, as shelves have.
+                let (up, over) = (scatter.between(0.35, 1.0) * high, scatter.between(20.0, 90.0));
+                x += scatter.between(50.0, 120.0);
+                line.push_str(&format!("L{x:.0} {:.0}", 478.0 - up));
+                x += over;
+                line.push_str(&format!("L{x:.0} {:.0}", 478.0 - up * scatter.between(0.7, 1.0)));
+                x += scatter.between(40.0, 110.0);
+                line.push_str(&format!("L{x:.0} {:.0}", 478.0 - scatter.between(0.0, 0.3) * high));
+            }
+            let fill = p.sea_top.lerp_to_gamma(p.mountain, share);
+            format!(
+                r#"<path d="{line}V480H2300Z" fill="{}" stroke="{}" stroke-width="2" stroke-linejoin="round" stroke-opacity=".5"/>"#,
+                hex(fill),
+                hex(p.mountain_edge),
+            )
+        })
+        .collect()
+}
+
+/// Icebergs out on the water, clear of where the lighthouse and the harbour
+/// go: quiet, as the floes are.
+fn bergs(p: &Palette) -> String {
+    [(3420.0, 742.0, 1.0), (3700.0, 905.0, 1.5), (4080.0, 660.0, 0.8), (3560.0, 560.0, 0.5), (4420.0, 860.0, 1.4), (4950.0, 720.0, 1.1)]
+        .iter()
+        .map(|&(x, y, k): &(f32, f32, f32)| {
+            format!(
+                r#"<g transform="translate({x} {y}) scale({k})"><path d="M-120 0L-96 -58L-58 -74L-30 -132L6 -150L40 -96L78 -84L118 0Q0 20 -120 0Z" fill="{}" stroke="{}" stroke-width="3" stroke-linejoin="round"/><path d="M6 -150L40 -96L78 -84L118 0Q70 10 20 11L-6 -60Z" fill="{}" opacity=".8"/><path d="M-100 16Q0 34 104 14M-60 30Q0 40 66 28" fill="none" stroke="{}" stroke-width="3" stroke-linecap="round" opacity=".5"/></g>"#,
+                hex(p.snow(y - 160.0)),
+                hex(p.floe_edge),
+                hex(p.floe_side),
+                hex(p.wave_glint),
+            )
+        })
+        .collect()
+}
+
 fn waves(layout: &Layout, p: &Palette) -> String {
     let mut scatter = Scatter::new(911);
     let wide = sea_end(layout) - 2380.0;
@@ -146,9 +194,9 @@ fn floes(p: &Palette) -> String {
 
 /// The main land, its cliff of ice above the water, and the lighthouse's rock.
 fn mainland(layout: &Layout, p: &Palette) -> String {
-    let top = "M-1300 505L-20 505C300 470 700 520 1000 500C1300 480 1600 470 1900 478C2100 482 2300 480 2400 488C2560 500 2700 560 2720 640C2740 720 2660 760 2670 830C2680 900 2800 930 2810 1010C2820 1080 2900 1110 2920 1190C2940 1290 3120 1320 3460 1330L4700 1345";
+    let top = "M-4000 505L-20 505C300 470 700 520 1000 500C1300 480 1600 470 1900 478C2100 482 2300 480 2400 488C2560 500 2700 560 2720 640C2740 720 2660 760 2670 830C2680 900 2800 930 2810 1010C2820 1080 2900 1110 2920 1190C2940 1290 3120 1320 3460 1330L4700 1345";
     let low = layout.map.y.max(super::view(layout).y) + 200.0;
-    let whole = format!("{top}V{low}H-1300V505Z");
+    let whole = format!("{top}V{low}H-4000V505Z");
     let rock = "M2925 632C2960 596 3060 580 3150 584C3260 588 3330 612 3335 640C3330 668 3220 684 3110 680C3010 678 2935 662 2925 632Z";
     let edge = hex(p.shore_edge);
     fall("land", 470.0, layout.map.y, &[(0.0, p.land_far), (0.45, p.land_mid), (1.0, p.land_near)])
