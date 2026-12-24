@@ -36,6 +36,8 @@ struct Life {
     /// When that was.
     at: f64,
     held: Held,
+    /// The same with its face and swing on top: how it stays when it stops moving.
+    shown: Held,
     /// The pose it is leaving, and since when.
     from: Option<(Held, f64)>,
     spirit: Spirit,
@@ -103,7 +105,7 @@ pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: O
         return match lives.all.get_mut(&key).filter(|l| now - l.at < FORGET) {
             Some(life) => {
                 life.at = now;
-                life.held.clone()
+                life.shown.clone()
             }
             None => f.model.hold(&Stance { clip: Some((&f.moves, still.0, within(f, still.0, still.1))), ..Stance::default() }),
         };
@@ -146,7 +148,7 @@ pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: O
         let blink = if matches!(clip, "sleep" | "wake" | "wink" | "nod") { 0.0 } else { blink(seed, now) };
         spirit.live(&f.model, &mut held, &Now { time: now, clip, look, head, blink, drowsy });
     }
-    lives.all.insert(key, Life { clip: clip.to_owned(), t, at: now, held: pose, from, spirit });
+    lives.all.insert(key, Life { clip: clip.to_owned(), t, at: now, held: pose, shown: held.clone(), from, spirit });
     held
 }
 
@@ -192,8 +194,8 @@ pub type Shot<'a> = (f64, &'a str, f64, Option<[f32; 2]>, Option<Mood>);
 /// window.
 /// For films of it (`examples/alive.rs`).
 pub fn film(f: &Figure, size: u32, paint: &crate::model::Paint, frames: &[Shot], mut each: impl FnMut(Vec<u8>)) {
-    let (ctx, yaw) = (Context::default(), Stance::default().yaw);
-    let (scale, foot) = (size as f32 / 29.0, [size as f32 / 2.0, size as f32 * 0.88]);
+    let (ctx, yaw) = (Context::default(), f.model.turn);
+    let (scale, foot) = (size as f32 / (33.0 * f.model.size), [size as f32 / 2.0, size as f32 * 0.88]);
     let mut spirit = Spirit::default();
     let mut from: Option<(Held, f64)> = None;
     let mut last: Option<(String, Held)> = None;

@@ -56,10 +56,11 @@ fn spring(joint: &str) -> Option<(f32, f32, f32)> {
     let is = |name: &str| joint == name || joint.strip_prefix(name).is_some_and(|r| r.starts_with('_'));
     Some(if is("ear") {
         (3.0, 0.25, 0.6)
-    } else if joint == "tail" {
+    } else if matches!(joint, "tail" | "tail_l" | "tail_r") {
         (1.7, 0.35, 0.3)
     } else if is("tail") {
-        (1.5, 0.3, 0.4)
+        // Less than the root: these add up along a long tail.
+        (1.5, 0.3, 0.24)
     } else if is("scarf_tail") {
         (1.8, 0.22, 0.7)
     } else if is("stache") {
@@ -73,6 +74,9 @@ fn spring(joint: &str) -> Option<(f32, f32, f32)> {
     })
 }
 
+/// The fastest one swings on top of its move (radians a second).
+const FASTEST: f32 = 16.0;
+
 struct Swing {
     node: usize,
     /// Where its weight is, from the joint, standing still.
@@ -82,6 +86,8 @@ struct Swing {
     /// Where the weight is now, and how fast it goes.
     now: V3,
     speed: V3,
+    /// How it is turned by that now, on top of the move.
+    bent: V3,
 }
 
 /// What one of them is up to; goes on from frame to frame.
@@ -149,6 +155,8 @@ impl Spirit {
         let much = if Mood::after(now.clip).is_some() { 0.35 } else { 1.0 };
         let Some(face) = self.face else { return };
         let [brows, tilt, one, open, lids, ends] = std::array::from_fn(|i| if i == 3 { 1.0 + (face[3] - 1.0) * much } else { face[i] * much });
+        // Small eyes go less far.
+        let k = model.eyes;
         let shut = (1.0 - now.blink).clamp(0.08, 1.0);
         for (node, place) in model.nodes.iter().zip(&mut held.0) {
             let (stem, side) = match node.name.as_str() {
@@ -159,16 +167,16 @@ impl Spirit {
             let turn = |place: &mut super::Place, turn: V3| place.turn = turn_by(super::turn_of(turn), place.turn);
             match stem {
                 "eye" if side != 0.0 => {
-                    place.at[0] += 0.34 * self.eyes[0];
-                    place.at[1] += 0.24 * self.eyes[1] - 0.12 * now.blink;
+                    place.at[0] += k * 0.34 * self.eyes[0];
+                    place.at[1] += k * (0.24 * self.eyes[1] - 0.12 * now.blink);
                     place.stretch[1] *= (open * shut).max(0.08);
                 }
-                "lid" if side != 0.0 => place.at[1] += 0.2 * self.eyes[1] - lids - 0.5 * now.blink,
+                "lid" if side != 0.0 => place.at[1] += k * (0.2 * self.eyes[1] - lids - 0.5 * now.blink),
                 "brow" if side != 0.0 => {
-                    place.at[1] += brows + one * if side > 0.0 { 0.8 } else { -0.1 } + 0.16 * self.eyes[1].max(0.0) - 0.16 * now.blink;
-                    place.at[0] += 0.08 * self.eyes[0];
+                    place.at[1] += k * (brows + one * if side > 0.0 { 0.8 } else { -0.1 } + 0.16 * self.eyes[1].max(0.0) - 0.16 * now.blink);
+                    place.at[0] += k * 0.08 * self.eyes[0];
                     // The forehead slopes: out of it as they go up or tilt.
-                    place.at[2] += 0.5 * (brows + one * if side > 0.0 { 0.8 } else { 0.0 }).max(0.0) + 0.5 * tilt.abs();
+                    place.at[2] += k * (0.5 * (brows + one * if side > 0.0 { 0.8 } else { 0.0 }).max(0.0) + 0.5 * tilt.abs());
                     turn(place, [0.0, 0.0, side * tilt]);
                 }
                 "stache" if side != 0.0 => turn(place, [0.0, 0.0, side * ends + if side > 0.0 { 0.1 * one * much } else { 0.0 }]),
@@ -185,7 +193,7 @@ impl Spirit {
             let (joint, to) = (at(&places[s.node], [0.0; 3]), at(&places[s.node], s.tip));
             let (often, stop, far) = s.spring;
             let Some(passed) = passed else {
-                (s.now, s.speed) = (to, [0.0; 3]);
+                (s.now, s.speed, s.bent) = (to, [0.0; 3], [0.0; 3]);
                 continue;
             };
             // Short steps, so that a slow frame doesn't throw it.
@@ -212,20 +220,35 @@ impl Spirit {
                 place.stretch = [place.stretch[0] * (1.0 - squash * 0.6), place.stretch[1] * (1.0 + squash), place.stretch[2] * (1.0 - squash * 0.6)];
             } else {
                 let (from, to) = (own(std::array::from_fn(|i| to[i] - joint[i])), own(std::array::from_fn(|i| s.now[i] - joint[i])));
-                place.turn = turn_by(towards(from, to, far), place.turn);
+                // In a fast hop the weight goes from one side to the other within
+                // a frame or two; the ear takes a little longer.
+                let aim = towards(from, to, far);
+                let step: V3 = std::array::from_fn(|i| aim[i] - s.bent[i]);
+                let most = (FASTEST * passed / dot(step, step).sqrt().max(1e-6)).min(1.0);
+                for (bent, by) in s.bent.iter_mut().zip(step) {
+                    *bent += by * most;
+                }
+                place.turn = turn_by(turned_about(s.bent), place.turn);
             }
         }
     }
 }
 
-/// The turn from one way to another, softly never more than `far`.
-fn towards(from: V3, to: V3, far: f32) -> Quat {
-    let (a, b) = (unit(from), unit(to));
-    let axis = super::cross(a, b);
-    let angle = dot(axis, axis).sqrt().atan2(dot(a, b));
-    let (sin, cos) = (far * (angle / far).tanh() / 2.0).sin_cos();
-    let [x, y, z] = unit(axis);
-    [x * sin, y * sin, z * sin, cos]
+/// The turn that takes `from` towards `to`, softly never more than `far`: the
+/// way it turns about, as long as the angle. Only how far aside `to` is counts,
+/// so a weight left behind on the other side of the joint doesn't flip it over.
+fn towards(from: V3, to: V3, far: f32) -> V3 {
+    let l = dot(from, from).sqrt().max(1e-6);
+    let axis = super::cross(unit(from), to.map(|v| v / l));
+    let angle = dot(axis, axis).sqrt().max(1e-6);
+    axis.map(|v| v / angle * far * (angle / far).tanh())
+}
+
+/// A turn written as the way it turns about, as long as the angle.
+fn turned_about(by: V3) -> Quat {
+    let angle = dot(by, by).sqrt().max(1e-6);
+    let (sin, cos) = (angle / 2.0).sin_cos();
+    [by[0] / angle * sin, by[1] / angle * sin, by[2] / angle * sin, cos]
 }
 
 /// The way back from a place's directions, as rows.
@@ -257,7 +280,7 @@ impl Model {
                 }
                 let mut at: V3 = std::array::from_fn(|k| own.at[k] + held.0[eye].at[k] - self.nodes[eye].rest.at[k]);
                 // Clear of the cheek and the lid.
-                at[2] += 0.22;
+                at[2] += 0.22 * self.eyes;
                 let turn = if held.1 { turn_by([0.0, 0.0, 1.0, 0.0], own.turn) } else { own.turn };
                 Some(super::Place { at, turn, ..own })
             }
@@ -298,7 +321,7 @@ impl Model {
             let belly = node.name == "belly";
             let tip = sum.map(|v| v / many * if belly { 1.0 } else { 1.5 });
             if belly || dot(tip, tip) > 0.05 {
-                out.push(Swing { node: n, tip, spring, belly, now: [0.0; 3], speed: [0.0; 3] });
+                out.push(Swing { node: n, tip, spring, belly, now: [0.0; 3], speed: [0.0; 3], bent: [0.0; 3] });
             }
         }
         out

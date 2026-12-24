@@ -447,6 +447,8 @@ pub struct Model {
     pub hat: f32,
     /// Its dark line's colour.
     ink: Rgb,
+    /// How big its eyes are next to a young fox's: how far they and the lids go.
+    eyes: f32,
     /// Its face acts and its loose parts swing.
     alive: bool,
     baked: OnceLock<Baked>,
@@ -554,7 +556,7 @@ impl Model {
             })
             .collect();
         let mut turn = -0.2;
-        let (mut size, mut hat, mut ink, mut alive) = (1.0, 1.0, INK, false);
+        let (mut size, mut hat, mut eyes, mut ink, mut alive) = (1.0, 1.0, 1.0, INK, false);
         let mut nodes: Vec<Node> = Vec::new();
         // Where each of the file's nodes went, and the skins until all are known.
         let mut spots: HashMap<usize, usize> = HashMap::new();
@@ -572,6 +574,9 @@ impl Model {
             }
             if e.contains_key("hat") {
                 hat = number("hat").clamp(0.1, 10.0);
+            }
+            if e.contains_key("eyes") {
+                eyes = number("eyes").clamp(0.1, 4.0);
             }
             alive |= number("alive") > 0.0;
             if let Some(c) = e.get("ink").and_then(|v| colour(v.as_str()?)) {
@@ -623,7 +628,7 @@ impl Model {
         for (own, joints, back) in skins {
             nodes[own].skin = joints.iter().map(|j| spots.get(j).copied()).zip(back).map(|(j, b)| Some((j?, b))).collect::<Option<_>>()?;
         }
-        let mut model = Model { materials, nodes, bounds: [0.0; 4], turn, size, hat, ink, alive, baked: OnceLock::new() };
+        let mut model = Model { materials, nodes, bounds: [0.0; 4], turn, size, hat, eyes, ink, alive, baked: OnceLock::new() };
         let places = model.places(&Stance::default());
         let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for (i, node) in model.nodes.iter().enumerate() {
@@ -669,7 +674,7 @@ impl Model {
         });
         let nodes = nodes.collect();
         let materials = ramps.into_iter().map(|ramp| Material { name: String::new(), slot: Slot::Own, ramp, drawn: None }).collect();
-        Model { materials, nodes, bounds: [0.0; 4], turn: 0.0, size: 1.0, hat: 1.0, ink: INK, alive: false, baked: OnceLock::new() }
+        Model { materials, nodes, bounds: [0.0; 4], turn: 0.0, size: 1.0, hat: 1.0, eyes: 1.0, ink: INK, alive: false, baked: OnceLock::new() }
     }
 
     /// How far it stands out from its middle, and how high it is: most of it, in its own units.
