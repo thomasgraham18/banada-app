@@ -17,6 +17,7 @@ Semantic Versioning.
   or click a thing and then a place. Drop one on another to swap them. "Your things" puts them out and away.
 
 ### Changed
+- Split, Double and Surrender at Igloo 21 have their own colours, so they are not missed.
 - The betting screen at Igloo 21 has room to breathe: your bet at the top, the chips in the middle
   and Deal at the bottom.
 - The first time the lights come on for a new buddy, it is Home's own village that lights up, and Come in walks you into it.

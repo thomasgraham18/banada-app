@@ -488,11 +488,11 @@ impl Felt<'_> {
             }
             return play;
         }
-        press(ui, d, Action::new("Double", &words.double, kit::pal::amber()), Play::Double);
+        press(ui, d, Action::new("Double", &words.double, kit::pal::amber()).colored(), Play::Double);
         press(ui, h, Action::new("Hit", "take a card", kit::pal::mint()).main(), Play::Hit);
         press(ui, st, Action::new("Stand", &words.stand, kit::pal::coral()).main(), Play::Stand);
-        press(ui, sp, Action::new("Split", &words.split, kit::pal::violet()), Play::Split);
-        press(ui, su, Action::new("Surrender", &words.surrender, kit::pal::muted()), Play::Surrender);
+        press(ui, sp, Action::new("Split", &words.split, kit::pal::violet()).loud(), Play::Split);
+        press(ui, su, Action::new("Surrender", &words.surrender, kit::pal::cyan()).colored(), Play::Surrender);
         play
     }
 }

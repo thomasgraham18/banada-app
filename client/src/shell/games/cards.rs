@@ -745,7 +745,11 @@ impl Felt {
         if self.laid.hands.first().is_some_and(|n| *n >= 2) {
             under.extend(side_lines(&round.sides, round.over() && !busy, &|chips| view.money.short(chips)));
         }
-        board::bet_column(ui, stage, &amount, &under);
+        let cards = match &self.laid.hands[..] {
+            [one] => Some(*one),
+            _ => None,
+        };
+        board::bet_column(ui, stage, &amount, &under, cards);
     }
 
     /// The buddy sits on the player's side and feels every card.
@@ -924,7 +928,7 @@ pub(super) fn moves_row(ui: &mut egui::Ui, stage: &Stage, m: &Moving, total: u32
         (Turn::Hit, "Hit", kit::pal::mint()),
         (Turn::Stand, "Stand", kit::pal::coral()),
         (Turn::Split, "Split", kit::pal::violet()),
-        (Turn::Surrender, "Surrender", kit::pal::muted()),
+        (Turn::Surrender, "Surrender", kit::pal::cyan()),
     ];
     let mut pressed = None;
     for (((turn, name, color), (line, shown)), rect) in all.into_iter().zip(&lines).zip(board::move_places(stage)) {
@@ -932,9 +936,11 @@ pub(super) fn moves_row(ui: &mut egui::Ui, stage: &Stage, m: &Moving, total: u32
             continue;
         }
         let mut action = Action::new(name, line, color);
-        if matches!(turn, Turn::Hit | Turn::Stand) {
-            action = action.main();
-        }
+        action = match turn {
+            Turn::Hit | Turn::Stand => action.main(),
+            Turn::Split => action.loud(),
+            Turn::Double | Turn::Surrender => action.colored(),
+        };
         if ui.add_enabled_ui(m.ready, |ui| action_button(ui, stage, rect, &action, moves)).inner {
             pressed = Some(turn);
         }
@@ -1022,6 +1028,11 @@ impl Cards {
                 // The same hand with side bets: its flush wins 21+3.
                 "sides" => {
                     rules::set_up(s, Stake::Shells(50), &[8, 24], &[&[9, 3]]);
+                    rules::set_sides(s, [5, 10, 5]);
+                }
+                // A ten and a king, to split.
+                "pair" => {
+                    rules::set_up(s, Stake::Shells(50), &[8, 24], &[&[9, 25]]);
                     rules::set_sides(s, [5, 10, 5]);
                 }
                 // A ten and a four against a nine.

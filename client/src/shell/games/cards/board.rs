@@ -78,19 +78,30 @@ pub(in crate::shell::games) fn buddy_place(stage: &Stage) -> (f32, f32, f32) {
     stage.pick((-404.0, 613.0, 136.0), (-274.0, 415.0, 96.0))
 }
 
-/// The bet of the hand on the table, at the right of your cards.
-pub(in crate::shell::games) fn bet_column(ui: &egui::Ui, stage: &Stage, amount: &str, under: &[(String, Color32)]) {
+/// The bet of the hand on the table, at the right of your cards and level with
+/// their middle. `cards`: how many lie in your one hand; `None` after a split,
+/// when the hands take the middle and it stands further out.
+pub(in crate::shell::games) fn bet_column(ui: &egui::Ui, stage: &Stage, amount: &str, under: &[(String, Color32)], cards: Option<usize>) {
     let painter = ui.painter();
-    let x = stage.pick(400.0, 262.0);
-    let room = stage.len(stage.pick(190.0, 140.0));
-    let (label_y, amount_y, mut y) = stage.pick((474.0, 494.0, 542.0), (318.0, 334.0, 372.0));
+    let far: f32 = stage.pick(400.0, 262.0);
+    let x = cards.map_or(far, |n| {
+        let last = my_card(stage, n, n.max(2) - 1);
+        let edge = (last.right() - stage.mid(0.0, 0.0).x) / stage.u;
+        (edge + stage.pick(114.0, 84.0)).min(far)
+    });
+    let room = stage.len(stage.pick(180.0, 136.0));
+    let card = my_card(stage, 2, 0);
+    let middle = (card.center().y - stage.frame.top()) / stage.u;
+    let (amount_down, lines_down, step) = stage.pick((20.0, 68.0, 23.0), (16.0, 54.0, 17.0));
+    let label_y = middle - (lines_down + step * under.len() as f32) / 2.0;
     let label = top::words(painter, stage.mid(x, label_y), Align2::CENTER_TOP, room, "Your bet", &Type::label(stage, stage.pick(13.0, 11.0)), kit::pal::muted());
-    let number = top::words(painter, stage.mid(x, amount_y), Align2::CENTER_TOP, room, amount, &Type::number(stage, stage.pick(36.0, 26.0)), kit::pal::warm_white());
+    let number = top::words(painter, stage.mid(x, label_y + amount_down), Align2::CENTER_TOP, room, amount, &Type::number(stage, stage.pick(36.0, 26.0)), kit::pal::warm_white());
     top::named(ui, label.union(number), &format!("Your bet {amount}"));
+    let mut y = label_y + lines_down;
     for (words, color) in under {
         let r = top::words(painter, stage.mid(x, y), Align2::CENTER_TOP, room, words, &Type::body(stage, stage.pick(16.0, 12.0)), *color);
         top::named(ui, r, words);
-        y += stage.pick(23.0, 17.0);
+        y += step;
     }
 }
 
@@ -99,9 +110,9 @@ pub(in crate::shell::games) fn bet_column(ui: &egui::Ui, stage: &Stage, amount: 
 pub(in crate::shell::games) fn move_places(stage: &Stage) -> [Rect; 5] {
     let at = |x: f32, y: f32, w: f32, h: f32| stage.mid_area(x, y, w, h);
     if stage.small {
-        [at(-268.0, 552.0, 262.0, 52.0), at(-268.0, 462.0, 262.0, 80.0), at(6.0, 462.0, 262.0, 80.0), at(-80.0, 421.0, 160.0, 36.0), at(6.0, 552.0, 262.0, 52.0)]
+        [at(-250.0, 560.0, 162.0, 48.0), at(-250.0, 486.0, 244.0, 64.0), at(6.0, 486.0, 244.0, 64.0), at(-81.0, 560.0, 162.0, 48.0), at(88.0, 560.0, 162.0, 48.0)]
     } else {
-        [at(-470.0, 732.0, 180.0, 68.0), at(-274.0, 720.0, 266.0, 92.0), at(8.0, 720.0, 266.0, 92.0), at(-90.0, 666.0, 180.0, 48.0), at(290.0, 732.0, 180.0, 68.0)]
+        [at(-470.0, 732.0, 180.0, 68.0), at(-274.0, 720.0, 266.0, 92.0), at(8.0, 720.0, 266.0, 92.0), at(-120.0, 654.0, 240.0, 60.0), at(290.0, 732.0, 180.0, 68.0)]
     }
 }
 

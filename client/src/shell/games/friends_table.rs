@@ -731,7 +731,7 @@ impl FriendsTable {
             if laid >= 2 {
                 under.extend(cards::side_lines(&chair.sides, over, &amount));
             }
-            board::bet_column(ui, &s, &amount(staked), &under);
+            board::bet_column(ui, &s, &amount(staked), &under, (cloth.hands[seat].len() == 1).then_some(laid));
         }
 
         if dealt && !answer.over {

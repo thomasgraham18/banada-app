@@ -149,7 +149,13 @@ fn nothing_is_drawn_before_it_is_saved() {
     };
     let mut moved = 0;
     let mut last = step(&rig);
-    for i in 0..600 {
+    // Until enough has moved: how long a save takes is the PC's business (a
+    // busy one saw a single step in 600 frames).
+    let started = std::time::Instant::now();
+    for i in 0.. {
+        if i >= 600 && (moved > 3 || started.elapsed() > Duration::from_secs(60)) {
+            break;
+        }
         // Keep the player's seat going too.
         if i % 7 == 0 {
             rig.page.solo.act(&mut rig.igloo, rig.time);

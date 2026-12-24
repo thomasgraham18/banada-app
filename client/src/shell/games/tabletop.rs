@@ -338,12 +338,36 @@ pub(in crate::shell) struct Action<'a> {
     pub small: (f32, f32),
     /// A thicker edge and more glow.
     pub heavy: bool,
+    /// Edge and name in its colour, so that it is not missed.
+    pub tint: Tint,
+}
+
+/// How much colour a lesser move carries.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in crate::shell) enum Tint {
+    /// Thin and quiet.
+    None,
+    /// Its colour on the edge and the name.
+    Color,
+    /// The same with a thicker edge and a soft light: a move that only comes up
+    /// now and then (Split).
+    Loud,
 }
 
 impl<'a> Action<'a> {
     /// A lesser move (Double, Max, ...): thin and quiet.
     pub fn new(name: &'a str, line: &'a str, color: Color32) -> Action<'a> {
-        Action { name, shows: None, line, color, state: State::Outline, big: (16.0, 14.0), small: (15.0, 13.0), heavy: false }
+        Action { name, shows: None, line, color, state: State::Outline, big: (16.0, 14.0), small: (15.0, 13.0), heavy: false, tint: Tint::None }
+    }
+    /// In its colour (Double, Surrender).
+    pub fn colored(mut self) -> Self {
+        self.tint = Tint::Color;
+        self
+    }
+    /// In its colour, and more so (Split).
+    pub fn loud(mut self) -> Self {
+        self.tint = Tint::Loud;
+        self
     }
     /// Hit and Stand: they glow.
     pub fn main(mut self) -> Self {
@@ -383,7 +407,7 @@ pub(in crate::shell) fn action_button(ui: &mut egui::Ui, stage: &Stage, rect: Re
     let (name, line) = stage.pick(action.big, action.small);
     let parts = [Part::Words(action.shows.unwrap_or(action.name))];
     let mut button = match action.state {
-        State::Outline if action.heavy => Button::outline(action.name, &parts, action.color),
+        State::Outline if action.heavy || action.tint != Tint::None => Button::outline(action.name, &parts, action.color),
         State::Outline => Button::quiet(action.name, &parts, kit::pal::text()),
         State::Lit => Button::lit(action.name, &parts),
         State::Cant => Button::cant(action.name, &parts),
@@ -395,11 +419,14 @@ pub(in crate::shell) fn action_button(ui: &mut egui::Ui, stage: &Stage, rect: Re
     button.size = stage.label(name);
     button.under = (!action.line.is_empty()).then(|| Under::Words(action.line.to_owned()));
     button.under_size = stage.font(line);
-    button.under_ink = (action.state == State::Outline).then(if action.heavy { kit::pal::text } else { kit::pal::muted });
+    button.under_ink = (action.state == State::Outline).then(if action.heavy || action.tint != Tint::None { kit::pal::text } else { kit::pal::muted });
     button.spacing = 0.1;
     button.radius = f32::from(kit::radius::CARD).min(rect.height() / 3.0);
     (button.border, button.glow) = if action.heavy { (2.0, true) } else { (1.0, false) };
-    (button.halo, button.still) = (action.heavy, !moves);
+    (button.halo, button.still) = (action.heavy || action.tint == Tint::Loud, !moves);
+    if action.tint == Tint::Loud {
+        button.border = 2.5;
+    }
     Fit::new(rect.min, 1.0).button(ui, rect, &button).clicked()
 }
 

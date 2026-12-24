@@ -1270,6 +1270,24 @@ mod tests {
         assert_eq!(s.shells, 24);
     }
 
+    #[test]
+    fn a_ten_and_a_king_split_and_the_side_bets_are_paid_once() {
+        let mut s = rich();
+        // Two ten-value cards against a 17, then a nine and an eight.
+        rig(&mut s, &[10, 10, 10, 7, 9, 8]);
+        deal_with(&mut s, Stake::Shells(20), [0, 0, 5], || unreachable!()).unwrap();
+        assert!(can_split(&s));
+        split(&mut s);
+        stand(&mut s);
+        stand(&mut s);
+        let round = s.table.round.as_ref().unwrap();
+        assert_eq!(round.hands.len(), 2);
+        assert!(round.sides[0].pays >= 5);
+        let hands = round.hand_gain().shells;
+        assert_eq!(hands, 20 + 20);
+        assert_eq!(i64::from(s.shells) - 1000, hands + round.sides[0].gain());
+    }
+
     /// The whole shoe, counted: what each side bet gives back.
     #[test]
     fn every_side_bet_favours_the_house_a_little() {
