@@ -237,6 +237,16 @@ impl Games {
         self.cards.solo();
     }
 
+    /// Home's line about the hands of the day.
+    pub fn hands_line(&mut self, ctx: &egui::Context, settings: &Settings, friends: &[Friend]) -> Option<(String, &'static str)> {
+        self.cards.hands_line(ctx, settings, friends)
+    }
+
+    /// Home's way in: Igloo 21 opens at the hands of the day.
+    pub fn open_hands(&mut self) {
+        self.cards.hands_of_the_day();
+    }
+
     /// The player went to another page.
     pub fn left(&mut self, page: Page) {
         match page {

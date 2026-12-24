@@ -8,7 +8,7 @@ use eframe::egui::{epaint::ClippedShape, epaint::Primitive, pos2, vec2, Color32,
 
 /// Banada's night colours as the drawing has them: the table is a night scene
 /// in every look.
-pub(super) mod ink {
+pub(in crate::shell::games) mod ink {
     use eframe::egui::Color32;
 
     pub const GROUND: Color32 = Color32::from_rgb(0x07, 0x0b, 0x1f);

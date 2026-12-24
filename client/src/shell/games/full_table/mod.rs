@@ -25,7 +25,7 @@ use banada_ui::{self as kit, igloo_art};
 use banada_core::blackjack::Card;
 use eframe::egui::{self, pos2, vec2, Painter, Rect};
 
-pub(super) use draw::Xf;
+pub(super) use draw::{ink, Xf};
 pub(super) use flights::{Flight, Flights, Knock, Pile};
 pub(super) use places::{Move, Place, Places, Spot, Width};
 
@@ -174,6 +174,18 @@ impl Scene {
             cards::aurora(painter, places.area(rect), xf);
         } else {
             draw::paint(painter, cards::shapes(painter, places.area(rect), places.s, face), xf);
+        }
+    }
+
+    /// A card's back lying at `rest` (units), tilted by `tilt` radians. It
+    /// comes out of the shoe `after` seconds after it first shows.
+    pub fn back(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, tilt: f32, after: f64) {
+        let deal = self.motion.deal_after(motion::key("back-in", id), rest.center(), places.shoe, after);
+        let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, angle: deal.angle + tilt, ..deal };
+        if self.aurora {
+            cards::aurora(painter, places.area(rest), xf);
+        } else {
+            draw::paint(painter, cards::shapes(painter, places.area(rest), places.s, None), xf);
         }
     }
 

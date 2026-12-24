@@ -187,6 +187,8 @@ pub(in crate::shell::games) struct Places {
     /// How far from the middle, in units, the lower seats' cards and bets
     /// keep, so that your split hands don't lie on them. 0 as drawn.
     pub keep: f32,
+    /// No shoe stands on this table: nothing is dealt on it.
+    pub shoeless: bool,
 }
 
 impl Places {
@@ -235,7 +237,32 @@ impl Places {
             shoe: pos2(cx + pick(262.0, 158.0), pick(276.0, 160.0) + e),
             purse: pos2(vw - pick(160.0, 110.0), pick(60.0, 36.0)),
             keep: 0.0,
+            shoeless: false,
         }
+    }
+
+    /// Leaning in over the table, for reading what lies on it: it fills the
+    /// page from higher up, its sides run off the bottom, and Mr. Walrus
+    /// stands smaller behind it. No wider than the drawing's on either side of
+    /// the middle, `wide` when there are three columns to lay on it.
+    pub fn leaning(rect: Rect) -> Places {
+        let mut places = Places::new(rect);
+        let small = places.small;
+        let pick = |big: f32, little: f32| if small { little } else { big };
+        places.yb = pick(196.0, 116.0);
+        (places.arch, places.arch_h) = (pick(120.0, 76.0), pick(142.0, 84.0));
+        places.wal = pick(0.45, 0.285);
+        places.rim = pick(30.0, 18.0);
+        places.rx = (places.vw / 2.0 - pick(48.0, 28.0)).min(if places.wide() { 940.0 } else { 640.0 });
+        places.cy = places.yb + pick(46.0, 26.0);
+        places.ry = 2200.0;
+        places.shoeless = true;
+        places
+    }
+
+    /// Room for a third column when leaning in.
+    pub fn wide(&self) -> bool {
+        !self.small && self.vw > 1860.0
     }
 
     /// `big` on the big table, `little` on the small one.

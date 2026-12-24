@@ -374,7 +374,9 @@ fn front(places: &Places) -> Vec<Shape> {
     out.push(shaded(places, &felt, light, 28, |p| gradient(&pool, (p.distance(light) - 20.0) / (rx - 20.0))));
     out.push(edge(&felt, 1.6, rgba(0x7ff0_ff70)));
     out.push(edge(&outline(places, -10.0, 0.0), 1.0, rgba(0x7ff0_ff1c)));
-    shoe(places, &mut out);
+    if !places.shoeless {
+        shoe(places, &mut out);
+    }
     out
 }
 
