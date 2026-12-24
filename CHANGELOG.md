@@ -14,6 +14,9 @@ Semantic Versioning.
 - A click anywhere else puts your chip down, and the Deal button just says Deal and the amount.
 
 ### Added
+- **Chip sets** for Igloo 21 in the Snow Market, under Chips: one to match each deck but Under the
+  Kraken, each bought on its own for the deck's price.
+- **A Tactical deck**: matte black with chevrons.
 - **A Games tab** beside Brick by Brick, straight to Mr. Walrus's game room.
 - **Mr. Walrus reacts** at Igloo 21: a chuckle, a laugh, a hum or a grumble at how your hand goes.
 - **Table music:** quiet music by Kevin MacLeod at Igloo 21 and Hold'em, with its own volume and switch.
