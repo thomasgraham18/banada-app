@@ -115,7 +115,7 @@ pub(super) fn room(ui: &egui::Ui, places: &Places, show: &mut show::Show, print:
 
 /// The top middle of a friend's cards: the seat's own place, or yours.
 fn anchor(places: &Places, slot: Option<usize>) -> Pos2 {
-    slot.map_or_else(|| pos2(places.cx, places.mine_y), |i| places.seat(i).cards)
+    slot.map_or_else(|| pos2(places.cx, places.mine_y + places.pick(16.0, 11.0)), |i| places.seat(i).cards)
 }
 
 /// Where a friend's buddy has its feet.

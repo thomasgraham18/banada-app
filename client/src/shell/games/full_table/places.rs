@@ -317,8 +317,8 @@ impl Places {
         (p.title, p.clock, p.print) = (pick(268.0, 176.0) + e, pick(306.0, 202.0) + e, pick(360.0, 228.0) + e);
         p.head = pick(338.0, 214.0) + e;
         (p.dealer_y, p.dealer_w) = (pick(244.0, 154.0) + e, pick(60.0, 40.0));
-        (p.mine_y, p.mine_w) = (pick(378.0, 240.0) + e, pick(78.0, 54.0));
-        (p.spot, p.r) = (pick(598.0, 397.0) + e, pick(48.0, 34.0));
+        (p.mine_y, p.mine_w) = (pick(362.0, 229.0) + e, pick(92.0, 60.0));
+        (p.spot, p.r) = (pick(612.0, 405.0) + e, pick(48.0, 34.0));
         (p.rack, p.rack_d) = (pick(718.0, 486.0) + e, pick(76.0, 52.0));
         p.act = pick(790.0, 542.0) + e;
         p.shoe = pos2(cx + pick(279.0, 170.0), p.yb + pick(31.0, 19.0));
@@ -526,7 +526,9 @@ impl Places {
     /// `open`: side by side where there is room.
     pub fn fan(&self, n: usize, x: f32, top: f32, w: f32, room: f32, open: bool) -> Fan {
         let gaps = n.saturating_sub(1);
-        let w = w.min(room / (1.0 + 0.3 * gaps as f32));
+        // Big while there is room, overlapping more before shrinking; a card
+        // is never stretched (it is 1.4 as high as it is wide).
+        let w = w.min((w * 0.7).max(room / (1.0 + 0.52 * gaps as f32))).min(room / (1.0 + 0.3 * gaps as f32));
         let step = (w * if open { 1.08 } else { 0.58 }).min((room - w) / gaps.max(1) as f32);
         Fan { x0: x - (w + step * gaps as f32) / 2.0, top, w, step, n }
     }
