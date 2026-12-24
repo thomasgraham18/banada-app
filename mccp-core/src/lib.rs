@@ -21,10 +21,12 @@
 
 pub mod error;
 pub mod mcactions;
+pub mod mcask;
 pub mod mcbackup;
 pub mod mccreate;
 pub mod mcupdate;
 pub mod mcfriends;
+pub mod mcnotes;
 pub mod mchelper;
 pub mod mcping;
 pub mod mcplayers;

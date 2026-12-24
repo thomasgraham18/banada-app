@@ -15,6 +15,7 @@ use std::{
 
 use mccp_core::{
     mcbackup::{self, Backup, BACKUPS_FOLDER},
+    mcnotes,
     mcprocess::State,
     time::{file_stamp_now, format_utc},
 };
@@ -25,7 +26,7 @@ use super::{Do, McServerUi};
 use crate::{theme::*, Settings};
 
 /// The choices for "how often", in hours (0: never).
-const HOURS: [u32; 6] = [0, 1, 3, 6, 12, 24];
+pub(super) const HOURS: [u32; 6] = [0, 1, 3, 6, 12, 24];
 /// The soonest a scheduled backup follows the server's start.
 const SETTLE: Duration = Duration::from_secs(5 * 60);
 
@@ -33,7 +34,7 @@ const SETTLE: Duration = Duration::from_secs(5 * 60);
 const SAVE_WAIT: Duration = Duration::from_secs(90);
 
 #[derive(Default, PartialEq)]
-enum Stage {
+pub(super) enum Stage {
     #[default]
     Idle,
     /// Asked the server to save; waiting for "Saved the game" after console line `since`.
@@ -44,8 +45,8 @@ enum Stage {
 
 #[derive(Default)]
 pub(super) struct BackupsUi {
-    list: Option<Vec<Backup>>,
-    stage: Stage,
+    pub(super) list: Option<Vec<Backup>>,
+    pub(super) stage: Stage,
     rx: Option<Receiver<Result<String, String>>>,
     /// The backup waiting for "Yes, restore".
     confirm_restore: Option<String>,
@@ -53,12 +54,16 @@ pub(super) struct BackupsUi {
     resume_saving: bool,
     /// The backup being made is the schedule's.
     auto: bool,
+    /// The backup being made was asked for by a restart.
+    for_restart: bool,
     /// The running server never said it had saved.
     unconfirmed: bool,
     /// When the schedule's next backup is due (`None`: not worked out yet).
-    next_auto: Option<Instant>,
+    pub(super) next_auto: Option<Instant>,
     /// The setting "keep the last", for the backup being made.
     keep: u32,
+    /// The setting "one a day for", likewise.
+    keep_days: u32,
     /// Somebody has been on since the last backup (or since the start).
     played: bool,
 }
@@ -88,7 +93,7 @@ pub(super) enum BackupDo {
     OpenFolder,
 }
 
-fn level_name(page: &McServerUi) -> String {
+pub(super) fn level_name(page: &McServerUi) -> String {
     page.info()
         .and_then(|i| i.properties.as_ref())
         .and_then(|p| p.get("level-name"))
@@ -102,7 +107,7 @@ fn first_wait(every: Duration, age: Option<Duration>) -> Duration {
     age.map_or(Duration::ZERO, |age| every.saturating_sub(age)).max(SETTLE.min(every))
 }
 
-fn hours_label(hours: u32) -> String {
+pub(super) fn hours_label(hours: u32) -> String {
     match hours {
         0 => "Never".to_owned(),
         1 => "Every hour".to_owned(),
@@ -315,8 +320,10 @@ pub(super) fn start(page: &mut McServerUi, s: &Settings, auto: bool) {
     }
     let egui = page.egui.clone();
     page.backups.auto = auto;
+    page.backups.for_restart = page.live.restart_after_backup;
     page.backups.unconfirmed = false;
     page.backups.keep = s.backup_keep;
+    page.backups.keep_days = s.backup_days;
     page.backups.played = !page.players.online.names.is_empty();
     match &page.process {
         Some(p) if p.state().is_alive() => {
@@ -363,17 +370,37 @@ fn start_zip(page: &mut McServerUi, folder: &std::path::Path, egui: &egui::Conte
     let (tx, rx) = mpsc::channel();
     let egui = egui.clone();
     let keep = page.backups.keep;
+    let keep_days = page.backups.keep_days;
+    let for_restart = page.backups.for_restart;
+    // What was going on, noted beside the backup.
+    let note = mcnotes::Note {
+        why: if for_restart {
+            mcnotes::Why::BeforeRestart
+        } else if auto {
+            mcnotes::Why::Schedule
+        } else {
+            mcnotes::Why::ByHand
+        },
+        minecraft: page.info().and_then(|i| i.minecraft_version.clone()),
+        mods: Vec::new(),
+    };
     let unconfirmed = page.backups.unconfirmed;
     std::thread::spawn(move || {
         let result = mcbackup::backup(&folder, &level, &file_stamp_now(), auto, &mut |_| {})
             .map(|path| {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let mut note = note;
+                note.mods = mcnotes::mods_now(&folder);
+                if let Err(e) = mcnotes::write(&folder, &name, &note) {
+                    crate::log::error(format!("couldn't note what was around the backup {name}: {e}"));
+                }
                 // Only once the new one is safely there.
                 if auto && !unconfirmed {
-                    for old in mcbackup::prune(&folder, &level, keep as usize) {
+                    let prune = if for_restart { mcbackup::prune_restarts } else { mcbackup::prune_days };
+                    for old in prune(&folder, &level, keep as usize, keep_days as usize) {
                         crate::log::info(format!("removed the old automatic backup {old}"));
                     }
                 }
-                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 crate::log::info(format!("backed up the world to {name}"));
                 if unconfirmed {
                     format!("Backed up the world to {name}, but the server never said it had saved. Older backups were all kept.")
