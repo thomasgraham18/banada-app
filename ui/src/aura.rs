@@ -68,6 +68,36 @@ fn flash(since: Option<f64>, at: f32, wide: f32) -> f32 {
     since.map_or(0.0, |s| (-((s as f32 - at) / wide).powi(2)).exp())
 }
 
+/// The light along a buddy's outline that everybody's aura has, from below
+/// (`low`) to above (`high`), where its solid border would be. `strength` 0 to
+/// 1: nearly nothing at rest, strong on a cheer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Edge {
+    pub low: Rgb,
+    pub high: Rgb,
+    pub strength: f32,
+}
+
+impl Edge {
+    pub fn of(aura: &Aura, since: Option<f64>) -> Edge {
+        let [first, second] = steps(&aura.tidy());
+        Edge { low: first[1], high: second[1], strength: flare(since) }
+    }
+
+    /// How far it reaches, for a solid border `wide`.
+    pub(crate) fn reach(wide: f32) -> f32 {
+        3.0 * wide
+    }
+
+    /// How strong it is `far` from the shape. The graphics card does the same (`gpu.rs`).
+    pub(crate) fn at(&self, far: f32, wide: f32) -> f32 {
+        let s = self.strength;
+        let line = (wide * (0.5 + 0.5 * s) + 0.5 - far).clamp(0.0, 1.0) * (0.22 + 0.78 * s);
+        let halo = (1.0 - far / Edge::reach(wide)).clamp(0.0, 1.0).powi(2) * (0.08 + 0.55 * s);
+        line.max(halo)
+    }
+}
+
 /// Where the buddy an aura is painted around stands.
 #[derive(Clone, Copy, Debug)]
 pub struct Stand {
@@ -451,6 +481,14 @@ mod tests {
             assert!(rest > 0 && awake > rest * 3 / 2, "{shape:?}: {rest} at rest, {awake} awake");
             assert_eq!(flare(Some(CHEER)), 0.0);
         }
+    }
+
+    #[test]
+    fn the_edge_is_faint_at_rest_and_strong_on_a_cheer() {
+        let aura = Aura::of("x");
+        let (rest, awake) = (Edge::of(&aura, None), Edge::of(&aura, Some(1.0)));
+        assert!(rest.at(1.0, 4.0) < 0.3 && awake.at(1.0, 4.0) > 0.9);
+        assert_eq!(rest.at(Edge::reach(4.0), 4.0), 0.0);
     }
 
     #[test]

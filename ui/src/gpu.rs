@@ -23,6 +23,7 @@ use eframe::{
 };
 
 use crate::{
+    aura::Edge,
     drawn,
     model::{Corner, Model, Rgb, BORDER, COAT, LIGHT, STEPS, THINNEST},
 };
@@ -38,6 +39,8 @@ pub(crate) struct Shot {
     pub border: Rgb,
     /// Its own colours drawn towards this one, by how much.
     pub tint: (Rgb, f32),
+    /// An aura's light along the outline, in place of the border.
+    pub edge: Option<Edge>,
     /// Worked out this much finer each way.
     pub fine: u32,
 }
@@ -228,6 +231,8 @@ uniform ivec2 u_px;
 uniform float u_wide;
 uniform vec3 u_border;
 uniform vec4 u_tint;
+uniform vec3 u_high;
+uniform float u_edge;
 out vec4 color;
 void main() {
     ivec2 at = ivec2(gl_FragCoord.xy);
@@ -241,8 +246,17 @@ void main() {
         float far = floor(v.r * 255.0 + 0.5) + v.g;
         best = min(best, float(y * y) + far * far);
     }
-    float under = clamp(u_wide + 0.5 - sqrt(best), 0.0, 1.0) * (1.0 - own.a);
-    color = own + vec4(u_border, 1.0) * under;
+    float far = sqrt(best);
+    float under = clamp(u_wide + 0.5 - far, 0.0, 1.0);
+    vec3 border = u_border;
+    if (u_edge >= 0.0) {
+        // An aura's edge, as `Edge::at`: u_border below, u_high above.
+        float line = clamp(u_wide * (0.5 + 0.5 * u_edge) + 0.5 - far, 0.0, 1.0) * (0.22 + 0.78 * u_edge);
+        float halo = pow(clamp(1.0 - far / (3.0 * u_wide), 0.0, 1.0), 2.0) * (0.08 + 0.55 * u_edge);
+        under = max(line, halo);
+        border = mix(u_high, u_border, (float(at.y) + 0.5) / float(u_px.y));
+    }
+    color = own + vec4(border, 1.0) * under * (1.0 - own.a);
 }
 ";
 
@@ -252,7 +266,7 @@ struct Program {
 }
 
 const NAMES: &[&str] = &[
-    "u_numbers", "u_slots", "u_size", "u_foot", "u_k", "u_deep", "u_fat", "u_line", "u_mask", "u_from", "u_sharp", "u_a", "u_b", "u_fine", "u_reach", "u_px", "u_wide", "u_border", "u_tint",
+    "u_numbers", "u_slots", "u_size", "u_foot", "u_k", "u_deep", "u_fat", "u_line", "u_mask", "u_from", "u_sharp", "u_a", "u_b", "u_fine", "u_reach", "u_px", "u_wide", "u_border", "u_tint", "u_high", "u_edge",
 ];
 
 impl Program {
@@ -409,6 +423,7 @@ impl Card {
     unsafe fn draw(&mut self, gl: &glow::Context, to: glow::Texture, shot: &Shot) -> Result<(), String> {
         let mut hash = DefaultHasher::new();
         (shot.px, shot.scale.to_bits(), shot.foot.map(f32::to_bits), shot.border, shot.tint.0, shot.tint.1.to_bits(), shot.fine).hash(&mut hash);
+        shot.edge.map(|e| (e.low, e.high, e.strength.to_bits())).hash(&mut hash);
         for (model, numbers) in &shot.layers {
             (Arc::as_ptr(model) as usize).hash(&mut hash);
             bytes(numbers).hash(&mut hash);
@@ -509,7 +524,7 @@ impl Card {
             gl.viewport(0, 0, w, h);
             gl.bind_vertex_array(Some(self.nothing));
             let wide = (BORDER * size * shot.scale).max(2.0 * THINNEST);
-            let reach = (wide + 1.5).ceil() as i32;
+            let reach = (shot.edge.map_or(wide, |_| Edge::reach(wide)) + 1.5).ceil() as i32;
             let pass = |p: &Program, from: glow::Texture, onto_this: glow::Texture| {
                 // Unbound first: a texture can't be read and drawn on at once.
                 gl.bind_texture(glow::TEXTURE_2D, Some(from));
@@ -521,7 +536,10 @@ impl Card {
                 gl.uniform_1_i32(p.at("u_reach"), reach);
                 gl.uniform_2_i32(p.at("u_px"), w, h);
                 gl.uniform_1_f32(p.at("u_wide"), wide);
-                let (b, (t, mix)) = (part(shot.border), (part(shot.tint.0), shot.tint.1));
+                let (b, (t, mix)) = (part(shot.edge.map_or(shot.border, |e| e.low)), (part(shot.tint.0), shot.tint.1));
+                let high = part(shot.edge.map_or(shot.border, |e| e.high));
+                gl.uniform_3_f32(p.at("u_high"), high[0], high[1], high[2]);
+                gl.uniform_1_f32(p.at("u_edge"), shot.edge.map_or(-1.0, |e| e.strength));
                 gl.uniform_3_f32(p.at("u_border"), b[0], b[1], b[2]);
                 gl.uniform_4_f32(p.at("u_tint"), t[0], t[1], t[2], mix);
                 gl.draw_arrays(glow::TRIANGLES, 0, 3);

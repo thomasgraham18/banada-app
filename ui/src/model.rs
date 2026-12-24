@@ -15,6 +15,7 @@
 //! here, so one file does for every friend. Newer models are drawn with more
 //! than flat steps: `drawn.rs`.
 
+use crate::aura::Edge;
 use std::{
     collections::HashMap,
     sync::{Arc, OnceLock},
@@ -101,6 +102,8 @@ pub struct Stance<'a> {
     pub scarf: Option<[[Rgb; 3]; 2]>,
     /// Painted over in one of the other looks: only itself, not what it wears.
     pub look: Option<LookAt>,
+    /// An aura's light along the outline, where the solid border would be.
+    pub edge: Option<Edge>,
 }
 
 /// Columns, as in glTF.
@@ -754,8 +757,11 @@ impl Model {
         }
         let reach = (BORDER * self.size * scale).max(2.0 * THINNEST);
         match stance.look {
-            Some(look) => canvas.finish(wide, high, |x, y| look.border((x as f32 - foot[0]) / scale, (foot[1] - y as f32) / scale), reach),
-            None => canvas.finish(wide, high, |_, _| paint.border, reach),
+            Some(look) => canvas.finish(wide, high, |x, y| look.border((x as f32 - foot[0]) / scale, (foot[1] - y as f32) / scale), |far| (reach + 0.5 - far).clamp(0.0, 1.0)),
+            None => match stance.edge {
+                Some(edge) => canvas.finish(wide, high, |_, y| mix_rgb(edge.high, edge.low, (y as f32 + 0.5) / high as f32), |far| edge.at(far, reach)),
+                None => canvas.finish(wide, high, |_, _| paint.border, |far| (reach + 0.5 - far).clamp(0.0, 1.0)),
+            },
         }
     }
 
@@ -1071,7 +1077,7 @@ impl Canvas {
     }
 
     /// Down to real pixels, with the border around it.
-    fn finish(&self, wide: usize, high: usize, border: impl Fn(usize, usize) -> Rgb, reach: f32) -> Vec<u8> {
+    fn finish(&self, wide: usize, high: usize, border: impl Fn(usize, usize) -> Rgb, strong: impl Fn(f32) -> f32) -> Vec<u8> {
         let mut out = vec![0u8; wide * high * 4];
         let mut shape = vec![0f32; wide * high];
         let fine = self.fine;
@@ -1099,13 +1105,17 @@ impl Canvas {
         let far = distances(&shape, wide, high);
         for (i, (pixel, far)) in out.as_chunks_mut::<4>().0.iter_mut().zip(far).enumerate() {
             let border = border(i % wide, i / wide);
-            let under = (reach + 0.5 - far).clamp(0.0, 1.0) * (1.0 - f32::from(pixel[3]) / 255.0);
+            let under = strong(far) * (1.0 - f32::from(pixel[3]) / 255.0);
             for (to, c) in pixel.iter_mut().zip([border[0], border[1], border[2], 255]) {
                 *to = (f32::from(*to) + f32::from(c) * under).round().min(255.0) as u8;
             }
         }
         out
     }
+}
+
+fn mix_rgb(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    std::array::from_fn(|i| (f32::from(a[i]) * (1.0 - t) + f32::from(b[i]) * t) as u8)
 }
 
 /// How far `p` is from the line from `a` to `b`.

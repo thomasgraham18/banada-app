@@ -16,7 +16,7 @@ use banada_core::{
 use eframe::egui::{mutex::Mutex, pos2, vec2, Color32, Id, Painter, Pos2, Rect};
 
 use crate::{
-    aura::{self, Stand},
+    aura::{self, Edge, Stand},
     buddy::{Dressed, Hat},
     gpu::{self, Shot},
     living,
@@ -175,11 +175,11 @@ fn things(w: &Worn) -> Vec<(Arc<Model>, &'static str, f32)> {
 
 /// It, looking to the left as its model does, `scale` pixels to a unit of a size 1 model, its feet at `foot`.
 fn draw(f: &Figure, d: &Dressed, at: At, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
-    draw_in(f, d, &own_paint(d), at, None, None, px, scale, foot)
+    draw_in(f, d, &own_paint(d), at, None, None, None, px, scale, foot)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_in(f: &Figure, d: &Dressed, paint: &Paint, (play, t): At, from: Option<(Held, f32)>, clock: Option<f64>, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
+fn draw_in(f: &Figure, d: &Dressed, paint: &Paint, (play, t): At, from: Option<(Held, f32)>, clock: Option<f64>, edge: Option<Edge>, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
     let w = worn(d, f);
     let things = things(&w);
     let stance = Stance {
@@ -191,6 +191,7 @@ fn draw_in(f: &Figure, d: &Dressed, paint: &Paint, (play, t): At, from: Option<(
         scarf: w.scarf,
         // Where nothing keeps time for it, the look goes by the move's.
         look: painted(d, clock.unwrap_or(t)),
+        edge,
         ..Stance::default()
     };
     f.model.render(paint, &stance, px, scale / f.model.size, foot)
@@ -230,6 +231,7 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
         let time = aura_moment(painter, &who, rect.width(), time);
         aura::lights(a, at, time, since, pose.alpha, crate::look().light)
     });
+    let edge = aura.map(|(time, a)| aura::Edge::of(a, time.and_then(|_| aura::since(painter.ctx(), a))));
     let (behind, front) = lights.map_or_else(Default::default, |l| (l.behind, l.front));
     painter.add(behind);
     let key = &who;
@@ -243,7 +245,7 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
             let stance = Stance { yaw: f.model.turn, without: &w.without, scarf: w.scarf, ..Stance::default() };
             let paint = own_paint(d);
             let layers = f.model.layers(&paint, &stance, &held, &things(&w));
-            Shot { layers, px, scale, foot, border: paint.border, tint: ([0; 3], 0.0), fine: gpu::fineness(px, scale * f.model.size) }
+            Shot { layers, px, scale, foot, border: paint.border, tint: ([0; 3], 0.0), edge, fine: gpu::fineness(px, scale * f.model.size) }
         });
         painter.add(front);
         return true;
@@ -255,10 +257,10 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
         let time = painter.ctx().input(|i| i.time);
         ((time * FRAMES) as u64 % (look::ROUND * FRAMES) as u64) as f64 / FRAMES
     });
-    sprite::paint_moving(painter, key, &format!("{:?}{}/{clock:?}", at.0, at.1), pad, rect, pose, |[wide, high]| {
+    sprite::paint_moving(painter, key, &format!("{:?}{}/{clock:?}/{}", at.0, at.1, edge.map_or(String::new(), |e| format!("{:?}{:?}{:.0}", e.low, e.high, e.strength * 20.0))), pad, rect, pose, |[wide, high]| {
         let point = high as f32 / (rect.height() + 2.0 * pad);
         let foot = [wide as f32 / 2.0, (pad + rect.height() * FEET) * point];
-        Some(draw_in(&f, d, &own_paint(d), moment(at), None, clock, [wide as usize, high as usize], rect.height() * point / SQUARE, foot))
+        Some(draw_in(&f, d, &own_paint(d), moment(at), None, clock, edge, [wide as usize, high as usize], rect.height() * point / SQUARE, foot))
     });
     painter.add(front);
     true
@@ -298,7 +300,7 @@ pub(crate) fn paint_villager(painter: &Painter, who: Villager, clip: &str, t: f6
             let foot = [px[0] as f32 / 2.0 + off[0], (ground.y - rect.top()) * point + off[1]];
             let held = living::hold(painter.ctx(), &key, px, &f, moves.then_some((clip, t)), (clip, t), Some(living::Spot { foot: ground, scale: scale * if pose.flip { -1.0 } else { 1.0 }, yaw }));
             let layers = f.model.layers(&paint, &Stance { yaw, ..Stance::default() }, &held, &[]);
-            Shot { layers, px, scale: scale * point, foot, border: paint.border, tint: ([0; 3], 0.0), fine: gpu::fineness(px, scale * point * f.model.size) }
+            Shot { layers, px, scale: scale * point, foot, border: paint.border, tint: ([0; 3], 0.0), edge: None, fine: gpu::fineness(px, scale * point * f.model.size) }
         });
         return;
     }
@@ -376,7 +378,7 @@ fn fitted_pixels(d: Option<&Dressed>, f: &Figure, paint: &Paint, play: Option<Mi
     // The pose whole, as `from` with nothing else left.
     let held = Some((mixed(f, yaw, play), 1.0));
     match d {
-        Some(d) => draw_in(f, d, paint, (Play::Idle, 0.0), held, None, px, scale, foot),
+        Some(d) => draw_in(f, d, paint, (Play::Idle, 0.0), held, None, None, px, scale, foot),
         None => f.model.render(paint, &Stance { from: held, ..Stance::default() }, px, scale / f.model.size, foot),
     }
 }
@@ -415,7 +417,7 @@ pub(crate) fn paint_fitted(painter: &Painter, key: &str, d: Option<&Dressed>, pa
         let stance = Stance { yaw, without: &w.without, scarf: w.scarf, ..Stance::default() };
         let layers = f.model.layers(&paint, &stance, &held, &things(&w));
         let foot = [fit.foot[0] + off[0], fit.foot[1] + off[1]];
-        Shot { layers, px, scale, foot, border: fit.rim, tint: fit.tint, fine: gpu::fineness(px, scale * f.model.size) }
+        Shot { layers, px, scale, foot, border: fit.rim, tint: fit.tint, edge: None, fine: gpu::fineness(px, scale * f.model.size) }
     });
     true
 }
@@ -443,7 +445,7 @@ pub fn picture_from(d: &Dressed, side: u32, flip: bool, (play, t): (Play, f64), 
     });
     let square = side as f32 / (1.0 + 2.0 * room(d));
     let foot = [side as f32 / 2.0, square_foot(d, square)];
-    let mut pixels = draw_in(&f, d, &own_paint(d), at(play, t), from, None, [side as usize; 2], square / SQUARE, foot);
+    let mut pixels = draw_in(&f, d, &own_paint(d), at(play, t), from, None, None, [side as usize; 2], square / SQUARE, foot);
     if !flip {
         for row in pixels.chunks_exact_mut(side as usize * 4) {
             row.as_chunks_mut::<4>().0.reverse();
@@ -575,10 +577,11 @@ pub fn in_aura(d: &Dressed, play: Play, time: f64, since: Option<f64>, px: [usiz
     let square = scale * SQUARE;
     let at = stand(&f, Rect::from_min_size(pos2(foot[0] - square / 2.0, foot[1] - square * FEET), vec2(square, square)));
     let lights = d.buddy.aura.as_ref().map(|a| aura::lights(a, at, time, since, 1.0, false)).unwrap_or_default();
+    let edge = d.buddy.aura.as_ref().map(|a| aura::Edge::of(a, since));
     let mut out = vec![0; px[0] * px[1] * 4];
     aura::draw_into(&mut out, px[0], &lights.behind);
     let t = living::within(&f, play.clip(), time);
-    let body = draw_in(&f, d, &own_paint(d), (play, f64::from(t)), None, None, px, scale, foot);
+    let body = draw_in(&f, d, &own_paint(d), (play, f64::from(t)), None, None, edge, px, scale, foot);
     for (to, p) in out.as_chunks_mut::<4>().0.iter_mut().zip(body.as_chunks::<4>().0) {
         let keep = 255 - u32::from(p[3]);
         *to = std::array::from_fn(|i| (u32::from(p[i]) + (u32::from(to[i]) * keep + 127) / 255).min(255) as u8);
