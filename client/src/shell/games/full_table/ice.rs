@@ -43,12 +43,12 @@ fn add(painter: &Painter, places: &Places, meshes: &[Arc<Mesh>]) {
 }
 
 /// The wall and the doorway.
-pub(super) fn wall(painter: &Painter, places: &Places) {
+pub(in crate::shell::games) fn wall(painter: &Painter, places: &Places) {
     add(painter, places, &built(painter, places).behind);
 }
 
 /// The table and the shoe, and with `print` the words on the felt.
-pub(super) fn table(painter: &Painter, places: &Places, print: bool) {
+pub(in crate::shell::games) fn table(painter: &Painter, places: &Places, print: bool) {
     add(painter, places, &built(painter, places).front);
     if print {
         printed(painter, places, "BLACKJACK PAYS 3 TO 2", places.print, places.pick(20.0, 13.0), rgba(0x7f92_cf99));

@@ -64,6 +64,8 @@ pub(in crate::shell::games) enum Spot {
     Walrus,
     /// Where he pays from.
     Pay,
+    /// Your own buddy.
+    Me,
     /// A friend's buddy, 0 to 3, left to right.
     Buddy(u8),
     /// A friend's bet.
@@ -180,6 +182,9 @@ pub(in crate::shell::games) struct Places {
     /// Where chips to and from the purse go, in units. The drawing's place; a
     /// screen may put it where its own top row drew the shells.
     pub purse: Pos2,
+    /// How far from the middle, in units, the lower seats' cards and bets
+    /// keep, so that your split hands don't lie on them. 0 as drawn.
+    pub keep: f32,
 }
 
 impl Places {
@@ -226,6 +231,7 @@ impl Places {
             wal: pick(0.62, 0.385),
             shoe: pos2(cx + pick(262.0, 158.0), pick(276.0, 160.0) + e),
             purse: pos2(vw - pick(160.0, 110.0), pick(60.0, 36.0)),
+            keep: 0.0,
         }
     }
 
@@ -291,6 +297,7 @@ impl Places {
             }
             Spot::Walrus => pos2(self.cx, self.yb),
             Spot::Pay => pos2(self.cx, self.yb + 10.0),
+            Spot::Me => pos2(self.cx - self.pick(340.0, 208.0), self.spot + self.pick(134.0, 72.0)),
             Spot::Buddy(i) => self.seat(usize::from(i)).0,
             Spot::Seat(i) => self.seat(usize::from(i)).1 + vec2(0.0, self.pick(34.0, 22.0)),
         }
@@ -350,6 +357,23 @@ impl Places {
     }
 
     // ------------------------------------------------------------- A hand ---
+
+    /// Moves the lower seats out past your hands, `counts` the cards of each,
+    /// and past one hand's total. In a wide room they stand where drawn.
+    pub fn clear_of(&mut self, counts: &[usize]) {
+        let of = counts.len();
+        self.keep = 0.0;
+        if of == 0 {
+            return;
+        }
+        let n = |h: usize| counts[h].max(1);
+        // "You have 14" stands left of one hand.
+        let total = if of == 1 { self.pick(128.0, 90.0) } else { 0.0 };
+        let left = self.cx - self.card(0, of, n(0), 0).left() + total;
+        let right = self.card(of - 1, of, n(of - 1), n(of - 1) - 1).right() - self.cx;
+        // Half of a friend's row of cards, and a little air.
+        self.keep = left.max(right) + self.pick(66.0, 44.0);
+    }
 
     /// How wide each of `of` hands' columns is.
     pub fn column(&self, of: usize) -> f32 {
@@ -451,6 +475,9 @@ impl Places {
         let mut cards = at(self.pick(0.76, 0.77));
         if deg < 20.0 {
             cards.y += self.pick(6.0, 0.0);
+        } else {
+            // Out of the way of your split hands.
+            cards.x = self.cx + side * (cards.x - self.cx).abs().max(self.keep);
         }
         (buddy, cards)
     }
