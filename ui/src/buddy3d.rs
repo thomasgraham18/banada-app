@@ -627,6 +627,19 @@ fn head_in(d: &Dressed, side: u32, room: f32) -> Option<Vec<u8>> {
     Some(draw(&f, d, (Play::Idle, 0.0), [side as usize; 2], scale * f.model.size, foot))
 }
 
+/// It `t` seconds into standing about, looking left, `side` pixels square like
+/// a `picture`; and where it wears something on its head, the same framing with
+/// that taken off, so that where the two differ is the hat.
+pub(crate) fn headwear(d: &Dressed, side: u32, t: f64) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
+    let f = figure(d)?;
+    let square = side as f32 / (1.0 + 2.0 * room(d));
+    let foot = [side as f32 / 2.0, square_foot(d, square)];
+    let at = (Play::Idle, f64::from(living::within(&f, Play::Idle.clip(), t)));
+    let drawn = |d: &Dressed| draw(&f, d, at, [side as usize; 2], square / SQUARE, foot);
+    let bare = (d.hat.is_some() || d.crown).then(|| drawn(&Dressed { hat: None, crown: false, ..*d }));
+    Some((drawn(d), bare))
+}
+
 /// Where the feet are in a `picture`, from its top.
 pub(crate) fn square_foot(d: &Dressed, square: f32) -> f32 {
     square * (room(d) + FEET)

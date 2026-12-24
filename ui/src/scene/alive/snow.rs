@@ -177,9 +177,116 @@ pub(in super::super) fn lie(painter: &Painter, rect: Rect, runs: &[Run], deep: f
     }
 }
 
+/// Seconds of standing still in a snowfall until a buddy is well covered.
+const COVERS: f32 = 25.0;
+/// How long a shake lasts, and what was shaken off takes to drop.
+pub const SHAKE: f32 = 0.8;
+
+/// The snow on one buddy this frame.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Dust {
+    /// 0 to 1.
+    pub lying: f32,
+    /// Seconds since it last shook itself, while what flew off is still falling.
+    pub shaking: Option<f32>,
+}
+
+impl Dust {
+    fn after(still: f32, shaken: Option<f32>) -> Dust {
+        Dust { lying: (still / COVERS).clamp(0.0, 1.0), shaking: shaken.filter(|age| *age < SHAKE) }
+    }
+
+    /// A buddy that only stands about: every so often it shakes itself, each
+    /// in its own time, which `seed` sets.
+    pub(in super::super) fn idle(frame: &Frame, seed: u32) -> Dust {
+        let Some(time) = frame.time.filter(|_| frame.air.weather.snows()) else {
+            return Dust { lying: frame.lying.min(1.0), shaking: None };
+        };
+        let every = f64::from(COVERS + 15.0 + 30.0 * chance(seed, 20));
+        let since = (time + every * f64::from(chance(seed, 21))).rem_euclid(every) as f32;
+        Dust::after(since, Some(since))
+    }
+
+    /// How far aside it is as it shakes, as a share of its width.
+    pub(in super::super) fn wiggle(self) -> f32 {
+        self.shaking.map_or(0.0, |age| (age * 38.0).sin() * 0.035 * (1.0 - age / SHAKE))
+    }
+}
+
+/// The snow on a buddy whose moves are known: it gathers while it keeps still
+/// and flies off when it moves.
+#[derive(Default)]
+pub struct Dusting {
+    still_since: Option<f64>,
+    shaken: Option<f64>,
+}
+
+impl Dusting {
+    /// `stirring`: it is doing more than standing there.
+    pub fn frame(&mut self, frame: &Frame, stirring: bool) -> Dust {
+        let Some(time) = frame.time else {
+            return Dust { lying: frame.lying.min(1.0), shaking: None };
+        };
+        if !frame.air.weather.snows() {
+            // What is left melts with the roofs'.
+            self.still_since = None;
+            return Dust { lying: frame.lying.min(1.0), shaking: None };
+        }
+        if stirring {
+            // Only if there was something on it to fly off.
+            if self.still_since.take().is_some_and(|since| time - since > f64::from(COVERS) / 5.0) {
+                self.shaken = Some(time);
+            }
+            return Dust::after(0.0, self.shaken.map(|at| (time - at) as f32));
+        }
+        // Seen first in a snowfall, it has been out in it a while.
+        let since = *self.still_since.get_or_insert(if self.shaken.is_some() { time } else { time - f64::from(COVERS * frame.lying) });
+        Dust::after((time - since) as f32, self.shaken.map(|at| (time - at) as f32))
+    }
+}
+
+/// The snow flying off `runs` of the picture over `rect`, `age` seconds after
+/// the shake.
+pub(in super::super) fn fly(painter: &Painter, rect: Rect, runs: &[Run], age: f32) {
+    let mut mesh = Mesh::default();
+    let left = 1.0 - age / SHAKE;
+    let color = Color32::from_rgb(236, 246, 255).gamma_multiply(left.clamp(0.0, 1.0));
+    let unit = rect.width() / 100.0;
+    let mut n = 0;
+    for run in runs {
+        for &[u, v, holds] in run.iter().step_by(3) {
+            n += 1;
+            if holds < 0.2 {
+                continue;
+            }
+            let from = rect.min + vec2(u, v) * rect.size();
+            // Out to its own side, up a little, then down.
+            let out = (u - 0.5) * 90.0 + 50.0 * (chance(n, 30) - 0.5);
+            let up = 20.0 + 45.0 * chance(n, 31);
+            let at = from + vec2(out * age, -up * age + 140.0 * age * age) * unit;
+            flake(&mut mesh, at, (1.3 + 1.8 * chance(n, 32)) * unit, color);
+        }
+    }
+    painter.add(Shape::mesh(mesh));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene::alive::Air;
+
+    #[test]
+    fn a_buddy_gathers_snow_and_shakes_it_off_when_it_moves() {
+        let at = |time: f64| Frame { time: Some(time), air: Air::default(), lying: 0.4, ..Frame::default() };
+        let mut dusting = Dusting::default();
+        assert!((dusting.frame(&at(100.0), false).lying - 0.4).abs() < 0.01);
+        assert_eq!(dusting.frame(&at(130.0), false), Dust { lying: 1.0, shaking: None });
+        let off = dusting.frame(&at(131.0), true);
+        assert_eq!((off.lying, off.shaking), (0.0, Some(0.0)));
+        assert_eq!(dusting.frame(&at(135.0), true).shaking, None, "once");
+        assert!(dusting.frame(&at(136.0), false).lying < 0.05, "it begins again from nothing");
+        assert!(dusting.frame(&at(148.0), false).lying > 0.4);
+    }
 
     #[test]
     fn snow_lies_on_the_flat_of_a_roof_and_not_its_walls() {

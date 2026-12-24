@@ -76,6 +76,48 @@ fn tint(y: f32, away: bool) -> Color32 {
     if crate::look().light { night.lerp_to_gamma(Color32::WHITE, 0.6) } else { night }
 }
 
+/// A number of this buddy's own.
+fn seed(d: &Dressed) -> u32 {
+    buddy3d::who(d).bytes().fold(0x811c_9dc5, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
+}
+
+/// Where snow lies on a buddy: along its upper edge and, since wings or antlers
+/// may reach above it, on the hat too. Only where that edge keeps still while it
+/// stands about: snow left in the air under a lifted wing looks wrong.
+fn buddy_runs(d: &Dressed) -> Vec<snow::Run> {
+    const SIDE: usize = 192;
+    // Pixels an edge may move and still hold snow.
+    const STILL: usize = 6;
+    // Over a whole round of standing about.
+    let moments: Vec<_> = [0.0, 0.6, 1.2, 1.8, 2.4, 3.0, 3.6, 4.2, 4.8, 5.4].into_iter().filter_map(|t| buddy3d::headwear(d, SIDE as u32, t)).collect();
+    let Some((all, bare)) = moments.first() else { return Vec::new() };
+    let top = |rgba: &[u8], x: usize| (0..SIDE).find(|&y| rgba[(y * SIDE + x) * 4 + 3] > 150).unwrap_or(SIDE);
+    // In each column, the lowest the edge gets: snow lies there, so that none
+    // is left in the air when it breathes out.
+    let lowest: Vec<usize> = (0..SIDE)
+        .map(|x| {
+            let tops = moments.iter().map(|(rgba, _)| top(rgba, x));
+            let (low, high) = (tops.clone().max().unwrap_or(SIDE), tops.min().unwrap_or(0));
+            if low - high <= STILL { low } else { SIDE }
+        })
+        .collect();
+    let mut runs = snow::runs(|x, y| if y >= lowest[x] { all[(y * SIDE + x) * 4 + 3] } else { 0 }, [SIDE; 2], 0.65);
+    if let Some(bare) = bare {
+        let hat = |x: usize, y: usize| {
+            let i = (y * SIDE + x) * 4;
+            let changed = (0..3).any(|c| all[i + c].abs_diff(bare[i + c]) > 40);
+            if changed { all[i + 3] } else { 0 }
+        };
+        runs.extend(snow::runs(hat, [SIDE; 2], 0.6));
+    }
+    // Too steep to hold any: no line traced there either.
+    runs.iter()
+        .flat_map(|run| run.split(|&[_, _, holds]| holds < 0.2))
+        .filter(|piece| piece.len() >= 4)
+        .map(<[_]>::to_vec)
+        .collect()
+}
+
 /// What has a top that snow stays on.
 fn roofed(what: Sticker) -> bool {
     use Sticker::*;
@@ -286,18 +328,21 @@ impl<'a> Stage<'a> {
         let size = high / tall.min(0.92);
         let time = self.time;
         let square = size * (0.92 / tall).min(1.0);
+        let dust = snow::Dust::idle(&self.alive, seed(&d));
+        let shake = dust.wiggle() * square;
         self.stand_buddy(d, at, square, move |painter, ground| {
+            let ground = ground + vec2(shake, 0.0);
             // Mirrored: they look left, towards the middle of their own plot.
             let pose = Pose { flip: true, play: time.map(|t| (crate::sprite::Play::Idle, t)), ..Pose::default() };
             paint_buddy(painter, &d, ground + vec2(0.0, feet(size)), size, pose);
         });
-        self.snow_on(d, at, square);
+        self.snow_on(d, at, square, dust);
     }
 
-    /// Snow on the head of a buddy standing still where `stand_buddy` has it.
-    pub fn snow_on(&mut self, d: Dressed, at: Place, square: f32) {
-        let lying = self.alive.lying;
-        if lying <= 0.0 {
+    /// Snow on the head and back of a buddy standing where `stand_buddy` has
+    /// it, its hat with it, and what it has just shaken off.
+    pub fn snow_on(&mut self, d: Dressed, at: Place, square: f32, dust: snow::Dust) {
+        if dust.lying <= 0.0 && dust.shaking.is_none() {
             return;
         }
         let ground = self.layout.to_screen(at.group, at.x, at.y);
@@ -305,14 +350,11 @@ impl<'a> Stage<'a> {
             let Some((_, share, foot)) = silhouette(painter.ctx(), &d) else { return };
             let side = square / share;
             let rect = Rect::from_min_size(ground - vec2(side / 2.0, side * foot), Vec2::splat(side));
-            let runs = snow::kept(painter.ctx(), Id::unique(("banada-snow-buddy", buddy3d::who(&d))), || {
-                const SIDE: u32 = 128;
-                let Some((rgba, _)) = buddy3d::picture(&d, SIDE, false, None) else { return Vec::new() };
-                let n = SIDE as usize;
-                // Mirrored, as they stand.
-                snow::runs(|x, y| rgba[(y * n + n - 1 - x) * 4 + 3], [n, n], 0.45)
-            });
-            snow::lie(painter, rect, &runs, (side * 0.035).min(7.0) * lying, Color32::WHITE);
+            let runs = snow::kept(painter.ctx(), Id::unique(("banada-snow-buddy", buddy3d::who(&d))), || buddy_runs(&d));
+            snow::lie(painter, rect, &runs, (side * 0.06).min(14.0) * dust.lying, Color32::WHITE);
+            if let Some(age) = dust.shaking {
+                snow::fly(painter, rect, &runs, age);
+            }
         });
     }
 

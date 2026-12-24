@@ -28,7 +28,7 @@ mod tests;
 pub mod spots;
 mod walks;
 
-pub use alive::{Air, Alive, Daytime, Depth, Frame, Light, Weather};
+pub use alive::{Air, Alive, Daytime, Depth, Dust, Dusting, Frame, Light, Weather};
 pub use backdrop::Backdrop;
 pub use dressing::{goal_sticker, keepsake_of, project_sticker, Lively, Neighbour, SecondIgloo};
 pub use ground::{Built, Growth};

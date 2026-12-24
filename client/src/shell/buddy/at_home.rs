@@ -70,6 +70,11 @@ impl Moment {
         (pos2(foot.x + self.act.x * k, foot.y - self.act.lift * k), SIZE_AT_HOME * self.dressed.relative_size() * k)
     }
 
+    /// It is doing more than standing there.
+    pub fn stirring(&self) -> bool {
+        self.act.lifted || self.act.play.is_some_and(|(play, _)| play != Play::Idle)
+    }
+
     /// The buddy and what it holds, without anything that is clicked.
     pub fn paint(&self, painter: &egui::Painter) {
         let Stand { foot: home, k } = self.stand;
