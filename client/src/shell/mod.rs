@@ -11,6 +11,7 @@ mod check_page;
 mod credits;
 mod home;
 mod optins_page;
+mod pc_tools;
 mod player;
 mod settings_page;
 mod sign_in;
@@ -99,6 +100,8 @@ pub enum Page {
 /// Something a page asks the shell to do (collected while drawing).
 pub enum Nav {
     Go(Page),
+    /// Back from a PC tool: Settings, on This PC.
+    ThisPc,
     /// Something moved, put out or put away in Home's Arrange mode.
     Yard(crate::games::yard::Change),
     /// Press a feature card's button (index into `features`).
@@ -1515,7 +1518,7 @@ impl eframe::App for App {
                 let burst = games.village.burst(cx.settings.get().may_disturb() && !friends.others().is_empty());
                 nav = home::show(ui, beside, features, &mut cx, content, buddy, games.igloo.get(), &games.stall.shelf(), friends, self.media.song(), self.jam.link().is_some(), account, parcel, playing, burst, games.haul(), games.room.new_at_the_table()).or(nav);
             }
-            Page::Hours => hours_page::show(ui, &mut self.hours, cx.settings),
+            Page::Hours => nav = hours_page::show(ui, &mut self.hours, cx.settings, true, winutil).or(nav),
             Page::Activity => {
                 let repaint = ctx.clone();
                 past_help.look(move || repaint.request_repaint());
@@ -1561,6 +1564,10 @@ impl eframe::App for App {
 
         match nav {
             Some(Nav::Go(page)) => self.go(page),
+            Some(Nav::ThisPc) => {
+                self.go(Page::Settings);
+                self.settings_tab = settings_page::Tab::Pc;
+            }
             Some(Nav::Unwrap) => {
                 self.wrapped.unwrap();
                 ctx.request_repaint();
