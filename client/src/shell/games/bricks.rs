@@ -302,7 +302,9 @@ impl Bricks {
                     let Some(guest) = save.guests.get(i) else { continue };
                     let Some(friend) = friends.iter().find(|f| f.key == guest.key && visiting.contains(&f.key)) else {
                         let name = friends.iter().find(|f| f.key == guest.key).map_or(guest.name.as_str(), |f| f.card.name.as_str());
-                        ui.interact(slot, ui.scope_id().with(("guest", i)), Sense::hover()).on_hover_text(format!("{name}'s igloo"));
+                        let name = if name.is_empty() { "A friend" } else { name };
+                        let dark = format!("{name}'s igloo. It lights up, +{}%, while they're in Banada.", rules::VISITOR_PERCENT);
+                        ui.interact(slot, ui.scope_id().with(("guest", i)), Sense::hover()).on_hover_text(dark);
                         continue;
                     };
                     let spot = ui.interact(slot, ui.scope_id().with(("guest", i)), Sense::click());

@@ -32,6 +32,6 @@ pub use layout::{depth, Group, Layout, Place, Strip};
 pub use light::Lights;
 pub use palette::Palette;
 pub use places::{goal, project, spot, HOME, MOON, PAL, PATH_LAMPS, SECOND_IGLOO};
-pub use plate::{plate, Plate};
+pub use plate::{bounds as plate_bounds, plate, Plate};
 pub use plots::{Plot, MOST_PLOTS};
 pub use stand::{Shown, Stage};

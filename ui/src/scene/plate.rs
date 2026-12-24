@@ -34,8 +34,17 @@ impl Plate {
     }
 }
 
+/// Where `plate` would be, painted at `at`.
+pub fn bounds(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate) -> Rect {
+    set(painter, layout, at, plate, false)
+}
+
 /// Paint `plate` at `at` on screen.
 pub fn plate(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate) {
+    set(painter, layout, at, plate, true);
+}
+
+fn set(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate, draw: bool) -> Rect {
     let look = crate::look();
     let s = layout.scale;
     let terse = layout.small() || layout.crowded();
@@ -74,6 +83,9 @@ pub fn plate(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate) {
     let edges = layout.scene.shrink(2.0);
     let middle = at.x.max(edges.left() + width / 2.0).min(edges.right() - width / 2.0);
     let rect = Rect::from_min_size(Pos2::new(middle - width / 2.0, top), vec2(width, high));
+    if !draw {
+        return rect;
+    }
     let radius = (14.0 * s).max(6.0);
     let edge = if plate.away { plate.colour.lerp_to_gamma(look.selected, 0.55) } else { plate.colour };
     if !plate.away && look.glow > 0.0 {
@@ -91,7 +103,7 @@ pub fn plate(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate) {
             let top = y + (name.size().y - line.size().y) / 2.0;
             painter.galley(Pos2::new(left + name.size().x + gap + dot, top), line, line_colour);
         }
-        return;
+        return rect;
     }
     painter.galley(Pos2::new(middle - name.size().x / 2.0, y), name.clone(), name_colour);
     y += name.size().y * 0.95;
@@ -110,4 +122,5 @@ pub fn plate(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate) {
         let filled = track.with_max_x(track.left() + track.width() * raised.clamp(0.0, 1.0));
         painter.rect_filled(filled, bar / 2.0, plate.colour);
     }
+    rect
 }
