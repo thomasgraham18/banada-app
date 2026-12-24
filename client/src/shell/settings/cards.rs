@@ -4,6 +4,7 @@
 
 mod pictures;
 
+use banada_ui::tip::Tip as _;
 use banada_ui::{
     self as kit, mono_bold,
     pieces::{self, Press, Size},
@@ -141,7 +142,7 @@ fn seen_by(ui: &mut egui::Ui, size: Size, desk: &mut Desk) {
             });
         });
         // What the app says in full.
-        me.response.on_hover_text(
+        me.response.tip(
             "Friends see your buddy and what Banada is busy with. While Banada runs, also in the tray, friends see your buddy \
              lit up on their Home, with a line under it while you install or update a pack, play it or get help.",
         );

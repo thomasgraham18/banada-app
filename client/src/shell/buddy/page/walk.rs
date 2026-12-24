@@ -2,6 +2,7 @@
 //! and on the other the moments still to come (never named before they come)
 //! and the next stage, which breaks out of the ice when it first shows.
 
+use banada_ui::tip::Tip as _;
 use std::time::{Duration, Instant};
 
 use banada_core::buddy::{Moment, Stage, DAY_POINTS};
@@ -88,7 +89,7 @@ fn told(ui: &mut egui::Ui, fit: Fit, middle: (f32, f32), size: (f32, f32), id: i
     let rect = fit.rect(middle.0 - size.0 / 2.0, middle.1 - size.1 / 2.0, size.0, size.1);
     let response = ui.interact(rect, ui.scope_id().with(id), Sense::hover());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
-    response.on_hover_text(words);
+    response.tip(words);
 }
 
 /// The round mark on the line.
@@ -207,7 +208,7 @@ pub(super) fn title(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, me: &Me) {
         None => format!("{} points together.", thousands(points)),
     };
     let rect = fit.rect(x, y - 12.0, 280.0, 24.0);
-    ui.interact(rect, ui.scope_id().with("walk-words"), Sense::hover()).on_hover_text(said);
+    ui.interact(rect, ui.scope_id().with("walk-words"), Sense::hover()).tip(said);
 }
 
 impl BuddyUi {

@@ -1,6 +1,7 @@
 //! "Tell everyone": one message, to Banada's Home, the Discord updates channel
 //! and the Minecraft server's chat, and an honest word on where it arrived.
 
+use banada_ui::tip::Tip as _;
 use banada_admin::{discord, site_settings::SiteSettings, AdminError};
 use banada_ui::panes::{self, Btn, Field, Page};
 use eframe::egui;
@@ -63,12 +64,12 @@ pub(super) fn draw(app: &mut App, ui: &mut egui::Ui, p: Page) -> bool {
                 tell.banada = !tell.banada;
             }
             if !linked {
-                panes::btn(ui, k, Btn::Off, "In Discord").on_hover_text("The bot isn\u{2019}t linked: Bot > Discord.");
+                panes::btn(ui, k, Btn::Off, "In Discord").tip("The bot isn\u{2019}t linked: Bot > Discord.");
             } else if panes::toggle(ui, k, tell.discord, "In Discord") {
                 tell.discord = !tell.discord;
             }
             if !server_on {
-                panes::btn(ui, k, Btn::Off, "In Minecraft").on_hover_text("The Minecraft server isn\u{2019}t running.");
+                panes::btn(ui, k, Btn::Off, "In Minecraft").tip("The Minecraft server isn\u{2019}t running.");
             } else if panes::toggle(ui, k, tell.minecraft, "In Minecraft") {
                 tell.minecraft = !tell.minecraft;
             }

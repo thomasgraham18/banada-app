@@ -2,6 +2,7 @@
 //! the scores. The drawer's strokes are shown at once and posted at most once
 //! a second.
 
+use banada_ui::tip::Tip as _;
 use banada_core::buddy::Temper;
 use banada_core::games_draw::{points, push_point, Feed, Line, Move, Phase, View, COLOURS, DRAW_MS, ERASER, GUESS_CHARS, HEIGHT, IDLE_MS, MAX_LINES, MAX_POINTS, NUDGE_MS, PICK_MS, POST_LINES, POST_POINTS, SHOW_MS, WIDTH};
 use banada_ui::{self as kit, buddy as art, space, sprite::Pose, text, text_strong};
@@ -231,7 +232,7 @@ impl Doodle {
                     if !self.eraser && self.colour == i {
                         ui.painter().circle_stroke(rect.center(), 12.0, Stroke::new(2.0, kit::pal::warm_white()));
                     }
-                    if r.on_hover_text(*name).clicked() {
+                    if r.tip(*name).clicked() {
                         (self.colour, self.eraser) = (i, false);
                     }
                 }

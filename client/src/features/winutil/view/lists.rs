@@ -1,6 +1,7 @@
 //! The five parts' lists. They are long (hundreds of apps and tweaks), so
 //! only the rows in view are drawn; the others just keep their room.
 
+use banada_ui::tip::Tip as _;
 use banada_core::winutil::{App, Item, Kind, Lists, Undo};
 use eframe::emath::GuiRounding;
 use banada_ui::{
@@ -56,14 +57,7 @@ fn columns(ui: &Ui, size: Size, least: f32, gap: f32) -> (usize, f32) {
 
 /// What an app is, shown while the mouse is on it.
 fn app_tip(response: &egui::Response, size: Size, app: &App) {
-    let frame = egui::Frame::new()
-        .fill(kit::look().ground)
-        .stroke(Stroke::new(size.px(2.0).max(1.0), kit::accent()))
-        .corner_radius(size.px(15.0))
-        .inner_margin(egui::Margin::symmetric(size.px(16.0).round() as i8, size.px(12.0).round() as i8));
-    let mut tip = egui::Tooltip::for_enabled(response);
-    tip.popup = tip.popup.frame(frame);
-    tip.show(|ui| {
+    response.clone().tip_ui(|ui| {
         ui.set_max_width(size.px(308.0));
         ui.add(egui::Label::new(RichText::new(&app.name).font(size.font(text_strong, 17.5)).color(kit::pal::text())).wrap());
         if app.foss {
@@ -191,7 +185,7 @@ impl WinUtil {
                 pieces::glyph(painter, at.shrink(size.px(5.0)), Glyph::Out, color);
                 pieces::focus_ring(painter, size, *at, link);
             }
-            if link.clone().on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Website").clicked() {
+            if link.clone().on_hover_cursor(CursorIcon::PointingHand).tip("Website").clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(&app.link));
             }
         }

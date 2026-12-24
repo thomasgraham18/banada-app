@@ -49,6 +49,7 @@ pub mod signature;
 pub mod smooth;
 pub mod sprite;
 pub mod sticker;
+pub mod tip;
 pub mod tokens;
 pub mod village_art;
 pub mod whiteout_art;

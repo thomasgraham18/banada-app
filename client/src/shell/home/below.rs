@@ -2,6 +2,7 @@
 //! the owner's message, the packs to play or the first-run guide, updates and
 //! recent activity.
 
+use banada_ui::tip::Tip as _;
 use banada_ui::{self as kit, human_size, space, text, text_strong, Tone};
 use eframe::egui::{self, RichText, Vec2};
 
@@ -57,7 +58,7 @@ pub(super) fn wrapped_card(ui: &mut egui::Ui, buddy: &str, cards: usize, short: 
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     kit::mono_label(ui, "Banada Wrapped \u{b7} until January 31", 10.0, kit::pal::amber(), 0.18);
-                    kit::script_title(ui, "Something came for you", 24.0).on_hover_text(&words);
+                    kit::script_title(ui, "Something came for you", 24.0).tip(&words);
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     open = kit::primary_button(ui, "Unwrap \u{2192}", true);

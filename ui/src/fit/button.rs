@@ -3,6 +3,7 @@
 //! them. Under the pointer it brightens, pressed it gives a little; words are
 //! written smaller to fit, then cut short.
 
+use crate::tip::Tip as _;
 use std::sync::Arc;
 
 use eframe::egui::{
@@ -117,7 +118,7 @@ impl Fit {
         if let Some(Under::Words(words) | Under::Figures(words)) = &button.under {
             // Only what the button had no room to say.
             if cut {
-                response.clone().on_hover_text(words);
+                response.clone().tip(words);
             }
         }
         if enabled {

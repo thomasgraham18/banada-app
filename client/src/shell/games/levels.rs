@@ -1,6 +1,7 @@
 //! Levels: the page, and the emblem that stands for one beside a name. The
 //! rules are in `crate::games::levels`.
 
+use banada_ui::tip::Tip as _;
 use banada_core::{
     buddy::Standing,
     ranks::{self, Branch, Envelope},
@@ -122,7 +123,7 @@ pub(in crate::shell) fn classified_hover(ui: &egui::Ui, bar: Option<(Rect, &'sta
     let words = format!("Rank: classified. {unit}");
     let response = ui.interact(rect, ui.scope_id().with(("classified", rect.left() as i32, rect.top() as i32)), Sense::hover());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words.clone()));
-    response.on_hover_text(words);
+    response.tip(words);
 }
 
 /// The emblem (`size` across) and the level beside a name. Returns how wide

@@ -1,5 +1,6 @@
 //! The village on top of Today, and who has which Banada.
 
+use banada_ui::tip::Tip as _;
 use banada_admin::usage;
 use banada_ui::{
     buddy::Dressed,
@@ -254,13 +255,13 @@ fn heads(ui: &mut egui::Ui, p: Page, version: &str, color: Color32, list: &[&Per
                     Some(d) => panes::art::buddy(ui.painter(), d, at, 1.0, 1.0),
                     None => panes::art::thing(ui.painter(), Sticker::Hut, at, 1.0),
                 }
-                if response.on_hover_text(words).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                if response.tip(words).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     presses.extend(person.pcs.first().cloned().map(Press::Friend));
                 }
             }
             if shown < list.len() {
                 ui.add_space(k.l(2.0));
-                if panes::lk(ui, k, &format!("+{}", list.len() - shown)).on_hover_text(format!("{} more on {version}", list.len() - shown)).clicked() {
+                if panes::lk(ui, k, &format!("+{}", list.len() - shown)).tip(format!("{} more on {version}", list.len() - shown)).clicked() {
                     presses.push(friends(FriendsTab::Everyone));
                 }
             }

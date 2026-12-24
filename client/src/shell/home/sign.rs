@@ -1,6 +1,7 @@
 //! The Minecraft sign hanging at the top right of Home, with its one Play
 //! button. With nothing ready to play it leads to the next step instead.
 
+use banada_ui::tip::Tip as _;
 use banada_ui::{self as kit, scene::Layout};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Rect, Sense, Stroke, StrokeKind};
 
@@ -100,7 +101,7 @@ pub(super) fn show(ui: &mut egui::Ui, layout: &Layout, features: &[Box<dyn Featu
     let at = pos2(sign.center().x - name.size().x / 2.0, sign.top() + 80.0 * z - name.size().y / 2.0);
     kit::paint::glow_galley(&painter, at, &name, kit::pal::coral_glow());
     painter.galley(at, name, kit::pal::warm_white());
-    ui.interact(sign, ui.scope_id().with("home-sign"), Sense::hover()).on_hover_text(&face.hover);
+    ui.interact(sign, ui.scope_id().with("home-sign"), Sense::hover()).tip(&face.hover);
 
     let button = Rect::from_min_max(pos2(sign.left() + 30.0 * z, sign.bottom() - 96.0 * z), pos2(sign.right() - 30.0 * z, sign.bottom() - 22.0 * z));
     let sense = if face.enabled { Sense::click() } else { Sense::hover() };

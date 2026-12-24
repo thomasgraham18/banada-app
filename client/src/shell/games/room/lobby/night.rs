@@ -3,6 +3,7 @@
 //! What happens is the site's (`NightState`); this draws it and says what the
 //! player pressed.
 
+use banada_ui::tip::Tip as _;
 use std::collections::BTreeSet;
 
 use banada_core::{
@@ -111,7 +112,7 @@ pub fn show(ui: &mut egui::Ui, at: &Column, state: &NightState, picking: &mut Pi
     let size = 56.0;
     let title = fit.title(ui.painter(), 4.0, y + size / 2.0, Align::Min, size, at.width, "Game night");
     let about = "Pick an evening. Everyone's buddies pull up a chair, you vote on the game, and the winner's wears the Night Crown.";
-    ui.interact(title, ui.scope_id().with("night-title"), Sense::hover()).on_hover_text(about);
+    ui.interact(title, ui.scope_id().with("night-title"), Sense::hover()).tip(about);
     let mut press = None;
     // The script's last letter leans out past its box.
     let title_end = (title.right() - fit.origin.x) / fit.k + 14.0;

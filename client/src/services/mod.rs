@@ -42,6 +42,7 @@ pub mod screen;
 pub mod screenshot;
 pub mod settings;
 pub mod sound;
+pub mod table_music;
 pub mod card_sounds;
 pub mod clicks;
 pub mod voices;

@@ -2,6 +2,7 @@
 //! the Thaw. The rules are in `crate::games::bricks`; here is what is on
 //! screen, and the crew's clock while Banada is open.
 
+use banada_ui::tip::Tip as _;
 use crate::services::voices;
 use banada_core::shells::Shells;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -303,7 +304,7 @@ impl Bricks {
                 Some(price) => build |= build_spot(ui, spot, landmark, price, shells >= price),
                 None => {
                     let words = if built { format!("{} +{}%", landmark.label(), rules::STAR_PERCENT) } else { format!("{}: build it later", landmark.label()) };
-                    ui.interact(spot, ui.scope_id().with(("spot", landmark.label())), Sense::hover()).on_hover_text(words);
+                    ui.interact(spot, ui.scope_id().with(("spot", landmark.label())), Sense::hover()).tip(words);
                 }
             }
         }
@@ -722,7 +723,7 @@ impl Bricks {
             let friends = globe.friends.join(", ");
             if !friends.is_empty() {
                 label(painter, pos2(rect.center().x, rect.top() + 158.0), &friends, kit::pal::mint(), rect.width() - 12.0, 1.0);
-                ui.interact(rect, ui.scope_id().with(("globe", globe.night)), Sense::hover()).on_hover_text(format!("With {friends}"));
+                ui.interact(rect, ui.scope_id().with(("globe", globe.night)), Sense::hover()).tip(format!("With {friends}"));
             }
         });
         ui.add_space(space::M);
@@ -841,7 +842,7 @@ fn build_spot(ui: &mut egui::Ui, rect: Rect, landmark: Landmark, price: Shells, 
     let response = if can { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
     let words = format!("{}: {} shells{}", landmark.label(), price.long(), if can { ". Click to build it." } else { "" });
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, can, &words));
-    response.on_hover_text(words).clicked() && can
+    response.tip(words).clicked() && can
 }
 
 /// An outlined card in the middle of the page.

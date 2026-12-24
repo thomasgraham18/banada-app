@@ -13,6 +13,7 @@ use banada_ui::{
 use eframe::egui::{self, pos2, vec2, Sense};
 
 use super::buddy::{alive, standing};
+use crate::services::table_music;
 
 /// Someone in the credits, and the buddy that stands for them.
 struct Person {
@@ -134,8 +135,17 @@ pub fn show(ui: &mut egui::Ui, size: Size) -> Option<usize> {
         )
         .wrap(),
     );
+    if table_music::HAVE {
+        ui.add_space(size.px(10.0));
+        ui.add(egui::Label::new(egui::RichText::new(MUSIC).font(size.font(text, 17.0)).color(kit::pal::muted())).wrap());
+    }
     asked
 }
+
+/// The credit that CC BY 4.0 asks for (`services::table_music`).
+const MUSIC: &str = "Card table music: \"Lobby Time\", \"George Street Shuffle\" and \"Bossa Antigua\" by Kevin MacLeod \
+                     (incompetech.com), licensed under Creative Commons Attribution 4.0 \
+                     (https://creativecommons.org/licenses/by/4.0/). Trimmed to loop and volume-levelled.";
 
 /// One of them: their buddy (press it and it cheers), name and line.
 fn person(ui: &mut egui::Ui, size: Size, p: &Person) {

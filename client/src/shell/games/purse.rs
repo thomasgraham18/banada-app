@@ -5,6 +5,7 @@
 //! other). It takes the room it is given: a long number is written smaller,
 //! never cut.
 
+use banada_ui::tip::Tip as _;
 use banada_ui::{
     self as kit,
     fit::{self, LEAST_TEXT},
@@ -117,7 +118,7 @@ impl Treats {
             let place = Rect::from_min_max(picture.min, pos2(x - self.apart, picture.max.y));
             let response = ui.interact(place, ui.scope_id().with(("purse-treat", name)), Sense::hover());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, kit::plural(*n as usize, name)));
-            response.on_hover_text(PLAY_MONEY);
+            response.tip(PLAY_MONEY);
         }
     }
 }
@@ -136,7 +137,7 @@ fn counted(ui: &mut egui::Ui, sizes: &Sizes, shells: &Rolled, number: Rect, midd
     }
     let hint = kit::roll::hint(ui.ctx());
     let about = shells.name.as_ref().map_or_else(|| PLAY_MONEY.to_owned(), |name| format!("{name} shells\n{PLAY_MONEY}"));
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!("{about}\n{hint}"));
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).tip(format!("{about}\n{hint}"));
 }
 
 /// Draw the purse of `save` in `room`. Returns where it lies.
