@@ -8,6 +8,8 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **The card tables have sound:** cards sliding and turning and real chips at Igloo 21 and Hold'em. Settings
+  has a volume slider and an off switch.
 - **The village has sound:** wind, the campfire while it is out, and your buddy's steps in the snow, with
   a volume slider and an off switch in Settings.
 - **The buddies have voices:** short made-up words when your buddy, Ellie or Mr. Walrus speaks, and a rare
@@ -19,8 +21,6 @@ Semantic Versioning.
 <!-- release: 0.100.0 -->
 
 ### Added
-- **The card tables have sound:** cards sliding and turning and real chips at Igloo 21 and Hold'em. Settings
-  has a volume slider and an off switch.
 - **Settings has a new look:** sections down the side, a box to find any setting, and a picture that shows
   what your choices do.
 - **A new table for Igloo 21:** a full table with Mr. Walrus dealing. Pick a chip, put it on your spot
