@@ -277,7 +277,7 @@ impl Games {
             Page::Levels => self.levels.show(ui, &mut desk),
             Page::GameNight => self.room.show(ui, &mut desk, friends),
             // The counters and the proofs to read, and nothing else of the igloo.
-            Page::Fair => self.fair.show(ui, desk.settings.get(), &desk.igloo.get().stats, &desk.igloo.get().proofs),
+            Page::Fair => self.fair.show(ui, desk.settings.get(), desk.igloo.get(), desk.moves),
             _ => self.pulse.show(ui, &mut desk, friends, rides),
         }
     }

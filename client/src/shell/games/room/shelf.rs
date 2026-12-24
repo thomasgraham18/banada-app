@@ -39,6 +39,11 @@ fn sticker(game: &str, metal: Metal) -> Sticker {
     }
 }
 
+/// A game's gold trophy.
+pub(super) fn gold(game: &str) -> Sticker {
+    sticker(game, Metal::Gold)
+}
+
 /// One thing on the shelf.
 struct Trophy {
     /// What it is and how it was earned.
