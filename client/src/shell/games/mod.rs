@@ -10,6 +10,8 @@ mod daily;
 mod fair;
 mod friends_table;
 mod full_table;
+#[cfg(all(debug_assertions, feature = "ui-testing"))]
+pub(super) use full_table::AURA;
 mod holdem;
 pub(in crate::shell) mod levels;
 mod market;
@@ -448,7 +450,8 @@ impl Games {
         self.pulse.preview(&words);
         let days = settings.get().buddy.days;
         let bricks = self.bricks.preview(&words, &mut self.igloo, days).then_some(Page::Bricks);
-        let hands = words.iter().any(|w| w.starts_with("hands-") || w.starts_with("table-")).then_some(Page::Igloo21);
+        // `solo`: the page of your own table, for `hand`, `bets` and the rest.
+        let hands = words.iter().any(|w| *w == "solo" || w.starts_with("hands-") || w.starts_with("table-")).then_some(Page::Igloo21);
         let mut poker = None;
         for state in words.iter().filter_map(|w| w.strip_prefix("poker-")) {
             self.holdem.preview(state, &mut self.igloo, settings, friends);

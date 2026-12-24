@@ -236,7 +236,9 @@ impl ChessScreen {
         let at = &page.at;
         let wide = at.pick(200.0, 152.0);
         let corner: Pos2 = pos2(at.cx - at.arch - at.pick(44.0, 28.0) - wide, at.sill() - at.pick(104.0, 64.0));
-        labels::bubble_at(ui, &page.places, &mut self.scene, (corner, wide), says);
+        // Mr. Walrus's letters only when it is him across the table.
+        let say = if page.view.strength == Strength::Walrus { labels::bubble_at } else { labels::buddy_bubble_at };
+        say(ui, &page.places, &mut self.scene, (corner, wide), says);
     }
 
     /// The words round the doorway's name block, for a screen reader.

@@ -167,7 +167,7 @@ pub(super) fn says(ui: &egui::Ui, page: &Page, scene: &mut ft::Scene) {
                 pos2(foot.x - most / 2.0, foot.y - size - at.p(34.0, 26.0))
             }
         };
-        labels::bubble_at(ui, places, scene, (corner, most), say);
+        labels::buddy_bubble_at(ui, places, scene, (corner, most), say);
     }
 }
 

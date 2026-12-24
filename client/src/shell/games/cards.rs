@@ -275,7 +275,7 @@ impl Cards {
                     rules::stand(s);
                 }
                 "pushed" => {
-                    rules::set_up(s, Stake::Sardine, &[7, 25], &[&[9, 33]]);
+                    rules::set_up(s, Stake::Shells(25), &[7, 25], &[&[9, 33]]);
                     rules::stand(s);
                 }
                 "both" => {
@@ -303,7 +303,7 @@ impl Cards {
                     rules::set_up(s, Stake::Shells(100), &[8, 24], &[&[13, 11]]);
                     rules::stand(s);
                 }
-                "split" => rules::set_up(s, Stake::Salmon, &[5, 24], &[&[7, 28], &[20, 2, 40]]),
+                "split" => rules::set_up(s, Stake::Shells(25), &[5, 24], &[&[7, 28], &[20, 2, 40]]),
                 _ => {}
             });
         }
@@ -432,6 +432,8 @@ impl Cards {
             modes: names,
             chosen: modes.iter().position(|m| *m == mode).unwrap_or(0),
             right: Some("Rules"),
+            // The room's sound, where the build has it.
+            also: crate::services::place_sounds::has_room().then(|| if desk.settings.get().skip_room_sound { "Room sound off" } else { "Room sound on" }),
             save: &shown,
             note: note.as_ref().map(|(words, color)| (words.as_str(), *color)),
         };
@@ -449,6 +451,10 @@ impl Cards {
                 self.daily.left();
                 self.table.left();
                 self.solo.leave();
+                ui.ctx().request_repaint();
+            }
+            Some(Top::Also) => {
+                desk.settings.update(|s| s.skip_room_sound = !s.skip_room_sound);
                 ui.ctx().request_repaint();
             }
             Some(Top::Right) => {

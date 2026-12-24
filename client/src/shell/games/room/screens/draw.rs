@@ -380,7 +380,8 @@ impl Screen for Doodle {
             }
             let still = view.phase == Phase::Draw && view.lines.is_empty() && self.mine.is_empty();
             let nudge = still && left * 1000.0 <= (DRAW_MS - NUDGE_MS) as f64 && left * 1000.0 > (DRAW_MS - IDLE_MS) as f64;
-            say(ui, if nudge { "Mr. Walrus: Draw something!" } else { " " }, 13.0, kit::pal::amber());
+            let said = if nudge { "Mr. Walrus: Draw something!" } else { " " };
+            ui.label(RichText::new(said).font(kit::walrus::font(12.5)).color(kit::walrus::ink()));
         });
 
         if view.phase == Phase::Pick && drawer {

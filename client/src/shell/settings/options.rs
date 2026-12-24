@@ -17,6 +17,7 @@ pub(super) enum Id {
     Size,
     Graphics,
     Rest,
+    Fire,
     Town,
     Start,
     Boot,
@@ -118,6 +119,7 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
     add(Size, Tab::Look, "Size", "How big everything is", "Also Ctrl and + or -, or Ctrl and the scroll wheel.", "", "zoom scale text font bigger smaller");
     add(Graphics, Tab::Look, "Movement", "Graphics", "", "", "fps frames slow performance potato lag");
     add(Rest, Tab::Look, "Movement", "Pause animations when I click away", "Everything stands still while another window is in front.", "", "motion");
+    add(Fire, Tab::Look, "Movement", "Fire on your chips", "Igloo 21: your chips light up on big bets and winning streaks.", "Turn it off if the table stutters.", "igloo chips flames aura");
 
     if has {
         add(

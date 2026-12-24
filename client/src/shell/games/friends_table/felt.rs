@@ -108,6 +108,7 @@ pub(super) fn room(ui: &egui::Ui, places: &Places, show: &mut show::Show, print:
     show.scene.walrus(ui.painter(), places);
     ice::table(ui.painter(), places);
     show.scene.shoe(ui.painter(), places);
+    show.scene.dusk(ui.painter(), places);
     if print {
         ice::board(ui, places, true, 1.0);
     }
@@ -115,7 +116,7 @@ pub(super) fn room(ui: &egui::Ui, places: &Places, show: &mut show::Show, print:
 
 /// The top middle of a friend's cards: the seat's own place, or yours.
 fn anchor(places: &Places, slot: Option<usize>) -> Pos2 {
-    slot.map_or_else(|| pos2(places.cx, places.mine_y), |i| places.seat(i).cards)
+    slot.map_or_else(|| pos2(places.cx, places.mine_y + places.pick(16.0, 11.0)), |i| places.seat(i).cards)
 }
 
 /// Where a friend's buddy has its feet.
@@ -406,10 +407,6 @@ impl Felt<'_> {
             let at = show::my_hand(h, of);
             let turn = dealt && !answer.over && lies && chair.active() == Some(h);
             let dim = of > 1 && dealt && !turn;
-            if self.chips {
-                let name = format!("Middle bet circle {}", amounts_of(chair)(chair.bet.into()));
-                spot::hand_ring(ui, p, at, turn && !chair.ready && !chair.asks, &name);
-            }
             let fan = p.hand_fan(at, cards.len());
             let mut here = Vec::new();
             for (i, (card, id)) in cards.iter().zip(&self.cloth.ids[seat][h]).enumerate() {
@@ -423,6 +420,21 @@ impl Felt<'_> {
             let live = dealt && !answer.over && chair.hands.get(h).is_some_and(|h| !h.done);
             let name = if of == 1 { "You have".to_owned() } else { format!("Hand {}", h + 1) };
             labels::total_badge(ui, p, &fan, &here, live, dim, &name);
+        }
+    }
+
+    /// The rings your chips lie in, under them.
+    pub fn my_rings(&self, ui: &egui::Ui, answer: &Answer) {
+        let Some((seat, chair)) = answer.me.zip(answer.mine()) else { return };
+        let laid = &self.cloth.hands[seat];
+        if self.bare || !self.chips || laid.iter().all(Vec::is_empty) {
+            return;
+        }
+        let dealt = matches!(answer.phase, Phase::Asking | Phase::Picking) && !answer.over && self.cloth.lies(answer, seat);
+        for h in 0..laid.len() {
+            let turn = dealt && chair.active() == Some(h) && !chair.ready && !chair.asks;
+            let name = format!("Middle bet circle {}", amounts_of(chair)(chair.bet.into()));
+            spot::hand_ring(ui, &self.places, show::my_hand(h, laid.len()), turn, &name);
         }
     }
 

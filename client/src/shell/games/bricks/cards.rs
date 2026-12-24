@@ -112,6 +112,11 @@ fn body(ui: &mut egui::Ui, u: Units, words: &str) {
     ui.label(RichText::new(words).font(text_medium(u.size(17.0))).color(kit::pal::text_body()));
 }
 
+/// Mr. Walrus speaks, in his own lettering.
+fn says(ui: &mut egui::Ui, u: Units, words: &str) {
+    ui.label(RichText::new(words).font(kit::walrus::font(u.size(17.0))).color(kit::walrus::ink()));
+}
+
 fn hero(ui: &mut egui::Ui, u: Units) -> Rect {
     ui.allocate_exact_size(vec2(ui.available_width(), u.len(130.0)), Sense::hover()).0
 }
@@ -220,7 +225,7 @@ impl Bricks {
                 walrus(ui, u, "pleased");
                 title(ui, u, "A little head start");
                 huge(ui, u, &format!("+{}", away.gain.made.words()));
-                body(ui, u, "\u{201c}And a snowman. Don\u{2019}t tell the others.\u{201d}");
+                says(ui, u, "\u{201c}And a snowman. Don\u{2019}t tell the others.\u{201d}");
                 return Answer { go: only(ui, u, "Thanks"), back: false };
             }
             let rect = hero(ui, u);
@@ -300,7 +305,7 @@ impl Bricks {
             walrus(ui, u, if last { "pleased" } else { "idle" });
             title(ui, u, "The last page");
             ui.add_space(u.len(6.0));
-            body(ui, u, &format!("\u{201c}{words}\u{201d}"));
+            says(ui, u, &format!("\u{201c}{words}\u{201d}"));
             if last {
                 let (rect, _) = ui.allocate_exact_size(vec2(u.len(72.0), u.len(56.0)), Sense::hover());
                 super::paint_ledger(ui.painter(), rect);
@@ -340,6 +345,8 @@ impl Bricks {
 
     fn ask_card(&mut self, ctx: &egui::Context, desk: &mut Desk, u: Units) {
         let keep = format!("+{}% for good", rules::STAR_PERCENT * u64::from(desk.igloo.get().bricks.standing()));
+        // Never with a key: whoever taps the cube with Space would melt a Winter.
+        ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key: egui::Key::Space | egui::Key::Enter, .. })));
         let answer = sheet(ctx, u, 760.0, |ui| {
             title(ui, u, "Let spring in?");
             ui.add_space(u.len(18.0));

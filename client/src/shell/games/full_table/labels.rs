@@ -4,7 +4,7 @@
 
 use banada_core::blackjack::{self as rules, Card};
 use banada_ui as kit;
-use eframe::egui::{self, epaint::Shadow, pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
+use eframe::egui::{self, epaint::Shadow, pos2, text::LayoutJob, vec2, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
 
 use super::{
     draw::{self, ink, rgb, rgba, Xf},
@@ -244,19 +244,37 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
 
 /// What Mr. Walrus says, in its bubble; new words pop up.
 pub(in crate::shell::games) fn bubble(ui: &egui::Ui, places: &Places, scene: &mut Scene, says: &str) {
-    bubble_at(ui, places, scene, places.bubble(), says);
+    let (corner, mut most) = places.bubble();
+    // A long line spreads out, so it doesn't reach down to the card box.
+    if kit::walrus::long(says) {
+        most = (most * 1.2).min(places.vw - corner.x - 8.0).max(most);
+    }
+    bubble_at(ui, places, scene, (corner, most), says);
 }
 
 /// The same bubble somewhere else: its top left and the most it is wide.
-pub(in crate::shell::games) fn bubble_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most): (Pos2, f32), says: &str) {
+pub(in crate::shell::games) fn bubble_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, at: (Pos2, f32), says: &str) {
+    let units = kit::walrus::units(says, places.pick(14.0, 12.5));
+    let mut job = kit::walrus::job(says, places.font(units), f32::INFINITY);
+    // The table is dark in every theme.
+    job.sections.iter_mut().for_each(|s| s.format.color = ink::WARM);
+    boxed_words(ui, places, scene, at, says, job);
+}
+
+/// The same box with a buddy's words in it, in the table's own letters.
+pub(in crate::shell::games) fn buddy_bubble_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, at: (Pos2, f32), says: &str) {
+    let font = sans(places, places.pick(15.0, 12.0)).font;
+    let mut job = kit::spaced_job(says, font.clone(), ink::TEXT, 0.0);
+    job.sections.iter_mut().for_each(|s| s.format.line_height = Some(font.size * 1.25));
+    boxed_words(ui, places, scene, at, says, job);
+}
+
+fn boxed_words(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most): (Pos2, f32), says: &str, mut job: LayoutJob) {
     let painter = ui.painter();
-    let style = sans(places, places.pick(15.0, 12.0));
     let pad = vec2(places.len(places.pick(13.0, 9.0) + 1.0), places.len(places.pick(9.0, 6.0) + 1.0));
-    let mut job = kit::spaced_job(says, style.font.clone(), ink::TEXT, 0.0);
     job.wrap.max_width = (places.len(most) - 2.0 * pad.x).max(1.0);
-    // As many lines as what he says takes (the story's are long).
-    job.wrap.max_rows = 4;
-    job.sections.iter_mut().for_each(|s| s.format.line_height = Some(style.font.size * 1.25));
+    // As many lines as the words take (the story's are long).
+    job.wrap.max_rows = 8;
     let galley = painter.layout_job(job);
     let rect = Rect::from_min_size(places.at(corner), galley.size() + 2.0 * pad);
     let round = places.len(12.0);

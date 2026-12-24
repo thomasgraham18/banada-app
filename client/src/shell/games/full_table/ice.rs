@@ -6,10 +6,16 @@
 //! size and kept as meshes; a frame only adds them again. Mr. Walrus stands
 //! between the doorway (`wall`) and the table (`table`).
 
-use banada_ui as kit;
-use std::{f32::consts::PI, sync::Arc};
+use banada_ui::{
+    self as kit,
+    felt::{self, Cloth},
+};
+use std::{
+    f32::consts::PI,
+    sync::{Arc, Mutex},
+};
 
-use eframe::egui::{self, epaint::Vertex, pos2, vec2, Color32, Id, Mesh, Painter, Pos2, Shape, Stroke, TextureId};
+use eframe::egui::{self, epaint::Vertex, pos2, vec2, Color32, ColorImage, Id, Mesh, Painter, Pos2, Rect, Shape, Stroke, TextureHandle, TextureId, TextureOptions};
 
 use super::{
     draw::{self, ink, mix, rgb, rgba},
@@ -52,6 +58,79 @@ pub(in crate::shell::games) fn wall(painter: &Painter, places: &Places) {
 /// The table and the shoe.
 pub(in crate::shell::games) fn table(painter: &Painter, places: &Places) {
     add(painter, places, &built(painter, places).front);
+    if places.long {
+        surface(painter, places);
+    }
+}
+
+/// How long a size stands still before the felt is painted for it.
+const SETTLED: f64 = 0.15;
+
+/// A size asked for in pixels, with the cloth it shows.
+type Painted<T> = Option<([u32; 2], Cloth, T)>;
+
+#[derive(Default)]
+struct Surface {
+    /// The size asked for last, and since when.
+    wants: Painted<f64>,
+    painting: Painted<std::sync::mpsc::Receiver<Option<Vec<u8>>>>,
+    have: Painted<Option<TextureHandle>>,
+}
+
+/// The felt over the cloth: one picture, painted off the frame once the
+/// window has stopped changing size. Till then the last one is stretched.
+fn surface(painter: &Painter, places: &Places) {
+    let ctx = painter.ctx();
+    let outline = long_outline(places, -1.0, 0.0);
+    let cloth = Cloth {
+        outline: outline.iter().map(|p| [p.x, p.y]).collect(),
+        cx: places.cx,
+        top: places.yb,
+        bottom: places.vh - places.pick(12.0, 8.0) - places.rim - 1.0,
+        half: places.rx - 1.0,
+        q: places.r / 48.0,
+        focus: places.spot,
+    };
+    let [x, y, w, h] = cloth.bounds();
+    let area = places.area(Rect::from_min_size(pos2(x, y), vec2(w, h)));
+    let ppp = ctx.pixels_per_point();
+    let size = [(area.width() * ppp).round().max(1.0) as u32, (area.height() * ppp).round().max(1.0) as u32];
+    let kept = ctx.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<Surface>>>(Id::unique("full-table-felt")).clone());
+    let Ok(mut kept) = kept.lock() else { return };
+    let now = ctx.input(|i| i.time);
+    if let Some((size, cloth, painted)) = &kept.painting {
+        if let Ok(pixels) = painted.try_recv() {
+            let texture = pixels.map(|p| {
+                let image = ColorImage::from_rgba_premultiplied([size[0] as usize, size[1] as usize], &p);
+                ctx.load_texture("table-felt", image, TextureOptions::LINEAR)
+            });
+            kept.have = Some((*size, cloth.clone(), texture));
+            kept.painting = None;
+        }
+    }
+    let same = |a: &[u32; 2], c: &Cloth| *a == size && *c == cloth;
+    if !kept.have.as_ref().is_some_and(|h| same(&h.0, &h.1)) {
+        if !kept.wants.as_ref().is_some_and(|w| same(&w.0, &w.1)) {
+            kept.wants = Some((size, cloth.clone(), now));
+        }
+        let since = kept.wants.as_ref().map_or(now, |w| w.2);
+        // The first picture doesn't wait for the window to settle.
+        if kept.painting.is_none() && (kept.have.is_none() || now - since >= SETTLED) {
+            let (send, painted) = std::sync::mpsc::channel();
+            let (job, repaint) = (cloth.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                let _ = send.send(felt::paint(&job, size));
+                repaint.request_repaint();
+            });
+            kept.painting = Some((size, cloth.clone(), painted));
+        } else {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(SETTLED));
+        }
+    }
+    if let Some((_, _, Some(texture))) = &kept.have {
+        let painter = painter.with_clip_rect(places.rect.intersect(painter.clip_rect()));
+        painter.image(texture.id(), area, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    }
 }
 
 /// The printed rules, a board on the right of Igloo 21's table. `friends`: it

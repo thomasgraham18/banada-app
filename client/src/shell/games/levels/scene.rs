@@ -115,14 +115,14 @@ impl Envelopes {
         igloo_art::paint_walrus(painter, pos2(middle, edge), 196.0, face, pose);
         kit::paint::neon_line(painter, vec![pos2(rect.left() + 8.0, edge), pos2(rect.right() - 8.0, edge)], 3.0, kit::pal::violet());
         let left = middle + 92.0;
-        let galley = painter.layout(line.to_owned(), text(15.0), kit::pal::text(), rect.right() - left - 32.0);
+        let galley = painter.layout_job(kit::walrus::job(line, kit::walrus::units(line, 14.0), rect.right() - left - 32.0));
         let bubble = Rect::from_min_size(pos2(left, edge - 140.0), galley.size() + vec2(24.0, 18.0));
         let faint = Stroke::new(1.0, kit::pal::violet().gamma_multiply(0.7));
         painter.rect_stroke(bubble, 0, faint, StrokeKind::Inside);
         // The tail ends just off his cheek.
         let y = (edge - 100.0).clamp(bubble.top() + 8.0, bubble.bottom() - 8.0);
         painter.add(egui::Shape::line(vec![pos2(left, y - 7.0), pos2(middle + 60.0, edge - 84.0), pos2(left, y + 7.0)], faint));
-        painter.galley(bubble.min + vec2(12.0, 9.0), galley, kit::pal::text());
+        painter.galley(bubble.min + vec2(12.0, 9.0), galley, kit::walrus::ink());
         let said = line.to_owned();
         let role = if goes_on { egui::Role::Button } else { egui::Role::Label };
         response.widget_info(|| egui::WidgetInfo::labeled(role, true, said.clone()));

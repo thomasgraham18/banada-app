@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::shell::games::full_table::{
-    pile_at, rack,
+    self as ft, pile_at, rack,
     spot::{self, At, PlaceLook, TabLook},
     Draggable, Dropped, Nudge, Pile, Place as Ring, Spot, Width,
 };
@@ -47,11 +47,17 @@ impl FriendsTable {
             } else {
                 self.in_for(ui, felt, answer, chair);
             }
+            let sides = if chair.bet == 0 { self.bet.sides } else { words::side_chips(&chair.sides) };
+            self.burn(ui, felt, answer, chair, false, answer.side_bets.then_some(sides[1] > 0));
             self.reactions(ui, &p, time);
             return;
         }
+        // The chips and the fire on them first: no flame covers a card.
+        felt.my_rings(ui, answer);
+        let named = self.stakes_of_mine(ui, felt, answer, chair, ended);
+        self.burn(ui, felt, answer, chair, ended, named.then_some(true));
         felt.my_hands(ui, &mut self.anim, answer);
-        self.stakes_of_mine(ui, felt, answer, chair, ended);
+        self.said_of_mine(ui, felt, answer, chair, ended);
         self.reactions(ui, &p, time);
 
         if dealt && !answer.over {
@@ -88,8 +94,52 @@ impl FriendsTable {
         }
     }
 
-    /// Your chips under your hands, and a side bet that came in.
-    fn stakes_of_mine(&mut self, ui: &egui::Ui, felt: &Felt, answer: &Answer, chair: &Chair, ended: bool) {
+    /// The fire on your chips, by what the table shows. A friend, their name,
+    /// their time, their cards and their bet stay clear of it. `middle`: the middle side
+    /// bet's name stands there, and whether chips do.
+    fn burn(&mut self, ui: &egui::Ui, felt: &Felt, answer: &Answer, chair: &Chair, ended: bool, middle: Option<bool>) {
+        let (p, cloth) = (&felt.places, felt.cloth);
+        let sides: u32 = words::side_chips(&chair.sides).iter().sum();
+        let (phase, riding) = if felt.bare {
+            let down = if chair.bet > 0 { chair.bet + sides } else { self.bet.main + self.bet.sides.iter().sum::<u32>() };
+            (ft::Phase::Bet, down)
+        } else {
+            let bet = if chair.bet > 0 { chair.bet } else { chair.past_bet };
+            let hands: u32 = chair.hands.iter().map(|h| 1 + u32::from(h.doubled)).sum();
+            let phase = match () {
+                () if ended => ft::Phase::Result,
+                () if answer.over && cloth.open => ft::Phase::Walrus,
+                () => ft::Phase::Play,
+            };
+            (phase, bet * hands + sides + chair.insured)
+        };
+        for i in 0..4 {
+            let (seat, k) = (p.seat(i), p.pick(1.0, 0.66));
+            let cards = seat.cards + vec2(0.0, p.pick(31.0, 21.0));
+            self.anim.scene.auras.keep_clear(p.at(cards), vec2(p.pick(76.0, 52.0), p.pick(46.0, 32.0)) * p.s);
+            for (y, half) in [(-22.0, vec2(52.0, 58.0)), (30.0, vec2(72.0, 34.0))] {
+                self.anim.scene.auras.keep_clear(p.at(seat.buddy + vec2(0.0, y * k)), half * p.len(k));
+            }
+        }
+        let read = ft::Read {
+            phase,
+            round: answer.round,
+            riding: if chair.fun { 0 } else { riding.into() },
+            top: MAX_BET,
+            drawn: cloth.walrus,
+            net: chair.gain.filter(|_| ended).unwrap_or(0),
+            wins: None,
+        };
+        self.anim.scene.burn(ui, p, &read);
+        let c = if felt.bare { p.ring(Ring::Middle) } else { p.hand_ring(show::my_hand(0, chair.hands.len())) };
+        if let Some(full) = middle {
+            spot::name_over(ui.painter(), p, &self.anim.scene, c, 1, SideKind::slots(third_of(answer))[1].name(), full);
+        }
+    }
+
+    /// Your chips under your hands, and a side bet that came in. True: the
+    /// middle side bet lies there under its name.
+    fn stakes_of_mine(&mut self, ui: &egui::Ui, felt: &Felt, answer: &Answer, chair: &Chair, ended: bool) -> bool {
         let p = &felt.places;
         let amount = felt::amounts_of(chair);
         let chips = |n: u32| amount(n.into());
@@ -130,6 +180,7 @@ impl FriendsTable {
             });
             let tabs: [TabLook; 3] = std::array::from_fn(|i| TabLook { kind: kinds[i], name: kinds[i].name(), says: &shown[i].1, chips: lying.sides[i], won: shown[i].0.as_deref() });
             spot::still_tabs(ui, p, show::my_hand(0, of), &tabs);
+            spot::keep_won(&mut self.anim.scene, p, show::my_hand(0, of), &tabs);
         }
         for (i, &n) in lying.sides.iter().enumerate() {
             if n == 0 {
@@ -138,6 +189,14 @@ impl FriendsTable {
             let (spot, width) = show::Show::side_spot(i, of);
             self.anim.scene.pile(ui.painter(), p, Pile::Side(Ring::Middle, i as u8), n.into(), spot, width, &amount, false);
         }
+        of > 0 && lying.sides[1] > 0 && lying.won[1].is_none()
+    }
+
+    /// What is said over your cards: insurance, and a side bet that came in.
+    fn said_of_mine(&mut self, ui: &egui::Ui, felt: &Felt, answer: &Answer, chair: &Chair, ended: bool) {
+        let p = &felt.places;
+        let amount = felt::amounts_of(chair);
+        let (chips, of) = (|n: u32| amount(n.into()), chair.hands.len());
         if chair.insured > 0 && !answer.over && of > 0 {
             let at = show::my_hand(0, of);
             let low = p.mine_y + p.mine_w * 1.4 - p.pick(13.0, 10.0);
@@ -403,14 +462,14 @@ impl FriendsTable {
                 self.anim.pressed((0, [0; 3]), (main, sides), Spot::Purse);
                 ui.ctx().request_repaint();
             }
-        } else if {
+        } else {
             self.bet.again = false;
-            rack::go(ui, &p, &words, under, self.bet.up, can)
-        } {
-            let sides = self.bet.sides;
-            self.bet.placed(n);
-            self.on_ring = 0;
-            self.place(ui, desk, answer, n, sides, false);
+            if rack::go(ui, &p, &words, under, self.bet.up, can) {
+                let sides = self.bet.sides;
+                self.bet.placed(n);
+                self.on_ring = 0;
+                self.place(ui, desk, answer, n, sides, false);
+            }
         }
     }
 
@@ -560,7 +619,9 @@ impl FriendsTable {
         // Left of the small keys, clear of the rack, the moves and the near
         // friend.
         let (dx, w, h) = p.pick((520.0, 84.0, 34.0), (322.0, 64.0, 28.0));
-        let rect = Rect::from_min_size(pos2(p.cx - dx, p.rack - h / 2.0), vec2(w, h));
+        // A narrow table's near friend stands where the rack's row would be.
+        let y = if p.narrow() && p.tall() { p.spot + 20.0 } else { p.rack - h / 2.0 };
+        let rect = Rect::from_min_size(pos2(p.cx - dx, y), vec2(w, h));
         if rack::out_button(ui, p, rect, "React", "React", wait <= 0.0) {
             self.reacting = !self.reacting;
             ui.ctx().request_repaint();

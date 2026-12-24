@@ -248,7 +248,7 @@ impl ColdBluff {
         let modal = egui::Modal::new(egui::Id::unique("cold bluff walkthrough")).show(ctx, |ui| {
             ui.set_width(420.0);
             ui.label(RichText::new(format!("Mr. Walrus, {} of {}", step + 1, WALRUS.len())).font(text(13.0)).color(kit::pal::muted()));
-            ui.label(RichText::new(says).font(text_strong(18.0)).color(kit::pal::warm_white()));
+            ui.label(RichText::new(says).font(kit::walrus::font(15.5)).color(kit::walrus::ink()));
             ui.label(RichText::new(more).font(text(13.0)).color(kit::pal::muted()));
             ui.add_space(space::M);
             ui.horizontal(|ui| {
@@ -446,7 +446,7 @@ impl Screen for ColdBluff {
         let mut chosen = None;
         ui.vertical_centered(|ui| {
             if let Some(r) = &view.reveal {
-                ui.label(RichText::new(format!("Mr. Walrus: {}", verdict(table.seats, table.your, r))).font(text_strong(16.0)).color(kit::pal::amber()));
+                ui.label(RichText::new(format!("Mr. Walrus: {}", verdict(table.seats, table.your, r))).font(kit::walrus::font(14.5)).color(kit::walrus::ink()));
             }
             ui.label(RichText::new(say).font(text(15.0)).color(kit::pal::warm_white()));
         });

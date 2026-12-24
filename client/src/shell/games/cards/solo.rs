@@ -181,6 +181,27 @@ impl Solo {
         self.show.as_ref().is_some_and(|s| s.stage >= show::Stage::Result && s.stage < show::Stage::Cleared)
     }
 
+    /// What the fire on the chips goes by: only what the table shows.
+    fn read(&self, save: &IglooSave) -> ft::Read {
+        let show = self.show.as_ref().filter(|_| !self.betting());
+        let phase = match show.map(|s| s.stage) {
+            None => ft::Phase::Bet,
+            Some(show::Stage::Play) => ft::Phase::Play,
+            Some(show::Stage::Walrus | show::Stage::Open) => ft::Phase::Walrus,
+            Some(_) => ft::Phase::Result,
+        };
+        let on_treats = show.is_some() && save.table.rounds().all(|r| !matches!(r.stake, Stake::Shells(_)));
+        ft::Read {
+            phase,
+            round: self.hand,
+            riding: show.map_or(self.bets.total().into(), |s| if on_treats { 0 } else { s.taken }),
+            top: rules::MAX_BET,
+            drawn: show.map_or(0, |s| s.dealer),
+            net: self.history.last().map_or(0, |h| h.0.into()),
+            wins: Some(self.history.iter().rev().take_while(|h| h.0 > 0).count() as u32),
+        }
+    }
+
     /// A deal is being saved: the purse has paid it, nothing shows it yet.
     pub(super) fn dealing(&self) -> bool {
         self.unsaved && self.show.as_ref().is_some_and(|s| !s.started)

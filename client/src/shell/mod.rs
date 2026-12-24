@@ -30,7 +30,7 @@ mod test_control;
 mod test_village;
 mod wrapped;
 
-use crate::services::{card_sounds, clicks, place_sounds, table_music, voices};
+use crate::services::{brick_sounds, card_sounds, clicks, place_sounds, table_music, voices};
 use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews, visit::Treat};
 use banada_ui::{self as kit, space, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
@@ -1314,6 +1314,7 @@ impl eframe::App for App {
         let s = self.settings.get();
         let notch = (!s.skip_card_sounds).then(|| s.card_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         card_sounds::tick(ctx, notch);
+        brick_sounds::tick(ctx, notch);
         let looking = ctx.input(|i| i.focused && i.viewport().minimized != Some(true));
         let notch = (looking && !s.skip_place_sounds).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         place_sounds::tick(ctx, notch);
@@ -1376,6 +1377,7 @@ impl eframe::App for App {
             self.settings.update(|s| s.shells_in_words = on);
         }
         kit::roll::set_in_words(ui.ctx(), self.settings.get().shells_in_words);
+        kit::fire::set(!self.settings.get().plain_chips);
         kit::smooth::rest_when_away(self.settings.get().rest_when_away);
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);

@@ -317,8 +317,8 @@ impl Places {
         (p.title, p.clock, p.print) = (pick(268.0, 176.0) + e, pick(306.0, 202.0) + e, pick(360.0, 228.0) + e);
         p.head = pick(338.0, 214.0) + e;
         (p.dealer_y, p.dealer_w) = (pick(244.0, 154.0) + e, pick(60.0, 40.0));
-        (p.mine_y, p.mine_w) = (pick(378.0, 240.0) + e, pick(78.0, 54.0));
-        (p.spot, p.r) = (pick(598.0, 397.0) + e, pick(48.0, 34.0));
+        (p.mine_y, p.mine_w) = (pick(362.0, 229.0) + e, pick(92.0, 60.0));
+        (p.spot, p.r) = (pick(612.0, 405.0) + e, pick(48.0, 34.0));
         (p.rack, p.rack_d) = (pick(718.0, 486.0) + e, pick(76.0, 52.0));
         p.act = pick(790.0, 542.0) + e;
         p.shoe = pos2(cx + pick(279.0, 170.0), p.yb + pick(31.0, 19.0));
@@ -329,6 +329,19 @@ impl Places {
     /// Igloo 21's table with friends at it.
     pub fn friends(rect: Rect) -> Places {
         Places { crowd: true, ..Places::long(rect) }
+    }
+
+    /// Friends at a table too narrow to seat two a side across it (a tall,
+    /// thin window): their rows stack, one over the other, and your buddy and
+    /// the printed rules get out of their way.
+    pub fn narrow(&self) -> bool {
+        self.crowd && self.small && self.rx - 116.0 - 208.0 < 90.0
+    }
+
+    /// Room under the near friends for your own buddy, and over them for
+    /// "React".
+    pub fn tall(&self) -> bool {
+        self.vh > 760.0
     }
 
     /// Leaning in over the table, for reading what lies on it: it fills the
@@ -499,7 +512,7 @@ impl Places {
         let apart = if at.places > 1 { self.pick(92.0, 62.0) } else { self.pick(140.0, 88.0) };
         let apart: f32 = apart * if at.k > 2 { 0.8 } else { 1.0 };
         // How far out your cards may reach before a near friend's.
-        let reach = self.pick(252.0_f32, 160.0);
+        let reach = if self.narrow() { 125.0 } else { self.pick(252.0_f32, 160.0) };
         if self.crowd { apart.min((reach + 4.0) / f32::from(at.k)) } else { apart }
     }
 
@@ -526,7 +539,9 @@ impl Places {
     /// `open`: side by side where there is room.
     pub fn fan(&self, n: usize, x: f32, top: f32, w: f32, room: f32, open: bool) -> Fan {
         let gaps = n.saturating_sub(1);
-        let w = w.min(room / (1.0 + 0.3 * gaps as f32));
+        // Big while there is room, overlapping more before shrinking; a card
+        // is never stretched (it is 1.4 as high as it is wide).
+        let w = w.min((w * 0.7).max(room / (1.0 + 0.52 * gaps as f32))).min(room / (1.0 + 0.3 * gaps as f32));
         let step = (w * if open { 1.08 } else { 0.58 }).min((room - w) / gaps.max(1) as f32);
         Fan { x0: x - (w + step * gaps as f32) / 2.0, top, w, step, n }
     }
@@ -595,10 +610,17 @@ impl Places {
         let i = i.min(3);
         let (side, far) = (if i < 2 { -1.0 } else { 1.0 }, i == 1 || i == 2);
         let cards_y = self.mine_y;
-        let x = self.cx + side * if far { self.pick(545.0_f32, 352.0).min(self.rx - self.pick(180.0, 116.0)) } else { self.pick(320.0, 208.0) };
+        let narrow = self.narrow();
+        let out = match () {
+            _ if narrow && far => self.rx - 84.0,
+            _ if narrow => 175.0,
+            _ if far => self.pick(545.0_f32, 352.0).min(self.rx - self.pick(180.0, 116.0)),
+            _ => self.pick(320.0, 208.0),
+        };
+        let x = self.cx + side * out;
         let at = |dy: f32| pos2(x, cards_y + dy);
         Seat {
-            cards: if far { at(-self.pick(30.0, 10.0)) } else { at(self.pick(70.0, 32.0)) },
+            cards: if far { at(-self.pick(30.0, if narrow { 4.0 } else { 10.0 })) } else { at(self.pick(70.0, if narrow { 56.0 } else { 32.0 })) },
             chip: if far { at(self.pick(106.0, 72.0)) } else { at(self.pick(210.0, 126.0)) },
             buddy: if far {
                 pos2(self.cx + side * (self.rx - self.pick(58.0, 38.0)), cards_y + self.pick(106.0, 74.0))
@@ -625,7 +647,12 @@ impl Places {
         } else {
             (self.rx - self.pick(92.0, 60.0)).min(self.pick(560.0, 330.0))
         };
-        let y = self.pick(860.0, 604.0) + (self.spot - self.pick(636.0, 425.0));
+        let mut y = self.pick(860.0, 604.0) + (self.spot - self.pick(636.0, 425.0));
+        let mut out = out;
+        if friends && self.narrow() && self.tall() {
+            // Under the near friend's name, not beside them: there's no room.
+            (out, y) = (290.0, y + 36.0);
+        }
         buddy(pos2(self.cx + out, y), self.pick(104.0, 66.0))
     }
 
@@ -676,8 +703,12 @@ impl Places {
 
     /// The board of printed rules: its middle's x, its top and its width.
     pub fn board(&self, friends: bool) -> (f32, f32, f32) {
-        let x = self.pick(600.0_f32, 360.0).min(self.rx - self.pick(156.0, 93.0));
+        let mut x = self.pick(600.0_f32, 360.0).min(self.rx - self.pick(156.0, 93.0));
         let top = self.yb + if friends { self.pick(10.0, 8.0) } else { self.pick(104.0, 16.0) };
+        if friends && self.narrow() && self.tall() {
+            // The card box stands on the right: the rules go left of him.
+            x = -(self.rx - 105.0);
+        }
         (self.cx + x, top, self.pick(270.0, 172.0))
     }
 

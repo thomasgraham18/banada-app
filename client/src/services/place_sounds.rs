@@ -190,6 +190,11 @@ pub fn tick(ctx: &egui::Context, notch: Option<u8>) {
     });
 }
 
+/// Was a recording of the room packed into this build?
+pub fn has_room() -> bool {
+    ROOM.is_some()
+}
+
 /// Every frame: the room at Igloo 21, at `notch` (`None`: not there, switched
 /// off, or nobody is at the window).
 pub fn room(notch: Option<u8>) {

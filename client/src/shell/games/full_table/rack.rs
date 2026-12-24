@@ -73,12 +73,19 @@ pub(in crate::shell::games) struct RackChip<'a> {
 /// The number keys of the rack's chips.
 const NUMBERS: [Letter; 5] = [Letter::Num1, Letter::Num2, Letter::Num3, Letter::Num4, Letter::Num5];
 
+/// How big `words`' little box is.
+fn kbd_size(painter: &egui::Painter, places: &Places, words: &str) -> Vec2 {
+    let font = kit::mono_bold(places.label(places.pick(10.0, 8.5)));
+    let said = painter.layout_no_wrap(words.to_uppercase(), font, Color32::WHITE).size();
+    let side = places.len(places.pick(15.0, 12.0)).max(said.y);
+    vec2(side.max(said.x + places.len(6.0)), side)
+}
+
 /// A key's letter in its little box, its middle at `c`.
 fn kbd(painter: &egui::Painter, places: &Places, c: Pos2, words: &str, color: Color32, fill: Color32) {
     let size = places.label(places.pick(10.0, 8.5));
     let galley = painter.layout_no_wrap(words.to_uppercase(), kit::mono_bold(size), color);
-    let side = places.len(places.pick(15.0, 12.0)).max(galley.size().y);
-    let area = Rect::from_center_size(c, vec2(side.max(galley.size().x + places.len(6.0)), side));
+    let area = Rect::from_center_size(c, kbd_size(painter, places, words));
     painter.rect(area, places.len(4.0), fill, Stroke::new(1.0, color.gamma_multiply(0.75)), StrokeKind::Inside);
     painter.galley(c - galley.size() / 2.0, galley, color);
 }
@@ -189,11 +196,11 @@ pub(in crate::shell::games) fn rack_buttons(ui: &mut egui::Ui, places: &Places, 
         if quiet_key(ui, places, rect, face, why, name, look.enabled[i]) || typed {
             clicked = Some(i);
         }
-        if look.enabled[i] {
-            // No room beside the word: the letter sits on the corner.
-            let inset = places.len(places.pick(1.0, 0.0));
-            kbd(ui.painter(), places, places.area(rect).min + vec2(inset, inset), cap, rgb(0x8b97c6), ink::GROUND);
-        }
+        // No room beside the word: the letter sits on the corner, greyed
+        // with its key.
+        let inset = places.len(places.pick(1.0, 0.0));
+        let color = if look.enabled[i] { rgb(0x8b97c6) } else { rgb(0x69739e) };
+        kbd(ui.painter(), places, places.area(rect).min + vec2(inset, inset), cap, color, ink::GROUND);
     }
     clicked
 }
@@ -370,7 +377,9 @@ fn framed(ui: &mut egui::Ui, places: &Places, rect: Rect, color: Color32, big: b
     }
     if !letter.is_empty() {
         let inset = places.len(places.pick(15.5, 11.0));
-        kbd(painter, places, shown.min + vec2(inset, inset), letter, ink_of, Color32::TRANSPARENT);
+        // A long one ("Space") moves in, so it never hangs over the next button.
+        let across = inset.max(kbd_size(painter, places, letter).x / 2.0 + places.len(3.0));
+        kbd(painter, places, shown.min + vec2(across, inset), letter, ink_of, Color32::TRANSPARENT);
     }
     if response.has_focus() {
         painter.rect_stroke(area.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
@@ -386,7 +395,9 @@ pub(in crate::shell::games) fn ask_button(ui: &mut egui::Ui, places: &Places) ->
     let painter = ui.painter();
     let edge = if response.hovered() { ink::AMBER } else { ink::LINE };
     painter.rect(area, places.len(11.0), rgba(0x070b_1fe6), Stroke::new(places.len(1.0).max(1.0), edge), StrokeKind::Inside);
-    let style = mono(places, places.pick(13.0, 11.0), 0.0, false);
+    let mut style = mono(places, places.pick(13.0, 11.0), 0.0, false);
+    // The lettering his words share.
+    style.font = kit::walrus::font(style.font.size);
     let cap = places.len(places.pick(23.0, 17.0));
     let at = pos2(area.center().x + cap / 2.0, area.center().y);
     let said = top::words(painter, at, Align2::CENTER_CENTER, area.width() - cap - places.len(10.0), "Ask Mr. Walrus", &style, ink::WARM);

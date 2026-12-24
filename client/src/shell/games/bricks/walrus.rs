@@ -70,7 +70,7 @@ pub(super) fn show(ui: &mut egui::Ui, fit: Fit, at: egui::Pos2, w: f32, air: &Ai
 
     let low = top + 127.0;
     if full {
-        fit.two_lines(ui.painter(), x, low + 10.0, Align::Min, text_medium, 15.0, kit::pal::text(), w, LAST);
+        fit.two_lines(ui.painter(), x, low + 10.0, Align::Min, kit::walrus::font, 15.0, kit::walrus::ink(), w, LAST);
     } else {
         bars(ui, fit, pos2(x, low), w - 176.0, view);
         key(ui, fit, Rect::from_min_size(pos2(x + w - 156.0, low + 1.5), vec2(156.0, 60.0)), view, moments, out);

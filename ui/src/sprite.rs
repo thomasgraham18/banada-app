@@ -171,6 +171,13 @@ pub fn text_width(words: &str, family: &str, weight: u16, size: f32) -> f32 {
     parse(&svg).and_then(|tree| tree.root().bounding_box()).map_or(0.0, |b| b.width())
 }
 
+/// The box round what an SVG draws: left, top, right, bottom.
+pub(crate) fn ink_box(svg: &str) -> Option<[f32; 4]> {
+    let tree = parse(svg)?;
+    let b = tree.root().bounding_box()?;
+    Some([b.left(), b.top(), b.right(), b.bottom()])
+}
+
 /// Text made safe for inside an SVG. Characters XML can't hold are dropped.
 pub fn escape(words: &str) -> String {
     let mut out = String::with_capacity(words.len());
@@ -207,12 +214,6 @@ type Cache = Arc<Mutex<HashMap<Key, Option<TextureHandle>>>>;
 /// over, a moving buddy's every pose included; a window dragged through many
 /// sizes starts again rather than keeping them all.
 const KEEP: usize = 128 << 20;
-
-/// The texture kept under `key` at `size`, made by `make` the first time: for
-/// drawings a caller lays out itself.
-pub(crate) fn kept(ctx: &Context, key: &str, size: [u32; 2], make: impl FnOnce() -> Option<Vec<u8>>) -> Option<TextureHandle> {
-    texture(ctx, key, size, make)
-}
 
 fn texture(ctx: &Context, key: &str, size: [u32; 2], make: impl FnOnce() -> Option<Vec<u8>>) -> Option<TextureHandle> {
     let cache: Cache = ctx.data_mut(|d| d.get_temp_mut_or_default::<Cache>(Id::unique("banada-sprites")).clone());

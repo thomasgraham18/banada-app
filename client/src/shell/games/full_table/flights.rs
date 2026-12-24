@@ -244,6 +244,11 @@ impl Flights {
         })
     }
 
+    /// Where the chips in the air are, in points, and how far across.
+    pub(super) fn airborne(&self, places: &Places, now: f64) -> Vec<(Pos2, f32)> {
+        self.flying.iter().filter_map(|f| Flights::whereabouts(places, f, now).map(|(at, size)| (places.at(at), places.len(places.width(f.to_width) * size)))).collect()
+    }
+
     /// The rings on the ice and the chips in the air, over everything else.
     /// `say`: an amount in words. What is over and done is forgotten.
     pub fn paint(&mut self, painter: &Painter, places: &Places, now: f64, say: &dyn Fn(u64) -> String) {
