@@ -18,6 +18,7 @@ pub(super) mod flights;
 pub(super) mod ice;
 pub(super) mod labels;
 mod motion;
+mod toys;
 pub(super) mod places;
 pub(super) mod rack;
 pub(super) mod spot;
