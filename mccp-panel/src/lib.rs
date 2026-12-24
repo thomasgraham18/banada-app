@@ -224,6 +224,9 @@ impl Tab {
 
 #[derive(Default)]
 pub struct McServerUi {
+    /// How a player looks, by their name in small letters: Banada Admin knows
+    /// its friends' buddies. Empty in Banada Panel, which shows an igloo.
+    pub faces: std::collections::BTreeMap<String, banada_ui::buddy::Dressed>,
     /// The last reading of the chosen folder.
     pub scan: Option<Scan>,
     /// A reading in progress.

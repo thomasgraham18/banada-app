@@ -148,7 +148,7 @@ fn list(ui: &mut egui::Ui, p: Page, cx: &mut Cx, view: &View, seen: &BTreeMap<St
                 let line = if extra.is_empty() { line } else { format!("{line} \u{b7} {}", extra.join(" \u{b7} ")) };
                 let on = cx.page.players.picked.as_deref() == Some(name.as_str());
                 let sticker = if online { Sticker::IglooAwake } else { Sticker::IglooAsleep };
-                if Row::new(name).sub(&line).sticker(sticker).clickable().on(on).show(ui, k).clicked() {
+                if super::player_row(cx.page, name, sticker).sub(&line).clickable().on(on).show(ui, k).clicked() {
                     cx.page.players.pick(name);
                     cx.page.players.said = None;
                 }
@@ -248,6 +248,7 @@ fn picked(ui: &mut egui::Ui, p: Page, cx: &mut Cx, view: &View, folder: &Path) {
     panes::gap(ui, k, 14.0);
     if let Some(said) = &cx.page.players.said {
         panes::say(ui, k, 15.0, panes::CY, said);
+        panes::gap(ui, k, 16.0);
     }
     if !online {
         panes::fade(ui, k, "Not on the server, so only the list buttons work.");
@@ -278,12 +279,14 @@ fn card(ui: &mut egui::Ui, p: Page, cx: &mut Cx, view: &View, name: &str, online
     let k = p.k;
     let tags = view.tags(name);
     let (color, art) = if online { (panes::MI, Sticker::IglooAwake) } else { (panes::CY, Sticker::IglooAsleep) };
+    let face = cx.page.faces.get(&name.to_lowercase()).copied();
+    let art = face.as_ref().map_or(Art::Sticker(art), Art::Buddy);
     let v = &cx.page.page.players.vitals;
     let fresh = |t: Instant| online && t.elapsed() < FRESH;
     let health = v.health.filter(|h| fresh(h.1)).map(|h| format!("{} of 20", h.0.ceil()));
     let level = v.level.filter(|l| fresh(l.1)).map(|l| l.0.to_string());
     let deaths = v.deaths.and_then(|d| d.0).map(|d| d.to_string());
-    Card::new(name, color).art(Art::Sticker(art)).art_high(150.0).sub(&tags).show(ui, p, |ui| {
+    Card::new(name, color).art(art).art_high(150.0).sub(&tags).show(ui, p, |ui| {
         // Only what the server or the world really said.
         let mut stats: Vec<(&str, &str, egui::Color32)> = Vec::new();
         if let Some(h) = &health {

@@ -95,7 +95,7 @@ fn left(ui: &mut egui::Ui, p: Page, cx: &mut Cx) {
     panes::sec(ui, k, &head, "", |ui| {
         for name in &online {
             let since = cx.page.players.joined.get(name).map_or_else(String::new, |t| words::long(t.elapsed()));
-            Row::new(name).sub(&since).sticker(Sticker::IglooAwake).show_with(ui, k, |ui| {
+            super::player_row(cx.page, name, Sticker::IglooAwake).sub(&since).show_with(ui, k, |ui| {
                 let label = format!("More about {name}");
                 if panes::button(ui, k, Btn::Quiet, panes::Size::Usual, "More", &label).clicked() {
                     more = Some(name.clone());

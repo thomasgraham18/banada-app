@@ -58,6 +58,15 @@ struct Cx<'a> {
     anyway: Option<Do>,
 }
 
+/// A player's row, with their own face where the host knows it.
+fn player_row<'a>(page: &McServerUi, name: &'a str, otherwise: banada_ui::sticker::Sticker) -> banada_ui::panes::Row<'a> {
+    let row = banada_ui::panes::Row::new(name);
+    match page.faces.get(&name.to_lowercase()) {
+        Some(d) => row.buddy(*d),
+        None => row.sticker(otherwise),
+    }
+}
+
 impl McServerUi {
     /// Draw the page in the rest of the window.
     pub fn draw_page(&mut self, ui: &mut egui::Ui, s: &mut Settings, target: Option<&mut dyn ConfigTarget>) {

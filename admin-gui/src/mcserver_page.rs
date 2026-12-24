@@ -73,10 +73,30 @@ pub fn draw(app: &mut App, ui: &mut eframe::egui::Ui) {
     let packs = minecraft_page::packs(app);
     prism_page::update(app, &packs);
     app.mcserver.panel.start_warning = prism_page::friends_warning(app);
+    give_faces(app);
     let mut target = sync::ToPrism::new(app);
     app.mcserver.panel.draw_page(ui, &mut app.config.mc, Some(&mut target));
     if target.copied {
         app.prism.look_again();
     }
     after_panel(app);
+}
+
+/// Friends stand as their own buddies where the panel names a player: whoever's
+/// account has that Minecraft name. The owner also goes by the name picked
+/// under "Which one is you".
+fn give_faces(app: &mut App) {
+    crate::pages::today::keep_read(app);
+    let me = app.config.mc.me.to_lowercase();
+    let mut faces = std::collections::BTreeMap::new();
+    for person in &app.today.people {
+        let Some(buddy) = person.buddy else { continue };
+        if person.own && !me.is_empty() {
+            faces.insert(me.clone(), buddy);
+        }
+        if let Some(name) = &person.minecraft {
+            faces.insert(name.to_lowercase(), buddy);
+        }
+    }
+    app.mcserver.panel.faces = faces;
 }
