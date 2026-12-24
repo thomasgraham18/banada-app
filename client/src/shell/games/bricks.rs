@@ -131,6 +131,30 @@ fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
+/// What is in the ice: coloured light, a golden shell frozen in it, clearer
+/// with every crack, and glints.
+fn inside(painter: &Painter, block: Rect, cracks: u32, time: f64) {
+    let (wide, middle) = (block.width(), block.center());
+    let turn = (time * 0.6) as f32;
+    for (i, colour) in [kit::pal::violet(), kit::pal::mint(), kit::accent()].into_iter().enumerate() {
+        let a = turn + i as f32 * std::f32::consts::TAU / 3.0;
+        let at = middle + vec2(a.cos(), a.sin()) * wide * 0.13;
+        for grow in [0.25, 0.19, 0.13, 0.07] {
+            painter.circle_filled(at, wide * grow, colour.gamma_multiply(0.12));
+        }
+    }
+    let shell = Rect::from_center_size(middle + vec2(0.0, wide * 0.02), Vec2::splat(wide * 0.42));
+    let clear = 0.55 + 0.17 * cracks as f32;
+    sticker::paint_in(painter, shell, Sticker::Shell, kit::sprite::Pose { alpha: clear, ..Default::default() });
+    for (i, (x, y)) in [(-0.27, -0.2), (0.24, -0.27), (0.29, 0.14), (-0.2, 0.24)].into_iter().enumerate() {
+        let k = ((time * 1.3 + i as f64 * 0.9).sin() as f32 * 0.5 + 0.5).powi(3);
+        let (at, long) = (middle + vec2(x, y) * wide, wide * (0.025 + 0.04 * k));
+        let line = Stroke::new((wide * 0.012).max(1.0), Color32::WHITE.gamma_multiply(0.35 + 0.65 * k));
+        painter.line_segment([at - vec2(long, 0.0), at + vec2(long, 0.0)], line);
+        painter.line_segment([at - vec2(0.0, long), at + vec2(0.0, long)], line);
+    }
+}
+
 impl Bricks {
     /// The player went elsewhere: what was half-way is dropped.
     pub fn left(&mut self) {
@@ -357,7 +381,7 @@ impl Bricks {
         // The buddy's words, in the sky over the island.
         match (&self.says, self.said_at) {
             (Some(says), Some(at)) if time - at < SPOKEN => {
-                let tag = Rect::from_center_size(pos2(rect.center().x, rect.top() + 44.0), vec2(rect.width().min(320.0), 52.0));
+                let tag = Rect::from_center_size(pos2(rect.center().x, rect.top() + 92.0), vec2(rect.width().min(320.0), 52.0));
                 buddy::speech_tag(ui, tag, pos2(tag.left() + 14.0, tag.bottom()), says, None, false);
             }
             _ => self.says = None,
@@ -421,7 +445,12 @@ impl Bricks {
         let drawn = Rect::from_min_size(pos2(rect.center().x - size.x / 2.0 + side * wide * 0.015 * push, rect.bottom() - size.y), size);
         let cracks = if on { 0 } else { (self.flurry.meter * 3 / rules::FLURRY_TAPS).min(2) };
         let lift = if block.hovered() && moves { wide * 0.012 } else { 0.0 };
-        sticker::paint(&painter, drawn.translate(vec2(0.0, -lift)), [Sticker::IceBlock0, Sticker::IceBlock1, Sticker::IceBlock2][cracks as usize]);
+        let drawn = drawn.translate(vec2(0.0, -lift));
+        sticker::paint(&painter, drawn, [Sticker::IceBlock0, Sticker::IceBlock1, Sticker::IceBlock2][cracks as usize]);
+        inside(&painter, drawn, cracks, if moves { time } else { 0.0 });
+        if moves && kit::smooth::watched(ui.ctx()) {
+            kit::smooth::next(ui.ctx());
+        }
 
         // The buddy beside it, hopping as it cuts.
         let mut pose = Pose::default();
@@ -435,14 +464,23 @@ impl Bricks {
         let aura = buddy::alive(ui, &dressed, moves);
         art::paint_stage(&painter, &dressed, buddy::standing(&dressed, foot, tall), tall / dressed.relative_size(), pose, aura);
 
-        // What each tap gave, floating off.
-        let font = (wide * 0.12).clamp(16.0, 30.0);
+        // What each tap gave, floating off the top: a shell and the number.
+        let font = egui::FontId::monospace((wide * 0.17).clamp(20.0, 40.0));
         for &(at, n) in &self.chips {
             let k = ((time - at) / CHIP) as f32;
-            let across = ((n * 37) % 90) as f32 / 100.0 - 0.45;
-            let from = pos2(rect.center().x + across * wide, rect.top() + rect.height() * 0.25);
+            let across = ((n * 37) % 70) as f32 / 100.0 - 0.35;
             let rise = if moves { rect.height() * 0.3 * k } else { 0.0 };
-            painter.text(from - vec2(0.0, rise), Align2::CENTER_CENTER, format!("+{}", fits(power)), egui::FontId::monospace(font), kit::pal::warm_white().gamma_multiply(1.0 - k * k));
+            let at = pos2(rect.center().x + across * wide, rect.top() + rect.height() * 0.1 - rise);
+            // Whole for most of the way, then gone.
+            let shown = ((1.0 - k) * 3.0).min(1.0);
+            let words = format!("+{}", fits(power));
+            let outline = kit::look().ground.gamma_multiply(shown);
+            for off in [vec2(-2.0, 0.0), vec2(2.0, 0.0), vec2(0.0, -2.0), vec2(0.0, 2.0)] {
+                painter.text(at + off, Align2::LEFT_CENTER, &words, font.clone(), outline);
+            }
+            let said = painter.text(at, Align2::LEFT_CENTER, &words, font.clone(), kit::pal::amber().gamma_multiply(shown));
+            let shell = Rect::from_center_size(pos2(at.x - font.size * 0.65, said.center().y), Vec2::splat(font.size * 1.1));
+            sticker::paint_in(&painter, shell, Sticker::Shell, kit::sprite::Pose { alpha: shown, ..Default::default() });
         }
         // Little blocks flying out as it bursts.
         let since_burst = time - self.burst;
@@ -1066,6 +1104,33 @@ mod tests {
     fn numbers_read_well() {
         assert_eq!([Shells::from(62_480u32), Shells::pow10(9), Shells::pow10(40)].map(fits), ["62,480", "1 billion", "10Wa"]);
         assert_eq!([30, 60 * 45, 8 * 3600, 22_320].map(span), ["1 min", "45 min", "8 h", "6 h 12 min"]);
+    }
+
+    /// Space taps the ice, wherever the focus is.
+    #[test]
+    fn space_taps_the_ice() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let mut settings = super::super::tests::settings();
+        let mut notes = Notifications::default();
+        let mut igloo = Igloo::open(None, "test");
+        let mut page = Bricks::default();
+        page.preview(&["bricks"], &mut igloo, 12);
+        let space = |pressed| egui::Event::Key { key: egui::Key::Space, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+        let before = igloo.get().shells;
+        // Both layouts: the ice on the island, and over the lists in one column.
+        for (n, size) in [vec2(1920.0, 1080.0), vec2(700.0, 600.0)].into_iter().enumerate() {
+            for events in [vec![], vec![space(true)], vec![space(false)]] {
+                let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), focused: true, events, ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| {
+                    let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: true, village: &mut Default::default() };
+                    page.show(ui, &mut desk, &[]);
+                });
+                out.textures_delta.clear();
+            }
+            assert_eq!(page.taps, n as u32 + 1, "{size:?}");
+        }
+        assert!(igloo.get().shells > before);
     }
 
     #[test]
