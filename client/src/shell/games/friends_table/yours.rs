@@ -55,8 +55,9 @@ impl FriendsTable {
         self.reactions(ui, &p, time);
 
         if dealt && !answer.over {
-            if let Some((said, part, _)) = self.clock(answer) {
+            if let Some((said, part, secs)) = self.clock(answer) {
                 move_clock(ui, &p, part, &said);
+                labels::clock_secs(ui, &p, p.move_clock(), secs);
             }
         }
 
@@ -170,8 +171,12 @@ impl FriendsTable {
     }
 
     fn betting_clock(&self, ui: &egui::Ui, p: &Places, answer: &Answer) {
-        if let Some((said, part, _)) = self.clock(answer) {
+        if let Some((said, part, secs)) = self.clock(answer) {
             labels::clock(ui, p, p.bet_clock(), part, &said);
+            // (Watching, the words about the seats stand there.)
+            if answer.me.is_some() {
+                labels::clock_secs(ui, p, p.bet_clock(), secs);
+            }
         }
     }
 

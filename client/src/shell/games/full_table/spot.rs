@@ -115,6 +115,28 @@ fn warmth(scene: &mut Scene, id: egui::Id, on: bool) -> f32 {
     scene.motion.glide(id, pos2(f32::from(u8::from(on)), 0.0), 0.15, EASE).x
 }
 
+/// How long the pointer rests on a side bet before its box comes up.
+const TIP_WAIT: f64 = 1.2;
+
+/// Has the pointer rested on this side bet long enough for its box? The wait
+/// starts again when a chip is put there, and nothing comes up while a button
+/// is held (a chip in hand).
+fn rested_on(ui: &egui::Ui, response: &egui::Response, chips: u32) -> bool {
+    let id = response.id.with("rest");
+    let (now, pass, down) = (ui.input(|i| i.time), ui.ctx().cumulative_pass_nr(), ui.input(|i| i.pointer.any_down()));
+    if !response.hovered() || down {
+        ui.data_mut(|d| d.remove::<(f64, u32, u64)>(id));
+        return false;
+    }
+    let since = ui.data(|d| d.get_temp::<(f64, u32, u64)>(id)).filter(|s| s.1 == chips && pass <= s.2 + 1).map_or(now, |s| s.0);
+    ui.data_mut(|d| d.insert_temp(id, (since, chips, pass)));
+    let left = TIP_WAIT - (now - since);
+    if left > 0.0 {
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left));
+    }
+    left <= 0.0
+}
+
 /// Draw a place and say what was clicked on it.
 pub(in crate::shell::games) fn place(ui: &mut egui::Ui, places: &Places, scene: &mut Scene, at: Place, look: &PlaceLook) -> Option<At> {
     let mut parts: Vec<At> = look.tabs.iter().flat_map(|_| (0..3).map(At::Tab)).collect();
@@ -135,7 +157,7 @@ pub(in crate::shell::games) fn place(ui: &mut egui::Ui, places: &Places, scene: 
         let name = tab.map_or(look.name, |t| t.says);
         let response = press(ui, motion::key("place", (at, i)), Rect::from_points(&shapes[i]), name, look.enabled);
         responses[i] = Some(match tab {
-            Some(tab) if Some(i) == under => response.tip_side_bet(tab.kind, tab.chips),
+            Some(tab) if Some(i) == under && rested_on(ui, &response, tab.chips) => response.tip_side_bet(tab.kind, tab.chips),
             _ => response,
         });
     }

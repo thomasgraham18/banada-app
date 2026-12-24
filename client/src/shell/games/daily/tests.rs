@@ -119,7 +119,7 @@ fn a_hand_on_the_table_hides_the_walrus_card_until_it_ends() {
     assert!(said.contains("HAND 3 OF 10") && said.contains("STAND\n"), "{said}");
     assert_eq!(rig.daily.hands.answer().and_then(|a| a.round.as_ref()).map(|r| r.dealer.len()), Some(1));
     let said = rig.play(Play::Stand);
-    assert!(said.contains("NEXT HAND") && said.contains("WALRUS "), "{said}");
+    assert!(said.contains("NEXT HAND") && said.contains("YOU LOSE"), "{said}");
 }
 
 #[test]
