@@ -66,7 +66,11 @@ pub fn ask(ctx: &egui::Context, k: K, title: &str, color: Color32, wide: bool, b
             node.set_role(egui::accesskit::Role::Dialog);
             node.set_label(title);
         });
-        egui::ScrollArea::vertical().max_height(screen.y - 40.0 - 2.0 * k.l(30.0)).show(ui, |ui| {
+        // The area remembers how high the last pop-up was; without this a taller
+        // one would be held to it and scroll.
+        let most = screen.y - 40.0 - 2.0 * k.l(30.0);
+        ui.set_max_height(most);
+        egui::ScrollArea::vertical().max_height(most).show(ui, |ui| {
             ui.set_width(inside);
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             script_words(ui, k, 46.0, inside, false, title);
