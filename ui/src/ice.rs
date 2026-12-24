@@ -45,7 +45,14 @@ impl Ice {
     /// of a fire or lamp inside it. `own`: a number of its own, so that no two
     /// things move together.
     pub fn light(&self, painter: &Painter, rect: Rect, time: f64, warm: Option<Color32>, own: u32) {
-        if !rect.is_positive() || !painter.clip_rect().intersects(rect) {
+        self.light_warped(painter, rect, time, warm, own, Color32::WHITE, &|p| p);
+    }
+
+    /// The same, over a picture drawn tinted by `tint` with its corners moved
+    /// by `warp`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn light_warped(&self, painter: &Painter, rect: Rect, time: f64, warm: Option<Color32>, own: u32, tint: Color32, warp: &dyn Fn(Pos2) -> Pos2) {
+        if !rect.is_positive() || !painter.clip_rect().intersects(rect.expand(rect.width())) {
             return;
         }
         let t = (time % 3600.0) as f32 + chance(own) * 40.0;
@@ -53,7 +60,7 @@ impl Ice {
         for row in 0..=GRID {
             for col in 0..=GRID {
                 let at = vec2(col as f32, row as f32) / GRID as f32;
-                mesh.vertices.push(Vertex { pos: rect.min + at * rect.size(), uv: pos2(at.x, at.y), color: light_at(at, t, warm) });
+                mesh.vertices.push(Vertex { pos: warp(rect.min + at * rect.size()), uv: pos2(at.x, at.y), color: light_at(at, t, warm) * tint });
             }
         }
         for row in 0..GRID {
@@ -78,8 +85,8 @@ impl Ice {
                 continue;
             }
             let pick = (chance(own.wrapping_add(turn as u32 * 31 + i as u32 * 7)) * self.spots.len() as f32) as usize;
-            let at = rect.min + self.spots[pick.min(self.spots.len() - 1)] * rect.size();
-            glint(painter, at, rect.width() * 0.055 * (0.5 + 0.5 * on), on);
+            let at = warp(rect.min + self.spots[pick.min(self.spots.len() - 1)] * rect.size());
+            glint(painter, at, rect.width() * 0.055 * (0.5 + 0.5 * on), on * f32::from(tint.a()) / 255.0);
         }
     }
 }

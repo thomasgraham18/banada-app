@@ -15,6 +15,8 @@ Semantic Versioning.
   settles on roofs and hats, and sparks bounce off your campfire. Graphics on Potato keeps it still.
 - **Buddies on Home are lit by what's around them:** the fire, lamps, sun or moon light them and they cast
   real shadows. On High end they also shade themselves. Potato stays as before.
+- **Real ice:** light moves inside igloos, ice blocks and other ice things, with a warm glow where a
+  fire is inside. Graphics on Potato goes without.
 - **Your weather in your village:** type your town under Settings > Look and Home shows its weather and
   time of day. It's off until you do.
 - **Settings has a new look:** sections down the side, a box to find any setting, and a picture that shows
