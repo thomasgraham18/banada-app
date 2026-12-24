@@ -181,6 +181,8 @@ pub struct App {
     /// The ticks on the sharing choices screen.
     choices: optins_page::Choices,
     media: Media,
+    /// The beat of what plays, for the buddy's dance.
+    beats: crate::services::beat::Beats,
     /// The buddy on the desktop, when switched on.
     desk_buddy: DeskBuddy,
     /// The strip for what plays.
@@ -336,6 +338,7 @@ impl App {
             hours: Default::default(),
             choices: Default::default(),
             media: Default::default(),
+            beats: Default::default(),
             desk_buddy: Default::default(),
             player: Default::default(),
             voice: Default::default(),
@@ -897,7 +900,8 @@ impl App {
             let ctx = ctx.clone();
             Box::new(move || ctx.request_repaint())
         });
-        if let Some(wait) = self.buddy.hear(self.media.playing().filter(|_| dances)) {
+        self.beats.listen(self.media.player().filter(|_| dances));
+        if let Some(wait) = self.buddy.hear(self.media.playing().filter(|_| dances), self.beats.heard()) {
             ctx.request_repaint_after(wait);
         }
         // Whoever is signed in by now, before the buddy counts today.

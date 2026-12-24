@@ -81,6 +81,35 @@ pub fn paths() -> Vec<String> {
         .collect()
 }
 
+/// Of the wanted programs, those no other wanted one started: a player's first.
+#[cfg(windows)]
+pub(crate) fn roots(wanted: impl Fn(&str) -> bool) -> Vec<u32> {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
+        System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS},
+    };
+    let mut found = Vec::new();
+    // SAFETY: as in `running`.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE || snapshot.is_null() {
+            return Vec::new();
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut ok = Process32FirstW(snapshot, &mut entry) != 0;
+        while ok {
+            let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+            if wanted(&String::from_utf16_lossy(&entry.szExeFile[..len])) {
+                found.push((entry.th32ProcessID, entry.th32ParentProcessID));
+            }
+            ok = Process32NextW(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+    }
+    found.iter().filter(|(_, parent)| !found.iter().any(|(pid, _)| pid == parent)).map(|&(pid, _)| pid).collect()
+}
+
 /// The ids of the running programs whose exe name is wanted.
 #[cfg(windows)]
 pub(crate) fn ids(wanted: impl Fn(&str) -> bool) -> Vec<u32> {
