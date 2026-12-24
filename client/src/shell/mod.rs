@@ -30,7 +30,7 @@ mod test_control;
 mod test_village;
 mod wrapped;
 
-use crate::services::card_sounds;
+use crate::services::{card_sounds, place_sounds};
 use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews, visit::Treat};
 use banada_ui::{self as kit, space, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
@@ -1274,6 +1274,9 @@ impl eframe::App for App {
         let s = self.settings.get();
         let notch = (!s.skip_card_sounds).then(|| s.card_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         card_sounds::tick(ctx, notch);
+        let looking = ctx.input(|i| i.focused && i.viewport().minimized != Some(true));
+        let notch = (looking && !s.skip_place_sounds).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
+        place_sounds::tick(ctx, notch);
         let asks = self.tray.as_ref().map(Tray::poll).unwrap_or_default();
         for ask in asks {
             match ask {

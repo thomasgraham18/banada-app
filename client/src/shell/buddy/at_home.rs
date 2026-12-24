@@ -70,6 +70,11 @@ impl Moment {
         (pos2(foot.x + self.act.x * k, foot.y - self.act.lift * k), SIZE_AT_HOME * self.dressed.relative_size() * k)
     }
 
+    /// How far along its stage it has wandered, and how far off the ground.
+    pub fn along(&self) -> (f32, f32) {
+        (self.act.x, self.act.lift)
+    }
+
     /// The buddy and what it holds, without anything that is clicked.
     pub fn paint(&self, painter: &egui::Painter) {
         let Stand { foot: home, k } = self.stand;

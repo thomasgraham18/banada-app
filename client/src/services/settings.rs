@@ -486,6 +486,11 @@ pub struct Settings {
     /// Their volume's notch (`card_sounds::NOTCHES`). `None`: the usual one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub card_volume: Option<u8>,
+    /// Home stays quiet: no wind, fire or steps.
+    pub skip_place_sounds: bool,
+    /// Their volume's notch, as for the cards.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place_volume: Option<u8>,
     pub buddy: BuddySave,
     /// Who is signed in with Discord (`services::account`; the token isn't
     /// here). What the site last said about them, for when it is off.
@@ -631,6 +636,8 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         skip_unhinged: take(&mut fields, "skip_unhinged"),
         skip_card_sounds: take(&mut fields, "skip_card_sounds"),
         card_volume: take(&mut fields, "card_volume"),
+        skip_place_sounds: take(&mut fields, "skip_place_sounds"),
+        place_volume: take(&mut fields, "place_volume"),
         buddy: fields.remove("buddy").map(lenient_buddy).unwrap_or_default(),
         account: take(&mut fields, "account"),
         buddy_of: take(&mut fields, "buddy_of"),

@@ -51,7 +51,7 @@ pub const NOTCHES: usize = 5;
 pub const USUAL_NOTCH: u8 = 2;
 
 /// How loud notch `n` is, as a share of the recording.
-fn level(notch: u8) -> f32 {
+pub(super) fn level(notch: u8) -> f32 {
     [0.12, 0.25, 0.45, 0.7, 1.0][usize::from(notch).min(NOTCHES - 1)]
 }
 
@@ -124,7 +124,7 @@ impl Voices {
     }
 }
 
-fn decode(bytes: &[u8]) -> Option<Song> {
+pub(super) fn decode(bytes: &[u8]) -> Option<Song> {
     let mut reader = OggStreamReader::new(Cursor::new(bytes)).ok()?;
     let (rate, channels) = (reader.ident_hdr.audio_sample_rate, u16::from(reader.ident_hdr.audio_channels));
     let mut pcm = Vec::new();

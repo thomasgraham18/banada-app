@@ -4,6 +4,7 @@
 use crate::services::{
     cuts::{cut, Cut},
     optins::{self, OptIn, Seen},
+    place_sounds,
     settings::Settings,
 };
 
@@ -28,6 +29,8 @@ pub(super) enum Id {
     Rude,
     CardSounds,
     CardVolume,
+    PlaceSounds,
+    PlaceVolume,
     Visits,
     Desk,
     Account,
@@ -140,6 +143,10 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
         add(Useful, Tab::Open, "How much Banada", "Just the useful stuff", &format!("The simple Banada, without {name} and the games. Nothing is lost."), "", "simple no buddy hide games");
     } else if s.just_useful && !name.is_empty() {
         add(Useful, Tab::Open, "How much Banada", &super::super::simple::words::bring_back(&name), &format!("{name} and the games, as you left them."), "", "simple buddy games back");
+    }
+    if has && place_sounds::HAVE {
+        add(PlaceSounds, Tab::Open, "Sound", "Village sounds", "Wind, the campfire and steps in the snow on Home.", "", "sound audio mute ambience campfire wind footsteps");
+        add(PlaceVolume, Tab::Open, "Sound", "Village sound volume", "", "", "sound audio loud quiet louder ambience");
     }
 
     if has {
