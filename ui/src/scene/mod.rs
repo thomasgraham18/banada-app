@@ -14,6 +14,7 @@ mod layout;
 mod light;
 mod marker;
 mod mesh;
+pub use mesh::soft_ellipse;
 mod palette;
 mod places;
 mod plate;

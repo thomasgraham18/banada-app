@@ -21,6 +21,7 @@ pub mod format;
 pub mod gpu;
 pub mod igloo_art;
 mod item;
+pub mod lit;
 pub mod living;
 pub mod look;
 pub mod model;
@@ -180,3 +181,6 @@ pub fn window_icon() -> egui::IconData {
         height: 256,
     }
 }
+
+/// A soft round shape, for `examples/campfire.rs`.
+pub use scene::soft_ellipse as scene_soft_ellipse;

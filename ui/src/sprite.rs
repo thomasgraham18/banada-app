@@ -352,13 +352,14 @@ pub(crate) fn paint_moving(painter: &Painter, who: &str, step: &str, pad: f32, r
     });
 }
 
+/// Each with the pass it was last used in.
+type Canvases = Arc<Mutex<HashMap<Key, (TextureHandle, u64)>>>;
+
 /// `paint_pixels` for what the graphics card draws anew whenever it moves.
 /// `shot` gets the size in pixels, and how far the picture is off the whole
 /// pixels it is placed on, for the drawing to make up for: so a slow walk
 /// glides instead of going pixel by pixel.
 pub(crate) fn paint_live(painter: &Painter, key: &str, pad: f32, rect: Rect, pose: Pose, shot: impl FnOnce([u32; 2], [f32; 2]) -> gpu::Shot) {
-    /// Each with the pass it was last used in.
-    type Canvases = Arc<Mutex<HashMap<Key, (TextureHandle, u64)>>>;
     let (outer, size) = area(painter, pad, rect);
     if blank(painter.ctx()) || pose.alpha <= 0.0 || rect.width() < 1.0 || rect.height() < 1.0 || !painter.clip_rect().intersects(outer) {
         return;
@@ -386,6 +387,16 @@ pub(crate) fn paint_live(painter: &Painter, key: &str, pad: f32, rect: Rect, pos
     };
     painter.add(gpu::shape(outer, texture.id(), shot(size, off)));
     place(painter, &texture, size, pad, rect, pose);
+}
+
+/// `paint_live`'s picture for a caller that lays it down itself.
+pub(crate) fn live_texture(painter: &Painter, key: &str, rect: Rect, shot: impl FnOnce([u32; 2], [f32; 2]) -> gpu::Shot) -> Option<eframe::egui::TextureId> {
+    let pose = Pose { alpha: 1.0 / 512.0, ..Pose::default() };
+    let before = painter.ctx().data_mut(|d| d.get_temp_mut_or_default::<Canvases>(Id::unique("banada-live")).clone());
+    paint_live(painter, key, 0.0, rect, pose, shot);
+    let size = area(painter, 0.0, rect).1;
+    let found = before.lock().get(&(key.to_owned(), size)).map(|(t, _)| t.id());
+    found
 }
 
 fn upright(pose: Pose) -> bool {

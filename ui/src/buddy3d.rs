@@ -62,7 +62,7 @@ fn stage(d: &Dressed) -> Stage {
     if d.night { Stage::Elder } else { d.stage }
 }
 
-fn figure(d: &Dressed) -> Option<Arc<Figure>> {
+pub(crate) fn figure(d: &Dressed) -> Option<Arc<Figure>> {
     model_files::of(d.buddy.species, d.alien, stage(d))
 }
 
@@ -199,6 +199,23 @@ fn draw_in(f: &Figure, d: &Dressed, paint: &Paint, (play, t): At, from: Option<(
     f.model.render(paint, &stance, px, scale / f.model.size, foot)
 }
 
+/// One posed, for the graphics card: it and what it wears.
+pub(crate) struct Picture {
+    pub layers: Vec<(Arc<Model>, Vec<[f32; 4]>)>,
+    pub border: Rgb,
+    pub size: f32,
+}
+
+/// For `lit`, which lays it out in a scene itself.
+pub(crate) fn picture_of(who: crate::lit::Who, f: &Figure, held: &Held, yaw: f32) -> Picture {
+    let (paint, w) = match who {
+        crate::lit::Who::Buddy(d) => (own_paint(d), worn(d, f)),
+        crate::lit::Who::Villager(_) => (paint_of(Glow::Violet, Glow::Amber), Worn::default()),
+    };
+    let stance = Stance { yaw, without: &w.without, scarf: w.scarf, ..Stance::default() };
+    Picture { layers: f.model.layers(&paint, &stance, held, &things(&w)), border: paint.border, size: f.model.size }
+}
+
 /// Can the graphics card draw it? Things in a finish are recoloured pixel by
 /// pixel, on the processor.
 fn live(painter: &Painter) -> bool {
@@ -243,7 +260,7 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
             if let Some((time, around, _)) = &aura {
                 layers.push(around.model.layer(&around.at(aura_moment(painter, &who, rect.width(), *time)), &paint));
             }
-            Shot { layers, px, scale, foot, border: paint.border, tint: ([0; 3], 0.0), fine: gpu::fineness(px, scale * f.model.size) }
+            Shot { layers, px, scale, foot, border: paint.border, tint: ([0; 3], 0.0), fine: gpu::fineness(px, scale * f.model.size), kind: gpu::Kind::Plain }
         });
         return true;
     }
@@ -291,7 +308,7 @@ pub(crate) fn paint_villager(painter: &Painter, who: Villager, clip: &str, t: f6
             let foot = [px[0] as f32 / 2.0 + off[0], (ground.y - rect.top()) * point + off[1]];
             let held = living::hold(painter.ctx(), &key, px, &f, moves.then_some((clip, t)), (clip, t), Some(living::Spot { foot: ground, scale: scale * if pose.flip { -1.0 } else { 1.0 }, yaw }));
             let layers = f.model.layers(&paint, &Stance { yaw, ..Stance::default() }, &held, &[]);
-            Shot { layers, px, scale: scale * point, foot, border: paint.border, tint: ([0; 3], 0.0), fine: gpu::fineness(px, scale * point * f.model.size) }
+            Shot { layers, px, scale: scale * point, foot, border: paint.border, tint: ([0; 3], 0.0), fine: gpu::fineness(px, scale * point * f.model.size), kind: gpu::Kind::Plain }
         });
         return;
     }
@@ -408,7 +425,7 @@ pub(crate) fn paint_fitted(painter: &Painter, key: &str, d: Option<&Dressed>, pa
         let stance = Stance { yaw, without: &w.without, scarf: w.scarf, ..Stance::default() };
         let layers = f.model.layers(&paint, &stance, &held, &things(&w));
         let foot = [fit.foot[0] + off[0], fit.foot[1] + off[1]];
-        Shot { layers, px, scale, foot, border: fit.rim, tint: fit.tint, fine: gpu::fineness(px, scale * f.model.size) }
+        Shot { layers, px, scale, foot, border: fit.rim, tint: fit.tint, fine: gpu::fineness(px, scale * f.model.size), kind: gpu::Kind::Plain }
     });
     true
 }
