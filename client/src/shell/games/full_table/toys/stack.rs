@@ -35,7 +35,11 @@ pub(super) fn counts(chips: u64) -> Vec<(usize, u64)> {
             break;
         }
     }
-    (0..=BIG).rev().filter(|&c| count[c] > 0).map(|c| (c, count[c])).collect()
+    (0..=BIG)
+        .rev()
+        .filter(|&c| count[c] > 0)
+        .map(|c| (c, count[c]))
+        .collect()
 }
 
 /// One more of `colour`, by breaking a larger chip into it.
@@ -49,7 +53,11 @@ fn feed(count: &mut [u64; 6], colour: usize) -> bool {
         _ => (BIG, &[(4, 10)]),
     };
     // A few big ones are always kept.
-    let has = if from == BIG { count[BIG] >= 4 } else { count[from] > 0 || feed(count, from) };
+    let has = if from == BIG {
+        count[BIG] >= 4
+    } else {
+        count[from] > 0 || feed(count, from)
+    };
     if has {
         count[from] -= 1;
         for &(c, n) in parts {
@@ -73,7 +81,10 @@ mod tests {
             if chips / 1000 <= MOST_BIG {
                 assert_eq!(worth, chips, "{c:?}");
             }
-            assert!(c.iter().map(|&(_, n)| n).sum::<u64>() <= MOST + 40, "{chips}: {c:?}");
+            assert!(
+                c.iter().map(|&(_, n)| n).sum::<u64>() <= MOST + 40,
+                "{chips}: {c:?}"
+            );
         }
     }
 
