@@ -491,16 +491,6 @@ fn food(treat: Treat) -> Food {
     }
 }
 
-/// "Twelve shells" as a drawing and a number, left to right. Returns its width.
-fn amount(painter: &Painter, left_middle: Pos2, height: f32, picture: impl FnOnce(&Painter, Rect), n: &str, color: Color32) -> f32 {
-    let galley = painter.layout_job(kit::spaced_job(n, mono(height * 0.62), color, 0.06));
-    let icon = Rect::from_min_size(left_middle - vec2(0.0, height / 2.0), Vec2::splat(height));
-    picture(painter, icon);
-    let width = height + 6.0 + galley.size().x;
-    painter.galley(pos2(icon.right() + 6.0, left_middle.y - galley.size().y / 2.0), galley, color);
-    width
-}
-
 /// The shells alone, for the buddy's menu.
 pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
     let total = kit::roll::roll(ui.ctx(), egui::Id::unique("menu shells"), save.shown());
