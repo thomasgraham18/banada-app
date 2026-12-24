@@ -1,23 +1,18 @@
-//! The Mods page: games on the left, the chosen game's mod packs on the
-//! right. A game is just a name; everything about where files go is set per
-//! pack in the builder (under "Advanced options").
+//! Other games' and downloads' packs and games: making, renaming and deleting
+//! them (`pages::packs` draws them), and the old pages' message line, which a
+//! few other pages still use.
 
-use crate::pages::{packs::PacksTab, Tab};
+use crate::pages::packs::builder;
 use banada_admin::{
     prune, unpublish,
-    workspace::{delete_game, delete_pack, load_games, save_game, save_pack, GameDoc, PackDoc, DOWNLOADS_FOLDER},
+    workspace::{delete_game, delete_pack, load_games, save_game, save_pack, GameDoc, DOWNLOADS_FOLDER},
     LocationConfig, LocationKind, PackConfig, PackState,
 };
 use banada_core::manifest::is_safe_id;
-use banada_ui::{self as kit, neon};
-use eframe::egui::{self, Sense, Id, Key, Margin, RichText};
+use banada_ui as kit;
+use eframe::egui::{self, RichText};
 
-use crate::{
-    app::{App, Screen},
-    layout,
-    builder,
-    theme::*,
-};
+use crate::{app::App, theme::*};
 
 /// The editable copy of the chosen game's name. Compared against the saved
 /// copy to know whether there are unsaved changes.
@@ -75,198 +70,9 @@ pub enum Act {
     StartNewPack,
     /// (kind, folder to create it in, name)
     CreatePack(Kind, String, String),
-    Open(String, String),
     AskDelete(DeleteTarget),
     CancelDelete,
     ConfirmDelete,
-}
-
-/// One pack as a row in a list, copied out so drawing doesn't borrow the app.
-pub struct PackRow {
-    pub game: String,
-    pub id: String,
-    pub name: String,
-    pub detail: String,
-    pub status: (&'static str, kit::Tone),
-}
-
-/// The status words for a pack, from what publishing would do.
-fn status_of(app: &App, pack: &PackDoc) -> (&'static str, kit::Tone) {
-    match app.plan_for(&pack.id).map(|p| &p.state) {
-        Some(PackState::Live { .. }) => ("Live", kit::Tone::Ok),
-        Some(PackState::Modified { .. }) => ("Changed, not published", kit::Tone::Warn),
-        _ if pack.config.draft => ("Draft", kit::Tone::Neutral),
-        _ => ("Not published yet", kit::Tone::Accent),
-    }
-}
-
-pub fn row_of(app: &App, game: &str, pack: &PackDoc) -> PackRow {
-    let plan = app.plan_for(&pack.id);
-    let detail = match plan {
-        Some(p) => format!("Version {} · {} · {}", p.manifest.version, plural(p.files, "file"), human_size(p.bytes)),
-        None => "Empty".to_owned(),
-    };
-    PackRow {
-        game: game.to_owned(),
-        id: pack.id.clone(),
-        name: pack.config.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| pack.id.clone()),
-        detail,
-        status: status_of(app, pack),
-    }
-}
-
-/// A card listing packs, each with Open and Delete. Returns what was clicked.
-pub fn pack_list(ui: &mut egui::Ui, rows: &[PackRow], open: &str, empty: &str, enabled: bool) -> Option<Act> {
-    let mut act = None;
-    if rows.is_empty() {
-        neon::note(ui, empty);
-    }
-    for row in rows {
-        let selected = row.id == open;
-        let top = ui.cursor().top();
-        // In a narrow column the name and status wrap rather than push
-        // Delete out.
-        let (pressed, ()) = kit::split_row(
-            ui,
-            |ui| {
-                ui.horizontal(|ui| {
-                    ui.add_space(12.0);
-                    ui.vertical(|ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            let color = if selected { ACCENT } else { kit::pal::text() };
-                            let name = ui.add(egui::Label::new(RichText::new(&row.name).font(bold(15.0)).color(color)).sense(Sense::click()));
-                            kit::badge(ui, row.status.0, row.status.1);
-                            name
-                        })
-                        .inner
-                        .union(ui.add(egui::Label::new(RichText::new(&row.detail).color(kit::pal::muted())).sense(Sense::click())))
-                    })
-                    .inner
-                })
-                .inner
-            },
-            |ui| {
-                if link(ui, "Delete", kit::pal::muted(), enabled) {
-                    act = Some(Act::AskDelete(DeleteTarget::Pack(row.game.clone(), row.id.clone())));
-                }
-            },
-        );
-        if selected {
-            let left = ui.max_rect().left();
-            let bar = egui::Rect::from_min_max(egui::pos2(left, top + 4.0), egui::pos2(left + 3.0, ui.cursor().top() - 6.0));
-            ui.painter().rect_filled(bar, 2, ACCENT);
-        }
-        if pressed.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && enabled && !selected {
-            act = Some(Act::Open(row.game.clone(), row.id.clone()));
-        }
-        neon::rule(ui);
-    }
-    act
-}
-
-/// The picked game: its name, and its mod packs. `open` is the one shown.
-pub fn game_column(app: &mut App, ui: &mut egui::Ui, open: &str, act: &mut Option<Act>) {
-    if let Some(text) = &mut app.new_game {
-        if let Some(ok) = name_box(ui, "new-game", "Game name", "e.g. Skyrim", text) {
-            *act = Some(if ok { Act::CreateGame(text.trim().to_owned()) } else { Act::CancelNew });
-        }
-        ui.add_space(12.0);
-    }
-    if app.selected_game.is_empty() {
-        neon::note(ui, "Add a game to start making mod packs for it.");
-        return;
-    }
-    let busy = app.busy.is_some();
-    // Download packs are listed on Downloads, even in an old game folder.
-    let rows: Vec<PackRow> = app
-        .games
-        .iter()
-        .find(|g| g.slug == app.selected_game)
-        .map(|g| {
-            g.packs
-                .iter()
-                .filter(|p| p.config.experience != banada_admin::Experience::Files)
-                .map(|p| row_of(app, &g.slug, p))
-                .collect()
-        })
-        .unwrap_or_default();
-    // The downloads folder holds every download pack: it is never deleted as a game.
-    let deletable = !app.selected_game.eq_ignore_ascii_case(DOWNLOADS_FOLDER);
-    let title = app.form.slug.clone();
-    let dirty = app.form != app.saved_form;
-    let selected = app.selected_game.clone();
-    let (delete, ()) = layout::card(
-        ui,
-        "Game",
-        |ui| deletable && link(ui, "Delete game", kit::pal::muted(), !busy),
-        |ui| {
-            ui.push_id(title, |ui| {
-                ui.horizontal(|ui| {
-                    let width = (ui.available_width() - 90.0).clamp(120.0, 360.0);
-                    ui.add(egui::TextEdit::singleline(&mut app.form.name).desired_width(width).margin(Margin::symmetric(14, 9)));
-                    if link(ui, "Save", ACCENT, dirty && !busy) {
-                        *act = Some(Act::SaveName);
-                    }
-                });
-            });
-        },
-    );
-    if delete {
-        *act = Some(Act::AskDelete(DeleteTarget::Game(selected)));
-    }
-    ui.add_space(neon::section_gap());
-    let can_start = app.new_pack.is_none();
-    let start = layout::card(
-        ui,
-        "Packs",
-        |ui| can_start && link(ui, "+ New pack", ACCENT, !busy),
-        |ui| {
-            if let Some(text) = &mut app.new_pack {
-                if let Some(ok) = name_box(ui, "new-pack", "Pack name", "e.g. Survival playthrough", text) {
-                    *act = Some(if ok {
-                        Act::CreatePack(Kind::Mods, app.selected_game.clone(), text.trim().to_owned())
-                    } else {
-                        Act::CancelNew
-                    });
-                }
-                ui.add_space(10.0);
-            }
-            if let Some(a) = pack_list(ui, &rows, open, "No packs yet. Use + New pack.", !busy) {
-                *act = Some(a);
-            }
-        },
-    )
-    .0;
-    if start {
-        *act = Some(Act::StartNewPack);
-    }
-}
-
-/// A one-line name box with Create and Cancel. Returns what was pressed.
-pub fn name_box(ui: &mut egui::Ui, id: &str, label: &str, hint: &str, text: &mut String) -> Option<bool> {
-    let mut result = None;
-    ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(label).color(kit::pal::muted()));
-        let response = ui.add(
-            egui::TextEdit::singleline(text)
-                .id(Id::unique(id))
-                .desired_width(280.0)
-                .hint_text(hint)
-                .margin(Margin::symmetric(14, 11)),
-        );
-        // Grab focus when the box appears, but not again once it loses it (Enter).
-        if !response.has_focus() && !response.lost_focus() {
-            response.request_focus();
-        }
-        let enter = response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-        if primary_button(ui, "Create", !text.trim().is_empty()) || (enter && !text.trim().is_empty()) {
-            result = Some(true);
-        }
-        if link(ui, "Cancel", kit::pal::muted(), true) || ui.input(|i| i.key_pressed(Key::Escape)) {
-            result = Some(false);
-        }
-    });
-    result
 }
 
 /// The message line: progress, the last result, or what is running.
@@ -322,90 +128,6 @@ pub fn confirm_words(app: &App, target: &DeleteTarget) -> String {
     format!("{text}{live} Your original files are not touched.")
 }
 
-/// "Delete …? Yes, delete / Keep".
-pub fn confirm_box(ui: &mut egui::Ui, app: &App, target: &DeleteTarget) -> Option<Act> {
-    let words = confirm_words(app, target);
-    let mut act = None;
-    egui::Frame::new()
-        .stroke(egui::Stroke::new(1.0, kit::pal::error()))
-        .corner_radius(kit::radius::CARD)
-        .inner_margin(Margin::symmetric(14, 10))
-        .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(words).color(kit::pal::text()));
-                if link(ui, "Yes, delete", kit::pal::error(), true) {
-                    act = Some(Act::ConfirmDelete);
-                }
-                if link(ui, "Keep", kit::pal::muted(), true) || ui.input(|i| i.key_pressed(Key::Escape)) {
-                    act = Some(Act::CancelDelete);
-                }
-            });
-        });
-    ui.add_space(12.0);
-    act
-}
-
-/// The list at the left of Mods & files: each game, then the downloads.
-/// Returns what was pressed and whether Downloads was.
-pub fn rail(app: &App, ui: &mut egui::Ui) -> (Option<Act>, bool) {
-    let mut act = None;
-    let mut downloads = false;
-    let busy = app.busy.is_some();
-    let on_downloads = app.screen == Screen::Packs && app.packs_tab == PacksTab::Downloads;
-    ui.spacing_mut().item_spacing.y = 2.0;
-    for g in app.mod_games() {
-        let chosen = !on_downloads && g.slug == app.selected_game;
-        let line = plural(g.packs.len(), "pack");
-        if layout::rail_row(ui, ACCENT, &g.config.name, &line, None, chosen).clicked() && !chosen {
-            act = Some(Act::SelectGame(g.slug.clone()));
-        }
-    }
-    ui.add_space(6.0);
-    if app.new_game.is_none() && link(ui, "+ New game", ACCENT, !busy) {
-        act = Some(Act::StartNewGame);
-    }
-    ui.add_space(6.0);
-    kit::divider(ui);
-    ui.add_space(6.0);
-    let line = plural(app.download_packs().len(), "pack");
-    if layout::rail_row(ui, kit::pal::mint(), "Downloads", &line, None, on_downloads).clicked() && !on_downloads {
-        downloads = true;
-    }
-    (act, downloads)
-}
-
-pub fn draw(app: &mut App, ui: &mut egui::Ui) {
-    let mut act: Option<Act> = None;
-    let mut downloads = false;
-
-    layout::page(ui, "mods", |ui| {
-        layout::header(ui, "Mods & files", "Mod packs install into a game's folder on your friends' PCs.", |_| ());
-        message_line(ui, app);
-        if let Some(target) = app.confirm_delete.clone() {
-            if let Some(a) = confirm_box(ui, app, &target) {
-                act = Some(a);
-            }
-        }
-        let parts = [neon::column(0.8, 0), neon::column(1.2, 1), neon::column(2.4, 1)];
-        neon::columns(ui, &parts, |ui, part| match part {
-            0 => {
-                let (a, d) = rail(app, ui);
-                act = a.or(act.take());
-                downloads |= d;
-            }
-            1 => game_column(app, ui, "", &mut act),
-            _ => neon::note(ui, "Pick a pack to see what is in it and publish it."),
-        });
-    });
-
-    if let Some(act) = act {
-        perform(app, act);
-    }
-    if downloads {
-        app.go_to(Screen::Packs, Tab::Packs(PacksTab::Downloads));
-    }
-}
-
 pub fn perform(app: &mut App, act: Act) {
     match act {
         Act::SelectGame(slug) => {
@@ -433,7 +155,6 @@ pub fn perform(app: &mut App, act: Act) {
             app.status = None;
         }
         Act::CreatePack(kind, game, name) => create_pack(app, kind, game, name),
-        Act::Open(game, pack) => builder::open(app, game, pack),
         Act::AskDelete(target) => {
             app.confirm_delete = Some(target);
             app.status = None;

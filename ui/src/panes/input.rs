@@ -314,9 +314,19 @@ pub fn password(ui: &mut egui::Ui, k: K, label: &str, text: &mut String, hint: &
     input(ui, k, text, Field { label, hint, password: true, ..Field::default() })
 }
 
+/// A drop-down with no line over it, for a row: screen readers call it `name`
+/// and what is chosen. Returns the one newly picked.
+pub fn pick_named<S: AsRef<str>>(ui: &mut egui::Ui, k: K, name: &str, options: &[S], chosen: usize) -> Option<usize> {
+    drop_down(ui, k, "", name, options, chosen)
+}
+
 /// A drop-down. With a `label` it is as wide as there is, else as wide as its
 /// words. Returns the one newly picked.
 pub fn pick<S: AsRef<str>>(ui: &mut egui::Ui, k: K, label: &str, options: &[S], chosen: usize) -> Option<usize> {
+    drop_down(ui, k, label, label, options, chosen)
+}
+
+fn drop_down<S: AsRef<str>>(ui: &mut egui::Ui, k: K, label: &str, said: &str, options: &[S], chosen: usize) -> Option<usize> {
     if !label.is_empty() {
         ui.add_space(k.l(12.0));
         let galley = wrapped(ui, k, text_medium, 13.5, MUT, ui.available_width(), label);
@@ -336,7 +346,7 @@ pub fn pick<S: AsRef<str>>(ui: &mut egui::Ui, k: K, label: &str, options: &[S], 
         ui.available_width()
     };
     let (rect, response) = ui.allocate_exact_size(vec2(wide, k.l(high)), Sense::click());
-    let name = if label.is_empty() { now.to_owned() } else { format!("{label}: {now}") };
+    let name = if said.is_empty() { now.to_owned() } else { format!("{said}: {now}") };
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &name));
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
     let painter = ui.painter();

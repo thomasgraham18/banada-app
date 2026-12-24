@@ -9,7 +9,8 @@
 //! only then publish to friends. If the server won't start with the new mods,
 //! the old ones go back and friends get nothing.
 //!
-//! What the page shows of it is in `view`.
+//! What the page shows of it is worked out in `view`; `pages::packs::minecraft`
+//! draws it.
 //!
 //! The Server page runs the same looks, to ask before a Start when friends
 //! don't have what the server has ([`friends_warning`]).
@@ -52,19 +53,19 @@ const SETTLE: Duration = Duration::from_secs(5);
 const CLOSED_CHECK: Duration = Duration::from_secs(3);
 
 /// What is known about one pack's link.
-enum Seen {
+pub(crate) enum Seen {
     NotLinked,
-    Linked(Box<Look>),
+    Linked(Arc<Look>),
     Failed(String),
 }
 
 /// Choosing an instance to link.
-struct Picker {
+pub(crate) struct Picker {
     /// The pack to link, or `None` for a new pack.
-    pack: Option<String>,
-    instances: Vec<Instance>,
-    chosen: usize,
-    name: String,
+    pub(crate) pack: Option<String>,
+    pub(crate) instances: Vec<Instance>,
+    pub(crate) chosen: usize,
+    pub(crate) name: String,
 }
 
 /// A change to the link, made before looking.
@@ -79,37 +80,37 @@ struct Looking {
 #[derive(Default)]
 pub struct PrismUi {
     cache: Arc<HashCache>,
-    seen: BTreeMap<String, Seen>,
+    pub(crate) seen: BTreeMap<String, Seen>,
     looking: Option<Looking>,
     /// Packs still to look at, and what to do first.
     waiting: Vec<(String, Option<First>)>,
     stale: bool,
-    picker: Option<Picker>,
+    pub(crate) picker: Option<Picker>,
     /// The pack the Minecraft page shows, once one was chosen.
     shown: Option<String>,
     /// The pack `typed`, `notes` and `filter` are about.
-    typed_for: Option<String>,
+    pub(crate) typed_for: Option<String>,
     /// The server's pack, and the server folder that was worked out for.
     server_pack: Option<String>,
     server_pack_for: Option<Option<PathBuf>>,
-    filter: String,
-    notes: String,
+    pub(crate) filter: String,
+    pub(crate) notes: String,
     /// The next update's version and author, once typed over what was offered.
-    typed: Typed,
+    pub(crate) typed: Typed,
     /// When Prism was last seen open with something still to tell it.
     waiting_for_prism: Option<Instant>,
     run: Option<Run>,
 }
 
 #[derive(Default)]
-struct Typed {
-    version: Option<String>,
-    author: Option<String>,
+pub(crate) struct Typed {
+    pub(crate) version: Option<String>,
+    pub(crate) author: Option<String>,
 }
 
 impl Typed {
     /// What the next update gets, or why it can't yet.
-    fn chosen(&self, look: &Look) -> Result<Chosen, String> {
+    pub(crate) fn chosen(&self, look: &Look) -> Result<Chosen, String> {
         let d = &look.details;
         let author = match &self.author {
             Some(a) => a.trim().to_owned(),
@@ -206,6 +207,8 @@ struct Run {
     notes: Option<String>,
     chosen: Option<Chosen>,
     step: Step,
+    /// When it was started, for how long it has been going.
+    since: Instant,
 }
 
 /// Is another program running the server this update changes? (Never asked
@@ -258,7 +261,7 @@ fn begin(app: &mut App, pack: String) {
         return;
     }
     let Some(Seen::Linked(look)) = app.prism.seen.get(&pack) else { return };
-    let look = Arc::new((**look).clone());
+    let look = look.clone();
     if look.in_step() {
         return;
     }
@@ -298,7 +301,7 @@ fn begin(app: &mut App, pack: String) {
         })
     };
     app.prism.shown = Some(pack.clone());
-    app.prism.run = Some(Run { pack, look, staged: None, swapped: None, was_running: false, notes, chosen, step: Step::Staging(rx) });
+    app.prism.run = Some(Run { pack, look, staged: None, swapped: None, was_running: false, notes, chosen, step: Step::Staging(rx), since: Instant::now() });
 }
 
 /// End the run with a message.
@@ -565,7 +568,7 @@ fn find_server_pack(app: &mut App) {
 }
 
 /// Is this the server's pack?
-fn server_for(app: &App, pack: &str) -> bool {
+pub(crate) fn server_for(app: &App, pack: &str) -> bool {
     app.config.mc.server.is_some() && app.prism.server_pack() == Some(pack)
 }
 
@@ -575,7 +578,7 @@ fn look_now(ws: &Workspace, pack: &str, server: Option<&ServerInfo>, cache: &Has
         Ok(Some(_)) => {
             tell_prism(ws, pack);
             match prism_sync::look(ws, pack, server, cache) {
-                Ok(look) => Seen::Linked(Box::new(look)),
+                Ok(look) => Seen::Linked(Arc::new(look)),
                 Err(e) => Seen::Failed(e.to_string()),
             }
         }
@@ -750,13 +753,5 @@ fn link(app: &mut App) {
     }
 }
 
-fn updating_words(look: &Look) -> &'static str {
-    match (look.for_friends(), look.for_server()) {
-        (true, true) => "Updating everyone",
-        (false, true) => "Updating the server",
-        _ => "Updating friends",
-    }
-}
-
 mod view;
-pub use view::{draw, draw_picker, head};
+pub(crate) use view::*;

@@ -58,7 +58,8 @@ pub fn ask(ctx: &egui::Context, k: K, title: &str, color: Color32, wide: bool, b
         .corner_radius(k.l(24.0))
         .inner_margin(k.l(30.0))
         .shadow(egui::Shadow { offset: [0, 0], blur: k.l(40.0).min(255.0) as u8, spread: 0, color: faint(color, 0.35) });
-    let modal = egui::Modal::new(egui::Id::unique("panes-ask")).frame(frame).backdrop_color(VEIL).show(ctx, |ui| {
+    // Each pop-up its own, so that one never takes the size the last one had.
+    let modal = egui::Modal::new(egui::Id::unique(("panes-ask", title))).frame(frame).backdrop_color(VEIL).show(ctx, |ui| {
         let inside = width - 2.0 * k.l(30.0);
         ui.set_width(inside);
         let id = ui.unique_id();

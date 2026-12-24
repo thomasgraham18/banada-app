@@ -290,13 +290,7 @@ fn show(app: &mut App, ui: &mut egui::Ui, page: &mut Page, acts: &mut Vec<Act>) 
                 page.toast = Some((words, false, Instant::now()));
             }
         }
-        Place::Market => scroll(ui, k, frame.body, "market", |ui| {
-            let (progress, status, busy) = (app.progress.clone(), app.status.clone(), app.busy.clone());
-            ui.horizontal(|ui| crate::stall_card::publish_button(app, ui));
-            ui.add_space(8.0);
-            crate::mods_page::status_line(ui, &progress, &status, &busy);
-            crate::stall_card::draw(app, ui);
-        }),
+        Place::Market => scroll(ui, k, frame.body, "market", |ui| crate::stall_card::draw(app, ui)),
     }
     village::question(&ctx, k, &mut page.wiping, acts);
     toast(&ctx, k, area, page);
