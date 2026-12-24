@@ -7,6 +7,10 @@ board "B Line Igloo" and the row "Line Igloo: the other screens".
 Code: the `banada-ui` crate (`ui/src/`) holds every token and shared widget named here; screens
 use those, not their own colours or sizes. Where this file and the code disagree, fix one of them.
 
+> **Newer than this file (2026-12-24):** the look of the Igloo 21 table, with keys that sink, one filled coral button and
+> quiet boxes. Start any page from [`page-kit/`](page-kit/GUIDE.md) and its skill `banada-page`. Where the two differ
+> (outlined coral buttons, "no big filled buttons", square boxes), the kit is right. Tokens, themes and fonts below still hold.
+
 **Mood:** an igloo lit by neon on an arctic night. Thin glowing lines on a near-black navy
 ground, no stock art, no big filled buttons. Glow is the only depth.
 

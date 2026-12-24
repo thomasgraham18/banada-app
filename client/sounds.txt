@@ -8,6 +8,7 @@ music/table-1.ogg
 music/table-2.ogg
 music/table-3.ogg
 places/campfire.ogg
+places/room.ogg
 places/step-1.ogg
 places/step-2.ogg
 places/step-3.ogg

@@ -1,5 +1,6 @@
 //! What Home sounds like: wind over the village, the campfire while it is out,
-//! and the buddy's steps in the snow. Home says each frame what there is to
+//! and the buddy's steps in the snow; and the quiet room inside the igloo at
+//! Igloo 21 (`room`). Home says each frame what there is to
 //! hear with `home`; the shell's `tick` starts and stops it, so leaving the
 //! page or the window is enough to quiet it. A PC without a sound card stays
 //! silent, and so does a build without the recordings.
@@ -13,13 +14,17 @@ use super::{
     sound::{Player, Song},
 };
 
-// The recordings (`WIND`, `FIRE`, and `STEPS`, played in turn), as OGG files.
+// The recordings (`WIND`, `FIRE`, `ROOM`, and `STEPS`, played in turn), as OGG files.
 // They may not lie in the public repo, so `build.rs` packs in what it finds
 // on the PC that builds.
 include!(concat!(env!("OUT_DIR"), "/places.rs"));
 
 /// Is there anything to hear?
 pub const HAVE: bool = WIND.is_some() || FIRE.is_some() || !STEPS.is_empty();
+/// Is there a room to hear at Igloo 21?
+pub const HAVE_ROOM: bool = ROOM.is_some();
+/// The room lies well under the cards and voices.
+const ROOM_SOFT: f32 = 0.6;
 
 /// A loop's end runs into its start over this long.
 const JOIN_SECS: f64 = 1.0;
@@ -71,12 +76,12 @@ struct Bed {
 }
 
 impl Bed {
-    fn set(&mut self, recording: Option<&[u8]>, want: Option<u8>) {
+    fn set(&mut self, recording: Option<&[u8]>, want: Option<u8>, soft: f32) {
         match (recording, want) {
             (Some(bytes), Some(notch)) if !self.on => {
                 self.player = self.player.take().or_else(Player::open);
                 let (Some(player), Some(mut song)) = (&mut self.player, decode(bytes)) else { return };
-                let gain = level(notch);
+                let gain = level(notch) * soft;
                 song.pcm.iter_mut().for_each(|s| *s = (f32::from(*s) * gain) as i16);
                 let around = seamless(song);
                 let first = Arc::new(faded_in(&around));
@@ -121,6 +126,7 @@ fn faded_in(song: &Song) -> Song {
 struct Playing {
     wind: Bed,
     fire: Bed,
+    room: Bed,
     step: Option<Player>,
     next_step: usize,
 }
@@ -176,12 +182,18 @@ pub fn tick(ctx: &egui::Context, notch: Option<u8>) {
     let stepped = STEPPED.replace(false);
     PLAYING.with_borrow_mut(|p| {
         let home = notch.filter(|_| here.is_some());
-        p.wind.set(WIND, home);
-        p.fire.set(FIRE, home.filter(|_| here.is_some_and(|h| h.fire)));
+        p.wind.set(WIND, home, 1.0);
+        p.fire.set(FIRE, home.filter(|_| here.is_some_and(|h| h.fire)), 1.0);
         if let Some(notch) = notch.filter(|_| stepped) {
             p.step(notch);
         }
     });
+}
+
+/// Every frame: the room at Igloo 21, at `notch` (`None`: not there, switched
+/// off, or nobody is at the window).
+pub fn room(notch: Option<u8>) {
+    PLAYING.with_borrow_mut(|p| p.room.set(ROOM, notch, ROOM_SOFT));
 }
 
 #[cfg(test)]
@@ -191,7 +203,7 @@ mod tests {
     /// Where the recordings are packed in, each must be one that plays.
     #[test]
     fn the_packed_recordings_are_sounds() {
-        for recording in WIND.into_iter().chain(FIRE).chain(STEPS.iter().copied()) {
+        for recording in WIND.into_iter().chain(FIRE).chain(ROOM).chain(STEPS.iter().copied()) {
             assert!(decode(recording).is_some_and(|song| song.seconds() > 0.05), "not an OGG sound");
         }
     }

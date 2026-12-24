@@ -1,5 +1,6 @@
 //! The card tables' sounds: Kenney's "Casino Audio" pack (CC0, its licence
-//! lies beside the files in `assets/sounds/cards`). A table says what happened
+//! lies beside the files in `assets/sounds/cards`; `chip-burst` adds a sparkle
+//! of our own to them). A table says what happened
 //! and when with `play`; the shell's `tick` plays what is due, so no table
 //! needs the settings. A PC without a sound card stays silent.
 
@@ -24,6 +25,10 @@ pub enum Cue {
     Sweep,
     /// Winnings.
     Win,
+    /// Chips bursting out: a blackjack.
+    Burst,
+    /// Won chips landing on your stack.
+    Land,
 }
 
 macro_rules! files {
@@ -31,7 +36,7 @@ macro_rules! files {
 }
 
 impl Cue {
-    const ALL: [Cue; 6] = [Cue::Shuffle, Cue::Deal, Cue::Turn, Cue::Bet, Cue::Sweep, Cue::Win];
+    const ALL: [Cue; 8] = [Cue::Shuffle, Cue::Deal, Cue::Turn, Cue::Bet, Cue::Sweep, Cue::Win, Cue::Burst, Cue::Land];
 
     /// The takes of this sound, played in turn so that no two in a row are alike.
     fn takes(self) -> &'static [&'static [u8]] {
@@ -42,6 +47,8 @@ impl Cue {
             Cue::Bet => files!("chip-lay-1", "chip-lay-2", "chip-lay-3"),
             Cue::Sweep => files!("chips-collide-1", "chips-collide-2"),
             Cue::Win => files!("chips-handle-1", "chips-handle-5"),
+            Cue::Burst => files!("chip-burst"),
+            Cue::Land => files!("chips-land-1", "chips-land-2", "chips-land-3"),
         }
     }
 }

@@ -22,6 +22,7 @@ Semantic Versioning.
 - **That's me for tonight:** after ten hands or more at Igloo 21, getting up shows a small card with your
   hands played, your best hand and how often you played by the book. Any click closes it.
 - **Mr. Walrus reacts** at Igloo 21: a chuckle, a laugh, a hum or a grumble at how your hand goes.
+- **The igloo sounds like one:** faint wind and a crackling fire at Igloo 21, with its own switch.
 - **Table music:** quiet music by Kevin MacLeod at Igloo 21 and Hold'em, with its own volume and switch.
   It stops while anything else plays.
 - **Button clicks:** a soft keyboard tap on Banada's buttons, with its own switch under Settings > Sound.
