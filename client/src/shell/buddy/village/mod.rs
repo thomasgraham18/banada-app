@@ -8,6 +8,7 @@ pub mod order;
 mod sites;
 mod yard;
 
+use crate::services::place_sounds;
 use std::time::Duration;
 
 use banada_core::{song::Song, village::{Decor, Goal, Project}};
@@ -195,6 +196,8 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     yard.add(&mut stage);
     let foot = moment.as_ref().map_or(pal, |m| m.now().0);
     if let Some(moment) = &moment {
+        let (x, up) = moment.along();
+        place_sounds::home(ui.ctx(), igloo.uses(Item::Campfire), x, up);
         // Off at its spot it stands in the snow; anything else shakes it off.
         let away = moment.now().0.distance(pal) >= 2.0;
         let mut dust = view.dusting.frame(&frame, away || moment.stirring());

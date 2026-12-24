@@ -359,8 +359,11 @@ impl<'a> Stage<'a> {
                 }
             });
             if let Some(age) = dust.shaking {
-                let over = Rect::from_min_max(ground - vec2(square * 0.3, high * 0.9), ground + vec2(square * 0.3, 0.0));
-                snow::fly(painter, over, &[(0..24).map(|i| { let u = i as f32 / 23.0; [u, 0.35 * (2.0 * u - 1.0).powi(2), 1.0] }).collect()], age);
+                // As wide as its picture: the flakes are sized by it.
+                let over = Rect::from_min_max(ground - vec2(square, high * 0.9), ground + vec2(square, 0.0));
+                // Two arcs over its head and back.
+                let arc = |low: f32| (0..36).map(|i| { let u = i as f32 / 35.0; [0.33 + 0.34 * u, low + 0.3 * (2.0 * u - 1.0).powi(2), 1.0] }).collect();
+                snow::fly(painter, over, &[arc(0.0), arc(0.25)], age);
             }
         });
         self.lip(at, width, self.palette.snow(at.y - 40.0));

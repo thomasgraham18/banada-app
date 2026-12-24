@@ -15,6 +15,7 @@ use eframe::egui::{Align, Id, LayerId, Order};
 use super::*;
 use crate::{
     games::economy::{Fed, Trick, TREATS_A_WEEK},
+    services::voices::{self, Line},
     shell::buddy::{talk::Dice, tale, tricks},
 };
 
@@ -76,6 +77,7 @@ impl Pantry {
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk) -> (Option<Nav>, bool) {
         let mut nav = None;
         let had = desk.igloo.get().jar;
+        voices::pantry(ui.input(|i| i.time));
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             fit::bar_in_margin(ui);
             kit::page_scroll(ui, |ui| {
@@ -277,7 +279,10 @@ impl Pantry {
                 _ => format!("{name} looks at you, then at the shelf, then at you."),
             },
         });
-        self.doing = Some((Doing::Eating(treat, from), ui.input(|i| i.time)));
+        let time = ui.input(|i| i.time);
+        voices::hunter(Line::Gabagool, 6, time);
+        voices::say(voices::of(buddy::of(desk.settings.get()).buddy.species), Line::Fed, time);
+        self.doing = Some((Doing::Eating(treat, from), time));
         ui.ctx().request_repaint();
     }
 

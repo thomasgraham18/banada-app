@@ -102,3 +102,20 @@ fn amounts_always_add_up_and_end_where_they_would_without_movement() {
         assert!(!moving.moving(now + 2.0) && !still.moving(now));
     }
 }
+
+#[test]
+fn chips_are_heard_where_they_land() {
+    card_sounds::waiting();
+    let mut flights = Flights { moves: true, ..Flights::default() };
+    let bet = Flight::new(5, Spot::Purse, Spot::Bet(Place::Middle), 1.0);
+    flights.fly(bet);
+    flights.fly(Flight::new(5, Spot::Bet(Place::Middle), Spot::Walrus, 2.0));
+    flights.fly(Flight::new(5, Spot::Pay, Spot::Purse, 3.0));
+    let heard = card_sounds::waiting();
+    assert_eq!(heard.iter().map(|h| h.1).collect::<Vec<_>>(), [Cue::Bet, Cue::Sweep, Cue::Win]);
+    assert_eq!(heard[0].0, bet.lands());
+    // Nothing moves, nothing is heard.
+    flights.moves = false;
+    flights.fly(bet);
+    assert!(card_sounds::waiting().is_empty());
+}

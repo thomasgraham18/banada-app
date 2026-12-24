@@ -810,7 +810,7 @@ impl Model {
         self.draw(&mut canvas, paint, &screen, &view, &places, stance);
         for (thing, put) in &stance.worn {
             let Some(m) = self.wearing(&places, *put) else { continue };
-            thing.draw(&mut canvas, paint, &screen, &mul(&view, &m), &thing.places(&Stance::default()), &Stance::default());
+            thing.draw(&mut canvas, paint, &screen, &mul(&view, &m), &thing.places(&Stance::default()), &Stance { snow: stance.snow, ..Stance::default() });
         }
         if let Some(look) = stance.look {
             self.points(&mut canvas, &look, &screen, &view, &places);
