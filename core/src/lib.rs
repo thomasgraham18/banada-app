@@ -64,6 +64,7 @@ pub mod verify;
 pub mod village;
 pub mod voice;
 pub mod visit;
+pub mod weather;
 pub mod winutil;
 
 pub use error::{Error, Result};

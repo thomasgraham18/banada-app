@@ -402,6 +402,10 @@ pub struct Settings {
     /// keeps theirs.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub village_plots: Vec<VillagePlot>,
+    /// The town whose weather the village on Home shows. Stays on this PC;
+    /// `None` until the player types one (see `banada_core::weather`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weather_town: Option<banada_core::weather::Town>,
     /// The page open last (a page id: "home", "activity", a feature id).
     pub last_page: String,
     /// The player turned off automatic update checks (stored this way
@@ -606,6 +610,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         window_maximized: take(&mut fields, "window_maximized"),
         sidebar_folded: take(&mut fields, "sidebar_folded"),
         village_plots: take(&mut fields, "village_plots"),
+        weather_town: take(&mut fields, "weather_town"),
         last_page: take(&mut fields, "last_page"),
         skip_update_checks: take(&mut fields, "skip_update_checks"),
         downloads_folder: take(&mut fields, "downloads_folder"),

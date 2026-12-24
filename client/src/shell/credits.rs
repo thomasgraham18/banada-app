@@ -126,7 +126,8 @@ pub fn show(ui: &mut egui::Ui, size: Size) -> Option<usize> {
         egui::Label::new(
             egui::RichText::new(
                 "Fonts: DM Sans, DM Mono and Yellowtail. Built with Rust and egui. Minecraft play goes through Prism \
-                 Launcher, PC tools are Chris Titus Tech's WinUtil, and Request help uses RustDesk.",
+                 Launcher, PC tools are Chris Titus Tech's WinUtil, and Request help uses RustDesk. Weather data by \
+                 Open-Meteo.com (CC BY 4.0).",
             )
             .font(size.font(text, 17.0))
             .color(kit::pal::muted()),

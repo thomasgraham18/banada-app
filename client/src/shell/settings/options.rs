@@ -16,6 +16,7 @@ pub(super) enum Id {
     Size,
     Graphics,
     Rest,
+    Town,
     Start,
     Boot,
     Tray,
@@ -105,6 +106,18 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
     add(Size, Tab::Look, "Size", "How big everything is", "Also Ctrl and + or -, or Ctrl and the scroll wheel.", "", "zoom scale text font bigger smaller");
     add(Graphics, Tab::Look, "Movement", "Graphics", "", "", "fps frames slow performance potato lag");
     add(Rest, Tab::Look, "Movement", "Pause animations when I click away", "Everything stands still while another window is in front.", "", "motion");
+
+    if has {
+        add(
+            Town,
+            Tab::Look,
+            "The village",
+            "Weather in your village",
+            "Type your town and Home shows its weather and time of day. The town goes to the weather service, Open-Meteo, not to Banada. Friends never see it.",
+            "What you type goes to Open-Meteo once, to find the town. After that it gets the town's place to about 10 km, and sees your internet address as any website does. Weather data by Open-Meteo.com (CC BY 4.0).",
+            "weather town city snow rain day night sunrise location",
+        );
+    }
 
     add(Start, Tab::Open, "When Banada opens", "Start on", "", "", "first page startup home");
     if cfg!(windows) {
