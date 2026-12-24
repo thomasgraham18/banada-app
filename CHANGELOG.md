@@ -25,6 +25,7 @@ Semantic Versioning.
   wait. The row of buttons is gone, because everything on it is in the sidebar. Longer things, like the
   owner's message, are further down the page.
 - **Brick by Brick fits your screen** like the other new pages: the same page at every size, calmer, and on a wide screen the island gets the room.
+- **Tap the ice:** a giant block in the middle of the island is what you tap now. It cracks as you go and bursts when the crew starts earning double.
 - **Brick by Brick's village is an island:** every building stands on its own spot with its name and what it gives, the next one is staked out, your friends' igloos are round the square and Hunter has a work site of his own.
 
 ### Fixed
