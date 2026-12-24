@@ -40,6 +40,8 @@ Semantic Versioning.
   star kings when Mr. Walrus has blackjack.
 - Some games are put away for more work. Your scores, trophies and saves are kept.
 - Igloo 21 for the pot stands next to Igloo 21 in Mr. Walrus's game room.
+- The first time at Igloo Hold'em, your buddy shows you the rules at the table itself, in five steps.
+  The list of best hands shows the cards that make each one.
 
 ### Removed
 - The seven achievements for looking after your PC. If you won one, you keep it.
