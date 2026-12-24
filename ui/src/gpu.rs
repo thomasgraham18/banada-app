@@ -23,6 +23,7 @@ use eframe::{
 };
 
 use crate::{
+    aura::Edge,
     drawn,
     lit::Lit,
     model::{Corner, Model, Rgb, BORDER, COAT, LIGHT, STEPS, THINNEST},
@@ -39,6 +40,8 @@ pub(crate) struct Shot {
     pub border: Rgb,
     /// Its own colours drawn towards this one, by how much.
     pub tint: (Rgb, f32),
+    /// An aura's light along the outline, in place of the border.
+    pub edge: Option<Edge>,
     /// Worked out this much finer each way.
     pub fine: u32,
     pub kind: Kind,
@@ -49,9 +52,8 @@ pub(crate) enum Kind {
     /// Itself, as it always was.
     Plain,
     /// Itself in a scene's light (`lit`). `shadows`: it shades itself, and
-    /// these throw theirs on it. `weightless`: that many of its last layers
-    /// (its aura) throw none.
-    Lit { lit: Lit, shadows: Option<Vec<Caster>>, weightless: usize },
+    /// these throw theirs on it.
+    Lit { lit: Lit, shadows: Option<Vec<Caster>> },
     /// Only its shadow on the ground. `lay`: how far it goes sideways and
     /// back for each unit of height.
     Ground { lay: [f32; 2], dark: f32 },
@@ -263,8 +265,6 @@ uniform vec3 u_night;
 uniform vec3 u_at;
 uniform vec4 u_fire;
 uniform float u_reach_of;
-uniform vec4 u_low;
-uniform vec3 u_high;
 float unshaded() {
     if (u_shadows == 0) return 1.0;
     vec3 s = v_sun * 0.5 + 0.5;
@@ -289,7 +289,6 @@ vec3 in_scene(vec3 written, float gloss, float wet) {
     c = c * light + fire * by * 0.05;
     float rim = smoothstep(0.42, 0.68, 1.0 - abs(n.z));
     c = mix(c, fire, rim * smoothstep(0.05, 0.45, facing) * min(near * 1.3, 1.0) * seen * 0.6);
-    c = mix(c, lit_as(mix(u_low.rgb, u_high, smoothstep(-0.5, 0.7, n.y))), rim * u_low.a);
     float g = dot(n, normalize(l + vec3(0.0, 0.0, 1.0)));
     vec3 warm = lit_as(vec3(1.0, 0.86, 0.60));
     float tight = wet > 0.9 ? 0.982 : 0.94;
@@ -366,6 +365,8 @@ uniform ivec2 u_px;
 uniform float u_wide;
 uniform vec3 u_border;
 uniform vec4 u_tint;
+uniform vec3 u_high;
+uniform float u_edge;
 out vec4 color;
 void main() {
     ivec2 at = ivec2(gl_FragCoord.xy);
@@ -379,8 +380,17 @@ void main() {
         float far = floor(v.r * 255.0 + 0.5) + v.g;
         best = min(best, float(y * y) + far * far);
     }
-    float under = clamp(u_wide + 0.5 - sqrt(best), 0.0, 1.0) * (1.0 - own.a);
-    color = own + vec4(u_border, 1.0) * under;
+    float far = sqrt(best);
+    float under = clamp(u_wide + 0.5 - far, 0.0, 1.0);
+    vec3 border = u_border;
+    if (u_edge >= 0.0) {
+        // An aura's edge, as `Edge::at`: u_border below, u_high above.
+        float line = clamp(u_wide * (0.5 + 0.5 * u_edge) + 0.5 - far, 0.0, 1.0) * (0.22 + 0.78 * u_edge);
+        float halo = pow(clamp(1.0 - far / (3.0 * u_wide), 0.0, 1.0), 2.0) * (0.08 + 0.55 * u_edge);
+        under = max(line, halo);
+        border = mix(u_high, u_border, (float(at.y) + 0.5) / float(u_px.y));
+    }
+    color = own + vec4(border, 1.0) * under * (1.0 - own.a);
 }
 ";
 
@@ -391,7 +401,7 @@ struct Program {
 
 const NAMES: &[&str] = &[
     "u_numbers", "u_slots", "u_size", "u_foot", "u_k", "u_deep", "u_fat", "u_line", "u_mask", "u_from", "u_sharp", "u_a", "u_b", "u_fine", "u_reach", "u_px", "u_wide", "u_border", "u_tint",
-    "u_pass", "u_grow", "u_place", "u_su", "u_sv", "u_sw", "u_lay", "u_lit", "u_shadows", "u_depth", "u_night", "u_at", "u_fire", "u_reach_of", "u_low", "u_high", "u_step", "u_map", "u_dark",
+    "u_pass", "u_grow", "u_place", "u_su", "u_sv", "u_sw", "u_lay", "u_lit", "u_shadows", "u_depth", "u_night", "u_at", "u_fire", "u_reach_of", "u_high", "u_edge", "u_step", "u_map", "u_dark",
 ];
 
 impl Program {
@@ -575,14 +585,14 @@ impl Card {
     unsafe fn draw(&mut self, gl: &glow::Context, to: glow::Texture, shot: &Shot) -> Result<(), String> {
         let mut hash = DefaultHasher::new();
         (shot.px, shot.scale.to_bits(), shot.foot.map(f32::to_bits), shot.border, shot.tint.0, shot.tint.1.to_bits(), shot.fine).hash(&mut hash);
+        shot.edge.map(|e| (e.low, e.high, e.strength.to_bits())).hash(&mut hash);
         for (model, numbers) in &shot.layers {
             (Arc::as_ptr(model) as usize).hash(&mut hash);
             bytes(numbers).hash(&mut hash);
         }
         match &shot.kind {
             Kind::Plain => 0.hash(&mut hash),
-            Kind::Lit { lit, shadows, weightless } => {
-                weightless.hash(&mut hash);
+            Kind::Lit { lit, shadows } => {
                 format!("{lit:?}").hash(&mut hash);
                 for c in shadows.iter().flatten() {
                     (c.at.map(f32::to_bits), c.grow.map(f32::to_bits)).hash(&mut hash);
@@ -626,7 +636,7 @@ impl Card {
             }
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.frame));
             let fire = match &shot.kind {
-                Kind::Lit { lit, shadows, .. } => {
+                Kind::Lit { lit, shadows } => {
                     let (su, sv, sw) = facing_fire(lit);
                     if let (Some(casters), Some(_)) = (shadows, lit.fire) {
                         self.fire_view(gl, shot, casters, [su, sv, sw])?;
@@ -681,9 +691,6 @@ impl Card {
                 gl.uniform_3_f32(at("u_at"), where_[0], where_[1], where_[2]);
                 gl.uniform_4_f32(at("u_fire"), colour[0], colour[1], colour[2], strength);
                 gl.uniform_1_f32(at("u_reach_of"), reach);
-                let (low, high, much) = lit.edge.map_or(([0.0; 3], [0.0; 3], 0.0), |e| (part(e.low), part(e.high), e.strength));
-                gl.uniform_4_f32(at("u_low"), low[0], low[1], low[2], much);
-                gl.uniform_3_f32(at("u_high"), high[0], high[1], high[2]);
                 if shadows {
                     gl.active_texture(glow::TEXTURE1);
                     gl.bind_texture(glow::TEXTURE_2D, Some(self.sunlit));
@@ -728,7 +735,7 @@ impl Card {
             gl.viewport(0, 0, w, h);
             gl.bind_vertex_array(Some(self.nothing));
             let wide = (BORDER * size * shot.scale).max(2.0 * THINNEST);
-            let reach = (wide + 1.5).ceil() as i32;
+            let reach = (shot.edge.map_or(wide, |_| Edge::reach(wide)) + 1.5).ceil() as i32;
             let pass = |p: &Program, from: glow::Texture, onto_this: glow::Texture| {
                 // Unbound first: a texture can't be read and drawn on at once.
                 gl.bind_texture(glow::TEXTURE_2D, Some(from));
@@ -740,7 +747,10 @@ impl Card {
                 gl.uniform_1_i32(p.at("u_reach"), reach);
                 gl.uniform_2_i32(p.at("u_px"), w, h);
                 gl.uniform_1_f32(p.at("u_wide"), wide);
-                let (b, (t, mix)) = (part(shot.border), (part(shot.tint.0), shot.tint.1));
+                let (b, (t, mix)) = (part(shot.edge.map_or(shot.border, |e| e.low)), (part(shot.tint.0), shot.tint.1));
+                let high = part(shot.edge.map_or(shot.border, |e| e.high));
+                gl.uniform_3_f32(p.at("u_high"), high[0], high[1], high[2]);
+                gl.uniform_1_f32(p.at("u_edge"), shot.edge.map_or(-1.0, |e| e.strength));
                 gl.uniform_3_f32(p.at("u_border"), b[0], b[1], b[2]);
                 gl.uniform_4_f32(p.at("u_tint"), t[0], t[1], t[2], mix);
                 gl.draw_arrays(glow::TRIANGLES, 0, 3);
@@ -818,11 +828,7 @@ impl Card {
             for (name, v) in [("u_su", su), ("u_sv", sv), ("u_sw", sw), ("u_grow", [1.0; 3]), ("u_place", [0.0; 3])] {
                 gl.uniform_3_f32(at(name), v[0], v[1], v[2]);
             }
-            let weightless = match &shot.kind {
-                Kind::Lit { weightless, .. } => *weightless,
-                _ => 0,
-            };
-            self.flatten(gl, &shot.layers[..shot.layers.len() - weightless])?;
+            self.flatten(gl, &shot.layers)?;
             for c in casters {
                 gl.uniform_3_f32(self.body.at("u_grow"), c.grow[0], c.grow[1], c.grow[2]);
                 gl.uniform_3_f32(self.body.at("u_place"), c.at[0], c.at[1], c.at[2]);

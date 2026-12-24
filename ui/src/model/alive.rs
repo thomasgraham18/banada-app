@@ -11,6 +11,8 @@
 //! curved line (`_l` is the model's own left, which is right on the
 //! screen).
 
+use super::cloth::{sub, Cloth};
+use super::touch::{Felt, Touch};
 use super::{at, dot, turn_by, turned, unit, Held, Mat, Model, Quat, V3};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -90,10 +92,55 @@ struct Swing {
     bent: V3,
 }
 
+/// Squash and stretch: all of it is a little soft, so it gives when it lands
+/// and is drawn out when it leaves the ground. By its own weight, whatever the
+/// move: nobody has to put it in a clip.
+#[derive(Default)]
+struct Bounce {
+    /// How high its body was, and how fast that went.
+    high: Option<f32>,
+    fast: f32,
+    /// How much longer it is than usual (below 0: shorter), and how fast that goes.
+    much: f32,
+    speed: f32,
+}
+
+impl Bounce {
+    /// How many times a second it would wobble, how soon that stops, how soft it is and the most it gives.
+    const OFTEN: f32 = 3.4;
+    const STOP: f32 = 0.34;
+    const SOFT: f32 = 0.075;
+    const MOST: f32 = 0.13;
+
+    /// `high`: how high its body is now, in a young one's units. Gives how many times as high as usual to draw it.
+    fn on(&mut self, high: f32, passed: Option<f32>) -> f32 {
+        let Some(passed) = passed.filter(|p| *p > 1e-4) else {
+            (self.high, self.fast) = (Some(high), 0.0);
+            return 1.0 + Self::MOST * (self.much / Self::MOST).tanh();
+        };
+        let fast = (high - self.high.unwrap_or(high)) / passed;
+        // Being stopped by the ground presses it together.
+        self.speed -= ((fast - self.fast) * Self::SOFT).clamp(-2.5, 2.5);
+        (self.high, self.fast) = (Some(high), fast);
+        let steps = (passed * 240.0).ceil().max(1.0);
+        let (dt, w) = (passed / steps, Self::OFTEN * std::f32::consts::TAU);
+        for _ in 0..steps as u32 {
+            self.speed += (-self.much * w * w - 2.0 * Self::STOP * w * self.speed) * dt;
+            self.much += self.speed * dt;
+        }
+        1.0 + Self::MOST * (self.much / Self::MOST).tanh()
+    }
+}
+
 /// What one of them is up to; goes on from frame to frame.
 #[derive(Default)]
 pub(crate) struct Spirit {
     swings: Option<Vec<Swing>>,
+    cloths: Option<Vec<Cloth>>,
+    bounce: Bounce,
+    felt: Felt,
+    /// How high it is held, and until when that counts.
+    lifted: (f32, f64),
     then: Option<f64>,
     face: Option<[f32; 6]>,
     mood: Mood,
@@ -117,6 +164,8 @@ pub(crate) struct Now<'a> {
     pub blink: f32,
     /// Nobody has touched anything for long.
     pub drowsy: bool,
+    /// What the mouse does to it.
+    pub touch: Touch,
 }
 
 impl Spirit {
@@ -145,9 +194,43 @@ impl Spirit {
             self.eyes[i] += (now.look[i] - self.eyes[i]) * near(0.05);
             self.head[i] += (now.look[i] * now.head - self.head[i]) * near(0.22);
         }
+        // Stroked for a moment, it is happy.
+        if self.felt.stroke > 0.45 {
+            self.feel(Mood::Happy, now.time);
+        } else if now.touch.lifted {
+            self.feel(Mood::Worried, now.time - LINGER + 0.8);
+        }
         held.1 |= self.mood == Mood::Happy;
         self.act(model, held, now);
-        self.swing(model, held, passed);
+        self.bounce.speed -= 0.9 * self.felt.feel(model, held, &now.touch, passed);
+        self.stretch(model, held, now, passed);
+        let moved = now.touch.own(now.touch.moved);
+        self.swing(model, held, moved, passed);
+        // Cloth last: it hangs from where all the rest is.
+        let cloths = self.cloths.get_or_insert_with(|| model.cloths());
+        if !cloths.is_empty() {
+            let places = model.placed(held);
+            for cloth in cloths {
+                cloth.hang(model, held, &places, moved, passed);
+            }
+        }
+    }
+
+    fn stretch(&mut self, model: &Model, held: &mut Held, now: &Now, passed: Option<f32>) {
+        let find = |name: &str| model.nodes.iter().position(|n| n.name == name);
+        let (Some(root), Some(body)) = (find("root"), find("body")) else { return };
+        // Lifted by the hand and dropped again counts; a page that scrolls doesn't.
+        if now.touch.lifted {
+            self.lifted.1 = now.time + 2.0;
+        }
+        if now.time < self.lifted.1 {
+            self.lifted.0 += now.touch.moved[1];
+        }
+        let high = (at(&model.placed(held)[body], [0.0; 3])[1] + self.lifted.0) / model.size;
+        let tall = self.bounce.on(high, passed);
+        let wide = 1.0 / tall.sqrt();
+        let place = &mut held.0[root];
+        place.stretch = [place.stretch[0] * wide, place.stretch[1] * tall, place.stretch[2] * wide];
     }
 
     fn act(&self, model: &Model, held: &mut Held, now: &Now) {
@@ -169,7 +252,8 @@ impl Spirit {
                 "eye" if side != 0.0 => {
                     place.at[0] += k * 0.34 * self.eyes[0];
                     place.at[1] += k * (0.24 * self.eyes[1] - 0.12 * now.blink);
-                    place.stretch[1] *= (open * shut).max(0.08);
+                    // Its eyes close as it is stroked.
+                    place.stretch[1] *= (open * shut * (1.0 - 0.9 * self.felt.stroke)).max(0.08);
                 }
                 "lid" if side != 0.0 => place.at[1] += k * (0.2 * self.eyes[1] - lids - 0.5 * now.blink),
                 "brow" if side != 0.0 => {
@@ -186,7 +270,7 @@ impl Spirit {
         }
     }
 
-    fn swing(&mut self, model: &Model, held: &mut Held, passed: Option<f32>) {
+    fn swing(&mut self, model: &Model, held: &mut Held, moved: V3, passed: Option<f32>) {
         let places = model.placed(held);
         let swings = self.swings.get_or_insert_with(|| model.swings());
         for s in swings {
@@ -196,6 +280,7 @@ impl Spirit {
                 (s.now, s.speed, s.bent) = (to, [0.0; 3], [0.0; 3]);
                 continue;
             };
+            s.now = sub(s.now, moved);
             // Short steps, so that a slow frame doesn't throw it.
             let steps = (passed * 240.0).ceil().max(1.0);
             let (dt, w) = (passed / steps, often * std::f32::consts::TAU);
@@ -280,9 +365,15 @@ impl Model {
                 }
                 let mut at: V3 = std::array::from_fn(|k| own.at[k] + held.0[eye].at[k] - self.nodes[eye].rest.at[k]);
                 // Clear of the cheek and the lid.
-                at[2] += 0.22 * self.eyes;
-                let turn = if held.1 { turn_by([0.0, 0.0, 1.0, 0.0], own.turn) } else { own.turn };
-                Some(super::Place { at, turn, ..own })
+                let [x, z] = self.outwards.get_or_init(|| (0..self.nodes.len()).filter(|n| self.nodes[*n].name.starts_with("shut_")).map(|n| (n, self.outwards(n))).collect()).get(&i).copied().unwrap_or([0.0, 1.0]);
+                at[0] += x * 0.22 * self.eyes;
+                at[2] += z * 0.22 * self.eyes;
+                // Laughing it is upside down; turned round instead, its outer end would sink into the cheek.
+                let mut stretch = own.stretch;
+                if held.1 {
+                    stretch[1] = -stretch[1];
+                }
+                Some(super::Place { at, stretch, ..own })
             }
             // The lid has nothing left to cover.
             "lid_l" | "lid_r" => {
@@ -294,11 +385,34 @@ impl Model {
         }
     }
 
+    /// Which way the closed eye on joint `i` looks (right and front): square to
+    /// the line between its ends. A head can stand turned on its body.
+    fn outwards(&self, i: usize) -> [f32; 2] {
+        let mut ends: Option<(&V3, &V3)> = None;
+        for part in &self.nodes {
+            // A part's skin names every joint there is: the points say which they follow.
+            let Some(k) = part.skin.iter().position(|(j, _)| *j == i) else { continue };
+            for mesh in &part.meshes {
+                for (p, (joints, weights)) in mesh.points.iter().zip(&mesh.pulls) {
+                    if usize::from(joints[0]) == k && weights[0] > 0.5 {
+                        let (a, b) = ends.unwrap_or((p, p));
+                        ends = Some((if p[0] < a[0] { p } else { a }, if p[0] > b[0] { p } else { b }));
+                    }
+                }
+            }
+        }
+        let Some((a, b)) = ends else { return [0.0, 1.0] };
+        let (x, z) = (b[0] - a[0], b[2] - a[2]);
+        let long = x.hypot(z);
+        if long < 1e-6 { [0.0, 1.0] } else { [-z / long, x / long] }
+    }
+
     /// Its joints that swing, with the middle of what hangs on each.
     fn swings(&self) -> Vec<Swing> {
+        let cloth = self.cloths();
         let mut out = Vec::new();
         for (n, node) in self.nodes.iter().enumerate() {
-            let Some(spring) = spring(&node.name) else { continue };
+            let Some(spring) = spring(&node.name).filter(|_| !cloth.iter().any(|c| c.has(n))) else { continue };
             let (mut sum, mut many) = ([0.0f32; 3], 0.0f32);
             let mut add = |p: V3, w: f32| {
                 (0..3).for_each(|i| sum[i] += p[i] * w);
@@ -351,7 +465,7 @@ mod tests {
     }
 
     fn still(clip: &str, time: f64) -> Now<'_> {
-        Now { time, clip, look: [0.0; 2], head: 1.0, blink: 0.0, drowsy: false }
+        Now { time, clip, look: [0.0; 2], head: 1.0, blink: 0.0, drowsy: false, touch: Touch::default() }
     }
 
     #[test]

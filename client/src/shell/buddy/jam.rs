@@ -139,7 +139,7 @@ pub fn act(time: f64, d: &Dressed, size: f32) -> Act {
         scale: vec2(1.0 + 0.6 * s.bob * down, 1.0 - s.bob * down),
         away: s.turn > 0 && (count / s.turn) % 2 == 1,
         turned: false,
-        extra: None,
+        extra: None, lifted: false,
         next: 1.0 / 30.0,
     }
 }

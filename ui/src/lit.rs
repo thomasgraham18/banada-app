@@ -33,27 +33,17 @@ pub struct Fire {
     pub reach: f32,
 }
 
-/// Light along its outline, from below (`low`) to above (`high`): what an aura
-/// gives it. `strength` 0 to 1: nothing to speak of at rest, strong on a win.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Edge {
-    pub low: Rgb,
-    pub high: Rgb,
-    pub strength: f32,
-}
-
 /// What the place does to one who stands in it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lit {
     /// What the night leaves of its own colours.
     pub night: Rgb,
     pub fire: Option<Fire>,
-    pub edge: Option<Edge>,
 }
 
 impl Default for Lit {
     fn default() -> Self {
-        Lit { night: [0xa8, 0xb6, 0xf0], fire: None, edge: None }
+        Lit { night: [0xa8, 0xb6, 0xf0], fire: None }
     }
 }
 
@@ -95,7 +85,7 @@ impl Around {
     pub(crate) fn lit(&self, foot: Pos2, unit: f32, mirrored: bool) -> Lit {
         let across = ((self.from.x - foot.x) / unit).clamp(-28.0, 28.0) * if mirrored { -1.0 } else { 1.0 };
         let fire = Fire { at: [across, 8.0, 15.0], colour: self.colour, strength: self.strength, reach: 46.0 };
-        Lit { night: self.night, fire: Some(fire), edge: None }
+        Lit { night: self.night, fire: Some(fire) }
     }
 }
 
@@ -158,7 +148,7 @@ pub fn pose(painter: &Painter, s: &Standing) -> Option<Posed> {
     let key = format!("lit/{name}/{}", s.mirrored);
     let ppp = painter.ctx().pixels_per_point();
     let px = [(2.0 * WIDE * s.scale * ppp) as u32, ((UP + DOWN) * s.scale * ppp) as u32];
-    let spot = living::Spot { foot: s.foot, scale: s.scale * if s.mirrored { -1.0 } else { 1.0 }, yaw };
+    let spot = living::Spot { foot: s.foot, scale: s.scale * if s.mirrored { -1.0 } else { 1.0 }, yaw, layer: painter.layer_id(), lifted: false };
     let held = living::hold(painter.ctx(), &key, px, &f, Some((s.clip, s.time)), (s.clip, s.time), Some(spot));
     let picture = buddy3d::picture_of(s.who, &f, &held, yaw);
     // One picture for each place it stands; its habits go by who it is.
@@ -193,7 +183,7 @@ impl Posed {
         let foot = [(self.foot.x - rect.left()) * point, (self.foot.y - rect.top()) * point];
         let foot = [if self.mirrored { px[0] as f32 - foot[0] } else { foot[0] } + off[0], foot[1] + off[1]];
         let scale = self.scale * point;
-        Shot { layers: self.picture.layers.clone(), px, scale, foot, border: self.picture.border, tint: ([0; 3], 0.0), fine: gpu::fineness(px, scale * self.picture.size), kind }
+        Shot { layers: self.picture.layers.clone(), px, scale, foot, border: self.picture.border, tint: ([0; 3], 0.0), edge: None, fine: gpu::fineness(px, scale * self.picture.size), kind }
     }
 
     fn paint_as(&self, painter: &Painter, key: &str, rect: Rect, alpha: f32, kind: Kind) {
@@ -215,7 +205,7 @@ impl Posed {
                         gpu::Caster { layers: o.picture.layers.clone(), grow: [grow * o.side() * self.side(), grow, grow], at }
                     })
                     .collect();
-                Kind::Lit { lit: self.seen(lit), shadows: (setting == Graphics::HighEnd).then_some(casters), weightless: 0 }
+                Kind::Lit { lit: self.seen(lit), shadows: (setting == Graphics::HighEnd).then_some(casters) }
             }
         };
         self.paint_as(painter, &self.key, self.rect(), 1.0, kind);
@@ -245,7 +235,7 @@ impl Posed {
         let rect = self.rect();
         // The same picture as `paint` asks for, laid the other way up.
         let mut shape = eframe::egui::epaint::Mesh::default();
-        let kind = Kind::Lit { lit: self.seen(lit), shadows: None, weightless: 0 };
+        let kind = Kind::Lit { lit: self.seen(lit), shadows: None };
         let key = format!("{}/ice", self.key);
         let hidden = painter.with_clip_rect(Rect::from_min_size(pos2(-1.0e4, -1.0e4), vec2(1.0, 1.0)).union(rect));
         let texture = sprite::live_texture(&hidden, &key, rect, |px, off| self.shot(px, off, rect, kind));

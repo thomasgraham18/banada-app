@@ -22,6 +22,8 @@ use crate::services::{
 /// The card of `tab`, if it has one.
 pub(super) fn show(ui: &mut egui::Ui, size: Size, desk: &mut Desk, form: &mut ReportForm, tab: Tab) {
     ui.spacing_mut().item_spacing.y = 0.0;
+    // On a very wide screen the card stops growing, so all of it stays in view.
+    ui.set_max_width(ui.available_width().min(size.px(760.0)));
     pieces::glow_card(ui, size, kit::accent(), |ui| {
         ui.spacing_mut().item_spacing.y = size.px(12.0);
         match tab {

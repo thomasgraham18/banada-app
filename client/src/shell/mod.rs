@@ -220,6 +220,9 @@ pub struct App {
     access: Option<bool>,
     /// What the tray icon shows now: who, holding a parcel or not, and its words.
     tray_shows: Option<(kit::buddy::Dressed, bool, String)>,
+    /// What the buddy's aura last saw, to flare when something good happens:
+    /// wins, rank (master, prestige, level), pets, and whether it was fed.
+    cheered: Option<(u64, (u32, u32, u32), u32, bool)>,
     /// The sidebar was opened in a window too narrow for it (not saved).
     opened_narrow: bool,
     /// The player tried to close the window while work was running.
@@ -353,6 +356,7 @@ impl App {
             closed: Default::default(),
             access: let_in,
             tray_shows: None,
+            cheered: None,
             opened_narrow: false,
             close_blocked: false,
             close_when_idle: false,
@@ -789,6 +793,12 @@ impl App {
         if let Some(wipe) = self.friends.wipe() {
             self.wipe_buddy(&wipe, ctx);
         }
+        if let Some((since, guests)) = self.friends.elder_since() {
+            let save = &self.settings.get().buddy;
+            if (save.elder_since, save.skin_guests) != (Some(since), guests) {
+                self.settings.update(|s| (s.buddy.elder_since, s.buddy.skin_guests) = (Some(since), guests));
+            }
+        }
         // Before the gifts: the owner's testing switch can turn it off again.
         if let Some(since) = self.friends.night() {
             if self.settings.get().buddy.night.is_none() {
@@ -988,6 +998,18 @@ impl App {
         }
     }
 
+    /// A win, a new level, a pat or a treat: its aura flares.
+    fn cheer_news(&mut self, ctx: &egui::Context) {
+        let save = self.games.igloo.get();
+        let settings = self.settings.get();
+        let now = (save.stats.wins(), (save.rank.master, save.rank.prestige(), save.rank.level()), settings.buddy.memories.pets, self.games.happy);
+        let Some(was) = self.cheered.replace(now) else { return };
+        let good = now.0 > was.0 || now.1 > was.1 || now.2 > was.2 || (now.3 && !was.3);
+        if let Some(aura) = buddy::of(settings).buddy.aura.filter(|_| good) {
+            kit::aura::cheer(ctx, &aura);
+        }
+    }
+
     /// A friend sat down at a card table. Not for someone who is looking at
     /// that table, or who switched it off.
     fn table_news(&mut self, ctx: &egui::Context) {
@@ -1169,6 +1191,7 @@ impl App {
         self.room_news(ctx);
         self.jam_news(ctx);
         self.buddy.treats(self.games.happy, self.games.igloo.get().jar);
+        self.cheer_news(ctx);
         let save = self.games.igloo.get();
         self.buddy.enveloped(save.rank.is_master() && save.envelope.is_some());
         let Some(tray) = &self.tray else { return };
@@ -1607,6 +1630,17 @@ impl eframe::App for App {
                     None
                 }
             };
+        }
+
+        if std::mem::take(&mut self.buddy.pay_skin) {
+            let price = buddy::skin_price(&self.games.igloo.get());
+            if self.games.igloo.update(|i| i.shells.pay(price)) {
+                self.settings.update(|s| {
+                    s.buddy.skin_bought = true;
+                    s.buddy.style(|b| b.skin = 2);
+                });
+            }
+            ctx.request_repaint();
         }
 
         match nav {

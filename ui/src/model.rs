@@ -15,15 +15,19 @@
 //! here, so one file does for every friend. Newer models are drawn with more
 //! than flat steps: `drawn.rs`.
 
+use crate::aura::Edge;
 use std::{
     collections::HashMap,
     sync::{Arc, OnceLock},
 };
 
 mod alive;
+mod cloth;
+mod touch;
 
 pub use alive::Mood;
 pub(crate) use alive::{Now, Spirit};
+pub(crate) use touch::Touch;
 
 use crate::{
     drawn::{self, Drawn, Own, Spot},
@@ -68,10 +72,6 @@ impl Default for Move {
 pub struct Held(Vec<Place>, bool);
 
 impl Held {
-    /// Each joint moved, turned (radians, as `Move::turn`) and stretched: for a `built` model.
-    pub(crate) fn of(places: impl IntoIterator<Item = [V3; 3]>) -> Held {
-        Held(places.into_iter().map(|[at, turn, stretch]| Place { at, turn: turn_of(turn), stretch }).collect(), false)
-    }
 
     /// The most any joint is turned against another pose.
     #[cfg(test)]
@@ -79,6 +79,17 @@ impl Held {
         let turn = |(a, b): (&Place, &Place)| 2.0 * a.turn.iter().zip(b.turn).map(|(a, b)| a * b).sum::<f32>().abs().min(1.0).acos();
         self.0.iter().zip(&other.0).map(turn).fold(0.0, f32::max)
     }
+}
+
+/// Where something worn goes.
+#[derive(Clone, Copy, Debug)]
+pub struct Put {
+    /// "at_head", "at_eyes", "at_neck" or "at_hand_r".
+    pub place: &'static str,
+    /// The thing whose fit on this model it takes. A crown on top of a hat takes the hat's.
+    pub like: &'static str,
+    /// How much higher, on top of another thing.
+    pub higher: f32,
 }
 
 /// How it stands: which way it faces and what its joints do.
@@ -96,18 +107,15 @@ pub struct Stance<'a> {
     /// The model's own accessories left out, by where they sit ("neck",
     /// "hand", "head", "eyes"): something else is worn there.
     pub without: &'a [&'static str],
-    /// Put on it: a model of its own and the place it goes ("at_head",
-    /// "at_eyes", "at_neck", "at_hand_r"), growing with the head; and how much
-    /// higher, on top of another thing.
-    pub worn: Vec<(&'a Model, &'a str, f32)>,
+    /// Put on it: a model of its own, and where.
+    pub worn: Vec<(&'a Model, Put)>,
     /// Its own scarf in other colours, each in shade, plain and in light: the
     /// wool, then the stripes and the fringe.
     pub scarf: Option<[[Rgb; 3]; 2]>,
-    /// What is around it, and where its joints are: in the same scene, but it
-    /// stays put when the buddy turns.
-    pub around: Option<(&'a Model, &'a Held)>,
     /// Painted over in one of the other looks: only itself, not what it wears.
     pub look: Option<LookAt>,
+    /// An aura's light along the outline, where the solid border would be.
+    pub edge: Option<Edge>,
 }
 
 /// Columns, as in glTF.
@@ -457,6 +465,9 @@ pub struct Model {
     pub size: f32,
     /// How big its head is next to a young one's: what it wears goes by it.
     pub hat: f32,
+    /// Where on its place each thing goes and how big it is there, for a head
+    /// of its own shape (`scripts/fit_worn.py`). The others grow with `hat`.
+    fits: HashMap<String, Mat>,
     /// Its dark line's colour.
     ink: Rgb,
     /// How big its eyes are next to a young fox's: how far they and the lids go.
@@ -464,6 +475,8 @@ pub struct Model {
     /// Its face acts and its loose parts swing.
     alive: bool,
     baked: OnceLock<Baked>,
+    /// Which way each closed eye looks, by its joint.
+    outwards: OnceLock<HashMap<usize, [f32; 2]>>,
 }
 
 /// The most colour steps a material has.
@@ -509,24 +522,18 @@ fn colour(word: &str) -> Option<Rgb> {
     Some([(n >> 16) as u8, (n >> 8) as u8, n as u8])
 }
 
-/// A part made in code (`aura.rs`), hung on a joint of its own.
-pub(crate) struct Part {
-    pub parent: Option<usize>,
-    pub line: f32,
-    pub solids: Vec<Solid>,
-    /// The joints its corners' `pulls` count, and how high each rests above this one.
-    pub bends: Vec<(usize, f32)>,
-}
-
-/// One closed shape in one of the model's colours.
-#[derive(Clone, Default)]
-pub(crate) struct Solid {
-    pub coat: usize,
-    pub points: Vec<V3>,
-    pub normals: Vec<V3>,
-    pub faces: Vec<[u32; 3]>,
-    /// Which of the joints it bends with each corner follows, and how much; the rest goes with the first.
-    pub pulls: Vec<(u16, f32)>,
+/// One thing's fit as a file has it: `toque:x y z wide high deep lean aside tilt`, from its place and in
+/// the model's units; then, in radians, how far it leans back, looks to its left and tips over.
+fn fit(word: &str) -> Option<(String, Mat)> {
+    let (name, numbers) = word.split_once(':')?;
+    let n: Vec<f32> = numbers.split_whitespace().map(|v| v.parse().ok().filter(|v: &f32| v.is_finite())).collect::<Option<_>>()?;
+    let &[x, y, z, wide, high, deep, lean, aside, tilt] = n.as_slice() else { return None };
+    let mut m = turned([-lean, aside, tilt]);
+    for (row, by) in m.iter_mut().zip([wide, high, deep]) {
+        *row = row.map(|v| v * by.clamp(0.05, 10.0));
+    }
+    m[3] = [x, y, z, 1.0];
+    Some((name.trim().to_owned(), m))
 }
 
 type Extras = HashMap<String, serde_json::Value>;
@@ -569,6 +576,7 @@ impl Model {
             .collect();
         let mut turn = -0.2;
         let (mut size, mut hat, mut eyes, mut ink, mut alive) = (1.0, 1.0, 1.0, INK, false);
+        let mut fits = HashMap::new();
         let mut nodes: Vec<Node> = Vec::new();
         // Where each of the file's nodes went, and the skins until all are known.
         let mut spots: HashMap<usize, usize> = HashMap::new();
@@ -591,6 +599,9 @@ impl Model {
                 eyes = number("eyes").clamp(0.1, 4.0);
             }
             alive |= number("alive") > 0.0;
+            if let Some(all) = e.get("fits").and_then(|v| v.as_str()) {
+                fits.extend(all.split(';').filter_map(fit));
+            }
             if let Some(c) = e.get("ink").and_then(|v| colour(v.as_str()?)) {
                 ink = c;
             }
@@ -640,7 +651,7 @@ impl Model {
         for (own, joints, back) in skins {
             nodes[own].skin = joints.iter().map(|j| spots.get(j).copied()).zip(back).map(|(j, b)| Some((j?, b))).collect::<Option<_>>()?;
         }
-        let mut model = Model { materials, nodes, bounds: [0.0; 4], turn, size, hat, eyes, ink, alive, baked: OnceLock::new() };
+        let mut model = Model { materials, nodes, bounds: [0.0; 4], turn, size, hat, eyes, fits, ink, alive, baked: OnceLock::new(), outwards: OnceLock::new() };
         let places = model.places(&Stance::default());
         let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for (i, node) in model.nodes.iter().enumerate() {
@@ -669,24 +680,6 @@ impl Model {
     /// Has it an accessory of its own there ("neck", "hand")?
     pub fn wears(&self, base: &str) -> bool {
         self.nodes.iter().any(|n| n.base.as_deref() == Some(base))
-    }
-
-    /// A model from parts made in code, in colours of its own. Parents come first.
-    pub(crate) fn built(ramps: Vec<Vec<(f32, Rgb)>>, parts: Vec<Part>) -> Model {
-        let nodes = parts.into_iter().map(|part| Node {
-            name: String::new(),
-            parent: part.parent,
-            rest: Place { at: [0.0; 3], turn: [0.0, 0.0, 0.0, 1.0], stretch: [1.0; 3] },
-            line: part.line,
-            // Never in the coloured border: that stays around the buddy.
-            border: false,
-            base: None,
-            skin: part.bends.iter().map(|(joint, up)| (*joint, [ONE[0], ONE[1], ONE[2], [0.0, -up, 0.0, 1.0]])).collect(),
-            meshes: part.solids.into_iter().map(|s| Mesh { own: Vec::new(), material: s.coat, points: s.points, normals: s.normals, faces: s.faces, pulls: s.pulls.iter().map(|(j, w)| ([0, *j, 0, 0], [1.0 - w, *w, 0.0, 0.0])).collect() }).collect(),
-        });
-        let nodes = nodes.collect();
-        let materials = ramps.into_iter().map(|ramp| Material { name: String::new(), slot: Slot::Own, ramp, drawn: None }).collect();
-        Model { materials, nodes, bounds: [0.0; 4], turn: 0.0, size: 1.0, hat: 1.0, eyes: 1.0, ink: INK, alive: false, baked: OnceLock::new() }
     }
 
     /// How far it stands out from its middle, and how high it is: most of it, in its own units.
@@ -799,23 +792,20 @@ impl Model {
         let (view, places) = (Self::view(stance.yaw), self.places(stance));
         let screen = Screen { k: scale * fine as f32, foot: foot.map(|v| v * fine as f32), fat: self.size };
         self.draw(&mut canvas, paint, &screen, &view, &places, stance);
-        if let Some(look) = stance.look.filter(|l| l.look == 2) {
-            ring(&mut canvas, &screen, look.t);
-        }
-        for (thing, spot, higher) in &stance.worn {
-            let Some(m) = self.wearing(&places, spot, *higher) else { continue };
+        for (thing, put) in &stance.worn {
+            let Some(m) = self.wearing(&places, *put) else { continue };
             thing.draw(&mut canvas, paint, &screen, &mul(&view, &m), &thing.places(&Stance::default()), &Stance::default());
-        }
-        if let Some((aura, held)) = stance.around {
-            aura.draw(&mut canvas, paint, &screen, &Self::view(0.0), &aura.placed(held), &Stance::default());
         }
         if let Some(look) = stance.look {
             self.points(&mut canvas, &look, &screen, &view, &places);
         }
         let reach = (BORDER * self.size * scale).max(2.0 * THINNEST);
         match stance.look {
-            Some(look) => canvas.finish(wide, high, |x, y| look.border((x as f32 - foot[0]) / scale, (foot[1] - y as f32) / scale), reach),
-            None => canvas.finish(wide, high, |_, _| paint.border, reach),
+            Some(look) => canvas.finish(wide, high, |x, y| look.border((x as f32 - foot[0]) / scale, (foot[1] - y as f32) / scale), |far| (reach + 0.5 - far).clamp(0.0, 1.0)),
+            None => match stance.edge {
+                Some(edge) => canvas.finish(wide, high, |_, y| mix_rgb(edge.high, edge.low, (y as f32 + 0.5) / high as f32), |far| edge.at(far, reach)),
+                None => canvas.finish(wide, high, |_, _| paint.border, |far| (reach + 0.5 - far).clamp(0.0, 1.0)),
+            },
         }
     }
 
@@ -869,13 +859,23 @@ impl Model {
         }
     }
 
-    /// Where something worn at `spot` goes: upright as its head is, however
-    /// the joint itself is stretched.
-    fn wearing(&self, places: &[Mat], spot: &str, higher: f32) -> Option<Mat> {
-        let mut m = places[self.nodes.iter().position(|n| n.name == spot)?];
+    /// Has it been fitted for this thing?
+    pub fn fits(&self, thing: &str) -> bool {
+        self.fits.contains_key(thing)
+    }
+
+    /// Where something worn goes: upright as its head is, however the joint
+    /// itself is stretched.
+    fn wearing(&self, places: &[Mat], Put { place, like, higher }: Put) -> Option<Mat> {
+        let mut m = places[self.nodes.iter().position(|n| n.name == place)?];
+        let fit = self.fits.get(like);
+        let by = if fit.is_some() { 1.0 } else { self.hat };
         for c in &mut m[..3] {
             let to = unit([c[0], c[1], c[2]]);
-            *c = [to[0] * self.hat, to[1] * self.hat, to[2] * self.hat, 0.0];
+            *c = [to[0] * by, to[1] * by, to[2] * by, 0.0];
+        }
+        if let Some(fit) = fit {
+            m = mul(&m, fit);
         }
         let up = m[1];
         for (to, up) in m[3].iter_mut().zip(up) {
@@ -946,11 +946,11 @@ impl Model {
 
     /// All of `render`'s picture for the graphics card: it and what it wears,
     /// each with its numbers, for `held` (from `hold`).
-    pub(crate) fn layers(self: &Arc<Self>, paint: &Paint, stance: &Stance, held: &Held, worn: &[(Arc<Model>, &str, f32)]) -> Vec<(Arc<Model>, Vec<[f32; 4]>)> {
+    pub(crate) fn layers(self: &Arc<Self>, paint: &Paint, stance: &Stance, held: &Held, worn: &[(Arc<Model>, Put)]) -> Vec<(Arc<Model>, Vec<[f32; 4]>)> {
         let (view, places) = (Self::view(stance.yaw), self.placed(held));
         let mut out = vec![(self.clone(), self.numbers(paint, &view, &places, stance))];
-        for (thing, spot, higher) in worn {
-            if let Some(m) = self.wearing(&places, spot, *higher) {
+        for (thing, put) in worn {
+            if let Some(m) = self.wearing(&places, *put) {
                 let plain = Stance::default();
                 out.push((thing.clone(), thing.numbers(paint, &mul(&view, &m), &thing.places(&plain), &plain)));
             }
@@ -958,19 +958,7 @@ impl Model {
         out
     }
 
-    /// A model that stands around another, as one more of its `layers`.
-    pub(crate) fn layer(self: &Arc<Self>, held: &Held, paint: &Paint) -> (Arc<Model>, Vec<[f32; 4]>) {
-        (self.clone(), self.numbers(paint, &Self::view(0.0), &self.placed(held), &Stance::default()))
-    }
 
-    /// Only a `built` one, to look at in tests.
-    #[cfg(test)]
-    pub(crate) fn alone(&self, held: &Held, [w, h]: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
-        let paint = Paint { border: [0; 3], glow: [0; 3], accent: [0; 3], accent_steps: [[0; 3]; 3] };
-        let mut canvas = Canvas { fine: 1, w, h, depth: vec![f32::MIN; w * h], colour: vec![[0; 4]; w * h], border: vec![false; w * h] };
-        self.draw(&mut canvas, &paint, &Screen { k: scale, foot, fat: 1.0 }, &Self::view(0.0), &self.placed(held), &Stance::default());
-        canvas.colour.concat()
-    }
 
     /// A material's colours, on a part worn at `base`.
     fn ramp(&self, material: usize, base: Option<&str>, trim: bool, paint: &Paint, stance: &Stance) -> Vec<(f32, Rgb)> {
@@ -1145,7 +1133,7 @@ impl Canvas {
     }
 
     /// Down to real pixels, with the border around it.
-    fn finish(&self, wide: usize, high: usize, border: impl Fn(usize, usize) -> Rgb, reach: f32) -> Vec<u8> {
+    fn finish(&self, wide: usize, high: usize, border: impl Fn(usize, usize) -> Rgb, strong: impl Fn(f32) -> f32) -> Vec<u8> {
         let mut out = vec![0u8; wide * high * 4];
         let mut shape = vec![0f32; wide * high];
         let fine = self.fine;
@@ -1173,7 +1161,7 @@ impl Canvas {
         let far = distances(&shape, wide, high);
         for (i, (pixel, far)) in out.as_chunks_mut::<4>().0.iter_mut().zip(far).enumerate() {
             let border = border(i % wide, i / wide);
-            let under = (reach + 0.5 - far).clamp(0.0, 1.0) * (1.0 - f32::from(pixel[3]) / 255.0);
+            let under = strong(far) * (1.0 - f32::from(pixel[3]) / 255.0);
             for (to, c) in pixel.iter_mut().zip([border[0], border[1], border[2], 255]) {
                 *to = (f32::from(*to) + f32::from(c) * under).round().min(255.0) as u8;
             }
@@ -1182,44 +1170,15 @@ impl Canvas {
     }
 }
 
+fn mix_rgb(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    std::array::from_fn(|i| (f32::from(a[i]) * (1.0 - t) + f32::from(b[i]) * t) as u8)
+}
+
 /// How far `p` is from the line from `a` to `b`.
 fn from_line(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
     let (ab, ap) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
     let t = ((ap[0] * ab[0] + ap[1] * ab[1]) / (ab[0] * ab[0] + ab[1] * ab[1]).max(1e-6)).clamp(0.0, 1.0);
     (ap[0] - ab[0] * t).hypot(ap[1] - ab[1] * t)
-}
-
-/// The second look's ring of light, behind all that has been drawn.
-fn ring(canvas: &mut Canvas, to: &Screen, t: f32) {
-    let drawn = |i: usize| canvas.colour[i][3] > 0;
-    let (mut left, mut right, mut top) = (canvas.w, 0, canvas.h);
-    for i in (0..canvas.w * canvas.h).filter(|&i| drawn(i)) {
-        (left, right, top) = (left.min(i % canvas.w), right.max(i % canvas.w), top.min(i / canvas.w));
-    }
-    if left > right {
-        return;
-    }
-    let high = (to.foot[1] - top as f32) / to.k;
-    let r = (high * 0.37).max(6.5);
-    let centre = [(left + right) as f32 / 2.0, to.foot[1] - (high * 0.56).max(r * 0.8) * to.k];
-    let mut behind = Canvas { fine: canvas.fine, w: canvas.w, h: canvas.h, depth: Vec::new(), colour: vec![[0; 4]; canvas.w * canvas.h], border: Vec::new() };
-    let thick = |v: f32| (v * to.k).max(0.4 * canvas.fine as f32);
-    let spot = |turn: f32, out: f32| [centre[0] + out * to.k * turn.cos(), centre[1] + out * to.k * turn.sin()];
-    let step = |i: usize, of: usize| i as f32 / of as f32 * std::f32::consts::TAU;
-    for i in 0..48 {
-        behind.stroke(spot(step(i, 48), r), spot(step(i + 1, 48), r), thick(0.22), [255; 3]);
-    }
-    for i in 0..36 {
-        let long = if i % 3 == 0 { 2.4 } else { 1.1 };
-        // Three rays round in one go of the look, so it meets itself.
-        let turn = step(i, 36) + t * step(1, 12);
-        behind.stroke(spot(turn, r + 0.9), spot(turn, r + 0.9 + long), thick(0.2), [255; 3]);
-    }
-    for (to, from) in canvas.colour.iter_mut().zip(behind.colour) {
-        if to[3] == 0 {
-            *to = from;
-        }
-    }
 }
 
 /// The distance from every pixel to the nearest covered one (Felzenszwalb's
