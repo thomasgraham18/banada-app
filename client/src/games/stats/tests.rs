@@ -34,6 +34,35 @@ fn a_solo_round_counts_when_it_ends_and_only_then() {
     assert_eq!(again, save);
 }
 
+/// Each place's round counts once, when the last place is finished, and not before.
+#[test]
+fn several_places_count_when_the_table_is_over() {
+    let mut save = IglooSave { shells: 100u32.into(), ..IglooSave::default() };
+    rules::set_up(&mut save, Stake::Shells(10), &[9, 6], &[&[9, 8]]);
+    let second = save.table.round.clone().unwrap();
+    rules::set_up(&mut save, Stake::Shells(25), &[9, 6], &[&[9, 7]]);
+    save.table.beside.push(second);
+    let before = save.table.clone();
+    rules::stand(&mut save);
+    solo21(&mut save, &before);
+    assert_eq!((save.stats.clone(), save.today.table_played), (Stats::default(), false), "the first is done, the table isn't");
+    let before = save.table.clone();
+    rules::stand(&mut save);
+    solo21(&mut save, &before);
+    let solo = &save.stats.twentyone.solo;
+    assert_eq!((solo.rounds, solo.hands, solo.put.up_to_u32()), (2, 2, 35));
+    let net = |won: bool| if won { save.today.table_won } else { save.today.table_lost };
+    let gains: Vec<i64> = save.table.rounds().map(|r| r.gain().shells).collect();
+    let of = |won: bool| gains.iter().filter(|g| (**g > 0) == won).map(|g| g.unsigned_abs()).sum::<u64>();
+    assert_eq!((net(true), net(false)), (in_shells(of(true), save.table_unit), in_shells(of(false), save.table_unit)));
+    // Once only, also after a restart and another press.
+    let mut again = restarted(&save);
+    let table = again.table.clone();
+    rules::stand(&mut again);
+    solo21(&mut again, &table);
+    assert_eq!(again, save);
+}
+
 fn round(mine: [u8; 2]) -> Round {
     let mut save = IglooSave { shells: 100u32.into(), ..IglooSave::default() };
     rules::set_up(&mut save, Stake::Shells(10), &[9, 6], &[&mine]);

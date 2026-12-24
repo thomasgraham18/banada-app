@@ -75,21 +75,27 @@ fn mark(list: &mut Vec<(u64, u32)>, room: u64, round: u32) {
     list.drain(..list.len().saturating_sub(KEPT));
 }
 
-/// Something was done at the solo Igloo 21 table, `before` as it was: a round
-/// that ended just now is counted.
+/// Something was done at the solo Igloo 21 table, `before` as it was: a table
+/// that ended just now is counted, each place's round by itself. A place
+/// finished early waits for the others.
 pub fn solo21(save: &mut IglooSave, before: &Table) {
-    if save.table == *before {
+    if save.table == *before || !save.table.over() {
         return;
     }
-    let Some(round) = save.table.round.clone().filter(|r| r.over() && !r.asks) else { return };
-    if before.round.as_ref() != Some(&round) && matches!(round.stake, Stake::Shells(_)) {
-        tonight(save, round.gain().shells, save.table_unit);
-    }
+    let ended = !before.rounds().eq(save.table.rounds());
     let unit = save.table_unit;
-    let stats = &mut counting(save).twentyone.solo;
-    stats.count(&round, false);
-    if before.round.as_ref() != Some(&round) {
-        pay(stats, &round, unit);
+    for round in save.table.rounds().cloned().collect::<Vec<_>>() {
+        if round.asks {
+            continue;
+        }
+        if ended && matches!(round.stake, Stake::Shells(_)) {
+            tonight(save, round.gain().shells, unit);
+        }
+        let stats = &mut counting(save).twentyone.solo;
+        stats.count(&round, false);
+        if ended {
+            pay(stats, &round, unit);
+        }
     }
 }
 

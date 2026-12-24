@@ -679,6 +679,37 @@ mod tests {
         check(&from_bytes(&again, "me").unwrap());
     }
 
+    /// More than one place at Igloo 21 is read back in the middle of the hand;
+    /// a table that couldn't have been is cleared away.
+    #[test]
+    fn several_places_at_the_table_come_back_from_the_file() {
+        use crate::games::blackjack;
+        let written = |save: &IglooSave| {
+            let body = serde_json::to_vec(save).unwrap();
+            from_bytes(&sealed(std::str::from_utf8(&body).unwrap()), ID).unwrap()
+        };
+        let fresh = IglooSave { shells: 1000u32.into(), ..IglooSave::default() };
+        // A shoe on which this is still being played.
+        let mut save = (1..)
+            .find_map(|seed| {
+                let mut s = fresh.clone();
+                blackjack::deal_at_home_places(&mut s, &[(5, [0; 3]), (10, [0; 3]), (15, [0; 3])], || seed).unwrap();
+                s.table.playing().then_some(s)
+            })
+            .unwrap();
+        let mut back = written(&save);
+        assert_eq!(back.table, save.table);
+        while save.table.playing() {
+            for s in [&mut save, &mut back] {
+                blackjack::decline(s);
+                blackjack::stand(s);
+            }
+        }
+        assert_eq!((back.table.clone(), back.shells), (save.table.clone(), save.shells));
+        save.table.beside[0].dealer.push(blackjack::Card(0));
+        assert_eq!(written(&save).table, Default::default());
+    }
+
     #[test]
     fn a_pending_from_a_newer_banada_gives_its_shells_back() {
         for (act, thing, shells) in [("borrow", "cocoa", 140u32), ("use", "confetti", 140), ("chip", "moonbase", 140), ("use", "cocoa", 100)] {

@@ -23,6 +23,11 @@ const CUT: usize = CARDS * 3 / 4;
 pub const MIN_BET: u32 = 5;
 pub const MAX_BET: u32 = 200;
 pub const MAX_HANDS: usize = 4;
+/// The most places one player takes at the table (alone only).
+pub const MAX_PLACES: usize = 3;
+/// The most hands on the whole table when more than one place is played. A
+/// place never has more than `MAX_HANDS`.
+pub const MAX_ON_TABLE: usize = 6;
 /// The most on one side bet, in chips; the least is `MIN_BET`.
 pub const SIDE_MAX: u32 = 25;
 
@@ -368,19 +373,34 @@ pub struct Gain {
     pub salmon: i64,
 }
 
+impl std::iter::Sum for Gain {
+    fn sum<I: Iterator<Item = Gain>>(all: I) -> Gain {
+        all.fold(Gain::default(), |a, b| Gain { shells: a.shells + b.shells, sardines: a.sardines + b.sardines, salmon: a.salmon + b.salmon })
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Table {
     /// Which shuffle (0 = none yet), and how many cards of it are gone.
     seed: u64,
     gone: usize,
+    /// The first place's hand.
     pub round: Option<Round>,
+    /// The second and third places', when one player takes more than one (the
+    /// solo table only). Empty when `round` is `None`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub beside: Vec<Round>,
+    /// Where on the table each round's place is, for the screen: 0 left, 1 the
+    /// middle, 2 right, in the order of `rounds`. Empty: the middle one alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spots: Vec<u8>,
 }
 
 impl Table {
     /// A table with a fresh shoe of this seed.
     pub fn shuffled(seed: u64) -> Table {
-        Table { seed: seed.max(1), gone: 0, round: None }
+        Table { seed: seed.max(1), gone: 0, round: None, beside: Vec::new(), spots: Vec::new() }
     }
 
     /// No hand has ever been dealt here.
@@ -388,15 +408,84 @@ impl Table {
         self.seed == 0
     }
 
+    /// Every place's round, in the order they are dealt to and played.
+    pub fn rounds(&self) -> impl Iterator<Item = &Round> + Clone {
+        self.round.iter().chain(&self.beside)
+    }
+
+    fn rounds_mut(&mut self) -> impl Iterator<Item = &mut Round> {
+        self.round.iter_mut().chain(&mut self.beside)
+    }
+
+    /// The place whose turn it is, as an index into `rounds`: the first still
+    /// asked about insurance, else the first with a hand to play, else 0.
+    pub fn at(&self) -> usize {
+        self.rounds().position(|r| r.asks).or_else(|| self.rounds().position(|r| !r.over())).unwrap_or(0)
+    }
+
+    /// The round of the place whose turn it is.
+    pub fn current(&self) -> Option<&Round> {
+        self.rounds().nth(self.at())
+    }
+
+    pub fn current_mut(&mut self) -> Option<&mut Round> {
+        let at = self.at();
+        self.round_mut(at)
+    }
+
+    fn round_mut(&mut self, place: usize) -> Option<&mut Round> {
+        self.rounds_mut().nth(place)
+    }
+
+    /// Some place hasn't answered the insurance question. Until none has to,
+    /// the Walrus hasn't looked: a place that answered waits, its hand not done.
+    pub fn asking(&self) -> bool {
+        self.rounds().any(|r| r.asks)
+    }
+
     pub fn playing(&self) -> bool {
-        self.round.as_ref().is_some_and(|r| !r.over())
+        self.rounds().any(|r| !r.over())
+    }
+
+    /// Where on the table the place of round `i` is (`spots`).
+    pub fn spot(&self, i: usize) -> usize {
+        self.spots.get(i).map_or(1, |s| usize::from(*s))
+    }
+
+    /// There are cards on the table and every place is finished: the Walrus has
+    /// drawn and everything is paid. With more than one place, `Round::over`
+    /// says only that this place has nothing left to do.
+    pub fn over(&self) -> bool {
+        self.round.is_some() && !self.playing()
+    }
+
+    /// What all places brought or cost, once the table is over (not to be asked
+    /// before: insurance would tell the hidden card).
+    pub fn gain(&self) -> Gain {
+        self.rounds().map(Round::gain).sum()
     }
 
     /// Could this have come from a real game? (A file can say anything.)
     pub fn is_sound(&self) -> bool {
+        let shells = |r: &Round| matches!(r.stake, Stake::Shells(_));
+        let spots = self.spots.len() == self.rounds().count() && self.spots.iter().enumerate().all(|(i, s)| usize::from(*s) < MAX_PLACES && !self.spots[..i].contains(s));
+        let beside = match &self.round {
+            _ if self.beside.is_empty() => true,
+            Some(first) => {
+                self.beside.len() < MAX_PLACES
+                    && shells(first)
+                    && self.beside.iter().all(|r| shells(r) && r.dealer == first.dealer)
+                    && self.rounds().map(|r| r.hands.len()).sum::<usize>() <= MAX_ON_TABLE
+                    // Nobody has split while the question is open.
+                    && (!self.asking() || self.rounds().all(|r| r.hands.len() == 1))
+            }
+            None => false,
+        };
         let fine = |c: &Card| c.0 < 52;
         self.gone <= CARDS
-            && self.round.as_ref().is_none_or(|r| {
+            && beside
+            && (self.spots.is_empty() && self.beside.is_empty() || spots)
+            && self.rounds().all(|r| {
                 r.dealer.len() >= 2
                     && r.dealer.iter().all(fine)
                     && (1..=MAX_HANDS).contains(&r.hands.len())
@@ -457,70 +546,123 @@ pub fn deal<B: Bank + ?Sized>(bank: &mut B, stake: Stake, seed: impl FnOnce() ->
 
 /// `deal` with side bets: chips on each of `SideKind::ALL`, 0 for none.
 pub fn deal_with<B: Bank + ?Sized>(bank: &mut B, stake: Stake, sides: [u32; 3], seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
+    lay(bank, &[(stake, sides)], &[], seed)
+}
+
+/// Deal to one to `MAX_PLACES` places at once, for shells: each place's bet and
+/// side bets. All of it must be in the purse before any of it is taken. The
+/// places are dealt to and played in this order. `spots`: where each is on the
+/// table (`Table::spots`). The top bet is the whole table's: more places share
+/// it, so that a round can never swing more than one place alone can.
+pub fn deal_places<B: Bank + ?Sized>(bank: &mut B, places: &[(u32, [u32; 3])], spots: &[u8], seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
+    if !(1..=MAX_PLACES).contains(&places.len()) {
+        return Err("One to three hands.");
+    }
+    if spots.len() != places.len() || spots.iter().enumerate().any(|(i, s)| usize::from(*s) >= MAX_PLACES || spots[..i].contains(s)) {
+        return Err("Each hand needs its own place.");
+    }
+    if places.iter().map(|p| u64::from(p.0)).sum::<u64>() > u64::from(bank.limits().1) {
+        return Err("That's over the table's top bet.");
+    }
+    let places: Vec<_> = places.iter().map(|&(bet, sides)| (Stake::Shells(bet), sides)).collect();
+    lay(bank, &places, if places.len() == 1 && spots == [1] { &[] } else { spots }, seed)
+}
+
+/// Check every place, take everything, and deal. Treats come one place at a time.
+fn lay<B: Bank + ?Sized>(bank: &mut B, places: &[(Stake, [u32; 3])], spots: &[u8], seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
     if bank.table().playing() {
         return Err("There's a hand on the table already.");
     }
     let (min, max) = bank.limits();
-    if matches!(stake, Stake::Shells(n) if !(min..=max).contains(&n)) {
-        return Err(if (min, max) == (MIN_BET, MAX_BET) { "Bets are 5 to 200 shells." } else { "That bet is outside the table's limits." });
+    let mut shells = Some(0u32);
+    for &(stake, sides) in places {
+        if matches!(stake, Stake::Shells(n) if !(min..=max).contains(&n)) {
+            return Err(if (min, max) == (MIN_BET, MAX_BET) { "Bets are 5 to 200 shells." } else { "That bet is outside the table's limits." });
+        }
+        if sides.iter().any(|n| *n != 0 && !(MIN_BET..=SIDE_MAX).contains(n)) {
+            return Err("Side bets are 5 to 25 chips.");
+        }
+        let beside: u32 = sides.iter().sum();
+        let bet = match stake {
+            Stake::Shells(n) => n,
+            _ if beside > 0 => return Err("Side bets are for shells."),
+            _ => 0,
+        };
+        shells = shells.and_then(|all| all.checked_add(bet)?.checked_add(beside));
     }
-    if sides.iter().any(|n| *n != 0 && !(MIN_BET..=SIDE_MAX).contains(n)) {
-        return Err("Side bets are 5 to 25 chips.");
-    }
-    let beside: u32 = sides.iter().sum();
-    let all = match stake {
-        Stake::Shells(n) => Stake::Shells(n + beside),
-        _ if beside > 0 => return Err("Side bets are for shells."),
-        treat => treat,
+    let all = match places {
+        [(treat @ (Stake::Sardine | Stake::Salmon), _)] => Some(*treat),
+        _ => shells.map(Stake::Shells),
     };
-    if !bank.affords(all) {
+    if !all.is_some_and(|all| bank.affords(all)) {
         return Err("You don't have that to bet.");
     }
-    bank.take(stake);
-    if beside > 0 {
-        bank.take(Stake::Shells(beside));
+    for &(stake, sides) in places {
+        bank.take(stake);
+        let beside: u32 = sides.iter().sum();
+        if beside > 0 {
+            bank.take(Stake::Shells(beside));
+        }
     }
     let table = bank.table_mut();
     if table.seed == 0 || table.gone >= CUT {
         (table.seed, table.gone) = (seed().max(1), 0);
     }
-    // Player, dealer, player, dealer.
-    let a = bank.table_mut().draw();
+    // As at a real table: one card to each place, the dealer's open one, a
+    // second to each place, the hidden one.
+    let firsts: Vec<Card> = places.iter().map(|_| bank.table_mut().draw()).collect();
     let up = bank.dealer_card();
-    let b = bank.table_mut().draw();
+    let seconds: Vec<Card> = places.iter().map(|_| bank.table_mut().draw()).collect();
     let hole = bank.dealer_card();
-    let mut hand = Hand::new(vec![a, b]);
     let dealer = vec![up, hole];
-    // An ace: insurance first. Otherwise the dealer looks at once: nobody
-    // doubles into a blackjack.
-    let asks = up.rank() == 1 && matches!(stake, Stake::Shells(_));
-    hand.done = !asks && (hand.total() == 21 || natural(&dealer));
-    let sides = SideKind::ALL
-        .into_iter()
-        .zip(sides)
-        .filter(|(_, chips)| *chips > 0)
-        .map(|(kind, chips)| Side { kind, chips, pays: kind.pays([a, b], [up, hole]) })
-        .collect();
-    bank.table_mut().round = Some(Round { stake, dealer, hands: vec![hand], asks, insured: 0, sides });
+    let mut rounds = places.iter().zip(firsts.into_iter().zip(seconds)).map(|(&(stake, sides), (a, b))| {
+        let mut hand = Hand::new(vec![a, b]);
+        // An ace: insurance first. Otherwise the dealer looks at once: nobody
+        // doubles into a blackjack.
+        let asks = up.rank() == 1 && matches!(stake, Stake::Shells(_));
+        hand.done = !asks && (hand.total() == 21 || natural(&dealer));
+        let sides = SideKind::ALL
+            .into_iter()
+            .zip(sides)
+            .filter(|(_, chips)| *chips > 0)
+            .map(|(kind, chips)| Side { kind, chips, pays: kind.pays([a, b], [up, hole]) })
+            .collect();
+        Round { stake, dealer: dealer.clone(), hands: vec![hand], asks, insured: 0, sides }
+    });
+    let first = rounds.next();
+    let rest = rounds.collect();
+    let table = bank.table_mut();
+    (table.round, table.beside, table.spots) = (first, rest, spots.to_vec());
     finish(bank);
     Ok(())
 }
 
-/// The question is answered: the dealer looks under the ace.
-fn look<B: Bank + ?Sized>(bank: &mut B, insured: u32) {
-    let Some(round) = bank.table_mut().round.as_mut().filter(|r| r.asks) else { return };
-    (round.asks, round.insured) = (false, insured);
-    round.hands[0].done = round.hands[0].total() == 21 || natural(&round.dealer);
+/// A place has answered the insurance question. Once no place is still asked,
+/// the dealer looks under the ace.
+fn look<B: Bank + ?Sized>(bank: &mut B) {
+    let table = bank.table_mut();
+    if table.asking() {
+        return;
+    }
+    for round in table.rounds_mut() {
+        let walrus = natural(&round.dealer);
+        // Even money is settled already.
+        if let Some(hand) = round.hands.first_mut().filter(|h| h.outcome.is_none()) {
+            hand.done = hand.total() == 21 || walrus;
+        }
+    }
     finish(bank);
 }
 
 /// No insurance (or no even money), thanks.
 pub fn decline<B: Bank + ?Sized>(bank: &mut B) {
-    look(bank, 0);
+    let Some(round) = bank.table_mut().current_mut().filter(|r| r.asks) else { return };
+    round.asks = false;
+    look(bank);
 }
 
 pub fn can_insure<B: Bank + ?Sized>(bank: &B) -> bool {
-    let round = bank.table().round.as_ref().filter(|r| r.asks && !r.even_money());
+    let round = bank.table().current().filter(|r| r.asks && !r.even_money());
     round.and_then(Round::insurance).is_some_and(|cost| bank.affords(Stake::Shells(cost)))
 }
 
@@ -528,17 +670,20 @@ pub fn insure<B: Bank + ?Sized>(bank: &mut B) {
     if !can_insure(bank) {
         return;
     }
-    let Some(cost) = bank.table().round.as_ref().and_then(Round::insurance) else { return };
+    let Some(cost) = bank.table().current().and_then(Round::insurance) else { return };
     bank.take(Stake::Shells(cost));
-    look(bank, cost);
+    if let Some(round) = bank.table_mut().current_mut() {
+        (round.asks, round.insured) = (false, cost);
+    }
+    look(bank);
 }
 
 /// Take 1 to 1 for a blackjack now, whatever the dealer has.
 pub fn even_money<B: Bank + ?Sized>(bank: &mut B) {
-    let Some(round) = bank.table_mut().round.as_mut().filter(|r| r.even_money()) else { return };
+    let Some(round) = bank.table_mut().current_mut().filter(|r| r.even_money()) else { return };
     round.asks = false;
     settle_early(round, Outcome::EvenMoney);
-    finish(bank);
+    look(bank);
 }
 
 fn settle_early(round: &mut Round, outcome: Outcome) {
@@ -547,34 +692,36 @@ fn settle_early(round: &mut Round, outcome: Outcome) {
 
 /// Only instead of the first move, once the dealer has looked, and for shells.
 pub fn can_surrender<B: Bank + ?Sized>(bank: &B) -> bool {
-    let round = bank.table().round.as_ref().filter(|r| !r.asks && !r.over());
+    let round = bank.table().current().filter(|r| !r.asks && !r.over());
     round.is_some_and(|r| r.hands.len() == 1 && r.hands[0].cards.len() == 2 && matches!(r.stake, Stake::Shells(_)))
 }
 
 /// Give the hand up for half the bet.
 pub fn surrender<B: Bank + ?Sized>(bank: &mut B) {
     if can_surrender(bank) {
-        if let Some(round) = &mut bank.table_mut().round {
+        if let Some(round) = bank.table_mut().current_mut() {
             settle_early(round, Outcome::Surrender);
         }
         finish(bank);
     }
 }
 
-/// Change the hand being played, then see what that means.
-fn play<B: Bank + ?Sized>(bank: &mut B, change: impl FnOnce(&mut Table, usize)) {
-    let Some(i) = bank.table().round.as_ref().filter(|r| !r.asks).and_then(Round::active) else { return };
-    change(bank.table_mut(), i);
-    if let Some(hand) = bank.table_mut().round.as_mut().and_then(|r| r.hands.get_mut(i)) {
+/// Change the hand being played, then see what that means. `change` gets the
+/// place and the hand.
+fn play<B: Bank + ?Sized>(bank: &mut B, change: impl FnOnce(&mut Table, usize, usize)) {
+    let place = bank.table().at();
+    let Some(i) = bank.table().current().filter(|r| !r.asks).and_then(Round::active) else { return };
+    change(bank.table_mut(), place, i);
+    if let Some(hand) = bank.table_mut().round_mut(place).and_then(|r| r.hands.get_mut(i)) {
         // Nothing is left to decide at 21 or above.
         hand.done |= hand.total() >= 21;
     }
     finish(bank);
 }
 
-fn add_card(table: &mut Table, i: usize) {
+fn add_card(table: &mut Table, place: usize, i: usize) {
     let card = table.draw();
-    if let Some(r) = &mut table.round {
+    if let Some(r) = table.round_mut(place) {
         r.hands[i].cards.push(card);
     }
 }
@@ -584,8 +731,8 @@ pub fn hit<B: Bank + ?Sized>(bank: &mut B) {
 }
 
 pub fn stand<B: Bank + ?Sized>(bank: &mut B) {
-    play(bank, |t, i| {
-        if let Some(r) = &mut t.round {
+    play(bank, |t, place, i| {
+        if let Some(r) = t.round_mut(place) {
             r.hands[i].done = true;
         }
     });
@@ -593,7 +740,7 @@ pub fn stand<B: Bank + ?Sized>(bank: &mut B) {
 
 /// The hand being played, if it has two cards and its stake is there once more.
 fn first_two<B: Bank + ?Sized>(bank: &B) -> Option<(&Round, &Hand)> {
-    let round = bank.table().round.as_ref().filter(|r| !r.asks)?;
+    let round = bank.table().current().filter(|r| !r.asks)?;
     let hand = &round.hands[round.active()?];
     (hand.cards.len() == 2 && bank.affords(round.stake)).then_some((round, hand))
 }
@@ -603,16 +750,18 @@ pub fn can_double<B: Bank + ?Sized>(bank: &B) -> bool {
 }
 
 pub fn can_split<B: Bank + ?Sized>(bank: &B) -> bool {
-    first_two(bank).is_some_and(|(r, h)| r.hands.len() < MAX_HANDS && h.cards[0].value() == h.cards[1].value())
+    let table = bank.table();
+    let room = table.beside.is_empty() || table.rounds().map(|r| r.hands.len()).sum::<usize>() < MAX_ON_TABLE;
+    room && first_two(bank).is_some_and(|(r, h)| r.hands.len() < MAX_HANDS && h.cards[0].value() == h.cards[1].value())
 }
 
 /// Twice the stake for exactly one more card.
 pub fn double<B: Bank + ?Sized>(bank: &mut B) {
     let Some(stake) = first_two(bank).map(|(r, _)| r.stake) else { return };
     bank.take(stake);
-    play(bank, |t, i| {
-        add_card(t, i);
-        if let Some(r) = &mut t.round {
+    play(bank, |t, place, i| {
+        add_card(t, place, i);
+        if let Some(r) = t.round_mut(place) {
             r.hands[i].doubled = true;
             r.hands[i].done = true;
         }
@@ -628,7 +777,7 @@ pub fn split<B: Bank + ?Sized>(bank: &mut B) {
     bank.take(stake);
     let table = bank.table_mut();
     let (one, two) = (table.draw(), table.draw());
-    if let Some((r, i)) = table.round.as_mut().and_then(|r| r.active().map(|i| (r, i))) {
+    if let Some((r, i)) = table.current_mut().and_then(|r| r.active().map(|i| (r, i))) {
         let pair = r.hands[i].cards.clone();
         let new = [(pair[0], one), (pair[1], two)].map(|(old, new)| {
             let mut hand = Hand::new(vec![old, new]);
@@ -645,16 +794,40 @@ pub fn natural(cards: &[Card]) -> bool {
     cards.len() == 2 && total(cards).0 == 21
 }
 
-/// Once every hand is done: the dealer draws, and everyone is paid.
+/// Once every hand of every place is done: the dealer draws, and everyone is
+/// paid. Called only by the move that ends the table: nothing moves after that,
+/// so nothing is paid again.
 fn finish<B: Bank + ?Sized>(bank: &mut B) {
-    let Some(mut round) = bank.table().round.clone().filter(Round::over) else { return };
-    let player_natural = round.hands.len() == 1 && natural(&round.hands[0].cards);
-    // Nobody left to play against: over, paid already, or a blackjack.
-    if !player_natural && round.hands.iter().any(|h| h.total() <= 21 && h.outcome.is_none()) {
-        while total(&round.dealer).0 < 17 {
-            round.dealer.push(bank.dealer_card());
-        }
+    if !bank.table().over() {
+        return;
     }
+    let mut rounds: Vec<Round> = bank.table().rounds().cloned().collect();
+    // Is there a hand to draw against? Not one that is over, paid already, or a
+    // blackjack.
+    let against = |r: &Round| {
+        let player_natural = r.hands.len() == 1 && natural(&r.hands[0].cards);
+        !player_natural && r.hands.iter().any(|h| h.total() <= 21 && h.outcome.is_none())
+    };
+    if rounds.iter().any(against) {
+        // One dealer for all of them.
+        let mut dealer = rounds[0].dealer.clone();
+        while total(&dealer).0 < 17 {
+            dealer.push(bank.dealer_card());
+        }
+        rounds.iter_mut().for_each(|r| r.dealer.clone_from(&dealer));
+    }
+    for round in &mut rounds {
+        settle(bank, round);
+    }
+    let table = bank.table_mut();
+    let mut rounds = rounds.into_iter();
+    table.round = rounds.next();
+    table.beside = rounds.collect();
+}
+
+/// Pay one place's round, the dealer's cards being all there.
+fn settle<B: Bank + ?Sized>(bank: &mut B, round: &mut Round) {
+    let player_natural = round.hands.len() == 1 && natural(&round.hands[0].cards);
     if natural(&round.dealer) {
         // Insurance pays 2 to 1.
         bank.add_shells(3 * round.insured);
@@ -697,7 +870,6 @@ fn finish<B: Bank + ?Sized>(bank: &mut B) {
             Outcome::Lose | Outcome::Bust => {}
         }
     }
-    bank.table_mut().round = Some(round);
 }
 
 /// Put a hand on the table as it would look in the middle of a game (tests
@@ -710,6 +882,8 @@ pub fn set_up<B: Bank + ?Sized>(bank: &mut B, stake: Stake, dealer: &[u8], hands
         table.seed = 1;
     }
     table.round = Some(Round { stake, dealer: cards(dealer), hands: hands.iter().map(|h| Hand::new(cards(h))).collect(), asks: false, insured: 0, sides: Vec::new() });
+    table.beside.clear();
+    table.spots.clear();
 }
 
 /// Side bets on the hand `set_up` laid (their stakes are taken to be paid).
@@ -1392,5 +1566,285 @@ mod tests {
         }
         let edge = (before - i64::from(s.shells)) as f64 / f64::from(HANDS) / 100.0;
         assert!((0.0..0.03).contains(&edge), "{edge}");
+    }
+
+    /// Cards by rank, each place's two, and the dealer's: `set_up` for more
+    /// than one place, the stakes taken as paid.
+    fn places(s: &mut Purse, dealer: [u8; 2], places: &[(u32, [u8; 2])]) {
+        let lay = |s: &mut Purse, bet: u32, mine: [u8; 2]| {
+            s.shells -= bet;
+            set_up(s, Stake::Shells(bet), &dealer.map(c), &[&mine.map(c)]);
+            s.table.round.take().unwrap()
+        };
+        let mut rounds: Vec<Round> = places.iter().map(|&(bet, mine)| lay(s, bet, mine)).collect();
+        s.table.round = Some(rounds.remove(0));
+        s.table.beside = rounds;
+        s.table.spots = (0..places.len() as u8).collect();
+    }
+
+    fn all_outcomes(s: &Purse) -> Vec<Outcome> {
+        s.table.rounds().flat_map(|r| &r.hands).filter_map(|h| h.outcome).collect()
+    }
+
+    fn reloaded(s: &Purse) -> Purse {
+        serde_json::from_str(&serde_json::to_string(s).unwrap()).unwrap()
+    }
+
+    const MOVES: [fn(&mut Purse); 8] = [hit, stand, double, split, surrender, insure, decline, even_money];
+
+    /// After the table is over no press moves or pays anything.
+    fn settled(s: &Purse) {
+        let mut again = s.clone();
+        MOVES.iter().for_each(|action| action(&mut again));
+        assert_eq!(&again, s);
+    }
+
+    #[test]
+    fn places_are_dealt_round_the_table() {
+        for seed in 1..200u64 {
+            let mut s = rich();
+            deal_places(&mut s, &[(5, [0; 3]), (10, [0; 3]), (20, [0; 3])], &[2, 1, 0], || seed).unwrap();
+            let shoe = shoe(seed);
+            let got: Vec<&[Card]> = s.table.rounds().map(|r| &r.hands[0].cards[..]).collect();
+            assert_eq!(got, [[shoe[0], shoe[4]], [shoe[1], shoe[5]], [shoe[2], shoe[6]]]);
+            assert!(s.table.rounds().all(|r| r.dealer[..2] == [shoe[3], shoe[7]]));
+        }
+        // One place is dealt as it always was, and saved without a trace.
+        for seed in 1..200u64 {
+            let (mut one, mut other) = (rich(), rich());
+            deal_with(&mut one, Stake::Shells(20), [5, 0, 10], || seed).unwrap();
+            deal_places(&mut other, &[(20, [5, 0, 10])], &[1], || seed).unwrap();
+            assert_eq!(one, other);
+            let shoe = shoe(seed);
+            assert_eq!(one.table.round.as_ref().unwrap().hands[0].cards, [shoe[0], shoe[2]]);
+            assert!(!serde_json::to_string(&one).unwrap().contains("beside"));
+        }
+    }
+
+    #[test]
+    fn places_are_paid_for_together_or_not_at_all() {
+        let mut s = rich();
+        s.shells = 44;
+        let three = [(20, [0; 3]), (10, [5, 0, 0]), (10, [0; 3])];
+        let before = s.clone();
+        for bad in [&three[..], &[], &[(5, [0; 3]); 4], &[(5, [0; 3]), (201, [0; 3])], &[(5, [0; 3]), (5, [30, 0, 0])]] {
+            assert!(deal_places(&mut s, bad, &[2, 1, 0, 3][..bad.len()], || 1).is_err(), "{bad:?}");
+            assert_eq!(s, before);
+        }
+        s.shells = 45;
+        deal_places(&mut s, &three, &[2, 1, 0], || 3).unwrap();
+        assert_eq!(s.table.rounds().count(), 3);
+        if s.table.playing() {
+            assert_eq!(s.shells, 0);
+            assert!(deal_places(&mut s, &three, &[2, 1, 0], || 3).is_err());
+        }
+        // A treat takes one place, and takes the others' rounds off the table.
+        s.table = Table::shuffled(1);
+        places(&mut s, [10, 7], &[(0, [10, 9]), (0, [10, 8])]);
+        stand(&mut s);
+        stand(&mut s);
+        deal(&mut s, Stake::Sardine, || 1).unwrap();
+        assert!(s.table.beside.is_empty());
+    }
+
+    /// The top bet is shared, and each place knows where on the table it is.
+    #[test]
+    fn places_share_the_top_bet_and_keep_their_spots() {
+        let mut s = rich();
+        s.shells = 10_000;
+        assert!(deal_places(&mut s, &[(150, [0; 3]), (55, [0; 3])], &[1, 0], || 5).is_err());
+        assert!(deal_places(&mut s, &[(5, [0; 3]), (5, [0; 3])], &[1, 1], || 5).is_err());
+        assert!(deal_places(&mut s, &[(5, [0; 3])], &[3], || 5).is_err());
+        assert_eq!(s.shells, 10_000);
+        deal_places(&mut s, &[(150, [25; 3]), (50, [0; 3])], &[2, 0], || 5).unwrap();
+        assert_eq!([s.table.spot(0), s.table.spot(1)], [2, 0]);
+        assert!(s.table.is_sound());
+        assert_eq!(reloaded(&s).table, s.table);
+        s.table.spots = vec![1, 1];
+        assert!(!s.table.is_sound());
+        s.table.spots.clear();
+        assert!(!s.table.is_sound());
+    }
+
+    #[test]
+    fn insurance_is_answered_by_every_place_before_the_walrus_looks() {
+        // Places: a blackjack, sixteen, a blackjack. Cards by value: a card
+        // each, the ace, a card each, the hidden one.
+        for hole in [10, 7] {
+            let walrus = hole == 10;
+            let mut s = rich();
+            // As the deal leaves them under an ace.
+            places(&mut s, [1, hole], &[(20, [1, 10]), (40, [10, 6]), (60, [1, 13])]);
+            s.table.rounds_mut().for_each(|r| r.asks = true);
+            assert!(s.table.asking() && s.table.at() == 0 && s.table.current().unwrap().even_money());
+            // What a waiting table shows is the same whatever he has.
+            let shown = |s: &Purse| s.table.rounds().map(|r| (r.asks, r.insured, r.hands.clone())).collect::<Vec<_>>();
+            even_money(&mut s);
+            assert_eq!((s.table.at(), s.shells), (1, 880));
+            assert!(s.table.round.as_ref().unwrap().over() && !s.table.over() && !can_surrender(&s));
+            insure(&mut s);
+            assert_eq!((s.table.at(), s.shells), (2, 860));
+            let waiting = shown(&s);
+            assert_eq!(waiting[1].2[0], Hand::new(waiting[1].2[0].cards.clone()), "neither done nor settled");
+            assert!(s.table.is_sound() && !can_insure(&s));
+            // The one who waits can't be played.
+            let held = s.clone();
+            [hit, stand, double, split, surrender, insure].iter().for_each(|action| action(&mut s));
+            assert_eq!(s, held);
+            assert_eq!(reloaded(&s), s);
+            decline(&mut s);
+            if walrus {
+                assert!(s.table.over());
+                assert_eq!(all_outcomes(&s), [Outcome::EvenMoney, Outcome::Lose, Outcome::Push]);
+                // 40 even money, 60 insurance, 60 back.
+                assert_eq!(s.shells, 860 + 40 + 60 + 60);
+            } else {
+                // Only the sixteen is left to play.
+                assert_eq!((s.table.at(), s.shells), (1, 860));
+                stand(&mut s);
+                assert!(s.table.over());
+                let dealer = &s.table.round.as_ref().unwrap().dealer;
+                assert!(total(dealer).0 >= 17 && s.table.rounds().all(|r| &r.dealer == dealer));
+                assert_eq!(all_outcomes(&s)[0], Outcome::EvenMoney);
+                assert_eq!(all_outcomes(&s)[2], Outcome::Blackjack);
+            }
+            assert_eq!(i64::from(s.shells) - 1000, s.table.gain().shells);
+            settled(&s);
+        }
+        // Declining leaves a blackjack as undone as any hand while others are asked.
+        let mut s = rich();
+        rig(&mut s, &[1, 9, 1, 10, 7, 10]);
+        deal_places(&mut s, &[(20, [0; 3]), (20, [0; 3])], &[1, 0], || unreachable!()).unwrap();
+        decline(&mut s);
+        let first = s.table.round.as_ref().unwrap();
+        assert!(!first.asks && !first.over() && first.hands[0].outcome.is_none());
+        assert_eq!(s.table.at(), 1);
+    }
+
+    #[test]
+    fn a_place_done_early_waits_and_the_dealer_draws_once() {
+        // The first has a blackjack from the deal, the second gives up.
+        let mut s = rich();
+        places(&mut s, [9, 7], &[(20, [1, 10]), (20, [10, 6]), (20, [10, 6])]);
+        // A blackjack is done at the deal.
+        s.table.round.as_mut().unwrap().hands[0].done = true;
+        rig(&mut s, &[2]);
+        assert_eq!((s.table.at(), s.shells), (1, 940));
+        surrender(&mut s);
+        assert_eq!((s.table.at(), s.shells), (2, 940));
+        assert!(!s.table.over() && can_surrender(&s));
+        stand(&mut s);
+        // Nine and seven draws the two: eighteen.
+        assert_eq!(all_outcomes(&s), [Outcome::Blackjack, Outcome::Surrender, Outcome::Lose]);
+        assert_eq!(s.shells, 940 + 50 + 10);
+        assert_eq!(i64::from(s.shells) - 1000, s.table.gain().shells);
+        settled(&s);
+        // Even money on one and nothing left for the other: no card is drawn.
+        let mut s = rich();
+        places(&mut s, [1, 6], &[(10, [1, 13]), (10, [10, 6])]);
+        s.table.rounds_mut().for_each(|r| r.asks = true);
+        even_money(&mut s);
+        decline(&mut s);
+        rig(&mut s, &[10]);
+        hit(&mut s);
+        assert_eq!(all_outcomes(&s), [Outcome::EvenMoney, Outcome::Bust]);
+        assert_eq!((s.table.round.as_ref().unwrap().dealer.len(), s.shells), (2, 1000));
+        settled(&s);
+    }
+
+    #[test]
+    fn six_hands_at_most_on_the_whole_table() {
+        let mut s = rich();
+        places(&mut s, [10, 7], &[(5, [8, 8]), (5, [8, 8]), (5, [8, 8])]);
+        for hands in 4..=6 {
+            rig(&mut s, &[8, 8]);
+            assert!(can_split(&s), "{hands}");
+            split(&mut s);
+            assert_eq!(s.table.rounds().map(|r| r.hands.len()).sum::<usize>(), hands);
+        }
+        assert_eq!(s.table.round.as_ref().unwrap().hands.len(), MAX_HANDS);
+        assert!(!can_split(&s) && s.table.is_sound());
+        let full = s.clone();
+        split(&mut s);
+        assert_eq!(s, full);
+        // The second place has room of its own, the table has none.
+        (0..4).for_each(|_| stand(&mut s));
+        assert_eq!(s.table.at(), 1);
+        assert!(!can_split(&s) && can_double(&s));
+        // Each needs its stake at the press.
+        s.shells = 4;
+        assert!(!can_double(&s));
+        // Two places, two and four: full as well.
+        let mut s = rich();
+        places(&mut s, [10, 7], &[(5, [8, 8]), (5, [8, 8])]);
+        for _ in 0..4 {
+            rig(&mut s, &[8, 8]);
+            split(&mut s);
+        }
+        assert_eq!(s.table.rounds().map(|r| r.hands.len()).collect::<Vec<_>>(), [4, 1]);
+        assert!(!can_split(&s), "four in the first place");
+    }
+
+    #[test]
+    fn a_broken_table_of_places_is_refused() {
+        let mut s = rich();
+        places(&mut s, [10, 7], &[(5, [8, 9]), (5, [8, 9]), (5, [8, 9])]);
+        assert!(s.table.is_sound());
+        let broken = |change: fn(&mut Table)| {
+            let mut t = s.table.clone();
+            change(&mut t);
+            !t.is_sound()
+        };
+        assert!(broken(|t| t.round = None));
+        assert!(broken(|t| t.beside.push(t.beside[0].clone())));
+        assert!(broken(|t| t.beside[1].dealer[1] = Card(0)));
+        assert!(broken(|t| t.beside[1].stake = Stake::Sardine));
+        assert!(broken(|t| t.round.as_mut().unwrap().stake = Stake::Salmon));
+        assert!(broken(|t| t.beside[0].hands[0].cards.truncate(1)));
+        assert!(broken(|t| {
+            let hand = t.beside[0].hands[0].clone();
+            t.beside[0].hands = vec![hand.clone(); 4];
+            t.beside[1].hands = vec![hand; 2];
+        }));
+    }
+
+    /// Thousands of shoes, one to three places, any press at any time: the
+    /// purse is what it was, less every stake, plus everything returned.
+    #[test]
+    fn every_shell_is_paid_exactly_once() {
+        for seed in 1..6000u64 {
+            let n = 1 + (seed % 3) as usize;
+            let mut dice = seed;
+            let mut roll = |m: u64| {
+                dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                (dice >> 33) % m
+            };
+            let bets: Vec<(u32, [u32; 3])> = (0..n).map(|_| (5 + roll(40) as u32, [0; 3].map(|_| roll(2) as u32 * 5))).collect();
+            let mut s = Purse { shells: 10_000, table: Table::shuffled(seed), ..Default::default() };
+            deal_places(&mut s, &bets, &[2, 1, 0][..bets.len()], || unreachable!()).unwrap();
+            let staked: u32 = bets.iter().map(|(b, sides)| b + sides.iter().sum::<u32>()).sum();
+            if s.table.playing() {
+                assert_eq!(s.shells, 10_000 - staked);
+            }
+            let mut presses = 0;
+            while s.table.playing() {
+                // The same after a restart in the middle of it.
+                let mut other = reloaded(&s);
+                assert!(other == s && s.table.is_sound(), "{seed}");
+                let action = MOVES[roll(MOVES.len() as u64) as usize];
+                let had = s.shells;
+                action(&mut s);
+                action(&mut other);
+                assert_eq!(other, s, "{seed}");
+                // Only stakes leave while the table is on.
+                assert!(!s.table.playing() || s.shells <= had, "{seed}");
+                assert!(s.table.rounds().map(|r| r.hands.len()).sum::<usize>() <= if n == 1 { MAX_HANDS } else { MAX_ON_TABLE });
+                presses += 1;
+                assert!(presses < 500, "{seed}");
+            }
+            assert_eq!(i64::from(s.shells) - 10_000, s.table.gain().shells, "{seed}");
+            assert!(s.table.is_sound() && s.table.over(), "{seed}");
+            settled(&s);
+        }
     }
 }
