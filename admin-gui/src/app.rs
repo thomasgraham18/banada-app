@@ -143,7 +143,6 @@ pub struct App {
     /// The link token to the Discord bot (Bot page; status for /server).
     pub discord: crate::discord_card::DiscordUi,
     pub signin: crate::signin_card::SignInUi,
-    #[allow(dead_code)] // for Friends > Who gets in
     pub owner: crate::owner_card::OwnerUi,
     /// The Bot page.
     pub bot: crate::bot_page::BotUi,
@@ -512,6 +511,12 @@ impl eframe::App for App {
             Screen::Setup => pages::setup::draw(self, ui),
             Screen::Builder => builder::draw(self, ui),
         }
+        // These pages have no line of their own for how a job or a save went.
+        if matches!(self.screen, Screen::Release | Screen::Buddies | Screen::McServer | Screen::Bot) {
+            if let Some((words, bad)) = self.status.take() {
+                self.toast.say(words, bad);
+            }
+        }
         let k = panes::window_scale(ui.ctx());
         self.toast.show(ui.ctx(), k);
         // Last, so the window's edges sit on top of everything.
@@ -626,16 +631,6 @@ impl App {
         self.new_game = None;
         self.confirm_delete = None;
         self.status = None;
-    }
-}
-
-/// What the public address says, in words, with a colour.
-pub fn tunnel_text(app: &App) -> (egui::Color32, &'static str) {
-    match app.tunnel {
-        Some(Tunnel::Up) => (kit::pal::mint(), "Online"),
-        Some(Tunnel::NotPublished) => (kit::pal::amber(), "Reachable, nothing published yet"),
-        Some(Tunnel::Down) => (kit::pal::error(), "Can't be reached"),
-        None => (kit::pal::muted(), "Checking…"),
     }
 }
 

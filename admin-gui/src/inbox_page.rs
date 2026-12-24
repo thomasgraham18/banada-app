@@ -84,12 +84,6 @@ impl InboxUi {
         self.items.iter().filter(|i| i.state == State::Open).count()
     }
 
-    /// Someone needs help, or sent files the owner hasn't seen.
-    #[allow(dead_code)] // the menu's mark, if it wants one
-    pub fn needs_a_look(&self) -> bool {
-        self.open_items() > 0 || self.files.unseen()
-    }
-
     /// Read the list again at the next frame.
     pub fn look_again(&mut self) {
         self.last = None;

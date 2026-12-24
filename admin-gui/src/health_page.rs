@@ -13,10 +13,8 @@ use banada_admin::{
     health::{self, KeyState},
     usage,
 };
-use banada_ui as kit;
-use eframe::egui::{self, RichText};
 
-use crate::{app::App, layout, theme::*};
+use crate::{app::App, theme::*};
 
 /// The keys Banada trusts, built in here too so the page can compare.
 const CONTENT_PUBLIC_KEY: &str = include_str!("../../client/content_pubkey.txt");

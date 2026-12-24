@@ -9,7 +9,7 @@ use banada_ui::{
 use eframe::egui::{self, vec2, Color32, Rect, Sense};
 
 use super::{friends, people::Person, release, server, Press, SITE};
-use crate::{app::App, pages::friends::FriendsTab, release_run::State, usage_page, worker::Tunnel};
+use crate::{app::App, pages::friends::FriendsTab, release_run::State, worker::Tunnel};
 
 /// One thing to stand on the ground, and where it leads.
 struct Spot {

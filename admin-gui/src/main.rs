@@ -17,7 +17,6 @@ mod help;
 mod files_card;
 mod logs_card;
 mod inbox_page;
-mod layout;
 mod log;
 mod mcserver_page;
 mod minecraft_page;

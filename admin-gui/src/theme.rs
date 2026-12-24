@@ -4,32 +4,11 @@
 //! live here, built from the same tokens.
 
 use banada_ui as kit;
-use eframe::egui::{self, Color32, FontId};
+use eframe::egui::{self, Color32};
 
-pub use kit::{human_size, link, plural, primary_button};
+pub use kit::plural;
 
-/// Admin looks like Banada (Line Igloo); the violet ADMIN tag, the window's
-/// name and its icon tell the two apart. Screens use these constants, so the
-/// look is set in one place.
-pub const ACCENT: Color32 = kit::ARCTIC.accent;
 pub const BG: Color32 = kit::ARCTIC.ground;
-
-pub const HOVER_BG: Color32 = kit::ARCTIC.hover;
-
-/// UI text.
-pub fn regular(size: f32) -> FontId {
-    kit::text(size)
-}
-
-/// Semibold UI text: titles, selected rows.
-pub fn bold(size: f32) -> FontId {
-    kit::text_strong(size)
-}
-
-/// Paths and file names in trees (also has the ▸ ▾ arrows).
-pub fn mono(size: f32) -> FontId {
-    kit::mono(size)
-}
 
 /// Banada's fonts and dark style, plus the editor's taller controls.
 pub fn setup(ctx: &egui::Context) {
@@ -43,15 +22,7 @@ pub fn setup(ctx: &egui::Context) {
     });
 }
 
-// ---------------------------------------------------------------- Widgets ---
 
-/// A quiet outlined button.
-pub fn outline_button(ui: &mut egui::Ui, text: &str, enabled: bool) -> bool {
-    kit::secondary_button(ui, text, enabled)
-}
-
-// Form fields: shared with the Server panel, so they live in `banada-ui`.
-pub use kit::form::{field_label, text_field, text_field_hint};
 
 /// The logo ("Banada" in the neon script) with an "Admin" tag, at the top
 /// of the sidebar and the setup screen.

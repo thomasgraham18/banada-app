@@ -4,14 +4,11 @@
 //! Publishing and the message are on Today; Setup saves your name here.
 
 use banada_admin::{site_settings::SiteSettings, Bump, PackPlan, PackState, PublishOptions};
-use banada_ui as kit;
-use eframe::egui::{self, RichText};
 
 use crate::{
     app::App,
-    layout,
+   
     theme::*,
-    worker::Tunnel,
 };
 
 /// One pack that publishing would change.
@@ -147,16 +144,6 @@ pub(crate) fn save_name(app: &mut App, name: &str) {
         site.form.owner = Some(name.to_owned());
         save_site(app, |form, next| next.owner = form.owner.clone());
     }
-}
-
-fn cleaned_text(text: &Option<String>) -> String {
-    text.as_deref().unwrap_or_default().trim().to_owned()
-}
-
-/// The download link with two lines to paste into Discord.
-pub fn copy_invite(app: &mut App, ctx: &egui::Context) {
-    ctx.copy_text(invite_text());
-    app.status = Some((format!("Copied the invite ({DOWNLOAD_PAGE}). Paste it to a friend on Discord."), false));
 }
 
 /// "GET /manifests/a-long-pack-name.json 200", with a long path shortened.

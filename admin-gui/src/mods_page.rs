@@ -1,6 +1,5 @@
 //! Other games' and downloads' packs and games: making, renaming and deleting
-//! them (`pages::packs` draws them), and the old pages' message line, which a
-//! few other pages still use.
+//! them. `pages::packs` draws them.
 
 use crate::pages::packs::builder;
 use banada_admin::{
@@ -9,8 +8,6 @@ use banada_admin::{
     LocationConfig, LocationKind, PackConfig, PackState,
 };
 use banada_core::manifest::is_safe_id;
-use banada_ui as kit;
-use eframe::egui::{self, RichText};
 
 use crate::{app::App, theme::*};
 
@@ -73,38 +70,6 @@ pub enum Act {
     AskDelete(DeleteTarget),
     CancelDelete,
     ConfirmDelete,
-}
-
-/// The message line: progress, the last result, or what is running.
-pub fn message_line(ui: &mut egui::Ui, app: &App) {
-    status_line(ui, &app.progress, &app.status, &app.busy);
-}
-
-/// `message_line` for a page that has parts of the app borrowed.
-pub fn status_line(ui: &mut egui::Ui, progress: &Option<String>, status: &Option<(String, bool)>, busy: &Option<String>) {
-    let message = match (progress, status, busy) {
-        (Some(p), _, _) => Some((p.clone(), false)),
-        (None, Some(s), _) => Some(s.clone()),
-        (None, None, Some(b)) => Some((format!("{}…", capitalise(b)), false)),
-        _ => None,
-    };
-    if let Some((text, is_error)) = message {
-        // News fades in, so that something finishing is seen.
-        let shown = crate::layout::arrival(ui, "status", &text, 0.35);
-        ui.horizontal(|ui| {
-            ui.multiply_opacity(shown);
-            if busy.is_some() {
-                ui.spinner();
-            }
-            ui.add(egui::Label::new(RichText::new(text).color(if is_error { kit::pal::error() } else { kit::pal::text_body() })).wrap());
-        });
-        ui.add_space(12.0);
-    }
-}
-
-fn capitalise(s: &str) -> String {
-    let mut c = s.chars();
-    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
 /// What a delete asks, saying what will be lost.
