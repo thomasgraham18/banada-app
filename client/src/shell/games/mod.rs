@@ -593,15 +593,11 @@ pub(in crate::shell) fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str
 pub(in crate::shell) struct Who {
     pub opened: Opened,
     pub name: String,
-    /// The buddy's own glow.
-    pub color: Color32,
-    pub dressed: Dressed,
 }
 
 impl Who {
     pub fn of(settings: &Settings) -> Who {
-        let dressed = buddy::of(settings);
-        Who { opened: Opened::of(&settings.buddy), name: settings.buddy.name.clone(), color: art::glow_color(dressed.buddy.glow), dressed }
+        Who { opened: Opened::of(&settings.buddy), name: settings.buddy.name.clone() }
     }
 }
 
@@ -628,6 +624,11 @@ const IN_THE_ROOM: [Page; 5] = [Page::GameNight, Page::Igloo21, Page::Holdem, Pa
 /// Set on the context when "All games" was pressed, for the game room to show
 /// its list rather than the table it was at.
 const ALL_GAMES: &str = "all-games";
+
+/// The room's list next, rather than the table it was at.
+pub(in crate::shell) fn to_all_games(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(ALL_GAMES), true));
+}
 
 /// The game room's button was pressed since the last time this was asked.
 fn all_games_pressed(ctx: &egui::Context) -> bool {
@@ -671,7 +672,7 @@ pub(in crate::shell) fn menu(ui: &mut egui::Ui, here: Page, who: &Who, purse: Op
         let chosen = games.iter().position(|(_, p)| *p == here).unwrap_or(0);
         if let Some(i) = kit::menu(ui, &items, chosen, 0) {
             if games[i].1 == Page::GameNight {
-                ui.data_mut(|d| d.insert_temp(egui::Id::unique(ALL_GAMES), true));
+                to_all_games(ui.ctx());
             }
             if games[i].1 != here {
                 nav = Some(Nav::Go(games[i].1));
@@ -702,33 +703,20 @@ impl Spot<'_> {
 fn picture_size(page: Page, narrow: bool) -> (f32, f32) {
     let wide_of = |what: Sticker, tall: f32| (tall, (what.size().x / what.size().y * tall).min(64.0));
     match page {
-        Page::Buddy => {
-            let side = if narrow { 46.0 } else { 56.0 };
-            (side, side)
-        }
-        Page::GameNight => (if narrow { 42.0 } else { 52.0 }, if narrow { 46.0 } else { 56.0 }),
         Page::Bricks => wide_of(Sticker::BrickStack, if narrow { 42.0 } else { 52.0 }),
         Page::Pantry => wide_of(Sticker::TreatJarFull, if narrow { 42.0 } else { 52.0 }),
         _ => wide_of(Sticker::MarketStall, if narrow { 42.0 } else { 52.0 }),
     }
 }
 
-/// The buddy and its places in one slim bar at the sheet's unit (0, 0), the
+/// Brick by Brick and the two shops in one slim bar at the sheet's unit (0, 0), the
 /// same on each of them, with the purse against the right edge of `width`
-/// units: a click swaps what is under it. In a narrow window only the chosen
-/// place keeps its name. A place that isn't open yet is dim and says when it
+/// units: a click swaps what is under it. The buddy and the game room have signs
+/// of their own on the post. Beside a purse too long for the names, only the
+/// chosen place keeps its. A place that isn't open yet is dim and says when it
 /// opens under the pointer. Takes no room: it is `bar_height(width)` tall.
 pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: Page, who: &Who, purse: Option<&Purse>) -> Option<Nav> {
-    let places: Vec<(Page, &str)> = std::iter::once((Page::Buddy, who.name.as_str()))
-        .chain(PLACES.iter().map(|(page, name, _)| (*page, *name)).filter(|(page, _)| *page != Page::Levels && (*page == Page::GameNight || !IN_THE_ROOM.contains(page))))
-        .collect();
-    let lit = match here {
-        Page::Fair => Page::GameNight,
-        // Levels is part of the buddy's own page.
-        Page::Levels => Page::Buddy,
-        _ if IN_THE_ROOM.contains(&here) => Page::GameNight,
-        _ => here,
-    };
+    let places: Vec<(Page, &str)> = PLACES.iter().map(|(page, name, _)| (*page, *name)).filter(|(page, _)| *page != Page::Levels && !IN_THE_ROOM.contains(page)).collect();
     let small = width < NARROW_BAR;
     let height = bar_height(width);
     // Measured with every name, then again with only the chosen one's.
@@ -736,11 +724,10 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
         let spots: Vec<Spot> = places
             .iter()
             .map(|&(page, name)| {
-                let chosen = page == lit;
+                let chosen = page == here;
                 let words = (!narrow || chosen).then(|| {
-                    let shown = if page == Page::GameNight { "Game room" } else { name };
                     let font = fit.font(mono_bold, if narrow { 16.0 } else { 17.0 });
-                    ui.painter().layout_job(kit::spaced_job(&shown.to_uppercase(), font, kit::pal::muted(), 0.12))
+                    ui.painter().layout_job(kit::spaced_job(&name.to_uppercase(), font, kit::pal::muted(), 0.12))
                 });
                 let pad = match (narrow, chosen) {
                     (false, _) => (20.0, 28.0),
@@ -781,10 +768,10 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
         x = rect.right();
         let open = who.opened.has(page);
         let enabled = open && ui.is_enabled();
-        let chosen = page == lit;
+        let chosen = page == here;
         let response = ui.interact(rect, ui.scope_id().with(("place", i)), if enabled { Sense::click() } else { Sense::hover() });
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, chosen, name));
-        let color = if page == Page::Buddy { who.color } else { place_color(page) };
+        let color = place_color(page);
         let hot = enabled && response.hovered();
         let alpha = if enabled { 1.0 } else { 0.35 };
         let painter = ui.painter();
@@ -800,8 +787,6 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
         let painter = ui.painter();
         let tint = Color32::WHITE.gamma_multiply(alpha);
         match page {
-            Page::Buddy => pictures::buddy_tile(painter, art, &who.dressed, alpha),
-            Page::GameNight => igloo_art::paint_walrus(painter, art.center() + vec2(0.0, art.height() * 0.36), art.width() * 0.82, igloo_art::Walrus::Calm, sprite::Pose { alpha, ..Default::default() }),
             Page::Bricks => kit::sticker::paint_in(painter, kit::sticker::fitted(art, Sticker::BrickStack, 0.5), Sticker::BrickStack, sprite::Pose { alpha, ..Default::default() }),
             Page::Pantry => pictures::pantry(painter, art, tint),
             _ => pictures::market(painter, art, tint),
@@ -832,14 +817,8 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
         if let Some(hint) = hint {
             response.on_hover_text(hint);
         }
-        // The game room's own place goes back to its list, too.
-        if pressed && (page != here || page == Page::GameNight) {
-            if page == Page::GameNight {
-                ui.data_mut(|d| d.insert_temp(egui::Id::unique(ALL_GAMES), true));
-            }
-            if page != here {
-                nav = Some(Nav::Go(page));
-            }
+        if pressed && page != here {
+            nav = Some(Nav::Go(page));
         }
     }
     if let Some(purse) = purse {

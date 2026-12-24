@@ -26,11 +26,16 @@ Semantic Versioning.
   name and rank before Banada opens instead of hatching one.
 
 ### Changed
+- Buying many levels at once asks first when it takes more than half your shells, and says what is left.
+- The main button looks the same on every page: filled coral.
+- The bar at the top of your buddy's pages has Brick by Brick, the Pantry and the Snow Market, with their names
+  in the smallest window too. Your buddy and the game room have their own signs at the left.
+- The lifebuoy at the bottom left says "Help" now.
 - Game hours has a new look: your hours in big, a bar for each month you can click to see its games, and buttons at the top to get to the other PC tools.
 - **Kings of the Ice has a new table:** a board of ice with the other buddy in the igloo doorway behind it,
   yours beside it, and the seldom-used things under More. The menu steps aside while you play.
 - **The sidebar is a signpost now.** Seven signs with pictures: Home, your buddy, Games, Minecraft, Mods, Files and
-  Movies. Your buddy stands in the snow at the bottom on every page. On Home the village runs on behind it.
+  Movies. Your buddy stands in the snow at the bottom, unless it is on the page already. On Home the village runs on behind it.
 - Games have their own sign. Downloads and Send files share one, called Files, with a switch between them.
 - Activity is a small bell at the bottom, beside Request help and Settings. It counts what is new.
 - WinUtil and Game hours moved to Settings, under "This PC".

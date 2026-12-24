@@ -18,14 +18,6 @@ fn sticker_tile(painter: &Painter, rect: Rect, what: Sticker, color: Color32) {
     sticker::paint_in(painter, sticker::fitted(rect, what, 0.5), what, pose);
 }
 
-/// The player's buddy as dressed. Kept on its own: portraits will replace it.
-pub fn buddy_tile(painter: &Painter, rect: Rect, dressed: &Dressed, alpha: f32) {
-    // The animals leave room around themselves in their drawing.
-    let size = (rect.height() * 1.1).min(rect.width());
-    let foot = buddy::standing(dressed, rect.center_bottom(), size);
-    kit::buddy::paint_buddy(painter, dressed, foot, size, Pose { alpha, ..Pose::default() });
-}
-
 /// A beat over the ice.
 pub fn polar_pulse(painter: &Painter, rect: Rect, color: Color32) {
     sticker_tile(painter, rect, Sticker::PolarPulse, color);
