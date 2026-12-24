@@ -49,6 +49,8 @@ pub(super) struct Solo {
     scene: ft::Scene,
     /// The table as last laid out: where a tip flies.
     places: Option<Places>,
+    /// The shoe's last swap, or the one going on.
+    swap: ft::shoe::Swap,
     /// What of the saved table is on screen; `None` until the page has looked.
     show: Option<Show>,
     /// When the next step may be taken.
@@ -91,6 +93,7 @@ impl Default for Solo {
             owes: false,
             scene: Default::default(),
             places: None,
+            swap: Default::default(),
             show: None,
             ready_at: 0.0,
             result_at: None,
@@ -154,7 +157,7 @@ fn side_pile(spot: usize, kind: SideKind) -> Pile {
 impl Solo {
     /// What stays when the page is left.
     pub fn kept(&mut self) -> Solo {
-        Solo { bets: std::mem::take(&mut self.bets), owes: self.owes, hand: self.hand, history: std::mem::take(&mut self.history), ..Solo::default() }
+        Solo { bets: std::mem::take(&mut self.bets), owes: self.owes, hand: self.hand, history: std::mem::take(&mut self.history), swap: self.swap, ..Solo::default() }
     }
 
     /// Another way to play is chosen: what is found on the table when this one

@@ -253,7 +253,7 @@ impl Cards {
                 let unit = economy::bet_unit(igloo.get());
                 self.solo.bets.keep(unit);
             }
-            if matches!(*word, "places" | "places-over" | "bets") {
+            if matches!(*word, "places" | "places-over" | "bets" | "reshuffle") {
                 self.preview_places(word, igloo);
             }
             igloo.update(|s| match *word {

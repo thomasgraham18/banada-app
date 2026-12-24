@@ -28,6 +28,8 @@ Semantic Versioning.
 - **Button clicks:** a soft keyboard tap on Banada's buttons, with its own switch under Settings > Sound.
 - **New tooltips** everywhere: glowing cards in the colour of what they explain, and a shared card for
   side bets that shows each winning hand as little cards.
+- **A new card box** at Igloo 21 that empties as you play. When it runs low a penguin in a bow tie swaps it,
+  and Deal waits five seconds while the cards are reshuffled. Your chips can go down meanwhile.
 
 ## [0.110.0] - 2026-12-24
 

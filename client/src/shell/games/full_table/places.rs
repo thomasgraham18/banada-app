@@ -235,7 +235,7 @@ pub(in crate::shell::games) struct Places {
     pub act: f32,
     /// Units to a pixel of the drawing's picture of Mr. Walrus.
     pub wal: f32,
-    /// The shoe, in units.
+    /// The middle of the shoe's foot, in units.
     pub shoe: Pos2,
     /// Where chips to and from the purse go, in units. The drawing's place; a
     /// screen may put it where its own top row drew the shells.
@@ -292,7 +292,7 @@ impl Places {
             mine_w: pick(104.0, 76.0),
             act: pick(808.0, 500.0) + e,
             wal: pick(0.62, 0.385),
-            shoe: pos2(cx + pick(262.0, 158.0), pick(276.0, 160.0) + e),
+            shoe: pos2(cx + pick(279.0, 170.0), yb + pick(18.0, 11.0)),
             purse: pos2(vw - pick(160.0, 110.0), pick(60.0, 36.0)),
             shoeless: false,
             long: false,
@@ -319,7 +319,7 @@ impl Places {
         (p.spot, p.r) = (pick(598.0, 397.0) + e, pick(48.0, 34.0));
         (p.rack, p.rack_d) = (pick(718.0, 486.0) + e, pick(76.0, 52.0));
         p.act = pick(790.0, 542.0) + e;
-        p.shoe = pos2(cx + pick(263.0, 163.0), p.yb - pick(26.0, 12.0) + pick(40.0, 22.0));
+        p.shoe = pos2(cx + pick(279.0, 170.0), p.yb + pick(31.0, 19.0));
         p.purse = pos2(p.vw - pick(170.0, 110.0), pick(60.0, 36.0));
         p
     }

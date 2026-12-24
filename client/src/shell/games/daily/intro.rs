@@ -56,6 +56,7 @@ impl Daily {
         ice::wall(ui.painter(), &places);
         scene.walrus(ui.painter(), &places);
         ice::table(ui.painter(), &places);
+        scene.shoe(ui.painter(), &places);
         match self.hands.problem() {
             Some(problem) => self.trouble_here(ui, &places, problem),
             None => labels::bubble(ui, &places, &mut self.felt.scene, "Same ten for all of you. No excuses."),
