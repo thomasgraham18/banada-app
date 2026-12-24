@@ -1,10 +1,12 @@
 //! Banada Admin's Server page, in the drawing's look. Banada Panel keeps the
 //! page in `lib.rs`; what the two show and do is the same code. One file a
-//! tab; `pops.rs` has the pop-ups and `none.rs` what stands before there is a
-//! server.
+//! tab; `pops.rs` has the pop-ups (`create.rs` and `mcupdate.rs` the two long
+//! ones) and `none.rs` what stands before there is a server.
 
 mod backups;
 mod console;
+mod create;
+mod mcupdate;
 mod mods;
 mod modsettings;
 mod none;

@@ -42,7 +42,7 @@ pub(super) fn draw(ui: &mut egui::Ui, p: Page, cx: &mut Cx, folder: &Path) {
         notes.0 = files;
     }
     let tracks = Tracks::new(&[Fr(1.5), Fr(1.0)]).wide(&[Fr(2.0), Fr(1.0)]).small(&[Fr(1.2), Fr(1.0)]).tight(&[Fr(1.0)]);
-    let cells = [Cell::scroll(), Cell::scroll()];
+    let cells = [Cell::scroll(), Cell::scroll().glow()];
     panes::grid(ui, p, "backups", &tracks, &cells, |ui, i| match i {
         0 => kept(ui, p.k, cx, &list, &level),
         _ => safety(ui, p, cx, &list),
@@ -102,7 +102,9 @@ fn kept(ui: &mut egui::Ui, k: K, cx: &mut Cx, list: &[Backup], level: &str) {
         panes::empty(ui, k, Sticker::SnowGlobe, "No backups yet", "Back up now, or let it happen by itself.");
         return;
     }
-    panes::sec(ui, k, "Go back to", "Click one. Taller is bigger", |ui| {
+    // One bar has nothing to be compared with, and looks like an empty box.
+    let chart = list.len() > 1;
+    panes::sec(ui, k, "Go back to", if chart { "Click one. Taller is bigger" } else { "" }, |ui| {
         let shown = &list[..list.len().min(BARS)];
         let most = shown.iter().map(|b| b.size).max().unwrap_or(1).max(1);
         let picked = cx.page.page.backups.picked.as_ref();
@@ -117,8 +119,10 @@ fn kept(ui: &mut egui::Ui, k: K, cx: &mut Cx, list: &[Backup], level: &str) {
             .collect();
         let day = |b: Option<&Backup>| b.and_then(|b| b.modified).map_or_else(String::new, words::day);
         let ends = (day(shown.last()), day(shown.first()));
-        if let Some(i) = panes::tl(ui, k, &ticks, shown.len() - 1 - at, (&ends.0, &ends.1)) {
-            cx.page.page.backups.picked = shown.get(shown.len() - 1 - i).map(|b| b.file.clone());
+        if chart {
+            if let Some(i) = panes::tl(ui, k, &ticks, shown.len() - 1 - at, (&ends.0, &ends.1)) {
+                cx.page.page.backups.picked = shown.get(shown.len() - 1 - i).map(|b| b.file.clone());
+            }
         }
         if let Some(b) = shown.get(at) {
             Row::new(&when(b)).sub(&line(cx, list, at, level)).show_with(ui, k, |ui| back(ui, k, cx, b, "Go back to this one", Size::Big));

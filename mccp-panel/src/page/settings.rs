@@ -28,7 +28,7 @@ pub(super) fn draw(ui: &mut egui::Ui, p: Page, cx: &mut Cx) {
         panes::gap(ui, k, 14.0);
     }
     let tracks = Tracks::new(&[Fr(1.1), Fr(1.0), Fr(1.0)]).wide(&[Fr(1.0), Fr(1.0), Fr(1.0)]).small(&[Fr(1.0), Fr(1.0)]).tight(&[Fr(1.0)]);
-    let first = if p.small { Cell::full() } else { Cell::scroll() };
+    let first = if p.small { Cell::full() } else { Cell::scroll().glow() };
     let cells = [first, Cell::scroll(), Cell::scroll()];
     panes::grid(ui, p, "server-settings", &tracks, &cells, |ui, i| match i {
         0 => card(ui, p, cx),

@@ -107,7 +107,7 @@ pub(super) fn draw(ui: &mut egui::Ui, p: Page, cx: &mut Cx, folder: &Path) {
     }
     let seen = last_on(cx, folder, &view.all);
     let tracks = Tracks::new(&[Fr(1.0), Fr(1.5)]).wide(&[Fr(1.0), Fr(1.8)]).tight(&[Fr(1.0)]);
-    let cells = [Cell::scroll(), Cell::scroll()];
+    let cells = [Cell::scroll(), Cell::scroll().glow()];
     panes::grid(ui, p, "players", &tracks, &cells, |ui, i| match i {
         0 => list(ui, p, cx, &view, &seen),
         _ => picked(ui, p, cx, &view, folder),
@@ -251,6 +251,7 @@ fn picked(ui: &mut egui::Ui, p: Page, cx: &mut Cx, view: &View, folder: &Path) {
     }
     if !online {
         panes::fade(ui, k, "Not on the server, so only the list buttons work.");
+        panes::gap(ui, k, 12.0);
     }
     help(ui, k, cx, view, &name, online);
     panes::sec(ui, k, "For fun", "", |ui| {
@@ -301,6 +302,7 @@ fn card(ui: &mut egui::Ui, p: Page, cx: &mut Cx, view: &View, name: &str, online
             act(ui, k, cx, view, name, Act::GoTo, "Take me to them");
             act(ui, k, cx, view, name, Act::ToMe, "Bring them to me");
         });
+        panes::gap(ui, k, 8.0);
         let mut words = std::mem::take(&mut cx.page.players.words);
         let ready = online && !words.trim().is_empty();
         let typed = words.clone();

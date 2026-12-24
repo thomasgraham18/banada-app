@@ -79,6 +79,7 @@ pub(super) fn draw(ui: &mut egui::Ui, p: Page, cx: &mut Cx) {
             cx.page.page.console.only = i;
         }
     });
+    panes::gap(ui, k, 10.0);
     panes::srch(ui, k, &mut cx.page.console_filter, "Show only lines with\u{2026}", |ui| {
         if panes::button(ui, k, Btn::Quiet, Size::Usual, "Copy", "Copy the lines shown").clicked() {
             let text: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();

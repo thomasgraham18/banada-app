@@ -378,7 +378,7 @@ fn runs_on(ui: &mut egui::Ui, p: Page, cx: &mut Cx) {
         memory(ui, p, cx, alive);
         java_row(ui, p, cx, info.as_ref().and_then(|i| i.minecraft_version.as_deref()), alive);
         if let Some(info) = &info {
-            super::pops::minecraft_row(ui, k, cx, info);
+            super::mcupdate::minecraft_row(ui, k, cx, info);
         }
         let folder = info.as_ref().map(|i| i.folder.display().to_string()).unwrap_or_default();
         Row::new(&folder).sub("The server\u{2019}s folder").show_with(ui, k, |ui| {
