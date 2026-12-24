@@ -485,8 +485,9 @@ fn check(age: usize) {
                     let reach = reaches(&f.model, emote, four);
                     let count = ((long(emote) + 1.0) * 30.0) as usize;
                     let mut frames: Vec<_> = (0..count).map(|n| pose(emote, n as f32 / 30.0 - 0.5, four, &reach).0).collect();
-                    let [before, after] = solids.settle(&f.model, Some((&f.moves, "idle", 0.0)), &mut frames);
-                    lines.lock().unwrap().push((after, format!("{:12} {:8} {:5.2} -> {:5.2}", species.word(), emote, before, after)));
+                    let clip = Some((&f.moves, "idle", 0.0));
+                    let ([before, after], [calm, sharp], twitch) = solids.calmly(&f.model, clip, &mut frames);
+                    lines.lock().unwrap().push((after, twitch, format!("{:12} {:8} deep {:5.2} -> {:5.2}   sharpest {:4.2} -> {:4.2}{}", species.word(), emote, before, after, calm, sharp, if twitch { "  TWITCH" } else { "" })));
                 }
             });
         }
@@ -494,10 +495,11 @@ fn check(age: usize) {
     let mut lines = lines.into_inner().unwrap();
     lines.sort_by(|a, b| b.0.total_cmp(&a.0));
     let still = lines.iter().filter(|l| l.0 > 0.3).count();
-    for (_, line) in &lines {
+    let twitches = lines.iter().filter(|l| l.1).count();
+    for (_, _, line) in &lines {
         println!("{line}");
     }
-    println!("{} of {} still more than 0.3 deep (a buddy is about 20 tall)", still, lines.len());
+    println!("{} of {} still more than 0.3 deep (a buddy is about 20 tall), {} twitch", still, lines.len(), twitches);
 }
 
 fn main() {
@@ -536,7 +538,7 @@ fn main() {
                     if !raw {
                         let solids = Solids::of(&f.model);
                         let mut frames: Vec<_> = posed.iter().map(|(moves, _)| moves.clone()).collect();
-                        let [before, after] = solids.settle(&f.model, Some((&f.moves, "idle", 0.0)), &mut frames);
+                        let ([before, after], _, _) = solids.calmly(&f.model, Some((&f.moves, "idle", 0.0)), &mut frames);
                         eprintln!("{name} {emote}: {before:.2} deep before, {after:.2} after");
                         let mut worst: Option<(f32, usize, &str, String)> = None;
                         for (n, moves) in frames.iter().enumerate() {

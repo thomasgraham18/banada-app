@@ -180,6 +180,41 @@ impl Solids {
         most
     }
 
+    /// How sharply a paw changes speed or direction anywhere in a move: the most
+    /// its place differs from the middle of where it was a frame before and is a
+    /// frame after, in the model's units. For telling a twitch from a move.
+    pub fn sharpest(&self, model: &Model, clip: Option<(&Moves, &str, f32)>, frames: &[Vec<(&'static str, Move)>]) -> f32 {
+        let paws: Vec<Vec<V3>> = frames
+            .iter()
+            .map(|moves| {
+                let places = model.places(&Stance { clip, moves: moves.clone(), ..Stance::default() });
+                self.balls.iter().filter_map(|side| side.last()).map(|ball| at(&places[ball.joint], ball.middle)).collect()
+            })
+            .collect();
+        paws.windows(3)
+            .flat_map(|w| (0..w[1].len()).map(move |k| (0..3).map(|i| (w[1][k][i] - (w[0][k][i] + w[2][k][i]) / 2.0).powi(2)).sum::<f32>().sqrt()))
+            .fold(0.0, f32::max)
+    }
+
+    /// `settle`, held more firmly until no paw turns much more sharply than the
+    /// move as written does. Returns how deep before and after, how sharp before
+    /// and after, and whether it still twitches.
+    pub fn calmly(&self, model: &Model, clip: Option<(&Moves, &str, f32)>, frames: &mut Vec<Vec<(&'static str, Move)>>) -> ([f32; 2], [f32; 2], bool) {
+        let written = frames.clone();
+        let calm = self.sharpest(model, clip, &written);
+        let mut out = ([0.0; 2], [calm; 2], false);
+        for firm in [1.0, 5.0, 25.0] {
+            *frames = written.clone();
+            let deep = self.settle(model, clip, frames, firm);
+            let sharp = self.sharpest(model, clip, frames);
+            out = (deep, [calm, sharp], sharp > 1.6 * calm + 0.15);
+            if !out.2 {
+                break;
+            }
+        }
+        out
+    }
+
     /// How deep each arm goes in a stance.
     pub fn check(&self, model: &Model, stance: &Stance) -> [f32; 2] {
         self.depths(&model.places(stance))
@@ -188,7 +223,9 @@ impl Solids {
     /// Turns the arms out of the body in every frame of a move: `frames` are the
     /// joints moved on top of `clip`, one list for each frame in order. Returns
     /// how deep the worst frame went before and goes after, in the model's units.
-    pub fn settle(&self, model: &Model, clip: Option<(&Moves, &str, f32)>, frames: &mut [Vec<(&'static str, Move)>]) -> [f32; 2] {
+    /// `firm`: 1 as a rule; more holds each frame closer to its neighbours, for a
+    /// move that came out twitching (`calmly` does that by itself).
+    pub fn settle(&self, model: &Model, clip: Option<(&Moves, &str, f32)>, frames: &mut [Vec<(&'static str, Move)>], firm: f32) -> [f32; 2] {
         let places = |moves: &[(&'static str, Move)]| model.places(&Stance { clip, moves: moves.to_vec(), ..Stance::default() });
         let worst = |frames: &[Vec<(&'static str, Move)>]| frames.iter().map(|f| self.depths(&places(f))).map(|d| d[0].max(d[1])).fold(0.0, f32::max);
         let before = worst(frames);
@@ -205,22 +242,35 @@ impl Solids {
         let mut turns: [Vec<[f32; 4]>; 2] = [vec![[0.0; 4]; frames.len()], vec![[0.0; 4]; frames.len()]];
         for side in 0..2 {
             // Found frame by frame and smoothed, then put right again from the smooth one, less smoothed each time.
-            for (round, reach) in [(0, 4_usize), (1, 2), (2, 1), (3, 0)] {
+            for (round, reach) in [(0, 4_usize), (1, 2), (2, 1), (3, 0), (4, 0), (5, 0)] {
                 let smooth = turns[side].clone();
                 let mut by = [0.0_f32; 4];
                 for (n, frame) in frames.iter().enumerate() {
                     // As little as it takes, and close to the frame before (or to the smooth one).
-                    let was = if round == 0 { by } else { smooth[n] };
+                    // In the last rounds: halfway between the frames either side, as they now are.
+                    let was = match round {
+                        0 => by,
+                        1 | 2 => smooth[n],
+                        _ => {
+                            let (a, b) = (turns[side][n.saturating_sub(1)], turns[side][(n + 1).min(frames.len() - 1)]);
+                            std::array::from_fn(|k| (a[k] + b[k]) / 2.0)
+                        }
+                    };
+                    let hold = if round < 3 { 0.05 } else { 1.5 * firm };
                     let cost = |by: [f32; 4]| {
                         let clip = self.cost(side, &places(&with(frame, side, by)));
                         let far: f32 = by.iter().map(|v| v * v).sum();
                         let jump: f32 = by.iter().zip(was).map(|(a, b)| (a - b).powi(2)).sum();
-                        clip + 0.01 * far + 0.05 * jump
+                        clip + 0.01 * far + hold * jump
                     };
                     // Let go a little where nothing is in the way any more.
-                    by = if round == 0 { by.map(|v| v * 0.9) } else { was };
+                    by = match round {
+                        0 => by.map(|v| v * 0.9),
+                        1 | 2 => was,
+                        _ => turns[side][n],
+                    };
                     let mut least = cost(by);
-                    let mut step = 0.16;
+                    let mut step = if round < 3 { 0.16 } else { 0.04 };
                     for _ in 0..6 {
                         let mut better = false;
                         for k in 0..4 {
