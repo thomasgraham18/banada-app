@@ -8,7 +8,7 @@ use std::io::Write;
 use banada_core::buddy::{Species, Stage};
 use banada_ui::{
     living,
-    model::{Move, Paint},
+    model::{Model, Move, Paint, Stance},
     model_files,
 };
 
@@ -64,11 +64,12 @@ fn long(emote: &str) -> f32 {
         "flop" => 3.4,
         "bow" => 3.6,
         "hide" => 3.2,
+        "ell" => 5.2,
         _ => 2.0,
     }
 }
 
-fn pose(emote: &str, t: f32, four: bool) -> (Vec<(&'static str, Move)>, f32) {
+fn pose(emote: &str, t: f32, four: bool, reach: [f32; 4]) -> (Vec<(&'static str, Move)>, f32) {
     let mut p = Pose::default();
     let mut turn = 0.0;
     match emote {
@@ -224,9 +225,76 @@ fn pose(emote: &str, t: f32, four: bool) -> (Vec<(&'static str, Move)>, f32) {
                 p.joint("body").lift = -0.8 * down;
             }
         }
+        // The taunt: one paw held to the forehead, hopping from foot to foot with
+        // the free leg kicked out to the side, leaning away from each kick.
+        "ell" => {
+            let on = held(t, 0.0, 0.35, 4.8, 5.2);
+            let beats = (t - 0.3).max(0.0) * 140.0 / 60.0;
+            let beat = beats.floor() as i32;
+            let phase = beats.fract();
+            let side = if beat % 2 == 0 { 1.0 } else { -1.0 };
+            let out = smooth(1.0 - (phase - 0.45).abs() / 0.5) * on;
+            let up = (phase * PI).sin() * on;
+            let lean = (beats * PI).cos() * on;
+            p.joint("root").lift = 2.2 * up;
+            p.squash(0.1 * (1.0 - up) * on - 0.03);
+            let (kick, shin) = if side > 0.0 { ("leg_l", "leg_l_2") } else { ("leg_r", "leg_r_2") };
+            p.turn(kick, -0.25 * out, 0.0, 1.05 * side * out);
+            p.turn(shin, 0.5 * out, 0.0, 0.0);
+            p.turn("body", 0.0, 0.0, -0.2 * lean);
+            p.turn("head", -0.1 * on, 0.0, 0.14 * lean);
+            p.turn("tail", 0.0, 0.5 * lean, 0.0);
+            // The paw at the forehead stays put; the other arm swings loose.
+            p.turn("arm_l", -reach[0] * on, 0.0, -reach[1] * on);
+            p.turn("arm_l_2", -reach[2] * on, 0.0, 0.0);
+            p.joint("arm_l").stretch[1] = 1.0 + reach[3] * on;
+            p.turn("arm_r", 0.3 * lean, 0.0, -0.55 * on - 0.25 * up);
+            p.turn("arm_r_2", -0.5 * on, 0.0, 0.0);
+            if four {
+                let rear = 0.85 * on;
+                p.turn("body", -rear, 0.0, 0.0);
+                p.turn("leg_l", rear, 0.0, 0.0);
+                p.turn("leg_r", rear, 0.0, 0.0);
+                p.turn("neck", 0.45 * rear, 0.0, 0.0);
+                p.turn("head", 0.4 * rear, 0.0, 0.0);
+                p.joint("body").lift = 4.8 * rear.sin();
+            }
+        }
         _ => {}
     }
     (p.0, turn)
+}
+
+/// Tries the arm every which way and keeps what puts the paw on the forehead.
+fn forehead(model: &Model, four: bool) -> [f32; 4] {
+    let mut base = pose("ell", 2.0, four, [0.0; 4]).0;
+    base.retain(|(name, _)| !matches!(*name, "arm_l" | "arm_l_2" | "root"));
+    let steps = |from: f32, by: f32, count: i32| (0..count).map(move |i| from + by * i as f32);
+    let mut best = (f32::MAX, [2.35, 0.35, 1.25, 0.0]);
+    for raise in steps(0.8, 0.2, 12) {
+        for inward in steps(-0.9, 0.2, 10) {
+            for bend in steps(0.0, 0.3, 7) {
+                for long in steps(0.0, 0.2, 4) {
+                    let mut moves = base.clone();
+                    moves.push(("arm_l", Move { turn: [-raise, 0.0, -inward], stretch: [1.0, 1.0 + long, 1.0], lift: 0.0 }));
+                    moves.push(("arm_l_2", Move { turn: [-bend, 0.0, 0.0], ..Move::default() }));
+                    let seen = |yaw: f32| {
+                        let stance = Stance { yaw, moves: moves.clone(), ..Stance::default() };
+                        Some((model.spot("at_hand_l", &stance)?, model.spot("eye_l", &stance)?, model.spot("eye_r", &stance)?))
+                    };
+                    let (Some((hand, l, r)), Some((hand_side, l_side, _))) = (seen(0.0), seen(std::f32::consts::FRAC_PI_2)) else { return best.1 };
+                    let apart = (l[0] - r[0]).hypot(l[1] - r[1]);
+                    let to = [(l[0] + r[0]) / 2.0, (l[1] + r[1]) / 2.0 + 0.8 * apart];
+                    // On the forehead from the front, and in front of the face from the side.
+                    let cost = (hand[0] - to[0]).hypot(hand[1] - to[1]) + (hand_side[0] - l_side[0] - 2.0).abs() + 1.5 * long;
+                    if cost < best.0 {
+                        best = (cost, [raise, inward, bend, long]);
+                    }
+                }
+            }
+        }
+    }
+    best.1
 }
 
 fn main() {
@@ -251,10 +319,11 @@ fn main() {
                 let (paint, emote) = (&paint, &emote);
                 scope.spawn(move || {
                     let four = f.model.has("neck");
+                    let reach = if emote == "ell" { forehead(&f.model, four) } else { [0.0; 4] };
                     let shots: Vec<_> = (0..count)
                         .map(|n| {
                             let now = n as f64 / RATE;
-                            let (moves, turn) = pose(emote, now as f32 - 0.5, four);
+                            let (moves, turn) = pose(emote, now as f32 - 0.5, four, reach);
                             living::Shot { now, clip: "idle", t: now, moves, turn, room: 9.0, ..Default::default() }
                         })
                         .collect();
