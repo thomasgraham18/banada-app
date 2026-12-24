@@ -26,6 +26,8 @@ Semantic Versioning.
   name and rank before Banada opens instead of hatching one.
 
 ### Changed
+- **Kings of the Ice has a new table:** a board of ice with the other buddy in the igloo doorway behind it,
+  yours beside it, and the seldom-used things under More. The menu steps aside while you play.
 - **The sidebar is a signpost now.** Seven signs with pictures: Home, your buddy, Games, Minecraft, Mods, Files and
   Movies. Your buddy stands in the snow at the bottom on every page. On Home the village runs on behind it.
 - Games have their own sign. Downloads and Send files share one, called Files, with a switch between them.
