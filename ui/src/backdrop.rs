@@ -110,7 +110,7 @@ fn room(painter: &Painter, rect: Rect) {
         (0..=40)
             .map(|i| {
                 let turn = std::f32::consts::PI * i as f32 / 40.0;
-                at(0.5 - half * turn.cos(), floor - (floor - top) * turn.sin().powf(0.8))
+                at(0.5 - half * turn.cos(), floor - (floor - top) * turn.sin().max(0.0).powf(0.8))
             })
             .collect()
     };
