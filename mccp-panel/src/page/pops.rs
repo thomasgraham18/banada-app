@@ -308,7 +308,8 @@ fn servers(ui: &mut egui::Ui, k: K, cx: &mut Cx, then: &mut Then) {
 }
 
 fn restart(ui: &mut egui::Ui, k: K, cx: &mut Cx, delay: &mut usize, backup: &mut bool, then: &mut Then) {
-    panes::says(ui, k, &who_is_on(cx), "They get a warning in the game first.");
+    let warned = if cx.page.online().is_empty() { "" } else { "They get a warning in the game first." };
+    panes::says(ui, k, &who_is_on(cx), warned);
     panes::fade(ui, k, "How long do they get");
     if let Some(i) = panes::seg(ui, k, &DELAYS.map(|d| d.0), *delay) {
         *delay = i;
