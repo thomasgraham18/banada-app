@@ -8,6 +8,7 @@ Semantic Versioning.
 ## [Unreleased]
 
 <!-- release: big -->
+<!-- release: 0.100.0 -->
 
 ### Added
 - **Settings has a new look:** sections down the side, a box to find any setting, and a picture that shows
@@ -90,6 +91,7 @@ Semantic Versioning.
 - The backup made by a restart no longer pushes out Banada Admin's older scheduled backups.
 - Small fixes in Banada Admin: pop-up buttons stay in view in a small window, checking the bot's link saves
   it first, and you can copy finished inbox items and a whole log.
+- A round at the friends' Igloo 21 table that finished while the server couldn't be reached is settled when it answers again, whichever way it went.
 - The button that buys as many levels as you can now shows its price in a small window too, and it's gone when it would only buy one.
 - The card for your first million says you made it, not that you still have it.
 - Your Collection counts the achievements you've won, instead of saying "nearest first" above them.

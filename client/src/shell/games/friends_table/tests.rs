@@ -417,7 +417,7 @@ fn ten_minutes_without_the_site_gives_the_bet_back() {
         rig.table.service.retry();
         rig.settle();
     }
-    assert_eq!((rig.igloo.get().shells, rig.igloo.get().held, rig.igloo.get().last_paid), (140u32.into(), None, 7));
+    assert_eq!((rig.igloo.get().shells, rig.igloo.get().held, rig.igloo.get().gave_up.len()), (140u32.into(), None, 1));
 }
 
 #[test]
