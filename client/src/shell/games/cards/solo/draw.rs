@@ -196,6 +196,11 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     if let Some(i) = rack::rack(ui, places, &mut solo.scene, &chips, bets.picked, open) {
         pressed = Some(Press::Chip(i));
     }
+    // The tour: a chip first, then Deal.
+    if bets.mains() == 0 && treat.is_none() && !empty {
+        let chip = Rect::from_center_size(places.at(places.rack_chip(bets.picked)), Vec2::splat(places.len(places.rack_d)));
+        kit::guide::mark(ui, crate::shell::tour::CARDS, chip, kit::guide::Side::Above);
+    }
     let max_name = format!("The most: {}", short(bets.most(purse)));
     let look = rack::RackButtons {
         enabled: [bets.can_undo(), bets.can_clear(), bets.can_double(purse), bets.can_max(purse)].map(|on| on && open),
@@ -312,6 +317,9 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
             }
         }
         _ => {
+            if open && rested && cant.is_none() {
+                kit::guide::mark(ui, crate::shell::tour::CARDS, places.area(places.coral()), kit::guide::Side::Above);
+            }
             if rack::coral(ui, places, &words, &under, open && rested && cant.is_none()) {
                 return Some(Pressed::Deal);
             }
@@ -521,6 +529,7 @@ fn question(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo, round: &Round, re
     let book = (ready && !frame.desk.settings.get().skip_book).then_some(Move::Surrender);
     labels::question(ui, places, &mut solo.scene, solo.hand * 2 + u64::from(u32::MAX), q.title, &q.sentence, book);
     let rects = places.moves(&[Move::Hit, Move::Stand]);
+    kit::guide::mark(ui, crate::shell::tour::CARDS, places.area(rects[0]), kit::guide::Side::Above);
     let mut pressed = None;
     if rack::answer_button(ui, places, rects[0], Move::Surrender, "No thanks", q.no, ready) {
         pressed = Some(Reply::Decline);
@@ -549,6 +558,14 @@ fn moves(ui: &mut egui::Ui, frame: &Frame, show: &Show, round: &Round, h: usize,
         can.push((Turn::Surrender, Move::Surrender, "Surrender", &give_up));
     }
     let kinds: Vec<Move> = can.iter().map(|c| c.1).collect();
+    // One arrow over Hit and Stand together: either one plays the hand out.
+    let rects = places.moves(&kinds);
+    if ready {
+        let pair = can.iter().zip(&rects).filter(|(c, _)| matches!(c.0, Turn::Hit | Turn::Stand)).map(|(_, r)| places.area(*r));
+        if let Some(both) = pair.reduce(Rect::union) {
+            kit::guide::mark(ui, crate::shell::tour::CARDS, both, kit::guide::Side::Above);
+        }
+    }
     let mut pressed = None;
     for ((turn, which, name, under), rect) in can.into_iter().zip(places.moves(&kinds)) {
         if rack::move_button(ui, places, rect, which, name, under, ready) {

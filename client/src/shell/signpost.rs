@@ -532,8 +532,8 @@ impl App {
             if response.has_focus() {
                 kit::notch::focus_outline(ui, &board(shown.expand(4.0)));
             }
-            if under == Under::Minecraft && self.pointing() {
-                tour::point_at(ui, rect);
+            if under == Under::Minecraft {
+                kit::guide::mark(ui, tour::MINECRAFT, rect, kit::guide::Side::Right);
             }
             let tip = match sign.count {
                 0 if !post.folded => None,
@@ -578,9 +578,7 @@ impl App {
         let owner = self.owner();
         let response = quiet_icon(ui, help, Icon::Lifebuoy, "Request help", false);
         self.help.popup_from(&response, &owner, egui::RectAlign::TOP_START);
-        if self.pointing() {
-            tour::point_at(ui, help);
-        }
+        kit::guide::mark(ui, tour::HELP, help, kit::guide::Side::Above);
 
         let response = quiet_icon(ui, settings, Icon::Sliders, "Settings", here == Under::Settings);
         if update {

@@ -11,6 +11,8 @@ Semantic Versioning.
 <!-- release: 0.100.0 -->
 
 ### Added
+- **The tour shows you where to click:** what Mr. Walrus asks for glows neon green with a big arrow on it,
+  and the arrow follows as you go.
 - **Settings has a new look:** sections down the side, a box to find any setting, and a picture that shows
   what your choices do.
 - **A new table for Igloo 21:** a full table with Mr. Walrus dealing. Pick a chip, put it on your spot
