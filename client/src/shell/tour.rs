@@ -7,7 +7,7 @@ use crate::services::voices::{self, Line};
 use std::time::{Duration, Instant};
 
 use banada_ui::guide::Side;
-use banada_ui::{self as kit, mono, space, text, text_strong};
+use banada_ui::{self as kit, mono, space, text_strong};
 use eframe::egui::{self, pos2, vec2, Align, Layout, Margin, RichText, Sense, Stroke};
 use serde::{Deserialize, Serialize};
 
@@ -325,7 +325,8 @@ fn say(ui: &mut egui::Ui, scene: &Scene, short: bool) {
     };
     kit::mono_label(ui, &who, 11.0, kit::pal::violet(), 0.22);
     let words = words(step, scene.done, scene.name, scene.owner, scene.paid_before, scene.laid);
-    ui.add(egui::Label::new(RichText::new(words.said).font(text(if short { 15.0 } else { 17.0 })).color(kit::pal::warm_white())).wrap());
+    let size = kit::walrus::units(&words.said, if short { 13.5 } else { 15.0 });
+    ui.add(egui::Label::new(kit::walrus::job(&words.said, size, f32::INFINITY)).wrap());
     for task in words.task {
         ui.add(egui::Label::new(RichText::new(task).font(text_strong(14.0)).color(kit::pal::cyan())).wrap());
     }

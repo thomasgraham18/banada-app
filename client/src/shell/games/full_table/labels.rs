@@ -2,7 +2,8 @@
 //! the result, what Mr. Walrus says, and the friends' names.
 
 use banada_ui as kit;
-use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
+use eframe::egui::{
+    text::LayoutJob,self, pos2, vec2, Align, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
 
 use super::{
     draw::{self, ink, rgb, rgba, Xf},
@@ -199,15 +200,26 @@ pub(in crate::shell::games) fn bubble(ui: &egui::Ui, places: &Places, scene: &mu
 }
 
 /// The same bubble somewhere else: its top left and the most it is wide.
-pub(in crate::shell::games) fn bubble_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most): (Pos2, f32), says: &str) {
+pub(in crate::shell::games) fn bubble_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, at: (Pos2, f32), says: &str) {
+    let units = kit::walrus::units(says, places.pick(14.0, 12.5));
+    let job = kit::walrus::job(says, places.font(units), f32::INFINITY);
+    boxed_words(ui, places, scene, at, says, job);
+}
+
+/// The same box with a buddy's words in it, in the table's own letters.
+pub(in crate::shell::games) fn buddy_bubble_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, at: (Pos2, f32), says: &str) {
+    let font = sans(places, places.pick(15.0, 13.0)).font;
+    let mut job = kit::spaced_job(says, font.clone(), ink::TEXT, 0.0);
+    job.sections.iter_mut().for_each(|s| s.format.line_height = Some(font.size * 1.25));
+    boxed_words(ui, places, scene, at, says, job);
+}
+
+fn boxed_words(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most): (Pos2, f32), says: &str, mut job: LayoutJob) {
     let painter = ui.painter();
-    let style = sans(places, places.pick(15.0, 13.0));
     let pad = vec2(places.len(places.pick(13.0, 10.0) + 1.0), places.len(places.pick(9.0, 6.0) + 1.0));
-    let mut job = kit::spaced_job(says, style.font.clone(), ink::TEXT, 0.0);
     job.wrap.max_width = (places.len(most) - 2.0 * pad.x).max(1.0);
-    // As many lines as what he says takes (the story's are long).
-    job.wrap.max_rows = 4;
-    job.sections.iter_mut().for_each(|s| s.format.line_height = Some(style.font.size * 1.25));
+    // As many lines as the words take (the story's are long).
+    job.wrap.max_rows = 8;
     let galley = painter.layout_job(job);
     let rect = Rect::from_min_size(places.at(corner), galley.size() + 2.0 * pad);
     let round = places.len(12.0);

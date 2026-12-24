@@ -293,7 +293,8 @@ impl Hatch {
                     let inside = Color32::from_rgb(0x1f, 0x4d, 0x8a);
                     buddy3d::paint_shape(painter, &shape, Rect::from_center_size(rect.center() + vec2(0.0, side * 0.04), Vec2::splat(side * 0.46)), inside, dim);
                     ui.add_space(space::S);
-                    ui.label(RichText::new(format!("\u{201c}{}\u{201d}", hint(species))).font(text(15.0)).color(kit::pal::text()));
+                    let said = format!("\u{201c}{}\u{201d}", hint(species));
+                    ui.label(RichText::new(said).font(kit::walrus::font(13.5)).color(kit::walrus::ink()));
                     kit::mono_label(ui, "Mr. Walrus", 11.0, kit::pal::muted(), 0.2);
                 });
             }

@@ -92,6 +92,15 @@ fn job(words: &str, font: FontId, color: Color32, wrap: f32) -> LayoutJob {
     LayoutJob::simple(words.to_owned(), font, color, wrap)
 }
 
+/// His letters are wider than the body text the corner was drawn with.
+const WALRUS_SIZE: f32 = 0.85;
+
+fn walrus_job(words: &str, size: f32, wrap: f32) -> LayoutJob {
+    let mut job = job(words, kit::walrus::font(size), kit::walrus::ink(), wrap);
+    job.sections.iter_mut().for_each(|s| s.format.line_height = Some(size * kit::walrus::LEADING));
+    job
+}
+
 fn spaced(words: &str, font: FontId, color: Color32) -> LayoutJob {
     kit::spaced_job(&words.to_uppercase(), font, color, 0.12)
 }
@@ -411,8 +420,8 @@ fn friend(s: &Stage, measure: &Measure, view: &View, corner: Corner) -> Friend {
     let ice = ice_at.map(|(x, base, width)| ice(s, x, base, width));
     let who = |y: f32| line(measure, spaced(words::WHO, mono(s.size(17.0)), VIOLET), pos2(s.at(x, 0.0).x, y), Anchor::LeftTop);
     let said = |words: &str, units: f32, at: Pos2| {
-        let font = s.size(units);
-        line(measure, leading(job(words, text_medium(font), WHITE, wrap * s.k), font * 1.28), at, Anchor::LeftTop)
+        let font = s.size(units * WALRUS_SIZE);
+        line(measure, walrus_job(words, font, wrap * s.k), at, Anchor::LeftTop)
     };
     let lift = |who: &mut Line, said: &mut Line, floor: f32| {
         // Never down into the figures below.
@@ -715,8 +724,8 @@ pub fn reveal(rect: Rect, beside: f32, name: &str, said: &str, measure: &Measure
     let walrus = walrus(&s, walrus_x, walrus_base, walrus_w);
     let x = s.at(words_x, 0.0).x;
     let mut who = line(measure, spaced(words::WHO, mono(s.size(17.0)), VIOLET), pos2(x, s.at(0.0, words_top).y), Anchor::LeftTop);
-    let font = s.size(28.0);
-    let mut spoken = line(measure, leading(job(said, text_medium(font), WHITE, wrap * s.k), font * 1.28), pos2(x, who.rect.bottom() + 10.0 * s.k), Anchor::LeftTop);
+    let font = s.size(28.0 * WALRUS_SIZE);
+    let mut spoken = line(measure, walrus_job(said, font, wrap * s.k), pos2(x, who.rect.bottom() + 10.0 * s.k), Anchor::LeftTop);
     let over = (spoken.rect.bottom() - (rect.bottom() - 8.0)).max(0.0);
     for l in [&mut who, &mut spoken] {
         l.at.y -= over;

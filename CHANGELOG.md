@@ -8,6 +8,7 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Changed
+- **Mr. Walrus talks in his own lettering,** the same as Ask Mr. Walrus, wherever he speaks.
 - **Igloo 21's betting screen has room:** the chips stand clear of the bets and the outer hands spread out.
 - The table starts each round empty, and a big **Repeat** puts back every hand and side bet of the last one.
 - Each of your hands has its own top bet, and a chip that can't go somewhere says why.
