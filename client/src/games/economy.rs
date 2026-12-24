@@ -16,7 +16,7 @@ use banada_core::{
 
 use super::{
     bricks,
-    save::{Held, IglooSave, Today},
+    save::{Held, IglooSave, Late, Today},
 };
 
 pub mod holdem;
@@ -249,7 +249,7 @@ pub fn bet_unit(save: &IglooSave) -> Shells {
 }
 
 /// Two figures kept, rounded down, and never under 1.
-pub(super) fn two_figures(mut unit: Shells) -> Shells {
+pub(crate) fn two_figures(mut unit: Shells) -> Shells {
     let mut tens = 0;
     while unit >= 100u32 {
         unit = unit.div_rem(10).0;
@@ -329,6 +329,9 @@ fn table_pay(save: &mut IglooSave, held: Held, over: &Settled) {
         table_bonus(save);
     }
     (save.held, save.last_paid) = (None, over.round);
+    // A round given up on can be bet on again, if the first bet never reached
+    // the site. It is settled once.
+    save.gave_up.retain(|h| h.round != over.round);
 }
 
 /// Everyone who bet ended ahead: a few shells, a few times a day. Returns what
@@ -351,9 +354,18 @@ pub fn table_heard(save: &mut IglooSave, answer: &Answer, sure: bool) -> Vec<u64
         if let Some(held) = save.held.filter(|h| h.round == over.round) {
             table_pay(save, held, over);
             got.push(over.round);
+        } else if let Some(at) = save.gave_up.iter().position(|h| h.round == over.round) {
+            table_pay_late(save, save.gave_up[at], over);
+            save.gave_up.remove(at);
+            got.push(over.round);
         } else if over.round == save.last_paid {
             got.push(over.round);
         }
+    }
+    // A round given up on that still takes bets and shows none of this
+    // account's: that bet never arrived, so its ending is another bet's.
+    if sure && answer.phase == Phase::Betting && answer.mine().is_none_or(|c| c.bet == 0) {
+        save.gave_up.retain(|h| h.round != answer.round);
     }
     let Some(held) = save.held.filter(|_| sure && answer.phase != Phase::Unknown) else { return got };
     let on_table = answer.round == held.round
@@ -371,14 +383,50 @@ pub fn table_heard(save: &mut IglooSave, answer: &Answer, sure: bool) -> Vec<u64
     got
 }
 
-/// Nothing from the site for a long while: what is held comes back, and the
-/// round counts as settled, so it is never paid as well.
+/// Given-up rounds remembered. More than one is rare: each takes ten minutes
+/// of silence.
+const GAVE_UP_KEPT: usize = 8;
+
+/// Nothing from the site for a long while: what is held comes back. The round
+/// is remembered (`IglooSave::gave_up`), so that if the site tells how it
+/// ended after all, a win is still paid and a loss still taken, once.
 pub fn table_give_up(save: &mut IglooSave) -> Shells {
     let Some(held) = save.held.take() else { return Shells::ZERO };
     let back = in_shells(held.shells.into(), held.unit);
     save.shells += back;
-    save.last_paid = held.round;
+    save.gave_up.retain(|h| h.round != held.round);
+    save.gave_up.push(held);
+    let extra = save.gave_up.len().saturating_sub(GAVE_UP_KEPT);
+    save.gave_up.drain(..extra);
     back
+}
+
+/// A round that was given up has ended after all. Its bet is back in the
+/// purse already, so only the difference moves: what came back over what was
+/// put down is paid, and what was lost is taken (no further than an empty purse).
+fn table_pay_late(save: &mut IglooSave, held: Held, over: &Settled) {
+    let net = i64::from(over.back) - i64::from(over.staked);
+    let amount = in_shells(net.unsigned_abs(), held.unit);
+    let mut late = Late::default();
+    if net >= 0 {
+        // Paid out, so never clamped to `PURSE`.
+        save.shells += amount;
+        late.won = amount;
+    } else {
+        late.lost = amount.min(save.shells);
+        save.shells = save.shells.checked_sub(late.lost).unwrap_or(Shells::ZERO);
+    }
+    if held.shells > 0 {
+        crate::games::stats::tonight(save, net, held.unit);
+    }
+    if over.bonus {
+        late.won += table_bonus(save);
+    }
+    // A round played for fun has nothing to tell of.
+    if held.shells > 0 || late != Late::default() {
+        save.late.push(late);
+    }
+    save.last_paid = over.round;
 }
 
 /// A finished game against buddies pays the first of the day, once.
@@ -638,6 +686,58 @@ mod tests {
         assert_eq!(money(&s), (0, Some(0), 0));
     }
 
+    /// A bet that never reached the site leaves its round open. Bet on again
+    /// after it was given back, that round is paid once, however often the
+    /// site says how it went before it hears `got`.
+    #[test]
+    fn a_given_up_round_bet_on_again_is_paid_once() {
+        for (staked, back) in [(50, 100), (25, 50), (25, 0)] {
+            let mut s = holding(75, 25);
+            table_give_up(&mut s);
+            assert!(table_bet(&mut s, 7, staked, false));
+            let told = answer(Phase::Betting, 8, None, &[(7, staked, back, false)]);
+            assert_eq!(table_heard(&mut s, &told, true), [7]);
+            let paid = 100 - staked + back;
+            assert_eq!((money(&s), s.gave_up.len(), s.late.len()), ((paid, None, 7), 0, 0), "{staked} {back}");
+            table_heard(&mut s, &told, true);
+            assert_eq!((money(&s), s.late.len()), ((paid, None, 7), 0), "{staked} {back}");
+        }
+    }
+
+    /// The money check's seed 0: a round everyone won, told after the bet was
+    /// given back, pays the table's bonus, and says what it paid.
+    #[test]
+    fn a_late_ending_says_what_it_paid_bonus_and_all() {
+        let mut s = holding(75, 25);
+        table_give_up(&mut s);
+        let told = answer(Phase::Betting, 8, None, &[(7, 25, 25, true)]);
+        table_heard(&mut s, &told, true);
+        let paid = s.shells.checked_sub(100u32).unwrap();
+        assert!(paid > Shells::ZERO);
+        assert_eq!(s.late, [Late { won: paid, lost: Shells::ZERO }]);
+
+        let mut s = holding(0, 25);
+        table_give_up(&mut s);
+        let told = answer(Phase::Betting, 8, None, &[(7, 25, 0, false)]);
+        table_heard(&mut s, &told, true);
+        assert_eq!((money(&s).0, s.late.as_slice()), (0, &[Late { won: Shells::ZERO, lost: 25u32.into() }][..]));
+    }
+
+    #[test]
+    fn a_given_up_bet_that_never_arrived_is_forgotten() {
+        let mut s = holding(75, 25);
+        table_give_up(&mut s);
+        // Not while it isn't sure, or once the round is under way.
+        table_heard(&mut s, &answer(Phase::Betting, 7, None, &[]), false);
+        table_heard(&mut s, &answer(Phase::Picking, 7, None, &[]), true);
+        assert_eq!(s.gave_up.len(), 1);
+        table_heard(&mut s, &answer(Phase::Betting, 7, None, &[]), true);
+        assert_eq!(s.gave_up.len(), 0);
+        // Another PC's bet on it, told to this one too, moves nothing here.
+        table_heard(&mut s, &answer(Phase::Betting, 8, None, &[(7, 25, 50, false)]), true);
+        assert_eq!((money(&s).0, s.late.len()), (100, 0));
+    }
+
     #[test]
     fn the_top_bet_grows_to_an_hour_of_the_village() {
         let poor = IglooSave::default();
@@ -761,14 +861,47 @@ mod tests {
     }
 
     #[test]
-    fn nothing_from_the_site_gives_it_back_and_never_pays_as_well() {
+    fn nothing_from_the_site_gives_it_back_and_a_late_ending_still_counts_once() {
+        // Won: the bet came back at the give-up, the winnings when the site told.
         let mut s = holding(10, 25);
         assert_eq!(table_give_up(&mut s), 25);
-        assert_eq!(money(&s), (35, None, 7));
+        assert_eq!((money(&s), s.gave_up.len()), ((35, None, 0), 1));
         assert_eq!(table_give_up(&mut s), 0);
-        // The site comes back with the round: only told `got`.
-        assert_eq!(table_heard(&mut s, &answer(Phase::Betting, 9, None, &[(7, 25, 50, true)]), true), [7]);
+        let told = answer(Phase::Betting, 9, None, &[(7, 25, 50, false)]);
+        assert_eq!(table_heard(&mut s, &told, true), [7]);
+        assert_eq!((money(&s), s.gave_up.len()), ((60, None, 7), 0));
+        // Told again (the `got` was lost on the way): nothing more.
+        assert_eq!(table_heard(&mut s, &told, true), [7]);
+        assert_eq!(money(&s), (60, None, 7));
+
+        // Lost: silence doesn't undo it.
+        let mut s = holding(10, 25);
+        table_give_up(&mut s);
+        assert_eq!(table_heard(&mut s, &answer(Phase::Betting, 9, None, &[(7, 25, 0, false)]), true), [7]);
+        assert_eq!(money(&s), (10, None, 7));
+        // Spent meanwhile: no further than empty.
+        let mut s = holding(0, 25);
+        table_give_up(&mut s);
+        s.shells = 5u32.into();
+        table_heard(&mut s, &answer(Phase::Betting, 9, None, &[(7, 25, 0, false)]), true);
+        assert_eq!(money(&s), (0, None, 7));
+        // A push, and a doubled hand that won: by the site's sums, not what was held.
+        let mut s = holding(10, 25);
+        table_give_up(&mut s);
+        table_heard(&mut s, &answer(Phase::Betting, 9, None, &[(7, 25, 25, false)]), true);
         assert_eq!(money(&s), (35, None, 7));
+        let mut s = holding(10, 25);
+        table_give_up(&mut s);
+        table_heard(&mut s, &answer(Phase::Betting, 9, None, &[(7, 50, 100, false)]), true);
+        assert_eq!(money(&s), (85, None, 7));
+        // A new bet meanwhile is left alone by the old round's ending.
+        let mut s = holding(100, 25);
+        table_give_up(&mut s);
+        assert!(table_bet(&mut s, 9, 40, false));
+        table_heard(&mut s, &answer(Phase::Unknown, 9, None, &[(7, 25, 50, false)]), false);
+        assert_eq!(money(&s), (110, Some(40), 7));
+        // An old save has no such list and reads as before.
+        assert!(serde_json::to_string(&IglooSave::default()).unwrap().find("gave_up").is_none());
     }
 
     #[test]

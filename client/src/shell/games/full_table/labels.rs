@@ -143,31 +143,37 @@ pub(in crate::shell::games) fn book(ui: &egui::Ui, places: &Places, scene: &mut 
 /// How it ended: large words and a sentence under them, popping up. `id`: a
 /// new one pops anew.
 pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, title: &str, sentence: &str, tone: Tone) {
-    headline_at(ui, places, scene, id, places.head, title, sentence, tone);
+    headline_at(ui, places, scene, id, (places.head, places.pick(32.0, 21.0), places.pick(9.0, 5.0)), title, sentence, tone);
 }
 
 /// A question (insurance, even money): the same, and with `by_the_book` its
 /// answer on the quiet line under the sentence, in the colour of that button.
-/// The heading then stands a little higher, so that all of it ends over your
-/// cards.
+/// Then there are three lines between his cards and yours, so the heading is
+/// smaller and starts just under his.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::shell::games) fn question(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, title: &str, sentence: &str, by_the_book: Option<Move>) {
-    let lift = if by_the_book.is_some() { places.pick(13.0, 8.0) } else { 0.0 };
-    let under = headline_at(ui, places, scene, id, places.head - lift, title, sentence, Tone::Even);
+    let heading = if by_the_book.is_some() {
+        let his = places.dealer_y + places.dealer_w * 1.4;
+        (his + places.pick(5.0, 3.0), places.pick(26.0, 18.0), places.pick(4.0, 3.0))
+    } else {
+        (places.head, places.pick(32.0, 21.0), places.pick(9.0, 5.0))
+    };
+    let under = headline_at(ui, places, scene, id, heading, title, sentence, Tone::Even);
     if let Some(like) = by_the_book {
         book(ui, places, scene, u64::MAX, places.cx, under, like, "No thanks");
     }
 }
 
-/// The headline with its top at `head` (units). Returns where the sentence ends.
+/// The headline: `heading` is its top, its size and the gap under it (units).
+/// Returns where the sentence ends.
 #[allow(clippy::too_many_arguments)]
-fn headline_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, head: f32, title: &str, sentence: &str, tone: Tone) -> f32 {
+fn headline_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, heading: (f32, f32, f32), title: &str, sentence: &str, tone: Tone) -> f32 {
     let painter = ui.painter();
-    let size = places.pick(32.0, 21.0);
+    let (head, size, gap) = heading;
     let heading = top::words(painter, places.at(pos2(places.cx, head + size / 2.0)), Align2::CENTER_CENTER, places.len(600.0), title, &mono(places, size, 0.06, true), tone.color());
     top::named(ui, heading, title);
     // (The words are drawn to measure them, then moved as one.)
-    let under = head + size + places.pick(9.0, 5.0);
+    let under = head + size + gap;
     let body = sans(places, places.pick(16.0, 13.0));
     let galley = painter.layout(sentence.to_owned(), body.font.clone(), ink::TEXT, places.len(600.0));
     let mut job = (*galley.job).clone();

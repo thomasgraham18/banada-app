@@ -5,6 +5,7 @@
 //! put on a `Stage` whatever there is (`home`, `yard`, `neighbour`, `project`,
 //! `goal`, ...) and paint that.
 
+mod alive;
 mod backdrop;
 mod curve;
 mod dressing;
@@ -14,6 +15,7 @@ mod layout;
 mod light;
 mod marker;
 mod mesh;
+pub use mesh::soft_ellipse;
 mod palette;
 mod places;
 mod plate;
@@ -26,6 +28,7 @@ mod tests;
 pub mod spots;
 mod walks;
 
+pub use alive::{Air, Alive, Daytime, Depth, Dust, Dusting, Frame, Light, Weather};
 pub use backdrop::Backdrop;
 pub use dressing::{goal_sticker, keepsake_of, project_sticker, Lively, Neighbour, SecondIgloo};
 pub use ground::{Built, Growth};

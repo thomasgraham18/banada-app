@@ -1,7 +1,7 @@
 //! What a click on a tile does, and undoing it.
 
 use banada_core::{
-    aura::{Aura, Charm, Colours, Motion, Shape},
+    aura::{Aura, Colours, Shape},
     buddy::{Species, Stage, Standing},
     ranks::{Branch, Envelope},
 };
@@ -141,18 +141,6 @@ impl Draft {
 
     pub fn aura_colours(&mut self, seed: &str, v: Colours) {
         self.aura(seed, |a| a.colours = v);
-    }
-
-    pub fn aura_charm(&mut self, seed: &str, v: Charm) {
-        self.aura(seed, |a| a.charm = v);
-    }
-
-    pub fn aura_motion(&mut self, seed: &str, v: Motion) {
-        self.aura(seed, |a| a.motion = v);
-    }
-
-    pub fn aura_pace(&mut self, seed: &str, v: u8) {
-        self.aura(seed, |a| a.pace = v);
     }
 
     /// Another aura altogether.

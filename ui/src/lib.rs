@@ -14,7 +14,9 @@ pub mod buddy;
 pub mod buddy3d;
 pub mod chess_art;
 pub mod crate_art;
+pub mod dance;
 pub mod decks;
+mod drawn;
 pub mod finish;
 pub mod fit;
 pub mod fonts;
@@ -24,13 +26,16 @@ pub mod gpu;
 pub mod igloo_art;
 pub mod island;
 mod item;
-mod living;
+pub mod ice;
+pub mod lit;
+pub mod living;
 pub mod look;
 pub mod model;
 pub mod model_files;
 pub mod motion;
 pub mod neon;
 pub mod paint;
+pub mod panes;
 pub mod pieces;
 pub mod notch;
 pub mod portrait;
@@ -185,3 +190,6 @@ pub fn window_icon() -> egui::IconData {
         height: 256,
     }
 }
+
+/// A soft round shape, for `examples/campfire.rs`.
+pub use scene::soft_ellipse as scene_soft_ellipse;

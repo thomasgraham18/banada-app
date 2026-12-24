@@ -708,8 +708,10 @@ impl World {
                 }
             }
             2 => {
-                // By then the site is rounds further on.
-                self.round += 1;
+                // By then the site is mostly rounds further on. Not always: a
+                // bet that never reached it leaves the round open, to be bet
+                // on again.
+                self.round += u64::from(chance(&mut self.rng, 75));
                 self.act("table silent: give up".into(), LEDGER, |s| {
                     economy::table_give_up(s);
                     none()
@@ -720,7 +722,13 @@ impl World {
                 let held = self.save().held;
                 // The round held here, or one the site still remembers.
                 let of = if chance(&mut self.rng, 75) { held.map_or(round, |h| h.round) } else { round.saturating_sub(self.n(4)) };
-                let staked = held.filter(|h| h.round == of).map_or(25, |h| h.shells);
+                let given_up = self.save().gave_up.iter().find(|h| h.round == of).copied();
+                let staked = match (held.filter(|h| h.round == of), given_up) {
+                    (Some(h), _) => h.shells,
+                    // Another PC's bet on the same account may be larger.
+                    (None, Some(h)) if chance(&mut self.rng, 85) => h.shells,
+                    _ => 25,
+                };
                 let paid_back = [0, staked, staked * 2, staked * 5 / 2][self.n(4) as usize];
                 let over = Settled { round: of, staked, back: paid_back, bonus: chance(&mut self.rng, 20), at: 0 };
                 let phase = [Phase::Betting, Phase::Asking, Phase::Picking, Phase::Unknown][self.n(4) as usize];
@@ -739,15 +747,36 @@ impl World {
                             bonus = economy::worth(s, economy::TABLE_BONUS_MINUTES, BONUS_SHELLS).min(room);
                         }
                     }
+                    // A round given up on: the bet is back already, so only
+                    // the difference moves, and nothing for a stake this PC
+                    // can't have put down.
+                    let late = s.gave_up.iter().find(|h| h.round == over.round).copied().filter(|_| mine.is_none());
+                    let mut moved = none();
+                    if let Some(h) = late {
+                        let shells = |n: u32| banada_core::blackjack::in_shells(n.into(), h.unit);
+                        let won = shells(paid_back.saturating_sub(staked));
+                        let lost = shells(staked.saturating_sub(paid_back)).min(s.shells);
+                        if over.bonus && s.today.table_bonuses < banada_core::table::BONUS_A_DAY {
+                            let room = Shells::PURSE.saturating_sub((s.shells + won).saturating_sub(lost));
+                            bonus = economy::worth(s, economy::TABLE_BONUS_MINUTES, BONUS_SHELLS).min(room);
+                        }
+                        moved = Moved { gave: won + bonus, took: lost, earns: false };
+                    }
                     economy::table_heard(s, &answer, sure);
                     economy::table_heard(s, &answer, sure);
-                    settled = mine.is_some();
+                    // The player is told once, and told what moved.
+                    let told: Vec<_> = std::mem::take(&mut s.late).iter().map(|l| (l.won, l.lost)).collect();
+                    match late {
+                        Some(h) if h.shells > 0 || moved.gave > Shells::ZERO || moved.took > Shells::ZERO => assert_eq!(told, [(moved.gave, moved.took)], "told of round {}", over.round),
+                        _ => assert_eq!(told, [], "told of round {}", over.round),
+                    }
+                    settled = mine.is_some() || late.is_some();
                     match mine {
                         Some(h) => {
                             let shells = |n: u32| banada_core::blackjack::in_shells(n.into(), h.unit);
                             Moved { gave: shells(paid_back) + bonus, took: shells(h.shells), earns: false }
                         }
-                        None => none(),
+                        None => moved,
                     }
                 });
                 if settled {

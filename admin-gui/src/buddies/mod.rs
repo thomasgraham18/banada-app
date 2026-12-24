@@ -16,32 +16,29 @@ mod draft;
 mod frame;
 mod hats;
 mod igloo;
+mod play;
 mod pretend;
 mod rank;
-mod style;
 mod top;
 mod village;
 mod who;
 
 use std::{
     collections::HashMap,
-    time::{Duration, Instant},
 };
 
 use banada_admin::{buddies, usage, village as raising};
 use banada_core::{buddy::Species, village::Goal};
-use banada_ui::fit;
+use banada_ui::{fit, panes::style};
 use eframe::egui::{self, pos2, Rect};
 
-use crate::app::{chrome, App, Screen};
-use draft::{Draft, Extras};
+use crate::app::App;
+use draft::Draft;
 use frame::Frame;
 use style::K;
 
 /// The pretend friend's place in the list: no Discord id or install id.
 const PRETEND: &str = "pretend-friend";
-/// How long a line at the foot stays.
-const TOAST: Duration = Duration::from_millis(4200);
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum Place {
@@ -133,6 +130,15 @@ impl Shown<'_> {
     }
 }
 
+/// A friend's buddy as this page draws it, for the other pages. `None`: they
+/// don't share it.
+pub fn dressed(row: &buddies::Row, own: bool) -> Option<banada_ui::buddy::Dressed> {
+    let base = draft::Base::of(row, own);
+    base.look.map(|look| animal::drawn(&look, base.natural))
+}
+
+pub use play::{play_card, play_over, play_popup};
+
 /// Everything the page keeps, apart from the Snow Market's.
 #[derive(Default)]
 struct Page {
@@ -144,10 +150,10 @@ struct Page {
     /// Unsent changes, per friend: kept while Admin is open.
     drafts: HashMap<String, Draft>,
     pretend: pretend::Pretend,
+    /// The "Play a friend" pop-up is open.
+    playing: bool,
     card: card::CardState,
     rolls: u32,
-    /// The last thing done, its colour and when.
-    toast: Option<(String, bool, Instant)>,
     /// "Reset all buddies" was pressed: the question is open, with its "clear
     /// the igloos too" switch.
     wiping: Option<bool>,
@@ -166,6 +172,12 @@ impl BuddiesUi {
         self.page.reading.refresh();
     }
 
+    /// "Give a gift" on a friend's card leads here, with them picked.
+    pub fn pick_friend(&mut self, key: &str) {
+        self.page.place = Place::Buddies;
+        self.page.picked = Some(key.to_owned());
+    }
+
     /// "Open a pretend friend" elsewhere in Admin leads here.
     pub fn pick_pretend(&mut self) {
         self.page.place = Place::Buddies;
@@ -176,7 +188,6 @@ impl BuddiesUi {
 }
 
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
-    chrome(ui, app, Screen::Buddies);
     // The page is taken out while drawing: the Snow Market's part needs `app`.
     let mut page = std::mem::take(&mut app.buddies_ui.page);
     let mut acts = Vec::new();
@@ -271,19 +282,12 @@ fn show(app: &mut App, ui: &mut egui::Ui, page: &mut Page, acts: &mut Vec<Act>) 
             let mut toast = None;
             scroll(ui, k, frame.body, "village", |ui| village::draw(ui, k, &data, &mut page.wiping, &mut toast, acts));
             if let Some(words) = toast {
-                page.toast = Some((words, false, Instant::now()));
+                app.toast.say(words, false);
             }
         }
-        Place::Market => scroll(ui, k, frame.body, "market", |ui| {
-            let (progress, status, busy) = (app.progress.clone(), app.status.clone(), app.busy.clone());
-            ui.horizontal(|ui| crate::stall_card::publish_button(app, ui));
-            ui.add_space(8.0);
-            crate::mods_page::status_line(ui, &progress, &status, &busy);
-            crate::stall_card::draw(app, ui);
-        }),
+        Place::Market => scroll(ui, k, frame.body, "market", |ui| crate::stall_card::draw(app, ui)),
     }
     village::question(&ctx, k, &mut page.wiping, acts);
-    toast(&ctx, k, area, page);
     page.reading.data = Some(data);
 }
 
@@ -407,34 +411,6 @@ fn tabs(ui: &mut egui::Ui, s: &Shown, frame: &Frame, page: &mut Page, draft: &mu
     }
 }
 
-/// The line at the foot of the page that says what was done.
-fn toast(ctx: &egui::Context, k: K, area: Rect, page: &mut Page) {
-    let Some((words, bad, since)) = &page.toast else { return };
-    let left = TOAST.saturating_sub(since.elapsed());
-    if left.is_zero() {
-        page.toast = None;
-        return;
-    }
-    ctx.request_repaint_after(left);
-    let color = if *bad { style::ER } else { style::MI };
-    egui::Area::new(egui::Id::unique("buddies-toast"))
-        .order(egui::Order::Foreground)
-        .pivot(egui::Align2::CENTER_BOTTOM)
-        .fixed_pos(pos2(area.center().x, area.bottom() - k.l(28.0)))
-        .show(ctx, |ui| {
-            egui::Frame::new()
-                .fill(style::BACK)
-                .stroke(egui::Stroke::new(k.l(1.5).max(1.0), color))
-                .corner_radius(k.l(12.0))
-                .inner_margin(k.v(20.0, 12.0))
-                .shadow(egui::Shadow { offset: [0, 0], blur: k.l(20.0) as u8, spread: 0, color: style::faint(color, 0.33) })
-                .show(ui, |ui| {
-                    ui.set_max_width(area.width() * 0.9);
-                    ui.label(egui::RichText::new(words).font(k.font(banada_ui::text_medium, 15.0)).color(color));
-                });
-        });
-}
-
 /// Do what was pressed.
 fn done(app: &mut App, page: &mut Page, act: Act) {
     let Some(ws) = &app.ws else { return };
@@ -477,17 +453,13 @@ fn done(app: &mut App, page: &mut Page, act: Act) {
             Err(e) => Err(format!("Couldn\u{2019}t pick it: {e}")),
         },
         Act::OpenPretend => {
-            let draft = page.drafts.get(PRETEND);
-            let base = draft::pretend_base();
-            let Some(look) = draft.and_then(|d| d.look.as_ref()).or(base.look.as_ref()) else { return };
-            let extras: Extras = page.pretend.extras;
-            page.pretend.open(&root, &site, draft::chosen(look, extras), &look.name);
+            play::open(page, &root, &site);
             return;
         }
     };
-    page.toast = Some(match said {
-        Ok(words) => (words, false, Instant::now()),
-        Err(words) => (words, true, Instant::now()),
-    });
+    match said {
+        Ok(words) => app.toast.say(words, false),
+        Err(words) => app.toast.say(words, true),
+    }
     page.reading.refresh();
 }

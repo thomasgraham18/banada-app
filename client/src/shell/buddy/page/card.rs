@@ -119,9 +119,9 @@ fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, ground: Pos2, ful
     let moves = moves || buddy.preview_jam || buddy.preview_habit.is_some();
     let mut act = Act::default();
     if moves && buddy.jams() {
-        act = jam::act(time, d, size);
-        (pose.angle, pose.scale, pose.flip) = (act.angle, act.scale, act.away);
-        ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
+        act = buddy.act(time, d, size);
+        (pose.play, pose.dance) = (act.play, act.dance.filter(|_| play.is_none()));
+        kit::smooth::next(ui.ctx());
     } else if moves && buddy.mood == Mood::UpToDate && !asleep {
         act = buddy.act(time, d, size);
         (pose.angle, pose.scale, pose.flip, pose.play) = (act.angle, act.scale, act.turned, act.play);

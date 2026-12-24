@@ -37,6 +37,7 @@ use banada_core::{
     hands::{self as daily, Answer},
     hatch,
     pc_card::{PackNews, PcCard},
+    skins,
     village::clean_spot,
     gamenight_result::NightGame,
     talk::game_id,
@@ -151,6 +152,19 @@ struct Kept {
     /// The owner's last gift that switched it, so it counts once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     night_gift: Option<String>,
+    /// When the site first saw it an Elder: its skins open from then
+    /// (`banada_core::skins`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    elder_since: Option<u64>,
+    /// The skin its app last asked for, open or not.
+    #[serde(default, skip_serializing_if = "no_skin")]
+    skin: u8,
+    /// The second skin was paid for, and whose buddies have visited since it
+    /// became an Elder (for the third).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    skin_bought: bool,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    guests: BTreeSet<String>,
     /// The PC whose post `pc`, `news` and `card` are from ("": from before
     /// this was kept).
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -565,6 +579,7 @@ impl Lineup {
         let visitors = post.visitors;
         let quiet_games = post.quiet_games;
         let has_card = post.card.is_some();
+        let (skin, skin_bought) = (post.skin.min(skins::NAMES.len() as u8), post.skin_bought);
         let purse = post.purse.filter(|_| usage && post.card.is_some()).map(Purse::tidy);
         let mut card = match post.card.filter(|_| usage) {
             Some(card) => Some(tidy(card, now).ok_or(Refused::Bad)?),
@@ -701,6 +716,10 @@ impl Lineup {
                     pc: pc_card, news,
                     night: None,
                     night_gift: None,
+                    elder_since: None,
+                    skin: 0,
+                    skin_bought: false,
+                    guests: BTreeSet::new(),
                     shared_by: pc.to_owned(),
                     spot_by: if spot.is_empty() { String::new() } else { pc.to_owned() },
                     spot: spot.clone(),
@@ -715,6 +734,17 @@ impl Lineup {
             (None, None) => false,
         };
         let mut changed = changed;
+        if let Some(kept) = state.kept.get_mut(id).filter(|_| has_card) {
+            if skin_bought && !kept.skin_bought {
+                (kept.skin_bought, changed) = (true, true);
+            }
+            if kept.skin != skin {
+                (kept.skin, changed) = (skin, true);
+            }
+            if kept.elder_since.is_none() && kept.card.as_ref().is_some_and(|c| c.natural_stage() == Stage::Elder) {
+                (kept.elder_since, changed) = (Some(now), true);
+            }
+        }
         // The owner's testing switch, newest first, once.
         let switch = owners.iter().rev().find_map(|g| Some((&g.id, g.edit.as_ref()?.night?)));
         if let (Some((gift, on)), Some(kept)) = (switch, state.kept.get_mut(id)) {
@@ -748,6 +778,15 @@ impl Lineup {
             }
         }
         state.visits.got_backs(id, &backs_got);
+        if let Some(kept) = state.kept.get_mut(id).filter(|k| k.elder_since.is_some()) {
+            let mut new = false;
+            for visit in &arrived {
+                new |= kept.guests.insert(visit.from.clone());
+            }
+            if new {
+                drop(self.save(&state));
+            }
+        }
         let hosting = visitors == Some(true) && state.kept.get(id).is_some_and(|k| k.card.is_some() && k.visitors == Some(true)) && people.is_friend(id);
         if hosting {
             state.wander(id, people, now, self.dice);
@@ -792,7 +831,12 @@ impl Lineup {
                 let pc = kept.and_then(|k| k.pc.clone());
                 // News would give away someone who appears offline.
                 let news = kept.and_then(|k| k.news.clone()).filter(|_| !state.hides(id, now)).and_then(|n| n.cleaned(now));
-                let card = Card { night: kept.and_then(|k| k.night), ..card.clone() };
+                let mut card = Card { night: kept.and_then(|k| k.night), ..card.clone() };
+                // Its skin, only an open one; what the owner put on beats it.
+                let skin = kept.map_or(0, |k| k.skin.min(skins::open(k.elder_since, now, k.skin_bought, k.guests.len() as u32)));
+                if skin > 0 && card.stage() == Stage::Elder && card.worn.is_none_or(|w| w.look == 0) {
+                    card.worn = Some(Worn { look: skin, ..card.worn.unwrap_or_default() });
+                }
                 let spot = kept.map(|k| clean_spot(k.spot.clone())).unwrap_or_default();
                 let song = state.hears(id, now);
                 let jam = state.hosts(id, now);
@@ -807,8 +851,14 @@ impl Lineup {
             })
             .collect();
         let taken = taken_by_others(&state, people, id);
+        let elder_since = state.kept.get(id).and_then(|k| k.elder_since);
+        let guests = state.kept.get(id).map_or(0, |k| k.guests.len());
         drop(state);
         let mut answer = serde_json::json!({ "friends": friends });
+        if let Some(since) = elder_since {
+            answer["elder_since"] = since.into();
+            answer["skin_guests"] = guests.into();
+        }
         if crowned.contains(id) {
             answer["crown"] = true.into();
         }
@@ -1093,6 +1143,9 @@ impl Lineup {
                 have.told_growth = have.told_growth.max(pc.told_growth);
             have.told_stage = Some(have.told().max(pc.told()));
                 have.night = have.night.or(pc.night);
+                have.elder_since = have.elder_since.into_iter().chain(pc.elder_since).min();
+                have.skin_bought |= pc.skin_bought;
+                have.guests.append(&mut pc.guests);
                 have.handed.append(&mut pc.handed);
                 if have.spot.is_empty() {
                     (have.spot, have.spot_by) = (std::mem::take(&mut pc.spot), pc.spot_by.clone());
@@ -1445,6 +1498,10 @@ pub fn claimed(dir: &Path, accounts: &crate::accounts::Accounts) -> (usize, usiz
 
 fn shown<'a>(state: &'a State, people: &'a People) -> impl Iterator<Item = (&'a String, &'a Card)> {
     state.kept.iter().filter(|(id, _)| people.is_friend(id)).filter_map(|(id, k)| Some((id, k.card.as_ref()?)))
+}
+
+fn no_skin(skin: &u8) -> bool {
+    *skin == 0
 }
 
 #[cfg(test)]
@@ -2396,6 +2453,33 @@ mod tests {
         people.access.set_approved(DEE, true).unwrap();
         let lineup = quiet(&dir);
         (dir, people, lineup)
+    }
+
+    /// A skin shows to friends only once it is open: time as an Elder first,
+    /// then paid for.
+    #[test]
+    fn a_skin_shows_once_it_is_open() {
+        let (_dir, people, lineup) = four("skin-open");
+        let day = 86_400;
+        let ask = |id: &str, skin: u8, skin_bought: bool, now: u64| {
+            let card = Card { name: id[..1].into(), buddy: Buddy::of(id), days: 200, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
+            let post = CardPost { card: Some(card), skin, skin_bought, edits: true, ..CardPost::default() };
+            lineup.post(id, id, true, &serde_json::to_vec(&post).unwrap(), &people, now).unwrap()
+        };
+        let sams = |skin: u8, bought: bool, now: u64| {
+            ask(SAM, skin, bought, now);
+            let friends = parse_lineup(ask(DEE, 0, false, now).as_bytes()).unwrap();
+            friends.iter().find(|f| f.key == people.public_key(SAM)).unwrap().card.worn.map_or(0, |w| w.look)
+        };
+        let later = |days: u64| LATE + days * day;
+        assert_eq!(sams(1, false, later(0)), 0);
+        assert!(ask(SAM, 1, false, later(1)).contains("elder_since"));
+        assert_eq!(sams(1, false, later(59)), 0);
+        assert_eq!(sams(1, false, later(60)), 1);
+        assert_eq!(sams(2, false, later(61)), 1, "not paid for");
+        assert_eq!(sams(2, true, later(61)), 2);
+        assert_eq!(sams(3, false, later(62)), 2, "nobody has visited");
+        assert_eq!(sams(0, false, later(62)), 0, "its own colours again");
     }
 
     /// Check in as a buddy `past` points past Elder (below it if negative).

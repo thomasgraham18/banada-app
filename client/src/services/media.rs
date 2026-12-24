@@ -277,7 +277,7 @@ pub fn percent(level: f32) -> u8 {
 
 /// Is the program `exe` one that plays for `app`, as Windows calls a player?
 #[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
-fn plays_for(app: &str, exe: &str) -> bool {
+pub(crate) fn plays_for(app: &str, exe: &str) -> bool {
     let (app, exe) = (app.to_lowercase(), exe.to_lowercase());
     let Some(name) = exe.strip_suffix(".exe").filter(|name| !name.is_empty()) else { return false };
     match app.split_once('!') {
@@ -297,6 +297,8 @@ fn plays_for(app: &str, exe: &str) -> bool {
 struct Found {
     /// Only while something plays (what the buddy dances to).
     playing: Option<Playing>,
+    /// What Windows calls the app that plays it.
+    player: Option<String>,
     /// Playing or paused (what the music player shows).
     track: Option<Track>,
 }
@@ -349,6 +351,12 @@ impl Media {
     pub fn playing(&self) -> Option<Playing> {
         let heard = self.ears.as_ref()?.heard.lock().unwrap_or_else(PoisonError::into_inner);
         heard.found.playing.clone().filter(|_| heard.at.elapsed() < STALE)
+    }
+
+    /// What Windows calls the app that plays now (`services::beat`).
+    pub fn player(&self) -> Option<String> {
+        let heard = self.ears.as_ref()?.heard.lock().unwrap_or_else(PoisonError::into_inner);
+        heard.found.player.clone().filter(|_| heard.at.elapsed() < STALE && heard.found.playing.is_some())
     }
 
     /// What plays, as friends would be told it (`core::song`). A made-up song
@@ -421,6 +429,7 @@ fn run(asked: &Receiver<Command>, heard: &Mutex<Heard>, quiet: &AtomicBool, wake
                 silent = false;
             } else if song(&heard.found.playing) && !std::mem::replace(&mut silent, true) {
                 found.playing = heard.found.playing.clone();
+                found.player = heard.found.player.clone();
             }
             let now = Instant::now();
             let same = match (&heard.found.track, &found.track) {
@@ -540,8 +549,9 @@ mod look {
                 _ => None,
             };
             self.shown = track.is_some().then_some(session);
+            let player = playing.is_some().then(|| app.clone());
             self.app = app;
-            Ok(Found { playing, track })
+            Ok(Found { playing, player, track })
         }
 
         fn track(&mut self, session: &Session, title: String, artist: String, art: Option<Arc<Art>>, playing: bool) -> Result<Track> {

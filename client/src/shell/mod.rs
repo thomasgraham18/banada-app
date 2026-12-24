@@ -30,6 +30,7 @@ mod test_control;
 mod test_village;
 mod wrapped;
 
+use crate::services::{card_sounds, place_sounds, voices};
 use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews, visit::Treat};
 use banada_ui::{self as kit, space, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
@@ -143,6 +144,9 @@ pub enum Nav {
     Hands,
 }
 
+/// Wins, rank (master, prestige, level), pets, and whether it was fed.
+type Cheered = (u64, (u32, u32, u32), u32, bool);
+
 pub struct App {
     features: Vec<Box<dyn Feature>>,
     page: Page,
@@ -177,6 +181,8 @@ pub struct App {
     /// The ticks on the sharing choices screen.
     choices: optins_page::Choices,
     media: Media,
+    /// The beat of what plays, for the buddy's dance.
+    beats: crate::services::beat::Beats,
     /// The buddy on the desktop, when switched on.
     desk_buddy: DeskBuddy,
     /// The strip for what plays.
@@ -220,6 +226,8 @@ pub struct App {
     access: Option<bool>,
     /// What the tray icon shows now: who, holding a parcel or not, and its words.
     tray_shows: Option<(kit::buddy::Dressed, bool, String)>,
+    /// What the buddy's aura last saw, to flare when something good happens.
+    cheered: Option<Cheered>,
     /// The sidebar was opened in a window too narrow for it (not saved).
     opened_narrow: bool,
     /// The player tried to close the window while work was running.
@@ -330,6 +338,7 @@ impl App {
             hours: Default::default(),
             choices: Default::default(),
             media: Default::default(),
+            beats: Default::default(),
             desk_buddy: Default::default(),
             player: Default::default(),
             voice: Default::default(),
@@ -353,6 +362,7 @@ impl App {
             closed: Default::default(),
             access: let_in,
             tray_shows: None,
+            cheered: None,
             opened_narrow: false,
             close_blocked: false,
             close_when_idle: false,
@@ -790,6 +800,12 @@ impl App {
         if let Some(wipe) = self.friends.wipe() {
             self.wipe_buddy(&wipe, ctx);
         }
+        if let Some((since, guests)) = self.friends.elder_since() {
+            let save = &self.settings.get().buddy;
+            if (save.elder_since, save.skin_guests) != (Some(since), guests) {
+                self.settings.update(|s| (s.buddy.elder_since, s.buddy.skin_guests) = (Some(since), guests));
+            }
+        }
         // Before the gifts: the owner's testing switch can turn it off again.
         if let Some(since) = self.friends.night() {
             if self.settings.get().buddy.night.is_none() {
@@ -885,7 +901,8 @@ impl App {
             let ctx = ctx.clone();
             Box::new(move || ctx.request_repaint())
         });
-        if let Some(wait) = self.buddy.hear(self.media.playing().filter(|_| dances)) {
+        self.beats.listen(self.media.player().filter(|_| dances));
+        if let Some(wait) = self.buddy.hear(self.media.playing().filter(|_| dances), self.beats.heard()) {
             ctx.request_repaint_after(wait);
         }
         // Whoever is signed in by now, before the buddy counts today.
@@ -986,6 +1003,18 @@ impl App {
                 background::pop_up(self.settings.get(), &one.title, &one.body, &self.show, ctx);
             }
             self.notes.push(Level::Info, one.title, one.body);
+        }
+    }
+
+    /// A win, a new level, a pat or a treat: its aura flares.
+    fn cheer_news(&mut self, ctx: &egui::Context) {
+        let save = self.games.igloo.get();
+        let settings = self.settings.get();
+        let now = (save.stats.wins(), (save.rank.master, save.rank.prestige(), save.rank.level()), settings.buddy.memories.pets, self.games.happy);
+        let Some(was) = self.cheered.replace(now) else { return };
+        let good = now.0 > was.0 || now.1 > was.1 || now.2 > was.2 || (now.3 && !was.3);
+        if let Some(aura) = buddy::of(settings).buddy.aura.filter(|_| good) {
+            kit::aura::cheer(ctx, &aura);
         }
     }
 
@@ -1170,6 +1199,7 @@ impl App {
         self.room_news(ctx);
         self.jam_news(ctx);
         self.buddy.treats(self.games.happy, self.games.igloo.get().jar);
+        self.cheer_news(ctx);
         let save = self.games.igloo.get();
         self.buddy.enveloped(save.rank.is_master() && save.envelope.is_some());
         let Some(tray) = &self.tray else { return };
@@ -1271,6 +1301,14 @@ impl eframe::App for App {
         #[cfg(feature = "ui-testing")]
         self.run_test_command(ctx);
         self.poll(ctx);
+        let s = self.settings.get();
+        let notch = (!s.skip_card_sounds).then(|| s.card_volume.unwrap_or(card_sounds::USUAL_NOTCH));
+        card_sounds::tick(ctx, notch);
+        let looking = ctx.input(|i| i.focused && i.viewport().minimized != Some(true));
+        let notch = (looking && !s.skip_place_sounds).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
+        place_sounds::tick(ctx, notch);
+        let notch = (looking && !s.skip_voices).then(|| s.voice_volume.unwrap_or(card_sounds::USUAL_NOTCH));
+        voices::tick(ctx, notch, !s.skip_rude_surprise && !s.skip_unhinged);
         let asks = self.tray.as_ref().map(Tray::poll).unwrap_or_default();
         for ask in asks {
             match ask {
@@ -1608,6 +1646,17 @@ impl eframe::App for App {
                     None
                 }
             };
+        }
+
+        if std::mem::take(&mut self.buddy.pay_skin) {
+            let price = buddy::skin_price(self.games.igloo.get());
+            if self.games.igloo.update(|i| i.shells.pay(price)) {
+                self.settings.update(|s| {
+                    s.buddy.skin_bought = true;
+                    s.buddy.style(|b| b.skin = 2);
+                });
+            }
+            ctx.request_repaint();
         }
 
         match nav {

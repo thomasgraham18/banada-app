@@ -34,8 +34,9 @@ fn wave(t: f32) -> Stance<'static> {
         worn: Vec::new(),
         scarf: None,
         clip: None,
-        around: None,
         look: None,
+        edge: None,
+        snow: 0.0,
         moves: vec![
             ("body", Move { stretch: [1.0 - breath / 2.0, 1.0 + breath, 1.0 - breath / 2.0], ..Move::default() }),
             ("head", Move { lift: 7.4 * breath, ..turn(0.04 * (2.0 * a).sin(), 0.22 * a.sin(), -0.15 * up) }),

@@ -4,6 +4,7 @@
 
 pub mod account;
 pub mod background;
+pub mod beat;
 pub mod closed;
 pub mod content;
 pub mod deeds;
@@ -41,6 +42,9 @@ pub mod screen;
 pub mod screenshot;
 pub mod settings;
 pub mod sound;
+pub mod card_sounds;
+pub mod voices;
+pub mod place_sounds;
 pub mod space;
 pub mod stall;
 pub mod table;
@@ -51,6 +55,7 @@ pub mod telemetry;
 pub mod updates;
 pub mod village;
 pub mod voice;
+pub mod weather;
 pub mod year;
 
 /// Where the Banada site lives (content, and for now the app's own update

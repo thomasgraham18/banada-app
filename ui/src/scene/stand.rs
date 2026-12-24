@@ -8,7 +8,10 @@ use eframe::egui::{
     pos2, vec2, Color32, ColorImage, Context, Id, Painter, Pos2, Rect, Shape, TextureHandle, TextureOptions, Vec2,
 };
 
+use std::{cell::Cell, rc::Rc};
+
 use super::{
+    alive::{self, snow, sparks, Daytime},
     front,
     layout::{depth, Layout, Place},
     light::{self, Lights},
@@ -19,7 +22,8 @@ use super::{
 };
 use crate::{
     buddy::{feet, paint_buddy, Dressed},
-    buddy3d, finish,
+    buddy3d, finish, gpu, lit, look,
+    smooth::{self, Graphics},
     sprite::Pose,
     sticker::{self, Sticker},
     tokens::theme,
@@ -43,10 +47,13 @@ pub struct Stage<'a> {
     /// Seconds, for what moves; `None` holds it still.
     pub time: Option<f64>,
     pub lights: Lights,
+    /// Depth, weather and the rest of what `alive` does.
+    pub alive: alive::Frame,
     /// What lies flat on the ground, under everything that stands.
     under: Vec<Draw<'a>>,
     /// Each with how far down the picture it stands.
     standing: Vec<(f32, Draw<'a>)>,
+    /// Each with how far down the picture its thing stands.
     plates: Vec<(Pos2, Plate)>,
     /// No name is put over any of these: whatever is painted there later.
     pub clear: Vec<Rect>,
@@ -67,6 +74,30 @@ fn tint(y: f32, away: bool) -> Color32 {
     };
     // By day distance hardly tints at all.
     if crate::look().light { night.lerp_to_gamma(Color32::WHITE, 0.6) } else { night }
+}
+
+/// A number of this buddy's own.
+fn seed(d: &Dressed) -> u32 {
+    buddy3d::who(d).bytes().fold(0x811c_9dc5, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
+}
+
+/// What has a top that snow stays on.
+fn roofed(what: Sticker) -> bool {
+    use Sticker::*;
+    matches!(
+        what,
+        IglooAwake | IglooAsleep | LittleAmber | LittleCyan | LittleMint | LittleViolet | Gate | BellFrame | Bandstand | Lantern | SnowLantern
+            | Mailbox | SnowFort | FishRack | LongTable | Hut | Spruce | GreatSpruce
+    )
+}
+
+/// Where snow lies on a sticker.
+fn roof(ctx: &Context, what: Sticker) -> std::sync::Arc<Vec<snow::Run>> {
+    snow::kept(ctx, Id::unique(("banada-snow", what)), || {
+        let Ok(picture) = eframe::icon_data::from_png_bytes(what.png()) else { return Vec::new() };
+        let size = [picture.width as usize, picture.height as usize];
+        snow::runs(|x, y| picture.rgba[(y * size[0] + x) * 4 + 3], size, 0.75)
+    })
 }
 
 /// Lies flat: no shadow and no snow over its foot.
@@ -120,6 +151,7 @@ impl<'a> Stage<'a> {
             palette: Palette::of(theme()),
             time: None,
             lights: Lights::default(),
+            alive: alive::Frame::default(),
             under: Vec::new(),
             standing: Vec::new(),
             plates: Vec::new(),
@@ -186,10 +218,25 @@ impl<'a> Stage<'a> {
                 }
             });
         }
-        let (tint, time) = (tint(at.y, shown.away), self.time);
+        let (tint, time) = (self.lit(tint(at.y, shown.away)), self.time);
+        let lying = if roofed(what) { self.alive.lying } else { 0.0 };
+        let deep = (rect.width() * 0.05).clamp(3.0, 12.0 * depth(at.y).max(0.6)) * lying;
         self.add(at, move |painter| {
             finish::paint(painter, shown.finish, time, |painter| sticker::paint_warped(painter, rect, what, tint, |p| p));
+            if deep > 0.0 {
+                snow::lie(painter, rect, &roof(painter.ctx(), what), deep, tint);
+            }
         });
+        if matches!(what, Sticker::CampfireA | Sticker::CampfireB) {
+            if let Some(time) = self.alive.time {
+                let flames = rect.center() + vec2(0.0, rect.height() * 0.1);
+                let k = rect.width() / 110.0;
+                self.add(at, move |painter| sparks::paint(painter, flames, k, time));
+                // The fire breathes.
+                let breath = ((time * 11.0).sin() * (time * 7.3 + 1.0).sin()) as f32;
+                self.lights.glow(self.layout, at.moved(0.0, -30.0), 120.0, light::FIRE, 0.22 + 0.1 * breath, 0.7);
+            }
+        }
         if shadowed && !matches!(what, Sticker::Gate | Sticker::Bandstand) {
             let island = what == Sticker::Lighthouse;
             let color = if island { self.palette.lake } else { self.palette.snow(at.y - 40.0) };
@@ -243,23 +290,37 @@ impl<'a> Stage<'a> {
         // `paint_buddy` draws a tall one smaller.
         let size = high / tall.min(0.92);
         let time = self.time;
-        self.stand_buddy(d, at, size * (0.92 / tall).min(1.0), move |painter, ground| {
+        let square = size * (0.92 / tall).min(1.0);
+        let dust = snow::Dust::idle(&self.alive, seed(&d));
+        let shake = dust.wiggle() * square;
+        self.stand_buddy(d, at, square, dust, move |painter, ground| {
+            let ground = ground + vec2(shake, 0.0);
             // Mirrored: they look left, towards the middle of their own plot.
             let pose = Pose { flip: true, play: time.map(|t| (crate::sprite::Play::Idle, t)), ..Pose::default() };
             paint_buddy(painter, &d, ground + vec2(0.0, feet(size)), size, pose);
         });
     }
 
+    /// The snow on a buddy that only stands about, for `stand_buddy`.
+    pub fn dust(&self, d: &Dressed) -> snow::Dust {
+        snow::Dust::idle(&self.alive, seed(d))
+    }
+
     /// The patch, shadow and lip of snow of a buddy standing at `at` (as tall
     /// as `at.width` where the scale is 1), with `draw` between them: it gets
-    /// where the feet are. `square`: the side of the square it is drawn in.
-    pub fn stand_buddy(&mut self, d: Dressed, at: Place, square: f32, draw: impl FnOnce(&Painter, Pos2) + 'a) {
+    /// where the feet are. `square`: the side of the square it is drawn in,
+    /// `dust`: the snow on it.
+    pub fn stand_buddy(&mut self, d: Dressed, at: Place, square: f32, dust: snow::Dust, draw: impl FnOnce(&Painter, Pos2) + 'a) {
         let high = at.width * self.layout.per_unit(at.y);
         let ground = self.layout.to_screen(at.group, at.x, at.y);
         let width = high * 0.8;
         self.patch(ground, width);
-        self.lay(move |painter| {
-            let Some((texture, share, foot)) = silhouette(painter.ctx(), &d) else { return };
+        // Lit by what is near, where the card can: its shadow then has its
+        // place kept here and is filled when it is drawn, so it moves with it.
+        let slot = Rc::new(Cell::new(None));
+        let kept = slot.clone();
+        let flat = move |painter: &Painter| -> Option<Shape> {
+            let (texture, share, foot) = silhouette(painter.ctx(), &d)?;
             let side = square / share;
             let rect = Rect::from_min_size(ground - vec2(side / 2.0, side * foot), Vec2::splat(side));
             // Its feet are what the shadow turns about.
@@ -268,9 +329,43 @@ impl<'a> Stage<'a> {
             // The picture as `picture` gives it looks right: mirrored, as they stand.
             shape.add_rect_with_uv(rect, Rect::from_min_max(pos2(1.0, 0.0), pos2(0.0, 1.0)), Color32::from_white_alpha(shadow() * 2));
             shape.vertices.iter_mut().for_each(|v| v.pos = warp(v.pos));
-            painter.add(Shape::mesh(shape));
+            Some(Shape::mesh(shape))
+        };
+        let real = smooth::graphics() != Graphics::Potato && gpu::works() && look::of(&d).is_none();
+        let flat = Rc::new(flat);
+        let without = flat.clone();
+        self.lay(move |painter| {
+            if real {
+                kept.set(Some(painter.add(Shape::Noop)));
+            } else if let Some(shadow) = flat(painter) {
+                painter.add(shadow);
+            }
         });
-        self.add(at, move |painter| draw(painter, ground));
+        let sky = self.alive.air.light();
+        // What it shakes off flies from its head and back.
+        let high = buddy3d::tall(&d).min(1.0) * square;
+        self.add(at, move |painter| {
+            // A stretch or a look about shakes it off too.
+            let dust = dust.stirred(crate::living::stirred(painter.ctx(), &buddy3d::who(&d)));
+            buddy3d::snowed(painter.ctx(), dust.lying, || {
+                let Some(slot) = slot.get() else { return draw(painter, ground) };
+                let around = light::on(painter.ctx(), ground, sky, slot);
+                // Something that draws its buddy another way keeps the plain shadow.
+                if !lit::within(painter.ctx(), around, || draw(painter, ground)) {
+                    if let Some(mut shadow) = without(painter) {
+                        shadow.translate(around.shift);
+                        painter.set(slot, shadow);
+                    }
+                }
+            });
+            if let Some(age) = dust.shaking {
+                // As wide as its picture: the flakes are sized by it.
+                let over = Rect::from_min_max(ground - vec2(square, high * 0.9), ground + vec2(square, 0.0));
+                // Two arcs over its head and back.
+                let arc = |low: f32| (0..36).map(|i| { let u = i as f32 / 35.0; [0.33 + 0.34 * u, low + 0.3 * (2.0 * u - 1.0).powi(2), 1.0] }).collect();
+                snow::fly(painter, over, &[arc(0.0), arc(0.25)], age);
+            }
+        });
         self.lip(at, width, self.palette.snow(at.y - 40.0));
     }
 
@@ -279,23 +374,32 @@ impl<'a> Stage<'a> {
     /// Returns where each plate went.
     pub fn paint(mut self, painter: &Painter) -> Vec<Placed> {
         let painter = painter.with_clip_rect(self.layout.ground().intersect(painter.clip_rect()));
+        let (view, top, scale) = (self.alive.depth, self.layout.scene.top(), self.layout.scale);
         for draw in self.under.drain(..) {
-            draw(&painter);
+            alive::moved(&painter, |shape| view.at(shape.center().y), draw);
         }
         // A stable sort: parts of one thing keep their order.
         self.standing.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (_, draw) in self.standing.drain(..) {
-            draw(&painter);
+        self.lights.for_buddies(painter.ctx());
+        for (row, draw) in self.standing.drain(..) {
+            let by = view.at(top + row * scale);
+            light::moved_by(painter.ctx(), by);
+            alive::moved(&painter, |_| by, draw);
         }
         if let Some(lighthouse) = self.beam {
-            light::beams(&painter, self.layout, lighthouse, &mut self.lights);
+            let by = view.at(self.layout.to_screen(lighthouse.group, lighthouse.x, lighthouse.y).y);
+            alive::moved(&painter, |_| by, |painter| light::beams(painter, self.layout, lighthouse, &mut self.lights));
         }
+        self.lights.moved(view);
         self.lights.paint(&painter);
-        front::paint(&painter, self.layout, &self.palette);
+        front::paint(&painter, self.layout, &self.palette, &self.alive);
+        snow::fall(&painter, self.layout.ground(), &self.alive);
         let clear = &self.clear;
         self.plates
             .iter()
             .map(|(at, plate)| {
+                // With the roof it hangs over, which stands a little lower.
+                let at = &(*at + view.at(at.y + 80.0 * scale));
                 if !clear.is_empty() {
                     let room = plate::bounds(&painter, self.layout, *at, plate);
                     if clear.iter().any(|c| c.intersects(room)) {
@@ -305,6 +409,11 @@ impl<'a> Stage<'a> {
                 plate::plate(&painter, self.layout, *at, plate)
             })
             .collect()
+    }
+
+    /// What something is tinted by at this hour: by day distance hardly shows.
+    fn lit(&self, tint: Color32) -> Color32 {
+        if self.alive.air.day == Daytime::Day { tint.lerp_to_gamma(Color32::WHITE, 0.6) } else { tint }
     }
 
     /// The top of the Sleepy Bear, for what is put on it and over it.

@@ -115,6 +115,15 @@ pub struct Held {
     pub unit: Shells,
 }
 
+/// What a given-up round moved when the site told its ending after all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Late {
+    /// Paid: the winnings, and the table's bonus.
+    pub won: Shells,
+    /// Taken: what the round lost.
+    pub lost: Shells,
+}
+
 /// The checked proofs that are kept.
 pub const PROOFS: usize = 5;
 
@@ -177,6 +186,13 @@ pub struct IglooSave {
     pub table_unit: Shells,
     /// The last round of the friends' table that was settled here.
     pub last_paid: u64,
+    /// Rounds whose bet came back because the site was silent, the newest
+    /// last. Their ending is still owed or due if the site tells it after all.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub gave_up: Vec<Held>,
+    /// What rounds settled late moved, until the player has been told.
+    #[serde(skip)]
+    pub late: Vec<Late>,
     /// Game Night's and the game room's dues paid here, the newest last.
     pub room_paid: Vec<u64>,
     #[serde(deserialize_with = "known")]
@@ -591,6 +607,7 @@ impl Igloo {
                 table: save.table.clone(),
                 table_unit: save.table_unit,
                 held: save.held,
+                gave_up: save.gave_up.clone(),
                 bricks: save.bricks.clone(),
                 rank: save.rank,
                 envelope: save.envelope,

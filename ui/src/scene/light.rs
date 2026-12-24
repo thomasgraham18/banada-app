@@ -2,15 +2,54 @@
 //! and the lighthouse's beam. None on a ground that shows no light.
 
 use eframe::egui::{
-    epaint::Mesh,
-    pos2, vec2, Color32, ColorImage, Context, Id, Painter, Pos2, Rect, Shape, TextureHandle, TextureOptions,
+    epaint::Mesh, layers::ShapeIdx,
+    pos2, vec2, Color32, ColorImage, Context, Id, Painter, Pos2, Rect, Shape, TextureHandle, TextureOptions, Vec2,
 };
 
+use crate::lit::Around;
+
 use super::{
+    alive::{Depth, Light},
     layout::{Layout, Place},
     mesh,
     palette::ink,
 };
+
+/// A campfire's own light.
+pub const FIRE: Color32 = Color32::from_rgb(0xff, 0xa0, 0x3c);
+
+fn warm_id() -> Id {
+    Id::unique("banada-village-warm")
+}
+
+/// How far the view has moved what is being drawn, for its shadow to follow.
+pub(super) fn moved_by(ctx: &Context, by: Vec2) {
+    ctx.data_mut(|d| d.insert_temp(shift_id(), by));
+}
+
+fn shift_id() -> Id {
+    Id::unique("banada-village-shift")
+}
+
+/// What lights the buddy whose feet are at `ground`, by the hour's light
+/// `sky`: the warm glow that reaches it most, or else the sun or moon.
+pub(super) fn on(ctx: &Context, ground: Pos2, sky: Light, slot: ShapeIdx) -> Around {
+    // The light theme is its own daylight.
+    let night = if crate::look().light { 0.0 } else { sky.night };
+    let tint = Color32::WHITE.lerp_to_gamma(Color32::from_rgb(0xc4, 0xce, 0xfb), night);
+    let tint = [tint.r(), tint.g(), tint.b()];
+    let shift: Vec2 = ctx.data(|d| d.get_temp(shift_id())).unwrap_or_default();
+    let warm: Vec<(Pos2, f32, Color32)> = ctx.data(|d| d.get_temp(warm_id())).unwrap_or_default();
+    // How much of a glow reaches this far, a buddy standing a little outside it.
+    let reaches = |(at, radius, _): &(Pos2, f32, Color32)| 1.0 - at.distance(ground) / (radius * 2.2).max(1.0);
+    match warm.iter().filter(|g| night > 0.3 && reaches(g) > 0.0).max_by(|a, b| reaches(a).total_cmp(&reaches(b))) {
+        Some(glow) => Around { night: tint, from: glow.0, colour: [0xff, 0x9a, 0x4a], strength: (reaches(glow) * 1.6).clamp(0.35, 1.0) * night, slot, shift },
+        None => {
+            let from = pos2(ground.x + 4000.0 * sky.toward[0], ground.y);
+            Around { night: tint, from, colour: [sky.key.r(), sky.key.g(), sky.key.b()], strength: 0.3, slot, shift }
+        }
+    }
+}
 
 /// How high a glow is for its width, lying on the ground.
 pub const FLAT: f32 = 0.42;
@@ -52,6 +91,19 @@ impl Lights {
         let middle = layout.to_screen(at.group, at.x, at.y);
         let size = vec2(radius, radius * tall) * 2.0 * layout.scale;
         self.0.push((Rect::from_center_size(middle, size), color.gamma_multiply(strength)));
+    }
+
+    /// Each with what it lights, as the view moves.
+    pub(super) fn moved(&mut self, view: Depth) {
+        for (rect, _) in &mut self.0 {
+            *rect = rect.translate(view.at(rect.center().y));
+        }
+    }
+
+    /// Keep where the warm ones are, for the buddies that stand among them.
+    pub(super) fn for_buddies(&self, ctx: &Context) {
+        let warm: Vec<(Pos2, f32, Color32)> = self.0.iter().filter(|(_, c)| c.r() > c.b()).map(|(r, c)| (r.center(), r.width() / 2.0, *c)).collect();
+        ctx.data_mut(|d| d.insert_temp(warm_id(), warm));
     }
 
     pub(super) fn paint(&self, painter: &Painter) {

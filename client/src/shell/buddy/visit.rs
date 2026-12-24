@@ -137,10 +137,10 @@ impl Wave {
 
 /// Draw the visitor beside the buddy at home. `ground`: the line they stand
 /// on, at the scene's left edge; `x`: how far along it the visitor stands;
-/// `jams`: there is music; `k`: how large the scene is drawn. True when the
+/// `jams`: there is music, and how many beats into the dance it is; `k`: how large the scene is drawn. True when the
 /// wave button was pressed.
 #[allow(clippy::too_many_arguments)]
-pub fn paint(ui: &mut egui::Ui, guest: &Guest, crown: bool, host: &Dressed, mood: Mood, ground: egui::Pos2, x: f32, moves: bool, jams: bool, k: f32, wave: &Wave) -> bool {
+pub fn paint(ui: &mut egui::Ui, guest: &Guest, crown: bool, host: &Dressed, mood: Mood, ground: egui::Pos2, x: f32, moves: bool, jams: Option<f64>, k: f32, wave: &Wave) -> bool {
     let dressed = Dressed { crown, ..Dressed::from_card(&guest.card) };
     let size = SIZE * dressed.relative_size() * k;
     // It looks at the one at home (which paces its line while installing).
@@ -151,10 +151,15 @@ pub fn paint(ui: &mut egui::Ui, guest: &Guest, crown: bool, host: &Dressed, mood
     let moves = moves && kit::smooth::watched(ui.ctx());
     let act = match () {
         _ if !moves => Act::default(),
-        _ if jams => jam::act(time, &dressed, size),
-        _ => pair.act(time, &dressed),
+        _ => match jams {
+            Some(beats) => jam::act(time, beats, &dressed),
+            None => pair.act(time, &dressed),
+        },
     };
-    if moves {
+    let jams = jams.is_some();
+    if act.dance.is_some() {
+        kit::smooth::next(ui.ctx());
+    } else if moves {
         ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
     }
     let pose = Pose {
@@ -163,6 +168,9 @@ pub fn paint(ui: &mut egui::Ui, guest: &Guest, crown: bool, host: &Dressed, mood
         angle: act.angle,
         scale: act.scale,
         play: act.play,
+        lifted: false,
+        up: act.lift * k,
+        dance: act.dance,
     };
     let foot = standing(&dressed, pos2(x + act.x * k, ground.y - act.lift * k), size);
     art::paint_stage(ui.painter(), &dressed, foot, SIZE * k, pose, alive(ui, &dressed, moves));

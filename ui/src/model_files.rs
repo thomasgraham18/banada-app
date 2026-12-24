@@ -29,9 +29,16 @@ pub struct Figure {
     pub model: Arc<Model>,
     pub moves: Moves,
     girth: std::sync::OnceLock<[f32; 2]>,
+    /// How it gets its paws over its eyes when it dances (`dance`).
+    pub(crate) reach: std::sync::OnceLock<crate::dance::Reach>,
 }
 
 impl Figure {
+    /// From a GLB file. None if it is no buddy.
+    pub fn read(glb: &[u8]) -> Option<Figure> {
+        Some(Figure { model: Arc::new(Model::read(glb)?), moves: Moves::read(glb)?, girth: Default::default(), reach: Default::default() })
+    }
+
     /// How far it stands out from its middle and how high it is, as if it were
     /// a young one: what its aura is made to fit.
     pub(crate) fn girth(&self) -> [f32; 2] {
@@ -48,10 +55,7 @@ fn figure(name: &'static str, age: usize) -> Option<Arc<Figure>> {
     static READ: LazyLock<Mutex<Read>> = LazyLock::new(Mutex::default);
     let mut read = READ.lock().unwrap_or_else(|e| e.into_inner());
     read.entry((name, age))
-        .or_insert_with(|| {
-            let glb = glb(name, age)?;
-            Some(Arc::new(Figure { model: Arc::new(Model::read(&glb)?), moves: Moves::read(&glb)?, girth: Default::default() }))
-        })
+        .or_insert_with(|| Figure::read(&glb(name, age)?).map(Arc::new))
         .clone()
 }
 

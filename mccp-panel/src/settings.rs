@@ -11,27 +11,27 @@ use super::{Do, McServerUi};
 use crate::theme::*;
 
 #[derive(Clone, Copy)]
-enum Kind {
+pub(super) enum Kind {
     Text,
     Number,
     Switch,
     Choice(&'static [&'static str]),
 }
 
-struct Field {
-    key: &'static str,
-    label: &'static str,
-    kind: Kind,
+pub(super) struct Field {
+    pub(super) key: &'static str,
+    pub(super) label: &'static str,
+    pub(super) kind: Kind,
     /// Minecraft's own default, shown when the file doesn't have the key.
-    default: &'static str,
-    help: &'static str,
+    pub(super) default: &'static str,
+    pub(super) help: &'static str,
 }
 
 const fn f(key: &'static str, label: &'static str, kind: Kind, default: &'static str, help: &'static str) -> Field {
     Field { key, label, kind, default, help }
 }
 
-const SECTIONS: &[(&str, &[Field])] = &[
+pub(super) const SECTIONS: &[(&str, &[Field])] = &[
     (
         "General",
         &[
@@ -74,10 +74,10 @@ const SECTIONS: &[(&str, &[Field])] = &[
 ];
 
 /// The server-list message: edited with the name maker, not as a row.
-const MOTD: &str = "motd";
-const MOTD_DEFAULT: &str = "A Minecraft Server";
+pub(super) const MOTD: &str = "motd";
+pub(super) const MOTD_DEFAULT: &str = "A Minecraft Server";
 
-fn known(key: &str) -> bool {
+pub(super) fn known(key: &str) -> bool {
     key == MOTD || SECTIONS.iter().any(|(_, fields)| fields.iter().any(|f| f.key == key))
 }
 
@@ -86,15 +86,15 @@ fn known(key: &str) -> bool {
 pub(super) struct SettingsForm {
     /// The server folder these came from.
     folder: Option<std::path::PathBuf>,
-    saved: BTreeMap<String, String>,
-    values: BTreeMap<String, String>,
+    pub(super) saved: BTreeMap<String, String>,
+    pub(super) values: BTreeMap<String, String>,
     /// Keys in file order, for "Other settings".
-    order: Vec<String>,
-    motd: super::motd::MotdMaker,
+    pub(super) order: Vec<String>,
+    pub(super) motd: super::motd::MotdMaker,
 }
 
 impl SettingsForm {
-    fn changes(&self) -> Vec<(String, String)> {
+    pub(super) fn changes(&self) -> Vec<(String, String)> {
         self.values
             .iter()
             .filter(|(k, v)| match self.saved.get(*k) {
@@ -105,11 +105,16 @@ impl SettingsForm {
             .collect()
     }
 
-    fn dirty(&self) -> bool {
+    pub(super) fn dirty(&self) -> bool {
         !self.changes().is_empty()
     }
 
     /// The changes were written: they are what the file says now.
+    /// Put every value back to what the file says.
+    pub(super) fn undo(&mut self) {
+        self.values = self.saved.clone();
+    }
+
     pub(super) fn mark_saved(&mut self) {
         self.saved = self.values.clone();
     }
@@ -117,7 +122,7 @@ impl SettingsForm {
 
 /// Fill the form from the latest reading (unless the owner has unsaved edits
 /// to the same server).
-fn refresh(page: &mut McServerUi) {
+pub(super) fn refresh(page: &mut McServerUi) {
     let Some(scan) = &page.scan else { return };
     let Ok(info) = &scan.info else { return };
     let same = page.settings.folder.as_ref() == Some(&scan.folder);
@@ -165,7 +170,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi) -> Option<Do> {
                 d = Some(Do::SaveSettings(form.changes()));
             }
             if outline_button(ui, "Undo changes", dirty) {
-                form.values = form.saved.clone();
+                form.undo();
             }
             d
         },

@@ -12,14 +12,27 @@
 //! The model's file says which parts get a dark line and count for the coloured
 //! border (`line`, `border` on the part), and each material's flat colour
 //! steps (`ramp`) and job (`slot`). The buddy's own two colours are put in
-//! here, so one file does for every friend.
+//! here, so one file does for every friend. Newer models are drawn with more
+//! than flat steps: `drawn.rs`.
 
+use crate::aura::Edge;
 use std::{
     collections::HashMap,
     sync::{Arc, OnceLock},
 };
 
-use crate::look::{self, LookAt};
+mod alive;
+mod cloth;
+mod touch;
+
+pub use alive::Mood;
+pub(crate) use alive::{Now, Spirit};
+pub(crate) use touch::Touch;
+
+use crate::{
+    drawn::{self, Drawn, Own, Spot},
+    look::{self, LookAt},
+};
 
 /// A colour, 0 to 255.
 pub type Rgb = [u8; 3];
@@ -54,13 +67,11 @@ impl Default for Move {
 
 /// Where every joint of a model is in its parent, at one moment.
 #[derive(Clone)]
-pub struct Held(Vec<Place>);
+///
+/// And whether it laughs: then its closed eyes are arches.
+pub struct Held(Vec<Place>, bool);
 
 impl Held {
-    /// Each joint moved, turned (radians, as `Move::turn`) and stretched: for a `built` model.
-    pub(crate) fn of(places: impl IntoIterator<Item = [V3; 3]>) -> Held {
-        Held(places.into_iter().map(|[at, turn, stretch]| Place { at, turn: turn_of(turn), stretch }).collect())
-    }
 
     /// The most any joint is turned against another pose.
     #[cfg(test)]
@@ -68,6 +79,17 @@ impl Held {
         let turn = |(a, b): (&Place, &Place)| 2.0 * a.turn.iter().zip(b.turn).map(|(a, b)| a * b).sum::<f32>().abs().min(1.0).acos();
         self.0.iter().zip(&other.0).map(turn).fold(0.0, f32::max)
     }
+}
+
+/// Where something worn goes.
+#[derive(Clone, Copy, Debug)]
+pub struct Put {
+    /// "at_head", "at_eyes", "at_neck" or "at_hand_r".
+    pub place: &'static str,
+    /// The thing whose fit on this model it takes. A crown on top of a hat takes the hat's.
+    pub like: &'static str,
+    /// How much higher, on top of another thing.
+    pub higher: f32,
 }
 
 /// How it stands: which way it faces and what its joints do.
@@ -85,18 +107,17 @@ pub struct Stance<'a> {
     /// The model's own accessories left out, by where they sit ("neck",
     /// "hand", "head", "eyes"): something else is worn there.
     pub without: &'a [&'static str],
-    /// Put on it: a model of its own and the place it goes ("at_head",
-    /// "at_eyes", "at_neck", "at_hand_r"), growing with the head; and how much
-    /// higher, on top of another thing.
-    pub worn: Vec<(&'a Model, &'a str, f32)>,
+    /// Put on it: a model of its own, and where.
+    pub worn: Vec<(&'a Model, Put)>,
     /// Its own scarf in other colours, each in shade, plain and in light: the
     /// wool, then the stripes and the fringe.
     pub scarf: Option<[[Rgb; 3]; 2]>,
-    /// What is around it, and where its joints are: in the same scene, but it
-    /// stays put when the buddy turns.
-    pub around: Option<(&'a Model, &'a Held)>,
     /// Painted over in one of the other looks: only itself, not what it wears.
     pub look: Option<LookAt>,
+    /// An aura's light along the outline, where the solid border would be.
+    pub edge: Option<Edge>,
+    /// Snow settled on what faces the sky, 0 (none) to 1.
+    pub snow: f32,
 }
 
 /// Columns, as in glTF.
@@ -104,6 +125,20 @@ pub(crate) type Mat = [[f32; 4]; 4];
 type V3 = [f32; 3];
 
 const ONE: Mat = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+/// Does snow lie here? `facing`: as seen; `at`: on the model standing still,
+/// so the edge of a patch stays where it is on a moving one. The card has its
+/// own copy (`gpu`).
+fn snowy(facing: V3, at: V3, amount: f32) -> bool {
+    facing[1] + 0.09 * (at[0] * 2.3 + at[2]).sin() * (at[2] * 1.9 - at[1]).sin() > 1.0 - 0.45 * amount
+}
+
+fn snow_colour(light: f32) -> Rgb {
+    if light > 0.6 { SNOW[0] } else { SNOW[1] }
+}
+
+/// Settled snow, in the light and out of it.
+pub(crate) const SNOW: [Rgb; 2] = [[236, 246, 255], [190, 214, 246]];
+
 /// Where the drawn light comes from. It stays put when a buddy turns.
 pub(crate) const LIGHT: V3 = [-0.451, 0.661, 0.601];
 /// Seen from a little above.
@@ -373,12 +408,27 @@ struct Material {
     slot: Slot,
     /// From where on the light scale (0 dark, 1 light) each colour counts.
     ramp: Vec<(f32, Rgb)>,
+    drawn: Option<Drawn>,
+}
+
+/// How wet or polished a material is, by its name: a lit scene puts a glint
+/// of the fire on it (`lit`).
+fn shine(material: &str) -> f32 {
+    match material.split('.').next().unwrap_or_default() {
+        "eye" => 1.0,
+        // The catchlight drawn in an eye: it moves instead.
+        "glint" | "glint2" => -1.0,
+        "nose" | "ivory" | "claw" | "gold" | "horn" | "beak" => 0.7,
+        _ => 0.0,
+    }
 }
 
 struct Mesh {
     material: usize,
     points: Vec<V3>,
     normals: Vec<V3>,
+    /// Each point's tint and shade. Empty: none has any.
+    own: Vec<Own>,
     faces: Vec<[u32; 3]>,
     /// For a part that bends: which joints (of its node's `skin`) pull each
     /// point, and how much. Empty: the whole part goes with its node.
@@ -431,11 +481,24 @@ pub struct Model {
     pub size: f32,
     /// How big its head is next to a young one's: what it wears goes by it.
     pub hat: f32,
+    /// Where on its place each thing goes and how big it is there, for a head
+    /// of its own shape (`scripts/fit_worn.py`). The others grow with `hat`.
+    fits: HashMap<String, Mat>,
+    /// Its dark line's colour.
+    ink: Rgb,
+    /// How big its eyes are next to a young fox's: how far they and the lids go.
+    eyes: f32,
+    /// Its face acts and its loose parts swing.
+    alive: bool,
     baked: OnceLock<Baked>,
+    /// Which way each closed eye looks, by its joint.
+    outwards: OnceLock<HashMap<usize, [f32; 2]>>,
 }
 
 /// The most colour steps a material has.
 pub(crate) const STEPS: usize = 4;
+/// The rows of numbers a coat takes.
+pub(crate) const COAT: usize = STEPS + drawn::ROWS;
 
 /// A model as the graphics card keeps it: everything in one list, each corner
 /// with the slots that pull it.
@@ -448,7 +511,7 @@ pub(crate) struct Baked {
     pub coats: Vec<Coat>,
 }
 
-/// Only numbers with a point, one after the other, as `gpu.rs` tells the card.
+/// One after the other as `gpu.rs` tells the card: numbers with a point, then four bytes.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub(crate) struct Corner {
@@ -459,6 +522,7 @@ pub(crate) struct Corner {
     pub coat: f32,
     pub line: f32,
     pub border: f32,
+    pub own: Own,
 }
 
 /// Parts that always have the same colours.
@@ -474,24 +538,18 @@ fn colour(word: &str) -> Option<Rgb> {
     Some([(n >> 16) as u8, (n >> 8) as u8, n as u8])
 }
 
-/// A part made in code (`aura.rs`), hung on a joint of its own.
-pub(crate) struct Part {
-    pub parent: Option<usize>,
-    pub line: f32,
-    pub solids: Vec<Solid>,
-    /// The joints its corners' `pulls` count, and how high each rests above this one.
-    pub bends: Vec<(usize, f32)>,
-}
-
-/// One closed shape in one of the model's colours.
-#[derive(Clone, Default)]
-pub(crate) struct Solid {
-    pub coat: usize,
-    pub points: Vec<V3>,
-    pub normals: Vec<V3>,
-    pub faces: Vec<[u32; 3]>,
-    /// Which of the joints it bends with each corner follows, and how much; the rest goes with the first.
-    pub pulls: Vec<(u16, f32)>,
+/// One thing's fit as a file has it: `toque:x y z wide high deep lean aside tilt`, from its place and in
+/// the model's units; then, in radians, how far it leans back, looks to its left and tips over.
+fn fit(word: &str) -> Option<(String, Mat)> {
+    let (name, numbers) = word.split_once(':')?;
+    let n: Vec<f32> = numbers.split_whitespace().map(|v| v.parse().ok().filter(|v: &f32| v.is_finite())).collect::<Option<_>>()?;
+    let &[x, y, z, wide, high, deep, lean, aside, tilt] = n.as_slice() else { return None };
+    let mut m = turned([-lean, aside, tilt]);
+    for (row, by) in m.iter_mut().zip([wide, high, deep]) {
+        *row = row.map(|v| v * by.clamp(0.05, 10.0));
+    }
+    m[3] = [x, y, z, 1.0];
+    Some((name.trim().to_owned(), m))
 }
 
 type Extras = HashMap<String, serde_json::Value>;
@@ -528,11 +586,13 @@ impl Model {
                     "accent_steps" => Slot::AccentSteps,
                     _ => Slot::Own,
                 };
-                Material { name: m.name().unwrap_or_default().to_owned(), slot, ramp }
+                let drawn = Drawn::read(word("drawn"), colour(word("weave")));
+                Material { name: m.name().unwrap_or_default().to_owned(), slot, ramp, drawn }
             })
             .collect();
         let mut turn = -0.2;
-        let (mut size, mut hat) = (1.0, 1.0);
+        let (mut size, mut hat, mut eyes, mut ink, mut alive) = (1.0, 1.0, 1.0, INK, false);
+        let mut fits = HashMap::new();
         let mut nodes: Vec<Node> = Vec::new();
         // Where each of the file's nodes went, and the skins until all are known.
         let mut spots: HashMap<usize, usize> = HashMap::new();
@@ -550,6 +610,16 @@ impl Model {
             }
             if e.contains_key("hat") {
                 hat = number("hat").clamp(0.1, 10.0);
+            }
+            if e.contains_key("eyes") {
+                eyes = number("eyes").clamp(0.1, 4.0);
+            }
+            alive |= number("alive") > 0.0;
+            if let Some(all) = e.get("fits").and_then(|v| v.as_str()) {
+                fits.extend(all.split(';').filter_map(fit));
+            }
+            if let Some(c) = e.get("ink").and_then(|v| colour(v.as_str()?)) {
+                ink = c;
             }
             let mut meshes = Vec::new();
             for p in node.mesh().iter().flat_map(|m| m.primitives()) {
@@ -570,7 +640,9 @@ impl Model {
                 if !(pulls.is_empty() || pulls.len() == points.len() && pulls.iter().all(sound)) {
                     return None;
                 }
-                meshes.push(Mesh { pulls, material: p.material().index()?, points, normals, faces: faces.as_chunks::<3>().0.to_vec() });
+                let own: Vec<Own> = reader.read_colors(0).map(|c| c.into_rgba_u8().collect()).unwrap_or_default();
+                (own.is_empty() || own.len() == points.len()).then_some(())?;
+                meshes.push(Mesh { own, pulls, material: p.material().index()?, points, normals, faces: faces.as_chunks::<3>().0.to_vec() });
             }
             let own = nodes.len();
             spots.insert(node.index(), own);
@@ -595,7 +667,7 @@ impl Model {
         for (own, joints, back) in skins {
             nodes[own].skin = joints.iter().map(|j| spots.get(j).copied()).zip(back).map(|(j, b)| Some((j?, b))).collect::<Option<_>>()?;
         }
-        let mut model = Model { materials, nodes, bounds: [0.0; 4], turn, size, hat, baked: OnceLock::new() };
+        let mut model = Model { materials, nodes, bounds: [0.0; 4], turn, size, hat, eyes, fits, ink, alive, baked: OnceLock::new(), outwards: OnceLock::new() };
         let places = model.places(&Stance::default());
         let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for (i, node) in model.nodes.iter().enumerate() {
@@ -624,24 +696,6 @@ impl Model {
     /// Has it an accessory of its own there ("neck", "hand")?
     pub fn wears(&self, base: &str) -> bool {
         self.nodes.iter().any(|n| n.base.as_deref() == Some(base))
-    }
-
-    /// A model from parts made in code, in colours of its own. Parents come first.
-    pub(crate) fn built(ramps: Vec<Vec<(f32, Rgb)>>, parts: Vec<Part>) -> Model {
-        let nodes = parts.into_iter().map(|part| Node {
-            name: String::new(),
-            parent: part.parent,
-            rest: Place { at: [0.0; 3], turn: [0.0, 0.0, 0.0, 1.0], stretch: [1.0; 3] },
-            line: part.line,
-            // Never in the coloured border: that stays around the buddy.
-            border: false,
-            base: None,
-            skin: part.bends.iter().map(|(joint, up)| (*joint, [ONE[0], ONE[1], ONE[2], [0.0, -up, 0.0, 1.0]])).collect(),
-            meshes: part.solids.into_iter().map(|s| Mesh { material: s.coat, points: s.points, normals: s.normals, faces: s.faces, pulls: s.pulls.iter().map(|(j, w)| ([0, *j, 0, 0], [1.0 - w, *w, 0.0, 0.0])).collect() }).collect(),
-        });
-        let nodes = nodes.collect();
-        let materials = ramps.into_iter().map(|ramp| Material { name: String::new(), slot: Slot::Own, ramp }).collect();
-        Model { materials, nodes, bounds: [0.0; 4], turn: 0.0, size: 1.0, hat: 1.0, baked: OnceLock::new() }
     }
 
     /// How far it stands out from its middle, and how high it is: most of it, in its own units.
@@ -682,6 +736,10 @@ impl Model {
                     place.stretch = std::array::from_fn(|i| place.stretch[i] * by[i]);
                 }
             }
+            // Something it holds in some moves only (`prop_`): away in the others.
+            if node.name.starts_with("prop_") && !clip.is_some_and(|(c, _)| c.joints.get(&node.name).is_some_and(|j| j.stretch.is_some())) {
+                place.stretch = [0.01; 3];
+            }
             for (_, m) in stance.moves.iter().filter(|(name, _)| *name == node.name) {
                 // Turned around the joint in its parent's directions, on top of how it rests.
                 place.turn = turn_by(turn_of(m.turn), place.turn);
@@ -694,7 +752,8 @@ impl Model {
             }
             place
         };
-        Held(self.nodes.iter().enumerate().map(place).collect())
+        let laughs = stance.clip.is_some_and(|(_, name, _)| matches!(name, "happy" | "pleased")) || from.is_some_and(|(held, left)| held.1 && *left > 0.5);
+        Held(self.nodes.iter().enumerate().map(place).collect(), laughs)
     }
 
     /// Where every part is, for a stance.
@@ -704,8 +763,8 @@ impl Model {
 
     fn placed(&self, held: &Held) -> Vec<Mat> {
         let mut out: Vec<Mat> = Vec::with_capacity(self.nodes.len());
-        for (node, place) in self.nodes.iter().zip(&held.0) {
-            let own = place.matrix();
+        for (i, (node, place)) in self.nodes.iter().zip(&held.0).enumerate() {
+            let own = self.shut(i, held).unwrap_or(*place).matrix();
             out.push(node.parent.map_or(own, |p| mul(&out[p], &own)));
         }
         out
@@ -749,23 +808,20 @@ impl Model {
         let (view, places) = (Self::view(stance.yaw), self.places(stance));
         let screen = Screen { k: scale * fine as f32, foot: foot.map(|v| v * fine as f32), fat: self.size };
         self.draw(&mut canvas, paint, &screen, &view, &places, stance);
-        if let Some(look) = stance.look.filter(|l| l.look == 2) {
-            ring(&mut canvas, &screen, look.t);
-        }
-        for (thing, spot, higher) in &stance.worn {
-            let Some(m) = self.wearing(&places, spot, *higher) else { continue };
-            thing.draw(&mut canvas, paint, &screen, &mul(&view, &m), &thing.places(&Stance::default()), &Stance::default());
-        }
-        if let Some((aura, held)) = stance.around {
-            aura.draw(&mut canvas, paint, &screen, &Self::view(0.0), &aura.placed(held), &Stance::default());
+        for (thing, put) in &stance.worn {
+            let Some(m) = self.wearing(&places, *put) else { continue };
+            thing.draw(&mut canvas, paint, &screen, &mul(&view, &m), &thing.places(&Stance::default()), &Stance { snow: stance.snow, ..Stance::default() });
         }
         if let Some(look) = stance.look {
             self.points(&mut canvas, &look, &screen, &view, &places);
         }
         let reach = (BORDER * self.size * scale).max(2.0 * THINNEST);
         match stance.look {
-            Some(look) => canvas.finish(wide, high, |x, y| look.border((x as f32 - foot[0]) / scale, (foot[1] - y as f32) / scale), reach),
-            None => canvas.finish(wide, high, |_, _| paint.border, reach),
+            Some(look) => canvas.finish(wide, high, |x, y| look.border((x as f32 - foot[0]) / scale, (foot[1] - y as f32) / scale), |far| (reach + 0.5 - far).clamp(0.0, 1.0)),
+            None => match stance.edge {
+                Some(edge) => canvas.finish(wide, high, |_, y| mix_rgb(edge.high, edge.low, (y as f32 + 0.5) / high as f32), |far| edge.at(far, reach)),
+                None => canvas.finish(wide, high, |_, _| paint.border, |far| (reach + 0.5 - far).clamp(0.0, 1.0)),
+            },
         }
     }
 
@@ -819,13 +875,23 @@ impl Model {
         }
     }
 
-    /// Where something worn at `spot` goes: upright as its head is, however
-    /// the joint itself is stretched.
-    fn wearing(&self, places: &[Mat], spot: &str, higher: f32) -> Option<Mat> {
-        let mut m = places[self.nodes.iter().position(|n| n.name == spot)?];
+    /// Has it been fitted for this thing?
+    pub fn fits(&self, thing: &str) -> bool {
+        self.fits.contains_key(thing)
+    }
+
+    /// Where something worn goes: upright as its head is, however the joint
+    /// itself is stretched.
+    fn wearing(&self, places: &[Mat], Put { place, like, higher }: Put) -> Option<Mat> {
+        let mut m = places[self.nodes.iter().position(|n| n.name == place)?];
+        let fit = self.fits.get(like);
+        let by = if fit.is_some() { 1.0 } else { self.hat };
         for c in &mut m[..3] {
             let to = unit([c[0], c[1], c[2]]);
-            *c = [to[0] * self.hat, to[1] * self.hat, to[2] * self.hat, 0.0];
+            *c = [to[0] * by, to[1] * by, to[2] * by, 0.0];
+        }
+        if let Some(fit) = fit {
+            m = mul(&m, fit);
         }
         let up = m[1];
         for (to, up) in m[3].iter_mut().zip(up) {
@@ -860,7 +926,7 @@ impl Model {
                                 (std::array::from_fn(one), if weights[0] >= 0.999 { [1.0, 0.0, 0.0, 0.0] } else { *weights })
                             }
                         };
-                        out.corners.push(Corner { at: *at, facing: *facing, joints, weights, coat, line: node.line, border: if node.border { 1.0 } else { 0.0 } });
+                        out.corners.push(Corner { at: *at, facing: *facing, joints, weights, coat, line: node.line, border: if node.border { 1.0 } else { 0.0 }, own: mesh.own.get(n).copied().unwrap_or(drawn::PLAIN) });
                     }
                     out.faces.extend(mesh.faces.iter().flatten().map(|v| v + first));
                 }
@@ -870,34 +936,37 @@ impl Model {
     }
 
     /// The numbers a model's shape is drawn with, for `gpu.rs`: three rows for
-    /// each of its slots, then `STEPS` colours for each of its coats (red,
+    /// each of its slots, then `COAT` for each of its coats: `STEPS` colours (red,
     /// green, blue and from which light on; below 0, it is left out).
     fn numbers(&self, paint: &Paint, view: &Mat, places: &[Mat], stance: &Stance) -> Vec<[f32; 4]> {
         let baked = self.baked();
-        let mut out = Vec::with_capacity(baked.slots.len() * 3 + baked.coats.len() * STEPS);
+        let mut out = Vec::with_capacity(baked.slots.len() * 3 + baked.coats.len() * COAT);
         for (joint, back) in &baked.slots {
             let m = mul(view, &mul(&places[*joint], back));
             out.extend((0..3).map(|r| [m[0][r], m[1][r], m[2][r], m[3][r]]));
         }
         for coat in &baked.coats {
             if coat.base.as_deref().is_some_and(|b| stance.without.contains(&b)) {
-                out.extend([[0.0, 0.0, 0.0, -1.0]; STEPS]);
+                out.extend([[0.0, 0.0, 0.0, -1.0]; COAT]);
                 continue;
             }
             let ramp = self.ramp(coat.material, coat.base.as_deref(), coat.trim, paint, stance);
             // More steps than it has: the last one again, never reached.
             out.extend((0..STEPS).map(|i| ramp.get(i).map_or([0.0, 0.0, 0.0, 9.0], |(from, c)| [f32::from(c[0]) / 255.0, f32::from(c[1]) / 255.0, f32::from(c[2]) / 255.0, from.max(0.0)])));
+            let mut rows = Drawn::rows(self.materials[coat.material].drawn.as_ref(), self.ink);
+            rows[3][2] = shine(&self.materials[coat.material].name);
+            out.extend(rows);
         }
         out
     }
 
     /// All of `render`'s picture for the graphics card: it and what it wears,
     /// each with its numbers, for `held` (from `hold`).
-    pub(crate) fn layers(self: &Arc<Self>, paint: &Paint, stance: &Stance, held: &Held, worn: &[(Arc<Model>, &str, f32)]) -> Vec<(Arc<Model>, Vec<[f32; 4]>)> {
+    pub(crate) fn layers(self: &Arc<Self>, paint: &Paint, stance: &Stance, held: &Held, worn: &[(Arc<Model>, Put)]) -> Vec<(Arc<Model>, Vec<[f32; 4]>)> {
         let (view, places) = (Self::view(stance.yaw), self.placed(held));
         let mut out = vec![(self.clone(), self.numbers(paint, &view, &places, stance))];
-        for (thing, spot, higher) in worn {
-            if let Some(m) = self.wearing(&places, spot, *higher) {
+        for (thing, put) in worn {
+            if let Some(m) = self.wearing(&places, *put) {
                 let plain = Stance::default();
                 out.push((thing.clone(), thing.numbers(paint, &mul(&view, &m), &thing.places(&plain), &plain)));
             }
@@ -905,19 +974,7 @@ impl Model {
         out
     }
 
-    /// A model that stands around another, as one more of its `layers`.
-    pub(crate) fn layer(self: &Arc<Self>, held: &Held, paint: &Paint) -> (Arc<Model>, Vec<[f32; 4]>) {
-        (self.clone(), self.numbers(paint, &Self::view(0.0), &self.placed(held), &Stance::default()))
-    }
 
-    /// Only a `built` one, to look at in tests.
-    #[cfg(test)]
-    pub(crate) fn alone(&self, held: &Held, [w, h]: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
-        let paint = Paint { border: [0; 3], glow: [0; 3], accent: [0; 3], accent_steps: [[0; 3]; 3] };
-        let mut canvas = Canvas { fine: 1, w, h, depth: vec![f32::MIN; w * h], colour: vec![[0; 4]; w * h], border: vec![false; w * h] };
-        self.draw(&mut canvas, &paint, &Screen { k: scale, foot, fat: 1.0 }, &Self::view(0.0), &self.placed(held), &Stance::default());
-        canvas.colour.concat()
-    }
 
     /// A material's colours, on a part worn at `base`.
     fn ramp(&self, material: usize, base: Option<&str>, trim: bool, paint: &Paint, stance: &Stance) -> Vec<(f32, Rgb)> {
@@ -959,13 +1016,32 @@ impl Model {
                 shades.extend(facings.iter().map(|v| dot(*v, LIGHT) * 0.5 + 0.5));
                 let trim = ["stripe", "fringe"].iter().any(|n| node.name.starts_with(n));
                 let ramp = self.ramp(mesh.material, node.base.as_deref(), trim, paint, stance);
+                let (drawn, sharp) = (self.materials[mesh.material].drawn.as_ref(), k / fine);
+                // None stays on an eye.
+                let wet = shine(&self.materials[mesh.material].name) > 0.0;
                 for &[a, b, c] in &mesh.faces {
                     let (a, b, c) = (a as usize, b as usize, c as usize);
                     canvas.fill([points[a], points[b], points[c]], true, node.border, |[u, v, w]| {
                         let light = shades[a] * u + shades[b] * v + shades[c] * w;
-                        let plain = ramp.iter().rev().find(|(from, _)| light >= *from).unwrap_or(&ramp[0]).1;
-                        let Some((look, kind)) = stance.look.zip(kind) else { return plain };
                         let between = |of: &[V3]| std::array::from_fn(|i| of[a][i] * u + of[b][i] * v + of[c][i] * w);
+                        if stance.snow > 0.0 && !wet && snowy(between(&facings), between(&mesh.points), stance.snow) {
+                            return snow_colour(light);
+                        }
+                        let own = |i: usize| mesh.own.get(i).copied().unwrap_or(drawn::PLAIN).map(|v| f32::from(v) / 255.0);
+                        if let (Some(d), None) = (drawn, stance.look) {
+                            let mix = |of: &[V3]| std::array::from_fn(|i| of[a][i] * u + of[b][i] * v + of[c][i] * w);
+                            let (oa, ob, oc) = (own(a), own(b), own(c));
+                            let own = std::array::from_fn(|i| oa[i] * u + ob[i] * v + oc[i] * w);
+                            return d.fill(&ramp, &Spot { facing: mix(&facings), lit: light, at: mix(&mesh.points), own }, LIGHT, sharp);
+                        }
+                        let plain = ramp.iter().rev().find(|(from, _)| light >= *from).unwrap_or(&ramp[0]).1;
+                        let Some((look, kind)) = stance.look.zip(kind) else {
+                            if mesh.own.is_empty() {
+                                return plain;
+                            }
+                            let (oa, ob, oc) = (own(a), own(b), own(c));
+                            return std::array::from_fn(|i| (f32::from(plain[i]) * (oa[i] * u + ob[i] * v + oc[i] * w)).round() as u8);
+                        };
                         look.fill(kind, plain, light, between(&facings), between(&mesh.points))
                     });
                 }
@@ -979,7 +1055,7 @@ impl Model {
                         let [a, b, c] = [a as usize, b as usize, c as usize];
                         canvas.fill([points[a], points[b], points[c]], false, node.border, |[u, v, w]| match stance.look {
                             Some(look) => look.line(std::array::from_fn(|i| mesh.points[a][i] * u + mesh.points[b][i] * v + mesh.points[c][i] * w)),
-                            None => INK,
+                            None => self.ink,
                         });
                     }
                 }
@@ -1078,7 +1154,7 @@ impl Canvas {
     }
 
     /// Down to real pixels, with the border around it.
-    fn finish(&self, wide: usize, high: usize, border: impl Fn(usize, usize) -> Rgb, reach: f32) -> Vec<u8> {
+    fn finish(&self, wide: usize, high: usize, border: impl Fn(usize, usize) -> Rgb, strong: impl Fn(f32) -> f32) -> Vec<u8> {
         let mut out = vec![0u8; wide * high * 4];
         let mut shape = vec![0f32; wide * high];
         let fine = self.fine;
@@ -1106,7 +1182,7 @@ impl Canvas {
         let far = distances(&shape, wide, high);
         for (i, (pixel, far)) in out.as_chunks_mut::<4>().0.iter_mut().zip(far).enumerate() {
             let border = border(i % wide, i / wide);
-            let under = (reach + 0.5 - far).clamp(0.0, 1.0) * (1.0 - f32::from(pixel[3]) / 255.0);
+            let under = strong(far) * (1.0 - f32::from(pixel[3]) / 255.0);
             for (to, c) in pixel.iter_mut().zip([border[0], border[1], border[2], 255]) {
                 *to = (f32::from(*to) + f32::from(c) * under).round().min(255.0) as u8;
             }
@@ -1115,44 +1191,15 @@ impl Canvas {
     }
 }
 
+fn mix_rgb(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    std::array::from_fn(|i| (f32::from(a[i]) * (1.0 - t) + f32::from(b[i]) * t) as u8)
+}
+
 /// How far `p` is from the line from `a` to `b`.
 fn from_line(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
     let (ab, ap) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
     let t = ((ap[0] * ab[0] + ap[1] * ab[1]) / (ab[0] * ab[0] + ab[1] * ab[1]).max(1e-6)).clamp(0.0, 1.0);
     (ap[0] - ab[0] * t).hypot(ap[1] - ab[1] * t)
-}
-
-/// The second look's ring of light, behind all that has been drawn.
-fn ring(canvas: &mut Canvas, to: &Screen, t: f32) {
-    let drawn = |i: usize| canvas.colour[i][3] > 0;
-    let (mut left, mut right, mut top) = (canvas.w, 0, canvas.h);
-    for i in (0..canvas.w * canvas.h).filter(|&i| drawn(i)) {
-        (left, right, top) = (left.min(i % canvas.w), right.max(i % canvas.w), top.min(i / canvas.w));
-    }
-    if left > right {
-        return;
-    }
-    let high = (to.foot[1] - top as f32) / to.k;
-    let r = (high * 0.37).max(6.5);
-    let centre = [(left + right) as f32 / 2.0, to.foot[1] - (high * 0.56).max(r * 0.8) * to.k];
-    let mut behind = Canvas { fine: canvas.fine, w: canvas.w, h: canvas.h, depth: Vec::new(), colour: vec![[0; 4]; canvas.w * canvas.h], border: Vec::new() };
-    let thick = |v: f32| (v * to.k).max(0.4 * canvas.fine as f32);
-    let spot = |turn: f32, out: f32| [centre[0] + out * to.k * turn.cos(), centre[1] + out * to.k * turn.sin()];
-    let step = |i: usize, of: usize| i as f32 / of as f32 * std::f32::consts::TAU;
-    for i in 0..48 {
-        behind.stroke(spot(step(i, 48), r), spot(step(i + 1, 48), r), thick(0.22), [255; 3]);
-    }
-    for i in 0..36 {
-        let long = if i % 3 == 0 { 2.4 } else { 1.1 };
-        // Three rays round in one go of the look, so it meets itself.
-        let turn = step(i, 36) + t * step(1, 12);
-        behind.stroke(spot(turn, r + 0.9), spot(turn, r + 0.9 + long), thick(0.2), [255; 3]);
-    }
-    for (to, from) in canvas.colour.iter_mut().zip(behind.colour) {
-        if to[3] == 0 {
-            *to = from;
-        }
-    }
 }
 
 /// The distance from every pixel to the nearest covered one (Felzenszwalb's

@@ -15,7 +15,12 @@ use eframe::egui::{
 
 pub use files::Sticker;
 
-use crate::{finish, sprite::Pose};
+use crate::{
+    finish,
+    ice::Ice,
+    smooth::{self, Graphics},
+    sprite::Pose,
+};
 
 /// A sticker's file. `size` and `foot` (where the thing's own middle touches
 /// the ground, or where it turns or hangs) are in the picture's pixels.
@@ -140,9 +145,76 @@ pub(crate) fn paint_warped(painter: &Painter, rect: Rect, what: Sticker, tint: C
     painter.add(quad(&texture, rect, tint, &warp));
     // Banadium's light doesn't show on what is only its shadow.
     let lit = tint.r() > 0 || tint.g() > 0 || tint.b() > 0;
+    // A finish makes it of something else than ice.
+    if lit && coat.is_none() {
+        ice_light(painter, rect, what, tint, &warp);
+    }
     if let Some(time) = coat.filter(|c| lit && c.n == finish::MOST).and_then(|c| c.time) {
         glint(painter, &texture, rect, f32::from(tint.a()) / 255.0, time, warp);
     }
+}
+
+/// Narrower than this, light moving in it would not be seen.
+const LEAST_ICE: f32 = 56.0;
+
+/// Its mask, where it has ice in it: white is ice, grey thinner ice.
+fn ice_mask(what: Sticker) -> Option<&'static [u8]> {
+    macro_rules! mask {
+        ($name:literal) => {
+            include_bytes!(concat!("../../../assets/places-ice/", $name, ".ice.png"))
+        };
+    }
+    Some(match what {
+        Sticker::BrickStack => mask!("brick-stack"),
+        Sticker::HalfWall => mask!("half-wall"),
+        Sticker::Hut => mask!("hut"),
+        Sticker::IceBlock0 => mask!("ice-block-0"),
+        Sticker::IceBlock1 => mask!("ice-block-1"),
+        Sticker::IceBlock2 => mask!("ice-block-2"),
+        Sticker::IceChips => mask!("ice-chips"),
+        Sticker::IceRink => mask!("ice-rink"),
+        Sticker::IceWindow => mask!("ice-window"),
+        Sticker::IceWindowDark => mask!("ice-window-dark"),
+        Sticker::IglooAsleep => mask!("igloo-asleep"),
+        Sticker::IglooAwake => mask!("igloo-awake"),
+        Sticker::LittleAmber => mask!("little-amber"),
+        Sticker::LittleCyan => mask!("little-cyan"),
+        Sticker::LittleMint => mask!("little-mint"),
+        Sticker::LittleViolet => mask!("little-violet"),
+        Sticker::Plinth => mask!("plinth"),
+        Sticker::PolarPulse => mask!("polar-pulse"),
+        Sticker::SnowFort => mask!("snow-fort"),
+        Sticker::SnowGlobe => mask!("snow-globe"),
+        Sticker::SnowRun => mask!("snow-run"),
+        Sticker::SnowWalrus => mask!("snow-walrus"),
+        _ => return None,
+    })
+}
+
+/// Light moving inside its ice, unless the Graphics setting goes without.
+fn ice_light(painter: &Painter, rect: Rect, what: Sticker, tint: Color32, warp: &dyn Fn(Pos2) -> Pos2) {
+    if rect.width() < LEAST_ICE || smooth::graphics() == Graphics::Potato || !painter.clip_rect().intersects(rect.expand(rect.width())) {
+        return;
+    }
+    let Some(png) = ice_mask(what) else { return };
+    let ctx = painter.ctx();
+    let id = Id::unique(("sticker-ice", what));
+    let ice = ctx.data(|d| d.get_temp::<Ice>(id)).or_else(|| {
+        let ice = Ice::new(ctx, &format!("{what:?}"), png)?;
+        ctx.data_mut(|d| d.insert_temp(id, ice.clone()));
+        Some(ice)
+    });
+    let Some(ice) = ice else { return };
+    // Still where things are to stand still.
+    let time = if smooth::watched(ctx) {
+        smooth::next(ctx);
+        ctx.input(|i| i.time)
+    } else {
+        0.0
+    };
+    let warm = matches!(what, Sticker::IglooAwake | Sticker::Hut | Sticker::LittleAmber | Sticker::LittleCyan | Sticker::LittleMint | Sticker::LittleViolet).then_some(Color32::from_rgb(255, 150, 70));
+    // By its width too, so that two of a kind need not move together.
+    ice.light_warped(painter, rect, time, warm, what as u32 * 131 + rect.width() as u32, tint, warp);
 }
 
 /// The faint blue plan of a thing over `rect`.
