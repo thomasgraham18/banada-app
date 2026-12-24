@@ -298,13 +298,14 @@ impl Levels {
             let price = rules::price_for(&save, most).filter(|_| most > 0);
             if let (true, Some(left), Some(price)) = (self.buying, left, price) {
                 ui.label(RichText::new(format!("That leaves you {} shells.", left.words())).font(text_strong(15.0)).color(kit::pal::amber()));
+                // Where the first press was: pressed twice, nothing is bought.
+                if kit::secondary_button(ui, "Not now", true) {
+                    self.buying = false;
+                }
+                ui.add_space(space::XS);
                 if kit::primary_button(ui, &format!("Buy {most} levels · {} shells", price.words()), true) {
                     self.buying = false;
                     desk.igloo.update(|s| rules::buy(s, most));
-                }
-                ui.add_space(space::XS);
-                if kit::secondary_button(ui, "Not now", true) {
-                    self.buying = false;
                 }
                 ui.add_space(space::M);
                 muted(ui, "Levels are only for showing off.");
