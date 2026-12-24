@@ -9,6 +9,7 @@ use std::time::Duration;
 
 mod bets;
 pub(super) mod solo;
+pub(super) mod tonight;
 
 use banada_core::blackjack::{SideKind, SIDE_MAX};
 use super::{
@@ -52,6 +53,10 @@ pub struct Cards {
     rules: bool,
     /// What Mr. Walrus has for this visit of the story, once solo showed.
     story: Option<Story>,
+    /// The hands and moves since you sat down.
+    tonight: tonight::Tonight,
+    /// What they came to, once you are up.
+    pub(super) slip: Option<tonight::Slip>,
 }
 
 /// His lines for one visit (none most of the time), and which is showing.
@@ -63,7 +68,7 @@ struct Story {
 
 impl Default for Cards {
     fn default() -> Self {
-        Cards { solo: Default::default(), daily: Default::default(), table: Default::default(), mode: Mode::Solo, story: None, rules: false }
+        Cards { solo: Default::default(), daily: Default::default(), table: Default::default(), mode: Mode::Solo, story: None, rules: false, tonight: Default::default(), slip: None }
     }
 }
 
@@ -223,8 +228,20 @@ impl Cards {
         let mut daily = std::mem::take(&mut self.daily);
         daily.left();
         let mut table = std::mem::take(&mut self.table);
+        self.hear_the_friends(&mut table);
         table.left();
-        *self = Cards { solo: self.solo.kept(), daily, table, mode: self.mode, ..Cards::default() };
+        let slip = self.tonight.get_up();
+        *self = Cards { solo: self.solo.kept(), daily, table, mode: self.mode, slip, ..Cards::default() };
+    }
+
+    /// What the friends' table saw of your evening since it was last asked.
+    fn hear_the_friends(&mut self, table: &mut friends_table::FriendsTable) {
+        for seen in table.seen.drain(..) {
+            match seen {
+                friends_table::Seen::Pick(key, judged) => self.tonight.pick(key, judged),
+                friends_table::Seen::Hands(hands) => self.tonight.hands(&hands),
+            }
+        }
     }
 
     /// Debug builds: `hand`, `lost`, `pushed`, `bust`, `blackjack`, `split` or
@@ -358,6 +375,11 @@ impl Cards {
         let offered = crate::shell::sign_in::offered(desk.settings.get());
         let mode = if offered { self.mode } else { Mode::Solo };
         let time = ui.input(|i| i.time);
+        // Sat down again: last time's card is done with.
+        self.slip = None;
+        let mut table = std::mem::take(&mut self.table);
+        self.hear_the_friends(&mut table);
+        self.table = table;
         voices::card_table(crate::services::local_hour(), time);
         // Its shells are paid and its answers taken on the solo side too.
         self.daily.poll(ui, desk);

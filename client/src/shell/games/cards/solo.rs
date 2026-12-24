@@ -8,10 +8,14 @@
 //! hears what is pressed. Nothing moves on before the save is on disk, and the
 //! purse shows shells only as their chips reach the table or come home.
 
-use banada_core::blackjack::{SideKind, Table};
+use banada_core::{
+    blackjack::{SideKind, Table},
+    odds::Move,
+};
 
 use super::{
     bets::{Bets, Full, PlaceBet, Press, CHIPS, MIDDLE},
+    tonight::{Did, Judged},
     *,
 };
 use crate::shell::games::full_table::{self as ft, Dropped, Nudge, Pile, Place, Places, Spot, Width};
@@ -491,19 +495,42 @@ impl Cards {
                 self.solo.helped = desk.igloo.update(walrus);
                 self.solo.problem = None;
             }
-            Pressed::Move(turn) => self.act(
-                desk,
-                match turn {
-                    Turn::Double => rules::double,
-                    Turn::Hit => rules::hit,
-                    Turn::Stand => rules::stand,
-                    Turn::Split => rules::split,
-                    Turn::Surrender => rules::surrender,
-                },
-            ),
-            Pressed::Reply(reply) => {
-                self.act(
+            Pressed::Move(turn) => {
+                // Judged on the hand as it stood.
+                let save = desk.igloo.get();
+                let judged = save.table.current().and_then(|round| {
+                    let hand = round.hands.get(round.active()?)?;
+                    let did = match turn {
+                        Turn::Double => Move::Double,
+                        Turn::Hit => Move::Hit,
+                        Turn::Stand => Move::Stand,
+                        Turn::Split => Move::Split,
+                        Turn::Surrender => Move::Surrender,
+                    };
+                    let (double, split, surrender) = (rules::can_double(save), rules::can_split(save), rules::can_surrender(save));
+                    Some(Judged::turn(&hand.cards, *round.dealer.first()?, double, split, surrender, did))
+                });
+                self.choose(
                     desk,
+                    judged,
+                    match turn {
+                        Turn::Double => rules::double,
+                        Turn::Hit => rules::hit,
+                        Turn::Stand => rules::stand,
+                        Turn::Split => rules::split,
+                        Turn::Surrender => rules::surrender,
+                    },
+                );
+            }
+            Pressed::Reply(reply) => {
+                let did = match reply {
+                    Reply::Decline => Did::Refused,
+                    Reply::EvenMoney => Did::EvenMoney,
+                    Reply::Insure => Did::Insurance,
+                };
+                self.choose(
+                    desk,
+                    Some(Judged::ace(did)),
                     match reply {
                         Reply::Decline => rules::decline,
                         Reply::EvenMoney => rules::even_money,
@@ -515,6 +542,15 @@ impl Cards {
         }
     }
 
+    /// A choice of yours: counted for tonight if the table took it.
+    fn choose(&mut self, desk: &mut Desk, judged: Option<Judged>, change: impl FnOnce(&mut IglooSave)) {
+        let before = desk.igloo.get().table.clone();
+        self.act(desk, change);
+        if let Some(judged) = judged.filter(|_| desk.igloo.get().table != before) {
+            self.tonight.choice(judged);
+        }
+    }
+
     /// Do something at the table.
     pub(super) fn act(&mut self, desk: &mut Desk, change: impl FnOnce(&mut IglooSave)) {
         let was_playing = desk.igloo.get().table.playing();
@@ -523,7 +559,11 @@ impl Cards {
             change(s);
             stats::solo21(s, &table);
         });
-        if desk.igloo.get().table != table {
+        let now = &desk.igloo.get().table;
+        if *now != table {
+            if now.over() && !table.rounds().eq(now.rounds()) {
+                now.rounds().filter(|r| !r.asks).for_each(|r| self.tonight.hands(&r.hands));
+            }
             self.solo.changed(was_playing);
         }
     }
