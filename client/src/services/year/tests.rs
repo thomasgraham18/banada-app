@@ -246,6 +246,16 @@ fn the_igloo_counts_hands_and_what_was_earned_and_spent() {
     let (events, one) = after(&split, &blackjack::stand);
     assert_eq!(events, []);
     assert_eq!(after(&one, &blackjack::stand).0, [Event::Hands { played: 2, lost: 2 }]);
+    // Several places count together, when the last one is finished.
+    let mut places = split.clone();
+    blackjack::set_up(&mut places, Stake::Shells(10), &[9, 9], &[&[9, 8]]);
+    let second = places.table.round.clone().unwrap();
+    places.table.beside = vec![second];
+    let (events, one) = after(&places, &blackjack::stand);
+    assert_eq!(events, []);
+    let (events, done) = after(&one, &blackjack::stand);
+    assert_eq!(events, [Event::Hands { played: 2, lost: 2 }]);
+    assert_eq!(after(&done, &blackjack::stand).0, []);
 }
 
 #[test]
