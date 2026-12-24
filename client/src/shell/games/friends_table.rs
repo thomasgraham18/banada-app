@@ -231,7 +231,7 @@ impl FriendsTable {
         if lost && self.pending.is_none() && !self.service.posting() && igloo.get().held.is_some() {
             let back = igloo.update(economy::table_give_up);
             if back > 0 {
-                notes.push(Level::Info, "Your bet at Igloo 21 is back", format!("The server didn't answer for ten minutes, so your {} shells came back.", back.words()));
+                notes.push(Level::Info, "Your bet at Igloo 21 is back", format!("The server didn't answer for ten minutes, so your {} shells came back. If the round did finish, it is settled when the server answers again.", back.words()));
             }
         }
         if let Some(waiting) = &self.pending {
