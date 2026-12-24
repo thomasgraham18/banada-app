@@ -157,7 +157,12 @@ pub(in crate::shell::games) fn round_at(table: &Table, spot: usize) -> Option<&R
 /// `over`: the hidden card may show in it.
 pub(in crate::shell::games) fn side_pays(table: &Table, spot: usize, kind: SideKind, over: bool) -> u32 {
     let pays = round_at(table, spot).and_then(|r| r.sides.iter().find(|s| s.kind == kind)).map_or(0, |s| s.pays);
-    if !over && kind == SideKind::Bounty { pays.min(rules::STAR_KINGS) } else { pays }
+    match kind {
+        SideKind::Bounty if !over => pays.min(rules::STAR_KINGS),
+        // His hand isn't all there to be seen.
+        SideKind::Bust if !over => 0,
+        _ => pays,
+    }
 }
 
 impl Show {

@@ -276,9 +276,17 @@ pub struct Answer {
     /// The last finished round, opened: never the one being played.
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "proof")]
     pub proof: Option<Proof>,
+    /// `proof` when a Bust bet was in the round (see `opened`).
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "proof")]
+    pub bust_proof: Option<Proof>,
 }
 
 impl Answer {
+    /// The last finished round, opened, under whichever name.
+    pub fn opened(&self) -> Option<&Proof> {
+        self.proof.as_ref().or(self.bust_proof.as_ref())
+    }
+
     pub fn mine(&self) -> Option<&Chair> {
         self.seats.get(self.me?)
     }

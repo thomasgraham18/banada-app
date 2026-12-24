@@ -69,10 +69,11 @@ pub(super) fn side_chips(sides: &[Side]) -> [u32; 3] {
 /// What a side bet pays as it may be said: before the round is over, nothing
 /// that would tell the Walrus's hidden card.
 pub(super) fn pays_said(side: &Side, over: bool) -> u32 {
-    if !over && side.kind == SideKind::Bounty {
-        side.pays.min(rules::STAR_KINGS)
-    } else {
-        side.pays
+    match side.kind {
+        SideKind::Bounty if !over => side.pays.min(rules::STAR_KINGS),
+        // His hand isn't all there to be seen.
+        SideKind::Bust if !over => 0,
+        _ => side.pays,
     }
 }
 

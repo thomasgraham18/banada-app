@@ -180,7 +180,7 @@ fn checked(promise: &mut Option<Promise>, answer: &Answer, held: Option<Held>) -
     *promise = None;
     held.filter(|h| h.round == mine.round)?;
     let there = answer.over && fair::dealt_in(&mine, answer);
-    if let Some(proof) = answer.proof.as_ref().filter(|p| there && p.round == mine.round) {
+    if let Some(proof) = answer.opened().filter(|p| there && p.round == mine.round) {
         let broken = fair::check(&mine, proof, answer).err();
         if broken.is_some_and(|b| !b.accuses()) {
             return Some(Err(mine.round));

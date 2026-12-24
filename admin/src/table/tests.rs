@@ -408,6 +408,24 @@ fn chips_for_another_weeks_bet_take_nothing() {
 }
 
 #[test]
+fn a_bust_bet_says_nothing_of_his_hand_while_others_still_play() {
+    // He has a 16 and draws a ten.
+    rig(&[10, 6, 10]);
+    let mut night = Night::seated(&["a", "b"]);
+    night.now = week(1);
+    let round = night.look("a").round;
+    let ask = |sides| Ask::Bet { round, amount: 10, fun: false, salt: 0, unit: Default::default(), sides, third: Some(SideKind::Bust) };
+    night.next(&[5, 5, 9, 9]);
+    night.ask("a", ask([0, 0, 5]));
+    night.ask("b", ask([0; 3]));
+    night.wait(BET_SECS * 1000, &["a", "b"]);
+    let now = night.pick("a", Play::Stand);
+    let after = if now.phase == Phase::Picking { night.wait(now.left_ms.min(1), &["a", "b"]); night.look("a") } else { now };
+    assert!(!after.over, "b is still playing");
+    assert_eq!(mine(&after).sides[0].pays, 0);
+}
+
+#[test]
 fn a_bust_bet_replays_and_the_walrus_draws_it_out() {
     rig(&[10, 6, 10]);
     let mut night = Night::seated(&["a"]);
@@ -418,7 +436,9 @@ fn a_bust_bet_replays_and_the_walrus_draws_it_out() {
     let ask = Ask::Bet { round: before.round, amount: 10, fun: false, salt: 0, unit: Default::default(), sides: [0, 0, 5], third: Some(SideKind::Bust) };
     let bet = night.ask("a", ask);
     let done = if bet.over { bet } else { night.finish(&["a"]) };
-    let proof = done.proof.clone().unwrap();
+    // An app from before sees no proof, not one it would call wrong.
+    assert_eq!(done.proof, None);
+    let proof = done.opened().cloned().unwrap();
     assert!(proof.seats.iter().any(|s| s.bust), "{proof:?}");
     let promise = Promise { round: before.round, seal: before.seal.unwrap(), seat: 0, bet: 10, salt: 0 };
     assert_eq!(check(&promise, &proof, &done), Ok(()));
@@ -749,7 +769,7 @@ impl Evening {
                 assert_eq!(parse_answer(text.as_bytes()).unwrap(), answer);
             }
             assert_eq!(answer.seal, Some(Secret::new(DRAWN.with(|d| *d.borrow().last().unwrap())).seal(answer.round)));
-            assert!(answer.proof.as_ref().is_none_or(|p| p.round != answer.round));
+            assert!(answer.opened().is_none_or(|p| p.round != answer.round));
             for s in &self.night.game.seated {
                 let salt = s.salt.filter(|salt| *salt > 1000);
                 assert!(salt.is_none_or(|salt| !text.contains(&salt.to_string())), "{text}");
@@ -762,7 +782,7 @@ impl Evening {
             if !dealt_in(&promise, &answer) {
                 continue;
             }
-            assert_eq!(check(&promise, answer.proof.as_ref().unwrap(), &answer), Ok(()), "{promise:?} {answer:?}");
+            assert_eq!(check(&promise, answer.opened().unwrap(), &answer), Ok(()), "{promise:?} {answer:?}");
             self.checked += 1;
         }
         let Some(proof) = fresh else { return };

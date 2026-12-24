@@ -632,7 +632,11 @@ impl Game {
             side_bets: true,
             third: Some(self.third(now)),
             seal: self.secret.as_ref().map(|s| s.seal(self.round)),
-            proof: self.proof.clone(),
+            // Under another name with a Bust bet in it: an app from before
+            // would replay it without the Walrus drawing out, and call a
+            // true round rigged. So it sees none, and counts it unchecked.
+            proof: self.proof.clone().filter(|p| !p.seats.iter().any(|s| s.bust)),
+            bust_proof: self.proof.clone().filter(|p| p.seats.iter().any(|s| s.bust)),
         }
     }
 
@@ -671,7 +675,16 @@ impl Game {
                         // Two star kings pay more if the Walrus has blackjack:
                         // not said before his card is turned.
                         if !self.over {
-                            chair.sides.iter_mut().filter(|s| s.kind == rules::SideKind::Bounty).for_each(|s| s.pays = s.pays.min(rules::STAR_KINGS));
+                            // And a Bust bet is this seat's copy of his hand, drawn
+                            // out as soon as the seat is done: not said at all
+                            // while the others can still act on it.
+                            for side in &mut chair.sides {
+                                match side.kind {
+                                    rules::SideKind::Bounty => side.pays = side.pays.min(rules::STAR_KINGS),
+                                    rules::SideKind::Bust => side.pays = 0,
+                                    _ => {}
+                                }
+                            }
                         }
                     }
                 }

@@ -198,6 +198,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     let open = !solo.unsaved;
     let bets = solo.bets.clone();
     let third = super::third_of(&save.table);
+    solo.third = third;
     let outer = bets.outer();
     let treat = bets.treat;
     let gift = walrus_would_help(save).then(|| Shells::from(WALRUS_TO).saturating_sub(save.total()).short());
