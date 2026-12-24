@@ -26,6 +26,9 @@ Semantic Versioning.
 - **Brick by Brick fits your screen** like the other new pages: the same page at every size, calmer, and on a wide screen the island gets the room.
 - **Brick by Brick's village is an island:** every building stands on its own spot with its name and what it gives, the next one is staked out, your friends' igloos are round the square and Hunter has a work site of his own.
 
+### Fixed
+- Igloo 21 stays on "Place your bet" after a hand. It no longer jumps back to the result now and then.
+
 ## [0.60.27] - 2026-12-23
 
 ### Changed
