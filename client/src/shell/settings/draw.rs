@@ -1,6 +1,6 @@
 //! How each option is drawn: the same in its section and in the search.
 
-use crate::services::{card_sounds, place_sounds};
+use crate::services::{card_sounds, place_sounds, voices};
 use banada_ui::{
     self as kit, fit, mono, mono_bold,
     pieces::{self, Glyph, Press, Size},
@@ -104,6 +104,14 @@ fn one(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
         Id::Rude => flag(ui, size, desk, o, !s.skip_unhinged, |s, on| s.skip_unhinged = !on),
         Id::CardSounds => flag(ui, size, desk, o, !s.skip_card_sounds, |s, on| s.skip_card_sounds = !on),
         Id::CardVolume => card_volume(ui, size, desk, o),
+        Id::Voices => flag(ui, size, desk, o, !s.skip_voices, |s, on| s.skip_voices = !on),
+        Id::VoiceVolume => {
+            if let Some(at) = volume(ui, size, o, s.skip_voices, s.voice_volume) {
+                desk.cx.settings.update(|s| s.voice_volume = Some(at));
+                voices::sample(voices::of(crate::shell::buddy::of(desk.cx.settings.get()).buddy.species), ui.input(|i| i.time));
+            }
+        }
+        Id::RudeSurprise => flag(ui, size, desk, o, !s.skip_rude_surprise, |s, on| s.skip_rude_surprise = !on),
         Id::PlaceSounds => flag(ui, size, desk, o, !s.skip_place_sounds, |s, on| s.skip_place_sounds = !on),
         Id::PlaceVolume => {
             if let Some(at) = volume(ui, size, o, s.skip_place_sounds, s.place_volume) {

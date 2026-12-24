@@ -3,6 +3,7 @@
 //! the cards down one by one, and only once they are safely on disk, so
 //! quitting never takes a card back.
 
+use crate::services::voices;
 use banada_core::shells::Shells;
 use std::time::Duration;
 
@@ -356,6 +357,7 @@ impl Cards {
         let offered = crate::shell::sign_in::offered(desk.settings.get());
         let mode = if offered { self.mode } else { Mode::Solo };
         let time = ui.input(|i| i.time);
+        voices::card_table(time);
         // Its shells are paid and its answers taken on the solo side too.
         self.daily.poll(ui, desk);
         if mode == Mode::Friends {

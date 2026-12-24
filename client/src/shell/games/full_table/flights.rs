@@ -7,6 +7,7 @@
 //! are names (`Spot`), so that a window may change size in mid flight. Time is
 //! egui's (`input.time`). Everything here follows from the time alone.
 
+use crate::services::voices;
 use crate::services::card_sounds::{self, Cue};
 use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Shape, Stroke};
 
@@ -125,6 +126,9 @@ impl Flights {
             _ => Cue::Bet,
         };
         card_sounds::play(cue, flight.lands());
+        if matches!(flight.to, Spot::Purse) {
+            voices::walrus(voices::Line::YouWin, 3, flight.start);
+        }
         self.flying.push(flight);
         flight.lands()
     }

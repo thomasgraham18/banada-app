@@ -1,16 +1,58 @@
 // Embeds the Banada icon in the Windows exe (Explorer, taskbar, shortcuts).
 // And packs in the sounds that may not lie in the public repo.
-use std::{env, fs, path::PathBuf};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 /// Writes `places.rs`: the recordings found in `BANADA_SOUNDS`, or else in the
 /// release PC's `Documents\banada-workspace\sounds`. Without them (a clone,
 /// GitHub's checks) the app is built the same and stays quiet.
 fn pack_sounds() {
+    let folder = sounds_folder();
+    pack_places(folder.as_deref());
+    pack_voices(folder.as_deref());
+}
+
+fn sounds_folder() -> Option<PathBuf> {
     println!("cargo:rerun-if-env-changed=BANADA_SOUNDS");
     let home = env::var_os("USERPROFILE").or_else(|| env::var_os("HOME"));
-    let folder = env::var_os("BANADA_SOUNDS")
+    env::var_os("BANADA_SOUNDS")
         .map(PathBuf::from)
-        .or_else(|| home.map(|h| PathBuf::from(h).join("Documents").join("banada-workspace").join("sounds")));
+        .or_else(|| home.map(|h| PathBuf::from(h).join("Documents").join("banada-workspace").join("sounds")))
+}
+
+/// How a file is written into the generated code.
+fn packed(path: &Path) -> String {
+    format!("include_bytes!({:?}) as &[u8]", path.display().to_string())
+}
+
+fn generated(name: &str, code: String) {
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
+    fs::write(out.join(name), code).expect("could not write the packed sounds");
+}
+
+/// `voices.rs`: every `voices/<voice>/<line>.ogg` there is.
+fn pack_voices(folder: Option<&Path>) {
+    let mut clips = Vec::new();
+    let voices = folder.map(|f| f.join("voices")).filter(|f| f.is_dir());
+    let listed = |dir: &Path| {
+        println!("cargo:rerun-if-changed={}", dir.display());
+        let mut all: Vec<PathBuf> = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+        all.sort();
+        all
+    };
+    for voice in voices.iter().flat_map(|v| listed(v)).filter(|p| p.is_dir()) {
+        let name = voice.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
+        for clip in listed(&voice).into_iter().filter(|p| p.extension().is_some_and(|e| e == "ogg")) {
+            let line = clip.file_stem().and_then(|n| n.to_str()).unwrap_or_default();
+            clips.push(format!("({name:?}, {line:?}, {})", packed(&clip)));
+        }
+    }
+    generated("voices.rs", format!("const CLIPS: &[(&str, &str, &[u8])] = &[{}];\n", clips.join(", ")));
+}
+
+fn pack_places(folder: Option<&Path>) {
     let places = folder.map(|f| f.join("places")).filter(|f| f.is_dir());
     // Only a folder that is there: watching a missing one rebuilds every time.
     if let Some(places) = &places {
@@ -18,7 +60,7 @@ fn pack_sounds() {
     }
     let file = |name: &str| {
         let path = places.as_ref()?.join(format!("{name}.ogg"));
-        path.is_file().then(|| format!("include_bytes!({:?}) as &[u8]", path.display().to_string()))
+        path.is_file().then(|| packed(&path))
     };
     let one = |name: &str| file(name).map_or("None".to_owned(), |f| format!("Some({f})"));
     let steps: Vec<String> = (1..=8).filter_map(|n| file(&format!("step-{n}"))).collect();
@@ -30,8 +72,7 @@ fn pack_sounds() {
         "const WIND: Option<&[u8]> = {wind};\nconst FIRE: Option<&[u8]> = {fire};\nconst STEPS: &[&[u8]] = &[{}];\n",
         steps.join(", ")
     );
-    let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
-    fs::write(out.join("places.rs"), code).expect("could not write places.rs");
+    generated("places.rs", code);
 }
 
 fn main() {

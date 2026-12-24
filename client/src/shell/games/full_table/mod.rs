@@ -21,6 +21,7 @@ pub(super) mod places;
 pub(super) mod rack;
 pub(super) mod spot;
 
+use crate::services::voices;
 use banada_ui::{self as kit, igloo_art};
 use banada_core::blackjack::Card;
 use crate::services::card_sounds::{self, Cue};
@@ -189,6 +190,7 @@ impl Scene {
     pub fn back(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, tilt: f32, after: f64) {
         if self.motion.appears(motion::key("back-in", id)) {
             card_sounds::play(Cue::Deal, self.now + after);
+            voices::walrus(voices::Line::Deal, 4, self.now);
         }
         let deal = self.motion.deal_after(motion::key("back-in", id), rest.center(), places.shoe, after);
         let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, angle: deal.angle + tilt, ..deal };
