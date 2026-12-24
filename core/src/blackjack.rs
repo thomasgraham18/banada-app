@@ -391,12 +391,16 @@ pub struct Table {
     /// solo table only). Empty when `round` is `None`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub beside: Vec<Round>,
+    /// Where on the table each round's place is, for the screen: 0 left, 1 the
+    /// middle, 2 right, in the order of `rounds`. Empty: the middle one alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spots: Vec<u8>,
 }
 
 impl Table {
     /// A table with a fresh shoe of this seed.
     pub fn shuffled(seed: u64) -> Table {
-        Table { seed: seed.max(1), gone: 0, round: None, beside: Vec::new() }
+        Table { seed: seed.max(1), gone: 0, round: None, beside: Vec::new(), spots: Vec::new() }
     }
 
     /// No hand has ever been dealt here.
@@ -443,6 +447,11 @@ impl Table {
         self.rounds().any(|r| !r.over())
     }
 
+    /// Where on the table the place of round `i` is (`spots`).
+    pub fn spot(&self, i: usize) -> usize {
+        self.spots.get(i).map_or(1, |s| usize::from(*s))
+    }
+
     /// There are cards on the table and every place is finished: the Walrus has
     /// drawn and everything is paid. With more than one place, `Round::over`
     /// says only that this place has nothing left to do.
@@ -459,6 +468,7 @@ impl Table {
     /// Could this have come from a real game? (A file can say anything.)
     pub fn is_sound(&self) -> bool {
         let shells = |r: &Round| matches!(r.stake, Stake::Shells(_));
+        let spots = self.spots.len() == self.rounds().count() && self.spots.iter().enumerate().all(|(i, s)| usize::from(*s) < MAX_PLACES && !self.spots[..i].contains(s));
         let beside = match &self.round {
             _ if self.beside.is_empty() => true,
             Some(first) => {
@@ -474,6 +484,7 @@ impl Table {
         let fine = |c: &Card| c.0 < 52;
         self.gone <= CARDS
             && beside
+            && (self.spots.is_empty() && self.beside.is_empty() || spots)
             && self.rounds().all(|r| {
                 r.dealer.len() >= 2
                     && r.dealer.iter().all(fine)
@@ -535,22 +546,30 @@ pub fn deal<B: Bank + ?Sized>(bank: &mut B, stake: Stake, seed: impl FnOnce() ->
 
 /// `deal` with side bets: chips on each of `SideKind::ALL`, 0 for none.
 pub fn deal_with<B: Bank + ?Sized>(bank: &mut B, stake: Stake, sides: [u32; 3], seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
-    lay(bank, &[(stake, sides)], seed)
+    lay(bank, &[(stake, sides)], &[], seed)
 }
 
 /// Deal to one to `MAX_PLACES` places at once, for shells: each place's bet and
 /// side bets. All of it must be in the purse before any of it is taken. The
-/// places are dealt to and played in this order.
-pub fn deal_places<B: Bank + ?Sized>(bank: &mut B, places: &[(u32, [u32; 3])], seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
+/// places are dealt to and played in this order. `spots`: where each is on the
+/// table (`Table::spots`). The top bet is the whole table's: more places share
+/// it, so that a round can never swing more than one place alone can.
+pub fn deal_places<B: Bank + ?Sized>(bank: &mut B, places: &[(u32, [u32; 3])], spots: &[u8], seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
     if !(1..=MAX_PLACES).contains(&places.len()) {
         return Err("One to three hands.");
     }
+    if spots.len() != places.len() || spots.iter().enumerate().any(|(i, s)| usize::from(*s) >= MAX_PLACES || spots[..i].contains(s)) {
+        return Err("Each hand needs its own place.");
+    }
+    if places.iter().map(|p| u64::from(p.0)).sum::<u64>() > u64::from(bank.limits().1) {
+        return Err("That's over the table's top bet.");
+    }
     let places: Vec<_> = places.iter().map(|&(bet, sides)| (Stake::Shells(bet), sides)).collect();
-    lay(bank, &places, seed)
+    lay(bank, &places, if places.len() == 1 && spots == [1] { &[] } else { spots }, seed)
 }
 
 /// Check every place, take everything, and deal. Treats come one place at a time.
-fn lay<B: Bank + ?Sized>(bank: &mut B, places: &[(Stake, [u32; 3])], seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
+fn lay<B: Bank + ?Sized>(bank: &mut B, places: &[(Stake, [u32; 3])], spots: &[u8], seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
     if bank.table().playing() {
         return Err("There's a hand on the table already.");
     }
@@ -613,7 +632,7 @@ fn lay<B: Bank + ?Sized>(bank: &mut B, places: &[(Stake, [u32; 3])], seed: impl 
     let first = rounds.next();
     let rest = rounds.collect();
     let table = bank.table_mut();
-    (table.round, table.beside) = (first, rest);
+    (table.round, table.beside, table.spots) = (first, rest, spots.to_vec());
     finish(bank);
     Ok(())
 }
@@ -864,6 +883,7 @@ pub fn set_up<B: Bank + ?Sized>(bank: &mut B, stake: Stake, dealer: &[u8], hands
     }
     table.round = Some(Round { stake, dealer: cards(dealer), hands: hands.iter().map(|h| Hand::new(cards(h))).collect(), asks: false, insured: 0, sides: Vec::new() });
     table.beside.clear();
+    table.spots.clear();
 }
 
 /// Side bets on the hand `set_up` laid (their stakes are taken to be paid).
@@ -1559,6 +1579,7 @@ mod tests {
         let mut rounds: Vec<Round> = places.iter().map(|&(bet, mine)| lay(s, bet, mine)).collect();
         s.table.round = Some(rounds.remove(0));
         s.table.beside = rounds;
+        s.table.spots = (0..places.len() as u8).collect();
     }
 
     fn all_outcomes(s: &Purse) -> Vec<Outcome> {
@@ -1582,7 +1603,7 @@ mod tests {
     fn places_are_dealt_round_the_table() {
         for seed in 1..200u64 {
             let mut s = rich();
-            deal_places(&mut s, &[(5, [0; 3]), (10, [0; 3]), (20, [0; 3])], || seed).unwrap();
+            deal_places(&mut s, &[(5, [0; 3]), (10, [0; 3]), (20, [0; 3])], &[2, 1, 0], || seed).unwrap();
             let shoe = shoe(seed);
             let got: Vec<&[Card]> = s.table.rounds().map(|r| &r.hands[0].cards[..]).collect();
             assert_eq!(got, [[shoe[0], shoe[4]], [shoe[1], shoe[5]], [shoe[2], shoe[6]]]);
@@ -1592,7 +1613,7 @@ mod tests {
         for seed in 1..200u64 {
             let (mut one, mut other) = (rich(), rich());
             deal_with(&mut one, Stake::Shells(20), [5, 0, 10], || seed).unwrap();
-            deal_places(&mut other, &[(20, [5, 0, 10])], || seed).unwrap();
+            deal_places(&mut other, &[(20, [5, 0, 10])], &[1], || seed).unwrap();
             assert_eq!(one, other);
             let shoe = shoe(seed);
             assert_eq!(one.table.round.as_ref().unwrap().hands[0].cards, [shoe[0], shoe[2]]);
@@ -1607,15 +1628,15 @@ mod tests {
         let three = [(20, [0; 3]), (10, [5, 0, 0]), (10, [0; 3])];
         let before = s.clone();
         for bad in [&three[..], &[], &[(5, [0; 3]); 4], &[(5, [0; 3]), (201, [0; 3])], &[(5, [0; 3]), (5, [30, 0, 0])]] {
-            assert!(deal_places(&mut s, bad, || 1).is_err(), "{bad:?}");
+            assert!(deal_places(&mut s, bad, &[2, 1, 0, 3][..bad.len()], || 1).is_err(), "{bad:?}");
             assert_eq!(s, before);
         }
         s.shells = 45;
-        deal_places(&mut s, &three, || 3).unwrap();
+        deal_places(&mut s, &three, &[2, 1, 0], || 3).unwrap();
         assert_eq!(s.table.rounds().count(), 3);
         if s.table.playing() {
             assert_eq!(s.shells, 0);
-            assert!(deal_places(&mut s, &three, || 3).is_err());
+            assert!(deal_places(&mut s, &three, &[2, 1, 0], || 3).is_err());
         }
         // A treat takes one place, and takes the others' rounds off the table.
         s.table = Table::shuffled(1);
@@ -1624,6 +1645,25 @@ mod tests {
         stand(&mut s);
         deal(&mut s, Stake::Sardine, || 1).unwrap();
         assert!(s.table.beside.is_empty());
+    }
+
+    /// The top bet is shared, and each place knows where on the table it is.
+    #[test]
+    fn places_share_the_top_bet_and_keep_their_spots() {
+        let mut s = rich();
+        s.shells = 10_000;
+        assert!(deal_places(&mut s, &[(150, [0; 3]), (55, [0; 3])], &[1, 0], || 5).is_err());
+        assert!(deal_places(&mut s, &[(5, [0; 3]), (5, [0; 3])], &[1, 1], || 5).is_err());
+        assert!(deal_places(&mut s, &[(5, [0; 3])], &[3], || 5).is_err());
+        assert_eq!(s.shells, 10_000);
+        deal_places(&mut s, &[(150, [25; 3]), (50, [0; 3])], &[2, 0], || 5).unwrap();
+        assert_eq!([s.table.spot(0), s.table.spot(1)], [2, 0]);
+        assert!(s.table.is_sound());
+        assert_eq!(reloaded(&s).table, s.table);
+        s.table.spots = vec![1, 1];
+        assert!(!s.table.is_sound());
+        s.table.spots.clear();
+        assert!(!s.table.is_sound());
     }
 
     #[test]
@@ -1674,7 +1714,7 @@ mod tests {
         // Declining leaves a blackjack as undone as any hand while others are asked.
         let mut s = rich();
         rig(&mut s, &[1, 9, 1, 10, 7, 10]);
-        deal_places(&mut s, &[(20, [0; 3]), (20, [0; 3])], || unreachable!()).unwrap();
+        deal_places(&mut s, &[(20, [0; 3]), (20, [0; 3])], &[1, 0], || unreachable!()).unwrap();
         decline(&mut s);
         let first = s.table.round.as_ref().unwrap();
         assert!(!first.asks && !first.over() && first.hands[0].outcome.is_none());
@@ -1781,7 +1821,7 @@ mod tests {
             };
             let bets: Vec<(u32, [u32; 3])> = (0..n).map(|_| (5 + roll(40) as u32, [0; 3].map(|_| roll(2) as u32 * 5))).collect();
             let mut s = Purse { shells: 10_000, table: Table::shuffled(seed), ..Default::default() };
-            deal_places(&mut s, &bets, || unreachable!()).unwrap();
+            deal_places(&mut s, &bets, &[2, 1, 0][..bets.len()], || unreachable!()).unwrap();
             let staked: u32 = bets.iter().map(|(b, sides)| b + sides.iter().sum::<u32>()).sum();
             if s.table.playing() {
                 assert_eq!(s.shells, 10_000 - staked);

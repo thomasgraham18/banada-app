@@ -11,8 +11,8 @@ pub fn deal_at_home(save: &mut IglooSave, stake: Stake, sides: [u32; 3], seed: i
 /// The same for one to three places (`deal_places`), shells only.
 // The table that offers more than one place isn't built yet.
 #[cfg_attr(not(test), allow(dead_code))]
-pub fn deal_at_home_places(save: &mut IglooSave, places: &[(u32, [u32; 3])], seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
-    at_todays_chip(save, |s| deal_places(s, places, seed))
+pub fn deal_at_home_places(save: &mut IglooSave, places: &[(u32, [u32; 3])], spots: &[u8], seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
+    at_todays_chip(save, |s| deal_places(s, places, spots, seed))
 }
 
 fn at_todays_chip(save: &mut IglooSave, deal: impl FnOnce(&mut IglooSave) -> Result<(), &'static str>) -> Result<(), &'static str> {
@@ -92,9 +92,9 @@ mod tests {
         let unit = super::super::economy::bet_unit(&s);
         let before = s.clone();
         let too_much = [(MAX_BET, [0; 3]); 3];
-        assert!(chips_in(s.shells, unit) >= 3 * MAX_BET || deal_at_home_places(&mut s, &too_much, || 1).is_err() && s == before);
+        assert!(chips_in(s.shells, unit) >= 3 * MAX_BET || deal_at_home_places(&mut s, &too_much, &[2, 1, 0], || 1).is_err() && s == before);
         let mut s = before.clone();
-        deal_at_home_places(&mut s, &[(5, [0; 3]), (10, [5, 0, 0])], || 7).unwrap();
+        deal_at_home_places(&mut s, &[(5, [0; 3]), (10, [5, 0, 0])], &[2, 1], || 7).unwrap();
         assert_eq!((s.table_unit, s.table.rounds().count()), (unit, 2));
         while s.table.playing() {
             decline(&mut s);
