@@ -7,7 +7,7 @@ use banada_ui::{
     badge,
     buddy::{paint_stage, Dressed},
     buddy3d,
-    fit::{pool, soft},
+    fit::soft,
     mono_bold, script,
     sprite::{Play, Pose},
     text_strong,
@@ -16,7 +16,7 @@ use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, CursorIcon, Rect, S
 
 use super::{
     draft::Draft,
-    style::{self, faint, Btn, K, Written},
+    style::{self, faint, Btn, Written},
     Act, Shown,
 };
 
@@ -46,23 +46,11 @@ pub fn colour_of(draft: &Draft) -> Color32 {
     draft.look.as_ref().map_or(style::CY, |l| banada_ui::buddy::glow_color(l.glow))
 }
 
-/// The outlined card itself, in the buddy's glow.
-fn outline(painter: &egui::Painter, k: K, rect: Rect, small: bool, color: Color32) {
-    let radius = k.l(if small { 22.0 } else { 28.0 });
-    pool(painter, pos2(rect.center().x, rect.top() + rect.height() * 0.4), vec2(rect.width() * 0.5, rect.height() * 0.28), faint(color, 0.15));
-    soft(painter, rect, radius, faint(color, 0.3), k.l(34.0), false);
-    soft(painter, rect, radius, faint(color, 0.8), k.l(11.0), false);
-    soft(painter, rect, radius, faint(color, 0.16), k.l(36.0), true);
-    painter.rect_stroke(rect, radius, Stroke::new(k.l(2.5).max(1.0), color), StrokeKind::Inside);
-    let (inset, inner) = if small { (6.0, 16.0) } else { (8.0, 21.0) };
-    painter.rect_stroke(rect.shrink(k.l(inset)), k.l(inner), Stroke::new(1.0, faint(color, 0.33)), StrokeKind::Inside);
-}
-
 #[allow(clippy::too_many_arguments)]
 pub fn draw(ui: &mut egui::Ui, s: &Shown, rect: Rect, draft: &mut Draft, state: &mut CardState, foot: Foot<'_>, standing_known: bool, acts: &mut Vec<Act>) {
     let k = s.k;
     let color = colour_of(draft);
-    outline(ui.painter(), k, rect, s.small, color);
+    banada_ui::panes::neon_card(ui.painter(), k, rect, s.small, color);
     let short = s.small && ui.ctx().content_rect().height() <= 760.0;
     let pad = if s.small { k.v(17.0, 14.0) } else { k.v(26.0, 24.0) };
     let inner = Rect::from_min_max(rect.min + pad, rect.max - vec2(pad.x, k.l(if s.small { 16.0 } else { 24.0 })));

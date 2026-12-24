@@ -13,7 +13,7 @@ use crate::theme::*;
 /// The maker's copy of the message, kept in step with the form's text.
 #[derive(Default)]
 pub(super) struct MotdMaker {
-    motd: Motd,
+    pub(super) motd: Motd,
     /// The code `motd` was read from or last written as: when the form's
     /// text differs (Undo, a new file), it is read again.
     code: Option<String>,
@@ -22,9 +22,29 @@ pub(super) struct MotdMaker {
 /// The server list shows two lines.
 const LINES: usize = 2;
 
-fn mc_color(code: Option<char>) -> Color32 {
+pub(super) fn mc_color(code: Option<char>) -> Color32 {
     let [r, g, b] = code.and_then(motd::rgb).unwrap_or(motd::DEFAULT_RGB);
     Color32::from_rgb(r, g, b)
+}
+
+impl MotdMaker {
+    /// Read the form's text again when it differs from what was last read or
+    /// written (Undo, a new file).
+    pub(super) fn sync(&mut self, code: &str) {
+        if self.code.as_deref() != Some(code) {
+            self.motd = Motd::parse(code);
+            self.code = Some(code.to_owned());
+        }
+        while self.motd.lines.len() < LINES {
+            self.motd.lines.push(vec![Piece::default()]);
+        }
+    }
+
+    /// The pieces were edited: the form's text is their code.
+    pub(super) fn write(&mut self, code: &mut String) {
+        *code = self.motd.to_code();
+        self.code = Some(code.clone());
+    }
 }
 
 /// The message as the server list shows it: Minecraft's colours on a dark
@@ -67,13 +87,7 @@ fn format(style: Style) -> TextFormat {
 
 /// The maker. `code` is the form's `motd` value; true when it was changed.
 pub(super) fn draw(ui: &mut egui::Ui, maker: &mut MotdMaker, code: &mut String) -> bool {
-    if maker.code.as_deref() != Some(code.as_str()) {
-        maker.motd = Motd::parse(code);
-        maker.code = Some(code.clone());
-    }
-    while maker.motd.lines.len() < LINES {
-        maker.motd.lines.push(vec![Piece::default()]);
-    }
+    maker.sync(code);
     let mut edited = false;
 
     preview(ui, &maker.motd, "Your server");
@@ -124,8 +138,7 @@ pub(super) fn draw(ui: &mut egui::Ui, maker: &mut MotdMaker, code: &mut String) 
     }
 
     if edited {
-        *code = maker.motd.to_code();
-        maker.code = Some(code.clone());
+        maker.write(code);
     }
 
     // The raw code, with the line break shown as \n so it fits one field.

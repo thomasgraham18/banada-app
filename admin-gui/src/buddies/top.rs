@@ -105,7 +105,7 @@ pub fn people(ui: &mut egui::Ui, k: K, small: bool, rect: Rect, list: &[Entry], 
     if small {
         // A plain mouse wheel moves along the row too.
         ui.style_mut().always_scroll_the_only_direction = true;
-        egui::ScrollArea::horizontal().id_salt("everyone").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+        let row = egui::ScrollArea::horizontal().id_salt("everyone").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.add_space(k.l(10.0));
                 for entry in list {
@@ -123,6 +123,8 @@ pub fn people(ui: &mut egui::Ui, k: K, small: bool, rect: Rect, list: &[Entry], 
                 }
             });
         });
+        let (at, all) = (row.state.clamped_offset().x, row.content_size.x - row.inner_rect.width());
+        style::goes_on(ui.painter(), k, row.inner_rect, at > 1.0, at < all - 1.0);
         return clicked;
     }
     let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), k.l(29.0)), Sense::hover());

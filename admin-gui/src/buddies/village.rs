@@ -6,7 +6,7 @@ use banada_admin::{
     village::{GoalLine, PotLine},
 };
 use banada_core::village::{Goal, Project};
-use banada_ui::{fit::soft, sticker::Sticker, text_strong};
+use banada_ui::{fit::soft, panes, sticker::Sticker, text_strong};
 use eframe::egui::{self, pos2, vec2, Align, Rect, Sense, Stroke, StrokeKind};
 
 use super::{
@@ -156,46 +156,23 @@ fn board(ui: &mut egui::Ui, k: K, pots: &[PotLine]) {
 /// "Reset everyone's buddy?": asked again, since there is no undo.
 pub fn question(ctx: &egui::Context, k: K, wiping: &mut Option<bool>, acts: &mut Vec<Act>) {
     let Some(mut everything) = *wiping else { return };
-    let frame = egui::Frame::new()
-        .fill(style::BACK)
-        .stroke(Stroke::new(k.l(2.5), style::ER))
-        .corner_radius(k.l(24.0))
-        .inner_margin(k.l(30.0))
-        .shadow(egui::Shadow { offset: [0, 0], blur: k.l(40.0) as u8, spread: 0, color: faint(style::ER, 0.33) });
     let mut close = false;
-    let modal = egui::Modal::new(egui::Id::unique("reset-buddies")).frame(frame).backdrop_color(egui::Color32::from_rgba_unmultiplied(3, 6, 20, 204)).show(ctx, |ui| {
-        let wide = k.l(500.0).min(ctx.content_rect().width() - k.l(120.0));
-        ui.set_width(wide);
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let say = |ui: &mut egui::Ui, units: f32, color, words: &str| {
-            let at = ui.cursor().min;
-            let high = k.say(ui, at, wide, units, color, words);
-            ui.allocate_space(vec2(wide, high + k.l(16.0)));
-        };
-        say(ui, 22.0, style::TX, "Reset everyone\u{2019}s buddy?");
-        say(ui, 15.0, style::TX, "This can\u{2019}t be undone. Each friend hatches again the next time their Banada is open.");
-        let (row, _) = ui.allocate_exact_size(vec2(wide, k.l(48.0)), Sense::hover());
-        if style::switch(ui, k, row, everything, "Also clear shells, food, Snow Market things, village and scores", "Also clear shells, food, Snow Market things, village and scores") {
-            everything = !everything;
-        }
-        style::rule(ui.painter(), row.x_range(), row.bottom());
-        ui.add_space(k.l(16.0));
-        let kept = if everything { "Nothing is kept but Wrapped." } else { "Shells, food, Snow Market things, village, scores and Wrapped are kept." };
-        say(ui, 15.0, style::MUT, kept);
-        let how = style::Written { size: 12.5, pad: 16.0, spacing: 0.1, radius: 10.0 };
-        let yes = style::button_width(ui.painter(), k, how, "Yes, reset them all");
-        let no = style::button_width(ui.painter(), k, how, "Cancel");
-        let (row, _) = ui.allocate_exact_size(vec2(wide, k.l(42.0)), Sense::hover());
-        let at = Rect::from_min_size(row.min, vec2(yes, row.height()));
-        let response = style::button(ui, k, at, Btn::Line(style::ER), how, "Yes, reset them all", "Yes, reset them all");
-        if response.on_hover_text("A friend on a Banada from before the wipe drops out of the lineup until they update.").clicked() {
-            acts.push(Act::Wipe(everything));
-            close = true;
-        }
-        let at = Rect::from_min_size(pos2(at.right() + k.l(10.0), row.top()), vec2(no, row.height()));
-        if style::button(ui, k, at, Btn::Quiet, how, "Cancel", "Cancel").clicked() {
-            close = true;
-        }
+    let dismissed = panes::ask(ctx, k, "Reset everyone\u{2019}s buddy?", panes::ER, false, |ui| {
+        panes::say(ui, k, 15.0, panes::TX, "This can\u{2019}t be undone. Each friend hatches again the next time their Banada is open.");
+        panes::sw(ui, k, &mut everything, "Also clear shells, food, Snow Market things, village and scores", "");
+        panes::gap(ui, k, 16.0);
+        panes::note(ui, k, if everything { "Nothing is kept but Wrapped." } else { "Shells, food, Snow Market things, village, scores and Wrapped are kept." });
+        panes::gap(ui, k, 16.0);
+        panes::acts(ui, k, |ui| {
+            if panes::btn_big(ui, k, Btn::Quiet, "Not now").clicked() {
+                close = true;
+            }
+            let yes = panes::btn_big(ui, k, Btn::Line(panes::ER), "Yes, reset them all");
+            if yes.on_hover_text("A friend on a Banada from before the wipe drops out of the lineup until they update.").clicked() {
+                acts.push(Act::Wipe(everything));
+                close = true;
+            }
+        });
     });
-    *wiping = (!close && !modal.should_close()).then_some(everything);
+    *wiping = (!close && !dismissed).then_some(everything);
 }

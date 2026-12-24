@@ -276,6 +276,12 @@ fn swap(
         // Not an automatic backup: the schedule never clears it away.
         let zip = mcbackup::backup(server, &level, stamp, false, &mut |_| {})?;
         journal.world = zip.file_name().map(|n| n.to_string_lossy().into_owned());
+        if let Some(name) = &journal.world {
+            let why = crate::mcnotes::Why::BeforeUpdate(minecraft.to_owned());
+            let note = crate::mcnotes::Note { why, minecraft: info.minecraft_version.clone(), mods: crate::mcnotes::mods_now(server) };
+            // Only words about the backup: without them it is still a backup.
+            let _ = crate::mcnotes::write(server, name, &note);
+        }
     }
     progress("Putting the new version in place…");
     let keep = server.join(BACKUPS_FOLDER).join(format!("{PREFIX}{stamp}"));

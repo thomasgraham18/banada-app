@@ -44,6 +44,8 @@ pub(crate) struct Shot {
     pub edge: Option<Edge>,
     /// Worked out this much finer each way.
     pub fine: u32,
+    /// Snow settled on what faces the sky (`Stance::snow`).
+    pub snow: f32,
     pub kind: Kind,
 }
 
@@ -227,6 +229,7 @@ uniform int u_mask;
 uniform vec3 u_from;
 uniform float u_sharp;
 uniform int u_pass;
+uniform float u_snow;
 out vec4 color;
 
 //FILL
@@ -239,6 +242,12 @@ void main() {
     int first = u_slots * 3 + v_coat * 9;
     if (u_line == 1) { color = vec4(row(first + 8).rgb * mix(vec3(1.0), u_night, 0.6 * float(u_lit)), 1.0); return; }
     float wet = row(first + 7).z, gloss = max(row(first + 4).y, wet);
+    // As `model::snowy` has it.
+    if (u_snow > 0.0 && wet <= 0.0 && v_facing.y + 0.09 * sin(v_at.x * 2.3 + v_at.z) * sin(v_at.z * 1.9 - v_at.y) > 1.0 - 0.45 * u_snow) {
+        vec3 s = v_light > 0.6 ? vec3(236.0, 246.0, 255.0) / 255.0 : vec3(190.0, 214.0, 246.0) / 255.0;
+        color = vec4(u_lit == 1 ? in_scene(s, 0.0, 0.0) : s, 1.0);
+        return;
+    }
     if (row(first + 7).a > 0.5) {
         vec3 f = fill(first);
         color = vec4(u_lit == 1 ? in_scene(f, gloss, wet) : f, 1.0);
@@ -400,7 +409,7 @@ struct Program {
 }
 
 const NAMES: &[&str] = &[
-    "u_numbers", "u_slots", "u_size", "u_foot", "u_k", "u_deep", "u_fat", "u_line", "u_mask", "u_from", "u_sharp", "u_a", "u_b", "u_fine", "u_reach", "u_px", "u_wide", "u_border", "u_tint",
+    "u_numbers", "u_slots", "u_size", "u_foot", "u_k", "u_deep", "u_fat", "u_line", "u_mask", "u_from", "u_sharp", "u_snow", "u_a", "u_b", "u_fine", "u_reach", "u_px", "u_wide", "u_border", "u_tint",
     "u_pass", "u_grow", "u_place", "u_su", "u_sv", "u_sw", "u_lay", "u_lit", "u_shadows", "u_depth", "u_night", "u_at", "u_fire", "u_reach_of", "u_high", "u_edge", "u_step", "u_map", "u_dark",
 ];
 
@@ -584,7 +593,7 @@ impl Card {
 
     unsafe fn draw(&mut self, gl: &glow::Context, to: glow::Texture, shot: &Shot) -> Result<(), String> {
         let mut hash = DefaultHasher::new();
-        (shot.px, shot.scale.to_bits(), shot.foot.map(f32::to_bits), shot.border, shot.tint.0, shot.tint.1.to_bits(), shot.fine).hash(&mut hash);
+        (shot.px, shot.scale.to_bits(), shot.foot.map(f32::to_bits), shot.border, shot.tint.0, shot.tint.1.to_bits(), shot.fine, shot.snow.to_bits()).hash(&mut hash);
         shot.edge.map(|e| (e.low, e.high, e.strength.to_bits())).hash(&mut hash);
         for (model, numbers) in &shot.layers {
             (Arc::as_ptr(model) as usize).hash(&mut hash);
@@ -677,6 +686,7 @@ impl Card {
             gl.uniform_2_f32(at("u_fat"), size * k, THINNEST * fine as f32);
             gl.uniform_3_f32(at("u_from"), LIGHT[0], LIGHT[1], LIGHT[2]);
             gl.uniform_1_f32(at("u_sharp"), shot.scale);
+            gl.uniform_1_f32(at("u_snow"), shot.snow);
             gl.uniform_1_i32(at("u_pass"), 0);
             gl.uniform_3_f32(at("u_grow"), 1.0, 1.0, 1.0);
             gl.uniform_3_f32(at("u_place"), 0.0, 0.0, 0.0);

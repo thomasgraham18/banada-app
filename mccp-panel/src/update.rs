@@ -30,24 +30,24 @@ enum Msg {
 }
 
 #[derive(Default)]
-struct Open {
-    versions: Option<Result<Vec<String>, String>>,
-    target: String,
+pub(super) struct Open {
+    pub(super) versions: Option<Result<Vec<String>, String>>,
+    pub(super) target: String,
     /// The mods, checked for this version.
-    fits: Option<(String, Result<Vec<ModFit>, String>)>,
+    pub(super) fits: Option<(String, Result<Vec<ModFit>, String>)>,
     /// The version being checked.
-    checking: Option<String>,
+    pub(super) checking: Option<String>,
 }
 
 #[derive(Default)]
 pub(super) struct UpdateUi {
     /// The server folder the rest is about.
     folder: PathBuf,
-    open: Option<Open>,
+    pub(super) open: Option<Open>,
     rx: Option<Receiver<Msg>>,
     /// Files are being changed: what is happening.
-    working: Option<String>,
-    confirm_undo: bool,
+    pub(super) working: Option<String>,
+    pub(super) confirm_undo: bool,
     /// The last update that can be taken back: (from, finished).
     last: Option<Option<(String, bool)>>,
     /// The Java to choose once the update worked.
@@ -66,14 +66,14 @@ pub(super) enum UpdateDo {
 /// The versions a server can move to: everything newer than its own, and its
 /// own (for a newer loader). Going back is what "Undo update" is for: an older
 /// Minecraft can't read a newer world.
-fn targets(all: &[String], current: &str) -> Vec<String> {
+pub(super) fn targets(all: &[String], current: &str) -> Vec<String> {
     match all.iter().position(|v| v == current) {
         Some(i) => all[..=i].to_vec(),
         None => Vec::new(),
     }
 }
 
-fn java_for(minecraft: &str, javas: Option<&[JavaInstall]>) -> Option<PathBuf> {
+pub(super) fn java_for(minecraft: &str, javas: Option<&[JavaInstall]>) -> Option<PathBuf> {
     let need = mcprocess::required_java(minecraft);
     javas?.iter().find(|j| j.major.is_some_and(|m| m >= need)).map(|j| j.path.clone())
 }
@@ -226,17 +226,18 @@ fn run(
     Ok(format!("Updated to Minecraft {target}. Start the server, and use Undo update if something is wrong."))
 }
 
-/// The card on Overview.
-pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, info: &ServerInfo) -> Option<Do> {
-    use mccp_core::mcserver::Loader;
+/// Can this server be moved to another Minecraft at all?
+pub(super) fn supported(info: &ServerInfo) -> bool {
+    mccreate::KINDS.contains(&info.loader) && info.minecraft_version.is_some()
+}
+
+/// What there is to show for this server: `None` for nothing, else the last
+/// update that can be taken back, as (from, finished).
+pub(super) fn state_for(page: &mut McServerUi, info: &ServerInfo) -> Option<Option<(String, bool)>> {
     // A cut-off update can leave no version to read: Undo must still show.
-    let supported = mccreate::KINDS.contains(&info.loader) && info.minecraft_version.is_some();
-    if !supported && mcupdate::last_update(&info.folder).is_none() {
+    if !supported(info) && mcupdate::last_update(&info.folder).is_none() {
         return None;
     }
-    let current = info.minecraft_version.clone().unwrap_or_default();
-    let alive = page.alive() || page.hold.is_some();
-    let javas = page.javas.clone();
     let u = &mut page.update;
     if u.folder != info.folder {
         // Another server: nothing checked for the last one carries over.
@@ -244,10 +245,34 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, info: &ServerInfo) 
             *u = UpdateUi { folder: info.folder.clone(), ..UpdateUi::default() };
         }
     }
-    let last = u
-        .last
-        .get_or_insert_with(|| mcupdate::last_update(&info.folder).map(|(_, j)| (j.from, j.finished)))
-        .clone();
+    Some(u.last.get_or_insert_with(|| mcupdate::last_update(&info.folder).map(|(_, j)| (j.from, j.finished))).clone())
+}
+
+/// Check the mods for `version`, unless something else is being fetched.
+pub(super) fn check_mods(page: &mut McServerUi, info: &ServerInfo, version: String) {
+    if page.update.rx.is_some() {
+        return;
+    }
+    if let Some(open) = &mut page.update.open {
+        open.checking = Some(version.clone());
+    }
+    let folder = info.folder.clone();
+    let loader = info.loader;
+    page.update.rx = Some(send(page, move |say| {
+        let fits = mcupdate::check(&folder, loader, &version).map_err(|e| e.to_string());
+        say(Msg::Fits(version, fits));
+    }));
+}
+
+/// The card on Overview.
+pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, info: &ServerInfo) -> Option<Do> {
+    use mccp_core::mcserver::Loader;
+    let last = state_for(page, info)?;
+    let supported = supported(info);
+    let current = info.minecraft_version.clone().unwrap_or_default();
+    let alive = page.alive() || page.hold.is_some();
+    let javas = page.javas.clone();
+    let u = &mut page.update;
     let mut todo = None;
     let mut check: Option<String> = None;
 
@@ -370,16 +395,8 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, info: &ServerInfo) 
         });
     });
 
-    if let (Some(version), None) = (check, &page.update.rx) {
-        if let Some(open) = &mut page.update.open {
-            open.checking = Some(version.clone());
-        }
-        let folder = info.folder.clone();
-        let loader = info.loader;
-        page.update.rx = Some(send(page, move |say| {
-            let fits = mcupdate::check(&folder, loader, &version).map_err(|e| e.to_string());
-            say(Msg::Fits(version, fits));
-        }));
+    if let Some(version) = check {
+        check_mods(page, info, version);
     }
     todo.map(Do::Update)
 }
