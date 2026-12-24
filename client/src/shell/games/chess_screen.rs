@@ -31,6 +31,7 @@ use banada_core::{
     ranks::Branch,
 };
 use banada_ui::{
+    feel::Blow,
     self as kit,
     buddy::Dressed,
     chess_art::{King, Set},
@@ -153,6 +154,10 @@ pub struct ChessScreen {
     end: f32,
     /// Who has just begun to take a piece, until the room has seen it.
     took: Option<Side>,
+    /// The move whose capture has already jolted the board, and whether the
+    /// mate has.
+    struck: Option<usize>,
+    mated: bool,
     /// Who is glad about a piece, and since when.
     cheer: Option<(Side, f64)>,
     /// Mr. Walrus's move and the bubble's pop.
@@ -207,6 +212,8 @@ impl Default for ChessScreen {
             check: 1.0,
             end: 0.0,
             took: None,
+            struck: None,
+            mated: false,
             cheer: None,
             scene: Default::default(),
         }
@@ -371,6 +378,7 @@ impl ChessScreen {
         self.dragging = false;
         if !goes_on {
             (self.took, self.cheer, self.panel) = (None, None, None);
+            (self.struck, self.mated) = (None, false);
             // Just opened: show it as it stands.
             self.shown = view.moves.len() - usize::from(self.held).min(view.moves.len());
             self.captured.clear();
@@ -464,6 +472,37 @@ impl ChessScreen {
             busy = true;
         }
         busy
+    }
+
+    /// A capture jolts the board as the piece lands, harder for a bigger one,
+    /// and so does a mate.
+    fn blows(&mut self, view: &View, set: &Set) {
+        let moving = self.shown < self.game.moves().len();
+        if moving && self.struck != Some(self.shown) {
+            let before = self.game.at_ply(self.shown);
+            let Some(&m) = self.game.moves().get(self.shown) else { return };
+            let taken = board::taken_by(&before, m).zip(before.at(m.from));
+            if let Some(((_, taken), piece)) = taken {
+                if self.progress >= banada_ui::chess_art::capture_hit(set, piece) {
+                    self.struck = Some(self.shown);
+                    self.scene.blow(
+                        0.0,
+                        match taken.kind {
+                            Kind::Pawn => Blow::Tap,
+                            Kind::Queen => Blow::Heavy,
+                            _ => Blow::Capture,
+                        },
+                    );
+                }
+            }
+        }
+        // Only a mate that happens in front of the player: a finished game
+        // taken up again has its end scene played out already.
+        let mate = matches!(view.end, Some(End::Won { how: How::Checkmate, .. }));
+        if mate && !self.mated && !moving && self.end > 0.0 && self.end < 0.2 {
+            self.mated = true;
+            self.scene.blow(0.0, Blow::BigWin);
+        }
     }
 
     /// The player may move now.
@@ -633,7 +672,7 @@ impl ChessScreen {
         let game = self.game.clone();
         let page = Page { at, places, table, view, game: &game, host, bottom };
         let now = ui.input(|i| i.time);
-        self.scene.begin(now, table.moves, [1; 3]);
+        self.scene.begin(now, table.moves, &[1; 3]);
         let walrus = view.strength == Strength::Walrus;
         if let Some(taker) = self.took.take() {
             self.cheer = Some((taker, now));
@@ -642,6 +681,7 @@ impl ChessScreen {
             }
         }
         ft::ice::wall(ui.painter(), &places);
+        self.scene.mark(ui.painter());
         if walrus {
             self.scene.walrus(ui.painter(), &places);
             Self::walrus_named(ui, &page);
@@ -652,6 +692,7 @@ impl ChessScreen {
         let plain = Dressed::plain(Buddy::of("chess"));
         let set = self.pieces(ui, view, table.seats, &plain, 0.0);
         let mut play = self.board(ui, &page, set);
+        self.blows(view, &set);
         if let Some(Play::Move(m)) = play {
             let warning = (helped(view, table) && lookout(ui, view)).then(|| warn(&self.game, m)).flatten();
             if let Some(warning) = warning {
@@ -665,6 +706,7 @@ impl ChessScreen {
         let (pressed, mut asked) = self.column(ui, &page);
         play = pressed.or(play);
 
+        self.scene.jolt(ui);
         let row = TopRow { title: "Kings of the Ice", modes: &[], chosen: 0, right: Some("Rules"), save: host.save, note: None };
         if tabletop::top_row_bare(ui, &Stage::new(ui.ctx(), rect), &row, table.moves) == Some(Top::Right) {
             self.panel = Some(Panel::How);
@@ -704,7 +746,9 @@ impl Screen for ChessScreen {
         let hurried = live && (0..2).any(|s| time_left(&view, &self.game, s, now) < 30_000);
         // Capped, so a buddy's think does not jump a move to its end.
         let dt = ui.input(|i| i.stable_dt).min(0.05);
-        if self.advance(dt, view.end.is_some(), table.moves, hurried) {
+        // A blow holds the pieces still for a moment.
+        let frozen = self.scene.frozen(ui.input(|i| i.time));
+        if frozen || self.advance(dt, view.end.is_some(), table.moves, hurried) {
             ui.ctx().request_repaint();
         } else if live {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));

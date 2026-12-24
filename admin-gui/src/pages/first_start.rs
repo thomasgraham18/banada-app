@@ -41,7 +41,14 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         let rect = Rect::from_min_size(pos2(area.center().x - wide / 2.0, top), vec2(wide, high));
         let mut card = ui.new_child(UiBuilder::new().max_rect(rect));
         card.spacing_mut().item_spacing = egui::Vec2::ZERO;
-        Card::new("Hello", CY).art(Art::Sticker(Sticker::IglooAwake)).centred().show(&mut card, p, |ui| {
+        // Why it didn't work goes under the buttons. In a small window the
+        // picture keeps its height unless told, and that line would be off it.
+        let error = app.status.as_ref().filter(|s| s.1).map(|s| s.0.clone());
+        let mut hello = Card::new("Hello", CY).art(Art::Sticker(Sticker::IglooAwake)).centred();
+        if p.small && error.is_some() {
+            hello = hello.art_high(170.0);
+        }
+        hello.show(&mut card, p, |ui| {
             panes::says(ui, k, "Where should your packs live?", "This folder holds what you make and what your friends download.");
             panes::gap(ui, k, 16.0);
             panes::Row::new(&shown).sub(&room).sticker(Sticker::PlaceDepot).show(ui, k);
@@ -55,7 +62,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     chosen = rfd::FileDialog::new().set_title("Choose the workspace folder").pick_folder();
                 }
             });
-            if let Some((text, true)) = &app.status {
+            if let Some(text) = &error {
                 panes::gap(ui, k, 12.0);
                 panes::say(ui, k, 14.0, ER, text);
             }

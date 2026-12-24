@@ -111,7 +111,7 @@ fn glow(place: &lineup::Place) -> Color32 {
 
 /// Stand a friend on `plot`. `away`: what to say of them while they are away.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn add<'a>(ui: &egui::Ui, stage: &mut Stage<'a>, painter: &Painter, who: usize, place: &'a lineup::Place<'a>, plot: Plot, away: &str, moves: bool) -> Person {
+pub(super) fn add<'a>(ui: &egui::Ui, stage: &mut Stage<'a>, painter: &Painter, who: usize, place: &'a lineup::Place<'a>, plot: Plot, away: &str, waits: bool, moves: bool) -> Person {
     let layout = stage.layout;
     let dressed = place.dressed();
     // Toward the outside of the plot, and away from their buddy.
@@ -129,7 +129,8 @@ pub(super) fn add<'a>(ui: &egui::Ui, stage: &mut Stage<'a>, painter: &Painter, w
     let house = stage.neighbour_house(plot, place.card.buddy.glow, !place.here);
     mounted(stage, plot, house, place);
     let mut body = house;
-    if place.here {
+    // Back after a while, theirs is under the lantern all that day.
+    if place.here || waits {
         let at = plot.buddy;
         let high = at.width * layout.per_unit(at.y);
         let size = high / 0.92;

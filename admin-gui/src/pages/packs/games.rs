@@ -113,6 +113,15 @@ fn games(app: &mut App, ui: &mut egui::Ui, p: Page, act: &mut Option<Act>) {
                 *act = Some(Act::SelectGame(slug.clone()));
             }
         }
+        if games.is_empty() {
+            // Under the middle of the words above it.
+            ui.vertical_centered(|ui| {
+                if panes::btn(ui, k, if busy { Btn::Off } else { Btn::Line(CY) }, "New game").clicked() {
+                    *act = Some(Act::StartNewGame);
+                }
+            });
+            return;
+        }
         panes::bt(ui, k, |ui| {
             let how = |look| if busy { Btn::Off } else { look };
             if panes::btn(ui, k, how(Btn::Line(CY)), "New game").clicked() {

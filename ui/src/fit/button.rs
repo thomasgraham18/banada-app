@@ -6,12 +6,12 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, pos2, vec2, Color32, CursorIcon, FontId, Galley, Rect, Response, Sense, Shape, Stroke, StrokeKind, Vec2,
+    self, pos2, Color32, CursorIcon, FontId, Galley, Rect, Response, Sense, Shape, Stroke, StrokeKind, Vec2,
 };
 
 use super::{line, outline, soft, Fit, LEAST_TEXT};
 use crate::{
-    bounce, look, mono_bold, pal,
+    look, mono_bold, pal,
     sticker::{self, Sticker},
     text_medium,
 };
@@ -106,7 +106,7 @@ impl Fit {
         let over = enabled && response.hovered();
         let hot = if moves { ui.ctx().animate_bool_with_time(id, over, 0.12) } else { f32::from(u8::from(over)) };
         let pressed = enabled && response.is_pointer_button_down_on();
-        let rect = if moves && enabled { rect.translate(vec2(0.0, bounce(ui, &response))) } else { rect };
+        let rect = if moves && enabled { crate::feel::give(ui, &response, rect) } else { rect };
 
         let ink = self.face(ui.painter(), rect, button, enabled, hot, pressed);
         let cut = self.written(ui.painter(), rect, button, enabled, ink);
@@ -283,6 +283,7 @@ pub fn dashed(painter: &egui::Painter, rect: Rect, radius: f32, width: f32, colo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eframe::egui::vec2;
 
     /// Words too long for a button are written smaller and then cut: nothing
     /// is drawn outside it, however small it is.

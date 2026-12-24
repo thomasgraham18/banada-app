@@ -260,7 +260,7 @@ impl Screen for PotTable {
             .seats
             .iter()
             .zip(table.seats)
-            .map(|(_, face)| Some(Face { buddy: face.dressed, pal: face.name.clone(), owner: face.name.clone(), standing: face.standing, named: face.buddy }))
+            .map(|(_, face)| Some(Face { buddy: face.dressed, pal: face.name.clone(), owner: face.name.clone(), standing: face.standing, named: face.buddy, cards: face.cards }))
             .collect();
         if faces.len() != answer.seats.len() {
             return None;

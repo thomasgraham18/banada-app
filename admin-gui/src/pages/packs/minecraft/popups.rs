@@ -343,7 +343,9 @@ fn sheet(app: &mut App, ctx: &egui::Context, k: K, shown: Option<&PackDoc>, todo
                     panes::note(ui, k, "No mod is called that.");
                 }
                 // Only what is in sight is drawn: a pack has hundreds.
-                egui::ScrollArea::vertical().id_salt(("every-mod", id)).max_height(k.l(520.0)).show(ui, |ui| {
+                // Never higher than the pop-up has room for, or both would scroll.
+                let high = k.l(520.0).min(ui.ctx().content_rect().height() - k.l(340.0));
+                egui::ScrollArea::vertical().id_salt(("every-mod", id)).max_height(high).show(ui, |ui| {
                     for m in found {
                         let version = m.version.clone().unwrap_or_default();
                         panes::Row::new(&m.name).sub(&version).thin().show_with(ui, k, |ui| {

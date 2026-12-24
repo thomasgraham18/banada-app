@@ -10,6 +10,7 @@
 
 pub mod blackjack;
 pub mod bricks;
+pub mod decks;
 pub mod economy;
 pub mod finishes;
 pub mod gift;

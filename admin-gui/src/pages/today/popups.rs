@@ -155,7 +155,12 @@ fn send(app: &mut App, ctx: &egui::Context, k: K, changes: &[Change]) -> bool {
     let mut publish = false;
     let dismissed = panes::ask(ctx, k, "Send it to friends?", panes::CY, false, |ui| {
         if changes.is_empty() {
-            panes::note(ui, k, "Nothing new: everything is published.");
+            let words = match () {
+                _ if unsent => "No pack has changed. Only your message is waiting.",
+                _ if app.tunnel == Some(Tunnel::NotPublished) => "No pack has changed. This puts your pack list on your site.",
+                _ => "Nothing new: everything is published.",
+            };
+            panes::note(ui, k, words);
         } else {
             let total: u64 = changes.iter().map(|c| c.bytes).sum();
             panes::note(ui, k, &format!("{}, {} in total", plural(changes.len(), "pack"), human_size(total)));

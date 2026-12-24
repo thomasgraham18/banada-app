@@ -1,11 +1,9 @@
-# The tests and clippy on Windows, for every commit on main. Development releases don't
-# wait for it. A full release (scripts/release-now.ps1) leaves out its own run when this
-# one passed on the very commit it releases.
+# The tests and clippy on Windows, started by hand: once for each build, on main.
+# Development releases don't wait for it. A full release (scripts/release-now.ps1) leaves
+# out its own run when this one passed on the very commit it releases.
 name: Tests
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

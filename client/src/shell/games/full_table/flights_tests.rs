@@ -5,7 +5,7 @@ use super::*;
 const CHIPS: [u64; 3] = [5, 25, 100];
 
 fn flights(moves: bool) -> Flights {
-    Flights { values: CHIPS, moves, ..Flights::default() }
+    Flights { values: CHIPS.to_vec(), moves, ..Flights::default() }
 }
 
 #[test]

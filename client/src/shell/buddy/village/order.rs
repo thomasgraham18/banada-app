@@ -18,23 +18,50 @@ pub fn settle(kept: &mut Vec<VillagePlot>, friends: &[(&str, bool)], listed: Opt
     for key in new {
         let gone = |p: &VillagePlot| listed.is_some_and(|l| !l.contains(&p.key)) && !friends.iter().any(|f| f.0 == p.key);
         let free = (kept.len() >= MOST_PLOTS).then(|| kept.iter().position(gone)).flatten();
-        let plot = VillagePlot { key: key.to_owned(), here: String::new() };
+        let plot = VillagePlot { key: key.to_owned(), ..VillagePlot::default() };
         match free {
             Some(n) => kept[n] = plot,
             None if kept.len() < KEPT => kept.push(plot),
             None => {}
         }
     }
-    friends
+    let numbers = friends
         .iter()
         .map(|&(key, here)| {
             let n = kept.iter().position(|p| p.key == key).unwrap_or(KEPT - 1);
-            if let Some(plot) = kept.get_mut(n).filter(|p| here && p.here != today) {
+            if let Some(plot) = kept.get_mut(n).filter(|p| here && (p.here != today || p.lantern)) {
+                if std::mem::take(&mut plot.lantern) {
+                    today.clone_into(&mut plot.back);
+                }
                 today.clone_into(&mut plot.here);
             }
             n
         })
-        .collect()
+        .collect();
+    // It moves on only to someone who is away.
+    let holder = lantern(kept, friends, today).filter(|&i| !friends[i].1).map(|i| friends[i].0);
+    for plot in kept.iter_mut() {
+        plot.lantern = holder == Some(plot.key.as_str()) && plot.back != today;
+    }
+    numbers
+}
+
+/// How long a friend is away before the lantern is hung out for them.
+const AWAY: u64 = 7;
+
+/// Whose igloo the village's lantern is at, by their place in `friends`:
+/// whoever came back to it today, or else who has been away longest, a week or
+/// more. `None`: it burns in its own place.
+pub fn lantern(kept: &[VillagePlot], friends: &[(&str, bool)], today: &str) -> Option<usize> {
+    let of = |i: usize| kept.iter().find(|p| p.key == friends[i].0);
+    let back = (0..friends.len()).find(|&i| of(i).is_some_and(|p| p.back == today));
+    back.or_else(|| {
+        (0..friends.len())
+            .filter(|&i| !friends[i].1)
+            .filter_map(|i| of(i).filter(|p| !p.here.is_empty() && days_between(&p.here, today) >= AWAY).map(|p| (p.here.as_str(), i)))
+            .min()
+            .map(|(_, i)| i)
+    })
 }
 
 /// Who is drawn where.
@@ -107,6 +134,28 @@ mod tests {
         assert_eq!(numbers(&mut kept, &["sam", "jo", "kim"], &all), [1, 2, 0]);
         assert_eq!(kept.iter().map(|p| p.key.as_str()).collect::<Vec<_>>(), ["kim", "sam", "jo"]);
         assert_eq!(kept[0].here, "2026-12-23");
+    }
+
+    #[test]
+    fn the_lantern_waits_for_whoever_has_been_away_longest() {
+        let mut kept = Vec::new();
+        let all: Vec<String> = ["kim", "sam", "jo"].map(str::to_owned).to_vec();
+        let mut on = |day: &str, here: [bool; 3]| {
+            let friends: Vec<(&str, bool)> = ["kim", "sam", "jo"].into_iter().zip(here).collect();
+            settle(&mut kept, &friends, Some(&all), day);
+            lantern(&kept, &friends, day)
+        };
+        assert_eq!(on("2026-12-01", [true, true, true]), None);
+        assert_eq!(on("2026-12-03", [false, true, true]), None, "not a week yet");
+        assert_eq!(on("2026-12-09", [false, false, true]), Some(0));
+        assert_eq!(on("2026-12-20", [false, false, true]), Some(0), "longer away than sam");
+        // Back: it stays with them that day, whether they stay on or not.
+        assert_eq!(on("2026-12-21", [true, false, true]), Some(0));
+        assert_eq!(on("2026-12-21", [false, false, true]), Some(0));
+        assert_eq!(on("2026-12-22", [true, false, true]), Some(1), "on to the next");
+        // And it is there for sam's return too, that day only.
+        assert_eq!(on("2026-12-23", [true, true, true]), Some(1));
+        assert_eq!(on("2026-12-24", [true, true, true]), None);
     }
 
     #[test]

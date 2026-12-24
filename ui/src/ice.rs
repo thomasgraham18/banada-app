@@ -8,8 +8,20 @@ use eframe::egui::{
     pos2, vec2, Color32, ColorImage, Context, Painter, Pos2, Rect, Shape, TextureHandle, TextureOptions, Vec2,
 };
 
-/// Squares across and down.
+use crate::smooth::{self, Graphics};
+
+/// Squares across and down, at most.
 const GRID: u32 = 32;
+
+/// Squares for a picture `wide` points across. Below High end one about every
+/// 12 points: the light is soft, so it looks the same for a third of the work.
+fn grid(wide: f32) -> u32 {
+    if smooth::graphics() == Graphics::HighEnd {
+        GRID
+    } else {
+        ((wide / 12.0) as u32).clamp(10, 20)
+    }
+}
 /// Glints showing at once, at most.
 const GLINTS: usize = 3;
 
@@ -57,16 +69,17 @@ impl Ice {
         }
         let t = (time % 3600.0) as f32 + chance(own) * 40.0;
         let mut mesh = Mesh::with_texture(self.mask.id());
-        for row in 0..=GRID {
-            for col in 0..=GRID {
-                let at = vec2(col as f32, row as f32) / GRID as f32;
+        let squares = grid(rect.width());
+        for row in 0..=squares {
+            for col in 0..=squares {
+                let at = vec2(col as f32, row as f32) / squares as f32;
                 mesh.vertices.push(Vertex { pos: warp(rect.min + at * rect.size()), uv: pos2(at.x, at.y), color: light_at(at, t, warm) * tint });
             }
         }
-        for row in 0..GRID {
-            for col in 0..GRID {
-                let a = row * (GRID + 1) + col;
-                let b = a + GRID + 1;
+        for row in 0..squares {
+            for col in 0..squares {
+                let a = row * (squares + 1) + col;
+                let b = a + squares + 1;
                 mesh.indices.extend([a, a + 1, b, b, a + 1, b + 1]);
             }
         }

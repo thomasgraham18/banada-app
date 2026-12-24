@@ -1,6 +1,7 @@
 //! What is pressed: the three chips with the picked one ringed, Undo, Clear,
 //! ×2 and Max, the coral button and the moves.
 
+use banada_ui as kit;
 use eframe::egui::{self, epaint::Shadow, pos2, vec2, Align2, Color32, CursorIcon, Id, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Vec2};
 
 use super::{
@@ -11,7 +12,10 @@ use super::{
     places::{Move, Places},
     Scene,
 };
-use crate::shell::games::tabletop as top;
+use crate::{
+    services::card_sounds::{self, Cue},
+    shell::games::tabletop as top,
+};
 
 /// The rack's lift: quick, and a little past where it stops.
 const LIFT: [f32; 4] = [0.3, 1.6, 0.5, 1.0];
@@ -38,9 +42,10 @@ pub(in crate::shell::games) struct RackChip<'a> {
     pub name: &'a str,
 }
 
-/// The three chips. Returns the one clicked, 0 to 2.
-pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &mut Scene, chips_shown: &[RackChip; 3], picked: usize, enabled: bool) -> Option<usize> {
+/// The chips of the rack. Returns the one clicked.
+pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &mut Scene, chips_shown: &[RackChip], picked: usize, enabled: bool) -> Option<usize> {
     let mut clicked = None;
+    scene.faces = chips_shown.iter().map(|c| c.label.to_owned()).collect();
     for (i, chip) in chips_shown.iter().enumerate() {
         let d = places.len(places.rack_d);
         let centre = places.at(places.rack_chip(i));
@@ -52,12 +57,17 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
         let near = |p: Option<Pos2>| p.is_none_or(|p| p.distance(centre) <= d / 2.0 + 1.0);
         let over = enabled && response.hovered() && near(response.hover_pos());
         let down = over && response.is_pointer_button_down_on();
-        // The small table's picked chip stays put.
-        let (lift, scale) = if on && places.small { (0.0, 1.0) } else if down { (2.0, 0.95) } else if over { (-8.0, 1.0) } else if on { (-6.0, 1.0) } else { (0.0, 1.0) };
+        // The picked chip stands out of the rack; the small table's less.
+        let (lift, scale) = if on && places.small { (-2.0, 1.04) } else if down { (2.0, 0.95) } else if on { (-11.0, 1.08) } else if over { (-6.0, 1.0) } else { (0.0, 1.0) };
         let at = scene.motion.glide(motion::key("rack", i), pos2(lift, scale), 0.16, LIFT);
         let mut shapes = chips::face(ui.painter(), centre, d, i, chip.label);
         if on {
             let (out, wide) = places.pick((5.5, 3.0), (2.75, 2.5));
+            // Its glow, under the ring.
+            for (more, soft) in places.pick([(9.0, 0.10), (6.0, 0.18), (3.0, 0.28)], [(3.5, 0.10), (2.5, 0.18), (1.5, 0.28)]) {
+                let r = d / 2.0 + places.len(out + more);
+                shapes.push(draw::closed(draw::ellipse(centre, r, r), places.len(wide + 2.0), ink::WARM.gamma_multiply(soft)));
+            }
             shapes.push(draw::closed(draw::ellipse(centre, d / 2.0 + places.len(out), d / 2.0 + places.len(out)), places.len(wide), ink::WARM));
         }
         if response.has_focus() {
@@ -67,6 +77,11 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
         draw::paint(ui.painter(), shapes, Xf { scale: Vec2::splat(at.y), shift: vec2(0.0, places.len(at.x)), alpha, ..Xf::about(centre) });
         if response.clicked() && enabled && near(response.interact_pointer_pos()) {
             clicked = Some(i);
+            // Picked up. A click on the picked chip puts it down, which is
+            // heard where it lands.
+            if !on {
+                card_sounds::play(Cue::Bet, ui.input(|i| i.time));
+            }
         }
     }
     clicked
@@ -143,9 +158,7 @@ pub(in crate::shell::games) fn coral(ui: &mut egui::Ui, places: &Places, words: 
 pub(in crate::shell::games) fn coral_at(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str, under: &str, enabled: bool) -> bool {
     let area = places.area(rect);
     let response = press(ui, id("coral"), area, words, enabled);
-    let down = enabled && response.is_pointer_button_down_on();
-    let k = if down { 0.98 } else { 1.0 };
-    let shown = Rect::from_center_size(area.center(), area.size() * k);
+    let (k, shown) = weighed(ui, &response, area, enabled);
     let painter = ui.painter();
     let round = places.len(16.0);
     let (size, under_size) = places.pick((27.0, 14.5), (20.0, 12.5));
@@ -163,6 +176,14 @@ pub(in crate::shell::games) fn coral_at(ui: &mut egui::Ui, places: &Places, rect
         painter.rect_stroke(shown.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
     }
     response.clicked() && enabled
+}
+
+/// A table button under the finger: how much smaller or larger it is, and
+/// where it is drawn.
+fn weighed(ui: &egui::Ui, response: &egui::Response, area: Rect, enabled: bool) -> (f32, Rect) {
+    let p = if enabled { kit::feel::press(ui, response) } else { 0.0 };
+    let k = 1.0 - 0.035 * p;
+    (k, Rect::from_center_size(area.center() + vec2(0.0, 2.0 * p), area.size() * k))
 }
 
 /// A move of the hand in `rect` (units, from `Places::moves`): its name, which
@@ -193,9 +214,7 @@ fn framed(ui: &mut egui::Ui, places: &Places, rect: Rect, which: Move, big: bool
     let area = places.area(rect);
     let response = press(ui, id(("move", name)), area, name, enabled);
     let color = move_color(which);
-    let down = enabled && response.is_pointer_button_down_on();
-    let k = if down { 0.98 } else { 1.0 };
-    let shown = Rect::from_center_size(area.center(), area.size() * k);
+    let (k, shown) = weighed(ui, &response, area, enabled);
     let painter = ui.painter();
     let round = places.len(15.0);
     let alpha = if enabled { 1.0 } else { 0.38 };

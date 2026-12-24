@@ -8,6 +8,7 @@
 //! egui's (`input.time`). Everything here follows from the time alone.
 
 use crate::services::card_sounds::{self, Cue};
+use banada_ui as kit;
 use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Shape, Stroke};
 
 use super::{
@@ -23,6 +24,11 @@ const SQUASH: f64 = 0.3;
 const BURST: f64 = 0.46;
 /// How high a flight's middle lies over the higher of its ends.
 const ARC: f32 = 46.0;
+/// The share of a flight spent winding up, and how far back it goes (units).
+const WIND: f32 = 0.16;
+const PULL: f32 = 9.0;
+/// Out of the hand there is no way to fly, only a moment to settle (ms).
+const PUT_DOWN: f32 = 130.0;
 
 /// A pile on the table: it stays itself while it moves about.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -105,15 +111,18 @@ struct Hit {
 pub(in crate::shell::games) struct Flights {
     flying: Vec<Flight>,
     knocks: Vec<Hit>,
-    /// What the three chips are worth.
-    pub values: [u64; 3],
+    /// What the rack's chips are worth, the least first.
+    pub values: Vec<u64>,
     /// Off: everything is where it goes at once.
     pub moves: bool,
 }
 
 impl Flights {
     /// Send it. Returns when it lands: at once when nothing moves.
-    pub fn fly(&mut self, flight: Flight) -> f64 {
+    pub fn fly(&mut self, mut flight: Flight) -> f64 {
+        if matches!(flight.from, Spot::Held(..)) {
+            flight.long = flight.long.min(PUT_DOWN);
+        }
         if !self.moves {
             return flight.start;
         }
@@ -167,7 +176,7 @@ impl Flights {
     }
 
     fn color(&self, amount: u64) -> Color32 {
-        chips::color(chips::stack(amount, self.values).last().copied().unwrap_or(0))
+        chips::color(chips::stack(amount, &self.values).last().copied().unwrap_or(0))
     }
 
     fn hits(&self) -> impl Iterator<Item = Hit> + '_ {
@@ -206,8 +215,20 @@ impl Flights {
         let small = places.width(f.from_width) / places.width(f.to_width);
         let top = pos2((from.x + to.x) / 2.0, from.y.min(to.y) - ARC);
         let high = (small + 1.0) / 2.0 * 1.12;
+        // Out of the hand it only settles: no wind-up and no arc.
+        if matches!(f.from, Spot::Held(..)) {
+            // Chips put down settle quickly.
+            let t = bezier(EASE_OUT, p);
+            return Some((from.lerp(to, t), small + (1.0 - small) * t));
+        }
+        // It draws back a little before it goes.
+        let wind = if kit::smooth::lively() { WIND } else { 0.0 };
+        if p < wind {
+            let back = (std::f32::consts::PI * p / wind).sin();
+            return Some((from - (to - from).normalized() * PULL * back, small * (1.0 - 0.08 * back)));
+        }
         Some(if p < 0.45 {
-            let t = bezier(EASE_OUT, p / 0.45);
+            let t = bezier(EASE_OUT, (p - wind) / (0.45 - wind));
             (from.lerp(top, t), small + (high - small) * t)
         } else {
             let t = bezier(EASE_IN, (p - 0.45) / 0.55);
@@ -231,11 +252,10 @@ impl Flights {
         for f in &self.flying {
             let Some((spot, size)) = Flights::whereabouts(places, f, now) else { continue };
             let d = places.width(f.to_width);
-            // The three at the top of the pile it would make.
-            let pile = chips::stack(f.amount, self.values);
-            let top = &pile[pile.len().saturating_sub(3)..];
+            // The pile it would make, so that its chips add up to its number.
+            let pile = chips::stack(f.amount, &self.values);
             let at = places.at(spot);
-            let shapes = chips::pile(painter, at, places.len(d), places.small, top, &say(f.amount));
+            let shapes = chips::pile(painter, at, places.len(d), places.small, &pile, &say(f.amount));
             let about = at + vec2(0.0, places.len(0.03 * d));
             draw::paint(painter, shapes, Xf { scale: vec2(size, size), ..Xf::about(about) });
         }

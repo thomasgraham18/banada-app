@@ -141,7 +141,7 @@ fn new_server(
         }
     }
     let mut eula = c.eula;
-    if panes::sw(ui, k, &mut eula, "I accept Minecraft's EULA", "Mojang asks every server owner to").changed() && !busy {
+    if panes::sw(ui, k, &mut eula, "I accept Minecraft's EULA", "Mojang asks this of every server owner").changed() && !busy {
         c.eula = eula;
     }
     panes::bt(ui, k, |ui| {

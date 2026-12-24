@@ -84,7 +84,7 @@ pub fn hands(ctx: &egui::Context, stage: &tt::Stage, mine: Option<usize>) -> boo
                     painter.multiply_opacity(0.35);
                 }
                 let card: Card = card(rank, suit);
-                tt::card(&painter, Rect::from_min_size(at, card_size), Some((card.face(), card.suit())), Shade::Plain, false);
+                tt::card(&painter, Rect::from_min_size(at, card_size), Some((card.face(), card.suit())), Shade::Plain, &Default::default());
             }
             let own = mine == Some(i);
             let middle = top + card_size.y / 2.0;

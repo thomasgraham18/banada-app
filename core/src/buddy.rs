@@ -442,7 +442,14 @@ pub struct Card {
     /// How it did on each of Polar Pulse's Nights, the first one first.
     #[serde(default, deserialize_with = "or_default", skip_serializing_if = "Vec::is_empty")]
     pub pulse: Vec<NightBest>,
+    /// The card deck it plays with, by its word: what the others see on its
+    /// cards at a shared table. Empty: the plain cards.
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
+    pub deck: Option<String>,
 }
+
+/// The longest a deck's word can be.
+const DECK_CHARS: usize = 16;
 
 impl Card {
     /// `real` as it shows beside this buddy, with what it wears for show.
@@ -576,6 +583,7 @@ impl Card {
             .collect();
         self.pulse.truncate(MAX_NIGHTS);
         self.pulse.iter_mut().for_each(|n| *n = n.honest());
+        self.deck = self.deck.filter(|d| d.len() <= DECK_CHARS && d.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'));
         self
     }
 }
@@ -1356,9 +1364,21 @@ mod tests {
     }
 
     #[test]
+    fn a_deck_goes_with_the_card_and_only_as_a_word() {
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: Some("buddy_court".into()) };
+        let json = serde_json::to_string(&card).unwrap();
+        assert_eq!(serde_json::from_str::<Card>(&json).unwrap().honest(0).deck.as_deref(), Some("buddy_court"));
+        for odd in ["a word far too long to be one", "Marbles!"] {
+            assert_eq!(Card { deck: Some(odd.into()), ..card.clone() }.honest(0).deck, None);
+        }
+        let odd = r#"{"name":"Pixel","species":"fox","glow":"mint","accent":"amber","temper":"nosy","days":2,"deck":7}"#;
+        assert_eq!(serde_json::from_str::<Card>(odd).unwrap().deck, None);
+    }
+
+    #[test]
     fn polar_pulse_bests_are_cut_down_and_put_together() {
         let ride = |aurora, percent, pearls| NightBest { aurora, percent, pearls };
-        let mut card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![ride(true, 40, 3), ride(true, 250, 9)] };
+        let mut card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![ride(true, 40, 3), ride(true, 250, 9)], deck: None };
         card.pulse.extend([NightBest::default(); 40]);
         let card = card.honest(FIRST_DAY);
         assert_eq!((card.pulse.len(), &card.pulse[..2]), (MAX_NIGHTS, &[ride(false, 40, 0), ride(true, 100, 3)][..]));
@@ -1385,7 +1405,7 @@ mod tests {
             extra,
             feats: ["regular", "furniture", "handy", "handy", "made_up"].map(String::from).to_vec(),
             grown: None,
-            night: None, worn: None,
+            night: None, worn: None, deck: None,
             pulse: vec![],
         };
         let after = |days: u64| FIRST_DAY + days * 86_400;
@@ -1411,7 +1431,7 @@ mod tests {
     #[test]
     fn a_card_carries_its_aura_and_survives_one_it_cannot_read() {
         let buddy = Buddy { aura: Some(Aura::of("x")), ..Buddy::of("x") };
-        let card = Card { name: "Pixel".into(), buddy, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
+        let card = Card { name: "Pixel".into(), buddy, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
         let mut sent = serde_json::to_value(&card).unwrap();
         assert_eq!(serde_json::from_value::<Card>(sent.clone()).unwrap(), card);
         sent["aura"]["tilt"] = 120.into();
@@ -1442,7 +1462,7 @@ mod tests {
 
     #[test]
     fn a_lineup_skips_friends_it_cannot_read() {
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
         let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, standing: None, holds: vec![], at: None };
         let mut unicorn = serde_json::to_value(&friend).unwrap();
         unicorn["species"] = "unicorn".into();
@@ -1526,7 +1546,7 @@ mod tests {
         for odd in [r#"{"spot": 4}"#, r#"{"spot": [1, 2]}"#, r#"{"spot": null}"#] {
             assert!(serde_json::from_str::<CardPost>(odd).unwrap().spot.is_empty(), "{odd}");
         }
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of("a"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of("a"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
         let friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None, treats: false, at_table: false, song: None, jam: None, spot: vec!["flag".into()], crown: false, at_holdem: false, tusk: false, night_crown: false, standing: None, holds: vec![], at: None };
         let mut answer = serde_json::to_value(&friend).unwrap();
         let read = |v: serde_json::Value| parse_lineup(serde_json::json!({ "friends": [v] }).to_string().as_bytes()).unwrap().remove(0);
@@ -1537,7 +1557,7 @@ mod tests {
 
     #[test]
     fn the_holdem_seat_and_tusk_are_left_out_when_off() {
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of("a"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of("a"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
         let mut friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, standing: None, holds: vec![], at: None };
         let plain = serde_json::to_string(&friend).unwrap();
         assert!(!plain.contains("at_holdem") && !plain.contains("tusk"));

@@ -10,6 +10,7 @@ use banada_ui::{self as kit, buddy::Dressed, space, text, text_strong};
 use eframe::egui::{self, RichText};
 use serde_json::Value;
 
+use super::super::their_look;
 use super::{dice, kind_of, now_ms, pot, screens::screen, screens::SeatFace, screens::Seated, GameRoom, ME, SOLO};
 use crate::shell::{
     buddy::{self, lineup},
@@ -177,7 +178,7 @@ pub(super) fn face(room: &RoomView, i: usize, desk: &Desk, friends: &[Friend]) -
         None => ("A friend".to_owned(), None),
     };
     let owner = friend.filter(|_| seat.buddy && !you).map(|f| lineup::owner(f).to_owned());
-    SeatFace { name, dressed, buddy: seat.buddy, owner, away: seat.away, standing: friend.filter(|_| !you).and_then(|f| f.card.shown(f.standing)) }
+    SeatFace { name, dressed, buddy: seat.buddy, owner, away: seat.away, standing: friend.filter(|_| !you).and_then(|f| f.card.shown(f.standing)), cards: friend.filter(|_| !you).map(|f| their_look(&f.card, desk.card_look())) }
 }
 
 /// The seats before the start.

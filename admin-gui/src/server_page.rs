@@ -127,6 +127,11 @@ pub fn invite_text() -> String {
 /// send the list out. What is half typed in the other stays unsaved.
 pub fn save_site(app: &mut App, keep: impl FnOnce(&SiteSettings, &mut SiteSettings)) {
     let (Some(site), Some(ws)) = (app.site.as_mut(), &app.ws) else { return };
+    // A file that can't be read shows as empty: never write over it.
+    if let Err(e) = SiteSettings::load(&ws.mock()) {
+        app.status = Some((format!("Nothing was saved: your message file can't be read. {e}"), true));
+        return;
+    }
     let mut next = site.saved.clone();
     keep(&site.form, &mut next);
     match next.save(&ws.mock()) {

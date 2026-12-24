@@ -462,7 +462,8 @@ fn words(app: &mut App, ui: &mut egui::Ui, k: K, status: &Status) {
                 });
             }
         }
-        State::Running { .. } if !release.notes.trim().is_empty() => {
+        // What is going out, or just did: a check can't be asked for now.
+        State::Running { .. } | State::Done(_) | State::Problems { .. } | State::Stopped { .. } if !release.notes.trim().is_empty() => {
             panes::say(ui, k, 15.0, panes::TX, &release.notes);
         }
         _ => panes::fade(ui, k, "Check what\u{2019}s new to see the suggested words."),

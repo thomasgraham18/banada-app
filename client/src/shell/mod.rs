@@ -762,6 +762,7 @@ impl App {
             if let Some(card) = &mut post.card {
                 // For the friends' board on Polar Pulse's page.
                 card.pulse = self.games.igloo.update(|i| i.claim_rides(&settings.buddy_of));
+                card.deck = self.games.igloo.get().deck.map(|d| d.word().to_owned());
                 // For the owner's Buddies page only (`games::gift`).
                 post.purse = Some(gift::purse(self.games.igloo.get()));
                 post.standing = Some(crate::games::levels::standing(self.games.igloo.get()));
@@ -1349,6 +1350,7 @@ impl eframe::App for App {
         }
         self.screen.look(ctx.input(|i| i.focused));
         kit::smooth::set(self.settings.get().graphics);
+        kit::smooth::set_animations(self.buddy.moves());
         if kit::roll::take_switch(ui.ctx()) {
             let on = kit::roll::in_words(ui.ctx());
             self.settings.update(|s| s.shells_in_words = on);
@@ -1963,9 +1965,10 @@ impl App {
             self.games.igloo.update(|s| s.sardines += 1);
         }
         let done = tour::done(tour, &self.settings.get().buddy, self.games.igloo.get());
+        let moves = self.buddy.moves();
+        kit::guide::want(ui.ctx(), tour::targets(tour.step, done), moves);
         let done = self.tour.settled(ui.ctx(), tour.step, done);
         let owner = self.owner();
-        let moves = self.buddy.moves();
         let save = &self.settings.get().buddy;
         let scene = tour::Scene {
             tour,
@@ -2008,11 +2011,6 @@ impl App {
             tour::Step::Useful => Some(Nav::Go(Page::Home)),
             _ => step.page().map(Nav::Go),
         }
-    }
-
-    /// Is the tour pointing at the sidebar?
-    fn pointing(&self) -> bool {
-        self.settings.get().buddy.tour.is_some_and(|t| t.step == tour::Step::Useful)
     }
 
     fn keeps_in_tray(&self) -> bool {

@@ -91,6 +91,9 @@ pub fn solo21(save: &mut IglooSave, before: &Table) {
         if ended && matches!(round.stake, Stake::Shells(_)) {
             tonight(save, round.gain().shells, unit);
         }
+        if ended {
+            counting(save).run(&round);
+        }
         let stats = &mut counting(save).twentyone.solo;
         stats.count(&round, false);
         if ended {
@@ -161,6 +164,7 @@ pub fn friends21(save: &mut IglooSave, answer: &Answer, held: Option<Held>) {
         return;
     }
     save.counted.table = answer.round;
+    counting(save).run(&round);
     let stats = &mut counting(save).twentyone.friends;
     match settled {
         Some(s) => {

@@ -80,7 +80,12 @@ pub(super) fn draw(ui: &mut egui::Ui, p: Page, cx: &mut Cx, folder: &Path, there
         let target = there.as_ref().map(|t| t.name());
         panes::grid(ui, p, "mod-settings", &tracks, &cells, |ui, i| match i {
             0 => list(ui, k, cx, &groups, &mut pressed),
-            1 => file(ui, k, cx, &groups, target.as_ref(), &mut pressed),
+            1 => {
+                if cx.page.mod_settings.open.is_some() {
+                    super::jump_to(ui, p, &mut cx.page.page.mod_jump);
+                }
+                file(ui, k, cx, &groups, target.as_ref(), &mut pressed);
+            }
             _ => changed(ui, k, cx, &groups),
         });
     }
@@ -124,6 +129,7 @@ fn list(ui: &mut egui::Ui, k: K, cx: &mut Cx, groups: &[Group], pressed: &mut Pr
             // The first file with a match, else the first file.
             let first = hits.iter().position(|n| *n > 0).filter(|_| !words.is_empty()).unwrap_or(0);
             pressed.pick = g.group.files.get(first).cloned();
+            cx.page.page.mod_jump = true;
         }
     }
     if !any {
