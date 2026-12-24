@@ -280,6 +280,11 @@ impl Games {
         }
     }
 
+    /// A pretend friend's rank, as the owner picked it.
+    pub fn pretend_rank(&mut self, rank: crate::games::levels::Rank, envelope: Option<banada_core::ranks::Envelope>) {
+        self.igloo.update(|s| (s.rank, s.envelope) = (rank, envelope));
+    }
+
     /// UI testing: the month the Snow Market takes it to be.
     #[cfg(feature = "ui-testing")]
     pub fn pretend_month(&mut self, month: &str) -> bool {

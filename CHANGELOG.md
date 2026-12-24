@@ -7,6 +7,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- Banada Admin's pretend friend: choose their buddy and rank before Banada opens, instead of hatching one.
+
+### Fixed
+- A long level line no longer runs into the unit's name on the profile card.
+
 ## [0.70.0] - 2026-12-24
 
 <!-- release: big -->

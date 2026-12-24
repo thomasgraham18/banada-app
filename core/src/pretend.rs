@@ -20,6 +20,12 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
+use crate::{
+    aura::Aura,
+    buddy::{Glow, Species, Stage},
+    ranks::{Branch, Envelope},
+};
+
 /// The start-up switch. An installed Banada that knows it has these bytes in
 /// its exe, which is how Admin tells that it does.
 pub const FLAG: &str = "--pretend-friend";
@@ -45,6 +51,53 @@ pub struct Pretend {
     /// Growth points the buddy gets once it has hatched.
     #[serde(default)]
     pub points: u32,
+    /// A buddy and rank the owner picked for them, in place of hatching one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen: Option<Chosen>,
+}
+
+/// A hat by its word (`banada_ui::buddy::Hat`), short enough to stay `Copy`.
+pub type HatWord = [u8; 16];
+
+pub fn hat_word(word: &str) -> HatWord {
+    let mut out = [0; 16];
+    for (to, from) in out.iter_mut().zip(word.bytes()) {
+        *to = from;
+    }
+    out
+}
+
+/// Any buddy there is, at any rank: for the owner to look at. It exists only
+/// in a pretend friend's data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Chosen {
+    pub species: Species,
+    /// Drawn as the alien, which is nobody's animal: `species` then only
+    /// stands in for it in this run.
+    #[serde(default)]
+    pub alien: bool,
+    pub stage: Stage,
+    #[serde(default)]
+    pub starborn: bool,
+    /// One of the other three ways a `starborn` one can be painted (1 to 3);
+    /// 0 for none.
+    #[serde(default)]
+    pub look: u8,
+    /// The hat's word.
+    #[serde(default)]
+    pub hat: Option<HatWord>,
+    pub glow: Glow,
+    pub aura: Aura,
+    /// A branch other than their animal's.
+    #[serde(default)]
+    pub branch: Option<Branch>,
+    pub level: u32,
+    pub prestige: u32,
+    #[serde(default)]
+    pub master: u32,
+    /// An opened envelope: the rank is then classified.
+    #[serde(default)]
+    pub envelope: Option<Envelope>,
 }
 
 impl Pretend {

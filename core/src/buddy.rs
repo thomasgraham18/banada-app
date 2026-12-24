@@ -40,12 +40,29 @@ macro_rules! traits {
 
             /// What people read.
             pub fn label(self) -> &'static str {
+                if crate::buddy::drawn_as_alien(self.word()) {
+                    return "Alien";
+                }
                 match self { $($name::$variant => $label),+ }
             }
         }
     };
 }
 pub(crate) use traits;
+
+/// The alien is nobody's animal. In a pretend friend's run one animal's word
+/// stands for it, and nowhere else.
+static ALIEN: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
+
+/// For a pretend friend's run only: `species` is the alien.
+pub fn pretend_alien(species: Species) {
+    let _ = ALIEN.set(species.word());
+}
+
+/// Is this animal, by its word, the alien here?
+pub fn drawn_as_alien(word: &str) -> bool {
+    ALIEN.get() == Some(&word)
+}
 
 traits! {
     Species {
@@ -992,6 +1009,7 @@ impl Stage {
     pub fn name(self, species: Species) -> &'static str {
         use Species::*;
         let [little, young, grown, elder] = match species {
+            _ if drawn_as_alien(species.word()) => ["Little alien", "Young alien", "Grown alien", "Elder alien"],
             Puffin => ["Puffling", "Fledgling", "Grown puffin", "Elder puffin"],
             Fox => ["Kit", "Young fox", "Grown fox", "Elder fox"],
             Seal => ["Pup", "Yearling", "Grown seal", "Elder seal"],

@@ -1,11 +1,14 @@
 //! Military ranks for show: the branch is the animal's, the rank the level's.
 //! The app, the site and Admin share these words. Nothing is decided from them.
 
+use std::sync::OnceLock;
+
 use serde::{Deserialize, Serialize};
 
 use crate::buddy::{Species, Standing};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Branch {
     Army,
     Marines,
@@ -98,8 +101,21 @@ const NAVY: [Name; 19] = [
     same("Admiral"),
 ];
 
+/// A pretend friend's animal in a branch of the owner's picking.
+static STAND_IN: OnceLock<(Species, Branch)> = OnceLock::new();
+
+/// For a pretend friend's run only: `species` serves in `branch`.
+pub fn pretend_branch(species: Species, branch: Branch) {
+    let _ = STAND_IN.set((species, branch));
+}
+
 impl Branch {
+    pub const ALL: [Branch; 4] = [Branch::Army, Branch::Marines, Branch::Navy, Branch::AirForce];
+
     pub fn of(species: Species) -> Branch {
+        if let Some((_, branch)) = STAND_IN.get().filter(|(s, _)| *s == species) {
+            return *branch;
+        }
         use Species::*;
         match species {
             Fox | Bear | Hare | Reindeer | Lynx | Trex | Yeti | Sabertooth | Mammoth | Fenrir | Cerberus | Minotaur | Sloth => Branch::Army,

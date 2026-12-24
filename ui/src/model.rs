@@ -19,6 +19,8 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+use crate::look::{self, LookAt};
+
 /// A colour, 0 to 255.
 pub type Rgb = [u8; 3];
 
@@ -93,6 +95,8 @@ pub struct Stance<'a> {
     /// What is around it, and where its joints are: in the same scene, but it
     /// stays put when the buddy turns.
     pub around: Option<(&'a Model, &'a Held)>,
+    /// Painted over in one of the other looks: only itself, not what it wears.
+    pub look: Option<LookAt>,
 }
 
 /// Columns, as in glTF.
@@ -365,6 +369,7 @@ enum Slot {
 }
 
 struct Material {
+    name: String,
     slot: Slot,
     /// From where on the light scale (0 dark, 1 light) each colour counts.
     ramp: Vec<(f32, Rgb)>,
@@ -523,7 +528,7 @@ impl Model {
                     "accent_steps" => Slot::AccentSteps,
                     _ => Slot::Own,
                 };
-                Material { slot, ramp }
+                Material { name: m.name().unwrap_or_default().to_owned(), slot, ramp }
             })
             .collect();
         let mut turn = -0.2;
@@ -635,7 +640,7 @@ impl Model {
             meshes: part.solids.into_iter().map(|s| Mesh { material: s.coat, points: s.points, normals: s.normals, faces: s.faces, pulls: s.pulls.iter().map(|(j, w)| ([0, *j, 0, 0], [1.0 - w, *w, 0.0, 0.0])).collect() }).collect(),
         });
         let nodes = nodes.collect();
-        let materials = ramps.into_iter().map(|ramp| Material { slot: Slot::Own, ramp }).collect();
+        let materials = ramps.into_iter().map(|ramp| Material { name: String::new(), slot: Slot::Own, ramp }).collect();
         Model { materials, nodes, bounds: [0.0; 4], turn: 0.0, size: 1.0, hat: 1.0, baked: OnceLock::new() }
     }
 
@@ -744,6 +749,9 @@ impl Model {
         let (view, places) = (Self::view(stance.yaw), self.places(stance));
         let screen = Screen { k: scale * fine as f32, foot: foot.map(|v| v * fine as f32), fat: self.size };
         self.draw(&mut canvas, paint, &screen, &view, &places, stance);
+        if let Some(look) = stance.look.filter(|l| l.look == 2) {
+            ring(&mut canvas, &screen, look.t);
+        }
         for (thing, spot, higher) in &stance.worn {
             let Some(m) = self.wearing(&places, spot, *higher) else { continue };
             thing.draw(&mut canvas, paint, &screen, &mul(&view, &m), &thing.places(&Stance::default()), &Stance::default());
@@ -751,7 +759,64 @@ impl Model {
         if let Some((aura, held)) = stance.around {
             aura.draw(&mut canvas, paint, &screen, &Self::view(0.0), &aura.placed(held), &Stance::default());
         }
-        canvas.finish(wide, high, paint.border, (BORDER * self.size * scale).max(2.0 * THINNEST))
+        if let Some(look) = stance.look {
+            self.points(&mut canvas, &look, &screen, &view, &places);
+        }
+        let reach = (BORDER * self.size * scale).max(2.0 * THINNEST);
+        match stance.look {
+            Some(look) => canvas.finish(wide, high, |x, y| look.border((x as f32 - foot[0]) / scale, (foot[1] - y as f32) / scale), reach),
+            None => canvas.finish(wide, high, |_, _| paint.border, reach),
+        }
+    }
+
+    /// The third look's points and the lines between them, on top of it all.
+    fn points(&self, canvas: &mut Canvas, look: &LookAt, to: &Screen, view: &Mat, places: &[Mat]) {
+        let Some(points) = look.points() else { return };
+        // Each goes with the nearest point of its own part, or of any.
+        let held: Vec<(V3, bool, f32)> = points
+            .p
+            .iter()
+            .map(|(part, x, up, front, way, head)| {
+                let rest = [x * self.size, up * self.size, front * self.size];
+                let mut near: Option<(bool, f32, usize, &Mesh, usize)> = None;
+                for (i, node) in self.nodes.iter().enumerate() {
+                    let own = node.name.split('.').next().unwrap_or_default().starts_with(part.as_str());
+                    for mesh in &node.meshes {
+                        for (n, p) in mesh.points.iter().enumerate() {
+                            let far: f32 = p.iter().zip(rest).map(|(a, b)| (a - b) * (a - b)).sum();
+                            if near.is_none_or(|(was, d, ..)| (own && !was) || (own == was && far < d)) {
+                                near = Some((own, far, i, mesh, n));
+                            }
+                        }
+                    }
+                }
+                let p = near.map_or(rest, |(_, _, i, mesh, n)| at(&mesh.pull(n, &self.pulled(i, places, view)), rest));
+                ([to.foot[0] + p[0] * to.k, to.foot[1] - p[1] * to.k, p[2] * to.k], *head == 1, *way)
+            })
+            .collect();
+        let unit = to.k * self.size;
+        let face = self.nodes.iter().position(|n| n.name == "at_eyes").map(|i| {
+            let m = places[i];
+            let p = at(view, [m[3][0], m[3][1], m[3][2]]);
+            [to.foot[0] + p[0] * to.k, to.foot[1] - p[1] * to.k]
+        });
+        let thick = (0.09 * unit).max(0.45 * canvas.fine as f32);
+        for &[a, b] in &points.l {
+            let (Some(&(p, ph, pw)), Some(&(q, qh, qw))) = (held.get(a), held.get(b)) else { continue };
+            // Nothing of the body's is drawn across the face.
+            let across = face.filter(|_| !ph && !qh).is_some_and(|f| from_line(f, [p[0], p[1]], [q[0], q[1]]) < 3.0 * unit);
+            if !across {
+                canvas.stroke([p[0], p[1]], [q[0], q[1]], thick, look.star((pw + qw) / 2.0).0);
+            }
+        }
+        for &(p, _, way) in &held {
+            let (colour, size) = look.star(way);
+            let long = (size * unit).max(1.6 * canvas.fine as f32);
+            let at = [p[0], p[1]];
+            canvas.stroke([at[0] - long, at[1]], [at[0] + long, at[1]], thick, colour);
+            canvas.stroke([at[0], at[1] - long], [at[0], at[1] + long], thick, colour);
+            canvas.stroke(at, at, long * 0.3, colour);
+        }
     }
 
     /// Where something worn at `spot` goes: upright as its head is, however
@@ -873,11 +938,16 @@ impl Model {
                 continue;
             }
             let pulled = self.pulled(i, places, view);
+            let neck = node.base.as_deref() == Some("neck");
             let facing = |m: &Mat, v: V3| {
                 let n = normals(m);
                 unit(std::array::from_fn(|r| n[0][r] * v[0] + n[1][r] * v[1] + n[2][r] * v[2]))
             };
             for mesh in &node.meshes {
+                let kind = stance.look.map(|_| look::kind(&node.name, &self.materials[mesh.material].name, neck));
+                if kind == Some(look::Kind::Gone) {
+                    continue;
+                }
                 points.clear();
                 facings.clear();
                 for (n, (p, v)) in mesh.points.iter().zip(&mesh.normals).enumerate() {
@@ -893,7 +963,10 @@ impl Model {
                     let (a, b, c) = (a as usize, b as usize, c as usize);
                     canvas.fill([points[a], points[b], points[c]], true, node.border, |[u, v, w]| {
                         let light = shades[a] * u + shades[b] * v + shades[c] * w;
-                        ramp.iter().rev().find(|(from, _)| light >= *from).unwrap_or(&ramp[0]).1
+                        let plain = ramp.iter().rev().find(|(from, _)| light >= *from).unwrap_or(&ramp[0]).1;
+                        let Some((look, kind)) = stance.look.zip(kind) else { return plain };
+                        let between = |of: &[V3]| std::array::from_fn(|i| of[a][i] * u + of[b][i] * v + of[c][i] * w);
+                        look.fill(kind, plain, light, between(&facings), between(&mesh.points))
                     });
                 }
                 // The dark line: the far side of a slightly fatter copy.
@@ -903,7 +976,11 @@ impl Model {
                         *p = [p[0] + x * fat, p[1] - y * fat, p[2] + z * fat];
                     }
                     for &[a, b, c] in &mesh.faces {
-                        canvas.fill([points[a as usize], points[b as usize], points[c as usize]], false, node.border, |_| INK);
+                        let [a, b, c] = [a as usize, b as usize, c as usize];
+                        canvas.fill([points[a], points[b], points[c]], false, node.border, |[u, v, w]| match stance.look {
+                            Some(look) => look.line(std::array::from_fn(|i| mesh.points[a][i] * u + mesh.points[b][i] * v + mesh.points[c][i] * w)),
+                            None => INK,
+                        });
                     }
                 }
             }
@@ -985,8 +1062,23 @@ impl Canvas {
         }
     }
 
+    /// A round-ended line over all that is there.
+    fn stroke(&mut self, a: [f32; 2], b: [f32; 2], half: f32, [r, g, bl]: Rgb) {
+        let x0 = (a[0].min(b[0]) - half).floor().max(0.0) as usize;
+        let x1 = ((a[0].max(b[0]) + half).ceil().max(0.0) as usize).min(self.w);
+        let y0 = (a[1].min(b[1]) - half).floor().max(0.0) as usize;
+        let y1 = ((a[1].max(b[1]) + half).ceil().max(0.0) as usize).min(self.h);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                if from_line([x as f32 + 0.5, y as f32 + 0.5], a, b) <= half {
+                    self.colour[y * self.w + x] = [r, g, bl, 255];
+                }
+            }
+        }
+    }
+
     /// Down to real pixels, with the border around it.
-    fn finish(&self, wide: usize, high: usize, border: Rgb, reach: f32) -> Vec<u8> {
+    fn finish(&self, wide: usize, high: usize, border: impl Fn(usize, usize) -> Rgb, reach: f32) -> Vec<u8> {
         let mut out = vec![0u8; wide * high * 4];
         let mut shape = vec![0f32; wide * high];
         let fine = self.fine;
@@ -1012,13 +1104,54 @@ impl Canvas {
         }
         // How far each pixel is from the shape, a part-covered one being part of a pixel nearer.
         let far = distances(&shape, wide, high);
-        for (pixel, far) in out.as_chunks_mut::<4>().0.iter_mut().zip(far) {
+        for (i, (pixel, far)) in out.as_chunks_mut::<4>().0.iter_mut().zip(far).enumerate() {
+            let border = border(i % wide, i / wide);
             let under = (reach + 0.5 - far).clamp(0.0, 1.0) * (1.0 - f32::from(pixel[3]) / 255.0);
             for (to, c) in pixel.iter_mut().zip([border[0], border[1], border[2], 255]) {
                 *to = (f32::from(*to) + f32::from(c) * under).round().min(255.0) as u8;
             }
         }
         out
+    }
+}
+
+/// How far `p` is from the line from `a` to `b`.
+fn from_line(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
+    let (ab, ap) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+    let t = ((ap[0] * ab[0] + ap[1] * ab[1]) / (ab[0] * ab[0] + ab[1] * ab[1]).max(1e-6)).clamp(0.0, 1.0);
+    (ap[0] - ab[0] * t).hypot(ap[1] - ab[1] * t)
+}
+
+/// The second look's ring of light, behind all that has been drawn.
+fn ring(canvas: &mut Canvas, to: &Screen, t: f32) {
+    let drawn = |i: usize| canvas.colour[i][3] > 0;
+    let (mut left, mut right, mut top) = (canvas.w, 0, canvas.h);
+    for i in (0..canvas.w * canvas.h).filter(|&i| drawn(i)) {
+        (left, right, top) = (left.min(i % canvas.w), right.max(i % canvas.w), top.min(i / canvas.w));
+    }
+    if left > right {
+        return;
+    }
+    let high = (to.foot[1] - top as f32) / to.k;
+    let r = (high * 0.37).max(6.5);
+    let centre = [(left + right) as f32 / 2.0, to.foot[1] - (high * 0.56).max(r * 0.8) * to.k];
+    let mut behind = Canvas { fine: canvas.fine, w: canvas.w, h: canvas.h, depth: Vec::new(), colour: vec![[0; 4]; canvas.w * canvas.h], border: Vec::new() };
+    let thick = |v: f32| (v * to.k).max(0.4 * canvas.fine as f32);
+    let spot = |turn: f32, out: f32| [centre[0] + out * to.k * turn.cos(), centre[1] + out * to.k * turn.sin()];
+    let step = |i: usize, of: usize| i as f32 / of as f32 * std::f32::consts::TAU;
+    for i in 0..48 {
+        behind.stroke(spot(step(i, 48), r), spot(step(i + 1, 48), r), thick(0.22), [255; 3]);
+    }
+    for i in 0..36 {
+        let long = if i % 3 == 0 { 2.4 } else { 1.1 };
+        // Three rays round in one go of the look, so it meets itself.
+        let turn = step(i, 36) + t * step(1, 12);
+        behind.stroke(spot(turn, r + 0.9), spot(turn, r + 0.9 + long), thick(0.2), [255; 3]);
+    }
+    for (to, from) in canvas.colour.iter_mut().zip(behind.colour) {
+        if to[3] == 0 {
+            *to = from;
+        }
     }
 }
 

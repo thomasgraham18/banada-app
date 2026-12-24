@@ -14,7 +14,7 @@ use std::{
     thread,
 };
 
-use banada_core::pretend::{self, Pretend};
+use banada_core::pretend::{self, Chosen, Pretend};
 
 use crate::{
     access::Access,
@@ -43,6 +43,8 @@ pub struct Persona {
     pub access_control: bool,
     /// Growth points the buddy gets once hatched.
     pub points: u32,
+    /// A buddy and rank picked for them, in place of hatching one.
+    pub chosen: Option<Chosen>,
 }
 
 /// The pretend site while it runs. Dropping it stops both servers.
@@ -59,7 +61,7 @@ impl PretendSite {
 
     /// What Banada is told (`pretend.json`).
     pub fn told(&self, persona: &Persona) -> Pretend {
-        Pretend { port: self.port(), name: persona.name.clone(), signed_in: persona.signed_in, points: persona.points }
+        Pretend { port: self.port(), name: persona.name.clone(), signed_in: persona.signed_in, points: persona.points, chosen: persona.chosen }
     }
 
     /// The owner lets the pretend friend in while they wait. Works once they
@@ -230,7 +232,7 @@ mod tests {
         let listed = |dir: &Path| fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>();
         let before = listed(&real);
 
-        let persona = Persona { name: "Sam Stranger".into(), role: None, signed_in: false, let_in: false, access_control: true, points: 0 };
+        let persona = Persona { name: "Sam Stranger".into(), role: None, signed_in: false, let_in: false, access_control: true, points: 0, chosen: None };
         let site = start(&real.join("site"), &real, &work, &persona).unwrap();
         assert!(!sign_in(&site).approved, "no role: they wait");
         site.let_in().unwrap();

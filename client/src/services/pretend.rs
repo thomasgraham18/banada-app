@@ -20,6 +20,18 @@ pub fn start() -> Result<(), &'static str> {
         None => Ok(()),
         Some(Err(why)) => Err(why),
         Some(Ok(found)) => {
+            // Both only ever change how this run's made-up buddy looks.
+            if let Some(chosen) = found.1.chosen {
+                if chosen.alien {
+                    banada_core::buddy::pretend_alien(chosen.species);
+                }
+                if chosen.starborn {
+                    banada_ui::look::pretend_look(chosen.species, chosen.look);
+                }
+                if let Some(branch) = chosen.branch {
+                    banada_core::ranks::pretend_branch(chosen.species, branch);
+                }
+            }
             let _ = PRETEND.set(found);
             Ok(())
         }

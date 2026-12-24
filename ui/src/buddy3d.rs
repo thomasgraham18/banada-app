@@ -21,6 +21,7 @@ use crate::{
     buddy::{Dressed, Hat},
     gpu::{self, Shot},
     living,
+    look::{self, LookAt},
     model::{Held, Model, Paint, Rgb, Stance},
     model_files::{self, Figure, Villager},
     sprite::{self, Play, Pose},
@@ -67,7 +68,14 @@ fn figure(d: &Dressed) -> Option<Arc<Figure>> {
 
 /// How big it is next to a young one of any species.
 pub(crate) fn size(d: &Dressed) -> f32 {
-    figure(d).map_or(1.0, |f| f.model.size)
+    figure(d).map_or(1.0, |f| f.model.size) * look::of(d).map_or(1.0, look::bigger)
+}
+
+/// Its other look, `seconds` into the look's own round.
+fn painted(d: &Dressed, seconds: f64) -> Option<LookAt> {
+    let look = look::of(d)?;
+    let name = if model_files::is_alien(d.buddy.species) { "alien" } else { d.buddy.species.word() };
+    Some(LookAt { look, t: (seconds / look::ROUND).rem_euclid(1.0) as f32, accent: shades(d.buddy.glow).0, name })
 }
 
 /// What it wears: each thing's file, the place on it, and how much higher.
@@ -145,7 +153,7 @@ pub fn length(d: &Dressed, play: Play) -> f64 {
 
 pub(crate) fn who(d: &Dressed) -> String {
     let b = &d.buddy;
-    format!("3d/{}/{}/{}/{}/{:?}/{:?}/{}{}", b.species.word(), stage(d) as u8, b.glow.word(), b.accent.word(), d.hat, d.wear, d.crown, d.star)
+    format!("3d/{}/{}/{}/{}/{:?}/{:?}/{}{}/{:?}", b.species.word(), stage(d) as u8, b.glow.word(), b.accent.word(), d.hat, d.wear, d.crown, d.star, look::of(d))
 }
 
 /// What it does, and since how many seconds.
@@ -168,11 +176,11 @@ fn things(w: &Worn) -> Vec<(Arc<Model>, &'static str, f32)> {
 
 /// It, looking to the left as its model does, `scale` pixels to a unit of a size 1 model, its feet at `foot`.
 fn draw(f: &Figure, d: &Dressed, at: At, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
-    draw_in(f, d, &own_paint(d), at, None, None, px, scale, foot)
+    draw_in(f, d, &own_paint(d), at, None, None, None, px, scale, foot)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_in(f: &Figure, d: &Dressed, paint: &Paint, (play, t): At, from: Option<(Held, f32)>, aura: Option<(&Around, f64)>, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
+fn draw_in(f: &Figure, d: &Dressed, paint: &Paint, (play, t): At, from: Option<(Held, f32)>, aura: Option<(&Around, f64)>, clock: Option<f64>, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
     let w = worn(d, f);
     let aura = aura.map(|(a, time)| (a, a.at(time)));
     let things = things(&w);
@@ -184,6 +192,8 @@ fn draw_in(f: &Figure, d: &Dressed, paint: &Paint, (play, t): At, from: Option<(
         worn: things.iter().map(|(m, place, higher)| (&**m, *place, *higher)).collect(),
         scarf: w.scarf,
         around: aura.as_ref().map(|(a, held)| (&*a.model, held)),
+        // Where nothing keeps time for it, the look goes by the move's.
+        look: painted(d, clock.unwrap_or(t)),
         ..Stance::default()
     };
     f.model.render(paint, &stance, px, scale / f.model.size, foot)
@@ -220,7 +230,7 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
     // Its picture is turned round when it looks to the right; its aura isn't.
     let aura = aura.map(|(time, a)| (time, around(&f, a, pose.flip), format!("{who}/{a:?}{}", pose.flip)));
     let key = aura.as_ref().map_or(&who, |(_, _, key)| key);
-    if live(painter) {
+    if live(painter) && look::of(d).is_none() {
         sprite::paint_live(painter, key, pad, rect, pose, |px, off| {
             let point = px[1] as f32 / (rect.height() + 2.0 * pad);
             let foot = [px[0] as f32 / 2.0 + off[0], (pad + rect.height() * FEET) * point + off[1]];
@@ -238,12 +248,18 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
         return true;
     }
     let at = step(&f, play);
+    // A look moves even where the buddy doesn't.
+    let clock = look::of(d).map(|_| {
+        painter.ctx().request_repaint_after(std::time::Duration::from_secs_f64(1.0 / FRAMES));
+        let time = painter.ctx().input(|i| i.time);
+        ((time * FRAMES) as u64 % (look::ROUND * FRAMES) as u64) as f64 / FRAMES
+    });
     // Its aura keeps still here: only its own moves come round again and can be kept.
-    sprite::paint_moving(painter, key, &format!("{:?}{}", at.0, at.1), pad, rect, pose, |[wide, high]| {
+    sprite::paint_moving(painter, key, &format!("{:?}{}/{clock:?}", at.0, at.1), pad, rect, pose, |[wide, high]| {
         let point = high as f32 / (rect.height() + 2.0 * pad);
         let foot = [wide as f32 / 2.0, (pad + rect.height() * FEET) * point];
-        let aura = aura.as_ref().map(|(_, around, _)| (&**around, aura::STILL));
-        Some(draw_in(&f, d, &own_paint(d), moment(at), None, aura, [wide as usize, high as usize], rect.height() * point / SQUARE, foot))
+        let aura = aura.as_ref().map(|(_, around, _)| (&**around, clock.unwrap_or(aura::STILL)));
+        Some(draw_in(&f, d, &own_paint(d), moment(at), None, aura, clock, [wide as usize, high as usize], rect.height() * point / SQUARE, foot))
     });
     true
 }
@@ -353,7 +369,7 @@ fn fitted_pixels(d: Option<&Dressed>, f: &Figure, paint: &Paint, play: Option<Mi
     // The pose whole, as `from` with nothing else left.
     let held = Some((mixed(f, yaw, play), 1.0));
     match d {
-        Some(d) => draw_in(f, d, paint, (Play::Idle, 0.0), held, None, px, scale, foot),
+        Some(d) => draw_in(f, d, paint, (Play::Idle, 0.0), held, None, None, px, scale, foot),
         None => f.model.render(paint, &Stance { from: held, ..Stance::default() }, px, scale / f.model.size, foot),
     }
 }
@@ -381,7 +397,7 @@ pub(crate) fn fitted(d: Option<&Dressed>, fit: &Fit, play: Option<Mixed>) -> Opt
 /// it can't, or there is no model.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_fitted(painter: &Painter, key: &str, d: Option<&Dressed>, pad: f32, rect: Rect, pose: Pose, play: Option<Mixed>, fit: impl FnOnce([u32; 2]) -> Fit) -> bool {
-    let Some(f) = fitted_figure(d).filter(|_| live(painter)) else { return false };
+    let Some(f) = fitted_figure(d).filter(|_| live(painter) && d.is_none_or(|d| look::of(d).is_none())) else { return false };
     sprite::paint_live(painter, key, pad, rect, pose, |px, off| {
         let fit = fit(px);
         let scale = fitted_scale(d, &f, &fit) / f.model.size;
@@ -420,7 +436,7 @@ pub fn picture_from(d: &Dressed, side: u32, flip: bool, (play, t): (Play, f64), 
     });
     let square = side as f32 / (1.0 + 2.0 * room(d));
     let foot = [side as f32 / 2.0, square_foot(d, square)];
-    let mut pixels = draw_in(&f, d, &own_paint(d), at(play, t), from, None, [side as usize; 2], square / SQUARE, foot);
+    let mut pixels = draw_in(&f, d, &own_paint(d), at(play, t), from, None, None, [side as usize; 2], square / SQUARE, foot);
     if !flip {
         for row in pixels.chunks_exact_mut(side as usize * 4) {
             row.as_chunks_mut::<4>().0.reverse();
@@ -557,7 +573,7 @@ pub fn in_aura(d: &Dressed, play: Play, time: f64, px: [usize; 2], scale: f32, f
     let f = figure(d)?;
     let around = d.buddy.aura.as_ref().map(|a| around(&f, a, false));
     let t = living::within(&f, play.clip(), time);
-    Some(draw_in(&f, d, &own_paint(d), (play, f64::from(t)), None, around.as_ref().map(|a| (&**a, time)), px, scale, foot))
+    Some(draw_in(&f, d, &own_paint(d), (play, f64::from(t)), None, around.as_ref().map(|a| (&**a, time)), None, px, scale, foot))
 }
 
 /// Whether any of it in its aura is cut off by the edge of its picture.
