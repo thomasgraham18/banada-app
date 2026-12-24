@@ -281,8 +281,13 @@ impl Model {
                 let mut at: V3 = std::array::from_fn(|k| own.at[k] + held.0[eye].at[k] - self.nodes[eye].rest.at[k]);
                 // Clear of the cheek and the lid.
                 at[2] += 0.22 * self.eyes;
-                let turn = if held.1 { turn_by([0.0, 0.0, 1.0, 0.0], own.turn) } else { own.turn };
-                Some(super::Place { at, turn, ..own })
+                // A laughing one is the same line upside down. Mirrored, not
+                // turned: turned, its outer end would sink into the head.
+                let mut stretch = own.stretch;
+                if held.1 {
+                    stretch[1] = -stretch[1];
+                }
+                Some(super::Place { at, stretch, ..own })
             }
             // The lid has nothing left to cover.
             "lid_l" | "lid_r" => {
