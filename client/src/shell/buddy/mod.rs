@@ -420,8 +420,9 @@ pub struct BuddyUi {
     found: bool,
     /// "How we met" is open (from its menu).
     how_we_met: bool,
-    /// Its page asks "really?" before the one reroll.
-    rerolling: bool,
+    /// What of the Story and About tabs is open.
+    story: page::StoryView,
+    about: page::AboutView,
     /// The part of its page shown.
     pub(super) tab: page::Tab,
     /// The whole guestbook is open over its page.
@@ -534,7 +535,8 @@ impl Default for BuddyUi {
             quiz: None,
             found: false,
             how_we_met: false,
-            rerolling: false,
+            story: Default::default(),
+            about: Default::default(),
             tab: Default::default(),
             all_guests: false,
             up: None,
@@ -601,7 +603,7 @@ impl BuddyUi {
     pub fn start_over(&mut self) {
         let new = BuddyUi::default();
         (self.hatch, self.quiz, self.found) = (new.hatch, new.quiz, new.found);
-        (self.how_we_met, self.rerolling, self.rename, self.thaw) = (false, false, None, None);
+        (self.how_we_met, self.story, self.about, self.rename, self.thaw) = (false, Default::default(), Default::default(), None, None);
         (self.happy, self.jar, self.gained, self.welcomed) = (false, 0, None, None);
         (self.moments, self.show_off, self.woke) = (Vec::new(), None, None);
     }

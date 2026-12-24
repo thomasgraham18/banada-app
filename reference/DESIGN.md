@@ -130,7 +130,7 @@ names. Status colours only for status, never decoration.
 
 | Widget | Look | Use |
 |---|---|---|
-| `primary_button` | coral 1.5 px outline, mono capitals spaced .25 em, always a faint glow, more on hover | The one call to action of a screen |
+| `primary_button` | filled coral with dark mono capitals spaced .25 em, always a glow, more on hover (in Admin and Panel a coral outline) | The one call to action of a screen |
 | `secondary_button` | cyan outline, mono capitals, glows on hover | Every other action |
 | `small_button` | the same, compact | Actions in rows and banners |
 | `badge` (tag) | mono 11 px capitals in a 1 px outline of the tone colour, faint glow. `Tone::Ok` mint, `Warn` amber, `New` coral, `Accent` cyan | "OK", "UPDATED", "NEW", "OFFLINE" |

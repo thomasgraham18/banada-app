@@ -237,6 +237,16 @@ impl Games {
         self.cards.solo();
     }
 
+    /// Home's line about the hands of the day.
+    pub fn hands_line(&mut self, ctx: &egui::Context, settings: &Settings, friends: &[Friend]) -> Option<(String, &'static str)> {
+        self.cards.hands_line(ctx, settings, friends)
+    }
+
+    /// Home's way in: Igloo 21 opens at the hands of the day.
+    pub fn open_hands(&mut self) {
+        self.cards.hands_of_the_day();
+    }
+
     /// The player went to another page.
     pub fn left(&mut self, page: Page) {
         match page {
@@ -277,9 +287,14 @@ impl Games {
             Page::Levels => self.levels.show(ui, &mut desk),
             Page::GameNight => self.room.show(ui, &mut desk, friends),
             // The counters and the proofs to read, and nothing else of the igloo.
-            Page::Fair => self.fair.show(ui, desk.settings.get(), &desk.igloo.get().stats, &desk.igloo.get().proofs),
+            Page::Fair => self.fair.show(ui, desk.settings.get(), desk.igloo.get(), desk.moves),
             _ => self.pulse.show(ui, &mut desk, friends, rides),
         }
+    }
+
+    /// The game on `page` has the whole window: no signpost beside it.
+    pub fn whole_window(&self, page: Page) -> bool {
+        matches!(page, Page::Igloo21 | Page::Holdem) || page == Page::GameNight && self.room.whole_table().is_some()
     }
 
     /// A pretend friend's rank, as the owner picked it.
@@ -405,7 +420,7 @@ impl Games {
 
     /// The states `do poker` knows.
     #[cfg(feature = "ui-testing")]
-    pub const HOLDEM_STATES: [&'static str; 6] = holdem::STATES;
+    pub const HOLDEM_STATES: [&'static str; 7] = holdem::STATES;
 
     /// UI testing: `do holdem <state>` (`Holdem::preview_friends`).
     #[cfg(feature = "ui-testing")]
@@ -474,30 +489,6 @@ fn food(treat: Treat) -> Food {
         Treat::Salmon => Food::Salmon,
         Treat::Jelly => Food::Jelly,
     }
-}
-
-/// The one behind a counter and what they say, under the page's header.
-fn villager_says(ui: &mut egui::Ui, face: fn(&Painter, Rect), who: &str, words: &str) {
-    ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
-        face(ui.painter(), rect);
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            kit::mono_label(ui, who, 11.0, kit::accent(), 0.2);
-            ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::text()));
-        });
-    });
-    ui.add_space(space::M);
-}
-
-/// "Twelve shells" as a drawing and a number, left to right. Returns its width.
-fn amount(painter: &Painter, left_middle: Pos2, height: f32, picture: impl FnOnce(&Painter, Rect), n: &str, color: Color32) -> f32 {
-    let galley = painter.layout_job(kit::spaced_job(n, mono(height * 0.62), color, 0.06));
-    let icon = Rect::from_min_size(left_middle - vec2(0.0, height / 2.0), Vec2::splat(height));
-    picture(painter, icon);
-    let width = height + 6.0 + galley.size().x;
-    painter.galley(pos2(icon.right() + 6.0, left_middle.y - galley.size().y / 2.0), galley, color);
-    width
 }
 
 /// The shells alone, for the buddy's menu.
@@ -588,15 +579,12 @@ pub(in crate::shell) fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str
 pub(in crate::shell) struct Who {
     pub opened: Opened,
     pub name: String,
-    /// The buddy's own glow.
-    pub color: Color32,
     pub dressed: Dressed,
 }
 
 impl Who {
     pub fn of(settings: &Settings) -> Who {
-        let dressed = buddy::of(settings);
-        Who { opened: Opened::of(&settings.buddy), name: settings.buddy.name.clone(), color: art::glow_color(dressed.buddy.glow), dressed }
+        Who { opened: Opened::of(&settings.buddy), name: settings.buddy.name.clone(), dressed: buddy::of(settings) }
     }
 }
 
@@ -623,6 +611,11 @@ const IN_THE_ROOM: [Page; 5] = [Page::GameNight, Page::Igloo21, Page::Holdem, Pa
 /// Set on the context when "All games" was pressed, for the game room to show
 /// its list rather than the table it was at.
 const ALL_GAMES: &str = "all-games";
+
+/// The room's list next, rather than the table it was at.
+pub(in crate::shell) fn to_all_games(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(ALL_GAMES), true));
+}
 
 /// The game room's button was pressed since the last time this was asked.
 fn all_games_pressed(ctx: &egui::Context) -> bool {
@@ -666,7 +659,7 @@ pub(in crate::shell) fn menu(ui: &mut egui::Ui, here: Page, who: &Who, purse: Op
         let chosen = games.iter().position(|(_, p)| *p == here).unwrap_or(0);
         if let Some(i) = kit::menu(ui, &items, chosen, 0) {
             if games[i].1 == Page::GameNight {
-                ui.data_mut(|d| d.insert_temp(egui::Id::unique(ALL_GAMES), true));
+                to_all_games(ui.ctx());
             }
             if games[i].1 != here {
                 nav = Some(Nav::Go(games[i].1));
@@ -697,33 +690,20 @@ impl Spot<'_> {
 fn picture_size(page: Page, narrow: bool) -> (f32, f32) {
     let wide_of = |what: Sticker, tall: f32| (tall, (what.size().x / what.size().y * tall).min(64.0));
     match page {
-        Page::Buddy => {
-            let side = if narrow { 46.0 } else { 56.0 };
-            (side, side)
-        }
-        Page::GameNight => (if narrow { 42.0 } else { 52.0 }, if narrow { 46.0 } else { 56.0 }),
         Page::Bricks => wide_of(Sticker::BrickStack, if narrow { 42.0 } else { 52.0 }),
         Page::Pantry => wide_of(Sticker::TreatJarFull, if narrow { 42.0 } else { 52.0 }),
         _ => wide_of(Sticker::MarketStall, if narrow { 42.0 } else { 52.0 }),
     }
 }
 
-/// The buddy and its places in one slim bar at the sheet's unit (0, 0), the
+/// Brick by Brick and the two shops in one slim bar at the sheet's unit (0, 0), the
 /// same on each of them, with the purse against the right edge of `width`
-/// units: a click swaps what is under it. In a narrow window only the chosen
-/// place keeps its name. A place that isn't open yet is dim and says when it
+/// units: a click swaps what is under it. The buddy and the game room have signs
+/// of their own on the post. Beside a purse too long for the names, only the
+/// chosen place keeps its. A place that isn't open yet is dim and says when it
 /// opens under the pointer. Takes no room: it is `bar_height(width)` tall.
 pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: Page, who: &Who, purse: Option<&Purse>) -> Option<Nav> {
-    let places: Vec<(Page, &str)> = std::iter::once((Page::Buddy, who.name.as_str()))
-        .chain(PLACES.iter().map(|(page, name, _)| (*page, *name)).filter(|(page, _)| *page != Page::Levels && (*page == Page::GameNight || !IN_THE_ROOM.contains(page))))
-        .collect();
-    let lit = match here {
-        Page::Fair => Page::GameNight,
-        // Levels is part of the buddy's own page.
-        Page::Levels => Page::Buddy,
-        _ if IN_THE_ROOM.contains(&here) => Page::GameNight,
-        _ => here,
-    };
+    let places: Vec<(Page, &str)> = PLACES.iter().map(|(page, name, _)| (*page, *name)).filter(|(page, _)| *page != Page::Levels && !IN_THE_ROOM.contains(page)).collect();
     let small = width < NARROW_BAR;
     let height = bar_height(width);
     // Measured with every name, then again with only the chosen one's.
@@ -731,11 +711,10 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
         let spots: Vec<Spot> = places
             .iter()
             .map(|&(page, name)| {
-                let chosen = page == lit;
+                let chosen = page == here;
                 let words = (!narrow || chosen).then(|| {
-                    let shown = if page == Page::GameNight { "Game room" } else { name };
                     let font = fit.font(mono_bold, if narrow { 16.0 } else { 17.0 });
-                    ui.painter().layout_job(kit::spaced_job(&shown.to_uppercase(), font, kit::pal::muted(), 0.12))
+                    ui.painter().layout_job(kit::spaced_job(&name.to_uppercase(), font, kit::pal::muted(), 0.12))
                 });
                 let pad = match (narrow, chosen) {
                     (false, _) => (20.0, 28.0),
@@ -776,10 +755,10 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
         x = rect.right();
         let open = who.opened.has(page);
         let enabled = open && ui.is_enabled();
-        let chosen = page == lit;
+        let chosen = page == here;
         let response = ui.interact(rect, ui.scope_id().with(("place", i)), if enabled { Sense::click() } else { Sense::hover() });
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, chosen, name));
-        let color = if page == Page::Buddy { who.color } else { place_color(page) };
+        let color = place_color(page);
         let hot = enabled && response.hovered();
         let alpha = if enabled { 1.0 } else { 0.35 };
         let painter = ui.painter();
@@ -795,8 +774,6 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
         let painter = ui.painter();
         let tint = Color32::WHITE.gamma_multiply(alpha);
         match page {
-            Page::Buddy => pictures::buddy_tile(painter, art, &who.dressed, alpha),
-            Page::GameNight => igloo_art::paint_walrus(painter, art.center() + vec2(0.0, art.height() * 0.36), art.width() * 0.82, igloo_art::Walrus::Calm, sprite::Pose { alpha, ..Default::default() }),
             Page::Bricks => kit::sticker::paint_in(painter, kit::sticker::fitted(art, Sticker::BrickStack, 0.5), Sticker::BrickStack, sprite::Pose { alpha, ..Default::default() }),
             Page::Pantry => pictures::pantry(painter, art, tint),
             _ => pictures::market(painter, art, tint),
@@ -827,14 +804,8 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
         if let Some(hint) = hint {
             response.on_hover_text(hint);
         }
-        // The game room's own place goes back to its list, too.
-        if pressed && (page != here || page == Page::GameNight) {
-            if page == Page::GameNight {
-                ui.data_mut(|d| d.insert_temp(egui::Id::unique(ALL_GAMES), true));
-            }
-            if page != here {
-                nav = Some(Nav::Go(page));
-            }
+        if pressed && page != here {
+            nav = Some(Nav::Go(page));
         }
     }
     if let Some(purse) = purse {
@@ -910,47 +881,6 @@ fn finished<R>(painter: &Painter, desk: &Desk, thing: Thing, time: Option<f64>, 
     kit::finish::paint(painter, finishes::shown(&desk.igloo.get().finishes, thing), time, draw)
 }
 
-/// Under an owned thing's words: the finish on it, those bought to pick from,
-/// and the next one for sale.
-fn finish_row(ui: &mut egui::Ui, desk: &mut Desk, thing: Thing) {
-    let save = desk.igloo.get();
-    if !thing.can() || !thing.owned(save) {
-        return;
-    }
-    let (best, shown, next, shells) = (finishes::best(&save.finishes, thing), finishes::shown(&save.finishes, thing), finishes::next(save, thing), save.shells);
-    ui.add_space(space::M);
-    ui.label(RichText::new(format!("Finish: {}", kit::finish::name(shown))).font(text_strong(14.0)).color(kit::pal::warm_white()));
-    if best > 0 {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
-            for n in 0..=best {
-                let name = kit::finish::name(n);
-                let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, n == shown, name));
-                kit::finish::swatch(ui.painter(), rect.shrink(7.0), n);
-                if n == shown || response.hovered() {
-                    kit::paint::neon_rect(ui.painter(), rect.shrink(2.0), 1.0, kit::accent(), 0.4);
-                }
-                if response.on_hover_text(name).on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                    desk.igloo.update(|s| finishes::show(s, thing, n));
-                }
-            }
-        });
-    }
-    let Some((n, price)) = next else {
-        ui.label(RichText::new("Every finish is yours.").color(kit::pal::mint()));
-        return;
-    };
-    let short = price.saturating_sub(shells);
-    let words = format!("Buy {} · {}", kit::finish::name(n), price.short());
-    if kit::secondary_button(ui, &words, short == 0) {
-        desk.igloo.update(|s| finishes::buy_finish(s, thing));
-    }
-    if short > 0 {
-        ui.label(RichText::new(format!("{} more to go.", short.short())).color(kit::pal::muted()));
-    }
-}
-
 /// Equal boxes in rows; `draw` gets each one's place.
 fn grid<T>(ui: &mut egui::Ui, items: &[T], min: f32, most: usize, height: f32, mut draw: impl FnMut(&mut egui::Ui, Rect, usize, &T)) {
     let width = ui.available_width();
@@ -990,7 +920,7 @@ mod tests {
     use super::*;
     use crate::games::market;
 
-    pub(super) fn settings() -> SettingsStore {
+    pub(crate) fn settings() -> SettingsStore {
         let (mut store, _) = SettingsStore::open(None);
         store.update(|s| {
             s.install_id = "0123456789abcdef0123456789abcdef".into();

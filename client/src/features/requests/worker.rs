@@ -44,6 +44,8 @@ pub enum Command {
 pub struct Named {
     pub request: Request,
     pub name: Option<String>,
+    /// The TMDB path of its poster, known with the name.
+    pub poster: Option<String>,
 }
 
 pub enum Event {
@@ -54,7 +56,7 @@ pub enum Event {
     Titles { list: u64, titles: Vec<Title> },
     Details { view: u64, details: Box<Details> },
     /// A name looked up after its request was listed.
-    Name { kind: Kind, tmdb: u64, name: String },
+    Name { kind: Kind, tmdb: u64, name: String, poster: Option<String> },
     Mine(Vec<Named>),
     Waiting(Vec<Named>),
     Quota(Quota),
@@ -144,7 +146,7 @@ struct State {
     sites: Sites,
     file: Option<PathBuf>,
     /// Requests only say a number, so the names are looked up once.
-    names: HashMap<(Kind, u64), String>,
+    names: HashMap<(Kind, u64), (String, Option<String>)>,
     /// Ones that couldn't be looked up, and when, so they aren't tried on
     /// every refresh.
     failed: HashMap<(Kind, u64), Instant>,
@@ -169,9 +171,9 @@ impl State {
         let Some((kind, tmdb)) = self.wanted.pop_front() else { return };
         match self.seerr.details(kind, tmdb) {
             Ok(details) => {
-                let name = details.title.name;
-                self.names.insert((kind, tmdb), name.clone());
-                send(Event::Name { kind, tmdb, name });
+                let (name, poster) = (details.title.name, details.title.poster);
+                self.names.insert((kind, tmdb), (name.clone(), poster.clone()));
+                send(Event::Name { kind, tmdb, name, poster });
             }
             Err(e) => {
                 self.failed.insert((kind, tmdb), Instant::now());
@@ -307,12 +309,16 @@ impl State {
             .into_iter()
             .map(|request| {
                 let key = (request.kind, request.tmdb);
-                let name = self.names.get(&key).cloned();
+                let known = self.names.get(&key).cloned();
                 let lately = self.failed.get(&key).is_some_and(|at| at.elapsed() < RETRY);
+                let (name, poster) = match known {
+                    Some((name, poster)) => (Some(name), poster),
+                    None => (None, None),
+                };
                 if name.is_none() && !lately && !self.wanted.contains(&key) {
                     self.wanted.push_back(key);
                 }
-                Named { request, name }
+                Named { request, name, poster }
             })
             .collect()
     }

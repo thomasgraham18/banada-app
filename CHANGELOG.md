@@ -10,12 +10,17 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- **Settings has a new look:** sections down the side, a box to find any setting, and a picture that shows
+  what your choices do.
 - **A new table for Igloo 21:** a full table with Mr. Walrus dealing. Pick a chip, put it on your spot
   and watch your chips fly and stack.
 - Alone, you can play up to three hands at once. They share the most you may bet.
 - A quiet "By the book" line tells you the best move, alone and at the friends' table. You can switch
   it off under Rules.
 - The friends' table and the hands of the day have the new table too.
+- **Hands of the day has a new look:** ten pairs waiting on the table with your friends round it, a
+  board with everybody's ten hands side by side (click one to see what each of you did), and a line on
+  Home that says who has played.
 - Banada now looks over your PC by itself once a day, never during a game. If something matters, like a
   disk filling up, it says so on Home. It only looks: nothing is changed or deleted.
 - **A new Buddies page in Banada Admin,** drawn like Banada itself: everyone at the left, one big card with
@@ -26,12 +31,37 @@ Semantic Versioning.
   name and rank before Banada opens instead of hatching one.
 
 ### Changed
+- **Your buddy's story is a comic strip now:** each part you've heard is four moving pictures, with a button to play it.
+- **The About page** shows your buddy acting out its six moods. Click one to see its move.
+- **The Boards are a podium** with your friends' buddies standing on it.
+- **Levels are a mountain:** your buddy climbs from camp to camp, one for each rank. Click a camp to see its badge.
+- **Fair games** shows the odds as 100 hands. Dealing thousands yourself and how the cards are dealt have pages of their own.
+- **The Pantry is one kitchen:** drag a treat to your buddy, or press Feed.
+- **The Snow Market has shelves,** and your buddy tries on what you click. The village's things are in five small groups.
+- Movies & shows, Downloads, Send files and Activity have a new look: a poster wall with the picked title beside it,
+  one card for the files you choose, and your buddy walking along while things load.
+- Check my PC, Disk space and WinUtil have a new look: what needs a look comes first, each drive shows
+  what fills it, and the three are one click apart.
+- Buying many levels at once asks first when it takes more than half your shells, and says what is left.
+- The main button looks the same on every page: filled coral.
+- The bar at the top of your buddy's pages has Brick by Brick, the Pantry and the Snow Market, with their names
+  in the smallest window too. Your buddy and the game room have their own signs at the left.
+- The lifebuoy at the bottom left says "Help" now.
 - Game hours has a new look: your hours in big, a bar for each month you can click to see its games, and buttons at the top to get to the other PC tools.
+- **Kings of the Ice has a new table:** a board of ice with the other buddy in the igloo doorway behind it,
+  yours beside it, and the seldom-used things under More. The menu steps aside while you play.
+- **Whiteout has a new table:** its own cards, igloo doorways with a weather for each colour, on the big
+  table with the storm growing in the doorway behind it. The menu steps aside while you play.
 - **The sidebar is a signpost now.** Seven signs with pictures: Home, your buddy, Games, Minecraft, Mods, Files and
-  Movies. Your buddy stands in the snow at the bottom on every page. On Home the village runs on behind it.
+  Movies. Your buddy stands in the snow at the bottom, unless it is on the page already. On Home the village runs on behind it.
 - Games have their own sign. Downloads and Send files share one, called Files, with a switch between them.
 - Activity is a small bell at the bottom, beside Request help and Settings. It counts what is new.
 - WinUtil and Game hours moved to Settings, under "This PC".
+- **A new Mods page:** your games on the left, each game's mods as crates on shelves, and a toolbox
+  you can drop a crate into (or press the button). An install shows its steps right there, and games
+  from Steam get a Play button.
+- **A new Minecraft page:** your pack is an island of blocks that builds itself while it downloads, with the
+  friends who are playing standing on it, and one big button that gets, updates and plays.
 - Check my PC and Disk space left the sidebar. Open them from Settings, under "This PC".
 - A buddy also grows from winning a hand at Igloo 21, once a day. That takes the place of "Use a tool".
 - The music player at the bottom is off until you tick it in Settings. Your buddy still dances.
@@ -40,6 +70,8 @@ Semantic Versioning.
   star kings when Mr. Walrus has blackjack.
 - Some games are put away for more work. Your scores, trophies and saves are kept.
 - Igloo 21 for the pot stands next to Igloo 21 in Mr. Walrus's game room.
+- The first time at Igloo Hold'em, your buddy shows you the rules at the table itself, in five steps.
+  The list of best hands shows the cards that make each one.
 
 ### Removed
 - The seven achievements for looking after your PC. If you won one, you keep it.
@@ -48,6 +80,9 @@ Semantic Versioning.
 - Spotify Jam invites, and "Play in voice" on the music player. In Discord, Banada Bot's /play does the same.
 
 ### Fixed
+- The button that buys as many levels as you can now shows its price in a small window too, and it's gone when it would only buy one.
+- The card for your first million says you made it, not that you still have it.
+- Your Collection counts the achievements you've won, instead of saying "nearest first" above them.
 - Pressing Cancel while a pack is updating or being repaired now keeps the version you had, instead of
   removing it.
 - If your igloo's save can't be read, Banada keeps it, brings back the last good copy and tells you,

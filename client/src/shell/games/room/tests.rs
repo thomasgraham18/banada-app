@@ -490,6 +490,17 @@ fn the_boards_fit_every_window() {
     fits("A game's board", &mut rig, &friends);
     rig.room.side.village = Some(board::Village::Level);
     fits("A village board", &mut rig, &friends);
+    rig.room.side.village = Some(board::Village::Richest);
+    fits("A village board, one player", &mut rig, &[]);
+    rig.room.side.village = None;
+    fits("A board, first place only and its trophy", &mut rig, &friends[..1]);
+    for (name, answer) in [("asking", None), ("no answer", Some(None)), ("nobody", Some(Some(TalkAnswer { board: Some(GameBoard { game: "chess".into(), month: Vec::new(), all: Vec::new(), holder: None }), ..TalkAnswer::default() })))] {
+        match answer {
+            None => rig.room.side.got.clear(),
+            Some(answer) => drop(rig.room.side.got.insert("chess", answer)),
+        }
+        fits(&format!("A board, {name}"), &mut rig, &friends);
+    }
 }
 
 #[test]

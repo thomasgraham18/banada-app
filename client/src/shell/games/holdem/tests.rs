@@ -74,7 +74,10 @@ impl Rig {
 
     /// Press what says `words`.
     fn click(&mut self, words: &str) {
-        let at = self.lines().into_iter().find(|(w, _)| w.trim().eq_ignore_ascii_case(words)).unwrap_or_else(|| panic!("nothing says {words}")).1.center();
+        let lines = self.lines();
+        // As written if it can be: "NEXT" is a button, "next" a card to come.
+        let found = lines.iter().find(|(w, _)| w.trim() == words).or_else(|| lines.iter().find(|(w, _)| w.trim().eq_ignore_ascii_case(words)));
+        let at = found.unwrap_or_else(|| panic!("nothing says {words}")).1.center();
         let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
         self.events = vec![egui::Event::PointerMoved(at)];
         self.frame();
@@ -110,10 +113,45 @@ fn every_state_says_what_it_should() {
         ("won", "You win!"),
         ("lost", "You came 2nd"),
         ("locked", "Solo opens in a few days."),
+        ("lesson", "Nobody else sees them."),
+        ("lesson4", "Press one and see what it does."),
     ] {
         let said = Rig::new(state).frames(30);
         assert!(said.to_lowercase().contains(&want.to_lowercase()), "{state}: {want}: {said}");
     }
+}
+
+#[test]
+fn the_lesson_goes_step_by_step_and_touches_no_game() {
+    let mut rig = Rig::new("lesson");
+    let read = |rig: &Rig| rig.igloo.get().poker.explained;
+    rig.frames(30);
+    for _ in 0..3 {
+        rig.click("NEXT");
+    }
+    let shells = rig.igloo.get().shells;
+    rig.click("RAISE TO 120");
+    let said = rig.frames(5);
+    assert!(said.contains("now they have to pay more."), "{said}");
+    assert!(rig.igloo.get().poker.solo.is_none() && rig.igloo.get().shells == shells && !read(&rig));
+    rig.click("NEXT");
+    rig.click("DEAL ME IN");
+    assert!(read(&rig));
+    assert!(rig.frames(3).to_lowercase().contains("who's playing?"));
+}
+
+#[test]
+fn skip_counts_as_read_and_the_list_is_still_there_afterwards() {
+    let mut rig = Rig::new("lesson");
+    rig.frames(30);
+    rig.click("Skip");
+    assert!(rig.igloo.get().poker.explained);
+    rig.click("Hands, best to worst");
+    let said = rig.frames(3);
+    assert!(said.contains("Best at the top") && said.contains("Full house"), "{said}");
+    rig.events = vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }];
+    rig.frame();
+    assert!(!rig.frames(3).contains("Best at the top"), "Escape");
 }
 
 #[test]
@@ -366,7 +404,7 @@ fn it_all_fits_the_smallest_window_with_long_names() {
 
 #[test]
 fn holdem_fits_every_window() {
-    let solo = [("new", true), ("turn", false), ("showdown", false), ("won", true), ("locked", true)];
+    let solo = [("new", true), ("turn", false), ("showdown", false), ("won", true), ("locked", true), ("lesson", false), ("lesson3", false), ("lesson4", false), ("lesson5", false)];
     let friends = [("empty", true), ("seated", true), ("turn", false), ("runout", false), ("showdown", false), ("over", true), ("off", true), ("full", false), ("away", false), ("late", false), ("choosing", false), ("shells", true)];
     let all = solo.iter().map(|&(s, scrolls)| (false, s, scrolls)).chain(friends.iter().map(|&(s, scrolls)| (true, s, scrolls)));
     for (turn, (with_friends, state, scrolls)) in all.enumerate() {

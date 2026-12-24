@@ -19,8 +19,9 @@ mod view;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{
-        atomic::AtomicBool,
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, Receiver, TryRecvError},
+        Arc,
     },
     thread,
     time::{Duration, Instant},
@@ -31,10 +32,11 @@ use banada_ui as kit;
 use eframe::egui;
 
 use crate::{
-    features::{Card, Cx, Feature},
+    features::{Bar, Card, Cx, Feature},
     services::tasks::{Ended, TaskId, TaskState},
 };
 use plan::Plan;
+use run::RESTORE_POINT;
 
 const ID: &str = "winutil";
 /// How many runs' logs stay on disk.
@@ -111,6 +113,10 @@ pub struct WinUtil {
     /// Shown for a last look; nothing has run yet.
     plan: Option<Plan>,
     running: Option<TaskId>,
+    /// What the run going on does, step by step.
+    steps: Vec<String>,
+    /// Bytes of the release downloaded so far.
+    got: Arc<AtomicU64>,
     /// How the last run went.
     result: Option<Ended>,
 }
@@ -147,6 +153,8 @@ impl WinUtil {
             icons: icons::Icons::default(),
             plan: None,
             running: None,
+            steps: Vec::new(),
+            got: Arc::default(),
             result: None,
         }
     }
@@ -158,8 +166,10 @@ impl WinUtil {
         self.looked = Some(Instant::now());
         let (tx, rx) = mpsc::channel();
         let ctx = ctx.clone();
+        self.got = Arc::default();
+        let got = self.got.clone();
         thread::spawn(move || {
-            let _ = tx.send(look());
+            let _ = tx.send(look(&got));
             ctx.request_repaint();
         });
         self.loader = Some(rx);
@@ -208,6 +218,7 @@ impl WinUtil {
         let Ok(data) = crate::services::dirs::data_dir() else { return };
         let runs = data.join("winutil").join("runs");
         let steps = plan.all_steps();
+        self.steps = steps.iter().map(|s| s.label.clone()).collect();
         self.result = None;
         self.running = Some(cx.tasks.spawn("WinUtil", move |r| {
             keep_newest(&runs, KEEP_RUNS);
@@ -305,12 +316,12 @@ fn pick_preset(picks: &mut Picks, lists: &winutil::Lists, keys: &[String]) {
 
 /// The saved copy (checked again on reading), else the checked release from
 /// GitHub.
-fn look() -> Loaded {
+fn look(got: &AtomicU64) -> Loaded {
     let result = crate::services::dirs::data_dir().map(|data| {
         let dir = data.join("winutil");
         match winutil::saved(&dir) {
             Some(have) => (Some(have), None),
-            None => match winutil::download(&winutil::checked(), &dir, &AtomicBool::new(false), &mut |_| {}) {
+            None => match winutil::download(&winutil::checked(), &dir, &AtomicBool::new(false), &mut |n| got.store(n, Ordering::Relaxed)) {
                 Ok(fresh) => (Some(fresh), None),
                 Err(e) => (None, Some(e)),
             },
@@ -387,12 +398,22 @@ impl Feature for WinUtil {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
+        self.page(ui, cx, None);
+    }
+
+    fn ui_with_bar(&mut self, ui: &mut egui::Ui, cx: &mut Cx, bar: &mut Bar) {
+        self.page(ui, cx, Some(bar));
+    }
+}
+
+impl WinUtil {
+    fn page(&mut self, ui: &mut egui::Ui, cx: &mut Cx, bar: Option<&mut Bar>) {
         // Only an open page fetches anything.
         if self.looked.is_none_or(|t| t.elapsed() >= RECHECK) {
             self.load(cx.egui);
         }
         let mut action = None;
-        kit::page_scroll(ui, |ui| self.draw(ui, cx, &mut action));
+        self.draw(ui, cx, bar, &mut action);
         if let Some(action) = action {
             self.perform(cx, action);
         }
@@ -402,7 +423,7 @@ impl Feature for WinUtil {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use banada_core::winutil::{BuiltIn, Item, Kind, Lists, Undo};
+    use banada_core::winutil::{App, BuiltIn, Item, Kind, Lists, Undo};
 
     fn lists() -> Lists {
         let tweak = |key: &str| Item {
@@ -431,6 +452,83 @@ mod tests {
 
     fn ticked(keys: &[&str]) -> Picks {
         Picks { ticked: keys.iter().map(|k| k.to_string()).collect(), ..Default::default() }
+    }
+
+    #[test]
+    fn fits_every_window() {
+        let mut winutil = WinUtil::new();
+        let text = |s: &str| s.to_owned();
+        let item = |key: &str, category: &str, kind: Kind, undo: Undo, caution: bool| Item {
+            key: key.into(),
+            name: format!("{key}: a tweak with quite a long name that has to wrap somewhere"),
+            description: "Says in a sentence or two what it does to Windows, and what to watch out for afterwards.".into(),
+            category: category.into(),
+            caution,
+            kind,
+            undo,
+            link: String::new(),
+            settings: Vec::new(),
+        };
+        let mut l = lists();
+        l.apps = (0..40)
+            .map(|i| App {
+                key: format!("A{i}"),
+                name: format!("App number {i} with a long name"),
+                description: text("An app."),
+                category: text(if i < 20 { "Utilities" } else { "Games" }),
+                link: text("https://example.com"),
+                foss: i % 2 == 0,
+                installable: i % 7 != 0,
+            })
+            .collect();
+        l.tweaks = vec![
+            item(RESTORE_POINT, "Essential", Kind::Tick, Undo::Partly, false),
+            item("T1", "Essential", Kind::Tick, Undo::No, false),
+            item("P1", "Preferences", Kind::Toggle, Undo::Yes, false),
+            item("C1", "Preferences", Kind::Choice(vec![text("Default"), text("Some_very_long_choice")]), Undo::Yes, false),
+            item("B1", "Fixes", Kind::Button, Undo::Yes, true),
+        ];
+        l.presets = [(text("Standard"), vec![text("T1")]), (text("Minimal"), vec![text("T1")])].into();
+        winutil.saved = Some(Saved { version: text("26.12.13"), path: Default::default(), sha256: winutil::checked().sha256, lists: l });
+        winutil.picks.ticked = ["A1", "A2", "A3", "A4", "A5", "T1", RESTORE_POINT].map(text).into();
+        winutil.picks.toggles.insert(text("P1"), true);
+        winutil.result = Some(Ended::Failed(text("Finished, but one thing went wrong. Installing apps: it didn't work.")));
+        // Nothing is fetched: the page is only drawn.
+        let mut tasks = crate::services::tasks::Tasks::new(std::sync::Arc::new(|| {}));
+        let draw = |winutil: &mut WinUtil, tasks: &mut crate::services::tasks::Tasks, bar: bool, what: &str| {
+            let mut notes = Default::default();
+            let mut settings = crate::services::settings::SettingsStore::open(None).0;
+            crate::shell::sizes::fits(what, |ui| {
+                let ctx = ui.ctx().clone();
+                let cx = Cx { tasks: &mut *tasks, notes: &mut notes, settings: &mut settings, egui: &ctx, friends: &[] };
+                let mut bar_draw = |ui: &mut egui::Ui, size: kit::pieces::Size| {
+                    let _ = crate::shell::pc_tools::bar(ui, size, crate::shell::Page::Feature(0), Some(crate::shell::Page::Feature(0)));
+                };
+                let mut action = None;
+                winutil.draw(ui, &cx, bar.then_some(&mut bar_draw as &mut Bar), &mut action);
+            });
+        };
+        for (part, name) in Part::ALL {
+            winutil.part = part;
+            draw(&mut winutil, &mut tasks, part == Part::Apps || part == Part::Tweaks, name);
+        }
+        winutil.plan = plan::apply(&winutil.picks, &winutil.saved.as_ref().expect("saved above").lists);
+        draw(&mut winutil, &mut tasks, true, "WinUtil's review");
+        // A run that goes on until the test lets it end.
+        let (end, waits) = mpsc::channel::<()>();
+        winutil.running = Some(tasks.spawn("WinUtil", move |r| {
+            r.progress(Some(0.4), "Installing apps: a program with a long name (3 of 12)");
+            let _ = waits.recv();
+            Ended::Finished(String::new())
+        }));
+        winutil.steps = vec!["Making a restore point".into(), "Applying tweaks".into(), "Installing apps".into()];
+        draw(&mut winutil, &mut tasks, true, "WinUtil running");
+        drop(end);
+        (winutil.running, winutil.plan, winutil.saved) = (None, None, None);
+        winutil.problem = Some("Couldn't download WinUtil. Check your internet connection and try again.".into());
+        draw(&mut winutil, &mut tasks, true, "WinUtil not here");
+        winutil.loader = Some(mpsc::channel().1);
+        draw(&mut winutil, &mut tasks, false, "WinUtil loading");
     }
 
     #[test]

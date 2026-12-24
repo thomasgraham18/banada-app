@@ -27,6 +27,11 @@ struct Made {
 }
 
 impl Sticker {
+    /// Its file, for a picture put together from several (`whiteout_art`).
+    pub(crate) fn png(self) -> &'static [u8] {
+        self.made().png
+    }
+
     /// Width by height, for keeping its shape.
     pub fn size(self) -> Vec2 {
         self.made().size.into()

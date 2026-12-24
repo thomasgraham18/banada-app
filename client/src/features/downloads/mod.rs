@@ -9,6 +9,7 @@
 mod history;
 mod job;
 mod tree;
+mod view;
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -22,8 +23,8 @@ use banada_core::{
     catalog::{Catalog, CatalogEntry, Experience},
     manifest::Manifest,
 };
-use banada_ui::{self as kit, human_size, plural, space, text, text_strong, Tone};
-use eframe::egui::{self, RichText};
+use banada_ui::{plural, Tone};
+use eframe::egui;
 
 use crate::{
     features::{is_newer, Card, ContentUpdate, Cx, Feature},
@@ -36,7 +37,7 @@ use crate::{
 use history::History;
 
 const ID: &str = "downloads";
-use tree::{Node, Tree};
+use tree::Tree;
 
 /// One pack on the page.
 struct Pack {
@@ -44,18 +45,23 @@ struct Pack {
     /// The pack's files, or why they couldn't be loaded.
     tree: Result<Tree, String>,
     version: String,
-    /// "Choose files" is open.
-    open: bool,
-    /// Ticked file paths (in "Choose files").
+    /// Ticked file paths.
     selected: BTreeSet<String>,
-    /// Folders folded shut in "Choose files", by path.
+    /// Folders folded shut, by path.
     collapsed: BTreeSet<String>,
 }
 
 enum List {
     Loading,
-    Failed(String),
+    Failed(Failed),
     Loaded(Vec<Pack>),
+}
+
+/// Why the list couldn't be loaded.
+struct Failed {
+    message: String,
+    /// The site didn't answer at all.
+    asleep: bool,
 }
 
 /// A download that is (or just was) running, for the pack it belongs to.
@@ -71,7 +77,8 @@ enum Action {
     UseDefaultFolder,
     /// Download a pack's files: all of them (`None`) or the ticked ones.
     Download(usize, Option<BTreeSet<String>>),
-    Toggle(usize),
+    /// Show this pack's card (by id).
+    Show(String),
     /// Tick or untick these files of a pack.
     Tick(usize, Vec<String>, bool),
     Fold(usize, String),
@@ -82,7 +89,11 @@ enum Action {
 
 pub struct Downloads {
     list: List,
-    loader: Option<Receiver<Result<Vec<Pack>, String>>>,
+    loader: Option<Receiver<Result<Vec<Pack>, Failed>>>,
+    /// The pack whose card shows (its id); `None`: the first.
+    picked: Option<String>,
+    /// The owner's first name, once the site said it.
+    owner: Option<String>,
     /// The load running now is a background re-check: keep the list on
     /// screen meanwhile, and keep it if the server doesn't answer.
     quiet_load: bool,
@@ -103,6 +114,8 @@ impl Downloads {
         let mut downloads = Downloads {
             list: List::Loading,
             loader: None,
+            picked: None,
+            owner: None,
             quiet_load: false,
             failed: HashMap::new(),
             history: History::open(crate::services::dirs::data_dir().ok()),
@@ -166,6 +179,8 @@ impl Downloads {
             return;
         };
         self.message = None;
+        // Its card shows the progress.
+        self.picked = Some(pack.entry.id.clone());
         self.failed.remove(&pack.entry.id);
         let what = if selected == tree.all_paths() {
             "Whole pack".to_owned()
@@ -247,11 +262,7 @@ impl Downloads {
                 self.message = None;
             }
             Action::Download(i, selection) => self.start(cx, i, selection),
-            Action::Toggle(i) => {
-                if let Some(pack) = self.pack_mut(i) {
-                    pack.open = !pack.open;
-                }
-            }
+            Action::Show(id) => self.picked = Some(id),
             Action::Tick(i, paths, on) => {
                 if let Some(pack) = self.pack_mut(i) {
                     for path in paths {
@@ -302,7 +313,6 @@ impl Downloads {
             |p| p.tree.is_ok(),
             |o, pack| {
                 if o.version == pack.version {
-                    pack.open = o.open;
                     pack.selected = o.selected;
                     pack.collapsed = o.collapsed;
                 }
@@ -320,7 +330,7 @@ impl Downloads {
 }
 
 /// The catalog's "files" entries with their file lists.
-fn load_list() -> Result<Vec<Pack>, String> {
+fn load_list() -> Result<Vec<Pack>, Failed> {
     let result = (|| -> Result<Vec<Pack>, banada_core::Error> {
         let server = crate::services::server_for_lists()?;
         let catalog = server.fetch_catalog()?;
@@ -340,7 +350,6 @@ fn load_list() -> Result<Vec<Pack>, String> {
                     entry,
                     tree,
                     version,
-                    open: false,
                     selected: BTreeSet::new(),
                     collapsed: BTreeSet::new(),
                 }
@@ -349,7 +358,8 @@ fn load_list() -> Result<Vec<Pack>, String> {
     })();
     result.map_err(|e| {
         crate::services::log::error(format!("downloads: loading the list: {e}"));
-        e.user_message()
+        let asleep = matches!(&e, banada_core::Error::Network { message, .. } if !message.contains("(4"));
+        Failed { message: e.user_message(), asleep }
     })
 }
 
@@ -383,9 +393,9 @@ impl Feature for Downloads {
     fn card(&self) -> Card {
         let (status, mut badge) = match &self.list {
             List::Loading => ("Loading the downloads list…".to_owned(), None),
-            List::Failed(m) => (
+            List::Failed(f) => (
                 "Couldn't load the downloads list.".to_owned(),
-                Some((crate::features::mods::failure_badge(m).to_owned(), Tone::Error)),
+                Some((crate::features::mods::failure_badge(&f.message).to_owned(), Tone::Error)),
             ),
             List::Loaded(packs) if packs.is_empty() => ("Nothing to download yet.".to_owned(), None),
             List::Loaded(packs) => (format!("{} to download.", plural(packs.len(), "pack")), None),
@@ -405,6 +415,7 @@ impl Feature for Downloads {
     }
 
     fn catalog_changed(&mut self, catalog: &Catalog, cx: &mut Cx) {
+        self.owner.clone_from(&catalog.owner);
         let offered: BTreeMap<&str, &str> = catalog
             .of(&Experience::Files)
             .map(|e| (e.id.as_str(), e.version.as_str()))
@@ -477,13 +488,14 @@ impl Feature for Downloads {
                         Ok(packs) => self.list = List::Loaded(packs),
                         // The server may just be off: keep what's shown.
                         Err(_) if quiet => {}
-                        Err(message) => self.list = List::Failed(message),
+                        Err(failed) => self.list = List::Failed(failed),
                     }
                     self.loader = None;
                 }
                 Err(TryRecvError::Empty) => {}
                 Err(TryRecvError::Disconnected) => {
-                    self.list = List::Failed("Something unexpected went wrong. Please try again.".into());
+                    let message = "Something unexpected went wrong. Please try again.".into();
+                    self.list = List::Failed(Failed { message, asleep: false });
                     self.loader = None;
                 }
             }
@@ -507,295 +519,9 @@ impl Feature for Downloads {
 
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
         let mut action = None;
-        kit::page_scroll(ui, |ui| self.draw(ui, cx, &mut action));
+        self.draw(ui, cx, &mut action);
         if let Some(action) = action {
             self.perform(cx, action);
-        }
-    }
-}
-
-// ----------------------------------------------------------------- Drawing ---
-
-impl Downloads {
-    fn draw(&self, ui: &mut egui::Ui, cx: &Cx, action: &mut Option<Action>) {
-        let subtitle = "Files from the server, saved straight to a folder. Nothing gets installed.";
-        if kit::page_header(ui, "Downloads", Some(subtitle), |ui| {
-            kit::secondary_button(ui, "Refresh", self.loader.is_none())
-        }) {
-            *action = Some(Action::Refresh);
-        }
-
-        self.draw_destination(ui, cx, action);
-        if let Some(message) = &self.message {
-            ui.add_space(space::S);
-            ui.label(RichText::new(message).color(kit::pal::amber()));
-        }
-        ui.add_space(space::L);
-
-        kit::split_wide(ui, 1100.0, 0.6, |ui, side| {
-            if side == kit::Side::Right {
-                self.draw_history(ui, action);
-            } else {
-                self.draw_available(ui, cx, action);
-            }
-        });
-    }
-
-    fn draw_available(&self, ui: &mut egui::Ui, cx: &Cx, action: &mut Option<Action>) {
-        kit::section_label(ui, "Available");
-        ui.add_space(space::S);
-        match &self.list {
-            List::Loading => {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(RichText::new("Loading…").color(kit::pal::muted()));
-                });
-            }
-            List::Failed(message) => {
-                ui.label(RichText::new(message).color(kit::pal::error()));
-            }
-            List::Loaded(packs) if packs.is_empty() => {
-                ui.label(RichText::new("Nothing to download yet.").color(kit::pal::muted()));
-            }
-            List::Loaded(packs) => {
-                for (i, pack) in packs.iter().enumerate() {
-                    self.draw_pack(ui, cx, i, pack, action);
-                    ui.add_space(space::S);
-                }
-            }
-        }
-    }
-
-    /// Where files go: one quiet line, not a card, so the downloads
-    /// themselves stay the main thing on the page.
-    fn draw_destination(&self, ui: &mut egui::Ui, cx: &Cx, action: &mut Option<Action>) {
-        let custom = cx.settings.get().downloads_folder.is_some();
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = space::M;
-            // Wrapping text is set from the row's top; whole words sit in its
-            // middle, so the three sizes stand level.
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-            kit::mono_label(ui, "Save to", 11.0, kit::pal::muted(), 0.2);
-            let dir = Self::destination(cx);
-            let change = if dir.is_some() { "Change folder" } else { "Choose folder" };
-            let shown = match dir {
-                Some(dir) => dir.display().to_string(),
-                None => "No folder yet".to_owned(),
-            };
-            ui.label(RichText::new(shown).font(kit::mono(12.0)).color(kit::pal::text_body()));
-            if kit::link(ui, change, kit::accent(), true) {
-                *action = Some(Action::ChooseFolder);
-            }
-            if custom && kit::link(ui, "Use Downloads folder", kit::accent(), true) {
-                *action = Some(Action::UseDefaultFolder);
-            }
-        });
-    }
-
-    fn draw_pack(&self, ui: &mut egui::Ui, cx: &Cx, i: usize, pack: &Pack, action: &mut Option<Action>) {
-        kit::card(ui, |ui| {
-            let have = self.history.newest_version(&pack.entry.id, &pack.entry.name);
-            let newer = have.is_some_and(|have| is_newer(&pack.version, have));
-            let ((), pressed) = kit::split_row(
-                ui,
-                |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(&pack.entry.name).font(text_strong(17.0)).color(kit::pal::text()));
-                        if !pack.version.is_empty() {
-                            kit::badge(ui, &format!("v{}", pack.version), Tone::Neutral);
-                        }
-                    });
-                    if !pack.entry.description.is_empty() {
-                        ui.label(RichText::new(&pack.entry.description).color(kit::pal::text_body()));
-                    }
-                    if let Some(have) = have.filter(|_| newer) {
-                        ui.label(
-                            RichText::new(format!(
-                                "New version available. You downloaded {have}; {} is saved as a new copy next to it.",
-                                pack.version
-                            ))
-                            .color(kit::accent()),
-                        );
-                    }
-                    if let Some(problem) = self.failed.get(&pack.entry.id) {
-                        ui.label(RichText::new(problem).color(kit::pal::error()));
-                    }
-                    match &pack.tree {
-                        Ok(tree) => {
-                            let count = tree.files.len();
-                            ui.label(
-                                RichText::new(format!("{} · {}", plural(count, "file"), human_size(tree.root.size)))
-                                    .color(kit::pal::muted()),
-                            );
-                        }
-                        Err(message) => {
-                            ui.label(RichText::new(message).color(kit::pal::error()));
-                        }
-                    }
-                },
-                |ui| {
-                    let usable = pack.tree.is_ok();
-                    // Right to left: the first button added is the rightmost.
-                    let label = if newer { "Download new version" } else { "Download all" };
-                    let download = kit::primary_button(ui, label, usable);
-                    let label = if pack.open { "Hide files" } else { "Choose files" };
-                    let toggle = kit::secondary_button(ui, label, usable);
-                    if download {
-                        Some(Action::Download(i, None))
-                    } else if toggle {
-                        Some(Action::Toggle(i))
-                    } else {
-                        None
-                    }
-                },
-            );
-            if pressed.is_some() {
-                *action = pressed;
-            }
-
-            for running in self.running.iter().filter(|r| r.pack == pack.entry.id) {
-                let Some(task) = cx.tasks.get(running.task) else { continue };
-                ui.add_space(space::S);
-                let ((), cancel) = kit::split_row(
-                    ui,
-                    |ui| {
-                        ui.label(RichText::new(&task.status).color(kit::pal::text_body()));
-                    },
-                    |ui| {
-                        let cancel = task.cancellable && kit::small_button(ui, "Cancel", true);
-                        if let Some(f) = task.fraction {
-                            ui.label(RichText::new(format!("{:.0}%", f * 100.0)).font(kit::mono(12.0)).color(kit::pal::muted()));
-                        }
-                        cancel
-                    },
-                );
-                if cancel {
-                    *action = Some(Action::Cancel(task.id));
-                }
-                kit::progress_bar_live(ui, task.fraction.unwrap_or(0.0), ui.available_width());
-            }
-
-            if let (true, Ok(tree)) = (pack.open, &pack.tree) {
-                ui.add_space(space::S);
-                ui.separator();
-                ui.horizontal(|ui| {
-                    if kit::link(ui, "Select all", kit::accent(), true) {
-                        *action = Some(Action::Tick(i, tree.root.file_paths(), true));
-                    }
-                    if kit::link(ui, "Select none", kit::accent(), !pack.selected.is_empty()) {
-                        *action = Some(Action::Tick(i, tree.root.file_paths(), false));
-                    }
-                });
-                for child in tree.root.children.values() {
-                    draw_node(ui, i, pack, child, 0, action);
-                }
-                ui.add_space(space::S);
-                let picked: u64 = tree
-                    .files
-                    .iter()
-                    .filter(|f| pack.selected.contains(f.path.as_str()))
-                    .fold(0u64, |sum, f| sum.saturating_add(f.size));
-                let label = format!(
-                    "Download selected ({} · {})",
-                    plural(pack.selected.len(), "file"),
-                    human_size(picked)
-                );
-                if kit::primary_button(ui, &label, !pack.selected.is_empty()) {
-                    *action = Some(Action::Download(i, Some(pack.selected.clone())));
-                }
-            }
-        });
-    }
-
-    fn draw_history(&self, ui: &mut egui::Ui, action: &mut Option<Action>) {
-        let ((), clear) = kit::split_row(
-            ui,
-            |ui| kit::section_label(ui, "History"),
-            |ui| !self.history.entries().is_empty() && kit::link(ui, "Clear history", kit::accent(), true),
-        );
-        if clear {
-            *action = Some(Action::ClearHistory);
-        }
-        ui.add_space(space::S);
-        if self.history.entries().is_empty() {
-            ui.label(RichText::new("Nothing downloaded yet.").color(kit::pal::muted()));
-            return;
-        }
-        kit::card(ui, |ui| {
-            for (i, entry) in self.history.entries().iter().enumerate() {
-                if i > 0 {
-                    ui.separator();
-                }
-                let ((), show) = kit::split_row(
-                    ui,
-                    |ui| {
-                        ui.label(
-                            RichText::new(format!("{} · {}", entry.pack, entry.what))
-                                .font(text_strong(14.0))
-                                .color(kit::pal::text()),
-                        );
-                        let place = entry.paths.first().map(|p| p.display().to_string()).unwrap_or_default();
-                        ui.label(
-                            RichText::new(format!("{} · {}", human_size(entry.bytes), place))
-                                .font(text(13.0))
-                                .color(kit::pal::text_body()),
-                        );
-                    },
-                    |ui| {
-                        ui.label(RichText::new(&entry.when).font(kit::mono(12.0)).color(kit::pal::muted()));
-                        ui.add_space(space::S);
-                        kit::link(ui, "Show in folder", kit::accent(), true)
-                    },
-                );
-                if show {
-                    *action = Some(Action::ShowInFolder(i));
-                }
-            }
-        });
-    }
-}
-
-/// A small triangle that folds a folder: pointing right when folded,
-/// down when open. (Drawn, not a font glyph, so it never shows as a box.)
-fn fold_arrow(ui: &mut egui::Ui, folded: bool, folder: &str) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{} {folder}", if folded { "Open" } else { "Fold" })));
-    let color = if response.hovered() { kit::pal::text() } else { kit::pal::muted() };
-    let c = rect.center();
-    let points = if folded {
-        vec![c + egui::vec2(-2.5, -4.0), c + egui::vec2(3.0, 0.0), c + egui::vec2(-2.5, 4.0)]
-    } else {
-        vec![c + egui::vec2(-4.0, -2.5), c + egui::vec2(4.0, -2.5), c + egui::vec2(0.0, 3.0)]
-    };
-    ui.painter().add(egui::Shape::convex_polygon(points, color, egui::Stroke::NONE));
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
-/// One row of "Choose files", then its children if it's an open folder.
-fn draw_node(ui: &mut egui::Ui, i: usize, pack: &Pack, node: &Node, depth: usize, action: &mut Option<Action>) {
-    let (on, total) = node.ticked(&pack.selected);
-    ui.horizontal(|ui| {
-        ui.add_space(depth as f32 * 20.0);
-        let folded = pack.collapsed.contains(&node.path);
-        if node.is_folder() {
-            if fold_arrow(ui, folded, &node.path).clicked() {
-                *action = Some(Action::Fold(i, node.path.clone()));
-            }
-        } else {
-            ui.add_space(12.0);
-        }
-        let mut checked = on == total && total > 0;
-        let label = if node.is_folder() { format!("{}/", node.name) } else { node.name.clone() };
-        let box_ = egui::Checkbox::new(&mut checked, RichText::new(label).color(kit::pal::text())).indeterminate(on > 0 && on < total);
-        if ui.add(box_).clicked() {
-            // A half-ticked folder becomes fully ticked.
-            *action = Some(Action::Tick(i, node.file_paths(), on < total));
-        }
-        ui.label(RichText::new(human_size(node.size)).font(kit::mono(12.0)).color(kit::pal::muted()));
-    });
-    if node.is_folder() && !pack.collapsed.contains(&node.path) {
-        for child in node.children.values() {
-            draw_node(ui, i, pack, child, depth + 1, action);
         }
     }
 }
