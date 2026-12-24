@@ -8,7 +8,7 @@ use std::io::Write;
 use banada_core::buddy::{Species, Stage};
 use banada_ui::{
     living,
-    model::{Model, Move, Paint, Stance},
+    model::{solid::Solids, Model, Move, Paint, Stance},
     model_files,
 };
 
@@ -467,11 +467,52 @@ fn reaches(model: &Model, emote: &str, four: bool) -> [[f32; 4]; 2] {
     }
 }
 
+/// Every emote on every kind at one age: how deep the arms go into the body as
+/// written, and after `Solids::settle`. A line for each one that is still in.
+fn check(age: usize) {
+    const EMOTES: [&str; 10] = ["pump", "hop", "shrug", "bow", "ell", "wipe", "groove", "vibe", "elbows", "taste"];
+    let stage = [Stage::Hatchling, Stage::Fledgling, Stage::Grown, Stage::Elder][age];
+    let todo = std::sync::Mutex::new(Species::ALL.iter());
+    let lines = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()) {
+            scope.spawn(|| loop {
+                let Some(species) = todo.lock().unwrap().next() else { return };
+                let Some(f) = model_files::of(*species, false, stage) else { continue };
+                let four = f.model.has("neck");
+                let solids = Solids::of(&f.model);
+                for emote in EMOTES {
+                    let reach = reaches(&f.model, emote, four);
+                    let count = ((long(emote) + 1.0) * 30.0) as usize;
+                    let mut frames: Vec<_> = (0..count).map(|n| pose(emote, n as f32 / 30.0 - 0.5, four, &reach).0).collect();
+                    let [before, after] = solids.settle(&f.model, Some((&f.moves, "idle", 0.0)), &mut frames);
+                    lines.lock().unwrap().push((after, format!("{:12} {:8} {:5.2} -> {:5.2}", species.word(), emote, before, after)));
+                }
+            });
+        }
+    });
+    let mut lines = lines.into_inner().unwrap();
+    lines.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let still = lines.iter().filter(|l| l.0 > 0.3).count();
+    for (_, line) in &lines {
+        println!("{line}");
+    }
+    println!("{} of {} still more than 0.3 deep (a buddy is about 20 tall)", still, lines.len());
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let emote = args.next().expect("an emote");
+    if emote == "check" {
+        return check(args.next().and_then(|a| a.parse().ok()).unwrap_or(2));
+    }
     let size: u32 = args.next().and_then(|a| a.parse().ok()).expect("pixels");
-    let figures: Vec<_> = args
+    let named: Vec<String> = args.collect();
+    // "raw" among the names: as written, arms not turned out of the body.
+    let raw = named.iter().any(|a| a == "raw");
+    let named: Vec<String> = named.into_iter().filter(|a| a != "raw").collect();
+    let figures: Vec<_> = named
+        .iter()
         .map(|a| {
             let (name, age) = a.split_once(':').expect("name:age");
             let species = *Species::ALL.iter().find(|s| s.word() == name).expect("a kind");
@@ -485,17 +526,37 @@ fn main() {
     let films: Vec<Vec<Vec<u8>>> = std::thread::scope(|scope| {
         let jobs: Vec<_> = figures
             .iter()
-            .map(|f| {
+            .zip(&named)
+            .map(|(f, name)| {
                 let (paint, emote) = (&paint, &emote);
                 scope.spawn(move || {
                     let four = f.model.has("neck");
                     let reach = reaches(&f.model, emote, four);
-                    let shots: Vec<_> = (0..count)
-                        .map(|n| {
-                            let now = n as f64 / RATE;
-                            let (moves, turn) = pose(emote, now as f32 - 0.5, four, &reach);
-                            living::Shot { now, clip: "idle", t: if moves.is_empty() { now } else { 0.0 }, moves, turn, room: 9.0, ..Default::default() }
-                        })
+                    let mut posed: Vec<_> = (0..count).map(|n| pose(emote, n as f32 / RATE as f32 - 0.5, four, &reach)).collect();
+                    if !raw {
+                        let solids = Solids::of(&f.model);
+                        let mut frames: Vec<_> = posed.iter().map(|(moves, _)| moves.clone()).collect();
+                        let [before, after] = solids.settle(&f.model, Some((&f.moves, "idle", 0.0)), &mut frames);
+                        eprintln!("{name} {emote}: {before:.2} deep before, {after:.2} after");
+                        let mut worst: Option<(f32, usize, &str, String)> = None;
+                        for (n, moves) in frames.iter().enumerate() {
+                            if let Some((deep, arm, part)) = solids.deepest(&f.model, &Stance { clip: Some((&f.moves, "idle", 0.0)), moves: moves.clone(), ..Stance::default() }) {
+                                if deep > worst.as_ref().map_or(0.0, |w| w.0) {
+                                    worst = Some((deep, n, arm, part));
+                                }
+                            }
+                        }
+                        if let Some((deep, n, arm, part)) = worst {
+                            eprintln!("  worst left: {arm} {deep:.2} into {part} at frame {n}");
+                        }
+                        for (to, from) in posed.iter_mut().zip(frames) {
+                            to.0 = from;
+                        }
+                    }
+                    let shots: Vec<_> = posed
+                        .into_iter()
+                        .enumerate()
+                        .map(|(n, (moves, turn))| living::Shot { now: n as f64 / RATE, clip: "idle", t: 0.0, moves, turn, room: 9.0, ..Default::default() })
                         .collect();
                     let mut out = Vec::with_capacity(count);
                     living::film(f, size, paint, &shots, |px| out.push(px));

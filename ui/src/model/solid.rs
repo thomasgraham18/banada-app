@@ -1,0 +1,257 @@
+//! What is solid about a buddy, so a move made in code (`dance`, an emote)
+//! can't put a paw through its own belly or head.
+//!
+//! The models are only shapes to draw. Here each part gets a rough solid: an
+//! egg round the points that follow one joint. The forearms and paws are balls
+//! along theirs. `settle` then turns the arms, as little as it takes, until no
+//! ball is inside an egg, and smooths that over time so nothing twitches.
+
+use super::{at, mul, Mat, Model, Move, Moves, Stance, V3};
+
+/// An egg round one part, in its joint's own directions.
+struct Egg {
+    joint: usize,
+    middle: V3,
+    radii: V3,
+}
+
+/// A ball on a forearm or paw, in its joint's own directions.
+struct Ball {
+    joint: usize,
+    middle: V3,
+    radius: f32,
+    /// How deep it is in each egg when the buddy just stands: that much is how it is built.
+    built: Vec<f32>,
+}
+
+pub struct Solids {
+    eggs: Vec<Egg>,
+    /// Left arm, right arm.
+    balls: [Vec<Ball>; 2],
+}
+
+/// The arms' joints: the upper arm turns three ways, the forearm bends.
+const ARMS: [[&str; 2]; 2] = [["arm_l", "arm_l_2"], ["arm_r", "arm_r_2"]];
+/// Eggs are this much smaller than the part, so touching it is fine.
+const INSIDE: f32 = 0.88;
+
+/// The way back from a place.
+fn back(m: &Mat) -> Mat {
+    let c = |i: usize| [m[i][0], m[i][1], m[i][2]];
+    let (a, b, d) = (c(0), c(1), c(2));
+    let cross = |a: V3, b: V3| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let dot = |a: V3, b: V3| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let det = dot(a, cross(b, d));
+    let det = if det.abs() < 1e-12 { 1e-12 } else { det };
+    let rows = [cross(b, d), cross(d, a), cross(a, b)].map(|r| r.map(|v| v / det));
+    let t = c(3);
+    let mut out = [[0.0; 4]; 4];
+    for col in 0..3 {
+        for row in 0..3 {
+            out[col][row] = rows[row][col];
+        }
+    }
+    for row in 0..3 {
+        out[3][row] = -dot(rows[row], t);
+    }
+    out[3][3] = 1.0;
+    out
+}
+
+impl Solids {
+    pub fn of(model: &Model) -> Solids {
+        let names: Vec<&str> = model.nodes.iter().map(|n| n.name.as_str()).collect();
+        // Which arm a part belongs to, going up to its joint: 0 or 1, upper or forearm.
+        let arm_of = |mut i: usize| loop {
+            for (side, arm) in ARMS.iter().enumerate() {
+                if let Some(part) = arm.iter().position(|n| *n == names[i]) {
+                    return Some((side, part));
+                }
+            }
+            match model.nodes[i].parent {
+                Some(p) => i = p,
+                None => return None,
+            }
+        };
+        let tall = (model.bounds[3] - model.bounds[1]).max(1.0);
+        // The points that follow each joint, in its directions, by the part they belong to.
+        let mut groups: Vec<((usize, usize, usize), Vec<V3>)> = Vec::new();
+        for (i, node) in model.nodes.iter().enumerate() {
+            if node.base.is_some() || node.name.starts_with("prop_") || node.name.starts_with("ear") || node.name.starts_with("lid") || node.name.starts_with("shut") {
+                continue;
+            }
+            for (m, mesh) in node.meshes.iter().enumerate() {
+                for (n, p) in mesh.points.iter().enumerate() {
+                    let (joint, local) = match mesh.pulls.get(n) {
+                        None => (i, *p),
+                        Some((joints, weights)) => {
+                            let most = (0..4).max_by(|a, b| weights[*a].total_cmp(&weights[*b])).unwrap_or(0);
+                            let (joint, way) = node.skin[usize::from(joints[most])];
+                            (joint, at(&way, *p))
+                        }
+                    };
+                    match groups.iter_mut().find(|(key, _)| *key == (joint, i, m)) {
+                        Some((_, points)) => points.push(local),
+                        None => groups.push(((joint, i, m), vec![local])),
+                    }
+                }
+            }
+        }
+        let mut eggs = Vec::new();
+        let mut balls: [Vec<Ball>; 2] = [Vec::new(), Vec::new()];
+        for ((joint, _, _), points) in groups {
+            if points.len() < 12 {
+                continue;
+            }
+            let count = points.len() as f32;
+            let middle: V3 = std::array::from_fn(|k| points.iter().map(|p| p[k]).sum::<f32>() / count);
+            // Points on the skin of an egg: its radius each way is the spread times root three.
+            let radii: V3 = std::array::from_fn(|k| (3.0 * points.iter().map(|p| (p[k] - middle[k]).powi(2)).sum::<f32>() / count).sqrt());
+            let widest = radii.iter().fold(0.0_f32, |a, b| a.max(*b));
+            match arm_of(joint) {
+                // The upper arm starts inside the shoulder: left alone.
+                Some((_, 0)) => {}
+                Some((side, _)) => {
+                    if widest < 0.02 * tall {
+                        continue;
+                    }
+                    let long = (0..3).max_by(|a, b| radii[*a].total_cmp(&radii[*b])).unwrap_or(1);
+                    let thick = (radii.iter().sum::<f32>() - radii[long]) / 2.0;
+                    for along in [-0.7, 0.0, 0.7] {
+                        let mut spot = middle;
+                        spot[long] += along * (radii[long] - thick).max(0.0);
+                        balls[side].push(Ball { joint, middle: spot, radius: thick * 0.75, built: Vec::new() });
+                    }
+                }
+                None => {
+                    if widest >= 0.06 * tall {
+                        eggs.push(Egg { joint, middle, radii: radii.map(|r| (r * INSIDE).max(0.01 * tall)) });
+                    }
+                }
+            }
+        }
+        let mut out = Solids { eggs, balls };
+        let places = model.placed(&model.hold(&Stance::default()));
+        let built: Vec<Vec<Vec<f32>>> = out.balls.iter().map(|side| side.iter().map(|ball| out.eggs.iter().map(|egg| out.deep(ball, egg, &places, 0.0)).collect()).collect()).collect();
+        for (side, depths) in out.balls.iter_mut().zip(built) {
+            for (ball, depths) in side.iter_mut().zip(depths) {
+                ball.built = depths;
+            }
+        }
+        out
+    }
+
+    /// How far inside an egg a ball is, in the model's units; 0 outside.
+    fn deep(&self, ball: &Ball, egg: &Egg, places: &[Mat], built: f32) -> f32 {
+        let here = at(&mul(&back(&places[egg.joint]), &places[ball.joint]), ball.middle);
+        let reach: V3 = std::array::from_fn(|k| egg.radii[k] + ball.radius);
+        let far = (0..3).map(|k| ((here[k] - egg.middle[k]) / reach[k]).powi(2)).sum::<f32>().sqrt();
+        if far >= 1.0 {
+            return 0.0;
+        }
+        let thin = reach.iter().fold(f32::MAX, |a, b| a.min(*b));
+        ((1.0 - far) * thin - built).max(0.0)
+    }
+
+    /// How deep each arm is in the body, the deepest ball.
+    fn depths(&self, places: &[Mat]) -> [f32; 2] {
+        std::array::from_fn(|side| self.balls[side].iter().flat_map(|ball| self.eggs.iter().zip(&ball.built).map(move |(egg, built)| self.deep(ball, egg, places, *built))).fold(0.0, f32::max))
+    }
+
+    /// The same, with every ball counted: what `settle` makes small.
+    fn cost(&self, side: usize, places: &[Mat]) -> f32 {
+        self.balls[side].iter().flat_map(|ball| self.eggs.iter().zip(&ball.built).map(move |(egg, built)| self.deep(ball, egg, places, *built).powi(2))).sum()
+    }
+
+    /// What is deepest in what, by the joints' names, for a stance: to find out why.
+    pub fn deepest(&self, model: &Model, stance: &Stance) -> Option<(f32, &'static str, String)> {
+        let places = model.places(stance);
+        let mut most: Option<(f32, &'static str, String)> = None;
+        for (side, balls) in self.balls.iter().enumerate() {
+            for ball in balls {
+                for (egg, built) in self.eggs.iter().zip(&ball.built) {
+                    let deep = self.deep(ball, egg, &places, *built);
+                    if deep > most.as_ref().map_or(0.0, |m| m.0) {
+                        most = Some((deep, ARMS[side][0], model.nodes[egg.joint].name.clone()));
+                    }
+                }
+            }
+        }
+        most
+    }
+
+    /// How deep each arm goes in a stance.
+    pub fn check(&self, model: &Model, stance: &Stance) -> [f32; 2] {
+        self.depths(&model.places(stance))
+    }
+
+    /// Turns the arms out of the body in every frame of a move: `frames` are the
+    /// joints moved on top of `clip`, one list for each frame in order. Returns
+    /// how deep the worst frame went before and goes after, in the model's units.
+    pub fn settle(&self, model: &Model, clip: Option<(&Moves, &str, f32)>, frames: &mut [Vec<(&'static str, Move)>]) -> [f32; 2] {
+        let places = |moves: &[(&'static str, Move)]| model.places(&Stance { clip, moves: moves.to_vec(), ..Stance::default() });
+        let worst = |frames: &[Vec<(&'static str, Move)>]| frames.iter().map(|f| self.depths(&places(f))).map(|d| d[0].max(d[1])).fold(0.0, f32::max);
+        let before = worst(frames);
+        if before <= 0.0 || self.eggs.is_empty() {
+            return [before; 2];
+        }
+        // For each arm and frame: three turns of the upper arm and the forearm's bend, on top of the move.
+        let with = |moves: &[(&'static str, Move)], side: usize, by: [f32; 4]| {
+            let mut moves = moves.to_vec();
+            moves.push((ARMS[side][0], Move { turn: [by[0], by[1], by[2]], ..Move::default() }));
+            moves.push((ARMS[side][1], Move { turn: [by[3], 0.0, 0.0], ..Move::default() }));
+            moves
+        };
+        let mut turns: [Vec<[f32; 4]>; 2] = [vec![[0.0; 4]; frames.len()], vec![[0.0; 4]; frames.len()]];
+        for side in 0..2 {
+            // Found frame by frame and smoothed, then put right again from the smooth one, less smoothed each time.
+            for (round, reach) in [(0, 4_usize), (1, 2), (2, 1), (3, 0)] {
+                let smooth = turns[side].clone();
+                let mut by = [0.0_f32; 4];
+                for (n, frame) in frames.iter().enumerate() {
+                    // As little as it takes, and close to the frame before (or to the smooth one).
+                    let was = if round == 0 { by } else { smooth[n] };
+                    let cost = |by: [f32; 4]| {
+                        let clip = self.cost(side, &places(&with(frame, side, by)));
+                        let far: f32 = by.iter().map(|v| v * v).sum();
+                        let jump: f32 = by.iter().zip(was).map(|(a, b)| (a - b).powi(2)).sum();
+                        clip + 0.01 * far + 0.05 * jump
+                    };
+                    // Let go a little where nothing is in the way any more.
+                    by = if round == 0 { by.map(|v| v * 0.9) } else { was };
+                    let mut least = cost(by);
+                    let mut step = 0.16;
+                    for _ in 0..6 {
+                        let mut better = false;
+                        for k in 0..4 {
+                            for way in [-1.0, 1.0] {
+                                let mut tried = by;
+                                tried[k] += way * step;
+                                let c = cost(tried);
+                                if c < least - 1e-6 {
+                                    (least, by, better) = (c, tried, true);
+                                }
+                            }
+                        }
+                        if !better {
+                            step *= 0.5;
+                        }
+                    }
+                    turns[side][n] = by;
+                }
+                // Smoothed over time, less each round.
+                let rough = turns[side].clone();
+                for (n, turn) in turns[side].iter_mut().enumerate() {
+                    let (from, to) = (n.saturating_sub(reach), (n + reach + 1).min(rough.len()));
+                    *turn = std::array::from_fn(|k| rough[from..to].iter().map(|t| t[k]).sum::<f32>() / (to - from) as f32);
+                }
+            }
+        }
+        for (n, frame) in frames.iter_mut().enumerate() {
+            for side in 0..2 {
+                *frame = with(frame, side, turns[side][n]);
+            }
+        }
+        [before, worst(frames)]
+    }
+}
