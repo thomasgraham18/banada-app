@@ -196,7 +196,7 @@ fn chapters(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, stor
     let left = (width - each * count as f32 - gap * (count - 1) as f32) / 2.0;
     let mut spill = 0.0_f32;
     let species = me.dressed.buddy.species;
-    for i in 0..count {
+    for (i, chapter) in story.chapters.iter().enumerate().take(count) {
         let x = left + i as f32 * (each + gap);
         let middle = x + each / 2.0;
         let pic = each.min(200.0);
@@ -221,7 +221,7 @@ fn chapters(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, stor
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
             continue;
         }
-        let title = story.chapters[i].title;
+        let title = chapter.title;
         let response = ui.interact(fit.rect(x, line - 150.0, each, 210.0), ui.scope_id().with(("part", i)), Sense::click());
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i == part, title));
         let response = response.on_hover_cursor(CursorIcon::PointingHand);
