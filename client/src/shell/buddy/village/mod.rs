@@ -275,6 +275,9 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     // Snow, sparks and a view on its way want the next frame.
     if frame.moving() {
         kit::smooth::next(ui.ctx());
+        if kit::smooth::drawn(ui.ctx()) {
+            crate::services::log::info("Home is slow on this PC: Medium now goes without the light and shadows");
+        }
     }
 
     let Some(moment) = moment else {

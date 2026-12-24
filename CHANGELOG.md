@@ -24,7 +24,8 @@ Semantic Versioning.
 - **Buddies on Home are lit by what's around them:** the fire, lamps, sun or moon light them and they cast
   real shadows. On High end they also shade themselves. Potato stays as before.
 - **Real ice:** light moves inside igloos, ice blocks and other ice things, with a warm glow where a
-  fire is inside. Graphics on Potato goes without.
+  fire is inside. Graphics on Potato goes without. A PC that can't keep up on Medium drops the light and
+  shadows by itself.
 - **Your weather in your village:** type your town under Settings > Look and Home shows its weather and
   time of day. It's off until you do.
 - **The card tables have sound:** cards sliding and turning and real chips at Igloo 21 and Hold'em. Settings
