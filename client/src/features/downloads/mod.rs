@@ -380,6 +380,10 @@ impl Feature for Downloads {
         banada_ui::Icon::Download
     }
 
+    fn news(&self) -> Option<String> {
+        (!self.running.is_empty()).then(|| format!("Downloading {}", plural(self.running.len(), "pack")))
+    }
+
     fn card(&self) -> Card {
         let (status, mut badge) = match &self.list {
             List::Loading => ("Loading the downloads list…".to_owned(), None),

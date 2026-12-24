@@ -322,7 +322,7 @@ fn the_reveal_fits_every_window() {
     let mut wrong = Vec::new();
     for window in windows() {
         for name in [NAME, "Bo"] {
-            let page = layout::reveal(window, name, &words::welcome_back(name), Some(OWNER), &measure);
+            let page = layout::reveal(window, name, &words::welcome_back(name), &measure);
             let what = format!("reveal {name} {}x{}", window.width(), window.bottom());
             let s = page.stage;
             let parts: Parts = vec![

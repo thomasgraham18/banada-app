@@ -230,25 +230,6 @@ pub fn paint_unlit(painter: &Painter, rect: Rect, what: Sticker) {
     painter.add(Shape::mesh(mesh));
 }
 
-/// The part of the picture inside the circle, over `rect`: light spreading
-/// over the village.
-pub fn paint_in_circle(painter: &Painter, rect: Rect, what: Sticker, center: Pos2, radius: f32) {
-    let shape = circle_in(rect, center, radius);
-    if shape.len() < 3 {
-        return;
-    }
-    let texture = texture(painter.ctx(), what, 0);
-    let mut mesh = Mesh::with_texture(texture.id());
-    for &p in &shape {
-        let uv = pos2((p.x - rect.left()) / rect.width(), (p.y - rect.top()) / rect.height());
-        mesh.vertices.push(Vertex { pos: p, uv, color: Color32::WHITE });
-    }
-    for i in 1..shape.len() as u32 - 1 {
-        mesh.indices.extend([0, i, i + 1]);
-    }
-    painter.add(Shape::mesh(mesh));
-}
-
 /// The corners of what a circle and a rectangle share (empty: nothing).
 pub fn circle_in(rect: Rect, center: Pos2, radius: f32) -> Vec<Pos2> {
     const CORNERS: usize = 96;

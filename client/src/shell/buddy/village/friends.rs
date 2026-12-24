@@ -239,7 +239,8 @@ pub(super) fn after(ui: &mut egui::Ui, people: Vec<Person>, places: &[lineup::Pl
     set_apart(&mut hits);
     for (person, hit) in people.into_iter().zip(hits) {
         let place = &places[person.who];
-        let Some(&Placed { name: words, .. }) = placed.get(person.plate) else { continue };
+        // (A picture leaves some names out.)
+        let Some(&Placed { name: words, .. }) = placed.get(person.plate).filter(|p| p.rect.is_positive()) else { continue };
         let bar = person.marks.paint(ui.painter(), place, words);
         if !clicks {
             continue;

@@ -41,6 +41,13 @@ pub struct View {
     backdrop: Backdrop,
 }
 
+impl View {
+    /// The ground last asked for has been made.
+    pub fn ready(&self) -> bool {
+        self.backdrop.ready()
+    }
+}
+
 /// What it is shown from.
 pub struct Seen<'a> {
     pub igloo: &'a IglooSave,
@@ -76,7 +83,10 @@ pub fn firework_from(seen: &Seen, me: &str, my_buddy: &str) -> Option<String> {
 }
 
 /// The village laid out by `layout`, with its clicks.
-pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore, seen: &Seen, plots: &order::Plots, layout: &Layout) -> Option<Nav> {
+///
+/// `picture`: a picture of it alone, for the reveal: nothing answers, the
+/// player's own buddy isn't in it, and no name is put over these.
+pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore, seen: &Seen, plots: &order::Plots, layout: &Layout, picture: Option<&[Rect]>) -> Option<Nav> {
     let mut view = std::mem::take(&mut buddy.village);
     let moves = buddy.moves();
     let time = village_row::clock(ui, moves);
@@ -94,7 +104,7 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     // The buddy first: what it does decides what else is shown.
     let pal = layout.to_screen(scene::PAL.group, scene::PAL.x, scene::PAL.y);
     let stand = Stand::of(pal, scene::PAL.width * layout.per_unit(scene::PAL.y));
-    let moment = buddy.at_home(ui, settings, &door, stand);
+    let moment = picture.is_none().then(|| buddy.at_home(ui, settings, &door, stand));
 
     let wake = ui.ctx().clone();
     let you = lineup::you(settings.get(), igloo, seen.friends.rides(), || pc::card(move || wake.request_repaint()), seen.song.clone(), now);
@@ -107,7 +117,7 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     let things = games_ui::stall_on_hand(seen.stall);
     let standing = rules::standing(igloo, &things);
     // Arrange's own state, for as long as this frame takes it.
-    let mut arranging = buddy.arranging.take();
+    let mut arranging = if picture.is_none() { buddy.arranging.take() } else { None };
     let held = arranging.as_ref().and_then(|a| a.held().cloned());
     let yard = yard::Yard {
         igloo,
@@ -115,7 +125,7 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
         standing: &standing,
         held: held.as_ref(),
         residents: &residents,
-        glow: moment.dressed.buddy.glow,
+        glow: super::of(settings.get()).buddy.glow,
         time,
         moves,
     };
@@ -136,6 +146,7 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     let painter = ui.painter().clone();
     let mut stage = Stage::new(layout);
     stage.time = time;
+    stage.clear = picture.map_or_else(Vec::new, <[Rect]>::to_vec);
     let raising = sites::add(&mut stage, village, seen.friends.site(), swing, goal);
     let mut in_village = Vec::new();
     let mut igloos = Vec::new();
@@ -155,8 +166,10 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
         arrange::ground(&mut stage, arranging, &yard, &things, ui.input(|i| i.pointer.interact_pos()));
     }
     yard.add(&mut stage);
-    let (foot, _) = moment.now();
-    stage.stand_buddy(moment.dressed, scene::PAL, moment.now().1, |painter, _| moment.paint(painter));
+    let foot = moment.as_ref().map_or(pal, |m| m.now().0);
+    if let Some(moment) = &moment {
+        stage.stand_buddy(moment.dressed, scene::PAL, moment.now().1, |painter, _| moment.paint(painter));
+    }
     if let Some(me) = places.first().filter(|_| first == 1) {
         let name = stage.home_name(igloo.uses(Item::PaperStar));
         let line = home_line(me, &settings.get().buddy.name, awake);
@@ -174,7 +187,7 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
         sites::bandstand_notes(&painter, layout, time);
     }
     let (lantern, sparkler, cocoa) = yard::once(places.first().filter(|_| first == 1));
-    yard.front(&painter, layout, foot, stand.k, lantern, sparkler, cocoa);
+    yard.front(&painter, layout, foot, stand.k, lantern, sparkler && moment.is_some(), cocoa);
     // A burst also plays while the window isn't focused; with movement off it
     // stands still until its time is up.
     if let Some(burst) = &seen.burst {
@@ -186,8 +199,8 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
 
     // What is clicked: the group's sites, the friends, then the player's own.
     // While arranging, only the yard answers.
-    let still = arranging.is_none();
-    let mut nav = sites::after(ui, raising, &placed, can_go && still);
+    let still = arranging.is_none() && picture.is_none();
+    let mut nav = if picture.is_none() { sites::after(ui, raising, &placed, can_go && still) } else { None };
     let mut clicked = friends::after(ui, in_village, &places, &placed, still);
     if still {
         yard.name_older(ui, layout);
@@ -220,6 +233,10 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
         }
     }
 
+    let Some(moment) = moment else {
+        buddy.village = view;
+        return None;
+    };
     // Ellie Mae's rounds are on the clear snow left of the bear's door; with
     // things set out before her she keeps behind them, by the bear's side.
     let taken = standing.iter().any(|(_, at)| matches!(at, Spot::Sled | Spot::Chair | Spot::Campfire));
