@@ -7,6 +7,10 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Mr. Walrus reacts** at Igloo 21: a chuckle, a laugh, a hum or a grumble at how your hand goes.
+- **Button clicks:** a soft keyboard tap on Banada's buttons, with its own switch under Settings > Sound.
+
 ## [0.110.0] - 2026-12-24
 
 <!-- release: big -->

@@ -43,6 +43,7 @@ pub mod screenshot;
 pub mod settings;
 pub mod sound;
 pub mod card_sounds;
+pub mod clicks;
 pub mod voices;
 pub mod place_sounds;
 pub mod space;

@@ -132,7 +132,22 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
     let cheers = came_out_ahead(gain) || show.is_some_and(|s| s.side_head);
     let bust = result && table.rounds().flat_map(|r| &r.hands).all(|h| h.outcome == Some(Outcome::Bust));
     let lost = result && !cheers && !bust && table.rounds().flat_map(|r| &r.hands).any(|h| matches!(h.outcome, Some(Outcome::Lose | Outcome::Bust)));
-    voices::round(result, (cheers || bust || lost).then_some(cheers), frame.time);
+    // What Mr. Walrus may make a noise about.
+    let hands: Vec<_> = table.rounds().flat_map(|r| &r.hands).collect();
+    // Much: a doubled hand, two hands, or a quarter of their shells.
+    let quarter = gain.shells != 0 && banada_core::shells::Shells::from(gain.shells.unsigned_abs()).times(4) >= frame.save.total();
+    let big = result && (hands.len() > 1 || hands.iter().any(|h| h.doubled) || quarter);
+    let blackjack = result && hands.iter().any(|h| matches!(h.outcome, Some(Outcome::Blackjack | Outcome::EvenMoney)));
+    voices::round(result, (cheers || bust || lost).then_some(cheers), voices::Ended { blackjack, bust, big }, frame.time);
+    let turn = show.filter(|s| !result && s.stage == At::Play).and_then(|s| {
+        let h = current(s, table)?;
+        let cards: Vec<_> = s.hands.get(h)?.cards.iter().map(|c| c.1).collect();
+        Some((h, cards.len(), rules::total(&cards).0))
+    });
+    voices::hand(turn, frame.time);
+    if turn.is_some() && voices::HAVE {
+        ui.ctx().request_repaint_after(Duration::from_secs(5));
+    }
     let mine = show.filter(|_| !result).and_then(|s| {
         let cards: Vec<_> = s.hands.get(current(s, table)?)?.cards.iter().map(|c| c.1).collect();
         Some(rules::total(&cards).0)

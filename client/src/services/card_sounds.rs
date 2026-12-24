@@ -157,6 +157,11 @@ pub fn tick(ctx: &egui::Context, notch: Option<u8>) {
     }
 }
 
+/// Whether a card or chip sound waits to be played by egui's time `by`.
+pub fn due_by(by: f64) -> bool {
+    QUEUE.with_borrow(|q| q.due.iter().any(|&(at, _)| at <= by))
+}
+
 /// What waits, for the tests of the tables.
 #[cfg(test)]
 pub fn waiting() -> Vec<(f64, Cue)> {

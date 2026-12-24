@@ -106,6 +106,7 @@ fn one(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
         Id::Rude => flag(ui, size, desk, o, !s.skip_unhinged, |s, on| s.skip_unhinged = !on),
         Id::CardSounds => flag(ui, size, desk, o, !s.skip_card_sounds, |s, on| s.skip_card_sounds = !on),
         Id::CardVolume => card_volume(ui, size, desk, o),
+        Id::Clicks => flag(ui, size, desk, o, !s.skip_clicks, |s, on| s.skip_clicks = !on),
         Id::Voices => flag(ui, size, desk, o, !s.skip_voices, |s, on| s.skip_voices = !on),
         Id::VoiceVolume => {
             if let Some(at) = volume(ui, size, o, s.skip_voices, s.voice_volume) {
