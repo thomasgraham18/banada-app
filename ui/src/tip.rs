@@ -268,6 +268,10 @@ fn side_bet_words(kind: SideKind) -> (Color32, &'static str, &'static str) {
         SideKind::Pairs => (Color32::from_rgb(0xff, 0x7e, 0xb6), "Pairs", "Your first two cards match."),
         SideKind::Poker => (Color32::from_rgb(0xb4, 0x9c, 0xff), "21+3", "Your two cards and the Walrus\u{2019}s open card make a poker hand."),
         SideKind::Bounty => (Color32::from_rgb(0xff, 0xd2, 0x7a), "King\u{2019}s Bounty", "Your first two cards make 20."),
+        SideKind::Bust => (Color32::from_rgb(0xff, 0xd2, 0x7a), "Bust", "The Walrus goes over 21. The more cards it takes him, the more it pays. Paid when the round ends."),
+        SideKind::Lucky => (Color32::from_rgb(0xff, 0xd2, 0x7a), "Lucky Three", "Your two cards and the Walrus\u{2019}s open card, added up."),
+        SideKind::Match => (Color32::from_rgb(0xff, 0xd2, 0x7a), "Match the Walrus", "Your cards of the same rank as his open card. Two matches add up."),
+        SideKind::Suited => (Color32::from_rgb(0xff, 0xd2, 0x7a), "Suited", "Your first two cards share a suit."),
     }
 }
 
@@ -290,6 +294,36 @@ pub fn side_bet_rows(kind: SideKind) -> &'static [(&'static str, Hand)] {
             ("Suited 20", &[("J", 0), ("Q", 0)]),
             ("Two kings", &[("K", 0), ("K", 2)]),
             ("Any other 20", &[("10", 1), ("J", 2)]),
+        ],
+        SideKind::Bust => &[
+            ("8 or more cards", &[("A", 0), ("A", 1), ("A", 2), ("2", 0), ("2", 1), ("2", 2), ("3", 3), ("K", 1)]),
+            ("7 cards", &[("A", 0), ("A", 1), ("2", 2), ("2", 3), ("3", 0), ("4", 1), ("K", 2)]),
+            ("6 cards", &[("A", 3), ("2", 1), ("3", 2), ("2", 0), ("6", 1), ("K", 3)]),
+            ("5 cards", &[("2", 0), ("3", 1), ("4", 2), ("3", 3), ("10", 0)]),
+            ("4 cards", &[("5", 0), ("3", 1), ("6", 2), ("K", 3)]),
+            ("3 cards", &[("10", 1), ("6", 2), ("K", 0)]),
+        ],
+        SideKind::Lucky => &[
+            ("Three 7s, one suit", &[("7", 3), ("7", 3), ("7", 3)]),
+            ("Three 7s", &[("7", 0), ("7", 1), ("7", 2)]),
+            ("21, one suit", &[("9", 1), ("4", 1), ("8", 1)]),
+            ("21", &[("K", 0), ("5", 2), ("6", 3)]),
+            ("20", &[("K", 1), ("6", 0), ("4", 2)]),
+            ("19", &[("10", 2), ("5", 1), ("4", 3)]),
+        ],
+        // The last card of each hand is his.
+        SideKind::Match => &[
+            ("Both match, both suits", &[("9", 1), ("9", 1), ("9", 1)]),
+            ("Both match, one suit", &[("9", 1), ("9", 2), ("9", 1)]),
+            ("One match, same suit", &[("9", 1), ("4", 0), ("9", 1)]),
+            ("Both match", &[("9", 0), ("9", 2), ("9", 1)]),
+            ("One match", &[("9", 2), ("4", 0), ("9", 1)]),
+        ],
+        SideKind::Suited => &[
+            ("King and queen", &[("K", 3), ("Q", 3)]),
+            ("Blackjack", &[("A", 2), ("J", 2)]),
+            ("Pair", &[("6", 1), ("6", 1)]),
+            ("Any other", &[("3", 0), ("9", 0)]),
         ],
     }
 }
@@ -337,7 +371,8 @@ fn side_bet(ui: &mut Ui, kind: SideKind, chips: u32, color: Color32, title: &str
 fn paint_hand(painter: &Painter, at: Pos2, hand: Hand) {
     let middle = (hand.len() as f32 - 1.0) / 2.0;
     for (i, &(rank, suit)) in hand.iter().enumerate() {
-        let turn = (i as f32 - middle) * 10.0;
+        // A long hand fans no wider than five cards do, clear of its name.
+        let turn = (i as f32 - middle) * (20.0 / middle.max(1.0)).min(10.0);
         let min = at + vec2(i as f32 * STEP, turn.abs() / 5.0);
         paint_card(painter, min, turn.to_radians(), rank, suit);
     }
@@ -445,7 +480,7 @@ mod tests {
 
     #[test]
     fn every_side_bet_line_has_its_hand() {
-        for kind in SideKind::ALL {
+        for kind in SideKind::EVERY {
             assert_eq!(side_bet_rows(kind).len(), kind.table().len(), "{kind:?}");
         }
     }
