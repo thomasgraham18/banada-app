@@ -231,6 +231,12 @@ pub struct Parsed {
     pub loose: bool,
 }
 
+/// How deep lists and tables may sit inside each other. A mod pack can put any
+/// file in the config folder, and one nested without end would overflow the
+/// stack, which ends the whole program.
+const MAX_DEPTH: usize = 128;
+const TOO_DEEP: &str = "nested too deeply to read";
+
 /// Read a file's settings.
 pub fn parse(format: Format, text: &str) -> Result<Parsed, String> {
     // A byte-order mark: parse after it, spans still count from the file's start.
@@ -688,12 +694,12 @@ fn toml_value(text: &str, i: usize) -> Result<(Value, usize, bool), String> {
             Ok((Value::Str(s), i + end, true))
         }
         b'[' => {
-            let end = scan_brackets(rest, 0).ok_or("a list that never ends")?;
+            let end = scan_brackets(rest, 0)?.ok_or("a list that never ends")?;
             let literal = &rest[..end];
             Ok((list_value(literal, '#'), i + end, true))
         }
         b'{' => {
-            let end = scan_brackets(rest, 0).ok_or("a table that never ends")?;
+            let end = scan_brackets(rest, 0)?.ok_or("a table that never ends")?;
             let literal = &rest[..end];
             Ok((Value::Raw(literal.to_owned()), i + end, !literal.contains('\n')))
         }
@@ -730,18 +736,24 @@ fn bare_value(token: &str) -> Value {
     Value::Raw(token.to_owned())
 }
 
-/// The index after the bracket that closes the one at `i` (strings and `#` comments skipped).
-fn scan_brackets(s: &str, i: usize) -> Option<usize> {
+/// The index after the bracket that closes the one at `i` (strings and `#` comments skipped),
+/// `None` if nothing does. `Err`: deeper than [`MAX_DEPTH`].
+fn scan_brackets(s: &str, i: usize) -> Result<Option<usize>, &'static str> {
     let b = s.as_bytes();
     let mut depth = 0usize;
     let mut j = i;
     while j < b.len() {
         match b[j] {
-            b'[' | b'{' => depth += 1,
+            b'[' | b'{' => {
+                depth += 1;
+                if depth > MAX_DEPTH {
+                    return Err(TOO_DEEP);
+                }
+            }
             b']' | b'}' => {
                 depth -= 1;
                 if depth == 0 {
-                    return Some(j + 1);
+                    return Ok(Some(j + 1));
                 }
             }
             b'"' | b'\'' => {
@@ -763,7 +775,7 @@ fn scan_brackets(s: &str, i: usize) -> Option<usize> {
         }
         j += 1;
     }
-    None
+    Ok(None)
 }
 
 /// A `[…]` literal: a list of strings, a list of other plain values, or raw text.
@@ -878,10 +890,12 @@ struct Json<'a> {
     i: usize,
     comments: Vec<String>,
     out: Parsed,
+    /// Lists and objects open around `i`.
+    depth: usize,
 }
 
 fn parse_json(text: &str) -> Result<Parsed, String> {
-    let mut j = Json { s: text, b: text.as_bytes(), i: 0, comments: Vec::new(), out: Parsed::default() };
+    let mut j = Json { s: text, b: text.as_bytes(), i: 0, comments: Vec::new(), out: Parsed::default(), depth: 0 };
     j.ws();
     if j.i >= j.b.len() {
         return Ok(j.out);
@@ -919,8 +933,9 @@ impl Json<'_> {
                 self.out.loose = true;
                 self.i = end;
             } else if self.s[self.i..].starts_with("/*") {
-                let end = self.s[self.i + 2..].find("*/").map_or(self.s.len(), |e| self.i + 2 + e + 2);
-                let body = self.s[self.i + 2..end.saturating_sub(2).max(self.i + 2)].trim();
+                // Without a closing */ the comment runs to the end: nothing to cut off there.
+                let (close, end) = self.s[self.i + 2..].find("*/").map_or((self.s.len(), self.s.len()), |e| (self.i + 2 + e, self.i + 2 + e + 2));
+                let body = self.s[self.i + 2..close].trim();
                 for line in body.lines() {
                     self.comments.push(line.trim().trim_start_matches('*').trim().to_owned());
                 }
@@ -958,12 +973,17 @@ impl Json<'_> {
         let help = std::mem::take(&mut self.comments);
         let start = self.i;
         let c = *self.b.get(self.i).ok_or_else(|| self.err("a value is missing"))?;
-        let value = match c {
-            b'{' => {
-                self.object(path)?;
-                return Ok(None);
+        if matches!(c, b'{' | b'[') {
+            // `value` calls itself through these two, so this is where the depth is held.
+            if self.depth == MAX_DEPTH {
+                return Err(self.err(TOO_DEEP));
             }
-            b'[' => return self.array(path, &help, emit),
+            self.depth += 1;
+            let inside = if c == b'{' { self.object(path).map(|()| None) } else { self.array(path, &help, emit) };
+            self.depth -= 1;
+            return inside;
+        }
+        let value = match c {
             b'"' | b'\'' => Value::Str(self.string()?),
             b't' if self.s[self.i..].starts_with("true") => {
                 self.i += 4;
@@ -1651,5 +1671,89 @@ mod tests {
         assert_eq!(Format::from_name("a.json5"), Some(Format::Json));
         assert_eq!(Format::from_name("map.png"), None);
         assert_eq!(Format::from_name("noext"), None);
+    }
+
+    #[test]
+    fn deep_nesting_is_refused() {
+        const N: usize = 200_000;
+        let json = ["[".repeat(N), "{\"a\":".repeat(N), "[{a:".repeat(N), format!("{}{}", "[".repeat(N), "]".repeat(N))];
+        for text in &json {
+            assert!(parse(Format::Json, text).unwrap_err().contains(TOO_DEEP));
+            assert!(validate(Format::Json, text).is_err());
+        }
+        let toml = [
+            format!("a = {}{}\n", "[".repeat(N), "]".repeat(N)),
+            format!("a = {}1{}\n", "{b=".repeat(N), "}".repeat(N)),
+            format!("a = {}", "[".repeat(N)),
+        ];
+        for text in &toml {
+            assert!(parse(Format::Toml, text).unwrap_err().contains(TOO_DEEP));
+            assert!(validate(Format::Toml, text).is_err());
+        }
+        // Nothing else recurses: these only have to come back.
+        for text in ["[".repeat(N), "{\"a\":".repeat(N), format!("a: {}{}\n", "[".repeat(N), "]".repeat(N)), format!("#Default: {}\na = 1\n", "[".repeat(N))] {
+            for f in [Format::Toml, Format::Properties, Format::Yaml, Format::Text] {
+                let _ = parse(f, &text);
+                let _ = validate(f, &text);
+            }
+        }
+        // Dotted keys nest only inside the `toml` crate, which has its own limit.
+        for text in [format!("{}a = 1\n", "a.".repeat(N)), format!("[{}a]\n", "a.".repeat(N))] {
+            assert!(validate(Format::Toml, &text).is_err());
+        }
+    }
+
+    #[test]
+    fn nesting_under_the_limit_still_reads() {
+        let n = MAX_DEPTH;
+        let arrays = format!("{}{}", "[".repeat(n), "]".repeat(n));
+        parse(Format::Json, &arrays).unwrap();
+        let objects = format!("{}1{}", "{\"a\":".repeat(n), "}".repeat(n));
+        assert_eq!(parse(Format::Json, &objects).unwrap().settings[0].path.len(), n);
+        parse(Format::Toml, &format!("a = {arrays}\n")).unwrap();
+        // One more is too many.
+        assert!(parse(Format::Json, &format!("[{arrays}]")).is_err());
+        assert!(parse(Format::Toml, &format!("a = [{arrays}]\n")).is_err());
+        // The limit is on depth, not on how many there are.
+        parse(Format::Json, &format!("[{}]", "[1],{},".repeat(n * 2))).unwrap();
+    }
+
+    /// Parsing may fail, but never panics, and every span can be cut out.
+    fn survives(text: &str) {
+        for f in [Format::Toml, Format::Json, Format::Properties, Format::Yaml, Format::Text] {
+            if let Ok(p) = parse(f, text) {
+                for setting in &p.settings {
+                    assert!(text.get(setting.span.clone()).is_some(), "{f:?} {text:?}");
+                }
+            }
+            let _ = validate(f, text);
+        }
+    }
+
+    #[test]
+    fn unfinished_and_multibyte_text_never_panics() {
+        for text in ["/*a€", "/*", "/", "\"\\", "\"\\u12", "'€", "\u{feff}", "{\"a\": 1 /*é", "[/*😀"] {
+            survives(text);
+        }
+        for c in ["é", "€", "😀"] {
+            for before in ["/*", "// ", "# ", "\"", "'", "\"\\", "\"\\u", "{", "{a", "{\"", "a = ", "a = \"", "a = \"\"\"", "a: ", "a=\\", ""] {
+                survives(&format!("{before}{c}"));
+                survives(&format!("{before}a{c}"));
+            }
+        }
+    }
+
+    #[test]
+    fn cut_and_spoiled_samples_never_panic() {
+        let json5 = "{\n  // Speed €\n  speed: 2.0,\n  'name': 'é \\u00e9 \\\"x\\\"',\n  /* é */ on: true,\n}\n";
+        for sample in [FORGE, JSONC, json5, PROPS, YAML, "\u{feff}a = \"\"\"é\n€\"\"\"\n"] {
+            for cut in (0..=sample.len()).filter(|&i| sample.is_char_boundary(i)) {
+                let head = &sample[..cut];
+                survives(head);
+                for tail in ["€", "\"", "/*", "["] {
+                    survives(&format!("{head}{tail}"));
+                }
+            }
+        }
     }
 }
