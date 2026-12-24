@@ -67,6 +67,19 @@ pub struct Seen<'a> {
     pub burst: Option<Burst>,
 }
 
+/// What Mr. Walrus says of the village's lantern.
+const WHO_HUNG_IT: &str = "No idea who hung that. I do know it stays lit. Don't ask how I know.";
+
+fn who_hung_it(ui: &egui::Ui, lamp: Rect) {
+    let response = ui.interact(lamp, ui.scope_id().with("lantern"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Lantern"));
+    egui::Popup::menu(&response).show(|ui| {
+        ui.set_max_width(260.0);
+        ui.label(egui::RichText::new("Mr. Walrus").color(kit::accent()));
+        ui.label(WHO_HUNG_IT);
+    });
+}
+
 /// Who has which plot, with the list of them brought up to date.
 pub fn plots(settings: &mut SettingsStore, friends: &Friends) -> order::Plots {
     let others: Vec<(&str, bool)> = friends.others().iter().map(|f| (f.key.as_str(), f.here)).collect();
@@ -178,12 +191,28 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     let raising = sites::add(&mut stage, village, seen.friends.site(), swing, goal);
     let mut in_village = Vec::new();
     let mut igloos = Vec::new();
+    // The one lantern: at the igloo of whoever it waits for, else on the square.
+    let friends: Vec<(&str, bool)> = others.iter().map(|f| (f.key.as_str(), f.here)).collect();
+    let holder = order::lantern(&settings.get().village_plots, &friends, &today);
+    let at_plot = holder.and_then(|friend| {
+        let &(plot, _) = plots.drawn.iter().find(|p| p.1 == friend)?;
+        let plot = layout.plots.get(plot).copied()?;
+        Some((friend, plot))
+    });
+    let lamp = match at_plot {
+        Some((_, plot)) => stage.lantern(plot.buddy, (plot.buddy.x - plot.igloo.x).signum()),
+        None => stage.lantern(scene::LANTERN, 1.0),
+    };
+    let back = holder.filter(|&i| {
+        let kept = settings.get().village_plots.iter().find(|p| p.key == others[i].key);
+        kept.is_some_and(|p| p.back == today)
+    });
     for &(plot, friend) in &plots.drawn {
         let Some(plot) = layout.plots.get(plot).copied() else { continue };
         let kept = settings.get().village_plots.iter().find(|p| p.key == others[friend].key);
         let away = order::away_words(kept.map_or("", |p| &p.here), &today);
         let who = first + friend;
-        in_village.push(friends::add(ui, &mut stage, &painter, who, &places[who], plot, &away, moves));
+        in_village.push(friends::add(ui, &mut stage, &painter, who, &places[who], plot, &away, back == Some(friend), moves));
         igloos.push(layout.rect(plot.igloo, vec2(84.0, 44.0)));
     }
     let rest: Vec<usize> = plots.rest.iter().map(|f| first + f).collect();
@@ -242,6 +271,7 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     let mut nav = if picture.is_none() { sites::after(ui, raising, &placed, can_go && still) } else { None };
     let mut clicked = friends::after(ui, in_village, &places, &placed, still);
     if still {
+        who_hung_it(ui, lamp.translate(frame.depth.at(lamp.center().y)));
         yard.name_older(ui, layout);
     }
     if let Some(more) = more.filter(|_| still) {
