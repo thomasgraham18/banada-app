@@ -75,7 +75,7 @@ impl Layout {
         match slot {
             None => Seat { mid: true, left: false, foot: pos2(places.cx, places.yb + self.p(8.0, 5.0)), size: self.p(150.0, 92.0), cards: pos2(places.cx, places.yb + self.p(20.0, 10.0)) },
             Some(i) => {
-                let (foot, mut cards) = places.seat(i);
+                let (foot, mut cards) = rim_seat(places, i);
                 // (Igloo 21 lowers its upper seats' cards a little; this drawing doesn't.)
                 if i == 1 || i == 2 {
                     cards.y -= self.p(6.0, 0.0);
@@ -121,4 +121,19 @@ impl Layout {
     pub fn raise(&self) -> (f32, f32) {
         (self.p(8.0, 5.0), self.p(26.0, 17.0))
     }
+}
+
+/// A seat round the rim of this table: where a friend's buddy stands, and the
+/// middle of their cards.
+fn rim_seat(places: &Places, i: usize) -> (Pos2, Pos2) {
+    let (side, deg) = [(-1.0_f32, 44.0_f32), (-1.0, 13.0), (1.0, 13.0), (1.0, 44.0)][i.min(3)];
+    let a = deg.to_radians();
+    let at = |k: f32| pos2(places.cx + side * k * places.rx * a.cos(), places.cy + k * places.ry * a.sin());
+    let mut buddy = at(1.0 + places.pick(92.0, 58.0) / places.rx);
+    buddy.y += places.pick(26.0, 16.0);
+    let mut cards = at(places.pick(0.76, 0.77));
+    if deg < 20.0 {
+        cards.y += places.pick(6.0, 0.0);
+    }
+    (buddy, cards)
 }

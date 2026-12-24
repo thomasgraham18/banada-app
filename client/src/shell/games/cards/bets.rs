@@ -11,7 +11,7 @@ use banada_core::{
     shells::Shells,
 };
 
-use crate::games::economy::Treat;
+use crate::shell::games::full_table::Why;
 
 /// What the chips of the rack are worth, in chips.
 pub(super) const CHIPS: [u32; 5] = [5, 10, 25, 50, 100];
@@ -45,7 +45,8 @@ pub(super) enum Press {
     Clear,
     Double,
     Max,
-    Treat(Treat),
+    /// The last round again: every hand and side bet, in today's chips.
+    Repeat([PlaceBet; 3]),
 }
 
 /// What shakes because no more goes there.
@@ -67,9 +68,11 @@ pub(super) struct Bets {
     pub on: [PlaceBet; 3],
     /// The chip a press on a place puts down: it stays picked.
     pub picked: usize,
-    /// A treat is bet instead: the chips wait, out of sight.
-    pub treat: Option<Treat>,
+    /// It is picked up, and lit in the rack.
+    pub up: bool,
     history: Vec<[PlaceBet; 3]>,
+    /// Repeat was pressed too early: do it once the table is clear.
+    pub again: bool,
     /// Where a chip was last put: what ×2 and Max go on.
     last: usize,
     /// The shells the player chose.
@@ -80,7 +83,7 @@ pub(super) struct Bets {
 
 impl Default for Bets {
     fn default() -> Self {
-        Bets { on: Default::default(), picked: 0, treat: None, history: Vec::new(), last: MIDDLE, meant: None, unit: None }
+        Bets { on: Default::default(), picked: 0, up: false, history: Vec::new(), again: false, last: MIDDLE, meant: None, unit: None }
     }
 }
 
@@ -96,28 +99,25 @@ impl Bets {
         self.on.iter().map(PlaceBet::total).sum()
     }
 
-    /// The bets of the hands alone: the table's top bet is shared by these.
+    /// The bets of the hands alone.
     pub fn mains(&self) -> u32 {
         self.on.iter().map(|p| p.main).sum()
     }
 
-    pub fn side_total(&self) -> u32 {
-        self.total() - self.mains()
-    }
-
     /// Does an outer place have a bet?
     pub fn outer(&self) -> bool {
-        self.treat.is_none() && (self.on[0].main > 0 || self.on[2].main > 0)
+        self.on[0].main > 0 || self.on[2].main > 0
     }
 
-    /// What may still go on a hand's bet with `purse` chips in all.
-    fn room(&self, purse: u32) -> u32 {
-        MAX_BET.saturating_sub(self.mains()).min(purse.saturating_sub(self.total()))
+    /// What may still go on the bet at `spot` with `purse` chips in all: each
+    /// hand has its own top bet.
+    pub fn room(&self, spot: usize, purse: u32) -> u32 {
+        MAX_BET.saturating_sub(self.on[spot].main).min(purse.saturating_sub(self.total()))
     }
 
     /// The place ×2 and Max go on: where a chip was last put, else one with a
     /// bet, the middle first.
-    fn target(&self) -> usize {
+    pub fn target(&self) -> usize {
         match () {
             _ if self.on[self.last].main > 0 => self.last,
             _ => [MIDDLE, 0, 2].into_iter().find(|i| self.on[*i].main > 0).unwrap_or(MIDDLE),
@@ -125,46 +125,63 @@ impl Bets {
     }
 
     pub fn can_undo(&self) -> bool {
-        !self.history.is_empty() || self.treat.is_some()
+        !self.history.is_empty()
     }
 
     pub fn can_clear(&self) -> bool {
-        self.total() > 0 || self.treat.is_some()
+        self.total() > 0
     }
 
     pub fn can_double(&self, purse: u32) -> bool {
         let n = self.on[self.target()].main;
-        self.treat.is_none() && n > 0 && n <= self.room(purse)
+        n > 0 && n <= self.room(self.target(), purse)
     }
 
     pub fn can_max(&self, purse: u32) -> bool {
-        // After a treat the table is taken to be empty again.
-        if self.treat.is_some() {
-            return purse >= MIN_BET;
-        }
-        self.room(purse) > 0
+        self.max_step(purse).is_some()
     }
 
     /// What Max would bring the bet it goes on to.
     pub fn most(&self, purse: u32) -> u32 {
-        match self.treat {
-            Some(_) => MAX_BET.min(purse),
-            None => self.on[self.target()].main + self.room(purse),
+        self.on[self.target()].main + self.room(self.target(), purse)
+    }
+
+    /// What one more press of Max makes of the table: the first of these that
+    /// puts anything down. The bet of the hand a chip last went on; its side
+    /// bets; the other hands' bets; their side bets. `None`: all is filled.
+    fn max_step(&self, purse: u32) -> Option<[PlaceBet; 3]> {
+        let at = self.target();
+        let others: Vec<usize> = [2, MIDDLE, 0].into_iter().filter(|p| *p != at).collect();
+        let mut on = self.on;
+        // In fives, as the chips are.
+        let mut left = purse.saturating_sub(self.total()) / MIN_BET * MIN_BET;
+        let mut fill = |n: &mut u32, most: u32| {
+            let put = most.saturating_sub(*n).min(left);
+            (*n, left) = (*n + put, left - put);
+            put > 0
+        };
+        for (spots, sides) in [(&[at][..], false), (&[at][..], true), (&others[..], false), (&others[..], true)] {
+            let mut any = false;
+            for &p in spots {
+                match sides {
+                    false => any |= fill(&mut on[p].main, MAX_BET),
+                    true if on[p].main > 0 => on[p].sides.iter_mut().for_each(|n| any |= fill(n, SIDE_MAX)),
+                    true => {}
+                }
+            }
+            if any {
+                return Some(on);
+            }
         }
+        None
     }
 
     /// One press. `purse`: the chips there are in all, those on the table
-    /// included. Returns what should shake, if nothing more goes there.
+    /// included. Returns what should shake, if nothing goes there.
     pub fn press(&mut self, press: Press, purse: u32) -> Option<Full> {
+        let free = purse.saturating_sub(self.total());
+        let chip = CHIPS[self.picked];
         match press {
-            Press::Treat(treat) => {
-                self.treat = (self.treat != Some(treat)).then_some(treat);
-                None
-            }
-            Press::Undo if self.treat.is_some() => {
-                self.treat = None;
-                None
-            }
             Press::Undo => {
                 if let Some(before) = self.history.pop() {
                     self.on = before;
@@ -174,7 +191,6 @@ impl Bets {
                 None
             }
             Press::Clear => {
-                self.treat = None;
                 if self.total() > 0 {
                     self.history.push(self.on);
                     self.on = Default::default();
@@ -182,47 +198,51 @@ impl Bets {
                 }
                 None
             }
+            // A click on a chip only picks it up.
             Press::Chip(chip) => {
-                // A click picks a chip; a click on the picked one puts it on
-                // the middle place.
-                if chip == self.picked {
-                    self.press(Press::Ring(MIDDLE), purse)
-                } else {
-                    self.after_a_treat();
-                    self.picked = chip.min(CHIPS.len() - 1);
-                    None
-                }
+                (self.picked, self.up) = (chip.min(CHIPS.len() - 1), true);
+                None
             }
             Press::Ring(spot) => {
                 // The first hand is the middle one.
-                let middle_first = spot != MIDDLE && self.on[spot].main == 0 && (self.mains() == 0 || self.treat.is_some());
-                if middle_first {
+                if spot != MIDDLE && self.on[spot].main == 0 && self.mains() == 0 {
                     return Some(Full::Ring(MIDDLE));
                 }
-                self.after_a_treat();
-                let n = CHIPS[self.picked].min(self.room(purse));
-                if n == 0 {
+                if !self.up {
+                    return Some(Full::Ring(spot));
+                }
+                // A chip too large for the hand puts down what fits.
+                let n = chip.min(MAX_BET.saturating_sub(self.on[spot].main));
+                if n == 0 || n > free {
                     return Some(Full::Pile(spot));
                 }
                 self.put(|on| on[spot].main += n, spot);
                 None
             }
             Press::Tab(spot, side) => {
-                self.after_a_treat();
-                if self.on[spot].main == 0 {
+                // A side bet with no hand under it brings the smallest chip to
+                // the ring, in the same step (one Undo takes both).
+                let bare = self.on[spot].main == 0;
+                if bare && !self.up {
                     return Some(Full::Ring(spot));
                 }
-                // A chip larger than a side bet may ever be is not for it.
-                if CHIPS[self.picked] > SIDE_MAX {
-                    return Some(Full::Side(spot, side));
+                if bare && spot != MIDDLE && self.mains() == 0 {
+                    return Some(Full::Ring(MIDDLE));
                 }
+                let along = if bare { CHIPS[0] } else { 0 };
                 let now = self.on[spot].sides[side];
-                let n = CHIPS[self.picked].min(SIDE_MAX - now.min(SIDE_MAX)).min(purse.saturating_sub(self.total()));
+                let n = chip.min(SIDE_MAX.saturating_sub(now));
                 // Under the least a side bet may be it would be refused.
-                if n == 0 || now + n < MIN_BET {
+                if !self.up || n == 0 || n + along > free || now + n < MIN_BET {
                     return Some(Full::Side(spot, side));
                 }
-                self.put(|on| on[spot].sides[side] += n, spot);
+                self.put(
+                    |on| {
+                        on[spot].main += along;
+                        on[spot].sides[side] += n;
+                    },
+                    spot,
+                );
                 None
             }
             Press::Double => {
@@ -233,15 +253,39 @@ impl Bets {
                 }
                 None
             }
+            Press::Repeat(bets) => {
+                // All of it or nothing.
+                if bets.iter().map(PlaceBet::total).sum::<u32>() <= purse {
+                    self.up = false;
+                    self.put(|on| *on = bets, MIDDLE);
+                    self.keep_within(purse);
+                }
+                None
+            }
             Press::Max => {
-                self.after_a_treat();
-                let (spot, n) = (self.target(), self.room(purse));
-                if n > 0 {
-                    self.put(|on| on[spot].main += n, spot);
+                let at = self.target();
+                if let Some(next) = self.max_step(purse) {
+                    self.put(|on| *on = next, at);
                 }
                 None
             }
         }
+    }
+
+    /// The chip lit in the rack; none when it was put down.
+    pub fn lit(&self) -> usize {
+        if self.up { self.picked } else { usize::MAX }
+    }
+
+    /// `last` round's bets, `(spot, bet)` in chips of `then` shells, in today's.
+    pub fn again(&self, last: &[(usize, PlaceBet)], then: Shells) -> Option<[PlaceBet; 3]> {
+        let unit = self.unit?;
+        let now = |n: u32, most: u32| nearest(if n == 0 { Shells::ZERO } else { rules::in_shells(n.into(), then) }, unit, most);
+        let mut bets: [PlaceBet; 3] = Default::default();
+        for &(spot, bet) in last {
+            bets[spot.min(2)] = PlaceBet { main: now(bet.main, MAX_BET), sides: bet.sides.map(|s| now(s, SIDE_MAX)) };
+        }
+        (!last.is_empty()).then_some(bets)
     }
 
     /// Take a bet off the table: a side bet, or a hand's bet with its side
@@ -278,14 +322,6 @@ impl Bets {
         true
     }
 
-    /// A chip after a treat starts the bet anew.
-    fn after_a_treat(&mut self) {
-        if self.treat.take().is_some() {
-            self.history.push(self.on);
-            self.on = Default::default();
-        }
-    }
-
     fn put(&mut self, change: impl FnOnce(&mut [PlaceBet; 3]), spot: usize) {
         self.history.push(self.on);
         change(&mut self.on);
@@ -310,7 +346,7 @@ impl Bets {
             }
         }
         for spot in [0, 2, MIDDLE] {
-            let over = self.total().saturating_sub(purse).max(self.mains().saturating_sub(MAX_BET));
+            let over = self.total().saturating_sub(purse).max(self.on[spot].main.saturating_sub(MAX_BET));
             if over > 0 {
                 let main = self.on[spot].main.saturating_sub(over);
                 self.on[spot].main = if main < MIN_BET { 0 } else { main };
@@ -336,48 +372,28 @@ impl Bets {
         self.keep_within(purse);
     }
 
-    /// The last hand's bets as the save has them, unless some were chosen
-    /// since: `(spot, chips)` of `then` shells each.
-    pub fn remember(&mut self, last: &[(usize, u32)], then: Shells) {
-        if self.meant.is_none() && !last.is_empty() {
-            let mut meant: [Meant; 3] = Default::default();
-            for &(spot, n) in last {
-                meant[spot.min(2)].main = rules::in_shells(n.into(), then);
-            }
-            self.meant = Some(meant);
-            // To be worked out at today's chip.
-            self.unit = None;
-        }
-    }
-
-    /// The next hand: the bet of each place is put back, the side bets not.
-    pub fn put_back(&mut self, unit: Shells, purse: u32) {
+    /// The next hand: the table starts empty. `again` puts the last one back.
+    pub fn clear_for_next(&mut self, unit: Shells) {
         self.history.clear();
         self.on = Default::default();
         self.unit = Some(unit);
         self.last = MIDDLE;
-        let Some(mut meant) = self.meant else { return };
-        meant.iter_mut().for_each(|m| m.sides = Default::default());
-        self.meant = Some(meant);
-        for spot in [MIDDLE, 2, 0] {
-            let room = self.room(purse);
-            self.on[spot].main = nearest(meant[spot].main, unit, room);
-        }
+        self.meant = None;
     }
 
-    /// Are these the shells that were bet `last` time (`(spot, chips)` of
-    /// `then` shells), place for place?
-    pub fn same_as(&self, last: &[(usize, u32)], then: Shells) -> bool {
-        let unit = self.unit.unwrap_or(Shells::ZERO);
-        !last.is_empty()
-            && (0..3).all(|spot| {
-                let was = last.iter().find(|l| l.0 == spot).map_or(Shells::ZERO, |l| rules::in_shells(l.1.into(), then));
-                let now = match self.on[spot].main {
-                    0 => Shells::ZERO,
-                    n => rules::in_shells(n.into(), unit),
-                };
-                was == now
-            })
+    /// Why nothing more goes where `press` puts it.
+    pub fn why(&self, press: Press, _purse: u32) -> Why {
+        let hand = |spot: usize, want: u32| if MAX_BET.saturating_sub(self.on[spot].main) < want { Why::Table } else { Why::Shells };
+        match press {
+            Press::Ring(spot) if spot != MIDDLE && self.on[spot].main == 0 && self.mains() == 0 => Why::Middle,
+            Press::Tab(spot, _) if spot != MIDDLE && self.on[spot].main == 0 && self.mains() == 0 => Why::Middle,
+            Press::Ring(_) | Press::Tab(..) if !self.up => Why::NoChip,
+            Press::Tab(spot, side) if self.on[spot].sides[side] >= SIDE_MAX => Why::SideFull,
+            Press::Tab(..) => Why::Shells,
+            Press::Ring(spot) => hand(spot, 1),
+            Press::Double => hand(self.target(), self.on[self.target()].main),
+            _ => hand(self.target(), 1),
+        }
     }
 
     /// The places to deal to, from the Walrus's left (our right), with where

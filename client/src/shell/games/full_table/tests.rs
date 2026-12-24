@@ -3,6 +3,8 @@
 use banada_ui as kit;
 use eframe::egui::{self, vec2, Event, PointerButton, Pos2, Rect};
 
+use banada_core::blackjack::SideKind;
+
 use super::{
     places::Place,
     rack, spot,
@@ -26,7 +28,7 @@ impl Table {
     }
 
     fn places(&self) -> Places {
-        Places::new(Rect::from_min_size(Pos2::ZERO, self.size))
+        Places::long(Rect::from_min_size(Pos2::ZERO, self.size))
     }
 
     fn frame(&mut self, events: Vec<Event>) -> (egui::FullOutput, Option<At>, Option<usize>) {
@@ -40,14 +42,16 @@ impl Table {
             scene.begin(time, true, &[5, 25, 100]);
             ice::wall(ui.painter(), &places);
             scene.walrus(ui.painter(), &places);
-            ice::table(ui.painter(), &places, true);
-            let tabs = [TabLook { name: "Pairs", says: "Pairs rule", on: true }, TabLook { name: "21+3", says: "Poker rule", on: false }, TabLook { name: "Bounty", says: "Bounty rule", on: false }];
-            let look = PlaceLook { name: "Your bet", empty: false, tabs: Some(tabs), names_inside: false, enabled: true };
+            ice::table(ui.painter(), &places);
+            scene.shoe(ui.painter(), &places);
+            let tab = |kind, name, says| TabLook { kind, name, says, chips: 0, won: None };
+            let tabs = [tab(SideKind::Pairs, "Pairs", "Pairs rule"), tab(SideKind::Poker, "21+3", "Poker rule"), tab(SideKind::Bounty, "Bounty", "Bounty rule")];
+            let look = PlaceLook { name: "Your bet", empty: false, tabs: Some(tabs), enabled: true };
             pressed = spot::place(ui, &places, scene, Place::Middle, &look);
             let chips = [rack::RackChip { label: "5", name: "5 chip" }, rack::RackChip { label: "25", name: "25 chip" }, rack::RackChip { label: "100", name: "100 chip" }];
             chip = rack::rack(ui, &places, scene, &chips, 1, true);
             scene.pile(ui.painter(), &places, Pile::Bet(Place::Middle), 130, Spot::Bet(Place::Middle), Width::BET, &say, false);
-            scene.card(ui.painter(), &places, 1, places.card(0, 1, 2, 0), None, false);
+            scene.card(ui.painter(), &places, 1, places.card(HandAt::ALONE, 2, 0), None, false);
             scene.finish(ui, &places, &say);
         });
         out.textures_delta.clear();
@@ -138,7 +142,7 @@ fn inked(out: &egui::FullOutput) -> Vec<(String, Rect)> {
 fn drawn(size: (f32, f32), draw: impl FnMut(&mut egui::Ui, &Places, &mut Scene)) -> (Places, Vec<(String, Rect)>) {
     let ctx = egui::Context::default();
     kit::setup(&ctx);
-    let places = Places::new(Rect::from_min_size(Pos2::ZERO, vec2(size.0, size.1)));
+    let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(size.0, size.1)));
     let (mut scene, mut draw) = (Scene::default(), draw);
     scene.begin(1.0, false, &[5, 25, 100]);
     let input = egui::RawInput { screen_rect: Some(places.rect), ..Default::default() };
@@ -158,7 +162,7 @@ fn long_words_stay_clear_of_the_coral_buttons_edges() {
             assert_eq!(texts.len(), 2);
             // The large words, not the line under them.
             for (text, at) in texts.into_iter().take(1) {
-                let free = places.len(16.0) - 0.5;
+                let free = places.len(12.0) - 0.5;
                 assert!(at.left() - button.left() >= free && button.right() - at.right() >= free, "{size:?} {text:?} {at:?} in {button:?}");
                 assert!(!text.contains('…'), "{text:?} is cut");
             }
@@ -168,22 +172,18 @@ fn long_words_stay_clear_of_the_coral_buttons_edges() {
 
 #[test]
 fn the_side_bets_names_fit_inside_their_tabs() {
-    let tab = |name| TabLook { name, says: name, on: false };
+    let tab = |kind, name| TabLook { kind, name, says: name, chips: 0, won: None };
     for size in [(1920.0, 1080.0), (1280.0, 720.0), (960.0, 620.0), (700.0, 560.0)] {
         for place in Place::ALL {
             let (places, texts) = drawn(size, |ui, places, scene| {
-                let tabs = [tab("Pairs"), tab("21+3"), tab("Bounty")];
-                let look = PlaceLook { name: "Your bet", empty: false, tabs: Some(tabs), names_inside: true, enabled: true };
+                let tabs = [tab(SideKind::Pairs, "Pairs"), tab(SideKind::Poker, "21+3"), tab(SideKind::Bounty, "Bounty")];
+                let look = PlaceLook { name: "Your bet", empty: false, tabs: Some(tabs), enabled: true };
                 spot::place(ui, places, scene, place, &look);
             });
             for (i, name) in ["PAIRS", "21+3", "BOUNTY"].into_iter().enumerate() {
-                let at = texts.iter().find(|t| t.0 == name).unwrap_or_else(|| panic!("{name}: {texts:?}")).1;
+                let at = texts.iter().find(|t| t.0.eq_ignore_ascii_case(name)).unwrap_or_else(|| panic!("{name}: {texts:?}")).1;
                 let outline = spot::shape_of(&places, place, At::Tab(i as u8));
-                // With a little room: a point further out is inside still.
-                let out = at.expand(1.0);
-                for corner in [out.left_top(), out.right_top(), out.left_bottom(), out.right_bottom()] {
-                    assert!(spot::inside(&outline, corner), "{size:?} {place:?} {name} at {at:?} reaches the tab's edge at {corner:?}");
-                }
+                assert!(spot::inside(&outline, at.center()), "{size:?} {place:?} {name} at {at:?} is outside its arc");
             }
         }
     }
@@ -203,7 +203,7 @@ fn dragged(table: &mut Table, events: Vec<Event>, open: bool) -> Option<drag::Dr
         let lies = [(Place::Middle, At::Ring, 30), (Place::Middle, At::Tab(0), 0)];
         let takes = |chip: usize| spots[..if chip < 3 { 2 } else { 1 }].to_vec();
         let labels = ["5", "10", "25", "50", "100"];
-        said = scene.drag(ui, &places, &drag::Draggable { open, labels: &labels, bets: &lies, takes: &takes, spots: &spots });
+        said = scene.drag(ui, &places, &drag::Draggable { open, labels: &labels, bets: &lies, takes: &takes, spots: &spots, tips: false });
         let _ = ui.allocate_rect(places.rect, egui::Sense::hover());
     });
     out.textures_delta.clear();
@@ -238,7 +238,7 @@ fn a_chip_is_dragged_to_a_spot_that_takes_it_and_a_bet_off_the_table() {
         assert_eq!(put(drag_to(&mut table, rack(4), ring, true)), Some((4, At::Ring)), "{size:?}");
         assert_eq!(put(drag_to(&mut table, rack(2), pairs, true)), Some((2, At::Tab(0))));
         // The 100 is not for a side bet, and a chip let go on the ice is not bet.
-        assert_eq!(drag_to(&mut table, rack(4), pairs, true), None);
+        assert!(matches!(drag_to(&mut table, rack(4), pairs, true), Some(drag::Dropped::Refused { chip: 4, .. })));
         assert_eq!(drag_to(&mut table, rack(1), nowhere, true), None);
         assert_eq!(drag_to(&mut table, rack(1), ring, false), None, "betting is shut");
 

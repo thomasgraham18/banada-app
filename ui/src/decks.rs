@@ -26,10 +26,11 @@ pub enum Deck {
     DragonKeep,
     HighRoller,
     BuddyCourt,
+    Tactical,
 }
 
 impl Deck {
-    pub const ALL: [Deck; 7] = [Deck::Campfire, Deck::EightBit, Deck::Kraken, Deck::NightDrive, Deck::DragonKeep, Deck::HighRoller, Deck::BuddyCourt];
+    pub const ALL: [Deck; 8] = [Deck::Campfire, Deck::EightBit, Deck::Kraken, Deck::NightDrive, Deck::DragonKeep, Deck::HighRoller, Deck::BuddyCourt, Deck::Tactical];
 
     /// Its word in saved files. Never change one.
     pub fn word(self) -> &'static str {
@@ -41,6 +42,7 @@ impl Deck {
             Deck::DragonKeep => "dragon_keep",
             Deck::HighRoller => "high_roller",
             Deck::BuddyCourt => "buddy_court",
+            Deck::Tactical => "tactical",
         }
     }
 
@@ -57,6 +59,7 @@ impl Deck {
             Deck::DragonKeep => "Dragon Keep",
             Deck::HighRoller => "High Roller",
             Deck::BuddyCourt => "Buddy Court",
+            Deck::Tactical => "Tactical",
         }
     }
 
@@ -69,6 +72,7 @@ impl Deck {
             Deck::DragonKeep => "Carved stone, with the elder dragon guarding the back.",
             Deck::HighRoller => "Ivory and gold.",
             Deck::BuddyCourt => "Your buddy is the Jack, Queen and King, growing as it goes. Mr. Walrus takes the Ace.",
+            Deck::Tactical => "Matte black kit with chevrons.",
         }
     }
 }
@@ -81,6 +85,8 @@ pub struct Look {
     /// The Aurora backs, bought on their own: a deck's back goes before them.
     pub aurora: bool,
     pub court: Option<Dressed>,
+    /// The chip set their table is laid with.
+    pub chips: Option<crate::chip_sets::ChipSet>,
 }
 
 /// The card in its own units, the plain deck's `igloo_art::CARD`.
@@ -112,6 +118,7 @@ fn ink(deck: Deck) -> Ink {
         Deck::DragonKeep => ("#cfc6b4", "#6c6258", "#221c22", ["#1565a8", "#14704a", "#6a2fa8", "#a85d00"]),
         Deck::HighRoller => ("#f7efdd", "#c99a2e", "#171310", ["#0f4f9a", "#0c6b45", "#5a2390", "#a5650a"]),
         Deck::BuddyCourt => ("#fbf6ec", "#8d7bd6", "#1b1638", ["#0f6fae", "#127a52", "#6b3fc0", "#b06c05"]),
+        Deck::Tactical => ("#17181b", "#8f9a6e", "#e8ead9", ["#82aed6", "#9dc48d", "#a797d0", "#d6ad6c"]),
     };
     Ink { ground, edge, rank, suits }
 }
@@ -232,13 +239,22 @@ fn ground_of(deck: Deck, s: usize) -> String {
         }
         Deck::HighRoller => r##"<g fill="none" stroke="#c99a2e"><path d="M5 5H79V113H5Z" stroke-width="1.6"/><path d="M8 8H76V110H8Z" stroke-width=".5"/><path d="M76 8H60M76 8V24M76 8L63 21M8 110H24M8 110V94M8 110L21 97" stroke-width=".8"/></g>"##.to_owned(),
         Deck::BuddyCourt => String::new(),
+        Deck::Tactical => {
+            let chevrons = ink.suits[s];
+            format!(r##"{}<rect x="4" y="4" width="76" height="110" rx="3" fill="none" stroke="#3a3d44" stroke-width="1"/><path d="M58 11L66 17L74 11M58 18L66 24L74 18" fill="none" stroke="{chevrons}" stroke-width="1.8"/>"##, speckle(17 + s as u64, 150))
+        }
     };
     format!(r#"<rect width="84" height="118" fill="{}"/>{body}"#, ink.ground)
 }
 
+/// The grain of matte black.
+fn speckle(seed: u64, n: usize) -> String {
+    Scatter::new(seed).many(n, |r| format!(r##"<rect x="{}" y="{}" width=".8" height=".8" fill="{}" opacity=".17"/>"##, r.next() * 84.0, r.next() * 118.0, if r.next() > 0.5 { "#fff" } else { "#000" }))
+}
+
 /// Who a court card shows.
 #[derive(Clone, Copy)]
-enum Who {
+pub(crate) enum Who {
     Walrus,
     Buddy(Dressed),
 }
@@ -292,6 +308,10 @@ fn face_svg(deck: Deck, rank: &str, s: usize, figure: bool) -> (String, String) 
             // The glow: the same line wide and faint under it.
             over += &format!(r#"<g opacity=".28">{}</g>"#, suit(s, [38.0, 68.0, 38.0], color, ink.ground, Some(6.0)));
             over += &suit(s, [38.0, 68.0, 38.0], color, ink.ground, Some(2.6));
+        }
+        Deck::Tactical => {
+            over += &rank_text(rank, 8.0, 37.0, 36.0, ink.rank).replace("DM Sans", "DM Mono").replace(r#"font-weight="700""#, r#"font-weight="500""#);
+            over += &suit(s, at, color, ink.ground, None);
         }
         Deck::HighRoller => {
             over += &rank_text(rank, 11.0, 41.0, 36.0, ink.rank);
@@ -382,6 +402,15 @@ fn back_svg(deck: Deck) -> (String, Option<(Who, [f32; 4])>, String) {
             let under = format!(r##"{}{pattern}<circle cx="42" cy="59" r="33" fill="#171142" stroke="#f4a63c" stroke-width="2"/>"##, ground("#2a2160"));
             (under, Some((Who::Walrus, [13.0, 30.0, 58.0, 58.0])), frame("#b49cff"))
         }
+        Deck::Tactical => {
+            let stripes: String = (0..12).map(|i| format!("M{} 0L{} 118", i * 16 - 60, i * 16)).collect();
+            let under = format!(
+                r##"{}{}<path d="{stripes}" stroke="#2b2d31" stroke-width="3" fill="none"/><path d="M30 29H54L68 45V73L54 89H30L16 73V45Z" fill="#0b0c0e" stroke="#e0404f" stroke-width="1.8"/><path d="M35 34H49L63 48V70L49 84H35L21 70V48Z" fill="none" stroke="#e0404f" stroke-width=".7" opacity=".5"/><path d="M31 56L42 65L53 56M31 47L42 56L53 47" fill="none" stroke="#e0404f" stroke-width="3"/><path d="M33 17L42 11L51 17M33 101L42 107L51 101" fill="none" stroke="#e0404f" stroke-width="1.8"/><path d="M6 6H18V9H9V18H6ZM78 6V18H75V9H66V6ZM6 112V100H9V109H18V112ZM78 112H66V109H75V100H78Z" fill="#e0404f"/>"##,
+                ground("#17181b"),
+                speckle(27, 200),
+            );
+            (under, None, String::new())
+        }
     }
 }
 
@@ -422,8 +451,13 @@ fn filled(picture: &Pixmap) -> Option<[u32; 4]> {
 
 /// Who it is, drawn into the box `[x, y, width, height]` of card units, as
 /// large as fits, standing on the box's bottom.
-fn stand(card: &mut Pixmap, who: Who, [x, y, w, h]: [f32; 4]) {
+fn stand(card: &mut Pixmap, who: Who, spot: [f32; 4]) {
     let unit = card.width() as f32 / VIEW[2];
+    stand_on(card, who, spot, unit);
+}
+
+/// The same on any picture, `unit` pixels to one of the box's.
+pub(crate) fn stand_on(card: &mut Pixmap, who: Who, [x, y, w, h]: [f32; 4], unit: f32) {
     // Drawn at twice the size it is shown, to come down smoothly.
     let side = ((w.max(h) * unit * 2.0) as u32).clamp(32, 1024);
     let rgba = match who {

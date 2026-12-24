@@ -1,13 +1,13 @@
 # The page kit
 
 Ready-made pieces for drawing a Banada page in the look of the Igloo 21 table, before it is built in Rust.
-The skill `banada-page` holds the method and the rules. This file holds what only some pages need.
+The skill `banada-page` (`.claude/skills/banada-page/SKILL.md`) holds the method and the rules. This file holds what only some pages need.
 
-State: taken from the table as drawn on 2026-12-24, which Thomas called "the vision" but had not signed off yet.
-When they do, compare `kit.css` with the final table once and correct the values here.
+State: taken from the table as drawn on 2026-12-24, which the owner had not signed off yet.
+Once it is signed off, compare `kit.css` with the final table once and correct the values here.
 
 - See it: open `index.html` (the example: Files > Downloads) or `snow-market.html` (a bigger one with many states, drawn by a fresh
-  Claude from the skill alone, then corrected; Thomas has approved neither). `index.html?plain` is the drawing alone.
+  Claude from the skill alone, then corrected; the owner has approved neither). `index.html?plain` is the drawing alone.
 - New page: copy `pages/downloads.js`, change the last script, title and description in `index.html`.
 - Check: `node check.js index.html /tmp/shots` (every state, five window sizes; needs Playwright).
 - One file to publish: `python3 pack.py out.html` (needs Pillow). It takes pictures named as plain strings, so
@@ -46,7 +46,7 @@ Nothing on it scrolls, and the left menu is hidden. `client/src/shell/games/tabl
 
 ## Why some rules are there
 
-- "Too cramped", "not centred" and "too busy" are nearly all of Thomas's notes on drawings, in that order.
+- Cramped, not centred and too busy are nearly all of the notes on earlier drawings, in that order.
 - Bigger was tried and wasn't better. People want to see the whole thing at once, at a comfortable size.
 - Keys and tips have a thick lower edge for the same reason: things feel like objects you can press or hold.
-- The kit has no pie charts, gradients, drop shadows on cards or line-icon tiles, because none of the pages Thomas liked had them.
+- The kit has no pie charts, gradients, drop shadows on cards or line-icon tiles, because none of the approved pages had them.

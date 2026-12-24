@@ -172,11 +172,12 @@ impl PotTable {
                 1.. if natural => ("Blackjack!", labels::Tone::Win),
                 1.. => ("You win", labels::Tone::Win),
                 0 => ("Even", labels::Tone::Even),
-                _ => ("Walrus wins", labels::Tone::Lose),
+                _ => ("You lose", labels::Tone::Lose),
             };
             (format!("{how} · {} points", points(last)), tone, String::new())
         };
-        labels::headline(ui, &felt.places, &mut show.scene, u64::from(view.round), &title, &line, tone);
+        let head = labels::Head::new(title, line, tone);
+        labels::headline(ui, &felt.places, &mut show.scene, u64::from(view.round), felt.places.headline(true), &head, false);
     }
 
     /// The buttons, or what is being waited for, or how it all came out.
@@ -216,17 +217,11 @@ impl PotTable {
                 let waiting = self.sent.is_some_and(|(r, b, at)| (r, b) == (view.round, view.beat) && time - at < SENT_SECS);
                 let ready = rest <= 0.0 && !waiting && felt.cloth.lies(answer, seat);
                 let round = words::round_of(chair, answer);
-                let said = MoveWords {
-                    stand: format!("stay on {}", words::total_words(&round.hands[round.active().unwrap_or(0)].cards)),
-                    double: "win or lose twice, one card".to_owned(),
-                    split: "two hands, each counts".to_owned(),
-                    surrender: "give up, lose half a point".to_owned(),
-                    insure_name: "Insurance".to_owned(),
-                    cost: "costs half a point".to_owned(),
-                    insure: "It pays a whole point if he has blackjack.".to_owned(),
-                    even: "He shows an ace. Take your point now, even if he has blackjack.".to_owned(),
-                };
-                return felt.move_row(ui, show, &round, answer.phase == Phase::Asking, &said, ready, false, |p| answer.can(p, 0));
+                let said = MoveWords { cost: "costs half a point".to_owned(), even: "take a point now".to_owned() };
+                if answer.phase == Phase::Asking {
+                    labels::bubble(ui, &felt.places, &mut show.scene, "An ace. Care to insure?");
+                }
+                return felt.move_row(ui, &round, answer.phase == Phase::Asking, &said, ready, |p| answer.can(p, 0));
             }
             _ => {}
         }
@@ -273,8 +268,8 @@ impl Screen for PotTable {
         let busy = self.cloth.busy(&answer);
         let last = answer.mine().filter(|_| answer.over && !busy).and_then(|c| c.gain);
         let cloth = std::mem::take(&mut self.cloth);
-        let places = Places::new(rect);
-        let felt = Felt { places, cloth: &cloth, reactions: &self.reactions.clone(), moves: table.moves, chips: false, time, bare: false };
+        let places = Places::friends(rect);
+        let felt = Felt { places, cloth: &cloth, reactions: &self.reactions.clone(), moves: table.moves, chips: false, time, bare: false, clock: None };
         let mut anim = std::mem::take(&mut self.anim);
         anim.begin(time, table.moves);
         anim.walrus_deals(&cloth, &answer);

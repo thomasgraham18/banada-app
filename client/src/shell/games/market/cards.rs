@@ -1,10 +1,13 @@
 //! The Cards tab: the decks on their shelves and the one looked at, fanned out
 //! on the stage. The first is the plain cards everybody has.
 
-use banada_ui::decks::{self, Deck, Look};
+use banada_ui::{
+    chip_sets::{self, ChipSet},
+    decks::{self, Deck, Look},
+};
 
 use super::*;
-use crate::games::decks as rules;
+use crate::{games::decks as rules, shell::games::full_table::chips};
 
 /// What is on the shelves: the plain cards, then the decks.
 fn all() -> Vec<Option<Deck>> {
@@ -62,7 +65,90 @@ fn plain_face(painter: &Painter, card: Rect, rank: &str, suit: u8, pose: Pose) {
     igloo_art::paint_suit(painter, spot, suit);
 }
 
+/// What is on the chip shelves: the plain chips, then the sets.
+fn all_chips() -> Vec<Option<ChipSet>> {
+    [None].into_iter().chain(ChipSet::ALL.map(Some)).collect()
+}
+
+fn chips_name(set: Option<ChipSet>) -> &'static str {
+    set.map_or("Plain chips", ChipSet::label)
+}
+
+/// `n` piles of `set` side by side, filling the middle of `rect`, the big chip
+/// last.
+fn piles(painter: &Painter, rect: Rect, set: Option<ChipSet>, colors: &[&[usize]]) {
+    let n = colors.len() as f32;
+    let d = (rect.width() / (n * 1.12)).min(rect.height() * 0.62);
+    for (i, pile) in colors.iter().enumerate() {
+        let at = rect.center() + vec2((i as f32 - (n - 1.0) / 2.0) * d * 1.12, d * 0.12);
+        painter.extend(chips::pile(painter, set, at, d, false, pile, ""));
+    }
+}
+
 impl Market {
+    pub(super) fn chip_shelves(&mut self, ui: &mut egui::Ui, sheet: &Sheet, at: Columns, desk: &Desk, y: f32, lowest: f32) -> f32 {
+        let sets = all_chips();
+        let save = desk.igloo.get();
+        let goods: Vec<goods::Good> = sets
+            .iter()
+            .map(|&set| {
+                let state = if save.chip_set == set {
+                    goods::State::InUse
+                } else if set.is_none_or(|s| rules::owns_chips(save, s)) {
+                    goods::State::Yours
+                } else {
+                    let price = set.map_or(Shells::ZERO, rules::chips_price);
+                    goods::State::Price { words: price.short(), can: save.shells >= price, back: false }
+                };
+                let art = Box::new(move |painter: &Painter, rect: Rect| piles(painter, rect, set, &[&[0, 0, 0], &[3, 3]]));
+                goods::Good { name: chips_name(set), state, art }
+            })
+            .collect();
+        let chosen = sets.iter().position(|s| *s == self.chip_set);
+        let (columns, height) = goods::shape(sheet, at, sets.len(), false);
+        let tall = goods::tall(sets.len(), columns, height);
+        let top = y + ((lowest - y - tall) / 2.0).max(0.0);
+        if let Some(i) = goods::shelves(ui, sheet.fit, 0.0, top, at.left, columns, height, &goods, chosen) {
+            (self.chip_set, self.reveal) = (sets[i], true);
+        }
+        top + tall
+    }
+
+    pub(super) fn chip_stage(&mut self, ui: &mut egui::Ui, fit: Fit, place: (f32, f32, f32, f32), desk: &mut Desk) -> f32 {
+        let set = self.chip_set;
+        let save = desk.igloo.get();
+        let used = save.chip_set == set;
+        let toggle = match (set, used) {
+            (Some(_), true) => "Back to plain chips",
+            (None, true) => "In use",
+            _ => "Play with these",
+        };
+        let subject = aside::Subject {
+            name: chips_name(set),
+            words: set.map_or("The ones everybody starts with.", ChipSet::about),
+            thing: None,
+            owned: set.is_none_or(|s| rules::owns_chips(save, s)),
+            on_stall: true,
+            price: set.map_or(Shells::ZERO, rules::chips_price),
+            toggle,
+            floe: false,
+        };
+        let (bottom, act) = aside::show(ui, fit, place, desk, &subject, None, |_, painter, rect, _| {
+            // The five values, and the big chip after them.
+            let (above, below) = rect.split_top_bottom_at_fraction(0.5);
+            piles(painter, above, set, &[&[0, 0], &[1, 1, 1], &[2, 2]]);
+            piles(painter, below, set, &[&[3, 3, 3], &[4, 4], &[chip_sets::BIG]]);
+        });
+        match (act, set) {
+            (Some(aside::Act::Buy), Some(set)) => {
+                desk.igloo.update(|s| rules::buy_chips(s, set));
+            }
+            (Some(aside::Act::Toggle), _) => desk.igloo.update(|s| rules::chips_with(s, if used { None } else { set })),
+            _ => {}
+        }
+        bottom
+    }
+
     pub(super) fn deck_shelves(&mut self, ui: &mut egui::Ui, sheet: &Sheet, at: Columns, desk: &Desk, y: f32, lowest: f32) -> f32 {
         let decks = all();
         let save = desk.igloo.get();

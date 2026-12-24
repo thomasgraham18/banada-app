@@ -6,7 +6,7 @@
 //! (by the simulated year, `cargo economy`).
 
 use banada_core::shells::Shells;
-use banada_ui::decks::Deck;
+use banada_ui::{chip_sets::ChipSet, decks::Deck};
 use serde::{Deserialize, Deserializer, Serializer};
 
 use super::save::IglooSave;
@@ -20,6 +20,7 @@ pub fn price(deck: Deck) -> Shells {
         Deck::DragonKeep => 21,
         Deck::HighRoller => 24,
         Deck::BuddyCourt => 27,
+        Deck::Tactical => 30,
     })
 }
 
@@ -41,6 +42,61 @@ pub fn buy(save: &mut IglooSave, deck: Deck) -> bool {
 pub fn play_with(save: &mut IglooSave, deck: Option<Deck>) {
     if deck.is_none_or(|d| owns(save, d)) {
         save.deck = deck;
+    }
+}
+
+/// A chip set costs what its deck does, and is bought on its own.
+pub fn chips_price(set: ChipSet) -> Shells {
+    price(set.deck())
+}
+
+pub fn owns_chips(save: &IglooSave, set: ChipSet) -> bool {
+    save.chip_sets.contains(&set)
+}
+
+/// Buy it; it is in use at once. `false`: had already, or too dear.
+pub fn buy_chips(save: &mut IglooSave, set: ChipSet) -> bool {
+    if owns_chips(save, set) || !save.shells.pay(chips_price(set)) {
+        return false;
+    }
+    save.chip_sets.push(set);
+    save.chip_set = Some(set);
+    true
+}
+
+/// Play with a chip set of one's own, or with `None` the plain chips.
+pub fn chips_with(save: &mut IglooSave, set: Option<ChipSet>) {
+    if set.is_none_or(|s| owns_chips(save, s)) {
+        save.chip_set = set;
+    }
+}
+
+/// The chip sets in `igloo.json`, by their words.
+pub(super) mod set_words {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(sets: &[ChipSet], s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(sets.iter().map(|d| d.word()))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<ChipSet>, D::Error> {
+        Ok(Vec::<serde_json::Value>::deserialize(d)?.iter().filter_map(|v| v.as_str().and_then(ChipSet::from_word)).collect())
+    }
+}
+
+/// The chip set in use, by its word.
+pub(super) mod set_word {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(set: &Option<ChipSet>, s: S) -> Result<S::Ok, S::Error> {
+        match set {
+            Some(set) => s.serialize_str(set.word()),
+            None => s.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<ChipSet>, D::Error> {
+        Ok(serde_json::Value::deserialize(d)?.as_str().and_then(ChipSet::from_word))
     }
 }
 
@@ -77,6 +133,17 @@ pub(super) mod word {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chip_sets_are_bought_alone_at_their_deck_s_price_and_saved() {
+        let mut save = IglooSave { shells: chips_price(ChipSet::Tactical).times(2), ..Default::default() };
+        chips_with(&mut save, Some(ChipSet::Tactical));
+        assert_eq!(save.chip_set, None, "not one's own");
+        assert!(buy_chips(&mut save, ChipSet::Tactical) && !buy_chips(&mut save, ChipSet::Tactical));
+        assert_eq!((save.chip_set, save.shells, owns(&save, Deck::Tactical)), (Some(ChipSet::Tactical), price(Deck::Tactical), false));
+        let back: IglooSave = serde_json::from_str(&serde_json::to_string(&save).unwrap()).unwrap();
+        assert_eq!((back.chip_sets, back.chip_set), (vec![ChipSet::Tactical], Some(ChipSet::Tactical)));
+    }
 
     #[test]
     fn a_deck_is_bought_once_and_goes_on_at_once() {

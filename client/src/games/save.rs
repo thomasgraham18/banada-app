@@ -30,12 +30,13 @@ use banada_core::{
     shells::Shells,
 };
 use banada_ui::Item;
-use banada_ui::decks::Deck;
+use banada_ui::{chip_sets::ChipSet, decks::Deck};
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 
 use super::{
     blackjack::Table,
     bricks::BrickSave,
+    by_book::ByBook,
     holdem::PokerSave,
     finishes::{self, Finishes},
     levels::Rank,
@@ -101,6 +102,10 @@ pub struct Today {
     /// Shells won from friends' pots, over the stakes. A loss takes nothing off
     /// (`economy::pot::room_left`).
     pub pot_won: Shells,
+    /// Igloo 21 hands paid for being played by the book, and what they paid
+    /// (`by_book`).
+    pub book_hands: u32,
+    pub book_shells: Shells,
 }
 
 /// The shells put down on one round of the friends' table, out of the purse
@@ -184,6 +189,12 @@ pub struct IglooSave {
     pub held: Option<Held>,
     /// Shells a chip for the hand on the solo Igloo 21 table.
     pub table_unit: Shells,
+    /// Shells a chip at the last bet for shells, alone or with friends: what
+    /// the next one's worth is kept to while the purse hardly moves.
+    pub last_chip: Shells,
+    /// Igloo 21 by the book, and its little pay.
+    #[serde(deserialize_with = "lenient")]
+    pub by_book: ByBook,
     /// The last round of the friends' table that was settled here.
     pub last_paid: u64,
     /// Rounds whose bet came back because the site was silent, the newest
@@ -208,6 +219,11 @@ pub struct IglooSave {
     pub decks: Vec<Deck>,
     #[serde(with = "super::decks::word")]
     pub deck: Option<Deck>,
+    /// The chip sets bought, and the one in use (`None`: the plain chips).
+    #[serde(with = "super::decks::set_words")]
+    pub chip_sets: Vec<ChipSet>,
+    #[serde(with = "super::decks::set_word")]
+    pub chip_set: Option<ChipSet>,
     /// The floe's colour, once those are bought.
     #[serde(deserialize_with = "banada_core::buddy::or_default")]
     pub floe: Option<Glow>,
@@ -606,6 +622,8 @@ impl Igloo {
                 rides_of: save.rides_of.clone(),
                 table: save.table.clone(),
                 table_unit: save.table_unit,
+                last_chip: save.last_chip,
+                by_book: save.by_book.clone(),
                 held: save.held,
                 gave_up: save.gave_up.clone(),
                 bricks: save.bricks.clone(),
@@ -783,7 +801,7 @@ mod tests {
         let mut save = (1..)
             .find_map(|seed| {
                 let mut s = fresh.clone();
-                blackjack::deal_at_home_places(&mut s, &[(5, [0; 3]), (10, [0; 3]), (15, [0; 3])], &[2, 1, 0], || seed).unwrap();
+                blackjack::deal_at_home_places(&mut s, &[(5, [0; 3]), (10, [0; 3]), (15, [0; 3])], &[2, 1, 0], blackjack::SideKind::Bounty, || seed).unwrap();
                 s.table.playing().then_some(s)
             })
             .unwrap();
@@ -854,7 +872,8 @@ mod tests {
         assert!(igloo.update(|s| crate::games::economy::buy_treat(s, crate::games::economy::Treat::Salmon)));
         assert_eq!(igloo.update(|s| crate::games::economy::earn(s, 500u32)), 500);
         assert!(igloo.update(|s| crate::games::economy::table_bet(s, 3, 100, false)));
-        assert_eq!(igloo.update(crate::games::economy::table_give_up), 100);
+        let bet = crate::games::blackjack::in_shells(100, igloo.get().held.unwrap().unit);
+        assert_eq!(igloo.update(crate::games::economy::table_give_up), bet);
         let want = big.checked_sub(80u32 + 60).unwrap() + 500;
         assert!(!igloo.take_notes().is_empty(), "the year hears of it");
         drop(igloo);
@@ -874,8 +893,9 @@ mod tests {
         assert_eq!(save.shells, Shells::PURSE);
         assert!(crate::games::economy::table_bet(&mut save, 1, 25, false));
         save.shells = Shells::PURSE;
+        let bet = crate::games::blackjack::in_shells(25, save.held.unwrap().unit);
         crate::games::economy::table_give_up(&mut save);
-        assert_eq!(save.shells, Shells::PURSE + 25);
+        assert_eq!(save.shells, Shells::PURSE + bet);
     }
 
     fn folder(name: &str) -> PathBuf {

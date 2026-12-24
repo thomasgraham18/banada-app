@@ -6,8 +6,8 @@
 use super::{pieces, *};
 use crate::shell::games::full_table::{
     self as ft, ice,
-    labels::{self, Tone},
-    rack, spot, Draggable, Dropped, Move, Nudge, Pile, Place, Places, Spot, Width,
+    labels,
+    rack, spot, Cover, Draggable, Dropped, Move, Nudge, Pile, Place, Places, Spot, Width,
 };
 
 /// What of the table is on screen, and what moves.
@@ -71,11 +71,14 @@ pub(super) fn most_of(chips: u32) -> u32 {
 pub(super) struct Bet {
     pub n: u32,
     before: Vec<u32>,
+    /// What the last hand was dealt for: Repeat puts it back.
+    last: u32,
 }
 
 impl Bet {
+    #[cfg(test)]
     pub(super) fn of(n: u32) -> Bet {
-        Bet { n, before: Vec::new() }
+        Bet { n, before: Vec::new(), last: 0 }
     }
 
     fn set(&mut self, n: u32) {
@@ -199,7 +202,7 @@ impl Daily {
     /// The whole table, under the top row, and what is pressed on it.
     pub(super) fn table_page(&mut self, ui: &mut egui::Ui, desk: &mut Desk, answer: &Answer, time: f64) {
         let page = ui.max_rect();
-        let mut places = Places::new(page);
+        let mut places = Places::long(page);
         places.chips = CHIPS.len();
         let stage = Stage::new(ui.ctx(), page);
         let round = self.round().cloned();
@@ -213,7 +216,11 @@ impl Daily {
         }
         ice::wall(ui.painter(), &places);
         self.felt.scene.walrus(ui.painter(), &places);
-        ice::table(ui.painter(), &places, table.is_none());
+        ice::table(ui.painter(), &places);
+        self.felt.scene.shoe(ui.painter(), &places);
+        if self.felt.show.as_ref().is_none_or(|s| s.stage < At::Result && s.hands_at(1).len() < 3) {
+            ice::board(ui, &places, false, 1.0);
+        }
         match self.hands.problem() {
             // What went wrong is said where he speaks.
             Some(problem) => self.trouble_here(ui, &places, problem),
@@ -347,7 +354,7 @@ impl Daily {
     /// Your buddy, at your side of the table, feeling every card.
     fn me(&self, ui: &egui::Ui, places: &Places, desk: &Desk, table: Option<&Table>, time: f64) {
         let show = table.and(self.felt.show.as_ref());
-        let Some((foot, size)) = places.me(show.map_or(1, |s| s.hands.len().max(1))) else { return };
+        let (foot, size) = places.me(false);
         let d = desk.dressed();
         let size = places.len(size) * (0.5 + 0.5 * d.relative_size().min(1.0));
         let mut foot = places.at(foot);
@@ -398,20 +405,27 @@ impl Daily {
         labels::title(ui, places, "Place your bet");
         let faces = CHIPS.map(|v| (thousands(v), format!("{v} chip")));
         let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &faces[i].0, name: &faces[i].1 });
-        if let Some(i) = rack::rack(ui, places, &mut self.felt.scene, &chips, self.chip, open) {
+        if let Some(i) = rack::rack(ui, places, &mut self.felt.scene, &chips, if self.up { self.chip } else { usize::MAX }, open) {
             pressed = Some(Press::Chip(i));
         }
         let max_name = format!("The most: {}", thousands(most));
+        let why_double = match () {
+            _ if n == 0 => "",
+            _ if n * 2 > MAX_BET => "at the top",
+            _ if n > most.saturating_sub(n) => "too few",
+            _ => "",
+        };
         let look = rack::RackButtons {
             enabled: [self.bet.can_undo(), n > 0, n > 0 && n <= most.saturating_sub(n), n < most].map(|on| on && open),
             double_name: "Double your bet",
             max_name: &max_name,
+            whys: [why_double, if n < most { "" } else { "at the top" }],
         };
         if let Some(i) = rack::rack_buttons(ui, places, &look) {
             pressed = Some([Press::Undo, Press::Clear, Press::Double, Press::Max][i]);
         }
         let name = if n > 0 { format!("Your bet {}", thousands(n)) } else { "Your bet".to_owned() };
-        let ring = spot::PlaceLook { name: &name, empty: n == 0, tabs: None, names_inside: false, enabled: open };
+        let ring = spot::PlaceLook { name: &name, empty: n == 0, tabs: None, enabled: open };
         if spot::place(ui, places, &mut self.felt.scene, Place::Middle, &ring).is_some() {
             pressed = Some(Press::Ring);
         }
@@ -420,25 +434,37 @@ impl Daily {
         let takes = |_| if n < most { spots.to_vec() } else { Vec::new() };
         let labels: Vec<&str> = faces.iter().map(|f| f.0.as_str()).collect();
         let lies = [(Place::Middle, spot::At::Ring, u64::from(n))];
-        let look = Draggable { open, labels: &labels, bets: &lies, takes: &takes, spots: &spots };
+        let look = Draggable { open, labels: &labels, bets: &lies, takes: &takes, spots: &spots, tips: false };
         let dropped = self.felt.scene.drag(ui, places, &look);
+        if self.felt.scene.clicked_away(ui, places, CHIPS.len(), &spots) {
+            self.up = false;
+        }
         self.felt.scene.pile(ui.painter(), places, Pile::Bet(Place::Middle), n.into(), Spot::Bet(Place::Middle), Width::BET, &amount, false);
 
-        let same = answer.round.as_ref().is_some_and(|r| r.stake == rules::Stake::Shells(n));
-        let under = match n {
-            0 => "put a chip on your bet".to_owned(),
-            _ if same => format!("same as last time · win +{}", thousands(n)),
-            _ => format!("win {} more", thousands(n)),
-        };
         let words = if n == 0 { "Deal".to_owned() } else { format!("Deal {}", thousands(n)) };
         // A click too many on "Next hand" must not deal.
         let wait = REST - (time - self.felt.cleared_at);
         if wait > 0.0 {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(wait));
         }
-        if rack::coral(ui, places, &words, &under, open && wait <= 0.0 && n > 0 && answer.can(Play::Deal(n))) {
+        // Nothing down: Repeat stands where Deal goes.
+        let again = self.bet.last;
+        if n == 0 && again > 0 {
+            let enough = again <= most;
+            let under = if enough { "" } else { "not enough chips" };
+            if rack::go(ui, places, "Repeat", under, self.up, open && wait <= 0.0 && enough) {
+                self.bet.set(again);
+                let now = self.felt.scene.now();
+                fly::moved(&mut self.felt.scene, now, Pile::Bet(Place::Middle), (Spot::RackMiddle, Width::both(60.0)), (Spot::Bet(Place::Middle), Width::BET), again, 0);
+                ui.ctx().request_repaint();
+                return;
+            }
+        }
+        if (n > 0 || again == 0) && rack::go(ui, places, &words, "", self.up, open && wait <= 0.0 && n > 0 && answer.can(Play::Deal(n))) {
             self.play(ui, Play::Deal(n));
-        } else if let Some(dropped) = dropped {
+            return;
+        }
+        if let Some(dropped) = dropped {
             self.dropped(dropped, most);
             ui.ctx().request_repaint();
         } else if let Some(press) = pressed {
@@ -452,8 +478,13 @@ impl Daily {
     fn dropped(&mut self, dropped: Dropped, most: u32) {
         match dropped {
             Dropped::Put { chip, from, .. } => {
-                self.chip = chip;
+                (self.chip, self.up) = (chip, true);
                 self.press_from(Press::Ring, most, Some(from));
+            }
+            Dropped::Refused { chip, .. } => {
+                (self.chip, self.up) = (chip, true);
+                let why = format!("{} chips is the most", thousands(most));
+                self.felt.scene.refuse(Spot::Bet(Place::Middle), why);
             }
             Dropped::Peel { chip, .. } => {
                 let was = self.bet.n;
@@ -462,6 +493,7 @@ impl Daily {
                 let (ring, now) = (Spot::Bet(Place::Middle), self.felt.scene.now());
                 fly::moved(&mut self.felt.scene, now, Pile::Bet(Place::Middle), (ring, Width::BET), (ring, Width::BET), self.bet.n, was);
             }
+            Dropped::Tip { .. } => {}
             Dropped::Off { from, .. } => {
                 self.felt.scene.taken_from(Pile::Bet(Place::Middle), from, Width::BET, self.bet.n.into());
                 self.bet.set(0);
@@ -479,14 +511,13 @@ impl Daily {
         let was = self.bet.n;
         let room = most.saturating_sub(was);
         match press {
-            // A click picks a chip; a click on the picked one puts it into the
-            // ring.
+            // A click on a chip only picks it up.
             Press::Chip(i) => {
-                let again = i == self.chip;
-                self.chip = i.min(2);
-                if again {
-                    self.press(Press::Ring, most);
-                }
+                (self.chip, self.up) = (i.min(2), true);
+                return;
+            }
+            Press::Ring if !self.up => {
+                self.felt.scene.refuse(Spot::Bet(Place::Middle), "Pick up a chip first".to_owned());
                 return;
             }
             Press::Ring => match CHIPS[self.chip].min(room) {
@@ -523,42 +554,48 @@ impl Daily {
         let id = answer.hand;
         let scene = &mut self.felt.scene;
 
+        // The rings the hands stand on.
+        let turn = in_turn(&show, table);
+        let playing = show.stage == At::Play && show.next(table).is_none() && table.playing();
+        for (h, hand) in show.hands.iter().enumerate() {
+            let at = show.at(h);
+            let name = format!("Bet circle {}", thousands(hand.bet));
+            spot::hand_ring(ui, places, at, playing && turn == Some(h) && !round.asks, &name);
+        }
+
         // Mr. Walrus's cards: a back lies where the card not yet sent is.
         let n = show.dealer.max(2);
+        let fan = places.dealer_fan(n);
+        let mut here = Vec::new();
         for i in 0..show.dealer {
             let face = round.dealer.get(i).copied().filter(|_| i != 1 || show.open());
-            scene.card(ui.painter(), places, (id, 0u32, i), places.dealer_card(n, i), face, false);
+            if scene.card_covered(ui.painter(), places, (id, 0u32, i), places.dealer_card(n, i), face, false, Cover::of(&fan, i)) {
+                here.extend(face);
+            }
         }
         if show.dealer > 0 {
-            let seen = if show.open() { show.dealer } else { 1 };
-            let sees: Vec<_> = round.dealer.iter().take(seen).copied().collect();
-            labels::dealer_total(ui, places, n, if show.open() { "Walrus has" } else { "Walrus shows" }, &cards::total_words(&sees));
+            let live = !show.open() || rules::total(&here).0 < 17 && show.stage < At::Result;
+            labels::total_badge(ui, places, &fan, &here, live, false, if show.open() { "Walrus has" } else { "Walrus shows" });
         }
 
         // Yours, the largest thing on the table.
-        let playing = show.stage == At::Play && show.next(table).is_none() && table.playing();
-        let turn = in_turn(&show, table);
         for (h, hand) in show.hands.iter().enumerate() {
+            let at = show.at(h);
             let dim = of > 1 && show.stage == At::Play && table.playing() && show.dealer >= 2 && show.hands.iter().all(|h| h.cards.len() >= 2) && turn != Some(h);
             let count = hand.cards.len();
+            let fan = places.hand_fan(at, count);
+            let mut here = Vec::new();
             for (i, (serial, card)) in hand.cards.iter().enumerate() {
-                scene.card(ui.painter(), places, (id, *serial, 9usize), places.card(h, of, count, i), Some(*card), dim);
-            }
-            if count > 0 {
-                let mine: Vec<_> = hand.cards.iter().map(|c| c.1).collect();
-                let total = cards::total_words(&mine);
-                let color = labels::total_color(rules::total(&mine).0);
-                if of == 1 {
-                    labels::my_total(ui, places, count, "You have", &total, color);
-                } else {
-                    labels::hand_total(ui, places, h, of, &total, color, dim);
-                    // For a screen reader: which hand, and where it is.
-                    let state = if turn == Some(h) && table.playing() { "in play" } else { "waiting" };
-                    tabletop::named(ui, places.area(places.card(h, of, count, 0)), &format!("Hand {}: {total}, {state}", h + 1));
+                if scene.card_covered(ui.painter(), places, (id, *serial, 9usize), places.card(at, count, i), Some(*card), dim, Cover::of(&fan, i)) {
+                    here.push(*card);
                 }
             }
-            let at = Spot::Hand { hand: h as u8, of: of as u8 };
-            scene.pile(ui.painter(), places, Pile::Hand(hand.key), hand.bet.into(), at, Width::hand(of), &amount, false);
+            if count > 0 {
+                let done = show.of(table, h).and_then(|(r, i)| r.hands.get(i)).is_none_or(|h| h.done);
+                let name = if of == 1 { "You have".to_owned() } else { format!("Hand {}", h + 1) };
+                labels::total_badge(ui, places, &fan, &here, show.stage == At::Play && !done, dim, &name);
+            }
+            scene.pile(ui.painter(), places, Pile::Hand(hand.key), hand.bet.into(), Spot::Hand(at), Width::BET, &amount, false);
         }
 
         // What he holds as insurance.
@@ -572,8 +609,10 @@ impl Daily {
         }
 
         if show.stage >= At::Result {
-            let (title, sentence, tone): (String, String, Tone) = result_of(table, Money::PLAY);
-            labels::headline(ui, places, scene, u64::from(id) * 2 + 1, &title, &sentence, tone);
+            // Under the day's own count, which stands where the top left is.
+            let at = places.headline(false);
+            let at = pos2(at.x, places.pick(226.0, 156.0) + places.e);
+            labels::headline(ui, places, scene, u64::from(id) * 2 + 1, at, &head_of(table, Money::PLAY), true);
             // It comes up after the result has stood a moment where nothing
             // was: a click too many on Stand must not skip.
             let left = REST - (time - self.felt.result_at);
@@ -583,8 +622,9 @@ impl Daily {
             let (label, line) = if answer.finished { ("See the board", "how everybody played them".to_owned()) } else { ("Next hand", format!("on to hand {}", answer.hand + 1)) };
             if rack::coral(ui, places, label, &line, left <= 0.0) {
                 self.moved = answer.hand;
-                self.bet.keep_within(most_of(answer.chips));
-                self.felt.next_hand(table, if answer.finished { 0 } else { self.bet.n }, time);
+                // The next hand starts with nothing down.
+                self.bet = Bet { last: if self.bet.n > 0 { self.bet.n } else { self.bet.last }, ..Bet::default() };
+                self.felt.next_hand(table, 0, time);
                 ui.ctx().request_repaint();
             }
             return;
@@ -602,24 +642,25 @@ impl Daily {
         let Some(round) = table.current() else { return };
         if round.asks {
             self.question(ui, places, answer, round, ready, time);
-        } else if let Some(h) = turn {
-            self.moves(ui, places, answer, &show, round, h, ready);
+        } else if turn.is_some() {
+            self.moves(ui, places, answer, ready);
         }
     }
 
-    /// Insurance or even money: the question in the headline's place, the
-    /// answers where Hit and Stand are.
+    /// Insurance or even money: he asks in his own words, the answers stand
+    /// where the upper keys do.
     fn question(&mut self, ui: &mut egui::Ui, places: &Places, answer: &Answer, round: &Round, ready: bool, time: f64) {
         let can_insure = answer.can(Play::Insure);
-        let q = cards::question_words(round, Money::PLAY, can_insure);
-        labels::headline(ui, places, &mut self.felt.scene, u64::from(answer.hand) * 2 + u64::from(u32::MAX), q.title, &q.sentence, Tone::Even);
-        let rects = places.moves(&[Move::Hit, Move::Stand]);
+        let q = cards::question_words(round, Money::PLAY);
+        let even = round.even_money();
+        let [no, offer] = places.answers();
+        rack::resting_keys(ui, places);
         let mut reply = None;
-        if rack::answer_button(ui, places, rects[0], Move::Surrender, "No thanks", q.no, ready) {
+        if rack::answer_button(ui, places, no, "No thanks", "", ready, false) {
             reply = Some(Play::Decline);
         }
-        if (round.even_money() || can_insure) && rack::answer_button(ui, places, rects[1], Move::Double, q.shows, &q.yes, ready) {
-            reply = Some(if round.even_money() { Play::EvenMoney } else { Play::Insure });
+        if rack::answer_button(ui, places, offer, q.shows, &q.yes, ready && (even || can_insure), true) {
+            reply = Some(if even { Play::EvenMoney } else { Play::Insure });
         }
         if let Some(reply) = reply {
             self.felt.answered = time;
@@ -627,28 +668,23 @@ impl Daily {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn moves(&mut self, ui: &mut egui::Ui, places: &Places, answer: &Answer, show: &Show, round: &Round, h: usize, ready: bool) {
-        let Some(hand) = show.hands.get(h) else { return };
-        let mine: Vec<_> = hand.cards.iter().map(|c| c.1).collect();
-        let [double, split, give_up] = move_words(round.stake, Money::PLAY);
-        let stay = format!("stay on {}", cards::total_words(&mine));
-        let mut can: Vec<(Play, Move, &str, &str)> = Vec::new();
+    fn moves(&mut self, ui: &mut egui::Ui, places: &Places, answer: &Answer, ready: bool) {
+        let mut can: Vec<(Play, Move, &str)> = Vec::new();
         if answer.can(Play::Double) {
-            can.push((Play::Double, Move::Double, "Double", &double));
+            can.push((Play::Double, Move::Double, "Double"));
         }
-        can.push((Play::Hit, Move::Hit, "Hit", "take a card"));
-        can.push((Play::Stand, Move::Stand, "Stand", &stay));
+        can.push((Play::Hit, Move::Hit, "Hit"));
+        can.push((Play::Stand, Move::Stand, "Stand"));
         if answer.can(Play::Split) {
-            can.push((Play::Split, Move::Split, "Split", &split));
+            can.push((Play::Split, Move::Split, "Split"));
         }
         if answer.can(Play::Surrender) {
-            can.push((Play::Surrender, Move::Surrender, "Surrender", &give_up));
+            can.push((Play::Surrender, Move::Surrender, "Surrender"));
         }
         let kinds: Vec<Move> = can.iter().map(|c| c.1).collect();
         let mut pressed = None;
-        for ((play, which, name, under), rect) in can.into_iter().zip(places.moves(&kinds)) {
-            if rack::move_button(ui, places, rect, which, name, under, ready) {
+        for ((play, which, name), rect) in can.into_iter().zip(places.moves(&kinds)) {
+            if rack::move_button(ui, places, rect, which, name, kinds.contains(&Move::Split), ready) {
                 pressed = Some(play);
             }
         }

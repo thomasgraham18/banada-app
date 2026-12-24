@@ -3,6 +3,7 @@
 //! table.
 
 use super::*;
+use crate::shell::games::full_table::labels::{Head, Tone};
 
 impl FriendsTable {
     pub(super) fn trouble(&mut self, ui: &mut egui::Ui, page: &Stage, problem: Problem) -> Option<Nav> {
@@ -67,11 +68,12 @@ impl FriendsTable {
         let painter = ui.painter();
         let left = p.pick(24.0, 14.0);
         let style = felt::mono(p, p.pick(13.0, 11.5));
-        let at = p.at(pos2(left, p.pick(24.0, 14.0)));
+        // Under the top row, which lies over the table.
+        let at = p.at(pos2(left, p.pick(152.0, 100.0)));
         let fair = top::words(painter, at, Align2::LEFT_CENTER, p.len(160.0), "Fair deal", &style, kit::pal::cyan());
         painter.hline(fair.x_range(), fair.bottom(), Stroke::new(1.0, kit::pal::cyan().gamma_multiply(0.5)));
         ui.interact(fair.expand(4.0), ui.scope_id().with("fair"), Sense::hover())
-            .on_hover_text(self.rules_words().join("\n"))
+            .tip(self.rules_words().join("\n"))
             .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, "Fair deal"));
         let (words, color, loud) = match self.verdict.filter(|v| v.0 == answer.round) {
             Some((_, Some(true))) => ("Checked: these cards match the seal", kit::pal::mint(), false),
@@ -94,37 +96,7 @@ impl FriendsTable {
     pub(super) fn result(&mut self, ui: &egui::Ui, felt: &Felt, desk: &Desk, answer: &Answer) {
         let p = &felt.places;
         let mine = answer.mine().filter(|c| !c.hands.is_empty());
-        let head = mine.map(|chair| {
-            let round = words::round_of(chair, answer);
-            // The hand's own: the side bets have their sentence.
-            let gain = chair.hand_gain().unwrap_or(0);
-            let natural = round.hands.len() == 1 && rules::natural(&round.hands[0].cards) && gain > 0;
-            let unit = round_unit(answer, chair);
-            let fun = chair.fun;
-            let chips = move |n: u32| if fun { n.to_string() } else { rules::in_shells(n.into(), unit).short() };
-            let amount = rules::in_shells(gain.unsigned_abs(), unit).short();
-            let surrendered = round.hands.len() == 1 && round.hands[0].outcome == Some(Outcome::Surrender);
-            let title = match gain {
-                _ if surrendered => "Surrendered".to_owned(),
-                1.. if chair.fun => "You win, for fun".to_owned(),
-                1.. if natural => format!("Blackjack! You win {amount}"),
-                1.. => format!("You win {amount}"),
-                0 => "Even".to_owned(),
-                _ if chair.fun => "Walrus wins, for fun".to_owned(),
-                _ => "Walrus wins".to_owned(),
-            };
-            let mut sentence = words::result_lines(&round, &chips).join(" ");
-            let won: u32 = chair.sides.iter().map(|s| s.chips * s.pays).sum();
-            if won > 0 && !chair.fun {
-                sentence = format!("{sentence} Your side bets won {}.", chips(won));
-            }
-            let tone = match gain {
-                1.. => labels::Tone::Win,
-                0 => labels::Tone::Even,
-                _ => labels::Tone::Lose,
-            };
-            (title, sentence, tone)
-        });
+        let head = mine.map(|chair| head_of(answer, chair));
         let bonus = answer.bonus.then(|| {
             let had = desk.igloo.get().today.table_bonuses >= BONUS_A_DAY && mine.is_some();
             let extra = if had { " You've had today's three." } else { "" };
@@ -132,9 +104,9 @@ impl FriendsTable {
             let bonus = economy::worth(desk.igloo.get(), economy::TABLE_BONUS_MINUTES, BONUS_SHELLS);
             format!("The whole table beat the Walrus: +{} for you.{extra}", bonus.words())
         });
-        let head = head.or_else(|| bonus.as_ref().map(|_| ("All ahead".to_owned(), String::new(), labels::Tone::Win)));
-        if let Some((title, sentence, tone)) = head {
-            labels::headline(ui, p, &mut self.anim.scene, answer.round, &title, &sentence, tone);
+        let head = head.or_else(|| bonus.as_ref().map(|_| Head::new("All ahead", "", Tone::Win)));
+        if let Some(head) = head {
+            labels::headline(ui, p, &mut self.anim.scene, answer.round, p.headline(true), &head, false);
         }
         if let Some(words) = bonus {
             felt.waiting(ui, &words);
@@ -142,7 +114,37 @@ impl FriendsTable {
     }
 }
 
-/// What Mr. Walrus says as the round goes: nothing the table doesn't show.
+/// Your headline: what you are up or down, and one short line only where the
+/// cards don't say why.
+pub(super) fn head_of(answer: &Answer, chair: &Chair) -> Head {
+    let round = words::round_of(chair, answer);
+    // Everything: hands, side bets and insurance.
+    let net = chair.gain.unwrap_or(0);
+    let unit = round_unit(answer, chair);
+    let amount = rules::in_shells(net.unsigned_abs(), unit).short();
+    let hands = &round.hands;
+    let all = |want: Outcome| !hands.is_empty() && hands.iter().all(|h| h.outcome == Some(want));
+    let fun = if chair.fun { ", for fun" } else { "" };
+    if net > 0 {
+        let beside = hands.iter().all(|h| matches!(h.outcome, Some(Outcome::Lose | Outcome::Bust | Outcome::Surrender | Outcome::Push)));
+        let title = if chair.fun { format!("You win{fun}") } else { format!("You win {amount}") };
+        return Head::new(title, if beside { "Your side bet paid more" } else { "" }, Tone::Win);
+    }
+    if net == 0 {
+        return Head::new(if all(Outcome::Push) { "Push" } else { "Even" }, "", Tone::Even);
+    }
+    let beaten = rules::natural(&round.dealer) && hands.iter().any(|h| h.total() == 21 && (hands.len() > 1 || h.cards.len() > 2));
+    let title = match () {
+        _ if all(Outcome::Bust) => "Bust".to_owned(),
+        _ if all(Outcome::Surrender) => "Surrendered".to_owned(),
+        _ => format!("You lose{fun}"),
+    };
+    let amount = if chair.fun { String::new() } else { amount };
+    Head { amount, ..Head::new(title, if beaten { "His blackjack beats 21" } else { "" }, Tone::Lose) }
+}
+
+/// What Mr. Walrus says as the round goes: nothing the table doesn't show, and
+/// nothing when you lose.
 pub(super) fn walrus_says(cloth: &Cloth, answer: &Answer, bare: bool) -> &'static str {
     if bare {
         return "Mind the cold ones.";
@@ -151,22 +153,21 @@ pub(super) fn walrus_says(cloth: &Cloth, answer: &Answer, bare: bool) -> &'stati
     let dealt = matches!(answer.phase, Phase::Asking | Phase::Picking);
     if busy || dealt && !answer.over {
         let mine = answer.me.filter(|&seat| !busy && cloth.lies(answer, seat)).and_then(|seat| Some((seat, answer.mine()?)));
-        let turn = mine.filter(|(_, c)| !c.ready).and_then(|(seat, c)| cloth.hands[seat].get(c.active()?));
+        let mine = mine.filter(|(_, c)| !c.ready);
+        if mine.is_some_and(|(_, c)| answer.phase == Phase::Asking && c.asks) {
+            return "An ace. Care to insure?";
+        }
+        let turn = mine.and_then(|(seat, c)| cloth.hands[seat].get(c.active()?));
         return match turn.map(|cards| rules::total(cards).0) {
-            Some(0..=11) => "One more can't hurt you.",
+            Some(0..=11) => "One more can’t hurt you.",
             Some(12..=16) => "A tricky one. No hurry.",
             Some(_) => "Looks fine from here.",
             None => "Let me see...",
         };
     }
-    let Some((chair, gain)) = answer.mine().and_then(|c| Some((c, c.hand_gain()?))) else { return "" };
-    let only = |o| chair.hands.len() == 1 && chair.hands[0].outcome == Some(o);
-    match gain {
-        1.. => "Well played. That's yours.",
-        _ if only(Outcome::Surrender) => "Wise. Half of it goes home with you.",
-        0 => "Nobody's. Keep it.",
-        _ if only(Outcome::Bust) => "One too many. Happens to me all the time.",
-        _ => "Mine, this time.",
+    match answer.mine().and_then(|c| c.gain) {
+        Some(1..) => "Well played. That’s yours.",
+        _ => "",
     }
 }
 

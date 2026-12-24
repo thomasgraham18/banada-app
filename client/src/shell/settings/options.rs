@@ -17,6 +17,7 @@ pub(super) enum Id {
     Size,
     Graphics,
     Rest,
+    Fire,
     Town,
     Start,
     Boot,
@@ -31,6 +32,7 @@ pub(super) enum Id {
     CardSounds,
     CardVolume,
     Clicks,
+    RoomSound,
     TableMusic,
     MusicVolume,
     PlaceSounds,
@@ -117,6 +119,7 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
     add(Size, Tab::Look, "Size", "How big everything is", "Also Ctrl and + or -, or Ctrl and the scroll wheel.", "", "zoom scale text font bigger smaller");
     add(Graphics, Tab::Look, "Movement", "Graphics", "", "", "fps frames slow performance potato lag");
     add(Rest, Tab::Look, "Movement", "Pause animations when I click away", "Everything stands still while another window is in front.", "", "motion");
+    add(Fire, Tab::Look, "Movement", "Fire on your chips", "Igloo 21: your chips light up on big bets and winning streaks.", "Turn it off if the table stutters.", "igloo chips flames aura");
 
     if has {
         add(
@@ -146,6 +149,9 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
     if has {
         add(CardSounds, Tab::Open, "Sound", "Card and chip sounds", "Cards dealt and chips put down at Mr. Walrus's tables.", "", "sound audio mute effects casino poker holdem igloo 21");
         add(CardVolume, Tab::Open, "Sound", "Card sound volume", "", "", "sound audio loud quiet louder effects");
+    }
+    if place_sounds::HAVE_ROOM {
+        add(RoomSound, Tab::Open, "Sound", "Igloo room sound", "Faint wind and a crackling fire at Igloo 21, at the village sound volume.", "", "sound audio mute ambience fire wind igloo 21 room");
     }
     if table_music::HAVE {
         add(TableMusic, Tab::Open, "Sound", "Table music", "Quiet music at Igloo 21 and Hold'em. It stops while anything else plays on this PC.", "", "sound audio mute music background casino poker holdem igloo 21");

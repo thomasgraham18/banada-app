@@ -1317,6 +1317,8 @@ impl eframe::App for App {
         let looking = ctx.input(|i| i.focused && i.viewport().minimized != Some(true));
         let notch = (looking && !s.skip_place_sounds).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         place_sounds::tick(ctx, notch);
+        let in_igloo = looking && !self.hidden && self.page == Page::Igloo21 && !s.skip_room_sound;
+        place_sounds::room(in_igloo.then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH)));
         // The tables' music steps back for whatever else plays on this PC.
         let at_table = looking && !self.hidden && matches!(self.page, Page::Igloo21 | Page::Holdem);
         let free = at_table && !s.skip_table_music && self.media.playing().is_none();
@@ -1374,6 +1376,7 @@ impl eframe::App for App {
             self.settings.update(|s| s.shells_in_words = on);
         }
         kit::roll::set_in_words(ui.ctx(), self.settings.get().shells_in_words);
+        kit::fire::set(!self.settings.get().plain_chips);
         kit::smooth::rest_when_away(self.settings.get().rest_when_away);
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);
@@ -1677,6 +1680,8 @@ impl eframe::App for App {
             }
             ctx.request_repaint();
         }
+
+        self.games.night_slip(&ctx, self.page);
 
         match nav {
             Some(Nav::Go(page)) => self.go(page),

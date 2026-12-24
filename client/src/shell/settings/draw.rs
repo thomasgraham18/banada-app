@@ -64,6 +64,11 @@ fn one(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
                 desk.cx.settings.update(|s| s.rest_when_away = !s.rest_when_away);
             }
         }
+        Id::Fire => {
+            if switch(ui, size, o, !s.plain_chips, None, "") {
+                desk.cx.settings.update(|s| s.plain_chips = !s.plain_chips);
+            }
+        }
         Id::Town => block(ui, size, &o.title, &o.words, &o.tip, |ui| town(ui, size, desk, s.weather_town.as_ref())),
         Id::Start => block(ui, size, &o.title, &o.words, &o.tip, |ui| {
             let chosen = usize::from(s.start_page == StartPage::LastUsed);
@@ -107,6 +112,7 @@ fn one(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
         Id::Rude => flag(ui, size, desk, o, !s.skip_unhinged, |s, on| s.skip_unhinged = !on),
         Id::CardSounds => flag(ui, size, desk, o, !s.skip_card_sounds, |s, on| s.skip_card_sounds = !on),
         Id::CardVolume => card_volume(ui, size, desk, o),
+        Id::RoomSound => flag(ui, size, desk, o, !s.skip_room_sound, |s, on| s.skip_room_sound = !on),
         Id::TableMusic => flag(ui, size, desk, o, !s.skip_table_music, |s, on| s.skip_table_music = !on),
         Id::MusicVolume => {
             if let Some(at) = volume(ui, size, o, s.skip_table_music, s.music_volume) {

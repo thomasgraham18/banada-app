@@ -56,13 +56,13 @@ fn average(bet: u32) -> f64 {
 
 /// What each side bet brings back on average, in chips for every chip put on
 /// it, over `HANDS` deals of the real table.
-fn side_returns() -> [f64; 3] {
+fn side_returns(third: SideKind) -> [f64; 3] {
     let chunk = 10_000;
     let sums = shared(HANDS / chunk, 34, |rng| {
         let mut save = purse(100_000_000);
         let mut sum = [0i64; 3];
         for _ in 0..chunk {
-            if deal_at_home(&mut save, Stake::Shells(MIN_BET), [MIN_BET; 3], || rng.next()).is_err() {
+            if deal_at_home(&mut save, Stake::Shells(MIN_BET), [MIN_BET; 3], third, || rng.next()).is_err() {
                 break;
             }
             // Settled by the deal, so the hand itself is left at once.
@@ -136,7 +136,11 @@ pub(super) fn section(year: &Year) -> Section {
     let words = format!("Playing by the book, a hand of Igloo 21 brings {edge:+.2}% of the bet on average. At {HANDS_AN_HOUR} hands an hour with the top bet that is {an_hour:+.0} shells an hour.");
     findings.push(finding(if edge > 0.0 { Weight::Look } else { Weight::Fine }, words));
 
-    for (kind, back) in SideKind::ALL.into_iter().zip(side_returns()) {
+    let returns = SideKind::WEEKLY.into_iter().enumerate().flat_map(|(week, third)| {
+        // Pairs and 21+3 once, then each week's third.
+        SideKind::slots(third).into_iter().zip(side_returns(third)).skip(if week == 0 { 0 } else { 2 })
+    });
+    for (kind, back) in returns {
         let words = format!("The {} side bet brings {:+.2}% of what is put on it on average.", kind.name(), back * 100.0);
         findings.push(finding(if back > 0.0 { Weight::Broken } else { Weight::Fine }, words));
     }

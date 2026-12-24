@@ -28,7 +28,7 @@ use super::{
         solo::{
             fly,
             show::{self, Show, Stage as At, Step},
-            words::{move_words, result_of},
+            words::head_of,
         },
         Money, REST, SPLIT_STANDS, STANDS,
     },
@@ -58,8 +58,9 @@ pub struct Daily {
     /// The last hand "Next hand" was pressed for.
     moved: u32,
     bet: Bet,
-    /// The chip of the rack that is picked.
+    /// The chip of the rack that is picked, and whether it is picked up (lit).
     chip: usize,
+    up: bool,
     /// The hand picked on the board, from 0.
     picked: usize,
     yesterday: bool,
@@ -67,7 +68,7 @@ pub struct Daily {
 
 impl Default for Daily {
     fn default() -> Self {
-        Daily { hands: Hands::default(), who: String::new(), opened: false, looked: String::new(), felt: Default::default(), playing: false, moved: 0, bet: Bet::of(50), chip: 1, picked: 0, yesterday: false }
+        Daily { hands: Hands::default(), who: String::new(), opened: false, looked: String::new(), felt: Default::default(), playing: false, moved: 0, bet: Bet::default(), chip: 1, up: false, picked: 0, yesterday: false }
     }
 }
 

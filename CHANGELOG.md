@@ -7,14 +7,42 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+<!-- release: big -->
+
+### Changed
+- **Mr. Walrus talks in his own lettering,** the same as Ask Mr. Walrus, wherever he speaks.
+- **New chips at Igloo 21:** cut ice with a ribbon of northern lights, a sign for each value and a clear ice 1K.
+- **Igloo 21's betting screen has room:** the chips stand clear of the bets and the outer hands spread out.
+- The table starts each round empty, and a big **Repeat** puts back every hand and side bet of the last one.
+- Each of your hands has its own top bet, and a chip that can't go somewhere says why.
+- A click anywhere else puts your chip down, and the Deal button just says Deal and the amount.
+
 ### Added
+- **Your chips catch fire** at Igloo 21: neon, lightning and black fire the more you put down, gold fire and northern
+  lights on a winning streak. Its switch is in Settings, under Movement.
+- **Your own stack at Igloo 21:** your shells stand on the felt as chips. Pick them up, drag them, stack them, spill them, and Restack when you're done.
+- Toss your bet while a hand is on and hit the chips in the air to keep them up.
+- A blackjack bursts into chips, and what you win flies home to your stack.
+- **Chip sets** for Igloo 21 in the Snow Market, under Chips: one to match each deck but Under the
+  Kraken, each bought on its own for the deck's price. Each has its own big chip, and they all glow,
+  glint or flicker a little.
+- **A Tactical deck**: matte black with chevrons.
 - **A Games tab** beside Brick by Brick, straight to Mr. Walrus's game room.
+- **Bigger bets when you're rich:** the top bet at Igloo 21 is an hour of your village's work or about 5% of the shells
+  you hold, whichever is more. The chips change between rounds, in clear steps.
+- **A little extra for playing by the book:** at Igloo 21, your first 60 hands a day where every move is by
+  the book each pay a few shells, whatever you bet. It grows with the days you play. The cards stay the same.
+- **That's me for tonight:** after ten hands or more at Igloo 21, getting up shows a small card with your
+  hands played, your best hand and how often you played by the book. Any click closes it.
 - **Mr. Walrus reacts** at Igloo 21: a chuckle, a laugh, a hum or a grumble at how your hand goes.
+- **The igloo sounds like one:** faint wind and a crackling fire at Igloo 21, with its own switch.
 - **Table music:** quiet music by Kevin MacLeod at Igloo 21 and Hold'em, with its own volume and switch.
   It stops while anything else plays.
 - **Button clicks:** a soft keyboard tap on Banada's buttons, with its own switch under Settings > Sound.
 - **New tooltips** everywhere: glowing cards in the colour of what they explain, and a shared card for
   side bets that shows each winning hand as little cards.
+- **A new card box** at Igloo 21 that empties as you play. When it runs low a penguin in a bow tie swaps it,
+  and Deal waits five seconds while the cards are reshuffled. Your chips can go down meanwhile.
 
 ## [0.110.0] - 2026-12-24
 

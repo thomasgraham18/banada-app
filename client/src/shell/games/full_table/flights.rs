@@ -113,6 +113,8 @@ pub(in crate::shell::games) struct Flights {
     knocks: Vec<Hit>,
     /// What the rack's chips are worth, the least first.
     pub values: Vec<u64>,
+    /// The player's chip set.
+    pub set: Option<banada_ui::chip_sets::ChipSet>,
     /// Off: everything is where it goes at once.
     pub moves: bool,
 }
@@ -130,6 +132,7 @@ impl Flights {
         let cue = match (flight.knock, flight.to) {
             (Knock::Mint, _) => Cue::Win,
             (_, Spot::Purse) => Cue::Win,
+            (_, Spot::Stack(..)) => Cue::Land,
             (_, Spot::Walrus | Spot::RackMiddle | Spot::Pay) => Cue::Sweep,
             _ => Cue::Bet,
         };
@@ -161,6 +164,11 @@ impl Flights {
         for f in self.flying.iter_mut().filter(|f| f.onto == Some(pile) && now < f.lands()) {
             (f.onto, f.knock) = (None, Knock::None);
         }
+    }
+
+    /// When chips last came down on your stack, if a moment ago.
+    pub fn came_home(&self, now: f64) -> Option<f64> {
+        self.flying.iter().filter(|f| matches!(f.to, Spot::Stack(..))).map(Flight::lands).filter(|&t| now >= t && now < t + SQUASH).reduce(f64::max)
     }
 
     /// The table is cleared: nothing is in the air.
@@ -236,6 +244,11 @@ impl Flights {
         })
     }
 
+    /// Where the chips in the air are, in points, and how far across.
+    pub(super) fn airborne(&self, places: &Places, now: f64) -> Vec<(Pos2, f32)> {
+        self.flying.iter().filter_map(|f| Flights::whereabouts(places, f, now).map(|(at, size)| (places.at(at), places.len(places.width(f.to_width) * size)))).collect()
+    }
+
     /// The rings on the ice and the chips in the air, over everything else.
     /// `say`: an amount in words. What is over and done is forgotten.
     pub fn paint(&mut self, painter: &Painter, places: &Places, now: f64, say: &dyn Fn(u64) -> String) {
@@ -252,10 +265,10 @@ impl Flights {
         for f in &self.flying {
             let Some((spot, size)) = Flights::whereabouts(places, f, now) else { continue };
             let d = places.width(f.to_width);
-            // The pile it would make, so that its chips add up to its number.
-            let pile = chips::stack(f.amount, &self.values);
+            let mut pile = chips::stack(f.amount, &self.values);
+            pile.drain(..pile.len().saturating_sub(3));
             let at = places.at(spot);
-            let shapes = chips::pile(painter, at, places.len(d), places.small, &pile, &say(f.amount));
+            let shapes = chips::pile(painter, self.set, at, places.len(d), places.small, &pile, &say(f.amount));
             let about = at + vec2(0.0, places.len(0.03 * d));
             draw::paint(painter, shapes, Xf { scale: vec2(size, size), ..Xf::about(about) });
         }

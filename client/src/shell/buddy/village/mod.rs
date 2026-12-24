@@ -76,7 +76,7 @@ fn who_hung_it(ui: &egui::Ui, lamp: Rect) {
     egui::Popup::menu(&response).show(|ui| {
         ui.set_max_width(260.0);
         ui.label(egui::RichText::new("Mr. Walrus").color(kit::accent()));
-        ui.label(WHO_HUNG_IT);
+        ui.label(egui::RichText::new(WHO_HUNG_IT).font(kit::walrus::font(13.0)).color(kit::walrus::ink()));
     });
 }
 
