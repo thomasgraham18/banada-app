@@ -23,9 +23,14 @@ pub fn ink() -> Color32 {
     pal::warm_white()
 }
 
+/// A line that wants more room.
+pub fn long(words: &str) -> bool {
+    words.chars().count() > LONG
+}
+
 /// The size for this line of his, where a short one is `size` units.
 pub fn units(words: &str, size: f32) -> f32 {
-    if words.chars().count() > LONG {
+    if long(words) {
         size * 0.92
     } else {
         size

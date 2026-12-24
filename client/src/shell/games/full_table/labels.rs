@@ -235,7 +235,12 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
 
 /// What Mr. Walrus says, in its bubble; new words pop up.
 pub(in crate::shell::games) fn bubble(ui: &egui::Ui, places: &Places, scene: &mut Scene, says: &str) {
-    bubble_at(ui, places, scene, places.bubble(), says);
+    let (corner, mut most) = places.bubble();
+    // A long line spreads out, so it doesn't reach down to the card box.
+    if kit::walrus::long(says) {
+        most = (most * 1.2).min(places.vw - corner.x - 8.0).max(most);
+    }
+    bubble_at(ui, places, scene, (corner, most), says);
 }
 
 /// The same bubble somewhere else: its top left and the most it is wide.
