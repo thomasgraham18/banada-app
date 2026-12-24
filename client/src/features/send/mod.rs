@@ -3,6 +3,7 @@
 //! one task, a file at a time, so it shows in Activity with Cancel.
 
 mod outbox;
+mod view;
 
 use std::{
     path::PathBuf,
@@ -19,8 +20,8 @@ use banada_core::{
     catalog::Catalog,
     upload::{self, SendError, Start, MAX_NOTE_CHARS},
 };
-use banada_ui::{self as kit, human_size, plural, space, text, text_strong, Tone};
-use eframe::egui::{self, RichText};
+use banada_ui::{self as kit, plural, Tone};
+use eframe::egui;
 
 use crate::{
     features::{Card, Cx, Feature},
@@ -60,6 +61,8 @@ pub struct SendFiles {
     /// The owner's first name, once the site said it.
     owner: Option<String>,
     running: Option<TaskId>,
+    /// The uploads that send is of; files added since wait below it.
+    batch: Vec<String>,
     outcomes: (Sender<Outcome>, Receiver<Outcome>),
     /// Why a file wasn't added.
     message: Option<String>,
@@ -72,6 +75,7 @@ impl SendFiles {
             note: String::new(),
             owner: None,
             running: None,
+            batch: Vec::new(),
             outcomes: mpsc::channel(),
             message: None,
         }
@@ -90,6 +94,7 @@ impl SendFiles {
         if items.is_empty() {
             return;
         }
+        self.batch = items.iter().map(|i| i.upload.clone()).collect();
         let batch = upload::new_id();
         let note: String = self.note.trim().chars().take(MAX_NOTE_CHARS).collect();
         let owner = self.owner().to_owned();
@@ -196,10 +201,6 @@ impl Feature for SendFiles {
         "send"
     }
 
-    fn group(&self) -> Option<crate::features::Group> {
-        Some(crate::features::Group::Files)
-    }
-
     fn title(&self) -> &str {
         "Send files"
     }
@@ -252,162 +253,9 @@ impl Feature for SendFiles {
             self.message = self.outbox.add(dropped);
         }
         let mut action = None;
-        kit::page_scroll(ui, |ui| self.draw(ui, cx, &mut action));
+        self.draw(ui, cx, &mut action);
         if let Some(action) = action {
             self.perform(cx, action);
         }
     }
-}
-
-// ----------------------------------------------------------------- Drawing ---
-
-impl SendFiles {
-    fn draw(&mut self, ui: &mut egui::Ui, cx: &Cx, action: &mut Option<Action>) {
-        let subtitle = format!("Screenshots, worlds, logs or anything else, straight to {}. Up to 2 GB a file.", self.owner());
-        kit::page_header(ui, "Send files", Some(&subtitle), |_| ());
-        // With nothing sent yet there is only the one column to fill.
-        let sent = self.outbox.sent().next().is_some();
-        let mut draw = |ui: &mut egui::Ui, side: kit::Side| {
-            if side == kit::Side::Right {
-                self.draw_sent(ui, action);
-                return;
-            }
-            if drop_zone(ui) {
-                *action = Some(Action::Pick);
-            }
-            if let Some(message) = &self.message {
-                ui.add_space(space::S);
-                ui.label(RichText::new(message).color(kit::pal::amber()));
-            }
-            self.draw_sending(ui, cx, action);
-            self.draw_waiting(ui, action);
-        };
-        if sent {
-            kit::split_wide(ui, 1100.0, 0.55, draw);
-        } else {
-            draw(ui, kit::Side::Left);
-        }
-    }
-
-    fn draw_sending(&self, ui: &mut egui::Ui, cx: &Cx, action: &mut Option<Action>) {
-        let Some(task) = self.running.and_then(|t| cx.tasks.get(t)) else { return };
-        ui.add_space(space::L);
-        kit::card(ui, |ui| {
-            let ((), cancel) = kit::split_row(
-                ui,
-                |ui| {
-                    ui.label(RichText::new(&task.status).color(kit::pal::text()));
-                },
-                |ui| {
-                    let cancel = task.cancellable && kit::small_button(ui, "Cancel", true);
-                    if let Some(f) = task.fraction {
-                        ui.label(RichText::new(format!("{:.0}%", f * 100.0)).font(kit::mono(12.0)).color(kit::pal::muted()));
-                    }
-                    cancel
-                },
-            );
-            if cancel {
-                *action = Some(Action::Cancel(task.id));
-            }
-            kit::progress_bar_live(ui, task.fraction.unwrap_or(0.0), ui.available_width());
-        });
-    }
-
-    fn draw_waiting(&mut self, ui: &mut egui::Ui, action: &mut Option<Action>) {
-        let (count, bytes) = self.outbox.waiting().fold((0, 0), |(n, b), i| (n + 1, b + i.size));
-        if count == 0 {
-            return;
-        }
-        let idle = self.running.is_none();
-        let owner = self.owner().to_owned();
-        ui.add_space(space::XL);
-        kit::section_label(ui, "To send");
-        ui.add_space(space::S);
-        kit::card(ui, |ui| {
-            for (n, item) in self.outbox.waiting().enumerate() {
-                if n > 0 {
-                    ui.separator();
-                }
-                let ((), remove) = kit::split_row(
-                    ui,
-                    |ui| {
-                        ui.label(RichText::new(&item.name).font(text_strong(14.0)).color(kit::pal::text()));
-                        if let Some(problem) = &item.problem {
-                            ui.label(RichText::new(problem).color(kit::pal::error()));
-                        }
-                    },
-                    |ui| {
-                        let remove = kit::link(ui, "Remove", kit::accent(), idle);
-                        ui.label(RichText::new(human_size(item.size)).font(kit::mono(12.0)).color(kit::pal::muted()));
-                        remove
-                    },
-                );
-                if remove {
-                    *action = Some(Action::Remove(item.upload.clone()));
-                }
-            }
-            if idle {
-                ui.add_space(space::M);
-                kit::form::text_field_hint(ui, &mut self.note, true, &format!("A note for {owner}, if you like"));
-                ui.add_space(space::M);
-                let label = format!("Send {} ({})", plural(count, "file"), human_size(bytes));
-                if kit::primary_button(ui, &label, true) {
-                    *action = Some(Action::Send);
-                }
-            }
-        });
-    }
-
-    fn draw_sent(&self, ui: &mut egui::Ui, action: &mut Option<Action>) {
-        if self.outbox.sent().next().is_none() {
-            return;
-        }
-        let ((), clear) =
-            kit::split_row(ui, |ui| kit::section_label(ui, "Sent"), |ui| kit::link(ui, "Clear list", kit::accent(), true));
-        if clear {
-            *action = Some(Action::ClearSent);
-        }
-        ui.add_space(space::S);
-        kit::card(ui, |ui| {
-            for (n, item) in self.outbox.sent().enumerate() {
-                if n > 0 {
-                    ui.separator();
-                }
-                kit::split_row(
-                    ui,
-                    |ui| {
-                        ui.label(RichText::new(&item.name).color(kit::pal::text()));
-                    },
-                    |ui| {
-                        let when = item.sent.as_deref().unwrap_or("");
-                        let line = format!("{} · {when}", human_size(item.size));
-                        ui.label(RichText::new(line).font(kit::mono(12.0)).color(kit::pal::muted()));
-                    },
-                );
-            }
-        });
-    }
-}
-
-/// The dashed box to drop files on; a click chooses them instead.
-fn drop_zone(ui: &mut egui::Ui) -> bool {
-    let hovering = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 130.0), egui::Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Drop files here or click to choose them"));
-    let lit = hovering || response.hovered();
-    let color = if lit { kit::accent() } else { kit::pal::muted().gamma_multiply(0.6) };
-    let points = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()];
-    let painter = ui.painter();
-    if hovering {
-        painter.rect_filled(rect, 0.0, kit::accent().gamma_multiply(0.06));
-    }
-    painter.extend(egui::Shape::dashed_line(&points, egui::Stroke::new(1.0, color), 4.0, 4.0));
-    let icon = egui::Rect::from_center_size(rect.center() - egui::vec2(0.0, 30.0), egui::Vec2::splat(26.0));
-    kit::paint::icon(painter, icon, kit::Icon::Upload, color);
-    let line = |y: f32, words: &str, font, color| {
-        painter.text(rect.center() + egui::vec2(0.0, y), egui::Align2::CENTER_CENTER, words, font, color);
-    };
-    line(6.0, "Drop files here", text_strong(16.0), kit::pal::text());
-    line(30.0, "or click to choose them", text(14.0), kit::pal::muted());
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }

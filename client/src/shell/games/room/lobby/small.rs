@@ -10,7 +10,7 @@ use banada_ui::{
 use eframe::egui::{self, vec2, Align, Rect, Sense, Stroke, StrokeKind, UiBuilder};
 
 use super::{
-    bar, bet, card_row, cards, fair_link,
+    bar, bet, card_row, cards,
     games::{self, Choice, Shelf},
     night_part, options, picker, scene, tickets, waiting, Did, Picker, Seen, CLICK, GLOW,
 };
@@ -58,8 +58,7 @@ pub(super) fn show(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &
         y = night_part(room, ui, at, y, width, desk, friends, seen, did);
         let tall = 2.0 * cards::LEAST_ROW + 20.0;
         card_row(room, ui, at, cards::Place { y, width, height: tall }, seen);
-        y += tall + 36.0;
-        fair_link(ui, at, width / 2.0, y, true, desk, did);
+        y += tall;
         ui.allocate_rect(at.rect(0.0, -10.0, width, y + 36.0), Sense::hover());
     });
     // Too low to say the pot's words without covering the shelf.

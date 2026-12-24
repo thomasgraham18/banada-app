@@ -329,6 +329,20 @@ impl Cards {
         self.solo.leave();
     }
 
+    /// The hands of the day are what shows next.
+    pub(super) fn hands_of_the_day(&mut self) {
+        if self.mode != Mode::Today {
+            (self.mode, self.rules) = (Mode::Today, false);
+            self.solo.leave();
+            self.table.left();
+        }
+    }
+
+    /// Home's line about them (`Daily::home_line`).
+    pub(super) fn hands_line(&mut self, ctx: &egui::Context, settings: &Settings, friends: &[Friend]) -> Option<super::daily::Line> {
+        self.daily.home_line(ctx, settings, friends)
+    }
+
     pub(super) fn solo(&mut self) {
         if self.mode != Mode::Solo {
             self.mode = Mode::Solo;
@@ -359,7 +373,7 @@ impl Cards {
             match mode {
                 Mode::Solo => nav = self.solo_page(ui, &stage, desk, offered, time),
                 // The full table of the hands of the day, the top row over it.
-                Mode::Today if self.daily.at_table() => {
+                Mode::Today if self.daily.on_ice(desk.settings.get()) => {
                     let go = self.daily.show(ui, desk, friends, time);
                     nav = self.top(ui, &stage, desk, mode, offered, desk.igloo.get().clone()).or(go);
                 }
@@ -379,8 +393,8 @@ impl Cards {
                     }
                 }
             }
-            if self.rules {
-                self.rules_panel(ui, under, mode, desk.settings);
+            if self.rules && self.rules_panel(ui, under, mode, desk.settings) {
+                nav = Some(Nav::Go(Page::Fair));
             }
         });
         nav
@@ -407,7 +421,7 @@ impl Cards {
         // Solo's table draws its own room.
         let pressed = match mode {
             Mode::Solo => tabletop::top_row_bare(ui, stage, &row, desk.moves),
-            Mode::Today if self.daily.at_table() => tabletop::top_row_bare(ui, stage, &row, desk.moves),
+            Mode::Today if self.daily.on_ice(desk.settings.get()) => tabletop::top_row_bare(ui, stage, &row, desk.moves),
             _ => tabletop::top_row(ui, stage, &row, desk.moves),
         };
         match pressed {
@@ -467,8 +481,10 @@ impl Cards {
         (!asked && !self.solo.helped).then_some(line)
     }
 
-    /// Igloo 21's rules, over the table until "Rules" or Escape again.
-    fn rules_panel(&self, ui: &mut egui::Ui, under: Rect, mode: Mode, settings: &mut SettingsStore) {
+    /// Igloo 21's rules, over the table until "Rules" or Escape again. True
+    /// when the odds were asked for.
+    fn rules_panel(&self, ui: &mut egui::Ui, under: Rect, mode: Mode, settings: &mut SettingsStore) -> bool {
+        let mut odds = false;
         // Nothing under it takes a press.
         ui.interact(under, ui.scope_id().with("rules-behind"), Sense::click_and_drag());
         ui.painter().rect_filled(under, 0, kit::look().ground.gamma_multiply(0.85));
@@ -480,6 +496,9 @@ impl Cards {
             ui.set_width(ui.available_width());
             let friends = if mode == Mode::Friends { self.table.rules_words() } else { Vec::new() };
             let mut high = place.height() - 40.0;
+            let top = ui.cursor().top();
+            odds = super::odds_link(ui, settings.get());
+            high -= ui.cursor().top() - top;
             // The hands of the day have no such line: everybody would play alike.
             if mode != Mode::Today {
                 let mut on = !settings.get().skip_book;
@@ -493,6 +512,7 @@ impl Cards {
             }
             egui::ScrollArea::vertical().max_height(high).show(ui, |ui| house_rules(ui, &page, mode, &friends));
         });
+        odds
     }
 }
 
@@ -595,21 +615,6 @@ fn change(gain: Gain, unit: Shells) -> String {
 pub(super) fn signed_shells(n: i64, unit: Shells) -> String {
     let sign = if n < 0 { "-" } else { "+" };
     format!("{sign}{}", rules::in_shells(n.unsigned_abs(), unit).count())
-}
-
-/// A card's front: its rank and suit in the corner, the suit large.
-pub(super) fn face_up(painter: &Painter, rect: Rect, card: rules::Card, dim: bool) {
-    let color = igloo_art::suit_color(card.suit());
-    let line = if dim { color.gamma_multiply(0.45) } else { color };
-    painter.rect_filled(rect, 0, kit::look().ground);
-    kit::paint::neon_rect(painter, rect, 1.5, line, if dim { 0.0 } else { 0.35 });
-    let k = rect.width() / igloo_art::CARD.x;
-    let rank = painter.layout_no_wrap(card.face().to_owned(), text_strong(24.0 * k), if dim { kit::pal::muted() } else { kit::pal::warm_white() });
-    painter.galley(rect.min + vec2(9.0, 5.0) * k, rank, kit::pal::warm_white());
-    let small = Rect::from_min_size(rect.min + vec2(9.0, 36.0) * k, Vec2::splat(15.0 * k));
-    igloo_art::paint_suit(painter, small, card.suit());
-    let large = Rect::from_center_size(rect.center() + vec2(9.0, 16.0) * k, Vec2::splat(42.0 * k));
-    igloo_art::paint_suit(painter, large, card.suit());
 }
 
 /// "4/14" while an ace can be both.

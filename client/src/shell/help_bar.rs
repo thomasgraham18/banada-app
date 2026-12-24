@@ -64,8 +64,8 @@ impl HelpBar {
         }
     }
 
-    /// At the bottom of the sidebar (a bottom-up layout: last line first).
-    pub fn nav_button(&mut self, ui: &mut egui::Ui, owner: &str) {
+    /// What it means and the button (a bottom-up layout: last line first).
+    fn nav_button(&mut self, ui: &mut egui::Ui, owner: &str) {
         ui.label(
             RichText::new(format!("If you ask, {owner} can see and use this PC until you press Stop."))
                 .size(12.0)
@@ -78,29 +78,12 @@ impl HelpBar {
         }
     }
 
-    /// The same in the folded sidebar: an icon. What it means has to be read
-    /// first, so it opens the words and the button instead of asking at once.
-    pub fn nav_icon(&mut self, ui: &mut egui::Ui, owner: &str) {
-        let icon = kit::icon_button(ui, kit::Icon::Lifebuoy, vec2(ui.available_width(), 40.0), "Request help");
-        egui::Popup::from_toggle_button_response(&icon)
-            .align(egui::RectAlign::RIGHT_END)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| {
-                let before = self.help.ready();
-                ui.allocate_ui_with_layout(vec2(210.0, 96.0), egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                    self.nav_button(ui, owner);
-                });
-                if before && !self.help.ready() {
-                    ui.close();
-                }
-            });
-    }
-
-    /// The same from a button drawn elsewhere (the simple Banada's header):
-    /// the words first, and then the asking.
-    pub fn popup_from(&mut self, from: &egui::Response, owner: &str) {
+    /// Request help from an icon drawn elsewhere (on the signpost, and in the
+    /// simple Banada's header). What it means has to be read first, so it opens
+    /// the words and the button, `at` that side of it, instead of asking at once.
+    pub fn popup_from(&mut self, from: &egui::Response, owner: &str, at: egui::RectAlign) {
         egui::Popup::from_toggle_button_response(from)
-            .align(egui::RectAlign::BOTTOM_END)
+            .align(at)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
                 let before = self.help.ready();

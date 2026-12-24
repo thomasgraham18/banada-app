@@ -189,6 +189,12 @@ pub fn report_unfinished(notes: &mut Notifications) {
 }
 
 impl Updates {
+    /// For screen tests and pictures.
+    #[cfg(any(test, feature = "ui-testing"))]
+    pub fn pretend(&mut self, status: Status) {
+        self.status = status;
+    }
+
     pub fn status(&self) -> &Status {
         &self.status
     }

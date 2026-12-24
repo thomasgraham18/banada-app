@@ -20,7 +20,8 @@ const BIG: (f32, f32) = (1600.0, 900.0);
 /// This much of what is below in view, and it needs no arrow.
 const SEEN: f32 = 120.0;
 
-pub(super) fn show(ui: &mut egui::Ui, home: &mut Home) -> Option<Nav> {
+/// `beside`: the signpost's width, which the village goes on behind.
+pub(super) fn show(ui: &mut egui::Ui, beside: f32, home: &mut Home) -> Option<Nav> {
     let mut nav = None;
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
         let panel = ui.available_size();
@@ -38,9 +39,11 @@ pub(super) fn show(ui: &mut egui::Ui, home: &mut Home) -> Option<Nav> {
             // doesn't move what comes below.
             let screen = Rect::from_min_size(ui.cursor().min, panel);
             let plots = buddy::village::plots(home.cx.settings, home.friends);
-            let layout = Layout::at_comfort(screen, plots.count, kit::fit::comfort(ui.ctx()));
+            let layout = Layout::at_comfort(screen, plots.count, kit::fit::comfort(ui.ctx())).going_on(beside);
             let (first, _) = ui.allocate_exact_size(layout.scene.size(), Sense::hover());
             let mut over = ui.new_child(egui::UiBuilder::new().id_salt("home-village").max_rect(first));
+            let seen = over.clip_rect();
+            over.set_clip_rect(Rect::from_min_max(seen.min - vec2(beside, 0.0), seen.max));
             let top = first_screen(&mut over, home, &plots, &layout);
             nav = top.nav;
             // Nothing below can be reached while arranging.
@@ -137,6 +140,7 @@ fn greeting_and_sign(ui: &mut egui::Ui, home: &mut Home, layout: &Layout, seen: 
         hosting: home.hosting,
         haul: made,
         new_games: home.new_games.as_deref(),
+        hands: home.hands.as_ref().map(|(words, label)| (words.as_str(), *label)),
         ruling: ruling.as_deref(),
         message: home.content.message().map(|m| (m, home.content.owner())),
         sign_in: sign_in.then_some(name.as_str()),

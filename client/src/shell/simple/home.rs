@@ -33,13 +33,6 @@ const CABLE: Color32 = Color32::from_rgb(0x56, 0x60, 0x9a);
 const PANEL: Color32 = Color32::from_rgb(0x08, 0x0c, 0x22);
 const DARK_TUBE: Color32 = Color32::from_rgb(0x4a, 0x3a, 0x68);
 
-pub fn spaced(painter: &Painter, at: Pos2, align: Align2, words: &str, font: FontId, color: Color32, spacing: f32) -> Rect {
-    let galley = painter.layout_job(kit::spaced_job(words, font, color, spacing));
-    let rect = align.anchor_size(at, galley.size());
-    painter.galley(rect.min, galley, color);
-    rect
-}
-
 pub fn write(painter: &Painter, at: Pos2, align: Align2, words: &str, font: FontId, color: Color32) -> Rect {
     painter.text(at, align, words, font, color)
 }

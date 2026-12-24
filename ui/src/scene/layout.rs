@@ -133,6 +133,9 @@ pub struct Layout {
     pub area: Rect,
     /// The part of `area` the scene is painted in.
     pub scene: Rect,
+    /// How many points the country goes on to the left of `scene`, behind the
+    /// sidebar: only land, sky and snow, nothing anybody owns (`going_on`).
+    pub beside: f32,
     /// Points to a unit of the picture.
     pub scale: f32,
     /// The picture's size in its own units.
@@ -213,6 +216,7 @@ impl Layout {
         let mut layout = Layout {
             area,
             scene: Rect::from_min_size(area.min, vec2(cw, high)),
+            beside: 0.0,
             scale,
             map,
             sign_scale,
@@ -233,6 +237,22 @@ impl Layout {
         };
         layout.plots = plots::lay(&layout, friends);
         layout
+    }
+
+    /// The same with the country going on `beside` points to the left of it.
+    /// Nothing in the scene moves for it.
+    pub fn going_on(self, beside: f32) -> Layout {
+        Layout { beside: beside.max(0.0), ..self }
+    }
+
+    /// All that is painted: `scene` and what goes on beside it.
+    pub fn ground(&self) -> Rect {
+        Rect::from_min_max(self.scene.min - vec2(self.beside, 0.0), self.scene.max)
+    }
+
+    /// `beside` in the picture's own units.
+    pub(super) fn beside_units(&self) -> f32 {
+        self.beside / self.scale
     }
 
     /// A place for something `wide` points wide at the picture's foot, `up`
@@ -281,6 +301,7 @@ impl Layout {
         Layout {
             area,
             scene: area,
+            beside: 0.0,
             scale,
             map,
             sign_scale: 1.0,

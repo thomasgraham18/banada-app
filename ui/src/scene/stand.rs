@@ -278,7 +278,7 @@ impl<'a> Stage<'a> {
     /// in front, and the names over everything.
     /// Returns where each plate went.
     pub fn paint(mut self, painter: &Painter) -> Vec<Placed> {
-        let painter = painter.with_clip_rect(self.layout.scene.intersect(painter.clip_rect()));
+        let painter = painter.with_clip_rect(self.layout.ground().intersect(painter.clip_rect()));
         for draw in self.under.drain(..) {
             draw(&painter);
         }

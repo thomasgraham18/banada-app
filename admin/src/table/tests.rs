@@ -1,4 +1,4 @@
-use std::{cell::RefCell, collections::VecDeque};
+use std::{cell::RefCell, collections::VecDeque, fs};
 
 use banada_core::{
     blackjack::{Card, Outcome},
@@ -567,10 +567,28 @@ fn what_is_owed_outlives_a_restart_and_a_damaged_file_is_set_aside() {
     let _ = fs::remove_dir_all(&dir);
     let owed: Owed = [("a".to_owned(), vec![Settled { round: 4, staked: 5, back: 10, bonus: false, at: 9 }])].into();
     save_owed(&dir, &owed).unwrap();
-    assert_eq!(read_owed(&dir), owed);
-    fs::write(file(&dir), b"{nonsense").unwrap();
-    assert_eq!(read_owed(&dir), Owed::new());
-    assert!(dir.join("friends-table.damaged.json").exists());
+    assert_eq!(read_owed(&dir).unwrap(), owed);
+    fs::write(dir.join(FILE), b"{nonsense").unwrap();
+    assert_eq!(read_owed(&dir).unwrap(), Owed::new());
+    assert!(fs::read_dir(&dir).unwrap().filter_map(Result::ok).any(|f| f.file_name().to_string_lossy().starts_with("friends-table.damaged-")));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn what_is_owed_is_not_written_over_while_it_cant_be_read() {
+    let dir = std::env::temp_dir().join(format!("banada-friends-table-locked-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join(FILE)).unwrap();
+    let live = Live::open(&dir, || 5);
+    assert!(!live.readable());
+    // Let go of: a change before it is read again writes nothing.
+    fs::remove_dir(dir.join(FILE)).unwrap();
+    let owed: Owed = [("a".to_owned(), vec![Settled { round: 4, staked: 5, back: 10, bonus: false, at: 9 }])].into();
+    save_owed(&dir, &owed).unwrap();
+    live.with(&mut live.locked(), |game| game.unsaved = true);
+    assert_eq!(read_owed(&dir).unwrap(), owed);
+    assert!(live.readable());
+    assert_eq!(live.locked().owed, owed);
     let _ = fs::remove_dir_all(&dir);
 }
 

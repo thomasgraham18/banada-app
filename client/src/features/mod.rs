@@ -5,17 +5,21 @@
 //! and add it to `all()`. Nothing else in the shell needs to change.
 
 pub mod downloads;
+pub mod files;
 pub mod minecraft;
 pub mod mods;
 pub mod requests;
 pub mod send;
 pub mod winutil;
 
-use banada_core::catalog::Catalog;
+use banada_core::{buddy::Friend, catalog::Catalog};
 use banada_ui::Tone;
 use eframe::egui;
 
 use crate::services::{notify::Notifications, settings::SettingsStore, tasks::Tasks};
+
+/// Draws the PC tools' bar (`Feature::ui_with_bar`).
+pub type Bar<'a> = dyn FnMut(&mut egui::Ui, banada_ui::pieces::Size) + 'a;
 
 /// What a feature can use from the app: the shared services.
 pub struct Cx<'a> {
@@ -23,6 +27,8 @@ pub struct Cx<'a> {
     pub notes: &'a mut Notifications,
     pub settings: &'a mut SettingsStore,
     pub egui: &'a egui::Context,
+    /// The other friends, as the lineup last said.
+    pub friends: &'a [Friend],
 }
 
 /// How the game server the player's packs join is doing.
@@ -180,15 +186,21 @@ pub fn merge_fresh<T>(
 pub trait Feature {
     /// Stable id: used in settings ("last page") and for tasks. Never shown.
     fn id(&self) -> &'static str;
+    /// The player's buddy is on this page just now, so it isn't on the
+    /// signpost as well while the page shows.
+    fn has_the_buddy(&self) -> bool {
+        false
+    }
     /// Name in the navigation and on Home.
     fn title(&self) -> &str;
-    /// The sidebar section it is listed in; `None`: a line of its own.
-    fn group(&self) -> Option<Group> {
-        None
-    }
     /// Its icon in the navigation and on its Home card.
     fn icon(&self) -> banada_ui::Icon {
         banada_ui::Icon::Layers
+    }
+    /// `do <id> <state>` of the screen tests: show a made-up state.
+    #[cfg(feature = "ui-testing")]
+    fn test_show(&mut self, _state: &str, _cx: &mut Cx) -> Result<(), String> {
+        Err("This feature has no made-up states.".into())
     }
     /// The feature's card on Home.
     fn card(&self) -> Card;
@@ -203,6 +215,11 @@ pub trait Feature {
     }
     /// Draw the feature's page (only called while it is shown).
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx);
+    /// `ui` in the full Banada, with what a PC tool has at the left of its
+    /// header (the bar of the four tools). A page without one leaves it out.
+    fn ui_with_bar(&mut self, ui: &mut egui::Ui, cx: &mut Cx, _bar: &mut Bar) {
+        self.ui(ui, cx);
+    }
     /// Called every frame whether or not the page is shown: pick up results
     /// from background work so tasks and notifications stay current.
     fn poll(&mut self, _cx: &mut Cx) {}
@@ -262,38 +279,6 @@ pub trait Feature {
 }
 
 /// Every feature, in navigation order.
-/// A section of the sidebar that folds away, so the list stays short.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum Group {
-    Play,
-    Files,
-    Tools,
-}
-
-impl Group {
-    pub fn label(self) -> &'static str {
-        match self {
-            Group::Play => "Play",
-            Group::Files => "Files",
-            Group::Tools => "Tools",
-        }
-    }
-
-    /// The name it is remembered by in the settings.
-    pub fn id(self) -> &'static str {
-        match self {
-            Group::Play => "play",
-            Group::Files => "files",
-            Group::Tools => "tools",
-        }
-    }
-
-    /// Before the player has opened or closed it.
-    pub fn open_at_first(self) -> bool {
-        self == Group::Play
-    }
-}
-
 pub fn all(cx: &mut Cx) -> Vec<Box<dyn Feature>> {
     let mut all: Vec<Box<dyn Feature>> = vec![
         Box::new(mods::Mods::new(cx)),

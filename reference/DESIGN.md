@@ -71,7 +71,7 @@ names. Status colours only for status, never decoration.
 
 ### Type (`ui/src/fonts.rs`, all embedded from `ui/assets/fonts/`)
 - **Yellowtail** (Apache 2.0) via `script`: the logo and page titles **only**. Warm white with
-  a coral glow. Titles 52 px, sidebar logo 48 px, Home greeting 40 px.
+  a coral glow. Titles 52 px, signpost logo 34 to 54 px, Home greeting 40 px.
 - **DM Mono** (SIL OFL) via `mono` / `mono_bold`: everything functional: labels, navigation,
   tags, buttons, versions, counts. Labels are capitals with wide letter spacing (`spaced_job`,
   `mono_label`: 0.12 to 0.3 em), 11 to 14 px.
@@ -103,15 +103,15 @@ names. Status colours only for status, never decoration.
 
 - **Title bar** (`window::title_bar`, 36 px, ground): only the window buttons. Dragging moves
   the window, double-click maximizes; `window::resize_edges` runs last each frame.
-- **Sidebar** (`NAV_WIDTH` 260 px): the script logo, numbered mono navigation (`nav_entry`:
-  "01  Home"; each entry has a divider under it; the active one is cyan with a glowing
-  underline), a footer in small mono capitals (app version, whether the pack list was signed and
-  when it was checked). A faint cyan line splits it from the page. In Banada, related entries sit
-  in folding sections (Play, Files, Tools; `nav_group` + `nav_sub_entry`): the head is numbered and has
-  an arrow, its entries are indented, lower and unnumbered. A closed head carries its entries' dot and
-  is lit while one of them is shown; going to a page opens its section. In Banada it folds down to icons
-  (`NAV_FOLDED_WIDTH` 68 px, `nav_icon`, each at the height of its entry) with the button beside the logo or
-  Ctrl+B: it slides for 0.22 s while one look fades into the other. Names are tips to the right.
+- **Signpost** (Banada's sidebar, `client/src/shell/signpost.rs`): the script logo, one wooden post with a sign
+  for each place (Home, the buddy, Games, Minecraft, Mods, Files, Movies; a 3D sticker, the name, and a point to the
+  right, every other one a little further right), the buddy on a patch of snow at its foot, and small icons for
+  Activity, Request help, Settings and folding. The sign of the page shown glows in the place's own colour. It has no
+  ground, edge or line of its own: the page goes on behind it, so a page's ground must be `look().ground` at its left
+  edge (Home's village goes on by itself, `Layout::going_on`). 176, 240 and 272 px wide in a 660, 1080 and 1440 high
+  window and in between (`signpost::width`); in a low one the gaps close, then the buddy shrinks and goes, then the
+  signs get lower. Folded (`FOLDED` 68 px, Ctrl+B) it is only the pictures, with the names as tips to the right; it
+  slides for 0.22 s while one look fades into the other. Admin has numbered mono lines (`nav_entry`) instead.
 - **Pages** scroll with `page_scroll` (margins inside, so the scroll bar is at the window's
   edge) and start with `page_header_with`: optional mono eyebrow, script title, optional body
   line, actions top-right.
@@ -133,7 +133,7 @@ names. Status colours only for status, never decoration.
 
 | Widget | Look | Use |
 |---|---|---|
-| `primary_button` | coral 1.5 px outline, mono capitals spaced .25 em, always a faint glow, more on hover | The one call to action of a screen |
+| `primary_button` | filled coral with dark mono capitals spaced .25 em, always a glow, more on hover (in Admin and Panel a coral outline) | The one call to action of a screen |
 | `secondary_button` | cyan outline, mono capitals, glows on hover | Every other action |
 | `small_button` | the same, compact | Actions in rows and banners |
 | `badge` (tag) | mono 11 px capitals in a 1 px outline of the tone colour, faint glow. `Tone::Ok` mint, `Warn` amber, `New` coral, `Accent` cyan | "OK", "UPDATED", "NEW", "OFFLINE" |
@@ -142,8 +142,8 @@ names. Status colours only for status, never decoration.
 | `progress_line` | the same, with "UPDATING" and "41 / 96" in mono cyan above | Progress with a count |
 | `card`, `clickable_card` | 1 px `LINE` outline, no fill; clickable ones turn cyan and glow on hover | Grouped content, Home cards |
 | `icon_tile` | cyan line icon in a square outline | Top of a Home card |
-| `nav_entry` / `nav_item`, `nav_icon` | see Layout | Navigation |
-| `icon_button` | a bare muted icon, accent under the mouse, with a tip | Folding the sidebar |
+| `nav_entry` / `nav_item` | a mono line with a divider under it; the active one cyan with a glowing underline | Admin's and Panel's navigation |
+| `icon_button` | a bare muted icon, accent under the mouse, with a tip | Small actions |
 | `wheel::Wheel` | names on a drum between two glowing lines, smaller and dimmer away from the middle; no end | Picking a buddy's name |
 | `logo`, `script_title`, `heading` | Yellowtail, warm white, coral glow | Logo, page titles |
 | `eyebrow`, `section_label`, `mono_label` | mono capitals, cyan (labels) or muted | Over titles and groups |
@@ -176,7 +176,7 @@ do about it in one or two short sentences, in the words of its temper.
   big filled buttons, emoji, Inter, more than one coral thing per screen (row actions are
   `secondary_button` or `small_button`).
 - Motion: hover and selection fades (`FADE`, about 0.12 s), progress, and what the player sets going
-  (folding the sidebar, turning a wheel; at once with Windows' "Animation effects" off). Nothing moves on
+  (folding the signpost, turning a wheel; at once with Windows' "Animation effects" off). Nothing moves on
   its own when nothing is happening (it would keep the CPU busy).
 - The one exception is the **buddy** (approved 2026-12-20): a short trick every few seconds, slow
   breathing while asleep, pacing during an install, and its aura (solid pieces in the buddy's own 3D

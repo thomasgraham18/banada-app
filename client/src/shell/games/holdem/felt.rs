@@ -62,6 +62,34 @@ pub struct Scene<'a> {
     pub clock: Option<(f32, u64, bool)>,
     /// Something wrong with the server: said where the blinds are.
     pub trouble: Option<(&'a str, &'static str)>,
+    /// The lesson's hand (`lesson`). `None`: a game, all of it lit.
+    pub light: Option<&'a Light>,
+}
+
+/// How brightly the lesson draws each part of the table (1 is as in a game).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Light {
+    pub seats: [f32; SEATS],
+    pub pot: f32,
+    pub board: [f32; 5],
+    /// The player's two cards, and their chips.
+    pub cards: f32,
+    pub chips: f32,
+    /// "Best hands"; 0: not there. The list it opens is the lesson's own.
+    pub best: f32,
+    /// Fold, Call and Raise (`controls`).
+    pub buttons: [f32; 3],
+    /// The cards that count: lit and raised.
+    pub count: &'static [Card],
+}
+
+/// A game's table.
+const ALL_LIT: Light = Light { seats: [1.0; SEATS], pot: 1.0, board: [1.0; 5], cards: 1.0, chips: 1.0, best: 1.0, buttons: [1.0; 3], count: &[] };
+
+fn dimmed(painter: &Painter, light: f32) -> Painter {
+    let mut painter = painter.clone();
+    painter.multiply_opacity(light);
+    painter
 }
 
 /// What was pressed on the table itself.
@@ -94,6 +122,11 @@ impl Felt {
     /// default shows what is there at once: a game taken up again.)
     pub fn unlaid() -> Felt {
         Felt { looked: true, ..Felt::default() }
+    }
+
+    /// The middle is picked up, to be laid again from `time` on.
+    pub fn take_up_board(&mut self, time: f64) {
+        (self.board, self.at) = (0, time);
     }
 
     /// Lay the next card when its time has come. True while some are still to
@@ -144,7 +177,10 @@ impl Felt {
         let end = if busy { None } else { words::ending(view, me, &name) };
         let mut pressed = Pressed::default();
 
-        self.walrus(ui, stage, scene, busy, end.is_some(), &mut pressed);
+        // He sits the lesson out.
+        if scene.light.is_none() {
+            self.walrus(ui, stage, scene, busy, end.is_some(), &mut pressed);
+        }
         self.middle(ui, stage, scene, end.as_ref());
 
         // The others, on a thin line.
@@ -163,7 +199,20 @@ impl Felt {
         tt::hairline(ui, stage, (left, left + stage.span()), line, kit::pal::violet().gamma_multiply(0.45));
         if let Some(mine) = scene.mine {
             self.own(ui, stage, scene, mine, end.as_ref());
-            self.best_hands(ui, stage, mine, list);
+            match scene.light {
+                None => self.best_hands(ui, stage, mine, list),
+                // The lesson opens its own list.
+                Some(light) if light.best > 0.0 => {
+                    let was = ui.opacity();
+                    ui.multiply_opacity(light.best);
+                    if best_button(ui, stage, false) {
+                        *list = true;
+                        ui.ctx().request_repaint();
+                    }
+                    ui.set_opacity(was);
+                }
+                Some(_) => {}
+            }
         }
         if let Some((part, secs, own)) = scene.clock {
             clock(ui, stage, part, secs, own);
@@ -213,7 +262,8 @@ impl Felt {
     /// The pot, or how the hand ended; the five shared cards and what they are.
     fn middle(&self, ui: &egui::Ui, stage: &tt::Stage, scene: &Scene, end: Option<&words::Ending>) {
         let view = scene.view;
-        let painter = ui.painter();
+        let light = scene.light.unwrap_or(&ALL_LIT);
+        let painter = &dimmed(ui.painter(), light.pot);
         let room = stage.len(stage.pick(640.0, 330.0));
         if let Some(e) = end {
             let color = if e.mine { kit::pal::mint() } else { kit::pal::amber() };
@@ -239,6 +289,7 @@ impl Felt {
         let slid = self.slid(scene);
         let shoe = stage.mid(-w / 2.0, y - 40.0);
         for i in 0..5 {
+            let painter = &dimmed(ui.painter(), light.board[i]);
             let place = stage.mid_area(x0 + i as f32 * step, y, w, w * tt::CARD_TALL);
             let card = view.board.get(i).filter(|_| i < self.board);
             let Some(&card) = card else {
@@ -253,13 +304,16 @@ impl Felt {
             let from = if i + 1 == self.board && self.holes >= 2 * order(view).len() { Rect::from_min_size(shoe.lerp(place.min, slid), place.size()) } else { place };
             let shade = match end {
                 Some(e) if !e.five.is_empty() => if e.five.contains(&card) { Shade::Lit } else { Shade::Dim },
+                _ if light.count.contains(&card) => Shade::Lit,
                 _ => Shade::Plain,
             };
-            face_up(painter, from, Some(card), shade, scene.aurora);
+            let raised = if light.count.contains(&card) { stage.len(stage.pick(5.0, 3.0)) } else { 0.0 };
+            face_up(painter, from.translate(vec2(0.0, -raised)), Some(card), shade, scene.aurora);
         }
         let under = end.map_or("Everyone shares these cards", |e| e.under.as_str());
         let style = Type::body(stage, stage.pick(15.0, 12.0));
         let at = stage.mid(0.0, stage.pick(494.0, 322.0));
+        let painter = &dimmed(ui.painter(), light.board.into_iter().fold(0.0, f32::max));
         let rect = tt::words(painter, at, Align2::CENTER_TOP, stage.len(stage.pick(600.0, 330.0)), under, &style, kit::pal::muted());
         tt::named(ui, rect, under);
     }
@@ -293,11 +347,8 @@ impl Felt {
         let gone = spot.out && spot.stack == 0;
         let dim = gone || spot.folded;
         let fade = |c: Color32| if dim { c.gamma_multiply(0.45) } else { c };
-        let mut faded = ui.painter().clone();
-        if dim {
-            faded.multiply_opacity(0.45);
-        }
-        let painter = ui.painter();
+        let painter = &dimmed(ui.painter(), scene.light.map_or(1.0, |l| l.seats[seat]));
+        let faded = dimmed(painter, if dim { 0.45 } else { 1.0 });
         let busy = self.holes < 2 * order(view).len() || self.board < view.board.len();
         let turn = !busy && view.end.is_none() && view.turn == Some(seat);
         let cards: Vec<Card> = if end.is_some() || view.end.is_none() { spot.cards.clone() } else { Vec::new() };
@@ -472,6 +523,7 @@ impl Felt {
         let view = scene.view;
         let Some(spot) = view.seats.get(mine.seat) else { return };
         let painter = ui.painter();
+        let light = scene.light.unwrap_or(&ALL_LIT);
         let x0 = stage.cx() - stage.span() / 2.0;
         if let Some(info) = scene.seats[mine.seat].as_ref() {
             if let Some(d) = &info.look {
@@ -486,13 +538,14 @@ impl Felt {
         let y = |big: f32, small: f32| stage.at(0.0, stage.pick(big, small)).y;
         let room = stage.len(stage.pick(200.0, 150.0));
         let label = Type::label(stage, stage.pick(13.0, 11.0));
+        let chips = &dimmed(painter, light.chips);
         let you = if view.button == mine.seat { "You have · dealer" } else { "You have" };
-        tt::words(painter, pos2(left, y(602.0, 394.0)), Align2::LEFT_TOP, room, you, &label, kit::pal::cyan());
+        tt::words(chips, pos2(left, y(602.0, 394.0)), Align2::LEFT_TOP, room, you, &label, kit::pal::cyan());
         let big = Type::number(stage, stage.pick(44.0, 32.0));
-        let number = tt::words(painter, pos2(left, y(622.0, 408.0)), Align2::LEFT_TOP, room, &thousands(spot.stack), &big, kit::pal::warm_white());
+        let number = tt::words(chips, pos2(left, y(622.0, 408.0)), Align2::LEFT_TOP, room, &thousands(spot.stack), &big, kit::pal::warm_white());
         let noun = Type::body(stage, stage.pick(15.0, 12.0));
         let at = pos2(number.left(), y(672.0, 448.0).max(number.bottom()));
-        let noun = tt::marked(painter, at, Align2::LEFT_TOP, room, tt::Mark::Token, "chips left", &noun, kit::pal::muted());
+        let noun = tt::marked(chips, at, Align2::LEFT_TOP, room, tt::Mark::Token, "chips left", &noun, kit::pal::muted());
         tt::named(ui, number.union(noun), &format!("You have {} chips left", thousands(spot.stack)));
 
         // The two cards.
@@ -504,9 +557,12 @@ impl Felt {
                 _ if spot.folded => Shade::Dim,
                 Some(e) if e.five.contains(&card) && end_won(view, mine.seat) => Shade::Lit,
                 Some(e) if !e.five.is_empty() => Shade::Dim,
+                _ if light.count.contains(&card) => Shade::Lit,
                 _ => Shade::Plain,
             };
-            face_up(painter, self.dealt(stage, scene, mine.seat, i, place), Some(card), shade, scene.aurora);
+            let raised = if light.count.contains(&card) { stage.len(stage.pick(10.0, 7.0)) } else { 0.0 };
+            let place = self.dealt(stage, scene, mine.seat, i, place).translate(vec2(0.0, -raised));
+            face_up(&dimmed(painter, light.cards), place, Some(card), shade, scene.aurora);
         }
 
         // What they make, or what became of them, with a short sentence.
@@ -546,8 +602,7 @@ impl Felt {
 
     /// "Best hands" under the hand's name, and the list it opens at the right.
     fn best_hands(&self, ui: &mut egui::Ui, stage: &tt::Stage, mine: &Mine, list: &mut bool) {
-        let button = if stage.small { [stage.cx() + 80.0, 442.0, 130.0, 32.0] } else { [stage.cx() + 122.0, 668.0, 164.0, 36.0] };
-        let [x, y, w, h] = button;
+        let [x, y, w, h] = best_place(stage);
         let place = stage.area(x, y, w, h);
         let panel = if stage.small { stage.mid_area(170.0, 158.0, 164.0, 224.0) } else { stage.mid_area(300.0, 262.0, 220.0, 276.0) };
         if *list {
@@ -558,18 +613,11 @@ impl Felt {
                 ui.ctx().request_repaint();
             }
         }
-        let action = tt::Action::new("Best hands", "", kit::pal::cyan()).shows("Best hands    ");
-        if press(ui, stage, button, action, (13.0, 13.0), (12.0, 12.0), false) {
+        if best_button(ui, stage, *list) {
             *list = !*list;
             ui.ctx().request_repaint();
         }
         let painter = ui.painter();
-        // A small triangle: down to open, up to close.
-        let c = pos2(place.right() - stage.len(stage.pick(24.0, 18.0)), place.center().y);
-        let r = stage.len(5.0).max(3.0);
-        let tip = if *list { -r * 0.7 } else { r * 0.7 };
-        let color = if *list { kit::pal::cyan() } else { kit::pal::text() };
-        painter.add(egui::Shape::convex_polygon(vec![c + vec2(-r, -tip), c + vec2(r, -tip), c + vec2(0.0, tip)], color, Stroke::NONE));
         if !*list {
             return;
         }
@@ -635,6 +683,25 @@ fn bubble(ui: &egui::Ui, stage: &tt::Stage, at: Pos2, align: Align2, top: f32, m
     painter.rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
     tt::paragraph(painter, rect.min + pad, Align2::LEFT_TOP, size.x + 1.0, 5, words, &style, kit::pal::text());
     tt::named(ui, rect, words);
+}
+
+/// "Best hands", with a small triangle: down to open, up while open.
+fn best_button(ui: &mut egui::Ui, stage: &tt::Stage, open: bool) -> bool {
+    let button = best_place(stage);
+    let [x, y, w, h] = button;
+    let place = stage.area(x, y, w, h);
+    let action = tt::Action::new("Best hands", "", kit::pal::cyan()).shows("Best hands    ");
+    let pressed = press(ui, stage, button, action, (13.0, 13.0), (12.0, 12.0), false);
+    let c = pos2(place.right() - stage.len(stage.pick(24.0, 18.0)), place.center().y);
+    let r = stage.len(5.0).max(3.0);
+    let tip = if open { -r * 0.7 } else { r * 0.7 };
+    let color = if open { kit::pal::cyan() } else { kit::pal::text() };
+    ui.painter().add(egui::Shape::convex_polygon(vec![c + vec2(-r, -tip), c + vec2(r, -tip), c + vec2(0.0, tip)], color, Stroke::NONE));
+    pressed
+}
+
+fn best_place(stage: &tt::Stage) -> [f32; 4] {
+    if stage.small { [stage.cx() + 80.0, 442.0, 130.0, 32.0] } else { [stage.cx() + 122.0, 668.0, 164.0, 36.0] }
 }
 
 /// The turn's clock: a thin bar with its seconds, in the gap over your cards.

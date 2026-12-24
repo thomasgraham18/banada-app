@@ -296,6 +296,8 @@ pub enum Icon {
     Upload,
     /// Activity: a pulse line.
     Pulse,
+    /// Activity, on the signpost: a bell.
+    Bell,
     /// Settings: three sliders.
     Sliders,
     /// WinUtil: a spanner.
@@ -408,6 +410,16 @@ pub fn icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
                 line(vec![p(10.0 + 2.3 * x, 10.0 + 2.3 * y), p(10.0 + 5.3 * x, 10.0 + 5.3 * y)]);
             }
+        }
+        Icon::Bell => {
+            let mut dome = vec![p(4.8, 13.2), p(4.8, 9.2)];
+            dome.extend((0..=16).map(|i| {
+                let (sin, cos) = (i as f32 / 16.0 * std::f32::consts::PI).sin_cos();
+                p(10.0 - 5.2 * cos, 8.4 - 5.2 * sin)
+            }));
+            dome.extend([p(15.2, 13.2), p(16.6, 15.0), p(3.4, 15.0)]);
+            closed(dome);
+            line(vec![p(8.2, 17.6), p(11.8, 17.6)]);
         }
         Icon::Sidebar => {
             closed(vec![p(2.5, 4.0), p(17.5, 4.0), p(17.5, 16.0), p(2.5, 16.0)]);

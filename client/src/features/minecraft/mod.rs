@@ -21,6 +21,9 @@
 //! is still missing (Prism, the pack, the update) and starts the game, with
 //! the page's own functions. What it decides and says is in `sign`.
 
+#[cfg(any(test, feature = "ui-testing"))]
+mod made_up;
+mod page;
 mod playing;
 mod prism;
 mod servers;
@@ -49,8 +52,8 @@ use banada_core::{
     receipt::{self, ReceiptState},
     uninstall, verify, Error,
 };
-use banada_ui::{self as kit, human_size, plural, space, text_strong, Tone};
-use eframe::egui::{self, RichText};
+use banada_ui::{self as kit, human_size, plural, Tone};
+use eframe::egui;
 
 use crate::{
     features::{is_newer, mods::worker::Changes, Card, ContentUpdate, Cx, Feature, GameServer, GuideStep, Playable, Playing, Sign},
@@ -137,8 +140,14 @@ enum Action {
     Refresh,
     LocatePrism,
     ForgetPrism,
-    GetPrism,
-    Install(usize),
+    /// Choose the pack the page shows.
+    Pick(String),
+    /// The big button: get whatever is missing, then play.
+    Press(usize),
+    /// "Try again" after it stopped.
+    Again,
+    /// "Play when it's done".
+    Then(bool),
     Remove(usize),
     /// Second press: remove for real.
     ConfirmRemove(usize),
@@ -225,11 +234,23 @@ pub struct Minecraft {
     /// When the list was last asked for.
     read_at: Instant,
     born: Instant,
+    /// The pack chosen on the page's shelf.
+    picked: Option<String>,
+    show: page::Show,
+    /// Showing a made-up state (`made_up`): nothing is read or asked.
+    pretending: bool,
 }
 
 impl Minecraft {
     pub fn new(cx: &mut Cx) -> Self {
-        let mut me = Minecraft {
+        let mut me = Minecraft::unread();
+        me.load(cx, false);
+        me
+    }
+
+    /// Before anything is read.
+    fn unread() -> Self {
+        Minecraft {
             list: List::Loading,
             prism: None,
             looked: false,
@@ -252,12 +273,16 @@ impl Minecraft {
             read_again: false,
             read_at: Instant::now(),
             born: Instant::now(),
-        };
-        me.load(cx, false);
-        me
+            picked: None,
+            show: Default::default(),
+            pretending: false,
+        }
     }
 
     fn load(&mut self, cx: &Cx, quiet: bool) {
+        if self.pretending {
+            return;
+        }
         if self.loader.is_some() {
             // What it reads may be from before whatever just happened.
             self.read_again = true;
@@ -479,10 +504,7 @@ impl Minecraft {
 
     fn perform(&mut self, cx: &mut Cx, action: Action) {
         // Something done on the page: an old failure of the sign is over.
-        if matches!(
-            action,
-            Action::GetPrism | Action::Install(_) | Action::Launch(_) | Action::ConfirmRemove(_) | Action::ConfirmRepair(..)
-        ) && self.pressed.as_ref().is_some_and(|(_, c)| c.failed.is_some())
+        if matches!(action, Action::Launch(_) | Action::ConfirmRemove(_) | Action::ConfirmRepair(..)) && self.pressed.as_ref().is_some_and(|(_, c)| c.failed.is_some())
         {
             self.pressed = None;
         }
@@ -518,16 +540,26 @@ impl Minecraft {
                 cx.settings.update(|s| s.prism_exe = None);
                 self.load(cx, true);
             }
-            Action::GetPrism => self.start_get_prism(cx, false),
-            Action::Install(i) => {
-                // Pressed on the page: just update, don't start the game after.
-                self.play_after = None;
-                if matches!(self.pack(i).map(|p| &p.installed), Some(Installed::Yes { .. })) {
-                    self.start_update_check(cx, i);
-                } else {
-                    self.start_install(cx, i, BTreeSet::new());
+            Action::Pick(id) => {
+                self.picked = Some(id);
+                if self.pressed.is_none() {
+                    self.meter = None;
                 }
             }
+            Action::Press(i) => {
+                if let Some(id) = self.pack(i).map(|p| p.entry.id.clone()) {
+                    self.play_after = None;
+                    self.press(id, true, cx);
+                }
+            }
+            Action::Again => {
+                let id = self.shown().and_then(|i| self.pack(i)).map(|p| p.entry.id.clone());
+                match id {
+                    Some(id) => self.press(id, true, cx),
+                    None => self.load(cx, false),
+                }
+            }
+            Action::Then(start) => self.start_after(start),
             Action::TickSetting(n, on) => {
                 if let Some(file) = self.choice.as_mut().and_then(|c| c.files.get_mut(n)) {
                     file.1 = on;
@@ -621,7 +653,8 @@ impl Minecraft {
     fn sign_pack(&self) -> Option<usize> {
         let List::Loaded(packs) = &self.list else { return None };
         let held = self.pressed.as_ref().and_then(|(id, _)| self.index_of(id));
-        held.or_else(|| packs.iter().position(|p| matches!(p.installed, Installed::Yes { complete: true, .. }) && p.info.is_ok()))
+        held.or_else(|| self.picked.as_ref().and_then(|id| self.index_of(id)))
+            .or_else(|| packs.iter().position(|p| matches!(p.installed, Installed::Yes { complete: true, .. }) && p.info.is_ok()))
             .or_else(|| packs.iter().position(|p| self.busy(&p.entry.id).is_some()))
             .or_else(|| packs.iter().position(|p| p.installed != Installed::No))
             .or_else(|| packs.iter().position(|p| server_of(p).is_some()))
@@ -629,9 +662,13 @@ impl Minecraft {
             .or_else(|| (!packs.is_empty()).then_some(0))
     }
 
-    /// The facts the sign goes by. `None`: no pack to offer.
-    fn facts(&self) -> Option<sign::Facts<'_>> {
-        let mut facts = sign::Facts {
+    /// The pack the page shows.
+    fn shown(&self) -> Option<usize> {
+        self.picked.as_ref().and_then(|id| self.index_of(id)).or_else(|| self.sign_pack())
+    }
+
+    fn unknown_facts(&self) -> sign::Facts<'_> {
+        sign::Facts {
             list: sign::ListFact::Here,
             reading: self.loader.is_some(),
             prism: self.prism.is_some(),
@@ -642,17 +679,28 @@ impl Minecraft {
             busy: None,
             others: false,
             asking: false,
-        };
-        facts.list = match &self.list {
+        }
+    }
+
+    /// The facts the sign goes by. `None`: no pack to offer.
+    fn facts(&self) -> Option<sign::Facts<'_>> {
+        let list = match &self.list {
             List::Loading => sign::ListFact::Loading,
             List::Failed(m) if *m == Error::NotApproved.user_message() => sign::ListFact::Refused,
             List::Failed(m) => sign::ListFact::Broken(m),
             List::Loaded(_) => sign::ListFact::Here,
         };
-        if facts.list != sign::ListFact::Here {
-            return Some(facts);
+        if list != sign::ListFact::Here {
+            return Some(sign::Facts { list, ..self.unknown_facts() });
         }
-        let pack = self.pack(self.sign_pack()?)?;
+        self.pack(self.sign_pack()?)?;
+        Some(self.facts_of(self.sign_pack()?))
+    }
+
+    /// The same about pack `i` of the loaded list.
+    fn facts_of(&self, i: usize) -> sign::Facts<'_> {
+        let mut facts = self.unknown_facts();
+        let Some(pack) = self.pack(i) else { return facts };
         let id = pack.entry.id.as_str();
         facts.name = &pack.entry.name;
         facts.unusable = pack.info.as_ref().err().map(String::as_str);
@@ -678,7 +726,26 @@ impl Minecraft {
         facts.reading |= self.checking.as_ref().is_some_and(|c| c.pack != id);
         facts.others = self.running.iter().any(|r| r.job != Job::GetPrism && r.pack != id);
         facts.asking = self.ask_close.as_ref().is_some_and(|a| a.pack == id) || self.choice.as_ref().is_some_and(|c| c.pack == id);
-        Some(facts)
+        facts
+    }
+
+    /// A press of the big button, for the pack `id`.
+    fn press(&mut self, id: String, start: bool, cx: &mut Cx) {
+        match &mut self.pressed {
+            Some((held, chain)) if chain.failed.is_none() && (*held == id || held.is_empty()) => chain.start = start,
+            _ => {
+                self.failed.remove(&id);
+                self.failed.remove(PRISM_TASK);
+                self.meter = None;
+                self.pressed = Some((id, sign::Chain::new(start)));
+            }
+        }
+        match &self.list {
+            List::Failed(m) if *m == Error::NotApproved.user_message() => self.load(cx, true),
+            List::Failed(_) => self.load(cx, false),
+            _ => {}
+        }
+        self.advance(cx);
     }
 
     /// Carry the sign's press on as far as it goes right now, and measure.
@@ -1284,8 +1351,13 @@ impl Feature for Minecraft {
         ID
     }
 
-    fn group(&self) -> Option<crate::features::Group> {
-        Some(crate::features::Group::Play)
+    #[cfg(feature = "ui-testing")]
+    fn test_show(&mut self, state: &str, cx: &mut Cx) -> Result<(), String> {
+        self.pretend(state, cx).then_some(()).ok_or_else(|| format!("Which state? One of: {}.", made_up::STATES.join(", ")))
+    }
+
+    fn has_the_buddy(&self) -> bool {
+        self.show.buddy_out
     }
 
     fn title(&self) -> &str {
@@ -1467,21 +1539,12 @@ impl Feature for Minecraft {
     fn press_sign(&mut self, start: bool, cx: &mut Cx) {
         // From "Play" the press is to play.
         let start = start || matches!(self.sign(), Some(Sign { state: crate::features::SignState::Ready, .. }));
-        match &mut self.pressed {
-            Some((_, chain)) if chain.failed.is_none() => chain.start = start,
-            _ => {
-                let id = self.sign_pack().and_then(|i| self.pack(i)).map(|p| p.entry.id.clone()).unwrap_or_default();
-                self.failed.remove(&id);
-                self.failed.remove(PRISM_TASK);
-                self.pressed = Some((id, sign::Chain::new(start)));
-            }
-        }
-        match &self.list {
-            List::Failed(m) if *m == Error::NotApproved.user_message() => self.load(cx, true),
-            List::Failed(_) => self.load(cx, false),
-            _ => {}
-        }
-        self.advance(cx);
+        // A press under way keeps its pack.
+        let id = match &self.pressed {
+            Some((held, chain)) if chain.failed.is_none() => held.clone(),
+            _ => self.sign_pack().and_then(|i| self.pack(i)).map(|p| p.entry.id.clone()).unwrap_or_default(),
+        };
+        self.press(id, start, cx);
     }
 
     fn start_after(&mut self, start: bool) {
@@ -1532,7 +1595,7 @@ impl Feature for Minecraft {
     fn poll(&mut self, cx: &mut Cx) {
         // A pretend friend asks no real Minecraft server how it is, and
         // doesn't look at what is being played on this PC.
-        if !crate::services::pretend::on() {
+        if !crate::services::pretend::on() && !self.pretending {
             if let List::Loaded(packs) = &self.list {
                 let wanted = packs.iter().filter_map(server_of);
                 self.servers.poll(wanted, cx.egui);
@@ -1672,500 +1735,19 @@ impl Feature for Minecraft {
 
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
         let mut action = None;
-        kit::page_scroll(ui, |ui| self.draw(ui, cx, &mut action));
+        // The signpost has no ground of its own: the sky and the sea go on behind it.
+        let place = egui::Rect { min: egui::pos2(ui.ctx().content_rect().left(), ui.max_rect().top()), max: ui.max_rect().max };
+        let mut behind = ui.painter().clone();
+        behind.set_clip_rect(place);
+        page::sky(&behind, place);
+        kit::fit::bar_in_margin(ui);
+        let mut show = std::mem::take(&mut self.show);
+        kit::page_scroll(ui, |ui| page::draw(self, &mut show, ui, cx, &mut action));
+        self.show = show;
         if let Some(action) = action {
             self.perform(cx, action);
         }
     }
-}
-
-// ----------------------------------------------------------------- Drawing ---
-
-impl Minecraft {
-    fn draw(&self, ui: &mut egui::Ui, cx: &Cx, action: &mut Option<Action>) {
-        let subtitle = "Modpacks played through Prism Launcher. Each pack gets its own Prism instance; \
-                        your other instances are never touched.";
-        if kit::page_header(ui, "Minecraft", Some(subtitle), |ui| {
-            kit::secondary_button(ui, "Refresh", self.loader.is_none())
-        }) {
-            *action = Some(Action::Refresh);
-        }
-        // Once Prism is found and fine there is nothing to do about it, so
-        // the card goes away; a small line at the bottom still lets the
-        // player point Banada at another copy.
-        let prism_ok = self.prism_settled();
-        if !prism_ok {
-            self.draw_prism(ui, cx, action);
-        }
-        if let Some(message) = &self.message {
-            ui.add_space(space::S);
-            ui.label(RichText::new(message).color(kit::pal::amber()));
-        }
-        ui.add_space(space::XL);
-
-        kit::section_label(ui, "Packs");
-        ui.add_space(space::S);
-        match &self.list {
-            List::Loading => {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(RichText::new("Loading…").color(kit::pal::muted()));
-                });
-            }
-            List::Failed(message) => {
-                ui.label(RichText::new(message).color(kit::pal::error()));
-            }
-            List::Loaded(packs) if packs.is_empty() => {
-                ui.label(RichText::new("No Minecraft packs yet.").color(kit::pal::muted()));
-            }
-            List::Loaded(packs) => {
-                // Two abreast where there is room, in reading order.
-                let columns = if ui.available_width() >= 1100.0 && packs.len() > 1 { 2 } else { 1 };
-                let mut draw = |ui: &mut egui::Ui, column: usize| {
-                    for (i, pack) in packs.iter().enumerate().filter(|(i, _)| i % columns == column) {
-                        self.draw_pack(ui, cx, i, pack, action);
-                        ui.add_space(space::S);
-                    }
-                };
-                if columns == 2 {
-                    kit::split_wide(ui, 1100.0, 0.5, |ui, side| draw(ui, usize::from(side == kit::Side::Right)));
-                } else {
-                    draw(ui, 0);
-                }
-            }
-        }
-        if prism_ok {
-            self.draw_prism_footer(ui, cx, action);
-        }
-    }
-
-    /// True when Prism was found, works with this Banada, and nothing about
-    /// it needs the player (no download running, no error).
-    fn prism_settled(&self) -> bool {
-        self.looked
-            && self.prism.as_ref().is_some_and(|p| p.tested() != Some(false))
-            && !self.running.iter().any(|r| r.job == Job::GetPrism)
-            && !self.failed.contains_key(PRISM_TASK)
-    }
-
-    /// The quiet stand-in for the Prism card once Prism is found.
-    fn draw_prism_footer(&self, ui: &mut egui::Ui, cx: &Cx, action: &mut Option<Action>) {
-        let Some(prism) = &self.prism else { return };
-        ui.add_space(space::L);
-        if let Some(done) = self.done.get(PRISM_TASK) {
-            ui.label(RichText::new(done).color(kit::pal::mint()));
-        }
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = space::M;
-            let version = prism.version.as_deref().map(|v| format!(" {v}")).unwrap_or_default();
-            ui.label(RichText::new(format!("Playing through Prism Launcher{version}")).color(kit::pal::muted()))
-                .on_hover_text(prism.exe.display().to_string());
-            if kit::link(ui, "Use another copy", kit::accent(), true) {
-                *action = Some(Action::LocatePrism);
-            }
-            if cx.settings.get().prism_exe.is_some() && kit::link(ui, "Find it by itself", kit::accent(), true) {
-                *action = Some(Action::ForgetPrism);
-            }
-        });
-    }
-
-    fn draw_prism(&self, ui: &mut egui::Ui, cx: &Cx, action: &mut Option<Action>) {
-        let getting = self.running.iter().find(|r| r.job == Job::GetPrism);
-        kit::card(ui, |ui| {
-            let words = |ui: &mut egui::Ui| {
-                ui.label(RichText::new("Prism Launcher").font(text_strong(14.0)).color(kit::pal::text()));
-                match (&self.prism, self.looked) {
-                    (_, false) => {
-                        ui.label(RichText::new("Looking for it…").color(kit::pal::muted()));
-                    }
-                    (Some(prism), true) => {
-                        let version = prism.version.as_deref().map(|v| format!("Version {v} · ")).unwrap_or_default();
-                        let kind = if prism.portable { "portable copy" } else { "installed" };
-                        ui.label(RichText::new(format!("{version}{kind}")).color(kit::pal::text_body()));
-                        ui.label(RichText::new(prism.exe.display().to_string()).font(kit::mono(12.0)).color(kit::pal::muted()));
-                        if prism.tested() == Some(false) {
-                            ui.label(
-                                RichText::new("Banada wasn't tested with this version of Prism. It should still work; if it doesn't, update Prism.")
-                                    .color(kit::pal::amber()),
-                            );
-                        }
-                    }
-                    (None, true) => {
-                        ui.label(
-                            RichText::new("Not found on this PC. Minecraft packs are played through it: get it here, or point Banada at your copy.")
-                                .color(kit::pal::text_body()),
-                        );
-                    }
-                }
-            };
-            let buttons = |ui: &mut egui::Ui| {
-                // In the wide row, right to left: the first button added is the rightmost.
-                let mut pressed = None;
-                if self.looked && self.prism.is_none() && kit::primary_button(ui, "Get Prism Launcher", getting.is_none()) {
-                    pressed = Some(Action::GetPrism);
-                }
-                if kit::secondary_button(ui, "Locate Prism", true) {
-                    pressed = Some(Action::LocatePrism);
-                }
-                if cx.settings.get().prism_exe.is_some() && kit::link(ui, "Find it by itself", kit::accent(), true) {
-                    pressed = Some(Action::ForgetPrism);
-                }
-                pressed
-            };
-            // Beside the buttons the words would be a thin column: put them over.
-            let pressed = if ui.available_width() >= 620.0 {
-                kit::split_row(ui, words, buttons).1
-            } else {
-                words(ui);
-                ui.add_space(space::S);
-                ui.horizontal_wrapped(buttons).inner
-            };
-            if pressed.is_some() {
-                *action = pressed;
-            }
-            if let Some(running) = getting {
-                self.draw_task(ui, cx, running.task, action);
-            }
-            if let Some(problem) = self.failed.get(PRISM_TASK) {
-                ui.label(RichText::new(problem).color(kit::pal::error()));
-            } else if let Some(done) = self.done.get(PRISM_TASK) {
-                ui.label(RichText::new(done).color(kit::pal::mint()));
-            }
-        });
-    }
-
-    fn draw_task(&self, ui: &mut egui::Ui, cx: &Cx, task: TaskId, action: &mut Option<Action>) {
-        let Some(task) = cx.tasks.get(task) else { return };
-        ui.add_space(space::S);
-        let ((), cancel) = kit::split_row(
-            ui,
-            |ui| {
-                ui.label(RichText::new(&task.status).color(kit::pal::text_body()));
-            },
-            |ui| {
-                let cancel = task.cancellable && kit::small_button(ui, "Cancel", true);
-                if let Some(f) = task.fraction {
-                    ui.label(RichText::new(format!("{:.0}%", f * 100.0)).font(kit::mono(12.0)).color(kit::pal::muted()));
-                }
-                cancel
-            },
-        );
-        if cancel {
-            *action = Some(Action::Cancel(task.id));
-        }
-        match task.fraction {
-            Some(f) => {
-                kit::progress_bar_live(ui, f, ui.available_width());
-            }
-            None => {
-                ui.spinner();
-            }
-        }
-    }
-
-    fn draw_pack(&self, ui: &mut egui::Ui, cx: &Cx, i: usize, pack: &Pack, action: &mut Option<Action>) {
-        let busy = self.running.iter().find(|r| r.pack == pack.entry.id);
-        let have_prism = self.prism.is_some();
-        kit::card(ui, |ui| {
-            let ((), pressed) = kit::split_row(
-                ui,
-                |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(&pack.entry.name).font(text_strong(17.0)).color(kit::pal::text()));
-                        if !pack.version.is_empty() {
-                            kit::badge(ui, &format!("v{}", pack.version), Tone::Neutral);
-                        }
-                        match &pack.installed {
-                            Installed::Yes { complete: false, .. } => {
-                                kit::badge(ui, "Install didn't finish", Tone::Warn);
-                            }
-                            Installed::Damaged => {
-                                kit::badge(ui, "Install record damaged", Tone::Error);
-                            }
-                            _ if pack.update_available() => {
-                                kit::badge(ui, "Update available", Tone::Accent);
-                            }
-                            Installed::Yes { .. } => {
-                                kit::badge(ui, "Installed", Tone::Ok);
-                            }
-                            Installed::No => {}
-                        }
-                    });
-                    ui.add_space(space::XS);
-                    if !pack.entry.description.is_empty() {
-                        ui.label(RichText::new(&pack.entry.description).color(kit::pal::text_body()));
-                    }
-                    match &pack.info {
-                        Ok(info) => {
-                            let mut line = info.summary();
-                            if let Some(server) = &info.server {
-                                line.push_str(&format!(" · joins {server}"));
-                            }
-                            if let Some(author) = &info.author {
-                                line.push_str(&format!(" · by {author}"));
-                            }
-                            ui.label(RichText::new(line).color(kit::pal::muted()));
-                            if let Some(state) = info.server.as_deref().and_then(|s| self.servers.get(s)) {
-                                ui.horizontal(|ui| {
-                                    kit::dot(ui, state.color(), 8.0);
-                                    ui.label(RichText::new(state.text()).color(kit::pal::text_body()));
-                                });
-                            }
-                        }
-                        Err(message) => {
-                            ui.label(RichText::new(message).color(kit::pal::error()));
-                        }
-                    }
-                },
-                |ui| {
-                    let mut pressed = None;
-                    let asking = self.ask_close.as_ref().is_some_and(|a| a.pack == pack.entry.id);
-                    let free = busy.is_none() && !asking && have_prism && pack.info.is_ok();
-                    // Never while a pack's files are being changed.
-                    let can_launch = free && !self.changing_files();
-                    match &pack.installed {
-                        Installed::Yes { complete: true, .. } if !pack.update_available() => {
-                            if kit::primary_button(ui, "Launch", can_launch) {
-                                pressed = Some(Action::Launch(i));
-                            }
-                        }
-                        Installed::Yes { complete: true, .. } => {
-                            if kit::primary_button(ui, "Update", free) {
-                                pressed = Some(Action::Install(i));
-                            }
-                            if kit::secondary_button(ui, "Launch", can_launch) {
-                                pressed = Some(Action::Launch(i));
-                            }
-                        }
-                        Installed::No => {
-                            if kit::primary_button(ui, "Install", free) {
-                                pressed = Some(Action::Install(i));
-                            }
-                        }
-                        // Finishing a cut-short install, or replacing a damaged record.
-                        _ => {
-                            if kit::primary_button(ui, "Install again", free) {
-                                pressed = Some(Action::Install(i));
-                            }
-                        }
-                    }
-                    pressed
-                },
-            );
-            if pressed.is_some() {
-                *action = pressed;
-            }
-            match &pack.installed {
-                Installed::Yes { version, .. } if pack.update_available() => {
-                    // The rest is its tip: nobody reads a paragraph here.
-                    let size = pack.changes.as_ref().map(|c| format!(" \u{b7} {} download", human_size(c.bytes))).unwrap_or_default();
-                    let files = pack.changes.as_ref().map(|c| format!("{}. ", c.summary())).unwrap_or_default();
-                    ui.label(RichText::new(format!("You have {version}{size}")).color(kit::accent())).on_hover_text(format!(
-                        "{files}Your worlds and anything you added stay; files from the pack you changed are backed up and replaced."
-                    ));
-                    if let Some(notes) = &pack.entry.notes {
-                        ui.label(RichText::new(format!("What's new: {notes}")).color(kit::pal::text()));
-                    }
-                }
-                Installed::Damaged => {
-                    ui.label(
-                        RichText::new("Banada's record of this install can't be read. Installing again puts things right.")
-                            .color(kit::pal::text_body()),
-                    );
-                }
-                _ => {}
-            }
-            if !have_prism && self.looked {
-                ui.label(RichText::new("Needs Prism Launcher (see above).").color(kit::pal::muted()));
-            }
-            if let Some(running) = busy {
-                self.draw_task(ui, cx, running.task, action);
-            }
-            if self.checking.as_ref().is_some_and(|c| c.pack == pack.entry.id) {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(RichText::new("Checking your settings…").color(kit::pal::text_body()));
-                });
-            }
-            if let Some(choice) = self.choice.as_ref().filter(|c| c.pack == pack.entry.id) {
-                draw_choice(ui, choice, action);
-            }
-            if let Some(ask) = self.ask_close.as_ref().filter(|a| a.pack == pack.entry.id) {
-                draw_ask_close(ui, ask, action);
-            }
-            if let Some(problem) = self.failed.get(&pack.entry.id) {
-                ui.label(RichText::new(problem).color(kit::pal::error()));
-            } else if let Some(done) = self.done.get(&pack.entry.id) {
-                ui.label(RichText::new(done).color(kit::pal::mint()));
-            }
-            let installed = matches!(pack.installed, Installed::Yes { .. });
-            if installed && busy.is_none() && self.choice.is_none() && self.ask_close.is_none() {
-                ui.add_space(space::XS);
-                if self.confirm_remove.as_deref() == Some(pack.entry.id.as_str()) {
-                    let ((), (keep, remove)) = kit::split_row(
-                        ui,
-                        |ui| {
-                            ui.label(
-                                RichText::new("Remove this pack's files? Your worlds and anything you added stay.")
-                                    .color(kit::pal::text_body()),
-                            );
-                        },
-                        |ui| {
-                            let keep = kit::link(ui, "Keep it", kit::accent(), true);
-                            ui.add_space(space::S);
-                            (keep, kit::small_button(ui, "Yes, remove", true))
-                        },
-                    );
-                    if remove {
-                        *action = Some(Action::ConfirmRemove(i));
-                    } else if keep {
-                        *action = Some(Action::CancelRemove);
-                    }
-                } else if self.confirm_repair.as_deref() == Some(pack.entry.id.as_str()) {
-                    draw_repair(ui, i, action);
-                } else {
-                    ui.add_space(space::XS);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = space::L;
-                        if have_prism && kit::link(ui, "Open instance folder", kit::accent(), true) {
-                            *action = Some(Action::OpenFolder(i));
-                        }
-                        // An unfinished or older install is put right by its own button.
-                        let whole = matches!(&pack.installed, Installed::Yes { version, complete: true } if *version == pack.version);
-                        if have_prism && whole && pack.info.is_ok() && kit::link(ui, "Repair", kit::accent(), true) {
-                            *action = Some(Action::Repair(i));
-                        }
-                        if kit::link(ui, "Remove", kit::accent(), true) {
-                            *action = Some(Action::Remove(i));
-                        }
-                    });
-                }
-            }
-        });
-    }
-}
-
-/// Repair was pressed: say what it does, and offer the bigger one too.
-fn draw_repair(ui: &mut egui::Ui, i: usize, action: &mut Option<Action>) {
-    ui.add_space(space::S);
-    ui.separator();
-    ui.label(RichText::new("Game crashing or acting strange?").font(text_strong(14.0)).color(kit::pal::text()));
-    ui.label(
-        RichText::new(
-            "Banada checks every file of this pack and puts back the ones that are missing or damaged. \
-             Your worlds, screenshots and settings stay as they are.",
-        )
-        .color(kit::pal::text_body()),
-    );
-    ui.label(
-        RichText::new(
-            "Still broken after that? Reset the settings too: keybinds, video and mod settings go back to the \
-             pack's. Banada keeps a copy of yours.",
-        )
-        .color(kit::pal::muted()),
-    );
-    ui.add_space(space::XS);
-    ui.horizontal(|ui| {
-        if kit::primary_button(ui, "Repair", true) {
-            *action = Some(Action::ConfirmRepair(i, false));
-        }
-        if kit::secondary_button(ui, "Repair and reset settings", true) {
-            *action = Some(Action::ConfirmRepair(i, true));
-        }
-        if kit::link(ui, "Not now", kit::accent(), true) {
-            *action = Some(Action::CancelRepair);
-        }
-    });
-}
-
-/// Prism is open: ask before Banada closes it for them.
-fn draw_ask_close(ui: &mut egui::Ui, ask: &AskClose, action: &mut Option<Action>) {
-    let (what, button) = match ask.job {
-        Job::Remove => ("remove this pack", "Close Prism and remove"),
-        Job::Repair => ("repair this pack", "Close Prism and repair"),
-        _ => ("install this pack", "Close Prism and continue"),
-    };
-    ui.add_space(space::S);
-    ui.separator();
-    ui.label(RichText::new("Prism Launcher is open").font(text_strong(14.0)).color(kit::pal::text()));
-    ui.label(
-        RichText::new(format!(
-            "Banada has to close Prism to {what}, because Prism changes its instances while it's open. \
-             Close Prism now? If Minecraft is running, close the game first."
-        ))
-        .color(kit::pal::text_body()),
-    );
-    ui.horizontal(|ui| {
-        if kit::primary_button(ui, button, true) {
-            *action = Some(Action::CloseAndContinue);
-        }
-        if kit::secondary_button(ui, "Not now", true) {
-            *action = Some(Action::CancelClose);
-        }
-    });
-}
-
-/// The settings a player changed, before an update: each one is a row with
-/// a KEEP MINE | REPLACE switch. Replaced ones take the pack's version
-/// (theirs is backed up), kept ones stay as they are.
-fn draw_choice(ui: &mut egui::Ui, choice: &Choice, action: &mut Option<Action>) {
-    ui.add_space(space::S);
-    ui.separator();
-    ui.label(RichText::new("You've changed some settings since this pack was installed").font(text_strong(14.0)).color(kit::pal::text()));
-    ui.label(
-        RichText::new(
-            "Replaced files get the pack's new version (Banada keeps a copy of yours). Keep the ones you want \
-             as they are, like your keybinds. Mods and everything else always update.",
-        )
-        .color(kit::pal::text_body()),
-    );
-    ui.horizontal(|ui| {
-        if kit::link(ui, "Replace all", kit::accent(), choice.files.iter().any(|f| !f.1)) {
-            *action = Some(Action::TickAllSettings(true));
-        }
-        if kit::link(ui, "Keep all of mine", kit::accent(), choice.files.iter().any(|f| f.1)) {
-            *action = Some(Action::TickAllSettings(false));
-        }
-    });
-    ui.add_space(space::XS);
-    for (n, (path, replace)) in choice.files.iter().enumerate() {
-        let (name, hint) = setting_parts(path);
-        ui.add_space(space::S);
-        let ((), picked) = kit::split_row(
-            ui,
-            |ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                ui.label(RichText::new(name).font(kit::mono(14.0)).color(kit::pal::text()));
-                if let Some(hint) = hint {
-                    ui.label(RichText::new(hint).font(kit::text(13.0)).color(kit::pal::muted()));
-                }
-            },
-            |ui| kit::segmented(ui, ["Keep mine", "Replace"], usize::from(*replace), [kit::pal::mint(), kit::pal::amber()], true),
-        );
-        if let Some(side) = picked {
-            *action = Some(Action::TickSetting(n, side == 1));
-        }
-        ui.add_space(space::S);
-        kit::divider(ui);
-    }
-    ui.add_space(space::M);
-    kit::dashed_note(
-        ui,
-        "Never touched",
-        "Your worlds, maps, waypoints, backups, screenshots and command history stay yours.",
-    );
-    ui.add_space(space::S);
-    ui.horizontal(|ui| {
-        let replacing = choice.files.iter().filter(|f| f.1).count();
-        let kept = choice.files.len() - replacing;
-        let label = if kept == 0 { "Update".to_owned() } else { format!("Update, keeping {}", plural(kept, "of my files")) };
-        if kit::primary_button(ui, &label, true) {
-            *action = Some(Action::UpdateChosen);
-        }
-        if kit::secondary_button(ui, "Not now", true) {
-            *action = Some(Action::CancelUpdate);
-        }
-    });
 }
 
 /// A settings file's path as a player knows it (inside the game folder),

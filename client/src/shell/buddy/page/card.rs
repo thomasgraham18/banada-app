@@ -76,6 +76,7 @@ pub(super) fn show(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Rect, s
     let drawn = profile::show(ui, fit, at, shape, &data, &foot, how);
     let nav = drawn.pressed.and_then(|pressed| match pressed {
         profile::Pressed::LevelUp => Some(Nav::LevelUp(1)),
+        // The card has asked first when it takes most of the shells.
         profile::Pressed::BuyMost => match &foot {
             profile::Foot::Own(own) => Some(Nav::LevelUp(own.most)),
             _ => None,
