@@ -105,6 +105,8 @@ struct Answer {
     /// The player holds Hold'em's Lucky Tusk.
     tusk: bool,
     night_crown: bool,
+    elder_since: Option<u64>,
+    skin_guests: u32,
     /// Table talk and "while you were away".
     talk: talk::News,
     /// Which session it was for (`account::is_current`).
@@ -200,6 +202,15 @@ fn parse_crown(answer: &[u8]) -> bool {
     serde_json::from_slice::<serde_json::Value>(answer).ok().and_then(|a| a.get("crown")?.as_bool()).unwrap_or(false)
 }
 
+/// The player's own `"elder_since"` in the lineup's answer.
+fn parse_elder_since(answer: &[u8]) -> Option<u64> {
+    serde_json::from_slice::<serde_json::Value>(answer).ok().and_then(|a| a.get("elder_since")?.as_u64())
+}
+
+fn parse_skin_guests(answer: &[u8]) -> u32 {
+    serde_json::from_slice::<serde_json::Value>(answer).ok().and_then(|a| a.get("skin_guests")?.as_u64()).map_or(0, |n| n.min(u32::MAX.into()) as u32)
+}
+
 /// The post with its purses as only how long they are: shells tick up all the
 /// time, and that alone mustn't send the card sooner.
 fn at_a_glance(post: &CardPost) -> CardPost {
@@ -271,6 +282,9 @@ pub struct Friends {
     backs: Vec<Back>,
     /// Since when the player's own buddy is Starborn, if the site said so.
     night: Option<u64>,
+    /// Since when the site has seen it an Elder, and how many friends have
+    /// visited since, for the shell.
+    elder_since: Option<(u64, u32)>,
     /// The player's own Polar Pulse rides as the site has them, all their
     /// PCs together.
     rides: Vec<NightBest>,
@@ -311,7 +325,7 @@ impl Default for Friends {
             match status {
                 200 => {
                     let friends = parse_lineup(&answer).ok_or_else(|| "the answer isn't a lineup".to_owned())?;
-                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), visits: parse_visits(&answer), backs: parse_backs(&answer), taken: parse_taken(&answer), wipe: parse_wipe(&answer), crown: parse_crown(&answer), tusk: parse_tusk(&answer), night_crown: parse_night_crown(&answer), village: parse_village(&answer), talk: talk::News::parse(&answer), waiting: false, turn })
+                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), visits: parse_visits(&answer), backs: parse_backs(&answer), taken: parse_taken(&answer), wipe: parse_wipe(&answer), crown: parse_crown(&answer), tusk: parse_tusk(&answer), night_crown: parse_night_crown(&answer), elder_since: parse_elder_since(&answer), skin_guests: parse_skin_guests(&answer), village: parse_village(&answer), talk: talk::News::parse(&answer), waiting: false, turn })
                 }
                 403 => Ok(Answer { waiting: true, turn, ..Answer::default() }),
                 _ => Err(format!("the site answered {status}")),
@@ -355,6 +369,7 @@ impl Friends {
             waves: HashMap::new(),
             waved: Vec::new(),
             night: None,
+            elder_since: None,
             rides: Vec::new(),
             sat: Vec::new(),
             tables: Default::default(),
@@ -389,6 +404,10 @@ impl Friends {
 
     pub fn night(&mut self) -> Option<u64> {
         self.night.take()
+    }
+
+    pub fn elder_since(&mut self) -> Option<(u64, u32)> {
+        self.elder_since.take()
     }
 
     /// Buddy visits that just came. Put them in, then call `got`.
@@ -639,6 +658,7 @@ impl Friends {
     fn take(&mut self, me: &str, answer: Result<Answer, String>) {
         let mut mine = me.to_owned();
         let is_current;
+        let answer_elder_since;
         let mut list = match answer {
             Ok(answer) => {
                 // An answer for an earlier session says nothing about this one.
@@ -674,6 +694,7 @@ impl Friends {
                 self.crown = is_current && answer.crown;
                 self.tusk = is_current && answer.tusk;
                 self.night_crown = is_current && answer.night_crown;
+                answer_elder_since = answer.elder_since.map(|since| (since, answer.skin_guests));
                 answer.friends
             }
             Err(why) => {
@@ -692,6 +713,7 @@ impl Friends {
         if is_current {
             let own = list.iter().find(|f| f.key == mine);
             self.night = own.and_then(|f| f.card.night);
+            self.elder_since = answer_elder_since;
             self.rides = own.map(|f| f.card.pulse.clone()).unwrap_or_default();
             self.holds = own.map(|f| f.holds.clone()).unwrap_or_default();
         }

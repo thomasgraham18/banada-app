@@ -557,6 +557,19 @@ $pendingNotes = ""
 if ($pending) { $pendingNotes = "$((Get-Content (Join-Path $private "app\latest.json") -Raw -Encoding UTF8 | ConvertFrom-Json).notes)" -replace "`r?`n", "`r`n" }
 if ($Audience -eq "promote" -and -not $pending) { Stop-Here "there is no private release to give to everyone." }
 
+# The sounds that may not lie in the repository are packed into the build from a
+# folder of this PC (client\build.rs). Without them it builds all the same, silent:
+# so a build from here starts only with every one of client\sounds.txt there.
+if ($commits.Count -and (-not $Scratch -or $env:BANADA_SOUNDS)) {
+    $sounds = if ($env:BANADA_SOUNDS) { $env:BANADA_SOUNDS } else { Join-Path $env:USERPROFILE "Documents\banada-workspace\sounds" }
+    $listed = @(Get-Content (Join-Path $root "client\sounds.txt") | Where-Object { $_ -and -not $_.StartsWith("#") })
+    $missing = @($listed | Where-Object { -not (Test-Path (Join-Path $sounds $_) -PathType Leaf) })
+    if ($missing.Count) {
+        $few = ($missing | Select-Object -First 3) -join ", "
+        Stop-Here "$($missing.Count) of the $($listed.Count) sounds are missing from $sounds (for example $few), so this release would be silent there. Put them back, or ask Claude to. Nothing was changed." "sounds"
+    }
+}
+
 # Banada Bot: a build is tagged banadabot:git-<commit>, so the running one says what it is.
 $botPlan = "Banada Bot: not found, left alone"
 $botNew = $false

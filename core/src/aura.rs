@@ -1,6 +1,11 @@
 //! Auras: the northern lights around a buddy. Every buddy has one, each is
 //! its own, and none is rarer or better than another. Built from the first
 //! meeting's answers (`quiz`) and the install id, or from the id alone.
+//!
+//! What is seen is an edge light round the buddy, the same for everybody, and
+//! one `Signature`, in the aura's two colours. The recipe is written as it was
+//! before the redesign, so every friend keeps theirs and older Banadas still
+//! read it: `motion`, `pace`, `charm` and `strands` no longer show.
 
 use serde::{Deserialize, Serialize};
 
@@ -16,18 +21,18 @@ traits! {
 }
 
 traits! {
-    /// Its shape.
+    /// Which `Signature` it has: two shapes share the companion.
     Shape {
         // The words are what the shapes were first called; they are in
         // friends' files, so they stay.
         #[serde(rename = "halo")]
-        Flare = "halo", "Sunrise flare";
+        Flare = "halo", "Companion";
         #[serde(rename = "rings")]
-        Shockwave = "rings", "Afternoon shockwave";
+        Shockwave = "rings", "Ground mark";
         #[serde(rename = "ribbons")]
-        Bolts = "ribbons", "Sunset bolts";
+        Bolts = "ribbons", "Companion";
         #[serde(rename = "curtain")]
-        Blizzard = "curtain", "Night blizzard";
+        Blizzard = "curtain", "Ribbon";
     }
 }
 
@@ -57,6 +62,44 @@ traits! {
         AmberWhite = "amber_white", "Amber + warm white";
         VioletMint = "violet_mint", "Violet + mint";
         VioletCoral = "violet_coral", "Violet + coral";
+    }
+}
+
+/// The one thing besides the edge light that an aura shows.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Signature {
+    /// One small light circling the buddy.
+    Companion,
+    /// A rune ring in the snow under it.
+    GroundMark,
+    /// One band of northern light round it.
+    Ribbon,
+}
+
+impl Signature {
+    pub const ALL: [Signature; 3] = [Signature::Companion, Signature::GroundMark, Signature::Ribbon];
+
+    /// The shape a new choice of it is written as.
+    pub fn shape(self) -> Shape {
+        match self {
+            Signature::Companion => Shape::Flare,
+            Signature::GroundMark => Shape::Shockwave,
+            Signature::Ribbon => Shape::Blizzard,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        self.shape().label()
+    }
+}
+
+impl Shape {
+    pub fn signature(self) -> Signature {
+        match self {
+            Shape::Flare | Shape::Bolts => Signature::Companion,
+            Shape::Shockwave => Signature::GroundMark,
+            Shape::Blizzard => Signature::Ribbon,
+        }
     }
 }
 

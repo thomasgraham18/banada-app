@@ -4,6 +4,7 @@
 use crate::services::{
     cuts::{cut, Cut},
     optins::{self, OptIn, Seen},
+    place_sounds, voices,
     settings::Settings,
 };
 
@@ -16,6 +17,7 @@ pub(super) enum Id {
     Size,
     Graphics,
     Rest,
+    Town,
     Start,
     Boot,
     Tray,
@@ -26,6 +28,13 @@ pub(super) enum Id {
     Useful,
     Dance,
     Rude,
+    CardSounds,
+    CardVolume,
+    PlaceSounds,
+    PlaceVolume,
+    Voices,
+    VoiceVolume,
+    RudeSurprise,
     Visits,
     Desk,
     Account,
@@ -106,6 +115,18 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
     add(Graphics, Tab::Look, "Movement", "Graphics", "", "", "fps frames slow performance potato lag");
     add(Rest, Tab::Look, "Movement", "Pause animations when I click away", "Everything stands still while another window is in front.", "", "motion");
 
+    if has {
+        add(
+            Town,
+            Tab::Look,
+            "The village",
+            "Weather in your village",
+            "Type your town and Home shows its weather and time of day. The town goes to the weather service, Open-Meteo, not to Banada. Friends never see it.",
+            "What you type goes to Open-Meteo once, to find the town. After that it gets the town's place to about 10 km, and sees your internet address as any website does. Weather data by Open-Meteo.com (CC BY 4.0).",
+            "weather town city snow rain day night sunrise location",
+        );
+    }
+
     add(Start, Tab::Open, "When Banada opens", "Start on", "", "", "first page startup home");
     if cfg!(windows) {
         add(Boot, Tab::Open, "When Banada opens", "Start with Windows", "Banada waits by the clock after you sign in.", "", "startup boot autostart tray");
@@ -119,6 +140,10 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
     }
     let voice = if cut(Cut::PlayInVoice) { "" } else { ", unless you press Play in voice" };
     let player = format!("At the bottom of Banada and on the taskbar. What you listen to stays on this PC{voice}.");
+    if has {
+        add(CardSounds, Tab::Open, "Sound", "Card and chip sounds", "Cards dealt and chips put down at Mr. Walrus's tables.", "", "sound audio mute effects casino poker holdem igloo 21");
+        add(CardVolume, Tab::Open, "Sound", "Card sound volume", "", "", "sound audio loud quiet louder effects");
+    }
     add(
         Player,
         Tab::Open,
@@ -134,6 +159,15 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
         add(Useful, Tab::Open, "How much Banada", "Just the useful stuff", &format!("The simple Banada, without {name} and the games. Nothing is lost."), "", "simple no buddy hide games");
     } else if s.just_useful && !name.is_empty() {
         add(Useful, Tab::Open, "How much Banada", &super::super::simple::words::bring_back(&name), &format!("{name} and the games, as you left them."), "", "simple buddy games back");
+    }
+    if has && place_sounds::HAVE {
+        add(PlaceSounds, Tab::Open, "Sound", "Village sounds", "Wind, the campfire and steps in the snow on Home.", "", "sound audio mute ambience campfire wind footsteps");
+        add(PlaceVolume, Tab::Open, "Sound", "Village sound volume", "", "", "sound audio loud quiet louder ambience");
+    }
+    if voices::HAVE {
+        add(Voices, Tab::Open, "Sound", "Buddy voices", "A few made-up words when your buddy, Ellie or Mr. Walrus speaks.", "", "sound audio mute talk speak voice hunter");
+        add(VoiceVolume, Tab::Open, "Sound", "Voice volume", "", "", "sound audio loud quiet louder talk");
+        add(RudeSurprise, Tab::Open, "Sound", "Hunter's rude surprise", "Very rarely, in real and crude English. Off too while rude lines are off.", "", "easter egg swear crude voice");
     }
 
     if has {

@@ -445,7 +445,7 @@ fn asks(ui: &mut egui::Ui, cx: &mut Cx, state: &mut State, account: &mut Account
 }
 
 /// What Banada tells its own site, in full. `accounts`: signing in is offered.
-fn sent(accounts: bool) -> [String; 3] {
+fn sent(accounts: bool) -> [String; 4] {
     let accounts = if accounts {
         "If you sign in with Discord, the site keeps your Discord name, picture and number, which of your PCs are yours, \
          and your buddy, and your Minecraft name if you save one. "
@@ -465,6 +465,9 @@ fn sent(accounts: bool) -> [String; 3] {
              are installing or updating a pack, playing it or getting help. Turn off \u{201c}Send Banada's activity log\u{201d} \
              to stay out of that, or use Appear offline under Friends."
         ),
+        "Nothing about your town goes to Banada. If you set one for the village's weather, the town you type and then its \
+         place to about 10 km go to Open-Meteo, which also sees your internet address."
+            .to_owned(),
     ]
 }
 

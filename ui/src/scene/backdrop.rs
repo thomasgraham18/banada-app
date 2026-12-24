@@ -4,9 +4,13 @@
 
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
-use eframe::egui::{pos2, vec2, Color32, ColorImage, Context, Painter, Pos2, Rect, TextureHandle, TextureOptions};
+use eframe::egui::{
+    epaint::{Mesh, Vertex},
+    pos2, vec2, Color32, ColorImage, Context, Painter, Pos2, Rect, Shape, TextureHandle, TextureId, TextureOptions, TextureWrapMode,
+};
 
 use super::{
+    alive,
     ground::{self, Built},
     layout::Layout,
     palette::Palette,
@@ -82,6 +86,27 @@ fn images(layout: &Layout, key: Key) -> Option<Images> {
     })
 }
 
+/// The ground over `rect`, each height of it sampled as far aside as the view
+/// has it. The picture is mirrored past its edge where it would leave a gap.
+fn picture_moved(painter: &Painter, texture: TextureId, rect: Rect, frame: &alive::Frame) {
+    const ROWS: u32 = 32;
+    let mut mesh = Mesh::with_texture(texture);
+    for i in 0..=ROWS {
+        let v = i as f32 / ROWS as f32;
+        let y = rect.top() + rect.height() * v;
+        let by = frame.depth.at(y);
+        for (x, u) in [(rect.left(), 0.0), (rect.right(), 1.0)] {
+            let uv = pos2(u - by.x / rect.width(), v - by.y / rect.height());
+            mesh.vertices.push(Vertex { pos: pos2(x, y), uv, color: Color32::WHITE });
+        }
+    }
+    for i in 0..ROWS {
+        let a = 2 * i;
+        mesh.indices.extend([a, a + 1, a + 2, a + 2, a + 1, a + 3]);
+    }
+    painter.add(Shape::mesh(mesh));
+}
+
 impl Backdrop {
     /// Is what was last painted the picture asked for, not an older one?
     pub fn ready(&self) -> bool {
@@ -91,6 +116,12 @@ impl Backdrop {
     /// Paint the ground of `layout` and the aurora, `aurora` 0 to 1 of its
     /// strength.
     pub fn paint(&mut self, painter: &Painter, layout: &Layout, built: Built, aurora: f32) {
+        self.paint_alive(painter, layout, built, aurora, &alive::Frame::default());
+    }
+
+    /// `paint` as one frame of the living village: moved with the view, under
+    /// that hour's and weather's sky.
+    pub fn paint_alive(&mut self, painter: &Painter, layout: &Layout, built: Built, aurora: f32, frame: &alive::Frame) {
         let ctx = painter.ctx();
         let asked = key(layout, built, ctx);
         self.asked = Some(asked);
@@ -105,9 +136,14 @@ impl Backdrop {
             painter.rect_filled(ground, 0, Palette::of(theme()).sky_mid);
             return;
         };
-        painter.image(shown.ground.id(), ground, whole, Color32::WHITE);
+        picture_moved(&painter, shown.ground.id(), ground, frame);
         let sky = Rect::from_min_size(layout.scene.min, vec2(layout.map.x, ground::SKY) * layout.scale);
-        painter.image(shown.aurora.id(), sky, whole, Color32::WHITE.gamma_multiply(aurora.clamp(0.0, 1.0)));
+        // It shows on a clear night only.
+        let clear = frame.air.day == alive::Daytime::Night && matches!(frame.air.weather, alive::Weather::Clear | alive::Weather::Flurries);
+        let aurora = if clear { aurora.clamp(0.0, 1.0) } else { 0.0 };
+        let by = frame.depth.at(sky.top());
+        painter.image(shown.aurora.id(), sky.translate(by), whole, Color32::WHITE.gamma_multiply(aurora));
+        alive::grade(&painter, layout, frame.air);
     }
 
     /// Take the picture the thread has finished, if it has.
@@ -124,7 +160,9 @@ impl Backdrop {
             self.failed = Some(key);
             return;
         };
-        let load = |name, image| ctx.load_texture(name, image, TextureOptions::LINEAR);
+        // Mirrored past its edges, for the view to look a little beyond them.
+        let options = TextureOptions { wrap_mode: TextureWrapMode::MirroredRepeat, ..TextureOptions::LINEAR };
+        let load = |name, image| ctx.load_texture(name, image, options);
         self.shown = Some(Shown { key, ground: load("village-ground", images.ground), aurora: load("village-aurora", images.aurora) });
     }
 

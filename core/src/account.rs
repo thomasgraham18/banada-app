@@ -219,7 +219,11 @@ pub struct Keep {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wearing: Option<String>,
-    /// When the player last chose its name or hat (seconds since 1970).
+    /// The skin it wears (`skins`), 0 for none; goes with `styled`.
+    pub skin: u8,
+    /// The second skin was paid for: once on any PC is for good.
+    pub skin_bought: bool,
+    /// When the player last chose its name, hat or skin (seconds since 1970).
     pub styled: u64,
     pub since: String,
     pub days: u32,
@@ -336,6 +340,7 @@ impl Keep {
         if !other.name.is_empty() && (self.name.is_empty() || other.styled > self.styled) {
             self.name = other.name.clone();
             self.wearing = other.wearing.clone();
+            self.skin = other.skin;
             self.styled = other.styled;
         }
         if !other.since.is_empty() && (self.since.is_empty() || other.since < self.since) {
@@ -372,6 +377,7 @@ impl Keep {
         };
         self.chosen |= other.chosen;
         self.toured |= other.toured;
+        self.skin_bought |= other.skin_bought;
         move_in(&mut self.residents, &other.residents);
         join(&mut self.feats, &other.feats);
         join(&mut self.tools, &other.tools);
