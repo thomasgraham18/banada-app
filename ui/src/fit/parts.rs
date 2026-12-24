@@ -96,6 +96,9 @@ pub enum Glyph {
     Bin,
     Again,
     Find,
+    /// A small triangle: folded, and open.
+    Folded,
+    Unfolded,
 }
 
 impl Glyph {
@@ -132,6 +135,8 @@ impl Glyph {
                 vec![(20.0, 20.0), (20.0, 15.0), (15.0, 15.0)],
             ],
             Glyph::Find => vec![arc(10.0, 10.0, 6.0, 0.0, 360.0), vec![(15.0, 15.0), (20.0, 20.0)]],
+            Glyph::Folded => vec![vec![(9.0, 6.0), (16.0, 12.0), (9.0, 18.0)]],
+            Glyph::Unfolded => vec![vec![(6.0, 9.0), (12.0, 16.0), (18.0, 9.0)]],
         }
     }
 
@@ -235,7 +240,7 @@ mod tests {
             assert!((shown.center().x - 70.0).abs() < 1.0);
             let care_buttons = [Care { glyph: Glyph::Repair, words: "Repair" }, Care { glyph: Glyph::Bin, words: "Uninstall" }];
             assert_eq!(care(ui, fit, fit.rect(0.0, 200.0, 600.0, 117.0), &care_buttons, true), None);
-            for glyph in [Glyph::Folder, Glyph::Again, Glyph::Find] {
+            for glyph in [Glyph::Folder, Glyph::Again, Glyph::Find, Glyph::Folded, Glyph::Unfolded] {
                 glyph.paint(&painter, fit, pos2(20.0, 20.0), 31.0, pal::text());
             }
         });
