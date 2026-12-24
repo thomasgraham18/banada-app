@@ -7,6 +7,7 @@ It starts the app as `ui_test.py start client --fresh` does, fills it with a
 player who has everything, and takes each page at every size below, a few of
 them zoomed and scrolled; then the same pages for a brand new player. The
 pictures and an index.html that shows them all go to target/ui-test/sizes/.
+A size your screen can't hold is left out and named at the top of that page.
 --quick takes only the sizes that matter most. The many-sizes test
 (`shell::sizes`) finds words that overlap or are cut; what is too big, cramped
 or empty takes somebody looking.
@@ -14,6 +15,7 @@ or empty takes somebody looking.
 
 import argparse
 import html
+import struct
 from pathlib import Path
 
 import ui_test as ui
@@ -50,6 +52,7 @@ NEW = ["buddy griffin hatchling", "friends 1", "talk", "night none"]
 class Camera:
     def __init__(self, folder):
         self.folder, self.mcp, self.taken = folder, ui.Mcp(), []
+        self.too_big = set()
 
     def open(self, page):
         words, tab = PAGES.get(page, (f"page {page}", None))
@@ -64,6 +67,7 @@ class Camera:
         width, height = map(int, size.split("x"))
         self.mcp.call("resize", width=width, height=height)
         ui.settle(0.9)
+        self.wanted = (width, height)
 
     def press(self, key, times=1):
         for _ in range(times):
@@ -73,6 +77,13 @@ class Camera:
     def take(self, *name):
         file = "-".join(name) + ".png"
         self.mcp.call("screenshot", save_path=str(self.folder / file))
+        # A desktop keeps a window within its screen: such a picture isn't
+        # the size it says. (One pixel to the point; zoomed, fewer points.)
+        got = struct.unpack(">II", (self.folder / file).read_bytes()[16:24])
+        if "zoom" not in name and any(abs(g - w) > 4 for g, w in zip(got, self.wanted)):
+            (self.folder / file).unlink()
+            self.too_big.add("{}x{}".format(*self.wanted))
+            return
         self.taken.append(file)
 
     def round(self, page, sizes, who="full"):
@@ -106,13 +117,17 @@ class Camera:
             for f in self.taken
         )
         style = "body{background:#222;color:#eee;font:14px sans-serif;display:flex;flex-wrap:wrap;gap:12px}figure{margin:0}img{width:620px}"
-        (self.folder / "index.html").write_text(f"<!doctype html><title>Banada at every size</title><style>{style}</style>{shots}\n")
+        left = ""
+        if self.too_big:
+            left = f'<p style="width:100%">Left out, too big for this screen: {", ".join(sorted(self.too_big))}</p>'
+        (self.folder / "index.html").write_text(
+            f"<!doctype html><title>Banada at every size</title><style>{style}</style>{left}{shots}\n", encoding="utf-8")
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("folder", nargs="?")
-    p.add_argument("--pages", type=lambda v: v.split(","), default=list(PAGES))
+    p.add_argument("--pages", type=lambda v: v.split(","), help="default: every page there is")
     p.add_argument("--quick", action="store_true", help="the five sizes that matter most, no zoom")
     a = p.parse_args()
     folder = Path(a.folder).resolve() if a.folder else ui.BASE / "sizes"
@@ -124,7 +139,14 @@ def main():
             ui.do(words)
         camera = Camera(folder) if who == "full" else camera
         camera.mcp = ui.Mcp()
-        for page in a.pages:
+        pages = a.pages
+        if not pages:
+            covered = {words.removeprefix("page ") for words, _ in (PAGES[p] for p in PAGES)}
+            pages = list(PAGES)
+            # A new player has most other pages closed: only the usual ones.
+            if who == "full":
+                pages += [p for p in ui.do("pages") if p not in covered and p not in PAGES]
+        for page in pages:
             if who == "new" and page in OWNED:
                 continue
             if who == "new":

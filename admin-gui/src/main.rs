@@ -39,6 +39,8 @@ mod server_page;
 mod theme;
 mod today_page;
 mod setup_page;
+mod testing_page;
+mod testing_run;
 #[cfg(any(feature = "ui-testing", test))]
 #[cfg_attr(not(feature = "ui-testing"), allow(dead_code))] // only its tests run then
 mod ui_testing;

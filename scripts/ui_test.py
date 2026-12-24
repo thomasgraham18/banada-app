@@ -16,8 +16,9 @@
     ui_test.py stop
 
 The app is a debug build with the `ui-testing` feature. Everything it keeps is
-under target/ui-test/, and its site is on 127.0.0.1 with test keys. Made for
-Linux (this needs Xvfb when there is no display); standard library only.
+under target/ui-test/, and its site is on 127.0.0.1 with test keys. Runs on
+Linux (which needs Xvfb when there is no display) and on Windows (where the
+window is on your screen); standard library only.
 """
 
 import argparse
@@ -40,6 +41,17 @@ import fake_pack  # noqa: E402
 REPO = Path(__file__).resolve().parent.parent
 BASE = REPO / "target" / "ui-test"
 STATE = BASE / "state.json"
+WINDOWS = os.name == "nt"
+# Where cargo builds to: a shared cache when the environment names one.
+TARGET = Path(os.environ.get("CARGO_TARGET_DIR") or REPO / "target")
+if not TARGET.is_absolute():
+    TARGET = REPO / TARGET
+EXE = ".exe" if WINDOWS else ""
+
+
+def built(name):
+    return TARGET / "debug" / f"{name}{EXE}"
+
 # Two checkouts can run at once: give one of them BANADA_UI_TEST_SHIFT=20, say.
 SHIFT = int(os.environ.get("BANADA_UI_TEST_SHIFT", "0"))
 INSPECT = ("127.0.0.1", 5719 + SHIFT)
@@ -54,7 +66,7 @@ EGUI_MCP_VERSION = "0.3.0"
 SIZES = {"client": ((1280, 800), (960, 660)), "admin": ((1280, 800), (960, 600))}
 # Ctrl + presses that reach the largest zoom.
 ZOOM_PRESSES = 6
-ADMIN_PAGES = ["Today", "Inbox", "Friends", "Buddies", "Mods & files", "Minecraft", "Server", "Bot", "Setup"]
+ADMIN_PAGES = ["Today", "Inbox", "Friends", "Buddies", "Mods & files", "Minecraft", "Server", "Bot", "Testing", "Setup"]
 
 
 def fail(why):
@@ -71,12 +83,40 @@ def run(args, **kwargs):
 
 def started_at(pid):
     """The process's start time, so a reused pid is never taken for ours."""
+    if WINDOWS:
+        return started_at_windows(pid)
     try:
         stat = Path(f"/proc/{pid}/stat").read_text()
     except OSError:
         return None
     fields = stat.rsplit(")", 1)[1].split()
     return None if fields[0] == "Z" else fields[19]
+
+
+def started_at_windows(pid):
+    """As `started_at`: None once it has ended."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        code = wintypes.DWORD()
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not kernel.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value != 259:  # STILL_ACTIVE
+            return None
+        if not kernel.GetProcessTimes(handle, *[ctypes.byref(t) for t in times]):
+            return None
+        return f"{times[0].dwHighDateTime}:{times[0].dwLowDateTime}"
+    finally:
+        kernel.CloseHandle(handle)
 
 
 def state():
@@ -114,14 +154,16 @@ def stop():
                 break
             time.sleep(0.1)
         else:
-            os.kill(entry["pid"], signal.SIGKILL)
+            os.kill(entry["pid"], getattr(signal, "SIGKILL", signal.SIGTERM))
         print(f"stopped {name} ({entry['pid']})")
     STATE.unlink(missing_ok=True)
 
 
 def port_free(port):
     with socket.socket() as s:
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        # On Windows that option would share a port already taken.
+        if not WINDOWS:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind(("127.0.0.1", port))
         except OSError:
@@ -148,11 +190,11 @@ def wait_until(what, check, processes, log, seconds=60):
 # ------------------------------------------------------------- egui_mcp ---
 
 def egui_mcp():
-    for found in [os.environ.get("EGUI_MCP"), shutil.which("egui-mcp"), Path.home() / ".cargo/bin/egui-mcp"]:
+    for found in [os.environ.get("EGUI_MCP"), shutil.which("egui-mcp"), Path.home() / f".cargo/bin/egui-mcp{EXE}"]:
         if found and Path(found).is_file():
             return str(found)
     run(["cargo", "install", "egui_mcp", "--version", EGUI_MCP_VERSION, "--locked"])
-    return str(Path.home() / ".cargo/bin/egui-mcp")
+    return str(Path.home() / f".cargo/bin/egui-mcp{EXE}")
 
 
 class Mcp:
@@ -350,7 +392,7 @@ def keys():
     """Test keys, made once. The real keys are never looked for."""
     folder = BASE / "keys"
     folder.mkdir(parents=True, exist_ok=True)
-    admin = REPO / "target/debug/banada-admin"
+    admin = built("banada-admin")
     public = {}
     for name in ["content", "release"]:
         key = folder / f"{name}-key"
@@ -363,7 +405,7 @@ def keys():
 def publish(mock, site, url, content_key):
     if not mock.exists():
         shutil.copytree(REPO / "example-mock", mock, ignore=shutil.ignore_patterns("*.zip"))
-    run([REPO / "target/debug/banada-admin", "publish", "--mock", mock, "--site", site,
+    run([built("banada-admin"), "publish", "--mock", mock, "--site", site,
          "--base-url", url, "--content-key", content_key], stdout=subprocess.DEVNULL)
 
 
@@ -413,8 +455,8 @@ def seed_admin(workspace):
 
 
 def start(app, fresh, pack=False):
-    if sys.platform != "linux":
-        fail("this script is for Linux")
+    if not (WINDOWS or sys.platform == "linux"):
+        fail("this script is for Linux and Windows")
     stop()
     scratch = BASE / app
     if fresh and scratch.exists():
@@ -447,7 +489,7 @@ def start(app, fresh, pack=False):
         run(["cargo", "build", "-p", "client", "--features", "client/ui-testing"], env=build_env)
         publish(scratch / "mock", scratch / "site", url, key_folder / "content-key")
         env["BANADA_UI_TEST_DIR"] = str(scratch / "data")
-        binary = REPO / "target/debug/banada"
+        binary = built("banada")
     else:
         url = f"http://127.0.0.1:{ADMIN_PORT}"
         run(["cargo", "build", "-p", "banada-admin-gui", "--features", "banada-admin-gui/ui-testing"])
@@ -471,13 +513,13 @@ def start(app, fresh, pack=False):
             settings_file.write_text(json.dumps(settings, indent=1))
             env["PRISMLAUNCHER_DATA_DIR"] = str(scratch / "prism")
         env.update(BANADA_ADMIN_CONFIG_DIR=str(config), BANADA_CONTENT_KEY=str(key_folder / "content-key"))
-        binary = REPO / "target/debug/banada-admin-gui"
+        binary = built("banada-admin-gui")
 
     saved = {"app": app}
     log = scratch / "app.log"
     log.write_bytes(b"")
     running = []
-    if not env.get("DISPLAY"):
+    if not WINDOWS and not env.get("DISPLAY"):
         if not shutil.which("Xvfb"):
             fail("there is no display and no Xvfb (apt-get install xvfb)")
         read, write = os.pipe()
@@ -492,7 +534,7 @@ def start(app, fresh, pack=False):
         env["DISPLAY"] = f":{number}"
         running.append(xvfb)
     if app == "client":
-        server = spawn(saved, "server", [REPO / "target/debug/banada-admin", "serve", "--site", scratch / "site",
+        server = spawn(saved, "server", [built("banada-admin"), "serve", "--site", scratch / "site",
                                          "--port", CLIENT_PORT], env, scratch / "server.log")
         running.append(server)
         running.append(spawn(saved, "seerr", [sys.executable, REPO / "scripts/fake_seerr.py", SEERR_PORT], env, scratch / "seerr.log"))
@@ -522,7 +564,7 @@ def do(command):
     reply.unlink(missing_ok=True)
     tmp = folder / "command.tmp"
     tmp.write_text(json.dumps({"id": number, "command": command}))
-    tmp.rename(folder / "command.json")
+    tmp.replace(folder / "command.json")
     deadline = time.time() + 30
     while time.time() < deadline:
         try:

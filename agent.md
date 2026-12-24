@@ -378,6 +378,10 @@ Debug-only environment variables:
 
 A commit needs passing tests and clippy, and its message goes in a file (`git commit -F`).
 
+The owner runs these without anyone's help from Banada Admin > Testing (`admin-gui/src/testing_page.rs`;
+`testing_run.rs` has the commands; `TESTING.md` says it in plain words). A new check of the whole app
+goes there too. A debug Admin may test another checkout: `BANADA_TEST_REPO`.
+
 ### Testing the screens yourself
 **When:** after any change to a screen, run the tour on the pages it touches, at both sizes,
 and look at the pictures. The report only finds some faults; the owner still does the final check.

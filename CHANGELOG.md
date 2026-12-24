@@ -7,6 +7,9 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- Banada Admin has a Testing page: run the code tests, the economy year, the release script check and the screen pictures yourself, and open a pretend friend.
+
 <!-- release: big -->
 
 ### Added

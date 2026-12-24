@@ -48,6 +48,8 @@ pub enum Screen {
     Buddies,
     /// Banada Bot's panel.
     Bot,
+    /// Checks the owner runs on this PC (see `testing_page`).
+    Testing,
     /// The set-once things: server, keys, sign-in, music.
     Settings,
     Builder,
@@ -141,6 +143,7 @@ pub struct App {
     pub self_update: crate::self_update::SelfUpdate,
     /// Releasing Banada from the Health page (see `release_card`).
     pub release: crate::release_card::ReleaseUi,
+    pub testing: crate::testing_page::TestingUi,
     /// Friends who pressed "Request help" (see `help`).
     pub help: crate::help::HelpDesk,
     /// The link token to the Discord bot (Bot page; status for /server).
@@ -218,6 +221,7 @@ impl App {
             usage_selected: None,
             self_update: Default::default(),
             release: Default::default(),
+            testing: Default::default(),
             help: Default::default(),
             inbox: InboxUi::default(),
             discord: Default::default(),
@@ -505,6 +509,7 @@ impl eframe::App for App {
             Screen::Usage => usage_page::draw(self, ui),
             Screen::Buddies => crate::buddies_page::draw(self, ui),
             Screen::Bot => crate::bot_page::draw(self, ui),
+            Screen::Testing => crate::testing_page::draw(self, ui),
             Screen::Settings => crate::setup_page::draw(self, ui),
             Screen::Builder => builder::draw(self, ui),
         }
@@ -588,6 +593,7 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
                 (Screen::Minecraft, "Minecraft", on(Screen::Minecraft), false, false),
                 (Screen::McServer, "Server", on(Screen::McServer), crashed, true),
                 (Screen::Bot, "Bot", on(Screen::Bot), false, false),
+                (Screen::Testing, "Testing", on(Screen::Testing), false, false),
                 (Screen::Settings, "Setup", on(Screen::Settings), setup_dot, false),
             ];
             // In a low window the entries move closer together, clear of the
