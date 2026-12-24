@@ -13,8 +13,8 @@ use banada_core::{
 
 use crate::games::economy::Treat;
 
-/// What the three chips of the rack are worth, in chips.
-pub(super) const CHIPS: [u32; 3] = [5, 25, 100];
+/// What the chips of the rack are worth, in chips.
+pub(super) const CHIPS: [u32; 5] = [5, 10, 25, 50, 100];
 /// The places, by where they are on the table: left, middle, right. The first
 /// hand is always the middle one.
 pub(super) const MIDDLE: usize = 1;
@@ -35,7 +35,7 @@ impl PlaceBet {
 /// What is pressed while betting.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Press {
-    /// A chip of the rack, 0 to 2.
+    /// A chip of the rack.
     Chip(usize),
     /// A place's ring (or its "+ hand").
     Ring(usize),
@@ -183,11 +183,15 @@ impl Bets {
                 None
             }
             Press::Chip(chip) => {
-                // A chip that is clicked is picked; with no bet yet, or when it
-                // is picked already, it goes on the middle place by itself.
-                let again = chip == self.picked || self.on[MIDDLE].main == 0 || self.treat.is_some();
-                self.picked = chip.min(2);
-                if again { self.press(Press::Ring(MIDDLE), purse) } else { None }
+                // A click picks a chip; a click on the picked one puts it on
+                // the middle place.
+                if chip == self.picked {
+                    self.press(Press::Ring(MIDDLE), purse)
+                } else {
+                    self.after_a_treat();
+                    self.picked = chip.min(CHIPS.len() - 1);
+                    None
+                }
             }
             Press::Ring(spot) => {
                 // The first hand is the middle one.
@@ -207,6 +211,10 @@ impl Bets {
                 self.after_a_treat();
                 if self.on[spot].main == 0 {
                     return Some(Full::Ring(spot));
+                }
+                // A chip larger than a side bet may ever be is not for it.
+                if CHIPS[self.picked] > SIDE_MAX {
+                    return Some(Full::Side(spot, side));
                 }
                 let now = self.on[spot].sides[side];
                 let n = CHIPS[self.picked].min(SIDE_MAX - now.min(SIDE_MAX)).min(purse.saturating_sub(self.total()));
@@ -234,6 +242,40 @@ impl Bets {
                 None
             }
         }
+    }
+
+    /// Take a bet off the table: a side bet, or a hand's bet with its side
+    /// bets. False: the middle hand stays while another has a bet.
+    pub fn take_off(&mut self, spot: usize, side: Option<usize>) -> bool {
+        match side {
+            Some(side) => self.put(|on| on[spot].sides[side] = 0, spot),
+            None => {
+                if spot == MIDDLE && self.outer() {
+                    return false;
+                }
+                self.put(|on| on[spot] = PlaceBet::default(), spot);
+            }
+        }
+        true
+    }
+
+    /// Take `chip` chips off a bet: the chip on top. A hand's bet that would
+    /// be under the least goes altogether. False: it stays (see `take_off`).
+    pub fn peel(&mut self, spot: usize, side: Option<usize>, chip: u32) -> bool {
+        match side {
+            Some(side) => {
+                let left = self.on[spot].sides[side].saturating_sub(chip);
+                self.put(|on| on[spot].sides[side] = if left < MIN_BET { 0 } else { left }, spot);
+            }
+            None => {
+                let left = self.on[spot].main.saturating_sub(chip);
+                if left < MIN_BET {
+                    return self.take_off(spot, None);
+                }
+                self.put(|on| on[spot].main = left, spot);
+            }
+        }
+        true
     }
 
     /// A chip after a treat starts the bet anew.

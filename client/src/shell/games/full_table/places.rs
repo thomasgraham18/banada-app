@@ -41,8 +41,10 @@ impl Place {
 pub(in crate::shell::games) enum Spot {
     /// The shells at the top right (`Places::purse`).
     Purse,
-    /// A chip of the rack, 0 to 2.
+    /// A chip of the rack.
     Rack(u8),
+    /// Where the hand let go of chips it dragged, in units.
+    Held(i32, i32),
     /// Where chips taken back go: the middle of the rack.
     RackMiddle,
     /// The ×2 button.
@@ -163,6 +165,8 @@ pub(in crate::shell::games) struct Places {
     pub clock: f32,
     pub rack: f32,
     pub rack_d: f32,
+    /// How many chips the rack holds.
+    pub chips: usize,
     /// The printed words' line.
     pub print: f32,
     /// The middle bet ring's height and half width.
@@ -222,6 +226,7 @@ impl Places {
             clock: pick(336.0, 194.0) + e,
             rack: pick(418.0, 244.0) + e,
             rack_d: pick(98.0, 66.0),
+            chips: super::RACK,
             print: pick(496.0, 299.0) + e,
             spot: pick(657.0, 410.0) + e,
             r: pick(62.0, 43.0),
@@ -305,9 +310,10 @@ impl Places {
         match spot {
             Spot::Purse => self.purse,
             Spot::Rack(i) => self.rack_chip(usize::from(i)),
+            Spot::Held(x, y) => pos2(x as f32, y as f32),
             Spot::RackMiddle => pos2(self.cx, self.rack),
-            Spot::Double => pos2(self.cx + self.pick(227.0, 148.0), self.rack - 20.0),
-            Spot::Max => pos2(self.cx + self.pick(227.0, 148.0), self.rack + 20.0),
+            Spot::Double => pos2(self.rack_buttons()[2].center().x, self.rack - 20.0),
+            Spot::Max => pos2(self.rack_buttons()[3].center().x, self.rack + 20.0),
             Spot::Bet(place) => self.ring(place),
             Spot::Tab(place, i) => self.tab(place, usize::from(i)),
             Spot::Hand { hand, of } => {
@@ -337,15 +343,20 @@ impl Places {
 
     // ------------------------------------------------------------ Betting ---
 
-    /// The middle of a chip of the rack, 0 to 2.
+    /// How far apart the rack's chips lie.
+    fn rack_step(&self) -> f32 {
+        if self.chips > 3 { self.pick(112.0, 74.0) } else { self.pick(118.0, 78.0) }
+    }
+
+    /// The middle of a chip of the rack.
     pub fn rack_chip(&self, i: usize) -> Pos2 {
-        pos2(self.cx + (i as f32 - 1.0) * self.pick(118.0, 78.0), self.rack)
+        pos2(self.cx + (i as f32 - (self.chips as f32 - 1.0) / 2.0) * self.rack_step(), self.rack)
     }
 
     /// Undo, Clear, ×2, Max.
     pub fn rack_buttons(&self) -> [Rect; 4] {
         let (bw, bh) = (self.pick(88.0, 62.0), self.pick(44.0, 30.0));
-        let bx = 1.5 * self.pick(118.0, 78.0) + self.pick(6.0, 0.0);
+        let bx = self.chips as f32 / 2.0 * self.rack_step() + self.pick(6.0, 0.0);
         let at = |x: f32, y: f32| Rect::from_min_size(pos2(x, y), vec2(bw, bh));
         let (left, right) = (self.cx - bx - bw, self.cx + bx);
         [at(left, self.rack - bh - 2.0), at(left, self.rack + 3.0), at(right, self.rack - bh - 2.0), at(right, self.rack + 3.0)]

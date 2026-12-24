@@ -323,6 +323,7 @@ impl Bricks {
         let power = rules::tap_power(&save, stage);
         let (middle, r) = (round.middle, round.cube);
         let block = ui.interact(Rect::from_center_size(middle, vec2(r * 1.74, r * 1.9)), ui.scope_id().with("cube"), Sense::click());
+        kit::guide::mark(ui, crate::shell::tour::CUBE, block.rect, kit::guide::Side::Above);
         block.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Cut a brick"));
         let block = block.on_hover_cursor(CursorIcon::PointingHand);
         // Space is for the cube wherever the focus is on the page.
@@ -482,13 +483,15 @@ impl Bricks {
             }
             ui.add_space(space::M);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                hauled = kit::primary_button(ui, "Collect", true);
+                hauled = kit::guide::button(ui, crate::shell::tour::CARD, kit::guide::Side::Right, |ui| kit::primary_button(ui, "Collect", true));
             });
         });
         if hauled {
             self.card = None;
             (self.says, self.said_at) = (None, None);
-            if let Some(Buys::Enough { aim, .. } | Buys::Toward { aim, .. }) = buys {
+            // Not while the tour has the player at the cube: the page stays there.
+            let pointing = kit::guide::wanted(ui.ctx(), crate::shell::tour::CUBE);
+            if let Some(Buys::Enough { aim, .. } | Buys::Toward { aim, .. }) = buys.filter(|_| !pointing) {
                 self.show_me(aim, ui.input(|i| i.time));
             }
         }
@@ -519,7 +522,7 @@ impl Bricks {
                 art::paint_stage(ui.painter(), &dressed, buddy::standing(&dressed, foot, size), size / dressed.relative_size(), Pose::default(), buddy::alive(ui, &dressed, desk.moves));
                 ui.label(RichText::new(format!("{}: \u{201c}{}! I counted twice.\u{201d}", desk.name(), capital(word))).font(text(14.0)).color(kit::pal::text()));
                 ui.add_space(space::S);
-                done = kit::primary_button(ui, "Nice", true);
+                done = kit::guide::button(ui, crate::shell::tour::CARD, kit::guide::Side::Right, |ui| kit::primary_button(ui, "Nice", true));
             });
         });
         if done {
@@ -551,7 +554,7 @@ impl Bricks {
                     paint_ledger(ui.painter(), rect);
                 }
                 ui.add_space(space::M);
-                on = kit::primary_button(ui, button, true);
+                on = kit::guide::button(ui, crate::shell::tour::CARD, kit::guide::Side::Right, |ui| kit::primary_button(ui, button, true));
             });
         });
         if on {

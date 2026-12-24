@@ -5,15 +5,6 @@
 name: Release scripts
 
 on:
-  push:
-    branches: ["**"]
-    paths:
-      - "scripts/release*.ps1"
-      - "scripts/install-server.ps1"
-      - "scripts/test_release.py"
-      - "scripts/test_install_server.ps1"
-      - "admin-gui/src/release_*.rs"
-      - ".github/workflows/release-script.yml"
   workflow_dispatch:
 
 permissions:

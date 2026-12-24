@@ -6,6 +6,7 @@
 //! Places are given in drawing units on a `Stage`, the text rooms in points.
 //! Words never leave their room: they are written smaller, then cut short.
 
+use banada_ui::decks::{self, Look};
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
@@ -720,17 +721,22 @@ pub(in crate::shell) enum Shade {
 }
 
 /// A card `rect.width()` wide: its rank and suit (snowflake 0, fish 1, moon
-/// 2, star 3), or its back (`None`; `aurora`: the bought one).
-pub(in crate::shell) fn card(painter: &Painter, rect: Rect, face: Option<(&str, u8)>, shade: Shade, aurora: bool) {
+/// 2, star 3), or its back (`None`), as `look` has them.
+pub(in crate::shell) fn card(painter: &Painter, rect: Rect, face: Option<(&str, u8)>, shade: Shade, look: &Look) {
     let Some((rank, suit)) = face else {
-        // The bought backs keep their drawing.
-        if aurora {
-            igloo_art::paint_card_back(painter, rect, aurora, Default::default());
-        } else {
+        if !decks::paint_back(painter, rect, look, Default::default()) {
             plain_back(painter, rect);
         }
         return;
     };
+    let pose = kit::sprite::Pose { alpha: if shade == Shade::Dim { 0.45 } else { 1.0 }, ..Default::default() };
+    if decks::paint_face(painter, rect, look, rank, suit, pose) {
+        // Only the winning cards glow.
+        if shade == Shade::Lit {
+            kit::paint::neon_rect(painter, rect, (rect.width() * 0.024).max(2.0), kit::pal::mint(), 0.8);
+        }
+        return;
+    }
     let w = rect.width();
     let dim = shade == Shade::Dim;
     let edge = if shade == Shade::Lit { kit::pal::mint() } else { kit::pal::muted().gamma_multiply(if dim { 0.35 } else { 0.95 }) };
@@ -871,7 +877,7 @@ mod tests {
                     assert!(!action_button(ui, &s, s.mid_area(-100.0, 300.0, 200.0, 80.0), &Action::new("Hit", "take a card", kit::pal::mint()), true));
                     assert!(!action_button(ui, &s, s.mid_area(-45.0, 400.0, 90.0, 40.0), &Action::new("Split", "", kit::pal::violet()).cant("needs two equal cards"), true));
                     headline(ui, &s, 0.0, 350.0, 600.0, "You win 1.8B", "Your 19 beats his 18.", kit::pal::mint(), 1.0);
-                    card(ui.painter(), s.area(0.0, 0.0, 80.0, 112.0), Some(("10", 1)), Shade::Dim, false);
+                    card(ui.painter(), s.area(0.0, 0.0, 80.0, 112.0), Some(("10", 1)), Shade::Dim, &Default::default());
                     card_place(ui.painter(), &s, s.area(90.0, 0.0, 62.0, 87.0), "next card");
                     marked(ui.painter(), s.mid(0.0, 200.0), Align2::CENTER_TOP, 100.0, Mark::Token, "bet 60", &Type::strong(&s, 20.0), kit::pal::amber());
                     let long = "a very long sentence that has no hope of fitting";

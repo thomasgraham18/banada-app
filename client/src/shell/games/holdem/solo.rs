@@ -214,6 +214,7 @@ impl SoloTable {
     fn pace(&mut self, ui: &egui::Ui, desk: &mut Desk, time: f64) {
         let Some((view, _)) = &self.drawn else { return };
         self.busy = self.felt.lay(ui, view, desk.moves, time);
+        self.felt.blows(view, Some(ME), desk.moves, time);
         if self.busy || !desk.igloo.settled() || self.snapshot_is_old(desk) {
             return;
         }
@@ -328,8 +329,8 @@ impl SoloTable {
             return None;
         }
         if Self::learning(desk) {
-            let aurora = desk.igloo.get().uses(Item::CardBacks);
-            if self.lesson.show(ui, &desk.dressed(), &desk.name(), aurora, desk.moves, time) {
+            let look = desk.card_look();
+            if self.lesson.show(ui, &desk.dressed(), &desk.name(), look, desk.moves, time) {
                 Self::learned(ui, desk);
             }
             return None;
@@ -526,8 +527,7 @@ impl SoloTable {
                 None => "Here comes the next one.".to_owned(),
             },
         };
-        let save = desk.igloo.get();
-        let scene = Scene { view: &view, mine: Some(&own), seats: &seats, walrus: &walrus, aurora: save.uses(Item::CardBacks), moves: desk.moves, time, clock: None, trouble: None, light: None };
+        let scene = Scene { view: &view, mine: Some(&own), seats: &seats, walrus: &walrus, look: desk.card_look(), moves: desk.moves, time, clock: None, trouble: None, light: None };
         self.felt.draw(ui, stage, &scene, list);
         if self.leaving {
             self.leave(ui, stage, desk);

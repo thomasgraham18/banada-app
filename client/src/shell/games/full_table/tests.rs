@@ -37,7 +37,7 @@ impl Table {
         let (scene, time) = (&mut self.scene, self.time);
         let mut out = self.ctx.run_ui(input, |ui| {
             let say = |n: u64| n.to_string();
-            scene.begin(time, true, [5, 25, 100]);
+            scene.begin(time, true, &[5, 25, 100]);
             ice::wall(ui.painter(), &places);
             scene.walrus(ui.painter(), &places);
             ice::table(ui.painter(), &places, true);
@@ -140,7 +140,7 @@ fn drawn(size: (f32, f32), draw: impl FnMut(&mut egui::Ui, &Places, &mut Scene))
     kit::setup(&ctx);
     let places = Places::new(Rect::from_min_size(Pos2::ZERO, vec2(size.0, size.1)));
     let (mut scene, mut draw) = (Scene::default(), draw);
-    scene.begin(1.0, false, [5, 25, 100]);
+    scene.begin(1.0, false, &[5, 25, 100]);
     let input = egui::RawInput { screen_rect: Some(places.rect), ..Default::default() };
     let mut out = ctx.run_ui(input, |ui| draw(ui, &places, &mut scene));
     out.textures_delta.clear();
@@ -186,5 +186,74 @@ fn the_side_bets_names_fit_inside_their_tabs() {
                 }
             }
         }
+    }
+}
+
+/// A table with 30 on the ring, whose chips can be dragged: the middle of the
+/// three spots takes them, and the Pairs tab chips 0 to 2.
+fn dragged(table: &mut Table, events: Vec<Event>, open: bool) -> Option<drag::Dropped> {
+    table.time += 0.05;
+    let places = table.places();
+    let input = egui::RawInput { screen_rect: Some(places.rect), time: Some(table.time), events, ..Default::default() };
+    let (scene, time) = (&mut table.scene, table.time);
+    let mut said = None;
+    let mut out = table.ctx.run_ui(input, |ui| {
+        scene.begin(time, true, &[5, 10, 25, 50, 100]);
+        let spots = [(Place::Middle, At::Ring), (Place::Middle, At::Tab(0))];
+        let lies = [(Place::Middle, At::Ring, 30), (Place::Middle, At::Tab(0), 0)];
+        let takes = |chip: usize| spots[..if chip < 3 { 2 } else { 1 }].to_vec();
+        let labels = ["5", "10", "25", "50", "100"];
+        said = scene.drag(ui, &places, &drag::Draggable { open, labels: &labels, bets: &lies, takes: &takes, spots: &spots });
+        let _ = ui.allocate_rect(places.rect, egui::Sense::hover());
+    });
+    out.textures_delta.clear();
+    said
+}
+
+fn button(at: Pos2, button: PointerButton, pressed: bool) -> Event {
+    Event::PointerButton { pos: at, button, pressed, modifiers: Default::default() }
+}
+
+/// Press at `from`, move to `to`, let go.
+fn drag_to(table: &mut Table, from: Pos2, to: Pos2, open: bool) -> Option<drag::Dropped> {
+    let down = dragged(table, vec![Event::PointerMoved(from), button(from, PointerButton::Primary, true)], open);
+    let on_the_way = dragged(table, vec![Event::PointerMoved(to)], open);
+    assert_eq!((down, on_the_way), (None, None));
+    dragged(table, vec![button(to, PointerButton::Primary, false)], open)
+}
+
+#[test]
+fn a_chip_is_dragged_to_a_spot_that_takes_it_and_a_bet_off_the_table() {
+    for size in [(1920.0, 1080.0), (960.0, 620.0)] {
+        let mut table = Table::new(size.0, size.1);
+        dragged(&mut table, vec![], true);
+        let p = table.places();
+        let (ring, pairs, rack) = (p.at(p.ring(Place::Middle)), p.at(p.tab(Place::Middle, 0)), |i| p.at(p.rack_chip(i)));
+        let nowhere = p.at(Pos2::new(60.0, 200.0));
+
+        let put = |said: Option<drag::Dropped>| match said {
+            Some(drag::Dropped::Put { chip, at, .. }) => Some((chip, at)),
+            _ => None,
+        };
+        assert_eq!(put(drag_to(&mut table, rack(4), ring, true)), Some((4, At::Ring)), "{size:?}");
+        assert_eq!(put(drag_to(&mut table, rack(2), pairs, true)), Some((2, At::Tab(0))));
+        // The 100 is not for a side bet, and a chip let go on the ice is not bet.
+        assert_eq!(drag_to(&mut table, rack(4), pairs, true), None);
+        assert_eq!(drag_to(&mut table, rack(1), nowhere, true), None);
+        assert_eq!(drag_to(&mut table, rack(1), ring, false), None, "betting is shut");
+
+        assert!(matches!(drag_to(&mut table, ring, nowhere, true), Some(drag::Dropped::Off { at: At::Ring, .. })));
+        // On another spot, or back on its own, it stays where it was.
+        assert_eq!(drag_to(&mut table, ring, pairs, true), None);
+        assert_eq!(drag_to(&mut table, ring, ring + vec2(20.0, 0.0), true), None);
+        // A press that hardly moves is a click, not a drag.
+        assert_eq!(drag_to(&mut table, ring, ring + vec2(2.0, 1.0), true), None);
+        // Nothing lies on the tab to drag.
+        assert_eq!(drag_to(&mut table, pairs, nowhere, true), None);
+
+        // A right click takes the chip on top: 30 is a 25 with a 5 on it.
+        dragged(&mut table, vec![Event::PointerMoved(ring), button(ring, PointerButton::Secondary, true)], true);
+        let said = dragged(&mut table, vec![button(ring, PointerButton::Secondary, false)], true);
+        assert_eq!(said, Some(drag::Dropped::Peel { place: Place::Middle, at: At::Ring, chip: 5 }));
     }
 }

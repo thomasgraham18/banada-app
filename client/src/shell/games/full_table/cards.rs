@@ -2,6 +2,7 @@
 //! lines, or the violet back with its igloo.
 
 use banada_ui as kit;
+use banada_ui::decks::{self, Look};
 use banada_core::blackjack::Card;
 use eframe::egui::{epaint::Shadow, pos2, vec2, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
 
@@ -54,13 +55,24 @@ pub(super) fn shapes(painter: &Painter, rect: Rect, s: f32, face: Option<Card>) 
     out
 }
 
-/// The bought back, which keeps its own drawing, moved as `xf` says (its
-/// sprite turns round the middle of its foot).
-pub(super) fn aurora(painter: &Painter, rect: Rect, xf: draw::Xf) {
-    let size = rect.size() * xf.scale.abs();
-    let at = Rect::from_center_size(xf.point(rect.center()), size);
-    let pose = kit::sprite::Pose { angle: xf.angle, alpha: xf.alpha * if xf.light < 1.0 { 0.5 } else { 1.0 }, ..Default::default() };
-    banada_ui::igloo_art::paint_card_back(painter, at, true, pose);
+/// A card of a deck (or the bought back), which keeps its own drawing, moved
+/// as `xf` says (its sprite turns round the middle of its foot). `false`: the
+/// plain card, which `shapes` draws.
+pub(super) fn themed(painter: &Painter, rect: Rect, xf: draw::Xf, look: &Look, face: Option<Card>) -> bool {
+    if look.deck.is_none() && (face.is_some() || !look.aurora) {
+        return false;
+    }
+    // Stretched by the pose, so the card is drawn once and not at every width
+    // of its turning over.
+    let scale = xf.scale.abs();
+    let middle = xf.point(rect.center());
+    let foot = pos2(middle.x, middle.y + rect.height() * scale.y / 2.0);
+    let at = Rect::from_min_size(foot - vec2(rect.width() / 2.0, rect.height()), rect.size());
+    let pose = kit::sprite::Pose { angle: xf.angle, scale, alpha: xf.alpha * if xf.light < 1.0 { 0.5 } else { 1.0 }, ..Default::default() };
+    match face {
+        Some(card) => decks::paint_face(painter, at, look, card.face(), card.suit(), pose),
+        None => decks::paint_back(painter, at, look, pose),
+    }
 }
 
 /// A suit in a box `side` points across from `at`.

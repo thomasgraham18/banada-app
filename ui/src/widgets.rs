@@ -3,6 +3,7 @@
 //! returns plain values (`bool` for "was clicked") so screens stay simple.
 //! Hover and selection fade in over a few frames (`animate_bool_with_time`).
 
+use crate::feel::bounce;
 use eframe::egui::{
     self, text::LayoutJob, vec2, Align, Align2, Color32, CursorIcon, FontId, Frame, InnerResponse, Layout, Margin,
     Rect, Response, RichText, Sense, Stroke, StrokeKind, TextFormat, Ui, Vec2,
@@ -178,30 +179,6 @@ enum ButtonKind {
 
 const PRIMARY_HEIGHT: f32 = 42.0;
 
-/// How long a press's bounce lasts, in seconds, and how far it goes.
-const BOUNCE: f64 = 0.35;
-const BOUNCE_DEPTH: f32 = 5.0;
-
-/// How far down (up when negative) a pressed thing sits this frame: it dips
-/// while held, and hops once when let go. Add it to where the thing is drawn.
-pub fn bounce(ui: &Ui, response: &egui::Response) -> f32 {
-    let id = response.id.with("bounce");
-    let now = ui.input(|i| i.time);
-    if response.clicked() {
-        ui.data_mut(|d| d.insert_temp(id, now));
-    }
-    if response.is_pointer_button_down_on() {
-        return 2.0;
-    }
-    let Some(at) = ui.data(|d| d.get_temp::<f64>(id)) else { return 0.0 };
-    let t = ((now - at) / BOUNCE) as f32;
-    if !(0.0..1.0).contains(&t) {
-        return 0.0;
-    }
-    ui.ctx().request_repaint();
-    -BOUNCE_DEPTH * (1.0 - t) * (t * std::f32::consts::TAU).sin().abs()
-}
-
 /// The three buttons share one drawing: an outline, a mono label in
 /// capitals with wide letter spacing, a glow that grows on hover, and a
 /// focus ring for the keyboard. None of them is filled.
@@ -240,7 +217,7 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Optio
     let (rect, response) = ui.allocate_exact_size(room, if enabled { Sense::click() } else { Sense::hover() });
     let rect = Rect::from_center_size(rect.center(), size);
     // It gives under the finger and springs back.
-    let rect = rect.translate(vec2(0.0, bounce(ui, &response)));
+    let rect = crate::feel::give(ui, &response, rect);
     // The words are painted, so they are named here: as written, not in capitals.
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     let hover = ui.ctx().animate_bool_with_time(response.id, enabled && response.hovered(), FADE);

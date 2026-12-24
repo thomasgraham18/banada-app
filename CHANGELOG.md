@@ -10,9 +10,22 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- **Seven card decks** in the Snow Market, under Cards: Campfire Nights, 8-Bit, Under the Kraken, Night
+  Drive, Dragon Keep, High Roller and Buddy Court, where your own buddy is the Jack, Queen and King. Your
+  deck is used in Igloo 21 and Hold'em, and friends at your table see it.
 - **Your buddy really dances:** head bops, stomps, heel taps, paws over the eyes and a spin, to the beat of
   the music this PC plays. Banada listens to the sound to find the beat; nothing is saved or sent. The
   "Dances to my music" switch in Settings turns it off.
+- **Drag your chips** at Igloo 21: from the rack onto your bet or a side bet, or a bet off the table. A
+  right click takes the top chip back. Picking chips up and putting them down has the table's chip sounds.
+- The rack has five chips now. A click picks a chip up, and a click on the picked one puts it down, so you
+  can look through them.
+- The chips are redrawn: the squares run straight down the sides and stacks sit flush.
+- The "By the book" line shows when you're losing (three hands in a row, until your next win) and for your
+  first ten hands. Under Rules you can have it always or never.
+- **Games and buttons have some weight:** buttons give under a press and spring back, cards and chips wind
+  up before they fly, and a capture, an all-in or a big win lands with a tiny freeze and a shake. All of it
+  is still with Windows' animations off or Graphics on Potato.
 - **Every buddy is redrawn, and so is Mr. Walrus:** the same characters with ink lines and painted fur, at
   every age. Their faces act, their eyes follow you, and scarves and capes hang like cloth.
 - **Your buddy feels your mouse:** stroke its head and it leans into your hand, poke it and it
@@ -24,7 +37,8 @@ Semantic Versioning.
 - **Buddies on Home are lit by what's around them:** the fire, lamps, sun or moon light them and they cast
   real shadows. On High end they also shade themselves. Potato stays as before.
 - **Real ice:** light moves inside igloos, ice blocks and other ice things, with a warm glow where a
-  fire is inside. Graphics on Potato goes without.
+  fire is inside. Graphics on Potato goes without. A PC that can't keep up on Medium drops the light and
+  shadows by itself.
 - **Your weather in your village:** type your town under Settings > Look and Home shows its weather and
   time of day. It's off until you do.
 - **The card tables have sound:** cards sliding and turning and real chips at Igloo 21 and Hold'em. Settings
@@ -76,6 +90,8 @@ Semantic Versioning.
 <!-- release: 0.100.0 -->
 
 ### Added
+- **The tour shows you where to click:** what Mr. Walrus asks for glows neon green with a big arrow on it,
+  and the arrow follows as you go.
 - **Settings has a new look:** sections down the side, a box to find any setting, and a picture that shows
   what your choices do.
 - **A new table for Igloo 21:** a full table with Mr. Walrus dealing. Pick a chip, put it on your spot
@@ -146,6 +162,7 @@ Semantic Versioning.
 - Spotify Jam invites, and "Play in voice" on the music player. In Discord, Banada Bot's /play does the same.
 
 ### Fixed
+- **Hold'em:** coming straight back to the table no longer leaves your seat away and playing itself.
 - A round at the friends' Igloo 21 table that finished while the server couldn't be reached is settled when it answers again, whichever way it went. It is paid once, and you are told what was paid or taken.
 - The button that buys as many levels as you can now shows its price in a small window too, and it's gone when it would only buy one.
 - The card for your first million says you made it, not that you still have it.

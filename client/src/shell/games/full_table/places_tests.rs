@@ -54,7 +54,7 @@ fn betting_at_one_to_three_places_keeps_everything_apart_and_on_the_page() {
             for (i, r) in p.rack_buttons().into_iter().enumerate() {
                 things.push((format!("button {i}"), r));
             }
-            for i in 0..3 {
+            for i in 0..p.chips {
                 things.push((format!("chip {i}"), Rect::from_center_size(p.rack_chip(i), Vec2::splat(p.rack_d))));
             }
             things.push(("coral".into(), p.coral()));

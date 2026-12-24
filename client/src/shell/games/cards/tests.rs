@@ -82,7 +82,7 @@ fn a_lost_round_says_so_and_the_next_can_be_dealt() {
         let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
         // Nothing is put down yet.
         let words = rig.frames(0.1, moves);
-        assert!(words.contains("DEAL\n") && words.contains("click a chip first"), "{words}");
+        assert!(words.contains("DEAL\n") && words.contains("put a chip on your bet"), "{words}");
         rig.deal(seed);
         let words = rig.frames(3.0, moves);
         assert!(words.contains("STAND\n") && !words.contains("WALRUS WINS") && !words.contains("DEAL "), "{words}");

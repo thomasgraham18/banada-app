@@ -18,7 +18,7 @@ pub use files::Sticker;
 use crate::{
     finish,
     ice::Ice,
-    smooth::{self, Graphics},
+    smooth,
     sprite::Pose,
 };
 
@@ -193,7 +193,7 @@ fn ice_mask(what: Sticker) -> Option<&'static [u8]> {
 
 /// Light moving inside its ice, unless the Graphics setting goes without.
 fn ice_light(painter: &Painter, rect: Rect, what: Sticker, tint: Color32, warp: &dyn Fn(Pos2) -> Pos2) {
-    if rect.width() < LEAST_ICE || smooth::graphics() == Graphics::Potato || !painter.clip_rect().intersects(rect.expand(rect.width())) {
+    if rect.width() < LEAST_ICE || !smooth::effects() || !painter.clip_rect().intersects(rect.expand(rect.width())) {
         return;
     }
     let Some(png) = ice_mask(what) else { return };
