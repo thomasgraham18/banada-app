@@ -26,6 +26,8 @@ Semantic Versioning.
   name and rank before Banada opens instead of hatching one.
 
 ### Changed
+- **A new Minecraft page:** your pack is an island of blocks that builds itself while it downloads, with the
+  friends who are playing standing on it, and one big button that gets, updates and plays.
 - Check my PC and Disk space left the sidebar. Open them from Settings, under "This PC".
 - King's Bounty at Igloo 21 pays more: 6 to 1 for any 20, 30 to 1 for a suited pair, and 500 to 1 for two
   star kings when Mr. Walrus has blackjack.

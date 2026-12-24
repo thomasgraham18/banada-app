@@ -5,6 +5,7 @@
 //! for a repaint, the App runs it on the UI thread, and the answer is renamed
 //! to `control\reply.json` with the same id. One command at a time.
 
+use crate::features::Cx;
 use banada_core::shells::{ShellChange, Shells};
 use std::{
     fs,
@@ -281,6 +282,16 @@ impl App {
             "trophies" => {
                 self.need_buddy()?;
                 self.test_trophies();
+                self.test_state()
+            }
+            // The Minecraft page in a drawn state, with made-up packs and friends.
+            "minecraft" => {
+                let i = self.features.iter().position(|f| f.id() == "minecraft").ok_or("No Minecraft feature.")?;
+                let mut cx = Cx { tasks: &mut self.tasks, notes: &mut self.notes, settings: &mut self.settings, egui: ctx, friends: &[] };
+                self.features[i].test_show(first.unwrap_or_default(), &mut cx)?;
+                self.friends.make_up(6);
+                self.friends.test_playing(&["Jo", "Kim"]);
+                self.go(Page::Feature(i));
                 self.test_state()
             }
             "friends" => {

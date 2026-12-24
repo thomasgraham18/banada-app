@@ -168,7 +168,7 @@ mod tests {
             s.buddy.name = "Biscuit".into();
         });
         let ctx = egui::Context::default();
-        let features = crate::features::all(&mut Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx });
+        let features = crate::features::all(&mut Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx, friends: &[] });
         let (content, stall) = (ContentChecks::default(), Shelf::default());
         let (mut buddy, mut account, mut friends) = (BuddyUi::default(), Account::default(), Friends::default());
         friends.make_up(count);
@@ -177,7 +177,7 @@ mod tests {
                 buddy.arranging.get_or_insert_with(Default::default);
             }
             let ctx = ui.ctx().clone();
-            let mut cx = Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx };
+            let mut cx = Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx, friends: &[] };
             show(ui, &features, &mut cx, &content, &mut buddy, &igloo, &stall, &friends, None, false, &mut account, None, false, None, haul, None);
         });
     }
