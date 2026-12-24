@@ -20,22 +20,10 @@ pub(super) fn welcome_card(ui: &mut egui::Ui, name: &str, cx: &Cx) -> bool {
     let mut done = false;
     kit::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(
-            RichText::new("Welcome back")
-                .font(text_strong(18.0))
-                .color(kit::pal::amber()),
-        );
-        ui.label(
-            RichText::new(format!("{name} is glad to see you."))
-                .font(text(14.0))
-                .color(kit::pal::text()),
-        );
+        ui.label(RichText::new("Welcome back").font(text_strong(18.0)).color(kit::pal::amber()));
+        ui.label(RichText::new(format!("{name} is glad to see you.")).font(text(14.0)).color(kit::pal::text()));
         for note in cx.notes.newest_first().take(RECENT) {
-            ui.label(
-                RichText::new(format!("\u{2022} {}", note.title))
-                    .font(text(14.0))
-                    .color(kit::pal::text()),
-            );
+            ui.label(RichText::new(format!("\u{2022} {}", note.title)).font(text(14.0)).color(kit::pal::text()));
         }
         ui.add_space(space::S);
         done = kit::secondary_button(ui, "Okay", true);
@@ -60,30 +48,22 @@ pub(super) fn wrapped_card(ui: &mut egui::Ui, buddy: &str, cards: usize, short: 
     );
     let mut open = false;
     if short {
-        kit::card_frame()
-            .inner_margin(egui::Margin::symmetric(space::M as i8, space::S as i8))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(44.0), egui::Sense::hover());
-                    kit::buddy::paint_gift(ui.painter(), rect.shrink(2.0));
-                    ui.add_space(space::S);
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        kit::mono_label(
-                            ui,
-                            "Banada Wrapped \u{b7} until January 31",
-                            10.0,
-                            kit::pal::amber(),
-                            0.18,
-                        );
-                        kit::script_title(ui, "Something came for you", 24.0).on_hover_text(&words);
-                    });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        open = kit::primary_button(ui, "Unwrap \u{2192}", true);
-                    });
+        kit::card_frame().inner_margin(egui::Margin::symmetric(space::M as i8, space::S as i8)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(44.0), egui::Sense::hover());
+                kit::buddy::paint_gift(ui.painter(), rect.shrink(2.0));
+                ui.add_space(space::S);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    kit::mono_label(ui, "Banada Wrapped \u{b7} until January 31", 10.0, kit::pal::amber(), 0.18);
+                    kit::script_title(ui, "Something came for you", 24.0).on_hover_text(&words);
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    open = kit::primary_button(ui, "Unwrap \u{2192}", true);
                 });
             });
+        });
         return open;
     }
     kit::card(ui, |ui| {
@@ -92,19 +72,9 @@ pub(super) fn wrapped_card(ui: &mut egui::Ui, buddy: &str, cards: usize, short: 
             kit::buddy::paint_gift(ui.painter(), rect.shrink(4.0));
             ui.add_space(space::M);
             ui.vertical(|ui| {
-                kit::mono_label(
-                    ui,
-                    "Banada Wrapped \u{b7} 2026",
-                    12.0,
-                    kit::pal::amber(),
-                    0.25,
-                );
+                kit::mono_label(ui, "Banada Wrapped \u{b7} 2026", 12.0, kit::pal::amber(), 0.25);
                 kit::script_title(ui, "Something came for you", 34.0);
-                ui.label(
-                    RichText::new(words)
-                        .font(text(15.0))
-                        .color(kit::pal::text()),
-                );
+                ui.label(RichText::new(words).font(text(15.0)).color(kit::pal::text()));
                 ui.add_space(space::S);
                 ui.horizontal(|ui| {
                     open = kit::primary_button(ui, "Unwrap \u{2192}", true);
@@ -128,32 +98,19 @@ pub(super) fn owner_message(ui: &mut egui::Ui, message: &str, owner: Option<&str
         ui.set_width(ui.available_width());
         kit::mono_label(ui, &label, 12.0, kit::accent(), 0.15);
         ui.add_space(space::XS);
-        ui.label(
-            RichText::new(message)
-                .font(text(15.0))
-                .color(kit::pal::text()),
-        );
+        ui.label(RichText::new(message).font(text(15.0)).color(kit::pal::text()));
     });
 }
 
 /// "Play": one row per installed pack that can start from here, when there
 /// are several (the first is also the bar under the bear).
-pub(super) fn play_section(
-    ui: &mut egui::Ui,
-    playables: &[(usize, Playable)],
-    coral: bool,
-    short: bool,
-) -> Option<Nav> {
+pub(super) fn play_section(ui: &mut egui::Ui, playables: &[(usize, Playable)], coral: bool, short: bool) -> Option<Nav> {
     let mut nav = None;
     kit::section_label(ui, "Play");
     ui.add_space(if short { space::XS } else { space::S });
     // A thinner frame in a short window, so the button is higher up.
     let frame = kit::card_frame();
-    let frame = if short {
-        frame.inner_margin(egui::Margin::symmetric(space::L as i8, space::S as i8))
-    } else {
-        frame
-    };
+    let frame = if short { frame.inner_margin(egui::Margin::symmetric(space::L as i8, space::S as i8)) } else { frame };
     frame.show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = if short { space::XS } else { kit::CARD_LINE_GAP };
@@ -166,28 +123,16 @@ pub(super) fn play_section(
             let ((), pressed) = kit::split_row(
                 ui,
                 |ui| {
-                    ui.label(
-                        RichText::new(&play.name)
-                            .font(text_strong(18.0))
-                            .color(kit::pal::text()),
-                    );
+                    ui.label(RichText::new(&play.name).font(text_strong(18.0)).color(kit::pal::text()));
                     ui.add_space(space::XS);
                     ui.label(RichText::new(&play.detail).color(kit::pal::muted()));
                     if let Some((line, problem)) = &play.status {
-                        let color = if *problem {
-                            kit::pal::error()
-                        } else {
-                            kit::pal::text_body()
-                        };
+                        let color = if *problem { kit::pal::error() } else { kit::pal::text_body() };
                         ui.label(RichText::new(line).color(color));
                     }
                 },
                 |ui| {
-                    let label = if play.update {
-                        "Update and play"
-                    } else {
-                        "Play"
-                    };
+                    let label = if play.update { "Update and play" } else { "Play" };
                     if n == 0 && coral {
                         kit::primary_button(ui, label, play.ready)
                     } else {
@@ -205,12 +150,7 @@ pub(super) fn play_section(
 
 /// The first run: the few steps from nothing to playing, with what's done
 /// ticked off. True when the button to the feature's page is pressed.
-pub(super) fn guide_section(
-    ui: &mut egui::Ui,
-    feature: &str,
-    steps: &[GuideStep],
-    coral: bool,
-) -> bool {
+pub(super) fn guide_section(ui: &mut egui::Ui, feature: &str, steps: &[GuideStep], coral: bool) -> bool {
     kit::section_label(ui, "Get started");
     ui.add_space(space::S);
     let mut open = false;
@@ -221,48 +161,25 @@ pub(super) fn guide_section(
                 ui.add_space(space::M);
             }
             ui.horizontal(|ui| {
-                let (mark, color) = if step.done {
-                    ("DONE".to_owned(), kit::pal::mint())
-                } else {
-                    (format!("{:02}", n + 1), kit::accent())
-                };
-                ui.add_sized(
-                    [48.0, 18.0],
-                    egui::Label::new(RichText::new(mark).font(kit::mono(12.0)).color(color)),
-                );
+                let (mark, color) = if step.done { ("DONE".to_owned(), kit::pal::mint()) } else { (format!("{:02}", n + 1), kit::accent()) };
+                ui.add_sized([48.0, 18.0], egui::Label::new(RichText::new(mark).font(kit::mono(12.0)).color(color)));
                 ui.vertical(|ui| {
-                    let title_color = if step.done {
-                        kit::pal::muted()
-                    } else {
-                        kit::pal::text()
-                    };
-                    ui.label(
-                        RichText::new(&step.title)
-                            .font(kit::text_medium(16.0))
-                            .color(title_color),
-                    );
+                    let title_color = if step.done { kit::pal::muted() } else { kit::pal::text() };
+                    ui.label(RichText::new(&step.title).font(kit::text_medium(16.0)).color(title_color));
                     ui.label(RichText::new(&step.detail).color(kit::pal::text_body()));
                 });
             });
         }
         ui.add_space(space::L);
         let label = format!("Open {feature}");
-        open = if coral {
-            kit::primary_button(ui, &label, true)
-        } else {
-            kit::secondary_button(ui, &label, true)
-        };
+        open = if coral { kit::primary_button(ui, &label, true) } else { kit::secondary_button(ui, &label, true) };
     });
     open
 }
 
 /// New versions of what the player has, each with its own button, and how
 /// the last check for new content went.
-fn updates_section(
-    ui: &mut egui::Ui,
-    features: &[Box<dyn Feature>],
-    content: &ContentChecks,
-) -> Option<Nav> {
+fn updates_section(ui: &mut egui::Ui, features: &[Box<dyn Feature>], content: &ContentChecks) -> Option<Nav> {
     let mut nav = None;
     let updates: Vec<(usize, ContentUpdate)> = features
         .iter()
@@ -304,24 +221,13 @@ fn updates_section(
                 ui,
                 |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(
-                            RichText::new(&update.name)
-                                .font(kit::text_medium(16.0))
-                                .color(kit::pal::text()),
-                        );
+                        ui.label(RichText::new(&update.name).font(kit::text_medium(16.0)).color(kit::pal::text()));
                         let versions = if update.installed_version.is_empty() {
                             update.available_version.clone()
                         } else {
-                            format!(
-                                "{} → {}",
-                                update.installed_version, update.available_version
-                            )
+                            format!("{} → {}", update.installed_version, update.available_version)
                         };
-                        ui.label(
-                            RichText::new(versions)
-                                .font(kit::mono(12.0))
-                                .color(kit::pal::muted()),
-                        );
+                        ui.label(RichText::new(versions).font(kit::mono(12.0)).color(kit::pal::muted()));
                     });
                     let mut line = update.summary.clone();
                     if let Some(bytes) = update.download_bytes {
@@ -334,9 +240,7 @@ fn updates_section(
                         ui.label(RichText::new(line).color(kit::pal::text_body()));
                     }
                     if let Some(notes) = &update.notes {
-                        ui.label(
-                            RichText::new(format!("What's new: {notes}")).color(kit::pal::text()),
-                        );
+                        ui.label(RichText::new(format!("What's new: {notes}")).color(kit::pal::text()));
                     }
                     if let Some(problem) = &update.problem {
                         ui.label(RichText::new(problem).color(kit::pal::error()));
@@ -349,11 +253,7 @@ fn updates_section(
                     }
                     None => {
                         // A row action, not the screen's one call to action.
-                        let label = if update.problem.is_some() {
-                            "Retry"
-                        } else {
-                            update.action.as_str()
-                        };
+                        let label = if update.problem.is_some() { "Retry" } else { update.action.as_str() };
                         kit::secondary_button(ui, label, true)
                     }
                 },
@@ -375,10 +275,7 @@ fn recent(ui: &mut egui::Ui, cx: &Cx) -> bool {
     );
     ui.add_space(space::S);
     if cx.notes.is_empty() {
-        ui.label(
-            RichText::new("Nothing yet. Installs and other work will show up here.")
-                .color(kit::pal::muted()),
-        );
+        ui.label(RichText::new("Nothing yet. Installs and other work will show up here.").color(kit::pal::muted()));
     } else {
         kit::card(ui, |ui| {
             for (i, note) in cx.notes.newest_first().take(RECENT).enumerate() {
@@ -394,13 +291,7 @@ fn recent(ui: &mut egui::Ui, cx: &Cx) -> bool {
 
 /// Updates beside recent activity on a wide screen. `to_updates`: scroll to
 /// the list.
-pub(super) fn updates_and_recent(
-    ui: &mut egui::Ui,
-    features: &[Box<dyn Feature>],
-    content: &ContentChecks,
-    cx: &Cx,
-    to_updates: bool,
-) -> Option<Nav> {
+pub(super) fn updates_and_recent(ui: &mut egui::Ui, features: &[Box<dyn Feature>], content: &ContentChecks, cx: &Cx, to_updates: bool) -> Option<Nav> {
     let mut nav = None;
     kit::split_wide(ui, 1100.0, 0.5, |ui, side| {
         if side == kit::Side::Left {

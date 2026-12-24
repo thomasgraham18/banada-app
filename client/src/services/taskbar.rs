@@ -26,12 +26,7 @@ pub struct Buttons {
 impl Buttons {
     pub fn of(track: &Track) -> Buttons {
         let can = track.controls;
-        Buttons {
-            previous: can.previous,
-            play_pause: can.play_pause,
-            next: can.next,
-            playing: track.playing,
-        }
+        Buttons { previous: can.previous, play_pause: can.play_pause, next: can.next, playing: track.playing }
     }
 }
 
@@ -65,9 +60,7 @@ fn inside(glyph: Glyph, x: f32, y: f32) -> bool {
     let off = (y - 0.5).abs();
     let bar = |left: f32, right: f32| x >= left && x <= right && off <= 0.3;
     // A triangle pointing right, from its flat side at `left` to its tip.
-    let point = |x: f32, left: f32, tip: f32| {
-        x >= left && x <= tip && off <= 0.32 * (tip - x) / (tip - left)
-    };
+    let point = |x: f32, left: f32, tip: f32| x >= left && x <= tip && off <= 0.32 * (tip - x) / (tip - left);
     match glyph {
         Glyph::Play => point(x, 0.27, 0.83),
         Glyph::Pause => bar(0.27, 0.42) || bar(0.58, 0.73),
@@ -87,13 +80,7 @@ fn picture(glyph: Glyph, side: usize, light: bool) -> Vec<u8> {
         .flat_map(|at| {
             let (left, top) = (at % side * FINE, at / side * FINE);
             let hit = (0..FINE * FINE)
-                .filter(|s| {
-                    inside(
-                        glyph,
-                        ((left + s % FINE) as f32 + 0.5) * step,
-                        ((top + s / FINE) as f32 + 0.5) * step,
-                    )
-                })
+                .filter(|s| inside(glyph, ((left + s % FINE) as f32 + 0.5) * step, ((top + s / FINE) as f32 + 0.5) * step))
                 .count();
             [shade, shade, shade, (hit * 255 / (FINE * FINE)) as u8]
         })
@@ -115,10 +102,7 @@ mod imp {
         Foundation::HWND,
         System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_APARTMENTTHREADED},
         UI::{
-            Shell::{
-                ITaskbarList3, TaskbarList, THBF_DISABLED, THBF_ENABLED, THBF_HIDDEN, THBN_CLICKED,
-                THB_FLAGS, THB_ICON, THB_TOOLTIP, THUMBBUTTON,
-            },
+            Shell::{ITaskbarList3, TaskbarList, THBF_DISABLED, THBF_ENABLED, THBF_HIDDEN, THBN_CLICKED, THB_FLAGS, THB_ICON, THB_TOOLTIP, THUMBBUTTON},
             WindowsAndMessaging::HICON,
         },
     };
@@ -128,9 +112,8 @@ mod imp {
         UI::{
             HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
             WindowsAndMessaging::{
-                CallWindowProcW, ChangeWindowMessageFilterEx, CreateIcon, DefWindowProcW,
-                DestroyIcon, RegisterWindowMessageW, SetWindowLongPtrW, GWLP_WNDPROC, MSGFLT_ALLOW,
-                SM_CXSMICON, WM_COMMAND, WM_DPICHANGED, WM_SETTINGCHANGE, WNDPROC,
+                CallWindowProcW, ChangeWindowMessageFilterEx, CreateIcon, DefWindowProcW, DestroyIcon, RegisterWindowMessageW,
+                SetWindowLongPtrW, GWLP_WNDPROC, MSGFLT_ALLOW, SM_CXSMICON, WM_COMMAND, WM_DPICHANGED, WM_SETTINGCHANGE, WNDPROC,
             },
         },
     };
@@ -145,12 +128,7 @@ mod imp {
     static PRESSED: Mutex<Vec<u16>> = Mutex::new(Vec::new());
     static WAKE: OnceLock<egui::Context> = OnceLock::new();
 
-    unsafe extern "system" fn on_message(
-        window: *mut c_void,
-        message: u32,
-        w: WPARAM,
-        l: LPARAM,
-    ) -> LRESULT {
+    unsafe extern "system" fn on_message(window: *mut c_void, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         let wake = || {
             if let Some(ctx) = WAKE.get() {
                 ctx.request_repaint();
@@ -160,10 +138,7 @@ mod imp {
             LOST.store(true, Ordering::Relaxed);
             wake();
         } else if message == WM_COMMAND && ((w >> 16) & 0xffff) as u32 == THBN_CLICKED {
-            PRESSED
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push((w & 0xffff) as u16);
+            PRESSED.lock().unwrap_or_else(PoisonError::into_inner).push((w & 0xffff) as u16);
             wake();
             return 0;
         } else if message == WM_SETTINGCHANGE || message == WM_DPICHANGED {
@@ -190,15 +165,7 @@ mod imp {
         let (mut value, mut size) = (0u32, 4u32);
         // SAFETY: valid strings, and `value` holds the four bytes asked for.
         let read = unsafe {
-            RegGetValueW(
-                HKEY_CURRENT_USER,
-                key.as_ptr(),
-                name.as_ptr(),
-                RRF_RT_REG_DWORD,
-                std::ptr::null_mut(),
-                (&mut value as *mut u32).cast(),
-                &mut size,
-            )
+            RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&mut value as *mut u32).cast(), &mut size)
         };
         read == 0 && value == 1
     }
@@ -209,29 +176,16 @@ mod imp {
     impl Icons {
         fn new(window: *mut c_void) -> Icons {
             // SAFETY: plain questions about a live window.
-            let side = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForWindow(window)) }
-                .clamp(16, 64);
+            let side = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForWindow(window)) }.clamp(16, 64);
             let light = light_taskbar();
             // The mask is not used by pictures that say how solid they are;
             // its rows are whole words.
             let mask = vec![0u8; (side as usize).div_ceil(16) * 2 * side as usize];
-            Icons(
-                [Glyph::Previous, Glyph::Play, Glyph::Pause, Glyph::Next].map(|glyph| {
-                    let pixels = picture(glyph, side as usize, light);
-                    // SAFETY: both buffers hold `side` rows of the sizes said.
-                    HICON(unsafe {
-                        CreateIcon(
-                            std::ptr::null_mut(),
-                            side,
-                            side,
-                            1,
-                            32,
-                            mask.as_ptr(),
-                            pixels.as_ptr(),
-                        )
-                    })
-                }),
-            )
+            Icons([Glyph::Previous, Glyph::Play, Glyph::Pause, Glyph::Next].map(|glyph| {
+                let pixels = picture(glyph, side as usize, light);
+                // SAFETY: both buffers hold `side` rows of the sizes said.
+                HICON(unsafe { CreateIcon(std::ptr::null_mut(), side, side, 1, 32, mask.as_ptr(), pixels.as_ptr()) })
+            }))
         }
     }
 
@@ -273,19 +227,12 @@ mod imp {
                 let old = SetWindowLongPtrW(window, GWLP_WNDPROC, on_message as *const () as isize);
                 OLD.store(old, Ordering::Relaxed);
             }
-            Some(Taskbar {
-                window,
-                list: None,
-                icons: None,
-                added: false,
-                shown: None,
-            })
+            Some(Taskbar { window, list: None, icons: None, added: false, shown: None })
         }
 
         /// What was pressed since the last look.
         pub fn pressed(&self) -> Vec<Command> {
-            let pressed =
-                std::mem::take(&mut *PRESSED.lock().unwrap_or_else(PoisonError::into_inner));
+            let pressed = std::mem::take(&mut *PRESSED.lock().unwrap_or_else(PoisonError::into_inner));
             pressed.into_iter().filter_map(command).collect()
         }
 
@@ -328,44 +275,23 @@ mod imp {
                     self.list.insert(list)
                 },
             };
-            let [previous, play, pause, next] =
-                self.icons.get_or_insert_with(|| Icons::new(self.window)).0;
+            let [previous, play, pause, next] = self.icons.get_or_insert_with(|| Icons::new(self.window)).0;
             // Hidden ones keep a picture and words: Windows wants them when adding.
-            let now = wanted.unwrap_or(Buttons {
-                previous: false,
-                play_pause: false,
-                next: false,
-                playing: false,
-            });
-            let (middle, words) = if now.playing {
-                (pause, "Pause")
-            } else {
-                (play, "Play")
-            };
-            let buttons = [
-                (PREVIOUS, previous, "Previous", now.previous),
-                (PLAY_PAUSE, middle, words, now.play_pause),
-                (NEXT, next, "Next", now.next),
-            ]
-            .map(|(id, icon, words, enabled)| {
-                let mut tip = [0u16; 260];
-                for (to, from) in tip.iter_mut().zip(words.encode_utf16()) {
-                    *to = from;
-                }
-                let flags = match wanted {
-                    None => THBF_HIDDEN,
-                    Some(_) if enabled => THBF_ENABLED,
-                    Some(_) => THBF_DISABLED,
-                };
-                THUMBBUTTON {
-                    dwMask: THB_ICON | THB_TOOLTIP | THB_FLAGS,
-                    iId: u32::from(id),
-                    hIcon: icon,
-                    szTip: tip,
-                    dwFlags: flags,
-                    ..Default::default()
-                }
-            });
+            let now = wanted.unwrap_or(Buttons { previous: false, play_pause: false, next: false, playing: false });
+            let (middle, words) = if now.playing { (pause, "Pause") } else { (play, "Play") };
+            let buttons = [(PREVIOUS, previous, "Previous", now.previous), (PLAY_PAUSE, middle, words, now.play_pause), (NEXT, next, "Next", now.next)]
+                .map(|(id, icon, words, enabled)| {
+                    let mut tip = [0u16; 260];
+                    for (to, from) in tip.iter_mut().zip(words.encode_utf16()) {
+                        *to = from;
+                    }
+                    let flags = match wanted {
+                        None => THBF_HIDDEN,
+                        Some(_) if enabled => THBF_ENABLED,
+                        Some(_) => THBF_DISABLED,
+                    };
+                    THUMBBUTTON { dwMask: THB_ICON | THB_TOOLTIP | THB_FLAGS, iId: u32::from(id), hIcon: icon, szTip: tip, dwFlags: flags, ..Default::default() }
+                });
             let window = HWND(self.window);
             // SAFETY: a live window of this thread and three whole buttons.
             unsafe {
@@ -408,14 +334,7 @@ mod tests {
 
     #[test]
     fn each_button_asks_for_its_own_thing() {
-        assert_eq!(
-            [PREVIOUS, PLAY_PAUSE, NEXT].map(command),
-            [
-                Some(Command::Previous),
-                Some(Command::PlayPause),
-                Some(Command::Next)
-            ]
-        );
+        assert_eq!([PREVIOUS, PLAY_PAUSE, NEXT].map(command), [Some(Command::Previous), Some(Command::PlayPause), Some(Command::Next)]);
         assert_eq!(command(0), None);
     }
 
@@ -429,10 +348,7 @@ mod tests {
             assert_eq!(pixels[3], 0, "the corner is clear");
         }
         // Previous is next, the other way round.
-        let (back, on) = (
-            picture(Glyph::Previous, 16, true),
-            picture(Glyph::Next, 16, true),
-        );
+        let (back, on) = (picture(Glyph::Previous, 16, true), picture(Glyph::Next, 16, true));
         for y in 0..16 {
             for x in 0..16 {
                 assert_eq!(back[(y * 16 + x) * 4 + 3], on[(y * 16 + 15 - x) * 4 + 3]);

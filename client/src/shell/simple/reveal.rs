@@ -8,8 +8,7 @@ use std::time::{Duration, Instant};
 
 use banada_ui::{self as kit, buddy as art, scene, sprite::Pose, sticker, text_strong};
 use eframe::egui::{
-    self, epaint::Mesh, pos2, text::LayoutJob, vec2, Align2, Color32, Painter, Pos2, Rect, Shape,
-    Stroke, StrokeKind, Vec2,
+    self, epaint::Mesh, pos2, text::LayoutJob, vec2, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2,
 };
 
 use super::{
@@ -75,34 +74,15 @@ impl App {
         let moves = self.buddy.moves();
         let was_done = self.simple.reveal.done;
         let skip = ctx.input(|i| {
-            i.events.iter().any(|e| {
-                matches!(
-                    e,
-                    egui::Event::Key {
-                        pressed: true,
-                        repeat: false,
-                        ..
-                    } | egui::Event::PointerButton { pressed: true, .. }
-                )
-            })
+            i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, repeat: false, .. } | egui::Event::PointerButton { pressed: true, .. }))
         });
         let painter = ui.painter_at(rect);
         let settings = self.settings.get();
         let name = settings.buddy.name.clone();
         // He kept a place for one put away; a new one brought the power back.
-        let said = if settings.wants_buddy {
-            words::reveal(&name)
-        } else {
-            words::welcome_back(&name)
-        };
+        let said = if settings.wants_buddy { words::reveal(&name) } else { words::welcome_back(&name) };
         let measure = |job: LayoutJob| painter.layout_job(job).size();
-        let page = layout::reveal(
-            rect,
-            signpost::width(ctx.content_rect().size()),
-            &name,
-            &said,
-            &measure,
-        );
+        let page = layout::reveal(rect, signpost::width(ctx.content_rect().size()), &name, &said, &measure);
         let s = page.stage;
         let (cx, foot) = (page.cx, page.foot);
 
@@ -110,33 +90,16 @@ impl App {
         // The page beside the signpost, the whole of it lit; the dark goes over.
         let beside = Rect::from_min_max(pos2(page.panel.right(), rect.top()), rect.max);
         let behind = page.who.rect.union(page.said.rect).expand(10.0 * s.k);
-        let mut clear = vec![
-            page.buddy,
-            page.name,
-            page.card,
-            page.walrus.rect,
-            behind,
-            page.come_in.rect,
-        ];
+        let mut clear = vec![page.buddy, page.name, page.card, page.walrus.rect, behind, page.come_in.rect];
         // No village name where a bit of ice comes to rest.
         clear.extend(shards(&s, cx, foot, 1.0).map(|shard| Rect::from_points(&shard)));
         let home = self.village(ui, beside, &clear);
-        let t = self
-            .simple
-            .reveal
-            .progress(moves, skip, self.buddy.village.ready());
+        let t = self.simple.reveal.progress(moves, skip, self.buddy.village.ready());
         let ease = 1.0 - (1.0 - (t / RING).min(1.0)).powi(3);
         // Wide enough to light the player's own igloo, wherever Home has it.
         let center = s.at(cx, foot - 335.0);
         let full = (home.left_top().distance(center) + 20.0 * s.k).max(RADIUS * s.k);
-        let ring = Ring {
-            s,
-            cx,
-            foot,
-            center,
-            radius: full * ease,
-            grown: ease,
-        };
+        let ring = Ring { s, cx, foot, center, radius: full * ease, grown: ease };
         let painter = ui.painter_at(rect);
         night(&painter, rect, &ring);
         wave(&painter, &ring);
@@ -147,28 +110,10 @@ impl App {
         let rx = ((page.who.rect.left() - rect.left()) / s.k - cx - 14.0).clamp(230.0, 310.0);
         let rx = if s.width < 1574.0 { 250.0 } else { rx };
         let ground = s.at(cx, foot - 35.0);
-        ellipse(
-            &painter,
-            ground,
-            vec2(rx, 62.0) * s.k,
-            Color32::from_rgb(0x07, 0x1a, 0x2c),
-            Stroke::new(5.0 * s.k, MINT),
-        );
-        ellipse(
-            &painter,
-            ground,
-            vec2(rx * 0.79, 42.0) * s.k,
-            Color32::TRANSPARENT,
-            Stroke::new(2.5 * s.k, MINT.gamma_multiply(0.5)),
-        );
+        ellipse(&painter, ground, vec2(rx, 62.0) * s.k, Color32::from_rgb(0x07, 0x1a, 0x2c), Stroke::new(5.0 * s.k, MINT));
+        ellipse(&painter, ground, vec2(rx * 0.79, 42.0) * s.k, Color32::TRANSPARENT, Stroke::new(2.5 * s.k, MINT.gamma_multiply(0.5)));
         let dressed = buddy::of(self.settings.get());
-        art::paint_buddy(
-            &painter,
-            &dressed,
-            s.at(cx, foot),
-            page.buddy.width(),
-            Pose::default(),
-        );
+        art::paint_buddy(&painter, &dressed, s.at(cx, foot), page.buddy.width(), Pose::default());
         home::neon_script(&painter, page.name_at, &name, page.name_size, None);
 
         home::walrus(&painter, page.walrus, moves);
@@ -184,23 +129,12 @@ impl App {
         let label = "Come in";
         let area = page.come_in.rect;
         let response = home::press(ui, area, label);
-        let fill = if response.hovered() {
-            Color32::from_rgb(0x10, 0x1c, 0x3c)
-        } else {
-            BG
-        };
+        let fill = if response.hovered() { Color32::from_rgb(0x10, 0x1c, 0x3c) } else { BG };
         home::halo(&painter, &s, area, 14.0, CYAN, 20.0, 0.3);
-        painter.rect(
-            area,
-            (14.0 * s.k) as u8,
-            fill,
-            Stroke::new((2.0 * s.k).max(1.0), CYAN),
-            StrokeKind::Inside,
-        );
+        painter.rect(area, (14.0 * s.k) as u8, fill, Stroke::new((2.0 * s.k).max(1.0), CYAN), StrokeKind::Inside);
         home::draw(&painter, &page.come_in.label);
         if was_done && response.clicked() {
-            self.settings
-                .update(|s| (s.reveal_due, s.wants_buddy) = (false, true));
+            self.settings.update(|s| (s.reveal_due, s.wants_buddy) = (false, true));
             self.go(Page::Home);
         }
         if let (true, Some(i)) = (play && was_done, self.sign().map(|(i, _)| i)) {
@@ -217,8 +151,7 @@ impl App {
     /// is.
     fn village(&mut self, ui: &mut egui::Ui, beside: Rect, clear: &[Rect]) -> Rect {
         let plots = buddy::village::plots(&mut self.settings, &self.friends);
-        let layout = scene::Layout::at_comfort(beside, plots.count, kit::fit::comfort(ui.ctx()))
-            .going_on(beside.left() - ui.max_rect().left());
+        let layout = scene::Layout::at_comfort(beside, plots.count, kit::fit::comfort(ui.ctx())).going_on(beside.left() - ui.max_rect().left());
         let shelf = self.games.stall.shelf();
         let seen = buddy::village::Seen {
             igloo: self.games.igloo.get(),
@@ -229,21 +162,9 @@ impl App {
             playing: buddy::village_row::anybody_playing(&self.media, self.friends.others()),
             burst: None,
         };
-        let mut over = ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt("reveal-village")
-                .max_rect(beside),
-        );
+        let mut over = ui.new_child(egui::UiBuilder::new().id_salt("reveal-village").max_rect(beside));
         over.set_clip_rect(layout.ground().union(beside).intersect(over.clip_rect()));
-        buddy::village::show(
-            &mut over,
-            &mut self.buddy,
-            &mut self.settings,
-            &seen,
-            &plots,
-            &layout,
-            Some(clear),
-        );
+        buddy::village::show(&mut over, &mut self.buddy, &mut self.settings, &seen, &plots, &layout, Some(clear));
         // Under a very tall window's village, where Home goes on: still empty.
         let under = Rect::from_min_max(pos2(beside.left(), layout.scene.bottom()), beside.max);
         if under.is_positive() {
@@ -258,30 +179,12 @@ impl App {
         home::cable(painter, s, x + 280.0, 36.0, 72.0);
         let board = s.area(x, 70.0, 360.0, 220.0);
         home::sign_box(painter, s, board, 28.0, true);
-        home::neon_script(
-            painter,
-            s.at(x + 178.0, 141.0),
-            "Minecraft",
-            82.0 * s.k,
-            None,
-        );
-        let Some((_, sign)) = self.sign() else {
-            return false;
-        };
+        home::neon_script(painter, s.at(x + 178.0, 141.0), "Minecraft", 82.0 * s.k, None);
+        let Some((_, sign)) = self.sign() else { return false };
         if let SignState::Working { left, .. } = &sign.state {
             // Still coming: say so rather than leave the card empty.
-            let words = left.map_or_else(
-                || "Downloading".to_owned(),
-                |left| format!("About {} min left", words::minutes(left)),
-            );
-            home::write(
-                painter,
-                s.at(x + 180.0, 233.0),
-                Align2::CENTER_CENTER,
-                &words,
-                text_strong(s.size(30.0)),
-                WHITE,
-            );
+            let words = left.map_or_else(|| "Downloading".to_owned(), |left| format!("About {} min left", words::minutes(left)));
+            home::write(painter, s.at(x + 180.0, 233.0), Align2::CENTER_CENTER, &words, text_strong(s.size(30.0)), WHITE);
         }
         let label = match sign.state {
             SignState::Ready => "Play",
@@ -290,45 +193,20 @@ impl App {
             _ => return false,
         };
         let area = s.area(x + 28.0, 198.0, 304.0, 70.0);
-        let area = Rect::from_center_size(
-            area.center(),
-            vec2(area.width(), area.height().max(layout::LEAST_PRESS)),
-        );
+        let area = Rect::from_center_size(area.center(), vec2(area.width(), area.height().max(layout::LEAST_PRESS)));
         let response = home::press(ui, area, label);
-        let fill = if response.hovered() {
-            CORAL.lerp_to_gamma(Color32::WHITE, 0.12)
-        } else {
-            CORAL
-        };
+        let fill = if response.hovered() { CORAL.lerp_to_gamma(Color32::WHITE, 0.12) } else { CORAL };
         home::halo(painter, s, area, 16.0, CORAL, 24.0, 0.35);
         painter.rect_filled(area, (16.0 * s.k) as u8, fill);
-        home::write(
-            painter,
-            area.center(),
-            Align2::CENTER_CENTER,
-            label,
-            text_strong(s.size(30.0)),
-            INK,
-        );
+        home::write(painter, area.center(), Align2::CENTER_CENTER, label, text_strong(s.size(30.0)), INK);
         response.clicked()
     }
 
     /// The signpost as it will be, its signs lit one after another.
     fn signs_lighting(&self, painter: &Painter, panel: Rect, window: Vec2, t: f32) {
         let signs = self.signs();
-        let struck = if t >= 1.0 {
-            signs.len() as f32
-        } else {
-            t / 0.8 * signs.len() as f32
-        };
-        signpost::paint_still(
-            painter,
-            panel,
-            window,
-            &signs,
-            struck,
-            &buddy::of(self.settings.get()),
-        );
+        let struck = if t >= 1.0 { signs.len() as f32 } else { t / 0.8 * signs.len() as f32 };
+        signpost::paint_still(painter, panel, window, &signs, struck, &buddy::of(self.settings.get()));
     }
 }
 
@@ -344,15 +222,10 @@ const AROUND: u32 = 96;
 
 /// The dark over everything outside the ring: the village is a shape in it.
 fn night(painter: &Painter, page: Rect, ring: &Ring) {
-    let far = [
-        page.left_top(),
-        page.right_top(),
-        page.left_bottom(),
-        page.right_bottom(),
-    ]
-    .map(|corner| corner.distance(ring.center))
-    .into_iter()
-    .fold(ring.radius, f32::max)
+    let far = [page.left_top(), page.right_top(), page.left_bottom(), page.right_bottom()]
+        .map(|corner| corner.distance(ring.center))
+        .into_iter()
+        .fold(ring.radius, f32::max)
         * 1.01;
     let dark = BG.gamma_multiply(0.85);
     let mut mesh = Mesh::default();
@@ -375,52 +248,25 @@ fn wave(painter: &Painter, ring: &Ring) {
     }
     let round: Vec<Pos2> = circle(ring.center, ring.radius).collect();
     soft_line(painter, &round, 44.0 * ring.s.k, CYAN.gamma_multiply(0.55));
-    painter.circle_stroke(
-        ring.center,
-        ring.radius,
-        Stroke::new(6.0 * ring.s.k, Color32::from_rgb(0xea, 0xff, 0xff)),
-    );
+    painter.circle_stroke(ring.center, ring.radius, Stroke::new(6.0 * ring.s.k, Color32::from_rgb(0xea, 0xff, 0xff)));
 }
 
 /// A line that fades out to both sides, as a blurred one does.
 fn soft_line(painter: &Painter, points: &[Pos2], half: f32, color: Color32) {
-    const ACROSS: [(f32, f32); 7] = [
-        (-1.0, 0.0),
-        (-0.66, 0.11),
-        (-0.33, 0.45),
-        (0.0, 1.0),
-        (0.33, 0.45),
-        (0.66, 0.11),
-        (1.0, 0.0),
-    ];
+    const ACROSS: [(f32, f32); 7] = [(-1.0, 0.0), (-0.66, 0.11), (-0.33, 0.45), (0.0, 1.0), (0.33, 0.45), (0.66, 0.11), (1.0, 0.0)];
     let n = ACROSS.len() as u32;
     let mut mesh = Mesh::default();
     // Closed: the last point is the first again.
     let last = points.len().saturating_sub(1);
     let closed = last > 1 && points[0].distance(points[last]) < 1.0;
     for (i, p) in points.iter().enumerate() {
-        let before = if closed && i == 0 {
-            last - 1
-        } else {
-            i.saturating_sub(1)
-        };
-        let after = if closed && i == last {
-            1
-        } else {
-            (i + 1).min(last)
-        };
+        let before = if closed && i == 0 { last - 1 } else { i.saturating_sub(1) };
+        let after = if closed && i == last { 1 } else { (i + 1).min(last) };
         let side = (points[after] - points[before]).normalized().rot90();
         // An open line fades out at its ends too.
-        let ends = if closed {
-            1.0
-        } else {
-            (i.min(last - i) as f32 / 10.0).min(1.0)
-        };
+        let ends = if closed { 1.0 } else { (i.min(last - i) as f32 / 10.0).min(1.0) };
         for (part, strength) in ACROSS {
-            mesh.colored_vertex(
-                *p + side * half * part,
-                color.gamma_multiply(strength * ends),
-            );
+            mesh.colored_vertex(*p + side * half * part, color.gamma_multiply(strength * ends));
         }
     }
     for i in 1..points.len() as u32 {
@@ -446,14 +292,9 @@ fn shards(s: &Stage, cx: f32, foot: f32, grown: f32) -> impl Iterator<Item = [Po
         let a = std::f32::consts::PI * (1.19 + 0.62 * i as f32 / 16.0) + roll(i) * 0.1;
         let far = (330.0 + roll(i + 60) * 190.0) * grown;
         let size = 20.0 + roll(i + 80) * 30.0;
-        let middle = s.at(
-            cx + a.cos() * far * 1.12,
-            770.0 + drop + a.sin() * far * 0.7,
-        );
+        let middle = s.at(cx + a.cos() * far * 1.12, 770.0 + drop + a.sin() * far * 0.7);
         let (sin, cos) = (roll(i + 3) * std::f32::consts::TAU).sin_cos();
-        [(-1.0, 0.5), (-0.3, -1.0), (0.9, -0.4), (0.5, 0.8)].map(|(x, y): (f32, f32)| {
-            middle + vec2(x * cos - y * sin, x * sin + y * cos) * size * s.k
-        })
+        [(-1.0, 0.5), (-0.3, -1.0), (0.9, -0.4), (0.5, 0.8)].map(|(x, y): (f32, f32)| middle + vec2(x * cos - y * sin, x * sin + y * cos) * size * s.k)
     })
 }
 
@@ -471,21 +312,11 @@ fn burst(painter: &Painter, ring: &Ring) {
         let inner = (300.0 + roll(i + 20) * 70.0) * grown;
         let outer = inner + 50.0 + roll(i + 40) * 120.0;
         let at = |r: f32| s.at(ring.cx + a.cos() * r, 740.0 + drop + a.sin() * r * 0.95);
-        painter.line_segment(
-            [at(inner), at(outer)],
-            Stroke::new(3.5 * s.k, white.gamma_multiply(0.25 + roll(i) * 0.4)),
-        );
+        painter.line_segment([at(inner), at(outer)], Stroke::new(3.5 * s.k, white.gamma_multiply(0.25 + roll(i) * 0.4)));
     }
     for shard in shards(s, ring.cx, ring.foot, grown) {
-        painter.add(Shape::closed_line(
-            shard.to_vec(),
-            Stroke::new(9.0 * s.k, CYAN),
-        ));
-        painter.add(Shape::convex_polygon(
-            shard.to_vec(),
-            Color32::from_rgb(0xd9, 0xf4, 0xff),
-            Stroke::new(3.0 * s.k, Color32::from_rgb(0x1f, 0x2c, 0x6b)),
-        ));
+        painter.add(Shape::closed_line(shard.to_vec(), Stroke::new(9.0 * s.k, CYAN)));
+        painter.add(Shape::convex_polygon(shard.to_vec(), Color32::from_rgb(0xd9, 0xf4, 0xff), Stroke::new(3.0 * s.k, Color32::from_rgb(0x1f, 0x2c, 0x6b))));
     }
 }
 
@@ -496,9 +327,6 @@ fn ellipse(painter: &Painter, center: Pos2, radius: Vec2, fill: Color32, stroke:
             center + vec2(cos * radius.x, sin * radius.y)
         })
         .collect();
-    painter.add(Shape::closed_line(
-        points.clone(),
-        Stroke::new(stroke.width * 3.0, stroke.color.gamma_multiply(0.15)),
-    ));
+    painter.add(Shape::closed_line(points.clone(), Stroke::new(stroke.width * 3.0, stroke.color.gamma_multiply(0.15))));
     painter.add(Shape::convex_polygon(points, fill, stroke));
 }

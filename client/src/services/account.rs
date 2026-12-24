@@ -60,10 +60,7 @@ struct Session {
     turn: u64,
 }
 
-static SESSION: Mutex<Session> = Mutex::new(Session {
-    token: None,
-    turn: 0,
-});
+static SESSION: Mutex<Session> = Mutex::new(Session { token: None, turn: 0 });
 /// The site said 401 since the last look (`Account::poll`).
 static REFUSED: AtomicBool = AtomicBool::new(false);
 
@@ -205,11 +202,7 @@ impl MinecraftField {
 /// `None`: not yet (or the site didn't say).
 fn am_i_in(wipe: u32) -> Option<Me> {
     let (server, turn) = social_server().ok()?;
-    let ask = serde_json::to_value(CardPost {
-        wipe,
-        ..CardPost::default()
-    })
-    .ok()?;
+    let ask = serde_json::to_value(CardPost { wipe, ..CardPost::default() }).ok()?;
     let (status, bytes) = server.post_answer("/buddies", &ask).ok()?;
     heard(status, turn);
     account::parse_me(&bytes).filter(|me| status == 200 && me.approved && is_current(turn))
@@ -217,18 +210,15 @@ fn am_i_in(wipe: u32) -> Option<Me> {
 
 fn save_minecraft(name: Option<String>) -> Result<Option<String>, String> {
     let (server, turn) = social_server().map_err(|_| minecraft_words(0))?;
-    let (status, bytes) = server
-        .post_answer("/account/minecraft", &serde_json::json!({ "name": name }))
-        .map_err(|e| {
-            log::info(format!("Minecraft name: {e}"));
-            minecraft_words(0)
-        })?;
+    let (status, bytes) = server.post_answer("/account/minecraft", &serde_json::json!({ "name": name })).map_err(|e| {
+        log::info(format!("Minecraft name: {e}"));
+        minecraft_words(0)
+    })?;
     heard(status, turn);
     if status != 200 {
         return Err(minecraft_words(status));
     }
-    let answer: serde_json::Value =
-        serde_json::from_slice(&bytes).map_err(|_| minecraft_words(0))?;
+    let answer: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| minecraft_words(0))?;
     Ok(answer["name"].as_str().map(str::to_owned))
 }
 
@@ -275,9 +265,7 @@ impl Ready {
             Some(Err(mpsc::TryRecvError::Disconnected)) => self.answer = None,
             Some(Err(mpsc::TryRecvError::Empty)) | None => {}
         }
-        let left = self
-            .asked
-            .map_or(Duration::ZERO, |at| ASK_READY.saturating_sub(at.elapsed()));
+        let left = self.asked.map_or(Duration::ZERO, |at| ASK_READY.saturating_sub(at.elapsed()));
         if self.answer.is_some() || !left.is_zero() {
             return left.max(Duration::from_secs(1));
         }
@@ -313,14 +301,8 @@ impl Account {
     /// one without the other is no sign-in.
     pub fn open(settings: &mut SettingsStore) -> Account {
         if let Some(path) = file() {
-            let token = patiently(|| std::fs::read(&path))
-                .ok()
-                .and_then(|b| unlock(&b))
-                .and_then(|b| String::from_utf8(b).ok());
-            match (
-                token.filter(|t| account::is_code(t)),
-                settings.get().account.is_some(),
-            ) {
+            let token = patiently(|| std::fs::read(&path)).ok().and_then(|b| unlock(&b)).and_then(|b| String::from_utf8(b).ok());
+            match (token.filter(|t| account::is_code(t)), settings.get().account.is_some()) {
                 (Some(token), true) => set_token(Some(token)),
                 (None, true) => {
                     log::info("sign-in: the saved session can't be read; sign in again");
@@ -354,11 +336,7 @@ impl Account {
         }
         self.problem = None;
         let (tx, done) = mpsc::channel();
-        let flow = Flow {
-            cancel: Arc::default(),
-            finishing: Arc::default(),
-            done,
-        };
+        let flow = Flow { cancel: Arc::default(), finishing: Arc::default(), done };
         let (cancel, finishing, ctx) = (flow.cancel.clone(), flow.finishing.clone(), ctx.clone());
         thread::spawn(move || {
             let result = run(&cancel, &finishing, &ctx);
@@ -383,9 +361,7 @@ impl Account {
         if let Some(Ok((server, _))) = server {
             thread::spawn(move || {
                 if let Err(e) = server.post_status("/auth/signout", &serde_json::json!({})) {
-                    log::info(format!(
-                        "sign-in: the site wasn't told about signing out: {e}"
-                    ));
+                    log::info(format!("sign-in: the site wasn't told about signing out: {e}"));
                 }
             });
         }
@@ -412,9 +388,7 @@ impl Account {
             Some(Err(mpsc::TryRecvError::Disconnected)) => self.let_in = None,
             Some(Err(mpsc::TryRecvError::Empty)) | None => {}
         }
-        let left = self
-            .asked_in
-            .map_or(Duration::ZERO, |at| ASK_LET_IN.saturating_sub(at.elapsed()));
+        let left = self.asked_in.map_or(Duration::ZERO, |at| ASK_LET_IN.saturating_sub(at.elapsed()));
         if self.let_in.is_some() || !left.is_zero() {
             return left.max(Duration::from_secs(1));
         }
@@ -433,9 +407,7 @@ impl Account {
     pub fn poll_ready(&mut self, settings: &mut SettingsStore, ctx: &egui::Context) {
         let repaint = ctx.clone();
         let ask = || super::server().and_then(|s| s.sign_in_ready()).ok();
-        let wait = self
-            .ready
-            .poll(settings, ask, move || repaint.request_repaint());
+        let wait = self.ready.poll(settings, ask, move || repaint.request_repaint());
         ctx.request_repaint_after(wait);
     }
 
@@ -450,9 +422,7 @@ impl Account {
         let done = self.flow.as_ref().and_then(|f| match f.done.try_recv() {
             Ok(done) => Some(done),
             Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                Some(Err("Signing in stopped unexpectedly. Try once more.".into()))
-            }
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err("Signing in stopped unexpectedly. Try once more.".into())),
         });
         if let Some(done) = done {
             self.flow = None;
@@ -493,10 +463,7 @@ pub fn know(s: &mut Settings, mut me: Me) {
     // A buddy from before a reset goes first (`shell::buddy::wipe`, with the
     // next lineup): mixed into the account's new one it would end up both
     // here and in the village. The account's comes with the answer after.
-    let keep = me
-        .keep
-        .take()
-        .filter(|keep| keep.wipe <= s.buddy_wipe || s.buddy.name.is_empty());
+    let keep = me.keep.take().filter(|keep| keep.wipe <= s.buddy_wipe || s.buddy.name.is_empty());
     if let Some(mut keep) = keep {
         s.buddy_wipe = s.buddy_wipe.max(keep.wipe);
         // The site's copy first: where nobody knows better, it is right.
@@ -516,11 +483,7 @@ fn signed_out(s: &mut Settings) {
 // ------------------------------------------------------------ signing in ---
 
 /// The whole sign-in. An empty error: the player stopped it, nothing to say.
-fn run(
-    cancel: &AtomicBool,
-    finishing: &AtomicBool,
-    ctx: &egui::Context,
-) -> Result<SignedIn, String> {
+fn run(cancel: &AtomicBool, finishing: &AtomicBool, ctx: &egui::Context) -> Result<SignedIn, String> {
     let odd = |e: io::Error| {
         log::error(format!("sign-in: {e}"));
         "Couldn't start signing in. Restart Banada and try again.".to_owned()
@@ -537,21 +500,14 @@ fn run(
         "Another program is in the way of signing in. Close a second Banada if there is one, or restart this PC.".to_owned()
     })?;
     let began = Instant::now();
-    let step = |what: &str| {
-        log::info(format!(
-            "sign-in: {what} ({})",
-            banada_core::trace::secs(began.elapsed())
-        ))
-    };
+    let step = |what: &str| log::info(format!("sign-in: {what} ({})", banada_core::trace::secs(began.elapsed())));
     step("opening Discord's page");
     if !open_browser(&authorize_url(&state, &verifier)) {
         return Err("Couldn't open your web browser.".into());
     }
     let code = match wait(&listener, &state, cancel, PATIENCE).map_err(odd)? {
         Some(Callback::Code(code)) => code,
-        Some(Callback::Declined) => {
-            return Err("You pressed Cancel on Discord's page. Nothing was changed.".into())
-        }
+        Some(Callback::Declined) => return Err("You pressed Cancel on Discord's page. Nothing was changed.".into()),
         None if cancel.load(Ordering::Relaxed) => return Err(String::new()),
         None => return Err("Nothing came back from Discord's page. Try once more.".into()),
     };
@@ -563,23 +519,14 @@ fn run(
 }
 
 /// Give the site the code; it answers with the session.
-fn ask_site(
-    code: String,
-    verifier: String,
-    odd: impl Fn(io::Error) -> String,
-) -> Result<SignedIn, String> {
-    let ask = SignIn {
-        code,
-        code_verifier: verifier,
-        redirect_uri: account::REDIRECT.into(),
-    };
+fn ask_site(code: String, verifier: String, odd: impl Fn(io::Error) -> String) -> Result<SignedIn, String> {
+    let ask = SignIn { code, code_verifier: verifier, redirect_uri: account::REDIRECT.into() };
     let body = serde_json::to_value(&ask).map_err(|e| odd(e.into()))?;
     // With the session, if this PC still has one: the site wants it before
     // another account may take over.
     let answer = social_server().and_then(|(s, _)| s.post_answer("/auth/discord", &body));
     match answer {
-        Ok((200, body)) => serde_json::from_slice(&body)
-            .map_err(|_| "The server's answer makes no sense. Is Banada up to date?".into()),
+        Ok((200, body)) => serde_json::from_slice(&body).map_err(|_| "The server's answer makes no sense. Is Banada up to date?".into()),
         Ok((status, _)) => {
             log::error(format!("sign-in: the site answered {status}"));
             Err(refused(status).into())
@@ -606,12 +553,7 @@ fn refused(status: u16) -> &'static str {
 
 /// Wait for the browser to come back with the answer to `state`. Anything
 /// else that knocks gets a 404. `None`: cancelled, or nobody came.
-fn wait(
-    listener: &TcpListener,
-    state: &str,
-    cancel: &AtomicBool,
-    patience: Duration,
-) -> io::Result<Option<Callback>> {
+fn wait(listener: &TcpListener, state: &str, cancel: &AtomicBool, patience: Duration) -> io::Result<Option<Callback>> {
     listener.set_nonblocking(true)?;
     let until = Instant::now() + patience;
     while Instant::now() < until && !cancel.load(Ordering::Relaxed) {
@@ -621,13 +563,9 @@ fn wait(
                     return Ok(Some(callback));
                 }
             }
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(50))
-            }
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(50)),
             // One that hung up again before it was looked at.
-            Err(e)
-                if e.kind() == io::ErrorKind::ConnectionReset
-                    || e.kind() == io::ErrorKind::ConnectionAborted => {}
+            Err(e) if e.kind() == io::ErrorKind::ConnectionReset || e.kind() == io::ErrorKind::ConnectionAborted => {}
             Err(e) => return Err(e),
         }
     }
@@ -639,10 +577,7 @@ fn answer(mut stream: TcpStream, state: &str) -> Option<Callback> {
     let head = read_head(&mut stream)?;
     let callback = read_callback(head.lines().next().unwrap_or(""), state);
     let (status, words) = match &callback {
-        Some(Callback::Code(_)) => (
-            "200 OK",
-            "Discord said yes. Go back to Banada. You can close this tab.",
-        ),
+        Some(Callback::Code(_)) => ("200 OK", "Discord said yes. Go back to Banada. You can close this tab."),
         Some(Callback::Declined) => ("200 OK", "You weren't signed in. You can close this tab."),
         None => ("404 Not Found", "Nothing here."),
     };
@@ -663,21 +598,11 @@ fn answer(mut stream: TcpStream, state: &str) -> Option<Callback> {
 
 /// The mark on the browser's tab, inside the page: nothing else is served.
 fn tab_icon() -> String {
-    const SVG: &str =
-        include_str!("../../../assets/brand/neon-script-b/neon-script-b-icon-tile.svg");
+    const SVG: &str = include_str!("../../../assets/brand/neon-script-b/neon-script-b-icon-tile.svg");
     let escaped: String = SVG
         .bytes()
         .map(|b| match b {
-            b'A'..=b'Z'
-            | b'a'..=b'z'
-            | b'0'..=b'9'
-            | b'-'
-            | b'.'
-            | b'_'
-            | b' '
-            | b'='
-            | b'/'
-            | b':' => (b as char).to_string(),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b' ' | b'=' | b'/' | b':' => (b as char).to_string(),
             b'\r' | b'\n' => " ".to_owned(),
             _ => format!("%{b:02X}"),
         })
@@ -724,14 +649,7 @@ pub(crate) fn open_browser(url: &str) -> bool {
     let (verb, url) = (wide("open"), wide(url));
     // SAFETY: both strings end in a zero and live until the call returns.
     let done = unsafe {
-        ShellExecuteW(
-            std::ptr::null_mut(),
-            verb.as_ptr(),
-            url.as_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            SW_SHOWNORMAL,
-        )
+        ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), url.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL)
     };
     done as usize > 32
 }
@@ -751,9 +669,7 @@ pub(crate) fn patiently<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T
     for _ in 0..20 {
         match f() {
             // Access denied, or in use by another program.
-            Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33)) => {
-                thread::sleep(Duration::from_millis(50))
-            }
+            Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33)) => thread::sleep(Duration::from_millis(50)),
             other => return other,
         }
     }
@@ -780,41 +696,17 @@ fn dpapi(bytes: &[u8], protect: bool) -> Option<Vec<u8>> {
     use std::ptr::{null, null_mut};
     use windows_sys::Win32::{
         Foundation::LocalFree,
-        Security::Cryptography::{
-            CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
-        },
+        Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB},
     };
-    let input = CRYPT_INTEGER_BLOB {
-        cbData: u32::try_from(bytes.len()).ok()?,
-        pbData: bytes.as_ptr().cast_mut(),
-    };
-    let mut out = CRYPT_INTEGER_BLOB {
-        cbData: 0,
-        pbData: null_mut(),
-    };
+    let input = CRYPT_INTEGER_BLOB { cbData: u32::try_from(bytes.len()).ok()?, pbData: bytes.as_ptr().cast_mut() };
+    let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: null_mut() };
     // SAFETY: `input` points at `bytes`, which is only read; Windows fills
     // `out` with memory of its own, copied and freed below.
     unsafe {
         let ok = if protect {
-            CryptProtectData(
-                &input,
-                null(),
-                null(),
-                null(),
-                null(),
-                CRYPTPROTECT_UI_FORBIDDEN,
-                &mut out,
-            )
+            CryptProtectData(&input, null(), null(), null(), null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
         } else {
-            CryptUnprotectData(
-                &input,
-                null_mut(),
-                null(),
-                null(),
-                null(),
-                CRYPTPROTECT_UI_FORBIDDEN,
-                &mut out,
-            )
+            CryptUnprotectData(&input, null_mut(), null(), null(), null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
         };
         if ok == 0 || out.pbData.is_null() {
             return None;
@@ -862,10 +754,7 @@ pub fn preview_from_env(settings: &mut SettingsStore) {
             pick_key: pick_key("preview"),
             suggested_name: String::new(),
             keep: None,
-            minecraft: Some(banada_core::account::MinecraftMe {
-                name: None,
-                may_join: true,
-            }),
+            minecraft: Some(banada_core::account::MinecraftMe { name: None, may_join: true }),
         };
         settings.update(|s| know(s, me));
     } else if has("signed-out") {
@@ -888,12 +777,7 @@ mod tests {
 
     #[test]
     fn a_buddy_from_before_a_reset_is_not_mixed_into_the_new_one() {
-        let new = || Keep {
-            name: "New".into(),
-            days: 2,
-            wipe: 1,
-            ..Keep::default()
-        };
+        let new = || Keep { name: "New".into(), days: 2, wipe: 1, ..Keep::default() };
         let me = || Me {
             key: "k".into(),
             name: "Sam".into(),
@@ -908,11 +792,7 @@ mod tests {
         let mut old = Settings::default();
         old.buddy.name = "Old".into();
         know(&mut old, me());
-        assert_eq!(
-            (old.buddy.name.as_str(), old.buddy_wipe),
-            ("Old", 0),
-            "the reset takes it first"
-        );
+        assert_eq!((old.buddy.name.as_str(), old.buddy_wipe), ("Old", 0), "the reset takes it first");
         let mut fresh = Settings::default();
         know(&mut fresh, me());
         assert_eq!((fresh.buddy.name.as_str(), fresh.buddy_wipe), ("New", 1));
@@ -923,22 +803,14 @@ mod tests {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         let waiting = thread::spawn(move || {
-            let got = wait(
-                &listener,
-                "abc",
-                &AtomicBool::new(false),
-                Duration::from_secs(20),
-            )
-            .unwrap();
+            let got = wait(&listener, "abc", &AtomicBool::new(false), Duration::from_secs(20)).unwrap();
             drop(listener);
             got
         });
         // A connection the browser opened and never used.
         let idle = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
         assert!(ask(port, "GET /favicon.ico HTTP/1.1").starts_with("HTTP/1.1 404"));
-        assert!(
-            ask(port, "GET /callback?code=evil&state=guess HTTP/1.1").starts_with("HTTP/1.1 404")
-        );
+        assert!(ask(port, "GET /callback?code=evil&state=guess HTTP/1.1").starts_with("HTTP/1.1 404"));
         let page = ask(port, "GET /callback?code=good&state=abc HTTP/1.1");
         assert!(page.starts_with("HTTP/1.1 200") && page.contains("You can close this tab"));
         assert_eq!(waiting.join().unwrap(), Some(Callback::Code("good".into())));
@@ -951,20 +823,8 @@ mod tests {
     fn it_gives_up_when_told_or_when_nobody_comes() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let start = Instant::now();
-        assert_eq!(
-            wait(&listener, "abc", &AtomicBool::new(true), PATIENCE).unwrap(),
-            None
-        );
-        assert_eq!(
-            wait(
-                &listener,
-                "abc",
-                &AtomicBool::new(false),
-                Duration::from_millis(100)
-            )
-            .unwrap(),
-            None
-        );
+        assert_eq!(wait(&listener, "abc", &AtomicBool::new(true), PATIENCE).unwrap(), None);
+        assert_eq!(wait(&listener, "abc", &AtomicBool::new(false), Duration::from_millis(100)).unwrap(), None);
         assert!(start.elapsed() < Duration::from_secs(10));
     }
 
@@ -985,11 +845,7 @@ mod tests {
         let mut tries = 0;
         let read = patiently(|| {
             tries += 1;
-            if tries < 3 {
-                Err(io::Error::from_raw_os_error(32))
-            } else {
-                Ok(tries)
-            }
+            if tries < 3 { Err(io::Error::from_raw_os_error(32)) } else { Ok(tries) }
         });
         assert_eq!(read.unwrap(), 3);
         // A missing file is no reason to wait.
@@ -1001,17 +857,8 @@ mod tests {
     #[test]
     fn whether_to_offer_signing_in_is_the_last_thing_the_site_said() {
         let (mut settings, _) = SettingsStore::open(None);
-        assert!(
-            !settings.get().sign_in_ready,
-            "never heard of it: not set up"
-        );
-        for (answer, then) in [
-            (None, false),
-            (Some(true), true),
-            (None, true),
-            (Some(false), false),
-            (Some(true), true),
-        ] {
+        assert!(!settings.get().sign_in_ready, "never heard of it: not set up");
+        for (answer, then) in [(None, false), (Some(true), true), (None, true), (Some(false), false), (Some(true), true)] {
             let mut ready = Ready::default();
             let (tx, rx) = mpsc::channel();
             ready.poll(&mut settings, move || answer, move || tx.send(()).unwrap());
@@ -1047,51 +894,20 @@ mod tests {
         let mut s = Settings::default();
         s.buddy.name = "Biscuit".into();
         s.buddy.days = 12;
-        let keep = Keep {
-            name: "Bolt".into(),
-            days: 40,
-            hats: vec!["toque".into(), "crown".into()],
-            ..Keep::default()
-        };
-        signed_in(
-            &mut s,
-            Me {
-                keep: Some(keep),
-                ..somebody("sam")
-            },
-        );
+        let keep = Keep { name: "Bolt".into(), days: 40, hats: vec!["toque".into(), "crown".into()], ..Keep::default() };
+        signed_in(&mut s, Me { keep: Some(keep), ..somebody("sam") });
         // Where nobody chose later, the account's name stays.
-        assert_eq!(
-            (s.buddy.name.as_str(), s.buddy.days, s.buddy.hats.len()),
-            ("Bolt", 40, 1)
-        );
+        assert_eq!((s.buddy.name.as_str(), s.buddy.days, s.buddy.hats.len()), ("Bolt", 40, 1));
         assert_eq!(s.account.as_ref().unwrap().keep, None);
         s.buddy.style(|b| b.name = "Comet".into());
-        know(
-            &mut s,
-            Me {
-                keep: Some(Keep {
-                    name: "Bolt".into(),
-                    days: 3,
-                    ..Keep::default()
-                }),
-                ..somebody("sam")
-            },
-        );
-        assert_eq!(
-            (s.buddy.name.as_str(), s.buddy.days),
-            ("Comet", 40),
-            "a newer name wins, days never go down"
-        );
+        know(&mut s, Me { keep: Some(Keep { name: "Bolt".into(), days: 3, ..Keep::default() }), ..somebody("sam") });
+        assert_eq!((s.buddy.name.as_str(), s.buddy.days), ("Comet", 40), "a newer name wins, days never go down");
         // Signed out and back in: still there. Somebody else: their own.
         signed_out(&mut s);
         assert!(s.sign_in_needed && s.account.is_none());
         signed_in(&mut s, somebody("sam"));
         assert_eq!(s.buddy.name, "Comet");
         signed_in(&mut s, somebody("jo"));
-        assert_eq!(
-            (s.buddy.name.as_str(), s.buddy.days, s.buddy_of.as_str()),
-            ("", 0, "jo")
-        );
+        assert_eq!((s.buddy.name.as_str(), s.buddy.days, s.buddy_of.as_str()), ("", 0, "jo"));
     }
 }

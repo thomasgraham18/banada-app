@@ -46,21 +46,11 @@ pub struct Pal {
 
 impl Pal {
     pub fn who(&self, real: bool) -> Who {
-        Who {
-            key: self.key.clone(),
-            real,
-            temper: self.buddy.temper,
-            skill: self.skill,
-        }
+        Who { key: self.key.clone(), real, temper: self.buddy.temper, skill: self.skill }
     }
 
     pub fn dressed(&self) -> Dressed {
-        Dressed {
-            stage: self.stage,
-            hat: self.hat,
-            ..Dressed::plain(self.buddy)
-        }
-        .worn(self.worn)
+        Dressed { stage: self.stage, hat: self.hat, ..Dressed::plain(self.buddy) }.worn(self.worn)
     }
 }
 
@@ -98,11 +88,7 @@ fn none(n: &Shells) -> bool {
 
 /// The shells a seat of `chips` chips at `unit` puts down.
 pub fn put(chips: u32, unit: Shells, free: bool) -> Shells {
-    if free {
-        Shells::ZERO
-    } else {
-        in_shells(chips.into(), unit)
-    }
+    if free { Shells::ZERO } else { in_shells(chips.into(), unit) }
 }
 
 impl Hold {
@@ -142,18 +128,8 @@ impl From<Vec<serde_json::Value>> for Returned {
     fn from(n: Vec<serde_json::Value>) -> Returned {
         let at = |i: usize| n.get(i).and_then(serde_json::Value::as_u64).unwrap_or(0);
         let flag = |i: usize| n.get(i).is_some_and(|v| v.as_u64() != Some(0u32.into()));
-        let unit = n
-            .get(4)
-            .and_then(|v| Shells::deserialize(v).ok())
-            .unwrap_or_default();
-        Returned {
-            ticket: at(0),
-            chips: u32::try_from(at(1)).unwrap_or(u32::MAX),
-            at: at(2),
-            room: flag(3),
-            unit,
-            free: flag(5),
-        }
+        let unit = n.get(4).and_then(|v| Shells::deserialize(v).ok()).unwrap_or_default();
+        Returned { ticket: at(0), chips: u32::try_from(at(1)).unwrap_or(u32::MAX), at: at(2), room: flag(3), unit, free: flag(5) }
     }
 }
 
@@ -238,18 +214,9 @@ impl PokerSave {
     pub fn after_wipe(&self, everything: bool) -> PokerSave {
         let done = self.done.clone();
         if everything {
-            PokerSave {
-                done,
-                ..Default::default()
-            }
+            PokerSave { done, ..Default::default() }
         } else {
-            PokerSave {
-                done,
-                hold: self.hold,
-                returned: self.returned.clone(),
-                owes: self.owes,
-                ..Default::default()
-            }
+            PokerSave { done, hold: self.hold, returned: self.returned.clone(), owes: self.owes, ..Default::default() }
         }
     }
 }
@@ -257,15 +224,10 @@ impl PokerSave {
 /// The achievements Igloo Hold'em brings.
 pub fn feats(save: &IglooSave) -> Vec<Feat> {
     let p = &save.poker;
-    [
-        (Feat::DealtIn, p.finished),
-        (Feat::CardShark, p.shark),
-        (Feat::StoneFace, p.stone_face),
-        (Feat::NorthernLights, p.northern),
-    ]
-    .into_iter()
-    .filter_map(|(feat, earned)| earned.then_some(feat))
-    .collect()
+    [(Feat::DealtIn, p.finished), (Feat::CardShark, p.shark), (Feat::StoneFace, p.stone_face), (Feat::NorthernLights, p.northern)]
+        .into_iter()
+        .filter_map(|(feat, earned)| earned.then_some(feat))
+        .collect()
 }
 
 fn deck(seed: u64, hand_no: u32) -> Option<Deck> {
@@ -291,23 +253,9 @@ impl Solo {
         let mut seats = seats;
         seats.resize(SEATS, None);
         let taken: Vec<usize> = (0..SEATS).filter(|&i| seats[i].is_some()).collect();
-        let button = taken
-            .get((seed % taken.len().max(1) as u64) as usize)
-            .copied()
-            .unwrap_or(ME);
-        let stacks = seats
-            .iter()
-            .map(|s| if s.is_some() { START } else { 0 })
-            .collect();
-        Solo {
-            rules: RULES,
-            seed,
-            hand_no: 1,
-            seats,
-            stacks,
-            button,
-            ..Solo::default()
-        }
+        let button = taken.get((seed % taken.len().max(1) as u64) as usize).copied().unwrap_or(ME);
+        let stacks = seats.iter().map(|s| if s.is_some() { START } else { 0 }).collect();
+        Solo { rules: RULES, seed, hand_no: 1, seats, stacks, button, ..Solo::default() }
     }
 
     pub fn over(&self) -> bool {
@@ -324,11 +272,7 @@ impl Solo {
     }
 
     pub fn opponents(&self) -> usize {
-        self.seats
-            .iter()
-            .enumerate()
-            .filter(|(i, s)| *i != ME && s.is_some())
-            .count()
+        self.seats.iter().enumerate().filter(|(i, s)| *i != ME && s.is_some()).count()
     }
 
     fn dealt(&self) -> Option<Game> {
@@ -336,8 +280,7 @@ impl Solo {
         let stacks = <[u32; SEATS]>::try_from(self.stacks.as_slice()).ok()?;
         self.pal(ME)?;
         let mut game = Game::restore(seats, stacks, self.button, self.hand_no, &self.out)?;
-        game.next_hand(deck(self.seed, self.hand_no)?)
-            .then_some(game)
+        game.next_hand(deck(self.seed, self.hand_no)?).then_some(game)
     }
 
     /// The hand as it stands: dealt again, and its moves played. If they no
@@ -405,8 +348,7 @@ pub fn record(save: &mut IglooSave, game: &Game) {
                 let category = best(&cards).rank.category();
                 save.poker.northern |= category == Category::StraightFlush;
                 let alone = !outcome.showdown && outcome.won[ME] > 0;
-                save.poker.stone_face |=
-                    alone && hand.board().len() == 5 && category < Category::Pair;
+                save.poker.stone_face |= alone && hand.board().len() == 5 && category < Category::Pair;
             }
         }
     }
@@ -415,10 +357,7 @@ pub fn record(save: &mut IglooSave, game: &Game) {
         return;
     }
     let places: Vec<usize> = result.iter().map(|f| f.seat).collect();
-    let place = places
-        .iter()
-        .position(|&s| s == ME)
-        .map_or(places.len(), |i| i + 1);
+    let place = places.iter().position(|&s| s == ME).map_or(places.len(), |i| i + 1);
     let paid = solo_prize(save, place);
     stats::holdem_result(save, true, place == 1);
     save.poker.finished = true;
@@ -429,13 +368,9 @@ pub fn record(save: &mut IglooSave, game: &Game) {
 
 /// The player leaves the game: last place, whatever the stacks.
 pub fn give_up(save: &mut IglooSave) {
-    let Some(solo) = save.poker.solo.as_ref().filter(|s| !s.over()) else {
-        return;
-    };
+    let Some(solo) = save.poker.solo.as_ref().filter(|s| !s.over()) else { return };
     let chips = |i: usize| solo.stacks.get(i).copied().unwrap_or(0);
-    let mut places: Vec<usize> = (0..SEATS)
-        .filter(|&i| i != ME && solo.pal(i).is_some())
-        .collect();
+    let mut places: Vec<usize> = (0..SEATS).filter(|&i| i != ME && solo.pal(i).is_some()).collect();
     places.sort_by_key(|&i| {
         let gone = solo.out.iter().position(|&o| o == i);
         (gone.map_or(0, |at| SEATS - at), std::cmp::Reverse(chips(i)))
@@ -451,22 +386,14 @@ pub fn give_up(save: &mut IglooSave) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::games::save::Igloo;
     use banada_core::{
         buddy::{Buddy, Stage},
         holdem::{decide, table, Shown, Style},
     };
+    use crate::games::save::Igloo;
 
     fn pal(key: &str) -> Pal {
-        Pal {
-            key: key.into(),
-            name: key.into(),
-            buddy: Buddy::of(key),
-            stage: Stage::Grown,
-            hat: None,
-            skill: 2,
-            worn: None,
-        }
+        Pal { key: key.into(), name: key.into(), buddy: Buddy::of(key), stage: Stage::Grown, hat: None, skill: 2, worn: None }
     }
 
     fn seats(n: usize) -> Vec<Option<Pal>> {
@@ -485,13 +412,7 @@ mod tests {
             assert!(street(game));
         } else if let Some(seat) = hand.turn() {
             let view = table(hand, game.hand_no(), &Shown::default());
-            let play = decide(
-                &view,
-                &mine(hand, seat),
-                &Style::of(game.who(seat).unwrap()),
-                dice,
-            )
-            .play;
+            let play = decide(&view, &mine(hand, seat), &Style::of(game.who(seat).unwrap()), dice).play;
             assert!(solo.play(game, seat, play));
         } else {
             assert!(solo.next_hand(game));
@@ -504,13 +425,7 @@ mod tests {
     /// What anyone can see and what the player holds.
     fn seen(game: &Game) -> String {
         let hand = game.hand().unwrap();
-        format!(
-            "{:?} {:?} {:?} {:?}",
-            table(hand, game.hand_no(), &Shown::of(hand, [0; SEATS])),
-            mine(hand, ME),
-            game.stacks(),
-            game.result()
-        )
+        format!("{:?} {:?} {:?} {:?}", table(hand, game.hand_no(), &Shown::of(hand, [0; SEATS])), mine(hand, ME), game.stacks(), game.result())
     }
 
     #[test]
@@ -524,8 +439,7 @@ mod tests {
             while step(&mut save, &mut game, &mut dice) {
                 steps += 1;
                 assert!(steps < 4000);
-                let kept: IglooSave =
-                    serde_json::from_slice(&serde_json::to_vec(&save).unwrap()).unwrap();
+                let kept: IglooSave = serde_json::from_slice(&serde_json::to_vec(&save).unwrap()).unwrap();
                 assert_eq!(kept, save, "no card and nothing else is lost");
                 let mut again = kept.poker.solo.unwrap();
                 if again.over() {
@@ -562,40 +476,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("banada-holdem-broken-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        for solo in [
-            r#""nonsense""#,
-            "7",
-            r#"{"rules":1,"moves":[[1,"juggle"]]}"#,
-        ] {
-            let body = format!(
-                r#"{{"shells":77,"poker":{{"hold":{{"ticket":5,"shells":50}},"done":[1],"returned":[[2,25]],"solo":{solo},"pals":[7],"explained":true}}}}"#
-            );
+        for solo in [r#""nonsense""#, "7", r#"{"rules":1,"moves":[[1,"juggle"]]}"#] {
+            let body = format!(r#"{{"shells":77,"poker":{{"hold":{{"ticket":5,"shells":50}},"done":[1],"returned":[[2,25]],"solo":{solo},"pals":[7],"explained":true}}}}"#);
             std::fs::write(dir.join("igloo.json"), format!("x\n{body}")).unwrap();
             let igloo = Igloo::open(Some(dir.clone()), "me");
             let save = igloo.get();
-            assert_eq!(
-                (
-                    save.shells,
-                    save.poker.hold.map(|h| h.chips),
-                    &save.poker.done,
-                    &save.poker.returned
-                ),
-                (
-                    77u32.into(),
-                    Some(50),
-                    &vec![1],
-                    &vec![Returned {
-                        ticket: 2,
-                        chips: 25,
-                        at: 0,
-                        ..Returned::default()
-                    }]
-                ),
-                "{solo}"
-            );
-            assert!(
-                save.poker.solo.is_none() && save.poker.pals.is_empty() && save.poker.explained
-            );
+            assert_eq!((save.shells, save.poker.hold.map(|h| h.chips), &save.poker.done, &save.poker.returned), (77u32.into(), Some(50), &vec![1], &vec![Returned { ticket: 2, chips: 25, at: 0, ..Returned::default() }]), "{solo}");
+            assert!(save.poker.solo.is_none() && save.poker.pals.is_empty() && save.poker.explained);
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -621,10 +508,7 @@ mod tests {
         save.poker.solo = Some(Solo::start(2, seats(4)));
         give_up(&mut save);
         let solo = save.poker.solo.as_ref().unwrap();
-        assert_eq!(
-            (solo.place(), solo.paid, save.today.poker_solo, save.shells),
-            (Some(5), Some(0u32.into()), true, 0u32.into())
-        );
+        assert_eq!((solo.place(), solo.paid, save.today.poker_solo, save.shells), (Some(5), Some(0u32.into()), true, 0u32.into()));
         assert!(feats(&save).is_empty());
     }
 
@@ -646,9 +530,7 @@ mod tests {
                 let hand = game.hand().unwrap();
                 let seat = hand.turn().unwrap();
                 let legal = hand.legal(seat);
-                let bet = legal
-                    .raise
-                    .filter(|_| seat == ME && hand.board().len() == 5);
+                let bet = legal.raise.filter(|_| seat == ME && hand.board().len() == 5);
                 let mv = if let Some((low, _)) = bet {
                     Move::Raise { to: low }
                 } else if seat != ME && hand.board().len() == 5 && legal.call.is_some() {
@@ -664,22 +546,13 @@ mod tests {
             let hand = game.hand().unwrap();
             let cards: Vec<Card> = [mine(hand, ME).cards, hand.board().to_vec()].concat();
             let alone = !hand.outcome().unwrap().showdown && hand.outcome().unwrap().won[ME] > 0;
-            let nothing = alone
-                && hand.board().len() == 5
-                && best(&cards).rank.category() == Category::HighCard;
+            let nothing = alone && hand.board().len() == 5 && best(&cards).rank.category() == Category::HighCard;
             assert_eq!(save.poker.stone_face, nothing, "seed {seed}");
             stone |= nothing;
         }
         assert!(stone);
         let mut save = IglooSave::default();
-        (
-            save.poker.finished,
-            save.poker.stone_face,
-            save.poker.northern,
-        ) = (true, true, true);
-        assert_eq!(
-            feats(&save),
-            [Feat::DealtIn, Feat::StoneFace, Feat::NorthernLights]
-        );
+        (save.poker.finished, save.poker.stone_face, save.poker.northern) = (true, true, true);
+        assert_eq!(feats(&save), [Feat::DealtIn, Feat::StoneFace, Feat::NorthernLights]);
     }
 }

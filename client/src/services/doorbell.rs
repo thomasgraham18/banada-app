@@ -22,12 +22,7 @@ use banada_core::doorbell::{Answer, Ring};
 use super::{account, log};
 
 /// After no answer (the site or the connection is off).
-const AFTER_FAILURE: [Duration; 4] = [
-    Duration::from_secs(10),
-    Duration::from_secs(30),
-    Duration::from_secs(60),
-    Duration::from_secs(5 * 60),
-];
+const AFTER_FAILURE: [Duration; 4] = [Duration::from_secs(10), Duration::from_secs(30), Duration::from_secs(60), Duration::from_secs(5 * 60)];
 /// The site doesn't have a doorbell (older), or this PC isn't a friend yet.
 const AFTER_NO_BELL: Duration = Duration::from_secs(10 * 60);
 /// The site had too many waiting.
@@ -85,16 +80,7 @@ impl Doorbell {
     fn with(ask: Ask) -> Self {
         let (tx, rx) = mpsc::channel();
         let (poke, poked) = mpsc::channel();
-        Doorbell {
-            ask,
-            started: false,
-            tx,
-            rx,
-            poke,
-            poked: Some(poked),
-            last_answer: Arc::new(AtomicU64::new(0)),
-            since: Instant::now(),
-        }
+        Doorbell { ask, started: false, tx, rx, poke, poked: Some(poked), last_answer: Arc::new(AtomicU64::new(0)), since: Instant::now() }
     }
 
     /// Start listening (once). `wake` is called when it rang.
@@ -102,18 +88,9 @@ impl Doorbell {
         if std::mem::replace(&mut self.started, true) {
             return;
         }
-        let Some(poked) = self.poked.take() else {
-            return;
-        };
-        let (ask, tx, last, since) = (
-            self.ask.clone(),
-            self.tx.clone(),
-            self.last_answer.clone(),
-            self.since,
-        );
-        let spawned = thread::Builder::new()
-            .name("doorbell".into())
-            .spawn(move || listen(&ask, &tx, &poked, &last, since, &wake));
+        let Some(poked) = self.poked.take() else { return };
+        let (ask, tx, last, since) = (self.ask.clone(), self.tx.clone(), self.last_answer.clone(), self.since);
+        let spawned = thread::Builder::new().name("doorbell".into()).spawn(move || listen(&ask, &tx, &poked, &last, since, &wake));
         if let Err(e) = spawned {
             log::error(format!("doorbell: couldn't start: {e}"));
         }
@@ -142,20 +119,11 @@ impl Doorbell {
     /// minutes.) Then the timers can take it easy.
     pub fn works(&self) -> bool {
         let last = self.last_answer.load(Ordering::Relaxed);
-        last > 0
-            && self.since.elapsed().as_secs().saturating_sub(last)
-                < banada_core::doorbell::ASK_TIMEOUT_SECS * 2
+        last > 0 && self.since.elapsed().as_secs().saturating_sub(last) < banada_core::doorbell::ASK_TIMEOUT_SECS * 2
     }
 }
 
-fn listen(
-    ask: &Ask,
-    tx: &Sender<Vec<Ring>>,
-    poked: &Receiver<()>,
-    last: &AtomicU64,
-    since: Instant,
-    wake: &dyn Fn(),
-) {
+fn listen(ask: &Ask, tx: &Sender<Vec<Ring>>, poked: &Receiver<()>, last: &AtomicU64, since: Instant, wake: &dyn Fn()) {
     let mut had: Option<String> = None;
     let mut failures = 0usize;
     loop {
@@ -173,11 +141,7 @@ fn listen(
                     wake();
                 }
                 had = Some(answer.stamp);
-                if answer.later {
-                    AFTER_LATER
-                } else {
-                    Duration::ZERO
-                }
+                if answer.later { AFTER_LATER } else { Duration::ZERO }
             }
             Heard::NoBell => {
                 had = None;
@@ -185,9 +149,7 @@ fn listen(
             }
             Heard::Failed(why) => {
                 if failures == 0 {
-                    log::info(format!(
-                        "doorbell: no answer (the server may be off): {why}"
-                    ));
+                    log::info(format!("doorbell: no answer (the server may be off): {why}"));
                 }
                 let pause = AFTER_FAILURE[failures.min(AFTER_FAILURE.len() - 1)];
                 failures += 1;
@@ -233,15 +195,8 @@ mod tests {
             let mut log = log.lock().unwrap();
             log.push(had.map(str::to_owned));
             match log.len() {
-                1 => Heard::Answer(Answer {
-                    stamp: "1-1-0".into(),
-                    ..Answer::default()
-                }),
-                2 => Heard::Answer(Answer {
-                    stamp: "1-1-5".into(),
-                    ring: vec![Ring::Gifts],
-                    later: false,
-                }),
+                1 => Heard::Answer(Answer { stamp: "1-1-0".into(), ..Answer::default() }),
+                2 => Heard::Answer(Answer { stamp: "1-1-5".into(), ring: vec![Ring::Gifts], later: false }),
                 _ => {
                     drop(log);
                     thread::sleep(Duration::from_secs(60));
@@ -260,9 +215,6 @@ mod tests {
         assert!(bell.works());
         thread::sleep(Duration::from_millis(2500));
         let asked = asked.lock().unwrap().clone();
-        assert_eq!(
-            asked[..3],
-            [None, Some("1-1-0".into()), Some("1-1-5".into())]
-        );
+        assert_eq!(asked[..3], [None, Some("1-1-0".into()), Some("1-1-5".into())]);
     }
 }

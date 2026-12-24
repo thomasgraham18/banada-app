@@ -80,15 +80,7 @@ pub(super) struct Bets {
 
 impl Default for Bets {
     fn default() -> Self {
-        Bets {
-            on: Default::default(),
-            picked: 0,
-            treat: None,
-            history: Vec::new(),
-            last: MIDDLE,
-            meant: None,
-            unit: None,
-        }
+        Bets { on: Default::default(), picked: 0, treat: None, history: Vec::new(), last: MIDDLE, meant: None, unit: None }
     }
 }
 
@@ -120,9 +112,7 @@ impl Bets {
 
     /// What may still go on a hand's bet with `purse` chips in all.
     fn room(&self, purse: u32) -> u32 {
-        MAX_BET
-            .saturating_sub(self.mains())
-            .min(purse.saturating_sub(self.total()))
+        MAX_BET.saturating_sub(self.mains()).min(purse.saturating_sub(self.total()))
     }
 
     /// The place ×2 and Max go on: where a chip was last put, else one with a
@@ -130,10 +120,7 @@ impl Bets {
     fn target(&self) -> usize {
         match () {
             _ if self.on[self.last].main > 0 => self.last,
-            _ => [MIDDLE, 0, 2]
-                .into_iter()
-                .find(|i| self.on[*i].main > 0)
-                .unwrap_or(MIDDLE),
+            _ => [MIDDLE, 0, 2].into_iter().find(|i| self.on[*i].main > 0).unwrap_or(MIDDLE),
         }
     }
 
@@ -198,20 +185,13 @@ impl Bets {
             Press::Chip(chip) => {
                 // A chip that is clicked is picked; with no bet yet, or when it
                 // is picked already, it goes on the middle place by itself.
-                let again =
-                    chip == self.picked || self.on[MIDDLE].main == 0 || self.treat.is_some();
+                let again = chip == self.picked || self.on[MIDDLE].main == 0 || self.treat.is_some();
                 self.picked = chip.min(2);
-                if again {
-                    self.press(Press::Ring(MIDDLE), purse)
-                } else {
-                    None
-                }
+                if again { self.press(Press::Ring(MIDDLE), purse) } else { None }
             }
             Press::Ring(spot) => {
                 // The first hand is the middle one.
-                let middle_first = spot != MIDDLE
-                    && self.on[spot].main == 0
-                    && (self.mains() == 0 || self.treat.is_some());
+                let middle_first = spot != MIDDLE && self.on[spot].main == 0 && (self.mains() == 0 || self.treat.is_some());
                 if middle_first {
                     return Some(Full::Ring(MIDDLE));
                 }
@@ -229,9 +209,7 @@ impl Bets {
                     return Some(Full::Ring(spot));
                 }
                 let now = self.on[spot].sides[side];
-                let n = CHIPS[self.picked]
-                    .min(SIDE_MAX - now.min(SIDE_MAX))
-                    .min(purse.saturating_sub(self.total()));
+                let n = CHIPS[self.picked].min(SIDE_MAX - now.min(SIDE_MAX)).min(purse.saturating_sub(self.total()));
                 // Under the least a side bet may be it would be refused.
                 if n == 0 || now + n < MIN_BET {
                     return Some(Full::Side(spot, side));
@@ -276,17 +254,8 @@ impl Bets {
     /// The player has chosen what lies there now.
     fn chose(&mut self) {
         let unit = self.unit.unwrap_or(Shells::ZERO);
-        let worth = |n: u32| {
-            if n == 0 {
-                Shells::ZERO
-            } else {
-                rules::in_shells(n.into(), unit)
-            }
-        };
-        self.meant = Some(self.on.map(|p| Meant {
-            main: worth(p.main),
-            sides: p.sides.map(worth),
-        }));
+        let worth = |n: u32| if n == 0 { Shells::ZERO } else { rules::in_shells(n.into(), unit) };
+        self.meant = Some(self.on.map(|p| Meant { main: worth(p.main), sides: p.sides.map(worth) }));
     }
 
     /// Never more than there is: the purse may have shrunk since.
@@ -299,10 +268,7 @@ impl Bets {
             }
         }
         for spot in [0, 2, MIDDLE] {
-            let over = self
-                .total()
-                .saturating_sub(purse)
-                .max(self.mains().saturating_sub(MAX_BET));
+            let over = self.total().saturating_sub(purse).max(self.mains().saturating_sub(MAX_BET));
             if over > 0 {
                 let main = self.on[spot].main.saturating_sub(over);
                 self.on[spot].main = if main < MIN_BET { 0 } else { main };
@@ -363,10 +329,7 @@ impl Bets {
         let unit = self.unit.unwrap_or(Shells::ZERO);
         !last.is_empty()
             && (0..3).all(|spot| {
-                let was = last
-                    .iter()
-                    .find(|l| l.0 == spot)
-                    .map_or(Shells::ZERO, |l| rules::in_shells(l.1.into(), then));
+                let was = last.iter().find(|l| l.0 == spot).map_or(Shells::ZERO, |l| rules::in_shells(l.1.into(), then));
                 let now = match self.on[spot].main {
                     0 => Shells::ZERO,
                     n => rules::in_shells(n.into(), unit),
@@ -378,16 +341,8 @@ impl Bets {
     /// The places to deal to, from the Walrus's left (our right), with where
     /// each is. `Err`: a bet is under the table's least.
     pub fn places(&self) -> Result<Vec<(usize, PlaceBet)>, ()> {
-        let all: Vec<_> = [2, MIDDLE, 0]
-            .into_iter()
-            .filter(|i| self.on[*i].main > 0)
-            .map(|i| (i, self.on[i]))
-            .collect();
-        if all.iter().any(|(_, p)| p.main < MIN_BET) {
-            Err(())
-        } else {
-            Ok(all)
-        }
+        let all: Vec<_> = [2, MIDDLE, 0].into_iter().filter(|i| self.on[*i].main > 0).map(|i| (i, self.on[i])).collect();
+        if all.iter().any(|(_, p)| p.main < MIN_BET) { Err(()) } else { Ok(all) }
     }
 }
 

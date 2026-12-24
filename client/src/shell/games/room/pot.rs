@@ -85,11 +85,7 @@ pub(super) fn pot_line(save: &IglooSave, room: &RoomView, stake: u32) -> Option<
             ("Your seat would be", unit, free)
         }
     };
-    Some(if free {
-        format!("{} {in_it}.", money::TROPHY)
-    } else {
-        format!("{head} {}. {in_it}.", money::bet_words(stake, unit, free))
-    })
+    Some(if free { format!("{} {in_it}.", money::TROPHY) } else { format!("{head} {}. {in_it}.", money::bet_words(stake, unit, free)) })
 }
 
 /// What a seat at a friend's table would take, on its ticket.
@@ -111,11 +107,7 @@ fn shares_line(save: &IglooSave, room: &RoomView, stake: u32, kind: &GameKind) -
         // Counting the player's own seat.
         _ => money::terms(save, stake),
     };
-    let paid = if room.your.is_some() {
-        paid
-    } else {
-        (paid + 1).min(MOST_SEATS)
-    };
+    let paid = if room.your.is_some() { paid } else { (paid + 1).min(MOST_SEATS) };
     (!free).then(|| money::win_words(save, stake, unit, free, paid, all_in))
 }
 
@@ -130,10 +122,7 @@ fn why_not(save: &IglooSave, stake: u32) -> Option<String> {
     } else if save.shells < price {
         format!("You need {} shells.", price.words())
     } else {
-        format!(
-            "The Walrus's help can't buy a seat: you'd need {} shells.",
-            (price + save.helped).words()
-        )
+        format!("The Walrus's help can't buy a seat: you'd need {} shells.", (price + save.helped).words())
     })
 }
 
@@ -149,11 +138,7 @@ pub(super) struct Chip {
 }
 
 pub(super) fn note(ui: &mut egui::Ui, words: &str) {
-    ui.label(
-        RichText::new(words)
-            .font(text(13.0))
-            .color(kit::pal::muted()),
-    );
+    ui.label(RichText::new(words).font(text(13.0)).color(kit::pal::muted()));
 }
 
 impl GameRoom {
@@ -164,11 +149,7 @@ impl GameRoom {
 
     /// Why a seat for `stake` can't be bought now.
     pub(super) fn off(&self, save: &IglooSave, stake: u32) -> Option<String> {
-        let takes = self
-            .service
-            .as_ref()
-            .and_then(|s| s.answer())
-            .is_some_and(|a| a.pot.is_some());
+        let takes = self.service.as_ref().and_then(|s| s.answer()).is_some_and(|a| a.pot.is_some());
         if stake > 0 && !takes {
             return Some("The server can't take buy-ins just now.".to_owned());
         }
@@ -176,19 +157,9 @@ impl GameRoom {
     }
 
     /// Hold a seat's shells and save; `poll` sends the ask.
-    fn buy_in(
-        &mut self,
-        igloo: &mut Igloo,
-        game: u64,
-        stake: u32,
-        ask: impl FnOnce(Buy) -> Ask,
-    ) -> bool {
+    fn buy_in(&mut self, igloo: &mut Igloo, game: u64, stake: u32, ask: impl FnOnce(Buy) -> Ask) -> bool {
         let ticket = fresh_seed().max(1);
-        if !self.free()
-            || !BUY_INS.contains(&stake)
-            || self.off(igloo.get(), stake).is_some()
-            || !igloo.update(|i| money::buy(i, Whose::Room, ticket, game, stake, now_secs()))
-        {
+        if !self.free() || !BUY_INS.contains(&stake) || self.off(igloo.get(), stake).is_some() || !igloo.update(|i| money::buy(i, Whose::Room, ticket, game, stake, now_secs())) {
             return false;
         }
         self.pots.pending = Some(ask(Buy { stake, ticket }));
@@ -196,24 +167,13 @@ impl GameRoom {
     }
 
     /// Open a table of `kind`, for `stake` (0: for fun).
-    pub(super) fn open_table(
-        &mut self,
-        igloo: &mut Igloo,
-        kind: &GameKind,
-        stake: u32,
-        options: Value,
-    ) {
+    pub(super) fn open_table(&mut self, igloo: &mut Igloo, kind: &GameKind, stake: u32, options: Value) {
         let game = kind.game;
         // Over days there is no turn limit: never for shells (`list` says so).
         if stake > 0 && kind.by_post(&options) {
             return;
         }
-        let open = |pot| Ask::Open {
-            game,
-            invite: Vec::new(),
-            options,
-            pot,
-        };
+        let open = |pot| Ask::Open { game, invite: Vec::new(), options, pot };
         let asked = match stake {
             0 if kind.pot != Pot::Only => {
                 self.send(open(None));
@@ -231,110 +191,53 @@ impl GameRoom {
     pub(super) fn sit(&mut self, igloo: &mut Igloo, room: &RoomView) {
         let id = room.id;
         match room.stake {
-            None => self.send(Ask::Sit {
-                room: id,
-                pot: None,
-            }),
+            None => self.send(Ask::Sit { room: id, pot: None }),
             Some(stake) => {
-                self.buy_in(igloo, id, stake, |buy| Ask::Sit {
-                    room: id,
-                    pot: Some(buy),
-                });
+                self.buy_in(igloo, id, stake, |buy| Ask::Sit { room: id, pot: Some(buy) });
             }
         }
     }
 
     /// Settle what the site's answer says about the pots.
-    pub(super) fn settle_pots(
-        &mut self,
-        answer: &Answer,
-        sure: bool,
-        igloo: &mut Igloo,
-        notes: &mut Notifications,
-    ) {
+    pub(super) fn settle_pots(&mut self, answer: &Answer, sure: bool, igloo: &mut Igloo, notes: &mut Notifications) {
         let Some(state) = &answer.pot else { return };
-        let heard = igloo.update(|i| {
-            money::settle(
-                i,
-                Whose::Room,
-                0,
-                &state.owed,
-                &state.tickets,
-                sure,
-                now_secs(),
-            )
-        });
-        for due in state
-            .owed
-            .iter()
-            .filter(|d| heard.counted.contains(&d.ticket))
-        {
-            let Some(sum) = heard.sums.iter().find(|s| s.ticket == due.ticket) else {
-                continue;
-            };
+        let heard = igloo.update(|i| money::settle(i, Whose::Room, 0, &state.owed, &state.tickets, sure, now_secs()));
+        for due in state.owed.iter().filter(|d| heard.counted.contains(&d.ticket)) {
+            let Some(sum) = heard.sums.iter().find(|s| s.ticket == due.ticket) else { continue };
             self.pots.ends.insert(due.room, *sum);
             // Said over the game's own screen if that is what is looked at.
-            let watched = self.on_screen
-                && self.at.as_ref().is_some_and(|a| a.0 == due.room)
-                && answer.rooms.iter().any(|r| r.id == due.room && r.over);
+            let watched = self.on_screen && self.at.as_ref().is_some_and(|a| a.0 == due.room) && answer.rooms.iter().any(|r| r.id == due.room && r.over);
             if !watched {
-                let body = kind_of(due.game).map_or_else(
-                    || "From a game in the game room.".to_owned(),
-                    |k| format!("From your game of {}.", k.name),
-                );
+                let body = kind_of(due.game).map_or_else(|| "From a game in the game room.".to_owned(), |k| format!("From your game of {}.", k.name));
                 notes.push(Level::Info, money::came_to(sum), body);
             }
         }
         if !heard.back.is_zero() {
-            notes.push(
-                Level::Info,
-                format!("Your {} shells are back", heard.back.words()),
-                "You have no seat at that table, so the buy-in came back.",
-            );
+            notes.push(Level::Info, format!("Your {} shells are back", heard.back.words()), "You have no seat at that table, so the buy-in came back.");
         }
         self.pots.tell.extend(heard.got);
     }
 
     /// A day without a word from the site, or without a way to ask it: what
     /// is held for a room comes back.
-    pub(super) fn give_up_pot(
-        &mut self,
-        signed_in: bool,
-        igloo: &mut Igloo,
-        notes: &mut Notifications,
-    ) {
+    pub(super) fn give_up_pot(&mut self, signed_in: bool, igloo: &mut Igloo, notes: &mut Notifications) {
         if self.pots.pending.is_some() || money::held(igloo.get(), Whose::Room).is_none() {
             return;
         }
         // Signed out there is nothing to try.
         let unheard = !signed_in
-            || self.service.as_ref().is_some_and(|s| {
-                !s.posting()
-                    && (s.failures() >= TRIES || s.answer().is_some_and(|a| a.pot.is_none()))
-            });
+            || self.service.as_ref().is_some_and(|s| !s.posting() && (s.failures() >= TRIES || s.answer().is_some_and(|a| a.pot.is_none())));
         if !unheard {
             return;
         }
         let back = igloo.update(|i| money::give_up(i, Whose::Room, now_secs()));
         if !back.is_zero() {
-            notes.push(
-                Level::Info,
-                "Your buy-in in the game room is back",
-                format!(
-                    "The server didn't answer for a day, so your {} shells came back.",
-                    back.words()
-                ),
-            );
+            notes.push(Level::Info, "Your buy-in in the game room is back", format!("The server didn't answer for a day, so your {} shells came back.", back.words()));
         }
     }
 
     /// Send what waits for the save: a buy-in, and `got`.
-    pub(super) fn send_pots(
-        &mut self,
-        ctx: &egui::Context,
-        igloo: &mut Igloo,
-        notes: &mut Notifications,
-    ) {
+    pub(super) fn send_pots(&mut self, ctx: &egui::Context, igloo: &mut Igloo, notes: &mut Notifications) {
         if self.pots.pending.is_some() {
             if !igloo.settled() {
                 ctx.request_repaint_after(Duration::from_millis(10));
@@ -348,11 +251,7 @@ impl GameRoom {
                         // Not on disk, so not at the table either.
                         igloo.update(|i| money::undo(i, ticket));
                         self.wanted = None;
-                        notes.push(
-                            Level::Error,
-                            "Couldn't take the seat",
-                            "Banada couldn't save first, so nothing was paid. Is the disk full?",
-                        );
+                        notes.push(Level::Error, "Couldn't take the seat", "Banada couldn't save first, so nothing was paid. Is the disk full?");
                     }
                 }
             }
@@ -383,23 +282,11 @@ impl GameRoom {
                         (price.clone(), format!("{price}, {}", stake_time(stake).1))
                     }
                 };
-                Chip {
-                    stake,
-                    short,
-                    name,
-                    why: self.off(save, stake),
-                }
+                Chip { stake, short, name, why: self.off(save, stake) }
             })
             .collect();
         let first = chips[0].stake;
-        (
-            chips,
-            self.pots
-                .picked
-                .get(&(kind.game as u64))
-                .copied()
-                .unwrap_or(first),
-        )
+        (chips, self.pots.picked.get(&(kind.game as u64)).copied().unwrap_or(first))
     }
 
     pub(super) fn pick_stake(&mut self, kind: &GameKind, stake: u32) {
@@ -408,13 +295,7 @@ impl GameRoom {
 
     /// The top row of a pot table: leaving a game that began costs the
     /// buy-in, so it is asked twice. True: leave now.
-    pub(super) fn leave_pot(
-        &mut self,
-        ui: &mut egui::Ui,
-        save: &IglooSave,
-        id: u64,
-        stake: u32,
-    ) -> bool {
+    pub(super) fn leave_pot(&mut self, ui: &mut egui::Ui, save: &IglooSave, id: u64, stake: u32) -> bool {
         if self.pots.leaving != Some(id) {
             if kit::secondary_button(ui, "Give up my seat", true) {
                 self.pots.leaving = Some(id);
@@ -436,30 +317,15 @@ impl GameRoom {
     }
 
     /// What a pot table says above its seats or its board.
-    pub(super) fn pot_header(
-        &self,
-        ui: &mut egui::Ui,
-        save: &IglooSave,
-        room: &RoomView,
-        kind: &GameKind,
-        stake: u32,
-    ) {
+    pub(super) fn pot_header(&self, ui: &mut egui::Ui, save: &IglooSave, room: &RoomView, kind: &GameKind, stake: u32) {
         if !room.over {
             if let Some(line) = pot_line(save, room, stake) {
-                ui.label(
-                    RichText::new(line)
-                        .font(kit::text_strong(16.0))
-                        .color(kit::pal::warm_white()),
-                );
+                ui.label(RichText::new(line).font(kit::text_strong(16.0)).color(kit::pal::warm_white()));
             }
         }
         match self.pots.ends.get(&room.id) {
             Some(sum) if room.over => {
-                ui.label(
-                    RichText::new(money::came_to(sum))
-                        .font(text(15.0))
-                        .color(kit::pal::mint()),
-                );
+                ui.label(RichText::new(money::came_to(sum)).font(text(15.0)).color(kit::pal::mint()));
             }
             _ if !room.over => {
                 if let Some(line) = shares_line(save, room, stake, kind) {

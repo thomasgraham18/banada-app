@@ -6,27 +6,12 @@ use super::{
 };
 
 fn play(night: &Night, presses: &[u32]) -> World {
-    replay(
-        night,
-        &Run {
-            version: night.version,
-            wings: false,
-            presses: presses.to_vec(),
-        },
-    )
-    .unwrap()
+    replay(night, &Run { version: night.version, wings: false, presses: presses.to_vec() }).unwrap()
 }
 
 fn place(night: &Night, w: &World) -> String {
     let cell = w.tick / CELL;
-    format!(
-        "{}: bar {} cell {}, y {:.0}, {:?}",
-        night.name,
-        cell / 8 + 1,
-        cell % 8 + 1,
-        w.y,
-        night.ground_at(w.tick)
-    )
+    format!("{}: bar {} cell {}, y {:.0}, {:?}", night.name, cell / 8 + 1, cell % 8 + 1, w.y, night.ground_at(w.tick))
 }
 
 /// Small made-up numbers, the same every time.
@@ -35,10 +20,7 @@ struct Dice(u64);
 impl Dice {
     /// -n to n.
     fn off(&mut self, n: i32) -> i32 {
-        self.0 = self
-            .0
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
+        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         ((self.0 >> 33) % (2 * n as u64 + 1)) as i32 - n
     }
 }
@@ -54,12 +36,7 @@ fn person(night: &Night, mut w: World, sloppy: f64, slow: f64, seed: u64) -> Wor
     let mut dice = Dice(seed);
     let wrong = (slow / 7.0) as i32;
     let (sloppy, slow) = (ms(night, sloppy), ms(night, slow).max(1) as u32);
-    let hops: Vec<u32> = night
-        .cues
-        .iter()
-        .filter(|c| matches!(night.ground_at(**c), Ground::Ice(_)))
-        .map(|c| c.saturating_add_signed(dice.off(sloppy)))
-        .collect();
+    let hops: Vec<u32> = night.cues.iter().filter(|c| matches!(night.ground_at(**c), Ground::Ice(_))).map(|c| c.saturating_add_signed(dice.off(sloppy))).collect();
     let (mut held, mut let_go) = (false, 0);
     while !w.crashed && !w.home {
         let line = |n: u32| night.path[((w.tick + n) as usize).min(night.path.len() - 1)];
@@ -104,10 +81,7 @@ fn a_run_plays_back_exactly() {
             let again = replay(n, &w.run(n)).unwrap();
             assert_eq!(again, w, "{}", n.name);
         }
-        let old = Run {
-            version: 1,
-            ..Run::default()
-        };
+        let old = Run { version: 1, ..Run::default() };
         assert!(replay(n, &old).is_none());
     }
 }
@@ -117,57 +91,30 @@ fn nobody_needs_to_be_perfect() {
     // How many of 60 tries a steady player gets home at least.
     let at_least = [57, 55, 55, 52, 50, 38];
     for (n, at_least) in nights().iter().zip(at_least) {
-        let clears = |sloppy, slow| {
-            (0..60)
-                .filter(|s| person(n, World::new(false), sloppy, slow, *s).home)
-                .count()
-        };
+        let clears = |sloppy, slow| (0..60).filter(|s| person(n, World::new(false), sloppy, slow, *s).home).count();
         // A steady player gets through, and one all over the place doesn't.
         let steady = clears(40.0, 70.0);
-        println!(
-            "{}: {steady} of 60 at 40 ms, {} at 60, {} at 160",
-            n.name,
-            clears(60.0, 100.0),
-            clears(160.0, 200.0)
-        );
-        assert!(
-            steady >= at_least,
-            "{}: only {steady} of 60; {}",
-            n.name,
-            place(n, &person(n, World::new(false), 40.0, 70.0, 1))
-        );
+        println!("{}: {steady} of 60 at 40 ms, {} at 60, {} at 160", n.name, clears(60.0, 100.0), clears(160.0, 200.0));
+        assert!(steady >= at_least, "{}: only {steady} of 60; {}", n.name, place(n, &person(n, World::new(false), 40.0, 70.0, 1)));
         assert!(clears(160.0, 200.0) < 30, "{}", n.name);
     }
 }
 
 #[test]
 fn nights_get_harder() {
-    let hops: Vec<f64> = nights()
-        .iter()
-        .map(|n| n.cues.len() as f64 / f64::from(n.len()) * n.ticks_a_second())
-        .collect();
+    let hops: Vec<f64> = nights().iter().map(|n| n.cues.len() as f64 / f64::from(n.len()) * n.ticks_a_second()).collect();
     println!("{hops:.2?}");
     assert!(hops.last() > hops.first());
     assert!(nights().windows(2).all(|n| n[0].bpm < n[1].bpm));
     let has = |i: usize, g: Ground| nights()[i].ground.contains(&g);
     // Water comes with the third Night, open air with the fourth.
-    assert_eq!(
-        [0, 1, 2, 3, 4, 5].map(|i| has(i, Ground::Water)),
-        [false, false, true, true, true, true]
-    );
-    assert_eq!(
-        [0, 1, 2, 3, 4, 5].map(|i| has(i, Ground::Air)),
-        [false, false, false, true, true, true]
-    );
+    assert_eq!([0, 1, 2, 3, 4, 5].map(|i| has(i, Ground::Water)), [false, false, true, true, true, true]);
+    assert_eq!([0, 1, 2, 3, 4, 5].map(|i| has(i, Ground::Air)), [false, false, false, true, true, true]);
     for n in nights() {
         let seconds = f64::from(n.len()) / n.ticks_a_second();
         assert!((60.0..95.0).contains(&seconds), "{}: {seconds}", n.name);
         // A bar to settle in, and one to come home.
-        assert!(
-            n.cues[0] >= 8 * CELL && n.cues[n.cues.len() - 1] + 8 * CELL <= n.len(),
-            "{}",
-            n.name
-        );
+        assert!(n.cues[0] >= 8 * CELL && n.cues[n.cues.len() - 1] + 8 * CELL <= n.len(), "{}", n.name);
     }
 }
 
@@ -195,14 +142,7 @@ fn fetch(n: &Night, pearl: usize) -> bool {
                 let mut w = w.clone();
                 (0..6).for_each(|_| w.step(n, held));
                 w.presses.clear();
-                let key = (
-                    (w.y / 2.0) as i32,
-                    (w.v * 4.0) as i32,
-                    held,
-                    w.flaps,
-                    w.pearls[pearl],
-                    w.standing,
-                );
+                let key = ((w.y / 2.0) as i32, (w.v * 4.0) as i32, held, w.flaps, w.pearls[pearl], w.standing);
                 if !w.crashed && (w.tick <= at + CELL || w.pearls[pearl]) && seen.insert(key) {
                     next.push(w);
                 }
@@ -211,30 +151,14 @@ fn fetch(n: &Night, pearl: usize) -> bool {
         all = next;
         tick += 6;
     }
-    all.into_iter()
-        .any(|w| w.pearls[pearl] && person(n, w, 0.0, 0.0, 1).home)
+    all.into_iter().any(|w| w.pearls[pearl] && person(n, w, 0.0, 0.0, 1).home)
 }
 
 #[test]
 fn every_pearl_can_be_fetched() {
     let lost: Vec<String> = std::thread::scope(|s| {
-        let all: Vec<_> = nights()
-            .iter()
-            .flat_map(|n| (0..3).map(move |p| (n, p)))
-            .map(|(n, p)| (n, p, s.spawn(move || fetch(n, p))))
-            .collect();
-        all.into_iter()
-            .filter_map(|(n, p, found)| {
-                (!found.join().unwrap()).then(|| {
-                    format!(
-                        "{}: pearl {} at cell {}",
-                        n.name,
-                        p + 1,
-                        n.pearls[p].0 / CELL
-                    )
-                })
-            })
-            .collect()
+        let all: Vec<_> = nights().iter().flat_map(|n| (0..3).map(move |p| (n, p))).map(|(n, p)| (n, p, s.spawn(move || fetch(n, p)))).collect();
+        all.into_iter().filter_map(|(n, p, found)| (!found.join().unwrap()).then(|| format!("{}: pearl {} at cell {}", n.name, p + 1, n.pearls[p].0 / CELL))).collect()
     });
     assert!(lost.is_empty(), "{lost:#?}");
 }
@@ -257,11 +181,7 @@ fn on_the_beat_is_a_tight_window() {
             let held = w.tick >= cue + late && w.tick < cue + late + 3;
             w.step(n, held);
         }
-        assert_eq!(
-            (w.last_press, w.streak > 0, w.flawless()),
-            (Some((cue + late, on)), on, on),
-            "{late}"
-        );
+        assert_eq!((w.last_press, w.streak > 0, w.flawless()), (Some((cue + late, on)), on, on), "{late}");
     }
 }
 
@@ -270,15 +190,7 @@ fn owls_and_puffins_have_a_flap_more() {
     let n = &nights()[3];
     let cliff = n.ground.iter().position(|g| *g == Ground::Air).unwrap() as u32 * CELL;
     let flaps = |wings| {
-        let mut w = replay(
-            n,
-            &Run {
-                version: n.version,
-                wings,
-                presses: n.way.iter().copied().filter(|t| *t < cliff).collect(),
-            },
-        )
-        .unwrap();
+        let mut w = replay(n, &Run { version: n.version, wings, presses: n.way.iter().copied().filter(|t| *t < cliff).collect() }).unwrap();
         // It fell into the sea with every flap left.
         std::mem::take(&mut w.flaps)
     };
@@ -291,25 +203,16 @@ fn hazards_sit_on_the_grid() {
         assert!(n.things.iter().all(|(t, _)| t % CELL == 0));
         assert!(n.cues.iter().all(|t| t % CELL == 0));
         // A gate leaves room for the buddy and some.
-        assert!(n
-            .things
-            .iter()
-            .all(|(_, t)| !matches!(t, Thing::Gate(a, b) if b - a < 2.4 * World::TALL)));
+        assert!(n.things.iter().all(|(_, t)| !matches!(t, Thing::Gate(a, b) if b - a < 2.4 * World::TALL)));
     }
 }
 
 #[test]
 fn a_broken_night_says_where() {
     let head = "night X\nbpm 100\nkey A minor\ntune A\nchords Am F C G\nA\n";
-    let says = |lanes: &str| {
-        Night::parse(&format!("{head}{lanes}"))
-            .err()
-            .unwrap_or_default()
-    };
+    let says = |lanes: &str| Night::parse(&format!("{head}{lanes}")).err().unwrap_or_default();
     assert!(says("ice .1......|........|........|.......").contains("needs 4 bars"));
     assert!(says("ice .1......|..1.....|.12.....|........").contains("no time to land"));
     assert!(says("ice .1......|........|........|........").contains("pearls"));
-    assert!(
-        says("ice g.......|...g....|........|........").contains("doesn't belong at bar 2, cell 4")
-    );
+    assert!(says("ice g.......|...g....|........|........").contains("doesn't belong at bar 2, cell 4"));
 }

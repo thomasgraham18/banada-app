@@ -4,7 +4,10 @@
 //!
 //! Time is egui's (`input.time`), places are units.
 
-use std::{collections::HashMap, hash::Hash};
+use std::{
+    collections::HashMap,
+    hash::Hash,
+};
 
 use eframe::egui::{pos2, vec2, Id, Pos2};
 
@@ -72,22 +75,9 @@ impl Motion {
     }
 
     fn thing(&mut self, id: Id, at: Pos2, hidden: bool) -> &mut Thing {
-        let born = if self.settled || !self.moves {
-            f64::NEG_INFINITY
-        } else {
-            self.now
-        };
+        let born = if self.settled || !self.moves { f64::NEG_INFINITY } else { self.now };
         let frame = self.frame;
-        let thing = self.things.entry(id).or_insert(Thing {
-            seen: frame,
-            born,
-            from: at,
-            to: at,
-            since: f64::NEG_INFINITY,
-            hidden,
-            turned: f64::NEG_INFINITY,
-            nudged: f64::NEG_INFINITY,
-        });
+        let thing = self.things.entry(id).or_insert(Thing { seen: frame, born, from: at, to: at, since: f64::NEG_INFINITY, hidden, turned: f64::NEG_INFINITY, nudged: f64::NEG_INFINITY });
         thing.seen = frame;
         thing
     }
@@ -131,18 +121,10 @@ impl Motion {
     /// where it lies), turned, grown and faded in. `shoe`: the shoe's mouth.
     pub fn deal(&mut self, id: Id, centre: Pos2, shoe: Pos2) -> Xf {
         let born = self.thing(id, centre, false).born;
-        let Some(t) = self.part(born, SLIDE) else {
-            return Xf::about(centre);
-        };
+        let Some(t) = self.part(born, SLIDE) else { return Xf::about(centre) };
         let p = bezier(SOFT, t);
         let away = pos2(shoe.x - 20.0, shoe.y + 14.0) - centre;
-        Xf {
-            shift: away * (1.0 - p),
-            angle: (-28.0_f32).to_radians() * (1.0 - p),
-            scale: vec2(1.0, 1.0) * (0.45 + 0.55 * p),
-            alpha: (p / 0.15).min(1.0),
-            ..Xf::about(centre)
-        }
+        Xf { shift: away * (1.0 - p), angle: (-28.0_f32).to_radians() * (1.0 - p), scale: vec2(1.0, 1.0) * (0.45 + 0.55 * p), alpha: (p / 0.15).min(1.0), ..Xf::about(centre) }
     }
 
     /// The hidden card's turn: how narrow it is, 1 when done. `hidden`: its
@@ -156,9 +138,7 @@ impl Motion {
         thing.hidden = hidden;
         let turned = thing.turned;
         match self.part(turned, FLIP) {
-            Some(t) => ((1.0 - bezier(SOFT, t)) * std::f32::consts::FRAC_PI_2)
-                .cos()
-                .max(0.0),
+            Some(t) => ((1.0 - bezier(SOFT, t)) * std::f32::consts::FRAC_PI_2).cos().max(0.0),
             None => 1.0,
         }
     }
@@ -166,9 +146,7 @@ impl Motion {
     /// Words that pop up: their size and how much they show.
     pub fn pop(&mut self, id: Id) -> (f32, f32) {
         let born = self.thing(id, Pos2::ZERO, false).born;
-        let Some(t) = self.part(born, POP) else {
-            return (1.0, 1.0);
-        };
+        let Some(t) = self.part(born, POP) else { return (1.0, 1.0) };
         let p = bezier(SOFT, t);
         if p < 0.7 {
             (0.8 + 0.26 * p / 0.7, p / 0.7)
@@ -195,9 +173,7 @@ impl Motion {
     /// whether it is drawn or not.
     pub fn shake(&mut self, id: Id) -> f32 {
         let since = self.thing(id, Pos2::ZERO, false).nudged;
-        let Some(t) = self.part(since, NUDGE) else {
-            return 0.0;
-        };
+        let Some(t) = self.part(since, NUDGE) else { return 0.0 };
         let steps = [0.0, -5.0, 5.0, -3.0, 0.0];
         let at = bezier(SOFT, t) * 4.0;
         let i = (at as usize).min(3);
@@ -225,10 +201,7 @@ mod tests {
         motion.begin(10.6, true);
         assert_eq!(motion.slide(card, at + vec2(50.0, 0.0), 0.28), at);
         motion.begin(11.0, true);
-        assert_eq!(
-            motion.slide(card, at + vec2(50.0, 0.0), 0.28),
-            at + vec2(50.0, 0.0)
-        );
+        assert_eq!(motion.slide(card, at + vec2(50.0, 0.0), 0.28), at + vec2(50.0, 0.0));
         // Without movement, and found on disk: it lies there.
         motion.begin(12.0, false);
         assert_eq!(motion.deal(key("card", 2), at, shoe), Xf::about(at));

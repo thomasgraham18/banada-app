@@ -95,11 +95,7 @@ impl World {
     pub const TALL: f32 = 44.0;
 
     pub fn new(wings: bool) -> World {
-        World {
-            standing: true,
-            wings,
-            ..World::default()
-        }
+        World { standing: true, wings, ..World::default() }
     }
 
     /// Whether every hop so far was on its beat.
@@ -113,19 +109,11 @@ impl World {
     }
 
     pub fn percent(&self, night: &Night) -> u32 {
-        if self.home {
-            100
-        } else {
-            (self.tick * 100 / night.len()).min(99)
-        }
+        if self.home { 100 } else { (self.tick * 100 / night.len()).min(99) }
     }
 
     pub fn run(&self, night: &Night) -> Run {
-        Run {
-            version: night.version,
-            wings: self.wings,
-            presses: self.presses.clone(),
-        }
+        Run { version: night.version, wings: self.wings, presses: self.presses.clone() }
     }
 
     /// One tick, with Space down or not.
@@ -158,11 +146,7 @@ impl World {
     fn enter(&mut self, night: &Night, ground: Ground) {
         if ground == Ground::Air {
             let (from, to) = night.zone(self.tick);
-            let needs = night
-                .cues
-                .iter()
-                .filter(|c| (from..to).contains(*c))
-                .count() as u32;
+            let needs = night.cues.iter().filter(|c| (from..to).contains(*c)).count() as u32;
             self.flaps = needs + SPARE + u32::from(self.wings);
             // A hop over the edge doesn't shoot it up: the air is thin.
             self.v = self.v.min(FLAP);
@@ -189,11 +173,7 @@ impl World {
     }
 
     fn slide(&mut self, night: &Night, pressed: bool) {
-        self.wants = if pressed {
-            EARLY
-        } else {
-            self.wants.saturating_sub(1)
-        };
+        self.wants = if pressed { EARLY } else { self.wants.saturating_sub(1) };
         let floor = self.floor(night);
         if self.standing && self.y > floor {
             // Off an edge.
@@ -280,11 +260,7 @@ impl World {
 
     /// A cue whose time is over was hit or missed.
     fn keep_time(&mut self, night: &Night) {
-        while night
-            .cues
-            .get(self.next_cue)
-            .is_some_and(|c| self.tick >= c + ON_BEAT)
-        {
+        while night.cues.get(self.next_cue).is_some_and(|c| self.tick >= c + ON_BEAT) {
             if std::mem::take(&mut self.hit_next) {
                 self.hits += 1;
             } else {
@@ -298,30 +274,22 @@ impl World {
         // Nothing reaches further than this many ticks.
         const REACH: u32 = 12;
         let first = night.things.partition_point(|(t, _)| t + REACH < self.tick);
-        for (at, thing) in night.things[first..]
-            .iter()
-            .take_while(|(t, _)| *t <= self.tick + REACH)
-        {
+        for (at, thing) in night.things[first..].iter().take_while(|(t, _)| *t <= self.tick + REACH) {
             let away = at.abs_diff(self.tick) as f32 * SPEED;
             let base = match night.ground_at(*at) {
                 Ground::Ice(h) => f32::from(h) * BLOCK,
                 _ => 0.0,
             };
             self.crashed |= match thing {
-                Thing::Spikes(n) => {
-                    away < f32::from(*n) * 9.0 + Self::HALF - 7.0 && self.y < base + 30.0
-                }
+                Thing::Spikes(n) => away < f32::from(*n) * 9.0 + Self::HALF - 7.0 && self.y < base + 30.0,
                 Thing::Hole => away < 32.0 && self.y < base + 3.0,
-                Thing::Gate(low, high) => {
-                    away < 18.0 + Self::HALF && (self.y < *low || self.y + Self::TALL > *high)
-                }
+                Thing::Gate(low, high) => away < 18.0 + Self::HALF && (self.y < *low || self.y + Self::TALL > *high),
             };
         }
         for (have, (at, y)) in self.pearls.iter_mut().zip(&night.pearls) {
             const SIZE: f32 = 12.0;
             let away = at.abs_diff(self.tick) as f32 * SPEED;
-            *have |=
-                away < Self::HALF + SIZE && (self.y - SIZE..self.y + Self::TALL + SIZE).contains(y);
+            *have |= away < Self::HALF + SIZE && (self.y - SIZE..self.y + Self::TALL + SIZE).contains(y);
         }
     }
 }

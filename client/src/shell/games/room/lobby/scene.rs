@@ -8,9 +8,7 @@ use banada_ui::{
     fit::Fit,
     igloo_art, mono_bold, text, text_strong,
 };
-use eframe::egui::{
-    self, vec2, Align, Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2,
-};
+use eframe::egui::{self, vec2, Align, Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 
 use super::games::Picture;
 use crate::shell::{buddy, games::at_the_table};
@@ -44,13 +42,7 @@ pub struct Scene<'a> {
 /// Where the dashed seats go, the middle of each, by how many there are. A
 /// large table shows five: more would stand over the buddy.
 fn seats(others: usize) -> &'static [(f32, f32)] {
-    const ALL: [(f32, f32); 5] = [
-        (376.0, 501.0),
-        (914.0, 501.0),
-        (1036.0, 521.0),
-        (1146.0, 561.0),
-        (1236.0, 621.0),
-    ];
+    const ALL: [(f32, f32); 5] = [(376.0, 501.0), (914.0, 501.0), (1036.0, 521.0), (1146.0, 561.0), (1236.0, 621.0)];
     match others {
         // Two play: the one other sits at the right.
         1 => &ALL[1..2],
@@ -68,22 +60,11 @@ pub fn draw(ui: &egui::Ui, fit: Fit, scene: &Scene) {
     let middle = TABLE_TOP + head + half;
     // The lamp's light.
     let lamp = scene.deep / 2.0;
-    kit::fit::pool(
-        painter,
-        fit.pos(645.0, 330.0 + lamp),
-        fit.vec(600.0, 390.0 + lamp),
-        pink.gamma_multiply(0.12 * kit::look().glow),
-    );
+    kit::fit::pool(painter, fit.pos(645.0, 330.0 + lamp), fit.vec(600.0, 390.0 + lamp), pink.gamma_multiply(0.12 * kit::look().glow));
     sign(painter, fit, scene);
 
     let still = at_the_table(ui, scene.moves);
-    igloo_art::paint_walrus(
-        painter,
-        fit.pos(645.0, 625.0 + head),
-        fit.len(405.0 + head / 2.0),
-        igloo_art::Walrus::Calm,
-        still,
-    );
+    igloo_art::paint_walrus(painter, fit.pos(645.0, 625.0 + head), fit.len(405.0 + head / 2.0), igloo_art::Walrus::Calm, still);
     // Alone, without its aura, looking at the table.
     let size = fit.len(330.0);
     let feet = buddy::standing(&scene.dressed, fit.pos(187.0, 690.0 + head), size);
@@ -101,30 +82,8 @@ pub fn draw(ui: &egui::Ui, fit: Fit, scene: &Scene) {
     (scene.picture)(painter, art.translate(vec2(0.0, drop)), scene.color);
 
     let words = |x: f32, width: f32, name: &str, under: &str, color: Color32| {
-        fit.words(
-            painter,
-            x,
-            middle - 21.0,
-            Align::Center,
-            text_strong,
-            25.0,
-            0.0,
-            kit::pal::text(),
-            width,
-            name,
-        );
-        fit.words(
-            painter,
-            x,
-            middle + 11.0,
-            Align::Center,
-            mono_bold,
-            16.0,
-            0.16,
-            color,
-            width,
-            &under.to_uppercase(),
-        );
+        fit.words(painter, x, middle - 21.0, Align::Center, text_strong, 25.0, 0.0, kit::pal::text(), width, name);
+        fit.words(painter, x, middle + 11.0, Align::Center, mono_bold, 16.0, 0.16, color, width, &under.to_uppercase());
     };
     words(220.0, 200.0, scene.name, "You", kit::accent());
     if let Some((least, most)) = scene.players {
@@ -133,13 +92,7 @@ pub fn draw(ui: &egui::Ui, fit: Fit, scene: &Scene) {
         if fit.len(330.0) < 125.0 && least < most {
             players = players.replace(" players", "");
         }
-        words(
-            1045.0,
-            330.0,
-            &format!("{} free", kit::plural(others, "seat")),
-            &players,
-            kit::pal::muted(),
-        );
+        words(1045.0, 330.0, &format!("{} free", kit::plural(others, "seat")), &players, kit::pal::muted());
     }
 }
 
@@ -154,46 +107,17 @@ pub fn players_words((least, most): (usize, usize)) -> String {
 
 /// The neon sign, hung over the table: the game's name in its colour.
 fn sign(painter: &Painter, fit: Fit, scene: &Scene) {
-    let color = if scene.sign.is_some() {
-        scene.color
-    } else {
-        kit::pal::cards()
-    };
+    let color = if scene.sign.is_some() { scene.color } else { kit::pal::cards() };
     for x in [330.0, 960.0] {
-        painter.line_segment(
-            [fit.pos(x, 0.0), fit.pos(x, 44.0)],
-            Stroke::new(fit.len(3.0).max(1.0), kit::look().line),
-        );
+        painter.line_segment([fit.pos(x, 0.0), fit.pos(x, 44.0)], Stroke::new(fit.len(3.0).max(1.0), kit::look().line));
     }
     let plate = fit.rect(195.0, 44.0, 900.0, 170.0);
     painter.rect_filled(plate, fit.len(34.0), kit::look().ground);
     fit.card(painter, plate, 34.0, 3.5, color, 1.0);
-    painter.rect_stroke(
-        fit.rect(207.0, 56.0, 876.0, 146.0),
-        fit.len(25.0),
-        Stroke::new(fit.len(2.0).max(1.0), color.gamma_multiply(0.35)),
-        StrokeKind::Inside,
-    );
+    painter.rect_stroke(fit.rect(207.0, 56.0, 876.0, 146.0), fit.len(25.0), Stroke::new(fit.len(2.0).max(1.0), color.gamma_multiply(0.35)), StrokeKind::Inside);
     match scene.sign {
-        Some(name) => fit.title_in(
-            painter,
-            645.0,
-            131.0,
-            Align::Center,
-            100.0,
-            830.0,
-            (Color32::WHITE.lerp_to_gamma(color, 0.55), color),
-            name,
-        ),
-        None => fit.title(
-            painter,
-            645.0,
-            131.0,
-            Align::Center,
-            88.0,
-            850.0,
-            "Mr. Walrus\u{2019}s game room",
-        ),
+        Some(name) => fit.title_in(painter, 645.0, 131.0, Align::Center, 100.0, 830.0, (Color32::WHITE.lerp_to_gamma(color, 0.55), color), name),
+        None => fit.title(painter, 645.0, 131.0, Align::Center, 88.0, 850.0, "Mr. Walrus\u{2019}s game room"),
     };
 }
 
@@ -222,18 +146,9 @@ fn ellipse(center: Pos2, radius: Vec2) -> Vec<Pos2> {
 fn neon(painter: &Painter, fit: Fit, points: Vec<Pos2>, width: f32, color: Color32) {
     let strength = kit::look().glow;
     for (extra, alpha) in [(22.0, 0.05), (14.0, 0.09), (8.0, 0.16), (4.0, 0.22)] {
-        painter.add(Shape::line(
-            points.clone(),
-            Stroke::new(
-                fit.len(width + extra),
-                color.gamma_multiply(alpha * strength),
-            ),
-        ));
+        painter.add(Shape::line(points.clone(), Stroke::new(fit.len(width + extra), color.gamma_multiply(alpha * strength))));
     }
-    painter.add(Shape::line(
-        points,
-        Stroke::new(fit.len(width).max(1.0), color),
-    ));
+    painter.add(Shape::line(points, Stroke::new(fit.len(width).max(1.0), color)));
 }
 
 /// The table: its side, and its cloth lit in the game's colour, its middle at
@@ -248,28 +163,13 @@ fn cloth(painter: &Painter, fit: Fit, color: Color32, middle: f32, half: f32) {
         (0..=32).map(move |i| {
             let t = i as f32 / 32.0;
             let u = 1.0 - t;
-            let along = |f: fn(&(f32, f32)) -> f32| {
-                u * u * u * f(&p[0])
-                    + 3.0 * u * u * t * f(&p[1])
-                    + 3.0 * u * t * t * f(&p[2])
-                    + t * t * t * f(&p[3])
-            };
+            let along = |f: fn(&(f32, f32)) -> f32| u * u * u * f(&p[0]) + 3.0 * u * u * t * f(&p[1]) + 3.0 * u * t * t * f(&p[2]) + t * t * t * f(&p[3]);
             at(along(|p| p.0), along(|p| p.1))
         })
     };
     let mut side = vec![at(45.0, 0.0)];
-    side.extend(bezier([
-        (45.0, 20.0),
-        (45.0, 120.0),
-        (315.0, 205.0),
-        (645.0, 200.0),
-    ]));
-    side.extend(bezier([
-        (645.0, 200.0),
-        (975.0, 195.0),
-        (1245.0, 120.0),
-        (1245.0, 20.0),
-    ]));
+    side.extend(bezier([(45.0, 20.0), (45.0, 120.0), (315.0, 205.0), (645.0, 200.0)]));
+    side.extend(bezier([(645.0, 200.0), (975.0, 195.0), (1245.0, 120.0), (1245.0, 20.0)]));
     side.push(at(1245.0, 0.0));
     painter.add(Shape::convex_polygon(side.clone(), dark, Stroke::NONE));
     neon(painter, fit, side, 3.0, rim);
@@ -287,10 +187,7 @@ fn cloth(painter: &Painter, fit: Fit, color: Color32, middle: f32, half: f32) {
     }
     painter.add(Shape::mesh(mesh));
     neon(painter, fit, ring, 4.0, color);
-    painter.add(Shape::line(
-        ellipse(center, fit.vec(545.0, half - 25.0)),
-        Stroke::new(fit.len(2.0).max(1.0), color.gamma_multiply(0.35)),
-    ));
+    painter.add(Shape::line(ellipse(center, fit.vec(545.0, half - 25.0)), Stroke::new(fit.len(2.0).max(1.0), color.gamma_multiply(0.35))));
 }
 
 /// How long a game takes to land.

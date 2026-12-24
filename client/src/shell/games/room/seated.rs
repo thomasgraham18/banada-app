@@ -10,10 +10,7 @@ use banada_ui::{self as kit, buddy::Dressed, space, text, text_strong};
 use eframe::egui::{self, RichText};
 use serde_json::Value;
 
-use super::{
-    dice, kind_of, now_ms, pot, screens::screen, screens::SeatFace, screens::Seated, GameRoom, ME,
-    SOLO,
-};
+use super::{dice, kind_of, now_ms, pot, screens::screen, screens::SeatFace, screens::Seated, GameRoom, ME, SOLO};
 use crate::shell::{
     buddy::{self, lineup},
     games::{levels, Desk},
@@ -21,20 +18,10 @@ use crate::shell::{
 
 impl GameRoom {
     /// One table: waiting for the start, or the game.
-    pub(super) fn table(
-        &mut self,
-        ui: &mut egui::Ui,
-        id: u64,
-        desk: &mut Desk,
-        friends: &[Friend],
-    ) {
+    pub(super) fn table(&mut self, ui: &mut egui::Ui, id: u64, desk: &mut Desk, friends: &[Friend]) {
         let Some(room) = self.room(id) else { return };
-        let Some(kind) = kind_of(room.game) else {
-            return;
-        };
-        let faces: Vec<SeatFace> = (0..room.seats.len())
-            .map(|i| face(&room, i, desk, friends))
-            .collect();
+        let Some(kind) = kind_of(room.game) else { return };
+        let faces: Vec<SeatFace> = (0..room.seats.len()).map(|i| face(&room, i, desk, friends)).collect();
         let mut leave = false;
         ui.horizontal(|ui| {
             if kit::secondary_button(ui, "All tables", true) {
@@ -43,15 +30,7 @@ impl GameRoom {
             if room.your.is_some() && !room.over && !room.settling {
                 leave = match room.stake {
                     Some(stake) if room.started => self.leave_pot(ui, desk.igloo.get(), id, stake),
-                    _ => kit::secondary_button(
-                        ui,
-                        if room.started {
-                            "Give up my seat"
-                        } else {
-                            "Leave"
-                        },
-                        true,
-                    ),
+                    _ => kit::secondary_button(ui, if room.started { "Give up my seat" } else { "Leave" }, true),
                 };
             }
         });
@@ -67,11 +46,7 @@ impl GameRoom {
             return;
         }
         if room.settling {
-            ui.label(
-                RichText::new("Counting the pot.")
-                    .font(text(14.0))
-                    .color(kit::pal::text()),
-            );
+            ui.label(RichText::new("Counting the pot.").font(text(14.0)).color(kit::pal::text()));
             return;
         }
         if let Some(stake) = room.stake {
@@ -83,45 +58,24 @@ impl GameRoom {
             if host {
                 // A pot is for friends only: no buddies make up the numbers.
                 let pot = room.stake.is_some();
-                let least = if pot {
-                    kind.min.clamp(2, MOST_SEATS)
-                } else {
-                    kind.min
-                };
+                let least = if pot { kind.min.clamp(2, MOST_SEATS) } else { kind.min };
                 let free = kind.fill.saturating_sub(room.seats.len());
                 let gone = room.seats.iter().position(|s| pot && s.away);
                 ui.horizontal(|ui| {
-                    if kit::primary_button(ui, "Start", room.seats.len() >= least && gone.is_none())
-                    {
-                        self.send(Ask::Start {
-                            room: id,
-                            buddies: 0,
-                        });
+                    if kit::primary_button(ui, "Start", room.seats.len() >= least && gone.is_none()) {
+                        self.send(Ask::Start { room: id, buddies: 0 });
                     }
                     if !pot && free > 0 && kit::secondary_button(ui, "Start with buddies", true) {
-                        self.send(Ask::Start {
-                            room: id,
-                            buddies: free.min(u8::MAX as usize) as u8,
-                        });
+                        self.send(Ask::Start { room: id, buddies: free.min(u8::MAX as usize) as u8 });
                     }
                 });
                 if let Some(i) = gone {
-                    pot::note(
-                        ui,
-                        &format!(
-                            "{} is away. A game for shells starts when everyone is here.",
-                            faces[i].name
-                        ),
-                    );
+                    pot::note(ui, &format!("{} is away. A game for shells starts when everyone is here.", faces[i].name));
                 }
             } else if room.your.is_none() {
                 let why = room.stake.and_then(|n| self.off(desk.igloo.get(), n));
                 let label = room.stake.map_or("Join", |_| pot::SIT);
-                if kit::primary_button(
-                    ui,
-                    label,
-                    room.stake.is_none() || (why.is_none() && self.free()),
-                ) {
+                if kit::primary_button(ui, label, room.stake.is_none() || (why.is_none() && self.free())) {
                     self.sit(desk.igloo, &room);
                     ui.ctx().request_repaint();
                 }
@@ -132,39 +86,17 @@ impl GameRoom {
             return;
         }
         if room.over && kit::secondary_button(ui, "Copy result", true) {
-            let me = desk
-                .settings
-                .get()
-                .account
-                .as_ref()
-                .map_or("A friend", |a| a.name.as_str());
-            let names: Vec<&str> = faces
-                .iter()
-                .enumerate()
-                .map(|(i, f)| {
-                    if room.your == Some(i) {
-                        me
-                    } else {
-                        f.name.as_str()
-                    }
-                })
-                .collect();
-            ui.ctx()
-                .copy_text(result_words(kind.name, &names, &room.winners));
+            let me = desk.settings.get().account.as_ref().map_or("A friend", |a| a.name.as_str());
+            let names: Vec<&str> = faces.iter().enumerate().map(|(i, f)| if room.your == Some(i) { me } else { f.name.as_str() }).collect();
+            ui.ctx().copy_text(result_words(kind.name, &names, &room.winners));
         }
         if room.over && id >= SOLO && kit::primary_button(ui, "Play again", true) {
-            let options = self
-                .solo
-                .iter()
-                .find(|r| r.id == id)
-                .map_or(Value::Null, |r| r.save().options().clone());
+            let options = self.solo.iter().find(|r| r.id == id).map_or(Value::Null, |r| r.save().options().clone());
             self.open_solo(room.game, options, desk, friends);
             return;
         }
         let Some(view) = &room.view else { return };
-        let Some((_, held)) = &mut self.at else {
-            return;
-        };
+        let Some((_, held)) = &mut self.at else { return };
         if held.is_none() {
             *held = screen(room.game).map(|s| s.1);
         }
@@ -199,14 +131,8 @@ fn result_words(game: &str, names: &[&str], winners: &[usize]) -> String {
         Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
         _ => list.concat(),
     };
-    let won: Vec<&str> = winners
-        .iter()
-        .filter_map(|&i| names.get(i).copied())
-        .collect();
-    let lost: Vec<&str> = (0..names.len())
-        .filter(|i| !winners.contains(i))
-        .map(|i| names[i])
-        .collect();
+    let won: Vec<&str> = winners.iter().filter_map(|&i| names.get(i).copied()).collect();
+    let lost: Vec<&str> = (0..names.len()).filter(|i| !winners.contains(i)).map(|i| names[i]).collect();
     match () {
         _ if won.is_empty() => format!("{game} in Banada: {} drew.", join(names)),
         _ if lost.is_empty() => format!("{game} in Banada: {} won.", join(&won)),
@@ -223,35 +149,13 @@ pub(super) fn face(room: &RoomView, i: usize, desk: &Desk, friends: &[Friend]) -
         _ if you => ("You".to_owned(), Some(desk.dressed())),
         Some(f) => {
             // A friend goes by their own name; their buddy alone by its own.
-            let name = if seat.buddy {
-                f.card.name.clone()
-            } else {
-                lineup::owner(f).to_owned()
-            };
-            (
-                name,
-                Some(Dressed {
-                    crown: f.crown || f.night_crown,
-                    star: f.night_crown,
-                    ..Dressed::from_card(&f.card)
-                }),
-            )
+            let name = if seat.buddy { f.card.name.clone() } else { lineup::owner(f).to_owned() };
+            (name, Some(Dressed { crown: f.crown || f.night_crown, star: f.night_crown, ..Dressed::from_card(&f.card) }))
         }
-        None if seat.buddy => (
-            "A buddy".to_owned(),
-            Some(Dressed::plain(buddy::of(desk.settings.get()).buddy)),
-        ),
+        None if seat.buddy => ("A buddy".to_owned(), Some(Dressed::plain(buddy::of(desk.settings.get()).buddy))),
         None => ("A friend".to_owned(), None),
     };
-    SeatFace {
-        name,
-        dressed,
-        buddy: seat.buddy,
-        away: seat.away,
-        standing: friend
-            .filter(|_| !you)
-            .and_then(|f| f.card.shown(f.standing)),
-    }
+    SeatFace { name, dressed, buddy: seat.buddy, away: seat.away, standing: friend.filter(|_| !you).and_then(|f| f.card.shown(f.standing)) }
 }
 
 /// The seats before the start.
@@ -267,30 +171,13 @@ fn waiting(ui: &mut egui::Ui, room: &RoomView, faces: &[SeatFace]) {
             let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
             let at = egui::pos2(rect.center().x, rect.bottom() - 10.0);
             let Some(standing) = &face.standing else {
-                painter.text(
-                    at,
-                    egui::Align2::CENTER_CENTER,
-                    &face.name,
-                    text_strong(13.0),
-                    kit::pal::warm_white(),
-                );
+                painter.text(at, egui::Align2::CENTER_CENTER, &face.name, text_strong(13.0), kit::pal::warm_white());
                 continue;
             };
             let tag = levels::rank_tag_width(&painter, 18.0, standing);
-            let whole = painter
-                .layout_no_wrap(face.name.clone(), text_strong(13.0), kit::pal::warm_white())
-                .size()
-                .x;
+            let whole = painter.layout_no_wrap(face.name.clone(), text_strong(13.0), kit::pal::warm_white()).size().x;
             // The rank before a buddy's own name, where the whole name still fits.
-            let mark = face.dressed.as_ref().filter(|_| face.buddy).map(|d| {
-                levels::rank_mark(
-                    &painter,
-                    d.branch(),
-                    standing,
-                    text_strong(13.0),
-                    kit::pal::warm_white(),
-                )
-            });
+            let mark = face.dressed.as_ref().filter(|_| face.buddy).map(|d| levels::rank_mark(&painter, d.branch(), standing, text_strong(13.0), kit::pal::warm_white()));
             let mark = mark.filter(|m| tag + 4.0 + m.width() + whole <= rect.width());
             let before = mark.as_ref().map_or(0.0, levels::RankMark::width);
             let room = rect.width() - tag - 4.0 - before;
@@ -298,27 +185,12 @@ fn waiting(ui: &mut egui::Ui, room: &RoomView, faces: &[SeatFace]) {
             levels::rank_tag(&painter, left, 18.0, standing);
             let bar = mark.and_then(|m| m.paint(&painter, left + egui::vec2(tag + 4.0, 0.0)));
             levels::classified_hover(ui, bar);
-            kit::paint::text_elided(
-                &painter,
-                left + egui::vec2(tag + 4.0 + before, 0.0),
-                &face.name,
-                text_strong(13.0),
-                kit::pal::warm_white(),
-                room,
-            );
+            kit::paint::text_elided(&painter, left + egui::vec2(tag + 4.0 + before, 0.0), &face.name, text_strong(13.0), kit::pal::warm_white(), room);
         }
     });
     ui.add_space(space::S);
-    let line = if room.seats.len() < 2 {
-        "Waiting for the others."
-    } else {
-        "Start when everyone's in."
-    };
-    ui.label(
-        RichText::new(line)
-            .font(text(13.0))
-            .color(kit::pal::muted()),
-    );
+    let line = if room.seats.len() < 2 { "Waiting for the others." } else { "Start when everyone's in." };
+    ui.label(RichText::new(line).font(text(13.0)).color(kit::pal::muted()));
     ui.add_space(space::S);
 }
 
@@ -329,17 +201,8 @@ mod result_tests {
     #[test]
     fn a_result_reads_as_a_sentence() {
         let names = ["Sam", "Jo", "Ash"];
-        assert_eq!(
-            result_words("Chess", &names[..2], &[1]),
-            "Chess in Banada: Jo beat Sam."
-        );
-        assert_eq!(
-            result_words("Icefall", &names, &[0]),
-            "Icefall in Banada: Sam beat Jo and Ash."
-        );
-        assert_eq!(
-            result_words("Chess", &names[..2], &[]),
-            "Chess in Banada: Sam and Jo drew."
-        );
+        assert_eq!(result_words("Chess", &names[..2], &[1]), "Chess in Banada: Jo beat Sam.");
+        assert_eq!(result_words("Icefall", &names, &[0]), "Icefall in Banada: Sam beat Jo and Ash.");
+        assert_eq!(result_words("Chess", &names[..2], &[]), "Chess in Banada: Sam and Jo drew.");
     }
 }

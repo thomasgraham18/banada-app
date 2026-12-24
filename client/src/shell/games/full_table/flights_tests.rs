@@ -5,11 +5,7 @@ use super::*;
 const CHIPS: [u64; 3] = [5, 25, 100];
 
 fn flights(moves: bool) -> Flights {
-    Flights {
-        values: CHIPS,
-        moves,
-        ..Flights::default()
-    }
+    Flights { values: CHIPS, moves, ..Flights::default() }
 }
 
 #[test]
@@ -19,11 +15,7 @@ fn a_pile_shows_only_what_has_landed() {
     let lands = f.fly(Flight::new(25, Spot::Rack(1), Spot::Bet(Place::Middle), 10.0).onto(pile));
     assert_eq!(lands, 10.43);
     // Waiting for its turn: in the air already.
-    f.fly(
-        Flight::new(100, Spot::Purse, Spot::Bet(Place::Middle), 11.0)
-            .onto(pile)
-            .ms(520.0),
-    );
+    f.fly(Flight::new(100, Spot::Purse, Spot::Bet(Place::Middle), 11.0).onto(pile).ms(520.0));
     assert_eq!((f.lying(pile, 130, 9.0), f.in_air(pile, 9.0)), (5, 125));
     assert_eq!(f.lying(pile, 130, 10.43), 30);
     assert_eq!(f.lying(pile, 130, 11.519), 30);
@@ -61,18 +53,10 @@ fn a_landing_squashes_the_pile_and_is_over() {
 #[test]
 fn a_flight_arcs_from_one_named_place_to_another_even_as_the_window_changes() {
     let at = |w: f32, h: f32| Places::new(Rect::from_min_size(Pos2::ZERO, vec2(w, h)));
-    let flight = Flight::new(5, Spot::Rack(0), Spot::Bet(Place::Middle), 0.0)
-        .widths(Width::RACK, Width::BET)
-        .ms(1000.0);
+    let flight = Flight::new(5, Spot::Rack(0), Spot::Bet(Place::Middle), 0.0).widths(Width::RACK, Width::BET).ms(1000.0);
     for p in [at(1920.0, 1080.0), at(960.0, 660.0)] {
         let (from, size) = Flights::whereabouts(&p, &flight, 0.0).unwrap();
-        assert_eq!(
-            (from, size),
-            (
-                p.spot_at(flight.from),
-                p.width(Width::RACK) / p.width(Width::BET)
-            )
-        );
+        assert_eq!((from, size), (p.spot_at(flight.from), p.width(Width::RACK) / p.width(Width::BET)));
         let (top, _) = Flights::whereabouts(&p, &flight, 0.45).unwrap();
         assert!((top.y - (p.rack - 46.0)).abs() < 0.1, "{top:?}");
         let (end, size) = Flights::whereabouts(&p, &flight, 0.9999).unwrap();
@@ -85,17 +69,10 @@ fn a_flight_arcs_from_one_named_place_to_another_even_as_the_window_changes() {
 /// and what flies to it add up, and in the end it is as if nothing moved.
 #[test]
 fn amounts_always_add_up_and_end_where_they_would_without_movement() {
-    let piles = [
-        Pile::Bet(Place::Middle),
-        Pile::Side(Place::Left, 1),
-        Pile::Hand(3),
-        Pile::Seat(0),
-    ];
+    let piles = [Pile::Bet(Place::Middle), Pile::Side(Place::Left, 1), Pile::Hand(3), Pile::Seat(0)];
     let mut seed = 12345_u64;
     let mut roll = move |n: u64| {
-        seed = seed
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         (seed >> 33) % n
     };
     for _ in 0..200 {
@@ -108,36 +85,19 @@ fn amounts_always_add_up_and_end_where_they_would_without_movement() {
             let i = roll(4) as usize;
             let amount = 5 * (1 + roll(40));
             totals[i] += amount;
-            let flight = Flight::new(
-                amount,
-                Spot::Purse,
-                Spot::Walrus,
-                now + roll(300) as f64 / 1000.0,
-            )
-            .onto(piles[i])
-            .ms(100.0 + roll(600) as f32);
+            let flight = Flight::new(amount, Spot::Purse, Spot::Walrus, now + roll(300) as f64 / 1000.0).onto(piles[i]).ms(100.0 + roll(600) as f32);
             let lands = moving.fly(flight);
             sent.push((i, amount, lands));
             assert_eq!(still.fly(flight), flight.start);
             for (i, pile) in piles.into_iter().enumerate() {
-                let landed: u64 = sent
-                    .iter()
-                    .filter(|s| s.0 == i && now >= s.2)
-                    .map(|s| s.1)
-                    .sum();
+                let landed: u64 = sent.iter().filter(|s| s.0 == i && now >= s.2).map(|s| s.1).sum();
                 assert_eq!(moving.lying(pile, totals[i], now), landed);
-                assert_eq!(
-                    moving.lying(pile, totals[i], now) + moving.in_air(pile, now),
-                    totals[i]
-                );
+                assert_eq!(moving.lying(pile, totals[i], now) + moving.in_air(pile, now), totals[i]);
                 assert_eq!(still.lying(pile, totals[i], now), totals[i]);
             }
         }
         for (i, pile) in piles.into_iter().enumerate() {
-            assert_eq!(
-                moving.lying(pile, totals[i], now + 2.0),
-                still.lying(pile, totals[i], now + 2.0)
-            );
+            assert_eq!(moving.lying(pile, totals[i], now + 2.0), still.lying(pile, totals[i], now + 2.0));
         }
         assert!(!moving.moving(now + 2.0) && !still.moving(now));
     }

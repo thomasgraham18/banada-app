@@ -66,17 +66,7 @@ pub(in crate::shell::games) struct Flight {
 
 impl Flight {
     pub fn new(amount: u64, from: Spot, to: Spot, start: f64) -> Flight {
-        Flight {
-            amount,
-            from,
-            to,
-            from_width: Width::BET,
-            to_width: Width::BET,
-            onto: None,
-            knock: Knock::None,
-            start,
-            long: FLY,
-        }
+        Flight { amount, from, to, from_width: Width::BET, to_width: Width::BET, onto: None, knock: Knock::None, start, long: FLY }
     }
     pub fn widths(mut self, from: Width, to: Width) -> Flight {
         (self.from_width, self.to_width) = (from, to);
@@ -133,22 +123,13 @@ impl Flights {
     /// Knock a pile that lies at `at` (a side bet won).
     pub fn knock(&mut self, pile: Pile, at: Spot, width: Width, color: Color32, time: f64) {
         if self.moves {
-            self.knocks.push(Hit {
-                pile,
-                at,
-                width,
-                color,
-                time,
-            });
+            self.knocks.push(Hit { pile, at, width, color, time });
         }
     }
 
     /// How much of what is on `pile` hasn't landed yet.
     pub fn in_air(&self, pile: Pile, now: f64) -> u64 {
-        self.flying
-            .iter()
-            .filter(|f| f.onto == Some(pile) && now < f.lands())
-            .fold(0, |a, f| a.saturating_add(f.amount))
+        self.flying.iter().filter(|f| f.onto == Some(pile) && now < f.lands()).fold(0, |a, f| a.saturating_add(f.amount))
     }
 
     /// How much of the pile's `total` lies there now.
@@ -159,11 +140,7 @@ impl Flights {
     /// Chips still on their way to `pile` no longer count on it: they were
     /// taken back. They fly on, and nothing is knocked.
     pub fn take_back(&mut self, pile: Pile, now: f64) {
-        for f in self
-            .flying
-            .iter_mut()
-            .filter(|f| f.onto == Some(pile) && now < f.lands())
-        {
+        for f in self.flying.iter_mut().filter(|f| f.onto == Some(pile) && now < f.lands()) {
             (f.onto, f.knock) = (None, Knock::None);
         }
     }
@@ -176,19 +153,12 @@ impl Flights {
 
     /// Is anything in the air, or still settling?
     pub fn moving(&self, now: f64) -> bool {
-        self.flying
-            .iter()
-            .any(|f| now < f.lands() + if f.knock == Knock::None { 0.0 } else { BURST })
+        self.flying.iter().any(|f| now < f.lands() + if f.knock == Knock::None { 0.0 } else { BURST })
             || self.knocks.iter().any(|k| now < k.time + BURST)
     }
 
     fn color(&self, amount: u64) -> Color32 {
-        chips::color(
-            chips::stack(amount, self.values)
-                .last()
-                .copied()
-                .unwrap_or(0),
-        )
+        chips::color(chips::stack(amount, self.values).last().copied().unwrap_or(0))
     }
 
     fn hits(&self) -> impl Iterator<Item = Hit> + '_ {
@@ -198,13 +168,7 @@ impl Flights {
                 Knock::Chip => self.color(f.amount),
                 Knock::Mint => draw::ink::MINT,
             };
-            Some(Hit {
-                pile: f.onto?,
-                at: f.to,
-                width: f.to_width,
-                color,
-                time: f.lands(),
-            })
+            Some(Hit { pile: f.onto?, at: f.to, width: f.to_width, color, time: f.lands() })
         });
         landed.chain(self.knocks.iter().copied())
     }
@@ -212,26 +176,14 @@ impl Flights {
     /// How the pile takes the knock it got last: how wide and high it is, and
     /// how far down (units).
     pub fn squash(&self, pile: Pile, now: f64) -> (f32, f32, f32) {
-        let last = self
-            .hits()
-            .filter(|h| h.pile == pile && now >= h.time && now < h.time + SQUASH)
-            .map(|h| h.time)
-            .fold(f64::NEG_INFINITY, f64::max);
+        let last = self.hits().filter(|h| h.pile == pile && now >= h.time && now < h.time + SQUASH).map(|h| h.time).fold(f64::NEG_INFINITY, f64::max);
         if last == f64::NEG_INFINITY {
             return (1.0, 1.0, 0.0);
         }
         let p = bezier(SOFT, ((now - last) / SQUASH) as f32);
         let (a, b) = ((1.1, 0.86, 5.0), (0.96, 1.08, -5.0));
-        let (from, to, t) = if p < 0.5 {
-            (a, b, p * 2.0)
-        } else {
-            (b, (1.0, 1.0, 0.0), p * 2.0 - 1.0)
-        };
-        (
-            from.0 + (to.0 - from.0) * t,
-            from.1 + (to.1 - from.1) * t,
-            from.2 + (to.2 - from.2) * t,
-        )
+        let (from, to, t) = if p < 0.5 { (a, b, p * 2.0) } else { (b, (1.0, 1.0, 0.0), p * 2.0 - 1.0) };
+        (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t, from.2 + (to.2 - from.2) * t)
     }
 
     /// Where a flight's chips are at `now`: their spot (units) and size, as a
@@ -256,59 +208,27 @@ impl Flights {
 
     /// The rings on the ice and the chips in the air, over everything else.
     /// `say`: an amount in words. What is over and done is forgotten.
-    pub fn paint(
-        &mut self,
-        painter: &Painter,
-        places: &Places,
-        now: f64,
-        say: &dyn Fn(u64) -> String,
-    ) {
+    pub fn paint(&mut self, painter: &Painter, places: &Places, now: f64, say: &dyn Fn(u64) -> String) {
         self.flying.retain(|f| now < f.lands() + BURST);
         self.knocks.retain(|k| now < k.time + BURST);
-        for hit in self
-            .hits()
-            .filter(|h| now >= h.time && now < h.time + BURST)
-        {
+        for hit in self.hits().filter(|h| now >= h.time && now < h.time + BURST) {
             let p = bezier(EASE_OUT, ((now - hit.time) / BURST) as f32);
             let (w, scale) = (places.width(hit.width), 0.95 + 0.8 * p);
             let centre = places.at(places.spot_at(hit.at) + vec2(0.0, 0.06 * w));
-            let points = draw::ellipse(
-                centre,
-                places.len((w / 2.0 - 1.0) * scale),
-                places.len((0.36 * w - 1.0) * scale),
-            );
+            let points = draw::ellipse(centre, places.len((w / 2.0 - 1.0) * scale), places.len((0.36 * w - 1.0) * scale));
             let color = hit.color.gamma_multiply(0.8 * (1.0 - p));
-            painter.add(Shape::closed_line(
-                points,
-                Stroke::new(places.len(2.0 * scale), color),
-            ));
+            painter.add(Shape::closed_line(points, Stroke::new(places.len(2.0 * scale), color)));
         }
         for f in &self.flying {
-            let Some((spot, size)) = Flights::whereabouts(places, f, now) else {
-                continue;
-            };
+            let Some((spot, size)) = Flights::whereabouts(places, f, now) else { continue };
             let d = places.width(f.to_width);
             // The three at the top of the pile it would make.
             let pile = chips::stack(f.amount, self.values);
             let top = &pile[pile.len().saturating_sub(3)..];
             let at = places.at(spot);
-            let shapes = chips::pile(
-                painter,
-                at,
-                places.len(d),
-                places.small,
-                top,
-                &say(f.amount),
-            );
+            let shapes = chips::pile(painter, at, places.len(d), places.small, top, &say(f.amount));
             let about = at + vec2(0.0, places.len(0.03 * d));
-            draw::paint(
-                painter,
-                shapes,
-                Xf {
-                    scale: vec2(size, size),
-                    ..Xf::about(about)
-                },
-            );
+            draw::paint(painter, shapes, Xf { scale: vec2(size, size), ..Xf::about(about) });
         }
     }
 }

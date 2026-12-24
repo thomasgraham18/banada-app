@@ -90,40 +90,20 @@ impl Thing {
 /// Everything of the player's that can stand in the yard, each with whether it
 /// is out. `things`: the owner's stall, as far as it can be drawn.
 pub fn owned(save: &IglooSave, things: &[&Stalled]) -> Vec<(Thing, bool)> {
-    let items = save
-        .owned
-        .iter()
-        .map(|i| (finishes::Thing::Item(*i), save.uses(*i)));
-    let decor = save
-        .village
-        .owned
-        .iter()
-        .map(|d| (finishes::Thing::Decor(*d), save.village.uses(*d)));
-    let mut all: Vec<(Thing, bool)> = items
-        .chain(decor)
-        .filter(|(t, _)| home(*t).is_some())
-        .map(|(t, out)| (Thing::Own(t), out))
-        .collect();
+    let items = save.owned.iter().map(|i| (finishes::Thing::Item(*i), save.uses(*i)));
+    let decor = save.village.owned.iter().map(|d| (finishes::Thing::Decor(*d), save.village.uses(*d)));
+    let mut all: Vec<(Thing, bool)> = items.chain(decor).filter(|(t, _)| home(*t).is_some()).map(|(t, out)| (Thing::Own(t), out)).collect();
     let out = stall::shown(save, things);
     for bought in &save.bought {
-        if things
-            .iter()
-            .any(|t| t.id == bought.id && t.place() == Some(Place::Ground))
-        {
-            all.push((
-                Thing::Stall(bought.id.clone()),
-                out.iter().any(|(id, _)| *id == bought.id),
-            ));
+        if things.iter().any(|t| t.id == bought.id && t.place() == Some(Place::Ground)) {
+            all.push((Thing::Stall(bought.id.clone()), out.iter().any(|(id, _)| *id == bought.id)));
         }
     }
     all
 }
 
 fn out(save: &IglooSave, things: &[&Stalled]) -> Vec<Thing> {
-    owned(save, things)
-        .into_iter()
-        .filter_map(|(thing, out)| out.then_some(thing))
-        .collect()
+    owned(save, things).into_iter().filter_map(|(thing, out)| out.then_some(thing)).collect()
 }
 
 /// Where each of the things that are out stands.
@@ -142,15 +122,11 @@ fn assign(places: &Places, things: &[Thing]) -> Vec<(Thing, Spot)> {
                 if standing.iter().any(|(t, _)| t == thing) {
                     continue;
                 }
-                let free =
-                    |spot: &Spot| thing.fits(*spot) && standing.iter().all(|(_, at)| at != spot);
+                let free = |spot: &Spot| thing.fits(*spot) && standing.iter().all(|(_, at)| at != spot);
                 let spot = if moved {
                     places.get(&thing.key()).copied().filter(free)
                 } else {
-                    thing
-                        .home()
-                        .filter(free)
-                        .or_else(|| Spot::FREE.iter().chain(Spot::ALL).copied().find(free))
+                    thing.home().filter(free).or_else(|| Spot::FREE.iter().chain(Spot::ALL).copied().find(free))
                 };
                 if let Some(spot) = spot {
                     standing.push((thing.clone(), spot));
@@ -163,12 +139,7 @@ fn assign(places: &Places, things: &[Thing]) -> Vec<(Thing, Spot)> {
 
 /// How everything would stand with `thing` at `spot`, whoever is there taking
 /// its place. `None`: it can't go there.
-fn moved(
-    save: &IglooSave,
-    things: &[&Stalled],
-    thing: &Thing,
-    spot: Spot,
-) -> Option<Vec<(Thing, Spot)>> {
+fn moved(save: &IglooSave, things: &[&Stalled], thing: &Thing, spot: Spot) -> Option<Vec<(Thing, Spot)>> {
     let mut all = out(save, things);
     if !all.contains(thing) {
         all.push(thing.clone());
@@ -179,10 +150,7 @@ fn moved(
     if !thing.fits(spot) {
         return None;
     }
-    if let Some((other, at)) = standing
-        .iter_mut()
-        .find(|(t, at)| *at == spot && t != thing)
-    {
+    if let Some((other, at)) = standing.iter_mut().find(|(t, at)| *at == spot && t != thing) {
         if !other.fits(from) {
             return None;
         }
@@ -203,12 +171,9 @@ pub fn move_to(save: &mut IglooSave, things: &[&Stalled], thing: &Thing, spot: S
     if !out(save, things).contains(thing) {
         return false;
     }
-    let Some(standing) = moved(save, things, thing, spot) else {
-        return false;
-    };
+    let Some(standing) = moved(save, things, thing, spot) else { return false };
     // What was put away gives up a place somebody else now has.
-    save.places
-        .retain(|_, place| standing.iter().all(|(_, at)| at != place));
+    save.places.retain(|_, place| standing.iter().all(|(_, at)| at != place));
     // Every place is written down, so that nothing else shifts later.
     for (thing, at) in standing {
         if thing.home() == Some(at) {
@@ -223,9 +188,7 @@ pub fn move_to(save: &mut IglooSave, things: &[&Stalled], thing: &Thing, spot: S
 /// Put a bought thing out, or away.
 pub fn set_out(save: &mut IglooSave, things: &[&Stalled], thing: &Thing, wanted: bool) {
     match thing {
-        Thing::Own(finishes::Thing::Item(item)) if save.uses(*item) != wanted => {
-            market::toggle(save, *item)
-        }
+        Thing::Own(finishes::Thing::Item(item)) if save.uses(*item) != wanted => market::toggle(save, *item),
         Thing::Own(finishes::Thing::Decor(decor)) if save.village.uses(*decor) != wanted => {
             village::toggle(save, *decor);
         }
@@ -287,20 +250,13 @@ mod tests {
 
     /// Everything bought, and all of it out.
     fn everything() -> IglooSave {
-        let mut save = IglooSave {
-            owned: Item::ALL.to_vec(),
-            out: Item::ALL.to_vec(),
-            ..Default::default()
-        };
+        let mut save = IglooSave { owned: Item::ALL.to_vec(), out: Item::ALL.to_vec(), ..Default::default() };
         (save.village.owned, save.village.out) = (Decor::ALL.to_vec(), Decor::ALL.to_vec());
         save
     }
 
     fn at(save: &IglooSave, things: &[&Stalled], thing: &Thing) -> Option<Spot> {
-        standing(save, things)
-            .into_iter()
-            .find(|(t, _)| t == thing)
-            .map(|(_, s)| s)
+        standing(save, things).into_iter().find(|(t, _)| t == thing).map(|(_, s)| s)
     }
 
     /// All of them are somewhere they fit, and nowhere twice.
@@ -309,40 +265,21 @@ mod tests {
         assert_eq!(all.len(), out(save, things).len(), "{:?}", save.places);
         for (n, (thing, spot)) in all.iter().enumerate() {
             assert!(thing.fits(*spot), "{thing:?} at {spot:?}");
-            assert!(
-                all[n + 1..].iter().all(|(_, other)| other != spot),
-                "two at {spot:?}"
-            );
+            assert!(all[n + 1..].iter().all(|(_, other)| other != spot), "two at {spot:?}");
         }
     }
 
     #[test]
     fn every_thing_that_stands_has_a_place_of_its_own() {
         let ground = Item::ALL.iter().copied().filter(|i| i.on_the_ground());
-        assert!(ground
-            .clone()
-            .all(|i| home(finishes::Thing::Item(i)).is_some()));
+        assert!(ground.clone().all(|i| home(finishes::Thing::Item(i)).is_some()));
         let mut all: Vec<Spot> = finishes::Thing::all().filter_map(home).collect();
         let many = all.len();
-        assert_eq!(
-            many,
-            ground.count()
-                + Decor::ALL
-                    .iter()
-                    .filter(|d| d.place() == banada_core::village::Place::Spot && !d.on_igloo())
-                    .count()
-        );
+        assert_eq!(many, ground.count() + Decor::ALL.iter().filter(|d| d.place() == banada_core::village::Place::Spot && !d.on_igloo()).count());
         all.sort();
         all.dedup();
         assert_eq!(all.len(), many, "no two share one");
-        assert_eq!(
-            all,
-            Spot::ALL
-                .iter()
-                .copied()
-                .filter(|s| !s.is_free())
-                .collect::<Vec<_>>()
-        );
+        assert_eq!(all, Spot::ALL.iter().copied().filter(|s| !s.is_free()).collect::<Vec<_>>());
     }
 
     #[test]
@@ -350,49 +287,24 @@ mod tests {
         let text = r#"{"owned":["sled","snowman","mailbox"],"out":["sled","mailbox"],"village":{"owned":["flag","chair"],"out":["chair"]}}"#;
         let save: IglooSave = serde_json::from_str(text).unwrap();
         assert!(save.places.is_empty());
-        assert_eq!(
-            standing(&save, &[]),
-            [
-                (own(Item::Sled), Spot::Sled),
-                (decor(Decor::Chair), Spot::Chair),
-                (own(Item::Mailbox), Spot::Mailbox)
-            ]
-        );
-        assert_eq!(
-            owned(&save, &[]).iter().filter(|(_, out)| !out).count(),
-            2,
-            "the rest stays away"
-        );
+        assert_eq!(standing(&save, &[]), [(own(Item::Sled), Spot::Sled), (decor(Decor::Chair), Spot::Chair), (own(Item::Mailbox), Spot::Mailbox)]);
+        assert_eq!(owned(&save, &[]).iter().filter(|(_, out)| !out).count(), 2, "the rest stays away");
     }
 
     #[test]
     fn everything_owned_can_be_out_at_once() {
-        let things: Vec<Stalled> = (0..7)
-            .map(|n| thing(&format!("t{n}"), Place::Ground, 1))
-            .collect();
+        let things: Vec<Stalled> = (0..7).map(|n| thing(&format!("t{n}"), Place::Ground, 1)).collect();
         let all: Vec<&Stalled> = things.iter().collect();
         let mut save = everything();
         for t in &things {
-            save.bought.push(stall::Bought {
-                id: t.id.clone(),
-                name: t.name.clone(),
-                out: false,
-            });
+            save.bought.push(stall::Bought { id: t.id.clone(), name: t.name.clone(), out: false });
             stall::put_out(&mut save, &t.id, &all);
         }
         sound(&save, &all);
-        assert_eq!(
-            standing(&save, &all).len(),
-            7 + 7 + 6,
-            "the oldest of the stall's went in"
-        );
+        assert_eq!(standing(&save, &all).len(), 7 + 7 + 6, "the oldest of the stall's went in");
         assert_eq!(at(&save, &all, &Thing::Stall("t0".into())), None);
         for (n, spot) in Spot::FREE.into_iter().enumerate() {
-            assert_eq!(
-                at(&save, &all, &Thing::Stall(format!("t{}", n + 1))),
-                Some(spot),
-                "in order"
-            );
+            assert_eq!(at(&save, &all, &Thing::Stall(format!("t{}", n + 1))), Some(spot), "in order");
         }
     }
 
@@ -400,23 +312,13 @@ mod tests {
     fn moving_swaps_where_both_fit_and_is_kept() {
         let mut save = everything();
         assert!(move_to(&mut save, &[], &own(Item::Sled), Spot::Chair));
-        assert_eq!(
-            (
-                at(&save, &[], &own(Item::Sled)),
-                at(&save, &[], &decor(Decor::Chair))
-            ),
-            (Some(Spot::Chair), Some(Spot::Sled))
-        );
+        assert_eq!((at(&save, &[], &own(Item::Sled)), at(&save, &[], &decor(Decor::Chair))), (Some(Spot::Chair), Some(Spot::Sled)));
         // An empty place, which it leaves again for its own.
         assert!(move_to(&mut save, &[], &decor(Decor::Flag), Spot::Free2));
         assert_eq!(at(&save, &[], &decor(Decor::Flag)), Some(Spot::Free2));
         assert!(move_to(&mut save, &[], &decor(Decor::Flag), Spot::Flag));
         assert!(move_to(&mut save, &[], &own(Item::Sled), Spot::Sled));
-        assert!(
-            save.places.is_empty(),
-            "everything is home: {:?}",
-            save.places
-        );
+        assert!(save.places.is_empty(), "everything is home: {:?}", save.places);
         sound(&save, &[]);
     }
 
@@ -424,43 +326,25 @@ mod tests {
     fn what_is_too_big_stays_where_it_is() {
         let mut save = everything();
         let before = save.clone();
-        assert!(
-            !can_go(&save, &[], &decor(Decor::Spruce), Spot::Free1),
-            "a spruce on a middling place"
-        );
+        assert!(!can_go(&save, &[], &decor(Decor::Spruce), Spot::Free1), "a spruce on a middling place");
         assert!(!move_to(&mut save, &[], &own(Item::IceRink), Spot::Spruce));
         // The spruce would take the snowman, which has no room for it.
         assert!(!move_to(&mut save, &[], &own(Item::Snowman), Spot::Spruce));
         assert_eq!(save, before);
         save.out.retain(|i| *i != Item::Sled);
-        assert!(
-            !move_to(&mut save, &[], &own(Item::Sled), Spot::Free1),
-            "not out"
-        );
+        assert!(!move_to(&mut save, &[], &own(Item::Sled), Spot::Free1), "not out");
     }
 
     #[test]
     fn a_thing_coming_out_finds_room_wherever_others_were_moved() {
         let mut save = everything();
         // A sled where the spruce goes, and stones where the sled goes.
-        save.places = [
-            ("item:sled".to_owned(), Spot::Spruce),
-            ("decor:stones".to_owned(), Spot::Sled),
-        ]
-        .into();
+        save.places = [("item:sled".to_owned(), Spot::Spruce), ("decor:stones".to_owned(), Spot::Sled)].into();
         sound(&save, &[]);
-        assert_eq!(
-            at(&save, &[], &decor(Decor::Spruce)),
-            Some(Spot::Spruce),
-            "the bigger one has its own"
-        );
+        assert_eq!(at(&save, &[], &decor(Decor::Spruce)), Some(Spot::Spruce), "the bigger one has its own");
         assert_eq!(at(&save, &[], &own(Item::Sled)), Some(Spot::Sled));
         save.village.out.retain(|d| *d != Decor::Spruce);
-        assert_eq!(
-            at(&save, &[], &own(Item::Sled)),
-            Some(Spot::Spruce),
-            "and gives it back to whoever was there"
-        );
+        assert_eq!(at(&save, &[], &own(Item::Sled)), Some(Spot::Spruce), "and gives it back to whoever was there");
     }
 
     #[test]
@@ -471,10 +355,7 @@ mod tests {
         assert_eq!(save.places.len(), 4, "unknown places are dropped");
         sound(&save, &[]);
         assert_eq!(standing(&save, &[]), standing(&save, &[]));
-        assert!(serde_json::from_str::<IglooSave>(r#"{"places":3}"#)
-            .unwrap()
-            .places
-            .is_empty());
+        assert!(serde_json::from_str::<IglooSave>(r#"{"places":3}"#).unwrap().places.is_empty());
     }
 
     #[test]
@@ -486,10 +367,6 @@ mod tests {
         Change::Away(own(Item::Campfire)).apply(&mut save, &[]);
         assert!(!save.uses(Item::Campfire));
         Change::Out(own(Item::Campfire), None).apply(&mut save, &[]);
-        assert_eq!(
-            at(&save, &[], &own(Item::Campfire)),
-            Some(Spot::Free1),
-            "where it was left"
-        );
+        assert_eq!(at(&save, &[], &own(Item::Campfire)), Some(Spot::Free1), "where it was left");
     }
 }

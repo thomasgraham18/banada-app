@@ -1,8 +1,8 @@
 //! A card as the drawing has it (`cardHtml` and `.card`): rank and suit in
 //! lines, or the violet back with its igloo.
 
-use banada_core::blackjack::Card;
 use banada_ui as kit;
+use banada_core::blackjack::Card;
 use eframe::egui::{epaint::Shadow, pos2, vec2, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
 
 use super::draw::{self, ink, rgb, rgba};
@@ -20,17 +20,8 @@ pub(super) fn shapes(painter: &Painter, rect: Rect, s: f32, face: Option<Card>) 
     let w = rect.width() / s;
     // The corners of `border-radius: 9%/6.5%`, which come out round.
     let corner = rect.width() * 0.09;
-    let shadow = Shadow {
-        offset: [0, (5.0 * s).round() as i8],
-        blur: (10.0 * s).round() as u8,
-        spread: 0,
-        color: rgba(0x0206_158c),
-    };
-    let (fill, edge) = if face.is_some() {
-        (rgb(0x0b1230), rgb(0x8893bf))
-    } else {
-        (rgb(0x0d1034), ink::VIOLET)
-    };
+    let shadow = Shadow { offset: [0, (5.0 * s).round() as i8], blur: (10.0 * s).round() as u8, spread: 0, color: rgba(0x0206_158c) };
+    let (fill, edge) = if face.is_some() { (rgb(0x0b1230), rgb(0x8893bf)) } else { (rgb(0x0d1034), ink::VIOLET) };
     let mut out: Vec<Shape> = vec![
         shadow.as_shape(rect, corner).into(),
         Shape::rect_filled(rect, corner, fill),
@@ -43,51 +34,22 @@ pub(super) fn shapes(painter: &Painter, rect: Rect, s: f32, face: Option<Card>) 
         let k = iw * 0.72 / 60.0;
         let at = inside.min + vec2(iw * 0.14, ih * 0.28);
         let p = |x: f32, y: f32| at + vec2(x, y) * k;
-        let dome = |x: f32, y: f32, r: f32| {
-            draw::arc(
-                p(x, y),
-                r * k,
-                r * k,
-                std::f32::consts::PI,
-                std::f32::consts::TAU,
-                24,
-            )
-        };
+        let dome = |x: f32, y: f32, r: f32| draw::arc(p(x, y), r * k, r * k, std::f32::consts::PI, std::f32::consts::TAU, 24);
         let mut door = vec![p(31.0, 32.0)];
         door.extend(dome(37.0, 28.0, 6.0));
         door.push(p(43.0, 32.0));
-        let lines = vec![
-            dome(30.0, 32.0, 22.0),
-            vec![p(4.0, 32.0), p(56.0, 32.0)],
-            door,
-        ];
-        out.extend(
-            lines
-                .into_iter()
-                .map(|line| Shape::line(line, Stroke::new(1.6 * k, ink::VIOLET))),
-        );
+        let lines = vec![dome(30.0, 32.0, 22.0), vec![p(4.0, 32.0), p(56.0, 32.0)], door];
+        out.extend(lines.into_iter().map(|line| Shape::line(line, Stroke::new(1.6 * k, ink::VIOLET))));
         return out;
     };
-    let rank = if card.face() == "T" {
-        "10"
-    } else {
-        card.face()
-    };
+    let rank = if card.face() == "T" { "10" } else { card.face() };
     let size = w * 0.44 * s;
-    let galley = painter.layout_job(kit::spaced_job(
-        rank,
-        kit::text_strong(size),
-        ink::WARM,
-        -0.04,
-    ));
+    let galley = painter.layout_job(kit::spaced_job(rank, kit::text_strong(size), ink::WARM, -0.04));
     // Line height 1: the line's middle is half the size under its top.
     let at = inside.min + vec2(iw * 0.09, ih * 0.05 + size / 2.0 - galley.size().y / 2.0);
     out.push(Shape::galley(at, galley, ink::WARM));
     let side = iw * 0.44;
-    let corner_of = pos2(
-        inside.right() - iw * 0.09 - side,
-        inside.bottom() - ih * 0.07 - side,
-    );
+    let corner_of = pos2(inside.right() - iw * 0.09 - side, inside.bottom() - ih * 0.07 - side);
     out.extend(suit(corner_of, side, card.suit()));
     out
 }
@@ -97,11 +59,7 @@ pub(super) fn shapes(painter: &Painter, rect: Rect, s: f32, face: Option<Card>) 
 pub(super) fn aurora(painter: &Painter, rect: Rect, xf: draw::Xf) {
     let size = rect.size() * xf.scale.abs();
     let at = Rect::from_center_size(xf.point(rect.center()), size);
-    let pose = kit::sprite::Pose {
-        angle: xf.angle,
-        alpha: xf.alpha * if xf.light < 1.0 { 0.5 } else { 1.0 },
-        ..Default::default()
-    };
+    let pose = kit::sprite::Pose { angle: xf.angle, alpha: xf.alpha * if xf.light < 1.0 { 0.5 } else { 1.0 }, ..Default::default() };
     banada_ui::igloo_art::paint_card_back(painter, at, true, pose);
 }
 
@@ -110,17 +68,9 @@ fn suit(at: Pos2, side: f32, which: u8) -> Vec<Shape> {
     let k = side / 24.0;
     let color = [ink::CYAN, ink::MINT, ink::VIOLET, ink::AMBER][usize::from(which.min(3))];
     let p = |x: f32, y: f32| at + vec2(x, y) * k;
-    let mut out = draw::round_lines(
-        draw::path(SUITS[usize::from(which.min(3))], p),
-        2.0 * k,
-        color,
-    );
+    let mut out = draw::round_lines(draw::path(SUITS[usize::from(which.min(3))], p), 2.0 * k, color);
     if which == 1 {
-        out.push(draw::closed(
-            draw::ellipse(p(6.5, 11.5), k, k),
-            2.0 * k,
-            color,
-        ));
+        out.push(draw::closed(draw::ellipse(p(6.5, 11.5), k, k), 2.0 * k, color));
     }
     out
 }

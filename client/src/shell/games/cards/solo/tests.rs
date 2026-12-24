@@ -16,38 +16,16 @@ fn six_hands(s: &mut IglooSave) {
 
 #[test]
 fn the_full_table_fits_every_window() {
-    let states = [
-        "one place",
-        "bets",
-        "hand",
-        "split",
-        "places",
-        "four",
-        "six",
-        "places insurance",
-        "places-over",
-        "six over",
-        "beside",
-    ];
+    let states = ["one place", "bets", "hand", "split", "places", "four", "six", "places insurance", "places-over", "six over", "beside"];
     for (turn, state) in states.into_iter().enumerate() {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
         let (mut cards, mut igloo) = (Cards::default(), Igloo::open(None, "x"));
-        let (mut settings, mut friends, mut notes) = (
-            super::super::super::tests::settings(),
-            crate::services::friends::Friends::default(),
-            Notifications::default(),
-        );
-        igloo.update(|s| {
-            (s.shells, s.table_unit, s.sardines, s.salmon) =
-                (Shells::pow10(10), 12_000_000u32.into(), 3, 1)
-        });
+        let (mut settings, mut friends, mut notes) = (super::super::super::tests::settings(), crate::services::friends::Friends::default(), Notifications::default());
+        igloo.update(|s| (s.shells, s.table_unit, s.sardines, s.salmon) = (Shells::pow10(10), 12_000_000u32.into(), 3, 1));
         match state {
             "one place" => {
-                cards.solo.bets.on[1] = PlaceBet {
-                    main: 125,
-                    sides: [25, 25, 25],
-                };
+                cards.solo.bets.on[1] = PlaceBet { main: 125, sides: [25, 25, 25] };
                 let unit = economy::bet_unit(igloo.get());
                 cards.solo.bets.keep(unit);
             }
@@ -63,14 +41,10 @@ fn the_full_table_fits_every_window() {
             "places insurance" => {
                 cards.preview(&["places"], &mut igloo, &mut settings, &mut friends);
                 igloo.update(|s| {
-                    s.table
-                        .round
-                        .iter_mut()
-                        .chain(&mut s.table.beside)
-                        .for_each(|r| {
-                            r.dealer = [0, 7].map(rules::Card).to_vec();
-                            r.asks = true;
-                        });
+                    s.table.round.iter_mut().chain(&mut s.table.beside).for_each(|r| {
+                        r.dealer = [0, 7].map(rules::Card).to_vec();
+                        r.asks = true;
+                    });
                 });
             }
             word => cards.preview(&[word], &mut igloo, &mut settings, &mut friends),
@@ -78,13 +52,7 @@ fn the_full_table_fits_every_window() {
         // The result stays to be looked at.
         cards.solo.hold = true;
         tabletop::sweep::sweep(&ctx, state, turn, false, |input| {
-            let mut desk = Desk {
-                igloo: &mut igloo,
-                settings: &mut settings,
-                notes: &mut notes,
-                moves: false,
-                village: &mut Default::default(),
-            };
+            let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: false, village: &mut Default::default() };
             ctx.run_ui(input, |ui| {
                 cards.show(ui, &mut desk, &[], false);
             })
@@ -104,28 +72,10 @@ fn the_full_table_fits_every_window() {
 }
 
 /// What is seen, whatever the piles and cards are called.
-type Picture = (
-    Vec<(usize, Vec<u8>, u32, bool)>,
-    usize,
-    Vec<(usize, u32, u32)>,
-    [u32; 3],
-    u64,
-    At,
-);
+type Picture = (Vec<(usize, Vec<u8>, u32, bool)>, usize, Vec<(usize, u32, u32)>, [u32; 3], u64, At);
 
 fn picture(s: &Show) -> Picture {
-    let hands = s
-        .hands
-        .iter()
-        .map(|h| {
-            (
-                h.spot,
-                h.cards.iter().map(|c| c.1 .0).collect(),
-                h.bet,
-                h.doubled,
-            )
-        })
-        .collect();
+    let hands = s.hands.iter().map(|h| (h.spot, h.cards.iter().map(|c| c.1.0).collect(), h.bet, h.doubled)).collect();
     let sides = s.sides.iter().map(|c| (c.spot, c.bet, c.pile)).collect();
     (hands, s.dealer, sides, s.insured, s.taken, s.stage)
 }
@@ -140,48 +90,28 @@ fn only_what_is_saved(show: &Show, save: &IglooSave) {
         };
         let saved: Vec<_> = round.hands.iter().flat_map(|h| &h.cards).collect();
         for hand in &show.hands[show.hands_at(spot)] {
-            assert!(
-                hand.cards.iter().all(|c| saved.contains(&&c.1)),
-                "a card the save doesn't have"
-            );
+            assert!(hand.cards.iter().all(|c| saved.contains(&&c.1)), "a card the save doesn't have");
         }
     }
     if let Some(first) = &table.round {
         assert!(show.dealer <= first.dealer.len());
     }
     // His hidden card, and the result, only once every place is done.
-    assert!(
-        table.over() || !show.open() && show.stage < At::Result,
-        "{:?} {table:?}",
-        show.stage
-    );
+    assert!(table.over() || !show.open() && show.stage < At::Result, "{:?} {table:?}", show.stage);
 }
 
 #[test]
 fn a_few_hundred_rounds_end_the_same_however_they_were_laid() {
     let mut random = 7u64;
     let mut roll = move |n: u64| {
-        random = random
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
+        random = random.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         (random >> 33) % n
     };
     let (mut splits, mut insured, mut three) = (0, 0, 0);
     for seed in 1..=600u64 {
-        let mut save = IglooSave {
-            shells: 100_000u32.into(),
-            ..Default::default()
-        };
+        let mut save = IglooSave { shells: 100_000u32.into(), ..Default::default() };
         let spots: &[u8] = [&[1u8][..], &[2, 1], &[2, 1, 0], &[0], &[2, 0]][roll(5) as usize];
-        let bets: Vec<(u32, [u32; 3])> = spots
-            .iter()
-            .map(|_| {
-                (
-                    5 + 5 * roll(8) as u32,
-                    std::array::from_fn(|_| if roll(3) == 0 { 5 } else { 0 }),
-                )
-            })
-            .collect();
+        let bets: Vec<(u32, [u32; 3])> = spots.iter().map(|_| (5 + 5 * roll(8) as u32, std::array::from_fn(|_| if roll(3) == 0 { 5 } else { 0 }))).collect();
         rules::deal_at_home_places(&mut save, &bets, spots, || seed).unwrap();
         three += u32::from(spots.len() == 3);
         let mut show = Show::default();
@@ -191,10 +121,7 @@ fn a_few_hundred_rounds_end_the_same_however_they_were_laid() {
                 show.apply(step, &save.table);
                 only_what_is_saved(show, save);
                 steps += 1;
-                assert!(
-                    steps < 200,
-                    "seed {seed}: it never stands still at {step:?}"
-                );
+                assert!(steps < 200, "seed {seed}: it never stands still at {step:?}");
             }
             assert!(show.fits(&save.table), "seed {seed}");
         };
@@ -240,27 +167,14 @@ fn a_few_hundred_rounds_end_the_same_however_they_were_laid() {
         solo.show = Some(early);
         assert!(solo.purse(&save).shells <= save.shells, "seed {seed}");
     }
-    assert!(
-        splits > 10 && insured > 5 && three > 50,
-        "{splits} {insured} {three}"
-    );
+    assert!(splits > 10 && insured > 5 && three > 50, "{splits} {insured} {three}");
 }
 
 #[test]
 fn giving_up_says_what_comes_back() {
-    let money = Money {
-        unit: 12_000_000u32.into(),
-        play: false,
-    };
+    let money = Money { unit: 12_000_000u32.into(), play: false };
     let [double, split, back] = move_words(Stake::Shells(25), money);
-    assert_eq!(
-        (double.as_str(), split.as_str(), back.as_str()),
-        (
-            "bet 300M more, one card",
-            "300M more, two hands",
-            "get 156M back"
-        )
-    );
+    assert_eq!((double.as_str(), split.as_str(), back.as_str()), ("bet 300M more, one card", "300M more, two hands", "get 156M back"));
 }
 
 /// The words painted on one frame of solo's page.
@@ -277,18 +191,8 @@ fn painted(cards: &mut Cards, igloo: &mut Igloo, settings: &mut SettingsStore) -
     let mut notes = Notifications::default();
     let mut words = Vec::new();
     for turn in 0..3 {
-        let mut desk = Desk {
-            igloo,
-            settings,
-            notes: &mut notes,
-            moves: false,
-            village: &mut Default::default(),
-        };
-        let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(960.0, 660.0))),
-            time: Some(10.0 + 5.0 * f64::from(turn)),
-            ..Default::default()
-        };
+        let mut desk = Desk { igloo, settings, notes: &mut notes, moves: false, village: &mut Default::default() };
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(960.0, 660.0))), time: Some(10.0 + 5.0 * f64::from(turn)), ..Default::default() };
         let mut out = ctx.run_ui(input, |ui| {
             cards.show(ui, &mut desk, &[], false);
         });

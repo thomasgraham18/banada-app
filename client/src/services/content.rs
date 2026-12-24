@@ -45,13 +45,9 @@ const FIRST_CHECK_AFTER: Duration = Duration::from_secs(5);
 pub enum Status {
     NotChecked,
     /// The server answered at this local time ("HH:MM").
-    Online {
-        at: String,
-    },
+    Online { at: String },
     /// The server didn't answer. `last_ok` is when it last did, if ever.
-    Offline {
-        last_ok: Option<String>,
-    },
+    Offline { last_ok: Option<String> },
     /// The server answered with a list that isn't validly signed, or is old.
     Refused,
 }
@@ -66,12 +62,8 @@ impl Status {
             Status::Offline { last_ok: Some(at) } => {
                 format!("Server offline · last checked {at}. Installed packs still work.")
             }
-            Status::Offline { last_ok: None } => {
-                "Server offline · not reached yet. Installed packs still work.".into()
-            }
-            Status::Refused => {
-                "The server's pack list couldn't be trusted, so it wasn't used.".into()
-            }
+            Status::Offline { last_ok: None } => "Server offline · not reached yet. Installed packs still work.".into(),
+            Status::Refused => "The server's pack list couldn't be trusted, so it wasn't used.".into(),
         }
     }
 }
@@ -185,14 +177,13 @@ impl ContentChecks {
         let (fetch, tx) = (self.fetch.clone(), self.tx.clone());
         thread::spawn(move || {
             // A crash in the check must still end it, or "Checking…" would stay.
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| fetch()))
-                .unwrap_or_else(|_| {
-                    crate::services::log::error("content check: stopped unexpectedly");
-                    Err(Error::Network {
-                        url: "catalog.json".into(),
-                        message: "the check stopped unexpectedly".into(),
-                    })
-                });
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| fetch())).unwrap_or_else(|_| {
+                crate::services::log::error("content check: stopped unexpectedly");
+                Err(Error::Network {
+                    url: "catalog.json".into(),
+                    message: "the check stopped unexpectedly".into(),
+                })
+            });
             let _ = tx.send(result);
             repaint();
         });
@@ -200,11 +191,7 @@ impl ContentChecks {
 
     /// The doorbell works (or stopped working): check less (or as usual).
     pub fn listening(&mut self, yes: bool) {
-        self.every = if yes {
-            CHECK_EVERY_LISTENING
-        } else {
-            CHECK_EVERY
-        };
+        self.every = if yes { CHECK_EVERY_LISTENING } else { CHECK_EVERY };
     }
 
     /// The doorbell rang for the pack list: check once nothing else runs.
@@ -223,19 +210,9 @@ impl ContentChecks {
     /// Every frame: start a scheduled check, take in a result. Returns a
     /// newly fetched catalog (for the features), and how long until the
     /// next scheduled check (`None` when checks are turned off).
-    pub fn poll(
-        &mut self,
-        auto: bool,
-        repaint: impl Fn() + Send + 'static,
-    ) -> (Option<Catalog>, Option<Duration>) {
-        let next = time_to_next(
-            self.started.elapsed(),
-            self.last_check.map(|t| t.elapsed()),
-            self.every,
-        );
-        if (auto && (next.is_zero() || (self.due && !self.checking)))
-            || (self.must && !self.checking)
-        {
+    pub fn poll(&mut self, auto: bool, repaint: impl Fn() + Send + 'static) -> (Option<Catalog>, Option<Duration>) {
+        let next = time_to_next(self.started.elapsed(), self.last_check.map(|t| t.elapsed()), self.every);
+        if (auto && (next.is_zero() || (self.due && !self.checking))) || (self.must && !self.checking) {
             self.due = false;
             // One already running may have asked too early: then this waits.
             self.must &= self.checking;
@@ -246,10 +223,7 @@ impl ContentChecks {
         while let Ok(result) = self.rx.try_recv() {
             self.checking = false;
             let took = self.last_check.map(|t| t.elapsed()).unwrap_or_default();
-            log::info(format!(
-                "content check: finished after {}",
-                banada_core::trace::secs(took)
-            ));
+            log::info(format!("content check: finished after {}", banada_core::trace::secs(took)));
             match result {
                 Ok((catalog, saved)) => {
                     self.message = catalog.message().map(str::to_owned);
@@ -257,9 +231,7 @@ impl ContentChecks {
                     self.picks = Some(catalog.buddies.clone());
                     if saved {
                         log::info("content check: server not reached; using the saved pack list");
-                        self.status = Status::Offline {
-                            last_ok: self.last_ok(),
-                        };
+                        self.status = Status::Offline { last_ok: self.last_ok() };
                     } else {
                         self.status = Status::Online {
                             at: super::local_time_hm(),
@@ -311,10 +283,7 @@ pub fn announce_key(update: &ContentUpdate) -> String {
 /// version). Each pack's new version is announced once, ever: not again on
 /// the next check, nor after a restart. Only a version newer than the one
 /// last announced counts, so a server going back and forth says nothing new.
-pub fn to_announce<'a>(
-    updates: &'a [ContentUpdate],
-    announced: &BTreeMap<String, String>,
-) -> Vec<&'a ContentUpdate> {
+pub fn to_announce<'a>(updates: &'a [ContentUpdate], announced: &BTreeMap<String, String>) -> Vec<&'a ContentUpdate> {
     updates
         .iter()
         .filter(|u| match announced.get(&announce_key(u)) {
@@ -348,14 +317,8 @@ mod tests {
     #[test]
     fn each_new_version_is_announced_once() {
         let mut announced = BTreeMap::new();
-        let first = [
-            update("mods", "a", "1.1.0"),
-            update("downloads", "a", "2.0.0"),
-        ];
-        let due: Vec<String> = to_announce(&first, &announced)
-            .iter()
-            .map(|u| announce_key(u))
-            .collect();
+        let first = [update("mods", "a", "1.1.0"), update("downloads", "a", "2.0.0")];
+        let due: Vec<String> = to_announce(&first, &announced).iter().map(|u| announce_key(u)).collect();
         assert_eq!(due, ["mods/a", "downloads/a"]);
         for u in &first {
             announced.insert(announce_key(u), u.available_version.clone());
@@ -363,14 +326,8 @@ mod tests {
         // The next check finds the same versions: nothing new to say.
         assert!(to_announce(&first, &announced).is_empty());
         // A newer version of one pack is announced again.
-        let later = [
-            update("mods", "a", "1.2.0"),
-            update("downloads", "a", "2.0.0"),
-        ];
-        let due: Vec<&str> = to_announce(&later, &announced)
-            .iter()
-            .map(|u| u.entry_id.as_str())
-            .collect();
+        let later = [update("mods", "a", "1.2.0"), update("downloads", "a", "2.0.0")];
+        let due: Vec<&str> = to_announce(&later, &announced).iter().map(|u| u.entry_id.as_str()).collect();
         assert_eq!(due, ["a"]);
         assert_eq!(to_announce(&later, &announced)[0].feature_id, "mods");
     }
@@ -382,10 +339,7 @@ mod tests {
         // Back to 1.1.0 (still newer than what's installed), then 1.2.0 again.
         assert!(to_announce(&[update("mods", "a", "1.1.0")], &announced).is_empty());
         assert!(to_announce(&[update("mods", "a", "1.2.0")], &announced).is_empty());
-        assert_eq!(
-            to_announce(&[update("mods", "a", "1.3.0")], &announced).len(),
-            1
-        );
+        assert_eq!(to_announce(&[update("mods", "a", "1.3.0")], &announced).len(), 1);
     }
 
     #[test]
@@ -397,19 +351,9 @@ mod tests {
 
     #[test]
     fn checks_are_scheduled_after_start_then_every_15_minutes() {
-        assert_eq!(
-            time_to_next(Duration::ZERO, None, CHECK_EVERY),
-            FIRST_CHECK_AFTER
-        );
+        assert_eq!(time_to_next(Duration::ZERO, None, CHECK_EVERY), FIRST_CHECK_AFTER);
         assert!(time_to_next(Duration::from_secs(60), None, CHECK_EVERY).is_zero());
-        assert_eq!(
-            time_to_next(
-                Duration::from_secs(600),
-                Some(Duration::from_secs(60)),
-                CHECK_EVERY
-            ),
-            CHECK_EVERY - Duration::from_secs(60)
-        );
+        assert_eq!(time_to_next(Duration::from_secs(600), Some(Duration::from_secs(60)), CHECK_EVERY), CHECK_EVERY - Duration::from_secs(60));
         assert!(time_to_next(Duration::ZERO, Some(CHECK_EVERY), CHECK_EVERY).is_zero());
     }
 
@@ -432,10 +376,7 @@ mod tests {
         let flag = online.clone();
         let mut checks = ContentChecks::with_fetch(Arc::new(move || {
             if flag.load(Ordering::Relaxed) {
-                Ok((
-                    Catalog::parse(br#"{"schema_version":1,"entries":[],"message":"Friday"}"#)?,
-                    false,
-                ))
+                Ok((Catalog::parse(br#"{"schema_version":1,"entries":[],"message":"Friday"}"#)?, false))
             } else {
                 Err(Error::Network {
                     url: "catalog.json".into(),
@@ -452,23 +393,13 @@ mod tests {
         online.store(true, Ordering::Relaxed);
         assert!(check(&mut checks).is_some());
         assert_eq!(checks.message(), Some("Friday"));
-        let Status::Online { at } = checks.status().clone() else {
-            panic!("{:?}", checks.status())
-        };
+        let Status::Online { at } = checks.status().clone() else { panic!("{:?}", checks.status()) };
 
         // Offline again: no catalog, and the time of the last good check stays.
         online.store(false, Ordering::Relaxed);
         assert!(check(&mut checks).is_none());
-        assert_eq!(
-            checks.status(),
-            &Status::Offline {
-                last_ok: Some(at.clone())
-            }
-        );
-        assert_eq!(
-            checks.status().line(),
-            format!("Server offline · last checked {at}. Installed packs still work.")
-        );
+        assert_eq!(checks.status(), &Status::Offline { last_ok: Some(at.clone()) });
+        assert_eq!(checks.status().line(), format!("Server offline · last checked {at}. Installed packs still work."));
     }
 
     #[test]

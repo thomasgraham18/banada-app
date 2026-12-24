@@ -229,10 +229,7 @@ fn run_inner(
     progress: &mut dyn FnMut(u64, u64, &str),
     created: &mut Created,
 ) -> Result<Done, Error> {
-    let total = picks
-        .iter()
-        .flat_map(|p| &p.files)
-        .fold(0u64, |sum, (_, f)| sum.saturating_add(f.size));
+    let total = picks.iter().flat_map(|p| &p.files).fold(0u64, |sum, (_, f)| sum.saturating_add(f.size));
     let mut done = 0u64;
     let mut paths = Vec::new();
     for pick in picks {
@@ -276,10 +273,7 @@ fn run_inner(
                 match rename_no_replace(&part, &target) {
                     Ok(()) => break,
                     // A folder in the way can fail as "access denied".
-                    Err(e)
-                        if e.kind() == ErrorKind::AlreadyExists
-                            || fs::symlink_metadata(&target).is_ok() =>
-                    {
+                    Err(e) if e.kind() == ErrorKind::AlreadyExists || fs::symlink_metadata(&target).is_ok() => {
                         let next = claim_file(dest, &pick.name, created)?;
                         let next_part = fetch::part_path(&next);
                         // Replaces only the empty claim we just made.
@@ -306,13 +300,7 @@ fn fetch_one(
     total: u64,
     progress: &mut dyn FnMut(u64, u64, &str),
 ) -> Result<(), Error> {
-    let name = entry
-        .path
-        .as_str()
-        .rsplit('/')
-        .next()
-        .unwrap_or_default()
-        .to_owned();
+    let name = entry.path.as_str().rsplit('/').next().unwrap_or_default().to_owned();
     let want = Want {
         sha256: &entry.sha256,
         size: entry.size,
@@ -323,11 +311,7 @@ fn fetch_one(
     progress(done, total, &downloading);
     fetch::download_blob(source, want, part, cancel, &mut |have| {
         // Once every byte is here, the file is being checked.
-        let status = if have == entry.size {
-            &checking
-        } else {
-            &downloading
-        };
+        let status = if have == entry.size { &checking } else { &downloading };
         progress(done.saturating_add(have), total, status);
     })
 }
@@ -372,11 +356,7 @@ mod tests {
             );
             let tree = Tree::new(&Manifest::parse(json.as_bytes()).unwrap()).unwrap();
             fs::create_dir_all(dir.join("out")).unwrap();
-            Env {
-                source: DirBlobSource(blobs),
-                dir,
-                tree,
-            }
+            Env { source: DirBlobSource(blobs), dir, tree }
         }
 
         fn out(&self) -> PathBuf {
@@ -385,13 +365,7 @@ mod tests {
 
         fn run(&self, selected: &BTreeSet<String>) -> Result<Done, JobError> {
             let picks = self.tree.picks(selected);
-            run(
-                &self.source,
-                &self.out(),
-                &picks,
-                &AtomicBool::new(false),
-                &mut |_, _, _| {},
-            )
+            run(&self.source, &self.out(), &picks, &AtomicBool::new(false), &mut |_, _, _| {})
         }
 
         /// Everything in the output folder, as sorted relative paths.
@@ -399,11 +373,7 @@ mod tests {
             fn walk(base: &Path, dir: &Path, out: &mut Vec<String>) {
                 for e in fs::read_dir(dir).unwrap() {
                     let p = e.unwrap().path();
-                    let rel = p
-                        .strip_prefix(base)
-                        .unwrap()
-                        .to_string_lossy()
-                        .replace('\\', "/");
+                    let rel = p.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/");
                     if p.is_dir() {
                         out.push(format!("{rel}/"));
                         walk(base, &p, out);
@@ -425,10 +395,7 @@ mod tests {
         }
     }
 
-    const KIT: &[(&str, &[u8])] = &[
-        ("Kit/README.txt", b"read me"),
-        ("Kit/docs/guide.txt", b"a guide"),
-    ];
+    const KIT: &[(&str, &[u8])] = &[("Kit/README.txt", b"read me"), ("Kit/docs/guide.txt", b"a guide")];
 
     #[test]
     fn numbered_names() {
@@ -446,10 +413,7 @@ mod tests {
         let all = env.tree.all_paths();
         let done = env.run(&all).unwrap();
         assert_eq!(done.paths, [env.out().join("Kit")]);
-        assert_eq!(
-            fs::read(env.out().join("Kit/docs/guide.txt")).unwrap(),
-            b"a guide"
-        );
+        assert_eq!(fs::read(env.out().join("Kit/docs/guide.txt")).unwrap(), b"a guide");
 
         // Again: a copy next to it, the first one untouched.
         fs::write(env.out().join("Kit/README.txt"), b"mine").unwrap();
@@ -458,16 +422,7 @@ mod tests {
         assert_eq!(fs::read(env.out().join("Kit/README.txt")).unwrap(), b"mine");
         assert_eq!(
             env.listing(),
-            [
-                "Kit (1)/",
-                "Kit (1)/README.txt",
-                "Kit (1)/docs/",
-                "Kit (1)/docs/guide.txt",
-                "Kit/",
-                "Kit/README.txt",
-                "Kit/docs/",
-                "Kit/docs/guide.txt"
-            ]
+            ["Kit (1)/", "Kit (1)/README.txt", "Kit (1)/docs/", "Kit (1)/docs/guide.txt", "Kit/", "Kit/README.txt", "Kit/docs/", "Kit/docs/guide.txt"]
         );
     }
 
@@ -480,41 +435,19 @@ mod tests {
         fs::write(env.out().join("README (1).txt.part"), b"x").unwrap();
         let done = env.run(&one).unwrap();
         assert_eq!(done.paths, [env.out().join("README (2).txt")]);
-        assert_eq!(
-            fs::read(env.out().join("README (2).txt")).unwrap(),
-            b"read me"
-        );
+        assert_eq!(fs::read(env.out().join("README (2).txt")).unwrap(), b"read me");
         assert_eq!(fs::read(env.out().join("README.txt")).unwrap(), b"mine");
-        assert_eq!(
-            env.listing(),
-            ["README (1).txt.part", "README (2).txt", "README.txt"]
-        );
+        assert_eq!(env.listing(), ["README (1).txt.part", "README (2).txt", "README.txt"]);
     }
 
     #[test]
     fn a_failed_download_leaves_nothing_behind() {
         let env = Env::new("fails", KIT);
         // Break the second file's blob.
-        let guide = &env
-            .tree
-            .files
-            .iter()
-            .find(|f| f.path.as_str().ends_with("guide.txt"))
-            .unwrap()
-            .sha256;
-        fs::write(
-            env.source.0.join(guide.prefix()).join(guide.to_hex()),
-            b"tampered",
-        )
-        .unwrap();
+        let guide = &env.tree.files.iter().find(|f| f.path.as_str().ends_with("guide.txt")).unwrap().sha256;
+        fs::write(env.source.0.join(guide.prefix()).join(guide.to_hex()), b"tampered").unwrap();
         let err = env.run(&env.tree.all_paths()).unwrap_err();
-        assert!(
-            matches!(
-                err,
-                JobError::Core(Error::SizeMismatch { .. } | Error::HashMismatch { .. })
-            ),
-            "{err:?}"
-        );
+        assert!(matches!(err, JobError::Core(Error::SizeMismatch { .. } | Error::HashMismatch { .. })), "{err:?}");
         assert!(err.user_message().contains("didn't arrive intact"));
         assert!(env.listing().is_empty(), "{:?}", env.listing());
     }
@@ -524,17 +457,11 @@ mod tests {
         let env = Env::new("cancel", KIT);
         let picks = env.tree.picks(&env.tree.all_paths());
         let cancel = AtomicBool::new(false);
-        let err = run(
-            &env.source,
-            &env.out(),
-            &picks,
-            &cancel,
-            &mut |done, _, _| {
-                if done > 0 {
-                    cancel.store(true, Ordering::Relaxed);
-                }
-            },
-        )
+        let err = run(&env.source, &env.out(), &picks, &cancel, &mut |done, _, _| {
+            if done > 0 {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        })
         .unwrap_err();
         assert!(err.cancelled());
         assert!(env.listing().is_empty(), "{:?}", env.listing());
@@ -555,10 +482,7 @@ mod tests {
     fn a_file_named_like_another_files_part_is_kept() {
         // "X.part" sorts first and is placed; then "x" must not use it as
         // its part file ("x.part" is the same name on Windows).
-        let env = Env::new(
-            "partname",
-            &[("Kit/X.part", b"first"), ("Kit/x", b"second")],
-        );
+        let env = Env::new("partname", &[("Kit/X.part", b"first"), ("Kit/x", b"second")]);
         env.run(&env.tree.all_paths()).unwrap();
         assert_eq!(fs::read(env.out().join("Kit/X.part")).unwrap(), b"first");
         assert_eq!(fs::read(env.out().join("Kit/x")).unwrap(), b"second");
@@ -585,14 +509,7 @@ mod tests {
         let env = Env::new("nodest", KIT);
         let picks = env.tree.picks(&env.tree.all_paths());
         let gone = env.dir.join("not-there");
-        let err = run(
-            &env.source,
-            &gone,
-            &picks,
-            &AtomicBool::new(false),
-            &mut |_, _, _| {},
-        )
-        .unwrap_err();
+        let err = run(&env.source, &gone, &picks, &AtomicBool::new(false), &mut |_, _, _| {}).unwrap_err();
         assert!(matches!(err, JobError::NoFolder(_)));
         assert!(err.user_message().contains("isn't there anymore"));
     }

@@ -7,16 +7,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use banada_core::{
     blackjack::in_shells,
+    shells::Shells,
+    stats::Twentyone,
     blackjack::{Round, Stake, Table},
-    gamenight_result::NightGame,
-    games_dice, hands,
+    games_dice,
+    hands,
     holdem::{table, Game, Mine, Shown, TableView, SEATS},
     rooms::{igloo21, RoomView},
-    shells::Shells,
     stats::Stats,
-    stats::Twentyone,
     table::{Answer, Phase, Settled},
     talk::game_id,
+    gamenight_result::NightGame,
 };
 use serde::{Deserialize, Serialize};
 
@@ -26,9 +27,7 @@ use super::{
 };
 
 fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// How many rooms each list remembers.
@@ -67,9 +66,7 @@ fn counting(save: &mut IglooSave) -> &mut Stats {
 
 /// Is `round` new for `room`?
 fn later(list: &[(u64, u32)], room: u64, round: u32) -> bool {
-    list.iter()
-        .find(|e| e.0 == room)
-        .is_none_or(|e| round > e.1)
+    list.iter().find(|e| e.0 == room).is_none_or(|e| round > e.1)
 }
 
 fn mark(list: &mut Vec<(u64, u32)>, room: u64, round: u32) {
@@ -119,11 +116,7 @@ pub fn tonight(save: &mut IglooSave, net: i64, unit: Shells) {
     // An evening begun before the update.
     let old = today.table_net.take();
     if let Some(old) = old {
-        let side = if old < 0 {
-            &mut today.table_lost
-        } else {
-            &mut today.table_won
-        };
+        let side = if old < 0 { &mut today.table_lost } else { &mut today.table_won };
         *side += Shells::from(old.unsigned_abs());
     }
     if net < 0 {
@@ -144,11 +137,7 @@ pub fn daily(save: &mut IglooSave, answer: &hands::Answer) {
     if !daily_due(save, answer) {
         return;
     }
-    let from = if answer.day == save.counted.daily.0 {
-        save.counted.daily.1
-    } else {
-        0
-    };
+    let from = if answer.day == save.counted.daily.0 { save.counted.daily.1 } else { 0 };
     for played in answer.past.iter().skip(from) {
         counting(save).twentyone.daily.count(&played.round, false);
     }
@@ -162,27 +151,12 @@ pub fn friends21(save: &mut IglooSave, answer: &Answer, held: Option<Held>) {
     if !answer.over || answer.round == save.counted.table {
         return;
     }
-    let Some(held) = held.filter(|h| h.round != answer.round) else {
-        return;
-    };
-    let Some(chair) = answer
-        .mine()
-        .or_else(|| answer.seats.iter().find(|c| c.you))
-        .filter(|c| !c.show && !c.hands.is_empty())
-    else {
-        return;
-    };
+    let Some(held) = held.filter(|h| h.round != answer.round) else { return };
+    let Some(chair) = answer.mine().or_else(|| answer.seats.iter().find(|c| c.you)).filter(|c| !c.show && !c.hands.is_empty()) else { return };
     let betting = answer.phase == Phase::Betting;
     let bet = if betting { chair.past_bet } else { chair.bet };
     let settled: Option<&Settled> = answer.owed.iter().find(|s| s.round == held.round);
-    let round = Round {
-        stake: Stake::Shells(bet),
-        dealer: answer.walrus.clone(),
-        hands: chair.hands.clone(),
-        asks: false,
-        insured: chair.insured,
-        sides: chair.sides.clone(),
-    };
+    let round = Round { stake: Stake::Shells(bet), dealer: answer.walrus.clone(), hands: chair.hands.clone(), asks: false, insured: chair.insured, sides: chair.sides.clone() };
     if round.dealer.is_empty() || !round.hands.iter().all(|h| h.outcome.is_some()) {
         return;
     }
@@ -191,10 +165,7 @@ pub fn friends21(save: &mut IglooSave, answer: &Answer, held: Option<Held>) {
     match settled {
         Some(s) => {
             stats.count(&round, false);
-            stats.pay(
-                in_shells(s.staked.into(), held.unit),
-                in_shells(s.back.into(), held.unit),
-            );
+            stats.pay(in_shells(s.staked.into(), held.unit), in_shells(s.back.into(), held.unit));
         }
         // A bet for the coming round says nothing of this one's `fun`.
         None => {
@@ -227,31 +198,16 @@ pub fn proven(save: &mut IglooSave, kept: Kept) {
     count.broken = count.broken.saturating_add(broken);
     save.proofs.push(kept);
     while save.proofs.len() > PROOFS {
-        let oldest = save
-            .proofs
-            .iter()
-            .position(|k| k.broken.is_none())
-            .unwrap_or(0);
+        let oldest = save.proofs.iter().position(|k| k.broken.is_none()).unwrap_or(0);
         save.proofs.remove(oldest);
     }
 }
 
 /// A round of Igloo 21 for the pot, as my seat saw it end.
 pub fn pot21(save: &mut IglooSave, room: &RoomView) {
-    let Some((view, seat)) = pot_round(save, room) else {
-        return;
-    };
-    let Some(mine) = view.seats.get(seat) else {
-        return;
-    };
-    let round = Round {
-        stake: Stake::Shells(igloo21::BET),
-        dealer: view.walrus.clone(),
-        hands: mine.hands.clone(),
-        asks: mine.asks,
-        insured: mine.insured,
-        sides: Vec::new(),
-    };
+    let Some((view, seat)) = pot_round(save, room) else { return };
+    let Some(mine) = view.seats.get(seat) else { return };
+    let round = Round { stake: Stake::Shells(igloo21::BET), dealer: view.walrus.clone(), hands: mine.hands.clone(), asks: mine.asks, insured: mine.insured, sides: Vec::new() };
     mark(&mut save.counted.pot, room.id, view.round);
     counting(save).twentyone.pot.count(&round, false);
 }
@@ -261,23 +217,16 @@ fn pot_round(save: &IglooSave, room: &RoomView) -> Option<(igloo21::View, usize)
     let seat = room.your.filter(|_| room.game == NightGame::Igloo21)?;
     let view: igloo21::View = serde_json::from_value(room.view.clone()?).ok()?;
     let ended = matches!(view.phase, igloo21::Phase::Looking | igloo21::Phase::Over);
-    let fine = ended
-        && view
-            .seats
-            .get(seat)
-            .is_some_and(|s| !s.hands.is_empty() && s.hands.iter().all(|h| h.outcome.is_some()));
+    let fine = ended && view.seats.get(seat).is_some_and(|s| !s.hands.is_empty() && s.hands.iter().all(|h| h.outcome.is_some()));
     (fine && later(&save.counted.pot, room.id, view.round)).then_some((view, seat))
 }
 
 /// My own dice, if this room of Cold Bluff shows a roll not yet counted.
 fn roll(save: &IglooSave, room: &RoomView) -> Option<games_dice::View> {
-    room.your
-        .filter(|_| room.game == NightGame::Dice && !room.over)?;
+    room.your.filter(|_| room.game == NightGame::Dice && !room.over)?;
     let view: games_dice::View = serde_json::from_value(room.view.clone()?).ok()?;
     // While the cups are up, `mine` is last round's less a die.
-    let fresh = view.reveal.is_none()
-        && !view.mine.is_empty()
-        && later(&save.counted.dice, room.id, view.round);
+    let fresh = view.reveal.is_none() && !view.mine.is_empty() && later(&save.counted.dice, room.id, view.round);
     fresh.then_some(view)
 }
 
@@ -298,9 +247,7 @@ pub fn room(save: &mut IglooSave, room: &RoomView, solo: bool) {
         mark(&mut save.counted.dice, room.id, view.round);
         counting(save).roll(&view.mine);
     }
-    let Some(seat) = room.your.filter(|_| result_due(save, room)) else {
-        return;
-    };
+    let Some(seat) = room.your.filter(|_| result_due(save, room)) else { return };
     save.counted.rooms.push(room.id);
     let over = save.counted.rooms.len().saturating_sub(KEPT);
     save.counted.rooms.drain(..over);
@@ -316,23 +263,13 @@ pub fn holdem_result(save: &mut IglooSave, solo: bool, won: bool) {
 
 /// The solo game's hand, once it has ended.
 pub fn holdem_solo(save: &mut IglooSave, game: &Game) {
-    let Some(seed) = save.poker.solo.as_ref().map(|s| s.seed) else {
-        return;
-    };
+    let Some(seed) = save.poker.solo.as_ref().map(|s| s.seed) else { return };
     let number = (seed, game.hand_no());
-    let Some(hand) = game
-        .hand()
-        .filter(|h| h.outcome().is_some() && save.counted.poker_solo != number)
-    else {
-        return;
-    };
+    let Some(hand) = game.hand().filter(|h| h.outcome().is_some() && save.counted.poker_solo != number) else { return };
     let view = table(hand, game.hand_no(), &Shown::of(hand, [0; SEATS]));
     let mine = banada_core::holdem::mine(hand, ME);
     save.counted.poker_solo = number;
-    counting(save)
-        .holdem
-        .solo
-        .count(&view, &mine, hand.closed_at());
+    counting(save).holdem.solo.count(&view, &mine, hand.closed_at());
 }
 
 /// Watches the friends' hands go by for where the betting stopped: the site
@@ -351,15 +288,11 @@ impl Runout {
     /// seen with its hands already up on a later street isn't known.
     pub fn see(&mut self, game: u64, view: &TableView) -> Option<usize> {
         if self.hand != Some((game, view.hand)) {
-            *self = Runout {
-                hand: Some((game, view.hand)),
-                ..Runout::default()
-            };
+            *self = Runout { hand: Some((game, view.hand)), ..Runout::default() };
         }
         if view.end.is_none() {
             let live: Vec<_> = view.seats.iter().filter(|s| !s.out && !s.folded).collect();
-            let up =
-                view.turn.is_none() && live.len() >= 2 && live.iter().all(|s| s.cards.len() == 2);
+            let up = view.turn.is_none() && live.len() >= 2 && live.iter().all(|s| s.cards.len() == 2);
             if !up {
                 self.closed = true;
             } else if self.stopped.is_none() && (self.closed || view.board.is_empty()) {
@@ -375,13 +308,7 @@ pub fn holdem_friends_due(save: &IglooSave, game: u64, view: &TableView) -> bool
     view.end.is_some() && save.counted.poker_friends != (game, view.hand)
 }
 
-pub fn holdem_friends(
-    save: &mut IglooSave,
-    game: u64,
-    view: &TableView,
-    mine: &Mine,
-    closed: Option<usize>,
-) {
+pub fn holdem_friends(save: &mut IglooSave, game: u64, view: &TableView, mine: &Mine, closed: Option<usize>) {
     if holdem_friends_due(save, game, view) {
         save.counted.poker_friends = (game, view.hand);
         counting(save).holdem.friends.count(view, mine, closed);

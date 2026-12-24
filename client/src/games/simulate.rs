@@ -103,21 +103,13 @@ impl Rng {
 fn log10(n: Shells) -> f64 {
     let text = n.to_string();
     let head: f64 = text[..text.len().min(15)].parse().unwrap_or(0.0);
-    if head <= 0.0 {
-        0.0
-    } else {
-        head.log10() + (text.len().saturating_sub(15)) as f64
-    }
+    if head <= 0.0 { 0.0 } else { head.log10() + (text.len().saturating_sub(15)) as f64 }
 }
 
 /// How many times `of` goes into `n`. (`Shells::ratio` stops at 1: it is for
 /// bars.)
 fn ratio(n: Shells, of: Shells) -> f64 {
-    if of.is_zero() {
-        0.0
-    } else {
-        n.roughly() / of.roughly()
-    }
+    if of.is_zero() { 0.0 } else { n.roughly() / of.roughly() }
 }
 
 /// `part` of `whole`, in percent.
@@ -129,16 +121,7 @@ fn percent(part: Shells, whole: Shells) -> f64 {
 
 #[test]
 fn the_dates_go_on() {
-    assert_eq!(
-        [1, 31, 32, 60, 366].map(date),
-        [
-            "2027-01-01",
-            "2027-01-31",
-            "2027-02-01",
-            "2027-03-01",
-            "2028-01-01"
-        ]
-    );
+    assert_eq!([1, 31, 32, 60, 366].map(date), ["2027-01-01", "2027-01-31", "2027-02-01", "2027-03-01", "2028-01-01"]);
     assert_eq!([1, 2, 3, 4].map(weekday), [4, 5, 6, 0], "from a Friday");
 }
 
@@ -165,20 +148,9 @@ fn everything() -> (Vec<Section>, Vec<headline::Number>) {
         let first = scope.spawn(firstweek::section);
         let rules = scope.spawn(rules::sections);
         let group = scope.spawn(group::sections);
-        let ideas = scope.spawn(|| {
-            stakes::sections()
-                .into_iter()
-                .chain(latecomers::sections())
-                .collect::<Vec<_>>()
-        });
+        let ideas = scope.spawn(|| stakes::sections().into_iter().chain(latecomers::sections()).collect::<Vec<_>>());
         let players = players::sections();
-        (
-            first.join().expect("the first week"),
-            players,
-            rules.join().expect("the rules"),
-            group.join().expect("the group"),
-            ideas.join().expect("the ideas"),
-        )
+        (first.join().expect("the first week"), players, rules.join().expect("the rules"), group.join().expect("the group"), ideas.join().expect("the ideas"))
     });
     let ((first_week, mut numbers), (players, of_players)) = (first, players);
     let mut all = vec![first_week];
@@ -188,14 +160,7 @@ fn everything() -> (Vec<Section>, Vec<headline::Number>) {
     numbers.extend(headline::of_sections(&group));
     all.extend(group);
     all.extend(ideas);
-    all.sort_by_key(|s| {
-        s.findings
-            .iter()
-            .map(|f| f.weight)
-            .min()
-            .unwrap_or(Weight::Fine)
-            != Weight::Broken
-    });
+    all.sort_by_key(|s| s.findings.iter().map(|f| f.weight).min().unwrap_or(Weight::Fine) != Weight::Broken);
     (all, numbers)
 }
 
@@ -204,8 +169,7 @@ fn everything() -> (Vec<Section>, Vec<headline::Number>) {
 fn the_economy_suite() {
     let started = std::time::Instant::now();
     // Read before the run writes, in case both are one folder.
-    let before = std::env::var_os("BANADA_SIM_BEFORE")
-        .map(|d| headline::read(&PathBuf::from(d)).expect("BANADA_SIM_BEFORE: its headline.csv"));
+    let before = std::env::var_os("BANADA_SIM_BEFORE").map(|d| headline::read(&PathBuf::from(d)).expect("BANADA_SIM_BEFORE: its headline.csv"));
     let (mut sections, numbers) = everything();
     if let Some(before) = before {
         sections.insert(0, headline::compare(&before, &numbers));
@@ -213,10 +177,7 @@ fn the_economy_suite() {
     // Cargo runs a test in its package's folder.
     let dir = std::env::var_os("BANADA_SIM_OUT").map_or_else(
         || {
-            let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(
-                || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target"),
-                PathBuf::from,
-            );
+            let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target"), PathBuf::from);
             target.join("economy-report")
         },
         PathBuf::from,
@@ -224,18 +185,7 @@ fn the_economy_suite() {
     report::write(&dir, &sections).expect("the report");
     headline::write(&dir, &numbers).expect("the key numbers");
     print!("{}", report::summary(&sections));
-    println!(
-        "Took {:.0} s. The report: {}",
-        started.elapsed().as_secs_f64(),
-        dir.join("report.html").display()
-    );
-    let broken = sections
-        .iter()
-        .flat_map(|s| &s.findings)
-        .filter(|f| f.weight == Weight::Broken)
-        .count();
-    assert_eq!(
-        broken, 0,
-        "something that must always hold didn't: see the report"
-    );
+    println!("Took {:.0} s. The report: {}", started.elapsed().as_secs_f64(), dir.join("report.html").display());
+    let broken = sections.iter().flat_map(|s| &s.findings).filter(|f| f.weight == Weight::Broken).count();
+    assert_eq!(broken, 0, "something that must always hold didn't: see the report");
 }

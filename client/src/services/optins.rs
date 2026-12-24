@@ -76,17 +76,12 @@ pub const ALL: &[OptIn] = &[
 
 /// The ones there are to switch on: all but the cut ones.
 pub fn offered() -> impl Iterator<Item = &'static OptIn> {
-    ALL.iter().filter(|o| {
-        !matches!(o.id, "pc-card" if cut(Cut::PcCard))
-            && !matches!(o.id, "pack-activity" if cut(Cut::PackActivity))
-    })
+    ALL.iter().filter(|o| !matches!(o.id, "pc-card" if cut(Cut::PcCard)) && !matches!(o.id, "pack-activity" if cut(Cut::PackActivity)))
 }
 
 /// The ones the player was never asked about.
 pub fn unseen(settings: &Settings) -> Vec<&'static OptIn> {
-    offered()
-        .filter(|o| !settings.optins_seen.iter().any(|id| id == o.id))
-        .collect()
+    offered().filter(|o| !settings.optins_seen.iter().any(|id| id == o.id)).collect()
 }
 
 /// They were asked about these.
@@ -115,13 +110,7 @@ mod tests {
             assert!(ALL[..i].iter().all(|other| other.id != o.id), "{}", o.id);
             let mut s = Settings::default();
             (o.set)(&mut s, true);
-            assert_eq!(
-                ALL.iter()
-                    .filter(|other| (other.get)(&s))
-                    .map(|other| other.id)
-                    .collect::<Vec<_>>(),
-                [o.id]
-            );
+            assert_eq!(ALL.iter().filter(|other| (other.get)(&s)).map(|other| other.id).collect::<Vec<_>>(), [o.id]);
             (o.set)(&mut s, false);
             assert_eq!(s, Settings::default());
         }

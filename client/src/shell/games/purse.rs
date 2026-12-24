@@ -8,8 +8,7 @@
 use banada_ui::{
     self as kit,
     fit::{self, LEAST_TEXT},
-    roll::Rolled,
-    sticker::Sticker,
+    roll::Rolled, sticker::Sticker,
 };
 use eframe::egui::{self, pos2, vec2, Color32, FontId, Galley, Pos2, Rect, Sense};
 use std::sync::Arc;
@@ -50,11 +49,8 @@ pub(super) const UNUSED: &str = "not used here";
 
 const PLAY_MONEY: &str = "Shells are play money: found and won here, never bought with real money.";
 /// The treats and how tall each stands beside the biggest.
-const TREATS: [(Treat, Sticker, f32, &str); 3] = [
-    (Treat::Sardine, Sticker::Sardine, 0.76, "sardine"),
-    (Treat::Salmon, Sticker::Salmon, 0.88, "salmon"),
-    (Treat::Jelly, Sticker::Jelly, 1.0, "jelly"),
-];
+const TREATS: [(Treat, Sticker, f32, &str); 3] =
+    [(Treat::Sardine, Sticker::Sardine, 0.76, "sardine"), (Treat::Salmon, Sticker::Salmon, 0.88, "salmon"), (Treat::Jelly, Sticker::Jelly, 1.0, "jelly")];
 
 fn shell_wide(tall: f32) -> f32 {
     Sticker::Shell.size().x / Sticker::Shell.size().y * tall
@@ -62,25 +58,13 @@ fn shell_wide(tall: f32) -> f32 {
 
 /// The least width the purse asks for: the shell and the number at full size.
 pub(super) fn wants(ui: &egui::Ui, sizes: &Sizes, save: &IglooSave) -> f32 {
-    let number = ui.painter().layout_no_wrap(
-        kit::roll::room_for(&kit::roll::written(ui.ctx(), save.shown())),
-        sizes.digits.clone(),
-        Color32::WHITE,
-    );
+    let number = ui.painter().layout_no_wrap(kit::roll::room_for(&kit::roll::written(ui.ctx(), save.shown())), sizes.digits.clone(), Color32::WHITE);
     shell_wide(sizes.shell) + sizes.gap + number.size().x
 }
 
 /// One line of the purse's capitals or sentences, no wider than `room`.
 fn line(ui: &egui::Ui, sizes: &Sizes, room: f32, words: &str, color: Color32) -> Arc<Galley> {
-    fit::line(
-        ui.painter(),
-        room,
-        LEAST_TEXT,
-        sizes.label.clone(),
-        sizes.spacing,
-        color,
-        words,
-    )
+    fit::line(ui.painter(), room, LEAST_TEXT, sizes.label.clone(), sizes.spacing, color, words)
 }
 
 /// `galley` with its top right at `at`. Returns where it went.
@@ -103,23 +87,10 @@ impl Treats {
     fn lay(ui: &egui::Ui, sizes: &Sizes, save: &IglooSave) -> Treats {
         let counts = TREATS.map(|(treat, ..)| {
             let n = treat.count(save);
-            let color = if n > 0 {
-                kit::pal::text()
-            } else {
-                kit::pal::muted()
-            };
-            (
-                ui.painter()
-                    .layout_no_wrap(n.to_string(), sizes.count.clone(), color),
-                n,
-            )
+            let color = if n > 0 { kit::pal::text() } else { kit::pal::muted() };
+            (ui.painter().layout_no_wrap(n.to_string(), sizes.count.clone(), color), n)
         });
-        Treats {
-            counts,
-            near: sizes.treat * 0.24,
-            apart: sizes.treat * 0.47,
-            tall: sizes.treat,
-        }
+        Treats { counts, near: sizes.treat * 0.24, apart: sizes.treat * 0.47, tall: sizes.treat }
     }
 
     fn picture(&self, i: usize) -> egui::Vec2 {
@@ -128,9 +99,7 @@ impl Treats {
     }
 
     fn wide(&self) -> f32 {
-        let each: f32 = (0..3)
-            .map(|i| self.picture(i).x + self.near + self.counts[i].0.size().x)
-            .sum();
+        let each: f32 = (0..3).map(|i| self.picture(i).x + self.near + self.counts[i].0.size().x).sum();
         each + 2.0 * self.apart
     }
 
@@ -141,27 +110,13 @@ impl Treats {
             let size = self.picture(i);
             let picture = Rect::from_min_size(pos2(x, middle - size.y / 2.0), size);
             let alpha = if *n > 0 { 1.0 } else { 0.4 };
-            kit::sticker::paint_in(
-                ui.painter(),
-                picture,
-                what,
-                kit::sprite::Pose {
-                    alpha,
-                    ..Default::default()
-                },
-            );
+            kit::sticker::paint_in(ui.painter(), picture, what, kit::sprite::Pose { alpha, ..Default::default() });
             let at = pos2(picture.right() + self.near, middle - count.size().y / 2.0);
             ui.painter().galley(at, count.clone(), kit::pal::text());
             x = at.x + count.size().x + self.apart;
             let place = Rect::from_min_max(picture.min, pos2(x - self.apart, picture.max.y));
-            let response = ui.interact(
-                place,
-                ui.scope_id().with(("purse-treat", name)),
-                Sense::hover(),
-            );
-            response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::Label, true, kit::plural(*n as usize, name))
-            });
+            let response = ui.interact(place, ui.scope_id().with(("purse-treat", name)), Sense::hover());
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, kit::plural(*n as usize, name)));
             response.on_hover_text(PLAY_MONEY);
         }
     }
@@ -169,45 +124,23 @@ impl Treats {
 
 /// The shell, `middle` high, left of the number at `number`, and the number's
 /// words for screen readers, tests and the pointer over `all`.
-fn counted(
-    ui: &mut egui::Ui,
-    sizes: &Sizes,
-    shells: &Rolled,
-    number: Rect,
-    middle: f32,
-    all: Rect,
-) {
+fn counted(ui: &mut egui::Ui, sizes: &Sizes, shells: &Rolled, number: Rect, middle: f32, all: Rect) {
     let size = vec2(shell_wide(sizes.shell), sizes.shell);
     let shell = Rect::from_min_size(pos2(all.left(), middle - size.y / 2.0), size);
     kit::sticker::paint_in(ui.painter(), shell, Sticker::Shell, Default::default());
     let words = format!("Your shells: {}", shells.text);
-    let response = ui.interact(
-        all.union(number).union(shell),
-        ui.scope_id().with("purse-shells"),
-        Sense::click(),
-    );
+    let response = ui.interact(all.union(number).union(shell), ui.scope_id().with("purse-shells"), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &words));
     if response.clicked() {
         kit::roll::switch(ui.ctx());
     }
     let hint = kit::roll::hint(ui.ctx());
-    let about = shells.name.as_ref().map_or_else(
-        || PLAY_MONEY.to_owned(),
-        |name| format!("{name} shells\n{PLAY_MONEY}"),
-    );
-    response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(format!("{about}\n{hint}"));
+    let about = shells.name.as_ref().map_or_else(|| PLAY_MONEY.to_owned(), |name| format!("{name} shells\n{PLAY_MONEY}"));
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!("{about}\n{hint}"));
 }
 
 /// Draw the purse of `save` in `room`. Returns where it lies.
-pub(super) fn paint(
-    ui: &mut egui::Ui,
-    room: Room,
-    sizes: &Sizes,
-    save: &IglooSave,
-    note: Note,
-) -> Rect {
+pub(super) fn paint(ui: &mut egui::Ui, room: Room, sizes: &Sizes, save: &IglooSave, note: Note) -> Rect {
     let shells = kit::roll::roll(ui.ctx(), egui::Id::unique("purse shells"), save.shown());
     match room {
         Room::Row(rect) => {
@@ -219,14 +152,7 @@ pub(super) fn paint(
 }
 
 /// Note, treats, shell, then "Your shells" over the number.
-fn row(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    sizes: &Sizes,
-    shells: &Rolled,
-    save: &IglooSave,
-    note: Note,
-) {
+fn row(ui: &mut egui::Ui, rect: Rect, sizes: &Sizes, shells: &Rolled, save: &IglooSave, note: Note) {
     let (right, middle) = (rect.right(), rect.center().y);
     let shell = shell_wide(sizes.shell);
     let treats = Treats::lay(ui, sizes, save);
@@ -239,13 +165,7 @@ fn row(
 
     // The note goes in front; with no room there, in the label's place.
     let used = shell + sizes.gap + laid.size.x + treats_all;
-    let beside = note.map(|(words, color)| {
-        (
-            ui.painter()
-                .layout_no_wrap(words.to_owned(), sizes.count.clone(), color),
-            color,
-        )
-    });
+    let beside = note.map(|(words, color)| (ui.painter().layout_no_wrap(words.to_owned(), sizes.count.clone(), color), color));
     let beside = beside.filter(|(g, _)| used + sizes.gap + g.size().x <= rect.width());
     let (over, color) = match (note, &beside) {
         (Some(note), None) => note,
@@ -255,21 +175,11 @@ fn row(
     let between = sizes.gap * 0.3;
     let top = middle - (label.size().y + between + laid.size.y) / 2.0;
     let block = laid.size.x.max(label.size().x);
-    let number = Rect::from_min_size(
-        pos2(right - laid.size.x, top + label.size().y + between),
-        laid.size,
-    );
+    let number = Rect::from_min_size(pos2(right - laid.size.x, top + label.size().y + between), laid.size);
     against(ui, pos2(right, top), label);
     shells.paint(ui.painter(), &laid, number, true, kit::pal::warm_white());
     let left = right - block - sizes.gap - shell;
-    counted(
-        ui,
-        sizes,
-        shells,
-        number,
-        middle,
-        Rect::from_min_max(pos2(left, top), pos2(right, number.bottom())),
-    );
+    counted(ui, sizes, shells, number, middle, Rect::from_min_max(pos2(left, top), pos2(right, number.bottom())));
 
     let mut x = left;
     if let Some(treats) = treats {
@@ -277,28 +187,13 @@ fn row(
         treats.paint(ui, x + sizes.gap, middle);
     }
     if let Some((galley, color)) = beside {
-        ui.painter().galley(
-            pos2(
-                x - sizes.gap - galley.size().x,
-                middle - galley.size().y / 2.0,
-            ),
-            galley,
-            color,
-        );
+        ui.painter().galley(pos2(x - sizes.gap - galley.size().x, middle - galley.size().y / 2.0), galley, color);
     }
 }
 
 /// "Your shells", the shell and number, then the note.
 #[allow(clippy::too_many_arguments)]
-fn column(
-    ui: &mut egui::Ui,
-    at: Pos2,
-    wide: f32,
-    low: bool,
-    sizes: &Sizes,
-    shells: &Rolled,
-    note: Note,
-) -> Rect {
+fn column(ui: &mut egui::Ui, at: Pos2, wide: f32, low: bool, sizes: &Sizes, shells: &Rolled, note: Note) -> Rect {
     let right = at.x;
     // Low: the note takes the label's place.
     let (over, color) = match (low, note) {
@@ -310,31 +205,17 @@ fn column(
     let y = all.bottom();
 
     let shell = shell_wide(sizes.shell);
-    let laid = shells.lay(
-        ui.painter(),
-        (wide - shell - sizes.gap).max(1.0),
-        &sizes.digits,
-        sizes.least,
-        0.0,
-    );
+    let laid = shells.lay(ui.painter(), (wide - shell - sizes.gap).max(1.0), &sizes.digits, sizes.least, 0.0);
     let number = Rect::from_min_size(pos2(right - laid.size.x, y), laid.size);
     shells.paint(ui.painter(), &laid, number, true, kit::pal::warm_white());
     let left = number.left() - sizes.gap - shell;
-    counted(
-        ui,
-        sizes,
-        shells,
-        number,
-        number.center().y,
-        Rect::from_min_max(pos2(left, number.top()), number.max),
-    );
+    counted(ui, sizes, shells, number, number.center().y, Rect::from_min_max(pos2(left, number.top()), number.max));
     all |= Rect::from_min_max(pos2(left, number.top()), number.max);
     let y = number.bottom();
 
     // The number's name is on the pointer; treats show where they can be bet.
-    let Some((words, color)) = note.filter(|_| !low) else {
-        return all;
-    };
+    let Some((words, color)) = note.filter(|_| !low) else { return all };
     let galley = line(ui, sizes, wide, &words.to_uppercase(), color);
     all | against(ui, pos2(right, y), galley)
 }
+

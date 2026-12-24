@@ -25,7 +25,8 @@ use super::{
 use crate::{
     games::{
         bricks::{self, Crew, Landmark, Memory, Ready, Tool},
-        economy, levels, market,
+        economy,
+        levels, market,
         save::IglooSave,
         village,
     },
@@ -44,12 +45,7 @@ const PAYS_BACK: f64 = 10.0 * 24.0 * 60.0;
 /// The app's stakes, then the idea's: percent of the poorest seated purse.
 const IDEA: [u64; 3] = [1, 5, 20];
 const WORLDS: usize = 1 + IDEA.len();
-const GAMES_NAMES: [&str; WORLDS] = [
-    "The app: 25, 50 or 100",
-    "Idea: 1% of the poorest",
-    "Idea: 5% of the poorest",
-    "Idea: 20% of the poorest",
-];
+const GAMES_NAMES: [&str; WORLDS] = ["The app: 25, 50 or 100", "Idea: 1% of the poorest", "Idea: 5% of the poorest", "Idea: 20% of the poorest"];
 /// Minutes a pot game takes.
 const IGLOO21_MINUTES: u64 = 10;
 const HOLDEM_MINUTES: u64 = 25;
@@ -173,13 +169,7 @@ fn weekend(day: u32) -> bool {
 
 /// What a buddy of this many days has open, by the app's own rule.
 pub(super) fn open_to(days: u32) -> Opened {
-    let buddy = BuddySave {
-        name: "Pal".into(),
-        days,
-        extra: days * 5,
-        gradual: Some(true),
-        ..BuddySave::default()
-    };
+    let buddy = BuddySave { name: "Pal".into(), days, extra: days * 5, gradual: Some(true), ..BuddySave::default() };
     Opened::of(&buddy)
 }
 
@@ -190,40 +180,8 @@ pub(super) fn neighbours(me: usize) -> Vec<Friend> {
         .filter(|(i, _)| *i != me)
         .map(|(_, k)| {
             let name = k.name.to_owned();
-            let card = Card {
-                name: name.clone(),
-                buddy: Buddy::of(&name),
-                days: 1,
-                hat: None,
-                best: 0,
-                extra: 0,
-                feats: vec![],
-                grown: None,
-                night: None,
-                worn: None,
-                pulse: vec![],
-            };
-            Friend {
-                key: name.clone(),
-                owner: name,
-                card,
-                here: false,
-                treats: false,
-                status: None,
-                pc: None,
-                news: None,
-                song: None,
-                jam: None,
-                crown: false,
-                spot: vec![],
-                at_table: false,
-                at_holdem: false,
-                tusk: false,
-                night_crown: false,
-                standing: None,
-                holds: vec![],
-                at: None,
-            }
+            let card = Card { name: name.clone(), buddy: Buddy::of(&name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
+            Friend { key: name.clone(), owner: name, card, here: false, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, standing: None, holds: vec![], at: None }
         })
         .collect()
 }
@@ -236,11 +194,7 @@ thread_local! {
 
 pub(super) fn crew_price(save: &IglooSave, crew: Crew, k: u32) -> Shells {
     let key = (crew as usize, save.bricks.count(crew), k);
-    PRICES.with_borrow_mut(|known| {
-        *known
-            .entry(key)
-            .or_insert_with(|| bricks::crew_price_for(&save.bricks, crew, k))
-    })
+    PRICES.with_borrow_mut(|known| *known.entry(key).or_insert_with(|| bricks::crew_price_for(&save.bricks, crew, k)))
 }
 
 /// Crew and ledger pages, the best payback first, while one pays back.
@@ -298,9 +252,7 @@ pub(super) fn shop(save: &mut IglooSave, friends: &[Friend], day: u32, now: u64,
             }
         }
         if bricks::can_thaw(&save.bricks) && bricks::next(&save.bricks, friends).is_none() {
-            let memory = [Memory::LongNights, Memory::WarmMittens, Memory::EarlyRisers]
-                .into_iter()
-                .find(|m| bricks::memories(&save.bricks).any(|o| o == *m));
+            let memory = [Memory::LongNights, Memory::WarmMittens, Memory::EarlyRisers].into_iter().find(|m| bricks::memories(&save.bricks).any(|o| o == *m));
             if let Some(memory) = memory {
                 bricks::thaw(save, memory, day);
             }
@@ -317,18 +269,10 @@ pub(super) fn shop(save: &mut IglooSave, friends: &[Friend], day: u32, now: u64,
         // One new thing when it costs a tenth of the purse or less.
         let (today, week) = date(day);
         let most = save.shells.part(1, 10);
-        let item = Item::ALL.iter().copied().find(|i| {
-            !save.owned.contains(i)
-                && Shells::from(market::price(*i)) <= most
-                && market::on_the_stall(*i, week, &today)
-        });
+        let item = Item::ALL.iter().copied().find(|i| !save.owned.contains(i) && Shells::from(market::price(*i)) <= most && market::on_the_stall(*i, week, &today));
         if let Some(item) = item {
             market::buy(save, item, week, &today);
-        } else if let Some(thing) = Decor::ALL
-            .iter()
-            .copied()
-            .find(|d| !save.village.owned.contains(d) && Shells::from(village::price(*d)) <= most)
-        {
+        } else if let Some(thing) = Decor::ALL.iter().copied().find(|d| !save.village.owned.contains(d) && Shells::from(village::price(*d)) <= most) {
             village::buy(save, thing, week);
         }
     }
@@ -341,9 +285,7 @@ pub(super) fn shop(save: &mut IglooSave, friends: &[Friend], day: u32, now: u64,
             let mut within = save.clone();
             within.shells = budget;
             let k = levels::most(&within);
-            let Some(price) = levels::price_for(save, k).filter(|_| k > 0) else {
-                break;
-            };
+            let Some(price) = levels::price_for(save, k).filter(|_| k > 0) else { break };
             if !levels::buy(save, k) {
                 break;
             }
@@ -354,15 +296,7 @@ pub(super) fn shop(save: &mut IglooSave, friends: &[Friend], day: u32, now: u64,
 
 /// One day's opening of Banada, from the evening_purse to before the evening.
 /// `shops`: false for somebody who puts everything aside that day.
-pub(super) fn earn_day(
-    save: &mut IglooSave,
-    kind: &Kind,
-    friends: &[Friend],
-    days: u32,
-    day: u32,
-    today: Today,
-    shops: bool,
-) {
+pub(super) fn earn_day(save: &mut IglooSave, kind: &Kind, friends: &[Friend], days: u32, day: u32, today: Today, shops: bool) {
     let now = START - 10 * 3600 + u64::from(day - 1) * DAY;
     let open = open_to(days);
     economy::opened(save, days);
@@ -448,94 +382,35 @@ struct Run {
 
 /// Settle one table that has sat down: the app's way in world 0, the idea's
 /// stakes in the others.
-fn play(
-    run: &mut Run,
-    seats: &[usize],
-    holdem: bool,
-    stake: u32,
-    id: u64,
-    now: u64,
-    rng: &mut Rng,
-) {
-    let sitters: Vec<Sitter> = seats
-        .iter()
-        .map(|&i| Sitter {
-            key: FRIENDS[i].name.to_owned(),
-            skill: FRIENDS[i].skill,
-        })
-        .collect();
-    let before: Vec<Shells> = seats
-        .iter()
-        .map(|&i| run.people[i].saves[0].total())
-        .collect();
-    let poorest: Vec<Shells> = (1..WORLDS)
-        .map(|w| {
-            seats
-                .iter()
-                .map(|&i| run.people[i].saves[w].total())
-                .min()
-                .unwrap_or_default()
-        })
-        .collect();
-    let mut chosen: Vec<(usize, &mut Person)> = run
-        .people
-        .iter_mut()
-        .enumerate()
-        .filter(|(i, _)| seats.contains(i))
-        .collect();
+fn play(run: &mut Run, seats: &[usize], holdem: bool, stake: u32, id: u64, now: u64, rng: &mut Rng) {
+    let sitters: Vec<Sitter> = seats.iter().map(|&i| Sitter { key: FRIENDS[i].name.to_owned(), skill: FRIENDS[i].skill }).collect();
+    let before: Vec<Shells> = seats.iter().map(|&i| run.people[i].saves[0].total()).collect();
+    let poorest: Vec<Shells> = (1..WORLDS).map(|w| seats.iter().map(|&i| run.people[i].saves[w].total()).min().unwrap_or_default()).collect();
+    let mut chosen: Vec<(usize, &mut Person)> = run.people.iter_mut().enumerate().filter(|(i, _)| seats.contains(i)).collect();
     chosen.sort_by_key(|(i, _)| seats.iter().position(|s| s == i));
     let mut saves: Vec<&mut IglooSave> = chosen.iter_mut().map(|(_, p)| &mut p.saves[0]).collect();
     // Each friend's own bet and room under today's limit, as they sit down.
-    let own: Vec<(Shells, Shells, Shells)> = saves
-        .iter()
-        .map(|s| {
-            (
-                economy::pot::price(s, stake),
-                economy::pot::terms(s, stake).0,
-                economy::pot::room_left(s),
-            )
-        })
-        .collect();
+    let own: Vec<(Shells, Shells, Shells)> = saves.iter().map(|s| (economy::pot::price(s, stake), economy::pot::terms(s, stake).0, economy::pot::room_left(s))).collect();
     let (pays, places) = tables::pot_game(holdem, &sitters, &mut saves, stake, id, now, rng);
     drop(chosen);
     if let Some(seen) = run.seen.last_mut() {
-        seen.tables.push(Sat {
-            seats: seats.to_vec(),
-            stake,
-            places: places.clone(),
-        });
+        seen.tables.push(Sat { seats: seats.to_vec(), stake, places: places.clone() });
     }
 
     // The site's chips come out even, and each friend's purse moves by their
     // own bet and winnings, inside the day's limit.
     let n = seats.len();
     if pays.iter().sum::<u32>() != stake * n as u32 {
-        run.broken.push(format!(
-            "game {id}: {n} paid {stake} each and got {pays:?} back"
-        ));
+        run.broken.push(format!("game {id}: {n} paid {stake} each and got {pays:?} back"));
     }
-    let after: Vec<Shells> = seats
-        .iter()
-        .map(|&i| run.people[i].saves[0].total())
-        .collect();
+    let after: Vec<Shells> = seats.iter().map(|&i| run.people[i].saves[0].total()).collect();
     let mut back = Vec::with_capacity(n);
     for (seat, &(bet, unit, room)) in own.iter().enumerate() {
-        let full = if bet.is_zero() {
-            Shells::ZERO
-        } else {
-            banada_core::blackjack::in_shells(pays[seat].into(), unit)
-        };
-        let paid = if full > bet {
-            bet + full.saturating_sub(bet).min(room)
-        } else {
-            full
-        };
+        let full = if bet.is_zero() { Shells::ZERO } else { banada_core::blackjack::in_shells(pays[seat].into(), unit) };
+        let paid = if full > bet { bet + full.saturating_sub(bet).min(room) } else { full };
         let want = (before[seat] + paid).checked_sub(bet);
         if want != Some(after[seat]) {
-            run.broken.push(format!(
-                "game {id}: a friend who had {} bet {bet}, was due {paid} and has {}",
-                before[seat], after[seat]
-            ));
+            run.broken.push(format!("game {id}: a friend who had {} bet {bet}, was due {paid} and has {}", before[seat], after[seat]));
         }
         back.push((bet.roughly(), paid.roughly()));
     }
@@ -546,11 +421,7 @@ fn play(
         p.net[world] += net;
         p.today_net[world] += net;
         p.played[world] = true;
-        p.streak[world] = if back < staked {
-            p.streak[world] + 1
-        } else {
-            0
-        };
+        p.streak[world] = if back < staked { p.streak[world] + 1 } else { 0 };
         p.longest[world] = p.longest[world].max(p.streak[world]);
     };
     for (seat, &i) in seats.iter().enumerate() {
@@ -591,74 +462,36 @@ fn play(
 }
 
 /// The evening: who is on when, and the tables that form.
-fn evening(
-    run: &mut Run,
-    day: u32,
-    on: &[(usize, u64, u64)],
-    next_id: &mut u64,
-    rng: &mut Rng,
-    hopes: &mut [u32; 12],
-) {
+fn evening(run: &mut Run, day: u32, on: &[(usize, u64, u64)], next_id: &mut u64, rng: &mut Rng, hopes: &mut [u32; 12]) {
     let six = START + u64::from(day - 1) * DAY;
     // Busy until this minute of the evening.
     let mut busy = [0u64; 12];
     for minute in (0..360).step_by(5) {
-        let free: Vec<usize> = on
-            .iter()
-            .filter(|&&(i, from, to)| {
-                from <= minute && busy[i] <= minute && minute + IGLOO21_MINUTES <= to
-            })
-            .map(|&(i, ..)| i)
-            .collect();
+        let free: Vec<usize> = on.iter().filter(|&&(i, from, to)| from <= minute && busy[i] <= minute && minute + IGLOO21_MINUTES <= to).map(|&(i, ..)| i).collect();
         if free.len() < 2 {
             continue;
         }
         // Who wants to, asked again only for those still free. Wanting wanes
         // with each game of the evening.
-        let mut want: Vec<usize> = free
-            .iter()
-            .copied()
-            .filter(|&i| chance(rng, hopes[i]))
-            .collect();
+        let mut want: Vec<usize> = free.iter().copied().filter(|&i| chance(rng, hopes[i])).collect();
         if want.len() < 2 {
             continue;
         }
         let host = below(rng, want.len() as u64) as usize;
         want.swap(0, host);
         let stake = pot::BUY_INS[below(rng, pot::BUY_INS.len() as u64) as usize];
-        let holdem_fits = on
-            .iter()
-            .filter(|&&(i, _, to)| want.contains(&i) && minute + HOLDEM_MINUTES <= to)
-            .count()
-            == want.len();
+        let holdem_fits = on.iter().filter(|&&(i, _, to)| want.contains(&i) && minute + HOLDEM_MINUTES <= to).count() == want.len();
         let holdem = holdem_fits && (want.len() > 5 || chance(rng, HOLDEM_PICKED));
         want.truncate(if holdem { 6 } else { 5 });
         // Sitting takes the buy-in, and the app's own say.
-        let seated: Vec<usize> = want
-            .iter()
-            .copied()
-            .filter(|&i| economy::pot::can_pay(&run.people[i].saves[0], stake))
-            .collect();
+        let seated: Vec<usize> = want.iter().copied().filter(|&i| economy::pot::can_pay(&run.people[i].saves[0], stake)).collect();
         if seated.len() < 2 {
             continue;
         }
         *next_id += 1;
-        play(
-            run,
-            &seated,
-            holdem,
-            stake,
-            *next_id,
-            six + minute * 60,
-            rng,
-        );
+        play(run, &seated, holdem, stake, *next_id, six + minute * 60, rng);
         for &i in &seated {
-            busy[i] = minute
-                + if holdem {
-                    HOLDEM_MINUTES
-                } else {
-                    IGLOO21_MINUTES
-                };
+            busy[i] = minute + if holdem { HOLDEM_MINUTES } else { IGLOO21_MINUTES };
             hopes[i] = hopes[i] * 2 / 5;
         }
     }
@@ -692,25 +525,9 @@ fn collect(run: &mut Run, book: &mut Book, now: u64) {
 
 fn finished(players: &[usize], game: NightGame, started: u64, rng: &mut Rng) -> Finished {
     // Skill counts, luck too.
-    let winner = players
-        .iter()
-        .copied()
-        .map(|i| (u64::from(FRIENDS[i].skill) + below(rng, 100), i))
-        .max()
-        .map_or(0, |w| w.1);
-    let names = players
-        .iter()
-        .map(|&i| FRIENDS[i].name.to_owned())
-        .collect();
-    Finished {
-        game,
-        started,
-        ended: started + 900,
-        players: names,
-        winners: vec![FRIENDS[winner].name.to_owned()],
-        moment: None,
-        pot: false,
-    }
+    let winner = players.iter().copied().map(|i| (u64::from(FRIENDS[i].skill) + below(rng, 100), i)).max().map_or(0, |w| w.1);
+    let names = players.iter().map(|&i| FRIENDS[i].name.to_owned()).collect();
+    Finished { game, started, ended: started + 900, players: names, winners: vec![FRIENDS[winner].name.to_owned()], moment: None, pot: false }
 }
 
 /// Saturday's Game Night, by the site's own book.
@@ -726,27 +543,13 @@ fn game_night(run: &mut Run, book: &mut Book, day: u32, on: &[(usize, u64, u64)]
         return;
     }
     for &i in &seated {
-        book.ask(
-            key(i),
-            NightAsk::Rsvp { answer: Rsvp::In },
-            called + 60,
-            site_day,
-        );
+        book.ask(key(i), NightAsk::Rsvp { answer: Rsvp::In }, called + 60, site_day);
     }
     for &i in &seated {
         book.ask(key(i), NightAsk::Seat, at + 30, site_day);
-        book.ask(
-            key(i),
-            NightAsk::Vote {
-                games: vec![NightGame::Holdem],
-            },
-            at + 40,
-            site_day,
-        );
+        book.ask(key(i), NightAsk::Vote { games: vec![NightGame::Holdem] }, at + 40, site_day);
     }
-    book.tick(at + 60, |_| Some((2, 12)), site_day, &mut |n| {
-        below(rng, u64::from(n)) as u32
-    });
+    book.tick(at + 60, |_| Some((2, 12)), site_day, &mut |n| below(rng, u64::from(n)) as u32);
     let done = finished(&seated, NightGame::Holdem, at + 120, rng);
     book.report(&done, false, at + 1_100, site_day);
     run.nights += 1;
@@ -766,40 +569,9 @@ fn simulate(seed: u64, days: u32) -> Run {
 fn run_group(seed: u64, days: u32, worlds: usize) -> Run {
     let mut rng = Rng::new(seed);
     let people = (0..12)
-        .map(|i| Person {
-            saves: Default::default(),
-            days: 0,
-            friends: neighbours(i),
-            net: [0.0; WORLDS],
-            today_net: [0.0; WORLDS],
-            evening_purse: Default::default(),
-            played: [false; WORLDS],
-            play_days: [0; WORLDS],
-            behind_days: [0; WORLDS],
-            worst_percent: [0.0; WORLDS],
-            streak: [0; WORLDS],
-            longest: [0; WORLDS],
-            won: 0.0,
-            lost: 0.0,
-            pots: 0,
-        })
+        .map(|i| Person { saves: Default::default(), days: 0, friends: neighbours(i), net: [0.0; WORLDS], today_net: [0.0; WORLDS], evening_purse: Default::default(), played: [false; WORLDS], play_days: [0; WORLDS], behind_days: [0; WORLDS], worst_percent: [0.0; WORLDS], streak: [0; WORLDS], longest: [0; WORLDS], won: 0.0, lost: 0.0, pots: 0 })
         .collect();
-    let mut run = Run {
-        people,
-        purses: Vec::new(),
-        rates: Vec::new(),
-        pots: [0; 2],
-        dues: 0,
-        nights: 0,
-        here: 0,
-        broke: 0,
-        walrus: 0,
-        swaps: [0.0; 3],
-        stuck: [0; 3],
-        broken: Vec::new(),
-        worlds,
-        seen: Vec::new(),
-    };
+    let mut run = Run { people, purses: Vec::new(), rates: Vec::new(), pots: [0; 2], dues: 0, nights: 0, here: 0, broke: 0, walrus: 0, swaps: [0.0; 3], stuck: [0; 3], broken: Vec::new(), worlds, seen: Vec::new() };
     let mut book = Book::default();
     let mut next_id = 0;
     let mut orders: Option<Vec<[[std::cmp::Ordering; 12]; 12]>> = None;
@@ -812,19 +584,12 @@ fn run_group(seed: u64, days: u32, worlds: usize) -> Run {
             if day < kind.joins {
                 continue;
             }
-            let here = if weekend(day) {
-                kind.weekend
-            } else {
-                kind.weekday
-            };
+            let here = if weekend(day) { kind.weekend } else { kind.weekday };
             let comes = chance(&mut rng, here);
             let stays = kind.stays.0 + below(&mut rng, kind.stays.1 - kind.stays.0 + 1);
             let from = below(&mut rng, 360 - stays + 1);
             let opens = comes || chance(&mut rng, kind.opens) || day == kind.joins;
-            let today = Today {
-                won: chance(&mut rng, kind.skill),
-                place: 1 + below(&mut rng, 4) as usize,
-            };
+            let today = Today { won: chance(&mut rng, kind.skill), place: 1 + below(&mut rng, 4) as usize };
             if !opens {
                 continue;
             }
@@ -873,28 +638,18 @@ fn run_group(seed: u64, days: u32, worlds: usize) -> Run {
                 p.play_days[w] += 1;
                 if p.today_net[w] < 0.0 {
                     p.behind_days[w] += 1;
-                    p.worst_percent[w] = p.worst_percent[w]
-                        .max(-p.today_net[w] * 100.0 / float(p.evening_purse[w]).max(1.0));
+                    p.worst_percent[w] = p.worst_percent[w].max(-p.today_net[w] * 100.0 / float(p.evening_purse[w]).max(1.0));
                 }
             }
         }
-        let purse =
-            |w: usize, i: usize| (run.people[i].days > 0).then(|| run.people[i].saves[w].total());
-        run.purses.push(std::array::from_fn(|w| {
-            std::array::from_fn(|i| purse(w, i))
-        }));
-        run.rates.push(std::array::from_fn(|i| {
-            (run.people[i].days > 0).then(|| bricks::minutes_of_work(&run.people[i].saves[0], 1))
-        }));
+        let purse = |w: usize, i: usize| (run.people[i].days > 0).then(|| run.people[i].saves[w].total());
+        run.purses.push(std::array::from_fn(|w| std::array::from_fn(|i| purse(w, i))));
+        run.rates.push(std::array::from_fn(|i| (run.people[i].days > 0).then(|| bricks::minutes_of_work(&run.people[i].saves[0], 1))));
 
         let here: Vec<usize> = (0..12).filter(|&i| run.people[i].days > 0).collect();
         for (b, board) in Village::ALL.into_iter().enumerate() {
             // Level with the top already: it stays the top.
-            let best = here
-                .iter()
-                .copied()
-                .max_by(|&a, &c| above(&run, board, a, c))
-                .unwrap_or(0);
+            let best = here.iter().copied().max_by(|&a, &c| above(&run, board, a, c)).unwrap_or(0);
             let (top, held) = &mut tops[b];
             if day > 1 && here.contains(top) && above(&run, board, *top, best).is_eq() {
                 *held += 1;
@@ -904,12 +659,7 @@ fn run_group(seed: u64, days: u32, worlds: usize) -> Run {
             run.stuck[b] = run.stuck[b].max(*held);
         }
         if day % 7 == 0 {
-            let now: Vec<[[std::cmp::Ordering; 12]; 12]> = Village::ALL
-                .into_iter()
-                .map(|board| {
-                    std::array::from_fn(|i| std::array::from_fn(|j| above(&run, board, i, j)))
-                })
-                .collect();
+            let now: Vec<[[std::cmp::Ordering; 12]; 12]> = Village::ALL.into_iter().map(|board| std::array::from_fn(|i| std::array::from_fn(|j| above(&run, board, i, j)))).collect();
             if let Some(before) = &orders {
                 weeks += 1;
                 for b in 0..3 {
@@ -917,8 +667,7 @@ fn run_group(seed: u64, days: u32, worlds: usize) -> Run {
                         for j in i + 1..12 {
                             let (was, is) = (before[b][i][j], now[b][i][j]);
                             let both = run.people[i].days > 0 && run.people[j].days > 0;
-                            run.swaps[b] +=
-                                f64::from(both && was != is && was.is_ne() && is.is_ne());
+                            run.swaps[b] += f64::from(both && was != is && was.is_ne() && is.is_ne());
                         }
                     }
                 }
@@ -959,10 +708,7 @@ fn times(ratio: f64) -> String {
         _ if ratio < 10.0 => format!("{ratio:.1} times"),
         _ if ratio < 1e18 => format!("{} times", Shells::from(ratio as u64).words()),
         // Past what a whole number holds: the same words, roughly.
-        _ => format!(
-            "about {} times",
-            Shells::pow10(ratio.log10() as u32).words()
-        ),
+        _ => format!("about {} times", Shells::pow10(ratio.log10() as u32).words()),
     }
 }
 
@@ -971,52 +717,21 @@ fn row<const N: usize>(cells: [String; N]) -> Vec<String> {
 }
 
 fn money_section(runs: &[Run]) -> Section {
-    let mut table = Table {
-        title: "Pots, per friend over 180 days (middle of the tries)".into(),
-        head: [
-            "Friend",
-            "Skill of 100",
-            "Pots played",
-            "Won from friends",
-            "Lost to friends",
-            "In the end",
-        ]
-        .map(String::from)
-        .to_vec(),
-        rows: vec![],
-    };
+    let mut table = Table { title: "Pots, per friend over 180 days (middle of the tries)".into(), head: ["Friend", "Skill of 100", "Pots played", "Won from friends", "Lost to friends", "In the end"].map(String::from).to_vec(), rows: vec![] };
     let mut points = Vec::new();
     for (i, kind) in FRIENDS.iter().enumerate() {
         let of = |f: fn(&Person) -> f64| middle(runs.iter().map(|r| f(&r.people[i])).collect());
         let net = of(|p| p.net[0]);
         let words = |n: f64| Shells::from(n.abs() as u64).words();
-        table.rows.push(row([
-            kind.name.into(),
-            kind.skill.to_string(),
-            format!("{:.0}", of(|p| f64::from(p.pots))),
-            words(of(|p| p.won)),
-            words(of(|p| p.lost)),
-            format!("{}{}", if net < 0.0 { "down " } else { "up " }, words(net)),
-        ]));
+        table.rows.push(row([kind.name.into(), kind.skill.to_string(), format!("{:.0}", of(|p| f64::from(p.pots))), words(of(|p| p.won)), words(of(|p| p.lost)), format!("{}{}", if net < 0.0 { "down " } else { "up " }, words(net))]));
         points.push((i as f64 + 1.0, net));
     }
-    let broken: Vec<String> = runs
-        .iter()
-        .enumerate()
-        .flat_map(|(s, r)| r.broken.iter().map(move |b| format!("Try {}, {b}.", s + 1)))
-        .collect();
+    let broken: Vec<String> = runs.iter().enumerate().flat_map(|(s, r)| r.broken.iter().map(move |b| format!("Try {}, {b}.", s + 1))).collect();
     let games: u32 = runs.iter().map(|r| r.pots[0] + r.pots[1]).sum();
     let findings = if broken.is_empty() {
         vec![Finding { weight: Weight::Fine, words: format!("In all {games} pot games every friend's purse moved by exactly their own bet and winnings, inside the day's limit. The group's shells no longer come out even: each bets a piece of their own income.") }]
     } else {
-        broken
-            .into_iter()
-            .take(5)
-            .map(|words| Finding {
-                weight: Weight::Broken,
-                words,
-            })
-            .collect()
+        broken.into_iter().take(5).map(|words| Finding { weight: Weight::Broken, words }).collect()
     };
     let n = runs.len() as u32;
     let avg = |f: fn(&Run) -> u32| runs.iter().map(f).sum::<u32>() / n.max(1);
@@ -1053,32 +768,10 @@ fn pain(runs: &[Run], w: usize) -> Pain {
 
 fn hurt_section(runs: &[Run]) -> Section {
     let all: Vec<Pain> = (0..WORLDS).map(|w| pain(runs, w)).collect();
-    let mut table = Table {
-        title: "How losing feels".into(),
-        head: [
-            "Stakes",
-            "Days with pots that end behind",
-            "Worst single day, of the purse",
-            "Friends who lose 5 or more in a row",
-            "Longest losing run",
-        ]
-        .map(String::from)
-        .to_vec(),
-        rows: vec![],
-    };
+    let mut table = Table { title: "How losing feels".into(), head: ["Stakes", "Days with pots that end behind", "Worst single day, of the purse", "Friends who lose 5 or more in a row", "Longest losing run"].map(String::from).to_vec(), rows: vec![] };
     for (w, p) in all.iter().enumerate() {
-        let name = if w == 0 {
-            GAMES_NAMES[w].to_owned()
-        } else {
-            format!("{} (not in the app)", GAMES_NAMES[w])
-        };
-        table.rows.push(vec![
-            name,
-            format!("{:.0}%", p.behind),
-            percent(p.worst),
-            format!("{:.0}%", p.streak_share),
-            p.longest.to_string(),
-        ]);
+        let name = if w == 0 { GAMES_NAMES[w].to_owned() } else { format!("{} (not in the app)", GAMES_NAMES[w]) };
+        table.rows.push(vec![name, format!("{:.0}%", p.behind), percent(p.worst), format!("{:.0}%", p.streak_share), p.longest.to_string()]);
     }
     let here: u32 = runs.iter().map(|r| r.here).sum();
     let broke = runs.iter().map(|r| r.broke).sum::<u32>();
@@ -1088,43 +781,15 @@ fn hurt_section(runs: &[Run]) -> Section {
     let mut findings = Vec::new();
     let mut look = |bad: bool, words: String| {
         if bad {
-            findings.push(Finding {
-                weight: Weight::Look,
-                words,
-            });
+            findings.push(Finding { weight: Weight::Look, words });
         }
     };
-    look(
-        app.behind > f64::from(LOOK_NEGATIVE_PERCENT),
-        format!("{:.0}% of the days with pots end behind.", app.behind),
-    );
-    look(
-        app.worst > f64::from(LOOK_WORST_DAY_PERCENT),
-        format!(
-            "Somebody lost {} of their purse to pots in one day.",
-            percent(app.worst)
-        ),
-    );
-    look(
-        app.streak_share > f64::from(LOOK_STREAK_PERCENT),
-        format!(
-            "{:.0}% of friends had a run of 5 or more lost pots. The longest was {}.",
-            app.streak_share, app.longest
-        ),
-    );
-    look(
-        share(broke) > f64::from(LOOK_BROKE_PERCENT),
-        format!(
-            "On {} of friend-days somebody could not pay the smallest buy-in of {}.",
-            percent(share(broke)),
-            pot::BUY_INS[0]
-        ),
-    );
+    look(app.behind > f64::from(LOOK_NEGATIVE_PERCENT), format!("{:.0}% of the days with pots end behind.", app.behind));
+    look(app.worst > f64::from(LOOK_WORST_DAY_PERCENT), format!("Somebody lost {} of their purse to pots in one day.", percent(app.worst)));
+    look(app.streak_share > f64::from(LOOK_STREAK_PERCENT), format!("{:.0}% of friends had a run of 5 or more lost pots. The longest was {}.", app.streak_share, app.longest));
+    look(share(broke) > f64::from(LOOK_BROKE_PERCENT), format!("On {} of friend-days somebody could not pay the smallest buy-in of {}.", percent(share(broke)), pot::BUY_INS[0]));
     if findings.is_empty() {
-        findings.push(Finding {
-            weight: Weight::Fine,
-            words: "Pot losses stay small next to what people earn.".into(),
-        });
+        findings.push(Finding { weight: Weight::Fine, words: "Pot losses stay small next to what people earn.".into() });
     }
     Section {
         id: "losing",
@@ -1139,106 +804,32 @@ fn hurt_section(runs: &[Run]) -> Section {
 fn rich_section(runs: &[Run], days: u32) -> Section {
     let joins = FRIENDS[NEWCOMER].joins;
     // The middle try's purse of one friend on one day in one world.
-    let power_of = |w: usize, day: u32, i: usize| {
-        middle(
-            runs.iter()
-                .filter_map(|r| r.purses[day as usize - 1][w][i].map(power))
-                .collect(),
-        )
-    };
+    let power_of = |w: usize, day: u32, i: usize| middle(runs.iter().filter_map(|r| r.purses[day as usize - 1][w][i].map(power)).collect());
     // One of each kind of friend: more lines than colours can't be told apart.
     let ratios: Vec<Series> = [0, 1, 4, 7, 9, 10]
         .into_iter()
-        .map(|i| Series {
-            name: FRIENDS[i].name.into(),
-            points: (joins..=days)
-                .map(|d| (f64::from(d), power_of(0, d, i) - power_of(0, d, NEWCOMER)))
-                .collect(),
-        })
+        .map(|i| Series { name: FRIENDS[i].name.into(), points: (joins..=days).map(|d| (f64::from(d), power_of(0, d, i) - power_of(0, d, NEWCOMER))).collect() })
         .collect();
-    let of_group = |d: u32, pick: fn(&[Shells]) -> Shells| {
-        middle(
-            runs.iter()
-                .map(|r| power(pick(&sorted(&r.purses[d as usize - 1][0]))))
-                .collect(),
-        )
-    };
+    let of_group = |d: u32, pick: fn(&[Shells]) -> Shells| middle(runs.iter().map(|r| power(pick(&sorted(&r.purses[d as usize - 1][0])))).collect());
     let group = vec![
-        Series {
-            name: "Middle purse".into(),
-            points: (1..=days)
-                .map(|d| {
-                    (
-                        f64::from(d),
-                        of_group(d, |v| v.get(v.len() / 2).copied().unwrap_or_default()),
-                    )
-                })
-                .collect(),
-        },
-        Series {
-            name: "Richest".into(),
-            points: (1..=days)
-                .map(|d| {
-                    (
-                        f64::from(d),
-                        of_group(d, |v| v.last().copied().unwrap_or_default()),
-                    )
-                })
-                .collect(),
-        },
-        Series {
-            name: "Newcomer".into(),
-            points: (joins..=days)
-                .map(|d| (f64::from(d), power_of(0, d, NEWCOMER)))
-                .collect(),
-        },
+        Series { name: "Middle purse".into(), points: (1..=days).map(|d| (f64::from(d), of_group(d, |v| v.get(v.len() / 2).copied().unwrap_or_default()))).collect() },
+        Series { name: "Richest".into(), points: (1..=days).map(|d| (f64::from(d), of_group(d, |v| v.last().copied().unwrap_or_default()))).collect() },
+        Series { name: "Newcomer".into(), points: (joins..=days).map(|d| (f64::from(d), power_of(0, d, NEWCOMER))).collect() },
     ];
-    let mut table = Table {
-        title: "A veteran's purse next to the newcomer's (the middle veteran)".into(),
-        head: ["Stakes", "Day 61", "Day 90", "Day 180"]
-            .map(String::from)
-            .to_vec(),
-        rows: vec![],
-    };
+    let mut table = Table { title: "A veteran's purse next to the newcomer's (the middle veteran)".into(), head: ["Stakes", "Day 61", "Day 90", "Day 180"].map(String::from).to_vec(), rows: vec![] };
     let at = [joins + 1, 90, days].map(|d| d.min(days));
     for (w, name) in GAMES_NAMES.iter().enumerate() {
-        let cells = at.map(|d| {
-            times(
-                10f64.powf(middle(
-                    (0..NEWCOMER)
-                        .map(|i| power_of(w, d, i) - power_of(w, d, NEWCOMER))
-                        .collect(),
-                )),
-            )
-        });
-        table
-            .rows
-            .push(std::iter::once((*name).to_owned()).chain(cells).collect());
+        let cells = at.map(|d| times(10f64.powf(middle((0..NEWCOMER).map(|i| power_of(w, d, i) - power_of(w, d, NEWCOMER)).collect()))));
+        table.rows.push(std::iter::once((*name).to_owned()).chain(cells).collect());
     }
-    let mut stakes = Table {
-        title: "What a buy-in of 100 means".into(),
-        head: [
-            "Day",
-            "Who",
-            "Purse",
-            "100 is this much of it",
-            "Minutes of their village to make 100",
-        ]
-        .map(String::from)
-        .to_vec(),
-        rows: vec![],
-    };
+    let mut stakes = Table { title: "What a buy-in of 100 means".into(), head: ["Day", "Who", "Purse", "100 is this much of it", "Minutes of their village to make 100"].map(String::from).to_vec(), rows: vec![] };
     let mut stopped_mattering = None;
     for d in [1, 7, 30, 60, 90, 180].into_iter().filter(|&d| d <= days) {
         let run = &runs[0];
         let purses = &run.purses[d as usize - 1][0];
         let mut order: Vec<usize> = (0..12).filter(|&i| purses[i].is_some()).collect();
         order.sort_by_key(|&i| purses[i]);
-        let mut who = vec![
-            ("Poorest", order[0]),
-            ("Middle", order[order.len() / 2]),
-            ("Richest", order[order.len() - 1]),
-        ];
+        let mut who = vec![("Poorest", order[0]), ("Middle", order[order.len() / 2]), ("Richest", order[order.len() - 1])];
         if d >= joins {
             who.push(("Newcomer", NEWCOMER));
         }
@@ -1251,26 +842,13 @@ fn rich_section(runs: &[Run], days: u32) -> Section {
                 _ if float(rate) >= 100.0 => "under 1".to_owned(),
                 _ => format!("{:.0}", 100.0 / float(rate)),
             };
-            if label == "Middle"
-                && part * 10_000.0 < LOOK_STAKE_MILLIONTHS
-                && stopped_mattering.is_none()
-            {
+            if label == "Middle" && part * 10_000.0 < LOOK_STAKE_MILLIONTHS && stopped_mattering.is_none() {
                 stopped_mattering = Some(d);
             }
-            stakes.rows.push(row([
-                d.to_string(),
-                format!("{label} ({})", FRIENDS[i].name),
-                purse.short(),
-                percent(part),
-                minutes,
-            ]));
+            stakes.rows.push(row([d.to_string(), format!("{label} ({})", FRIENDS[i].name), purse.short(), percent(part), minutes]));
         }
     }
-    let end = 10f64.powf(middle(
-        (0..NEWCOMER)
-            .map(|i| power_of(0, days, i) - power_of(0, days, NEWCOMER))
-            .collect(),
-    ));
+    let end = 10f64.powf(middle((0..NEWCOMER).map(|i| power_of(0, days, i) - power_of(0, days, NEWCOMER)).collect()));
     let mut findings = Vec::new();
     if end > LOOK_RICH_RATIO {
         findings.push(Finding { weight: Weight::Look, words: format!("At the end the middle veteran has {} as many shells as the friend who joined on day {joins}.", times(end)) });
@@ -1279,10 +857,7 @@ fn rich_section(runs: &[Run], days: u32) -> Section {
         findings.push(Finding { weight: Weight::Look, words: format!("By day {day} a buy-in of 100 is under a thousandth of the middle purse: the stakes stop meaning anything.") });
     }
     if findings.is_empty() {
-        findings.push(Finding {
-            weight: Weight::Fine,
-            words: "The newcomer is not far behind, and the stakes still matter.".into(),
-        });
+        findings.push(Finding { weight: Weight::Fine, words: "The newcomer is not far behind, and the stakes still matter.".into() });
     }
     Section {
         id: "rich-and-new",
@@ -1298,27 +873,13 @@ fn rich_section(runs: &[Run], days: u32) -> Section {
 }
 
 fn boards_section(runs: &[Run]) -> Section {
-    let mut table = Table {
-        title: "The village boards".into(),
-        head: [
-            "Board",
-            "Places passed a week (middle try)",
-            "Longest one stayed on top, in days (middle try)",
-        ]
-        .map(String::from)
-        .to_vec(),
-        rows: vec![],
-    };
+    let mut table = Table { title: "The village boards".into(), head: ["Board", "Places passed a week (middle try)", "Longest one stayed on top, in days (middle try)"].map(String::from).to_vec(), rows: vec![] };
     let mut findings = Vec::new();
     let mut held = Vec::new();
     for (b, board) in Village::ALL.into_iter().enumerate() {
         let swaps = middle(runs.iter().map(|r| r.swaps[b]).collect());
         let stuck = middle(runs.iter().map(|r| f64::from(r.stuck[b])).collect());
-        table.rows.push(vec![
-            board.name().into(),
-            format!("{swaps:.1}"),
-            format!("{stuck:.0}"),
-        ]);
+        table.rows.push(vec![board.name().into(), format!("{swaps:.1}"), format!("{stuck:.0}")]);
         if stuck > f64::from(LOOK_STUCK_DAYS) {
             held.push(stuck);
         }
@@ -1327,19 +888,9 @@ fn boards_section(runs: &[Run]) -> Section {
         findings.push(Finding { weight: Weight::Look, words: format!("On {} of the village boards the same friend stays on top for months (up to {most:.0} days).", held.len()) });
     }
     if findings.is_empty() {
-        findings.push(Finding {
-            weight: Weight::Fine,
-            words: "Every board's top changes now and then.".into(),
-        });
+        findings.push(Finding { weight: Weight::Fine, words: "Every board's top changes now and then.".into() });
     }
-    Section {
-        id: "boards",
-        title: "Do the boards move?".into(),
-        lead: "The three village boards, ordered as the app orders them.".into(),
-        findings,
-        charts: vec![],
-        tables: vec![table],
-    }
+    Section { id: "boards", title: "Do the boards move?".into(), lead: "The three village boards, ordered as the app orders them.".into(), findings, charts: vec![], tables: vec![table] }
 }
 
 /// The village's work a day for the middle friend, on a few days.
@@ -1349,36 +900,17 @@ fn work_a_day(run: &Run, days: u32) -> Vec<(u32, Shells)> {
         .filter(|&d| d <= days)
         .map(|d| {
             let rates = sorted(&run.rates[d as usize - 1]);
-            (
-                d,
-                rates
-                    .get(rates.len() / 2)
-                    .copied()
-                    .unwrap_or_default()
-                    .times(24 * 60),
-            )
+            (d, rates.get(rates.len() / 2).copied().unwrap_or_default().times(24 * 60))
         })
         .collect()
 }
 
 fn of_group(seeds: u64, days: u32) -> Vec<Section> {
     let runs: Vec<Run> = std::thread::scope(|scope| {
-        let running: Vec<_> = (1..=seeds)
-            .map(|seed| scope.spawn(move || simulate(seed, days)))
-            .collect();
-        running
-            .into_iter()
-            .map(|t| t.join().expect("a group"))
-            .collect()
+        let running: Vec<_> = (1..=seeds).map(|seed| scope.spawn(move || simulate(seed, days))).collect();
+        running.into_iter().map(|t| t.join().expect("a group")).collect()
     });
-    vec![
-        money_section(&runs),
-        hurt_section(&runs),
-        rich_section(&runs, days),
-        boards_section(&runs),
-        tables::passing_section(&work_a_day(&runs[0], days)),
-        tables::odds_section(),
-    ]
+    vec![money_section(&runs), hurt_section(&runs), rich_section(&runs, days), boards_section(&runs), tables::passing_section(&work_a_day(&runs[0], days)), tables::odds_section()]
 }
 
 /// The group of friends: pots, losing, rich and new, passing shells on, the

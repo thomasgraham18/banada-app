@@ -169,11 +169,7 @@ impl WinUtil {
         self.problem = loaded.problem;
         let Some(saved) = loaded.saved else { return };
         self.on = loaded.on;
-        if self
-            .saved
-            .as_ref()
-            .is_some_and(|old| old.sha256 != saved.sha256)
-        {
+        if self.saved.as_ref().is_some_and(|old| old.sha256 != saved.sha256) {
             self.icons = icons::Icons::default();
         }
         let l = &saved.lists;
@@ -183,11 +179,7 @@ impl WinUtil {
             .collect();
         self.picks.keep_known(&known);
         // A plan made from another release may name things that are gone.
-        if self
-            .saved
-            .as_ref()
-            .is_some_and(|old| old.sha256 != saved.sha256)
-        {
+        if self.saved.as_ref().is_some_and(|old| old.sha256 != saved.sha256) {
             self.plan = None;
         }
         self.saved = Some(saved);
@@ -204,9 +196,7 @@ impl WinUtil {
         if let Some(keys) = saved.lists.presets.get("Advanced") {
             pick_preset(&mut self.picks, &saved.lists, keys);
         }
-        self.picks
-            .ticked
-            .extend(saved.lists.apps.iter().take(3).map(|a| a.key.clone()));
+        self.picks.ticked.extend(saved.lists.apps.iter().take(3).map(|a| a.key.clone()));
         self.plan = plan::apply(&self.picks, &saved.lists);
     }
 
@@ -214,20 +204,14 @@ impl WinUtil {
         if self.running.is_some() {
             return;
         }
-        let (Some(plan), Some(saved)) = (self.plan.take(), self.saved.clone()) else {
-            return;
-        };
-        let Ok(data) = crate::services::dirs::data_dir() else {
-            return;
-        };
+        let (Some(plan), Some(saved)) = (self.plan.take(), self.saved.clone()) else { return };
+        let Ok(data) = crate::services::dirs::data_dir() else { return };
         let runs = data.join("winutil").join("runs");
         let steps = plan.all_steps();
         self.result = None;
         self.running = Some(cx.tasks.spawn("WinUtil", move |r| {
             keep_newest(&runs, KEEP_RUNS);
-            let stamp = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_millis());
+            let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
             run::run(&saved, &steps, &runs.join(stamp.to_string()), r)
         }));
     }
@@ -247,9 +231,7 @@ impl WinUtil {
             }
             Action::Preset(name) => {
                 let Some(saved) = &self.saved else { return };
-                let Some(keys) = saved.lists.presets.get(&name) else {
-                    return;
-                };
+                let Some(keys) = saved.lists.presets.get(&name) else { return };
                 pick_preset(&mut self.picks, &saved.lists, keys);
             }
             Action::Toggle(key, on) => {
@@ -286,14 +268,9 @@ impl WinUtil {
 /// Delete the oldest runs' folders (request, progress, WinUtil's log), which
 /// are named by their time, so that `keep` stay.
 fn keep_newest(runs: &std::path::Path, keep: usize) {
-    let Ok(entries) = std::fs::read_dir(runs) else {
-        return;
-    };
+    let Ok(entries) = std::fs::read_dir(runs) else { return };
     // Only names this feature makes itself.
-    let mut stamps: Vec<u128> = entries
-        .flatten()
-        .filter_map(|e| e.file_name().to_str()?.parse().ok())
-        .collect();
+    let mut stamps: Vec<u128> = entries.flatten().filter_map(|e| e.file_name().to_str()?.parse().ok()).collect();
     stamps.sort_unstable();
     for old in stamps.iter().rev().skip(keep) {
         let _ = std::fs::remove_dir_all(runs.join(old.to_string()));
@@ -321,13 +298,9 @@ fn pick_preset(picks: &mut Picks, lists: &winutil::Lists, keys: &[String]) {
     let tweak = |k: &str| lists.tweaks.iter().any(|t| t.key == k);
     let has_built_in = keys.iter().any(|k| built_in(k));
     let has_tweaks = keys.iter().any(|k| tweak(k));
-    picks
-        .ticked
-        .retain(|k| !((has_built_in && built_in(k)) || (has_tweaks && tweak(k))));
+    picks.ticked.retain(|k| !((has_built_in && built_in(k)) || (has_tweaks && tweak(k))));
     // A name the release doesn't have (a retired tweak) is skipped.
-    picks
-        .ticked
-        .extend(keys.iter().filter(|k| built_in(k) || tweak(k)).cloned());
+    picks.ticked.extend(keys.iter().filter(|k| built_in(k) || tweak(k)).cloned());
 }
 
 /// The saved copy (checked again on reading), else the checked release from
@@ -337,12 +310,7 @@ fn look() -> Loaded {
         let dir = data.join("winutil");
         match winutil::saved(&dir) {
             Some(have) => (Some(have), None),
-            None => match winutil::download(
-                &winutil::checked(),
-                &dir,
-                &AtomicBool::new(false),
-                &mut |_| {},
-            ) {
+            None => match winutil::download(&winutil::checked(), &dir, &AtomicBool::new(false), &mut |_| {}) {
                 Ok(fresh) => (Some(fresh), None),
                 Err(e) => (None, Some(e)),
             },
@@ -392,9 +360,7 @@ impl Feature for WinUtil {
             let ended = match cx.tasks.get(id).map(|t| &t.state) {
                 Some(TaskState::Running) => None,
                 Some(TaskState::Ended(ended)) => Some(ended.clone()),
-                None => Some(Ended::Failed(
-                    "Something unexpected went wrong. Please try again.".into(),
-                )),
+                None => Some(Ended::Failed("Something unexpected went wrong. Please try again.".into())),
             };
             if let Some(ended) = ended {
                 self.running = None;
@@ -464,10 +430,7 @@ mod tests {
     }
 
     fn ticked(keys: &[&str]) -> Picks {
-        Picks {
-            ticked: keys.iter().map(|k| k.to_string()).collect(),
-            ..Default::default()
-        }
+        Picks { ticked: keys.iter().map(|k| k.to_string()).collect(), ..Default::default() }
     }
 
     #[test]

@@ -86,15 +86,8 @@ impl SpacePage {
 
 /// The ticked things and how much they hold together.
 fn picked(page: &SpacePage) -> (Vec<Junk>, u64) {
-    let picked: Vec<Junk> = Junk::ALL
-        .into_iter()
-        .filter(|j| page.ticked[*j as usize])
-        .collect();
-    let bytes = picked
-        .iter()
-        .filter_map(|j| page.junk[*j as usize])
-        .map(|m| m.bytes)
-        .sum();
+    let picked: Vec<Junk> = Junk::ALL.into_iter().filter(|j| page.ticked[*j as usize]).collect();
+    let bytes = picked.iter().filter_map(|j| page.junk[*j as usize]).map(|m| m.bytes).sum();
     (picked, bytes)
 }
 
@@ -160,19 +153,10 @@ fn drives(ui: &mut egui::Ui, drives: &[Disk]) {
     kit::card(ui, |ui| {
         ui.set_width(ui.available_width());
         for disk in drives {
-            let used =
-                disk.total_mb.saturating_sub(disk.free_mb) as f32 / disk.total_mb.max(1) as f32;
+            let used = disk.total_mb.saturating_sub(disk.free_mb) as f32 / disk.total_mb.max(1) as f32;
             ui.horizontal_wrapped(|ui| {
-                ui.label(
-                    RichText::new(&disk.name)
-                        .font(text_medium(16.0))
-                        .color(kit::pal::text()),
-                );
-                let free = format!(
-                    "{} free of {}",
-                    human_size(disk.free_mb << 20),
-                    human_size(disk.total_mb << 20)
-                );
+                ui.label(RichText::new(&disk.name).font(text_medium(16.0)).color(kit::pal::text()));
+                let free = format!("{} free of {}", human_size(disk.free_mb << 20), human_size(disk.total_mb << 20));
                 ui.label(RichText::new(free).color(kit::pal::text_body()));
             });
             kit::progress_bar(ui, used, ui.available_width());
@@ -196,12 +180,7 @@ fn cleaner(ui: &mut egui::Ui, page: &mut SpacePage) {
                 ui,
                 |ui| {
                     ui.add_enabled_ui(there && !page.asking && !busy, |ui| {
-                        ui.checkbox(
-                            &mut page.ticked[i],
-                            RichText::new(junk.title())
-                                .font(text_strong(15.0))
-                                .color(kit::pal::text()),
-                        );
+                        ui.checkbox(&mut page.ticked[i], RichText::new(junk.title()).font(text_strong(15.0)).color(kit::pal::text()));
                     });
                     ui.label(RichText::new(junk.consequence()).color(kit::pal::muted()));
                 },
@@ -211,15 +190,7 @@ fn cleaner(ui: &mut egui::Ui, page: &mut SpacePage) {
                         Some(m) if m.files == 0 => "Nothing to clear".to_owned(),
                         Some(m) => human_size(m.bytes),
                     };
-                    ui.label(
-                        RichText::new(words)
-                            .font(text_medium(15.0))
-                            .color(if there {
-                                kit::pal::text()
-                            } else {
-                                kit::pal::muted()
-                            }),
-                    );
+                    ui.label(RichText::new(words).font(text_medium(15.0)).color(if there { kit::pal::text() } else { kit::pal::muted() }));
                 },
             );
             ui.add_space(space::S);
@@ -230,33 +201,13 @@ fn cleaner(ui: &mut egui::Ui, page: &mut SpacePage) {
         if busy {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(
-                    RichText::new(if page.cleaning.is_some() {
-                        "Clearing…"
-                    } else {
-                        "Checking the sizes again…"
-                    })
-                    .color(kit::pal::muted()),
-                );
+                ui.label(RichText::new(if page.cleaning.is_some() { "Clearing…" } else { "Checking the sizes again…" }).color(kit::pal::muted()));
             });
         } else if page.asking && !ticked.is_empty() {
             let names: Vec<_> = ticked.iter().map(|j| j.title().to_lowercase()).collect();
-            let files = ticked
-                .iter()
-                .filter_map(|j| page.junk[*j as usize])
-                .map(|m| m.files)
-                .sum::<u64>();
-            let question = format!(
-                "Delete {} ({}, {})? This can't be undone.",
-                names.join(", "),
-                human_size(bytes),
-                plural(files as usize, "file")
-            );
-            ui.label(
-                RichText::new(question)
-                    .font(text_medium(16.0))
-                    .color(kit::pal::amber()),
-            );
+            let files = ticked.iter().filter_map(|j| page.junk[*j as usize]).map(|m| m.files).sum::<u64>();
+            let question = format!("Delete {} ({}, {})? This can't be undone.", names.join(", "), human_size(bytes), plural(files as usize, "file"));
+            ui.label(RichText::new(question).font(text_medium(16.0)).color(kit::pal::amber()));
             ui.add_space(space::S);
             ui.horizontal(|ui| {
                 if kit::primary_button(ui, "Delete them", true) {
@@ -270,11 +221,7 @@ fn cleaner(ui: &mut egui::Ui, page: &mut SpacePage) {
             });
         } else {
             page.asking = false;
-            let label = if ticked.is_empty() {
-                "Clear ticked".to_owned()
-            } else {
-                format!("Clear {}…", human_size(bytes))
-            };
+            let label = if ticked.is_empty() { "Clear ticked".to_owned() } else { format!("Clear {}…", human_size(bytes)) };
             // Not while sizes are still coming in: the question must be right.
             if kit::primary_button(ui, &label, !ticked.is_empty() && page.looking.is_none()) {
                 page.checking = Some(services::space::recheck(ui.ctx(), ticked));
@@ -304,16 +251,11 @@ fn places(ui: &mut egui::Ui, page: &mut SpacePage) {
             let ((), toggle) = kit::split_row(
                 ui,
                 |ui| {
-                    ui.label(
-                        RichText::new(place.name)
-                            .font(text_medium(16.0))
-                            .color(kit::pal::text()),
-                    );
+                    ui.label(RichText::new(place.name).font(text_medium(16.0)).color(kit::pal::text()));
                     ui.label(RichText::new(human_size(place.bytes)).color(kit::pal::text_body()));
                 },
                 |ui| {
-                    let toggle = !place.biggest.is_empty()
-                        && kit::small_button(ui, if open { "Hide" } else { "Biggest" }, true);
+                    let toggle = !place.biggest.is_empty() && kit::small_button(ui, if open { "Hide" } else { "Biggest" }, true);
                     if let Some(folder) = &place.folder {
                         if kit::small_button(ui, "Open", true) {
                             services::open_folder(folder);
@@ -331,14 +273,7 @@ fn places(ui: &mut egui::Ui, page: &mut SpacePage) {
                         ui,
                         |ui| {
                             ui.indent(("space-item", &item.name), |ui| {
-                                ui.label(
-                                    RichText::new(format!(
-                                        "{}  ·  {}",
-                                        item.name,
-                                        human_size(item.bytes)
-                                    ))
-                                    .color(kit::pal::text_body()),
-                                );
+                                ui.label(RichText::new(format!("{}  ·  {}", item.name, human_size(item.bytes))).color(kit::pal::text_body()));
                             });
                         },
                         |ui| {
@@ -354,10 +289,7 @@ fn places(ui: &mut egui::Ui, page: &mut SpacePage) {
         if page.looking.is_some() {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(
-                    RichText::new("Adding up your folders. A full drive can take a few minutes.")
-                        .color(kit::pal::muted()),
-                );
+                ui.label(RichText::new("Adding up your folders. A full drive can take a few minutes.").color(kit::pal::muted()));
             });
         } else if page.places.is_empty() {
             ui.label(RichText::new("Nothing to show.").color(kit::pal::muted()));
@@ -367,10 +299,7 @@ fn places(ui: &mut egui::Ui, page: &mut SpacePage) {
     kit::split_row(
         ui,
         |ui| {
-            ui.label(
-                RichText::new("Programs you no longer use are removed in Windows' own list.")
-                    .color(kit::pal::muted()),
-            );
+            ui.label(RichText::new("Programs you no longer use are removed in Windows' own list.").color(kit::pal::muted()));
         },
         |ui| {
             if kit::secondary_button(ui, "Installed apps", true) {

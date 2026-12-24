@@ -64,24 +64,14 @@ pub(super) fn groups(rows: &[Row], filter: &str) -> Vec<Group> {
 }
 
 pub(super) fn sidebar_item(ui: &mut egui::Ui, g: &Group, selected: bool) -> egui::Response {
-    let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
-    response
-        .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &g.name));
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &g.name));
     let painter = ui.painter();
     // The chosen game: cyan words and a glowing cyan line at its left.
     if selected {
         painter.rect_filled(rect, radius::BUTTON, sel_bg().gamma_multiply(0.6));
         let x = rect.left() + 1.0;
-        kit::paint::neon_line(
-            painter,
-            vec![
-                egui::pos2(x, rect.top() + 6.0),
-                egui::pos2(x, rect.bottom() - 6.0),
-            ],
-            2.0,
-            accent(),
-        );
+        kit::paint::neon_line(painter, vec![egui::pos2(x, rect.top() + 6.0), egui::pos2(x, rect.bottom() - 6.0)], 2.0, accent());
     } else if response.hovered() {
         painter.rect_filled(rect, radius::BUTTON, hover_bg());
     }
@@ -91,11 +81,7 @@ pub(super) fn sidebar_item(ui: &mut egui::Ui, g: &Group, selected: bool) -> egui
         Align2::LEFT_CENTER,
         &g.name,
         kit::text_medium(15.0),
-        if selected {
-            accent()
-        } else {
-            kit::pal::text_body()
-        },
+        if selected { accent() } else { kit::pal::text_body() },
     );
     painter.text(
         egui::pos2(rect.right() - space::M, y),
@@ -117,22 +103,17 @@ pub(super) enum Status {
     /// The install record is unreadable; offer Repair.
     Damaged,
     Installed(String),
-    UpdateAvailable {
-        installed: String,
-        latest: String,
-    },
+    UpdateAvailable { installed: String, latest: String },
 }
 
 pub(super) fn status_of(view: &GameView) -> Status {
     match (&view.installed, &view.latest) {
         (Some(i), _) if i.damaged => Status::Damaged,
         (Some(i), _) if !i.complete => Status::Unfinished,
-        (Some(i), Some(latest)) if crate::features::is_newer(latest, &i.version) => {
-            Status::UpdateAvailable {
-                installed: i.version.clone(),
-                latest: latest.clone(),
-            }
-        }
+        (Some(i), Some(latest)) if crate::features::is_newer(latest, &i.version) => Status::UpdateAvailable {
+            installed: i.version.clone(),
+            latest: latest.clone(),
+        },
         (Some(i), _) => Status::Installed(i.version.clone()),
         (None, Some(_)) => Status::NotInstalled,
         (None, None) => Status::Unavailable,
@@ -172,12 +153,7 @@ pub(super) fn has_update(row: &Row) -> bool {
 }
 
 /// The packs shown in the table for the selected game (tab and filter applied).
-pub(super) fn visible_packs<'a>(
-    rows: &'a [Row],
-    game: &str,
-    tab: Tab,
-    filter: &str,
-) -> Vec<&'a Row> {
+pub(super) fn visible_packs<'a>(rows: &'a [Row], game: &str, tab: Tab, filter: &str) -> Vec<&'a Row> {
     let needle = filter.trim().to_lowercase();
     rows.iter()
         .filter(|r| r.view.entry.game_id() == game)
@@ -246,11 +222,7 @@ pub(super) fn draw_main(ui: &mut egui::Ui, v: &MainView) -> Option<Action> {
         // Unknown (manifest didn't load) counts as needing the game, as before.
         if let Some(info) = info.filter(|i| !i.needs_game) {
             ui.label(RichText::new("Installs to").color(kit::pal::muted()));
-            ui.label(
-                RichText::new(&info.installs_to)
-                    .font(regular(13.0))
-                    .color(kit::pal::text_body()),
-            );
+            ui.label(RichText::new(&info.installs_to).font(regular(13.0)).color(kit::pal::text_body()));
             ui.label(RichText::new("(no game folder needed)").color(kit::pal::muted()));
             return;
         }
@@ -264,19 +236,11 @@ pub(super) fn draw_main(ui: &mut egui::Ui, v: &MainView) -> Option<Action> {
             .or_else(|| known_game_dir(v.rows, v.game));
         match (chosen, found) {
             (Some(dir), _) => {
-                ui.label(
-                    RichText::new(dir.display().to_string())
-                        .font(regular(13.0))
-                        .color(kit::pal::text()),
-                );
+                ui.label(RichText::new(dir.display().to_string()).font(regular(13.0)).color(kit::pal::text()));
                 kit::badge(ui, "Chosen by you", Tone::Ok);
             }
             (None, Some(found)) => {
-                ui.label(
-                    RichText::new(found.path.display().to_string())
-                        .font(regular(13.0))
-                        .color(kit::pal::text()),
-                );
+                ui.label(RichText::new(found.path.display().to_string()).font(regular(13.0)).color(kit::pal::text()));
                 let tag = match found.source {
                     DirSource::Auto => "Found on this PC",
                     DirSource::Saved => "Saved",
@@ -291,11 +255,7 @@ pub(super) fn draw_main(ui: &mut egui::Ui, v: &MainView) -> Option<Action> {
         // Other places the pack writes to (e.g. "steam workshop\480\123"),
         // found on their own: say so, so the game folder isn't the whole story.
         if let Some(rest) = info.and_then(|i| i.installs_to.strip_prefix("game folder + ")) {
-            ui.label(
-                RichText::new(format!("+ {rest}"))
-                    .font(regular(13.0))
-                    .color(kit::pal::muted()),
-            );
+            ui.label(RichText::new(format!("+ {rest}")).font(regular(13.0)).color(kit::pal::muted()));
         }
         if link(ui, "Change", accent(), v.busy.is_none()) {
             action = Some(Action::ChooseGameFolder(v.game.to_owned()));
@@ -339,12 +299,7 @@ pub(super) fn draw_main(ui: &mut egui::Ui, v: &MainView) -> Option<Action> {
 /// Returns true when clicked.
 fn tab_pill(ui: &mut egui::Ui, label: &str, active: bool) -> bool {
     let color = if active { accent() } else { kit::pal::muted() };
-    let galley = ui.painter().layout_job(kit::spaced_job(
-        &label.to_uppercase(),
-        kit::mono(12.0),
-        color,
-        0.12,
-    ));
+    let galley = ui.painter().layout_job(kit::spaced_job(&label.to_uppercase(), kit::mono(12.0), color, 0.12));
     let size = galley.size() + Vec2::new(2.0 * 10.0, 10.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, label));
@@ -355,19 +310,9 @@ fn tab_pill(ui: &mut egui::Ui, label: &str, active: bool) -> bool {
     } else {
         line()
     };
-    kit::paint::neon_rect(
-        ui.painter(),
-        rect,
-        1.0,
-        line,
-        if active { 0.5 } else { 0.0 },
-    );
+    kit::paint::neon_rect(ui.painter(), rect, 1.0, line, if active { 0.5 } else { 0.0 });
     let shift = galley.job.sections[0].format.extra_letter_spacing / 2.0;
-    ui.painter().galley(
-        rect.center() - galley.size() / 2.0 + Vec2::new(shift, 0.0),
-        galley,
-        color,
-    );
+    ui.painter().galley(rect.center() - galley.size() / 2.0 + Vec2::new(shift, 0.0), galley, color);
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -382,169 +327,115 @@ fn draw_table(ui: &mut egui::Ui, v: &MainView, visible: &[&Row]) -> Option<Actio
     let right_pad = space::M;
 
     // A list, not a box: a header and rows split by thin lines.
-    egui::Frame::new().inner_margin(0).show(ui, |ui| {
-        ui.set_width(inner);
-        ui.spacing_mut().item_spacing.y = 0.0;
+    egui::Frame::new()
+        .inner_margin(0)
+        .show(ui, |ui| {
+            ui.set_width(inner);
+            ui.spacing_mut().item_spacing.y = 0.0;
 
-        // Header
-        let (hdr, _) = ui.allocate_exact_size(Vec2::new(inner, 40.0), Sense::hover());
-        let p = ui.painter();
-        let y = hdr.center().y;
-        for (x, label) in [
-            (Some(cols.status), "Status"),
-            (Some(cols.pack), "Pack"),
-            (cols.version, "Version"),
-            (cols.files, "Files"),
-            (cols.size, "Size"),
-        ] {
-            if let Some(x) = x {
-                p.text(
-                    egui::pos2(hdr.left() + x, y),
+            // Header
+            let (hdr, _) = ui.allocate_exact_size(Vec2::new(inner, 40.0), Sense::hover());
+            let p = ui.painter();
+            let y = hdr.center().y;
+            for (x, label) in [
+                (Some(cols.status), "Status"),
+                (Some(cols.pack), "Pack"),
+                (cols.version, "Version"),
+                (cols.files, "Files"),
+                (cols.size, "Size"),
+            ] {
+                if let Some(x) = x {
+                    p.text(egui::pos2(hdr.left() + x, y), Align2::LEFT_CENTER, label.to_uppercase(), regular(11.0), kit::pal::muted());
+                }
+            }
+            p.hline(hdr.x_range(), hdr.bottom(), Stroke::new(1.0, line()));
+
+            if visible.is_empty() {
+                let (empty, _) = ui.allocate_exact_size(Vec2::new(inner, ROW_HEIGHT), Sense::hover());
+                ui.painter().text(
+                    egui::pos2(empty.left() + space::M, empty.center().y),
                     Align2::LEFT_CENTER,
-                    label.to_uppercase(),
-                    regular(11.0),
+                    "Nothing to show here.",
+                    text(13.0),
                     kit::pal::muted(),
                 );
             }
-        }
-        p.hline(hdr.x_range(), hdr.bottom(), Stroke::new(1.0, line()));
 
-        if visible.is_empty() {
-            let (empty, _) = ui.allocate_exact_size(Vec2::new(inner, ROW_HEIGHT), Sense::hover());
-            ui.painter().text(
-                egui::pos2(empty.left() + space::M, empty.center().y),
-                Align2::LEFT_CENTER,
-                "Nothing to show here.",
-                text(13.0),
-                kit::pal::muted(),
-            );
-        }
+            for row in visible.iter() {
+                let (rect, response) = ui.allocate_exact_size(Vec2::new(inner, ROW_HEIGHT), Sense::click());
+                let selected = row.view.entry.id == v.pack;
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &row.view.entry.name));
+                let this_busy = v.busy.filter(|b| b.game_id == row.view.entry.id);
+                let status = status_of(&row.view);
+                let y = rect.center().y;
+                let p = ui.painter();
+                let highlight = rect.shrink2(Vec2::new(4.0, 3.0));
+                if selected {
+                    p.rect_filled(highlight, radius::BUTTON, sel_bg());
+                } else if response.hovered() {
+                    p.rect_filled(highlight, radius::BUTTON, hover_bg());
+                }
+                p.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, row_line()));
 
-        for row in visible.iter() {
-            let (rect, response) =
-                ui.allocate_exact_size(Vec2::new(inner, ROW_HEIGHT), Sense::click());
-            let selected = row.view.entry.id == v.pack;
-            response.widget_info(|| {
-                egui::WidgetInfo::selected(egui::Role::Button, true, selected, &row.view.entry.name)
-            });
-            let this_busy = v.busy.filter(|b| b.game_id == row.view.entry.id);
-            let status = status_of(&row.view);
-            let y = rect.center().y;
-            let p = ui.painter();
-            let highlight = rect.shrink2(Vec2::new(4.0, 3.0));
-            if selected {
-                p.rect_filled(highlight, radius::BUTTON, sel_bg());
-            } else if response.hovered() {
-                p.rect_filled(highlight, radius::BUTTON, hover_bg());
-            }
-            p.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, row_line()));
+                // Each cell is cut with "…" rather than run into the next.
+                let cell = |x: f32, width: f32, label: &str, font, color| {
+                    kit::paint::text_elided(p, egui::pos2(rect.left() + x, y), label, font, color, width - space::S);
+                };
+                // Status: a glowing dot and a word in mono capitals.
+                let (word, tone) = status_label(&status);
+                let dot = egui::pos2(rect.left() + cols.status + 4.0, y);
+                p.circle_filled(dot, 7.0, tone.color().gamma_multiply(0.15));
+                p.circle_filled(dot, 3.5, tone.color());
+                let color = if tone == Tone::Neutral { kit::pal::muted() } else { tone.color() };
+                cell(cols.status + 16.0, cols.pack - cols.status - 16.0, &word.to_uppercase(), regular(11.0), color);
+                // Pack
+                cell(cols.pack, cols.pack_width, &row.view.entry.name, kit::text_medium(15.0), kit::pal::text());
+                // Version
+                let latest = row.view.latest.as_deref();
+                let ver = match &status {
+                    Status::UpdateAvailable { installed, latest } => format!("{installed} → {latest}"),
+                    Status::Installed(v) => v.clone(),
+                    _ => latest.map_or("-".to_string(), str::to_owned),
+                };
+                if let Some(x) = cols.version {
+                    cell(x, Columns::VERSION, &ver, regular(13.0), kit::pal::text_body());
+                }
+                // Files + size
+                let (mods, size) = row
+                    .view
+                    .info
+                    .as_ref()
+                    .map_or(("-".to_string(), "-".to_string()), |i| {
+                        (i.file_count.to_string(), human_size(i.size))
+                    });
+                if let Some(x) = cols.files {
+                    cell(x, Columns::FILES, &mods, regular(13.0), kit::pal::text_body());
+                }
+                if let Some(x) = cols.size {
+                    cell(x, Columns::SIZE, &size, regular(13.0), kit::pal::text_body());
+                }
 
-            // Each cell is cut with "…" rather than run into the next.
-            let cell = |x: f32, width: f32, label: &str, font, color| {
-                kit::paint::text_elided(
-                    p,
-                    egui::pos2(rect.left() + x, y),
-                    label,
-                    font,
-                    color,
-                    width - space::S,
-                );
-            };
-            // Status: a glowing dot and a word in mono capitals.
-            let (word, tone) = status_label(&status);
-            let dot = egui::pos2(rect.left() + cols.status + 4.0, y);
-            p.circle_filled(dot, 7.0, tone.color().gamma_multiply(0.15));
-            p.circle_filled(dot, 3.5, tone.color());
-            let color = if tone == Tone::Neutral {
-                kit::pal::muted()
-            } else {
-                tone.color()
-            };
-            cell(
-                cols.status + 16.0,
-                cols.pack - cols.status - 16.0,
-                &word.to_uppercase(),
-                regular(11.0),
-                color,
-            );
-            // Pack
-            cell(
-                cols.pack,
-                cols.pack_width,
-                &row.view.entry.name,
-                kit::text_medium(15.0),
-                kit::pal::text(),
-            );
-            // Version
-            let latest = row.view.latest.as_deref();
-            let ver = match &status {
-                Status::UpdateAvailable { installed, latest } => format!("{installed} → {latest}"),
-                Status::Installed(v) => v.clone(),
-                _ => latest.map_or("-".to_string(), str::to_owned),
-            };
-            if let Some(x) = cols.version {
-                cell(
-                    x,
-                    Columns::VERSION,
-                    &ver,
-                    regular(13.0),
-                    kit::pal::text_body(),
-                );
-            }
-            // Files + size
-            let (mods, size) = row
-                .view
-                .info
-                .as_ref()
-                .map_or(("-".to_string(), "-".to_string()), |i| {
-                    (i.file_count.to_string(), human_size(i.size))
-                });
-            if let Some(x) = cols.files {
-                cell(
-                    x,
-                    Columns::FILES,
-                    &mods,
-                    regular(13.0),
-                    kit::pal::text_body(),
-                );
-            }
-            if let Some(x) = cols.size {
-                cell(
-                    x,
-                    Columns::SIZE,
-                    &size,
-                    regular(13.0),
-                    kit::pal::text_body(),
-                );
-            }
+                // Action cell
+                let right = egui::pos2(rect.right() - right_pad, y);
+                if let Some(b) = this_busy {
+                    p.text(right, Align2::RIGHT_CENTER, busy_label(b), text(13.0), accent());
+                } else if let Some((label, act)) = primary_action(row) {
+                    let enabled = v.busy.is_none();
+                    let id = ui.scope_id().with(("act", &row.view.entry.id));
+                    if row_button(ui, id, right, label, enabled) {
+                        action = Some(act);
+                    }
+                }
 
-            // Action cell
-            let right = egui::pos2(rect.right() - right_pad, y);
-            if let Some(b) = this_busy {
-                p.text(
-                    right,
-                    Align2::RIGHT_CENTER,
-                    busy_label(b),
-                    text(13.0),
-                    accent(),
-                );
-            } else if let Some((label, act)) = primary_action(row) {
-                let enabled = v.busy.is_none();
-                let id = ui.scope_id().with(("act", &row.view.entry.id));
-                if row_button(ui, id, right, label, enabled) {
-                    action = Some(act);
+                if response.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                // A click on the action button (handled above) wins over selecting the row.
+                if response.clicked() && action.is_none() {
+                    action = Some(Action::SelectPack(row.view.entry.id.clone()));
                 }
             }
-
-            if response.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            // A click on the action button (handled above) wins over selecting the row.
-            if response.clicked() && action.is_none() {
-                action = Some(Action::SelectPack(row.view.entry.id.clone()));
-            }
-        }
-    });
+        });
     action
 }
 
@@ -575,11 +466,7 @@ impl Columns {
         // Too narrow for the pack name: the status and action columns give up
         // their spare room, so the name never runs into the button.
         let narrow = width < status + Self::STATUS + Self::PACK_MIN + Self::ACTION;
-        let (status_width, action_width) = if narrow {
-            (128.0, 104.0)
-        } else {
-            (Self::STATUS, Self::ACTION)
-        };
+        let (status_width, action_width) = if narrow { (128.0, 104.0) } else { (Self::STATUS, Self::ACTION) };
         let pack = status + status_width;
         let mut room = width - pack - Self::PACK_MIN - action_width;
         let mut take = |w: f32| {
@@ -589,8 +476,7 @@ impl Columns {
             }
             fits
         };
-        let (show_version, show_size, show_files) =
-            (take(Self::VERSION), take(Self::SIZE), take(Self::FILES));
+        let (show_version, show_size, show_files) = (take(Self::VERSION), take(Self::SIZE), take(Self::FILES));
         let pack_width = (Self::PACK_MIN + room).max(0.0);
         let mut x = pack + pack_width;
         let mut next = |show: bool, w: f32| {
@@ -603,64 +489,27 @@ impl Columns {
         let version = next(show_version, Self::VERSION);
         let files = next(show_files, Self::FILES);
         let size = next(show_size, Self::SIZE);
-        Columns {
-            status,
-            pack,
-            pack_width,
-            version,
-            files,
-            size,
-        }
+        Columns { status, pack, pack_width, version, files, size }
     }
 }
 
 /// A small outlined button painted at the right end of a table row
 /// (`right` is its right-centre point): mono capitals in a cyan outline
 /// that glows under the mouse. Returns true when clicked.
-fn row_button(
-    ui: &mut egui::Ui,
-    id: egui::Id,
-    right: egui::Pos2,
-    label: &str,
-    enabled: bool,
-) -> bool {
+fn row_button(ui: &mut egui::Ui, id: egui::Id, right: egui::Pos2, label: &str, enabled: bool) -> bool {
     let color = if enabled { accent() } else { kit::pal::muted() };
-    let galley = ui.painter().layout_job(kit::spaced_job(
-        &label.to_uppercase(),
-        kit::mono_bold(11.0),
-        color,
-        0.12,
-    ));
+    let galley = ui.painter().layout_job(kit::spaced_job(&label.to_uppercase(), kit::mono_bold(11.0), color, 0.12));
     let shift = galley.job.sections[0].format.extra_letter_spacing;
     let size = Vec2::new(galley.size().x - shift + 24.0, 28.0);
     let rect = Align2::RIGHT_CENTER.anchor_size(right, size);
-    let r = ui.interact(
-        rect,
-        id,
-        if enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        },
-    );
+    let r = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     let hover = enabled && r.hovered();
     if hover {
-        ui.painter()
-            .rect_filled(rect, 0, accent().gamma_multiply(0.08));
+        ui.painter().rect_filled(rect, 0, accent().gamma_multiply(0.08));
     }
-    kit::paint::neon_rect(
-        ui.painter(),
-        rect,
-        1.0,
-        color.gamma_multiply(if hover { 1.0 } else { 0.6 }),
-        if hover { 0.8 } else { 0.0 },
-    );
-    ui.painter().galley(
-        rect.center() - galley.size() / 2.0 + Vec2::new(shift / 2.0, 0.0),
-        galley,
-        color,
-    );
+    kit::paint::neon_rect(ui.painter(), rect, 1.0, color.gamma_multiply(if hover { 1.0 } else { 0.6 }), if hover { 0.8 } else { 0.0 });
+    ui.painter().galley(rect.center() - galley.size() / 2.0 + Vec2::new(shift / 2.0, 0.0), galley, color);
     if hover {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -694,21 +543,10 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
                 ui.spacing_mut().item_spacing.y = space::S;
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = space::S;
-                    ui.label(
-                        RichText::new(&view.entry.name)
-                            .font(text_strong(17.0))
-                            .color(kit::pal::text()),
-                    );
+                    ui.label(RichText::new(&view.entry.name).font(text_strong(17.0)).color(kit::pal::text()));
                     if let Some(latest) = &view.latest {
                         // Moves to the next line as a whole, not across the name.
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(format!("v{latest}"))
-                                    .font(regular(13.0))
-                                    .color(kit::pal::muted()),
-                            )
-                            .extend(),
-                        );
+                        ui.add(egui::Label::new(RichText::new(format!("v{latest}")).font(regular(13.0)).color(kit::pal::muted())).extend());
                     }
                 });
 
@@ -716,8 +554,7 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
                     draw_progress(ui, b);
                 } else if row.confirm_uninstall {
                     ui.label(
-                        RichText::new("Remove this mod? Your original files will be put back.")
-                            .color(kit::pal::text_body()),
+                        RichText::new("Remove this mod? Your original files will be put back.").color(kit::pal::text_body()),
                     );
                 } else if row.confirm_repair {
                     ui.label(
@@ -730,23 +567,15 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
                 } else if let Some(prompt) = &row.prompt {
                     let (message, color) = match &prompt.problem {
                         Some(PickProblem::NotAFolder) => (
-                            "That folder doesn't look like the right one, so nothing was changed."
-                                .to_owned(),
+                            "That folder doesn't look like the right one, so nothing was changed.".to_owned(),
                             kit::pal::error(),
                         ),
-                        Some(PickProblem::MissingFile { file, .. }) => (
-                            format!("That folder doesn't contain {file}."),
-                            kit::pal::amber(),
-                        ),
-                        None if prompt.is_game => (
-                            "The installer couldn't find the game on its own.".to_owned(),
-                            kit::pal::text_body(),
-                        ),
+                        Some(PickProblem::MissingFile { file, .. }) => {
+                            (format!("That folder doesn't contain {file}."), kit::pal::amber())
+                        }
+                        None if prompt.is_game => ("The installer couldn't find the game on its own.".to_owned(), kit::pal::text_body()),
                         None => (
-                            format!(
-                                "This mod needs you to pick a folder for \"{}\".",
-                                prompt.label
-                            ),
+                            format!("This mod needs you to pick a folder for \"{}\".", prompt.label),
                             kit::pal::text_body(),
                         ),
                     };
@@ -756,9 +585,7 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
                     if !info.description.is_empty() {
                         ui.label(RichText::new(&info.description).color(kit::pal::text_body()));
                     }
-                    if let (Status::UpdateAvailable { latest, .. }, Some(c)) =
-                        (status_of(view), &view.changes)
-                    {
+                    if let (Status::UpdateAvailable { latest, .. }, Some(c)) = (status_of(view), &view.changes) {
                         ui.label(
                             RichText::new(format!(
                                 "Version {latest}: {} · {} to download",
@@ -769,18 +596,11 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
                         );
                     }
                 } else {
-                    ui.label(
-                        RichText::new("This pack isn't available right now.")
-                            .color(kit::pal::amber()),
-                    );
+                    ui.label(RichText::new("This pack isn't available right now.").color(kit::pal::amber()));
                 }
 
                 // Hidden while asking, not cleared: "Keep it" brings it back.
-                if let Some((message, kind)) = row
-                    .note
-                    .as_ref()
-                    .filter(|_| !row.confirm_uninstall && !row.confirm_repair)
-                {
+                if let Some((message, kind)) = row.note.as_ref().filter(|_| !row.confirm_uninstall && !row.confirm_repair) {
                     let color = match kind {
                         NoteKind::Success => kit::pal::mint(),
                         NoteKind::Error => kit::pal::error(),
@@ -790,15 +610,10 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
                 }
 
                 // Quiet secondary actions.
-                if this_busy.is_none()
-                    && !row.confirm_uninstall
-                    && !row.confirm_repair
-                    && row.prompt.is_none()
-                {
+                if this_busy.is_none() && !row.confirm_uninstall && !row.confirm_repair && row.prompt.is_none() {
                     let removable = is_installed(row) && !matches!(status, Status::Damaged);
                     // Repair puts back the installed version, so only while that is the one on offer.
-                    let whole =
-                        matches!(&status, Status::Installed(v) if view.latest.as_ref() == Some(v));
+                    let whole = matches!(&status, Status::Installed(v) if view.latest.as_ref() == Some(v));
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = space::M;
                         if whole && link(ui, "Repair", kit::pal::muted(), idle) {
@@ -885,7 +700,7 @@ mod tests {
         assert!(is_newer("1.10.0", "1.9.0")); // not compared as text
         assert!(!is_newer("1.0.0", "1.0.0"));
         assert!(!is_newer("1.0.0", "1.1.0")); // the server went back: not an update
-                                              // Not semver: any difference counts.
+        // Not semver: any difference counts.
         assert!(is_newer("v2", "v1"));
         assert!(!is_newer("v1", "v1"));
     }

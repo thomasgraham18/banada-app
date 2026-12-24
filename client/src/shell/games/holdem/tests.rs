@@ -28,24 +28,9 @@ impl Rig {
     fn at(state: &str, mut igloo: Igloo) -> Rig {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
-        let (mut settings, mut friends, mut page) = (
-            super::super::tests::settings(),
-            Friends::default(),
-            Holdem::default(),
-        );
+        let (mut settings, mut friends, mut page) = (super::super::tests::settings(), Friends::default(), Holdem::default());
         page.preview(state, &mut igloo, &mut settings, &mut friends);
-        Rig {
-            ctx,
-            page,
-            igloo,
-            settings,
-            notes: Notifications::default(),
-            friends,
-            time: 5.0,
-            events: Vec::new(),
-            size: vec2(1500.0, 900.0),
-            last: Vec::new(),
-        }
+        Rig { ctx, page, igloo, settings, notes: Notifications::default(), friends, time: 5.0, events: Vec::new(), size: vec2(1500.0, 900.0), last: Vec::new() }
     }
 
     /// One frame; what it says.
@@ -59,19 +44,8 @@ impl Rig {
 
     /// One frame; what it painted.
     fn shapes(&mut self) {
-        let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
-            time: Some(self.time),
-            events: std::mem::take(&mut self.events),
-            ..Default::default()
-        };
-        let mut desk = Desk {
-            igloo: &mut self.igloo,
-            settings: &mut self.settings,
-            notes: &mut self.notes,
-            moves: true,
-            village: &mut Default::default(),
-        };
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)), time: Some(self.time), events: std::mem::take(&mut self.events), ..Default::default() };
+        let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true, village: &mut Default::default() };
         let (page, friends) = (&mut self.page, self.friends.others());
         let mut out = self.ctx.run_ui(input, |ui| {
             page.show(ui, &mut desk, friends);
@@ -85,14 +59,9 @@ impl Rig {
     fn lines(&self) -> Vec<(String, Rect)> {
         fn walk(shape: &egui::Shape, all: &mut Vec<(String, Rect)>) {
             match shape {
-                egui::Shape::Text(t)
-                    if t.override_text_color.is_none() && !t.galley.text().is_empty() =>
-                {
+                egui::Shape::Text(t) if t.override_text_color.is_none() && !t.galley.text().is_empty() => {
                     // The ink, so that a line's own spacing counts for nothing.
-                    all.push((
-                        t.galley.text().to_owned(),
-                        t.galley.mesh_bounds.translate(t.pos.to_vec2()),
-                    ));
+                    all.push((t.galley.text().to_owned(), t.galley.mesh_bounds.translate(t.pos.to_vec2())));
                 }
                 egui::Shape::Vec(more) => more.iter().for_each(|s| walk(s, all)),
                 _ => {}
@@ -105,19 +74,8 @@ impl Rig {
 
     /// Press what says `words`.
     fn click(&mut self, words: &str) {
-        let at = self
-            .lines()
-            .into_iter()
-            .find(|(w, _)| w.trim().eq_ignore_ascii_case(words))
-            .unwrap_or_else(|| panic!("nothing says {words}"))
-            .1
-            .center();
-        let button = |pressed| egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Default::default(),
-        };
+        let at = self.lines().into_iter().find(|(w, _)| w.trim().eq_ignore_ascii_case(words)).unwrap_or_else(|| panic!("nothing says {words}")).1.center();
+        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
         self.events = vec![egui::Event::PointerMoved(at)];
         self.frame();
         self.events = vec![button(true)];
@@ -154,33 +112,22 @@ fn every_state_says_what_it_should() {
         ("locked", "Solo opens in a few days."),
     ] {
         let said = Rig::new(state).frames(30);
-        assert!(
-            said.to_lowercase().contains(&want.to_lowercase()),
-            "{state}: {want}: {said}"
-        );
+        assert!(said.to_lowercase().contains(&want.to_lowercase()), "{state}: {want}: {said}");
     }
 }
 
 #[test]
 fn the_page_is_open_from_the_start_and_solo_from_day_four() {
     let mut rig = Rig::new("new");
-    rig.settings
-        .update(|s| (s.buddy.gradual, s.buddy.days) = (Some(true), 1));
+    rig.settings.update(|s| (s.buddy.gradual, s.buddy.days) = (Some(true), 1));
     rig.settings.update(|s| s.sign_in_ready = true);
     // Before day four the friends' table is what it opens on.
     rig.page = Holdem::default();
     let said = rig.frames(3);
-    assert!(
-        said.contains("Sign in with Discord to sit at the friends' table."),
-        "{said}"
-    );
+    assert!(said.contains("Sign in with Discord to sit at the friends' table."), "{said}");
     rig.page.side = Some(Side::Solo);
     let said = rig.frames(3);
-    assert!(
-        said.contains("Solo opens in a few days.")
-            && !said.to_lowercase().contains("who's playing?"),
-        "{said}"
-    );
+    assert!(said.contains("Solo opens in a few days.") && !said.to_lowercase().contains("who's playing?"), "{said}");
     // A buddy from before has it all.
     rig.settings.update(|s| s.buddy.gradual = None);
     let said = rig.frames(3);
@@ -218,10 +165,7 @@ fn nothing_is_drawn_before_it_is_saved() {
         if now != last {
             moved += 1;
             let disk = on_disk();
-            assert!(
-                now.is_none_or(|n| n <= disk),
-                "drawn {now:?}, on disk {disk:?}"
-            );
+            assert!(now.is_none_or(|n| n <= disk), "drawn {now:?}, on disk {disk:?}");
             last = now;
         }
         std::thread::sleep(Duration::from_millis(2));
@@ -237,21 +181,13 @@ fn a_whole_game_plays_to_its_result_and_pays_once() {
     rig.frames(2);
     let pals = rig.igloo.get().poker.pals.clone();
     let seats = solo::test_seats(&pals);
-    rig.igloo
-        .update(|s| s.poker.solo = Some(crate::games::holdem::Solo::start(8, seats)));
+    rig.igloo.update(|s| s.poker.solo = Some(crate::games::holdem::Solo::start(8, seats)));
     for _ in 0..20_000 {
         rig.frame();
         rig.time += 1.0;
         rig.page.solo.act(&mut rig.igloo, rig.time);
         rig.page.solo.deal_on(&mut rig.igloo);
-        if rig
-            .igloo
-            .get()
-            .poker
-            .solo
-            .as_ref()
-            .is_some_and(|s| s.over())
-        {
+        if rig.igloo.get().poker.solo.as_ref().is_some_and(|s| s.over()) {
             break;
         }
     }
@@ -268,22 +204,11 @@ fn a_whole_game_plays_to_its_result_and_pays_once() {
 fn leave_game_asks_first_and_costs_what_it_says() {
     let mut rig = Rig::new("turn");
     rig.frames(30);
-    let over = |rig: &Rig| {
-        rig.igloo
-            .get()
-            .poker
-            .solo
-            .as_ref()
-            .is_some_and(|s| s.over())
-    };
+    let over = |rig: &Rig| rig.igloo.get().poker.solo.as_ref().is_some_and(|s| s.over());
     rig.click("Leave game");
     let said = rig.frames(2);
     assert!(!over(&rig), "the first press only asks");
-    assert!(
-        said.contains("Leave this game? It counts as finishing last.")
-            && said.contains("counts as finishing last"),
-        "{said}"
-    );
+    assert!(said.contains("Leave this game? It counts as finishing last.") && said.contains("counts as finishing last"), "{said}");
     rig.click("Keep playing");
     assert!(!over(&rig) && rig.frames(2).contains("FOLD"));
     rig.click("Leave game");
@@ -303,24 +228,11 @@ fn the_list_of_hands_is_put_away_and_the_move_still_made() {
     rig.click("Best hands");
     assert!(!open(&mut rig));
     rig.click("Best hands");
-    rig.events = vec![egui::Event::Key {
-        key: egui::Key::Escape,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: Default::default(),
-    }];
+    rig.events = vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }];
     rig.frame();
     assert!(!open(&mut rig), "Escape");
     rig.click("Best hands");
-    let moved = |rig: &Rig| {
-        rig.igloo
-            .get()
-            .poker
-            .solo
-            .as_ref()
-            .map_or(0, |s| s.moves.len())
-    };
+    let moved = |rig: &Rig| rig.igloo.get().poker.solo.as_ref().map_or(0, |s| s.moves.len());
     let before = moved(&rig);
     rig.click("Fold");
     assert!(!open(&mut rig), "a press elsewhere");
@@ -340,23 +252,14 @@ fn the_others_sit_in_playing_order_from_the_one_after_you() {
         (0, &[0, 1, 2, 3, 4, 5], &[1, 2, 3, 4, 5]),
         (5, &[0, 1, 2, 3, 4, 5], &[0, 1, 2, 3, 4]),
     ] {
-        assert_eq!(
-            words::seat_order(Some(me), taken(seats)),
-            want,
-            "{me} of {seats:?}"
-        );
+        assert_eq!(words::seat_order(Some(me), taken(seats)), want, "{me} of {seats:?}");
     }
     assert_eq!(words::seat_order(None, taken(&[1, 4, 5])), [1, 4, 5]);
 }
 
 /// A flop with a bet of 60: seat 0 to act, seat 1 has bet, seat 2 called.
 fn a_view() -> TableView {
-    let spot = |stack, bet, last| Spot {
-        stack,
-        bet,
-        last,
-        ..Spot::default()
-    };
+    let spot = |stack, bet, last| Spot { stack, bet, last, ..Spot::default() };
     let mut seats = vec![
         spot(980, 0, None),
         spot(920, 60, Some(Move::Raise { to: 60 })),
@@ -366,159 +269,59 @@ fn a_view() -> TableView {
         spot(1000, 0, None),
     ];
     seats[4].folded = true;
-    TableView {
-        hand: 7,
-        step: 3,
-        street: Street::Flop,
-        button: 5,
-        blinds: (20, 40),
-        level: 1,
-        board: vec![],
-        pots: vec![360],
-        bet: 60,
-        turn: Some(0),
-        seats,
-        end: None,
-    }
+    TableView { hand: 7, step: 3, street: Street::Flop, button: 5, blinds: (20, 40), level: 1, board: vec![], pots: vec![360], bet: 60, turn: Some(0), seats, end: None }
 }
 
 #[test]
 fn every_move_is_said_in_words_with_its_amount() {
     let mut view = a_view();
     let said = |view: &TableView, seat| words::doing(view, seat, Some(0), Some(60)).0;
-    assert_eq!(
-        [1, 2, 3, 4, 5].map(|i| said(&view, i)),
-        [
-            "bet 60",
-            "called 60",
-            "checked",
-            "folded",
-            "plays after you"
-        ]
-    );
-    view.seats[1] = Spot {
-        stack: 860,
-        bet: 120,
-        last: Some(Move::Raise { to: 120 }),
-        ..Spot::default()
-    };
+    assert_eq!([1, 2, 3, 4, 5].map(|i| said(&view, i)), ["bet 60", "called 60", "checked", "folded", "plays after you"]);
+    view.seats[1] = Spot { stack: 860, bet: 120, last: Some(Move::Raise { to: 120 }), ..Spot::default() };
     assert_eq!(said(&view, 1), "raised to 120");
     // Before the flop the blinds are the bet, so a raise is a raise.
     view.street = Street::Preflop;
-    assert_eq!(
-        words::doing(&view, 1, Some(0), Some(120)).0,
-        "raised to 120"
-    );
-    view.seats[5] = Spot {
-        stack: 960,
-        bet: 40,
-        ..Spot::default()
-    };
+    assert_eq!(words::doing(&view, 1, Some(0), Some(120)).0, "raised to 120");
+    view.seats[5] = Spot { stack: 960, bet: 40, ..Spot::default() };
     assert_eq!(said(&view, 5), "blind 40");
     view.seats[2].all_in = true;
     assert_eq!(said(&view, 2), "all in");
     view.turn = Some(3);
     assert_eq!(said(&view, 3), "thinking...");
-    view.seats[5] = Spot {
-        stack: 1000,
-        ..Spot::default()
-    };
+    view.seats[5] = Spot { stack: 1000, ..Spot::default() };
     // Seat 3 is on turn, so 5 comes before the player in seat 0.
     assert_eq!(said(&view, 5), "plays before you");
     view.turn = Some(5);
-    view.seats[3] = Spot {
-        stack: 1000,
-        ..Spot::default()
-    };
+    view.seats[3] = Spot { stack: 1000, ..Spot::default() };
     assert_eq!(said(&view, 3), "plays after you");
-    view.seats[5] = Spot {
-        out: true,
-        ..Spot::default()
-    };
+    view.seats[5] = Spot { out: true, ..Spot::default() };
     assert_eq!(said(&view, 5), "out");
 }
 
 #[test]
 fn the_buttons_say_what_they_cost() {
-    let lines =
-        |legal: Legal, stack, to| words::moves(&legal, stack, to).map(|b| (b.face, b.line, b.can));
+    let lines = |legal: Legal, stack, to| words::moves(&legal, stack, to).map(|b| (b.face, b.line, b.can));
     let all = |f: &str, l: &str, c: bool| (f.to_owned(), l.to_owned(), c);
     assert_eq!(
-        lines(
-            Legal {
-                check: false,
-                call: Some(60),
-                raise: Some((120, 980))
-            },
-            980,
-            120
-        ),
-        [
-            all("Fold", "quit this hand", true),
-            all("Call 60", "stay in, 920 left", true),
-            all("Raise to 120", "make them pay more", true)
-        ]
+        lines(Legal { check: false, call: Some(60), raise: Some((120, 980)) }, 980, 120),
+        [all("Fold", "quit this hand", true), all("Call 60", "stay in, 920 left", true), all("Raise to 120", "make them pay more", true)]
     );
     assert_eq!(
-        lines(
-            Legal {
-                check: true,
-                call: None,
-                raise: Some((40, 1200))
-            },
-            1200,
-            1200
-        ),
-        [
-            all("Fold", "checking is free", true),
-            all("Check", "stay in for free", true),
-            all("All in", "put in all your 1,200", true)
-        ]
+        lines(Legal { check: true, call: None, raise: Some((40, 1200)) }, 1200, 1200),
+        [all("Fold", "checking is free", true), all("Check", "stay in for free", true), all("All in", "put in all your 1,200", true)]
     );
     assert_eq!(
-        lines(
-            Legal {
-                check: false,
-                call: Some(500),
-                raise: None
-            },
-            500,
-            0
-        ),
-        [
-            all("Fold", "quit this hand", true),
-            all("Call 500", "all your chips, all in", true),
-            all("Raise", "calling takes all you have", false)
-        ]
+        lines(Legal { check: false, call: Some(500), raise: None }, 500, 0),
+        [all("Fold", "quit this hand", true), all("Call 500", "all your chips, all in", true), all("Raise", "calling takes all you have", false)]
     );
     // The accessible names are the old ones.
-    let names = words::moves(
-        &Legal {
-            check: false,
-            call: Some(60),
-            raise: Some((120, 980)),
-        },
-        980,
-        120,
-    )
-    .map(|b| b.name);
+    let names = words::moves(&Legal { check: false, call: Some(60), raise: Some((120, 980)) }, 980, 120).map(|b| b.name);
     assert_eq!(names, ["Fold", "Call 60", "Raise 120"]);
 }
 
 #[test]
 fn hands_are_named_for_what_they_are() {
-    for (words_, said) in [
-        ("Pair of nines", "a pair of nines"),
-        ("Two pair, kings and nines", "kings and nines"),
-        ("Three of a kind, twos", "three twos"),
-        ("Straight, nine high", "a straight, nine high"),
-        (
-            "Straight flush, nine high, fish",
-            "a straight flush, nine high, fish",
-        ),
-        ("Flush, moons", "a flush in moons"),
-        ("High card, ace", "ace high"),
-    ] {
+    for (words_, said) in [("Pair of nines", "a pair of nines"), ("Two pair, kings and nines", "kings and nines"), ("Three of a kind, twos", "three twos"), ("Straight, nine high", "a straight, nine high"), ("Straight flush, nine high, fish", "a straight flush, nine high, fish"), ("Flush, moons", "a flush in moons"), ("High card, ace", "ace high")] {
         assert_eq!(words::phrase(words_), said);
     }
     assert_eq!(words::category("Straight flush, nine high, fish"), Some(0));
@@ -526,33 +329,13 @@ fn hands_are_named_for_what_they_are() {
     // Nines on the table are everyone's; with one of them in hand they aren't.
     let card = |rank: u8, suit: u8| Card(suit * 13 + rank - 1);
     let board = [card(9, 0), card(9, 1), card(4, 2)];
-    assert!(words::on_the_table(
-        "Pair of nines",
-        &[card(13, 0), card(12, 0)],
-        &board
-    ));
-    assert!(!words::on_the_table(
-        "Three of a kind, nines",
-        &[card(9, 2), card(12, 0)],
-        &board
-    ));
-    assert!(!words::on_the_table(
-        "Pair of nines",
-        &[card(9, 2), card(12, 0)],
-        &[]
-    ));
+    assert!(words::on_the_table("Pair of nines", &[card(13, 0), card(12, 0)], &board));
+    assert!(!words::on_the_table("Three of a kind, nines", &[card(9, 2), card(12, 0)], &board));
+    assert!(!words::on_the_table("Pair of nines", &[card(9, 2), card(12, 0)], &[]));
     // A higher flush than the table's is the player's own.
     let fish = [card(2, 1), card(4, 1), card(6, 1), card(8, 1), card(10, 1)];
-    assert!(!words::on_the_table(
-        "Flush, fish",
-        &[card(1, 1), card(3, 0)],
-        &fish
-    ));
-    assert!(words::on_the_table(
-        "Flush, fish",
-        &[card(3, 0), card(5, 0)],
-        &fish
-    ));
+    assert!(!words::on_the_table("Flush, fish", &[card(1, 1), card(3, 0)], &fish));
+    assert!(words::on_the_table("Flush, fish", &[card(3, 0), card(5, 0)], &fish));
 }
 
 /// The smallest window's page, a full table and names as long as they get:
@@ -564,13 +347,7 @@ fn it_all_fits_the_smallest_window_with_long_names() {
     rig.size = vec2(700.0, 624.0);
     rig.igloo.update(|s| {
         s.shells = 48_200_000_000u64.into();
-        for pal in s
-            .poker
-            .solo
-            .iter_mut()
-            .flat_map(|solo| solo.seats.iter_mut())
-            .flatten()
-        {
+        for pal in s.poker.solo.iter_mut().flat_map(|solo| solo.seats.iter_mut()).flatten() {
             pal.name = "Bartholomew Featherstonehaugh".to_owned();
         }
     });
@@ -579,84 +356,35 @@ fn it_all_fits_the_smallest_window_with_long_names() {
     let screen = Rect::from_min_size(Pos2::ZERO, rig.size);
     assert!(lines.len() > 30, "{lines:?}");
     for (i, (words, at)) in lines.iter().enumerate() {
-        assert!(
-            screen.expand(0.5).contains_rect(*at),
-            "off the page: {words} {at:?}"
-        );
+        assert!(screen.expand(0.5).contains_rect(*at), "off the page: {words} {at:?}");
         for (other, there) in &lines[i + 1..] {
             let both = at.intersect(*there);
-            assert!(
-                !both.is_positive() || both.width() < 1.0 || both.height() < 1.0,
-                "{words} {at:?} and {other} {there:?}"
-            );
+            assert!(!both.is_positive() || both.width() < 1.0 || both.height() < 1.0, "{words} {at:?} and {other} {there:?}");
         }
     }
 }
 
 #[test]
 fn holdem_fits_every_window() {
-    let solo = [
-        ("new", true),
-        ("turn", false),
-        ("showdown", false),
-        ("won", true),
-        ("locked", true),
-    ];
-    let friends = [
-        ("empty", true),
-        ("seated", true),
-        ("turn", false),
-        ("runout", false),
-        ("showdown", false),
-        ("over", true),
-        ("off", true),
-        ("full", false),
-        ("away", false),
-        ("late", false),
-        ("choosing", false),
-        ("shells", true),
-    ];
-    let all = solo
-        .iter()
-        .map(|&(s, scrolls)| (false, s, scrolls))
-        .chain(friends.iter().map(|&(s, scrolls)| (true, s, scrolls)));
+    let solo = [("new", true), ("turn", false), ("showdown", false), ("won", true), ("locked", true)];
+    let friends = [("empty", true), ("seated", true), ("turn", false), ("runout", false), ("showdown", false), ("over", true), ("off", true), ("full", false), ("away", false), ("late", false), ("choosing", false), ("shells", true)];
+    let all = solo.iter().map(|&(s, scrolls)| (false, s, scrolls)).chain(friends.iter().map(|&(s, scrolls)| (true, s, scrolls)));
     for (turn, (with_friends, state, scrolls)) in all.enumerate() {
         let mut rig = Rig::new("new");
-        rig.igloo
-            .update(|s| s.shells = banada_core::shells::Shells::pow10(10));
+        rig.igloo.update(|s| s.shells = banada_core::shells::Shells::pow10(10));
         if with_friends {
-            rig.page
-                .preview_friends(state, &mut rig.igloo, &mut rig.settings, &mut rig.friends);
+            rig.page.preview_friends(state, &mut rig.igloo, &mut rig.settings, &mut rig.friends);
         } else {
-            rig.page
-                .preview(state, &mut rig.igloo, &mut rig.settings, &mut rig.friends);
+            rig.page.preview(state, &mut rig.igloo, &mut rig.settings, &mut rig.friends);
         }
         for _ in 0..60 {
             rig.frame();
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
-        let Rig {
-            ctx,
-            page,
-            igloo,
-            settings,
-            notes,
-            friends,
-            ..
-        } = &mut rig;
-        let what = if with_friends {
-            format!("friends {state}")
-        } else {
-            format!("solo {state}")
-        };
+        let Rig { ctx, page, igloo, settings, notes, friends, .. } = &mut rig;
+        let what = if with_friends { format!("friends {state}") } else { format!("solo {state}") };
         tt::sweep::sweep(ctx, &what, turn, scrolls, |input| {
-            let mut desk = Desk {
-                igloo,
-                settings,
-                notes,
-                moves: false,
-                village: &mut Default::default(),
-            };
+            let mut desk = Desk { igloo, settings, notes, moves: false, village: &mut Default::default() };
             ctx.run_ui(input, |ui| {
                 page.show(ui, &mut desk, friends.others());
             })
@@ -677,16 +405,12 @@ fn a_save_from_elsewhere_doesnt_move_the_table() {
     rig.frames(30);
     let mut unsettled = 0;
     for _ in 0..150 {
-        rig.igloo
-            .update(|s| s.shells += banada_core::shells::Shells::from(1u32));
+        rig.igloo.update(|s| s.shells += banada_core::shells::Shells::from(1u32));
         unsettled += u32::from(!rig.igloo.settled());
         let said = rig.frame();
         assert!(said.to_lowercase().contains("next hand"), "{said}");
     }
-    assert!(
-        unsettled > 0,
-        "no frame was drawn while a save was on its way"
-    );
+    assert!(unsettled > 0, "no frame was drawn while a save was on its way");
     drop(rig);
     let _ = std::fs::remove_dir_all(folder);
 }

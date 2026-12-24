@@ -6,34 +6,34 @@ pub mod account;
 pub mod background;
 pub mod closed;
 pub mod content;
-pub mod cuts;
 pub mod deeds;
 pub mod desk_buddy;
 pub mod diagnostics;
 pub mod dirs;
 pub mod discord;
 pub mod doorbell;
+#[cfg_attr(not(windows), path = "health_other.rs")]
+mod health;
 pub mod friends;
 pub mod games_running;
 pub mod hands;
 pub mod hatch;
-#[cfg_attr(not(windows), path = "health_other.rs")]
-mod health;
 pub mod help;
 pub mod holdem;
 pub mod jam;
 mod live;
 pub mod log;
 pub mod media;
-pub mod memories;
 pub mod music;
+pub mod memories;
 pub mod notify;
+pub mod cuts;
 pub mod optins;
+pub mod processes;
 pub mod pc;
 pub mod pc_watch;
 pub mod playtime;
 pub mod pretend;
-pub mod processes;
 pub mod report;
 pub mod rooms;
 pub mod screen;
@@ -67,10 +67,7 @@ pub const SERVER_URL: &str = match option_env!("BANADA_SERVER_URL") {
 /// on this PC. Signatures are checked the same either way.
 pub fn site_url() -> &'static str {
     static PRETEND: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    PRETEND
-        .get_or_init(|| pretend::get().map(|p| p.site()))
-        .as_deref()
-        .unwrap_or(SERVER_URL)
+    PRETEND.get_or_init(|| pretend::get().map(|p| p.site())).as_deref().unwrap_or(SERVER_URL)
 }
 
 /// The public key the pack list and manifests must be signed with
@@ -98,8 +95,7 @@ fn content_floor() -> Option<u64> {
 /// The label sent with requests to Banada's own site (`None` until it is
 /// made at startup). The id always goes: it is what lets this PC in when the
 /// owner turns access control on. The player's switch only adds "don't log me".
-static CLIENT_ID: std::sync::RwLock<Option<banada_core::identity::ClientId>> =
-    std::sync::RwLock::new(None);
+static CLIENT_ID: std::sync::RwLock<Option<banada_core::identity::ClientId>> = std::sync::RwLock::new(None);
 
 /// Make sure the install has an id (saving a new one), and set the label
 /// sent from now on. Call at startup and when the setting changes.
@@ -133,9 +129,7 @@ pub(crate) fn client_id() -> Option<banada_core::identity::ClientId> {
 /// (`saved\`), for `server_for_lists`.
 pub fn server() -> banada_core::error::Result<banada_core::net::Server> {
     let key = banada_core::signed::parse_key(CONTENT_KEY)?;
-    let mut server = banada_core::net::Server::new(site_url())?
-        .verified(key)
-        .not_before(content_floor().unwrap_or(0));
+    let mut server = banada_core::net::Server::new(site_url())?.verified(key).not_before(content_floor().unwrap_or(0));
     if let Ok(dir) = dirs::data_dir() {
         server = server.saving_to(dir.join("saved"));
     }
@@ -175,10 +169,7 @@ pub fn open_link(target: &'static str) {
     if pretend::on() {
         return;
     }
-    if let Err(e) = std::process::Command::new("explorer.exe")
-        .arg(target)
-        .spawn()
-    {
+    if let Err(e) = std::process::Command::new("explorer.exe").arg(target).spawn() {
         log::error(format!("couldn't open {target}: {e}"));
     }
 }
@@ -189,11 +180,7 @@ pub fn open_jam(link: &banada_core::jam::JamLink) {
     if pretend::on() {
         return;
     }
-    if let Err(e) = std::process::Command::new("rundll32.exe")
-        .arg("url.dll,FileProtocolHandler")
-        .arg(link.url())
-        .spawn()
-    {
+    if let Err(e) = std::process::Command::new("rundll32.exe").arg("url.dll,FileProtocolHandler").arg(link.url()).spawn() {
         log::error(format!("couldn't open the Jam link: {e}"));
     }
 }
@@ -235,10 +222,7 @@ pub fn local_hour() -> u16 {
 /// Seconds left until the next local midnight (at least 1).
 pub fn secs_to_midnight() -> u32 {
     let t = local_time();
-    (86_400
-        - (u32::from(t.wHour) * 3600 + u32::from(t.wMinute) * 60 + u32::from(t.wSecond))
-            .min(86_399))
-    .max(1)
+    (86_400 - (u32::from(t.wHour) * 3600 + u32::from(t.wMinute) * 60 + u32::from(t.wSecond)).min(86_399)).max(1)
 }
 
 /// Today's local date, "YYYY-MM-DD".
@@ -258,13 +242,10 @@ pub fn animations_on() -> bool {
 /// (Settings, Accessibility, Visual effects).
 #[cfg(windows)]
 pub fn animations_on() -> bool {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION,
-    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION};
     let mut on: windows_sys::core::BOOL = 1;
     // SAFETY: this query writes one BOOL into the variable we hand it.
-    let asked =
-        unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) };
+    let asked = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) };
     asked == 0 || on != 0
 }
 
@@ -292,9 +273,7 @@ struct Utc {
 
 #[cfg(not(windows))]
 fn local_time() -> Utc {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let (mut days, rest) = (secs / 86_400, secs % 86_400);
     let leap = |y: u64| y.is_multiple_of(4) && (!y.is_multiple_of(100) || y.is_multiple_of(400));
     let mut year = 1970;
@@ -303,20 +282,7 @@ fn local_time() -> Utc {
         year += 1;
     }
     let mut month = 1;
-    for length in [
-        31,
-        if leap(year) { 29 } else { 28 },
-        31,
-        30,
-        31,
-        30,
-        31,
-        31,
-        30,
-        31,
-        30,
-        31,
-    ] {
+    for length in [31, if leap(year) { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] {
         if days < length {
             break;
         }

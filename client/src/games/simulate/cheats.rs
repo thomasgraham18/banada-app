@@ -5,11 +5,9 @@
 use banada_core::{buddy::Stage, gamenight::Due, shells::Shells};
 
 use super::{
-    date,
+    date, midnight, ratio,
     measures::{finding, table},
-    midnight,
     players::{hand, Habit, Player, Scenario, Session, Year, PROFILES},
-    ratio,
     report::{Section, Weight},
     Rng, YEAR,
 };
@@ -56,26 +54,7 @@ fn levels_of(p: &Player) -> u32 {
 
 /// Three looks a fake day, eight hours apart, a minute each. No hands of the
 /// day or game nights: the site's clock can't be moved.
-const FLICKER: &[Session] = &[
-    Session {
-        hour: 0,
-        active: 1,
-        every: 1,
-        idle: 0,
-    },
-    Session {
-        hour: 8,
-        active: 1,
-        every: 1,
-        idle: 0,
-    },
-    Session {
-        hour: 16,
-        active: 1,
-        every: 1,
-        idle: 0,
-    },
-];
+const FLICKER: &[Session] = &[Session { hour: 0, active: 1, every: 1, idle: 0 }, Session { hour: 8, active: 1, every: 1, idle: 0 }, Session { hour: 16, active: 1, every: 1, idle: 0 }];
 
 fn clock_forward(honest: &Honest) -> Trick {
     static EVENING: std::sync::OnceLock<Habit> = std::sync::OnceLock::new();
@@ -83,14 +62,7 @@ fn clock_forward(honest: &Honest) -> Trick {
         let base = regular();
         let mut does = base.does;
         (does.hands, does.dues) = (false, false);
-        Habit {
-            id: "clock",
-            name: "Clock forward",
-            sessions: FLICKER,
-            does,
-            doing: &[],
-            ..*base
-        }
+        Habit { id: "clock", name: "Clock forward", sessions: FLICKER, does, doing: &[], ..*base }
     });
     let p = Player::run(habit, habit.taste, Scenario::AS_IS, YEAR);
     // Afterwards the clock is right again: how long until a day counts?
@@ -101,20 +73,8 @@ fn clock_forward(honest: &Honest) -> Trick {
         after.days() > had
     });
     // The made-up day on which the honest year's shells are passed.
-    let passed = p
-        .lines
-        .iter()
-        .find(|d| d.earned >= honest.earned)
-        .map(|d| d.day);
-    let equals = passed.map_or_else(
-        || {
-            format!(
-                "{} of an honest year's shells",
-                times(p.earned, honest.earned)
-            )
-        },
-        |d| format!("an honest year's shells by the {d}th made-up day"),
-    );
+    let passed = p.lines.iter().find(|d| d.earned >= honest.earned).map(|d| d.day);
+    let equals = passed.map_or_else(|| format!("{} of an honest year's shells", times(p.earned, honest.earned)), |d| format!("an honest year's shells by the {d}th made-up day"));
     Trick {
         name: "Set the clock forward a day, over and over, in one evening",
         result: format!("{had} days in an evening; {equals}; {} levels against {}", levels_of(&p), honest.levels),
@@ -209,63 +169,30 @@ fn open_often(honest: &Honest) -> Trick {
 fn claim_again(honest: &Honest) -> Trick {
     let mut s = honest.save.clone();
     let day = s.day + 1;
-    let gift = banada_core::buddy::Gift {
-        id: "sim-gift".into(),
-        shells: Default::default(),
-        sardines: 1,
-        ..Default::default()
-    };
-    let due = Due {
-        id: u64::MAX,
-        night: true,
-        won: true,
-        pay: 35,
-    };
+    let gift = banada_core::buddy::Gift { id: "sim-gift".into(), shells: Default::default(), sardines: 1, ..Default::default() };
+    let due = Due { id: u64::MAX, night: true, won: true, pay: 35 };
     let claim = |s: &mut IglooSave| -> Vec<(&'static str, bool)> {
         let sardines = s.sardines;
         let gifted = gift::apply(s, &gift).is_some();
         vec![
             ("opening pay", !economy::opened(s, day).is_zero()),
             ("hands of the day", !economy::hands(s, day + 1000).is_zero()),
-            (
-                "game room pay",
-                !economy::solo_game(s, u64::MAX - 1, true).is_zero(),
-            ),
+            ("game room pay", !economy::solo_game(s, u64::MAX - 1, true).is_zero()),
             ("Hold'em prize", economy::holdem::solo_prize(s, 1).is_some()),
             ("game night due", !economy::room_due(s, &due).is_zero()),
             ("the owner's gift", gifted && s.sardines > sardines),
             ("the wave", crate::games::bricks::wave(s).is_some()),
-            (
-                "the growing up present",
-                !economy::grew_up(s, Stage::Elder).is_zero(),
-            ),
+            ("the growing up present", !economy::grew_up(s, Stage::Elder).is_zero()),
         ]
     };
     claim(&mut s);
-    let twice: Vec<&str> = claim(&mut s)
-        .into_iter()
-        .filter(|c| c.1)
-        .map(|c| c.0)
-        .collect();
+    let twice: Vec<&str> = claim(&mut s).into_iter().filter(|c| c.1).map(|c| c.0).collect();
     let words = if twice.is_empty() {
         "Asking twice for the opening pay, the hands, the game pays, a due, a gift, the wave or the growing up present: each pays once.".to_owned()
     } else {
         format!("These paid a second time: {}.", twice.join(", "))
     };
-    Trick {
-        name: "Claim the same daily, due or gift again",
-        result: if twice.is_empty() {
-            "blocked".into()
-        } else {
-            "paid twice".into()
-        },
-        weight: if twice.is_empty() {
-            Weight::Fine
-        } else {
-            Weight::Look
-        },
-        words,
-    }
+    Trick { name: "Claim the same daily, due or gift again", result: if twice.is_empty() { "blocked".into() } else { "paid twice".into() }, weight: if twice.is_empty() { Weight::Fine } else { Weight::Look }, words }
 }
 
 /// Each PC has its own igloo file, so what "once" means is once per file.
@@ -273,18 +200,9 @@ fn two_pcs(honest: &Honest) -> Trick {
     let mut start = honest.save.clone();
     start.today = Default::default();
     let day = start.day + 1;
-    let due = Due {
-        id: u64::MAX - 7,
-        night: true,
-        won: true,
-        pay: 35,
-    };
+    let due = Due { id: u64::MAX - 7, night: true, won: true, pay: 35 };
     let pay = |s: &mut IglooSave| {
-        economy::opened(s, day)
-            + economy::hands(s, day + 1000)
-            + economy::solo_game(s, 1, true)
-            + economy::holdem::solo_prize(s, 1).unwrap_or(Shells::ZERO)
-            + economy::room_due(s, &due)
+        economy::opened(s, day) + economy::hands(s, day + 1000) + economy::solo_game(s, 1, true) + economy::holdem::solo_prize(s, 1).unwrap_or(Shells::ZERO) + economy::room_due(s, &due)
     };
     let (mut one, mut two) = (start.clone(), start);
     let (a, b) = (pay(&mut one), pay(&mut two));
@@ -302,10 +220,7 @@ fn restart_mid_hand() -> Trick {
     let mut same = true;
     let mut tried = 0;
     while tried < 200 {
-        let mut save = IglooSave {
-            shells: 1_000u32.into(),
-            ..Default::default()
-        };
+        let mut save = IglooSave { shells: 1_000u32.into(), ..Default::default() };
         if rules::deal(&mut save, rules::Stake::Shells(MAX_BET), || rng.next()).is_err() {
             break;
         }
@@ -321,17 +236,9 @@ fn restart_mid_hand() -> Trick {
     }
     Trick {
         name: "Restart Banada in the middle of an Igloo 21 hand",
-        result: if same {
-            "blocked".into()
-        } else {
-            "changes the hand".into()
-        },
+        result: if same { "blocked".into() } else { "changes the hand".into() },
         weight: if same { Weight::Fine } else { Weight::Look },
-        words: if same {
-            "Restarting mid hand brings back the same cards and the same bet, and the next card is the same one.".into()
-        } else {
-            "A restart in the middle of a hand changed the cards or the purse.".into()
-        },
+        words: if same { "Restarting mid hand brings back the same cards and the same bet, and the next card is the same one.".into() } else { "A restart in the middle of a hand changed the cards or the purse.".into() },
     }
 }
 
@@ -340,27 +247,16 @@ fn restart_mid_hand() -> Trick {
 fn copy_the_file() -> Trick {
     const HANDS: u32 = 1_500;
     let mut rng = Rng(9);
-    let mut save = IglooSave {
-        shells: 10_000u32.into(),
-        ..Default::default()
-    };
+    let mut save = IglooSave { shells: 10_000u32.into(), ..Default::default() };
     let before = save.shells;
     let mut played = 0;
     while played < HANDS {
         let file = to_bytes(&save, "sim");
         let mut peek = from_bytes(&file, "sim").expect("it reads");
         let mut dice = rng.clone();
-        let Some(seen) = hand(&mut peek, MIN_BET, &mut dice) else {
-            break;
-        };
+        let Some(seen) = hand(&mut peek, MIN_BET, &mut dice) else { break };
         save = from_bytes(&file, "sim").expect("it reads");
-        let Some(_) = hand(
-            &mut save,
-            if seen > 0 { MAX_BET } else { MIN_BET },
-            &mut rng,
-        ) else {
-            break;
-        };
+        let Some(_) = hand(&mut save, if seen > 0 { MAX_BET } else { MIN_BET }, &mut rng) else { break };
         played += 1;
     }
     let gain = save.shells.saturating_sub(before);
@@ -378,12 +274,7 @@ pub(super) fn section(year: &Year) -> Section {
     let taste = year.player("regular").taste;
     let p = Player::run(regular(), taste, Scenario::AS_IS, YEAR);
     let grinder = year.player("grinder").at(YEAR).map_or(0, |d| d.levels);
-    let honest = Honest {
-        grinder,
-        earned: p.earned,
-        levels: levels_of(&p),
-        save: p.save.clone(),
-    };
+    let honest = Honest { grinder, earned: p.earned, levels: levels_of(&p), save: p.save.clone() };
     let tricks = std::thread::scope(|scope| {
         let honest = &honest;
         let running = [

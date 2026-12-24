@@ -39,9 +39,7 @@ pub fn outcome(action: &'static str, pack: &str, version: &str, error: Option<&s
         }
         let result = super::server().and_then(|s| s.post_json("/event", &body));
         if let Err(e) = result {
-            log::info(format!(
-                "couldn't send an outcome (the server may be off): {e}"
-            ));
+            log::info(format!("couldn't send an outcome (the server may be off): {e}"));
         }
     });
 }
@@ -51,8 +49,7 @@ pub fn outcome(action: &'static str, pack: &str, version: &str, error: Option<&s
 pub fn send_report(text: String, note: String) -> mpsc::Receiver<Result<(), String>> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        let body =
-            serde_json::json!({ "text": text, "note": note.trim(), "pc": super::pc::gather() });
+        let body = serde_json::json!({ "text": text, "note": note.trim(), "pc": super::pc::gather() });
         let result = super::server().and_then(|s| s.post_json("/report", &body)).map_err(|e| {
             log::error(format!("couldn't send the report: {e}"));
             "Couldn't send it: the server may be off right now. Try again later, or use Copy diagnostics.".to_owned()

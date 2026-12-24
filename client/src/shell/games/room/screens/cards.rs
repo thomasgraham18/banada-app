@@ -168,22 +168,14 @@ fn paint_card(painter: &Painter, rect: Rect, card: Card, alpha: f32, lit: bool) 
     match card.colour {
         Some(c) => {
             mark(painter, rect.left_top() + vec2(12.0, 12.0) * k, 6.0 * k, c);
-            mark(
-                painter,
-                rect.right_bottom() - vec2(12.0, 10.0) * k,
-                6.0 * k,
-                c,
-            );
+            mark(painter, rect.right_bottom() - vec2(12.0, 10.0) * k, 6.0 * k, c);
         }
         // No colour: all four.
         None => {
             for c in 0..COLOURS {
                 mark(
                     painter,
-                    pos2(
-                        rect.left() + (12.0 + 12.7 * f32::from(c)) * k,
-                        rect.top() + 12.0 * k,
-                    ),
+                    pos2(rect.left() + (12.0 + 12.7 * f32::from(c)) * k, rect.top() + 12.0 * k),
                     4.5 * k,
                     c,
                 );
@@ -230,8 +222,7 @@ fn moment(view: &View, seat: usize) -> u64 {
 fn chat(table: &Seated, view: &View, seat: usize, temper: Temper) -> &'static str {
     let seed = moment(view, seat);
     // Its own dice for "whether", apart from the one for "which line".
-    let often =
-        |one_in: u64| (seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40).is_multiple_of(one_in);
+    let often = |one_in: u64| (seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40).is_multiple_of(one_in);
     let held = view.counts.get(seat).copied().unwrap_or(0);
     if table.over {
         return if table.winners.contains(&seat) {
@@ -253,8 +244,7 @@ fn chat(table: &Seated, view: &View, seat: usize, temper: Temper) -> &'static st
     match view.last {
         None => {
             // One of them opens.
-            let first =
-                (0..table.seats.len()).find(|&s| table.seats[s].buddy && Some(s) != table.your);
+            let first = (0..table.seats.len()).find(|&s| table.seats[s].buddy && Some(s) != table.your);
             if first == Some(seat) {
                 return pick(
                     &[
@@ -439,8 +429,7 @@ impl Whiteout {
             }
             if let Some(d) = &face.dressed {
                 let size = 46.0 * k;
-                let foot =
-                    buddy::standing(d, pos2(column.center().x, column.top() + 54.0 * k), size);
+                let foot = buddy::standing(d, pos2(column.center().x, column.top() + 54.0 * k), size);
                 let pose = pose(view, seat, d.buddy.temper, n);
                 art::paint_buddy(&painter, d, foot, size, pose);
                 if face.buddy {
@@ -622,8 +611,7 @@ impl Whiteout {
                 } else {
                     rise
                 };
-                let rect =
-                    Rect::from_min_size(pos2(left + step * i as f32, area.top() + up), card_size);
+                let rect = Rect::from_min_size(pos2(left + step * i as f32, area.top() + up), card_size);
                 let response =
                     ui.interact(rect, ui.scope_id().with(("card", r, i)), Sense::click());
                 response.widget_info(|| {

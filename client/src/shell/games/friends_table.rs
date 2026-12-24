@@ -14,10 +14,7 @@ use banada_core::{
     blackjack::{self as rules, Card, Hand, Outcome, Round, Side, SideKind, Stake},
     fair::{self, Promise},
     hands::{Play, Word},
-    table::{
-        Answer, Ask, Chair, Emote, Phase, ASK_SECS, BET_SECS, BONUS_A_DAY, BONUS_SHELLS, MAX_BET,
-        MIN_BET, PICK_SECS, REACT_EVERY_MS, REACT_SHOW_MS, SEATS,
-    },
+    table::{Answer, Ask, Chair, Emote, Phase, ASK_SECS, BET_SECS, BONUS_A_DAY, BONUS_SHELLS, MAX_BET, MIN_BET, PICK_SECS, REACT_EVERY_MS, REACT_SHOW_MS, SEATS},
 };
 
 use super::{full_table::Clip, *};
@@ -29,18 +26,14 @@ mod says;
 mod show;
 mod words;
 mod yours;
+pub(super) use pot::PotTable;
 use bets::{Bets, CHIPS};
 use cloth::Cloth;
 use felt::{Felt, MoveWords, Part};
-pub(super) use pot::PotTable;
 use says::{stakes, walrus_says};
 
 use crate::{
-    games::{
-        economy,
-        save::{Held, Kept},
-        stats,
-    },
+    games::{economy, save::{Held, Kept}, stats},
     services::table::{Problem, Service},
     shell::{
         buddy::{lineup, tale},
@@ -169,40 +162,21 @@ fn repaint(ctx: &egui::Context) -> impl Fn() + Clone + Send + 'static {
 /// The promised round once it is behind us: its proof checked, or `Err` if it
 /// was played and there is nothing to check it with. The promise is used up.
 /// `held`: the bet this PC had down.
-fn checked(
-    promise: &mut Option<Promise>,
-    answer: &Answer,
-    held: Option<Held>,
-) -> Option<Result<Kept, u64>> {
+fn checked(promise: &mut Option<Promise>, answer: &Answer, held: Option<Held>) -> Option<Result<Kept, u64>> {
     let mine = promise.filter(|p| answer.word == Word::Ok && p.round != answer.round)?;
     *promise = None;
     held.filter(|h| h.round == mine.round)?;
     let there = answer.over && fair::dealt_in(&mine, answer);
-    if let Some(proof) = answer
-        .proof
-        .as_ref()
-        .filter(|p| there && p.round == mine.round)
-    {
+    if let Some(proof) = answer.proof.as_ref().filter(|p| there && p.round == mine.round) {
         let broken = fair::check(&mine, proof, answer).err();
         if broken.is_some_and(|b| !b.accuses()) {
             return Some(Err(mine.round));
         }
-        let at = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
-        return Some(Ok(Kept {
-            proof: proof.clone(),
-            promise: mine,
-            broken,
-            at,
-        }));
+        let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        return Some(Ok(Kept { proof: proof.clone(), promise: mine, broken, at }));
     }
     // A bet that never got there comes back: nothing was played.
-    answer
-        .owed
-        .iter()
-        .any(|s| s.round == mine.round)
-        .then_some(Err(mine.round))
+    answer.owed.iter().any(|s| s.round == mine.round).then_some(Err(mine.round))
 }
 
 impl FriendsTable {
@@ -213,9 +187,7 @@ impl FriendsTable {
 
     /// Someone at the table whom the lineup doesn't have yet: said once each.
     pub fn stranger(&mut self, friends: &[Friend]) -> bool {
-        let Some(answer) = self.service.answer().filter(|_| self.open) else {
-            return false;
-        };
+        let Some(answer) = self.service.answer().filter(|_| self.open) else { return false };
         let new: Vec<String> = answer
             .seats
             .iter()
@@ -232,11 +204,7 @@ impl FriendsTable {
     /// and send what waits for the save.
     pub fn poll(&mut self, ctx: &egui::Context, igloo: &mut Igloo, notes: &mut Notifications) {
         if std::mem::take(&mut self.say) {
-            notes.push(
-                Level::Info,
-                "Your seat at Igloo 21 plays itself",
-                "You left in the middle of a round. It stands on 12 or more.",
-            );
+            notes.push(Level::Info, "Your seat at Igloo 21 plays itself", "You left in the middle of a round. It stands on 12 or more.");
         }
         self.service.hear();
         if let Some(sure) = self.service.take_fresh() {
@@ -249,10 +217,7 @@ impl FriendsTable {
                     let got = economy::table_heard(i, answer, sure);
                     stats::friends21(i, answer, held);
                     if let Some(found) = checked(promise, answer, held) {
-                        *verdict = Some((
-                            answer.round,
-                            found.as_ref().ok().map(|k| k.broken.is_none()),
-                        ));
+                        *verdict = Some((answer.round, found.as_ref().ok().map(|k| k.broken.is_none())));
                         match found {
                             Ok(kept) => stats::proven(i, kept),
                             Err(round) => stats::unchecked(i, round),
@@ -266,14 +231,7 @@ impl FriendsTable {
         if lost && self.pending.is_none() && !self.service.posting() && igloo.get().held.is_some() {
             let back = igloo.update(economy::table_give_up);
             if back > 0 {
-                notes.push(
-                    Level::Info,
-                    "Your bet at Igloo 21 is back",
-                    format!(
-                        "The server didn't answer for ten minutes, so your {} shells came back.",
-                        back.words()
-                    ),
-                );
+                notes.push(Level::Info, "Your bet at Igloo 21 is back", format!("The server didn't answer for ten minutes, so your {} shells came back.", back.words()));
             }
         }
         if let Some(waiting) = &self.pending {
@@ -312,8 +270,7 @@ impl FriendsTable {
         if std::mem::take(&mut self.open) {
             // In the middle of a round nobody should wait.
             let playing = self.service.answer().is_some_and(|a| {
-                matches!(a.phase, Phase::Asking | Phase::Picking)
-                    && a.mine().is_some_and(|c| !c.away && c.active().is_some())
+                matches!(a.phase, Phase::Asking | Phase::Picking) && a.mine().is_some_and(|c| !c.away && c.active().is_some())
             });
             if playing {
                 self.service.send(Ask::Leave);
@@ -321,14 +278,7 @@ impl FriendsTable {
                 self.say = !std::mem::replace(&mut self.said, true);
             }
         }
-        (
-            self.cloth,
-            self.anim,
-            self.purse,
-            self.stood,
-            self.reacting,
-            self.on_ring,
-        ) = (Cloth::default(), Default::default(), None, None, false, 0);
+        (self.cloth, self.anim, self.purse, self.stood, self.reacting, self.on_ring) = (Cloth::default(), Default::default(), None, None, false, 0);
     }
 
     /// What the purse should show while cards are on their way, winnings are
@@ -343,28 +293,19 @@ impl FriendsTable {
             self.service.retry();
             ui.ctx().request_repaint();
         }
-        let Some(answer) = self.service.answer() else {
-            return;
-        };
+        let Some(answer) = self.service.answer() else { return };
         // Over before the page saw it: the table is ready for bets.
         if !self.cloth.looked && answer.over {
             self.cleared = Some(answer.round);
         }
         self.cloth.lay(ui, answer, desk.moves, time);
         // Winnings count once they have flown home.
-        let flying = desk.moves
-            && answer.over
-            && self.cleared != Some(answer.round)
-            && answer.mine().is_some_and(|c| !c.hands.is_empty())
-            && !self.anim.home(answer.round, time);
+        let flying = desk.moves && answer.over && self.cleared != Some(answer.round) && answer.mine().is_some_and(|c| !c.hands.is_empty()) && !self.anim.home(answer.round, time);
         if !(self.cloth.busy(answer) || flying) || self.purse.is_none() {
             let save = desk.igloo.get();
             let mut shells = save.shells;
             if self.on_ring > 0 {
-                shells = shells.saturating_sub(rules::in_shells(
-                    self.on_ring.into(),
-                    economy::bet_unit(save),
-                ));
+                shells = shells.saturating_sub(rules::in_shells(self.on_ring.into(), economy::bet_unit(save)));
             }
             self.purse = Some(shells);
         }
@@ -380,49 +321,30 @@ impl FriendsTable {
         if self.cleared == Some(answer.round) {
             return true;
         }
-        let since = self
-            .stood
-            .filter(|s| s.0 == answer.round)
-            .map_or(time, |s| s.1);
+        let since = self.stood.filter(|s| s.0 == answer.round).map_or(time, |s| s.1);
         self.stood = Some((answer.round, since));
         let left = STANDS - (time - since);
         if left <= 0.0 {
             self.cleared = Some(answer.round);
             ui.ctx().request_repaint();
         } else {
-            ui.ctx()
-                .request_repaint_after(Duration::from_secs_f64(left));
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(left));
         }
         left <= 0.0
     }
 
     /// The table takes all of `ui`: the page's top row is over it.
-    pub fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        desk: &mut Desk,
-        friends: &[Friend],
-        crown: bool,
-        time: f64,
-    ) -> Option<Nav> {
+    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], crown: bool, time: f64) -> Option<Nav> {
         let Some(answer) = self.service.answer().cloned() else {
             let rect = ui.available_rect_before_wrap();
-            return top::on_page(ui, rect, top::PAGE, "friends-away", |ui, page| {
-                match self.service.problem() {
-                    Some(problem) => self.trouble(ui, page, problem),
-                    None => {
-                        ui.vertical_centered(|ui| {
-                            ui.spinner();
-                            top::say(
-                                ui,
-                                page,
-                                "Looking for the table.",
-                                18.0,
-                                kit::pal::text_body(),
-                            );
-                        });
-                        None
-                    }
+            return top::on_page(ui, rect, top::PAGE, "friends-away", |ui, page| match self.service.problem() {
+                Some(problem) => self.trouble(ui, page, problem),
+                None => {
+                    ui.vertical_centered(|ui| {
+                        ui.spinner();
+                        top::say(ui, page, "Looking for the table.", 18.0, kit::pal::text_body());
+                    });
+                    None
                 }
             });
         };
@@ -432,8 +354,7 @@ impl FriendsTable {
         if let Some(problem) = self.service.problem() {
             let page = Stage::page(ui.ctx(), rect, top::PAGE);
             let high = page.len(96.0);
-            let strip = Rect::from_min_size(rect.min, vec2(rect.width(), high))
-                .shrink2(vec2(kit::PAGE_MARGIN_X, 0.0));
+            let strip = Rect::from_min_size(rect.min, vec2(rect.width(), high)).shrink2(vec2(kit::PAGE_MARGIN_X, 0.0));
             let mut child = ui.new_child(egui::UiBuilder::new().id_salt("trouble").max_rect(strip));
             nav = self.trouble(&mut child, &page, problem);
             rect.min.y += high + 4.0;
@@ -445,12 +366,7 @@ impl FriendsTable {
                 ui.ctx().request_repaint();
             }
         }
-        let faces: Vec<Option<Face>> = answer
-            .seats
-            .iter()
-            .enumerate()
-            .map(|(i, chair)| self.face(i, chair, &answer, desk, friends, crown))
-            .collect();
+        let faces: Vec<Option<Face>> = answer.seats.iter().enumerate().map(|(i, chair)| self.face(i, chair, &answer, desk, friends, crown)).collect();
         for (i, chair) in answer.seats.iter().enumerate() {
             if let Some(r) = chair.reaction.filter(|r| r.n != self.reactions[i].0) {
                 self.reactions[i] = (r.n, time);
@@ -467,23 +383,11 @@ impl FriendsTable {
         if let Some(purse) = top::purse_place(ui) {
             places.purse = ((purse.center() - rect.min) / places.s).to_pos2();
         }
-        let mine: Vec<usize> = answer
-            .me
-            .and_then(|seat| cloth.hands.get(seat))
-            .map(|hands| hands.iter().map(Vec::len).collect())
-            .unwrap_or_default();
+        let mine: Vec<usize> = answer.me.and_then(|seat| cloth.hands.get(seat)).map(|hands| hands.iter().map(Vec::len).collect()).unwrap_or_default();
         places.clear_of(if bare { &[] } else { &mine });
         self.anim.begin(time, desk.moves);
         self.anim.scene.aurora = desk.igloo.get().uses(Item::CardBacks);
-        let felt = Felt {
-            places,
-            cloth: &cloth,
-            reactions: &reactions,
-            moves: desk.moves,
-            chips: true,
-            time,
-            bare,
-        };
+        let felt = Felt { places, cloth: &cloth, reactions: &reactions, moves: desk.moves, chips: true, time, bare };
         self.anim.walrus_deals(&cloth, &answer);
         felt::room(ui, &places, &mut self.anim, bare);
         felt.walrus_cards(ui, &mut self.anim, &answer);
@@ -491,9 +395,7 @@ impl FriendsTable {
         if !says.is_empty() {
             labels::bubble(ui, &places, &mut self.anim.scene, &says);
         }
-        felt.seats(ui, &mut self.anim, &answer, &faces, &|chair, gain, has| {
-            stakes(&answer, chair, gain, has, bare)
-        });
+        felt.seats(ui, &mut self.anim, &answer, &faces, &|chair, gain, has| stakes(&answer, chair, gain, has, bare));
         self.on_ring = 0;
         if answer.me.is_some() {
             self.mine(ui, &felt, desk, &answer, &faces, time);
@@ -512,17 +414,9 @@ impl FriendsTable {
             self.fair(ui, &felt, &answer);
         }
         let mine = answer.mine().map(felt::amounts_of);
-        self.anim.scene.finish(ui, &places, &|n| {
-            mine.as_ref().map_or_else(|| n.to_string(), |say| say(n))
-        });
-        let chairs: Vec<_> = answer
-            .seats
-            .iter()
-            .map(|c| felt::amounts(c, bare))
-            .collect();
-        self.anim.paint_theirs(ui, &places, &|seat, n| {
-            chairs.get(seat).map_or_else(|| n.to_string(), |say| say(n))
-        });
+        self.anim.scene.finish(ui, &places, &|n| mine.as_ref().map_or_else(|| n.to_string(), |say| say(n)));
+        let chairs: Vec<_> = answer.seats.iter().map(|c| felt::amounts(c, bare)).collect();
+        self.anim.paint_theirs(ui, &places, &|seat, n| chairs.get(seat).map_or_else(|| n.to_string(), |say| say(n)));
         self.anim.done(bare);
         self.cloth = cloth;
         if answer.left_ms > 0 {
@@ -535,12 +429,7 @@ impl FriendsTable {
     /// the seal on the coming round.
     pub(super) fn rules_words(&self) -> Vec<String> {
         let mut words = vec!["Cards come out right to left, Mr. Walrus last.".to_owned()];
-        if let Some(seal) = self
-            .service
-            .answer()
-            .filter(|a| a.phase == Phase::Betting)
-            .and_then(|a| a.seal)
-        {
+        if let Some(seal) = self.service.answer().filter(|a| a.phase == Phase::Betting).and_then(|a| a.seal) {
             let seal = seal.to_string();
             words.push(format!("Cards sealed {}…", &seal[..4]));
         }
@@ -548,61 +437,22 @@ impl FriendsTable {
         words
     }
 
-    fn face(
-        &self,
-        seat: usize,
-        chair: &Chair,
-        answer: &Answer,
-        desk: &Desk,
-        friends: &[Friend],
-        crown: bool,
-    ) -> Option<Face> {
+    fn face(&self, seat: usize, chair: &Chair, answer: &Answer, desk: &Desk, friends: &[Friend], crown: bool) -> Option<Face> {
         if answer.me == Some(seat) || chair.you {
-            return Some(Face {
-                buddy: Some(Dressed {
-                    crown,
-                    ..desk.dressed()
-                }),
-                pal: desk.name(),
-                owner: "You".into(),
-                standing: None,
-                named: true,
-            });
+            return Some(Face { buddy: Some(Dressed { crown, ..desk.dressed() }), pal: desk.name(), owner: "You".into(), standing: None, named: true });
         }
         if chair.key.is_empty() {
             return None;
         }
         Some(match friends.iter().find(|f| f.key == chair.key) {
-            Some(f) => Face {
-                buddy: Some(Dressed {
-                    crown: f.crown || f.night_crown,
-                    star: f.night_crown,
-                    ..Dressed::from_card(&f.card)
-                }),
-                pal: f.card.name.clone(),
-                owner: lineup::owner(f).to_owned(),
-                standing: f.card.shown(f.standing),
-                named: true,
-            },
-            None => Face {
-                buddy: None,
-                pal: "A buddy".into(),
-                owner: "A friend".into(),
-                standing: None,
-                named: false,
-            },
+            Some(f) => Face { buddy: Some(Dressed { crown: f.crown || f.night_crown, star: f.night_crown, ..Dressed::from_card(&f.card) }), pal: f.card.name.clone(), owner: lineup::owner(f).to_owned(), standing: f.card.shown(f.standing), named: true },
+            None => Face { buddy: None, pal: "A buddy".into(), owner: "A friend".into(), standing: None, named: false },
         })
     }
 
     /// UI testing and debug pictures (`Cards::show_table`).
     #[cfg(any(debug_assertions, feature = "ui-testing"))]
-    pub fn preview(
-        &mut self,
-        state: &str,
-        igloo: &mut Igloo,
-        settings: &mut SettingsStore,
-        friends: &mut crate::services::friends::Friends,
-    ) {
+    pub fn preview(&mut self, state: &str, igloo: &mut Igloo, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
         use crate::services::table::fake;
         if friends.others().len() < 5 {
             friends.make_up(5);
@@ -612,17 +462,7 @@ impl FriendsTable {
         settings.update(|s| {
             s.sign_in_ready = true;
             if s.account.is_none() {
-                s.account = Some(banada_core::account::Me {
-                    key: "preview".into(),
-                    name: "Sammy".into(),
-                    avatar: None,
-                    approved: true,
-                    buddy: own,
-                    pick_key: String::new(),
-                    suggested_name: String::new(),
-                    keep: None,
-                    minecraft: None,
-                });
+                s.account = Some(banada_core::account::Me { key: "preview".into(), name: "Sammy".into(), avatar: None, approved: true, buddy: own, pick_key: String::new(), suggested_name: String::new(), keep: None, minecraft: None });
             }
         });
         if state == "live" {
@@ -638,29 +478,15 @@ impl FriendsTable {
             _ => None,
         };
         igloo.update(|i| {
-            i.shells = i
-                .shells
-                .max(Shells::from(if state == "split" { 940u32 } else { 1140 }));
-            (i.held, i.last_paid, i.today.table_bonuses) = (
-                held.map(|round| Held {
-                    round,
-                    shells: fake::BET,
-                    unit: Shells::from(1u32),
-                }),
-                0,
-                0,
-            );
+            i.shells = i.shells.max(Shells::from(if state == "split" { 940u32 } else { 1140 }));
+            (i.held, i.last_paid, i.today.table_bonuses) = (held.map(|round| Held { round, shells: fake::BET, unit: Shells::from(1u32) }), 0, 0);
             if state.starts_with("rich") {
                 // A village that makes a chip worth millions.
                 while economy::bet_unit(i) < Shells::from(fake::RICH_UNIT) {
                     i.bricks.crew.iter_mut().for_each(|n| *n += 1);
                 }
                 i.shells = Shells::from(46_400_000_000u64);
-                i.held = i.held.map(|h| Held {
-                    shells: 150,
-                    unit: fake::RICH_UNIT.into(),
-                    ..h
-                });
+                i.held = i.held.map(|h| Held { shells: 150, unit: fake::RICH_UNIT.into(), ..h });
             }
         });
         let (bet, unit) = match state {
@@ -681,17 +507,13 @@ impl FriendsTable {
 /// A press or a key that hurries a result away.
 fn hurried(ui: &egui::Ui, table: Rect) -> bool {
     let key = |key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
-    let click = ui.input(|i| {
-        i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(|p| table.contains(p))
-    });
+    let click = ui.input(|i| i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(|p| table.contains(p)));
     click || key(egui::Key::Space) || key(egui::Key::Enter)
 }
 
 /// Somebody else in a seat could still bet, and the cards wait for them.
 fn others_to_bet(answer: &Answer) -> bool {
-    answer.seats.iter().enumerate().any(|(i, c)| {
-        answer.me != Some(i) && !c.key.is_empty() && !c.show && !c.gone && !c.away && c.bet == 0
-    })
+    answer.seats.iter().enumerate().any(|(i, c)| answer.me != Some(i) && !c.key.is_empty() && !c.show && !c.gone && !c.away && c.bet == 0)
 }
 
 #[cfg(test)]

@@ -52,12 +52,7 @@ pub(super) struct Session {
 }
 
 const fn session(hour: u64, active: u64, every: u64, idle: u64) -> Session {
-    Session {
-        hour,
-        active,
-        every,
-        idle,
-    }
+    Session { hour, active, every, idle }
 }
 
 /// What earns growth points besides the day (`growth::did`).
@@ -84,22 +79,8 @@ pub(super) struct Does {
     pub igloo21: u32,
 }
 
-const EVERYTHING: Does = Does {
-    bricks: true,
-    hands: true,
-    games: true,
-    pulse: Some(economy::REPLAYS_A_DAY),
-    dues: true,
-    igloo21: 10,
-};
-const NOTHING: Does = Does {
-    bricks: false,
-    hands: false,
-    games: false,
-    pulse: None,
-    dues: false,
-    igloo21: 0,
-};
+const EVERYTHING: Does = Does { bricks: true, hands: true, games: true, pulse: Some(economy::REPLAYS_A_DAY), dues: true, igloo21: 10 };
+const NOTHING: Does = Does { bricks: false, hands: false, games: false, pulse: None, dues: false, igloo21: 0 };
 
 pub(super) struct Habit {
     /// Short, for file names and tables.
@@ -126,127 +107,22 @@ const REGULAR_DAY: &[Session] = &[session(17, 45, 15, 0), session(19, 0, 15, 180
 const GRINDER_DAY: &[Session] = &[session(8, 16 * 60, 120, 0)];
 const FEW_DAY: &[Session] = &[session(18, 10, 10, 0)];
 
-const REGULAR: Habit = Habit {
-    id: "regular",
-    name: "Daily regular",
-    week: ALL_WEEK,
-    start: 1,
-    away: None,
-    sessions: REGULAR_DAY,
-    taps: 100,
-    does: EVERYTHING,
-    doing: &[Doing::Minecraft, Doing::Together],
-    taste: Taste::Sensible,
-};
-const FEW: Habit = Habit {
-    id: "few-minutes",
-    name: "A few minutes a day",
-    sessions: FEW_DAY,
-    taps: 20,
-    does: Does {
-        pulse: Some(1),
-        igloo21: 3,
-        ..EVERYTHING
-    },
-    doing: &[],
-    ..REGULAR
-};
-const GRINDER: Habit = Habit {
-    id: "grinder",
-    name: "Grinder",
-    sessions: GRINDER_DAY,
-    taps: 200,
-    does: Does {
-        igloo21: 30,
-        ..EVERYTHING
-    },
-    doing: &[
-        Doing::Minecraft,
-        Doing::LongMinecraft,
-        Doing::Together,
-        Doing::Visit,
-    ],
-    ..REGULAR
-};
+const REGULAR: Habit = Habit { id: "regular", name: "Daily regular", week: ALL_WEEK, start: 1, away: None, sessions: REGULAR_DAY, taps: 100, does: EVERYTHING, doing: &[Doing::Minecraft, Doing::Together], taste: Taste::Sensible };
+const FEW: Habit = Habit { id: "few-minutes", name: "A few minutes a day", sessions: FEW_DAY, taps: 20, does: Does { pulse: Some(1), igloo21: 3, ..EVERYTHING }, doing: &[], ..REGULAR };
+const GRINDER: Habit = Habit { id: "grinder", name: "Grinder", sessions: GRINDER_DAY, taps: 200, does: Does { igloo21: 30, ..EVERYTHING }, doing: &[Doing::Minecraft, Doing::LongMinecraft, Doing::Together, Doing::Visit], ..REGULAR };
 
 pub(super) const PROFILES: [Habit; 11] = [
     REGULAR,
     FEW,
     GRINDER,
-    Habit {
-        id: "weekly",
-        name: "Once a week",
-        week: SATURDAY,
-        sessions: &[session(18, 30, 10, 0)],
-        taps: 100,
-        doing: &[Doing::Minecraft],
-        ..REGULAR
-    },
-    Habit {
-        id: "checker",
-        name: "Quick check",
-        sessions: &[session(12, 2, 2, 0)],
-        taps: 10,
-        does: Does {
-            bricks: true,
-            ..NOTHING
-        },
-        doing: &[],
-        ..REGULAR
-    },
-    Habit {
-        id: "weekends",
-        name: "Weekends only",
-        week: WEEKEND,
-        sessions: &[session(14, 120, 30, 0)],
-        doing: &[Doing::Minecraft],
-        ..REGULAR
-    },
-    Habit {
-        id: "bricks-only",
-        name: "Brick by Brick only",
-        sessions: &[session(18, 30, 10, 0)],
-        does: Does {
-            bricks: true,
-            ..NOTHING
-        },
-        doing: &[],
-        taste: Taste::Village,
-        ..REGULAR
-    },
-    Habit {
-        id: "cards",
-        name: "Card player",
-        sessions: &[session(20, 45, 15, 0)],
-        taps: 0,
-        does: Does {
-            hands: true,
-            games: true,
-            igloo21: 110,
-            ..NOTHING
-        },
-        doing: &[],
-        taste: Taste::Cards,
-        ..REGULAR
-    },
-    Habit {
-        id: "quits",
-        name: "Quits for a month",
-        away: Some((31, 30)),
-        ..REGULAR
-    },
-    Habit {
-        id: "holiday",
-        name: "Two weeks away",
-        away: Some((40, 14)),
-        ..REGULAR
-    },
-    Habit {
-        id: "joins-late",
-        name: "Joins on day 60",
-        start: 60,
-        ..REGULAR
-    },
+    Habit { id: "weekly", name: "Once a week", week: SATURDAY, sessions: &[session(18, 30, 10, 0)], taps: 100, doing: &[Doing::Minecraft], ..REGULAR },
+    Habit { id: "checker", name: "Quick check", sessions: &[session(12, 2, 2, 0)], taps: 10, does: Does { bricks: true, ..NOTHING }, doing: &[], ..REGULAR },
+    Habit { id: "weekends", name: "Weekends only", week: WEEKEND, sessions: &[session(14, 120, 30, 0)], doing: &[Doing::Minecraft], ..REGULAR },
+    Habit { id: "bricks-only", name: "Brick by Brick only", sessions: &[session(18, 30, 10, 0)], does: Does { bricks: true, ..NOTHING }, doing: &[], taste: Taste::Village, ..REGULAR },
+    Habit { id: "cards", name: "Card player", sessions: &[session(20, 45, 15, 0)], taps: 0, does: Does { hands: true, games: true, igloo21: 110, ..NOTHING }, doing: &[], taste: Taste::Cards, ..REGULAR },
+    Habit { id: "quits", name: "Quits for a month", away: Some((31, 30)), ..REGULAR },
+    Habit { id: "holiday", name: "Two weeks away", away: Some((40, 14)), ..REGULAR },
+    Habit { id: "joins-late", name: "Joins on day 60", start: 60, ..REGULAR },
 ];
 
 /// The habits the three ways of spending are compared over.
@@ -288,12 +164,7 @@ impl Scenario {
     pub(super) const AS_IS: Scenario = Scenario {
         games_day: None,
         tour: GIFT,
-        held: &[
-            (10, "Cold Bluff"),
-            (24, "Icefall and Under the Ice"),
-            (38, "Whiteout"),
-            (52, "Snow Doodle"),
-        ],
+        held: &[(10, "Cold Bluff"), (24, "Icefall and Under the Ice"), (38, "Whiteout"), (52, "Snow Doodle")],
     };
 }
 
@@ -314,17 +185,7 @@ pub(super) enum Source {
 }
 
 impl Source {
-    pub(super) const ALL: [Source; 9] = [
-        Source::Village,
-        Source::Opening,
-        Source::Hands,
-        Source::GameRoom,
-        Source::Holdem,
-        Source::Pulse,
-        Source::Igloo21,
-        Source::Dues,
-        Source::GrowingUp,
-    ];
+    pub(super) const ALL: [Source; 9] = [Source::Village, Source::Opening, Source::Hands, Source::GameRoom, Source::Holdem, Source::Pulse, Source::Igloo21, Source::Dues, Source::GrowingUp];
 
     pub(super) fn label(self) -> &'static str {
         match self {
@@ -382,40 +243,8 @@ fn friends() -> Vec<Friend> {
     (0..FRIENDS)
         .map(|i| {
             let name = format!("F{i}");
-            let card = Card {
-                name: name.clone(),
-                buddy: Buddy::of(&name),
-                days: 1,
-                hat: None,
-                best: 0,
-                extra: 0,
-                feats: vec![],
-                grown: None,
-                night: None,
-                worn: None,
-                pulse: vec![],
-            };
-            Friend {
-                key: name.clone(),
-                owner: name,
-                card,
-                here: false,
-                treats: false,
-                status: None,
-                pc: None,
-                news: None,
-                song: None,
-                jam: None,
-                crown: false,
-                spot: vec![],
-                at_table: false,
-                at_holdem: false,
-                tusk: false,
-                night_crown: false,
-                standing: None,
-                holds: vec![],
-                at: None,
-            }
+            let card = Card { name: name.clone(), buddy: Buddy::of(&name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
+            Friend { key: name.clone(), owner: name, card, here: false, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, standing: None, holds: vec![], at: None }
         })
         .collect()
 }
@@ -517,12 +346,7 @@ impl Player {
         }
     }
 
-    pub(super) fn run(
-        habit: &'static Habit,
-        taste: Taste,
-        scenario: Scenario,
-        days: u32,
-    ) -> Player {
+    pub(super) fn run(habit: &'static Habit, taste: Taste, scenario: Scenario, days: u32) -> Player {
         let mut p = Player::new(habit, taste, scenario);
         for _ in 0..days {
             p.next_day();
@@ -573,9 +397,7 @@ impl Player {
     /// Is the calendar day one Banada is opened on?
     pub(super) fn plays(&self, day: u32) -> bool {
         let h = self.habit;
-        day >= h.start
-            && h.week[weekday(day) as usize]
-            && h.away.is_none_or(|(from, n)| day < from || day >= from + n)
+        day >= h.start && h.week[weekday(day) as usize] && h.away.is_none_or(|(from, n)| day < from || day >= from + n)
     }
 
     /// One calendar day.
@@ -630,14 +452,8 @@ impl Player {
         self.grow();
         let back = bricks::back(&mut self.save, self.now);
         if let Some(away) = back {
-            if self.lines.last().is_some_and(|d| !d.played)
-                && self.hauls.last().is_none_or(|h| h.0 != self.day)
-            {
-                self.hauls.push((
-                    self.day,
-                    away.gain.made + away.gain.bonus,
-                    away.seconds as f64 / 3600.0,
-                ));
+            if self.lines.last().is_some_and(|d| !d.played) && self.hauls.last().is_none_or(|h| h.0 != self.day) {
+                self.hauls.push((self.day, away.gain.made + away.gain.bonus, away.seconds as f64 / 3600.0));
             }
             self.gain(away.gain);
         }
@@ -664,12 +480,7 @@ impl Player {
             self.opened.1 = true;
             self.news("The Snow Market opens");
         }
-        while let Some((_, name)) = self
-            .scenario
-            .held
-            .get(self.opened.2)
-            .filter(|(day, _)| self.days() >= *day)
-        {
+        while let Some((_, name)) = self.scenario.held.get(self.opened.2).filter(|(day, _)| self.days() >= *day) {
             self.opened.2 += 1;
             self.news(format!("{name} opens"));
         }
@@ -689,16 +500,13 @@ impl Player {
             self.earn(Source::GameRoom, paid);
             if self.games_open() && self.open().solo_holdem() {
                 let place = 1 + self.rng.below(4) as usize;
-                let paid =
-                    economy::holdem::solo_prize(&mut self.save, place).unwrap_or(Shells::ZERO);
+                let paid = economy::holdem::solo_prize(&mut self.save, place).unwrap_or(Shells::ZERO);
                 self.earn(Source::Holdem, paid);
             }
         }
         if let Some(replays) = does.pulse.filter(|_| self.games_open()) {
             // One new Night a day until all are done.
-            if let Some(night) =
-                (0..economy::FIRST_CLEAR.len()).find(|n| !self.save.night(*n).cleared)
-            {
+            if let Some(night) = (0..economy::FIRST_CLEAR.len()).find(|n| !self.save.night(*n).cleared) {
                 let haul = economy::cleared(&mut self.save, night, [true; 3], true);
                 self.news(format!("Polar Pulse Night {} finished", night + 1));
                 self.earn(Source::Pulse, haul.shells);
@@ -715,18 +523,8 @@ impl Player {
             }
             self.visits_this_week.1 += 1;
             let due = match self.visits_this_week.1 {
-                1 => Some(Due {
-                    id: u64::from(day),
-                    night: false,
-                    won: true,
-                    pay: 10,
-                }),
-                2 => Some(Due {
-                    id: 1_000_000 + u64::from(day),
-                    night: true,
-                    won: true,
-                    pay: 35,
-                }),
+                1 => Some(Due { id: u64::from(day), night: false, won: true, pay: 10 }),
+                2 => Some(Due { id: 1_000_000 + u64::from(day), night: true, won: true, pay: 35 }),
                 _ => None,
             };
             if let Some(due) = due {
@@ -779,29 +577,20 @@ impl Player {
                 self.earn(Source::Opening, given);
             }
             let unit = economy::bet_unit(&self.save);
-            let bet = rules::chips_in(self.save.shells.part(BET_PERCENT, 100), unit)
-                .clamp(rules::MIN_BET, rules::MAX_BET);
+            let bet = rules::chips_in(self.save.shells.part(BET_PERCENT, 100), unit).clamp(rules::MIN_BET, rules::MAX_BET);
             let before = self.save.shells;
-            let Some(gain) = hand(&mut self.save, bet, &mut self.rng) else {
-                break;
-            };
+            let Some(gain) = hand(&mut self.save, bet, &mut self.rng) else { break };
             self.cards_net += gain;
             let amount = rules::in_shells(gain.unsigned_abs(), self.save.table_unit);
             if gain >= 0 {
                 self.earn(Source::Igloo21, amount);
                 if before + amount != self.save.shells {
-                    self.broke(format!(
-                        "Igloo 21 said +{gain}, the purse went from {before} to {}",
-                        self.save.shells
-                    ));
+                    self.broke(format!("Igloo 21 said +{gain}, the purse went from {before} to {}", self.save.shells));
                 }
             } else {
                 self.spent += amount;
                 if before.saturating_sub(amount) != self.save.shells {
-                    self.broke(format!(
-                        "Igloo 21 said {gain}, the purse went from {before} to {}",
-                        self.save.shells
-                    ));
+                    self.broke(format!("Igloo 21 said {gain}, the purse went from {before} to {}", self.save.shells));
                 }
             }
         }
@@ -809,8 +598,7 @@ impl Player {
 
     fn broke(&mut self, what: String) {
         let day = self.day;
-        self.wrong
-            .get_or_insert_with(|| format!("day {day}: {what}"));
+        self.wrong.get_or_insert_with(|| format!("day {day}: {what}"));
     }
 
     /// What the counter shows now, and what would fit in the purse.
@@ -819,10 +607,7 @@ impl Player {
         while purse >= Shells::pow10(3 * (self.names.len() as u32 + 1)) && self.names.len() < 25 {
             self.names.push(day);
             let name = Shells::pow10(3 * self.names.len() as u32).words();
-            self.news(format!(
-                "A new number on the counter: {}",
-                name.trim_start_matches("1 ")
-            ));
+            self.news(format!("A new number on the counter: {}", name.trim_start_matches("1 ")));
         }
         if purse >= Shells::PURSE {
             self.full.get_or_insert(day);
@@ -864,11 +649,7 @@ impl Player {
     fn build_village(&mut self) {
         while let Some((landmark, price)) = bricks::next(&self.save.bricks, &self.friends) {
             // The buyer at once; the others when it leaves a half over.
-            let wanted = if self.taste == Taste::Buyer {
-                price
-            } else {
-                price.part(3, 2)
-            };
+            let wanted = if self.taste == Taste::Buyer { price } else { price.part(3, 2) };
             if self.save.shells < wanted {
                 break;
             }
@@ -878,27 +659,16 @@ impl Player {
                 break;
             }
             self.spent += price;
-            if if landmark == Landmark::Guests {
-                self.save.bricks.guests_paid > guests
-            } else {
-                new
-            } {
+            if if landmark == Landmark::Guests { self.save.bricks.guests_paid > guests } else { new } {
                 self.news(format!("Built: {}", landmark.label()));
             }
         }
-        if bricks::can_thaw(&self.save.bricks)
-            && bricks::next(&self.save.bricks, &self.friends).is_none()
-        {
-            let memory = [Memory::LongNights, Memory::WarmMittens, Memory::EarlyRisers]
-                .into_iter()
-                .find(|m| bricks::memories(&self.save.bricks).any(|o| o == *m));
+        if bricks::can_thaw(&self.save.bricks) && bricks::next(&self.save.bricks, &self.friends).is_none() {
+            let memory = [Memory::LongNights, Memory::WarmMittens, Memory::EarlyRisers].into_iter().find(|m| bricks::memories(&self.save.bricks).any(|o| o == *m));
             let day = self.days();
             if let Some(gain) = memory.and_then(|m| bricks::thaw(&mut self.save, m, day)) {
                 self.thaw.get_or_insert(self.day);
-                self.news(format!(
-                    "The Thaw, into Winter {}",
-                    self.save.bricks.night()
-                ));
+                self.news(format!("The Thaw, into Winter {}", self.save.bricks.night()));
                 self.gain(gain);
             }
         }
@@ -936,9 +706,7 @@ impl Player {
                 .filter_map(|t| finishes::next(&self.save, t).map(|(n, price)| (price, n, t)))
                 .min_by_key(|(price, ..)| *price)
                 .filter(|(price, ..)| *price <= most);
-            let Some((price, n, thing)) = cheapest else {
-                break;
-            };
+            let Some((price, n, thing)) = cheapest else { break };
             let had = Thing::all().any(|t| finishes::best(&self.save.finishes, t) >= n);
             if !finishes::buy_finish(&mut self.save, thing) {
                 break;
@@ -954,11 +722,7 @@ impl Player {
 
     fn buy_tools(&mut self) {
         // Taps are a small part of it: bought when they hardly matter.
-        let most = if self.taste == Taste::Buyer {
-            self.save.shells
-        } else {
-            self.save.shells.part(1, 20)
-        };
+        let most = if self.taste == Taste::Buyer { self.save.shells } else { self.save.shells.part(1, 20) };
         for tool in Tool::ALL {
             while let Some(price) = bricks::tool_price(&self.save, tool).filter(|p| *p <= most) {
                 if !bricks::buy_tool(&mut self.save, tool) {
@@ -1048,15 +812,9 @@ impl Player {
                 self.news(format!("Prestige {}", self.save.rank.prestige()));
                 continue;
             }
-            let mut within = IglooSave {
-                shells: budget,
-                rank: self.save.rank,
-                ..IglooSave::default()
-            };
+            let mut within = IglooSave { shells: budget, rank: self.save.rank, ..IglooSave::default() };
             let k = levels::most(&within);
-            let Some(price) = levels::price_for(&self.save, k).filter(|_| k > 0) else {
-                break;
-            };
+            let Some(price) = levels::price_for(&self.save, k).filter(|_| k > 0) else { break };
             let from = self.save.rank.level();
             if !levels::buy(&mut self.save, k) {
                 break;
@@ -1067,8 +825,7 @@ impl Player {
             self.small += k.min(1);
             let r = self.save.rank;
             if !r.is_master() {
-                self.climbed
-                    .extend((from + 1..=r.level()).map(|l| (r.prestige(), l, self.day)));
+                self.climbed.extend((from + 1..=r.level()).map(|l| (r.prestige(), l, self.day)));
             }
         }
     }
@@ -1106,12 +863,7 @@ impl Player {
 
     fn close_day(&mut self, played: bool) {
         if self.earned.checked_sub(self.spent) != Some(self.save.total()) {
-            let text = format!(
-                "earned {} less spent {} isn't the purse, {}",
-                self.earned,
-                self.spent,
-                self.save.total()
-            );
+            let text = format!("earned {} less spent {} isn't the purse, {}", self.earned, self.spent, self.save.total());
             self.broke(text);
         }
         if self.save.shells > Shells::PURSE {
@@ -1153,18 +905,11 @@ impl Player {
 /// (`odds::by_the_book`). What the round says it brought or cost. `None`: the bet
 /// couldn't be put down.
 pub(super) fn hand(save: &mut IglooSave, bet: u32, rng: &mut Rng) -> Option<i64> {
-    crate::games::blackjack::deal_at_home(save, rules::Stake::Shells(bet), [0; 3], || rng.next())
-        .ok()?;
+    crate::games::blackjack::deal_at_home(save, rules::Stake::Shells(bet), [0; 3], || rng.next()).ok()?;
     rules::decline(save);
     while let Some(round) = save.table.round.as_ref().filter(|r| !r.over()) {
         let cards = &round.hands[round.active()?].cards;
-        let step = by_the_book(
-            cards,
-            round.dealer[0],
-            rules::can_double(save),
-            rules::can_split(save),
-            rules::can_surrender(save),
-        );
+        let step = by_the_book(cards, round.dealer[0], rules::can_double(save), rules::can_split(save), rules::can_surrender(save));
         match step {
             Move::Hit => rules::hit(save),
             Move::Stand => rules::stand(save),
@@ -1191,9 +936,7 @@ pub(super) struct Year {
 
 impl Year {
     pub(super) fn of(list: &[Player], id: &str) -> usize {
-        list.iter()
-            .position(|p| p.habit.id == id)
-            .expect("a profile")
+        list.iter().position(|p| p.habit.id == id).expect("a profile")
     }
 
     pub(super) fn player(&self, id: &str) -> &Player {
@@ -1213,24 +956,14 @@ impl Year {
         };
         std::thread::scope(|scope| {
             let start = |habit, taste, scenario| scope.spawn(one(habit, taste, scenario));
-            let now: Vec<_> = PROFILES
-                .iter()
-                .map(|h| start(h, h.taste, Scenario::AS_IS))
-                .collect();
+            let now: Vec<_> = PROFILES.iter().map(|h| start(h, h.taste, Scenario::AS_IS)).collect();
             let tastes: Vec<_> = COMPARED
                 .into_iter()
                 .flat_map(|h| [Taste::Hoarder, Taste::Burner, Taste::Buyer].map(|t| (h, t)))
                 .map(|(h, t)| start(h, t, Scenario::AS_IS))
                 .collect();
-            let join = |all: Vec<std::thread::ScopedJoinHandle<'_, Player>>| {
-                all.into_iter()
-                    .map(|t| t.join().expect("a player"))
-                    .collect()
-            };
-            Year {
-                now: join(now),
-                tastes: join(tastes),
-            }
+            let join = |all: Vec<std::thread::ScopedJoinHandle<'_, Player>>| all.into_iter().map(|t| t.join().expect("a player")).collect();
+            Year { now: join(now), tastes: join(tastes) }
         })
     }
 }

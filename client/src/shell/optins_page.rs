@@ -20,12 +20,7 @@ pub struct Choices {
 }
 
 impl Choices {
-    pub fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        settings: &mut SettingsStore,
-        asked: &[&'static OptIn],
-    ) {
+    pub fn show(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, asked: &[&'static OptIn]) {
         let mut save = false;
         egui::CentralPanel::default().frame(egui::Frame::new().fill(kit::look().ground)).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
@@ -72,15 +67,7 @@ impl Choices {
     fn choice(&mut self, ui: &mut egui::Ui, settings: &SettingsStore, o: &OptIn) {
         kit::card(ui, |ui| {
             let mut ticked = self.ticked.contains(&o.id);
-            if ui
-                .checkbox(
-                    &mut ticked,
-                    RichText::new(o.title)
-                        .font(text_strong(15.0))
-                        .color(kit::pal::text()),
-                )
-                .changed()
-            {
+            if ui.checkbox(&mut ticked, RichText::new(o.title).font(text_strong(15.0)).color(kit::pal::text())).changed() {
                 if ticked {
                     self.ticked.push(o.id);
                 } else {

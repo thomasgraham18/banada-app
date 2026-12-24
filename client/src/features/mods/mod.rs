@@ -17,11 +17,7 @@ use std::{
 use banada_ui::{self as kit, space, text, Tone};
 use eframe::egui::{self, Id, Key, Margin, Modifiers, RichText};
 
-use banada_core::{
-    buddy::Doing,
-    catalog::{Catalog, Experience},
-    pc_card::{PackNews, Verb},
-};
+use banada_core::{buddy::Doing, catalog::{Catalog, Experience}, pc_card::{PackNews, Verb}};
 
 use crate::{
     features::{Card, ContentUpdate, Cx, Feature, Playable},
@@ -160,11 +156,7 @@ impl Mods {
             GameList::Loaded(rows) => {
                 let installed = rows.iter().filter(|r| view::is_installed(r)).count();
                 let updates = rows.iter().filter(|r| view::has_update(r)).count();
-                let mut line = format!(
-                    "{} · {} installed",
-                    kit::plural(rows.len(), "pack"),
-                    installed
-                );
+                let mut line = format!("{} · {} installed", kit::plural(rows.len(), "pack"), installed);
                 if updates > 0 {
                     line.push_str(&format!(" · {}", kit::plural(updates, "update")));
                 }
@@ -250,10 +242,7 @@ impl Mods {
             self.selected_game = groups.first().map(|g| g.id.clone()).unwrap_or_default();
         }
         let visible = visible_packs(rows, &self.selected_game, self.tab, &self.filter);
-        if !visible
-            .iter()
-            .any(|r| r.view.entry.id == self.selected_pack)
-        {
+        if !visible.iter().any(|r| r.view.entry.id == self.selected_pack) {
             self.selected_pack = visible
                 .first()
                 .map(|r| r.view.entry.id.clone())
@@ -279,28 +268,21 @@ impl Mods {
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     // The worker thread is gone; don't wait on it forever.
-                    let message =
-                        "The installer stopped working. Please close it and open it again.";
+                    let message = "The installer stopped working. Please close it and open it again.";
                     self.end_busy(cx, Ended::Failed(message.into()));
                     self.games = GameList::Failed(message.into());
                     break;
                 }
             };
             match event {
-                Event::Games {
-                    result,
-                    quiet: true,
-                } => {
+                Event::Games { result, quiet: true } => {
                     self.quiet_refresh = false;
                     // A failure changes nothing: the server may just be off.
                     if let Ok(views) = result {
                         self.merge_views(views);
                     }
                 }
-                Event::Games {
-                    result: Ok(views),
-                    quiet: false,
-                } => {
+                Event::Games { result: Ok(views), quiet: false } => {
                     self.busy = None;
                     self.games = GameList::Loaded(
                         views
@@ -316,10 +298,7 @@ impl Mods {
                             .collect(),
                     );
                 }
-                Event::Games {
-                    result: Err(message),
-                    quiet: false,
-                } => {
+                Event::Games { result: Err(message), quiet: false } => {
                     self.busy = None;
                     self.games = GameList::Failed(message);
                 }
@@ -333,11 +312,7 @@ impl Mods {
                         page.on_progress(progress);
                         if let Some(task) = self.busy.as_ref().and_then(|b| b.task) {
                             let status = page.step_label(page.phase, true);
-                            cx.tasks.update(
-                                task,
-                                Some(page.overall_fraction()),
-                                sentence_case(status),
-                            );
+                            cx.tasks.update(task, Some(page.overall_fraction()), sentence_case(status));
                             cx.tasks.set_cancellable(task, page.can_cancel());
                         }
                     }
@@ -411,11 +386,7 @@ impl Mods {
                             // A failed install may have been rolled back.
                             row.view.installed = installed_now;
                             row.picks.clear();
-                            let kind = if cancelled {
-                                NoteKind::Info
-                            } else {
-                                NoteKind::Error
-                            };
+                            let kind = if cancelled { NoteKind::Info } else { NoteKind::Error };
                             row.note = Some((message, kind));
                         }
                         None => self.games = GameList::Failed(message),
@@ -440,8 +411,7 @@ impl Mods {
         // over from the last install is cleared here, on the UI thread,
         // before the worker starts, so neither side can see a stale one.
         self.worker.cancel.store(false, Ordering::Relaxed);
-        let cancel = matches!(cmd, Command::Install { .. } | Command::CheckFiles { .. })
-            .then(|| self.worker.cancel.clone());
+        let cancel = matches!(cmd, Command::Install { .. } | Command::CheckFiles { .. }).then(|| self.worker.cancel.clone());
         let verb = match what {
             "Installing" => "Install",
             "Removing" => "Remove",
@@ -454,29 +424,10 @@ impl Mods {
         match what {
             "Installing" => {
                 cx.tasks.counts_as(task, Deed::Brought(pack_id.to_owned()));
-                cx.tasks.shows_as(
-                    task,
-                    if had_it {
-                        Doing::Updating
-                    } else {
-                        Doing::Installing
-                    },
-                );
+                cx.tasks.shows_as(task, if had_it { Doing::Updating } else { Doing::Installing });
                 if let Some((pack, version)) = pack {
-                    let verb = if had_it {
-                        Verb::Updated
-                    } else {
-                        Verb::Installed
-                    };
-                    cx.tasks.announces(
-                        task,
-                        PackNews {
-                            pack,
-                            version,
-                            verb,
-                            t: 0,
-                        },
-                    );
+                    let verb = if had_it { Verb::Updated } else { Verb::Installed };
+                    cx.tasks.announces(task, PackNews { pack, version, verb, t: 0 });
                 }
             }
             "Repairing" => cx.tasks.counts_as(task, Deed::Tool(Tool::Repair)),
@@ -510,24 +461,14 @@ impl Mods {
                 // the pack's game location(s).
                 // Failing that, the folder another pack of this game found,
                 // which is the one the header shows.
-                let game_dir = self
-                    .chosen_dirs
-                    .get(view.entry.game_id())
-                    .cloned()
-                    .or_else(|| {
-                        let GameList::Loaded(rows) = &self.games else {
-                            return None;
-                        };
-                        if view.game_dir().is_some() {
-                            return None; // the worker finds it again itself
-                        }
-                        known_game_dir(rows, view.entry.game_id()).map(|f| f.path.clone())
-                    });
-                let game_keys = view
-                    .info
-                    .as_ref()
-                    .map(|i| i.game_locations.clone())
-                    .unwrap_or_default();
+                let game_dir = self.chosen_dirs.get(view.entry.game_id()).cloned().or_else(|| {
+                    let GameList::Loaded(rows) = &self.games else { return None };
+                    if view.game_dir().is_some() {
+                        return None; // the worker finds it again itself
+                    }
+                    known_game_dir(rows, view.entry.game_id()).map(|f| f.path.clone())
+                });
+                let game_keys = view.info.as_ref().map(|i| i.game_locations.clone()).unwrap_or_default();
                 let picks = match self.row_mut(&id) {
                     Some(row) => {
                         if let Some(dir) = game_dir {
@@ -619,13 +560,7 @@ impl Mods {
                         ..
                     }) = row.prompt.clone()
                     {
-                        row.picks.insert(
-                            key,
-                            Pick {
-                                path: folder,
-                                force: true,
-                            },
-                        );
+                        row.picks.insert(key, Pick { path: folder, force: true });
                     }
                 }
                 self.perform(cx, Action::Install(view));
@@ -765,10 +700,7 @@ impl Feature for Mods {
     }
 
     fn news(&self) -> Option<String> {
-        self.busy
-            .as_ref()
-            .filter(|b| !b.game_id.is_empty())
-            .map(|b| format!("{} {}", b.what, b.game_id))
+        self.busy.as_ref().filter(|b| !b.game_id.is_empty()).map(|b| format!("{} {}", b.what, b.game_id))
     }
 
     fn card(&self) -> Card {
@@ -782,10 +714,7 @@ impl Feature for Mods {
                 let installed = rows.iter().filter(|r| is_installed(r)).count();
                 let updates = rows.iter().filter(|r| has_update(r)).count();
                 let status = if installed == 0 {
-                    format!(
-                        "{} available, none installed yet.",
-                        plural(rows.len(), "pack")
-                    )
+                    format!("{} available, none installed yet.", plural(rows.len(), "pack"))
                 } else {
                     format!("{} of {} installed.", installed, plural(rows.len(), "pack"))
                 };
@@ -830,8 +759,7 @@ impl Feature for Mods {
                         // A row whose manifest didn't load is fetched again.
                         .all(|r| {
                             r.view.latest.is_some()
-                                && offered.get(r.view.entry.id.as_str())
-                                    == Some(&r.view.entry.version.as_str())
+                                && offered.get(r.view.entry.id.as_str()) == Some(&r.view.entry.version.as_str())
                         })
             }
             _ => false,
@@ -845,31 +773,26 @@ impl Feature for Mods {
     /// One Play row per Steam game that has an installed pack: Steam starts
     /// the game (`steam://rungameid/<app id>`). Updates stay in Updates.
     fn playables(&self) -> Vec<Playable> {
-        let GameList::Loaded(rows) = &self.games else {
-            return Vec::new();
-        };
+        let GameList::Loaded(rows) = &self.games else { return Vec::new() };
         let mut seen = std::collections::BTreeSet::new();
         rows.iter()
             .filter(|r| is_installed(r))
             .filter_map(|r| {
                 let app_id = r.view.info.as_ref()?.steam_app_id?;
-                seen.insert(r.view.entry.game_id().to_owned())
-                    .then(|| Playable {
-                        entry_id: r.view.entry.id.clone(),
-                        name: r.view.entry.game_name().to_owned(),
-                        detail: format!("Starts through Steam · with {}", r.view.entry.name),
-                        update: false,
-                        ready: self.busy.is_none() && app_id > 0,
-                        status: None,
-                    })
+                seen.insert(r.view.entry.game_id().to_owned()).then(|| Playable {
+                    entry_id: r.view.entry.id.clone(),
+                    name: r.view.entry.game_name().to_owned(),
+                    detail: format!("Starts through Steam · with {}", r.view.entry.name),
+                    update: false,
+                    ready: self.busy.is_none() && app_id > 0,
+                    status: None,
+                })
             })
             .collect()
     }
 
     fn play(&mut self, entry_id: &str, _cx: &mut Cx) -> bool {
-        let GameList::Loaded(rows) = &self.games else {
-            return false;
-        };
+        let GameList::Loaded(rows) = &self.games else { return false };
         let Some(app_id) = rows
             .iter()
             .find(|r| r.view.entry.id == entry_id)
@@ -881,10 +804,7 @@ impl Feature for Mods {
             return false;
         }
         // Steam is asked to start the game; Banada starts nothing itself.
-        if let Err(e) = std::process::Command::new("explorer.exe")
-            .arg(format!("steam://rungameid/{app_id}"))
-            .spawn()
-        {
+        if let Err(e) = std::process::Command::new("explorer.exe").arg(format!("steam://rungameid/{app_id}")).spawn() {
             crate::services::log::error(format!("mods: starting Steam game {app_id}: {e}"));
         }
         false
@@ -917,12 +837,7 @@ impl Feature for Mods {
                     installed_version: installed,
                     available_version: latest,
                     download_bytes: row.view.changes.as_ref().map(|c| c.bytes),
-                    summary: row
-                        .view
-                        .changes
-                        .as_ref()
-                        .map(|c| c.summary())
-                        .unwrap_or_default(),
+                    summary: row.view.changes.as_ref().map(|c| c.summary()).unwrap_or_default(),
                     notes: row.view.entry.notes.clone(),
                     action: "Update".into(),
                     problem,
@@ -973,18 +888,13 @@ impl Feature for Mods {
                 .filter(|v| v.installed.is_some())
                 .map(|v| {
                     let e = &v.entry;
-                    (
-                        e.id.clone(),
-                        e.name.clone(),
-                        e.game_name.clone().unwrap_or_else(|| e.name.clone()),
-                    )
+                    (e.id.clone(), e.name.clone(), e.game_name.clone().unwrap_or_else(|| e.name.clone()))
                 })
                 .collect(),
             _ => Vec::new(),
         };
         let ctx = cx.egui.clone();
-        self.watch
-            .watch_packs(packs, || Box::new(move || ctx.request_repaint()));
+        self.watch.watch_packs(packs, || Box::new(move || ctx.request_repaint()));
     }
 
     fn played(&self) -> Option<String> {
@@ -1037,27 +947,15 @@ impl Feature for Mods {
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = space::S;
                     kit::dot(ui, dot_color, 7.0);
-                    ui.label(
-                        RichText::new(server_host())
-                            .font(regular(12.0))
-                            .color(kit::pal::muted()),
-                    );
+                    ui.label(RichText::new(server_host()).font(regular(12.0)).color(kit::pal::muted()));
                     ui.add_space(space::M);
-                    ui.label(
-                        RichText::new("↑↓ select   Enter install   / filter")
-                            .font(text(12.0))
-                            .color(kit::pal::muted()),
-                    );
+                    ui.label(RichText::new("↑↓ select   Enter install   / filter").font(text(12.0)).color(kit::pal::muted()));
                 });
             });
 
         // ---- games list
         // In a narrow window (zoomed in) it gives the pack names its room.
-        let games_width = if ui.ctx().content_rect().width() < kit::zoom::NARROW {
-            SIDEBAR_NARROW
-        } else {
-            SIDEBAR_WIDTH
-        };
+        let games_width = if ui.ctx().content_rect().width() < kit::zoom::NARROW { SIDEBAR_NARROW } else { SIDEBAR_WIDTH };
         egui::Panel::left("mods-sidebar")
             .exact_size(games_width + kit::PAGE_MARGIN_X)
             .resizable(false)
@@ -1112,9 +1010,7 @@ impl Feature for Mods {
                     bar_frame(margin).show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label(
-                                RichText::new("Loading the mod list…").color(kit::pal::muted()),
-                            );
+                            ui.label(RichText::new("Loading the mod list…").color(kit::pal::muted()));
                         });
                     });
                 }
@@ -1125,31 +1021,26 @@ impl Feature for Mods {
                 }
                 GameList::Loaded(rows) if rows.is_empty() => {
                     bar_frame(margin).show(ui, |ui| {
-                        ui.label(
-                            RichText::new("There are no mods available yet.")
-                                .color(kit::pal::muted()),
-                        );
+                        ui.label(RichText::new("There are no mods available yet.").color(kit::pal::muted()));
                     });
                 }
                 GameList::Loaded(rows) => {
-                    egui::ScrollArea::vertical()
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            bar_frame(margin).show(ui, |ui| {
-                                let view = MainView {
-                                    rows,
-                                    busy: self.busy.as_ref(),
-                                    chosen_dirs: &self.chosen_dirs,
-                                    game: &self.selected_game,
-                                    pack: &self.selected_pack,
-                                    tab: self.tab,
-                                    filter: &self.filter,
-                                };
-                                if let Some(a) = draw_main(ui, &view) {
-                                    action = Some(a);
-                                }
-                            });
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                        bar_frame(margin).show(ui, |ui| {
+                        let view = MainView {
+                            rows,
+                            busy: self.busy.as_ref(),
+                            chosen_dirs: &self.chosen_dirs,
+                            game: &self.selected_game,
+                            pack: &self.selected_pack,
+                            tab: self.tab,
+                            filter: &self.filter,
+                        };
+                        if let Some(a) = draw_main(ui, &view) {
+                            action = Some(a);
+                        }
                         });
+                    });
                 }
             });
 
@@ -1163,13 +1054,7 @@ impl Feature for Mods {
 mod badge_tests {
     #[test]
     fn a_refused_list_is_not_called_offline() {
-        assert_eq!(
-            super::failure_badge(banada_core::error::CONTENT_REJECTED),
-            "Refused"
-        );
-        assert_eq!(
-            super::failure_badge("Couldn't reach the server."),
-            "Offline"
-        );
+        assert_eq!(super::failure_badge(banada_core::error::CONTENT_REJECTED), "Refused");
+        assert_eq!(super::failure_badge("Couldn't reach the server."), "Offline");
     }
 }

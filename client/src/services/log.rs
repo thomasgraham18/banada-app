@@ -74,11 +74,7 @@ fn remember(message: &str) {
         if recent.len() == RECENT_MAX {
             recent.remove(0);
         }
-        recent.push(format!(
-            "{} {}",
-            super::local_timestamp(),
-            message.replace(['\r', '\n'], " ")
-        ));
+        recent.push(format!("{} {}", super::local_timestamp(), message.replace(['\r', '\n'], " ")));
     }
 }
 
@@ -118,11 +114,7 @@ impl Log {
         if fs::create_dir_all(&self.dir).is_err() {
             return;
         }
-        self.file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.path())
-            .ok();
+        self.file = OpenOptions::new().create(true).append(true).open(self.path()).ok();
         self.written = self
             .file
             .as_ref()
@@ -139,11 +131,7 @@ impl Log {
         let old = self.dir.join(format!("{FILE_NAME}.1"));
         let _ = fs::remove_file(&old);
         let _ = fs::rename(self.path(), &old);
-        self.file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.path())
-            .ok();
+        self.file = OpenOptions::new().create(true).append(true).open(self.path()).ok();
         self.written = 0;
     }
 }
@@ -164,10 +152,7 @@ mod tests {
         log.open();
         log.file.as_mut().unwrap().write_all(b"old\r\n").unwrap();
         log.rotate();
-        assert_eq!(
-            fs::read_to_string(dir.join("banada.log.1")).unwrap(),
-            "old\r\n"
-        );
+        assert_eq!(fs::read_to_string(dir.join("banada.log.1")).unwrap(), "old\r\n");
         assert_eq!(fs::metadata(dir.join("banada.log")).unwrap().len(), 0);
         log.file = None;
         fs::remove_dir_all(&dir).unwrap();

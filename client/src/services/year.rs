@@ -58,18 +58,11 @@ const WAITING: usize = 2000;
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Event {
     /// Banada was in front of the player, at this hour.
-    Opened {
-        hour: u16,
-    },
+    Opened { hour: u16 },
     /// A minute of a game on this PC (`services::playtime`).
-    Game {
-        name: String,
-    },
+    Game { name: String },
     /// A minute of a pack; `sitting`: minutes of it in a row, this one too.
-    Minute {
-        pack: String,
-        sitting: u32,
-    },
+    Minute { pack: String, sitting: u32 },
     Installed,
     Updated,
     Downloaded,
@@ -82,27 +75,15 @@ pub enum Event {
     /// A hat was earned (`Hat::word`).
     Hat(String),
     Pet,
-    Slide {
-        metres: u32,
-        fish: u32,
-    },
+    Slide { metres: u32, fish: u32 },
     /// A Night was cleared for the first time (from 0).
     Night(u8),
     Pearls(u32),
     /// Igloo 21 hands finished, and how many of them the Walrus won.
-    Hands {
-        played: u32,
-        lost: u32,
-    },
-    Shells {
-        earned: Shells,
-        spent: Shells,
-    },
+    Hands { played: u32, lost: u32 },
+    Shells { earned: Shells, spent: Shells },
     /// A friend (`Friend::key`, a hash) was in at the same time.
-    Together {
-        key: String,
-        name: String,
-    },
+    Together { key: String, name: String },
 }
 
 /// An event and the local date, "YYYY-MM-DD", it happened on.
@@ -131,27 +112,13 @@ pub fn igloo_events(before: &IglooSave, after: &IglooSave) -> Vec<Event> {
         // Only when every place is finished, and then all of them at once.
         if after.table.over() && !before.table.rounds().eq(after.table.rounds()) {
             let hands = after.table.rounds().flat_map(|r| &r.hands);
-            let lost = hands
-                .clone()
-                .filter(|h| {
-                    matches!(
-                        h.outcome,
-                        Some(Outcome::Lose | Outcome::Bust | Outcome::Surrender)
-                    )
-                })
-                .count();
-            events.push(Event::Hands {
-                played: hands.count() as u32,
-                lost: lost as u32,
-            });
+            let lost = hands.clone().filter(|h| matches!(h.outcome, Some(Outcome::Lose | Outcome::Bust | Outcome::Surrender))).count();
+            events.push(Event::Hands { played: hands.count() as u32, lost: lost as u32 });
         }
     } else if before.gifts == after.gifts && before.total() != after.total() {
         // With what is set aside (at the friends' table, or for the village):
         // holding isn't spending, nor is getting it back earning.
-        events.push(Event::Shells {
-            earned: after.total().saturating_sub(before.total()),
-            spent: before.total().saturating_sub(after.total()),
-        });
+        events.push(Event::Shells { earned: after.total().saturating_sub(before.total()), spent: before.total().saturating_sub(after.total()) });
     }
     events
 }
@@ -199,11 +166,7 @@ fn day_index(day: &str) -> Option<usize> {
     const BEFORE: [usize; 12] = [0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335];
     const LENGTH: [usize; 12] = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
     let (m, d) = day.split_once('-')?;
-    let number = |s: &str| {
-        (s.len() == 2 && s.bytes().all(|b| b.is_ascii_digit()))
-            .then(|| s.parse::<usize>().ok())
-            .flatten()
-    };
+    let number = |s: &str| (s.len() == 2 && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse::<usize>().ok()).flatten();
     let (m, d) = (number(m)?.checked_sub(1)?, number(d)?);
     (m < 12 && (1..=LENGTH[m]).contains(&d)).then(|| BEFORE[m] + d - 1)
 }
@@ -217,19 +180,14 @@ impl DayBits {
     fn bytes(&self) -> [u8; 46] {
         let mut out = [0u8; 46];
         for (i, pair) in self.0.as_bytes().chunks(2).take(out.len()).enumerate() {
-            out[i] = std::str::from_utf8(pair)
-                .ok()
-                .and_then(|p| u8::from_str_radix(p, 16).ok())
-                .unwrap_or(0);
+            out[i] = std::str::from_utf8(pair).ok().and_then(|p| u8::from_str_radix(p, 16).ok()).unwrap_or(0);
         }
         out
     }
 
     /// True if this "MM-DD" is new.
     fn insert(&mut self, day: &str) -> bool {
-        let Some(i) = day_index(day) else {
-            return false;
-        };
+        let Some(i) = day_index(day) else { return false };
         let mut bytes = self.bytes();
         if bytes[i / 8] & (1 << (i % 8)) != 0 {
             return false;
@@ -314,20 +272,11 @@ impl FirstWinter {
             hats: buddy.hats.iter().map(|h| h.word().to_owned()).collect(),
             feats: buddy.feats.iter().map(|f| f.word().to_owned()).collect(),
             parts: memories.parts,
-            packs: memories
-                .packs
-                .iter()
-                .map(|(name, m)| (short(name), *m))
-                .collect(),
+            packs: memories.packs.iter().map(|(name, m)| (short(name), *m)).collect(),
             pets: memories.pets,
             in_a_row: memories.in_a_row,
             nights_cleared: igloo.nights.iter().filter(|n| n.cleared).count() as u32,
-            pearls: igloo
-                .nights
-                .iter()
-                .flat_map(|n| n.pearls)
-                .filter(|p| *p)
-                .count() as u32,
+            pearls: igloo.nights.iter().flat_map(|n| n.pearls).filter(|p| *p).count() as u32,
         }
     }
 
@@ -352,11 +301,7 @@ impl FirstWinter {
         if self.since.is_empty() || (!old.since.is_empty() && old.since < self.since) {
             self.since.clone_from(&old.since);
         }
-        for (new, old) in [
-            (&mut self.tools, &old.tools),
-            (&mut self.hats, &old.hats),
-            (&mut self.feats, &old.feats),
-        ] {
+        for (new, old) in [(&mut self.tools, &old.tools), (&mut self.hats, &old.hats), (&mut self.feats, &old.feats)] {
             // In the order they came.
             let more: Vec<String> = new.drain(..).filter(|w| !old.contains(w)).collect();
             new.extend(old.iter().cloned().chain(more));
@@ -404,10 +349,7 @@ pub struct Year {
     #[serde(deserialize_with = "lenient")]
     pub company: BTreeSet<String>,
     /// Minutes of each game on this PC, January first.
-    #[serde(
-        deserialize_with = "lenient",
-        skip_serializing_if = "BTreeMap::is_empty"
-    )]
+    #[serde(deserialize_with = "lenient", skip_serializing_if = "BTreeMap::is_empty")]
     pub games: BTreeMap<String, [u32; 12]>,
     /// Minutes played, by the pack's name.
     #[serde(deserialize_with = "lenient")]
@@ -477,40 +419,26 @@ fn count(n: &mut u32, by: u32) {
 }
 
 /// Make room for `key` in a capped map: the smallest entry goes.
-fn make_room<V, W: Ord>(
-    map: &mut BTreeMap<String, V>,
-    key: &str,
-    cap: usize,
-    weight: impl Fn(&V) -> W,
-) {
+fn make_room<V, W: Ord>(map: &mut BTreeMap<String, V>, key: &str, cap: usize, weight: impl Fn(&V) -> W) {
     if !map.contains_key(key) && map.len() >= cap {
         drop_least(map, weight);
     }
 }
 
 fn drop_least<V, W: Ord>(map: &mut BTreeMap<String, V>, weight: impl Fn(&V) -> W) -> bool {
-    let least = map
-        .iter()
-        .min_by_key(|(_, v)| weight(v))
-        .map(|(k, _)| k.clone());
+    let least = map.iter().min_by_key(|(_, v)| weight(v)).map(|(k, _)| k.clone());
     least.is_some_and(|k| map.remove(&k).is_some())
 }
 
 impl Year {
     fn new(year: u16) -> Self {
-        Year {
-            schema: SCHEMA,
-            year,
-            ..Year::default()
-        }
+        Year { schema: SCHEMA, year, ..Year::default() }
     }
 
     /// Count one event that happened on `day` ("YYYY-MM-DD", of this year).
     /// True if anything changed.
     pub fn apply(&mut self, day: &str, event: &Event) -> bool {
-        let Some(date) = day.get(5..).filter(|d| day_index(d).is_some()) else {
-            return false;
-        };
+        let Some(date) = day.get(5..).filter(|d| day_index(d).is_some()) else { return false };
         let before = self.clone();
         match event {
             Event::Opened { hour } => {
@@ -523,21 +451,11 @@ impl Year {
                 make_room(&mut self.packs, &pack, PACKS, |m| *m);
                 count(self.packs.entry(pack.clone()).or_default(), 1);
                 if *sitting > self.longest.minutes {
-                    self.longest = Longest {
-                        minutes: *sitting,
-                        day: date.to_owned(),
-                        pack,
-                    };
+                    self.longest = Longest { minutes: *sitting, day: date.to_owned(), pack };
                 }
             }
             Event::Game { name } => {
-                let Some(month) = date
-                    .get(..2)
-                    .and_then(|m| m.parse::<usize>().ok())
-                    .and_then(|m| m.checked_sub(1))
-                else {
-                    return false;
-                };
+                let Some(month) = date.get(..2).and_then(|m| m.parse::<usize>().ok()).and_then(|m| m.checked_sub(1)) else { return false };
                 let name = short(name);
                 make_room(&mut self.games, &name, GAMES, total);
                 count(&mut self.games.entry(name).or_default()[month], 1);
@@ -586,17 +504,8 @@ impl Year {
     }
 
     fn moment(&mut self, date: &str, kind: &str, what: &str) {
-        if self.moments.len() < MOMENTS
-            && !self
-                .moments
-                .iter()
-                .any(|m| m.kind == kind && m.what == what)
-        {
-            self.moments.push(Moment {
-                day: date.to_owned(),
-                kind: kind.to_owned(),
-                what: short(what),
-            });
+        if self.moments.len() < MOMENTS && !self.moments.iter().any(|m| m.kind == kind && m.what == what) {
+            self.moments.push(Moment { day: date.to_owned(), kind: kind.to_owned(), what: short(what) });
         }
     }
 
@@ -623,11 +532,7 @@ impl Year {
     pub fn days_by_month(&self) -> [u32; 12] {
         let mut months = [0; 12];
         for day in &self.days {
-            if let Some(m) = day
-                .get(..2)
-                .and_then(|m| m.parse::<usize>().ok())
-                .and_then(|m| months.get_mut(m.wrapping_sub(1)))
-            {
+            if let Some(m) = day.get(..2).and_then(|m| m.parse::<usize>().ok()).and_then(|m| months.get_mut(m.wrapping_sub(1))) {
                 *m += 1;
             }
         }
@@ -647,16 +552,8 @@ impl Year {
     pub fn longest_run(&self) -> u32 {
         let (mut best, mut run, mut last) = (0, 0, None);
         // "MM-DD" sorts by date.
-        for day in self
-            .days
-            .iter()
-            .filter_map(|d| days_since_1970(&format!("{:04}-{d}", self.year)))
-        {
-            run = if last.is_some_and(|l| l + 1 == day) {
-                run + 1
-            } else {
-                1
-            };
+        for day in self.days.iter().filter_map(|d| days_since_1970(&format!("{:04}-{d}", self.year))) {
+            run = if last.is_some_and(|l| l + 1 == day) { run + 1 } else { 1 };
             best = best.max(run);
             last = Some(day);
         }
@@ -703,24 +600,16 @@ pub fn years(who: &str, today: &str) -> Vec<u16> {
 
 pub fn years_in(data: &Path, who: &str, today: &str) -> Vec<u16> {
     let now = year_of(today).unwrap_or(0);
-    all_years(&folder(data, who))
-        .into_iter()
-        .filter(|y| *y <= now)
-        .collect()
+    all_years(&folder(data, who)).into_iter().filter(|y| *y <= now).collect()
 }
 
 fn all_years(dir: &Path) -> BTreeSet<u16> {
-    let entries = fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .filter_map(Result::ok);
+    let entries = fs::read_dir(dir).into_iter().flatten().filter_map(Result::ok);
     entries
         .filter_map(|e| {
             let name = e.file_name();
             let stem = name.to_str()?.strip_suffix(".json")?;
-            (stem.len() == 4 && stem.bytes().all(|b| b.is_ascii_digit()))
-                .then(|| stem.parse().ok())
-                .flatten()
+            (stem.len() == 4 && stem.bytes().all(|b| b.is_ascii_digit())).then(|| stem.parse().ok()).flatten()
         })
         .collect()
 }
@@ -733,11 +622,7 @@ pub fn who(settings: &Settings) -> String {
 /// An account's key as a folder's name. It comes from the site, so nothing that
 /// could leave the folder gets through.
 fn folder_name(key: &str) -> String {
-    let safe: String = key
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
-        .take(64)
-        .collect();
+    let safe: String = key.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).take(64).collect();
     if safe.is_empty() {
         LOCAL.to_owned()
     } else {
@@ -764,13 +649,7 @@ enum Read {
 }
 
 fn read(path: &Path, year: u16) -> Read {
-    let failed = |e: std::io::Error| {
-        if e.kind() == ErrorKind::NotFound {
-            Read::Missing
-        } else {
-            Read::Unreadable(e.kind())
-        }
-    };
+    let failed = |e: std::io::Error| if e.kind() == ErrorKind::NotFound { Read::Missing } else { Read::Unreadable(e.kind()) };
     match fs::metadata(path) {
         Ok(m) if m.len() > MAX_READ => return Read::Damaged,
         Ok(_) => {}
@@ -780,17 +659,11 @@ fn read(path: &Path, year: u16) -> Read {
         Ok(bytes) => bytes,
         Err(e) => return failed(e),
     };
-    let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
-        return Read::Damaged;
-    };
+    let Ok(value) = serde_json::from_slice::<Value>(&bytes) else { return Read::Damaged };
     if !value.is_object() {
         return Read::Damaged;
     }
-    if value
-        .get("schema")
-        .and_then(Value::as_u64)
-        .is_some_and(|s| s > u64::from(SCHEMA))
-    {
+    if value.get("schema").and_then(Value::as_u64).is_some_and(|s| s > u64::from(SCHEMA)) {
         return Read::Newer;
     }
     if bytes.len() > MAX_BYTES {
@@ -842,9 +715,7 @@ impl Saver {
                     left.extend(next);
                     left.extend(rx.try_iter());
                     left.retain(|path, bytes| {
-                        let Err(e) = write(path, bytes) else {
-                            return false;
-                        };
+                        let Err(e) = write(path, bytes) else { return false };
                         // Once: the other errors in the diagnostics matter more.
                         if !std::mem::replace(&mut told, true) {
                             log::error(format!("year: couldn't save: {}", e.kind()));
@@ -932,21 +803,13 @@ impl Recorder {
         let Some(data) = &self.data else { return };
         let local = folder(data, LOCAL);
         // It couldn't be moved to the last player: not the next one's either.
-        if home == LOCAL
-            && before != LOCAL
-            && patiently(|| fs::rename(&local, folder(data, &before))).is_err()
-        {
+        if home == LOCAL && before != LOCAL && patiently(|| fs::rename(&local, folder(data, &before))).is_err() {
             return;
         }
         if who == LOCAL || !local.is_dir() {
             return;
         }
-        let failed = |e: std::io::Error| {
-            log::error(format!(
-                "year: couldn't move the years from before signing in: {}",
-                e.kind()
-            ))
-        };
+        let failed = |e: std::io::Error| log::error(format!("year: couldn't move the years from before signing in: {}", e.kind()));
         let to = folder(data, who);
         if to.exists() {
             // Somebody who has years here already doesn't get these too, and
@@ -976,11 +839,7 @@ impl Recorder {
     /// or can't be read right now (`locked`).
     fn year(&mut self, year: u16) -> Option<&mut Year> {
         if !self.years.contains_key(&year) {
-            if self
-                .locked
-                .get(&year)
-                .is_some_and(|at| at.elapsed() < TRY_AGAIN)
-            {
+            if self.locked.get(&year).is_some_and(|at| at.elapsed() < TRY_AGAIN) {
                 return None;
             }
             let path = file(self.data.as_ref()?, &self.home, year);
@@ -989,8 +848,7 @@ impl Recorder {
                 Read::Missing => Slot::Open(Box::new(Year::new(year))),
                 Read::Newer => Slot::LeaveAlone,
                 Read::Damaged => {
-                    let aside =
-                        path.with_file_name(format!("{year}.json.damaged-{}", now_millis()));
+                    let aside = path.with_file_name(format!("{year}.json.damaged-{}", now_millis()));
                     log::error("year: a file couldn't be read, so it was set aside");
                     match fs::rename(&path, aside) {
                         Ok(()) => Slot::Open(Box::new(Year::new(year))),
@@ -1015,9 +873,7 @@ impl Recorder {
     }
 
     fn save(&mut self, year: u16) {
-        let (Some(data), Some(Slot::Open(found))) = (&self.data, self.years.get(&year)) else {
-            return;
-        };
+        let (Some(data), Some(Slot::Open(found))) = (&self.data, self.years.get(&year)) else { return };
         if self.saver.is_none() {
             self.saver = Saver::start();
         }
@@ -1034,9 +890,7 @@ impl Recorder {
         let mut changed = BTreeSet::new();
         let waited = std::mem::take(&mut self.waiting);
         for note in waited.iter().chain(notes) {
-            let Some(year) = year_of(&note.day) else {
-                continue;
-            };
+            let Some(year) = year_of(&note.day) else { continue };
             if let Some(found) = self.year(year) {
                 if found.apply(&note.day, &note.event) {
                     changed.insert(year);
@@ -1062,18 +916,14 @@ impl Recorder {
         }
         let in_2026 = year_of(today) == Some(FIRST_WINTER);
         // Not a buddy that moved in this January.
-        let late = today.starts_with(LATE_COPY)
-            && buddy.days > 0
-            && (buddy.since.is_empty() || buddy.since.as_str() < "2027-01-01");
+        let late = today.starts_with(LATE_COPY) && buddy.days > 0 && (buddy.since.is_empty() || buddy.since.as_str() < "2027-01-01");
         if !in_2026 && !late {
             return;
         }
         if in_2026 && self.after_winter() {
             return;
         }
-        let Some(year) = self.year(FIRST_WINTER) else {
-            return;
-        };
+        let Some(year) = self.year(FIRST_WINTER) else { return };
         if !in_2026 && year.first_winter.is_some() {
             return;
         }
@@ -1092,11 +942,7 @@ impl Recorder {
     fn after_winter(&mut self) -> bool {
         let Some(data) = &self.data else { return false };
         self.years.keys().any(|y| *y > FIRST_WINTER)
-            || *self.later.get_or_insert_with(|| {
-                all_years(&folder(data, &self.home))
-                    .iter()
-                    .any(|y| *y > FIRST_WINTER)
-            })
+            || *self.later.get_or_insert_with(|| all_years(&folder(data, &self.home)).iter().any(|y| *y > FIRST_WINTER))
     }
 
     /// The site answered with these friends (`Friend::key`): names of anyone
@@ -1134,9 +980,7 @@ impl Drop for Recorder {
 }
 
 fn now_millis() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis())
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis())
 }
 
 #[cfg(test)]

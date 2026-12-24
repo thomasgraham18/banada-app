@@ -28,10 +28,7 @@ fn site(question: live::Question<Ask>) -> Result<Answer, Problem> {
     let (server, turn) = account::social_server().map_err(|_| Problem::SiteOff)?;
     let heard = match question {
         Ok(had) => server.wait_for_room(had),
-        Err(ask) => server.post_answer(
-            "/room",
-            &serde_json::to_value(ask).map_err(|_| Problem::Trouble)?,
-        ),
+        Err(ask) => server.post_answer("/room", &serde_json::to_value(ask).map_err(|_| Problem::Trouble)?),
     };
     match heard {
         Ok((status, answer)) => {
@@ -61,10 +58,7 @@ impl live::Table for Answer {
     }
 
     fn holds(ask: &Ask) -> bool {
-        matches!(
-            ask,
-            Ask::Open { pot: Some(_), .. } | Ask::Sit { pot: Some(_), .. }
-        )
+        matches!(ask, Ask::Open { pot: Some(_), .. } | Ask::Sit { pot: Some(_), .. })
     }
 
     fn quiet(ask: &Ask) -> bool {
@@ -84,8 +78,7 @@ mod tests {
 
     #[test]
     fn the_sites_answers_are_read_and_unknown_games_left_out() {
-        let answer =
-            read_answer(200, br#"{"word":"ok","rev":4,"rooms":[{"game":"chutes"}]}"#).unwrap();
+        let answer = read_answer(200, br#"{"word":"ok","rev":4,"rooms":[{"game":"chutes"}]}"#).unwrap();
         assert_eq!((answer.rev, answer.rooms.len()), (4, 0));
         assert_eq!(read_answer(404, b""), Err(Problem::TooOld));
     }

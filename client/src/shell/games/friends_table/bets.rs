@@ -58,10 +58,7 @@ pub(super) fn nearest_bet(meant: Shells, unit: Shells, most: u32) -> u32 {
 
 impl Bets {
     pub fn new() -> Bets {
-        Bets {
-            picked: 1,
-            ..Bets::default()
-        }
+        Bets { picked: 1, ..Bets::default() }
     }
 
     pub fn total(&self) -> u32 {
@@ -94,16 +91,11 @@ impl Bets {
             (self.round, self.unit) = (round, unit);
             self.history.clear();
             match self.last {
-                Some(last) if new => {
-                    (self.main, self.sides) = (nearest_bet(last, unit, MAX_BET.min(purse)), [0; 3])
-                }
+                Some(last) if new => (self.main, self.sides) = (nearest_bet(last, unit, MAX_BET.min(purse)), [0; 3]),
                 // A chip is worth something else now: the same shells.
                 _ if self.main > 0 => {
-                    let meant = self
-                        .last
-                        .unwrap_or_else(|| rules::in_shells(self.main.into(), unit));
-                    (self.main, self.sides) =
-                        (nearest_bet(meant, unit, MAX_BET.min(purse)), [0; 3]);
+                    let meant = self.last.unwrap_or_else(|| rules::in_shells(self.main.into(), unit));
+                    (self.main, self.sides) = (nearest_bet(meant, unit, MAX_BET.min(purse)), [0; 3]);
                 }
                 _ => {}
             }

@@ -31,9 +31,7 @@ fn uptime() -> Duration {
     #[cfg(windows)]
     {
         // SAFETY: takes nothing and only returns a number.
-        Duration::from_millis(unsafe {
-            windows_sys::Win32::System::SystemInformation::GetTickCount64()
-        })
+        Duration::from_millis(unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() })
     }
     #[cfg(not(windows))]
     Duration::ZERO
@@ -79,51 +77,19 @@ impl Junk {
 
     /// Its folders, given the player's `AppData\Local`.
     fn dirs(self, local: &Path) -> Vec<CleanDir> {
-        let below = |base: &Path, subs: &[&'static str]| {
-            subs.iter()
-                .map(|&sub| CleanDir {
-                    base: base.to_path_buf(),
-                    sub,
-                })
-                .collect::<Vec<_>>()
-        };
+        let below = |base: &Path, subs: &[&'static str]| subs.iter().map(|&sub| CleanDir { base: base.to_path_buf(), sub }).collect::<Vec<_>>();
         match self {
             Junk::Shaders => {
-                let mut dirs = below(
-                    local,
-                    &[
-                        "NVIDIA/DXCache",
-                        "NVIDIA/GLCache",
-                        "AMD/DxCache",
-                        "AMD/DxcCache",
-                        "AMD/VkCache",
-                        "AMD/GLCache",
-                        "D3DSCache",
-                    ],
-                );
+                let mut dirs = below(local, &["NVIDIA/DXCache", "NVIDIA/GLCache", "AMD/DxCache", "AMD/DxcCache", "AMD/VkCache", "AMD/GLCache", "D3DSCache"]);
                 if let Some(app_data) = local.parent() {
                     let low = app_data.join("LocalLow");
-                    dirs.extend(below(
-                        &low,
-                        &[
-                            "NVIDIA/PerDriverVersion/DXCache",
-                            "NVIDIA/PerDriverVersion/GLCache",
-                            "Intel/ShaderCache",
-                        ],
-                    ));
+                    dirs.extend(below(&low, &["NVIDIA/PerDriverVersion/DXCache", "NVIDIA/PerDriverVersion/GLCache", "Intel/ShaderCache"]));
                 }
                 dirs
             }
             // The usual folder, never whatever %TEMP% happens to say.
             Junk::Temp => below(local, &["Temp"]),
-            Junk::Crashes => below(
-                local,
-                &[
-                    "CrashDumps",
-                    "Microsoft/Windows/WER/ReportArchive",
-                    "Microsoft/Windows/WER/ReportQueue",
-                ],
-            ),
+            Junk::Crashes => below(local, &["CrashDumps", "Microsoft/Windows/WER/ReportArchive", "Microsoft/Windows/WER/ReportQueue"]),
             Junk::RecycleBin => Vec::new(),
         }
     }
@@ -175,10 +141,7 @@ fn this_pc(prism_exe: Option<&Path>) -> Pc {
         ("Videos", dirs::video_dir()),
         ("Pictures", dirs::picture_dir()),
         ("Music", dirs::audio_dir()),
-        (
-            "Minecraft (official launcher)",
-            dirs::data_dir().map(|d| d.join(".minecraft")),
-        ),
+        ("Minecraft (official launcher)", dirs::data_dir().map(|d| d.join(".minecraft"))),
     ]
     .into_iter()
     .filter_map(|(name, dir)| Some((name, dir?)))
@@ -186,14 +149,8 @@ fn this_pc(prism_exe: Option<&Path>) -> Pc {
     if let Some(prism) = prism::find(&prism::Lookup::real(), prism_exe) {
         folders.push(("Minecraft (Prism Launcher)", prism.instances_dir()));
     }
-    let games = steam::steam_path()
-        .map(|root| steam::installed_games_in(&root))
-        .unwrap_or_default();
-    Pc {
-        local: local_data(),
-        folders,
-        games,
-    }
+    let games = steam::steam_path().map(|root| steam::installed_games_in(&root)).unwrap_or_default();
+    Pc { local: local_data(), folders, games }
 }
 
 /// A UI-testing build only ever sees a made-up PC in its scratch folder.
@@ -203,10 +160,7 @@ fn local_data() -> Option<PathBuf> {
     if !pc.exists() {
         for (file, megabytes) in [
             ("AppData/Local/NVIDIA/DXCache/a.bin", 180),
-            (
-                "AppData/LocalLow/NVIDIA/PerDriverVersion/DXCache/b.bin",
-                240,
-            ),
+            ("AppData/LocalLow/NVIDIA/PerDriverVersion/DXCache/b.bin", 240),
             ("AppData/Local/CrashDumps/game.dmp", 35),
             ("Downloads/setup/big.iso", 900),
             ("Downloads/holiday.mp4", 320),
@@ -226,25 +180,10 @@ fn local_data() -> Option<PathBuf> {
 #[cfg(feature = "ui-testing")]
 fn this_pc(_prism_exe: Option<&Path>) -> Pc {
     let local = local_data();
-    let pc = local
-        .as_deref()
-        .and_then(|l| l.parent()?.parent())
-        .map(Path::to_path_buf);
-    let folders = pc
-        .iter()
-        .flat_map(|pc| ["Downloads", "Documents"].map(|name| (name, pc.join(name))))
-        .collect();
-    let games = pc
-        .iter()
-        .flat_map(|pc| {
-            ["Deep Rock Galactic", "Valheim"].map(|g| (pc.join("Games").join(g), g.to_owned()))
-        })
-        .collect();
-    Pc {
-        local,
-        folders,
-        games,
-    }
+    let pc = local.as_deref().and_then(|l| l.parent()?.parent()).map(Path::to_path_buf);
+    let folders = pc.iter().flat_map(|pc| ["Downloads", "Documents"].map(|name| (name, pc.join(name)))).collect();
+    let games = pc.iter().flat_map(|pc| ["Deep Rock Galactic", "Valheim"].map(|g| (pc.join("Games").join(g), g.to_owned()))).collect();
+    Pc { local, folders, games }
 }
 
 fn measure_junk(junk: Junk, local: Option<&Path>, cancel: &AtomicBool) -> Measure {
@@ -261,9 +200,7 @@ fn measure_junk(junk: Junk, local: Option<&Path>, cancel: &AtomicBool) -> Measur
 }
 
 fn shown_name(path: &Path) -> String {
-    path.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 fn folder_place(name: &'static str, dir: PathBuf, cancel: &AtomicBool) -> Place {
@@ -276,41 +213,23 @@ fn folder_place(name: &'static str, dir: PathBuf, cancel: &AtomicBool) -> Place 
             bytes: c.size.bytes,
         })
         .collect();
-    Place {
-        name,
-        bytes: total.bytes,
-        folder: Some(dir),
-        biggest,
-    }
+    Place { name, bytes: total.bytes, folder: Some(dir), biggest }
 }
 
 fn games_place(games: Vec<(PathBuf, String)>, cancel: &AtomicBool) -> Place {
     let mut items: Vec<Item> = games
         .into_iter()
-        .map(|(folder, name)| Item {
-            bytes: space::measure(&folder, cancel).bytes,
-            name,
-            folder,
-        })
+        .map(|(folder, name)| Item { bytes: space::measure(&folder, cancel).bytes, name, folder })
         .collect();
     items.sort_by_key(|i| std::cmp::Reverse(i.bytes));
     let bytes = items.iter().map(|i| i.bytes).sum();
     items.truncate(BIGGEST);
-    Place {
-        name: "Steam games",
-        bytes,
-        folder: None,
-        biggest: items,
-    }
+    Place { name: "Steam games", bytes, folder: None, biggest: items }
 }
 
 /// Look at everything, sending each part as soon as it is known. The channel
 /// closes when done.
-pub fn look(
-    ctx: &egui::Context,
-    prism_exe: Option<PathBuf>,
-    cancel: Arc<AtomicBool>,
-) -> Receiver<Found> {
+pub fn look(ctx: &egui::Context, prism_exe: Option<PathBuf>, cancel: Arc<AtomicBool>) -> Receiver<Found> {
     let (tx, rx) = mpsc::channel();
     let ctx = ctx.clone();
     thread::spawn(move || {
@@ -324,10 +243,7 @@ pub fn look(
         }
         let pc = this_pc(prism_exe.as_deref());
         for junk in Junk::ALL {
-            if !send(Found::Junk(
-                junk,
-                measure_junk(junk, pc.local.as_deref(), &cancel),
-            )) {
+            if !send(Found::Junk(junk, measure_junk(junk, pc.local.as_deref(), &cancel))) {
                 return;
             }
         }
@@ -351,10 +267,7 @@ pub fn recheck(ctx: &egui::Context, ticked: Vec<Junk>) -> Receiver<Vec<(Junk, Me
     thread::spawn(move || {
         let local = local_data();
         let cancel = AtomicBool::new(false);
-        let sizes = ticked
-            .into_iter()
-            .map(|j| (j, measure_junk(j, local.as_deref(), &cancel)))
-            .collect();
+        let sizes = ticked.into_iter().map(|j| (j, measure_junk(j, local.as_deref(), &cancel))).collect();
         let _ = tx.send(sizes);
         ctx.request_repaint();
     });
@@ -387,26 +300,18 @@ pub fn clean(ctx: &egui::Context, ticked: Vec<Junk>) -> Receiver<Cleared> {
 mod recycle_bin {
     use banada_core::space::{Cleared, Measure};
     use windows_sys::Win32::UI::Shell::{
-        SHEmptyRecycleBinW, SHQueryRecycleBinW, SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI,
-        SHERB_NOSOUND, SHQUERYRBINFO,
+        SHEmptyRecycleBinW, SHQueryRecycleBinW, SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND, SHQUERYRBINFO,
     };
 
     pub fn size() -> Measure {
-        let mut info = SHQUERYRBINFO {
-            cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32,
-            i64Size: 0,
-            i64NumItems: 0,
-        };
+        let mut info = SHQUERYRBINFO { cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32, i64Size: 0, i64NumItems: 0 };
         // SAFETY: a null path means every drive; `info` is sized and writable.
         let ok = unsafe { SHQueryRecycleBinW(std::ptr::null(), &mut info) } >= 0;
         let (bytes, files) = (info.i64Size, info.i64NumItems);
         if !ok {
             return Measure::default();
         }
-        Measure {
-            bytes: bytes.max(0) as u64,
-            files: files.max(0) as u64,
-        }
+        Measure { bytes: bytes.max(0) as u64, files: files.max(0) as u64 }
     }
 
     pub fn empty() -> Cleared {
@@ -414,22 +319,12 @@ mod recycle_bin {
         // Banada has already asked, so Windows doesn't again.
         // SAFETY: no window and a null path (every drive) are both allowed.
         let ok = unsafe {
-            SHEmptyRecycleBinW(
-                std::ptr::null_mut(),
-                std::ptr::null(),
-                SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND,
-            )
+            SHEmptyRecycleBinW(std::ptr::null_mut(), std::ptr::null(), SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND)
         } >= 0;
         if ok {
-            Cleared {
-                freed: before,
-                left: 0,
-            }
+            Cleared { freed: before, left: 0 }
         } else {
-            Cleared {
-                freed: Measure::default(),
-                left: before.files,
-            }
+            Cleared { freed: Measure::default(), left: before.files }
         }
     }
 }
@@ -462,12 +357,7 @@ mod tests {
             for dir in junk.dirs(&local) {
                 assert!(dir.base.starts_with(app_data), "{dir:?}");
                 let last = dir.sub.rsplit('/').next().unwrap().to_ascii_lowercase();
-                assert!(
-                    ["cache", "temp", "dumps", "reportarchive", "reportqueue"]
-                        .iter()
-                        .any(|w| last.ends_with(w)),
-                    "{dir:?}"
-                );
+                assert!(["cache", "temp", "dumps", "reportarchive", "reportqueue"].iter().any(|w| last.ends_with(w)), "{dir:?}");
                 all.push(dir.sub);
             }
         }

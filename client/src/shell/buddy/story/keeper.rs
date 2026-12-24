@@ -79,5 +79,4 @@ pub const WALRUS_ON_HUNTER: &[&str] = &[
 ];
 
 /// Nana Moss about him.
-pub const NANA_ON_HUNTER: &[&str] =
-    &["Hunter sits with you and says nothing, and you feel better. I can't cook that."];
+pub const NANA_ON_HUNTER: &[&str] = &["Hunter sits with you and says nothing, and you feel better. I can't cook that."];

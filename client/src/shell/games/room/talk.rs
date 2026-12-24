@@ -54,10 +54,7 @@ pub fn rulings(moments: &[Line], friends: &[Friend], me: &str, name: &str) -> Ve
     // `Some(None)`: the reader.
     let who = |key: &str| match key == me {
         true => Some(None),
-        false => friends
-            .iter()
-            .find(|f| f.key == key)
-            .map(|f| Some(lineup::owner(f))),
+        false => friends.iter().find(|f| f.key == key).map(|f| Some(lineup::owner(f))),
     };
     moments
         .iter()
@@ -70,46 +67,17 @@ pub fn rulings(moments: &[Line], friends: &[Friend], me: &str, name: &str) -> Ve
             let ruling = lines::ruling(&line.game, &line.word)?;
             let words = lines::fill(ruling, line.id, about, by, line.n)?;
             let game = lines::title(&line.game)?;
-            let named = lines::fill(
-                ruling,
-                line.id,
-                about.or(Some(name)),
-                by.map(|by| by.or(Some(name))),
-                line.n,
-            )?;
+            let named = lines::fill(ruling, line.id, about.or(Some(name)), by.map(|by| by.or(Some(name))), line.n)?;
             let copy = format!("Thaw & Order, {game}: {named}");
-            let about = if line.about == me {
-                String::new()
-            } else {
-                line.about.clone()
-            };
-            let by = line.by.as_ref().map(|key| {
-                if key == me {
-                    String::new()
-                } else {
-                    key.clone()
-                }
-            });
-            Some(Ruling {
-                id: line.id,
-                game,
-                words,
-                copy,
-                about,
-                by,
-                id_of_game: line.game.clone(),
-                at: line.at,
-            })
+            let about = if line.about == me { String::new() } else { line.about.clone() };
+            let by = line.by.as_ref().map(|key| if key == me { String::new() } else { key.clone() });
+            Some(Ruling { id: line.id, game, words, copy, about, by, id_of_game: line.game.clone(), at: line.at })
         })
         .collect()
 }
 
 fn court(rulings: &[Ruling], now: u64) -> Vec<String> {
-    rulings
-        .iter()
-        .filter(|r| now < r.at.saturating_add(IN_COURT))
-        .map(|r| r.about.clone())
-        .collect()
+    rulings.iter().filter(|r| now < r.at.saturating_add(IN_COURT)).map(|r| r.about.clone()).collect()
 }
 
 /// "Sam beat Waffles at chess while you were out." `won`: the friend won.
@@ -137,32 +105,16 @@ pub(super) fn list(ui: &mut egui::Ui, rulings: &[Ruling], now: u64, by: f32) {
     kit::section_label_scaled(ui, "Thaw & Order", by);
     ui.add_space(space::S * by);
     if rulings.is_empty() {
-        ui.label(
-            RichText::new("The court has nothing on its desk. Play someone and give it work.")
-                .font(text(14.0 * by))
-                .color(kit::pal::muted()),
-        );
+        ui.label(RichText::new("The court has nothing on its desk. Play someone and give it work.").font(text(14.0 * by)).color(kit::pal::muted()));
         return;
     }
     for ruling in rulings.iter().rev() {
         kit::card_scaled(ui, by, |ui| {
             ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(ruling.game)
-                        .font(text_strong(13.0 * by))
-                        .color(kit::pal::amber()),
-                );
-                ui.label(
-                    RichText::new(ago(now.saturating_sub(ruling.at)))
-                        .font(text(12.0 * by))
-                        .color(kit::pal::muted()),
-                );
+                ui.label(RichText::new(ruling.game).font(text_strong(13.0 * by)).color(kit::pal::amber()));
+                ui.label(RichText::new(ago(now.saturating_sub(ruling.at))).font(text(12.0 * by)).color(kit::pal::muted()));
             });
-            ui.label(
-                RichText::new(&ruling.words)
-                    .font(text(15.0 * by))
-                    .color(kit::pal::text()),
-            );
+            ui.label(RichText::new(&ruling.words).font(text(15.0 * by)).color(kit::pal::text()));
             if kit::link(ui, "Copy", kit::accent(), true) {
                 ui.ctx().copy_text(ruling.copy.clone());
             }
@@ -172,9 +124,7 @@ pub(super) fn list(ui: &mut egui::Ui, rulings: &[Ruling], now: u64, by: f32) {
 }
 
 fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 impl App {
@@ -189,16 +139,12 @@ impl App {
         let settings = self.settings.get();
         let now = now_secs();
         let News { moments, away } = self.friends.talk();
-        let name = settings
-            .account
-            .as_ref()
-            .map_or("A friend", |a| a.name.as_str());
+        let name = settings.account.as_ref().map_or("A friend", |a| a.name.as_str());
         let all = rulings(moments, self.friends.others(), &buddy::key(settings), name);
         let ids: Vec<u64> = all.iter().map(|r| r.id).collect();
         let mut seen = settings.talk.clone();
         // Nothing comes up where nobody is looking.
-        let home = if self.page == Page::GameNight && !self.hidden && self.games.room.side.reading()
-        {
+        let home = if self.page == Page::GameNight && !self.hidden && self.games.room.side.reading() {
             seen.read(&ids);
             None
         } else if self.page == Page::Home && !self.hidden {
@@ -210,25 +156,18 @@ impl App {
         let mut news = Vec::new();
         for one in away {
             let friend = self.friends.others().iter().find(|f| f.key == one.by);
-            let (Some(friend), Some(game)) = (friend, lines::in_words(&one.game)) else {
-                continue;
-            };
+            let (Some(friend), Some(game)) = (friend, lines::in_words(&one.game)) else { continue };
             if seen.first_time(&one.id) {
                 news.push(away_words(lineup::owner(friend), &mine, game, one.won));
             }
         }
-        self.buddy.talk = Shown {
-            home: all.iter().find(|r| Some(r.id) == home).cloned(),
-            court: court(&all, now),
-            holds: self.friends.holds().to_vec(),
-        };
+        self.buddy.talk = Shown { home: all.iter().find(|r| Some(r.id) == home).cloned(), court: court(&all, now), holds: self.friends.holds().to_vec() };
         self.games.room.side.rulings = all;
         if seen != self.settings.get().talk {
             self.settings.update(|s| s.talk = seen);
         }
         for body in news {
-            self.notes
-                .push(Level::Info, format!("{mine}: while you were out"), body);
+            self.notes.push(Level::Info, format!("{mine}: while you were out"), body);
         }
     }
 
@@ -241,51 +180,23 @@ impl App {
         }
         let me = buddy::key(self.settings.get());
         let mine = me.clone();
-        let keys: Vec<String> = self
-            .friends
-            .others()
-            .iter()
-            .map(|f| f.key.clone())
-            .collect();
+        let keys: Vec<String> = self.friends.others().iter().map(|f| f.key.clone()).collect();
         let key = |i: usize| keys[i % keys.len()].clone();
         let now = now_secs();
-        let line = |id, game: &str, word: &str, about: String, by: Option<String>, n, ago| Line {
-            id,
-            game: game.into(),
-            word: word.into(),
-            about,
-            by,
-            n,
-            at: now - ago,
-        };
+        let line = |id, game: &str, word: &str, about: String, by: Option<String>, n, ago| Line { id, game: game.into(), word: word.into(), about, by, n, at: now - ago };
         let moments = vec![
             line(1, "fleet", FIRST_WIN, key(2), None, 1, 2 * 86_400),
             line(3, "chess", DETHRONED, me, Some(key(1)), 4, 5 * 3600),
             line(5, "fourinarow", STREAK, key(0), Some(key(1)), 3, 600),
         ];
-        let away = vec![Away {
-            id: "away-9".into(),
-            game: "chess".into(),
-            by: key(0),
-            won: false,
-            at: now - 900,
-        }];
+        let away = vec![Away { id: "away-9".into(), game: "chess".into(), by: key(0), won: false, at: now - 900 }];
         let words = |list: &[&str]| list.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
         let theirs = vec![
-            words(&[
-                "chess",
-                "tusk",
-                "chess_gold",
-                "chess_silver",
-                "chess_bronze",
-                "dice_bronze",
-                "three_nights",
-            ]),
+            words(&["chess", "tusk", "chess_gold", "chess_silver", "chess_bronze", "dice_bronze", "three_nights"]),
             words(&["dice", "cards_bronze", "every_game"]),
             words(&["fleet_bronze"]),
         ];
-        self.friends
-            .test_talk(&mine, News { moments, away }, words(own), theirs);
+        self.friends.test_talk(&mine, News { moments, away }, words(own), theirs);
         self.games.room.side.fake = true;
     }
 }
@@ -296,52 +207,12 @@ mod tests {
     use banada_core::buddy::{Buddy, Card};
 
     fn friend(key: &str, owner: &str) -> Friend {
-        let card = Card {
-            name: "Pixel".into(),
-            buddy: Buddy::of(key),
-            days: 1,
-            hat: None,
-            best: 0,
-            extra: 0,
-            feats: vec![],
-            grown: None,
-            night: None,
-            worn: None,
-            pulse: vec![],
-        };
-        Friend {
-            key: key.into(),
-            owner: owner.into(),
-            card,
-            here: true,
-            treats: false,
-            status: None,
-            pc: None,
-            news: None,
-            song: None,
-            jam: None,
-            crown: false,
-            spot: vec![],
-            at_table: false,
-            at_holdem: false,
-            tusk: false,
-            night_crown: false,
-            standing: None,
-            holds: vec![],
-            at: None,
-        }
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of(key), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
+        Friend { key: key.into(), owner: owner.into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, standing: None, holds: vec![], at: None }
     }
 
     fn line(id: u64, word: &str, about: &str, by: Option<&str>) -> Line {
-        Line {
-            id,
-            game: "chess".into(),
-            word: word.into(),
-            about: about.into(),
-            by: by.map(str::to_owned),
-            n: 3,
-            at: 1000,
-        }
+        Line { id, game: "chess".into(), word: word.into(), about: about.into(), by: by.map(str::to_owned), n: 3, at: 1000 }
     }
 
     #[test]
@@ -353,29 +224,17 @@ mod tests {
             line(5, "streak", "gone", Some("z")),
             line(6, "streak", "v", None),
             line(7, "dethroned", "me", Some("z")),
-            Line {
-                game: "chutes".into(),
-                ..line(8, "streak", "v", Some("z"))
-            },
+            Line { game: "chutes".into(), ..line(8, "streak", "v", Some("z")) },
         ];
         let got = rulings(&moments, &friends, "me", "Ash");
         assert_eq!(got.iter().map(|r| r.id).collect::<Vec<_>>(), [3, 7]);
-        assert_eq!(
-            got[0].words,
-            "Zach beat Vince 3 times running. The court calls it a habit."
-        );
-        assert_eq!(
-            got[1].words,
-            "Let the record show that your trophy now lives with Zach."
-        );
+        assert_eq!(got[0].words, "Zach beat Vince 3 times running. The court calls it a habit.");
+        assert_eq!(got[1].words, "Let the record show that your trophy now lives with Zach.");
         assert_eq!((got[0].about.as_str(), got[1].about.as_str()), ("v", ""));
         // The same id reads the same, and "you" starts a sentence with a capital.
         assert_eq!(rulings(&moments, &friends, "me", "Ash"), got);
         let mine = rulings(&[line(3, "streak", "v", Some("me"))], &friends, "me", "Ash");
-        assert_eq!(
-            mine[0].words,
-            "You beat Vince 3 times running. The court calls it a habit."
-        );
+        assert_eq!(mine[0].words, "You beat Vince 3 times running. The court calls it a habit.");
         assert_eq!(court(&got, 1000 + IN_COURT - 1), ["v", ""]);
         assert!(court(&got, 1000 + IN_COURT).is_empty());
     }
@@ -396,13 +255,7 @@ mod tests {
 
     #[test]
     fn away_news_reads_both_ways() {
-        assert_eq!(
-            away_words("Sam", "Waffles", "chess", true),
-            "Sam beat Waffles at chess while you were out."
-        );
-        assert_eq!(
-            away_words("Sam", "Waffles", "chess", false),
-            "Waffles beat Sam at chess while you were out."
-        );
+        assert_eq!(away_words("Sam", "Waffles", "chess", true), "Sam beat Waffles at chess while you were out.");
+        assert_eq!(away_words("Sam", "Waffles", "chess", false), "Waffles beat Sam at chess while you were out.");
     }
 }

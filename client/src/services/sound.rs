@@ -14,18 +14,17 @@ use std::{
 #[cfg(windows)]
 use windows_sys::Win32::Media::{
     Audio::{
-        waveOutClose, waveOutGetPosition, waveOutOpen, waveOutPrepareHeader, waveOutReset,
-        waveOutUnprepareHeader, waveOutWrite, PlaySoundW, CALLBACK_NULL, HWAVEOUT, SND_ASYNC,
-        SND_MEMORY, SND_NODEFAULT, WAVEFORMATEX, WAVEHDR, WAVE_FORMAT_PCM, WAVE_MAPPER,
+        waveOutClose, waveOutGetPosition, waveOutOpen, waveOutPrepareHeader, waveOutReset, waveOutUnprepareHeader, waveOutWrite, PlaySoundW,
+        CALLBACK_NULL, HWAVEOUT, SND_ASYNC, SND_MEMORY, SND_NODEFAULT, WAVEFORMATEX, WAVEHDR, WAVE_FORMAT_PCM, WAVE_MAPPER,
     },
     MMTIME, TIME_BYTES, TIME_SAMPLES,
 };
 
-use crate::games::pulse::synth::Sound;
-#[cfg(not(windows))]
-use crate::games::pulse::synth::RATE;
 #[cfg(windows)]
 use crate::games::pulse::synth::{self, RATE};
+#[cfg(not(windows))]
+use crate::games::pulse::synth::RATE;
+use crate::games::pulse::synth::Sound;
 
 /// A stretch of music: its samples, the channels taking turns.
 #[derive(Default)]
@@ -107,12 +106,7 @@ pub struct Player {
 impl Player {
     pub fn open() -> Option<Player> {
         let format = (RATE, 1);
-        open_output(format).map(|out| Player {
-            out,
-            format,
-            playing: None,
-            from: 0,
-        })
+        open_output(format).map(|out| Player { out, format, playing: None, from: 0 })
     }
 
     /// Play from this many seconds in, instead of whatever was playing.
@@ -120,14 +114,10 @@ impl Player {
         self.stop();
         let channels = usize::from(song.channels);
         let frame = (from.max(0.0) * f64::from(song.rate)) as usize;
-        let Some(rest) = song.pcm.get(frame * channels..).filter(|r| !r.is_empty()) else {
-            return false;
-        };
+        let Some(rest) = song.pcm.get(frame * channels..).filter(|r| !r.is_empty()) else { return false };
         let format = (song.rate, song.channels);
         if format != self.format {
-            let Some(out) = open_output(format) else {
-                return false;
-            };
+            let Some(out) = open_output(format) else { return false };
             // SAFETY: open, and nothing plays on it: it was stopped above.
             unsafe { waveOutClose(self.out) };
             (self.out, self.format) = (out, format);
@@ -157,9 +147,7 @@ impl Player {
     }
 
     pub fn stop(&mut self) {
-        let Some((mut header, song)) = self.playing.take() else {
-            return;
-        };
+        let Some((mut header, song)) = self.playing.take() else { return };
         // SAFETY: `out` is open. After the reset Windows is done with the header.
         unsafe {
             waveOutReset(self.out);
@@ -171,10 +159,7 @@ impl Player {
     /// How many seconds into the song is heard now. `None` while nothing plays.
     pub fn position(&self) -> Option<f64> {
         self.playing.as_ref()?;
-        let mut time = MMTIME {
-            wType: TIME_SAMPLES,
-            ..Default::default()
-        };
+        let mut time = MMTIME { wType: TIME_SAMPLES, ..Default::default() };
         // SAFETY: `out` is open and `time` is a whole MMTIME; which part of the
         // union is filled in is what `wType` says afterwards.
         let played = unsafe {
@@ -228,22 +213,12 @@ pub fn play_once(_sound: Sound) {}
 #[cfg(windows)]
 pub fn play_once(sound: Sound) {
     static MADE: OnceLock<Mutex<HashMap<u8, &'static [u8]>>> = OnceLock::new();
-    let Ok(mut made) = MADE.get_or_init(Mutex::default).lock() else {
-        return;
-    };
+    let Ok(mut made) = MADE.get_or_init(Mutex::default).lock() else { return };
     // Windows reads it while it plays, so the three of them are never freed.
-    let wav = *made
-        .entry(sound as u8)
-        .or_insert_with(|| wav(&synth::sound(sound)).leak());
+    let wav = *made.entry(sound as u8).or_insert_with(|| wav(&synth::sound(sound)).leak());
     // SAFETY: with SND_MEMORY the "name" is a whole WAV file in memory, and
     // it lives as long as the program.
-    unsafe {
-        PlaySoundW(
-            wav.as_ptr().cast(),
-            std::ptr::null_mut(),
-            SND_MEMORY | SND_ASYNC | SND_NODEFAULT,
-        )
-    };
+    unsafe { PlaySoundW(wav.as_ptr().cast(), std::ptr::null_mut(), SND_MEMORY | SND_ASYNC | SND_NODEFAULT) };
 }
 
 #[cfg(test)]
@@ -255,10 +230,7 @@ mod tests {
         let file = wav(&[1, -2, 3]);
         assert_eq!(file.len(), 50);
         assert_eq!(&file[..4], b"RIFF");
-        assert_eq!(
-            u32::from_le_bytes(file[4..8].try_into().unwrap()) as usize,
-            file.len() - 8
-        );
+        assert_eq!(u32::from_le_bytes(file[4..8].try_into().unwrap()) as usize, file.len() - 8);
         assert_eq!(&file[44..46], &1i16.to_le_bytes());
     }
 
@@ -270,11 +242,7 @@ mod tests {
         let mut player = Player::open().expect("no sound output");
         // The synth's kind of song, then a stereo recording's.
         for (rate, channels) in [(RATE, 1), (44_100, 2)] {
-            let song = Arc::new(Song {
-                pcm: vec![0; 3 * rate as usize * usize::from(channels)],
-                rate,
-                channels,
-            });
+            let song = Arc::new(Song { pcm: vec![0; 3 * rate as usize * usize::from(channels)], rate, channels });
             assert!((song.seconds() - 3.0).abs() < 1e-9);
             assert!(player.play(&song, 1.0));
             std::thread::sleep(std::time::Duration::from_millis(1000));

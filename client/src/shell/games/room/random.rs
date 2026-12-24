@@ -73,12 +73,7 @@ impl Site {
     /// never with a ticket posted before, even one refused.
     fn may_buy(&mut self, key: &str, buy: Buy) -> bool {
         let new = self.used.insert(buy.ticket);
-        let seats = || {
-            self.rooms
-                .values()
-                .filter(|r| !r.settled)
-                .flat_map(|r| &r.seats)
-        };
+        let seats = || self.rooms.values().filter(|r| !r.settled).flat_map(|r| &r.seats);
         new && !self.shut && buy.allowed() && !seats().any(|s| s.key == key)
     }
 
@@ -87,43 +82,17 @@ impl Site {
         match ask {
             Ask::Open { pot: Some(buy), .. } if self.may_buy(key, buy) => {
                 self.next += 1;
-                let table = Table {
-                    seats: vec![Chair {
-                        key,
-                        ticket: buy.ticket,
-                        out: false,
-                    }],
-                    stake: buy.stake,
-                    started: false,
-                    places: None,
-                    settled: false,
-                };
+                let table = Table { seats: vec![Chair { key, ticket: buy.ticket, out: false }], stake: buy.stake, started: false, places: None, settled: false };
                 self.rooms.insert(self.next, table);
             }
-            Ask::Sit {
-                room,
-                pot: Some(buy),
-            } if self.may_buy(key, buy) => {
-                if let Some(table) = self.rooms.get_mut(&room).filter(|t| {
-                    !t.started
-                        && t.stake == buy.stake
-                        && t.seats.len() < 6
-                        && t.seats.iter().all(|s| s.key != key)
-                }) {
-                    table.seats.push(Chair {
-                        key,
-                        ticket: buy.ticket,
-                        out: false,
-                    });
+            Ask::Sit { room, pot: Some(buy) } if self.may_buy(key, buy) => {
+                if let Some(table) = self.rooms.get_mut(&room).filter(|t| !t.started && t.stake == buy.stake && t.seats.len() < 6 && t.seats.iter().all(|s| s.key != key)) {
+                    table.seats.push(Chair { key, ticket: buy.ticket, out: false });
                 }
             }
             Ask::Leave { room } => {
-                let Some(table) = self.rooms.get_mut(&room).filter(|t| t.places.is_none()) else {
-                    return;
-                };
-                let Some(at) = table.seats.iter().position(|s| s.key == key && !s.out) else {
-                    return;
-                };
+                let Some(table) = self.rooms.get_mut(&room).filter(|t| t.places.is_none()) else { return };
+                let Some(at) = table.seats.iter().position(|s| s.key == key && !s.out) else { return };
                 if !table.started {
                     table.seats.remove(at);
                     if table.seats.is_empty() {
@@ -132,27 +101,18 @@ impl Site {
                     return;
                 }
                 table.seats[at].out = true;
-                let left: Vec<usize> = (0..table.seats.len())
-                    .filter(|&i| !table.seats[i].out)
-                    .collect();
+                let left: Vec<usize> = (0..table.seats.len()).filter(|&i| !table.seats[i].out).collect();
                 if left.len() == 1 {
                     table.places = Some(vec![left]);
                 }
             }
             Ask::Start { room, .. } => {
-                if let Some(table) = self
-                    .rooms
-                    .get_mut(&room)
-                    .filter(|t| !t.shut_to(key) && t.seats.len() >= 2)
-                {
+                if let Some(table) = self.rooms.get_mut(&room).filter(|t| !t.shut_to(key) && t.seats.len() >= 2) {
                     table.started = true;
                 }
             }
             Ask::PotGot { ticket } if !self.shut => {
-                self.dues
-                    .entry(key)
-                    .or_default()
-                    .retain(|d| d.ticket != ticket);
+                self.dues.entry(key).or_default().retain(|d| d.ticket != ticket);
             }
             _ => {}
         }
@@ -163,29 +123,13 @@ impl Site {
         if self.shut {
             return;
         }
-        for (&id, table) in self
-            .rooms
-            .iter_mut()
-            .filter(|(_, t)| t.places.is_some() && !t.settled)
-        {
+        for (&id, table) in self.rooms.iter_mut().filter(|(_, t)| t.places.is_some() && !t.settled) {
             let places = table.places.clone().unwrap_or_default();
             let paid = table.seats.len();
             let shares = pays(table.stake, paid, &places);
             for (i, seat) in table.seats.iter().enumerate() {
-                let (place, pay) = shares
-                    .iter()
-                    .find(|p| p.0 == i)
-                    .map_or((paid as u8, 0), |p| (p.1, p.2));
-                self.dues.entry(seat.key).or_default().push(Due {
-                    ticket: seat.ticket,
-                    game: NightGame::Dice,
-                    room: id,
-                    stake: table.stake,
-                    pay,
-                    place,
-                    of: paid as u8,
-                    at: 0,
-                });
+                let (place, pay) = shares.iter().find(|p| p.0 == i).map_or((paid as u8, 0), |p| (p.1, p.2));
+                self.dues.entry(seat.key).or_default().push(Due { ticket: seat.ticket, game: NightGame::Dice, room: id, stake: table.stake, pay, place, of: paid as u8, at: 0 });
                 self.balance += i64::from(pay) - i64::from(table.stake);
             }
             table.settled = true;
@@ -199,15 +143,7 @@ impl Site {
         RoomView {
             id,
             game: NightGame::Dice,
-            seats: table
-                .seats
-                .iter()
-                .map(|s| SeatView {
-                    key: s.key.to_owned(),
-                    buddy: s.out,
-                    away: false,
-                })
-                .collect(),
+            seats: table.seats.iter().map(|s| SeatView { key: s.key.to_owned(), buddy: s.out, away: false }).collect(),
             host: table.seats.first().map(|s| s.key.to_owned()),
             invited: Vec::new(),
             slow: false,
@@ -224,23 +160,12 @@ impl Site {
     }
 
     fn answer(&self, key: &str) -> Answer {
-        let tickets = self
-            .rooms
-            .values()
-            .filter(|r| !r.settled)
-            .flat_map(|r| &r.seats)
-            .filter(|s| s.key == key)
-            .map(|s| s.ticket)
-            .collect();
+        let tickets = self.rooms.values().filter(|r| !r.settled).flat_map(|r| &r.seats).filter(|s| s.key == key).map(|s| s.ticket).collect();
         let owed = self.dues.get(key).cloned().unwrap_or_default();
         Answer {
             word: Word::Ok,
             rev: self.rev,
-            rooms: self
-                .rooms
-                .iter()
-                .map(|(&id, t)| self.view(id, t, key))
-                .collect(),
+            rooms: self.rooms.iter().map(|(&id, t)| self.view(id, t, key)).collect(),
             pot: (!self.shut).then_some(PotState { tickets, owed }),
             ..Answer::default()
         }
@@ -299,10 +224,7 @@ fn transport(pc: usize, up: &Sender<(usize, Question, Sender<Said>)>) -> GameRoo
         let _ = up.lock().unwrap().send((pc, question, reply));
         answer.recv().unwrap_or(Err(Problem::Trouble))
     }));
-    GameRoom {
-        service: Some(service),
-        ..GameRoom::default()
-    }
+    GameRoom { service: Some(service), ..GameRoom::default() }
 }
 
 /// Make the folder unwritable by putting a file where it was, or back.
@@ -324,25 +246,10 @@ fn net(save: &IglooSave) -> i64 {
 
 impl World {
     fn new(seed: u64) -> World {
-        let dir =
-            std::env::temp_dir().join(format!("banada-room-random-{seed}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("banada-room-random-{seed}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let (up, asked) = mpsc::channel();
-        let mut world = World {
-            site: Site::default(),
-            ctx: egui::Context::default(),
-            notes: Notifications::default(),
-            pcs: Vec::new(),
-            up,
-            asked,
-            wires: Vec::new(),
-            late: Vec::new(),
-            posted: Vec::new(),
-            spent: 0,
-            helped: 0,
-            count: BTreeMap::new(),
-            seed: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1,
-        };
+        let mut world = World { site: Site::default(), ctx: egui::Context::default(), notes: Notifications::default(), pcs: Vec::new(), up, asked, wires: Vec::new(), late: Vec::new(), posted: Vec::new(), spent: 0, helped: 0, count: BTreeMap::new(), seed: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1 };
         for (i, account) in PCS.into_iter().enumerate() {
             let dir = dir.join(format!("pc{i}"));
             fs::create_dir_all(&dir).unwrap();
@@ -350,15 +257,7 @@ impl World {
             let shells = 60 + world.roll(300);
             igloo.update(|s| s.shells = shells.into());
             let room = transport(i, &world.up);
-            world.pcs.push(Pc {
-                account,
-                dir,
-                room,
-                igloo,
-                seen: 0,
-                life: 0,
-                full: false,
-            });
+            world.pcs.push(Pc { account, dir, room, igloo, seen: 0, life: 0, full: false });
         }
         world
     }
@@ -388,15 +287,7 @@ impl World {
             assert_eq!(pc, i);
             self.pcs[i].seen += 1;
             let (life, number, account) = (self.pcs[i].life, self.pcs[i].seen, self.pcs[i].account);
-            self.wires.push(Wire {
-                pc,
-                life,
-                number,
-                account,
-                question,
-                reply,
-                answer: None,
-            });
+            self.wires.push(Wire { pc, life, number, account, question, reply, answer: None });
         }
     }
 
@@ -405,32 +296,20 @@ impl World {
     fn frame(&mut self, i: usize, signed_in: bool) {
         let before = self.pcs[i].igloo.get().clone();
         let pc = &mut self.pcs[i];
-        pc.room
-            .poll(&self.ctx, signed_in, &mut pc.igloo, &[], &mut self.notes);
+        pc.room.poll(&self.ctx, signed_in, &mut pc.igloo, &[], &mut self.notes);
         let after = pc.igloo.get().clone();
         self.account(i, &before, &after);
         self.collect(i);
     }
 
     fn account(&mut self, i: usize, before: &IglooSave, after: &IglooSave) {
-        let owed = self.pcs[i]
-            .room
-            .service
-            .as_ref()
-            .unwrap()
-            .answer()
-            .and_then(|a| a.pot.as_ref())
-            .map_or(&[][..], |p| &p.owed);
+        let owed = self.pcs[i].room.service.as_ref().unwrap().answer().and_then(|a| a.pot.as_ref()).map_or(&[][..], |p| &p.owed);
         let due_to: i64 = after
             .poker
             .done
             .iter()
             .filter(|t| !before.poker.done.contains(t))
-            .map(|t| {
-                owed.iter()
-                    .find(|d| d.ticket == *t)
-                    .expect("settled by what was owed")
-            })
+            .map(|t| owed.iter().find(|d| d.ticket == *t).expect("settled by what was owed"))
             .map(|due| i64::from(due.pay) - i64::from(due.stake))
             .sum();
         assert!(after.helped <= after.total().up_to_u32(), "{after:?}");
@@ -448,8 +327,7 @@ impl World {
             }
             self.frame(i, true);
             let pc = &mut self.pcs[i];
-            if pc.room.pots.pending.is_none() && (pc.room.pots.tell.is_empty() || !pc.igloo.kept())
-            {
+            if pc.room.pots.pending.is_none() && (pc.room.pots.tell.is_empty() || !pc.igloo.kept()) {
                 break;
             }
         }
@@ -483,13 +361,7 @@ impl World {
         if wire.life != self.pcs[wire.pc].life {
             return;
         }
-        while self.pcs[wire.pc]
-            .room
-            .service
-            .as_ref()
-            .unwrap()
-            .waiting_on(wire.number)
-        {
+        while self.pcs[wire.pc].room.service.as_ref().unwrap().waiting_on(wire.number) {
             self.frame(wire.pc, true);
             std::thread::yield_now();
         }
@@ -524,22 +396,11 @@ impl World {
         let pick = self.roll(8);
         let pc = &mut self.pcs[i];
         let room = &mut pc.room;
-        let Some(answer) = room.service.as_ref().unwrap().answer() else {
-            return;
-        };
-        let join = answer
-            .rooms
-            .iter()
-            .find(|r| !r.started && r.your.is_none())
-            .cloned();
+        let Some(answer) = room.service.as_ref().unwrap().answer() else { return };
+        let join = answer.rooms.iter().find(|r| !r.started && r.your.is_none()).cloned();
         match join.filter(|_| pick > 0) {
             Some(table) => room.sit(&mut pc.igloo, &table),
-            None => room.open_table(
-                &mut pc.igloo,
-                kind_of(NightGame::Dice).unwrap(),
-                stake,
-                Value::Null,
-            ),
+            None => room.open_table(&mut pc.igloo, kind_of(NightGame::Dice).unwrap(), stake, Value::Null),
         }
         if pc.room.pots.pending.is_some() {
             if pc.full {
@@ -553,58 +414,24 @@ impl World {
     /// Somebody at a table presses Start or gets up.
     fn press(&mut self, i: usize, leave: bool) {
         let room = &self.pcs[i].room;
-        let Some(answer) = room.service.as_ref().unwrap().answer() else {
-            return;
-        };
+        let Some(answer) = room.service.as_ref().unwrap().answer() else { return };
         let ready = |r: &&RoomView| r.your == Some(0) && !r.started && r.seats.len() >= 2;
-        let Some((id, started)) = answer
-            .rooms
-            .iter()
-            .find(|r| {
-                if leave {
-                    r.your.is_some() && !r.over
-                } else {
-                    ready(r)
-                }
-            })
-            .map(|r| (r.id, r.started))
-        else {
-            return;
-        };
+        let Some((id, started)) = answer.rooms.iter().find(|r| if leave { r.your.is_some() && !r.over } else { ready(r) }).map(|r| (r.id, r.started)) else { return };
         if leave {
-            self.saw(if started {
-                "left a game"
-            } else {
-                "left a lobby"
-            });
+            self.saw(if started { "left a game" } else { "left a lobby" });
         }
-        self.pcs[i].room.send(if leave {
-            Ask::Leave { room: id }
-        } else {
-            Ask::Start {
-                room: id,
-                buddies: 0,
-            }
-        });
+        self.pcs[i].room.send(if leave { Ask::Leave { room: id } } else { Ask::Start { room: id, buddies: 0 } });
         self.run(i);
     }
 
     /// The game ends some way, ties and all.
     fn finish(&mut self) {
-        let ids: Vec<u64> = self
-            .site
-            .rooms
-            .iter()
-            .filter(|(_, t)| t.started && t.places.is_none())
-            .map(|(&id, _)| id)
-            .collect();
+        let ids: Vec<u64> = self.site.rooms.iter().filter(|(_, t)| t.started && t.places.is_none()).map(|(&id, _)| id).collect();
         if ids.is_empty() {
             return;
         }
         let id = ids[self.roll(ids.len() as u32) as usize];
-        let mut left: Vec<usize> = (0..self.site.rooms[&id].seats.len())
-            .filter(|&i| !self.site.rooms[&id].seats[i].out)
-            .collect();
+        let mut left: Vec<usize> = (0..self.site.rooms[&id].seats.len()).filter(|&i| !self.site.rooms[&id].seats[i].out).collect();
         let mut places: Vec<Vec<usize>> = Vec::new();
         while !left.is_empty() {
             let seat = left.swap_remove(self.roll(left.len() as u32) as usize);
@@ -620,13 +447,7 @@ impl World {
 
     /// A game is called off, a lobby lapses, or an old room is cleared away.
     fn gone(&mut self) {
-        let ids: Vec<u64> = self
-            .site
-            .rooms
-            .iter()
-            .filter(|(_, t)| t.places.is_none() || t.settled)
-            .map(|(&id, _)| id)
-            .collect();
+        let ids: Vec<u64> = self.site.rooms.iter().filter(|(_, t)| t.places.is_none() || t.settled).map(|(&id, _)| id).collect();
         if ids.is_empty() {
             return;
         }
@@ -680,9 +501,7 @@ impl World {
         if !self.held(i) {
             return;
         }
-        self.pcs[i]
-            .igloo
-            .update(|s| s.poker.hold.iter_mut().for_each(|h| h.since -= SILENT_SECS));
+        self.pcs[i].igloo.update(|s| s.poker.hold.iter_mut().for_each(|h| h.since -= SILENT_SECS));
         if signed_out {
             self.frame(i, false);
             assert!(!self.held(i) || self.pcs[i].room.pots.pending.is_some());
@@ -693,11 +512,7 @@ impl World {
         for _ in 0..8 {
             self.pcs[i].room.service.as_mut().unwrap().retry();
             self.open(i);
-            while let Some(w) = self
-                .wires
-                .iter()
-                .position(|w| w.pc == i && w.life == self.pcs[i].life)
-            {
+            while let Some(w) = self.wires.iter().position(|w| w.pc == i && w.life == self.pcs[i].life) {
                 self.back(w, true);
             }
         }
@@ -771,9 +586,7 @@ impl World {
                 if let Some(w) = wire {
                     self.reach(w);
                     let pc = self.wires[w].pc;
-                    if self.wires.iter().any(|o| {
-                        o.pc == pc && o.life == self.pcs[pc].life && o.number < self.wires[w].number
-                    }) {
+                    if self.wires.iter().any(|o| o.pc == pc && o.life == self.pcs[pc].life && o.number < self.wires[w].number) {
                         self.saw("out of order");
                     }
                     self.back(w, false);
@@ -847,12 +660,7 @@ impl World {
             self.site.act(account, ask);
         }
         self.drain();
-        while self
-            .site
-            .rooms
-            .values()
-            .any(|t| t.started && t.places.is_none())
-        {
+        while self.site.rooms.values().any(|t| t.started && t.places.is_none()) {
             self.finish();
         }
         self.site.settle();
@@ -880,25 +688,11 @@ fn whatever_happens_no_shell_is_made_or_lost_at_the_pot_tables() {
             world.event();
         }
         world.settle();
-        assert!(
-            (0..PCS.len()).all(|i| !world.held(i)),
-            "seed {seed}: something is still held"
-        );
-        assert!(
-            world.site.dues.values().all(|d| d.is_empty()),
-            "seed {seed}: something was never counted: {:?}",
-            world.site.dues
-        );
-        assert_eq!(
-            world.site.balance, 0,
-            "seed {seed}: a pot is shared out whole"
-        );
+        assert!((0..PCS.len()).all(|i| !world.held(i)), "seed {seed}: something is still held");
+        assert!(world.site.dues.values().all(|d| d.is_empty()), "seed {seed}: something was never counted: {:?}", world.site.dues);
+        assert_eq!(world.site.balance, 0, "seed {seed}: a pot is shared out whole");
         // Exactly: what was spent and what the Walrus gave.
-        assert_eq!(
-            world.total() + i64::try_from(world.spent).unwrap(),
-            start + i64::try_from(world.helped).unwrap(),
-            "seed {seed}"
-        );
+        assert_eq!(world.total() + i64::try_from(world.spent).unwrap(), start + i64::try_from(world.helped).unwrap(), "seed {seed}");
         *seen.entry("games").or_default() += world.site.games;
         for (what, n) in &world.count {
             *seen.entry(what).or_default() += n;
@@ -908,25 +702,7 @@ fn whatever_happens_no_shell_is_made_or_lost_at_the_pot_tables() {
         }
     }
     println!("{seen:?}");
-    for what in [
-        "games",
-        "bought",
-        "left a lobby",
-        "left a game",
-        "lost",
-        "late",
-        "repeated",
-        "out of order",
-        "called off",
-        "crash",
-        "disk full",
-        "seat not saved",
-        "ledger failed",
-        "signed in as another",
-        "given back after a day",
-        "given back signed out",
-        "walrus",
-    ] {
+    for what in ["games", "bought", "left a lobby", "left a game", "lost", "late", "repeated", "out of order", "called off", "crash", "disk full", "seat not saved", "ledger failed", "signed in as another", "given back after a day", "given back signed out", "walrus"] {
         assert!(seen.get(what).is_some_and(|&n| n > 0), "{what}: {seen:?}");
     }
 }

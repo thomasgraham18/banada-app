@@ -60,11 +60,7 @@ impl Queue {
     }
 
     fn add(&mut self, level: &str, message: &str, time: &str, now: Instant) {
-        let message: String = diagnostics::redact_all(message)
-            .replace(['\r', '\n'], " ")
-            .chars()
-            .take(MAX_LINE)
-            .collect();
+        let message: String = diagnostics::redact_all(message).replace(['\r', '\n'], " ").chars().take(MAX_LINE).collect();
         // How often one came again is said when it is forgotten.
         let mut gone = Vec::new();
         self.seen.retain(|(m, at, again)| {
@@ -95,11 +91,7 @@ impl Queue {
         if fs::metadata(self.waiting()).is_ok_and(|m| m.len() > MAX_QUEUE) {
             return;
         }
-        if let Ok(mut file) = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.waiting())
-        {
+        if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(self.waiting()) {
             let _ = file.write_all(format!("{time} {level} {message}\n").as_bytes());
         }
     }
@@ -127,18 +119,12 @@ impl Queue {
     fn sent(&mut self, lines: usize) {
         let text = read(&self.sending());
         self.done += lines;
-        let rest: String = text
-            .lines()
-            .skip(self.done)
-            .map(|l| format!("{l}\n"))
-            .collect();
+        let rest: String = text.lines().skip(self.done).map(|l| format!("{l}\n")).collect();
         let kept = if rest.is_empty() {
             fs::remove_file(self.sending()).is_ok()
         } else {
             let tmp = self.dir.join("sending.tmp");
-            fs::write(&tmp, rest)
-                .and_then(|()| fs::rename(&tmp, self.sending()))
-                .is_ok()
+            fs::write(&tmp, rest).and_then(|()| fs::rename(&tmp, self.sending())).is_ok()
         };
         if kept {
             self.done = 0;
@@ -153,20 +139,14 @@ impl Queue {
 }
 
 fn read(path: &Path) -> String {
-    fs::read(path)
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .unwrap_or_default()
+    fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
 }
 
 /// Keep the queue in `dir`. Called once, with the log.
 pub fn init(dir: &Path) {
     let _ = fs::create_dir_all(dir);
     if let Ok(mut slot) = QUEUE.lock() {
-        *slot = Some(Queue {
-            dir: dir.to_path_buf(),
-            seen: Vec::new(),
-            done: 0,
-        });
+        *slot = Some(Queue { dir: dir.to_path_buf(), seen: Vec::new(), done: 0 });
     }
 }
 
@@ -176,11 +156,7 @@ pub(super) fn record(level: &str, message: &str) {
         return;
     }
     // A crash hook may come through here while the lock is held: don't wait.
-    let slot = if thread::panicking() {
-        QUEUE.try_lock().ok()
-    } else {
-        QUEUE.lock().ok()
-    };
+    let slot = if thread::panicking() { QUEUE.try_lock().ok() } else { QUEUE.lock().ok() };
     if let Some(mut slot) = slot {
         if let Some(queue) = slot.as_mut() {
             queue.add(level, message, &super::local_timestamp(), Instant::now());
@@ -194,14 +170,12 @@ pub fn start() {
     if cfg!(feature = "ui-testing") {
         return;
     }
-    let spawned = thread::Builder::new()
-        .name("activity-log".into())
-        .spawn(|| {
-            thread::sleep(FIRST);
-            loop {
-                thread::sleep(send_once());
-            }
-        });
+    let spawned = thread::Builder::new().name("activity-log".into()).spawn(|| {
+        thread::sleep(FIRST);
+        loop {
+            thread::sleep(send_once());
+        }
+    });
     if let Err(e) = spawned {
         log::error(format!("activity log: couldn't start: {e}"));
     }
@@ -213,9 +187,7 @@ fn with_queue<T>(act: impl FnOnce(&mut Queue) -> T) -> Option<T> {
 
 /// Send one batch; how long to wait before the next.
 fn send_once() -> Duration {
-    let Some(id) = super::client_id() else {
-        return EVERY;
-    };
+    let Some(id) = super::client_id() else { return EVERY };
     if !id.usage {
         with_queue(Queue::clear);
         return EVERY;
@@ -228,18 +200,11 @@ fn send_once() -> Duration {
     }
     let body = serde_json::json!({ "lines": lines });
     // With the session, if signed in: the site keeps friends' logs apart from strangers'.
-    let server = super::account::social_server()
-        .map(|(s, _)| s)
-        .or_else(|_| super::server());
-    let Ok((status, answer)) = server.and_then(|s| s.post_answer("/diag", &body)) else {
-        return EVERY;
-    };
+    let server = super::account::social_server().map(|(s, _)| s).or_else(|_| super::server());
+    let Ok((status, answer)) = server.and_then(|s| s.post_answer("/diag", &body)) else { return EVERY };
     match status {
         200 => {
-            let collect = serde_json::from_slice::<serde_json::Value>(&answer)
-                .ok()
-                .and_then(|v| v["collect"].as_bool())
-                .unwrap_or(true);
+            let collect = serde_json::from_slice::<serde_json::Value>(&answer).ok().and_then(|v| v["collect"].as_bool()).unwrap_or(true);
             COLLECT.store(collect, Ordering::Relaxed);
             if !collect {
                 with_queue(Queue::clear);
@@ -247,11 +212,7 @@ fn send_once() -> Duration {
             }
             with_queue(|q| q.sent(lines.len()));
             // A backlog goes a batch at a time, without rushing the site.
-            if lines.len() > 100 {
-                FIRST * 4
-            } else {
-                EVERY
-            }
+            if lines.len() > 100 { FIRST * 4 } else { EVERY }
         }
         // It will never take this one.
         400 | 413 => {
@@ -268,33 +229,20 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> Queue {
-        let dir =
-            std::env::temp_dir().join(format!("banada-telemetry-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("banada-telemetry-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        Queue {
-            dir,
-            seen: Vec::new(),
-            done: 0,
-        }
+        Queue { dir, seen: Vec::new(), done: 0 }
     }
 
     #[test]
     fn lines_queue_without_paths_and_repeats_and_leave_in_batches() {
         let mut q = scratch("queue");
         let now = Instant::now();
-        q.add(
-            "ERROR",
-            r"couldn't open C:\Users\Sam\secret.txt",
-            "10:00",
-            now,
-        );
+        q.add("ERROR", r"couldn't open C:\Users\Sam\secret.txt", "10:00", now);
         q.add("INFO", "again", "10:01", now);
         q.add("INFO", "again", "10:02", now);
-        assert_eq!(
-            q.batch(),
-            ["10:00 ERROR couldn't open <path>", "10:01 INFO again"]
-        );
+        assert_eq!(q.batch(), ["10:00 ERROR couldn't open <path>", "10:01 INFO again"]);
         // What comes meanwhile waits its turn.
         q.add("INFO", "later", "10:03", now);
         q.sent(1);
@@ -304,10 +252,7 @@ mod tests {
         // After a while the same line counts again.
         q.sent(1);
         q.add("INFO", "again", "10:30", now + REPEAT);
-        assert_eq!(
-            q.batch(),
-            ["10:30 INFO (came 1 more times) again", "10:30 INFO again"]
-        );
+        assert_eq!(q.batch(), ["10:30 INFO (came 1 more times) again", "10:30 INFO again"]);
         fs::remove_dir_all(&q.dir).unwrap();
     }
 

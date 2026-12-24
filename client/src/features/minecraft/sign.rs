@@ -83,10 +83,7 @@ pub struct Chain {
 
 impl Chain {
     pub fn new(start: bool) -> Self {
-        Chain {
-            start,
-            ..Chain::default()
-        }
+        Chain { start, ..Chain::default() }
     }
 
     /// The next thing to do. Each of the steps is asked for once.
@@ -113,9 +110,7 @@ impl Chain {
         }
         if !f.prism {
             if self.got_prism {
-                self.failed = Some(
-                    "Prism Launcher wasn't found after installing it. Nothing is broken.".into(),
-                );
+                self.failed = Some("Prism Launcher wasn't found after installing it. Nothing is broken.".into());
                 return Step::Wait;
             }
             self.got_prism = true;
@@ -155,8 +150,7 @@ pub fn state(f: &Facts, pressed: Option<&Chain>, meter: Option<&Meter>) -> SignS
     if f.asking {
         return SignState::Asks;
     }
-    let working =
-        f.busy.is_some() || f.getting.is_some() || pressed.is_some_and(|c| c.failed.is_none());
+    let working = f.busy.is_some() || f.getting.is_some() || pressed.is_some_and(|c| c.failed.is_none());
     if working {
         let name = f.name;
         let words = match (f.getting, f.busy) {
@@ -167,9 +161,7 @@ pub fn state(f: &Facts, pressed: Option<&Chain>, meter: Option<&Meter>) -> SignS
             (_, Some(Busy::Removing)) => format!("Removing {name}"),
             (Some(false), None) => "Downloading Prism Launcher".into(),
             (Some(true), None) => "Setting up Prism Launcher".into(),
-            (None, None) if f.others && f.have == Have::Current => {
-                "Waiting for another pack to finish".into()
-            }
+            (None, None) if f.others && f.have == Have::Current => "Waiting for another pack to finish".into(),
             (None, None) => "Getting ready".into(),
         };
         return SignState::Working {
@@ -200,16 +192,10 @@ pub enum At {
 /// A failure in the few words the sign has room for. The page keeps the
 /// whole message.
 pub fn plain(at: At, message: &str) -> String {
-    let network = Error::Network {
-        url: String::new(),
-        message: String::new(),
-    }
-    .user_message();
+    let network = Error::Network { url: String::new(), message: String::new() }.user_message();
     if message == network {
         return match at {
-            At::Prism => {
-                "Couldn't download Prism Launcher. Check your internet. Nothing is broken.".into()
-            }
+            At::Prism => "Couldn't download Prism Launcher. Check your internet. Nothing is broken.".into(),
             _ => "Couldn't reach the server. Check your internet. Nothing is broken.".into(),
         };
     }
@@ -281,11 +267,7 @@ impl Meter {
     /// not known).
     pub fn new(prism: bool, bytes: u64) -> Self {
         let bytes = if bytes == 0 { PACK_BYTES } else { bytes };
-        let (get, set_up) = if prism {
-            (PRISM_BYTES, SETUP_BYTES)
-        } else {
-            (0, 0)
-        };
+        let (get, set_up) = if prism { (PRISM_BYTES, SETUP_BYTES) } else { (0, 0) };
         Meter {
             weights: [get as f64, set_up as f64, bytes as f64],
             share: None,
@@ -336,20 +318,14 @@ impl Meter {
             self.moved = now;
         }
         self.seen.push_back((now, share));
-        while self
-            .seen
-            .front()
-            .is_some_and(|(t, _)| now.saturating_sub(*t) > WINDOW)
-        {
+        while self.seen.front().is_some_and(|(t, _)| now.saturating_sub(*t) > WINDOW) {
             self.seen.pop_front();
         }
         if now.saturating_sub(self.moved) > STALL {
             self.left = None;
             return;
         }
-        let Some(&(since, from)) = self.seen.front() else {
-            return;
-        };
+        let Some(&(since, from)) = self.seen.front() else { return };
         let span = now.saturating_sub(since);
         if span < ENOUGH || share - from < 0.005 {
             // Not enough to measure: what was said before counts down.
@@ -404,97 +380,23 @@ mod tests {
     #[test]
     fn every_state() {
         let say = |f: Facts| state(&f, None, None);
-        assert_eq!(
-            say(Facts {
-                list: ListFact::Loading,
-                ..facts()
-            }),
-            SignState::Loading
-        );
-        assert_eq!(
-            say(Facts {
-                list: ListFact::Refused,
-                ..facts()
-            }),
-            SignState::Install
-        );
-        assert!(matches!(
-            say(Facts {
-                list: ListFact::Broken("x"),
-                ..facts()
-            }),
-            SignState::Failed(_)
-        ));
+        assert_eq!(say(Facts { list: ListFact::Loading, ..facts() }), SignState::Loading);
+        assert_eq!(say(Facts { list: ListFact::Refused, ..facts() }), SignState::Install);
+        assert!(matches!(say(Facts { list: ListFact::Broken("x"), ..facts() }), SignState::Failed(_)));
         assert_eq!(say(facts()), SignState::Install);
-        assert_eq!(
-            say(Facts {
-                prism: true,
-                ..facts()
-            }),
-            SignState::Install
-        );
-        assert_eq!(
-            say(Facts {
-                prism: true,
-                have: Have::Old,
-                ..facts()
-            }),
-            SignState::Update
-        );
-        assert_eq!(
-            say(Facts {
-                prism: true,
-                have: Have::Current,
-                ..facts()
-            }),
-            SignState::Ready
-        );
+        assert_eq!(say(Facts { prism: true, ..facts() }), SignState::Install);
+        assert_eq!(say(Facts { prism: true, have: Have::Old, ..facts() }), SignState::Update);
+        assert_eq!(say(Facts { prism: true, have: Have::Current, ..facts() }), SignState::Ready);
         // Installed, but Prism is gone: the press gets it again.
-        assert_eq!(
-            say(Facts {
-                have: Have::Current,
-                ..facts()
-            }),
-            SignState::Install
-        );
-        assert_eq!(
-            say(Facts {
-                asking: true,
-                busy: Some(Busy::Installing),
-                ..facts()
-            }),
-            SignState::Asks
-        );
-        assert_eq!(
-            words(say(Facts {
-                busy: Some(Busy::Removing),
-                ..facts()
-            })),
-            "Removing Pack"
-        );
-        assert_eq!(
-            words(say(Facts {
-                getting: Some(true),
-                ..facts()
-            })),
-            "Setting up Prism Launcher"
-        );
+        assert_eq!(say(Facts { have: Have::Current, ..facts() }), SignState::Install);
+        assert_eq!(say(Facts { asking: true, busy: Some(Busy::Installing), ..facts() }), SignState::Asks);
+        assert_eq!(words(say(Facts { busy: Some(Busy::Removing), ..facts() })), "Removing Pack");
+        assert_eq!(words(say(Facts { getting: Some(true), ..facts() })), "Setting up Prism Launcher");
         let mut failed = Chain::new(true);
         failed.failed = Some("No.".into());
-        assert_eq!(
-            state(&facts(), Some(&failed), None),
-            SignState::Failed("No.".into())
-        );
-        let waiting = Facts {
-            prism: true,
-            have: Have::Current,
-            others: true,
-            ..facts()
-        };
-        assert_eq!(
-            words(state(&waiting, Some(&Chain::new(true)), None)),
-            "Waiting for another pack to finish"
-        );
+        assert_eq!(state(&facts(), Some(&failed), None), SignState::Failed("No.".into()));
+        let waiting = Facts { prism: true, have: Have::Current, others: true, ..facts() };
+        assert_eq!(words(state(&waiting, Some(&Chain::new(true)), None)), "Waiting for another pack to finish");
         assert_eq!(say(waiting), SignState::Ready);
     }
 
@@ -502,79 +404,27 @@ mod tests {
     fn one_press_goes_from_nothing_to_playing() {
         let mut c = Chain::new(true);
         // Pressed while the list loads, then while not let in: kept.
-        assert_eq!(
-            c.next(&Facts {
-                list: ListFact::Loading,
-                ..facts()
-            }),
-            Step::Wait
-        );
-        assert_eq!(
-            c.next(&Facts {
-                list: ListFact::Refused,
-                ..facts()
-            }),
-            Step::Wait
-        );
+        assert_eq!(c.next(&Facts { list: ListFact::Loading, ..facts() }), Step::Wait);
+        assert_eq!(c.next(&Facts { list: ListFact::Refused, ..facts() }), Step::Wait);
         assert_eq!(c.next(&facts()), Step::GetPrism);
-        assert_eq!(
-            c.next(&Facts {
-                getting: Some(false),
-                ..facts()
-            }),
-            Step::Wait
-        );
+        assert_eq!(c.next(&Facts { getting: Some(false), ..facts() }), Step::Wait);
         // The task ended; Prism isn't seen until the list is read again.
-        assert_eq!(
-            c.next(&Facts {
-                reading: true,
-                ..facts()
-            }),
-            Step::Wait
-        );
-        let have_prism = Facts {
-            prism: true,
-            ..facts()
-        };
+        assert_eq!(c.next(&Facts { reading: true, ..facts() }), Step::Wait);
+        let have_prism = Facts { prism: true, ..facts() };
         assert_eq!(c.next(&have_prism), Step::Install);
-        assert_eq!(
-            c.next(&Facts {
-                busy: Some(Busy::Installing),
-                ..have_prism
-            }),
-            Step::Wait
-        );
-        let done = Facts {
-            have: Have::Current,
-            ..have_prism
-        };
-        assert_eq!(
-            c.next(&Facts {
-                others: true,
-                ..done
-            }),
-            Step::Wait
-        );
+        assert_eq!(c.next(&Facts { busy: Some(Busy::Installing), ..have_prism }), Step::Wait);
+        let done = Facts { have: Have::Current, ..have_prism };
+        assert_eq!(c.next(&Facts { others: true, ..done }), Step::Wait);
         assert_eq!(c.next(&done), Step::Launch);
     }
 
     #[test]
     fn the_start_switch_can_be_turned_off_on_the_way() {
         let mut c = Chain::new(true);
-        let have_prism = Facts {
-            prism: true,
-            have: Have::Old,
-            ..facts()
-        };
+        let have_prism = Facts { prism: true, have: Have::Old, ..facts() };
         assert_eq!(c.next(&have_prism), Step::Install);
         c.start = false;
-        assert_eq!(
-            c.next(&Facts {
-                have: Have::Current,
-                ..have_prism
-            }),
-            Step::Done
-        );
+        assert_eq!(c.next(&Facts { have: Have::Current, ..have_prism }), Step::Done);
     }
 
     #[test]
@@ -584,10 +434,7 @@ mod tests {
         assert_eq!(c.next(&facts()), Step::Wait);
         assert!(c.failed.as_ref().unwrap().contains("wasn't found"));
         let mut c = Chain::new(true);
-        let have_prism = Facts {
-            prism: true,
-            ..facts()
-        };
+        let have_prism = Facts { prism: true, ..facts() };
         assert_eq!(c.next(&have_prism), Step::Install);
         assert_eq!(c.next(&have_prism), Step::Done);
     }
@@ -596,62 +443,32 @@ mod tests {
     fn after_a_failure_a_new_press_goes_on_from_there() {
         let mut c = Chain::new(true);
         assert_eq!(c.next(&facts()), Step::GetPrism);
-        let have_prism = Facts {
-            prism: true,
-            ..facts()
-        };
+        let have_prism = Facts { prism: true, ..facts() };
         assert_eq!(c.next(&have_prism), Step::Install);
         c.failed = Some(plain(At::Pack, "something"));
         assert_eq!(c.next(&have_prism), Step::Wait);
-        assert!(matches!(
-            state(&have_prism, Some(&c), None),
-            SignState::Failed(_)
-        ));
+        assert!(matches!(state(&have_prism, Some(&c), None), SignState::Failed(_)));
         let mut again = Chain::new(true);
-        assert_eq!(
-            again.next(&have_prism),
-            Step::Install,
-            "Prism isn't got twice"
-        );
+        assert_eq!(again.next(&have_prism), Step::Install, "Prism isn't got twice");
     }
 
     #[test]
     fn a_broken_pack_or_list_stops_the_chain() {
         let mut c = Chain::new(true);
-        assert_eq!(
-            c.next(&Facts {
-                unusable: Some("bad"),
-                ..facts()
-            }),
-            Step::Wait
-        );
+        assert_eq!(c.next(&Facts { unusable: Some("bad"), ..facts() }), Step::Wait);
         assert!(c.failed.is_some());
         let mut c = Chain::new(true);
-        c.next(&Facts {
-            list: ListFact::Broken("bad"),
-            ..facts()
-        });
+        c.next(&Facts { list: ListFact::Broken("bad"), ..facts() });
         assert!(c.failed.is_some());
     }
 
     #[test]
     fn failures_are_short_and_plain() {
-        let network = Error::Network {
-            url: String::new(),
-            message: String::new(),
-        }
-        .user_message();
+        let network = Error::Network { url: String::new(), message: String::new() }.user_message();
         for at in [At::List, At::Prism, At::Pack, At::Launch] {
-            for message in [
-                network.as_str(),
-                "anything at all",
-                "make sure you have enough free disk space",
-            ] {
+            for message in [network.as_str(), "anything at all", "make sure you have enough free disk space"] {
                 let said = plain(at, message);
-                assert!(
-                    said.ends_with("Nothing is broken.") && said.len() < 110,
-                    "{said}"
-                );
+                assert!(said.ends_with("Nothing is broken.") && said.len() < 110, "{said}");
             }
         }
     }
@@ -702,10 +519,7 @@ mod tests {
         // Ten times as fast for one second: it moves only part of the way.
         m.at(secs(21), Part::Pack, Some(0.30));
         let after = m.left().unwrap().as_secs_f64();
-        assert!(
-            after < steady && after > steady - 15.0,
-            "{steady} -> {after}"
-        );
+        assert!(after < steady && after > steady - 15.0, "{steady} -> {after}");
         // Nothing moving: not said.
         for t in 22..40 {
             m.at(secs(t), Part::Pack, Some(0.30));

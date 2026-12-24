@@ -32,8 +32,7 @@ use banada_core::account::APPLICATION;
 const PICTURE: &str = "https://raw.githubusercontent.com/thomasgraham18/banada-app/main/assets/icon/banada-walrus-256.png";
 
 /// Where the buddies' pictures are (`assets/buddies/3d/`), likewise.
-pub const BUDDY_PICTURES: &str =
-    "https://raw.githubusercontent.com/thomasgraham18/banada-app/main/assets/buddies/3d/";
+pub const BUDDY_PICTURES: &str = "https://raw.githubusercontent.com/thomasgraham18/banada-app/main/assets/buddies/3d/";
 
 /// Discord takes about 5 changes per 20 seconds.
 const BETWEEN: Duration = Duration::from_secs(5);
@@ -61,8 +60,7 @@ impl Activity {
             assets["small_image"] = json!(picture);
             assets["small_text"] = json!(fitting(words));
         }
-        let mut activity =
-            json!({ "type": 0, "details": fitting(&self.details), "assets": assets });
+        let mut activity = json!({ "type": 0, "details": fitting(&self.details), "assets": assets });
         if !self.state.is_empty() {
             activity["state"] = json!(fitting(&self.state));
         }
@@ -91,11 +89,7 @@ pub struct Discord {
 
 impl Default for Discord {
     fn default() -> Self {
-        Discord {
-            tell: None,
-            told: None,
-            shown: Arc::new(AtomicBool::new(false)),
-        }
+        Discord { tell: None, told: None, shown: Arc::new(AtomicBool::new(false)) }
     }
 }
 
@@ -110,9 +104,7 @@ impl Discord {
         let tell = self.tell.get_or_insert_with(|| {
             let (tx, rx) = mpsc::channel();
             let shown = shown.clone();
-            let _ = thread::Builder::new()
-                .name("discord".into())
-                .spawn(move || run(&rx, &shown));
+            let _ = thread::Builder::new().name("discord".into()).spawn(move || run(&rx, &shown));
             tx
         });
         let _ = tell.send(activity.clone());
@@ -229,33 +221,19 @@ fn receive(pipe: &mut (impl Read + Write)) -> io::Result<Value> {
         match kind {
             FRAME => return serde_json::from_slice(&body).map_err(io::Error::other),
             PING => send(pipe, PONG, &body)?,
-            CLOSE => {
-                return Err(io::Error::other(format!(
-                    "Discord hung up: {}",
-                    String::from_utf8_lossy(&body)
-                )))
-            }
+            CLOSE => return Err(io::Error::other(format!("Discord hung up: {}", String::from_utf8_lossy(&body)))),
             _ => {}
         }
     }
 }
 
 fn greet(pipe: &mut (impl Read + Write)) -> io::Result<()> {
-    send(
-        pipe,
-        HANDSHAKE,
-        json!({ "v": 1, "client_id": APPLICATION })
-            .to_string()
-            .as_bytes(),
-    )?;
+    send(pipe, HANDSHAKE, json!({ "v": 1, "client_id": APPLICATION }).to_string().as_bytes())?;
     let answer = receive(pipe)?;
     if answer["evt"] == "READY" {
         Ok(())
     } else {
-        Err(io::Error::other(format!(
-            "Discord said no: {}",
-            answer["data"]["message"]
-        )))
+        Err(io::Error::other(format!("Discord said no: {}", answer["data"]["message"])))
     }
 }
 
@@ -273,10 +251,7 @@ fn set(pipe: &mut (impl Read + Write), activity: Option<&Activity>) -> io::Resul
             continue; // something else it wanted to say
         }
         if answer["evt"] == "ERROR" {
-            return Err(io::Error::other(format!(
-                "Discord refused it: {}",
-                answer["data"]["message"]
-            )));
+            return Err(io::Error::other(format!("Discord refused it: {}", answer["data"]["message"])));
         }
         return Ok(answer);
     }
@@ -311,16 +286,7 @@ impl Pipe {
         use windows_sys::Win32::System::Pipes::PeekNamedPipe;
         let none = std::ptr::null_mut();
         // SAFETY: the handle is open as long as `self`; every out-pointer may be null.
-        unsafe {
-            PeekNamedPipe(
-                self.0.as_raw_handle(),
-                none,
-                0,
-                none.cast(),
-                none.cast(),
-                none.cast(),
-            ) != 0
-        }
+        unsafe { PeekNamedPipe(self.0.as_raw_handle(), none, 0, none.cast(), none.cast(), none.cast()) != 0 }
     }
 }
 
@@ -367,10 +333,7 @@ mod tests {
             for (kind, body) in answers {
                 send(&mut bytes, *kind, body.to_string().as_bytes()).unwrap();
             }
-            Fake {
-                answers: io::Cursor::new(bytes),
-                heard: Vec::new(),
-            }
+            Fake { answers: io::Cursor::new(bytes), heard: Vec::new() }
         }
 
         /// The messages it was sent.
@@ -403,12 +366,7 @@ mod tests {
     }
 
     fn playing() -> Activity {
-        Activity {
-            details: "Playing the pack".into(),
-            state: "Minecraft 26.4".into(),
-            since: Some(1_700_000_000),
-            buddy: None,
-        }
+        Activity { details: "Playing the pack".into(), state: "Minecraft 26.4".into(), since: Some(1_700_000_000), buddy: None }
     }
 
     #[test]
@@ -416,10 +374,7 @@ mod tests {
         let mut d = Fake::new(&[
             (FRAME, json!({ "cmd": "DISPATCH", "evt": "READY" })),
             (PING, json!({ "still": "there" })),
-            (
-                FRAME,
-                json!({ "cmd": "SET_ACTIVITY", "evt": null, "nonce": "banada" }),
-            ),
+            (FRAME, json!({ "cmd": "SET_ACTIVITY", "evt": null, "nonce": "banada" })),
         ]);
         greet(&mut d).unwrap();
         set(&mut d, Some(&playing())).unwrap();
@@ -443,19 +398,10 @@ mod tests {
 
     #[test]
     fn a_refusal_or_a_hang_up_is_an_error() {
-        let mut d = Fake::new(&[(
-            FRAME,
-            json!({ "evt": "ERROR", "nonce": "banada", "data": { "message": "no" } }),
-        )]);
+        let mut d = Fake::new(&[(FRAME, json!({ "evt": "ERROR", "nonce": "banada", "data": { "message": "no" } }))]);
         assert!(set(&mut d, None).is_err());
-        let mut d = Fake::new(&[(
-            CLOSE,
-            json!({ "code": 4000, "message": "Invalid Client ID" }),
-        )]);
-        assert!(greet(&mut d)
-            .unwrap_err()
-            .to_string()
-            .contains("Invalid Client ID"));
+        let mut d = Fake::new(&[(CLOSE, json!({ "code": 4000, "message": "Invalid Client ID" }))]);
+        assert!(greet(&mut d).unwrap_err().to_string().contains("Invalid Client ID"));
         // A length no answer has isn't believed.
         let mut d = Fake::new(&[]);
         d.answers = io::Cursor::new([1u32.to_le_bytes(), u32::MAX.to_le_bytes()].concat());
@@ -464,14 +410,8 @@ mod tests {
 
     #[test]
     fn the_buddy_goes_in_the_corner() {
-        let with = Activity {
-            buddy: Some(("https://example.com/b.png".into(), "Biscuit".into())),
-            ..playing()
-        };
-        assert_eq!(
-            with.json()["assets"]["small_image"],
-            "https://example.com/b.png"
-        );
+        let with = Activity { buddy: Some(("https://example.com/b.png".into(), "Biscuit".into())), ..playing() };
+        assert_eq!(with.json()["assets"]["small_image"], "https://example.com/b.png");
         assert_eq!(with.json()["assets"]["small_text"], "Biscuit");
     }
 

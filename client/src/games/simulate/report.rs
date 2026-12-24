@@ -69,16 +69,7 @@ pub struct Table {
 // ------------------------------------------------------------------ Page ---
 
 /// The reference palette's eight series colours, in its order (light, dark).
-const COLOURS: [(&str, &str); 8] = [
-    ("#257de0", "#338ced"),
-    ("#f47230", "#e76624"),
-    ("#00b894", "#00a888"),
-    ("#f2a600", "#d28e05"),
-    ("#ee7fac", "#e24d8b"),
-    ("#008a17", "#0aac23"),
-    ("#6a4ce2", "#9887ef"),
-    ("#ec4647", "#eb6263"),
-];
+const COLOURS: [(&str, &str); 8] = [("#257de0", "#338ced"), ("#f47230", "#e76624"), ("#00b894", "#00a888"), ("#f2a600", "#d28e05"), ("#ee7fac", "#e24d8b"), ("#008a17", "#0aac23"), ("#6a4ce2", "#9887ef"), ("#ec4647", "#eb6263")];
 /// The drawing's size (on a desk, on a phone) and the room around the plot.
 const WIDE: f64 = 640.0;
 const NARROW: f64 = 360.0;
@@ -92,27 +83,15 @@ const SHOWN_CHANGES: usize = 30;
 /// Points of a line that answer to the pointer, and rows of its number table.
 const HOVER: usize = 40;
 
-const WEIGHTS: [(Weight, &str, &str); 3] = [
-    (Weight::Broken, "Broken", "\u{2716}"),
-    (Weight::Look, "Look", "\u{25B2}"),
-    (Weight::Fine, "Fine", "\u{2714}"),
-];
+const WEIGHTS: [(Weight, &str, &str); 3] = [(Weight::Broken, "Broken", "\u{2716}"), (Weight::Look, "Look", "\u{25B2}"), (Weight::Fine, "Fine", "\u{2714}")];
 
 fn found(sections: &[Section], weight: Weight) -> impl Iterator<Item = (&Section, &Finding)> {
-    sections
-        .iter()
-        .flat_map(|s| s.findings.iter().map(move |f| (s, f)))
-        .filter(move |(_, f)| f.weight == weight)
+    sections.iter().flat_map(|s| s.findings.iter().map(move |f| (s, f))).filter(move |(_, f)| f.weight == weight)
 }
 
 /// The counts and everything that isn't fine, as plain text.
 pub fn summary(sections: &[Section]) -> String {
-    let mut out = WEIGHTS
-        .iter()
-        .map(|(w, name, _)| format!("{name}: {}", found(sections, *w).count()))
-        .collect::<Vec<_>>()
-        .join(", ")
-        + "\n";
+    let mut out = WEIGHTS.iter().map(|(w, name, _)| format!("{name}: {}", found(sections, *w).count())).collect::<Vec<_>>().join(", ") + "\n";
     if let Some(change) = sections.iter().find(|s| s.id == "change") {
         let _ = writeln!(out, "{}", change.lead);
         for row in change.tables.iter().flat_map(|t| &t.rows).take(15) {
@@ -128,19 +107,12 @@ pub fn summary(sections: &[Section]) -> String {
 }
 
 fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
 /// A number for reading: whole when it is, else one decimal.
 fn number(v: f64) -> String {
-    if (v - v.round()).abs() < 0.05 {
-        format!("{v:.0}")
-    } else {
-        format!("{v:.1}")
-    }
+    if (v - v.round()).abs() < 0.05 { format!("{v:.0}") } else { format!("{v:.1}") }
 }
 
 /// A value of a chart in words: a power of ten goes back to shells.
@@ -157,10 +129,7 @@ fn value(v: f64, log: bool) -> String {
     if whole < 6 {
         Shells::from(10f64.powf(v).round() as u64).short()
     } else {
-        Shells::pow10(whole)
-            .times((lead * 100.0).round() as u64)
-            .part(1, 100)
-            .short()
+        Shells::pow10(whole).times((lead * 100.0).round() as u64).part(1, 100).short()
     }
 }
 
@@ -169,55 +138,30 @@ fn value(v: f64, log: bool) -> String {
 /// the lines get the room.
 fn ticks(least: f64, most: f64, log: bool) -> Vec<f64> {
     let under = (least.floor() - 1.0).max(0.0);
-    let from = if least < 0.0 {
-        least.floor()
-    } else if log {
-        under
-    } else {
-        0.0
-    };
+    let from = if least < 0.0 { least.floor() } else if log { under } else { 0.0 };
     let most = (most - from).max(1.0);
     let rough = most / 5.0;
     let unit = 10f64.powf(rough.log10().floor());
-    let mut step = [1.0, 2.0, 2.5, 5.0, 10.0]
-        .iter()
-        .map(|m| m * unit)
-        .find(|s| *s >= rough)
-        .unwrap_or(rough);
+    let mut step = [1.0, 2.0, 2.5, 5.0, 10.0].iter().map(|m| m * unit).find(|s| *s >= rough).unwrap_or(rough);
     if log {
         step = step.ceil();
     }
-    (0..=(most / step).ceil() as u32)
-        .map(|i| from + f64::from(i) * step)
-        .collect()
+    (0..=(most / step).ceil() as u32).map(|i| from + f64::from(i) * step).collect()
 }
 
 /// `HOVER` or so of the points, always with the last.
 fn sampled(points: &[(f64, f64)]) -> impl Iterator<Item = (f64, f64)> + '_ {
     let every = points.len().div_ceil(HOVER).max(1);
-    points
-        .iter()
-        .enumerate()
-        .filter(move |(i, _)| i % every == 0 || i + 1 == points.len())
-        .map(|(_, p)| *p)
+    points.iter().enumerate().filter(move |(i, _)| i % every == 0 || i + 1 == points.len()).map(|(_, p)| *p)
 }
 
 /// Both drawings of a chart (the page shows the one that fits) and its legend.
 fn draw(chart: &Chart) -> String {
-    let mut out = format!(
-        "<div class=\"desk\">{}</div><div class=\"phone\">{}</div>",
-        drawing(chart, WIDE),
-        drawing(chart, NARROW)
-    );
+    let mut out = format!("<div class=\"desk\">{}</div><div class=\"phone\">{}</div>", drawing(chart, WIDE), drawing(chart, NARROW));
     if chart.series.len() > 1 {
         out.push_str("<p class=\"legend\">");
         for (i, s) in chart.series.iter().enumerate() {
-            let _ = write!(
-                out,
-                "<span><i class=\"b{}\"></i>{}</span>",
-                i % COLOURS.len(),
-                escape(&s.name)
-            );
+            let _ = write!(out, "<span><i class=\"b{}\"></i>{}</span>", i % COLOURS.len(), escape(&s.name));
         }
         out.push_str("</p>");
     }
@@ -231,11 +175,7 @@ fn drawing(chart: &Chart, wide: f64) -> String {
     if low > high {
         return "<p>Nothing to draw.</p>".into();
     }
-    let ups = ticks(
-        all().map(|p| p.1).fold(f64::MAX, f64::min),
-        all().map(|p| p.1).fold(0.0, f64::max),
-        chart.log,
-    );
+    let ups = ticks(all().map(|p| p.1).fold(f64::MAX, f64::min), all().map(|p| p.1).fold(0.0, f64::max), chart.log);
     let top = ups.last().copied().unwrap_or(1.0);
     let bottom = ups.first().copied().unwrap_or(0.0);
     let bars = chart.shape == Shape::Bars;
@@ -252,50 +192,20 @@ fn drawing(chart: &Chart, wide: f64) -> String {
         }
     };
     let y = |v: f64| TOP + (HIGH - TOP - BOTTOM) * (1.0 - (v - bottom) / (top - bottom).max(1e-9));
-    let mut out = format!(
-        "<svg viewBox=\"0 0 {wide} {HIGH}\" role=\"img\" aria-label=\"{}\">",
-        escape(&chart.title)
-    );
+    let mut out = format!("<svg viewBox=\"0 0 {wide} {HIGH}\" role=\"img\" aria-label=\"{}\">", escape(&chart.title));
     for tick in &ups {
         let at = y(*tick);
         let _ = write!(out, "<line class=\"grid\" x1=\"{LEFT}\" x2=\"{}\" y1=\"{at:.1}\" y2=\"{at:.1}\"/><text x=\"{}\" y=\"{:.1}\" text-anchor=\"end\">{}</text>", wide - RIGHT, LEFT - 6.0, at + 4.0, escape(&value(*tick, chart.log)));
     }
-    let across: Vec<f64> = if bars {
-        places.clone()
-    } else {
-        (0..=4)
-            .map(|i| (low + (high - low) * f64::from(i) / 4.0).round())
-            .collect()
-    };
+    let across: Vec<f64> = if bars { places.clone() } else { (0..=4).map(|i| (low + (high - low) * f64::from(i) / 4.0).round()).collect() };
     for v in across {
-        let _ = write!(
-            out,
-            "<text x=\"{:.1}\" y=\"{}\" text-anchor=\"middle\">{}</text>",
-            x(v),
-            HIGH - 24.0,
-            number(v)
-        );
+        let _ = write!(out, "<text x=\"{:.1}\" y=\"{}\" text-anchor=\"middle\">{}</text>", x(v), HIGH - 24.0, number(v));
     }
-    let _ = write!(
-        out,
-        "<text x=\"{}\" y=\"{}\" text-anchor=\"middle\">Across: {}. Up: {}.</text>",
-        LEFT + room / 2.0,
-        HIGH - 6.0,
-        escape(&chart.x.to_lowercase()),
-        escape(&chart.y.to_lowercase())
-    );
+    let _ = write!(out, "<text x=\"{}\" y=\"{}\" text-anchor=\"middle\">Across: {}. Up: {}.</text>", LEFT + room / 2.0, HIGH - 6.0, escape(&chart.x.to_lowercase()), escape(&chart.y.to_lowercase()));
     let width = (slot * 0.8 / chart.series.len().max(1) as f64).min(24.0);
     for (i, series) in chart.series.iter().enumerate() {
         let colour = i % COLOURS.len();
-        let tip = |px: f64, py: f64| {
-            format!(
-                "<title>{}: {} {}, {}</title>",
-                escape(&series.name),
-                escape(&chart.x),
-                number(px),
-                escape(&value(py, chart.log))
-            )
-        };
+        let tip = |px: f64, py: f64| format!("<title>{}: {} {}, {}</title>", escape(&series.name), escape(&chart.x), number(px), escape(&value(py, chart.log)));
         if bars {
             let left = -width * chart.series.len() as f64 / 2.0 + width * i as f64;
             for (px, py) in &series.points {
@@ -303,24 +213,10 @@ fn drawing(chart: &Chart, wide: f64) -> String {
                 let _ = write!(out, "<rect class=\"f{colour}\" x=\"{:.1}\" y=\"{at:.1}\" width=\"{:.1}\" height=\"{:.1}\" rx=\"2\">{}</rect>", x(*px) + left + 1.0, (width - 2.0).max(1.0), (y(bottom) - at).max(0.0), tip(*px, *py));
             }
         } else {
-            let line: Vec<String> = series
-                .points
-                .iter()
-                .map(|(px, py)| format!("{:.1},{:.1}", x(*px), y(*py)))
-                .collect();
-            let _ = write!(
-                out,
-                "<polyline class=\"s{colour}\" points=\"{}\"/>",
-                line.join(" ")
-            );
+            let line: Vec<String> = series.points.iter().map(|(px, py)| format!("{:.1},{:.1}", x(*px), y(*py))).collect();
+            let _ = write!(out, "<polyline class=\"s{colour}\" points=\"{}\"/>", line.join(" "));
             for (px, py) in sampled(&series.points) {
-                let _ = write!(
-                    out,
-                    "<circle class=\"hit\" cx=\"{:.1}\" cy=\"{:.1}\" r=\"7\">{}</circle>",
-                    x(px),
-                    y(py),
-                    tip(px, py)
-                );
+                let _ = write!(out, "<circle class=\"hit\" cx=\"{:.1}\" cy=\"{:.1}\" r=\"7\">{}</circle>", x(px), y(py), tip(px, py));
             }
         }
     }
@@ -343,56 +239,25 @@ fn numbers(chart: &Chart) -> Table {
     }
     let mut head = vec![chart.x.clone()];
     head.extend(chart.series.iter().map(|s| s.name.clone()));
-    Table {
-        title: chart.title.clone(),
-        head,
-        rows: rows.into_values().collect(),
-    }
+    Table { title: chart.title.clone(), head, rows: rows.into_values().collect() }
 }
 
 fn html_table(table: &Table) -> String {
-    let row = |cells: &[String], tag: &str| {
-        cells
-            .iter()
-            .map(|c| format!("<{tag}>{}</{tag}>", escape(c)))
-            .collect::<String>()
-    };
-    let body: String = table
-        .rows
-        .iter()
-        .map(|r| format!("<tr>{}</tr>", row(r, "td")))
-        .collect();
+    let row = |cells: &[String], tag: &str| cells.iter().map(|c| format!("<{tag}>{}</{tag}>", escape(c))).collect::<String>();
+    let body: String = table.rows.iter().map(|r| format!("<tr>{}</tr>", row(r, "td"))).collect();
     format!("<div class=\"scroll\"><table><thead><tr>{}</tr></thead><tbody>{body}</tbody></table></div>", row(&table.head, "th"))
 }
 
 fn csv(table: &Table) -> String {
     let line = |cells: &[String]| {
-        let quoted: Vec<String> = cells
-            .iter()
-            .map(|c| {
-                if c.contains([',', '"', '\n']) {
-                    format!("\"{}\"", c.replace('"', "\"\""))
-                } else {
-                    c.clone()
-                }
-            })
-            .collect();
+        let quoted: Vec<String> = cells.iter().map(|c| if c.contains([',', '"', '\n']) { format!("\"{}\"", c.replace('"', "\"\"")) } else { c.clone() }).collect();
         quoted.join(",") + "\n"
     };
     line(&table.head) + &table.rows.iter().map(|r| line(r)).collect::<String>()
 }
 
 fn file_name(section: &str, kind: &str, n: usize, title: &str) -> String {
-    let words: String = title
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c.to_ascii_lowercase()
-            } else {
-                '-'
-            }
-        })
-        .collect();
+    let words: String = title.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
     let words: Vec<&str> = words.split('-').filter(|w| !w.is_empty()).take(6).collect();
     format!("{section}-{kind}{n}-{}.csv", words.join("-"))
 }
@@ -401,8 +266,7 @@ fn style() -> String {
     let mut out = String::from("a{color:var(--link)}:root{--link:#1b64be;--page:#f9f9f9;--card:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e7}\n");
     let mut dark = String::from(":root{--link:#84b9f3;--page:#0b0b0b;--card:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030}\n");
     for (i, (light, night)) in COLOURS.iter().enumerate() {
-        let rules =
-            |c: &str| format!(".s{i}{{stroke:{c}}}.f{i},.b{i}{{fill:{c};background:{c}}}\n");
+        let rules = |c: &str| format!(".s{i}{{stroke:{c}}}.f{i},.b{i}{{fill:{c};background:{c}}}\n");
         out += &rules(light);
         dark += &rules(night);
     }
@@ -424,81 +288,35 @@ fn list<'a>(found: impl Iterator<Item = (Option<&'a Section>, &'a Finding)>) -> 
     let mut out = String::from("<ul>");
     for (section, f) in found {
         let (_, name, mark) = WEIGHTS.iter().find(|w| w.0 == f.weight).expect("a weight");
-        let at = section.map_or_else(String::new, |s| {
-            format!(" <a href=\"#{}\">{}</a>", s.id, escape(&s.title))
-        });
-        let _ = write!(
-            out,
-            "<li><span class=\"tag\">{mark} {name}</span>{}{at}</li>",
-            escape(&f.words)
-        );
+        let at = section.map_or_else(String::new, |s| format!(" <a href=\"#{}\">{}</a>", s.id, escape(&s.title)));
+        let _ = write!(out, "<li><span class=\"tag\">{mark} {name}</span>{}{at}</li>", escape(&f.words));
     }
     out + "</ul>"
 }
 
 /// One section of the page, with its CSVs.
 fn section_into(page: &mut String, dir: &Path, s: &Section) -> io::Result<()> {
-    let _ = write!(
-        page,
-        "<section id=\"{}\"><h2>{}</h2><p>{}</p>",
-        s.id,
-        escape(&s.title),
-        escape(&s.lead)
-    );
+    let _ = write!(page, "<section id=\"{}\"><h2>{}</h2><p>{}</p>", s.id, escape(&s.title), escape(&s.lead));
     *page += &list(s.findings.iter().map(|f| (None, f)));
     for (n, chart) in s.charts.iter().enumerate() {
         let numbers = numbers(chart);
         let file = file_name(s.id, "chart", n + 1, &chart.title);
         fs::write(dir.join(&file), csv(&numbers))?;
-        let _ = write!(
-            page,
-            "<h3>{}</h3><p class=\"note\">{}</p>{}",
-            escape(&chart.title),
-            escape(&chart.note),
-            draw(chart)
-        );
+        let _ = write!(page, "<h3>{}</h3><p class=\"note\">{}</p>{}", escape(&chart.title), escape(&chart.note), draw(chart));
         // The page shows a sample of the rows; the file has them all.
         let every = numbers.rows.len().div_ceil(HOVER).max(1);
-        let few = Table {
-            rows: numbers.rows.iter().step_by(every).cloned().collect(),
-            ..numbers
-        };
-        let _ = write!(
-            page,
-            "<details><summary>The numbers (all of them in {file})</summary>{}</details>",
-            html_table(&few)
-        );
+        let few = Table { rows: numbers.rows.iter().step_by(every).cloned().collect(), ..numbers };
+        let _ = write!(page, "<details><summary>The numbers (all of them in {file})</summary>{}</details>", html_table(&few));
     }
     for (n, table) in s.tables.iter().enumerate() {
-        fs::write(
-            dir.join(file_name(s.id, "table", n + 1, &table.title)),
-            csv(table),
-        )?;
+        fs::write(dir.join(file_name(s.id, "table", n + 1, &table.title)), csv(table))?;
         // What changed can be hundreds of rows: the biggest show, the rest fold.
         if s.id == "change" && table.rows.len() > SHOWN_CHANGES {
-            let part = |rows: &[Vec<String>]| {
-                html_table(&Table {
-                    title: String::new(),
-                    head: table.head.clone(),
-                    rows: rows.to_vec(),
-                })
-            };
+            let part = |rows: &[Vec<String>]| html_table(&Table { title: String::new(), head: table.head.clone(), rows: rows.to_vec() });
             let (top, rest) = table.rows.split_at(SHOWN_CHANGES);
-            let _ = write!(
-                page,
-                "<h3>{}</h3>{}<details><summary>The other {} changes</summary>{}</details>",
-                escape(&table.title),
-                part(top),
-                rest.len(),
-                part(rest)
-            );
+            let _ = write!(page, "<h3>{}</h3>{}<details><summary>The other {} changes</summary>{}</details>", escape(&table.title), part(top), rest.len(), part(rest));
         } else {
-            let _ = write!(
-                page,
-                "<h3>{}</h3>{}",
-                escape(&table.title),
-                html_table(table)
-            );
+            let _ = write!(page, "<h3>{}</h3>{}", escape(&table.title), html_table(table));
         }
     }
     *page += "</section>\n";
@@ -527,30 +345,16 @@ fn ranked(sections: &[Section]) -> (Vec<Group<'_>>, Vec<Found<'_>>) {
     let mut groups = Vec::new();
     for (name, ids) in FUN {
         let most = A_GROUP.min(TOP_LOOKS - shown);
-        let mut mine: Vec<_> = ids
-            .iter()
-            .flat_map(|id| looks.iter().copied().filter(move |(s, _)| s.id == *id))
-            .take(most)
-            .collect();
+        let mut mine: Vec<_> = ids.iter().flat_map(|id| looks.iter().copied().filter(move |(s, _)| s.id == *id)).take(most).collect();
         if mine.is_empty() && ids.contains(&"first-week") {
-            mine = found(sections, Weight::Fine)
-                .filter(|(s, _)| s.id == "first-week")
-                .take(most)
-                .collect();
+            mine = found(sections, Weight::Fine).filter(|(s, _)| s.id == "first-week").take(most).collect();
         }
         shown += mine.len();
         if !mine.is_empty() {
             groups.push((name, mine));
         }
     }
-    let rest = looks
-        .into_iter()
-        .filter(|(_, f)| {
-            !groups
-                .iter()
-                .any(|g| g.1.iter().any(|x| std::ptr::eq(x.1, *f)))
-        })
-        .collect();
+    let rest = looks.into_iter().filter(|(_, f)| !groups.iter().any(|g| g.1.iter().any(|x| std::ptr::eq(x.1, *f)))).collect();
     (groups, rest)
 }
 
@@ -568,11 +372,7 @@ pub fn write(dir: &Path, sections: &[Section]) -> io::Result<()> {
     }
     page += "<section><h2>In short</h2><p>Made-up friends played the game by its own rules and prices. <b>Broken</b> is something that must always hold and didn't. <b>Look</b> is something past a limit we chose, worth thinking about. <b>Fine</b> is as it should be.</p><p>";
     for (weight, name, mark) in WEIGHTS {
-        let _ = write!(
-            page,
-            "<span class=\"tag\">{mark} {name}: {}</span> ",
-            found(sections, weight).count()
-        );
+        let _ = write!(page, "<span class=\"tag\">{mark} {name}: {}</span> ", found(sections, weight).count());
     }
     page += "</p>";
     if found(sections, Weight::Broken).next().is_some() {
@@ -581,19 +381,10 @@ pub fn write(dir: &Path, sections: &[Section]) -> io::Result<()> {
     let (groups, rest) = ranked(sections);
     page += "<p>What matters most for how fun it is:</p>";
     for (name, looks) in groups {
-        let _ = write!(
-            page,
-            "<h3>{name}</h3>{}",
-            list(looks.into_iter().map(|(s, f)| (Some(s), f)))
-        );
+        let _ = write!(page, "<h3>{name}</h3>{}", list(looks.into_iter().map(|(s, f)| (Some(s), f))));
     }
     if !rest.is_empty() {
-        let _ = write!(
-            page,
-            "<details><summary>The other {} to look at</summary>{}</details>",
-            rest.len(),
-            list(rest.into_iter().map(|(s, f)| (Some(s), f)))
-        );
+        let _ = write!(page, "<details><summary>The other {} to look at</summary>{}</details>", rest.len(), list(rest.into_iter().map(|(s, f)| (Some(s), f))));
     }
     page += "<p class=\"contents\">";
     for s in sections {

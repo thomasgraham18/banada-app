@@ -61,18 +61,10 @@ pub struct Host {
 impl Host {
     /// Start RustDesk (`portable`: the checked download) so that only
     /// `password` gets in. Errors are for the player.
-    pub fn start(
-        portable: &Path,
-        data_dir: &Path,
-        password: &str,
-        stop: &AtomicBool,
-    ) -> Result<Host, String> {
+    pub fn start(portable: &Path, data_dir: &Path, password: &str, stop: &AtomicBool) -> Result<Host, String> {
         let in_use = IN_USE.lock().unwrap_or_else(|e| e.into_inner());
         let roaming = roaming()?;
-        let unpacked = dirs::data_local_dir()
-            .ok_or("Windows didn't say where programs are kept.")?
-            .join("rustdesk")
-            .join(EXE);
+        let unpacked = dirs::data_local_dir().ok_or("Windows didn't say where programs are kept.")?.join("rustdesk").join(EXE);
         let settings = SettingsFiles::new(&roaming, data_dir);
         if processes::running(EXE) == Some(true) {
             return Err("RustDesk is already open on this PC. Close it (look for its icon near the clock), then try again.".into());
@@ -80,12 +72,7 @@ impl Host {
         settings.put_back()?;
         // Unpacks the program, and makes its settings and ID the first time.
         ask_id(portable, stop).ok_or(BLOCKED)?;
-        let sessions = Sessions::new(
-            roaming
-                .join("log")
-                .join("server")
-                .join("rustdesk_rCURRENT.log"),
-        );
+        let sessions = Sessions::new(roaming.join("log").join("server").join("rustdesk_rCURRENT.log"));
         let job = Job::new().ok_or(NO_JOB)?;
         settings.apply(password)?;
         let started = Command::new(&unpacked)
@@ -109,14 +96,7 @@ impl Host {
             let _ = settings.put_back();
             return Err(NO_JOB.into());
         }
-        Ok(Host {
-            child,
-            job,
-            exe: unpacked,
-            settings,
-            sessions,
-            _in_use: in_use,
-        })
+        Ok(Host { child, job, exe: unpacked, settings, sessions, _in_use: in_use })
     }
 
     /// Has RustDesk's server accepted this PC, so it can be reached?
@@ -131,9 +111,7 @@ impl Host {
 }
 
 fn roaming() -> Result<PathBuf, String> {
-    Ok(dirs::config_dir()
-        .ok_or("Windows didn't say where settings are kept.")?
-        .join("RustDesk"))
+    Ok(dirs::config_dir().ok_or("Windows didn't say where settings are kept.")?.join("RustDesk"))
 }
 
 /// Put RustDesk's settings back if Banada crashed or the PC lost power during
@@ -142,9 +120,7 @@ fn roaming() -> Result<PathBuf, String> {
 pub fn clean_up(data_dir: &Path) {
     let Ok(roaming) = roaming() else { return };
     let settings = SettingsFiles::new(&roaming, data_dir);
-    let Ok(_in_use) = IN_USE.try_lock() else {
-        return;
-    };
+    let Ok(_in_use) = IN_USE.try_lock() else { return };
     if settings.saved.exists() && processes::running(EXE) == Some(false) {
         match settings.put_back() {
             Ok(()) => log::info("put RustDesk's settings back after an interrupted help session"),
@@ -211,8 +187,7 @@ fn ask_id(exe: &Path, stop: &AtomicBool) -> Option<String> {
     let text = loop {
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(text) => break Some(text),
-            Err(mpsc::RecvTimeoutError::Timeout)
-                if Instant::now() < deadline && !stop.load(Ordering::SeqCst) => {}
+            Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline && !stop.load(Ordering::SeqCst) => {}
             Err(_) => break None,
         }
     };
@@ -223,12 +198,7 @@ fn ask_id(exe: &Path, stop: &AtomicBool) -> Option<String> {
 
 /// The ID is on a line of its own, after some chatter.
 fn find_id(output: &str) -> Option<String> {
-    output
-        .lines()
-        .rev()
-        .map(str::trim)
-        .find(|l| is_remote_id(l))
-        .map(str::to_owned)
+    output.lines().rev().map(str::trim).find(|l| is_remote_id(l)).map(str::to_owned)
 }
 
 // ------------------------------------------------------------ Job object ---
@@ -243,8 +213,8 @@ unsafe impl Send for Job {}
 impl Job {
     fn new() -> Option<Job> {
         use windows_sys::Win32::System::JobObjects::{
-            CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         };
         // SAFETY: plain Win32 calls with a correctly sized, zeroed struct;
         // `Job` closes the handle.
@@ -257,12 +227,7 @@ impl Job {
             let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
             info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
             let size = std::mem::size_of_val(&info) as u32;
-            let ok = SetInformationJobObject(
-                handle,
-                JobObjectExtendedLimitInformation,
-                (&raw const info).cast(),
-                size,
-            );
+            let ok = SetInformationJobObject(handle, JobObjectExtendedLimitInformation, (&raw const info).cast(), size);
             (ok != 0).then_some(job)
         }
     }
@@ -331,9 +296,7 @@ fn read(path: &Path) -> Result<Table, String> {
     match fs::read_to_string(path) {
         Ok(text) => text.parse().map_err(|_| DAMAGED.to_owned()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Table::new()),
-        Err(e) => Err(format!(
-            "RustDesk's settings on this PC can't be read ({e})."
-        )),
+        Err(e) => Err(format!("RustDesk's settings on this PC can't be read ({e}).")),
     }
 }
 
@@ -348,10 +311,7 @@ fn write(path: &Path, table: &Table) -> Result<(), String> {
 
 impl SettingsFiles {
     fn new(roaming: &Path, data_dir: &Path) -> SettingsFiles {
-        SettingsFiles {
-            dir: roaming.join("config"),
-            saved: data_dir.join("rustdesk-settings.json"),
-        }
+        SettingsFiles { dir: roaming.join("config"), saved: data_dir.join("rustdesk-settings.json") }
     }
 
     fn main(&self) -> PathBuf {
@@ -387,21 +347,13 @@ impl SettingsFiles {
         let mut second = read(&self.options())?;
         let options = options_mut(&mut second)?;
         let before = Before {
-            main: ["password", "salt"]
-                .into_iter()
-                .map(|k| (k.to_owned(), text_in(&main, k)))
-                .collect(),
-            options: new_options
-                .iter()
-                .map(|(k, _)| ((*k).to_owned(), text_in(options, k)))
-                .collect(),
+            main: ["password", "salt"].into_iter().map(|k| (k.to_owned(), text_in(&main, k))).collect(),
+            options: new_options.iter().map(|(k, _)| ((*k).to_owned(), text_in(options, k))).collect(),
         };
         let json = serde_json::to_vec(&before).map_err(|e| e.to_string())?;
         // Whole or not at all: `put_back` relies on it.
         let tmp = self.saved.with_extension("tmp");
-        fs::write(&tmp, json)
-            .and_then(|()| fs::rename(&tmp, &self.saved))
-            .map_err(|e| format!("Banada couldn't save a file it needs ({e})."))?;
+        fs::write(&tmp, json).and_then(|()| fs::rename(&tmp, &self.saved)).map_err(|e| format!("Banada couldn't save a file it needs ({e})."))?;
 
         for (key, value) in new_options {
             put(options, key, Some(value).filter(|v| !v.is_empty()));
@@ -441,14 +393,12 @@ impl SettingsFiles {
             put(options, key, value.as_deref());
         }
         write(&self.options(), &second)?;
-        fs::remove_file(&self.saved)
-            .map_err(|e| format!("Banada can't delete a file it made ({e})."))
+        fs::remove_file(&self.saved).map_err(|e| format!("Banada can't delete a file it made ({e})."))
     }
 
     fn is_registered(&self) -> bool {
         // RustDesk may be writing it right now: then just look again later.
-        read(&self.main())
-            .is_ok_and(|t| t.get("key_confirmed").and_then(toml::Value::as_bool) == Some(true))
+        read(&self.main()).is_ok_and(|t| t.get("key_confirmed").and_then(toml::Value::as_bool) == Some(true))
     }
 }
 
@@ -477,19 +427,8 @@ struct Sessions {
 impl Sessions {
     fn new(log: PathBuf) -> Sessions {
         let first_line = first_line(&log);
-        let at = if first_line.is_empty() {
-            0
-        } else {
-            fs::metadata(&log).map_or(0, |m| m.len())
-        };
-        Sessions {
-            log,
-            first_line,
-            at,
-            partial: Vec::new(),
-            open: Vec::new(),
-            let_in: false,
-        }
+        let at = if first_line.is_empty() { 0 } else { fs::metadata(&log).map_or(0, |m| m.len()) };
+        Sessions { log, first_line, at, partial: Vec::new(), open: Vec::new(), let_in: false }
     }
 
     fn connected(&mut self) -> bool {
@@ -526,22 +465,13 @@ impl Sessions {
 
     fn line(&mut self, line: &str) {
         // After "[time] LEVEL [file:line] ".
-        let Some((_, text)) = line
-            .split_once(".rs:")
-            .and_then(|(_, rest)| rest.split_once("] "))
-        else {
-            return;
-        };
+        let Some((_, text)) = line.split_once(".rs:").and_then(|(_, rest)| rest.split_once("] ")) else { return };
         if text.starts_with("peer info supported_encoding") {
             self.let_in = !self.open.is_empty();
             return;
         }
-        let Some((number, what)) = text.strip_prefix('#').and_then(|t| t.split_once(' ')) else {
-            return;
-        };
-        let Ok(number) = number.parse::<u32>() else {
-            return;
-        };
+        let Some((number, what)) = text.strip_prefix('#').and_then(|t| t.split_once(' ')) else { return };
+        let Ok(number) = number.parse::<u32>() else { return };
         if what.starts_with("Connection opened") {
             self.open.push(number);
         } else if what.starts_with("Connection closed") {
@@ -571,18 +501,14 @@ mod tests {
     use super::*;
 
     fn tmp(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("banada-rustdesk-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("banada-rustdesk-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
     }
 
     fn files(dir: &Path) -> SettingsFiles {
-        SettingsFiles {
-            dir: dir.to_path_buf(),
-            saved: dir.join("saved.json"),
-        }
+        SettingsFiles { dir: dir.to_path_buf(), saved: dir.join("saved.json") }
     }
 
     #[test]
@@ -603,28 +529,13 @@ mod tests {
 
         files.apply("onetimepassword").unwrap();
         let now = read(&files.main()).unwrap();
-        assert_eq!(
-            text_in(&now, "password").as_deref(),
-            Some("onetimepassword")
-        );
+        assert_eq!(text_in(&now, "password").as_deref(), Some("onetimepassword"));
         assert_eq!(text_in(&now, "enc_id").as_deref(), Some("00abc"));
         assert!(!files.is_registered());
-        let options = read(&files.options()).unwrap()["options"]
-            .as_table()
-            .unwrap()
-            .clone();
-        assert_eq!(
-            text_in(&options, "approve-mode").as_deref(),
-            Some("password")
-        );
-        assert_eq!(
-            text_in(&options, "verification-method").as_deref(),
-            Some("use-permanent-password")
-        );
-        assert!(
-            !options.contains_key("stop-service")
-                && !options.contains_key("custom-rendezvous-server")
-        );
+        let options = read(&files.options()).unwrap()["options"].as_table().unwrap().clone();
+        assert_eq!(text_in(&options, "approve-mode").as_deref(), Some("password"));
+        assert_eq!(text_in(&options, "verification-method").as_deref(), Some("use-permanent-password"));
+        assert!(!options.contains_key("stop-service") && !options.contains_key("custom-rendezvous-server"));
 
         files.put_back().unwrap();
         files.put_back().unwrap();
@@ -644,16 +555,12 @@ mod tests {
         // No settings at all before.
         files.apply("onetimepassword").unwrap();
         files.put_back().unwrap();
-        assert!(!fs::read_to_string(files.main())
-            .unwrap()
-            .contains("password"));
+        assert!(!fs::read_to_string(files.main()).unwrap().contains("password"));
         // Our note of what was there got damaged.
         files.apply("onetimepassword").unwrap();
         fs::write(&files.saved, "{").unwrap();
         files.put_back().unwrap();
-        assert!(!fs::read_to_string(files.main())
-            .unwrap()
-            .contains("password"));
+        assert!(!fs::read_to_string(files.main()).unwrap().contains("password"));
         // A damaged RustDesk file is reported, not replaced.
         fs::write(files.main(), "= nonsense").unwrap();
         assert!(files.apply("onetimepassword").is_err());
@@ -671,11 +578,7 @@ mod tests {
         let dir = tmp("log");
         let log = dir.join("rustdesk_rCURRENT.log");
         // Last time's log ends with an open session: not ours.
-        fs::write(
-            &log,
-            format!("[old] INFO [src/x.rs:1] start\n{OPENED}{LET_IN}"),
-        )
-        .unwrap();
+        fs::write(&log, format!("[old] INFO [src/x.rs:1] start\n{OPENED}{LET_IN}")).unwrap();
         let mut sessions = Sessions::new(log.clone());
         assert!(!sessions.connected());
 

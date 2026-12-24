@@ -19,14 +19,7 @@ pub enum Cut {
     PlayInVoice,
 }
 
-const CUT: &[Cut] = &[
-    Cut::PcChores,
-    Cut::PcCard,
-    Cut::PackActivity,
-    Cut::SharingPage,
-    Cut::SpotifyJam,
-    Cut::PlayInVoice,
-];
+const CUT: &[Cut] = &[Cut::PcChores, Cut::PcCard, Cut::PackActivity, Cut::SharingPage, Cut::SpotifyJam, Cut::PlayInVoice];
 
 pub fn cut(what: Cut) -> bool {
     CUT.contains(&what)

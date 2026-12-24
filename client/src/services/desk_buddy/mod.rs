@@ -68,28 +68,15 @@ pub struct DeskBuddy {
 impl DeskBuddy {
     /// Called with what is wanted now: `None` takes it off the desktop. `wake`
     /// is called (from the thread) when there is something to `poll`.
-    pub fn sync(
-        &mut self,
-        wanted: Option<buddy::Dressed>,
-        wake: impl FnOnce() -> Box<dyn Fn() + Send>,
-    ) {
+    pub fn sync(&mut self, wanted: Option<buddy::Dressed>, wake: impl FnOnce() -> Box<dyn Fn() + Send>) {
         if self.worker.as_ref().is_some_and(|w| w.thread.is_finished()) {
             self.worker = None;
             self.failed = Some(Instant::now());
         }
-        let wanted = wanted.filter(|_| {
-            self.failed
-                .is_none_or(|t| t.elapsed() >= Duration::from_secs(30))
-        });
+        let wanted = wanted.filter(|_| self.failed.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)));
         match (wanted, &self.worker) {
             (None, _) => self.worker = None,
-            (Some(dressed), Some(worker)) => {
-                *worker
-                    .shared
-                    .dressed
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = dressed
-            }
+            (Some(dressed), Some(worker)) => *worker.shared.dressed.lock().unwrap_or_else(|e| e.into_inner()) = dressed,
             (Some(dressed), None) => self.worker = start(dressed, wake),
         }
     }
@@ -101,13 +88,7 @@ impl DeskBuddy {
 
     /// Why it is staying in although switched on. `None`: it is out (or off).
     pub fn away(&self) -> Option<safety::Reason> {
-        *self
-            .worker
-            .as_ref()?
-            .shared
-            .away
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        *self.worker.as_ref()?.shared.away.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -137,11 +118,7 @@ fn start(dressed: buddy::Dressed, wake: impl FnOnce() -> Box<dyn Fn() + Send>) -
         .spawn(move || window::run(theirs, tell, wake))
         .map_err(|e| crate::services::log::error(format!("desktop buddy: {e}")))
         .ok()?;
-    Some(Worker {
-        shared,
-        asked,
-        thread,
-    })
+    Some(Worker { shared, asked, thread })
 }
 
 /// Only Windows has a desktop for it (Banada ships there).
@@ -163,12 +140,7 @@ pub struct Picture {
 /// `from`: still partly at another moment, by how much (1 to 0). A grown one is `size`; younger ones come out smaller, as at
 /// Home.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn picture(
-    d: &buddy::Dressed,
-    size: f32,
-    play: (Play, f64),
-    from: Option<((Play, f64), f32)>,
-) -> Option<Picture> {
+pub fn picture(d: &buddy::Dressed, size: f32, play: (Play, f64), from: Option<((Play, f64), f32)>) -> Option<Picture> {
     let size = (size * d.relative_size()).round();
     let side = buddy3d::side(d, size);
     let (mut rgba, size) = buddy3d::picture_from(d, side, false, play, from)?;
@@ -179,11 +151,7 @@ pub fn picture(
             pixel.fill(0);
         }
     }
-    Some(Picture {
-        side,
-        rgba,
-        under: under.round() as i32,
-    })
+    Some(Picture { side, rgba, under: under.round() as i32 })
 }
 
 #[cfg(test)]
@@ -199,10 +167,7 @@ mod tests {
             let p = picture(&d, 128.0, (Play::Walk, 0.3), None).unwrap();
             assert_eq!(p.rgba.len(), (p.side * p.side * 4) as usize);
             assert!(p.under > 0 && (p.under as u32) < p.side / 2, "{stage:?}");
-            assert!(
-                p.rgba.as_chunks::<4>().0.iter().any(|px| px[3] == 255),
-                "{stage:?}"
-            );
+            assert!(p.rgba.as_chunks::<4>().0.iter().any(|px| px[3] == 255), "{stage:?}");
             assert!(p.rgba[..4] == [0, 0, 0, 0], "the corner is see-through");
         }
     }
@@ -224,20 +189,14 @@ mod tests {
             }
         };
         assert!(!out(), "none before it is asked for");
-        desk.sync(Some(buddy::Dressed::plain(Buddy::of("x"))), || {
-            Box::new(|| ())
-        });
+        desk.sync(Some(buddy::Dressed::plain(Buddy::of("x"))), || Box::new(|| ()));
         let start = Instant::now();
         while desk.away().is_some() && start.elapsed() < Duration::from_secs(20) {
             std::thread::sleep(Duration::from_millis(100));
         }
         assert_eq!(desk.away(), None);
         std::thread::sleep(Duration::from_secs(5));
-        assert!(
-            desk.away().is_none() && out(),
-            "it stays out: {:?}",
-            desk.away()
-        );
+        assert!(desk.away().is_none() && out(), "it stays out: {:?}", desk.away());
         desk.sync(None, || Box::new(|| ()));
         std::thread::sleep(Duration::from_secs(1));
         assert!(!out(), "its window is gone");

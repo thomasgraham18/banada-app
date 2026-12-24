@@ -20,9 +20,7 @@ pub struct Facts<'a> {
 }
 
 pub fn report(f: &Facts) -> String {
-    let data = f
-        .data_dir
-        .map_or_else(|| "not available".to_owned(), |d| d.display().to_string());
+    let data = f.data_dir.map_or_else(|| "not available".to_owned(), |d| d.display().to_string());
     let mut out = format!(
         "Banada diagnostics\r\n\
          Version: {}\r\n\
@@ -67,19 +65,11 @@ pub fn redact(text: &str, keep: Option<&Path>) -> String {
             continue;
         }
         let start = i;
-        let stop = |c: char| {
-            matches!(
-                c,
-                '"' | '\'' | '`' | '\r' | '\n' | ')' | ']' | '>' | ',' | ';'
-            )
-        };
+        let stop = |c: char| matches!(c, '"' | '\'' | '`' | '\r' | '\n' | ')' | ']' | '>' | ',' | ';');
         while i < chars.len() && !stop(chars[i]) {
             if chars[i] == ' ' {
                 // "My Games\Skyrim": the next word still has a folder in it.
-                let next: String = chars[i + 1..]
-                    .iter()
-                    .take_while(|c| **c != ' ' && !stop(**c))
-                    .collect();
+                let next: String = chars[i + 1..].iter().take_while(|c| **c != ' ' && !stop(**c)).collect();
                 if !next.contains(['\\', '/']) {
                     break;
                 }
@@ -93,9 +83,7 @@ pub fn redact(text: &str, keep: Option<&Path>) -> String {
         // Inside: the folder itself, or below it (not "BanadaMods2").
         let inside = keep.as_ref().is_some_and(|k| {
             let p = path.to_lowercase();
-            p == *k
-                || p.strip_prefix(k.as_str())
-                    .is_some_and(|rest| rest.starts_with(['\\', '/']))
+            p == *k || p.strip_prefix(k.as_str()).is_some_and(|rest| rest.starts_with(['\\', '/']))
         });
         out.push_str(if inside { path } else { "<path>" });
     }
@@ -108,14 +96,11 @@ pub fn redact(text: &str, keep: Option<&Path>) -> String {
 /// quote) or the end of the line.
 pub fn redact_all(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
-    let letter_colon =
-        |i: usize| i + 1 < chars.len() && chars[i].is_ascii_alphabetic() && chars[i + 1] == ':';
+    let letter_colon = |i: usize| i + 1 < chars.len() && chars[i].is_ascii_alphabetic() && chars[i + 1] == ':';
     let mut out = String::new();
     let mut i = 0;
     while i < chars.len() {
-        let drive = letter_colon(i)
-            && matches!(chars.get(i + 2), Some('\\' | '/'))
-            && (i == 0 || !chars[i - 1].is_ascii_alphanumeric());
+        let drive = letter_colon(i) && matches!(chars.get(i + 2), Some('\\' | '/')) && (i == 0 || !chars[i - 1].is_ascii_alphanumeric());
         let unc = chars[i] == '\\' && chars.get(i + 1) == Some(&'\\');
         if !(drive || unc) {
             out.push(chars[i]);
@@ -128,12 +113,7 @@ pub fn redact_all(text: &str) -> String {
             at += 1;
         }
         i = if letter_colon(at) { at + 2 } else { at };
-        while i < chars.len()
-            && !matches!(
-                chars[i],
-                ':' | '"' | '|' | '<' | '>' | '*' | '?' | '\r' | '\n'
-            )
-        {
+        while i < chars.len() && !matches!(chars[i], ':' | '"' | '|' | '<' | '>' | '*' | '?' | '\r' | '\n') {
             i += 1;
         }
         out.push_str("<path>");
@@ -202,44 +182,23 @@ mod tests {
             redact(text, Some(data)),
             r#"could not write "<path>": access denied; see C:\Users\Sam\AppData\Local\BanadaMods\logs\banada.log."#
         );
-        assert_eq!(
-            redact(r"copy failed at \\nas\share\x.zip", Some(data)),
-            "copy failed at <path>"
-        );
-        assert_eq!(
-            redact(r"in C:\Users\Sam\My Games\Skyrim\a.ini now", None),
-            "in <path> now"
-        );
-        assert_eq!(
-            redact(r"C:\Users\Sam\AppData\Local\BanadaMods2\x", Some(data)),
-            "<path>"
-        );
+        assert_eq!(redact(r"copy failed at \\nas\share\x.zip", Some(data)), "copy failed at <path>");
+        assert_eq!(redact(r"in C:\Users\Sam\My Games\Skyrim\a.ini now", None), "in <path> now");
+        assert_eq!(redact(r"C:\Users\Sam\AppData\Local\BanadaMods2\x", Some(data)), "<path>");
         // Not paths: left alone.
-        assert_eq!(
-            redact("HTTP 404 at 10:30: nothing", Some(data)),
-            "HTTP 404 at 10:30: nothing"
-        );
+        assert_eq!(redact("HTTP 404 at 10:30: nothing", Some(data)), "HTTP 404 at 10:30: nothing");
     }
 
     #[test]
     fn what_is_sent_keeps_no_part_of_a_path() {
         for (line, sent) in [
-            (
-                r"C:\Users\Sam\My Secret Diary.txt: denied",
-                "<path>: denied",
-            ),
+            (r"C:\Users\Sam\My Secret Diary.txt: denied", "<path>: denied"),
             (r"C:\Users\Sam O'Brien\Desktop\x.txt", "<path>"),
             (r"C:\Games (old)\Sam\x.txt, gone", "<path>"),
             (r"Saved to D:\My Stuff.", "Saved to <path>"),
-            (
-                r#"can't open "D:\a b\c.txt" now"#,
-                r#"can't open "<path>" now"#,
-            ),
+            (r#"can't open "D:\a b\c.txt" now"#, r#"can't open "<path>" now"#),
             (r"\\?\C:\Users\Sam\a: busy", "<path>: busy"),
-            (
-                r#"Os { path: "C:\\Users\\Sam\\x" }"#,
-                r#"Os { path: "<path>" }"#,
-            ),
+            (r#"Os { path: "C:\\Users\\Sam\\x" }"#, r#"Os { path: "<path>" }"#),
             ("HTTP 404 at 10:30: nothing", "HTTP 404 at 10:30: nothing"),
         ] {
             assert_eq!(redact_all(line), sent, "{line}");
@@ -257,18 +216,9 @@ mod tests {
             server: "https://banadaapp.thomasg.ca",
             content: "Checked for new content at 10:30.".into(),
             updates: "Up to date".into(),
-            errors: vec![
-                r"14:02:11 couldn't install: E:\Steam\steamapps\common\Civ\x.dll is in use".into(),
-            ],
+            errors: vec![r"14:02:11 couldn't install: E:\Steam\steamapps\common\Civ\x.dll is in use".into()],
         });
-        for part in [
-            "Version: 0.3.0",
-            "Windows 11",
-            "Copy: Installed",
-            r"BanadaMods",
-            "Checked for new content",
-            "<path> is in use",
-        ] {
+        for part in ["Version: 0.3.0", "Windows 11", "Copy: Installed", r"BanadaMods", "Checked for new content", "<path> is in use"] {
             assert!(text.contains(part), "missing {part}:\n{text}");
         }
         assert!(!text.contains(r"E:\Steam"));

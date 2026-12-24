@@ -149,17 +149,11 @@ impl Downloads {
         if let Some(folder) = crate::services::pretend::folder() {
             return Some(folder.join("downloads"));
         }
-        cx.settings
-            .get()
-            .downloads_folder
-            .clone()
-            .or_else(dirs::download_dir)
+        cx.settings.get().downloads_folder.clone().or_else(dirs::download_dir)
     }
 
     fn start(&mut self, cx: &mut Cx, index: usize, selection: Option<BTreeSet<String>>) {
-        let List::Loaded(packs) = &self.list else {
-            return;
-        };
+        let List::Loaded(packs) = &self.list else { return };
         let Some(pack) = packs.get(index) else { return };
         let Ok(tree) = &pack.tree else { return };
         let selected = selection.unwrap_or_else(|| tree.all_paths());
@@ -168,9 +162,7 @@ impl Downloads {
             return;
         }
         let Some(dest) = Self::destination(cx) else {
-            self.message = Some(
-                "Couldn't find your Downloads folder. Choose a folder to save to first.".into(),
-            );
+            self.message = Some("Couldn't find your Downloads folder. Choose a folder to save to first.".into());
             return;
         };
         self.message = None;
@@ -182,75 +174,55 @@ impl Downloads {
         } else {
             plural(picks.len(), "item")
         };
-        let bytes = picks
-            .iter()
-            .flat_map(|p| &p.files)
-            .fold(0u64, |sum, (_, f)| sum.saturating_add(f.size));
+        let bytes = picks.iter().flat_map(|p| &p.files).fold(0u64, |sum, (_, f)| sum.saturating_add(f.size));
         let pack_name = pack.entry.name.clone();
         let pack_id = pack.entry.id.clone();
         let version = pack.version.clone();
         let finished = self.finished_tx.clone();
         let (report_id, report_version) = (pack_id.clone(), version.clone());
-        let task = cx
-            .tasks
-            .spawn(format!("Downloading {pack_name}"), move |r| {
-                let server = match crate::services::server() {
-                    Ok(s) => s,
-                    Err(e) => return Ended::Failed(e.user_message()),
-                };
-                // A report per chunk would flood the UI; a few a second is plenty.
-                let mut last = Instant::now() - Duration::from_secs(1);
-                let mut last_status = String::new();
-                let mut progress = |done: u64, total: u64, status: &str| {
-                    if status != last_status || last.elapsed() >= Duration::from_millis(100) {
-                        let fraction = if total == 0 {
-                            1.0
-                        } else {
-                            done as f32 / total as f32
-                        };
-                        r.progress(Some(fraction), status);
-                        last = Instant::now();
-                        status.clone_into(&mut last_status);
-                    }
-                };
-                match job::run(&server, &dest, &picks, r.cancel_flag(), &mut progress) {
-                    Ok(done) => {
-                        let saved = match done.paths.as_slice() {
-                            [one] => one.display().to_string(),
-                            _ => dest.display().to_string(),
-                        };
-                        let _ = finished.send(history::Entry {
-                            pack_id,
-                            pack: pack_name,
-                            version,
-                            what,
-                            paths: done.paths,
-                            bytes,
-                            when: crate::services::local_timestamp(),
-                        });
-                        crate::services::report::outcome(
-                            "download",
-                            &report_id,
-                            &report_version,
-                            None,
-                        );
-                        Ended::Finished(format!("Saved to {saved}."))
-                    }
-                    Err(e) if e.cancelled() => Ended::Cancelled(e.user_message()),
-                    Err(e) => {
-                        crate::services::log::error(format!("downloads: {e:?}"));
-                        crate::services::report::outcome(
-                            "download",
-                            &report_id,
-                            &report_version,
-                            Some(&e.user_message()),
-                        );
-                        Ended::Failed(e.user_message())
-                    }
+        let task = cx.tasks.spawn(format!("Downloading {pack_name}"), move |r| {
+            let server = match crate::services::server() {
+                Ok(s) => s,
+                Err(e) => return Ended::Failed(e.user_message()),
+            };
+            // A report per chunk would flood the UI; a few a second is plenty.
+            let mut last = Instant::now() - Duration::from_secs(1);
+            let mut last_status = String::new();
+            let mut progress = |done: u64, total: u64, status: &str| {
+                if status != last_status || last.elapsed() >= Duration::from_millis(100) {
+                    let fraction = if total == 0 { 1.0 } else { done as f32 / total as f32 };
+                    r.progress(Some(fraction), status);
+                    last = Instant::now();
+                    status.clone_into(&mut last_status);
                 }
-            });
-        cx.tasks
-            .counts_as(task, Deed::Brought(packs[index].entry.id.clone()));
+            };
+            match job::run(&server, &dest, &picks, r.cancel_flag(), &mut progress) {
+                Ok(done) => {
+                    let saved = match done.paths.as_slice() {
+                        [one] => one.display().to_string(),
+                        _ => dest.display().to_string(),
+                    };
+                    let _ = finished.send(history::Entry {
+                        pack_id,
+                        pack: pack_name,
+                        version,
+                        what,
+                        paths: done.paths,
+                        bytes,
+                        when: crate::services::local_timestamp(),
+                    });
+                    crate::services::report::outcome("download", &report_id, &report_version, None);
+                    Ended::Finished(format!("Saved to {saved}."))
+                }
+                Err(e) if e.cancelled() => Ended::Cancelled(e.user_message()),
+                Err(e) => {
+                    crate::services::log::error(format!("downloads: {e:?}"));
+                    crate::services::report::outcome("download", &report_id, &report_version, Some(&e.user_message()));
+                    Ended::Failed(e.user_message())
+                }
+            }
+        });
+        cx.tasks.counts_as(task, Deed::Brought(packs[index].entry.id.clone()));
         self.running.push(Running {
             task,
             pack: packs[index].entry.id.clone(),
@@ -261,8 +233,7 @@ impl Downloads {
         match action {
             Action::Refresh => self.refresh(cx.egui),
             Action::ChooseFolder => {
-                let mut dialog =
-                    rfd::FileDialog::new().set_title("Choose where downloads are saved");
+                let mut dialog = rfd::FileDialog::new().set_title("Choose where downloads are saved");
                 if let Some(dir) = Self::destination(cx) {
                     dialog = dialog.set_directory(dir);
                 }
@@ -301,9 +272,7 @@ impl Downloads {
             }
             Action::Cancel(task) => cx.tasks.cancel(task),
             Action::ShowInFolder(i) => {
-                let Some(entry) = self.history.entries().get(i) else {
-                    return;
-                };
+                let Some(entry) = self.history.entries().get(i) else { return };
                 match entry.paths.iter().find(|p| p.exists()) {
                     Some(path) => crate::services::reveal_file(path),
                     None => {
@@ -408,8 +377,7 @@ impl Feature for Downloads {
     }
 
     fn news(&self) -> Option<String> {
-        (!self.running.is_empty())
-            .then(|| format!("Downloading {}", plural(self.running.len(), "pack")))
+        (!self.running.is_empty()).then(|| format!("Downloading {}", plural(self.running.len(), "pack")))
     }
 
     fn card(&self) -> Card {
@@ -417,18 +385,10 @@ impl Feature for Downloads {
             List::Loading => ("Loading the downloads list…".to_owned(), None),
             List::Failed(m) => (
                 "Couldn't load the downloads list.".to_owned(),
-                Some((
-                    crate::features::mods::failure_badge(m).to_owned(),
-                    Tone::Error,
-                )),
+                Some((crate::features::mods::failure_badge(m).to_owned(), Tone::Error)),
             ),
-            List::Loaded(packs) if packs.is_empty() => {
-                ("Nothing to download yet.".to_owned(), None)
-            }
-            List::Loaded(packs) => (
-                format!("{} to download.", plural(packs.len(), "pack")),
-                None,
-            ),
+            List::Loaded(packs) if packs.is_empty() => ("Nothing to download yet.".to_owned(), None),
+            List::Loaded(packs) => (format!("{} to download.", plural(packs.len(), "pack")), None),
         };
         let updates = self.updates().len();
         if !self.running.is_empty() {
@@ -455,11 +415,7 @@ impl Feature for Downloads {
                     && packs
                         .iter()
                         // A pack whose file list didn't load is fetched again.
-                        .all(|p| {
-                            p.tree.is_ok()
-                                && offered.get(p.entry.id.as_str())
-                                    == Some(&p.entry.version.as_str())
-                        })
+                        .all(|p| p.tree.is_ok() && offered.get(p.entry.id.as_str()) == Some(&p.entry.version.as_str()))
             }
             // Loading: a list is on its way already.
             List::Loading => true,
@@ -478,9 +434,7 @@ impl Feature for Downloads {
             .iter()
             .filter_map(|pack| {
                 let tree = pack.tree.as_ref().ok()?;
-                let have = self
-                    .history
-                    .newest_version(&pack.entry.id, &pack.entry.name)?;
+                let have = self.history.newest_version(&pack.entry.id, &pack.entry.name)?;
                 if !is_newer(&pack.version, have) {
                     return None;
                 }
@@ -506,12 +460,8 @@ impl Feature for Downloads {
         if self.running.iter().any(|r| r.pack == entry_id) {
             return false;
         }
-        let List::Loaded(packs) = &self.list else {
-            return false;
-        };
-        let Some(i) = packs.iter().position(|p| p.entry.id == entry_id) else {
-            return false;
-        };
+        let List::Loaded(packs) = &self.list else { return false };
+        let Some(i) = packs.iter().position(|p| p.entry.id == entry_id) else { return false };
         self.start(cx, i, None);
         // The page shows the progress (or why it couldn't start).
         true
@@ -533,8 +483,7 @@ impl Feature for Downloads {
                 }
                 Err(TryRecvError::Empty) => {}
                 Err(TryRecvError::Disconnected) => {
-                    self.list =
-                        List::Failed("Something unexpected went wrong. Please try again.".into());
+                    self.list = List::Failed("Something unexpected went wrong. Please try again.".into());
                     self.loader = None;
                 }
             }
@@ -553,8 +502,7 @@ impl Feature for Downloads {
                 _ => {}
             }
         }
-        self.running
-            .retain(|r| cx.tasks.get(r.task).is_some_and(|t| t.running()));
+        self.running.retain(|r| cx.tasks.get(r.task).is_some_and(|t| t.running()));
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
@@ -629,20 +577,12 @@ impl Downloads {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             kit::mono_label(ui, "Save to", 11.0, kit::pal::muted(), 0.2);
             let dir = Self::destination(cx);
-            let change = if dir.is_some() {
-                "Change folder"
-            } else {
-                "Choose folder"
-            };
+            let change = if dir.is_some() { "Change folder" } else { "Choose folder" };
             let shown = match dir {
                 Some(dir) => dir.display().to_string(),
                 None => "No folder yet".to_owned(),
             };
-            ui.label(
-                RichText::new(shown)
-                    .font(kit::mono(12.0))
-                    .color(kit::pal::text_body()),
-            );
+            ui.label(RichText::new(shown).font(kit::mono(12.0)).color(kit::pal::text_body()));
             if kit::link(ui, change, kit::accent(), true) {
                 *action = Some(Action::ChooseFolder);
             }
@@ -652,36 +592,21 @@ impl Downloads {
         });
     }
 
-    fn draw_pack(
-        &self,
-        ui: &mut egui::Ui,
-        cx: &Cx,
-        i: usize,
-        pack: &Pack,
-        action: &mut Option<Action>,
-    ) {
+    fn draw_pack(&self, ui: &mut egui::Ui, cx: &Cx, i: usize, pack: &Pack, action: &mut Option<Action>) {
         kit::card(ui, |ui| {
-            let have = self
-                .history
-                .newest_version(&pack.entry.id, &pack.entry.name);
+            let have = self.history.newest_version(&pack.entry.id, &pack.entry.name);
             let newer = have.is_some_and(|have| is_newer(&pack.version, have));
             let ((), pressed) = kit::split_row(
                 ui,
                 |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(
-                            RichText::new(&pack.entry.name)
-                                .font(text_strong(17.0))
-                                .color(kit::pal::text()),
-                        );
+                        ui.label(RichText::new(&pack.entry.name).font(text_strong(17.0)).color(kit::pal::text()));
                         if !pack.version.is_empty() {
                             kit::badge(ui, &format!("v{}", pack.version), Tone::Neutral);
                         }
                     });
                     if !pack.entry.description.is_empty() {
-                        ui.label(
-                            RichText::new(&pack.entry.description).color(kit::pal::text_body()),
-                        );
+                        ui.label(RichText::new(&pack.entry.description).color(kit::pal::text_body()));
                     }
                     if let Some(have) = have.filter(|_| newer) {
                         ui.label(
@@ -699,12 +624,8 @@ impl Downloads {
                         Ok(tree) => {
                             let count = tree.files.len();
                             ui.label(
-                                RichText::new(format!(
-                                    "{} · {}",
-                                    plural(count, "file"),
-                                    human_size(tree.root.size)
-                                ))
-                                .color(kit::pal::muted()),
+                                RichText::new(format!("{} · {}", plural(count, "file"), human_size(tree.root.size)))
+                                    .color(kit::pal::muted()),
                             );
                         }
                         Err(message) => {
@@ -715,17 +636,9 @@ impl Downloads {
                 |ui| {
                     let usable = pack.tree.is_ok();
                     // Right to left: the first button added is the rightmost.
-                    let label = if newer {
-                        "Download new version"
-                    } else {
-                        "Download all"
-                    };
+                    let label = if newer { "Download new version" } else { "Download all" };
                     let download = kit::primary_button(ui, label, usable);
-                    let label = if pack.open {
-                        "Hide files"
-                    } else {
-                        "Choose files"
-                    };
+                    let label = if pack.open { "Hide files" } else { "Choose files" };
                     let toggle = kit::secondary_button(ui, label, usable);
                     if download {
                         Some(Action::Download(i, None))
@@ -741,9 +654,7 @@ impl Downloads {
             }
 
             for running in self.running.iter().filter(|r| r.pack == pack.entry.id) {
-                let Some(task) = cx.tasks.get(running.task) else {
-                    continue;
-                };
+                let Some(task) = cx.tasks.get(running.task) else { continue };
                 ui.add_space(space::S);
                 let ((), cancel) = kit::split_row(
                     ui,
@@ -753,11 +664,7 @@ impl Downloads {
                     |ui| {
                         let cancel = task.cancellable && kit::small_button(ui, "Cancel", true);
                         if let Some(f) = task.fraction {
-                            ui.label(
-                                RichText::new(format!("{:.0}%", f * 100.0))
-                                    .font(kit::mono(12.0))
-                                    .color(kit::pal::muted()),
-                            );
+                            ui.label(RichText::new(format!("{:.0}%", f * 100.0)).font(kit::mono(12.0)).color(kit::pal::muted()));
                         }
                         cancel
                     },
@@ -804,10 +711,7 @@ impl Downloads {
         let ((), clear) = kit::split_row(
             ui,
             |ui| kit::section_label(ui, "History"),
-            |ui| {
-                !self.history.entries().is_empty()
-                    && kit::link(ui, "Clear history", kit::accent(), true)
-            },
+            |ui| !self.history.entries().is_empty() && kit::link(ui, "Clear history", kit::accent(), true),
         );
         if clear {
             *action = Some(Action::ClearHistory);
@@ -830,11 +734,7 @@ impl Downloads {
                                 .font(text_strong(14.0))
                                 .color(kit::pal::text()),
                         );
-                        let place = entry
-                            .paths
-                            .first()
-                            .map(|p| p.display().to_string())
-                            .unwrap_or_default();
+                        let place = entry.paths.first().map(|p| p.display().to_string()).unwrap_or_default();
                         ui.label(
                             RichText::new(format!("{} · {}", human_size(entry.bytes), place))
                                 .font(text(13.0))
@@ -842,11 +742,7 @@ impl Downloads {
                         );
                     },
                     |ui| {
-                        ui.label(
-                            RichText::new(&entry.when)
-                                .font(kit::mono(12.0))
-                                .color(kit::pal::muted()),
-                        );
+                        ui.label(RichText::new(&entry.when).font(kit::mono(12.0)).color(kit::pal::muted()));
                         ui.add_space(space::S);
                         kit::link(ui, "Show in folder", kit::accent(), true)
                     },
@@ -863,49 +759,20 @@ impl Downloads {
 /// down when open. (Drawn, not a font glyph, so it never shows as a box.)
 fn fold_arrow(ui: &mut egui::Ui, folded: bool, folder: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::click());
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::Button,
-            true,
-            format!("{} {folder}", if folded { "Open" } else { "Fold" }),
-        )
-    });
-    let color = if response.hovered() {
-        kit::pal::text()
-    } else {
-        kit::pal::muted()
-    };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{} {folder}", if folded { "Open" } else { "Fold" })));
+    let color = if response.hovered() { kit::pal::text() } else { kit::pal::muted() };
     let c = rect.center();
     let points = if folded {
-        vec![
-            c + egui::vec2(-2.5, -4.0),
-            c + egui::vec2(3.0, 0.0),
-            c + egui::vec2(-2.5, 4.0),
-        ]
+        vec![c + egui::vec2(-2.5, -4.0), c + egui::vec2(3.0, 0.0), c + egui::vec2(-2.5, 4.0)]
     } else {
-        vec![
-            c + egui::vec2(-4.0, -2.5),
-            c + egui::vec2(4.0, -2.5),
-            c + egui::vec2(0.0, 3.0),
-        ]
+        vec![c + egui::vec2(-4.0, -2.5), c + egui::vec2(4.0, -2.5), c + egui::vec2(0.0, 3.0)]
     };
-    ui.painter().add(egui::Shape::convex_polygon(
-        points,
-        color,
-        egui::Stroke::NONE,
-    ));
+    ui.painter().add(egui::Shape::convex_polygon(points, color, egui::Stroke::NONE));
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// One row of "Choose files", then its children if it's an open folder.
-fn draw_node(
-    ui: &mut egui::Ui,
-    i: usize,
-    pack: &Pack,
-    node: &Node,
-    depth: usize,
-    action: &mut Option<Action>,
-) {
+fn draw_node(ui: &mut egui::Ui, i: usize, pack: &Pack, node: &Node, depth: usize, action: &mut Option<Action>) {
     let (on, total) = node.ticked(&pack.selected);
     ui.horizontal(|ui| {
         ui.add_space(depth as f32 * 20.0);
@@ -918,22 +785,13 @@ fn draw_node(
             ui.add_space(12.0);
         }
         let mut checked = on == total && total > 0;
-        let label = if node.is_folder() {
-            format!("{}/", node.name)
-        } else {
-            node.name.clone()
-        };
-        let box_ = egui::Checkbox::new(&mut checked, RichText::new(label).color(kit::pal::text()))
-            .indeterminate(on > 0 && on < total);
+        let label = if node.is_folder() { format!("{}/", node.name) } else { node.name.clone() };
+        let box_ = egui::Checkbox::new(&mut checked, RichText::new(label).color(kit::pal::text())).indeterminate(on > 0 && on < total);
         if ui.add(box_).clicked() {
             // A half-ticked folder becomes fully ticked.
             *action = Some(Action::Tick(i, node.file_paths(), on < total));
         }
-        ui.label(
-            RichText::new(human_size(node.size))
-                .font(kit::mono(12.0))
-                .color(kit::pal::muted()),
-        );
+        ui.label(RichText::new(human_size(node.size)).font(kit::mono(12.0)).color(kit::pal::muted()));
     });
     if node.is_folder() && !pack.collapsed.contains(&node.path) {
         for child in node.children.values() {

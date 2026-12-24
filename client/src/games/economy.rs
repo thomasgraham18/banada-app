@@ -181,11 +181,7 @@ pub fn opened(save: &mut IglooSave, days: u32) -> Shells {
     if std::mem::replace(&mut save.today.opened, true) {
         return Shells::ZERO;
     }
-    earn_worth(
-        save,
-        OPENED_MINUTES,
-        if days == 1 { WELCOME } else { DAILY },
-    )
+    earn_worth(save, OPENED_MINUTES, if days == 1 { WELCOME } else { DAILY })
 }
 
 /// The one way shells come in. What a lost seat still costs (`PokerSave::owes`)
@@ -207,29 +203,18 @@ fn top_up(save: &mut IglooSave, shells: Shells) -> Shells {
 
 /// Brick by Brick's first away haul or tap of the day. Returns the shells.
 pub fn brick_day(save: &mut IglooSave) -> Shells {
-    if std::mem::replace(&mut save.today.brick_first, true) {
-        Shells::ZERO
-    } else {
-        earn_worth(save, BRICKS_DAY_MINUTES, BRICKS_DAY)
-    }
+    if std::mem::replace(&mut save.today.brick_first, true) { Shells::ZERO } else { earn_worth(save, BRICKS_DAY_MINUTES, BRICKS_DAY) }
 }
 
 /// Today's order is delivered.
 pub fn brick_order(save: &mut IglooSave) -> Shells {
-    if std::mem::replace(&mut save.today.brick_order, true) {
-        Shells::ZERO
-    } else {
-        earn_worth(save, BRICKS_ORDER_MINUTES, BRICKS_ORDER)
-    }
+    if std::mem::replace(&mut save.today.brick_order, true) { Shells::ZERO } else { earn_worth(save, BRICKS_ORDER_MINUTES, BRICKS_ORDER) }
 }
 
 /// The fishing hut, asked once on each day's first opening: a sardine, a few
 /// times a week. True when one came.
 pub fn hut_sardine(save: &mut IglooSave, has_hut: bool) -> bool {
-    if std::mem::replace(&mut save.today.brick_hut, true)
-        || !has_hut
-        || save.hut_sardines >= HUT_SARDINES_A_WEEK
-    {
+    if std::mem::replace(&mut save.today.brick_hut, true) || !has_hut || save.hut_sardines >= HUT_SARDINES_A_WEEK {
         return false;
     }
     save.hut_sardines += 1;
@@ -260,11 +245,7 @@ pub fn bet_unit(save: &IglooSave) -> Shells {
     if let Some(unit) = *TEST_UNIT.lock().unwrap_or_else(|e| e.into_inner()) {
         return unit;
     }
-    two_figures(
-        bricks::minutes_of_work(save, 60)
-            .div_rem(u64::from(MAX_BET))
-            .0,
-    )
+    two_figures(bricks::minutes_of_work(save, 60).div_rem(u64::from(MAX_BET)).0)
 }
 
 /// Two figures kept, rounded down, and never under 1.
@@ -297,11 +278,7 @@ pub fn pot_unit(save: &IglooSave, chips: u32) -> Shells {
     if chips == 0 {
         return Shells::from(1u32);
     }
-    two_figures(
-        bricks::minutes_of_work(save, stake_time(chips).0)
-            .div_rem(u64::from(chips))
-            .0,
-    )
+    two_figures(bricks::minutes_of_work(save, stake_time(chips).0).div_rem(u64::from(chips)).0)
 }
 
 /// The friends' table: put a bet on `round`, out of the purse and into
@@ -309,31 +286,17 @@ pub fn pot_unit(save: &IglooSave, chips: u32) -> Shells {
 /// holds nothing, so that its bonus is known to be ours. False: it can't be.
 pub fn table_bet(save: &mut IglooSave, round: u64, amount: u32, fun: bool) -> bool {
     let shells = if fun { 0 } else { amount };
-    let unit = if fun {
-        Shells::from(1u32)
-    } else {
-        bet_unit(save)
-    };
+    let unit = if fun { Shells::from(1u32) } else { bet_unit(save) };
     if save.held.is_some() || !save.shells.pay(in_shells(shells.into(), unit)) {
         return false;
     }
-    save.held = Some(Held {
-        round,
-        shells,
-        unit,
-    });
+    save.held = Some(Held { round, shells, unit });
     true
 }
 
 /// Double, split or insurance: more on a bet of shells this PC holds.
 pub fn table_more(save: &mut IglooSave, round: u64, more: u32) -> bool {
-    let Some(held) = save
-        .held
-        .as_mut()
-        .filter(|h| h.round == round && h.shells > 0)
-    else {
-        return false;
-    };
+    let Some(held) = save.held.as_mut().filter(|h| h.round == round && h.shells > 0) else { return false };
     if !save.shells.pay(in_shells(more.into(), held.unit)) {
         return false;
     }
@@ -343,9 +306,7 @@ pub fn table_more(save: &mut IglooSave, round: u64, more: u32) -> bool {
 
 /// What was just put down never left: it couldn't be saved.
 pub fn table_undo(save: &mut IglooSave, more: u32, bet: bool) {
-    let Some(held) = save.held.as_mut() else {
-        return;
-    };
+    let Some(held) = save.held.as_mut() else { return };
     let back = more.min(held.shells);
     held.shells -= back;
     save.shells += in_shells(back.into(), held.unit);
@@ -357,8 +318,7 @@ pub fn table_undo(save: &mut IglooSave, more: u32, bet: bool) {
 /// A round of mine is over: what was held, less what was put down, plus what
 /// comes back.
 fn table_pay(save: &mut IglooSave, held: Held, over: &Settled) {
-    let left =
-        (u64::from(held.shells) + u64::from(over.back)).saturating_sub(u64::from(over.staked));
+    let left = (u64::from(held.shells) + u64::from(over.back)).saturating_sub(u64::from(over.staked));
     // Paid out, so never clamped to `PURSE`.
     save.shells += in_shells(left, held.unit);
     // A bet for fun holds nothing.
@@ -395,22 +355,14 @@ pub fn table_heard(save: &mut IglooSave, answer: &Answer, sure: bool) -> Vec<u64
             got.push(over.round);
         }
     }
-    let Some(held) = save.held.filter(|_| sure && answer.phase != Phase::Unknown) else {
-        return got;
-    };
+    let Some(held) = save.held.filter(|_| sure && answer.phase != Phase::Unknown) else { return got };
     let on_table = answer.round == held.round
         && answer.mine().is_some_and(|c| {
             // Before the deal what is held is exactly the bet: anything else
             // is another PC's, which the site took first.
             c.bet > 0
                 && (answer.phase != Phase::Betting
-                    || held.shells
-                        == if c.fun {
-                            0
-                        } else {
-                            c.bet + c.sides.iter().map(|s| s.chips).sum::<u32>()
-                        }
-                        && (c.unit.is_zero() || c.unit == held.unit.max(Shells::from(1u32))))
+                    || held.shells == if c.fun { 0 } else { c.bet + c.sides.iter().map(|s| s.chips).sum::<u32>() } && (c.unit.is_zero() || c.unit == held.unit.max(Shells::from(1u32))))
         });
     if !on_table {
         save.shells += in_shells(held.shells.into(), held.unit);
@@ -422,9 +374,7 @@ pub fn table_heard(save: &mut IglooSave, answer: &Answer, sure: bool) -> Vec<u64
 /// Nothing from the site for a long while: what is held comes back, and the
 /// round counts as settled, so it is never paid as well.
 pub fn table_give_up(save: &mut IglooSave) -> Shells {
-    let Some(held) = save.held.take() else {
-        return Shells::ZERO;
-    };
+    let Some(held) = save.held.take() else { return Shells::ZERO };
     let back = in_shells(held.shells.into(), held.unit);
     save.shells += back;
     save.last_paid = held.round;
@@ -453,11 +403,7 @@ pub fn solo_game(save: &mut IglooSave, id: u64, won: bool) -> Shells {
 /// The site's sum says what it was for and is the least paid; a sum the Walrus
 /// never pays is not.
 pub fn room_due(save: &mut IglooSave, due: &Due) -> Shells {
-    let most = if due.night {
-        MOST_NIGHT_DUE
-    } else {
-        MOST_GAME_DUE
-    };
+    let most = if due.night { MOST_NIGHT_DUE } else { MOST_GAME_DUE };
     if save.room_paid.contains(&due.id) || due.pay > most {
         return Shells::ZERO;
     }
@@ -504,9 +450,7 @@ pub fn fished(save: &mut IglooSave, fish: u32) -> u32 {
 /// Mr. Walrus slides over some shells: once a day, to somebody who is
 /// out of them and has nothing on the table.
 pub fn walrus_would_help(save: &IglooSave) -> bool {
-    save.total() < WALRUS_BELOW
-        && !save.today.walrus
-        && !save.table.playing()
+    save.total() < WALRUS_BELOW && !save.today.walrus && !save.table.playing()
         && save.held.is_none_or(|h| h.shells == 0)
         && save.poker.hold.is_none_or(|h| h.put().is_zero())
 }
@@ -525,9 +469,7 @@ pub fn walrus(save: &mut IglooSave) -> bool {
 
 /// Buy one treat, if there are shells for it.
 pub fn buy_treat(save: &mut IglooSave, treat: Treat) -> bool {
-    let Some(price) = treat.price() else {
-        return false;
-    };
+    let Some(price) = treat.price() else { return false };
     if !save.shells.pay(price) {
         return false;
     }
@@ -556,10 +498,7 @@ pub fn feed(save: &mut IglooSave, treat: Treat, favourite: Treat) -> Option<Fed>
     let before = save.jar;
     save.jar = save.jar.saturating_add(treat.jar());
     save.fed = save.fed.saturating_add(1);
-    let mut fed = Fed {
-        learned: Trick::known(save.jar).filter(|t| before < t.at()).last(),
-        ..Fed::default()
-    };
+    let mut fed = Fed { learned: Trick::known(save.jar).filter(|t| before < t.at()).last(), ..Fed::default() };
     if save.fed >= TREATS_A_WEEK && !save.bonus {
         save.bonus = true;
         fed.bonus = true;
@@ -585,15 +524,9 @@ pub struct Haul {
 /// A Night was cleared (never in practice).
 pub fn cleared(save: &mut IglooSave, night: usize, pearls: [bool; 3], aurora: bool) -> Haul {
     let had = save.night(night);
-    let mut haul = Haul {
-        first: !had.cleared,
-        jelly: aurora && !had.aurora,
-        ..Haul::default()
-    };
+    let mut haul = Haul { first: !had.cleared, jelly: aurora && !had.aurora, ..Haul::default() };
     let clear = if haul.first {
-        FIRST_CLEAR.get(night).map_or(Shells::ZERO, |least| {
-            worth(save, FIRST_CLEAR_MINUTES, *least)
-        })
+        FIRST_CLEAR.get(night).map_or(Shells::ZERO, |least| worth(save, FIRST_CLEAR_MINUTES, *least))
     } else if save.today.replays < REPLAYS_A_DAY {
         save.today.replays += 1;
         worth(save, REPLAY_MINUTES, REPLAY)
@@ -619,43 +552,20 @@ mod tests {
     fn the_first_game_against_buddies_pays_once_a_day() {
         let mut save = super::IglooSave::default();
         assert_eq!(super::solo_game(&mut save, 1, true), super::SOLO_WON);
-        assert_eq!(
-            (
-                super::solo_game(&mut save, 1, true),
-                super::solo_game(&mut save, 2, true)
-            ),
-            (0u32.into(), 0u32.into())
-        );
+        assert_eq!((super::solo_game(&mut save, 1, true), super::solo_game(&mut save, 2, true)), (0u32.into(), 0u32.into()));
         save.today = Default::default();
-        assert_eq!(
-            (
-                super::solo_game(&mut save, 1, true),
-                super::solo_game(&mut save, 3, false)
-            ),
-            (0u32.into(), super::SOLO_PLAYED.into())
-        );
+        assert_eq!((super::solo_game(&mut save, 1, true), super::solo_game(&mut save, 3, false)), (0u32.into(), super::SOLO_PLAYED.into()));
     }
 
     use super::*;
 
     #[test]
     fn the_walrus_counts_what_is_held() {
-        let mut s = IglooSave {
-            shells: 14u32.into(),
-            ..Default::default()
-        };
-        assert!(crate::games::village::hold_chip(
-            &mut s,
-            "p1".into(),
-            banada_core::village::Project::Bell,
-            10
-        ));
+        let mut s = IglooSave { shells: 14u32.into(), ..Default::default() };
+        assert!(crate::games::village::hold_chip(&mut s, "p1".into(), banada_core::village::Project::Bell, 10));
         assert!(walrus(&mut s));
         // Topped up to `WALRUS_TO` counting the ten set aside, not on top of them.
-        assert_eq!(
-            (s.shells, s.total()),
-            ((WALRUS_TO - 10).into(), WALRUS_TO.into())
-        );
+        assert_eq!((s.shells, s.total()), ((WALRUS_TO - 10).into(), WALRUS_TO.into()));
     }
     use crate::games::blackjack;
     use banada_core::table::Chair;
@@ -663,86 +573,39 @@ mod tests {
     #[test]
     fn the_day_pays_once_and_a_clock_turned_back_changes_nothing() {
         let mut s = IglooSave::default();
-        assert_eq!(
-            [opened(&mut s, 1), opened(&mut s, 1), opened(&mut s, 1)],
-            [WELCOME, 0, 0]
-        );
+        assert_eq!([opened(&mut s, 1), opened(&mut s, 1), opened(&mut s, 1)], [WELCOME, 0, 0]);
         s.today.walrus = true;
         fished(&mut s, 500);
         // The counter stands still while the clock is behind: all caps stay.
         assert_eq!(opened(&mut s, 1), 0);
         assert!(s.today.walrus && s.today.sardines == SARDINES_A_DAY);
         assert_eq!(opened(&mut s, 2), DAILY);
-        assert_eq!(
-            (s.shells, &s.today),
-            (
-                (WELCOME + DAILY).into(),
-                &Today {
-                    opened: true,
-                    ..Today::default()
-                }
-            )
-        );
+        assert_eq!((s.shells, &s.today), ((WELCOME + DAILY).into(), &Today { opened: true, ..Today::default() }));
     }
 
     #[test]
     fn the_hands_of_the_day_pay_once_for_each_day() {
         let mut s = IglooSave::default();
         let pay = banada_core::hands::REWARD_SHELLS;
-        assert_eq!(
-            [
-                hands(&mut s, 20),
-                hands(&mut s, 20),
-                hands(&mut s, 19),
-                hands(&mut s, 21)
-            ],
-            [pay, 0, 0, pay]
-        );
+        assert_eq!([hands(&mut s, 20), hands(&mut s, 20), hands(&mut s, 19), hands(&mut s, 21)], [pay, 0, 0, pay]);
         assert_eq!(s.shells, 2 * pay);
     }
 
     /// The site's answer: round 7 with my bet on it, or betting for `round`.
-    fn answer(
-        phase: Phase,
-        round: u64,
-        mine: Option<(u32, bool)>,
-        owed: &[(u64, u32, u32, bool)],
-    ) -> Answer {
-        let chair = mine.map(|(bet, fun)| Chair {
-            key: "a".into(),
-            bet,
-            fun,
-            ..Chair::default()
-        });
+    fn answer(phase: Phase, round: u64, mine: Option<(u32, bool)>, owed: &[(u64, u32, u32, bool)]) -> Answer {
+        let chair = mine.map(|(bet, fun)| Chair { key: "a".into(), bet, fun, ..Chair::default() });
         Answer {
             phase,
             round,
             me: chair.as_ref().map(|_| 0),
             seats: vec![chair.unwrap_or_default()],
-            owed: owed
-                .iter()
-                .map(|&(round, staked, back, bonus)| Settled {
-                    round,
-                    staked,
-                    back,
-                    bonus,
-                    at: 0,
-                })
-                .collect(),
+            owed: owed.iter().map(|&(round, staked, back, bonus)| Settled { round, staked, back, bonus, at: 0 }).collect(),
             ..Answer::default()
         }
     }
 
     fn holding(shells: u32, held: u32) -> IglooSave {
-        IglooSave {
-            shells: shells.into(),
-            held: Some(Held {
-                round: 7,
-                shells: held,
-                unit: Default::default(),
-            }),
-            ..IglooSave::default()
-        }
+        IglooSave { shells: shells.into(), held: Some(Held { round: 7, shells: held, unit: Default::default() }), ..IglooSave::default() }
     }
 
     fn money(s: &IglooSave) -> (u32, Option<u32>, u64) {
@@ -751,10 +614,7 @@ mod tests {
 
     #[test]
     fn a_bet_leaves_the_purse_for_held() {
-        let mut s = IglooSave {
-            shells: 100u32.into(),
-            ..IglooSave::default()
-        };
+        let mut s = IglooSave { shells: 100u32.into(), ..IglooSave::default() };
         assert!(!table_bet(&mut s, 7, 101, false), "can't afford it");
         assert!(!table_more(&mut s, 7, 5), "nothing held");
         let before = s.clone();
@@ -787,53 +647,26 @@ mod tests {
         let (unit, hour) = (bet_unit(&s), bricks::minutes_of_work(&s, 60));
         assert!(unit > 1u32);
         let top = unit.times(u64::from(MAX_BET));
-        assert!(
-            top <= hour && top.times(10) >= hour.times(9),
-            "{top:?} of {hour:?}"
-        );
+        assert!(top <= hour && top.times(10) >= hour.times(9), "{top:?} of {hour:?}");
         // Held, doubled, paid: all in the same chips.
         s.shells = unit.times(100);
         assert!(table_bet(&mut s, 7, 50, false) && table_more(&mut s, 7, 50));
         assert_eq!((s.shells, s.total()), (Shells::ZERO, unit.times(100)));
         let held = s.held.unwrap();
-        table_pay(
-            &mut s,
-            held,
-            &Settled {
-                round: 7,
-                staked: 100,
-                back: 200,
-                bonus: false,
-                at: 0,
-            },
-        );
+        table_pay(&mut s, held, &Settled { round: 7, staked: 100, back: 200, bonus: false, at: 0 });
         assert_eq!((s.shells, s.held), (unit.times(200), None));
     }
 
     #[test]
     fn a_table_bet_and_a_village_hold_are_both_still_the_players() {
-        use crate::games::{gift, village};
         use crate::services::year::{igloo_events, Event};
-        let start = IglooSave {
-            shells: 40u32.into(),
-            ..IglooSave::default()
-        };
+        use crate::games::{gift, village};
+        let start = IglooSave { shells: 40u32.into(), ..IglooSave::default() };
         let mut s = start.clone();
         assert!(table_bet(&mut s, 7, 20, false));
-        assert!(village::hold_chip(
-            &mut s,
-            "p1".into(),
-            banada_core::village::Project::Bell,
-            15
-        ));
-        assert_eq!(
-            (s.shells, s.total(), gift::purse(&s).shells),
-            (5u32.into(), 40u32.into(), 20u32.into())
-        );
-        assert!(
-            igloo_events(&start, &s).is_empty(),
-            "holding isn't spending"
-        );
+        assert!(village::hold_chip(&mut s, "p1".into(), banada_core::village::Project::Bell, 15));
+        assert_eq!((s.shells, s.total(), gift::purse(&s).shells), (5u32.into(), 40u32.into(), 20u32.into()));
+        assert!(igloo_events(&start, &s).is_empty(), "holding isn't spending");
         // Out of shells to spend, but not out of shells.
         assert!(!walrus_would_help(&s));
 
@@ -841,40 +674,14 @@ mod tests {
         let both = s.clone();
         assert!(village::settle(&mut s, "p1", 15));
         assert_eq!((money(&s), s.total()), ((5, Some(20), 0), 25u32.into()));
-        assert_eq!(
-            igloo_events(&both, &s),
-            [Event::Shells {
-                earned: 0u32.into(),
-                spent: 15u32.into()
-            }]
-        );
+        assert_eq!(igloo_events(&both, &s), [Event::Shells { earned: 0u32.into(), spent: 15u32.into() }]);
         // Or the table's first: the village's hold stays as it was.
         let mut s = both.clone();
-        table_heard(
-            &mut s,
-            &answer(Phase::Betting, 8, None, &[(7, 20, 0, false)]),
-            true,
-        );
-        assert_eq!(
-            (
-                money(&s),
-                s.village.pending.as_ref().map(|p| p.held),
-                s.total()
-            ),
-            ((5, None, 7), Some(15u32.into()), 20u32.into())
-        );
-        assert_eq!(
-            igloo_events(&both, &s),
-            [Event::Shells {
-                earned: 0u32.into(),
-                spent: 20u32.into()
-            }]
-        );
+        table_heard(&mut s, &answer(Phase::Betting, 8, None, &[(7, 20, 0, false)]), true);
+        assert_eq!((money(&s), s.village.pending.as_ref().map(|p| p.held), s.total()), ((5, None, 7), Some(15u32.into()), 20u32.into()));
+        assert_eq!(igloo_events(&both, &s), [Event::Shells { earned: 0u32.into(), spent: 20u32.into() }]);
         assert!(walrus(&mut s));
-        assert_eq!(
-            (s.total(), s.village.pending.as_ref().map(|p| p.held)),
-            (WALRUS_TO.into(), Some(15u32.into()))
-        );
+        assert_eq!((s.total(), s.village.pending.as_ref().map(|p| p.held)), (WALRUS_TO.into(), Some(15u32.into())));
 
         // Either one given back changes no total.
         for village_first in [true, false] {
@@ -885,14 +692,7 @@ mod tests {
                 table_give_up(&mut s);
             } else {
                 table_give_up(&mut s);
-                assert_eq!(
-                    (
-                        s.shells,
-                        s.village.pending.as_ref().map(|p| p.held),
-                        s.total()
-                    ),
-                    (25u32.into(), Some(15u32.into()), 40u32.into())
-                );
+                assert_eq!((s.shells, s.village.pending.as_ref().map(|p| p.held), s.total()), (25u32.into(), Some(15u32.into()), 40u32.into()));
                 village::settle(&mut s, "p1", 0);
             }
             assert_eq!((s.shells, s.total()), (40u32.into(), 40u32.into()));
@@ -901,18 +701,8 @@ mod tests {
         // The owner's editor saves the purse it was shown (without the table's
         // bet, as before the village): nothing counts twice.
         let mut s = both.clone();
-        let edit = banada_core::buddy::Edit {
-            purse: Some(gift::purse(&s)),
-            ..Default::default()
-        };
-        gift::apply(
-            &mut s,
-            &banada_core::buddy::Gift {
-                id: "e".into(),
-                edit: Some(edit),
-                ..Default::default()
-            },
-        );
+        let edit = banada_core::buddy::Edit { purse: Some(gift::purse(&s)), ..Default::default() };
+        gift::apply(&mut s, &banada_core::buddy::Gift { id: "e".into(), edit: Some(edit), ..Default::default() });
         assert_eq!((money(&s), s.total()), ((20, Some(20), 0), 40u32.into()));
         table_give_up(&mut s);
         village::settle(&mut s, "p1", 0);
@@ -922,14 +712,7 @@ mod tests {
     #[test]
     fn an_owed_round_is_paid_once() {
         // Won a doubled bet; and a split half lost; and everything lost.
-        for (held, staked, back, after) in [
-            (50, 50, 100, 150),
-            (100, 100, 200, 250),
-            (100, 100, 50, 100),
-            (50, 50, 0, 50),
-            (60, 50, 100, 160),
-            (50, 80, 0, 50),
-        ] {
+        for (held, staked, back, after) in [(50, 50, 100, 150), (100, 100, 200, 250), (100, 100, 50, 100), (50, 50, 0, 50), (60, 50, 100, 160), (50, 80, 0, 50)] {
             let mut s = holding(50, held);
             let over = answer(Phase::Betting, 8, None, &[(7, staked, back, false)]);
             assert_eq!(table_heard(&mut s, &over, true), [7]);
@@ -939,40 +722,19 @@ mod tests {
             assert_eq!(money(&s), (after, None, 7));
         }
         let mut s = holding(u32::MAX, 5);
-        table_heard(
-            &mut s,
-            &answer(Phase::Betting, 8, None, &[(7, 5, u32::MAX, true)]),
-            true,
-        );
+        table_heard(&mut s, &answer(Phase::Betting, 8, None, &[(7, 5, u32::MAX, true)]), true);
         // Paid out in full, past what a u32 counts, and the bonus on top.
-        assert_eq!(
-            s.shells,
-            Shells::from(u64::from(u32::MAX) * 2 + u64::from(BONUS_SHELLS))
-        );
+        assert_eq!(s.shells, Shells::from(u64::from(u32::MAX) * 2 + u64::from(BONUS_SHELLS)));
     }
 
     #[test]
     fn another_pcs_round_is_left_alone() {
-        let mut s = IglooSave {
-            shells: 100u32.into(),
-            last_paid: 3,
-            ..IglooSave::default()
-        };
-        assert!(table_heard(
-            &mut s,
-            &answer(Phase::Betting, 9, None, &[(7, 50, 100, true)]),
-            true
-        )
-        .is_empty());
+        let mut s = IglooSave { shells: 100u32.into(), last_paid: 3, ..IglooSave::default() };
+        assert!(table_heard(&mut s, &answer(Phase::Betting, 9, None, &[(7, 50, 100, true)]), true).is_empty());
         assert_eq!(money(&s), (100, None, 3));
         // Nor paid for by a PC that holds another round: that one comes back.
         let mut s = holding(100, 20);
-        assert!(table_heard(
-            &mut s,
-            &answer(Phase::Betting, 9, None, &[(5, 50, 100, false)]),
-            true
-        )
-        .is_empty());
+        assert!(table_heard(&mut s, &answer(Phase::Betting, 9, None, &[(5, 50, 100, false)]), true).is_empty());
         assert_eq!(money(&s), (120, None, 0));
     }
 
@@ -984,36 +746,17 @@ mod tests {
             (s.shells, s.held.is_some())
         };
         for phase in [Phase::Betting, Phase::Asking, Phase::Picking] {
-            assert_eq!(
-                back(phase, 7, Some((25, false)), true),
-                (10u32.into(), true),
-                "on the table"
-            );
+            assert_eq!(back(phase, 7, Some((25, false)), true), (10u32.into(), true), "on the table");
         }
         // The site started over, the round went on without me, or I was too late.
         assert_eq!(back(Phase::Betting, 9, None, true), (35u32.into(), false));
-        assert_eq!(
-            back(Phase::Picking, 9, Some((25, false)), true),
-            (35u32.into(), false)
-        );
-        assert_eq!(
-            back(Phase::Betting, 7, Some((0, false)), true),
-            (35u32.into(), false)
-        );
+        assert_eq!(back(Phase::Picking, 9, Some((25, false)), true), (35u32.into(), false));
+        assert_eq!(back(Phase::Betting, 7, Some((0, false)), true), (35u32.into(), false));
         // Another PC's bet was there first.
-        assert_eq!(
-            back(Phase::Betting, 7, Some((5, false)), true),
-            (35u32.into(), false)
-        );
-        assert_eq!(
-            back(Phase::Betting, 7, Some((25, true)), true),
-            (35u32.into(), false)
-        );
+        assert_eq!(back(Phase::Betting, 7, Some((5, false)), true), (35u32.into(), false));
+        assert_eq!(back(Phase::Betting, 7, Some((25, true)), true), (35u32.into(), false));
         // Not while the bet may still be on its way.
-        assert_eq!(
-            back(Phase::Betting, 7, Some((0, false)), false),
-            (10u32.into(), true)
-        );
+        assert_eq!(back(Phase::Betting, 7, Some((0, false)), false), (10u32.into(), true));
         assert_eq!(back(Phase::Unknown, 9, None, true), (10u32.into(), true));
     }
 
@@ -1024,14 +767,7 @@ mod tests {
         assert_eq!(money(&s), (35, None, 7));
         assert_eq!(table_give_up(&mut s), 0);
         // The site comes back with the round: only told `got`.
-        assert_eq!(
-            table_heard(
-                &mut s,
-                &answer(Phase::Betting, 9, None, &[(7, 25, 50, true)]),
-                true
-            ),
-            [7]
-        );
+        assert_eq!(table_heard(&mut s, &answer(Phase::Betting, 9, None, &[(7, 25, 50, true)]), true), [7]);
         assert_eq!(money(&s), (35, None, 7));
     }
 
@@ -1040,24 +776,14 @@ mod tests {
         let mut s = IglooSave::default();
         opened(&mut s, 1);
         s.shells = 0u32.into();
-        assert_eq!(
-            [0; 4].map(|_| table_bonus(&mut s)),
-            [BONUS_SHELLS, BONUS_SHELLS, BONUS_SHELLS, 0]
-        );
+        assert_eq!([0; 4].map(|_| table_bonus(&mut s)), [BONUS_SHELLS, BONUS_SHELLS, BONUS_SHELLS, 0]);
         opened(&mut s, 2);
         s.shells = 0u32.into();
         assert_eq!(table_bonus(&mut s), BONUS_SHELLS);
         // With the round it came with, also a bet for fun.
         let mut s = holding(0, 0);
-        table_heard(
-            &mut s,
-            &answer(Phase::Betting, 9, None, &[(7, 0, 0, true)]),
-            true,
-        );
-        assert_eq!(
-            (money(&s), s.today.table_bonuses),
-            ((BONUS_SHELLS, None, 7), 1)
-        );
+        table_heard(&mut s, &answer(Phase::Betting, 9, None, &[(7, 0, 0, true)]), true);
+        assert_eq!((money(&s), s.today.table_bonuses), ((BONUS_SHELLS, None, 7), 1));
     }
 
     #[test]
@@ -1070,13 +796,7 @@ mod tests {
     fn growing_up_pays_once_per_stage() {
         let mut s = IglooSave::default();
         assert_eq!(grew_up(&mut s, Stage::Hatchling), 0);
-        assert_eq!(
-            [
-                grew_up(&mut s, Stage::Fledgling),
-                grew_up(&mut s, Stage::Fledgling)
-            ],
-            [250, 0]
-        );
+        assert_eq!([grew_up(&mut s, Stage::Fledgling), grew_up(&mut s, Stage::Fledgling)], [250, 0]);
         // Two at once still pay both.
         assert_eq!(grew_up(&mut s, Stage::Elder), 3500);
         assert_eq!((s.shells, s.jellies), (3750u32.into(), 3));
@@ -1085,27 +805,17 @@ mod tests {
     #[test]
     fn fish_become_sardines_up_to_three_a_day() {
         let mut s = IglooSave::default();
-        assert_eq!(
-            [fished(&mut s, 24), fished(&mut s, 1), fished(&mut s, 30)],
-            [0, 1, 1]
-        );
+        assert_eq!([fished(&mut s, 24), fished(&mut s, 1), fished(&mut s, 30)], [0, 1, 1]);
         assert_eq!(s.fish, 5, "the rest counts next time");
         assert_eq!([fished(&mut s, 900), fished(&mut s, 900)], [1, 0]);
-        assert_eq!(
-            (s.sardines, s.fish),
-            (3, 24),
-            "nothing is saved up past the limit"
-        );
+        assert_eq!((s.sardines, s.fish), (3, 24), "nothing is saved up past the limit");
         opened(&mut s, 5);
         assert_eq!(fished(&mut s, 1), 1);
     }
 
     #[test]
     fn the_walrus_helps_once_a_day_and_not_while_a_bet_lies_there() {
-        let mut s = IglooSave {
-            shells: 25u32.into(),
-            ..Default::default()
-        };
+        let mut s = IglooSave { shells: 25u32.into(), ..Default::default() };
         assert!(!walrus(&mut s));
         s.shells = 24u32.into();
         assert!(walrus(&mut s));
@@ -1125,39 +835,14 @@ mod tests {
     fn nights_pay_first_then_a_little_up_to_a_limit() {
         let mut s = IglooSave::default();
         let first = cleared(&mut s, 0, [true, false, false], false);
-        assert_eq!(
-            first,
-            Haul {
-                shells: 125u32.into(),
-                first: true,
-                pearls: 1,
-                jelly: false
-            }
-        );
+        assert_eq!(first, Haul { shells: 125u32.into(), first: true, pearls: 1, jelly: false });
         let again = cleared(&mut s, 0, [true, true, false], true);
-        assert_eq!(
-            again,
-            Haul {
-                shells: 35u32.into(),
-                first: false,
-                pearls: 1,
-                jelly: true
-            }
-        );
-        assert_eq!(
-            cleared(&mut s, 0, [true, true, false], true),
-            Haul {
-                shells: 10u32.into(),
-                ..Haul::default()
-            }
-        );
+        assert_eq!(again, Haul { shells: 35u32.into(), first: false, pearls: 1, jelly: true });
+        assert_eq!(cleared(&mut s, 0, [true, true, false], true), Haul { shells: 10u32.into(), ..Haul::default() });
         for _ in 0..20 {
             cleared(&mut s, 0, [false; 3], false);
         }
-        assert_eq!(
-            (s.today.replays, s.shells, s.jellies),
-            (5, (100u32 + 50 + 50).into(), 1)
-        );
+        assert_eq!((s.today.replays, s.shells, s.jellies), (5, (100u32 + 50 + 50).into(), 1));
         // Another Night's first clear doesn't care about that limit.
         assert_eq!(cleared(&mut s, 5, [false; 3], false).shells, 400);
         opened(&mut s, 2);
@@ -1176,10 +861,7 @@ mod tests {
     #[test]
     fn payouts_are_minutes_of_the_village_and_never_less_than_before() {
         let mut s = village(600);
-        assert_eq!(
-            (worth(&s, 10, 20), worth(&s, 10, 9_000)),
-            (6_000u32.into(), 9_000u32.into())
-        );
+        assert_eq!((worth(&s, 10, 20), worth(&s, 10, 9_000)), (6_000u32.into(), 9_000u32.into()));
         assert_eq!(opened(&mut s, 1), 6_000u32);
         assert_eq!(opened(&mut s, 2), 6_000u32);
         assert_eq!(hands(&mut s, 1), 6_000u32);
@@ -1188,39 +870,15 @@ mod tests {
         assert_eq!(solo_game(&mut s, 1, true), 6_000u32);
         assert_eq!(table_bonus(&mut s), 3_000u32);
         assert_eq!(holdem::solo_prize(&mut s, 1), Some(6_000u32.into()));
-        assert_eq!(
-            cleared(&mut s, 0, [true, false, false], false).shells,
-            36_000u32 + 6_000
-        );
+        assert_eq!(cleared(&mut s, 0, [true, false, false], false).shells, 36_000u32 + 6_000);
         assert_eq!(cleared(&mut s, 0, [false; 3], false).shells, 3_000u32);
         // Once a stage, a day of work each.
         assert_eq!(grew_up(&mut s, Stage::Fledgling), 864_000u32);
         assert_eq!(grew_up(&mut s, Stage::Fledgling), 0u32);
         // A due says what it was for; the site's sum is the least.
-        let mut due = |id, night, pay| {
-            room_due(
-                &mut s,
-                &Due {
-                    id,
-                    night,
-                    pay,
-                    won: false,
-                },
-            )
-        };
-        assert_eq!(
-            [
-                due(2, false, 5),
-                due(3, true, 10),
-                due(4, true, 35),
-                due(5, true, 0)
-            ],
-            [9_000u32, 12_000, 36_000, 0].map(Shells::from)
-        );
-        assert_eq!(
-            [due(2, false, 5), due(6, false, MOST_GAME_DUE + 1)],
-            [Shells::ZERO; 2]
-        );
+        let mut due = |id, night, pay| room_due(&mut s, &Due { id, night, pay, won: false });
+        assert_eq!([due(2, false, 5), due(3, true, 10), due(4, true, 35), due(5, true, 0)], [9_000u32, 12_000, 36_000, 0].map(Shells::from));
+        assert_eq!([due(2, false, 5), due(6, false, MOST_GAME_DUE + 1)], [Shells::ZERO; 2]);
     }
 
     #[test]
@@ -1228,34 +886,23 @@ mod tests {
         let mut s = village(6_000);
         opened(&mut s, 1);
         cleared(&mut s, 0, [false; 3], false);
-        let paid: Vec<u32> = (0..7)
-            .map(|_| cleared(&mut s, 0, [false; 3], false).shells.up_to_u32())
-            .collect();
+        let paid: Vec<u32> = (0..7).map(|_| cleared(&mut s, 0, [false; 3], false).shells.up_to_u32()).collect();
         assert_eq!(paid, [30_000, 30_000, 30_000, 30_000, 30_000, 0, 0]);
     }
 
     #[test]
     fn every_pearl_together_is_eighteen() {
         let mut s = IglooSave::default();
-        let total: u32 = (0..6)
-            .map(|n| cleared(&mut s, n, [true; 3], false).pearls)
-            .sum();
+        let total: u32 = (0..6).map(|n| cleared(&mut s, n, [true; 3], false).pearls).sum();
         assert_eq!(total, 18);
         assert_eq!(s.shells, FIRST_CLEAR.iter().sum::<u32>() + 18 * PEARL);
     }
 
     #[test]
     fn five_treats_make_one_bonus_day_a_week() {
-        let mut s = IglooSave {
-            sardines: 40,
-            ..Default::default()
-        };
+        let mut s = IglooSave { sardines: 40, ..Default::default() };
         opened(&mut s, 1);
-        let week = |s: &mut IglooSave, n| {
-            (0..n)
-                .filter(|_| feed(s, Treat::Sardine, Treat::Jelly).unwrap().bonus)
-                .count()
-        };
+        let week = |s: &mut IglooSave, n| (0..n).filter(|_| feed(s, Treat::Sardine, Treat::Jelly).unwrap().bonus).count();
         assert_eq!(week(&mut s, 4), 0);
         assert_eq!(week(&mut s, 12), 1);
         opened(&mut s, 7);
@@ -1267,48 +914,24 @@ mod tests {
 
     #[test]
     fn treats_fill_the_jar_and_teach_tricks() {
-        let mut s = IglooSave {
-            sardines: 1,
-            salmon: 4,
-            jellies: 1,
-            ..Default::default()
-        };
-        let fed: Vec<Fed> = (0..4)
-            .map(|_| feed(&mut s, Treat::Salmon, Treat::Sardine).unwrap())
-            .collect();
-        assert_eq!(
-            fed.iter().map(|f| f.learned).collect::<Vec<_>>(),
-            [None, None, None, Some(Trick::Twirl)]
-        );
-        assert_eq!(
-            feed(&mut s, Treat::Salmon, Treat::Sardine),
-            None,
-            "none left"
-        );
-        assert!(
-            feed(&mut s, Treat::Sardine, Treat::Sardine)
-                .unwrap()
-                .found_favourite
-        );
+        let mut s = IglooSave { sardines: 1, salmon: 4, jellies: 1, ..Default::default() };
+        let fed: Vec<Fed> = (0..4).map(|_| feed(&mut s, Treat::Salmon, Treat::Sardine).unwrap()).collect();
+        assert_eq!(fed.iter().map(|f| f.learned).collect::<Vec<_>>(), [None, None, None, Some(Trick::Twirl)]);
+        assert_eq!(feed(&mut s, Treat::Salmon, Treat::Sardine), None, "none left");
+        assert!(feed(&mut s, Treat::Sardine, Treat::Sardine).unwrap().found_favourite);
         feed(&mut s, Treat::Jelly, Treat::Sardine).unwrap();
         assert_eq!((s.jar, s.favourite_known), (18, true));
     }
 
     #[test]
     fn treats_cost_shells_and_jelly_is_never_sold() {
-        let mut s = IglooSave {
-            shells: 80u32.into(),
-            ..Default::default()
-        };
+        let mut s = IglooSave { shells: 80u32.into(), ..Default::default() };
         assert!(buy_treat(&mut s, Treat::Salmon));
         assert!(!buy_treat(&mut s, Treat::Salmon));
         assert!(buy_treat(&mut s, Treat::Sardine));
         s.shells = 9999u32.into();
         assert!(!buy_treat(&mut s, Treat::Jelly));
-        assert_eq!(
-            (s.shells, s.sardines, s.salmon, s.jellies),
-            (9999u32.into(), 1, 1, 0)
-        );
+        assert_eq!((s.shells, s.sardines, s.salmon, s.jellies), (9999u32.into(), 1, 1, 0));
     }
 
     #[test]

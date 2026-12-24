@@ -31,28 +31,10 @@ fn request(help: &mut Help, ctx: &egui::Context) {
 /// How a session ended, for the friend: the text and whether it's a problem.
 fn over_text(over: &Over, owner: &str) -> (String, bool) {
     match over {
-        Over::Stopped => (
-            format!("Stopped. {} can't see this PC.", capital(owner)),
-            false,
-        ),
-        Over::Finished => (
-            format!(
-                "{} disconnected and can't see this PC any more.",
-                capital(owner)
-            ),
-            false,
-        ),
-        Over::Declined => (
-            format!("{} can't help right now. Try again later.", capital(owner)),
-            false,
-        ),
-        Over::NoAnswer => (
-            format!(
-                "{} didn't connect, so the request was closed. You can ask again.",
-                capital(owner)
-            ),
-            false,
-        ),
+        Over::Stopped => (format!("Stopped. {} can't see this PC.", capital(owner)), false),
+        Over::Finished => (format!("{} disconnected and can't see this PC any more.", capital(owner)), false),
+        Over::Declined => (format!("{} can't help right now. Try again later.", capital(owner)), false),
+        Over::NoAnswer => (format!("{} didn't connect, so the request was closed. You can ask again.", capital(owner)), false),
         Over::Failed(why) => (why.clone(), true),
     }
 }
@@ -65,9 +47,7 @@ fn level(ui: &mut egui::Ui) {
 /// "the owner" at the start of a sentence.
 fn capital(name: &str) -> String {
     let mut chars = name.chars();
-    chars
-        .next()
-        .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }
 
 impl HelpBar {
@@ -87,11 +67,9 @@ impl HelpBar {
     /// What it means and the button (a bottom-up layout: last line first).
     fn nav_button(&mut self, ui: &mut egui::Ui, owner: &str) {
         ui.label(
-            RichText::new(format!(
-                "If you ask, {owner} can see and use this PC until you press Stop."
-            ))
-            .size(12.0)
-            .color(kit::pal::muted()),
+            RichText::new(format!("If you ask, {owner} can see and use this PC until you press Stop."))
+                .size(12.0)
+                .color(kit::pal::muted()),
         );
         ui.add_space(space::XS);
         if kit::secondary_button(ui, "Request help", self.help.ready()) {
@@ -109,13 +87,9 @@ impl HelpBar {
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
                 let before = self.help.ready();
-                ui.allocate_ui_with_layout(
-                    vec2(230.0, 96.0),
-                    egui::Layout::bottom_up(egui::Align::Min),
-                    |ui| {
-                        self.nav_button(ui, owner);
-                    },
-                );
+                ui.allocate_ui_with_layout(vec2(230.0, 96.0), egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    self.nav_button(ui, owner);
+                });
                 if before && !self.help.ready() {
                     ui.close();
                 }
@@ -128,11 +102,7 @@ impl HelpBar {
         if let (State::Over(over), false) = (&state, self.noted) {
             self.noted = true;
             let (text, problem) = over_text(over, owner);
-            notes.push(
-                if problem { Level::Error } else { Level::Info },
-                "Request help",
-                text,
-            );
+            notes.push(if problem { Level::Error } else { Level::Info }, "Request help", text);
         }
         if state == State::Connected {
             self.overlay(ui.ctx(), owner);
@@ -157,8 +127,7 @@ impl HelpBar {
 
     fn bar(&mut self, ui: &mut egui::Ui, state: &State, owner: &str) {
         let stopping = self.help.stopping();
-        let say =
-            |ui: &mut egui::Ui, text: String| ui.label(RichText::new(text).color(kit::pal::text()));
+        let say = |ui: &mut egui::Ui, text: String| ui.label(RichText::new(text).color(kit::pal::text()));
         if let State::Over(over) = state {
             let (text, problem) = over_text(over, owner);
             let again = problem || matches!(over, Over::NoAnswer | Over::Declined);
@@ -167,18 +136,9 @@ impl HelpBar {
                 ui,
                 |ui| {
                     level(ui);
-                    ui.label(RichText::new(text).color(if problem {
-                        kit::pal::error()
-                    } else {
-                        kit::pal::text()
-                    }))
+                    ui.label(RichText::new(text).color(if problem { kit::pal::error() } else { kit::pal::text() }))
                 },
-                |ui| {
-                    (
-                        kit::small_button(ui, "OK", true),
-                        again && kit::small_button(ui, "Try again", ready),
-                    )
-                },
+                |ui| (kit::small_button(ui, "OK", true), again && kit::small_button(ui, "Try again", ready)),
             );
             if ok {
                 self.help.dismiss();
@@ -229,9 +189,7 @@ impl HelpBar {
     fn overlay(&mut self, ctx: &egui::Context, owner: &str) {
         // Top centre of the screen, where few games put anything.
         let at = *self.overlay_at.get_or_insert_with(|| {
-            let width = ctx
-                .input(|i| i.viewport().monitor_size)
-                .map_or(1280.0, |s| s.x);
+            let width = ctx.input(|i| i.viewport().monitor_size).map_or(1280.0, |s| s.x);
             egui::pos2(((width - OVERLAY_SIZE.x) / 2.0).max(0.0), 0.0)
         });
         let builder = egui::ViewportBuilder::default()
@@ -288,17 +246,13 @@ impl HelpBar {
     /// Debug builds: `BANADA_HELP_PREVIEW` shows a state, to check its look.
     #[cfg(debug_assertions)]
     pub fn preview_from_env(&self) {
-        let Ok(name) = std::env::var("BANADA_HELP_PREVIEW") else {
-            return;
-        };
+        let Ok(name) = std::env::var("BANADA_HELP_PREVIEW") else { return };
         self.help.pretend(match name.as_str() {
             "download" => State::Preparing(Some(0.4)),
             "preparing" => State::Preparing(None),
             "waiting" => State::Waiting,
             "connected" => State::Connected,
-            "failed" => State::Over(Over::Failed(
-                "Couldn't reach the server, so nobody was told.".into(),
-            )),
+            "failed" => State::Over(Over::Failed("Couldn't reach the server, so nobody was told.".into())),
             "finished" => State::Over(Over::Finished),
             _ => State::Idle,
         });

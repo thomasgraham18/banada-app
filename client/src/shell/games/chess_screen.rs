@@ -12,12 +12,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use banada_core::{
     buddy::{Buddy, Standing, Temper},
+    ranks::Branch,
     chess::{
         san,
         table::{Pace, Play, Strength, View},
         warn, Draw, End, Game, How, Kind, Move, Piece, Refused, Side, Square, Warning,
     },
-    ranks::Branch,
 };
 use banada_ui::{
     self as kit,
@@ -75,11 +75,7 @@ fn worry(game: &Game, m: Move, warning: Warning) -> String {
     match warning {
         Warning::MateNext => "That lets them checkmate you next move. Play it anyway?".to_owned(),
         Warning::Loose(at) => {
-            let kind = game
-                .position()
-                .after(m)
-                .at(at)
-                .map_or("piece", |p| kind_name(p.kind));
+            let kind = game.position().after(m).at(at).map_or("piece", |p| kind_name(p.kind));
             format!("Your {kind} on {at} can be taken there. Play it anyway?")
         }
     }
@@ -104,24 +100,11 @@ fn helped(view: &View, table: &Seated) -> bool {
 
 /// "Look out for me": on for Go easy until switched.
 fn lookout(ui: &egui::Ui, view: &View) -> bool {
-    ui.data(|d| d.get_temp::<bool>(egui::Id::unique("chess-lookout")))
-        .unwrap_or(view.strength == Strength::Easy)
+    ui.data(|d| d.get_temp::<bool>(egui::Id::unique("chess-lookout"))).unwrap_or(view.strength == Strength::Easy)
 }
 
-const STRENGTHS: [Strength; 4] = [
-    Strength::Easy,
-    Strength::Own,
-    Strength::Hard,
-    Strength::Walrus,
-];
-const PACES: [Pace; 6] = [
-    Pace::Standard,
-    Pace::Quick,
-    Pace::Long,
-    Pace::Day1,
-    Pace::Day3,
-    Pace::Day7,
-];
+const STRENGTHS: [Strength; 4] = [Strength::Easy, Strength::Own, Strength::Hard, Strength::Walrus];
+const PACES: [Pace; 6] = [Pace::Standard, Pace::Quick, Pace::Long, Pace::Day1, Pace::Day3, Pace::Day7];
 
 pub struct ChessScreen {
     choices: Choices,
@@ -163,10 +146,7 @@ impl Default for ChessScreen {
     fn default() -> Self {
         ChessScreen {
             // "Their own game", and a surprise for the side.
-            choices: Choices {
-                strength: 1,
-                ..Default::default()
-            },
+            choices: Choices { strength: 1, ..Default::default() },
             game: Game::new(),
             words: Vec::new(),
             seen: false,
@@ -192,9 +172,7 @@ impl Default for ChessScreen {
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
 /// The side a seat plays.
@@ -242,14 +220,8 @@ fn name_of(view: &View, seats: &[SeatFace], seat: usize) -> String {
 
 /// Whose rank stands before a seat's name: a friend's buddy's, when the name
 /// shown is that buddy's own.
-fn buddy_rank<'a>(
-    view: &View,
-    seats: &'a [SeatFace],
-    seat: usize,
-) -> Option<(Branch, &'a Standing)> {
-    let face = seats
-        .get(seat)
-        .filter(|f| f.buddy && view.strength != Strength::Walrus)?;
+fn buddy_rank<'a>(view: &View, seats: &'a [SeatFace], seat: usize) -> Option<(Branch, &'a Standing)> {
+    let face = seats.get(seat).filter(|f| f.buddy && view.strength != Strength::Walrus)?;
     Some((face.dressed.as_ref()?.branch(), face.standing.as_ref()?))
 }
 
@@ -261,11 +233,7 @@ fn status(view: &View, game: &Game, your: Option<usize>, seats: &[SeatFace]) -> 
         return match end {
             End::Won { by, how } => {
                 let loser = by.other();
-                let won = if mine == Some(by) {
-                    "You won.".to_owned()
-                } else {
-                    format!("{} won.", name(by))
-                };
+                let won = if mine == Some(by) { "You won.".to_owned() } else { format!("{} won.", name(by)) };
                 let lost = |did: &str, you_did: &str| match mine {
                     Some(s) if s == loser => format!("You {you_did}. {won}"),
                     _ => format!("{} {did}. {won}", name(loser)),
@@ -289,11 +257,7 @@ fn status(view: &View, game: &Game, your: Option<usize>, seats: &[SeatFace]) -> 
         };
     }
     let turn = game.position().turn();
-    let check = if game.position().in_check(turn) {
-        "Check! "
-    } else {
-        ""
-    };
+    let check = if game.position().in_check(turn) { "Check! " } else { "" };
     if mine == Some(turn) {
         return format!("{check}Your move.");
     }
@@ -353,11 +317,8 @@ impl ChessScreen {
             return;
         }
         let had = self.game.moves().len();
-        let goes_on =
-            self.seen && view.moves.len() >= had && view.moves[..had] == *self.game.moves();
-        let Some(game) = Game::from_moves(&view.moves) else {
-            return;
-        };
+        let goes_on = self.seen && view.moves.len() >= had && view.moves[..had] == *self.game.moves();
+        let Some(game) = Game::from_moves(&view.moves) else { return };
         let mut words = Vec::with_capacity(view.moves.len());
         let mut position = *game.start_position();
         for &m in &view.moves {
@@ -409,12 +370,8 @@ impl ChessScreen {
     /// How long the move at `ply` is shown.
     fn length(&mut self, ply: usize, hurried: bool) -> f32 {
         let before = self.game.at_ply(ply);
-        let Some(&m) = self.game.moves().get(ply) else {
-            return 0.0;
-        };
-        let Some(piece) = before.at(m.from) else {
-            return 0.0;
-        };
+        let Some(&m) = self.game.moves().get(ply) else { return 0.0 };
+        let Some(piece) = before.at(m.from) else { return 0.0 };
         if board::taken_by(&before, m).is_some() {
             let first = !self.captured.contains(&piece.kind);
             self.captured.push(piece.kind);
@@ -452,11 +409,7 @@ impl ChessScreen {
                     self.takes = self.length(self.shown, hurried);
                     self.progress = 0.0;
                 }
-                self.progress += if self.takes > 0.0 {
-                    dt / self.takes
-                } else {
-                    1.0
-                };
+                self.progress += if self.takes > 0.0 { dt / self.takes } else { 1.0 };
                 if self.progress >= 1.0 {
                     self.arrive(self.shown + 1);
                 }
@@ -469,11 +422,7 @@ impl ChessScreen {
             busy = true;
         }
         if ended && self.end < 1.0 {
-            self.end = if moves {
-                (self.end + dt / END_SCENE).min(1.0)
-            } else {
-                1.0
-            };
+            self.end = if moves { (self.end + dt / END_SCENE).min(1.0) } else { 1.0 };
             busy = true;
         }
         busy
@@ -517,22 +466,14 @@ impl ChessScreen {
         let side = set.square * 8.0;
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
         let flip = table.your.is_some_and(|s| side_of(view, s) == Side::Black);
-        let geo = Geometry {
-            rect,
-            square: set.square,
-            flip,
-        };
+        let geo = Geometry { rect, square: set.square, flip };
         let mine = self.my_turn(view, table.your);
         let mut play = None;
         let id = ui.scope_id().with("chess-square");
         let pointer = ui.input(|i| i.pointer.interact_pos());
 
         for sq in Square::all() {
-            let response = ui.interact(
-                geo.rect_of(sq),
-                id.with(sq.index()),
-                Sense::click_and_drag(),
-            );
+            let response = ui.interact(geo.rect_of(sq), id.with(sq.index()), Sense::click_and_drag());
             let piece = self.game.position().at(sq);
             let name = match piece {
                 Some(p) => format!("{sq}, {} {}", side_name(p.side), kind_name(p.kind)),
@@ -543,13 +484,7 @@ impl ChessScreen {
                 continue;
             }
             let own = piece.is_some_and(|p| p.side == self.game.position().turn());
-            if own
-                || self.selected.is_some_and(|from| {
-                    board::moves_from(&self.game, from)
-                        .iter()
-                        .any(|m| m.to == sq)
-                })
-            {
+            if own || self.selected.is_some_and(|from| board::moves_from(&self.game, from).iter().any(|m| m.to == sq)) {
                 response.clone().on_hover_cursor(CursorIcon::PointingHand);
             }
             if response.drag_started() && own {
@@ -576,13 +511,8 @@ impl ChessScreen {
             }
         }
 
-        let drag = self
-            .dragging
-            .then_some(self.selected)
-            .flatten()
-            .zip(pointer);
-        let moving = (self.shown < self.game.moves().len())
-            .then(|| (self.shown, self.progress.clamp(0.0, 1.0)));
+        let drag = self.dragging.then_some(self.selected).flatten().zip(pointer);
+        let moving = (self.shown < self.game.moves().len()).then(|| (self.shown, self.progress.clamp(0.0, 1.0)));
         let scene = Scene {
             game: &self.game,
             set,
@@ -602,25 +532,18 @@ impl ChessScreen {
             let turn = self.game.position().turn();
             let mut hovered = None;
             for (i, (cell, kind)) in cells.into_iter().zip(Kind::PROMOTIONS).enumerate() {
-                let response = ui
-                    .interact(cell, id.with(("promote", i)), Sense::click())
-                    .on_hover_cursor(CursorIcon::PointingHand);
+                let response = ui.interact(cell, id.with(("promote", i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
                 let name = format!("Make it a {}", kind_name(kind));
                 response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
                 if response.hovered() {
                     hovered = Some(i);
                 }
                 if response.clicked() {
-                    play = Some(Play::Move(Move {
-                        from,
-                        to,
-                        promo: Some(kind),
-                    }));
+                    play = Some(Play::Move(Move { from, to, promo: Some(kind) }));
                 }
             }
             board::paint_picker(&painter, &set, turn, cells, rect, hovered);
-            let clicked_off = ui.input(|i| i.pointer.primary_clicked())
-                && pointer.is_some_and(|p| !cells.iter().any(|c| c.contains(p)));
+            let clicked_off = ui.input(|i| i.pointer.primary_clicked()) && pointer.is_some_and(|p| !cells.iter().any(|c| c.contains(p)));
             if clicked_off || play.is_some() {
                 (self.promoting, self.selected) = (None, None);
             }
@@ -634,48 +557,20 @@ impl ChessScreen {
         let turn = view.end.is_none() && self.game.position().turn() == side;
         ui.horizontal(|ui| {
             let name = name_of(view, table.seats, seat);
-            let color = if turn {
-                kit::accent()
-            } else {
-                kit::pal::warm_white()
-            };
+            let color = if turn { kit::accent() } else { kit::pal::warm_white() };
             // The rank before a friend's buddy's own name, where the whole row still fits.
-            let mark = buddy_rank(view, table.seats, seat).map(|(branch, standing)| {
-                levels::rank_mark(ui.painter(), branch, standing, text_strong(16.0), color)
-            });
-            let whole = |words: &str, font| {
-                ui.painter()
-                    .layout_no_wrap(words.to_owned(), font, color)
-                    .size()
-                    .x
-            };
-            let rest = whole(&name, text_strong(16.0))
-                + whole(side_name(side), mono(11.0))
-                + whole("Check", text_strong(13.0))
-                + 3.0 * ui.spacing().item_spacing.x;
+            let mark = buddy_rank(view, table.seats, seat).map(|(branch, standing)| levels::rank_mark(ui.painter(), branch, standing, text_strong(16.0), color));
+            let whole = |words: &str, font| ui.painter().layout_no_wrap(words.to_owned(), font, color).size().x;
+            let rest = whole(&name, text_strong(16.0)) + whole(side_name(side), mono(11.0)) + whole("Check", text_strong(13.0)) + 3.0 * ui.spacing().item_spacing.x;
             if let Some(mark) = mark.filter(|m| m.width() + rest <= ui.available_width()) {
-                let (rect, _) = ui.allocate_exact_size(
-                    vec2(mark.width() - ui.spacing().item_spacing.x, 20.0),
-                    Sense::hover(),
-                );
+                let (rect, _) = ui.allocate_exact_size(vec2(mark.width() - ui.spacing().item_spacing.x, 20.0), Sense::hover());
                 let bar = mark.paint(ui.painter(), rect.left_center());
                 levels::classified_hover(ui, bar);
             }
-            ui.add(
-                egui::Label::new(RichText::new(name).font(text_strong(16.0)).color(color))
-                    .truncate(),
-            );
-            ui.label(
-                RichText::new(side_name(side))
-                    .font(mono(11.0))
-                    .color(kit::pal::muted()),
-            );
+            ui.add(egui::Label::new(RichText::new(name).font(text_strong(16.0)).color(color)).truncate());
+            ui.label(RichText::new(side_name(side)).font(mono(11.0)).color(kit::pal::muted()));
             if turn && self.game.position().in_check(side) {
-                ui.label(
-                    RichText::new("Check")
-                        .font(text_strong(13.0))
-                        .color(kit::pal::error()),
-                );
+                ui.label(RichText::new("Check").font(text_strong(13.0)).color(kit::pal::error()));
             }
         });
         if !view.untimed {
@@ -686,123 +581,52 @@ impl ChessScreen {
                 _ if turn => format!("{} left to move", clock(ms, true)),
                 _ => format!("{} a move", clock(view.pace.clock().0, true)),
             };
-            let color = if turn && ms < 30_000 {
-                kit::pal::error()
-            } else if turn {
-                kit::pal::warm_white()
-            } else {
-                kit::pal::muted()
-            };
-            ui.label(
-                RichText::new(line)
-                    .font(mono(if by_post { 13.0 } else { 18.0 }))
-                    .color(color),
-            );
+            let color = if turn && ms < 30_000 { kit::pal::error() } else if turn { kit::pal::warm_white() } else { kit::pal::muted() };
+            ui.label(RichText::new(line).font(mono(if by_post { 13.0 } else { 18.0 })).color(color));
         }
         // What this side has taken, as plain figurines, in the usual order.
         let mut taken = self.game.taken(side);
         taken.sort_by_key(|k| k.worth() * 10 + k.index() as i32);
         let lead = self.game.lead(side);
-        let (rect, response) =
-            ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
-        let set = Set {
-            kings: [King::Walrus, King::Walrus],
-            classic: true,
-            square: 20.0,
-        };
-        let step = if taken.is_empty() {
-            0.0
-        } else {
-            ((rect.width() - 50.0) / taken.len() as f32).min(14.0)
-        };
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
+        let set = Set { kings: [King::Walrus, King::Walrus], classic: true, square: 20.0 };
+        let step = if taken.is_empty() { 0.0 } else { ((rect.width() - 50.0) / taken.len() as f32).min(14.0) };
         for (i, &kind) in taken.iter().enumerate() {
             let foot = pos2(rect.left() + 10.0 + step * i as f32, rect.bottom());
-            paint_piece(
-                ui.painter(),
-                &set,
-                Piece {
-                    side: side.other(),
-                    kind,
-                },
-                foot,
-                Moment::Stand,
-            );
+            paint_piece(ui.painter(), &set, Piece { side: side.other(), kind }, foot, Moment::Stand);
         }
         if lead > 0 {
-            let x = rect.left()
-                + if taken.is_empty() {
-                    0.0
-                } else {
-                    22.0 + step * (taken.len() - 1) as f32
-                };
-            ui.painter().text(
-                pos2(x, rect.center().y),
-                egui::Align2::LEFT_CENTER,
-                format!("+{lead}"),
-                mono(12.0),
-                kit::pal::muted(),
-            );
+            let x = rect.left() + if taken.is_empty() { 0.0 } else { 22.0 + step * (taken.len() - 1) as f32 };
+            ui.painter().text(pos2(x, rect.center().y), egui::Align2::LEFT_CENTER, format!("+{lead}"), mono(12.0), kit::pal::muted());
         }
         let words: Vec<&str> = taken.iter().map(|&k| kind_name(k)).collect();
-        let said = if words.is_empty() {
-            format!("{} has taken nothing", side_name(side))
-        } else {
-            format!("{} has taken: {}", side_name(side), words.join(", "))
-        };
+        let said = if words.is_empty() { format!("{} has taken nothing", side_name(side)) } else { format!("{} has taken: {}", side_name(side), words.join(", ")) };
         response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &said));
     }
 
     fn move_list(&self, ui: &mut egui::Ui, height: f32) {
-        egui::ScrollArea::vertical()
-            .id_salt("chess-moves")
-            .max_height(height)
-            .min_scrolled_height(height)
-            .auto_shrink([false, false])
-            .stick_to_bottom(true)
-            .show(ui, |ui| {
-                if self.words.is_empty() {
-                    ui.label(
-                        RichText::new(
-                            "White moves first. Click a piece, then where it goes, or drag it.",
-                        )
-                        .font(text(13.0))
-                        .color(kit::pal::muted()),
-                    );
-                }
-                for (i, pair) in self.words.chunks(2).enumerate() {
-                    let line = format!(
-                        "{:>3}. {:<8}{}",
-                        i + 1,
-                        pair[0],
-                        pair.get(1).map_or("", String::as_str)
-                    );
-                    ui.label(RichText::new(line).font(mono(13.0)));
-                }
-            });
+        egui::ScrollArea::vertical().id_salt("chess-moves").max_height(height).min_scrolled_height(height).auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
+            if self.words.is_empty() {
+                ui.label(RichText::new("White moves first. Click a piece, then where it goes, or drag it.").font(text(13.0)).color(kit::pal::muted()));
+            }
+            for (i, pair) in self.words.chunks(2).enumerate() {
+                let line = format!("{:>3}. {:<8}{}", i + 1, pair[0], pair.get(1).map_or("", String::as_str));
+                ui.label(RichText::new(line).font(mono(13.0)));
+            }
+        });
     }
 
     /// Resign, the draw offers, and what to do once it is over.
     fn buttons(&mut self, ui: &mut egui::Ui, table: &Seated, view: &View) -> Option<Play> {
         let seat = table.your?;
         if view.end.is_some() {
-            ui.label(
-                RichText::new("Press All tables for another game.")
-                    .font(text(13.0))
-                    .color(kit::pal::muted()),
-            );
+            ui.label(RichText::new("Press All tables for another game.").font(text(13.0)).color(kit::pal::muted()));
             return None;
         }
         let other = name_of(view, table.seats, 1 - seat.min(1));
         let mut play = None;
         if let Some((m, warning)) = self.pending {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(worry(&self.game, m, warning))
-                        .font(text_strong(14.0))
-                        .color(kit::pal::amber()),
-                )
-                .wrap(),
-            );
+            ui.add(egui::Label::new(RichText::new(worry(&self.game, m, warning)).font(text_strong(14.0)).color(kit::pal::amber())).wrap());
             ui.horizontal_wrapped(|ui| {
                 if kit::small_button(ui, "Play it", true) {
                     (play, self.pending, self.selected) = (Some(Play::Move(m)), None, None);
@@ -812,11 +636,7 @@ impl ChessScreen {
                 }
             });
         } else if view.offer == Some(1 - seat.min(1)) {
-            ui.label(
-                RichText::new(format!("{other} offers a draw."))
-                    .font(text_strong(14.0))
-                    .color(kit::pal::amber()),
-            );
+            ui.label(RichText::new(format!("{other} offers a draw.")).font(text_strong(14.0)).color(kit::pal::amber()));
             ui.horizontal_wrapped(|ui| {
                 if kit::small_button(ui, "Accept", true) {
                     play = Some(Play::AcceptDraw);
@@ -827,14 +647,7 @@ impl ChessScreen {
             });
         } else if view.later == Some(1 - seat.min(1)) {
             let words = format!("{other} asks to carry on later: by post, 3 days a move.");
-            ui.add(
-                egui::Label::new(
-                    RichText::new(words)
-                        .font(text_strong(14.0))
-                        .color(kit::pal::amber()),
-                )
-                .wrap(),
-            );
+            ui.add(egui::Label::new(RichText::new(words).font(text_strong(14.0)).color(kit::pal::amber())).wrap());
             ui.horizontal_wrapped(|ui| {
                 if kit::small_button(ui, "Carry on later", true) {
                     play = Some(Play::AcceptLater);
@@ -844,11 +657,7 @@ impl ChessScreen {
                 }
             });
         } else if self.asking_resign {
-            ui.label(
-                RichText::new("Resign this game?")
-                    .font(text_strong(14.0))
-                    .color(kit::pal::amber()),
-            );
+            ui.label(RichText::new("Resign this game?").font(text_strong(14.0)).color(kit::pal::amber()));
             ui.horizontal_wrapped(|ui| {
                 if kit::small_button(ui, "Yes, resign", true) {
                     (play, self.asking_resign) = (Some(Play::Resign), false);
@@ -860,29 +669,18 @@ impl ChessScreen {
         } else {
             // One offer for each move of one's own: again after a move by
             // both. The "no" stays up until the move after that.
-            let since = self
-                .offered
-                .map(|at| self.game.moves().len().saturating_sub(at));
+            let since = self.offered.map(|at| self.game.moves().len().saturating_sub(at));
             let asked = since.is_some_and(|n| n < 2);
             // Between friends playing live, for fun.
-            let can_wait = !view.untimed
-                && !view.pot
-                && !view.pace.by_post()
-                && table.seats.get(1 - seat.min(1)).is_some_and(|f| !f.buddy);
-            let waited = self
-                .asked_later
-                .is_some_and(|at| self.game.moves().len().saturating_sub(at) < 2);
+            let can_wait = !view.untimed && !view.pot && !view.pace.by_post() && table.seats.get(1 - seat.min(1)).is_some_and(|f| !f.buddy);
+            let waited = self.asked_later.is_some_and(|at| self.game.moves().len().saturating_sub(at) < 2);
             let said = match () {
                 _ if view.later == Some(seat) => "You asked to carry on later.".to_owned(),
                 _ if view.offer == Some(seat) => "You offered a draw.".to_owned(),
                 _ if since.is_some_and(|n| n <= 2) => format!("{other} wants to play on."),
                 _ => String::new(),
             };
-            ui.label(
-                RichText::new(said)
-                    .font(text(13.0))
-                    .color(kit::pal::muted()),
-            );
+            ui.label(RichText::new(said).font(text(13.0)).color(kit::pal::muted()));
             ui.horizontal_wrapped(|ui| {
                 if kit::small_button(ui, "Resign", true) {
                     self.asking_resign = true;
@@ -890,11 +688,8 @@ impl ChessScreen {
                 if kit::small_button(ui, "Offer a draw", view.offer.is_none() && !asked) {
                     (play, self.offered) = (Some(Play::OfferDraw), Some(self.game.moves().len()));
                 }
-                if can_wait
-                    && kit::small_button(ui, "Carry on later", view.later.is_none() && !waited)
-                {
-                    (play, self.asked_later) =
-                        (Some(Play::OfferLater), Some(self.game.moves().len()));
+                if can_wait && kit::small_button(ui, "Carry on later", view.later.is_none() && !waited) {
+                    (play, self.asked_later) = (Some(Play::OfferLater), Some(self.game.moves().len()));
                 }
             });
         }
@@ -908,20 +703,11 @@ impl ChessScreen {
         if view.end.is_none() {
             let moved = self.game.moves().len() > usize::from(side_of(view, seat) == Side::Black);
             ui.horizontal_wrapped(|ui| {
-                if kit::small_button(
-                    ui,
-                    &format!("Take back ({})", view.backs_left),
-                    view.backs_left > 0 && moved,
-                ) {
+                if kit::small_button(ui, &format!("Take back ({})", view.backs_left), view.backs_left > 0 && moved) {
                     play = Some(Play::TakeBack);
                 }
-                let may =
-                    view.hints_left > 0 && view.hint.is_none() && self.my_turn(view, table.your);
-                if kit::small_button(
-                    ui,
-                    &format!("What would you do? ({})", view.hints_left),
-                    may,
-                ) {
+                let may = view.hints_left > 0 && view.hint.is_none() && self.my_turn(view, table.your);
+                if kit::small_button(ui, &format!("What would you do? ({})", view.hints_left), may) {
                     play = Some(Play::Hint);
                 }
             });
@@ -937,13 +723,7 @@ impl ChessScreen {
         play
     }
 
-    fn panel(
-        &mut self,
-        ui: &mut egui::Ui,
-        table: &Seated,
-        view: &View,
-        height: f32,
-    ) -> Option<Play> {
+    fn panel(&mut self, ui: &mut egui::Ui, table: &Seated, view: &View, height: f32) -> Option<Play> {
         let bottom = table.your.map_or(Side::White, |s| side_of(view, s));
         let top_of_panel = ui.cursor().top();
         self.plate(ui, table, view, bottom.other());
@@ -955,14 +735,7 @@ impl ChessScreen {
             None if self.my_turn(view, table.your) => kit::accent(),
             None => kit::pal::warm_white(),
         };
-        ui.add(
-            egui::Label::new(
-                RichText::new(line)
-                    .font(text_strong(if view.end.is_some() { 18.0 } else { 15.0 }))
-                    .color(color),
-            )
-            .wrap(),
-        );
+        ui.add(egui::Label::new(RichText::new(line).font(text_strong(if view.end.is_some() { 18.0 } else { 15.0 })).color(color)).wrap());
         let last = self.game.moves().len().checked_sub(1).and_then(|i| {
             let before = self.game.at_ply(i);
             let m = self.game.moves()[i];
@@ -975,33 +748,11 @@ impl ChessScreen {
             _ => None,
         };
         if let Some(note) = note {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(note)
-                        .font(text(13.0))
-                        .color(kit::pal::amber()),
-                )
-                .wrap(),
-            );
+            ui.add(egui::Label::new(RichText::new(note).font(text(13.0)).color(kit::pal::amber())).wrap());
         }
-        if let Some(piece) = view
-            .hint
-            .filter(|_| self.my_turn(view, table.your))
-            .and_then(|at| self.game.position().at(at))
-        {
-            let temper = table
-                .your
-                .and_then(|s| table.seats.get(s))
-                .and_then(|f| f.dressed.as_ref())
-                .map(|d| d.buddy.temper);
-            ui.add(
-                egui::Label::new(
-                    RichText::new(pointing(temper, kind_name(piece.kind)))
-                        .font(text_strong(13.0))
-                        .color(kit::pal::amber()),
-                )
-                .wrap(),
-            );
+        if let Some(piece) = view.hint.filter(|_| self.my_turn(view, table.your)).and_then(|at| self.game.position().at(at)) {
+            let temper = table.your.and_then(|s| table.seats.get(s)).and_then(|f| f.dressed.as_ref()).map(|d| d.buddy.temper);
+            ui.add(egui::Label::new(RichText::new(pointing(temper, kind_name(piece.kind))).font(text_strong(13.0)).color(kit::pal::amber())).wrap());
         }
         ui.add_space(space::S);
 
@@ -1014,17 +765,12 @@ impl ChessScreen {
         };
         let list = (height - (ui.cursor().top() - top_of_panel) - below).max(40.0);
         if help && self.how {
-            egui::ScrollArea::vertical()
-                .id_salt("chess-how")
-                .max_height(list)
-                .min_scrolled_height(list)
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    for line in HOW {
-                        ui.add(egui::Label::new(RichText::new(line).font(text(13.0))).wrap());
-                    }
-                });
+            egui::ScrollArea::vertical().id_salt("chess-how").max_height(list).min_scrolled_height(list).auto_shrink([false, false]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                for line in HOW {
+                    ui.add(egui::Label::new(RichText::new(line).font(text(13.0))).wrap());
+                }
+            });
         } else {
             self.move_list(ui, list);
         }
@@ -1040,18 +786,8 @@ impl ChessScreen {
         let classic = egui::Id::unique("chess-classic");
         let now = ui.data(|d| d.get_temp::<bool>(classic)).unwrap_or(false);
         ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("Pieces")
-                    .font(text(13.0))
-                    .color(kit::pal::muted()),
-            );
-            if let Some(i) = kit::segmented(
-                ui,
-                ["Buddies", "Classic"],
-                usize::from(now),
-                [kit::accent(); 2],
-                true,
-            ) {
+            ui.label(RichText::new("Pieces").font(text(13.0)).color(kit::pal::muted()));
+            if let Some(i) = kit::segmented(ui, ["Buddies", "Classic"], usize::from(now), [kit::accent(); 2], true) {
                 ui.data_mut(|d| d.insert_temp(classic, i == 1));
             }
         });
@@ -1078,16 +814,13 @@ impl Screen for ChessScreen {
         if self.advance(dt, view.end.is_some(), table.moves, hurried) {
             ui.ctx().request_repaint();
         } else if live {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(200));
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
         }
 
         let room = ui.available_size();
         let square = square_for(room);
         let panel = (room.x - square * 8.0 - GAP).clamp(PANEL_MIN.min(room.x), PANEL_MAX);
-        let classic = ui
-            .data(|d| d.get_temp::<bool>(egui::Id::unique("chess-classic")))
-            .unwrap_or(false);
+        let classic = ui.data(|d| d.get_temp::<bool>(egui::Id::unique("chess-classic"))).unwrap_or(false);
         let plain = Dressed::plain(Buddy::of("chess"));
         let kings = [Side::White, Side::Black].map(|side| {
             let face = table.seats.get(seat_of(&view, side));
@@ -1097,25 +830,15 @@ impl Screen for ChessScreen {
                 None => King::Buddy(&plain),
             }
         });
-        let set = Set {
-            kings,
-            classic,
-            square,
-        };
+        let set = Set { kings, classic, square };
         let mut play = None;
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             // The board and its panel stand in the middle of the page.
-            ui.add_space(
-                ((room.x - square * 8.0 - GAP - panel) / 2.0)
-                    .floor()
-                    .max(0.0),
-            );
+            ui.add_space(((room.x - square * 8.0 - GAP - panel) / 2.0).floor().max(0.0));
             play = self.board(ui, table, &view, set);
             if let Some(Play::Move(m)) = play {
-                let warning = (helped(&view, table) && lookout(ui, &view))
-                    .then(|| warn(&self.game, m))
-                    .flatten();
+                let warning = (helped(&view, table) && lookout(ui, &view)).then(|| warn(&self.game, m)).flatten();
                 if let Some(warning) = warning {
                     (play, self.dropped) = (None, None);
                     (self.pending, self.selected) = (Some((m, warning)), Some(m.from));
@@ -1123,17 +846,13 @@ impl Screen for ChessScreen {
             }
             ui.add_space(GAP);
             let height = square * 8.0;
-            ui.allocate_ui_with_layout(
-                vec2(panel, height),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    ui.set_width(panel);
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    if let Some(p) = self.panel(ui, table, &view, height) {
-                        play = Some(p);
-                    }
-                },
-            );
+            ui.allocate_ui_with_layout(vec2(panel, height), egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_width(panel);
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if let Some(p) = self.panel(ui, table, &view, height) {
+                    play = Some(p);
+                }
+            });
         });
         play.and_then(|p| serde_json::to_value(p).ok())
     }
@@ -1144,45 +863,23 @@ impl Screen for ChessScreen {
         let by = kit::fit::flowing(ui);
         let label = |ui: &mut egui::Ui, words: &str| {
             ui.add_space(space::XS * by);
-            ui.label(
-                RichText::new(words)
-                    .font(text(13.0 * by))
-                    .color(kit::pal::muted()),
-            );
+            ui.label(RichText::new(words).font(text(13.0 * by)).color(kit::pal::muted()));
         };
         label(ui, "How hard buddies try");
         ui.horizontal(|ui| {
-            if let Some(i) = kit::segmented(
-                ui,
-                ["Go easy", "Their own game", "Try hard", "Mr. Walrus"],
-                choices.strength,
-                colors,
-                true,
-            ) {
+            if let Some(i) = kit::segmented(ui, ["Go easy", "Their own game", "Try hard", "Mr. Walrus"], choices.strength, colors, true) {
                 choices.strength = i;
             }
         });
         label(ui, "You play");
         ui.horizontal(|ui| {
-            if let Some(i) = kit::segmented(
-                ui,
-                ["Surprise me", "White", "Black"],
-                choices.side,
-                [kit::accent(); 3],
-                true,
-            ) {
+            if let Some(i) = kit::segmented(ui, ["Surprise me", "White", "Black"], choices.side, [kit::accent(); 3], true) {
                 choices.side = i;
             }
         });
         label(ui, "Clock with friends (none against buddies)");
         ui.horizontal(|ui| {
-            if let Some(i) = kit::segmented(
-                ui,
-                ["10 min", "5 min", "30 min", "1 day", "3 days", "7 days"],
-                choices.pace,
-                [kit::accent(); 6],
-                true,
-            ) {
+            if let Some(i) = kit::segmented(ui, ["10 min", "5 min", "30 min", "1 day", "3 days", "7 days"], choices.pace, [kit::accent(); 6], true) {
                 choices.pace = i;
             }
         });

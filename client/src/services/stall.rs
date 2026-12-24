@@ -19,7 +19,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::log;
 use banada_core::{
     error::{Error, Result},
     fetch::{self, Want},
@@ -27,6 +26,7 @@ use banada_core::{
     signed::{self, VerifyingKey},
     stall::{self, Pack, Picture, Thing, MAX_PICTURE},
 };
+use super::log;
 
 /// The list as last got: its signature on the first line, then its bytes, in
 /// one file so the two never part.
@@ -59,11 +59,7 @@ impl Shelf {
 /// At most `most` bytes of the file, and no more read than that.
 fn read(path: &Path, most: u64) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
-    fs::File::open(path)
-        .ok()?
-        .take(most + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
+    fs::File::open(path).ok()?.take(most + 1).read_to_end(&mut bytes).ok()?;
     (bytes.len() as u64 <= most).then_some(bytes)
 }
 
@@ -97,10 +93,7 @@ pub fn load(folder: &Path, key: &VerifyingKey) -> Shelf {
 
 /// Is this a picture file of ours (a hash, with `.png`, maybe half fetched)?
 fn is_picture_name(name: &str) -> bool {
-    let hash = name
-        .strip_suffix(".part")
-        .unwrap_or(name)
-        .strip_suffix(".png");
+    let hash = name.strip_suffix(".part").unwrap_or(name).strip_suffix(".png");
     hash.is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
@@ -109,20 +102,14 @@ pub fn sync(server: &Server, folder: &Path, key: &VerifyingKey) -> Result<bool> 
     let (pack, bytes, sig) = server.fetch_stall()?;
     let had = held(folder, key);
     if had.as_ref().is_some_and(|h| pack.issued < h.issued) {
-        return Err(Error::ContentRejected(
-            "the stall is older than the one this PC has".into(),
-        ));
+        return Err(Error::ContentRejected("the stall is older than the one this PC has".into()));
     }
     fs::create_dir_all(folder).map_err(|e| Error::io(folder, e))?;
     let cancel = AtomicBool::new(false);
     let (mut changed, mut failed) = (had.as_ref() != Some(&pack), None);
     for thing in &pack.things {
         let dest = picture_path(folder, thing);
-        let want = Want {
-            sha256: &thing.sha256,
-            size: thing.size,
-            what: "a stall picture",
-        };
+        let want = Want { sha256: &thing.sha256, size: thing.size, what: "a stall picture" };
         if dest.is_file() && fetch::check(&dest, want, &cancel).is_ok() {
             continue;
         }
@@ -141,26 +128,14 @@ pub fn sync(server: &Server, folder: &Path, key: &VerifyingKey) -> Result<bool> 
             Err(e) => failed = Some(e),
         }
     }
-    let text = [
-        String::from_utf8_lossy(&sig).trim().as_bytes(),
-        b"\n",
-        &bytes,
-    ]
-    .concat();
+    let text = [String::from_utf8_lossy(&sig).trim().as_bytes(), b"\n", &bytes].concat();
     let tmp = folder.join(format!("{LIST}.tmp"));
-    fs::write(&tmp, text)
-        .and_then(|()| fs::rename(&tmp, folder.join(LIST)))
-        .map_err(|e| Error::io(&tmp, e))?;
+    fs::write(&tmp, text).and_then(|()| fs::rename(&tmp, folder.join(LIST))).map_err(|e| Error::io(&tmp, e))?;
     // Pictures no list names any more (the owner never removes a thing, so
     // this is for a list that was started over).
     for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-        let Ok(name) = entry.file_name().into_string() else {
-            continue;
-        };
-        let named = pack
-            .things
-            .iter()
-            .any(|t| name.starts_with(&t.sha256.to_hex()));
+        let Ok(name) = entry.file_name().into_string() else { continue };
+        let named = pack.things.iter().any(|t| name.starts_with(&t.sha256.to_hex()));
         if is_picture_name(&name) && !named {
             let _ = fs::remove_file(entry.path());
         }
@@ -183,10 +158,7 @@ pub struct Stall {
 
 impl Stall {
     pub fn with_data(data_dir: Option<&Path>) -> Self {
-        Stall {
-            folder: data_dir.map(|d| d.join("stall")),
-            ..Stall::default()
-        }
+        Stall { folder: data_dir.map(|d| d.join("stall")), ..Stall::default() }
     }
 
     pub fn shelf(&self) -> Arc<Shelf> {
@@ -209,10 +181,7 @@ impl Stall {
         }
         let folder = self.folder.clone().filter(|_| !cfg!(test))?;
         let waited = self.asked.map(|at| at.elapsed());
-        if let Some(wait) = waited
-            .and_then(|w| AGAIN.checked_sub(w))
-            .filter(|w| !w.is_zero())
-        {
+        if let Some(wait) = waited.and_then(|w| AGAIN.checked_sub(w)).filter(|w| !w.is_zero()) {
             return Some(wait);
         }
         if self.news.is_none() {
@@ -220,14 +189,10 @@ impl Stall {
             self.asked = Some(Instant::now());
             let (tx, rx) = mpsc::channel();
             self.news = Some(rx);
-            let _ = std::thread::Builder::new()
-                .name("snow-stall".into())
-                .spawn(move || {
-                    run(&folder, first, |shelf| {
-                        let _ = tx.send(Arc::new(shelf));
-                        repaint();
-                    })
-                });
+            let _ = std::thread::Builder::new().name("snow-stall".into()).spawn(move || run(&folder, first, |shelf| {
+                let _ = tx.send(Arc::new(shelf));
+                repaint();
+            }));
         }
         Some(AGAIN)
     }
@@ -235,9 +200,7 @@ impl Stall {
 
 /// One look: what is kept (at start), then what the site has.
 fn run(folder: &Path, first: bool, tell: impl Fn(Shelf)) {
-    let Ok(key) = super::content_key() else {
-        return;
-    };
+    let Ok(key) = super::content_key() else { return };
     if first {
         tell(load(folder, &key));
     }
@@ -284,33 +247,16 @@ mod tests {
         fs::create_dir_all(&site).unwrap();
         let key = SigningKey::from_bytes(&[3; 32]);
         let public = key.verifying_key();
-        let words = site_stall::Words {
-            name: "Moon".into(),
-            about: String::new(),
-            price: 5u32.into(),
-            from: None,
-            movement: None,
-        };
+        let words = site_stall::Words { name: "Moon".into(), about: String::new(), price: 5u32.into(), from: None, movement: None };
         let thing = site_stall::add(&site, &words, Place::Sky, &png(200), &key).unwrap();
-        let mut access = Access {
-            on: true,
-            ..Access::default()
-        };
+        let mut access = Access { on: true, ..Access::default() };
         access.set_approved(&"a".repeat(32), true).unwrap();
         access.save(&usage::dir_for_site(&site)).unwrap();
         let mut opts = server::ServerOptions::with_inbox(site.clone());
         opts.addr = "127.0.0.1:0".parse().unwrap();
         let running = server::start(opts, std::sync::Arc::new(|_| {})).unwrap();
-        let id = ClientId {
-            install_id: "a".repeat(32),
-            version: "1.0.0".into(),
-            usage: false,
-        };
-        let app = Server::new(&format!("http://{}", running.local_addr()))
-            .unwrap()
-            .identified(&id)
-            .unwrap()
-            .verified(public);
+        let id = ClientId { install_id: "a".repeat(32), version: "1.0.0".into(), usage: false };
+        let app = Server::new(&format!("http://{}", running.local_addr())).unwrap().identified(&id).unwrap().verified(public);
 
         assert!(load(&folder, &public).entries.is_empty());
         assert!(sync(&app, &folder, &public).unwrap());
@@ -318,10 +264,7 @@ mod tests {
         let shelf = load(&folder, &public);
         assert!(shelf.entry(&thing.id).unwrap().picture.is_some());
 
-        let old = [
-            fs::read(site.join("stall.json")).unwrap(),
-            fs::read(site.join("stall.json.sig")).unwrap(),
-        ];
+        let old = [fs::read(site.join("stall.json")).unwrap(), fs::read(site.join("stall.json.sig")).unwrap()];
         site_stall::set_off(&site, &thing.id, true, &key).unwrap();
         assert!(sync(&app, &folder, &public).unwrap());
         // The one from before, validly signed, put back: refused.
@@ -333,28 +276,16 @@ mod tests {
         // A changed picture isn't drawn, and is fetched again.
         let kept = picture_path(&folder, &thing);
         fs::write(&kept, png(9)).unwrap();
-        assert!(load(&folder, &public)
-            .entry(&thing.id)
-            .unwrap()
-            .picture
-            .is_none());
+        assert!(load(&folder, &public).entry(&thing.id).unwrap().picture.is_none());
         fs::remove_file(site.join("stall.json")).unwrap();
         fs::remove_file(site.join("stall.json.sig")).unwrap();
-        assert!(
-            sync(&app, &folder, &public).is_err(),
-            "no stall on the site"
-        );
-        assert!(
-            load(&folder, &public).entry(&thing.id).is_some(),
-            "what was kept stays"
-        );
+        assert!(sync(&app, &folder, &public).is_err(), "no stall on the site");
+        assert!(load(&folder, &public).entry(&thing.id).is_some(), "what was kept stays");
 
         // A changed list, or another key: nothing.
         let other = SigningKey::from_bytes(&[4; 32]).verifying_key();
         assert!(load(&folder, &other).entries.is_empty());
-        let text = fs::read_to_string(folder.join(LIST))
-            .unwrap()
-            .replace("Moon", "Mine");
+        let text = fs::read_to_string(folder.join(LIST)).unwrap().replace("Moon", "Mine");
         fs::write(folder.join(LIST), text).unwrap();
         assert!(load(&folder, &public).entries.is_empty());
         running.stop();

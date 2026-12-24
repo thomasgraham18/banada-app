@@ -45,9 +45,7 @@ pub fn room_left(save: &IglooSave) -> Shells {
 /// What may still be won from a seat already down: by today's village or by
 /// the one it was bought in, whichever allows more.
 pub fn room_for(save: &IglooSave, chips: u32, unit: Shells) -> Shells {
-    limit(save)
-        .max(limit_when_bought(chips, unit))
-        .saturating_sub(save.today.pot_won)
+    limit(save).max(limit_when_bought(chips, unit)).saturating_sub(save.today.pot_won)
 }
 
 /// What a seat of `chips` bought now would be: the shells a chip, and whether
@@ -55,10 +53,7 @@ pub fn room_for(save: &IglooSave, chips: u32, unit: Shells) -> Shells {
 /// won: a day's work is not risked for a few minutes' worth.
 pub fn terms(save: &IglooSave, chips: u32) -> (Shells, bool) {
     let unit = pot_unit(save, chips);
-    (
-        unit,
-        chips > 0 && room_left(save).times(2) < in_shells(chips.into(), unit),
-    )
+    (unit, chips > 0 && room_left(save).times(2) < in_shells(chips.into(), unit))
 }
 
 /// The four hours a seat was bought against, read back from what it put down
@@ -83,31 +78,19 @@ pub fn price(save: &IglooSave, chips: u32) -> Shells {
 }
 
 /// Said once today's limit is won.
-pub const TROPHY: &str =
-    "Too little of today's winnings limit is left. This one is for the trophy.";
+pub const TROPHY: &str = "Too little of today's winnings limit is left. This one is for the trophy.";
 
 /// What a seat puts down, for people: "1.2 million shells, an evening".
 pub fn bet_words(chips: u32, unit: Shells, free: bool) -> String {
     if free {
         return "for the trophy".to_owned();
     }
-    format!(
-        "{} shells, {}",
-        put(chips, unit, free).words(),
-        stake_time(chips).1
-    )
+    format!("{} shells, {}", put(chips, unit, free).words(), stake_time(chips).1)
 }
 
 /// What can be won from a seat on these terms at a table of `paid` seats, and
 /// when. `all_in`: nobody else can join any more.
-pub fn win_words(
-    save: &IglooSave,
-    chips: u32,
-    unit: Shells,
-    free: bool,
-    paid: usize,
-    all_in: bool,
-) -> String {
+pub fn win_words(save: &IglooSave, chips: u32, unit: Shells, free: bool, paid: usize, all_in: bool) -> String {
     if free {
         return TROPHY.to_owned();
     }
@@ -117,11 +100,7 @@ pub fn win_words(
     // My own shells back for a share of `chips`, as `come_to` will pay it.
     let back = |share: u32| {
         let full = in_shells(share.into(), unit);
-        if share <= chips {
-            full
-        } else {
-            bet + full.saturating_sub(bet).min(room)
-        }
+        if share <= chips { full } else { bet + full.saturating_sub(bet).min(room) }
     };
     let words = match (paid >= 4, all_in) {
         (false, false) => "Winner takes all: your bet back, and as much again for each friend you beat. With four or more, first gets 65% and second 35%.".to_owned(),
@@ -130,20 +109,9 @@ pub fn win_words(
         (true, true) => format!("Come first and you get {} shells back, second {}.", back(shares[0]).words(), back(shares[1]).words()),
     };
     // While others can still sit down, look at a full table.
-    let most = if all_in {
-        shares[0]
-    } else {
-        self::shares(chips, MOST_SEATS)[0]
-    };
+    let most = if all_in { shares[0] } else { self::shares(chips, MOST_SEATS)[0] };
     let short = in_shells(most.into(), unit).saturating_sub(bet) > room;
-    let limit = if short {
-        format!(
-            " Today's limit: at most {} shells more than your bet.",
-            room.words()
-        )
-    } else {
-        String::new()
-    };
+    let limit = if short { format!(" Today's limit: at most {} shells more than your bet.", room.words()) } else { String::new() };
     format!("{words} Paid when the game ends.{limit}")
 }
 
@@ -152,16 +120,10 @@ pub fn came_to(sum: &Sum) -> String {
     let won = sum.pay.saturating_sub(sum.stake);
     match () {
         _ if sum.free => "Played for the trophy.".to_owned(),
-        _ if sum.cut && won.is_zero() => format!(
-            "You've won today's limit. Your {} shells are back.",
-            sum.stake.words()
-        ),
+        _ if sum.cut && won.is_zero() => format!("You've won today's limit. Your {} shells are back.", sum.stake.words()),
         _ if sum.cut => format!("You won {} shells. That's today's limit.", won.words()),
         _ if sum.pay > sum.stake => format!("You won {} shells.", won.words()),
-        _ if sum.pay < sum.stake => format!(
-            "You lost {} shells.",
-            sum.stake.saturating_sub(sum.pay).words()
-        ),
+        _ if sum.pay < sum.stake => format!("You lost {} shells.", sum.stake.saturating_sub(sum.pay).words()),
         _ => format!("Your {} shells are back.", sum.stake.words()),
     }
 }
@@ -180,47 +142,21 @@ pub struct Sum {
 
 /// What a seat is paid for `pay` chips, counted against today's limit. A chips
 /// game's pay is the Walrus's, flat and apart from it.
-fn come_to(
-    save: &mut IglooSave,
-    ticket: u64,
-    chips: u32,
-    unit: Shells,
-    free: bool,
-    pay: u32,
-) -> Sum {
+fn come_to(save: &mut IglooSave, ticket: u64, chips: u32, unit: Shells, free: bool, pay: u32) -> Sum {
     if chips == 0 {
-        return Sum {
-            ticket,
-            pay: pay.into(),
-            ..Sum::default()
-        };
+        return Sum { ticket, pay: pay.into(), ..Sum::default() };
     }
     if free {
-        return Sum {
-            ticket,
-            free,
-            ..Sum::default()
-        };
+        return Sum { ticket, free, ..Sum::default() };
     }
     let (stake, full) = (in_shells(chips.into(), unit), in_shells(pay.into(), unit));
     if pay <= chips {
-        return Sum {
-            ticket,
-            stake,
-            pay: full,
-            ..Sum::default()
-        };
+        return Sum { ticket, stake, pay: full, ..Sum::default() };
     }
     let won = full.saturating_sub(stake);
     let gain = won.min(room_for(save, chips, unit));
     save.today.pot_won += gain;
-    Sum {
-        ticket,
-        stake,
-        pay: stake + gain,
-        cut: gain < won,
-        free,
-    }
+    Sum { ticket, stake, pay: stake + gain, cut: gain < won, free }
 }
 
 /// Whose answers settle a hold.
@@ -287,29 +223,14 @@ pub fn can_pay(save: &IglooSave, chips: u32) -> bool {
 
 /// Put the shells of a seat down. The site may only hear of it once this is
 /// on disk (`Igloo::on_disk`); if that fails, `undo`.
-pub fn buy(
-    save: &mut IglooSave,
-    whose: Whose,
-    ticket: u64,
-    game: u64,
-    chips: u32,
-    now: u64,
-) -> bool {
+pub fn buy(save: &mut IglooSave, whose: Whose, ticket: u64, game: u64, chips: u32, now: u64) -> bool {
     let (unit, free) = terms(save, chips);
     // A flat seat is written as none, as before there were units.
     let unit = if unit > 1u32 { unit } else { Shells::ZERO };
     if ticket == 0 || !can_pay(save, chips) || !save.shells.pay(put(chips, unit, free)) {
         return false;
     }
-    save.poker.hold = Some(Hold {
-        ticket,
-        game,
-        chips,
-        unit,
-        free,
-        since: now,
-        room: whose.is_room(),
-    });
+    save.poker.hold = Some(Hold { ticket, game, chips, unit, free, since: now, room: whose.is_room() });
     true
 }
 
@@ -335,43 +256,18 @@ fn keep<T>(list: &mut Vec<T>, entry: T, most: usize) {
 fn give_back(save: &mut IglooSave, hold: Hold, now: u64) {
     save.shells += hold.put();
     save.poker.hold = None;
-    let Hold {
-        ticket,
-        chips,
-        unit,
-        free,
-        room,
-        ..
-    } = hold;
-    keep(
-        &mut save.poker.returned,
-        Returned {
-            ticket,
-            chips,
-            unit,
-            free,
-            at: now,
-            room,
-        },
-        RETURNED_KEPT,
-    );
+    let Hold { ticket, chips, unit, free, room, .. } = hold;
+    keep(&mut save.poker.returned, Returned { ticket, chips, unit, free, at: now, room }, RETURNED_KEPT);
 }
 
 /// May the site still owe on a seat of `whose` whose shells came back?
 pub fn owing(save: &IglooSave, whose: Whose, now: u64) -> bool {
-    save.poker
-        .returned
-        .iter()
-        .any(|r| r.room == whose.is_room() && now.saturating_sub(r.at) < OWING_SECS)
+    save.poker.returned.iter().any(|r| r.room == whose.is_room() && now.saturating_sub(r.at) < OWING_SECS)
 }
 
 /// Entries that don't say when they came back count from now.
 pub fn date_returned(save: &mut IglooSave, now: u64) {
-    save.poker
-        .returned
-        .iter_mut()
-        .filter(|r| r.at == 0)
-        .for_each(|r| r.at = now);
+    save.poker.returned.iter_mut().filter(|r| r.at == 0).for_each(|r| r.at = now);
 }
 
 /// The site has answered for `whose`. `owed`: what it owes this player.
@@ -380,15 +276,7 @@ pub fn date_returned(save: &mut IglooSave, now: u64) {
 /// again is for. A due for a ticket this PC doesn't know is another PC's, and
 /// left alone.
 #[allow(clippy::too_many_arguments)]
-pub fn settle<D: Owes>(
-    save: &mut IglooSave,
-    whose: Whose,
-    game: u64,
-    owed: &[D],
-    tickets: &[u64],
-    sure: bool,
-    now: u64,
-) -> Heard {
+pub fn settle<D: Owes>(save: &mut IglooSave, whose: Whose, game: u64, owed: &[D], tickets: &[u64], sure: bool, now: u64) -> Heard {
     let room = whose.is_room();
     let mut heard = Heard::default();
     for due in owed {
@@ -399,20 +287,14 @@ pub fn settle<D: Owes>(
                 let sum = come_to(save, ticket, due.stake(), hold.unit, hold.free, due.pay());
                 save.shells = (save.shells + hold.put()).saturating_sub(sum.stake);
                 // The player's own shells go back even into a full purse.
-                let own = if save.poker.owes.is_zero() {
-                    sum.pay.min(sum.stake)
-                } else {
-                    Shells::ZERO
-                };
+                let own = if save.poker.owes.is_zero() { sum.pay.min(sum.stake) } else { Shells::ZERO };
                 save.shells += own;
                 earn(save, sum.pay.saturating_sub(own));
                 heard.sums.push(sum);
                 due.counted(save);
                 heard.counted.push(ticket);
             } else {
-                crate::services::log::info(format!(
-                    "{whose:?}: the server's sum for a game can't be right; the buy-in is back"
-                ));
+                crate::services::log::info(format!("{whose:?}: the server's sum for a game can't be right; the buy-in is back"));
                 save.shells += hold.put();
             }
             save.poker.hold = None;
@@ -420,12 +302,7 @@ pub fn settle<D: Owes>(
             heard.got.push(ticket);
         } else if save.poker.done.contains(&ticket) {
             heard.got.push(ticket);
-        } else if let Some(at) = save
-            .poker
-            .returned
-            .iter()
-            .position(|r| r.ticket == ticket && r.room == room)
-        {
+        } else if let Some(at) = save.poker.returned.iter().position(|r| r.ticket == ticket && r.room == room) {
             // Given back, but the game counted: take the stake again.
             let seat = save.poker.returned.remove(at);
             if due.possible(seat.chips) {
@@ -444,34 +321,13 @@ pub fn settle<D: Owes>(
     }
     // The site has a seat whose shells had come back: they go down again.
     if save.poker.hold.is_none() {
-        let seated = tickets.iter().find_map(|t| {
-            save.poker
-                .returned
-                .iter()
-                .position(|r| r.ticket == *t && r.room == room && save.shells >= r.put())
-        });
+        let seated = tickets.iter().find_map(|t| save.poker.returned.iter().position(|r| r.ticket == *t && r.room == room && save.shells >= r.put()));
         if let Some(at) = seated.filter(|at| save.shells.pay(save.poker.returned[*at].put())) {
-            let Returned {
-                ticket,
-                chips,
-                unit,
-                free,
-                ..
-            } = save.poker.returned.remove(at);
-            save.poker.hold = Some(Hold {
-                ticket,
-                game,
-                chips,
-                unit,
-                free,
-                since: now,
-                room,
-            });
+            let Returned { ticket, chips, unit, free, .. } = save.poker.returned.remove(at);
+            save.poker.hold = Some(Hold { ticket, game, chips, unit, free, since: now, room });
         }
     }
-    let Some(hold) = held(save, whose) else {
-        return heard;
-    };
+    let Some(hold) = held(save, whose) else { return heard };
     if tickets.contains(&hold.ticket) || owed.iter().any(|d| d.ticket() == hold.ticket) {
         // Still there: the silence is counted from now (saved hourly at most).
         if now.saturating_sub(hold.since) >= 3600 {
@@ -487,10 +343,7 @@ pub fn settle<D: Owes>(
 /// Nothing from the site for a day: what is held comes back. Returns the
 /// shells. The caller has tried the site a few times first, or can't try.
 pub fn give_up(save: &mut IglooSave, whose: Whose, now: u64) -> Shells {
-    let Some(hold) = held(save, whose).filter(|h| now.saturating_sub(h.since) >= SILENT_SECS)
-    else {
-        return Shells::ZERO;
-    };
+    let Some(hold) = held(save, whose).filter(|h| now.saturating_sub(h.since) >= SILENT_SECS) else { return Shells::ZERO };
     give_back(save, hold, now);
     hold.put()
 }

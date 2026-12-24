@@ -106,9 +106,7 @@ pub fn action_label() -> &'static str {
 pub enum Status {
     NotChecked,
     Checking,
-    UpToDate {
-        checked_at: String,
-    },
+    UpToDate { checked_at: String },
     Available(Release),
     /// A check the player asked for failed (plain English).
     Failed(String),
@@ -171,15 +169,11 @@ impl Default for Updates {
 pub fn report_unfinished(notes: &mut Notifications) {
     let Some(d) = dirs::get() else { return };
     let marker = d.data().join(STARTED_MARKER);
-    let Ok(version) = std::fs::read_to_string(&marker) else {
-        return;
-    };
+    let Ok(version) = std::fs::read_to_string(&marker) else { return };
     let _ = std::fs::remove_file(&marker);
     let version = version.trim();
     if update::is_newer(version, CURRENT).unwrap_or(false) {
-        log::error(format!(
-            "the update to {version} didn't finish; still on {CURRENT}"
-        ));
+        log::error(format!("the update to {version} didn't finish; still on {CURRENT}"));
         notes.push(
             Level::Error,
             "The update didn't finish",
@@ -258,20 +252,21 @@ impl Updates {
             self.status = Status::Checking;
         }
         let tx = self.tx.clone();
-        let spawned = thread::Builder::new()
-            .name("update-check".into())
-            .spawn(move || {
-                let check = || open_feed().and_then(|feed| feed.latest());
-                let mut result = check();
-                if matches!(result, Err(Error::UpdateRejected(_))) {
-                    // Possibly caught mid-release (new latest.json, old .sig):
-                    // look again once before calling it a problem.
-                    thread::sleep(Duration::from_secs(5));
-                    result = check();
-                }
-                let _ = tx.send(result);
-                repaint();
-            });
+        let spawned = thread::Builder::new().name("update-check".into()).spawn(move || {
+            let check = || {
+                open_feed()
+                    .and_then(|feed| feed.latest())
+            };
+            let mut result = check();
+            if matches!(result, Err(Error::UpdateRejected(_))) {
+                // Possibly caught mid-release (new latest.json, old .sig):
+                // look again once before calling it a problem.
+                thread::sleep(Duration::from_secs(5));
+                result = check();
+            }
+            let _ = tx.send(result);
+            repaint();
+        });
         if spawned.is_err() {
             self.checking = false;
         }
@@ -300,21 +295,10 @@ impl Updates {
             self.take_result(result, manual, notes);
         }
         // A minute's slack while busy or checking; nothing when turned off.
-        auto.then(|| {
-            if next.is_zero() {
-                Duration::from_secs(60)
-            } else {
-                next
-            }
-        })
+        auto.then(|| if next.is_zero() { Duration::from_secs(60) } else { next })
     }
 
-    fn take_result(
-        &mut self,
-        result: Result<Release, Error>,
-        manual: bool,
-        notes: &mut Notifications,
-    ) {
+    fn take_result(&mut self, result: Result<Release, Error>, manual: bool, notes: &mut Notifications) {
         let newer = result.and_then(|r| {
             // A stable copy never moves to a test (pre-release) version.
             let allowed = !update::is_prerelease(&r.version) || update::is_prerelease(CURRENT);
@@ -322,10 +306,7 @@ impl Updates {
         });
         match newer {
             Ok((true, release)) => {
-                log::info(format!(
-                    "update available: {} (running {CURRENT})",
-                    release.version
-                ));
+                log::info(format!("update available: {} (running {CURRENT})", release.version));
                 if self.announced.as_deref() != Some(release.version.as_str()) {
                     self.announced = Some(release.version.clone());
                     self.found = Some(release.version.clone());
@@ -356,15 +337,11 @@ impl Updates {
 
     /// "Update" (installed) or "Download" (portable).
     pub fn start(&mut self, tasks: &mut Tasks) {
-        let Some(release) = self.available().cloned() else {
-            return;
-        };
+        let Some(release) = self.available().cloned() else { return };
         if self.busy() {
             return;
         }
-        let Some(app_dirs) = dirs::get().cloned() else {
-            return;
-        };
+        let Some(app_dirs) = dirs::get().cloned() else { return };
         let portable = dirs::is_portable();
         let ready = self.ready.clone();
         let name = if portable {
@@ -373,24 +350,13 @@ impl Updates {
             format!("Updating Banada to {}", release.version)
         };
         let id = tasks.spawn(name, move |reporter| {
-            let file = if portable {
-                &release.portable
-            } else {
-                &release.installer
-            };
+            let file = if portable { &release.portable } else { &release.installer };
             let mut progress = |done: u64| {
                 let fraction = done as f32 / file.size.max(1) as f32;
                 reporter.progress(Some(fraction * 0.95), "Downloading...");
             };
             let result = open_feed()
-                .and_then(|feed| {
-                    feed.download(
-                        file,
-                        &app_dirs.updates(),
-                        reporter.cancel_flag(),
-                        &mut progress,
-                    )
-                })
+                .and_then(|feed| feed.download(file, &app_dirs.updates(), reporter.cancel_flag(), &mut progress))
                 .and_then(|path| {
                     reporter.progress(Some(0.97), "Checking the download...");
                     update::check_file(&path, file)?;
@@ -422,13 +388,9 @@ impl Updates {
                             version: release.version.clone(),
                         });
                     }
-                    Ended::Finished(
-                        "Downloaded and checked. Banada will restart to finish updating.".into(),
-                    )
+                    Ended::Finished("Downloaded and checked. Banada will restart to finish updating.".into())
                 }
-                Err(Error::Cancelled) => {
-                    Ended::Cancelled("Update cancelled. Nothing was changed.".into())
-                }
+                Err(Error::Cancelled) => Ended::Cancelled("Update cancelled. Nothing was changed.".into()),
                 Err(e) => {
                     log::error(format!("update download failed: {e}"));
                     Ended::Failed(update_failed_message(&e))
@@ -514,11 +476,9 @@ fn launch(ready: &Ready) -> Result<(), String> {
         })?;
     if let Err(e) = update::check_open_file(&mut held, &ready.path, &ready.file) {
         log::error(format!("installer changed after download: {e}"));
-        return Err(
-            "The downloaded update changed on disk, so it wasn't used. Nothing was changed. \
+        return Err("The downloaded update changed on disk, so it wasn't used. Nothing was changed. \
                     Please try again."
-                .into(),
-        );
+            .into());
     }
     let Some(d) = dirs::get() else {
         return Err(not_started());
@@ -534,10 +494,7 @@ fn launch(ready: &Ready) -> Result<(), String> {
     drop(held);
     match started {
         Ok(_) => {
-            log::info(format!(
-                "started the installer for {}; closing",
-                ready.version
-            ));
+            log::info(format!("started the installer for {}; closing", ready.version));
             Ok(())
         }
         Err(e) => {
@@ -573,11 +530,9 @@ fn save_to_downloads(path: &Path, file: &ReleaseFile) -> std::io::Result<PathBuf
 
 fn check_failed_message(e: &Error) -> String {
     match e {
-        Error::Network { .. } => {
-            "Couldn't reach the update server. Check your internet connection, or try \
+        Error::Network { .. } => "Couldn't reach the update server. Check your internet connection, or try \
                                  again later."
-                .into()
-        }
+            .into(),
         _ => e.user_message(),
     }
 }

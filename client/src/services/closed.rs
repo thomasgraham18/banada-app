@@ -42,11 +42,7 @@ impl Closed {
                         wake();
                     }
                 }
-                let wait = if last.is_some() {
-                    WHILE_CLOSED
-                } else {
-                    WHILE_OPEN
-                };
+                let wait = if last.is_some() { WHILE_CLOSED } else { WHILE_OPEN };
                 if poked.recv_timeout(wait) == Err(mpsc::RecvTimeoutError::Disconnected) {
                     return;
                 }

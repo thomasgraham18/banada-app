@@ -69,11 +69,7 @@ impl Jam {
     }
 
     fn host(&mut self, link: JamLink, now: Instant) {
-        self.hosting = Some(Hosting {
-            link,
-            since: now,
-            music: None,
-        });
+        self.hosting = Some(Hosting { link, since: now, music: None });
         self.note = Some(("Your Jam is shared", now));
     }
 
@@ -86,10 +82,7 @@ impl Jam {
     /// (not appearing offline, and there are friends to share with).
     pub fn tick(&mut self, music: bool, may: bool, now: Instant) {
         // An empty clipboard answers nothing.
-        if self
-            .asked
-            .is_some_and(|at| now.saturating_duration_since(at) >= PASTE)
-        {
+        if self.asked.is_some_and(|at| now.saturating_duration_since(at) >= PASTE) {
             self.asked = None;
             self.note = Some((COPY_FIRST, now));
         }
@@ -106,16 +99,12 @@ impl Jam {
         if !may {
             self.following = None;
         }
-        self.note = self
-            .note
-            .filter(|(_, at)| now.saturating_duration_since(*at) < NOTE);
+        self.note = self.note.filter(|(_, at)| now.saturating_duration_since(*at) < NOTE);
         if let Some(h) = &mut self.hosting {
             if music {
                 h.music = Some(now);
             }
-            let quiet = h
-                .music
-                .is_some_and(|at| now.saturating_duration_since(at) >= QUIET);
+            let quiet = h.music.is_some_and(|at| now.saturating_duration_since(at) >= QUIET);
             if !may || quiet || now.saturating_duration_since(h.since) >= LONGEST {
                 self.hosting = None;
             }

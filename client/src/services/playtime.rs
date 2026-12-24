@@ -32,13 +32,8 @@ impl Playtime {
             let (stop, stopped) = mpsc::channel();
             let (tell, minutes) = mpsc::channel();
             let wake = wake();
-            let _ = std::thread::Builder::new()
-                .name("playtime".into())
-                .spawn(move || run(&stopped, &tell, &*wake));
-            self.watch = Some(Watch {
-                _stop: stop,
-                minutes,
-            });
+            let _ = std::thread::Builder::new().name("playtime".into()).spawn(move || run(&stopped, &tell, &*wake));
+            self.watch = Some(Watch { _stop: stop, minutes });
         }
     }
 
@@ -74,9 +69,8 @@ fn run(stopped: &Receiver<()>, tell: &Sender<String>, wake: &dyn Fn()) {
     /// How often the lists of installed and known games are read again.
     const LISTS: Duration = Duration::from_secs(5 * 60);
 
-    let epic =
-        PathBuf::from(std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into()))
-            .join(r"Epic\EpicGamesLauncher\Data\Manifests");
+    let epic = PathBuf::from(std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into()))
+        .join(r"Epic\EpicGamesLauncher\Data\Manifests");
     let started = Instant::now();
     let mut meter = Meter::default();
     let mut lists: Option<(Instant, Vec<Installed>, HashSet<String>)> = None;
@@ -84,19 +78,14 @@ fn run(stopped: &Receiver<()>, tell: &Sender<String>, wake: &dyn Fn()) {
         if lists.as_ref().is_none_or(|(at, ..)| at.elapsed() >= LISTS) {
             let mut known = HashSet::new();
             super::desk_buddy::windows_games(&mut known);
-            lists = Some((
-                Instant::now(),
-                running::installed(steam::steam_path().as_deref(), &epic),
-                known,
-            ));
+            lists = Some((Instant::now(), running::installed(steam::steam_path().as_deref(), &epic), known));
         }
         if let Some((_, installed, known)) = &lists {
             let mut open = running::running(&processes::paths(), installed);
             if windows::minecraft_open() {
                 open.push("Minecraft");
             }
-            let front =
-                windows::in_front().and_then(|f| windows::name_in_front(&f, installed, known));
+            let front = windows::in_front().and_then(|f| windows::name_in_front(&f, installed, known));
             let game = choose(meter.playing(), front.as_deref(), &open);
             if let Some(minute) = meter.look(started.elapsed().as_secs(), game) {
                 if tell.send(minute).is_ok() {
@@ -121,18 +110,10 @@ mod windows {
     use windows_sys::{
         core::BOOL,
         Win32::{
-            Foundation::{CloseHandle, FALSE, HWND, LPARAM, RECT, TRUE},
-            Graphics::Gdi::{
-                GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
-            },
-            System::Threading::{
-                OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-                PROCESS_QUERY_LIMITED_INFORMATION,
-            },
-            UI::WindowsAndMessaging::{
-                EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowRect,
-                GetWindowThreadProcessId, IsWindowVisible,
-            },
+            Foundation::{CloseHandle, HWND, LPARAM, RECT, TRUE, FALSE},
+            Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST},
+            System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION},
+            UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible},
         },
     };
 
@@ -158,12 +139,7 @@ mod windows {
             }
             let mut buffer = [0u16; 1024];
             let mut len = buffer.len() as u32;
-            let read = QueryFullProcessImageNameW(
-                process,
-                PROCESS_NAME_WIN32,
-                buffer.as_mut_ptr(),
-                &mut len,
-            ) != 0;
+            let read = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, buffer.as_mut_ptr(), &mut len) != 0;
             CloseHandle(process);
             read.then(|| String::from_utf16_lossy(&buffer[..len as usize]))
         }
@@ -177,11 +153,7 @@ mod windows {
     }
 
     fn file_of(program: &str) -> String {
-        program
-            .rsplit(['\\', '/'])
-            .next()
-            .unwrap_or_default()
-            .to_lowercase()
+        program.rsplit(['\\', '/']).next().unwrap_or_default().to_lowercase()
     }
 
     pub fn in_front() -> Option<Front> {
@@ -196,36 +168,22 @@ mod windows {
             let mut screen: MONITORINFO = std::mem::zeroed();
             screen.cbSize = size_of::<MONITORINFO>() as u32;
             let fills = GetWindowRect(window, &mut place) != 0
-                && GetMonitorInfoW(
-                    MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
-                    &mut screen,
-                ) != 0
+                && GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &mut screen) != 0
                 && place.left <= screen.rcMonitor.left
                 && place.top <= screen.rcMonitor.top
                 && place.right >= screen.rcMonitor.right
                 && place.bottom >= screen.rcMonitor.bottom;
-            Some(Front {
-                program: program_of(window)?,
-                class: class_of(window),
-                fills,
-            })
+            Some(Front { program: program_of(window)?, class: class_of(window), fills })
         }
     }
 
     fn is_minecraft(program: &str, class: &str) -> bool {
-        matches!(file_of(program).as_str(), "javaw.exe" | "java.exe")
-            && safety::is_game_window(class, &file_of(program))
+        matches!(file_of(program).as_str(), "javaw.exe" | "java.exe") && safety::is_game_window(class, &file_of(program))
     }
 
     /// The game the window in front belongs to, if it is one.
-    pub fn name_in_front(
-        front: &Front,
-        installed: &[Installed],
-        known: &HashSet<String>,
-    ) -> Option<String> {
-        if let Some(name) =
-            running::running(std::slice::from_ref(&front.program), installed).first()
-        {
+    pub fn name_in_front(front: &Front, installed: &[Installed], known: &HashSet<String>) -> Option<String> {
+        if let Some(name) = running::running(std::slice::from_ref(&front.program), installed).first() {
             return Some((*name).to_owned());
         }
         if is_minecraft(&front.program, &front.class) {
@@ -235,8 +193,7 @@ mod windows {
         // A Java program is only Minecraft by its window, above.
         let game = safety::counts(&file)
             && file != "javaw.exe"
-            && (safety::is_game(&file, known)
-                || front.program.to_lowercase().contains("\\xboxgames\\"));
+            && (safety::is_game(&file, known) || front.program.to_lowercase().contains("\\xboxgames\\"));
         (front.fills && game).then(|| name_of(&front.program))
     }
 
@@ -245,9 +202,7 @@ mod windows {
         if IsWindowVisible(window) != 0 {
             let class = class_of(window);
             // The class first: opening a program for every window is not needed.
-            if safety::is_game_window(&class, "java.exe")
-                && program_of(window).is_some_and(|p| is_minecraft(&p, &class))
-            {
+            if safety::is_game_window(&class, "java.exe") && program_of(window).is_some_and(|p| is_minecraft(&p, &class)) {
                 *(found as *mut bool) = true;
                 return FALSE;
             }

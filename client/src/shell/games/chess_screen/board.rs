@@ -7,9 +7,7 @@ use banada_ui::{
     chess_art::{self, paint_capture, paint_piece, Moment, Set},
     mono,
 };
-use eframe::egui::{
-    pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2,
-};
+use eframe::egui::{pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 
 /// Marks on the board are white edged in this, so they show on both squares.
 const DARK: Color32 = Color32::from_rgb(0x12, 0x17, 0x30);
@@ -25,15 +23,8 @@ pub struct Geometry {
 
 impl Geometry {
     pub fn rect_of(&self, s: Square) -> Rect {
-        let (col, row) = if self.flip {
-            (7 - s.file(), s.rank())
-        } else {
-            (s.file(), 7 - s.rank())
-        };
-        Rect::from_min_size(
-            self.rect.min + vec2(f32::from(col), f32::from(row)) * self.square,
-            Vec2::splat(self.square),
-        )
+        let (col, row) = if self.flip { (7 - s.file(), s.rank()) } else { (s.file(), 7 - s.rank()) };
+        Rect::from_min_size(self.rect.min + vec2(f32::from(col), f32::from(row)) * self.square, Vec2::splat(self.square))
     }
 
     /// Where a piece on `s` stands.
@@ -69,31 +60,18 @@ pub enum Tap {
 
 /// The legal moves of the piece on `from`.
 pub fn moves_from(game: &Game, from: Square) -> Vec<Move> {
-    game.legal()
-        .into_iter()
-        .filter(|m| m.from == from)
-        .collect()
+    game.legal().into_iter().filter(|m| m.from == from).collect()
 }
 
 pub fn tap(game: &Game, selected: Option<Square>, at: Square) -> Tap {
-    let mine = game
-        .position()
-        .at(at)
-        .is_some_and(|p| p.side == game.position().turn());
+    let mine = game.position().at(at).is_some_and(|p| p.side == game.position().turn());
     if selected == Some(at) {
         return Tap::Clear;
     }
     if let Some(from) = selected {
-        let found: Vec<Move> = moves_from(game, from)
-            .into_iter()
-            .filter(|m| m.to == at)
-            .collect();
+        let found: Vec<Move> = moves_from(game, from).into_iter().filter(|m| m.to == at).collect();
         if let Some(&first) = found.first() {
-            return if first.promo.is_some() {
-                Tap::Promote(from, at)
-            } else {
-                Tap::Move(first)
-            };
+            return if first.promo.is_some() { Tap::Promote(from, at) } else { Tap::Move(first) };
         }
     }
     if mine {
@@ -101,17 +79,8 @@ pub fn tap(game: &Game, selected: Option<Square>, at: Square) -> Tap {
     }
     match selected {
         Some(from) => {
-            let promo = (game
-                .position()
-                .at(from)
-                .is_some_and(|p| p.kind == Kind::Pawn)
-                && matches!(at.rank(), 0 | 7))
-            .then_some(Kind::Queen);
-            match game.clone().play(Move {
-                from,
-                to: at,
-                promo,
-            }) {
+            let promo = (game.position().at(from).is_some_and(|p| p.kind == Kind::Pawn) && matches!(at.rank(), 0 | 7)).then_some(Kind::Queen);
+            match game.clone().play(Move { from, to: at, promo }) {
                 Err(why) => Tap::Refuse(why),
                 Ok(_) => Tap::Nothing,
             }
@@ -124,11 +93,7 @@ pub fn tap(game: &Game, selected: Option<Square>, at: Square) -> Tap {
 /// queen on the pawn's target, the rest running into the board.
 pub fn picker(geo: &Geometry, to: Square) -> [Rect; 4] {
     let first = geo.rect_of(to);
-    let down = if first.center().y < geo.rect.center().y {
-        1.0
-    } else {
-        -1.0
-    };
+    let down = if first.center().y < geo.rect.center().y { 1.0 } else { -1.0 };
     [0.0, 1.0, 2.0, 3.0].map(|i| first.translate(vec2(0.0, down * i * geo.square)))
 }
 
@@ -138,10 +103,7 @@ pub fn castling(piece: Piece, m: Move) -> Option<(Square, Square)> {
         return None;
     }
     let (from, to) = if m.to.file() == 6 { (7, 5) } else { (0, 3) };
-    Some((
-        Square::new(from, m.from.rank())?,
-        Square::new(to, m.from.rank())?,
-    ))
+    Some((Square::new(from, m.from.rank())?, Square::new(to, m.from.rank())?))
 }
 
 /// The piece a move takes, and the square it stood on.
@@ -151,9 +113,7 @@ pub fn taken_by(before: &Position, m: Move) -> Option<(Square, Piece)> {
     }
     let pawn = before.at(m.from).is_some_and(|p| p.kind == Kind::Pawn);
     let square = Square::new(m.to.file(), m.from.rank())?;
-    (pawn && m.from.file() != m.to.file())
-        .then(|| before.at(square).map(|p| (square, p)))
-        .flatten()
+    (pawn && m.from.file() != m.to.file()).then(|| before.at(square).map(|p| (square, p))).flatten()
 }
 
 /// One frame of the board.
@@ -184,10 +144,7 @@ pub fn paint(painter: &Painter, scene: &Scene) {
     }
     let moves = scene.game.moves();
     // The last move shown is tinted: the one moving, or the latest.
-    let last = scene
-        .moving
-        .map(|m| m.0)
-        .or_else(|| moves.len().checked_sub(1));
+    let last = scene.moving.map(|m| m.0).or_else(|| moves.len().checked_sub(1));
     if let Some(&m) = last.and_then(|i| moves.get(i)) {
         for sq in [m.from, m.to] {
             painter.rect_filled(geo.rect_of(sq), 0.0, kit::pal::amber().gamma_multiply(0.42));
@@ -201,12 +158,7 @@ pub fn paint(painter: &Painter, scene: &Scene) {
     if let Some(sq) = scene.hint {
         let r = geo.rect_of(sq);
         painter.rect_filled(r, 0.0, kit::pal::amber().gamma_multiply(0.45));
-        painter.rect_stroke(
-            r,
-            0.0,
-            Stroke::new(4.0, kit::pal::amber()),
-            StrokeKind::Inside,
-        );
+        painter.rect_stroke(r, 0.0, Stroke::new(4.0, kit::pal::amber()), StrokeKind::Inside);
     }
     let position = match scene.moving {
         Some((ply, _)) => scene.game.at_ply(ply),
@@ -217,12 +169,7 @@ pub fn paint(painter: &Painter, scene: &Scene) {
     if let Some(sq) = checked {
         let r = geo.rect_of(sq);
         painter.rect_filled(r, 0.0, kit::pal::error().gamma_multiply(0.45));
-        painter.rect_stroke(
-            r,
-            0.0,
-            Stroke::new(3.0, kit::pal::error()),
-            StrokeKind::Inside,
-        );
+        painter.rect_stroke(r, 0.0, Stroke::new(3.0, kit::pal::error()), StrokeKind::Inside);
     }
     letters(painter, geo, [light, dark]);
 
@@ -243,9 +190,7 @@ pub fn paint(painter: &Painter, scene: &Scene) {
     let mut order: Vec<Square> = Square::all().collect();
     order.sort_by(|a, b| geo.rect_of(*a).top().total_cmp(&geo.rect_of(*b).top()));
     for sq in order {
-        let Some(piece) = position.at(sq) else {
-            continue;
-        };
+        let Some(piece) = position.at(sq) else { continue };
         if hidden.contains(&sq) {
             continue;
         }
@@ -265,44 +210,18 @@ pub fn paint(painter: &Painter, scene: &Scene) {
     }
     if let Some((from, at)) = scene.drag {
         if let Some(piece) = position.at(from) {
-            paint_piece(
-                painter,
-                &scene.set,
-                piece,
-                at + vec2(0.0, geo.square * 0.5),
-                Moment::Held,
-            );
+            paint_piece(painter, &scene.set, piece, at + vec2(0.0, geo.square * 0.5), Moment::Held);
         }
     }
 }
 
-fn paint_move(
-    painter: &Painter,
-    scene: &Scene,
-    position: &Position,
-    m: Move,
-    piece: Piece,
-    t: f32,
-) {
+fn paint_move(painter: &Painter, scene: &Scene, position: &Position, m: Move, piece: Piece, t: f32) {
     let geo = &scene.geo;
     let ease = |x: f32| x * x * (3.0 - 2.0 * x);
-    let slide = |from: Square, to: Square, k: f32| {
-        geo.foot(from) + (geo.foot(to) - geo.foot(from)) * ease(k)
-    };
-    let promoted = m.promo.map(|kind| Piece {
-        side: piece.side,
-        kind,
-    });
+    let slide = |from: Square, to: Square, k: f32| geo.foot(from) + (geo.foot(to) - geo.foot(from)) * ease(k);
+    let promoted = m.promo.map(|kind| Piece { side: piece.side, kind });
     if let Some((square, taken)) = taken_by(position, m) {
-        paint_capture(
-            painter,
-            &scene.set,
-            piece,
-            taken,
-            geo.foot(m.from),
-            geo.foot(square),
-            t,
-        );
+        paint_capture(painter, &scene.set, piece, taken, geo.foot(m.from), geo.foot(square), t);
         return;
     }
     if let Some((from, to)) = castling(piece, m) {
@@ -312,27 +231,9 @@ fn paint_move(
     }
     match promoted {
         // The pawn steps up, then stands up as its new piece.
-        Some(new) if t >= 0.4 => paint_piece(
-            painter,
-            &scene.set,
-            new,
-            geo.foot(m.to),
-            Moment::GrowUp((t - 0.4) / 0.6),
-        ),
-        Some(_) => paint_piece(
-            painter,
-            &scene.set,
-            piece,
-            slide(m.from, m.to, t / 0.4),
-            Moment::Stand,
-        ),
-        None => paint_piece(
-            painter,
-            &scene.set,
-            piece,
-            slide(m.from, m.to, t),
-            Moment::Stand,
-        ),
+        Some(new) if t >= 0.4 => paint_piece(painter, &scene.set, new, geo.foot(m.to), Moment::GrowUp((t - 0.4) / 0.6)),
+        Some(_) => paint_piece(painter, &scene.set, piece, slide(m.from, m.to, t / 0.4), Moment::Stand),
+        None => paint_piece(painter, &scene.set, piece, slide(m.from, m.to, t), Moment::Stand),
     }
 }
 
@@ -344,10 +245,7 @@ fn end_moment(position: &Position, end: End, t: f32, sq: Square, piece: Piece) -
             Kind::King => Moment::Happy(t),
             _ if piece.side == by && how == How::Checkmate => {
                 let king = position.king(by);
-                let far = king
-                    .file()
-                    .abs_diff(sq.file())
-                    .max(king.rank().abs_diff(sq.rank()));
+                let far = king.file().abs_diff(sq.file()).max(king.rank().abs_diff(sq.rank()));
                 Moment::Happy((t * 1.6 - f32::from(far) * 0.08).clamp(0.0, 1.0))
             }
             _ => Moment::Stand,
@@ -369,26 +267,13 @@ fn targets(painter: &Painter, scene: &Scene, from: Square) {
         let r = scene.geo.rect_of(m.to);
         if taken_by(scene.game.position(), m).is_none() {
             painter.add(Shape::circle_filled(r.center(), s * 0.15, Color32::WHITE));
-            painter.add(Shape::circle_stroke(
-                r.center(),
-                s * 0.15,
-                Stroke::new(2.5, DARK),
-            ));
+            painter.add(Shape::circle_stroke(r.center(), s * 0.15, Stroke::new(2.5, DARK)));
             continue;
         }
         let k = s * 0.24;
-        for (corner, x, y) in [
-            (r.left_top(), 1.0, 1.0),
-            (r.right_top(), -1.0, 1.0),
-            (r.left_bottom(), 1.0, -1.0),
-            (r.right_bottom(), -1.0, -1.0),
-        ] {
+        for (corner, x, y) in [(r.left_top(), 1.0, 1.0), (r.right_top(), -1.0, 1.0), (r.left_bottom(), 1.0, -1.0), (r.right_bottom(), -1.0, -1.0)] {
             let points = vec![corner, corner + vec2(x * k, 0.0), corner + vec2(0.0, y * k)];
-            painter.add(Shape::convex_polygon(
-                points,
-                Color32::WHITE,
-                Stroke::new(1.5, DARK),
-            ));
+            painter.add(Shape::convex_polygon(points, Color32::WHITE, Stroke::new(1.5, DARK)));
         }
     }
 }
@@ -404,52 +289,22 @@ fn letters(painter: &Painter, geo: &Geometry, [light, dark]: [Color32; 2]) {
         if let Some(sq) = bottom {
             let ink = if sq.is_light() { dark } else { light };
             let at = geo.rect_of(sq).right_bottom() - vec2(3.0, 1.0);
-            painter.text(
-                at,
-                Align2::RIGHT_BOTTOM,
-                char::from(b'a' + file),
-                mono(size),
-                ink,
-            );
+            painter.text(at, Align2::RIGHT_BOTTOM, char::from(b'a' + file), mono(size), ink);
         }
         if let Some(sq) = left {
             let ink = if sq.is_light() { dark } else { light };
-            painter.text(
-                geo.rect_of(sq).left_top() + vec2(3.0, 1.0),
-                Align2::LEFT_TOP,
-                rank + 1,
-                mono(size),
-                ink,
-            );
+            painter.text(geo.rect_of(sq).left_top() + vec2(3.0, 1.0), Align2::LEFT_TOP, rank + 1, mono(size), ink);
         }
     }
 }
 
 /// The promotion picker, over the board.
-pub fn paint_picker(
-    painter: &Painter,
-    set: &Set,
-    side: Side,
-    cells: [Rect; 4],
-    board: Rect,
-    hovered: Option<usize>,
-) {
+pub fn paint_picker(painter: &Painter, set: &Set, side: Side, cells: [Rect; 4], board: Rect, hovered: Option<usize>) {
     painter.rect_filled(board, 0.0, Color32::from_black_alpha(110));
     for (i, (cell, kind)) in cells.into_iter().zip(Kind::PROMOTIONS).enumerate() {
         painter.rect_filled(cell, 0.0, kit::look().ground);
         let width = if hovered == Some(i) { 4.0 } else { 2.0 };
-        painter.rect_stroke(
-            cell,
-            0.0,
-            Stroke::new(width, kit::accent()),
-            StrokeKind::Inside,
-        );
-        paint_piece(
-            painter,
-            set,
-            Piece { side, kind },
-            pos2(cell.center().x, cell.bottom()),
-            Moment::Stand,
-        );
+        painter.rect_stroke(cell, 0.0, Stroke::new(width, kit::accent()), StrokeKind::Inside);
+        paint_piece(painter, set, Piece { side, kind }, pos2(cell.center().x, cell.bottom()), Moment::Stand);
     }
 }

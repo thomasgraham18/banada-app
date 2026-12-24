@@ -56,9 +56,7 @@ fn owners_pc() -> bool {
     if crate::services::pretend::on() {
         return false;
     }
-    *OWNERS.get_or_init(|| {
-        std::env::var_os("APPDATA").is_some_and(|dir| has_admin(std::path::Path::new(&dir)))
-    })
+    *OWNERS.get_or_init(|| std::env::var_os("APPDATA").is_some_and(|dir| has_admin(std::path::Path::new(&dir))))
 }
 
 /// Has Banada Admin saved its settings under this `%APPDATA%`?
@@ -68,9 +66,7 @@ fn has_admin(appdata: &std::path::Path) -> bool {
 
 /// "Dec 21" for "2026-12-21".
 fn short_date(day: &str) -> Option<String> {
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     days_since_1970(day)?;
     let month: usize = day.get(5..7)?.parse().ok()?;
     let date: u32 = day.get(8..10)?.parse().ok()?;
@@ -89,11 +85,7 @@ pub fn time_played(minutes: u32) -> String {
 pub use super::snow_run::metres;
 
 pub fn count(n: u32, one: &str, many: &str) -> String {
-    format!(
-        "{} {}",
-        banada_ui::format::thousands(n),
-        if n == 1 { one } else { many }
-    )
+    format!("{} {}", banada_ui::format::thousands(n), if n == 1 { one } else { many })
 }
 
 /// One of the cards.
@@ -112,10 +104,7 @@ pub fn cards(winter: &FirstWinter, name: &str) -> Vec<Card> {
     let mut cards = Vec::new();
     let since = winter.since.as_str();
     let since_known = days_since_1970(since).is_some() && since < "2027-01-01";
-    if let Some((first, opened)) = days_since_1970(since)
-        .zip(days_since_1970(OPENED))
-        .filter(|_| since_known && since >= OPENED)
-    {
+    if let Some((first, opened)) = days_since_1970(since).zip(days_since_1970(OPENED)).filter(|_| since_known && since >= OPENED) {
         cards.push(Card {
             eyebrow: "You were early",
             big: format!("Day {}", first - opened + 1),
@@ -128,18 +117,9 @@ pub fn cards(winter: &FirstWinter, name: &str) -> Vec<Card> {
         let (big, label) = match (winter.days, winter.played) {
             (0, played) => (time_played(played), "played".to_owned()),
             (days, 0) => (count(days, "day", "days"), "at the igloo".to_owned()),
-            (days, played) => (
-                count(days, "day", "days"),
-                format!("at the igloo \u{b7} {} played", time_played(played)),
-            ),
+            (days, played) => (count(days, "day", "days"), format!("at the igloo \u{b7} {} played", time_played(played))),
         };
-        cards.push(Card {
-            eyebrow: "So far",
-            big,
-            label,
-            says: "A short winter. A good one.",
-            color: kit::pal::mint(),
-        });
+        cards.push(Card { eyebrow: "So far", big, label, says: "A short winter. A good one.", color: kit::pal::mint() });
     }
     if winter.best > 0 || winter.nights_cleared > 0 {
         let nights = count(winter.nights_cleared, "Night", "Nights");
@@ -148,13 +128,7 @@ pub fn cards(winter: &FirstWinter, name: &str) -> Vec<Card> {
             (best, 0) => (metres(best), "best slide".to_owned()),
             (best, _) => (metres(best), format!("best slide \u{b7} {nights} cleared")),
         };
-        cards.push(Card {
-            eyebrow: "On the ice",
-            big,
-            label,
-            says: "We are only warming up.",
-            color: kit::pal::violet(),
-        });
+        cards.push(Card { eyebrow: "On the ice", big, label, says: "We are only warming up.", color: kit::pal::violet() });
     }
     let mut us = Vec::new();
     if let Some(date) = short_date(since).filter(|_| since_known) {
@@ -178,12 +152,7 @@ pub fn cards(winter: &FirstWinter, name: &str) -> Vec<Card> {
 /// The names of the friends who were in at the same time, in the alphabet's
 /// order and nothing else: no counts, no ranking.
 fn friends_of(year: &Year) -> Vec<String> {
-    let mut names: Vec<String> = year
-        .friends
-        .values()
-        .map(|p| p.name.clone())
-        .filter(|n| !n.is_empty())
-        .collect();
+    let mut names: Vec<String> = year.friends.values().map(|p| p.name.clone()).filter(|n| !n.is_empty()).collect();
     names.sort_by_cached_key(|n| (n.to_lowercase(), n.clone()));
     names
 }
@@ -202,10 +171,7 @@ impl Files {
             .filter(|y| *y > FIRST && year::years(who, today).contains(y))
             .and_then(|y| Year::load(who, y).map(|found| (y, found.total_days())))
             .filter(|(_, days)| *days > 0);
-        Files {
-            winter: Year::load(who, FIRST),
-            running,
-        }
+        Files { winter: Year::load(who, FIRST), running }
     }
 
     fn first_winter(&self) -> Option<&FirstWinter> {
@@ -262,11 +228,7 @@ impl Wrapped {
         }
         self.shown = self.shown || owners_pc();
         let who = year::who(settings);
-        if self
-            .looked
-            .as_ref()
-            .is_some_and(|(at, of)| *of == who && at.elapsed() < LOOK_AGAIN)
-        {
+        if self.looked.as_ref().is_some_and(|(at, of)| *of == who && at.elapsed() < LOOK_AGAIN) {
             return;
         }
         if self.looked.as_ref().is_some_and(|(_, of)| *of != who) {
@@ -283,9 +245,7 @@ impl Wrapped {
         if !buddy::has_buddy(settings) {
             return Vec::new();
         }
-        self.files
-            .first_winter()
-            .map_or_else(Vec::new, |w| cards(w, &settings.buddy.name))
+        self.files.first_winter().map_or_else(Vec::new, |w| cards(w, &settings.buddy.name))
     }
 
     /// Should the parcel be on Home? With how many cards are in it.
@@ -331,23 +291,9 @@ impl Wrapped {
     /// What can go on the postcard. No shells: there is no place for them.
     fn postcard_data(&self, settings: &Settings, dressed: Dressed) -> Option<postcard::Data> {
         let winter = self.files.first_winter()?;
-        let friends = self
-            .files
-            .winter
-            .as_ref()
-            .map(friends_of)
-            .unwrap_or_default();
-        let player = settings
-            .account
-            .as_ref()
-            .and_then(|me| me.name.split_whitespace().next().map(str::to_owned));
-        Some(postcard::Data::new(
-            winter,
-            &settings.buddy.name,
-            player,
-            dressed,
-            friends,
-        ))
+        let friends = self.files.winter.as_ref().map(friends_of).unwrap_or_default();
+        let player = settings.account.as_ref().and_then(|me| me.name.split_whitespace().next().map(str::to_owned));
+        Some(postcard::Data::new(winter, &settings.buddy.name, player, dressed, friends))
     }
 
     /// Debug builds: `wrapped-home`, `wrapped-1` to `wrapped-4`,
@@ -356,9 +302,7 @@ impl Wrapped {
     #[cfg(debug_assertions)]
     pub fn preview_from_env(&mut self) -> Option<bool> {
         let words = std::env::var("BANADA_BUDDY_PREVIEW").ok()?;
-        let word = words
-            .split_whitespace()
-            .find_map(|w| w.strip_prefix("wrapped-"))?;
+        let word = words.split_whitespace().find_map(|w| w.strip_prefix("wrapped-"))?;
         (self.preview, self.shown) = (true, true);
         let winter = FirstWinter {
             days: 9,
@@ -373,25 +317,9 @@ impl Wrapped {
         };
         let friends = ["Sam", "Jess", "Mike"]
             .iter()
-            .map(|n| {
-                (
-                    n.to_string(),
-                    year::Pal {
-                        name: n.to_string(),
-                        ..Default::default()
-                    },
-                )
-            })
+            .map(|n| (n.to_string(), year::Pal { name: n.to_string(), ..Default::default() }))
             .collect();
-        self.files = Files {
-            winter: Some(Year {
-                year: FIRST,
-                first_winter: Some(winter),
-                friends,
-                ..Default::default()
-            }),
-            running: None,
-        };
+        self.files = Files { winter: Some(Year { year: FIRST, first_winter: Some(winter), friends, ..Default::default() }), running: None };
         match word {
             "home" => {}
             "shelf" => {

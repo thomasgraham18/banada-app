@@ -5,10 +5,10 @@
 
 use std::sync::Arc;
 
-#[cfg(test)]
-use std::time::Instant;
 #[cfg(any(test, debug_assertions, feature = "ui-testing"))]
 use std::{thread, time::Duration};
+#[cfg(test)]
+use std::time::Instant;
 
 use banada_core::{
     hands::Word,
@@ -36,10 +36,7 @@ fn site(question: Question) -> Result<Answer, Problem> {
     let (server, turn) = account::social_server().map_err(|_| Problem::SiteOff)?;
     let heard = match question {
         Ok(had) => server.wait_for_table(had),
-        Err(ask) => server.post_answer(
-            "/table",
-            &serde_json::to_value(ask).map_err(|_| Problem::Trouble)?,
-        ),
+        Err(ask) => server.post_answer("/table", &serde_json::to_value(ask).map_err(|_| Problem::Trouble)?),
     };
     match heard {
         Ok((status, answer)) => {
@@ -99,21 +96,7 @@ pub mod fake {
 
     /// The states there is a picture of.
     #[cfg(feature = "ui-testing")]
-    pub const STATES: [&str; 13] = [
-        "empty",
-        "seated",
-        "betting",
-        "asking",
-        "picking",
-        "ready",
-        "split",
-        "over",
-        "bonus",
-        "full",
-        "off",
-        "rich",
-        "rich-betting",
-    ];
+    pub const STATES: [&str; 13] = ["empty", "seated", "betting", "asking", "picking", "ready", "split", "over", "bonus", "full", "off", "rich", "rich-betting"];
 
     /// What `Service::fake` asks.
     pub type Site = live::Site<Answer>;
@@ -128,36 +111,18 @@ pub mod fake {
     pub const RICH_UNIT: u32 = 12_000_000;
 
     fn hand(cards: &[u8], outcome: Option<Outcome>) -> Hand {
-        Hand {
-            cards: cards.iter().copied().map(Card).collect(),
-            doubled: false,
-            done: outcome.is_some(),
-            outcome,
-        }
+        Hand { cards: cards.iter().copied().map(Card).collect(), doubled: false, done: outcome.is_some(), outcome }
     }
 
     fn table(state: &str, friends: &[String]) -> Answer {
         let key = |i: usize| friends.get(i).cloned().unwrap_or_default();
-        let friend = |i: usize| Chair {
-            key: key(i),
-            ..Chair::default()
-        };
-        let show = |i: usize| Chair {
-            show: true,
-            ..friend(i)
-        };
+        let friend = |i: usize| Chair { key: key(i), ..Chair::default() };
+        let show = |i: usize| Chair { show: true, ..friend(i) };
         let mut me = friend(9);
         me.key = "me".into();
         // Seat 0 on the left, as the player sees it.
         let mut seats = vec![show(3), friend(0), me, friend(1), show(2)];
-        let mut answer = Answer {
-            word: Word::Ok,
-            rev: 1,
-            round: ROUND,
-            me: Some(2),
-            side_bets: true,
-            ..Answer::default()
-        };
+        let mut answer = Answer { word: Word::Ok, rev: 1, round: ROUND, me: Some(2), side_bets: true, ..Answer::default() };
         answer.seal = Some(Secret::new([42; 32]).seal(ROUND));
         let cards = |seats: &mut Vec<Chair>, all: [&[u8]; 5]| {
             for (chair, cards) in seats.iter_mut().zip(all) {
@@ -166,9 +131,7 @@ pub mod fake {
                 }
             }
         };
-        let bets = |seats: &mut Vec<Chair>, all: [u32; 5]| {
-            seats.iter_mut().zip(all).for_each(|(c, b)| c.bet = b)
-        };
+        let bets = |seats: &mut Vec<Chair>, all: [u32; 5]| seats.iter_mut().zip(all).for_each(|(c, b)| c.bet = b);
         match state {
             "empty" => {
                 seats[1] = Chair::default();
@@ -185,14 +148,8 @@ pub mod fake {
                 answer.left_ms = (ASK_SECS - 3) * 1000;
                 answer.walrus = vec![Card(0)];
                 bets(&mut seats, [0, 25, BET, 100, 0]);
-                cards(
-                    &mut seats,
-                    [&[12, 5], &[6, 19], &[8, 14], &[9, 34], &[0, 30]],
-                );
-                seats
-                    .iter_mut()
-                    .filter(|c| c.bet > 0)
-                    .for_each(|c| c.asks = true);
+                cards(&mut seats, [&[12, 5], &[6, 19], &[8, 14], &[9, 34], &[0, 30]]);
+                seats.iter_mut().filter(|c| c.bet > 0).for_each(|c| c.asks = true);
                 seats[3].ready = true;
             }
             "rich-betting" => answer.left_ms = (BET_SECS - 6) * 1000,
@@ -201,18 +158,12 @@ pub mod fake {
                 (answer.left_ms, answer.beat) = ((PICK_SECS - 8) * 1000, 1);
                 answer.walrus = vec![Card(8)];
                 bets(&mut seats, [0, 25, BET, 100, 0]);
-                cards(
-                    &mut seats,
-                    [&[12, 18], &[6, 19], &[8, 14], &[35, 8], &[13, 43]],
-                );
+                cards(&mut seats, [&[12, 18], &[6, 19], &[8, 14], &[35, 8], &[13, 43]]);
                 (seats[0].ready, seats[3].ready, seats[4].ready) = (true, true, true);
                 if state == "ready" {
                     seats[2].ready = true;
                 }
-                seats[3].reaction = Some(Reaction {
-                    what: Emote::Laugh,
-                    n: 1,
-                });
+                seats[3].reaction = Some(Reaction { what: Emote::Laugh, n: 1 });
                 if state == "rich" {
                     bets(&mut seats, [0, 25, 150, 100, 0]);
                     seats.iter_mut().for_each(|c| c.unit = RICH_UNIT.into());
@@ -225,12 +176,7 @@ pub mod fake {
                 bets(&mut seats, [0, 25, BET, 100, 0]);
                 cards(&mut seats, [&[12, 5], &[], &[], &[], &[9, 30]]);
                 seats[1].hands = vec![hand(&[7, 22, 4], None), hand(&[20, 41], None)];
-                seats[2].hands = vec![
-                    hand(&[6, 2, 1, 16], Some(Outcome::Push)),
-                    hand(&[19, 29], None),
-                    hand(&[32, 1, 3], None),
-                    hand(&[45, 38], None),
-                ];
+                seats[2].hands = vec![hand(&[6, 2, 1, 16], Some(Outcome::Push)), hand(&[19, 29], None), hand(&[32, 1, 3], None), hand(&[45, 38], None)];
                 seats[2].hands[0].outcome = None;
                 seats[2].hands[1].doubled = true;
                 seats[3].hands = vec![hand(&[9, 34, 50], Some(Outcome::Bust))];
@@ -241,11 +187,7 @@ pub mod fake {
                 answer.bonus = bonus;
                 answer.left_ms = if bonus { 0 } else { (BET_SECS - 3) * 1000 };
                 // A nine and an eight; or a six that went over.
-                answer.walrus = if bonus {
-                    vec![Card(5), Card(22), Card(48)]
-                } else {
-                    vec![Card(8), Card(20)]
-                };
+                answer.walrus = if bonus { vec![Card(5), Card(22), Card(48)] } else { vec![Card(8), Card(20)] };
                 use Outcome::{Lose, Win};
                 let mine = |cards: &[u8], o| vec![hand(cards, Some(o))];
                 seats[0].hands = mine(&[12, 18], if bonus { Win } else { Lose });
@@ -258,13 +200,7 @@ pub mod fake {
                     seats[i].past_bet = bet;
                     seats[i].gain = Some(if won { i64::from(bet) } else { -i64::from(bet) });
                 }
-                answer.owed = vec![Settled {
-                    round: DONE,
-                    staked: BET,
-                    back: 2 * BET,
-                    bonus,
-                    at: 0,
-                }];
+                answer.owed = vec![Settled { round: DONE, staked: BET, back: 2 * BET, bonus, at: 0 }];
             }
             "full" => {
                 seats = (0..SEATS).map(friend).collect();
@@ -273,10 +209,7 @@ pub mod fake {
                 (answer.left_ms, answer.beat) = ((PICK_SECS - 2) * 1000, 1);
                 answer.walrus = vec![Card(9)];
                 bets(&mut seats, [5, 25, 200, 100, 50]);
-                cards(
-                    &mut seats,
-                    [&[12, 18], &[6, 19], &[8, 14], &[35, 8], &[13, 43]],
-                );
+                cards(&mut seats, [&[12, 18], &[6, 19], &[8, 14], &[35, 8], &[13, 43]]);
                 seats[1].fun = true;
                 seats[4].away = true;
             }
@@ -287,19 +220,8 @@ pub mod fake {
         if answer.phase == Phase::Picking || answer.over {
             if let Some(mine) = answer.seats.get_mut(2).filter(|c| !c.hands.is_empty()) {
                 let cards = [mine.hands[0].cards[0], mine.hands[0].cards[1]];
-                let dealer = [
-                    answer.walrus[0],
-                    answer.walrus.get(1).copied().unwrap_or(Card(9)),
-                ];
-                mine.sides = SideKind::ALL
-                    .into_iter()
-                    .zip([5, 10, 5])
-                    .map(|(kind, chips)| Side {
-                        kind,
-                        chips,
-                        pays: kind.pays(cards, dealer),
-                    })
-                    .collect();
+                let dealer = [answer.walrus[0], answer.walrus.get(1).copied().unwrap_or(Card(9))];
+                mine.sides = SideKind::ALL.into_iter().zip([5, 10, 5]).map(|(kind, chips)| Side { kind, chips, pays: kind.pays(cards, dealer) }).collect();
                 // As the site counts it: the side bets are in what it says.
                 let beside: i64 = mine.sides.iter().map(|s| s.gain()).sum();
                 mine.gain = mine.gain.map(|gain| gain + beside);
@@ -340,10 +262,7 @@ pub mod fake {
             if let Some(i) = table.me {
                 table.seats[i].away = false;
             } else if let Some(i) = seat.or_else(|| table.seats.iter().position(free)) {
-                table.seats[i] = Chair {
-                    key: "me".into(),
-                    ..Chair::default()
-                };
+                table.seats[i] = Chair { key: "me".into(), ..Chair::default() };
                 table.me = Some(i);
             }
             return;
@@ -353,13 +272,9 @@ pub mod fake {
         }
         let betting = table.phase == Phase::Betting;
         let now = table.round;
-        let Some(chair) = table.me.and_then(|i| table.seats.get_mut(i)) else {
-            return;
-        };
+        let Some(chair) = table.me.and_then(|i| table.seats.get_mut(i)) else { return };
         match ask {
-            Ask::Bet {
-                round, amount, fun, ..
-            } if betting && round == now && chair.bet == 0 => {
+            Ask::Bet { round, amount, fun, .. } if betting && round == now && chair.bet == 0 => {
                 (chair.bet, chair.fun) = (amount, fun);
                 if table.left_ms == 0 {
                     table.left_ms = BET_SECS * 1000;
@@ -367,12 +282,7 @@ pub mod fake {
             }
             Ask::Pick { round, .. } if !betting && round == now => chair.ready = true,
             Ask::Leave => chair.away = true,
-            Ask::React { what } => {
-                chair.reaction = Some(Reaction {
-                    what,
-                    n: chair.reaction.map_or(1, |r| r.n + 1),
-                })
-            }
+            Ask::React { what } => chair.reaction = Some(Reaction { what, n: chair.reaction.map_or(1, |r| r.n + 1) }),
             _ => {}
         }
     }
@@ -384,11 +294,7 @@ mod tests {
     use std::sync::Mutex;
 
     fn rev(rev: u64) -> Answer {
-        Answer {
-            word: Word::Ok,
-            rev,
-            ..Answer::default()
-        }
+        Answer { word: Word::Ok, rev, ..Answer::default() }
     }
 
     fn settle(service: &mut Service) {
@@ -404,14 +310,8 @@ mod tests {
 
     #[test]
     fn the_sites_answers_are_read() {
-        assert_eq!(
-            read_answer(200, br#"{"word":"ok","rev":4}"#).map(|a| a.rev),
-            Ok(4)
-        );
-        assert_eq!(
-            read_answer(200, br#"{"word":"no_card"}"#),
-            Err(Problem::NoCard)
-        );
+        assert_eq!(read_answer(200, br#"{"word":"ok","rev":4}"#).map(|a| a.rev), Ok(4));
+        assert_eq!(read_answer(200, br#"{"word":"no_card"}"#), Err(Problem::NoCard));
         assert_eq!(read_answer(200, b"nonsense"), Err(Problem::Trouble));
         assert_eq!(read_answer(404, b""), Err(Problem::TooOld));
         assert_eq!(read_answer(530, b""), Err(Problem::SiteOff));
@@ -424,10 +324,7 @@ mod tests {
         // An older question's older answer changes nothing.
         service.fresh = None;
         service.accept(rev(3), 1);
-        assert_eq!(
-            (service.answer().map(|a| a.rev), service.take_fresh()),
-            (Some(5), None)
-        );
+        assert_eq!((service.answer().map(|a| a.rev), service.take_fresh()), (Some(5), None));
         // A later question's does: the site started over.
         service.accept(rev(3), 3);
         assert_eq!(service.answer().map(|a| a.rev), Some(3));
@@ -444,14 +341,7 @@ mod tests {
                 Ok(_) => Ok(rev(1)),
             }
         }));
-        let bet = Ask::Bet {
-            round: 1,
-            amount: 5,
-            fun: false,
-            salt: 0,
-            unit: Default::default(),
-            sides: [0; 3],
-        };
+        let bet = Ask::Bet { round: 1, amount: 5, fun: false, salt: 0, unit: Default::default(), sides: [0; 3] };
         // A question out before the bet failed says nothing about it.
         service.asked = 1;
         service.send(bet);
@@ -460,10 +350,7 @@ mod tests {
         service.go(false, false, || {});
         settle(&mut service);
         assert_eq!(*asked.lock().unwrap(), [Err(bet)], "sent once");
-        assert_eq!(
-            (service.problem(), service.posting()),
-            (Some(Problem::SiteOff), false)
-        );
+        assert_eq!((service.problem(), service.posting()), (Some(Problem::SiteOff), false));
         service.accept(rev(1), 2);
         assert_eq!(service.take_fresh(), Some(false));
         service.accept(rev(1), 3);
@@ -478,15 +365,8 @@ mod tests {
             service.go(false, true, || {});
             settle(&mut service);
             let pause = service.next.saturating_duration_since(Instant::now());
-            assert!(
-                pause > Duration::from_secs(wait - 1) && pause <= Duration::from_secs(wait),
-                "{wait}: {pause:?}"
-            );
+            assert!(pause > Duration::from_secs(wait - 1) && pause <= Duration::from_secs(wait), "{wait}: {pause:?}");
         }
-        assert_eq!(
-            service.go(false, false, || {}),
-            None,
-            "nothing held, nothing asked"
-        );
+        assert_eq!(service.go(false, false, || {}), None, "nothing held, nothing asked");
     }
 }

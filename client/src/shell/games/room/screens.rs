@@ -9,11 +9,11 @@ use serde_json::Value;
 
 use super::super::pictures;
 
+mod fleet;
 mod cards;
 mod chatter;
 mod dice;
 mod draw;
-mod fleet;
 mod four;
 use super::super::chess_screen::ChessScreen;
 

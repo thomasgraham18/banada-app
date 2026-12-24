@@ -7,9 +7,7 @@ use serde_json::json;
 use super::{ChessScreen, Square};
 use crate::shell::games::room::GameRoom;
 
-pub(in crate::shell) const STATES: [&str; 7] = [
-    "new", "picked", "check", "promote", "capture", "won", "clocks",
-];
+pub(in crate::shell) const STATES: [&str; 7] = ["new", "picked", "check", "promote", "capture", "won", "clocks"];
 
 /// The player is White in all of them.
 fn moves(state: &str) -> &'static str {

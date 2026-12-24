@@ -1,19 +1,18 @@
 //! Stand-in for `rustdesk.rs` on systems other than Windows (development and
 //! tests only): there is no remote help there.
 
-use std::{convert::Infallible, path::Path, sync::atomic::AtomicBool};
+use std::{
+    convert::Infallible,
+    path::Path,
+    sync::atomic::AtomicBool,
+};
 
 use super::Desk;
 
 pub struct Host(Infallible);
 
 impl Host {
-    pub fn start(
-        _portable: &Path,
-        _data_dir: &Path,
-        _password: &str,
-        _stop: &AtomicBool,
-    ) -> Result<Host, String> {
+    pub fn start(_portable: &Path, _data_dir: &Path, _password: &str, _stop: &AtomicBool) -> Result<Host, String> {
         Err("Remote help works only on Windows.".into())
     }
 

@@ -54,21 +54,11 @@ impl Playing {
         let (title, artist) = (tidy_title(&one_line(title)), one_line(artist));
         // A browser says the same of any video, with the channel as the
         // artist. Only music sites also name an album.
-        let song = !title.is_empty()
-            && !artist.is_empty()
-            && (!is_browser(app) || !album.trim().is_empty());
+        let song = !title.is_empty() && !artist.is_empty() && (!is_browser(app) || !album.trim().is_empty());
         // Chat apps, video players and browsers missing from the list can name
         // a title and an artist too: an album or a known music player tells.
         let tellable = !album.trim().is_empty() || is_music_app(app);
-        if song {
-            Playing {
-                title,
-                artist,
-                tellable,
-            }
-        } else {
-            Playing::default()
-        }
+        if song { Playing { title, artist, tellable } } else { Playing::default() }
     }
 
     pub fn is_song(&self) -> bool {
@@ -79,63 +69,29 @@ impl Playing {
 #[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
 fn is_music_app(app: &str) -> bool {
     let app = app.to_lowercase();
-    [
-        "spotify",
-        "applemusic",
-        "itunes",
-        "tidal",
-        "deezer",
-        "foobar2000",
-        "musicbee",
-        "aimp",
-        "winamp",
-        "mediamonkey",
-        "amazon music",
-        "amazonmusic",
-        "youtube music",
-    ]
-    .iter()
-    .any(|m| app.contains(m))
+    ["spotify", "applemusic", "itunes", "tidal", "deezer", "foobar2000", "musicbee", "aimp", "winamp", "mediamonkey", "amazon music", "amazonmusic", "youtube music"]
+        .iter()
+        .any(|m| app.contains(m))
 }
 
 #[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
 fn is_browser(app: &str) -> bool {
     let app = app.to_lowercase();
     // The number is Firefox's.
-    [
-        "chrome",
-        "chromium",
-        "msedge",
-        "firefox",
-        "308046b0af4a39cb",
-        "brave",
-        "opera",
-        "vivaldi",
-        "librewolf",
-    ]
-    .iter()
-    .any(|b| app.contains(b))
+    ["chrome", "chromium", "msedge", "firefox", "308046b0af4a39cb", "brave", "opera", "vivaldi", "librewolf"].iter().any(|b| app.contains(b))
 }
 
 /// Titles come from anywhere: no line breaks or other surprises.
 #[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
 fn one_line(words: &str) -> String {
-    let plain: String = words
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
+    let plain: String = words.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     plain.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// "Song (feat. Someone) - Remastered 2011" is just "Song" to a friend.
 #[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
 fn tidy_title(title: &str) -> String {
-    let end = [" (", " [", " - "]
-        .iter()
-        .filter_map(|m| title.find(m))
-        .filter(|at| *at > 0)
-        .min()
-        .unwrap_or(title.len());
+    let end = [" (", " [", " - "].iter().filter_map(|m| title.find(m)).filter(|at| *at > 0).min().unwrap_or(title.len());
     title[..end].to_owned()
 }
 
@@ -166,29 +122,14 @@ impl Art {
     #[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
     pub fn read(bytes: &[u8]) -> Option<Art> {
         use std::hash::{Hash, Hasher};
-        let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
-            .with_guessed_format()
-            .ok()?;
+        let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
         let mut limits = image::Limits::default();
-        (
-            limits.max_image_width,
-            limits.max_image_height,
-            limits.max_alloc,
-        ) = (Some(4096), Some(4096), Some(64 * 1024 * 1024));
+        (limits.max_image_width, limits.max_image_height, limits.max_alloc) = (Some(4096), Some(4096), Some(64 * 1024 * 1024));
         reader.limits(limits);
-        let small = reader
-            .decode()
-            .ok()?
-            .thumbnail(ART_SIDE, ART_SIDE)
-            .to_rgba8();
+        let small = reader.decode().ok()?.thumbnail(ART_SIDE, ART_SIDE).to_rgba8();
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         bytes.hash(&mut hasher);
-        Some(Art {
-            id: hasher.finish(),
-            width: small.width() as usize,
-            height: small.height() as usize,
-            rgba: small.into_raw(),
-        })
+        Some(Art { id: hasher.finish(), width: small.width() as usize, height: small.height() as usize, rgba: small.into_raw() })
     }
 }
 
@@ -253,11 +194,7 @@ impl Track {
     /// How far it is now: players only say so now and then.
     pub fn position(&self, now: Instant) -> Option<Duration> {
         let time = self.time?;
-        let since = if self.playing {
-            now.saturating_duration_since(time.at).mul_f64(time.speed)
-        } else {
-            Duration::ZERO
-        };
+        let since = if self.playing { now.saturating_duration_since(time.at).mul_f64(time.speed) } else { Duration::ZERO };
         Some((time.position + since).min(time.length))
     }
 
@@ -342,16 +279,12 @@ pub fn percent(level: f32) -> u8 {
 #[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
 fn plays_for(app: &str, exe: &str) -> bool {
     let (app, exe) = (app.to_lowercase(), exe.to_lowercase());
-    let Some(name) = exe.strip_suffix(".exe").filter(|name| !name.is_empty()) else {
-        return false;
-    };
+    let Some(name) = exe.strip_suffix(".exe").filter(|name| !name.is_empty()) else { return false };
     match app.split_once('!') {
         // From the Store: "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify".
         Some((package, entry)) => {
             let package = package.split('_').next().unwrap_or_default();
-            name == entry
-                || (name.len() >= 5 && package.contains(name))
-                || (name == "applemusic" && package.contains("applemusic"))
+            name == entry || (name.len() >= 5 && package.contains(name)) || (name == "applemusic" && package.contains("applemusic"))
         }
         // The number is Firefox's.
         None if app == "308046b0af4a39cb" => name == "firefox",
@@ -398,21 +331,12 @@ impl Media {
             self.ears = None;
         } else if self.ears.is_none() {
             let (ask, asked) = mpsc::channel();
-            let heard = Arc::new(Mutex::new(Heard {
-                found: Found::default(),
-                at: Instant::now(),
-            }));
+            let heard = Arc::new(Mutex::new(Heard { found: Found::default(), at: Instant::now() }));
             let (tell, wake) = (heard.clone(), wake());
             let hush = Arc::new(AtomicBool::new(quiet));
             let hushed = hush.clone();
-            let _ = thread::Builder::new()
-                .name("media".into())
-                .spawn(move || run(&asked, &tell, &hushed, &*wake));
-            self.ears = Some(Ears {
-                ask,
-                heard,
-                quiet: hush,
-            });
+            let _ = thread::Builder::new().name("media".into()).spawn(move || run(&asked, &tell, &hushed, &*wake));
+            self.ears = Some(Ears { ask, heard, quiet: hush });
         }
         if let Some(ears) = &self.ears {
             if ears.quiet.swap(quiet, Ordering::Relaxed) && !quiet {
@@ -423,30 +347,16 @@ impl Media {
     }
 
     pub fn playing(&self) -> Option<Playing> {
-        let heard = self
-            .ears
-            .as_ref()?
-            .heard
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        heard
-            .found
-            .playing
-            .clone()
-            .filter(|_| heard.at.elapsed() < STALE)
+        let heard = self.ears.as_ref()?.heard.lock().unwrap_or_else(PoisonError::into_inner);
+        heard.found.playing.clone().filter(|_| heard.at.elapsed() < STALE)
     }
 
     /// What plays, as friends would be told it (`core::song`). A made-up song
     /// counts, for pictures.
     pub fn song(&self) -> Option<Song> {
         let (title, artist) = match &self.made_up {
-            Some(track) => track
-                .playing
-                .then(|| (track.title.clone(), track.artist.clone()))?,
-            None => self
-                .playing()
-                .filter(|p| p.is_song() && p.tellable)
-                .map(|p| (p.title, p.artist))?,
+            Some(track) => track.playing.then(|| (track.title.clone(), track.artist.clone()))?,
+            None => self.playing().filter(|p| p.is_song() && p.tellable).map(|p| (p.title, p.artist))?,
         };
         Some(Song { title, artist })
     }
@@ -455,17 +365,8 @@ impl Media {
         if self.made_up.is_some() {
             return self.made_up.clone();
         }
-        let heard = self
-            .ears
-            .as_ref()?
-            .heard
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        heard
-            .found
-            .track
-            .clone()
-            .filter(|_| heard.at.elapsed() < STALE)
+        let heard = self.ears.as_ref()?.heard.lock().unwrap_or_else(PoisonError::into_inner);
+        heard.found.track.clone().filter(|_| heard.at.elapsed() < STALE)
     }
 
     /// Ask the player of `track` for something. Never waits for it.
@@ -480,9 +381,7 @@ impl Media {
         let Some(ears) = &self.ears else { return };
         {
             let mut heard = ears.heard.lock().unwrap_or_else(PoisonError::into_inner);
-            let Some(track) = &mut heard.found.track else {
-                return;
-            };
+            let Some(track) = &mut heard.found.track else { return };
             if !command.allowed(track) {
                 return;
             }
@@ -565,8 +464,7 @@ mod look {
         core::{Result, HSTRING},
         Media::{
             Control::{
-                GlobalSystemMediaTransportControlsSession as Session,
-                GlobalSystemMediaTransportControlsSessionManager as Manager,
+                GlobalSystemMediaTransportControlsSession as Session, GlobalSystemMediaTransportControlsSessionManager as Manager,
                 GlobalSystemMediaTransportControlsSessionMediaProperties as About,
                 GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
             },
@@ -575,9 +473,7 @@ mod look {
         Storage::Streams::DataReader,
     };
 
-    use super::{
-        mixer, one_line, Art, Command, Controls, Found, Playing, Repeat, Timeline, Track, ART_BYTES,
-    };
+    use super::{mixer, one_line, Art, Command, Controls, Found, Playing, Repeat, Timeline, Track, ART_BYTES};
 
     /// A player may name a new song a little before it has its cover, so the
     /// cover is read again this often, and for longer while there is none.
@@ -612,58 +508,30 @@ mod look {
         fn ask(&mut self, quiet: bool) -> Result<Found> {
             let manager = match &self.manager {
                 Some(manager) => manager.clone(),
-                None => self
-                    .manager
-                    .insert(Manager::RequestAsync()?.join()?)
-                    .clone(),
+                None => self.manager.insert(Manager::RequestAsync()?.join()?).clone(),
             };
             // The one Windows would show first; it may be paused while another plays.
             let current = manager.GetCurrentSession().ok();
-            let playing = current
-                .clone()
-                .into_iter()
-                .chain(manager.GetSessions()?)
-                .find(plays);
+            let playing = current.clone().into_iter().chain(manager.GetSessions()?).find(plays);
             let dances = playing.is_some();
             let Some(session) = playing.or_else(|| current.filter(paused)) else {
                 self.shown = None;
                 return Ok(Found::default());
             };
             let words = |w: Result<HSTRING>| w.map(|w| w.to_string_lossy()).unwrap_or_default();
-            let about = session
-                .TryGetMediaPropertiesAsync()
-                .and_then(|a| a.join())
-                .ok();
+            let about = session.TryGetMediaPropertiesAsync().and_then(|a| a.join()).ok();
             let (title, artist, album_artist, album) = match &about {
-                Some(a) => (
-                    words(a.Title()),
-                    words(a.Artist()),
-                    words(a.AlbumArtist()),
-                    words(a.AlbumTitle()),
-                ),
+                Some(a) => (words(a.Title()), words(a.Artist()), words(a.AlbumArtist()), words(a.AlbumTitle())),
                 None => Default::default(),
             };
             let app = words(session.SourceAppUserModelId());
-            let video = session
-                .GetPlaybackInfo()
-                .and_then(|i| i.PlaybackType())
-                .and_then(|k| k.Value())
-                .is_ok_and(|k| k == Kind::Video);
-            let playing = dances
-                .then(|| Playing::new(&app, &title, &artist, &album))
-                .map(|p| Playing {
-                    tellable: p.tellable && !video,
-                    ..p
-                });
+            let video = session.GetPlaybackInfo().and_then(|i| i.PlaybackType()).and_then(|k| k.Value()).is_ok_and(|k| k == Kind::Video);
+            let playing = dances.then(|| Playing::new(&app, &title, &artist, &album)).map(|p| Playing { tellable: p.tellable && !video, ..p });
             let title = one_line(&title);
             let track = match &about {
                 // Without a title there is nothing to show.
                 Some(about) if !title.is_empty() && !quiet => {
-                    let artist = one_line(if artist.trim().is_empty() {
-                        &album_artist
-                    } else {
-                        &artist
-                    });
+                    let artist = one_line(if artist.trim().is_empty() { &album_artist } else { &artist });
                     let art = self.art(format!("{app}\n{title}\n{artist}\n{album}"), about);
                     let mut track = self.track(&session, title, artist, art, dances)?;
                     track.volume = mixer::volume(&app);
@@ -676,33 +544,16 @@ mod look {
             Ok(Found { playing, track })
         }
 
-        fn track(
-            &mut self,
-            session: &Session,
-            title: String,
-            artist: String,
-            art: Option<Arc<Art>>,
-            playing: bool,
-        ) -> Result<Track> {
+        fn track(&mut self, session: &Session, title: String, artist: String, art: Option<Arc<Art>>, playing: bool) -> Result<Track> {
             let info = session.GetPlaybackInfo()?;
             let can = info.Controls()?;
             let yes = |b: Result<bool>| b.unwrap_or(false);
             let shuffle = info.IsShuffleActive().and_then(|s| s.Value()).ok();
             let repeat = info.AutoRepeatMode().and_then(|r| r.Value()).ok();
-            let speed = info
-                .PlaybackRate()
-                .and_then(|r| r.Value())
-                .ok()
-                .filter(|r| (0.1..=8.0).contains(r))
-                .unwrap_or(1.0);
+            let speed = info.PlaybackRate().and_then(|r| r.Value()).ok().filter(|r| (0.1..=8.0).contains(r)).unwrap_or(1.0);
             let time = self.timeline(session, playing, speed);
             let controls = Controls {
-                play_pause: yes(can.IsPlayPauseToggleEnabled())
-                    || yes(if playing {
-                        can.IsPauseEnabled()
-                    } else {
-                        can.IsPlayEnabled()
-                    }),
+                play_pause: yes(can.IsPlayPauseToggleEnabled()) || yes(if playing { can.IsPauseEnabled() } else { can.IsPlayEnabled() }),
                 previous: yes(can.IsPreviousEnabled()),
                 next: yes(can.IsNextEnabled()),
                 shuffle: yes(can.IsShuffleEnabled()) && shuffle.is_some(),
@@ -714,28 +565,13 @@ mod look {
                 Some(Mode::List) => Repeat::All,
                 _ => Repeat::Off,
             };
-            Ok(Track {
-                title,
-                artist,
-                art,
-                playing,
-                time,
-                controls,
-                shuffle: shuffle.unwrap_or(false),
-                repeat,
-                volume: None,
-            })
+            Ok(Track { title, artist, art, playing, time, controls, shuffle: shuffle.unwrap_or(false), repeat, volume: None })
         }
 
         fn timeline(&mut self, session: &Session, playing: bool, speed: f64) -> Option<Timeline> {
             let line = session.GetTimelineProperties().ok()?;
-            let (start, end, position) = (
-                line.StartTime().ok()?.Duration,
-                line.EndTime().ok()?.Duration,
-                line.Position().ok()?.Duration,
-            );
-            let ticks =
-                |t: i64| Duration::from_nanos(u64::try_from(t).unwrap_or(0).saturating_mul(100));
+            let (start, end, position) = (line.StartTime().ok()?.Duration, line.EndTime().ok()?.Duration, line.Position().ok()?.Duration);
+            let ticks = |t: i64| Duration::from_nanos(u64::try_from(t).unwrap_or(0).saturating_mul(100));
             let length = ticks(end.saturating_sub(start));
             if length.is_zero() {
                 return None;
@@ -743,25 +579,12 @@ mod look {
             self.start = start;
             let mut position = ticks(position.saturating_sub(start));
             // Where it was when the player last said so; it has moved on since.
-            let said = line
-                .LastUpdatedTime()
-                .ok()
-                .and_then(|t| u64::try_from(t.UniversalTime).ok())
-                .filter(|t| *t > UNTIL_1970);
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .ok()
-                .map(|d| (d.as_nanos() / 100) as u64 + UNTIL_1970);
+            let said = line.LastUpdatedTime().ok().and_then(|t| u64::try_from(t.UniversalTime).ok()).filter(|t| *t > UNTIL_1970);
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).ok().map(|d| (d.as_nanos() / 100) as u64 + UNTIL_1970);
             if let (Some(said), Some(now), true) = (said, now, playing) {
-                position += Duration::from_nanos(now.saturating_sub(said).saturating_mul(100))
-                    .mul_f64(speed);
+                position += Duration::from_nanos(now.saturating_sub(said).saturating_mul(100)).mul_f64(speed);
             }
-            Some(Timeline {
-                position: position.min(length),
-                length,
-                speed,
-                at: Instant::now(),
-            })
+            Some(Timeline { position: position.min(length), length, speed, at: Instant::now() })
         }
 
         fn art(&mut self, song: String, about: &About) -> Option<Arc<Art>> {
@@ -773,10 +596,7 @@ mod look {
                 return old;
             }
             let read = picture(about).ok().flatten();
-            let art = read
-                .and_then(|bytes| Art::read(&bytes))
-                .map(Arc::new)
-                .or(old);
+            let art = read.and_then(|bytes| Art::read(&bytes)).map(Arc::new).or(old);
             self.cover = Some((song, tries + 1, art.clone()));
             art
         }
@@ -821,10 +641,7 @@ mod look {
     }
 
     fn status(session: &Session) -> Option<Status> {
-        session
-            .GetPlaybackInfo()
-            .and_then(|i| i.PlaybackStatus())
-            .ok()
+        session.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).ok()
     }
 
     fn plays(session: &Session) -> bool {
@@ -833,10 +650,7 @@ mod look {
 
     /// Stopped for now: also between two songs.
     fn paused(session: &Session) -> bool {
-        matches!(
-            status(session),
-            Some(Status::Paused | Status::Changing | Status::Opened)
-        )
+        matches!(status(session), Some(Status::Paused | Status::Changing | Status::Opened))
     }
 }
 
@@ -847,8 +661,8 @@ mod mixer {
         core::{Interface, Result},
         Win32::{
             Media::Audio::{
-                eRender, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator,
-                ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
+                eRender, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
+                DEVICE_STATE_ACTIVE,
             },
             System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED},
         },
@@ -892,8 +706,7 @@ mod mixer {
         // harmless), and every interface is used on this thread only.
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-            let enumerator: IMMDeviceEnumerator =
-                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
             let devices = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
             for i in 0..devices.GetCount()? {
                 let manager: IAudioSessionManager2 = devices.Item(i)?.Activate(CLSCTX_ALL, None)?;
@@ -901,9 +714,7 @@ mod mixer {
                 for j in 0..sessions.GetCount()? {
                     let session = sessions.GetSession(j)?;
                     // Windows' own sounds have no one program: they fail here.
-                    let Ok(pid) = session.cast::<IAudioSessionControl2>()?.GetProcessId() else {
-                        continue;
-                    };
+                    let Ok(pid) = session.cast::<IAudioSessionControl2>()?.GetProcessId() else { continue };
                     if pids.contains(&pid) {
                         each(&session.cast::<ISimpleAudioVolume>()?)?;
                     }
@@ -940,34 +751,21 @@ mod tests {
         assert!(song("Chrome", "Long Roads"), "a music site names the album");
         assert!(!song("Chrome", "") && !song("MSEdge", " ") && !song("308046B0AF4A39CB", ""));
         assert!(!Playing::new("vlc.exe", "holiday.2019.mkv", "", "").is_song());
-        assert_eq!(
-            Playing::new("Spotify.exe", "", "The Floes", ""),
-            Playing::default()
-        );
+        assert_eq!(Playing::new("Spotify.exe", "", "The Floes", ""), Playing::default());
     }
 
     #[test]
     fn only_music_is_told_to_friends() {
         let told = |app, album| Playing::new(app, "Night Drive", "The Floes", album).tellable;
-        assert!(
-            told("Spotify.exe", "") && told("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "")
-        );
+        assert!(told("Spotify.exe", "") && told("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", ""));
         assert!(told("Chrome", "Long Roads"));
-        assert!(
-            !told("Discord.exe", "")
-                && !told("Arc.exe", "")
-                && !told("zen.exe", "")
-                && !told("vlc.exe", "")
-        );
+        assert!(!told("Discord.exe", "") && !told("Arc.exe", "") && !told("zen.exe", "") && !told("vlc.exe", ""));
     }
 
     #[test]
     fn titles_are_tidied() {
         let title = |t| Playing::new("Spotify.exe", t, "The Floes", "").title;
-        assert_eq!(
-            title("Night Drive (feat. Someone) - Remastered 2011"),
-            "Night Drive"
-        );
+        assert_eq!(title("Night Drive (feat. Someone) - Remastered 2011"), "Night Drive");
         assert_eq!(title("Night Drive - Live"), "Night Drive");
         assert_eq!(title(" Night\r\n Drive\t"), "Night Drive");
         // Nothing would be left of these.
@@ -989,18 +787,8 @@ mod tests {
             artist: "The Floes".into(),
             art: None,
             playing,
-            time: Some(Timeline {
-                position: secs(10),
-                length: secs(100),
-                speed: 1.0,
-                at,
-            }),
-            controls: Controls {
-                play_pause: true,
-                next: true,
-                seek: true,
-                ..Controls::default()
-            },
+            time: Some(Timeline { position: secs(10), length: secs(100), speed: 1.0, at }),
+            controls: Controls { play_pause: true, next: true, seek: true, ..Controls::default() },
             shuffle: false,
             repeat: Repeat::Off,
             volume: Some(0.5),
@@ -1011,22 +799,9 @@ mod tests {
     fn the_position_moves_on_only_while_it_plays_and_stops_at_the_end() {
         let (start, secs) = (Instant::now(), Duration::from_secs);
         assert_eq!(track(true, start).position(start + secs(5)), Some(secs(15)));
-        assert_eq!(
-            track(false, start).position(start + secs(5)),
-            Some(secs(10))
-        );
-        assert_eq!(
-            track(true, start).position(start + secs(500)),
-            Some(secs(100))
-        );
-        assert_eq!(
-            Track {
-                time: None,
-                ..track(true, start)
-            }
-            .position(start),
-            None
-        );
+        assert_eq!(track(false, start).position(start + secs(5)), Some(secs(10)));
+        assert_eq!(track(true, start).position(start + secs(500)), Some(secs(100)));
+        assert_eq!(Track { time: None, ..track(true, start) }.position(start), None);
     }
 
     #[test]
@@ -1048,30 +823,21 @@ mod tests {
         media.send(Command::PlayPause);
         assert!(!media.track().unwrap().playing);
         media.send(Command::Seek(secs(500)));
-        assert_eq!(
-            media.track().unwrap().position(Instant::now()),
-            Some(secs(100))
-        );
+        assert_eq!(media.track().unwrap().position(Instant::now()), Some(secs(100)));
         // This one can neither shuffle nor repeat.
         media.send(Command::Shuffle(true));
         media.send(Command::Repeat(Repeat::All));
         let now = media.track().unwrap();
         assert!(!now.shuffle && now.repeat == Repeat::Off);
         assert_eq!(media.playing(), None, "a made-up song is not danced to");
-        assert_eq!(
-            [Repeat::Off.next(), Repeat::All.next(), Repeat::One.next()],
-            [Repeat::All, Repeat::One, Repeat::Off]
-        );
+        assert_eq!([Repeat::Off.next(), Repeat::All.next(), Repeat::One.next()], [Repeat::All, Repeat::One, Repeat::Off]);
     }
 
     #[test]
     fn a_players_programs_are_told_by_its_name() {
         let yes = [
             ("Spotify.exe", "Spotify.exe"),
-            (
-                "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify",
-                "Spotify.exe",
-            ),
+            ("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Spotify.exe"),
             ("AppleInc.AppleMusicWin_nzyj5cx40ttqa!App", "AppleMusic.exe"),
             ("Chrome", "chrome.exe"),
             ("MSEdge", "msedge.exe"),
@@ -1080,12 +846,7 @@ mod tests {
         for (app, exe) in yes {
             assert!(plays_for(app, exe), "{app} {exe}");
         }
-        for (app, exe) in [
-            ("Spotify.exe", "chrome.exe"),
-            ("Chrome", "chromedriver.exe"),
-            ("", ".exe"),
-            ("A.B_c!App", "b.exe"),
-        ] {
+        for (app, exe) in [("Spotify.exe", "chrome.exe"), ("Chrome", "chromedriver.exe"), ("", ".exe"), ("A.B_c!App", "b.exe")] {
             assert!(!plays_for(app, exe), "{app} {exe}");
         }
     }
@@ -1096,10 +857,7 @@ mod tests {
         media.make_up(track(true, Instant::now()));
         media.send(Command::Volume(1.7));
         assert_eq!(media.track().unwrap().volume, Some(1.0));
-        media.make_up(Track {
-            volume: None,
-            ..track(true, Instant::now())
-        });
+        media.make_up(Track { volume: None, ..track(true, Instant::now()) });
         media.send(Command::Volume(0.2));
         assert_eq!(media.track().unwrap().volume, None);
     }
@@ -1111,10 +869,7 @@ mod tests {
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
         let art = Art::read(&png).unwrap();
-        assert_eq!(
-            (art.width, art.height, art.rgba.len()),
-            (128, 64, 128 * 64 * 4)
-        );
+        assert_eq!((art.width, art.height, art.rgba.len()), (128, 64, 128 * 64 * 4));
         assert_eq!(art.id, Art::read(&png).unwrap().id);
         assert!(Art::read(b"not a picture").is_none());
     }
@@ -1136,12 +891,7 @@ mod tests {
     fn the_volume_is_the_mixers() {
         #[allow(clippy::default_constructed_unit_structs)]
         let mut look = look::Look::default();
-        let mut level = || {
-            look.now(false)
-                .track
-                .and_then(|t| t.volume)
-                .map(|v| (percent(v), v))
-        };
+        let mut level = || look.now(false).track.and_then(|t| t.volume).map(|v| (percent(v), v));
         let (was, exact) = level().expect("no player with a line in the mixer");
         let to = if was > 0 { exact - 0.01 } else { 0.01 };
         look.press(Command::Volume(to));

@@ -31,20 +31,12 @@ pub const FOLDER: &str = "pulse-music";
 /// Where recordings are looked for.
 pub fn folder(data: Option<&Path>) -> Option<PathBuf> {
     let other = std::env::var_os("BANADA_PULSE_RECORDINGS").filter(|_| cfg!(debug_assertions));
-    other
-        .map(PathBuf::from)
-        .or_else(|| data.map(|d| d.join(FOLDER)))
+    other.map(PathBuf::from).or_else(|| data.map(|d| d.join(FOLDER)))
 }
 
 /// A Night's music: its recording in `folder`, else the synth. Takes a moment.
 pub fn song(folder: Option<&Path>, index: usize, night: &Night) -> Song {
-    folder
-        .and_then(|f| load(f, index, night))
-        .unwrap_or_else(|| Song {
-            pcm: synth::render(night),
-            rate: RATE,
-            channels: 1,
-        })
+    folder.and_then(|f| load(f, index, night)).unwrap_or_else(|| Song { pcm: synth::render(night), rate: RATE, channels: 1 })
 }
 
 fn load(folder: &Path, index: usize, night: &Night) -> Option<Song> {
@@ -54,16 +46,10 @@ fn load(folder: &Path, index: usize, night: &Night) -> Option<Song> {
             continue;
         };
         // A broken file must not take the Night's music with it.
-        let decoded = std::panic::catch_unwind(|| {
-            if kind == "ogg" {
-                ogg(&bytes)
-            } else {
-                wav(&bytes)
-            }
-        })
-        .ok()
-        .flatten();
-        let Some(mut song) = decoded.filter(|s| usable(s.rate, s.channels)) else {
+        let decoded = std::panic::catch_unwind(|| if kind == "ogg" { ogg(&bytes) } else { wav(&bytes) }).ok().flatten();
+        let Some(mut song) =
+            decoded.filter(|s| usable(s.rate, s.channels))
+        else {
             continue;
         };
         // One that ends before the level does is the wrong file.
@@ -125,11 +111,7 @@ fn ogg(bytes: &[u8]) -> Option<Song> {
     // The last block runs on past the end; the last page says where that is.
     let page = bytes.windows(4).rposition(|w| w == b"OggS")?;
     let frames = u64::from_le_bytes(bytes.get(page + 6..page + 14)?.try_into().ok()?);
-    pcm.truncate(
-        usize::try_from(frames)
-            .ok()?
-            .saturating_mul(usize::from(channels)),
-    );
+    pcm.truncate(usize::try_from(frames).ok()?.saturating_mul(usize::from(channels)));
     Some(Song {
         pcm,
         rate,

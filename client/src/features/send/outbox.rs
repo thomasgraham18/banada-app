@@ -43,11 +43,7 @@ pub struct Outbox {
 /// Size and time of a plain file.
 fn look(path: &Path) -> Option<(u64, u64)> {
     let m = fs::metadata(path).ok().filter(|m| m.is_file())?;
-    let changed = m
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_secs());
+    let changed = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
     Some((m.len(), changed))
 }
 
@@ -68,10 +64,7 @@ impl Outbox {
         let write = || -> std::io::Result<()> {
             fs::create_dir_all(dir)?;
             let tmp = dir.join(format!("{FILE}.tmp"));
-            fs::write(
-                &tmp,
-                serde_json::to_vec(&self.items).map_err(std::io::Error::other)?,
-            )?;
+            fs::write(&tmp, serde_json::to_vec(&self.items).map_err(std::io::Error::other)?)?;
             fs::rename(&tmp, dir.join(FILE))
         };
         if let Err(e) = write() {
@@ -93,10 +86,7 @@ impl Outbox {
     pub fn add(&mut self, paths: Vec<PathBuf>) -> Option<String> {
         let mut problem = None;
         for path in paths {
-            let shown = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
+            let shown = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             if self.waiting().any(|i| i.path == path) {
                 continue;
             }
@@ -105,23 +95,11 @@ impl Outbox {
             } else {
                 match (look(&path), clean_file_name(&shown)) {
                     (None, _) | (_, None) => "couldn't be read.",
-                    (Some((size, _)), _) if size > MAX_FILE_BYTES => {
-                        "is too big. A file can be up to 2 GB."
-                    }
-                    (_, Some(name)) if is_refused_kind(&name) => {
-                        "is a shortcut or a Windows settings file, and those can't be sent."
-                    }
+                    (Some((size, _)), _) if size > MAX_FILE_BYTES => "is too big. A file can be up to 2 GB.",
+                    (_, Some(name)) if is_refused_kind(&name) => "is a shortcut or a Windows settings file, and those can't be sent.",
                     _ if self.waiting().count() >= MAX_WAITING => "wasn't added: send these first.",
                     (Some((size, changed)), Some(name)) => {
-                        self.items.push(Item {
-                            upload: new_id(),
-                            path,
-                            name,
-                            size,
-                            changed,
-                            sent: None,
-                            problem: None,
-                        });
+                        self.items.push(Item { upload: new_id(), path, name, size, changed, sent: None, problem: None });
                         continue;
                     }
                 }
@@ -147,9 +125,7 @@ impl Outbox {
     pub fn take_stock(&mut self) -> Vec<Item> {
         for item in self.items.iter_mut().filter(|i| i.sent.is_none()) {
             item.problem = None;
-            if let Some((size, changed)) =
-                look(&item.path).filter(|now| *now != (item.size, item.changed))
-            {
+            if let Some((size, changed)) = look(&item.path).filter(|now| *now != (item.size, item.changed)) {
                 (item.size, item.changed, item.upload) = (size, changed, new_id());
             }
         }
@@ -210,14 +186,8 @@ mod tests {
         o.arrived(&ids[1], "now".into());
 
         let mut o = Outbox::open(Some(dir.clone()));
-        assert_eq!(
-            o.sent().map(|i| i.name.as_str()).collect::<Vec<_>>(),
-            ["b.txt"]
-        );
-        assert_eq!(
-            o.waiting().next().unwrap().problem.as_deref(),
-            Some("no luck")
-        );
+        assert_eq!(o.sent().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["b.txt"]);
+        assert_eq!(o.waiting().next().unwrap().problem.as_deref(), Some("no luck"));
         assert_eq!(o.take_stock()[0].upload, ids[0], "carries on");
         fs::write(&a, b"longer now").unwrap();
         let again = o.take_stock();

@@ -45,9 +45,7 @@ fn frames() -> Option<u32> {
         let mut mode: DEVMODEW = std::mem::zeroed();
         mode.dmSize = size_of::<DEVMODEW>() as u16;
         // 0 and 1 mean "whatever it is".
-        (EnumDisplaySettingsW(info.szDevice.as_ptr(), ENUM_CURRENT_SETTINGS, &mut mode) != 0
-            && mode.dmDisplayFrequency > 1)
-            .then_some(mode.dmDisplayFrequency)
+        (EnumDisplaySettingsW(info.szDevice.as_ptr(), ENUM_CURRENT_SETTINGS, &mut mode) != 0 && mode.dmDisplayFrequency > 1).then_some(mode.dmDisplayFrequency)
     }
 }
 
@@ -80,16 +78,9 @@ fn covered(own: isize) -> bool {
             (GetWindowRect(window as _, &mut rect) != 0).then_some(rect)
         }
     };
-    let Some(front) = in_front().filter(|w| *w != own) else {
-        return false;
-    };
-    let (Some(own), Some(front)) = (place(own), place(front)) else {
-        return false;
-    };
-    front.left <= own.left
-        && front.top <= own.top
-        && front.right >= own.right
-        && front.bottom >= own.bottom
+    let Some(front) = in_front().filter(|w| *w != own) else { return false };
+    let (Some(own), Some(front)) = (place(own), place(front)) else { return false };
+    front.left <= own.left && front.top <= own.top && front.right >= own.right && front.bottom >= own.bottom
 }
 
 #[cfg(not(windows))]

@@ -13,6 +13,8 @@ mod full_table;
 mod holdem;
 pub(in crate::shell) mod levels;
 mod market;
+mod stall;
+pub(in crate::shell) mod tabletop;
 mod pantry;
 mod pictures;
 mod pulse;
@@ -20,34 +22,23 @@ mod pulse_view;
 mod purse;
 pub mod room;
 mod row;
-mod stall;
-pub(in crate::shell) mod tabletop;
 mod village;
 
 use banada_core::shells::Shells;
 use std::time::Duration;
 
-use banada_core::buddy::{Friend, NightBest, Stage};
 use banada_ui::format::thousands;
+use banada_core::buddy::{Friend, NightBest, Stage};
 use banada_ui::{
     self as kit,
     buddy::{self as art, same_spot, Dressed, Hat},
-    fit::Fit,
     igloo_art::{self, Food},
-    mono, mono_bold, space, sprite,
-    sticker::Sticker,
-    text, text_strong, Item,
+    fit::Fit,
+    mono, mono_bold, space, sprite, sticker::Sticker, text, text_strong, Item,
 };
-use eframe::egui::{
-    self, pos2, vec2, Align2, Color32, CursorIcon, Painter, Pos2, Rect, Response, RichText, Sense,
-    Stroke, Vec2,
-};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Painter, Pos2, Rect, Response, RichText, Sense, Stroke, Vec2};
 
-use super::{
-    buddy,
-    buddy::{shelved_page, Opened},
-    page_frame, Nav, Page,
-};
+use super::{buddy, buddy::{shelved_page, Opened}, page_frame, Nav, Page};
 use crate::{
     games::{
         bricks::Landmark,
@@ -119,31 +110,10 @@ impl Games {
         let igloo = Igloo::open(data_dir, &settings.get().install_id);
         // The settings came from another PC, or the igloo's file is gone (not
         // one that just couldn't be read this time).
-        if *igloo.loaded() != Loaded::CouldNotRead
-            && settings
-                .get()
-                .buddy
-                .wear
-                .is_some_and(|w| !igloo.get().owned.contains(&w))
-        {
+        if *igloo.loaded() != Loaded::CouldNotRead && settings.get().buddy.wear.is_some_and(|w| !igloo.get().owned.contains(&w)) {
             settings.update(|s| s.buddy.wear = None);
         }
-        Games {
-            igloo,
-            happy: false,
-            pantry: Default::default(),
-            market: Default::default(),
-            cards: Default::default(),
-            pulse,
-            bricks: Default::default(),
-            holdem: Default::default(),
-            levels: Default::default(),
-            fair: Default::default(),
-            village: Default::default(),
-            stall,
-            crown: false,
-            room,
-        }
+        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse, bricks: Default::default(), holdem: Default::default(), levels: Default::default(), fair: Default::default(), village: Default::default(), stall, crown: false, room }
     }
 
     /// The owner's buddy wipe (`Igloo::wipe`): the pages start afresh too.
@@ -174,13 +144,7 @@ impl Games {
     /// Every frame, on any page and in the tray: what the friends' table has
     /// to say about the shells held there. `crown`: the player wears it. True:
     /// someone sits there whom `friends` doesn't have yet.
-    pub fn poll_table(
-        &mut self,
-        ctx: &egui::Context,
-        friends: &[Friend],
-        crown: bool,
-        notes: &mut Notifications,
-    ) -> bool {
+    pub fn poll_table(&mut self, ctx: &egui::Context, friends: &[Friend], crown: bool, notes: &mut Notifications) -> bool {
         self.crown = crown;
         self.cards.table.poll(ctx, &mut self.igloo, notes);
         self.cards.table.stranger(friends)
@@ -192,12 +156,7 @@ impl Games {
     }
 
     /// The same as `poll_table`, for Igloo Hold'em's table.
-    pub fn poll_holdem(
-        &mut self,
-        ctx: &egui::Context,
-        friends: &[Friend],
-        notes: &mut Notifications,
-    ) -> bool {
+    pub fn poll_holdem(&mut self, ctx: &egui::Context, friends: &[Friend], notes: &mut Notifications) -> bool {
         self.holdem.poll(ctx, friends, &mut self.igloo, notes)
     }
 
@@ -217,38 +176,20 @@ impl Games {
     }
 
     #[cfg(feature = "ui-testing")]
-    pub fn test_board(
-        &mut self,
-        game: banada_core::gamenight_result::NightGame,
-        settings: &SettingsStore,
-        friends: &[Friend],
-    ) -> bool {
+    pub fn test_board(&mut self, game: banada_core::gamenight_result::NightGame, settings: &SettingsStore, friends: &[Friend]) -> bool {
         self.room.test_board(game, settings, friends)
     }
 
     /// The game room and Game Night, on every page. Returns what to pop up.
-    pub fn poll_room(
-        &mut self,
-        ctx: &egui::Context,
-        signed_in: bool,
-        friends: &[Friend],
-        notes: &mut Notifications,
-    ) -> Vec<room::News> {
+    pub fn poll_room(&mut self, ctx: &egui::Context, signed_in: bool, friends: &[Friend], notes: &mut Notifications) -> Vec<room::News> {
         self.igloo.save_again(SAVE_AGAIN);
-        self.room
-            .poll(ctx, signed_in, &mut self.igloo, friends, notes)
+        self.room.poll(ctx, signed_in, &mut self.igloo, friends, notes)
     }
 
     /// Every frame: the day's shells, what growing up brings, and Brick by
     /// Brick's crew. `counting`: the purse is on show. Only once the player has met the buddy. Returns when the
     /// crew wants to be looked at again.
-    pub fn poll(
-        &mut self,
-        settings: &Settings,
-        friends: &[Friend],
-        counting: bool,
-        notes: &mut Notifications,
-    ) -> Option<Duration> {
+    pub fn poll(&mut self, settings: &Settings, friends: &[Friend], counting: bool, notes: &mut Notifications) -> Option<Duration> {
         let save = &settings.buddy;
         if save.name.is_empty() {
             return None;
@@ -262,20 +203,14 @@ impl Games {
                 economy::hut_sardine(i, hut)
             });
         }
-        let again = (save.days > 0).then(|| {
-            self.bricks
-                .poll(&mut self.igloo, friends, sardine, counting, notes)
-        });
+        let again = (save.days > 0).then(|| self.bricks.poll(&mut self.igloo, friends, sardine, counting, notes));
         let stage = buddy::of(settings).stage;
         if stage > Stage::Hatchling && self.igloo.get().stages_paid < stage as u32 {
             let shells = self.igloo.update(|i| economy::grew_up(i, stage));
             notes.push(
                 Level::Success,
                 format!("{} has a present for growing up", save.name),
-                format!(
-                    "{} shells and an aurora jelly, for the Pantry and the Snow Market.",
-                    shells.words()
-                ),
+                format!("{} shells and an aurora jelly, for the Pantry and the Snow Market.", shells.words()),
             );
         }
         if self.igloo.save_failed() {
@@ -326,24 +261,9 @@ impl Games {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn show(
-        &mut self,
-        page: Page,
-        ui: &mut egui::Ui,
-        settings: &mut SettingsStore,
-        friends: &[Friend],
-        rides: &[NightBest],
-        notes: &mut Notifications,
-        moves: bool,
-    ) -> Option<Nav> {
+    pub fn show(&mut self, page: Page, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &[Friend], rides: &[NightBest], notes: &mut Notifications, moves: bool) -> Option<Nav> {
         let stall = self.stall.shelf();
-        let mut desk = Desk {
-            igloo: &mut self.igloo,
-            settings,
-            notes,
-            moves,
-            village: &mut self.village,
-        };
+        let mut desk = Desk { igloo: &mut self.igloo, settings, notes, moves, village: &mut self.village };
         match page {
             Page::Pantry => {
                 let (nav, fed) = self.pantry.show(ui, &mut desk);
@@ -357,24 +277,14 @@ impl Games {
             Page::Levels => self.levels.show(ui, &mut desk),
             Page::GameNight => self.room.show(ui, &mut desk, friends),
             // The counters and the proofs to read, and nothing else of the igloo.
-            Page::Fair => self.fair.show(
-                ui,
-                desk.settings.get(),
-                &desk.igloo.get().stats,
-                &desk.igloo.get().proofs,
-            ),
+            Page::Fair => self.fair.show(ui, desk.settings.get(), &desk.igloo.get().stats, &desk.igloo.get().proofs),
             _ => self.pulse.show(ui, &mut desk, friends, rides),
         }
     }
 
     /// A pretend friend's rank, as the owner picked it.
-    pub fn pretend_rank(
-        &mut self,
-        rank: crate::games::levels::Rank,
-        envelope: Option<banada_core::ranks::Envelope>,
-    ) {
-        self.igloo
-            .update(|s| (s.rank, s.envelope) = (rank, envelope));
+    pub fn pretend_rank(&mut self, rank: crate::games::levels::Rank, envelope: Option<banada_core::ranks::Envelope>) {
+        self.igloo.update(|s| (s.rank, s.envelope) = (rank, envelope));
     }
 
     /// Something a pretend friend was given to wear.
@@ -396,14 +306,8 @@ impl Games {
     /// picture. They change the data of the copy they run in. Returns the page
     /// to open, if a word asks for one.
     #[cfg(debug_assertions)]
-    pub fn preview_from_env(
-        &mut self,
-        settings: &mut SettingsStore,
-        friends: &mut crate::services::friends::Friends,
-    ) -> Option<Page> {
-        let Ok(words) = std::env::var("BANADA_BUDDY_PREVIEW") else {
-            return None;
-        };
+    pub fn preview_from_env(&mut self, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) -> Option<Page> {
+        let Ok(words) = std::env::var("BANADA_BUDDY_PREVIEW") else { return None };
         let words: Vec<&str> = words.split_whitespace().collect();
         // First, so that `everything` goes by the month asked for.
         for month in words.iter().filter_map(|w| w.strip_prefix("month-")) {
@@ -414,59 +318,28 @@ impl Games {
             match *word {
                 // A visitor by the igloo, and a few lines in the guestbook.
                 "guest" => self.igloo.update(|s| {
-                    use banada_core::{
-                        buddy::{Buddy, Card},
-                        visit::{Left, Visit},
-                    };
+                    use banada_core::{buddy::{Buddy, Card}, visit::{Left, Visit}};
                     (s.guests, s.guestbook, s.visits) = Default::default();
-                    let card = Card {
-                        name: "Pixel".into(),
-                        buddy: Buddy::of("pixel"),
-                        days: 104,
-                        hat: Some("toque".into()),
-                        best: 0,
-                        extra: 0,
-                        feats: vec![],
-                        grown: None,
-                        night: None,
-                        worn: None,
-                        pulse: vec![],
-                    };
-                    let now = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map_or(0, |d| d.as_secs());
+                    let card = Card { name: "Pixel".into(), buddy: Buddy::of("pixel"), days: 104, hat: Some("toque".into()), best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
+                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
                     for (i, shells) in [0, 5].into_iter().enumerate() {
-                        let visit = Visit {
-                            id: format!("v{i}"),
-                            from: format!("sam{i}"),
-                            left: Left {
-                                shells,
-                                sardines: 0,
-                            },
-                            made: now - 90_000 * (1 - i as u64),
-                            ..Visit::default()
-                        };
+                        let visit = Visit { id: format!("v{i}"), from: format!("sam{i}"), left: Left { shells, sardines: 0 }, made: now - 90_000 * (1 - i as u64), ..Visit::default() };
                         crate::games::visits::apply(s, &visit, Some(("Sam", &card)));
                     }
                 }),
                 "rich" => self.igloo.update(|s| {
-                    (s.shells, s.sardines, s.salmon, s.jellies, s.jar, s.fed) =
-                        (Shells::from(1285u32), 6, 2, 1, 27, 3);
+                    (s.shells, s.sardines, s.salmon, s.jellies, s.jar, s.fed) = (Shells::from(1285u32), 6, 2, 1, 27, 3);
                     s.week = settings.get().buddy.days.saturating_sub(1) / 7 + 1;
                     s.nights.clear();
                     for (i, best) in [100, 100, 61].into_iter().enumerate() {
                         let n = s.night_mut(i);
-                        (n.best, n.attempts, n.cleared, n.aurora) =
-                            (best, 9 + 7 * i as u32, best == 100, i == 0);
+                        (n.best, n.attempts, n.cleared, n.aurora) = (best, 9 + 7 * i as u32, best == 100, i == 0);
                         n.pearls = [i == 0, i < 2, false];
                     }
                 }),
                 // With item words: bought and set out, to see them at Home.
                 "lit" => {
-                    for item in words
-                        .iter()
-                        .filter_map(|w| Item::ALL.iter().find(|i| slug(i) == *w))
-                    {
+                    for item in words.iter().filter_map(|w| Item::ALL.iter().find(|i| slug(i) == *w)) {
                         self.igloo.update(|s| {
                             if !s.owned.contains(item) {
                                 s.owned.push(*item);
@@ -477,17 +350,11 @@ impl Games {
                         });
                     }
                 }
-                "poor" => self
-                    .igloo
-                    .update(|s| (s.shells, s.sardines, s.salmon) = (Shells::from(10u32), 0, 0)),
+                "poor" => self.igloo.update(|s| (s.shells, s.sardines, s.salmon) = (Shells::from(10u32), 0, 0)),
                 "everything" => {
                     let today = self.market.today();
                     self.igloo.update(|s| {
-                        s.owned = Item::ALL
-                            .iter()
-                            .copied()
-                            .filter(|i| crate::games::market::released(*i, &today))
-                            .collect();
+                        s.owned = Item::ALL.iter().copied().filter(|i| crate::games::market::released(*i, &today)).collect();
                         s.out.clear();
                         for item in s.owned.clone().into_iter().filter(|i| !i.is_worn()) {
                             crate::games::market::toggle(s, item);
@@ -506,57 +373,34 @@ impl Games {
             }
         }
         if words.iter().any(|w| crate::games::village::preview_word(w)) {
-            self.igloo
-                .update(|s| crate::games::village::preview(&words, &mut s.village));
+            self.igloo.update(|s| crate::games::village::preview(&words, &mut s.village));
         }
         if words.contains(&"crown") {
             friends.test_crown(true);
         }
         self.happy = words.contains(&"happy");
-        self.cards
-            .preview(&words, &mut self.igloo, settings, friends);
+        self.cards.preview(&words, &mut self.igloo, settings, friends);
         self.pulse.preview(&words);
         let days = settings.get().buddy.days;
-        let bricks = self
-            .bricks
-            .preview(&words, &mut self.igloo, days)
-            .then_some(Page::Bricks);
-        let hands = words
-            .iter()
-            .any(|w| w.starts_with("hands-") || w.starts_with("table-"))
-            .then_some(Page::Igloo21);
+        let bricks = self.bricks.preview(&words, &mut self.igloo, days).then_some(Page::Bricks);
+        let hands = words.iter().any(|w| w.starts_with("hands-") || w.starts_with("table-")).then_some(Page::Igloo21);
         let mut poker = None;
         for state in words.iter().filter_map(|w| w.strip_prefix("poker-")) {
-            self.holdem
-                .preview(state, &mut self.igloo, settings, friends);
+            self.holdem.preview(state, &mut self.igloo, settings, friends);
             poker = Some(Page::Holdem);
         }
         for state in words.iter().filter_map(|w| w.strip_prefix("holdem-")) {
-            self.holdem
-                .preview_friends(state, &mut self.igloo, settings, friends);
+            self.holdem.preview_friends(state, &mut self.igloo, settings, friends);
             poker = Some(Page::Holdem);
         }
-        let levels = self
-            .levels
-            .preview(&words, &mut self.igloo)
-            .then_some(Page::Levels);
-        bricks
-            .or(levels)
-            .or(hands)
-            .or(poker)
-            .or_else(|| words.contains(&"market").then_some(Page::SnowMarket))
+        let levels = self.levels.preview(&words, &mut self.igloo).then_some(Page::Levels);
+        bricks.or(levels).or(hands).or(poker).or_else(|| words.contains(&"market").then_some(Page::SnowMarket))
     }
 
     /// UI testing: `do poker <state>` (`Holdem::preview`).
     #[cfg(feature = "ui-testing")]
-    pub fn test_holdem(
-        &mut self,
-        state: &str,
-        settings: &mut SettingsStore,
-        friends: &mut crate::services::friends::Friends,
-    ) {
-        self.holdem
-            .preview(state, &mut self.igloo, settings, friends);
+    pub fn test_holdem(&mut self, state: &str, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
+        self.holdem.preview(state, &mut self.igloo, settings, friends);
     }
 
     /// The states `do poker` knows.
@@ -565,50 +409,27 @@ impl Games {
 
     /// UI testing: `do holdem <state>` (`Holdem::preview_friends`).
     #[cfg(feature = "ui-testing")]
-    pub fn test_holdem_friends(
-        &mut self,
-        state: &str,
-        settings: &mut SettingsStore,
-        friends: &mut crate::services::friends::Friends,
-    ) {
-        self.holdem
-            .preview_friends(state, &mut self.igloo, settings, friends);
+    pub fn test_holdem_friends(&mut self, state: &str, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
+        self.holdem.preview_friends(state, &mut self.igloo, settings, friends);
     }
 
     /// UI testing: `do table <state>` (`Cards::show_table`).
     #[cfg(feature = "ui-testing")]
-    pub fn test_table(
-        &mut self,
-        state: &str,
-        settings: &mut SettingsStore,
-        friends: &mut crate::services::friends::Friends,
-    ) {
-        self.cards
-            .show_table(state, &mut self.igloo, settings, friends);
+    pub fn test_table(&mut self, state: &str, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
+        self.cards.show_table(state, &mut self.igloo, settings, friends);
     }
 
     /// UI testing: `do solo <word>`, a hand on Igloo 21's own table
     /// (`Cards::preview`).
     #[cfg(feature = "ui-testing")]
-    pub fn test_solo(
-        &mut self,
-        word: &str,
-        settings: &mut SettingsStore,
-        friends: &mut crate::services::friends::Friends,
-    ) {
+    pub fn test_solo(&mut self, word: &str, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
         self.cards.test_solo();
-        self.cards
-            .preview(&[word], &mut self.igloo, settings, friends);
+        self.cards.preview(&[word], &mut self.igloo, settings, friends);
     }
 
     /// UI testing: `do hands <state>` (`Cards::show_hands`).
     #[cfg(feature = "ui-testing")]
-    pub fn test_hands(
-        &mut self,
-        state: &str,
-        settings: &mut SettingsStore,
-        friends: &mut crate::services::friends::Friends,
-    ) {
+    pub fn test_hands(&mut self, state: &str, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
         self.cards.show_hands(state, settings, friends);
     }
 }
@@ -621,10 +442,7 @@ pub fn swap_hat(settings: &mut SettingsStore, hat: Hat) {
     settings.update(|s| {
         s.buddy.style(|b| {
             b.wearing = (b.wearing != Some(hat)).then_some(hat);
-            if b.wearing
-                .zip(b.wear)
-                .is_some_and(|(hat, item)| same_spot(hat, item))
-            {
+            if b.wearing.zip(b.wear).is_some_and(|(hat, item)| same_spot(hat, item)) {
                 b.wear = None;
             }
         });
@@ -647,15 +465,7 @@ fn put_on(settings: &mut SettingsStore, item: Item) {
 /// What this buddy likes best: the same on every PC it is on.
 fn favourite(settings: &Settings) -> Treat {
     let b = buddy::of(settings).buddy;
-    economy::favourite(
-        &[
-            b.species.label(),
-            b.glow.label(),
-            b.accent.label(),
-            b.temper.label(),
-        ]
-        .join(" "),
-    )
+    economy::favourite(&[b.species.label(), b.glow.label(), b.accent.label(), b.temper.label()].join(" "))
 }
 
 fn food(treat: Treat) -> Food {
@@ -674,34 +484,19 @@ fn villager_says(ui: &mut egui::Ui, face: fn(&Painter, Rect), who: &str, words: 
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             kit::mono_label(ui, who, 11.0, kit::accent(), 0.2);
-            ui.label(
-                RichText::new(words)
-                    .font(text(14.0))
-                    .color(kit::pal::text()),
-            );
+            ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::text()));
         });
     });
     ui.add_space(space::M);
 }
 
 /// "Twelve shells" as a drawing and a number, left to right. Returns its width.
-fn amount(
-    painter: &Painter,
-    left_middle: Pos2,
-    height: f32,
-    picture: impl FnOnce(&Painter, Rect),
-    n: &str,
-    color: Color32,
-) -> f32 {
+fn amount(painter: &Painter, left_middle: Pos2, height: f32, picture: impl FnOnce(&Painter, Rect), n: &str, color: Color32) -> f32 {
     let galley = painter.layout_job(kit::spaced_job(n, mono(height * 0.62), color, 0.06));
     let icon = Rect::from_min_size(left_middle - vec2(0.0, height / 2.0), Vec2::splat(height));
     picture(painter, icon);
     let width = height + 6.0 + galley.size().x;
-    painter.galley(
-        pos2(icon.right() + 6.0, left_middle.y - galley.size().y / 2.0),
-        galley,
-        color,
-    );
+    painter.galley(pos2(icon.right() + 6.0, left_middle.y - galley.size().y / 2.0), galley, color);
     width
 }
 
@@ -710,62 +505,35 @@ pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
     let total = kit::roll::roll(ui.ctx(), egui::Id::unique("menu shells"), save.shown());
     let room = ui.available_width() - 28.0;
     let laid = total.lay(ui.painter(), room, &mono(22.0 * 0.62), 11.0, 0.06);
-    let (rect, response) = ui.allocate_exact_size(
-        vec2(ui.available_width(), laid.size.y.max(24.0)),
-        Sense::click(),
-    );
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::Button,
-            true,
-            format!("Your shells: {}", total.text),
-        )
-    });
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), laid.size.y.max(24.0)), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Your shells: {}", total.text)));
     if response.clicked() {
         kit::roll::switch(ui.ctx());
     }
-    response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(kit::roll::hint(ui.ctx()));
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(kit::roll::hint(ui.ctx()));
     let at = pos2(rect.left() + 11.0, rect.center().y);
     igloo_art::paint_shell(ui.painter(), Rect::from_center_size(at, Vec2::splat(22.0)));
-    let words = Rect::from_min_size(
-        pos2(rect.left() + 28.0, rect.center().y - laid.size.y / 2.0),
-        laid.size,
-    );
+    let words = Rect::from_min_size(pos2(rect.left() + 28.0, rect.center().y - laid.size.y / 2.0), laid.size);
     total.paint(ui.painter(), &laid, words, false, kit::pal::warm_white());
     // In words the number says its name itself.
-    let name = total
-        .name
-        .clone()
-        .filter(|_| !kit::roll::in_words(ui.ctx()));
+    let name = total.name.clone().filter(|_| !kit::roll::in_words(ui.ctx()));
     let under = name.map_or_else(|| "shells".to_owned(), |name| format!("{name} shells"));
     kit::mono_label(ui, &under, 11.0, kit::pal::muted(), 0.1);
 }
 
 pub use bricks::paint_ledger;
 pub use market::{name_frame, trail};
-pub use stall::{
-    draw as draw_stall, fitted as fit_stall, on_hand as stall_on_hand, out_at_home as stall_at_home,
-};
+pub use stall::{draw as draw_stall, fitted as fit_stall, on_hand as stall_on_hand, out_at_home as stall_at_home};
 
 /// The pages the buddy's things are on. The menu has a tile for each after
 /// the buddy itself, in this order, but for those in Mr. Walrus's game room
 /// (`IN_THE_ROOM`) and Levels, which is on the buddy's own page. A game at the shared table is not a place: it
 /// is a `Look` line with a picture in `room/screens.rs`, and nothing else.
 pub const PLACES: [(Page, &str, &str); 9] = [
-    (
-        Page::GameNight,
-        "Mr. Walrus's game room",
-        "Games with the boys",
-    ),
+    (Page::GameNight, "Mr. Walrus's game room", "Games with the boys"),
     (Page::PolarPulse, "Polar Pulse", "A music run over the ice"),
     (Page::SnowRun, "Snow Run", "A slide for fish"),
-    (
-        Page::Bricks,
-        "Brick by Brick",
-        "A village that earns shells",
-    ),
+    (Page::Bricks, "Brick by Brick", "A village that earns shells"),
     (Page::Levels, "Levels", "Show how far you've come"),
     (Page::Igloo21, "Igloo 21", "Cards with Mr. Walrus"),
     (Page::Holdem, "Igloo Hold'em", "Poker with your buddies"),
@@ -782,31 +550,14 @@ const TITLE_HEIGHT_LOW: f32 = 60.0;
 /// A place's small line and its name, with `right` at the far end.
 pub fn title_row(ui: &mut egui::Ui, eyebrow: &str, title: &str, right: impl FnOnce(&mut egui::Ui)) {
     let top = ui.cursor().top();
-    let (tall, lettering) = if ui.clip_rect().height() < 700.0 {
-        (TITLE_HEIGHT_LOW, 30.0)
-    } else {
-        (TITLE_HEIGHT, 36.0)
-    };
+    let (tall, lettering) = if ui.clip_rect().height() < 700.0 { (TITLE_HEIGHT_LOW, 30.0) } else { (TITLE_HEIGHT, 36.0) };
     kit::split_row(
         ui,
         |ui| {
             kit::eyebrow(ui, eyebrow);
             // A long name is written smaller, to stay clear of the purse.
-            let wide = ui
-                .painter()
-                .layout_no_wrap(
-                    title.to_owned(),
-                    kit::script(lettering),
-                    kit::pal::warm_white(),
-                )
-                .size()
-                .x
-                + lettering * 0.2;
-            kit::script_title(
-                ui,
-                title,
-                (lettering * ui.available_width() / wide).min(lettering),
-            );
+            let wide = ui.painter().layout_no_wrap(title.to_owned(), kit::script(lettering), kit::pal::warm_white()).size().x + lettering * 0.2;
+            kit::script_title(ui, title, (lettering * ui.available_width() / wide).min(lettering));
         },
         |ui| {
             ui.with_layout(egui::Layout::top_down(egui::Align::Max), right);
@@ -817,27 +568,12 @@ pub fn title_row(ui: &mut egui::Ui, eyebrow: &str, title: &str, right: impl FnOn
 }
 
 /// The bar of places with the purse, and the page's title under it.
-fn header(
-    ui: &mut egui::Ui,
-    here: Page,
-    eyebrow: &str,
-    title: &str,
-    save: &IglooSave,
-    who: &Who,
-) -> Option<Nav> {
+fn header(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, who: &Who) -> Option<Nav> {
     header_with(ui, here, eyebrow, title, save, who, None)
 }
 
 /// The same, with what the purse just gained or lost beside it.
-pub(in crate::shell) fn header_with(
-    ui: &mut egui::Ui,
-    here: Page,
-    eyebrow: &str,
-    title: &str,
-    save: &IglooSave,
-    who: &Who,
-    change: Option<&(String, Color32)>,
-) -> Option<Nav> {
+pub(in crate::shell) fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, who: &Who, change: Option<&(String, Color32)>) -> Option<Nav> {
     let nav = menu(ui, here, who, Some(&Purse { save, change }));
     // The game room's pages have the strip too, and their tables need the room.
     ui.add_space(space::S);
@@ -860,12 +596,7 @@ pub(in crate::shell) struct Who {
 impl Who {
     pub fn of(settings: &Settings) -> Who {
         let dressed = buddy::of(settings);
-        Who {
-            opened: Opened::of(&settings.buddy),
-            name: settings.buddy.name.clone(),
-            color: art::glow_color(dressed.buddy.glow),
-            dressed,
-        }
+        Who { opened: Opened::of(&settings.buddy), name: settings.buddy.name.clone(), color: art::glow_color(dressed.buddy.glow), dressed }
     }
 }
 
@@ -887,13 +618,7 @@ fn place_color(page: Page) -> Color32 {
 }
 
 /// Mr. Walrus's game room and the games with pages of their own inside it.
-const IN_THE_ROOM: [Page; 5] = [
-    Page::GameNight,
-    Page::Igloo21,
-    Page::Holdem,
-    Page::PolarPulse,
-    Page::SnowRun,
-];
+const IN_THE_ROOM: [Page; 5] = [Page::GameNight, Page::Igloo21, Page::Holdem, Page::PolarPulse, Page::SnowRun];
 
 /// Set on the context when "All games" was pressed, for the game room to show
 /// its list rather than the table it was at.
@@ -901,8 +626,7 @@ const ALL_GAMES: &str = "all-games";
 
 /// The game room's button was pressed since the last time this was asked.
 fn all_games_pressed(ctx: &egui::Context) -> bool {
-    ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique(ALL_GAMES)))
-        .is_some()
+    ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique(ALL_GAMES))).is_some()
 }
 
 /// Narrower than this, in drawing units, and only the chosen place shows its
@@ -918,22 +642,13 @@ pub(in crate::shell) struct Purse<'a> {
 
 /// How tall the bar of places is on a page `width` units wide.
 pub(in crate::shell) fn bar_height(width: f32) -> f32 {
-    if width < NARROW_BAR {
-        60.0
-    } else {
-        72.0
-    }
+    if width < NARROW_BAR { 60.0 } else { 72.0 }
 }
 
 /// The bar, and under it on a game in the game room a slim strip that goes to
 /// the room's other games; the room itself lists them all. For a page laid
 /// out by `ui`; a page on a sheet uses `top_bar`.
-pub(in crate::shell) fn menu(
-    ui: &mut egui::Ui,
-    here: Page,
-    who: &Who,
-    purse: Option<&Purse>,
-) -> Option<Nav> {
+pub(in crate::shell) fn menu(ui: &mut egui::Ui, here: Page, who: &Who, purse: Option<&Purse>) -> Option<Nav> {
     let sheet = Fit::page(ui);
     let (fit, width) = (sheet.fit, sheet.size.x);
     let tall = fit.len(bar_height(width));
@@ -942,29 +657,12 @@ pub(in crate::shell) fn menu(
 
     if IN_THE_ROOM.contains(&here) && here != Page::GameNight {
         ui.add_space(space::S);
-        let games = [
-            ("All games", Page::GameNight),
-            ("Igloo 21", Page::Igloo21),
-            ("Igloo Hold'em", Page::Holdem),
-            ("Polar Pulse", Page::PolarPulse),
-            ("Snow Run", Page::SnowRun),
-        ];
+        let games = [("All games", Page::GameNight), ("Igloo 21", Page::Igloo21), ("Igloo Hold'em", Page::Holdem), ("Polar Pulse", Page::PolarPulse), ("Snow Run", Page::SnowRun)];
         let games: Vec<_> = games.into_iter().filter(|g| !shelved_page(g.1)).collect();
-        let items: Vec<_> = games
-            .iter()
-            .map(|&(label, page)| {
-                let hint = PLACES
-                    .iter()
-                    .find(|(p, ..)| *p == page && page != Page::GameNight)
-                    .map(|(_, _, about)| (*about).to_owned());
-                kit::MenuItem {
-                    label,
-                    color: place_color(page),
-                    enabled: who.opened.has(page),
-                    hint,
-                }
-            })
-            .collect();
+        let items: Vec<_> = games.iter().map(|&(label, page)| {
+            let hint = PLACES.iter().find(|(p, ..)| *p == page && page != Page::GameNight).map(|(_, _, about)| (*about).to_owned());
+            kit::MenuItem { label, color: place_color(page), enabled: who.opened.has(page), hint }
+        }).collect();
         let chosen = games.iter().position(|(_, p)| *p == here).unwrap_or(0);
         if let Some(i) = kit::menu(ui, &items, chosen, 0) {
             if games[i].1 == Page::GameNight {
@@ -991,26 +689,19 @@ struct Spot<'a> {
 impl Spot<'_> {
     /// Its width in points.
     fn wide(&self, gap: f32) -> f32 {
-        self.pad.0
-            + self.picture
-            + self.words.as_ref().map_or(0.0, |g| gap + g.size().x)
-            + self.pad.1
+        self.pad.0 + self.picture + self.words.as_ref().map_or(0.0, |g| gap + g.size().x) + self.pad.1
     }
 }
 
 /// The height and width of a place's picture, in units.
 fn picture_size(page: Page, narrow: bool) -> (f32, f32) {
-    let wide_of =
-        |what: Sticker, tall: f32| (tall, (what.size().x / what.size().y * tall).min(64.0));
+    let wide_of = |what: Sticker, tall: f32| (tall, (what.size().x / what.size().y * tall).min(64.0));
     match page {
         Page::Buddy => {
             let side = if narrow { 46.0 } else { 56.0 };
             (side, side)
         }
-        Page::GameNight => (
-            if narrow { 42.0 } else { 52.0 },
-            if narrow { 46.0 } else { 56.0 },
-        ),
+        Page::GameNight => (if narrow { 42.0 } else { 52.0 }, if narrow { 46.0 } else { 56.0 }),
         Page::Bricks => wide_of(Sticker::BrickStack, if narrow { 42.0 } else { 52.0 }),
         Page::Pantry => wide_of(Sticker::TreatJarFull, if narrow { 42.0 } else { 52.0 }),
         _ => wide_of(Sticker::MarketStall, if narrow { 42.0 } else { 52.0 }),
@@ -1022,24 +713,9 @@ fn picture_size(page: Page, narrow: bool) -> (f32, f32) {
 /// units: a click swaps what is under it. In a narrow window only the chosen
 /// place keeps its name. A place that isn't open yet is dim and says when it
 /// opens under the pointer. Takes no room: it is `bar_height(width)` tall.
-pub(in crate::shell) fn top_bar(
-    ui: &mut egui::Ui,
-    fit: Fit,
-    width: f32,
-    here: Page,
-    who: &Who,
-    purse: Option<&Purse>,
-) -> Option<Nav> {
+pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: Page, who: &Who, purse: Option<&Purse>) -> Option<Nav> {
     let places: Vec<(Page, &str)> = std::iter::once((Page::Buddy, who.name.as_str()))
-        .chain(
-            PLACES
-                .iter()
-                .map(|(page, name, _)| (*page, *name))
-                .filter(|(page, _)| {
-                    *page != Page::Levels
-                        && (*page == Page::GameNight || !IN_THE_ROOM.contains(page))
-                }),
-        )
+        .chain(PLACES.iter().map(|(page, name, _)| (*page, *name)).filter(|(page, _)| *page != Page::Levels && (*page == Page::GameNight || !IN_THE_ROOM.contains(page))))
         .collect();
     let lit = match here {
         Page::Fair => Page::GameNight,
@@ -1057,31 +733,16 @@ pub(in crate::shell) fn top_bar(
             .map(|&(page, name)| {
                 let chosen = page == lit;
                 let words = (!narrow || chosen).then(|| {
-                    let shown = if page == Page::GameNight {
-                        "Game room"
-                    } else {
-                        name
-                    };
+                    let shown = if page == Page::GameNight { "Game room" } else { name };
                     let font = fit.font(mono_bold, if narrow { 16.0 } else { 17.0 });
-                    ui.painter().layout_job(kit::spaced_job(
-                        &shown.to_uppercase(),
-                        font,
-                        kit::pal::muted(),
-                        0.12,
-                    ))
+                    ui.painter().layout_job(kit::spaced_job(&shown.to_uppercase(), font, kit::pal::muted(), 0.12))
                 });
                 let pad = match (narrow, chosen) {
                     (false, _) => (20.0, 28.0),
                     (true, true) => (16.0, 16.0),
                     (true, false) => (11.0, 11.0),
                 };
-                Spot {
-                    page,
-                    name,
-                    words,
-                    picture: fit.len(picture_size(page, narrow).1),
-                    pad: (fit.len(pad.0), fit.len(pad.1)),
-                }
+                Spot { page, name, words, picture: fit.len(picture_size(page, narrow).1), pad: (fit.len(pad.0), fit.len(pad.1)) }
             })
             .collect();
         let gap = fit.len(if narrow { 9.0 } else { 12.0 });
@@ -1093,58 +754,32 @@ pub(in crate::shell) fn top_bar(
     let border = fit.len(1.5);
     // A window wide enough for every name may still not have room for them
     // beside a long purse: they fold away rather than run under it.
-    let wants = purse.map_or(0.0, |p| {
-        purse::wants(ui, &purse_sizes(fit, small), p.save) + fit.len(PURSE_GAP)
-    });
+    let wants = purse.map_or(0.0, |p| purse::wants(ui, &purse_sizes(fit, small), p.save) + fit.len(PURSE_GAP));
     let room = fit.len(width) - wants - divider - 2.0 * border;
     let narrow = small || measure(false).0 > room;
     let (spots_wide, spots) = measure(narrow);
     let gap = fit.len(if narrow { 9.0 } else { 12.0 });
     let bar_wide = spots_wide + divider + 2.0 * border;
     let bar = Rect::from_min_size(fit.origin, vec2(bar_wide, fit.len(height)));
-    ui.painter().rect_stroke(
-        bar,
-        fit.len(18.0),
-        Stroke::new(border.max(1.0), kit::look().line),
-        egui::StrokeKind::Inside,
-    );
+    ui.painter().rect_stroke(bar, fit.len(18.0), Stroke::new(border.max(1.0), kit::look().line), egui::StrokeKind::Inside);
 
     let mut nav = None;
     let mut x = bar.left() + border;
     for (i, spot) in spots.iter().enumerate() {
         let (page, name) = (spot.page, spot.name);
         if page == Page::Pantry {
-            let line = Rect::from_min_max(
-                pos2(x + fit.len(6.0), bar.top() + fit.len(15.5)),
-                pos2(x + fit.len(7.5), bar.bottom() - fit.len(15.5)),
-            );
+            let line = Rect::from_min_max(pos2(x + fit.len(6.0), bar.top() + fit.len(15.5)), pos2(x + fit.len(7.5), bar.bottom() - fit.len(15.5)));
             ui.painter().rect_filled(line, 0.0, kit::look().line);
             x += divider;
         }
-        let rect = Rect::from_min_max(
-            pos2(x, bar.top() + border),
-            pos2(x + spot.wide(gap), bar.bottom() - border),
-        );
+        let rect = Rect::from_min_max(pos2(x, bar.top() + border), pos2(x + spot.wide(gap), bar.bottom() - border));
         x = rect.right();
         let open = who.opened.has(page);
         let enabled = open && ui.is_enabled();
         let chosen = page == lit;
-        let response = ui.interact(
-            rect,
-            ui.scope_id().with(("place", i)),
-            if enabled {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
-        );
-        response
-            .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, chosen, name));
-        let color = if page == Page::Buddy {
-            who.color
-        } else {
-            place_color(page)
-        };
+        let response = ui.interact(rect, ui.scope_id().with(("place", i)), if enabled { Sense::click() } else { Sense::hover() });
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, chosen, name));
+        let color = if page == Page::Buddy { who.color } else { place_color(page) };
         let hot = enabled && response.hovered();
         let alpha = if enabled { 1.0 } else { 0.35 };
         let painter = ui.painter();
@@ -1155,38 +790,14 @@ pub(in crate::shell) fn top_bar(
             painter.rect_filled(rect, fit.len(16.0), color.gamma_multiply(0.09));
         }
         let (tall, wide) = picture_size(page, narrow);
-        let art = Rect::from_min_size(
-            pos2(
-                rect.left() + spot.pad.0,
-                rect.center().y - fit.len(tall) / 2.0,
-            ),
-            vec2(fit.len(wide), fit.len(tall)),
-        );
-        let art = art
-            .shrink(press_give(ui, &response, enabled && ui.style().animation_time > 0.0) * fit.k);
+        let art = Rect::from_min_size(pos2(rect.left() + spot.pad.0, rect.center().y - fit.len(tall) / 2.0), vec2(fit.len(wide), fit.len(tall)));
+        let art = art.shrink(press_give(ui, &response, enabled && ui.style().animation_time > 0.0) * fit.k);
         let painter = ui.painter();
         let tint = Color32::WHITE.gamma_multiply(alpha);
         match page {
             Page::Buddy => pictures::buddy_tile(painter, art, &who.dressed, alpha),
-            Page::GameNight => igloo_art::paint_walrus(
-                painter,
-                art.center() + vec2(0.0, art.height() * 0.36),
-                art.width() * 0.82,
-                igloo_art::Walrus::Calm,
-                sprite::Pose {
-                    alpha,
-                    ..Default::default()
-                },
-            ),
-            Page::Bricks => kit::sticker::paint_in(
-                painter,
-                kit::sticker::fitted(art, Sticker::BrickStack, 0.5),
-                Sticker::BrickStack,
-                sprite::Pose {
-                    alpha,
-                    ..Default::default()
-                },
-            ),
+            Page::GameNight => igloo_art::paint_walrus(painter, art.center() + vec2(0.0, art.height() * 0.36), art.width() * 0.82, igloo_art::Walrus::Calm, sprite::Pose { alpha, ..Default::default() }),
+            Page::Bricks => kit::sticker::paint_in(painter, kit::sticker::fitted(art, Sticker::BrickStack, 0.5), Sticker::BrickStack, sprite::Pose { alpha, ..Default::default() }),
             Page::Pantry => pictures::pantry(painter, art, tint),
             _ => pictures::market(painter, art, tint),
         }
@@ -1196,17 +807,11 @@ pub(in crate::shell) fn top_bar(
                 _ if hot => kit::pal::text(),
                 _ => kit::pal::muted(),
             };
-            let at = pos2(
-                rect.left() + spot.pad.0 + spot.picture + gap,
-                rect.center().y - words.size().y / 2.0,
-            );
+            let at = pos2(rect.left() + spot.pad.0 + spot.picture + gap, rect.center().y - words.size().y / 2.0);
             painter.galley_with_override_text_color(at, words.clone(), ink.gamma_multiply(alpha));
         }
         let about = if open {
-            PLACES
-                .iter()
-                .find(|(p, ..)| *p == page)
-                .map(|(_, _, about)| (*about).to_owned())
+            PLACES.iter().find(|(p, ..)| *p == page).map(|(_, _, about)| (*about).to_owned())
         } else {
             Some(Opened::when(page, &who.name))
         };
@@ -1233,18 +838,9 @@ pub(in crate::shell) fn top_bar(
         }
     }
     if let Some(purse) = purse {
-        let rect = Rect::from_min_max(
-            pos2(bar.right() + fit.len(PURSE_GAP), fit.origin.y),
-            fit.pos(width, height),
-        );
+        let rect = Rect::from_min_max(pos2(bar.right() + fit.len(PURSE_GAP), fit.origin.y), fit.pos(width, height));
         let note = purse.change.map(|(words, color)| (words.as_str(), *color));
-        purse::paint(
-            ui,
-            purse::Room::Row(rect),
-            &purse_sizes(fit, small),
-            purse.save,
-            note,
-        );
+        purse::paint(ui, purse::Room::Row(rect), &purse_sizes(fit, small), purse.save, note);
     }
     nav
 }
@@ -1269,12 +865,7 @@ fn purse_sizes(fit: Fit, small: bool) -> purse::Sizes {
 
 /// Small mono capitals around a point.
 fn centred(painter: &Painter, at: Pos2, words: &str, size: f32, color: Color32, spacing: f32) {
-    let galley = painter.layout_job(kit::spaced_job(
-        &words.to_uppercase(),
-        mono(size),
-        color,
-        spacing,
-    ));
+    let galley = painter.layout_job(kit::spaced_job(&words.to_uppercase(), mono(size), color, spacing));
     painter.galley(at - galley.size() / 2.0, galley, color);
 }
 
@@ -1285,29 +876,14 @@ fn press_give(ui: &egui::Ui, response: &Response, moves: bool) -> f32 {
         return 0.0;
     }
     let held = response.is_pointer_button_down_on();
-    let lift = ui
-        .ctx()
-        .animate_bool_with_time(response.id.with("lift"), response.hovered(), 0.12);
-    let give = ui
-        .ctx()
-        .animate_bool_with_time(response.id.with("give"), held, 0.08);
+    let lift = ui.ctx().animate_bool_with_time(response.id.with("lift"), response.hovered(), 0.12);
+    let give = ui.ctx().animate_bool_with_time(response.id.with("give"), held, 0.08);
     5.0 * give - 2.0 * lift
 }
 
 /// An outlined box that can be picked: lit when `on`.
-fn pick_box(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    id: impl std::hash::Hash + std::fmt::Debug,
-    name: &str,
-    on: bool,
-    enabled: bool,
-) -> Response {
-    let sense = if enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
+fn pick_box(ui: &mut egui::Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, name: &str, on: bool, enabled: bool) -> Response {
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
     let response = ui.interact(rect, ui.scope_id().with(id), sense);
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name));
     let painter = ui.painter();
@@ -1316,29 +892,12 @@ fn pick_box(
     } else {
         let hot = enabled && response.hovered();
         if hot {
-            painter.rect_filled(
-                rect,
-                kit::radius::BUTTON,
-                kit::accent().gamma_multiply(0.05),
-            );
+            painter.rect_filled(rect, kit::radius::BUTTON, kit::accent().gamma_multiply(0.05));
         }
-        let line = if hot {
-            kit::accent().gamma_multiply(0.6)
-        } else {
-            kit::look().line
-        };
-        painter.rect_stroke(
-            rect,
-            kit::radius::BUTTON,
-            Stroke::new(1.0, line),
-            egui::StrokeKind::Inside,
-        );
+        let line = if hot { kit::accent().gamma_multiply(0.6) } else { kit::look().line };
+        painter.rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, line), egui::StrokeKind::Inside);
     }
-    if enabled {
-        response.on_hover_cursor(CursorIcon::PointingHand)
-    } else {
-        response
-    }
+    if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response }
 }
 
 /// The time for Banadium's shimmer on a page: `None` while it stands still.
@@ -1347,19 +906,8 @@ fn shimmer(ui: &egui::Ui, desk: &Desk) -> Option<f64> {
 }
 
 /// Draw `thing` as it is in the player's igloo: in the finish that is on it.
-fn finished<R>(
-    painter: &Painter,
-    desk: &Desk,
-    thing: Thing,
-    time: Option<f64>,
-    draw: impl FnOnce(&Painter) -> R,
-) -> R {
-    kit::finish::paint(
-        painter,
-        finishes::shown(&desk.igloo.get().finishes, thing),
-        time,
-        draw,
-    )
+fn finished<R>(painter: &Painter, desk: &Desk, thing: Thing, time: Option<f64>, draw: impl FnOnce(&Painter) -> R) -> R {
+    kit::finish::paint(painter, finishes::shown(&desk.igloo.get().finishes, thing), time, draw)
 }
 
 /// Under an owned thing's words: the finish on it, those bought to pick from,
@@ -1369,36 +917,21 @@ fn finish_row(ui: &mut egui::Ui, desk: &mut Desk, thing: Thing) {
     if !thing.can() || !thing.owned(save) {
         return;
     }
-    let (best, shown, next, shells) = (
-        finishes::best(&save.finishes, thing),
-        finishes::shown(&save.finishes, thing),
-        finishes::next(save, thing),
-        save.shells,
-    );
+    let (best, shown, next, shells) = (finishes::best(&save.finishes, thing), finishes::shown(&save.finishes, thing), finishes::next(save, thing), save.shells);
     ui.add_space(space::M);
-    ui.label(
-        RichText::new(format!("Finish: {}", kit::finish::name(shown)))
-            .font(text_strong(14.0))
-            .color(kit::pal::warm_white()),
-    );
+    ui.label(RichText::new(format!("Finish: {}", kit::finish::name(shown))).font(text_strong(14.0)).color(kit::pal::warm_white()));
     if best > 0 {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
             for n in 0..=best {
                 let name = kit::finish::name(n);
                 let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-                response.widget_info(|| {
-                    egui::WidgetInfo::selected(egui::Role::Button, true, n == shown, name)
-                });
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, n == shown, name));
                 kit::finish::swatch(ui.painter(), rect.shrink(7.0), n);
                 if n == shown || response.hovered() {
                     kit::paint::neon_rect(ui.painter(), rect.shrink(2.0), 1.0, kit::accent(), 0.4);
                 }
-                if response
-                    .on_hover_text(name)
-                    .on_hover_cursor(CursorIcon::PointingHand)
-                    .clicked()
-                {
+                if response.on_hover_text(name).on_hover_cursor(CursorIcon::PointingHand).clicked() {
                     desk.igloo.update(|s| finishes::show(s, thing, n));
                 }
             }
@@ -1419,29 +952,14 @@ fn finish_row(ui: &mut egui::Ui, desk: &mut Desk, thing: Thing) {
 }
 
 /// Equal boxes in rows; `draw` gets each one's place.
-fn grid<T>(
-    ui: &mut egui::Ui,
-    items: &[T],
-    min: f32,
-    most: usize,
-    height: f32,
-    mut draw: impl FnMut(&mut egui::Ui, Rect, usize, &T),
-) {
+fn grid<T>(ui: &mut egui::Ui, items: &[T], min: f32, most: usize, height: f32, mut draw: impl FnMut(&mut egui::Ui, Rect, usize, &T)) {
     let width = ui.available_width();
-    let per_row =
-        (((width + space::M) / (min + space::M)) as usize).clamp(1, most.min(items.len()).max(1));
+    let per_row = (((width + space::M) / (min + space::M)) as usize).clamp(1, most.min(items.len()).max(1));
     let each = (width - space::M * (per_row - 1) as f32) / per_row as f32;
     let rows = items.len().div_ceil(per_row);
-    let (all, _) = ui.allocate_exact_size(
-        vec2(width, rows as f32 * (height + space::M) - space::M),
-        Sense::hover(),
-    );
+    let (all, _) = ui.allocate_exact_size(vec2(width, rows as f32 * (height + space::M) - space::M), Sense::hover());
     for (i, item) in items.iter().enumerate() {
-        let at = all.min
-            + vec2(
-                (i % per_row) as f32 * (each + space::M),
-                (i / per_row) as f32 * (height + space::M),
-            );
+        let at = all.min + vec2((i % per_row) as f32 * (each + space::M), (i / per_row) as f32 * (height + space::M));
         draw(ui, Rect::from_min_size(at, vec2(each, height)), i, item);
     }
 }
@@ -1458,17 +976,13 @@ fn at_the_table(ui: &egui::Ui, moves: bool) -> sprite::Pose {
     if moves {
         kit::smooth::next(ui.ctx());
     }
-    sprite::Pose {
-        play: moves.then(|| (sprite::Play::Idle, ui.input(|i| i.time))),
-        ..sprite::Pose::default()
-    }
+    sprite::Pose { play: moves.then(|| (sprite::Play::Idle, ui.input(|i| i.time))), ..sprite::Pose::default() }
 }
 
 /// The way to the Fair games page, in the rules of the card games. True when
 /// pressed; nothing while that page isn't open yet.
 fn odds_link(ui: &mut egui::Ui, settings: &Settings) -> bool {
-    Opened::of(&settings.buddy).has(Page::Fair)
-        && kit::link(ui, "Fair games: see the odds", kit::accent(), true)
+    Opened::of(&settings.buddy).has(Page::Fair) && kit::link(ui, "Fair games: see the odds", kit::accent(), true)
 }
 
 #[cfg(test)]
@@ -1495,18 +1009,12 @@ mod tests {
         for _ in 0..3 {
             games.poll(settings.get(), &[], false, &mut notes);
         }
-        assert_eq!(
-            (games.igloo.get().shells, games.igloo.get().jellies),
-            (100u32.into(), 0)
-        );
+        assert_eq!((games.igloo.get().shells, games.igloo.get().jellies), (100u32.into(), 0));
         settings.update(|s| s.buddy.days = 21);
         for _ in 0..3 {
             games.poll(settings.get(), &[], false, &mut notes);
         }
-        assert_eq!(
-            (games.igloo.get().shells, games.igloo.get().jellies),
-            ((100u32 + 20 + 250).into(), 1)
-        );
+        assert_eq!((games.igloo.get().shells, games.igloo.get().jellies), ((100u32 + 20 + 250).into(), 1));
         assert_eq!(notes.newest_first().count(), 1);
     }
 
@@ -1526,28 +1034,20 @@ mod tests {
         let settings = settings();
         // The page's width at the smallest window and on an ultrawide.
         for (width, height) in [(620.0, 660.0), (3100.0, 1440.0), (980.0, 800.0)] {
-            let input = egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, height))),
-                ..Default::default()
-            };
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, height))), ..Default::default() };
             let (mut used, mut wanted) = (0.0, 0.0);
             ctx.run_ui(input, |ui| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::new())
-                    .show(ui, |ui| {
-                        let sheet = Fit::page(ui);
-                        wanted = sheet.fit.len(bar_height(sheet.size.x));
-                        let top = ui.cursor().top();
-                        menu(ui, Page::Pantry, &Who::of(settings.get()), None);
-                        used = ui.cursor().top() - top - ui.spacing().item_spacing.y;
-                    });
+                egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
+                    let sheet = Fit::page(ui);
+                    wanted = sheet.fit.len(bar_height(sheet.size.x));
+                    let top = ui.cursor().top();
+                    menu(ui, Page::Pantry, &Who::of(settings.get()), None);
+                    used = ui.cursor().top() - top - ui.spacing().item_spacing.y;
+                });
             })
             .textures_delta
             .clear();
-            assert!(
-                (used - wanted).abs() < 1.0,
-                "at {width}: {used} for {wanted}"
-            );
+            assert!((used - wanted).abs() < 1.0, "at {width}: {used} for {wanted}");
             assert!(used <= 73.0, "slim: {used}");
         }
     }
@@ -1557,30 +1057,12 @@ mod tests {
         let mut settings = settings();
         settings.update(|s| s.buddy.name = "Bartholomew Snowdrop".into());
         for shells in [Shells::from(9_223_372_036_854_775_807u64), Shells::PURSE] {
-            let save = IglooSave {
-                shells,
-                sardines: 999,
-                salmon: 999,
-                jellies: 999,
-                ..IglooSave::default()
-            };
+            let save = IglooSave { shells, sardines: 999, salmon: 999, jellies: 999, ..IglooSave::default() };
             let change = ("+1,000,000".to_owned(), kit::pal::mint());
             crate::shell::sizes::fits("The bar of places", |ui| {
-                egui::CentralPanel::default()
-                    .frame(page_frame())
-                    .show(ui, |ui| {
-                        kit::page_scroll(ui, |ui| {
-                            menu(
-                                ui,
-                                Page::Pantry,
-                                &Who::of(settings.get()),
-                                Some(&Purse {
-                                    save: &save,
-                                    change: Some(&change),
-                                }),
-                            )
-                        });
-                    });
+                egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
+                    kit::page_scroll(ui, |ui| menu(ui, Page::Pantry, &Who::of(settings.get()), Some(&Purse { save: &save, change: Some(&change) })));
+                });
             });
         }
     }
@@ -1591,20 +1073,11 @@ mod tests {
         settings.update(|s| (s.buddy.days, s.buddy.hats) = (30, vec![Hat::Scarf, Hat::Toque]));
         swap_hat(&mut settings, Hat::Scarf);
         put_on(&mut settings, Item::BowTie);
-        assert_eq!(
-            (settings.get().buddy.wearing, settings.get().buddy.wear),
-            (None, Some(Item::BowTie))
-        );
+        assert_eq!((settings.get().buddy.wearing, settings.get().buddy.wear), (None, Some(Item::BowTie)));
         swap_hat(&mut settings, Hat::Toque);
-        assert_eq!(
-            (settings.get().buddy.wearing, settings.get().buddy.wear),
-            (Some(Hat::Toque), Some(Item::BowTie))
-        );
+        assert_eq!((settings.get().buddy.wearing, settings.get().buddy.wear), (Some(Hat::Toque), Some(Item::BowTie)));
         swap_hat(&mut settings, Hat::Scarf);
-        assert_eq!(
-            (settings.get().buddy.wearing, settings.get().buddy.wear),
-            (Some(Hat::Scarf), None)
-        );
+        assert_eq!((settings.get().buddy.wearing, settings.get().buddy.wear), (Some(Hat::Scarf), None));
         swap_hat(&mut settings, Hat::Scarf);
         assert_eq!(settings.get().buddy.wearing, None);
     }
@@ -1645,22 +1118,9 @@ mod tests {
                 games.igloo.update(|s| s.shells = Shells::pow10(40));
             }
             for size in [vec2(700.0, 600.0), vec2(1300.0, 900.0)] {
-                for page in [
-                    Page::Pantry,
-                    Page::SnowMarket,
-                    Page::Igloo21,
-                    Page::Holdem,
-                    Page::PolarPulse,
-                    Page::Bricks,
-                    Page::Levels,
-                    Page::GameNight,
-                    Page::Fair,
-                ] {
+                for page in [Page::Pantry, Page::SnowMarket, Page::Igloo21, Page::Holdem, Page::PolarPulse, Page::Bricks, Page::Levels, Page::GameNight, Page::Fair] {
                     for _ in 0..3 {
-                        let input = egui::RawInput {
-                            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
-                            ..Default::default()
-                        };
+                        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
                         let mut out = ctx.run_ui(input, |ui| {
                             games.show(page, ui, &mut settings, &[], &[], &mut notes, true);
                         });

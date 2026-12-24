@@ -47,14 +47,7 @@ pub struct Lines {
 
 impl Default for Lines {
     fn default() -> Self {
-        Lines {
-            name: true,
-            days: true,
-            played: true,
-            games: true,
-            pets: true,
-            friends: false,
-        }
+        Lines { name: true, days: true, played: true, games: true, pets: true, friends: false }
     }
 }
 
@@ -89,14 +82,7 @@ pub fn tidy(name: &str, longest: usize) -> String {
     if words.chars().count() <= longest {
         words
     } else {
-        format!(
-            "{}\u{2026}",
-            words
-                .chars()
-                .take(longest - 1)
-                .collect::<String>()
-                .trim_end()
-        )
+        format!("{}\u{2026}", words.chars().take(longest - 1).collect::<String>().trim_end())
     }
 }
 
@@ -106,43 +92,25 @@ fn fit(words: &str, family: &str, weight: u16, size: f32, room: f32) -> String {
     let mut keep = words.chars().count();
     while keep > 1 && sprite::text_width(&out, family, weight, size) > room {
         keep -= 1;
-        out = format!(
-            "{}\u{2026}",
-            words.chars().take(keep).collect::<String>().trim_end()
-        );
+        out = format!("{}\u{2026}", words.chars().take(keep).collect::<String>().trim_end());
     }
     out
 }
 
 impl Data {
-    pub fn new(
-        winter: &FirstWinter,
-        buddy_name: &str,
-        player: Option<String>,
-        dressed: Dressed,
-        friends: Vec<String>,
-    ) -> Data {
+    pub fn new(winter: &FirstWinter, buddy_name: &str, player: Option<String>, dressed: Dressed, friends: Vec<String>) -> Data {
         Data {
             buddy_name: tidy(buddy_name, NAME),
             player: player.map(|p| tidy(&p, NAME)).filter(|p| !p.is_empty()),
             dressed,
             days: winter.days,
             played: winter.played,
-            top_pack: winter
-                .packs
-                .iter()
-                .max_by_key(|(_, m)| **m)
-                .map(|(p, _)| tidy(p, PACK))
-                .filter(|p| !p.is_empty()),
+            top_pack: winter.packs.iter().max_by_key(|(_, m)| **m).map(|(p, _)| tidy(p, PACK)).filter(|p| !p.is_empty()),
             best: winter.best,
             nights: winter.nights_cleared,
             pets: winter.pets,
             hats: u32::try_from(winter.hats.len()).unwrap_or(0),
-            friends: friends
-                .iter()
-                .map(|f| tidy(f, NAME))
-                .filter(|f| !f.is_empty())
-                .collect(),
+            friends: friends.iter().map(|f| tidy(f, NAME)).filter(|f| !f.is_empty()).collect(),
         }
     }
 }
@@ -160,36 +128,14 @@ struct Text<'a> {
 
 impl Default for Text<'_> {
     fn default() -> Self {
-        Text {
-            at: (0.0, 0.0),
-            family: SANS,
-            weight: 400,
-            size: 14.0,
-            color: TEXT,
-            spacing: 0.0,
-            anchor: "start",
-            glow: "",
-        }
+        Text { at: (0.0, 0.0), family: SANS, weight: 400, size: 14.0, color: TEXT, spacing: 0.0, anchor: "start", glow: "" }
     }
 }
 
 impl Text<'_> {
     fn draw(self, svg: &mut String, words: &str) {
-        let Text {
-            at: (x, y),
-            family,
-            weight,
-            size,
-            color,
-            spacing,
-            anchor,
-            glow,
-        } = self;
-        let filter = if glow.is_empty() {
-            String::new()
-        } else {
-            format!(r#" filter="url(#{glow})""#)
-        };
+        let Text { at: (x, y), family, weight, size, color, spacing, anchor, glow } = self;
+        let filter = if glow.is_empty() { String::new() } else { format!(r#" filter="url(#{glow})""#) };
         svg.push_str(&format!(
             r#"<text x="{x}" y="{y}" font-family="{family}" font-weight="{weight}" font-size="{size}" fill="{color}" letter-spacing="{spacing}" text-anchor="{anchor}"{filter}>{}</text>"#,
             sprite::escape(words)
@@ -214,19 +160,10 @@ fn friend_lines(friends: &[String], room: f32) -> Vec<String> {
         if wide(&longer) <= room - 90.0 || (last && wide(&longer) <= room) {
             *line = longer;
         } else if lines.len() < 2 {
-            lines
-                .last_mut()
-                .expect("there is a line")
-                .push_str(if lead == ", " { "," } else { "" });
-            lines.push(format!(
-                "{}{friend}",
-                if lead == " and " { "and " } else { "" }
-            ));
+            lines.last_mut().expect("there is a line").push_str(if lead == ", " { "," } else { "" });
+            lines.push(format!("{}{friend}", if lead == " and " { "and " } else { "" }));
         } else {
-            lines
-                .last_mut()
-                .expect("there is a line")
-                .push_str(" and others");
+            lines.last_mut().expect("there is a line").push_str(" and others");
             break;
         }
     }
@@ -237,13 +174,7 @@ fn friend_lines(friends: &[String], room: f32) -> Vec<String> {
 pub fn svg(data: &Data, lines: Lines) -> String {
     let [w, h] = VIEW;
     let mut out = String::from("<defs>");
-    for (id, color) in [
-        ("cyan", CYAN),
-        ("coral", CORAL),
-        ("mint", MINT),
-        ("amber", AMBER),
-        ("violet", VIOLET),
-    ] {
+    for (id, color) in [("cyan", CYAN), ("coral", CORAL), ("mint", MINT), ("amber", AMBER), ("violet", VIOLET)] {
         out.push_str(&format!(
             r#"<filter id="{id}" filterUnits="userSpaceOnUse" x="0" y="0" width="{w}" height="{h}" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="0" stdDeviation="3.5" flood-color="{color}" flood-opacity="0.8"/></filter>"#
         ));
@@ -252,25 +183,8 @@ pub fn svg(data: &Data, lines: Lines) -> String {
         r#"</defs><rect width="{w}" height="{h}" fill="{GROUND}"/><rect x="10" y="10" width="620" height="380" fill="none" stroke="{CYAN}" stroke-opacity="0.6" filter="url(#cyan)"/>"#
     ));
     let t = Text::default;
-    Text {
-        at: (32.0, 58.0),
-        family: SCRIPT,
-        size: 38.0,
-        color: WARM,
-        glow: "coral",
-        ..t()
-    }
-    .draw(&mut out, "Banada");
-    Text {
-        at: (608.0, 46.0),
-        family: MONO,
-        size: 12.0,
-        color: AMBER,
-        spacing: 3.0,
-        anchor: "end",
-        ..t()
-    }
-    .draw(&mut out, "WRAPPED \u{b7} 2026");
+    Text { at: (32.0, 58.0), family: SCRIPT, size: 38.0, color: WARM, glow: "coral", ..t() }.draw(&mut out, "Banada");
+    Text { at: (608.0, 46.0), family: MONO, size: 12.0, color: AMBER, spacing: 3.0, anchor: "end", ..t() }.draw(&mut out, "WRAPPED \u{b7} 2026");
 
     let d = data.dressed;
     let left = 200.0;
@@ -281,32 +195,11 @@ pub fn svg(data: &Data, lines: Lines) -> String {
     }
     .to_uppercase();
     let who = fit(&who, MONO, 400, 14.0, room / 1.25);
-    Text {
-        at: (left, 112.0),
-        family: MONO,
-        size: 14.0,
-        color: MINT,
-        spacing: 2.0,
-        ..t()
-    }
-    .draw(&mut out, &who);
-    Text {
-        at: (left, 164.0),
-        family: SCRIPT,
-        size: 50.0,
-        color: WARM,
-        glow: "coral",
-        ..t()
-    }
-    .draw(&mut out, "The First Winter");
+    Text { at: (left, 112.0), family: MONO, size: 14.0, color: MINT, spacing: 2.0, ..t() }.draw(&mut out, &who);
+    Text { at: (left, 164.0), family: SCRIPT, size: 50.0, color: WARM, glow: "coral", ..t() }.draw(&mut out, "The First Winter");
     if lines.days && data.days > 0 {
         let words = format!("{} at the igloo.", count(data.days, "day", "days"));
-        Text {
-            at: (left, 196.0),
-            size: 16.0,
-            ..t()
-        }
-        .draw(&mut out, &words);
+        Text { at: (left, 196.0), size: 16.0, ..t() }.draw(&mut out, &words);
     }
 
     let mut stats: Vec<(String, &str, &str, &str)> = Vec::new();
@@ -326,9 +219,7 @@ pub fn svg(data: &Data, lines: Lines) -> String {
         stats.push((data.pets.to_string(), "PETS", CYAN, "cyan"));
     }
     if !stats.is_empty() {
-        out.push_str(&format!(
-            r#"<path d="M32 236 H608" stroke="{MUTED}" stroke-opacity="0.25"/>"#
-        ));
+        out.push_str(&format!(r#"<path d="M32 236 H608" stroke="{MUTED}" stroke-opacity="0.25"/>"#));
         // Each column as wide as its words need, more or less.
         let weight = |label: &str| match label {
             "TOP PACK" => 1.5,
@@ -342,36 +233,14 @@ pub fn svg(data: &Data, lines: Lines) -> String {
         for (value, label, color, glow) in &stats {
             let width = part * weight(label);
             let value = fit(value, MONO, 500, 22.0, width - 14.0);
-            Text {
-                at: (x, 272.0),
-                family: MONO,
-                weight: 500,
-                size: 22.0,
-                color,
-                glow,
-                ..t()
-            }
-            .draw(&mut out, &value);
-            Text {
-                at: (x, 292.0),
-                family: MONO,
-                size: 10.0,
-                color: MUTED,
-                spacing: 1.2,
-                ..t()
-            }
-            .draw(&mut out, label);
+            Text { at: (x, 272.0), family: MONO, weight: 500, size: 22.0, color, glow, ..t() }.draw(&mut out, &value);
+            Text { at: (x, 292.0), family: MONO, size: 10.0, color: MUTED, spacing: 1.2, ..t() }.draw(&mut out, label);
             x += width;
         }
     }
     if lines.friends && !data.friends.is_empty() {
         for (i, line) in friend_lines(&data.friends, 576.0).iter().enumerate() {
-            Text {
-                at: (32.0, 326.0 + 19.0 * i as f32),
-                size: 13.0,
-                ..t()
-            }
-            .draw(&mut out, line);
+            Text { at: (32.0, 326.0 + 19.0 * i as f32), size: 13.0, ..t() }.draw(&mut out, line);
         }
     }
 
@@ -388,24 +257,8 @@ pub fn svg(data: &Data, lines: Lines) -> String {
     if data.hats > 0 {
         foot.push_str(&format!(" \u{b7} {}", count(data.hats, "hat", "hats")));
     }
-    Text {
-        at: (32.0, 372.0),
-        family: MONO,
-        size: 11.0,
-        color: MUTED,
-        spacing: 1.2,
-        ..t()
-    }
-    .draw(&mut out, &foot.to_uppercase());
-    Text {
-        at: (608.0, 372.0),
-        family: MONO,
-        size: 10.0,
-        color: MUTED,
-        anchor: "end",
-        ..t()
-    }
-    .draw(&mut out, "banadaapp.thomasg.ca");
+    Text { at: (32.0, 372.0), family: MONO, size: 11.0, color: MUTED, spacing: 1.2, ..t() }.draw(&mut out, &foot.to_uppercase());
+    Text { at: (608.0, 372.0), family: MONO, size: 10.0, color: MUTED, anchor: "end", ..t() }.draw(&mut out, "banadaapp.thomasg.ca");
     out
 }
 
@@ -418,10 +271,7 @@ pub fn render(data: &Data, lines: Lines) -> Option<Vec<u8>> {
     let side = buddy3d::side(&data.dressed, size);
     let (buddy, size) = buddy3d::picture(&data.dressed, side, false, None)?;
     let under = (side as f32 - size) / 2.0 + art::feet(size);
-    let (x0, y0) = (
-        (106.0 * k - side as f32 / 2.0).round() as i32,
-        (197.0 * k + under).round() as i32 - side as i32,
-    );
+    let (x0, y0) = ((106.0 * k - side as f32 / 2.0).round() as i32, (197.0 * k + under).round() as i32 - side as i32);
     for (i, over) in buddy.as_chunks::<4>().0.iter().enumerate() {
         let (x, y) = (x0 + (i as u32 % side) as i32, y0 + (i as u32 / side) as i32);
         if over[3] == 0 || x < 0 || y < 0 || x >= SIZE[0] as i32 || y >= SIZE[1] as i32 {

@@ -4,10 +4,7 @@
 
 use std::sync::Arc;
 
-use eframe::egui::{
-    epaint::ClippedShape, epaint::Primitive, pos2, vec2, Color32, Painter, Pos2, Rect, Shape,
-    Stroke, Vec2,
-};
+use eframe::egui::{epaint::ClippedShape, epaint::Primitive, pos2, vec2, Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 
 /// Banada's night colours as the drawing has them: the table is a night scene
 /// in every look.
@@ -59,30 +56,17 @@ pub(in crate::shell::games) struct Xf {
 
 impl Default for Xf {
     fn default() -> Self {
-        Xf {
-            about: Pos2::ZERO,
-            scale: Vec2::splat(1.0),
-            angle: 0.0,
-            shift: Vec2::ZERO,
-            alpha: 1.0,
-            light: 1.0,
-        }
+        Xf { about: Pos2::ZERO, scale: Vec2::splat(1.0), angle: 0.0, shift: Vec2::ZERO, alpha: 1.0, light: 1.0 }
     }
 }
 
 impl Xf {
     pub fn about(about: Pos2) -> Xf {
-        Xf {
-            about,
-            ..Xf::default()
-        }
+        Xf { about, ..Xf::default() }
     }
 
     fn still(&self) -> bool {
-        Xf {
-            about: Pos2::ZERO,
-            ..*self
-        } == Xf::default()
+        Xf { about: Pos2::ZERO, ..*self } == Xf::default()
     }
 
     pub fn point(&self, p: Pos2) -> Pos2 {
@@ -101,10 +85,7 @@ impl Xf {
 
 /// Shapes as one mesh each, ready to be moved or kept.
 pub(super) fn tessellate(painter: &Painter, shapes: Vec<Shape>) -> Vec<eframe::egui::Mesh> {
-    let clipped = shapes
-        .into_iter()
-        .map(|shape| ClippedShape::new(Rect::EVERYTHING, shape))
-        .collect();
+    let clipped = shapes.into_iter().map(|shape| ClippedShape::new(Rect::EVERYTHING, shape)).collect();
     painter
         .ctx()
         .tessellate(clipped, painter.ctx().pixels_per_point())
@@ -142,17 +123,11 @@ pub(super) fn bezier([x1, y1, x2, y2]: [f32; 4], t: f32) -> f32 {
     if t >= 1.0 {
         return 1.0;
     }
-    let at = |a: f32, b: f32, u: f32| {
-        3.0 * a * u * (1.0 - u) * (1.0 - u) + 3.0 * b * u * u * (1.0 - u) + u * u * u
-    };
+    let at = |a: f32, b: f32, u: f32| 3.0 * a * u * (1.0 - u) * (1.0 - u) + 3.0 * b * u * u * (1.0 - u) + u * u * u;
     let (mut lo, mut hi) = (0.0, 1.0);
     for _ in 0..24 {
         let u = (lo + hi) / 2.0;
-        if at(x1, x2, u) < t {
-            lo = u
-        } else {
-            hi = u
-        }
+        if at(x1, x2, u) < t { lo = u } else { hi = u }
     }
     at(y1, y2, (lo + hi) / 2.0)
 }
@@ -166,12 +141,10 @@ pub(super) const EASE_IN_OUT: [f32; 4] = [0.42, 0.0, 0.58, 1.0];
 
 /// Points round an ellipse, `from` to `to` radians (clockwise from the right).
 pub(super) fn arc(c: Pos2, rx: f32, ry: f32, from: f32, to: f32, steps: usize) -> Vec<Pos2> {
-    (0..=steps)
-        .map(|i| {
-            let a = from + (to - from) * i as f32 / steps as f32;
-            c + vec2(rx * a.cos(), ry * a.sin())
-        })
-        .collect()
+    (0..=steps).map(|i| {
+        let a = from + (to - from) * i as f32 / steps as f32;
+        c + vec2(rx * a.cos(), ry * a.sin())
+    }).collect()
 }
 
 pub(super) fn ellipse(c: Pos2, rx: f32, ry: f32) -> Vec<Pos2> {
@@ -190,13 +163,7 @@ pub(super) fn closed(points: Vec<Pos2>, width: f32, color: Color32) -> Shape {
 }
 
 /// Dashes `dash` long and `gap` apart round a closed line.
-pub(super) fn dashed(
-    points: &[Pos2],
-    dash: f32,
-    gap: f32,
-    width: f32,
-    color: Color32,
-) -> Vec<Shape> {
+pub(super) fn dashed(points: &[Pos2], dash: f32, gap: f32, width: f32, color: Color32) -> Vec<Shape> {
     let mut round = points.to_vec();
     round.extend(points.first().copied());
     Shape::dashed_line(&round, Stroke::new(width, color), dash, gap)
@@ -270,8 +237,7 @@ pub(super) fn path(d: &str, to: impl Fn(f32, f32) -> Pos2) -> Vec<Vec<Pos2>> {
             }
             'C' => {
                 for q in n.as_chunks::<6>().0 {
-                    let (from, a, b, end) =
-                        (at, pos2(q[0], q[1]), pos2(q[2], q[3]), pos2(q[4], q[5]));
+                    let (from, a, b, end) = (at, pos2(q[0], q[1]), pos2(q[2], q[3]), pos2(q[4], q[5]));
                     for i in 1..=14 {
                         let t = i as f32 / 14.0;
                         let (p, q, r) = (from.lerp(a, t), a.lerp(b, t), b.lerp(end, t));

@@ -6,10 +6,7 @@
 pub fn running(exe: &str) -> Option<bool> {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
-        System::Diagnostics::ToolHelp::{
-            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
-            TH32CS_SNAPPROCESS,
-        },
+        System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS},
     };
     // SAFETY: plain Win32 calls; the snapshot handle is closed below and the
     // entry is a correctly sized, zeroed PROCESSENTRY32W.
@@ -23,11 +20,7 @@ pub fn running(exe: &str) -> Option<bool> {
         let mut found = false;
         let mut ok = Process32FirstW(snapshot, &mut entry) != 0;
         while ok {
-            let len = entry
-                .szExeFile
-                .iter()
-                .position(|&c| c == 0)
-                .unwrap_or(entry.szExeFile.len());
+            let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
             let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
             if name.eq_ignore_ascii_case(exe) {
                 found = true;
@@ -66,10 +59,7 @@ pub fn list(exes: &[&str]) -> Vec<Process> {
 pub fn paths() -> Vec<String> {
     use windows_sys::Win32::{
         Foundation::CloseHandle,
-        System::Threading::{
-            OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-            PROCESS_QUERY_LIMITED_INFORMATION,
-        },
+        System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION},
     };
     ids(|_| true)
         .into_iter()
@@ -83,12 +73,7 @@ pub fn paths() -> Vec<String> {
                 }
                 let mut buffer = [0u16; 1024];
                 let mut len = buffer.len() as u32;
-                let read = QueryFullProcessImageNameW(
-                    process,
-                    PROCESS_NAME_WIN32,
-                    buffer.as_mut_ptr(),
-                    &mut len,
-                ) != 0;
+                let read = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, buffer.as_mut_ptr(), &mut len) != 0;
                 CloseHandle(process);
                 read.then(|| String::from_utf16_lossy(&buffer[..len as usize]))
             }
@@ -101,10 +86,7 @@ pub fn paths() -> Vec<String> {
 pub(crate) fn ids(wanted: impl Fn(&str) -> bool) -> Vec<u32> {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
-        System::Diagnostics::ToolHelp::{
-            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
-            TH32CS_SNAPPROCESS,
-        },
+        System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS},
     };
     let mut pids = Vec::new();
     // SAFETY: as in `running`.
@@ -117,11 +99,7 @@ pub(crate) fn ids(wanted: impl Fn(&str) -> bool) -> Vec<u32> {
         entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
         let mut ok = Process32FirstW(snapshot, &mut entry) != 0;
         while ok {
-            let len = entry
-                .szExeFile
-                .iter()
-                .position(|&c| c == 0)
-                .unwrap_or(entry.szExeFile.len());
+            let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
             if wanted(&String::from_utf16_lossy(&entry.szExeFile[..len])) {
                 pids.push(entry.th32ProcessID);
             }
@@ -159,17 +137,8 @@ fn look_at(pid: u32) -> Option<Process> {
         let mut buffer = vec![0u64; (64 * 1024 + 64) / 8];
         let mut used = 0;
         let size = (buffer.len() * 8) as u32;
-        let read = NtQueryInformationProcess(
-            process,
-            ProcessCommandLineInformation,
-            buffer.as_mut_ptr().cast(),
-            size,
-            &mut used,
-        );
-        let zero = FILETIME {
-            dwLowDateTime: 0,
-            dwHighDateTime: 0,
-        };
+        let read = NtQueryInformationProcess(process, ProcessCommandLineInformation, buffer.as_mut_ptr().cast(), size, &mut used);
+        let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
         let (mut created, mut exit, mut kernel, mut user) = (zero, zero, zero, zero);
         let timed = GetProcessTimes(process, &mut created, &mut exit, &mut kernel, &mut user) != 0;
         CloseHandle(process);
@@ -180,16 +149,10 @@ fn look_at(pid: u32) -> Option<Process> {
         if text.Buffer.is_null() {
             return None;
         }
-        let command_line = String::from_utf16_lossy(std::slice::from_raw_parts(
-            text.Buffer,
-            usize::from(text.Length) / 2,
-        ));
+        let command_line = String::from_utf16_lossy(std::slice::from_raw_parts(text.Buffer, usize::from(text.Length) / 2));
         // Windows counts 100 ns steps since 1601.
         let ticks = (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
-        Some(Process {
-            command_line,
-            started: (ticks / 10_000_000).saturating_sub(11_644_473_600),
-        })
+        Some(Process { command_line, started: (ticks / 10_000_000).saturating_sub(11_644_473_600) })
     }
 }
 
@@ -217,10 +180,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn knows_where_the_running_programs_are() {
-        let me = std::env::current_exe()
-            .unwrap()
-            .to_string_lossy()
-            .to_lowercase();
+        let me = std::env::current_exe().unwrap().to_string_lossy().to_lowercase();
         assert!(paths().iter().any(|p| p.to_lowercase() == me));
     }
 
@@ -230,16 +190,8 @@ mod tests {
         let me = std::env::current_exe().unwrap();
         let me = me.file_name().unwrap().to_str().unwrap();
         let found = list(&[me]);
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
         let stem = me.trim_end_matches(".exe");
-        assert!(
-            found.iter().any(|p| p.command_line.contains(stem)
-                && p.started <= now
-                && now - p.started < 3600),
-            "{found:?}"
-        );
+        assert!(found.iter().any(|p| p.command_line.contains(stem) && p.started <= now && now - p.started < 3600), "{found:?}");
     }
 }

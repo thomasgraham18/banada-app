@@ -5,12 +5,7 @@
 use super::*;
 
 impl FriendsTable {
-    pub(super) fn trouble(
-        &mut self,
-        ui: &mut egui::Ui,
-        page: &Stage,
-        problem: Problem,
-    ) -> Option<Nav> {
+    pub(super) fn trouble(&mut self, ui: &mut egui::Ui, page: &Stage, problem: Problem) -> Option<Nav> {
         let line = match problem {
             Problem::SignedOut => "Sign in with Discord to sit at the friends' table. You can do that in Settings.",
             Problem::NotLetIn => "You're signed in, but not let in yet. This opens once you are.",
@@ -25,32 +20,10 @@ impl FriendsTable {
             top::say(ui, page, line, 17.0, kit::pal::text());
             top::say(ui, page, "Solo works as always.", 15.0, kit::pal::muted());
             kit::centred_row(ui, "friends-trouble", |ui| {
-                if matches!(problem, Problem::SignedOut | Problem::NoCard)
-                    && top::button(
-                        ui,
-                        page,
-                        "Open Settings",
-                        "",
-                        top::Weight::Other,
-                        true,
-                        190.0,
-                        false,
-                    )
-                {
+                if matches!(problem, Problem::SignedOut | Problem::NoCard) && top::button(ui, page, "Open Settings", "", top::Weight::Other, true, 190.0, false) {
                     nav = Some(Nav::Go(Page::Settings));
                 }
-                if problem != Problem::SignedOut
-                    && top::button(
-                        ui,
-                        page,
-                        "Try again",
-                        "",
-                        top::Weight::Other,
-                        true,
-                        190.0,
-                        false,
-                    )
-                {
+                if problem != Problem::SignedOut && top::button(ui, page, "Try again", "", top::Weight::Other, true, 190.0, false) {
                     self.service.retry();
                     ui.ctx().request_repaint();
                 }
@@ -61,17 +34,9 @@ impl FriendsTable {
 
     /// Once a visit while the bets go down, Mr. Walrus speaks of a friend's
     /// buddy.
-    pub(super) fn walrus_aside(
-        &mut self,
-        ui: &egui::Ui,
-        desk: &mut Desk,
-        answer: &Answer,
-        friends: &[Friend],
-        time: f64,
-    ) -> Option<String> {
+    pub(super) fn walrus_aside(&mut self, ui: &egui::Ui, desk: &mut Desk, answer: &Answer, friends: &[Friend], time: f64) -> Option<String> {
         let busy = self.cloth.busy(answer);
-        let quiet =
-            !busy && !answer.over && !matches!(answer.phase, Phase::Asking | Phase::Picking);
+        let quiet = !busy && !answer.over && !matches!(answer.phase, Phase::Asking | Phase::Picking);
         let aside = self.aside.line(quiet, time, || {
             let seated: Vec<_> = answer
                 .seats
@@ -82,11 +47,7 @@ impl FriendsTable {
                 .map(|f| (f.card.buddy.species, f.card.name.clone()))
                 .collect();
             let mut memories = desk.settings.get().buddy.memories.clone();
-            let line = tale::about_friends(
-                &mut memories,
-                &seated,
-                desk.igloo.get().rank.is_master() && desk.igloo.get().envelope.is_some(),
-            )?;
+            let line = tale::about_friends(&mut memories, &seated, desk.igloo.get().rank.is_master() && desk.igloo.get().envelope.is_some())?;
             desk.settings.update(|s| s.buddy.memories = memories);
             Some(line)
         });
@@ -107,34 +68,14 @@ impl FriendsTable {
         let left = p.pick(24.0, 14.0);
         let style = felt::mono(p, p.pick(13.0, 11.5));
         let at = p.at(pos2(left, p.pick(24.0, 14.0)));
-        let fair = top::words(
-            painter,
-            at,
-            Align2::LEFT_CENTER,
-            p.len(160.0),
-            "Fair deal",
-            &style,
-            kit::pal::cyan(),
-        );
-        painter.hline(
-            fair.x_range(),
-            fair.bottom(),
-            Stroke::new(1.0, kit::pal::cyan().gamma_multiply(0.5)),
-        );
+        let fair = top::words(painter, at, Align2::LEFT_CENTER, p.len(160.0), "Fair deal", &style, kit::pal::cyan());
+        painter.hline(fair.x_range(), fair.bottom(), Stroke::new(1.0, kit::pal::cyan().gamma_multiply(0.5)));
         ui.interact(fair.expand(4.0), ui.scope_id().with("fair"), Sense::hover())
             .on_hover_text(self.rules_words().join("\n"))
             .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, "Fair deal"));
         let (words, color, loud) = match self.verdict.filter(|v| v.0 == answer.round) {
-            Some((_, Some(true))) => (
-                "Checked: these cards match the seal",
-                kit::pal::mint(),
-                false,
-            ),
-            Some((_, Some(false))) => (
-                "This round's cards don't match the seal",
-                kit::pal::amber(),
-                true,
-            ),
+            Some((_, Some(true))) => ("Checked: these cards match the seal", kit::pal::mint(), false),
+            Some((_, Some(false))) => ("This round's cards don't match the seal", kit::pal::amber(), true),
             Some((_, None)) => ("This round couldn't be checked", kit::pal::muted(), false),
             None => return,
         };
@@ -144,12 +85,7 @@ impl FriendsTable {
         let at = pos2(fair.left(), fair.bottom() + p.len(8.0));
         let r = top::paragraph(painter, at, Align2::LEFT_TOP, room, 2, words, &style, color);
         if loud {
-            painter.rect_stroke(
-                r.expand2(vec2(6.0, 2.0)),
-                kit::radius::BUTTON,
-                Stroke::new(1.5, color),
-                egui::StrokeKind::Outside,
-            );
+            painter.rect_stroke(r.expand2(vec2(6.0, 2.0)), kit::radius::BUTTON, Stroke::new(1.5, color), egui::StrokeKind::Outside);
         }
         top::named(ui, r, words);
     }
@@ -162,20 +98,12 @@ impl FriendsTable {
             let round = words::round_of(chair, answer);
             // The hand's own: the side bets have their sentence.
             let gain = chair.hand_gain().unwrap_or(0);
-            let natural =
-                round.hands.len() == 1 && rules::natural(&round.hands[0].cards) && gain > 0;
+            let natural = round.hands.len() == 1 && rules::natural(&round.hands[0].cards) && gain > 0;
             let unit = round_unit(answer, chair);
             let fun = chair.fun;
-            let chips = move |n: u32| {
-                if fun {
-                    n.to_string()
-                } else {
-                    rules::in_shells(n.into(), unit).short()
-                }
-            };
+            let chips = move |n: u32| if fun { n.to_string() } else { rules::in_shells(n.into(), unit).short() };
             let amount = rules::in_shells(gain.unsigned_abs(), unit).short();
-            let surrendered =
-                round.hands.len() == 1 && round.hands[0].outcome == Some(Outcome::Surrender);
+            let surrendered = round.hands.len() == 1 && round.hands[0].outcome == Some(Outcome::Surrender);
             let title = match gain {
                 _ if surrendered => "Surrendered".to_owned(),
                 1.. if chair.fun => "You win, for fun".to_owned(),
@@ -199,34 +127,14 @@ impl FriendsTable {
         });
         let bonus = answer.bonus.then(|| {
             let had = desk.igloo.get().today.table_bonuses >= BONUS_A_DAY && mine.is_some();
-            let extra = if had {
-                " You've had today's three."
-            } else {
-                ""
-            };
+            let extra = if had { " You've had today's three." } else { "" };
             // Each is paid what their own village makes it.
-            let bonus =
-                economy::worth(desk.igloo.get(), economy::TABLE_BONUS_MINUTES, BONUS_SHELLS);
-            format!(
-                "The whole table beat the Walrus: +{} for you.{extra}",
-                bonus.words()
-            )
+            let bonus = economy::worth(desk.igloo.get(), economy::TABLE_BONUS_MINUTES, BONUS_SHELLS);
+            format!("The whole table beat the Walrus: +{} for you.{extra}", bonus.words())
         });
-        let head = head.or_else(|| {
-            bonus
-                .as_ref()
-                .map(|_| ("All ahead".to_owned(), String::new(), labels::Tone::Win))
-        });
+        let head = head.or_else(|| bonus.as_ref().map(|_| ("All ahead".to_owned(), String::new(), labels::Tone::Win)));
         if let Some((title, sentence, tone)) = head {
-            labels::headline(
-                ui,
-                p,
-                &mut self.anim.scene,
-                answer.round,
-                &title,
-                &sentence,
-                tone,
-            );
+            labels::headline(ui, p, &mut self.anim.scene, answer.round, &title, &sentence, tone);
         }
         if let Some(words) = bonus {
             felt.waiting(ui, &words);
@@ -242,13 +150,8 @@ pub(super) fn walrus_says(cloth: &Cloth, answer: &Answer, bare: bool) -> &'stati
     let busy = cloth.busy(answer);
     let dealt = matches!(answer.phase, Phase::Asking | Phase::Picking);
     if busy || dealt && !answer.over {
-        let mine = answer
-            .me
-            .filter(|&seat| !busy && cloth.lies(answer, seat))
-            .and_then(|seat| Some((seat, answer.mine()?)));
-        let turn = mine
-            .filter(|(_, c)| !c.ready)
-            .and_then(|(seat, c)| cloth.hands[seat].get(c.active()?));
+        let mine = answer.me.filter(|&seat| !busy && cloth.lies(answer, seat)).and_then(|seat| Some((seat, answer.mine()?)));
+        let turn = mine.filter(|(_, c)| !c.ready).and_then(|(seat, c)| cloth.hands[seat].get(c.active()?));
         return match turn.map(|cards| rules::total(cards).0) {
             Some(0..=11) => "One more can't hurt you.",
             Some(12..=16) => "A tricky one. No hurry.",
@@ -256,9 +159,7 @@ pub(super) fn walrus_says(cloth: &Cloth, answer: &Answer, bare: bool) -> &'stati
             None => "Let me see...",
         };
     }
-    let Some((chair, gain)) = answer.mine().and_then(|c| Some((c, c.hand_gain()?))) else {
-        return "";
-    };
+    let Some((chair, gain)) = answer.mine().and_then(|c| Some((c, c.hand_gain()?))) else { return "" };
     let only = |o| chair.hands.len() == 1 && chair.hands[0].outcome == Some(o);
     match gain {
         1.. => "Well played. That's yours.",
@@ -270,42 +171,19 @@ pub(super) fn walrus_says(cloth: &Cloth, answer: &Answer, bare: bool) -> &'stati
 }
 
 /// The words under a friend's name. `has`: what their laid cards come to.
-pub(super) fn stakes(
-    answer: &Answer,
-    chair: &Chair,
-    gain: Option<i64>,
-    has: Option<String>,
-    bare: bool,
-) -> Vec<Part> {
+pub(super) fn stakes(answer: &Answer, chair: &Chair, gain: Option<i64>, has: Option<String>, bare: bool) -> Vec<Part> {
     let dealt = matches!(answer.phase, Phase::Asking | Phase::Picking);
-    let bet = if bare || chair.bet > 0 {
-        chair.bet
-    } else {
-        chair.past_bet
-    };
+    let bet = if bare || chair.bet > 0 { chair.bet } else { chair.past_bet };
     let muted = kit::pal::muted();
     let amount = felt::amounts(chair, bare);
     let line = match gain.filter(|_| !chair.fun && !chair.show && bet > 0) {
-        Some(gain @ 1..) => (
-            format!(
-                "won {}",
-                rules::in_shells(gain.unsigned_abs(), round_unit(answer, chair)).short()
-            ),
-            kit::pal::mint(),
-        ),
+        Some(gain @ 1..) => (format!("won {}", rules::in_shells(gain.unsigned_abs(), round_unit(answer, chair)).short()), kit::pal::mint()),
         Some(0) => ("even".to_owned(), kit::pal::cyan()),
         Some(_) => ("lost".to_owned(), muted),
         None => match has {
             Some(has) => (has, muted),
             None if chair.show => ("for show".to_owned(), muted),
-            None if bet > 0 && chair.fun => (
-                if bare {
-                    "plays for fun".to_owned()
-                } else {
-                    format!("bet {bet} for fun")
-                },
-                muted,
-            ),
+            None if bet > 0 && chair.fun => (if bare { "plays for fun".to_owned() } else { format!("bet {bet} for fun") }, muted),
             None if bet > 0 => (format!("bet {}", amount(bet.into())), muted),
             None if bare => ("betting".to_owned(), muted),
             None if dealt && chair.hands.is_empty() => ("no bet".to_owned(), muted),
@@ -317,9 +195,5 @@ pub(super) fn stakes(
 
 /// Shells a chip of the round on the felt: while betting, that is the last one.
 pub(super) fn round_unit(answer: &Answer, chair: &Chair) -> Shells {
-    if answer.phase == Phase::Betting {
-        chair.past_unit
-    } else {
-        chair.unit
-    }
+    if answer.phase == Phase::Betting { chair.past_unit } else { chair.unit }
 }

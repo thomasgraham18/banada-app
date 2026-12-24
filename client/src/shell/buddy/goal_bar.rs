@@ -28,20 +28,11 @@ mod tests {
 
     #[test]
     fn it_says_how_far_and_who_and_never_more_than_it_takes() {
-        let news = GoalNews {
-            goal: "harbour".into(),
-            given: 12,
-            needed: 10,
-            names: vec!["Sam".into(), "Jo".into()],
-            mine: 1,
-        };
+        let news = GoalNews { goal: "harbour".into(), given: 12, needed: 10, names: vec!["Sam".into(), "Jo".into()], mine: 1 };
         assert_eq!(count_words(&news), "10 of 10 shares");
         assert_eq!(names_words(&news), "Given by Sam, Jo");
         assert_eq!(fraction(&news), 1.0);
-        assert_eq!(
-            names_words(&GoalNews::default()),
-            "Nobody has given yet. Be the first."
-        );
+        assert_eq!(names_words(&GoalNews::default()), "Nobody has given yet. Be the first.");
         assert_eq!(fraction(&GoalNews::default()), 0.0);
     }
 }

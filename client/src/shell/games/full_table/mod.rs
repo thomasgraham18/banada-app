@@ -21,8 +21,8 @@ pub(super) mod places;
 pub(super) mod rack;
 pub(super) mod spot;
 
-use banada_core::blackjack::Card;
 use banada_ui::{self as kit, igloo_art};
+use banada_core::blackjack::Card;
 use eframe::egui::{self, pos2, vec2, Painter, Rect};
 
 pub(super) use draw::Xf;
@@ -153,22 +153,10 @@ impl Scene {
             (self.clip, self.since) = (Clip::Idle, self.since + long);
         }
         let (name, _, faster) = self.clip.plays();
-        let t = if self.moves {
-            (self.now - self.since).max(0.0) * faster
-        } else {
-            0.0
-        };
+        let t = if self.moves { (self.now - self.since).max(0.0) * faster } else { 0.0 };
         let name = if self.moves { name } else { "idle" };
         let (foot, scale, under) = places.walrus();
-        igloo_art::paint_walrus_move(
-            painter,
-            places.at(foot),
-            places.len(scale),
-            under,
-            name,
-            t,
-            self.moves,
-        );
+        igloo_art::paint_walrus_move(painter, places.at(foot), places.len(scale), under, name, t, self.moves);
         self.breathes = true;
     }
 
@@ -176,40 +164,16 @@ impl Scene {
     /// hand's number included: a new name slides out of the shoe, a name that
     /// moves slides over, and a card that was face down (`None`) turns over.
     /// `dim`: its hand is not in play.
-    pub fn card(
-        &mut self,
-        painter: &Painter,
-        places: &Places,
-        id: impl std::hash::Hash + std::fmt::Debug + Copy,
-        rest: Rect,
-        face: Option<Card>,
-        dim: bool,
-    ) {
-        let at = self
-            .motion
-            .slide(motion::key("card-at", id), rest.min, 0.28);
+    pub fn card(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, face: Option<Card>, dim: bool) {
+        let at = self.motion.slide(motion::key("card-at", id), rest.min, 0.28);
         let rect = Rect::from_min_size(at, rest.size());
-        let deal = self
-            .motion
-            .deal(motion::key("card-in", id), rect.center(), places.shoe);
-        let narrow = self
-            .motion
-            .flip(motion::key("card-turn", id), rect.center(), face.is_none());
-        let xf = Xf {
-            about: places.at(deal.about),
-            shift: deal.shift * places.s,
-            scale: deal.scale * vec2(narrow, 1.0),
-            light: if dim { 0.5 } else { 1.0 },
-            ..deal
-        };
+        let deal = self.motion.deal(motion::key("card-in", id), rect.center(), places.shoe);
+        let narrow = self.motion.flip(motion::key("card-turn", id), rect.center(), face.is_none());
+        let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, scale: deal.scale * vec2(narrow, 1.0), light: if dim { 0.5 } else { 1.0 }, ..deal };
         if face.is_none() && self.aurora {
             cards::aurora(painter, places.area(rect), xf);
         } else {
-            draw::paint(
-                painter,
-                cards::shapes(painter, places.area(rect), places.s, face),
-                xf,
-            );
+            draw::paint(painter, cards::shapes(painter, places.area(rect), places.s, face), xf);
         }
     }
 
@@ -217,17 +181,7 @@ impl Scene {
     /// landed of it. `plain`: no number on top (nor on the small table's small
     /// row, which has no room for one).
     #[allow(clippy::too_many_arguments)]
-    pub fn pile(
-        &mut self,
-        painter: &Painter,
-        places: &Places,
-        pile: Pile,
-        total: u64,
-        spot: Spot,
-        width: Width,
-        say: &dyn Fn(u64) -> String,
-        plain: bool,
-    ) {
+    pub fn pile(&mut self, painter: &Painter, places: &Places, pile: Pile, total: u64, spot: Spot, width: Width, say: &dyn Fn(u64) -> String, plain: bool) {
         let shake = self.motion.shake(Nudge::Pile(pile).key());
         let lying = self.flights.lying(pile, total, self.now);
         if lying == 0 {
@@ -235,35 +189,14 @@ impl Scene {
         }
         let rest = places.spot_at(spot);
         // Only sideways does it slide (`transition: left`).
-        let slid = self
-            .motion
-            .slide(motion::key("pile", pile), pos2(rest.x, 0.0), 0.25);
+        let slid = self.motion.slide(motion::key("pile", pile), pos2(rest.x, 0.0), 0.25);
         let at = places.at(pos2(slid.x + shake, rest.y));
         let d = places.len(places.width(width));
-        let words = if plain || places.small && width == Width::UNDER {
-            String::new()
-        } else {
-            say(lying)
-        };
-        let shapes = chips::pile(
-            painter,
-            at,
-            d,
-            places.small,
-            &chips::stack(lying, self.flights.values),
-            &words,
-        );
+        let words = if plain || places.small && width == Width::UNDER { String::new() } else { say(lying) };
+        let shapes = chips::pile(painter, at, d, places.small, &chips::stack(lying, self.flights.values), &words);
         let (w, h, down) = self.flights.squash(pile, self.now);
         let about = at + vec2(0.0, 0.03 * d);
-        draw::paint(
-            painter,
-            shapes,
-            Xf {
-                scale: vec2(w, h),
-                shift: vec2(0.0, places.len(down) * h),
-                ..Xf::about(about)
-            },
-        );
+        draw::paint(painter, shapes, Xf { scale: vec2(w, h), shift: vec2(0.0, places.len(down) * h), ..Xf::about(about) });
     }
 
     /// The end of a frame: the chips in the air, over everything, and the next

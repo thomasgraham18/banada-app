@@ -27,9 +27,7 @@ pub fn readable<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Bought>, D::Error
     let all = serde_json::Value::deserialize(d)?;
     let mut bought: Vec<Bought> = Vec::new();
     for entry in all.as_array().into_iter().flatten() {
-        let Ok(b) = Bought::deserialize(entry) else {
-            continue;
-        };
+        let Ok(b) = Bought::deserialize(entry) else { continue };
         if !bought.iter().any(|have| have.id == b.id) {
             bought.push(b);
         }
@@ -44,17 +42,11 @@ pub fn has(save: &IglooSave, id: &str) -> bool {
 /// Buy it, if it is for sale today, not the player's yet and there are shells
 /// for it. It goes out right away. `things`: the whole stall.
 pub fn buy(save: &mut IglooSave, id: &str, today: &str, things: &[&Thing]) -> bool {
-    let Some(thing) = things.iter().find(|t| t.id == id) else {
-        return false;
-    };
+    let Some(thing) = things.iter().find(|t| t.id == id) else { return false };
     if has(save, id) || !thing.for_sale(today) || !save.shells.pay(thing.price) {
         return false;
     }
-    save.bought.push(Bought {
-        id: thing.id.clone(),
-        name: thing.name.clone(),
-        out: false,
-    });
+    save.bought.push(Bought { id: thing.id.clone(), name: thing.name.clone(), out: false });
     put_out(save, id, things);
     true
 }
@@ -68,9 +60,7 @@ fn place(things: &[&Thing], id: &str) -> Option<Place> {
 pub fn shown(save: &IglooSave, things: &[&Thing]) -> Vec<(String, Place)> {
     let (mut all, mut ground, mut sky) = (Vec::new(), 0, 0);
     for b in save.bought.iter().rev().filter(|b| b.out) {
-        let Some(at) = place(things, &b.id) else {
-            continue;
-        };
+        let Some(at) = place(things, &b.id) else { continue };
         let (many, most) = match at {
             Place::Sky => (&mut sky, IN_THE_SKY),
             Place::Ground => (&mut ground, ON_GROUND),
@@ -87,9 +77,7 @@ pub fn shown(save: &IglooSave, things: &[&Thing]) -> Vec<(String, Place)> {
 /// Put a bought thing out. Where there is no room, the one that has been out
 /// longest goes inside (for the sky: the one up there).
 pub fn put_out(save: &mut IglooSave, id: &str, things: &[&Thing]) {
-    let Some(at) = save.bought.iter().position(|b| b.id == id) else {
-        return;
-    };
+    let Some(at) = save.bought.iter().position(|b| b.id == id) else { return };
     let mut b = save.bought.remove(at);
     b.out = true;
     // The newest out is last.
@@ -116,38 +104,12 @@ pub(crate) mod tests {
     const TODAY: &str = "2026-12-22";
 
     pub(crate) fn thing(id: &str, place: Place, price: u32) -> Thing {
-        Thing {
-            id: id.into(),
-            name: format!("The {id}"),
-            about: "About it.".into(),
-            price: price.into(),
-            from: None,
-            off: false,
-            kind: place.word().into(),
-            motion: None,
-            pace: None,
-            w: 8,
-            h: 8,
-            size: 9,
-            sha256: Sha256::of_bytes(id.as_bytes()),
-        }
+        Thing { id: id.into(), name: format!("The {id}"), about: "About it.".into(), price: price.into(), from: None, off: false, kind: place.word().into(), motion: None, pace: None, w: 8, h: 8, size: 9, sha256: Sha256::of_bytes(id.as_bytes()) }
     }
 
     fn stall() -> Vec<Thing> {
         use Place::{Ground, Sky};
-        [
-            ("one", Ground),
-            ("two", Ground),
-            ("three", Ground),
-            ("four", Ground),
-            ("five", Ground),
-            ("six", Ground),
-            ("seven", Ground),
-            ("moon", Sky),
-            ("star", Sky),
-        ]
-        .map(|(id, p)| thing(id, p, 100))
-        .to_vec()
+        [("one", Ground), ("two", Ground), ("three", Ground), ("four", Ground), ("five", Ground), ("six", Ground), ("seven", Ground), ("moon", Sky), ("star", Sky)].map(|(id, p)| thing(id, p, 100)).to_vec()
     }
 
     fn out(save: &IglooSave, things: &[&Thing]) -> Vec<String> {
@@ -160,10 +122,7 @@ pub(crate) mod tests {
         things[1].from = Some("2027-01-01".into());
         things[2].off = true;
         let all: Vec<&Thing> = things.iter().collect();
-        let mut s = IglooSave {
-            shells: 250u32.into(),
-            ..Default::default()
-        };
+        let mut s = IglooSave { shells: 250u32.into(), ..Default::default() };
         assert!(buy(&mut s, "one", TODAY, &all));
         assert!(!buy(&mut s, "one", TODAY, &all), "a second click");
         assert!(!buy(&mut s, "two", TODAY, &all), "not yet");
@@ -172,79 +131,40 @@ pub(crate) mod tests {
         assert_eq!((s.shells, s.bought.len()), (150u32.into(), 1));
         assert!(buy(&mut s, "moon", TODAY, &all));
         assert!(!buy(&mut s, "four", TODAY, &all), "too dear");
-        assert_eq!(
-            (s.shells, out(&s, &all)),
-            (50u32.into(), vec!["one".to_owned(), "moon".to_owned()])
-        );
-        assert_eq!(
-            s.bought[0],
-            Bought {
-                id: "one".into(),
-                name: "The one".into(),
-                out: true
-            }
-        );
+        assert_eq!((s.shells, out(&s, &all)), (50u32.into(), vec!["one".to_owned(), "moon".to_owned()]));
+        assert_eq!(s.bought[0], Bought { id: "one".into(), name: "The one".into(), out: true });
     }
 
     #[test]
     fn six_on_the_ground_and_one_in_the_sky() {
         let things = stall();
         let all: Vec<&Thing> = things.iter().collect();
-        let mut s = IglooSave {
-            shells: 1000u32.into(),
-            ..Default::default()
-        };
+        let mut s = IglooSave { shells: 1000u32.into(), ..Default::default() };
         for id in ["moon", "one", "two", "star", "three", "four", "five", "six"] {
             assert!(buy(&mut s, id, TODAY, &all));
         }
-        assert_eq!(
-            out(&s, &all),
-            ["one", "two", "star", "three", "four", "five", "six"],
-            "the sky has one"
-        );
+        assert_eq!(out(&s, &all), ["one", "two", "star", "three", "four", "five", "six"], "the sky has one");
         assert!(buy(&mut s, "seven", TODAY, &all));
-        assert_eq!(
-            out(&s, &all),
-            ["two", "star", "three", "four", "five", "six", "seven"],
-            "the longest out goes in"
-        );
+        assert_eq!(out(&s, &all), ["two", "star", "three", "four", "five", "six", "seven"], "the longest out goes in");
         put_out(&mut s, "one", &all);
-        assert_eq!(
-            out(&s, &all),
-            ["star", "three", "four", "five", "six", "seven", "one"]
-        );
+        assert_eq!(out(&s, &all), ["star", "three", "four", "five", "six", "seven", "one"]);
         put_away(&mut s, "star");
         put_out(&mut s, "moon", &all);
-        assert_eq!(
-            out(&s, &all),
-            ["three", "four", "five", "six", "seven", "one", "moon"]
-        );
+        assert_eq!(out(&s, &all), ["three", "four", "five", "six", "seven", "one", "moon"]);
         assert_eq!(s.bought.len(), 9);
     }
 
     #[test]
     fn it_stays_theirs_when_it_leaves_the_stall_and_when_the_stall_is_gone() {
         let mut things = stall();
-        let mut s = IglooSave {
-            shells: 100u32.into(),
-            ..Default::default()
-        };
-        assert!(buy(
-            &mut s,
-            "one",
-            TODAY,
-            &things.iter().collect::<Vec<_>>()
-        ));
+        let mut s = IglooSave { shells: 100u32.into(), ..Default::default() };
+        assert!(buy(&mut s, "one", TODAY, &things.iter().collect::<Vec<_>>()));
         things[0].off = true;
         let all: Vec<&Thing> = things.iter().collect();
         assert!(has(&s, "one") && out(&s, &all) == ["one"]);
         put_away(&mut s, "one");
         put_out(&mut s, "one", &all);
-        assert_eq!(
-            out(&s, &all),
-            ["one"],
-            "off the stall, still theirs to put out"
-        );
+        assert_eq!(out(&s, &all), ["one"], "off the stall, still theirs to put out");
         assert!(out(&s, &[]).is_empty() && has(&s, "one") && s.bought[0].out);
     }
 
@@ -252,13 +172,7 @@ pub(crate) mod tests {
     fn a_save_is_read_leniently_and_never_twice() {
         let text = r#"{"bought": [{"id":"one","name":"One","out":true}, 7, {"id":"one","name":"Again"}, {"name":"no id"}, {"id":"two","name":"Two"}]}"#;
         let save: IglooSave = serde_json::from_str(text).unwrap();
-        assert_eq!(
-            save.bought
-                .iter()
-                .map(|b| (b.id.as_str(), b.out))
-                .collect::<Vec<_>>(),
-            [("one", true), ("two", false)]
-        );
+        assert_eq!(save.bought.iter().map(|b| (b.id.as_str(), b.out)).collect::<Vec<_>>(), [("one", true), ("two", false)]);
         let save: IglooSave = serde_json::from_str(r#"{"shells": 4, "bought": "?"}"#).unwrap();
         assert!(save.bought.is_empty() && save.shells == 4u32);
     }

@@ -20,15 +20,11 @@ pub struct Arrivals {
 
 impl Arrivals {
     pub fn load(dir: Option<&Path>) -> Self {
-        dir.and_then(|d| std::fs::read(d.join(FILE)).ok())
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+        dir.and_then(|d| std::fs::read(d.join(FILE)).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
     }
 
     pub fn save(&self, dir: Option<&Path>) {
-        let (Some(dir), Ok(bytes)) = (dir, serde_json::to_vec(self)) else {
-            return;
-        };
+        let (Some(dir), Ok(bytes)) = (dir, serde_json::to_vec(self)) else { return };
         let tmp = dir.join("new_games.tmp");
         if std::fs::write(&tmp, bytes).is_ok() {
             let _ = std::fs::rename(&tmp, dir.join(FILE));
@@ -81,9 +77,6 @@ mod tests {
     fn the_line_names_every_game() {
         assert_eq!(words(&[]), None);
         assert_eq!(words(&["A"]).unwrap(), "A is open in the game room.");
-        assert_eq!(
-            words(&["A", "B", "C"]).unwrap(),
-            "A, B and C are open in the game room."
-        );
+        assert_eq!(words(&["A", "B", "C"]).unwrap(), "A, B and C are open in the game room.");
     }
 }

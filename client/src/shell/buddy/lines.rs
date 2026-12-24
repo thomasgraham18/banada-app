@@ -19,31 +19,16 @@ use super::Mood;
 ///
 /// `visitor`: who came in, and their buddy's name (for `Mood::FriendIn`).
 /// `answers` tint how it brings good news.
-pub fn say(
-    mood: Mood,
-    d: &Dressed,
-    owner: &str,
-    pick: u32,
-    visitor: (&str, &str),
-    answers: Option<&Answers>,
-) -> String {
+pub fn say(mood: Mood, d: &Dressed, owner: &str, pick: u32, visitor: (&str, &str), answers: Option<&Answers>) -> String {
     let lines = about(mood, d.buddy.temper);
     let line = match (mood, answers.and_then(Tone::of)) {
         // Not every time, so its temper still shows.
-        (Mood::Update(_), Some(Tone::Dry)) if pick.is_multiple_of(3) => {
-            "{Packs} came in. I've seen better boxes. Shall I carry {them} inside?"
-        }
-        (Mood::Update(_), Some(Tone::Thrilled)) if pick.is_multiple_of(3) => {
-            "{Packs} came in! Best day ever! Shall I carry {them} inside?"
-        }
+        (Mood::Update(_), Some(Tone::Dry)) if pick.is_multiple_of(3) => "{Packs} came in. I've seen better boxes. Shall I carry {them} inside?",
+        (Mood::Update(_), Some(Tone::Thrilled)) if pick.is_multiple_of(3) => "{Packs} came in! Best day ever! Shall I carry {them} inside?",
         _ => lines[pick as usize % lines.len()],
     };
     let n = if let Mood::Update(n) = mood { n } else { 0 };
-    line.replace("{Packs}", &packs(n))
-        .replace("{them}", if n == 1 { "it" } else { "them" })
-        .replace("{owner}", owner)
-        .replace("{who}", visitor.0)
-        .replace("{pal}", visitor.1)
+    line.replace("{Packs}", &packs(n)).replace("{them}", if n == 1 { "it" } else { "them" }).replace("{owner}", owner).replace("{who}", visitor.0).replace("{pal}", visitor.1)
 }
 
 fn about(mood: Mood, temper: Temper) -> &'static [&'static str] {
@@ -82,122 +67,32 @@ fn about(mood: Mood, temper: Temper) -> &'static [&'static str] {
             ],
         },
         Mood::Installing(_) => match temper {
-            Sleepy => &[
-                "Working on it. I'll nap when it's done.",
-                "Walking helps me stay awake. Mostly.",
-                "Nearly there. Or I'm dreaming it. One of those.",
-                "Carry, yawn, carry, yawn.",
-            ],
-            Nosy => &[
-                "I'm watching every file go in.",
-                "Ooh, that one had a funny name.",
-                "So that's what's inside!",
-                "I'm reading along. No spoilers.",
-            ],
-            Brave => &[
-                "Stand back. I've got this.",
-                "One file at a time. No file left behind.",
-                "Heavy lifting. My favourite kind.",
-                "You rest. I'll march.",
-            ],
-            Chatty => &[
-                "Nearly there! Well, nearly nearly.",
-                "I'll keep you company while it loads! So! Hi!",
-                "Step, step, turn! Step, step, turn!",
-                "This is exciting! Is this exciting? I'm excited!",
-            ],
-            Gremlin => &[
-                "Installing. I'm hardly touching it.",
-                "If I press the line it doesn't go faster. I checked.",
-                "I'm supervising. With my feet.",
-                "One for you, one for... also you. Fine.",
-            ],
+            Sleepy => &["Working on it. I'll nap when it's done.", "Walking helps me stay awake. Mostly.", "Nearly there. Or I'm dreaming it. One of those.", "Carry, yawn, carry, yawn."],
+            Nosy => &["I'm watching every file go in.", "Ooh, that one had a funny name.", "So that's what's inside!", "I'm reading along. No spoilers."],
+            Brave => &["Stand back. I've got this.", "One file at a time. No file left behind.", "Heavy lifting. My favourite kind.", "You rest. I'll march."],
+            Chatty => &["Nearly there! Well, nearly nearly.", "I'll keep you company while it loads! So! Hi!", "Step, step, turn! Step, step, turn!", "This is exciting! Is this exciting? I'm excited!"],
+            Gremlin => &["Installing. I'm hardly touching it.", "If I press the line it doesn't go faster. I checked.", "I'm supervising. With my feet.", "One for you, one for... also you. Fine."],
         },
         Mood::FriendIn => match temper {
-            Sleepy => &[
-                "{who} just came in. {pal} woke me up to say hi.",
-                "{who}'s here. I waved with my eyes closed.",
-                "{who} came in. {pal} brought a blanket. Good {pal}.",
-                "Oh, {who}! I'd get up, but {pal} is sitting on my foot.",
-            ],
-            Nosy => &[
-                "{who} just came in. {pal} is already telling me everything.",
-                "{who}'s here! What are they up to? Let's go and see.",
-                "{who} just came in. {pal} has snow on one side only. Interesting.",
-                "That's {who} at the door! I knew it before they knocked.",
-            ],
-            Brave => &[
-                "{who} just came in. I let {pal} past. This time.",
-                "{who}'s here. {pal} knew the password. There isn't one.",
-                "{who} just came in. Reinforcements!",
-                "{who} and {pal} reporting for duty.",
-            ],
-            Chatty => &[
-                "{who} just came in! {pal} and I have so much to talk about!",
-                "{who}'s here! {who}'s here! {pal} too!",
-                "{who} just came in! Say hi! I said it eight times!",
-                "It's {who}! And {pal}! It's a party now!",
-            ],
-            Gremlin => &[
-                "{who} just came in. {pal} and I are up to nothing.",
-                "{who}'s here. {pal} and I need five minutes. And some rope.",
-                "{who} just came in. Quick, {pal}, look innocent.",
-                "{who}'s here! {pal} owes me a fish.",
-            ],
+            Sleepy => &["{who} just came in. {pal} woke me up to say hi.", "{who}'s here. I waved with my eyes closed.", "{who} came in. {pal} brought a blanket. Good {pal}.", "Oh, {who}! I'd get up, but {pal} is sitting on my foot."],
+            Nosy => &["{who} just came in. {pal} is already telling me everything.", "{who}'s here! What are they up to? Let's go and see.", "{who} just came in. {pal} has snow on one side only. Interesting.", "That's {who} at the door! I knew it before they knocked."],
+            Brave => &["{who} just came in. I let {pal} past. This time.", "{who}'s here. {pal} knew the password. There isn't one.", "{who} just came in. Reinforcements!", "{who} and {pal} reporting for duty."],
+            Chatty => &["{who} just came in! {pal} and I have so much to talk about!", "{who}'s here! {who}'s here! {pal} too!", "{who} just came in! Say hi! I said it eight times!", "It's {who}! And {pal}! It's a party now!"],
+            Gremlin => &["{who} just came in. {pal} and I are up to nothing.", "{who}'s here. {pal} and I need five minutes. And some rope.", "{who} just came in. Quick, {pal}, look innocent.", "{who}'s here! {pal} owes me a fish."],
         },
         Mood::ServerAsleep => match temper {
-            Sleepy => &[
-                "The server's asleep. Good idea. Your packs still work.",
-                "The server's napping. I respect that. Your packs still work.",
-                "Sleeping server. It snores in blue. Your packs still work.",
-            ],
-            Nosy => &[
-                "I checked: the server's asleep. Your packs still work.",
-                "The server's asleep. I listened at the door. Your packs still work.",
-                "What do servers dream about? It's asleep. Your packs still work.",
-            ],
-            Brave => &[
-                "The server's asleep. I'll keep watch. Your packs still work.",
-                "Server's down for the night. I'm not. Your packs still work.",
-                "I'm holding the lantern till the server wakes. Your packs still work.",
-            ],
-            Chatty => &[
-                "Shh, the server's asleep. Your packs still work, though!",
-                "The server's asleep, so I'm whispering! Your packs still work!",
-                "Server's asleep! More time for us! Your packs still work!",
-            ],
-            Gremlin => &[
-                "The server's asleep. Wasn't me. Your packs still work.",
-                "The server's asleep. I drew on it. Your packs still work.",
-                "The server's asleep. We could move its shoes. Your packs still work.",
-            ],
+            Sleepy => &["The server's asleep. Good idea. Your packs still work.", "The server's napping. I respect that. Your packs still work.", "Sleeping server. It snores in blue. Your packs still work."],
+            Nosy => &["I checked: the server's asleep. Your packs still work.", "The server's asleep. I listened at the door. Your packs still work.", "What do servers dream about? It's asleep. Your packs still work."],
+            Brave => &["The server's asleep. I'll keep watch. Your packs still work.", "Server's down for the night. I'm not. Your packs still work.", "I'm holding the lantern till the server wakes. Your packs still work."],
+            Chatty => &["Shh, the server's asleep. Your packs still work, though!", "The server's asleep, so I'm whispering! Your packs still work!", "Server's asleep! More time for us! Your packs still work!"],
+            Gremlin => &["The server's asleep. Wasn't me. Your packs still work.", "The server's asleep. I drew on it. Your packs still work.", "The server's asleep. We could move its shoes. Your packs still work."],
         },
         Mood::Broke => match temper {
-            Sleepy => &[
-                "Something broke. It woke me up. Shall we tell {owner}?",
-                "That was a crash. I thought I dreamt it. Tell {owner}?",
-                "Something broke. Let's tell {owner} and lie down.",
-            ],
-            Nosy => &[
-                "Something broke. I looked, and I think {owner} should too.",
-                "Something broke. I have a few pieces here. Shall we show {owner}?",
-                "Hm. That didn't work. {owner} will want to know why. Tell them?",
-            ],
-            Brave => &[
-                "Something broke. I'm not scared. Shall we tell {owner}?",
-                "Something broke. It's not your fault. Shall we tell {owner}?",
-                "That one got past me. Let's call {owner} in.",
-            ],
-            Chatty => &[
-                "Oh no, something broke. Let's tell {owner}!",
-                "It broke! It's okay! It happens! Shall we tell {owner}?",
-                "Uh-oh! {owner} can fix this! Shall we tell them?",
-            ],
-            Gremlin => &[
-                "Something broke. This time it really wasn't me. Tell {owner}?",
-                "Something broke, and I have an alibi. Shall we tell {owner}?",
-                "I heard a crunch. Not my crunch. Tell {owner}?",
-            ],
+            Sleepy => &["Something broke. It woke me up. Shall we tell {owner}?", "That was a crash. I thought I dreamt it. Tell {owner}?", "Something broke. Let's tell {owner} and lie down."],
+            Nosy => &["Something broke. I looked, and I think {owner} should too.", "Something broke. I have a few pieces here. Shall we show {owner}?", "Hm. That didn't work. {owner} will want to know why. Tell them?"],
+            Brave => &["Something broke. I'm not scared. Shall we tell {owner}?", "Something broke. It's not your fault. Shall we tell {owner}?", "That one got past me. Let's call {owner} in."],
+            Chatty => &["Oh no, something broke. Let's tell {owner}!", "It broke! It's okay! It happens! Shall we tell {owner}?", "Uh-oh! {owner} can fix this! Shall we tell them?"],
+            Gremlin => &["Something broke. This time it really wasn't me. Tell {owner}?", "Something broke, and I have an alibi. Shall we tell {owner}?", "I heard a crunch. Not my crunch. Tell {owner}?"],
         },
         // `talk` has the words; this is for when it has none.
         Mood::UpToDate => &["All up to date."],
@@ -205,9 +100,7 @@ fn about(mood: Mood, temper: Temper) -> &'static [&'static str] {
 }
 
 fn packs(n: usize) -> String {
-    const WORDS: [&str; 9] = [
-        "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
-    ];
+    const WORDS: [&str; 9] = ["Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
     match n {
         1 => "A pack".to_owned(),
         2..=10 => format!("{} packs", WORDS[n - 2]),
@@ -258,11 +151,7 @@ pub fn first_words(b: &Buddy, answers: &Answers) -> String {
 /// The line under its tags when it steps out of the ice.
 pub fn first_impression(b: &Buddy) -> String {
     let name = b.species.in_words();
-    let article = if matches!(b.species, Species::Fox) {
-        "An"
-    } else {
-        "A"
-    };
+    let article = if matches!(b.species, Species::Fox) { "An" } else { "A" };
     let what = match b.temper {
         Temper::Sleepy => "It is already looking for somewhere to nap.",
         Temper::Nosy => "It has already looked in your Downloads folder.",
@@ -279,63 +168,28 @@ mod tests {
     use banada_core::quiz::Grab;
 
     fn answers(banana: u8, hour: u8) -> Answers {
-        Answers {
-            pull: 0,
-            banana,
-            hour,
-            grab: Grab::Hand,
-            grab_ms: 1500,
-        }
+        Answers { pull: 0, banana, hour, grab: Grab::Hand, grab_ms: 1500 }
     }
 
     fn buddy(temper: Temper) -> Dressed {
-        Dressed::plain(Buddy {
-            temper,
-            species: Species::Puffin,
-            ..Buddy::of("x")
-        })
+        Dressed::plain(Buddy { temper, species: Species::Puffin, ..Buddy::of("x") })
     }
 
     #[test]
     fn the_boards_words() {
         let nosy = buddy(Temper::Nosy);
-        assert_eq!(
-            say(Mood::Update(2), &nosy, "Thomas", 0, ("", ""), None),
-            "Two packs came in. Want me to carry them inside?"
-        );
-        assert_eq!(
-            say(Mood::Update(1), &nosy, "Thomas", 0, ("", ""), None),
-            "A pack came in. Want me to carry it inside?"
-        );
-        assert_eq!(
-            first_impression(&nosy.buddy),
-            "A puffin. It has already looked in your Downloads folder."
-        );
+        assert_eq!(say(Mood::Update(2), &nosy, "Thomas", 0, ("", ""), None), "Two packs came in. Want me to carry them inside?");
+        assert_eq!(say(Mood::Update(1), &nosy, "Thomas", 0, ("", ""), None), "A pack came in. Want me to carry it inside?");
+        assert_eq!(first_impression(&nosy.buddy), "A puffin. It has already looked in your Downloads folder.");
     }
 
     #[test]
     fn every_temper_has_words_for_everything_and_they_fit() {
         for temper in Temper::ALL {
             let d = buddy(*temper);
-            for mood in [
-                Mood::UpToDate,
-                Mood::Update(12),
-                Mood::Installing(None),
-                Mood::ServerAsleep,
-                Mood::Broke,
-                Mood::FriendIn,
-            ] {
-                for (pick, answers) in (0..4)
-                    .flat_map(|p| [None, Some(answers(1, 0)), Some(answers(9, 5))].map(|a| (p, a)))
-                {
-                    let line = say(
-                        mood,
-                        &d,
-                        "Thomas",
-                        pick,
-                        ("Thomas", "Biscuit"),
-                        answers.as_ref(),
-                    );
+            for mood in [Mood::UpToDate, Mood::Update(12), Mood::Installing(None), Mood::ServerAsleep, Mood::Broke, Mood::FriendIn] {
+                for (pick, answers) in (0..4).flat_map(|p| [None, Some(answers(1, 0)), Some(answers(9, 5))].map(|a| (p, a))) {
+                    let line = say(mood, &d, "Thomas", pick, ("Thomas", "Biscuit"), answers.as_ref());
                     assert!(!line.contains('{'), "{line}");
                     assert!(line.len() <= 88, "too long for its tag: {line}");
                 }
@@ -348,25 +202,13 @@ mod tests {
         let d = buddy(Temper::Nosy);
         let says = |banana| {
             let a = answers(banana, 2);
-            (0..12)
-                .map(|pick| say(Mood::Update(2), &d, "Thomas", pick, ("", ""), Some(&a)))
-                .collect::<Vec<_>>()
-                .join(" ")
+            (0..12).map(|pick| say(Mood::Update(2), &d, "Thomas", pick, ("", ""), Some(&a))).collect::<Vec<_>>().join(" ")
         };
         assert!(says(2).contains("seen better") && says(11).contains("Best day"));
         assert!(!says(5).contains("better") && !says(5).contains("Best"));
         assert!(says(2).contains("read the label"), "its temper still shows");
-        assert_eq!(
-            [21, 22, 0, 3, 4].map(is_night),
-            [false, true, true, true, false]
-        );
-        assert_eq!(
-            first_words(&buddy(Temper::Chatty).buddy, &answers(2, 5)),
-            "\"You're up too? Good. I have so much to tell you.\""
-        );
-        assert_eq!(
-            first_words(&d.buddy, &answers(2, 2)),
-            first_impression(&d.buddy)
-        );
+        assert_eq!([21, 22, 0, 3, 4].map(is_night), [false, true, true, true, false]);
+        assert_eq!(first_words(&buddy(Temper::Chatty).buddy, &answers(2, 5)), "\"You're up too? Good. I have so much to tell you.\"");
+        assert_eq!(first_words(&d.buddy, &answers(2, 2)), first_impression(&d.buddy));
     }
 }

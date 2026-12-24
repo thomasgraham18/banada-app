@@ -14,12 +14,7 @@ static DIRS: OnceLock<Option<AppDirs>> = OnceLock::new();
 pub fn init() -> Option<&'static AppDirs> {
     // A pretend friend's folder stands for everything, portable: it never
     // replaces itself either.
-    DIRS.get_or_init(|| {
-        super::pretend::folder()
-            .map(|f| AppDirs::at(Mode::Portable, f.to_path_buf()))
-            .or_else(detect)
-    })
-    .as_ref()
+    DIRS.get_or_init(|| super::pretend::folder().map(|f| AppDirs::at(Mode::Portable, f.to_path_buf())).or_else(detect)).as_ref()
 }
 
 #[cfg(not(feature = "ui-testing"))]

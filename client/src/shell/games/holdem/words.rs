@@ -2,33 +2,18 @@
 //! nothing else: who sits where, what each seat did, the hands by name, how a
 //! hand ended and what each move costs.
 
-use banada_core::holdem::{
-    best, words_so_far, Card, Legal, Move, Street, TableView, BLINDS, HANDS_A_LEVEL, SEATS,
-};
+use banada_core::holdem::{best, words_so_far, Card, Legal, Move, Street, TableView, HANDS_A_LEVEL, BLINDS, SEATS};
 
 use super::super::thousands;
 
 /// The hands, best first.
-pub const HANDS: [&str; 9] = [
-    "Straight flush",
-    "Four of a kind",
-    "Full house",
-    "Flush",
-    "Straight",
-    "Three of a kind",
-    "Two pair",
-    "Pair",
-    "High card",
-];
+pub const HANDS: [&str; 9] = ["Straight flush", "Four of a kind", "Full house", "Flush", "Straight", "Three of a kind", "Two pair", "Pair", "High card"];
 
 /// The other seats from left to right, in the order they play: the one after
 /// the player first. Watching (`me` is none): from the first chair.
 pub fn seat_order(me: Option<usize>, taken: [bool; SEATS]) -> Vec<usize> {
     let from = me.map_or(0, |m| m + 1);
-    (0..SEATS)
-        .map(|k| (from + k) % SEATS)
-        .filter(|&i| taken[i] && me != Some(i))
-        .collect()
+    (0..SEATS).map(|k| (from + k) % SEATS).filter(|&i| taken[i] && me != Some(i)).collect()
 }
 
 /// Which place in `HANDS` a hand's words belong to.
@@ -71,13 +56,11 @@ pub fn on_the_table(words: &str, mine: &[Card], board: &[Card]) -> bool {
 /// The raise that opened the betting on this street, if any has been seen:
 /// the lowest one.
 pub fn lowest_raise(view: &TableView) -> Option<u32> {
-    view.seats
-        .iter()
-        .filter_map(|s| match s.last {
-            Some(Move::Raise { to }) => Some(to),
-            _ => None,
-        })
-        .min()
+    view.seats.iter().filter_map(|s| match s.last {
+        Some(Move::Raise { to }) => Some(to),
+        _ => None,
+    })
+    .min()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -94,22 +77,12 @@ pub enum Tone {
 
 /// What a seat did, in words. `opened`: the amount of the bet that opened this
 /// street. `after_me`: the order of play reaches the player's seat first.
-pub fn doing(
-    view: &TableView,
-    seat: usize,
-    me: Option<usize>,
-    opened: Option<u32>,
-) -> (String, Tone) {
-    let Some(spot) = view.seats.get(seat) else {
-        return (String::new(), Tone::Quiet);
-    };
+pub fn doing(view: &TableView, seat: usize, me: Option<usize>, opened: Option<u32>) -> (String, Tone) {
+    let Some(spot) = view.seats.get(seat) else { return (String::new(), Tone::Quiet) };
     let quiet = |w: &str| (w.to_owned(), Tone::Quiet);
     if let Some(end) = &view.end {
         let won = end.won.get(seat).is_some_and(|&n| n > 0);
-        let hand = end
-            .words
-            .get(seat)
-            .filter(|w| !w.is_empty() && !spot.cards.is_empty());
+        let hand = end.words.get(seat).filter(|w| !w.is_empty() && !spot.cards.is_empty());
         return match hand {
             _ if spot.out && spot.stack == 0 => quiet("out"),
             _ if spot.out => quiet("in the next hand"),
@@ -128,11 +101,7 @@ pub fn doing(
         Some(Move::Fold) => quiet("folded"),
         Some(Move::Check) => quiet("checked"),
         Some(Move::Call) => (format!("called {}", thousands(spot.bet)), Tone::Quiet),
-        Some(Move::Raise { to })
-            if view.street != Street::Preflop && opened.is_none_or(|o| o == to) =>
-        {
-            (format!("bet {}", thousands(to)), Tone::Chips)
-        }
+        Some(Move::Raise { to }) if view.street != Street::Preflop && opened.is_none_or(|o| o == to) => (format!("bet {}", thousands(to)), Tone::Chips),
         Some(Move::Raise { to }) => (format!("raised to {}", thousands(to)), Tone::Chips),
         // The blinds, put in before anyone's turn.
         None if spot.bet > 0 => (format!("blind {}", thousands(spot.bet)), Tone::Chips),
@@ -140,11 +109,7 @@ pub fn doing(
             (Some(me), Some(turn)) => {
                 // Who comes first, going round from whoever is on turn.
                 let far = |i: usize| (i + SEATS - turn) % SEATS;
-                quiet(if far(me) <= far(seat) {
-                    "plays after you"
-                } else {
-                    "plays before you"
-                })
+                quiet(if far(me) <= far(seat) { "plays after you" } else { "plays before you" })
             }
             _ => quiet(""),
         },
@@ -158,10 +123,7 @@ pub fn pot(view: &TableView) -> (String, u32) {
     match sides.as_slice() {
         [] => ("The pot, winner takes it".to_owned(), main),
         [one] => (format!("Main pot · side pot {one}"), main),
-        [most @ .., last] => (
-            format!("Main pot · side pots {} and {last}", most.join(", ")),
-            main,
-        ),
+        [most @ .., last] => (format!("Main pot · side pots {} and {last}", most.join(", ")), main),
     }
 }
 
@@ -182,42 +144,22 @@ pub struct Ending {
 
 /// "you", "Bolt", "you and Bolt".
 fn who(seats: &[usize], me: Option<usize>, name: &dyn Fn(usize) -> String) -> String {
-    let mut all: Vec<String> = seats
-        .iter()
-        .map(|&i| {
-            if me == Some(i) {
-                "you".to_owned()
-            } else {
-                name(i)
-            }
-        })
-        .collect();
+    let mut all: Vec<String> = seats.iter().map(|&i| if me == Some(i) { "you".to_owned() } else { name(i) }).collect();
     let last = all.pop().unwrap_or_default();
-    if all.is_empty() {
-        last
-    } else {
-        format!("{} and {last}", all.join(", "))
-    }
+    if all.is_empty() { last } else { format!("{} and {last}", all.join(", ")) }
 }
 
 fn capital(words: &str) -> String {
     let mut all = words.chars();
-    all.next()
-        .map_or_else(String::new, |c| c.to_uppercase().chain(all).collect())
+    all.next().map_or_else(String::new, |c| c.to_uppercase().chain(all).collect())
 }
 
-pub fn ending(
-    view: &TableView,
-    me: Option<usize>,
-    name: &dyn Fn(usize) -> String,
-) -> Option<Ending> {
+pub fn ending(view: &TableView, me: Option<usize>, name: &dyn Fn(usize) -> String) -> Option<Ending> {
     let end = view.end.as_ref()?;
     let main = end.pots.first()?;
     let amount = thousands(main.amount);
     let mine = me.is_some_and(|m| end.won.get(m).is_some_and(|&n| n > 0));
-    let lead = me
-        .filter(|m| main.winners.contains(m))
-        .or_else(|| main.winners.first().copied())?;
+    let lead = me.filter(|m| main.winners.contains(m)).or_else(|| main.winners.first().copied())?;
     let winners = who(&main.winners, me, name);
     let you = main.winners == me.into_iter().collect::<Vec<_>>();
     let split = main.winners.len() > 1;
@@ -244,49 +186,23 @@ pub fn ending(
             .pots
             .iter()
             .enumerate()
-            .map(|(i, p)| {
-                format!(
-                    "{} {}: {}.",
-                    if i == 0 { "Main pot" } else { "Side pot" },
-                    thousands(p.amount),
-                    who(&p.winners, me, name)
-                )
-            })
+            .map(|(i, p)| format!("{} {}: {}.", if i == 0 { "Main pot" } else { "Side pot" }, thousands(p.amount), who(&p.winners, me, name)))
             .collect();
         each.join(" ")
     } else {
         match hand {
-            None => format!(
-                "Everyone else folded, so the pot is {}.",
-                if you {
-                    "yours".to_owned()
-                } else {
-                    format!("{winners}'s")
-                }
-            ),
-            Some(w) if split => format!(
-                "{} have {} alike, so the pot is shared.",
-                capital(&winners),
-                phrase(w)
-            ),
+            None => format!("Everyone else folded, so the pot is {}.", if you { "yours".to_owned() } else { format!("{winners}'s") }),
+            Some(w) if split => format!("{} have {} alike, so the pot is shared.", capital(&winners), phrase(w)),
             Some(w) => {
                 let held = |i: usize| {
                     let spot = view.seats.get(i)?;
-                    (spot.cards.len() == 2).then(|| {
-                        best(&[spot.cards.as_slice(), view.board.as_slice()].concat()).rank
-                    })
+                    (spot.cards.len() == 2).then(|| best(&[spot.cards.as_slice(), view.board.as_slice()].concat()).rank)
                 };
                 // The strongest of the hands that lost, as far as they lie open.
                 let next = (0..SEATS)
                     .filter(|&i| i != lead && end.words.get(i).is_some_and(|w| !w.is_empty()))
                     .max_by_key(|&i| held(i));
-                let owner = |i: usize| {
-                    if me == Some(i) {
-                        "your".to_owned()
-                    } else {
-                        format!("{}'s", name(i))
-                    }
-                };
+                let owner = |i: usize| if me == Some(i) { "your".to_owned() } else { format!("{}'s", name(i)) };
                 let bare = |p: &str| p.strip_prefix("a ").unwrap_or(p).to_owned();
                 match next {
                     Some(other) => {
@@ -294,20 +210,9 @@ pub fn ending(
                         let plural = !a.starts_with("a ") && !a.ends_with(" high");
                         let beats = if plural { "beat" } else { "beats" };
                         if a == b {
-                            format!(
-                                "{} {} {beats} {} on the next card.",
-                                capital(&owner(lead)),
-                                bare(&a),
-                                owner(other)
-                            )
+                            format!("{} {} {beats} {} on the next card.", capital(&owner(lead)), bare(&a), owner(other))
                         } else {
-                            format!(
-                                "{} {} {beats} {} {}.",
-                                capital(&owner(lead)),
-                                bare(&a),
-                                owner(other),
-                                bare(&b)
-                            )
+                            format!("{} {} {beats} {} {}.", capital(&owner(lead)), bare(&a), owner(other), bare(&b))
                         }
                     }
                     None => format!("{} {verb} with {}.", capital(&winners), phrase(w)),
@@ -315,27 +220,14 @@ pub fn ending(
             }
         }
     };
-    Some(Ending {
-        title,
-        under,
-        sentence,
-        mine,
-        five,
-    })
+    Some(Ending { title, under, sentence, mine, five })
 }
 
 /// The blinds in words, and what they are for.
 pub fn blinds(view: &TableView) -> (String, String) {
     let (small, big) = view.blinds;
-    let goes = if view.level + 1 < BLINDS.len() {
-        format!("they go up every {HANDS_A_LEVEL} hands")
-    } else {
-        "they stay here".to_owned()
-    };
-    (
-        format!("Blinds {} and {}", thousands(small), thousands(big)),
-        format!("forced bets that start each pot, {goes}"),
-    )
+    let goes = if view.level + 1 < BLINDS.len() { format!("they go up every {HANDS_A_LEVEL} hands") } else { "they stay here".to_owned() };
+    (format!("Blinds {} and {}", thousands(small), thousands(big)), format!("forced bets that start each pot, {goes}"))
 }
 
 /// What "Next hand" says of the blinds to come.
@@ -343,17 +235,9 @@ pub fn next_blinds(view: &TableView) -> String {
     let next = ((view.hand / HANDS_A_LEVEL) as usize).min(BLINDS.len() - 1);
     let (small, big) = BLINDS[next];
     if next == view.level {
-        format!(
-            "blinds stay at {} and {}",
-            thousands(view.blinds.0),
-            thousands(view.blinds.1)
-        )
+        format!("blinds stay at {} and {}", thousands(view.blinds.0), thousands(view.blinds.1))
     } else {
-        format!(
-            "blinds go up to {} and {}",
-            thousands(small),
-            thousands(big)
-        )
+        format!("blinds go up to {} and {}", thousands(small), thousands(big))
     }
 }
 
@@ -370,69 +254,23 @@ pub struct Button {
 /// Fold, Check or Call, and Raise. `legal` is what the rules allow now,
 /// `stack` the chips left, `to` where the raise stands.
 pub fn moves(legal: &Legal, stack: u32, to: u32) -> [Button; 3] {
-    let button = |name: String, face: String, line: String, can: bool| Button {
-        name,
-        face,
-        line,
-        can,
-    };
+    let button = |name: String, face: String, line: String, can: bool| Button { name, face, line, can };
     let call = legal.call.unwrap_or(0);
-    let fold = if legal.check {
-        "checking is free"
-    } else {
-        "quit this hand"
-    };
+    let fold = if legal.check { "checking is free" } else { "quit this hand" };
     let middle = match legal.call {
         Some(n) => {
-            let line = if n >= stack {
-                "all your chips, all in".to_owned()
-            } else {
-                format!("stay in, {} left", thousands(stack - n))
-            };
-            button(
-                format!("Call {n}"),
-                format!("Call {}", thousands(n)),
-                line,
-                true,
-            )
+            let line = if n >= stack { "all your chips, all in".to_owned() } else { format!("stay in, {} left", thousands(stack - n)) };
+            button(format!("Call {n}"), format!("Call {}", thousands(n)), line, true)
         }
-        None => button(
-            "Check".to_owned(),
-            "Check".to_owned(),
-            "stay in for free".to_owned(),
-            legal.check,
-        ),
+        None => button("Check".to_owned(), "Check".to_owned(), "stay in for free".to_owned(), legal.check),
     };
     let raise = match legal.raise {
-        Some((_, high)) if to >= high => button(
-            "All in".to_owned(),
-            "All in".to_owned(),
-            format!("put in all your {}", thousands(stack)),
-            true,
-        ),
-        Some(_) => button(
-            format!("Raise {to}"),
-            format!("Raise to {}", thousands(to)),
-            "make them pay more".to_owned(),
-            true,
-        ),
+        Some((_, high)) if to >= high => button("All in".to_owned(), "All in".to_owned(), format!("put in all your {}", thousands(stack)), true),
+        Some(_) => button(format!("Raise {to}"), format!("Raise to {}", thousands(to)), "make them pay more".to_owned(), true),
         None => {
-            let why = if legal.call.is_some() && call >= stack {
-                "calling takes all you have"
-            } else {
-                "no raise to be made now"
-            };
-            button(
-                "Raise".to_owned(),
-                "Raise".to_owned(),
-                why.to_owned(),
-                false,
-            )
+            let why = if legal.call.is_some() && call >= stack { "calling takes all you have" } else { "no raise to be made now" };
+            button("Raise".to_owned(), "Raise".to_owned(), why.to_owned(), false)
         }
     };
-    [
-        button("Fold".to_owned(), "Fold".to_owned(), fold.to_owned(), true),
-        middle,
-        raise,
-    ]
+    [button("Fold".to_owned(), "Fold".to_owned(), fold.to_owned(), true), middle, raise]
 }

@@ -52,21 +52,14 @@ fn note(f: &Finding) -> Option<Note> {
         return None;
     }
     let words = match f.what.as_str() {
-        what if space => format!(
-            "{what} is {} full",
-            if problem { "almost" } else { "getting" }
-        ),
+        what if space => format!("{what} is {} full", if problem { "almost" } else { "getting" }),
         what if what.starts_with("Disk ") => format!("{what} may be failing"),
         "Antivirus" => "No antivirus is on".into(),
         "Blue screens" => "Windows has had a blue screen lately".into(),
         "Graphics" => "Your graphics card has no driver".into(),
         what => format!("{what} needs a look"),
     };
-    Some(Note {
-        what: f.what.clone(),
-        words,
-        space,
-    })
+    Some(Note { what: f.what.clone(), words, space })
 }
 
 impl Saved {
@@ -78,17 +71,11 @@ impl Saved {
         // else. A part Windows didn't answer about this time changes nothing.
         let fine = |what: &str| {
             // Blue screens have no line of their own once they are gone.
-            let what = if what == "Blue screens" {
-                "Crashes"
-            } else {
-                what
-            };
+            let what = if what == "Blue screens" { "Crashes" } else { what };
             found.iter().any(|f| f.what == what && note(f).is_none())
         };
         let notes = &self.notes;
-        self.seen.retain(|s| {
-            !fine(&s.what) && !notes.iter().any(|n| n.what == s.what && n.words != s.words)
-        });
+        self.seen.retain(|s| !fine(&s.what) && !notes.iter().any(|n| n.what == s.what && n.words != s.words));
     }
 
     fn unseen(&self) -> impl Iterator<Item = &Note> {
@@ -163,9 +150,7 @@ fn look(ctx: egui::Context) -> Receiver<Found> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let found = (!super::desk_buddy::game_or_fullscreen()).then(|| {
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs());
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
             let info = super::pc::gather();
             let found = info.check(now, super::pc::needs_java());
             let checkup = info.checkup(&found);
@@ -182,13 +167,7 @@ mod tests {
     use super::*;
 
     fn finding(level: Level, what: &str, fix: Option<Fix>) -> Finding {
-        Finding {
-            level,
-            what: what.into(),
-            have: String::new(),
-            advice: String::new(),
-            fix,
-        }
+        Finding { level, what: what.into(), have: String::new(), advice: String::new(), fix }
     }
 
     fn full(level: Level) -> Finding {
@@ -198,28 +177,10 @@ mod tests {
     #[test]
     fn only_what_matters_is_said() {
         let mut saved = Saved::default();
-        saved.record(
-            &[
-                finding(Level::Warning, "Windows Update", Some(Fix::WindowsUpdate)),
-                finding(Level::Fine, "Java", None),
-            ],
-            "2027-01-01",
-        );
+        saved.record(&[finding(Level::Warning, "Windows Update", Some(Fix::WindowsUpdate)), finding(Level::Fine, "Java", None)], "2027-01-01");
         assert_eq!((saved.day.as_str(), saved.line()), ("2027-01-01", None));
-        saved.record(
-            &[
-                finding(Level::Problem, "Antivirus", Some(Fix::Security)),
-                full(Level::Warning),
-            ],
-            "2027-01-02",
-        );
-        assert_eq!(
-            saved.line(),
-            Some((
-                "No antivirus is on, and one more thing needs a look".into(),
-                false
-            ))
-        );
+        saved.record(&[finding(Level::Problem, "Antivirus", Some(Fix::Security)), full(Level::Warning)], "2027-01-02");
+        assert_eq!(saved.line(), Some(("No antivirus is on, and one more thing needs a look".into(), false)));
         saved.record(&[full(Level::Warning)], "2027-01-03");
         assert_eq!(saved.line(), Some(("Disk C: is getting full".into(), true)));
     }
