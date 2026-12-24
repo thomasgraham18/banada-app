@@ -1,6 +1,7 @@
 //! The games on the shelf, "Pick a game": every game that isn't held, standing
 //! on lit lines.
 
+use banada_ui::tip::Tip as _;
 use std::collections::BTreeSet;
 
 use banada_core::{gamenight_result::NightGame, rooms::GameKind};
@@ -224,7 +225,7 @@ pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, how: &Shelf, tiles:
         }
         if !open {
             if let Choice::Page(page) = one.choice {
-                response.on_hover_text(Opened::when(page, marks.buddy));
+                response.tip(Opened::when(page, marks.buddy));
             }
         } else if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
             pointed.clicked = Some(one.choice);

@@ -4,6 +4,7 @@
 //! It is laid out in the px of the approved drawing (`Canvas::px`); the shared
 //! page parts take drawing units (`Canvas::parts`).
 
+use banada_ui::tip::Tip as _;
 use banada_ui::{
     self as kit,
     crate_art::{self, Crate, Stand},
@@ -351,7 +352,7 @@ fn folder_line(mods: &Mods, ui: &mut egui::Ui, c: Canvas, rows: &[Row], selected
                 Bit::Words(w, color) => {
                     let shown = c.px.words(&painter, x + at, middle, Align::Min, text, 16.0, 0.0, color, room, &w);
                     if words_wide(&painter, c, text, 16.0, &w) > room {
-                        ui.interact(shown, ui.scope_id().with(("mods-where", &w)), Sense::hover()).on_hover_text(w);
+                        ui.interact(shown, ui.scope_id().with(("mods-where", &w)), Sense::hover()).tip(w);
                     }
                 }
                 Bit::Missing => {
@@ -467,7 +468,7 @@ fn shelves(mods: &mut Mods, ui: &mut egui::Ui, c: Canvas, rows: &[Row], at: Rect
         crate_art::paint_crate(&painter, stand, id, crate_of(row));
         let name = c.px.words(&painter, middle, shelf + 27.0, Align::Center, text_strong, 18.0, 0.0, pal::text(), each - 12.0, &row.view.entry.name);
         if words_wide(&painter, c, text_strong, 18.0, &row.view.entry.name) * c.px.k > name.width() + 1.0 {
-            response.clone().on_hover_text(&row.view.entry.name);
+            response.clone().tip(&row.view.entry.name);
         }
         let installing = mods.job.as_ref().is_some_and(|j| j.running() && j.pack_id == *id);
         let (color, word) = match mods.busy.as_ref().filter(|b| b.game_id == *id) {

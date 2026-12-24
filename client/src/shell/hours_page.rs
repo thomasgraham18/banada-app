@@ -1,6 +1,7 @@
 //! "Game hours": how long each game was played on this PC, by year, from the
 //! year's file (`services::year`). Nothing here leaves the PC.
 
+use banada_ui::tip::Tip as _;
 use std::time::{Duration, Instant};
 
 use banada_ui::{
@@ -286,7 +287,7 @@ fn by_month(ui: &mut egui::Ui, size: Size, months: &[u32; 12], picked: &mut Opti
         if response.has_focus() {
             painter.rect_stroke(column, size.px(9.0), egui::Stroke::new(size.px(3.0).max(1.5), kit::pal::text()), egui::StrokeKind::Outside);
         }
-        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(name);
+        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand).tip(name);
         if response.clicked() {
             *picked = if chosen { None } else { Some(i) };
         }

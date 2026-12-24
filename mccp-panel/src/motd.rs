@@ -4,6 +4,7 @@
 //! the game's server list. The `§` codes are written for the owner; the raw
 //! code is still there to paste or tweak by hand.
 
+use banada_ui::tip::Tip as _;
 use mccp_core::motd::{self, Motd, Piece, Style};
 use banada_ui as kit;
 use eframe::egui::{self, text::LayoutJob, Color32, CursorIcon, RichText, Sense, Stroke, StrokeKind, TextFormat};
@@ -172,7 +173,7 @@ fn swatches(ui: &mut egui::Ui, color: &mut Option<char>) -> bool {
         } else if response.hovered() {
             painter.rect_stroke(rect, 0, Stroke::new(1.0, accent().gamma_multiply(0.6)), StrokeKind::Inside);
         }
-        let response = response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(name);
+        let response = response.on_hover_cursor(CursorIcon::PointingHand).tip(name);
         if response.clicked() && !chosen {
             *color = code;
             changed = true;
@@ -198,7 +199,7 @@ fn toggle(ui: &mut egui::Ui, letter: &str, on: &mut bool, name: &str) -> bool {
     painter.rect_filled(rect, 0, fill);
     painter.rect_stroke(rect, 0, Stroke::new(1.0, stroke), StrokeKind::Inside);
     painter.text(rect.center(), egui::Align2::CENTER_CENTER, letter, mono_bold(12.0), text);
-    let response = response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(name);
+    let response = response.on_hover_cursor(CursorIcon::PointingHand).tip(name);
     if response.clicked() {
         *on = !*on;
         return true;

@@ -4,6 +4,7 @@
 //! a room it can't leave. Buttons and lettering are the card tables' own
 //! (`tabletop`), so they look and behave the same everywhere.
 
+use banada_ui::tip::Tip as _;
 use super::*;
 use crate::shell::games::tabletop::{action_button, named, paragraph, words, Action, Stage, Type};
 use banada_ui::fit::{Arrangement, Fit, Sheet};
@@ -258,7 +259,7 @@ impl Bricks {
         for (crew, icon) in kinds {
             let row = block(ui, s, tall);
             let response = ui.interact(row, ui.scope_id().with(("crew", crew.label())), Sense::hover());
-            response.on_hover_text(crew.about());
+            response.tip(crew.about());
             if let Some(scroll) = self.lit_now(Aim::Crew(crew)) {
                 light(ui, row, scroll);
             }
@@ -645,7 +646,7 @@ impl Bricks {
             let id = ui.scope_id().with(("guest", i));
             if !here {
                 let dark = format!("{name}'s igloo. It lights up, +{}%, while they're in Banada.", rules::VISITOR_PERCENT);
-                ui.interact(rect, id, Sense::hover()).on_hover_text(dark);
+                ui.interact(rect, id, Sense::hover()).tip(dark);
                 continue;
             }
             let spot = ui.interact(rect, id, Sense::click());
@@ -659,7 +660,7 @@ impl Bricks {
             };
             spot.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !waved, &hint));
             let spot = if waved { spot } else { spot.on_hover_cursor(CursorIcon::PointingHand) };
-            if spot.on_hover_text(hint).clicked() {
+            if spot.tip(hint).clicked() {
                 if let Some(gain) = desk.igloo.update(rules::wave) {
                     let time = ui.input(|i| i.time);
                     (self.says, self.said_at) = (Some(format!("{name} waved back. +{} shells.", gain.made.long())), Some(time));

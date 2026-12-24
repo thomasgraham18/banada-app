@@ -2,6 +2,7 @@
 //! buddy while they are in, what they chose to show and their name over the
 //! roof. A click opens their card.
 
+use banada_ui::tip::Tip as _;
 use banada_ui::{
     self as kit,
     buddy as art,
@@ -259,7 +260,7 @@ pub(super) fn after(ui: &mut egui::Ui, people: Vec<Person>, places: &[lineup::Pl
         if response.clicked() {
             clicked = Some(place.key.to_owned());
         }
-        response.on_hover_ui(|ui| {
+        response.tip_ui(|ui| {
             lineup::progress(ui, place, &place.dressed());
             if let Some(line) = line_of(place) {
                 ui.label(RichText::new(line).color(kit::pal::text()));

@@ -1,6 +1,7 @@
 //! The odds: a hundred hands as chips, and beside them the math, the simulation
 //! and this PC's own count on a line each.
 
+use banada_ui::tip::Tip as _;
 use super::*;
 
 /// The share a full track stands for; more for what is near a whole.
@@ -149,7 +150,7 @@ impl Columns {
         ] {
             fit.words(&painter, end, middle, Align::Max, mono, self.size + 1.0, 0.0, ink, room, words);
         }
-        response.on_hover_text(told);
+        response.tip(told);
     }
 }
 
@@ -271,7 +272,7 @@ impl Fair {
                 if grown > 0.0 {
                     chip(&painter, at.center(), at.width() / 2.0 * grown, kind);
                 }
-                ui.interact(at, ui.scope_id().with(("fair-chip", n)), Sense::hover()).on_hover_text(&told);
+                ui.interact(at, ui.scope_id().with(("fair-chip", n)), Sense::hover()).tip(&told);
                 n += 1;
             }
         }
@@ -365,7 +366,7 @@ fn luck(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, small: bool, min
     let told = format!("The cards said {expected:.1} pots, you won {got:.1} pots");
     let response = ui.interact(mark.union(track), ui.scope_id().with("fair-luck"), Sense::hover());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, told.clone()));
-    response.on_hover_text(told);
+    response.tip(told);
     track_y + 20.0
 }
 

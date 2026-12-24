@@ -1,6 +1,7 @@
 //! Opening a table: the chips (for fun, or a buy-in), what is bet, and the two
 //! buttons. The rules and the words are `pot`'s; this lays them out.
 
+use banada_ui::tip::Tip as _;
 use banada_core::{rooms::GameKind, shells::Shells};
 use banada_ui::{
     self as kit,
@@ -127,8 +128,8 @@ pub fn chips(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, zoom: f32, offer: &Off
         }
         painter.galley(at - vec2(0.0, galley.size().y / 2.0), galley, color);
         let response = match &chip.why {
-            Some(why) => response.on_hover_text(format!("{}: {why}", chip.name)),
-            None => response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(&chip.name),
+            Some(why) => response.tip(format!("{}: {why}", chip.name)),
+            None => response.on_hover_cursor(CursorIcon::PointingHand).tip(&chip.name),
         };
         if can && response.clicked() {
             pressed = Some(Pressed::Stake(chip.stake));
@@ -208,7 +209,7 @@ pub fn buttons(ui: &mut egui::Ui, fit: Fit, open: Rect, buddies: Rect, look: &Lo
     let lit = Button { under: Some(Under::Words(under)), size: look.open, border: 3.0, radius: 20.0, enabled: offer.can_open, ..Button::lit("Open a table", &parts) };
     let mut response = fit.button(ui, open, &lit);
     if let Some(tip) = &look.tip {
-        response = response.on_hover_text(tip).on_disabled_hover_text(tip);
+        response = response.tip(tip).tip_off(tip);
     }
     if response.clicked() {
         pressed = Some(Pressed::Open);

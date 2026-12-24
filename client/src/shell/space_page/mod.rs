@@ -5,6 +5,7 @@
 
 mod drives;
 
+use banada_ui::tip::Tip as _;
 use std::{
     collections::HashSet,
     sync::{
@@ -200,7 +201,7 @@ fn places(ui: &mut Ui, size: Size, page: &mut SpacePage) {
     let looking = page.looking.is_some();
     pieces::head(ui, size, "Where your space goes", |ui| {
         if looking {
-            pieces::muted(ui, size, "Adding up your folders…").on_hover_text("Adding up your folders. A full drive can take a few minutes.");
+            pieces::muted(ui, size, "Adding up your folders…").tip("Adding up your folders. A full drive can take a few minutes.");
         }
     });
     let most = page.places.iter().map(|p| p.bytes).max().unwrap_or(0).max(1);

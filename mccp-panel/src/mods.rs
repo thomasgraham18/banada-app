@@ -3,6 +3,7 @@
 //! updates (old jars go to `mods/.removed/`), and a Modrinth search to add mods.
 //! Everything that talks to Modrinth runs on a thread of its own.
 
+use banada_ui::tip::Tip as _;
 use std::{
     path::Path,
     sync::mpsc::{self, Receiver, TryRecvError},
@@ -318,7 +319,7 @@ fn mod_row(ui: &mut egui::Ui, m: &ModInfo, loader: Loader, newer: Option<&Versio
                 if m.fits(loader) == Some(false) {
                     let kinds: Vec<&str> = m.kinds.iter().map(|k| k.label()).collect();
                     kit::badge(ui, &format!("{} mod", kinds.join(" / ")), kit::Tone::Warn)
-                        .on_hover_text(format!("Made for {}, but this is a {} server.", kinds.join(" or "), loader.label()));
+                        .tip(format!("Made for {}, but this is a {} server.", kinds.join(" or "), loader.label()));
                 }
                 if let Some(v) = newer {
                     kit::badge(ui, &format!("Update {}", v.version_number), kit::Tone::Warn);

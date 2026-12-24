@@ -10,6 +10,8 @@ Semantic Versioning.
 ### Added
 - **Mr. Walrus reacts** at Igloo 21: a chuckle, a laugh, a hum or a grumble at how your hand goes.
 - **Button clicks:** a soft keyboard tap on Banada's buttons, with its own switch under Settings > Sound.
+- **New tooltips** everywhere: glowing cards in the colour of what they explain, and a shared card for
+  side bets that shows each winning hand as little cards.
 
 ## [0.110.0] - 2026-12-24
 

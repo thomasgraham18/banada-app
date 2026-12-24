@@ -2,6 +2,7 @@
 //! and the village's decorations, each at its own place in the yard, the
 //! second igloo with whoever lives there, and what is in their sky.
 
+use banada_ui::tip::Tip as _;
 use banada_core::{
     account::Resident,
     buddy::Glow,
@@ -250,7 +251,7 @@ impl<'a> Yard<'a> {
             let words = format!("{} lives in the village now", resident.name);
             let response = ui.interact(hit, ui.scope_id().with(("resident", n)), Sense::hover());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
-            response.on_hover_text(words);
+            response.tip(words);
         }
     }
 

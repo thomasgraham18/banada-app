@@ -5,6 +5,7 @@
 //!
 //! Sizes are units: the approved drawing's, times 1.5.
 
+use banada_ui::tip::Tip as _;
 use std::time::Duration;
 
 use banada_core::{
@@ -647,7 +648,7 @@ fn press_area(ui: &mut egui::Ui, fit: Fit, place: Rect, seen: &Seen, action: &mu
             fit.progress(&painter, bar, share.unwrap_or(0.0), pal::cyan());
             if !status.is_empty() {
                 let over = ui.interact(bar, ui.scope_id().with("mc-bar"), Sense::hover());
-                over.on_hover_text(status);
+                over.tip(status);
             }
             let row = y + 102.0;
             if let Some(then) = *then {
@@ -851,7 +852,7 @@ fn care(mc: &Minecraft, ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32,
         let version = prism.version.as_deref().map(|v| format!(" {}", v.split('.').next().unwrap_or(v))).unwrap_or_default();
         let words = format!("Runs in Prism Launcher{version}.");
         let said = fit.words(&painter, x, y + 24.0, Align::Min, text, 25.5, 0.0, pal::muted(), width - 250.0, &words);
-        ui.interact(said, ui.scope_id().with("mc-prism"), Sense::hover()).on_hover_text(prism.exe.display().to_string());
+        ui.interact(said, ui.scope_id().with("mc-prism"), Sense::hover()).tip(prism.exe.display().to_string());
         let after = (said.right() - fit.origin.x) / fit.k + 9.0;
         if link(ui, fit, after, y + 24.0, Align::Min, 25.5, None, "Use another copy").1 {
             *action = Some(Action::LocatePrism);

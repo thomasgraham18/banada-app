@@ -1,5 +1,6 @@
 //! How each option is drawn: the same in its section and in the search.
 
+use banada_ui::tip::Tip as _;
 use crate::services::{card_sounds, place_sounds, voices};
 use banada_ui::{
     self as kit, fit, mono, mono_bold,
@@ -154,7 +155,7 @@ fn one(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
         Id::Daily => {
             if pieces::row(ui, size, Some(kit::sticker::Sticker::SkyLantern), &o.title, &o.words, |ui| {
                 let button = Press::new("Check now").small().show(ui, size);
-                ui.interact(ui.min_rect(), ui.scope_id().with("tip"), Sense::hover()).on_hover_text(&o.tip);
+                ui.interact(ui.min_rect(), ui.scope_id().with("tip"), Sense::hover()).tip(&o.tip);
                 button
             }) {
                 desk.nav = Some(Nav::Go(Page::CheckPc));
@@ -305,7 +306,7 @@ fn block(ui: &mut egui::Ui, size: Size, title: &str, words: &str, tip: &str, con
         }
     });
     if !tip.is_empty() {
-        head.response.on_hover_text(tip);
+        head.response.tip(tip);
     }
     ui.add_space(size.px(12.0));
     control(ui);
@@ -330,7 +331,7 @@ fn line_in(ui: &mut egui::Ui, size: Size, title: &str, words: &str, color: Optio
         let rect = shown.response.rect;
         // Over the words only: the control keeps its own hover.
         let words = egui::Rect::from_min_max(rect.min, pos2(rect.left() + rect.width() * 0.55, rect.bottom()));
-        ui.interact(words, ui.scope_id().with("tip"), Sense::hover()).on_hover_text(tip);
+        ui.interact(words, ui.scope_id().with("tip"), Sense::hover()).tip(tip);
     }
 }
 

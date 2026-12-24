@@ -6,6 +6,7 @@
 //! lines and cards). Everything that can be pressed has an accessible name,
 //! works with the keyboard and shows its focus.
 
+use crate::tip::Tip as _;
 use std::sync::Arc;
 
 use eframe::egui::{
@@ -646,7 +647,7 @@ impl<'a> Link<'a> {
         }
         painter.galley(at, galley, color);
         focus_ring(painter, size, rect, &response);
-        let response = if self.tip.is_empty() { response } else { response.on_hover_text(self.tip) };
+        let response = if self.tip.is_empty() { response } else { response.tip(self.tip) };
         pointer(response, enabled).clicked()
     }
 }
@@ -916,7 +917,7 @@ pub fn switch(ui: &mut Ui, size: Size, on: bool, title: &str, words: &str, enabl
         painter.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, look().line_soft));
     }
     focus_ring(painter, size, rect, &response);
-    let response = if tip.is_empty() { response } else { response.on_hover_text(tip) };
+    let response = if tip.is_empty() { response } else { response.tip(tip) };
     pointer(response, enabled).clicked()
 }
 

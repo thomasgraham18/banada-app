@@ -1,6 +1,7 @@
 //! The Village place: what the group raises together, the six pots, and
 //! starting everyone over.
 
+use banada_ui::tip::Tip as _;
 use banada_admin::{
     usage,
     village::{GoalLine, PotLine},
@@ -103,7 +104,7 @@ fn goals(ui: &mut egui::Ui, k: K, line: &GoalLine, toast: &mut Option<String>, a
             hovered = Some(words[i].0);
         }
         if let Some((_, _, _, names)) = line.raising.as_ref().filter(|r| r.0 == words[i].0 && !r.3.is_empty()) {
-            response.on_hover_text(format!("Given by {}", names.join(", ")));
+            response.tip(format!("Given by {}", names.join(", ")));
         }
     });
     if let Some(goal) = hovered {
@@ -148,7 +149,7 @@ fn board(ui: &mut egui::Ui, k: K, pots: &[PotLine]) {
         let response = ui.interact(rect, ui.scope_id().with(("pot", line.project.label())), Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{}: {amount}", line.project.label())));
         if !line.names.is_empty() {
-            response.on_hover_text(format!("Chipped in: {}", line.names.join(", ")));
+            response.tip(format!("Chipped in: {}", line.names.join(", ")));
         }
     });
 }
@@ -168,7 +169,7 @@ pub fn question(ctx: &egui::Context, k: K, wiping: &mut Option<bool>, acts: &mut
                 close = true;
             }
             let yes = panes::btn_big(ui, k, Btn::Line(panes::ER), "Yes, reset them all");
-            if yes.on_hover_text("A friend on a Banada from before the wipe drops out of the lineup until they update.").clicked() {
+            if yes.tip("A friend on a Banada from before the wipe drops out of the lineup until they update.").clicked() {
                 acts.push(Act::Wipe(everything));
                 close = true;
             }

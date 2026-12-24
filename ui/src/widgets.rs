@@ -3,6 +3,7 @@
 //! returns plain values (`bool` for "was clicked") so screens stay simple.
 //! Hover and selection fade in over a few frames (`animate_bool_with_time`).
 
+use crate::tip::Tip as _;
 use crate::feel::bounce;
 use eframe::egui::{
     self, text::LayoutJob, vec2, Align, Align2, Color32, CursorIcon, FontId, Frame, InnerResponse, Layout, Margin,
@@ -547,7 +548,7 @@ fn strip(ui: &mut Ui, items: &[MenuItem], chosen: usize, apart: usize, words_are
             clicked = Some(i);
         }
         if let Some(hint) = &item.hint {
-            response.on_hover_text(hint);
+            response.tip(hint);
         }
     }
     if crate::neon::on() && words_are != Words::Places {
@@ -964,9 +965,7 @@ pub fn beside(response: Response, label: &str) -> Response {
         response.ctx.layer_painter(response.layer_id).add(ring);
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-    let mut tip = egui::Tooltip::for_enabled(&response);
-    tip.popup = tip.popup.align(egui::RectAlign::RIGHT);
-    tip.show(|ui| ui.label(label));
+    response.clone().tip_beside(label);
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 

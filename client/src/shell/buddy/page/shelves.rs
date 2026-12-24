@@ -1,6 +1,7 @@
 //! Things standing on a lit shelf, their names under them; what doesn't fit
 //! goes on the next shelf down. Trophies and keepsakes of every kind.
 
+use banada_ui::tip::Tip as _;
 use banada_core::{buddy::Moment, village::Goal};
 use banada_ui::{
     self as kit,
@@ -137,7 +138,7 @@ pub(super) fn show(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, colo
         let response = ui.interact(place, ui.scope_id().with(("shelf", &thing.words, i)), sense);
         let role = if click { egui::Role::Button } else { egui::Role::Label };
         response.widget_info(|| egui::WidgetInfo::labeled(role, true, &thing.words));
-        let response = response.on_hover_text(thing.words.as_str());
+        let response = response.tip(thing.words.as_str());
         if click && response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
             nav = thing.goes;
         }
