@@ -16,6 +16,9 @@ Semantic Versioning.
 - A quiet "By the book" line tells you the best move, alone and at the friends' table. You can switch
   it off under Rules.
 - The friends' table and the hands of the day have the new table too.
+- **Hands of the day has a new look:** ten pairs waiting on the table with your friends round it, a
+  board with everybody's ten hands side by side (click one to see what each of you did), and a line on
+  Home that says who has played.
 - Banada now looks over your PC by itself once a day, never during a game. If something matters, like a
   disk filling up, it says so on Home. It only looks: nothing is changed or deleted.
 - **A new Buddies page in Banada Admin,** drawn like Banada itself: everyone at the left, one big card with

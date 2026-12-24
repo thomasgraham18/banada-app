@@ -3,7 +3,7 @@
 //! says what of the site's last answer lies on the screen; the score at the top
 //! left is this mode's purse, and chips fly from it and back to it.
 
-use super::*;
+use super::{pieces, *};
 use crate::shell::games::full_table::{
     self as ft, ice,
     labels::{self, Tone},
@@ -13,7 +13,7 @@ use crate::shell::games::full_table::{
 /// What of the table is on screen, and what moves.
 #[derive(Default)]
 pub(super) struct Felt {
-    scene: ft::Scene,
+    pub(super) scene: ft::Scene,
     /// `None` until the table has looked at the answer.
     pub(super) show: Option<Show>,
     /// Which hand `show` is of.
@@ -249,35 +249,33 @@ impl Daily {
         };
         let painter = ui.painter();
         let left = places.rect.left() + places.len(places.pick(40.0, 16.0));
-        let top = stage.raised(ui.max_rect().top()).at(0.0, stage.pick(82.0, 44.0)).y;
+        // As drawn, and never up into the top row.
+        let under_row = stage.raised(ui.max_rect().top()).at(0.0, stage.pick(72.0, 44.0)).y;
+        let top = places.at(pos2(0.0, places.pick(92.0, 58.0))).y.max(under_row);
         let room = places.len(places.pick(260.0, 180.0));
         let style = |font: egui::FontId, spacing: f32, caps: bool| Type { font, spacing, floor: tabletop::LEAST_LABEL, glow: false, caps };
-        let label = style(kit::mono_bold(places.label(places.pick(14.0, 12.0))), 0.08, true);
+        let label = style(kit::mono_bold(places.label(places.pick(16.0, 13.0))), 0.08, true);
         let hand = format!("Hand {number} of {HANDS}");
-        let at = tabletop::words(painter, pos2(left, top), Align2::LEFT_TOP, room, &hand, &label, kit::pal::muted());
+        let at = tabletop::words(painter, pos2(left, top), Align2::LEFT_TOP, room, &hand, &label, ft::ink::MUTED);
         tabletop::named(ui, at, &hand);
-        let big = style(kit::mono_bold(places.font(places.pick(32.0, 22.0))), 0.0, false);
+        let big = style(kit::mono_bold(places.font(places.pick(36.0, 23.0))), 0.0, false);
         let count = format!("{} chips", thousands(chips));
-        let number_at = tabletop::words(painter, pos2(left, at.bottom() + places.len(6.0)), Align2::LEFT_TOP, room, &count, &big, kit::pal::warm_white());
+        let number_at = tabletop::words(painter, pos2(left, at.bottom() + places.len(places.pick(8.0, 5.0))), Align2::LEFT_TOP, room, &count, &big, ft::ink::WARM);
         tabletop::named(ui, number_at, &count);
-        let step = places.len(places.pick(20.0, 15.0)).max(11.0);
-        let row = number_at.bottom() + places.len(8.0) + step / 2.0;
+        let side = places.len(places.pick(20.0, 14.0)).max(9.0);
+        let step = side + places.len(places.pick(7.0, 4.0));
+        let row = number_at.bottom() + places.len(places.pick(10.0, 7.0)) + side / 2.0;
         for i in 0..HANDS {
-            let at = pos2(left + step * (i as f32 + 0.5), row);
-            match done.get(i) {
-                Some(played) => square(painter, at, step * 0.66, played.gain),
-                None => {
-                    painter.circle_filled(at, places.len(2.0).max(1.0), kit::pal::muted().gamma_multiply(0.6));
-                }
-            }
+            let at = pos2(left + side / 2.0 + step * i as f32, row);
+            pieces::mark(painter, at, side, places.len(places.pick(5.0, 4.0)), done.get(i).map(|p| p.gain));
         }
-        let all = Rect::from_min_size(pos2(left, row - step / 2.0), vec2(step * HANDS as f32, step));
+        let all = Rect::from_min_size(pos2(left, row - side / 2.0), vec2(step * HANDS as f32, side));
         tabletop::named(ui, all, &format!("{} of {HANDS} hands played", done.len()));
         ((number_at.center() - places.rect.min) / places.s).to_pos2()
     }
 
     /// The site can't be heard: its words and a button, in the bubble's place.
-    fn trouble_here(&mut self, ui: &mut egui::Ui, places: &Places, problem: Problem) {
+    pub(super) fn trouble_here(&mut self, ui: &mut egui::Ui, places: &Places, problem: Problem) {
         let (corner, _) = places.bubble();
         let wide = (places.vw - corner.x - 12.0).min(places.pick(320.0, 270.0));
         let style = Type { font: kit::text_medium(places.font(places.pick(15.0, 13.0))), spacing: 0.0, floor: tabletop::LEAST_WORDS, glow: false, caps: false };
@@ -298,12 +296,21 @@ impl Daily {
 
     fn walrus_says(&self, answer: &Answer, table: Option<&Table>) -> String {
         let Some((table, show)) = table.zip(self.felt.show.as_ref()) else {
-            return if answer.hand > 0 { "Next one. How much?".into() } else { "Evening. How much are you in for?".into() };
+            return match answer.hand as usize {
+                0 => "Evening. How much are you in for?",
+                h if h + 1 == HANDS => "Last one. They all had these cards.",
+                _ => "Next one. How much?",
+            }
+            .into();
         };
         let dealing = show.dealer < 2 || show.hands.iter().any(|h| h.cards.len() < 2);
         let Some(round) = &table.round else { return String::new() };
+        let tenth = answer.hand == HANDS as u32;
         if show.stage >= At::Result {
             let net = table.gain().shells;
+            if tenth && answer.finished {
+                return if net > 0 { "That's all ten. Off you go, champion." } else { "That's all ten. The board is up." }.into();
+            }
             let one = |o: rules::Outcome| round.hands.len() == 1 && round.hands[0].outcome == Some(o);
             return match () {
                 _ if net > 0 => "Well played. That's yours.",
@@ -323,6 +330,9 @@ impl Daily {
         let Some(hand) = in_turn(show, table).and_then(|h| show.hands.get(h)) else { return "Let me see...".into() };
         if show.hands.len() == 1 && hand.cards.len() == 2 && round.insured > 0 && !table.over() {
             return "No blackjack here. I keep the insurance, we play on.".into();
+        }
+        if tenth {
+            return "Last one. They all had these cards.".into();
         }
         let cards: Vec<_> = hand.cards.iter().map(|c| c.1).collect();
         match rules::total(&cards).0 {
@@ -531,7 +541,7 @@ impl Daily {
             if left > 0.0 {
                 ui.ctx().request_repaint_after(Duration::from_secs_f64(left));
             }
-            let (label, line) = if answer.finished { ("See the board", "how everyone did".to_owned()) } else { ("Next hand", format!("on to hand {}", answer.hand + 1)) };
+            let (label, line) = if answer.finished { ("See the board", "how everybody played them".to_owned()) } else { ("Next hand", format!("on to hand {}", answer.hand + 1)) };
             if rack::coral(ui, places, label, &line, left <= 0.0) {
                 self.moved = answer.hand;
                 self.bet.keep_within(most_of(answer.chips));

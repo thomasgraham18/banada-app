@@ -62,6 +62,8 @@ struct Home<'a, 'c> {
     haul: Option<banada_core::shells::Shells>,
     /// Games newly opened in the game room.
     new_games: Option<String>,
+    /// The line about the hands of the day, and what to press.
+    hands: Option<(String, &'static str)>,
     /// Each pack that can start from here, with its feature's place.
     playables: Vec<(usize, Playable)>,
 }
@@ -85,6 +87,7 @@ pub fn show(
     burst: Option<Burst>,
     haul: Option<banada_core::shells::Shells>,
     new_games: Option<String>,
+    hands: Option<(String, &'static str)>,
 ) -> Option<Nav> {
     #[allow(unused_mut)]
     let mut playables: Vec<(usize, Playable)> = features
@@ -97,7 +100,7 @@ pub fn show(
     #[cfg(debug_assertions)]
     playables.extend(preview_play(features));
     let has_buddy = buddy::has_buddy(cx.settings.get());
-    let mut home = Home { features, cx, content, buddy, igloo, stall, friends, song, hosting, account, parcel, playing, burst, haul, new_games, playables };
+    let mut home = Home { features, cx, content, buddy, igloo, stall, friends, song, hosting, account, parcel, playing, burst, haul, new_games, hands, playables };
     if has_buddy {
         page::show(ui, beside, &mut home)
     } else {
@@ -179,7 +182,7 @@ mod tests {
             }
             let ctx = ui.ctx().clone();
             let mut cx = Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx, friends: &[] };
-            show(ui, 240.0, &features, &mut cx, &content, &mut buddy, &igloo, &stall, &friends, None, false, &mut account, None, false, None, haul, None);
+            show(ui, 240.0, &features, &mut cx, &content, &mut buddy, &igloo, &stall, &friends, None, false, &mut account, None, false, None, haul, None, None);
         });
     }
 

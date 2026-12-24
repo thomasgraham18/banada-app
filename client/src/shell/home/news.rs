@@ -50,6 +50,8 @@ pub(super) struct Facts<'a> {
     pub new_games: Option<&'a str>,
     /// Thaw & Order's line.
     pub ruling: Option<&'a str>,
+    /// The hands of the day: how they stand, and what to press.
+    pub hands: Option<(&'a str, &'static str)>,
     /// The owner's message, and the owner's name.
     pub message: Option<(&'a str, Option<&'a str>)>,
     /// The buddy to keep by signing in.
@@ -110,6 +112,9 @@ pub(super) fn lines(facts: Facts) -> Vec<Line> {
         }
         if let Some(words) = facts.ruling {
             out.push(line(Dot::Amber, format!("Thaw & Order: {words}"), vec![("Every ruling", Do::Nav(Nav::Rulings))]));
+        }
+        if let Some((words, label)) = facts.hands {
+            out.push(line(Dot::Amber, words, vec![(label, Do::Nav(Nav::Hands))]));
         }
     }
     if facts.hosting {
@@ -296,6 +301,15 @@ mod tests {
         assert_eq!(words_of(&shown), ["1 of 1 friend inside", "Your crew cut 40 shells while you were out"]);
         assert!(rest.is_empty());
         assert_eq!(words_of(&lines(Facts::default())), ["Nobody else has moved in yet"]);
+    }
+
+    #[test]
+    fn the_hands_of_the_day_are_one_line_that_opens_them() {
+        let facts = Facts { here: 4, friends: 5, hands: Some(("Today's ten hands are ready", "Play yours")), ..Facts::default() };
+        let (shown, _) = split(lines(facts), 3);
+        assert_eq!(words_of(&shown), ["4 of 5 friends inside", "Today's ten hands are ready"]);
+        assert!(matches!(shown[1].actions[..], [("Play yours", Do::Nav(Nav::Hands))]));
+        assert!(!words_of(&lines(Facts::default())).iter().any(|w| w.contains("hands")));
     }
 
     #[test]
