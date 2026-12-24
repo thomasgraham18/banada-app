@@ -21,6 +21,7 @@ pub mod hands;
 pub mod hatch;
 pub mod help;
 pub mod holdem;
+pub mod igloo_sound;
 pub mod jam;
 mod live;
 pub mod log;
