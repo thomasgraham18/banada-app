@@ -6,7 +6,7 @@ mod land;
 mod sky;
 mod walkways;
 
-use eframe::egui::{vec2, Color32, Vec2};
+use eframe::egui::{pos2, vec2, Color32, Rect, Vec2};
 
 use super::{layout::Layout, palette::Palette};
 use crate::sprite::hex;
@@ -52,9 +52,15 @@ pub struct Built {
     pub harbour_path: bool,
 }
 
-/// The part of the picture the scene shows, in map units.
-pub(super) fn view(layout: &Layout) -> Vec2 {
-    layout.scene.size() / layout.scale
+/// The part of the picture that is painted, in map units: it begins left of 0
+/// where the country goes on beside the scene.
+pub(super) fn view(layout: &Layout) -> Rect {
+    Rect::from_min_size(pos2(-layout.beside_units(), 0.0), layout.ground().size() / layout.scale)
+}
+
+/// As an SVG's `viewBox`.
+pub(super) fn view_box(view: Rect) -> [f32; 4] {
+    [view.left(), view.top(), view.width(), view.height()]
 }
 
 /// The sky's height in map units, without what is added to it.
@@ -97,8 +103,6 @@ fn group(out: &mut String, offset: Vec2, inner: &str) {
 
 #[cfg(test)]
 mod tests {
-    use eframe::egui::{pos2, Rect};
-
     use super::*;
     use crate::{sprite, tokens::Theme};
 
@@ -107,10 +111,9 @@ mod tests {
         let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(1660.0, 1044.0));
         let built = Built { growth: Growth::Full, pond: true, moon: true, harbour_path: true };
         for theme in Theme::ALL {
-            let layout = Layout::new(area, 16);
+            let layout = Layout::new(area, 16).going_on(240.0);
             let palette = Palette::of(theme);
-            let [w, h] = view(&layout).into();
-            assert!(sprite::render([0.0, 0.0, w, h], &body(&layout, built, &palette), [166, 104]).is_some(), "{theme:?}");
+            assert!(sprite::render(view_box(view(&layout)), &body(&layout, built, &palette), [166, 104]).is_some(), "{theme:?}");
             let [w, h] = aurora_view(&layout).into();
             assert!(sprite::render([0.0, 0.0, w, h], &aurora(&palette), [166, 28]).is_some(), "{theme:?}");
         }
@@ -125,8 +128,7 @@ mod tests {
         let built = Built { growth: Growth::Full, pond: true, moon: true, harbour_path: true };
         let palette = Palette::of(Theme::Igloo);
         let began = std::time::Instant::now();
-        let [w, h] = view(&layout).into();
-        assert!(sprite::render([0.0, 0.0, w, h], &body(&layout, built, &palette), [3440, 1440]).is_some());
+        assert!(sprite::render(view_box(view(&layout)), &body(&layout, built, &palette), [3440, 1440]).is_some());
         let ground = began.elapsed();
         let [w, h] = aurora_view(&layout).into();
         let small = [(w * 0.2) as u32, (h * 0.2) as u32];

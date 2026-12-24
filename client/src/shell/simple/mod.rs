@@ -258,7 +258,7 @@ impl App {
         };
         let shown = home::show(ui, &view);
         let owner = self.owner();
-        self.help.popup_from(&shown.help, &owner);
+        self.help.popup_from(&shown.help, &owner, egui::RectAlign::BOTTOM_END);
         let Some(action) = shown.action else { return };
         ctx.request_repaint();
         match action {
@@ -371,7 +371,7 @@ impl App {
                     past_help.look(move || repaint.request_repaint());
                     activity::show(ui, &mut cx, past_help.sessions(), content.owner().unwrap_or("the owner"));
                 }
-                _ => nav = settings_page::show(ui, &mut cx, settings_tab, updates, content, report, account, desk_away),
+                _ => nav = settings_page::show(ui, &mut cx, None, settings_tab, updates, content, report, account, desk_away),
             }
         }
         match nav {

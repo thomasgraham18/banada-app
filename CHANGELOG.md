@@ -26,6 +26,11 @@ Semantic Versioning.
   name and rank before Banada opens instead of hatching one.
 
 ### Changed
+- **The sidebar is a signpost now.** Seven signs with pictures: Home, your buddy, Games, Minecraft, Mods, Files and
+  Movies. Your buddy stands in the snow at the bottom on every page. On Home the village runs on behind it.
+- Games have their own sign. Downloads and Send files share one, called Files, with a switch between them.
+- Activity is a small bell at the bottom, beside Request help and Settings. It counts what is new.
+- WinUtil and Game hours moved to Settings, under "This PC".
 - Check my PC and Disk space left the sidebar. Open them from Settings, under "This PC".
 - Some games are put away for more work. Your scores, trophies and saves are kept.
 - Igloo 21 for the pot stands next to Igloo 21 in Mr. Walrus's game room.

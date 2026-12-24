@@ -14,18 +14,29 @@ use crate::{
 };
 
 pub(super) fn sky(out: &mut String, layout: &Layout, built: Built, p: &Palette) {
-    let width = super::view(layout).x.max(layout.map.x);
+    let beside = layout.beside_units();
+    let width = layout.scene.width().max(layout.map.x * layout.scale) / layout.scale;
     // Down to the mountains' feet, however much sky is added.
     let high = SKY + layout.offset(Group::Village).y;
     out.push_str(&fall("sky", 0.0, high, &[(0.0, p.sky_top), (0.6, p.sky_mid), (1.0, p.sky_low)]));
-    out.push_str(&format!(r#"<rect width="{width}" height="{high}" fill="url(#sky)"/>"#));
-    stars(out, width, high / SKY, p);
+    out.push_str(&format!(r#"<rect x="{}" width="{}" height="{high}" fill="url(#sky)"/>"#, -beside, width + beside));
+    stars(out, width, beside, high / SKY, p);
     if built.moon {
         moon(out, p);
     }
 }
 
-fn stars(out: &mut String, width: f32, tall: f32, p: &Palette) {
+fn stars(out: &mut String, width: f32, beside: f32, tall: f32, p: &Palette) {
+    // Those over the sidebar have a scatter of their own, so the others stay.
+    let mut scatter = Scatter::new(8);
+    for _ in 0..(55.0 * tall) as usize {
+        let (x, y) = (-scatter.next() * 1300.0, scatter.next().powf(1.3) * 430.0 * tall);
+        let r = scatter.between(0.5, 2.2);
+        let star = star(&mut scatter, x, y, r, p);
+        if x > -beside {
+            out.push_str(&star);
+        }
+    }
     let mut scatter = Scatter::new(7);
     // As thick as on the widest drawing, however wide the picture is.
     let count = (230.0 * tall * width.max(5600.0) / 5600.0) as usize;
@@ -37,10 +48,14 @@ fn stars(out: &mut String, width: f32, tall: f32, p: &Palette) {
         if x < 1100.0 && y > 150.0 && y < 290.0 {
             continue;
         }
-        let color = if scatter.next() > 0.75 { p.star_violet } else { p.star };
-        let opacity = scatter.between(0.25, 0.85);
-        out.push_str(&format!(r#"<circle cx="{x:.0}" cy="{y:.0}" r="{r:.1}" fill="{}" opacity="{opacity:.2}"/>"#, hex(color)));
+        out.push_str(&star(&mut scatter, x, y, r, p));
     }
+}
+
+fn star(scatter: &mut Scatter, x: f32, y: f32, r: f32, p: &Palette) -> String {
+    let color = if scatter.next() > 0.75 { p.star_violet } else { p.star };
+    let opacity = scatter.between(0.25, 0.85);
+    format!(r#"<circle cx="{x:.0}" cy="{y:.0}" r="{r:.1}" fill="{}" opacity="{opacity:.2}"/>"#, hex(color))
 }
 
 fn moon(out: &mut String, p: &Palette) {
