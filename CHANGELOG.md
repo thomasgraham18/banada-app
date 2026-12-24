@@ -9,6 +9,8 @@ Semantic Versioning.
 
 ### Added
 - **Mr. Walrus reacts** at Igloo 21: a chuckle, a laugh, a hum or a grumble at how your hand goes.
+- **Table music:** quiet music by Kevin MacLeod at Igloo 21 and Hold'em, with its own volume and switch.
+  It stops while anything else plays.
 - **Button clicks:** a soft keyboard tap on Banada's buttons, with its own switch under Settings > Sound.
 
 ## [0.110.0] - 2026-12-24
