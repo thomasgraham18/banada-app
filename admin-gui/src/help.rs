@@ -137,7 +137,41 @@ pub enum Do {
     Remove(Request),
 }
 
+/// One friend asking, as a page's own row shows it.
+pub struct Asking {
+    /// The PC that asks.
+    pub pc: String,
+    pub name: String,
+    pub words: String,
+    /// Connecting didn't work.
+    pub bad: bool,
+    /// The button's words, what it does, and whether it can be pressed now.
+    pub connect: Option<(&'static str, Do, bool)>,
+    pub remove: (&'static str, Do, bool),
+}
+
 impl HelpDesk {
+    /// Who is asking, in the words the banner uses.
+    pub fn asking(&self) -> Vec<Asking> {
+        self.waiting
+            .iter()
+            .map(|(request, name, signed)| {
+                let asked = Asked::of(self, request);
+                let mut words = asked.words(request, name);
+                if signed.unnamed {
+                    words.push_str(" (not named by you)");
+                }
+                if signed.same_name {
+                    words = format!("{words} ({SAME_NAME})");
+                }
+                let free = self.connecting.is_none();
+                let connect = asked.password.map(|p| (asked.connect_label(), Do::Connect(request.clone(), p.clone()), free));
+                let remove = (asked.remove_label(), Do::Remove(request.clone()), !asked.connecting);
+                Asking { pc: request.id.clone(), name: name.clone(), words, bad: asked.error.is_some(), connect, remove }
+            })
+            .collect()
+    }
+
     /// How many friends are asking, or being helped, right now.
     pub fn len(&self) -> usize {
         self.waiting.len()
@@ -148,7 +182,8 @@ impl HelpDesk {
 /// Inbox, which has the same friends at the top.
 pub fn banner(app: &mut App, ui: &mut egui::Ui) {
     let on_inbox = app.screen == crate::app::Screen::Friends && app.friends_tab == crate::pages::friends::FriendsTab::Inbox;
-    if app.help.waiting.is_empty() || on_inbox {
+    // Today has a row for each of them, in "Needs you".
+    if app.help.waiting.is_empty() || on_inbox || app.screen == crate::app::Screen::Today {
         return;
     }
     let desk = &app.help;

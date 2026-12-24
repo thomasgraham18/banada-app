@@ -96,6 +96,7 @@ impl InboxUi {
     }
 
     /// Someone needs help, or sent files the owner hasn't seen.
+    #[allow(dead_code)] // the menu's mark, if it wants one
     pub fn needs_a_look(&self) -> bool {
         self.open_items() > 0 || self.files.unseen()
     }

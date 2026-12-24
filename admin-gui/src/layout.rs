@@ -82,6 +82,7 @@ pub fn card_lined<A, R>(
     kit::neon::panel(ui, line, |ui| card(ui, title, right, body))
 }
 
+#[allow(dead_code)] // left for pages still in the old look
 /// One section in a column: a gap under it, unless it drew nothing.
 pub fn stacked(ui: &mut egui::Ui, section: impl FnOnce(&mut egui::Ui)) {
     let top = ui.cursor().top();
@@ -91,6 +92,7 @@ pub fn stacked(ui: &mut egui::Ui, section: impl FnOnce(&mut egui::Ui)) {
     }
 }
 
+#[allow(dead_code)] // left for pages still in the old look
 /// One stat tile: what, how it is, and a line more.
 pub struct Tile {
     pub caption: &'static str,
@@ -99,6 +101,7 @@ pub struct Tile {
     pub color: Color32,
 }
 
+#[allow(dead_code)] // left for pages still in the old look
 /// Tiles side by side (2 x 2 where narrow). Each is a button; returns the one
 /// clicked.
 pub fn tiles(ui: &mut egui::Ui, tiles: &[Tile]) -> Option<usize> {

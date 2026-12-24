@@ -5,6 +5,9 @@
 //! Closing also puts the message where every version of Banada shows one, the
 //! message on Home, and opening puts back what was there.
 
+// Today let go of it; Friends > Who gets in takes its PCs and its switch.
+#![allow(dead_code)]
+
 use std::path::PathBuf;
 
 use banada_admin::{

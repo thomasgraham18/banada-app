@@ -149,12 +149,15 @@ pub struct App {
     pub self_update: crate::self_update::SelfUpdate,
     /// Releasing Banada from the Health page (see `release_card`).
     pub release: crate::release_card::ReleaseUi,
+    /// Today's open pop-ups and the message being told.
+    pub today: crate::pages::today::TodayUi,
     pub testing: crate::testing_page::TestingUi,
     /// Friends who pressed "Request help" (see `help`).
     pub help: crate::help::HelpDesk,
     /// The link token to the Discord bot (Bot page; status for /server).
     pub discord: crate::discord_card::DiscordUi,
     pub signin: crate::signin_card::SignInUi,
+    #[allow(dead_code)] // for Friends > Who gets in
     pub owner: crate::owner_card::OwnerUi,
     /// The Bot page.
     pub bot: crate::bot_page::BotUi,
@@ -233,6 +236,7 @@ impl App {
             usage_selected: None,
             self_update: Default::default(),
             release: Default::default(),
+            today: Default::default(),
             testing: Default::default(),
             help: Default::default(),
             inbox: InboxUi::default(),

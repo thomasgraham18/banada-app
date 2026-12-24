@@ -16,6 +16,7 @@ mod draft;
 mod frame;
 mod hats;
 mod igloo;
+mod play;
 mod pretend;
 mod rank;
 mod top;
@@ -33,7 +34,7 @@ use banada_ui::{fit, panes::style};
 use eframe::egui::{self, pos2, Rect};
 
 use crate::app::App;
-use draft::{Draft, Extras};
+use draft::Draft;
 use frame::Frame;
 use style::K;
 
@@ -132,6 +133,15 @@ impl Shown<'_> {
     }
 }
 
+/// A friend's buddy as this page draws it, for the other pages. `None`: they
+/// don't share it.
+pub fn dressed(row: &buddies::Row, own: bool) -> Option<banada_ui::buddy::Dressed> {
+    let base = draft::Base::of(row, own);
+    base.look.map(|look| animal::drawn(&look, base.natural))
+}
+
+pub use play::{play_card, play_over, play_popup};
+
 /// Everything the page keeps, apart from the Snow Market's.
 #[derive(Default)]
 struct Page {
@@ -143,6 +153,8 @@ struct Page {
     /// Unsent changes, per friend: kept while Admin is open.
     drafts: HashMap<String, Draft>,
     pretend: pretend::Pretend,
+    /// The "Play a friend" pop-up is open.
+    playing: bool,
     card: card::CardState,
     rolls: u32,
     /// The last thing done, its colour and when.
@@ -475,11 +487,7 @@ fn done(app: &mut App, page: &mut Page, act: Act) {
             Err(e) => Err(format!("Couldn\u{2019}t pick it: {e}")),
         },
         Act::OpenPretend => {
-            let draft = page.drafts.get(PRETEND);
-            let base = draft::pretend_base();
-            let Some(look) = draft.and_then(|d| d.look.as_ref()).or(base.look.as_ref()) else { return };
-            let extras: Extras = page.pretend.extras;
-            page.pretend.open(&root, &site, draft::chosen(look, extras), &look.name);
+            play::open(page, &root, &site);
             return;
         }
     };

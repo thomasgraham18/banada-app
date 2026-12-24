@@ -8,6 +8,7 @@ use eframe::egui;
 
 use crate::app::{App, Screen};
 
+mod ask;
 mod give;
 mod testing;
 

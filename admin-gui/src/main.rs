@@ -37,7 +37,6 @@ mod pictures_view;
 mod self_update;
 mod server_page;
 mod theme;
-mod today_page;
 mod testing_page;
 mod testing_run;
 #[cfg(any(feature = "ui-testing", test))]

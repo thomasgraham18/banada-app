@@ -1,7 +1,7 @@
 //! The things that can really hurt: are the signing keys on this PC, the
 //! ones Banada trusts, and backed up? Is the background server the same
-//! version as this tool, and is the site sound? Which app version does each
-//! friend run? Shown on Today and Setup.
+//! version as this tool, and is the site sound? Shown on Setup; Today's
+//! "Needs you" list carries the warnings.
 
 use std::{
     path::PathBuf,
@@ -29,8 +29,6 @@ const BACKUP_EVERY_DAYS: u64 = 90;
 pub struct Health {
     content_key: Option<KeyState>,
     release_key: Option<KeyState>,
-    /// The app version friends are offered (`site\app\latest.json`).
-    latest: Option<String>,
     /// `banada-server --version` of the installed background server, filled
     /// in by a thread (`None` while it runs).
     server_version: Arc<Mutex<Option<String>>>,
@@ -45,11 +43,9 @@ type SiteCheck = Result<Vec<String>, String>;
 
 impl Health {
     fn load(app: &App) -> Self {
-        let site = app.ws.as_ref().map(|ws| ws.site());
         let health = Health {
             content_key: content_key_path().map(|p| health::key_state(&p, CONTENT_PUBLIC_KEY)),
             release_key: health::release_key_path().map(|p| health::key_state(&p, RELEASE_PUBLIC_KEY)),
-            latest: site.as_deref().and_then(health::latest_released),
             server_version: Arc::default(),
             site_check: Arc::default(),
             checking: false,
@@ -239,74 +235,6 @@ pub fn site_card(app: &mut App, ui: &mut egui::Ui) {
             app.health = Some(h);
         }
     }
-}
-
-/// Which app version each friend runs, a line each. Returns the friend whose
-/// name was clicked.
-pub fn versions_card(app: &mut App, ui: &mut egui::Ui) -> Option<String> {
-    let now = usage::now_secs();
-    let latest = facts(app).latest.clone();
-    let mut open = None;
-    let offered = match &latest {
-        Some(v) => format!("offered {v}"),
-        None => "no release yet".to_owned(),
-    };
-    let friends = app.usage.as_deref().unwrap_or(&[]);
-    let known_pcs = &app.known_pcs;
-    let friend = |f: &&usage::Friend| f.id.as_ref().is_some_and(|id| known_pcs.contains(id));
-    let others = friends.iter().filter(|f| f.id.is_some()).count() - friends.iter().filter(friend).count();
-    let mut see_others = false;
-    layout::card(
-        ui,
-        "Friends' versions",
-        |ui| ui.label(RichText::new(offered).color(kit::pal::muted())),
-        |ui| {
-            let mut known = friends.iter().filter(friend).peekable();
-            if known.peek().is_none() {
-                ui.label(RichText::new("No friend has opened Banada yet.").color(kit::pal::muted()));
-            }
-            for f in known {
-                let version = f.version.as_deref().unwrap_or("unknown");
-                let behind = latest.as_deref().is_some_and(|l| health::is_behind(version, l));
-                ui.horizontal_wrapped(|ui| {
-                    kit::dot(ui, if behind { kit::pal::amber() } else { kit::pal::mint() }, 8.0);
-                    // The name opens their card on Friends.
-                    if kit::link(ui, &f.label(), kit::pal::text(), true) {
-                        open = f.id.clone();
-                    }
-                    ui.label(
-                        RichText::new(format!("{version} · seen {}", usage::format_ago(f.last_seen, now)))
-                            .color(if behind { kit::pal::amber() } else { kit::pal::text_body() }),
-                    );
-                });
-            }
-            if others > 0 {
-                let words = format!("{others} more you haven't named or let in");
-                see_others = kit::link(ui, &words, kit::pal::muted(), true);
-            }
-        },
-    );
-    if see_others {
-        app.usage_tab = crate::usage_page::Tab::Pcs;
-        app.go_to(crate::app::Screen::Friends, crate::pages::Tab::Friends(crate::pages::friends::FriendsTab::Everyone));
-    }
-    open
-}
-
-/// How many PCs with an ID there are, and how many run an older app.
-pub fn versions_behind(app: &mut App) -> (usize, usize, Option<String>) {
-    let latest = facts(app).latest.clone();
-    let known: Vec<_> = app
-        .usage
-        .iter()
-        .flatten()
-        .filter(|f| f.id.as_ref().is_some_and(|id| app.known_pcs.contains(id)))
-        .collect();
-    let behind = known
-        .iter()
-        .filter(|f| latest.as_deref().is_some_and(|l| health::is_behind(f.version.as_deref().unwrap_or("unknown"), l)))
-        .count();
-    (known.len(), behind, latest)
 }
 
 fn key_line(ui: &mut egui::Ui, label: &str, key: Option<&KeyState>) {
