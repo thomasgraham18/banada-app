@@ -8,6 +8,7 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Changed
+- **New chips at Igloo 21:** cut ice with a ribbon of northern lights, a sign for each value and a clear ice 1K.
 - **Igloo 21's betting screen has room:** the chips stand clear of the bets and the outer hands spread out.
 - The table starts each round empty, and a big **Repeat** puts back every hand and side bet of the last one.
 - Each of your hands has its own top bet, and a chip that can't go somewhere says why.
@@ -15,7 +16,8 @@ Semantic Versioning.
 
 ### Added
 - **Chip sets** for Igloo 21 in the Snow Market, under Chips: one to match each deck but Under the
-  Kraken, each bought on its own for the deck's price.
+  Kraken, each bought on its own for the deck's price. Each has its own big chip, and they all glow,
+  glint or flicker a little.
 - **A Tactical deck**: matte black with chevrons.
 - **A Games tab** beside Brick by Brick, straight to Mr. Walrus's game room.
 - **Mr. Walrus reacts** at Igloo 21: a chuckle, a laugh, a hum or a grumble at how your hand goes.
