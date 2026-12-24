@@ -33,7 +33,7 @@ use felt::{Felt, MoveWords, Part};
 use says::{stakes, walrus_says};
 
 use crate::{
-    games::{economy, save::{Held, Kept}, stats},
+    games::{economy, save::{Held, Kept, Late}, stats},
     services::table::{Problem, Service},
     shell::{
         buddy::{lineup, tale},
@@ -159,6 +159,16 @@ fn repaint(ctx: &egui::Context) -> impl Fn() + Clone + Send + 'static {
     move || ctx.request_repaint()
 }
 
+/// What a round given up on did to the player's shells, once the site told it.
+fn said_late(late: Late) -> String {
+    match (late.won > Shells::ZERO, late.lost > Shells::ZERO) {
+        (true, false) => format!("The server told how your earlier bet ended: {} shells were paid to you.", late.won.words()),
+        (false, true) => format!("The server told how your earlier bet ended: {} shells were taken.", late.lost.words()),
+        (true, true) => format!("The server told how your earlier bet ended: {} shells were paid and {} taken.", late.won.words(), late.lost.words()),
+        (false, false) => "The server told how your earlier bet ended. Nothing more was paid or taken.".into(),
+    }
+}
+
 /// The promised round once it is behind us: its proof checked, or `Err` if it
 /// was played and there is nothing to check it with. The promise is used up.
 /// `held`: the bet this PC had down.
@@ -225,13 +235,18 @@ impl FriendsTable {
                     }
                     got
                 }));
+                if !igloo.get().late.is_empty() {
+                    for late in igloo.update(|i| std::mem::take(&mut i.late)) {
+                        notes.push(Level::Info, "A round at Igloo 21 has finished", said_late(late));
+                    }
+                }
             }
         }
         let lost = self.service.failures() >= TRIES && self.heard.elapsed() >= GIVE_UP;
         if lost && self.pending.is_none() && !self.service.posting() && igloo.get().held.is_some() {
             let back = igloo.update(economy::table_give_up);
             if back > 0 {
-                notes.push(Level::Info, "Your bet at Igloo 21 is back", format!("The server didn't answer for ten minutes, so your {} shells came back. If the round did finish, it is settled when the server answers again.", back.words()));
+                notes.push(Level::Info, "Your bet at Igloo 21 is back", format!("The server didn't answer for ten minutes, so your {} shells came back. If the round did finish, open this table within a week and it is settled.", back.words()));
             }
         }
         if let Some(waiting) = &self.pending {
