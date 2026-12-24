@@ -9,6 +9,7 @@
 mod cards;
 mod cheats;
 mod firstweek;
+mod fullhands;
 mod group;
 mod headline;
 mod latecomers;

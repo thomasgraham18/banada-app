@@ -28,7 +28,7 @@ fn purse(shells: u32) -> IglooSave {
 }
 
 /// The work shared out over threads, each with its own dice.
-fn shared<T: Send>(n: u32, seed: u64, one: impl Fn(&mut Rng) -> T + Sync) -> Vec<T> {
+pub(super) fn shared<T: Send>(n: u32, seed: u64, one: impl Fn(&mut Rng) -> T + Sync) -> Vec<T> {
     let threads = 8;
     std::thread::scope(|scope| {
         let one = &one;
@@ -124,7 +124,7 @@ fn living_on_help(double: bool, rng: &mut Rng) -> (f64, u32) {
 }
 
 /// The value this far up a sorted list, 0 to 1.
-fn at<T: Copy>(sorted: &[T], part: f64) -> T {
+pub(super) fn at<T: Copy>(sorted: &[T], part: f64) -> T {
     sorted[((sorted.len() - 1) as f64 * part) as usize]
 }
 
