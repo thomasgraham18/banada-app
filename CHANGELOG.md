@@ -8,6 +8,7 @@ Semantic Versioning.
 ## [Unreleased]
 
 <!-- release: big -->
+<!-- release: 0.100.0 -->
 
 ### Added
 - **The village on Home moves:** near things shift more than far ones as your mouse moves, snow falls and
@@ -20,6 +21,8 @@ Semantic Versioning.
   what your choices do.
 - **Your buddy feels your mouse:** stroke its head and it leans into your hand, poke it and it
   wobbles, and on Home you can pick it up. Let go, and it drops and walks back to its place.
+- **Everything matches the new buddies:** hats and things to wear, the shop, village things, trophies
+  and game pictures are painted in the same style.
 - **A new table for Igloo 21:** a full table with Mr. Walrus dealing. Pick a chip, put it on your spot
   and watch your chips fly and stack.
 - Alone, you can play up to three hands at once. They share the most you may bet.
@@ -91,6 +94,7 @@ Semantic Versioning.
 - Spotify Jam invites, and "Play in voice" on the music player. In Discord, Banada Bot's /play does the same.
 
 ### Fixed
+- A round at the friends' Igloo 21 table that finished while the server couldn't be reached is settled when it answers again, whichever way it went.
 - The button that buys as many levels as you can now shows its price in a small window too, and it's gone when it would only buy one.
 - The card for your first million says you made it, not that you still have it.
 - Your Collection counts the achievements you've won, instead of saying "nearest first" above them.
