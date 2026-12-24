@@ -36,6 +36,10 @@ impl PcCheck {
         std::mem::take(&mut self.ended)
     }
 
+    pub fn found(&self) -> &[Finding] {
+        &self.found
+    }
+
     pub fn checkup(&self) -> &Checkup {
         &self.checkup
     }

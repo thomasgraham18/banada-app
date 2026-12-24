@@ -131,6 +131,8 @@ fn greeting_and_sign(ui: &mut egui::Ui, home: &mut Home, layout: &Layout, seen: 
         parcel: home.parcel.is_some(),
         updates,
         work,
+        // A pretend friend has no Disk space page.
+        pc: settings.pc_watch.line().map(|(words, space)| (words, space && !crate::services::pretend::on())),
         jams: hosts(friends).into_iter().map(|(_, who, link)| (who, link)).collect(),
         hosting: home.hosting,
         haul: made,

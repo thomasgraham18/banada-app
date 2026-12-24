@@ -441,6 +441,8 @@ pub struct Settings {
     pub talk: super::talk::Seen,
     /// No Windows pop-ups, no chat from the buddy. Ask `may_disturb`.
     pub do_not_disturb: bool,
+    /// What the daily look over this PC found (`services::pc_watch`).
+    pub pc_watch: super::pc_watch::Saved,
     /// Opt-in: friends see this PC's card (processor, graphics, memory,
     /// storage type and the spec score). Off until the player turns it on.
     pub share_pc_card: bool,
@@ -599,6 +601,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         skip_games_talk: take(&mut fields, "skip_games_talk"),
         talk: take(&mut fields, "talk"),
         do_not_disturb: take(&mut fields, "do_not_disturb"),
+        pc_watch: take(&mut fields, "pc_watch"),
         share_pc_card: take(&mut fields, "share_pc_card"),
         share_pack_activity: take(&mut fields, "share_pack_activity"),
         share_song: take(&mut fields, "share_song"),

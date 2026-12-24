@@ -8,9 +8,12 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- Banada now looks over your PC by itself once a day, never during a game. If something matters, like a
+  disk filling up, it says so on Home. It only looks: nothing is changed or deleted.
 - Banada Admin's pretend friend: choose their buddy and rank before Banada opens, instead of hatching one.
 
 ### Changed
+- Check my PC and Disk space left the sidebar. Open them from Settings, under "This PC".
 - Some games are put away for more work. Your scores, trophies and saves are kept.
 - Igloo 21 for the pot stands next to Igloo 21 in Mr. Walrus's game room.
 

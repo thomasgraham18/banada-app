@@ -3,7 +3,7 @@
 use banada_ui::{self as kit, smooth::Graphics, space, text_strong, Theme};
 use eframe::egui::{self, Margin, RichText};
 
-use super::{page_frame, sign_in};
+use super::{page_frame, sign_in, Nav, Page};
 use crate::{
     features::Cx,
     services::{
@@ -25,6 +25,8 @@ pub enum Tab {
     Buddy,
     Friends,
     Updates,
+    /// Check my PC and Disk space.
+    Pc,
     Help,
     Credits,
 }
@@ -331,7 +333,8 @@ pub fn show(
     report: &mut ReportForm,
     account: &mut Account,
     desk_away: Option<desk_buddy::Reason>,
-) {
+) -> Option<Nav> {
+    let mut nav = None;
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
         kit::page_scroll(ui, |ui| {
             kit::page_header(ui, "Settings", None, |_| ());
@@ -341,9 +344,9 @@ pub fn show(
                 *tab = Tab::General;
             }
             let picked = if buddy {
-                pick(ui, *tab, [Tab::General, Tab::Buddy, Tab::Friends, Tab::Updates, Tab::Help, Tab::Credits])
+                pick(ui, *tab, [Tab::General, Tab::Buddy, Tab::Friends, Tab::Updates, Tab::Pc, Tab::Help, Tab::Credits])
             } else {
-                pick(ui, *tab, [Tab::General, Tab::Friends, Tab::Updates, Tab::Help, Tab::Credits])
+                pick(ui, *tab, [Tab::General, Tab::Friends, Tab::Updates, Tab::Pc, Tab::Help, Tab::Credits])
             };
             if let Some(picked) = picked {
                 *tab = picked;
@@ -367,6 +370,8 @@ pub fn show(
                     },
                 ),
                 Tab::Updates => columns(ui, cx, |ui, cx| updates_card(ui, cx, updates), |ui, cx| content_card(ui, cx, content)),
+                // Room below for more of the PC tools.
+                Tab::Pc => nav = pc_card(ui, cx),
                 Tab::Credits => super::credits::show(ui),
                 Tab::Help => columns(
                     ui,
@@ -381,6 +386,36 @@ pub fn show(
             }
         });
     });
+    nav
+}
+
+/// Check my PC and Disk space, for whoever wants a look now. Banada checks by
+/// itself (`services::pc_watch`).
+fn pc_card(ui: &mut egui::Ui, cx: &mut Cx) -> Option<Nav> {
+    let mut nav = None;
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("Checks").font(text_strong(15.0)).color(kit::pal::text()));
+        ui.add_space(space::S);
+        blurb(
+            ui,
+            "Banada checks it quietly once a day and only tells you on Home if something needs you.",
+            "It waits while a game or a full-screen program is up. It only looks: nothing is changed or deleted.",
+        );
+        if !cx.settings.get().pc_watch.day.is_empty() {
+            ui.label(RichText::new(format!("Last checked {}.", cx.settings.get().pc_watch.day)).color(kit::pal::muted()));
+        }
+        ui.add_space(space::S);
+        ui.horizontal_wrapped(|ui| {
+            if kit::secondary_button(ui, "Check my PC", true) {
+                nav = Some(Nav::Go(Page::CheckPc));
+            }
+            // Disk space clears folders of this PC: not for a pretend friend.
+            if !crate::services::pretend::on() && kit::secondary_button(ui, "Disk space", true) {
+                nav = Some(Nav::Go(Page::Space));
+            }
+        });
+    });
+    nav
 }
 
 /// The tab switch. The one just clicked, if any.
@@ -391,6 +426,7 @@ fn pick<const N: usize>(ui: &mut egui::Ui, tab: Tab, tabs: [Tab; N]) -> Option<T
         Tab::Buddy => "Buddy",
         Tab::Friends => "Friends",
         Tab::Updates => "Updates",
+        Tab::Pc => "This PC",
         Tab::Help => "Help",
         Tab::Credits => "Credits",
     });

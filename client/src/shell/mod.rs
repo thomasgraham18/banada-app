@@ -38,7 +38,7 @@ use crate::{
     services::{
         account::{self, Account},
         deeds::{Deed, Tool},
-        dirs, log,
+        dirs, log, pc_watch,
         year::{self, Event},
         background::{self, ShowRequest, Tray, TrayAsk},
         notify::{Level, Notifications},
@@ -148,6 +148,8 @@ pub enum Nav {
     CollectHaul,
     /// A site in Home's village: the market's village tab, where one gives.
     GiveShare,
+    /// "Okay" to Home's line about this PC.
+    PcSeen,
 }
 
 pub struct App {
@@ -170,6 +172,8 @@ pub struct App {
     pc_check: check_page::PcCheck,
     /// The Disk space page.
     disk_space: space_page::SpacePage,
+    /// The daily look over this PC.
+    pc_watch: pc_watch::Watch,
     /// Past help sessions, listed on Activity.
     past_help: History,
     /// What the player's Discord profile shows.
@@ -319,6 +323,7 @@ impl App {
             help: Default::default(),
             pc_check: Default::default(),
             disk_space: Default::default(),
+            pc_watch: Default::default(),
             past_help: Default::default(),
             discord: Default::default(),
             game_watch: Default::default(),
@@ -815,10 +820,20 @@ impl App {
             // A dropped connection within one request is still one.
             if tool == Tool::CheckPc {
                 self.settings.note(Event::CheckPc);
+                let today = crate::services::local_date();
+                self.settings.update(|s| s.pc_watch.record(self.pc_check.found(), &today));
                 self.buddy.checked(self.pc_check.checkup(), &mut self.settings, &mut self.notes);
             } else if !std::mem::replace(&mut self.help_counted, true) {
                 self.settings.note(Event::Help);
             }
+        }
+        // By itself, once a day. It counts for the months the achievements
+        // count, but not as the player having used the tool.
+        let today = crate::services::local_date();
+        let done = self.settings.get().pc_watch.day == today;
+        if let Some((found, checkup)) = self.pc_watch.poll(ctx, done) {
+            self.settings.update(|s| s.pc_watch.record(&found, &today));
+            self.buddy.checked(&checkup, &mut self.settings, &mut self.notes);
         }
         if !self.help.help.active() {
             self.help_counted = false;
@@ -1221,11 +1236,6 @@ impl App {
             .map(|(i, f)| entry(f.icon(), f.title(), Page::Feature(i), false, f.group()))
             .collect();
         grouped.push(entry(kit::Icon::Pulse, "Game hours", Page::Hours, false, Some(Group::Play)));
-        grouped.push(entry(kit::Icon::Monitor, "Check my PC", Page::CheckPc, false, Some(Group::Tools)));
-        // Disk space clears folders of this PC: not for a pretend friend.
-        if !crate::services::pretend::on() {
-            grouped.push(entry(kit::Icon::Drive, "Disk space", Page::Space, false, Some(Group::Tools)));
-        }
         // A stable sort: within a section the order above stays. A feature
         // without a section comes first, under Home.
         grouped.sort_by_key(|e| e.group);
@@ -1500,7 +1510,8 @@ fn is_game(page: Page) -> bool {
 /// Is `current` the page of this sidebar entry? The buddy's entry stays lit on
 /// every page of its games and shops.
 fn in_entry(current: Page, entry: Page) -> bool {
-    current == entry || (entry == Page::Buddy && is_game(current))
+    // Check my PC and Disk space are opened from Settings.
+    current == entry || (entry == Page::Buddy && is_game(current)) || (entry == Page::Settings && matches!(current, Page::CheckPc | Page::Space))
 }
 
 /// In a low window the entries move closer together, clear of the bottom. The
@@ -1859,7 +1870,7 @@ impl eframe::App for App {
             }
             Page::CheckPc => nav = check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)).or(nav),
             Page::Space => space_page::show(ui, disk_space, cx.settings.get().prism_exe.clone()),
-            Page::Settings => settings_page::show(ui, &mut cx, settings_tab, updates, content, report, account, desk_away),
+            Page::Settings => nav = settings_page::show(ui, &mut cx, settings_tab, updates, content, report, account, desk_away).or(nav),
             Page::Buddy => {
                 let igloo = games.igloo.get();
                 let wake = ctx.clone();
@@ -1898,6 +1909,10 @@ impl eframe::App for App {
                 ctx.request_repaint();
             }
             Some(Nav::CollectHaul) => self.games.collect_haul(),
+            Some(Nav::PcSeen) => {
+                self.settings.update(|s| s.pc_watch.okay());
+                ctx.request_repaint();
+            }
             Some(Nav::Yard(change)) => {
                 let shelf = self.games.stall.shelf();
                 self.games.igloo.update(|s| change.apply(s, &games::stall_on_hand(&shelf)));
