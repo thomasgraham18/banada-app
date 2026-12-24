@@ -147,7 +147,7 @@ enum Act {
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let Some(site) = app.ws.as_ref().map(|ws| ws.site()) else { return };
     let pack = stall::published(&site);
-    let locked = Access::read(&usage::dir_for_site(&site)).is_ok_and(|a| a.on);
+    let access = Access::read(&usage::dir_for_site(&site)).map(|a| a.on);
     let busy = app.busy.is_some();
     let p = Page::of(ui);
     let k = p.k;
@@ -166,8 +166,12 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             state.form.pick(&path);
         }
     }
-    if !locked {
-        panes::say(ui, k, 15.0, AM, "Access control is off, so nobody gets these. Turn it on to share them with approved friends.");
+    if !matches!(access, Ok(true)) {
+        let words = match access {
+            Ok(_) => "Access control is off, so nobody gets these. Turn it on to share them with approved friends.",
+            Err(_) => "The list of who gets in can\u{2019}t be read, so it isn\u{2019}t known who gets these.",
+        };
+        panes::say(ui, k, 15.0, AM, words);
         panes::gap(ui, k, 12.0);
     }
     let mut act = None;

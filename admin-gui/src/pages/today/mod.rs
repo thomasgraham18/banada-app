@@ -146,7 +146,14 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     if check {
         app.health = None;
         app.usage = None;
-        app.site = None;
+        // The site's words and the packs ("only on your PC" is one of the
+        // rows), unless words are typed and not sent: a new read loses them.
+        if app.site.as_ref().is_none_or(|s| s.form == s.saved) {
+            app.site = None;
+            if app.busy.is_none() {
+                app.reload();
+            }
+        }
     }
     for press in presses {
         act(app, ui.ctx(), press);
@@ -238,6 +245,7 @@ fn do_something(app: &mut App, ui: &mut egui::Ui, p: Page, presses: &mut Vec<Pre
     let on = app.mcserver.panel.online().len();
     let restart = match () {
         _ if app.mcserver.panel.restart_due().is_some() => "A restart is coming".to_owned(),
+        _ if app.config.mc.server.is_none() => "Not set up".to_owned(),
         _ if !app.mcserver.alive() => "The server is stopped".to_owned(),
         _ if on == 0 => "Nobody is on".to_owned(),
         _ if on == 1 => "1 player gets a warning".to_owned(),

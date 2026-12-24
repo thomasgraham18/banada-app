@@ -47,6 +47,20 @@ pub(crate) struct PageUi {
     say: String,
     /// This PC's memory, asked once.
     memory: Option<Option<u64>>,
+    /// A mod was just picked: bring its settings into view.
+    mod_jump: bool,
+}
+
+/// In a small window the columns stand under each other and the page scrolls
+/// as one, so what a click opened may be out of sight: bring it up, once.
+fn jump_to(ui: &mut egui::Ui, p: Page, jump: &mut bool) {
+    if !std::mem::take(jump) || !p.small {
+        return;
+    }
+    let (top, seen) = (ui.cursor().min, ui.clip_rect());
+    if top.y < seen.top() || top.y > seen.center().y {
+        ui.scroll_to_rect(egui::Rect::from_min_size(top, egui::vec2(1.0, seen.height())), Some(egui::Align::Min));
+    }
 }
 
 /// What every part of the page is drawn from, and what was pressed.

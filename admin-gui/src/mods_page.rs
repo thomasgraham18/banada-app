@@ -78,7 +78,10 @@ pub fn confirm_words(app: &App, target: &DeleteTarget) -> String {
         ids.iter().any(|id| app.plan_for(id).is_some_and(|p| matches!(p.state, PackState::Live { .. } | PackState::Modified { .. })))
     };
     let (text, ids) = match target {
-        DeleteTarget::Pack(_, id) => (format!("Delete the pack {id} and its files?"), vec![id.clone()]),
+        DeleteTarget::Pack(_, id) => {
+            let name = app.games.iter().flat_map(|g| &g.packs).find(|p| &p.id == id).and_then(|p| p.config.name.as_deref()).unwrap_or(id);
+            (format!("Delete the pack {name} and its files?"), vec![id.clone()])
+        }
         DeleteTarget::Game(slug) => {
             let ids: Vec<String> =
                 app.games.iter().find(|g| &g.slug == slug).map(|g| g.packs.iter().map(|p| p.id.clone()).collect()).unwrap_or_default();

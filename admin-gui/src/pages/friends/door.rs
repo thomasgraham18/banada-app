@@ -213,14 +213,20 @@ fn without_asking(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, act
 
 fn code(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, data: &Data, acts: &mut Vec<Act>) {
     panes::sec(ui, k, "Got a code from a friend?", "It\u{2019}s in their Settings", |ui| {
-        let entered = panes::cmd(ui, k, &mut state.code, "Like K7QF-2M9D", "Let in");
+        let entered = panes::cmd(ui, k, &mut state.code, "Like 4f2a-9c01-b7de", "Let in");
         if entered && !state.code.trim().is_empty() && app.access.is_ok() {
             acts.push(Act::ApprovePc(state.code.trim().to_owned(), true));
         }
         // Not the PCs that are in because their person is.
         let by_account = |id: &str| data.accounts.of_device(id).and_then(|a| data.accounts.accounts.get(a)).is_some_and(|a| a.approved);
         let alone = data.access.ids.iter().filter(|id| !by_account(id)).count();
-        panes::fade(ui, k, &format!("{} let in by their PC alone.", banada_ui::plural(alone, "PC")));
+        // An unreadable list is not an empty one, and nothing can be added to it.
+        let words = if app.access.is_ok() {
+            format!("{} let in by their PC alone.", banada_ui::plural(alone, "PC"))
+        } else {
+            "A code can\u{2019}t be used until approved.json is fixed.".to_owned()
+        };
+        panes::fade(ui, k, &words);
     });
 }
 
