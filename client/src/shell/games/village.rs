@@ -147,7 +147,7 @@ impl VillageTab {
                 let things = self.things(desk);
                 let picked = self.picked(desk);
                 let goods: Vec<goods::Good> = things.iter().map(|&d| good(d, week, desk)).collect();
-                let sheet = Sheet { fit, arrangement: if at.small { kit::fit::Arrangement::Small } else { kit::fit::Arrangement::Full }, size: vec2(at.aside.0 + at.aside.1, 0.0), beside: 0.0 };
+                let sheet = Sheet { fit, arrangement: if at.small { kit::fit::Arrangement::Small } else { kit::fit::Arrangement::Full }, size: vec2(at.aside.0 + at.aside.1, 0.0), beside: 0.0, shown: 0.0 };
                 let (columns, height) = goods::shape(&sheet, at, things.len(), false);
                 let tall = goods::tall(things.len(), columns, height);
                 let top = y + ((lowest - y - tall) / 2.0).max(0.0);

@@ -579,11 +579,12 @@ pub(in crate::shell) fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str
 pub(in crate::shell) struct Who {
     pub opened: Opened,
     pub name: String,
+    pub dressed: Dressed,
 }
 
 impl Who {
     pub fn of(settings: &Settings) -> Who {
-        Who { opened: Opened::of(&settings.buddy), name: settings.buddy.name.clone() }
+        Who { opened: Opened::of(&settings.buddy), name: settings.buddy.name.clone(), dressed: buddy::of(settings) }
     }
 }
 

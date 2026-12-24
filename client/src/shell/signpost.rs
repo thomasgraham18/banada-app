@@ -502,7 +502,7 @@ impl App {
         let mut nav = None;
         // Its snow waits empty while it is out on the page.
         let out = match self.page {
-            Page::Home | Page::Buddy => true,
+            Page::Home | Page::Buddy | Page::Levels | Page::Pantry | Page::SnowMarket => true,
             Page::Feature(i) => self.features[i].has_the_buddy(),
             _ => false,
         };
