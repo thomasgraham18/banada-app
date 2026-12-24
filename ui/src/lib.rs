@@ -27,6 +27,7 @@ pub mod model_files;
 pub mod motion;
 pub mod neon;
 pub mod paint;
+pub mod panes;
 pub mod notch;
 pub mod portrait;
 pub mod quiz_art;

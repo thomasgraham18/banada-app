@@ -1,10 +1,11 @@
-//! The page's colours and the pieces its tabs are built from: neon outlines,
-//! never filled boxes, and one coral button. Sizes are the drawing's own, in
-//! its units (CSS px at a scale of 1); `k` turns them into points.
+//! The colours, the scale and the lowest painters everything in `panes` is
+//! made of, first drawn for the Buddies page: neon outlines, never filled
+//! boxes, and one coral button. Sizes are the drawing's own, in its units (CSS
+//! px at a scale of 1); `k` turns them into points.
 
 use std::sync::Arc;
 
-use banada_ui::{
+use crate::{
     fit::{soft, Fit, LEAST_TEXT},
     mono_bold, smooth, text_medium, text_strong,
 };
@@ -39,7 +40,7 @@ pub fn faint(color: Color32, part: f32) -> Color32 {
 }
 
 /// Units to points.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct K(pub f32);
 
 impl K {
@@ -133,15 +134,22 @@ pub const SMALL_BUTTON: Written = Written { size: 12.5, pad: 13.0, spacing: 0.1,
 
 /// The width a button needs for `words`.
 pub fn button_width(painter: &Painter, k: K, how: Written, words: &str) -> f32 {
-    let job = banada_ui::spaced_job(&words.to_uppercase(), k.font(mono_bold, how.size), MUT, how.spacing);
+    let job = crate::spaced_job(&words.to_uppercase(), k.font(mono_bold, how.size), MUT, how.spacing);
     painter.layout_job(job).size().x + 2.0 * k.l(how.pad)
 }
 
 /// A button filling `rect`, named `name` for screen readers.
 pub fn button(ui: &mut egui::Ui, k: K, rect: Rect, look: Btn, how: Written, words: &str, name: &str) -> Response {
+    let id = ui.scope_id().with(("button", name));
+    button_at(ui, id, k, rect, look, how, words, name)
+}
+
+/// `button` with its own id, for where two on a page share a name.
+#[allow(clippy::too_many_arguments)]
+pub fn button_at(ui: &mut egui::Ui, id: egui::Id, k: K, rect: Rect, look: Btn, how: Written, words: &str, name: &str) -> Response {
     let enabled = look != Btn::Off;
     let sense = if enabled { Sense::click_and_drag() } else { Sense::hover() };
-    let response = ui.interact(rect, ui.scope_id().with(("button", name)), sense);
+    let response = ui.interact(rect, id, sense);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
     let hot = enabled && (response.hovered() || response.has_focus());
     let rect = if hot && look != Btn::Lit { rect.translate(vec2(0.0, -k.l(1.0))) } else { rect };
@@ -176,7 +184,7 @@ pub fn button(ui: &mut egui::Ui, k: K, rect: Rect, look: Btn, how: Written, word
 #[allow(clippy::too_many_arguments)]
 pub fn segmented(ui: &mut egui::Ui, k: K, at: Pos2, room: f32, high: f32, size: f32, pad: f32, spacing: f32, items: &[(&str, String, bool)], chosen: usize) -> (egui::Vec2, Option<usize>) {
     let width_of = |painter: &Painter, spacing: f32, words: &str| {
-        painter.layout_job(banada_ui::spaced_job(&words.to_uppercase(), k.font(mono_bold, size), MUT, spacing)).size().x
+        painter.layout_job(crate::spaced_job(&words.to_uppercase(), k.font(mono_bold, size), MUT, spacing)).size().x
     };
     let mut spacing = spacing;
     let words: f32 = items.iter().map(|i| width_of(ui.painter(), spacing, i.0)).sum();
@@ -230,7 +238,7 @@ pub fn head_high(ui: &mut egui::Ui, k: K, title: &str, side: &str, high: f32) ->
     let room = ui.available_width();
     // What stands at the right wraps there when it is too long for the line.
     let note = (!side.is_empty()).then(|| {
-        let title = ui.painter().layout_job(banada_ui::spaced_job(&title.to_uppercase(), k.font(mono_bold, 12.5), CY, 0.16)).size().x;
+        let title = ui.painter().layout_job(crate::spaced_job(&title.to_uppercase(), k.font(mono_bold, 12.5), CY, 0.16)).size().x;
         let wide = (room - title - k.l(24.0)).max(room * 0.4);
         let mut job = egui::text::LayoutJob::simple(side.to_owned(), k.font(text_medium, 13.5), MUT, wide);
         job.halign = egui::Align::RIGHT;

@@ -285,6 +285,8 @@ fn work(app: &mut App, job: impl FnOnce() -> (String, bool) + Send + 'static) {
 
 /// Show the file in Explorer, without opening it.
 fn reveal(path: &Path) {
+    #[cfg(not(windows))]
+    let _ = path;
     let mut explorer = std::process::Command::new("explorer.exe");
     #[cfg(windows)]
     {

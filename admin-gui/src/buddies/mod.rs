@@ -18,7 +18,6 @@ mod hats;
 mod igloo;
 mod pretend;
 mod rank;
-mod style;
 mod top;
 mod village;
 mod who;
@@ -30,7 +29,7 @@ use std::{
 
 use banada_admin::{buddies, usage, village as raising};
 use banada_core::{buddy::Species, village::Goal};
-use banada_ui::fit;
+use banada_ui::{fit, panes::style};
 use eframe::egui::{self, pos2, Rect};
 
 use crate::app::{chrome, App, Screen};

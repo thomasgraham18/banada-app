@@ -2,25 +2,15 @@
 //! sells and the classified envelopes.
 
 use banada_ui::{
-    buddy::{feet, paint_buddy, paint_stage, Dressed},
-    buddy3d, igloo_art, sprite,
+    buddy::{feet, paint_stage, Dressed},
+    igloo_art, sprite,
     sprite::Pose,
-    sticker::{self, Sticker},
     Item,
 };
 use eframe::egui::{pos2, Painter, Rect, Vec2};
 
-/// As large as `rect` lets it be, standing on its bottom edge; `part` of
-/// that (the younger ages are smaller).
-pub fn buddy(painter: &Painter, d: &Dressed, rect: Rect, alpha: f32, part: f32) {
-    if !painter.clip_rect().intersects(rect) {
-        return;
-    }
-    // `paint_buddy` draws its square smaller where the buddy would reach out.
-    let tall = buddy3d::tall(d).clamp(0.3, 0.92);
-    let size = (rect.height() / tall).min(rect.width() * 1.1) * part;
-    paint_buddy(painter, d, pos2(rect.center().x, rect.bottom() + feet(size)), size, Pose { alpha, ..Pose::default() });
-}
+// A buddy or a sticker in a box, as every page draws them.
+pub use banada_ui::panes::art::{buddy, thing};
 
 /// It in its aura, standing still.
 pub fn in_aura(painter: &Painter, d: &Dressed, rect: Rect) {
@@ -30,10 +20,6 @@ pub fn in_aura(painter: &Painter, d: &Dressed, rect: Rect) {
     let own = (rect.height() * 0.74).min(rect.width() * 0.66);
     let foot = pos2(rect.center().x, rect.bottom() - rect.height() * 0.08 + feet(own));
     paint_stage(painter, d, foot, own / d.relative_size(), Pose::default(), None);
-}
-
-pub fn thing(painter: &Painter, what: Sticker, rect: Rect, alpha: f32) {
-    sticker::paint_in(painter, sticker::fitted(rect, what, 0.5), what, Pose { alpha, ..Pose::default() });
 }
 
 /// A drawing of `view`'s shape, as large as `rect` lets it be.
