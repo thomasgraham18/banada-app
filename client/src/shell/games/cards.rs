@@ -8,6 +8,7 @@ use std::time::Duration;
 
 pub(super) mod board;
 
+use banada_core::blackjack::{Side, SideKind, SIDE_MAX, STAR_KINGS};
 use super::{
     tabletop::{self, action_button, Action, Ledge, Shade, Stage, Top, TopRow, Type},
     *,
@@ -124,6 +125,7 @@ enum Mode {
 pub struct Cards {
     /// Shells to bet, or a treat.
     bet: Bet,
+    sides: SideBets,
     treat: Option<Treat>,
     felt: Felt,
     daily: daily::Daily,
@@ -161,7 +163,7 @@ struct Story {
 
 impl Default for Cards {
     fn default() -> Self {
-        Cards { bet: Bet::of(25), treat: None, felt: Felt::default(), daily: Default::default(), table: Default::default(), mode: Mode::Solo, answered: -REST, purse: None, helped: false, problem: None, played: false, unsaved: false, story: None, rules: false, stood: None, cleared: None }
+        Cards { bet: Bet::of(25), sides: Default::default(), treat: None, felt: Felt::default(), daily: Default::default(), table: Default::default(), mode: Mode::Solo, answered: -REST, purse: None, helped: false, problem: None, played: false, unsaved: false, story: None, rules: false, stood: None, cleared: None }
     }
 }
 
@@ -303,13 +305,13 @@ impl Money {
 /// What one hand of `stake` brings or costs if it ends so: the rules' own sum.
 fn if_it_ends(stake: Stake, outcome: Outcome) -> Gain {
     let hand = rules::Hand { cards: vec![], doubled: false, done: true, outcome: Some(outcome) };
-    Round { stake, dealer: vec![], hands: vec![hand], asks: false, insured: 0 }.gain()
+    Round { stake, dealer: vec![], hands: vec![hand], asks: false, insured: 0, sides: Vec::new() }.gain()
 }
 
 /// What insurance of `cost` brings if the walrus has its blackjack.
 fn insurance_pays(stake: Stake, cost: u32) -> u32 {
     let dealer = vec![rules::Card(0), rules::Card(12)];
-    Round { stake, dealer, hands: vec![], asks: false, insured: cost }.gain().shells.unsigned_abs() as u32
+    Round { stake, dealer, hands: vec![], asks: false, insured: cost, sides: Vec::new() }.gain().shells.unsigned_abs() as u32
 }
 
 /// "+1.8B", "-25", "+1 salmon".
@@ -425,6 +427,112 @@ impl Bet {
     }
 }
 
+/// The side bets chosen, kept from hand to hand like the bet: chips each.
+#[derive(Default)]
+pub(super) struct SideBets([Bet; 3]);
+
+/// What a side bet goes up by, press after press, before it comes off.
+const SIDE_STEPS: [u32; 3] = [5, 10, SIDE_MAX];
+
+impl SideBets {
+    pub(super) fn chips(&self) -> [u32; 3] {
+        [self.0[0].n, self.0[1].n, self.0[2].n]
+    }
+
+    pub(super) fn total(&self) -> u32 {
+        self.chips().iter().sum()
+    }
+
+    /// What side `i` comes to with a press, where all three may come to `room`.
+    fn after(&self, i: usize, room: u32) -> u32 {
+        let now = self.0[i].n;
+        let others = self.total() - now;
+        SIDE_STEPS.into_iter().find(|step| *step > now && others + step <= room).unwrap_or(0)
+    }
+
+    pub(super) fn press(&mut self, i: usize, room: u32) {
+        self.0[i].n = self.after(i, room);
+        self.0[i].chose();
+    }
+
+    pub(super) fn clear(&mut self) {
+        for side in &mut self.0 {
+            side.n = 0;
+            side.chose();
+        }
+    }
+
+    /// A chip is now worth `unit`: keep as near as can be to the same shells.
+    pub(super) fn at(&mut self, unit: Shells) {
+        for side in &mut self.0 {
+            side.at(unit, SIDE_MAX);
+        }
+    }
+
+    pub(super) fn remember(&mut self, chips: [u32; 3], unit: Shells) {
+        for (side, n) in self.0.iter_mut().zip(chips) {
+            side.remember(n, unit);
+        }
+    }
+
+    /// Only what still goes into `room` chips stays.
+    pub(super) fn keep_within(&mut self, room: u32) {
+        for i in (0..3).rev() {
+            if self.total() > room {
+                self.0[i].n = 0;
+            }
+        }
+    }
+
+    /// The three small buttons. `show`: chips as they are written; `room`:
+    /// what all three may come to, or `None` while they are not to be had.
+    pub(super) fn pills(&self, room: Option<u32>, show: &dyn Fn(u32) -> String) -> [board::Pill; 3] {
+        std::array::from_fn(|i| {
+            let n = room.map_or(0, |_| self.0[i].n);
+            let enabled = room.is_some_and(|room| n > 0 || self.after(i, room) > 0);
+            board::Pill { kind: SideKind::ALL[i], on: if n > 0 { show(n) } else { String::new() }, enabled }
+        })
+    }
+}
+
+/// The side bets of a round as they were put down.
+pub(super) fn side_chips(sides: &[Side]) -> [u32; 3] {
+    SideKind::ALL.map(|kind| sides.iter().find(|s| s.kind == kind).map_or(0, |s| s.chips))
+}
+
+/// What a side bet pays as it may be said: before the round is over, nothing
+/// that would tell the Walrus's hidden card.
+fn pays_said(side: &Side, over: bool) -> u32 {
+    if !over && side.kind == SideKind::Bounty {
+        side.pays.min(STAR_KINGS)
+    } else {
+        side.pays
+    }
+}
+
+/// A line for each side bet, under "Your bet".
+pub(super) fn side_lines(sides: &[Side], over: bool, amount: &dyn Fn(u32) -> String) -> Vec<(String, Color32)> {
+    sides
+        .iter()
+        .map(|side| match pays_said(side, over) {
+            0 => (format!("{} · lost", side.kind.name()), kit::pal::muted()),
+            pays => (format!("{} · won {}", side.kind.name(), amount(side.chips * pays)), kit::pal::mint()),
+        })
+        .collect()
+}
+
+/// The best side bet that came in, for the badge under your total.
+pub(super) fn side_won(sides: &[Side], over: bool, amount: &dyn Fn(u32) -> String) -> Option<String> {
+    let best = sides.iter().max_by_key(|s| u64::from(s.chips) * u64::from(pays_said(s, over)))?;
+    let pays = pays_said(best, over);
+    let what = match best.kind {
+        SideKind::Pairs => "Pairs".to_owned(),
+        SideKind::Poker => format!("21+3 {}", best.kind.called(pays)),
+        SideKind::Bounty => format!("Bounty {pays} to 1"),
+    };
+    (pays > 0).then(|| format!("{what} · +{}", amount(best.chips * pays)))
+}
+
 /// Where the page goes on under the top row.
 pub(super) fn under_row(rect: Rect, stage: &Stage) -> Rect {
     rect.with_min_y(stage.raised(rect.top()).at(0.0, stage.pick(96.0, 50.0)).y)
@@ -533,7 +641,7 @@ impl Felt {
             return 0;
         }
         let ended = round.over() && !busy;
-        let gain = round.gain();
+        let gain = round.hand_gain();
         let (won, lost) = (ended && came_out_ahead(gain), ended && !came_out_ahead(gain) && gain != Gain::default());
         let shade = if won { Shade::Lit } else if lost { Shade::Dim } else { Shade::Plain };
         for (i, c) in hand.cards.iter().take(laid).enumerate() {
@@ -544,6 +652,9 @@ impl Felt {
         let cards = &hand.cards[..laid];
         let number = if won { kit::pal::mint() } else if lost { kit::pal::muted() } else { kit::pal::warm_white() };
         board::my_total(ui, stage, &total_words(cards), kit::pal::cyan(), number);
+        if let Some(words) = side_won(&round.sides, ended, &|chips| view.money.short(chips)).filter(|_| laid >= 2) {
+            board::side_badge(ui, stage, &words);
+        }
         rules::total(cards).0
     }
 
@@ -615,7 +726,7 @@ impl Felt {
         let amount = stake_short(round.stake, times, view.money);
         let mut under = Vec::new();
         if round.over() && !busy {
-            let gain = round.gain();
+            let gain = round.hand_gain();
             under.push(match () {
                 _ if came_out_ahead(gain) => ("won".to_owned(), kit::pal::mint()),
                 _ if gain == Gain::default() => ("bet back".to_owned(), kit::pal::muted()),
@@ -631,6 +742,9 @@ impl Felt {
                 under.push((format!("insurance {}", view.money.short(round.insured)), kit::pal::muted()));
             }
         }
+        if self.laid.hands.first().is_some_and(|n| *n >= 2) {
+            under.extend(side_lines(&round.sides, round.over() && !busy, &|chips| view.money.short(chips)));
+        }
         board::bet_column(ui, stage, &amount, &under);
     }
 
@@ -641,7 +755,7 @@ impl Felt {
         if sides_taken(stage, round) {
             return;
         }
-        let (dx, foot_y, tall) = board::buddy_place(stage);
+        let (dx, foot_y, tall) = if round.is_none() { board::buddy_bet_place(stage, false) } else { board::buddy_place(stage) };
         let d = view.buddy;
         let size = stage.len(tall) * (0.5 + 0.5 * d.relative_size().min(1.0));
         let t = time as f32;
@@ -738,6 +852,7 @@ pub(super) enum Press {
     Max,
     Undo,
     Clear,
+    Side(usize),
 }
 
 /// The multiple of 5 chips of `unit` shells that comes nearest to `meant`
@@ -882,7 +997,7 @@ impl Cards {
         daily.left();
         let mut table = std::mem::take(&mut self.table);
         table.left();
-        *self = Cards { bet: std::mem::take(&mut self.bet), treat: self.treat, daily, table, mode: self.mode, ..Cards::default() };
+        *self = Cards { bet: std::mem::take(&mut self.bet), sides: std::mem::take(&mut self.sides), treat: self.treat, daily, table, mode: self.mode, ..Cards::default() };
     }
 
     /// Debug builds: `hand`, `lost`, `pushed`, `bust`, `blackjack`, `split` or
@@ -1263,6 +1378,12 @@ impl Cards {
         self.bet.at(unit, most);
         // A bet from last time may be more than there is now.
         self.bet.keep_within(most);
+        if let Some(r) = &save.table.round {
+            self.sides.remember(side_chips(&r.sides), save.table_unit);
+        }
+        self.sides.at(unit);
+        let affords = rules::chips_in(save.shells, unit);
+        self.sides.keep_within(affords.saturating_sub(self.bet.n));
         self.treat = self.treat.filter(|t| t.count(save) > 0);
         let stake = match self.treat {
             Some(Treat::Salmon) => Some(Stake::Salmon),
@@ -1294,16 +1415,26 @@ impl Cards {
             value,
             face: money.short(value),
             name: format!("Add {} shells to the bet", money.short(value)),
-            fits: if treat_bet { value <= most } else { self.bet.n + value <= most },
+            fits: if treat_bet { value <= most } else { self.bet.n + value <= most.min(affords.saturating_sub(self.sides.total())) },
         });
-        let chips = board::Chips { list: chips, max: money.short(most), max_on: most >= MIN_BET && (treat_bet || self.bet.n != most), undo: self.bet.can_undo() || treat_bet, clear: self.bet.n > 0 || treat_bet };
-        let table = board::Board { several: false, title: "Place your bet", amount: &amount, line: &line, chips: Some(chips) };
+        // Max leaves the side bets their shells.
+        let max = most.min(affords.saturating_sub(if treat_bet { 0 } else { self.sides.total() }));
+        let chips = board::Chips { list: chips, max: money.short(max), max_on: max >= MIN_BET && (treat_bet || self.bet.n != max), undo: self.bet.can_undo() || treat_bet, clear: self.bet.n > 0 || treat_bet || self.sides.total() > 0 };
+        // Side bets are for shells, beside a bet of shells.
+        let beside = if treat_bet { [0; 3] } else { self.sides.chips() };
+        let room = (!treat_bet).then(|| affords.saturating_sub(self.bet.n));
+        let sides = self.sides.pills(room, &|n| money.short(n));
+        let table = board::Board { several: false, title: "Place your bet", amount: &amount, line: &line, chips: Some(chips), sides: Some(sides) };
         let press = board::board(ui, stage, &table, moves);
         let treat = board::treats(ui, stage, self.treat, have, moves);
-        board::low_line(ui, stage, 940.0);
 
         let bet = stake.map(|s| stake_short(s, 1, money)).unwrap_or_default();
-        let under = self.problem.map_or_else(|| format!("bet {bet}"), str::to_owned);
+        let on_side: u32 = beside.iter().sum();
+        let said = match on_side {
+            0 => format!("bet {bet}"),
+            n => format!("bet {bet} + {} on the side", money.short(n)),
+        };
+        let under = self.problem.map_or(said, str::to_owned);
         let cant = match stake {
             None if empty => Some("your purse is empty".to_owned()),
             None => Some("click a chip or pick a treat".to_owned()),
@@ -1320,11 +1451,11 @@ impl Cards {
         let mut deal = false;
         match &gift {
             // Nothing to deal with: the gift is what there is to press.
-            Some(gift) if stake.is_none() => took = board::coral(ui, stage, &format!("Take {gift} shells"), "on the house", None, moves),
+            Some(gift) if stake.is_none() => took = board::low_coral(ui, stage, false, &format!("Take {gift} shells"), "on the house", None, moves),
             _ => {
-                deal = ui.add_enabled_ui(rested, |ui| board::coral(ui, stage, "Deal", &under, cant.as_deref(), moves)).inner;
+                deal = ui.add_enabled_ui(rested, |ui| board::low_coral(ui, stage, false, "Deal", &under, cant.as_deref(), moves)).inner;
                 if let Some(gift) = &gift {
-                    let beside = board::coral_place(stage);
+                    let beside = board::low_place(ui, stage, false);
                     let rect = Rect::from_min_size(pos2(beside.right() + stage.len(14.0), beside.center().y - stage.len(24.0)), vec2(stage.len(stage.pick(180.0, 130.0)), stage.len(48.0)));
                     took = action_button(ui, stage, rect, &Action::new(&format!("Take {gift} shells"), "", kit::pal::mint()), moves);
                 }
@@ -1339,7 +1470,7 @@ impl Cards {
         if deal {
             if let Some(stake) = stake {
                 self.bet.chose();
-                self.deal(desk, stake, rules::fresh_seed, time);
+                self.deal(desk, stake, beside, rules::fresh_seed, time);
             }
             ui.ctx().request_repaint();
             return;
@@ -1356,13 +1487,18 @@ impl Cards {
                 }
                 Press::Max => {
                     self.treat = None;
-                    self.bet.set(most);
+                    self.bet.set(max);
                 }
                 Press::Undo if self.treat.is_some() => self.treat = None,
                 Press::Undo => self.bet.undo(chip_values(false)),
                 Press::Clear => {
                     self.treat = None;
                     self.bet.set(0);
+                    self.sides.clear();
+                }
+                Press::Side(i) => {
+                    self.treat = None;
+                    self.sides.press(i, affords.saturating_sub(self.bet.n));
                 }
             }
             self.bet.chose();
@@ -1372,9 +1508,14 @@ impl Cards {
         ui.ctx().request_repaint();
     }
 
-    fn deal(&mut self, desk: &mut Desk, stake: Stake, seed: impl FnOnce() -> u64, time: f64) {
+    fn deal(&mut self, desk: &mut Desk, stake: Stake, sides: [u32; 3], seed: impl FnOnce() -> u64, time: f64) {
         let mut problem = None;
-        self.act(desk, Some(stake), |s| problem = rules::deal_at_home(s, stake, seed).err());
+        // All of it leaves the purse at once.
+        let all = match stake {
+            Stake::Shells(n) => Stake::Shells(n + sides.iter().sum::<u32>()),
+            treat => treat,
+        };
+        self.act(desk, Some(all), |s| problem = rules::deal_at_home(s, stake, sides, seed).err());
         self.problem = problem;
         if problem.is_none() {
             self.felt.clear(time);
@@ -1436,12 +1577,12 @@ struct Ending {
 }
 
 fn result(round: &Round, unit: Shells) -> Ending {
-    ending(round, change(round.gain(), unit), unit)
+    ending(round, change(round.hand_gain(), unit), unit)
 }
 
 /// The same for a hand of the day, which is played for chips.
 fn result_in_chips(round: &Round) -> Ending {
-    let n = round.gain().shells;
+    let n = round.hand_gain().shells;
     let words = if n == 0 { String::new() } else { format!("{n:+} {}", if n.abs() == 1 { "chip" } else { "chips" }) };
     ending(round, words, Shells::from(1u32))
 }
@@ -1452,7 +1593,7 @@ fn ending_of(round: &Round, money: Money) -> Ending {
 
 /// How it ended: the headline, and one short sentence under it.
 fn headline_words(round: &Round, money: Money) -> (String, String) {
-    let gain = round.gain();
+    let gain = round.hand_gain();
     let only = if round.hands.len() == 1 { round.hands[0].outcome } else { None };
     let what = match gain.shells {
         0 => amount_of(gain, money),
@@ -1767,7 +1908,7 @@ mod tests {
             igloo.update(|s| s.shells = 1000u32.into());
             let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
             assert!(rig.frames(0.1, moves).contains("DEAL\n"));
-            rig.with(|cards, desk, time| cards.deal(desk, Stake::Shells(25), || seed, time));
+            rig.with(|cards, desk, time| cards.deal(desk, Stake::Shells(25), [0; 3], || seed, time));
             let words = rig.frames(3.0, moves);
             assert!(words.contains("STAND\n") && !words.contains("WALRUS WINS") && !words.contains("DEAL\n"), "{words}");
             rig.with(|cards, desk, _| cards.act(desk, None, rules::stand));
@@ -1784,7 +1925,7 @@ mod tests {
             // It goes by itself, and the next bet can be put down.
             let words = rig.frames(3.0, moves);
             assert!(!words.contains("WALRUS WINS") && words.contains("DEAL\n") && words.contains("same as last time · win +25"), "{words}");
-            rig.with(|cards, desk, time| cards.deal(desk, Stake::Shells(25), || 1, time));
+            rig.with(|cards, desk, time| cards.deal(desk, Stake::Shells(25), [0; 3], || 1, time));
             assert_eq!(rig.cards.problem, None);
             assert!(!rig.frames(0.1, true).contains("WALRUS WINS"));
         }
@@ -2069,7 +2210,7 @@ mod tests {
             igloo.update(|s| s.shells = 1000u32.into());
             let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
             rig.frames(0.1, true);
-            rig.with(|cards, desk, time| cards.deal(desk, Stake::Shells(25), || seed, time));
+            rig.with(|cards, desk, time| cards.deal(desk, Stake::Shells(25), [0; 3], || seed, time));
             let early = [plate, "WALRUS HAS\n", "beats your", "He went over", "DEAL\n", "won\n", "lost\n", "1,025", "+25 shells", "-25 shells", "\n+25\n", "\n-25\n"];
             let check = |words: &str| {
                 for no in early {

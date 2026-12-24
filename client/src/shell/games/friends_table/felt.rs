@@ -393,7 +393,7 @@ impl Felt<'_> {
         if s.small && !self.bare && self.cloth.hands[seat].len() > 2 {
             return;
         }
-        let (dx, y, high) = board::buddy_place(s);
+        let (dx, y, high) = if self.bare { board::buddy_bet_place(s, true) } else { board::buddy_place(s) };
         let y = y + s.pick(24.0, 0.0);
         self.buddy(ui, d, seat, chair, s.cx() + dx, y, high, won, s.cx() - s.pick(180.0, 80.0));
     }
@@ -410,7 +410,8 @@ impl Felt<'_> {
         let painter = ui.painter();
         let lies = self.cloth.lies(answer, seat);
         let ended = answer.over && !self.cloth.busy(answer);
-        let gain = chair.gain.filter(|_| ended);
+        // By the hand: what a side bet won says nothing of these cards.
+        let gain = chair.gain.filter(|_| ended).map(|g| g - chair.sides.iter().map(|s| s.gain()).sum::<i64>());
         if laid.len() == 1 {
             let cards = &laid[0];
             let (won, lost) = (gain.is_some_and(|g| g > 0), gain.is_some_and(|g| g < 0));

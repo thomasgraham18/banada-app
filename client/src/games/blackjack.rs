@@ -3,13 +3,13 @@
 
 pub use banada_core::blackjack::*;
 
-/// `deal` as the app does it: what a chip is worth is settled for the hand.
-pub fn deal_at_home(save: &mut IglooSave, stake: Stake, seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
+/// `deal_with` as the app does it: what a chip is worth is settled for the hand.
+pub fn deal_at_home(save: &mut IglooSave, stake: Stake, sides: [u32; 3], seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
     let had = save.table_unit;
     if !save.table.playing() {
         save.table_unit = super::economy::bet_unit(save);
     }
-    let dealt = deal(save, stake, seed);
+    let dealt = deal_with(save, stake, sides, seed);
     if dealt.is_err() {
         save.table_unit = had;
     }

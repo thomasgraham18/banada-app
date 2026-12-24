@@ -12,7 +12,7 @@
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 
 use crate::{
-    blackjack::{Card, Hand, Round, Stake, Table, MAX_HANDS},
+    blackjack::{Card, Hand, Round, Side, Stake, Table, MAX_HANDS},
     fair::{Proof, Seal},
     hands::{self, Play, Word},
     shells::Shells,
@@ -87,12 +87,19 @@ pub enum Ask {
         /// Shells a chip, only so the others can be shown the bet in shells.
         #[serde(default, skip_serializing_if = "no_shells")]
         unit: Shells,
+        /// Chips on the side bets (`blackjack::SideKind::ALL`), beside `amount`.
+        #[serde(default, skip_serializing_if = "no_sides")]
+        sides: [u32; 3],
     },
     /// `round` and `beat` as last heard. Never `Play::Deal`.
     Pick { round: u64, beat: u32, play: Play },
     React { what: Emote },
     /// The shells of that round are in the igloo.
     Got { round: u64 },
+}
+
+fn no_sides(sides: &[u32; 3]) -> bool {
+    *sides == [0; 3]
 }
 
 fn no_shells(n: &Shells) -> bool {
@@ -171,6 +178,10 @@ pub struct Chair {
     pub past_unit: Shells,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hands: Vec<Hand>,
+    /// The asker's own side bets only. While betting, the chips put down;
+    /// then those of the round's cards.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sides: Vec<Side>,
     /// Still to answer the Walrus's ace.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub asks: bool,
@@ -234,6 +245,9 @@ pub struct Answer {
     /// Only the open card until every seat is done.
     #[serde(deserialize_with = "cards")]
     pub walrus: Vec<Card>,
+    /// This site takes side bets: an older one would hold them and play none.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub side_bets: bool,
     /// The cards on the table are a finished round's.
     pub over: bool,
     /// Everyone who bet on it ended ahead.
@@ -262,7 +276,7 @@ impl Answer {
         if self.word != Word::Ok || !matches!(self.phase, Phase::Asking | Phase::Picking) || chair.ready || chair.bet == 0 || chair.active().is_none() {
             return false;
         }
-        let round = Round { stake: Stake::Shells(chair.bet), dealer: self.walrus.clone(), hands: chair.hands.clone(), asks: chair.asks, insured: chair.insured };
+        let round = Round { stake: Stake::Shells(chair.bet), dealer: self.walrus.clone(), hands: chair.hands.clone(), asks: chair.asks, insured: chair.insured, sides: Vec::new() };
         let mut table = Table::default();
         table.round = Some(round);
         let seat = hands::Seat { table, chips: if chair.fun { u32::MAX } else { shells }, walrus: Table::default() };
@@ -314,8 +328,8 @@ mod tests {
             (Ask::Sit { seat: None }, r#"{"sit":{}}"#),
             (Ask::Sit { seat: Some(4) }, r#"{"sit":{"seat":4}}"#),
             (Ask::Leave, r#""leave""#),
-            (Ask::Bet { round: 7, amount: 25, fun: true, salt: 0, unit: Shells::ZERO }, r#"{"bet":{"round":7,"amount":25,"fun":true}}"#),
-            (Ask::Bet { round: 7, amount: 25, fun: false, salt: u64::MAX, unit: Shells::ZERO }, r#"{"bet":{"round":7,"amount":25,"fun":false,"salt":18446744073709551615}}"#),
+            (Ask::Bet { round: 7, amount: 25, fun: true, salt: 0, unit: Shells::ZERO, sides: [0; 3] }, r#"{"bet":{"round":7,"amount":25,"fun":true}}"#),
+            (Ask::Bet { round: 7, amount: 25, fun: false, salt: u64::MAX, unit: Shells::ZERO, sides: [0; 3] }, r#"{"bet":{"round":7,"amount":25,"fun":false,"salt":18446744073709551615}}"#),
             (Ask::Pick { round: 7, beat: 2, play: Play::EvenMoney }, r#"{"pick":{"round":7,"beat":2,"play":"even_money"}}"#),
             (Ask::React { what: Emote::Facepalm }, r#"{"react":{"what":"facepalm"}}"#),
             (Ask::Got { round: 7 }, r#"{"got":{"round":7}}"#),
@@ -326,7 +340,7 @@ mod tests {
         assert_eq!(parse_ask(b"{}"), Some(Ask::Look));
         assert_eq!(parse_ask(br#"{"peek":{}}"#), None);
         assert_eq!(parse_ask(b"nonsense"), None);
-        for longest in [Ask::Pick { round: u64::MAX, beat: u32::MAX, play: Play::EvenMoney }, Ask::Bet { round: u64::MAX, amount: u32::MAX, fun: false, salt: u64::MAX, unit: Shells::PURSE }] {
+        for longest in [Ask::Pick { round: u64::MAX, beat: u32::MAX, play: Play::EvenMoney }, Ask::Bet { round: u64::MAX, amount: u32::MAX, fun: false, salt: u64::MAX, unit: Shells::PURSE, sides: [u32::MAX; 3] }] {
             assert!(serde_json::to_string(&longest).unwrap().len() <= MAX_ASK_BYTES);
         }
     }

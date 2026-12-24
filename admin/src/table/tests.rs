@@ -112,7 +112,7 @@ impl Night {
 
     fn bet_as(&mut self, key: &str, amount: u32, fun: bool) -> Answer {
         let round = self.look(key).round;
-        self.ask(key, Ask::Bet { round, amount, fun, salt: 0, unit: Default::default() })
+        self.ask(key, Ask::Bet { round, amount, fun, salt: 0, unit: Default::default(), sides: [0; 3] })
     }
 
     fn bet(&mut self, key: &str, amount: u32) -> Answer {
@@ -326,17 +326,17 @@ fn stale_and_repeated_bets_and_picks_change_nothing() {
     let round = night.look("a").round;
     let rev = night.look("a").rev;
     for bad in [
-        Ask::Bet { round: round + 1, amount: 10, fun: false, salt: 0, unit: Default::default() },
-        Ask::Bet { round, amount: 4, fun: false, salt: 0, unit: Default::default() },
-        Ask::Bet { round, amount: 201, fun: true, salt: 0, unit: Default::default() },
+        Ask::Bet { round: round + 1, amount: 10, fun: false, salt: 0, unit: Default::default(), sides: [0; 3] },
+        Ask::Bet { round, amount: 4, fun: false, salt: 0, unit: Default::default(), sides: [0; 3] },
+        Ask::Bet { round, amount: 201, fun: true, salt: 0, unit: Default::default(), sides: [0; 3] },
         Ask::Pick { round, beat: 0, play: Play::Hit },
         Ask::Got { round },
         Ask::Sit { seat: Some(3) },
     ] {
         assert_eq!(night.ask("a", bad).rev, rev, "{bad:?}");
     }
-    let bet = night.ask("a", Ask::Bet { round, amount: 10, fun: false, salt: 0, unit: Default::default() });
-    let again = night.ask("a", Ask::Bet { round, amount: 200, fun: true, salt: 0, unit: Default::default() });
+    let bet = night.ask("a", Ask::Bet { round, amount: 10, fun: false, salt: 0, unit: Default::default(), sides: [0; 3] });
+    let again = night.ask("a", Ask::Bet { round, amount: 200, fun: true, salt: 0, unit: Default::default(), sides: [0; 3] });
     assert_eq!((again.rev, mine(&again).bet, mine(&again).fun), (bet.rev, 10, false));
     rig(&[10, 7]);
     let dealt = night.bet("b", 10);
@@ -348,7 +348,7 @@ fn stale_and_repeated_bets_and_picks_change_nothing() {
         Ask::Pick { round, beat: 1, play: Play::Deal(10) },
         Ask::Pick { round, beat: 1, play: Play::Split },
         Ask::Pick { round, beat: 1, play: Play::Insure },
-        Ask::Bet { round, amount: 10, fun: false, salt: 0, unit: Default::default() },
+        Ask::Bet { round, amount: 10, fun: false, salt: 0, unit: Default::default(), sides: [0; 3] },
     ] {
         assert_eq!(night.ask("a", bad).rev, dealt.rev, "{bad:?}");
     }
@@ -761,7 +761,7 @@ impl Evening {
                     let fun = self.luck.below(4) == 0;
                     let seat = now.me.unwrap() as u8;
                     self.promises[i] = Some(Promise { round: now.round, seal: now.seal.unwrap(), seat, bet: amount, salt });
-                    self.night.ask(key, Ask::Bet { round: now.round, amount, fun, salt, unit: Default::default() });
+                    self.night.ask(key, Ask::Bet { round: now.round, amount, fun, salt, unit: Default::default(), sides: [0; 3] });
                 }
             }
             (_, Some(chair)) => {
@@ -805,7 +805,7 @@ fn a_round_is_sealed_before_the_bets_and_the_next_one_is_sealed_anew() {
     let before = night.ask("a", Ask::Sit { seat: Some(0) });
     let seal = before.seal.unwrap();
     assert_eq!(before.proof, None);
-    let bet = night.ask("a", Ask::Bet { round: before.round, amount: 10, fun: false, salt: 0, unit: Default::default() });
+    let bet = night.ask("a", Ask::Bet { round: before.round, amount: 10, fun: false, salt: 0, unit: Default::default(), sides: [0; 3] });
     // An app from before the proof sends no salt: 0, and it still holds.
     let done = if bet.over { bet } else { night.finish(&["a"]) };
     let proof = done.proof.clone().unwrap();

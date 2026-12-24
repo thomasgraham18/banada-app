@@ -356,7 +356,7 @@ pub mod fake {
         // A hand on the table as wanted: sixteen against a nine, or an ace.
         let table = |dealer: [u8; 2], mine: [u8; 2], asks| {
             let hand = rules::Hand { cards: mine.map(Card).to_vec(), doubled: false, done: false, outcome: None };
-            Round { stake: Stake::Shells(100), dealer: dealer.map(Card).to_vec(), hands: vec![hand], asks, insured: 0 }
+            Round { stake: Stake::Shells(100), dealer: dealer.map(Card).to_vec(), hands: vec![hand], asks, insured: 0, sides: Vec::new() }
         };
         if matches!(state, "playing" | "insurance" | "over") {
             (site.seat.table, site.seat.walrus) = shoes(1, site.hand);

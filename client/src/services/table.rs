@@ -330,7 +330,7 @@ mod tests {
                 Ok(_) => Ok(rev(1)),
             }
         }));
-        let bet = Ask::Bet { round: 1, amount: 5, fun: false, salt: 0, unit: Default::default() };
+        let bet = Ask::Bet { round: 1, amount: 5, fun: false, salt: 0, unit: Default::default(), sides: [0; 3] };
         // A question out before the bet failed says nothing about it.
         service.asked = 1;
         service.send(bet);

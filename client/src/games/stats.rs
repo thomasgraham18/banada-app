@@ -97,7 +97,7 @@ pub fn solo21(save: &mut IglooSave, before: &Table) {
 fn pay(stats: &mut Twentyone, round: &Round, unit: Shells) {
     if let Stake::Shells(n) = round.stake {
         let stakes: u64 = round.hands.iter().map(|h| 1 + u64::from(h.doubled)).sum();
-        let put = u64::from(n) * stakes + u64::from(round.insured);
+        let put = u64::from(n) * stakes + u64::from(round.insured) + u64::from(round.side_chips());
         let back = (put as i64 + round.gain().shells).max(0) as u64;
         stats.pay(in_shells(put, unit), in_shells(back, unit));
     }
@@ -150,7 +150,7 @@ pub fn friends21(save: &mut IglooSave, answer: &Answer, held: Option<Held>) {
     let betting = answer.phase == Phase::Betting;
     let bet = if betting { chair.past_bet } else { chair.bet };
     let settled: Option<&Settled> = answer.owed.iter().find(|s| s.round == held.round);
-    let round = Round { stake: Stake::Shells(bet), dealer: answer.walrus.clone(), hands: chair.hands.clone(), asks: false, insured: chair.insured };
+    let round = Round { stake: Stake::Shells(bet), dealer: answer.walrus.clone(), hands: chair.hands.clone(), asks: false, insured: chair.insured, sides: chair.sides.clone() };
     if round.dealer.is_empty() || !round.hands.iter().all(|h| h.outcome.is_some()) {
         return;
     }
@@ -201,7 +201,7 @@ pub fn proven(save: &mut IglooSave, kept: Kept) {
 pub fn pot21(save: &mut IglooSave, room: &RoomView) {
     let Some((view, seat)) = pot_round(save, room) else { return };
     let Some(mine) = view.seats.get(seat) else { return };
-    let round = Round { stake: Stake::Shells(igloo21::BET), dealer: view.walrus.clone(), hands: mine.hands.clone(), asks: mine.asks, insured: mine.insured };
+    let round = Round { stake: Stake::Shells(igloo21::BET), dealer: view.walrus.clone(), hands: mine.hands.clone(), asks: mine.asks, insured: mine.insured, sides: Vec::new() };
     mark(&mut save.counted.pot, room.id, view.round);
     counting(save).twentyone.pot.count(&round, false);
 }

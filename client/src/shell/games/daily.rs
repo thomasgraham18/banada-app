@@ -511,13 +511,12 @@ impl Daily {
         let chips = CHIPS.map(|value| board::Chip { value, face: thousands(value), name: format!("Add {value} chips to the bet"), fits: n + value <= most });
         let chips = board::Chips { list: chips, max: thousands(most), max_on: n != most, undo: self.bet.can_undo(), clear: n > 0 };
         let amount = thousands(n);
-        let table = board::Board { several: false, title: "Place your bet", amount: &amount, line: &line, chips: Some(chips) };
+        let table = board::Board { several: false, title: "Place your bet", amount: &amount, line: &line, chips: Some(chips), sides: None };
         let press = board::board(ui, stage, &table, moves);
-        board::low_line(ui, stage, 940.0);
         let under = format!("bet {}", Money::PLAY.named(n));
         let cant = (n == 0).then_some("click a chip first");
         let rested = !self.hands.busy() && (n == 0 || answer.can(Play::Deal(n)));
-        if ui.add_enabled_ui(rested, |ui| board::coral(ui, stage, "Deal", &under, cant, moves)).inner {
+        if ui.add_enabled_ui(rested, |ui| board::low_coral(ui, stage, false, "Deal", &under, cant, moves)).inner {
             self.play(ui, Play::Deal(n));
         } else {
             match press {
@@ -525,6 +524,7 @@ impl Daily {
                 Some(Press::Max) => self.bet.set(most),
                 Some(Press::Undo) => self.bet.undo(CHIPS),
                 Some(Press::Clear) => self.bet.set(0),
+                Some(Press::Side(_)) => {}
                 None => return,
             }
         }
@@ -833,7 +833,7 @@ mod tests {
     fn played(dealer: &[u8], hands: &[&[u8]], moves: &[(Play, usize, &[u8])]) -> Played {
         let hand = |cards: &&[u8]| rules::Hand { cards: cards.iter().copied().map(Card).collect(), doubled: false, done: true, outcome: None };
         Played {
-            round: Round { stake: rules::Stake::Shells(50), dealer: dealer.iter().copied().map(Card).collect(), hands: hands.iter().map(hand).collect(), asks: false, insured: 0 },
+            round: Round { stake: rules::Stake::Shells(50), dealer: dealer.iter().copied().map(Card).collect(), hands: hands.iter().map(hand).collect(), asks: false, insured: 0, sides: Vec::new() },
             moves: moves.iter().map(|(play, hand, cards)| Move { play: *play, hand: *hand, cards: cards.iter().copied().map(Card).collect(), total: 0 }).collect(),
             gain: 0,
         }

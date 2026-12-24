@@ -67,6 +67,8 @@ struct Sitter {
     misses: u8,
     /// On the coming round: how much, and for fun.
     bet: Option<(u32, bool)>,
+    /// Chips on the side bets with it; none for fun.
+    sides: [u32; 3],
     /// Shells a chip of it, to show the others.
     unit: Shells,
     /// What their app sent with it, for the shuffle.
@@ -310,7 +312,8 @@ impl Game {
             let bet = if who.show { Some((MIN_BET, true)) } else { who.bet.take() };
             let Some((bet, fun)) = bet else { continue };
             who.misses = 0;
-            seated.push((Seated { seat, bet, salt: (!who.show).then_some(who.salt) }, fun));
+            let sides = std::mem::take(&mut who.sides);
+            seated.push((Seated { seat, bet, salt: (!who.show).then_some(who.salt) }, fun, sides));
         }
         self.seated = seated.iter().map(|s| s.0).collect();
         self.plays.clear();
@@ -322,8 +325,8 @@ impl Game {
         let walrus = Table::shuffled(walrus_seed);
         let mut cards = 2;
         // Seat 4 first; the bets are within the limits.
-        for &(Seated { seat, bet, .. }, fun) in seated.iter().rev() {
-            if let Some(spot) = Spot::deal(bet, &mut self.shoe, &walrus) {
+        for &(Seated { seat, bet, .. }, fun, sides) in seated.iter().rev() {
+            if let Some(spot) = Spot::deal_with(bet, sides, &mut self.shoe, &walrus) {
                 cards += 2;
                 self.places[usize::from(seat)].spot = Some(Spot { fun, ..spot });
             }
@@ -405,12 +408,13 @@ impl Game {
             .iter()
             .filter_map(|p| Some((p.who.as_ref().filter(|w| !w.show)?.key.clone(), p.spot.as_ref()?)))
             .collect();
-        let ahead = |s: &Spot| s.table.round.as_ref().is_some_and(|r| r.gain().shells > 0);
+        let ahead = |s: &Spot| s.table.round.as_ref().is_some_and(|r| r.hand_gain().shells > 0);
         let bonus = bets.len() >= 2 && bets.iter().all(|(_, s)| ahead(s));
         let at_secs = at / 1000;
         let round = self.round;
         self.scored.extend(bets.iter().filter_map(|(key, s)| {
-            let gain = s.table.round.as_ref()?.gain().shells;
+            // The hand only: a side bet says nothing of how it was played.
+            let gain = s.table.round.as_ref()?.hand_gain().shells;
             Some((round, key.clone(), i32::try_from(gain * 2 / i64::from(s.bet.max(1))).ok()?))
         }));
         // Nobody may be listening.
@@ -493,8 +497,11 @@ impl Game {
                     }
                 }
             }
-            Ask::Bet { round, amount, fun, salt, unit } => {
+            Ask::Bet { round, amount, fun, salt, unit, sides } => {
                 if self.phase != Phase::Betting || round != self.round || !(MIN_BET..=MAX_BET).contains(&amount) {
+                    return;
+                }
+                if sides.iter().any(|n| *n != 0 && !(MIN_BET..=rules::SIDE_MAX).contains(n)) {
                     return;
                 }
                 let Some(who) = self.place_of(key).and_then(|i| self.places[i].who.as_mut()) else { return };
@@ -503,6 +510,7 @@ impl Game {
                 }
                 (who.bet, who.salt, who.left, who.misses) = (Some((amount, fun)), salt, false, 0);
                 who.unit = unit;
+                who.sides = if fun { [0; 3] } else { sides };
                 self.deadline.get_or_insert(now.max(self.laid) + BET_SECS * 1000);
                 self.changed();
             }
@@ -601,6 +609,7 @@ impl Game {
             over: self.over,
             bonus: self.bonus,
             owed,
+            side_bets: true,
             seal: self.secret.as_ref().map(|s| s.seal(self.round)),
             proof: self.proof.clone(),
         }
@@ -636,6 +645,14 @@ impl Game {
                         chair.bet = spot.bet;
                     }
                     chair.fun = spot.fun;
+                    if chair.you {
+                        chair.sides = round.sides.clone();
+                        // Two star kings pay more if the Walrus has blackjack:
+                        // not said before his card is turned.
+                        if !self.over {
+                            chair.sides.iter_mut().filter(|s| s.kind == rules::SideKind::Bounty).for_each(|s| s.pays = s.pays.min(rules::STAR_KINGS));
+                        }
+                    }
                 }
             }
         }
@@ -643,6 +660,9 @@ impl Game {
         if self.phase == Phase::Betting {
             if let Some((bet, fun)) = who.bet {
                 (chair.bet, chair.fun, chair.unit) = (bet, fun, who.unit);
+                if chair.you {
+                    chair.sides = rules::SideKind::ALL.into_iter().zip(who.sides).filter(|s| s.1 > 0).map(|(kind, chips)| rules::Side { kind, chips, pays: 0 }).collect();
+                }
             }
         }
         chair

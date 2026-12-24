@@ -905,7 +905,7 @@ impl Player {
 /// (`odds::basic`). What the round says it brought or cost. `None`: the bet
 /// couldn't be put down.
 pub(super) fn hand(save: &mut IglooSave, bet: u32, rng: &mut Rng) -> Option<i64> {
-    crate::games::blackjack::deal_at_home(save, rules::Stake::Shells(bet), || rng.next()).ok()?;
+    crate::games::blackjack::deal_at_home(save, rules::Stake::Shells(bet), [0; 3], || rng.next()).ok()?;
     rules::decline(save);
     while let Some(round) = save.table.round.as_ref().filter(|r| !r.over()) {
         let cards = &round.hands[round.active()?].cards;

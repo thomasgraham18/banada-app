@@ -175,10 +175,16 @@ impl Spot {
     /// Deal a seat in from the seats' shoe, which moves on. `None` for a bet
     /// outside the table's limits.
     pub fn deal(bet: u32, shoe: &mut Table, walrus: &Table) -> Option<Spot> {
+        Spot::deal_with(bet, [0; 3], shoe, walrus)
+    }
+
+    /// The same with side bets, which take no cards: a proof replays without
+    /// them.
+    pub fn deal_with(bet: u32, sides: [u32; 3], shoe: &mut Table, walrus: &Table) -> Option<Spot> {
         let mut spot = Spot { walrus: walrus.clone(), bet, ..Spot::default() };
         spot.table.take_shoe(shoe);
         // The shoe is shuffled already, so no seed is asked for.
-        rules::deal(&mut spot, Stake::Shells(bet), || 1).ok()?;
+        rules::deal_with(&mut spot, Stake::Shells(bet), sides, || 1).ok()?;
         shoe.take_shoe(&spot.table);
         Some(spot)
     }

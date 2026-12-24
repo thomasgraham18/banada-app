@@ -4,6 +4,7 @@
 //! clock. A small stage has the same design, arranged for 700 by 624.
 
 use super::*;
+use banada_core::blackjack::SideKind;
 use crate::shell::games::tabletop::{self as top, action_button, Action, Stage, Type};
 
 /// How wide the line across a solo table is, in units.
@@ -139,12 +140,6 @@ pub(in crate::shell::games) fn clock(ui: &egui::Ui, stage: &Stage, y: f32, part:
     top::named(ui, track.union(r), said);
 }
 
-/// The thin line under the betting screen's chips.
-pub(in crate::shell::games) fn low_line(ui: &egui::Ui, stage: &Stage, width: f32) {
-    let half = stage.pick(width, 668.0) / 2.0;
-    top::hairline(ui, stage, (stage.cx() - half, stage.cx() + half), stage.pick(618.0, 420.0), kit::look().line);
-}
-
 /// Where the one coral button stands.
 pub(in crate::shell::games) fn coral_place(stage: &Stage) -> Rect {
     stage.pick(stage.centred(0.0, 664.0, 320.0, 88.0), stage.centred(0.0, 442.0, 260.0, 72.0))
@@ -152,11 +147,15 @@ pub(in crate::shell::games) fn coral_place(stage: &Stage) -> Rect {
 
 /// The one coral button. `cant`: why it can't be pressed.
 pub(in crate::shell::games) fn coral(ui: &mut egui::Ui, stage: &Stage, name: &str, line: &str, cant: Option<&str>, moves: bool) -> bool {
+    coral_at(ui, stage, coral_place(stage), name, line, cant, moves)
+}
+
+fn coral_at(ui: &mut egui::Ui, stage: &Stage, rect: Rect, name: &str, line: &str, cant: Option<&str>, moves: bool) -> bool {
     let mut action = Action::new(name, line, kit::pal::coral()).lit();
     if let Some(why) = cant {
         action = action.cant(why);
     }
-    action_button(ui, stage, coral_place(stage), &action, moves)
+    action_button(ui, stage, rect, &action, moves)
 }
 
 /// One of the three chips.
@@ -186,39 +185,95 @@ pub(in crate::shell::games) struct Board<'a> {
     pub line: &'a str,
     /// None once the bet is in.
     pub chips: Option<Chips>,
+    /// Pairs, 21+3 and King's Bounty, where the table takes them.
+    pub sides: Option<[Pill; 3]>,
 }
 
-/// Where the friends' table has its clock while bets go down.
+/// One side bet's small button under the chips.
+pub(in crate::shell::games) struct Pill {
+    pub kind: SideKind,
+    /// What is on it, in shells; empty: off.
+    pub on: String,
+    /// A press would change something.
+    pub enabled: bool,
+}
+
+/// Where the betting screen's things stand, top to bottom: the amount at the
+/// top, then the chips in the middle with the side bets under them, and the
+/// button at the foot. The friends' numbers are for its lowered stage.
+struct Rows {
+    amount: f32,
+    amount_size: f32,
+    line: f32,
+    title: f32,
+    clock: f32,
+    chips: f32,
+    chip: f32,
+    pills: f32,
+    button: f32,
+    button_h: f32,
+}
+
+fn rows(stage: &Stage, several: bool) -> Rows {
+    let r = |[amount, amount_size, line, title, clock, chips, chip, pills, button, button_h]: [f32; 10]| Rows { amount, amount_size, line, title, clock, chips, chip, pills, button, button_h };
+    r(match (stage.small, several) {
+        (false, false) => [272.0, 92.0, 390.0, 496.0, 0.0, 548.0, 104.0, 688.0, 868.0, 88.0],
+        (false, true) => [276.0, 76.0, 368.0, 452.0, 498.0, 532.0, 100.0, 668.0, 844.0, 84.0],
+        (true, false) => [168.0, 54.0, 238.0, 300.0, 0.0, 332.0, 64.0, 416.0, 536.0, 66.0],
+        (true, true) => [188.0, 42.0, 240.0, 286.0, 314.0, 332.0, 62.0, 410.0, 536.0, 64.0],
+    })
+}
+
+/// Where the betting screen's button stands: at the foot, and never past the
+/// page's.
+pub(in crate::shell::games) fn low_place(ui: &egui::Ui, stage: &Stage, several: bool) -> Rect {
+    let rows = rows(stage, several);
+    // (What may be drawn on: a page that has grown past the window says more.)
+    let foot = (ui.max_rect().bottom().min(ui.clip_rect().bottom()) - stage.frame.top()) / stage.u;
+    let y = rows.button.min(foot - rows.button_h - 10.0);
+    stage.centred(0.0, y, stage.pick(320.0, 260.0), rows.button_h)
+}
+
+/// The betting screen's one coral button.
+pub(in crate::shell::games) fn low_coral(ui: &mut egui::Ui, stage: &Stage, several: bool, name: &str, line: &str, cant: Option<&str>, moves: bool) -> bool {
+    let rect = low_place(ui, stage, several);
+    coral_at(ui, stage, rect, name, line, cant, moves)
+}
+
+/// Where the clock runs while bets go down.
 pub(in crate::shell::games) fn bet_clock_y(stage: &Stage) -> f32 {
+    rows(stage, true).clock
+}
+
+/// Where the clock runs for someone who only looks on.
+pub(in crate::shell::games) fn watch_clock_y(stage: &Stage) -> f32 {
     stage.pick(335.0, 216.0)
 }
 
+/// Your buddy left of the chips while bets go down: from the middle, its foot
+/// and how high it is.
+pub(in crate::shell::games) fn buddy_bet_place(stage: &Stage, several: bool) -> (f32, f32, f32) {
+    let rows = rows(stage, several);
+    let foot = rows.chips + rows.chip / 2.0 + stage.pick(79.0, 62.0);
+    stage.pick((-420.0, foot, 136.0), (-296.0, foot, 96.0))
+}
+
 pub(in crate::shell::games) fn board(ui: &mut egui::Ui, stage: &Stage, board: &Board, moves: bool) -> Option<Press> {
-    let [title_y, amount_y, line_y, chips_y] = match (stage.small, board.several) {
-        (false, false) => [262.0, 304.0, 416.0, 474.0],
-        (false, true) => [286.0, 352.0, 450.0, 490.0],
-        (true, false) => [164.0, 192.0, 264.0, 292.0],
-        (true, true) => [182.0, 226.0, 290.0, 312.0],
-    };
+    let at = rows(stage, board.several);
     let painter = ui.painter().clone();
-    let mut style = Type::label(stage, stage.pick(28.0, 19.0));
-    style.spacing = 0.12;
-    let r = top::words(&painter, stage.mid(0.0, title_y), Align2::CENTER_TOP, stage.len(560.0), board.title, &style, kit::pal::cyan());
-    top::named(ui, r, board.title);
-    let size = match (stage.small, board.several) {
-        (false, false) => 92.0,
-        (false, true) => 80.0,
-        (true, false) => 58.0,
-        (true, true) => 48.0,
-    };
-    let r = top::words(&painter, stage.mid(0.0, amount_y), Align2::CENTER_TOP, stage.len(stage.pick(520.0, 340.0)), board.amount, &Type::number(stage, size), kit::pal::warm_white());
+    let r = top::words(&painter, stage.mid(0.0, at.amount), Align2::CENTER_TOP, stage.len(stage.pick(520.0, 340.0)), board.amount, &Type::number(stage, at.amount_size), kit::pal::warm_white());
     top::named(ui, r, &format!("Your bet {}", board.amount));
-    let r = top::paragraph(&painter, stage.mid(0.0, line_y), Align2::CENTER_TOP, stage.len(stage.pick(540.0, 360.0)), 2, board.line, &Type::body(stage, stage.pick(17.0, 13.0)), kit::pal::muted());
+    let r = top::paragraph(&painter, stage.mid(0.0, at.line), Align2::CENTER_TOP, stage.len(stage.pick(540.0, 360.0)), 2, board.line, &Type::body(stage, stage.pick(17.0, 13.0)), kit::pal::muted());
     top::named(ui, r, board.line);
+    let mut style = Type::label(stage, stage.pick(24.0, 17.0));
+    style.spacing = 0.12;
+    let r = top::words(&painter, stage.mid(0.0, at.title), Align2::CENTER_TOP, stage.len(560.0), board.title, &style, kit::pal::cyan());
+    top::named(ui, r, board.title);
 
     let chips = board.chips.as_ref()?;
     let mut press = None;
-    let (d, apart) = stage.pick((104.0, 122.0), (68.0, 82.0));
+    let (d, chips_y) = (at.chip, at.chips);
+    let apart = stage.pick(122.0, 82.0);
     for (i, chip) in chips.list.iter().enumerate() {
         let c = stage.mid((i as f32 - 1.0) * apart, chips_y + d / 2.0);
         if top::chip_choice(ui, c, stage.len(d), chip_color(chip.value), &chip.face, &chip.name, chip.fits, moves) {
@@ -226,10 +281,11 @@ pub(in crate::shell::games) fn board(ui: &mut egui::Ui, stage: &Stage, board: &B
         }
     }
     let cyan = kit::pal::cyan();
+    let half = (d - 8.0) / 2.0;
     let [undo, clear, max] = if stage.small {
-        [stage.mid_area(-204.0, chips_y + 1.0, 68.0, 31.0), stage.mid_area(-204.0, chips_y + 36.0, 68.0, 31.0), stage.mid_area(136.0, chips_y + 1.0, 72.0, 66.0)]
+        [stage.mid_area(-204.0, chips_y, 68.0, 30.0), stage.mid_area(-204.0, chips_y + d - 30.0, 68.0, 30.0), stage.mid_area(136.0, chips_y, 72.0, d)]
     } else {
-        [stage.mid_area(-290.0, chips_y + 5.0, 92.0, 43.0), stage.mid_area(-290.0, chips_y + 56.0, 92.0, 43.0), stage.mid_area(198.0, chips_y + 5.0, 92.0, 94.0)]
+        [stage.mid_area(-290.0, chips_y + 2.0, 92.0, half), stage.mid_area(-290.0, chips_y + d - 2.0 - half, 92.0, half), stage.mid_area(198.0, chips_y + 2.0, 92.0, d - 4.0)]
     };
     for (rect, name, on, what) in [(undo, "Undo", chips.undo, Press::Undo), (clear, "Clear", chips.clear, Press::Clear)] {
         let action = Action::new(name, "", cyan).sizes(stage.pick(14.0, 12.0), 12.0);
@@ -241,19 +297,98 @@ pub(in crate::shell::games) fn board(ui: &mut egui::Ui, stage: &Stage, board: &B
     if ui.add_enabled_ui(chips.max_on, |ui| action_button(ui, stage, max, &action, moves)).inner {
         press = Some(Press::Max);
     }
+    if let Some(sides) = &board.sides {
+        let (wide, high, gap) = stage.pick((136.0, 42.0, 14.0), (104.0, 30.0, 10.0));
+        for (i, side) in sides.iter().enumerate() {
+            let rect = stage.centred((i as f32 - 1.0) * (wide + gap), at.pills, wide, high);
+            if pill(ui, stage, rect, side) {
+                press = Some(Press::Side(i));
+            }
+        }
+    }
     press
+}
+
+/// The outline of a pill, for a dashed stroke.
+fn pill_path(rect: Rect) -> Vec<Pos2> {
+    let r = rect.height() / 2.0;
+    let mut points = Vec::new();
+    for (centre, from) in [(pos2(rect.right() - r, rect.center().y), -0.25), (pos2(rect.left() + r, rect.center().y), 0.25)] {
+        points.extend((0..=12).map(|i| centre + egui::Vec2::angled((from + i as f32 / 24.0) * std::f32::consts::TAU) * r));
+    }
+    points.push(points[0]);
+    points
+}
+
+/// A side bet: quiet, cyan round it when something is on it. Its odds are in
+/// the hover and under Rules. True: pressed.
+fn pill(ui: &mut egui::Ui, stage: &Stage, rect: Rect, side: &Pill) -> bool {
+    let name = side.kind.name();
+    let on = !side.on.is_empty();
+    let enabled = side.enabled && ui.is_enabled();
+    let response = ui.interact(rect, ui.scope_id().with(("side", name)), if enabled { Sense::click() } else { Sense::hover() });
+    let said = if on { format!("{name} side bet, {}", side.on) } else { format!("{name} side bet, off") };
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, &said));
+    let lit = enabled && response.hovered();
+    let painter = ui.painter();
+    if on {
+        painter.rect_stroke(rect, rect.height() / 2.0, Stroke::new(1.5, kit::pal::cyan().gamma_multiply(if lit { 1.0 } else { 0.7 })), egui::StrokeKind::Inside);
+    } else {
+        let color = if lit { kit::pal::cyan() } else { kit::look().line };
+        painter.extend(egui::Shape::dashed_line(&pill_path(rect.shrink(0.5)), Stroke::new(1.0, color), 4.0, 3.0));
+    }
+    if response.has_focus() {
+        painter.rect_stroke(rect.expand(3.0), rect.height() / 2.0 + 3.0, Stroke::new(1.5, kit::look().accent_hover), egui::StrokeKind::Outside);
+    }
+    let ink = |c: Color32| if enabled || on { c } else { c.gamma_multiply(0.45) };
+    let amount = if on { side.on.as_str() } else { "+" };
+    let label = if on { kit::pal::cyan() } else if lit { kit::pal::text() } else { kit::pal::muted() };
+    // One line, made smaller until it goes in.
+    let mut k = 1.0;
+    let galley = loop {
+        let mut job = egui::text::LayoutJob::default();
+        let part = |font: egui::FontId, color: Color32, spacing: f32| egui::TextFormat { extra_letter_spacing: font.size * spacing, font_id: font, color, valign: egui::Align::Center, ..Default::default() };
+        job.append(&name.to_uppercase(), 0.0, part(kit::mono(stage.label(stage.pick(13.0, 10.0)) * k), ink(label), 0.08));
+        job.append(amount, stage.len(9.0) * k, part(kit::mono(stage.font(stage.pick(16.0, 12.0)) * k), ink(if on { kit::pal::warm_white() } else { label }), 0.0));
+        let galley = painter.layout_job(job);
+        if galley.size().x <= rect.width() - stage.len(12.0) || k < 0.6 {
+            break galley;
+        }
+        k *= 0.92;
+    };
+    painter.galley(rect.center() - galley.size() / 2.0, galley, kit::pal::text());
+    let pays: Vec<String> = side.kind.table().iter().map(|(what, times)| format!("{what}: {times} to 1")).collect();
+    let how = match side.kind {
+        SideKind::Pairs => "Your first two cards are a pair.",
+        SideKind::Poker => "Your two cards and the Walrus's open one, as a poker hand.",
+        SideKind::Bounty => "Your first two cards make 20.",
+    };
+    let response = if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
+    response.on_hover_text(format!("{name} side bet\n{how}\n\n{}\n\nA click raises it, then takes it off.", pays.join("\n"))).clicked() && enabled
+}
+
+/// A side bet that came in, under your total.
+pub(in crate::shell::games) fn side_badge(ui: &egui::Ui, stage: &Stage, words: &str) {
+    let painter = ui.painter();
+    let (right, y) = stage.pick((-146.0, 608.0), (-98.0, 404.0));
+    let room = stage.len(stage.pick(210.0, 150.0));
+    let r = top::words(painter, stage.mid(right - 8.0, y), Align2::RIGHT_TOP, room, words, &Type::label(stage, stage.pick(14.0, 10.0)), kit::pal::mint());
+    painter.rect_stroke(r.expand2(vec2(stage.len(8.0), stage.len(4.0))), 40.0, Stroke::new(1.2, kit::pal::mint().gamma_multiply(0.8)), egui::StrokeKind::Outside);
+    top::named(ui, r, words);
 }
 
 /// The treats that can be bet instead, small, at the right. Returns the one
 /// pressed.
 pub(in crate::shell::games) fn treats(ui: &mut egui::Ui, stage: &Stage, chosen: Option<Treat>, have: [u32; 2], moves: bool) -> Option<Treat> {
     let x = stage.pick(386.0, 270.0);
+    let top_y = rows(stage, false).amount + stage.pick(18.0, 6.0);
     let painter = ui.painter().clone();
     let label = Type::label(stage, stage.pick(13.0, 10.0));
-    top::words(&painter, stage.mid(x, stage.pick(340.0, 180.0)), Align2::CENTER_TOP, stage.len(stage.pick(190.0, 128.0)), "Or bet a treat", &label, kit::pal::muted());
+    top::words(&painter, stage.mid(x, top_y), Align2::CENTER_TOP, stage.len(stage.pick(190.0, 128.0)), "Or bet a treat", &label, kit::pal::muted());
     let mut pressed = None;
     for (i, treat) in [Treat::Sardine, Treat::Salmon].into_iter().enumerate() {
-        let (apart, w, y, h, picture) = stage.pick((88.0, 80.0, 366.0, 72.0, 44.0), (62.0, 58.0, 200.0, 52.0, 30.0));
+        let (apart, w, down, h, picture) = stage.pick((88.0, 80.0, 26.0, 72.0, 44.0), (62.0, 58.0, 20.0, 52.0, 30.0));
+        let y = top_y + down;
         let rect = stage.centred(x + apart * (i as f32 - 0.5), y, w, h);
         let name = treat.label();
         let (have, on) = (have[i], chosen == Some(treat));

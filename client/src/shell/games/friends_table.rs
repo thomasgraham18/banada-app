@@ -217,6 +217,7 @@ pub struct FriendsTable {
     said: bool,
     cloth: Cloth,
     bet: Bet,
+    sides: cards::SideBets,
     /// The finished round whose result stands, and since when.
     stood: Option<(u64, f64)>,
     /// The finished round that has had its moment (or was over before the
@@ -254,6 +255,7 @@ impl Default for FriendsTable {
             said: false,
             cloth: Cloth::default(),
             bet: Bet::of(25),
+            sides: Default::default(),
             stood: None,
             cleared: None,
             reacting: false,
@@ -303,7 +305,7 @@ fn checked(promise: &mut Option<Promise>, answer: &Answer, held: Option<Held>) -
 /// A chair's cards as a round of the rules, for its words and sums.
 fn round_of(chair: &Chair, answer: &Answer) -> Round {
     let bet = if chair.bet > 0 { chair.bet } else { chair.past_bet };
-    Round { stake: Stake::Shells(bet), dealer: answer.walrus.clone(), hands: chair.hands.clone(), asks: chair.asks, insured: chair.insured }
+    Round { stake: Stake::Shells(bet), dealer: answer.walrus.clone(), hands: chair.hands.clone(), asks: chair.asks, insured: chair.insured, sides: Vec::new() }
 }
 
 impl FriendsTable {
@@ -643,7 +645,8 @@ impl FriendsTable {
         let mut words = match mine {
             Some(chair) => {
                 let round = round_of(chair, answer);
-                let gain = chair.gain.unwrap_or(0);
+                // The hand's own: the side bets have their lines.
+                let gain = chair.gain.unwrap_or(0) - chair.sides.iter().map(|s| s.gain()).sum::<i64>();
                 let natural = round.hands.len() == 1 && rules::natural(&round.hands[0].cards) && gain > 0;
                 let unit = round_unit(answer, chair);
                 let amount = rules::in_shells(gain.unsigned_abs(), unit).short();
@@ -683,7 +686,7 @@ impl FriendsTable {
         let busy = cloth.busy(answer);
         let dealt = matches!(answer.phase, Phase::Asking | Phase::Picking);
         felt.my_buddy(ui, answer, faces[seat].as_ref(), !felt.bare && answer.over && !busy && chair.gain.is_some_and(|g| g > 0));
-        self.reactions(ui, &s, time);
+        self.reactions(ui, &s, felt.bare, time);
         if felt.bare {
             if chair.bet == 0 {
                 self.bets(ui, felt, desk, answer, time);
@@ -698,12 +701,21 @@ impl FriendsTable {
         let split = cloth.hands[seat].len() > 1;
         felt.my_hands(ui, answer, &|hand| (bet > 0).then(|| format!("bet {}", amount(bet * if hand.doubled { 2 } else { 1 }))));
 
+        let over = answer.over && !busy;
+        let laid = cloth.hands[seat].first().map_or(0, Vec::len);
+        if cloth.hands[seat].len() == 1 && laid >= 2 {
+            if let Some(words) = cards::side_won(&chair.sides, over, &amount) {
+                board::side_badge(ui, &s, &words);
+            }
+        }
         // What is on the line, at the right.
         if bet > 0 && !chair.hands.is_empty() && !(s.small && cloth.hands[seat].len() > 2) {
             let doubles: u32 = chair.hands.iter().map(|h| 1 + u32::from(h.doubled)).sum();
             let staked = bet * doubles + chair.insured;
             let mut under = Vec::new();
-            match chair.gain.filter(|_| answer.over && !busy) {
+            // The hand's own result: the side bets have their lines.
+            let beside: i64 = chair.sides.iter().map(|s| s.gain()).sum();
+            match chair.gain.filter(|_| over).map(|g| g - beside) {
                 Some(1..) => under.push(("won".to_owned(), kit::pal::mint())),
                 Some(0) => under.push(("bet back".to_owned(), kit::pal::muted())),
                 Some(_) => under.push(("lost".to_owned(), kit::pal::coral())),
@@ -715,6 +727,9 @@ impl FriendsTable {
             }
             if chair.insured > 0 && !answer.over {
                 under.push((format!("insurance {}", amount(chair.insured)), kit::pal::muted()));
+            }
+            if laid >= 2 {
+                under.extend(cards::side_lines(&chair.sides, over, &amount));
             }
             board::bet_column(ui, &s, &amount(staked), &under);
         }
@@ -758,18 +773,22 @@ impl FriendsTable {
         let amount = if chair.fun { chair.bet.to_string() } else { rules::in_shells(chair.bet.into(), chair.unit).short() };
         let win = gain_if(chair.bet, false, Outcome::Win).unsigned_abs();
         let line = if chair.fun { "for fun, no shells move".to_owned() } else { format!("win +{}", rules::in_shells(win, chair.unit).short()) };
-        let table = board::Board { several: true, title: "You're in", amount: &amount, line: &line, chips: None };
+        let table = board::Board { several: true, title: "You're in", amount: &amount, line: &line, chips: None, sides: None };
         board::board(ui, &s, &table, felt.moves);
-        self.betting_clock(ui, &s, answer);
-        board::low_line(ui, &s, s.span());
-        let bet = if chair.fun { "You're in for fun.".to_owned() } else { format!("You're in for {} shells.", rules::in_shells(chair.bet.into(), chair.unit).words()) };
+        self.betting_clock(ui, &s, board::bet_clock_y(&s), answer);
+        let beside: u32 = chair.sides.iter().map(|s| s.chips).sum();
+        let bet = match beside {
+            _ if chair.fun => "You're in for fun.".to_owned(),
+            0 => format!("You're in for {} shells.", rules::in_shells(chair.bet.into(), chair.unit).words()),
+            n => format!("You're in for {} shells, and {} on the side.", rules::in_shells(chair.bet.into(), chair.unit).words(), rules::in_shells(n.into(), chair.unit).words()),
+        };
         let when = if others_to_bet(answer) { "Cards come when everybody has bet, or when the time is up." } else { "The cards are on their way." };
         board::waiting(ui, &s, &format!("{bet} {when}"));
     }
 
-    fn betting_clock(&self, ui: &egui::Ui, s: &Stage, answer: &Answer) {
+    fn betting_clock(&self, ui: &egui::Ui, s: &Stage, y: f32, answer: &Answer) {
         if let Some((said, part, secs)) = self.clock(answer) {
-            board::clock(ui, s, board::bet_clock_y(s), part, secs, &said);
+            board::clock(ui, s, y, part, secs, &said);
         }
     }
 
@@ -799,7 +818,7 @@ impl FriendsTable {
             _ => format!("{} are at the table.", listed(&there)),
         };
         if felt.bare {
-            self.betting_clock(ui, &s, answer);
+            self.betting_clock(ui, &s, board::watch_clock_y(&s), answer);
         } else if !answer.over {
             if let Some((said, part, secs)) = self.clock(answer) {
                 board::clock(ui, &s, board::hand_clock_y(&s, false), part, secs, &said);
@@ -840,6 +859,14 @@ impl FriendsTable {
             self.bet.remember(n, then);
         }
         self.bet.at(unit, most);
+        let takes = answer.side_bets;
+        if let Some(chair) = answer.mine().filter(|c| c.past_bet > 0 && !c.fun) {
+            self.sides.remember(cards::side_chips(&chair.sides), chair.past_unit);
+        }
+        self.sides.at(unit);
+        let affords = rules::chips_in(shells, unit);
+        self.sides.keep_within(affords.saturating_sub(self.bet.n));
+        let beside = if takes { self.sides.total() } else { 0 };
         let n = self.bet.n;
         let worth = |chips: u32| rules::in_shells(chips.into(), unit).short();
         // Only if the shells are really the same.
@@ -850,39 +877,54 @@ impl FriendsTable {
             _ if same => format!("same as last time · {win}"),
             _ => win,
         };
-        let chips = CHIPS.map(|chip| board::Chip { value: chip, face: worth(chip), name: format!("Add {} shells to the bet", worth(chip)), fits: n + chip <= most });
-        let chips = board::Chips { list: chips, max: worth(most), max_on: most >= MIN_BET && n != most, undo: self.bet.can_undo(), clear: n > 0 };
+        let chips = CHIPS.map(|chip| board::Chip { value: chip, face: worth(chip), name: format!("Add {} shells to the bet", worth(chip)), fits: n + chip <= most.min(affords.saturating_sub(beside)) });
+        let max = most.min(affords.saturating_sub(beside));
+        let chips = board::Chips { list: chips, max: worth(max), max_on: max >= MIN_BET && n != max, undo: self.bet.can_undo(), clear: n > 0 || beside > 0 };
         let amount = worth(n);
-        let table = board::Board { several: true, title: "Place your bet", amount: &amount, line: &line, chips: Some(chips) };
+        let sides = takes.then(|| self.sides.pills(Some(affords.saturating_sub(n)), &worth));
+        let table = board::Board { several: true, title: "Place your bet", amount: &amount, line: &line, chips: Some(chips), sides };
         let press = board::board(ui, &s, &table, felt.moves);
-        self.betting_clock(ui, &s, answer);
-        board::low_line(ui, &s, s.span());
+        self.betting_clock(ui, &s, board::bet_clock_y(&s), answer);
 
         let fun = if n < MIN_BET { FUN_BET } else { n };
-        let rect = s.pick(s.mid_area(184.0, 678.0, 170.0, 60.0), s.mid_area(140.0, 448.0, 128.0, 60.0));
+        let button = board::low_place(ui, &s, true);
+        let (gap, wide) = s.pick((14.0, 130.0), (10.0, 112.0));
+        let rect = Rect::from_min_size(pos2(button.right() + s.len(gap), button.top() + s.len(4.0)), vec2(s.len(wide), button.height() - s.len(8.0)));
         let a = Action::new("Play for fun", "no shells", kit::pal::cyan());
         if ui.add_enabled_ui(free, |ui| top::action_button(ui, &s, rect, &a, felt.moves)).inner {
-            self.place(ui, desk, answer, fun, true);
+            self.place(ui, desk, answer, fun, [0; 3], true);
             return;
         }
-        let name = format!("Bet {}", worth(n.max(MIN_BET)));
+        let name = match beside {
+            0 => format!("Bet {}", worth(n.max(MIN_BET))),
+            side => format!("Bet {} + {}", worth(n.max(MIN_BET)), worth(side)),
+        };
         let line = if others_to_bet(answer) { "cards come when all bet, or time is up" } else { "cards come right away" };
         let limits = format!("bet {} to {}", worth(MIN_BET), worth(MAX_BET));
         let cant = match n {
             n if n < MIN_BET => Some(limits.as_str()),
-            n if rules::chips_in(shells, unit) < n => Some("not enough shells"),
+            n if affords < n + beside => Some("not enough shells"),
             _ => None,
         };
-        if ui.add_enabled_ui(free, |ui| board::coral(ui, &s, &name, line, cant, felt.moves)).inner {
+        if ui.add_enabled_ui(free, |ui| board::low_coral(ui, &s, true, &name, line, cant, felt.moves)).inner {
             self.bet.chose();
-            self.place(ui, desk, answer, n, false);
+            let sides = if takes { self.sides.chips() } else { [0; 3] };
+            self.place(ui, desk, answer, n, sides, false);
             return;
         }
         match press {
             Some(Press::Chip(chip)) => self.bet.set(n + chip),
             Some(Press::Max) => self.bet.set(most),
             Some(Press::Undo) => self.bet.undo(CHIPS),
-            Some(Press::Clear) => self.bet.set(0),
+            Some(Press::Clear) => {
+                self.bet.set(0);
+                self.sides.clear();
+            }
+            Some(Press::Side(i)) => {
+                self.sides.press(i, affords.saturating_sub(n));
+                ui.ctx().request_repaint();
+                return;
+            }
             None => return,
         }
         self.bet.chose();
@@ -890,17 +932,18 @@ impl FriendsTable {
     }
 
     /// Put a bet down: held and saved first, sent by `poll`.
-    fn place(&mut self, ui: &egui::Ui, desk: &mut Desk, answer: &Answer, amount: u32, fun: bool) {
+    fn place(&mut self, ui: &egui::Ui, desk: &mut Desk, answer: &Answer, amount: u32, sides: [u32; 3], fun: bool) {
         let round = answer.round;
-        if desk.igloo.update(|i| economy::table_bet(i, round, amount, fun)) {
+        let all = amount + sides.iter().sum::<u32>();
+        if desk.igloo.update(|i| economy::table_bet(i, round, all, fun)) {
             // This PC's share of the shuffle, picked after seeing the seal.
             let mut bytes = [0; 8];
             let salt = getrandom::fill(&mut bytes).map_or(0, |()| u64::from_le_bytes(bytes));
             // Without a seal or a salt of our own, nothing is claimed.
             self.promise = answer.seal.zip(answer.me).filter(|_| salt != 0).map(|(seal, seat)| Promise { round, seal, seat: seat as u8, bet: amount, salt });
             let unit = desk.igloo.get().held.map_or(Shells::ZERO, |h| h.unit);
-            let ask = Ask::Bet { round, amount, fun, salt, unit };
-            self.pending = Some(Pending { ask, more: if fun { 0 } else { amount } });
+            let ask = Ask::Bet { round, amount, fun, salt, unit, sides };
+            self.pending = Some(Pending { ask, more: if fun { 0 } else { all } });
             ui.ctx().request_repaint();
         }
     }
@@ -931,12 +974,16 @@ impl FriendsTable {
     }
 
     /// "React" under your buddy, and the four it opens.
-    fn reactions(&mut self, ui: &mut egui::Ui, s: &Stage, time: f64) {
+    fn reactions(&mut self, ui: &mut egui::Ui, s: &Stage, bare: bool, time: f64) {
         let wait = self.reacted + REACT_EVERY_MS as f64 / 1000.0 - time;
         if wait > 0.0 {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(wait));
         }
-        let rect = s.pick(s.mid_area(-449.0, 634.0, 90.0, 38.0), s.mid_area(-312.0, 424.0, 76.0, 28.0));
+        // Under your buddy, which stands higher while a hand is on.
+        let rect = match bare {
+            true => s.pick(s.mid_area(-466.0, 676.0, 92.0, 36.0), s.mid_area(-334.0, 428.0, 76.0, 28.0)),
+            false => s.pick(s.mid_area(-449.0, 634.0, 90.0, 38.0), s.mid_area(-312.0, 424.0, 76.0, 28.0)),
+        };
         if ui.add_enabled_ui(wait <= 0.0, |ui| top::action_button(ui, s, rect, &Action::new("React", "", kit::pal::cyan()).quiet(), false)).inner {
             self.reacting = !self.reacting;
             ui.ctx().request_repaint();
@@ -946,7 +993,8 @@ impl FriendsTable {
         }
         let whats = [("Cheer", "Cheer", Emote::Cheer), ("Gasp", "Gasp", Emote::Gasp), ("Laugh", "Laugh", Emote::Laugh), ("Facepalm", "Oh no", Emote::Facepalm)];
         for (i, (name, face, what)) in whats.into_iter().enumerate() {
-            let rect = if s.small { s.mid_area(-334.0 + 66.0 * (i % 2) as f32, 456.0 + 32.0 * (i / 2) as f32, 62.0, 28.0) } else { s.mid_area(-520.0 + 88.0 * i as f32, 682.0, 82.0, 34.0) };
+            let down = if bare { s.pick(40.0, 4.0) } else { 0.0 };
+            let rect = if s.small { s.mid_area(-334.0 + 66.0 * (i % 2) as f32, 456.0 + down + 32.0 * (i / 2) as f32, 62.0, 28.0) } else { s.mid_area(-520.0 + 88.0 * i as f32, 682.0 + down, 82.0, 34.0) };
             let a = Action::new(name, "", kit::pal::cyan()).quiet().shows(face);
             if ui.add_enabled_ui(wait <= 0.0, |ui| top::action_button(ui, s, rect, &a, false)).inner {
                 self.service.send(Ask::React { what });
@@ -965,7 +1013,7 @@ fn others_to_bet(answer: &Answer) -> bool {
 /// What a bet would bring by the rules, if the hand ended so.
 fn gain_if(bet: u32, doubled: bool, outcome: Outcome) -> i64 {
     let hand = Hand { cards: Vec::new(), doubled, done: true, outcome: Some(outcome) };
-    Round { stake: Stake::Shells(bet), dealer: Vec::new(), hands: vec![hand], asks: false, insured: 0 }.gain().shells
+    Round { stake: Stake::Shells(bet), dealer: Vec::new(), hands: vec![hand], asks: false, insured: 0, sides: Vec::new() }.gain().shells
 }
 
 fn move_words(chair: &Chair, round: &Round, unit: Shells) -> MoveWords {
@@ -1307,7 +1355,7 @@ mod tests {
         rig.settle();
         let desk_round = rig.table.service.answer().map(|a| a.round).unwrap_or(0);
         assert!(rig.igloo.update(|i| economy::table_bet(i, desk_round, 30, false)));
-        rig.table.pending = Some(Pending { ask: Ask::Bet { round: desk_round, amount: 30, fun: false, salt: 0, unit: Default::default() }, more: 30 });
+        rig.table.pending = Some(Pending { ask: Ask::Bet { round: desk_round, amount: 30, fun: false, salt: 0, unit: Default::default(), sides: [0; 3] }, more: 30 });
         let said = rig.settle();
         assert!(said.contains("You're in for 30 shells."), "{said}");
         assert_eq!((rig.igloo.get().shells, rig.igloo.get().held.map(|h| h.shells)), (70u32.into(), Some(30)));
@@ -1373,7 +1421,7 @@ mod tests {
         let answer = rig.table.service.answer().cloned().expect("a table");
         let mut desk = Desk { igloo: &mut rig.igloo, settings: &mut rig.settings, notes: &mut rig.notes, moves: true, village: &mut Default::default() };
         let table = &mut rig.table;
-        let mut out = rig.ctx.run_ui(Default::default(), |ui| table.place(ui, &mut desk, &answer, amount, false));
+        let mut out = rig.ctx.run_ui(Default::default(), |ui| table.place(ui, &mut desk, &answer, amount, [0; 3], false));
         out.textures_delta.clear();
     }
 
@@ -1434,7 +1482,7 @@ mod tests {
         // The site took the other PC's bet: another salt, the same shells.
         rig.table.service = Service::fake(std::sync::Arc::new(move |question| {
             site(match question {
-                Err(Ask::Bet { round, amount, fun, salt, unit }) => Err(Ask::Bet { round, amount, fun, salt: salt ^ 1, unit }),
+                Err(Ask::Bet { round, amount, fun, salt, unit, sides }) => Err(Ask::Bet { round, amount, fun, salt: salt ^ 1, unit, sides }),
                 other => other,
             })
         }));

@@ -858,7 +858,7 @@ impl World {
             let was = s.table.clone();
             match what {
                 0 => {
-                    let _ = blackjack::deal_at_home(s, stake, || seed);
+                    let _ = blackjack::deal_at_home(s, stake, [0; 3], || seed);
                 }
                 1 => blackjack::hit(s),
                 2 => blackjack::stand(s),

@@ -269,7 +269,7 @@ impl Twentyone {
             }
         }
         if let (true, Stake::Shells(n)) = (real, round.stake) {
-            let put = i64::from(n) * stakes + i64::from(round.insured);
+            let put = i64::from(n) * stakes + i64::from(round.insured) + i64::from(round.side_chips());
             self.pay(shells(put), shells(put + round.gain().shells));
         }
     }
