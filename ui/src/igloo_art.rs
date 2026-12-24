@@ -451,6 +451,19 @@ pub fn paint_nana_face(painter: &Painter, rect: Rect) {
     crate::buddy3d::paint_villager_head(painter, crate::model_files::Villager::NanaMoss, Rect::from_center_size(rect.center(), Vec2::splat(side)), Pose::default());
 }
 
+/// Nana Moss and Pip as they stand beside their counters: `t` seconds into
+/// standing about, `scale` points to a unit of their model, on `foot`. Unless
+/// `moves`, they stay at that moment.
+pub fn paint_nana(painter: &Painter, t: f64, moves: bool, foot: Pos2, scale: f32) {
+    crate::buddy3d::paint_villager(painter, crate::model_files::Villager::NanaMoss, "idle", t, moves, foot, scale, 0.0, Pose::default());
+}
+
+pub fn paint_pip(painter: &Painter, clip: &str, t: f64, moves: bool, foot: Pos2, scale: f32) {
+    use crate::{buddy3d, model_files::Villager};
+    let (clip, t) = if moves && buddy3d::villager_plays(Villager::Pip, clip, t) { (clip, t) } else { ("idle", t.max(0.0)) };
+    buddy3d::paint_villager(painter, Villager::Pip, clip, t, moves, foot, scale, 0.0, Pose::default());
+}
+
 /// Ellie Mae, the keeper of Banada, standing on `foot` (about 24 units high,
 /// `scale` points to a unit), `t` seconds into her move `clip`. Unless `moves`,
 /// she stays at that moment.

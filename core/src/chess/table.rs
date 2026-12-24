@@ -497,6 +497,11 @@ impl Rules for Table {
         (self.game.end().is_none() && !self.untimed).then(|| self.deadline())
     }
 
+    fn stood(&mut self, ms: u64) {
+        // The draw offers are counted in moves, so the turn's start is the only time.
+        self.since = self.since.saturating_add(ms);
+    }
+
     fn tick(&mut self, now: u64, _: &mut Dice) {
         if self.game.end().is_none() && !self.untimed && now >= self.deadline() {
             self.left[self.to_move()] = 0;

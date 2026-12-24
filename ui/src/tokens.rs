@@ -437,10 +437,6 @@ pub mod space {
     pub const XXL: f32 = 48.0;
 }
 
-/// Width of the app's left sidebar.
-pub const NAV_WIDTH: f32 = 260.0;
-/// The same, folded down to its icons.
-pub const NAV_FOLDED_WIDTH: f32 = 68.0;
 /// Height of the window's own title bar (the window has no Windows frame).
 pub const TITLE_BAR_HEIGHT: f32 = 36.0;
 /// Width of the scroll bar, which sits at the right edge of each page.

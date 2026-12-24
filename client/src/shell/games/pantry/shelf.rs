@@ -1,0 +1,141 @@
+//! The shelf under the line: the three treats, each to pick up and drag onto
+//! the buddy, to feed, and to buy.
+
+use super::*;
+
+/// A treat's picture, and the gap to its words.
+const ART: (f32, f32) = (190.0, 180.0);
+const GAP: f32 = 26.0;
+
+/// Where the treat comes from and what it does.
+fn about(treat: Treat) -> &'static str {
+    match treat {
+        Treat::Sardine if shelved(Game::SnowRun) => "+1 in the jar. The village's fishing hut brings them.",
+        Treat::Sardine => "+1 in the jar. Catch 25 fish in Snow Run to get one.",
+        Treat::Salmon => "+3 in the treat jar.",
+        Treat::Jelly if shelved(Game::PolarPulse) => "+5 in the jar. Not sold: you get one for growing up.",
+        Treat::Jelly => "+5 in the jar. Not sold: grow up or clear Polar Pulse perfectly.",
+    }
+}
+
+impl Pantry {
+    /// The treats and the words under them. Returns how far down they reach.
+    pub(super) fn treats(&mut self, ui: &mut egui::Ui, sheet: &Sheet, desk: &mut Desk, line: f32, stand: Rect) -> f32 {
+        let fit = sheet.fit;
+        let small = sheet.arrangement == Arrangement::Small;
+        let gap = if small { 18.0 } else { 40.0 };
+        let each = (sheet.size.x - 2.0 * gap) / 3.0;
+        // The first there is one of is the page's one lit button.
+        let lit = Treat::ALL.into_iter().find(|t| t.count(desk.igloo.get()) > 0);
+        let mut end: f32 = 0.0;
+        for (i, treat) in Treat::ALL.into_iter().enumerate() {
+            let x = i as f32 * (each + gap);
+            end = end.max(self.treat(ui, fit, desk, treat, Rect::from_min_size(pos2(x, line + 28.0), vec2(each, 0.0)), small, lit == Some(treat), stand));
+        }
+
+        let save = desk.igloo.get();
+        let favourite = if save.favourite_known {
+            format!("Favourite: {}.", favourite(desk.settings.get()).label())
+        } else {
+            "Favourite: still a secret.".to_owned()
+        };
+        let name = desk.name();
+        let words = format!("{favourite} {name} doesn't need treats and never goes without. They fill the jar, teach it tricks, and it likes them.");
+        let y = if small { end + 40.0 } else { (end + 30.0).max(sheet.size.y - 34.0) };
+        let painter = ui.painter().clone();
+        let more = fit.two_lines(&painter, sheet.size.x / 2.0, y, Align::Center, text, 23.0, kit::pal::muted(), sheet.size.x, &words);
+        let rect = Rect::from_min_max(fit.pos(0.0, y - 16.0), fit.pos(sheet.size.x, y + 16.0 + more));
+        let named = ui.interact(rect, ui.scope_id().with("never-hungry"), Sense::hover());
+        named.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
+        y + more + 30.0
+    }
+
+    /// One treat in `place` (units; its height is its own). `small`: the words
+    /// stand under the picture. Returns where it ends.
+    #[allow(clippy::too_many_arguments)]
+    fn treat(&mut self, ui: &mut egui::Ui, fit: Fit, desk: &mut Desk, treat: Treat, place: Rect, small: bool, lit: bool, stand: Rect) -> f32 {
+        let painter = ui.painter().clone();
+        let have = treat.count(desk.igloo.get());
+        let (x, y) = (place.left(), place.top());
+        let ready = self.ready(ui.input(|i| i.time));
+        let art = fit.rect(x, y, ART.0, ART.1);
+
+        // Picked up, and let go over the buddy or anywhere else.
+        let grab = ui.interact(art, ui.scope_id().with(("treat", treat.label())), if have > 0 && ready { Sense::drag() } else { Sense::hover() });
+        grab.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, have > 0 && ready, format!("Pick up {}", treat.label())));
+        if grab.drag_started() {
+            self.dragging = Some(treat);
+        }
+        let held = self.dragging == Some(treat);
+        let over = grab.hovered() && have > 0 && !held;
+        let picture = art.shrink(fit.len(10.0)).translate(vec2(0.0, if over { -fit.len(8.0) } else { 0.0 }));
+        let faint = have == 0 || held;
+        if faint {
+            let mut faded = painter.clone();
+            faded.multiply_opacity(0.3);
+            igloo_art::paint_food(&faded, picture, food(treat), true);
+        } else {
+            igloo_art::paint_food(&painter, picture, food(treat), true);
+        }
+        if have > 0 {
+            grab.clone().on_hover_cursor(CursorIcon::Grab);
+        }
+        if held && grab.drag_stopped() {
+            self.dragging = None;
+            if let Some(at) = ui.input(|i| i.pointer.latest_pos()).filter(|p| stand.contains(*p)) {
+                self.feed(ui, treat, at, desk);
+            }
+        }
+
+        // How many there are.
+        let count = painter.layout_no_wrap(have.to_string(), fit.font(mono, 27.0), kit::pal::warm_white());
+        let badge = vec2((count.size().x + fit.len(30.0)).max(fit.len(46.0)), count.size().y + fit.len(4.0));
+        let badge = Rect::from_min_size(art.right_bottom() - badge - vec2(0.0, fit.len(4.0)), badge);
+        painter.rect_filled(badge, badge.height() / 2.0, kit::look().ground);
+        painter.rect_stroke(badge, badge.height() / 2.0, Stroke::new(fit.len(2.0).max(1.0), kit::pal::amber()), egui::StrokeKind::Inside);
+        painter.galley(badge.center() - count.size() / 2.0, count, kit::pal::warm_white());
+
+        let (left, top, wide) = if small { (x, y + ART.1 + 24.0, place.width()) } else { (x + ART.0 + GAP, y + 24.0, place.width() - ART.0 - GAP) };
+        let name = fit.words(&painter, left, top, Align::Min, text_strong, 32.0, 0.0, kit::pal::warm_white(), wide, treat.label());
+        let known = desk.igloo.get().favourite_known && treat == favourite(desk.settings.get());
+        if known {
+            let after = (name.right() - fit.origin.x) / fit.k + 14.0;
+            let room = left + wide - after;
+            if room > 130.0 {
+                fit.label(&painter, after, top, Align::Min, 17.0, kit::pal::mint(), "Favourite");
+            }
+        }
+        let named = ui.interact(name, ui.scope_id().with(("treat-name", treat.label())), Sense::hover());
+        named.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{} · {have}", treat.label())));
+        let more = fit.two_lines(&painter, left, top + 42.0, Align::Min, text, 23.0, kit::pal::text_body(), wide, about(treat));
+
+        // Level with each other where the words allow.
+        let buttons = top + 42.0 + more.max(if small { 60.0 } else { 30.0 }) + 34.0;
+        let mut own = ui.new_child(egui::UiBuilder::new().id_salt(treat.label()).max_rect(ui.max_rect()));
+        let tall = 58.0;
+        let price = treat.price();
+        let both = if price.is_some() { wide.min(300.0) } else { wide.min(130.0) };
+        let feed_wide = if price.is_some() { (both - 14.0) * 0.43 } else { both };
+        let parts = [Part::Words("Feed")];
+        let mut feed = if lit { Button::lit("Feed", &parts) } else { Button::outline("Feed", &parts, kit::accent()) };
+        feed.enabled = have > 0 && ready;
+        let rect = fit.rect(left, buttons, feed_wide, tall);
+        if fit.button(&mut own, rect, &feed).clicked() {
+            self.feed(ui, treat, art.center(), desk);
+            // So that the eating is seen.
+            ui.scroll_to_rect(stand, None);
+        }
+        if let Some(price) = price {
+            let words = Shells::from(price).short();
+            let name = format!("Buy · {words}");
+            let parts = [Part::Words("Buy"), Part::Picture(Sticker::Shell, 26.0), Part::Words(&words)];
+            let mut buy = Button::outline(&name, &parts, kit::accent());
+            buy.enabled = desk.igloo.get().shells >= price;
+            buy.gap = 10.0;
+            if fit.button(&mut own, fit.rect(left + feed_wide + 14.0, buttons, both - feed_wide - 14.0, tall), &buy).clicked() {
+                desk.igloo.update(|s| economy::buy_treat(s, treat));
+            }
+        }
+        buttons + tall
+    }
+}

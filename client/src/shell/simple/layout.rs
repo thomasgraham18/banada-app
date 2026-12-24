@@ -642,7 +642,7 @@ fn capital(name: &str) -> String {
 
 // ------------------------------------------------------------- The reveal ---
 
-/// What stands over the village in the reveal: the buddy, the sidebar as it
+/// What stands over the village in the reveal: the buddy, the signpost as it
 /// will be, the sign small in the corner and "Come in".
 pub struct Reveal {
     pub stage: Stage,
@@ -651,7 +651,7 @@ pub struct Reveal {
     /// The buddy's foot (units) and size.
     pub foot: f32,
     pub buddy: Rect,
-    /// The sidebar.
+    /// The signpost.
     pub panel: Rect,
     /// The sign's card: its left (units).
     pub card_x: f32,
@@ -666,11 +666,13 @@ pub struct Reveal {
     pub come_in: Button,
 }
 
-pub fn reveal(rect: Rect, name: &str, said: &str, measure: &Measure) -> Reveal {
+/// `beside`: how wide the signpost is, in points.
+pub fn reveal(rect: Rect, beside: f32, name: &str, said: &str, measure: &Measure) -> Reveal {
     let wide = rect.width() >= rect.height() * SIDE_BY_SIDE;
     let k = if wide { (rect.height() / (TALL - TITLE)).min(rect.width() / NARROW) } else { (rect.width() / 1150.0).min(rect.height() / 1380.0) };
     let s = Stage::new(rect, k.max(0.05));
     let drop = s.drop();
+    let post = beside / s.k;
     let spare = s.width - WIDE;
     // Where the buddy stands, how big it is, and where his corner is.
     let (cx, foot, grow, walrus_x, walrus_base, walrus_w, words_x, wrap, words_top, button_top) = if wide {
@@ -679,15 +681,15 @@ pub fn reveal(rect: Rect, name: &str, said: &str, measure: &Measure) -> Reveal {
         let walrus_x = 1755.0 + s.width - WIDE;
         (cx, 975.0 + drop, grow.min((walrus_x - 395.0 - cx - 6.0) / 215.0).max(0.9), walrus_x, 1050.0 + drop, 330.0, walrus_x - 395.0, 250.0, 882.0 + drop, 1014.0 + drop)
     } else {
-        let cx = (262.0 + s.width) / 2.0;
+        let cx = (post + s.width) / 2.0;
         // His corner is a band of its own along the bottom.
         let bottom = s.height;
-        let grow = (1.0 + (s.height - TITLE - 1380.0).max(0.0) / 900.0).min((s.width - 302.0) / 430.0).min(1.5);
-        (cx, bottom - 370.0, grow, s.width - 190.0, bottom - 12.0, 340.0, 300.0, s.width - 300.0 - 380.0, bottom - 210.0, bottom - 340.0)
+        let grow = (1.0 + (s.height - TITLE - 1380.0).max(0.0) / 900.0).min((s.width - post - 40.0) / 430.0).min(1.5);
+        (cx, bottom - 370.0, grow, s.width - 190.0, bottom - 12.0, 340.0, post + 38.0, s.width - post - 38.0 - 380.0, bottom - 210.0, bottom - 340.0)
     };
     let size = 430.0 * grow;
     let buddy = s.area(cx - size / 2.0, foot - size, size, size);
-    let panel = s.area(0.0, TITLE, 262.0, s.height - TITLE);
+    let panel = Rect::from_min_size(rect.min, vec2(beside, rect.height()));
     let card_x = 1520.0 + s.width - WIDE;
     let card_x = if wide { card_x } else { s.width - 400.0 };
     let card = s.area(card_x, 70.0, 360.0, 220.0);
@@ -697,7 +699,7 @@ pub fn reveal(rect: Rect, name: &str, said: &str, measure: &Measure) -> Reveal {
     let name_y = if wide { 268.0 + drop * 0.4 } else { (290.0 + top + 40.0) / 2.0 };
     // As high as there is room for between the sign's card and the buddy.
     let tallest = if wide { 2.0 * (top + 40.0 - name_y).max(120.0) } else { top + 40.0 - 290.0 };
-    let widest = (760.0f32).min(2.0 * (cx - 290.0)).min(2.0 * (s.width - 20.0 - cx));
+    let widest = (760.0f32).min(2.0 * (cx - post - 28.0)).min(2.0 * (s.width - 20.0 - cx));
     let measured = |units: f32| measure(job(name, script(units * s.k), WHITE, f32::INFINITY));
     let most = measured(270.0);
     let fit = |wide: f32, tall: f32| 270.0 * (wide * s.k / most.x).min(tall * s.k / most.y).min(1.0);

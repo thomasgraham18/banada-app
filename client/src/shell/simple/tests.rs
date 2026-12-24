@@ -4,9 +4,10 @@ use banada_core::{
 };
 
 use banada_ui as kit;
-use eframe::egui::{self, pos2, Rect};
+use eframe::egui::{self, pos2, vec2, Rect};
 
 use super::*;
+use crate::shell::signpost;
 use crate::{
     services::account::{know, somebody},
     shell::sign_in::{door, Door},
@@ -322,11 +323,11 @@ fn the_reveal_fits_every_window() {
     let mut wrong = Vec::new();
     for window in windows() {
         for name in [NAME, "Bo"] {
-            let page = layout::reveal(window, name, &words::welcome_back(name), &measure);
+            let page = layout::reveal(window, signpost::width(vec2(window.width(), window.bottom())), name, &words::welcome_back(name), &measure);
             let what = format!("reveal {name} {}x{}", window.width(), window.bottom());
             let s = page.stage;
             let parts: Parts = vec![
-                ("sidebar", page.panel),
+                ("signpost", page.panel),
                 ("card", page.card),
                 ("name", page.name),
                 ("buddy", page.buddy),

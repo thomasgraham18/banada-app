@@ -247,9 +247,9 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
 
     // The chips lying there.
     let say = |n: u64| worth(money, n);
-    for at in 0..3 {
+    for (at, &bet) in bets.on.iter().enumerate() {
         let place = place_at(at);
-        let on = if treat.is_some() { Default::default() } else { bets.on[at] };
+        let on = if treat.is_some() { Default::default() } else { bet };
         solo.scene.pile(ui.painter(), places, Pile::Bet(place), on.main.into(), Spot::Bet(place), Width::BET, &say, false);
         for (i, kind) in SideKind::ALL.into_iter().enumerate() {
             let pile = side_pile(at, kind);
@@ -395,8 +395,8 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
 
     // Mr. Walrus's cards.
     let n = show.dealer.max(2);
-    for i in 0..show.dealer.min(first.dealer.len()) {
-        let face = (i != 1 || show.open()).then(|| first.dealer[i]);
+    for (i, &card) in first.dealer.iter().enumerate().take(show.dealer) {
+        let face = (i != 1 || show.open()).then_some(card);
         solo.scene.card(ui.painter(), places, (id, 0u32, i), places.dealer_card(n, i), face, false);
     }
     if show.dealer > 0 {

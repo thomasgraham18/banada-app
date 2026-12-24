@@ -2,157 +2,197 @@
 //! times the owner helped with this PC.
 
 use banada_core::remote_help::HelpSession;
-use banada_ui::{self as kit, space, text, text_strong, Tone};
-use eframe::egui::{self, RichText};
+use banada_ui::{
+    self as kit, fit, mono_bold,
+    pieces::{self, Plan, RowWords, Shape, Size},
+    sticker::{self, Sticker},
+    space, text, text_strong, Tone,
+};
+use eframe::egui::{self, vec2, Painter, Rect, RichText};
 
-use super::page_frame;
+use super::{buddy, page_frame};
 use crate::{
-    features::Cx,
+    features::{files, Cx},
     services::{
         notify::{Level, Notification},
         tasks::TaskInfo,
     },
 };
 
+/// A column's content.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Now,
+    Lately,
+    Help,
+}
+
 pub fn show(ui: &mut egui::Ui, cx: &mut Cx, past_help: &[HelpSession], owner: &str) {
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
-        kit::page_scroll(ui, |ui| {
+        pieces::page(ui, "activity", |ui, size| {
             let any = !cx.notes.is_empty();
-            let clear = kit::page_header(ui, "Activity", Some("What Banada is doing, and what it has done."), |ui| {
-                any && kit::secondary_button(ui, "Clear", true)
-            });
+            let clear = pieces::top(
+                ui,
+                size,
+                |ui| drop(pieces::title(ui, size, "Activity")),
+                |ui| any && pieces::Press::new("Clear").quiet().show(ui, size),
+            );
             if clear {
                 cx.notes.clear();
                 cx.tasks.clear_ended();
+                ui.ctx().request_repaint();
             }
-
-            let running: Vec<TaskInfo> = cx.tasks.running().cloned().collect();
-            let width = ui.available_width();
-            // Help from the owner has the right-hand column, where there is any.
-            let help = !past_help.is_empty();
-            let mut draw = |ui: &mut egui::Ui, side: kit::Side| {
-                if side == kit::Side::Right {
-                    if help {
-                        past(ui, past_help, owner);
-                    }
-                    return;
-                }
-                if !running.is_empty() {
-                    kit::section_label(ui, "In progress");
-                    ui.add_space(space::S);
-                    for task in &running {
-                        if task_card(ui, task) {
-                            cx.tasks.cancel(task.id);
-                        }
-                        ui.add_space(space::S);
-                    }
-                    ui.add_space(space::M);
-                }
-                notifications(ui, cx);
-            };
-            if help {
-                kit::split_wide(ui, WIDE, 0.6, draw);
-            } else if width >= WIDE {
-                ui.vertical(|ui| {
-                    ui.set_width(width);
-                    draw(ui, kit::Side::Left);
-                });
-            } else {
-                draw(ui, kit::Side::Left);
-            }
+            body(ui, size, cx, past_help, owner);
         });
     });
 }
 
-/// Wider than this and the page is in two columns.
-const WIDE: f32 = 1100.0;
-
-fn notifications(ui: &mut egui::Ui, cx: &Cx) {
-    kit::section_label(ui, "Notifications");
-    ui.add_space(space::S);
-    if cx.notes.is_empty() {
-        ui.label(RichText::new("Nothing yet. Installs and other work will show up here.").color(kit::pal::muted()));
-        return;
+fn body(ui: &mut egui::Ui, size: Size, cx: &mut Cx, past_help: &[HelpSession], owner: &str) {
+    let running: Vec<TaskInfo> = cx.tasks.running().cloned().collect();
+    let help = !past_help.is_empty();
+    // The columns, and what each holds.
+    let (mut columns, mut usual, mut vast): (Vec<Vec<Part>>, Vec<f32>, Vec<f32>) =
+        if size.shape == Shape::Vast && !running.is_empty() {
+            (vec![vec![Part::Now], vec![Part::Lately]], vec![1.1, 1.1], vec![1.1, 1.1])
+        } else {
+            (vec![vec![Part::Now, Part::Lately]], vec![1.45], vec![1.5])
+        };
+    if help {
+        columns.push(vec![Part::Help]);
+        usual.push(if columns.len() == 3 { 0.8 } else { 1.0 });
+        vast.push(if columns.len() == 3 { 0.8 } else { 1.0 });
     }
-    let notes: Vec<&Notification> = cx.notes.newest_first().collect();
-    let list = |ui: &mut egui::Ui, notes: &[&Notification]| {
-        kit::card(ui, |ui| {
-            for (i, note) in notes.iter().enumerate() {
-                if i > 0 {
-                    ui.separator();
+    let side_by_side: &[(usize, f32)] = if help { &[(0, 1.0), (1, 1.0)] } else { &[(0, 1.0)] };
+    let narrow = [side_by_side];
+    let plan = Plan { usual: &usual, vast: &vast, narrow: &narrow };
+    let mut cancel = None;
+    pieces::columns(ui, size, "activity", &plan, |ui, column| {
+        for &part in &columns[column] {
+            match part {
+                Part::Now if !running.is_empty() => {
+                    happening(ui, size, cx, &running, &mut cancel);
+                    pieces::gap(ui, size);
                 }
-                notification_row(ui, note);
+                Part::Now => {}
+                Part::Lately => lately(ui, size, cx, running.is_empty()),
+                Part::Help => past(ui, size, cx, past_help, owner),
             }
-        });
-    };
-    // With the room for it, newest down the left and on down the right.
-    if ui.available_width() >= WIDE && notes.len() > 1 {
-        let (first, rest) = notes.split_at(notes.len().div_ceil(2));
-        kit::split_wide(ui, WIDE, 0.5, |ui, side| list(ui, if side == kit::Side::Left { first } else { rest }));
-    } else {
-        list(ui, &notes);
-    }
-}
-
-fn past(ui: &mut egui::Ui, past_help: &[HelpSession], owner: &str) {
-    kit::section_label(ui, &format!("Help from {owner}"));
-    ui.add_space(space::S);
-    kit::card(ui, |ui| {
-        for (i, session) in past_help.iter().enumerate() {
-            if i > 0 {
-                ui.separator();
-            }
-            help_row(ui, session);
         }
     });
+    if let Some(id) = cancel {
+        cx.tasks.cancel(id);
+    }
+}
+
+fn happening(ui: &mut egui::Ui, size: Size, cx: &Cx, running: &[TaskInfo], cancel: &mut Option<crate::services::tasks::TaskId>) {
+    pieces::label(ui, size, "Happening now");
+    for (n, task) in running.iter().enumerate() {
+        ui.push_id(task.id, |ui| {
+            if task_card(ui, size, cx, task, n == 0) {
+                *cancel = Some(task.id);
+            }
+        });
+    }
+}
+
+/// A running task, the buddy walking along the first. True if Cancel was
+/// pressed.
+fn task_card(ui: &mut egui::Ui, size: Size, cx: &Cx, task: &TaskInfo, walking: bool) -> bool {
+    let around = size.px(6.0).round() as i8;
+    let inside = egui::Margin::symmetric(size.px(26.0).round() as i8, size.px(20.0).round() as i8);
+    let mut pressed = false;
+    let shown = egui::Frame::new().outer_margin(egui::Margin::same(around)).inner_margin(inside).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = size.px(8.0);
+        ui.horizontal(|ui| {
+            // What is at the right first, so the words wrap in what is left.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                pressed = task.cancellable && pieces::Press::new("Cancel").quiet().small().show(ui, size);
+                if let Some(f) = task.fraction {
+                    let percent = egui::RichText::new(format!("{:.0}%", f * 100.0)).font(size.font(text_strong, 20.0)).color(kit::accent());
+                    ui.add(egui::Label::new(percent).extend());
+                }
+                ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.add(egui::Label::new(RichText::new(&task.name).font(size.font(text_strong, 20.0)).color(kit::pal::text())).wrap());
+                    if !task.status.is_empty() {
+                        ui.add(egui::Label::new(RichText::new(&task.status).font(size.font(text, 17.0)).color(kit::pal::muted())).wrap());
+                    }
+                });
+            });
+        });
+        match task.fraction {
+            Some(f) if walking => pieces::walk(ui, size, f, None, None, files::walker(ui, cx.settings.get())),
+            Some(f) => drop(pieces::bar(ui, size, f, kit::accent())),
+            None => drop(ui.spinner()),
+        }
+    });
+    let rect = shown.response.rect.shrink(f32::from(around));
+    let radius = size.px(30.0);
+    let glow = kit::look().glow;
+    if glow > 0.0 {
+        fit::soft(ui.painter(), rect, radius, kit::accent().gamma_multiply(0.35 * glow), size.px(14.0), false);
+    }
+    ui.painter().rect_stroke(rect, radius, egui::Stroke::new(size.px(2.0).max(1.5), kit::accent()), egui::StrokeKind::Inside);
+    pressed
+}
+
+/// A sticker for a row, in the drawing's 50 by 46.
+fn picture(what: Sticker) -> impl Fn(&Painter, Rect) {
+    move |painter, rect| sticker::paint_in(painter, sticker::fitted(rect, what, 0.5), what, Default::default())
+}
+
+fn lately(ui: &mut egui::Ui, size: Size, cx: &Cx, idle: bool) {
+    if cx.notes.is_empty() {
+        if idle {
+            pieces::nothing(ui, size, Sticker::IglooAsleep, "All quiet", "Installs, downloads and news from friends show up here.");
+        }
+        return;
+    }
+    pieces::label(ui, size, "Lately");
+    let art = size.fit(egui::Pos2::ZERO).vec(50.0, 46.0);
+    for note in cx.notes.newest_first() {
+        let (what, color) = match note.level {
+            Level::Success => (Sticker::Gate, kit::pal::muted()),
+            Level::Info => (Sticker::Bell, kit::pal::muted()),
+            Level::Error => (Sticker::IceBlock2, Tone::Error.color()),
+        };
+        let paint = picture(what);
+        let said = RowWords { title: &note.title, tag: if note.read { "" } else { "New" }, words: &note.body, color };
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            pieces::row_with(ui, size, Some((art, &paint)), said, |ui| {
+                ui.label(RichText::new(&note.time).font(size.font(mono_bold, 15.5)).color(kit::pal::muted()));
+            });
+        });
+    }
 }
 
 /// One past session: who helped, how long, the note, and when.
-fn help_row(ui: &mut egui::Ui, session: &HelpSession) {
-    kit::split_row(
-        ui,
-        |ui| {
-            let title = if session.connected.is_some() {
-                format!("{} helped for {}", session.helper, session.length_words())
-            } else {
-                format!("{} didn't connect", session.helper)
-            };
-            ui.label(RichText::new(title).font(text_strong(14.0)).color(kit::pal::text()));
-            if !session.note.is_empty() {
-                ui.label(RichText::new(&session.note).font(text(13.0)).color(kit::pal::text_body()));
-            }
-        },
-        |ui| {
-            ui.label(RichText::new(mccp_core::time::local_words(session.asked)).font(kit::mono(12.0)).color(kit::pal::muted()));
-        },
-    );
-}
-
-/// A running task. Returns true if Cancel was pressed.
-fn task_card(ui: &mut egui::Ui, task: &TaskInfo) -> bool {
-    kit::card(ui, |ui| {
-        let ((), cancel) = kit::split_row(
-            ui,
-            |ui| {
-                ui.label(RichText::new(&task.name).font(text_strong(15.0)).color(kit::pal::text()));
-                if !task.status.is_empty() {
-                    ui.label(RichText::new(&task.status).color(kit::pal::text_body()));
-                }
-            },
-            |ui| task.cancellable && kit::secondary_button(ui, "Cancel", true),
-        );
-        ui.add_space(space::S);
-        match task.fraction {
-            Some(f) => {
-                kit::progress_bar_live(ui, f, ui.available_width());
-            }
-            None => {
-                ui.spinner();
-            }
-        }
-        cancel
-    })
-    .inner
+fn past(ui: &mut egui::Ui, size: Size, cx: &Cx, past_help: &[HelpSession], owner: &str) {
+    pieces::label(ui, size, &format!("Help from {owner}"));
+    let art = size.fit(egui::Pos2::ZERO).vec(50.0, 46.0);
+    let mine = buddy::has_buddy(cx.settings.get()).then(|| buddy::of(cx.settings.get()));
+    for session in past_help {
+        let helped = session.connected.is_some();
+        let title = if helped {
+            format!("{} helped for {}", session.helper, session.length_words())
+        } else {
+            format!("{} didn't connect", session.helper)
+        };
+        let when = mccp_core::time::local_words(session.asked);
+        let words = if session.note.is_empty() { when } else { format!("{}\n{when}", session.note) };
+        // The player's own buddy for a visit that happened, a lamp left on else.
+        let paint = |painter: &Painter, rect: Rect| match &mine {
+            Some(d) if helped => kit::buddy::paint_buddy(painter, d, rect.center_bottom(), rect.height(), Default::default()),
+            _ => picture(if helped { Sticker::Spyglass } else { Sticker::Lantern })(painter, rect),
+        };
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let said = RowWords { title: &title, tag: "", words: &words, color: kit::pal::muted() };
+            pieces::row_with(ui, size, Some((vec2(art.x, art.y), &paint)), said, |_| {});
+        });
+    }
 }
 
 /// One notification: coloured dot, title, details, time.
@@ -189,4 +229,37 @@ pub fn notification_row(ui: &mut egui::Ui, note: &Notification) {
             ui.label(RichText::new(&note.time).font(kit::mono(12.0)).color(kit::pal::muted()));
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::{notify::Notifications, settings::SettingsStore, tasks::Tasks};
+
+    #[test]
+    fn activity_fits() {
+        let mut tasks = Tasks::new(std::sync::Arc::new(|| {}));
+        let mut notes = Notifications::default();
+        let mut settings = SettingsStore::open(None).0;
+        settings.update(|s| s.buddy.name = "Biscuit".into());
+        notes.push(Level::Success, "Banada shader pack is saved", "In D:\\Banada downloads.");
+        notes.push(Level::Error, "A pack with a very long name indeed didn't install", "The game is still open. Close it, then try again.");
+        let (stop, wait) = std::sync::mpsc::channel::<()>();
+        tasks.spawn("Updating Banada SMP".to_owned(), move |r| {
+            r.progress(Some(0.4), "Getting 14 of 31 mods");
+            let _ = wait.recv();
+            crate::services::tasks::Ended::Finished(String::new())
+        });
+        let help = [HelpSession { id: "made-up".into(), helper: "Thomas".into(), asked: 1_790_000_000, connected: Some(1_790_000_060), ended: 1_790_001_500, note: "Fixed the Java version, updated the graphics driver.".into() }];
+        for help in [&help[..], &[]] {
+            crate::shell::sizes::fits("Activity", |ui| {
+                let ctx = ui.ctx().clone();
+                drop(tasks.poll());
+                let mut cx = Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx, friends: &[] };
+                show(ui, &mut cx, help, "Thomas");
+            });
+        }
+        notes.clear();
+        drop(stop);
+    }
 }

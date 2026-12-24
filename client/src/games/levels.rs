@@ -97,6 +97,14 @@ pub fn price_for(save: &IglooSave, k: u32) -> Option<Shells> {
     (k <= TOP - from).then(|| (from..from + k).map(|l| step_price(l, prestige)).sum())
 }
 
+/// What buying as many as the purse can (`most`) leaves in it, when that takes
+/// more than half: whoever offers it asks first. `None`: nothing to ask.
+pub fn left_after_most(save: &IglooSave) -> Option<Shells> {
+    let most = most(save);
+    let price = price_for(save, most).filter(|_| most > 1)?;
+    save.shells.checked_sub(price).filter(|left| price > *left)
+}
+
 /// How many levels the purse affords in one go.
 pub fn most(save: &IglooSave) -> u32 {
     let r = &save.rank;

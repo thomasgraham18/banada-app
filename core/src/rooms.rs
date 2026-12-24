@@ -146,6 +146,9 @@ pub trait Rules: Serialize + DeserializeOwned + Send + Sized + 'static {
     }
     /// It is `now`, at or past `next_due`.
     fn tick(&mut self, _now: u64, _dice: &mut Dice) {}
+    /// The room's clocks stood still for `ms` (a pot table with nobody there):
+    /// a game with a clock of its own moves it on by that much.
+    fn stood(&mut self, _ms: u64) {}
 }
 
 /// `Rules` without the type, so one room type holds any game.
@@ -164,6 +167,7 @@ pub trait Board: Send {
     fn timed_out(&mut self, seat: usize, now: u64, dice: &mut Dice) -> bool;
     fn next_due(&self) -> Option<u64>;
     fn tick(&mut self, now: u64, dice: &mut Dice);
+    fn stood(&mut self, ms: u64);
     fn save(&self) -> Value;
 }
 
@@ -210,6 +214,9 @@ impl<R: Rules> Board for R {
     }
     fn tick(&mut self, now: u64, dice: &mut Dice) {
         Rules::tick(self, now, dice)
+    }
+    fn stood(&mut self, ms: u64) {
+        Rules::stood(self, ms)
     }
     fn save(&self) -> Value {
         serde_json::to_value(self).unwrap_or_default()
@@ -340,6 +347,8 @@ pub struct Room {
     /// When a friend still in a pot game was last there. `None`: loaded, and
     /// not looked at since (`resume`). Not written down.
     heard: Option<u64>,
+    /// As written down (`Saved::stood_since`), until `resume` takes it.
+    stood_since: Option<u64>,
 }
 
 /// A room as it is written down.
@@ -364,6 +373,9 @@ pub struct Saved {
     settled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_in: Option<usize>,
+    /// Since when the clocks stood, if they did at the time of writing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stood_since: Option<u64>,
 }
 
 impl Room {
@@ -387,6 +399,7 @@ impl Room {
             last_in: None,
             back: false,
             heard: Some(now),
+            stood_since: None,
         }
     }
 
@@ -571,6 +584,8 @@ impl Room {
     /// `key`'s friend moves.
     pub fn play(&mut self, key: &str, m: &Value, now: u64, dice: &mut Dice) -> bool {
         let Some(seat) = self.seat_of(key) else { return false };
+        // A move may be the first thing since the friends came back.
+        self.go_on(now);
         let Some(board) = &mut self.board else { return false };
         if self.ended.is_some() {
             return false;
@@ -580,8 +595,10 @@ impl Room {
             return false;
         }
         self.touched = now;
-        // At Igloo 21 one seat may pick beat after beat: each gets its own wait.
-        if board.turn() != waiting || (self.kind.game == NightGame::Igloo21 && waiting.len() == 1) {
+        // At Igloo 21 all pick at once: the wait starts over with a new beat only,
+        // which the last pick brings (one seat may pick beat after beat).
+        let new_wait = if self.kind.game == NightGame::Igloo21 { waiting.len() == 1 } else { board.turn() != waiting };
+        if new_wait {
             self.since = now;
         }
         self.seats[seat].missed = 0;
@@ -614,7 +631,34 @@ impl Room {
     /// A pot room read back from disk: a restart costs nobody a turn.
     pub fn resume(&mut self, now: u64) {
         if self.stake.is_some() && self.heard.is_none() {
-            (self.since, self.touched, self.heard) = (now, now, Some(now));
+            // With nobody there when written down, the clocks stood from then.
+            // Else the turn under way begins again.
+            let from = self.stood_since.take().unwrap_or(self.since);
+            self.restart(from, now);
+            (self.touched, self.heard) = (now, Some(now));
+        }
+    }
+
+    /// Since when clocks that are stopped have stood: when a friend was last
+    /// there, and never before the turn under way began.
+    fn last_running(&self) -> u64 {
+        self.heard.map_or(self.since, |t| t.max(self.since))
+    }
+
+    /// The friends are back: start the clocks again, before anything is judged
+    /// by them.
+    fn go_on(&mut self, now: u64) {
+        if !self.stopped() && std::mem::take(&mut self.back) {
+            self.restart(self.last_running(), now);
+        }
+    }
+
+    /// The clocks have stood from `from` to `now`: the wait starts over, and a
+    /// game with its own clock is told.
+    fn restart(&mut self, from: u64, now: u64) {
+        self.since = now;
+        if let Some(board) = &mut self.board {
+            board.stood(now.saturating_sub(from));
         }
     }
 
@@ -665,9 +709,7 @@ impl Room {
         if self.ended.is_some() || self.stopped() {
             return false;
         }
-        if std::mem::take(&mut self.back) {
-            self.since = now;
-        }
+        self.go_on(now);
         let Some(board) = &self.board else { return false };
         let waiting = board.turn();
         let due = waiting.iter().filter_map(|&s| self.moves_at(s).map(|(t, style)| (t, s, style))).filter(|m| m.0 <= now).min_by_key(|m| m.0);
@@ -687,8 +729,10 @@ impl Room {
         } else {
             return false;
         }
-        // Each move gets its own wait, also when the turn stays.
-        if board.turn() != waiting || due.is_some() {
+        // Each move gets its own wait, also when the turn stays. Not within a beat
+        // of Igloo 21: one who keeps the others waiting gets no more time for it.
+        let new_wait = if self.kind.game == NightGame::Igloo21 && !own { waiting.len() == 1 } else { board.turn() != waiting || due.is_some() };
+        if new_wait {
             self.since = now;
         }
         if let Some(seat) = ran_out {
@@ -873,6 +917,10 @@ impl Room {
             stake: self.stake,
             settled: self.settled,
             last_in: self.last_in,
+            stood_since: match self.heard {
+                None => self.stood_since,
+                Some(_) => self.stopped().then(|| self.last_running()),
+            },
         }
     }
 
@@ -883,7 +931,7 @@ impl Room {
             Some(state) => Some((kind.load)(state)?),
             None => None,
         };
-        let Saved { id, seats, invited, options, players, started, ended, since, touched, stake, settled, last_in, .. } = saved;
-        Some(Room { id, kind, seats, invited, options, board, players, started, ended, since, touched, report: None, stake, settled, last_in, back: false, heard: None })
+        let Saved { id, seats, invited, options, players, started, ended, since, touched, stake, settled, last_in, stood_since, .. } = saved;
+        Some(Room { id, kind, seats, invited, options, board, players, started, ended, since, touched, report: None, stake, settled, last_in, back: false, heard: None, stood_since })
     }
 }

@@ -47,7 +47,7 @@ use banada_core::{
     song::Song,
 };
 
-use super::{account, log, settings::Settings, talk, village::Site};
+use super::{account, cuts::{cut, Cut}, log, settings::Settings, talk, village::Site};
 
 const EVERY: Duration = Duration::from_secs(60);
 /// After no answer (or a site that doesn't know lineups yet).
@@ -224,13 +224,13 @@ pub fn share(post: &mut CardPost, settings: &Settings, pc: impl FnOnce() -> Opti
         return;
     }
     post.quiet_games = settings.skip_games_talk;
-    if settings.share_pc_card {
+    if settings.share_pc_card && !cut(Cut::PcCard) {
         post.pc = pc();
     }
     if settings.share_song && !post.appear_offline {
         post.song = song.and_then(|s| s.cleaned());
     }
-    if settings.share_pack_activity && !post.appear_offline {
+    if settings.share_pack_activity && !cut(Cut::PackActivity) && !post.appear_offline {
         // With its own time, which the site cuts back to now if this PC's clock
         // was ahead: cut back here, it would be new (and sent) every second.
         post.news = settings.pack_news.clone().and_then(|n| Some(PackNews { t: n.t, ..n.cleaned(now)? }));
@@ -847,6 +847,22 @@ impl Friends {
         self.list = list;
     }
 
+    /// Those of a made-up lineup with these owners are playing Minecraft, and
+    /// nobody else is.
+    #[cfg(feature = "ui-testing")]
+    pub fn test_playing(&mut self, owners: &[&str]) {
+        use banada_core::buddy::Doing;
+        for friend in &mut self.list {
+            if owners.contains(&friend.owner.as_str()) {
+                (friend.status, friend.here) = (Some(Doing::Playing), true);
+            } else if friend.status == Some(Doing::Playing) {
+                friend.status = None;
+            }
+        }
+        let shown = self.list.clone();
+        self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), ..Answer::default() }));
+    }
+
     /// The first two friends of a made-up lineup sit at Igloo 21, or nobody.
     #[cfg(feature = "ui-testing")]
     pub fn test_at_table(&mut self, on: bool) {
@@ -1095,6 +1111,9 @@ mod tests {
         use banada_core::pc_card::{Verb, NEWS_SECONDS};
         let pc = || Some(PcCard { processor: "p".into(), ..PcCard::default() });
         let news = PackNews { pack: "Banada SMP".into(), version: "2".into(), verb: Verb::Updated, t: 100 };
+        // A cut one never goes out, whatever an old save says.
+        let card = || pc().filter(|_| !cut(Cut::PcCard));
+        let told = (!cut(Cut::PackActivity)).then(|| news.clone());
         let mut settings = Settings { pack_news: Some(news.clone()), ..Settings::default() };
         let shared = |settings: &Settings, appear_offline, now| {
             let mut post = CardPost { card: Some(friend("Me", true).card), appear_offline, ..CardPost::default() };
@@ -1103,11 +1122,11 @@ mod tests {
         };
         assert_eq!(shared(&settings, false, 200), (None, None), "both are off until switched on");
         settings.share_pc_card = true;
-        assert_eq!(shared(&settings, false, 200), (pc(), None));
+        assert_eq!(shared(&settings, false, 200), (card(), None));
         settings.share_pack_activity = true;
-        assert_eq!(shared(&settings, false, 200), (pc(), Some(news)));
-        assert_eq!(shared(&settings, true, 200), (pc(), None), "news would give them away");
-        assert_eq!(shared(&settings, false, 100 + NEWS_SECONDS), (pc(), None), "old news");
+        assert_eq!(shared(&settings, false, 200), (card(), told));
+        assert_eq!(shared(&settings, true, 200), (card(), None), "news would give them away");
+        assert_eq!(shared(&settings, false, 100 + NEWS_SECONDS), (card(), None), "old news");
         // This PC's clock was put back since: still the same news every second.
         assert_eq!(shared(&settings, false, 50), shared(&settings, false, 51));
         // No card (usage off, or no buddy): nothing at all.

@@ -14,6 +14,7 @@ use banada_ui::buddy::Hat;
 
 use super::growth;
 use crate::{
+    services::cuts::{cut, Cut},
     services::settings::{BuddySave, Settings},
     shell::Page,
 };
@@ -33,9 +34,16 @@ pub fn shelved_page(page: Page) -> bool {
     shelved(game)
 }
 
-/// An achievement that only a shelved game gives: not shown until it is won.
+/// An achievement nobody can win now, because its game is shelved or it was
+/// cut: not shown until it is won.
 pub fn shelved_feat(feat: Feat) -> bool {
-    matches!(feat, Feat::IceLegs | Feat::Avalanche | Feat::GoneFishing) && shelved(Game::SnowRun)
+    matches!(feat, Feat::IceLegs | Feat::Avalanche | Feat::GoneFishing) && shelved(Game::SnowRun) || pc_chore(feat) && cut(Cut::PcChores)
+}
+
+/// An achievement for looking after the PC.
+pub fn pc_chore(feat: Feat) -> bool {
+    use Feat::{CalmWinter, ClearSkies, DugOut, Handy, Lookout, MendedNet, WeatherReport};
+    matches!(feat, Handy | WeatherReport | ClearSkies | DugOut | Lookout | MendedNet | CalmWinter)
 }
 
 /// The achievements a player is shown: every one that can be won, and any won.

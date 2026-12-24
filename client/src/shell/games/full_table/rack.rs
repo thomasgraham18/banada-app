@@ -136,7 +136,12 @@ const CORAL_AIR: f32 = 18.0;
 /// The one call to action, filled coral ("Deal 360M + 480M" over a line).
 /// Its accessible name is `words`.
 pub(in crate::shell::games) fn coral(ui: &mut egui::Ui, places: &Places, words: &str, under: &str, enabled: bool) -> bool {
-    let area = places.area(places.coral());
+    coral_at(ui, places, places.coral(), words, under, enabled)
+}
+
+/// The same in `rect` (units), where a page's call is wider.
+pub(in crate::shell::games) fn coral_at(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str, under: &str, enabled: bool) -> bool {
+    let area = places.area(rect);
     let response = press(ui, id("coral"), area, words, enabled);
     let down = enabled && response.is_pointer_button_down_on();
     let k = if down { 0.98 } else { 1.0 };

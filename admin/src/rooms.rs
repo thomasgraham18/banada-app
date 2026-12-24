@@ -11,9 +11,11 @@
 //! file can't be read or written, no app is told anything about money
 //! (`Answer::pot` is `None`). Rooms for fun don't care.
 
+#[cfg(test)]
+use std::fs;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs, io,
+    io,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -86,6 +88,9 @@ struct Store {
     ledger: Option<pot::Ledger>,
     /// `rooms.json` can't be read: it is not written over.
     blind: bool,
+    /// Nor `gamenight.json`. Until it is read the server answers nothing
+    /// about rooms (`Live::readable`): what was played would be lost.
+    book_blind: bool,
     /// No pot is written before this.
     pay_after: u64,
     /// Tickets posted and not yet written as used, and when.
@@ -97,21 +102,11 @@ struct Store {
 /// The rooms written down. A damaged file is set aside: its tickets are then
 /// unknown, so the buy-ins come back.
 fn saved_rooms(dir: &Path) -> io::Result<Vec<Saved>> {
-    let bytes = match fs::read(dir.join(FILE)) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(e),
-    };
-    if let Ok(saved) = serde_json::from_slice(&bytes) {
-        return Ok(saved);
-    }
-    dues::set_aside(dir, FILE)?;
-    Ok(Vec::new())
+    dues::open(dir, FILE)
 }
 
 impl Store {
     fn open(dir: PathBuf, rev: u64, kinds: Kinds, words: Words) -> Store {
-        let book = fs::read(dir.join(BOOK)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let mut store = Store {
             gate: Gate::open(&dir),
             dir,
@@ -120,12 +115,13 @@ impl Store {
             rev,
             friends: Friends::new(),
             seen: BTreeMap::new(),
-            book,
+            book: Book::default(),
             unsaved: false,
             kinds,
             words,
             ledger: None,
             blind: true,
+            book_blind: true,
             pay_after: 0,
             new_tickets: BTreeMap::new(),
         };
@@ -136,6 +132,12 @@ impl Store {
     /// Read what couldn't be read yet. `true` if something now could.
     fn reopen(&mut self) -> bool {
         let mut read = false;
+        // Before the rooms: a paid one's result goes into the book.
+        if self.book_blind {
+            if let Ok(book) = dues::open(&self.dir, BOOK) {
+                (self.book, self.book_blind, read) = (book, false, true);
+            }
+        }
         if self.blind {
             if let Ok(saved) = saved_rooms(&self.dir) {
                 for room in saved.into_iter().filter_map(|s| Room::load(s, self.kinds)) {
@@ -161,7 +163,7 @@ impl Store {
 
     /// A pot room that has paid already is gone: `rooms.json` was behind.
     fn drop_paid(&mut self) {
-        let Some(ledger) = self.ledger.as_ref().filter(|_| !self.blind) else { return };
+        let Some(ledger) = self.ledger.as_ref().filter(|_| !self.blind && !self.book_blind) else { return };
         self.next = self.next.max(ledger.last_room().map_or(0, |id| id + 1));
         let (paid, rest): (Vec<Room>, Vec<Room>) = std::mem::take(&mut self.rooms).into_iter().partition(|r| r.stake().is_some() && ledger.paid(r.id));
         self.rooms = rest;
@@ -175,7 +177,7 @@ impl Store {
 
     /// May pot rooms go on? Not while what they owe or hold is unknown.
     fn pot_open(&self) -> bool {
-        self.ledger.is_some() && !self.blind
+        self.ledger.is_some() && !self.blind && !self.book_blind
     }
 
     /// Hand a paid pot room's result to the book.
@@ -192,7 +194,9 @@ impl Store {
         }
         let saved: Vec<Saved> = self.rooms.iter().map(Room::save).collect();
         let all = || -> io::Result<()> {
-            dues::write(&self.dir, BOOK, &serde_json::to_vec(&self.book)?)?;
+            if !self.book_blind {
+                dues::write(&self.dir, BOOK, &serde_json::to_vec(&self.book)?)?;
+            }
             if !self.blind {
                 dues::write(&self.dir, FILE, &serde_json::to_vec(&saved)?)?;
             }
@@ -580,6 +584,16 @@ impl Live {
         store.answer(key, pc, now)
     }
 
+    /// Has Game Night's book been read? Tried again if not. While it hasn't,
+    /// nothing about the rooms is answered or told to the book.
+    pub fn readable(&self) -> bool {
+        let mut store = self.locked();
+        if store.book_blind && store.reopen() {
+            store.changed();
+        }
+        !store.book_blind
+    }
+
     /// Do something with Hold'em's or Igloo 21's news for Game Night.
     pub(crate) fn book<T>(&self, change: impl FnOnce(&mut Book, u64) -> T) -> T {
         let mut store = self.locked();
@@ -748,6 +762,38 @@ mod tests {
     }
 
     /// "Carry on later": kept over days from then on, through a restart.
+    #[test]
+    fn a_book_that_cant_be_read_is_not_written_over() {
+        let dir = temp("book-locked");
+        fs::create_dir_all(dir.join(BOOK)).unwrap();
+        let mut store = store(&dir);
+        store.changed();
+        store.save();
+        assert!(store.book_blind && dir.join(BOOK).is_dir());
+        // Let go of: it is read, not replaced by what was in memory.
+        fs::remove_dir(dir.join(BOOK)).unwrap();
+        fs::write(dir.join(BOOK), r#"{"won":{"site-a":3}}"#).unwrap();
+        store.changed();
+        store.save();
+        assert!(fs::read_to_string(dir.join(BOOK)).unwrap().contains(r#""site-a":3"#));
+        assert!(store.reopen() && !store.book_blind);
+        store.changed();
+        store.save();
+        assert!(fs::read_to_string(dir.join(BOOK)).unwrap().contains(r#""site-a":3"#));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_damaged_book_is_set_aside() {
+        let dir = temp("book-junk");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(BOOK), b"{nonsense").unwrap();
+        assert!(!store(&dir).book_blind);
+        let aside = fs::read_dir(&dir).unwrap().filter_map(Result::ok).find(|f| f.file_name().to_string_lossy().starts_with("gamenight.damaged-"));
+        assert_eq!(fs::read(aside.unwrap().path()).unwrap(), b"{nonsense");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_live_game_that_turns_slow_is_kept() {
         let dir = temp("later");

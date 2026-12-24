@@ -351,71 +351,70 @@ pub fn paint_project(painter: &Painter, project: Project, foot: Pos2, size: f32,
 
 // --------------------------------------------------------------- Preview ---
 
-/// The picked thing in place, small, with the player's buddy: the market's
-/// right-hand picture.
-pub fn preview(painter: &Painter, rect: Rect, what: Piece, d: &Dressed, finishes: &Finishes, time: Option<f64>) {
+/// The picked thing in place with the player's buddy: the market's stage.
+/// The ground is `ground`; the place behind it is the caller's to paint.
+pub fn preview(painter: &Painter, rect: Rect, ground: f32, what: Piece, d: &Dressed, finishes: &Finishes, time: Option<f64>) {
     let inks = Inks::now();
     let glow = art::glow_color(d.buddy.glow);
-    let ground = rect.bottom() - 32.0;
     let middle = rect.center().x;
-    let line = || paint_path(painter, None, rect.left() + 14.0, rect.right() - 14.0, ground);
+    // Drawn for a stage 300 by 240 points, and as much bigger as this one is.
+    let k = (rect.width() / 300.0).min(rect.height() / 240.0);
     let buddy = |x: f32, full: f32| {
-        art::paint_stage(painter, d, super::standing(d, pos2(x, ground), full * d.relative_size()), full, Pose::default(), None);
+        // All of it, aura and hat, stays in the picture.
+        let full = (full * k).min((ground - rect.top()) / (1.35 * d.relative_size()).max(0.1));
+        art::paint_stage(painter, d, super::standing(d, pos2(x, ground), full * d.relative_size()), full, Pose::default(), time);
     };
-    let igloo = |x: f32, k: f32| {
-        let house = Rect::from_min_size(pos2(x - IGLOO.x * k / 2.0, ground - IGLOO.y * k), IGLOO * k);
+    let igloo = |x: f32, size: f32| {
+        let size = size * k;
+        let house = Rect::from_min_size(pos2(x - IGLOO.x * size / 2.0, ground - IGLOO.y * size), IGLOO * size);
         art::paint_little_igloo(painter, house, glow);
         house
     };
     match what {
         Piece::Decor(thing) if thing.on_igloo() => {
-            line();
-            let house = igloo(middle - 36.0, 1.3);
+            let house = igloo(middle - 56.0 * k, 1.8);
             paint_mounted(painter, &[thing], house, true, time, finishes);
-            buddy(middle + 66.0, 76.0);
+            buddy(middle + 90.0 * k, 90.0);
         }
         Piece::Decor(thing) if thing.place() == Place::Spot => {
-            line();
-            finished(painter, finishes, thing, time, |p| paint_thing(p, thing, middle - 46.0, ground, 1.5, glow));
-            buddy(middle + 46.0, 76.0);
+            igloo(middle - 80.0 * k, 1.4);
+            finished(painter, finishes, thing, time, |p| paint_thing(p, thing, middle + 6.0 * k, ground + 6.0 * k, 1.7 * k, glow));
+            buddy(middle + 100.0 * k, 90.0);
         }
         Piece::Decor(thing) => {
-            let houses = [igloo(rect.left() + 56.0, 1.0), igloo(rect.right() - 56.0, 1.0)];
+            let houses = [igloo(rect.left() + 64.0 * k, 1.1), igloo(rect.right() - 64.0 * k, 1.1)];
             let path = (thing.place() == Place::Path).then_some(thing);
-            let (from, to) = (rect.left() + 14.0, rect.right() - 14.0);
+            let (from, to) = (rect.left() + 14.0 * k, rect.right() - 14.0 * k);
             if thing == Decor::Bunting {
-                paint_path(painter, path, from, to, ground);
-                finished(painter, finishes, thing, time, |p| paint_bunting(p, &houses, ground, 1.0));
+                paint_bunting_over(painter, finishes, time, &houses, ground, k);
             } else if let Some(path) = path {
                 finished(painter, finishes, path, time, |p| paint_path(p, Some(path), from, to, ground));
-            } else {
-                paint_path(painter, None, from, to, ground);
             }
-            buddy(middle, 70.0);
+            buddy(middle, 90.0);
             if thing.place() == Place::Sky {
                 let save = VillageSave { owned: vec![thing], out: vec![thing], ..Default::default() };
-                let sky = Rect::from_min_max(rect.min + vec2(14.0, 16.0), pos2(rect.right() - 14.0, rect.top() + 92.0));
+                let sky = Rect::from_min_max(rect.min + vec2(14.0, 16.0) * k, pos2(rect.right() - 14.0 * k, rect.top() + 120.0 * k));
                 paint_sky(painter, sky, &save, None, finishes);
             }
         }
         Piece::Project(project) => {
-            line();
-            let size = 1.3;
-            paint_project(painter, project, pos2(middle - 40.0, ground), size, &[glow], true, None);
-            buddy(rect.right() - 48.0, 68.0);
+            paint_project(painter, project, pos2(middle - 40.0 * k, ground), 1.3 * k, &[glow], true, None);
+            buddy(rect.right() - 48.0 * k, 68.0);
         }
         Piece::Goal(goal) => {
-            line();
-            paint_goal(painter, goal, pos2(middle - 40.0, ground), 1.3);
-            buddy(rect.right() - 48.0, 68.0);
+            paint_goal(painter, goal, pos2(middle - 40.0 * k, ground), 1.3 * k);
+            buddy(rect.right() - 48.0 * k, 68.0);
         }
         _ => {
-            line();
-            buddy(middle - 50.0, 80.0);
-            let place = Rect::from_center_size(pos2(middle + 50.0, ground - 66.0), Vec2::splat(120.0));
+            buddy(middle - 50.0 * k, 80.0);
+            let place = Rect::from_center_size(pos2(middle + 50.0 * k, ground - 66.0 * k), Vec2::splat(120.0 * k));
             village_art::paint_fit(painter, what, place, inks.accent);
         }
     }
+}
+
+fn paint_bunting_over(painter: &Painter, finishes: &Finishes, time: Option<f64>, houses: &[Rect], ground: f32, k: f32) {
+    finished(painter, finishes, Decor::Bunting, time, |p| paint_bunting(p, houses, ground, k));
 }
 
 #[cfg(test)]

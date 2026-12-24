@@ -202,11 +202,54 @@ fn the_story_fits_untold_and_told() {
     });
 }
 
+#[test]
+fn every_part_of_a_story_fits() {
+    for heard in [1, 2, 4] {
+        fits_everywhere(&format!("{heard} heard"), &[Tab::Story], |settings, _, _| {
+            settings.update(|s| (s.buddy.name, s.buddy.days) = ("Snickerdoodle Bumble".into(), 400));
+            BuddyUi::default().test_tell(settings, heard);
+            Shelf::default()
+        });
+    }
+}
+
+#[test]
+fn every_species_has_its_pictures_and_no_stage_to_come_shows() {
+    use story_art::Age;
+    for &species in banada_core::buddy::Species::ALL {
+        let story = crate::shell::buddy::story::of(species).expect("a story");
+        for (i, chapter) in story.chapters.iter().enumerate() {
+            for beat in 0..chapter.beats.len() {
+                let shot = story_art::of(species, i, beat);
+                for stage in Stage::ALL {
+                    let shown = story_art::at_age(&dressed(stage), shot.age);
+                    assert!(shown.stage <= stage, "{species:?} {i} {beat}");
+                    assert!(shot.age != Age::Woke || shown.stage == Stage::Hatchling);
+                }
+            }
+        }
+    }
+}
+
 /// With the reroll's two buddies under the moods: the most it ever shows.
 #[test]
 fn the_about_tab_fits() {
     fits_everywhere("Choosing", &[Tab::About], |settings, _, _| {
         settings.update(|s| (s.buddy.name, s.buddy.reroll) = ("Snickerdoodle Bumble".into(), Some(Reroll { offer: banada_core::buddy::Species::Seal, done: false })));
+        Shelf::default()
+    });
+}
+
+/// Before the reroll, with no other animal to try, and with none to have.
+#[test]
+fn the_other_states_of_the_about_tab_fit() {
+    fits_everywhere("Offered", &[Tab::About], |settings, friends, _| {
+        friends.make_up(2);
+        settings.update(|s| s.buddy.name = "Snickerdoodle Bumble".into());
+        Shelf::default()
+    });
+    fits_everywhere("Chose", &[Tab::About], |settings, _, _| {
+        settings.update(|s| (s.buddy.name, s.buddy.chosen) = ("Pip".into(), true));
         Shelf::default()
     });
 }

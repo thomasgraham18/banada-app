@@ -4,7 +4,7 @@
 
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
-use eframe::egui::{pos2, vec2, Color32, ColorImage, Context, Painter, Rect, TextureHandle, TextureOptions};
+use eframe::egui::{pos2, vec2, Color32, ColorImage, Context, Painter, Pos2, Rect, TextureHandle, TextureOptions};
 
 use super::{
     ground::{self, Built},
@@ -24,7 +24,8 @@ const AURORA_PIXELS: f32 = 0.2;
 /// What a picture is made of.
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Key {
-    area: [i32; 2],
+    /// The scene's space, and how far it goes on beside it.
+    area: [i32; 3],
     pixels: [u32; 2],
     friends: usize,
     built: Built,
@@ -53,11 +54,11 @@ pub struct Backdrop {
 }
 
 fn key(layout: &Layout, built: Built, ctx: &Context) -> Key {
-    let size = layout.scene.size() * ctx.pixels_per_point();
+    let size = layout.ground().size() * ctx.pixels_per_point();
     let most = MOST.min(ctx.input(|i| i.max_texture_side) as f32);
     let fit = (most / size.max_elem()).min(1.0);
     Key {
-        area: [layout.area.width().round() as i32, layout.area.height().round() as i32],
+        area: [layout.area.width().round() as i32, layout.area.height().round() as i32, layout.beside.round() as i32],
         pixels: [(size.x * fit).round().max(1.0) as u32, (size.y * fit).round().max(1.0) as u32],
         friends: layout.plots.len(),
         built,
@@ -65,8 +66,8 @@ fn key(layout: &Layout, built: Built, ctx: &Context) -> Key {
     }
 }
 
-fn picture(view: [f32; 2], body: &str, pixels: [u32; 2]) -> Option<ColorImage> {
-    let rgba = sprite::render([0.0, 0.0, view[0], view[1]], body, pixels)?;
+fn picture(view: Rect, body: &str, pixels: [u32; 2]) -> Option<ColorImage> {
+    let rgba = sprite::render(ground::view_box(view), body, pixels)?;
     Some(ColorImage::from_rgba_premultiplied(pixels.map(|v| v as usize), &rgba))
 }
 
@@ -76,8 +77,8 @@ fn images(layout: &Layout, key: Key) -> Option<Images> {
     let sky = ground::aurora_view(layout);
     let small = [(sky.x * AURORA_PIXELS).round() as u32, (sky.y * AURORA_PIXELS).round() as u32];
     Some(Images {
-        ground: picture(ground::view(layout).into(), &body, key.pixels)?,
-        aurora: picture(sky.into(), &ground::aurora(&palette), small)?,
+        ground: picture(ground::view(layout), &body, key.pixels)?,
+        aurora: picture(Rect::from_min_size(Pos2::ZERO, sky), &ground::aurora(&palette), small)?,
     })
 }
 
@@ -97,13 +98,14 @@ impl Backdrop {
         if self.making.is_none() && self.failed != Some(asked) && self.shown.as_ref().is_none_or(|s| s.key != asked) {
             self.make(ctx, layout.clone(), asked);
         }
-        let painter = painter.with_clip_rect(layout.scene.intersect(painter.clip_rect()));
+        let ground = layout.ground();
+        let painter = painter.with_clip_rect(ground.intersect(painter.clip_rect()));
         let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         let Some(shown) = &self.shown else {
-            painter.rect_filled(layout.scene, 0, Palette::of(theme()).sky_mid);
+            painter.rect_filled(ground, 0, Palette::of(theme()).sky_mid);
             return;
         };
-        painter.image(shown.ground.id(), layout.scene, whole, Color32::WHITE);
+        painter.image(shown.ground.id(), ground, whole, Color32::WHITE);
         let sky = Rect::from_min_size(layout.scene.min, vec2(layout.map.x, ground::SKY) * layout.scale);
         painter.image(shown.aurora.id(), sky, whole, Color32::WHITE.gamma_multiply(aurora.clamp(0.0, 1.0)));
     }

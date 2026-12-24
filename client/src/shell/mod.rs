@@ -11,10 +11,13 @@ mod check_page;
 mod credits;
 mod home;
 mod optins_page;
+pub(crate) mod pc_tools;
 mod player;
-mod settings_page;
+mod settings;
 mod sign_in;
+mod signpost;
 mod simple;
+pub(crate) use simple::simple as is_simple;
 mod snow_run;
 #[cfg(test)]
 pub(crate) mod sizes;
@@ -28,12 +31,12 @@ mod test_village;
 mod wrapped;
 
 use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews, visit::Treat};
-use banada_ui::{self as kit, space, NAV_FOLDED_WIDTH, NAV_WIDTH, TITLE_BAR_HEIGHT};
+use banada_ui::{self as kit, space, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
 use std::{sync::Arc, time::Instant};
 
 use crate::{
-    features::{self, Cx, Feature, Group},
+    features::{self, Cx, Feature},
     games::{economy::fished, gift, visits},
     services::{
         account::{self, Account},
@@ -53,6 +56,7 @@ use crate::{
         jam::Jam,
         games_running::GameWatch,
         playtime::Playtime,
+        cuts::{cut, Cut},
         optins,
         doorbell::Doorbell,
         friends::{self, CardTable, Friends, Mine},
@@ -62,23 +66,6 @@ use crate::{
         updates::Updates,
     },
 };
-
-/// Request help and the lines under it, at the bottom of the sidebar.
-const NAV_BOTTOM: f32 = 160.0;
-/// The same with the buddy on top of them.
-const NAV_BOTTOM_BUDDY: f32 = 250.0;
-/// The lowest a line of the sidebar gets.
-const NAV_ENTRY_MIN: f32 = 28.0;
-/// How much lower an entry inside a section is than the lines around it.
-const NAV_SUB_LESS: f32 = 8.0;
-/// Below this height the folded sidebar packs its icons closer.
-const NAV_FOLDED_LOW: f32 = 560.0;
-/// The lowest an icon's line gets then.
-const NAV_ICON_MIN: f32 = 22.0;
-/// Size of the logo on top of it.
-const NAV_LOGO: f32 = 48.0;
-/// Seconds it takes to fold or unfold.
-const FOLDING: f32 = 0.22;
 
 /// Which page is showing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -115,6 +102,8 @@ pub enum Page {
 /// Something a page asks the shell to do (collected while drawing).
 pub enum Nav {
     Go(Page),
+    /// Back from a PC tool: Settings, on This PC.
+    ThisPc,
     /// Something moved, put out or put away in Home's Arrange mode.
     Yard(crate::games::yard::Change),
     /// Press a feature card's button (index into `features`).
@@ -150,6 +139,8 @@ pub enum Nav {
     GiveShare,
     /// "Okay" to Home's line about this PC.
     PcSeen,
+    /// Home's line about the hands of the day.
+    Hands,
 }
 
 pub struct App {
@@ -163,9 +154,9 @@ pub struct App {
     /// The background check for new content (feeds the features).
     content: ContentChecks,
     /// Settings' "Send to Thomas" form.
-    report: settings_page::ReportForm,
+    report: settings::ReportForm,
     /// Which of Settings' tabs is showing.
-    settings_tab: settings_page::Tab,
+    settings_ui: settings::State,
     /// "Request help": the owner sees and controls this PC for a while.
     help: help_bar::HelpBar,
     /// The Check my PC page.
@@ -196,6 +187,8 @@ pub struct App {
     jam: Jam,
     /// Per friend: the Jam last told of, and when.
     jams_told: std::collections::HashMap<String, (banada_core::jam::JamLink, Instant)>,
+    /// Hands won at Igloo 21 when last looked, to see the next one.
+    hands_won: Option<u64>,
     /// Signing in with Discord.
     account: Account,
     buddy: buddy::BuddyUi,
@@ -204,6 +197,8 @@ pub struct App {
     games: games::Games,
     /// Everyone else's buddies.
     friends: Friends,
+    /// Gifts and visits put in the igloo that the site isn't told of yet.
+    unsaved_got: Vec<String>,
     /// How long the visiting buddy has been watched.
     visitor_time: buddy::visit::Watch,
     /// When Banada started (seconds since 1970).
@@ -295,6 +290,9 @@ impl App {
         let year = year::Recorder::new(data_dir.clone());
         // After that: the install id is what its file is sealed with.
         let games = games::Games::new(data_dir, &mut settings);
+        if let Some((level, title, body)) = games.igloo.loaded().note() {
+            notes.push(level, title, body);
+        }
         let account = Account::open(&mut settings);
         crate::services::updates::report_unfinished(&mut notes);
         crate::services::help::clean_up();
@@ -304,6 +302,7 @@ impl App {
                 notes: &mut notes,
                 settings: &mut settings,
                 egui: &cc.egui_ctx,
+                friends: &[],
             };
             features::all(&mut cx)
         };
@@ -319,7 +318,7 @@ impl App {
             updates: Updates::default(),
             content: ContentChecks::default(),
             report: Default::default(),
-            settings_tab: Default::default(),
+            settings_ui: Default::default(),
             help: Default::default(),
             pc_check: Default::default(),
             disk_space: Default::default(),
@@ -336,11 +335,13 @@ impl App {
             voice: Default::default(),
             jam: Default::default(),
             jams_told: Default::default(),
+            hands_won: None,
             account,
             buddy: Default::default(),
             snow_run: Default::default(),
             games,
             friends: Default::default(),
+            unsaved_got: Vec::new(),
             visitor_time: Default::default(),
             started: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()),
             year,
@@ -421,7 +422,6 @@ impl App {
                 app.page = if shelf { Page::Buddy } else { Page::Home };
             }
         }
-        app.open_group_of(app.page);
         app.buddy.welcome = welcome;
         app
     }
@@ -519,6 +519,21 @@ impl App {
         self.content.owner().unwrap_or("the owner").to_owned()
     }
 
+    /// What Settings is told about the rest of Banada (but WinUtil's page).
+    fn settings_around(&mut self) -> settings::Around {
+        let found = self.pc_check.found();
+        let pc_found = (!found.is_empty()).then(|| found.iter().filter(|f| f.level > banada_core::pc::Level::Fine).count());
+        let friend = self.friends.others().first().map(|f| if f.owner.is_empty() { f.card.name.clone() } else { f.owner.clone() });
+        settings::Around {
+            winutil: None,
+            desk_away: self.desk_buddy.away(),
+            friend,
+            song: self.media.song().map(|s| (s.title, s.artist)),
+            pc_found,
+            moves: self.buddy.moves(),
+        }
+    }
+
     fn page_id(&self, page: Page) -> &'static str {
         match page {
             Page::Home => "home",
@@ -588,9 +603,9 @@ impl App {
         // Arriving at Settings for something: open the tab it is on.
         if page == Page::Settings {
             if self.updates.available().is_some() {
-                self.settings_tab = settings_page::Tab::Updates;
+                self.settings_ui.open(settings::Tab::Updates);
             } else if matches!(self.page, Page::Igloo21 | Page::Holdem) {
-                self.settings_tab = settings_page::Tab::Friends;
+                self.settings_ui.open(settings::Tab::Friends);
             }
         }
         self.wrapped.close();
@@ -600,7 +615,6 @@ impl App {
             self.buddy.seen();
         }
         self.page = page;
-        self.open_group_of(page);
         let id = self.page_id(page).to_owned();
         self.settings.update(|s| s.last_page = id);
     }
@@ -656,6 +670,7 @@ impl App {
             tasks,
             notes,
             settings,
+            friends,
             ..
         } = self;
         let mut cx = Cx {
@@ -663,6 +678,7 @@ impl App {
             notes,
             settings,
             egui: ctx,
+            friends: friends.others(),
         };
         for feature in features.iter_mut() {
             feature.poll(&mut cx);
@@ -799,7 +815,7 @@ impl App {
                     self.notes.push(Level::Success, title, body);
                 }
             }
-            self.friends.got(gifts.into_iter().map(|g| g.id));
+            self.unsaved_got.extend(gifts.into_iter().map(|g| g.id));
             // Something it wore may have been taken away.
             let owned = &self.games.igloo.get().owned;
             if self.settings.get().buddy.wear.is_some_and(|w| !owned.contains(&w)) {
@@ -807,6 +823,14 @@ impl App {
             }
         }
         self.visits(ctx);
+        // The site hears "got" only once the igloo with them in is on disk.
+        if !self.unsaved_got.is_empty() {
+            if self.games.igloo.on_disk() {
+                self.friends.got(self.unsaved_got.drain(..));
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(200));
+            }
+        }
         match self.friends.mine() {
             Some(Mine::Known(me)) => self.settings.update(|s| account::know(s, *me)),
             Some(Mine::Waiting) => self.settings.update(|s| s.account.iter_mut().for_each(|a| a.approved = false)),
@@ -855,7 +879,7 @@ impl App {
         let shares = shares_song(settings);
         // While sharing a Jam, also to see when the music has stopped.
         let hosting = self.jam.link().is_some();
-        let listens = !crate::services::pretend::on() && (shares || hosting || (!self.hidden && (dances || !settings.skip_player)));
+        let listens = !crate::services::pretend::on() && (shares || hosting || (!self.hidden && (dances || settings.show_player)));
         self.media.listen(listens, self.hidden, || {
             let ctx = ctx.clone();
             Box::new(move || ctx.request_repaint())
@@ -916,7 +940,7 @@ impl App {
                 }
                 self.notes.push(Level::Success, title, body);
             }
-            self.friends.got(came.into_iter().map(|v| v.id));
+            self.unsaved_got.extend(came.into_iter().map(|v| v.id));
         }
         self.backs(ctx);
         for (key, treat) in self.friends.reached() {
@@ -1121,10 +1145,14 @@ impl App {
         if self.hidden {
             self.games.hidden();
         } else if buddy::has_buddy(self.settings.get()) {
-            let counting = in_entry(self.page, Page::Buddy) && kit::smooth::watched(ctx);
+            let counting = (self.page == Page::Buddy || is_game(self.page)) && kit::smooth::watched(ctx);
             if let Some(again) = self.games.poll(self.settings.get(), self.friends.others(), counting, &mut self.notes) {
                 ctx.request_repaint_after(again);
             }
+        }
+        let won = self.games.igloo.get().stats.twentyone.won();
+        if self.hands_won.replace(won).is_some_and(|had| won > had) {
+            self.buddy.did(&Deed::CardHand, &mut self.settings, &mut self.notes);
         }
         // After `hidden`: the seat it gives up is said at once.
         let cards = self.games.poll_table(ctx, self.friends.others(), self.friends.crown(), &mut self.notes);
@@ -1167,368 +1195,11 @@ impl App {
         }
         self.tray_shows = Some((dressed, holding, words));
     }
-
-    /// The left navigation, folded down to its icons if the player likes.
-    /// Folding slides it, and halfway there the one look fades into the other.
-    fn nav_panel(&mut self, ui: &mut egui::Ui) -> Option<Nav> {
-        if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::B)) {
-            self.fold_sidebar(ui.ctx());
-        }
-        // In a narrow window (zoomed in) it folds by itself, unless the
-        // player opens it there. That doesn't touch their setting.
-        let narrow = narrow(ui.ctx());
-        if !narrow {
-            self.opened_narrow = false;
-        }
-        let folded = if narrow { !self.opened_narrow } else { self.settings.get().sidebar_folded };
-        let time = if self.buddy.moves() { FOLDING } else { 0.0 };
-        let open = ui.ctx().animate_bool_with_time_and_easing(
-            egui::Id::unique("shell-nav-open"),
-            !folded,
-            time,
-            egui::emath::easing::cubic_in_out,
-        );
-        let panel = egui::Panel::left("shell-nav")
-            .exact_size(egui::lerp(NAV_FOLDED_WIDTH..=NAV_WIDTH, open))
-            .resizable(false)
-            .frame(egui::Frame::new().fill(kit::look().ground))
-            .show(ui, |ui| {
-                let panel = ui.max_rect();
-                ui.set_clip_rect(panel.intersect(ui.clip_rect()));
-                // Each look keeps its own width while the panel slides, so
-                // nothing in it is squeezed on the way.
-                let full = open > 0.5;
-                let (width, side) = if full { (NAV_WIDTH, 30.0) } else { (NAV_FOLDED_WIDTH, 10.0) };
-                let inside = egui::Rect::from_min_max(
-                    panel.min + egui::vec2(side, 6.0),
-                    egui::pos2(panel.left() + width - side, panel.bottom() - space::L),
-                );
-                let look = egui::UiBuilder::new().id_salt(full).max_rect(inside).layout(egui::Layout::top_down(egui::Align::Min));
-                let mut ui = ui.new_child(look);
-                ui.set_opacity((open * 2.0 - 1.0).abs());
-                ui.spacing_mut().item_spacing.y = 6.0;
-                if full { self.nav_full(&mut ui) } else { self.nav_folded(&mut ui) }
-            });
-        // The sidebar's edge: a faint line.
-        let edge = panel.response.rect;
-        ui.painter().vline(
-            edge.right(),
-            edge.y_range(),
-            egui::Stroke::new(1.0, kit::accent().gamma_multiply(0.2)),
-        );
-        panel.inner
-    }
-
-    fn fold_sidebar(&mut self, ctx: &egui::Context) {
-        if narrow(ctx) {
-            self.opened_narrow = !self.opened_narrow;
-        } else {
-            self.settings.update(|s| s.sidebar_folded = !s.sidebar_folded);
-        }
-    }
-
-    /// The navigation from top to bottom, each section's entries together.
-    fn nav_entries(&self) -> Vec<Entry> {
-        let entry = |icon, label: &str, page, dot, group| Entry { icon, label: label.to_owned(), page, dot, group };
-        // Something new to look at in Activity (not while looking at it).
-        let unread = self.notes.unread() > 0 && self.page != Page::Activity;
-        let activity_dot = unread || self.tasks.any_running();
-        let update_dot = self.updates.available().is_some();
-        let mut grouped: Vec<Entry> = self
-            .features
-            .iter()
-            .enumerate()
-            .map(|(i, f)| entry(f.icon(), f.title(), Page::Feature(i), false, f.group()))
-            .collect();
-        grouped.push(entry(kit::Icon::Pulse, "Game hours", Page::Hours, false, Some(Group::Play)));
-        // A stable sort: within a section the order above stays. A feature
-        // without a section comes first, under Home.
-        grouped.sort_by_key(|e| e.group);
-
-        let mut entries = vec![entry(kit::Icon::Home, "Home", Page::Home, false, None)];
-        if buddy::has_buddy(self.settings.get()) {
-            // The buddy's own line, right under Home: its page, its games and
-            // its things.
-            entries.push(entry(kit::Icon::Games, &games_label(&self.settings.get().buddy.name), Page::Buddy, false, None));
-        }
-        entries.append(&mut grouped);
-        entries.push(entry(kit::Icon::Pulse, "Activity", Page::Activity, activity_dot, None));
-        entries.push(entry(kit::Icon::Sliders, "Settings", Page::Settings, update_dot, None));
-        entries
-    }
-
-    fn is_minecraft(&self, page: Page) -> bool {
-        matches!(page, Page::Feature(i) if self.features[i].id() == "minecraft")
-    }
-
-    fn group_open(&self, group: Group) -> bool {
-        self.settings.get().sidebar_groups.get(group.id()).copied().unwrap_or(group.open_at_first())
-    }
-
-    fn set_group_open(&mut self, group: Group, open: bool) {
-        self.settings.update(|s| {
-            s.sidebar_groups.insert(group.id().to_owned(), open);
-        });
-    }
-
-    /// Open the section the page shown is in, so the sidebar says where the
-    /// player is. They can close it again.
-    fn open_group_of(&mut self, page: Page) {
-        let group = self.nav_entries().into_iter().find(|e| in_entry(page, e.page)).and_then(|e| e.group);
-        if let Some(group) = group.filter(|&g| !self.group_open(g)) {
-            self.set_group_open(group, true);
-        }
-    }
-
-    fn nav_full(&mut self, ui: &mut egui::Ui) -> Option<Nav> {
-        let mut nav = None;
-        let logo = kit::logo(ui, NAV_LOGO).rect;
-        let corner = egui::Rect::from_center_size(
-            egui::pos2(ui.max_rect().right() - 10.0, logo.center().y),
-            egui::Vec2::splat(32.0),
-        );
-        let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(corner));
-        if kit::icon_button(&mut corner, kit::Icon::Sidebar, egui::Vec2::splat(32.0), "Fold the sidebar (Ctrl+B)").clicked() {
-            self.fold_sidebar(ui.ctx());
-        }
-        let entries = self.nav_entries();
-        let rows = nav_rows(&entries, |g| self.group_open(g), self.page);
-        let inside = rows.iter().filter(|r| matches!(r, Row::Entry(i) if entries[*i].group.is_some())).count();
-        // Every section open in the smallest window: the lines move closer.
-        let gap = ui.spacing().item_spacing.y;
-        let tightest = rows.len() as f32 * (NAV_ENTRY_MIN + gap) - inside as f32 * NAV_SUB_LESS;
-        // What is left under the gap below the logo, added with the lines.
-        let room = ui.available_height() - space::XL;
-        if tightest > room - NAV_BOTTOM {
-            ui.spacing_mut().item_spacing.y = 2.0;
-        }
-        let gap = ui.spacing().item_spacing.y;
-        let height = nav_entry_height(room, gap, rows.len(), inside);
-        let lines = rows.len() as f32 * (height + gap) - inside as f32 * NAV_SUB_LESS;
-        // At the bottom: the app's version and when content was
-        // last checked, in small mono capitals. Laid out first, so that the
-        // lines get what is left and can't run into it.
-        let footer = self.content.short_lines();
-        let owner = self.owner();
-        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-            ui.spacing_mut().item_spacing.y = 4.0;
-            // Bottom-up: the last line first.
-            for line in footer.iter().rev() {
-                kit::mono_label(ui, line, 11.0, kit::pal::muted(), 0.06);
-            }
-            kit::mono_label(ui, concat!("Banada ", env!("CARGO_PKG_VERSION")), 11.0, kit::pal::muted(), 0.06);
-            ui.add_space(space::M);
-            // The buddy is on top of these, if there is room.
-            if ui.available_height() - space::XL - lines > 170.0 && buddy::has_buddy(self.settings.get()) {
-                nav = self.buddy.footer(ui, &self.settings, self.games.igloo.get(), self.page == Page::Buddy).or(nav.take());
-                ui.add_space(space::M);
-            }
-            let help = ui.scope(|ui| self.help.nav_button(ui, &owner)).response.rect;
-            if self.pointing() {
-                tour::point_at(ui, help);
-            }
-            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                // When tight the empty space under the logo goes first, and
-                // then the lines close up. Zoomed in, they scroll.
-                let tight = space::XL + lines > ui.available_height();
-                ui.spacing_mut().item_spacing.y = if tight { 0.0 } else { gap };
-                let height = if tight {
-                    let each = (ui.available_height() + inside as f32 * NAV_SUB_LESS) / rows.len() as f32;
-                    each.floor().clamp(NAV_ENTRY_MIN, height)
-                } else {
-                    ui.add_space(space::XL);
-                    height
-                };
-                egui::ScrollArea::vertical()
-                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                    .show(ui, |ui| {
-                        // Numbers count the lines at the left edge, so closing a section
-                        // doesn't renumber anything.
-                        let mut number = 0;
-                        for row in rows {
-                            match row {
-                                Row::Head { group, open, lit, dot } => {
-                                    number += 1;
-                                    if kit::nav_group(ui, number, group.label(), open, lit, dot, height).clicked() {
-                                        self.set_group_open(group, !open);
-                                    }
-                                }
-                                Row::Entry(i) => {
-                                    let e = &entries[i];
-                                    let here = in_entry(self.page, e.page);
-                                    let response = if e.group.is_some() {
-                                        kit::nav_sub_entry(ui, &e.label, here, e.dot, height - NAV_SUB_LESS)
-                                    } else {
-                                        number += 1;
-                                        let label = match e.page {
-                                            Page::Buddy => fit_games_label(ui, number, &self.settings.get().buddy.name),
-                                            _ => e.label.clone(),
-                                        };
-                                        kit::nav_entry_sized(ui, Some(number), &label, here, e.dot, height)
-                                    };
-                                    if self.pointing() && self.is_minecraft(e.page) {
-                                        tour::point_at(ui, response.rect);
-                                    }
-                                    if response.clicked() {
-                                        nav = Some(Nav::Go(e.page));
-                                    }
-                                }
-                            }
-                        }
-                    });
-            });
-        });
-        nav
-    }
-
-    /// Only icons, each at the height it has in the full one.
-    fn nav_folded(&mut self, ui: &mut egui::Ui) -> Option<Nav> {
-        let mut nav = None;
-        let logo = ui.painter().layout_no_wrap("Banada".to_owned(), kit::script(NAV_LOGO), kit::pal::warm_white()).size().y;
-        // A low window (zoomed in) has less above the icons.
-        let low = ui.available_height() < NAV_FOLDED_LOW;
-        let size = egui::vec2(ui.available_width(), if low { 32.0 } else { logo });
-        if kit::icon_button(ui, kit::Icon::Sidebar, size, "Unfold the sidebar (Ctrl+B)").clicked() {
-            self.fold_sidebar(ui.ctx());
-        }
-        ui.add_space(if low { space::S } else { space::XL });
-        let entries = self.nav_entries();
-        if low {
-            ui.spacing_mut().item_spacing.y = 2.0;
-        }
-        let height = nav_entry_height(ui.available_height(), ui.spacing().item_spacing.y, entries.len(), 0);
-        let owner = self.owner();
-        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-            if buddy::has_buddy(self.settings.get()) {
-                nav = self.buddy.small_footer(ui, &self.settings, self.page == Page::Buddy).or(nav.take());
-            }
-            let help = ui.scope(|ui| self.help.nav_icon(ui, &owner)).response.rect;
-            if self.pointing() {
-                tour::point_at(ui, help);
-            }
-            // The icons get what is left, close up to fit in it, and scroll
-            // rather than run into the buddy. All of them show, their section
-            // open or not.
-            let room = ui.available_height() / entries.len() as f32;
-            if room < height + ui.spacing().item_spacing.y {
-                ui.spacing_mut().item_spacing.y = 2.0;
-            }
-            let height = (room - ui.spacing().item_spacing.y).floor().clamp(NAV_ICON_MIN, height);
-            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                egui::ScrollArea::vertical()
-                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                    .show(ui, |ui| {
-                        for Entry { icon, label, page, dot, .. } in entries {
-                            let response = kit::nav_icon(ui, icon, &label, in_entry(self.page, page), dot, height);
-                            if self.pointing() && self.is_minecraft(page) {
-                                tour::point_at(ui, response.rect);
-                            }
-                            if response.clicked() {
-                                nav = Some(Nav::Go(page));
-                            }
-                        }
-                    });
-            });
-        });
-        nav
-    }
-}
-
-/// Too narrow for the full sidebar beside a page.
-fn narrow(ctx: &egui::Context) -> bool {
-    ctx.content_rect().width() < kit::zoom::NARROW
-}
-
-/// One page in the sidebar.
-struct Entry {
-    icon: kit::Icon,
-    label: String,
-    page: Page,
-    /// Something new to see there.
-    dot: bool,
-    group: Option<Group>,
-}
-
-/// One line of the unfolded sidebar.
-#[derive(Debug, PartialEq)]
-enum Row {
-    /// A section's head. `lit` and `dot`: it is closed and hides the page
-    /// shown, or something new.
-    Head { group: Group, open: bool, lit: bool, dot: bool },
-    /// The entry with this index.
-    Entry(usize),
-}
-
-/// The lines to draw: a head before each section, and its entries if open.
-fn nav_rows(entries: &[Entry], open: impl Fn(Group) -> bool, current: Page) -> Vec<Row> {
-    let mut rows = Vec::new();
-    let mut last = None;
-    for (i, entry) in entries.iter().enumerate() {
-        let Some(group) = entry.group else {
-            rows.push(Row::Entry(i));
-            last = None;
-            continue;
-        };
-        let open = open(group);
-        if last != Some(group) {
-            let inside = || entries.iter().filter(move |e| e.group == Some(group));
-            rows.push(Row::Head {
-                group,
-                open,
-                lit: !open && inside().any(|e| in_entry(current, e.page)),
-                dot: !open && inside().any(|e| e.dot),
-            });
-            last = Some(group);
-        }
-        if open {
-            rows.push(Row::Entry(i));
-        }
-    }
-    rows
-}
-
-/// The sidebar's line for the buddy and its games.
-fn games_label(name: &str) -> String {
-    format!("{name} & games")
-}
-
-/// `games_label` with the buddy's name cut short where the line, numbered
-/// `number`, is too narrow for all of it.
-fn fit_games_label(ui: &egui::Ui, number: usize, name: &str) -> String {
-    let room = ui.available_width();
-    let wide = |label: &str| ui.painter().layout_no_wrap(format!("{number:02}  {label}"), kit::mono(14.0), kit::pal::text()).size().x;
-    let mut label = games_label(name);
-    let mut kept = name.chars().count();
-    while wide(&label) > room && kept > 1 {
-        kept -= 1;
-        let short: String = name.chars().take(kept).collect();
-        label = games_label(&format!("{}…", short.trim_end()));
-    }
-    label
 }
 
 /// A page of the buddy's games and shops.
 fn is_game(page: Page) -> bool {
     matches!(page, Page::GameNight | Page::Fair | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::SnowRun | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket)
-}
-
-/// Is `current` the page of this sidebar entry? The buddy's entry stays lit on
-/// every page of its games and shops.
-fn in_entry(current: Page, entry: Page) -> bool {
-    // Check my PC and Disk space are opened from Settings.
-    current == entry || (entry == Page::Buddy && is_game(current)) || (entry == Page::Settings && matches!(current, Page::CheckPc | Page::Space))
-}
-
-/// In a low window the entries move closer together, clear of the bottom. The
-/// buddy keeps its place there as long as that leaves them a fair height.
-/// `inside` of the `lines` are a section's entries, which are `NAV_SUB_LESS`
-/// lower than the height returned.
-fn nav_entry_height(room: f32, gap: f32, lines: usize, inside: usize) -> f32 {
-    let less = NAV_SUB_LESS * inside as f32;
-    let height = |bottom: f32| (room - bottom + less) / lines as f32 - gap;
-    let with_buddy = height(NAV_BOTTOM_BUDDY);
-    let height = if with_buddy >= 32.0 { with_buddy } else { height(NAV_BOTTOM) };
-    height.clamp(NAV_ENTRY_MIN, kit::NAV_ENTRY_HEIGHT)
 }
 
 /// Notes a frame that took so long the window didn't respond (a file dialog
@@ -1578,7 +1249,7 @@ impl App {
     /// same switch turns both off.
     fn taskbar_music(&mut self, ctx: &egui::Context) {
         let Some(taskbar) = &mut self.taskbar else { return };
-        let on = !self.settings.get().skip_player;
+        let on = self.settings.get().show_player;
         for command in taskbar.pressed() {
             if on {
                 self.media.send(command);
@@ -1736,7 +1407,7 @@ impl eframe::App for App {
             return;
         }
         // Then, never on top of those: the sharing choices not asked yet.
-        let unasked = optins::unseen(self.settings.get());
+        let unasked = if cut(Cut::SharingPage) { Vec::new() } else { optins::unseen(self.settings.get()) };
         if !unasked.is_empty() {
             ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
             self.choices.show(ui, &mut self.settings, &unasked);
@@ -1765,8 +1436,15 @@ impl eframe::App for App {
         // Wrapped has the whole window, without the sidebar.
         let wrapping = self.wrapped.is_open() && buddy::has_buddy(self.settings.get());
 
-        // Igloo 21 takes the whole window, without the menu on the left.
-        let mut nav = if wrapping || self.page == Page::Igloo21 { None } else { self.nav_panel(ui) };
+        // The ground behind every page, and behind the signpost beside it (pages
+        // draw on a transparent frame).
+        ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
+
+        // Igloo 21, Hold'em and a game of chess take the whole window, without the
+        // signpost on the left. It is painted last: Home's village goes on behind it.
+        let post = (!wrapping && !self.games.whole_window(self.page)).then(|| self.signpost_room(ui));
+        let beside = post.map_or(0.0, |(room, _)| room.width());
+        let mut nav = None;
 
         self.close_blocked_banner(ui);
 
@@ -1781,7 +1459,7 @@ impl eframe::App for App {
 
         // The music player, under the page. Not under the games, which need the
         // room and the player's whole attention.
-        if !wrapping && !self.settings.get().skip_player && !is_game(self.page) {
+        if !wrapping && self.settings.get().show_player && !is_game(self.page) {
             if let Some(track) = self.media.track() {
                 // Only with friends to share it with, and not while hiding.
                 self.player.jam = may_host(self.settings.get(), self.friends.others()).then(|| self.jam.link().is_some());
@@ -1789,7 +1467,7 @@ impl eframe::App for App {
                 // Only for a signed-in friend: that is how the bot knows
                 // whose voice channel to join.
                 let signed_in = self.settings.get().account.as_ref().is_some_and(|a| a.approved);
-                self.player.voice = signed_in.then(|| player::VoiceButton { busy: self.voice.busy(), note: self.voice.note() });
+                self.player.voice = (signed_in && !cut(Cut::PlayInVoice)).then(|| player::VoiceButton { busy: self.voice.busy(), note: self.voice.note() });
                 if let Some(command) = self.player.show(ui, &track) {
                     self.media.send(command);
                     ctx.request_repaint();
@@ -1820,14 +1498,15 @@ impl eframe::App for App {
             }
         }
 
-        // The ground behind every page (pages draw on a transparent frame).
-        ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
-
         let page = self.page;
+        // Downloads and Send files have the switch between them in their header.
+        if let Some(to) = crate::features::files::take_switch(&ctx) {
+            nav = signpost::feature(&self.features, to).map(|i| Nav::Go(Page::Feature(i))).or(nav);
+        }
         let today = crate::services::local_date();
         let parcel = self.wrapped.parcel(self.settings.get(), &today);
         let shelf = self.wrapped.shelf(self.settings.get());
-        let desk_away = self.desk_buddy.away();
+        let around = self.settings_around();
         let App {
             features,
             tasks,
@@ -1836,7 +1515,7 @@ impl eframe::App for App {
             updates,
             content,
             report,
-            settings_tab,
+            settings_ui,
             pc_check,
             disk_space,
             buddy,
@@ -1849,34 +1528,52 @@ impl eframe::App for App {
             media,
             ..
         } = self;
+        let winutil = signpost::feature(features, "winutil").map(Page::Feature);
         let server_asleep = buddy::server_asleep(content.offline(), features);
         let mut cx = Cx {
             tasks,
             notes,
             settings,
             egui: &ctx,
+            friends: friends.others(),
         };
         match page {
             _ if wrapping => wrapped.show(ui, cx.settings, buddy.moves()),
             Page::Feature(i) => {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::new())
-                    .show(ui, |ui| features[i].ui(ui, &mut cx));
+                    .show(ui, |ui| {
+                        // A PC tool's header: the bar of the four of them.
+                        features[i].ui_with_bar(ui, &mut cx, &mut |ui, size| {
+                            nav = pc_tools::bar(ui, size, Page::Feature(i), Some(Page::Feature(i))).or(nav.take());
+                        });
+                    });
             }
             Page::Home => {
                 let playing = buddy::village_row::anybody_playing(media, friends.others());
                 let burst = games.village.burst(cx.settings.get().may_disturb() && !friends.others().is_empty());
-                nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), &games.stall.shelf(), friends, self.media.song(), self.jam.link().is_some(), account, parcel, playing, burst, games.haul(), games.room.new_at_the_table()).or(nav);
+                let hands = games.hands_line(&ctx, cx.settings.get(), friends.others());
+                nav = home::show(ui, beside, features, &mut cx, content, buddy, games.igloo.get(), &games.stall.shelf(), friends, self.media.song(), self.jam.link().is_some(), account, parcel, playing, burst, games.haul(), games.room.new_at_the_table(), hands).or(nav);
             }
-            Page::Hours => hours_page::show(ui, &mut self.hours, cx.settings),
+            Page::Hours => nav = hours_page::show(ui, &mut self.hours, cx.settings, true, winutil).or(nav),
             Page::Activity => {
                 let repaint = ctx.clone();
                 past_help.look(move || repaint.request_repaint());
                 activity::show(ui, &mut cx, past_help.sessions(), content.owner().unwrap_or("the owner"));
             }
-            Page::CheckPc => nav = check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)).or(nav),
-            Page::Space => space_page::show(ui, disk_space, cx.settings.get().prism_exe.clone()),
-            Page::Settings => nav = settings_page::show(ui, &mut cx, settings_tab, updates, content, report, account, desk_away).or(nav),
+            Page::CheckPc => {
+                let face = buddy::has_buddy(cx.settings.get()).then(|| (buddy::of(cx.settings.get()), buddy.moves()));
+                let around = check_page::Around { bar: Some(winutil), buddy: face };
+                nav = check_page::show(ui, pc_check, around, |ui, size| {
+                    check_page::note(ui, size, report, content.owner(), |form| form.send(updates, content));
+                })
+                .or(nav);
+            }
+            Page::Space => nav = space_page::show(ui, disk_space, cx.settings.get().prism_exe.clone(), Some(winutil)).or(nav),
+            Page::Settings => {
+                let around = settings::Around { winutil, ..around };
+                nav = settings::show(ui, &mut cx, settings_ui, &around, updates, content, report, account).or(nav);
+            }
             Page::Buddy => {
                 let igloo = games.igloo.get();
                 let wake = ctx.clone();
@@ -1888,6 +1585,10 @@ impl eframe::App for App {
                 let moves = buddy.moves();
                 nav = games.show(page, ui, cx.settings, friends.others(), friends.rides(), cx.notes, moves).or(nav);
             }
+        }
+
+        if let Some((room, open)) = post {
+            nav = self.signpost(ui, room, open).or(nav);
         }
 
         // "Carry them inside": the only one starts, several are shown.
@@ -1910,6 +1611,10 @@ impl eframe::App for App {
 
         match nav {
             Some(Nav::Go(page)) => self.go(page),
+            Some(Nav::ThisPc) => {
+                self.go(Page::Settings);
+                self.settings_ui.open(settings::Tab::Pc);
+            }
             Some(Nav::Unwrap) => {
                 self.wrapped.unwrap();
                 ctx.request_repaint();
@@ -1933,6 +1638,7 @@ impl eframe::App for App {
                     tasks,
                     notes,
                     settings,
+                    friends,
                     ..
                 } = self;
                 let mut cx = Cx {
@@ -1940,6 +1646,7 @@ impl eframe::App for App {
                     notes,
                     settings,
                     egui: &ctx,
+                    friends: friends.others(),
                 };
                 if features[i].card_action(&mut cx) {
                     self.go(Page::Feature(i));
@@ -1951,6 +1658,7 @@ impl eframe::App for App {
                     tasks,
                     notes,
                     settings,
+                    friends,
                     ..
                 } = self;
                 let mut cx = Cx {
@@ -1958,6 +1666,7 @@ impl eframe::App for App {
                     notes,
                     settings,
                     egui: &ctx,
+                    friends: friends.others(),
                 };
                 if features[i].start_update(&entry_id, &mut cx) {
                     self.go(Page::Feature(i));
@@ -1970,6 +1679,7 @@ impl eframe::App for App {
                     tasks,
                     notes,
                     settings,
+                    friends,
                     ..
                 } = self;
                 let mut cx = Cx {
@@ -1977,6 +1687,7 @@ impl eframe::App for App {
                     notes,
                     settings,
                     egui: &ctx,
+                    friends: friends.others(),
                 };
                 if features[i].play(&entry_id, &mut cx) {
                     self.go(Page::Feature(i));
@@ -1989,6 +1700,10 @@ impl eframe::App for App {
             Some(Nav::GiveShare) => {
                 self.games.show_village();
                 self.go(Page::SnowMarket);
+            }
+            Some(Nav::Hands) => {
+                self.games.open_hands();
+                self.go(Page::Igloo21);
             }
             Some(Nav::Rulings) => {
                 self.games.room.side.open_rulings();
@@ -2110,12 +1825,12 @@ const JAM_AGAIN: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 /// May this PC share a Jam? Its card has to go out, to friends who may see it,
 /// and not while hiding.
 fn may_host(settings: &crate::services::settings::Settings, friends: &[banada_core::buddy::Friend]) -> bool {
-    may_tell(settings) && !friends.is_empty()
+    !cut(Cut::SpotifyJam) && may_tell(settings) && !friends.is_empty()
 }
 
 /// The friends hosting a Jam: key, name and link.
 pub fn hosts(friends: &[banada_core::buddy::Friend]) -> Vec<(String, String, banada_core::jam::JamLink)> {
-    friends.iter().filter(|f| f.here).filter_map(|f| Some((f.key.clone(), buddy::lineup::owner(f).to_owned(), f.jam.clone()?))).collect()
+    friends.iter().filter(|f| f.here && !cut(Cut::SpotifyJam)).filter_map(|f| Some((f.key.clone(), buddy::lineup::owner(f).to_owned(), f.jam.clone()?))).collect()
 }
 
 /// Who sat down at a card table, in a title and a line.
@@ -2236,12 +1951,6 @@ impl App {
                 // Marked first: rather never than twice.
                 self.settings.update(|s| s.buddy.toured = true);
                 self.games.igloo.update(|s| crate::games::economy::earn(s, tour::GIFT));
-            }
-            // What he points at must be in sight.
-            tour::Step::Useful => {
-                if let Some(i) = self.features.iter().position(|f| f.id() == "minecraft") {
-                    self.open_group_of(Page::Feature(i));
-                }
             }
             _ => {}
         }
@@ -2385,7 +2094,7 @@ impl App {
                     },
                 );
                 if whats_new {
-                    self.settings_tab = settings_page::Tab::Updates;
+                    self.settings_ui.open(settings::Tab::Updates);
                     nav = Some(Nav::Go(Page::Settings));
                 }
                 if later {
@@ -2458,54 +2167,6 @@ mod tests {
                 })
                 .collect()
         }
-    }
-
-    #[test]
-    fn closed_sections_hide_their_entries_but_not_their_news() {
-        let entry = |page, dot, group| Entry { icon: kit::Icon::Home, label: String::new(), page, dot, group };
-        let entries = [
-            entry(Page::Home, false, None),
-            entry(Page::Buddy, false, None),
-            entry(Page::Feature(0), false, Some(Group::Play)),
-            entry(Page::Feature(1), true, Some(Group::Tools)),
-            entry(Page::Settings, false, None),
-        ];
-        let head = |group, open, lit, dot| Row::Head { group, open, lit, dot };
-
-        // Open: the head says nothing itself, its entries do.
-        assert_eq!(
-            nav_rows(&entries, |_| true, Page::Feature(1)),
-            [
-                Row::Entry(0),
-                Row::Entry(1),
-                head(Group::Play, true, false, false),
-                Row::Entry(2),
-                head(Group::Tools, true, false, false),
-                Row::Entry(3),
-                Row::Entry(4),
-            ]
-        );
-        // Closed: the head carries the dot, and is lit over the page shown.
-        assert_eq!(
-            nav_rows(&entries, |_| false, Page::Feature(0)),
-            [Row::Entry(0), Row::Entry(1), head(Group::Play, false, true, false), head(Group::Tools, false, false, true), Row::Entry(4)]
-        );
-        // The buddy's line is lit from its games, in no section.
-        assert!(in_entry(Page::SnowRun, Page::Buddy) && !in_entry(Page::SnowRun, Page::Home));
-    }
-
-    #[test]
-    fn a_long_buddy_name_is_cut_and_keeps_the_games() {
-        let ctx = egui::Context::default();
-        kit::setup(&ctx);
-        ctx.run_ui(Default::default(), |ui| {
-            ui.set_width(200.0);
-            assert_eq!(fit_games_label(ui, 2, "Biscuit"), "Biscuit & games");
-            let cut = fit_games_label(ui, 2, "Sir Biscuit of the Northern Ice");
-            assert!(cut.starts_with("Sir") && cut.ends_with("… & games"), "{cut}");
-        })
-        .textures_delta
-        .clear();
     }
 
     #[test]
@@ -2634,6 +2295,7 @@ mod tests {
             notes: &mut notes,
             settings: &mut settings,
             egui: &ctx,
+            friends: &[],
         };
         // The same pack id in two features is two different things.
         let mut features: Vec<Box<dyn Feature>> = vec![

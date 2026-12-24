@@ -5,6 +5,7 @@
 //! for a repaint, the App runs it on the UI thread, and the answer is renamed
 //! to `control\reply.json` with the same id. One command at a time.
 
+use crate::features::Cx;
 use banada_core::shells::{ShellChange, Shells};
 use std::{
     fs,
@@ -31,7 +32,7 @@ use crate::{
         finishes::{Finished, Thing},
         gift,
     },
-    services::{friends::Sent, local_date, optins, year},
+    services::{cuts::{cut, Cut}, friends::Sent, local_date, optins, year},
 };
 
 /// What `visit-answer` can have the site say.
@@ -230,6 +231,18 @@ impl App {
                 }
                 Ok(json!(true))
             }
+            // A newer Banada, made up: the site here has no signed feed.
+            "newer" => {
+                let file = banada_core::update::ReleaseFile { file: "banada.exe".into(), sha256: banada_core::manifest::Sha256::of_bytes(b"made up"), size: 1 };
+                self.updates.pretend(crate::services::updates::Status::Available(banada_core::update::Release {
+                    schema_version: 1,
+                    version: "0.71.0".into(),
+                    notes: "A signpost to find your way around\nNew looks for Settings, Movies and Files\nThe big Igloo 21 table".into(),
+                    installer: file.clone(),
+                    portable: file,
+                }));
+                Ok(json!(true))
+            }
             "reveal" => {
                 self.need_buddy()?;
                 let new = first != Some("back");
@@ -281,6 +294,16 @@ impl App {
             "trophies" => {
                 self.need_buddy()?;
                 self.test_trophies();
+                self.test_state()
+            }
+            // The Minecraft page in a drawn state, with made-up packs and friends.
+            "minecraft" => {
+                let i = self.features.iter().position(|f| f.id() == "minecraft").ok_or("No Minecraft feature.")?;
+                let mut cx = Cx { tasks: &mut self.tasks, notes: &mut self.notes, settings: &mut self.settings, egui: ctx, friends: &[] };
+                self.features[i].test_show(first.unwrap_or_default(), &mut cx)?;
+                self.friends.make_up(6);
+                self.friends.test_playing(&["Jo", "Kim"]);
+                self.go(Page::Feature(i));
                 self.test_state()
             }
             "friends" => {
@@ -438,7 +461,14 @@ impl App {
                 let games = ["walrus", "icefall", "under-the-ice", "whiteout", "cold-bluff", "snow-doodle"];
                 let name = one_of(first, &games, str::to_owned, "game")?;
                 let game = [G::Board, G::FourInARow, G::Fleet, G::Cards, G::Dice, G::Draw][games.iter().position(|g| *g == name).unwrap_or(0)];
-                if !self.games.test_board(game, &self.settings, self.friends.others()) {
+                // "board whiteout storm": a fixed position of it.
+                if let Some(state) = words.next().filter(|_| game == G::Cards) {
+                    use crate::shell::games::room::screens::{open_whiteout, WHITEOUT_STATES};
+                    let state = one_of(Some(state), &WHITEOUT_STATES, |s| s.to_string(), "state")?;
+                    if !open_whiteout(&mut self.games.room, state, self.friends.others()) {
+                        return Err(format!("Couldn't set up {name} {state}."));
+                    }
+                } else if !self.games.test_board(game, &self.settings, self.friends.others()) {
                     return Err(format!("Couldn't set up {name}."));
                 }
                 self.go(Page::GameNight);
@@ -466,7 +496,11 @@ impl App {
             "poker" => {
                 self.need_buddy()?;
                 let state = one_of(first, &crate::shell::games::Games::HOLDEM_STATES, |s| s.to_string(), "state")?;
-                self.games.test_holdem(state, &mut self.settings, &mut self.friends);
+                // "lesson 3": its third step.
+                let step = words.next().filter(|_| state == "lesson");
+                let step = step.map(|w| number(Some(w), 5u8)).transpose()?;
+                let state = step.map_or_else(|| state.to_owned(), |n| format!("{state}{n}"));
+                self.games.test_holdem(&state, &mut self.settings, &mut self.friends);
                 self.go(Page::Holdem);
                 self.test_state()
             }
@@ -639,7 +673,7 @@ impl App {
         Ok(json!({
             "page": self.page_id(self.page),
             "first_meeting": self.covered(),
-            "sharing_choices": !optins::unseen(settings).is_empty(),
+            "sharing_choices": !cut(Cut::SharingPage) && !optins::unseen(settings).is_empty(),
             "simple": super::simple::simple(settings),
             "buddy": buddy,
             "shells": igloo.shells,

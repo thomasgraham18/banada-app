@@ -7,11 +7,13 @@
 //! so every feature looks like part of one app.
 
 pub mod aura;
+pub mod backdrop;
 pub mod badge;
 pub mod brick_art;
 pub mod buddy;
 pub mod buddy3d;
 pub mod chess_art;
+pub mod crate_art;
 mod drawn;
 pub mod finish;
 pub mod fit;
@@ -20,6 +22,7 @@ pub mod form;
 pub mod format;
 pub mod gpu;
 pub mod igloo_art;
+pub mod island;
 mod item;
 pub mod lit;
 pub mod living;
@@ -29,6 +32,7 @@ pub mod model_files;
 pub mod motion;
 pub mod neon;
 pub mod paint;
+pub mod pieces;
 pub mod notch;
 pub mod portrait;
 pub mod quiz_art;
@@ -41,13 +45,14 @@ pub mod sprite;
 pub mod sticker;
 pub mod tokens;
 pub mod village_art;
+pub mod whiteout_art;
 pub mod wheel;
 pub mod widgets;
 pub mod window;
 pub mod zoom;
 
 pub use fonts::{mono, mono_bold, script, text, text_medium, text_strong};
-pub use format::{human_size, plural};
+pub use format::{human_size, plural, round_size};
 pub use item::Item;
 pub use paint::Icon;
 pub use tokens::*;
