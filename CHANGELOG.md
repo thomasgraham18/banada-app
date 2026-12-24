@@ -14,6 +14,8 @@ Semantic Versioning.
 - A click anywhere else puts your chip down, and the Deal button just says Deal and the amount.
 
 ### Added
+- **Your chips catch fire** at Igloo 21: neon, lightning and black fire the more you put down, gold fire and northern
+  lights on a winning streak. Its switch is in Settings, under Movement.
 - **A Games tab** beside Brick by Brick, straight to Mr. Walrus's game room.
 - **Bigger bets when you're rich:** the top bet at Igloo 21 is an hour of your village's work or about 5% of the shells
   you hold, whichever is more. The chips change between rounds, in clear steps.

@@ -333,6 +333,12 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     }
     let read = solo.read(save);
     solo.scene.burn(ui, places, &read);
+    for at in (0..3).filter(|&at| at == MIDDLE || bets.on[at].main > 0) {
+        // In a small window your stack burns up to the left hand's first arc.
+        for i in usize::from(at != 0 || !places.small)..2 {
+            spot::name_over(ui.painter(), places, &solo.scene, places.ring(place_at(at)), i, SideKind::slots(third)[i].name(), bets.on[at].sides[i] > 0);
+        }
+    }
 
     // The one button.
     let total = bets.total();
@@ -449,6 +455,10 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     }
     let read = solo.read(save);
     solo.scene.burn(ui, places, &read);
+    for side in show.sides.iter().filter(|s| s.kind.slot() == 1 && s.pile > 0 && !s.settled) {
+        let c = places.hand_ring(show.at(show.hands_at(side.spot).start));
+        spot::name_over(ui.painter(), places, &solo.scene, c, 1, side.kind.name(), true);
+    }
 
     // Mr. Walrus's cards.
     let n = show.dealer.max(2);
