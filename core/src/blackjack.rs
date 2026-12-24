@@ -191,13 +191,13 @@ impl SideKind {
             SideKind::Pairs => &[("Perfect pair (same suit)", 25), ("Any other pair", 8)],
             SideKind::Poker => &[("Suited three of a kind", 100), ("Straight flush", 40), ("Three of a kind", 30), ("Straight", 10), ("Flush", 5)],
             SideKind::Bounty => &[
-                ("Two star kings and his blackjack", 250),
+                ("Two star kings and his blackjack", 500),
                 ("Two star kings", 100),
                 ("Two kings of one suit", 50),
-                ("A suited pair worth 20", 25),
+                ("A suited pair worth 20", 30),
                 ("A suited 20", 12),
                 ("Two kings", 10),
-                ("Any other 20", 5),
+                ("Any other 20", 6),
             ],
         }
     }
@@ -235,12 +235,12 @@ impl SideKind {
                 let kings = a.rank() == 13 && b.rank() == 13;
                 match () {
                     _ if !twenty => 0,
-                    _ if kings && suited && a.suit() == STARS => if natural(&dealer) { 250 } else { 100 },
+                    _ if kings && suited && a.suit() == STARS => if natural(&dealer) { 500 } else { STAR_KINGS },
                     _ if kings && suited => 50,
-                    _ if suited && a.rank() == b.rank() => 25,
+                    _ if suited && a.rank() == b.rank() => 30,
                     _ if suited => 12,
                     _ if kings => 10,
-                    _ => 5,
+                    _ => 6,
                 }
             }
         }
@@ -248,6 +248,14 @@ impl SideKind {
 
     /// What a win of `pays` to 1 is called.
     pub fn called(self, pays: u32) -> &'static str {
+        // Up to 0.70.0 three bounties paid less. A round dealt then may still
+        // be on the table when Banada updates, and is played on as it was.
+        let pays = match (self, pays) {
+            (SideKind::Bounty, 5) => 6,
+            (SideKind::Bounty, 25) => 30,
+            (SideKind::Bounty, 250) => 500,
+            _ => pays,
+        };
         self.table().iter().find(|t| t.1 == pays).map_or("", |t| t.0)
     }
 }
@@ -1409,16 +1417,18 @@ mod tests {
         for (a, b, want) in [
             (card(13, 3), card(13, 3), 100),
             (card(13, 1), card(13, 1), 50),
-            (card(11, 1), card(11, 1), 25),
+            (card(11, 1), card(11, 1), 30),
             (card(13, 1), card(13, 3), 10),
             (card(13, 1), card(10, 1), 12),
-            (card(12, 1), card(10, 2), 5),
+            (card(12, 1), card(10, 2), 6),
             (card(1, 1), card(9, 1), 0),
         ] {
             assert_eq!(pays(Bounty, a, b, dealer[0]), want, "{a:?} {b:?}");
         }
         let kings = [card(13, 3); 2];
-        assert_eq!(Bounty.pays(kings, [card(1, 0), card(12, 0)]), 250);
+        assert_eq!(Bounty.pays(kings, [card(1, 0), card(12, 0)]), 500);
+        // A round dealt before the payouts went up keeps its place.
+        assert_eq!([5, 25, 250].map(|old| Bounty.called(old)), [6, 30, 500].map(|new| Bounty.called(new)));
         // Every win has a name.
         for kind in SideKind::ALL {
             assert!(kind.table().iter().all(|t| kind.called(t.1) == t.0));
@@ -1472,7 +1482,7 @@ mod tests {
     #[test]
     fn every_side_bet_favours_the_house_a_little() {
         let copies = |used: &[u8], c: u8| (DECKS - used.iter().filter(|u| **u == c).count()) as f64;
-        for (kind, least, most) in [(SideKind::Pairs, 0.03, 0.05), (SideKind::Poker, 0.03, 0.05), (SideKind::Bounty, 0.10, 0.16)] {
+        for (kind, least, most) in [(SideKind::Pairs, 0.03, 0.05), (SideKind::Poker, 0.03, 0.05), (SideKind::Bounty, 0.03, 0.05)] {
             let mut back = 0.0;
             for a in 0..52u8 {
                 for b in 0..52u8 {

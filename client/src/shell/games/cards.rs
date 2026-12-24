@@ -641,7 +641,7 @@ fn house_rules(ui: &mut egui::Ui, page: &Stage, mode: Mode, friends: &[String]) 
         ("Side bets", "Optional, beside a bet of shells, 5 to 25 chips each. They are settled by your first two cards and paid when the hand is over."),
         ("Pairs", "Your first two cards are a pair: 8 to 1, or 25 to 1 if they match in suit."),
         ("21+3", "Your two cards and the Walrus's open one as a poker hand: flush 5, straight 10, three of a kind 30, straight flush 40, suited three of a kind 100 to 1."),
-        ("Bounty", "King's Bounty, your first two cards make 20: any 20 5, two kings 10, suited 20 12, suited pair 25, suited kings 50, two star kings 100 (250 if the Walrus has blackjack), all to 1."),
+        ("Bounty", "King's Bounty, your first two cards make 20: any 20 6, two kings 10, suited 20 12, suited pair 30, suited kings 50, two star kings 100 (500 if the Walrus has blackjack), all to 1."),
     ] {
         ui.horizontal_top(|ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(86.0, 18.0) * k, Sense::hover());
