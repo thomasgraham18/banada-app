@@ -42,6 +42,7 @@ pub mod sprite;
 pub mod sticker;
 pub mod tokens;
 pub mod village_art;
+pub mod whiteout_art;
 pub mod wheel;
 pub mod widgets;
 pub mod window;

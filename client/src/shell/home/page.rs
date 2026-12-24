@@ -140,6 +140,7 @@ fn greeting_and_sign(ui: &mut egui::Ui, home: &mut Home, layout: &Layout, seen: 
         hosting: home.hosting,
         haul: made,
         new_games: home.new_games.as_deref(),
+        hands: home.hands.as_ref().map(|(words, label)| (words.as_str(), *label)),
         ruling: ruling.as_deref(),
         message: home.content.message().map(|m| (m, home.content.owner())),
         sign_in: sign_in.then_some(name.as_str()),

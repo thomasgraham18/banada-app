@@ -139,6 +139,8 @@ pub enum Nav {
     GiveShare,
     /// "Okay" to Home's line about this PC.
     PcSeen,
+    /// Home's line about the hands of the day.
+    Hands,
 }
 
 pub struct App {
@@ -1550,7 +1552,8 @@ impl eframe::App for App {
             Page::Home => {
                 let playing = buddy::village_row::anybody_playing(media, friends.others());
                 let burst = games.village.burst(cx.settings.get().may_disturb() && !friends.others().is_empty());
-                nav = home::show(ui, beside, features, &mut cx, content, buddy, games.igloo.get(), &games.stall.shelf(), friends, self.media.song(), self.jam.link().is_some(), account, parcel, playing, burst, games.haul(), games.room.new_at_the_table()).or(nav);
+                let hands = games.hands_line(&ctx, cx.settings.get(), friends.others());
+                nav = home::show(ui, beside, features, &mut cx, content, buddy, games.igloo.get(), &games.stall.shelf(), friends, self.media.song(), self.jam.link().is_some(), account, parcel, playing, burst, games.haul(), games.room.new_at_the_table(), hands).or(nav);
             }
             Page::Hours => nav = hours_page::show(ui, &mut self.hours, cx.settings, true, winutil).or(nav),
             Page::Activity => {
@@ -1697,6 +1700,10 @@ impl eframe::App for App {
             Some(Nav::GiveShare) => {
                 self.games.show_village();
                 self.go(Page::SnowMarket);
+            }
+            Some(Nav::Hands) => {
+                self.games.open_hands();
+                self.go(Page::Igloo21);
             }
             Some(Nav::Rulings) => {
                 self.games.room.side.open_rulings();
