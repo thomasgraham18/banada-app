@@ -5,6 +5,7 @@
 //! and add it to `all()`. Nothing else in the shell needs to change.
 
 pub mod downloads;
+pub mod files;
 pub mod minecraft;
 pub mod mods;
 pub mod requests;

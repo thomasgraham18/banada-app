@@ -17,6 +17,7 @@ mod settings;
 mod sign_in;
 mod signpost;
 mod simple;
+pub(crate) use simple::simple as is_simple;
 mod snow_run;
 #[cfg(test)]
 pub(crate) mod sizes;
@@ -1493,8 +1494,9 @@ impl eframe::App for App {
         }
 
         let page = self.page;
-        if !wrapping {
-            nav = self.files_switch(ui).or(nav);
+        // Downloads and Send files have the switch between them in their header.
+        if let Some(to) = crate::features::files::take_switch(&ctx) {
+            nav = signpost::feature(&self.features, to).map(|i| Nav::Go(Page::Feature(i))).or(nav);
         }
         let today = crate::services::local_date();
         let parcel = self.wrapped.parcel(self.settings.get(), &today);
