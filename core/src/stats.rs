@@ -182,6 +182,15 @@ impl Stats {
         }
     }
 
+    /// Everything won so far: finished games, hands of Igloo 21 and Hold'em pots.
+    /// Only good for seeing that it went up.
+    pub fn wins(&self) -> u64 {
+        let games = self.games.values().flat_map(|r| [r.solo.won, r.friends.won]);
+        let tables = [&self.twentyone.solo, &self.twentyone.daily, &self.twentyone.friends, &self.twentyone.pot].map(|t| t.won);
+        let poker = [&self.holdem.solo, &self.holdem.friends].map(|h| h.showdowns_won.saturating_add(h.quiet_won));
+        games.chain(tables).chain(poker).fold(0, u64::saturating_add)
+    }
+
     /// My own dice of one new roll.
     pub fn roll(&mut self, mine: &[u8]) {
         for &face in mine.iter().filter(|f| (1..=6).contains(*f)) {

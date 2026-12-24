@@ -11,13 +11,12 @@ use std::{
 };
 
 use banada_core::{
-    aura::Aura,
     buddy::{Glow, Species, Stage},
 };
-use eframe::egui::{mutex::Mutex, vec2, Color32, Id, Painter, Pos2, Rect};
+use eframe::egui::{mutex::Mutex, pos2, vec2, Color32, Id, Painter, Pos2, Rect};
 
 use crate::{
-    aura::{self, Around},
+    aura::{self, Edge, Stand},
     buddy::{Dressed, Hat},
     gpu::{self, Shot},
     living,
@@ -187,9 +186,8 @@ fn draw(f: &Figure, d: &Dressed, at: At, px: [usize; 2], scale: f32, foot: [f32;
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_in(f: &Figure, d: &Dressed, paint: &Paint, (play, t): At, from: Option<(Held, f32)>, aura: Option<(&Around, f64)>, clock: Option<f64>, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
+fn draw_in(f: &Figure, d: &Dressed, paint: &Paint, (play, t): At, from: Option<(Held, f32)>, clock: Option<f64>, edge: Option<Edge>, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
     let w = worn(d, f);
-    let aura = aura.map(|(a, time)| (a, a.at(time)));
     let things = things(&w);
     let stance = Stance {
         yaw: f.model.turn,
@@ -198,9 +196,9 @@ fn draw_in(f: &Figure, d: &Dressed, paint: &Paint, (play, t): At, from: Option<(
         without: &w.without,
         worn: things.iter().map(|(m, put)| (&**m, *put)).collect(),
         scarf: w.scarf,
-        around: aura.as_ref().map(|(a, held)| (&*a.model, held)),
         // Where nothing keeps time for it, the look goes by the move's.
         look: painted(d, clock.unwrap_or(t)),
+        edge,
         ..Stance::default()
     };
     f.model.render(paint, &stance, px, scale / f.model.size, foot)
@@ -234,9 +232,16 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
     let play = pose.play;
     let pose = Pose { flip: !pose.flip, ..pose };
     let who = who(d);
-    // Its picture is turned round when it looks to the right; its aura isn't.
-    let aura = aura.map(|(time, a)| (time, around(&f, a, pose.flip), format!("{who}/{a:?}{}", pose.flip)));
-    let key = aura.as_ref().map_or(&who, |(_, _, key)| key);
+    let lights = aura.map(|(time, a)| {
+        let at = stand(&f, rect);
+        let since = time.and_then(|_| aura::since(painter.ctx(), a));
+        let time = aura_moment(painter, &who, rect.width(), time);
+        aura::lights(a, at, time, since, pose.alpha, crate::look().light)
+    });
+    let edge = aura.map(|(time, a)| aura::Edge::of(a, time.and_then(|_| aura::since(painter.ctx(), a))));
+    let (behind, front) = lights.map_or_else(Default::default, |l| (l.behind, l.front));
+    painter.add(behind);
+    let key = &who;
     if live(painter) && look::of(d).is_none() {
         sprite::paint_live(painter, key, pad, rect, pose, |px, off| {
             let point = px[1] as f32 / (rect.height() + 2.0 * pad);
@@ -246,12 +251,10 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
             let w = worn(d, &f);
             let stance = Stance { yaw: f.model.turn, without: &w.without, scarf: w.scarf, ..Stance::default() };
             let paint = own_paint(d);
-            let mut layers = f.model.layers(&paint, &stance, &held, &things(&w));
-            if let Some((time, around, _)) = &aura {
-                layers.push(around.model.layer(&around.at(aura_moment(painter, &who, rect.width(), *time)), &paint));
-            }
-            Shot { layers, px, scale, foot, border: paint.border, tint: ([0; 3], 0.0), fine: gpu::fineness(px, scale * f.model.size) }
+            let layers = f.model.layers(&paint, &stance, &held, &things(&w));
+            Shot { layers, px, scale, foot, border: paint.border, tint: ([0; 3], 0.0), edge, fine: gpu::fineness(px, scale * f.model.size) }
         });
+        painter.add(front);
         return true;
     }
     let at = step(&f, play);
@@ -261,14 +264,20 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
         let time = painter.ctx().input(|i| i.time);
         ((time * FRAMES) as u64 % (look::ROUND * FRAMES) as u64) as f64 / FRAMES
     });
-    // Its aura keeps still here: only its own moves come round again and can be kept.
-    sprite::paint_moving(painter, key, &format!("{:?}{}/{clock:?}", at.0, at.1), pad, rect, pose, |[wide, high]| {
+    sprite::paint_moving(painter, key, &format!("{:?}{}/{clock:?}/{}", at.0, at.1, edge.map_or(String::new(), |e| format!("{:?}{:?}{:.0}", e.low, e.high, e.strength * 20.0))), pad, rect, pose, |[wide, high]| {
         let point = high as f32 / (rect.height() + 2.0 * pad);
         let foot = [wide as f32 / 2.0, (pad + rect.height() * FEET) * point];
-        let aura = aura.as_ref().map(|(_, around, _)| (&**around, clock.unwrap_or(aura::STILL)));
-        Some(draw_in(&f, d, &own_paint(d), moment(at), None, aura, clock, [wide as usize, high as usize], rect.height() * point / SQUARE, foot))
+        Some(draw_in(&f, d, &own_paint(d), moment(at), None, clock, edge, [wide as usize, high as usize], rect.height() * point / SQUARE, foot))
     });
+    painter.add(front);
     true
+}
+
+/// Where its aura goes, for a buddy drawn in the square `rect`.
+fn stand(f: &Figure, rect: Rect) -> Stand {
+    let [r, h] = f.girth();
+    let unit = rect.height() / SQUARE;
+    Stand { foot: pos2(rect.center().x, rect.top() + rect.height() * FEET), r: r.min(8.5) * unit, h: h.min(23.0) * unit }
 }
 
 /// Is this villager still in the middle of its move `clip`, `t` seconds in?
@@ -298,7 +307,7 @@ pub(crate) fn paint_villager(painter: &Painter, who: Villager, clip: &str, t: f6
             let foot = [px[0] as f32 / 2.0 + off[0], (ground.y - rect.top()) * point + off[1]];
             let held = living::hold(painter.ctx(), &key, px, &f, moves.then_some((clip, t)), (clip, t), Some(living::Spot { foot: ground, scale: scale * if pose.flip { -1.0 } else { 1.0 }, yaw, layer: painter.layer_id(), lifted: pose.lifted }));
             let layers = f.model.layers(&paint, &Stance { yaw, ..Stance::default() }, &held, &[]);
-            Shot { layers, px, scale: scale * point, foot, border: paint.border, tint: ([0; 3], 0.0), fine: gpu::fineness(px, scale * point * f.model.size) }
+            Shot { layers, px, scale: scale * point, foot, border: paint.border, tint: ([0; 3], 0.0), edge: None, fine: gpu::fineness(px, scale * point * f.model.size) }
         });
         return;
     }
@@ -415,7 +424,7 @@ pub(crate) fn paint_fitted(painter: &Painter, key: &str, d: Option<&Dressed>, pa
         let stance = Stance { yaw, without: &w.without, scarf: w.scarf, ..Stance::default() };
         let layers = f.model.layers(&paint, &stance, &held, &things(&w));
         let foot = [fit.foot[0] + off[0], fit.foot[1] + off[1]];
-        Shot { layers, px, scale, foot, border: fit.rim, tint: fit.tint, fine: gpu::fineness(px, scale * f.model.size) }
+        Shot { layers, px, scale, foot, border: fit.rim, tint: fit.tint, edge: None, fine: gpu::fineness(px, scale * f.model.size) }
     });
     true
 }
@@ -579,27 +588,33 @@ pub(crate) fn spot(d: &Dressed, name: &str) -> Option<[f32; 2]> {
     Some([0.5 - x * k, FEET - y * k])
 }
 
-/// Its aura, made to fit it. `mirrored`: for a picture shown the other way round.
-fn around(f: &Figure, aura: &Aura, mirrored: bool) -> Arc<Around> {
-    let aura = aura.tidy();
-    Around::of(&aura, aura::steps(&aura), f.girth(), f.model.size, mirrored)
-}
-
-/// It in its aura, `time` seconds in, in a picture of `px` pixels, `scale`
-/// pixels to a unit of a young one, its feet at `foot`, looking to the left:
-/// drawn by the processor.
-pub fn in_aura(d: &Dressed, play: Play, time: f64, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Option<Vec<u8>> {
+/// It in its aura, `time` seconds in and `since` seconds into a cheer, in a
+/// picture of `px` pixels, `scale` pixels to a unit of a young one, its feet at
+/// `foot`, looking to the left: drawn by the processor.
+pub fn in_aura(d: &Dressed, play: Play, time: f64, since: Option<f64>, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Option<Vec<u8>> {
     let f = figure(d)?;
-    let around = d.buddy.aura.as_ref().map(|a| around(&f, a, false));
+    let square = scale * SQUARE;
+    let at = stand(&f, Rect::from_min_size(pos2(foot[0] - square / 2.0, foot[1] - square * FEET), vec2(square, square)));
+    let lights = d.buddy.aura.as_ref().map(|a| aura::lights(a, at, time, since, 1.0, false)).unwrap_or_default();
+    let edge = d.buddy.aura.as_ref().map(|a| aura::Edge::of(a, since));
+    let mut out = vec![0; px[0] * px[1] * 4];
+    aura::draw_into(&mut out, px[0], &lights.behind);
     let t = living::within(&f, play.clip(), time);
-    Some(draw_in(&f, d, &own_paint(d), (play, f64::from(t)), None, around.as_ref().map(|a| (&**a, time)), None, px, scale, foot))
+    let body = draw_in(&f, d, &own_paint(d), (play, f64::from(t)), None, None, edge, px, scale, foot);
+    for (to, p) in out.as_chunks_mut::<4>().0.iter_mut().zip(body.as_chunks::<4>().0) {
+        let keep = 255 - u32::from(p[3]);
+        *to = std::array::from_fn(|i| (u32::from(p[i]) + (u32::from(to[i]) * keep + 127) / 255).min(255) as u8);
+    }
+    aura::draw_into(&mut out, px[0], &lights.front);
+    Some(out)
 }
 
-/// Whether any of it in its aura is cut off by the edge of its picture.
+/// Whether any of its aura is cut off by the edge of the picture around it.
 #[cfg(test)]
 pub(crate) fn cut_off(d: &Dressed, time: f64) -> bool {
     let square = 48.0;
     let side = (square * (1.0 + 2.0 * AURA_ROOM)) as usize;
-    let rgba = in_aura(d, Play::Idle, time, [side; 2], square / SQUARE, [side as f32 / 2.0, square * (AURA_ROOM + FEET)]).unwrap();
-    rgba.as_chunks::<4>().0.iter().enumerate().any(|(i, p)| p[3] > 0 && (i < side || i >= side * (side - 1) || i % side == 0 || i % side == side - 1))
+    let rgba = in_aura(d, Play::Idle, time, Some(1.0), [side; 2], square / SQUARE, [side as f32 / 2.0, square * (AURA_ROOM + FEET)]).unwrap();
+    // The last faint skirt of a glow may reach the edge.
+    rgba.as_chunks::<4>().0.iter().enumerate().any(|(i, p)| p[3] > 24 && (i < side || i >= side * (side - 1) || i % side == 0 || i % side == side - 1))
 }

@@ -9,6 +9,11 @@ Semantic Versioning.
 
 <!-- release: big -->
 
+### Changed
+- **Calmer auras:** your aura is now one thing: a little light that circles your buddy, a rune ring in
+  the snow or a band of northern light, in your colours. It stays faint until you win, level up or give
+  your buddy a pat or a treat, and then it flares.
+
 ### Added
 - **Your buddy feels your mouse:** stroke its head and it leans into your hand, poke it and it
   wobbles, and on Home you can pick it up. Let go, and it drops and walks back to its place.

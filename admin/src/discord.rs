@@ -445,7 +445,7 @@ pub struct HatchPost {
     pub species: String,
     /// "violet".
     pub color: String,
-    /// The name of its aura ("Night blizzard").
+    /// The name of its aura ("Ribbon").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub aura: Option<&'static str>,
     /// Buddies in the igloo now.
