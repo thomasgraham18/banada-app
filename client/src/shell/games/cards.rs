@@ -380,7 +380,9 @@ impl Cards {
                 }
             }
             if self.rules {
-                self.rules_panel(ui, under, mode, desk.settings);
+                if self.rules_panel(ui, under, mode, desk.settings) {
+                    nav = Some(Nav::Go(Page::Fair));
+                }
             }
         });
         nav
@@ -467,8 +469,10 @@ impl Cards {
         (!asked && !self.solo.helped).then_some(line)
     }
 
-    /// Igloo 21's rules, over the table until "Rules" or Escape again.
-    fn rules_panel(&self, ui: &mut egui::Ui, under: Rect, mode: Mode, settings: &mut SettingsStore) {
+    /// Igloo 21's rules, over the table until "Rules" or Escape again. True
+    /// when the odds were asked for.
+    fn rules_panel(&self, ui: &mut egui::Ui, under: Rect, mode: Mode, settings: &mut SettingsStore) -> bool {
+        let mut odds = false;
         // Nothing under it takes a press.
         ui.interact(under, ui.scope_id().with("rules-behind"), Sense::click_and_drag());
         ui.painter().rect_filled(under, 0, kit::look().ground.gamma_multiply(0.85));
@@ -480,6 +484,9 @@ impl Cards {
             ui.set_width(ui.available_width());
             let friends = if mode == Mode::Friends { self.table.rules_words() } else { Vec::new() };
             let mut high = place.height() - 40.0;
+            let top = ui.cursor().top();
+            odds = super::odds_link(ui, settings.get());
+            high -= ui.cursor().top() - top;
             // The hands of the day have no such line: everybody would play alike.
             if mode != Mode::Today {
                 let mut on = !settings.get().skip_book;
@@ -493,6 +500,7 @@ impl Cards {
             }
             egui::ScrollArea::vertical().max_height(high).show(ui, |ui| house_rules(ui, &page, mode, &friends));
         });
+        odds
     }
 }
 

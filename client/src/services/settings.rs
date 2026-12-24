@@ -428,9 +428,8 @@ pub struct Settings {
     /// The buddy doesn't listen for music to dance to (stored this way round
     /// so a missing field means "dance").
     pub skip_buddy_dance: bool,
-    /// No music player at the bottom of the window (stored this way round so a
-    /// missing field means "show").
-    pub skip_player: bool,
+    /// The music player at the bottom of the window. Off until ticked.
+    pub show_player: bool,
     /// The buddy strolls along the bottom of the main screen, also while
     /// Banada is in the tray (`services::desk_buddy`). Off until turned on.
     pub desk_buddy: bool,
@@ -606,7 +605,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         hide_from_discord: take(&mut fields, "hide_from_discord"),
         discord_hint_shown: take(&mut fields, "discord_hint_shown"),
         skip_buddy_dance: take(&mut fields, "skip_buddy_dance"),
-        skip_player: take(&mut fields, "skip_player"),
+        show_player: take(&mut fields, "show_player"),
         desk_buddy: take(&mut fields, "desk_buddy"),
         appear_offline: take(&mut fields, "appear_offline"),
         skip_visits: take(&mut fields, "skip_visits"),

@@ -12,6 +12,8 @@ pub enum Deed {
     Slide,
     /// A few minutes in one of the buddy's games today.
     Together,
+    /// A hand won at Igloo 21, at any of its tables.
+    CardHand,
     /// A buddy went visiting, or one came over.
     Visit,
 }
@@ -25,6 +27,7 @@ impl Deed {
             Deed::Played(minutes) => format!("played:{minutes}"),
             Deed::Slide => "slide".to_owned(),
             Deed::Together => "together".to_owned(),
+            Deed::CardHand => "card-hand".to_owned(),
             Deed::Visit => "visit".to_owned(),
         }
     }

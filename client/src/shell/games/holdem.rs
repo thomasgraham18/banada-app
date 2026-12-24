@@ -110,7 +110,11 @@ impl Holdem {
                     }
                 }
                 Side::Solo if !opened.solo_holdem() => below(ui, &stage, |ui, page| locked(ui, page, &desk.name())),
-                Side::Solo => self.solo.show(ui, desk, friends, &mut self.list, time),
+                Side::Solo => {
+                    if let Some(go) = self.solo.show(ui, desk, friends, &mut self.list, time) {
+                        nav = Some(go);
+                    }
+                }
             }
         });
         nav
