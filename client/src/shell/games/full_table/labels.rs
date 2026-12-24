@@ -31,21 +31,17 @@ pub(super) fn line(painter: &Painter, places: &Places, x: f32, y: f32, align: Al
 /// How a hand or a result went.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(in crate::shell::games) enum Tone {
-    Plain,
     Win,
     Lose,
     Even,
-    /// Yours: "You have".
-    Mine,
 }
 
 impl Tone {
     pub fn color(self) -> Color32 {
         match self {
-            Tone::Plain => ink::WARM,
             Tone::Win => ink::MINT,
             Tone::Lose => ink::MUTED,
-            Tone::Even | Tone::Mine => ink::CYAN,
+            Tone::Even => ink::CYAN,
         }
     }
 }
@@ -168,16 +164,4 @@ pub(in crate::shell::games) fn bubble(ui: &egui::Ui, places: &Places, scene: &mu
     let (scale, alpha) = scene.motion.pop(motion::key("say", says));
     draw::paint(painter, shapes, Xf { scale: vec2(scale, scale), alpha, ..Xf::about(rect.center()) });
     top::named(ui, rect, says);
-}
-
-/// A friend's name and how they are getting on, under their buddy.
-pub(in crate::shell::games) fn seat_words(ui: &egui::Ui, places: &Places, seat: usize, name: &str, says: &str, color: Color32) {
-    let painter = ui.painter();
-    let at = places.seat(seat).0;
-    let (big, little) = (places.pick(15.0, 12.5), places.pick(14.0, 12.0));
-    let top_y = at.y + places.pick(4.0, 2.0);
-    let strong = Type { font: kit::text_strong(places.font(big)), ..sans(places, big) };
-    let a = line(painter, places, at.x, top_y + big * 0.65, Align2::CENTER_CENTER, 120.0, name, &strong, kit::pal::text());
-    let b = line(painter, places, at.x, top_y + big * 1.3 + little * 0.65, Align2::CENTER_CENTER, 120.0, says, &sans(places, little), color);
-    top::named(ui, a.union(b), &format!("{name}, {says}"));
 }

@@ -3,10 +3,10 @@
 //! counts only on the shape that is drawn.
 
 use banada_ui as kit;
-use eframe::egui::{self, pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Shape};
 
 use super::{
-    draw::{self, ink, mix, rgb, rgba, Xf, EASE, EASE_IN_OUT},
+    draw::{self, ink, mix, rgb, rgba, EASE, EASE_IN_OUT},
     labels::{line, mono},
     motion,
     places::{Place, Places, FLAT},

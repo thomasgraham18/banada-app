@@ -484,11 +484,13 @@ impl Places {
     }
 
     /// Where `paint_buddy` stands a friend's buddy, and its size.
+    #[cfg(test)]
     pub fn seat_buddy(&self, i: usize) -> (Pos2, f32) {
         buddy(self.seat(i).0, self.pick(112.0, 74.0))
     }
 
     /// Card `i` of a friend's `n`, seat 0 to 3.
+    #[cfg(test)]
     pub fn seat_card(&self, seat: usize, n: usize, i: usize) -> Rect {
         let at = self.seat(seat).1;
         let cw = self.pick(40.0_f32, 27.0);

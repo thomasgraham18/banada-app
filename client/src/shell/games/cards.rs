@@ -6,16 +6,12 @@
 use banada_core::shells::Shells;
 use std::time::Duration;
 
-pub(super) mod board;
 mod bets;
-mod felt;
-mod solo;
+pub(super) mod solo;
 
-pub(super) use felt::{Felt, View};
-
-use banada_core::blackjack::{Side, SideKind, SIDE_MAX, STAR_KINGS};
+use banada_core::blackjack::{SideKind, SIDE_MAX};
 use super::{
-    tabletop::{self, action_button, Action, Ledge, Shade, Stage, Top, TopRow, Type},
+    tabletop::{self, Stage, Top, TopRow},
     *,
 };
 use crate::{
@@ -26,17 +22,7 @@ use crate::{
     },
     shell::buddy::tale,
 };
-use igloo_art::Walrus;
 
-/// Seconds between two cards.
-pub(super) const BEAT: f64 = 0.32;
-/// The same while the walrus turns its card over and draws: slow enough to
-/// follow.
-pub(super) const WALRUS_BEAT: f64 = 0.6;
-/// How long a card slides.
-pub(super) const SLIDE: f32 = 0.22;
-/// How long the result takes to appear.
-const RESULT: f32 = 0.25;
 /// A new button comes up where another was: a click too many must not press it.
 pub(super) const REST: f64 = 0.7;
 /// How long a result stands before the table clears by itself, longer after a
@@ -155,236 +141,12 @@ fn stake_short(stake: Stake, times: u32, money: Money) -> String {
     }
 }
 
-/// How many stakes lie on the table.
-fn stakes(round: &Round) -> u32 {
-    round.hands.iter().map(|h| 1 + u32::from(h.doubled)).sum()
-}
-
-/// The chips a bet of `n` is laid with, largest first; what is over goes last.
-fn pieces(n: u32, values: [u32; 3]) -> Vec<u32> {
-    let (mut left, mut out) = (n, Vec::new());
-    for value in values.into_iter().rev() {
-        while left >= value {
-            left -= value;
-            out.push(value);
-        }
-    }
-    if left > 0 {
-        out.push(left);
-    }
-    out
-}
-
-/// The chips put down for the next hand, and how they got there.
-#[derive(Clone, Default)]
-pub(super) struct Bet {
-    pub n: u32,
-    before: Vec<u32>,
-    /// The shells the player chose: what a chip is worth grows with the
-    /// village, and the bet must not grow with it.
-    meant: Option<Shells>,
-    /// Shells a chip when `n` was last looked at.
-    unit: Shells,
-}
-
-impl Bet {
-    pub(super) fn of(n: u32) -> Bet {
-        Bet { n, ..Bet::default() }
-    }
-
-    pub(super) fn set(&mut self, n: u32) {
-        if n != self.n {
-            self.before.push(self.n);
-            self.n = n;
-        }
-    }
-
-    /// Take back the last chip.
-    pub(super) fn undo(&mut self, values: [u32; 3]) {
-        self.n = match self.before.pop() {
-            Some(before) => before,
-            None => self.n - pieces(self.n, values).last().copied().unwrap_or(0),
-        };
-    }
-
-    pub(super) fn can_undo(&self) -> bool {
-        self.n > 0 || !self.before.is_empty()
-    }
-
-    /// A bet from last time may be more than there is now.
-    pub(super) fn keep_within(&mut self, most: u32) {
-        self.n = self.n.min(most);
-    }
-
-    /// A chip is now worth `unit`: keep as near as can be to the same shells.
-    pub(super) fn at(&mut self, unit: Shells, most: u32) {
-        if self.unit != unit {
-            if let Some(meant) = self.meant {
-                self.n = nearest_bet(meant, unit, most);
-                self.before.clear();
-            }
-            self.unit = unit;
-        }
-    }
-
-    /// The player has chosen what lies there now.
-    pub(super) fn chose(&mut self) {
-        self.meant = Some(rules::in_shells(self.n.into(), self.unit));
-    }
-
-    /// The last hand's bet, from the save, unless one was chosen since.
-    pub(super) fn remember(&mut self, n: u32, unit: Shells) {
-        if self.meant.is_none() {
-            (self.n, self.unit) = (n, unit);
-            self.chose();
-        }
-    }
-}
-
-/// The side bets chosen, kept from hand to hand like the bet: chips each.
-#[derive(Default)]
-pub(super) struct SideBets([Bet; 3]);
-
-/// What a side bet goes up by, press after press, before it comes off.
-const SIDE_STEPS: [u32; 3] = [5, 10, SIDE_MAX];
-
-impl SideBets {
-    pub(super) fn chips(&self) -> [u32; 3] {
-        [self.0[0].n, self.0[1].n, self.0[2].n]
-    }
-
-    pub(super) fn total(&self) -> u32 {
-        self.chips().iter().sum()
-    }
-
-    /// What side `i` comes to with a press, where all three may come to `room`.
-    fn after(&self, i: usize, room: u32) -> u32 {
-        let now = self.0[i].n;
-        let others = self.total() - now;
-        SIDE_STEPS.into_iter().find(|step| *step > now && others + step <= room).unwrap_or(0)
-    }
-
-    pub(super) fn press(&mut self, i: usize, room: u32) {
-        self.0[i].n = self.after(i, room);
-        self.0[i].chose();
-    }
-
-    pub(super) fn clear(&mut self) {
-        for side in &mut self.0 {
-            side.n = 0;
-            side.chose();
-        }
-    }
-
-    /// A chip is now worth `unit`: keep as near as can be to the same shells.
-    pub(super) fn at(&mut self, unit: Shells) {
-        for side in &mut self.0 {
-            side.at(unit, SIDE_MAX);
-        }
-    }
-
-    pub(super) fn remember(&mut self, chips: [u32; 3], unit: Shells) {
-        for (side, n) in self.0.iter_mut().zip(chips) {
-            side.remember(n, unit);
-        }
-    }
-
-    /// Only what still goes into `room` chips stays.
-    pub(super) fn keep_within(&mut self, room: u32) {
-        for i in (0..3).rev() {
-            if self.total() > room {
-                self.0[i].n = 0;
-            }
-        }
-    }
-
-    /// The three small buttons. `show`: chips as they are written; `room`:
-    /// what all three may come to, or `None` while they are not to be had.
-    pub(super) fn pills(&self, room: Option<u32>, show: &dyn Fn(u32) -> String) -> [board::Pill; 3] {
-        std::array::from_fn(|i| {
-            let n = room.map_or(0, |_| self.0[i].n);
-            let enabled = room.is_some_and(|room| n > 0 || self.after(i, room) > 0);
-            board::Pill { kind: SideKind::ALL[i], on: if n > 0 { show(n) } else { String::new() }, enabled }
-        })
-    }
-}
-
-/// The side bets of a round as they were put down.
-pub(super) fn side_chips(sides: &[Side]) -> [u32; 3] {
-    SideKind::ALL.map(|kind| sides.iter().find(|s| s.kind == kind).map_or(0, |s| s.chips))
-}
-
-/// What a side bet pays as it may be said: before the round is over, nothing
-/// that would tell the Walrus's hidden card.
-fn pays_said(side: &Side, over: bool) -> u32 {
-    if !over && side.kind == SideKind::Bounty {
-        side.pays.min(STAR_KINGS)
-    } else {
-        side.pays
-    }
-}
-
-/// A line for each side bet, under "Your bet".
-pub(super) fn side_lines(sides: &[Side], over: bool, amount: &dyn Fn(u32) -> String) -> Vec<(String, Color32)> {
-    sides
-        .iter()
-        .map(|side| match pays_said(side, over) {
-            0 => (format!("{} · lost", side.kind.name()), kit::pal::muted()),
-            pays => (format!("{} · won {}", side.kind.name(), amount(side.chips * pays)), kit::pal::mint()),
-        })
-        .collect()
-}
-
-/// The best side bet that came in, for the badge under your total.
-pub(super) fn side_won(sides: &[Side], over: bool, amount: &dyn Fn(u32) -> String) -> Option<String> {
-    let best = sides.iter().max_by_key(|s| u64::from(s.chips) * u64::from(pays_said(s, over)))?;
-    let pays = pays_said(best, over);
-    let what = match best.kind {
-        SideKind::Pairs => "Pairs".to_owned(),
-        SideKind::Poker => format!("21+3 {}", best.kind.called(pays)),
-        SideKind::Bounty => format!("Bounty {pays} to 1"),
-    };
-    (pays > 0).then(|| format!("{what} · +{}", amount(best.chips * pays)))
-}
-
 /// Where the page goes on under the top row.
 pub(super) fn under_row(rect: Rect, stage: &Stage) -> Rect {
     rect.with_min_y(stage.raised(rect.top()).at(0.0, stage.pick(96.0, 50.0)).y)
 }
 
-/// Three or four hands on a small stage take the sides too.
-fn sides_taken(stage: &Stage, round: Option<&Round>) -> bool {
-    stage.small && round.is_some_and(|r| r.hands.len() > 2)
-}
-
-/// Words at `dx` from the middle and `y`, centred, in `room` units.
-#[allow(clippy::too_many_arguments)]
-fn say(ui: &egui::Ui, stage: &Stage, dx: f32, y: f32, room: f32, words: &str, style: &Type, color: Color32) -> Rect {
-    tabletop::words(ui.painter(), stage.mid(dx, y), Align2::CENTER_TOP, stage.len(room), words, style, color)
-}
-
-/// `times` stakes' worth of `gain`.
-fn scaled(gain: Gain, times: u32) -> Gain {
-    let t = i64::from(times);
-    Gain { shells: gain.shells * t, sardines: gain.sardines * t, salmon: gain.salmon * t }
-}
-
 // ----------------------------------------------------------- Betting ---
-
-#[allow(dead_code)]
-fn chip_values(play: bool) -> [u32; 3] {
-    if play { daily::CHIPS } else { [5, 25, 100] }
-}
-
-/// What the betting screen's buttons do.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Press {
-    Chip(u32),
-    Max,
-    Undo,
-    Clear,
-    Side(usize),
-}
 
 /// The multiple of 5 chips of `unit` shells that comes nearest to `meant`
 /// shells, within the table's bets and `most`.
@@ -410,71 +172,6 @@ pub(super) enum Turn {
     Surrender,
 }
 
-/// The hand being played, for its buttons.
-pub(super) struct Moving<'a> {
-    pub round: &'a Round,
-    pub money: Money,
-    /// Double, split and surrender are allowed (and affordable).
-    pub can: [bool; 3],
-    /// The stake could be put down once more.
-    pub affords: bool,
-    /// How many cards of the hand being played lie there.
-    pub cards: usize,
-    /// A press is taken.
-    pub ready: bool,
-    /// Cards are on their way.
-    pub busy: bool,
-}
-
-/// What each button says it does, and whether it is drawn: Double, Hit,
-/// Stand, Split, Surrender. While cards move only what lies there is looked
-/// at, so that nothing shows early.
-fn move_lines(m: &Moving, total: u32) -> [(String, bool); 5] {
-    let round = m.round;
-    let split = round.hands.len() > 1;
-    let shells = matches!(round.stake, Stake::Shells(_));
-    let [can_double, can_split, can_give_up] = match m.busy {
-        true => [m.cards <= 2 && m.affords, false, m.cards <= 2 && !split && shells],
-        false => [m.can[0], m.can[1], m.can[2] && shells],
-    };
-    let double = if split { format!("{} more, one last card", stake_short(round.stake, 1, m.money)) } else { format!("bet {}, one last card", stake_short(round.stake, 2, m.money)) };
-    let apart = format!("two hands, {} more", stake_short(round.stake, 1, m.money));
-    let give_up = match round.stake {
-        // What the rules take, taken from the bet.
-        Stake::Shells(n) => format!("give up, get {} back", m.money.short(n - if_it_ends(round.stake, Outcome::Surrender).shells.unsigned_abs() as u32)),
-        _ => String::new(),
-    };
-    [(double, can_double), ("take a card".to_owned(), true), (format!("stay on {total}"), true), (apart, can_split), (give_up, can_give_up)]
-}
-
-/// The moves that can be made, under the cards.
-pub(super) fn moves_row(ui: &mut egui::Ui, stage: &Stage, m: &Moving, total: u32, moves: bool) -> Option<Turn> {
-    let lines = move_lines(m, total);
-    let all = [
-        (Turn::Double, "Double", kit::pal::amber()),
-        (Turn::Hit, "Hit", kit::pal::mint()),
-        (Turn::Stand, "Stand", kit::pal::coral()),
-        (Turn::Split, "Split", kit::pal::violet()),
-        (Turn::Surrender, "Surrender", kit::pal::cyan()),
-    ];
-    let mut pressed = None;
-    for (((turn, name, color), (line, shown)), rect) in all.into_iter().zip(&lines).zip(board::move_places(stage)) {
-        if !shown {
-            continue;
-        }
-        let mut action = Action::new(name, line, color);
-        action = match turn {
-            Turn::Hit | Turn::Stand => action.main(),
-            Turn::Split => action.loud(),
-            Turn::Double | Turn::Surrender => action.colored(),
-        };
-        if ui.add_enabled_ui(m.ready, |ui| action_button(ui, stage, rect, &action, moves)).inner {
-            pressed = Some(turn);
-        }
-    }
-    pressed
-}
-
 /// The walrus shows an ace.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Reply {
@@ -491,8 +188,7 @@ pub(super) struct Question {
     pub no: &'static str,
     /// Under the other answer.
     pub yes: String,
-    /// The other answer's accessible name, and what is written on it.
-    pub name: String,
+    /// The other answer's name: its accessible one, and what is written on it.
     pub shows: &'static str,
 }
 
@@ -501,33 +197,12 @@ pub(super) fn question_words(round: &Round, money: Money, can_insure: bool) -> Q
     if round.even_money() {
         let now = amount_of(if_it_ends(round.stake, Outcome::EvenMoney), money);
         let wait = amount_of(if_it_ends(round.stake, Outcome::Blackjack), money);
-        Question { title: "Even money?", sentence: format!("He shows an ace. Take {now} now, or wait: {wait}, unless he has one too."), no: "wait for his card", yes: format!("take {now}"), name: "Even money".to_owned(), shows: "Even money" }
+        Question { title: "Even money?", sentence: format!("He shows an ace. Take {now} now, or wait: {wait}, unless he has one too."), no: "wait for his card", yes: format!("take {now}"), shows: "Even money" }
     } else {
         let pays = money.named(insurance_pays(round.stake, cost));
         let short = if can_insure { String::new() } else { format!(" You have {}.", too_dear(round.stake, money)) };
-        Question { title: "Insurance?", sentence: format!("It costs {} and pays {pays} if he has blackjack.{short}", money.short(cost)), no: "play on without it", yes: format!("costs {}", money.short(cost)), name: format!("Insurance · {}", money.short(cost)), shows: "Insurance" }
+        Question { title: "Insurance?", sentence: format!("It costs {} and pays {pays} if he has blackjack.{short}", money.short(cost)), no: "play on without it", yes: format!("costs {}", money.short(cost)), shows: "Insurance" }
     }
-}
-
-/// Insurance or even money: the question in the gap, and two buttons where
-/// Hit and Stand are. `can_insure`: it can be paid for.
-pub(super) fn question_row(ui: &mut egui::Ui, stage: &Stage, round: &Round, money: Money, can_insure: bool, ready: bool, moves: bool) -> Option<Reply> {
-    let even = round.even_money();
-    let q = question_words(round, money, can_insure);
-    board::question(ui, stage, q.title, &q.sentence);
-    let [_, first, second, _, _] = board::move_places(stage);
-    let decline = Action::new("No thanks", q.no, kit::pal::cyan()).main();
-    let offer = Action::new(&q.name, &q.yes, kit::pal::amber()).main().shows(q.shows);
-    let mut pressed = None;
-    ui.add_enabled_ui(ready, |ui| {
-        if action_button(ui, stage, first, &decline, moves) {
-            pressed = Some(Reply::Decline);
-        }
-        if (even || can_insure) && action_button(ui, stage, second, &offer, moves) {
-            pressed = Some(if even { Reply::EvenMoney } else { Reply::Insure });
-        }
-    });
-    pressed
 }
 
 /// What a double, a split or insurance would be short of.
@@ -668,7 +343,7 @@ impl Cards {
         let mode = if offered { self.mode } else { Mode::Solo };
         let time = ui.input(|i| i.time);
         // Its shells are paid and its answers taken on the solo side too.
-        self.daily.poll(ui, desk, time);
+        self.daily.poll(ui, desk);
         if mode == Mode::Friends {
             self.table.lay(ui, desk, time);
         }
@@ -683,6 +358,11 @@ impl Cards {
             let under = under_row(page, &stage);
             match mode {
                 Mode::Solo => nav = self.solo_page(ui, &stage, desk, offered, time),
+                // The full table of the hands of the day, the top row over it.
+                Mode::Today if self.daily.at_table() => {
+                    let go = self.daily.show(ui, desk, friends, time);
+                    nav = self.top(ui, &stage, desk, mode, offered, desk.igloo.get().clone()).or(go);
+                }
                 Mode::Friends | Mode::Today => {
                     let mut shown = desk.igloo.get().clone();
                     if let Some(shells) = self.table.purse().filter(|_| mode == Mode::Friends) {
@@ -727,6 +407,7 @@ impl Cards {
         // Solo's table draws its own room.
         let pressed = match mode {
             Mode::Solo => tabletop::top_row_bare(ui, stage, &row, desk.moves),
+            Mode::Today if self.daily.at_table() => tabletop::top_row_bare(ui, stage, &row, desk.moves),
             _ => tabletop::top_row(ui, stage, &row, desk.moves),
         };
         match pressed {
@@ -803,12 +484,6 @@ impl Cards {
     }
 }
 
-#[allow(dead_code)]
-/// The most that may be put down: what the table allows and the purse holds.
-fn most_bet(purse: Shells, unit: Shells) -> u32 {
-    MAX_BET.min(rules::chips_in(purse, unit))
-}
-
 const FIRST_HAND: &str = "Get closer to 21 than the Walrus without going over";
 const GIFT: &str = "Mr. Walrus noticed your empty purse.";
 
@@ -829,30 +504,6 @@ const TABLE_RULES: [&str; 2] = [
 /// for a salmon is more.
 fn came_out_ahead(gain: Gain) -> bool {
     gain.shells > 0 || gain.salmon > 0 || (gain.shells == 0 && gain.sardines > 0)
-}
-
-#[allow(dead_code)]
-/// How a round ended, in words.
-struct Ending {
-    /// "+25 shells"; empty if nothing changed.
-    change: String,
-    totals: String,
-    color: Color32,
-}
-
-fn result(round: &Round, unit: Shells) -> Ending {
-    ending(round, change(round.hand_gain(), unit), unit)
-}
-
-/// The same for a hand of the day, which is played for chips.
-fn result_in_chips(round: &Round) -> Ending {
-    let n = round.hand_gain().shells;
-    let words = if n == 0 { String::new() } else { format!("{n:+} {}", if n.abs() == 1 { "chip" } else { "chips" }) };
-    ending(round, words, Shells::from(1u32))
-}
-
-fn ending_of(round: &Round, money: Money) -> Ending {
-    if money.play { result_in_chips(round) } else { result(round, money.unit) }
 }
 
 /// How it ended: the headline, and one short sentence under it.
@@ -921,33 +572,6 @@ pub(super) fn result_lines(round: &Round, money: Money) -> Vec<String> {
     out
 }
 
-fn ending(round: &Round, change: String, unit: Shells) -> Ending {
-    let gain = round.gain();
-    let total = gain.shells + gain.sardines + gain.salmon;
-    let dealer = rules::total(&round.dealer).0;
-    let only = if round.hands.len() == 1 { round.hands[0].outcome } else { None };
-    let color = match only {
-        Some(Outcome::Blackjack | Outcome::EvenMoney) => kit::pal::mint(),
-        Some(Outcome::Lose) if rules::natural(&round.dealer) && round.insured > 0 => kit::pal::warm_white(),
-        Some(Outcome::Lose | Outcome::Bust) => kit::pal::amber(),
-        Some(Outcome::Surrender | Outcome::Push) => kit::pal::warm_white(),
-        _ if total > 0 => kit::pal::mint(),
-        _ if total < 0 => kit::pal::amber(),
-        _ => kit::pal::warm_white(),
-    };
-    let mine: Vec<String> = round.hands.iter().map(|h| h.total().to_string()).collect();
-    let mine = match mine.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-        _ => mine.concat(),
-    };
-    let insurance = match round.insured {
-        0 => String::new(),
-        n if rules::natural(&round.dealer) => format!(" · insurance paid {}", rules::in_shells((2 * n).into(), unit).short()),
-        n => format!(" · insurance lost {}", rules::in_shells(n.into(), unit).short()),
-    };
-    Ending { change, totals: format!("You {mine} · Walrus {dealer}{insurance}"), color }
-}
-
 fn change(gain: Gain, unit: Shells) -> String {
     let part = |n: i64, one: &str, many: &str| (n != 0).then(|| format!("{n:+} {}", if n.abs() == 1 { one } else { many }));
     let shells = (gain.shells != 0).then(|| signed_shells(gain.shells, unit));
@@ -980,14 +604,6 @@ pub(super) fn face_up(painter: &Painter, rect: Rect, card: rules::Card, dim: boo
 pub(super) fn total_words(cards: &[rules::Card]) -> String {
     let (total, soft) = rules::total(cards);
     if soft && total != 21 { format!("{}/{total}", total - 10) } else { total.to_string() }
-}
-
-fn chip_color(chip: u32) -> Color32 {
-    match chip {
-        5 | 10 => kit::pal::mint(),
-        25 | 50 => kit::pal::amber(),
-        _ => kit::pal::violet(),
-    }
 }
 
 /// Igloo 21's rules, one short line each, and how this way to play goes.
