@@ -266,7 +266,12 @@ fn theme(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
     block(ui, size, &o.title, about, &o.tip, |ui| {
         let gap = size.px(12.0);
         let width = ui.available_width();
-        let across = (((width + gap) / (size.px(104.0) + gap)) as usize).clamp(1, Theme::ALL.len());
+        let fit = |least: f32| (((width + gap) / (size.px(least) + gap)) as usize).clamp(1, Theme::ALL.len());
+        let mut across = fit(104.0);
+        // Never one theme alone on a row: a little smaller, or three and two.
+        if across + 1 == Theme::ALL.len() {
+            across = if fit(86.0) == Theme::ALL.len() { Theme::ALL.len() } else { 3 };
+        }
         let wide = (width - gap * (across - 1) as f32) / across as f32;
         let art = vec2(wide - size.px(18.0), (wide - size.px(18.0)) * 76.0 / 120.0);
         let high = art.y + size.px(7.0 + 7.0 + 9.0 + 26.0);
