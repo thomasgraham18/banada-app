@@ -14,6 +14,9 @@ const SHADES: [(u32, u32, u32); 3] = [(0x5ef2c2, 0x0f3a3b, 0x1c6a60), (0xffb36b,
 const HIGH: usize = 5;
 /// How far each chip of a pile lies above the one under it, of 100 across.
 const LIFT: f32 = 9.0;
+/// The most the top chip rises in a small window, where a tall pile would lie
+/// over the hand's total.
+const SMALL_RISE: f32 = 14.0;
 
 /// A chip's own colour, 0 to 2.
 pub(super) fn color(chip: usize) -> eframe::egui::Color32 {
@@ -67,25 +70,27 @@ pub(super) fn face(painter: &Painter, c: Pos2, d: f32, chip: usize, words: &str)
 
 /// Chips lying on the table: `colors` from the bottom up, `words` on top
 /// (empty: none). The lowest chip's face has its middle at `at`; `d` points
-/// across.
-pub(super) fn pile(painter: &Painter, at: Pos2, d: f32, colors: &[usize], words: &str) -> Vec<Shape> {
+/// across. `small`: the chips of a tall pile lie closer together.
+pub(super) fn pile(painter: &Painter, at: Pos2, d: f32, small: bool, colors: &[usize], words: &str) -> Vec<Shape> {
     let k = d / 100.0;
+    let between = colors.len().saturating_sub(1).max(1) as f32;
+    let lift = if small { LIFT.min(SMALL_RISE / between) } else { LIFT };
     // The drawing's box is 100 by 86, and `at` is (50, 40) in it.
     let p = |x: f32, y: f32| at + vec2(x - 50.0, y - 40.0) * k;
     let mut out = vec![draw::filled(draw::ellipse(p(50.0, 49.0), 51.0 * k, 37.0 * k), rgba(0x0206_1580))];
     for (i, &chip) in colors.iter().enumerate() {
-        let y = 40.0 - i as f32 * LIFT;
+        let y = 40.0 - i as f32 * lift;
         let (main, dark, mid) = SHADES[chip.min(2)];
         let (main, dark, mid) = (rgb(main), rgb(dark), rgb(mid));
         let mut side = vec![p(2.0, y)];
-        side.extend(draw::arc(p(50.0, y + LIFT), 48.0 * k, 34.0 * k, std::f32::consts::PI, 0.0, 28));
+        side.extend(draw::arc(p(50.0, y + lift), 48.0 * k, 34.0 * k, std::f32::consts::PI, 0.0, 28));
         side.push(p(98.0, y));
         out.push(draw::filled(side.clone(), mid));
         out.push(draw::closed(side, 1.6 * k, main));
         for a in [25.0_f32, 62.0, 98.0, 135.0] {
             let (s, c) = a.to_radians().sin_cos();
             let top = p(50.0 + 48.0 * c, y + 34.0 * s);
-            out.push(Shape::line_segment([top, top + vec2(0.0, LIFT * k)], Stroke::new((3.0 + 7.0 * s) * k, main)));
+            out.push(Shape::line_segment([top, top + vec2(0.0, lift * k)], Stroke::new((3.0 + 7.0 * s) * k, main)));
         }
         if i + 1 < colors.len() {
             continue;

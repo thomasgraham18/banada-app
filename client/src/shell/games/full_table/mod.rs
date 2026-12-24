@@ -193,7 +193,7 @@ impl Scene {
         let at = places.at(pos2(slid.x + shake, rest.y));
         let d = places.len(places.width(width));
         let words = if plain || places.small && width == Width::UNDER { String::new() } else { say(lying) };
-        let shapes = chips::pile(painter, at, d, &chips::stack(lying, self.flights.values), &words);
+        let shapes = chips::pile(painter, at, d, places.small, &chips::stack(lying, self.flights.values), &words);
         let (w, h, down) = self.flights.squash(pile, self.now);
         let about = at + vec2(0.0, 0.03 * d);
         draw::paint(painter, shapes, Xf { scale: vec2(w, h), shift: vec2(0.0, places.len(down) * h), ..Xf::about(about) });
