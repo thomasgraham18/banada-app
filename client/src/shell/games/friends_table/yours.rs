@@ -95,7 +95,7 @@ impl FriendsTable {
     }
 
     /// The fire on your chips, by what the table shows. A friend, their name,
-    /// their cards and their bet stay clear of it. `middle`: the middle side
+    /// their time, their cards and their bet stay clear of it. `middle`: the middle side
     /// bet's name stands there, and whether chips do.
     fn burn(&mut self, ui: &egui::Ui, felt: &Felt, answer: &Answer, chair: &Chair, ended: bool, middle: Option<bool>) {
         let (p, cloth) = (&felt.places, felt.cloth);
@@ -117,7 +117,7 @@ impl FriendsTable {
             let (seat, k) = (p.seat(i), p.pick(1.0, 0.66));
             let cards = seat.cards + vec2(0.0, p.pick(31.0, 21.0));
             self.anim.scene.auras.keep_clear(p.at(cards), vec2(p.pick(76.0, 52.0), p.pick(46.0, 32.0)) * p.s);
-            for (y, half) in [(-18.0, vec2(50.0, 52.0)), (24.0, vec2(46.0, 26.0))] {
+            for (y, half) in [(-22.0, vec2(52.0, 58.0)), (30.0, vec2(72.0, 34.0))] {
                 self.anim.scene.auras.keep_clear(p.at(seat.buddy + vec2(0.0, y * k)), half * p.len(k));
             }
         }

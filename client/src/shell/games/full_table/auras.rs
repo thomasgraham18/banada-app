@@ -366,7 +366,15 @@ impl Auras {
         points
     }
 
+    /// Is something there that has to stay clear?
+    fn kept(&self, p: Pos2) -> bool {
+        self.clear.iter().any(|(at, half)| ((p - *at) / *half).length() < 1.1)
+    }
+
     fn bolt(&mut self, a: Pos2, b: Pos2, color: u32, big: f32) {
+        if (0..=12).any(|i| self.kept(a.lerp(b, i as f32 / 12.0))) {
+            return;
+        }
         let main = self.path(a, b, 0.2);
         let n = self.tops.first().map_or(40.0, |t| t.d);
         let forks = std::array::from_fn(|_| {
@@ -521,8 +529,10 @@ impl Auras {
                 }
             }
         };
+        // With friends beside it your stack burns lower.
+        let burns = if places.crowd { 120 } else { 255 };
         for b in &self.own {
-            oval(b.at, vec2(0.49, 0.35) * b.d, b.thick, [255, 255, 0, 0]);
+            oval(b.at, vec2(0.49, 0.35) * b.d, b.thick, [255, burns, 0, 0]);
         }
         for b in air {
             oval(b.at, vec2(0.49, 0.35) * b.d, b.thick, [255, 176, 0, 0]);
@@ -544,8 +554,11 @@ impl Auras {
             }
             oval(b.at, vec2(0.47, 0.33) * b.d, 0.0, [0, 0, keeps, 0]);
         }
+        // Flames thin out toward what is kept clear: no hard edge.
         for (at, half) in &self.clear {
-            oval(*at, *half, 0.0, [0, 0, 255, 0]);
+            for (wide, keeps) in [(1.4, 60), (1.3, 120), (1.2, 185), (1.1, 235), (1.0, 255)] {
+                oval(*at, *half * wide, 0.0, [0, 0, keeps, 0]);
+            }
         }
     }
 
@@ -733,10 +746,14 @@ impl Auras {
             s.life += dt;
             s.life < s.ends
         });
+        let clear = std::mem::take(&mut self.clear);
         for s in &mut self.sparks {
             let u = s.life / s.ends;
             s.go = vec2(s.go.x * (1.0 - dt * 1.2), s.go.y * (1.0 - dt * 0.5));
             s.at += vec2(s.go.x + (s.life * s.sway + s.sway * 9.0).sin() * s.size * 9.0, s.go.y) * dt;
+            if clear.iter().any(|(at, half)| ((s.at - *at) / *half).length() < 1.1) {
+                continue;
+            }
             let color = light(s.color, if u < 0.7 { 1.0 } else { (1.0 - u) / 0.3 });
             if s.star {
                 let r = s.size * 2.6 * (1.0 - u * 0.5);
