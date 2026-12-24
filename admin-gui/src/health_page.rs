@@ -1,7 +1,7 @@
 //! The things that can really hurt: are the signing keys on this PC, the
 //! ones Banada trusts, and backed up? Is the background server the same
 //! version as this tool, and is the site sound? Which app version does each
-//! friend run? Shown on Today and Setup.
+//! friend run? Today and Setup draw it.
 
 use std::{
     path::PathBuf,
@@ -41,7 +41,7 @@ pub struct Health {
 }
 
 /// The problems `check` found on the site, or why it couldn't run.
-type SiteCheck = Result<Vec<String>, String>;
+pub(crate) type SiteCheck = Result<Vec<String>, String>;
 
 impl Health {
     fn load(app: &App) -> Self {
@@ -129,7 +129,7 @@ pub fn facts(app: &mut App) -> &mut Health {
 
 /// When the keys were last confirmed as backed up, in words, and whether that
 /// is recent enough.
-fn backup_words(app: &App) -> (String, bool) {
+pub(crate) fn backup_words(app: &App) -> (String, bool) {
     let now = usage::now_secs();
     match app.config.keys_backed_up {
         None => ("Never confirmed as backed up.".to_owned(), false),
@@ -166,78 +166,48 @@ pub fn server_trouble(app: &mut App) -> Vec<String> {
     trouble
 }
 
-/// The signing keys and whether they are kept somewhere else.
-pub fn keys_card(app: &mut App, ui: &mut egui::Ui) {
-    let (words, recent) = backup_words(app);
+/// What Setup's Your site says about the background server and the last
+/// check of the site's files.
+pub(crate) struct Site {
+    /// `None` while it is being asked; else its version, or why that isn't known.
+    pub server: Option<String>,
+    /// A check was started and hasn't answered yet.
+    pub checking: bool,
+    pub check: Option<SiteCheck>,
+}
+
+pub(crate) fn site_facts(app: &mut App) -> Site {
     let h = facts(app);
-    let (mut backed_up, mut open_keys) = (false, false);
-    layout::card(ui, "Signing keys", |_| (), |ui| {
-        ui.label(RichText::new("Keep a copy of both off this PC.").color(kit::pal::muted())).on_hover_text(
-            "Losing the content key stops every friend's Banada from taking new packs until an app update ships a \
-             new key; losing the release key means no more app updates. A USB stick or a password manager will do.",
-        );
-        key_line(ui, "Content key (packs)", h.content_key.as_ref());
-        key_line(ui, "Release key (app updates)", h.release_key.as_ref());
-        let color = if recent { kit::pal::mint() } else { kit::pal::amber() };
-        layout::line_row(ui, color, &words, |ui| {
-            backed_up = kit::small_button(ui, "I backed them up today", true);
-            open_keys = kit::small_button(ui, "Open key folder", true);
-        });
-    });
-    if backed_up {
-        app.config.keys_backed_up = Some(usage::now_secs());
-        crate::config::save(&app.config);
-    }
-    if open_keys {
-        if let Some(dir) = content_key_path().and_then(|p| p.parent().map(PathBuf::from)) {
-            let _ = std::process::Command::new("explorer.exe").arg(dir).spawn();
-        }
+    let server = h.server_version.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let check = h.site_check.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    Site { server, checking: h.checking && check.is_none(), check }
+}
+
+/// "Check every file".
+pub(crate) fn check_site(app: &mut App) {
+    facts(app);
+    if let Some(mut h) = app.health.take() {
+        h.start_site_check(app);
+        app.health = Some(h);
     }
 }
 
-/// This PC's server, the public address, the background server and the site check.
-pub fn site_card(app: &mut App, ui: &mut egui::Ui) {
-    let has_workspace = app.ws.is_some();
-    let mut check_site = false;
-    layout::card(ui, "Site and background server", |_| (), |ui| {
-        crate::server_page::server_lines(app, ui);
-        kit::divider(ui);
-        let h = facts(app);
-        let mine = env!("CARGO_PKG_VERSION");
-        let server = h.server_version.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let (color, words) = match server.as_deref() {
-            None => (kit::pal::muted(), "Background server: asking…".to_owned()),
-            Some(v) if v == mine => (kit::pal::mint(), format!("Background server {v}, same as this tool")),
-            Some(v) if v.starts_with(|c: char| c.is_ascii_digit()) => {
-                (kit::pal::amber(), format!("Background server {v}, this tool is {mine}: run the release script to update it"))
-            }
-            Some(v) => (kit::pal::muted(), format!("Background server: {v}")),
-        };
-        layout::line_row(ui, color, &words, |_| ());
-        let check = h.site_check.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let (color, words) = match &check {
-            None if !has_workspace => (kit::pal::muted(), "Site check: open a workspace first".to_owned()),
-            None if h.checking => (kit::pal::muted(), "Site check: checking every file…".to_owned()),
-            None => (kit::pal::muted(), "Site check: not run yet".to_owned()),
-            Some(Ok(problems)) if problems.is_empty() => (kit::pal::mint(), "Site check: every file is there and signed".to_owned()),
-            Some(Ok(problems)) => (kit::pal::error(), format!("Site check: {}", plural(problems.len(), "problem"))),
-            Some(Err(e)) => (kit::pal::error(), format!("Site check failed: {e}")),
-        };
-        let running = h.checking && check.is_none();
-        layout::line_row(ui, color, &words, |ui| {
-            check_site = kit::small_button(ui, "Check site", has_workspace && !running);
-        });
-        if let Some(Ok(problems)) = &check {
-            for p in problems.iter().take(5) {
-                ui.label(RichText::new(p).color(kit::pal::error()));
-            }
-        }
-    });
-    if check_site {
-        if let Some(mut h) = app.health.take() {
-            h.start_site_check(app);
-            app.health = Some(h);
-        }
+/// The two signing keys (content, release) as Setup's Keys shows them.
+pub(crate) fn keys(app: &mut App) -> (Option<KeyState>, Option<KeyState>) {
+    let h = facts(app);
+    (h.content_key.clone(), h.release_key.clone())
+}
+
+/// "I backed them up today".
+pub(crate) fn backed_up(app: &mut App) {
+    app.config.keys_backed_up = Some(usage::now_secs());
+    crate::config::save(&app.config);
+}
+
+/// The folder the content key is in.
+pub(crate) fn open_key_folder() {
+    if let Some(dir) = content_key_path().and_then(|p| p.parent().map(PathBuf::from)) {
+        let _ = std::process::Command::new("explorer.exe").arg(dir).spawn();
     }
 }
 
@@ -307,20 +277,4 @@ pub fn versions_behind(app: &mut App) -> (usize, usize, Option<String>) {
         .filter(|f| latest.as_deref().is_some_and(|l| health::is_behind(f.version.as_deref().unwrap_or("unknown"), l)))
         .count();
     (known.len(), behind, latest)
-}
-
-fn key_line(ui: &mut egui::Ui, label: &str, key: Option<&KeyState>) {
-    let (color, words) = match key {
-        None => (kit::pal::error(), "can't tell where it should be (no USERPROFILE)".to_owned()),
-        Some(k) if !k.present => (kit::pal::error(), format!("missing ({})", k.path.display())),
-        Some(k) => match k.matches_app {
-            Some(true) => (kit::pal::mint(), "here, and the one Banada trusts".to_owned()),
-            Some(false) => (kit::pal::error(), "here, but NOT the one built into Banada".to_owned()),
-            None => (kit::pal::error(), "here, but it can't be read".to_owned()),
-        },
-    };
-    ui.horizontal_wrapped(|ui| {
-        kit::dot(ui, color, 8.0);
-        ui.label(RichText::new(format!("{label}: {words}")).color(kit::pal::text()));
-    });
 }

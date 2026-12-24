@@ -7,7 +7,10 @@
 
 use std::{
     path::Path,
-    sync::mpsc,
+    sync::{
+        atomic::{AtomicU32, Ordering},
+        mpsc,
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -22,10 +25,18 @@ use crate::theme::*;
 const KEPT: usize = 12;
 const KEY_FIELD: &str = "openai-key";
 
+/// Counts the changes made to the key elsewhere (Setup > Keys).
+static KEY_CHANGES: AtomicU32 = AtomicU32::new(0);
+
+/// The key was saved or forgotten elsewhere: read it again.
+pub(crate) fn key_changed() {
+    KEY_CHANGES.fetch_add(1, Ordering::Relaxed);
+}
+
 /// What the view keeps between frames.
 pub struct PicturesUi {
-    /// The key and the count have been read.
-    loaded: bool,
+    /// The `KEY_CHANGES` at which the key and the count were read.
+    loaded: Option<u32>,
     key: Option<Key>,
     /// The key being pasted, until it is saved.
     pasted: String,
@@ -49,7 +60,7 @@ pub struct PicturesUi {
 impl Default for PicturesUi {
     fn default() -> Self {
         PicturesUi {
-            loaded: false,
+            loaded: None,
             key: None,
             pasted: String::new(),
             replacing: false,
@@ -111,8 +122,9 @@ impl PicturesUi {
     }
 
     fn load(&mut self, dir: &Path) {
-        if !self.loaded {
-            self.loaded = true;
+        let changes = KEY_CHANGES.load(Ordering::Relaxed);
+        if self.loaded != Some(changes) {
+            self.loaded = Some(changes);
             self.key = pictures::load_key(dir);
             self.month = pictures::drawn_this_month(dir, now());
         }

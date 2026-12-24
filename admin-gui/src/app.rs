@@ -65,6 +65,8 @@ pub struct App {
     pub packs_tab: PacksTab,
     pub bot_tab: BotTab,
     pub setup_tab: SetupTab,
+    /// Setup's pop-ups and what it has looked up.
+    pub setup_ui: pages::setup::SetupUi,
     /// The line at the foot that says what was done.
     pub toast: panes::Toast,
 
@@ -105,7 +107,7 @@ pub struct App {
     /// The port is answered by the standalone `banada-server` (or another copy
     /// of the site server), so this window doesn't need to serve.
     pub server_elsewhere: bool,
-    /// Filled in by the server's threads; read by Setup, Your site (`server_page::server_lines`).
+    /// Filled in by the server's threads; read by Setup, Your site.
     pub server_stats: Arc<Mutex<ServerStats>>,
     /// The usage page's rows; `None` = read them again.
     pub usage: Option<Vec<banada_admin::usage::Friend>>,
@@ -193,6 +195,7 @@ impl App {
             packs_tab: Default::default(),
             bot_tab: Default::default(),
             setup_tab: Default::default(),
+            setup_ui: Default::default(),
             toast: Default::default(),
             games: Vec::new(),
             plans: Vec::new(),

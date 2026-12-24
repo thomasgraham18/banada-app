@@ -1,5 +1,5 @@
-//! The Bot page: Banada Bot's web panel, inside Admin. Overview (music and
-//! what the bot posts), Role menus and the per-server Settings.
+//! Banada Bot's web panel, as the Bot page sees it: the calls and what came
+//! back. `pages::bot` draws it.
 //!
 //! Everything goes through the panel's API (`banada_admin::botpanel`), each
 //! call on its own thread; answers come back through one channel and are
@@ -7,9 +7,9 @@
 //! what is missing. A call that failed isn't repeated until "Try again", or
 //! until the page or server shown changes.
 
-mod overview;
-mod roles;
-mod settings;
+pub mod overview;
+pub mod roles;
+pub mod settings;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -18,17 +18,10 @@ use std::{
 };
 
 use banada_admin::botpanel::{self, CallError, Panel};
-use banada_ui as kit;
-use eframe::egui::{self, Margin, RichText};
+use eframe::egui;
 use serde_json::Value;
 
-use crate::{
-    pages::bot::BotTab,
-    layout,
-    app::App,
-    config,
-    theme::*,
-};
+use crate::config;
 
 /// How often the status (and the music) is asked for while the page shows.
 const STATUS_EVERY: Duration = Duration::from_secs(5);
@@ -106,23 +99,26 @@ pub struct BotUi {
     panel: Option<Panel>,
     /// A pasted link being tried.
     trying: Option<Panel>,
-    link_box: String,
+    pub(crate) link_box: String,
     calls: Calls,
     /// The last `/api/status`.
-    status: Option<Value>,
+    pub(crate) status: Option<Value>,
     asked_status: Option<Instant>,
     /// Why the bot can't be used right now.
-    down: Option<CallError>,
+    pub(crate) down: Option<CallError>,
     /// The chosen server.
-    guild: String,
-    refs: HashMap<String, Refs>,
+    pub(crate) guild: String,
+    pub(crate) refs: HashMap<String, Refs>,
     /// The last thing to tell: (went well, words).
-    said: Option<(bool, String)>,
-    /// A button waiting for a second press ("Really remove?").
-    confirm: Option<String>,
-    overview: overview::State,
-    roles: roles::State,
-    settings: settings::State,
+    pub(crate) said: Option<(bool, String)>,
+    /// A question that is open, and the key of the one answered with yes.
+    pub(crate) confirm: Option<Confirm>,
+    pub(crate) confirmed: Option<String>,
+    /// The pop-up that is open (`pages::bot::Pop`).
+    pub(crate) pop: Option<crate::pages::bot::Pop>,
+    pub(crate) overview: overview::State,
+    pub(crate) roles: roles::State,
+    pub(crate) settings: settings::State,
 }
 
 impl BotUi {
@@ -132,7 +128,7 @@ impl BotUi {
     }
 
     /// Start a call unless the same one is already running.
-    fn ask(&mut self, egui: &egui::Context, tag: Tag, method: &'static str, path: String, body: Option<Value>) {
+    pub(crate) fn ask(&mut self, egui: &egui::Context, tag: Tag, method: &'static str, path: String, body: Option<Value>) {
         let Some(panel) = self.trying.clone().or_else(|| self.panel.clone()) else { return };
         if !self.calls.pending.insert(tag.clone()) {
             return;
@@ -147,7 +143,7 @@ impl BotUi {
     }
 
     /// Fetch something the page needs: once, until it fails and is asked again.
-    fn want(&mut self, egui: &egui::Context, tag: Tag, path: String) {
+    pub(crate) fn want(&mut self, egui: &egui::Context, tag: Tag, path: String) {
         if !self.calls.failed.contains(&tag) {
             self.ask(egui, tag, "GET", path, None);
         }
@@ -157,15 +153,17 @@ impl BotUi {
     pub fn leave_tab(&mut self) {
         self.calls.failed.clear();
         self.confirm = None;
+        self.confirmed = None;
+        self.pop = None;
         self.said = None;
     }
 
-    fn busy(&self, tag: &Tag) -> bool {
+    pub(crate) fn busy(&self, tag: &Tag) -> bool {
         self.calls.pending.contains(tag)
     }
 
     /// Ask for the server's roles, channels and so on, as far as missing.
-    fn want_refs(&mut self, egui: &egui::Context) {
+    pub(crate) fn want_refs(&mut self, egui: &egui::Context) {
         let g = self.guild.clone();
         if g.is_empty() {
             return;
@@ -206,6 +204,8 @@ impl BotUi {
         self.overview = Default::default();
         self.roles = Default::default();
         self.settings = Default::default();
+        self.pop = None;
+        self.confirmed = None;
     }
 
     fn receive(&mut self, egui: &egui::Context) {
@@ -288,15 +288,94 @@ impl BotUi {
         }
     }
 
-    /// A button that asks twice. `true` on the second press.
-    fn sure(&mut self, ui: &mut egui::Ui, key: &str, label: &str, enabled: bool) -> bool {
-        let asked = self.confirm.as_deref() == Some(key);
-        let shown = if asked { format!("Really {}?", label.to_lowercase()) } else { label.to_owned() };
-        if !kit::small_button(ui, &shown, enabled) {
-            return false;
+    /// A button that asks first: `clicked` opens the question, and this is
+    /// `true` once it was answered with yes.
+    pub(crate) fn sure(&mut self, key: &str, clicked: bool, title: &str, words: &str, yes: &str) -> bool {
+        if clicked {
+            self.confirm = Some(Confirm { key: key.to_owned(), title: title.to_owned(), words: words.to_owned(), yes: yes.to_owned() });
         }
-        self.confirm = (!asked).then(|| key.to_owned());
-        asked
+        if self.confirmed.as_deref() == Some(key) {
+            self.confirmed = None;
+            return true;
+        }
+        false
+    }
+
+    /// Forget the password and everything that came with it.
+    pub(crate) fn disconnect(&mut self) {
+        match config::dir().map(|d| botpanel::forget(&d)) {
+            Some(Err(e)) => self.said = Some((false, format!("Couldn't forget the password: {e}"))),
+            _ => {
+                self.reset();
+                self.panel = None;
+                self.said = Some((true, "Disconnected. The password is gone from this PC's settings.".into()));
+            }
+        }
+    }
+
+    /// Try the pasted link. It is kept only once the bot has answered to it.
+    pub(crate) fn connect(&mut self, egui: &egui::Context) {
+        if self.busy(&Tag::Connect) || self.link_box.trim().is_empty() {
+            return;
+        }
+        match Panel::from_link(&self.link_box) {
+            Ok(panel) => {
+                self.said = None;
+                self.trying = Some(panel);
+                self.ask(egui, Tag::Connect, "GET", "/api/status".into(), None);
+            }
+            Err(why) => self.said = Some((false, why)),
+        }
+    }
+
+    pub(crate) fn try_again(&mut self, egui: &egui::Context) {
+        self.calls.failed.clear();
+        self.asked_status = Some(Instant::now());
+        self.ask(egui, Tag::Status, "GET", "/api/status".into(), None);
+    }
+
+    /// Did the last call for `tag` fail? Nothing repeats it until `forget_failures`.
+    pub(crate) fn failed(&self, tag: &Tag) -> bool {
+        self.calls.failed.contains(tag)
+    }
+
+    pub(crate) fn forget_failures(&mut self) {
+        self.calls.failed.clear();
+    }
+
+    /// Where the web panel is (without the password).
+    pub(crate) fn web_url(&self) -> Option<String> {
+        self.panel.as_ref().map(Panel::web_url)
+    }
+
+    pub(crate) fn connected(&self) -> bool {
+        self.panel.is_some()
+    }
+}
+
+/// A question waiting for its answer (the page draws it).
+pub(crate) struct Confirm {
+    pub key: String,
+    pub title: String,
+    pub words: String,
+    pub yes: String,
+}
+
+/// Read the saved connection once, take in what has arrived and keep the
+/// status fresh. Called while the Bot page shows.
+pub(crate) fn pump(bot: &mut BotUi, egui: &egui::Context) {
+    if !bot.read {
+        bot.read = true;
+        bot.panel = config::dir().and_then(|d| botpanel::load(&d));
+    }
+    bot.receive(egui);
+    if bot.panel.is_some() && bot.trying.is_none() {
+        // While it is down, only "Try again" asks.
+        if bot.down.is_none() && bot.asked_status.is_none_or(|t| t.elapsed() >= STATUS_EVERY) {
+            bot.asked_status = Some(Instant::now());
+            bot.ask(egui, Tag::Status, "GET", "/api/status".into(), None);
+        }
+        egui.request_repaint_after(STATUS_EVERY);
     }
 }
 
@@ -307,25 +386,6 @@ pub fn text(v: &Value) -> String {
         Value::Null => String::new(),
         other => other.to_string(),
     }
-}
-
-/// A dropdown over (value, label) pairs, sized to `width`. `true` on a change.
-pub fn pick(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, value: &mut String, choices: &[(String, String)], width: f32) -> bool {
-    let shown = choices
-        .iter()
-        .find(|(v, _)| v == value)
-        .map(|(_, l)| l.clone())
-        .unwrap_or_else(|| if value.is_empty() { "Choose…".into() } else { value.clone() });
-    let mut changed = false;
-    egui::ComboBox::from_id_salt(id).width(width).selected_text(shown).show_ui(ui, |ui| {
-        for (v, label) in choices {
-            if ui.selectable_label(value == v, label).clicked() && value != v {
-                v.clone_into(value);
-                changed = true;
-            }
-        }
-    });
-    changed
 }
 
 /// Channels of one kind ("text", "voice", "category") as choices.
@@ -348,153 +408,3 @@ pub fn role_choices(refs: Option<&Refs>) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
-/// A multi-line box filling the row.
-pub fn text_box(ui: &mut egui::Ui, value: &mut String, rows: usize) -> egui::Response {
-    let width = ui.available_width();
-    ui.add(egui::TextEdit::multiline(value).desired_width(width).desired_rows(rows).margin(Margin::symmetric(14, 9)))
-}
-
-pub fn draw(app: &mut App, ui: &mut egui::Ui) {
-    let egui = ui.ctx().clone();
-    let bot = &mut app.bot;
-    if !bot.read {
-        bot.read = true;
-        bot.panel = config::dir().and_then(|d| botpanel::load(&d));
-    }
-    bot.receive(&egui);
-    if bot.panel.is_some() && bot.trying.is_none() {
-        // While it is down, only "Try again" asks.
-        if bot.down.is_none() && bot.asked_status.is_none_or(|t| t.elapsed() >= STATUS_EVERY) {
-            bot.asked_status = Some(Instant::now());
-            bot.ask(&egui, Tag::Status, "GET", "/api/status".into(), None);
-        }
-        egui.request_repaint_after(STATUS_EVERY);
-    }
-
-    layout::page(ui, "bot", |ui| {
-        header(app, ui);
-        body(app, ui);
-    });
-}
-
-/// The title and whether the bot is there.
-fn header(app: &mut App, ui: &mut egui::Ui) {
-    let bot = &mut app.bot;
-    let connected = bot.panel.is_some();
-    layout::header(ui, "Bot", "Banada Bot in your Discord server: music, posts, role menus and settings.", |ui| {
-        if !connected {
-            return;
-        }
-        let (color, words) = match (&bot.down, &bot.status) {
-            (Some(_), _) => (kit::pal::amber(), "Not connected".to_owned()),
-            (None, Some(s)) if s["ready"] == true => (kit::pal::mint(), format!("Online · up {}", uptime(&s["uptimeMs"]))),
-            (None, Some(_)) => (kit::pal::amber(), "The bot is starting".to_owned()),
-            (None, None) => (kit::pal::muted(), "Asking the bot…".to_owned()),
-        };
-        let tag = bot.status.as_ref().map(|s| text(&s["user"]["tag"])).unwrap_or_default();
-        ui.horizontal(|ui| {
-            kit::dot(ui, color, 8.0);
-            ui.label(RichText::new(words).color(kit::pal::text_body())).on_hover_text(tag);
-        });
-    });
-}
-
-fn uptime(ms: &Value) -> String {
-    let s = ms.as_u64().unwrap_or(0) / 1000;
-    let (d, h, m) = (s / 86_400, s % 86_400 / 3600, s % 3600 / 60);
-    if d > 0 {
-        format!("{d} d {h} h")
-    } else {
-        format!("{h} h {m} min")
-    }
-}
-
-fn body(app: &mut App, ui: &mut egui::Ui) {
-    let egui = ui.ctx().clone();
-    if let Some((ok, words)) = app.bot.said.clone() {
-        ui.label(RichText::new(words).color(if ok { kit::pal::mint() } else { kit::pal::error() }));
-        ui.add_space(8.0);
-    }
-    if app.bot.panel.is_none() {
-        connect_card(&mut app.bot, ui);
-        ui.add_space(12.0);
-        // The link token settings work without the panel.
-        crate::discord_card::draw(app, ui);
-        return;
-    }
-    if let Some(why) = app.bot.down.clone() {
-        kit::card(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                kit::dot(ui, kit::pal::amber(), 8.0);
-                ui.label(RichText::new(why.to_string()).color(kit::pal::amber()));
-            });
-            ui.add_space(6.0);
-            if outline_button(ui, "Try again", !app.bot.busy(&Tag::Status)) {
-                app.bot.calls.failed.clear();
-                app.bot.asked_status = Some(Instant::now());
-                app.bot.ask(&egui, Tag::Status, "GET", "/api/status".into(), None);
-            }
-        });
-        ui.add_space(12.0);
-        if why == CallError::Refused {
-            connect_card(&mut app.bot, ui);
-            ui.add_space(12.0);
-        }
-        crate::discord_card::draw(app, ui);
-        return;
-    }
-    if app.bot.status.is_none() {
-        ui.spinner();
-        return;
-    }
-    match app.bot_tab {
-        BotTab::Music => overview::music_tab(&mut app.bot, ui),
-        BotTab::Posts => overview::posts_tab(app, ui),
-        BotTab::Roles => roles::draw(&mut app.bot, ui),
-        BotTab::Settings => settings::draw(&mut app.bot, ui),
-    }
-}
-
-fn connect_card(bot: &mut BotUi, ui: &mut egui::Ui) {
-    let egui = ui.ctx().clone();
-    kit::card(ui, |ui| {
-        ui.label(RichText::new("Connect Admin to the bot").font(bold(16.0)).color(kit::pal::text()));
-        ui.label(
-            RichText::new(
-                "You do this once. The bot prints a panel link when it starts (docker compose logs banadabot, the line \
-                 with \"Web panel\"). Paste it here.",
-            )
-            .color(kit::pal::text_body()),
-        );
-        ui.add_space(8.0);
-        let label = field_label(ui, "Panel link");
-        let width = ui.available_width();
-        let entered = ui
-            .add(
-                egui::TextEdit::singleline(&mut bot.link_box)
-                    .password(true)
-                    .hint_text("http://127.0.0.1:3000/#token=…")
-                    .desired_width(width)
-                    .margin(Margin::symmetric(14, 11)),
-            )
-            .labelled_by(label.id)
-            .lost_focus()
-            && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        ui.add_space(8.0);
-        let busy = bot.busy(&Tag::Connect);
-        if (primary_button(ui, "Connect", !busy && !bot.link_box.trim().is_empty()) || entered) && !busy {
-            match Panel::from_link(&bot.link_box) {
-                Ok(panel) => {
-                    bot.said = None;
-                    bot.trying = Some(panel);
-                    bot.ask(&egui, Tag::Connect, "GET", "/api/status".into(), None);
-                }
-                Err(why) => bot.said = Some((false, why)),
-            }
-        }
-        ui.add_space(6.0);
-        ui.label(
-            RichText::new("The password is stored encrypted on this PC and only ever sent to this PC.").color(kit::pal::muted()),
-        );
-    });
-}

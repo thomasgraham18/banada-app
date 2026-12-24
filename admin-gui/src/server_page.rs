@@ -1,14 +1,14 @@
 //! Publishing: what is still waiting to go out (with one button for all
 //! of it), the message to friends, an invite to copy, this PC's server and the
 //! public address.
-//! Publishing and the message are on Today, the server and your name on Setup.
+//! Publishing and the message are on Today; Setup saves your name here.
 
 use banada_admin::{site_settings::SiteSettings, Bump, PackPlan, PackState, PublishOptions};
 use banada_ui as kit;
 use eframe::egui::{self, RichText};
 
 use crate::{
-    app::{tunnel_text, App},
+    app::App,
     layout,
     theme::*,
     worker::Tunnel,
@@ -268,27 +268,10 @@ pub fn message_card(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-/// The owner's first name, as the app says it.
-pub fn name_card(app: &mut App, ui: &mut egui::Ui) {
-    let busy = app.busy.is_some();
-    if app.site.is_none() {
-        app.site = Some(SiteUi::load(app));
-    }
-    let Some(site) = app.site.as_mut() else { return };
-    let mut send = false;
-    let edited = cleaned_text(&site.form.owner) != cleaned_text(&site.saved.owner);
-    layout::card(ui, "Your first name", |_| (), |ui| {
-        let label = field_label(ui, "The app says \"Tell Thomas\" and \"Send to Thomas\"");
-        let mut owner = site.form.owner.clone().unwrap_or_default();
-        ui.add_enabled(
-            !busy,
-            egui::TextEdit::singleline(&mut owner).hint_text("Thomas").desired_width(f32::INFINITY).margin(egui::Margin::symmetric(14, 9)),
-        )
-        .labelled_by(label.id);
-        site.form.owner = Some(owner);
-        send = outline_button(ui, "Save name", !busy && edited);
-    });
-    if send {
+/// Save the owner's first name, as the app says it, and send it out.
+pub(crate) fn save_name(app: &mut App, name: &str) {
+    if let Some(site) = app.site.as_mut() {
+        site.form.owner = Some(name.to_owned());
         save_site(app, |form, next| next.owner = form.owner.clone());
     }
 }
@@ -303,59 +286,8 @@ pub fn copy_invite(app: &mut App, ctx: &egui::Context) {
     app.status = Some((format!("Copied the invite ({DOWNLOAD_PAGE}). Paste it to a friend on Discord."), false));
 }
 
-/// This PC's server and the public address, the first half of Setup's site card.
-pub fn server_lines(app: &mut App, ui: &mut egui::Ui) {
-    let (tunnel_color, tunnel_words) = tunnel_text(app);
-    let tunnel_help = match app.tunnel {
-        Some(Tunnel::Up) => "Friends' copies of Banada can see what you've published.",
-        Some(Tunnel::NotPublished) => "The tunnel works, but there is no pack list yet. Publish to create it.",
-        Some(Tunnel::Down) => {
-            "Friends can't reach your server. Check that this tool is serving and that the Cloudflare tunnel is running."
-        }
-        None => "",
-    };
-    let mut toggle = false;
-    let (color, words) = if app.server.is_some() {
-        (kit::pal::mint(), format!("Serving on this PC, port {}", app.config.serve_port))
-    } else if app.server_elsewhere {
-        (kit::pal::mint(), format!("Served by the background server, port {}", app.config.serve_port))
-    } else if let Some(e) = &app.server_error {
-        (kit::pal::error(), e.clone())
-    } else {
-        (kit::pal::muted(), "Not serving".to_owned())
-    };
-    // Nothing to start or stop here when the background server does it.
-    let can_toggle = app.server.is_some() || !app.server_elsewhere;
-    let label = if app.server.is_some() { "Stop" } else { "Start" };
-    layout::line_row(ui, color, &words, |ui| {
-        if can_toggle {
-            toggle = kit::small_button(ui, label, true);
-        }
-    });
-    layout::line_row(ui, tunnel_color, &format!("{}: {tunnel_words}", app.config.base_url), |_| ());
-    // The last thing asked of this PC's server.
-    let requests = app.server.is_some().then(|| app.server_stats.lock().ok()).flatten().and_then(|s| {
-        s.last.as_ref().map(|last| format!("{} · last {}", banada_ui::plural(s.count as usize, "request"), last_request(last)))
-    });
-    if let Some(words) = requests {
-        ui.add(egui::Label::new(RichText::new(words).color(kit::pal::muted())).truncate());
-    }
-    if !tunnel_help.is_empty() {
-        ui.label(RichText::new(tunnel_help).color(kit::pal::muted()));
-    }
-    if let Some(dir) = crate::log::dir() {
-        if link(ui, "Open log folder", ACCENT, true) {
-            let _ = std::fs::create_dir_all(&dir);
-            let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn();
-        }
-    }
-    if toggle {
-        app.toggle_server();
-    }
-}
-
 /// "GET /manifests/a-long-pack-name.json 200", with a long path shortened.
-fn last_request(log: &banada_admin::RequestLog) -> String {
+pub(crate) fn last_request(log: &banada_admin::RequestLog) -> String {
     const MAX: usize = 28;
     let path = if log.path.chars().count() > MAX {
         format!("{}…", log.path.chars().take(MAX - 1).collect::<String>())

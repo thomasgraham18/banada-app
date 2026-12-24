@@ -26,14 +26,14 @@ use crate::{layout, app::App, theme::*};
 pub struct SignInUi {
     /// The workspace `form` was read from.
     loaded_for: Option<PathBuf>,
-    form: SignInSettings,
-    saved: SignInSettings,
+    pub(crate) form: SignInSettings,
+    pub(crate) saved: SignInSettings,
     /// "Check" running, and what it said.
-    pending: Option<mpsc::Receiver<Result<String, String>>>,
-    result: Option<Result<String, String>>,
+    pub(crate) pending: Option<mpsc::Receiver<Result<String, String>>>,
+    pub(crate) result: Option<Result<String, String>>,
     /// The server's roles as the bot last listed them.
-    roles: Option<Result<Vec<GuildRole>, String>>,
-    listing: Option<mpsc::Receiver<Result<Vec<GuildRole>, String>>>,
+    pub(crate) roles: Option<Result<Vec<GuildRole>, String>>,
+    pub(crate) listing: Option<mpsc::Receiver<Result<Vec<GuildRole>, String>>>,
 }
 
 /// Ask the bot for the roles, on a thread of its own.
@@ -183,13 +183,69 @@ pub fn tick(app: &mut App) {
     }
 }
 
-pub fn draw(app: &mut App, ui: &mut egui::Ui) {
-    let Some(ws) = app.ws.as_ref().map(|ws| ws.root.clone()) else { return };
+/// The settings of the open workspace, read (and the roles asked for) the
+/// first time. `None` without a workspace.
+pub(crate) fn prepare(app: &mut App) -> Option<PathBuf> {
+    let ws = app.ws.as_ref().map(|ws| ws.root.clone())?;
     if app.signin.loaded_for.as_ref() != Some(&ws) {
         let saved = SignInSettings::load(&ws);
         app.signin = SignInUi { form: saved.clone(), saved, loaded_for: Some(ws.clone()), ..SignInUi::default() };
         list_roles(&mut app.signin, &ws, app.egui.clone());
     }
+    Some(ws)
+}
+
+/// Save one change on top of what is saved, leaving anything else that is
+/// half chosen elsewhere as it is.
+fn save_change(app: &mut App, change: impl FnOnce(&mut SignInSettings)) -> bool {
+    let Some(ws) = prepare(app) else { return false };
+    let s = &mut app.signin;
+    let mut next = s.saved.clone();
+    change(&mut next);
+    if let Err(e) = next.save(&ws) {
+        s.result = Some(Err(format!("Couldn't save: {e}")));
+        return false;
+    }
+    s.saved = next;
+    s.result = None;
+    true
+}
+
+/// Save the client secret that was typed.
+pub(crate) fn save_secret(app: &mut App, secret: &str) -> bool {
+    let secret = secret.trim().to_owned();
+    let saved = save_change(app, |next| next.client_secret.clone_from(&secret));
+    if saved {
+        app.signin.form.client_secret = secret;
+    }
+    saved
+}
+
+/// Which role hatches from the friends' series.
+pub(crate) fn set_friends_role(app: &mut App, role: Option<ChosenRole>) {
+    if save_change(app, |next| next.friends_role.clone_from(&role)) {
+        app.signin.form.friends_role = role;
+    }
+}
+
+/// "Check it with Discord": the saved secret, on a thread of its own.
+pub(crate) fn check(app: &mut App) {
+    if app.signin.pending.is_some() || !app.signin.saved.is_set_up() {
+        return;
+    }
+    let (tx, rx) = mpsc::channel();
+    let (secret, egui) = (app.signin.saved.client_secret.clone(), app.egui.clone());
+    std::thread::spawn(move || {
+        let _ = tx.send(check_secret(API, &secret));
+        egui.request_repaint();
+    });
+    app.signin.pending = Some(rx);
+    app.signin.result = None;
+}
+
+#[allow(dead_code)] // Friends > Who gets in draws the role choice from this
+pub fn draw(app: &mut App, ui: &mut egui::Ui) {
+    let Some(ws) = prepare(app) else { return };
     let (mut save, mut check) = (false, false);
     layout::card(ui, "Sign in with Discord", |_| (), |ui| {
         let s = &mut app.signin;
