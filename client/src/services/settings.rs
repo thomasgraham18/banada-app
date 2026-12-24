@@ -376,6 +376,12 @@ pub struct VillagePlot {
     pub key: String,
     /// The last day they were seen here, "YYYY-MM-DD"; empty: never.
     pub here: String,
+    /// The village's lantern hangs at their igloo.
+    #[serde(default)]
+    pub lantern: bool,
+    /// The day they came back to find it there.
+    #[serde(default)]
+    pub back: String,
 }
 
 /// When Igloo 21's "By the book" line shows.

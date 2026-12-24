@@ -395,9 +395,10 @@ impl FriendsSide {
         // Back again: the seat is the player's.
         if self.left && self.free() {
             self.left = false;
-            if mine_of(&answer).is_some_and(|(_, c)| c.away) {
-                self.send(ui, Ask::Back);
-            }
+            // Whatever this answer shows: a question that went out beside the
+            // Leave can come back after it, from before it, and the seat would
+            // stay away. For a seat that isn't away it changes nothing.
+            self.send(ui, Ask::Back);
         }
         self.notice_seats(&answer, time);
         if answer.left_ms > 0 {

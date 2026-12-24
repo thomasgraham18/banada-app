@@ -36,7 +36,7 @@ pub use layout::{depth, Group, Layout, Place};
 pub use light::Lights;
 pub use marker::{marker_rect, paint_marker, Mark};
 pub use palette::Palette;
-pub use places::{goal, project, spot, HOME, MOON, OLDER_BUDDY, PAL, PATH_LAMPS, SECOND_IGLOO};
+pub use places::{goal, project, spot, HOME, LANTERN, MOON, OLDER_BUDDY, PAL, PATH_LAMPS, SECOND_IGLOO};
 pub use plate::{plate, Placed, Plate, PLATE_NAME};
 pub use plots::{Plot, MOST_PLOTS};
 pub use stand::{Shown, Stage};

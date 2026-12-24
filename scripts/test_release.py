@@ -357,7 +357,7 @@ class Release(unittest.TestCase):
     def github_says(self, **changes):
         """A stand-in for GitHub's list of test runs, answering for main as it is now."""
         head = self.git("ls-remote", "origin", "refs/heads/main").split()[0]
-        run = dict({"head_sha": head, "status": "completed", "conclusion": "success"}, **changes)
+        run = dict({"head_sha": head, "status": "completed", "conclusion": "success", "event": "workflow_dispatch"}, **changes)
         runs = self.site / "api" / "actions" / "workflows" / "tests.yml"
         runs.mkdir(parents=True, exist_ok=True)
         (runs / "runs").write_text(json.dumps({"workflow_runs": [run]}))
@@ -372,7 +372,7 @@ class Release(unittest.TestCase):
         self.assertNotIn("cargo clippy", done.stdout)
 
     def test_tests_run_here_unless_github_passed_this_commit(self):
-        for changes in ({"conclusion": "failure"}, {"status": "in_progress", "conclusion": None}, {"head_sha": "0" * 40}):
+        for changes in ({"conclusion": "failure"}, {"status": "in_progress", "conclusion": None}, {"head_sha": "0" * 40}, {"event": "pull_request"}):
             api = self.github_says(**changes)
             end, _, _ = self.admin("run", self.confirm(self.plan()), STUB_CARGO="test", BANADA_CHECKS_API=api)
             self.assertEqual(end["result"], "stopped", changes)

@@ -24,6 +24,7 @@ pub mod fonts;
 pub mod form;
 pub mod format;
 pub mod gpu;
+pub mod guide;
 pub mod igloo_art;
 pub mod island;
 mod item;
