@@ -33,6 +33,9 @@ const GUESTS: [(f32, f32); 10] =
     [(0.21, 0.52), (0.69, 0.45), (0.57, 0.75), (0.38, 0.35), (0.62, 0.33), (0.67, 0.67), (0.13, 0.68), (0.50, 0.98), (0.35, 0.57), (0.62, 0.56)];
 /// The lantern path, from the player's door to the square.
 const LANTERNS: [(f32, f32); 3] = [(0.30, 0.86), (0.37, 0.77), (0.44, 0.67)];
+/// An island narrower than this, in points, names only what is next and
+/// Hunter's site: the rest is named on hover.
+const ROOMY: f32 = 480.0;
 /// Where the plates that aren't under a picture go.
 const LANTERNS_NAMED: (f32, f32) = (0.27, 0.68);
 const GUESTS_NAMED: (f32, f32) = (0.52, 0.87);
@@ -131,6 +134,7 @@ pub(super) fn paint(painter: &Painter, rect: Rect, isle: &Isle<'_>, most: f32) -
         (plate.beside, plate.above) = (true, false);
         plate
     };
+    let roomy = area.width() >= ROOMY;
     let save = isle.save;
     let next = isle.next.map(|(l, _)| l);
     let later = after(save, next);
@@ -182,7 +186,9 @@ pub(super) fn paint(painter: &Painter, rect: Rect, isle: &Isle<'_>, most: f32) -
             }
         };
         let (u, v) = if l == Landmark::Lanterns { LANTERNS_NAMED } else { (u, v) };
-        stage.plate(under(u, v), plate);
+        if roomy || coming {
+            stage.plate(under(u, v), plate);
+        }
         if built {
             spots.push((hit, Spot::Built(l)));
         } else if let Some((l, price)) = isle.next.filter(|_| coming) {
@@ -190,7 +196,7 @@ pub(super) fn paint(painter: &Painter, rect: Rect, isle: &Isle<'_>, most: f32) -
         }
     }
 
-    spots.extend(guests(&mut stage, &layout, isle, &place, &under));
+    spots.extend(guests(&mut stage, &layout, isle, &place, &under, roomy));
     spots.push((hunter(&mut stage, place(0.85, 0.89, 195.0), place(0.93, 0.95, 100.0), isle), Spot::Hunter));
     stage.plate(under(0.81, 0.93), named("Hunter's work site", "", look.amber));
 
@@ -222,6 +228,7 @@ fn guests(
     isle: &Isle<'_>,
     place: &impl Fn(f32, f32, f32) -> Place,
     under: &impl Fn(f32, f32) -> Pos2,
+    roomy: bool,
 ) -> Vec<(Rect, Spot)> {
     const IGLOO: f32 = 170.0;
     let look = kit::look();
@@ -255,7 +262,7 @@ fn guests(
             }
         }
         // With many friends only those here are named; the others on hover.
-        if here || isle.save.guests.len() <= 6 {
+        if roomy && (here || isle.save.guests.len() <= 6) {
             let line = if here { format!("+{}%", rules::VISITOR_PERCENT) } else { String::new() };
             let mut plate = Plate::new(name, line, if here { look.mint } else { look.cyan });
             (plate.beside, plate.above, plate.away) = (true, false, !here);
@@ -274,7 +281,7 @@ fn guests(
         stage.plate(under(u, v), plate);
         spots.push((layout.rect(at, Sticker::LittleCyan.size()), Spot::Next(l, price)));
     }
-    if count > 0 {
+    if roomy && count > 0 {
         let mut plate = Plate::new("Guest igloos", format!("+{}%", rules::STAR_PERCENT), look.mint);
         (plate.beside, plate.above) = (true, false);
         stage.plate(under(GUESTS_NAMED.0, GUESTS_NAMED.1), plate);

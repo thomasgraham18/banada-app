@@ -288,7 +288,7 @@ impl Bricks {
         for (slot, spot) in spots {
             match spot {
                 Spot::Built(landmark) => {
-                    ui.interact(slot, ui.scope_id().with(("spot", landmark.label())), Sense::hover()).on_hover_text(landmark.label());
+                    ui.interact(slot, ui.scope_id().with(("spot", landmark.label())), Sense::hover()).on_hover_text(format!("{} +{}%", landmark.label(), rules::STAR_PERCENT));
                 }
                 Spot::Next(landmark, price) => build |= build_spot(ui, slot, landmark, price, shells >= price),
                 Spot::Hunter => {
