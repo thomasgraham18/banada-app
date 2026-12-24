@@ -222,13 +222,13 @@ impl Places {
             rim: pick(36.0, 22.0),
             arch: pick(165.0, 100.0),
             arch_h: pick(192.0, 112.0),
-            title: pick(300.0, 170.0) + e,
-            clock: pick(336.0, 194.0) + e,
-            rack: pick(418.0, 244.0) + e,
+            title: pick(294.0, 166.0) + e,
+            clock: pick(327.0, 188.0) + e,
+            rack: pick(400.0, 236.0) + e,
             rack_d: pick(98.0, 66.0),
             chips: super::RACK,
             print: pick(496.0, 299.0) + e,
-            spot: pick(657.0, 410.0) + e,
+            spot: pick(662.0, 420.0) + e,
             r: pick(62.0, 43.0),
             dealer_y: pick(288.0, 160.0) + e,
             dealer_w: pick(78.0, 48.0),
@@ -345,7 +345,7 @@ impl Places {
 
     /// How far apart the rack's chips lie.
     fn rack_step(&self) -> f32 {
-        if self.chips > 3 { self.pick(112.0, 74.0) } else { self.pick(118.0, 78.0) }
+        if self.chips > 3 { self.pick(126.0, 82.0) } else { self.pick(118.0, 78.0) }
     }
 
     /// The middle of a chip of the rack.
@@ -356,7 +356,7 @@ impl Places {
     /// Undo, Clear, ×2, Max.
     pub fn rack_buttons(&self) -> [Rect; 4] {
         let (bw, bh) = (self.pick(88.0, 62.0), self.pick(44.0, 30.0));
-        let bx = self.chips as f32 / 2.0 * self.rack_step() + self.pick(6.0, 0.0);
+        let bx = self.chips as f32 / 2.0 * self.rack_step() + self.pick(6.0, 3.0);
         let at = |x: f32, y: f32| Rect::from_min_size(pos2(x, y), vec2(bw, bh));
         let (left, right) = (self.cx - bx - bw, self.cx + bx);
         [at(left, self.rack - bh - 2.0), at(left, self.rack + 3.0), at(right, self.rack - bh - 2.0), at(right, self.rack + 3.0)]
@@ -385,10 +385,9 @@ impl Places {
         if place == Place::Middle {
             return pos2(self.cx, self.spot);
         }
-        let dx = if self.small { 190.0 } else { (0.6 * self.rx).clamp(300.0, 330.0) };
-        // A few units under the drawing's 560 and 350, so that an outer place's
-        // middle tab stays clear of Undo, Clear, ×2 and Max.
-        let y = self.pick(572.0, 354.0) + self.e;
+        // Out to the sides and down, clear of the rack over them.
+        let dx = if self.small { 188.0 } else { (0.62 * self.rx).clamp(310.0, 390.0) };
+        let y = self.pick(598.0, 364.0) + self.e;
         pos2(self.cx + place.side() * dx, y)
     }
 

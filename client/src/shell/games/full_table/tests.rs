@@ -238,7 +238,7 @@ fn a_chip_is_dragged_to_a_spot_that_takes_it_and_a_bet_off_the_table() {
         assert_eq!(put(drag_to(&mut table, rack(4), ring, true)), Some((4, At::Ring)), "{size:?}");
         assert_eq!(put(drag_to(&mut table, rack(2), pairs, true)), Some((2, At::Tab(0))));
         // The 100 is not for a side bet, and a chip let go on the ice is not bet.
-        assert_eq!(drag_to(&mut table, rack(4), pairs, true), None);
+        assert!(matches!(drag_to(&mut table, rack(4), pairs, true), Some(drag::Dropped::Refused { chip: 4, .. })));
         assert_eq!(drag_to(&mut table, rack(1), nowhere, true), None);
         assert_eq!(drag_to(&mut table, rack(1), ring, false), None, "betting is shut");
 

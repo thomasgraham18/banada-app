@@ -663,7 +663,7 @@ fn house_rules(ui: &mut egui::Ui, page: &Stage, mode: Mode, friends: &[String]) 
     }
     words(ui, "Shells here are play money: they can't be bought or cashed in.", kit::pal::muted());
     let table: Vec<&str> = match mode {
-        Mode::Solo => vec!["You can play up to three hands at once. They share the most that may be bet, and each takes its own side bets."],
+        Mode::Solo => vec!["You can play up to three hands at once. Each has its own top bet and takes its own side bets."],
         Mode::Friends => friends.iter().map(String::as_str).collect(),
         Mode::Today => vec!["Hands of the day: the same ten hands for every friend, with play chips. One try a day; most chips wins. No treats."],
     };

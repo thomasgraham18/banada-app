@@ -71,11 +71,13 @@ pub(super) fn most_of(chips: u32) -> u32 {
 pub(super) struct Bet {
     pub n: u32,
     before: Vec<u32>,
+    /// What the last hand was dealt for: Repeat puts it back.
+    last: u32,
 }
 
 impl Bet {
     pub(super) fn of(n: u32) -> Bet {
-        Bet { n, before: Vec::new() }
+        Bet { n, before: Vec::new(), last: 0 }
     }
 
     fn set(&mut self, n: u32) {
@@ -398,7 +400,7 @@ impl Daily {
         labels::title(ui, places, "Place your bet");
         let faces = CHIPS.map(|v| (thousands(v), format!("{v} chip")));
         let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &faces[i].0, name: &faces[i].1 });
-        if let Some(i) = rack::rack(ui, places, &mut self.felt.scene, &chips, self.chip, open) {
+        if let Some(i) = rack::rack(ui, places, &mut self.felt.scene, &chips, if self.up { self.chip } else { usize::MAX }, open) {
             pressed = Some(Press::Chip(i));
         }
         let max_name = format!("The most: {}", thousands(most));
@@ -422,23 +424,38 @@ impl Daily {
         let lies = [(Place::Middle, spot::At::Ring, u64::from(n))];
         let look = Draggable { open, labels: &labels, bets: &lies, takes: &takes, spots: &spots };
         let dropped = self.felt.scene.drag(ui, places, &look);
+        if self.felt.scene.clicked_away(ui, places, CHIPS.len(), &spots) {
+            self.up = false;
+        }
         self.felt.scene.pile(ui.painter(), places, Pile::Bet(Place::Middle), n.into(), Spot::Bet(Place::Middle), Width::BET, &amount, false);
 
-        let same = answer.round.as_ref().is_some_and(|r| r.stake == rules::Stake::Shells(n));
-        let under = match n {
-            0 => "put a chip on your bet".to_owned(),
-            _ if same => format!("same as last time · win +{}", thousands(n)),
-            _ => format!("win {} more", thousands(n)),
-        };
+        let under = if n == 0 { "put a chip on your bet" } else { "" };
         let words = if n == 0 { "Deal".to_owned() } else { format!("Deal {}", thousands(n)) };
         // A click too many on "Next hand" must not deal.
         let wait = REST - (time - self.felt.cleared_at);
         if wait > 0.0 {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(wait));
         }
-        if rack::coral(ui, places, &words, &under, open && wait <= 0.0 && n > 0 && answer.can(Play::Deal(n))) {
-            self.play(ui, Play::Deal(n));
-        } else if let Some(dropped) = dropped {
+        // Nothing down: Repeat stands where Deal goes.
+        let again = self.bet.last;
+        if n == 0 && again > 0 {
+            let enough = again <= most;
+            let under = if enough { "" } else { "not enough chips" };
+            if rack::coral(ui, places, &format!("Repeat {}", thousands(again)), under, open && wait <= 0.0 && enough) {
+                self.bet.set(again);
+                let now = self.felt.scene.now();
+                fly::moved(&mut self.felt.scene, now, Pile::Bet(Place::Middle), (Spot::RackMiddle, Width::both(60.0)), (Spot::Bet(Place::Middle), Width::BET), again, 0);
+                ui.ctx().request_repaint();
+                return;
+            }
+        }
+        if n > 0 || again == 0 {
+            if rack::coral(ui, places, &words, under, open && wait <= 0.0 && n > 0 && answer.can(Play::Deal(n))) {
+                self.play(ui, Play::Deal(n));
+                return;
+            }
+        }
+        if let Some(dropped) = dropped {
             self.dropped(dropped, most);
             ui.ctx().request_repaint();
         } else if let Some(press) = pressed {
@@ -452,8 +469,13 @@ impl Daily {
     fn dropped(&mut self, dropped: Dropped, most: u32) {
         match dropped {
             Dropped::Put { chip, from, .. } => {
-                self.chip = chip;
+                (self.chip, self.up) = (chip, true);
                 self.press_from(Press::Ring, most, Some(from));
+            }
+            Dropped::Refused { chip, .. } => {
+                (self.chip, self.up) = (chip, true);
+                let why = format!("{} chips is the most", thousands(most));
+                self.felt.scene.refuse(Spot::Bet(Place::Middle), why);
             }
             Dropped::Peel { chip, .. } => {
                 let was = self.bet.n;
@@ -482,14 +504,14 @@ impl Daily {
             // A click picks a chip; a click on the picked one puts it into the
             // ring.
             Press::Chip(i) => {
-                let again = i == self.chip;
-                self.chip = i.min(2);
+                let again = self.up && i == self.chip;
+                (self.chip, self.up) = (i.min(2), true);
                 if again {
                     self.press(Press::Ring, most);
                 }
                 return;
             }
-            Press::Ring => match CHIPS[self.chip].min(room) {
+            Press::Ring => match { self.up = true; CHIPS[self.chip].min(room) } {
                 0 => self.felt.scene.nudge(if was > 0 { Nudge::Pile(Pile::Bet(Place::Middle)) } else { Nudge::Ring(Place::Middle) }),
                 more => self.bet.set(was + more),
             },
@@ -583,8 +605,9 @@ impl Daily {
             let (label, line) = if answer.finished { ("See the board", "how everybody played them".to_owned()) } else { ("Next hand", format!("on to hand {}", answer.hand + 1)) };
             if rack::coral(ui, places, label, &line, left <= 0.0) {
                 self.moved = answer.hand;
-                self.bet.keep_within(most_of(answer.chips));
-                self.felt.next_hand(table, if answer.finished { 0 } else { self.bet.n }, time);
+                // The next hand starts with nothing down.
+                self.bet = Bet { last: if self.bet.n > 0 { self.bet.n } else { self.bet.last }, ..Bet::default() };
+                self.felt.next_hand(table, 0, time);
                 ui.ctx().request_repaint();
             }
             return;

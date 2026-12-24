@@ -58,13 +58,13 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
         let over = enabled && response.hovered() && near(response.hover_pos());
         let down = over && response.is_pointer_button_down_on();
         // The picked chip stands out of the rack; the small table's less.
-        let (lift, scale) = if on && places.small { (-2.0, 1.04) } else if down { (2.0, 0.95) } else if on { (-11.0, 1.08) } else if over { (-6.0, 1.0) } else { (0.0, 1.0) };
+        let (lift, scale) = if on && places.small { (-2.0, 1.04) } else if down { (2.0, 0.95) } else if on { (-10.0, 1.06) } else if over { (-6.0, 1.0) } else { (0.0, 1.0) };
         let at = scene.motion.glide(motion::key("rack", i), pos2(lift, scale), 0.16, LIFT);
         let mut shapes = chips::face(ui.painter(), centre, d, i, chip.label);
         if on {
-            let (out, wide) = places.pick((5.5, 3.0), (2.75, 2.5));
+            let (out, wide) = places.pick((4.0, 3.0), (2.25, 2.0));
             // Its glow, under the ring.
-            for (more, soft) in places.pick([(9.0, 0.10), (6.0, 0.18), (3.0, 0.28)], [(3.5, 0.10), (2.5, 0.18), (1.5, 0.28)]) {
+            for (more, soft) in places.pick([(6.0, 0.10), (4.0, 0.18), (2.0, 0.28)], [(2.5, 0.10), (1.75, 0.18), (1.0, 0.28)]) {
                 let r = d / 2.0 + places.len(out + more);
                 shapes.push(draw::closed(draw::ellipse(centre, r, r), places.len(wide + 2.0), ink::WARM.gamma_multiply(soft)));
             }
@@ -127,6 +127,15 @@ pub(in crate::shell::games) fn rack_buttons(ui: &mut egui::Ui, places: &Places, 
     clicked
 }
 
+/// A few words under ×2 and Max: why they are greyed.
+pub(in crate::shell::games) fn greyed_why(ui: &egui::Ui, places: &Places, words: &str) {
+    let max = places.rack_buttons()[3];
+    let at = places.at(pos2(max.center().x, max.bottom() + places.pick(13.0, 10.0)));
+    let style = sans(places, places.pick(13.0, 11.5));
+    let area = top::words(ui.painter(), at, Align2::CENTER_CENTER, places.len(max.width() + 24.0), words, &style, ink::WARM);
+    top::named(ui, area, words);
+}
+
 /// A soft light round a box, as `box-shadow: 0 0 blur color`.
 fn light(places: &Places, area: Rect, round: f32, blur: f32, color: Color32) -> Shape {
     Shadow { offset: [0, 0], blur: places.len(blur).min(255.0) as u8, spread: 0, color }.as_shape(area, round).into()
@@ -167,15 +176,26 @@ pub(in crate::shell::games) fn coral_at(ui: &mut egui::Ui, places: &Places, rect
         // Under the pointer: a little brighter.
         let fill = if response.hovered() { Color32::from_rgb(0xff, 0x94, 0x83) } else { ink::CORAL };
         painter.rect_filled(shown, round, fill);
-        two_lines(painter, places, shown, CORAL_AIR, (words, size * k, 0.08), (under, under_size * k), 5.0, ink::GROUND, ink::GROUND);
+        coral_words(painter, places, shown, (words, size * k), (under, under_size * k), ink::GROUND);
     } else {
         painter.rect_stroke(shown, round, Stroke::new(places.len(1.0), ink::LINE), StrokeKind::Inside);
-        two_lines(painter, places, shown, CORAL_AIR, (words, size, 0.08), (under, under_size), 5.0, ink::MUTED, ink::MUTED);
+        coral_words(painter, places, shown, (words, size), (under, under_size), ink::MUTED);
     }
     if response.has_focus() {
         painter.rect_stroke(shown.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
     }
     response.clicked() && enabled
+}
+
+/// The coral button's words: in its middle alone, or over a line that says
+/// why it can't be pressed.
+fn coral_words(painter: &egui::Painter, places: &Places, area: Rect, (name, size): (&str, f32), under: (&str, f32), color: Color32) {
+    if under.0.is_empty() {
+        let style = mono(places, size, 0.08, true);
+        top::words(painter, area.center(), Align2::CENTER_CENTER, area.width() - places.len(2.0 * CORAL_AIR), name, &style, color);
+    } else {
+        two_lines(painter, places, area, CORAL_AIR, (name, size, 0.08), under, 5.0, color, color);
+    }
 }
 
 /// A table button under the finger: how much smaller or larger it is, and

@@ -37,22 +37,23 @@ fn the_first_hand_is_the_middle_one() {
 }
 
 #[test]
-fn the_table_shares_the_top_bet_and_a_chip_too_large_puts_down_what_fits() {
+fn a_chip_too_large_for_the_hand_puts_down_what_fits() {
     let mut b = Bets::default();
-    // 100 in the middle and 75 on the right: 25 are left for a chip of 100.
-    pressed(&mut b, &[Press::Chip(4), Press::Chip(4), Press::Chip(2), Press::Ring(2), Press::Ring(2), Press::Ring(2), Press::Chip(4), Press::Ring(0)]);
-    assert_eq!((mains(&b), b.mains()), ([25, 100, 75], MAX_BET));
+    // 175 on the right: 25 are left for a chip of 100.
+    pressed(&mut b, &[Press::Chip(4), Press::Chip(4), Press::Ring(2), Press::Chip(3), Press::Ring(2), Press::Chip(2), Press::Ring(2), Press::Chip(4), Press::Ring(2)]);
+    assert_eq!((mains(&b), b.mains()), ([0, 100, 200], 300));
 }
 
 #[test]
 fn limits_of_the_table_the_purse_and_a_side_bet() {
     let mut b = Bets::default();
-    pressed(&mut b, &[Press::Chip(4), Press::Chip(4), Press::Ring(2)]);
-    // 200 on the whole table: nothing more goes on any place.
-    assert_eq!((b.mains(), b.press(Press::Ring(0), RICH), b.press(Press::Ring(MIDDLE), RICH)), (200, Some(Full::Pile(0)), Some(Full::Pile(MIDDLE))));
+    pressed(&mut b, &[Press::Chip(4), Press::Chip(4), Press::Ring(MIDDLE)]);
+    // A hand at its 200 takes no more; another hand still does.
+    assert_eq!(b.press(Press::Ring(MIDDLE), RICH), Some(Full::Pile(MIDDLE)));
     assert!(!b.can_double(RICH) && !b.can_max(RICH));
-    // A side bet takes what fits of the chip, up to 25, and they are no part
-    // of the table's 200.
+    pressed(&mut b, &[Press::Ring(2)]);
+    assert_eq!(mains(&b), [0, 200, 100]);
+    // A side bet takes what fits of the chip, up to 25, over its hand's 200.
     // The 100 is not for a side bet.
     assert_eq!(b.press(Press::Tab(MIDDLE, 1), RICH), Some(Full::Side(MIDDLE, 1)));
     pressed(&mut b, &[Press::Chip(2), Press::Tab(MIDDLE, 1), Press::Tab(2, 0)]);
@@ -89,7 +90,7 @@ fn a_bet_under_five_cant_be_dealt() {
 #[test]
 fn places_are_dealt_from_the_walrus_left() {
     let mut b = Bets::default();
-    pressed(&mut b, &[Press::Chip(0), Press::Ring(0), Press::Ring(2)]);
+    pressed(&mut b, &[Press::Chip(0), Press::Chip(0), Press::Ring(0), Press::Ring(2)]);
     let spots: Vec<usize> = b.places().unwrap().iter().map(|p| p.0).collect();
     assert_eq!(spots, [2, 1, 0]);
 }
@@ -100,7 +101,7 @@ fn double_and_max_go_where_the_last_chip_went_and_undo_takes_one_click_back() {
     pressed(&mut b, &[Press::Chip(2), Press::Chip(2), Press::Chip(0), Press::Ring(0), Press::Double]);
     assert_eq!(mains(&b), [10, 25, 0]);
     pressed(&mut b, &[Press::Max]);
-    assert_eq!(mains(&b), [175, 25, 0]);
+    assert_eq!(mains(&b), [200, 25, 0]);
     pressed(&mut b, &[Press::Undo]);
     assert_eq!(mains(&b), [10, 25, 0]);
     pressed(&mut b, &[Press::Clear]);
@@ -132,38 +133,32 @@ fn a_treat_takes_the_bets_place_and_a_chip_starts_anew() {
 }
 
 #[test]
-fn the_bet_is_remembered_in_shells_and_put_back_without_the_side_bets() {
+fn a_new_hand_is_empty_and_repeat_puts_back_every_hand_and_side_bet() {
     let unit = |n: u32| Shells::from(n);
     let mut b = Bets::default();
     b.at(unit(90_000), RICH);
-    pressed(&mut b, &[Press::Chip(2), Press::Chip(2), Press::Ring(2), Press::Tab(MIDDLE, 2)]);
-    b.put_back(unit(90_000), RICH);
-    assert_eq!((mains(&b), b.side_total(), b.can_undo()), ([0, 25, 25], 0, false));
-    assert!(b.same_as(&[(1, 25), (2, 25)], unit(90_000)));
+    let last = [(MIDDLE, PlaceBet { main: 25, sides: [0, 0, 10] }), (2, PlaceBet { main: 25, sides: [0; 3] })];
+    b.clear_for_next(unit(90_000));
+    assert_eq!((b.total(), b.can_undo()), (0, false));
+    let again = b.again(&last, unit(90_000)).unwrap();
+    // All of it or nothing.
+    b.press(Press::Repeat(again), 59);
+    assert_eq!(b.total(), 0);
+    b.press(Press::Repeat(again), 60);
+    assert_eq!((mains(&b), b.on[MIDDLE].sides), ([0, 25, 25], [0, 0, 10]));
     // A chip grows: 2.25M is 15 chips of 130,000 nearest, in fives.
-    b.at(unit(130_000), RICH);
-    assert_eq!(mains(&b), [0, 15, 15]);
-    assert!(!b.same_as(&[(1, 25), (2, 25)], unit(90_000)));
-    // Growing again is measured from what was chosen, not from the last.
-    b.at(unit(90_000), RICH);
-    assert_eq!(mains(&b), [0, 25, 25]);
-    // More than there is: the outer place goes first.
-    b.at(unit(90_000), 30);
-    assert_eq!(mains(&b), [0, 25, 5]);
-    b.keep_within(26);
-    assert_eq!(mains(&b), [0, 25, 0]);
+    b.clear_for_next(unit(130_000));
+    assert_eq!(b.again(&last, unit(90_000)).unwrap()[MIDDLE].main, 15);
 }
 
 #[test]
-fn a_bet_from_the_save_is_worked_out_at_todays_chip() {
+fn each_hand_has_its_own_top_bet_and_a_full_one_says_so() {
     let mut b = Bets::default();
-    b.remember(&[(1, 25)], Shells::from(90_000u32));
-    b.at(Shells::from(130_000u32), RICH);
-    assert_eq!(mains(&b), [0, 15, 0]);
-    // What was chosen since is not overwritten by the save.
-    b.press(Press::Chip(1), RICH);
-    b.remember(&[(1, 200)], Shells::from(90_000u32));
-    assert_eq!(mains(&b), [0, 15, 0]);
+    pressed(&mut b, &[Press::Chip(4), Press::Ring(MIDDLE), Press::Ring(MIDDLE), Press::Ring(2), Press::Ring(2), Press::Ring(0)]);
+    assert_eq!(mains(&b), [100, 200, 200]);
+    assert_eq!(b.press(Press::Ring(MIDDLE), RICH), Some(Full::Pile(MIDDLE)));
+    assert_eq!(b.why(Press::Ring(MIDDLE), RICH), Why::Table);
+    assert_eq!(b.why(Press::Ring(0), 500), Why::Shells);
 }
 
 #[test]

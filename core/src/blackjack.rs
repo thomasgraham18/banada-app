@@ -574,9 +574,6 @@ pub fn deal_places<B: Bank + ?Sized>(bank: &mut B, places: &[(u32, [u32; 3])], s
     if spots.len() != places.len() || spots.iter().enumerate().any(|(i, s)| usize::from(*s) >= MAX_PLACES || spots[..i].contains(s)) {
         return Err("Each hand needs its own place.");
     }
-    if places.iter().map(|p| u64::from(p.0)).sum::<u64>() > u64::from(bank.limits().1) {
-        return Err("That's over the table's top bet.");
-    }
     let places: Vec<_> = places.iter().map(|&(bet, sides)| (Stake::Shells(bet), sides)).collect();
     lay(bank, &places, if places.len() == 1 && spots == [1] { &[] } else { spots }, seed)
 }
@@ -1668,7 +1665,8 @@ mod tests {
     fn places_share_the_top_bet_and_keep_their_spots() {
         let mut s = rich();
         s.shells = 10_000;
-        assert!(deal_places(&mut s, &[(150, [0; 3]), (55, [0; 3])], &[1, 0], || 5).is_err());
+        // Each hand has its own top bet, and no more than that.
+        assert!(deal_places(&mut s, &[(201, [0; 3]), (55, [0; 3])], &[1, 0], || 5).is_err());
         assert!(deal_places(&mut s, &[(5, [0; 3]), (5, [0; 3])], &[1, 1], || 5).is_err());
         assert!(deal_places(&mut s, &[(5, [0; 3])], &[3], || 5).is_err());
         assert_eq!(s.shells, 10_000);
