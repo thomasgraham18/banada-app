@@ -15,7 +15,7 @@ use banada_admin::{
 use banada_ui as kit;
 use eframe::egui::{self, RichText};
 
-use crate::{app::App, theme::*};
+use crate::{app::App, pretend_buddy, theme::*};
 
 /// Growth points the buddy gets after hatching, and what that looks like.
 const AGES: [(&str, u32); 4] = [("Just hatched", 0), ("Young", 200), ("Grown up", 900), ("Elder", 2500)];
@@ -42,7 +42,7 @@ impl Drop for PretendUi {
 
 /// The three ready-made friends.
 fn ready_made(roles: &[ChosenRole]) -> Vec<(String, Persona)> {
-    let stranger = Persona { name: "Sam Stranger".into(), role: None, signed_in: false, let_in: false, access_control: true, points: 0 };
+    let stranger = Persona { name: "Sam Stranger".into(), role: None, signed_in: false, let_in: false, access_control: true, points: 0, chosen: None };
     let mut all = vec![("Brand new stranger".to_owned(), stranger.clone())];
     if let Some(role) = roles.first() {
         let friend = Persona { name: "Robin Friend".into(), role: Some(role.clone()), ..stranger.clone() };
@@ -171,13 +171,22 @@ pub fn draw(app: &mut App, ctx: &egui::Context, ask: bool) {
             ui.checkbox(&mut persona.let_in, "You have already let them in");
             ui.checkbox(&mut persona.access_control, "Only people you let in get packs");
             ui.add_space(6.0);
-            field_label(ui, "Their buddy, once hatched");
-            let age = AGES.iter().find(|(_, p)| *p == persona.points).map_or(AGES[0].0, |(name, _)| name);
-            egui::ComboBox::from_id_salt("pretend-age").selected_text(age).width(260.0).show_ui(ui, |ui| {
-                for (name, points) in AGES {
-                    ui.selectable_value(&mut persona.points, points, name);
+            let mut pick = persona.chosen.is_some();
+            if ui.checkbox(&mut pick, "Choose their buddy and rank (they skip the hatch)").changed() {
+                persona.chosen = pick.then(pretend_buddy::first);
+            }
+            match &mut persona.chosen {
+                Some(chosen) => pretend_buddy::draw(ui, chosen),
+                None => {
+                    field_label(ui, "Their buddy, once hatched");
+                    let age = AGES.iter().find(|(_, p)| *p == persona.points).map_or(AGES[0].0, |(name, _)| name);
+                    egui::ComboBox::from_id_salt("pretend-age").selected_text(age).width(260.0).show_ui(ui, |ui| {
+                        for (name, points) in AGES {
+                            ui.selectable_value(&mut persona.points, points, name);
+                        }
+                    });
                 }
-            });
+            }
             ui.add_space(12.0);
             if let Some((note, bad)) = &state.note {
                 ui.label(RichText::new(note).color(if *bad { kit::pal::amber() } else { kit::pal::mint() }));

@@ -21,7 +21,7 @@ files! {
     "puffin" "fox" "seal" "owl" "narwhal" "penguin" "bear" "hare" "reindeer" "lynx" "otter" "crab"
     "dragon" "trex" "kraken" "yeti" "phoenix" "sabertooth" "mammoth" "fenrir" "cerberus" "megalodon"
     "minotaur" "griffin" "mothman" "gremlin" "nessie" "sloth"
-    "walrus" "muskox" "lemming" "tern" "ellie" "hunter"
+    "walrus" "muskox" "lemming" "tern" "ellie" "hunter" "alien"
 }
 
 /// A model with its moves.
@@ -55,8 +55,12 @@ fn figure(name: &'static str, age: usize) -> Option<Arc<Figure>> {
         .clone()
 }
 
+pub(crate) fn is_alien(species: Species) -> bool {
+    banada_core::buddy::drawn_as_alien(species.word())
+}
+
 pub fn of(species: Species, stage: Stage) -> Option<Arc<Figure>> {
-    figure(species.word(), stage as usize)
+    figure(if is_alien(species) { "alien" } else { species.word() }, stage as usize)
 }
 
 /// Those who aren't anybody's buddy.

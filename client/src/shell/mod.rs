@@ -214,6 +214,7 @@ pub struct App {
     doorbell: Doorbell,
     /// A pretend friend who is "signed in already" has been signed in.
     pretend_signed_in: bool,
+    pretend_made: bool,
     /// Whether the owner has closed Banada for work.
     closed: crate::services::closed::Closed,
     /// `access`, as of the last frame.
@@ -342,6 +343,7 @@ impl App {
             help_counted: false,
             doorbell: Default::default(),
             pretend_signed_in: false,
+            pretend_made: false,
             closed: Default::default(),
             access: let_in,
             tray_shows: None,
@@ -464,8 +466,42 @@ impl App {
             self.pretend_signed_in = true;
             self.account.sign_in(ctx);
         }
+        if let Some(chosen) = friend.chosen.filter(|_| !self.pretend_made) {
+            self.pretend_made = true;
+            self.pretend_buddy(chosen);
+            return;
+        }
         if friend.points > 0 && !settings.buddy.name.is_empty() && settings.buddy.extra < friend.points {
             self.settings.update(|s| s.buddy.extra = friend.points);
+        }
+    }
+
+    /// The buddy and rank the owner picked, in place of a hatch.
+    fn pretend_buddy(&mut self, chosen: banada_core::pretend::Chosen) {
+        let hat = chosen.hat.and_then(|word| banada_ui::buddy::Hat::ALL.into_iter().find(|h| banada_core::pretend::hat_word(h.word()) == word));
+        self.buddy.test_make(&mut self.settings, chosen.species, chosen.stage, hat);
+        let points = chosen.stage.from_points();
+        self.settings.update(|s| {
+            optins::mark_seen(s, &optins::ALL.iter().collect::<Vec<_>>());
+            s.just_useful = false;
+            let save = &mut s.buddy;
+            if let Some(buddy) = save.made.buddy.as_mut() {
+                (buddy.glow, buddy.aura) = (chosen.glow, Some(chosen.aura));
+            }
+            (save.night, save.night_played) = (chosen.starborn.then_some(1), false);
+            (save.extra, save.gradual) = (points, Some(false));
+            // A grown-up one has been around: no small surprises still to come.
+            if chosen.stage == banada_core::buddy::Stage::Elder {
+                save.days = save.days.max(200);
+            }
+        });
+        let rank = crate::games::levels::Rank { level: chosen.level, prestige: chosen.prestige, master: chosen.master };
+        self.games.pretend_rank(rank, chosen.envelope);
+        let wear = chosen.wear.and_then(|word| banada_ui::Item::ALL.iter().copied().find(|i| banada_core::pretend::hat_word(i.label()) == word));
+        if let Some(item) = wear {
+            // Theirs, or it would be taken off again.
+            self.games.pretend_owns(item);
+            self.settings.update(|s| s.buddy.wear = Some(item));
         }
     }
 

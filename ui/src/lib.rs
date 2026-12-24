@@ -21,6 +21,7 @@ pub mod gpu;
 pub mod igloo_art;
 mod item;
 mod living;
+pub mod look;
 pub mod model;
 pub mod model_files;
 pub mod motion;

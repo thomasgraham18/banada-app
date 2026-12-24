@@ -33,6 +33,7 @@ mod music_card;
 mod stall_card;
 mod owner_card;
 mod pictures_view;
+mod pretend_buddy;
 mod pretend_friend;
 mod self_update;
 mod server_page;

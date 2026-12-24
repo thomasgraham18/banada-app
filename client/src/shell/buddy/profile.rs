@@ -591,15 +591,17 @@ fn emblem(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, side: f32, standing: &Sta
 fn level_row(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, sizes: (f32, f32), standing: &Standing, data: &CardData) {
     let species = data.dressed.buddy.species;
     let painter = ui.painter().clone();
-    let title = fit.words(&painter, x, y, Align::Min, text_strong, sizes.0, 0.0, kit::pal::warm_white(), width, &levels::words(standing));
     let font = fit.font(text, sizes.1);
+    // An envelope's unit stands at the right: the level's words stop short of it.
+    let unit = standing.envelope.map(|envelope| painter.layout_no_wrap(envelope.unit(Branch::of(species)).to_owned(), font.clone(), kit::pal::mint()));
+    let room = width - unit.as_ref().map_or(0.0, |u| u.size().x / fit.len(1.0) + 10.0);
+    let title = fit.words(&painter, x, y, Align::Min, text_strong, sizes.0, 0.0, kit::pal::warm_white(), room, &levels::words(standing));
     let color = kit::pal::text_body();
     let mark = levels::rank_mark(&painter, species, standing, font.clone(), color);
     // The mark's width has the gap before a name in it.
     let mut right = fit.pos(x + width, 0.0).x - mark.width() + fit.len(5.0);
     let middle = title.center().y + fit.len((sizes.0 - sizes.1) * 0.22);
-    if let Some(envelope) = standing.envelope {
-        let unit = painter.layout_no_wrap(envelope.unit(Branch::of(species)).to_owned(), font, kit::pal::mint());
+    if let Some(unit) = unit {
         let wide = unit.size().x;
         painter.galley(pos2(fit.pos(x + width, 0.0).x - wide, middle - unit.size().y / 2.0), unit, kit::pal::mint());
         right -= wide + fit.len(10.0);

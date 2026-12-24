@@ -1566,10 +1566,10 @@ impl BuddyUi {
     }
 }
 
-/// What a UI-testing build's commands change (`shell::test_control`). Each
-/// goes the way the app itself would.
-#[cfg(feature = "ui-testing")]
+/// What a UI-testing build's commands (`shell::test_control`) and a pretend
+/// friend change. Each goes the way the app itself would.
 impl BuddyUi {
+    #[cfg(feature = "ui-testing")]
     pub fn test_thaw(&mut self) {
         self.hatch.thaw = true;
     }
@@ -1598,6 +1598,7 @@ impl BuddyUi {
         (self.quiz, self.found) = (None, false);
     }
 
+    #[cfg(feature = "ui-testing")]
     /// Days of Banada's own count, each counted the way a new day is. The
     /// buddy moved in long enough ago for them to fit.
     pub fn test_skip_days(settings: &mut SettingsStore, notes: &mut Notifications, days: u32) {
