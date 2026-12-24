@@ -31,16 +31,20 @@ const WAIT: f64 = 2.5;
 /// It comes in over this long.
 const IN_SECS: f64 = 2.0;
 
-/// The first time round, rising from silence.
-fn faded_in(song: &Song) -> Song {
+/// The track cut to start from silence: its first seconds rising, once, and
+/// then round and round from where they end. Only those seconds are held twice.
+fn faded_in(mut song: Song) -> (Song, Song) {
     let channels = usize::from(song.channels).max(1);
     let over = f64::from(song.rate) * IN_SECS;
-    let pcm = song.pcm.iter().enumerate();
-    let pcm = pcm.map(|(i, &s)| (f64::from(s) * ((i / channels) as f64 / over).min(1.0)) as i16).collect();
-    Song { pcm, rate: song.rate, channels: song.channels }
+    let head = (over as usize * channels).min(song.pcm.len());
+    let rising = song.pcm[..head].iter().enumerate();
+    let rising = rising.map(|(i, &s)| (f64::from(s) * ((i / channels) as f64 / over).min(1.0)) as i16).collect();
+    let first = Song { pcm: rising, rate: song.rate, channels: song.channels };
+    song.pcm.rotate_left(head);
+    (first, song)
 }
 
-/// A track at its volume, and its faded-in start: made off the UI's thread,
+/// The start and the loop of a track at its volume: made off the UI's thread,
 /// as minutes of music take a moment to unpack.
 type Made = (Arc<Song>, Arc<Song>);
 
@@ -48,8 +52,8 @@ fn make(bytes: &'static [u8], notch: u8) -> Option<Made> {
     let mut song = decode(bytes)?;
     let gain = level(notch) * SOFT;
     song.pcm.iter_mut().for_each(|s| *s = (f32::from(*s) * gain) as i16);
-    let first = Arc::new(faded_in(&song));
-    Some((first, Arc::new(song)))
+    let (first, around) = faded_in(song);
+    Some((Arc::new(first), Arc::new(around)))
 }
 
 #[derive(Default)]
@@ -135,9 +139,10 @@ mod tests {
     }
 
     #[test]
-    fn it_comes_in_from_silence() {
-        let flat = Song { pcm: vec![1000; 40], rate: 10, channels: 1 };
-        let first = faded_in(&flat);
-        assert_eq!((first.pcm[0], first.pcm[10], first.pcm[39]), (0, 500, 1000));
+    fn it_comes_in_from_silence_and_goes_round() {
+        let flat = Song { pcm: (1000..1040).collect(), rate: 10, channels: 1 };
+        let (first, around) = faded_in(flat);
+        assert_eq!((first.pcm.len(), first.pcm[0], first.pcm[10]), (20, 0, 505));
+        assert_eq!((around.pcm.len(), around.pcm[0], around.pcm[39]), (40, 1020, 1019));
     }
 }
