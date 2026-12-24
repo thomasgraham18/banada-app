@@ -707,7 +707,8 @@ impl Auras {
                 edge: l.edge * if self.was.beat { 0.5 + self.surge } else { 1.0 },
                 lap: self.lap,
                 flash: self.flash,
-                top: (places.yb - places.pick(150.0, 92.0)) / cell,
+                // Chips he pays with burn on the table, not before his face.
+                top: places.yb / cell,
                 middle: [middle.x, middle.y],
                 ..*l
             },

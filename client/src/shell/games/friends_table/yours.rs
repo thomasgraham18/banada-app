@@ -115,6 +115,8 @@ impl FriendsTable {
         };
         for i in 0..4 {
             let (seat, k) = (p.seat(i), p.pick(1.0, 0.66));
+            let cards = seat.cards + vec2(0.0, p.pick(31.0, 21.0));
+            self.anim.scene.auras.keep_clear(p.at(cards), vec2(p.pick(76.0, 52.0), p.pick(46.0, 32.0)) * p.s);
             for (y, half) in [(-18.0, vec2(50.0, 52.0)), (24.0, vec2(46.0, 26.0))] {
                 self.anim.scene.auras.keep_clear(p.at(seat.buddy + vec2(0.0, y * k)), half * p.len(k));
             }
