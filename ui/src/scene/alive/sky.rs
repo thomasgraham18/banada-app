@@ -154,7 +154,12 @@ pub(in super::super) fn moved(painter: &Painter, shift: impl Fn(Rect) -> Vec2, d
         let list = g.entry(layer);
         for i in start.0..list.next_idx().0 {
             list.mutate_shape(ShapeIdx(i), |c| {
-                let by = shift(c.shape.visual_bounding_rect());
+                // A place kept for later (a buddy's shadow) has no bounds yet.
+                let bounds = c.shape.visual_bounding_rect();
+                if !bounds.is_finite() {
+                    return;
+                }
+                let by = shift(bounds);
                 if by != Vec2::ZERO && by.is_finite() {
                     c.shape.translate(by);
                 }

@@ -395,6 +395,18 @@ struct Material {
     drawn: Option<Drawn>,
 }
 
+/// How wet or polished a material is, by its name: a lit scene puts a glint
+/// of the fire on it (`lit`).
+fn shine(material: &str) -> f32 {
+    match material.split('.').next().unwrap_or_default() {
+        "eye" => 1.0,
+        // The catchlight drawn in an eye: it moves instead.
+        "glint" | "glint2" => -1.0,
+        "nose" | "ivory" | "claw" | "gold" | "horn" | "beak" => 0.7,
+        _ => 0.0,
+    }
+}
+
 struct Mesh {
     material: usize,
     points: Vec<V3>,
@@ -925,7 +937,9 @@ impl Model {
             let ramp = self.ramp(coat.material, coat.base.as_deref(), coat.trim, paint, stance);
             // More steps than it has: the last one again, never reached.
             out.extend((0..STEPS).map(|i| ramp.get(i).map_or([0.0, 0.0, 0.0, 9.0], |(from, c)| [f32::from(c[0]) / 255.0, f32::from(c[1]) / 255.0, f32::from(c[2]) / 255.0, from.max(0.0)])));
-            out.extend(Drawn::rows(self.materials[coat.material].drawn.as_ref(), self.ink));
+            let mut rows = Drawn::rows(self.materials[coat.material].drawn.as_ref(), self.ink);
+            rows[3][2] = shine(&self.materials[coat.material].name);
+            out.extend(rows);
         }
         out
     }

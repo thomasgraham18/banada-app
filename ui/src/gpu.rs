@@ -25,6 +25,7 @@ use eframe::{
 use crate::{
     aura::Edge,
     drawn,
+    lit::Lit,
     model::{Corner, Model, Rgb, BORDER, COAT, LIGHT, STEPS, THINNEST},
 };
 
@@ -43,6 +44,26 @@ pub(crate) struct Shot {
     pub edge: Option<Edge>,
     /// Worked out this much finer each way.
     pub fine: u32,
+    pub kind: Kind,
+}
+
+/// What is made of it.
+pub(crate) enum Kind {
+    /// Itself, as it always was.
+    Plain,
+    /// Itself in a scene's light (`lit`). `shadows`: it shades itself, and
+    /// these throw theirs on it.
+    Lit { lit: Lit, shadows: Option<Vec<Caster>> },
+    /// Only its shadow on the ground. `lay`: how far it goes sideways and
+    /// back for each unit of height.
+    Ground { lay: [f32; 2], dark: f32 },
+}
+
+/// Another buddy, `at` and `grow` times as large in this one's units.
+pub(crate) struct Caster {
+    pub layers: Vec<(Arc<Model>, Vec<[f32; 4]>)>,
+    pub grow: [f32; 3],
+    pub at: [f32; 3],
 }
 
 /// 0: not tried yet, 1: it works, 2: it doesn't.
@@ -105,6 +126,20 @@ pub(crate) fn shape(rect: Rect, to: TextureId, shot: Shot) -> Shape {
     })
 }
 
+/// Which way is right, up and towards the fire, for what it sees.
+fn facing_fire(lit: &Lit) -> ([f32; 3], [f32; 3], [f32; 3]) {
+    let unit = |v: [f32; 3]| {
+        let l = v.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
+        v.map(|v| v / l)
+    };
+    let at = lit.fire.map_or([0.0, 10.0, 20.0], |f| f.at);
+    // As if a little higher than the flames, or shadows would be endless.
+    let w = unit([at[0], (at[1] - 10.0).max(0.0) + 8.0, at[2]]);
+    let u = unit([w[2], 0.0, -w[0]]);
+    let v = [w[1] * u[2] - w[2] * u[1], w[2] * u[0] - w[0] * u[2], w[0] * u[1] - w[1] * u[0]];
+    (u, v, w)
+}
+
 /// Numbers in a row of the texture they are handed over in.
 const ROW: i32 = 256;
 
@@ -120,6 +155,17 @@ uniform vec2 u_fat;
 uniform int u_line;
 uniform int u_mask;
 uniform vec3 u_from;
+uniform int u_lit;
+uniform vec3 u_at;
+uniform int u_pass;
+uniform vec3 u_grow;
+uniform vec3 u_place;
+uniform vec3 u_su;
+uniform vec3 u_sv;
+uniform vec3 u_sw;
+uniform vec3 u_lay;
+out vec3 v_pos;
+out vec3 v_sun;
 out float v_light;
 out vec3 v_facing;
 out vec3 v_at;
@@ -148,6 +194,20 @@ void main() {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }
+    vec3 q = p * u_grow + u_place, from_mid = q - vec3(0.0, 10.0, 0.0);
+    // The catchlight in an eye slides towards the fire, and trembles with it.
+    if (u_lit == 1 && number(u_slots * 3 + v_coat * 9 + 7).z < 0.0) { q.xy += normalize(u_at.xy - q.xy) * 0.17; }
+    v_pos = q;
+    v_sun = vec3(dot(from_mid, u_su), dot(from_mid, u_sv), -dot(from_mid, u_sw)) / 26.0;
+    if (u_pass == 1) { gl_Position = vec4(v_sun, 1.0); return; }
+    if (u_pass == 2) {
+        float h = max(q.y, 0.0);
+        // Where it stands it goes as the picture sees it; what is higher up is
+        // thrown along the ground, squeezed as seen from this low.
+        vec2 on = vec2(u_foot.x + (q.x - u_lay.x * h) * u_k, u_foot.y + (q.z * 0.13 - u_lay.y * h * u_lay.z) * u_k);
+        gl_Position = vec4(on * 2.0 / u_size - 1.0, 0.0, 1.0);
+        return;
+    }
     float fat = u_line == 1 ? max(line * u_fat.x, u_fat.y * min(line / 0.25, 1.0)) : 0.0;
     vec3 s = vec3(u_foot.x + p.x * u_k, u_foot.y - p.y * u_k, p.z * u_k) + vec3(n.x, -n.y, n.z) * fat;
     gl_Position = vec4(s.xy * 2.0 / u_size - 1.0, -s.z / u_deep, 1.0);
@@ -166,20 +226,94 @@ uniform int u_line;
 uniform int u_mask;
 uniform vec3 u_from;
 uniform float u_sharp;
+uniform int u_pass;
 out vec4 color;
 
 //FILL
+//SCENE
 void main() {
+    if (u_pass == 1) { color = vec4(1.0); return; }
+    // The higher up, the fainter its shadow ends.
+    if (u_pass == 2) { color = vec4(1.0 - 0.55 * clamp(v_pos.y / 24.0, 0.0, 1.0)); return; }
     if (u_mask == 1) { color = vec4(1.0); return; }
     int first = u_slots * 3 + v_coat * 9;
-    if (u_line == 1) { color = vec4(row(first + 8).rgb, 1.0); return; }
-    if (row(first + 7).a > 0.5) { color = vec4(fill(first), 1.0); return; }
+    if (u_line == 1) { color = vec4(row(first + 8).rgb * mix(vec3(1.0), u_night, 0.6 * float(u_lit)), 1.0); return; }
+    float wet = row(first + 7).z, gloss = max(row(first + 4).y, wet);
+    if (row(first + 7).a > 0.5) {
+        vec3 f = fill(first);
+        color = vec4(u_lit == 1 ? in_scene(f, gloss, wet) : f, 1.0);
+        return;
+    }
     vec3 c = texelFetch(u_numbers, ivec2(first % 256, first / 256), 0).rgb;
     for (int i = first + 1; i < first + 4; i++) {
         vec4 step = texelFetch(u_numbers, ivec2(i % 256, i / 256), 0);
         if (v_light >= step.a) { c = step.rgb; }
     }
-    color = vec4(c * v_own.rgb, 1.0);
+    color = vec4(u_lit == 1 ? in_scene(c * v_own.rgb, wet, wet) : c * v_own.rgb, 1.0);
+}
+";
+
+/// `lit`, for the card: warm from the fire in soft steps, blue where only the
+/// night reaches, darker where it touches the ground, and glints.
+const SCENE: &str = r"
+in vec3 v_pos;
+in vec3 v_sun;
+uniform int u_lit;
+uniform int u_shadows;
+uniform sampler2D u_depth;
+uniform vec3 u_night;
+uniform vec3 u_at;
+uniform vec4 u_fire;
+uniform float u_reach_of;
+float unshaded() {
+    if (u_shadows == 0) return 1.0;
+    vec3 s = v_sun * 0.5 + 0.5;
+    vec2 size = vec2(textureSize(u_depth, 0));
+    ivec2 at = ivec2(s.xy * size);
+    float sum = 0.0;
+    for (int y = -3; y <= 3; y += 2) for (int x = -3; x <= 3; x += 2) sum += step(s.z, texelFetch(u_depth, at + ivec2(x, y), 0).r + 0.012);
+    return smoothstep(0.15, 0.85, sum / 16.0);
+}
+vec3 in_scene(vec3 written, float gloss, float wet) {
+    vec3 c = lit_as(written), n = normalize(v_facing);
+    vec3 to = u_at - v_pos;
+    float far = max(length(to), 0.001);
+    vec3 l = to / far;
+    float near = clamp(1.0 - far * far / (u_reach_of * u_reach_of), 0.0, 1.0) * u_fire.a;
+    float facing = dot(n, l), seen = 0.3 + 0.7 * unshaded();
+    float band = 0.68 * smoothstep(-0.06, 0.14, facing) + 0.32 * smoothstep(0.52, 0.64, facing);
+    float by = band * near * seen;
+    vec3 fire = lit_as(u_fire.rgb);
+    vec3 light = lit_as(u_night) + fire * (by * 1.9 + near * 0.2);
+    light *= mix(0.62, 1.0, smoothstep(0.0, 4.5, v_pos.y));
+    c = c * light + fire * by * 0.05;
+    float rim = smoothstep(0.42, 0.68, 1.0 - abs(n.z));
+    c = mix(c, fire, rim * smoothstep(0.05, 0.45, facing) * min(near * 1.3, 1.0) * seen * 0.6);
+    float g = dot(n, normalize(l + vec3(0.0, 0.0, 1.0)));
+    vec3 warm = lit_as(vec3(1.0, 0.86, 0.60));
+    float tight = wet > 0.9 ? 0.982 : 0.94;
+    c = mix(c, warm, smoothstep(tight, tight + 0.012, g) * gloss * min(near * 1.5, 1.0) * seen);
+    return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
+}
+";
+
+/// The shadow on the ground, made soft: along the row, then the column.
+const BLUR: &str = r"
+uniform sampler2D u_a;
+uniform vec2 u_step;
+uniform float u_map;
+uniform float u_dark;
+out vec4 color;
+void main() {
+    vec2 size = vec2(textureSize(u_a, 0)), at = gl_FragCoord.xy * u_map;
+    float sum = 0.0, all = 0.0;
+    for (int i = -6; i <= 6; i++) {
+        float w = exp(-float(i * i) / 14.0);
+        sum += w * texture(u_a, (at + u_step * float(i)) / size).r;
+        all += w;
+    }
+    float v = sum / all;
+    color = u_dark < 0.0 ? vec4(v) : vec4(vec3(0.02, 0.03, 0.11) * v * u_dark, v * u_dark);
 }
 ";
 
@@ -266,7 +400,8 @@ struct Program {
 }
 
 const NAMES: &[&str] = &[
-    "u_numbers", "u_slots", "u_size", "u_foot", "u_k", "u_deep", "u_fat", "u_line", "u_mask", "u_from", "u_sharp", "u_a", "u_b", "u_fine", "u_reach", "u_px", "u_wide", "u_border", "u_tint", "u_high", "u_edge",
+    "u_numbers", "u_slots", "u_size", "u_foot", "u_k", "u_deep", "u_fat", "u_line", "u_mask", "u_from", "u_sharp", "u_a", "u_b", "u_fine", "u_reach", "u_px", "u_wide", "u_border", "u_tint",
+    "u_pass", "u_grow", "u_place", "u_su", "u_sv", "u_sw", "u_lay", "u_lit", "u_shadows", "u_depth", "u_night", "u_at", "u_fire", "u_reach_of", "u_high", "u_edge", "u_step", "u_map", "u_dark",
 ];
 
 impl Program {
@@ -330,6 +465,14 @@ struct Card {
     fine: [i32; 2],
     real: [i32; 2],
     numbers: glow::Texture,
+    blur: Program,
+    /// The shadow on the ground, small: as drawn, and softened along the row.
+    cast: glow::Texture,
+    soft: glow::Texture,
+    cast_size: [i32; 2],
+    /// What the fire sees: how near the nearest thing is, for `Kind::Lit`.
+    sunlit: glow::Texture,
+    sunlit_colour: glow::Texture,
     models: HashMap<usize, Shaped>,
     /// What each picture shows, so one that stands still isn't drawn again.
     drawn: HashMap<glow::Texture, u64>,
@@ -357,6 +500,19 @@ unsafe fn texture(gl: &glow::Context) -> Result<glow::Texture, String> {
     }
 }
 
+unsafe fn linear(gl: &glow::Context) -> Result<glow::Texture, String> {
+    unsafe {
+        let t = texture(gl)?;
+        for what in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {
+            gl.tex_parameter_i32(glow::TEXTURE_2D, what, glow::LINEAR as i32);
+        }
+        Ok(t)
+    }
+}
+
+/// Pixels a side of what the fire sees.
+const SUNLIT: i32 = 512;
+
 unsafe fn room(gl: &glow::Context, t: glow::Texture, [w, h]: [i32; 2]) {
     unsafe {
         gl.bind_texture(glow::TEXTURE_2D, Some(t));
@@ -369,7 +525,13 @@ impl Card {
         unsafe {
             let card = Card {
                 of: Arc::as_ptr(gl) as usize,
-                body: Program::new(gl, BODY, &FLAT.replace("//FILL", drawn::FILL))?,
+                body: Program::new(gl, BODY, &FLAT.replace("//FILL", drawn::FILL).replace("//SCENE", SCENE))?,
+                blur: Program::new(gl, ALL, BLUR)?,
+                cast: linear(gl)?,
+                soft: linear(gl)?,
+                cast_size: [0; 2],
+                sunlit: texture(gl)?,
+                sunlit_colour: texture(gl)?,
                 cover: Program::new(gl, ALL, COVER)?,
                 along: Program::new(gl, ALL, ALONG)?,
                 near: Program::new(gl, ALL, NEAR)?,
@@ -428,6 +590,18 @@ impl Card {
             (Arc::as_ptr(model) as usize).hash(&mut hash);
             bytes(numbers).hash(&mut hash);
         }
+        match &shot.kind {
+            Kind::Plain => 0.hash(&mut hash),
+            Kind::Lit { lit, shadows } => {
+                format!("{lit:?}").hash(&mut hash);
+                for c in shadows.iter().flatten() {
+                    (c.at.map(f32::to_bits), c.grow.map(f32::to_bits)).hash(&mut hash);
+                    c.layers.iter().for_each(|(_, n)| bytes(n).hash(&mut hash));
+                }
+                shadows.is_some().hash(&mut hash);
+            }
+            Kind::Ground { lay, dark } => (lay.map(f32::to_bits), dark.to_bits()).hash(&mut hash),
+        }
         let hash = hash.finish();
         if self.drawn.get(&to) == Some(&hash) {
             return Ok(());
@@ -441,6 +615,10 @@ impl Card {
             let (fw, fh) = (w * fine, h * fine);
             gl.disable(glow::SCISSOR_TEST);
             gl.disable(glow::BLEND);
+            if let Kind::Ground { lay, dark } = &shot.kind {
+                self.ground(gl, to, shot, *lay, *dark)?;
+                return self.done(gl, to, hash, before);
+            }
             gl.active_texture(glow::TEXTURE1);
             gl.bind_texture(glow::TEXTURE_2D, None);
             gl.active_texture(glow::TEXTURE0);
@@ -457,6 +635,16 @@ impl Card {
                 room(gl, self.rows, self.real);
             }
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.frame));
+            let fire = match &shot.kind {
+                Kind::Lit { lit, shadows } => {
+                    let (su, sv, sw) = facing_fire(lit);
+                    if let (Some(casters), Some(_)) = (shadows, lit.fire) {
+                        self.fire_view(gl, shot, casters, [su, sv, sw])?;
+                    }
+                    Some((*lit, shadows.is_some() && lit.fire.is_some(), [su, sv, sw]))
+                }
+                _ => None,
+            };
             let onto = |t: glow::Texture| gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(t), 0);
 
             // Itself, then what counts for its border.
@@ -489,6 +677,26 @@ impl Card {
             gl.uniform_2_f32(at("u_fat"), size * k, THINNEST * fine as f32);
             gl.uniform_3_f32(at("u_from"), LIGHT[0], LIGHT[1], LIGHT[2]);
             gl.uniform_1_f32(at("u_sharp"), shot.scale);
+            gl.uniform_1_i32(at("u_pass"), 0);
+            gl.uniform_3_f32(at("u_grow"), 1.0, 1.0, 1.0);
+            gl.uniform_3_f32(at("u_place"), 0.0, 0.0, 0.0);
+            gl.uniform_1_i32(at("u_depth"), 1);
+            gl.uniform_1_i32(at("u_lit"), i32::from(fire.is_some()));
+            gl.uniform_1_i32(at("u_shadows"), i32::from(fire.is_some_and(|f| f.1)));
+            if let Some((lit, shadows, [su, sv, sw])) = fire {
+                for (name, v) in [("u_su", su), ("u_sv", sv), ("u_sw", sw), ("u_night", part(lit.night))] {
+                    gl.uniform_3_f32(at(name), v[0], v[1], v[2]);
+                }
+                let (where_, colour, strength, reach) = lit.fire.map_or(([0.0, 0.0, 1.0], [0.0; 3], 0.0, 1.0), |f| (f.at, part(f.colour), f.strength, f.reach));
+                gl.uniform_3_f32(at("u_at"), where_[0], where_[1], where_[2]);
+                gl.uniform_4_f32(at("u_fire"), colour[0], colour[1], colour[2], strength);
+                gl.uniform_1_f32(at("u_reach_of"), reach);
+                if shadows {
+                    gl.active_texture(glow::TEXTURE1);
+                    gl.bind_texture(glow::TEXTURE_2D, Some(self.sunlit));
+                    gl.active_texture(glow::TEXTURE0);
+                }
+            }
             let mut layers = Vec::new();
             for (model, numbers) in &shot.layers {
                 let (list, count) = self.shaped(gl, model)?;
@@ -518,6 +726,9 @@ impl Card {
             gl.front_face(glow::CCW);
             gl.cull_face(glow::BACK);
             gl.disable(glow::CULL_FACE);
+            gl.active_texture(glow::TEXTURE1);
+            gl.bind_texture(glow::TEXTURE_2D, None);
+            gl.active_texture(glow::TEXTURE0);
 
             // Down to real pixels, with the border around it.
             gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::RENDERBUFFER, None);
@@ -551,8 +762,15 @@ impl Card {
             gl.active_texture(glow::TEXTURE0);
             pass(&self.near, self.colours, to);
 
-            // The picture belongs to egui again.
+            self.done(gl, to, hash, before)
+        }
+    }
+
+    /// The picture belongs to egui again.
+    unsafe fn done(&mut self, gl: &glow::Context, to: glow::Texture, hash: u64, before: Option<glow::Framebuffer>) -> Result<(), String> {
+        unsafe {
             gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, None, 0);
+            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::TEXTURE_2D, None, 0);
             gl.bind_framebuffer(glow::FRAMEBUFFER, before);
             gl.active_texture(glow::TEXTURE1);
             gl.bind_texture(glow::TEXTURE_2D, None);
@@ -568,6 +786,122 @@ impl Card {
             self.drawn.clear();
         }
         self.drawn.insert(to, hash);
+        Ok(())
+    }
+
+    /// Every triangle of `layers`, both sides, for a shadow.
+    unsafe fn flatten(&mut self, gl: &glow::Context, layers: &[(Arc<Model>, Vec<[f32; 4]>)]) -> Result<(), String> {
+        for (model, numbers) in layers {
+            unsafe {
+                let (list, count) = self.shaped(gl, model)?;
+                self.hand_over(gl, numbers);
+                gl.uniform_1_i32(self.body.at("u_slots"), model.baked().slots.len() as i32);
+                gl.bind_vertex_array(Some(list));
+                gl.draw_elements(glow::TRIANGLES, count, glow::UNSIGNED_INT, 0);
+            }
+        }
+        Ok(())
+    }
+
+    /// How near the fire everything is, into `sunlit`: the buddy and the others.
+    unsafe fn fire_view(&mut self, gl: &glow::Context, shot: &Shot, casters: &[Caster], [su, sv, sw]: [[f32; 3]; 3]) -> Result<(), String> {
+        unsafe {
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.sunlit));
+            gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::DEPTH_COMPONENT24 as i32, SUNLIT, SUNLIT, 0, glow::DEPTH_COMPONENT, glow::UNSIGNED_INT, PixelUnpackData::Slice(None));
+            room(gl, self.sunlit_colour, [SUNLIT; 2]);
+            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(self.sunlit_colour), 0);
+            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::TEXTURE_2D, Some(self.sunlit), 0);
+            gl.viewport(0, 0, SUNLIT, SUNLIT);
+            gl.enable(glow::DEPTH_TEST);
+            gl.depth_mask(true);
+            gl.depth_func(glow::LESS);
+            gl.clear_depth_f32(1.0);
+            gl.clear(glow::DEPTH_BUFFER_BIT);
+            gl.disable(glow::CULL_FACE);
+            gl.use_program(Some(self.body.id));
+            let at = |n: &str| self.body.at(n);
+            gl.uniform_1_i32(at("u_numbers"), 0);
+            gl.uniform_1_i32(at("u_pass"), 1);
+            gl.uniform_1_i32(at("u_line"), 0);
+            gl.uniform_1_i32(at("u_mask"), 0);
+            for (name, v) in [("u_su", su), ("u_sv", sv), ("u_sw", sw), ("u_grow", [1.0; 3]), ("u_place", [0.0; 3])] {
+                gl.uniform_3_f32(at(name), v[0], v[1], v[2]);
+            }
+            self.flatten(gl, &shot.layers)?;
+            for c in casters {
+                gl.uniform_3_f32(self.body.at("u_grow"), c.grow[0], c.grow[1], c.grow[2]);
+                gl.uniform_3_f32(self.body.at("u_place"), c.at[0], c.at[1], c.at[2]);
+                self.flatten(gl, &c.layers)?;
+            }
+            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::TEXTURE_2D, None, 0);
+        }
+        Ok(())
+    }
+
+    /// Its shape laid flat on the ground, a quarter as fine, then softened.
+    unsafe fn ground(&mut self, gl: &glow::Context, to: glow::Texture, shot: &Shot, lay: [f32; 2], dark: f32) -> Result<(), String> {
+        unsafe {
+            let [w, h] = shot.px.map(|v| v as i32);
+            let (sw, sh) = ((w / 4).max(1), (h / 4).max(1));
+            gl.active_texture(glow::TEXTURE0);
+            if self.cast_size[0] < sw || self.cast_size[1] < sh {
+                self.cast_size = [self.cast_size[0].max(sw), self.cast_size[1].max(sh)];
+                room(gl, self.cast, self.cast_size);
+                room(gl, self.soft, self.cast_size);
+            }
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.frame));
+            let onto = |t: glow::Texture| gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(t), 0);
+            gl.clear_color(0.0, 0.0, 0.0, 0.0);
+            gl.bind_texture(glow::TEXTURE_2D, None);
+            onto(self.soft);
+            gl.clear(glow::COLOR_BUFFER_BIT);
+            onto(self.cast);
+            gl.clear(glow::COLOR_BUFFER_BIT);
+            gl.viewport(0, 0, sw, sh);
+            gl.disable(glow::DEPTH_TEST);
+            gl.disable(glow::CULL_FACE);
+            gl.enable(glow::BLEND);
+            gl.blend_equation(glow::MAX);
+            gl.blend_func(glow::ONE, glow::ONE);
+            gl.use_program(Some(self.body.id));
+            let at = |n: &str| self.body.at(n);
+            let k = shot.scale / 4.0;
+            gl.uniform_1_i32(at("u_numbers"), 0);
+            gl.uniform_1_i32(at("u_depth"), 1);
+            gl.uniform_1_i32(at("u_pass"), 2);
+            gl.uniform_1_i32(at("u_line"), 0);
+            gl.uniform_1_i32(at("u_mask"), 0);
+            gl.uniform_1_i32(at("u_lit"), 0);
+            gl.uniform_1_i32(at("u_shadows"), 0);
+            gl.uniform_2_f32(at("u_size"), sw as f32, sh as f32);
+            gl.uniform_2_f32(at("u_foot"), shot.foot[0] / 4.0, shot.foot[1] / 4.0);
+            gl.uniform_1_f32(at("u_k"), k);
+            gl.uniform_3_f32(at("u_grow"), 1.0, 1.0, 1.0);
+            gl.uniform_3_f32(at("u_place"), 0.0, 0.0, 0.0);
+            // Seen from this low, the ground is squeezed to about a third.
+            gl.uniform_3_f32(at("u_lay"), lay[0], lay[1], 0.52);
+            self.flatten(gl, &shot.layers)?;
+            gl.blend_equation(glow::FUNC_ADD);
+            gl.disable(glow::BLEND);
+            gl.bind_vertex_array(Some(self.nothing));
+            gl.use_program(Some(self.blur.id));
+            gl.uniform_1_i32(self.blur.at("u_a"), 0);
+            let soft = (shot.scale * 0.05).clamp(0.4, 1.5);
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.cast));
+            onto(self.soft);
+            gl.uniform_2_f32(self.blur.at("u_step"), soft, 0.0);
+            gl.uniform_1_f32(self.blur.at("u_map"), 1.0);
+            gl.uniform_1_f32(self.blur.at("u_dark"), -1.0);
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.soft));
+            onto(to);
+            gl.viewport(0, 0, w, h);
+            gl.uniform_2_f32(self.blur.at("u_step"), 0.0, soft);
+            gl.uniform_1_f32(self.blur.at("u_map"), 0.25);
+            gl.uniform_1_f32(self.blur.at("u_dark"), dark);
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+        }
         Ok(())
     }
 

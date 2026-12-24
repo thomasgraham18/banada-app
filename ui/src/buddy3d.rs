@@ -14,16 +14,17 @@ use banada_core::{
     aura::Signature,
     buddy::{Glow, Species, Stage},
 };
-use eframe::egui::{mutex::Mutex, pos2, vec2, Color32, Id, Painter, Pos2, Rect};
+use eframe::egui::{mutex::Mutex, pos2, vec2, Color32, Id, Painter, Pos2, Rect, Shape};
 
 use crate::{
     aura::{self, Edge, Stand},
     buddy::{Dressed, Hat},
     gpu::{self, Shot},
-    living,
+    lit, living,
     look::{self, LookAt},
     model::{Held, Model, Paint, Put, Rgb, Stance},
     model_files::{self, Figure, Villager},
+    smooth::{self, Graphics},
     sprite::{self, Play, Pose},
     Item,
 };
@@ -70,7 +71,7 @@ fn stage(d: &Dressed) -> Stage {
     if d.night { Stage::Elder } else { d.stage }
 }
 
-fn figure(d: &Dressed) -> Option<Arc<Figure>> {
+pub(crate) fn figure(d: &Dressed) -> Option<Arc<Figure>> {
     model_files::of(d.buddy.species, d.alien, stage(d))
 }
 
@@ -213,6 +214,23 @@ fn draw_in(f: &Figure, d: &Dressed, paint: &Paint, (play, t): At, from: Option<(
     f.model.render(paint, &stance, px, scale / f.model.size, foot)
 }
 
+/// One posed, for the graphics card: it and what it wears.
+pub(crate) struct Picture {
+    pub layers: Vec<(Arc<Model>, Vec<[f32; 4]>)>,
+    pub border: Rgb,
+    pub size: f32,
+}
+
+/// For `lit`, which lays it out in a scene itself.
+pub(crate) fn picture_of(who: crate::lit::Who, f: &Figure, held: &Held, yaw: f32) -> Picture {
+    let (paint, w) = match who {
+        crate::lit::Who::Buddy(d) => (own_paint(d), worn(d, f)),
+        crate::lit::Who::Villager(_) => (paint_of(Glow::Violet, Glow::Amber), Worn::default()),
+    };
+    let stance = Stance { yaw, without: &w.without, scarf: w.scarf, ..Stance::default() };
+    Picture { layers: f.model.layers(&paint, &stance, held, &things(&w)), border: paint.border, size: f.model.size }
+}
+
 /// Can the graphics card draw it? Things in a finish are recoloured pixel by
 /// pixel, on the processor.
 fn live(painter: &Painter) -> bool {
@@ -255,6 +273,13 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
     painter.add(behind);
     let key = &who;
     if live(painter) && look::of(d).is_none() {
+        // In a scene's light, unless the player's Graphics setting goes without.
+        let around = lit::take(painter.ctx()).filter(|_| smooth::graphics() != Graphics::Potato);
+        // On the snow, also while it is held in the air.
+        let foot_at = rect.min + vec2(rect.width() / 2.0, rect.height() * FEET + pose.up);
+        let unit = rect.height() / SQUARE / f.model.size;
+        let lit = around.map(|a| a.lit(foot_at, unit, pose.flip));
+        let mut thrown = None;
         sprite::paint_live(painter, key, pad, rect, pose, |px, off| {
             let point = px[1] as f32 / (rect.height() + 2.0 * pad);
             let foot = [px[0] as f32 / 2.0 + off[0], (pad + rect.height() * FEET) * point + off[1]];
@@ -264,8 +289,34 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
             let stance = Stance { yaw: f.model.turn, without: &w.without, scarf: w.scarf, ..Stance::default() };
             let paint = own_paint(d);
             let layers = f.model.layers(&paint, &stance, &held, &things(&w));
-            Shot { layers, px, scale, foot, border: paint.border, tint: ([0; 3], 0.0), edge, fine: gpu::fineness(px, scale * f.model.size) }
+            let kind = match lit {
+                Some(lit) => {
+                    thrown = Some((layers.clone(), lit));
+                    gpu::Kind::Lit { lit, shadows: (smooth::graphics() == Graphics::HighEnd).then(Vec::new) }
+                }
+                None => gpu::Kind::Plain,
+            };
+            Shot { layers, px, scale, foot, border: paint.border, tint: ([0; 3], 0.0), edge, fine: gpu::fineness(px, scale * f.model.size), kind }
         });
+        // Its shadow, under everything that stands.
+        if let Some((around, (layers, lit))) = around.zip(thrown) {
+            if let Some(fire) = lit.fire {
+                let (lay, dark) = lit::lay(&fire);
+                let ground = lit::ground_rect(foot_at, unit);
+                let shadow = sprite::live_shapes(painter, &format!("{key}/ground/{}", foot_at.x as i32), 0.0, ground, Pose { flip: pose.flip, ..Pose::default() }, |px, off| {
+                    let point = px[1] as f32 / ground.height();
+                    let x = (foot_at.x - ground.left()) * point;
+                    let foot = [if pose.flip { px[0] as f32 - x } else { x } + off[0], (foot_at.y - ground.top()) * point + off[1]];
+                    let scale = unit * point;
+                    Shot { layers, px, scale, foot, border: [0; 3], tint: ([0; 3], 0.0), edge: None, fine: 1, kind: gpu::Kind::Ground { lay, dark } }
+                });
+                if let Some(shadow) = shadow {
+                    let mut shadow = Shape::Vec(shadow.into());
+                    shadow.translate(around.shift);
+                    painter.set(around.slot, shadow);
+                }
+            }
+        }
         painter.add(front);
         return true;
     }
@@ -319,7 +370,7 @@ pub(crate) fn paint_villager(painter: &Painter, who: Villager, clip: &str, t: f6
             let foot = [px[0] as f32 / 2.0 + off[0], (ground.y - rect.top()) * point + off[1]];
             let held = living::hold(painter.ctx(), &key, px, &f, moves.then_some((clip, t)), (clip, t), Some(living::Spot { foot: ground, scale: scale * if pose.flip { -1.0 } else { 1.0 }, yaw, layer: painter.layer_id(), lifted: pose.lifted }));
             let layers = f.model.layers(&paint, &Stance { yaw, ..Stance::default() }, &held, &[]);
-            Shot { layers, px, scale: scale * point, foot, border: paint.border, tint: ([0; 3], 0.0), edge: None, fine: gpu::fineness(px, scale * point * f.model.size) }
+            Shot { layers, px, scale: scale * point, foot, border: paint.border, tint: ([0; 3], 0.0), edge: None, fine: gpu::fineness(px, scale * point * f.model.size), kind: gpu::Kind::Plain }
         });
         return;
     }
@@ -436,7 +487,7 @@ pub(crate) fn paint_fitted(painter: &Painter, key: &str, d: Option<&Dressed>, pa
         let stance = Stance { yaw, without: &w.without, scarf: w.scarf, ..Stance::default() };
         let layers = f.model.layers(&paint, &stance, &held, &things(&w));
         let foot = [fit.foot[0] + off[0], fit.foot[1] + off[1]];
-        Shot { layers, px, scale, foot, border: fit.rim, tint: fit.tint, edge: None, fine: gpu::fineness(px, scale * f.model.size) }
+        Shot { layers, px, scale, foot, border: fit.rim, tint: fit.tint, edge: None, fine: gpu::fineness(px, scale * f.model.size), kind: gpu::Kind::Plain }
     });
     true
 }
