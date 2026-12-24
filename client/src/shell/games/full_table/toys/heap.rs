@@ -83,6 +83,8 @@ pub struct Heap {
     /// What was last laid out.
     owns: Vec<(usize, u64)>,
     seed: u32,
+    /// You have moved something since it was last laid out neat.
+    messed: bool,
 }
 
 impl Heap {
@@ -107,10 +109,10 @@ impl Heap {
     /// Lay out `owns` (colour, how many) in `walls`. Piles stay where they lie
     /// unless the room or what you have has changed.
     pub fn lay(&mut self, owns: &[(usize, u64)], walls: Walls, d: f32) {
+        let anew = self.piles.is_empty() || self.d != d || !self.messed;
         if self.owns == owns && self.walls == walls && self.d == d {
             return;
         }
-        let anew = self.piles.is_empty() || self.d != d;
         let changed = self.owns != owns;
         (self.owns, self.walls, self.d) = (owns.to_vec(), walls, d);
         if anew {
@@ -178,6 +180,7 @@ impl Heap {
     pub fn restack(&mut self) {
         self.air.clear();
         self.held = None;
+        self.messed = false;
         let mut piles: Vec<Vec<usize>> = Vec::new();
         for &(colour, n) in &self.owns {
             let mut left = n;
@@ -248,6 +251,7 @@ impl Heap {
         if self.piles[i].chips.is_empty() {
             self.piles.remove(i);
         }
+        self.messed = true;
         self.held = Some(Held { chips, at: from - vec2(0.0, level as f32 * lift), from, press: p, top, since: now, moved: false, speed: vec2(0.0, 0.0), last: now });
         true
     }
