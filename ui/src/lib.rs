@@ -14,6 +14,7 @@ pub mod buddy;
 pub mod buddy3d;
 pub mod chess_art;
 pub mod crate_art;
+pub mod decks;
 pub mod finish;
 pub mod fit;
 pub mod fonts;

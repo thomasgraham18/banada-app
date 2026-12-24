@@ -1303,7 +1303,7 @@ mod tests {
 
     #[test]
     fn a_bare_friends_card_draws() {
-        let card = Card { name: "Comet".into(), buddy: Buddy::of("Kim"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
+        let card = Card { name: "Comet".into(), buddy: Buddy::of("Kim"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
         let kim = friend(card, None);
         let ctx = egui::Context::default();
         kit::setup(&ctx);
@@ -1329,7 +1329,7 @@ mod tests {
     fn a_worn_rank_shows_but_the_real_one_is_ranked() {
         let rank = WornRank { level: 40, prestige: 2, master: 0, envelope: None };
         let worn = Worn { alien: true, rank: Some(rank), ..Worn::default() };
-        let card = Card { name: "Comet".into(), buddy: Buddy::of("Kim"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: Some(worn), pulse: vec![] };
+        let card = Card { name: "Comet".into(), buddy: Buddy::of("Kim"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: Some(worn), pulse: vec![], deck: None };
         let kim = friend(card, Some(Standing { level: 3, things: 7, ..Standing::default() }));
         let place = of_friend(&kim, false, 100);
         let shown = CardData::of(&place, None, &[]).standing.unwrap();
@@ -1359,7 +1359,7 @@ mod tests {
 
     #[test]
     fn nothing_is_said_of_a_number_that_is_nothing() {
-        let card = Card { name: "Comet".into(), buddy: Buddy::of("Kim"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
+        let card = Card { name: "Comet".into(), buddy: Buddy::of("Kim"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
         let kim = friend(card.clone(), Some(Standing::default()));
         assert_eq!(CardData::of(&of_friend(&kim, false, 100), None, &[]).numbers, [("1".to_owned(), "day together")]);
         let card = Card { feats: vec![Feat::ALL[0].word().into(), Feat::ALL[1].word().into()], ..card };
@@ -1400,7 +1400,7 @@ mod tests {
     fn full_friend() -> Friend {
         let name = "Bartholomew Snowdrop".to_owned();
         let feats = Feat::ALL.iter().map(|f| f.word().to_owned()).collect();
-        let card = Card { name, buddy: Buddy::of("Kim"), days: 4000, hat: None, best: 123_456, extra: 0, feats, grown: None, night: None, worn: None, pulse: vec![] };
+        let card = Card { name, buddy: Buddy::of("Kim"), days: 4000, hat: None, best: 123_456, extra: 0, feats, grown: None, night: None, worn: None, pulse: vec![], deck: None };
         let standing = Standing { level: 50, prestige: 4, purse: Shells::PURSE, winter: 12, landmarks: 40, pages: 30, ..Standing::default() };
         let holds = ["night", "chess", "cards"].map(str::to_owned).to_vec();
         Friend { owner: "Maximiliana".into(), here: true, treats: true, holds, ..friend(card, Some(standing)) }

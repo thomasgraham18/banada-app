@@ -5,6 +5,7 @@
 //! a `TableView`, the player's `Mine` and what is known of each seat, nothing
 //! else. The moves are `controls`', the sentences `words`'.
 
+use banada_ui::decks::Look;
 use std::time::Duration;
 
 use banada_core::holdem::{Card, Emote, Gesture, Mine, Street, TableView, SEATS};
@@ -43,6 +44,8 @@ pub struct Seat {
     pub tusk: bool,
     /// A friend's level.
     pub standing: Option<banada_core::buddy::Standing>,
+    /// How their cards look; `None`: as the player's own.
+    pub cards: Option<Look>,
     /// `name` is the buddy's own, so its rank may stand before it.
     pub named: bool,
 }
@@ -53,8 +56,8 @@ pub struct Scene<'a> {
     pub seats: &'a [Option<Seat>; SEATS],
     /// What the Walrus says.
     pub walrus: &'a str,
-    /// The aurora card backs.
-    pub aurora: bool,
+    /// How the player's cards look.
+    pub look: Look,
     pub moves: bool,
     pub time: f64,
     /// The turn's clock at the friends' table: how much of it is left (0 to
@@ -308,7 +311,7 @@ impl Felt {
                 _ => Shade::Plain,
             };
             let raised = if light.count.contains(&card) { stage.len(stage.pick(5.0, 3.0)) } else { 0.0 };
-            face_up(painter, from.translate(vec2(0.0, -raised)), Some(card), shade, scene.aurora);
+            face_up(painter, from.translate(vec2(0.0, -raised)), Some(card), shade, &scene.look);
         }
         let under = end.map_or("Everyone shares these cards", |e| e.under.as_str());
         let style = Type::body(stage, stage.pick(15.0, 12.0));
@@ -366,6 +369,7 @@ impl Felt {
         // Two small backs while it is in the hand; open cards over the buddy,
         // clear of it.
         let has = if spot.out || spot.folded && !open { 0 } else { self.has(view, seat) };
+        let theirs = info.cards.unwrap_or(scene.look);
         for i in 0..has {
             let face = cards.get(i).copied();
             let k = i as f32;
@@ -382,8 +386,8 @@ impl Felt {
                 Some(e) if face.is_some_and(|c| e.five.contains(&c)) && end_won(view, seat) => Shade::Lit,
                 _ => Shade::Plain,
             };
-            if face.is_some() || scene.aurora {
-                face_up(painter, place, face, shade, scene.aurora);
+            if face.is_some() || theirs.aurora || theirs.deck.is_some() {
+                face_up(painter, place, face, shade, &theirs);
             } else {
                 let round = place.width() * 0.13;
                 painter.rect_filled(place, round, kit::look().ground);
@@ -562,7 +566,7 @@ impl Felt {
             };
             let raised = if light.count.contains(&card) { stage.len(stage.pick(10.0, 7.0)) } else { 0.0 };
             let place = self.dealt(stage, scene, mine.seat, i, place).translate(vec2(0.0, -raised));
-            face_up(&dimmed(painter, light.cards), place, Some(card), shade, scene.aurora);
+            face_up(&dimmed(painter, light.cards), place, Some(card), shade, &scene.look);
         }
 
         // What they make, or what became of them, with a short sentence.
@@ -724,7 +728,7 @@ fn end_won(view: &TableView, seat: usize) -> bool {
 }
 
 /// A card face up, or its back.
-fn face_up(painter: &Painter, rect: Rect, card: Option<Card>, shade: Shade, aurora: bool) {
-    tt::card(painter, rect, card.map(|c| (c.face(), c.suit())), shade, aurora);
+fn face_up(painter: &Painter, rect: Rect, card: Option<Card>, shade: Shade, look: &Look) {
+    tt::card(painter, rect, card.map(|c| (c.face(), c.suit())), shade, look);
 }
 

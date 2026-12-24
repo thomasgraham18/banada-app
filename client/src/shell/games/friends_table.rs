@@ -4,6 +4,7 @@
 //! the site hears of it. `poll` runs on every page; `show` draws the table,
 //! the cards laid one by one, seat 4 first, the Walrus last.
 
+use banada_ui::decks::Look;
 use banada_core::shells::Shells;
 use std::{
     collections::BTreeSet,
@@ -68,6 +69,8 @@ struct Face {
     standing: Option<banada_core::buddy::Standing>,
     /// `pal` is the buddy's own name, so its rank may stand before it.
     named: bool,
+    /// How their cards look; `None`: as the player's own.
+    cards: Option<Look>,
 }
 
 /// Something put down that waits for the save.
@@ -386,7 +389,7 @@ impl FriendsTable {
         let mine: Vec<usize> = answer.me.and_then(|seat| cloth.hands.get(seat)).map(|hands| hands.iter().map(Vec::len).collect()).unwrap_or_default();
         places.clear_of(if bare { &[] } else { &mine });
         self.anim.begin(time, desk.moves);
-        self.anim.scene.aurora = desk.igloo.get().uses(Item::CardBacks);
+        self.anim.scene.look = desk.card_look();
         let felt = Felt { places, cloth: &cloth, reactions: &reactions, moves: desk.moves, chips: true, time, bare };
         self.anim.walrus_deals(&cloth, &answer);
         felt::room(ui, &places, &mut self.anim, bare);
@@ -439,14 +442,14 @@ impl FriendsTable {
 
     fn face(&self, seat: usize, chair: &Chair, answer: &Answer, desk: &Desk, friends: &[Friend], crown: bool) -> Option<Face> {
         if answer.me == Some(seat) || chair.you {
-            return Some(Face { buddy: Some(Dressed { crown, ..desk.dressed() }), pal: desk.name(), owner: "You".into(), standing: None, named: true });
+            return Some(Face { buddy: Some(Dressed { crown, ..desk.dressed() }), pal: desk.name(), owner: "You".into(), standing: None, named: true, cards: None });
         }
         if chair.key.is_empty() {
             return None;
         }
         Some(match friends.iter().find(|f| f.key == chair.key) {
-            Some(f) => Face { buddy: Some(Dressed { crown: f.crown || f.night_crown, star: f.night_crown, ..Dressed::from_card(&f.card) }), pal: f.card.name.clone(), owner: lineup::owner(f).to_owned(), standing: f.card.shown(f.standing), named: true },
-            None => Face { buddy: None, pal: "A buddy".into(), owner: "A friend".into(), standing: None, named: false },
+            Some(f) => Face { buddy: Some(Dressed { crown: f.crown || f.night_crown, star: f.night_crown, ..Dressed::from_card(&f.card) }), pal: f.card.name.clone(), owner: lineup::owner(f).to_owned(), standing: f.card.shown(f.standing), named: true, cards: Some(their_look(&f.card, desk.card_look())) },
+            None => Face { buddy: None, pal: "A buddy".into(), owner: "A friend".into(), standing: None, named: false, cards: None },
         })
     }
 

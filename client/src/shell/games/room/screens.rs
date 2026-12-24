@@ -32,6 +32,8 @@ pub struct SeatFace {
     pub away: bool,
     /// A friend's level, if theirs is known.
     pub standing: Option<banada_core::buddy::Standing>,
+    /// How their cards look; `None`: as the player's own.
+    pub cards: Option<banada_ui::decks::Look>,
 }
 
 /// A game in progress, as one seat sees it.

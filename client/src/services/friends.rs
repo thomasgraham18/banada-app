@@ -769,7 +769,7 @@ impl Friends {
                 extra: 0,
                 feats: vec![],
                 grown: None,
-                night: None, worn: None,
+                night: None, worn: None, deck: None,
                 pulse: vec![],
             },
             here: status.is_some() || owner == "Kim",
@@ -896,6 +896,19 @@ impl Friends {
         self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), crown: on, turn: u64::MAX, ..Answer::default() }));
     }
 
+    /// Each made-up friend plays with a deck of its own, to see theirs at a
+    /// shared table.
+    #[cfg(any(debug_assertions, feature = "ui-testing"))]
+    pub fn test_decks(&mut self) {
+        use banada_ui::decks::Deck;
+        for (friend, deck) in self.list.iter_mut().zip(Deck::ALL.into_iter().cycle().skip(1)) {
+            friend.card.deck = Some(deck.word().to_owned());
+        }
+        let shown = self.list.clone();
+        let crown = self.crown;
+        self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), crown, turn: u64::MAX, ..Answer::default() }));
+    }
+
     /// As if the lineup's answer brought this visit: the shell puts it in the
     /// way it does a real one.
     #[cfg(feature = "ui-testing")]
@@ -970,7 +983,7 @@ mod tests {
     }
 
     fn friend(name: &str, here: bool) -> Friend {
-        let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
+        let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
         Friend { key: name.into(), owner: name.into(), card, here, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, standing: None, holds: vec![], at: None }
     }
 

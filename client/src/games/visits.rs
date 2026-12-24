@@ -221,7 +221,7 @@ mod tests {
     use banada_core::buddy::Buddy;
 
     fn card(name: &str) -> Card {
-        Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] }
+        Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None }
     }
 
     fn visit(id: usize, from: &str, shells: u32) -> Visit {

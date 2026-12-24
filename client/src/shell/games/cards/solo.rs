@@ -380,7 +380,7 @@ impl Cards {
         let page = ui.max_rect();
         let places = Places::new(page);
         self.solo.scene.begin(time, desk.moves, CHIPS.map(u64::from));
-        self.solo.scene.aurora = desk.igloo.get().uses(Item::CardBacks);
+        self.solo.scene.look = desk.card_look();
         self.solo.advance(ui, desk, time);
         let busy = self.solo.busy(&desk.igloo.get().table);
         let aside = self.aside(ui, desk, busy, time);

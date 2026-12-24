@@ -15,6 +15,7 @@ fn card() -> Card {
         night: None,
         worn: None,
         pulse: Vec::new(),
+        deck: None,
     }
 }
 

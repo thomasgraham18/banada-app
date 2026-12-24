@@ -21,6 +21,7 @@ pub(super) mod places;
 pub(super) mod rack;
 pub(super) mod spot;
 
+use banada_ui::decks::Look;
 use banada_ui::{self as kit, igloo_art};
 use banada_core::blackjack::Card;
 use eframe::egui::{self, pos2, vec2, Painter, Rect};
@@ -94,8 +95,8 @@ impl Nudge {
 pub(super) struct Scene {
     pub flights: Flights,
     motion: motion::Motion,
-    /// The bought card backs.
-    pub aurora: bool,
+    /// How the player's cards look.
+    pub look: Look,
     clip: Clip,
     since: f64,
     now: f64,
@@ -170,9 +171,7 @@ impl Scene {
         let deal = self.motion.deal(motion::key("card-in", id), rect.center(), places.shoe);
         let narrow = self.motion.flip(motion::key("card-turn", id), rect.center(), face.is_none());
         let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, scale: deal.scale * vec2(narrow, 1.0), light: if dim { 0.5 } else { 1.0 }, ..deal };
-        if face.is_none() && self.aurora {
-            cards::aurora(painter, places.area(rect), xf);
-        } else {
+        if !cards::themed(painter, places.area(rect), xf, &self.look, face) {
             draw::paint(painter, cards::shapes(painter, places.area(rect), places.s, face), xf);
         }
     }
@@ -182,9 +181,7 @@ impl Scene {
     pub fn back(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, tilt: f32, after: f64) {
         let deal = self.motion.deal_after(motion::key("back-in", id), rest.center(), places.shoe, after);
         let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, angle: deal.angle + tilt, ..deal };
-        if self.aurora {
-            cards::aurora(painter, places.area(rest), xf);
-        } else {
+        if !cards::themed(painter, places.area(rest), xf, &self.look, None) {
             draw::paint(painter, cards::shapes(painter, places.area(rest), places.s, None), xf);
         }
     }

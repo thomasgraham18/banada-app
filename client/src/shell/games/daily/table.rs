@@ -203,7 +203,7 @@ impl Daily {
         let stage = Stage::new(ui.ctx(), page);
         let round = self.round().cloned();
         let table = round.as_ref().map(table_of);
-        self.felt.scene.aurora = desk.igloo.get().uses(Item::CardBacks);
+        self.felt.scene.look = desk.card_look();
         self.felt.scene.begin(time, desk.moves, CHIPS.map(u64::from));
         if let Some(table) = &table {
             self.felt.advance(ui, table, answer.hand, desk.moves, time);

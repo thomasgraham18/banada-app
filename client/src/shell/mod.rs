@@ -752,6 +752,7 @@ impl App {
             if let Some(card) = &mut post.card {
                 // For the friends' board on Polar Pulse's page.
                 card.pulse = self.games.igloo.update(|i| i.claim_rides(&settings.buddy_of));
+                card.deck = self.games.igloo.get().deck.map(|d| d.word().to_owned());
                 // For the owner's Buddies page only (`games::gift`).
                 post.purse = Some(gift::purse(self.games.igloo.get()));
                 post.standing = Some(crate::games::levels::standing(self.games.igloo.get()));

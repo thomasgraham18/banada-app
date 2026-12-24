@@ -33,3 +33,23 @@ fn what_is_owned_fits_every_window() {
     fits("the floe's colours", Tab::Games, Some(Item::FloeColours), None, "2027-03", everything);
     fits("something worn", Tab::Wear, Some(Item::Earmuffs), None, "2027-03", everything);
 }
+
+#[test]
+fn the_card_decks_fit_every_window() {
+    use banada_ui::decks::Deck;
+
+    for (what, deck, have) in [("a deck to buy", Some(Deck::BuddyCourt), false), ("a deck in use", Some(Deck::Campfire), true), ("the plain cards", None, false)] {
+        let mut settings = crate::shell::games::tests::settings();
+        settings.update(|s| (s.buddy.name, s.buddy.days) = ("Bartholomew Snowdrop".into(), 40));
+        let mut igloo = Igloo::open(None, "x");
+        if have {
+            igloo.update(|s| (s.shells, s.decks, s.deck) = (Shells::PURSE, Deck::ALL.to_vec(), deck));
+        }
+        let (mut notes, mut village) = (Notifications::default(), Village::default());
+        let mut market = Market { on_cards: true, deck, ..Default::default() };
+        crate::shell::sizes::fits(what, |ui| {
+            let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: true, village: &mut village };
+            market.show(ui, &mut desk, &Default::default());
+        });
+    }
+}

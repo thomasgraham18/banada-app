@@ -83,7 +83,7 @@ fn every_end_has_its_words() {
 }
 
 fn faces() -> Vec<SeatFace> {
-    let face = |name: &str, buddy| SeatFace { name: name.to_owned(), dressed: None, buddy, owner: None, away: false, standing: None };
+    let face = |name: &str, buddy| SeatFace { name: name.to_owned(), dressed: None, buddy, owner: None, away: false, standing: None, cards: None };
     vec![face("You", false), face("Bjorn", true)]
 }
 

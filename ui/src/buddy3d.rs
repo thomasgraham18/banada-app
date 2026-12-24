@@ -484,6 +484,17 @@ fn head_place(f: &Figure, stance: &Stance, side: u32, room: f32) -> Option<(f32,
     Some((scale, [side as f32 / 2.0 - x * scale, side as f32 / 2.0 + y * scale]))
 }
 
+/// Mr. Walrus standing, all of him, in `side` pixels square with room around
+/// him. Premultiplied RGBA.
+pub(crate) fn walrus_picture(side: u32) -> Option<Vec<u8>> {
+    let f = model_files::villager(Villager::Walrus)?;
+    let stance = Stance { clip: Some((&f.moves, Play::Idle.clip(), 0.0)), ..Stance::default() };
+    // He is about 17 units high.
+    let scale = side as f32 / 30.0;
+    let foot = [side as f32 / 2.0, side as f32 * 0.85];
+    Some(f.model.render(&paint_of(Glow::Violet, Glow::Amber), &stance, [side as usize; 2], scale, foot))
+}
+
 /// A villager's head in the square `rect`, cut round at the bottom.
 pub(crate) fn paint_villager_head(painter: &Painter, who: Villager, rect: Rect, pose: Pose) {
     sprite::paint_pixels(painter, &format!("3d/{who:?}/head"), rect.width() * 0.3, rect, pose, |[side, _]| {

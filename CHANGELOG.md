@@ -10,6 +10,9 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- **Seven card decks** in the Snow Market, under Cards: Campfire Nights, 8-Bit, Under the Kraken, Night
+  Drive, Dragon Keep, High Roller and Buddy Court, where your own buddy is the Jack, Queen and King. Your
+  deck is used in Igloo 21 and Hold'em, and friends at your table see it.
 - **Settings has a new look:** sections down the side, a box to find any setting, and a picture that shows
   what your choices do.
 - **A new table for Igloo 21:** a full table with Mr. Walrus dealing. Pick a chip, put it on your spot

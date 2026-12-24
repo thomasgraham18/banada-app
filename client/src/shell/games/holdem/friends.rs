@@ -4,6 +4,7 @@
 //! `games::economy::holdem`'s: a seat's are held, and saved, before the site
 //! hears of it. `poll` runs on every page and in the tray.
 
+use banada_ui::decks::Look;
 use banada_core::shells::Shells;
 use std::{
     collections::BTreeSet,
@@ -482,6 +483,9 @@ impl FriendsSide {
                 tusk: tusk == Some(chair.key.as_str()),
                 standing: friends.iter().find(|f| f.key == chair.key && !chair.you).and_then(|f| f.card.shown(f.standing)),
                 named: face.stands_in,
+                // A friend's own deck; the buddies who are nobody's play with
+                // the plain cards.
+                cards: Some(friends.iter().find(|f| f.key == chair.key && !chair.you).map_or_else(|| Look { deck: None, court: None, ..desk.card_look() }, |f| their_look(&f.card, desk.card_look()))),
             })
         });
         let name = |i: usize| faces.get(i).and_then(Option::as_ref).map_or_else(|| "somebody".to_owned(), |f| f.name.clone());
@@ -516,7 +520,7 @@ impl FriendsSide {
         let clock = whole.map(|whole| (left as f32 / whole, left.div_ceil(1000), own));
         let settings = matches!(problem, Some(Problem::SignedOut | Problem::NoCard));
         let trouble_line = problem.map(|p| (trouble_words(p), if settings { "Open Settings" } else { "Try again" }));
-        let scene = Scene { view, mine: answer.mine.as_ref(), seats: &seats, walrus: &walrus, aurora: desk.igloo.get().uses(Item::CardBacks), moves: desk.moves, time, clock, trouble: trouble_line, light: None };
+        let scene = Scene { view, mine: answer.mine.as_ref(), seats: &seats, walrus: &walrus, look: desk.card_look(), moves: desk.moves, time, clock, trouble: trouble_line, light: None };
         let mut nav = None;
         if self.felt.draw(ui, stage, &scene, list).trouble {
             if settings {
