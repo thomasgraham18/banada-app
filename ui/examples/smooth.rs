@@ -44,7 +44,7 @@ impl Check {
         }
         let mut d = who(n);
         if self.look > 0 {
-            (d.look, d.alien, d.night, d.stage) = (self.look, n % 2 == 0, true, Stage::Elder);
+            (d.look, d.alien, d.night, d.stage) = (self.look, n.is_multiple_of(2), true, Stage::Elder);
         }
         if self.auras {
             d.buddy.aura = Some(Aura { shape: Shape::ALL[n % 4], ..Aura::of(&n.to_string()) }.tidy());
