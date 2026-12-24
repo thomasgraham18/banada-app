@@ -81,6 +81,11 @@ pub(super) fn who(ui: &egui::Ui, page: &Page, seat: usize, x: f32, top: f32, ali
     let color = if turn { kit::pal::cyan() } else { kit::pal::text() };
     // Kept on the page: the lower seats sit near its edges.
     let room = if align == Align2::CENTER_CENTER { (2.0 * x.min(places.vw - x) - 8.0).clamp(1.0, 170.0) } else { (places.vw - x - 8.0).clamp(1.0, 170.0) };
+    // The lower seats have the player's hand beside them: clear of it at its
+    // widest.
+    let hand = at.hand(20, 0);
+    let beside = align == Align2::CENTER_CENTER && top > hand.top();
+    let room = if beside { room.min(2.0 * ((x - places.cx).abs() - (places.cx - hand.left())) - 4.0).max(1.0) } else { room };
     let middle = top + size * 0.65;
     let painter = ui.painter();
     let under = painter.add(egui::Shape::Noop);
