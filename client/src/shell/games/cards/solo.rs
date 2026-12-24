@@ -49,6 +49,8 @@ pub(super) struct Solo {
     scene: ft::Scene,
     /// The table as last laid out: where a tip flies.
     places: Option<Places>,
+    /// The shoe's last swap, or the one going on.
+    swap: ft::shoe::Swap,
     /// What of the saved table is on screen; `None` until the page has looked.
     show: Option<Show>,
     /// When the next step may be taken.
@@ -91,6 +93,7 @@ impl Default for Solo {
             owes: false,
             scene: Default::default(),
             places: None,
+            swap: Default::default(),
             show: None,
             ready_at: 0.0,
             result_at: None,
@@ -154,7 +157,7 @@ fn side_pile(spot: usize, kind: SideKind) -> Pile {
 impl Solo {
     /// What stays when the page is left.
     pub fn kept(&mut self) -> Solo {
-        Solo { bets: std::mem::take(&mut self.bets), owes: self.owes, hand: self.hand, history: std::mem::take(&mut self.history), ..Solo::default() }
+        Solo { bets: std::mem::take(&mut self.bets), owes: self.owes, hand: self.hand, history: std::mem::take(&mut self.history), swap: self.swap, ..Solo::default() }
     }
 
     /// Another way to play is chosen: what is found on the table when this one
@@ -505,6 +508,14 @@ impl Cards {
         self.solo.advance(ui, desk, time);
         let busy = self.solo.busy(&desk.igloo.get().table);
         let aside = self.aside(ui, desk, busy, time);
+        // R while the hand still lies there: on to the next, and the same bet.
+        if self.solo.resulting() && !self.rules && ft::rack::repeat_typed(ui) {
+            self.solo.bets.again = true;
+            if self.solo.result_at.is_some_and(|since| time - since >= SKIP_AFTER) {
+                self.solo.hurry(desk.igloo.get(), time);
+            }
+            ui.ctx().request_repaint();
+        }
         let pressed = draw::table(ui, &places, &mut self.solo, desk, aside.as_deref(), time);
         let shown = self.solo.purse(desk.igloo.get());
         let nav = self.top(ui, stage, desk, Mode::Solo, offered, shown);

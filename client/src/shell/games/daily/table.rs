@@ -217,6 +217,7 @@ impl Daily {
         ice::wall(ui.painter(), &places);
         self.felt.scene.walrus(ui.painter(), &places);
         ice::table(ui.painter(), &places);
+        self.felt.scene.shoe(ui.painter(), &places);
         if self.felt.show.as_ref().is_none_or(|s| s.stage < At::Result && s.hands_at(1).len() < 3) {
             ice::board(ui, &places, false, 1.0);
         }
@@ -683,7 +684,7 @@ impl Daily {
         let kinds: Vec<Move> = can.iter().map(|c| c.1).collect();
         let mut pressed = None;
         for ((play, which, name), rect) in can.into_iter().zip(places.moves(&kinds)) {
-            if rack::move_button(ui, places, rect, which, name, ready) {
+            if rack::move_button(ui, places, rect, which, name, kinds.contains(&Move::Split), ready) {
                 pressed = Some(play);
             }
         }

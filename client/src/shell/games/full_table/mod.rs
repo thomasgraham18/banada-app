@@ -8,7 +8,7 @@
 //!
 //! A screen keeps one `Scene`, makes `Places` for its room every frame, and
 //! paints in this order: `scene.begin`, `ice::wall`, `scene.walrus`,
-//! `ice::table`, everything on the table, `scene.finish`.
+//! `ice::table`, `scene.shoe`, everything on the table, `scene.finish`.
 
 mod cards;
 pub(super) mod chips;
@@ -22,6 +22,7 @@ mod motion;
 mod toys;
 pub(super) mod places;
 pub(super) mod rack;
+pub(super) mod shoe;
 pub(super) mod spot;
 mod why;
 
@@ -135,6 +136,8 @@ pub(super) struct Scene {
     mark: Option<ShapeIdx>,
     /// egui's own time, which `now` holds back during a freeze.
     real: f64,
+    /// The card box, as this frame has it.
+    pub box_look: shoe::Look,
     /// Something that never stands still was drawn this frame.
     breathes: bool,
     /// Why a chip was just refused: over which spot, and until when.
@@ -250,6 +253,13 @@ impl Scene {
         self.breathes = true;
     }
 
+    /// The card box on the table, or the penguin swapping it. Paint it after
+    /// the table.
+    pub fn shoe(&mut self, painter: &Painter, places: &Places) {
+        shoe::paint(painter, places, self.box_look, self.moves);
+        self.breathes |= self.box_look.swap.is_some();
+    }
+
     /// A card at `rest` (units). `id` names it for as long as it lies there, the
     /// hand's number included: a new name slides out of the shoe, a name that
     /// moves slides over, and a card that was face down (`None`) turns over.
@@ -282,7 +292,7 @@ impl Scene {
         if self.motion.appears(motion::key("card-in", id)) {
             card_sounds::play(Cue::Deal, self.now);
         }
-        let deal = self.motion.deal(motion::key("card-in", id), rect.center(), places.shoe);
+        let deal = self.motion.deal(motion::key("card-in", id), rect.center(), shoe::mouth(places));
         if face.is_some() && self.moves && self.motion.hides(motion::key("card-turn", id)) {
             card_sounds::play(Cue::Turn, self.now);
         }
@@ -305,7 +315,7 @@ impl Scene {
             card_sounds::play(Cue::Deal, self.now + after);
             voices::walrus(voices::Line::Deal, 4, self.now);
         }
-        let deal = self.motion.deal_after(motion::key("back-in", id), rest.center(), places.shoe, after);
+        let deal = self.motion.deal_after(motion::key("back-in", id), rest.center(), shoe::mouth(places), after);
         let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, angle: deal.angle + tilt, ..deal };
         if !cards::themed(painter, places.area(rest), xf, &self.look, None) {
             draw::paint(painter, cards::shapes(painter, places.area(rest), places.s, None, Cover::No), xf);
@@ -342,7 +352,7 @@ impl Scene {
         if matches!(pile, Pile::Hand(_)) && lying == total && self.juggles.lies(pile, pos2(slid.x + shake, rest.y), places.width(width), &stack, &words) {
             return;
         }
-        let shapes = chips::pile(painter, at, d, &stack, &words);
+        let shapes = chips::pile(painter, self.look.chips, at, d, places.small, &stack, &words);
         let (w, h, down) = self.flights.squash(pile, self.now);
         let about = at + vec2(0.0, 0.03 * d);
         draw::paint(painter, shapes, Xf { scale: vec2(w, h), shift: vec2(0.0, places.len(down) * h), ..Xf::about(about) });
@@ -365,7 +375,8 @@ impl Scene {
     /// The end of a frame: the chips in the air, over everything, and the next
     /// frame asked for while anything moves.
     pub fn finish(&mut self, ui: &egui::Ui, places: &Places, say: &dyn Fn(u64) -> String) {
-        self.juggles.finish(ui, places, self.now, self.moves);
+        self.flights.set = self.look.chips;
+        self.juggles.finish(ui, places, self.look.chips, self.now, self.moves);
         self.flights.paint(ui.painter(), places, self.now, say);
         toys::burst(ui.painter(), places, &mut self.bursts, self.now);
         self.jolt(ui);

@@ -10,6 +10,7 @@ use banada_ui as kit;
 use super::physics::{Toss, LIFT, REACH};
 use crate::services::card_sounds::{self, Cue};
 use crate::shell::games::full_table::{chips, draw, Pile, Places, Xf};
+use banada_ui::chip_sets::ChipSet;
 
 /// A bet that lay on the table this frame: where its place is (units), how
 /// wide its chips are (units), the chips from the bottom up and what is
@@ -53,7 +54,14 @@ impl Juggles {
     }
 
     /// Presses, flight and drawing, at the end of the frame.
-    pub fn finish(&mut self, ui: &egui::Ui, places: &Places, now: f64, moves: bool) {
+    pub fn finish(
+        &mut self,
+        ui: &egui::Ui,
+        places: &Places,
+        set: Option<ChipSet>,
+        now: f64,
+        moves: bool,
+    ) {
         let lies = std::mem::take(&mut self.lies);
         if !moves {
             self.tosses.clear();
@@ -113,7 +121,7 @@ impl Juggles {
                 continue;
             }
             ui.ctx().request_repaint();
-            paint(ui.painter(), toss, l, base, d);
+            paint(ui.painter(), toss, set, places.small, l, base, d);
             if toss.streak >= 3 {
                 let at = base + vec2(-0.8 * d, -0.2 * d);
                 ui.painter().text(
@@ -129,7 +137,15 @@ impl Juggles {
 }
 
 /// The chips one by one, the higher ones over the lower.
-fn paint(painter: &egui::Painter, toss: &Toss, l: &Lies, base: Pos2, d: f32) {
+fn paint(
+    painter: &egui::Painter,
+    toss: &Toss,
+    set: Option<ChipSet>,
+    small: bool,
+    l: &Lies,
+    base: Pos2,
+    d: f32,
+) {
     let n = toss.bodies.len().min(l.chips.len());
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by(|&a, &b| {
@@ -142,8 +158,10 @@ fn paint(painter: &egui::Painter, toss: &Toss, l: &Lies, base: Pos2, d: f32) {
         let words = if i + 1 == n { l.words.as_str() } else { "" };
         let mut shapes = chips::pile(
             painter,
+            set,
             face - vec2(0.0, chips::sits(1) * d / 100.0),
             d,
+            small,
             &[l.chips[i]],
             words,
         );

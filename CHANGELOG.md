@@ -17,6 +17,9 @@ Semantic Versioning.
 - **Your own stack at Igloo 21:** your shells stand on the felt as chips. Pick them up, drag them, stack them, spill them, and Restack when you're done.
 - Toss your bet while a hand is on and hit the chips in the air to keep them up.
 - A blackjack bursts into chips, and what you win flies home to your stack.
+- **Chip sets** for Igloo 21 in the Snow Market, under Chips: one to match each deck but Under the
+  Kraken, each bought on its own for the deck's price.
+- **A Tactical deck**: matte black with chevrons.
 - **A Games tab** beside Brick by Brick, straight to Mr. Walrus's game room.
 - **Bigger bets when you're rich:** the top bet at Igloo 21 is an hour of your village's work or about 5% of the shells
   you hold, whichever is more. The chips change between rounds, in clear steps.
@@ -31,6 +34,8 @@ Semantic Versioning.
 - **Button clicks:** a soft keyboard tap on Banada's buttons, with its own switch under Settings > Sound.
 - **New tooltips** everywhere: glowing cards in the colour of what they explain, and a shared card for
   side bets that shows each winning hand as little cards.
+- **A new card box** at Igloo 21 that empties as you play. When it runs low a penguin in a bow tie swaps it,
+  and Deal waits five seconds while the cards are reshuffled. Your chips can go down meanwhile.
 
 ## [0.110.0] - 2026-12-24
 

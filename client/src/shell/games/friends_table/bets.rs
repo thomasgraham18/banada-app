@@ -35,8 +35,6 @@ pub(super) enum Press {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum No {
     Bet,
-    /// A side bet was clicked with no bet down.
-    Spot,
     Side(usize),
 }
 
@@ -46,6 +44,8 @@ pub(super) struct Bets {
     pub picked: usize,
     /// It is picked up, and lit in the rack.
     pub up: bool,
+    /// Repeat was pressed too early: do it once the bets are open.
+    pub again: bool,
     /// What was last sent to the site, in shells.
     sent: Option<(Shells, [Shells; 3])>,
     pub main: u32,
@@ -133,7 +133,6 @@ impl Bets {
     /// Why nothing went where `what` puts it.
     pub fn why(&self, what: Press) -> Why {
         match what {
-            Press::Side(_) if self.main == 0 => Why::NoHand,
             Press::Spot | Press::Side(_) if !self.up => Why::NoChip,
             Press::Side(i) if self.sides[i] >= SIDE_MAX => Why::SideFull,
             Press::Side(_) => Why::Shells,
@@ -197,15 +196,16 @@ impl Bets {
                 n => self.add(None, n),
             },
             Press::Side(i) => {
-                if self.main == 0 {
-                    return Err(No::Spot);
-                }
+                // A side bet with no bet under it brings the smallest chip to
+                // the circle, in the same step (one Undo takes both).
+                let along = if self.main == 0 { CHIPS[0] } else { 0 };
                 let n = chip.min(SIDE_MAX.saturating_sub(self.sides[i]));
                 // A side bet is never under the least.
-                if !self.up || n == 0 || n > free || self.sides[i] + n < MIN_BET {
+                if !self.up || n == 0 || n + along > free || self.sides[i] + n < MIN_BET {
                     return Err(No::Side(i));
                 }
                 self.add(Some(i), n);
+                self.main += along;
             }
             Press::Double => {
                 if self.main == 0 || self.main > room.min(free) {
@@ -297,7 +297,12 @@ mod tests {
     #[test]
     fn side_bets_need_a_bet_and_stop_at_25() {
         let mut b = bets();
-        assert_eq!(b.press(Press::Side(0), 1000), Err(No::Spot));
+        // Nothing under it: the smallest chip goes along, and one Undo takes both.
+        b.press(Press::Side(0), 1000).unwrap();
+        assert_eq!((b.main, b.sides), (5, [25, 0, 0]));
+        b.press(Press::Undo, 1000).unwrap();
+        assert_eq!(b.total(), 0);
+        assert_eq!(b.press(Press::Side(0), 29), Err(No::Side(0)));
         b.press(Press::Spot, 1000).unwrap();
         b.press(Press::Side(1), 1000).unwrap();
         assert_eq!(b.sides, [0, 25, 0]);

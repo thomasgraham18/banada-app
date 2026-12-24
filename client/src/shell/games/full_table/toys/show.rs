@@ -138,7 +138,15 @@ pub(in crate::shell::games) fn stack(
     // throws a shadow.
     let chip = |colour: usize, face: egui::Pos2, shadow: bool| {
         let at = places.at(face) - vec2(0.0, chips::sits(1) * size / 100.0);
-        let mut shapes = chips::pile(&painter, at, size, &[colour], "");
+        let mut shapes = chips::pile(
+            &painter,
+            scene.look.chips,
+            at,
+            size,
+            places.small,
+            &[colour],
+            "",
+        );
         if !shadow {
             let _ = shapes.remove(0);
         }
