@@ -68,7 +68,7 @@ pub fn listen(player: &str, stop: &AtomicBool, each: &mut dyn FnMut(&[f32])) -> 
                 } else {
                     // The format asked for: pairs of floats.
                     let samples = std::slice::from_raw_parts(data.cast::<f32>(), frames as usize * usize::from(CHANNELS));
-                    mono.extend(samples.chunks_exact(2).map(|pair| (pair[0] + pair[1]) / 2.0));
+                    mono.extend(samples.as_chunks::<2>().0.iter().map(|pair| (pair[0] + pair[1]) / 2.0));
                 }
                 capture.ReleaseBuffer(frames)?;
                 each(&mono);
