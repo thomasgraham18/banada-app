@@ -248,6 +248,11 @@ pub struct Shot<'a> {
     pub lifted: bool,
     /// How far from its place its feet are, in pixels.
     pub away: [f32; 2],
+    /// Joints moved on top of the move, and it all turned this much (`dance`).
+    pub moves: Vec<(&'static str, Move)>,
+    pub turn: f32,
+    /// How much more than usual the picture takes in, in the model's units.
+    pub room: f32,
 }
 
 /// Where a figure's feet are in a film's picture of `size` pixels a side, and how large it is there.
@@ -267,7 +272,8 @@ pub fn face_in_film(f: &Figure, size: u32) -> [f32; 2] {
 /// For films of it (`examples/alive.rs`).
 pub fn film(f: &Figure, size: u32, paint: &crate::model::Paint, frames: &[Shot], mut each: impl FnMut(Vec<u8>)) {
     let (ctx, yaw) = (Context::default(), f.model.turn);
-    let (scale, foot) = filmed(f, size);
+    let (mut scale, foot) = filmed(f, size);
+    scale *= 33.0 / (33.0 + frames.first().map_or(0.0, |shot| shot.room));
     let mut spirit = Spirit::default();
     let mut from: Option<(Held, f64)> = None;
     let mut last: Option<(String, Held)> = None;
@@ -279,7 +285,7 @@ pub fn film(f: &Figure, size: u32, paint: &crate::model::Paint, frames: &[Shot],
             from = Some((held, *now));
         }
         let left = from.as_ref().filter(|(_, since)| now - since < BLEND).map(|(h, since)| (h.clone(), 1.0 - eased(((now - since) / BLEND) as f32)));
-        let mut held = f.model.hold(&Stance { clip: Some((&f.moves, clip, within(f, clip, *t))), from: left, ..Stance::default() });
+        let mut held = f.model.hold(&Stance { clip: Some((&f.moves, clip, within(f, clip, *t))), moves: shot.moves.clone(), from: left, ..Stance::default() });
         last = Some(((*clip).to_owned(), held.clone()));
         if let Some([x, y]) = look {
             watch(&ctx, Pos2::new(*x, *y));
@@ -300,7 +306,7 @@ pub fn film(f: &Figure, size: u32, paint: &crate::model::Paint, frames: &[Shot],
         };
         before = Some(shot);
         spirit.live(&f.model, &mut held, &Now { time: *now, clip, look: own, head, blink, drowsy: false, touch });
-        each(f.model.render(paint, &Stance { yaw, from: Some((held, 1.0)), ..Stance::default() }, [size as usize; 2], scale, foot));
+        each(f.model.render(paint, &Stance { yaw: yaw + shot.turn, from: Some((held, 1.0)), ..Stance::default() }, [size as usize; 2], scale, foot));
     }
 }
 
