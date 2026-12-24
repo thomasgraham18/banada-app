@@ -151,6 +151,8 @@ pub(in crate::shell::games) fn bubble(ui: &egui::Ui, places: &Places, scene: &mu
     let pad = vec2(places.len(places.pick(13.0, 10.0) + 1.0), places.len(places.pick(9.0, 6.0) + 1.0));
     let mut job = kit::spaced_job(says, style.font.clone(), ink::TEXT, 0.0);
     job.wrap.max_width = (places.len(most) - 2.0 * pad.x).max(1.0);
+    // As many lines as what he says takes (the story's are long).
+    job.wrap.max_rows = 4;
     job.sections.iter_mut().for_each(|s| s.format.line_height = Some(style.font.size * 1.25));
     let galley = painter.layout_job(job);
     let rect = Rect::from_min_size(places.at(corner), galley.size() + 2.0 * pad);

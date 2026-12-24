@@ -373,7 +373,8 @@ impl Places {
         match of {
             0 | 1 => self.mine_w,
             2 => self.mine_w * 0.92,
-            n => (self.mine_w * 0.92).min(self.column(n) * 0.62),
+            // (Narrow pages: a little less, so that no rank covers the next.)
+            n => (self.mine_w * 0.92).min(self.column(n) * self.pick(0.62, 0.55)),
         }
     }
 

@@ -149,6 +149,10 @@ fn tab_face(painter: &Painter, places: &Places, scene: &mut Scene, at: Place, i:
     painter.add(draw::closed(screen(&tab_outline(places, at, usize::from(i))), places.len(1.6), edge));
     let middle = places.tab(at, usize::from(i));
     let color = if tab.on { ink::CYAN } else { ink::BODY };
+    // (A chip on a tab covers its plus, or its name.)
+    if tab.on {
+        return;
+    }
     if names_inside {
         let style = mono(places, places.pick(13.0, 11.5), 0.0, true);
         line(painter, places, middle.x, middle.y, Align2::CENTER_CENTER, places.r * 1.5, tab.name, &style, color);

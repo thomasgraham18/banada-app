@@ -159,6 +159,17 @@ pub(in crate::shell::games) fn coral(ui: &mut egui::Ui, places: &Places, words: 
 /// A move of the hand in `rect` (units, from `Places::moves`): its name, which
 /// is its accessible name too, and a line.
 pub(in crate::shell::games) fn move_button(ui: &mut egui::Ui, places: &Places, rect: Rect, which: Move, name: &str, under: &str, enabled: bool) -> bool {
+    framed(ui, places, rect, which, which.big(), name, under, enabled)
+}
+
+/// An answer to a question where Hit and Stand are: as large as they are, in
+/// the colour of `like`.
+pub(in crate::shell::games) fn answer_button(ui: &mut egui::Ui, places: &Places, rect: Rect, like: Move, name: &str, under: &str, enabled: bool) -> bool {
+    framed(ui, places, rect, like, true, name, under, enabled)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn framed(ui: &mut egui::Ui, places: &Places, rect: Rect, which: Move, big: bool, name: &str, under: &str, enabled: bool) -> bool {
     let area = places.area(rect);
     let response = press(ui, id(("move", name)), area, name, enabled);
     let color = match which {
@@ -174,15 +185,15 @@ pub(in crate::shell::games) fn move_button(ui: &mut egui::Ui, places: &Places, r
     let painter = ui.painter();
     let round = places.len(15.0);
     let alpha = if enabled { 1.0 } else { 0.38 };
-    if which.big() && enabled {
+    if big && enabled {
         painter.add(light(places, shown, round, 16.0, color.gamma_multiply(0.25)));
     }
     let fill = if enabled && response.hovered() { rgb(0x101c40) } else { rgba(0x070b_1fe6) };
     painter.rect_filled(shown, round, fill);
-    let edge = places.len(if which.big() { 2.0 } else { 1.5 });
+    let edge = places.len(if big { 2.0 } else { 1.5 });
     painter.rect_stroke(shown, round, Stroke::new(edge, color.gamma_multiply(alpha)), StrokeKind::Inside);
-    let size = if which.big() { places.pick(28.0, 21.0) } else { places.pick(16.0, 13.0) };
-    let under_size = if places.small { 12.5 } else if which.big() { 15.0 } else { 14.0 };
+    let size = if big { places.pick(28.0, 21.0) } else { places.pick(16.0, 13.0) };
+    let under_size = if places.small { 12.5 } else if big { 15.0 } else { 14.0 };
     two_lines(painter, places, shown, (name, size * k, 0.08), (under, under_size * k), places.pick(7.0, 5.0), color.gamma_multiply(alpha), ink::TEXT.gamma_multiply(alpha));
     if response.has_focus() {
         painter.rect_stroke(shown.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
