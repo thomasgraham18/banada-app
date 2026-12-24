@@ -4,46 +4,20 @@
 //! live here, built from the same tokens.
 
 use banada_ui as kit;
-use eframe::egui::{self, Align2, Color32, FontId, Painter, Rect, Shape, Stroke};
+use eframe::egui::{self, Color32};
 
-pub use kit::{human_size, link, plural, primary_button};
+pub use kit::plural;
 
-/// Admin looks like Banada (Line Igloo); the violet ADMIN tag, the window's
-/// name and its icon tell the two apart. Screens use these constants, so the
-/// look is set in one place.
-pub const ACCENT: Color32 = kit::ARCTIC.accent;
 pub const BG: Color32 = kit::ARCTIC.ground;
-pub const LINE: Color32 = kit::ARCTIC.line;
-
-/// Lines between table rows.
-pub const ROW_LINE: Color32 = kit::ARCTIC.line_soft;
-pub const SEL_BG: Color32 = kit::ARCTIC.selected;
-pub const HOVER_BG: Color32 = kit::ARCTIC.hover;
-
-/// UI text.
-pub fn regular(size: f32) -> FontId {
-    kit::text(size)
-}
-
-/// Semibold UI text: titles, selected rows.
-pub fn bold(size: f32) -> FontId {
-    kit::text_strong(size)
-}
-
-/// Paths and file names in trees (also has the ▸ ▾ arrows).
-pub fn mono(size: f32) -> FontId {
-    kit::mono(size)
-}
-
-pub fn mono_bold(size: f32) -> FontId {
-    kit::mono_bold(size)
-}
 
 /// Banada's fonts and dark style, plus the editor's taller controls.
 pub fn setup(ctx: &egui::Context) {
     kit::set_theme(kit::Theme::Igloo);
     kit::setup(ctx);
     kit::neon::use_neon(ctx);
+    // Right-hand sides measure themselves in a pass that isn't shown; a page
+    // that then needs a scroll bar takes one more.
+    ctx.options_mut(|o| o.max_passes = 3.try_into().expect("not zero"));
     ctx.all_styles_mut(|style| {
         style.spacing.interact_size.y = 36.0;
         style.text_styles.insert(egui::TextStyle::Body, kit::text(13.0));
@@ -51,27 +25,7 @@ pub fn setup(ctx: &egui::Context) {
     });
 }
 
-// ---------------------------------------------------------------- Widgets ---
 
-/// A quiet outlined button.
-pub fn outline_button(ui: &mut egui::Ui, text: &str, enabled: bool) -> bool {
-    kit::secondary_button(ui, text, enabled)
-}
-
-// Form fields: shared with the Server panel, so they live in `banada-ui`.
-pub use kit::form::{dropdown, field_label, text_field, text_field_hint};
-
-/// A dashed rectangle outline (used for "new game" and the drop zone).
-pub fn dashed_rect(painter: &Painter, rect: Rect, color: Color32) {
-    let points = [
-        rect.left_top(),
-        rect.right_top(),
-        rect.right_bottom(),
-        rect.left_bottom(),
-        rect.left_top(),
-    ];
-    painter.extend(Shape::dashed_line(&points, Stroke::new(1.0, color), 4.0, 4.0));
-}
 
 /// The logo ("Banada" in the neon script) with an "Admin" tag, at the top
 /// of the sidebar and the setup screen.
@@ -80,18 +34,6 @@ pub fn brand(ui: &mut egui::Ui, size: f32) {
         kit::logo(ui, size);
         kit::badge(ui, "Admin", kit::Tone::Accent);
     });
-}
-
-/// Draw text at a point with the painter (used by hand-drawn tables and trees).
-pub fn paint_text(
-    painter: &Painter,
-    pos: egui::Pos2,
-    align: Align2,
-    text: impl ToString,
-    font: FontId,
-    color: Color32,
-) {
-    painter.text(pos, align, text.to_string(), font, color);
 }
 
 #[cfg(test)]

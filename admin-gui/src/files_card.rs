@@ -1,6 +1,6 @@
 //! Friends' files on the Inbox page: what they sent with "Send files"
-//! (`banada_admin::uploads`), one card per Send. Files are only shown in
-//! Explorer, moved or deleted from here, never opened.
+//! (`banada_admin::uploads`). Files are only shown in Explorer, moved or
+//! deleted from here, never opened. `pages::friends::files` draws them.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -14,27 +14,21 @@ use banada_admin::{
     uploads::{self, Batch},
     usage,
 };
-use banada_ui as kit;
-use eframe::egui::{self, RichText};
+use banada_ui::format::plural;
 
-use crate::{app::App, help, theme::*};
-
-/// Files listed on a card before "And N more".
-const SHOWN: usize = 8;
+use crate::{app::App, help};
 
 #[derive(Default)]
 pub struct FilesUi {
-    batches: Vec<Batch>,
+    pub batches: Vec<Batch>,
     /// What to say beside a sender's name, by install id.
-    signed: BTreeMap<String, help::SignedIn>,
+    pub signed: BTreeMap<String, help::SignedIn>,
     /// Where new files go, or why that can't be read.
-    folder: Option<Result<PathBuf, String>>,
+    pub folder: Option<Result<PathBuf, String>>,
     /// New since the owner last left the Inbox.
-    fresh: BTreeSet<String>,
-    /// Delete was pressed once for these.
-    confirm: Option<Vec<String>>,
+    pub fresh: BTreeSet<String>,
     /// A move or delete in progress; the answer is the status line.
-    working: Option<Receiver<(String, bool)>>,
+    pub working: Option<Receiver<(String, bool)>>,
 }
 
 /// What a look at the folders found.
@@ -64,24 +58,22 @@ impl FilesUi {
         self.batches.iter().flat_map(|b| &b.files).any(|f| !f.seen)
     }
 
-    /// The Inbox isn't showing (any more).
     /// How many files friends have sent.
     pub fn count(&self) -> usize {
         self.batches.iter().map(|b| b.files.len()).sum()
     }
 
+    /// The Inbox isn't showing (any more).
     pub fn left(&mut self) {
         self.fresh.clear();
-        self.confirm = None;
     }
 }
 
 pub enum Act {
     Show(PathBuf),
     SaveTo(Vec<String>),
-    /// Asks first (`true`: really).
-    Delete(Vec<String>, bool),
-    Keep,
+    /// The page has asked first.
+    Delete(Vec<String>),
     OpenFolder,
     ChangeFolder,
 }
@@ -117,125 +109,11 @@ pub fn seen(files: &mut FilesUi, dir: PathBuf) {
     });
 }
 
-pub fn draw(files: &FilesUi, ui: &mut egui::Ui, now: u64) -> Option<Act> {
-    let mut act = None;
-    ui.horizontal_wrapped(|ui| {
-        match &files.folder {
-            Some(Ok(dir)) => {
-                ui.label(RichText::new("Friends' files go in").color(kit::pal::muted()));
-                ui.label(RichText::new(dir.display().to_string()).font(mono(12.0)).color(kit::pal::text_body()));
-                if link(ui, "Open", ACCENT, true) {
-                    act = Some(Act::OpenFolder);
-                }
-            }
-            Some(Err(why)) => {
-                let line = format!("The setting for friends' files can't be read ({why}). Choose the folder again.");
-                ui.label(RichText::new(line).color(kit::pal::error()));
-            }
-            None => return,
-        }
-        if link(ui, "Change folder", ACCENT, true) {
-            act = Some(Act::ChangeFolder);
-        }
-    });
-    ui.add_space(20.0);
-    ui.add_space(kit::BOARD_GAP);
-    for batch in &files.batches {
-        kit::card(ui, |ui| draw_batch(files, ui, batch, now, &mut act));
-        ui.add_space(kit::BOARD_GAP);
-    }
-    act
-}
-
-fn draw_batch(files: &FilesUi, ui: &mut egui::Ui, batch: &Batch, now: u64, act: &mut Option<Act>) {
-    let idle = files.working.is_none();
-    let all: Vec<String> = batch.files.iter().map(|f| f.upload.clone()).collect();
-    kit::split_row(
-        ui,
-        |ui| {
-            ui.horizontal_wrapped(|ui| {
-                let signed = files.signed.get(&batch.id).cloned().unwrap_or_default();
-                ui.label(RichText::new(format!("{}{}", batch.who, signed.discord)).font(bold(14.0)).color(kit::pal::text()));
-                help::name_notes(ui, &signed);
-                if all.iter().any(|u| files.fresh.contains(u)) {
-                    kit::badge(ui, "new", kit::Tone::Ok);
-                }
-                let bytes = batch.files.iter().map(|f| f.size).sum();
-                let line = format!("{} · {} · {}", plural(all.len(), "file"), human_size(bytes), usage::format_ago(batch.t, now));
-                ui.label(RichText::new(line).color(kit::pal::text_body()));
-            });
-        },
-        |ui| {
-            if all.len() > 1 {
-                delete_buttons(files, ui, &all, "Delete all", act);
-                if kit::small_button(ui, "Save all to…", idle) {
-                    *act = Some(Act::SaveTo(all.clone()));
-                }
-            }
-        },
-    );
-    if !batch.note.is_empty() {
-        ui.label(RichText::new(format!("\u{201c}{}\u{201d}", batch.note)).color(kit::pal::text()));
-    }
-    ui.add_space(4.0);
-    for f in batch.files.iter().take(SHOWN) {
-        draw_file(files, ui, f, act);
-    }
-    if batch.files.len() > SHOWN {
-        egui::CollapsingHeader::new(RichText::new(format!("And {} more", batch.files.len() - SHOWN)).color(kit::pal::text_body()))
-            .id_salt((&batch.id, &batch.files[0].upload))
-            .show(ui, |ui| {
-                for f in batch.files.iter().skip(SHOWN) {
-                    draw_file(files, ui, f, act);
-                }
-            });
-    }
-}
-
-fn draw_file(files: &FilesUi, ui: &mut egui::Ui, f: &uploads::Record, act: &mut Option<Act>) {
-    kit::split_row(
-        ui,
-        |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(&f.name).font(mono(13.0)).color(kit::pal::text()));
-                ui.label(RichText::new(human_size(f.size)).color(kit::pal::muted()));
-            });
-        },
-        |ui| {
-            // Right to left: the first button added is the rightmost.
-            delete_buttons(files, ui, std::slice::from_ref(&f.upload), "Delete", act);
-            if kit::small_button(ui, "Save to…", files.working.is_none()) {
-                *act = Some(Act::SaveTo(vec![f.upload.clone()]));
-            }
-            if kit::small_button(ui, "Open folder", true) {
-                *act = Some(Act::Show(f.path.clone()));
-            }
-        },
-    );
-}
-
-/// Delete, then "Delete for good" and "Keep".
-fn delete_buttons(files: &FilesUi, ui: &mut egui::Ui, which: &[String], label: &str, act: &mut Option<Act>) {
-    let idle = files.working.is_none();
-    if files.confirm.as_deref() == Some(which) {
-        if kit::small_button(ui, "Keep", true) {
-            *act = Some(Act::Keep);
-        }
-        if kit::small_button(ui, "Delete for good", idle) {
-            *act = Some(Act::Delete(which.to_vec(), true));
-        }
-    } else if kit::small_button(ui, label, idle) {
-        *act = Some(Act::Delete(which.to_vec(), false));
-    }
-}
-
 pub fn perform(app: &mut App, act: Act) {
     let Some(dir) = app.ws.as_ref().map(|ws| usage::dir_for_site(&ws.site())) else { return };
     match act {
         Act::Show(path) => reveal(&path),
-        Act::Keep => app.inbox.files.confirm = None,
-        Act::Delete(which, false) => app.inbox.files.confirm = Some(which),
-        Act::Delete(which, true) => work(app, move || {
+        Act::Delete(which) => work(app, move || {
             // All of them, also after one that fails.
             let failed: Vec<_> = which.iter().filter_map(|u| uploads::delete(&dir, u).err()).collect();
             match failed.first() {
@@ -274,7 +152,6 @@ pub fn perform(app: &mut App, act: Act) {
 fn work(app: &mut App, job: impl FnOnce() -> (String, bool) + Send + 'static) {
     let (tx, rx) = mpsc::channel();
     let ctx = app.egui.clone();
-    app.inbox.files.confirm = None;
     app.inbox.files.working = Some(rx);
     app.status = Some(("Working on the files…".into(), false));
     thread::spawn(move || {
@@ -285,6 +162,8 @@ fn work(app: &mut App, job: impl FnOnce() -> (String, bool) + Send + 'static) {
 
 /// Show the file in Explorer, without opening it.
 fn reveal(path: &Path) {
+    #[cfg(not(windows))]
+    let _ = path;
     let mut explorer = std::process::Command::new("explorer.exe");
     #[cfg(windows)]
     {

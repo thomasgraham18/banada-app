@@ -86,12 +86,14 @@ fn mark_pixels(theme: crate::Theme) -> &'static [u8] {
 fn window_button(ui: &mut Ui, icon: paint::Icon, close: bool, name: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(BUTTON_WIDTH, ui.available_height()), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-    let t = ui.ctx().animate_bool_with_time(response.id, response.hovered(), 0.1);
+    // The keyboard lights it like the pointer, so that Enter isn't a guess.
+    let lit = response.hovered() || response.has_focus();
+    let t = ui.ctx().animate_bool_with_time(response.id, lit, 0.1);
     let hover = if close { CLOSE_HOVER } else { Color32::from_white_alpha(18) };
     if t > 0.0 {
         ui.painter().rect_filled(rect, 0.0, hover.gamma_multiply(t));
     }
-    let color = if close && response.hovered() { Color32::WHITE } else { crate::pal::text_body().lerp_to_gamma(crate::pal::text(), t) };
+    let color = if close && lit { Color32::WHITE } else { crate::pal::text_body().lerp_to_gamma(crate::pal::text(), t) };
     paint::icon(ui.painter(), Rect::from_center_size(rect.center(), vec2(16.0, 16.0)), icon, color);
     response
 }

@@ -7,7 +7,7 @@
 //! comments and layout. Nothing is written until Save, which backs the file
 //! up first (`mccp_core::modconfig`).
 
-mod view;
+pub(super) mod view;
 
 use std::{
     collections::{BTreeSet, HashMap},
@@ -29,7 +29,7 @@ use banada_ui as kit;
 const LIST_WIDTH: f32 = 220.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
-enum View {
+pub(crate) enum View {
     #[default]
     Form,
     Text,
@@ -38,28 +38,28 @@ enum View {
 }
 
 /// A mod, its files, and what the search box looks through.
-struct Group {
-    group: ConfigGroup,
+pub(crate) struct Group {
+    pub(crate) group: ConfigGroup,
     /// For each file, one lower-case text per setting.
-    index: Vec<Vec<String>>,
+    pub(crate) index: Vec<Vec<String>>,
 }
 
 /// The open file.
-struct Open {
-    file: ConfigFile,
+pub(crate) struct Open {
+    pub(crate) file: ConfigFile,
     /// What the file says on disk.
-    original: String,
+    pub(crate) original: String,
     /// The text with the unsaved changes.
-    working: String,
-    parsed: Result<Parsed, String>,
-    defaults: Defaults,
-    backups: Vec<Backup>,
+    pub(crate) working: String,
+    pub(crate) parsed: Result<Parsed, String>,
+    pub(crate) defaults: Defaults,
+    pub(crate) backups: Vec<Backup>,
     /// What is being typed: (text, what is wrong with it).
-    typing: HashMap<Vec<String>, (String, Option<String>)>,
+    pub(crate) typing: HashMap<Vec<String>, (String, Option<String>)>,
 }
 
 /// A question waiting for an answer.
-enum Ask {
+pub(crate) enum Ask {
     /// Unsaved changes, and another file was picked.
     Leave(ConfigFile),
     ResetFile,
@@ -68,7 +68,7 @@ enum Ask {
     PushSecret(String),
 }
 
-enum Answer {
+pub(crate) enum Answer {
     Cancel,
     SaveAndOpen(ConfigFile),
     DropAndOpen(ConfigFile),
@@ -78,7 +78,7 @@ enum Answer {
 }
 
 /// What was pressed in the open file's part of the tab.
-enum Act {
+pub(crate) enum Act {
     Save,
     Undo,
     ResetFile,
@@ -93,15 +93,15 @@ enum Act {
 pub(super) struct ModSettingsUi {
     /// The server folder the list is from.
     folder: Option<PathBuf>,
-    groups: Option<Result<Vec<Group>, String>>,
+    pub(crate) groups: Option<Result<Vec<Group>, String>>,
     loading: Option<Receiver<Result<Vec<Group>, String>>>,
     stale: bool,
-    search: String,
-    view: View,
-    open: Option<Open>,
-    ask: Option<Ask>,
+    pub(crate) search: String,
+    pub(crate) view: View,
+    pub(crate) open: Option<Open>,
+    pub(crate) ask: Option<Ask>,
     /// Files changed since the running server started.
-    changed_since_start: BTreeSet<String>,
+    pub(crate) changed_since_start: BTreeSet<String>,
 }
 
 impl ModSettingsUi {
@@ -134,12 +134,12 @@ impl Open {
         })
     }
 
-    fn dirty(&self) -> bool {
+    pub(crate) fn dirty(&self) -> bool {
         self.working != self.original || self.typing.values().any(|(_, e)| e.is_some())
     }
 
     /// Why the file can't be saved as it is now.
-    fn problem(&self) -> Option<String> {
+    pub(crate) fn problem(&self) -> Option<String> {
         if let Some((path, (_, Some(e)))) = self.typing.iter().find(|(_, (_, e))| e.is_some()) {
             return Some(format!("{}: {e}", path.last().map(String::as_str).unwrap_or_default()));
         }
@@ -151,14 +151,14 @@ impl Open {
     }
 
     /// Replace the whole text (typed in the text view, or undone).
-    fn set_text(&mut self, text: String) {
+    pub(crate) fn set_text(&mut self, text: String) {
         self.parsed = parse::parse(self.file.format, &text);
         self.working = text;
         self.typing.clear();
     }
 
     /// Change one setting in the text.
-    fn change(&mut self, setting: &Setting, value: &Value) -> Result<(), String> {
+    pub(crate) fn change(&mut self, setting: &Setting, value: &Value) -> Result<(), String> {
         let (text, parsed) = parse::set_checked(self.file.format, &self.working, setting, value)?;
         self.working = text;
         self.parsed = Ok(parsed);
@@ -176,7 +176,7 @@ impl Open {
     }
 
     /// Settings that differ from their default: (setting, default).
-    fn differing(&self) -> Vec<(Setting, Value)> {
+    pub(crate) fn differing(&self) -> Vec<(Setting, Value)> {
         let Ok(parsed) = &self.parsed else { return Vec::new() };
         parsed
             .settings
@@ -198,7 +198,7 @@ impl Open {
     }
 
     /// Settings changed but not saved: (setting, the value on disk).
-    fn unsaved(&self) -> Vec<(Setting, Value)> {
+    pub(crate) fn unsaved(&self) -> Vec<(Setting, Value)> {
         let (Ok(now), Ok(then)) = (&self.parsed, parse::parse(self.file.format, &self.original)) else { return Vec::new() };
         let old: HashMap<Vec<String>, Value> = then.settings.into_iter().map(|s| (s.path, s.value)).collect();
         now.settings.iter().filter_map(|s| old.get(&s.path).filter(|v| **v != s.value).map(|v| (s.clone(), v.clone()))).collect()
@@ -206,12 +206,12 @@ impl Open {
 }
 
 /// Lower-case text the search box looks through for one setting.
-fn haystack(s: &Setting) -> String {
+pub(crate) fn haystack(s: &Setting) -> String {
     format!("{} {} {}", s.key(), s.help, s.value.plain()).to_lowercase()
 }
 
 /// Every word typed is in the text ("spawn rate" finds `spawnRate`).
-fn matches(text: &str, words: &[String]) -> bool {
+pub(crate) fn matches(text: &str, words: &[String]) -> bool {
     words.iter().all(|w| text.contains(w.as_str()))
 }
 
@@ -241,7 +241,7 @@ fn load_groups(server: &Path, mods: &[ModInfo]) -> Result<Vec<Group>, String> {
 }
 
 /// Start reading the config folders, or take the result.
-fn poll(page: &mut McServerUi, folder: &Path) {
+pub(super) fn poll(page: &mut McServerUi, folder: &Path) {
     let ms = &mut page.mod_settings;
     if ms.folder.as_deref() != Some(folder) {
         *ms = ModSettingsUi { folder: Some(folder.to_path_buf()), stale: true, ..ModSettingsUi::default() };
@@ -278,7 +278,7 @@ fn poll(page: &mut McServerUi, folder: &Path) {
     }
 }
 
-pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &Path, mut there: Option<&mut dyn ConfigTarget>) -> Option<Do> {
+pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &Path, there: Option<&mut dyn ConfigTarget>) -> Option<Do> {
     poll(page, folder);
     let mut todo = None;
     let state = page.state();
@@ -344,10 +344,23 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &Path, mut 
         });
     });
 
+    let d = apply(page, folder, alive, (pick, answer, act), there);
+    d.or(todo)
+}
+
+/// Carry out what was pressed in either look of the tab.
+pub(super) fn apply(
+    page: &mut McServerUi,
+    folder: &Path,
+    alive: bool,
+    (pick, answer, mut act): (Option<ConfigFile>, Option<Answer>, Option<Act>),
+    mut there: Option<&mut dyn ConfigTarget>,
+) -> Option<Do> {
+    let mut todo = None;
     // Another file: ask first when this one has unsaved changes.
     if let Some(file) = pick {
-        if ms.open.as_ref().is_some_and(Open::dirty) {
-            ms.ask = Some(Ask::Leave(file));
+        if page.mod_settings.open.as_ref().is_some_and(Open::dirty) {
+            page.mod_settings.ask = Some(Ask::Leave(file));
         } else {
             open_file(page, folder, file);
         }
