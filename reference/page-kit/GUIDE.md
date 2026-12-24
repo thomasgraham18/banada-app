@@ -1,7 +1,7 @@
 # The page kit
 
 Ready-made pieces for drawing a Banada page in the look of the Igloo 21 table, before it is built in Rust.
-The skill `banada-page` holds the method and the rules. This file holds what only some pages need.
+The skill `banada-page` (`.claude/skills/banada-page/SKILL.md`) holds the method and the rules. This file holds what only some pages need.
 
 State: taken from the table as drawn on 2026-12-24, which Thomas called "the vision" but had not signed off yet.
 When they do, compare `kit.css` with the final table once and correct the values here.
