@@ -148,7 +148,7 @@ fn facts(ui: &egui::Ui, places: &Places, reward: &str) {
         let centre = places.at(pos2(places.cx + (i as f32 - 1.0) * places.pick(250.0, 178.0), middle));
         let left = centre.x - all / 2.0;
         match i {
-            0 => painter.extend(chips::pile(painter, pieces::chips_at(left, centre.y, picture), picture, &[0, 1, 2], "")),
+            0 => painter.extend(chips::pile(painter, None, pieces::chips_at(left, centre.y, picture), picture, places.small, &[0, 1, 2], "")),
             2 => kit::sticker::paint_in(painter, Rect::from_center_size(pos2(left + picture / 2.0, centre.y), egui::Vec2::splat(picture)), Sticker::Shell, Default::default()),
             _ => {}
         }

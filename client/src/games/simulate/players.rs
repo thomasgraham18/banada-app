@@ -10,7 +10,7 @@ use banada_core::{
     shells::Shells,
     village::Decor,
 };
-use banada_ui::{decks::Deck, finish::MOST, Item};
+use banada_ui::{chip_sets::ChipSet, decks::Deck, finish::MOST, Item};
 
 use super::{date, headline::Number, midnight, weekday, Rng, Section, DAY};
 use crate::{
@@ -283,6 +283,7 @@ pub(super) struct Player {
     pub climbed: Vec<(u32, u32, u32)>,
     pub items: Afforded,
     pub decks: Afforded,
+    pub chips: Afforded,
     pub decor: Afforded,
     pub tiers: Afforded,
     pub flat_1: Afforded,
@@ -336,6 +337,7 @@ impl Player {
             climbed: Vec::new(),
             items: vec![None; Item::ALL.len()],
             decks: vec![None; Deck::ALL.len()],
+            chips: vec![None; ChipSet::ALL.len()],
             decor: vec![None; Decor::ALL.len()],
             tiers: vec![None; usize::from(MOST)],
             flat_1: vec![None; flat_amounts().len()],
@@ -701,6 +703,9 @@ impl Player {
             }
             for (slot, deck) in self.decks.iter_mut().zip(Deck::ALL) {
                 first(slot, decks::price(deck));
+            }
+            for (slot, set) in self.chips.iter_mut().zip(ChipSet::ALL) {
+                first(slot, decks::chips_price(set));
             }
             for (slot, thing) in self.decor.iter_mut().zip(Decor::ALL.iter()) {
                 first(slot, village::price(*thing).into());

@@ -111,7 +111,7 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
                 shapes.push(Shape::from(glow.as_shape(Rect::from_center_size(centre, Vec2::splat(d * 0.94)), d)));
             }
         }
-        shapes.extend(chips::face(ui.painter(), centre, d, i, chip.label));
+        shapes.extend(chips::face(ui.painter(), scene.look.chips, centre, d, i, chip.label));
         if response.has_focus() {
             shapes.push(draw::closed(draw::ellipse(centre, d / 2.0 + places.len(4.0), d / 2.0 + places.len(4.0)), places.len(2.0), FOCUS));
         }

@@ -339,7 +339,7 @@ impl Scene {
         };
         let cut = stack.len().saturating_sub(high);
         stack.drain(..cut);
-        let shapes = chips::pile(painter, at, d, &stack, &words);
+        let shapes = chips::pile(painter, self.look.chips, at, d, places.small, &stack, &words);
         let (w, h, down) = self.flights.squash(pile, self.now);
         let about = at + vec2(0.0, 0.03 * d);
         draw::paint(painter, shapes, Xf { scale: vec2(w, h), shift: vec2(0.0, places.len(down) * h), ..Xf::about(about) });
@@ -348,6 +348,7 @@ impl Scene {
     /// The end of a frame: the chips in the air, over everything, and the next
     /// frame asked for while anything moves.
     pub fn finish(&mut self, ui: &egui::Ui, places: &Places, say: &dyn Fn(u64) -> String) {
+        self.flights.set = self.look.chips;
         self.flights.paint(ui.painter(), places, self.now, say);
         self.jolt(ui);
         self.paint_note(ui, places);
