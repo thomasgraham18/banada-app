@@ -83,6 +83,7 @@ impl BuddyUi {
         self.rename = None;
         self.thaw = None;
         self.rerolling = false;
+        self.buying_skin = false;
     }
 
     /// `you`: the player as friends get them (`lineup::you`).

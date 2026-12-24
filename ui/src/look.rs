@@ -54,7 +54,9 @@ pub(crate) enum Kind {
     Scarf,
     Water,
     Ripple,
-    /// Left off: cheeks and the light in the eyes.
+    /// The light in an eye: white in every look, so an eye never looks blank.
+    Glint,
+    /// Left off: cheeks.
     Gone,
 }
 
@@ -62,7 +64,8 @@ pub(crate) fn kind(node: &str, material: &str, neck: bool) -> Kind {
     let first = |s: &str| s.split('.').next().unwrap_or_default().to_owned();
     let (node, material) = (first(node), first(material));
     match (node.as_str(), material.as_str()) {
-        ("cheek" | "glint" | "shine", _) => Kind::Gone,
+        ("cheek", _) => Kind::Gone,
+        ("glint" | "glint2" | "shine", _) => Kind::Glint,
         ("water", _) => Kind::Water,
         ("ripple", _) => Kind::Ripple,
         ("eye" | "nose", _) | (_, "eye" | "nose") => Kind::Face,
@@ -78,6 +81,8 @@ pub(crate) fn kind(node: &str, material: &str, neck: bool) -> Kind {
 const RAINBOW: [Rgb; 8] = [[0x5f, 0xf0, 0xb8], [0x59, 0xd8, 0xff], [0x7d, 0x8b, 0xff], [0xc0, 0x7b, 0xff], [0xff, 0x7f, 0xc8], [0xff, 0xb3, 0x7a], [0xff, 0xf0, 0x8a], [0x9d, 0xf5, 0x8f]];
 const WHITE: Rgb = [255; 3];
 const BLACK: Rgb = [0x04, 0x05, 0x0a];
+/// Eyes and nose under the northern lights.
+const EYE: Rgb = [0x1b, 0x14, 0x3c];
 
 fn rainbow(f: f32) -> Rgb {
     let f = f.rem_euclid(1.0) * 8.0;
@@ -112,9 +117,15 @@ impl LookAt {
     /// lit (0 to 1), `normal` which way it faces as seen, `at` where it is
     /// standing straight.
     pub(crate) fn fill(&self, kind: Kind, plain: Rgb, lit: f32, normal: [f32; 3], at: [f32; 3]) -> Rgb {
+        if kind == Kind::Glint {
+            return WHITE;
+        }
         match self.look {
             1 => {
-                if matches!(kind, Kind::Face | Kind::Mark) {
+                if kind == Kind::Face {
+                    return EYE;
+                }
+                if kind == Kind::Mark {
                     return WHITE;
                 }
                 if kind == Kind::Scarf {
@@ -167,7 +178,7 @@ impl LookAt {
     /// A point's colour and size at `way` (0 to 1, from the body outward).
     pub fn star(&self, way: f32) -> (Rgb, f32) {
         let g = (1.0 - (way - 2.0 * self.t).rem_euclid(1.0)).powi(5);
-        (mix(rainbow(way - self.t), WHITE, 0.8 * g), if way > 0.2 { 1.0 } else { 0.7 })
+        (mix(rainbow(way - self.t), WHITE, 0.8 * g), if way > 0.2 { 0.62 } else { 0.45 })
     }
 
     /// The third look's points for this one.

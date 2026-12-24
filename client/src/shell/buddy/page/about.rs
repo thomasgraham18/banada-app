@@ -1,11 +1,15 @@
 //! The About tab: the moods it has, its face by the Windows clock, and the one
 //! reroll.
 
-use banada_core::buddy::Species;
+use banada_core::{
+    buddy::{Species, Stage},
+    skins,
+};
 use banada_ui::{self as kit, buddy as art, fit, space, sprite::Pose, text};
 use eframe::egui::{self, pos2, vec2, Color32, Rect, RichText, Sense, Stroke, Vec2};
 
 use super::{super::*, Me};
+use crate::shell::buddy::{skin_price, skins_open};
 
 const GAP: f32 = 16.0;
 /// A mood's card at the usual size: its least width, and its height.
@@ -28,6 +32,8 @@ pub(super) fn show(buddy: &mut BuddyUi, ui: &mut egui::Ui, me: &Me, settings: &m
 }
 
 fn parts(buddy: &mut BuddyUi, ui: &mut egui::Ui, me: &Me, settings: &mut SettingsStore, taken: Option<&[Species]>, by: f32) {
+    wardrobe(buddy, ui, me, settings, by);
+    ui.add_space(space::XXL * by);
     buddy.moods(ui, &me.dressed, by);
     ui.add_space(space::XXL * by);
     let found = format!(
@@ -51,6 +57,69 @@ fn parts(buddy: &mut BuddyUi, ui: &mut egui::Ui, me: &Me, settings: &mut Setting
     } else {
         ui.scope(note);
         buddy.reroll(ui, &me.dressed, settings, taken, by);
+    }
+}
+
+/// A skin's card at the usual size.
+const SKIN_CARD: (f32, f32) = (170.0, 216.0);
+
+/// Its own colours and the three special skins, each shown on this buddy as an
+/// elder, open or not yet.
+fn wardrobe(buddy: &mut BuddyUi, ui: &mut egui::Ui, me: &Me, settings: &mut SettingsStore, by: f32) {
+    kit::section_label_scaled(ui, "Skins", by);
+    ui.add_space(space::S * by);
+    let save = &settings.get().buddy;
+    let (open, chosen, elder) = (skins_open(save), save.skin, me.dressed.stage == Stage::Elder);
+    let settings_guests = save.skin_guests;
+    let all = [0u8, 1, 2, 3];
+    let gap = GAP * by;
+    let per_row = per_row(ui.available_width(), all.len(), SKIN_CARD.0 * by, gap);
+    let each = (ui.available_width() + gap) / per_row as f32 - gap;
+    let worn = if elder && chosen <= open { chosen } else { 0 };
+    let price = skin_price(me.igloo);
+    // The second is for sale once the first is open.
+    let for_sale = elder && open == 1;
+    let mut picked = None;
+    tiles(ui, &all, per_row, vec2(each, SKIN_CARD.1 * by), gap, |ui, rect, &skin| {
+        let owned = skin == 0 || (elder && skin <= open);
+        let wearing = worn == skin;
+        let line = if wearing { kit::pal::cyan() } else { kit::look().line };
+        ui.painter().rect_stroke(rect, kit::radius::BUTTON, Stroke::new(if wearing { 2.0 } else { 1.0 }, line), egui::StrokeKind::Inside);
+        // As an elder, so a young one's owner sees what is coming.
+        let shown = Dressed { stage: Stage::Elder, look: skin, hat: None, wear: None, crown: false, ..me.dressed };
+        let size = 100.0 * by;
+        art::paint_buddy(ui.painter(), &shown, standing(&shown, pos2(rect.center().x, rect.top() + 136.0 * by), size), size, Pose::default());
+        let name = usize::from(skin).checked_sub(1).map_or("Own colours", |i| skins::NAMES[i]);
+        let buyable = skin == 2 && for_sale;
+        let affords = me.igloo.shells >= price;
+        let what = match skin {
+            _ if wearing => "Wearing it".to_owned(),
+            _ if owned => "Click to wear".to_owned(),
+            1 => format!("Opens after {} days as an Elder", skins::FIRST_AFTER_DAYS),
+            2 if buyable && buddy.buying_skin => format!("Click again to spend {} shells", price.words()),
+            2 => format!("{} shells, after the first", price.words()),
+            _ => format!("Visits from {} friends, after the second ({} so far)", skins::GUESTS, settings_guests.min(skins::GUESTS)),
+        };
+        let painter = ui.painter();
+        painter.text(pos2(rect.center().x, rect.top() + 164.0 * by), egui::Align2::CENTER_CENTER, name, text(15.0 * by), kit::pal::text());
+        let galley = painter.layout(what, text((12.0 * by).max(fit::LEAST_TEXT)), kit::pal::muted(), rect.width() - 16.0 * by);
+        painter.galley(pos2(rect.center().x - galley.size().x / 2.0, rect.top() + 178.0 * by), galley, kit::pal::muted());
+        let usable = (owned && !wearing) || (buyable && affords);
+        let click = ui.interact(rect, ui.scope_id().with(("skin", skin)), if usable { Sense::click() } else { Sense::hover() });
+        click.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, usable, name));
+        if usable && click.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            if owned {
+                picked = Some(skin);
+            } else {
+                buddy.pay_skin = buddy.buying_skin;
+                buddy.buying_skin = !buddy.buying_skin;
+                ui.ctx().request_repaint();
+            }
+        }
+    });
+    if let Some(skin) = picked {
+        settings.update(|s| s.buddy.style(|b| b.skin = skin));
+        ui.ctx().request_repaint();
     }
 }
 

@@ -787,9 +787,6 @@ impl Model {
         let (view, places) = (Self::view(stance.yaw), self.places(stance));
         let screen = Screen { k: scale * fine as f32, foot: foot.map(|v| v * fine as f32), fat: self.size };
         self.draw(&mut canvas, paint, &screen, &view, &places, stance);
-        if let Some(look) = stance.look.filter(|l| l.look == 2) {
-            ring(&mut canvas, &screen, look.t);
-        }
         for (thing, spot, higher) in &stance.worn {
             let Some(m) = self.wearing(&places, spot, *higher) else { continue };
             thing.draw(&mut canvas, paint, &screen, &mul(&view, &m), &thing.places(&Stance::default()), &Stance::default());
@@ -1173,39 +1170,6 @@ fn from_line(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
     let (ab, ap) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
     let t = ((ap[0] * ab[0] + ap[1] * ab[1]) / (ab[0] * ab[0] + ab[1] * ab[1]).max(1e-6)).clamp(0.0, 1.0);
     (ap[0] - ab[0] * t).hypot(ap[1] - ab[1] * t)
-}
-
-/// The second look's ring of light, behind all that has been drawn.
-fn ring(canvas: &mut Canvas, to: &Screen, t: f32) {
-    let drawn = |i: usize| canvas.colour[i][3] > 0;
-    let (mut left, mut right, mut top) = (canvas.w, 0, canvas.h);
-    for i in (0..canvas.w * canvas.h).filter(|&i| drawn(i)) {
-        (left, right, top) = (left.min(i % canvas.w), right.max(i % canvas.w), top.min(i / canvas.w));
-    }
-    if left > right {
-        return;
-    }
-    let high = (to.foot[1] - top as f32) / to.k;
-    let r = (high * 0.37).max(6.5);
-    let centre = [(left + right) as f32 / 2.0, to.foot[1] - (high * 0.56).max(r * 0.8) * to.k];
-    let mut behind = Canvas { fine: canvas.fine, w: canvas.w, h: canvas.h, depth: Vec::new(), colour: vec![[0; 4]; canvas.w * canvas.h], border: Vec::new() };
-    let thick = |v: f32| (v * to.k).max(0.4 * canvas.fine as f32);
-    let spot = |turn: f32, out: f32| [centre[0] + out * to.k * turn.cos(), centre[1] + out * to.k * turn.sin()];
-    let step = |i: usize, of: usize| i as f32 / of as f32 * std::f32::consts::TAU;
-    for i in 0..48 {
-        behind.stroke(spot(step(i, 48), r), spot(step(i + 1, 48), r), thick(0.22), [255; 3]);
-    }
-    for i in 0..36 {
-        let long = if i % 3 == 0 { 2.4 } else { 1.1 };
-        // Three rays round in one go of the look, so it meets itself.
-        let turn = step(i, 36) + t * step(1, 12);
-        behind.stroke(spot(turn, r + 0.9), spot(turn, r + 0.9 + long), thick(0.2), [255; 3]);
-    }
-    for (to, from) in canvas.colour.iter_mut().zip(behind.colour) {
-        if to[3] == 0 {
-            *to = from;
-        }
-    }
 }
 
 /// The distance from every pixel to the nearest covered one (Felzenszwalb's

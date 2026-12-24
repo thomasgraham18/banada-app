@@ -47,6 +47,7 @@ pub mod remote_help;
 pub mod rooms;
 pub mod seal;
 pub mod seerr;
+pub mod skins;
 pub mod shells;
 pub mod song;
 pub mod signed;
