@@ -18,6 +18,7 @@ use eframe::egui::{mutex::Mutex, pos2, vec2, Color32, Id, Painter, Pos2, Rect, S
 
 use crate::{
     aura::{self, Edge, Stand},
+    dance,
     buddy::{Dressed, Hat},
     gpu::{self, Shot},
     lit, living,
@@ -173,6 +174,9 @@ pub fn length(d: &Dressed, play: Play) -> f64 {
     figure(d).and_then(|f| f.moves.length(play.clip())).map_or(1.0, f64::from)
 }
 
+/// How much room around its square a dancing one takes, in the square's widths.
+const DANCE_ROOM: f32 = 0.5;
+
 pub(crate) fn who(d: &Dressed) -> String {
     let b = &d.buddy;
     format!("3d/{}/{}/{}/{}/{:?}/{:?}/{}{}/{:?}", model_files::name(b.species, d.alien), stage(d) as u8, b.glow.word(), b.accent.word(), d.hat, d.wear, d.crown, d.star, look::of(d))
@@ -274,6 +278,8 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
     let Some(f) = figure(d) else { return false };
     let aura = aura.zip(d.buddy.aura.as_ref());
     let pad = rect.width() * if aura.is_some() { room(d).max(AURA_ROOM) } else { room(d) };
+    // It gets up on its hind legs and jumps.
+    let pad = if pose.dance.is_some() { pad.max(rect.width() * DANCE_ROOM) } else { pad };
     // Unless it's mirrored it looks to the right.
     let play = pose.play;
     let pose = Pose { flip: !pose.flip, ..pose };
@@ -304,9 +310,11 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
             let point = px[1] as f32 / (rect.height() + 2.0 * pad);
             let foot = [px[0] as f32 / 2.0 + off[0], (pad + rect.height() * FEET) * point + off[1]];
             let scale = rect.height() * point / SQUARE / f.model.size;
-            let held = living::hold(painter.ctx(), &who, px, &f, play.map(|(play, t)| (play.clip(), t)), (Play::Idle.clip(), 0.0), Some(living::Spot { foot: rect.min + vec2(rect.width() / 2.0, rect.height() * FEET), scale: rect.height() / SQUARE / f.model.size * if pose.flip { -1.0 } else { 1.0 }, yaw: f.model.turn, layer: painter.layer_id(), lifted: pose.lifted }));
+            let step = pose.dance.map(|beats| dance::of(&f, beats));
+            let yaw = f.model.turn + step.as_ref().map_or(0.0, |s| s.turn);
+            let held = living::hold(painter.ctx(), &who, px, &f, play.map(|(play, t)| (play.clip(), t)), (Play::Idle.clip(), 0.0), Some(living::Spot { foot: rect.min + vec2(rect.width() / 2.0, rect.height() * FEET), scale: rect.height() / SQUARE / f.model.size * if pose.flip { -1.0 } else { 1.0 }, yaw, layer: painter.layer_id(), lifted: pose.lifted }), step.as_ref());
             let w = worn(d, &f);
-            let stance = Stance { yaw: f.model.turn, without: &w.without, scarf: w.scarf, ..Stance::default() };
+            let stance = Stance { yaw, without: &w.without, scarf: w.scarf, ..Stance::default() };
             let paint = own_paint(d);
             let layers = f.model.layers(&paint, &stance, &held, &things(&w));
             let kind = match lit {
@@ -388,7 +396,7 @@ pub(crate) fn paint_villager(painter: &Painter, who: Villager, clip: &str, t: f6
         sprite::paint_live(painter, &key, 0.0, rect, pose, |px, off| {
             let point = px[1] as f32 / rect.height();
             let foot = [px[0] as f32 / 2.0 + off[0], (ground.y - rect.top()) * point + off[1]];
-            let held = living::hold(painter.ctx(), &key, px, &f, moves.then_some((clip, t)), (clip, t), Some(living::Spot { foot: ground, scale: scale * if pose.flip { -1.0 } else { 1.0 }, yaw, layer: painter.layer_id(), lifted: pose.lifted }));
+            let held = living::hold(painter.ctx(), &key, px, &f, moves.then_some((clip, t)), (clip, t), Some(living::Spot { foot: ground, scale: scale * if pose.flip { -1.0 } else { 1.0 }, yaw, layer: painter.layer_id(), lifted: pose.lifted }), None);
             let layers = f.model.layers(&paint, &Stance { yaw, ..Stance::default() }, &held, &[]);
             Shot { layers, px, scale: scale * point, foot, border: paint.border, tint: ([0; 3], 0.0), edge: None, snow: 0.0, fine: gpu::fineness(px, scale * point * f.model.size), kind: gpu::Kind::Plain }
         });

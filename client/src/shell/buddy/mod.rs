@@ -464,6 +464,8 @@ pub struct BuddyUi {
     chatting: bool,
     voice: talk::Voice,
     jam: jam::Jam,
+    /// The beat of what plays, where it can be heard.
+    beat: Option<crate::services::beat::Beat>,
     /// The visit whose guest it has said something about.
     welcomed: Option<String>,
     /// A visitor is by the igloo: the buddy stays up for it.
@@ -579,6 +581,7 @@ impl Default for BuddyUi {
             chatting: false,
             voice: Default::default(),
             jam: Default::default(),
+            beat: None,
             guest_over: false,
             told_home: false,
             welcomed: None,
@@ -1041,10 +1044,16 @@ impl BuddyUi {
     }
 
     /// What plays on this PC. Returns how soon to call this again.
-    pub fn hear(&mut self, playing: Option<Playing>) -> Option<Duration> {
+    pub fn hear(&mut self, playing: Option<Playing>, beat: Option<crate::services::beat::Beat>) -> Option<Duration> {
+        self.beat = beat;
         #[cfg(debug_assertions)]
         let playing = playing.or(self.preview_jam.then(|| Playing { title: "Night Drive".into(), artist: "The Floes".into(), tellable: false }));
         self.jam.hear(Instant::now(), playing.as_ref())
+    }
+
+    /// How many beats into its dance it is now.
+    fn beats(&self) -> f64 {
+        self.jam.count(Instant::now(), self.beat)
     }
 
     /// Does it dance? Trouble, work and a visitor at the door come first.
@@ -1274,7 +1283,7 @@ impl BuddyUi {
     /// `size`: how large it is drawn.
     fn act(&self, time: f64, d: &Dressed, size: f32) -> Act {
         if self.jams() {
-            return jam::act(time, d, size);
+            return jam::act(time, self.beats(), d);
         }
         const FRAME: f64 = 1.0 / 30.0;
         let mut act = Act::default();
@@ -1695,13 +1704,15 @@ struct Act {
     extra: Option<potter::Extra>,
     /// It hangs from the mouse.
     lifted: bool,
+    /// How many beats into its dance it is.
+    dance: Option<f64>,
     /// Seconds until it moves again.
     next: f64,
 }
 
 impl Default for Act {
     fn default() -> Self {
-        Act { x: 0.0, lift: 0.0, angle: 0.0, scale: Vec2::splat(1.0), away: false, turned: false, play: None, extra: None, lifted: false, next: 60.0 }
+        Act { x: 0.0, lift: 0.0, angle: 0.0, scale: Vec2::splat(1.0), away: false, turned: false, play: None, extra: None, lifted: false, dance: None, next: 60.0 }
     }
 }
 
@@ -2213,7 +2224,7 @@ mod tests {
         pal.hour = 23;
         let song = || Some(Playing { title: "Night Drive".into(), artist: "The Floes".into(), tellable: false });
         assert!(pal.asleep());
-        pal.hear(song());
+        pal.hear(song(), None);
         assert!(pal.jams() && !pal.asleep());
         assert_eq!(pal.doing(), "Dancing");
         for (mood, dances) in [

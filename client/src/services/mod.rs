@@ -4,6 +4,7 @@
 
 pub mod account;
 pub mod background;
+pub mod beat;
 pub mod closed;
 pub mod content;
 pub mod deeds;
