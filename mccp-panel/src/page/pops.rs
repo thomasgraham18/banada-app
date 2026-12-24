@@ -102,6 +102,11 @@ pub(super) fn no(ui: &mut egui::Ui, k: K, words: &str, then: &mut Then) {
     }
 }
 
+/// Another button among a pop-up's last ones: as tall as `no`.
+fn foot(ui: &mut egui::Ui, k: K, on: bool, look: Btn, words: &str) -> bool {
+    panes::btn_big(ui, k, if on { look } else { Btn::Off }, words).clicked()
+}
+
 pub(super) fn yes(ui: &mut egui::Ui, k: K, words: &str, on: bool) -> bool {
     panes::cta(ui, k, Cta::Small, words, on).clicked()
 }
@@ -190,7 +195,7 @@ fn body(ui: &mut egui::Ui, k: K, cx: &mut Cx, pop: &mut Pop) -> Then {
             panes::gap(ui, k, 16.0);
             panes::acts(ui, k, |ui| {
                 no(ui, k, "Cancel", &mut then);
-                if button(ui, k, alive, Btn::Line(panes::ER), "Ban them") {
+                if foot(ui, k, alive, Btn::Line(panes::ER), "Ban them") {
                     cx.todo = Some(Do::Player(Action::Ban, name.clone()));
                     then = Then::Close;
                 }
@@ -397,10 +402,10 @@ fn java(ui: &mut egui::Ui, k: K, cx: &mut Cx, then: &mut Then) {
     }
     panes::gap(ui, k, 16.0);
     panes::acts(ui, k, |ui| {
-        if button(ui, k, !alive, Btn::Line(panes::CY), "Find another\u{2026}") {
+        if foot(ui, k, !alive, Btn::Line(panes::CY), "Find another\u{2026}") {
             cx.todo = Some(Do::BrowseJava);
         }
-        if button(ui, k, true, Btn::Quiet, "Look again") {
+        if foot(ui, k, true, Btn::Quiet, "Look again") {
             cx.todo = Some(Do::Refresh);
         }
         no(ui, k, "Close", then);
