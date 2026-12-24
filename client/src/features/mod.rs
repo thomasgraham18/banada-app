@@ -180,6 +180,11 @@ pub fn merge_fresh<T>(
 pub trait Feature {
     /// Stable id: used in settings ("last page") and for tasks. Never shown.
     fn id(&self) -> &'static str;
+    /// The player's buddy is on this page just now, so it isn't on the
+    /// signpost as well while the page shows.
+    fn has_the_buddy(&self) -> bool {
+        false
+    }
     /// Name in the navigation and on Home.
     fn title(&self) -> &str;
     /// Its icon in the navigation and on its Home card.

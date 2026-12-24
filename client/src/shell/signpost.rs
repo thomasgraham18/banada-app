@@ -496,7 +496,9 @@ impl App {
         let post = lay(own, window, &apart, has_buddy, folded);
         post.paint(ui.painter());
         let mut nav = None;
-        if let Some((foot, tall)) = post.buddy {
+        // Its snow waits empty while it is out on the page.
+        let out = matches!(self.page, Page::Feature(i) if self.features[i].has_the_buddy());
+        if let Some((foot, tall)) = post.buddy.filter(|_| !out) {
             nav = self.buddy.on_the_snow(&mut ui, &self.settings, foot, tall);
         }
 
