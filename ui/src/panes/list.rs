@@ -142,9 +142,11 @@ pub fn tag(ui: &mut egui::Ui, k: K, words: &str, color: Color32) -> Response {
 
 /// A section under its cyan head, `side` at the head's right.
 pub fn sec<R>(ui: &mut egui::Ui, k: K, title: &str, side: &str, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    // Wrapped by the section's room: the right-hand box is only as wide as
+    // Wrapped by what the title leaves: the right-hand box is only as wide as
     // what stood in it last, which would hold longer words to that.
-    let most = ui.available_width() * 0.6;
+    let room = ui.available_width();
+    let head = ui.painter().layout_job(crate::spaced_job(&title.to_uppercase(), k.font(mono_bold, 12.5), CY, 0.15));
+    let most = (room - head.size().x - k.l(12.0)).max(room * 0.3);
     sec_with(
         ui,
         k,
