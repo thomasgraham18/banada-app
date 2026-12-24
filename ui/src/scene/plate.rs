@@ -23,11 +23,14 @@ pub struct Plate {
     pub raised: Option<f32>,
     /// Above its point (over a roof) or below it (under a site).
     pub above: bool,
+    /// One row: the line beside the name, in the plate's colour, and never
+    /// left out.
+    pub beside: bool,
 }
 
 impl Plate {
     pub fn new(name: impl Into<String>, line: impl Into<String>, colour: Color32) -> Plate {
-        Plate { name: name.into(), line: line.into(), colour, live: false, away: false, raised: None, above: true }
+        Plate { name: name.into(), line: line.into(), colour, live: false, away: false, raised: None, above: true, beside: false }
     }
 }
 
@@ -37,8 +40,8 @@ pub fn plate(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate) {
     let s = layout.scale;
     let terse = layout.small() || layout.crowded();
     let name_size = (26.0 * s).max(if layout.small() { 13.5 } else { 15.0 });
-    let name_size = if terse { (name_size * 0.86).max(LEAST) } else { name_size };
-    let line_size = (19.0 * s).max(12.5).max(LEAST);
+    let name_size = if terse { (name_size * 0.86).max(LEAST) } else { name_size }.round();
+    let line_size = (19.0 * s).max(12.5).max(LEAST).round();
     let name_colour = if plate.raised.is_some() {
         plate.colour
     } else if plate.away {
@@ -46,20 +49,25 @@ pub fn plate(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate) {
     } else {
         look.text
     };
-    let line_colour = if plate.away { look.muted } else { look.text_body };
+    let line_colour = match () {
+        _ if plate.away => look.muted,
+        _ if plate.beside => plate.colour,
+        _ => look.text_body,
+    };
     let text = |words: &str, font: FontId, colour: Color32| painter.layout_no_wrap(words.to_owned(), font, colour);
     let name = text(&plate.name, crate::text_strong(name_size), name_colour);
     // The line goes when space is short; a goal keeps its bar.
-    let line = (!plate.line.is_empty() && !terse).then(|| text(&plate.line, crate::text_medium(line_size), line_colour));
+    let line = (!plate.line.is_empty() && (!terse || plate.beside)).then(|| text(&plate.line, crate::text_medium(line_size), line_colour));
     let dot = if plate.live && line.is_some() { 20.0 * s.max(0.5) } else { 0.0 };
     let (across, down) = if terse { (14.0, 5.0) } else { (20.0, 8.0) };
     let pad = vec2((across * s).max(6.0), (down * s).max(2.0));
     let bar = plate.raised.map(|_| (7.0 * s).max(4.0));
     let line_width = line.as_ref().map_or(0.0, |l| l.size().x + dot);
-    let width = name.size().x.max(line_width) + pad.x * 2.0;
+    let gap = if plate.beside && line.is_some() { name_size * 0.35 } else { 0.0 };
+    let width = if plate.beside { name.size().x + gap + line_width } else { name.size().x.max(line_width) } + pad.x * 2.0;
     let high = pad.y * 2.0
         + name.size().y * 0.95
-        + line.as_ref().map_or(0.0, |l| l.size().y * 0.98)
+        + line.as_ref().filter(|_| !plate.beside).map_or(0.0, |l| l.size().y * 0.98)
         + bar.map_or(0.0, |b| b * 2.0);
     let top = if plate.above { at.y - high } else { at.y };
     // Kept inside the scene, however near its edge the thing stands.
@@ -76,6 +84,15 @@ pub fn plate(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate) {
     }
     painter.rect(rect, radius, look.field.gamma_multiply(0.86), Stroke::new((2.0 * s).max(1.0), edge), StrokeKind::Inside);
     let mut y = rect.top() + pad.y - name.size().y * 0.03;
+    if plate.beside {
+        let left = rect.left() + pad.x;
+        painter.galley(Pos2::new(left, y), name.clone(), name_colour);
+        if let Some(line) = line {
+            let top = y + (name.size().y - line.size().y) / 2.0;
+            painter.galley(Pos2::new(left + name.size().x + gap + dot, top), line, line_colour);
+        }
+        return;
+    }
     painter.galley(Pos2::new(middle - name.size().x / 2.0, y), name.clone(), name_colour);
     y += name.size().y * 0.95;
     if let Some(line) = line {

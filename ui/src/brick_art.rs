@@ -103,7 +103,7 @@ pub fn paint_stack(painter: &Painter, foot: Pos2, height: f32) {
 
 /// How much taller the half wall's picture is than the wall that was drawn:
 /// its dome has begun to rise.
-const WALL_RISE: f32 = 1.65;
+pub const WALL_RISE: f32 = 1.65;
 
 /// How far above its foot the foreman's seat is, for a wall of this height.
 pub fn wall_seat(height: f32) -> f32 {
