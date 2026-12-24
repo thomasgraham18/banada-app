@@ -206,6 +206,17 @@ fn leaving_mid_game_says_so_once() {
 }
 
 #[test]
+fn coming_back_is_told_even_when_the_last_answer_has_not_heard_of_leaving() {
+    let mut rig = Rig::new("turn", "stale");
+    rig.settle();
+    // What an answer from before the Leave looks like: not away.
+    assert!(rig.table.service.answer().and_then(mine_of).is_some_and(|(_, c)| !c.away));
+    rig.table.left = true;
+    rig.frame();
+    assert!(rig.table.service.posting(), "no Back was sent");
+}
+
+#[test]
 fn someone_new_at_the_table_is_asked_about_once() {
     let mut rig = Rig::new("turn", "stranger");
     rig.settle();

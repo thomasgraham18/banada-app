@@ -3,7 +3,10 @@
 //! a parameter, because every moving thing on every page goes by it.
 
 use std::{
-    sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering},
+    sync::{
+        atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering},
+        Mutex,
+    },
     time::Duration,
 };
 
@@ -67,11 +70,91 @@ static CLEAR: AtomicBool = AtomicBool::new(true);
 static RESTS: AtomicBool = AtomicBool::new(false);
 
 pub fn set(graphics: Graphics) {
-    GRAPHICS.store(graphics as u8, Ordering::Relaxed);
+    // Picked anew: it may try again.
+    if GRAPHICS.swap(graphics as u8, Ordering::Relaxed) != graphics as u8 {
+        SLOW.store(false, Ordering::Relaxed);
+    }
 }
 
 pub fn graphics() -> Graphics {
     Graphics::ALL[usize::from(GRAPHICS.load(Ordering::Relaxed)).min(2)]
+}
+
+/// Scene light and ice light left out: only for timing what they cost
+/// (`examples/home_speed.rs`).
+static PLAIN: AtomicBool = AtomicBool::new(false);
+
+#[doc(hidden)]
+pub fn try_plain(plain: bool) {
+    PLAIN.store(plain, Ordering::Relaxed);
+}
+
+/// Whether places are lit: not on Potato, nor on Medium once this PC has shown
+/// it can't keep up (`drawn`).
+pub fn effects() -> bool {
+    let graphics = graphics();
+    graphics != Graphics::Potato && !(graphics == Graphics::Medium && SLOW.load(Ordering::Relaxed)) && !PLAIN.load(Ordering::Relaxed)
+}
+
+/// Medium turned out too slow here. Until Banada is closed, or the setting is
+/// picked again.
+static SLOW: AtomicBool = AtomicBool::new(false);
+/// The frames counted so far.
+static PACE: Mutex<Pace> = Mutex::new(Pace { last: 0.0, frames: 0, late: 0, bad: 0 });
+/// Frames judged together, and how many such runs in a row must be slow.
+const RUN: u32 = 120;
+const RUNS: u32 = 2;
+
+struct Pace {
+    last: f64,
+    frames: u32,
+    late: u32,
+    bad: u32,
+}
+
+impl Pace {
+    /// A moving picture was drawn at `now`, where one is due every `due`
+    /// seconds. True: it has been slow for long enough.
+    fn slow(&mut self, now: f64, due: f64) -> bool {
+        let took = now - self.last;
+        self.last = now;
+        // A page left and come back to, or a picture that stood still.
+        if !(0.0..0.25).contains(&took) {
+            return false;
+        }
+        self.frames += 1;
+        self.late += u32::from(took > due * 1.4);
+        if self.frames < RUN {
+            return false;
+        }
+        self.bad = if self.late * 2 > self.frames { self.bad + 1 } else { 0 };
+        (self.frames, self.late) = (0, 0);
+        self.bad >= RUNS
+    }
+}
+
+/// How often a picture is due at Medium, on a screen of `screen` frames a
+/// second (0: unknown).
+fn due(screen: u32) -> f64 {
+    if screen == 0 {
+        return 1.0 / 60.0;
+    }
+    (screen as f64 / 60.0).round().max(1.0) / screen as f64
+}
+
+/// Call once for each frame of a page with moving scenery, while it moves: a PC
+/// that can't keep up at Medium loses the light and shadows. True: just now.
+pub fn drawn(ctx: &Context) -> bool {
+    // Behind another window Windows may slow a program down of its own accord.
+    if graphics() != Graphics::Medium || SLOW.load(Ordering::Relaxed) || !ctx.input(|i| i.focused) {
+        return false;
+    }
+    let now = ctx.input(|i| i.time);
+    let slow = PACE.lock().is_ok_and(|mut pace| pace.slow(now, due(SCREEN.load(Ordering::Relaxed))));
+    if slow {
+        SLOW.store(true, Ordering::Relaxed);
+    }
+    slow
 }
 
 /// What only the program knows: how many frames a second the screen shows (0:
@@ -116,6 +199,20 @@ fn wait(graphics: Graphics, screen: u32) -> Option<Duration> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_pc_that_stays_slow_steps_down() {
+        let run = |every: f64, frames: u32| {
+            let mut pace = Pace { last: 0.0, frames: 0, late: 0, bad: 0 };
+            (1..=frames).any(|i| pace.slow(f64::from(i) * every, due(60)))
+        };
+        assert!(!run(1.0 / 60.0, 2000));
+        assert!(run(1.0 / 30.0, 2 * RUN + 1));
+        assert!(!run(1.0 / 30.0, RUN), "one bad stretch is not enough");
+        assert!(!run(1.0, 2000), "a still page is not a slow one");
+        assert_eq!(due(144), 2.0 / 144.0);
+        assert_eq!(due(50), 1.0 / 50.0);
+    }
 
     #[test]
     fn frames_go_with_the_screens_own() {

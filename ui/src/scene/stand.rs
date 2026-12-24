@@ -23,7 +23,7 @@ use super::{
 use crate::{
     buddy::{feet, paint_buddy, Dressed},
     buddy3d, finish, gpu, lit, look,
-    smooth::{self, Graphics},
+    smooth,
     sprite::Pose,
     sticker::{self, Sticker},
     tokens::theme,
@@ -245,6 +245,40 @@ impl<'a> Stage<'a> {
         rect
     }
 
+    /// The village's one lantern, on a post behind `at` with its arm out over
+    /// that spot. `at.width`: how tall who stands under it is, where the scale
+    /// is 1. `out`: which side of the spot the post is on, -1 or 1. Returns the
+    /// lamp's place on screen, before the view moves.
+    pub fn lantern(&mut self, at: Place, out: f32) -> Rect {
+        let high = at.width * self.layout.per_unit(at.y);
+        let foot = self.layout.to_screen(at.group, at.x, at.y);
+        let post = foot + vec2(out * high * 0.85, -high * 0.04);
+        let top = foot.y - high * 1.35;
+        let lamp = Rect::from_min_size(pos2(foot.x + out * high * 0.42 - high * 0.19, top + high * 0.07), Vec2::splat(high * 0.38));
+        let lamp = Rect::from_min_size(lamp.min, vec2(lamp.width(), lamp.width() * 448.0 / 292.0));
+        self.patch(post, high * 0.3);
+        // Behind whoever stands under it.
+        self.add(at.moved(0.0, -4.0), move |painter| {
+            let ink = Color32::from_rgb(0x1d, 0x2c, 0x66);
+            let wood = Color32::from_rgb(0xa8, 0x74, 0x4e);
+            let thick = (high * 0.055).max(2.0);
+            let arm = mesh::quadratic(pos2(post.x, top + high * 0.22), pos2(post.x, top), pos2(lamp.center().x, top));
+            let line = |points: Vec<Pos2>, width: f32, color: Color32| painter.add(PathShape::line(points, PathStroke::new(width, color)));
+            let stem = vec![post, pos2(post.x, top + high * 0.2)];
+            for (width, color) in [(thick + 2.0, ink), (thick - 1.0, wood)] {
+                line(stem.clone(), width, color);
+                line(arm.clone(), width, color);
+            }
+            line(vec![pos2(lamp.center().x, top), pos2(lamp.center().x, lamp.top() + lamp.height() * 0.08)], 2.0, ink);
+            sticker::paint_warped(painter, lamp, Sticker::HatLantern, Color32::WHITE, |p| p);
+            let mound = |width: f32, height: f32, color: Color32| painter.add(mesh::soft_ellipse(post, vec2(width, height), color, 0.9, 1.2));
+            mound(high * 0.13, high * 0.04, Color32::from_rgb(214, 232, 255));
+        });
+        let glow = at.moved(0.0, -(foot.y - lamp.center().y) / self.layout.scale);
+        self.lights.glow(self.layout, glow, at.width * 0.8, light::FIRE, 0.4, 1.0);
+        lamp
+    }
+
     /// Snow banked over the foot of something `width` points wide.
     fn lip(&mut self, at: Place, width: f32, color: Color32) {
         let foot = self.layout.to_screen(at.group, at.x, at.y);
@@ -331,7 +365,7 @@ impl<'a> Stage<'a> {
             shape.vertices.iter_mut().for_each(|v| v.pos = warp(v.pos));
             Some(Shape::mesh(shape))
         };
-        let real = smooth::graphics() != Graphics::Potato && gpu::works() && look::of(&d).is_none();
+        let real = smooth::effects() && gpu::works() && look::of(&d).is_none();
         let flat = Rc::new(flat);
         let without = flat.clone();
         self.lay(move |painter| {

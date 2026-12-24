@@ -120,6 +120,9 @@ impl Pantry {
         let mut feed = if lit { Button::lit("Feed", &parts) } else { Button::outline("Feed", &parts, kit::accent()) };
         feed.enabled = have > 0 && ready;
         let rect = fit.rect(left, buttons, feed_wide, tall);
+        if feed.enabled {
+            kit::guide::mark(ui, crate::shell::tour::FEED, rect, kit::guide::Side::Below);
+        }
         if fit.button(&mut own, rect, &feed).clicked() {
             self.feed(ui, treat, art.center(), desk);
             // So that the eating is seen.

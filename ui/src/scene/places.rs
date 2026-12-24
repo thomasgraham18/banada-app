@@ -42,6 +42,9 @@ pub const HOME: Place = yard(640.0, 1025.0, 660.0);
 /// Where the player's buddy stands, beside it. A buddy's place has how tall it
 /// is for its width.
 pub const PAL: Place = yard(968.0, 1085.0, 270.0);
+/// Where the village's one lantern burns when nobody is being waited for, on
+/// the square. Its width is how tall who could stand under it is.
+pub const LANTERN: Place = village(1800.0, 905.0, 210.0);
 /// The igloo older buddies live in.
 pub const SECOND_IGLOO: Place = yard(318.0, 868.0, 330.0);
 /// Where one of those buddies stands.

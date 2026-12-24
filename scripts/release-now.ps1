@@ -793,8 +793,9 @@ function Tested-On-GitHub([string] $commit) {
     elseif ("$(git remote get-url origin)" -match 'github\.com[:/]([^/]+/[^/]+?)(\.git)?/?$') { $api = "https://api.github.com/repos/$($Matches[1])" }
     if (-not $api) { return $false }
     try {
-        $answer = Invoke-RestMethod -UseBasicParsing "$api/actions/workflows/tests.yml/runs?head_sha=$commit&branch=main&event=push&per_page=1" -Headers @{ "User-Agent" = "release-script" } -TimeoutSec 20
-        $run = @($answer.workflow_runs)[0]
+        $answer = Invoke-RestMethod -UseBasicParsing "$api/actions/workflows/tests.yml/runs?head_sha=$commit&branch=main&per_page=20" -Headers @{ "User-Agent" = "release-script" } -TimeoutSec 20
+        # Started by hand (or, once, by a push); the newest of those decides.
+        $run = @($answer.workflow_runs | Where-Object { $_.event -in "push", "workflow_dispatch" })[0]
         return [bool]($run -and $run.head_sha -eq $commit -and $run.status -eq "completed" -and $run.conclusion -eq "success")
     } catch { return $false }
 }
