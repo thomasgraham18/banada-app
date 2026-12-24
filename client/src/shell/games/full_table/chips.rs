@@ -14,8 +14,12 @@ const SHADES: [(u32, u32, u32); 5] = [(0x5ef2c2, 0x0f3a3b, 0x1c6a60), (0x6fc3ff,
 /// as the screen has it), and half as wide as each is.
 const SQUARES: [f32; 6] = [30.0, 90.0, 150.0, 210.0, 270.0, 330.0];
 const SQUARE: f32 = 8.0;
-/// No pile is higher than this.
-const HIGH: usize = 5;
+/// No pile is higher than this. Enough for every bet, a double and most of
+/// what one pays to add up to the number on it; a very large side win is more
+/// chips than any pile holds, and its number says it.
+const HIGH: usize = 8;
+/// The most the top chip of a pile rises: tall piles lie closer together.
+const RISE: f32 = 50.0;
 /// How far each chip of a pile lies above the one under it, of 100 across.
 const LIFT: f32 = 9.0;
 /// The most the top chip rises in a small window, where a tall pile would lie
@@ -92,7 +96,7 @@ fn band(on: &dyn Fn(f32, f32, f32) -> Pos2, y: f32, lift: f32, from: f32, to: f3
 pub(in crate::shell::games) fn pile(painter: &Painter, at: Pos2, d: f32, small: bool, colors: &[usize], words: &str) -> Vec<Shape> {
     let k = d / 100.0;
     let between = colors.len().saturating_sub(1).max(1) as f32;
-    let lift = if small { LIFT.min(SMALL_RISE / between) } else { LIFT };
+    let lift = LIFT.min(if small { SMALL_RISE } else { RISE } / between);
     // The drawing's box is 100 by 86, and `at` is (50, 40) in it.
     let p = |x: f32, y: f32| at + vec2(x - 50.0, y - 40.0) * k;
     // A point of a chip's face (`y` its middle) at `a` degrees round it, `r`
@@ -172,8 +176,12 @@ mod tests {
         assert_eq!(stack(135, v), [4, 2, 1]);
         // Not a whole number of chips: the next one up.
         assert_eq!(stack(7, v), [1]);
-        assert_eq!(stack(495, v), [4, 4, 4, 4, 3]);
-        assert_eq!(stack(u64::MAX, v), [4; 5]);
+        assert_eq!(stack(495, v), [4, 4, 4, 4, 3, 2, 1, 1]);
+        assert_eq!(stack(u64::MAX, v), [4; 8]);
+        // Every bet and double adds up.
+        for amount in (5..=400).step_by(5) {
+            assert_eq!(stack(amount, v).iter().map(|&c| v[c]).sum::<u64>(), amount);
+        }
         for amount in 0..2000 {
             let s = stack(amount, v);
             assert!(amount == 0 || top(amount, v) <= amount, "{amount}");

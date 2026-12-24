@@ -55,13 +55,13 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
         let over = enabled && response.hovered() && near(response.hover_pos());
         let down = over && response.is_pointer_button_down_on();
         // The picked chip stands out of the rack; the small table's less.
-        let (lift, scale) = if on && places.small { (-5.0, 1.06) } else if down { (2.0, 0.95) } else if on { (-11.0, 1.08) } else if over { (-6.0, 1.0) } else { (0.0, 1.0) };
+        let (lift, scale) = if on && places.small { (-2.0, 1.04) } else if down { (2.0, 0.95) } else if on { (-11.0, 1.08) } else if over { (-6.0, 1.0) } else { (0.0, 1.0) };
         let at = scene.motion.glide(motion::key("rack", i), pos2(lift, scale), 0.16, LIFT);
         let mut shapes = chips::face(ui.painter(), centre, d, i, chip.label);
         if on {
             let (out, wide) = places.pick((5.5, 3.0), (2.75, 2.5));
             // Its glow, under the ring.
-            for (more, soft) in [(9.0, 0.10), (6.0, 0.18), (3.0, 0.28)] {
+            for (more, soft) in places.pick([(9.0, 0.10), (6.0, 0.18), (3.0, 0.28)], [(3.5, 0.10), (2.5, 0.18), (1.5, 0.28)]) {
                 let r = d / 2.0 + places.len(out + more);
                 shapes.push(draw::closed(draw::ellipse(centre, r, r), places.len(wide + 2.0), ink::WARM.gamma_multiply(soft)));
             }

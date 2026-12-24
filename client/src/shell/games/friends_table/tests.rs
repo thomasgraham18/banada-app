@@ -13,6 +13,7 @@ struct Rig {
     notes: Notifications,
     friends: Friends,
     time: f64,
+    pending: Vec<egui::Event>,
 }
 
 impl Rig {
@@ -23,7 +24,7 @@ impl Rig {
         let mut igloo = Igloo::open(None, "x");
         table.preview(state, &mut igloo, &mut settings, &mut friends);
         igloo.update(|s| s.shells = 100u32.into());
-        Rig { ctx, table, igloo, settings, notes: Notifications::default(), friends, time: 5.0 }
+        Rig { ctx, table, igloo, settings, notes: Notifications::default(), friends, time: 5.0, pending: Vec::new() }
     }
 
     /// Frames until the site has answered and the cards lie there; what
@@ -32,11 +33,17 @@ impl Rig {
         self.frames(200)
     }
 
+    /// One frame with `events`.
+    fn send(&mut self, events: Vec<egui::Event>) {
+        self.pending = events;
+        self.frames(1);
+    }
+
     fn frames(&mut self, n: usize) -> String {
         let mut said = String::new();
         for _ in 0..n {
             self.time += 0.1;
-            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 900.0))), time: Some(self.time), ..Default::default() };
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 900.0))), time: Some(self.time), events: std::mem::take(&mut self.pending), ..Default::default() };
             let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true, village: &mut Default::default() };
             let (table, friends, time) = (&mut self.table, self.friends.others(), self.time);
             let mut out = self.ctx.run_ui(input, |ui| {
@@ -508,4 +515,27 @@ fn the_book_line_is_at_the_friends_table_until_switched_off() {
         let said = Rig::new(state).settle();
         assert!(!said.contains("By the book"), "{state}: {said}");
     }
+}
+
+#[test]
+fn a_chip_is_dragged_onto_your_bet_and_the_bet_off_again() {
+    use crate::shell::games::full_table::{Place, Places};
+    let mut rig = Rig::new("betting");
+    rig.settle();
+    let p = Places::new(Rect::from_min_size(egui::Pos2::ZERO, vec2(1000.0, 900.0)));
+    let (ring, nowhere) = (p.at(p.ring(Place::Middle)), p.at(egui::pos2(60.0, 200.0)));
+    let button = |at, button, pressed| egui::Event::PointerButton { pos: at, button, pressed, modifiers: Default::default() };
+    let drag = |rig: &mut Rig, from, to| {
+        rig.send(vec![egui::Event::PointerMoved(from), button(from, egui::PointerButton::Primary, true)]);
+        rig.send(vec![egui::Event::PointerMoved(to)]);
+        rig.send(vec![button(to, egui::PointerButton::Primary, false)]);
+    };
+    let before = rig.table.bet.main;
+    drag(&mut rig, p.at(p.rack_chip(1)), ring);
+    assert_eq!((rig.table.bet.main, rig.table.bet.picked), (before + 10, 1));
+    rig.send(vec![egui::Event::PointerMoved(ring), button(ring, egui::PointerButton::Secondary, true)]);
+    rig.send(vec![button(ring, egui::PointerButton::Secondary, false)]);
+    assert!(rig.table.bet.main < before + 10);
+    drag(&mut rig, ring, nowhere);
+    assert_eq!(rig.table.bet.main, 0);
 }

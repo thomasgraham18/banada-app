@@ -26,6 +26,8 @@ const ARC: f32 = 46.0;
 /// The share of a flight spent winding up, and how far back it goes (units).
 const WIND: f32 = 0.16;
 const PULL: f32 = 9.0;
+/// Out of the hand there is no way to fly, only a moment to settle (ms).
+const PUT_DOWN: f32 = 130.0;
 
 /// A pile on the table: it stays itself while it moves about.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -116,7 +118,10 @@ pub(in crate::shell::games) struct Flights {
 
 impl Flights {
     /// Send it. Returns when it lands: at once when nothing moves.
-    pub fn fly(&mut self, flight: Flight) -> f64 {
+    pub fn fly(&mut self, mut flight: Flight) -> f64 {
+        if matches!(flight.from, Spot::Held(..)) {
+            flight.long = flight.long.min(PUT_DOWN);
+        }
         if !self.moves {
             return flight.start;
         }
@@ -238,11 +243,10 @@ impl Flights {
         for f in &self.flying {
             let Some((spot, size)) = Flights::whereabouts(places, f, now) else { continue };
             let d = places.width(f.to_width);
-            // The three at the top of the pile it would make.
+            // The pile it would make, so that its chips add up to its number.
             let pile = chips::stack(f.amount, &self.values);
-            let top = &pile[pile.len().saturating_sub(3)..];
             let at = places.at(spot);
-            let shapes = chips::pile(painter, at, places.len(d), places.small, top, &say(f.amount));
+            let shapes = chips::pile(painter, at, places.len(d), places.small, &pile, &say(f.amount));
             let about = at + vec2(0.0, places.len(0.03 * d));
             draw::paint(painter, shapes, Xf { scale: vec2(size, size), ..Xf::about(about) });
         }
