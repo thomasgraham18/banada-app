@@ -62,6 +62,7 @@ impl<'a> Tracks<'a> {
 pub struct Cell {
     full: bool,
     span: bool,
+    glow: bool,
 }
 
 impl Cell {
@@ -72,12 +73,20 @@ impl Cell {
 
     /// Holds a card that takes its whole height.
     pub fn full() -> Self {
-        Cell { full: true, span: false }
+        Cell { full: true, ..Cell::default() }
     }
 
     /// Takes a whole row in a small window.
     pub fn span() -> Self {
-        Cell { full: false, span: true }
+        Cell { span: true, ..Cell::default() }
+    }
+
+    /// Has a neon card in a column that scrolls: the column is clipped further
+    /// out, so the card's glow doesn't end in a hard edge. What stands in the
+    /// column stays where it was.
+    pub fn glow(mut self) -> Self {
+        self.glow = true;
+        self
     }
 }
 
@@ -128,6 +137,10 @@ fn rows(cells: &[Cell], tracks: usize, small: bool) -> Vec<Vec<(usize, usize, us
 
 /// The room a column's glow and hairlines have past its edges.
 const BLEED: f32 = 10.0;
+/// The room a card's glow needs, at the sides and above. Above is less: it
+/// comes out of the space under the bar, where scrolled rows would show.
+const GLOW_SIDE: f32 = 30.0;
+const GLOW_ABOVE: f32 = 14.0;
 
 /// The page's columns, filling what is left of it. `draw` is called once for
 /// each cell, with its number; inside, `ui.available_height()` of a full cell
@@ -157,10 +170,12 @@ pub fn grid(ui: &mut egui::Ui, p: Page, id: &str, tracks: &Tracks<'_>, cells: &[
             let top = origin.y + r as f32 * (each + gap);
             for &(i, first, take) in row {
                 let (x, wide) = span(first, take);
-                let rect = Rect::from_min_size(pos2(origin.x + x - bleed, top), vec2(wide + 2.0 * bleed, each));
+                let glow = cells[i].glow && !cells[i].full;
+                let (side, above) = if glow { (k.l(GLOW_SIDE).min(100.0), k.l(GLOW_ABOVE)) } else { (bleed, 0.0) };
+                let rect = Rect::from_min_size(pos2(origin.x + x - side, top - above), vec2(wide + 2.0 * side, each + above));
                 let mut child = ui.new_child(UiBuilder::new().id_salt((id, i)).max_rect(rect));
                 let ui = &mut child;
-                let margin = Margin { left: bleed as i8, right: bleed as i8, top: k.l(4.0) as i8, bottom: k.l(16.0) as i8 };
+                let margin = Margin { left: side as i8, right: side as i8, top: (k.l(4.0) + above) as i8, bottom: k.l(16.0) as i8 };
                 if cells[i].full {
                     ui.set_clip_rect(rect.expand(k.l(50.0)).intersect(ui.ctx().content_rect()));
                     egui::Frame::new().inner_margin(margin).show(ui, |ui| {
@@ -169,7 +184,8 @@ pub fn grid(ui: &mut egui::Ui, p: Page, id: &str, tracks: &Tracks<'_>, cells: &[
                         draw(ui, i);
                     });
                 } else {
-                    ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+                    let out = if glow { ui.ctx().content_rect() } else { ui.clip_rect() };
+                    ui.set_clip_rect(rect.intersect(out));
                     thin_bars(ui, k);
                     egui::ScrollArea::vertical().id_salt((id, i)).auto_shrink([false, false]).show(ui, |ui| {
                         egui::Frame::new().inner_margin(margin).show(ui, |ui| {

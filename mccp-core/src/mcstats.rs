@@ -105,6 +105,46 @@ pub fn is_running(_exe: &str) -> Option<bool> {
     None
 }
 
+/// The memory in this PC, in bytes. `None` when it wouldn't say.
+pub fn total_memory() -> Option<u64> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        // SAFETY: the structure is ours, zeroed, with its size set.
+        unsafe {
+            let mut status: MEMORYSTATUSEX = std::mem::zeroed();
+            status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+            (GlobalMemoryStatusEx(&mut status) != 0).then_some(status.ullTotalPhys)
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+        let kb: u64 = text.lines().find_map(|l| l.strip_prefix("MemTotal:"))?.trim().strip_suffix(" kB")?.parse().ok()?;
+        Some(kb * 1024)
+    }
+}
+
+/// Do these lines say Java ran out of memory?
+pub fn out_of_memory<'a>(lines: impl IntoIterator<Item = &'a str>) -> bool {
+    lines.into_iter().any(|l| l.contains("java.lang.OutOfMemoryError"))
+}
+
+/// Left for Windows and everything else when more memory is suggested.
+const KEEP_FOR_PC_MB: u64 = 2048;
+
+/// More memory to start a server with that ran out of `now_mb`: 2 GB more, in
+/// whole GB, never past what this PC has less what it needs itself. `None`:
+/// there is no more to give.
+pub fn more_memory(now_mb: u32, total: u64) -> Option<u32> {
+    // A PC of "16 GB" reports a little less: count it as 16.
+    let pc_mb = (total as f64 / (1024.0 * 1024.0 * 1024.0)).round() as u64 * 1024;
+    let most = pc_mb.saturating_sub(KEEP_FOR_PC_MB) / 1024 * 1024;
+    let want = (u64::from(now_mb) / 1024 + 2) * 1024;
+    let more = want.min(most);
+    (now_mb > 0 && more > u64::from(now_mb)).then_some(more as u32)
+}
+
 #[cfg(windows)]
 mod win {
     use std::{mem::size_of, time::Duration};
@@ -236,6 +276,18 @@ mod tests {
         let name = me.file_name().unwrap().to_string_lossy().to_uppercase();
         assert_eq!(is_running(&name), Some(true));
         assert_eq!(is_running("no-such-program-banada.exe"), Some(false));
+    }
+
+    #[test]
+    fn more_memory_stays_inside_the_pc() {
+        const GB: u64 = 1024 * 1024 * 1024;
+        assert_eq!(more_memory(6144, 16 * GB), Some(8192));
+        assert_eq!(more_memory(6144, 16 * GB - 200_000_000), Some(8192));
+        assert_eq!(more_memory(6144, 8 * GB), None);
+        assert_eq!(more_memory(5120, 8 * GB), Some(6144));
+        assert_eq!(more_memory(0, 16 * GB), None);
+        assert!(out_of_memory(["x", "java.lang.OutOfMemoryError: Java heap space"]));
+        assert!(!out_of_memory(["Can't keep up!"]));
     }
 
     #[test]

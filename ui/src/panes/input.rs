@@ -461,3 +461,26 @@ pub fn picture_says(ui: &mut egui::Ui, rect: Rect, words: &str) {
     let response = ui.interact(rect, id, Sense::hover());
     read_out(&response, words);
 }
+
+/// Colours to pick from, as round dots in small buttons, each with the name a
+/// screen reader says. Returns the one clicked.
+pub fn swatches(ui: &mut egui::Ui, k: K, all: &[(Color32, &str)], chosen: Option<usize>) -> Option<usize> {
+    let mut clicked = None;
+    ui.add_space(k.l(8.0));
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = k.v(6.0, 6.0);
+        for (i, (color, name)) in all.iter().enumerate() {
+            let (rect, response) = ui.allocate_exact_size(k.v(36.0, 36.0), Sense::click());
+            let on = chosen == Some(i);
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, *name));
+            let edge = if on { CY } else if response.hovered() { TX } else { EDGE };
+            ui.painter().rect_stroke(rect, k.l(10.0), Stroke::new(k.l(1.5).max(1.0), edge), StrokeKind::Inside);
+            ui.painter().circle_filled(rect.center(), k.l(8.0), *color);
+            focus_ring(ui, k, &response, rect, 10.0);
+            if response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(*name).clicked() {
+                clicked = Some(i);
+            }
+        }
+    });
+    clicked
+}

@@ -6,6 +6,7 @@
 use std::{
     path::Path,
     sync::mpsc::{self, Receiver, TryRecvError},
+    time::Instant,
 };
 
 use mccp_core::{
@@ -36,11 +37,13 @@ impl ModrinthUi {
 
 #[derive(Default)]
 pub(super) struct ModrinthUi {
-    report: Option<UpdateReport>,
-    hits: Option<Vec<Hit>>,
-    query: String,
+    pub(super) report: Option<UpdateReport>,
+    /// When the report came.
+    pub(super) checked: Option<Instant>,
+    pub(super) hits: Option<Vec<Hit>>,
+    pub(super) query: String,
     /// What is being done ("Checking for updates").
-    busy: Option<String>,
+    pub(super) busy: Option<String>,
     rx: Option<Receiver<MrResult>>,
     /// The mods folder changed: read it again.
     rescan: bool,
@@ -72,6 +75,7 @@ impl ModrinthUi {
                     false,
                 ));
                 self.report = Some(report);
+                self.checked = Some(Instant::now());
             }
             MrResult::Hits(Ok(hits)) => self.hits = Some(hits),
             MrResult::Report(Err(e)) | MrResult::Hits(Err(e)) => *message = Some((e, true)),
@@ -292,7 +296,7 @@ fn add_mods(ui: &mut egui::Ui, page: &mut McServerUi, can_change: bool, todo: &m
 }
 
 /// 1234567 -> "1.2M".
-fn compact(n: u64) -> String {
+pub(super) fn compact(n: u64) -> String {
     match n {
         0..1000 => n.to_string(),
         1000..1_000_000 => format!("{:.1}k", n as f64 / 1000.0),
