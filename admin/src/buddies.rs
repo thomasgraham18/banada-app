@@ -1230,6 +1230,22 @@ pub struct Row {
     pub visits: u32,
     /// What is out at their spot in the village (words).
     pub spot: Vec<String>,
+    /// Level and prestige as their app last said (`None`: an older one).
+    pub standing: Option<Standing>,
+}
+
+/// Which of these rows is the owner's own: the account one of his PCs
+/// (`owner.json`) is signed in to, the one used last if there are several, or
+/// else a PC of his that nobody signed in on. `None`: none is known to be.
+pub fn own_row<'a>(keys: impl IntoIterator<Item = &'a str>, pcs: &BTreeSet<String>, accounts: &crate::accounts::Accounts) -> Option<&'a str> {
+    let keys: Vec<&str> = keys.into_iter().collect();
+    let account = accounts
+        .sessions
+        .values()
+        .filter(|s| pcs.contains(&s.device) && keys.contains(&s.account.as_str()))
+        .max_by_key(|s| s.used)
+        .map(|s| s.account.as_str());
+    keys.iter().copied().find(|k| account == Some(*k)).or_else(|| keys.iter().copied().find(|k| pcs.contains(*k)))
 }
 
 /// Every buddy the site knows, for the owner's Buddies page. Reads the files,
@@ -1254,7 +1270,7 @@ pub fn rows(dir: &Path) -> Vec<Row> {
             let reroll = k.keep.as_ref().and_then(|keep| keep.reroll);
             let card = k.card.map(|c| Card { night: k.night, ..c });
             let spot = clean_spot(k.spot);
-            Row { card, purse: k.purse, pc: k.pc, hatched: k.hatched, last: k.last, gifts, hats, reroll, visits, spot, key }
+            Row { card, purse: k.purse, pc: k.pc, hatched: k.hatched, last: k.last, gifts, hats, reroll, visits, spot, standing: k.standing, key }
         })
         .collect()
 }
@@ -2798,5 +2814,26 @@ mod tests {
         hello(&lineup, &people, JO, true, false, &[&id], NOW + 2);
         assert_eq!(lineup.waiting_visits(JO), 0);
         let _ = fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn the_owners_row_is_his_account_before_his_pc() {
+        use crate::accounts::{Accounts, Session};
+        let pcs = BTreeSet::from([SAM.to_owned()]);
+        let mut accounts = Accounts::default();
+        let keys = ["111", SAM, "222"];
+        // Nobody signed in: the PC itself.
+        assert_eq!(own_row(keys, &pcs, &accounts), Some(SAM));
+        let session = |account: &str, device: &str, used| Session { account: account.into(), device: device.into(), created: 0, used };
+        accounts.sessions.insert("a".into(), session("222", SAM, 5));
+        assert_eq!(own_row(keys, &pcs, &accounts), Some("222"));
+        // Two accounts on his PCs: the one used last.
+        accounts.sessions.insert("b".into(), session("111", SAM, 9));
+        assert_eq!(own_row(keys, &pcs, &accounts), Some("111"));
+        // Somebody else's PC says nothing, and no PC known means nobody.
+        accounts.sessions.clear();
+        accounts.sessions.insert("c".into(), session("222", JO, 9));
+        assert_eq!(own_row(keys, &pcs, &accounts), Some(SAM));
+        assert_eq!(own_row(keys, &BTreeSet::new(), &accounts), None);
+        assert_eq!(own_row(["111"], &pcs, &Accounts::default()), None);
     }
 }
