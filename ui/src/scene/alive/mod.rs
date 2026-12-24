@@ -12,6 +12,7 @@ pub(super) mod sparks;
 use eframe::egui::{Pos2, Vec2};
 
 pub use depth::Depth;
+pub use snow::{Dust, Dusting};
 pub(super) use sky::{grade, moved};
 pub use sky::{Air, Daytime, Light, Weather};
 
