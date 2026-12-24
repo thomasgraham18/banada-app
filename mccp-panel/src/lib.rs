@@ -16,6 +16,7 @@
 //! output is read by its own threads (`mccp_core::mcprocess`); this panel
 //! only looks at it once a frame.
 
+mod asked;
 mod backups;
 mod console;
 mod create;
@@ -245,6 +246,7 @@ pub struct McServerUi {
     players: players::PlayersUi,
     friends: friends::FriendsUi,
     live: live::LiveUi,
+    asked: Option<asked::Restart>,
     helper: helper::HelperUi,
     /// "New server" is open.
     create: Option<create::CreateUi>,
@@ -540,6 +542,7 @@ fn tick(page: &mut McServerUi, s: &mut Settings) {
         friends::tick(page, folder);
     }
     live::tick(page, s);
+    asked::tick(page, s);
     let Some(state) = page.state() else { return };
     if state.is_alive() {
         page.end_handled = false;
