@@ -18,7 +18,7 @@ use banada_core::{
     table::{Answer, Ask, Chair, Emote, Phase, ASK_SECS, BET_SECS, BONUS_A_DAY, BONUS_SHELLS, MAX_BET, MIN_BET, PICK_SECS, REACT_EVERY_MS, REACT_SHOW_MS, SEATS},
 };
 
-use super::{full_table::Clip, *};
+use super::{cards::tonight::{Did, Judged}, full_table::Clip, *};
 mod bets;
 mod cloth;
 mod felt;
@@ -73,6 +73,14 @@ struct Face {
     cards: Option<Look>,
 }
 
+/// What tonight's card is told of this table, while it is on screen.
+pub(super) enum Seen {
+    /// A choice, and its round and beat.
+    Pick((u64, u32), Judged),
+    /// Your hands at the end of a round.
+    Hands(Vec<Hand>),
+}
+
 /// Something put down that waits for the save.
 struct Pending {
     ask: Ask,
@@ -125,6 +133,8 @@ pub struct FriendsTable {
     verdict: Option<(u64, Option<bool>)>,
     /// Mr. Walrus's one hint about a friend's buddy, this visit.
     aside: tale::Aside,
+    /// Your choices and hands, for the card at the end of the evening.
+    pub(super) seen: Vec<Seen>,
 }
 
 impl Default for FriendsTable {
@@ -153,6 +163,7 @@ impl Default for FriendsTable {
             promise: None,
             verdict: None,
             aside: Default::default(),
+            seen: Vec::new(),
         }
     }
 }
@@ -225,6 +236,7 @@ impl FriendsTable {
             let sure = sure && self.pending.is_none() && !self.service.posting();
             if let Some(answer) = self.service.answer() {
                 let (promise, verdict) = (&mut self.promise, &mut self.verdict);
+                let round = igloo.get().counted.table;
                 self.tell.extend(igloo.update(|i| {
                     let held = i.held;
                     let got = economy::table_heard(i, answer, sure);
@@ -238,6 +250,12 @@ impl FriendsTable {
                     }
                     got
                 }));
+                // A round just counted, with you at the table: its hands.
+                if self.open && igloo.get().counted.table != round {
+                    if let Some(chair) = answer.mine().or_else(|| answer.seats.iter().find(|c| c.you)) {
+                        self.seen.push(Seen::Hands(chair.hands.clone()));
+                    }
+                }
                 if !igloo.get().late.is_empty() {
                     for late in igloo.update(|i| std::mem::take(&mut i.late)) {
                         notes.push(Level::Info, "A round at Igloo 21 has finished", said_late(late));

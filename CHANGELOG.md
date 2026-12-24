@@ -15,6 +15,12 @@ Semantic Versioning.
 
 ### Added
 - **A Games tab** beside Brick by Brick, straight to Mr. Walrus's game room.
+- **Bigger bets when you're rich:** the top bet at Igloo 21 is an hour of your village's work or about 5% of the shells
+  you hold, whichever is more. The chips change between rounds, in clear steps.
+- **A little extra for playing by the book:** at Igloo 21, your first 60 hands a day where every move is by
+  the book each pay a few shells, whatever you bet. It grows with the days you play. The cards stay the same.
+- **That's me for tonight:** after ten hands or more at Igloo 21, getting up shows a small card with your
+  hands played, your best hand and how often you played by the book. Any click closes it.
 - **Mr. Walrus reacts** at Igloo 21: a chuckle, a laugh, a hum or a grumble at how your hand goes.
 - **Table music:** quiet music by Kevin MacLeod at Igloo 21 and Hold'em, with its own volume and switch.
   It stops while anything else plays.
