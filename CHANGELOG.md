@@ -26,6 +26,13 @@ Semantic Versioning.
   name and rank before Banada opens instead of hatching one.
 
 ### Changed
+- **Your buddy's story is a comic strip now:** each part you've heard is four moving pictures, with a button to play it.
+- **The About page** shows your buddy acting out its six moods. Click one to see its move.
+- **The Boards are a podium** with your friends' buddies standing on it.
+- **Levels are a mountain:** your buddy climbs from camp to camp, one for each rank. Click a camp to see its badge.
+- **Fair games** shows the odds as 100 hands. Dealing thousands yourself and how the cards are dealt have pages of their own.
+- **The Pantry is one kitchen:** drag a treat to your buddy, or press Feed.
+- **The Snow Market has shelves,** and your buddy tries on what you click. The village's things are in five small groups.
 - Buying many levels at once asks first when it takes more than half your shells, and says what is left.
 - The main button looks the same on every page: filled coral.
 - The bar at the top of your buddy's pages has Brick by Brick, the Pantry and the Snow Market, with their names

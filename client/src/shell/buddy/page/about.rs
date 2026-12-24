@@ -111,7 +111,7 @@ fn mood(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Rect, i: usize, sm
     // Its own age, so that no look to come is given away; what it holds keeps
     // the grown one's places, clear of a small one.
     let d = me.dressed;
-    let size = grown * d.relative_size().clamp(0.68, 1.0);
+    let size = grown * 0.93 * d.relative_size().clamp(0.68, 1.0);
     let (rest, played) = match mood {
         Mood::UpToDate => (Play::Idle, Play::Happy),
         Mood::Update(_) => (Play::Idle, Play::Wave),
@@ -121,7 +121,14 @@ fn mood(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Rect, i: usize, sm
         Mood::Broke => (Play::Shiver, Play::Wave),
     };
     let mut across = if mood == Mood::FriendIn { 0.34 } else { 0.46 };
-    let mut pose = Pose { play: Some(since.map_or((rest, 0.4), |t| (played, t))), ..Pose::default() };
+    // Each at its own moment, and what isn't standing about only now and then.
+    let own = time + i as f64 * 1.7;
+    let resting = match rest {
+        _ if !moves => (rest, 0.4),
+        Play::Wave | Play::Shiver if own % 6.0 < PLAYS => (rest, own % 6.0),
+        _ => (Play::Idle, own),
+    };
+    let mut pose = Pose { play: Some(since.map_or(resting, |t| (played, t))), ..Pose::default() };
     // It paces while that is what goes on, or when asked to.
     let paces = matches!(mood, Mood::Installing(_)) && moves && (now || since.is_some());
     if paces {
@@ -129,11 +136,11 @@ fn mood(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Rect, i: usize, sm
         across += 0.13 * turn.sin();
         (pose.flip, pose.play) = (turn.cos() < 0.0, Some((Play::Walk, time)));
     }
-    if since.is_some() || paces {
+    if moves {
         kit::smooth::next(ui.ctx());
     }
     let ground = y + h - 24.0;
-    let foot = fit.pos(x + 14.0 + art_wide * across, ground);
+    let foot = fit.pos(x + 24.0 + art_wide * across, ground);
     let clip = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
     art::paint_buddy(&clip, &d, standing(&d, foot, size), size, pose);
     let prop = grown * 0.8;

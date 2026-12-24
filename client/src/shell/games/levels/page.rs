@@ -22,6 +22,8 @@ const PEEK: f64 = 5.0;
 /// The top of the page under the bar, and the room of the prestige row.
 const TOP_Y: f32 = 96.0;
 const ROW_TALL: f32 = 128.0;
+/// The price in the button for many levels.
+const UNDER: f32 = 22.0;
 
 impl Levels {
     pub(in crate::shell::games) fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk) -> Option<Nav> {
@@ -216,6 +218,7 @@ impl Levels {
         let most_parts = [Part::Words(&shown)];
         let mut most_button = Button::outline(&most_name, &most_parts, kit::accent());
         most_button.enabled = most > 0;
+        most_button.under_size = UNDER;
         most_button.under = price.map(|p| fit::Under::Figures(format!("{} shells", p.words())));
 
         let (first, second, mut y) = if small {
@@ -233,6 +236,7 @@ impl Levels {
             let (name, shown) = (format!("Buy {most} levels · {} shells", price.words()), format!("Buy {most} levels"));
             let parts = [Part::Words(&shown)];
             let mut yes = Button::lit(&name, &parts);
+            yes.under_size = UNDER;
             yes.under = Some(fit::Under::Figures(format!("{} shells", price.words())));
             if fit.button(ui, first, &yes).clicked() {
                 self.buying = false;

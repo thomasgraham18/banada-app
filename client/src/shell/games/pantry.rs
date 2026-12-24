@@ -127,7 +127,7 @@ impl Pantry {
         if moves {
             kit::smooth::next(ui.ctx());
         }
-        let foot = if at.small { line - 30.0 } else { line + 8.0 };
+        let foot = if at.small { line - 30.0 } else { line - 6.0 };
         let (scale, high) = if at.small { (12.5, 250.0) } else { (17.5, 345.0) };
         igloo_art::paint_nana(&painter, time, moves, fit.pos(nana_x + nana_w * 0.46, foot), fit.len(scale));
         let (bubble_w, words_size) = (nana_w.min(640.0), if at.small { 22.0 } else { 26.0 });
