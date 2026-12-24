@@ -10,12 +10,17 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- **Settings has a new look:** sections down the side, a box to find any setting, and a picture that shows
+  what your choices do.
 - **A new table for Igloo 21:** a full table with Mr. Walrus dealing. Pick a chip, put it on your spot
   and watch your chips fly and stack.
 - Alone, you can play up to three hands at once. They share the most you may bet.
 - A quiet "By the book" line tells you the best move, alone and at the friends' table. You can switch
   it off under Rules.
 - The friends' table and the hands of the day have the new table too.
+- **Hands of the day has a new look:** ten pairs waiting on the table with your friends round it, a
+  board with everybody's ten hands side by side (click one to see what each of you did), and a line on
+  Home that says who has played.
 - Banada now looks over your PC by itself once a day, never during a game. If something matters, like a
   disk filling up, it says so on Home. It only looks: nothing is changed or deleted.
 - **A new Buddies page in Banada Admin,** drawn like Banada itself: everyone at the left, one big card with
@@ -33,6 +38,10 @@ Semantic Versioning.
 - **Fair games** shows the odds as 100 hands. Dealing thousands yourself and how the cards are dealt have pages of their own.
 - **The Pantry is one kitchen:** drag a treat to your buddy, or press Feed.
 - **The Snow Market has shelves,** and your buddy tries on what you click. The village's things are in five small groups.
+- Movies & shows, Downloads, Send files and Activity have a new look: a poster wall with the picked title beside it,
+  one card for the files you choose, and your buddy walking along while things load.
+- Check my PC, Disk space and WinUtil have a new look: what needs a look comes first, each drive shows
+  what fills it, and the three are one click apart.
 - Buying many levels at once asks first when it takes more than half your shells, and says what is left.
 - The main button looks the same on every page: filled coral.
 - The bar at the top of your buddy's pages has Brick by Brick, the Pantry and the Snow Market, with their names
@@ -41,6 +50,8 @@ Semantic Versioning.
 - Game hours has a new look: your hours in big, a bar for each month you can click to see its games, and buttons at the top to get to the other PC tools.
 - **Kings of the Ice has a new table:** a board of ice with the other buddy in the igloo doorway behind it,
   yours beside it, and the seldom-used things under More. The menu steps aside while you play.
+- **Whiteout has a new table:** its own cards, igloo doorways with a weather for each colour, on the big
+  table with the storm growing in the doorway behind it. The menu steps aside while you play.
 - **The sidebar is a signpost now.** Seven signs with pictures: Home, your buddy, Games, Minecraft, Mods, Files and
   Movies. Your buddy stands in the snow at the bottom, unless it is on the page already. On Home the village runs on behind it.
 - Games have their own sign. Downloads and Send files share one, called Files, with a switch between them.

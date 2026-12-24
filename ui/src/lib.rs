@@ -43,13 +43,14 @@ pub mod sprite;
 pub mod sticker;
 pub mod tokens;
 pub mod village_art;
+pub mod whiteout_art;
 pub mod wheel;
 pub mod widgets;
 pub mod window;
 pub mod zoom;
 
 pub use fonts::{mono, mono_bold, script, text, text_medium, text_strong};
-pub use format::{human_size, plural};
+pub use format::{human_size, plural, round_size};
 pub use item::Item;
 pub use paint::Icon;
 pub use tokens::*;

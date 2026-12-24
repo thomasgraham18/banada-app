@@ -11,12 +11,14 @@ use super::super::pictures;
 use crate::games::save::IglooSave;
 
 mod fleet;
-mod cards;
 mod chatter;
 mod dice;
 mod draw;
 mod four;
+mod whiteout;
 use super::super::chess_screen::ChessScreen;
+#[cfg(feature = "ui-testing")]
+pub(in crate::shell) use whiteout::{test_open as open_whiteout, TEST_STATES as WHITEOUT_STATES};
 
 /// Who is in a seat, as drawn.
 pub struct SeatFace {
@@ -131,7 +133,7 @@ pub fn screen(game: NightGame) -> Option<(Look, Box<dyn Screen>)> {
         NightGame::Chess => Some((Look { about: "Chess, with your buddy as king.", short: "Chess", color: kit::accent, picture: pictures::chess }, Box::<ChessScreen>::default())),
         NightGame::FourInARow => Some((Look { about: "Drop ice blocks and line up four.", short: "Four in a row", color: banada_ui::pal::cyan, picture: pictures::four_in_a_row }, Box::new(four::Icefall::default()))),
         NightGame::Fleet => Some((Look { about: "Hide creatures under the ice and drill for the other side's.", short: "Battleships", color: banada_ui::pal::violet, picture: pictures::fleet }, Box::new(fleet::Lake::default()))),
-        NightGame::Cards => Some((Look { about: "Match colour or number, and empty your hand before the storm.", short: "Empty your hand first", color: banada_ui::pal::violet, picture: pictures::whiteout }, Box::new(cards::Whiteout::default()))),
+        NightGame::Cards => Some((Look { about: "Match colour or number, and empty your hand before the storm.", short: "Empty your hand first", color: banada_ui::pal::violet, picture: pictures::whiteout }, Box::<whiteout::Whiteout>::default())),
         NightGame::Dice => Some((Look { about: "Hide your dice, lie about them, call the liar.", short: "Liar\u{2019}s dice", color: banada_ui::pal::violet, picture: pictures::cold_bluff }, Box::new(dice::ColdBluff::default()))),
         NightGame::Draw => Some((Look { about: "Draw in the snow while friends guess. Made for a call.", short: "Draw and guess", color: banada_ui::pal::amber, picture: pictures::doodle }, Box::new(draw::Doodle::default()))),
         _ => None,

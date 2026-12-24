@@ -464,18 +464,6 @@ impl App {
         signs
     }
 
-    /// Downloads and Send files share a sign: the switch between them, over
-    /// either.
-    pub(super) fn files_switch(&mut self, ui: &mut egui::Ui) -> Option<Nav> {
-        let pages = [feature(&self.features, "downloads")?, feature(&self.features, "send")?];
-        let chosen = pages.iter().position(|i| self.page == Page::Feature(*i))?;
-        let titles = pages.map(|i| self.features[i].title().to_owned());
-        let margin = egui::Margin { left: kit::PAGE_MARGIN_X as i8, right: kit::PAGE_MARGIN_X as i8, top: kit::PAGE_MARGIN_TOP as i8, bottom: 0 };
-        let bar = egui::Panel::top("files-switch").show_separator_line(false).frame(egui::Frame::new().inner_margin(margin));
-        let picked = bar.show(ui, |ui| kit::tabs(ui, &titles.each_ref().map(String::as_str), chosen)).inner;
-        picked.map(|i| Nav::Go(Page::Feature(pages[i])))
-    }
-
     /// Whose sign is lit while this page shows.
     fn under(&self, page: Page) -> Under {
         let id = if let Page::Feature(i) = page { self.features[i].id() } else { "" };
