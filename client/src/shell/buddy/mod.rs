@@ -38,13 +38,15 @@ pub(crate) mod unlocks;
 pub mod village;
 pub mod visit;
 
+use crate::services::voices;
 use std::time::{Duration, Instant};
 
 use banada_core::{
+    skins,
     account::Resident,
     aura::Aura,
     pc::Checkup,
-    buddy::{pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Made, Moment, Reroll, Species, Stage, Temper, Wipe},
+    buddy::{pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Made, Moment, Reroll, Species, Stage, Temper, Wipe, Worn},
 };
 use banada_ui::{
     self as kit,
@@ -300,10 +302,27 @@ pub fn of(settings: &Settings) -> Dressed {
         crown: false,
         star: false,
         alien: false,
-        look: 0,
+        look: skin(save, stage),
         worn_branch: None,
     }
-    .worn(save.made.worn)
+    // What the owner put on for show beats the skin.
+    .worn(save.made.worn.map(|w| Worn { look: if w.look == 0 { skin(save, stage) } else { w.look }, ..w }))
+}
+
+/// How many of its skins are open (`banada_core::skins`).
+pub fn skins_open(save: &BuddySave) -> u8 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    skins::open(save.elder_since, now, save.skin_bought, save.skin_guests)
+}
+
+/// What the second skin costs this village.
+pub fn skin_price(igloo: &IglooSave) -> banada_core::shells::Shells {
+    crate::games::economy::two_figures(crate::games::bricks::minutes_of_work(igloo, skins::PRICE_MINUTES)).max(banada_core::shells::Shells::from(skins::LEAST_PRICE))
+}
+
+/// The skin it wears: the chosen one, once open and while it is an Elder.
+fn skin(save: &BuddySave, stage: Stage) -> u8 {
+    if stage == Stage::Elder && save.skin <= skins_open(save) { save.skin } else { 0 }
 }
 
 /// Did it hatch before there were questions, and not get its aura yet?
@@ -394,7 +413,9 @@ pub fn post(settings: &Settings, doing: Option<Doing>) -> CardPost {
     let visitors = card.is_some().then_some(!settings.skip_visits);
     let edits = card.is_some();
     let replies = card.is_some();
-    CardPost { card, keep, appear_offline, status, visitors, edits, replies, wipe: settings.buddy_wipe, ..CardPost::default() }
+    let skin = if card.is_some() { settings.buddy.skin } else { 0 };
+    let skin_bought = card.is_some() && settings.buddy.skin_bought;
+    CardPost { card, keep, skin, skin_bought, appear_offline, status, visitors, edits, replies, wipe: settings.buddy_wipe, ..CardPost::default() }
 }
 
 /// Why the buddy is awake while everything is up to date.
@@ -414,12 +435,18 @@ pub struct BuddyUi {
     /// Time in its games: the day, when last seen playing, how long so far.
     together: Option<(String, Instant, Duration)>,
     hatch: hatch::Hatch,
+    /// The words it is about to say are a hello.
+    greeting: bool,
     /// The four questions, while they are asked.
     quiz: Option<quiz::Quiz>,
     /// The aura was just found: show it before going back to Home.
     found: bool,
     /// "How we met" is open (from its menu).
     how_we_met: bool,
+    /// The second skin's button was pressed once, and asks to be sure.
+    buying_skin: bool,
+    /// Pay for it: the shell takes the shells from the igloo.
+    pub pay_skin: bool,
     /// What of the Story and About tabs is open.
     story: page::StoryView,
     about: page::AboutView,
@@ -451,6 +478,8 @@ pub struct BuddyUi {
     open: bool,
     closed: Option<Instant>,
     petted: Option<Instant>,
+    /// Lifted by the mouse on Home, or on its way back from that.
+    carried: Option<at_home::Carried>,
     /// Ellie Mae, on Home.
     keeper: ellie::Keeper,
     /// Home's village.
@@ -532,9 +561,12 @@ impl Default for BuddyUi {
             talk: Default::default(),
             together: None,
             hatch: Default::default(),
+            greeting: false,
             quiz: None,
             found: false,
             how_we_met: false,
+            buying_skin: false,
+            pay_skin: false,
             story: Default::default(),
             about: Default::default(),
             tab: Default::default(),
@@ -555,6 +587,7 @@ impl Default for BuddyUi {
             open: false,
             closed: None,
             petted: None,
+            carried: None,
             keeper: Default::default(),
             village: Default::default(),
             rename: None,
@@ -662,6 +695,8 @@ impl BuddyUi {
                 // Or the same account's earlier roll would stand.
             }),
             Some(hatch::Step::Named(name)) => settings.update(|s| {
+                voices::hunter(voices::Line::Hatched, 3, ui.input(|i| i.time));
+                voices::walrus(voices::Line::NewBuddy, 1, ui.input(|i| i.time));
                 s.buddy.style(|b| b.name = name);
                 s.buddy.since = crate::services::local_date();
                 // `style` has just put the time there.
@@ -1106,6 +1141,7 @@ impl BuddyUi {
         }
         if words.is_none() && may {
             if let Some(hello) = self.voice.speaks_up(now, of(settings.get()).buddy.temper) {
+                self.greeting = hello;
                 self.talk(settings, owner, |scene, m, dice| talk::speak(hello, scene, m, dice));
                 words = self.voice.saying(now, true).map(str::to_owned);
             } else if let Some(song) = (self.jams() && !telling && !self.voice.greets()).then(|| self.jam.remark(now)).flatten() {
@@ -1657,13 +1693,15 @@ struct Act {
     play: Option<(Play, f64)>,
     /// What a habit brought out.
     extra: Option<potter::Extra>,
+    /// It hangs from the mouse.
+    lifted: bool,
     /// Seconds until it moves again.
     next: f64,
 }
 
 impl Default for Act {
     fn default() -> Self {
-        Act { x: 0.0, lift: 0.0, angle: 0.0, scale: Vec2::splat(1.0), away: false, turned: false, play: None, extra: None, next: 60.0 }
+        Act { x: 0.0, lift: 0.0, angle: 0.0, scale: Vec2::splat(1.0), away: false, turned: false, play: None, extra: None, lifted: false, next: 60.0 }
     }
 }
 

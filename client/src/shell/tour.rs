@@ -3,6 +3,7 @@
 //! "Skip the tour" on every one. Where they are is kept in `BuddySave::tour`,
 //! so closing Banada halfway carries on; finishing pays once for each buddy.
 
+use crate::services::voices::{self, Line};
 use std::time::{Duration, Instant};
 
 use banada_ui::guide::Side;
@@ -247,6 +248,20 @@ impl TourUi {
                 time
             }
         };
+        let line: &'static [&'static str] = match (step, scene.done) {
+            (Step::Welcome, _) => &["01"],
+            (Step::Treat, false) => &["02"],
+            (Step::Treat, true) => &["03"],
+            (Step::Bricks, false) => &["04"],
+            (Step::Bricks, true) => &["05"],
+            (Step::Cards, false) => &["06"],
+            (Step::Cards, true) => &["07"],
+            (Step::Useful, _) => &["08"],
+            (Step::End, _) if scene.paid_before => &["10"],
+            (Step::End, _) => &["09"],
+            (Step::Skipped, _) => &["11"],
+        };
+        voices::tag(voices::TOUR, &format!("{line:?}"), Line::Said(line), time);
         // What he does as he says it, then he stands.
         let clip = match (step, scene.done) {
             (Step::Welcome, _) => "wave",

@@ -249,7 +249,7 @@ pub fn bet_unit(save: &IglooSave) -> Shells {
 }
 
 /// Two figures kept, rounded down, and never under 1.
-pub(super) fn two_figures(mut unit: Shells) -> Shells {
+pub(crate) fn two_figures(mut unit: Shells) -> Shells {
     let mut tens = 0;
     while unit >= 100u32 {
         unit = unit.div_rem(10).0;

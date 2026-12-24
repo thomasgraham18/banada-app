@@ -13,7 +13,7 @@ use banada_admin::{
     usage::{self, Friend},
 };
 use banada_core::{
-    aura::{Aura, Charm, Colours, Motion, Shape},
+    aura::{Aura, Colours, Shape, Signature},
     buddy::{pick_key, Buddy, Glow, Picks, Species, Temper},
     identity::{public_code, read_code},
 };
@@ -772,14 +772,12 @@ fn buddy_row(
         choice(ui, (id, "accent"), &mut b.accent, Glow::ALL, |g| g.label());
         choice(ui, (id, "temper"), &mut b.temper, Temper::ALL, Temper::label);
         let mut shape = b.aura.map(|a| a.shape);
-        let shapes: Vec<_> = std::iter::once(None).chain(Shape::ALL.iter().copied().map(Some)).collect();
+        let shapes: Vec<_> = std::iter::once(None).chain(Signature::ALL.iter().map(|one| Some(one.shape()))).collect();
         choice(ui, (id, "aura"), &mut shape, &shapes, |s| s.map_or("Their own aura", Shape::label));
         // Its waves and lean stay those of their id, so it is still one of a kind.
         b.aura = shape.map(|shape| Aura { shape, ..b.aura.unwrap_or_else(|| Aura::of(id)) }.tidy());
         if let Some(aura) = &mut b.aura {
             choice(ui, (id, "colours"), &mut aura.colours, Colours::ALL, Colours::label);
-            choice(ui, (id, "motion"), &mut aura.motion, Motion::ALL, Motion::label);
-            choice(ui, (id, "charm"), &mut aura.charm, Charm::ALL, Charm::label);
         }
     });
     ui.add_space(6.0);
@@ -1072,7 +1070,7 @@ mod tests {
         // Nothing changed yet: nothing to send.
         assert_eq!(click(&ctx, "Send this buddy", |ui| buddy_row(ui, id, Some(own), &picks, &mut picking, true)), None);
         assert_eq!(click(&ctx, "Their own aura", |ui| buddy_row(ui, id, Some(own), &picks, &mut picking, true)), None);
-        assert_eq!(click(&ctx, "Afternoon shockwave", |ui| buddy_row(ui, id, Some(own), &picks, &mut picking, true)), None);
+        assert_eq!(click(&ctx, "Ground mark", |ui| buddy_row(ui, id, Some(own), &picks, &mut picking, true)), None);
         let sent = click(&ctx, "Send this buddy", |ui| buddy_row(ui, id, Some(own), &picks, &mut picking, true));
         let wanted = Buddy { aura: Some(Aura { shape: Shape::Shockwave, ..Aura::of(id) }.tidy()), ..own };
         assert_eq!(sent, Some(Some(wanted)));
