@@ -385,7 +385,6 @@ impl Cards {
             let page = ui.max_rect();
             ui.allocate_rect(page, Sense::hover());
             let stage = Stage::new(ui.ctx(), page);
-            let under = under_row(page, &stage);
             match mode {
                 Mode::Solo => nav = self.solo_page(ui, &stage, desk, offered, time),
                 // The full table of the hands of the day, the top row over it.
@@ -398,14 +397,16 @@ impl Cards {
                     if let Some(shells) = self.table.purse().filter(|_| mode == Mode::Friends) {
                         shown.shells = shells;
                     }
-                    nav = self.top(ui, &stage, desk, mode, offered, shown);
                     if mode == Mode::Friends {
-                        let mut below = ui.new_child(egui::UiBuilder::new().id_salt("friends").max_rect(under));
-                        if let Some(go) = self.table.show(&mut below, desk, friends, crown, time) {
+                        // The full table, the top row over it.
+                        let mut whole = ui.new_child(egui::UiBuilder::new().id_salt("friends").max_rect(page));
+                        let go = self.table.show(&mut whole, desk, friends, crown, time);
+                        nav = self.top(ui, &stage, desk, mode, offered, shown).or(go);
+                    } else {
+                        nav = self.top(ui, &stage, desk, mode, offered, shown);
+                        if let Some(go) = self.daily.show(ui, desk, friends, time) {
                             nav = Some(go);
                         }
-                    } else if let Some(go) = self.daily.show(ui, desk, friends, time) {
-                        nav = Some(go);
                     }
                 }
             }
