@@ -8,6 +8,8 @@ use banada_core::{
     shells::Shells,
 };
 
+use crate::shell::games::full_table::Why;
+
 /// The chips of the rack.
 pub(super) const CHIPS: [u32; 5] = [5, 10, 25, 50, 100];
 
@@ -24,6 +26,8 @@ pub(super) enum Press {
     Max,
     Undo,
     Clear,
+    /// The last round's bet again, side bets and all, in today's chips.
+    Repeat(u32, [u32; 3]),
 }
 
 /// No more goes there: what shakes.
@@ -39,11 +43,13 @@ pub(super) enum No {
 pub(super) struct Bets {
     /// The chip a click on a spot puts down.
     pub picked: usize,
+    /// It is picked up, and lit in the rack.
+    pub up: bool,
+    /// What was last sent to the site, in shells.
+    sent: Option<(Shells, [Shells; 3])>,
     pub main: u32,
     pub sides: [u32; 3],
     history: Vec<(u32, [u32; 3])>,
-    /// The last bet put down, or the one from the save.
-    last: Option<Shells>,
     /// The coming round these chips are for, and shells a chip then.
     round: u64,
     unit: Shells,
@@ -69,35 +75,44 @@ impl Bets {
         !self.history.is_empty()
     }
 
-    /// The last hand's bet, from the save, unless one is known.
+    /// The last hand's bet, from the save, unless one was sent since.
     pub fn remember(&mut self, n: u32, unit: Shells) {
-        if self.last.is_none() {
-            self.last = Some(rules::in_shells(n.into(), unit));
-            self.round = 0;
+        if self.sent.is_none() {
+            self.sent = Some((rules::in_shells(n.into(), unit), Default::default()));
         }
     }
 
     /// A bet went to the site.
     pub fn placed(&mut self, n: u32) {
-        self.last = Some(rules::in_shells(n.into(), self.unit));
+        let worth = |n: u32| if n == 0 { Shells::ZERO } else { rules::in_shells(n.into(), self.unit) };
+        self.sent = Some((worth(n), self.sides.map(worth)));
+    }
+
+    /// The last round sent, in today's chips.
+    pub fn again(&self) -> Option<(u32, [u32; 3])> {
+        let (main, sides) = self.sent?;
+        let side = |s: Shells| if s == Shells::ZERO { 0 } else { nearest_bet(s, self.unit, SIDE_MAX) };
+        Some((nearest_bet(main, self.unit, MAX_BET), sides.map(side)))
+    }
+
+    /// The chip lit in the rack; none when it was put down.
+    pub fn lit(&self) -> usize {
+        if self.up { self.picked } else { usize::MAX }
     }
 
     /// The bets of `round` are open, a chip is worth `unit` and `purse` chips
-    /// can be afforded. A new round starts with the last bet put back and no
-    /// side bets.
+    /// can be afforded. A new round starts with nothing down.
     pub fn open(&mut self, round: u64, unit: Shells, purse: u32) {
         if self.round != round || self.unit != unit {
             let new = self.round != round;
+            let meant = rules::in_shells(self.main.into(), self.unit);
             (self.round, self.unit) = (round, unit);
             self.history.clear();
-            match self.last {
-                Some(last) if new => (self.main, self.sides) = (nearest_bet(last, unit, MAX_BET.min(purse)), [0; 3]),
+            if new {
+                (self.main, self.sides) = (0, [0; 3]);
+            } else if self.main > 0 {
                 // A chip is worth something else now: the same shells.
-                _ if self.main > 0 => {
-                    let meant = self.last.unwrap_or_else(|| rules::in_shells(self.main.into(), unit));
-                    (self.main, self.sides) = (nearest_bet(meant, unit, MAX_BET.min(purse)), [0; 3]);
-                }
-                _ => {}
+                (self.main, self.sides) = (nearest_bet(meant, unit, MAX_BET.min(purse)), [0; 3]);
             }
         }
         // More than there is now.
@@ -114,14 +129,25 @@ impl Bets {
         MAX_BET.min(purse.saturating_sub(self.sides.iter().sum()))
     }
 
-    /// The bet is chosen: a change of it is what gets remembered.
+    /// Why nothing went where `what` puts it.
+    pub fn why(&self, what: Press, purse: u32) -> Why {
+        let chip = CHIPS[self.picked.min(CHIPS.len() - 1)];
+        match what {
+            Press::Side(_) if self.main == 0 => Why::NoHand,
+            Press::Side(_) if chip > SIDE_MAX => Why::TooBig,
+            Press::Side(i) if self.sides[i] >= SIDE_MAX => Why::SideFull,
+            Press::Side(_) => Why::Shells,
+            _ if self.main >= MAX_BET || (what == Press::Double && self.main * 2 > MAX_BET) => Why::Table,
+            _ if purse <= self.total() => Why::Shells,
+            _ => Why::Shells,
+        }
+    }
+
+    /// The bet is chosen.
     fn add(&mut self, to: Option<usize>, n: u32) {
         self.history.push((self.main, self.sides));
         match to {
-            None => {
-                self.main += n;
-                self.last = Some(rules::in_shells(self.main.into(), self.unit));
-            }
+            None => self.main += n,
             Some(i) => self.sides[i] += n,
         }
     }
@@ -132,14 +158,25 @@ impl Bets {
         let chip = CHIPS[self.picked.min(CHIPS.len() - 1)];
         let free = purse.saturating_sub(self.total());
         let room = MAX_BET.saturating_sub(self.main).min(free);
+        // A spot takes a chip in hand again: the one used last.
+        if matches!(what, Press::Spot | Press::Side(_)) {
+            self.up = true;
+        }
         match what {
             Press::Chip(i) => {
                 // A click picks a chip; a click on the picked one puts it on
                 // the bet.
-                let again = i == self.picked;
-                self.picked = i.min(CHIPS.len() - 1);
+                let again = self.up && i == self.picked;
+                (self.picked, self.up) = (i.min(CHIPS.len() - 1), true);
                 if again {
                     return self.press(Press::Spot, purse);
+                }
+            }
+            Press::Repeat(main, sides) => {
+                // All of it or nothing.
+                if main + sides.iter().sum::<u32>() <= purse {
+                    self.history.push((self.main, self.sides));
+                    (self.main, self.sides) = (main, sides);
                 }
             }
             Press::Spot => match chip.min(room) {
@@ -204,10 +241,7 @@ impl Bets {
         self.history.push((self.main, self.sides));
         match side {
             Some(i) => self.sides[i] = left,
-            None => {
-                self.main = left;
-                self.last = Some(rules::in_shells(left.into(), self.unit));
-            }
+            None => self.main = left,
         }
     }
 
@@ -215,7 +249,6 @@ impl Bets {
     #[cfg(any(test, debug_assertions, feature = "ui-testing"))]
     pub fn set(&mut self, round: u64, unit: Shells, main: u32, sides: [u32; 3]) {
         (self.round, self.unit, self.main, self.sides) = (round, unit, main, sides);
-        self.last = Some(rules::in_shells(main.into(), unit));
     }
 }
 
@@ -294,31 +327,33 @@ mod tests {
     }
 
     #[test]
-    fn a_new_round_puts_the_last_bet_back_in_shells_without_the_side_bets() {
+    fn a_new_round_is_empty_and_repeat_is_the_last_one_side_bets_and_all() {
         let mut b = bets();
         b.press(Press::Spot, 1000).unwrap();
         b.press(Press::Spot, 1000).unwrap();
         b.press(Press::Side(0), 1000).unwrap();
         b.placed(50);
         b.open(2, Shells::from(1u32), 1000);
-        assert_eq!((b.main, b.sides), (50, [0; 3]));
+        assert_eq!((b.main, b.sides), (0, [0; 3]));
+        assert_eq!(b.again(), Some((50, [25, 0, 0])));
+        b.press(Press::Repeat(50, [25, 0, 0]), 1000).unwrap();
+        assert_eq!((b.main, b.sides), (50, [25, 0, 0]));
         // A chip worth twice as much: half the chips.
         b.open(3, Shells::from(2u32), 1000);
-        assert_eq!(b.main, 25);
-        // And no more than there is.
-        b.open(4, Shells::from(1u32), 30);
-        assert_eq!(b.main, 30);
+        assert_eq!(b.again().map(|a| a.0), Some(25));
+        // All of it or nothing.
+        b.press(Press::Repeat(25, [15, 0, 0]), 30).unwrap();
+        assert_eq!(b.total(), 0);
     }
 
     #[test]
-    fn the_saves_last_bet_counts_only_until_one_is_chosen() {
+    fn the_saves_last_bet_is_what_repeat_offers_until_one_is_sent() {
         let mut b = bets();
         b.remember(30, Shells::from(1u32));
-        b.open(5, Shells::from(1u32), 1000);
-        assert_eq!(b.main, 30);
+        assert_eq!(b.again(), Some((30, [0; 3])));
         b.press(Press::Spot, 1000).unwrap();
+        b.placed(25);
         b.remember(100, Shells::from(1u32));
-        b.open(6, Shells::from(1u32), 1000);
-        assert_eq!(b.main, 55);
+        assert_eq!(b.again(), Some((25, [0; 3])));
     }
 }

@@ -7,6 +7,7 @@ use eframe::egui::{self, epaint::Shadow, pos2, vec2, Align2, Color32, CursorIcon
 use super::{
     chips,
     draw::{self, ink, rgb, rgba, Xf},
+    keys,
     labels::{mono, sans},
     motion,
     places::{Move, Places},
@@ -58,13 +59,13 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
         let over = enabled && response.hovered() && near(response.hover_pos());
         let down = over && response.is_pointer_button_down_on();
         // The picked chip stands out of the rack; the small table's less.
-        let (lift, scale) = if on && places.small { (-2.0, 1.04) } else if down { (2.0, 0.95) } else if on { (-11.0, 1.08) } else if over { (-6.0, 1.0) } else { (0.0, 1.0) };
+        let (lift, scale) = if on && places.small { (-2.0, 1.04) } else if down { (2.0, 0.95) } else if on { (-10.0, 1.06) } else if over { (-6.0, 1.0) } else { (0.0, 1.0) };
         let at = scene.motion.glide(motion::key("rack", i), pos2(lift, scale), 0.16, LIFT);
-        let mut shapes = chips::face(ui.painter(), centre, d, i, chip.label);
+        let mut shapes = chips::face(ui.painter(), scene.look.chips, centre, d, i, chip.label);
         if on {
-            let (out, wide) = places.pick((5.5, 3.0), (2.75, 2.5));
+            let (out, wide) = places.pick((4.0, 3.0), (2.25, 2.0));
             // Its glow, under the ring.
-            for (more, soft) in places.pick([(9.0, 0.10), (6.0, 0.18), (3.0, 0.28)], [(3.5, 0.10), (2.5, 0.18), (1.5, 0.28)]) {
+            for (more, soft) in places.pick([(6.0, 0.10), (4.0, 0.18), (2.0, 0.28)], [(2.5, 0.10), (1.75, 0.18), (1.0, 0.28)]) {
                 let r = d / 2.0 + places.len(out + more);
                 shapes.push(draw::closed(draw::ellipse(centre, r, r), places.len(wide + 2.0), ink::WARM.gamma_multiply(soft)));
             }
@@ -87,22 +88,22 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
     clicked
 }
 
-/// A plain outlined button (`.out`) in `rect` (units): Undo, Rules, ...
+/// A plain button in `rect` (units): Undo, Rules, ... A key like the moves',
+/// with no light round it.
 pub(in crate::shell::games) fn out_button(ui: &mut egui::Ui, places: &Places, rect: Rect, face: &str, name: &str, enabled: bool) -> bool {
     let area = places.area(rect);
     let response = press(ui, id(("out", name)), area, name, enabled);
     let hot = enabled && response.hovered();
-    let alpha = if enabled { 1.0 } else { 0.38 };
+    let color = if hot { ink::CYAN } else { rgb(0x5a6cb4) };
+    let key = keys::Key { rect: area, round: places.len(10.0), depth: places.len(places.pick(4.0, 3.0)), edge: places.len(1.5), color, lit: keys::Lit::None, enabled };
+    let face_at = key.paint(ui, places, &response, id(("out-lit", name)));
     let painter = ui.painter();
-    let round = places.len(12.0);
-    painter.rect_filled(area, round, rgba(0x070b_1fcc).gamma_multiply(alpha));
-    let edge = if hot { ink::CYAN } else { ink::LINE };
-    painter.rect_stroke(area, round, Stroke::new(places.len(1.0), edge.gamma_multiply(alpha)), StrokeKind::Inside);
-    let color = if hot { ink::CYAN } else { ink::TEXT };
+    let alpha = if enabled { 1.0 } else { 0.38 };
     let style = mono(places, places.pick(13.0, 11.5), 0.08, true);
-    top::words(painter, area.center(), Align2::CENTER_CENTER, area.width() - 4.0, face, &style, color.gamma_multiply(alpha));
+    let words = if hot { ink::CYAN } else { ink::TEXT };
+    top::words(painter, face_at.center(), Align2::CENTER_CENTER, area.width() - 4.0, face, &style, words.gamma_multiply(alpha));
     if response.has_focus() {
-        painter.rect_stroke(area.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
+        painter.rect_stroke(area.expand(places.len(3.0)), places.len(10.0), Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
     }
     response.clicked() && enabled
 }
@@ -125,6 +126,15 @@ pub(in crate::shell::games) fn rack_buttons(ui: &mut egui::Ui, places: &Places, 
         }
     }
     clicked
+}
+
+/// A few words under ×2 and Max: why they are greyed.
+pub(in crate::shell::games) fn greyed_why(ui: &egui::Ui, places: &Places, words: &str) {
+    let max = places.rack_buttons()[3];
+    let at = places.at(pos2(max.center().x, max.bottom() + places.pick(13.0, 10.0)));
+    let style = sans(places, places.pick(13.0, 11.5));
+    let area = top::words(ui.painter(), at, Align2::CENTER_CENTER, places.len(max.width() + 24.0), words, &style, ink::WARM);
+    top::named(ui, area, words);
 }
 
 /// A soft light round a box, as `box-shadow: 0 0 blur color`.
@@ -167,15 +177,26 @@ pub(in crate::shell::games) fn coral_at(ui: &mut egui::Ui, places: &Places, rect
         // Under the pointer: a little brighter.
         let fill = if response.hovered() { Color32::from_rgb(0xff, 0x94, 0x83) } else { ink::CORAL };
         painter.rect_filled(shown, round, fill);
-        two_lines(painter, places, shown, CORAL_AIR, (words, size * k, 0.08), (under, under_size * k), 5.0, ink::GROUND, ink::GROUND);
+        coral_words(painter, places, shown, (words, size * k), (under, under_size * k), ink::GROUND);
     } else {
         painter.rect_stroke(shown, round, Stroke::new(places.len(1.0), ink::LINE), StrokeKind::Inside);
-        two_lines(painter, places, shown, CORAL_AIR, (words, size, 0.08), (under, under_size), 5.0, ink::MUTED, ink::MUTED);
+        coral_words(painter, places, shown, (words, size), (under, under_size), ink::MUTED);
     }
     if response.has_focus() {
         painter.rect_stroke(shown.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
     }
     response.clicked() && enabled
+}
+
+/// The coral button's words: in its middle alone, or over a line that says
+/// why it can't be pressed.
+fn coral_words(painter: &egui::Painter, places: &Places, area: Rect, (name, size): (&str, f32), under: (&str, f32), color: Color32) {
+    if under.0.is_empty() {
+        let style = mono(places, size, 0.08, true);
+        top::words(painter, area.center(), Align2::CENTER_CENTER, area.width() - places.len(2.0 * CORAL_AIR), name, &style, color);
+    } else {
+        two_lines(painter, places, area, CORAL_AIR, (name, size, 0.08), under, 5.0, color, color);
+    }
 }
 
 /// A table button under the finger: how much smaller or larger it is, and
@@ -187,15 +208,31 @@ fn weighed(ui: &egui::Ui, response: &egui::Response, area: Rect, enabled: bool) 
 }
 
 /// A move of the hand in `rect` (units, from `Places::moves`): its name, which
-/// is its accessible name too, and a line.
+/// is its accessible name too, and a line. Double, Split and Surrender light
+/// up as they come.
 pub(in crate::shell::games) fn move_button(ui: &mut egui::Ui, places: &Places, rect: Rect, which: Move, name: &str, under: &str, enabled: bool) -> bool {
-    framed(ui, places, rect, which, which.big(), name, under, enabled)
+    let lit = if which.big() { keys::Lit::None } else { keys::Lit::Comes };
+    framed(ui, places, rect, move_color(which), which.big(), lit, name, under, enabled)
 }
 
-/// An answer to a question where Hit and Stand are: as large as they are, in
-/// the colour of `like`.
-pub(in crate::shell::games) fn answer_button(ui: &mut egui::Ui, places: &Places, rect: Rect, like: Move, name: &str, under: &str, enabled: bool) -> bool {
-    framed(ui, places, rect, like, true, name, under, enabled)
+/// An answer to the insurance or even money question, in the colour of
+/// `like`. `offer`: it is the thing on offer, and lights up.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::shell::games) fn answer_button(ui: &mut egui::Ui, places: &Places, rect: Rect, like: Move, name: &str, under: &str, enabled: bool, offer: bool) -> bool {
+    let (color, lit) = if offer { (ink::WARM, keys::Lit::Comes) } else { (move_color(like), keys::Lit::None) };
+    framed(ui, places, rect, color, false, lit, name, under, enabled)
+}
+
+/// Hit and Stand while a question waits: in their places, not to be pressed.
+pub(in crate::shell::games) fn resting_keys(ui: &mut egui::Ui, places: &Places) {
+    let [hit, stand] = [Move::Hit, Move::Stand].map(|m| (m, places.moves(&[m])[0]));
+    move_button(ui, places, hit.1, hit.0, "Hit", "take a card", false);
+    move_button(ui, places, stand.1, stand.0, "Stand", "stay", false);
+}
+
+/// A way out of the table that isn't a move: a key with no light.
+pub(in crate::shell::games) fn door_button(ui: &mut egui::Ui, places: &Places, rect: Rect, name: &str, under: &str, enabled: bool) -> bool {
+    framed(ui, places, rect, ink::CYAN, false, keys::Lit::None, name, under, enabled)
 }
 
 /// A move's colour: its button's, and its name's on the "By the book" line.
@@ -210,26 +247,21 @@ pub(super) fn move_color(which: Move) -> Color32 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn framed(ui: &mut egui::Ui, places: &Places, rect: Rect, which: Move, big: bool, name: &str, under: &str, enabled: bool) -> bool {
+fn framed(ui: &mut egui::Ui, places: &Places, rect: Rect, color: Color32, big: bool, lit: keys::Lit, name: &str, under: &str, enabled: bool) -> bool {
     let area = places.area(rect);
     let response = press(ui, id(("move", name)), area, name, enabled);
-    let color = move_color(which);
-    let (k, shown) = weighed(ui, &response, area, enabled);
+    let round = places.len(if big { 14.0 } else { 11.0 });
+    let depth = places.len(if big { places.pick(6.0, 5.0) } else { places.pick(5.0, 4.0) });
+    let key = keys::Key { rect: area, round, depth, edge: places.len(2.5).max(1.5), color, lit, enabled };
+    let shown = key.paint(ui, places, &response, id(("move-lit", name)));
     let painter = ui.painter();
-    let round = places.len(15.0);
     let alpha = if enabled { 1.0 } else { 0.38 };
-    if big && enabled {
-        painter.add(light(places, shown, round, 16.0, color.gamma_multiply(0.25)));
-    }
-    let fill = if enabled && response.hovered() { rgb(0x101c40) } else { rgba(0x070b_1fe6) };
-    painter.rect_filled(shown, round, fill);
-    let edge = places.len(if big { 2.0 } else { 1.5 });
-    painter.rect_stroke(shown, round, Stroke::new(edge, color.gamma_multiply(alpha)), StrokeKind::Inside);
-    let size = if big { places.pick(28.0, 21.0) } else { places.pick(16.0, 13.0) };
-    let under_size = if places.small { 12.5 } else if big { 15.0 } else { 14.0 };
-    two_lines(painter, places, shown, 6.0, (name, size * k, 0.08), (under, under_size * k), places.pick(7.0, 5.0), color.gamma_multiply(alpha), ink::TEXT.gamma_multiply(alpha));
+    let size = if big { places.pick(24.0, 20.0) } else { places.pick(15.0, 13.0) };
+    let under_size = if places.small { 12.0 } else if big { 14.0 } else { 13.0 };
+    let gap = places.pick(if big { 6.0 } else { 3.0 }, 2.0);
+    two_lines(painter, places, shown, 6.0, (name, size, 0.08), (under, under_size), gap, color.gamma_multiply(alpha), ink::TEXT.gamma_multiply(alpha));
     if response.has_focus() {
-        painter.rect_stroke(shown.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
+        painter.rect_stroke(area.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
     }
     response.clicked() && enabled
 }

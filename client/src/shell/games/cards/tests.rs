@@ -99,7 +99,7 @@ fn a_lost_round_says_so_and_the_next_can_be_dealt() {
         assert!(!words.contains("STAND\n") && !words.contains("DEAL "), "nothing to press: {words}");
         // It goes by itself, and the next bet can be put down.
         let words = rig.frames(3.0, moves);
-        assert!(!words.contains("WALRUS WINS") && words.contains("DEAL ") && words.contains("same as last time · win +25"), "{words}");
+        assert!(!words.contains("WALRUS WINS") && words.contains("REPEAT 25"), "{words}");
         rig.deal(1);
         assert_eq!(rig.cards.solo.problem, None);
         assert!(!rig.frames(0.1, true).contains("WALRUS WINS"));
@@ -125,13 +125,13 @@ fn a_save_from_elsewhere_doesnt_bring_the_result_back() {
         }
     };
     saved(&mut rig);
-    assert!(rig.frames(12.0, true).contains("DEAL "));
+    assert!(rig.frames(12.0, true).contains("REPEAT "));
     let mut unsettled = 0;
     for _ in 0..200 {
         rig.igloo.update(|s| s.shells += Shells::from(1u32));
         unsettled += u32::from(!rig.igloo.settled());
         let words = rig.frames(0.05, true);
-        assert!(words.contains("PLACE YOUR BET") && words.contains("DEAL ") && !words.contains("YOU HAVE"), "{words}");
+        assert!(words.contains("PLACE YOUR BET") && words.contains("REPEAT ") && !words.contains("YOU HAVE"), "{words}");
     }
     assert!(unsettled > 0, "no frame was drawn while a save was on its way");
     saved(&mut rig);
@@ -225,8 +225,8 @@ fn the_nearest_bet_stays_within_the_tables_and_the_purse() {
 }
 
 #[test]
-fn a_reopened_page_says_same_only_for_the_same_shells() {
-    for (unit, same) in [(90_000u32, true), (130_000, false)] {
+fn a_reopened_page_is_empty_and_offers_the_last_bet_in_todays_chips() {
+    for unit in [90_000u32, 130_000] {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
         let mut igloo = Igloo::open(None, "x");
@@ -237,14 +237,14 @@ fn a_reopened_page_says_same_only_for_the_same_shells() {
             s.table_unit = unit.into();
         });
         let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
-        // This village makes a chip worth less than either.
+        // Nothing is put down: the last bet is a press away, at today's chip.
         let words = rig.frames(1.0, true);
-        assert!(words.contains("DEAL ") && !words.contains("WALRUS WINS"), "a finished hand goes straight to betting: {words}");
+        assert!(words.contains("REPEAT ") && !words.contains("WALRUS WINS"), "a finished hand goes straight to betting: {words}");
+        assert_eq!(rig.cards.solo.bets.total(), 0);
         let now = economy::bet_unit(rig.igloo.get());
         let chips = nearest_bet(rules::in_shells(25, unit.into()), now, MAX_BET.min(rules::chips_in(rig.igloo.get().shells, now)));
-        assert_eq!(rig.cards.solo.bets.on[1].main, chips);
-        let really = rules::in_shells(chips.into(), now) == rules::in_shells(25, unit.into());
-        assert_eq!(words.contains("same as last time"), really, "{unit} {same}: {words}");
+        let worth = Money { unit: now, play: false }.short(chips);
+        assert!(words.contains(&format!("REPEAT {}", worth.to_uppercase())), "{unit}: {words}");
     }
 }
 

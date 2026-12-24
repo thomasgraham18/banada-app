@@ -16,11 +16,16 @@ mod draw;
 pub(super) mod drag;
 pub(super) mod flights;
 pub(super) mod ice;
+mod keys;
 pub(super) mod labels;
 mod motion;
 pub(super) mod places;
 pub(super) mod rack;
 pub(super) mod spot;
+mod why;
+
+/// How long a refusal is said, in seconds.
+const SAID: f64 = 2.4;
 
 use banada_ui::decks::Look;
 use crate::services::voices;
@@ -36,6 +41,7 @@ use eframe::egui::{self, layers::ShapeIdx, pos2, vec2, Painter, Rect};
 pub(super) use drag::{pile_at, Draggable, Dropped};
 pub(super) use draw::{ink, Xf};
 pub(super) use flights::{Flight, Flights, Knock, Pile};
+pub(super) use why::Why;
 pub(super) use places::{Move, Place, Places, Spot, Width};
 
 /// The chips of a full rack. A screen with fewer says so in `Places::chips`.
@@ -122,6 +128,8 @@ pub(super) struct Scene {
     real: f64,
     /// Something that never stands still was drawn this frame.
     breathes: bool,
+    /// Why a chip was just refused: over which spot, and until when.
+    note: Option<(Spot, String, f64)>,
 }
 
 impl Scene {
@@ -193,6 +201,31 @@ impl Scene {
         self.motion.nudge(what.key());
     }
 
+    /// Say over `at` why nothing went there.
+    pub fn refuse(&mut self, at: Spot, words: String) {
+        self.note = Some((at, words, self.real + SAID));
+    }
+
+    fn paint_note(&mut self, ui: &egui::Ui, places: &Places) {
+        let Some((at, words, until)) = &self.note else { return };
+        if self.real >= *until {
+            self.note = None;
+            return;
+        }
+        let painter = ui.painter();
+        let size = places.font(places.pick(14.0, 12.0));
+        let text = painter.layout_no_wrap(words.clone(), kit::mono_bold(size), ink::TEXT);
+        let pad = vec2(places.len(12.0), places.len(7.0));
+        let over = places.at(places.spot_at(*at)) - vec2(0.0, places.len(places.r * 1.25));
+        let half = text.size() / 2.0 + pad;
+        let x = over.x.clamp(places.rect.left() + half.x, (places.rect.right() - half.x).max(places.rect.left() + half.x));
+        let area = Rect::from_center_size(egui::pos2(x, over.y), half * 2.0);
+        painter.rect(area, places.len(10.0), draw::rgb(0x070b1f), egui::Stroke::new(places.len(1.6), ink::WARM), egui::StrokeKind::Inside);
+        painter.galley(area.min + pad, text, ink::TEXT);
+        crate::shell::games::tabletop::named(ui, area, words);
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(*until - self.real));
+    }
+
     /// Mr. Walrus behind his table. Paint the table after him.
     pub fn walrus(&mut self, painter: &Painter, places: &Places) {
         self.mark(painter);
@@ -262,7 +295,7 @@ impl Scene {
         let at = places.at(pos2(slid.x + shake, rest.y));
         let d = places.len(places.width(width));
         let words = if plain || places.small && width == Width::UNDER { String::new() } else { say(lying) };
-        let shapes = chips::pile(painter, at, d, places.small, &chips::stack(lying, &self.flights.values), &words);
+        let shapes = chips::pile(painter, self.look.chips, at, d, places.small, &chips::stack(lying, &self.flights.values), &words);
         let (w, h, down) = self.flights.squash(pile, self.now);
         let about = at + vec2(0.0, 0.03 * d);
         draw::paint(painter, shapes, Xf { scale: vec2(w, h), shift: vec2(0.0, places.len(down) * h), ..Xf::about(about) });
@@ -271,8 +304,10 @@ impl Scene {
     /// The end of a frame: the chips in the air, over everything, and the next
     /// frame asked for while anything moves.
     pub fn finish(&mut self, ui: &egui::Ui, places: &Places, say: &dyn Fn(u64) -> String) {
+        self.flights.set = self.look.chips;
         self.flights.paint(ui.painter(), places, self.now, say);
         self.jolt(ui);
+        self.paint_note(ui, places);
         // Held by the hand, not by the table: a blow does not shake it.
         self.paint_held(ui, places, say, &self.faces);
         if self.moves && (self.moving() || self.breathes) && kit::smooth::watched(ui.ctx()) {

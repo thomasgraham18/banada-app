@@ -40,6 +40,9 @@ pub struct Market {
     /// The Cards tab, and the deck looked at there.
     on_cards: bool,
     deck: Option<banada_ui::decks::Deck>,
+    /// The Chips tab, and the set looked at there.
+    on_chips: bool,
+    chip_set: Option<banada_ui::chip_sets::ChipSet>,
     /// The last tab, which sells no `Item`s, and what is looked at there.
     on_village: bool,
     village: village::VillageTab,
@@ -85,13 +88,19 @@ impl Columns {
 impl Market {
     /// Open at the Village tab.
     pub fn show_village(&mut self) {
-        (self.on_cards, self.on_village, self.village) = (false, true, Default::default());
+        (self.on_cards, self.on_chips, self.on_village, self.village) = (false, false, true, Default::default());
     }
 
     /// Open at the Cards tab, looking at `deck` (debug previews).
     #[cfg(debug_assertions)]
     pub fn show_cards(&mut self, deck: banada_ui::decks::Deck) {
-        (self.on_cards, self.on_village, self.deck) = (true, false, Some(deck));
+        (self.on_cards, self.on_chips, self.on_village, self.deck) = (true, false, false, Some(deck));
+    }
+
+    /// Open at the Chips tab, looking at `set` (debug previews).
+    #[cfg(debug_assertions)]
+    pub fn show_chips(&mut self, set: banada_ui::chip_sets::ChipSet) {
+        (self.on_cards, self.on_chips, self.on_village, self.chip_set) = (false, true, false, Some(set));
     }
 
     #[cfg(test)]
@@ -168,6 +177,8 @@ impl Market {
             self.village.body(ui, fit, at, desk, week, y, lowest)
         } else if self.on_cards {
             self.deck_shelves(ui, sheet, at, desk, y, lowest)
+        } else if self.on_chips {
+            self.chip_shelves(ui, sheet, at, desk, y, lowest)
         } else {
             let save = desk.igloo.get();
             let items = self.tab.listed(save, today);
@@ -202,6 +213,8 @@ impl Market {
                 self.village.stage(ui, fit, place, desk, week)
             } else if self.on_cards {
                 self.deck_stage(ui, fit, place, desk)
+            } else if self.on_chips {
+                self.chip_stage(ui, fit, place, desk)
             } else {
                 self.item_stage(ui, fit, place, desk, week, today)
             };
@@ -258,18 +271,20 @@ impl Market {
     /// The tabs, and the village's own beside them. Returns where the
     /// page goes on.
     fn tabs(&mut self, ui: &mut egui::Ui, fit: Fit, at: Columns, desk: &Desk, y: f32) -> f32 {
-        let labels: Vec<&str> = Tab::ALL.iter().map(|t| t.label()).chain(["Cards", "Village"]).collect();
+        let labels: Vec<&str> = Tab::ALL.iter().map(|t| t.label()).chain(["Cards", "Chips", "Village"]).collect();
         let chosen = match (self.on_cards, self.on_village) {
             (true, _) => Tab::ALL.len(),
-            (_, true) => Tab::ALL.len() + 1,
+            (_, true) => Tab::ALL.len() + 2,
+            _ if self.on_chips => Tab::ALL.len() + 1,
             _ => Tab::ALL.iter().position(|&t| t == self.tab).unwrap_or(0),
         };
-        let wide = 760.0_f32.min(at.left);
+        let wide = 860.0_f32.min(at.left);
         if let Some(i) = fit.segmented(ui, fit.rect(0.0, y, wide, 54.0), &labels, chosen) {
             match Tab::ALL.get(i) {
-                Some(&tab) => (self.tab, self.looking_at, self.on_cards, self.on_village) = (tab, None, false, false),
-                None if i == Tab::ALL.len() => (self.on_cards, self.on_village, self.deck) = (true, false, desk.igloo.get().deck),
-                None => (self.on_cards, self.on_village, self.village) = (false, true, Default::default()),
+                Some(&tab) => (self.tab, self.looking_at, self.on_cards, self.on_chips, self.on_village) = (tab, None, false, false, false),
+                None if i == Tab::ALL.len() => (self.on_cards, self.on_chips, self.on_village, self.deck) = (true, false, false, desk.igloo.get().deck),
+                None if i == Tab::ALL.len() + 1 => (self.on_cards, self.on_chips, self.on_village, self.chip_set) = (false, true, false, desk.igloo.get().chip_set),
+                None => (self.on_cards, self.on_chips, self.on_village, self.village) = (false, false, true, Default::default()),
             }
             self.trying = None;
             ui.ctx().request_repaint();
@@ -290,7 +305,10 @@ impl Market {
         if self.on_cards {
             words.push_str("Your deck is used in Igloo 21, Igloo Hold'em and the hands of the day. ");
         }
-        if !self.on_village && !self.on_cards && self.tab == Tab::Corner {
+        if self.on_chips {
+            words.push_str("Your chips are used in Igloo 21. ");
+        }
+        if !self.on_village && !self.on_cards && !self.on_chips && self.tab == Tab::Corner {
             words.push_str("Everything you put out stands in your yard. Arrange, on Home, moves it around. ");
         }
         // Weeks turn on Mondays; 1970 began on a Thursday.

@@ -113,6 +113,8 @@ pub(in crate::shell::games) struct Flights {
     knocks: Vec<Hit>,
     /// What the rack's chips are worth, the least first.
     pub values: Vec<u64>,
+    /// The player's chip set.
+    pub set: Option<banada_ui::chip_sets::ChipSet>,
     /// Off: everything is where it goes at once.
     pub moves: bool,
 }
@@ -255,7 +257,7 @@ impl Flights {
             // The pile it would make, so that its chips add up to its number.
             let pile = chips::stack(f.amount, &self.values);
             let at = places.at(spot);
-            let shapes = chips::pile(painter, at, places.len(d), places.small, &pile, &say(f.amount));
+            let shapes = chips::pile(painter, self.set, at, places.len(d), places.small, &pile, &say(f.amount));
             let about = at + vec2(0.0, places.len(0.03 * d));
             draw::paint(painter, shapes, Xf { scale: vec2(size, size), ..Xf::about(about) });
         }

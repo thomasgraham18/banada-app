@@ -396,10 +396,10 @@ impl Felt<'_> {
             let even = round.even_money();
             let (title, sentence) = if even { ("Even money?", &words.even) } else { ("Insurance?", &words.insure) };
             // No thanks to both, in its button's colour.
-            let says = (book && can(Play::Decline)).then_some(Move::Hit);
+            let says = (book && can(Play::Decline)).then_some(Move::Surrender);
             labels::question(ui, p, &mut show.scene, round.dealer.len() as u64, title, sentence, says);
             let other = if even { (Move::Stand, "Even money".to_owned(), "take it now", Play::EvenMoney) } else { (Move::Stand, words.insure_name.clone(), words.cost.as_str(), Play::Insure) };
-            vec![(Move::Hit, "No thanks".to_owned(), "play on without it", Play::Decline), other]
+            vec![(Move::Surrender, "No thanks".to_owned(), "play on without it", Play::Decline), other]
         } else {
             vec![
                 (Move::Double, "Double".to_owned(), words.double.as_str(), Play::Double),
@@ -418,12 +418,23 @@ impl Felt<'_> {
             let (like, says) = book_words(best);
             labels::book(ui, p, &mut show.scene, h as u64, p.hand_x(h, round.hands.len()), p.book, like, says);
         }
-        // Hit and Stand keep their places.
-        let kinds: Vec<Move> = offered.iter().map(|o| o.0).collect();
         let mut play = None;
-        for ((which, name, under, what), rect) in offered.iter().zip(p.moves(&kinds)) {
-            if rack::move_button(ui, p, rect, *which, name, under, open) {
-                play = Some(*what);
+        if asking {
+            // Over Hit and Stand, which stay where they are.
+            if !offered.is_empty() {
+                rack::resting_keys(ui, p);
+            }
+            for ((which, name, under, what), rect) in offered.iter().zip(p.answers()) {
+                if rack::answer_button(ui, p, rect, *which, name, under, open, *what != Play::Decline) {
+                    play = Some(*what);
+                }
+            }
+        } else {
+            let kinds: Vec<Move> = offered.iter().map(|o| o.0).collect();
+            for ((which, name, under, what), rect) in offered.iter().zip(p.moves(&kinds)) {
+                if rack::move_button(ui, p, rect, *which, name, under, open) {
+                    play = Some(*what);
+                }
             }
         }
         play

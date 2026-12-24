@@ -565,17 +565,13 @@ pub fn deal_with<B: Bank + ?Sized>(bank: &mut B, stake: Stake, sides: [u32; 3], 
 /// Deal to one to `MAX_PLACES` places at once, for shells: each place's bet and
 /// side bets. All of it must be in the purse before any of it is taken. The
 /// places are dealt to and played in this order. `spots`: where each is on the
-/// table (`Table::spots`). The top bet is the whole table's: more places share
-/// it, so that a round can never swing more than one place alone can.
+/// table (`Table::spots`). Each place has its own top bet, as at a real table.
 pub fn deal_places<B: Bank + ?Sized>(bank: &mut B, places: &[(u32, [u32; 3])], spots: &[u8], seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
     if !(1..=MAX_PLACES).contains(&places.len()) {
         return Err("One to three hands.");
     }
     if spots.len() != places.len() || spots.iter().enumerate().any(|(i, s)| usize::from(*s) >= MAX_PLACES || spots[..i].contains(s)) {
         return Err("Each hand needs its own place.");
-    }
-    if places.iter().map(|p| u64::from(p.0)).sum::<u64>() > u64::from(bank.limits().1) {
-        return Err("That's over the table's top bet.");
     }
     let places: Vec<_> = places.iter().map(|&(bet, sides)| (Stake::Shells(bet), sides)).collect();
     lay(bank, &places, if places.len() == 1 && spots == [1] { &[] } else { spots }, seed)
@@ -1663,12 +1659,13 @@ mod tests {
         assert!(s.table.beside.is_empty());
     }
 
-    /// The top bet is shared, and each place knows where on the table it is.
+    /// Each place has its own top bet, and knows where on the table it is.
     #[test]
     fn places_share_the_top_bet_and_keep_their_spots() {
         let mut s = rich();
         s.shells = 10_000;
-        assert!(deal_places(&mut s, &[(150, [0; 3]), (55, [0; 3])], &[1, 0], || 5).is_err());
+        // Each hand has its own top bet, and no more than that.
+        assert!(deal_places(&mut s, &[(201, [0; 3]), (55, [0; 3])], &[1, 0], || 5).is_err());
         assert!(deal_places(&mut s, &[(5, [0; 3]), (5, [0; 3])], &[1, 1], || 5).is_err());
         assert!(deal_places(&mut s, &[(5, [0; 3])], &[3], || 5).is_err());
         assert_eq!(s.shells, 10_000);

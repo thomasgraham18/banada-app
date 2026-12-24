@@ -242,7 +242,7 @@ impl FriendsTable {
             (format!("Add {face} shells to the bet"), face)
         });
         let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &chips[i].1, name: &chips[i].0 });
-        if let Some(i) = rack::rack(ui, &p, &mut self.anim.scene, &chips, self.bet.picked, free) {
+        if let Some(i) = rack::rack(ui, &p, &mut self.anim.scene, &chips, self.bet.lit(), free) {
             press = Some((Press::Chip(i), Spot::Rack(i as u8)));
         }
         let most = self.bet.most(affords);
@@ -279,11 +279,16 @@ impl FriendsTable {
         };
         let labels: Vec<&str> = chips.iter().map(|c| c.label).collect();
         let look = Draggable { open: free, labels: &labels, bets: &lies, takes: &taking, spots: &spots };
+        let away = self.anim.scene.clicked_away(ui, &p, CHIPS.len(), &spots);
         // What lay there before what is dragged off.
         let mut was = before;
         match self.anim.scene.drag(ui, &p, &look) {
+            Some(Dropped::Refused { chip, at, .. }) => {
+                (self.bet.picked, self.bet.up) = (chip, true);
+                self.refuse(press_at(at), affords, &worth);
+            }
             Some(Dropped::Put { chip, at, from, .. }) => {
-                self.bet.picked = chip;
+                (self.bet.picked, self.bet.up) = (chip, true);
                 press = Some((press_at(at), from));
             }
             Some(Dropped::Off { place, at, from }) => {
@@ -314,8 +319,15 @@ impl FriendsTable {
             }
             None => {}
         }
+        if away {
+            self.bet.up = false;
+        }
         if let Some((what, from)) = press {
-            match self.bet.press(what, affords) {
+            let done = self.bet.press(what, affords);
+            if done.is_err() {
+                self.refuse(what, affords, &worth);
+            }
+            match done {
                 Ok(()) => self.anim.pressed(before, (self.bet.main, self.bet.sides), from),
                 Err(No::Bet) => self.anim.scene.nudge(Nudge::Pile(Pile::Bet(Ring::Middle))),
                 Err(No::Spot) => self.anim.scene.nudge(Nudge::Ring(Ring::Middle)),
@@ -326,6 +338,14 @@ impl FriendsTable {
             }
             ui.ctx().request_repaint();
         }
+        if self.bet.main > 0 && !doubles {
+            let why = match () {
+                _ if room > 0 => "too big for ×2".to_owned(),
+                _ if self.bet.main >= MAX_BET => format!("{} max", worth(MAX_BET.into())),
+                _ => "no shells".to_owned(),
+            };
+            rack::greyed_why(ui, &p, &why);
+        }
         let now = (self.bet.main, self.bet.sides);
         self.ring_chips(ui, &p, now, &worth);
         self.on_ring = self.bet.total();
@@ -334,32 +354,49 @@ impl FriendsTable {
         let fun = if n < MIN_BET { FUN_BET } else { n };
         let coral = p.coral();
         let rect = Rect::from_min_size(pos2(coral.right() + p.pick(14.0, 10.0), coral.top() + p.pick(6.0, 3.0)), vec2(p.pick(150.0, 120.0), coral.height() - p.pick(12.0, 6.0)));
-        if rack::move_button(ui, &p, rect, crate::shell::games::full_table::Move::Surrender, "Play for fun", "no shells", free) {
+        if rack::door_button(ui, &p, rect, "Play for fun", "no shells", free) {
             self.on_ring = 0;
             self.place(ui, desk, answer, fun, [0; 3], true);
             return;
         }
-        let words = match beside {
-            _ if n == 0 => "Bet".to_owned(),
-            0 => format!("Bet {}", worth(n.into())),
-            side => format!("Bet {} + {}", worth(n.into()), worth(side.into())),
+        let words = match n {
+            0 => "Bet".to_owned(),
+            n => format!("Bet {}", worth((n + beside).into())),
         };
         let limits = format!("bet {} to {}", worth(MIN_BET.into()), worth(MAX_BET.into()));
         let under = match () {
             _ if n == 0 => "put a chip on your bet",
             _ if affords < MIN_BET || affords < n + beside => "not enough shells",
             _ if n < MIN_BET => limits.as_str(),
-            _ if beside > 0 => "your bet and your side bets",
-            _ if others_to_bet(answer) => "cards come when everybody has bet",
-            _ => "cards come right away",
+            _ => "",
         };
         let can = free && n >= MIN_BET && n + beside <= affords;
-        if rack::coral(ui, &p, &words, under, can) {
+        // Nothing down: Repeat stands where Bet goes.
+        if let Some((main, sides)) = self.bet.again().filter(|_| self.bet.total() == 0) {
+            let sides = if takes { sides } else { [0; 3] };
+            let need = main + sides.iter().sum::<u32>();
+            let enough = need <= affords;
+            let under = if enough { "" } else { "not enough shells" };
+            if rack::coral(ui, &p, &format!("Repeat {}", worth(need.into())), under, free && enough) && self.bet.press(Press::Repeat(main, sides), affords).is_ok() {
+                self.anim.pressed((0, [0; 3]), (main, sides), Spot::Purse);
+                ui.ctx().request_repaint();
+            }
+        } else if rack::coral(ui, &p, &words, under, can) {
             let sides = self.bet.sides;
             self.bet.placed(n);
             self.on_ring = 0;
             self.place(ui, desk, answer, n, sides, false);
         }
+    }
+
+    /// Say on the spot why `what` put nothing there.
+    fn refuse(&mut self, what: Press, affords: u32, worth: &dyn Fn(u64) -> String) {
+        let at = match what {
+            Press::Side(i) => Spot::Tab(Ring::Middle, i as u8),
+            _ => Spot::Bet(Ring::Middle),
+        };
+        let words = self.bet.why(what, affords).words(&worth(MAX_BET.into()), &worth(rules::SIDE_MAX.into()));
+        self.anim.scene.refuse(at, words);
     }
 
     /// Put a bet down: held and saved first, sent by `poll`.
@@ -468,7 +505,7 @@ impl FriendsTable {
         } else {
             pot = coral;
         }
-        rack::move_button(ui, &p, pot, crate::shell::games::full_table::Move::Surrender, "Play for the pot", "ten rounds, for shells", true).then_some(Nav::Go(Page::GameNight))
+        rack::door_button(ui, &p, pot, "Play for the pot", "ten rounds, for shells", true).then_some(Nav::Go(Page::GameNight))
     }
 }
 

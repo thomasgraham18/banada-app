@@ -191,13 +191,17 @@ impl Solo {
         shown
     }
 
-    /// The last hand's `(spot, chips)` bets for shells.
-    fn last_bets(table: &Table) -> Vec<(usize, u32)> {
+    /// The last hand's bets for shells, side bets and all.
+    fn last_round(table: &Table) -> Vec<(usize, PlaceBet)> {
         table
             .rounds()
             .enumerate()
             .filter_map(|(i, r)| match r.stake {
-                Stake::Shells(n) => Some((table.spot(i), n)),
+                Stake::Shells(n) => {
+                    let mut bet = PlaceBet { main: n, sides: [0; 3] };
+                    r.sides.iter().for_each(|s| bet.sides[usize::from(kind_at(s.kind))] = s.chips);
+                    Some((table.spot(i), bet))
+                }
                 _ => None,
             })
             .collect()
@@ -206,26 +210,15 @@ impl Solo {
     /// Keep the bets in today's chips and within the purse.
     fn mind_the_bets(&mut self, save: &IglooSave) {
         let unit = economy::bet_unit(save);
-        self.bets.remember(&Solo::last_bets(&save.table), save.table_unit);
         self.bets.at(unit, rules::chips_in(save.shells, unit));
         self.bets.treat = self.bets.treat.filter(|t| t.count(save) > 0);
     }
 
-    /// The table is clear: put each place's bet back.
-    fn put_back(&mut self, save: &IglooSave, fly: bool) {
+    /// The table is clear: nothing is on it until a chip or Repeat.
+    fn clear_table(&mut self, save: &IglooSave) {
         self.owes = false;
         self.mind_the_bets(save);
-        let unit = economy::bet_unit(save);
-        self.bets.put_back(unit, rules::chips_in(save.shells, unit));
-        if !fly || self.bets.treat.is_some() {
-            return;
-        }
-        for spot in 0..3 {
-            let n = self.bets.on[spot].main;
-            if n > 0 {
-                fly::back(&mut self.scene, place_at(spot), n);
-            }
-        }
+        self.bets.clear_for_next(economy::bet_unit(save));
     }
 
     /// Look at the table for the first time: what is there lies there.
@@ -246,7 +239,7 @@ impl Solo {
         let cleared = show.stage == show::Stage::Cleared;
         self.show = Some(show);
         if cleared && self.owes {
-            self.put_back(save, false);
+            self.clear_table(save);
         }
         self.scene.settle();
     }
@@ -298,7 +291,7 @@ impl Solo {
         }
         self.show = Some(show);
         if step == Step::Clear {
-            self.put_back(save, true);
+            self.clear_table(save);
         }
         wait
     }
@@ -341,8 +334,13 @@ impl Solo {
     fn dropped(&mut self, dropped: Dropped, save: &IglooSave) {
         match dropped {
             Dropped::Put { chip, place, at, from } => {
-                self.bets.picked = chip;
+                (self.bets.picked, self.bets.up) = (chip, true);
                 self.bet_from(press_at(place, at), save, Some(from));
+            }
+            Dropped::Refused { chip, place, at } => {
+                (self.bets.picked, self.bets.up) = (chip, true);
+                let (_, to, _) = ft::pile_at(place, at);
+                self.refuse(press_at(place, at), to, save);
             }
             Dropped::Peel { place, at, chip } => {
                 let (spot, side) = match at {
@@ -391,6 +389,14 @@ impl Solo {
         }
     }
 
+    /// Say on the spot why `press` put nothing there.
+    fn refuse(&mut self, press: Press, at: Spot, save: &IglooSave) {
+        let money = Money { unit: economy::bet_unit(save), play: false };
+        let purse = rules::chips_in(save.shells, economy::bet_unit(save));
+        let words = self.bets.why(press, purse).words(&money.short(rules::MAX_BET), &money.short(rules::SIDE_MAX));
+        self.scene.refuse(at, words);
+    }
+
     /// A press while betting: change the bets and send the chips that moved.
     fn bet(&mut self, press: Press, save: &IglooSave) {
         self.bet_from(press, save, None);
@@ -402,6 +408,13 @@ impl Solo {
         let (was, had_treat) = (self.bets.on, self.bets.treat.is_some());
         let full = self.bets.press(press, purse);
         self.problem = None;
+        if let Some(full) = full {
+            let at = match full {
+                Full::Pile(spot) | Full::Ring(spot) => Spot::Bet(place_at(spot)),
+                Full::Side(spot, side) => Spot::Tab(place_at(spot), side as u8),
+            };
+            self.refuse(press, at, save);
+        }
         match full {
             Some(Full::Pile(spot)) => {
                 let place = place_at(spot);
@@ -426,6 +439,7 @@ impl Solo {
             Press::Double => (Spot::Double, Width::both(40.0)),
             Press::Max => (Spot::Max, Width::both(40.0)),
             Press::Undo => (Spot::RackMiddle, Width::both(60.0)),
+            Press::Repeat(_) => (Spot::Purse, Width::both(30.0)),
             _ => (Spot::Rack(self.bets.picked as u8), Width::RACK),
         };
         let from = hand.unwrap_or(from);

@@ -183,7 +183,7 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
 fn hint(ui: &egui::Ui, places: &Places, words: &str) {
     let size = places.font(places.pick(15.0, 12.5));
     let style = tabletop::Type { font: text(size), spacing: 0.0, floor: tabletop::LEAST_WORDS, glow: false, caps: false };
-    let at = places.at(pos2(places.cx, places.clock + places.pick(10.0, 3.0)));
+    let at = places.at(pos2(places.cx, places.title + places.pick(26.0, 18.0)));
     let r = tabletop::words(ui.painter(), at, Align2::CENTER_CENTER, places.len(560.0), words, &style, kit::pal::muted());
     tabletop::named(ui, r, words);
 }
@@ -213,7 +213,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
 
     let faces = CHIPS.map(|v| (short(v), format!("{} chip", short(v))));
     let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &faces[i].0, name: &faces[i].1 });
-    if let Some(i) = rack::rack(ui, places, &mut solo.scene, &chips, bets.picked, open) {
+    if let Some(i) = rack::rack(ui, places, &mut solo.scene, &chips, bets.lit(), open) {
         pressed = Some(Press::Chip(i));
     }
     // The tour: a chip first, then Deal.
@@ -231,12 +231,23 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
         pressed = Some([Press::Undo, Press::Clear, Press::Double, Press::Max][i]);
     }
 
+    // Why ×2 or Max is greyed.
+    if treat.is_none() && bets.mains() > 0 && !bets.can_double(purse) {
+        let why = match () {
+            _ if bets.can_max(purse) => "too big for ×2".to_owned(),
+            _ if purse > bets.total() => format!("{} max", short(rules::MAX_BET)),
+            _ => "no shells".to_owned(),
+        };
+        rack::greyed_why(ui, places, &why);
+    }
+
     for at in [MIDDLE, 0, 2] {
         let place = place_at(at);
         let on = if treat.is_some() { Default::default() } else { bets.on[at] };
         let hand = ["left hand", "middle hand", "right hand"][at];
         if at != MIDDLE && on.main == 0 {
-            if treat.is_none() && spot::add_hand(ui, places, place, &format!("Add a hand: {hand}"), open) {
+            let closed = (bets.mains() > 0 && purse <= bets.total()).then_some("no shells");
+            if treat.is_none() && spot::add_hand(ui, places, place, &format!("Add a hand: {hand}"), open, closed) {
                 pressed = Some(Press::Ring(at));
             }
             continue;
@@ -294,6 +305,9 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     let labels: Vec<&str> = faces.iter().map(|f| f.0.as_str()).collect();
     let look = Draggable { open, labels: &labels, bets: &lies, takes: &takes, spots: &spots };
     let dropped = solo.scene.drag(ui, places, &look);
+    if solo.scene.clicked_away(ui, places, CHIPS.len(), &spots) {
+        solo.bets.up = false;
+    }
 
     // The chips lying there.
     let say = |n: u64| worth(money, n);
@@ -323,14 +337,10 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
         None => (bets.mains() > 0).then_some(Stake::Shells(bets.mains())),
     };
     let beside = if treat.is_some() { 0 } else { bets.side_total() };
-    let last: Vec<(usize, u32)> = Solo::last_bets(&save.table);
-    let same = match treat {
-        None => bets.same_as(&last, save.table_unit),
-        Some(_) => save.table.round.as_ref().map(|r| r.stake) == stake,
-    };
+    // "Deal" and the amount, side bets and all.
     let words = match stake {
         None => "Deal".to_owned(),
-        Some(s) if beside > 0 => format!("Deal {} + {}", stake_short(s, 1, money), short(beside)),
+        Some(Stake::Shells(n)) => format!("Deal {}", stake_short(Stake::Shells(n + beside), 1, money)),
         Some(s) => format!("Deal {}", stake_short(s, 1, money)),
     };
     let cant = match stake {
@@ -339,15 +349,8 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
         _ if treat.is_none() && bets.places().is_err() => Some(format!("bet {} or more", money.named(MIN_BET))),
         _ => None,
     };
-    // Every place wins as much again as is on it.
-    let win = stake.map(|s| signed(if_it_ends(s, Outcome::Win), money)).unwrap_or_default();
-    let under = match () {
-        _ if solo.problem.is_some() => solo.problem.unwrap_or_default().to_owned(),
-        _ if cant.is_some() => cant.clone().unwrap_or_default(),
-        _ if same => format!("same as last time · win {win}"),
-        _ if beside > 0 => "your bet and your side bets".to_owned(),
-        _ => format!("win {} more", win.trim_start_matches('+')),
-    };
+    // A second line only when there is something to say.
+    let under = solo.problem.map(str::to_owned).or_else(|| cant.clone()).unwrap_or_default();
     // A click too many on the result, or on Stand, must not deal.
     let wait = SKIP_AFTER - (time - solo.cleared_at);
     let rested = !solo.played || wait <= 0.0;
@@ -362,6 +365,16 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
             }
         }
         _ => {
+            let again = (stake.is_none() && beside == 0).then(|| bets.again(&Solo::last_round(&save.table), save.table_unit)).flatten();
+            if let Some(again) = again {
+                let need: u32 = again.iter().map(super::PlaceBet::total).sum();
+                let enough = need <= purse;
+                let under = if enough { "" } else { "not enough shells" };
+                if rack::coral(ui, places, &format!("Repeat {}", short(need)), under, open && rested && enough) {
+                    return Some(Pressed::Bet(Press::Repeat(again)));
+                }
+                return dropped.map(Pressed::Drop).or(pressed.map(Pressed::Bet));
+            }
             if open && rested && cant.is_none() {
                 kit::guide::mark(ui, crate::shell::tour::CARDS, places.area(places.coral()), kit::guide::Side::Above);
             }
@@ -573,13 +586,14 @@ fn question(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo, round: &Round, re
     // The book says no thanks to insurance and even money alike.
     let book = (ready && frame.desk.settings.get().book_shows(&frame.save.stats)).then_some(Move::Surrender);
     labels::question(ui, places, &mut solo.scene, solo.hand * 2 + u64::from(u32::MAX), q.title, &q.sentence, book);
-    let rects = places.moves(&[Move::Hit, Move::Stand]);
+    let rects = places.answers();
     kit::guide::mark(ui, crate::shell::tour::CARDS, places.area(rects[0]), kit::guide::Side::Above);
+    rack::resting_keys(ui, places);
     let mut pressed = None;
-    if rack::answer_button(ui, places, rects[0], Move::Surrender, "No thanks", q.no, ready) {
+    if rack::answer_button(ui, places, rects[0], Move::Surrender, "No thanks", q.no, ready, false) {
         pressed = Some(Reply::Decline);
     }
-    if (round.even_money() || can_insure) && rack::answer_button(ui, places, rects[1], Move::Double, q.shows, &q.yes, ready) {
+    if (round.even_money() || can_insure) && rack::answer_button(ui, places, rects[1], Move::Double, q.shows, &q.yes, ready, true) {
         pressed = Some(if round.even_money() { Reply::EvenMoney } else { Reply::Insure });
     }
     pressed

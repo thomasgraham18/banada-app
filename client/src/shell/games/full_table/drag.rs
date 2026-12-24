@@ -61,6 +61,8 @@ pub(in crate::shell::games) enum Dropped {
     Put { chip: usize, place: Place, at: At, from: Spot },
     /// The chips of a spot, off the table.
     Off { place: Place, at: At, from: Spot },
+    /// Rack chip `chip` let go on a spot that won't have it.
+    Refused { chip: usize, place: Place, at: At },
     /// The top chip of a spot, worth `chip`, off by a right click.
     Peel { place: Place, at: At, chip: u32 },
 }
@@ -148,6 +150,16 @@ impl Scene {
         None
     }
 
+    /// A click that is on no chip of the rack and no spot: the picked chip is
+    /// put down.
+    pub fn clicked_away(&self, ui: &egui::Ui, places: &Places, chips: usize, spots: &[(Place, At)]) -> bool {
+        let at = ui.input(|i| i.pointer.primary_clicked().then(|| i.pointer.interact_pos()).flatten());
+        at.is_some_and(|p| {
+            let chip = (0..chips).any(|i| places.at(places.rack_chip(i)).distance(p) <= places.len(places.rack_d) / 2.0 + 1.0);
+            !chip && under(places, spots, p).is_none()
+        })
+    }
+
     fn let_go(&mut self, places: &Places, look: &Draggable, held: Held, p: Pos2, open: bool) -> Option<Dropped> {
         let from = held_at(places, p);
         match held {
@@ -159,7 +171,7 @@ impl Scene {
                 let amount = self.flights.values.get(chip).copied().unwrap_or(0);
                 let home = Flight::new(amount, from, Spot::Rack(chip as u8), self.now);
                 self.flights.fly(home.widths(Width::RACK, Width::RACK).ms(HOME_MS));
-                None
+                under(places, look.spots, p).filter(|_| open).map(|(place, at)| Dropped::Refused { chip, place, at })
             }
             Held::Bet(place, at, amount) => {
                 let (pile, spot, width) = pile_at(place, at);
@@ -193,11 +205,11 @@ impl Scene {
         let (shapes, across) = match held {
             Held::Chip(i) => {
                 let d = places.len(places.rack_d) * 1.05;
-                (chips::face(painter, at, d, i, label.get(i).map_or("", |s| s)), d)
+                (chips::face(painter, self.look.chips, at, d, i, label.get(i).map_or("", |s| s)), d)
             }
             Held::Bet(place, spot, amount) => {
                 let d = places.len(places.width(pile_at(place, spot).2));
-                let shapes = chips::pile(painter, at, d, places.small, &chips::stack(amount, &self.flights.values), &say(amount));
+                let shapes = chips::pile(painter, self.look.chips, at, d, places.small, &chips::stack(amount, &self.flights.values), &say(amount));
                 (shapes, d)
             }
         };

@@ -7,7 +7,16 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- **Igloo 21's betting screen has room:** the chips stand clear of the bets and the outer hands spread out.
+- The table starts each round empty, and a big **Repeat** puts back every hand and side bet of the last one.
+- Each of your hands has its own top bet, and a chip that can't go somewhere says why.
+- A click anywhere else puts your chip down, and the Deal button just says Deal and the amount.
+
 ### Added
+- **Chip sets** for Igloo 21 in the Snow Market, under Chips: one to match each deck but Under the
+  Kraken, each bought on its own for the deck's price.
+- **A Tactical deck**: matte black with chevrons.
 - **A Games tab** beside Brick by Brick, straight to Mr. Walrus's game room.
 - **Mr. Walrus reacts** at Igloo 21: a chuckle, a laugh, a hum or a grumble at how your hand goes.
 - **The igloo sounds like one:** faint wind and a crackling fire at Igloo 21, with its own switch.

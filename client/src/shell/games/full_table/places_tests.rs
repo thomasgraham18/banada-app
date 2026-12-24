@@ -30,12 +30,12 @@ fn the_layout_is_the_drawings() {
     let p = Places::new(Rect::from_min_size(Pos2::ZERO, vec2(1920.0, 1080.0)));
     assert!(!p.small);
     assert!(p.s == 1.2 && (p.vw - 1600.0).abs() < 0.01 && (p.vh - 900.0).abs() < 0.01 && p.e.abs() < 0.01);
-    for (got, drawn) in [(p.yb, 262.0), (p.rx, 660.0), (p.cy, 302.0), (p.ry, 450.0), (p.spot, 657.0), (p.act, 808.0)] {
+    for (got, drawn) in [(p.yb, 262.0), (p.rx, 660.0), (p.cy, 302.0), (p.ry, 450.0), (p.spot, 662.0), (p.act, 808.0)] {
         assert!((got - drawn).abs() < 0.01, "{got} {drawn}");
     }
     let p = Places::new(Rect::from_min_size(Pos2::ZERO, vec2(960.0, 620.0)));
     assert!(p.small && p.s == 1.0);
-    assert_eq!((p.cx, p.yb, p.rx, p.spot, p.ring(Place::Left).x), (480.0, 152.0, 398.0, 410.0, 290.0));
+    assert_eq!((p.cx, p.yb, p.rx, p.spot, p.ring(Place::Left).x), (480.0, 152.0, 398.0, 420.0, 292.0));
     assert_eq!(p.vh, 620.0);
     // High and narrow or wide: never more than 1.4 points a unit.
     assert_eq!(Places::new(Rect::from_min_size(Pos2::ZERO, vec2(3440.0, 1440.0))).s, 1.4);

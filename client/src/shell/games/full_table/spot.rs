@@ -208,7 +208,7 @@ fn ring(ui: &egui::Ui, places: &Places, scene: &mut Scene, at: Place, empty: boo
 
 /// A place not yet taken: a thin, quiet, smaller ring with "+ hand" in it. It
 /// never glows. True: clicked.
-pub(in crate::shell::games) fn add_hand(ui: &mut egui::Ui, places: &Places, at: Place, name: &str, enabled: bool) -> bool {
+pub(in crate::shell::games) fn add_hand(ui: &mut egui::Ui, places: &Places, at: Place, name: &str, enabled: bool, closed: Option<&str>) -> bool {
     let c = places.at(places.ring(at));
     let (rx, ry) = (places.len(places.r * 0.8), places.len(places.r * 0.8 * FLAT));
     let points = draw::ellipse(c, rx, ry);
@@ -216,10 +216,11 @@ pub(in crate::shell::games) fn add_hand(ui: &mut egui::Ui, places: &Places, at: 
     let on_it = |p: Option<Pos2>| p.is_none_or(|p| inside(&points, p));
     let hot = enabled && (response.has_focus() || response.hovered() && on_it(response.hover_pos()));
     let painter = ui.painter();
-    let edge = if hot { ink::CYAN } else { ink::LINE };
+    let hot = hot && closed.is_none();
+    let edge = if hot { ink::CYAN } else { ink::LINE.gamma_multiply(if closed.is_some() { 0.45 } else { 1.0 }) };
     painter.extend(draw::dashed(&points, places.len(6.0), places.len(5.0), places.len(1.2), edge));
     let style = mono(places, places.pick(13.0, 11.5), 0.06, true);
-    top::words(painter, c, Align2::CENTER_CENTER, rx * 1.8, "+ hand", &style, if hot { ink::CYAN } else { ink::MUTED });
+    top::words(painter, c, Align2::CENTER_CENTER, rx * 1.8, closed.unwrap_or("+ hand"), &style, if hot { ink::CYAN } else { ink::MUTED });
     if response.has_focus() {
         painter.add(draw::closed(draw::ellipse(c, rx + places.len(3.0), ry + places.len(3.0)), places.len(2.0), FOCUS));
     }
