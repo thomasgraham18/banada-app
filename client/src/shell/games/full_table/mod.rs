@@ -10,6 +10,7 @@
 //! paints in this order: `scene.begin`, `ice::wall`, `scene.walrus`,
 //! `ice::table`, everything on the table, `scene.finish`.
 
+mod auras;
 mod cards;
 pub(super) mod chips;
 mod draw;
@@ -39,6 +40,9 @@ use banada_core::blackjack::Card;
 use crate::services::card_sounds::{self, Cue};
 use eframe::egui::{self, layers::ShapeIdx, pos2, vec2, Painter, Rect};
 
+pub(super) use auras::{Phase, Read};
+#[cfg(all(debug_assertions, feature = "ui-testing"))]
+pub(crate) use auras::PREVIEW as AURA;
 pub(super) use drag::{pile_at, Draggable, Dropped};
 pub(super) use draw::{ink, Xf};
 pub(super) use flights::{Flight, Flights, Knock, Pile};
@@ -119,6 +123,8 @@ pub(super) struct Scene {
     drag: Option<drag::Drag>,
     /// Your own stack, to play with.
     heap: toys::Heap,
+    /// Fire on your chips.
+    pub auras: auras::Auras,
     faces: Vec<String>,
     /// How the player's cards look.
     pub look: Look,
@@ -146,6 +152,7 @@ impl Scene {
         (self.now, self.moves, self.breathes) = (now, moves, false);
         (self.flights.moves, self.flights.values) = (moves, values.to_vec());
         self.motion.begin(now, moves);
+        self.auras.begin(now);
     }
 
     /// Something big lands `after` seconds from now: a tiny freeze and a shake.
@@ -333,10 +340,24 @@ impl Scene {
         };
         let cut = stack.len().saturating_sub(high);
         stack.drain(..cut);
+        // The aura is told where its top is and how high its side.
+        let kind = match pile {
+            Pile::Seat(_) => auras::Kind::Theirs,
+            Pile::Side(..) => auras::Kind::Side,
+            _ => auras::Kind::Main,
+        };
+        let (n, lift) = (stack.len(), chips::lift(stack.len()) * d / 100.0);
+        let at = if kind == auras::Kind::Main { at - vec2(0.0, self.auras.hop(at, d) * 0.6) } else { at };
+        self.auras.bet(kind, at + vec2(0.0, chips::sits(n) * d / 100.0 - lift * n.saturating_sub(1) as f32), d, lift * n as f32);
         let shapes = chips::pile(painter, at, d, &stack, &words);
         let (w, h, down) = self.flights.squash(pile, self.now);
         let about = at + vec2(0.0, 0.03 * d);
         draw::paint(painter, shapes, Xf { scale: vec2(w, h), shift: vec2(0.0, places.len(down) * h), ..Xf::about(about) });
+    }
+
+    /// The dark round a round that is worth a lot, right after the table.
+    pub fn dusk(&self, painter: &Painter, places: &Places) {
+        self.auras.dusk(painter, places);
     }
 
     /// The end of a frame: the chips in the air, over everything, and the next

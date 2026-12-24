@@ -72,8 +72,12 @@ pub(in crate::shell::games) fn stack(ui: &mut egui::Ui, places: &Places, scene: 
     let size = places.len(d);
     // One chip with its face's middle at `face`; only the lowest of a pile
     // throws a shadow.
-    let chip = |colour: usize, face: egui::Pos2, shadow: bool| {
-        let at = places.at(face) - vec2(0.0, chips::sits(1) * size / 100.0);
+    let auras = &mut scene.auras;
+    let mut chip = |colour: usize, face: egui::Pos2, shadow: bool| {
+        let face = places.at(face);
+        let face = face - vec2(0.0, auras.hop(face, size));
+        auras.chip(face, size, chips::lift(1) * size / 100.0);
+        let at = face - vec2(0.0, chips::sits(1) * size / 100.0);
         let mut shapes = chips::pile(&painter, at, size, &[colour], "");
         if !shadow {
             shapes.remove(0);

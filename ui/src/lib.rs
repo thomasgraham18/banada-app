@@ -19,6 +19,7 @@ pub mod decks;
 mod drawn;
 pub mod feel;
 pub mod finish;
+pub mod fire;
 pub mod fit;
 pub mod fonts;
 pub mod form;

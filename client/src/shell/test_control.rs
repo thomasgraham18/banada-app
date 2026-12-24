@@ -513,6 +513,15 @@ impl App {
                 self.go(Page::Igloo21);
                 self.test_state()
             }
+            // What rides (0 to 3 top bets), the run (0 to 3), and `beat`; no
+            // numbers: as the table says.
+            "aura" => {
+                let level = first.map(|w| number(Some(w), 3usize)).transpose()?;
+                let run = words.next().map(|w| number(Some(w), 3usize)).transpose()?;
+                let beat = words.next() == Some("beat");
+                *crate::shell::games::AURA.lock().unwrap_or_else(|e| e.into_inner()) = level.map(|m| (m.min(3), run.unwrap_or(0).min(3), beat));
+                self.test_state()
+            }
             "unit" => {
                 let unit = number(first, Shells::PURSE)?;
                 self.need_buddy()?;

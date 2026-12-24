@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::shell::games::full_table::{
-    pile_at, rack,
+    self as ft, pile_at, rack,
     spot::{self, At, PlaceLook, TabLook},
     Draggable, Dropped, Nudge, Pile, Place as Ring, Spot, Width,
 };
@@ -47,11 +47,15 @@ impl FriendsTable {
             } else {
                 self.in_for(ui, felt, answer, chair);
             }
+            self.burn(ui, felt, answer, chair, false);
             self.reactions(ui, &p, time);
             return;
         }
-        felt.my_hands(ui, &mut self.anim, answer);
+        // The chips and the fire on them first: no flame covers a card.
         self.stakes_of_mine(ui, felt, answer, chair, ended);
+        self.burn(ui, felt, answer, chair, ended);
+        felt.my_hands(ui, &mut self.anim, answer);
+        self.said_of_mine(ui, felt, answer, chair, ended);
         self.reactions(ui, &p, time);
 
         if dealt && !answer.over {
@@ -85,6 +89,42 @@ impl FriendsTable {
             Phase::Asking | Phase::Picking if cloth.lies(answer, seat) => self.picks(ui, felt, desk, answer, chair, !waiting && rested),
             _ => {}
         }
+    }
+
+    /// The fire on your chips, by what the table shows. A friend, their name,
+    /// their cards and their bet stay clear of it.
+    fn burn(&mut self, ui: &egui::Ui, felt: &Felt, answer: &Answer, chair: &Chair, ended: bool) {
+        let (p, cloth) = (&felt.places, felt.cloth);
+        let sides: u32 = words::side_chips(&chair.sides).iter().sum();
+        let (phase, riding) = if felt.bare {
+            let down = if chair.bet > 0 { chair.bet + sides } else { self.bet.main + self.bet.sides.iter().sum::<u32>() };
+            (ft::Phase::Bet, down)
+        } else {
+            let bet = if chair.bet > 0 { chair.bet } else { chair.past_bet };
+            let hands: u32 = chair.hands.iter().map(|h| 1 + u32::from(h.doubled)).sum();
+            let phase = match () {
+                () if ended => ft::Phase::Result,
+                () if answer.over && cloth.open => ft::Phase::Walrus,
+                () => ft::Phase::Play,
+            };
+            (phase, bet * hands + sides + chair.insured)
+        };
+        for i in 0..4 {
+            let (seat, k) = (p.seat(i), p.pick(1.0, 0.66));
+            for (y, half) in [(-18.0, vec2(50.0, 52.0)), (24.0, vec2(46.0, 26.0))] {
+                self.anim.scene.auras.keep_clear(p.at(seat.buddy + vec2(0.0, y * k)), half * p.len(k));
+            }
+        }
+        let read = ft::Read {
+            phase,
+            round: answer.round,
+            riding: if chair.fun { 0 } else { riding.into() },
+            top: MAX_BET,
+            drawn: cloth.walrus,
+            net: chair.gain.filter(|_| ended).unwrap_or(0),
+            wins: None,
+        };
+        self.anim.scene.burn(ui, p, &read);
     }
 
     /// Your chips under your hands, and a side bet that came in.
@@ -129,6 +169,7 @@ impl FriendsTable {
             });
             let tabs: [TabLook; 3] = std::array::from_fn(|i| TabLook { kind: kinds[i], name: kinds[i].name(), says: &shown[i].1, chips: lying.sides[i], won: shown[i].0.as_deref() });
             spot::still_tabs(ui, p, show::my_hand(0, of), &tabs);
+            spot::keep_won(&mut self.anim.scene, p, show::my_hand(0, of), &tabs);
         }
         for (i, &n) in lying.sides.iter().enumerate() {
             if n == 0 {
@@ -137,6 +178,13 @@ impl FriendsTable {
             let (spot, width) = show::Show::side_spot(i, of);
             self.anim.scene.pile(ui.painter(), p, Pile::Side(Ring::Middle, i as u8), n.into(), spot, width, &amount, false);
         }
+    }
+
+    /// What is said over your cards: insurance, and a side bet that came in.
+    fn said_of_mine(&mut self, ui: &egui::Ui, felt: &Felt, answer: &Answer, chair: &Chair, ended: bool) {
+        let p = &felt.places;
+        let amount = felt::amounts_of(chair);
+        let (chips, of) = (|n: u32| amount(n.into()), chair.hands.len());
         if chair.insured > 0 && !answer.over && of > 0 {
             let at = show::my_hand(0, of);
             let low = p.mine_y + p.mine_w * 1.4 - p.pick(13.0, 10.0);

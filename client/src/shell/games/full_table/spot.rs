@@ -240,6 +240,16 @@ fn tab_face(painter: &Painter, places: &Places, c: Pos2, i: usize, tab: &TabLook
     line(painter, places, at.x, at.y, align, room, tab.won.unwrap_or(tab.name), &style, color);
 }
 
+/// What a side bet won stays free of the fire on the chips.
+pub(in crate::shell::games) fn keep_won(scene: &mut Scene, places: &Places, at: HandAt, tabs: &[TabLook; 3]) {
+    let c = places.at(places.hand_ring(HandAt { h: 0, ..at }));
+    for (i, won) in tabs.iter().enumerate().filter_map(|(i, t)| Some((i, t.won?))) {
+        let half = vec2(places.label(places.pick(12.5, 10.5)) * 0.34 * won.chars().count() as f32, places.len(places.r * 0.24));
+        let out = [-1.0, 0.0, 1.0][i] * half.x;
+        scene.auras.keep_clear(round(places, c, i, 0.0, OUT + 0.28) + vec2(out, 0.0), half * 1.15);
+    }
+}
+
 /// A place not yet taken: a dashed, smaller ring with "+ hand" in it. True:
 /// clicked.
 pub(in crate::shell::games) fn add_hand(ui: &mut egui::Ui, places: &Places, at: Place, name: &str, enabled: bool, closed: Option<&str>) -> bool {

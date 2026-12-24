@@ -107,6 +107,7 @@ pub(super) fn room(ui: &egui::Ui, places: &Places, show: &mut show::Show, print:
     ice::wall(ui.painter(), places);
     show.scene.walrus(ui.painter(), places);
     ice::table(ui.painter(), places);
+    show.scene.dusk(ui.painter(), places);
     if print {
         ice::board(ui, places, true, 1.0);
     }

@@ -10,6 +10,8 @@ mod daily;
 mod fair;
 mod friends_table;
 mod full_table;
+#[cfg(all(debug_assertions, feature = "ui-testing"))]
+pub(super) use full_table::AURA;
 mod holdem;
 pub(in crate::shell) mod levels;
 mod market;
