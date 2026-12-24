@@ -7,10 +7,10 @@
 
 mod sync;
 
-use mccp_panel::Header;
+use crate::pages::{packs::PacksTab, Tab};
 
 use crate::{
-    app::{chrome, App, Screen},
+    app::{App, Screen},
     config, minecraft_page,
     prism_page::{self, PrismDo},
 };
@@ -51,7 +51,7 @@ fn after_panel(app: &mut App) {
     app.mcserver.panel.start_warning = prism_page::friends_warning(app);
     if app.mcserver.panel.take_fix_asked() {
         if let Some(pack) = app.prism.server_pack().map(str::to_owned) {
-            app.go(Screen::Minecraft);
+            app.go_to(Screen::Packs, Tab::Packs(PacksTab::Minecraft));
             prism_page::perform(app, PrismDo::Show(pack));
         }
     }
@@ -69,20 +69,34 @@ pub fn shut_down(app: &mut App) {
 }
 
 pub fn draw(app: &mut App, ui: &mut eframe::egui::Ui) {
-    chrome(ui, app, Screen::McServer);
     // Compare with Prism here too, for the warning on Start.
     let packs = minecraft_page::packs(app);
     prism_page::update(app, &packs);
     app.mcserver.panel.start_warning = prism_page::friends_warning(app);
-    let header = Header {
-        kicker: None,
-        title: "Server",
-        subtitle: Some("The Minecraft server your friends join: run it, watch it, and choose its mods."),
-    };
+    give_faces(app);
     let mut target = sync::ToPrism::new(app);
-    app.mcserver.panel.draw(ui, &mut app.config.mc, &header, Some(&mut target));
+    app.mcserver.panel.draw_page(ui, &mut app.config.mc, Some(&mut target));
     if target.copied {
         app.prism.look_again();
     }
     after_panel(app);
+}
+
+/// Friends stand as their own buddies where the panel names a player: whoever's
+/// account has that Minecraft name. The owner also goes by the name picked
+/// under "Which one is you".
+fn give_faces(app: &mut App) {
+    crate::pages::today::keep_read(app);
+    let me = app.config.mc.me.to_lowercase();
+    let mut faces = std::collections::BTreeMap::new();
+    for person in &app.today.people {
+        let Some(buddy) = person.buddy else { continue };
+        if person.own && !me.is_empty() {
+            faces.insert(me.clone(), buddy);
+        }
+        if let Some(name) = &person.minecraft {
+            faces.insert(name.to_lowercase(), buddy);
+        }
+    }
+    app.mcserver.panel.faces = faces;
 }

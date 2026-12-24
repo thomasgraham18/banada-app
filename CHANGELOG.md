@@ -33,12 +33,42 @@ Semantic Versioning.
   a volume slider and an off switch in Settings.
 - **The buddies have voices:** short made-up words when your buddy, Ellie or Mr. Walrus speaks, and a rare
   remark from Hunter. Settings has a volume slider and off switches.
+- Banada Admin's "Tell everyone" can also reach Discord and players in Minecraft.
+- On Banada Admin's Server page: heal a player, see their health, level and deaths, start again with more
+  memory after a crash that ran out of it, see what changed around each backup, and hear when the mods are
+  ready for a new Minecraft.
+- Banada Admin says the likely reason for a friend's report when the facts show one.
+- Banada Admin's Release page lists the last versions and what each brought, and marks which one your friends
+  have and which only your own PCs have.
+- A friend's card in Banada Admin says how long they have played on your Minecraft server, once their
+  Minecraft name is known.
+- "Add a song" on Banada Admin's Bot page: type a name and Banada Bot plays it in the voice channel you are in.
 
 ### Changed
+- **Banada Admin is redrawn, every page, to look like Banada itself.** Eight pages instead of ten, with
+  what gets used most first: Today, Release, Friends, Buddies, Server, Packs, Bot and Setup. It fits any
+  window, from small to ultrawide.
+- In Banada Admin, Today is the village: the lighthouse is the site, the snow fort the Minecraft server, and
+  friends stand where they are. Under it is what needs doing, with a button for each.
+- Banada Admin's "Who gets in" is one place: open for only me, friends or anyone, who is asking, own PCs,
+  codes and who is blocked.
+- Restarting the Minecraft server from Banada Admin asks first, and can warn players and back up.
 - **Calmer auras:** your aura is now one thing: a little light that circles your buddy, a rune ring in
   the snow or a band of northern light, in your colours. It stays faint until you win, level up or give
   your buddy a pat or a treat, and then it flares.
 - Hats, glasses and scarves fit every kind of buddy at every age.
+
+### Fixed
+- In Banada Admin, an error now stays on screen until you press OK or something newer is said.
+- Banada Admin finds everyone who is waiting to come in, including a member who hasn't signed in, and the
+  counts agree on every page. Blocking someone names who else would be shut out, and says if it didn't work.
+- Banada Admin offers "Pick a buddy" and "Leave them out" for everyone again, and asks before signing
+  someone out of several PCs.
+- On Banada Admin's Server page you can type a number past the end of a slider, kick a player straight
+  from the list, and see why Start is greyed. Today shows a planned restart too, with a button to cancel it.
+- The backup made by a restart no longer pushes out Banada Admin's older scheduled backups.
+- Small fixes in Banada Admin: pop-up buttons stay in view in a small window, checking the bot's link saves
+  it first, and you can copy finished inbox items and a whole log.
 
 ## [0.100.0] - 2026-12-24
 

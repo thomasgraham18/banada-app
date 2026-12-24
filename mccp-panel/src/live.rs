@@ -37,13 +37,96 @@ pub(super) struct LiveUi {
     /// The scheduled restart is waiting for its backup to finish.
     pub(super) restart_after_backup: bool,
     /// The schedule setting being typed.
-    schedule_text: Option<String>,
+    pub(super) schedule_text: Option<String>,
+    /// A restart asked for with a warning time.
+    asked: Option<Asked>,
+}
+
+/// "Restart in 5 minutes", pressed by the owner.
+struct Asked {
+    at: Instant,
+    backup: bool,
+    warned_1: bool,
 }
 
 impl LiveUi {
     /// A new process: start the watching over.
     pub(super) fn reset(&mut self) {
         *self = LiveUi { schedule_text: self.schedule_text.take(), ..LiveUi::default() };
+    }
+
+    /// (CPU %, memory bytes), oldest first.
+    pub(super) fn history(&self) -> impl Iterator<Item = &(f32, u64)> {
+        self.history.iter()
+    }
+
+    /// How long until the daily restart.
+    pub(super) fn next_in(&self) -> Option<Duration> {
+        Some(self.next_restart?.saturating_duration_since(Instant::now()))
+    }
+
+    /// How long until the restart the owner asked for.
+    pub(super) fn asked_left(&self) -> Option<Duration> {
+        Some(self.asked.as_ref()?.at.saturating_duration_since(Instant::now()))
+    }
+
+    /// The owner changed their mind (or pressed Stop).
+    pub(super) fn call_off(&mut self) {
+        self.asked = None;
+    }
+
+    /// The daily restart's time changed: "05:00", or empty for never.
+    pub(super) fn set_restart_at(&mut self, s: &mut Settings, at: &str) {
+        s.restart_at = at.to_owned();
+        self.next_restart = None;
+    }
+}
+
+/// Restart after `delay`, telling the players now and again at 1 minute.
+/// There is only ever one such restart: asking again takes its place.
+pub(super) fn plan_restart(page: &mut McServerUi, delay: Duration, backup: bool) -> Result<(), String> {
+    let running = page.process.as_ref().filter(|p| p.state() == State::Running);
+    let Some(p) = running else { return Err("The server isn't running.".to_owned()) };
+    if !delay.is_zero() {
+        let minutes = delay.as_secs().div_ceil(60) as usize;
+        let words = mcplayers::say(&format!("The server restarts in {}.", banada_ui::plural(minutes, "minute")));
+        p.send(&words).map_err(|e| e.to_string())?;
+    }
+    page.live.asked = Some(Asked { at: Instant::now() + delay, backup, warned_1: delay <= Duration::from_secs(60) });
+    Ok(())
+}
+
+/// The Server page's and the panel's "Restart in 5 minutes".
+pub(super) fn ask_restart(page: &mut McServerUi, minutes: u64, backup: bool) {
+    if let Err(why) = plan_restart(page, Duration::from_secs(minutes * 60), backup) {
+        page.message = Some((why, true));
+    }
+}
+
+/// The warnings are over: restart, after a backup when asked. Never under a
+/// backup that is already being made.
+pub(super) fn restart_now(page: &mut McServerUi, s: &mut Settings, backup_first: bool, why: &str) {
+    let Some(p) = &page.process else { return };
+    page.live.next_restart = None;
+    page.live.warned_5 = false;
+    page.live.warned_1 = false;
+    page.live.asked = None;
+    p.note(why);
+    crate::log::info(format!("{} of the Minecraft server", why.trim_end_matches('.').to_lowercase()));
+    let _ = p.send(&mcplayers::say("Restarting now. Back in a minute!"));
+    if page.backups.busy() {
+        // Never stop the server under a zip: restart when it's done.
+        page.live.restart_after_backup = true;
+    } else if backup_first {
+        page.live.restart_after_backup = true;
+        backups::start(page, s, true);
+        if !page.backups.busy() {
+            // The backup couldn't start: restart anyway.
+            page.live.restart_after_backup = false;
+            super::perform(page, s, Do::Restart);
+        }
+    } else {
+        super::perform(page, s, Do::Restart);
     }
 }
 
@@ -54,6 +137,7 @@ pub(super) fn tick(page: &mut McServerUi, s: &mut Settings) {
     let Some(p) = &page.process else { return };
     let state = p.state();
     if !state.is_alive() {
+        page.live.asked = None;
         return;
     }
     let live = &mut page.live;
@@ -84,9 +168,22 @@ pub(super) fn tick(page: &mut McServerUi, s: &mut Settings) {
     // The daily restart (not while the app is changing the mods).
     if page.hold.is_some() {
         page.live.next_restart = None;
+        page.live.asked = None;
         return;
     }
     let live = &mut page.live;
+    if let Some(asked) = &mut live.asked {
+        if state == State::Stopping {
+            live.asked = None;
+        } else if asked.at <= Instant::now() {
+            let backup = asked.backup;
+            restart_now(page, s, backup, "Restart, as asked.");
+            return;
+        } else if !asked.warned_1 && asked.at.saturating_duration_since(Instant::now()) <= Duration::from_secs(60) {
+            asked.warned_1 = true;
+            let _ = p.send(&mcplayers::say("The server restarts in 1 minute."));
+        }
+    }
     let Some(at) = at else {
         live.next_restart = None;
         return;
@@ -107,26 +204,7 @@ pub(super) fn tick(page: &mut McServerUi, s: &mut Settings) {
     if !left.is_zero() {
         return;
     }
-    live.next_restart = None;
-    live.warned_5 = false;
-    live.warned_1 = false;
-    p.note("Scheduled restart.");
-    crate::log::info("scheduled restart of the Minecraft server");
-    let _ = p.send(&mcplayers::say("Restarting now. Back in a minute!"));
-    if page.backups.busy() {
-        // Never stop the server under a zip: restart when it's done.
-        page.live.restart_after_backup = true;
-    } else if backup_first {
-        page.live.restart_after_backup = true;
-        backups::start(page, s, true);
-        if !page.backups.busy() {
-            // The backup couldn't start: restart anyway.
-            page.live.restart_after_backup = false;
-            super::perform(page, s, Do::Restart);
-        }
-    } else {
-        super::perform(page, s, Do::Restart);
-    }
+    restart_now(page, s, backup_first, "Scheduled restart.");
 }
 
 /// The Performance card on Overview.
@@ -201,9 +279,8 @@ pub(super) fn schedule(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Setting
             if r.lost_focus() || (r.changed() && (text.is_empty() || mcstats::parse_clock(text).is_some())) {
                 let value = text.trim().to_owned();
                 if (value.is_empty() || mcstats::parse_clock(&value).is_some()) && value != s.restart_at {
-                    s.restart_at = value;
+                    page.live.set_restart_at(s, &value);
                     page.settings_changed = true;
-                    page.live.next_restart = None;
                 }
             }
             ui.label(RichText::new("this PC's time; empty for never").color(kit::pal::muted()));

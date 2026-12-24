@@ -207,16 +207,34 @@ pub fn is_auto(file: &str, level_name: &str) -> bool {
 /// (at least one), and the newest of each of the last [`KEEP_DAYS`] days that
 /// have one. Nothing else in the folder is touched. Returns what was deleted.
 pub fn prune(server: &Path, level_name: &str, latest: usize) -> Vec<String> {
+    prune_days(server, level_name, latest, KEEP_DAYS)
+}
+
+/// [`prune`], keeping one a day for `keep_days` days.
+pub fn prune_days(server: &Path, level_name: &str, latest: usize, keep_days: usize) -> Vec<String> {
+    prune_kind(server, level_name, latest, keep_days, false)
+}
+
+/// [`prune_days`] for the backups taken because a restart asked for one. The
+/// two kinds are counted apart (by the note beside each), so that restarting
+/// never costs a backup the schedule made, nor the other way round.
+pub fn prune_restarts(server: &Path, level_name: &str, latest: usize, keep_days: usize) -> Vec<String> {
+    prune_kind(server, level_name, latest, keep_days, true)
+}
+
+fn prune_kind(server: &Path, level_name: &str, latest: usize, keep_days: usize, restarts: bool) -> Vec<String> {
     let dir = server.join(BACKUPS_FOLDER);
+    let before_restart = |f: &str| crate::mcnotes::read(server, f).is_some_and(|n| n.why == crate::mcnotes::Why::BeforeRestart);
     let files: Vec<String> = list_backups(server).into_iter().map(|b| b.file).collect();
     let mut auto: Vec<(&str, u32, &String)> =
         files.iter().filter_map(|f| auto_stamp(f, level_name).map(|(stamp, n)| (stamp, n, f))).collect();
+    auto.retain(|(_, _, f)| before_restart(f) == restarts);
     auto.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));
     let mut days: Vec<&str> = Vec::new();
     let mut deleted = Vec::new();
     for (i, (stamp, _, file)) in auto.into_iter().enumerate() {
         let day = &stamp[..10];
-        let newest_of_day = !days.contains(&day) && days.len() < KEEP_DAYS;
+        let newest_of_day = !days.contains(&day) && days.len() < keep_days;
         if newest_of_day {
             days.push(day);
         }
@@ -224,6 +242,7 @@ pub fn prune(server: &Path, level_name: &str, latest: usize) -> Vec<String> {
             continue;
         }
         if fs::remove_file(dir.join(file)).is_ok() {
+            crate::mcnotes::remove(server, file);
             deleted.push(file.clone());
         }
     }
@@ -483,6 +502,27 @@ mod tests {
         assert_eq!(crash_summary(&lines), ["Description: Exception in server tick loop", "java.lang.NullPointerException: boom"]);
         assert!(crash_report_since(&s, SystemTime::now() + std::time::Duration::from_secs(60)).is_none());
         let _ = fs::remove_dir_all(s);
+    }
+
+    #[test]
+    fn a_restarts_backups_and_the_schedules_are_tidied_apart() {
+        use crate::mcnotes::{self, Note, Why};
+        let s = temp("prune-restarts");
+        let dir = s.join(BACKUPS_FOLDER);
+        fs::create_dir_all(&dir).unwrap();
+        let name = |hour: u32| format!("world-2026-02-01_{hour:02}-00-00-auto.zip");
+        for hour in 0..6 {
+            fs::write(dir.join(name(hour)), b"zip").unwrap();
+            let why = if hour < 3 { Why::Schedule } else { Why::BeforeRestart };
+            mcnotes::write(&s, &name(hour), &Note { why, minecraft: None, mods: Vec::new() }).unwrap();
+        }
+        // The newest of all are restarts: they cost the schedule nothing.
+        assert!(prune_days(&s, "world", 3, 0).is_empty());
+        assert_eq!(prune_restarts(&s, "world", 1, 0), [name(4), name(3)]);
+        assert_eq!(prune_days(&s, "world", 1, 0), [name(1), name(0)]);
+        assert_eq!(list_backups(&s).len(), 2);
+        assert!(mcnotes::read(&s, &name(3)).is_none() && mcnotes::read(&s, &name(0)).is_none());
+        let _ = fs::remove_dir_all(&s);
     }
 
     #[test]

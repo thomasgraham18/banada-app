@@ -19,6 +19,8 @@ pub enum Do {
     /// Ask where they last died; the answer is read by `parse_death`.
     AskDeath,
     Food,
+    /// Fill their health bar, and nothing else.
+    Heal,
     ToSpawn([i32; 3]),
     Freeze,
     Unfreeze,
@@ -81,6 +83,7 @@ pub fn commands(what: Do, name: &str, me: Option<&str>) -> Option<Vec<String>> {
         ],
         Do::AskDeath => vec![format!("data get entity {n} LastDeathLocation")],
         Do::Food => vec![format!("give {n} minecraft:cooked_beef 16")],
+        Do::Heal => vec![effect(n, "instant_health", "1", 4)],
         Do::ToSpawn([x, y, z]) => {
             vec![effect(n, "slow_falling", "10", 0), format!("execute in minecraft:overworld run tp {n} {x} {y} {z}")]
         }

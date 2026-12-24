@@ -14,13 +14,13 @@ use banada_core::{
     stall::{Motion, Pack, Picture, Place, Thing, MAX_ABOUT, MAX_NAME, NORMAL_PACE},
 };
 use banada_ui::{
-    self as kit,
     motion::{self, Moving},
-    neon,
+    panes::{self, Art, Btn, Card, Cta, Field, Page, Row, Size, AM, CY, ER, MUT},
+    sticker::Sticker,
 };
-use eframe::egui::{self, vec2, RichText, Sense, TextureHandle, TextureOptions};
+use eframe::egui::{self, vec2, Sense, TextureHandle, TextureOptions, UiBuilder};
 
-use crate::{app::App, config, layout, pictures_view::PicturesUi, theme::*};
+use crate::{app::App, config, pictures_view::PicturesUi};
 
 /// What the view keeps between frames.
 #[derive(Default)]
@@ -30,8 +30,8 @@ pub struct StallUi {
     editing: Option<String>,
     /// "Publish" was pressed: the question is open.
     asking: bool,
-    /// "Yes, publish" was pressed up top.
-    publish: bool,
+    /// "Taken off" is unfolded.
+    show_off: bool,
     /// When the list was published before the last press, so the form can be
     /// cleared once it has gone through.
     sent: Option<u64>,
@@ -120,7 +120,7 @@ fn texture(ctx: &egui::Context, hash: &Sha256, picture: impl FnOnce() -> Option<
 fn show_picture(ui: &mut egui::Ui, made: Option<&TextureHandle>, size: egui::Vec2, moving: Moving, live: bool, clip: f32) {
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let Some(made) = made else {
-        kit::paint::neon_rect(ui.painter(), rect.shrink(4.0), 1.0, kit::pal::muted(), 0.0);
+        ui.painter().rect_stroke(rect.shrink(4.0), 8.0, egui::Stroke::new(1.0, panes::EDGE), egui::StrokeKind::Inside);
         return;
     };
     let drawn = made.size_vec2();
@@ -149,6 +149,9 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let pack = stall::published(&site);
     let locked = Access::read(&usage::dir_for_site(&site)).is_ok_and(|a| a.on);
     let busy = app.busy.is_some();
+    let p = Page::of(ui);
+    let k = p.k;
+    crate::pages::packs::status(app, ui, k);
     let state = &mut app.buddies_ui.stall;
     // The last press went through: a fresh form.
     if state.sent.is_some_and(|before| pack.as_ref().is_some_and(|p| p.issued != before)) {
@@ -164,18 +167,22 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     if !locked {
-        ui.label(RichText::new("Access control is off, so nobody gets these. Turn it on to share them with approved friends.").color(kit::pal::amber()));
-        ui.add_space(8.0);
+        panes::say(ui, k, 15.0, AM, "Access control is off, so nobody gets these. Turn it on to share them with approved friends.");
+        panes::gap(ui, k, 12.0);
     }
     let mut act = None;
-    let parts = [neon::column(1.0, 0), neon::column(1.1, 0), neon::column(1.1, 1)];
-    neon::columns(ui, &parts, |ui, part| match part {
-        0 => draw_list(ui, state, &site, pack.as_ref(), busy, &mut act),
-        1 => draw_form(ui, state, pack.as_ref(), &mut act),
-        _ => preview(ui, state, &site, pack.as_ref()),
-    });
-    if std::mem::take(&mut state.publish) {
-        act = Some(Act::Publish);
+    let columns = if p.small { 1 } else { 3 };
+    let mut column = |ui: &mut egui::Ui, i: usize| match i {
+        0 => draw_list(ui, p, state, &site, pack.as_ref(), busy, &mut act),
+        1 => draw_form(ui, p, state, pack.as_ref(), &mut act),
+        _ => preview(ui, p, state, &site, pack.as_ref(), busy, &mut act),
+    };
+    if columns == 1 {
+        for i in 0..3 {
+            column(ui, i);
+        }
+    } else {
+        panes::split(ui, k, columns, 26.0, column);
     }
     match act {
         Some(Act::New) => (state.form, state.editing, state.asking, state.sent) = (Form::default(), None, false, None),
@@ -219,56 +226,64 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-fn draw_list(ui: &mut egui::Ui, state: &StallUi, site: &Path, pack: Option<&Pack>, busy: bool, act: &mut Option<Act>) {
+fn draw_list(ui: &mut egui::Ui, p: Page, state: &mut StallUi, site: &Path, pack: Option<&Pack>, busy: bool, act: &mut Option<Act>) {
+    let k = p.k;
     let things: &[Thing] = pack.map_or(&[], |p| &p.things);
-    layout::card(ui, "On the stall", |_| (), |ui| {
+    let unreadable = pack.is_none() && site.join("stall.json").exists();
+    let on = things.iter().filter(|t| !t.off).count();
+    let side = if on > 0 { banada_ui::plural(on, "thing") } else { String::new() };
+    panes::sec(ui, k, "On the stall", &side, |ui| {
         if things.is_empty() {
-            let none = if pack.is_none() && site.join("stall.json").exists() { "The list on your site can't be read." } else { "Nothing yet." };
-            ui.label(RichText::new(none).color(kit::pal::muted()));
+            if unreadable {
+                panes::say(ui, k, 15.0, ER, "The list on your site can\u{2019}t be read.");
+            } else {
+                panes::empty(ui, k, Sticker::SnowFort, "Nothing yet", "Your own things for the Snow Market stand here.");
+            }
         }
         for thing in things.iter().filter(|t| !t.off) {
-            thing_row(ui, state, site, thing, busy, act);
+            thing_row(ui, p, state, site, thing, busy, act);
         }
         let off: Vec<&Thing> = things.iter().filter(|t| t.off).collect();
         if !off.is_empty() {
-            neon::fold(ui, "taken-off", "Taken off", &off.len().to_string(), false, |ui| {
+            let count = off.len().to_string();
+            let fold = Row::new("Taken off").value(&count, MUT).on(state.show_off).plain();
+            if fold.show(ui, k).clicked() {
+                state.show_off = !state.show_off;
+            }
+            if state.show_off {
                 for thing in off {
-                    thing_row(ui, state, site, thing, busy, act);
+                    thing_row(ui, p, state, site, thing, busy, act);
                 }
-            });
+            }
         }
     });
 }
 
-fn thing_row(ui: &mut egui::Ui, state: &StallUi, site: &Path, thing: &Thing, busy: bool, act: &mut Option<Act>) {
+fn thing_row(ui: &mut egui::Ui, p: Page, state: &StallUi, site: &Path, thing: &Thing, busy: bool, act: &mut Option<Act>) {
+    let k = p.k;
     ui.push_id(&thing.id, |ui| {
         // Moves only under the pointer: a whole list would be restless.
-        let row = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 56.0));
+        let row = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), k.l(64.0)));
         let hovered = ui.rect_contains_pointer(row);
-        kit::split_row(
-            ui,
-            |ui| {
-                let made = texture(ui.ctx(), &thing.sha256, || stall::picture(site, thing));
-                show_picture(ui, made.as_ref(), vec2(52.0, 52.0), moving(thing), hovered, 8.0);
-                ui.add_space(8.0);
-                ui.vertical(|ui| {
-                    let name = if state.editing.as_ref() == Some(&thing.id) { ACCENT } else { kit::pal::text() };
-                    ui.label(RichText::new(&thing.name).font(bold(14.0)).color(name));
-                    let from = thing.from.as_ref().map_or_else(String::new, |d| format!(" · from {d}"));
-                    ui.label(RichText::new(format!("{}{from}", thing.price.count())).color(kit::pal::text_body()));
+        let from = thing.from.as_ref().map_or_else(String::new, |d| format!(" \u{b7} from {d}"));
+        let sub = format!("{}{from}", thing.price.count());
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = k.l(10.0);
+            let made = texture(ui.ctx(), &thing.sha256, || stall::picture(site, thing));
+            show_picture(ui, made.as_ref(), k.v(52.0, 52.0), moving(thing), hovered, k.l(8.0));
+            ui.vertical(|ui| {
+                Row::new(&thing.name).sub(&sub).plain().on(state.editing.as_ref() == Some(&thing.id)).show_with(ui, k, |ui| {
+                    let how = if busy { Btn::Off } else { Btn::Quiet };
+                    if panes::button(ui, k, how, Size::Usual, "Edit", &format!("Edit {}", thing.name)).clicked() && !busy {
+                        *act = Some(Act::Edit(thing.id.clone()));
+                    }
+                    let words = if thing.off { "Put back" } else { "Take off" };
+                    if panes::button(ui, k, how, Size::Usual, words, &format!("{words} {}", thing.name)).clicked() && !busy {
+                        *act = Some(Act::SetOff(thing.id.clone(), !thing.off));
+                    }
                 });
-            },
-            |ui| {
-                // Right to left.
-                if kit::small_button(ui, if thing.off { "Put back" } else { "Take off" }, !busy) {
-                    *act = Some(Act::SetOff(thing.id.clone(), !thing.off));
-                }
-                if kit::small_button(ui, "Edit", !busy) {
-                    *act = Some(Act::Edit(thing.id.clone()));
-                }
-            },
-        );
-        neon::rule(ui);
+            });
+        });
     });
 }
 
@@ -278,165 +293,164 @@ fn missing(state: &StallUi, pack: Option<&Pack>) -> Option<&'static str> {
     state.form.words().err().or_else(|| (edited.is_none() && state.form.picked.is_none()).then_some("It needs a picture."))
 }
 
-/// The page's one coral button, up beside its title. It asks once more.
-pub fn publish_button(app: &mut App, ui: &mut egui::Ui) {
-    let Some(site) = app.ws.as_ref().map(|ws| ws.site()) else { return };
-    let pack = stall::published(&site);
-    let busy = app.busy.is_some();
-    let state = &mut app.buddies_ui.stall;
-    let edits = state.editing.is_some();
-    let lacks = missing(state, pack.as_ref());
+/// The thing as a friend gets it, and the page's one coral button. It asks
+/// once more.
+fn preview(ui: &mut egui::Ui, p: Page, state: &mut StallUi, site: &Path, pack: Option<&Pack>, busy: bool, act: &mut Option<Act>) {
+    let k = p.k;
+    let edited = state.editing.as_ref().and_then(|id| pack.and_then(|p| p.thing(id)));
+    let lacks = missing(state, pack);
     if lacks.is_some() {
         state.asking = false;
     }
-    let ready = lacks.is_none() && !busy;
-    if state.asking {
-        // Right to left: the coral one stays where the first press was.
-        if primary_button(ui, "Yes, publish", ready) {
-            state.publish = true;
-        }
-        if kit::small_button(ui, "Cancel", true) {
-            state.asking = false;
-        }
-    } else if primary_button(ui, if edits { "Publish the change…" } else { "Publish…" }, ready) {
-        state.asking = true;
-    }
-}
-
-/// The thing as a friend gets it.
-fn preview(ui: &mut egui::Ui, state: &StallUi, site: &Path, pack: Option<&Pack>) {
-    let edited = state.editing.as_ref().and_then(|id| pack.and_then(|p| p.thing(id)));
     let f = &state.form;
-    neon::panel(ui, kit::pal::cyan(), |ui| {
-        neon::heading(ui, "What friends see", |_| ());
-        let made = match edited {
-            Some(thing) => texture(ui.ctx(), &thing.sha256, || stall::picture(site, thing)),
-            None => f.picked.as_ref().and_then(|p| texture(ui.ctx(), &Sha256::of_bytes(&p.bytes), || Some(p.picture.clone()))),
-        };
-        let wide = ui.available_width().min(380.0);
+    let made = match edited {
+        Some(thing) => texture(ui.ctx(), &thing.sha256, || stall::picture(site, thing)),
+        None => f.picked.as_ref().and_then(|p| texture(ui.ctx(), &Sha256::of_bytes(&p.bytes), || Some(p.picture.clone()))),
+    };
+    let motion = Moving {
+        movement: f.movement(),
+        sky: edited.map_or(f.sky, |t| t.place() == Some(Place::Sky)),
+        phase: edited.map_or(0.0, |t| motion::phase(&t.id)),
+    };
+    let picture = |ui: &mut egui::Ui, rect: egui::Rect| {
+        let wide = rect.width().min(k.l(380.0));
+        let size = vec2(wide, (wide * 0.5).min(rect.height()));
+        let at = egui::Rect::from_center_size(rect.center(), size);
+        let mut child = ui.new_child(UiBuilder::new().max_rect(at));
+        show_picture(&mut child, made.as_ref(), size, motion, true, k.l(11.0));
+    };
+    let name = if f.name.trim().is_empty() { "Its name" } else { f.name.trim() };
+    let price = Shells::typed(&f.number, f.step).filter(|p| !p.is_zero());
+    let buy = price.map_or_else(|| "Buy".to_owned(), |p| format!("Buy \u{b7} {} {}", p.short(), if p == 1u32 { "shell" } else { "shells" }));
+    let about = f.about.trim();
+    let asking = state.asking;
+    let edits = state.editing.is_some();
+    let mut pressed = None;
+    Card::new("What friends see", CY).title_size(30.0).centred().art(Art::Paint(&picture)).art_high(220.0).show(ui, p, |ui| {
+        panes::says(ui, k, name, about);
+        panes::gap(ui, k, 10.0);
         ui.vertical_centered(|ui| {
-            let motion = Moving {
-                movement: f.movement(),
-                sky: edited.map_or(f.sky, |t| t.place() == Some(Place::Sky)),
-                phase: edited.map_or(0.0, |t| motion::phase(&t.id)),
-            };
-            show_picture(ui, made.as_ref(), vec2(wide, wide * 0.4), motion, true, 11.0);
-            let name = if f.name.trim().is_empty() { "Its name" } else { f.name.trim() };
-            ui.label(RichText::new(name).font(bold(16.0)).color(kit::pal::warm_white()));
-            ui.label(RichText::new(f.about.trim()).font(regular(12.5)).color(kit::pal::text()));
-            let price = Shells::typed(&f.number, f.step).filter(|p| !p.is_zero());
-            let words = price.map_or_else(|| "Buy".to_owned(), |p| format!("Buy · {} {}", p.short(), if p == 1u32 { "shell" } else { "shells" }));
-            kit::secondary_button(ui, &words, true);
+            // Only how it looks: nothing is bought here.
+            panes::btn(ui, k, Btn::Quiet, &buy);
         });
-        ui.add_space(8.0);
-        if let Some(missing) = missing(state, pack) {
-            neon::note(ui, missing);
-        } else if state.asking {
-            ui.label(RichText::new("Friends see this within the hour.").color(kit::pal::amber()));
-        } else {
-            neon::note(ui, "Publish it with the button up top.");
+        panes::gap(ui, k, 14.0);
+        if let Some(missing) = lacks {
+            panes::says(ui, k, "", missing);
+            panes::gap(ui, k, 10.0);
+        } else if asking {
+            panes::say(ui, k, 14.0, AM, "Friends see this within the hour.");
+            panes::gap(ui, k, 10.0);
         }
-    });
-}
-
-/// Still or one of the movements, and how fast.
-fn movement(ui: &mut egui::Ui, f: &mut Form) {
-    ui.label(RichText::new("How it moves").color(kit::pal::text_body()));
-    ui.horizontal_wrapped(|ui| {
-        let choices = std::iter::once(None).chain(Motion::ALL.map(Some));
-        for choice in choices {
-            let label = choice.map_or("Still", Motion::label);
-            if kit::segmented(ui, [label], usize::from(f.motion != choice), [ACCENT], true).is_some() {
-                f.motion = choice;
+        let ready = lacks.is_none() && !busy;
+        if asking {
+            if panes::cta(ui, k, Cta::Full, "Yes, publish", ready).clicked() {
+                pressed = Some(true);
+            }
+            panes::gap(ui, k, 8.0);
+            if panes::btn_tall(ui, k, Btn::Quiet, "Cancel").clicked() {
+                pressed = Some(false);
+            }
+        } else {
+            let words = if edits { "Publish the change\u{2026}" } else { "Publish\u{2026}" };
+            if panes::cta(ui, k, Cta::Full, words, ready).clicked() {
+                state.asking = true;
             }
         }
     });
+    match pressed {
+        Some(true) => *act = Some(Act::Publish),
+        Some(false) => state.asking = false,
+        None => {}
+    }
+}
+
+/// Still or one of the movements, and how fast.
+fn movement(ui: &mut egui::Ui, p: Page, f: &mut Form) {
+    let k = p.k;
+    panes::lab(ui, k, "How it moves");
+    let choices: Vec<Option<Motion>> = std::iter::once(None).chain(Motion::ALL.map(Some)).collect();
+    let names: Vec<&str> = choices.iter().map(|c| c.map_or("Still", Motion::label)).collect();
+    let chosen = choices.iter().position(|c| *c == f.motion).unwrap_or(0);
+    if let Some(i) = panes::pick_named(ui, k, "How it moves", &names, chosen) {
+        f.motion = choices[i];
+    }
     if f.motion.is_some() {
-        ui.push_id("pace", |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Pace").color(kit::pal::text_body()));
-                let chosen = usize::from(f.pace.unwrap_or(NORMAL_PACE).saturating_sub(1));
-                if let Some(i) = kit::segmented(ui, ["Slow", "Normal", "Quick"], chosen, [ACCENT; 3], true) {
-                    f.pace = Some(i as u8 + 1);
-                }
-            });
-        });
+        panes::lab(ui, k, "Pace");
+        let chosen = usize::from(f.pace.unwrap_or(NORMAL_PACE).saturating_sub(1));
+        if let Some(i) = panes::seg(ui, k, &["Slow", "Normal", "Quick"], chosen) {
+            f.pace = Some(i as u8 + 1);
+        }
     }
 }
 
 /// Whether it stands or hangs.
-fn place(ui: &mut egui::Ui, sky: &mut bool) {
-    ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new("It").color(kit::pal::text_body()));
-        if let Some(i) = kit::segmented(ui, ["Stands on the ground", "Hangs in the sky"], usize::from(*sky), [ACCENT, ACCENT], true) {
-            *sky = i == 1;
-        }
-    });
+fn place(ui: &mut egui::Ui, p: Page, sky: &mut bool) {
+    panes::lab(ui, p.k, "It");
+    if let Some(i) = panes::seg(ui, p.k, &["Stands on the ground", "Hangs in the sky"], usize::from(*sky)) {
+        *sky = i == 1;
+    }
 }
 
-fn draw_form(ui: &mut egui::Ui, state: &mut StallUi, pack: Option<&Pack>, act: &mut Option<Act>) {
+fn draw_form(ui: &mut egui::Ui, p: Page, state: &mut StallUi, pack: Option<&Pack>, act: &mut Option<Act>) {
+    let k = p.k;
     let edited = state.editing.as_ref().and_then(|id| pack.and_then(|p| p.thing(id)));
     let title = if edited.is_some() { "Change a thing" } else { "Add a thing" };
-    let (another, ()) = layout::card(ui, title, |ui| edited.is_some() && kit::small_button(ui, "Add a new one instead", true), |ui| {
-        let f = &mut state.form;
-        // With a key, where it goes is asked before drawing: it changes what is drawn.
-        let mut place_asked = false;
-        if edited.is_none() {
-            if let Some(i) = kit::tabs(ui, &["From words", "From a file"], usize::from(state.from_file)) {
-                state.from_file = i == 1;
-            }
-            if state.from_file {
-                ui.horizontal_wrapped(|ui| {
-                    if outline_button(ui, "Pick a picture…", true) {
-                        *act = Some(Act::Choose);
-                    }
+    let mut another = false;
+    panes::sec_with(
+        ui,
+        k,
+        title,
+        |ui| another = edited.is_some() && panes::lk(ui, k, "Add a new one instead").clicked(),
+        |ui| {
+            let f = &mut state.form;
+            // With a key, where it goes is asked before drawing: it changes what is drawn.
+            let mut place_asked = false;
+            if edited.is_none() {
+                if let Some(i) = panes::seg(ui, k, &["From words", "From a file"], usize::from(state.from_file)) {
+                    state.from_file = i == 1;
+                }
+                if state.from_file {
+                    panes::bt(ui, k, |ui| {
+                        if panes::btn(ui, k, Btn::Line(CY), "Pick a picture\u{2026}").clicked() {
+                            *act = Some(Act::Choose);
+                        }
+                    });
                     let line = f.picked.as_ref().map_or("or drop one here: PNG, see-through background, at most 512 by 512 and 512 KB.", |p| &p.file);
-                    ui.label(RichText::new(line).color(kit::pal::muted()));
-                });
-            } else if let Some(dir) = config::dir() {
-                if state.pictures.has_key() {
-                    place(ui, &mut f.sky);
-                    place_asked = true;
+                    panes::fade(ui, k, line);
+                } else if let Some(dir) = config::dir() {
+                    if state.pictures.has_key() {
+                        place(ui, p, &mut f.sky);
+                        place_asked = true;
+                    }
+                    let chosen = f.picked.as_ref().map(|p| Sha256::of_bytes(&p.bytes));
+                    if let Some((bytes, picture)) = state.pictures.show(ui, k, &dir, f.sky, chosen) {
+                        (f.picked, f.refused) = (Some(Picked { file: "A drawn picture".to_owned(), bytes, picture }), None);
+                    }
+                } else {
+                    panes::say(ui, k, 14.0, ER, "Windows didn\u{2019}t say where to keep the key.");
                 }
-                let chosen = f.picked.as_ref().map(|p| Sha256::of_bytes(&p.bytes));
-                if let Some((bytes, picture)) = state.pictures.show(ui, &dir, f.sky, chosen) {
-                    (f.picked, f.refused) = (Some(Picked { file: "A drawn picture".to_owned(), bytes, picture }), None);
+                if let Some(why) = &f.refused {
+                    panes::say(ui, k, 14.0, ER, why);
                 }
-            } else {
-                ui.label(RichText::new("Windows didn't say where to keep the key.").color(kit::pal::error()));
+                for warning in f.picked.iter().flat_map(|p| p.picture.warnings()) {
+                    panes::say(ui, k, 14.0, AM, warning);
+                }
             }
-            if let Some(why) = &f.refused {
-                ui.label(RichText::new(why).color(kit::pal::error()));
+            panes::input(ui, k, &mut f.name, Field { label: "Name", hint: "Paper moon", limit: MAX_NAME, ..Field::default() });
+            panes::input(ui, k, &mut f.about, Field { label: "A line about it", hint: "A second moon, for nights when one is not enough.", limit: MAX_ABOUT, ..Field::default() });
+            if edited.is_none() && !place_asked {
+                place(ui, p, &mut f.sky);
             }
-            for warning in f.picked.iter().flat_map(|p| p.picture.warnings()) {
-                ui.label(RichText::new(warning).color(kit::pal::amber()));
-            }
-        }
-        let field = |ui: &mut egui::Ui, name: &str, text: &mut String, limit: usize, hint: &str| {
-            let label = ui.label(RichText::new(name).color(kit::pal::text_body()));
-            let edit = egui::TextEdit::singleline(text).char_limit(limit).hint_text(hint).desired_width(f32::INFINITY);
-            ui.add(edit).labelled_by(label.id);
-        };
-        field(ui, "Name", &mut f.name, MAX_NAME, "Paper moon");
-        field(ui, "A line about it", &mut f.about, MAX_ABOUT, "A second moon, for nights when one is not enough.");
-        if edited.is_none() && !place_asked {
-            place(ui, &mut f.sky);
-        }
-        ui.horizontal_wrapped(|ui| {
-            let label = ui.label(RichText::new("Price").color(kit::pal::text_body()));
-            ui.add(egui::TextEdit::singleline(&mut f.number).hint_text("5").desired_width(90.0)).labelled_by(label.id);
+            panes::field(ui, k, "Price", &mut f.number, "5");
+            panes::gap(ui, k, 8.0);
             let names: Vec<&str> = Shells::step_names().collect();
-            egui::ComboBox::from_id_salt("stall-price").selected_text(names.get(f.step).copied().unwrap_or("shells")).show_ui(ui, |ui| {
-                for (step, name) in names.iter().enumerate() {
-                    ui.selectable_value(&mut f.step, step, *name);
-                }
-            });
-        });
-        field(ui, "For sale from (optional)", &mut f.from, 10, "2027-03-01");
-
-        movement(ui, f);
-
-    });
+            if let Some(step) = panes::pick_named(ui, k, "Price in", &names, f.step) {
+                f.step = step;
+            }
+            panes::input(ui, k, &mut f.from, Field { label: "For sale from (optional)", hint: "2027-03-01", limit: 10, ..Field::default() });
+            movement(ui, p, f);
+        },
+    );
     if another {
         *act = Some(Act::New);
     }

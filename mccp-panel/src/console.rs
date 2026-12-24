@@ -81,25 +81,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, room: f32) -> Optio
             let hint = if alive { "Type a command, e.g. list or say hello (Enter sends)" } else { "Start the server to type commands" };
             let response = text_field_hint(ui, &mut page.command, alive, hint);
             let enter = response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-            if response.has_focus() && !page.history.is_empty() {
-                let (up, down) = ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown)));
-                if up {
-                    let pos = page.history_pos.map_or(page.history.len() - 1, |p| p.saturating_sub(1));
-                    page.history_pos = Some(pos);
-                    page.command = page.history[pos].clone();
-                } else if down {
-                    match page.history_pos {
-                        Some(p) if p + 1 < page.history.len() => {
-                            page.history_pos = Some(p + 1);
-                            page.command = page.history[p + 1].clone();
-                        }
-                        _ => {
-                            page.history_pos = None;
-                            page.command.clear();
-                        }
-                    }
-                }
-            }
+            history_keys(ui, page, &response);
             if (send || enter) && alive && !page.command.trim().is_empty() {
                 todo = Some(Do::Send(std::mem::take(&mut page.command)));
                 page.history_pos = None;
@@ -108,4 +90,28 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, room: f32) -> Optio
         });
     });
     todo
+}
+
+/// Up and Down in the command box walk through what was sent before.
+pub(super) fn history_keys(ui: &egui::Ui, page: &mut McServerUi, response: &egui::Response) {
+    if !response.has_focus() || page.history.is_empty() {
+        return;
+    }
+    let (up, down) = ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown)));
+    if up {
+        let pos = page.history_pos.map_or(page.history.len() - 1, |p| p.saturating_sub(1));
+        page.history_pos = Some(pos);
+        page.command = page.history[pos].clone();
+    } else if down {
+        match page.history_pos {
+            Some(p) if p + 1 < page.history.len() => {
+                page.history_pos = Some(p + 1);
+                page.command = page.history[p + 1].clone();
+            }
+            _ => {
+                page.history_pos = None;
+                page.command.clear();
+            }
+        }
+    }
 }

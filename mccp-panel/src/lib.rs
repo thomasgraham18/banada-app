@@ -16,6 +16,7 @@
 //! output is read by its own threads (`mccp_core::mcprocess`); this panel
 //! only looks at it once a frame.
 
+mod asked;
 mod backups;
 mod console;
 mod create;
@@ -26,7 +27,9 @@ mod live;
 mod mods;
 mod modsettings;
 pub mod motd;
+mod page;
 mod players;
+pub mod ready;
 mod settings;
 pub mod theme;
 mod update;
@@ -93,6 +96,16 @@ pub struct Settings {
     /// No automatic backup when nobody has played since the last one.
     #[serde(default = "yes", rename = "mc_backup_skip_idle")]
     pub backup_skip_idle: bool,
+    /// Automatic backups also keep one a day for this many days.
+    #[serde(default = "default_backup_days", rename = "mc_backup_days")]
+    pub backup_days: u32,
+    /// "Tell me when they're ready": mods that block a Minecraft update.
+    #[serde(default, rename = "mc_ready_for", skip_serializing_if = "Option::is_none")]
+    pub ready: Option<ready::ReadyAsk>,
+}
+
+fn default_backup_days() -> u32 {
+    mcbackup::KEEP_DAYS as u32
 }
 
 fn default_backup_keep() -> u32 {
@@ -126,6 +139,8 @@ impl Default for Settings {
             backup_hours: 0,
             backup_keep: default_backup_keep(),
             backup_skip_idle: true,
+            backup_days: default_backup_days(),
+            ready: None,
         }
     }
 }
@@ -209,6 +224,9 @@ impl Tab {
 
 #[derive(Default)]
 pub struct McServerUi {
+    /// How a player looks, by their name in small letters: Banada Admin knows
+    /// its friends' buddies. Empty in Banada Panel, which shows an igloo.
+    pub faces: std::collections::BTreeMap<String, banada_ui::buddy::Dressed>,
     /// The last reading of the chosen folder.
     pub scan: Option<Scan>,
     /// A reading in progress.
@@ -248,6 +266,8 @@ pub struct McServerUi {
     /// "New server" is open.
     create: Option<create::CreateUi>,
     update: update::UpdateUi,
+    ready: ready::ReadyUi,
+    page: page::PageUi,
     /// When the current process was started (to find its crash report).
     started_at: Option<SystemTime>,
     /// The crash report of the last crash: (file, first lines).
@@ -482,7 +502,7 @@ impl McServerUi {
     pub fn tail(&self, n: usize) -> Vec<String> {
         let Some(process) = &self.process else { return Vec::new() };
         process.with_console(|c| {
-            let lines: Vec<String> = c.lines().map(|l| l.text.clone()).collect();
+            let lines: Vec<String> = c.lines().filter(|l| !l.quiet).map(|l| l.text.clone()).collect();
             lines[lines.len().saturating_sub(n)..].to_vec()
         })
     }
@@ -534,6 +554,7 @@ fn tick(page: &mut McServerUi, s: &mut Settings) {
     create::tick(page, s);
     update::tick(page, s);
     backups::tick(page, s);
+    ready::tick(page, s);
     players::tick(page, s.server.as_deref());
     if let Some(folder) = &s.server {
         friends::tick(page, folder);
@@ -588,25 +609,10 @@ fn tick(page: &mut McServerUi, s: &mut Settings) {
 }
 
 fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Header, target: Option<&mut dyn ConfigTarget>) {
-    let folder = s.server.clone();
-    let egui = page.egui.clone();
-    // First visit (or the folder changed since the last reading): read it.
-    if let Some(folder) = &folder {
-        let stale = page.scan.as_ref().is_none_or(|scan| &scan.folder != folder);
-        if stale && page.loading.is_none() {
-            page.rescan(folder.clone(), &egui);
-        }
-    }
-    if page.javas.is_none() && page.java_loading.is_none() {
-        page.find_java(&egui);
-    }
+    let folder = look_at(page, s);
     let loading = page.loading.is_some();
     let alive = page.alive();
     let mut todo: Option<Do> = None;
-    // The question goes once it no longer applies.
-    if page.start_warning.is_none() || page.hold.is_some() || page.asked_start.is_some_and(|restart| restart != alive) {
-        page.asked_start = None;
-    }
     let mut anyway = None;
 
     egui::CentralPanel::default()
@@ -708,38 +714,40 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
             anyway = start_question(ui, page);
             tabs(ui, &mut page.tab);
             ui.add_space(16.0);
-            let d = match page.tab {
-                Tab::Overview => egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        // Clear of the scroll bar.
-                        egui::Frame::new().inner_margin(Margin { right: 12, ..Margin::ZERO }).show(ui, |ui| overview(ui, page, s)).inner
-                    })
-                    .inner,
-                Tab::Console => {
-                    let height = ui.available_height();
-                    let mut d = None;
-                    let parts = [neon::column(3.0, 0), neon::column(1.0, 1)];
-                    neon::columns(ui, &parts, |ui, part| match part {
-                        0 => d = console::draw(ui, page, height),
-                        _ => on_now(ui, page),
-                    });
-                    d
-                }
-                Tab::Mods => egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| mods::draw(ui, page, loading))
-                    .inner,
-                Tab::ModSettings => modsettings::draw(ui, page, folder, target),
-                Tab::Players => players::draw(ui, page, s, folder),
-                Tab::Settings => settings::draw(ui, page),
-                Tab::Backups => backups::draw(ui, page, s, folder),
-            };
+            let d = tab_body(ui, page, s, folder, loading, target);
             if d.is_some() {
                 todo = d;
             }
         });
 
+    act(page, s, todo, anyway);
+}
+
+/// Before either look of the page is drawn: read the folder and find Java if
+/// that hasn't been done, and drop a question that no longer applies.
+fn look_at(page: &mut McServerUi, s: &Settings) -> Option<PathBuf> {
+    let folder = s.server.clone();
+    let egui = page.egui.clone();
+    // First visit (or the folder changed since the last reading): read it.
+    if let Some(folder) = &folder {
+        let stale = page.scan.as_ref().is_none_or(|scan| &scan.folder != folder);
+        if stale && page.loading.is_none() {
+            page.rescan(folder.clone(), &egui);
+        }
+    }
+    if page.javas.is_none() && page.java_loading.is_none() {
+        page.find_java(&egui);
+    }
+    // The question goes once it no longer applies.
+    let alive = page.alive();
+    if page.start_warning.is_none() || page.hold.is_some() || page.asked_start.is_some_and(|restart| restart != alive) {
+        page.asked_start = None;
+    }
+    folder
+}
+
+/// Carry out what was pressed: `anyway` is "Start anyway".
+fn act(page: &mut McServerUi, s: &mut Settings, todo: Option<Do>, anyway: Option<Do>) {
     if let Some(d) = anyway {
         perform(page, s, d);
     } else if let Some(d) = todo {
@@ -750,6 +758,44 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
             }
             d => perform(page, s, d),
         }
+    }
+}
+
+/// The chosen tab.
+fn tab_body(
+    ui: &mut egui::Ui,
+    page: &mut McServerUi,
+    s: &mut Settings,
+    folder: &std::path::Path,
+    loading: bool,
+    target: Option<&mut dyn ConfigTarget>,
+) -> Option<Do> {
+    match page.tab {
+        Tab::Overview => egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                // Clear of the scroll bar.
+                egui::Frame::new().inner_margin(Margin { right: 12, ..Margin::ZERO }).show(ui, |ui| overview(ui, page, s)).inner
+            })
+            .inner,
+        Tab::Console => {
+            let height = ui.available_height();
+            let mut d = None;
+            let parts = [neon::column(3.0, 0), neon::column(1.0, 1)];
+            neon::columns(ui, &parts, |ui, part| match part {
+                0 => d = console::draw(ui, page, height),
+                _ => on_now(ui, page),
+            });
+            d
+        }
+        Tab::Mods => egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| mods::draw(ui, page, loading))
+            .inner,
+        Tab::ModSettings => modsettings::draw(ui, page, folder, target),
+        Tab::Players => players::draw(ui, page, s, folder),
+        Tab::Settings => settings::draw(ui, page),
+        Tab::Backups => backups::draw(ui, page, s, folder),
     }
 }
 
@@ -1327,6 +1373,7 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
             start(page, s);
         }
         Do::Stop => {
+            page.live.call_off();
             helper::stopped(page);
             page.restart_after_stop = false;
             page.start_after_backup = false;
