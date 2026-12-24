@@ -7,12 +7,10 @@ Semantic Versioning.
 
 ## [Unreleased]
 
-### Added
-- Banada Admin has a Testing page: run the code tests, the economy year, the release script check and the screen pictures yourself, and open a pretend friend.
-
 <!-- release: big -->
 
 ### Added
+- Banada Admin has a Testing page: run the code tests, the economy year, the release script check and the screen pictures yourself, and open a pretend friend.
 - **Arrange your place:** press Arrange on Home and drag your things to any free spot that is big enough,
   or click a thing and then a place. Drop one on another to swap them. "Your things" puts them out and away.
 
