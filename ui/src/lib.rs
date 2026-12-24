@@ -19,6 +19,7 @@ pub mod dance;
 pub mod decks;
 mod drawn;
 pub mod feel;
+pub mod felt;
 pub mod finish;
 pub mod fit;
 pub mod fonts;
