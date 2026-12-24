@@ -70,7 +70,7 @@ fn long(emote: &str) -> f32 {
     }
 }
 
-fn pose(emote: &str, t: f32, four: bool, reach: [f32; 4]) -> (Vec<(&'static str, Move)>, f32) {
+fn pose(emote: &str, t: f32, four: bool, reach: &[[f32; 4]; 2]) -> (Vec<(&'static str, Move)>, f32) {
     let mut p = Pose::default();
     let mut turn = 0.0;
     match emote {
@@ -243,9 +243,9 @@ fn pose(emote: &str, t: f32, four: bool, reach: [f32; 4]) -> (Vec<(&'static str,
             p.turn(kick, -0.25 * out, 0.0, 1.05 * side * out);
             p.turn(shin, 0.5 * out, 0.0, 0.0);
             p.turn("body", 0.0, 0.0, -0.2 * lean);
-            p.turn("head", -0.1 * on, 0.0, 0.14 * lean);
             p.turn("tail", 0.0, 0.5 * lean, 0.0);
             // The paw at the forehead stays put; the other arm swings loose.
+            let reach = reach[0];
             p.turn("arm_l", -reach[0] * on, 0.0, -reach[1] * on);
             p.turn("arm_l_2", -reach[2] * on, 0.0, 0.0);
             p.joint("arm_l").stretch[1] = 1.0 + reach[3] * on;
@@ -273,14 +273,18 @@ fn pose(emote: &str, t: f32, four: bool, reach: [f32; 4]) -> (Vec<(&'static str,
             let left = (beats / 4.0).floor() as i32 % 2 == 0;
             let out = smooth(turn_of / 0.15) * (1.0 - smooth((turn_of - 0.85) / 0.15)) * on;
             let (front, fore, back, back_fore, s) = if left { ("arm_l", "arm_l_2", "arm_r", "arm_r_2", 1.0) } else { ("arm_r", "arm_r_2", "arm_l", "arm_l_2", -1.0) };
-            p.turn(front, -1.15 * out, 0.0, (-0.25 + 0.55 * sway) * s * out);
-            p.turn(fore, -1.35 * out, 0.0, 0.0);
+            // From the inner end of the sweep to the outer one and back.
+            let f = 0.5 + 0.5 * sway * s;
+            let at = |i: usize| reach[0][i] * (1.0 - f) + reach[1][i] * f;
+            p.turn(front, -at(0) * out, 0.0, -at(1) * s * out);
+            p.turn(fore, -at(2) * out, 0.0, 0.0);
+            p.joint(front).stretch[1] = 1.0 + at(3) * out;
             p.turn(back, 0.25 * on, 0.0, 0.3 * s * on * -1.0);
             p.turn(back_fore, -0.4 * on, 0.0, 0.0);
             p.joint("body").lift = -1.1 * on - 0.5 * bob * on;
             p.squash(0.07 * on + 0.04 * bob * on);
             p.turn("body", -0.1 * on, 0.16 * sway * on, 0.07 * sway * on);
-            p.turn("head", 0.12 * bob * on, -0.2 * sway * on, -0.08 * sway * on);
+            p.turn("head", 0.12 * bob * on, 0.0, 0.0);
             p.turn("leg_l", -0.12 * on, 0.0, 0.12 * on);
             p.turn("leg_r", -0.12 * on, 0.0, -0.12 * on);
             p.turn("tail", 0.0, 0.5 * sway * on, 0.0);
@@ -299,16 +303,18 @@ fn pose(emote: &str, t: f32, four: bool, reach: [f32; 4]) -> (Vec<(&'static str,
     (p.0, turn)
 }
 
-/// Tries the arm every which way and keeps what puts the paw on the forehead.
-fn forehead(model: &Model, four: bool) -> [f32; 4] {
-    let mut base = pose("ell", 2.0, four, [0.0; 4]).0;
+/// Tries the left arm every which way while it stands as in `emote` at `t`,
+/// and keeps what puts the paw `right` and `up` of the middle between the eyes
+/// (in eye distances) and `ahead` of the face seen from the side.
+fn find(model: &Model, emote: &str, t: f32, four: bool, [right, up]: [f32; 2], ahead: f32) -> [f32; 4] {
+    let mut base = pose(emote, t, four, &[[0.0; 4]; 2]).0;
     base.retain(|(name, _)| !matches!(*name, "arm_l" | "arm_l_2" | "root"));
     let steps = |from: f32, by: f32, count: i32| (0..count).map(move |i| from + by * i as f32);
-    let mut best = (f32::MAX, [2.35, 0.35, 1.25, 0.0]);
-    for raise in steps(0.8, 0.2, 12) {
+    let mut best = (f32::MAX, [0.0; 4]);
+    for raise in steps(0.4, 0.2, 14) {
         for inward in steps(-0.9, 0.2, 10) {
             for bend in steps(0.0, 0.3, 7) {
-                for long in steps(0.0, 0.2, 4) {
+                for long in steps(0.0, 0.15, 3) {
                     let mut moves = base.clone();
                     moves.push(("arm_l", Move { turn: [-raise, 0.0, -inward], stretch: [1.0, 1.0 + long, 1.0], lift: 0.0 }));
                     moves.push(("arm_l_2", Move { turn: [-bend, 0.0, 0.0], ..Move::default() }));
@@ -318,9 +324,10 @@ fn forehead(model: &Model, four: bool) -> [f32; 4] {
                     };
                     let (Some((hand, l, r)), Some((hand_side, l_side, _))) = (seen(0.0), seen(std::f32::consts::FRAC_PI_2)) else { return best.1 };
                     let apart = (l[0] - r[0]).hypot(l[1] - r[1]);
-                    let to = [(l[0] + r[0]) / 2.0, (l[1] + r[1]) / 2.0 + 1.5 * apart];
-                    // On the forehead from the front, and in front of the face from the side.
-                    let cost = (hand[0] - to[0]).hypot(hand[1] - to[1]) + (hand_side[0] - l_side[0] - 2.0).abs() + 1.5 * long;
+                    // The left eye's side is "right" here when the sweep goes outward.
+                    let out = if l[0] > r[0] { 1.0 } else { -1.0 };
+                    let to = [(l[0] + r[0]) / 2.0 + right * out * apart, (l[1] + r[1]) / 2.0 + up * apart];
+                    let cost = (hand[0] - to[0]).hypot(hand[1] - to[1]) + (hand_side[0] - l_side[0] - ahead).abs() + 2.5 * long;
                     if cost < best.0 {
                         best = (cost, [raise, inward, bend, long]);
                     }
@@ -329,6 +336,15 @@ fn forehead(model: &Model, four: bool) -> [f32; 4] {
         }
     }
     best.1
+}
+
+/// Where the paws go for this emote on this buddy.
+fn reaches(model: &Model, emote: &str, four: bool) -> [[f32; 4]; 2] {
+    match emote {
+        "ell" => [find(model, emote, 2.0, four, [1.7, 1.2], 1.5); 2],
+        "wipe" => [find(model, emote, 1.5, four, [-0.9, -2.0], 4.0), find(model, emote, 1.5, four, [1.3, -2.0], 4.0)],
+        _ => [[0.0; 4]; 2],
+    }
 }
 
 fn main() {
@@ -353,12 +369,12 @@ fn main() {
                 let (paint, emote) = (&paint, &emote);
                 scope.spawn(move || {
                     let four = f.model.has("neck");
-                    let reach = if emote == "ell" { forehead(&f.model, four) } else { [0.0; 4] };
+                    let reach = reaches(&f.model, emote, four);
                     let shots: Vec<_> = (0..count)
                         .map(|n| {
                             let now = n as f64 / RATE;
-                            let (moves, turn) = pose(emote, now as f32 - 0.5, four, reach);
-                            living::Shot { now, clip: "idle", t: now, moves, turn, room: 9.0, ..Default::default() }
+                            let (moves, turn) = pose(emote, now as f32 - 0.5, four, &reach);
+                            living::Shot { now, clip: "idle", t: if moves.is_empty() { now } else { 0.0 }, moves, turn, room: 9.0, ..Default::default() }
                         })
                         .collect();
                     let mut out = Vec::with_capacity(count);
