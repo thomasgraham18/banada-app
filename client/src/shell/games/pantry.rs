@@ -77,6 +77,7 @@ impl Pantry {
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk) -> (Option<Nav>, bool) {
         let mut nav = None;
         let had = desk.igloo.get().jar;
+        voices::pantry(ui.input(|i| i.time));
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             fit::bar_in_margin(ui);
             kit::page_scroll(ui, |ui| {

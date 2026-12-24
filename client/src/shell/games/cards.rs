@@ -357,7 +357,7 @@ impl Cards {
         let offered = crate::shell::sign_in::offered(desk.settings.get());
         let mode = if offered { self.mode } else { Mode::Solo };
         let time = ui.input(|i| i.time);
-        voices::card_table(time);
+        voices::card_table(crate::services::local_hour(), time);
         // Its shells are paid and its answers taken on the solo side too.
         self.daily.poll(ui, desk);
         if mode == Mode::Friends {

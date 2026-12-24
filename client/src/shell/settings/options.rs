@@ -151,7 +151,7 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
         add(PlaceSounds, Tab::Open, "Sound", "Village sounds", "Wind, the campfire and steps in the snow on Home.", "", "sound audio mute ambience campfire wind footsteps");
         add(PlaceVolume, Tab::Open, "Sound", "Village sound volume", "", "", "sound audio loud quiet louder ambience");
     }
-    if has && voices::HAVE {
+    if voices::HAVE {
         add(Voices, Tab::Open, "Sound", "Buddy voices", "A few made-up words when your buddy, Ellie or Mr. Walrus speaks.", "", "sound audio mute talk speak voice hunter");
         add(VoiceVolume, Tab::Open, "Sound", "Voice volume", "", "", "sound audio loud quiet louder talk");
         add(RudeSurprise, Tab::Open, "Sound", "Hunter's rude surprise", "Very rarely, in real and crude English. Off too while rude lines are off.", "", "easter egg swear crude voice");

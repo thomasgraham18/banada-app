@@ -5,6 +5,7 @@
 //! a `TableView`, the player's `Mine` and what is known of each seat, nothing
 //! else. The moves are `controls`', the sentences `words`'.
 
+use crate::services::voices;
 use std::time::Duration;
 
 use banada_core::holdem::{Card, Emote, Gesture, Mine, Street, TableView, SEATS};
@@ -116,6 +117,8 @@ pub struct Felt {
     /// has been heard.
     staked: u32,
     paid: bool,
+    folded: usize,
+    all_in: usize,
 }
 
 /// The seats in the hand, the order the cards go around in.
@@ -153,6 +156,7 @@ impl Felt {
         if self.hand != view.hand {
             (self.hand, self.holes, self.board, self.at) = (view.hand, 0, 0, time - DEAL_BEAT);
             (self.staked, self.paid) = (0, false);
+            (self.folded, self.all_in) = (0, 0);
             card_sounds::play(Cue::Shuffle, time);
         }
         (self.holes, self.board) = (self.holes.min(holes), self.board.min(view.board.len()));
@@ -168,12 +172,24 @@ impl Felt {
             self.at = time;
         }
         let busy = self.holes < holes || self.board < view.board.len();
+        let (folded, all_in) = (view.seats.iter().filter(|s| s.folded).count(), view.seats.iter().filter(|s| s.all_in).count());
+        if view.end.is_none() && all_in > self.all_in {
+            voices::walrus(voices::Line::AllIn, 2, time);
+        } else if view.end.is_none() && folded > self.folded {
+            voices::walrus(voices::Line::Folded, 8, time);
+        }
+        (self.folded, self.all_in) = (folded, all_in);
         if view.end.is_none() && staked > self.staked {
             card_sounds::play(Cue::Bet, time);
         }
         self.staked = staked;
         if view.end.is_some() && !busy && !self.paid {
             self.paid = true;
+            // Much of the table's chips in one hand.
+            let chips: u32 = view.seats.iter().map(|s| s.stack).sum();
+            if u64::from(staked) * 2 >= u64::from(chips) && chips > 0 {
+                voices::walrus(voices::Line::BigPot, 2, time);
+            }
             card_sounds::play(Cue::Win, time);
         }
         if busy || time - self.at < f64::from(SLIDE) {

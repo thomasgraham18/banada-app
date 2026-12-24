@@ -667,6 +667,7 @@ impl BuddyUi {
             }),
             Some(hatch::Step::Named(name)) => settings.update(|s| {
                 voices::hunter(voices::Line::Hatched, 3, ui.input(|i| i.time));
+                voices::walrus(voices::Line::NewBuddy, 1, ui.input(|i| i.time));
                 s.buddy.style(|b| b.name = name);
                 s.buddy.since = crate::services::local_date();
                 // `style` has just put the time there.
