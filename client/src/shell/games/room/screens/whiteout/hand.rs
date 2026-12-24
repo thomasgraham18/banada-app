@@ -226,7 +226,9 @@ impl Whiteout {
                     // Round the buddy and the name under it. In the doorway the
                     // name is off to the side and the prompt is just below.
                     let under = if s.mid { b * 0.08 } else { at.p(52.0, 40.0) };
-                    let rect = places.area(Rect::from_min_size(s.foot - vec2(b * 0.62, b), vec2(b * 1.24, b + under)));
+                    // As wide as the longest name with its rank, and on the page.
+                    let w = (b * 1.24).max(at.p(160.0, 124.0));
+                    let rect = places.area(Rect::from_min_size(s.foot - vec2(w / 2.0, b), vec2(w, b + under))).intersect(places.rect.shrink(2.0));
                     let response = ui.interact(rect, ui.scope_id().with(("swap", seat)), Sense::click());
                     let name = format!("Swap with {}", face.name);
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
