@@ -23,16 +23,15 @@ use banada_ui::{
     self as kit,
     buddy::{self as art, Dressed},
     fit::{Arrangement, Fit, Sheet},
-    sticker::{self, Sticker},
     text,
 };
-use eframe::egui::{self, pos2, vec2, Align, CursorIcon, Painter, Pos2, Rect, Sense, Stroke, UiBuilder, Vec2};
+use eframe::egui::{self, vec2, Align, Painter, Pos2, Rect, Sense, UiBuilder, Vec2};
 use serde_json::Value;
 
 use self::games::{Choice, Filter, Marks, Shelf, Tile};
 use super::{kind_of, now_ms, screens::screen, GameRoom, ME};
 use crate::shell::{
-    buddy::{self, lineup, shelved_page, Opened},
+    buddy::{self, lineup, shelved_page},
     games::{top_bar, Desk, Page, Purse, Who},
     Nav,
 };
@@ -359,33 +358,6 @@ fn card_row(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, place: cards::Plac
     ui.ctx().request_repaint();
 }
 
-/// The way to the odds, its middle at `(x, y)`.
-fn fair_link(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, centred: bool, desk: &Desk, did: &mut Did) {
-    let who = Who::of(desk.settings.get());
-    let open = who.opened.has(Page::Fair);
-    let galley = ui.painter().layout_no_wrap("Fair games: see the odds".to_owned(), fit.font(text, 18.0), kit::accent());
-    let scales = Sticker::FairGames.size();
-    let art = fit.vec(34.0 * scales.x / scales.y, 34.0);
-    let wide = art.x + fit.len(12.0) + galley.size().x;
-    let left = fit.pos(x, y) - vec2(if centred { wide / 2.0 } else { 0.0 }, art.y / 2.0);
-    let rect = Rect::from_min_size(left, vec2(wide, art.y));
-    let response = ui.interact(rect, ui.scope_id().with("fair-link"), if open { Sense::click() } else { Sense::hover() });
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, open, "Fair games"));
-    let painter = ui.painter();
-    let alpha = if open { 1.0 } else { 0.4 };
-    sticker::paint_in(painter, Rect::from_min_size(left, art), Sticker::FairGames, kit::sprite::Pose { alpha, ..Default::default() });
-    let at = pos2(left.x + art.x + fit.len(12.0), rect.center().y - galley.size().y / 2.0);
-    if open && response.hovered() {
-        painter.hline(at.x..=rect.right(), rect.bottom() - fit.len(4.0), Stroke::new(1.0, kit::accent()));
-    }
-    painter.galley_with_override_text_color(at, galley, kit::accent().gamma_multiply(alpha));
-    if !open {
-        response.on_hover_text(Opened::when(Page::Fair, &who.name));
-    } else if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-        did.nav = Some(Nav::Go(Page::Fair));
-    }
-}
-
 /// The page's scale at which the choices have their usual size.
 const OPTIONS_AT: f32 = 0.68;
 
@@ -480,7 +452,6 @@ fn table(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, place: Table, desk: &
         fit.words(painter, middle, y0 + 58.0, Align::Center, text, 18.0, 0.0, kit::pal::muted(), width, CLICK);
         return;
     }
-    fair_link(ui, fit, middle, bottom - 27.0, true, desk, did);
     let game = match room.lobby.chosen {
         Some(Choice::Table(game)) => game,
         Some(choice @ Choice::Page(page)) => {

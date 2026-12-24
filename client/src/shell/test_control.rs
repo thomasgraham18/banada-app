@@ -31,7 +31,7 @@ use crate::{
         finishes::{Finished, Thing},
         gift,
     },
-    services::{friends::Sent, local_date, optins, year},
+    services::{cuts::{cut, Cut}, friends::Sent, local_date, optins, year},
 };
 
 /// What `visit-answer` can have the site say.
@@ -639,7 +639,7 @@ impl App {
         Ok(json!({
             "page": self.page_id(self.page),
             "first_meeting": self.covered(),
-            "sharing_choices": !optins::unseen(settings).is_empty(),
+            "sharing_choices": !cut(Cut::SharingPage) && !optins::unseen(settings).is_empty(),
             "simple": super::simple::simple(settings),
             "buddy": buddy,
             "shells": igloo.shells,

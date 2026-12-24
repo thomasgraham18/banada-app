@@ -34,7 +34,7 @@ use super::{
 };
 use crate::{
     games::{self, pulse::level::nights, save::IglooSave, visits},
-    services::{friends::Sent, settings::Settings},
+    services::{cuts::{cut, Cut}, friends::Sent, settings::Settings},
     shell::{
         games::{levels, room::shelf},
         snow_run::metres,
@@ -1142,15 +1142,19 @@ fn pc_rows(pc: &PcCard) -> Vec<(&'static str, String)> {
 /// What the player keeps from friends, or hasn't got out yet.
 fn hidden(you: &You) -> Vec<&'static str> {
     let mut lines = Vec::new();
-    if !you.shares_pc {
-        lines.push("Friends don't see your PC.");
-    } else if you.pc.is_none() {
-        lines.push("Your PC shows up in a moment.");
+    if !cut(Cut::PcCard) {
+        if !you.shares_pc {
+            lines.push("Friends don't see your PC.");
+        } else if you.pc.is_none() {
+            lines.push("Your PC shows up in a moment.");
+        }
     }
-    if !you.shares_news {
-        lines.push("Friends don't see what you install or update.");
-    } else if you.offline {
-        lines.push("While you appear offline, friends don't see what you installed or updated.");
+    if !cut(Cut::PackActivity) {
+        if !you.shares_news {
+            lines.push("Friends don't see what you install or update.");
+        } else if you.offline {
+            lines.push("While you appear offline, friends don't see what you installed or updated.");
+        }
     }
     if !you.shares_song {
         lines.push("Friends don't see what you listen to.");

@@ -15,6 +15,7 @@ use banada_ui::buddy::Hat;
 use crate::{
     games::{save::IglooSave, visits::FRIENDS_FOR_A_HAT},
     services::{
+    cuts::{cut, Cut},
     deeds::{Deed, Tool},
     notify::{Level, Notifications},
     settings::{BuddySave, SettingsStore},
@@ -40,9 +41,11 @@ const CARING: [Tool; 2] = [Tool::CheckPc, Tool::Repair];
 pub fn points(deed: &Deed) -> u32 {
     match deed {
         Deed::Brought(_) => 4,
+        Deed::Tool(_) if cut(Cut::PcChores) => 0,
         Deed::Tool(tool) if CARING.contains(tool) => 2,
         Deed::Tool(_) => 0,
         Deed::Together => 3,
+        Deed::CardHand => 3,
         Deed::Visit => 1,
         Deed::Played(10) => 4,
         Deed::Played(_) => 3,
@@ -258,7 +261,7 @@ pub fn progress_with_visits(feat: Feat, save: &BuddySave, igloo: &IglooSave) -> 
 pub fn achieve(seen: &[Feat], settings: &mut SettingsStore, notes: &mut Notifications) {
     for &feat in Feat::ALL {
         let save = &settings.get().buddy;
-        if save.feats.contains(&feat) {
+        if save.feats.contains(&feat) || super::unlocks::pc_chore(feat) && cut(Cut::PcChores) {
             continue;
         }
         let hat = Hat::of(feat);
@@ -301,6 +304,9 @@ pub enum Helps {
     Pack,
     Hour,
     BuddyGame,
+    /// Win a hand at Igloo 21.
+    CardHand,
+    /// Cut (`Cut::PcChores`): its page leaves it out.
     Tool,
     Slide,
     Visit,
@@ -315,7 +321,7 @@ pub struct Help {
     pub of: usize,
 }
 
-pub fn helps(save: &BuddySave) -> [Help; 8] {
+pub fn helps(save: &BuddySave) -> [Help; 9] {
     let count = |deed: &Deed| usize::from(save.today.contains(&deed.key()));
     let starting = |with: &str| save.today.iter().filter(|k| k.starts_with(with)).count();
     let cared = CARING.iter().map(|&t| count(&Deed::Tool(t))).sum();
@@ -326,6 +332,7 @@ pub fn helps(save: &BuddySave) -> [Help; 8] {
         help(Helps::Pack, points(&Deed::Played(10)), count(&Deed::Played(10)), 1),
         help(Helps::Hour, points(&Deed::Played(60)), count(&Deed::Played(60)), 1),
         help(Helps::BuddyGame, points(&Deed::Together), count(&Deed::Together), 1),
+        help(Helps::CardHand, points(&Deed::CardHand), count(&Deed::CardHand), 1),
         help(Helps::Tool, points(&Deed::Tool(Tool::CheckPc)), cared, CARING.len()),
         help(Helps::Slide, points(&Deed::Slide), count(&Deed::Slide), 1),
         help(Helps::Visit, points(&Deed::Visit), count(&Deed::Visit), 1),
@@ -389,8 +396,11 @@ mod tests {
         assert_eq!(did(&pack, &mut settings, &mut notes, day), 4);
         assert_eq!(did(&pack, &mut settings, &mut notes, day), 0, "reinstalling it doesn't help");
         assert_eq!(settings.get().buddy.brought, 1);
-        assert_eq!(did(&Deed::Tool(Tool::CheckPc), &mut settings, &mut notes, day), 2);
-        assert_eq!(did(&Deed::Brought("minecraft".into()), &mut settings, &mut notes, day), 4);
+        let tool = points(&Deed::Tool(Tool::CheckPc));
+        assert_eq!(did(&Deed::Tool(Tool::CheckPc), &mut settings, &mut notes, day), tool);
+        assert_eq!(did(&Deed::CardHand, &mut settings, &mut notes, day), 3);
+        assert_eq!(did(&Deed::CardHand, &mut settings, &mut notes, day), 0, "one hand a day");
+        assert_eq!(did(&Deed::Brought("minecraft".into()), &mut settings, &mut notes, day), 3 - tool);
         assert_eq!(did(&Deed::Tool(Tool::Send), &mut settings, &mut notes, day), 0, "that was enough for today");
         assert_eq!(settings.get().buddy.tools, ["check-pc", "send"]);
         assert_eq!(growth(settings.get().buddy.days, settings.get().buddy.extra), 20);
@@ -399,6 +409,9 @@ mod tests {
 
     #[test]
     fn asking_the_owner_for_things_grows_nothing_but_still_counts_as_tools() {
+        if cut(Cut::PcChores) {
+            return;
+        }
         let (mut settings, mut notes) = store();
         for tool in [Tool::Help, Tool::Send] {
             assert_eq!(did(&Deed::Tool(tool), &mut settings, &mut notes, "2027-01-01"), 0);
@@ -407,7 +420,7 @@ mod tests {
         assert_eq!(did(&Deed::Visit, &mut settings, &mut notes, "2027-01-01"), 1);
         assert_eq!(did(&Deed::Tool(Tool::CheckPc), &mut settings, &mut notes, "2027-01-01"), 2);
         assert_eq!(settings.get().buddy.tools, ["help", "send", "check-pc"]);
-        let tools = &helps(&settings.get().buddy)[5];
+        let tools = &helps(&settings.get().buddy)[6];
         assert_eq!(tools.what, Helps::Tool);
         assert_eq!((tools.done, tools.of), (1, 2));
     }
@@ -419,6 +432,9 @@ mod tests {
 
     #[test]
     fn dug_out_needs_the_same_thing_found_in_order_later() {
+        if cut(Cut::PcChores) {
+            return;
+        }
         let (mut settings, mut notes) = store();
         let has = |s: &SettingsStore, f| s.get().buddy.feats.contains(&f);
         checked(&checkup(false, &["Disk C:"], &[]), &mut settings, &mut notes, "2027-01-01");
@@ -433,6 +449,9 @@ mod tests {
 
     #[test]
     fn months_add_up_with_gaps_and_stop_when_earned() {
+        if cut(Cut::PcChores) {
+            return;
+        }
         let (mut settings, mut notes) = store();
         for day in ["2027-01-01", "2027-01-20", "2027-03-05", "2027-07-09"] {
             checked(&checkup(true, &[], &[]), &mut settings, &mut notes, day);
@@ -450,11 +469,31 @@ mod tests {
 
     #[test]
     fn a_check_or_repair_from_before_counts() {
+        if cut(Cut::PcChores) {
+            return;
+        }
         let (mut settings, mut notes) = store();
         did(&Deed::Tool(Tool::Repair), &mut settings, &mut notes, "2027-01-01");
         achieve(&[], &mut settings, &mut notes);
         let feats = &settings.get().buddy.feats;
         assert!(feats.contains(&Feat::MendedNet) && !feats.contains(&Feat::WeatherReport));
+    }
+
+    #[test]
+    fn chores_win_nothing_while_cut_and_what_was_won_stays() {
+        if !cut(Cut::PcChores) {
+            return;
+        }
+        let (mut settings, mut notes) = store();
+        settings.update(|s| s.buddy.feats = vec![Feat::Handy]);
+        for tool in [Tool::CheckPc, Tool::Repair, Tool::Send] {
+            assert_eq!(did(&Deed::Tool(tool), &mut settings, &mut notes, "2027-01-01"), 0);
+        }
+        checked(&checkup(true, &[], &[]), &mut settings, &mut notes, "2027-01-01");
+        let feats = &settings.get().buddy.feats;
+        assert_eq!(*feats, [Feat::Handy]);
+        let shown: Vec<Feat> = crate::shell::buddy::feats_shown(feats).filter(|f| super::super::unlocks::pc_chore(*f)).collect();
+        assert_eq!(shown, [Feat::Handy]);
     }
 
     #[test]
