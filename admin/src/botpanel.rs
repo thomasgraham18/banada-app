@@ -285,8 +285,10 @@ mod tests {
 
     #[test]
     fn a_bot_that_is_off_says_so() {
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        let panel = Panel::new(port, "secret").unwrap();
+        // Port 1: nothing listens there, and it is never handed to anyone who
+        // asks for a free one. A free port let go again can be another test's
+        // by the time of the call.
+        let panel = Panel::new(1, "secret").unwrap();
         assert_eq!(panel.call("GET", "/api/status", None), Err(CallError::Offline));
     }
 }
