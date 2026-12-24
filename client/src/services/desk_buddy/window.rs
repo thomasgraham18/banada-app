@@ -278,6 +278,13 @@ fn reason(known: &HashSet<String>) -> Option<(Reason, String)> {
     }
 }
 
+/// For work that must wait its turn (`services::pc_watch`): the same reasons
+/// that keep the buddy in.
+pub(super) fn game_or_fullscreen() -> bool {
+    let mut known = store_games(&AtomicBool::new(false));
+    !windows_games(&mut known) || reason(&known).is_some()
+}
+
 unsafe extern "system" fn on_message(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match message {
         // Clicking it never moves the keyboard away from what you're doing.
