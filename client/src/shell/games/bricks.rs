@@ -18,6 +18,7 @@ use banada_ui::{
 use super::*;
 
 mod cube;
+mod ice;
 mod view;
 
 use view::Tab;
