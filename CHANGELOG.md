@@ -7,6 +7,9 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Button clicks:** a soft keyboard tap on Banada's buttons, with its own switch under Settings > Sound.
+
 ## [0.110.0] - 2026-12-24
 
 <!-- release: big -->
