@@ -57,6 +57,8 @@ Semantic Versioning.
 - A friend's card in Banada Admin says how long they have played on your Minecraft server, once their
   Minecraft name is known.
 - "Add a song" on Banada Admin's Bot page: type a name and Banada Bot plays it in the voice channel you are in.
+- **The tour shows you where to click:** what Mr. Walrus asks for glows neon green with a big arrow on it,
+  and the arrow follows as you go.
 
 ### Changed
 - **Banada Admin is redrawn, every page, to look like Banada itself.** Eight pages instead of ten, with
@@ -73,8 +75,8 @@ Semantic Versioning.
 - Hats, glasses and scarves fit every kind of buddy at every age.
 
 ### Fixed
-- A buddy wearing one of the special looks no longer slows Banada down: the graphics card now draws every
-  look, on every kind of buddy, with or without an aura.
+- No buddy slows Banada down any more: the graphics card now draws every one, with or without an aura.
+- **Hold'em:** coming straight back to the table no longer leaves your seat away and playing itself.
 - **Big and tall windows are used better:** tall ones show the pantry, levels, story, Snow Market and other
   pages in a larger layout that runs down the window, the PC tools and Activity are bigger on big screens,
   and the bow tie no longer sits alone on a second shelf.
@@ -95,8 +97,6 @@ Semantic Versioning.
 <!-- release: 0.100.0 -->
 
 ### Added
-- **The tour shows you where to click:** what Mr. Walrus asks for glows neon green with a big arrow on it,
-  and the arrow follows as you go.
 - **Settings has a new look:** sections down the side, a box to find any setting, and a picture that shows
   what your choices do.
 - **A new table for Igloo 21:** a full table with Mr. Walrus dealing. Pick a chip, put it on your spot
@@ -167,7 +167,6 @@ Semantic Versioning.
 - Spotify Jam invites, and "Play in voice" on the music player. In Discord, Banada Bot's /play does the same.
 
 ### Fixed
-- **Hold'em:** coming straight back to the table no longer leaves your seat away and playing itself.
 - A round at the friends' Igloo 21 table that finished while the server couldn't be reached is settled when it answers again, whichever way it went. It is paid once, and you are told what was paid or taken.
 - The button that buys as many levels as you can now shows its price in a small window too, and it's gone when it would only buy one.
 - The card for your first million says you made it, not that you still have it.
