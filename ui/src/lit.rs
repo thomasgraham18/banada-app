@@ -8,7 +8,7 @@
 //!
 //! Only the graphics card does any of this.
 
-use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect};
+use eframe::egui::{layers::ShapeIdx, pos2, vec2, Color32, Context, Id, Painter, Pos2, Rect, Vec2};
 
 use crate::{
     buddy::Dressed,
@@ -55,6 +55,61 @@ impl Default for Lit {
     fn default() -> Self {
         Lit { night: [0xa8, 0xb6, 0xf0], fire: None, edge: None }
     }
+}
+
+/// The light a scene stands one buddy in, while it is drawn there: every
+/// painter of buddies asks for it, so no scene has its own way of drawing them.
+#[derive(Clone, Copy)]
+pub(crate) struct Around {
+    /// What the night leaves of its own colours.
+    pub night: Rgb,
+    /// The nearest warm light on the screen (or the moon), and how strong.
+    pub from: Pos2,
+    pub colour: Rgb,
+    pub strength: f32,
+    /// Where its shadow goes, kept free under everything that stands.
+    pub slot: ShapeIdx,
+    /// How far the view moves what is drawn now; the shadow goes along.
+    pub shift: Vec2,
+}
+
+fn around_id() -> Id {
+    Id::unique("banada-lit-around")
+}
+
+/// Draw what `draw` draws in `around`'s light. False: nothing took the light,
+/// so the shadow's place is still free.
+pub(crate) fn within(ctx: &Context, around: Around, draw: impl FnOnce()) -> bool {
+    ctx.data_mut(|d| d.insert_temp(around_id(), Some(around)));
+    draw();
+    take(ctx).is_none()
+}
+
+/// The light for the buddy being drawn. Only the first to ask gets it.
+pub(crate) fn take(ctx: &Context) -> Option<Around> {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Option<Around>>(around_id()).take())
+}
+
+impl Around {
+    /// For one whose feet are at `foot`, `unit` points to a unit of its model.
+    pub(crate) fn lit(&self, foot: Pos2, unit: f32, mirrored: bool) -> Lit {
+        let across = ((self.from.x - foot.x) / unit).clamp(-28.0, 28.0) * if mirrored { -1.0 } else { 1.0 };
+        let fire = Fire { at: [across, 8.0, 15.0], colour: self.colour, strength: self.strength, reach: 46.0 };
+        Lit { night: self.night, fire: Some(fire), edge: None }
+    }
+}
+
+/// How a shadow lies for a light at `at` (model units), and how dark.
+pub(crate) fn lay(fire: &Fire) -> ([f32; 2], f32) {
+    let [x, _, z] = fire.at;
+    // As if the flames stood a good way up: a low light throws endless shadows.
+    let rise = (x.hypot(z).max(1.0) * 0.8).max(8.0);
+    ([x / rise, z / rise], 0.85 * fire.strength.clamp(0.6, 1.2))
+}
+
+/// The shadow's picture around the feet at `foot`, `unit` points to a unit.
+pub(crate) fn ground_rect(foot: Pos2, unit: f32) -> Rect {
+    Rect::from_min_max(foot - vec2(2.2 * WIDE, UP) * unit, foot + vec2(2.2 * WIDE, UP * 0.6) * unit)
 }
 
 /// Who it is.
@@ -160,7 +215,7 @@ impl Posed {
                         gpu::Caster { layers: o.picture.layers.clone(), grow: [grow * o.side() * self.side(), grow, grow], at }
                     })
                     .collect();
-                Kind::Lit { lit: self.seen(lit), shadows: (setting == Graphics::HighEnd).then_some(casters) }
+                Kind::Lit { lit: self.seen(lit), shadows: (setting == Graphics::HighEnd).then_some(casters), weightless: 0 }
             }
         };
         self.paint_as(painter, &self.key, self.rect(), 1.0, kind);
@@ -177,13 +232,9 @@ impl Posed {
             return;
         }
         let Some(fire) = self.seen(lit).fire else { return };
-        let [x, _, z] = fire.at;
-        let far = x.hypot(z).max(1.0);
-        // As if the flames stood a good way up: a low light throws endless shadows.
-        let rise = (far * 0.8).max(8.0);
-        let lay = [x / rise, z / rise];
-        let rect = Rect::from_min_max(self.foot - vec2(2.2 * WIDE, UP) * self.scale, self.foot + vec2(2.2 * WIDE, UP * 0.6) * self.scale);
-        self.paint_as(painter, &format!("{}/ground", self.key), rect, 1.0, Kind::Ground { lay, dark: dark * fire.strength.min(1.2) });
+        let (lay, much) = lay(&fire);
+        let rect = ground_rect(self.foot, self.scale);
+        self.paint_as(painter, &format!("{}/ground", self.key), rect, 1.0, Kind::Ground { lay, dark: much.min(dark) });
     }
 
     /// Faintly upside down under its feet, as on ice.
@@ -194,7 +245,7 @@ impl Posed {
         let rect = self.rect();
         // The same picture as `paint` asks for, laid the other way up.
         let mut shape = eframe::egui::epaint::Mesh::default();
-        let kind = Kind::Lit { lit: self.seen(lit), shadows: None };
+        let kind = Kind::Lit { lit: self.seen(lit), shadows: None, weightless: 0 };
         let key = format!("{}/ice", self.key);
         let hidden = painter.with_clip_rect(Rect::from_min_size(pos2(-1.0e4, -1.0e4), vec2(1.0, 1.0)).union(rect));
         let texture = sprite::live_texture(&hidden, &key, rect, |px, off| self.shot(px, off, rect, kind));

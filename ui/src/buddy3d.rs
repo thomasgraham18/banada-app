@@ -14,16 +14,17 @@ use banada_core::{
     aura::Aura,
     buddy::{Glow, Species, Stage},
 };
-use eframe::egui::{mutex::Mutex, vec2, Color32, Id, Painter, Pos2, Rect};
+use eframe::egui::{mutex::Mutex, vec2, Color32, Id, Painter, Pos2, Rect, Shape};
 
 use crate::{
     aura::{self, Around},
     buddy::{Dressed, Hat},
     gpu::{self, Shot},
-    living,
+    lit, living,
     look::{self, LookAt},
     model::{Held, Model, Paint, Rgb, Stance},
     model_files::{self, Figure, Villager},
+    smooth::{self, Graphics},
     sprite::{self, Play, Pose},
     Item,
 };
@@ -248,6 +249,12 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
     let aura = aura.map(|(time, a)| (time, around(&f, a, pose.flip), format!("{who}/{a:?}{}", pose.flip)));
     let key = aura.as_ref().map_or(&who, |(_, _, key)| key);
     if live(painter) && look::of(d).is_none() {
+        // In a scene's light, unless the player's Graphics setting goes without.
+        let around = lit::take(painter.ctx()).filter(|_| smooth::graphics() != Graphics::Potato);
+        let foot_at = rect.min + vec2(rect.width() / 2.0, rect.height() * FEET);
+        let unit = rect.height() / SQUARE / f.model.size;
+        let lit = around.map(|a| a.lit(foot_at, unit, pose.flip));
+        let mut thrown = None;
         sprite::paint_live(painter, key, pad, rect, pose, |px, off| {
             let point = px[1] as f32 / (rect.height() + 2.0 * pad);
             let foot = [px[0] as f32 / 2.0 + off[0], (pad + rect.height() * FEET) * point + off[1]];
@@ -257,11 +264,39 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
             let stance = Stance { yaw: f.model.turn, without: &w.without, scarf: w.scarf, ..Stance::default() };
             let paint = own_paint(d);
             let mut layers = f.model.layers(&paint, &stance, &held, &things(&w));
+            // Its aura is light: it throws no shadow.
+            let solid = layers.len();
             if let Some((time, around, _)) = &aura {
                 layers.push(around.model.layer(&around.at(aura_moment(painter, &who, rect.width(), *time)), &paint));
             }
-            Shot { layers, px, scale, foot, border: paint.border, tint: ([0; 3], 0.0), fine: gpu::fineness(px, scale * f.model.size), kind: gpu::Kind::Plain }
+            let kind = match lit {
+                Some(lit) => {
+                    thrown = Some((layers[..solid].to_vec(), lit));
+                    gpu::Kind::Lit { lit, shadows: (smooth::graphics() == Graphics::HighEnd).then(Vec::new), weightless: layers.len() - solid }
+                }
+                None => gpu::Kind::Plain,
+            };
+            Shot { layers, px, scale, foot, border: paint.border, tint: ([0; 3], 0.0), fine: gpu::fineness(px, scale * f.model.size), kind }
         });
+        // Its shadow, under everything that stands.
+        if let Some((around, (layers, lit))) = around.zip(thrown) {
+            if let Some(fire) = lit.fire {
+                let (lay, dark) = lit::lay(&fire);
+                let ground = lit::ground_rect(foot_at, unit);
+                let shadow = sprite::live_shapes(painter, &format!("{key}/ground/{}", foot_at.x as i32), 0.0, ground, Pose { flip: pose.flip, ..Pose::default() }, |px, off| {
+                    let point = px[1] as f32 / ground.height();
+                    let x = (foot_at.x - ground.left()) * point;
+                    let foot = [if pose.flip { px[0] as f32 - x } else { x } + off[0], (foot_at.y - ground.top()) * point + off[1]];
+                    let scale = unit * point;
+                    Shot { layers, px, scale, foot, border: [0; 3], tint: ([0; 3], 0.0), fine: 1, kind: gpu::Kind::Ground { lay, dark } }
+                });
+                if let Some(shadow) = shadow {
+                    let mut shadow = Shape::Vec(shadow.into());
+                    shadow.translate(around.shift);
+                    painter.set(around.slot, shadow);
+                }
+            }
+        }
         return true;
     }
     let at = step(&f, play);

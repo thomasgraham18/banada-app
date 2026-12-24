@@ -359,10 +359,10 @@ type Canvases = Arc<Mutex<HashMap<Key, (TextureHandle, u64)>>>;
 /// `shot` gets the size in pixels, and how far the picture is off the whole
 /// pixels it is placed on, for the drawing to make up for: so a slow walk
 /// glides instead of going pixel by pixel.
-pub(crate) fn paint_live(painter: &Painter, key: &str, pad: f32, rect: Rect, pose: Pose, shot: impl FnOnce([u32; 2], [f32; 2]) -> gpu::Shot) {
+pub(crate) fn live_shapes(painter: &Painter, key: &str, pad: f32, rect: Rect, pose: Pose, shot: impl FnOnce([u32; 2], [f32; 2]) -> gpu::Shot) -> Option<[Shape; 2]> {
     let (outer, size) = area(painter, pad, rect);
     if blank(painter.ctx()) || pose.alpha <= 0.0 || rect.width() < 1.0 || rect.height() < 1.0 || !painter.clip_rect().intersects(outer) {
-        return;
+        return None;
     }
     let (ctx, ppp) = (painter.ctx(), painter.ctx().pixels_per_point());
     let canvases: Canvases = ctx.data_mut(|d| d.get_temp_mut_or_default::<Canvases>(Id::unique("banada-live")).clone());
@@ -385,8 +385,13 @@ pub(crate) fn paint_live(painter: &Painter, key: &str, pad: f32, rect: Rect, pos
     } else {
         [0.0; 2]
     };
-    painter.add(gpu::shape(outer, texture.id(), shot(size, off)));
-    place(painter, &texture, size, pad, rect, pose);
+    Some([gpu::shape(outer, texture.id(), shot(size, off)), placed(painter, &texture, size, pad, rect, pose)])
+}
+
+pub(crate) fn paint_live(painter: &Painter, key: &str, pad: f32, rect: Rect, pose: Pose, shot: impl FnOnce([u32; 2], [f32; 2]) -> gpu::Shot) {
+    for shape in live_shapes(painter, key, pad, rect, pose, shot).into_iter().flatten() {
+        painter.add(shape);
+    }
 }
 
 /// `paint_live`'s picture for a caller that lays it down itself.
@@ -430,7 +435,7 @@ pub(crate) fn has(ctx: &Context, key: &str, size: [u32; 2]) -> bool {
     has
 }
 
-fn place(painter: &Painter, texture: &TextureHandle, size: [u32; 2], pad: f32, rect: Rect, pose: Pose) {
+fn placed(painter: &Painter, texture: &TextureHandle, size: [u32; 2], pad: f32, rect: Rect, pose: Pose) -> Shape {
     let (outer, ppp) = (rect.expand(pad), painter.ctx().pixels_per_point());
     // Whole pixels when standing upright, so the lines stay crisp.
     let outer = if upright(pose) {
@@ -454,7 +459,11 @@ fn place(painter: &Painter, texture: &TextureHandle, size: [u32; 2], pad: f32, r
         mesh.vertices.push(Vertex { pos: place(p), uv, color });
     }
     mesh.indices = vec![0, 1, 2, 0, 2, 3];
-    painter.add(Shape::mesh(mesh));
+    Shape::mesh(mesh)
+}
+
+fn place(painter: &Painter, texture: &TextureHandle, size: [u32; 2], pad: f32, rect: Rect, pose: Pose) {
+    painter.add(placed(painter, texture, size, pad, rect, pose));
 }
 
 #[cfg(test)]

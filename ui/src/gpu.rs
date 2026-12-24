@@ -49,8 +49,9 @@ pub(crate) enum Kind {
     /// Itself, as it always was.
     Plain,
     /// Itself in a scene's light (`lit`). `shadows`: it shades itself, and
-    /// these throw theirs on it.
-    Lit { lit: Lit, shadows: Option<Vec<Caster>> },
+    /// these throw theirs on it. `weightless`: that many of its last layers
+    /// (its aura) throw none.
+    Lit { lit: Lit, shadows: Option<Vec<Caster>>, weightless: usize },
     /// Only its shadow on the ground. `lay`: how far it goes sideways and
     /// back for each unit of height.
     Ground { lay: [f32; 2], dark: f32 },
@@ -580,7 +581,8 @@ impl Card {
         }
         match &shot.kind {
             Kind::Plain => 0.hash(&mut hash),
-            Kind::Lit { lit, shadows } => {
+            Kind::Lit { lit, shadows, weightless } => {
+                weightless.hash(&mut hash);
                 format!("{lit:?}").hash(&mut hash);
                 for c in shadows.iter().flatten() {
                     (c.at.map(f32::to_bits), c.grow.map(f32::to_bits)).hash(&mut hash);
@@ -624,7 +626,7 @@ impl Card {
             }
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.frame));
             let fire = match &shot.kind {
-                Kind::Lit { lit, shadows } => {
+                Kind::Lit { lit, shadows, .. } => {
                     let (su, sv, sw) = facing_fire(lit);
                     if let (Some(casters), Some(_)) = (shadows, lit.fire) {
                         self.fire_view(gl, shot, casters, [su, sv, sw])?;
@@ -816,7 +818,11 @@ impl Card {
             for (name, v) in [("u_su", su), ("u_sv", sv), ("u_sw", sw), ("u_grow", [1.0; 3]), ("u_place", [0.0; 3])] {
                 gl.uniform_3_f32(at(name), v[0], v[1], v[2]);
             }
-            self.flatten(gl, &shot.layers)?;
+            let weightless = match &shot.kind {
+                Kind::Lit { weightless, .. } => *weightless,
+                _ => 0,
+            };
+            self.flatten(gl, &shot.layers[..shot.layers.len() - weightless])?;
             for c in casters {
                 gl.uniform_3_f32(self.body.at("u_grow"), c.grow[0], c.grow[1], c.grow[2]);
                 gl.uniform_3_f32(self.body.at("u_place"), c.at[0], c.at[1], c.at[2]);
