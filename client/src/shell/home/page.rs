@@ -74,7 +74,7 @@ fn first_screen(ui: &mut egui::Ui, home: &mut Home, first: Rect) -> Top {
         playing: home.playing,
         burst: home.burst.clone(),
     };
-    if let Some(go) = buddy::village::show(ui, home.buddy, home.cx.settings, &seen, &plots, &layout) {
+    if let Some(go) = buddy::village::show(ui, home.buddy, home.cx.settings, &seen, &plots, &layout, None) {
         nav = Some(go);
     }
 

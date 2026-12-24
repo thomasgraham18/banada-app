@@ -642,37 +642,31 @@ fn capital(name: &str) -> String {
 
 // ------------------------------------------------------------- The reveal ---
 
-/// The reveal's picture: the lit village with the buddy, the sidebar as it
+/// What stands over the village in the reveal: the buddy, the sidebar as it
 /// will be, the sign small in the corner and "Come in".
 pub struct Reveal {
     pub stage: Stage,
-    pub drop: f32,
-    /// Where the buddy stands (units), and how far the village moved with it.
+    /// Where the buddy stands (units).
     pub cx: f32,
     /// The buddy's foot (units) and size.
     pub foot: f32,
     pub buddy: Rect,
     /// The sidebar.
-    #[cfg_attr(not(test), allow(dead_code))] // For the layout test.
     pub panel: Rect,
     /// The sign's card: its left (units).
     pub card_x: f32,
-    #[cfg_attr(not(test), allow(dead_code))] // For the layout test.
     pub card: Rect,
     /// The name in script: its middle and size.
     pub name_at: Pos2,
     pub name_size: f32,
-    #[cfg_attr(not(test), allow(dead_code))] // For the layout test.
     pub name: Rect,
     pub who: Line,
     pub said: Line,
     pub walrus: Figure,
     pub come_in: Button,
-    /// The places' names, where there is room: words, where (units), colour.
-    pub labels: Vec<(String, f32, f32, Color32, Rect)>,
 }
 
-pub fn reveal(rect: Rect, name: &str, said: &str, friend: Option<&str>, measure: &Measure) -> Reveal {
+pub fn reveal(rect: Rect, name: &str, said: &str, measure: &Measure) -> Reveal {
     let wide = rect.width() >= rect.height() * SIDE_BY_SIDE;
     let k = if wide { (rect.height() / (TALL - TITLE)).min(rect.width() / NARROW) } else { (rect.width() / 1150.0).min(rect.height() / 1380.0) };
     let s = Stage::new(rect, k.max(0.05));
@@ -735,20 +729,5 @@ pub fn reveal(rect: Rect, name: &str, said: &str, friend: Option<&str>, measure:
     let label = line(measure, label, area.center() - text_size / 2.0, Anchor::LeftTop);
     let come_in = Button { rect: area, label };
 
-    let first = friend.map_or_else(|| "Your igloo".to_owned(), |name| format!("{name}\u{2019}s igloo"));
-    let all = [(first, 555.0, CYAN), ("Harbour".to_owned(), 790.0, CYAN), ("Game room".to_owned(), 1350.0, super::home::PINK), ("Snow market".to_owned(), 1570.0, MINT)];
-    // Closer together where Mr. Walrus stands closer.
-    let spread = (1.0 - ((WIDE - s.width) / (WIDE - NARROW)).clamp(0.0, 1.0) * 0.2).min(1.0);
-    let mut labels: Vec<(String, f32, f32, Color32, Rect)> = Vec::new();
-    for (words, x, color) in all {
-        let (x, y) = (cx + (x - 1040.0) * spread, foot - 143.0);
-        let size = measure(job(&words, text_strong(s.size(22.0)), color, f32::INFINITY));
-        let here = Rect::from_center_size(s.at(x, y), size);
-        let taken = [buddy, walrus.rect, spoken.rect, who.rect, come_in.rect, panel, card];
-        let free = here.left() >= rect.left() && here.right() <= rect.right() && taken.iter().all(|t| !t.intersects(here)) && labels.iter().all(|l| !l.4.intersects(here));
-        if free {
-            labels.push((words, x, y, color, here));
-        }
-    }
-    Reveal { stage: s, drop, cx, foot, buddy, panel, card_x, card, name_at, name_size, name: name_rect, who, said: spoken, walrus, come_in, labels }
+    Reveal { stage: s, cx, foot, buddy, panel, card_x, card, name_at, name_size, name: name_rect, who, said: spoken, walrus, come_in }
 }

@@ -448,7 +448,7 @@ pub struct BuddyUi {
     /// Ellie Mae, on Home.
     keeper: ellie::Keeper,
     /// Home's village.
-    village: village::View,
+    pub(crate) village: village::View,
     /// The names to pick another from, while the player does.
     rename: Option<Wheel>,
     /// When the running work began.
