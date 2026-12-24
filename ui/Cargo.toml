@@ -16,6 +16,8 @@ serde_json.workspace = true
 gltf = { version = "1.4.1", default-features = false, features = ["utils", "names", "extras"] }
 # Their packing.
 miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
+# The chips' pictures (WebP: a tenth of what they are as PNG).
+image = { version = "0.25.10", default-features = false, features = ["webp"] }
 resvg = { version = "0.51.0", default-features = false, features = ["fontdb"] }
 
 [dev-dependencies]

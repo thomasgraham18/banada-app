@@ -215,12 +215,6 @@ type Cache = Arc<Mutex<HashMap<Key, Option<TextureHandle>>>>;
 /// sizes starts again rather than keeping them all.
 const KEEP: usize = 128 << 20;
 
-/// The texture kept under `key` at `size`, made by `make` the first time: for
-/// drawings a caller lays out itself.
-pub(crate) fn kept(ctx: &Context, key: &str, size: [u32; 2], make: impl FnOnce() -> Option<Vec<u8>>) -> Option<TextureHandle> {
-    texture(ctx, key, size, make)
-}
-
 fn texture(ctx: &Context, key: &str, size: [u32; 2], make: impl FnOnce() -> Option<Vec<u8>>) -> Option<TextureHandle> {
     let cache: Cache = ctx.data_mut(|d| d.get_temp_mut_or_default::<Cache>(Id::unique("banada-sprites")).clone());
     let full_key = (key.to_owned(), size);
