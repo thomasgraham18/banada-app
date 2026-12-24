@@ -1,3 +1,5 @@
+use banada_core::{buddy::Gift, pretend::Chosen};
+
 use super::*;
 
 fn card() -> Card {
