@@ -65,6 +65,7 @@ fn long(emote: &str) -> f32 {
         "bow" => 3.6,
         "hide" => 3.2,
         "ell" => 5.2,
+        "wipe" => 5.4,
         _ => 2.0,
     }
 }
@@ -260,6 +261,39 @@ fn pose(emote: &str, t: f32, four: bool, reach: [f32; 4]) -> (Vec<(&'static str,
                 p.joint("body").lift = 4.8 * rear.sin();
             }
         }
+        // The smooth one: knees soft, leaning back a little, one forearm held level
+        // in front and swept side to side as if wiping a table, then the other.
+        "wipe" => {
+            let on = held(t, 0.0, 0.4, 5.0, 5.4);
+            let beats = (t - 0.3).max(0.0) * 100.0 / 60.0;
+            let sway = (beats * PI).cos();
+            let bob = (beats * TAU).cos() * 0.5 + 0.5;
+            // Which arm is out front: it changes every four beats.
+            let turn_of = (beats / 4.0).fract();
+            let left = (beats / 4.0).floor() as i32 % 2 == 0;
+            let out = smooth(turn_of / 0.15) * (1.0 - smooth((turn_of - 0.85) / 0.15)) * on;
+            let (front, fore, back, back_fore, s) = if left { ("arm_l", "arm_l_2", "arm_r", "arm_r_2", 1.0) } else { ("arm_r", "arm_r_2", "arm_l", "arm_l_2", -1.0) };
+            p.turn(front, -1.15 * out, 0.0, (-0.25 + 0.55 * sway) * s * out);
+            p.turn(fore, -1.35 * out, 0.0, 0.0);
+            p.turn(back, 0.25 * on, 0.0, 0.3 * s * on * -1.0);
+            p.turn(back_fore, -0.4 * on, 0.0, 0.0);
+            p.joint("body").lift = -1.1 * on - 0.5 * bob * on;
+            p.squash(0.07 * on + 0.04 * bob * on);
+            p.turn("body", -0.1 * on, 0.16 * sway * on, 0.07 * sway * on);
+            p.turn("head", 0.12 * bob * on, -0.2 * sway * on, -0.08 * sway * on);
+            p.turn("leg_l", -0.12 * on, 0.0, 0.12 * on);
+            p.turn("leg_r", -0.12 * on, 0.0, -0.12 * on);
+            p.turn("tail", 0.0, 0.5 * sway * on, 0.0);
+            if four {
+                let rear = 0.8 * on;
+                p.turn("body", -rear, 0.0, 0.0);
+                p.turn("leg_l", rear, 0.0, 0.0);
+                p.turn("leg_r", rear, 0.0, 0.0);
+                p.turn("neck", 0.45 * rear, 0.0, 0.0);
+                p.turn("head", 0.4 * rear, 0.0, 0.0);
+                p.joint("body").lift += 4.8 * rear.sin();
+            }
+        }
         _ => {}
     }
     (p.0, turn)
@@ -284,7 +318,7 @@ fn forehead(model: &Model, four: bool) -> [f32; 4] {
                     };
                     let (Some((hand, l, r)), Some((hand_side, l_side, _))) = (seen(0.0), seen(std::f32::consts::FRAC_PI_2)) else { return best.1 };
                     let apart = (l[0] - r[0]).hypot(l[1] - r[1]);
-                    let to = [(l[0] + r[0]) / 2.0, (l[1] + r[1]) / 2.0 + 0.8 * apart];
+                    let to = [(l[0] + r[0]) / 2.0, (l[1] + r[1]) / 2.0 + 1.5 * apart];
                     // On the forehead from the front, and in front of the face from the side.
                     let cost = (hand[0] - to[0]).hypot(hand[1] - to[1]) + (hand_side[0] - l_side[0] - 2.0).abs() + 1.5 * long;
                     if cost < best.0 {
