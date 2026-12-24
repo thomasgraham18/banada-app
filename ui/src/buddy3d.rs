@@ -42,10 +42,16 @@ fn room(d: &Dressed) -> f32 {
         // Its hops, and its swinging about.
         (top - FEET + HOP).max(right.max(-left) - 0.5 + HOP / 2.0)
     });
-    if hat { 0.6 } else { 0.4f32 }.max(own + if hat { 0.12 } else { 0.0 })
+    // A crown sits on top of the hat.
+    let on_top = match (hat, d.crown && d.hat.is_some()) {
+        (_, true) => 0.44,
+        (true, _) => 0.26,
+        _ => 0.0,
+    };
+    if hat { 0.6 } else { 0.4f32 }.max(own + on_top)
 }
 /// How high its liveliest move takes it, in squares.
-const HOP: f32 = 0.22;
+const HOP: f32 = 0.3;
 /// Room around the square of one in its aura.
 const AURA_ROOM: f32 = 0.74;
 /// How high a square is in the model's units, for a buddy of size 1.
