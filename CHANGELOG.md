@@ -12,7 +12,7 @@ Semantic Versioning.
 
 ### Added
 - **Everything matches the new buddies:** hats and things to wear, the shop, village things, trophies
-  and game pictures are painted in the same style, and so are Pip, Nana Moss and Isla.
+  and game pictures are painted in the same style, and so are Pip, Nana Moss, Isla, Ellie and Hunter.
 - **Your buddy feels your mouse:** stroke its head and it leans into your hand, poke it and it
   wobbles, and on Home you can pick it up. Let go, and it drops and walks back to its place.
 - **Settings has a new look:** sections down the side, a box to find any setting, and a picture that shows
