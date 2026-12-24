@@ -189,11 +189,11 @@ pub(in crate::shell::games) fn rack_buttons(ui: &mut egui::Ui, places: &Places, 
         if quiet_key(ui, places, rect, face, why, name, look.enabled[i]) || typed {
             clicked = Some(i);
         }
-        if look.enabled[i] {
-            // No room beside the word: the letter sits on the corner.
-            let inset = places.len(places.pick(1.0, 0.0));
-            kbd(ui.painter(), places, places.area(rect).min + vec2(inset, inset), cap, rgb(0x8b97c6), ink::GROUND);
-        }
+        // No room beside the word: the letter sits on the corner, greyed
+        // with its key.
+        let inset = places.len(places.pick(1.0, 0.0));
+        let color = if look.enabled[i] { rgb(0x8b97c6) } else { rgb(0x69739e) };
+        kbd(ui.painter(), places, places.area(rect).min + vec2(inset, inset), cap, color, ink::GROUND);
     }
     clicked
 }

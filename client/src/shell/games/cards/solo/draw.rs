@@ -198,7 +198,7 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
 fn hint(ui: &egui::Ui, places: &Places, words: &str) {
     let size = places.font(places.pick(15.0, 12.5));
     let style = tabletop::Type { font: text(size), spacing: 0.0, floor: tabletop::LEAST_WORDS, glow: false, caps: false };
-    let at = places.at(pos2(places.cx, places.title + places.pick(26.0, 18.0)));
+    let at = places.at(pos2(places.cx, places.title + places.pick(38.0, 27.0)));
     let r = tabletop::words(ui.painter(), at, Align2::CENTER_CENTER, places.len(560.0), words, &style, kit::pal::muted());
     tabletop::named(ui, r, words);
 }
