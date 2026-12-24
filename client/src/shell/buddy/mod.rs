@@ -450,6 +450,8 @@ pub struct BuddyUi {
     open: bool,
     closed: Option<Instant>,
     petted: Option<Instant>,
+    /// Lifted by the mouse on Home, or on its way back from that.
+    carried: Option<at_home::Carried>,
     /// Ellie Mae, on Home.
     keeper: ellie::Keeper,
     /// Home's village.
@@ -553,6 +555,7 @@ impl Default for BuddyUi {
             open: false,
             closed: None,
             petted: None,
+            carried: None,
             keeper: Default::default(),
             village: Default::default(),
             rename: None,
@@ -1691,13 +1694,15 @@ struct Act {
     play: Option<(Play, f64)>,
     /// What a habit brought out.
     extra: Option<potter::Extra>,
+    /// It hangs from the mouse.
+    lifted: bool,
     /// Seconds until it moves again.
     next: f64,
 }
 
 impl Default for Act {
     fn default() -> Self {
-        Act { x: 0.0, lift: 0.0, angle: 0.0, scale: Vec2::splat(1.0), away: false, turned: false, play: None, extra: None, next: 60.0 }
+        Act { x: 0.0, lift: 0.0, angle: 0.0, scale: Vec2::splat(1.0), away: false, turned: false, play: None, extra: None, lifted: false, next: 60.0 }
     }
 }
 
