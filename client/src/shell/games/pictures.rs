@@ -2,14 +2,10 @@
 //! fits itself into the rect it is given.
 
 use banada_ui::{
-    self as kit,
-    buddy::Dressed,
     sprite::Pose,
     sticker::{self, Sticker},
 };
 use eframe::egui::{pos2, Color32, ColorImage, Id, Painter, Rect, TextureFilter, TextureHandle, TextureOptions};
-
-use crate::shell::buddy;
 
 /// A game's sticker as large as fits in the middle of `rect`, as faint as
 /// `color` is (a game not open yet).
