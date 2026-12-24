@@ -120,24 +120,29 @@ pub(super) fn files(ui: &mut egui::Ui, group: &Group, open: &ConfigFile, words: 
     pick
 }
 
+/// What a question says: (title, words).
+pub(crate) fn question_words(ask: &Ask, open: &Open) -> (String, String) {
+    match ask {
+        Ask::Leave(_) => (format!("Save the changes to {}?", open.file.name()), "It has changes that aren't saved yet.".to_owned()),
+        Ask::ResetFile => (
+            format!("Start {} over?", open.file.name()),
+            "The file is backed up, then deleted. The mod writes a new one with its defaults the next time the server starts.".to_owned(),
+        ),
+        Ask::ReplaceInPack => (
+            "Replace Prism's copy?".to_owned(),
+            "Your Prism instance has a different version of this file. The old one is kept in the workspace's prism-backups folder.".to_owned(),
+        ),
+        Ask::PushSecret(key) => (
+            "This file may hold a password".to_owned(),
+            format!("\"{key}\" looks like a password or token. It goes to friends with the next update, and they could all read it."),
+        ),
+    }
+}
+
 pub(super) fn question(ui: &mut egui::Ui, ask: &Ask, open: &Open) -> Option<Answer> {
     let mut answer = None;
     kit::card(ui, |ui| {
-        let (title, text) = match ask {
-            Ask::Leave(_) => (format!("Save the changes to {}?", open.file.name()), "It has changes that aren't saved yet.".to_owned()),
-            Ask::ResetFile => (
-                format!("Start {} over?", open.file.name()),
-                "The file is backed up, then deleted. The mod writes a new one with its defaults the next time the server starts.".to_owned(),
-            ),
-            Ask::ReplaceInPack => (
-                "Replace Prism's copy?".to_owned(),
-                "Your Prism instance has a different version of this file. The old one is kept in the workspace's prism-backups folder.".to_owned(),
-            ),
-            Ask::PushSecret(key) => (
-                "This file may hold a password".to_owned(),
-                format!("\"{key}\" looks like a password or token. It goes to friends with the next update, and they could all read it."),
-            ),
-        };
+        let (title, text) = question_words(ask, open);
         ui.label(RichText::new(title).font(bold(16.0)).color(kit::pal::text()));
         note(ui, text, kit::pal::text_body());
         ui.add_space(6.0);
@@ -327,7 +332,7 @@ fn form(ui: &mut egui::Ui, open: &mut Open, words: &[String]) -> Option<Act> {
     act
 }
 
-fn range_words(range: (Option<f64>, Option<f64>)) -> String {
+pub(crate) fn range_words(range: (Option<f64>, Option<f64>)) -> String {
     match range {
         (Some(a), Some(b)) => format!("{a} to {b}"),
         (Some(a), None) => format!("{a} or more"),
@@ -337,7 +342,7 @@ fn range_words(range: (Option<f64>, Option<f64>)) -> String {
 }
 
 /// What was typed for a setting, as a value of its kind.
-pub(super) fn typed_value(s: &Setting, text: &str) -> Result<Value, String> {
+pub(crate) fn typed_value(s: &Setting, text: &str) -> Result<Value, String> {
     let in_range = |n: f64| match s.range {
         Some(range) if range.0.is_some_and(|a| n < a) || range.1.is_some_and(|b| n > b) => Err(format!("must be {}", range_words(range))),
         _ => Ok(()),
@@ -364,7 +369,7 @@ pub(super) fn typed_value(s: &Setting, text: &str) -> Result<Value, String> {
 }
 
 /// A setting's value as its text field shows it.
-fn field_text(value: &Value) -> String {
+pub(crate) fn field_text(value: &Value) -> String {
     match value {
         Value::List(items, _) => items.join("\n"),
         other => other.plain(),
@@ -454,17 +459,24 @@ fn control(ui: &mut egui::Ui, open: &mut Open, s: &Setting) {
 
 /// The whole file as text. Line ends stay as the file has them.
 fn text_view(ui: &mut egui::Ui, open: &mut Open) {
+    edit_text(open, |text| {
+        let width = ui.available_width() - 8.0;
+        let field = egui::TextEdit::multiline(text)
+            .code_editor()
+            .font(mono(12.0))
+            .desired_width(width)
+            .desired_rows(20)
+            .margin(egui::Margin::symmetric(12, 10));
+        ui.add(field).changed()
+    });
+}
+
+/// Show the file's text to `edit`, which says whether it changed it.
+pub(crate) fn edit_text(open: &mut Open, edit: impl FnOnce(&mut String) -> bool) {
     let returns = open.original.matches("\r\n").count();
     let windows_lines = returns > 0 && open.original.matches('\n').count() == returns;
     let mut text = if windows_lines { open.working.replace("\r\n", "\n") } else { open.working.clone() };
-    let width = ui.available_width() - 8.0;
-    let field = egui::TextEdit::multiline(&mut text)
-        .code_editor()
-        .font(mono(12.0))
-        .desired_width(width)
-        .desired_rows(20)
-        .margin(egui::Margin::symmetric(12, 10));
-    if ui.add(field).changed() {
+    if edit(&mut text) {
         open.set_text(if windows_lines { text.replace('\n', "\r\n") } else { text });
     }
 }
@@ -541,7 +553,7 @@ fn change_row(ui: &mut egui::Ui, s: &Setting, from: &Value, action: &str) -> boo
 }
 
 /// Lines only in `then`, and lines only in `now`.
-pub(super) fn line_changes<'a>(then: &'a str, now: &'a str) -> (Vec<&'a str>, Vec<&'a str>) {
+pub(crate) fn line_changes<'a>(then: &'a str, now: &'a str) -> (Vec<&'a str>, Vec<&'a str>) {
     fn only_in<'a>(a: &'a str, b: &str) -> Vec<&'a str> {
         let mut other: HashMap<&str, usize> = HashMap::new();
         for l in b.lines() {

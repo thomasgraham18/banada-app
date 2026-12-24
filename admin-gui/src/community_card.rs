@@ -1,10 +1,10 @@
-//! The part of Friends > People about everyone in the owner's Discord server:
+//! What Friends knows about everyone in the owner's Discord server:
 //! who is on Banada, how much, who isn't, and a message for him to send
 //! himself. Banada Admin sends nothing: it copies the words and opens their
 //! Discord profile.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     sync::mpsc,
     time::Duration,
 };
@@ -15,10 +15,10 @@ use banada_admin::{
     discord,
     usage::{self, Friend},
 };
-use banada_ui::{self as kit, neon};
-use eframe::egui::{self, RichText};
+use banada_ui as kit;
+use eframe::egui;
 
-use crate::{app::App, server_page::DOWNLOAD_PAGE, theme::*};
+use crate::{app::App, server_page::DOWNLOAD_PAGE};
 
 /// The bot isn't asked again sooner than this.
 const ASK_EVERY_SECS: u64 = 60;
@@ -27,22 +27,10 @@ const ASK_EVERY_SECS: u64 = 60;
 pub struct CommunityUi {
     pub data: Community,
     /// Why the list couldn't be had.
-    problem: Option<String>,
+    pub problem: Option<String>,
     /// The bot's answer to come.
-    asking: Option<mpsc::Receiver<Result<Vec<Member>, String>>>,
+    pub asking: Option<mpsc::Receiver<Result<Vec<Member>, String>>>,
     asked: u64,
-    /// Which people the list shows.
-    pub filter: Filter,
-    /// Messages being written, by Discord id.
-    drafts: BTreeMap<String, String>,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Filter {
-    #[default]
-    Everyone,
-    NotOn,
-    Quiet,
 }
 
 /// What was pressed here. The first is always whose (their Discord id).
@@ -189,20 +177,8 @@ pub fn apply(app: &mut App, action: &Action) -> bool {
     true
 }
 
-/// How the list stands, and why it may be old.
-pub fn heading(ui: &mut egui::Ui, state: &CommunityUi) {
-    if let Some(why) = &state.problem {
-        neon::note(ui, why);
-        if state.data.fetched > 0 {
-            neon::note(ui, &format!("Showing the member list from {}.", usage::format_ago(state.data.fetched, usage::now_secs())));
-        }
-    } else if state.asking.is_some() && state.data.members.is_empty() {
-        neon::note(ui, "Asking the Discord bot who is in your server…");
-    }
-}
-
 /// What can be written to them: (button, words).
-fn starters(name: &str, standing: Standing) -> [(&'static str, String); 2] {
+pub fn starters(name: &str, standing: Standing) -> [(&'static str, String); 2] {
     match standing {
         Standing::NotOn => [
             (
@@ -222,50 +198,19 @@ fn starters(name: &str, standing: Standing) -> [(&'static str, String); 2] {
 }
 
 /// Their profile in the Discord app (on Windows), else on the web.
-fn open_profile(ui: &egui::Ui, id: &str) {
+pub fn open_profile(ctx: &egui::Context, id: &str) {
     if !id.bytes().all(|b| b.is_ascii_digit()) {
         return;
     }
     if cfg!(windows) {
         let _ = std::process::Command::new("rundll32.exe").arg("url.dll,FileProtocolHandler").arg(format!("discord://-/users/{id}")).spawn();
     } else {
-        ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://discord.com/users/{id}")));
+        ctx.open_url(egui::OpenUrl::new_tab(format!("https://discord.com/users/{id}")));
     }
 }
 
-/// The words for this person, to change as he likes, and the button.
-pub fn message(ui: &mut egui::Ui, state: &mut CommunityUi, id: &str, name: &str, standing: Standing, main: bool) -> Option<Action> {
-    let mut action = None;
-    let starters = starters(name, standing);
-    let draft = state.drafts.entry(id.to_owned()).or_insert_with(|| starters[0].1.clone());
-    ui.add_space(8.0);
-    kit::mono_label(ui, "Write to them", 11.0, ACCENT, 0.2);
-    ui.horizontal(|ui| {
-        for (label, words) in &starters {
-            if kit::small_button(ui, label, true) {
-                *draft = words.clone();
-            }
-        }
-    });
-    ui.add(egui::TextEdit::multiline(draft).desired_rows(4).desired_width(f32::INFINITY));
-    ui.horizontal_wrapped(|ui| {
-        let ready = !draft.trim().is_empty();
-        let label = "Copy and open Discord";
-        let pressed = if main { primary_button(ui, label, ready) } else { outline_button(ui, label, ready) };
-        if pressed {
-            ui.ctx().copy_text(draft.trim().to_owned());
-            open_profile(ui, id);
-            action = Some(Action::Messaged(id.to_owned()));
-        }
-        if let Some(t) = state.data.messaged.get(id) {
-            ui.label(RichText::new(format!("Last copied {}.", usage::format_ago(*t, usage::now_secs()))).color(kit::pal::muted()));
-        }
-    });
-    action
-}
-
 /// PCs nobody signed in on and nobody was linked to, with the owner's names.
-fn free_pcs<'a>(accounts: &Accounts, community: &Community, friends: &'a [Friend]) -> Vec<(&'a String, &'a str)> {
+pub fn free_pcs<'a>(accounts: &Accounts, community: &Community, friends: &'a [Friend]) -> Vec<(&'a String, &'a str)> {
     let taken: BTreeSet<&String> = community.pcs.values().flatten().collect();
     friends
         .iter()
@@ -279,89 +224,10 @@ pub fn maybe_theirs<'a>(m: &Member, accounts: &Accounts, community: &Community, 
     free_pcs(accounts, community, friends).into_iter().filter(|(_, label)| looks_like(label, m)).collect()
 }
 
-/// Somebody in the server who never signed in.
-pub fn member_detail(ui: &mut egui::Ui, state: &mut CommunityUi, id: &str, accounts: &Accounts, friends: &[Friend]) -> Option<Action> {
-    let m = state.data.member(id)?.clone();
-    let now = usage::now_secs();
-    let (standing, seen) = standing(id, accounts, &state.data, friends, now);
-    let mut action = None;
-    ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(&m.name).font(bold(17.0)).color(kit::pal::text()));
-        match standing {
-            Standing::NotOn => kit::badge(ui, "not on Banada", kit::Tone::Neutral),
-            _ => kit::badge(ui, "not signed in", kit::Tone::Warn),
-        };
-    });
-    let joined = if m.joined > 0 { format!(" · in your server since {}", joined_words(m.joined)) } else { String::new() };
-    ui.label(RichText::new(format!("@{} on Discord{joined}", m.username)).color(kit::pal::muted()));
-    let linked = state.data.pcs.get(id).is_some_and(|p| !p.is_empty());
-    if linked {
-        ui.label(RichText::new(seen.words(now)).color(kit::pal::text_body()));
-        if kit::link(ui, "That isn't their PC", ACCENT, true) {
-            action = Some(Action::Unlink(id.to_owned()));
-        }
-    } else {
-        let free = free_pcs(accounts, &state.data, friends);
-        for (pc, label) in maybe_theirs(&m, accounts, &state.data, friends) {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(format!("The PC you named \"{label}\" may be theirs.")).color(kit::pal::amber()));
-                if kit::small_button(ui, "Yes, it's theirs", true) {
-                    action = Some(Action::Link(id.to_owned(), pc.clone()));
-                }
-            });
-        }
-        if !free.is_empty() {
-            egui::ComboBox::from_id_salt(("their-pc", id)).selected_text("Pick their PC…").width(200.0).show_ui(ui, |ui| {
-                for (pc, label) in &free {
-                    if ui.selectable_label(false, *label).clicked() {
-                        action = Some(Action::Link(id.to_owned(), (*pc).clone()));
-                    }
-                }
-            });
-        }
-    }
-    let words = if standing == Standing::Active { None } else { message(ui, state, id, &m.name, standing, true) };
-    ui.add_space(8.0);
-    if kit::link(ui, "Leave them out of this list", ACCENT, true) {
-        action = Some(Action::LeaveOut(id.to_owned(), true));
-    }
-    action.or(words)
-}
-
-fn joined_words(t: u64) -> String {
+pub fn joined_words(t: u64) -> String {
     let (y, m, _) = usage::civil_date(t);
     let month = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     format!("{} {y}", month[(m as usize).clamp(1, 12) - 1])
-}
-
-/// The people he left out, to bring back.
-pub fn left_out(ui: &mut egui::Ui, state: &CommunityUi) -> Option<Action> {
-    let mut action = None;
-    let gone: Vec<&Member> = state.data.members.iter().filter(|m| state.data.left_out.contains(&m.id)).collect();
-    if gone.is_empty() {
-        return None;
-    }
-    neon::fold(ui, "left-out", "Left out", &gone.len().to_string(), false, |ui| {
-        for m in gone {
-            let ((), back) = kit::split_row(
-                ui,
-                |ui| {
-                    ui.label(RichText::new(&m.name).color(kit::pal::text_body()));
-                },
-                |ui| kit::small_button(ui, "Bring back", true),
-            );
-            if back {
-                action = Some(Action::LeaveOut(m.id.clone(), false));
-            }
-        }
-    });
-    action
-}
-
-/// How much someone who signed in uses it.
-pub fn usage_line(ui: &mut egui::Ui, standing: Standing, seen: &Seen) {
-    let color = if standing == Standing::Quiet { kit::pal::amber() } else { kit::pal::text_body() };
-    ui.label(RichText::new(seen.words(usage::now_secs())).color(color));
 }
 
 #[cfg(test)]

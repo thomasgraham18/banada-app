@@ -158,6 +158,7 @@ fn look(page: &McServerUi) -> Look {
         pending: page.restart_after_stop
             || page.start_after_backup
             || page.live.restart_after_backup
+            || page.live.asked_left().is_some()
             // An end not dealt with yet may still start it again.
             || (dead && page.process.is_some() && !page.end_handled),
     }

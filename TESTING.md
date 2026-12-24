@@ -1,6 +1,6 @@
 # How to test Banada yourself
 
-**The easy way:** Banada Admin > **Testing**. Press **Run all**, or one check's **Run**. It tests the
+**The easy way:** Banada Admin > Release > **Testing**. Press **Run all**, or one check's **Run**. It tests the
 copy of the code Admin was started from; **Get the newest code** pulls first. The screen pictures and
 the release script check need Python 3.
 
@@ -30,7 +30,7 @@ $env:PWSH="powershell"; python scripts/test_release.py
 Needs Python. It uses a scratch folder and stand-ins: nothing is built, signed or published.
 
 ## What would a new friend see?
-Banada Admin > Today > Only me > **Open a pretend friend…**. The installed Banada opens as their
+Banada Admin > Today > **Play as a new friend** (or Friends > Who gets in > **Open a pretend friend…**). The installed Banada opens as their
 very first start, on a pretend site on your PC. Nothing reaches Discord or your real lists. It is
 one friend at a time and starts from zero each time.
 

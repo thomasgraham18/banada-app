@@ -71,6 +71,7 @@ pub mod accounts;
 pub mod block;
 pub mod botpanel;
 pub mod buddies;
+pub mod changelog;
 pub mod community;
 pub mod desk;
 pub mod diag;
