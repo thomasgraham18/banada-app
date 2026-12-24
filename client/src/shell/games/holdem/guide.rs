@@ -13,9 +13,12 @@ use super::{
     words::HANDS,
 };
 
+/// What a hand is, five cards of it, and how many of them make it.
+type Example = (&'static str, [(u8, u8); 5], usize);
+
 /// For each of `words::HANDS`: what it is, five cards of it as (rank, suit),
 /// and how many of them make it.
-const SHOWN: [(&str, [(u8, u8); 5], usize); 9] = [
+const SHOWN: [Example; 9] = [
     ("five in a row, one suit", [(9, 0), (10, 0), (11, 0), (12, 0), (13, 0)], 5),
     ("four of one rank", [(8, 0), (8, 1), (8, 2), (8, 3), (4, 0)], 4),
     ("three of one rank and a pair", [(12, 0), (12, 1), (12, 3), (5, 0), (5, 2)], 5),
