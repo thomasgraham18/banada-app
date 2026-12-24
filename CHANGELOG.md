@@ -32,6 +32,9 @@ Semantic Versioning.
 - Games have their own sign. Downloads and Send files share one, called Files, with a switch between them.
 - Activity is a small bell at the bottom, beside Request help and Settings. It counts what is new.
 - WinUtil and Game hours moved to Settings, under "This PC".
+- **A new Mods page:** your games on the left, each game's mods as crates on shelves, and a toolbox
+  you can drop a crate into (or press the button). An install shows its steps right there, and games
+  from Steam get a Play button.
 - Check my PC and Disk space left the sidebar. Open them from Settings, under "This PC".
 - A buddy also grows from winning a hand at Igloo 21, once a day. That takes the place of "Use a tool".
 - The music player at the bottom is off until you tick it in Settings. Your buddy still dances.
