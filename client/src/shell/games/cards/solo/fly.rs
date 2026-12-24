@@ -49,7 +49,6 @@ pub(in crate::shell::games) fn after(ready_at: &mut f64, step: Step, wait: f64, 
 /// now.
 pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &Show, show: &Show, table: &Table) {
     let now = scene.now();
-    let of = show.hands.len();
     if step == Step::Pay && big_win(table) {
         scene.blow(PAID_LANDS, Blow::BigWin);
     }
@@ -58,8 +57,8 @@ pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &
         Step::Start => {
             for (h, hand) in show.hands.iter().enumerate() {
                 if hand.bet > 0 {
-                    let f = Flight::new(hand.bet.into(), Spot::Bet(place_at(hand.spot)), hand_spot(h, of), now);
-                    flights.fly(f.widths(Width::BET, Width::hand(of)).onto(Pile::Hand(hand.key)).ms(260.0));
+                    let f = Flight::new(hand.bet.into(), Spot::Bet(place_at(hand.spot)), hand_spot(show, h), now);
+                    flights.fly(f.widths(Width::BET, Width::BET).onto(Pile::Hand(hand.key)).ms(260.0));
                 }
             }
             for (i, side) in show.sides.iter().enumerate() {
@@ -83,8 +82,14 @@ pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &
         Step::Sides => {
             for (i, side) in before.sides.iter().enumerate() {
                 let (spot, width) = side_spot(before, i);
-                if show.sides.iter().any(|s| s.spot == side.spot && s.kind == side.kind) {
-                    flights.knock(side_pile(side.spot, side.kind), spot, width, MINT, now);
+                if let Some(won) = show.sides.iter().find(|s| s.spot == side.spot && s.kind == side.kind) {
+                    let more = won.pile.saturating_sub(side.pile);
+                    if more > 0 {
+                        let f = Flight::new(more.into(), Spot::Pay, spot, now + 0.12 * i as f64);
+                        flights.fly(f.widths(Width::both(24.0), width).onto(side_pile(side.spot, side.kind)).knock(Knock::Mint).ms(560.0));
+                    } else {
+                        flights.knock(side_pile(side.spot, side.kind), spot, width, MINT, now);
+                    }
                 } else {
                     let f = Flight::new(side.pile.into(), spot, Spot::Walrus, now + 0.07 * i as f64);
                     flights.fly(f.widths(width, width.times(0.6)).ms(520.0));
@@ -93,8 +98,8 @@ pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &
         }
         Step::Split(h) => {
             if let Some(hand) = show.hands.get(h + 1) {
-                let f = Flight::new(hand.bet.into(), Spot::Purse, hand_spot(h + 1, of), now);
-                flights.fly(f.widths(Width::both(30.0), Width::hand(of)).onto(Pile::Hand(hand.key)).ms(520.0));
+                let f = Flight::new(hand.bet.into(), Spot::Purse, hand_spot(show, h + 1), now);
+                flights.fly(f.widths(Width::both(30.0), Width::BET).onto(Pile::Hand(hand.key)).ms(520.0));
             }
             scene.play(Clip::Deal);
         }
@@ -102,8 +107,8 @@ pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &
             let hand = &show.hands[h];
             let more = hand.bet.saturating_sub(before.hands[h].bet);
             if more > 0 {
-                let f = Flight::new(more.into(), Spot::Purse, hand_spot(h, of), now);
-                flights.fly(f.widths(Width::both(30.0), Width::hand(of)).onto(Pile::Hand(hand.key)).ms(520.0));
+                let f = Flight::new(more.into(), Spot::Purse, hand_spot(show, h), now);
+                flights.fly(f.widths(Width::both(30.0), Width::BET).onto(Pile::Hand(hand.key)).ms(520.0));
             }
         }
         Step::Insure(spot) => {
@@ -111,8 +116,13 @@ pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &
             flights.fly(f.widths(Width::both(30.0), Width::SIDE).ms(520.0));
         }
         Step::Result => {
-            let gain = table.hand_gain();
-            let net = gain.shells + gain.sardines + gain.salmon;
+            for h in 0..show.hands.len() {
+                let natural = show.of(table, h).and_then(|(r, i)| r.hands.get(i)).is_some_and(|h| h.outcome == Some(Outcome::Blackjack));
+                if natural {
+                    scene.celebrate(hand_spot(show, h));
+                }
+            }
+            let net = super::words::net_of(table);
             scene.play(match () {
                 _ if net > 0 => Clip::Groan,
                 _ if net < 0 => Clip::Pleased,
@@ -121,40 +131,51 @@ pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &
         }
         Step::Pay => {
             for (h, (hand, was)) in show.hands.iter().zip(&before.hands).enumerate() {
-                let width = Width::hand(of);
+                let width = Width::BET;
                 if hand.bet < was.bet {
-                    let f = Flight::new((was.bet - hand.bet).into(), hand_spot(h, of), Spot::Pay, now);
+                    let f = Flight::new((was.bet - hand.bet).into(), hand_spot(show, h), Spot::Pay, now);
                     flights.fly(f.widths(width, width.times(0.5)).ms(560.0));
                 } else if hand.bet > was.bet {
-                    let f = Flight::new((hand.bet - was.bet).into(), Spot::Pay, hand_spot(h, of), now);
+                    let f = Flight::new((hand.bet - was.bet).into(), Spot::Pay, hand_spot(show, h), now);
                     flights.fly(f.widths(width.times(0.5), width).onto(Pile::Hand(hand.key)).knock(Knock::Mint).ms(620.0));
                 }
             }
             for (i, side) in show.sides.iter().enumerate() {
                 let (spot, width) = side_spot(show, i);
-                let f = Flight::new(side.pile.saturating_sub(side.bet).into(), Spot::Pay, spot, now + 0.14 + 0.12 * i as f64);
+                if side.pile == 0 {
+                    flights.fly(Flight::new(side.bet.into(), spot, Spot::Walrus, now + 0.07 * i as f64).widths(width, width.times(0.6)).ms(520.0));
+                    continue;
+                }
+                let had = before.sides.iter().find(|s| s.spot == side.spot && s.kind == side.kind).map_or(0, |s| s.pile);
+                if side.pile <= had {
+                    continue;
+                }
+                let f = Flight::new((side.pile - had).into(), Spot::Pay, spot, now + 0.14 + 0.12 * i as f64);
                 flights.fly(f.widths(Width::both(24.0), width).onto(side_pile(side.spot, side.kind)).knock(Knock::Mint).ms(620.0));
             }
         }
         Step::Home => {
+            let home = scene.home();
+            let flights = &mut scene.flights;
             for (h, was) in before.hands.iter().enumerate() {
                 if was.bet > 0 {
-                    let f = Flight::new(was.bet.into(), hand_spot(h, of), Spot::Purse, now);
+                    let f = Flight::new(was.bet.into(), hand_spot(before, h), home, now);
                     flights.fly(f.widths(Width::BET, Width::both(26.0)).ms(620.0));
                 }
             }
             for (i, side) in before.sides.iter().enumerate() {
                 let (spot, width) = side_spot(before, i);
                 if side.pile > 0 {
-                    let f = Flight::new(side.pile.into(), spot, Spot::Purse, now + 0.08 * i as f64);
+                    let f = Flight::new(side.pile.into(), spot, home, now + 0.08 * i as f64);
                     flights.fly(f.widths(width, Width::both(22.0)).ms(620.0));
                 }
             }
             let insurance: u32 = table.rounds().map(show::insurance_home).sum();
             if insurance > 0 {
-                flights.fly(Flight::new(insurance.into(), Spot::Pay, Spot::Purse, now).widths(Width::SIDE, Width::both(22.0)).ms(620.0));
+                flights.fly(Flight::new(insurance.into(), Spot::Pay, home, now).widths(Width::SIDE, Width::both(22.0)).ms(620.0));
             }
         }
+        Step::Peek => scene.play(Clip::Peek),
         Step::SidesSaid | Step::Walrus | Step::Open | Step::Count | Step::Clear => {}
     }
 }

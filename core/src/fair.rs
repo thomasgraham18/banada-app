@@ -19,7 +19,7 @@ use serde::{de::Error as _, Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    blackjack::{self as rules, Bank, Card, Round, Stake, Table},
+    blackjack::{self as rules, Bank, Card, Round, SideKind, Stake, Table, MIN_BET},
     hands::{allowed, Play, Seat},
     table::{Answer, SEATS},
     update::{hex_bytes, to_hex},
@@ -98,6 +98,9 @@ pub struct Seated {
     pub seat: u8,
     pub bet: u32,
     pub salt: Option<u64>,
+    /// Had a Bust bet down: the Walrus draws out for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bust: bool,
 }
 
 /// One thing a seat did. Beat 0: the answer to the Walrus's ace.
@@ -175,16 +178,17 @@ impl Spot {
     /// Deal a seat in from the seats' shoe, which moves on. `None` for a bet
     /// outside the table's limits.
     pub fn deal(bet: u32, shoe: &mut Table, walrus: &Table) -> Option<Spot> {
-        Spot::deal_with(bet, [0; 3], shoe, walrus)
+        Spot::deal_with(bet, [0; 3], SideKind::Bounty, shoe, walrus)
     }
 
-    /// The same with side bets, which take no cards: a proof replays without
-    /// them.
-    pub fn deal_with(bet: u32, sides: [u32; 3], shoe: &mut Table, walrus: &Table) -> Option<Spot> {
+    /// The same with side bets, on `SideKind::slots(third)`. They take no
+    /// cards from the seats; a Bust bet makes the Walrus draw his hand out,
+    /// so a proof records who had one (`Seated::bust`) and nothing else.
+    pub fn deal_with(bet: u32, sides: [u32; 3], third: SideKind, shoe: &mut Table, walrus: &Table) -> Option<Spot> {
         let mut spot = Spot { walrus: walrus.clone(), bet, ..Spot::default() };
         spot.table.take_shoe(shoe);
         // The shoe is shuffled already, so no seed is asked for.
-        rules::deal_with(&mut spot, Stake::Shells(bet), sides, || 1).ok()?;
+        rules::deal_with(&mut spot, Stake::Shells(bet), sides, third, || 1).ok()?;
         shoe.take_shoe(&spot.table);
         Some(spot)
     }
@@ -299,7 +303,9 @@ pub fn replay(proof: &Proof) -> Option<Replayed> {
     let mut spots: [Option<Spot>; SEATS] = Default::default();
     for (spot, s) in spots.iter_mut().zip(&seated).rev() {
         if let Some(s) = s {
-            *spot = Some(Spot::deal(s.bet, &mut shoe, &walrus)?);
+            // Any amount draws the same cards.
+            let sides = if s.bust { [0, 0, MIN_BET] } else { [0; 3] };
+            *spot = Some(Spot::deal_with(s.bet, sides, SideKind::Bust, &mut shoe, &walrus)?);
         }
     }
     // As the table plays: the ace is answered first (beat 0), then beat after
@@ -344,8 +350,8 @@ pub fn verify(promise: &Promise, proof: &Proof) -> Result<Replayed, Broken> {
     if proof.round != promise.round || proof.seal != promise.seal || opened.is_none_or(|s| s.seal(promise.round) != promise.seal) {
         return Err(Broken::Seal);
     }
-    let mine = Seated { seat: promise.seat, bet: promise.bet, salt: Some(promise.salt) };
-    if !proof.seats.contains(&mine) {
+    let mine = (promise.seat, promise.bet, Some(promise.salt));
+    if !proof.seats.iter().any(|s| (s.seat, s.bet, s.salt) == mine) {
         return Err(Broken::Bet);
     }
     replay(proof).ok_or(Broken::Cards)

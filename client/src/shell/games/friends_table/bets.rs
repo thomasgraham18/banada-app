@@ -23,7 +23,8 @@ pub(super) enum Press {
     /// A side bet's tab.
     Side(usize),
     Double,
-    Max,
+    /// True: the table takes side bets too.
+    Max(bool),
     Undo,
     Clear,
     /// The last round's bet again, side bets and all, in today's chips.
@@ -130,15 +131,13 @@ impl Bets {
     }
 
     /// Why nothing went where `what` puts it.
-    pub fn why(&self, what: Press, purse: u32) -> Why {
-        let chip = CHIPS[self.picked.min(CHIPS.len() - 1)];
+    pub fn why(&self, what: Press) -> Why {
         match what {
             Press::Side(_) if self.main == 0 => Why::NoHand,
-            Press::Side(_) if chip > SIDE_MAX => Why::TooBig,
+            Press::Spot | Press::Side(_) if !self.up => Why::NoChip,
             Press::Side(i) if self.sides[i] >= SIDE_MAX => Why::SideFull,
             Press::Side(_) => Why::Shells,
             _ if self.main >= MAX_BET || (what == Press::Double && self.main * 2 > MAX_BET) => Why::Table,
-            _ if purse <= self.total() => Why::Shells,
             _ => Why::Shells,
         }
     }
@@ -152,61 +151,74 @@ impl Bets {
         }
     }
 
+    /// What one more press of Max makes of the bet: the bet itself filled,
+    /// then, once it is full, its side bets (`sides`: the table takes them).
+    fn max_step(&self, purse: u32, sides: bool) -> Option<(u32, [u32; 3])> {
+        let (mut main, mut beside) = (self.main, self.sides);
+        let mut left = purse.saturating_sub(self.total()) / MIN_BET * MIN_BET;
+        let mut fill = |n: &mut u32, most: u32| {
+            let put = most.saturating_sub(*n).min(left);
+            (*n, left) = (*n + put, left - put);
+            put > 0
+        };
+        if fill(&mut main, MAX_BET) {
+            return Some((main, beside));
+        }
+        let mut any = false;
+        if sides && main > 0 {
+            beside.iter_mut().for_each(|n| any |= fill(n, SIDE_MAX));
+        }
+        any.then_some((main, beside))
+    }
+
+    pub fn can_max(&self, purse: u32, sides: bool) -> bool {
+        self.max_step(purse, sides).is_some()
+    }
+
     /// Do what was clicked. `purse`: the chips that can be afforded. A chip
-    /// too large puts down what fits.
+    /// too large for the table's limit puts down what fits.
     pub fn press(&mut self, what: Press, purse: u32) -> Result<(), No> {
         let chip = CHIPS[self.picked.min(CHIPS.len() - 1)];
         let free = purse.saturating_sub(self.total());
-        let room = MAX_BET.saturating_sub(self.main).min(free);
-        // A spot takes a chip in hand again: the one used last.
-        if matches!(what, Press::Spot | Press::Side(_)) {
-            self.up = true;
-        }
+        let room = MAX_BET.saturating_sub(self.main);
         match what {
-            Press::Chip(i) => {
-                // A click picks a chip; a click on the picked one puts it on
-                // the bet.
-                let again = self.up && i == self.picked;
-                (self.picked, self.up) = (i.min(CHIPS.len() - 1), true);
-                if again {
-                    return self.press(Press::Spot, purse);
-                }
-            }
+            // A click on a chip only picks it up.
+            Press::Chip(i) => (self.picked, self.up) = (i.min(CHIPS.len() - 1), true),
             Press::Repeat(main, sides) => {
                 // All of it or nothing.
                 if main + sides.iter().sum::<u32>() <= purse {
+                    self.up = false;
                     self.history.push((self.main, self.sides));
                     (self.main, self.sides) = (main, sides);
                 }
             }
             Press::Spot => match chip.min(room) {
-                0 => return Err(No::Bet),
+                n if n == 0 || n > free || !self.up => return Err(No::Bet),
                 n => self.add(None, n),
             },
             Press::Side(i) => {
                 if self.main == 0 {
                     return Err(No::Spot);
                 }
-                // A chip larger than a side bet may ever be is not for it.
-                if chip > SIDE_MAX {
-                    return Err(No::Side(i));
-                }
-                let n = chip.min(SIDE_MAX.saturating_sub(self.sides[i])).min(free);
+                let n = chip.min(SIDE_MAX.saturating_sub(self.sides[i]));
                 // A side bet is never under the least.
-                if n == 0 || self.sides[i] + n < MIN_BET {
+                if !self.up || n == 0 || n > free || self.sides[i] + n < MIN_BET {
                     return Err(No::Side(i));
                 }
                 self.add(Some(i), n);
             }
             Press::Double => {
-                if self.main == 0 || self.main > room {
+                if self.main == 0 || self.main > room.min(free) {
                     return Err(No::Bet);
                 }
                 self.add(None, self.main);
             }
-            Press::Max => match room {
-                0 => return Err(No::Bet),
-                n => self.add(None, n),
+            Press::Max(sides) => match self.max_step(purse, sides) {
+                None => return Err(No::Bet),
+                Some(next) => {
+                    self.history.push((self.main, self.sides));
+                    (self.main, self.sides) = next;
+                }
             },
             Press::Undo => {
                 if let Some((main, sides)) = self.history.pop() {
@@ -259,21 +271,23 @@ mod tests {
     fn bets() -> Bets {
         let mut b = Bets::new();
         b.open(1, Shells::from(1u32), 10_000);
+        b.press(Press::Chip(2), 10_000).unwrap();
         b
     }
 
     #[test]
-    fn a_click_picks_a_chip_and_the_next_puts_it_down() {
-        let mut b = bets();
-        // A click only picks, bet or no bet.
+    fn a_click_on_a_chip_only_picks_it() {
+        let mut b = Bets::new();
+        b.open(1, Shells::from(1u32), 10_000);
+        // Nothing in hand: the spot takes nothing.
+        assert_eq!(b.press(Press::Spot, 1000), Err(No::Bet));
+        assert_eq!(b.why(Press::Spot), Why::NoChip);
+        b.press(Press::Chip(0), 1000).unwrap();
         b.press(Press::Chip(0), 1000).unwrap();
         assert_eq!((b.picked, b.main), (0, 0));
-        // On the picked one it goes down.
-        b.press(Press::Chip(0), 1000).unwrap();
-        assert_eq!((b.picked, b.main), (0, 5));
+        b.press(Press::Spot, 1000).unwrap();
         b.press(Press::Chip(4), 1000).unwrap();
-        assert_eq!((b.picked, b.main), (4, 5));
-        b.press(Press::Chip(4), 1000).unwrap();
+        b.press(Press::Spot, 1000).unwrap();
         b.press(Press::Spot, 1000).unwrap();
         // 5 + 100 + what fits of the next 100.
         assert_eq!(b.main, 200);
@@ -288,25 +302,26 @@ mod tests {
         b.press(Press::Side(1), 1000).unwrap();
         assert_eq!(b.sides, [0, 25, 0]);
         assert_eq!(b.press(Press::Side(1), 1000), Err(No::Side(1)));
-        // The 100 is not for a side bet, even an empty one.
+        // A chip too large for a side bet puts down what fits.
         b.press(Press::Chip(4), 1000).unwrap();
-        assert_eq!(b.press(Press::Side(0), 1000), Err(No::Side(0)));
+        b.press(Press::Side(0), 1000).unwrap();
+        assert_eq!(b.sides, [25, 25, 0]);
     }
 
     #[test]
-    fn the_purse_is_never_passed_and_a_chip_too_large_puts_down_what_fits() {
+    fn the_purse_is_never_passed() {
         let mut b = bets();
         b.press(Press::Spot, 37).unwrap();
-        b.press(Press::Spot, 37).unwrap();
-        assert_eq!((b.main, b.press(Press::Double, 37)), (37, Err(No::Bet)));
+        assert_eq!(b.press(Press::Spot, 37), Err(No::Bet));
+        assert_eq!((b.main, b.press(Press::Double, 37)), (25, Err(No::Bet)));
         assert_eq!(b.press(Press::Side(0), 37), Err(No::Side(0)));
         // Three chips left are under the least side bet.
         let mut b = bets();
         b.press(Press::Spot, 28).unwrap();
         assert_eq!(b.press(Press::Side(0), 28), Err(No::Side(0)));
         assert_eq!(b.total(), 25);
-        b.press(Press::Max, 28).unwrap();
-        assert_eq!(b.total(), 28);
+        // Max goes in fives.
+        assert!(!b.can_max(28, true));
     }
 
     #[test]
@@ -315,7 +330,7 @@ mod tests {
         b.press(Press::Spot, 1000).unwrap();
         b.press(Press::Side(2), 1000).unwrap();
         b.press(Press::Double, 1000).unwrap();
-        b.press(Press::Max, 1000).unwrap();
+        b.press(Press::Max(true), 1000).unwrap();
         assert_eq!((b.main, b.sides), (200, [0, 0, 25]));
         b.press(Press::Clear, 1000).unwrap();
         assert_eq!(b.total(), 0);

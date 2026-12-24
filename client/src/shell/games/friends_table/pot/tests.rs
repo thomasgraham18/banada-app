@@ -54,7 +54,7 @@ fn ten_rounds_on_the_screen_from_the_first_deal_to_the_order() {
     let (mut buttons, mut ready, mut between) = (false, false, false);
     while !room.over() {
         let said = frames(&ctx, &mut table, &room, now, &mut time, vec2(1000.0, 800.0));
-        assert!(said.contains("ROUND ") && said.contains(" / 10") && said.contains("TOTAL "), "{said}");
+        assert!(said.contains("ROUND ") && said.contains(" / 10") && said.contains("TOTAL\n"), "{said}");
         buttons |= said.contains("STAND");
         ready |= said.contains("Ready.");
         between |= said.contains("Next round in a moment.");

@@ -22,6 +22,7 @@ use banada_core::{
 use serde::{Deserialize, Serialize};
 
 use super::{
+    by_book,
     holdem::ME,
     save::{Held, IglooSave, Kept, PROOFS},
 };
@@ -100,6 +101,9 @@ pub fn solo21(save: &mut IglooSave, before: &Table) {
             pay(stats, &round, unit);
         }
     }
+    if ended {
+        by_book::table_over(save);
+    }
 }
 
 /// What a round for shells put down and brought back, in shells.
@@ -164,6 +168,9 @@ pub fn friends21(save: &mut IglooSave, answer: &Answer, held: Option<Held>) {
         return;
     }
     save.counted.table = answer.round;
+    if held.shells > 0 {
+        by_book::round_over(save, held.round);
+    }
     counting(save).run(&round);
     let stats = &mut counting(save).twentyone.friends;
     match settled {

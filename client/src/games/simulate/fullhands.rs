@@ -234,7 +234,7 @@ fn counting(hands: usize, top: u32) -> f64 {
             let places = if good >= 1.0 { vec![(top, [0; 3]); hands] } else { vec![(MIN_BET, [0; 3])] };
             let spots: Vec<u8> = (0..places.len() as u8).collect();
             let mut fresh = false;
-            let dealt = rules::deal_at_home_places(&mut save, &places, &spots, || {
+            let dealt = rules::deal_at_home_places(&mut save, &places, &spots, rules::SideKind::Bounty, || {
                 fresh = true;
                 rng.next()
             });
@@ -303,7 +303,7 @@ fn purse_holds() -> Result<(i64, i64), String> {
             let places: Vec<_> = (0..1 + rng.below(3)).map(|_| ([MIN_BET, 100, MAX_BET, MAX_BET][rng.below(4) as usize], [any(rng), any(rng), any(rng)])).collect();
             let spots: Vec<u8> = (0..places.len() as u8).collect();
             let wants: u32 = places.iter().map(|p| p.0 + p.1.iter().sum::<u32>()).sum();
-            let dealt = rules::deal_at_home_places(&mut save, &places, &spots, || rng.next()).is_ok();
+            let dealt = rules::deal_at_home_places(&mut save, &places, &spots, rules::SideKind::Bounty, || rng.next()).is_ok();
             if dealt != (had >= wants) {
                 return Err(format!("{places:?} from {had}: dealt is {dealt}"));
             }
@@ -350,7 +350,7 @@ fn section() -> Section {
     Section {
         id: "full-hands",
         title: "Igloo 21 with three full hands".into(),
-        lead: format!("Each hand has its own top bet, an hour of village work. Careful players bet 1% of the purse a hand, {} rounds a day; normal ones 5% and small side bets, {} rounds; reckless ones the most that fits with full side bets, {} rounds, before they buy anything.", CAREFUL.rounds, NORMAL.rounds, RECKLESS.rounds),
+        lead: format!("Each hand has its own top bet: an hour of village work, or a twentieth of the purse if that is more. Careful players bet 1% of the purse a hand, {} rounds a day; normal ones 5% and small side bets, {} rounds; reckless ones the most that fits with full side bets, {} rounds, before they buy anything.", CAREFUL.rounds, NORMAL.rounds, RECKLESS.rounds),
         findings,
         charts: Vec::new(),
         tables,
@@ -388,4 +388,38 @@ fn nobody_is_stuck_without_a_shell() {
         assert!(taps < 200, "{} shells after {taps} taps", s.shells);
     }
     assert!(!bricks::minutes_of_work(&s, 60).is_zero());
+}
+
+/// Igloo 21 and the hands of the day are all they play, and what they make goes
+/// into the village now and then: the pay for playing by the book
+/// (`games/by_book.rs`) keeps them within a few levels of the daily regular,
+/// however they bet. Without it they end the year at level 5.
+#[test]
+#[ignore = "years of cards: run by hand"]
+fn only_blackjack_keeps_up() {
+    static SMALLEST: Style = Style { name: "Smallest bets", percent: Some(0), side: 0, rounds: 60 };
+    static TWENTY: Style = Style { name: "Twenty hands", percent: Some(0), side: 0, rounds: 20 };
+    static HABIT: super::players::Habit = super::players::Habit { id: "only21", name: "Only blackjack", taste: Taste::Cards, taps: 0, does: super::players::Does { hands: true, ..super::players::NOTHING }, doing: &[], ..REGULAR };
+    let kinds: [(&'static Style, u32); 4] = [(&TWENTY, 1), (&SMALLEST, 1), (&NORMAL, 1), (&RECKLESS, 1)];
+    let one = |(style, hands): (&'static Style, u32), seed: u64| {
+        let mut p = Player::new(&HABIT, HABIT.taste, Scenario::AS_IS);
+        p.reseed(seed);
+        p.gambler = Some(Gambler::new(style, hands));
+        (0..YEAR).for_each(|_| p.next_day());
+        p
+    };
+    let years: Vec<Vec<Player>> = std::thread::scope(|scope| {
+        let running: Vec<_> = kinds.map(|kind| scope.spawn(move || (70..73).map(|seed| one(kind, seed)).collect())).into_iter().collect();
+        running.into_iter().map(|t| t.join().expect("a thread")).collect()
+    });
+    let regular = Player::run(&REGULAR, REGULAR.taste, Scenario::AS_IS, YEAR);
+    let levels = |p: &Player| [7, 30, 100, 365].map(|d| p.at(d).map_or(0, |d| d.levels));
+    println!("{}: {:?}", regular.habit.name, levels(&regular));
+    for ((style, hands), players) in kinds.iter().zip(&years) {
+        for p in players {
+            println!("{}, {hands}: {:?}", style.name, levels(p));
+            assert!(p.wrong.is_none(), "{:?}", p.wrong);
+            assert!(style.rounds < 60 || levels(p)[3] * 10 >= levels(&regular)[3] * 9);
+        }
+    }
 }

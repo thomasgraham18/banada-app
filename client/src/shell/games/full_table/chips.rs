@@ -22,12 +22,14 @@ const SQUARE: f32 = 8.0;
 /// chips than any pile holds, and its number says it.
 const HIGH: usize = 8;
 /// The most the top chip of a pile rises: tall piles lie closer together.
-const RISE: f32 = 50.0;
+const RISE: f32 = 36.0;
 /// How far each chip of a pile lies above the one under it, of 100 across.
 const LIFT: f32 = 9.0;
-/// The most the top chip rises in a small window, where a tall pile would lie
-/// over the hand's total.
-const SMALL_RISE: f32 = 14.0;
+/// How far above the lowest face a pile's place is, of 100 across, for `n`
+/// chips (`pileTop`): a tall pile only grows upwards.
+pub(super) fn sits(n: usize) -> f32 {
+    if n > 1 { LIFT.min(RISE / (n - 1) as f32) / 2.0 } else { 4.5 }
+}
 
 /// A chip's own colour, by its place in the rack.
 pub(super) fn color(chip: usize) -> eframe::egui::Color32 {
@@ -123,7 +125,8 @@ pub(in crate::shell::games) fn face(painter: &Painter, set: Option<ChipSet>, c: 
     out.extend(ring(33.0, rgb(0x0a1130), 1.6));
     out.push(Shape::line(draw::arc(c, 43.0 * k, 43.0 * k, 3.45, 4.5, 14), Stroke::new(2.4 * k, rgba(0xffff_ff80))));
     out.push(draw::closed(draw::ellipse(c, 48.6 * k, 48.6 * k), 1.4 * k, rgb(0x020615)));
-    out.push(label(painter, c + vec2(0.0, 1.0) * k, words, (size * k).max(LEAST_LABEL), ink::WARM));
+    let size = if words.chars().count() > 4 { 19.0_f32 } else { 22.0 };
+    out.push(label(painter, c + vec2(0.0, 1.0) * k, words, (size * k).max(1150.0 * k / 100.0).max(LEAST_LABEL), ink::WARM));
     out
 }
 
@@ -135,11 +138,12 @@ fn band(on: &dyn Fn(f32, f32, f32) -> Pos2, y: f32, lift: f32, from: f32, to: f3
 
 /// Chips lying on the table: `colors` from the bottom up, `words` on top
 /// (empty: none). The lowest chip's face has its middle at `at`; `d` points
-/// across. `small`: the chips of a tall pile lie closer together.
-pub(in crate::shell::games) fn pile(painter: &Painter, set: Option<ChipSet>, at: Pos2, d: f32, small: bool, colors: &[usize], words: &str) -> Vec<Shape> {
+/// across. A tall pile's chips lie closer together.
+pub(in crate::shell::games) fn pile(painter: &Painter, set: Option<ChipSet>, at: Pos2, d: f32, _small: bool, colors: &[usize], words: &str) -> Vec<Shape> {
     let k = d / 100.0;
     let between = colors.len().saturating_sub(1).max(1) as f32;
-    let lift = LIFT.min(if small { SMALL_RISE } else { RISE } / between);
+    let lift = LIFT.min(RISE / between);
+    let at = at + vec2(0.0, sits(colors.len()) * k);
     // The drawing's box is 100 by 86, and `at` is (50, 40) in it.
     let p = |x: f32, y: f32| at + vec2(x - 50.0, y - 40.0) * k;
     // A point of a chip's face (`y` its middle) at `a` degrees round it, `r`

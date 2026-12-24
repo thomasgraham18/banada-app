@@ -1680,6 +1680,8 @@ impl eframe::App for App {
             ctx.request_repaint();
         }
 
+        self.games.night_slip(&ctx, self.page);
+
         match nav {
             Some(Nav::Go(page)) => self.go(page),
             Some(Nav::ThisPc) => {

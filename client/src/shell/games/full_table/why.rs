@@ -8,8 +8,8 @@ pub(in crate::shell::games) enum Why {
     Shells,
     /// The side bet is at its most.
     SideFull,
-    /// The chip is larger than a side bet may be.
-    TooBig,
+    /// A spot was clicked with no chip picked up.
+    NoChip,
     /// A side bet with no bet on the hand.
     NoHand,
     /// The first hand is the middle one.
@@ -21,11 +21,11 @@ impl Why {
     pub fn words(self, table: &str, side: &str) -> String {
         match self {
             Why::Table => format!("{table} is the most on a hand"),
-            Why::Shells => "not enough shells".to_owned(),
-            Why::SideFull => format!("{side} is the side max"),
-            Why::TooBig => format!("side bets stop at {side}"),
-            Why::NoHand => "bet on the hand first".to_owned(),
-            Why::Middle => "bet the middle first".to_owned(),
+            Why::Shells => "Not enough shells for that chip".to_owned(),
+            Why::SideFull => format!("{side} is the most on a side bet"),
+            Why::NoChip => "Pick up a chip first".to_owned(),
+            Why::NoHand => "Put a bet in the circle first".to_owned(),
+            Why::Middle => "The first hand is the middle one".to_owned(),
         }
     }
 }

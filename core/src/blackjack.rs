@@ -20,6 +20,8 @@ pub const DECKS: usize = 8;
 const CARDS: usize = 52 * DECKS;
 /// Shuffle once this many cards are gone (between hands).
 const CUT: usize = CARDS * 3 / 4;
+/// What `Table::left` reads when the cut card comes out.
+pub const CUT_LEFT: f32 = 1.0 - CUT as f32 / CARDS as f32;
 pub const MIN_BET: u32 = 5;
 pub const MAX_BET: u32 = 200;
 pub const MAX_HANDS: usize = 4;
@@ -161,8 +163,10 @@ impl Hand {
     }
 }
 
-/// An optional bet beside the hand, for shells only. It is decided by the
-/// cards as dealt: the player's first two and, for two of them, the dealer's.
+/// An optional bet beside the hand, for shells only. All but one are decided by
+/// the cards as dealt (the player's first two and the dealer's); `Bust` by
+/// the dealer's finished hand. A place has three: Pairs, 21+3 and the week's
+/// third (`SideKind::slots`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SideKind {
@@ -172,16 +176,54 @@ pub enum SideKind {
     Poker,
     /// King's Bounty: your two cards are a 20.
     Bounty,
+    /// The dealer goes over 21; more cards pay more.
+    Bust,
+    /// Lucky Three: your two cards and the dealer's open one, 19 to 21.
+    Lucky,
+    /// Match the Walrus: your cards of the same rank as his open one.
+    Match,
+    /// Your two cards are of one suit.
+    Suited,
 }
 
 impl SideKind {
-    pub const ALL: [SideKind; 3] = [SideKind::Pairs, SideKind::Poker, SideKind::Bounty];
+    /// The third bet's turns, a week each, in this order and round again.
+    pub const WEEKLY: [SideKind; 5] = [SideKind::Bounty, SideKind::Bust, SideKind::Lucky, SideKind::Match, SideKind::Suited];
+
+    /// Every side bet there is.
+    pub const EVERY: [SideKind; 7] = [SideKind::Pairs, SideKind::Poker, SideKind::Bounty, SideKind::Bust, SideKind::Lucky, SideKind::Match, SideKind::Suited];
+
+    /// The third bet of the week `secs` (since 1970) falls in. The week turns
+    /// on Monday at `WEEK_TURNS` for everyone, whatever their time zone.
+    pub fn third_at(secs: u64) -> SideKind {
+        let week = secs.saturating_sub(FIRST_WEEK) / WEEK_SECS;
+        SideKind::WEEKLY[(week % SideKind::WEEKLY.len() as u64) as usize]
+    }
+
+    /// The three on the felt in a week of `third`: what the chips of a deal
+    /// (`[u32; 3]`) go on.
+    pub fn slots(third: SideKind) -> [SideKind; 3] {
+        [SideKind::Pairs, SideKind::Poker, third]
+    }
+
+    /// Which of the three spots it lies on.
+    pub fn slot(self) -> usize {
+        match self {
+            SideKind::Pairs => 0,
+            SideKind::Poker => 1,
+            _ => 2,
+        }
+    }
 
     pub fn name(self) -> &'static str {
         match self {
             SideKind::Pairs => "Pairs",
             SideKind::Poker => "21+3",
             SideKind::Bounty => "Bounty",
+            SideKind::Bust => "Bust",
+            SideKind::Lucky => "Lucky 3",
+            SideKind::Match => "Match",
+            SideKind::Suited => "Suited",
         }
     }
 
@@ -199,11 +241,22 @@ impl SideKind {
                 ("Two kings", 10),
                 ("Any other 20", 6),
             ],
+            SideKind::Bust => &[("Bust with 8 or more cards", 250), ("Bust with 7 cards", 100), ("Bust with 6 cards", 50), ("Bust with 5 cards", 10), ("Bust with 4 cards", 2), ("Bust with 3 cards", 1)],
+            SideKind::Lucky => &[("Three 7s of one suit", 500), ("Three 7s", 100), ("21 of one suit", 20), ("21", 4), ("20", 2), ("19", 1)],
+            SideKind::Match => &[
+                ("Both match, rank and suit", 28),
+                ("Both match, one in suit", 17),
+                ("One match, rank and suit", 14),
+                ("Both match", 6),
+                ("One match", 3),
+            ],
+            SideKind::Suited => &[("Suited king and queen", 25), ("Suited blackjack", 10), ("Suited pair", 5), ("Suited", 2)],
         }
     }
 
-    /// Times the bet this deal pays (0: lost). `mine` as dealt.
-    pub fn pays(self, mine: [Card; 2], dealer: [Card; 2]) -> u32 {
+    /// Times the bet this pays (0: lost). `mine` as dealt; `dealer`: at least
+    /// the two dealt, the open one first. Only `Bust` looks further.
+    pub fn pays(self, mine: [Card; 2], dealer: &[Card]) -> u32 {
         let [a, b] = mine;
         let suited = a.suit() == b.suit();
         match self {
@@ -235,12 +288,53 @@ impl SideKind {
                 let kings = a.rank() == 13 && b.rank() == 13;
                 match () {
                     _ if !twenty => 0,
-                    _ if kings && suited && a.suit() == STARS => if natural(&dealer) { 500 } else { STAR_KINGS },
+                    _ if kings && suited && a.suit() == STARS => if natural(&dealer[..2]) { 500 } else { STAR_KINGS },
                     _ if kings && suited => 50,
                     _ if suited && a.rank() == b.rank() => 30,
                     _ if suited => 12,
                     _ if kings => 10,
                     _ => 6,
+                }
+            }
+            SideKind::Bust if total(dealer).0 <= 21 => 0,
+            SideKind::Bust => match dealer.len() {
+                0..=2 => 0,
+                3 => 1,
+                4 => 2,
+                5 => 10,
+                6 => 50,
+                7 => 100,
+                _ => 250,
+            },
+            SideKind::Lucky => {
+                let up = dealer[0];
+                let three = [a, b, up];
+                let flush = suited && up.suit() == a.suit();
+                match total(&three).0 {
+                    _ if three.iter().all(|c| c.rank() == 7) => if flush { 500 } else { 100 },
+                    21 => if flush { 20 } else { 4 },
+                    20 => 2,
+                    19 => 1,
+                    _ => 0,
+                }
+            }
+            // Each card on its own, and two add up.
+            SideKind::Match => {
+                let up = dealer[0];
+                [a, b]
+                    .iter()
+                    .filter(|c| c.rank() == up.rank())
+                    .map(|c| if c.suit() == up.suit() { 14 } else { 3 })
+                    .sum()
+            }
+            SideKind::Suited => {
+                let (low, high) = (a.rank().min(b.rank()), a.rank().max(b.rank()));
+                match () {
+                    _ if !suited => 0,
+                    _ if (low, high) == (12, 13) => 25,
+                    _ if natural(&mine) => 10,
+                    _ if low == high => 5,
+                    _ => 2,
                 }
             }
         }
@@ -259,6 +353,11 @@ impl SideKind {
         self.table().iter().find(|t| t.1 == pays).map_or("", |t| t.0)
     }
 }
+
+/// Monday 2026-12-21 05:00 UTC, the start of the first King's Bounty week:
+/// midnight in Toronto and New York in winter.
+pub const FIRST_WEEK: u64 = 1_797_829_200;
+const WEEK_SECS: u64 = 7 * 86_400;
 
 /// What King's Bounty pays two star kings when the dealer has no blackjack.
 pub const STAR_KINGS: u32 = 100;
@@ -416,6 +515,21 @@ impl Table {
         self.seed == 0
     }
 
+    /// How much of the shoe is still in the box, 0 to 1.
+    pub fn left(&self) -> f32 {
+        1.0 - self.gone.min(CARDS) as f32 / CARDS as f32
+    }
+
+    /// The cut card is out: the next deal shuffles a fresh shoe first.
+    pub fn due(&self) -> bool {
+        self.seed != 0 && self.gone >= CUT
+    }
+
+    /// How many cards of this shoe are gone: tells one shoe's end from another's.
+    pub fn dealt(&self) -> usize {
+        self.gone
+    }
+
     /// Every place's round, in the order they are dealt to and played.
     pub fn rounds(&self) -> impl Iterator<Item = &Round> + Clone {
         self.round.iter().chain(&self.beside)
@@ -507,7 +621,8 @@ impl Table {
                     && r.hands.iter().all(|h| h.cards.len() >= 2 && h.cards.iter().all(fine))
                     && !matches!(r.stake, Stake::Shells(n) if !(MIN_BET..=MAX_BET).contains(&n))
                     && (r.sides.is_empty() || matches!(r.stake, Stake::Shells(_)))
-                    && r.sides.len() <= SideKind::ALL.len()
+                    && r.sides.len() <= 3
+                    && r.sides.iter().enumerate().all(|(i, s)| r.sides[..i].iter().all(|o| o.kind.slot() != s.kind.slot()))
                     && r.sides.iter().all(|s| (MIN_BET..=SIDE_MAX).contains(&s.chips) && (s.pays == 0 || !s.kind.called(s.pays).is_empty()))
             })
     }
@@ -554,19 +669,19 @@ pub fn fresh_seed() -> u64 {
 
 /// Put the stake down and deal. `seed` is asked for when it is time to shuffle.
 pub fn deal<B: Bank + ?Sized>(bank: &mut B, stake: Stake, seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
-    deal_with(bank, stake, [0; 3], seed)
+    deal_with(bank, stake, [0; 3], SideKind::Bounty, seed)
 }
 
-/// `deal` with side bets: chips on each of `SideKind::ALL`, 0 for none.
-pub fn deal_with<B: Bank + ?Sized>(bank: &mut B, stake: Stake, sides: [u32; 3], seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
-    lay(bank, &[(stake, sides)], &[], seed)
+/// `deal` with side bets: chips on each of `SideKind::slots(third)`, 0 for none.
+pub fn deal_with<B: Bank + ?Sized>(bank: &mut B, stake: Stake, sides: [u32; 3], third: SideKind, seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
+    lay(bank, &[(stake, sides)], &[], third, seed)
 }
 
 /// Deal to one to `MAX_PLACES` places at once, for shells: each place's bet and
 /// side bets. All of it must be in the purse before any of it is taken. The
 /// places are dealt to and played in this order. `spots`: where each is on the
 /// table (`Table::spots`). Each place has its own top bet, as at a real table.
-pub fn deal_places<B: Bank + ?Sized>(bank: &mut B, places: &[(u32, [u32; 3])], spots: &[u8], seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
+pub fn deal_places<B: Bank + ?Sized>(bank: &mut B, places: &[(u32, [u32; 3])], spots: &[u8], third: SideKind, seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
     if !(1..=MAX_PLACES).contains(&places.len()) {
         return Err("One to three hands.");
     }
@@ -574,11 +689,11 @@ pub fn deal_places<B: Bank + ?Sized>(bank: &mut B, places: &[(u32, [u32; 3])], s
         return Err("Each hand needs its own place.");
     }
     let places: Vec<_> = places.iter().map(|&(bet, sides)| (Stake::Shells(bet), sides)).collect();
-    lay(bank, &places, if places.len() == 1 && spots == [1] { &[] } else { spots }, seed)
+    lay(bank, &places, if places.len() == 1 && spots == [1] { &[] } else { spots }, third, seed)
 }
 
 /// Check every place, take everything, and deal. Treats come one place at a time.
-fn lay<B: Bank + ?Sized>(bank: &mut B, places: &[(Stake, [u32; 3])], spots: &[u8], seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
+fn lay<B: Bank + ?Sized>(bank: &mut B, places: &[(Stake, [u32; 3])], spots: &[u8], third: SideKind, seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
     if bank.table().playing() {
         return Err("There's a hand on the table already.");
     }
@@ -630,11 +745,11 @@ fn lay<B: Bank + ?Sized>(bank: &mut B, places: &[(Stake, [u32; 3])], spots: &[u8
         // doubles into a blackjack.
         let asks = up.rank() == 1 && matches!(stake, Stake::Shells(_));
         hand.done = !asks && (hand.total() == 21 || natural(&dealer));
-        let sides = SideKind::ALL
+        let sides = SideKind::slots(third)
             .into_iter()
             .zip(sides)
             .filter(|(_, chips)| *chips > 0)
-            .map(|(kind, chips)| Side { kind, chips, pays: kind.pays([a, b], [up, hole]) })
+            .map(|(kind, chips)| Side { kind, chips, pays: kind.pays([a, b], &[up, hole]) })
             .collect();
         Round { stake, dealer: dealer.clone(), hands: vec![hand], asks, insured: 0, sides }
     });
@@ -817,7 +932,10 @@ fn finish<B: Bank + ?Sized>(bank: &mut B) {
         let player_natural = r.hands.len() == 1 && natural(&r.hands[0].cards);
         !player_natural && r.hands.iter().any(|h| h.total() <= 21 && h.outcome.is_none())
     };
-    if rounds.iter().any(against) {
+    // A Bust bet is on his whole hand, so he draws it out even with nothing
+    // left to beat.
+    let bust = rounds.iter().any(|r| r.sides.iter().any(|s| s.kind == SideKind::Bust));
+    if bust || rounds.iter().any(against) {
         // One dealer for all of them.
         let mut dealer = rounds[0].dealer.clone();
         while total(&dealer).0 < 17 {
@@ -840,6 +958,11 @@ fn settle<B: Bank + ?Sized>(bank: &mut B, round: &mut Round) {
     if natural(&round.dealer) {
         // Insurance pays 2 to 1.
         bank.add_shells(3 * round.insured);
+    }
+    for side in round.sides.iter_mut().filter(|s| s.kind == SideKind::Bust) {
+        // Only now is his hand there. (It never looks at the player's cards.)
+        let mine = [round.hands[0].cards[0]; 2];
+        side.pays = side.kind.pays(mine, &round.dealer);
     }
     for side in round.sides.iter().filter(|s| s.pays > 0) {
         bank.add_shells(side.chips * (side.pays + 1));
@@ -897,11 +1020,11 @@ pub fn set_up<B: Bank + ?Sized>(bank: &mut B, stake: Stake, dealer: &[u8], hands
 
 /// Side bets on the hand `set_up` laid (their stakes are taken to be paid).
 #[cfg(any(test, debug_assertions))]
-pub fn set_sides<B: Bank + ?Sized>(bank: &mut B, chips: [u32; 3]) {
+pub fn set_sides<B: Bank + ?Sized>(bank: &mut B, chips: [u32; 3], third: SideKind) {
     let Some(round) = bank.table_mut().round.as_mut() else { return };
     let mine = [round.hands[0].cards[0], round.hands[0].cards[1]];
-    let dealer = [round.dealer[0], round.dealer[1]];
-    round.sides = SideKind::ALL.into_iter().zip(chips).filter(|(_, n)| *n > 0).map(|(kind, n)| Side { kind, chips: n, pays: kind.pays(mine, dealer) }).collect();
+    let dealer = &round.dealer;
+    round.sides = SideKind::slots(third).into_iter().zip(chips).filter(|(_, n)| *n > 0).map(|(kind, n)| Side { kind, chips: n, pays: kind.pays(mine, dealer) }).collect();
 }
 
 #[cfg(test)]
@@ -1394,7 +1517,7 @@ mod tests {
         // Suits: thirteen cards each, the stars last.
         let card = |rank: u8, suit: u8| Card(c(rank) + 13 * suit);
         let dealer = [card(9, 0), card(7, 0)];
-        let pays = |kind: SideKind, a: Card, b: Card, up: Card| kind.pays([a, b], [up, dealer[1]]);
+        let pays = |kind: SideKind, a: Card, b: Card, up: Card| kind.pays([a, b], &[up, dealer[1]]);
         use SideKind::*;
         for (a, b, want) in [(card(8, 1), card(8, 1), 25), (card(8, 1), card(8, 2), 8), (card(13, 0), card(12, 0), 0)] {
             assert_eq!(pays(Pairs, a, b, dealer[0]), want, "{a:?} {b:?}");
@@ -1422,11 +1545,11 @@ mod tests {
             assert_eq!(pays(Bounty, a, b, dealer[0]), want, "{a:?} {b:?}");
         }
         let kings = [card(13, 3); 2];
-        assert_eq!(Bounty.pays(kings, [card(1, 0), card(12, 0)]), 500);
+        assert_eq!(Bounty.pays(kings, &[card(1, 0), card(12, 0)]), 500);
         // A round dealt before the payouts went up keeps its place.
         assert_eq!([5, 25, 250].map(|old| Bounty.called(old)), [6, 30, 500].map(|new| Bounty.called(new)));
         // Every win has a name.
-        for kind in SideKind::ALL {
+        for kind in SideKind::EVERY {
             assert!(kind.table().iter().all(|t| kind.called(t.1) == t.0));
         }
     }
@@ -1436,7 +1559,7 @@ mod tests {
         let mut s = rich();
         // A pair of eights against a dealer's 17; the 21+3 loses.
         rig(&mut s, &[8, 10, 8, 7]);
-        deal_with(&mut s, Stake::Shells(20), [10, 5, 0], || unreachable!()).unwrap();
+        deal_with(&mut s, Stake::Shells(20), [10, 5, 0], SideKind::Bounty, || unreachable!()).unwrap();
         assert_eq!(s.shells, 1000 - 35, "nothing is paid while the hand is on");
         let round = s.table.round.as_ref().unwrap();
         assert_eq!((round.sides.len(), round.side_chips()), (2, 15));
@@ -1449,10 +1572,10 @@ mod tests {
         assert_eq!((s.table.gain().shells, s.table.hand_gain().shells), (sides - 20, -20));
         assert!(s.table.is_sound());
         // Not for treats, not over the limit, not without the shells.
-        assert!(deal_with(&mut s, Stake::Sardine, [5, 0, 0], || 1).is_err());
-        assert!(deal_with(&mut s, Stake::Shells(5), [30, 0, 0], || 1).is_err());
+        assert!(deal_with(&mut s, Stake::Sardine, [5, 0, 0], SideKind::Bounty, || 1).is_err());
+        assert!(deal_with(&mut s, Stake::Shells(5), [30, 0, 0], SideKind::Bounty, || 1).is_err());
         s.shells = 24;
-        assert!(deal_with(&mut s, Stake::Shells(20), [5, 0, 0], || 1).is_err());
+        assert!(deal_with(&mut s, Stake::Shells(20), [5, 0, 0], SideKind::Bounty, || 1).is_err());
         assert_eq!(s.shells, 24);
     }
 
@@ -1461,7 +1584,7 @@ mod tests {
         let mut s = rich();
         // Two ten-value cards against a 17, then a nine and an eight.
         rig(&mut s, &[10, 10, 10, 7, 9, 8]);
-        deal_with(&mut s, Stake::Shells(20), [0, 0, 5], || unreachable!()).unwrap();
+        deal_with(&mut s, Stake::Shells(20), [0, 0, 5], SideKind::Bounty, || unreachable!()).unwrap();
         assert!(can_split(&s));
         split(&mut s);
         stand(&mut s);
@@ -1478,13 +1601,14 @@ mod tests {
     #[test]
     fn every_side_bet_favours_the_house_a_little() {
         let copies = |used: &[u8], c: u8| (DECKS - used.iter().filter(|u| **u == c).count()) as f64;
-        for (kind, least, most) in [(SideKind::Pairs, 0.03, 0.05), (SideKind::Poker, 0.03, 0.05), (SideKind::Bounty, 0.03, 0.05)] {
+        // The design's edges, to a hundredth of a percent.
+        for (kind, edge_is) in [(SideKind::Pairs, 0.041), (SideKind::Poker, 0.037), (SideKind::Bounty, 0.043), (SideKind::Lucky, 0.0465), (SideKind::Match, 0.0367), (SideKind::Suited, 0.0417)] {
             let mut back = 0.0;
             for a in 0..52u8 {
                 for b in 0..52u8 {
                     let p = copies(&[], a) / CARDS as f64 * copies(&[a], b) / (CARDS - 1) as f64;
-                    let pays = |up: u8, hole: u8| kind.pays([Card(a), Card(b)], [Card(up), Card(hole)]);
-                    if kind == SideKind::Poker {
+                    let pays = |up: u8, hole: u8| kind.pays([Card(a), Card(b)], &[Card(up), Card(hole)]);
+                    if matches!(kind, SideKind::Poker | SideKind::Lucky | SideKind::Match) {
                         for up in 0..52u8 {
                             let n = pays(up, 0);
                             if n > 0 {
@@ -1508,8 +1632,114 @@ mod tests {
                 }
             }
             let edge = 1.0 - back;
-            assert!((least..most).contains(&edge), "{kind:?}: {edge}");
+            assert!((edge - edge_is).abs() < 0.0006, "{kind:?}: {edge}");
         }
+    }
+
+    /// The Walrus's hand from a full shoe, every way it can go, paid by the
+    /// real table: what Bust gives back.
+    #[test]
+    fn bust_favours_the_house_a_little() {
+        fn walk(hand: &mut Vec<Card>, left: &mut [u32; 10], chance: f64, back: &mut f64, hits: &mut f64) {
+            let now = total(hand).0;
+            if now >= 17 {
+                let pays = SideKind::Bust.pays([Card(0); 2], hand);
+                if pays > 0 {
+                    *back += chance * f64::from(pays + 1);
+                    *hits += chance;
+                }
+                return;
+            }
+            let all: u32 = left.iter().sum();
+            for v in 0..10 {
+                if left[v] == 0 {
+                    continue;
+                }
+                let p = chance * f64::from(left[v]) / f64::from(all);
+                left[v] -= 1;
+                hand.push(Card(v as u8));
+                walk(hand, left, p, back, hits);
+                hand.pop();
+                left[v] += 1;
+            }
+        }
+        let mut left = [4 * DECKS as u32; 10];
+        left[9] *= 4;
+        let (mut back, mut hits) = (0.0, 0.0);
+        walk(&mut Vec::new(), &mut left, 1.0, &mut back, &mut hits);
+        assert!((1.0 - back - 0.0427).abs() < 0.0006, "{}", 1.0 - back);
+        assert!((hits - 0.282).abs() < 0.001, "{hits}");
+    }
+
+    #[test]
+    fn the_new_side_bets_pay_as_their_tables_say() {
+        let card = |rank: u8, suit: u8| Card(c(rank) + 13 * suit);
+        let up = |u: Card| [u, card(2, 0)];
+        use SideKind::*;
+        for (a, b, u, want) in [
+            (card(7, 1), card(7, 1), card(7, 1), 500),
+            (card(7, 1), card(7, 2), card(7, 1), 100),
+            (card(9, 1), card(4, 1), card(8, 1), 20),
+            (card(13, 0), card(5, 2), card(6, 3), 4),
+            (card(1, 0), card(5, 2), card(4, 3), 2),
+            (card(10, 0), card(5, 2), card(4, 3), 1),
+            (card(10, 0), card(5, 2), card(3, 3), 0),
+        ] {
+            assert_eq!(Lucky.pays([a, b], &up(u)), want, "{a:?} {b:?} {u:?}");
+        }
+        let nine = card(9, 1);
+        for (a, b, want) in [(nine, nine, 28), (nine, card(9, 2), 17), (card(9, 0), card(9, 2), 6), (nine, card(4, 1), 14), (card(9, 2), card(4, 1), 3), (card(4, 1), card(5, 1), 0)] {
+            assert_eq!(Match.pays([a, b], &up(nine)), want, "{a:?} {b:?}");
+        }
+        for (a, b, want) in [(card(13, 1), card(12, 1), 25), (card(1, 1), card(11, 1), 10), (card(6, 1), card(6, 1), 5), (card(3, 1), card(9, 1), 2), (card(13, 1), card(12, 2), 0)] {
+            assert_eq!(Suited.pays([a, b], &up(nine)), want, "{a:?} {b:?}");
+        }
+        // Two tens in the dealer's three: over with three cards.
+        for (dealer, want) in [(&[10u8, 6, 10][..], 1), (&[2, 3, 4, 3, 10], 10), (&[1, 1, 1, 2, 2, 2, 3, 10], 250), (&[10, 7], 0), (&[10, 6, 5], 0)] {
+            let dealer: Vec<Card> = dealer.iter().map(|r| card(*r, 0)).collect();
+            assert_eq!(Bust.pays([nine; 2], &dealer), want, "{dealer:?}");
+        }
+    }
+
+    #[test]
+    fn the_third_side_bet_turns_on_monday_for_everyone() {
+        use SideKind::*;
+        let week = 7 * 86_400;
+        for (at, want) in [(0, Bounty), (FIRST_WEEK, Bounty), (FIRST_WEEK + week - 1, Bounty), (FIRST_WEEK + week, Bust), (FIRST_WEEK + 2 * week, Lucky), (FIRST_WEEK + 3 * week, Match), (FIRST_WEEK + 4 * week, Suited), (FIRST_WEEK + 5 * week, Bounty)] {
+            assert_eq!(SideKind::third_at(at), want, "{at}");
+        }
+        assert_eq!(SideKind::slots(Bust).map(SideKind::slot), [0, 1, 2]);
+    }
+
+    #[test]
+    fn the_walrus_draws_his_hand_out_for_a_bust_bet() {
+        // A 16 to the Walrus against a player who busts, and one who has
+        // blackjack: without the bet he would not draw at all.
+        for (next, hit_first) in [(&[10, 10, 6, 6, 10][..], true), (&[1, 10, 10, 6, 10], false)] {
+            let mut s = rich();
+            rig(&mut s, next);
+            deal_with(&mut s, Stake::Shells(20), [0, 0, 10], SideKind::Bust, || unreachable!()).unwrap();
+            if hit_first {
+                assert_eq!(s.table.round.as_ref().unwrap().sides[0].pays, 0, "not decided at the deal");
+                hit(&mut s);
+            }
+            let round = s.table.round.as_ref().unwrap();
+            assert_eq!((dealer(&s).len(), round.sides[0].pays), (3, 1));
+            assert_eq!(i64::from(s.shells) - 1000, round.gain().shells);
+            assert!(s.table.is_sound());
+        }
+    }
+
+    /// A round saved by the version before the weeks, its Bounty still open.
+    #[test]
+    fn a_round_saved_before_the_weeks_still_settles() {
+        let saved = r#"{"seed":1,"gone":4,"round":{"stake":{"shells":20},"dealer":[9,6],"hands":[{"cards":[12,25],"doubled":false,"done":false,"outcome":null}],"asks":false,"insured":0,"sides":[{"kind":"bounty","chips":5,"pays":10}]}}"#;
+        let mut s = rich();
+        s.table = serde_json::from_str(saved).unwrap();
+        assert!(s.table.is_sound());
+        stand(&mut s);
+        // 20 against his 17: the hand wins, and two kings pay 10 to 1.
+        assert_eq!(s.shells, 1000 + 40 + 55);
     }
 
     #[test]
@@ -1615,7 +1845,7 @@ mod tests {
     fn places_are_dealt_round_the_table() {
         for seed in 1..200u64 {
             let mut s = rich();
-            deal_places(&mut s, &[(5, [0; 3]), (10, [0; 3]), (20, [0; 3])], &[2, 1, 0], || seed).unwrap();
+            deal_places(&mut s, &[(5, [0; 3]), (10, [0; 3]), (20, [0; 3])], &[2, 1, 0], SideKind::Bounty, || seed).unwrap();
             let shoe = shoe(seed);
             let got: Vec<&[Card]> = s.table.rounds().map(|r| &r.hands[0].cards[..]).collect();
             assert_eq!(got, [[shoe[0], shoe[4]], [shoe[1], shoe[5]], [shoe[2], shoe[6]]]);
@@ -1624,8 +1854,8 @@ mod tests {
         // One place is dealt as it always was, and saved without a trace.
         for seed in 1..200u64 {
             let (mut one, mut other) = (rich(), rich());
-            deal_with(&mut one, Stake::Shells(20), [5, 0, 10], || seed).unwrap();
-            deal_places(&mut other, &[(20, [5, 0, 10])], &[1], || seed).unwrap();
+            deal_with(&mut one, Stake::Shells(20), [5, 0, 10], SideKind::Bounty, || seed).unwrap();
+            deal_places(&mut other, &[(20, [5, 0, 10])], &[1], SideKind::Bounty, || seed).unwrap();
             assert_eq!(one, other);
             let shoe = shoe(seed);
             assert_eq!(one.table.round.as_ref().unwrap().hands[0].cards, [shoe[0], shoe[2]]);
@@ -1640,15 +1870,15 @@ mod tests {
         let three = [(20, [0; 3]), (10, [5, 0, 0]), (10, [0; 3])];
         let before = s.clone();
         for bad in [&three[..], &[], &[(5, [0; 3]); 4], &[(5, [0; 3]), (201, [0; 3])], &[(5, [0; 3]), (5, [30, 0, 0])]] {
-            assert!(deal_places(&mut s, bad, &[2, 1, 0, 3][..bad.len()], || 1).is_err(), "{bad:?}");
+            assert!(deal_places(&mut s, bad, &[2, 1, 0, 3][..bad.len()], SideKind::Bounty, || 1).is_err(), "{bad:?}");
             assert_eq!(s, before);
         }
         s.shells = 45;
-        deal_places(&mut s, &three, &[2, 1, 0], || 3).unwrap();
+        deal_places(&mut s, &three, &[2, 1, 0], SideKind::Bounty, || 3).unwrap();
         assert_eq!(s.table.rounds().count(), 3);
         if s.table.playing() {
             assert_eq!(s.shells, 0);
-            assert!(deal_places(&mut s, &three, &[2, 1, 0], || 3).is_err());
+            assert!(deal_places(&mut s, &three, &[2, 1, 0], SideKind::Bounty, || 3).is_err());
         }
         // A treat takes one place, and takes the others' rounds off the table.
         s.table = Table::shuffled(1);
@@ -1665,11 +1895,11 @@ mod tests {
         let mut s = rich();
         s.shells = 10_000;
         // Each hand has its own top bet, and no more than that.
-        assert!(deal_places(&mut s, &[(201, [0; 3]), (55, [0; 3])], &[1, 0], || 5).is_err());
-        assert!(deal_places(&mut s, &[(5, [0; 3]), (5, [0; 3])], &[1, 1], || 5).is_err());
-        assert!(deal_places(&mut s, &[(5, [0; 3])], &[3], || 5).is_err());
+        assert!(deal_places(&mut s, &[(201, [0; 3]), (55, [0; 3])], &[1, 0], SideKind::Bounty, || 5).is_err());
+        assert!(deal_places(&mut s, &[(5, [0; 3]), (5, [0; 3])], &[1, 1], SideKind::Bounty, || 5).is_err());
+        assert!(deal_places(&mut s, &[(5, [0; 3])], &[3], SideKind::Bounty, || 5).is_err());
         assert_eq!(s.shells, 10_000);
-        deal_places(&mut s, &[(150, [25; 3]), (50, [0; 3])], &[2, 0], || 5).unwrap();
+        deal_places(&mut s, &[(150, [25; 3]), (50, [0; 3])], &[2, 0], SideKind::Bounty, || 5).unwrap();
         assert_eq!([s.table.spot(0), s.table.spot(1)], [2, 0]);
         assert!(s.table.is_sound());
         assert_eq!(reloaded(&s).table, s.table);
@@ -1727,7 +1957,7 @@ mod tests {
         // Declining leaves a blackjack as undone as any hand while others are asked.
         let mut s = rich();
         rig(&mut s, &[1, 9, 1, 10, 7, 10]);
-        deal_places(&mut s, &[(20, [0; 3]), (20, [0; 3])], &[1, 0], || unreachable!()).unwrap();
+        deal_places(&mut s, &[(20, [0; 3]), (20, [0; 3])], &[1, 0], SideKind::Bounty, || unreachable!()).unwrap();
         decline(&mut s);
         let first = s.table.round.as_ref().unwrap();
         assert!(!first.asks && !first.over() && first.hands[0].outcome.is_none());
@@ -1834,7 +2064,7 @@ mod tests {
             };
             let bets: Vec<(u32, [u32; 3])> = (0..n).map(|_| (5 + roll(40) as u32, [0; 3].map(|_| roll(2) as u32 * 5))).collect();
             let mut s = Purse { shells: 10_000, table: Table::shuffled(seed), ..Default::default() };
-            deal_places(&mut s, &bets, &[2, 1, 0][..bets.len()], || unreachable!()).unwrap();
+            deal_places(&mut s, &bets, &[2, 1, 0][..bets.len()], SideKind::Bounty, || unreachable!()).unwrap();
             let staked: u32 = bets.iter().map(|(b, sides)| b + sides.iter().sum::<u32>()).sum();
             if s.table.playing() {
                 assert_eq!(s.shells, 10_000 - staked);
