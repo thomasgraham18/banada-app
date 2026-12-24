@@ -1,10 +1,13 @@
 //! The Mods feature: install mod packs into game folders (the original app).
 //! This file holds the state and reacts to clicks; anything slow is handed to
-//! the worker thread (see worker.rs). Drawing lives in view.rs and
-//! install_page.rs.
+//! the worker thread (see worker.rs). Drawing lives in page.rs (the page),
+//! pick.rs (the picked mod's column); view.rs says what there is to show.
 
-mod install_page;
-mod theme;
+mod job;
+mod page;
+mod pick;
+#[cfg(test)]
+mod tests;
 mod view;
 pub mod worker;
 
@@ -14,8 +17,8 @@ use std::{
     sync::{atomic::Ordering, mpsc::TryRecvError},
 };
 
-use banada_ui::{self as kit, space, text, Tone};
-use eframe::egui::{self, Id, Key, Margin, Modifiers, RichText};
+use banada_ui::Tone;
+use eframe::egui::{self, Id, Key, Modifiers};
 
 use banada_core::{buddy::Doing, catalog::{Catalog, Experience}, pc_card::{PackNews, Verb}};
 
@@ -30,9 +33,10 @@ use crate::{
 
 use worker::{Command, Event, FolderAsk, GameView, Handle, Pick, PickProblem, Picks};
 
-use install_page::{draw_install_page, InstallPage, Outcome};
-use theme::*;
+use job::{Job, Outcome};
 use view::*;
+
+const FILTER_ID: &str = "mods-find";
 
 // ------------------------------------------------------------------ State ---
 
@@ -99,8 +103,8 @@ pub struct Mods {
     worker: Handle,
     /// Is a game with one of the installed packs running?
     watch: GameWatch,
-    /// The install page, shown instead of the library while it's set.
-    page: Option<InstallPage>,
+    /// The install under way, or the last one if it didn't finish.
+    job: Option<Job>,
     games: GameList,
     busy: Option<Busy>,
     /// Selected game (sidebar) and pack (table), by id.
@@ -113,6 +117,13 @@ pub struct Mods {
     focus_filter: bool,
     /// A background re-check (after new content showed up) is on its way.
     quiet_refresh: bool,
+    /// "What it's doing" is open.
+    log_open: bool,
+    /// "Check for updates" was pressed, and the list it got is on screen.
+    checking: bool,
+    checked: bool,
+    /// The pack whose crate is being dragged.
+    dragging: Option<String>,
 }
 
 /// What the player did this frame (collected while drawing, handled after,
@@ -141,37 +152,26 @@ enum Action {
     ChooseGameFolder(String),
     DismissPrompt(String),
     Cancel,
-    /// Leave the install page (after it has finished).
-    PageBack,
+    /// Start the pack's game through Steam (pack id).
+    Play(String),
+    ToggleLog,
+    /// Back to every mod, from an empty shelf.
+    ShowAll,
     Refresh,
 }
 
 impl Mods {
-    /// The mono line over the page title: how many packs, how many are
-    /// installed, how many have updates.
-    fn eyebrow(&self) -> String {
-        match &self.games {
-            GameList::Loading => "Loading the list".into(),
-            GameList::Failed(_) => "Server offline".into(),
-            GameList::Loaded(rows) => {
-                let installed = rows.iter().filter(|r| view::is_installed(r)).count();
-                let updates = rows.iter().filter(|r| view::has_update(r)).count();
-                let mut line = format!("{} · {} installed", kit::plural(rows.len(), "pack"), installed);
-                if updates > 0 {
-                    line.push_str(&format!(" · {}", kit::plural(updates, "update")));
-                }
-                line
-            }
-        }
-    }
-
     pub fn new(cx: &mut Cx) -> Self {
         let worker = worker::spawn(cx.egui.clone());
         let _ = worker.commands.send(Command::Refresh { quiet: false });
+        Mods::with(worker)
+    }
+
+    fn with(worker: Handle) -> Self {
         Mods {
             worker,
             watch: GameWatch::default(),
-            page: None,
+            job: None,
             games: GameList::Loading,
             // The first load is an operation like any other (keeps Refresh off).
             busy: Some(Busy {
@@ -187,6 +187,10 @@ impl Mods {
             chosen_dirs: HashMap::new(),
             focus_filter: false,
             quiet_refresh: false,
+            log_open: false,
+            checking: false,
+            checked: false,
+            dragging: None,
         }
     }
 
@@ -284,6 +288,7 @@ impl Mods {
                 }
                 Event::Games { result: Ok(views), quiet: false } => {
                     self.busy = None;
+                    self.checked = std::mem::take(&mut self.checking);
                     self.games = GameList::Loaded(
                         views
                             .into_iter()
@@ -300,20 +305,17 @@ impl Mods {
                 }
                 Event::Games { result: Err(message), quiet: false } => {
                     self.busy = None;
+                    self.checking = false;
                     self.games = GameList::Failed(message);
                 }
                 Event::Progress { game_id, progress } => {
                     // Ignore stragglers from an operation that already ended.
-                    if let Some(page) = self
-                        .page
-                        .as_mut()
-                        .filter(|p| p.pack_id == game_id && p.running())
-                    {
-                        page.on_progress(progress);
+                    if let Some(job) = self.job.as_mut().filter(|j| j.pack_id == game_id && j.running()) {
+                        job.on_progress(progress);
                         if let Some(task) = self.busy.as_ref().and_then(|b| b.task) {
-                            let status = page.step_label(page.phase, true);
-                            cx.tasks.update(task, Some(page.overall_fraction()), sentence_case(status));
-                            cx.tasks.set_cancellable(task, page.can_cancel());
+                            let status = job.step_label(job.phase, true);
+                            cx.tasks.update(task, Some(job.overall_fraction()), sentence_case(status));
+                            cx.tasks.set_cancellable(task, job.can_cancel());
                         }
                     }
                 }
@@ -324,10 +326,14 @@ impl Mods {
                         "Stopped to ask for a folder. Pick it on the Mods page."
                     };
                     self.end_busy(cx, Ended::Cancelled(pause.into()));
-                    // Back to the library, where the folder prompt lives.
-                    self.page = None;
+                    self.job = None;
+                    // Show the mod the question is about.
+                    self.tab = Tab::All;
+                    self.filter.clear();
                     let mut forget = None;
+                    let mut about = None;
                     if let Some(row) = self.row_mut(&game_id) {
+                        about = Some(row.view.entry.game_id().to_owned());
                         if ask.problem == Some(PickProblem::NotAFolder) {
                             // Forget the unusable pick so the path line stays honest.
                             // (A pick missing its verify file is kept: the player
@@ -339,19 +345,16 @@ impl Mods {
                         }
                         row.prompt = Some(ask);
                     }
+                    if let Some(game) = about {
+                        (self.selected_game, self.selected_pack) = (game, game_id);
+                    }
                     if let Some(game) = forget {
                         self.chosen_dirs.remove(&game);
                     }
                 }
                 Event::Finished { view, message } => {
                     self.end_busy(cx, Ended::Finished(message.clone()));
-                    if let Some(page) = self.page.as_mut().filter(|p| p.pack_id == view.entry.id) {
-                        page.phase = 4;
-                        page.fraction = 1.0;
-                        page.file = format!("{} installed", plural(page.file_count, "file"));
-                        page.log(format!("done: {}", message.to_lowercase()));
-                        page.outcome = Some(Outcome::Done(message.clone()));
-                    }
+                    self.job = self.job.take().filter(|j| j.pack_id != view.entry.id);
                     if let Some(row) = self.row_mut(&view.entry.id) {
                         row.view = *view;
                         row.note = Some((message, NoteKind::Success));
@@ -373,13 +376,9 @@ impl Mods {
                             Ended::Failed(message.clone())
                         },
                     );
-                    if let Some(page) = self.page.as_mut().filter(|p| p.pack_id == game_id) {
-                        page.log(message.to_lowercase());
-                        page.outcome = Some(if cancelled {
-                            Outcome::Cancelled(message.clone())
-                        } else {
-                            Outcome::Failed(message.clone())
-                        });
+                    if let Some(job) = self.job.as_mut().filter(|j| j.pack_id == game_id) {
+                        job.log(message.to_lowercase());
+                        job.outcome = Some(if cancelled { Outcome::Cancelled } else { Outcome::Failed });
                     }
                     match self.row_mut(&game_id) {
                         Some(row) => {
@@ -407,6 +406,7 @@ impl Mods {
             row.confirm_uninstall = false;
             row.confirm_repair = false;
         }
+        self.job = self.job.take().filter(|j| j.pack_id != pack_id || j.running());
         // Only installs and repairs can be cancelled (until files are moved). A cancel left
         // over from the last install is cleared here, on the UI thread,
         // before the worker starts, so neither side can see a stale one.
@@ -448,6 +448,7 @@ impl Mods {
     }
 
     fn perform(&mut self, cx: &mut Cx, action: Action) {
+        self.checked = false;
         match action {
             Action::SelectGame(id) => {
                 self.selected_game = id;
@@ -483,7 +484,9 @@ impl Mods {
                     }
                     None => Picks::new(),
                 };
-                self.page = Some(InstallPage::new(&view));
+                self.job = Some(Job::new(&view));
+                self.selected_game = view.entry.game_id().to_owned();
+                self.selected_pack = id.clone();
                 self.start(
                     cx,
                     "Installing",
@@ -590,13 +593,22 @@ impl Mods {
                         cx.tasks.cancel(task);
                     }
                 }
-                if let Some(page) = &mut self.page {
-                    page.cancelling = true;
-                    page.log("cancelling…");
+                if let Some(job) = self.job.as_mut().filter(|j| j.running()) {
+                    job.cancelling = true;
+                    job.log("cancelling…");
                 }
             }
-            Action::PageBack => self.page = None,
+            Action::Play(id) => {
+                self.play(&id, cx);
+            }
+            Action::ToggleLog => self.log_open = !self.log_open,
+            Action::ShowAll => {
+                self.tab = Tab::All;
+                self.filter.clear();
+            }
             Action::Refresh => {
+                self.job = None;
+                self.checking = true;
                 self.games = GameList::Loading;
                 self.busy = Some(Busy {
                     game_id: String::new(),
@@ -609,24 +621,22 @@ impl Mods {
         }
     }
 
-    /// Up/Down/Enter and "/" when the player isn't typing in the filter box.
+    /// Arrows, Enter, Escape and "/" when the player isn't typing in the
+    /// find field and no question is open.
     fn keyboard(&mut self, ctx: &egui::Context) -> Option<Action> {
-        if let Some(page) = &self.page {
-            let (esc, enter) =
-                ctx.input(|i| (i.key_pressed(Key::Escape), i.key_pressed(Key::Enter)));
-            return if page.running() {
-                (esc && page.can_cancel()).then_some(Action::Cancel)
-            } else {
-                (esc || enter).then_some(Action::PageBack)
-            };
+        if matches!(&self.games, GameList::Loaded(rows) if question(rows).is_some()) {
+            return None;
         }
         if ctx.egui_wants_keyboard_input() {
-            // Typing in the filter: Escape clears it and leaves the box.
+            // Typing in the field: Escape clears it and leaves the box.
             if ctx.input(|i| i.key_pressed(Key::Escape)) {
                 self.filter.clear();
                 ctx.memory_mut(|m| m.surrender_focus(Id::unique(FILTER_ID)));
             }
             return None;
+        }
+        if self.job.as_ref().is_some_and(Job::can_cancel) && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            return Some(Action::Cancel);
         }
         // "/" jumps to the filter box. Swallow the character so it isn't typed.
         let slash = ctx.input_mut(|i| {
@@ -651,8 +661,8 @@ impl Mods {
 
         let (up, down, enter) = ctx.input(|i| {
             (
-                i.key_pressed(Key::ArrowUp),
-                i.key_pressed(Key::ArrowDown),
+                i.key_pressed(Key::ArrowUp) || i.key_pressed(Key::ArrowLeft),
+                i.key_pressed(Key::ArrowDown) || i.key_pressed(Key::ArrowRight),
                 i.key_pressed(Key::Enter),
             )
         });
@@ -684,6 +694,11 @@ fn sentence_case(s: &str) -> String {
         .next()
         .map(|c| c.to_uppercase().chain(chars).collect())
         .unwrap_or_default()
+}
+
+/// The pack a question is open about.
+fn question(rows: &[Row]) -> Option<&Row> {
+    rows.iter().find(|r| r.confirm_uninstall || r.confirm_repair || r.prompt.is_some())
 }
 
 impl Feature for Mods {
@@ -863,9 +878,8 @@ impl Feature for Mods {
             _ => None,
         };
         let Some(view) = view else { return false };
-        self.selected_game = view.entry.game_id().to_owned();
-        self.selected_pack = view.entry.id.clone();
-        // The usual install path, with all its checks and the install page.
+        (self.tab, self.filter) = (Tab::All, String::new());
+        // The usual install path, with all its checks and its progress.
         self.perform(cx, Action::Install(view));
         true
     }
@@ -875,9 +889,9 @@ impl Feature for Mods {
         // Checked before the events, so the page shows it at once. The flag
         // is only ever true while an install runs (`start` clears it).
         if self.worker.cancel.load(Ordering::Relaxed) {
-            if let Some(page) = self.page.as_mut().filter(|p| p.running() && !p.cancelling) {
-                page.cancelling = true;
-                page.log("cancelling…");
+            if let Some(job) = self.job.as_mut().filter(|j| j.running() && !j.cancelling) {
+                job.cancelling = true;
+                job.log("cancelling…");
             }
             if let Some(busy) = &mut self.busy {
                 busy.cancelling = true;
@@ -907,147 +921,8 @@ impl Feature for Mods {
 
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
         let ctx = ui.ctx().clone();
-        let mut action: Option<Action> = self.keyboard(&ctx);
-        let idle = self.busy.is_none();
-
-        if let Some(page) = &self.page {
-            if let Some(a) = draw_install_page(ui, page) {
-                action = Some(a);
-            }
-            if let Some(action) = action {
-                self.perform(cx, action);
-            }
-            return;
-        }
-
-        // ---- page header
-        egui::Panel::top("mods-top")
-            .exact_size(118.0)
-            .frame(bar_frame(Margin {
-                left: kit::PAGE_MARGIN_X as i8,
-                right: kit::PAGE_MARGIN_X as i8,
-                top: kit::PAGE_MARGIN_TOP as i8,
-                bottom: 0,
-            }))
-            .show(ui, |ui| {
-                let eyebrow = self.eyebrow();
-                kit::page_header_with(ui, Some(&eyebrow), "Mods", None, |ui| {
-                    if kit::secondary_button(ui, "Check for updates", idle) {
-                        action = Some(Action::Refresh);
-                    }
-                });
-            });
-
-        // ---- footer: server status and keyboard hints
-        let dot_color = match &self.games {
-            GameList::Loaded(_) => kit::pal::mint(),
-            GameList::Loading => kit::pal::amber(),
-            GameList::Failed(_) => kit::pal::error(),
-        };
-        egui::Panel::bottom("mods-footer")
-            .exact_size(34.0)
-            .frame(bar_frame(Margin::symmetric(space::XL as i8, 0)))
-            .show(ui, |ui| {
-                ui.horizontal_centered(|ui| {
-                    ui.spacing_mut().item_spacing.x = space::S;
-                    kit::dot(ui, dot_color, 7.0);
-                    ui.label(RichText::new(server_host()).font(regular(12.0)).color(kit::pal::muted()));
-                    ui.add_space(space::M);
-                    ui.label(RichText::new("↑↓ select   Enter install   / filter").font(text(12.0)).color(kit::pal::muted()));
-                });
-            });
-
-        // ---- games list
-        // In a narrow window (zoomed in) it gives the pack names its room.
-        let games_width = if ui.ctx().content_rect().width() < kit::zoom::NARROW { SIDEBAR_NARROW } else { SIDEBAR_WIDTH };
-        egui::Panel::left("mods-sidebar")
-            .exact_size(games_width + kit::PAGE_MARGIN_X)
-            .resizable(false)
-            .frame(bar_frame(Margin {
-                // Under the title, and off the line over it as the list is.
-                left: kit::PAGE_MARGIN_X as i8,
-                right: space::S as i8,
-                top: space::M as i8,
-                bottom: 0,
-            }))
-            .show(ui, |ui| {
-                kit::section_label(ui, "Games");
-                ui.add_space(space::S);
-                ui.spacing_mut().item_spacing.y = 2.0;
-                if let GameList::Loaded(rows) = &self.games {
-                    for g in groups(rows, &self.filter) {
-                        let selected = g.id == self.selected_game;
-                        if sidebar_item(ui, &g, selected).clicked() {
-                            action = Some(Action::SelectGame(g.id.clone()));
-                        }
-                    }
-                }
-                ui.spacing_mut().item_spacing.y = 6.0;
-                ui.add_space(space::L);
-                kit::section_label(ui, "Filter");
-                let id = Id::unique(FILTER_ID);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.filter)
-                        .id(id)
-                        .hint_text(RichText::new("Type to filter  ( / )").color(kit::pal::muted()))
-                        .margin(Margin::symmetric(10, 8))
-                        .desired_width(games_width - space::S),
-                );
-                if std::mem::take(&mut self.focus_filter) {
-                    ui.memory_mut(|m| m.request_focus(id));
-                }
-            });
-
-        // ---- main area
-        // The margins are inside the scroll area (and the messages' frame),
-        // so the scroll bar sits at the window's right edge.
-        let margin = Margin {
-            left: space::L as i8,
-            right: space::XL as i8,
-            top: space::M as i8,
-            bottom: space::M as i8,
-        };
-        egui::CentralPanel::default()
-            .frame(bar_frame(Margin::ZERO))
-            .show(ui, |ui| match &self.games {
-                GameList::Loading => {
-                    bar_frame(margin).show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.label(RichText::new("Loading the mod list…").color(kit::pal::muted()));
-                        });
-                    });
-                }
-                GameList::Failed(message) => {
-                    bar_frame(margin).show(ui, |ui| {
-                        ui.label(RichText::new(message).color(kit::pal::error()));
-                    });
-                }
-                GameList::Loaded(rows) if rows.is_empty() => {
-                    bar_frame(margin).show(ui, |ui| {
-                        ui.label(RichText::new("There are no mods available yet.").color(kit::pal::muted()));
-                    });
-                }
-                GameList::Loaded(rows) => {
-                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                        bar_frame(margin).show(ui, |ui| {
-                        let view = MainView {
-                            rows,
-                            busy: self.busy.as_ref(),
-                            chosen_dirs: &self.chosen_dirs,
-                            game: &self.selected_game,
-                            pack: &self.selected_pack,
-                            tab: self.tab,
-                            filter: &self.filter,
-                        };
-                        if let Some(a) = draw_main(ui, &view) {
-                            action = Some(a);
-                        }
-                        });
-                    });
-                }
-            });
-
+        let key = self.keyboard(&ctx);
+        let action = page::show(self, ui).or(key);
         if let Some(action) = action {
             self.perform(cx, action);
         }

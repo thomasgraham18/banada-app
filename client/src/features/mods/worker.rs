@@ -35,8 +35,6 @@ use banada_core::{
     uninstall, verify, Error,
 };
 
-pub use crate::services::SERVER_URL;
-
 // ------------------------------------------------------------ Messages ---
 
 /// A folder the player picked for one location.
@@ -686,7 +684,7 @@ fn with_debug_game_dir(manifest: &Manifest, mut picks: Picks) -> Picks {
 }
 
 /// Debug builds only: `BANADA_SLOW_MS=700` pauses after every progress event so
-/// the install page can be looked at (or screenshotted) state by state.
+/// the install steps can be looked at (or screenshotted) one by one.
 fn debug_pause() {
     #[cfg(debug_assertions)]
     if let Some(ms) = std::env::var("BANADA_SLOW_MS").ok().and_then(|v| v.parse().ok()) {
