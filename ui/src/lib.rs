@@ -19,6 +19,7 @@ pub mod form;
 pub mod format;
 pub mod gpu;
 pub mod igloo_art;
+pub mod island;
 mod item;
 mod living;
 pub mod look;
