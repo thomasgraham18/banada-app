@@ -224,8 +224,7 @@ pub(super) fn versions(app: &mut App, ui: &mut egui::Ui, p: Page, presses: &mut 
         }
     });
     if see_others {
-        app.usage_tab = usage_page::Tab::Pcs;
-        presses.push(friends(FriendsTab::Everyone));
+        presses.push(friends(FriendsTab::Door));
     }
 }
 

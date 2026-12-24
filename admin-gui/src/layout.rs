@@ -185,17 +185,6 @@ pub fn rail_row(ui: &mut egui::Ui, dot: Color32, title: &str, line: &str, tag: O
     response
 }
 
-/// A dot, what it says, and its buttons after the words (under them where
-/// there isn't room).
-pub fn line_row<A>(ui: &mut egui::Ui, dot: Color32, words: &str, actions: impl FnOnce(&mut egui::Ui) -> A) -> A {
-    ui.horizontal_wrapped(|ui| {
-        kit::dot(ui, dot, 8.0);
-        ui.label(RichText::new(words).color(kit::pal::text()));
-        actions(ui)
-    })
-    .inner
-}
-
 /// How far along the arrival of `what` in `slot` is, 0 to 1: it starts over
 /// when another thing takes the slot, or this one has been away.
 pub fn arrival(ui: &egui::Ui, slot: &str, what: &str, seconds: f64) -> f32 {
