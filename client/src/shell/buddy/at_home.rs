@@ -8,6 +8,8 @@
 //! Its own sums are in the units of the buddy's little stage, where it is 92
 //! tall and stands at `HOME_X`; `Stand` says where that is on screen.
 
+use crate::services::voices::{self, Line};
+use banada_core::buddy::Species;
 use super::*;
 
 /// Where it stands on screen, and points to a unit of its stage.
@@ -73,6 +75,11 @@ impl Moment {
     /// It is doing more than standing there.
     pub fn stirring(&self) -> bool {
         self.act.lifted || self.act.play.is_some_and(|(play, _)| play != Play::Idle)
+    }
+
+    /// How far along its stage it has wandered, and how far off the ground.
+    pub fn along(&self) -> (f32, f32) {
+        (self.act.x, self.act.lift)
     }
 
     /// The buddy and what it holds, without anything that is clicked.
@@ -325,13 +332,24 @@ impl BuddyUi {
         };
         let (area, tip) = tag(foot.x, head);
         let mood = moment.mood;
+        let (time, species) = (ui.input(|i| i.time), dressed.buddy.species);
+        let voice = voices::of(species);
+        let guest_penguin = moment.guest.as_ref().is_some_and(|g| Dressed::from_card(&g.card).buddy.species == Species::Penguin);
+        voices::home(species == Species::Penguin || guest_penguin, time);
         if let Some(said) = keeper {
             // She keeps the place: while she speaks, the buddy waits.
             tagged = true;
+            voices::tag(voices::ELLIE, said.line, Line::Chatter, time);
             let (area, tip) = tag(said.head.x, said.head.y);
             speech_tag(ui, area, tip, said.line, None, false);
         } else if let Some(words) = &moment.small_talk {
             tagged = true;
+            let line = match (std::mem::take(&mut self.greeting), mood) {
+                (true, _) => Line::Hello,
+                (false, Mood::ServerAsleep) => Line::Asleep,
+                _ => Line::Chatter,
+            };
+            voices::tag(voice, words, line, time);
             speech_tag(ui, area, tip, words, None, false);
         } else if moment.reveal.is_some() {
             tagged = true;
@@ -353,6 +371,18 @@ impl BuddyUi {
                 _ => None,
             };
             tagged = true;
+            let line = match mood {
+                Mood::Update(_) => Some(Line::Packs),
+                Mood::Installing(_) => Some(Line::Installing),
+                Mood::FriendIn => Some(Line::FriendIn),
+                Mood::Broke => Some(Line::Broke),
+                Mood::ServerAsleep => Some(Line::Asleep),
+                Mood::UpToDate => None,
+            };
+            if let Some(line) = line {
+                // Its words change as it works: the kind of news is what is new.
+                voices::tag(voice, &format!("{line:?}"), line, time);
+            }
             if speech_tag(ui, area, tip, &words, link.as_deref(), matches!(mood, Mood::Update(_))) {
                 nav = match mood {
                     Mood::Broke => Some(Nav::Go(Page::CheckPc)),

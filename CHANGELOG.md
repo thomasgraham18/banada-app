@@ -24,6 +24,12 @@ Semantic Versioning.
   fire is inside. Graphics on Potato goes without.
 - **Your weather in your village:** type your town under Settings > Look and Home shows its weather and
   time of day. It's off until you do.
+- **The card tables have sound:** cards sliding and turning and real chips at Igloo 21 and Hold'em. Settings
+  has a volume slider and an off switch.
+- **The village has sound:** wind, the campfire while it is out, and your buddy's steps in the snow, with
+  a volume slider and an off switch in Settings.
+- **The buddies have voices:** short made-up words when your buddy, Ellie or Mr. Walrus speaks, and a rare
+  remark from Hunter. Settings has a volume slider and off switches.
 
 ### Changed
 - **Calmer auras:** your aura is now one thing: a little light that circles your buddy, a rune ring in

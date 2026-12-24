@@ -2,6 +2,7 @@
 //! the Thaw. The rules are in `crate::games::bricks`; here is what is on
 //! screen, and the crew's clock while Banada is open.
 
+use crate::services::voices;
 use banada_core::shells::Shells;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -231,6 +232,7 @@ impl Bricks {
 
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend]) -> Option<Nav> {
         let mut nav = None;
+        voices::hunter_watching(ui.input(|i| i.time));
         self.pass();
         let due = rules::head_start_due(&desk.igloo.get().bricks);
         if let Some(shells) = due.then(|| desk.igloo.update(|s| rules::head_start(s, now_secs()))).flatten() {
