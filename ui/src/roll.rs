@@ -63,13 +63,30 @@ pub fn hint(ctx: &egui::Context) -> &'static str {
     }
 }
 
-/// `n` as it is written now: every digit, or "46.4 billion".
+/// `n` as the live total writes it now: every digit, or "46.400 billion".
 pub fn written(ctx: &egui::Context, n: Shells) -> String {
-    if in_words(ctx) {
-        n.long()
+    if in_words(ctx) && n >= Shells::from(1_000_000u32) {
+        n.long_steady()
     } else {
         digits(n)
     }
+}
+
+/// The widest `written` gets under the same name ("000.000 billion"): the room
+/// to keep for it, so that nothing beside it moves while it counts.
+pub fn room_for(written: &str) -> String {
+    match written.split_once(' ') {
+        Some((_, name)) => format!("000.000 {name}"),
+        None => written.to_owned(),
+    }
+}
+
+/// How far the last figure of `n` in words is on its way to the next, 0 to 1.
+fn towards_next(n: Shells) -> f64 {
+    let plain = n.to_string();
+    // What is left of it under the third decimal.
+    let after = (plain.len() - 1) % 3 + 4;
+    plain.get(after..).and_then(|rest| format!("0.{rest}").parse().ok()).unwrap_or(0.0)
 }
 
 /// `text` broken after commas into lines of at most `most` letters, filled
@@ -116,9 +133,34 @@ struct Counter {
     seen: f64,
     /// Each digit's wheel, from the right.
     wheels: Vec<f32>,
+    /// The name the wheels turn under, with its space; empty for every digit.
+    name: String,
 }
 
 impl Counter {
+    /// What is painted for `shown`, with its wheels turned towards it. True
+    /// while any is still turning.
+    fn face(&mut self, shown: Shells, part: f64, words: bool, dt: f32) -> (String, bool) {
+        let face = if words && shown >= Shells::from(1_000_000u32) { shown.long_steady() } else { digits(shown) };
+        let name = face.find(' ').map_or("", |at| &face[at..]);
+        // Under another name the old figures mean nothing: they don't turn.
+        if name != self.name {
+            self.name = name.to_owned();
+            self.wheels.clear();
+        }
+        let part = if name.is_empty() {
+            part
+        } else if self.to > shown && self.to.long_steady() != face {
+            // Only towards a figure that is really coming, so that a wheel is
+            // never left to go all the way round.
+            towards_next(shown)
+        } else {
+            0.0
+        };
+        let turning = self.turn(&face, part, self.to >= self.from, dt);
+        (face, turning)
+    }
+
     fn at(value: Shells, now: f64) -> Counter {
         Counter { from: value, to: value, started: now, takes: 0.0, seen: now, ..Counter::default() }
     }
@@ -205,8 +247,8 @@ pub struct Rolled {
     pub text: String,
     /// "1.23 billion", from a million up.
     pub name: Option<String>,
-    /// Written as "46.4 billion" instead of `text`.
-    long: Option<String>,
+    /// What is painted: `text`, or "46.400 billion".
+    face: String,
     wheels: Vec<f32>,
 }
 
@@ -216,8 +258,6 @@ pub struct Laid {
     spacing: f32,
     /// Where each line ends in the text.
     ends: Vec<usize>,
-    /// The lines of the number in words, when that is what shows.
-    words: Vec<String>,
     pub size: Vec2,
     line: f32,
 }
@@ -234,17 +274,14 @@ pub fn roll(ctx: &egui::Context, id: egui::Id, value: Shells) -> Rolled {
     c.aim(value, now);
     c.seen = now;
     let (shown, part) = c.shown(now);
-    let text = digits(shown);
-    let turning = c.turn(&text, part, c.to >= c.from, dt);
-    let long = in_words(ctx).then(|| shown.long());
-    // Words have no wheels to wait for.
-    if (turning && long.is_none()) || shown != c.to {
+    let (face, turning) = c.face(shown, part, in_words(ctx), dt);
+    if turning || shown != c.to {
         smooth::next(ctx);
     }
     let wheels = c.wheels.clone();
     ctx.data_mut(|d| d.insert_temp(id, c));
     let name = shown.name().map(|_| shown.words_steady());
-    Rolled { text, name, long, wheels }
+    Rolled { text: digits(shown), name, face, wheels }
 }
 
 impl Rolled {
@@ -256,30 +293,30 @@ impl Rolled {
     /// to `least`, and past that on more lines. `spacing`: extra between
     /// letters, as a share of the font size. For a font of one width.
     pub fn lay(&self, painter: &Painter, room: f32, font: &FontId, least: f32, spacing: f32) -> Laid {
-        if let Some(long) = &self.long {
-            let at = |words: &str, size: f32| painter.layout_job(crate::spaced_job(words, FontId::new(size, font.family.clone()), Color32::WHITE, spacing)).size();
-            let wide = |lines: &[String], size: f32| lines.iter().map(|l| at(l, size).x).fold(0.0, f32::max);
-            let mut words = vec![long.clone()];
+        if let Some(at) = self.face.find(' ') {
+            // In words: the room of the widest number under this name.
+            let room_for = room_for(&self.face);
+            let (number, name) = room_for.split_at(room_for.find(' ').unwrap_or(0));
+            let measure = |words: &str, size: f32| painter.layout_job(crate::spaced_job(words, FontId::new(size, font.family.clone()), Color32::WHITE, spacing)).size();
             // Too long even at the least size: the name goes under the number.
-            if wide(&words, least) > room {
-                words = long.split(' ').map(str::to_owned).collect();
-            }
-            let full = wide(&words, font.size);
+            let two = measure(&room_for, least).x > room;
+            let wide = |size: f32| if two { measure(number, size).x.max(measure(name.trim_start(), size).x) } else { measure(&room_for, size).x };
+            let full = wide(font.size);
             let size = if full <= room { font.size } else { (font.size * room / full).floor().max(least) };
-            let line = at(long, size).y;
-            let size_of = vec2(wide(&words, size), line * words.len() as f32);
-            return Laid { font: FontId::new(size, font.family.clone()), spacing, ends: Vec::new(), size: size_of, line, words };
+            let line = measure(&room_for, size).y;
+            let ends = if two { vec![at + 1, self.face.len()] } else { vec![self.face.len()] };
+            return Laid { size: vec2(wide(size), line * ends.len() as f32), font: FontId::new(size, font.family.clone()), spacing, ends, line };
         }
         let zero = Self::glyph(painter, '0', font, Color32::WHITE);
         // What one letter takes, for each point of font size.
         let each = zero.size().x / font.size + spacing;
         let tall = zero.size().y / font.size;
-        let letters = self.text.len() as f32;
+        let letters = self.face.len() as f32;
         let size = font.size.min((room / (letters * each)).floor().max(least));
         let most = (room / (size * each)).floor() as usize;
         let font = FontId::new(size, font.family.clone());
         let mut end = 0;
-        let ends: Vec<usize> = broken(&self.text, most).iter().map(|l| {
+        let ends: Vec<usize> = broken(&self.face, most).iter().map(|l| {
             end += l.len();
             end
         }).collect();
@@ -289,22 +326,17 @@ impl Rolled {
             Some(n)
         }).max().unwrap_or(0);
         let line = tall * size;
-        Laid { size: vec2(longest as f32 * size * each, line * ends.len() as f32), font, spacing, ends, line, words: Vec::new() }
+        Laid { size: vec2(longest as f32 * size * each, line * ends.len() as f32), font, spacing, ends, line }
     }
 
     /// Paint into `rect`, against its right edge or its left.
     pub fn paint(&self, painter: &Painter, laid: &Laid, rect: Rect, right: bool, color: Color32) {
         let Laid { font, spacing, line: height, .. } = laid;
-        for (row, words) in laid.words.iter().enumerate() {
-            let whole = painter.layout_job(crate::spaced_job(words, font.clone(), color, *spacing));
-            let left = if right { rect.right() - whole.size().x } else { rect.left() };
-            painter.galley(pos2(left, rect.top() + row as f32 * height), whole, color);
-        }
         let extra = font.size * spacing;
-        let mut digit = self.text.chars().filter(char::is_ascii_digit).count();
+        let mut digit = self.face.chars().filter(char::is_ascii_digit).count();
         let mut from = 0;
         for (row, &end) in laid.ends.iter().enumerate() {
-            let line = &self.text[from..end];
+            let line = self.face[from..end].trim_end();
             from = end;
             let top = rect.top() + row as f32 * height;
             let whole = painter.layout_job(crate::spaced_job(line, font.clone(), color, *spacing));
@@ -436,9 +468,47 @@ mod tests {
         assert!(!take_switch(&ctx));
         switch(&ctx);
         assert!(take_switch(&ctx) && !take_switch(&ctx));
-        assert_eq!(written(&ctx, n), "46.4 billion");
+        assert_eq!(written(&ctx, n), "46.400 billion");
+        assert_eq!(written(&ctx, Shells::from(999_999u32)), "999,999");
         switch(&ctx);
         assert_eq!(written(&ctx, n), "46,400,000,000");
+    }
+
+    #[test]
+    fn a_total_in_words_keeps_its_width_rolls_and_comes_to_rest() {
+        let start = 1_064_000u32;
+        let (mut c, mut purse) = (Counter::at(start.into(), 0.0), start);
+        let (mut due, mut between) = (1.0, 0);
+        for frame in 1..=1_200 {
+            let now = f64::from(frame) / 60.0;
+            if now >= due && purse < 1_075_000 {
+                purse += 730;
+                c.aim(purse.into(), now);
+                due = now + 1.0;
+            }
+            let (shown, part) = c.shown(now);
+            let (face, _) = c.face(shown, part, true, 1.0 / 60.0);
+            // "1.064 million" to "1.075 million": never a figure more or less.
+            assert_eq!(face.len(), "1.064 million".len(), "{face}");
+            assert_eq!(room_for(&face), "000.000 million");
+            between += usize::from(c.wheels.iter().any(|w| w.fract() != 0.0));
+        }
+        assert!(between > 30, "it jumps: {between} frames between figures");
+        let (shown, part) = c.shown(30.0);
+        let (face, turning) = c.face(shown, part, true, 1.0 / 60.0);
+        assert!(!turning && face == "1.075 million", "{face} {:?}", c.wheels);
+        assert_eq!(c.wheels, [5.0, 7.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn a_new_name_starts_on_its_own_figures() {
+        let mut c = Counter::at(999_999_000u64.into(), 0.0);
+        c.face(999_999_000u64.into(), 0.0, true, 0.016);
+        c.aim(1_000_000_000u64.into(), 1.0);
+        let (face, turning) = c.face(1_000_000_000u64.into(), 0.0, true, 0.016);
+        assert!(!turning && face == "1.000 billion", "{face}");
+        assert_eq!(towards_next(46_400_250_000u64.into()), 0.25);
+        assert_eq!(towards_next(1_000_500u64.into()), 0.5);
     }
 
     #[test]

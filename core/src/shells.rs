@@ -280,19 +280,23 @@ impl Shells {
     /// never more than there is, and never "1000" of anything), with the
     /// noughts at the end left off. Under a million every digit.
     pub fn long(self) -> String {
+        let steady = self.long_steady();
+        match steady.split_once(' ') {
+            Some((number, name)) => format!("{} {name}", number.trim_end_matches('0').trim_end_matches('.')),
+            None => steady,
+        }
+    }
+
+    /// `long` for a total that counts while it is watched: always three
+    /// decimals ("46.400 billion"), so that it keeps its width.
+    pub fn long_steady(self) -> String {
         if self < 1_000_000 {
             return commas(self.up_to_u32());
         }
         let digits = self.to_string();
         let step = (digits.len() - 1) / 3;
         let lead = digits.len() - step * 3;
-        let mut number = digits[..lead].to_owned();
-        let part = digits[lead..lead + 3].trim_end_matches('0');
-        if !part.is_empty() {
-            number.push('.');
-            number.push_str(part);
-        }
-        format!("{number} {}", LADDER[step - 1].0)
+        format!("{}.{} {}", &digits[..lead], &digits[lead..lead + 3], LADDER[step - 1].0)
     }
 
     /// "1 shell", "1,285 shells", "70.2 billion shells".
