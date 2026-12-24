@@ -282,6 +282,11 @@ impl Games {
         }
     }
 
+    /// The game on `page` has the whole window: no signpost beside it.
+    pub fn whole_window(&self, page: Page) -> bool {
+        page == Page::Igloo21 || page == Page::GameNight && self.room.whole_table().is_some()
+    }
+
     /// A pretend friend's rank, as the owner picked it.
     pub fn pretend_rank(&mut self, rank: crate::games::levels::Rank, envelope: Option<banada_core::ranks::Envelope>) {
         self.igloo.update(|s| (s.rank, s.envelope) = (rank, envelope));
