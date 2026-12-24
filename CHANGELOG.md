@@ -26,6 +26,9 @@ Semantic Versioning.
   name and rank before Banada opens instead of hatching one.
 
 ### Changed
+- **A new Mods page:** your games on the left, each game's mods as crates on shelves, and a toolbox
+  you can drop a crate into (or press the button). An install shows its steps right there, and games
+  from Steam get a Play button.
 - Check my PC and Disk space left the sidebar. Open them from Settings, under "This PC".
 - King's Bounty at Igloo 21 pays more: 6 to 1 for any 20, 30 to 1 for a suited pair, and 500 to 1 for two
   star kings when Mr. Walrus has blackjack.
