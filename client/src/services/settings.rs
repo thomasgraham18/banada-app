@@ -381,12 +381,8 @@ pub struct Settings {
     pub window: Option<(f32, f32)>,
     pub window_maximized: bool,
     pub start_page: StartPage,
-    /// The sidebar shows only its icons.
+    /// The signpost shows only its pictures.
     pub sidebar_folded: bool,
-    /// Sidebar sections the player has opened (true) or closed, by id; one
-    /// that isn't here is as it comes (`features::Group::open_at_first`).
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub sidebar_groups: BTreeMap<String, bool>,
     /// The friends' plots on Home, in the order first seen, so that each
     /// keeps theirs.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -595,7 +591,6 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         window: take(&mut fields, "window"),
         window_maximized: take(&mut fields, "window_maximized"),
         sidebar_folded: take(&mut fields, "sidebar_folded"),
-        sidebar_groups: take(&mut fields, "sidebar_groups"),
         village_plots: take(&mut fields, "village_plots"),
         last_page: take(&mut fields, "last_page"),
         skip_update_checks: take(&mut fields, "skip_update_checks"),
@@ -861,7 +856,6 @@ mod tests {
         assert_eq!(s.downloads_folder, None);
         s.last_page = "activity".into();
         s.sidebar_folded = true;
-        s.sidebar_groups.insert("tools".into(), true);
         s.sign_in_ready = true;
         s.downloads_folder = Some(PathBuf::from(r"D:\Stuff"));
         s.skip_content_checks = true;

@@ -26,6 +26,11 @@ Semantic Versioning.
   name and rank before Banada opens instead of hatching one.
 
 ### Changed
+- **The sidebar is a signpost now.** Seven signs with pictures: Home, your buddy, Games, Minecraft, Mods, Files and
+  Movies. Your buddy stands in the snow at the bottom on every page. On Home the village runs on behind it.
+- Games have their own sign. Downloads and Send files share one, called Files, with a switch between them.
+- Activity is a small bell at the bottom, beside Request help and Settings. It counts what is new.
+- WinUtil and Game hours moved to Settings, under "This PC".
 - Check my PC and Disk space left the sidebar. Open them from Settings, under "This PC".
 - King's Bounty at Igloo 21 pays more: 6 to 1 for any 20, 30 to 1 for a suited pair, and 500 to 1 for two
   star kings when Mr. Walrus has blackjack.

@@ -327,6 +327,7 @@ fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
 pub fn show(
     ui: &mut egui::Ui,
     cx: &mut Cx,
+    winutil: Option<Page>,
     tab: &mut Tab,
     updates: &mut Updates,
     content: &mut ContentChecks,
@@ -371,7 +372,11 @@ pub fn show(
                 ),
                 Tab::Updates => columns(ui, cx, |ui, cx| updates_card(ui, cx, updates), |ui, cx| content_card(ui, cx, content)),
                 // Room below for more of the PC tools.
-                Tab::Pc => nav = pc_card(ui, cx),
+                Tab::Pc => {
+                    let mut tools = None;
+                    columns(ui, cx, |ui, cx| nav = pc_card(ui, cx), |ui, _| tools = tools_card(ui, winutil));
+                    nav = nav.take().or(tools);
+                }
                 Tab::Credits => super::credits::show(ui),
                 Tab::Help => columns(
                     ui,
@@ -412,6 +417,33 @@ fn pc_card(ui: &mut egui::Ui, cx: &mut Cx) -> Option<Nav> {
             // Disk space clears folders of this PC: not for a pretend friend.
             if !crate::services::pretend::on() && kit::secondary_button(ui, "Disk space", true) {
                 nav = Some(Nav::Go(Page::Space));
+            }
+        });
+    });
+    nav
+}
+
+/// What else Banada has for this PC, for the few who want it. `winutil`: its
+/// page, where there is one.
+fn tools_card(ui: &mut egui::Ui, winutil: Option<Page>) -> Option<Nav> {
+    let mut nav = None;
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("Tools").font(text_strong(15.0)).color(kit::pal::text()));
+        ui.add_space(space::S);
+        blurb(
+            ui,
+            "How long you have played each game, and WinUtil for installing programs and tuning Windows.",
+            "The hours are counted and kept on this PC.",
+        );
+        ui.add_space(space::S);
+        ui.horizontal_wrapped(|ui| {
+            if kit::secondary_button(ui, "Game hours", true) {
+                nav = Some(Nav::Go(Page::Hours));
+            }
+            if let Some(page) = winutil {
+                if kit::secondary_button(ui, "WinUtil", true) {
+                    nav = Some(Nav::Go(page));
+                }
             }
         });
     });

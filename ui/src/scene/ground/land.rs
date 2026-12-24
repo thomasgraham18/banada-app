@@ -51,32 +51,47 @@ fn mountains(layout: &Layout, p: &Palette) -> String {
         (1560.0, 430.0), (1790.0, 350.0), (1980.0, 440.0), (2190.0, 372.0), (2420.0, 470.0), (2560.0, 440.0), (2700.0, 490.0),
     ];
     const BASE: f32 = 520.0;
+    // Left of the picture, behind the sidebar.
+    const BESIDE: [(f32, f32); 6] = [(-1240.0, 350.0), (-1010.0, 440.0), (-770.0, 300.0), (-540.0, 425.0), (-300.0, 345.0), (-130.0, 450.0)];
     let end = layout.map.x.max(5600.0) + 20.0;
-    let mut line = format!("M-20 {BASE}");
+    let mut line = format!("M-1500 {BASE}");
     let mut caps = String::new();
+    for (i, &(x, y)) in BESIDE.iter().enumerate() {
+        line.push_str(&format!("L{x} {y}"));
+        if i % 2 == 0 {
+            let before = if i == 0 { (-1500.0, BASE) } else { BESIDE[i - 1] };
+            caps.push_str(&cap((x, y), before, BASE, p));
+        }
+    }
+    line.push_str(&format!("L-20 {BASE}"));
     for (i, &(x, y)) in PEAKS.iter().enumerate() {
         line.push_str(&format!("L{x} {y}"));
         if i % 2 == 0 {
             let before = if i == 0 { (x - 200.0, BASE) } else { PEAKS[i - 1] };
-            let high = BASE - y;
-            caps.push_str(&format!(
-                r#"<path d="M{x} {y}L{} {}L{} {}L{} {}L{} {}Z" fill="{}"/>"#,
-                lerp(x, before.0, 0.42),
-                lerp(y, before.1, 0.42),
-                lerp(x, before.0, 0.18),
-                lerp(y, before.1, 0.42) + high * 0.03,
-                x - high * 0.05,
-                y + high * 0.5,
-                x + high * 0.07,
-                y + high * 0.25,
-                hex(p.mountain_cap),
-            ));
+            caps.push_str(&cap((x, y), before, BASE, p));
         }
     }
     format!(
-        r#"<path d="{line}L{end} {BASE}V620H-20Z" fill="{}" stroke="{}" stroke-width="3" stroke-linejoin="round"/>{caps}"#,
+        r#"<path d="{line}L{end} {BASE}V620H-1500Z" fill="{}" stroke="{}" stroke-width="3" stroke-linejoin="round"/>{caps}"#,
         hex(p.mountain),
         hex(p.mountain_edge),
+    )
+}
+
+/// The snow on the peak at `(x, y)`, down the side towards `before`.
+fn cap((x, y): (f32, f32), before: (f32, f32), base: f32, p: &Palette) -> String {
+    let high = base - y;
+    format!(
+        r#"<path d="M{x} {y}L{} {}L{} {}L{} {}L{} {}Z" fill="{}"/>"#,
+        lerp(x, before.0, 0.42),
+        lerp(y, before.1, 0.42),
+        lerp(x, before.0, 0.18),
+        lerp(y, before.1, 0.42) + high * 0.03,
+        x - high * 0.05,
+        y + high * 0.5,
+        x + high * 0.07,
+        y + high * 0.25,
+        hex(p.mountain_cap),
     )
 }
 
@@ -195,7 +210,7 @@ fn floes(p: &Palette) -> String {
 /// The main land, its cliff of ice above the water, and the lighthouse's rock.
 fn mainland(layout: &Layout, p: &Palette) -> String {
     let top = "M-4000 505L-20 505C300 470 700 520 1000 500C1300 480 1600 470 1900 478C2100 482 2300 480 2400 488C2560 500 2700 560 2720 640C2740 720 2660 760 2670 830C2680 900 2800 930 2810 1010C2820 1080 2900 1110 2920 1190C2940 1290 3120 1320 3460 1330L4700 1345";
-    let low = layout.map.y.max(super::view(layout).y) + 200.0;
+    let low = layout.map.y.max(super::view(layout).height()) + 200.0;
     let whole = format!("{top}V{low}H-4000V505Z");
     let rock = "M2925 632C2960 596 3060 580 3150 584C3260 588 3330 612 3335 640C3330 668 3220 684 3110 680C3010 678 2935 662 2925 632Z";
     let edge = hex(p.shore_edge);
@@ -235,8 +250,20 @@ fn tree(x: f32, y: f32, high: f32, dark: Color32, light: Color32) -> String {
 fn woods(layout: &Layout, p: &Palette) -> String {
     let (village, shore) = (layout.offset(Group::Village).x, layout.offset(Group::Shore).x);
     let wide = layout.aspect > 1.6;
-    let mut scatter = Scatter::new(52);
     let mut trees: Vec<(f32, f32, f32)> = Vec::new();
+    // Behind the sidebar, only as far as it is seen. They come from a scatter
+    // of their own: the picture's trees stay where they are.
+    let mut scatter = Scatter::new(77);
+    let seen = -layout.beside_units() - 140.0;
+    for (n, y, high) in [(54, 520.0, 118.0), (34, 500.0, 80.0), (9, 640.0, 190.0)] {
+        for _ in 0..n {
+            let tree = (-10.0 - scatter.next() * 1300.0, y + scatter.next() * 34.0, high * scatter.between(0.7, 1.3));
+            if tree.0 > seen && layout.beside > 0.0 {
+                trees.push(tree);
+            }
+        }
+    }
+    let mut scatter = Scatter::new(52);
     // From, to, the line they stand on, how many, how tall.
     let mut wood = |x0: f32, x1: f32, y: f32, n: usize, high: f32| {
         for _ in 0..n {

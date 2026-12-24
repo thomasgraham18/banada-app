@@ -955,30 +955,6 @@ pub fn nav_entry(ui: &mut Ui, number: Option<usize>, label: &str, selected: bool
 
 pub const NAV_ENTRY_HEIGHT: f32 = 42.0;
 
-/// A navigation entry in the folded sidebar: its icon alone, with the name
-/// beside it under the mouse. The rest is as in `nav_entry_sized`.
-pub fn nav_icon(ui: &mut Ui, icon: Icon, label: &str, selected: bool, dot: bool, height: f32) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
-    let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), FADE);
-    let chosen = ui.ctx().animate_bool_with_time(response.id.with("selected"), selected, FADE * 1.5);
-    let painter = ui.painter();
-    let color = crate::pal::muted().lerp_to_gamma(crate::pal::text(), hover * (1.0 - chosen)).lerp_to_gamma(accent(), chosen);
-    let y = rect.bottom() - 0.5;
-    painter.hline(rect.x_range(), y, Stroke::new(1.0, look().line));
-    if chosen > 0.0 {
-        let line = vec![egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)];
-        paint::neon_line(painter, line, 1.0, accent().gamma_multiply(chosen));
-        paint::glow(painter, rect.center(), 20.0, accent().gamma_multiply(0.18 * chosen));
-    }
-    let at = Rect::from_center_size(rect.center(), Vec2::splat(20.0));
-    paint::icon(painter, at, icon, color);
-    if dot {
-        painter.circle_filled(at.right_top(), 6.0, accent().gamma_multiply(0.15));
-        painter.circle_filled(at.right_top(), 3.0, accent());
-    }
-    beside(response, label)
-}
-
 /// A bare icon to press, with what it does as its tip.
 pub fn icon_button(ui: &mut Ui, icon: Icon, size: Vec2, hint: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
@@ -988,7 +964,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, size: Vec2, hint: &str) -> Response 
     beside(response, hint)
 }
 
-/// What an icon in the sidebar has in common: a hand, a focus ring, its name
+/// What something on the signpost has in common: a hand, a focus ring, its name
 /// for screen readers, and a tip to its right (under it, it would cover the
 /// next one).
 pub fn beside(response: Response, label: &str) -> Response {
@@ -1009,34 +985,6 @@ pub fn nav_entry_sized(ui: &mut Ui, number: Option<usize>, label: &str, selected
         Some(n) => format!("{n:02}  {label}"),
         None => label.to_owned(),
     };
-    nav_row(ui, &text, label, 0.0, selected, dot, height)
-}
-
-/// How far a section's entries stand in: under the name, past the number.
-pub const NAV_INDENT: f32 = 34.0;
-
-/// An entry inside a section of the sidebar (`nav_group`): indented, unnumbered.
-pub fn nav_sub_entry(ui: &mut Ui, label: &str, selected: bool, dot: bool, height: f32) -> Response {
-    nav_row(ui, label, label, NAV_INDENT, selected, dot, height)
-}
-
-/// The head of a section that folds: numbered like an entry, with an arrow at
-/// the end that points down while it is open.
-pub fn nav_group(ui: &mut Ui, number: usize, label: &str, open: bool, selected: bool, dot: bool, height: f32) -> Response {
-    let response = nav_row(ui, &format!("{number:02}  {label}"), label, 0.0, selected, dot, height);
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, label));
-    let color = if selected { accent() } else if response.hovered() { crate::pal::text() } else { crate::pal::muted() };
-    let c = egui::pos2(response.rect.right() - 8.0, response.rect.center().y);
-    let points = if open {
-        vec![c + vec2(-4.0, -2.0), c + vec2(0.0, 2.0), c + vec2(4.0, -2.0)]
-    } else {
-        vec![c + vec2(-2.0, -4.0), c + vec2(2.0, 0.0), c + vec2(-2.0, 4.0)]
-    };
-    ui.painter().add(egui::Shape::line(points, Stroke::new(1.2, color)));
-    response
-}
-
-fn nav_row(ui: &mut Ui, text: &str, label: &str, indent: f32, selected: bool, dot: bool, height: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), FADE);
     let chosen = ui.ctx().animate_bool_with_time(response.id.with("selected"), selected, FADE * 1.5);
@@ -1044,13 +992,13 @@ fn nav_row(ui: &mut Ui, text: &str, label: &str, indent: f32, selected: bool, do
     let color = crate::pal::muted().lerp_to_gamma(crate::pal::text(), hover * (1.0 - chosen)).lerp_to_gamma(accent(), chosen);
     // The divider under every entry; the chosen one's is cyan and glows.
     let y = rect.bottom() - 0.5;
-    let line = vec![egui::pos2(rect.left() + indent, y), egui::pos2(rect.right(), y)];
-    painter.hline(rect.left() + indent..=rect.right(), y, Stroke::new(1.0, look().line));
+    let line = vec![egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)];
+    painter.hline(rect.left()..=rect.right(), y, Stroke::new(1.0, look().line));
     if chosen > 0.0 {
         paint::neon_line(painter, line, 1.0, accent().gamma_multiply(chosen));
     }
-    let galley = painter.layout_no_wrap(text.to_owned(), mono(14.0), color);
-    let text_pos = egui::pos2(rect.left() + indent, rect.center().y - galley.size().y / 2.0);
+    let galley = painter.layout_no_wrap(text, mono(14.0), color);
+    let text_pos = egui::pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
     let text_right = text_pos.x + galley.size().x;
     if chosen > 0.0 {
         paint::glow_galley(painter, text_pos, &galley, accent().gamma_multiply(0.6 * chosen));

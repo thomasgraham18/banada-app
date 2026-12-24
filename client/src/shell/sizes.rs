@@ -10,7 +10,8 @@
 use std::collections::BTreeMap;
 
 use super::player::HEIGHT as PLAYER;
-use banada_ui::{self as kit, NAV_FOLDED_WIDTH, NAV_WIDTH, TITLE_BAR_HEIGHT};
+use super::signpost;
+use banada_ui::{self as kit, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, pos2, vec2, Event, LayerId, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Shape, TouchPhase, Vec2, ViewportId};
 
 /// Window sizes in points, each with its display scale: from the smallest
@@ -83,17 +84,17 @@ pub(crate) fn check(mut page: impl FnMut(&mut egui::Ui)) -> Vec<String> {
     let mut wrong: BTreeMap<String, Vec<String>> = BTreeMap::new();
     // One context for every window: fonts are the slow part to make.
     let ctx = context();
-    let plain = WINDOWS.iter().flat_map(|&(wide, high, scale)| [NAV_WIDTH, NAV_FOLDED_WIDTH].map(|sidebar| (vec2(wide, high), scale, sidebar, 1.0, false)));
-    let zoomed = ZOOMED.iter().map(|&(wide, high, scale, zoom, player)| (vec2(wide, high), scale, NAV_WIDTH, zoom, player));
-    for (size, scale, sidebar, zoom, player) in plain.chain(zoomed) {
+    let plain = WINDOWS.iter().flat_map(|&(wide, high, scale)| [false, true].map(|folded| (vec2(wide, high), scale, folded, 1.0, false)));
+    let zoomed = ZOOMED.iter().map(|&(wide, high, scale, zoom, player)| (vec2(wide, high), scale, false, zoom, player));
+    for (size, scale, folded, zoom, player) in plain.chain(zoomed) {
         let mut name = format!("{}x{} at {}%", size.x, size.y, (scale * 100.0) as u32);
-        for (said, words) in [(sidebar < NAV_WIDTH, ", sidebar folded"), (player, ", music player")] {
+        for (said, words) in [(folded, ", sidebar folded"), (player, ", music player")] {
             name += if said { words } else { "" };
         }
         if zoom != 1.0 {
             name += &format!(", zoom {}%", (zoom * 100.0) as u32);
         }
-        let mut window = Window::new(&ctx, size / zoom, scale, sidebar);
+        let mut window = Window::new(&ctx, size / zoom, scale, if folded { signpost::FOLDED } else { signpost::width(size / zoom) });
         (window.zoom, window.player) = (zoom, player);
         for found in window.check(&mut page) {
             let at = wrong.entry(found).or_default();

@@ -69,6 +69,7 @@ struct Home<'a, 'c> {
 #[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut egui::Ui,
+    beside: f32,
     features: &[Box<dyn Feature>],
     cx: &mut Cx,
     content: &ContentChecks,
@@ -98,7 +99,7 @@ pub fn show(
     let has_buddy = buddy::has_buddy(cx.settings.get());
     let mut home = Home { features, cx, content, buddy, igloo, stall, friends, song, hosting, account, parcel, playing, burst, haul, new_games, playables };
     if has_buddy {
-        page::show(ui, &mut home)
+        page::show(ui, beside, &mut home)
     } else {
         plain::show(ui, &mut home)
     }
@@ -178,7 +179,7 @@ mod tests {
             }
             let ctx = ui.ctx().clone();
             let mut cx = Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx };
-            show(ui, &features, &mut cx, &content, &mut buddy, &igloo, &stall, &friends, None, false, &mut account, None, false, None, haul, None);
+            show(ui, 240.0, &features, &mut cx, &content, &mut buddy, &igloo, &stall, &friends, None, false, &mut account, None, false, None, haul, None);
         });
     }
 
