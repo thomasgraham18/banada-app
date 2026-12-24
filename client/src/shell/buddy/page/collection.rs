@@ -1,6 +1,7 @@
 //! The Collection tab: trophies and keepsakes on their shelves, the hats, and
 //! the achievements, nearest first.
 
+use banada_ui::tip::Tip as _;
 use banada_core::buddy::{Feat, Moment, Stage};
 use banada_ui::{
     self as kit,
@@ -150,7 +151,7 @@ fn hat_card(ui: &mut egui::Ui, fit: Fit, rect: Rect, hat: Hat, me: &Me) -> bool 
     painter.galley(pos2(fit.pos(middle, 0.0).x, fit.pos(0.0, y + h - 56.0 - more).y - line / 2.0), said, color);
     let words = format!("{}: {note}{}", hat.label(), so_far.unwrap_or_default());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, can, worn, &words));
-    let response = response.on_hover_text(hat.how());
+    let response = response.tip(hat.how());
     can && response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
@@ -205,7 +206,7 @@ fn achievement(ui: &mut egui::Ui, fit: Fit, rect: Rect, feat: Feat, near: f32, m
         (_, Some(hat)) => format!("Comes with a hat: {}", hat.label().to_lowercase()),
         _ => return,
     };
-    response.on_hover_text(hint);
+    response.tip(hint);
 }
 
 /// Returns what was chosen and how far down the page reaches, in units.

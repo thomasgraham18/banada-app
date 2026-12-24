@@ -2,6 +2,7 @@
 //! each thing that earns them. A tile goes to where it is done; the best one
 //! to do next shines.
 
+use banada_ui::tip::Tip as _;
 use banada_core::buddy::{Feat, DAY_POINTS, EXTRA_A_DAY};
 use banada_ui::{
     self as kit,
@@ -138,7 +139,7 @@ pub(super) fn count(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, siz
     let words = format!("{got} of {DAY} points today");
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
     let name = &me.save.name;
-    response.on_hover_text(format!(
+    response.tip(format!(
         "Each thing counts once a day, and doing things adds up to {EXTRA_A_DAY} points a day. {name} never shrinks and has no streaks to lose."
     ));
 }

@@ -1,5 +1,6 @@
 //! What is read or dropped on: logs, chat, the server's greeting, the disc, the timeline.
 
+use crate::tip::Tip as _;
 use eframe::egui::{
     self, pos2, vec2, Align, Color32, CursorIcon, Rect, Response, Sense, Stroke, StrokeKind, UiBuilder,
 };
@@ -208,7 +209,7 @@ pub fn tl(ui: &mut egui::Ui, k: K, all: &[Tick<'_>], chosen: usize, ends: (&str,
         }
         let color = if lit { CY } else if tick.mine { MI } else { EDGE };
         painter.rect_stroke(bar, radius, Stroke::new(k.l(1.5).max(1.0), color), StrokeKind::Inside);
-        if response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tick.name).clicked() {
+        if response.on_hover_cursor(CursorIcon::PointingHand).tip(tick.name).clicked() {
             clicked = Some(i);
         }
     }

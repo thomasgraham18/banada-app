@@ -2,6 +2,7 @@
 //! of everything owned. Drag a thing to a place, or click it and then a place.
 //! Nothing of this is kept: each change is saved as it is made.
 
+use banada_ui::tip::Tip as _;
 use banada_ui::{
     self as kit,
     scene::{self, spots::Spot, Layout, Mark, Placed, Stage},
@@ -337,7 +338,7 @@ fn tile(ui: &mut egui::Ui, yard: &Yard, thing: &Thing, out: bool) -> Response {
         ui.painter().rect_filled(room, 0.0, kit::look().surface.gamma_multiply(0.55));
     }
     ui.painter().text(pos2(rect.center().x, rect.bottom() - 10.0), Align2::CENTER_CENTER, if out { "Out" } else { "Away" }, kit::text(11.0), line);
-    response.on_hover_text(name).on_hover_cursor(CursorIcon::Grab)
+    response.tip(name).on_hover_cursor(CursorIcon::Grab)
 }
 
 /// The dragged thing under the pointer, lifted over its shadow.

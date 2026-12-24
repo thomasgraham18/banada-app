@@ -1,6 +1,7 @@
 //! "Won so far": the newest trophies on their shelf, and a tick for each
 //! achievement.
 
+use banada_ui::tip::Tip as _;
 use banada_ui::{self as kit, fit::Fit, text};
 use eframe::egui::{self, Align, Sense, Stroke, StrokeKind};
 
@@ -38,7 +39,7 @@ pub(super) fn show(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, save
         if let Some(words) = shelf::paint_trophy(&painter, place, word) {
             let response = ui.interact(place, ui.scope_id().with(("won", i)), Sense::hover());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
-            response.on_hover_text(words);
+            response.tip(words);
             shown += 1;
         }
     }

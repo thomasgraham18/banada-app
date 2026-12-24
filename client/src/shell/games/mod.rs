@@ -24,6 +24,7 @@ pub mod room;
 mod row;
 mod village;
 
+use banada_ui::tip::Tip as _;
 use banada_core::shells::Shells;
 use std::time::Duration;
 
@@ -531,7 +532,7 @@ pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
     if response.clicked() {
         kit::roll::switch(ui.ctx());
     }
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(kit::roll::hint(ui.ctx()));
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).tip(kit::roll::hint(ui.ctx()));
     let at = pos2(rect.left() + 11.0, rect.center().y);
     igloo_art::paint_shell(ui.painter(), Rect::from_center_size(at, Vec2::splat(22.0)));
     let words = Rect::from_min_size(pos2(rect.left() + 28.0, rect.center().y - laid.size.y / 2.0), laid.size);
@@ -832,7 +833,7 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
             response.clone().on_hover_cursor(CursorIcon::PointingHand);
         }
         if let Some(hint) = hint {
-            response.on_hover_text(hint);
+            response.tip(hint);
         }
         if pressed && page != here {
             nav = Some(Nav::Go(page));

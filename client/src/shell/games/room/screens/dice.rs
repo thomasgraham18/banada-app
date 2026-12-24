@@ -1,6 +1,7 @@
 //! Cold Bluff: the cups round the table, the bid in the middle, and the
 //! buddies who cannot keep a straight face.
 
+use banada_ui::tip::Tip as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use banada_core::{
@@ -312,7 +313,7 @@ impl ColdBluff {
 
 impl Screen for ColdBluff {
     fn options(&mut self, ui: &mut egui::Ui) -> Value {
-        switch(ui, &mut self.odds_for_all, "Show everyone the odds").on_hover_text("Always on against buddies.");
+        switch(ui, &mut self.odds_for_all, "Show everyone the odds").tip("Always on against buddies.");
         serde_json::json!({ "odds": self.odds_for_all })
     }
 

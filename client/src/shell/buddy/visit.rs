@@ -2,6 +2,7 @@
 //! what the two do together, by their tempers, and how the visitor is drawn.
 //! The player's own buddy never leaves home.
 
+use banada_ui::tip::Tip as _;
 use std::{
     time::{Duration, Instant},
 };
@@ -185,7 +186,7 @@ pub fn paint(ui: &mut egui::Ui, guest: &Guest, crown: bool, host: &Dressed, mood
     ui.painter().rect_filled(pill, 10.0, kit::look().surface.gamma_multiply(0.85));
     ui.painter().galley(pill.min + egui::vec2(8.0, 3.0), said, kit::pal::text());
     let hit = Rect::from_min_max(pos2(x - size * 0.45, ground.y - size * 0.9), pos2(x + size * 0.45, ground.y));
-    ui.interact(hit, ui.scope_id().with("visitor"), Sense::hover()).on_hover_ui(|ui| {
+    ui.interact(hit, ui.scope_id().with("visitor"), Sense::hover()).tip_ui(|ui| {
         ui.label(egui::RichText::new(words).font(kit::text_strong(14.0)).color(kit::pal::warm_white()));
         ui.label(egui::RichText::new(format!("Visiting for about {} more", kit::plural(guest.minutes_left as usize, "minute"))).color(kit::pal::muted()));
     });

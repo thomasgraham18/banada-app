@@ -2,6 +2,7 @@
 //! mountain of ranks beside it (under it in a small window), and the row of
 //! prestiges along the foot.
 
+use banada_ui::tip::Tip as _;
 use std::time::Duration;
 
 use banada_core::{
@@ -373,7 +374,7 @@ impl Levels {
                 let art = Rect::from_center_size(slot.center(), Vec2::splat(fit.len(if next { 80.0 } else { 66.0 })));
                 let pose = sprite::Pose { alpha: if next { 1.0 } else { 0.45 }, ..Default::default() };
                 sticker::paint_in(&painter, sticker::fitted(art, Sticker::IceBlock0, 0.5), Sticker::IceBlock0, pose);
-                response.on_hover_text(format!("Prestige {}", i + 1));
+                response.tip(format!("Prestige {}", i + 1));
             }
         }
         let words = if had == 0 {

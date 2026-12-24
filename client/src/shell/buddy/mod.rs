@@ -22,6 +22,7 @@ mod lines;
 mod met;
 mod names;
 pub mod page;
+use banada_ui::tip::Tip as _;
 pub(in crate::shell) use page::day_words;
 mod ellie;
 mod potter;
@@ -1785,7 +1786,7 @@ pub fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: O
         let response = ui
             .interact(rect, ui.scope_id().with("buddy-says"), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand)
-            .on_hover_text("Yes please");
+            .tip("Yes please");
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, words));
         if response.hovered() {
             line = kit::accent();
@@ -1836,7 +1837,7 @@ fn hat_row(ui: &mut egui::Ui, hat: Hat, earned: bool, worn: bool, stage: Stage) 
     let room = rect.width() - NOTE_AT;
     let note = painter.layout(note.clone(), text(13.0), color, room);
     painter.galley(pos2(rect.left() + NOTE_AT, rect.center().y - note.size().y / 2.0), note, color);
-    response.on_hover_text(hat.how()).clicked()
+    response.tip(hat.how()).clicked()
 }
 
 #[cfg(test)]

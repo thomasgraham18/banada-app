@@ -4,6 +4,7 @@
 //! files; every change goes through the server's own commands, so the server
 //! must be running.
 
+use banada_ui::tip::Tip as _;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -657,7 +658,7 @@ fn all_commands(ui: &mut egui::Ui, players: &mut PlayersUi, view: &View, todo: &
             for usage in found {
                 // One line each: some (gamerule) list hundreds of choices.
                 let words = RichText::new(usage).font(mono(12.0)).color(kit::pal::text_body());
-                if ui.add(egui::Button::new(words).frame(false).truncate()).on_hover_text(usage).clicked() {
+                if ui.add(egui::Button::new(words).frame(false).truncate()).tip(usage).clicked() {
                     let word = usage.split(' ').next().unwrap_or_default();
                     players.command = format!("{word} ");
                 }
