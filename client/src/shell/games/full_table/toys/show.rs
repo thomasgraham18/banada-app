@@ -6,6 +6,7 @@ use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Rect, Sense, Stroke, St
 use banada_ui as kit;
 
 use super::heap::Walls;
+use crate::shell::games::full_table::Place;
 use super::stack::counts;
 use crate::services::card_sounds::{self, Cue};
 use crate::shell::games::full_table::{chips, draw, Places, Scene};
@@ -64,6 +65,11 @@ fn walls(places: &Places, friends: bool) -> Walls {
             pos2(left, top),
             vec2(p(92.0, 72.0), p(34.0, 28.0)),
         ));
+    }
+    if !friends {
+        // The left place's ring and the side bets round it.
+        let (ring, r) = (places.ring(Place::Left), places.r);
+        off.push(Rect::from_min_max(ring - vec2(r * 2.65, r * 2.3), ring + vec2(r * 2.65, r)));
     }
     Walls {
         parts,

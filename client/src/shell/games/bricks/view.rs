@@ -4,7 +4,6 @@
 //! a room it can't leave. Buttons and lettering are the card tables' own
 //! (`tabletop`), so they look and behave the same everywhere.
 
-use banada_ui::tip::Tip as _;
 use super::*;
 use crate::shell::games::tabletop::{action_button, named, paragraph, words, Action, Stage, Type};
 use banada_ui::fit::{Arrangement, Fit, Sheet};
