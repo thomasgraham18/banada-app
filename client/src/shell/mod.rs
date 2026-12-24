@@ -30,7 +30,7 @@ mod test_control;
 mod test_village;
 mod wrapped;
 
-use crate::services::{card_sounds, place_sounds, voices};
+use crate::services::{card_sounds, clicks, place_sounds, voices};
 use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews, visit::Treat};
 use banada_ui::{self as kit, space, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
@@ -1265,6 +1265,14 @@ impl Drop for NoLinks {
     }
 }
 
+struct Tap(egui::Context, Option<u8>);
+
+impl Drop for Tap {
+    fn drop(&mut self) {
+        clicks::heard(&self.0, self.1);
+    }
+}
+
 /// The window as Windows knows it (its `HWND`).
 fn window_number(cc: &eframe::CreationContext<'_>) -> Option<isize> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -1343,6 +1351,10 @@ impl eframe::App for App {
         // Links clicked on a pretend friend's pages open nothing. (A click is
         // drawn again at once, so this sees it before it leaves.)
         let _links = NoLinks(ctx.clone());
+        // The tap, once the frame's buttons have been drawn and clicked.
+        let s = self.settings.get();
+        let notch = (!s.skip_clicks).then(|| s.card_volume.unwrap_or(card_sounds::USUAL_NOTCH));
+        let _tap = Tap(ctx.clone(), notch);
         // Only a window that can be seen is drawn. eframe shows one that was
         // started in the tray (`--tray`) at its first frame, whatever we asked.
         if self.hidden {

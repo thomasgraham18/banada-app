@@ -1,5 +1,9 @@
 # Every sound a release of Banada must have, in the release PC's sounds folder (see agent.md).
 # To drop one: delete its file, its line here and its name in services/voices.rs.
+clicks/key-1.ogg
+clicks/key-2.ogg
+clicks/key-3.ogg
+clicks/key-4.ogg
 places/campfire.ogg
 places/step-1.ogg
 places/step-2.ogg
@@ -395,6 +399,13 @@ voices/mr-walrus/b09-table-big-pot.ogg
 voices/mr-walrus/b10-table-you-win.ogg
 voices/mr-walrus/b11-table-you-lose-sorry.ogg
 voices/mr-walrus/b12-table-one-more-game.ogg
+voices/mr-walrus/react-chuckle.ogg
+voices/mr-walrus/react-grumble.ogg
+voices/mr-walrus/react-ha.ogg
+voices/mr-walrus/react-hmm.ogg
+voices/mr-walrus/react-hum.ogg
+voices/mr-walrus/react-laugh.ogg
+voices/mr-walrus/react-ohh.ogg
 voices/nana-moss/2-nana-moss-cawfee.ogg
 voices/northern-terry/a01-hello-hello-friend.ogg
 voices/northern-terry/a02-hello-hello-come-here.ogg

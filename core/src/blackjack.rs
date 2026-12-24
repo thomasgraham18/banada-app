@@ -565,8 +565,7 @@ pub fn deal_with<B: Bank + ?Sized>(bank: &mut B, stake: Stake, sides: [u32; 3], 
 /// Deal to one to `MAX_PLACES` places at once, for shells: each place's bet and
 /// side bets. All of it must be in the purse before any of it is taken. The
 /// places are dealt to and played in this order. `spots`: where each is on the
-/// table (`Table::spots`). The top bet is the whole table's: more places share
-/// it, so that a round can never swing more than one place alone can.
+/// table (`Table::spots`). Each place has its own top bet, as at a real table.
 pub fn deal_places<B: Bank + ?Sized>(bank: &mut B, places: &[(u32, [u32; 3])], spots: &[u8], seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
     if !(1..=MAX_PLACES).contains(&places.len()) {
         return Err("One to three hands.");

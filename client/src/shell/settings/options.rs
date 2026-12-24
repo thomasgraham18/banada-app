@@ -4,7 +4,7 @@
 use crate::services::{
     cuts::{cut, Cut},
     optins::{self, OptIn, Seen},
-    place_sounds, voices,
+    clicks, place_sounds, voices,
     settings::Settings,
 };
 
@@ -30,6 +30,7 @@ pub(super) enum Id {
     Rude,
     CardSounds,
     CardVolume,
+    Clicks,
     PlaceSounds,
     PlaceVolume,
     Voices,
@@ -143,6 +144,9 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
     if has {
         add(CardSounds, Tab::Open, "Sound", "Card and chip sounds", "Cards dealt and chips put down at Mr. Walrus's tables.", "", "sound audio mute effects casino poker holdem igloo 21");
         add(CardVolume, Tab::Open, "Sound", "Card sound volume", "", "", "sound audio loud quiet louder effects");
+    }
+    if clicks::HAVE {
+        add(Clicks, Tab::Open, "Sound", "Button clicks", "A soft keyboard tap, at the card sound volume.", "", "sound audio mute effects keyboard key tap click thock buttons");
     }
     add(
         Player,
