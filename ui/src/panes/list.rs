@@ -142,13 +142,16 @@ pub fn tag(ui: &mut egui::Ui, k: K, words: &str, color: Color32) -> Response {
 
 /// A section under its cyan head, `side` at the head's right.
 pub fn sec<R>(ui: &mut egui::Ui, k: K, title: &str, side: &str, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    // Wrapped by the section's room: the right-hand box is only as wide as
+    // what stood in it last, which would hold longer words to that.
+    let most = ui.available_width() * 0.6;
     sec_with(
         ui,
         k,
         title,
         |ui| {
             if !side.is_empty() {
-                let galley = wrapped(ui, k, text_medium, 13.5, MUT, ui.available_width(), side);
+                let galley = wrapped(ui, k, text_medium, 13.5, MUT, most, side);
                 let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
                 read_out(&response, side);
                 ui.painter().galley(rect.min, galley, MUT);
@@ -188,6 +191,8 @@ pub(super) fn at_right<R>(ui: &mut egui::Ui, id: egui::Id, rect: Rect, most: f32
     let layout = egui::Layout::left_to_right(Align::Min);
     let mut child = ui.new_child(UiBuilder::new().scope_id(id.with("right")).max_rect(room).layout(layout));
     child.set_clip_rect(ui.clip_rect());
+    // What is wider than last time gets the room it needs, not the old width.
+    child.set_max_width(most);
     // Hidden until its width is known, so that it never jumps.
     if was.is_none() {
         child.set_invisible();

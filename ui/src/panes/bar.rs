@@ -152,6 +152,9 @@ pub fn bar(ui: &mut egui::Ui, p: Page, left: impl FnOnce(&mut egui::Ui), right: 
     let rect = Rect::from_min_max(pos2(x, top), pos2(origin.x + room, top + high));
     let mut second = ui.new_child(egui::UiBuilder::new().id_salt("bar-right").max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
     second.spacing_mut().item_spacing = vec2(k.l(12.0), 0.0);
+    // Room to be wider than last frame: longer words would else be cut to fit
+    // the old width, and stay so.
+    second.set_max_width(room);
     right(&mut second);
     let right_rect = second.min_rect();
     let right_wide = if second.min_size().x > 0.5 && right_rect.width() > 0.5 { right_rect.width() } else { 0.0 };
