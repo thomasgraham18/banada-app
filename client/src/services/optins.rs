@@ -1,9 +1,12 @@
 //! The sharing choices a player has to switch on themselves. Every new kind
 //! of sharing is one entry in `ALL`: it is off until ticked, it gets its
 //! switch in Settings > What friends can see, and it brings up the choices
-//! screen (`shell::optins_page`) once more, for that one.
+//! screen (`shell::optins_page`, cut for now) once more, for that one.
 
-use super::settings::Settings;
+use super::{
+    cuts::{cut, Cut},
+    settings::Settings,
+};
 
 /// Who gets to see it, which decides where its switch is in Settings.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -71,9 +74,14 @@ pub const ALL: &[OptIn] = &[
     },
 ];
 
+/// The ones there are to switch on: all but the cut ones.
+pub fn offered() -> impl Iterator<Item = &'static OptIn> {
+    ALL.iter().filter(|o| !matches!(o.id, "pc-card" if cut(Cut::PcCard)) && !matches!(o.id, "pack-activity" if cut(Cut::PackActivity)))
+}
+
 /// The ones the player was never asked about.
 pub fn unseen(settings: &Settings) -> Vec<&'static OptIn> {
-    ALL.iter().filter(|o| !settings.optins_seen.iter().any(|id| id == o.id)).collect()
+    offered().filter(|o| !settings.optins_seen.iter().any(|id| id == o.id)).collect()
 }
 
 /// They were asked about these.
@@ -92,7 +100,7 @@ mod tests {
     #[test]
     fn everything_starts_off_and_unasked() {
         let s = Settings::default();
-        assert_eq!(unseen(&s).len(), ALL.len());
+        assert_eq!(unseen(&s).len(), offered().count());
         assert!(ALL.iter().all(|o| !(o.get)(&s)));
     }
 
@@ -112,12 +120,13 @@ mod tests {
     fn asked_once_and_only_new_ones_again() {
         // As after an update that brought the last entry.
         let mut s = Settings::default();
-        let old: Vec<_> = ALL[..ALL.len() - 1].iter().collect();
-        mark_seen(&mut s, &old);
-        mark_seen(&mut s, &old);
+        let all: Vec<_> = offered().collect();
+        let (last, old) = all.split_last().unwrap();
+        mark_seen(&mut s, old);
+        mark_seen(&mut s, old);
         assert_eq!(s.optins_seen.len(), old.len());
         let new = unseen(&s);
-        assert_eq!(new.iter().map(|o| o.id).collect::<Vec<_>>(), [ALL[ALL.len() - 1].id]);
+        assert_eq!(new.iter().map(|o| o.id).collect::<Vec<_>>(), [last.id]);
         mark_seen(&mut s, &new);
         assert!(unseen(&s).is_empty());
     }

@@ -76,6 +76,13 @@ pub struct Results {
     pub lost: u64,
 }
 
+impl Tables {
+    /// Hands won at all of them.
+    pub fn won(&self) -> u64 {
+        [&self.solo, &self.daily, &self.friends, &self.pot].iter().fold(0, |n, t| t.won.saturating_add(n))
+    }
+}
+
 /// `won + pushed + lost + surrendered == hands`; each hand of a split is one.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]

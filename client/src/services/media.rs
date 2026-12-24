@@ -5,7 +5,7 @@
 //! the volume keys' panel shows. Banada reads that list, and asks a player to
 //! pause, skip and so on when a button of its music player is pressed, from a
 //! thread of its own, and only while the window is open and a switch allows it
-//! (`Settings::skip_buddy_dance`, `Settings::skip_player`). Nothing of it is
+//! (`Settings::skip_buddy_dance`, `Settings::show_player`). Nothing of it is
 //! saved or logged, and nothing is sent anywhere but in two cases. Pressing
 //! "Play in voice" sends that song to Banada Bot (`services::voice`). A player
 //! who opted in to show friends their song (`Settings::share_song`) is listened

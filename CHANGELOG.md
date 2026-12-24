@@ -26,16 +26,26 @@ Semantic Versioning.
   name and rank before Banada opens instead of hatching one.
 
 ### Changed
+- Game hours has a new look: your hours in big, a bar for each month you can click to see its games, and buttons at the top to get to the other PC tools.
 - **The sidebar is a signpost now.** Seven signs with pictures: Home, your buddy, Games, Minecraft, Mods, Files and
   Movies. Your buddy stands in the snow at the bottom on every page. On Home the village runs on behind it.
 - Games have their own sign. Downloads and Send files share one, called Files, with a switch between them.
 - Activity is a small bell at the bottom, beside Request help and Settings. It counts what is new.
 - WinUtil and Game hours moved to Settings, under "This PC".
 - Check my PC and Disk space left the sidebar. Open them from Settings, under "This PC".
+- A buddy also grows from winning a hand at Igloo 21, once a day. That takes the place of "Use a tool".
+- The music player at the bottom is off until you tick it in Settings. Your buddy still dances.
+- Fair games, the page with the odds, is now a link in the rules of Igloo 21 and Hold'em.
 - King's Bounty at Igloo 21 pays more: 6 to 1 for any 20, 30 to 1 for a suited pair, and 500 to 1 for two
   star kings when Mr. Walrus has blackjack.
 - Some games are put away for more work. Your scores, trophies and saves are kept.
 - Igloo 21 for the pot stands next to Igloo 21 in Mr. Walrus's game room.
+
+### Removed
+- The seven achievements for looking after your PC. If you won one, you keep it.
+- The PC card, and the line about what you install or update.
+- The "What do you want to share?" page. Your song and your game on Discord are still in Settings.
+- Spotify Jam invites, and "Play in voice" on the music player. In Discord, Banada Bot's /play does the same.
 
 ### Fixed
 - Pressing Cancel while a pack is updating or being repaired now keeps the version you had, instead of

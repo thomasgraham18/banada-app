@@ -365,7 +365,9 @@ impl App {
                 }
                 Page::CheckPc => nav = check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
                 Page::Space => space_page::show(ui, disk_space, cx.settings.get().prism_exe.clone()),
-                Page::Hours => hours_page::show(ui, hours, cx.settings),
+                Page::Hours => {
+                    hours_page::show(ui, hours, cx.settings, false, None);
+                }
                 Page::Activity => {
                     let repaint = ctx.clone();
                     past_help.look(move || repaint.request_repaint());

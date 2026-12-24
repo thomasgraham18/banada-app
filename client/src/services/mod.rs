@@ -27,6 +27,7 @@ pub mod media;
 pub mod music;
 pub mod memories;
 pub mod notify;
+pub mod cuts;
 pub mod optins;
 pub mod processes;
 pub mod pc;

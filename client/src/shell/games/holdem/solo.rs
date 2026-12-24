@@ -298,20 +298,22 @@ impl SoloTable {
 
     /// `ui` is the whole page, under which the top row is drawn already.
     /// `list`: the table's list of hands is open.
-    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], list: &mut bool, time: f64) {
+    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], list: &mut bool, time: f64) -> Option<Nav> {
         let stage = tt::Stage::new(ui.ctx(), ui.max_rect());
         let save = desk.igloo.get();
         let at_table = save.poker.explained && save.poker.solo.as_ref().is_some_and(|s| !s.over() || self.ending);
         if at_table {
             self.table(ui, &stage, desk, list, time);
-            return;
+            return None;
         }
+        let mut odds = false;
         below(ui, &stage, |ui, page| {
             if !desk.igloo.get().poker.explained {
                 if guide::explain(ui, page, &desk.dressed(), &desk.name(), desk.moves) {
                     desk.igloo.update(|s| s.poker.explained = true);
                     ui.ctx().request_repaint();
                 }
+                tt::column(ui, page, 640.0, |ui| odds = odds_link(ui, desk.settings.get()));
                 return;
             }
             tt::column(ui, page, 760.0, |ui| {
@@ -323,6 +325,8 @@ impl SoloTable {
                 tt::gap(ui, page, 8.0);
                 if self.hands {
                     guide::hands(ui, page);
+                    tt::gap(ui, page, 8.0);
+                    odds = odds_link(ui, desk.settings.get());
                     return;
                 }
                 match &desk.igloo.get().poker.solo {
@@ -331,6 +335,7 @@ impl SoloTable {
                 }
             });
         });
+        odds.then_some(Nav::Go(Page::Fair))
     }
 
     fn start(&mut self, desk: &mut Desk, others: Vec<Pal>, time: f64) {

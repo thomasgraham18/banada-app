@@ -979,6 +979,12 @@ fn at_the_table(ui: &egui::Ui, moves: bool) -> sprite::Pose {
     sprite::Pose { play: moves.then(|| (sprite::Play::Idle, ui.input(|i| i.time))), ..sprite::Pose::default() }
 }
 
+/// The way to the Fair games page, in the rules of the card games. True when
+/// pressed; nothing while that page isn't open yet.
+fn odds_link(ui: &mut egui::Ui, settings: &Settings) -> bool {
+    Opened::of(&settings.buddy).has(Page::Fair) && kit::link(ui, "Fair games: see the odds", kit::accent(), true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
