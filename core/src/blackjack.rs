@@ -1659,7 +1659,7 @@ mod tests {
         assert!(s.table.beside.is_empty());
     }
 
-    /// The top bet is shared, and each place knows where on the table it is.
+    /// Each place has its own top bet, and knows where on the table it is.
     #[test]
     fn places_share_the_top_bet_and_keep_their_spots() {
         let mut s = rich();
