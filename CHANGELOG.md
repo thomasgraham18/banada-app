@@ -10,6 +10,10 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- **The village on Home moves:** near things shift more than far ones as your mouse moves, snow falls and
+  settles on roofs and hats, and sparks bounce off your campfire. Graphics on Potato keeps it still.
+- **Your weather in your village:** type your town under Settings > Look and Home shows its weather and
+  time of day. It's off until you do.
 - **Settings has a new look:** sections down the side, a box to find any setting, and a picture that shows
   what your choices do.
 - **A new table for Igloo 21:** a full table with Mr. Walrus dealing. Pick a chip, put it on your spot
