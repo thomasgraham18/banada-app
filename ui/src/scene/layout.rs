@@ -166,6 +166,8 @@ pub struct Layout {
     pub(super) yard_path: [f32; 14],
     /// A plot for each friend, in the order they joined.
     pub plots: Vec<Plot>,
+    /// A page's own ground (`plain`): nothing of Home's is painted in front.
+    pub(super) bare: bool,
 }
 
 impl Layout {
@@ -242,6 +244,7 @@ impl Layout {
             way_in,
             yard_path,
             plots: Vec::new(),
+            bare: false,
         };
         layout.plots = plots::lay(&layout, friends);
         layout
@@ -275,9 +278,39 @@ impl Layout {
     }
 
     /// Points to a unit of the words on the plates: they stop growing before
-    /// the village does.
+    /// the village does. A page's own scene says itself how large it is.
     pub fn words(&self) -> f32 {
-        self.scale.min(WORDS * self.comfort)
+        if self.bare { self.scale } else { self.scale.min(WORDS * self.comfort) }
+    }
+
+    /// A page's own scene in `area`, with its own ground: `across` units wide,
+    /// shown from `top` units down (`depth` sizes things between 600 and 1440).
+    /// Places are given in `Group::Village`.
+    pub fn plain(area: Rect, across: f32, top: f32) -> Layout {
+        let scale = area.width().max(1.0) / across;
+        let map = vec2(across, area.height() / scale);
+        Layout {
+            area,
+            scene: area,
+            scale,
+            map,
+            strip: Strip { height: 0.0, cards: false, columns: 0 },
+            sign_scale: 1.0,
+            comfort: 1.0,
+            spread: 0.0,
+            aspect: map.x / map.y.max(1.0),
+            between: (0, 0.0),
+            lift: 0.0,
+            village: vec2(0.0, -top),
+            yard: Vec2::ZERO,
+            shore: Vec2::ZERO,
+            table: Vec2::ZERO,
+            kite: Vec2::ZERO,
+            way_in: [0.0; 20],
+            yard_path: [0.0; 14],
+            plots: Vec::new(),
+            bare: true,
+        }
     }
 
     /// Too small for more than names on the plates.

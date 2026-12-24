@@ -3,11 +3,9 @@
 Last updated: 2026-12-22. Read `agent.md` first for conventions and rules.
 
 ## Where things stand
-- **The new Home village** (stages 1 and 2: everything owned out at once, and Arrange) is on branch
-  `claude/project-thread-bg6ly3`, not released. Seen on Linux only. The no-buddy page is as it was.
-- **Brick by Brick's new rules and panels** are on main, unreleased. The village scene in the middle is still the old
-  one: redraw it with the shared scene code from the village work (`village/build-spec.md` in the owner's project
-  files) once that is on main. Small fixed-size leftovers: the header and menu above the page.
+- **The new Home village** (stages 1 and 2: everything owned out at once, and Arrange) is on main,
+  not released. Seen on Linux only. The no-buddy page is as it was.
+- **Brick by Brick** is redrawn (rules, panels, and the village as an island on the shared scene code), unreleased.
 - **Bigger Banada Panel** is on main, unreleased (Admin shares it, apart from the server list): automatic world backups,
   New server, Update Minecraft with undo, several servers. Not tried on real Windows; a Fabric server made by it was never started.
 - **Buddy visits** is built on branch `buddy-visits`, not merged or released. It needs the new site server and a

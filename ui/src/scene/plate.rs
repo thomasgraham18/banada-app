@@ -31,6 +31,9 @@ pub struct Plate {
     pub tail: f32,
     /// Its line stays where others lose theirs for want of room.
     pub keep_line: bool,
+    /// One row: the line beside the name, in the plate's colour, and never
+    /// left out.
+    pub beside: bool,
 }
 
 /// Where a plate went: the whole of it, and the name between its marks.
@@ -42,7 +45,7 @@ pub struct Placed {
 
 impl Plate {
     pub fn new(name: impl Into<String>, line: impl Into<String>, colour: Color32) -> Plate {
-        Plate { name: name.into(), line: line.into(), colour, live: false, away: false, raised: None, above: true, lead: 0.0, tail: 0.0, keep_line: false }
+        Plate { name: name.into(), line: line.into(), colour, live: false, away: false, raised: None, above: true, lead: 0.0, tail: 0.0, keep_line: false, beside: false }
     }
 }
 
@@ -52,8 +55,8 @@ pub fn plate(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate) -> Pla
     let s = layout.scale;
     let terse = layout.small() || layout.crowded();
     let name_size = (PLATE_NAME * layout.words()).max(if layout.small() { 13.5 } else { 15.0 });
-    let name_size = if terse { (name_size * 0.86).max(LEAST) } else { name_size };
-    let line_size = (LINE * layout.words()).max(12.5).max(LEAST);
+    let name_size = if terse { (name_size * 0.86).max(LEAST) } else { name_size }.round();
+    let line_size = (LINE * layout.words()).max(12.5).max(LEAST).round();
     let name_colour = if plate.raised.is_some() {
         plate.colour
     } else if plate.away {
@@ -61,21 +64,26 @@ pub fn plate(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate) -> Pla
     } else {
         look.text
     };
-    let line_colour = if plate.away { look.muted } else { look.text_body };
+    let line_colour = match () {
+        _ if plate.away => look.muted,
+        _ if plate.beside => plate.colour,
+        _ => look.text_body,
+    };
     let text = |words: &str, font: FontId, colour: Color32| painter.layout_no_wrap(words.to_owned(), font, colour);
     let name = text(&plate.name, crate::text_strong(name_size), name_colour);
     // The line goes when space is short; a goal keeps its bar.
-    let line = (!plate.line.is_empty() && (!terse || plate.keep_line)).then(|| text(&plate.line, crate::text_medium(line_size), line_colour));
+    let line = (!plate.line.is_empty() && (!terse || plate.keep_line || plate.beside)).then(|| text(&plate.line, crate::text_medium(line_size), line_colour));
     let dot = if plate.live && line.is_some() { 20.0 * s.max(0.5) } else { 0.0 };
     let (across, down) = if terse { (14.0, 5.0) } else { (20.0, 8.0) };
     let pad = vec2((across * s).max(6.0), (down * s).max(2.0));
     let bar = plate.raised.map(|_| (7.0 * s).max(4.0));
     let line_width = line.as_ref().map_or(0.0, |l| l.size().x + dot);
     let named = plate.lead + name.size().x + plate.tail;
-    let width = named.max(line_width) + pad.x * 2.0;
+    let gap = if plate.beside && line.is_some() { name_size * 0.35 } else { 0.0 };
+    let width = if plate.beside { named + gap + line_width } else { named.max(line_width) } + pad.x * 2.0;
     let high = pad.y * 2.0
         + name.size().y * 0.95
-        + line.as_ref().map_or(0.0, |l| l.size().y * 0.98)
+        + line.as_ref().filter(|_| !plate.beside).map_or(0.0, |l| l.size().y * 0.98)
         + bar.map_or(0.0, |b| b * 2.0);
     let top = if plate.above { at.y - high } else { at.y };
     // Kept inside the scene, however near its edge the thing stands.
@@ -92,8 +100,17 @@ pub fn plate(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate) -> Pla
     }
     painter.rect(rect, radius, look.field.gamma_multiply(0.86), Stroke::new((2.0 * s).max(1.0), edge), StrokeKind::Inside);
     let mut y = rect.top() + pad.y - name.size().y * 0.03;
-    let name_at = Rect::from_min_size(Pos2::new(middle - named / 2.0 + plate.lead, y), name.size());
+    // On one row the name comes first, on two each is in the middle.
+    let name_left = if plate.beside { rect.left() + pad.x } else { middle - named / 2.0 } + plate.lead;
+    let name_at = Rect::from_min_size(Pos2::new(name_left, y), name.size());
     painter.galley(name_at.min, name.clone(), name_colour);
+    if plate.beside {
+        if let Some(line) = line {
+            let top = y + (name.size().y - line.size().y) / 2.0;
+            painter.galley(Pos2::new(name_at.right() + plate.tail + gap + dot, top), line, line_colour);
+        }
+        return Placed { rect, name: name_at };
+    }
     y += name.size().y * 0.95;
     if let Some(line) = line {
         let left = middle - line_width / 2.0;

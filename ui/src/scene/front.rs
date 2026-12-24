@@ -6,6 +6,9 @@ use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Shape, Stroke};
 use super::{layout::Layout, mesh, palette::Palette, rng::Scatter};
 
 pub(super) fn paint(painter: &Painter, layout: &Layout, p: &Palette) {
+    if layout.bare {
+        return;
+    }
     vignette(painter, layout, p);
     if !layout.crowded() {
         trees(painter, layout, p);
