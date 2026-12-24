@@ -63,8 +63,12 @@ const TILE: Vec2 = vec2(58.0, 68.0);
 const GAP: f32 = 4.0;
 const PAD: f32 = 12.0;
 const HEADER: f32 = 46.0;
-/// The narrowest tray: room for its title and the button.
-const NARROWEST: f32 = 268.0;
+/// The narrowest tray with its title and the button side by side.
+const BESIDE: f32 = 268.0;
+/// The narrowest one with the button under the title, and its header.
+const STACKED: (f32, f32) = (206.0, 70.0);
+/// The title's height there.
+const TITLE: f32 = 26.0;
 
 fn foot(layout: &Layout, spot: Spot) -> Pos2 {
     let at = scene::spot(spot);
@@ -264,11 +268,13 @@ fn tray(ui: &mut egui::Ui, arranging: &mut Arranging, yard: &Yard, things: &[&ba
     let step = TILE + vec2(GAP, GAP);
     let fit = ((room - 2.0 * PAD + GAP) / step.x).floor().max(1.0) as usize;
     let columns = fit.min(owned.len()).max(1);
-    let wide = (columns as f32 * step.x - GAP + 2.0 * PAD).max(NARROWEST);
+    let stacked = shop && room < BESIDE;
+    let (least, head) = if stacked { STACKED } else { (BESIDE, HEADER) };
+    let wide = (columns as f32 * step.x - GAP + 2.0 * PAD).max(least);
     let columns = ((wide - 2.0 * PAD + GAP) / step.x).floor() as usize;
     let rows = owned.len().div_ceil(columns);
-    let most = ((layout.scene.height() * 0.5 - HEADER - 2.0 * PAD) / step.y).floor().max(1.0) as usize;
-    let high = HEADER + rows.min(most) as f32 * step.y + 2.0 * PAD;
+    let most = ((layout.scene.height() * 0.5 - head - 2.0 * PAD) / step.y).floor().max(1.0) as usize;
+    let high = head + rows.min(most) as f32 * step.y + 2.0 * PAD;
     let rect = Rect::from_min_size(layout.scene.right_bottom() - vec2(wide + PAD, high + PAD), vec2(wide, high));
 
     // It takes its own clicks: nothing behind it answers.
@@ -279,10 +285,11 @@ fn tray(ui: &mut egui::Ui, arranging: &mut Arranging, yard: &Yard, things: &[&ba
     let mut ui = ui.new_child(egui::UiBuilder::new().id_salt("arrange-tray").max_rect(inside));
     ui.spacing_mut().item_spacing = vec2(GAP, GAP);
     let mut nav = None;
-    let header = Rect::from_min_size(inside.min, vec2(inside.width(), HEADER));
-    ui.painter().text(header.left_center() - vec2(0.0, 3.0), Align2::LEFT_CENTER, "Your things", kit::text_strong(15.0), kit::pal::warm_white());
-    let right = egui::Layout::right_to_left(egui::Align::Min);
-    let mut top = ui.new_child(egui::UiBuilder::new().id_salt("arrange-shop").max_rect(header).layout(right));
+    let header = Rect::from_min_size(inside.min, vec2(inside.width(), head));
+    let (title, beside) = if stacked { header.split_top_bottom_at_y(header.top() + TITLE) } else { (header, header) };
+    ui.painter().text(title.left_center() - vec2(0.0, 3.0), Align2::LEFT_CENTER, "Your things", kit::text_strong(15.0), kit::pal::warm_white());
+    let side = if stacked { egui::Layout::left_to_right(egui::Align::Min) } else { egui::Layout::right_to_left(egui::Align::Min) };
+    let mut top = ui.new_child(egui::UiBuilder::new().id_salt("arrange-shop").max_rect(beside).layout(side));
     if shop && kit::secondary_button(&mut top, "Snow Market", true) {
         nav = Some(Nav::Go(Page::SnowMarket));
     }

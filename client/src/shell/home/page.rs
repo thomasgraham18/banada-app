@@ -37,6 +37,10 @@ pub(super) fn show(ui: &mut egui::Ui, home: &mut Home) -> Option<Nav> {
             let mut over = ui.new_child(egui::UiBuilder::new().id_salt("home-village").max_rect(first));
             let top = first_screen(&mut over, home, first);
             nav = top.nav;
+            // Nothing below can be reached while arranging.
+            if home.buddy.arranging.is_some() {
+                return;
+            }
             if let Some(go) = below_the_strip(ui, home, first, top.rest, top.scroll, top.tiles) {
                 nav = Some(go);
             }

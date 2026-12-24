@@ -155,7 +155,10 @@ pub(super) fn lay(layout: &Layout, friends: usize) -> Vec<Plot> {
             let high = BUDDY_HIGH * igloo.width / IGLOO;
             // Never below the picture's own edge.
             let lowest = layout.map.y - layout.offset(Group::Village).y - 4.0;
-            Place::new(Group::Village, igloo.x + side * width * reach, (igloo.y + 20.0 * scale).min(lowest), high)
+            let y = (igloo.y + 20.0 * scale).min(lowest);
+            // Nor past its right one.
+            let most = layout.map.x - layout.offset(Group::Village).x - high * depth(y) * 0.5;
+            Place::new(Group::Village, (igloo.x + side * width * reach).min(most), y, high)
         };
         // Their own side, unless that hides a neighbour: then the side with
         // room, or closer in.
