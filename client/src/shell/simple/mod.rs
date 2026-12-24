@@ -363,8 +363,14 @@ impl App {
                 Page::Feature(i) => {
                     egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| features[i].ui(ui, &mut cx));
                 }
-                Page::CheckPc => nav = check_page::show(ui, pc_check, |ui| settings::report_card(ui, report, updates, content)),
-                Page::Space => space_page::show(ui, disk_space, cx.settings.get().prism_exe.clone()),
+                Page::CheckPc => {
+                    let face = buddy::has_buddy(cx.settings.get()).then(|| (buddy::of(cx.settings.get()), false));
+                    let around = check_page::Around { bar: None, buddy: face };
+                    nav = check_page::show(ui, pc_check, around, |ui, size| {
+                        check_page::note(ui, size, report, content.owner(), |form| form.send(updates, content));
+                    });
+                }
+                Page::Space => nav = space_page::show(ui, disk_space, cx.settings.get().prism_exe.clone(), None),
                 Page::Hours => {
                     hours_page::show(ui, hours, cx.settings, false, None);
                 }

@@ -9,7 +9,7 @@ mod options;
 mod parts;
 mod report;
 
-pub use report::{report_card, ReportForm};
+pub use report::{ReportForm, WITH_NOTE};
 
 use std::time::{Duration, Instant};
 

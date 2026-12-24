@@ -11,7 +11,7 @@ mod check_page;
 mod credits;
 mod home;
 mod optins_page;
-mod pc_tools;
+pub(crate) mod pc_tools;
 mod player;
 mod settings;
 mod sign_in;
@@ -1536,7 +1536,12 @@ impl eframe::App for App {
             Page::Feature(i) => {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::new())
-                    .show(ui, |ui| features[i].ui(ui, &mut cx));
+                    .show(ui, |ui| {
+                        // A PC tool's header: the bar of the four of them.
+                        features[i].ui_with_bar(ui, &mut cx, &mut |ui, size| {
+                            nav = pc_tools::bar(ui, size, Page::Feature(i), Some(Page::Feature(i))).or(nav.take());
+                        });
+                    });
             }
             Page::Home => {
                 let playing = buddy::village_row::anybody_playing(media, friends.others());
@@ -1549,8 +1554,15 @@ impl eframe::App for App {
                 past_help.look(move || repaint.request_repaint());
                 activity::show(ui, &mut cx, past_help.sessions(), content.owner().unwrap_or("the owner"));
             }
-            Page::CheckPc => nav = check_page::show(ui, pc_check, |ui| settings::report_card(ui, report, updates, content)).or(nav),
-            Page::Space => space_page::show(ui, disk_space, cx.settings.get().prism_exe.clone()),
+            Page::CheckPc => {
+                let face = buddy::has_buddy(cx.settings.get()).then(|| (buddy::of(cx.settings.get()), buddy.moves()));
+                let around = check_page::Around { bar: Some(winutil), buddy: face };
+                nav = check_page::show(ui, pc_check, around, |ui, size| {
+                    check_page::note(ui, size, report, content.owner(), |form| form.send(updates, content));
+                })
+                .or(nav);
+            }
+            Page::Space => nav = space_page::show(ui, disk_space, cx.settings.get().prism_exe.clone(), Some(winutil)).or(nav),
             Page::Settings => {
                 let around = settings::Around { winutil, ..around };
                 nav = settings::show(ui, &mut cx, settings_ui, &around, updates, content, report, account).or(nav);

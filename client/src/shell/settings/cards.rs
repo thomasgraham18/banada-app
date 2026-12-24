@@ -235,7 +235,7 @@ fn big_script(ui: &mut egui::Ui, size: Size, words: &str) {
 
 /// "Something wrong?": the note to the owner.
 fn note(ui: &mut egui::Ui, size: Size, desk: &mut Desk, form: &mut ReportForm) {
-    form.poll(ui.ctx());
+    form.heard(ui.ctx());
     let owner = desk.content.owner().unwrap_or("the person who runs the server").to_owned();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = size.px(18.0);

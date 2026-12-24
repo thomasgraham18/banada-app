@@ -18,6 +18,9 @@ use eframe::egui;
 
 use crate::services::{notify::Notifications, settings::SettingsStore, tasks::Tasks};
 
+/// Draws the PC tools' bar (`Feature::ui_with_bar`).
+pub type Bar<'a> = dyn FnMut(&mut egui::Ui, banada_ui::pieces::Size) + 'a;
+
 /// What a feature can use from the app: the shared services.
 pub struct Cx<'a> {
     pub tasks: &'a mut Tasks,
@@ -205,6 +208,11 @@ pub trait Feature {
     }
     /// Draw the feature's page (only called while it is shown).
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx);
+    /// `ui` in the full Banada, with what a PC tool has at the left of its
+    /// header (the bar of the four tools). A page without one leaves it out.
+    fn ui_with_bar(&mut self, ui: &mut egui::Ui, cx: &mut Cx, _bar: &mut Bar) {
+        self.ui(ui, cx);
+    }
     /// Called every frame whether or not the page is shown: pick up results
     /// from background work so tasks and notifications stay current.
     fn poll(&mut self, _cx: &mut Cx) {}
