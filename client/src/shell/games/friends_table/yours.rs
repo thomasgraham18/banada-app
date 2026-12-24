@@ -8,6 +8,7 @@ use crate::shell::games::full_table::{
     Draggable, Dropped, Nudge, Pile, Place as Ring, Spot, Width,
 };
 use bets::{No, Press};
+use banada_core::odds::Move;
 
 /// The side bets: name, what it pays, and the whole rule.
 const SIDES: [(&str, &str, &str); 3] = [
@@ -393,6 +394,24 @@ impl FriendsTable {
         let book = desk.settings.get().book_shows(&desk.igloo.get().stats) && !calling;
         let play = felt.move_row(ui, &mut self.anim, &round, answer.phase == Phase::Asking, &said, ready, book, can);
         let Some(play) = play else { return };
+        let judged = match play {
+            Play::Decline => Some(Judged::ace(Did::Refused)),
+            Play::Insure => Some(Judged::ace(Did::Insurance)),
+            Play::EvenMoney => Some(Judged::ace(Did::EvenMoney)),
+            _ => round.active().and_then(|h| {
+                let did = match play {
+                    Play::Double => Move::Double,
+                    Play::Hit => Move::Hit,
+                    Play::Stand => Move::Stand,
+                    Play::Split => Move::Split,
+                    _ => Move::Surrender,
+                };
+                Some(Judged::turn(&round.hands[h].cards, *round.dealer.first()?, can(Play::Double), can(Play::Split), can(Play::Surrender), did))
+            }),
+        };
+        if let Some(judged) = judged {
+            self.seen.push(Seen::Pick((answer.round, answer.beat.into()), judged));
+        }
         let ask = Ask::Pick { round: answer.round, beat: answer.beat, play };
         let more = match play {
             Play::Double | Play::Split => chair.bet,

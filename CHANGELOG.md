@@ -10,6 +10,8 @@ Semantic Versioning.
 ### Added
 - **Bigger bets when you're rich:** the top bet at Igloo 21 is an hour of your village's work or about 5% of the shells
   you hold, whichever is more. The chips change between rounds, in clear steps.
+- **That's me for tonight:** after ten hands or more at Igloo 21, getting up shows a small card with your
+  hands played, your best hand and how often you played by the book. Any click closes it.
 - **Mr. Walrus reacts** at Igloo 21: a chuckle, a laugh, a hum or a grumble at how your hand goes.
 - **Table music:** quiet music by Kevin MacLeod at Igloo 21 and Hold'em, with its own volume and switch.
   It stops while anything else plays.

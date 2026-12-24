@@ -290,6 +290,13 @@ impl Games {
         }
     }
 
+    /// "That's me for tonight", over whatever page you went to from Igloo 21.
+    pub fn night_slip(&mut self, ctx: &egui::Context, page: Page) {
+        if page != Page::Igloo21 && self.cards.slip.as_mut().is_some_and(|slip| !slip.show(ctx)) {
+            self.cards.slip = None;
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn show(&mut self, page: Page, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &[Friend], rides: &[NightBest], notes: &mut Notifications, moves: bool) -> Option<Nav> {
         let stall = self.stall.shelf();
@@ -426,6 +433,10 @@ impl Games {
             friends.test_decks();
         }
         self.cards.preview(&words, &mut self.igloo, settings, friends);
+        // `night`, `night-loose`: tonight's card from Igloo 21, over the page.
+        if let Some(word) = words.iter().find(|w| matches!(**w, "night" | "night-loose")) {
+            self.cards.slip = Some(cards::tonight::Slip::made_up(*word == "night-loose"));
+        }
         self.pulse.preview(&words);
         let days = settings.get().buddy.days;
         let bricks = self.bricks.preview(&words, &mut self.igloo, days).then_some(Page::Bricks);
