@@ -984,7 +984,7 @@ mod tests {
     use super::*;
     use crate::games::market;
 
-    pub(super) fn settings() -> SettingsStore {
+    pub(crate) fn settings() -> SettingsStore {
         let (mut store, _) = SettingsStore::open(None);
         store.update(|s| {
             s.install_id = "0123456789abcdef0123456789abcdef".into();
