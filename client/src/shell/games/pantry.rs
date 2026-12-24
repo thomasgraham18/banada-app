@@ -1,8 +1,16 @@
 //! The Pantry: feed the buddy, fill the treat jar, learn tricks. It is never
 //! hungry and never minds waiting; treats are only ever a bit of fun.
+//!
+//! One kitchen on a `Fit` sheet: Nana Moss, the buddy, the jar with its tricks
+//! and the week, and under the line the shelf of treats (`shelf`).
 
 use banada_core::open_games::{shelved, Game};
 use banada_core::shells::Shells;
+use banada_ui::{
+    fit::{self, Arrangement, Button, Part, Sheet, Tail},
+    sprite::{Play, Pose},
+};
+use eframe::egui::{Align, Id, LayerId, Order};
 
 use super::*;
 use crate::{
@@ -10,14 +18,23 @@ use crate::{
     shell::buddy::{talk::Dice, tale, tricks},
 };
 
+mod shelf;
+mod week;
+#[cfg(test)]
+mod tests;
+
 /// How long it eats, and how long it is glad afterwards, in seconds.
 const EATING: f32 = 1.1;
 const GLAD: f32 = 2.4;
+/// How long a wave hello takes.
+const WAVE: f32 = 2.0;
 
 #[derive(Clone, Copy)]
 enum Doing {
-    Eating(Treat),
+    /// The treat, and where it set off from.
+    Eating(Treat, Pos2),
     Trick(Trick),
+    Waving,
 }
 
 #[derive(Default)]
@@ -27,6 +44,31 @@ pub struct Pantry {
     says: Option<String>,
     /// Nana Moss's line, kept while the page is open.
     nana: Option<String>,
+    /// The treat held by the pointer.
+    dragging: Option<Treat>,
+}
+
+/// Where everything stands, in units.
+struct Kitchen {
+    small: bool,
+    /// Nana Moss's column, and the buddy's: left edge and width.
+    nana: (f32, f32),
+    middle: (f32, f32),
+    /// Where the feet are and the treats' line runs.
+    line: f32,
+}
+
+impl Kitchen {
+    fn of(sheet: &Sheet) -> Kitchen {
+        let (size, small) = (sheet.size, sheet.arrangement == Arrangement::Small);
+        if small {
+            let nana = (size.x * 0.29).min(330.0);
+            return Kitchen { small, nana: (0.0, nana), middle: (nana + 24.0, size.x - nana - 24.0), line: 0.0 };
+        }
+        // .62 of a share, one share, .72 of a share.
+        let share = (size.x - 80.0) / 2.34;
+        Kitchen { small, nana: (0.0, share * 0.62), middle: (share * 0.62 + 40.0, share), line: size.y - 290.0 }
+    }
 }
 
 impl Pantry {
@@ -35,67 +77,135 @@ impl Pantry {
         let mut nav = None;
         let had = desk.igloo.get().jar;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
+            fit::bar_in_margin(ui);
             kit::page_scroll(ui, |ui| {
-                nav = header(ui, Page::Pantry, "What's for dinner?", "Pantry", desk.igloo.get(), &Who::of(desk.settings.get()));
-                let line = self.nana.get_or_insert_with(|| tale::nana(desk.dressed().buddy.species, &desk.name(), &mut Dice::default()));
-                villager_says(ui, igloo_art::paint_nana_face, "Nana Moss", line);
-                let width = ui.available_width();
-                let left = 300.0_f32.min(width * 0.42);
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    self.stage(ui, vec2(left, 330.0), desk);
-                    ui.add_space(space::L);
-                    ui.vertical(|ui| {
-                        ui.set_width(width - left - space::L);
-                        for treat in Treat::ALL {
-                            self.shelf(ui, treat, desk);
-                        }
-                        ui.add_space(space::M);
-                        week(ui, desk);
-                    });
-                });
-                ui.add_space(space::XL);
-                self.jar(ui, desk);
-                ui.add_space(space::L);
-                kit::dashed_note(
-                    ui,
-                    "Never hungry",
-                    &format!("{} doesn't need treats and never goes without. They fill the jar, teach it tricks, and it likes them.", desk.name()),
-                );
+                let sheet = Fit::page(ui);
+                sheet.walls(ui);
+                let who = Who::of(desk.settings.get());
+                let purse = Purse { save: desk.igloo.get(), change: None };
+                nav = top_bar(ui, sheet.fit, sheet.size.x, Page::Pantry, &who, Some(&purse));
+                let tall = self.kitchen(ui, &sheet, desk);
+                let reach = vec2(ui.available_width(), (sheet.fit.len(tall) - space::XL).max(0.0));
+                ui.allocate_rect(Rect::from_min_size(sheet.fit.origin, reach), Sense::hover());
             });
         });
         (nav, desk.igloo.get().jar > had)
     }
 
-    /// The buddy at its bowl.
-    fn stage(&mut self, ui: &mut egui::Ui, size: Vec2, desk: &Desk) {
-        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-        kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::accent().gamma_multiply(0.5), 0.2);
-        let ground = rect.bottom() - 78.0;
-        kit::paint::neon_line(&painter, vec![pos2(rect.left() + 20.0, ground + 1.5), pos2(rect.right() - 20.0, ground + 1.5)], 3.0, kit::pal::violet());
+    /// The page under the bar. Returns how far down it reaches, in units.
+    fn kitchen(&mut self, ui: &mut egui::Ui, sheet: &Sheet, desk: &mut Desk) -> f32 {
+        let fit = sheet.fit;
+        let mut at = Kitchen::of(sheet);
+        let width = sheet.size.x;
+        let painter = ui.painter().clone();
+        let (mid_x, mid_w) = at.middle;
+        let middle = mid_x + mid_w / 2.0;
 
+        // The title and what it has to say.
+        let (title, size) = if at.small { (128.0, 62.0) } else { (142.0, 80.0) };
+        title_of(ui, fit, middle, title, size, mid_w - 10.0, "What's for dinner?");
+        let words = self.says.clone().unwrap_or_else(|| format!("{} watches your hands.", desk.name()));
+        let said = title + size * 0.9;
+        let more = fit.two_lines(&painter, middle, said, Align::Center, text, 29.0, kit::pal::warm_white(), mid_w - 20.0, &words);
+        let under_words = said + more + 30.0;
+
+        if at.small {
+            at.line = under_words + 560.0;
+        }
+        let line = at.line;
+        let beside = sheet.beside;
+        // The shelf's glow and line go first: feet stand on them.
+        if !at.small {
+            fit.ledge(&painter, -beside, width + beside, line, kit::pal::amber());
+        }
+
+        // Nana Moss.
+        let (nana_x, nana_w) = at.nana;
+        let nana = self.nana.get_or_insert_with(|| tale::nana(desk.dressed().buddy.species, &desk.name(), &mut Dice::default())).clone();
+        let moves = desk.moves && kit::smooth::watched(ui.ctx());
+        let time = ui.input(|i| i.time);
+        if moves {
+            kit::smooth::next(ui.ctx());
+        }
+        let foot = if at.small { line - 30.0 } else { line + 8.0 };
+        let (scale, high) = if at.small { (12.5, 250.0) } else { (17.5, 345.0) };
+        igloo_art::paint_nana(&painter, time, moves, fit.pos(nana_x + nana_w * 0.46, foot), fit.len(scale));
+        let (bubble_w, words_size) = (nana_w.min(640.0), if at.small { 22.0 } else { 26.0 });
+        let tall = fit.bubble_height(&painter, bubble_w, words_size, "Nana Moss", &nana);
+        let top = (foot - high - 30.0 - tall).max(if at.small { 110.0 } else { 100.0 });
+        let bubble = fit.bubble(&painter, nana_x, top, bubble_w, words_size, kit::pal::amber(), Tail::Down(0.44), "Nana Moss", &nana);
+        let heard = ui.interact(bubble, ui.scope_id().with("nana-says"), Sense::hover());
+        heard.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("Nana Moss: {nana}")));
+
+        // The buddy, big, at its place on the line.
+        let stand = Rect::from_min_max(fit.pos(mid_x, under_words), fit.pos(mid_x + mid_w, line + 16.0));
+        let big = ((line - under_words) * 0.76).min(if at.small { 440.0 } else { 600.0 });
+        self.buddy(ui, fit, desk, stand, fit.pos(middle, line - 14.0), fit.len(big));
+
+        // The jar, the tricks and the week.
+        let shelf_at = if at.small {
+            let each = (width - 40.0) / 2.0;
+            let top = line + 40.0;
+            let jar = week::jar(ui, fit, desk, 0.0, top);
+            let week = week::week(ui, fit, desk, 0.0, top + jar + 36.0, each);
+            let tricks = self.tricks(ui, fit, desk, each + 40.0, top, each);
+            let under = (jar + 36.0 + week).max(tricks);
+            let shelf_at = top + under + 70.0;
+            fit.ledge(&painter, 0.0, width, shelf_at, kit::pal::amber());
+            shelf_at
+        } else {
+            let x = mid_x + mid_w + 40.0;
+            let wide = (width - x).min(760.0);
+            let x = width - wide;
+            // Down the middle of the room over the line.
+            let tricks_tall = week::tricks_tall(desk);
+            let content = week::JAR + 36.0 + tricks_tall + 36.0 + week::week_tall(ui, fit, desk, wide);
+            let top = (102.0 + (line - 102.0 - content) / 2.0).max(96.0);
+            let jar = week::jar(ui, fit, desk, x, top);
+            let tricks = self.tricks(ui, fit, desk, x, top + jar + 36.0, wide);
+            week::week(ui, fit, desk, x, top + jar + 36.0 + tricks + 36.0, wide);
+            line
+        };
+        let end = self.treats(ui, sheet, desk, shelf_at, stand);
+        self.held(ui, fit);
+        end
+    }
+
+    /// The buddy, and what it is doing: eating, a trick, a wave.
+    fn buddy(&mut self, ui: &mut egui::Ui, fit: Fit, desk: &Desk, stand: Rect, ground: Pos2, big: f32) {
         let dressed = desk.dressed();
-        // Smaller while young, but never lost in its frame.
-        let size = 130.0 * (0.4 + 0.6 * dressed.relative_size().min(1.0));
+        // An aura hangs under the feet: up and smaller, clear of the shelf.
+        let (ground, big) = if dressed.buddy.aura.is_some() { (ground - vec2(0.0, big * 0.14), big * 0.76) } else { (ground, big) };
+        // Smaller while young, but never lost in its place.
+        let size = big * (0.4 + 0.6 * dressed.relative_size().min(1.0));
         let full = size / dressed.relative_size();
         let time = ui.input(|i| i.time);
-        let x = rect.center().x;
-        let mut place = pos2(x, ground);
-        let mut pose = kit::sprite::Pose::default();
+        let mut place = ground;
+        let mut pose = Pose::default();
         let mut treat_at = None;
+
+        let response = ui.interact(stand, ui.scope_id().with("pantry-buddy"), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, desk.moves, format!("Pet {}", desk.name())));
+        if desk.moves && self.doing.is_none() && response.on_hover_cursor(CursorIcon::Grab).clicked() {
+            self.doing = Some((Doing::Waving, time));
+        }
+        // A treat held over it.
+        let over = self.dragging.is_some() && ui.input(|i| i.pointer.latest_pos()).is_some_and(|p| stand.contains(p));
+        if over {
+            fit::pool(ui.painter(), ground - vec2(0.0, size * 0.45), Vec2::splat(size * 0.6), kit::pal::amber().gamma_multiply(0.3));
+        }
+
         if let Some((doing, since)) = self.doing {
             let t = (time - since) as f32;
             let over = match doing {
-                Doing::Eating(treat) => {
+                Doing::Eating(treat, from) => {
                     let (eyes, _) = art::eyes(&dressed);
                     if t < 0.45 {
-                        // From the side into its mouth, just under the eyes.
-                        let mouth = pos2(x + (eyes.x - 0.5) * size + size * 0.1, ground - (0.93 - eyes.y) * size);
+                        // From where it was let go into its mouth, just under the eyes.
+                        let mouth = pos2(ground.x + (eyes.x - 0.5) * size + size * 0.1, ground.y - (0.93 - eyes.y) * size);
                         let k = t / 0.45;
-                        let from = pos2(rect.right() - 30.0, ground - 30.0);
-                        let arc = vec2(0.0, -70.0 * (k * std::f32::consts::PI).sin());
-                        treat_at = Some((treat, from.lerp(mouth, k) + arc));
+                        let arc = vec2(0.0, -fit.len(110.0) * (k * std::f32::consts::PI).sin());
+                        treat_at = Some((treat, from.lerp(mouth, k) + arc, 1.0 - k * 0.5));
                     } else if t < EATING {
                         // Chewing.
                         let chew = ((t - 0.45) * 22.0).sin() * 0.05;
@@ -103,15 +213,20 @@ impl Pantry {
                     } else {
                         // Two glad hops.
                         let k = (t - EATING) / (GLAD - EATING);
-                        place.y -= 16.0 * ((k * 2.0).fract() * std::f32::consts::PI).sin() * (1.0 - k * 0.4);
+                        place.y -= size * 0.07 * ((k * 2.0).fract() * std::f32::consts::PI).sin() * (1.0 - k * 0.4);
                     }
                     t > GLAD
                 }
                 Doing::Trick(trick) => {
                     let (shift, trick) = tricks::at(trick, t / tricks::LENGTH);
-                    place += shift * size;
+                    // Kept to its own column.
+                    place += shift * size * 0.6;
                     pose = trick;
                     t > tricks::LENGTH
+                }
+                Doing::Waving => {
+                    pose.play = Some((Play::Wave, f64::from(t)));
+                    t > WAVE
                 }
             };
             if over || !desk.moves {
@@ -119,76 +234,25 @@ impl Pantry {
             } else {
                 ui.ctx().request_repaint();
             }
-        } else if desk.moves && kit::smooth::watched(ui.ctx()) {
-            pose.scale.y = 1.0 + 0.015 * (time as f32 * 1.6).sin();
         }
-        art::paint_stage(&painter, &dressed, buddy::standing(&dressed, place, size), full, pose, buddy::alive(ui, &dressed, desk.moves));
-        if let Some((treat, at)) = treat_at {
-            igloo_art::paint_food(&painter, Rect::from_center_size(at, Vec2::splat(38.0)), food(treat), true);
-        }
-
-        let save = desk.igloo.get();
-        let favourite = if save.favourite_known {
-            format!("Favourite: {}", favourite(desk.settings.get()).label())
-        } else {
-            "Favourite: still a secret".to_owned()
-        };
-        let words = self.says.clone().unwrap_or_else(|| format!("{} watches your hands.", desk.name()));
-        let galley = painter.layout(words, text(14.0), kit::pal::text(), rect.width() - 28.0);
-        painter.galley(pos2(x - galley.size().x / 2.0, ground + 14.0), galley, kit::pal::text());
-        centred(&painter, pos2(x, rect.bottom() - 14.0), &favourite, 10.5, kit::pal::muted(), 0.14);
-    }
-
-    /// One treat: how many there are, and what can be done with it.
-    fn shelf(&mut self, ui: &mut egui::Ui, treat: Treat, desk: &mut Desk) {
-        let have = treat.count(desk.igloo.get());
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 66.0), Sense::hover());
-        let painter = ui.painter();
-        painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, kit::look().line_soft));
-        let icon = Rect::from_center_size(pos2(rect.left() + 26.0, rect.center().y), Vec2::splat(44.0));
-        igloo_art::paint_food(painter, icon, food(treat), have > 0);
-
-        let mut buttons = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::right_to_left(egui::Align::Center)));
-        buttons.spacing_mut().item_spacing.x = space::S;
-        // Not while it still chews.
-        let ready = !matches!(self.doing, Some((Doing::Eating(..), since)) if buttons.input(|i| i.time) - since < f64::from(EATING));
-        let feed = kit::small_button(&mut buttons, "Feed", have > 0 && ready);
-        let mut buy = false;
-        if let Some(price) = treat.price() {
-            buy = kit::small_button(&mut buttons, &format!("Buy · {}", Shells::from(price).short()), desk.igloo.get().shells >= price);
-        }
-        let room = buttons.min_rect().left() - rect.left() - 70.0;
-        let painter = ui.painter();
-        let name = format!("{} · {have}", treat.label());
-        // Smaller before the count is cut off the end.
-        let wide = painter.layout_no_wrap(name.clone(), text_strong(15.0), kit::pal::warm_white()).size().x;
-        let font = text_strong(if wide > room { 12.0 } else { 15.0 });
-        kit::paint::text_elided(painter, pos2(rect.left() + 58.0, rect.center().y - 10.0), &name, font, kit::pal::warm_white(), room);
-        let about = match treat {
-            // Zoomed in as far as it goes.
-            Treat::Sardine if room < 120.0 => "+1 in the jar.",
-            Treat::Salmon if room < 120.0 => "+3 in the jar.",
-            // In the smallest window.
-            Treat::Sardine if room < 260.0 => "+1 in the treat jar.",
-            Treat::Salmon if room < 260.0 => "+3 in the treat jar.",
-            Treat::Jelly if room < 330.0 => "+5. Never for sale.",
-            Treat::Sardine if shelved(Game::SnowRun) => "+1 in the jar. The village's fishing hut brings them.",
-            Treat::Sardine => "+1 in the jar. Catch 25 fish in Snow Run to get one.",
-            Treat::Salmon => "+3 in the treat jar.",
-            Treat::Jelly if shelved(Game::PolarPulse) => "+5 in the jar. Not sold: you get one for growing up.",
-            Treat::Jelly => "+5 in the jar. Not sold: grow up or clear Polar Pulse perfectly.",
-        };
-        kit::paint::text_elided(painter, pos2(rect.left() + 58.0, rect.center().y + 10.0), about, text(12.5), kit::pal::muted(), room);
-
-        if buy {
-            desk.igloo.update(|s| economy::buy_treat(s, treat));
-        }
-        if feed {
-            self.feed(ui, treat, desk);
+        art::paint_stage(ui.painter(), &dressed, buddy::standing(&dressed, place, size), full, pose, buddy::alive(ui, &dressed, desk.moves));
+        if let Some((treat, at, shrunk)) = treat_at {
+            let side = fit.len(120.0) * shrunk;
+            igloo_art::paint_food(ui.painter(), Rect::from_center_size(at, Vec2::splat(side)), food(treat), true);
         }
     }
 
-    fn feed(&mut self, ui: &egui::Ui, treat: Treat, desk: &mut Desk) {
+    /// The treat under the pointer while it is dragged.
+    fn held(&self, ui: &egui::Ui, fit: Fit) {
+        let Some(treat) = self.dragging else { return };
+        let Some(at) = ui.input(|i| i.pointer.latest_pos()) else { return };
+        let painter = ui.ctx().layer_painter(LayerId::new(Order::Tooltip, Id::unique("pantry-held")));
+        igloo_art::paint_food(&painter, Rect::from_center_size(at, fit.vec(170.0, 160.0)), food(treat), true);
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+    }
+
+    /// `from`: where the treat sets off.
+    fn feed(&mut self, ui: &egui::Ui, treat: Treat, from: Pos2, desk: &mut Desk) {
         let favourite = favourite(desk.settings.get());
         let Some(mut fed) = desk.igloo.update(|s| economy::feed(s, treat, favourite)) else { return };
         let name = desk.name();
@@ -213,79 +277,19 @@ impl Pantry {
                 _ => format!("{name} looks at you, then at the shelf, then at you."),
             },
         });
-        self.doing = Some((Doing::Eating(treat), ui.input(|i| i.time)));
+        self.doing = Some((Doing::Eating(treat, from), ui.input(|i| i.time)));
         ui.ctx().request_repaint();
     }
 
-    /// The treat jar and what it teaches.
-    fn jar(&mut self, ui: &mut egui::Ui, desk: &Desk) {
-        let jar = desk.igloo.get().jar;
-        kit::section_label(ui, "Treat jar · fill it to teach tricks");
-        ui.add_space(space::S);
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 128.0), Sense::hover());
-        let most = Trick::ALL[2].at();
-        igloo_art::paint_jar(ui.painter(), Rect::from_min_size(rect.min + vec2(8.0, 4.0), vec2(78.0, 104.0)), jar as f32 / most as f32);
-        centred(ui.painter(), pos2(rect.left() + 47.0, rect.bottom() - 6.0), &format!("{jar} in it"), 11.0, kit::pal::text(), 0.12);
-        let row = Rect::from_min_max(pos2(rect.left() + 112.0, rect.top()), rect.max);
-        let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(row));
-        grid(&mut inner, &Trick::ALL, 100.0, 3, 116.0, |ui, rect, _, trick| {
-            let known = jar >= trick.at();
-            let doing = matches!(self.doing, Some((Doing::Trick(_), _)));
-            let color = if known { kit::pal::mint() } else { kit::look().line };
-            ui.painter().rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, color.gamma_multiply(0.7)), egui::StrokeKind::Inside);
-            let painter = ui.painter();
-            let name = if known { kit::pal::warm_white() } else { kit::pal::text_body() };
-            kit::paint::text_elided(painter, rect.min + vec2(14.0, 22.0), trick.label(), text_strong(15.0), name, rect.width() - 20.0);
-            let state = if known { "Learned".to_owned() } else { format!("{} of {}", jar, trick.at()) };
-            let galley = painter.layout_job(kit::spaced_job(&state.to_uppercase(), mono(10.5), if known { kit::pal::mint() } else { kit::pal::muted() }, 0.12));
-            painter.galley(rect.min + vec2(14.0, 38.0), galley, kit::pal::muted());
-            if known {
-                let row = Rect::from_min_max(rect.min + vec2(14.0, 68.0), rect.max - vec2(8.0, 8.0));
-                let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(row));
-                if kit::small_button(&mut ui, "Show me", desk.moves && !doing) {
-                    self.doing = Some((Doing::Trick(*trick), ui.input(|i| i.time)));
-                    self.says = Some(format!("{} has been practising.", desk.name()));
-                }
-                if !desk.moves {
-                    ui.label(RichText::new("Windows' animations are off.").font(text(11.0)).color(kit::pal::muted()));
-                }
-            } else {
-                let y = rect.bottom() - 18.0;
-                let (from, to) = (pos2(rect.left() + 14.0, y), pos2(rect.right() - 14.0, y));
-                painter.line_segment([from, to], Stroke::new(3.0, kit::look().track));
-                if jar > 0 {
-                    kit::paint::neon_line(painter, vec![from, from.lerp(to, jar as f32 / trick.at() as f32)], 3.0, kit::accent());
-                }
-            }
-        });
+    /// Not while it still chews.
+    fn ready(&self, time: f64) -> bool {
+        !matches!(self.doing, Some((Doing::Eating(..), since)) if time - since < f64::from(EATING))
     }
 }
 
-/// This week's five steps to a bonus day.
-fn week(ui: &mut egui::Ui, desk: &Desk) {
-    let save = desk.igloo.get();
-    let fed = save.fed.min(TREATS_A_WEEK);
-    let (words, color) = if save.bonus {
-        ("That was a bonus day of growing. The next one is next week.".to_owned(), kit::pal::mint())
-    } else {
-        (format!("{fed} of {TREATS_A_WEEK} fed. Feed 5 in a week and {} grows one extra day.", desk.name()), kit::pal::muted())
-    };
-    // Under the steps, on as many lines as it takes to be read.
-    let said = ui.painter().layout(words, text(13.0), color, ui.available_width());
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0 + said.size().y.max(18.0)), Sense::hover());
-    let painter = ui.painter();
-    let title = painter.layout_job(kit::spaced_job("THIS WEEK'S TREATS", mono(11.0), kit::accent(), 0.2));
-    painter.galley(rect.min, title, kit::accent());
-    let gap = 6.0;
-    let each = (rect.width() - gap * (TREATS_A_WEEK - 1) as f32) / TREATS_A_WEEK as f32;
-    for i in 0..TREATS_A_WEEK {
-        let from = pos2(rect.left() + i as f32 * (each + gap), rect.top() + 27.0);
-        let line = vec![from, from + vec2(each, 0.0)];
-        if i < fed {
-            kit::paint::neon_line(painter, line, 4.0, kit::pal::mint());
-        } else {
-            painter.add(egui::Shape::line(line, Stroke::new(4.0, kit::look().track)));
-        }
-    }
-    painter.galley(pos2(rect.left(), rect.top() + 40.0), said, color);
+/// The page's title, named for screen readers and tests.
+fn title_of(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, units: f32, most: f32, words: &str) {
+    let rect = fit.title(ui.painter(), x, y, Align::Center, units, most, words);
+    let response = ui.interact(rect, ui.scope_id().with("title"), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
 }
