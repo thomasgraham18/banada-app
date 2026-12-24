@@ -5,7 +5,7 @@ use eframe::egui::{self, pos2, vec2, Align, CursorIcon, Rect, Sense, Stroke, Str
 
 use super::{
     art,
-    list::{at_right, focus_ring},
+    list::{at_right_in, focus_ring},
     style::{faint, K},
     Page, AM, CY, EDGE, MUT, TX,
 };
@@ -112,11 +112,32 @@ pub(super) fn script_words(ui: &mut egui::Ui, k: K, units: f32, most: f32, centr
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
     let x = if centred { rect.center().x - galley.size().x / 2.0 } else { rect.left() };
     let at = pos2(x, rect.top());
+    bloom(ui.painter(), at, &galley, k);
     crate::paint::glow_galley(ui.painter(), at, &galley, NAME_GLOW);
     ui.painter().galley(at, galley, NAME_INK);
     rect
 }
 
+/// The wide, faint light of the drawing's titles, round the tight halo every
+/// glowing word has. Rings of faint copies, close enough to blend.
+fn bloom(painter: &egui::Painter, at: egui::Pos2, galley: &std::sync::Arc<egui::Galley>, k: K) {
+    let strength = crate::look().glow;
+    let size = galley.size().y / k.l(1.0).max(0.1);
+    // As wide as the drawing's for a page's title, less for small ones.
+    let reach = k.l((size * 0.22).min(18.0));
+    const RINGS: usize = 6;
+    for ring in 1..=RINGS {
+        let out = ring as f32 / RINGS as f32;
+        let turns = 10 + 4 * ring;
+        let color = NAME_FAR.gamma_multiply(0.55 * (1.0 - 0.8 * out) / turns as f32 * strength);
+        for n in 0..turns {
+            let a = std::f32::consts::TAU * (n as f32 + 0.5 * (ring % 2) as f32) / turns as f32;
+            painter.galley_with_override_text_color(at + vec2(a.cos(), a.sin()) * reach * out, galley.clone(), color);
+        }
+    }
+}
+
+const NAME_FAR: egui::Color32 = egui::Color32::from_rgb(0xff, 0x4d, 0x36);
 const NAME_INK: egui::Color32 = egui::Color32::from_rgb(0xff, 0xf3, 0xea);
 const NAME_GLOW: egui::Color32 = egui::Color32::from_rgb(0xff, 0x6a, 0x50);
 
@@ -158,7 +179,7 @@ pub fn bar(ui: &mut egui::Ui, p: Page, left: impl FnOnce(&mut egui::Ui), right: 
     // Under the other side it starts at the left, as a wrapped line does.
     let span = if under { right_was.min(room) } else { room };
     let line = Rect::from_min_size(pos2(origin.x, top), vec2(span, high));
-    let (right_rect, ()) = at_right(ui, right_id, line, room, |ui| {
+    let (right_rect, ()) = at_right_in(ui, right_id, line, room, Align::Center, |ui| {
         ui.spacing_mut().item_spacing = vec2(k.l(12.0), 0.0);
         right(ui);
     });

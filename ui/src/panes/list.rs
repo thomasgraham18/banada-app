@@ -183,6 +183,13 @@ pub fn sec_with<R>(ui: &mut egui::Ui, k: K, title: &str, side: impl FnOnce(&mut 
 /// Draw `body` with its right end at `rect`'s right, from `rect`'s top. Its
 /// width is what it took last frame (kept under `id`), `most` at most.
 pub(super) fn at_right<R>(ui: &mut egui::Ui, id: egui::Id, rect: Rect, most: f32, body: impl FnOnce(&mut egui::Ui) -> R) -> (Rect, R) {
+    at_right_in(ui, id, rect, most, Align::Min, body)
+}
+
+/// `at_right` with the pieces' heights lined up by `align`. Centred only where
+/// `rect`'s height is the line's own (the bar): elsewhere the line takes its
+/// height from what stands here, and centring would feed on itself.
+pub(super) fn at_right_in<R>(ui: &mut egui::Ui, id: egui::Id, rect: Rect, most: f32, align: Align, body: impl FnOnce(&mut egui::Ui) -> R) -> (Rect, R) {
     let was: Option<egui::Vec2> = ui.data(|d| d.get_temp(id));
     let wide = was.map_or(most, |s| s.x.min(most));
     let tall = was.map_or(rect.height(), |s| s.y);
@@ -190,7 +197,7 @@ pub(super) fn at_right<R>(ui: &mut egui::Ui, id: egui::Id, rect: Rect, most: f32
     // Laid out with all the room, only placed by what it took: held to that
     // width, a longer button that has since taken the spot would stay cut.
     let room = Rect::from_min_size(pos2(rect.right() - wide, top), vec2(most, tall.max(1.0)));
-    let layout = egui::Layout::left_to_right(Align::Center);
+    let layout = egui::Layout::left_to_right(align);
     let mut child = ui.new_child(UiBuilder::new().scope_id(id.with("right")).max_rect(room).layout(layout));
     child.set_clip_rect(ui.clip_rect());
     // What is wider than last time gets the room it needs, not the old width.

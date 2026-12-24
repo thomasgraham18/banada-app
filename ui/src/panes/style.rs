@@ -114,6 +114,8 @@ pub enum Btn {
     Quiet,
     /// Line and words in one colour.
     Line(Color32),
+    /// The chosen one of a few: a white line and white words.
+    On,
     /// The page's one call to action.
     Lit,
     /// The call to action with nothing to do yet.
@@ -166,6 +168,7 @@ pub fn button_at(ui: &mut egui::Ui, id: egui::Id, k: K, rect: Rect, look: Btn, h
     let (edge, ink) = match look {
         Btn::Quiet => (if hot { TX } else { EDGE }, if hot { TX } else { MUT }),
         Btn::Off => (EDGE, MUT),
+        Btn::On => (TX, TX),
         Btn::Line(c) => (c, c),
         Btn::Lit => (CO, rgb(0x0a0d22)),
     };

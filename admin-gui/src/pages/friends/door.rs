@@ -87,7 +87,7 @@ fn card(app: &App, ui: &mut egui::Ui, p: panes::Page, state: &mut FriendsUi) {
                 _ => owner.is_none() || app.access.is_err() || (chosen == Some(0) && app.busy.is_some()),
             };
             let look = match () {
-                () if chosen == Some(i) => Btn::Lit,
+                () if chosen == Some(i) => Btn::On,
                 () if off => Btn::Off,
                 () => Btn::Quiet,
             };

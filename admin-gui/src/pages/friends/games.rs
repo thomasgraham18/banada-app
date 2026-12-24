@@ -263,7 +263,7 @@ pub fn let_in_form(app: &App, ui: &mut egui::Ui, k: K, form: &mut LetIn, acts: &
     egui::ScrollArea::vertical().id_salt("who").max_height(k.l(200.0)).show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             for (key, who) in &friends {
-                let look = if form.people.contains(key) { Btn::Lit } else { Btn::Quiet };
+                let look = if form.people.contains(key) { Btn::On } else { Btn::Quiet };
                 if panes::btn(ui, k, look, who).clicked() {
                     toggle = Some(key.clone());
                 }
@@ -315,7 +315,7 @@ fn roles(app: &App, ui: &mut egui::Ui, k: K, choice: &Choice, form: &mut LetIn, 
     ui.horizontal_wrapped(|ui| {
         for role in free {
             let on = form.roles.iter().any(|r| r.0 == role.id);
-            if panes::btn(ui, k, if on { Btn::Lit } else { Btn::Quiet }, &role.name).clicked() {
+            if panes::btn(ui, k, if on { Btn::On } else { Btn::Quiet }, &role.name).clicked() {
                 toggle = Some((role.id.clone(), role.name.clone()));
             }
         }
