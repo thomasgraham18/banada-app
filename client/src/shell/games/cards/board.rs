@@ -112,7 +112,7 @@ pub(in crate::shell::games) fn move_places(stage: &Stage) -> [Rect; 5] {
     if stage.small {
         [at(-250.0, 560.0, 162.0, 48.0), at(-250.0, 486.0, 244.0, 64.0), at(6.0, 486.0, 244.0, 64.0), at(-81.0, 560.0, 162.0, 48.0), at(88.0, 560.0, 162.0, 48.0)]
     } else {
-        [at(-470.0, 732.0, 180.0, 68.0), at(-274.0, 720.0, 266.0, 92.0), at(8.0, 720.0, 266.0, 92.0), at(-120.0, 654.0, 240.0, 60.0), at(290.0, 732.0, 180.0, 68.0)]
+        [at(-470.0, 732.0, 180.0, 68.0), at(-274.0, 720.0, 266.0, 92.0), at(8.0, 720.0, 266.0, 92.0), at(-120.0, 644.0, 240.0, 60.0), at(290.0, 732.0, 180.0, 68.0)]
     }
 }
 
@@ -383,9 +383,10 @@ pub(in crate::shell::games) fn side_badge(ui: &egui::Ui, stage: &Stage, words: &
     let painter = ui.painter();
     // Two short lines, clear of your buddy.
     let words = words.replace(" · ", "\n").to_uppercase();
-    let (right, y) = stage.pick((-154.0, 604.0), (-106.0, 402.0));
+    // Centred under your total.
+    let (middle, y) = stage.pick((-206.0, 604.0), (-140.0, 402.0));
     let room = stage.len(stage.pick(170.0, 112.0));
-    let r = top::paragraph(painter, stage.mid(right, y), Align2::RIGHT_TOP, room, 2, &words, &Type::strong(stage, stage.pick(14.0, 10.0)), kit::pal::mint());
+    let r = top::paragraph(painter, stage.mid(middle, y), Align2::CENTER_TOP, room, 2, &words, &Type::strong(stage, stage.pick(14.0, 10.0)), kit::pal::mint());
     painter.rect_stroke(r.expand2(vec2(stage.len(8.0), stage.len(3.0))), stage.len(10.0), Stroke::new(1.2, kit::pal::mint().gamma_multiply(0.8)), egui::StrokeKind::Outside);
     top::named(ui, r, &words.replace('\n', " · "));
 }
