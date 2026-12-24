@@ -81,7 +81,7 @@ pub(super) struct Does {
 }
 
 const EVERYTHING: Does = Does { bricks: true, hands: true, games: true, pulse: Some(economy::REPLAYS_A_DAY), dues: true, igloo21: 10 };
-const NOTHING: Does = Does { bricks: false, hands: false, games: false, pulse: None, dues: false, igloo21: 0 };
+pub(super) const NOTHING: Does = Does { bricks: false, hands: false, games: false, pulse: None, dues: false, igloo21: 0 };
 
 pub(super) struct Habit {
     /// Short, for file names and tables.
@@ -108,7 +108,7 @@ const REGULAR_DAY: &[Session] = &[session(17, 45, 15, 0), session(19, 0, 15, 180
 const GRINDER_DAY: &[Session] = &[session(8, 16 * 60, 120, 0)];
 const FEW_DAY: &[Session] = &[session(18, 10, 10, 0)];
 
-const REGULAR: Habit = Habit { id: "regular", name: "Daily regular", week: ALL_WEEK, start: 1, away: None, sessions: REGULAR_DAY, taps: 100, does: EVERYTHING, doing: &[Doing::Minecraft, Doing::Together], taste: Taste::Sensible };
+pub(super) const REGULAR: Habit = Habit { id: "regular", name: "Daily regular", week: ALL_WEEK, start: 1, away: None, sessions: REGULAR_DAY, taps: 100, does: EVERYTHING, doing: &[Doing::Minecraft, Doing::Together], taste: Taste::Sensible };
 const FEW: Habit = Habit { id: "few-minutes", name: "A few minutes a day", sessions: FEW_DAY, taps: 20, does: Does { pulse: Some(1), igloo21: 3, ..EVERYTHING }, doing: &[], ..REGULAR };
 const GRINDER: Habit = Habit { id: "grinder", name: "Grinder", sessions: GRINDER_DAY, taps: 200, does: Does { igloo21: 30, ..EVERYTHING }, doing: &[Doing::Minecraft, Doing::LongMinecraft, Doing::Together, Doing::Visit], ..REGULAR };
 
@@ -298,6 +298,8 @@ pub(super) struct Player {
     stage: Stage,
     /// The save and the buddy's days at the start of these calendar days.
     pub snapshots: Vec<(u32, IglooSave)>,
+    /// How they gamble, when it isn't the habit's few single hands.
+    pub gambler: Option<super::fullhands::Gambler>,
     pub snapshot_on: &'static [u32],
 }
 
@@ -345,8 +347,14 @@ impl Player {
             opened: (false, false, 0),
             stage: Stage::Hatchling,
             snapshots: Vec::new(),
+            gambler: None,
             snapshot_on: &[],
         }
+    }
+
+    /// The same habit with other dice.
+    pub(super) fn reseed(&mut self, seed: u64) {
+        self.rng = Rng(seed);
     }
 
     pub(super) fn run(habit: &'static Habit, taste: Taste, scenario: Scenario, days: u32) -> Player {
@@ -548,9 +556,14 @@ impl Player {
             }
         }
         self.look();
+        // Someone reckless plays with all of it, before anything is bought.
+        let first = self.now == midnight(self.day) + self.habit.sessions[0].hour * 3600;
+        if first {
+            self.gamble();
+        }
         self.shop();
         // The day's hands of Igloo 21 are in the first session with play.
-        if self.now == midnight(self.day) + self.habit.sessions[0].hour * 3600 {
+        if first && self.gambler.is_none() {
             self.cards();
         }
         for _ in 0..s.active / s.every.max(1) {
@@ -570,6 +583,44 @@ impl Player {
         self.now += minutes * 60;
         bricks::seen(&mut self.save.bricks, self.now);
         self.look();
+    }
+
+    /// The day's rounds of a gambler.
+    fn gamble(&mut self) {
+        let Some(mut g) = self.gambler.take() else { return };
+        g.new_day();
+        for _ in 0..g.style.rounds {
+            let before = self.save.total();
+            if economy::walrus(&mut self.save) {
+                let given = self.save.total().saturating_sub(before);
+                self.earn(Source::Opening, given);
+                g.helped += 1;
+            }
+            let before = self.save.shells;
+            let Some(places) = g.bets(&self.save) else {
+                g.went_broke(self.day, &self.save);
+                break;
+            };
+            let Some(gain) = round(&mut self.save, &places, &mut self.rng) else {
+                self.broke(format!("Igloo 21 refused {places:?} from {before}"));
+                break;
+            };
+            self.cards_net += gain;
+            let amount = rules::in_shells(gain.unsigned_abs(), self.save.table_unit);
+            let should = if gain >= 0 {
+                self.earn(Source::Igloo21, amount);
+                before + amount
+            } else {
+                self.spent += amount;
+                before.saturating_sub(amount)
+            };
+            if should != self.save.shells {
+                self.broke(format!("Igloo 21 said {gain}, the purse went from {before} to {}", self.save.shells));
+            }
+            g.played(gain);
+        }
+        g.end_day();
+        self.gambler = Some(g);
     }
 
     fn cards(&mut self) {
@@ -911,9 +962,22 @@ impl Player {
 /// (`odds::by_the_book`). What the round says it brought or cost. `None`: the bet
 /// couldn't be put down.
 pub(super) fn hand(save: &mut IglooSave, bet: u32, rng: &mut Rng) -> Option<i64> {
-    crate::games::blackjack::deal_at_home(save, rules::Stake::Shells(bet), [0; 3], || rng.next()).ok()?;
-    rules::decline(save);
-    while let Some(round) = save.table.round.as_ref().filter(|r| !r.over()) {
+    round(save, &[(bet, [0; 3])], rng)
+}
+
+/// The same for one to three places with their side bets.
+pub(super) fn round(save: &mut IglooSave, places: &[(u32, [u32; 3])], rng: &mut Rng) -> Option<i64> {
+    let spots: &[u8] = [&[1][..], &[0, 1], &[0, 1, 2]].get(places.len().checked_sub(1)?)?;
+    rules::deal_at_home_places(save, places, spots, || rng.next()).ok()?;
+    while save.table.asking() {
+        rules::decline(save);
+    }
+    play_out(save)
+}
+
+/// Every hand on the table by the book, to the end.
+pub(super) fn play_out(save: &mut IglooSave) -> Option<i64> {
+    while let Some(round) = save.table.current().filter(|_| save.table.playing()) {
         let cards = &round.hands[round.active()?].cards;
         let step = by_the_book(cards, round.dealer[0], rules::can_double(save), rules::can_split(save), rules::can_surrender(save));
         match step {
@@ -924,7 +988,7 @@ pub(super) fn hand(save: &mut IglooSave, bet: u32, rng: &mut Rng) -> Option<i64>
             Move::Surrender => rules::surrender(save),
         }
     }
-    save.table.round.as_ref().map(|r| r.gain().shells)
+    save.table.over().then(|| save.table.gain().shells)
 }
 
 // ------------------------------------------------------------------ The run ---
