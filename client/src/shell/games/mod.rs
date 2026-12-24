@@ -9,6 +9,10 @@ pub(in crate::shell) mod chess_screen;
 mod daily;
 mod fair;
 mod friends_table;
+// The full table's pieces: not used until the three screens of Igloo 21 are
+// built on them.
+#[allow(dead_code, unused_imports)]
+mod full_table;
 mod holdem;
 pub(in crate::shell) mod levels;
 mod market;

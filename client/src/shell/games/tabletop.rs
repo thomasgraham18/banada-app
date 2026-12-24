@@ -39,8 +39,8 @@ const SMALL: Vec2 = Vec2::new(700.0, 624.0);
 /// The big stage: this high, and never narrower than this.
 const BIG: Vec2 = Vec2::new(1200.0, 900.0);
 /// The least size of a sentence, and of a mono label, in points.
-const LEAST_WORDS: f32 = 11.0;
-const LEAST_LABEL: f32 = 10.0;
+pub(in crate::shell) const LEAST_WORDS: f32 = 11.0;
+pub(in crate::shell) const LEAST_LABEL: f32 = 10.0;
 
 // ------------------------------------------------------------- The stage ---
 
@@ -584,6 +584,13 @@ const PURSE: &str = "tabletop purse";
 /// Returns what was pressed.
 pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool) -> Option<Top> {
     igloo_wall(ui, stage);
+    top_row_bare(ui, stage, row, moves)
+}
+
+/// The same without the wall behind it: for a table that draws its own room
+/// (`full_table::ice`).
+#[allow(dead_code)]
+pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool) -> Option<Top> {
     let stage = &stage.raised(ui.max_rect().top());
     let mut pressed = None;
     let margin = stage.len(stage.pick(40.0, 16.0));

@@ -1,0 +1,195 @@
+//! Igloo 21's full table, the pieces the solo, friends' and daily screens are
+//! built from. It draws and hears presses, and knows no save, no site and no
+//! rule beyond `Card`: amounts are numbers of chips, and the screen says them
+//! in words.
+//!
+//! The drawing the owner approved is followed number for number
+//! (`places`, `ice`, `chips`, `cards`, `flights`).
+//!
+//! A screen keeps one `Scene`, makes `Places` for its room every frame, and
+//! paints in this order: `scene.begin`, `ice::wall`, `scene.walrus`,
+//! `ice::table`, everything on the table, `scene.finish`.
+
+mod cards;
+pub(super) mod chips;
+mod draw;
+pub(super) mod flights;
+pub(super) mod ice;
+pub(super) mod labels;
+mod motion;
+pub(super) mod places;
+pub(super) mod rack;
+pub(super) mod spot;
+
+use banada_ui::{self as kit, igloo_art};
+use banada_core::blackjack::Card;
+use eframe::egui::{self, pos2, vec2, Painter, Rect};
+
+pub(super) use draw::Xf;
+pub(super) use flights::{Flight, Flights, Knock, Pile};
+pub(super) use places::{Move, Place, Places, Spot, Width};
+
+/// What Mr. Walrus does.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(super) enum Clip {
+    #[default]
+    Idle,
+    Deal,
+    /// A push.
+    Nod,
+    /// He pays.
+    Groan,
+    /// He takes.
+    Pleased,
+}
+
+impl Clip {
+    /// Its model's name for it, how long the drawing takes over it (seconds),
+    /// and how much faster than the model's own that is.
+    fn plays(self) -> (&'static str, f64, f64) {
+        match self {
+            Clip::Idle => ("idle", f64::INFINITY, 1.0),
+            Clip::Deal => ("deal", 42.0 / 16.0, 16.0 / 14.0),
+            Clip::Nod => ("nod", 32.0 / 14.0, 1.0),
+            Clip::Groan => ("groan", 39.0 / 14.0, 1.0),
+            Clip::Pleased => ("pleased", 1.5, 1.0),
+        }
+    }
+}
+
+/// Something that shakes when no more goes on it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Nudge {
+    Pile(Pile),
+    Ring(Place),
+    /// A side bet's name outside its tab, 0 to 2.
+    Label(u8),
+}
+
+impl Nudge {
+    fn key(self) -> egui::Id {
+        match self {
+            Nudge::Pile(p) => motion::key("shake-pile", p),
+            Nudge::Ring(p) => motion::key("shake-ring", p),
+            Nudge::Label(i) => motion::key("shake-label", i),
+        }
+    }
+}
+
+/// What a table remembers between frames: the chips in the air, what is sliding
+/// or turning, and Mr. Walrus's move. It begins anew with `default`.
+#[derive(Default)]
+pub(super) struct Scene {
+    pub flights: Flights,
+    motion: motion::Motion,
+    clip: Clip,
+    since: f64,
+    now: f64,
+    moves: bool,
+    /// Something that never stands still was drawn this frame.
+    breathes: bool,
+}
+
+impl Scene {
+    /// Begin a frame at egui's time `now`. `moves`: things may move. `values`:
+    /// what the three chips are worth.
+    pub fn begin(&mut self, now: f64, moves: bool, values: [u64; 3]) {
+        (self.now, self.moves, self.breathes) = (now, moves, false);
+        (self.flights.moves, self.flights.values) = (moves, values);
+        self.motion.begin(now, moves);
+    }
+
+    /// This frame's time.
+    pub fn now(&self) -> f64 {
+        self.now
+    }
+
+    /// May things move?
+    pub fn moves(&self) -> bool {
+        self.moves
+    }
+
+    /// Things that first appear in the next frame lie there already: the
+    /// screen has just been opened on a hand.
+    pub fn settle(&mut self) {
+        self.motion.settle();
+    }
+
+    /// Is anything on its way? (Mr. Walrus's breathing aside.)
+    pub fn moving(&self) -> bool {
+        self.motion.moving() || self.flights.moving(self.now)
+    }
+
+    /// Mr. Walrus begins a move, from its start even if he is in one.
+    pub fn play(&mut self, clip: Clip) {
+        if self.moves {
+            (self.clip, self.since) = (clip, self.now);
+        }
+    }
+
+    /// Shake something: no more goes there.
+    pub fn nudge(&mut self, what: Nudge) {
+        self.motion.nudge(what.key());
+    }
+
+    /// Mr. Walrus behind his table. Paint the table after him.
+    pub fn walrus(&mut self, painter: &Painter, places: &Places) {
+        let long = self.clip.plays().1;
+        if self.clip != Clip::Idle && self.now - self.since >= long {
+            (self.clip, self.since) = (Clip::Idle, self.since + long);
+        }
+        let (name, _, faster) = self.clip.plays();
+        let t = if self.moves { (self.now - self.since).max(0.0) * faster } else { 0.0 };
+        let name = if self.moves { name } else { "idle" };
+        let (foot, scale, under) = places.walrus();
+        igloo_art::paint_walrus_move(painter, places.at(foot), places.len(scale), under, name, t, self.moves);
+        self.breathes = true;
+    }
+
+    /// A card at `rest` (units). `id` names it for as long as it lies there, the
+    /// hand's number included: a new name slides out of the shoe, a name that
+    /// moves slides over, and a card that was face down (`None`) turns over.
+    /// `dim`: its hand is not in play.
+    pub fn card(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, face: Option<Card>, dim: bool) {
+        let at = self.motion.slide(motion::key("card-at", id), rest.min, 0.28);
+        let rect = Rect::from_min_size(at, rest.size());
+        let deal = self.motion.deal(motion::key("card-in", id), rect.center(), places.shoe);
+        let narrow = self.motion.flip(motion::key("card-turn", id), rect.center(), face.is_none());
+        let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, scale: deal.scale * vec2(narrow, 1.0), light: if dim { 0.5 } else { 1.0 }, ..deal };
+        draw::paint(painter, cards::shapes(painter, places.area(rect), places.s, face), xf);
+    }
+
+    /// The chips on `pile`, which holds `total` and lies at `spot`: what has
+    /// landed of it. `plain`: no number on top (nor on the small table's small
+    /// row, which has no room for one).
+    #[allow(clippy::too_many_arguments)]
+    pub fn pile(&mut self, painter: &Painter, places: &Places, pile: Pile, total: u64, spot: Spot, width: Width, say: &dyn Fn(u64) -> String, plain: bool) {
+        let shake = self.motion.shake(Nudge::Pile(pile).key());
+        let lying = self.flights.lying(pile, total, self.now);
+        if lying == 0 {
+            return;
+        }
+        let rest = places.spot_at(spot);
+        // Only sideways does it slide (`transition: left`).
+        let slid = self.motion.slide(motion::key("pile", pile), pos2(rest.x, 0.0), 0.25);
+        let at = places.at(pos2(slid.x + shake, rest.y));
+        let d = places.len(places.width(width));
+        let words = if plain || places.small && width == Width::UNDER { String::new() } else { say(lying) };
+        let shapes = chips::pile(painter, at, d, &chips::stack(lying, self.flights.values), &words);
+        let (w, h, down) = self.flights.squash(pile, self.now);
+        let about = at + vec2(0.0, 0.03 * d);
+        draw::paint(painter, shapes, Xf { scale: vec2(w, h), shift: vec2(0.0, places.len(down) * h), ..Xf::about(about) });
+    }
+
+    /// The end of a frame: the chips in the air, over everything, and the next
+    /// frame asked for while anything moves.
+    pub fn finish(&mut self, ui: &egui::Ui, places: &Places, say: &dyn Fn(u64) -> String) {
+        self.flights.paint(ui.painter(), places, self.now, say);
+        if self.moves && (self.moving() || self.breathes) && kit::smooth::watched(ui.ctx()) {
+            kit::smooth::next(ui.ctx());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
