@@ -24,15 +24,30 @@ pub enum Move {
     Surrender,
 }
 
+/// By the book: the best move for the cards of the hand in play against the
+/// Walrus's open card, by the known odds. It is given that card only, never his
+/// hidden one. `can_*`: what the table allows right now; a move it doesn't is
+/// replaced by the next best. The book says no thanks to insurance and even
+/// money. The app's line over the hand and the simulators both play by this.
+pub fn by_the_book(cards: &[blackjack::Card], open: blackjack::Card, can_double: bool, can_split: bool, can_surrender: bool) -> Move {
+    let (total, soft) = blackjack::total(cards);
+    let pair = match cards {
+        [a, b] if a.value() == b.value() => Some(a.value()),
+        _ => None,
+    };
+    basic(total, soft, pair, open.value(), can_double, can_split, can_surrender)
+}
+
 /// Basic strategy for this table: eight decks, the dealer stands on every 17
 /// and looks for a blackjack first, double after a split, late surrender.
 /// `pair`: the value of a pair; `up`: the dealer's open card, 1 (ace) to 10.
-/// Insurance and even money are always declined.
-pub fn basic(total: u32, soft: bool, pair: Option<u32>, up: u32, can_double: bool, can_split: bool, can_surrender: bool) -> Move {
+fn basic(total: u32, soft: bool, pair: Option<u32>, up: u32, can_double: bool, can_split: bool, can_surrender: bool) -> Move {
     // The ace counts as the highest card to beat.
     let up = if up == 1 { 11 } else { up };
     let hard = !soft;
-    if can_surrender && hard && pair != Some(8) && (total == 16 && up >= 9 || total == 15 && up == 10) {
+    // Two eights are split rather than given up, where they can be.
+    let eights = pair == Some(8) && can_split;
+    if can_surrender && hard && !eights && (total == 16 && up >= 9 || total == 15 && up == 10) {
         return Move::Surrender;
     }
     if let Some(v) = pair.filter(|_| can_split) {
@@ -163,12 +178,7 @@ pub fn twentyone(seed: u64) -> TwentyoneRun {
 fn next_move(bank: &Play) -> Option<Move> {
     let round = bank.table.round.as_ref()?;
     let hand = &round.hands[round.active()?];
-    let (total, soft) = blackjack::total(&hand.cards);
-    let pair = match hand.cards.as_slice() {
-        [a, b] if a.value() == b.value() => Some(a.value()),
-        _ => None,
-    };
-    Some(basic(total, soft, pair, round.dealer[0].value(), blackjack::can_double(bank), blackjack::can_split(bank), blackjack::can_surrender(bank)))
+    Some(by_the_book(&hand.cards, round.dealer[0], blackjack::can_double(bank), blackjack::can_split(bank), blackjack::can_surrender(bank)))
 }
 
 impl TwentyoneRun {

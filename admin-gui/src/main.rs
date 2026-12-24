@@ -6,8 +6,7 @@
 
 mod app;
 mod bot_page;
-mod buddies_page;
-mod buddy_editor;
+mod buddies;
 mod community_card;
 mod builder;
 mod config;
@@ -33,8 +32,6 @@ mod music_card;
 mod stall_card;
 mod owner_card;
 mod pictures_view;
-mod pretend_buddy;
-mod pretend_friend;
 mod self_update;
 mod server_page;
 mod theme;
@@ -46,7 +43,6 @@ mod testing_run;
 #[cfg_attr(not(feature = "ui-testing"), allow(dead_code))] // only its tests run then
 mod ui_testing;
 mod usage_page;
-mod village_card;
 mod worker;
 
 #[cfg(all(feature = "ui-testing", not(debug_assertions)))]

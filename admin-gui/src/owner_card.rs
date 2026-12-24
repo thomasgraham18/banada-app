@@ -1,4 +1,4 @@
-//! "Only me" on the Today page: the pretend friend (`pretend_friend`), which PCs are the owner's (only they get a
+//! "Only me" on the Today page: the pretend friend (on the Buddies page), which PCs are the owner's (only they get a
 //! private release) and the "closed for work" switch that shuts Banada for
 //! everyone else (`banada_admin::private`).
 //!
@@ -25,7 +25,6 @@ pub struct OwnerUi {
     /// The message as typed.
     message: String,
     this_pc: Option<String>,
-    pretend: crate::pretend_friend::PretendUi,
 }
 
 enum Press {
@@ -110,12 +109,6 @@ fn act(app: &mut App, press: Press) {
     app.owner.owner = Some(Ok(owner));
     if let Some((message, done)) = home {
         show_on_home(app, message, done);
-    }
-}
-
-impl OwnerUi {
-    pub fn pretend(&mut self) -> &mut crate::pretend_friend::PretendUi {
-        &mut self.pretend
     }
 }
 
@@ -218,7 +211,10 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             ask_pretend = true;
         }
     });
-    crate::pretend_friend::draw(app, ui.ctx(), ask_pretend);
+    if ask_pretend {
+        app.go(crate::app::Screen::Buddies);
+        app.buddies_ui.pick_pretend();
+    }
     if let Some(press) = press {
         act(app, press);
     }

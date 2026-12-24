@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 use banada_core::{
     blackjack,
-    odds::{basic, twentyone_math, Move},
+    odds::{by_the_book, twentyone_math, Move},
     pot,
     shells::Shells,
 };
@@ -731,10 +731,7 @@ fn pool(hands: u32, rng: &mut Rng) -> Vec<f64> {
             blackjack::decline(&mut bank);
             while let Some(round) = bank.table.round.as_ref().filter(|r| !r.over()) {
                 let cards = &round.hands[round.active().expect("a hand")].cards;
-                let (total, soft) = blackjack::total(cards);
-                let split = blackjack::can_split(&bank);
-                let pair = split.then(|| cards[0].value());
-                match basic(total, soft, pair, round.dealer[0].value(), blackjack::can_double(&bank), split, blackjack::can_surrender(&bank)) {
+                match by_the_book(cards, round.dealer[0], blackjack::can_double(&bank), blackjack::can_split(&bank), blackjack::can_surrender(&bank)) {
                     Move::Hit => blackjack::hit(&mut bank),
                     Move::Stand => blackjack::stand(&mut bank),
                     Move::Double => blackjack::double(&mut bank),

@@ -452,6 +452,49 @@ def seed_admin(workspace):
     files.mkdir(parents=True, exist_ok=True)
     (files / "crash-log.txt").write_text("made up\n")
     (files / "screenshot.png").write_bytes(b"made up")
+    seed_buddies(usage, pc, labels, now)
+
+
+def seed_buddies(usage, pc, labels, now):
+    """Made-up buddies for the Buddies page. One is on the owner's own PC."""
+    ids = dict(pc, Robin=f"{0xb0b:032x}", Jo=f"{0x10:032x}", Kim=f"{0x20:032x}")
+    labels.update({ids[name]: name for name in ("Robin", "Jo", "Kim")})
+    (usage / "labels.json").write_text(json.dumps(labels))
+    (usage / "owner.json").write_text(json.dumps({"pcs": [ids["Robin"]]}))
+
+    def aura(shape, colours, charm, motion):
+        return {"motion": motion, "pace": 2, "colours": colours, "shape": shape, "charm": charm,
+                "phase": 3, "tilt": 2, "strands": 6 if shape == "curtain" else 2, "shade": 4}
+
+    def kept(name, species, glow, accent, temper, its_aura, days, hat, hats, purse, level, prestige):
+        card = {"name": name, "species": species, "glow": glow, "accent": accent, "temper": temper,
+                "aura": its_aura, "days": days, "hat": hat, "best": 12, "extra": 0}
+        return {"card": card, "hatched": now - 86400 * days, "last": now - 1800,
+                "keep": None, "standing": {"level": level, "prestige": prestige, "purse": purse["shells"]},
+                "purse": purse, "visitors": True, "spot": []}
+
+    def purse(shells, sardines, salmon, jellies, owned):
+        return {"shells": shells, "sardines": sardines, "salmon": salmon, "jellies": jellies, "jar": 4,
+                "owned": owned}
+
+    buddies = {
+        ids["Robin"]: kept("Mochi", "fox", "amber", "violet", "brave", aura("halo", "amber_coral", "stars", "drift"),
+                           64, "toque", [], purse(18250, 14, 6, 2, ["sled", "bow_tie"]), 37, 3),
+        ids["Jo"]: kept("Waffles", "penguin", "cyan", "mint", "chatty", aura("rings", "cyan_mint", "fish", "bounce"),
+                        41, "scarf", [], purse(3120, 5, 1, 0, []), 18, 1),
+        ids["Kim"]: kept("Biscuit", "seal", "mint", "amber", "sleepy", aura("ribbons", "mint_amber", "hearts", "shimmer"),
+                         23, None, [], purse(940, 2, 3, 1, ["bow_tie"]), 9, 0),
+        ids["Alex"]: kept("Pickle", "owl", "violet", "cyan", "nosy", aura("curtain", "violet_mint", "snowflakes", "drift"),
+                          12, "goggles", [], purse(510, 0, 0, 0, []), 6, 0),
+        ids["Sam"]: kept("Noodle", "dragon", "cyan", "violet", "gremlin", aura("curtain", "cyan_violet", "steam", "drift"),
+                         3, None, [], purse(75, 1, 0, 0, []), 2, 0),
+    }
+    for entry in buddies.values():
+        entry.pop("keep")
+    buddies[ids["Robin"]].update(spot=["flag", "deck_chair"], visits=6)
+    (usage / "buddies.json").write_text(json.dumps(buddies))
+    gifts = {ids["Kim"]: [{"id": "made-up-1", "salmon": 2, "give": ["kite"], "made": now - 600}]}
+    (usage / "buddy-gifts.json").write_text(json.dumps(gifts))
 
 
 def start(app, fresh, pack=False):

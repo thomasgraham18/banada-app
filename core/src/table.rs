@@ -203,6 +203,11 @@ impl Chair {
     pub fn active(&self) -> Option<usize> {
         self.hands.iter().position(|h| !h.done)
     }
+
+    /// `gain` without the side bets: how the hands themselves went.
+    pub fn hand_gain(&self) -> Option<i64> {
+        Some(self.gain? - self.sides.iter().map(|s| s.gain()).sum::<i64>())
+    }
 }
 
 /// A round that is over and not yet confirmed with `Ask::Got`.

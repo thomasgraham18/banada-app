@@ -153,7 +153,7 @@ pub struct App {
     /// The Bot page.
     pub bot: crate::bot_page::BotUi,
     /// The Buddies page.
-    pub buddies_ui: crate::buddies_page::BuddiesUi,
+    pub buddies_ui: crate::buddies::BuddiesUi,
     /// The people on the Usage page, read again with `usage`.
     pub accounts: crate::accounts_card::AccountsUi,
     /// Health's "what's new" box (for the packs about to change).
@@ -507,7 +507,7 @@ impl eframe::App for App {
             Screen::McServer => mcserver_page::draw(self, ui),
             Screen::Inbox => inbox_page::draw(self, ui),
             Screen::Usage => usage_page::draw(self, ui),
-            Screen::Buddies => crate::buddies_page::draw(self, ui),
+            Screen::Buddies => crate::buddies::draw(self, ui),
             Screen::Bot => crate::bot_page::draw(self, ui),
             Screen::Testing => crate::testing_page::draw(self, ui),
             Screen::Settings => crate::setup_page::draw(self, ui),

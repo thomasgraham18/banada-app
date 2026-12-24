@@ -248,6 +248,7 @@ impl CardData {
             lately.push(("In court today. See Thaw & Order.".to_owned(), kit::pal::amber()));
         }
         let c = place.card;
+        let standing = place.shown();
         let online = (!own).then(|| {
             let words = match (place.here, place.doing()) {
                 (false, _) => "Not online right now".to_owned(),
@@ -267,7 +268,7 @@ impl CardData {
                 numbers.extend((you.fish > 0).then(|| (kit::format::thousands(you.fish), "fish caught")));
             }
             None => {
-                numbers.extend(place.standing.as_ref().filter(|s| s.purse > Shells::ZERO).map(|s| (s.purse.short(), "shells")));
+                numbers.extend(standing.as_ref().filter(|s| s.purse > Shells::ZERO).map(|s| (s.purse.short(), "shells")));
                 numbers.extend((c.best > 0 && slides).then(|| (metres(c.best), "best slide")));
                 numbers.extend((!feats.is_empty()).then(|| (format!("{} of {}", feats.len(), feats_shown(&feats).count()), "achievements")));
             }
@@ -279,7 +280,7 @@ impl CardData {
             dressed,
             online,
             doing: None,
-            standing: place.standing,
+            standing,
             numbers,
             holds: place.holds.to_vec(),
             tusk: place.tusk,
@@ -287,7 +288,7 @@ impl CardData {
             lately,
             tags: tags.to_vec(),
             games: best_games(c.best, &c.pulse),
-            village: place.standing.as_ref().and_then(village_words),
+            village: standing.as_ref().and_then(village_words),
             feats,
             pc: place.pc.cloned(),
             friends_see: you.map(hidden).unwrap_or_default(),
@@ -301,7 +302,8 @@ impl CardData {
         pub fn own(settings: &Settings, igloo: &IglooSave) -> CardData {
         let save = &settings.buddy;
         let dressed = super::of(settings);
-        let standing = games::levels::standing(igloo);
+        let real = games::levels::standing(igloo);
+        let standing = save.made.worn.map_or(real, |w| w.over(real));
         let mut numbers = vec![days_together(save.days)];
         numbers.extend(played_words(save.played).map(|p| (p, "played")));
         numbers.extend((save.best > 0).then(|| (metres(save.best), "best slide")));
@@ -589,15 +591,15 @@ fn emblem(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, side: f32, standing: &Sta
 /// "Level 23" at the left and the rank at the right, their middle at `y`.
 #[allow(clippy::too_many_arguments)]
 fn level_row(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, sizes: (f32, f32), standing: &Standing, data: &CardData) {
-    let species = data.dressed.buddy.species;
+    let branch = data.dressed.branch();
     let painter = ui.painter().clone();
     let font = fit.font(text, sizes.1);
     // An envelope's unit stands at the right: the level's words stop short of it.
-    let unit = standing.envelope.map(|envelope| painter.layout_no_wrap(envelope.unit(Branch::of(species)).to_owned(), font.clone(), kit::pal::mint()));
+    let unit = standing.envelope.map(|envelope| painter.layout_no_wrap(envelope.unit(branch).to_owned(), font.clone(), kit::pal::mint()));
     let room = width - unit.as_ref().map_or(0.0, |u| u.size().x / fit.len(1.0) + 10.0);
     let title = fit.words(&painter, x, y, Align::Min, text_strong, sizes.0, 0.0, kit::pal::warm_white(), room, &levels::words(standing));
     let color = kit::pal::text_body();
-    let mark = levels::rank_mark(&painter, species, standing, font.clone(), color);
+    let mark = levels::rank_mark(&painter, branch, standing, font.clone(), color);
     // The mark's width has the gap before a name in it.
     let mut right = fit.pos(x + width, 0.0).x - mark.width() + fit.len(5.0);
     let middle = title.center().y + fit.len((sizes.0 - sizes.1) * 0.22);
@@ -619,7 +621,7 @@ fn level_bar(fit: Fit, painter: &Painter, x: f32, y: f32, width: f32, tall: f32,
     let top = Standing::TOP;
     let master = standing.prestige >= Standing::PRESTIGES;
     let level = if master { top } else { standing.level };
-    let next = (!master).then(|| Branch::of(data.dressed.buddy.species).next(ranks::level_of(standing))).flatten().map(|n| n.1);
+    let next = (!master).then(|| data.dressed.branch().next(ranks::level_of(standing))).flatten().map(|n| n.1);
     let step = (width - 4.0 * (top - 1) as f32) / top as f32;
     for i in 0..top {
         let marked = next == Some(i + 1);
@@ -909,7 +911,7 @@ fn strip(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData) {
     if let Some(standing) = &data.standing {
         emblem(ui, fit, x + wide - badge, 16.0, badge, standing);
         let level = fit.words(&painter, x, 98.0, Align::Min, text_strong, 20.0, 0.0, kit::pal::warm_white(), wide, &levels::words(standing));
-        let rank = Branch::of(dressed.buddy.species).rank(ranks::level_of(standing));
+        let rank = dressed.branch().rank(ranks::level_of(standing));
         let rank = if standing.envelope.is_some() { "" } else { rank };
         painter.text(pos2(level.right() + fit.len(8.0), level.center().y), egui::Align2::LEFT_CENTER, rank, fit.font(text, 18.0), kit::pal::muted());
         level_bar(fit, &painter, x, 114.0, wide, 9.0, standing, data, glow);
@@ -1030,7 +1032,7 @@ fn paint_back(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData) -> bool 
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::splat(fit.len(10.0));
             let b = &data.dressed.buddy;
-            chip(ui, fit, b.species.label(), kit::accent(), 36.0, 14.0);
+            chip(ui, fit, data.dressed.animal(), kit::accent(), 36.0, 14.0);
             chip(ui, fit, &format!("{} glow", b.glow.label()), art::glow_color(b.glow), 36.0, 14.0);
             chip(ui, fit, &format!("{} accent", b.accent.label()), art::glow_color(b.accent), 36.0, 14.0);
             chip(ui, fit, b.temper.label(), kit::pal::violet(), 36.0, 14.0);
@@ -1219,6 +1221,7 @@ fn treat_buttons(mine: &Outing, takes: bool, can_send: bool) -> Option<[(Treat, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use banada_core::buddy::{Worn, WornRank};
 
     #[test]
     fn a_village_is_told_in_words() {
@@ -1231,7 +1234,7 @@ mod tests {
 
     #[test]
     fn a_bare_friends_card_draws() {
-        let card = Card { name: "Comet".into(), buddy: Buddy::of("Kim"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
+        let card = Card { name: "Comet".into(), buddy: Buddy::of("Kim"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
         let kim = friend(card, None);
         let ctx = egui::Context::default();
         kit::setup(&ctx);
@@ -1251,6 +1254,20 @@ mod tests {
 
     fn friend(card: Card, standing: Option<Standing>) -> Friend {
         Friend { key: "kim".into(), owner: String::new(), card, here: false, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, standing, holds: vec![], at: None }
+    }
+
+    #[test]
+    fn a_worn_rank_shows_but_the_real_one_is_ranked() {
+        let rank = WornRank { level: 40, prestige: 2, master: 0, envelope: None };
+        let worn = Worn { alien: true, rank: Some(rank), ..Worn::default() };
+        let card = Card { name: "Comet".into(), buddy: Buddy::of("Kim"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: Some(worn), pulse: vec![] };
+        let kim = friend(card, Some(Standing { level: 3, things: 7, ..Standing::default() }));
+        let place = of_friend(&kim, false, 100);
+        let shown = CardData::of(&place, None, &[]).standing.unwrap();
+        assert_eq!((shown.level, shown.prestige, shown.things), (40, 2, 7));
+        // What the plates read, and what the group is ranked by.
+        assert_eq!((place.shown(), place.standing), (Some(shown), kim.standing));
+        assert!(CardData::of(&place, None, &[]).line.contains("alien"));
     }
 
     fn card_of(ctx: &egui::Context, friend: &Friend, outing: &Outing) -> (bool, Option<Option<Treat>>) {
@@ -1273,7 +1290,7 @@ mod tests {
 
     #[test]
     fn nothing_is_said_of_a_number_that_is_nothing() {
-        let card = Card { name: "Comet".into(), buddy: Buddy::of("Kim"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
+        let card = Card { name: "Comet".into(), buddy: Buddy::of("Kim"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
         let kim = friend(card.clone(), Some(Standing::default()));
         assert_eq!(CardData::of(&of_friend(&kim, false, 100), None, &[]).numbers, [("1".to_owned(), "day together")]);
         let card = Card { feats: vec![Feat::ALL[0].word().into(), Feat::ALL[1].word().into()], ..card };
@@ -1314,7 +1331,7 @@ mod tests {
     fn full_friend() -> Friend {
         let name = "Bartholomew Snowdrop".to_owned();
         let feats = Feat::ALL.iter().map(|f| f.word().to_owned()).collect();
-        let card = Card { name, buddy: Buddy::of("Kim"), days: 4000, hat: None, best: 123_456, extra: 0, feats, grown: None, night: None, pulse: vec![] };
+        let card = Card { name, buddy: Buddy::of("Kim"), days: 4000, hat: None, best: 123_456, extra: 0, feats, grown: None, night: None, worn: None, pulse: vec![] };
         let standing = Standing { level: 50, prestige: 4, purse: Shells::PURSE, winter: 12, landmarks: 40, pages: 30, ..Standing::default() };
         let holds = ["night", "chess", "cards"].map(str::to_owned).to_vec();
         Friend { owner: "Maximiliana".into(), here: true, treats: true, holds, ..friend(card, Some(standing)) }

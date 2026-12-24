@@ -479,7 +479,7 @@ impl App {
         }
         if let Some(chosen) = friend.chosen.filter(|_| !self.pretend_made) {
             self.pretend_made = true;
-            self.pretend_buddy(chosen);
+            self.pretend_buddy(chosen, &friend.buddy_name);
             return;
         }
         if friend.points > 0 && !settings.buddy.name.is_empty() && settings.buddy.extra < friend.points {
@@ -488,7 +488,7 @@ impl App {
     }
 
     /// The buddy and rank the owner picked, in place of a hatch.
-    fn pretend_buddy(&mut self, chosen: banada_core::pretend::Chosen) {
+    fn pretend_buddy(&mut self, chosen: banada_core::pretend::Chosen, name: &str) {
         let hat = chosen.hat.and_then(|word| banada_ui::buddy::Hat::ALL.into_iter().find(|h| banada_core::pretend::hat_word(h.word()) == word));
         self.buddy.test_make(&mut self.settings, chosen.species, chosen.stage, hat);
         let points = chosen.stage.from_points();
@@ -496,8 +496,13 @@ impl App {
             optins::mark_seen(s, &optins::ALL.iter().collect::<Vec<_>>());
             s.just_useful = false;
             let save = &mut s.buddy;
+            if !name.is_empty() {
+                save.name = name.to_owned();
+            }
             if let Some(buddy) = save.made.buddy.as_mut() {
                 (buddy.glow, buddy.aura) = (chosen.glow, Some(chosen.aura));
+                buddy.accent = chosen.accent.unwrap_or(buddy.accent);
+                buddy.temper = chosen.temper.unwrap_or(buddy.temper);
             }
             (save.night, save.night_played) = (chosen.starborn.then_some(1), false);
             (save.extra, save.gradual) = (points, Some(false));
@@ -1103,7 +1108,7 @@ impl App {
         let b = buddy::of(settings).buddy;
         Some((
             format!("{}{}", discord::BUDDY_PICTURES, buddy_picture(&b)),
-            format!("{}, {}", settings.buddy.name, b.species.label()),
+            format!("{}, {}", settings.buddy.name, buddy::of(settings).animal()),
         ))
     }
 
@@ -1774,7 +1779,8 @@ impl eframe::App for App {
         // Wrapped has the whole window, without the sidebar.
         let wrapping = self.wrapped.is_open() && buddy::has_buddy(self.settings.get());
 
-        let mut nav = if wrapping { None } else { self.nav_panel(ui) };
+        // Igloo 21 takes the whole window, without the menu on the left.
+        let mut nav = if wrapping || self.page == Page::Igloo21 { None } else { self.nav_panel(ui) };
 
         self.close_blocked_banner(ui);
 

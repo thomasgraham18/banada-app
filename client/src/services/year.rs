@@ -109,9 +109,11 @@ pub fn igloo_events(before: &IglooSave, after: &IglooSave) -> Vec<Event> {
         events.push(Event::Pearls(pearls));
     }
     if before.table != after.table {
-        if let Some(round) = after.table.round.as_ref().filter(|r| r.over() && before.table.round.as_ref() != Some(*r)) {
-            let lost = round.hands.iter().filter(|h| matches!(h.outcome, Some(Outcome::Lose | Outcome::Bust | Outcome::Surrender))).count();
-            events.push(Event::Hands { played: round.hands.len() as u32, lost: lost as u32 });
+        // Only when every place is finished, and then all of them at once.
+        if after.table.over() && !before.table.rounds().eq(after.table.rounds()) {
+            let hands = after.table.rounds().flat_map(|r| &r.hands);
+            let lost = hands.clone().filter(|h| matches!(h.outcome, Some(Outcome::Lose | Outcome::Bust | Outcome::Surrender))).count();
+            events.push(Event::Hands { played: hands.count() as u32, lost: lost as u32 });
         }
     } else if before.gifts == after.gifts && before.total() != after.total() {
         // With what is set aside (at the friends' table, or for the village):

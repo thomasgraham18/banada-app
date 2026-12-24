@@ -82,8 +82,7 @@ pub(in crate::shell) struct RankMark {
     color: Color32,
 }
 
-pub(in crate::shell) fn rank_mark(painter: &Painter, species: Species, standing: &Standing, font: FontId, color: Color32) -> RankMark {
-    let branch = Branch::of(species);
+pub(in crate::shell) fn rank_mark(painter: &Painter, branch: Branch, standing: &Standing, font: FontId, color: Color32) -> RankMark {
     let unit = standing.envelope.filter(|_| rank_of(standing).is_master()).map(|e| e.unit(branch));
     // The bar is about five letters long.
     let word = if unit.is_some() { "nnnnn" } else { branch.spoken(ranks::level_of(standing)) };
@@ -138,7 +137,7 @@ pub(in crate::shell) fn service(ui: &mut egui::Ui, standing: &Standing, species:
         Some(envelope) => {
             let font = text_strong(15.0);
             let words = ui.painter().layout_no_wrap(format!("{} · ", branch.label()), font.clone(), kit::pal::warm_white());
-            let mark = rank_mark(ui.painter(), species, standing, font, kit::pal::warm_white());
+            let mark = rank_mark(ui.painter(), branch, standing, font, kit::pal::warm_white());
             let (row, _) = ui.allocate_exact_size(vec2(words.size().x + mark.width() - GAP, words.size().y), Sense::hover());
             ui.painter().galley(row.min, words.clone(), kit::pal::warm_white());
             let bar = mark.paint(ui.painter(), row.left_center() + vec2(words.size().x, 0.0));
@@ -378,7 +377,7 @@ mod tests {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
         let mut out = ctx.run_ui(Default::default(), |ui| {
-            let mark = |species, standing: Standing| rank_mark(ui.painter(), species, &standing, text_strong(14.0), Color32::WHITE);
+            let mark = |species, standing: Standing| rank_mark(ui.painter(), Branch::of(species), &standing, text_strong(14.0), Color32::WHITE);
             let at = |level, prestige, envelope| Standing { level, prestige, envelope, ..Standing::default() };
             let chief = mark(Species::Kraken, at(14, 0, None));
             assert_eq!((chief.word.text(), chief.unit), ("Chief", None));

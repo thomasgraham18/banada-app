@@ -106,7 +106,7 @@ fn pals_of(friends: &[Friend]) -> Vec<Pal> {
         .take(PALS)
         .map(|f| {
             let looks = Dressed::from_card(&f.card);
-            Pal { key: f.key.clone(), name: f.card.name.clone(), buddy: f.card.buddy, stage: f.card.stage(), hat: looks.hat, skill: rules::skill(f.card.stage()) }
+            Pal { key: f.key.clone(), name: f.card.name.clone(), buddy: f.card.buddy, stage: f.card.stage(), hat: looks.hat, skill: rules::skill(f.card.stage()), worn: f.card.worn }
         })
         .collect()
 }
@@ -114,7 +114,7 @@ fn pals_of(friends: &[Friend]) -> Vec<Pal> {
 fn regulars() -> Vec<Pal> {
     REGULARS
         .iter()
-        .map(|r| Pal { key: r.key.to_owned(), name: r.name.to_owned(), buddy: r.buddy(), stage: Stage::ALL[usize::from(r.skill.min(3))], hat: None, skill: r.skill })
+        .map(|r| Pal { key: r.key.to_owned(), name: r.name.to_owned(), buddy: r.buddy(), stage: Stage::ALL[usize::from(r.skill.min(3))], hat: None, skill: r.skill, worn: None })
         .collect()
 }
 
@@ -149,7 +149,7 @@ fn seated(me: Pal, others: Vec<Pal>) -> Vec<Option<Pal>> {
 
 fn myself(settings: &Settings) -> Pal {
     let d = buddy::of(settings);
-    Pal { key: "me".into(), name: settings.buddy.name.clone(), buddy: d.buddy, stage: d.stage, hat: d.hat, skill: rules::skill(d.stage) }
+    Pal { key: "me".into(), name: settings.buddy.name.clone(), buddy: d.buddy, stage: d.stage, hat: d.hat, skill: rules::skill(d.stage), worn: None }
 }
 
 fn ordinal(n: usize) -> &'static str {

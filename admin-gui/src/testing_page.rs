@@ -134,7 +134,10 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             }
         });
     });
-    crate::pretend_friend::draw(app, ui.ctx(), pretend);
+    if pretend {
+        app.go(crate::app::Screen::Buddies);
+        app.buddies_ui.pick_pretend();
+    }
     if stop {
         app.testing.runner.stop();
     }

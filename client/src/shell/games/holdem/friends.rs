@@ -480,7 +480,7 @@ impl FriendsSide {
                 said: since.said.map(|(what, at)| (said_of(what).to_owned(), at)),
                 note,
                 tusk: tusk == Some(chair.key.as_str()),
-                standing: friends.iter().find(|f| f.key == chair.key && !chair.you).and_then(|f| f.standing),
+                standing: friends.iter().find(|f| f.key == chair.key && !chair.you).and_then(|f| f.card.shown(f.standing)),
                 named: face.stands_in,
             })
         });

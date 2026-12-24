@@ -179,7 +179,7 @@ mod keep_tests {
     #[test]
     fn a_hat_taken_away_stays_away_and_the_newest_change_wins() {
         let had = Keep { hats: vec!["toque".into(), "goggles".into()], ..Keep::default() };
-        let edited = Keep { hats: vec!["goggles".into()], hats_set: 5, made: Made { at: 5, buddy: None, stage: Some(Stage::Elder) }, ..Keep::default() };
+        let edited = Keep { hats: vec!["goggles".into()], hats_set: 5, made: Made { at: 5, buddy: None, stage: Some(Stage::Elder), worn: None }, ..Keep::default() };
         // Whichever way round two PCs meet.
         for (mut a, b) in [(had.clone(), edited.clone()), (edited.clone(), had.clone())] {
             a.merge(&b);

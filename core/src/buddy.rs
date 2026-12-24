@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     shells::{ShellChange, Shells},
     aura::Aura,
-    ranks::Envelope,
+    ranks::{Branch, Envelope},
     pc_card::{lenient_news, lenient_pc, PackNews, PcCard},
     jam::{lenient_jam, JamLink},
     song::{lenient_song, Song},
@@ -359,6 +359,10 @@ pub struct Made {
     /// A growth stage set by hand. `None`: as old as it really is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stage: Option<Stage>,
+    /// The owner's own buddy only. The site never shows friends this one:
+    /// theirs comes from the owner's edits (`Card::worn`).
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
+    pub worn: Option<Worn>,
 }
 
 impl Made {
@@ -431,9 +435,78 @@ pub struct Card {
     /// posted one is ignored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub night: Option<u64>,
+    /// What the owner put on their own buddy, for show. Only the site sets
+    /// it, from the owner's edits; a posted one is ignored.
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
+    pub worn: Option<Worn>,
     /// How it did on each of Polar Pulse's Nights, the first one first.
     #[serde(default, deserialize_with = "or_default", skip_serializing_if = "Vec::is_empty")]
     pub pulse: Vec<NightBest>,
+}
+
+impl Card {
+    /// `real` as it shows beside this buddy, with what it wears for show.
+    /// Boards and whoever leads go by `real`.
+    pub fn shown(&self, real: Option<Standing>) -> Option<Standing> {
+        real.map(|s| self.worn.map_or(s, |w| w.over(s)))
+    }
+}
+
+/// Worn for show on the owner's own buddy, set in Banada Admin: what is really
+/// theirs (animal, age, level) stays underneath and goes on counting.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Worn {
+    /// Drawn as the alien.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub alien: bool,
+    /// One of the other three ways an elder can be painted (1 to 3); 0: none.
+    #[serde(skip_serializing_if = "nothing")]
+    pub look: u8,
+    /// A branch other than its animal's.
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
+    pub branch: Option<Branch>,
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
+    pub rank: Option<WornRank>,
+}
+
+fn nothing(look: &u8) -> bool {
+    *look == 0
+}
+
+/// The part of a `Standing` that can be worn.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct WornRank {
+    pub level: u32,
+    pub prestige: u32,
+    #[serde(default)]
+    pub master: u32,
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
+    pub envelope: Option<Envelope>,
+}
+
+impl Worn {
+    /// Cut down to what there is.
+    pub fn tidy(mut self) -> Worn {
+        self.look = if self.look > 3 { 0 } else { self.look };
+        self.rank = self.rank.map(|r| {
+            let s = r.over(Standing::default()).honest();
+            WornRank { level: s.level, prestige: s.prestige, master: if s.prestige >= Standing::PRESTIGES { s.master } else { 0 }, envelope: s.envelope }
+        });
+        self
+    }
+
+    /// `real` as it shows while this is worn. For showing only: boards,
+    /// prices and unlocks go by the real one.
+    pub fn over(&self, real: Standing) -> Standing {
+        self.rank.map_or(real, |r| r.over(real))
+    }
+}
+
+impl WornRank {
+    fn over(self, real: Standing) -> Standing {
+        Standing { level: self.level, prestige: self.prestige, master: self.master, envelope: self.envelope, ..real }
+    }
 }
 
 /// The best on one of Polar Pulse's Nights, for the friends' board.
@@ -759,6 +832,10 @@ pub struct Edit {
     /// Starborn on or off, for testing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub night: Option<bool>,
+    /// What the owner's own buddy wears for show from now on; an empty one
+    /// takes it all off.
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
+    pub worn: Option<Worn>,
 }
 
 impl Edit {
@@ -775,6 +852,7 @@ impl Edit {
         });
         self.wearing = self.wearing.filter(|w| is_word(w));
         self.purse = self.purse.map(Purse::tidy);
+        self.worn = self.worn.map(Worn::tidy);
         self
     }
 }
@@ -1273,7 +1351,7 @@ mod tests {
     #[test]
     fn polar_pulse_bests_are_cut_down_and_put_together() {
         let ride = |aurora, percent, pearls| NightBest { aurora, percent, pearls };
-        let mut card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![ride(true, 40, 3), ride(true, 250, 9)] };
+        let mut card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![ride(true, 40, 3), ride(true, 250, 9)] };
         card.pulse.extend([NightBest::default(); 40]);
         let card = card.honest(FIRST_DAY);
         assert_eq!((card.pulse.len(), &card.pulse[..2]), (MAX_NIGHTS, &[ride(false, 40, 0), ride(true, 100, 3)][..]));
@@ -1300,7 +1378,7 @@ mod tests {
             extra,
             feats: ["regular", "furniture", "handy", "handy", "made_up"].map(String::from).to_vec(),
             grown: None,
-            night: None,
+            night: None, worn: None,
             pulse: vec![],
         };
         let after = |days: u64| FIRST_DAY + days * 86_400;
@@ -1326,7 +1404,7 @@ mod tests {
     #[test]
     fn a_card_carries_its_aura_and_survives_one_it_cannot_read() {
         let buddy = Buddy { aura: Some(Aura::of("x")), ..Buddy::of("x") };
-        let card = Card { name: "Pixel".into(), buddy, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
+        let card = Card { name: "Pixel".into(), buddy, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
         let mut sent = serde_json::to_value(&card).unwrap();
         assert_eq!(serde_json::from_value::<Card>(sent.clone()).unwrap(), card);
         sent["aura"]["tilt"] = 120.into();
@@ -1357,7 +1435,7 @@ mod tests {
 
     #[test]
     fn a_lineup_skips_friends_it_cannot_read() {
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
         let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, standing: None, holds: vec![], at: None };
         let mut unicorn = serde_json::to_value(&friend).unwrap();
         unicorn["species"] = "unicorn".into();
@@ -1441,7 +1519,7 @@ mod tests {
         for odd in [r#"{"spot": 4}"#, r#"{"spot": [1, 2]}"#, r#"{"spot": null}"#] {
             assert!(serde_json::from_str::<CardPost>(odd).unwrap().spot.is_empty(), "{odd}");
         }
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of("a"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of("a"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
         let friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None, treats: false, at_table: false, song: None, jam: None, spot: vec!["flag".into()], crown: false, at_holdem: false, tusk: false, night_crown: false, standing: None, holds: vec![], at: None };
         let mut answer = serde_json::to_value(&friend).unwrap();
         let read = |v: serde_json::Value| parse_lineup(serde_json::json!({ "friends": [v] }).to_string().as_bytes()).unwrap().remove(0);
@@ -1452,7 +1530,7 @@ mod tests {
 
     #[test]
     fn the_holdem_seat_and_tusk_are_left_out_when_off() {
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of("a"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of("a"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
         let mut friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, standing: None, holds: vec![], at: None };
         let plain = serde_json::to_string(&friend).unwrap();
         assert!(!plain.contains("at_holdem") && !plain.contains("tusk"));

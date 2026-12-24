@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn a_new_move_starts_from_the_pose_before_and_a_loop_is_no_new_move() {
         let ctx = Context::default();
-        let f = crate::model_files::of(banada_core::buddy::Species::Fox, banada_core::buddy::Stage::Grown).unwrap();
+        let f = crate::model_files::of(banada_core::buddy::Species::Fox, false, banada_core::buddy::Stage::Grown).unwrap();
         let frame = |now: f64, play: Option<(&str, f64)>| {
             let mut out = None;
             let input = eframe::egui::RawInput { time: Some(now), ..Default::default() };

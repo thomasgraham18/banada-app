@@ -7,7 +7,7 @@
 
 use banada_core::{
     blackjack::in_shells,
-    buddy::{Buddy, Feat, Stage},
+    buddy::{Buddy, Feat, Stage, Worn},
     holdem::{best, mine, Category, Deck, Game, Hand, Move, Rng, Who, SEATS, START},
     shells::Shells,
 };
@@ -39,6 +39,9 @@ pub struct Pal {
     pub hat: Option<Hat>,
     /// 0 to 3.
     pub skill: u8,
+    /// What it wears for show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worn: Option<Worn>,
 }
 
 impl Pal {
@@ -47,7 +50,7 @@ impl Pal {
     }
 
     pub fn dressed(&self) -> Dressed {
-        Dressed { stage: self.stage, hat: self.hat, ..Dressed::plain(self.buddy) }
+        Dressed { stage: self.stage, hat: self.hat, ..Dressed::plain(self.buddy) }.worn(self.worn)
     }
 }
 
@@ -390,7 +393,7 @@ mod tests {
     use crate::games::save::Igloo;
 
     fn pal(key: &str) -> Pal {
-        Pal { key: key.into(), name: key.into(), buddy: Buddy::of(key), stage: Stage::Grown, hat: None, skill: 2 }
+        Pal { key: key.into(), name: key.into(), buddy: Buddy::of(key), stage: Stage::Grown, hat: None, skill: 2, worn: None }
     }
 
     fn seats(n: usize) -> Vec<Option<Pal>> {

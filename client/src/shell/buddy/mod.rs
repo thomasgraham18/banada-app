@@ -299,7 +299,11 @@ pub fn of(settings: &Settings) -> Dressed {
         night: save.night.is_some(),
         crown: false,
         star: false,
+        alien: false,
+        look: 0,
+        worn_branch: None,
     }
+    .worn(save.made.worn)
 }
 
 /// Did it hatch before there were questions, and not get its aura yet?
@@ -373,6 +377,7 @@ pub fn card(settings: &Settings) -> Option<Card> {
         // Only so the player's own place in the lineup shows it: the site
         // ignores what an app says here.
         night: save.night,
+        worn: save.made.worn,
         // The rides are in the igloo's file: the shell adds them to the post.
         pulse: Vec::new(),
     })
@@ -1357,12 +1362,12 @@ impl BuddyUi {
                     // "Penguin · nosy · grown", not "grown penguin" after "Penguin".
                     let age = match dressed.stage {
                         _ if dressed.night => "starborn",
-                        s if s < Stage::Grown => s.name(b.species),
+                        s if s < Stage::Grown => dressed.stage_name(s),
                         s => s.label(),
                     };
                     ui.label(RichText::new(&save.name).font(text_strong(17.0)).color(kit::pal::warm_white()));
                     ui.label(
-                        RichText::new(format!("{} · {} · {}", b.species.label(), b.temper.label().to_lowercase(), age.to_lowercase()))
+                        RichText::new(format!("{} · {} · {}", dressed.animal(), b.temper.label().to_lowercase(), age.to_lowercase()))
                             .color(kit::pal::muted()),
                     );
                     ui.add_space(space::S);
@@ -1589,7 +1594,7 @@ impl BuddyUi {
             hats: hat.map(|h| vec![h.word().to_owned()]),
             wearing: hat.map(|h| h.word().to_owned()),
             purse: None,
-            night: None,
+            night: None, worn: None,
         };
         settings.update(|s| {
             s.buddy.edit(&edit, now);

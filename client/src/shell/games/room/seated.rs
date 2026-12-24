@@ -155,7 +155,7 @@ pub(super) fn face(room: &RoomView, i: usize, desk: &Desk, friends: &[Friend]) -
         None if seat.buddy => ("A buddy".to_owned(), Some(Dressed::plain(buddy::of(desk.settings.get()).buddy))),
         None => ("A friend".to_owned(), None),
     };
-    SeatFace { name, dressed, buddy: seat.buddy, away: seat.away, standing: friend.filter(|_| !you).and_then(|f| f.standing) }
+    SeatFace { name, dressed, buddy: seat.buddy, away: seat.away, standing: friend.filter(|_| !you).and_then(|f| f.card.shown(f.standing)) }
 }
 
 /// The seats before the start.
@@ -177,7 +177,7 @@ fn waiting(ui: &mut egui::Ui, room: &RoomView, faces: &[SeatFace]) {
             let tag = levels::rank_tag_width(&painter, 18.0, standing);
             let whole = painter.layout_no_wrap(face.name.clone(), text_strong(13.0), kit::pal::warm_white()).size().x;
             // The rank before a buddy's own name, where the whole name still fits.
-            let mark = face.dressed.as_ref().filter(|_| face.buddy).map(|d| levels::rank_mark(&painter, d.buddy.species, standing, text_strong(13.0), kit::pal::warm_white()));
+            let mark = face.dressed.as_ref().filter(|_| face.buddy).map(|d| levels::rank_mark(&painter, d.branch(), standing, text_strong(13.0), kit::pal::warm_white()));
             let mark = mark.filter(|m| tag + 4.0 + m.width() + whole <= rect.width());
             let before = mark.as_ref().map_or(0.0, levels::RankMark::width);
             let room = rect.width() - tag - 4.0 - before;

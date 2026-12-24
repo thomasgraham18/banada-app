@@ -26,7 +26,7 @@ use std::{
 use banada_core::{
     account::{Keep, Me, Outcome, Resident},
     aura::Aura,
-    buddy::{Buddy, Edit, Feat, Made, Reroll},
+    buddy::{Buddy, Edit, Feat, Made, Reroll, Worn},
     pc_card::PackNews,
     quiz::Answers,
 };
@@ -70,7 +70,7 @@ mod editor_tests {
             hats: Some(vec!["goggles".into(), "no_such_hat".into()]),
             wearing: Some("goggles".into()),
             purse: None,
-            night: None,
+            night: None, worn: None,
         };
         save.edit(&edit, 500);
         assert_eq!((save.name.as_str(), save.made.buddy, save.made.stage), ("Comet", Some(buddy), Some(Stage::Elder)));
@@ -83,6 +83,19 @@ mod editor_tests {
         // Back to its real age.
         save.edit(&Edit { set_stage: true, ..Edit::default() }, 600);
         assert_eq!((save.made.stage, save.made.buddy), (None, Some(buddy)));
+    }
+
+    #[test]
+    fn the_owners_edit_puts_things_on_for_show_and_takes_them_off() {
+        let mut save = BuddySave::default();
+        let worn = Worn { alien: true, look: 2, ..Worn::default() };
+        save.edit(&Edit { worn: Some(worn), ..Edit::default() }, 500);
+        assert_eq!((save.made.worn, save.made.at), (Some(worn), 500));
+        // An edit that says nothing of it leaves it on.
+        save.edit(&Edit::default(), 600);
+        assert_eq!(save.made.worn, Some(worn));
+        save.edit(&Edit { worn: Some(Worn::default()), ..Edit::default() }, 700);
+        assert_eq!((save.made.worn, save.made.at), (None, 700));
     }
 }
 
@@ -244,6 +257,9 @@ impl BuddySave {
             self.wearing = edit.wearing.as_ref().and_then(|w| self.hats.iter().copied().find(|h| h.word() == w));
             self.hats_set = at.max(self.hats_set + 1);
             self.styled = at.max(self.styled + 1);
+        }
+        if let Some(worn) = edit.worn {
+            (self.made.worn, self.made.at) = (Some(worn).filter(|w| *w != Worn::default()), at);
         }
         // The owner's testing switch. Off forgets the scene, to try it again.
         match edit.night {
@@ -437,6 +453,9 @@ pub struct Settings {
     /// "Friends hear about my games" is off (stored this way round so a
     /// missing field means they do).
     pub skip_games_talk: bool,
+    /// Igloo 21's "By the book" line is off (stored this way round so a
+    /// missing field means it shows).
+    pub skip_book: bool,
     /// The rulings and away news already shown (`services::talk`).
     pub talk: super::talk::Seen,
     /// No Windows pop-ups, no chat from the buddy. Ask `may_disturb`.
@@ -599,6 +618,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         skip_table_news: take(&mut fields, "skip_table_news"),
         skip_game_hours: take(&mut fields, "skip_game_hours"),
         skip_games_talk: take(&mut fields, "skip_games_talk"),
+        skip_book: take(&mut fields, "skip_book"),
         talk: take(&mut fields, "talk"),
         do_not_disturb: take(&mut fields, "do_not_disturb"),
         pc_watch: take(&mut fields, "pc_watch"),

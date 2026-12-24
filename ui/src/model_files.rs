@@ -55,12 +55,13 @@ fn figure(name: &'static str, age: usize) -> Option<Arc<Figure>> {
         .clone()
 }
 
-pub(crate) fn is_alien(species: Species) -> bool {
-    banada_core::buddy::drawn_as_alien(species.word())
+/// Its files' name. `alien`: it is drawn as that, whatever its animal.
+pub(crate) fn name(species: Species, alien: bool) -> &'static str {
+    if alien || banada_core::buddy::drawn_as_alien(species.word()) { "alien" } else { species.word() }
 }
 
-pub fn of(species: Species, stage: Stage) -> Option<Arc<Figure>> {
-    figure(if is_alien(species) { "alien" } else { species.word() }, stage as usize)
+pub fn of(species: Species, alien: bool, stage: Stage) -> Option<Arc<Figure>> {
+    figure(name(species, alien), stage as usize)
 }
 
 /// Those who aren't anybody's buddy.
