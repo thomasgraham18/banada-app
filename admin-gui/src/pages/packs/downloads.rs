@@ -42,7 +42,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     }
     let name = all.iter().find(|d| d.1 == app.builder.pack).map(|d| d.2.clone()).unwrap_or_default();
     panes::page(ui, "packs-downloads", |ui, p| {
-        super::bar(app, ui, p, true, super::anything_to_send(app), |ui, app| super::send_everything(app, ui, p.k));
+        super::bar(app, ui, p, true, |ui, app| super::send_everything(app, ui, p.k));
         let tracks = Tracks::new(&games::TRACKS).small(&[Fix(260.0), Fr(1.0)]).tight(&[Fr(1.0)]);
         panes::grid(ui, p, "downloads", &tracks, &[Cell::scroll(), Cell::scroll(), Cell::span()], |ui, column| match column {
             0 => rail(app, ui, p, &all, &mut list),

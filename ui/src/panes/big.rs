@@ -146,14 +146,10 @@ pub fn scene(ui: &mut egui::Ui, p: Page, all: &[Stand<'_>]) -> Option<usize> {
     let k = p.k;
     let room = ui.available_width();
     let (tall, foot) = match () {
-        _ if p.small => (260.0, if p.tight { 54.0 } else { 60.0 }),
+        _ if p.small => (0.0, if p.tight { 54.0 } else { 60.0 }),
         _ if p.wide => (440.0, 72.0),
         _ => (390.0, 72.0),
     };
-    let (rect, _) = ui.allocate_exact_size(vec2(room, k.l(tall)), Sense::hover());
-    let ground = rect.bottom() - k.l(foot);
-    ground_line(ui.painter(), k, rect.x_range(), ground);
-
     let size_of = |s: &Stand<'_>| {
         let high = match s.figure {
             _ if !p.small => s.high,
@@ -189,6 +185,13 @@ pub fn scene(ui: &mut egui::Ui, p: Page, all: &[Stand<'_>]) -> Option<usize> {
     while need(shrink) > room && shrink > 0.45 {
         shrink -= 0.03;
     }
+    // A small window has no height to spare: the village is only as high as
+    // the tallest thing in it.
+    let highest = all.iter().map(|s| size_of(s).1 * shrink).fold(0.0, f32::max);
+    let high = if p.small { highest + k.l(foot + 8.0) } else { k.l(tall) };
+    let (rect, _) = ui.allocate_exact_size(vec2(room, high), Sense::hover());
+    let ground = rect.bottom() - k.l(foot);
+    ground_line(ui.painter(), k, rect.x_range(), ground);
     let spare = (room - need(shrink)).max(0.0);
     let between = if groups > 0 { spare / groups as f32 } else { 0.0 };
     // Still too wide: every slot gives way alike.

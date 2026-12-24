@@ -119,7 +119,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         panes::bar(ui, p, |ui| panes::title(ui, p, &words), |ui| check = panes::lk(ui, k, "Check again").clicked());
         news(app, ui, p);
         village::draw(app, ui, p, &mut presses);
-        let tracks = Tracks::new(&[Fr(1.15), Fr(1.1), Fr(0.9)]).wide(&[Fr(1.1), Fr(1.2), Fr(0.8), Fr(1.0)]).tight(&[Fr(1.0)]);
+        let tracks = Tracks::new(&[Fr(1.15), Fr(1.1), Fr(0.9)]).wide(&[Fr(1.1), Fr(1.2), Fr(0.8), Fr(1.0)]);
         let wide = p.wide;
         let mut cells = vec![Cell::scroll(), Cell::scroll(), Cell::span()];
         if wide {

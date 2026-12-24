@@ -5,7 +5,7 @@ use eframe::egui::{self, pos2, vec2, Align, CursorIcon, Rect, Sense, Stroke, Str
 
 use super::{
     art,
-    list::focus_ring,
+    list::{at_right, focus_ring},
     style::{faint, K},
     Page, AM, CY, EDGE, MUT, TX,
 };
@@ -135,9 +135,12 @@ pub fn bar(ui: &mut egui::Ui, p: Page, left: impl FnOnce(&mut egui::Ui), right: 
     let origin = ui.cursor().min;
     let room = ui.available_width();
     let high = k.l(if p.small { 50.0 } else { 56.0 });
-    // What each side took last frame says where they go.
+    // Both sides are measured, and a frame where either came out different is
+    // thrown away, so the line is right in the first frame that is shown.
     let id = ui.scope_id().with("bar");
-    let (left_was, right_was): (f32, f32) = ui.data(|d| d.get_temp(id)).unwrap_or((0.0, 0.0));
+    let right_id = id.with("acts");
+    let left_was: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
+    let right_was = ui.data(|d| d.get_temp::<egui::Vec2>(right_id)).map_or(0.0, |s| s.x);
     let gap = k.l(if p.small { 16.0 } else { 20.0 });
     let under = right_was > 0.0 && left_was + gap + right_was > room + 0.5;
 
@@ -146,25 +149,21 @@ pub fn bar(ui: &mut egui::Ui, p: Page, left: impl FnOnce(&mut egui::Ui), right: 
     first.spacing_mut().item_spacing = vec2(k.l(12.0), 0.0);
     left(&mut first);
     let left_rect = first.min_rect();
+    if (left_rect.width() - left_was).abs() > 0.5 {
+        ui.data_mut(|d| d.insert_temp(id, left_rect.width()));
+        ui.ctx().request_discard("a bar's left side found its width");
+    }
 
     let top = if under { left_rect.bottom().max(rect.bottom()) + k.l(10.0) } else { origin.y };
-    let x = if under { origin.x } else { origin.x + room - if right_was > 0.0 { right_was } else { room / 2.0 } };
-    let rect = Rect::from_min_max(pos2(x, top), pos2(origin.x + room, top + high));
-    let mut second = ui.new_child(egui::UiBuilder::new().id_salt("bar-right").max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
-    second.spacing_mut().item_spacing = vec2(k.l(12.0), 0.0);
-    // Room to be wider than last frame: longer words would else be cut to fit
-    // the old width, and stay so.
-    second.set_max_width(room);
-    right(&mut second);
-    let right_rect = second.min_rect();
-    let right_wide = if second.min_size().x > 0.5 && right_rect.width() > 0.5 { right_rect.width() } else { 0.0 };
-
-    let now = (left_rect.width(), right_wide);
-    if (now.0 - left_was).abs() > 0.5 || (now.1 - right_was).abs() > 0.5 {
-        ui.data_mut(|d| d.insert_temp(id, now));
-        ui.ctx().request_repaint();
-    }
-    let low = left_rect.bottom().max(if right_wide > 0.0 { right_rect.bottom() } else { 0.0 }).max(origin.y + high);
+    // Under the other side it starts at the left, as a wrapped line does.
+    let span = if under { right_was.min(room) } else { room };
+    let line = Rect::from_min_size(pos2(origin.x, top), vec2(span, high));
+    let (right_rect, ()) = at_right(ui, right_id, line, room, |ui| {
+        ui.spacing_mut().item_spacing = vec2(k.l(12.0), 0.0);
+        right(ui);
+    });
+    let right_low = if right_rect.width() > 0.5 { top + right_rect.height().max(high) } else { 0.0 };
+    let low = left_rect.bottom().max(right_low).max(origin.y + high);
     ui.allocate_rect(Rect::from_min_max(origin, pos2(origin.x + room, low)), Sense::hover());
     ui.add_space(k.l(if p.small { 12.0 } else { 20.0 }));
 }

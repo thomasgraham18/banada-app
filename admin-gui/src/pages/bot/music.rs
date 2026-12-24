@@ -139,7 +139,7 @@ fn card(ui: &mut egui::Ui, p: Page, guild: Option<&Value>, idle: bool, act: &mut
             .inner;
         if (used - was).abs() > 0.5 && used > 0.0 {
             ui.data_mut(|d| d.insert_temp(id, used));
-            ui.ctx().request_repaint();
+            ui.ctx().request_discard("the player's buttons found their width");
         }
     });
 }

@@ -15,6 +15,9 @@ pub fn setup(ctx: &egui::Context) {
     kit::set_theme(kit::Theme::Igloo);
     kit::setup(ctx);
     kit::neon::use_neon(ctx);
+    // Right-hand sides measure themselves in a pass that isn't shown; a page
+    // that then needs a scroll bar takes one more.
+    ctx.options_mut(|o| o.max_passes = 3.try_into().expect("not zero"));
     ctx.all_styles_mut(|style| {
         style.spacing.interact_size.y = 36.0;
         style.text_styles.insert(egui::TextStyle::Body, kit::text(13.0));
