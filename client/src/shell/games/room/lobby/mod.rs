@@ -92,7 +92,7 @@ fn stand_buddy(painter: &Painter, d: &Dressed, ground: Pos2, wide: f32, flip: bo
 
 /// The page under the bar, on a sheet of `sheet`'s size.
 pub(super) fn show(room: &mut GameRoom, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend]) -> Option<Nav> {
-    let sheet = Fit::page(ui);
+    let sheet = Fit::page_whole(ui);
     let seen = look(room, ui.ctx(), desk, friends);
     let now = ui.input(|i| i.time);
     if room.lobby.laid.0 != room.lobby.chosen {

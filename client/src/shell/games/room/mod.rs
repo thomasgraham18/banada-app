@@ -491,7 +491,7 @@ impl GameRoom {
             self.arrive();
             let margin = egui::Margin { left: kit::PAGE_MARGIN_X as i8, right: kit::PAGE_MARGIN_X as i8, top: kit::PAGE_MARGIN_TOP as i8, bottom: 0 };
             let mut page = |ui: &mut egui::Ui| egui::Frame::new().inner_margin(margin).show(ui, |ui| nav = lobby::show(self, ui, desk, friends));
-            let sheet = fit::Fit::page(&ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect() - margin)));
+            let sheet = fit::Fit::page_whole(&ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect() - margin)));
             if sheet.arrangement == fit::Arrangement::Full && sheet.fit.pos(0.0, sheet.size.y).y > ui.max_rect().bottom() + 1.0 {
                 // Too low a window for the whole page. The bar stands in the
                 // margin, so that the page is as wide as without it.

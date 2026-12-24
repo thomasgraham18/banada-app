@@ -75,6 +75,9 @@ Semantic Versioning.
 ### Fixed
 - A buddy wearing one of the special looks no longer slows Banada down: the graphics card now draws every
   look, on every kind of buddy, with or without an aura.
+- **Big and tall windows are used better:** tall ones show the pantry, levels, story, Snow Market and other
+  pages in a larger layout that runs down the window, the PC tools and Activity are bigger on big screens,
+  and the bow tie no longer sits alone on a second shelf.
 - In Banada Admin, an error now stays on screen until you press OK or something newer is said.
 - Banada Admin finds everyone who is waiting to come in, including a member who hasn't signed in, and the
   counts agree on every page. Blocking someone names who else would be shut out, and says if it didn't work.

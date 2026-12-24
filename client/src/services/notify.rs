@@ -50,6 +50,10 @@ impl Notifications {
     }
 
     /// Newest first.
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
     pub fn newest_first(&self) -> impl Iterator<Item = &Notification> {
         self.items.iter().rev()
     }

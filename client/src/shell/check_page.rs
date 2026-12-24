@@ -119,7 +119,7 @@ pub fn show(ui: &mut Ui, check: &mut PcCheck, around: Around, report: impl FnOnc
     egui::CentralPanel::default()
         .frame(page_frame())
         .show(ui, |ui| {
-            pieces::page(ui, "check", |ui, size| {
+            pieces::page_roomy(ui, "check", |ui, size| {
                 let mut nav = None;
                 if let Some(winutil) = around.bar {
                     pieces::top(ui, size, |ui| nav = pc_tools::bar(ui, size, Page::CheckPc, winutil), |_| {});

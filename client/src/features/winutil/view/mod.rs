@@ -52,7 +52,7 @@ fn alone(ui: &mut Ui, size: Size, most: f32, body: impl FnOnce(&mut Ui)) {
 
 impl WinUtil {
     pub(super) fn draw(&mut self, ui: &mut Ui, cx: &Cx, bar: Option<&mut Bar>, action: &mut Option<Action>) {
-        pieces::page(ui, "winutil", |ui, size| {
+        pieces::page_roomy(ui, "winutil", |ui, size| {
             self.header(ui, size, bar, action);
             if let Some(problem) = &self.problem {
                 say(ui, size, problem, 17.0, kit::pal::amber());

@@ -28,7 +28,8 @@ const BETWEEN: f32 = 6.0;
 /// How many abreast, and how tall a picture is.
 pub(crate) fn shape(sheet: &Sheet, at: Columns, count: usize, one_row: bool) -> (usize, f32) {
     let big = sheet.size.x > 2600.0;
-    let columns = if at.small { 3 } else if count > 8 { 5 } else { 4 };
+    // Narrow: three to a shelf, or four where three would leave one by itself.
+    let columns = if at.small { if count % 3 == 1 && at.left >= 900.0 { 4 } else { 3 } } else if count > 8 { 5 } else { 4 };
     let height = if at.small { 104.0 } else if one_row && count <= columns { if big { 250.0 } else { 230.0 } } else if big { 170.0 } else { 128.0 };
     (columns, height)
 }
