@@ -14,6 +14,7 @@ Semantic Versioning.
   or click a thing and then a place. Drop one on another to swap them. "Your things" puts them out and away.
 
 ### Changed
+- The first time the lights come on for a new buddy, it is Home's own village that lights up, and Come in walks you into it.
 - **Home is now one village.** With a buddy, your bear igloo, your friends' little igloos, the
   village's buildings and everything you have set out share one place that fills the page. Click a
   friend's igloo for their card. Each friend keeps their spot.

@@ -121,7 +121,7 @@ pub fn stars(painter: &Painter, s: &Stage, dx: f32, count: u32, strength: f32) {
 }
 
 /// The village's houses: the picture, the middle and the width.
-pub const VILLAGE: [(Sticker, f32, f32); 11] = [
+const VILLAGE: [(Sticker, f32, f32); 11] = [
     (Sticker::GreatSpruce, 30.0, 170.0),
     (Sticker::Lighthouse, 150.0, 190.0),
     (Sticker::LittleCyan, 345.0, 215.0),
@@ -136,13 +136,13 @@ pub const VILLAGE: [(Sticker, f32, f32); 11] = [
 ];
 
 /// A picture's place: its middle at `x`, its bottom at `base`, `width` wide.
-pub fn standing(s: &Stage, what: Sticker, x: f32, base: f32, width: f32) -> Rect {
+fn standing(s: &Stage, what: Sticker, x: f32, base: f32, width: f32) -> Rect {
     let height = width * what.size().y / what.size().x;
     s.area(x - width / 2.0, base - height, width, height)
 }
 
 /// The line of the snow, as the drawings' curve.
-pub fn ridge_points(s: &Stage, y: f32, dx: f32) -> Vec<Pos2> {
+fn ridge_points(s: &Stage, y: f32, dx: f32) -> Vec<Pos2> {
     let curve = |p: [(f32, f32); 4], t: f32| {
         let u = 1.0 - t;
         let mix = |a: f32, b: f32, c: f32, d: f32| u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d;
