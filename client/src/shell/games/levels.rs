@@ -2,7 +2,7 @@
 //! rules are in `crate::games::levels`.
 
 use banada_core::{
-    buddy::{Species, Standing},
+    buddy::Standing,
     ranks::{self, Branch, Envelope},
     shells::Shells,
 };
@@ -190,6 +190,7 @@ impl Levels {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use banada_core::buddy::Species;
 
     #[test]
     fn the_words_for_a_rank() {
