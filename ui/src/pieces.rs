@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, pos2, text::LayoutJob, vec2, Align, Align2, Color32, CursorIcon, FontId, Galley, Id, Layout, Margin, Painter, Pos2, Rect, Response,
+    self, emath::GuiRounding as _, pos2, text::LayoutJob, vec2, Align, Align2, Color32, CursorIcon, FontId, Galley, Id, Layout, Margin, Painter, Pos2, Rect, Response,
     Role, ScrollArea, Sense, Shape as Paint, Stroke, StrokeKind, TextWrapMode, Ui, UiBuilder, Vec2, WidgetInfo,
 };
 
@@ -168,6 +168,11 @@ fn split<R>(ui: &mut Ui, size: Size, salt: &str, height: f32, left: impl FnOnce(
             ui.set_row_height(height);
             ui.spacing_mut().item_spacing.y = size.px(12.0);
             left(ui);
+            // Nothing on the left (a page without its bar): the line keeps its
+            // height, so what follows doesn't run into the right side.
+            if ui.min_rect().width() <= 0.0 {
+                ui.allocate_exact_size(vec2(0.0, height), Sense::hover());
+            }
         })
         .response
         .rect;
@@ -216,12 +221,12 @@ pub fn columns(ui: &mut Ui, size: Size, salt: &str, plan: &Plan, mut add: impl F
         let gap = size.px(32.0);
         for (r, row) in plan.narrow.iter().enumerate() {
             if r > 0 {
-                ui.add_space(size.px(26.0) - ui.spacing().item_spacing.y);
+                ui.add_space((size.px(26.0) - ui.spacing().item_spacing.y).round());
             }
             if size.shape == Shape::Tiny {
                 for (n, &(i, _)) in row.iter().enumerate() {
                     if n > 0 {
-                        ui.add_space(size.px(26.0) - ui.spacing().item_spacing.y);
+                        ui.add_space((size.px(26.0) - ui.spacing().item_spacing.y).round());
                     }
                     ui.push_id((salt, i), |ui| add(ui, i));
                 }
@@ -402,7 +407,7 @@ pub fn glyph(painter: &Painter, rect: Rect, glyph: Glyph, color: Color32) {
 }
 
 /// The ring round whatever the keyboard is on.
-fn focus_ring(painter: &Painter, size: Size, rect: Rect, response: &Response) {
+pub fn focus_ring(painter: &Painter, size: Size, rect: Rect, response: &Response) {
     if response.has_focus() {
         painter.rect_stroke(rect.expand(size.px(3.0)), size.px(14.0), Stroke::new(size.px(3.0).max(1.5), pal::text()), StrokeKind::Outside);
     }
@@ -506,12 +511,21 @@ impl<'a> Press<'a> {
 
 /// The page's one coral outline button, glowing.
 pub fn call(ui: &mut Ui, size: Size, words: &str, enabled: bool) -> bool {
+    coral(ui, size, words, enabled, false)
+}
+
+/// `call` as wide as there is room, as at the foot of a card.
+pub fn call_wide(ui: &mut Ui, size: Size, words: &str, enabled: bool) -> bool {
+    coral(ui, size, words, enabled, true)
+}
+
+fn coral(ui: &mut Ui, size: Size, words: &str, enabled: bool, stretch: bool) -> bool {
     let enabled = enabled && ui.is_enabled();
     let pad = size.px(30.0);
     let room = (ui.max_rect().width() - 2.0 * pad).max(1.0);
     let color = if enabled { pal::coral() } else { pal::coral().gamma_multiply(0.42) };
     let galley = fit::line(ui.painter(), room, fit::LEAST_TEXT, size.font(mono_bold, 18.5), 0.08, color, &words.to_uppercase());
-    let wide = vec2(galley.size().x + 2.0 * pad, size.px(60.0));
+    let wide = vec2(if stretch { ui.available_width() } else { galley.size().x + 2.0 * pad }, size.px(60.0));
     let (rect, response) = ui.allocate_exact_size(wide, if enabled { Sense::click() } else { Sense::hover() });
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, words));
     let hot = enabled && response.hovered();
@@ -789,7 +803,8 @@ pub fn tick(ui: &mut Ui, size: Size, state: Tick, words: &str, strong: bool, ena
     let color = if enabled { pal::text() } else { pal::muted() };
     let room = ui.available_width() - side - gap;
     let galley = ui.painter().layout_job(job(words, size.font(of, 17.0), color, 0.0, room));
-    let height = galley.size().y.max(size.px(36.0));
+    // Rounded: a wrapped line's height is rarely a whole step of egui's.
+    let height = galley.size().y.max(size.px(36.0)).round_ui();
     let (rect, response) = ui.allocate_exact_size(vec2(side + gap + galley.size().x, height), if enabled { Sense::click() } else { Sense::hover() });
     response.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, state == Tick::On, words));
     let square = Rect::from_min_size(pos2(rect.left(), rect.center().y - side / 2.0), Vec2::splat(side));
@@ -903,6 +918,49 @@ pub fn row<R>(ui: &mut Ui, size: Size, picture: Option<Sticker>, title: &str, wo
         ui.ctx().request_repaint();
     }
     out
+}
+
+/// Words laid out to wrap in `width`, for what a page paints itself.
+pub fn lay(ui: &Ui, size: Size, words: &str, of: fn(f32) -> FontId, units: f32, color: Color32, width: f32) -> Arc<Galley> {
+    ui.painter().layout_job(job(words, size.font(of, units), color, 1.35, width))
+}
+
+/// A small glowing spot of `color`, centred on `at`.
+pub fn dot(painter: &Painter, size: Size, at: Pos2, color: Color32) {
+    let rect = Rect::from_center_size(at, Vec2::splat(size.px(10.0)));
+    shine(painter, size, rect, 5.0, color, (0.9, 10.0), (0.0, 0.0));
+    painter.circle_filled(at, size.px(5.0), color);
+}
+
+/// An outlined field for a few lines of at most `most` letters. `hint` is
+/// also its accessible name.
+pub fn text_area(ui: &mut Ui, size: Size, value: &mut String, hint: &str, most: usize, enabled: bool) -> Response {
+    let id = ui.make_persistent_id(("pieces-area", hint));
+    let focused = ui.memory(|m| m.has_focus(id));
+    let back = ui.painter().add(Paint::Noop);
+    let response = egui::Frame::new()
+        .inner_margin(Margin::symmetric(size.px(14.0).round() as i8, size.px(10.0).round() as i8))
+        .show(ui, |ui| {
+            ui.add_enabled(
+                enabled,
+                egui::TextEdit::multiline(value)
+                    .id(id)
+                    .font(size.font(text, 17.0))
+                    .frame(egui::Frame::NONE)
+                    .hint_text(egui::RichText::new(hint).font(size.font(text, 17.0)).color(pal::muted()))
+                    .desired_rows(4)
+                    .char_limit(most)
+                    .desired_width(f32::INFINITY),
+            )
+        });
+    response.inner.widget_info(|| WidgetInfo::labeled(Role::MultilineTextInput, enabled, hint));
+    let rect = response.response.rect;
+    if focused {
+        shine(ui.painter(), size, rect, 13.0, accent(), (0.35, 16.0), (0.0, 0.0));
+    }
+    let line = if focused { accent() } else { look().line };
+    ui.painter().set(back, Paint::rect_stroke(rect, size.px(13.0), Stroke::new(size.px(1.5).max(1.0), line), StrokeKind::Inside));
+    response.inner
 }
 
 /// A small outlined word.

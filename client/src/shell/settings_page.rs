@@ -75,23 +75,41 @@ pub struct ReportForm {
     result: Option<(String, bool)>,
 }
 
+/// What Check my PC's page (`check_page::note`) draws the same form from.
+impl ReportForm {
+    /// Take in how a send went.
+    pub fn heard(&mut self, ctx: &egui::Context) {
+        let Some(rx) = &self.sending else { return };
+        let Ok(result) = rx.try_recv() else {
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
+            return;
+        };
+        self.sending = None;
+        self.result = Some(match result {
+            Ok(()) => ("Sent. Thanks!".to_owned(), false),
+            Err(why) => (why, true),
+        });
+        if self.result.as_ref().is_some_and(|r| !r.1) {
+            self.note.clear();
+        }
+    }
+
+    /// The note, whether it is on its way, and how the last one went (text,
+    /// is a problem).
+    pub fn parts(&mut self) -> (&mut String, bool, Option<&(String, bool)>) {
+        (&mut self.note, self.sending.is_some(), self.result.as_ref())
+    }
+
+    pub fn send(&mut self, updates: &Updates, content: &ContentChecks) {
+        self.result = None;
+        self.sending = Some(crate::services::report::send_report(diagnostics_text(updates, content), self.note.clone()));
+    }
+}
+
 /// Send the diagnostics with a note to the owner, so friends don't have to
 /// copy and paste (or photograph) anything.
 pub fn report_card(ui: &mut egui::Ui, form: &mut ReportForm, updates: &Updates, content: &ContentChecks) {
-    if let Some(rx) = &form.sending {
-        if let Ok(result) = rx.try_recv() {
-            form.sending = None;
-            form.result = Some(match result {
-                Ok(()) => ("Sent. Thanks!".to_owned(), false),
-                Err(why) => (why, true),
-            });
-            if form.result.as_ref().is_some_and(|r| !r.1) {
-                form.note.clear();
-            }
-        } else {
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
-        }
-    }
+    form.heard(ui.ctx());
     let owner = content.owner().unwrap_or("the person who runs the server");
     kit::card(ui, |ui| {
         ui.label(RichText::new("Something wrong?").font(text_strong(15.0)).color(kit::pal::text()));
@@ -119,8 +137,7 @@ pub fn report_card(ui: &mut egui::Ui, form: &mut ReportForm, updates: &Updates, 
                 None => "Send report".to_owned(),
             };
             if kit::secondary_button(ui, &label, !sending) {
-                form.result = None;
-                form.sending = Some(crate::services::report::send_report(diagnostics_text(updates, content), form.note.clone()));
+                form.send(updates, content);
             }
             if sending {
                 ui.spinner();
