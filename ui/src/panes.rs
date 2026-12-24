@@ -68,7 +68,7 @@
 //! - `scene(ui, p, &[Stand]) -> Option<usize>`: Today's village.
 //! - `doing(ui, k, &[Do]) -> Option<usize>`, `games(ui, k, &[Game]) -> Option<usize>`, `style::tiles` for smaller ones.
 //! - `log(ui, k, id, height, boxed, |ui|)`, `log_line(ui, k, time, words, colour)`, `chat(..)`, `reactions(..)`, `motd(..)`, `disc(..)`.
-//! - `drop_zone(ui, k, sticker, title, line) -> Response`, `tl(ui, k, &[Bar], chosen) -> Option<usize>`.
+//! - `drop_zone(ui, k, sticker, title, line) -> Response`, `tl(ui, k, &[Tick], chosen) -> Option<usize>`.
 //!
 //! Over the page
 //! - `warn(ui, k, colour, words, |ui| buttons)`: the strip.

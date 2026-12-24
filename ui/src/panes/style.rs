@@ -138,9 +138,17 @@ pub fn button_width(painter: &Painter, k: K, how: Written, words: &str) -> f32 {
     painter.layout_job(job).size().x + 2.0 * k.l(how.pad)
 }
 
+/// An id by where the widget comes in its `Ui`, so that two of one name on a
+/// page (a list's "Let in") don't answer for each other.
+fn own_id(ui: &mut egui::Ui, what: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
+    let id = ui.next_auto_id().with(what);
+    ui.skip_ahead_auto_ids(1);
+    id
+}
+
 /// A button filling `rect`, named `name` for screen readers.
 pub fn button(ui: &mut egui::Ui, k: K, rect: Rect, look: Btn, how: Written, words: &str, name: &str) -> Response {
-    let id = ui.scope_id().with(("button", name));
+    let id = own_id(ui, ("button", name));
     button_at(ui, id, k, rect, look, how, words, name)
 }
 
@@ -207,7 +215,8 @@ pub fn segmented(ui: &mut egui::Ui, k: K, at: Pos2, room: f32, high: f32, size: 
     for (i, ((words, name, violet), wide)) in items.iter().zip(widths).enumerate() {
         let side = Rect::from_min_size(pos2(x, strip.top()), vec2(wide, strip.height()));
         x += wide;
-        let response = ui.interact(side, ui.scope_id().with(("seg", name.as_str())), Sense::click());
+        let id = own_id(ui, ("seg", name.as_str()));
+        let response = ui.interact(side, id, Sense::click());
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i == chosen, name));
         let painter = ui.painter();
         let color = if i == chosen {
@@ -353,7 +362,8 @@ impl Tile<'_> {
     }
 
     pub fn show(&self, ui: &mut egui::Ui, k: K, rect: Rect, picture: Picture<'_>) -> Response {
-        let response = ui.interact(rect, ui.scope_id().with(("tile", self.label.as_str())), Sense::click());
+        let id = own_id(ui, ("tile", self.label.as_str()));
+        let response = ui.interact(rect, id, Sense::click());
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, self.on, &self.label));
         let hot = response.hovered() || response.has_focus();
         let rect = if hot { rect.translate(vec2(0.0, -k.l(2.0))) } else { rect };
@@ -415,7 +425,8 @@ pub fn tiles(ui: &mut egui::Ui, k: K, least: f32, few: bool, all: &[Tile<'_>], p
 /// A row that switches: the little switch and its words. Returns true when
 /// clicked.
 pub fn switch(ui: &mut egui::Ui, k: K, rect: Rect, on: bool, words: &str, name: &str) -> bool {
-    let response = ui.interact(rect, ui.scope_id().with(("switch", name)), Sense::click());
+    let id = own_id(ui, ("switch", name));
+    let response = ui.interact(rect, id, Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, name));
     let painter = ui.painter();
     let track = Rect::from_min_size(pos2(rect.left(), rect.center().y - k.l(12.0)), k.v(44.0, 24.0));
