@@ -124,12 +124,12 @@ pub(super) struct Scene {
     drag: Option<drag::Drag>,
     /// Your own stack, to play with.
     heap: toys::Heap,
-    /// Fire on your chips.
-    pub auras: auras::Auras,
     /// Your bets in play, tossed.
     juggles: toys::Juggles,
     /// Blackjacks bursting into chips: where, and since when.
     bursts: Vec<(Spot, f64)>,
+    /// Fire on your chips.
+    pub auras: auras::Auras,
     faces: Vec<String>,
     /// How the player's cards look.
     pub look: Look,
@@ -377,11 +377,6 @@ impl Scene {
         draw::paint(painter, shapes, Xf { scale: vec2(w, h), shift: vec2(0.0, places.len(down) * h), ..Xf::about(about) });
     }
 
-    /// The dark round a round that is worth a lot, right after the table.
-    pub fn dusk(&self, painter: &Painter, places: &Places) {
-        self.auras.dusk(painter, places);
-    }
-
     /// Where your winnings go: onto your stack, or to the purse if there is
     /// none.
     pub fn home(&self) -> Spot {
@@ -394,6 +389,11 @@ impl Scene {
             self.bursts.push((at, self.now));
             card_sounds::play(Cue::Burst, self.real);
         }
+    }
+
+    /// The dark round a round that is worth a lot, right after the table.
+    pub fn dusk(&self, painter: &Painter, places: &Places) {
+        self.auras.dusk(painter, places);
     }
 
     /// The end of a frame: the chips in the air, over everything, and the next

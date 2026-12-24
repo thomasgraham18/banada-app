@@ -381,7 +381,9 @@ pub(in crate::shell::games) fn ask_button(ui: &mut egui::Ui, places: &Places) ->
     let painter = ui.painter();
     let edge = if response.hovered() { ink::AMBER } else { ink::LINE };
     painter.rect(area, places.len(11.0), rgba(0x070b_1fe6), Stroke::new(places.len(1.0).max(1.0), edge), StrokeKind::Inside);
-    let style = mono(places, places.pick(13.0, 11.0), 0.0, false);
+    let mut style = mono(places, places.pick(13.0, 11.0), 0.0, false);
+    // The lettering his words share.
+    style.font = kit::walrus::font(style.font.size);
     let cap = places.len(places.pick(23.0, 17.0));
     let at = pos2(area.center().x + cap / 2.0, area.center().y);
     let said = top::words(painter, at, Align2::CENTER_CENTER, area.width() - cap - places.len(10.0), "Ask Mr. Walrus", &style, ink::WARM);

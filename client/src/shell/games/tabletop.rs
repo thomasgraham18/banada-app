@@ -653,9 +653,10 @@ pub(in crate::shell) fn ledge(ui: &egui::Ui, stage: &Stage, ledge: &Ledge, face:
     hairline(ui, stage, ledge.line, ledge.foot.y, violet.gamma_multiply(0.6));
     let Some(says) = says else { return };
     let (corner, most) = ledge.bubble;
-    let style = Type::body(stage, stage.pick(16.0, 14.0));
+    let mut style = Type::body(stage, stage.pick(16.0, 14.0));
+    style.font = kit::walrus::font(stage.font(kit::walrus::units(says, stage.pick(14.5, 12.5))));
     let pad = vec2(0.8, 0.5) * style.font.size;
-    let galley = lines_galley(painter, stage.len(most) - 2.0 * pad.x, 4, says, &style, kit::pal::text(), Align::Min);
+    let galley = lines_galley(painter, stage.len(most) - 2.0 * pad.x, 8, says, &style, kit::walrus::ink(), Align::Min);
     let mut bubble = Rect::from_min_size(stage.at(corner.x, corner.y), galley.size() + 2.0 * pad);
     // Under the purse, however far down that reaches.
     if let Some(purse) = purse_place(ui) {
@@ -665,7 +666,7 @@ pub(in crate::shell) fn ledge(ui: &egui::Ui, stage: &Stage, ledge: &Ledge, face:
     }
     painter.rect_filled(bubble, kit::radius::BUTTON, kit::look().ground);
     painter.rect_stroke(bubble, kit::radius::BUTTON, Stroke::new(1.0, kit::look().line), StrokeKind::Inside);
-    painter.galley(bubble.min + pad, galley, kit::pal::text());
+    painter.galley(bubble.min + pad, galley, kit::walrus::ink());
     named(ui, bubble, says);
 }
 

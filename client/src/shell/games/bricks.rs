@@ -446,7 +446,9 @@ impl Bricks {
                     } else {
                         self.says.clone().unwrap_or_else(|| "Your village kept earning.".to_owned())
                     };
-                    ui.label(RichText::new(says).font(text_strong(17.0)).color(kit::pal::warm_white()));
+                    // His when he got you started; your buddy's otherwise.
+                    let font = if start { kit::walrus::font(15.0) } else { text_strong(17.0) };
+                    ui.label(RichText::new(says).font(font).color(kit::pal::warm_white()));
                     let under = if start {
                         "A snowman is already earning shells for you.".to_owned()
                     } else {
@@ -548,7 +550,8 @@ impl Bricks {
                 let face = if self.page_of_book + 1 == BOOK.len() { igloo_art::Walrus::Pleased } else { igloo_art::Walrus::Calm };
                 igloo_art::paint_walrus(ui.painter(), pos2(rect.center().x, rect.bottom()), 110.0, face, Pose::default());
                 ui.add_space(space::S);
-                ui.label(RichText::new(format!("\u{201c}{words}\u{201d}")).font(text_strong(17.0)).color(kit::pal::warm_white()));
+                let said = format!("\u{201c}{words}\u{201d}");
+                ui.label(RichText::new(said).font(kit::walrus::font(15.0)).color(kit::walrus::ink()));
                 if self.page_of_book + 1 == BOOK.len() {
                     ui.add_space(space::S);
                     let (rect, _) = ui.allocate_exact_size(vec2(72.0, 56.0), Sense::hover());
