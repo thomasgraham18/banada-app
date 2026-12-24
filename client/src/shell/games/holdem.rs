@@ -8,6 +8,7 @@ mod controls;
 mod felt;
 mod friends;
 mod guide;
+mod lesson;
 mod lines;
 mod lobby;
 mod solo;
@@ -73,6 +74,7 @@ impl Holdem {
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             let stage = tt::Stage::new(ui.ctx(), ui.max_rect());
             let playing = side == Side::Solo && opened.solo_holdem() && self.solo.playing(desk);
+            let learning = side == Side::Solo && opened.solo_holdem() && solo::SoloTable::learning(desk);
             // What the purse has to do with this table.
             let note = match side {
                 Side::Solo if playing => Some("not used here, this table has its own chips".to_owned()),
@@ -84,7 +86,7 @@ impl Holdem {
                 title: "Igloo Hold'em",
                 modes: if offered { &[("Solo", "Solo"), ("Friends' table", "Friends")] } else { &[] },
                 chosen: usize::from(side == Side::Friends),
-                right: (playing && !self.solo.leaving()).then_some("Leave game"),
+                right: if learning { Some("Skip") } else { (playing && !self.solo.leaving()).then_some("Leave game") },
                 save: desk.igloo.get(),
                 note: note.map(|n| (n, kit::pal::muted())),
             };
@@ -97,6 +99,7 @@ impl Holdem {
                     }
                     ui.ctx().request_repaint();
                 }
+                Some(Top::Right) if learning => solo::SoloTable::learned(ui, desk),
                 Some(Top::Right) => {
                     self.solo.ask_to_leave();
                     ui.ctx().request_repaint();
@@ -117,11 +120,14 @@ impl Holdem {
     }
 
     /// Debug builds and UI testing: a solo state (`new`, `turn`, `showdown`,
-    /// `won`, `lost`, `locked`).
+    /// `won`, `lost`, `locked`, `lesson` or `lesson1` to `lesson5`).
     #[cfg(any(debug_assertions, feature = "ui-testing"))]
     pub fn preview(&mut self, state: &str, igloo: &mut Igloo, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
         self.side = Some(Side::Solo);
         self.solo = Default::default();
+        if let Some(step) = state.strip_prefix("lesson") {
+            self.solo.lesson_at(step.parse::<usize>().unwrap_or(1).saturating_sub(1));
+        }
         solo::set_up(state, igloo, settings, friends);
     }
 
@@ -137,7 +143,7 @@ impl Holdem {
 
 /// The states `do poker` knows.
 #[cfg(feature = "ui-testing")]
-pub const STATES: [&str; 6] = ["new", "turn", "showdown", "won", "lost", "locked"];
+pub const STATES: [&str; 7] = ["new", "turn", "showdown", "won", "lost", "locked", "lesson"];
 
 /// The page under the top row, where no table is being played on: it grows
 /// with the window, and scrolls.
