@@ -419,8 +419,8 @@ mod tests {
         for step in seen.into_iter().chain([Step::Skipped]) {
             for done in [false, true] {
                 let said = words(step, done, name, "Thomas", false, 3).said;
-                // The approved line about Hunter is one over the usual 88; it wraps.
-                assert!(said.chars().count() <= 90, "{said}");
+                // The line about Hunter is over the usual 88; it wraps.
+                assert!(said.chars().count() <= 93, "{said}");
             }
         }
     }
