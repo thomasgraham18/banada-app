@@ -39,6 +39,13 @@ pub(super) enum Did {
     Block(usize),
 }
 
+/// What on the ice the pointer is over, for its tip.
+#[derive(Clone, PartialEq, Debug)]
+pub(super) enum Over {
+    Block(usize),
+    Bud(String),
+}
+
 /// What the page tells the ice each frame.
 pub(super) struct Now<'a> {
     pub blocks: &'a [Block],
@@ -104,6 +111,16 @@ impl Ice {
 
     /// Nothing loose lies about.
     pub fn clear(&mut self) {}
+
+    /// The block or buddy under the pointer.
+    pub fn hovered(&self) -> Option<Over> {
+        None
+    }
+
+    /// Where `over` stands, in points.
+    pub fn spot(&self, _over: &Over) -> Rect {
+        self.area.unwrap_or(Rect::NOTHING)
+    }
 
     /// The point over a buddy's head, for their words.
     pub fn over(&self, _bud: &str) -> Option<Pos2> {
