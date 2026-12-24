@@ -90,9 +90,12 @@ fn ask_update(app: &mut App, ctx: &egui::Context, k: K, shown: Option<&PackDoc>,
 /// Choosing the Prism instance to link.
 fn picker(app: &mut App, ctx: &egui::Context, k: K, todo: &mut Vec<Do>) {
     let busy = app.busy.is_some();
+    let linking = app.prism.picker.as_ref().and_then(|p| p.pack.clone()).map(|id| {
+        crate::minecraft_page::packs(app).iter().find(|p| p.id == id).map(pack_name).unwrap_or(id)
+    });
     let Some(picker) = app.prism.picker.as_mut() else { return };
-    let title = match &picker.pack {
-        Some(id) => format!("Link {id}"),
+    let title = match &linking {
+        Some(name) => format!("Link {name}"),
         None => "Pick from Prism".to_owned(),
     };
     let mut answer = None;

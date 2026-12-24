@@ -81,7 +81,8 @@ pub(crate) fn files(app: &mut App, ui: &mut egui::Ui, p: Page, name_of_pack: &st
     let selected = (app.builder.selected_location.clone(), app.builder.selected_path.clone());
     let has_location = !selected.0.is_empty();
 
-    panes::sec(ui, k, title, &side, |ui| {
+    // The count keeps the width it was measured at: a new one is measured afresh.
+    ui.push_id(("files", &side), |ui| panes::sec(ui, k, title, &side, |ui| {
         if tree.locations.is_empty() {
             panes::empty(ui, k, Sticker::Sled, "This pack has nowhere to put files yet", "Add a place on your friend\u{2019}s PC: the game folder, Documents, a folder they pick, \u{2026}");
         }
@@ -177,7 +178,7 @@ pub(crate) fn files(app: &mut App, ui: &mut egui::Ui, p: Page, name_of_pack: &st
             let (mark, color) = if problem.is_error() { ("Problem", ER) } else { ("Note", AM) };
             panes::say(ui, k, 14.0, color, &format!("{mark}: {}", problem.text));
         }
-    });
+    }));
 }
 
 /// Is `path` a folder somewhere under `parent`?
