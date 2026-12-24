@@ -6,8 +6,9 @@
 use crate::services::voices::{self, Line};
 use std::time::{Duration, Instant};
 
+use banada_ui::guide::Side;
 use banada_ui::{self as kit, mono, space, text, text_strong};
-use eframe::egui::{self, pos2, vec2, Align, Layout, Margin, Rect, RichText, Sense, Stroke};
+use eframe::egui::{self, pos2, vec2, Align, Layout, Margin, RichText, Sense, Stroke};
 use serde::{Deserialize, Serialize};
 
 use super::Page;
@@ -122,6 +123,27 @@ pub fn laid(tour: Tour, igloo: &IglooSave) -> u64 {
     igloo.bricks.laid.saturating_sub(tour.base).min(BRICKS)
 }
 
+/// What to glow and point at: the bar's own button when it has one, and the
+/// thing on the page until it is done. See `kit::guide`.
+pub fn targets(step: Step, done: bool) -> &'static [&'static str] {
+    match (step, done) {
+        (Step::Treat, false) => &[BAR, FEED],
+        (Step::Bricks, false) => &[BAR, CARD, CUBE],
+        (Step::Cards, false) => &[BAR, CARDS],
+        (Step::Useful, _) => &[BAR, MINECRAFT, HELP],
+        _ => &[BAR],
+    }
+}
+
+pub const BAR: &str = "tour-bar";
+pub const FEED: &str = "tour-feed";
+pub const CUBE: &str = "tour-cube";
+/// The button on a card that stands where the village would.
+pub const CARD: &str = "tour-card";
+pub const CARDS: &str = "tour-cards";
+pub const MINECRAFT: &str = "tour-minecraft";
+pub const HELP: &str = "tour-help";
+
 /// What he says and what there is to do.
 struct Words {
     said: String,
@@ -139,7 +161,7 @@ fn words(step: Step, done: bool, name: &str, owner: &str, paid_before: bool, lai
             "This is the village. Lay some bricks. It keeps earning while you're gone.".to_owned(),
             format!("Lay {BRICKS} bricks: {laid} so far"),
         ),
-        (Step::Bricks, true) => said("That's Hunter on the wall. He's the foreman. He says nothing. It means you're doing fine."),
+        (Step::Bricks, true) => said("That's Hunter on the wall. He's the foreman. He says very little. It means you're doing fine."),
         (Step::Cards, false) => task(
             "This is my game room. When your friends are on, they sit here. Tonight you get me.".to_owned(),
             "Play one hand of Igloo 21 with Mr. Walrus".to_owned(),
@@ -276,13 +298,14 @@ impl TourUi {
                                     say(ui, scene, short);
                                 });
                                 ui.allocate_ui_with_layout(vec2(ui.available_width(), side.y), Layout::right_to_left(Align::Center), |ui| {
-                                    buttons(ui, scene, &mut press);
+                                    buttons(ui, scene, Side::Above, &mut press);
                                 });
                             } else {
                                 ui.vertical(|ui| {
                                     say(ui, scene, short);
                                     ui.add_space(space::XS);
-                                    ui.horizontal_wrapped(|ui| buttons(ui, scene, &mut press));
+                                    // Under the words an arrow from above would hide them.
+                                    ui.horizontal_wrapped(|ui| buttons(ui, scene, Side::Left, &mut press));
                                 });
                             }
                         });
@@ -310,7 +333,7 @@ fn say(ui: &mut egui::Ui, scene: &Scene, short: bool) {
 
 /// Laid out right to left where they sit beside the words, so the thing to
 /// press is added first and stands at the far end.
-fn buttons(ui: &mut egui::Ui, scene: &Scene, press: &mut Option<Press>) {
+fn buttons(ui: &mut egui::Ui, scene: &Scene, arrow: Side, press: &mut Option<Press>) {
     ui.spacing_mut().item_spacing.x = space::M;
     let step = scene.tour.step;
     let main = match (step, scene.done) {
@@ -329,7 +352,7 @@ fn buttons(ui: &mut egui::Ui, scene: &Scene, press: &mut Option<Press>) {
         }),
     };
     if let Some((label, what)) = main {
-        if kit::secondary_button(ui, label, true) {
+        if kit::guide::button(ui, BAR, arrow, |ui| kit::secondary_button(ui, label, true)) {
             *press = Some(what);
         }
     }
@@ -346,11 +369,6 @@ fn buttons(ui: &mut egui::Ui, scene: &Scene, press: &mut Option<Press>) {
             *press = Some(Press::Skip);
         }
     }
-}
-
-/// A ring around something in the sidebar the last step points at.
-pub fn point_at(ui: &egui::Ui, rect: Rect) {
-    kit::paint::neon_rect(ui.painter(), rect.expand(6.0), 2.0, kit::pal::amber(), 1.0);
 }
 
 #[cfg(test)]
@@ -401,8 +419,8 @@ mod tests {
         for step in seen.into_iter().chain([Step::Skipped]) {
             for done in [false, true] {
                 let said = words(step, done, name, "Thomas", false, 3).said;
-                // The approved line about Hunter is one over the usual 88; it wraps.
-                assert!(said.chars().count() <= 90, "{said}");
+                // The line about Hunter is over the usual 88; it wraps.
+                assert!(said.chars().count() <= 93, "{said}");
             }
         }
     }

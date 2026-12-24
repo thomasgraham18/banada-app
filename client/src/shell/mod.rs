@@ -1963,9 +1963,10 @@ impl App {
             self.games.igloo.update(|s| s.sardines += 1);
         }
         let done = tour::done(tour, &self.settings.get().buddy, self.games.igloo.get());
+        let moves = self.buddy.moves();
+        kit::guide::want(ui.ctx(), tour::targets(tour.step, done), moves);
         let done = self.tour.settled(ui.ctx(), tour.step, done);
         let owner = self.owner();
-        let moves = self.buddy.moves();
         let save = &self.settings.get().buddy;
         let scene = tour::Scene {
             tour,
@@ -2008,11 +2009,6 @@ impl App {
             tour::Step::Useful => Some(Nav::Go(Page::Home)),
             _ => step.page().map(Nav::Go),
         }
-    }
-
-    /// Is the tour pointing at the sidebar?
-    fn pointing(&self) -> bool {
-        self.settings.get().buddy.tour.is_some_and(|t| t.step == tour::Step::Useful)
     }
 
     fn keeps_in_tray(&self) -> bool {
