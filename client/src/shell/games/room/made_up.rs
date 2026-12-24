@@ -48,7 +48,11 @@ made!(0, Dice, "Snowballs", May);
 made!(1, Cards, "Icicles", Only);
 made!(2, Draw, "Doodles", Never);
 
-pub static KINDS: [GameKind; 3] = [GameKind::of::<Made<0>>(), GameKind::of::<Made<1>>(), GameKind::of::<Made<2>>()];
+pub static KINDS: [GameKind; 3] = [
+    GameKind::of::<Made<0>>(),
+    GameKind::of::<Made<1>>(),
+    GameKind::of::<Made<2>>(),
+];
 
 struct Board;
 
@@ -60,5 +64,15 @@ impl Screen for Board {
 }
 
 pub fn screen(game: NightGame) -> Option<(Look, Box<dyn Screen>)> {
-    KINDS.iter().any(|k| k.game == game).then(|| (Look { about: "Made up.", short: "Made up", color: banada_ui::accent, picture: super::super::pictures::igloo21 }, Box::new(Board) as Box<dyn Screen>))
+    KINDS.iter().any(|k| k.game == game).then(|| {
+        (
+            Look {
+                about: "Made up.",
+                short: "Made up",
+                color: banada_ui::accent,
+                picture: super::super::pictures::igloo21,
+            },
+            Box::new(Board) as Box<dyn Screen>,
+        )
+    })
 }

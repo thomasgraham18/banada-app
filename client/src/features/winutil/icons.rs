@@ -16,7 +16,12 @@ pub struct Icons {
 }
 
 impl Icons {
-    pub fn get(&mut self, ctx: &egui::Context, key: &str, png: Option<&String>) -> Option<TextureHandle> {
+    pub fn get(
+        &mut self,
+        ctx: &egui::Context,
+        key: &str,
+        png: Option<&String>,
+    ) -> Option<TextureHandle> {
         if let Some(made) = self.made.get(key) {
             return made.clone();
         }
@@ -31,7 +36,9 @@ impl Icons {
 fn decode(b64: &str) -> Option<ColorImage> {
     let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
-    decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
+    decoder.set_transformations(
+        png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
+    );
     let mut reader = decoder.read_info().ok()?;
     if reader.info().width > MAX_SIDE || reader.info().height > MAX_SIDE {
         return None;
@@ -43,7 +50,12 @@ fn decode(b64: &str) -> Option<ColorImage> {
     match frame.color_type {
         png::ColorType::Rgba => Some(ColorImage::from_rgba_unmultiplied(size, pixels)),
         png::ColorType::GrayscaleAlpha => {
-            let rgba: Vec<u8> = pixels.as_chunks::<2>().0.iter().flat_map(|&[grey, alpha]| [grey, grey, grey, alpha]).collect();
+            let rgba: Vec<u8> = pixels
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .flat_map(|&[grey, alpha]| [grey, grey, grey, alpha])
+                .collect();
             Some(ColorImage::from_rgba_unmultiplied(size, &rgba))
         }
         _ => None,

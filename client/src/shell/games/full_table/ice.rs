@@ -9,7 +9,9 @@
 use banada_ui as kit;
 use std::{f32::consts::PI, sync::Arc};
 
-use eframe::egui::{self, epaint::Vertex, pos2, vec2, Color32, Id, Mesh, Painter, Pos2, Shape, Stroke, TextureId};
+use eframe::egui::{
+    self, epaint::Vertex, pos2, vec2, Color32, Id, Mesh, Painter, Pos2, Shape, Stroke, TextureId,
+};
 
 use super::{
     draw::{self, ink, mix, rgb, rgba},
@@ -28,11 +30,25 @@ fn built(painter: &Painter, places: &Places) -> Arc<Built> {
     let id = Id::unique("full-table-ice");
     let pixels = painter.ctx().pixels_per_point();
     let same = |b: &Built| b.places.rect == places.rect && b.pixels == pixels;
-    if let Some(built) = painter.ctx().data(|d| d.get_temp::<Arc<Built>>(id)).filter(|b| same(b)) {
+    if let Some(built) = painter
+        .ctx()
+        .data(|d| d.get_temp::<Arc<Built>>(id))
+        .filter(|b| same(b))
+    {
         return built;
     }
-    let meshes = |shapes| draw::tessellate(painter, shapes).into_iter().map(Arc::new).collect();
-    let built = Arc::new(Built { places: *places, pixels, behind: meshes(behind(places)), front: meshes(front(places)) });
+    let meshes = |shapes| {
+        draw::tessellate(painter, shapes)
+            .into_iter()
+            .map(Arc::new)
+            .collect()
+    };
+    let built = Arc::new(Built {
+        places: *places,
+        pixels,
+        behind: meshes(behind(places)),
+        front: meshes(front(places)),
+    });
     painter.ctx().data_mut(|d| d.insert_temp(id, built.clone()));
     built
 }
@@ -51,9 +67,23 @@ pub(in crate::shell::games) fn wall(painter: &Painter, places: &Places) {
 pub(in crate::shell::games) fn table(painter: &Painter, places: &Places, print: bool) {
     add(painter, places, &built(painter, places).front);
     if print {
-        printed(painter, places, "BLACKJACK PAYS 3 TO 2", places.print, places.pick(20.0, 13.0), rgba(0x7f92_cf99));
+        printed(
+            painter,
+            places,
+            "BLACKJACK PAYS 3 TO 2",
+            places.print,
+            places.pick(20.0, 13.0),
+            rgba(0x7f92_cf99),
+        );
         if !places.small {
-            printed(painter, places, "THE WALRUS STANDS ON 17", places.print + 25.0, 12.5, rgba(0x7f92_cf80));
+            printed(
+                painter,
+                places,
+                "THE WALRUS STANDS ON 17",
+                places.print + 25.0,
+                12.5,
+                rgba(0x7f92_cf80),
+            );
         }
     }
 }
@@ -62,9 +92,15 @@ pub(in crate::shell::games) fn table(painter: &Painter, places: &Places, print: 
 fn printed(painter: &Painter, places: &Places, words: &str, y: f32, size: f32, color: Color32) {
     let (radius, squash) = (places.rx * 1.25, 0.62);
     let font = kit::mono_bold(places.len(size));
-    let glyphs: Vec<_> = words.chars().map(|c| painter.layout_no_wrap(c.to_string(), font.clone(), color)).collect();
+    let glyphs: Vec<_> = words
+        .chars()
+        .map(|c| painter.layout_no_wrap(c.to_string(), font.clone(), color))
+        .collect();
     // In units, with the air between letters.
-    let widths: Vec<f32> = glyphs.iter().map(|g| g.size().x / places.s + size * 0.16).collect();
+    let widths: Vec<f32> = glyphs
+        .iter()
+        .map(|g| g.size().x / places.s + size * 0.16)
+        .collect();
     let mut at = -widths.iter().sum::<f32>() / 2.0;
     // Where each letter's middle goes, and how far it leans.
     let placed: Vec<(Pos2, f32)> = widths
@@ -72,18 +108,30 @@ fn printed(painter: &Painter, places: &Places, words: &str, y: f32, size: f32, c
         .map(|&wide| {
             let t = (at + wide / 2.0) / radius;
             at += wide;
-            (places.at(pos2(places.cx + radius * t.sin(), y - radius * squash * (1.0 - t.cos()))), -t * squash)
+            (
+                places.at(pos2(
+                    places.cx + radius * t.sin(),
+                    y - radius * squash * (1.0 - t.cos()),
+                )),
+                -t * squash,
+            )
         })
         .collect();
     // All letters in one go: each one's points come in turn.
     let counts: Vec<usize> = glyphs.iter().map(|g| g.num_vertices).collect();
-    let shapes = glyphs.into_iter().zip(&placed).map(|(g, (middle, _))| Shape::galley(*middle - g.size() / 2.0, g, color)).collect();
+    let shapes = glyphs
+        .into_iter()
+        .zip(&placed)
+        .map(|(g, (middle, _))| Shape::galley(*middle - g.size() / 2.0, g, color))
+        .collect();
     let mut letters = counts.into_iter().zip(placed);
     let (mut left, mut here) = (0, (Pos2::ZERO, 0.0));
     for mut mesh in draw::tessellate(painter, shapes) {
         for v in &mut mesh.vertices {
             while left == 0 {
-                let Some((count, next)) = letters.next() else { break };
+                let Some((count, next)) = letters.next() else {
+                    break;
+                };
                 (left, here) = (count, next);
             }
             left = left.saturating_sub(1);
@@ -100,8 +148,19 @@ fn printed(painter: &Painter, places: &Places, words: &str, y: f32, size: f32, c
 // ----------------------------------------------------------------- Meshes ---
 
 fn mesh(vertices: Vec<(Pos2, Color32)>, indices: Vec<u32>) -> Shape {
-    let vertices = vertices.into_iter().map(|(pos, color)| Vertex { pos, uv: egui::epaint::WHITE_UV, color }).collect();
-    Shape::mesh(Mesh { indices, vertices, texture_id: TextureId::default() })
+    let vertices = vertices
+        .into_iter()
+        .map(|(pos, color)| Vertex {
+            pos,
+            uv: egui::epaint::WHITE_UV,
+            color,
+        })
+        .collect();
+    Shape::mesh(Mesh {
+        indices,
+        vertices,
+        texture_id: TextureId::default(),
+    })
 }
 
 /// Strips between lines of as many points each.
@@ -119,7 +178,10 @@ fn strips(columns: &[Vec<(Pos2, Color32)>]) -> Shape {
 
 /// A gradient: the colour at `t` of the way through `stops`.
 fn gradient(stops: &[(f32, Color32)], t: f32) -> Color32 {
-    let next = stops.iter().position(|s| s.0 >= t).unwrap_or(stops.len() - 1);
+    let next = stops
+        .iter()
+        .position(|s| s.0 >= t)
+        .unwrap_or(stops.len() - 1);
     if next == 0 {
         return stops[0].1;
     }
@@ -144,17 +206,26 @@ fn courses(places: &Places, out: &mut Vec<Shape>) {
     let foot = vh * 1.12;
     let on = |r: f32, a: f32| pos2(cx - a.cos() * r * wide, foot - a.sin() * r);
     let line = |a: Pos2, b: Pos2, out: &mut Vec<Shape>| {
-        let k = 0.3 * (((a.x - cx).abs() - places.arch * 0.7) / 260.0).clamp(0.0, 1.0) * (a.y / 80.0 - 0.8).clamp(0.0, 1.0);
+        let k = 0.3
+            * (((a.x - cx).abs() - places.arch * 0.7) / 260.0).clamp(0.0, 1.0)
+            * (a.y / 80.0 - 0.8).clamp(0.0, 1.0);
         let page = places.page().expand(8.0);
         if k > 0.01 && (page.contains(a) || page.contains(b)) {
-            out.push(Shape::line_segment([places.at(a), places.at(b)], Stroke::new(places.len(1.0), ink::LINE.gamma_multiply(k))));
+            out.push(Shape::line_segment(
+                [places.at(a), places.at(b)],
+                Stroke::new(places.len(1.0), ink::LINE.gamma_multiply(k)),
+            ));
         }
     };
     let mut r = course * 2.0;
     let mut row = 0;
     while r < vh * 1.7 {
         for i in 0..72 {
-            line(on(r, i as f32 / 72.0 * PI), on(r, (i + 1) as f32 / 72.0 * PI), out);
+            line(
+                on(r, i as f32 / 72.0 * PI),
+                on(r, (i + 1) as f32 / 72.0 * PI),
+                out,
+            );
         }
         // Blocks of about one length, each course half a block on.
         let blocks = (r * PI / course / 2.1).round().max(3.0);
@@ -190,7 +261,11 @@ fn door_top(places: &Places, dx: f32) -> f32 {
     let outline = door(places, a);
     let x = places.cx + dx.clamp(-a, a);
     let arch = &outline[1..outline.len() - 1];
-    let i = arch.iter().position(|p| p.x >= x).unwrap_or(arch.len() - 1).max(1);
+    let i = arch
+        .iter()
+        .position(|p| p.x >= x)
+        .unwrap_or(arch.len() - 1)
+        .max(1);
     let (p, q) = (arch[i - 1], arch[i]);
     p.y + (q.y - p.y) * ((x - p.x) / (q.x - p.x).max(1e-6)).clamp(0.0, 1.0)
 }
@@ -205,12 +280,18 @@ fn doorway(places: &Places, out: &mut Vec<Shape>) {
     let strip: Vec<Vec<(Pos2, Color32)>> = columns(64)
         .map(|dx| {
             let from = door_top(places, dx);
-            [from, from.max(top - 20.0), places.yb, places.yb + 20.0].map(|y| (places.at(pos2(cx + dx, y)), shade(y))).to_vec()
+            [from, from.max(top - 20.0), places.yb, places.yb + 20.0]
+                .map(|y| (places.at(pos2(cx + dx, y)), shade(y)))
+                .to_vec()
         })
         .collect();
     out.push(strips(&strip));
     // The aurora: three bands, each a sheet between two curves.
-    for (color, strength, down) in [(ink::MINT, 0.15, 0.0), (ink::CYAN, 0.12, 0.16), (ink::VIOLET, 0.13, 0.3)] {
+    for (color, strength, down) in [
+        (ink::MINT, 0.15, 0.0),
+        (ink::CYAN, 0.12, 0.16),
+        (ink::VIOLET, 0.13, 0.3),
+    ] {
         let y = top + high * down;
         let cubic = |p: [f32; 4], t: f32| {
             let u = 1.0 - t;
@@ -222,23 +303,49 @@ fn doorway(places: &Places, out: &mut Vec<Shape>) {
             let (mut lo, mut hi) = (0.0, 1.0);
             for _ in 0..20 {
                 let t = (lo + hi) / 2.0;
-                if cubic(xs, t) < dx { lo = t } else { hi = t }
+                if cubic(xs, t) < dx {
+                    lo = t
+                } else {
+                    hi = t
+                }
             }
             cubic(ys, (lo + hi) / 2.0)
         };
         let upper = [y + 40.0, y - 40.0, y + 70.0, y - 10.0];
-        let lower = [y + high * 0.6, y + high * 0.35, y + high * 0.8, y + high * 0.5];
+        let lower = [
+            y + high * 0.6,
+            y + high * 0.35,
+            y + high * 0.8,
+            y + high * 0.5,
+        ];
         let clear = color.gamma_multiply(0.0);
-        let stops = [(0.0, clear), (0.7, color.gamma_multiply(strength)), (1.0, clear)];
+        let stops = [
+            (0.0, clear),
+            (0.7, color.gamma_multiply(strength)),
+            (1.0, clear),
+        ];
         let long = high * 0.55;
         let strip: Vec<Vec<(Pos2, Color32)>> = columns(64)
             .map(|dx| {
                 let from = height(upper, dx).max(door_top(places, dx));
                 let to = height(lower, dx).clamp(from, places.yb + 20.0);
-                [from, y, y + long * 0.35, y + long * 0.7, y + long * 0.85, y + long, to]
-                    .map(|at| at.clamp(from, to))
-                    .map(|at| (places.at(pos2(cx + dx, at)), gradient(&stops, (at - y) / long)))
-                    .to_vec()
+                [
+                    from,
+                    y,
+                    y + long * 0.35,
+                    y + long * 0.7,
+                    y + long * 0.85,
+                    y + long,
+                    to,
+                ]
+                .map(|at| at.clamp(from, to))
+                .map(|at| {
+                    (
+                        places.at(pos2(cx + dx, at)),
+                        gradient(&stops, (at - y) / long),
+                    )
+                })
+                .to_vec()
             })
             .collect();
         out.push(strips(&strip));
@@ -248,21 +355,36 @@ fn doorway(places: &Places, out: &mut Vec<Shape>) {
             let v = (f64::from(i) * n).sin() * 9999.0;
             (v - v.floor()) as f32
         };
-        let at = pos2(cx + (h(12.9) - 0.5) * 2.0 * a, top - 20.0 + h(78.2) * high * 0.9);
+        let at = pos2(
+            cx + (h(12.9) - 0.5) * 2.0 * a,
+            top - 20.0 + h(78.2) * high * 0.9,
+        );
         if (at.x - cx).abs() < a && at.y > door_top(places, at.x - cx) {
             let r = places.len(0.6 + h(3.3) * 0.9);
-            out.push(draw::filled(draw::ellipse(places.at(at), r, r), rgb(0xdfe8ff).gamma_multiply(0.25 + h(7.1) * 0.5)));
+            out.push(draw::filled(
+                draw::ellipse(places.at(at), r, r),
+                rgb(0xdfe8ff).gamma_multiply(0.25 + h(7.1) * 0.5),
+            ));
         }
     }
     let to_points = |line: Vec<Pos2>| line.into_iter().map(|p| places.at(p)).collect::<Vec<_>>();
     let band = places.pick(24.0, 15.0);
     let faint = ink::LINE.gamma_multiply(0.6);
-    out.push(Shape::line(to_points(door(places, a)), Stroke::new(places.len(1.4), ink::LINE)));
-    out.push(Shape::line(to_points(door(places, a + band)), Stroke::new(places.len(1.4), faint)));
+    out.push(Shape::line(
+        to_points(door(places, a)),
+        Stroke::new(places.len(1.4), ink::LINE),
+    ));
+    out.push(Shape::line(
+        to_points(door(places, a + band)),
+        Stroke::new(places.len(1.4), faint),
+    ));
     for i in 1..10 {
         let t = i as f32 / 10.0 * PI;
         let at = |r: f32| places.at(pos2(cx - t.cos() * r, top + a * 0.8 - t.sin() * r * 0.81));
-        out.push(Shape::line_segment([at(a), at(a + band)], Stroke::new(places.len(1.4), faint)));
+        out.push(Shape::line_segment(
+            [at(a), at(a + band)],
+            Stroke::new(places.len(1.4), faint),
+        ));
     }
 }
 
@@ -274,16 +396,29 @@ fn outline(places: &Places, o: f32, dy: f32) -> Vec<Pos2> {
     let w = places.rx + o;
     let top = places.yb - o * 0.35 + dy;
     let r = (cy - places.yb).min(46.0);
-    let corner = |from: Pos2, mid: Pos2, to: Pos2| (1..=12).map(move |i| {
-        let t = i as f32 / 12.0;
-        from.lerp(mid, t).lerp(mid.lerp(to, t), t)
-    });
-    let mut points: Vec<Pos2> = (0..=24).map(|i| pos2(cx - w + r + (2.0 * (w - r)) * i as f32 / 24.0, top)).collect();
-    points.extend(corner(pos2(cx + w - r, top), pos2(cx + w, top), pos2(cx + w, cy + dy)));
+    let corner = |from: Pos2, mid: Pos2, to: Pos2| {
+        (1..=12).map(move |i| {
+            let t = i as f32 / 12.0;
+            from.lerp(mid, t).lerp(mid.lerp(to, t), t)
+        })
+    };
+    let mut points: Vec<Pos2> = (0..=24)
+        .map(|i| pos2(cx - w + r + (2.0 * (w - r)) * i as f32 / 24.0, top))
+        .collect();
+    points.extend(corner(
+        pos2(cx + w - r, top),
+        pos2(cx + w, top),
+        pos2(cx + w, cy + dy),
+    ));
     let mut round = draw::arc(pos2(cx, cy + dy), w, places.ry + o, 0.0, PI, 96);
     round.remove(0);
     points.extend(round);
-    let mut left: Vec<Pos2> = corner(pos2(cx - w, cy + dy), pos2(cx - w, top), pos2(cx - w + r, top)).collect();
+    let mut left: Vec<Pos2> = corner(
+        pos2(cx - w, cy + dy),
+        pos2(cx - w, top),
+        pos2(cx - w + r, top),
+    )
+    .collect();
     left.pop();
     points.extend(left);
     points
@@ -291,7 +426,13 @@ fn outline(places: &Places, o: f32, dy: f32) -> Vec<Pos2> {
 
 /// A convex shape filled from the middle out in `rings` steps, each point
 /// coloured by where it is.
-fn shaded(places: &Places, outline: &[Pos2], middle: Pos2, rings: u32, color: impl Fn(Pos2) -> Color32) -> Shape {
+fn shaded(
+    places: &Places,
+    outline: &[Pos2],
+    middle: Pos2,
+    rings: u32,
+    color: impl Fn(Pos2) -> Color32,
+) -> Shape {
     let n = outline.len() as u32;
     let mut vertices = vec![(places.at(middle), color(middle))];
     let mut indices = Vec::new();
@@ -318,7 +459,15 @@ fn shaded(places: &Places, outline: &[Pos2], middle: Pos2, rings: u32, color: im
 fn shadow(places: &Places, outline: &[Pos2]) -> Shape {
     // The drawing's blur of 50 and fall of 24 on a picture 1.25 times as fine
     // as the screen: a spread of 20 units, 19 down.
-    const RINGS: [(f32, f32); 7] = [(-34.0, 0.955), (-18.0, 0.816), (-8.0, 0.655), (0.0, 0.5), (10.0, 0.309), (24.0, 0.115), (44.0, 0.0)];
+    const RINGS: [(f32, f32); 7] = [
+        (-34.0, 0.955),
+        (-18.0, 0.816),
+        (-8.0, 0.655),
+        (0.0, 0.5),
+        (10.0, 0.309),
+        (24.0, 0.115),
+        (44.0, 0.0),
+    ];
     let n = outline.len();
     let points: Vec<Pos2> = outline.iter().map(|p| *p + vec2(0.0, 19.0)).collect();
     let dark = rgb(0x000308);
@@ -327,7 +476,10 @@ fn shadow(places: &Places, outline: &[Pos2]) -> Shape {
         for i in 0..n {
             let along = points[(i + 1) % n] - points[(i + n - 1) % n];
             let normal = vec2(along.y, -along.x).normalized();
-            vertices.push((places.at(points[i] + normal * out), dark.gamma_multiply(alpha)));
+            vertices.push((
+                places.at(points[i] + normal * out),
+                dark.gamma_multiply(alpha),
+            ));
         }
     }
     let n = n as u32;
@@ -345,32 +497,54 @@ fn shadow(places: &Places, outline: &[Pos2]) -> Shape {
 }
 
 fn front(places: &Places) -> Vec<Shape> {
-    let (cx, cy, yb, rx, ry, rim) = (places.cx, places.cy, places.yb, places.rx, places.ry, places.rim);
+    let (cx, cy, yb, rx, ry, rim) = (
+        places.cx, places.cy, places.yb, places.rx, places.ry, places.rim,
+    );
     let screen = |line: &[Pos2]| line.iter().map(|p| places.at(*p)).collect::<Vec<_>>();
-    let edge = |line: &[Pos2], width: f32, color: Color32| draw::closed(screen(line), places.len(width), color);
+    let edge = |line: &[Pos2], width: f32, color: Color32| {
+        draw::closed(screen(line), places.len(width), color)
+    };
     let deep = places.pick(22.0, 12.0);
     let side = outline(places, rim, deep);
-    let mut out = vec![shadow(places, &side), draw::filled(screen(&side), rgb(0x080e26)), edge(&side, 1.2, rgba(0x5d67_9299))];
+    let mut out = vec![
+        shadow(places, &side),
+        draw::filled(screen(&side), rgb(0x080e26)),
+        edge(&side, 1.2, rgba(0x5d67_9299)),
+    ];
     // The rim is cut from snow blocks, like the wall.
     let top = outline(places, rim, 0.0);
     let down = [(0.0, rgb(0x0d1737)), (1.0, rgb(0x16244e))];
-    out.push(shaded(places, &top, pos2(cx, cy), 6, |p| gradient(&down, (p.y - yb) / (cy + ry + rim - yb))));
+    out.push(shaded(places, &top, pos2(cx, cy), 6, |p| {
+        gradient(&down, (p.y - yb) / (cy + ry + rim - yb))
+    }));
     out.push(edge(&top, 1.5, rgb(0x8b97c6)));
     let blocks = places.pick(30, 22);
     let cut = Stroke::new(places.len(1.2), rgba(0x5d67_92b0));
     for i in 0..=blocks {
         let (s, c) = (i as f32 / blocks as f32 * PI).sin_cos();
         let outer = pos2(cx + (rx + rim) * c, cy + (ry + rim) * s);
-        out.push(Shape::line_segment([places.at(pos2(cx + rx * c, cy + ry * s)), places.at(outer)], cut));
+        out.push(Shape::line_segment(
+            [places.at(pos2(cx + rx * c, cy + ry * s)), places.at(outer)],
+            cut,
+        ));
         if i % 2 == 1 {
-            out.push(Shape::line_segment([places.at(outer), places.at(outer + vec2(0.0, deep))], cut));
+            out.push(Shape::line_segment(
+                [places.at(outer), places.at(outer + vec2(0.0, deep))],
+                cut,
+            ));
         }
     }
     // The felt: deepest at its edges.
     let felt = outline(places, 0.0, 0.0);
     let light = pos2(cx, cy + ry * 0.35);
-    let pool = [(0.0, rgb(0x10275a)), (0.6, rgb(0x0c1b43)), (1.0, rgb(0x091231))];
-    out.push(shaded(places, &felt, light, 28, |p| gradient(&pool, (p.distance(light) - 20.0) / (rx - 20.0))));
+    let pool = [
+        (0.0, rgb(0x10275a)),
+        (0.6, rgb(0x0c1b43)),
+        (1.0, rgb(0x091231)),
+    ];
+    out.push(shaded(places, &felt, light, 28, |p| {
+        gradient(&pool, (p.distance(light) - 20.0) / (rx - 20.0))
+    }));
     out.push(edge(&felt, 1.6, rgba(0x7ff0_ff70)));
     out.push(edge(&outline(places, -10.0, 0.0), 1.0, rgba(0x7ff0_ff1c)));
     shoe(places, &mut out);
@@ -381,19 +555,47 @@ fn front(places: &Places) -> Vec<Shape> {
 fn shoe(places: &Places, out: &mut Vec<Shape>) {
     let k = places.pick(1.0, 0.56);
     let mut face = |points: &[(f32, f32)], fill: Color32, line: Color32| {
-        let at: Vec<Pos2> = points.iter().map(|&(u, v)| places.at(places.shoe + vec2(u, v) * k)).collect();
+        let at: Vec<Pos2> = points
+            .iter()
+            .map(|&(u, v)| places.at(places.shoe + vec2(u, v) * k))
+            .collect();
         // Not convex: filled from its triangles' own corner.
-        out.push(mesh(at.iter().map(|p| (*p, fill)).collect(), (1..at.len() as u32 - 1).flat_map(|i| [0, i, i + 1]).collect()));
+        out.push(mesh(
+            at.iter().map(|p| (*p, fill)).collect(),
+            (1..at.len() as u32 - 1)
+                .flat_map(|i| [0, i, i + 1])
+                .collect(),
+        ));
         out.push(draw::closed(at, places.len(1.4), line));
     };
     let ice = rgb(0x8b97c6);
-    face(&[(-46.0, 6.0), (40.0, -40.0), (82.0, -34.0), (82.0, 0.0), (-2.0, 36.0), (-46.0, 30.0)], rgb(0x16244e), ice);
-    face(&[(-46.0, 6.0), (40.0, -40.0), (82.0, -34.0), (0.0, 13.0)], rgb(0x1b2d5e), ice);
-    face(&[(-58.0, 24.0), (-46.0, 12.0), (-6.0, 19.0), (-14.0, 36.0)], rgb(0x0d1034), ink::VIOLET);
+    face(
+        &[
+            (-46.0, 6.0),
+            (40.0, -40.0),
+            (82.0, -34.0),
+            (82.0, 0.0),
+            (-2.0, 36.0),
+            (-46.0, 30.0),
+        ],
+        rgb(0x16244e),
+        ice,
+    );
+    face(
+        &[(-46.0, 6.0), (40.0, -40.0), (82.0, -34.0), (0.0, 13.0)],
+        rgb(0x1b2d5e),
+        ice,
+    );
+    face(
+        &[(-58.0, 24.0), (-46.0, 12.0), (-6.0, 19.0), (-14.0, 36.0)],
+        rgb(0x0d1034),
+        ink::VIOLET,
+    );
 }
 
 /// Which layout of the ice is kept, for tests.
 #[cfg(test)]
 pub(super) fn kept(ctx: &egui::Context) -> Option<usize> {
-    ctx.data(|d| d.get_temp::<Arc<Built>>(Id::unique("full-table-ice"))).map(|b| Arc::as_ptr(&b) as usize)
+    ctx.data(|d| d.get_temp::<Arc<Built>>(Id::unique("full-table-ice")))
+        .map(|b| Arc::as_ptr(&b) as usize)
 }

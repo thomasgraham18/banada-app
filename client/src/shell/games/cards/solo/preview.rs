@@ -10,9 +10,18 @@ impl Cards {
             igloo.update(|s| s.table.round = None);
             igloo.update(|s| (s.table.beside, s.table.spots) = Default::default());
             self.solo.bets.on = [
-                PlaceBet { main: 10, sides: [0, 5, 0] },
-                PlaceBet { main: 30, sides: [5, 10, 25] },
-                PlaceBet { main: 100, sides: [0; 3] },
+                PlaceBet {
+                    main: 10,
+                    sides: [0, 5, 0],
+                },
+                PlaceBet {
+                    main: 30,
+                    sides: [5, 10, 25],
+                },
+                PlaceBet {
+                    main: 100,
+                    sides: [0; 3],
+                },
             ];
             // As chosen at this chip, so that it is kept.
             let unit = economy::bet_unit(igloo.get());
@@ -24,7 +33,9 @@ impl Cards {
             // Right to left, as they are played: two eights to split, a
             // natural, and a ten and a four.
             rules::set_up(s, Stake::Shells(25), &[5, 24], &[&[7, 28]]);
-            let Some(first) = s.table.round.clone() else { return };
+            let Some(first) = s.table.round.clone() else {
+                return;
+            };
             let beside = |cards: [u8; 2]| {
                 let mut round = first.clone();
                 round.hands[0].cards = cards.map(rules::Card).to_vec();

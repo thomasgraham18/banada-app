@@ -28,7 +28,9 @@ impl Screenshot {
         if self.requested {
             return;
         }
-        let Some(target) = self.target.clone() else { return };
+        let Some(target) = self.target.clone() else {
+            return;
+        };
         let elapsed = Duration::from_secs_f64(ctx.input(|i| i.time));
         if elapsed < WAIT {
             ctx.request_repaint_after(WAIT - elapsed);

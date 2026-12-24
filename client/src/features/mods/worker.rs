@@ -22,18 +22,18 @@ use std::{
     time::{Duration, Instant},
 };
 
-use banada_ui::plural;
-use eframe::egui;
 use banada_core::{
+    catalog::{CatalogEntry, Experience},
     detect,
     install::{self, InstallContext, Progress},
-    catalog::{CatalogEntry, Experience},
     manifest::{Location, LocationKind, Manifest},
     net::Server,
     paths::{Places, System},
     receipt::{self, Receipt, ReceiptState},
     uninstall, verify, Error,
 };
+use banada_ui::plural;
+use eframe::egui;
 
 pub use crate::services::SERVER_URL;
 
@@ -61,7 +61,9 @@ pub type Picks = BTreeMap<String, Pick>;
 pub enum Command {
     /// Load the list. `quiet`: a background re-check after new content
     /// showed up; a failure then changes nothing on screen.
-    Refresh { quiet: bool },
+    Refresh {
+        quiet: bool,
+    },
     /// `picks` holds every folder the player picked so far for this install
     /// (an install can ask more than once: one round per location).
     Install {
@@ -290,7 +292,9 @@ fn place_name(key: &str, location: &Location) -> String {
         // The Workshop folder is per game: its app id comes before the item folder.
         LocationKind::SteamWorkshop => vec![
             "steam workshop".into(),
-            location.steam_app_id.map_or_else(String::new, |id| id.to_string()),
+            location
+                .steam_app_id
+                .map_or_else(String::new, |id| id.to_string()),
         ],
         kind => vec![kind.label().to_lowercase()],
     };
@@ -312,16 +316,25 @@ pub struct Installed {
 pub enum Event {
     /// Result of a refresh: the game list, or a friendly error message.
     /// `quiet` as in `Command::Refresh`.
-    Games { result: Result<Vec<GameView>, String>, quiet: bool },
+    Games {
+        result: Result<Vec<GameView>, String>,
+        quiet: bool,
+    },
     Progress {
         game_id: String,
         progress: Progress,
     },
     /// A folder is needed: it couldn't be found automatically, or the
     /// player's pick was wrong. Nothing was changed.
-    NeedFolder { game_id: String, ask: FolderAsk },
+    NeedFolder {
+        game_id: String,
+        ask: FolderAsk,
+    },
     /// An install/uninstall finished; carries the game's new state.
-    Finished { view: Box<GameView>, message: String },
+    Finished {
+        view: Box<GameView>,
+        message: String,
+    },
     /// Something failed. `game_id` is empty if no particular game is involved.
     /// `installed_now` is what's recorded on disk after the failure (a failed
     /// install may have been rolled back), so the UI never shows stale status.
@@ -361,16 +374,19 @@ pub fn spawn(egui_ctx: egui::Context) -> Handle {
                 let game_id = match &cmd {
                     Command::Refresh { .. } => String::new(),
                     Command::Install { game, .. } => game.id.clone(),
-                    Command::Uninstall { view } | Command::Repair { view } | Command::CheckFiles { view } => {
-                        view.entry.id.clone()
-                    }
+                    Command::Uninstall { view }
+                    | Command::Repair { view }
+                    | Command::CheckFiles { view } => view.entry.id.clone(),
                 };
                 let quiet = matches!(cmd, Command::Refresh { quiet: true });
                 // A bug in the worker must not leave the UI stuck on "working...".
                 if catch_unwind(AssertUnwindSafe(|| worker.handle(cmd))).is_err() {
                     if quiet {
                         // Nobody is waiting on a background re-check.
-                        worker.send(Event::Games { result: Err(String::new()), quiet });
+                        worker.send(Event::Games {
+                            result: Err(String::new()),
+                            quiet,
+                        });
                         continue;
                     }
                     worker.send(Event::Failed {
@@ -419,7 +435,11 @@ impl Worker {
             Command::Refresh { quiet } => self.refresh(quiet),
             Command::Install { game, picks } => {
                 let id = game.id.clone();
-                let action = if current_installed(&id).is_some() { "update" } else { "install" };
+                let action = if current_installed(&id).is_some() {
+                    "update"
+                } else {
+                    "install"
+                };
                 let version = game.version.clone();
                 match self.install(game, picks) {
                     Ok(InstallOutcome::Installed(view)) => {
@@ -431,11 +451,19 @@ impl Worker {
                         self.send(Event::Finished { view, message });
                     }
                     Ok(InstallOutcome::NeedFolder(ask)) => {
-                        self.send(Event::NeedFolder { game_id: id, ask: *ask });
+                        self.send(Event::NeedFolder {
+                            game_id: id,
+                            ask: *ask,
+                        });
                     }
                     Err(e) => {
                         if !matches!(e, Error::Cancelled) {
-                            crate::services::report::outcome(action, &id, &version, Some(&e.user_message()));
+                            crate::services::report::outcome(
+                                action,
+                                &id,
+                                &version,
+                                Some(&e.user_message()),
+                            );
                         }
                         self.fail(id, e)
                     }
@@ -460,8 +488,8 @@ impl Worker {
             }
             Command::Repair { view } => {
                 let id = view.entry.id.clone();
-                let result = crate::services::dirs::data_dir()
-                    .and_then(|dir| receipt::set_aside(&dir, &id));
+                let result =
+                    crate::services::dirs::data_dir().and_then(|dir| receipt::set_aside(&dir, &id));
                 match result {
                     Ok(_) => {
                         let view = Box::new(GameView {
@@ -485,18 +513,33 @@ impl Worker {
                     Err(e) => return self.fail(id, e),
                 };
                 if damaged == 0 {
-                    let message = "Every file is as it should be. Nothing had to be repaired.".to_owned();
-                    return self.send(Event::Finished { view: Box::new(view), message });
+                    let message =
+                        "Every file is as it should be. Nothing had to be repaired.".to_owned();
+                    return self.send(Event::Finished {
+                        view: Box::new(view),
+                        message,
+                    });
                 }
                 match self.install(view.entry, Picks::new()) {
                     Ok(InstallOutcome::Installed(view)) => {
                         crate::services::report::outcome("repair", &id, &version, None);
-                        self.send(Event::Finished { view, message: format!("Repaired: {} put back.", plural(damaged, "file")) });
+                        self.send(Event::Finished {
+                            view,
+                            message: format!("Repaired: {} put back.", plural(damaged, "file")),
+                        });
                     }
-                    Ok(InstallOutcome::NeedFolder(ask)) => self.send(Event::NeedFolder { game_id: id, ask: *ask }),
+                    Ok(InstallOutcome::NeedFolder(ask)) => self.send(Event::NeedFolder {
+                        game_id: id,
+                        ask: *ask,
+                    }),
                     Err(e) => {
                         if !matches!(e, Error::Cancelled) {
-                            crate::services::report::outcome("repair", &id, &version, Some(&e.user_message()));
+                            crate::services::report::outcome(
+                                "repair",
+                                &id,
+                                &version,
+                                Some(&e.user_message()),
+                            );
                         }
                         self.fail(id, e)
                     }
@@ -508,7 +551,9 @@ impl Worker {
     /// How many of a pack's installed files are missing or changed.
     fn damaged(&self, id: &str) -> Result<usize, Error> {
         let data_dir = crate::services::dirs::data_dir()?;
-        let Some(receipt) = receipt::load(&data_dir, id)? else { return Ok(0) };
+        let Some(receipt) = receipt::load(&data_dir, id)? else {
+            return Ok(0);
+        };
         let drift = verify::check(&receipt, &self.cancel, &|_, _| ())?;
         Ok(drift.missing.len() + drift.changed.len())
     }
@@ -533,7 +578,10 @@ impl Worker {
             let server = crate::services::server_for_lists()?;
             let catalog = server.fetch_catalog()?;
             let games: Vec<CatalogEntry> = catalog.of(&Experience::Mods).cloned().collect();
-            Ok(games.into_iter().map(|g| self.view_for(&server, g)).collect())
+            Ok(games
+                .into_iter()
+                .map(|g| self.view_for(&server, g))
+                .collect())
         })();
         let result = result.map_err(|e| {
             crate::services::log::error(format!("mods: loading the games list: {e}"));
@@ -586,19 +634,26 @@ impl Worker {
         // A pretend friend's packs never go near a game on this PC: every
         // folder, of whatever kind, is one below their own.
         let (places, folders) = if let Some(folder) = crate::services::pretend::folder() {
-            (pretend_places(&manifest, &folder.join("games").join(&manifest.id))?, Vec::new())
+            (
+                pretend_places(&manifest, &folder.join("games").join(&manifest.id))?,
+                Vec::new(),
+            )
         } else {
             // Every game/ask folder must be known before anything is downloaded.
-            let folders = match choose_folders(&manifest, &picks, previous.as_ref(), &detect::detect_game) {
-                Ok(folders) => folders,
-                Err(ask) => return Ok(InstallOutcome::NeedFolder(ask)),
-            };
+            let folders =
+                match choose_folders(&manifest, &picks, previous.as_ref(), &detect::detect_game) {
+                    Ok(folders) => folders,
+                    Err(ask) => return Ok(InstallOutcome::NeedFolder(ask)),
+                };
             let chosen: BTreeMap<String, PathBuf> = folders
                 .iter()
                 .map(|f| (f.key.clone(), f.path.clone()))
                 .collect();
             // Core finds every other kind of location (Documents, Workshop, ...) itself.
-            (Places::for_manifest(&manifest, &System::real(), &chosen)?, folders)
+            (
+                Places::for_manifest(&manifest, &System::real(), &chosen)?,
+                folders,
+            )
         };
 
         // Progress arrives for every 64 KB chunk; only forward ~20 per second.
@@ -689,7 +744,10 @@ fn with_debug_game_dir(manifest: &Manifest, mut picks: Picks) -> Picks {
 /// the install page can be looked at (or screenshotted) state by state.
 fn debug_pause() {
     #[cfg(debug_assertions)]
-    if let Some(ms) = std::env::var("BANADA_SLOW_MS").ok().and_then(|v| v.parse().ok()) {
+    if let Some(ms) = std::env::var("BANADA_SLOW_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
         thread::sleep(Duration::from_millis(ms));
     }
 }
@@ -752,7 +810,11 @@ fn choose_folders(
 
 /// The chosen folders we can find without asking (for the library view).
 /// One that would need the player is simply left out.
-fn known_folders(manifest: &Manifest, previous: Option<&Receipt>, detect: Detect) -> Vec<FoundFolder> {
+fn known_folders(
+    manifest: &Manifest,
+    previous: Option<&Receipt>,
+    detect: Detect,
+) -> Vec<FoundFolder> {
     manifest
         .used_locations()
         .filter(|(_, l)| l.kind.is_chosen())
@@ -785,7 +847,11 @@ fn choose_folder(
     let ask = |problem| {
         Box::new(FolderAsk {
             key: key.to_owned(),
-            label: if is_game { "game folder".into() } else { key.to_owned() },
+            label: if is_game {
+                "game folder".into()
+            } else {
+                key.to_owned()
+            },
             is_game,
             hint: location.picker_hint(key),
             problem,
@@ -874,20 +940,36 @@ mod tests {
             ("DOCS", "gone.ini", b"old settings"),
         ]);
         let new = manifest_of(&[
-            ("GAME", "mods/A.TXT", b"aaaa"),             // same file (case differs)
-            ("GAME", "mods/b.txt", b"bbbb v2"),          // changed: 7 bytes
-            ("GAME", "mods/c.txt", b"cccccc"),           // added: 6 bytes
-            ("GAME", "mods/copy-of-c.txt", b"cccccc"),   // added, same content: counted once
-            ("DOCS", "moved.ini", b"old settings"),      // added, but already installed elsewhere
+            ("GAME", "mods/A.TXT", b"aaaa"),           // same file (case differs)
+            ("GAME", "mods/b.txt", b"bbbb v2"),        // changed: 7 bytes
+            ("GAME", "mods/c.txt", b"cccccc"),         // added: 6 bytes
+            ("GAME", "mods/copy-of-c.txt", b"cccccc"), // added, same content: counted once
+            ("DOCS", "moved.ini", b"old settings"),    // added, but already installed elsewhere
         ]);
         let c = changes(&old, &new);
-        assert_eq!(c, Changes { added: 3, changed: 1, removed: 1, bytes: 13 });
+        assert_eq!(
+            c,
+            Changes {
+                added: 3,
+                changed: 1,
+                removed: 1,
+                bytes: 13
+            }
+        );
         assert_eq!(c.summary(), "1 file changed, 3 added, 1 removed");
     }
 
     #[test]
     fn change_summaries_read_naturally() {
-        let only = |added, changed, removed| Changes { added, changed, removed, bytes: 0 }.summary();
+        let only = |added, changed, removed| {
+            Changes {
+                added,
+                changed,
+                removed,
+                bytes: 0,
+            }
+            .summary()
+        };
         assert_eq!(only(2, 0, 0), "2 files added");
         assert_eq!(only(0, 0, 1), "1 file removed");
         assert_eq!(only(1, 0, 2), "1 file added, 2 removed");
@@ -910,7 +992,8 @@ mod tests {
 
     impl TempDir {
         fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("banada-client-test-{name}-{}", std::process::id()));
+            let dir = std::env::temp_dir()
+                .join(format!("banada-client-test-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             TempDir(dir)
@@ -946,7 +1029,15 @@ mod tests {
 
     fn picks(list: &[(&str, &Path, bool)]) -> Picks {
         list.iter()
-            .map(|(k, p, force)| (k.to_string(), Pick { path: p.to_path_buf(), force: *force }))
+            .map(|(k, p, force)| {
+                (
+                    k.to_string(),
+                    Pick {
+                        path: p.to_path_buf(),
+                        force: *force,
+                    },
+                )
+            })
             .collect()
     }
 
@@ -974,7 +1065,9 @@ mod tests {
         assert_eq!(info.installs_to, "local appdata\\Foo");
         // Nothing to look for, so nothing is "found" and nothing is asked.
         assert!(known_folders(&no_game, None, &no_steam).is_empty());
-        assert!(choose_folders(&no_game, &Picks::new(), None, &no_steam).unwrap().is_empty());
+        assert!(choose_folders(&no_game, &Picks::new(), None, &no_steam)
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -988,7 +1081,10 @@ mod tests {
                "files": [{{"location": "Saves", "path": "a.txt", {FILE}}},
                          {{"location": "docs", "path": "b.txt", {FILE}}}]}}"#
         ));
-        assert_eq!(PackInfo::of(&custom).installs_to, "Saves + documents\\My Games\\X");
+        assert_eq!(
+            PackInfo::of(&custom).installs_to,
+            "Saves + documents\\My Games\\X"
+        );
     }
 
     #[test]
@@ -1023,8 +1119,13 @@ mod tests {
         let wrong = tmp.folder("wrong", None);
         let tool = tmp.folder("tool", None);
 
-        let ask = choose_folders(&m, &picks(&[("GAME", &wrong, false), ("Tool", &tool, false)]), None, &no_steam)
-            .unwrap_err();
+        let ask = choose_folders(
+            &m,
+            &picks(&[("GAME", &wrong, false), ("Tool", &tool, false)]),
+            None,
+            &no_steam,
+        )
+        .unwrap_err();
         assert_eq!(ask.key, "GAME");
         assert_eq!(ask.label, "game folder");
         assert!(ask.is_game);
@@ -1038,10 +1139,18 @@ mod tests {
         assert_eq!(ask.hint, "Pick the folder that contains bin\\g.exe.");
 
         // "Use it anyway".
-        let found = choose_folders(&m, &picks(&[("GAME", &wrong, true), ("Tool", &tool, false)]), None, &no_steam)
-            .unwrap();
+        let found = choose_folders(
+            &m,
+            &picks(&[("GAME", &wrong, true), ("Tool", &tool, false)]),
+            None,
+            &no_steam,
+        )
+        .unwrap();
         assert_eq!(found.len(), 2);
-        assert_eq!((found[0].key.as_str(), &found[0].path, found[0].source), ("GAME", &wrong, DirSource::Manual));
+        assert_eq!(
+            (found[0].key.as_str(), &found[0].path, found[0].source),
+            ("GAME", &wrong, DirSource::Manual)
+        );
         // "Tool" has no verify file, so any real folder is fine.
         assert_eq!((found[1].key.as_str(), &found[1].path), ("Tool", &tool));
         assert!(!found[1].is_game);
@@ -1053,12 +1162,21 @@ mod tests {
         let m = game_and_tool();
         let gone = tmp.0.join("does-not-exist");
         for force in [false, true] {
-            let ask = choose_folders(&m, &picks(&[("GAME", &gone, force)]), None, &no_steam).unwrap_err();
-            assert_eq!((ask.key.as_str(), ask.problem), ("GAME", Some(PickProblem::NotAFolder)));
+            let ask =
+                choose_folders(&m, &picks(&[("GAME", &gone, force)]), None, &no_steam).unwrap_err();
+            assert_eq!(
+                (ask.key.as_str(), ask.problem),
+                ("GAME", Some(PickProblem::NotAFolder))
+            );
         }
         // A relative path would mean "the current folder": never usable.
-        let ask = choose_folders(&m, &picks(&[("GAME", Path::new("relative"), true)]), None, &no_steam)
-            .unwrap_err();
+        let ask = choose_folders(
+            &m,
+            &picks(&[("GAME", Path::new("relative"), true)]),
+            None,
+            &no_steam,
+        )
+        .unwrap_err();
         assert_eq!(ask.problem, Some(PickProblem::NotAFolder));
     }
 
@@ -1076,14 +1194,23 @@ mod tests {
         assert_eq!((ask.key.as_str(), ask.problem.clone()), ("GAME", None));
 
         // Round 2: the game is picked, so now the tool is asked for.
-        let ask = choose_folders(&m, &picks(&[("GAME", &game, false)]), None, &no_steam).unwrap_err();
-        assert_eq!((ask.key.as_str(), ask.label.as_str(), ask.is_game), ("Tool", "Tool", false));
+        let ask =
+            choose_folders(&m, &picks(&[("GAME", &game, false)]), None, &no_steam).unwrap_err();
+        assert_eq!(
+            (ask.key.as_str(), ask.label.as_str(), ask.is_game),
+            ("Tool", "Tool", false)
+        );
         assert_eq!(ask.hint, "Pick the tool's folder.");
         assert_eq!(ask.problem, None);
 
         // Round 3: both picked: done.
-        let found = choose_folders(&m, &picks(&[("GAME", &game, false), ("Tool", &tool, false)]), None, &no_steam)
-            .unwrap();
+        let found = choose_folders(
+            &m,
+            &picks(&[("GAME", &game, false), ("Tool", &tool, false)]),
+            None,
+            &no_steam,
+        )
+        .unwrap();
         let keys: Vec<&str> = found.iter().map(|f| f.key.as_str()).collect();
         assert_eq!(keys, ["GAME", "Tool"]);
     }
@@ -1126,7 +1253,16 @@ mod tests {
         assert_eq!(listed[0].key, "Tool");
 
         // The player's pick wins over the saved folder.
-        let picked = choose_folders(&m, &picks(&[("Tool", &good, false)]), Some(&prev), &finds_good).unwrap();
-        assert_eq!((&picked[1].path, picked[1].source), (&good, DirSource::Manual));
+        let picked = choose_folders(
+            &m,
+            &picks(&[("Tool", &good, false)]),
+            Some(&prev),
+            &finds_good,
+        )
+        .unwrap();
+        assert_eq!(
+            (&picked[1].path, picked[1].source),
+            (&good, DirSource::Manual)
+        );
     }
 }

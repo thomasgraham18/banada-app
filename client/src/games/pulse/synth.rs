@@ -45,11 +45,21 @@ fn notes(night: &Night) -> Vec<Note> {
         let tune = &night.tunes[*tune];
         let start = group * 4 * BAR;
         // The lead holds each note until its next one.
-        let mut lead = tune.lead.iter().enumerate().filter_map(|(i, c)| Some((i, digit(*c)?))).peekable();
+        let mut lead = tune
+            .lead
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| Some((i, digit(*c)?)))
+            .peekable();
         while let Some((i, step)) = lead.next() {
             let end = lead.peek().map_or(tune.lead.len(), |n| n.0);
             let pitch = night.key + 12 + steps[step as usize % 7] + 12 * (step / 7);
-            out.push(Note { voice: Voice::Lead, at: (start + i) as f32, len: (end - i) as f32, pitch });
+            out.push(Note {
+                voice: Voice::Lead,
+                at: (start + i) as f32,
+                len: (end - i) as f32,
+                pitch,
+            });
         }
         for bar in 0..4 {
             let at = (start + bar * BAR) as f32;
@@ -65,15 +75,30 @@ fn notes(night: &Night) -> Vec<Note> {
             // Chords high in the key are played from below, or they'd squeal.
             let down = if chord[0] > 6 { 12 } else { 0 };
             for semitones in chord {
-                out.push(Note { voice: Voice::Pad, at, len: BAR as f32, pitch: night.key - down + semitones });
+                out.push(Note {
+                    voice: Voice::Pad,
+                    at,
+                    len: BAR as f32,
+                    pitch: night.key - down + semitones,
+                });
             }
             for i in 0..BAR {
                 let at = at + i as f32;
                 if let Some(t) = tune.bass.get(i).and_then(|c| tone(*c)) {
-                    out.push(Note { voice: Voice::Bass, at, len: 1.6, pitch: night.key - 24 - down + t });
+                    out.push(Note {
+                        voice: Voice::Bass,
+                        at,
+                        len: 1.6,
+                        pitch: night.key - 24 - down + t,
+                    });
                 }
                 if let Some(t) = tune.arp.get(i).and_then(|c| tone(*c)) {
-                    out.push(Note { voice: Voice::Arp, at, len: 1.5, pitch: night.key + 12 - down + t });
+                    out.push(Note {
+                        voice: Voice::Arp,
+                        at,
+                        len: 1.5,
+                        pitch: night.key + 12 - down + t,
+                    });
                 }
                 let drum = match tune.drum.get(i) {
                     Some(b'k') => Voice::Kick,
@@ -81,17 +106,31 @@ fn notes(night: &Night) -> Vec<Note> {
                     Some(b'h') => Voice::Hat,
                     _ => continue,
                 };
-                out.push(Note { voice: drum, at, len: 1.0, pitch: 0 });
+                out.push(Note {
+                    voice: drum,
+                    at,
+                    len: 1.0,
+                    pitch: 0,
+                });
             }
         }
     }
     for cue in &night.cues {
         let cell = *cue as usize / super::world::CELL as usize;
         let tune = &night.tunes[night.song[(cell / (4 * BAR)).min(night.song.len() - 1)]];
-        let chord = tune.chords.get(cell / BAR % 4).copied().unwrap_or([0, 3, 7]);
+        let chord = tune
+            .chords
+            .get(cell / BAR % 4)
+            .copied()
+            .unwrap_or([0, 3, 7]);
         // Up and down the chord, bar by bar.
         let tone = chord[cell / 2 % 3];
-        out.push(Note { voice: Voice::Bell, at: cell as f32, len: 2.0, pitch: night.key + 24 + tone % 12 });
+        out.push(Note {
+            voice: Voice::Bell,
+            at: cell as f32,
+            len: 2.0,
+            pitch: night.key + 24 + tone % 12,
+        });
     }
     out
 }
@@ -165,18 +204,25 @@ fn play(out: &mut [f32], from: usize, len: f32, note: &Note, noise: &mut u32) {
 
 fn to_samples(mix: &[f32]) -> Vec<i16> {
     // Softly held back where it gets loud, instead of cut off.
-    mix.iter().map(|s| ((s * 1.15).tanh() * 26_000.0) as i16).collect()
+    mix.iter()
+        .map(|s| ((s * 1.15).tanh() * 26_000.0) as i16)
+        .collect()
 }
 
 /// The whole Night's music. Takes a moment: not for the window's thread.
 pub fn render(night: &Night) -> Vec<i16> {
     let cell = f64::from(super::world::CELL) / night.ticks_a_second();
-    let total = ((f64::from(night.len()) / night.ticks_a_second() + f64::from(TAIL)) * f64::from(RATE)) as usize;
+    let total = ((f64::from(night.len()) / night.ticks_a_second() + f64::from(TAIL))
+        * f64::from(RATE)) as usize;
     let (mut dry, mut wet) = (vec![0.0f32; total], vec![0.0f32; total]);
     let mut noise = 0x1234_5678;
     for note in notes(night) {
         let from = (f64::from(note.at) * cell * f64::from(RATE)) as usize;
-        let bus = if matches!(note.voice, Voice::Lead | Voice::Arp | Voice::Bell) { &mut wet } else { &mut dry };
+        let bus = if matches!(note.voice, Voice::Lead | Voice::Arp | Voice::Bell) {
+            &mut wet
+        } else {
+            &mut dry
+        };
         play(bus, from, note.len * cell as f32, &note, &mut noise);
     }
     // An echo three cells later, like over a frozen bay.
@@ -191,12 +237,24 @@ pub fn render(night: &Night) -> Vec<i16> {
 /// Only the bells on the hops, all on one note: laid over a recording, which
 /// has none of its own.
 pub fn cue_bells(night: &Night, pitch: i32) -> Vec<f32> {
-    let total = ((f64::from(night.len()) / night.ticks_a_second() + f64::from(TAIL)) * f64::from(RATE)) as usize;
+    let total = ((f64::from(night.len()) / night.ticks_a_second() + f64::from(TAIL))
+        * f64::from(RATE)) as usize;
     let mut out = vec![0.0f32; total];
     let mut noise = 0x1234_5678;
     for cue in &night.cues {
         let from = (f64::from(*cue) / night.ticks_a_second() * f64::from(RATE)) as usize;
-        play(&mut out, from, 0.5, &Note { voice: Voice::Bell, at: 0.0, len: 2.0, pitch }, &mut noise);
+        play(
+            &mut out,
+            from,
+            0.5,
+            &Note {
+                voice: Voice::Bell,
+                at: 0.0,
+                len: 2.0,
+                pitch,
+            },
+            &mut noise,
+        );
     }
     out
 }
@@ -212,13 +270,37 @@ pub enum Sound {
 #[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
 pub fn sound(which: Sound) -> Vec<i16> {
     let bells = |pitches: &[i32], gap: f32| -> Vec<Note> {
-        pitches.iter().enumerate().map(|(i, p)| Note { voice: Voice::Bell, at: i as f32 * gap, len: 1.0, pitch: *p }).collect()
+        pitches
+            .iter()
+            .enumerate()
+            .map(|(i, p)| Note {
+                voice: Voice::Bell,
+                at: i as f32 * gap,
+                len: 1.0,
+                pitch: *p,
+            })
+            .collect()
     };
     let notes = match which {
         Sound::Crash => vec![
-            Note { voice: Voice::Snare, at: 0.0, len: 1.0, pitch: 0 },
-            Note { voice: Voice::Kick, at: 0.03, len: 1.0, pitch: 0 },
-            Note { voice: Voice::Bass, at: 0.05, len: 0.3, pitch: 40 },
+            Note {
+                voice: Voice::Snare,
+                at: 0.0,
+                len: 1.0,
+                pitch: 0,
+            },
+            Note {
+                voice: Voice::Kick,
+                at: 0.03,
+                len: 1.0,
+                pitch: 0,
+            },
+            Note {
+                voice: Voice::Bass,
+                at: 0.05,
+                len: 0.3,
+                pitch: 40,
+            },
         ],
         Sound::Pearl => bells(&[88, 95], 0.07),
         Sound::Home => bells(&[69, 73, 76, 81, 85, 88], 0.09),
@@ -226,7 +308,13 @@ pub fn sound(which: Sound) -> Vec<i16> {
     let mut mix = vec![0.0; (RATE as f32 * 1.4) as usize];
     let mut noise = 0x0bad_cafe;
     for n in &notes {
-        play(&mut mix, (n.at * RATE as f32) as usize, n.len, n, &mut noise);
+        play(
+            &mut mix,
+            (n.at * RATE as f32) as usize,
+            n.len,
+            n,
+            &mut noise,
+        );
     }
     if which != Sound::Crash {
         mix.iter_mut().for_each(|s| *s *= 1.6);
@@ -243,15 +331,28 @@ mod tests {
         let mut tunes = std::collections::HashSet::new();
         for n in nights() {
             let all = notes(n);
-            let of = |v: Voice| all.iter().filter(|n| n.voice == v).map(|n| (n.at as u32, n.pitch)).collect::<Vec<_>>();
+            let of = |v: Voice| {
+                all.iter()
+                    .filter(|n| n.voice == v)
+                    .map(|n| (n.at as u32, n.pitch))
+                    .collect::<Vec<_>>()
+            };
             assert!(of(Voice::Lead).len() > 60, "{}", n.name);
             assert_eq!(of(Voice::Bell).len(), n.cues.len(), "a bell for each hop");
             assert!(tunes.insert(of(Voice::Lead)));
             // Nothing too low for small speakers or too high for ears.
-            assert!(all.iter().filter(|n| n.pitch != 0).all(|n| (24..=100).contains(&n.pitch)), "{}", n.name);
+            assert!(
+                all.iter()
+                    .filter(|n| n.pitch != 0)
+                    .all(|n| (24..=100).contains(&n.pitch)),
+                "{}",
+                n.name
+            );
             // Every lead note is in the key.
             let steps = scale(n.minor);
-            assert!(of(Voice::Lead).iter().all(|(_, p)| steps.contains(&(p - n.key).rem_euclid(12))));
+            assert!(of(Voice::Lead)
+                .iter()
+                .all(|(_, p)| steps.contains(&(p - n.key).rem_euclid(12))));
         }
     }
 
@@ -265,10 +366,16 @@ mod tests {
         let loudest = pcm.iter().map(|s| s.unsigned_abs()).max().unwrap();
         assert!((12_000..=26_000).contains(&loudest), "{loudest}");
         // No bar is silent, and none is pressed flat against the ceiling.
-        let bar = (f64::from(8 * super::super::world::CELL) / n.ticks_a_second() * f64::from(RATE)) as usize;
+        let bar = (f64::from(8 * super::super::world::CELL) / n.ticks_a_second() * f64::from(RATE))
+            as usize;
         for (i, bar) in pcm.chunks(bar).take(n.ground.len() / BAR).enumerate() {
-            let mean = (bar.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / bar.len() as f64).sqrt();
-            assert!((700.0..11_000.0).contains(&mean), "bar {}: {mean:.0}", i + 1);
+            let mean =
+                (bar.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / bar.len() as f64).sqrt();
+            assert!(
+                (700.0..11_000.0).contains(&mean),
+                "bar {}: {mean:.0}",
+                i + 1
+            );
         }
     }
 
@@ -277,7 +384,12 @@ mod tests {
         for s in [Sound::Crash, Sound::Pearl, Sound::Home] {
             let pcm = sound(s);
             assert!(pcm.iter().any(|s| s.unsigned_abs() > 3000));
-            assert!(pcm[pcm.len() - 200..].iter().all(|s| s.unsigned_abs() < 900), "{s:?} is cut off");
+            assert!(
+                pcm[pcm.len() - 200..]
+                    .iter()
+                    .all(|s| s.unsigned_abs() < 900),
+                "{s:?} is cut off"
+            );
         }
     }
 
@@ -285,9 +397,15 @@ mod tests {
     #[test]
     #[ignore = "writes six WAV files"]
     fn write_tunes() {
-        let Some(dir) = std::env::var_os("BANADA_TUNES").map(std::path::PathBuf::from) else { return };
+        let Some(dir) = std::env::var_os("BANADA_TUNES").map(std::path::PathBuf::from) else {
+            return;
+        };
         for (i, n) in nights().iter().enumerate() {
-            std::fs::write(dir.join(format!("night-{}.wav", i + 1)), crate::services::sound::wav(&render(n))).unwrap();
+            std::fs::write(
+                dir.join(format!("night-{}.wav", i + 1)),
+                crate::services::sound::wav(&render(n)),
+            )
+            .unwrap();
         }
     }
 }

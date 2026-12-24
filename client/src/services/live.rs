@@ -81,7 +81,21 @@ impl<A: Table> Default for Service<A> {
 
 impl<A: Table> Service<A> {
     pub(super) fn with(site: Site<A>) -> Self {
-        Service { site, getting: None, posting: None, queue: VecDeque::new(), answer: None, asked: 0, doubt: 0, fresh: None, problem: None, failures: 0, next: Instant::now(), watching: false, seldom: false }
+        Service {
+            site,
+            getting: None,
+            posting: None,
+            queue: VecDeque::new(),
+            answer: None,
+            asked: 0,
+            doubt: 0,
+            fresh: None,
+            problem: None,
+            failures: 0,
+            next: Instant::now(),
+            watching: false,
+            seldom: false,
+        }
     }
 
     /// Asking a made-up site instead.
@@ -96,7 +110,9 @@ impl<A: Table> Service<A> {
 
     /// Left on the clock now.
     pub fn left_ms(&self) -> u64 {
-        self.answer.as_ref().map_or(0, |(a, _, at)| a.left_ms().saturating_sub(at.elapsed().as_millis() as u64))
+        self.answer.as_ref().map_or(0, |(a, _, at)| {
+            a.left_ms().saturating_sub(at.elapsed().as_millis() as u64)
+        })
     }
 
     pub fn problem(&self) -> Option<Problem> {
@@ -141,7 +157,11 @@ impl<A: Table> Service<A> {
     pub(super) fn accept(&mut self, answer: A, number: u64) {
         // The newest revision wins; a question asked after what is known
         // wins too (the site may have started over).
-        if self.answer.as_ref().is_some_and(|(a, n, _)| answer.rev() < a.rev() && number < *n) {
+        if self
+            .answer
+            .as_ref()
+            .is_some_and(|(a, n, _)| answer.rev() < a.rev() && number < *n)
+        {
             return;
         }
         self.fresh = Some(number > self.doubt);
@@ -157,20 +177,32 @@ impl<A: Table> Service<A> {
         self.problem = Some(problem);
         let secs = BACK_OFF[self.failures.min(BACK_OFF.len() - 1)];
         self.failures += 1;
-        let pause = if self.seldom && !self.watching { SELDOM } else { Duration::from_secs(secs) };
+        let pause = if self.seldom && !self.watching {
+            SELDOM
+        } else {
+            Duration::from_secs(secs)
+        };
         self.next = Instant::now() + pause;
     }
 
-    fn ask(&mut self, question: Question<A::Ask>, repaint: &(impl Fn() + Clone + Send + 'static)) -> Out<A> {
+    fn ask(
+        &mut self,
+        question: Question<A::Ask>,
+        repaint: &(impl Fn() + Clone + Send + 'static),
+    ) -> Out<A> {
         self.asked += 1;
         let (tx, rx) = mpsc::channel();
         let (site, repaint) = (self.site.clone(), repaint.clone());
         thread::spawn(move || {
-            let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| site(question))).unwrap_or(Err(Problem::Trouble));
+            let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| site(question)))
+                .unwrap_or(Err(Problem::Trouble));
             let _ = tx.send(answer);
             repaint();
         });
-        Out { answer: rx, number: self.asked }
+        Out {
+            answer: rx,
+            number: self.asked,
+        }
     }
 
     /// Take what came back.
@@ -181,7 +213,9 @@ impl<A: Table> Service<A> {
             Err(mpsc::TryRecvError::Disconnected) => Some(Err(Problem::Trouble)),
         };
         if let Some(heard) = self.posting.as_ref().and_then(|(out, _)| done(out)) {
-            let Some((out, ask)) = self.posting.take() else { return };
+            let Some((out, ask)) = self.posting.take() else {
+                return;
+            };
             match heard {
                 Ok(answer) => {
                     self.accept(answer, out.number);
@@ -200,7 +234,9 @@ impl<A: Table> Service<A> {
             }
         }
         if let Some(heard) = self.getting.as_ref().and_then(done) {
-            let Some(out) = self.getting.take() else { return };
+            let Some(out) = self.getting.take() else {
+                return;
+            };
             match heard {
                 Ok(answer) => {
                     if answer.later() {
@@ -216,7 +252,12 @@ impl<A: Table> Service<A> {
     /// Send what is waiting, and ask for the table: held while it is on screen
     /// (`watch`), once a minute while only `held` shells are about it. Returns
     /// when to be called again.
-    pub fn go(&mut self, watch: bool, held: bool, repaint: impl Fn() + Clone + Send + 'static) -> Option<Duration> {
+    pub fn go(
+        &mut self,
+        watch: bool,
+        held: bool,
+        repaint: impl Fn() + Clone + Send + 'static,
+    ) -> Option<Duration> {
         let now = Instant::now();
         // Just opened: look at once.
         if std::mem::replace(&mut self.watching, watch) != watch && watch {
@@ -233,12 +274,17 @@ impl<A: Table> Service<A> {
         }
         if self.getting.is_none() && now >= self.next {
             // Without `had` the answer comes at once.
-            let had = self.answer.as_ref().filter(|_| watch && self.problem.is_none()).map(|(a, ..)| a.rev());
-            self.next = now + match () {
-                _ if watch => PACE,
-                _ if self.seldom => SELDOM,
-                _ => KEEP,
-            };
+            let had = self
+                .answer
+                .as_ref()
+                .filter(|_| watch && self.problem.is_none())
+                .map(|(a, ..)| a.rev());
+            self.next = now
+                + match () {
+                    _ if watch => PACE,
+                    _ if self.seldom => SELDOM,
+                    _ => KEEP,
+                };
             let out = self.ask(Ok(had), &repaint);
             self.getting = Some(out);
         }
@@ -254,7 +300,13 @@ impl<A: Table> Service<A> {
     /// Is question `number` (from 1) still out? (For tests.)
     #[cfg(test)]
     pub fn waiting_on(&self, number: u64) -> bool {
-        self.posting.as_ref().is_some_and(|(out, _)| out.number == number) || self.getting.as_ref().is_some_and(|out| out.number == number)
+        self.posting
+            .as_ref()
+            .is_some_and(|(out, _)| out.number == number)
+            || self
+                .getting
+                .as_ref()
+                .is_some_and(|out| out.number == number)
     }
 
     /// How long until the next question (for tests).
@@ -283,14 +335,26 @@ mod order_tests {
         let (go, wait) = mpsc::channel::<()>();
         let wait = Mutex::new(wait);
         let site: Site<Answer> = Arc::new(move |question| match question {
-            Err(_) => Ok(Answer { rev: 100, ticket: Some(7), ..Answer::default() }),
+            Err(_) => Ok(Answer {
+                rev: 100,
+                ticket: Some(7),
+                ..Answer::default()
+            }),
             Ok(_) => {
                 let _ = wait.lock().unwrap().recv();
-                Ok(Answer { rev: 99, ..Answer::default() })
+                Ok(Answer {
+                    rev: 99,
+                    ..Answer::default()
+                })
             }
         });
         let mut service = Service::with(site);
-        service.send(Ask::Sit { game: 1, ticket: 7, kind: Kind::Chips, seat: None });
+        service.send(Ask::Sit {
+            game: 1,
+            ticket: 7,
+            kind: Kind::Chips,
+            seat: None,
+        });
         // The post and the question leave in one frame.
         service.go(true, true, || {});
         let heard = |service: &mut Service<Answer>| loop {

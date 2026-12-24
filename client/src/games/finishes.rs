@@ -33,7 +33,11 @@ pub enum Thing {
 impl Thing {
     /// Everything that can have a finish.
     pub fn all() -> impl Iterator<Item = Thing> {
-        Item::ALL.iter().map(|i| Thing::Item(*i)).chain(Decor::ALL.iter().map(|d| Thing::Decor(*d))).filter(|t| t.can())
+        Item::ALL
+            .iter()
+            .map(|i| Thing::Item(*i))
+            .chain(Decor::ALL.iter().map(|d| Thing::Decor(*d)))
+            .filter(|t| t.can())
     }
 
     pub fn can(self) -> bool {
@@ -47,7 +51,9 @@ impl Thing {
     pub fn key(self) -> String {
         match self {
             Thing::Item(item) => {
-                let word = serde_json::to_value(item).ok().and_then(|v| v.as_str().map(str::to_owned));
+                let word = serde_json::to_value(item)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_owned));
                 format!("item:{}", word.unwrap_or_default())
             }
             Thing::Decor(decor) => format!("decor:{}", decor.word()),
@@ -82,7 +88,9 @@ pub fn best(finishes: &Finishes, thing: Thing) -> u8 {
 
 /// The finish on it now.
 pub fn shown(finishes: &Finishes, thing: Thing) -> u8 {
-    finishes.get(&thing.key()).map_or(0, |f| f.shown.min(f.best).min(MOST))
+    finishes
+        .get(&thing.key())
+        .map_or(0, |f| f.shown.min(f.best).min(MOST))
 }
 
 /// The next one and its price. `None`: not yours, can't have any, or all got.
@@ -93,11 +101,14 @@ pub fn next(save: &IglooSave, thing: Thing) -> Option<(u8, Shells)> {
 
 /// Buy the next finish; it goes on at once.
 pub fn buy_finish(save: &mut IglooSave, thing: Thing) -> bool {
-    let Some((n, price)) = next(save, thing) else { return false };
+    let Some((n, price)) = next(save, thing) else {
+        return false;
+    };
     if !save.shells.pay(price) {
         return false;
     }
-    save.finishes.insert(thing.key(), Finished { best: n, shown: n });
+    save.finishes
+        .insert(thing.key(), Finished { best: n, shown: n });
     true
 }
 
@@ -110,19 +121,34 @@ pub fn show(save: &mut IglooSave, thing: Thing, n: u8) {
 
 /// How many finishes are bought, on things still owned.
 pub fn bought(save: &IglooSave) -> u32 {
-    Thing::all().filter(|t| t.owned(save)).map(|t| u32::from(best(&save.finishes, t))).sum()
+    Thing::all()
+        .filter(|t| t.owned(save))
+        .map(|t| u32::from(best(&save.finishes, t)))
+        .sum()
 }
 
 /// A bad entry is dropped, never the igloo.
 pub(super) fn lenient<'de, D: Deserializer<'de>>(d: D) -> Result<Finishes, D::Error> {
     let value = serde_json::Value::deserialize(d)?;
-    let Some(entries) = value.as_object() else { return Ok(Finishes::new()) };
-    let number = |v: &serde_json::Value, key: &str| v.get(key).and_then(serde_json::Value::as_u64).map(|n| n.min(u64::from(MOST)) as u8);
+    let Some(entries) = value.as_object() else {
+        return Ok(Finishes::new());
+    };
+    let number = |v: &serde_json::Value, key: &str| {
+        v.get(key)
+            .and_then(serde_json::Value::as_u64)
+            .map(|n| n.min(u64::from(MOST)) as u8)
+    };
     Ok(entries
         .iter()
         .filter_map(|(key, v)| {
             let (best, shown) = (number(v, "best")?, number(v, "shown")?);
-            Some((key.clone(), Finished { best, shown: shown.min(best) }))
+            Some((
+                key.clone(),
+                Finished {
+                    best,
+                    shown: shown.min(best),
+                },
+            ))
         })
         .collect())
 }
@@ -137,26 +163,46 @@ mod tests {
         assert_eq!(finish_price(250, 2), Shells::pow10(14).times(250));
         assert!(Thing::all().all(|t| finish_price(t.price(), MOST) < Shells::PURSE));
         assert_eq!(Thing::Item(Item::PaperStar).key(), "item:paper_star");
-        assert!(!Thing::Item(Item::BowTie).can() && !Thing::Item(Item::CardBacks).can() && Thing::Item(Item::Kite).can());
+        assert!(
+            !Thing::Item(Item::BowTie).can()
+                && !Thing::Item(Item::CardBacks).can()
+                && Thing::Item(Item::Kite).can()
+        );
     }
 
     #[test]
     fn bought_in_order_and_picked_among_those_owned() {
         let sled = Thing::Item(Item::Sled);
-        let mut save = IglooSave { shells: Shells::PURSE, ..Default::default() };
+        let mut save = IglooSave {
+            shells: Shells::PURSE,
+            ..Default::default()
+        };
         assert!(!buy_finish(&mut save, sled), "not yours yet");
         save.owned.push(Item::Sled);
         assert!(buy_finish(&mut save, sled) && buy_finish(&mut save, sled));
-        assert_eq!(Shells::PURSE.checked_sub(save.shells), Some(finish_price(600, 1) + finish_price(600, 2)));
+        assert_eq!(
+            Shells::PURSE.checked_sub(save.shells),
+            Some(finish_price(600, 1) + finish_price(600, 2))
+        );
         show(&mut save, sled, 0);
-        assert_eq!((best(&save.finishes, sled), shown(&save.finishes, sled), bought(&save)), (2, 0, 2));
+        assert_eq!(
+            (
+                best(&save.finishes, sled),
+                shown(&save.finishes, sled),
+                bought(&save)
+            ),
+            (2, 0, 2)
+        );
         show(&mut save, sled, 8);
         assert_eq!(shown(&save.finishes, sled), 2);
         save.shells = finish_price(600, 3).saturating_sub(1u32);
         assert!(!buy_finish(&mut save, sled) && best(&save.finishes, sled) == 2);
         save.shells = Shells::PURSE;
         while buy_finish(&mut save, sled) {}
-        assert_eq!((best(&save.finishes, sled), next(&save, sled)), (MOST, None));
+        assert_eq!(
+            (best(&save.finishes, sled), next(&save, sled)),
+            (MOST, None)
+        );
         // Taken away by a gift: no longer counted.
         save.owned.clear();
         assert_eq!(bought(&save), 0);
@@ -168,10 +214,15 @@ mod tests {
             "decor:moon": {"best": -1, "shown": 0}, "item:kite": 4, "x": {}}}"#;
         let save: IglooSave = serde_json::from_str(file).unwrap();
         assert_eq!(save.shells, Shells::from(7u32));
-        let got: Vec<(&str, u8, u8)> = save.finishes.iter().map(|(k, f)| (k.as_str(), f.best, f.shown)).collect();
+        let got: Vec<(&str, u8, u8)> = save
+            .finishes
+            .iter()
+            .map(|(k, f)| (k.as_str(), f.best, f.shown))
+            .collect();
         assert_eq!(got, [("decor:flag", 2, 2), ("item:sled", 8, 8)]);
         for bad in ["3", "[1]", "null", "\"x\""] {
-            let save: IglooSave = serde_json::from_str(&format!(r#"{{"shells": 7, "finishes": {bad}}}"#)).unwrap();
+            let save: IglooSave =
+                serde_json::from_str(&format!(r#"{{"shells": 7, "finishes": {bad}}}"#)).unwrap();
             assert!(save.finishes.is_empty() && save.shells == 7u32);
         }
     }

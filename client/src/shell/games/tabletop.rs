@@ -67,19 +67,36 @@ impl Stage {
     /// The stage in `rect` when the stage's top `head` units (big, small) are
     /// not in it: something else is drawn there, or nothing is.
     pub fn without(ctx: &egui::Context, rect: Rect, head: (f32, f32)) -> Stage {
-        Stage::sized(fit::comfort(ctx).powf(GROWS), fit::unzoomed(ctx, rect.size()), rect, head)
+        Stage::sized(
+            fit::comfort(ctx).powf(GROWS),
+            fit::unzoomed(ctx, rect.size()),
+            rect,
+            head,
+        )
     }
 
     /// `usual`: the page without Banada's zoom, which gives the size; `rect` is
     /// what it has to fit in.
     fn sized(grown: f32, usual: Vec2, rect: Rect, head: (f32, f32)) -> Stage {
-        let scale = |page: Vec2, least: Vec2, head: f32| (page.x / least.x).min(page.y / (least.y - head)).max(0.01);
+        let scale = |page: Vec2, least: Vec2, head: f32| {
+            (page.x / least.x).min(page.y / (least.y - head)).max(0.01)
+        };
         let big = scale(rect.size(), BIG, head.0);
         let small = big < BIG_LEAST;
         let (least, head, u) = if small {
-            (SMALL, head.1, scale(rect.size(), SMALL, head.1).min(SMALL_AT * grown))
+            (
+                SMALL,
+                head.1,
+                scale(rect.size(), SMALL, head.1).min(SMALL_AT * grown),
+            )
         } else {
-            (BIG, head.0, (BIG_AT * grown).min((scale(usual, BIG, head.0) * BIG_SHARE).max(BIG_AT)).min(big))
+            (
+                BIG,
+                head.0,
+                (BIG_AT * grown)
+                    .min((scale(usual, BIG, head.0) * BIG_SHARE).max(BIG_AT))
+                    .min(big),
+            )
         };
         // A big stage takes the whole width: its sides spread with it.
         let w = if small { SMALL.x } else { rect.width() / u };
@@ -87,13 +104,24 @@ impl Stage {
         // A little over the middle: under the top row it would look sunk.
         let spare = (rect.height() - (h - head) * u).max(0.0);
         let centre = rect.center() - vec2(0.0, head * u / 2.0 + spare * 0.15);
-        Stage { frame: Rect::from_center_size(centre, vec2(w, h) * u), small, u, w, h }
+        Stage {
+            frame: Rect::from_center_size(centre, vec2(w, h) * u),
+            small,
+            u,
+            w,
+            h,
+        }
     }
 
     /// The same stage moved up to `top`: a page's top row stays at its top
     /// when the page is higher than the table.
     pub fn raised(&self, top: f32) -> Stage {
-        Stage { frame: self.frame.translate(vec2(0.0, (top - self.frame.top()).min(0.0))), ..*self }
+        Stage {
+            frame: self
+                .frame
+                .translate(vec2(0.0, (top - self.frame.top()).min(0.0))),
+            ..*self
+        }
     }
 
     /// The middle, in units from the left.
@@ -103,7 +131,11 @@ impl Stage {
 
     /// `big` on a big stage, `small` on a small one.
     pub fn pick<T>(&self, big: T, small: T) -> T {
-        if self.small { small } else { big }
+        if self.small {
+            small
+        } else {
+            big
+        }
     }
 
     /// The stage's units: from its top left, at its scale.
@@ -143,7 +175,11 @@ impl Stage {
 
     /// How wide the lines across the table are, in units; they are centred.
     pub fn span(&self) -> f32 {
-        if self.small { 668.0 } else { (self.w - 80.0).min(1040.0 + self.air()) }
+        if self.small {
+            668.0
+        } else {
+            (self.w - 80.0).min(1040.0 + self.air())
+        }
     }
 
     /// The size in points of a sentence written `units` high.
@@ -173,7 +209,13 @@ pub(in crate::shell) struct Type {
 
 impl Type {
     fn new(font: FontId, spacing: f32, floor: f32, caps: bool) -> Type {
-        Type { font, spacing, floor, glow: false, caps }
+        Type {
+            font,
+            spacing,
+            floor,
+            glow: false,
+            caps,
+        }
     }
     /// A sentence.
     pub fn body(stage: &Stage, units: f32) -> Type {
@@ -206,21 +248,60 @@ impl Type {
 }
 
 fn job(words: &str, style: &Type, size: f32, color: Color32) -> LayoutJob {
-    let words = if style.caps { words.to_uppercase() } else { words.to_owned() };
-    kit::spaced_job(&words, FontId::new(size, style.font.family.clone()), color, style.spacing)
+    let words = if style.caps {
+        words.to_uppercase()
+    } else {
+        words.to_owned()
+    };
+    kit::spaced_job(
+        &words,
+        FontId::new(size, style.font.family.clone()),
+        color,
+        style.spacing,
+    )
 }
 
 /// One line that goes into `room` points: smaller, then cut short.
-fn line_galley(painter: &Painter, room: f32, words: &str, style: &Type, color: Color32) -> Arc<Galley> {
-    let shown = if style.caps { words.to_uppercase() } else { words.to_owned() };
-    fit::line(painter, room, style.floor, style.font.clone(), style.spacing, color, &shown)
+fn line_galley(
+    painter: &Painter,
+    room: f32,
+    words: &str,
+    style: &Type,
+    color: Color32,
+) -> Arc<Galley> {
+    let shown = if style.caps {
+        words.to_uppercase()
+    } else {
+        words.to_owned()
+    };
+    fit::line(
+        painter,
+        room,
+        style.floor,
+        style.font.clone(),
+        style.spacing,
+        color,
+        &shown,
+    )
 }
 
 /// Up to `rows` lines `room` wide.
-fn lines_galley(painter: &Painter, room: f32, rows: usize, words: &str, style: &Type, color: Color32, halign: Align) -> Arc<Galley> {
+fn lines_galley(
+    painter: &Painter,
+    room: f32,
+    rows: usize,
+    words: &str,
+    style: &Type,
+    color: Color32,
+    halign: Align,
+) -> Arc<Galley> {
     let lay = |size: f32| {
         let mut job = job(words, style, size, color);
-        (job.wrap.max_width, job.wrap.max_rows, job.wrap.break_anywhere) = (room.max(1.0), rows.max(1), false);
+        (
+            job.wrap.max_width,
+            job.wrap.max_rows,
+            job.wrap.break_anywhere,
+        ) = (room.max(1.0), rows.max(1), false);
         job.halign = halign;
         painter.layout_job(job)
     };
@@ -244,10 +325,22 @@ fn put(painter: &Painter, at: Pos2, galley: Arc<Galley>, style: &Type, color: Co
 }
 
 /// One line at `at`, in no more than `room` points. Returns where it went.
-pub(in crate::shell) fn words(painter: &Painter, at: Pos2, align: Align2, room: f32, words: &str, style: &Type, color: Color32) -> Rect {
+pub(in crate::shell) fn words(
+    painter: &Painter,
+    at: Pos2,
+    align: Align2,
+    room: f32,
+    words: &str,
+    style: &Type,
+    color: Color32,
+) -> Rect {
     let galley = line_galley(painter, room, words, style, color);
     // Letter spacing also follows the last letter: not part of the word.
-    let extra = galley.job.sections.first().map_or(0.0, |s| s.format.extra_letter_spacing);
+    let extra = galley
+        .job
+        .sections
+        .first()
+        .map_or(0.0, |s| s.format.extra_letter_spacing);
     let rect = align.anchor_size(at, vec2(galley.size().x - extra, galley.size().y));
     put(painter, rect.min, galley, style, color);
     rect
@@ -256,7 +349,16 @@ pub(in crate::shell) fn words(painter: &Painter, at: Pos2, align: Align2, room: 
 /// A sentence on up to `rows` lines `room` wide. `align` says which of its
 /// corners, edges or middle `at` is.
 #[allow(clippy::too_many_arguments)]
-pub(in crate::shell) fn paragraph(painter: &Painter, at: Pos2, align: Align2, room: f32, rows: usize, words: &str, style: &Type, color: Color32) -> Rect {
+pub(in crate::shell) fn paragraph(
+    painter: &Painter,
+    at: Pos2,
+    align: Align2,
+    room: f32,
+    rows: usize,
+    words: &str,
+    style: &Type,
+    color: Color32,
+) -> Rect {
     let galley = lines_galley(painter, room, rows, words, style, color, align.x());
     let size = galley.size();
     let rect = align.anchor_size(at, size);
@@ -278,24 +380,45 @@ pub(in crate::shell) enum Mark {
 
 /// `words` with a picture in front of it, placed as one.
 #[allow(clippy::too_many_arguments)]
-pub(in crate::shell) fn marked(painter: &Painter, at: Pos2, align: Align2, room: f32, mark: Mark, words: &str, style: &Type, color: Color32) -> Rect {
+pub(in crate::shell) fn marked(
+    painter: &Painter,
+    at: Pos2,
+    align: Align2,
+    room: f32,
+    mark: Mark,
+    words: &str,
+    style: &Type,
+    color: Color32,
+) -> Rect {
     let side = style.font.size;
     let gap = side * 0.3;
     let galley = line_galley(painter, (room - side - gap).max(0.0), words, style, color);
     let size = vec2(side + gap + galley.size().x, galley.size().y.max(side));
     let rect = align.anchor_size(at, size);
-    let icon = Rect::from_center_size(pos2(rect.left() + side / 2.0, rect.center().y), Vec2::splat(side));
+    let icon = Rect::from_center_size(
+        pos2(rect.left() + side / 2.0, rect.center().y),
+        Vec2::splat(side),
+    );
     match mark {
         Mark::Token => chip_token(painter, icon.center(), side, kit::pal::amber()),
     }
-    put(painter, pos2(icon.right() + gap, rect.center().y - galley.size().y / 2.0), galley, style, color);
+    put(
+        painter,
+        pos2(icon.right() + gap, rect.center().y - galley.size().y / 2.0),
+        galley,
+        style,
+        color,
+    );
     rect
 }
 
 /// Name painted words for screen readers and tests.
 pub(in crate::shell) fn named(ui: &egui::Ui, rect: Rect, words: &str) {
-    let id = ui.scope_id().with(("said", rect.min.x as i32, rect.min.y as i32));
-    ui.interact(rect, id, Sense::hover()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
+    let id = ui
+        .scope_id()
+        .with(("said", rect.min.x as i32, rect.min.y as i32));
+    ui.interact(rect, id, Sense::hover())
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
 }
 
 // --------------------------------------------------------------- Buttons ---
@@ -332,11 +455,21 @@ pub(in crate::shell) struct Action<'a> {
 impl<'a> Action<'a> {
     /// A lesser move: thin and quiet.
     pub fn new(name: &'a str, line: &'a str, color: Color32) -> Action<'a> {
-        Action { name, shows: None, line, color, state: State::Outline, big: (16.0, 14.0), small: (15.0, 13.0), heavy: false }
+        Action {
+            name,
+            shows: None,
+            line,
+            color,
+            state: State::Outline,
+            big: (16.0, 14.0),
+            small: (15.0, 13.0),
+            heavy: false,
+        }
     }
     /// The filled call to action (Deal, Next hand, ...), at its size.
     pub fn lit(mut self) -> Self {
-        (self.state, self.big, self.small, self.heavy) = (State::Lit, (30.0, 17.0), (26.0, 14.0), true);
+        (self.state, self.big, self.small, self.heavy) =
+            (State::Lit, (30.0, 17.0), (26.0, 14.0), true);
         self
     }
     /// Dashed and not to be pressed; `why` takes the line's place.
@@ -363,7 +496,13 @@ impl<'a> Action<'a> {
 
 /// Draw a button in `rect` (points): `kit`'s one button, in the stage's
 /// sizes. True: pressed. `moves`: things may move.
-pub(in crate::shell) fn action_button(ui: &mut egui::Ui, stage: &Stage, rect: Rect, action: &Action, moves: bool) -> bool {
+pub(in crate::shell) fn action_button(
+    ui: &mut egui::Ui,
+    stage: &Stage,
+    rect: Rect,
+    action: &Action,
+    moves: bool,
+) -> bool {
     let (name, line) = stage.pick(action.big, action.small);
     let parts = [Part::Words(action.shows.unwrap_or(action.name))];
     let mut button = match action.state {
@@ -381,7 +520,11 @@ pub(in crate::shell) fn action_button(ui: &mut egui::Ui, stage: &Stage, rect: Re
     button.under_ink = (action.state == State::Outline).then_some(kit::pal::muted());
     button.spacing = 0.1;
     button.radius = f32::from(kit::radius::CARD).min(rect.height() / 3.0);
-    (button.border, button.glow) = if action.heavy { (2.0, true) } else { (1.0, false) };
+    (button.border, button.glow) = if action.heavy {
+        (2.0, true)
+    } else {
+        (1.0, false)
+    };
     (button.halo, button.still) = (action.heavy, !moves);
     Fit::new(rect.min, 1.0).button(ui, rect, &button).clicked()
 }
@@ -389,8 +532,17 @@ pub(in crate::shell) fn action_button(ui: &mut egui::Ui, stage: &Stage, rect: Re
 // -------------------------------------------------------------- The room ---
 
 /// A thin line of the table, `ends` and `y` in units: it doesn't glow.
-pub(in crate::shell) fn hairline(ui: &egui::Ui, stage: &Stage, ends: (f32, f32), y: f32, color: Color32) {
-    ui.painter().line_segment([stage.at(ends.0, y), stage.at(ends.1, y)], Stroke::new(stage.len(1.5).max(1.0), color));
+pub(in crate::shell) fn hairline(
+    ui: &egui::Ui,
+    stage: &Stage,
+    ends: (f32, f32),
+    y: f32,
+    color: Color32,
+) {
+    ui.painter().line_segment(
+        [stage.at(ends.0, y), stage.at(ends.1, y)],
+        Stroke::new(stage.len(1.5).max(1.0), color),
+    );
 }
 
 /// The igloo the table stands in: its courses of ice blocks, faint, at the
@@ -415,7 +567,9 @@ fn igloo_wall(ui: &egui::Ui, stage: &Stage) {
     let mut row = 0;
     while r < far {
         const STEPS: usize = 72;
-        let points: Vec<Pos2> = (0..=STEPS).map(|i| on(r, i as f32 / STEPS as f32 * TAU / 2.0)).collect();
+        let points: Vec<Pos2> = (0..=STEPS)
+            .map(|i| on(r, i as f32 / STEPS as f32 * TAU / 2.0))
+            .collect();
         for w in points.windows(2) {
             if page.expand(4.0).contains(w[0]) || page.expand(4.0).contains(w[1]) {
                 painter.line_segment([w[0], w[1]], Stroke::new(1.0, ink(w[0])));
@@ -427,7 +581,10 @@ fn igloo_wall(ui: &egui::Ui, stage: &Stage) {
             let a = (i as f32 + 0.5 * (row % 2) as f32) / blocks * TAU / 2.0;
             let ends = [on(r, a), on(r + course, a)];
             if a <= TAU / 2.0 && ends.iter().any(|p| page.contains(*p)) {
-                painter.line_segment(ends, Stroke::new(1.0, ink(ends[0] + (ends[1] - ends[0]) / 2.0)));
+                painter.line_segment(
+                    ends,
+                    Stroke::new(1.0, ink(ends[0] + (ends[1] - ends[0]) / 2.0)),
+                );
             }
         }
         r += course;
@@ -475,7 +632,10 @@ fn right_side(end: f32, drawn: f32, least: f32, button: f32, gap: f32, wants: f3
 
 /// How the purse is written in the top row.
 fn purse_sizes(stage: &Stage) -> purse::Sizes {
-    let digits = stage.pick(stage.label(31.0).clamp(18.0, 36.0), stage.label(20.0).clamp(16.0, 24.0));
+    let digits = stage.pick(
+        stage.label(31.0).clamp(18.0, 36.0),
+        stage.label(20.0).clamp(16.0, 24.0),
+    );
     let tall = stage.pick(20.0, 16.0);
     purse::Sizes {
         digits: mono(digits),
@@ -499,12 +659,28 @@ fn switch_type(stage: &Stage) -> Type {
 /// The room each name takes in the switch, the space round it included.
 fn switch_widths(painter: &Painter, stage: &Stage, faces: &[&str]) -> Vec<f32> {
     let style = switch_type(stage);
-    faces.iter().map(|n| painter.layout_job(job(n, &style, style.font.size, kit::pal::text())).size().x + style.font.size * 1.6).collect()
+    faces
+        .iter()
+        .map(|n| {
+            painter
+                .layout_job(job(n, &style, style.font.size, kit::pal::text()))
+                .size()
+                .x
+                + style.font.size * 1.6
+        })
+        .collect()
 }
 
 /// The modes side by side as words, the chosen one underlined. `names` are
 /// their accessible names. Returns a newly picked one.
-fn switch(ui: &mut egui::Ui, stage: &Stage, at: Pos2, faces: &[&str], names: &[&str], chosen: usize) -> Option<usize> {
+fn switch(
+    ui: &mut egui::Ui,
+    stage: &Stage,
+    at: Pos2,
+    faces: &[&str],
+    names: &[&str],
+    chosen: usize,
+) -> Option<usize> {
     let painter = ui.painter().clone();
     let style = switch_type(stage);
     let widths = switch_widths(&painter, stage, faces);
@@ -515,16 +691,40 @@ fn switch(ui: &mut egui::Ui, stage: &Stage, at: Pos2, faces: &[&str], names: &[&
         let rect = Rect::from_min_size(pos2(x, at.y - tall / 2.0), vec2(wide, tall));
         x += wide;
         let response = ui.interact(rect, ui.scope_id().with(("switch", i)), Sense::click());
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i == chosen, *name));
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Button, true, i == chosen, *name)
+        });
         let on = i == chosen;
-        let color = if on { kit::pal::cyan() } else if response.hovered() { kit::pal::text() } else { kit::pal::muted() };
-        let shown = words(&painter, rect.center(), Align2::CENTER_CENTER, wide, face, &style, color);
+        let color = if on {
+            kit::pal::cyan()
+        } else if response.hovered() {
+            kit::pal::text()
+        } else {
+            kit::pal::muted()
+        };
+        let shown = words(
+            &painter,
+            rect.center(),
+            Align2::CENTER_CENTER,
+            wide,
+            face,
+            &style,
+            color,
+        );
         if on {
             let y = shown.bottom() + style.font.size * 0.4;
-            painter.line_segment([pos2(shown.left(), y), pos2(shown.right(), y)], Stroke::new(2.0, color));
+            painter.line_segment(
+                [pos2(shown.left(), y), pos2(shown.right(), y)],
+                Stroke::new(2.0, color),
+            );
         }
         if response.has_focus() {
-            painter.rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.5, kit::look().accent_hover), StrokeKind::Inside);
+            painter.rect_stroke(
+                rect,
+                kit::radius::BUTTON,
+                Stroke::new(1.5, kit::look().accent_hover),
+                StrokeKind::Inside,
+            );
         }
         if response.on_hover_cursor(CursorIcon::PointingHand).clicked() && !on {
             picked = Some(i);
@@ -538,14 +738,24 @@ const PURSE: &str = "tabletop purse";
 
 /// "All games", the title, the switch, the right-hand button and the purse.
 /// Returns what was pressed.
-pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool) -> Option<Top> {
+pub(in crate::shell) fn top_row(
+    ui: &mut egui::Ui,
+    stage: &Stage,
+    row: &TopRow,
+    moves: bool,
+) -> Option<Top> {
     igloo_wall(ui, stage);
     top_row_bare(ui, stage, row, moves)
 }
 
 /// The same without the wall behind it: for a table that draws its own room
 /// (`full_table::ice`).
-pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool) -> Option<Top> {
+pub(in crate::shell) fn top_row_bare(
+    ui: &mut egui::Ui,
+    stage: &Stage,
+    row: &TopRow,
+    moves: bool,
+) -> Option<Top> {
     let stage = &stage.raised(ui.max_rect().top());
     let mut pressed = None;
     let margin = stage.len(stage.pick(40.0, 16.0));
@@ -556,28 +766,58 @@ pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &Top
     let end = stage.frame.right() - margin;
 
     let tall = stage.len(stage.pick(36.0, 30.0)).max(26.0);
-    let back_wide = stage.len(stage.pick(136.0, 34.0)).max(stage.pick(112.0, 28.0));
+    let back_wide = stage
+        .len(stage.pick(136.0, 34.0))
+        .max(stage.pick(112.0, 28.0));
     let back = Rect::from_min_size(pos2(start, middle - tall / 2.0), vec2(back_wide, tall));
-    let all = Action::new("All games", "", kit::pal::cyan()).quiet().shows(stage.pick("‹ All games", "‹"));
+    let all = Action::new("All games", "", kit::pal::cyan())
+        .quiet()
+        .shows(stage.pick("‹ All games", "‹"));
     if action_button(ui, stage, back, &all, moves) {
         ui.data_mut(|d| d.insert_temp(egui::Id::unique(ALL_GAMES), true));
         pressed = Some(Top::AllGames);
     }
 
     let names: Vec<&str> = row.modes.iter().map(|(long, _)| *long).collect();
-    let faces: Vec<&str> = row.modes.iter().map(|(long, short)| stage.pick(*long, *short)).collect();
-    let switch_wide = if names.len() > 1 { switch_widths(&painter, stage, &faces).iter().sum() } else { 0.0 };
+    let faces: Vec<&str> = row
+        .modes
+        .iter()
+        .map(|(long, short)| stage.pick(*long, *short))
+        .collect();
+    let switch_wide = if names.len() > 1 {
+        switch_widths(&painter, stage, &faces).iter().sum()
+    } else {
+        0.0
+    };
     let button = row.right.map_or(0.0, |name| {
         let style = Type::name(stage, stage.pick(15.0, 12.0));
-        (painter.layout_job(job(name, &style, style.font.size, kit::pal::text())).size().x + 20.0).max(stage.len(stage.pick(86.0, 70.0)))
+        (painter
+            .layout_job(job(name, &style, style.font.size, kit::pal::text()))
+            .size()
+            .x
+            + 20.0)
+            .max(stage.len(stage.pick(86.0, 70.0)))
     });
     let button_gap = if row.right.is_some() { gap } else { 0.0 };
 
     // The title is written smaller before anything is crowded out.
     let title_size = stage.len(stage.pick(44.0, 29.0)).max(20.0);
     let title_room = end - back.right() - 3.0 * gap - switch_wide - button - 180.0;
-    let (title_size, _) = fit::shrink(title_size, 18.0, title_room, |size| painter.layout_no_wrap(row.title.to_owned(), kit::script(size), kit::pal::warm_white()).size().x);
-    let galley = painter.layout_no_wrap(row.title.to_owned(), kit::script(title_size), kit::pal::warm_white());
+    let (title_size, _) = fit::shrink(title_size, 18.0, title_room, |size| {
+        painter
+            .layout_no_wrap(
+                row.title.to_owned(),
+                kit::script(size),
+                kit::pal::warm_white(),
+            )
+            .size()
+            .x
+    });
+    let galley = painter.layout_no_wrap(
+        row.title.to_owned(),
+        kit::script(title_size),
+        kit::pal::warm_white(),
+    );
     let at = pos2(back.right() + gap, middle - galley.size().y / 2.0);
     let title_end = at.x + galley.size().x;
     kit::paint::glow_galley(&painter, at, &galley, kit::pal::coral_glow());
@@ -595,16 +835,36 @@ pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &Top
     // The purse as it would be written with all the room there is.
     let sizes = purse_sizes(stage);
     let wants = purse::wants(ui, &sizes, row.save);
-    let drawn = if stage.small { stage.at(456.0, 0.0).x } else { stage.at(stage.w - 420.0, 0.0).x };
+    let drawn = if stage.small {
+        stage.at(456.0, 0.0).x
+    } else {
+        stage.at(stage.w - 420.0, 0.0).x
+    };
     let (left, room) = right_side(end, drawn, x, button, button_gap, wants);
     if let Some(name) = row.right {
         let rect = Rect::from_min_size(pos2(left, middle - tall / 2.0), vec2(button, tall));
-        if action_button(ui, stage, rect, &Action::new(name, "", kit::pal::cyan()).quiet(), moves) {
+        if action_button(
+            ui,
+            stage,
+            rect,
+            &Action::new(name, "", kit::pal::cyan()).quiet(),
+            moves,
+        ) {
             pressed = Some(Top::Right);
         }
     }
     let at = pos2(end, stage.at(0.0, stage.pick(14.0, 2.0)).y);
-    let purse = purse::paint(ui, purse::Room::Column { at, wide: room, low: stage.small }, &sizes, row.save, row.note);
+    let purse = purse::paint(
+        ui,
+        purse::Room::Column {
+            at,
+            wide: room,
+            low: stage.small,
+        },
+        &sizes,
+        row.save,
+        row.note,
+    );
     ui.data_mut(|d| d.insert_temp(egui::Id::unique(PURSE), purse));
     pressed
 }
@@ -633,9 +893,19 @@ impl Ledge {
     pub fn beside(stage: &Stage) -> Ledge {
         let x0 = stage.cx() - stage.span() / 2.0;
         if stage.small {
-            Ledge { foot: pos2(x0 + 82.0, 326.0), height: 100.0, line: (x0, x0 + 164.0), bubble: (pos2(x0, 172.0), 164.0) }
+            Ledge {
+                foot: pos2(x0 + 82.0, 326.0),
+                height: 100.0,
+                line: (x0, x0 + 164.0),
+                bubble: (pos2(x0, 172.0), 164.0),
+            }
         } else {
-            Ledge { foot: pos2(x0 + 100.0, 470.0), height: 112.0, line: (x0, x0 + 200.0), bubble: (pos2(x0, 304.0), 220.0) }
+            Ledge {
+                foot: pos2(x0 + 100.0, 470.0),
+                height: 112.0,
+                line: (x0, x0 + 200.0),
+                bubble: (pos2(x0, 304.0), 220.0),
+            }
         }
     }
 }
@@ -644,17 +914,44 @@ impl Ledge {
 const WALRUS_WIDTH: f32 = 1.2;
 
 /// Mr. Walrus on his violet line, saying `says`.
-pub(in crate::shell) fn ledge(ui: &egui::Ui, stage: &Stage, ledge: &Ledge, face: Walrus, says: Option<&str>, moves: bool) {
+pub(in crate::shell) fn ledge(
+    ui: &egui::Ui,
+    stage: &Stage,
+    ledge: &Ledge,
+    face: Walrus,
+    says: Option<&str>,
+    moves: bool,
+) {
     let painter = ui.painter();
     let foot = stage.at(ledge.foot.x, ledge.foot.y);
-    igloo_art::paint_walrus(painter, foot, stage.len(ledge.height * WALRUS_WIDTH), face, super::at_the_table(ui, moves));
+    igloo_art::paint_walrus(
+        painter,
+        foot,
+        stage.len(ledge.height * WALRUS_WIDTH),
+        face,
+        super::at_the_table(ui, moves),
+    );
     let violet = kit::pal::violet();
-    hairline(ui, stage, ledge.line, ledge.foot.y, violet.gamma_multiply(0.6));
+    hairline(
+        ui,
+        stage,
+        ledge.line,
+        ledge.foot.y,
+        violet.gamma_multiply(0.6),
+    );
     let Some(says) = says else { return };
     let (corner, most) = ledge.bubble;
     let style = Type::body(stage, stage.pick(16.0, 14.0));
     let pad = vec2(0.8, 0.5) * style.font.size;
-    let galley = lines_galley(painter, stage.len(most) - 2.0 * pad.x, 4, says, &style, kit::pal::text(), Align::Min);
+    let galley = lines_galley(
+        painter,
+        stage.len(most) - 2.0 * pad.x,
+        4,
+        says,
+        &style,
+        kit::pal::text(),
+        Align::Min,
+    );
     let mut bubble = Rect::from_min_size(stage.at(corner.x, corner.y), galley.size() + 2.0 * pad);
     // Under the purse, however far down that reaches.
     if let Some(purse) = purse_place(ui) {
@@ -663,7 +960,12 @@ pub(in crate::shell) fn ledge(ui: &egui::Ui, stage: &Stage, ledge: &Ledge, face:
         }
     }
     painter.rect_filled(bubble, kit::radius::BUTTON, kit::look().ground);
-    painter.rect_stroke(bubble, kit::radius::BUTTON, Stroke::new(1.0, kit::look().line), StrokeKind::Inside);
+    painter.rect_stroke(
+        bubble,
+        kit::radius::BUTTON,
+        Stroke::new(1.0, kit::look().line),
+        StrokeKind::Inside,
+    );
     painter.galley(bubble.min + pad, galley, kit::pal::text());
     named(ui, bubble, says);
 }
@@ -673,7 +975,17 @@ pub(in crate::shell) fn ledge(ui: &egui::Ui, stage: &Stage, ledge: &Ledge, face:
 /// How it ended: large glowing words centred on `dx` from the middle at `y`,
 /// and a plain sentence under them. `shown`: 0 to 1, as it comes up.
 #[allow(clippy::too_many_arguments)]
-pub(in crate::shell) fn headline(ui: &egui::Ui, stage: &Stage, dx: f32, y: f32, room: f32, label: &str, line: &str, color: Color32, shown: f32) {
+pub(in crate::shell) fn headline(
+    ui: &egui::Ui,
+    stage: &Stage,
+    dx: f32,
+    y: f32,
+    room: f32,
+    label: &str,
+    line: &str,
+    color: Color32,
+    shown: f32,
+) {
     if shown <= 0.0 {
         return;
     }
@@ -682,11 +994,31 @@ pub(in crate::shell) fn headline(ui: &egui::Ui, stage: &Stage, dx: f32, y: f32, 
     painter.multiply_opacity(ease);
     let mut style = Type::name(stage, stage.pick(40.0, 25.0)).glowing();
     style.spacing = 0.08;
-    let top = words(&painter, stage.mid(dx, y), Align2::CENTER_TOP, stage.len(room), label, &style, color);
+    let top = words(
+        &painter,
+        stage.mid(dx, y),
+        Align2::CENTER_TOP,
+        stage.len(room),
+        label,
+        &style,
+        color,
+    );
     named(ui, top, label);
     if !line.is_empty() {
-        let under = pos2(top.center().x, top.bottom() + stage.len(stage.pick(5.0, 2.0)));
-        let said = paragraph(&painter, under, Align2::CENTER_TOP, stage.len(room), 2, line, &Type::body(stage, stage.pick(18.0, 14.0)), kit::pal::text());
+        let under = pos2(
+            top.center().x,
+            top.bottom() + stage.len(stage.pick(5.0, 2.0)),
+        );
+        let said = paragraph(
+            &painter,
+            under,
+            Align2::CENTER_TOP,
+            stage.len(room),
+            2,
+            line,
+            &Type::body(stage, stage.pick(18.0, 14.0)),
+            kit::pal::text(),
+        );
         named(ui, said, line);
     }
 }
@@ -695,7 +1027,9 @@ pub(in crate::shell) fn headline(ui: &egui::Ui, stage: &Stage, dx: f32, y: f32, 
 
 /// An arc of a circle, turns from the right going down.
 fn arc(c: Pos2, r: f32, from: f32, part: f32) -> Vec<Pos2> {
-    (0..=6).map(|i| c + Vec2::angled((from + part * i as f32 / 6.0) * TAU) * r).collect()
+    (0..=6)
+        .map(|i| c + Vec2::angled((from + part * i as f32 / 6.0) * TAU) * r)
+        .collect()
 }
 
 /// A table's own chips as a sign (never the shell), `d` points across.
@@ -703,7 +1037,10 @@ pub(in crate::shell) fn chip_token(painter: &Painter, c: Pos2, d: f32, color: Co
     let k = d / 24.0;
     painter.circle_stroke(c, 10.5 * k, Stroke::new(1.8 * k, color));
     for i in 0..6 {
-        painter.add(Shape::line(arc(c, 7.5 * k, i as f32 / 6.0, 0.083), Stroke::new(3.0 * k, color)));
+        painter.add(Shape::line(
+            arc(c, 7.5 * k, i as f32 / 6.0, 0.083),
+            Stroke::new(3.0 * k, color),
+        ));
     }
 }
 
@@ -721,7 +1058,13 @@ pub(in crate::shell) enum Shade {
 
 /// A card `rect.width()` wide: its rank and suit (snowflake 0, fish 1, moon
 /// 2, star 3), or its back (`None`; `aurora`: the bought one).
-pub(in crate::shell) fn card(painter: &Painter, rect: Rect, face: Option<(&str, u8)>, shade: Shade, aurora: bool) {
+pub(in crate::shell) fn card(
+    painter: &Painter,
+    rect: Rect,
+    face: Option<(&str, u8)>,
+    shade: Shade,
+    aurora: bool,
+) {
     let Some((rank, suit)) = face else {
         // The bought backs keep their drawing.
         if aurora {
@@ -733,12 +1076,20 @@ pub(in crate::shell) fn card(painter: &Painter, rect: Rect, face: Option<(&str, 
     };
     let w = rect.width();
     let dim = shade == Shade::Dim;
-    let edge = if shade == Shade::Lit { kit::pal::mint() } else { kit::pal::muted().gamma_multiply(if dim { 0.35 } else { 0.95 }) };
+    let edge = if shade == Shade::Lit {
+        kit::pal::mint()
+    } else {
+        kit::pal::muted().gamma_multiply(if dim { 0.35 } else { 0.95 })
+    };
     painter.rect_filled(rect, w * 0.13, kit::look().ground);
     // Only the winning cards glow.
     let glow = if shade == Shade::Lit { 0.8 } else { 0.0 };
     kit::paint::neon_rect(painter, rect, (w * 0.016).max(1.3), edge, glow);
-    let ink = if dim { kit::pal::muted().gamma_multiply(0.7) } else { kit::pal::warm_white() };
+    let ink = if dim {
+        kit::pal::muted().gamma_multiply(0.7)
+    } else {
+        kit::pal::warm_white()
+    };
     let galley = painter.layout_no_wrap(rank.to_owned(), text_strong(w * 0.46), ink);
     painter.galley(rect.min + vec2(0.1, 0.03) * w, galley, ink);
     let large = Rect::from_min_size(rect.max - vec2(0.58, 0.59) * w, Vec2::splat(w * 0.5));
@@ -754,20 +1105,44 @@ fn plain_back(painter: &Painter, rect: Rect) {
     let w = rect.width();
     let violet = kit::pal::violet();
     painter.rect_filled(rect, w * 0.13, kit::look().ground);
-    painter.rect_stroke(rect, w * 0.13, Stroke::new((w * 0.016).max(1.3), violet.gamma_multiply(0.8)), StrokeKind::Inside);
+    painter.rect_stroke(
+        rect,
+        w * 0.13,
+        Stroke::new((w * 0.016).max(1.3), violet.gamma_multiply(0.8)),
+        StrokeKind::Inside,
+    );
     let ink = Stroke::new((w * 0.022).max(1.0), violet.gamma_multiply(0.55));
     // An igloo: the dome, its floor and the door.
     let floor = rect.center() + vec2(0.0, w * 0.13);
-    let dome = |r: f32, from: Pos2| Shape::line((0..=16).map(|i| from + Vec2::angled(TAU / 2.0 * (1.0 + i as f32 / 16.0)) * r).collect(), ink);
+    let dome = |r: f32, from: Pos2| {
+        Shape::line(
+            (0..=16)
+                .map(|i| from + Vec2::angled(TAU / 2.0 * (1.0 + i as f32 / 16.0)) * r)
+                .collect(),
+            ink,
+        )
+    };
     painter.add(dome(w * 0.27, floor));
     painter.add(dome(w * 0.09, floor + vec2(w * 0.07, 0.0)));
-    painter.line_segment([floor - vec2(w * 0.32, 0.0), floor + vec2(w * 0.32, 0.0)], ink);
+    painter.line_segment(
+        [floor - vec2(w * 0.32, 0.0), floor + vec2(w * 0.32, 0.0)],
+        ink,
+    );
 }
 
 /// The place of a card still to come: dashed, with what it will be.
 pub(in crate::shell) fn card_place(painter: &Painter, stage: &Stage, rect: Rect, label: &str) {
     fit::dashed(painter, rect, rect.width() * 0.11, 1.5, kit::look().line);
-    paragraph(painter, rect.center(), Align2::CENTER_CENTER, rect.width() - 8.0, 3, label, &Type::body(stage, 16.0), kit::pal::muted());
+    paragraph(
+        painter,
+        rect.center(),
+        Align2::CENTER_CENTER,
+        rect.width() - 8.0,
+        3,
+        label,
+        &Type::body(stage, 16.0),
+        kit::pal::muted(),
+    );
 }
 
 #[cfg(test)]
@@ -797,11 +1172,20 @@ mod tests {
     fn a_table_takes_the_same_share_of_common_screens_and_zoom_changes_it() {
         let share = |high: f32| {
             let page = Rect::from_min_size(Pos2::ZERO, vec2(high * 1.6, high - 36.0));
-            let grown = (1.0 + (high / 1080.0 - 1.0) * 0.6f32).clamp(1.0, 1.35).powf(GROWS);
-            Stage::sized(grown, page.size(), page, (0.0, 0.0)).frame.height() / page.height()
+            let grown = (1.0 + (high / 1080.0 - 1.0) * 0.6f32)
+                .clamp(1.0, 1.35)
+                .powf(GROWS);
+            Stage::sized(grown, page.size(), page, (0.0, 0.0))
+                .frame
+                .height()
+                / page.height()
         };
         for high in [1080.0, 1200.0, 1440.0, 1600.0] {
-            assert!((0.70..0.84).contains(&share(high)), "{high}: {}", share(high));
+            assert!(
+                (0.70..0.84).contains(&share(high)),
+                "{high}: {}",
+                share(high)
+            );
         }
         // Zoomed to 125 %: less room in points, the same size in them, so larger.
         let usual = vec2(1660.0, 1044.0);
@@ -818,7 +1202,10 @@ mod tests {
         assert!(!stage(1010.0, 750.0).small);
         // The smallest window.
         let s = stage(700.0, 624.0);
-        assert_eq!((s.small, s.u, s.w, s.h, s.span()), (true, 1.0, 700.0, 624.0, 668.0));
+        assert_eq!(
+            (s.small, s.u, s.w, s.h, s.span()),
+            (true, 1.0, 700.0, 624.0, 668.0)
+        );
         let s = stage(1300.0, 624.0);
         assert_eq!((s.u, s.frame.left()), (1.0, 10.0 + 300.0));
         assert_eq!(s.pick("big", "small"), "small");
@@ -834,23 +1221,38 @@ mod tests {
         let whole = stage(1660.0, 1044.0);
         let under = Rect::from_min_max(pos2(10.0, 20.0 + 80.0 * whole.u), pos2(1670.0, 1064.0));
         let s = Stage::sized(1.0, under.size(), under, (80.0, 48.0));
-        assert!((s.frame.top() - whole.frame.top()).abs() < 0.01 && s.u == whole.u, "{s:?} {whole:?}");
+        assert!(
+            (s.frame.top() - whole.frame.top()).abs() < 0.01 && s.u == whole.u,
+            "{s:?} {whole:?}"
+        );
     }
 
     #[test]
     fn words_are_never_unreadably_small() {
         let s = stage(350.0, 312.0);
-        assert_eq!((s.u, s.font(18.0), s.label(12.0)), (0.5, LEAST_WORDS, LEAST_LABEL));
+        assert_eq!(
+            (s.u, s.font(18.0), s.label(12.0)),
+            (0.5, LEAST_WORDS, LEAST_LABEL)
+        );
         assert_eq!((s.font(40.0), s.label(30.0)), (20.0, 15.0));
     }
 
     #[test]
     fn the_button_makes_way_for_a_long_purse() {
         // Room to spare: it stands where it is drawn.
-        assert_eq!(right_side(1000.0, 600.0, 400.0, 100.0, 10.0, 200.0), (600.0, 290.0));
+        assert_eq!(
+            right_side(1000.0, 600.0, 400.0, 100.0, 10.0, 200.0),
+            (600.0, 290.0)
+        );
         // A longer purse pushes it left, as far as the switch lets it.
-        assert_eq!(right_side(1000.0, 600.0, 400.0, 100.0, 10.0, 350.0), (540.0, 350.0));
-        assert_eq!(right_side(1000.0, 600.0, 400.0, 100.0, 10.0, 900.0), (400.0, 490.0));
+        assert_eq!(
+            right_side(1000.0, 600.0, 400.0, 100.0, 10.0, 350.0),
+            (540.0, 350.0)
+        );
+        assert_eq!(
+            right_side(1000.0, 600.0, 400.0, 100.0, 10.0, 900.0),
+            (400.0, 490.0)
+        );
     }
 
     /// Everything at the small stage and two big ones, with a purse of 31
@@ -859,25 +1261,106 @@ mod tests {
     fn the_pieces_draw() {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
-        let save = IglooSave { shells: Shells::pow10(30), ..IglooSave::default() };
-        for size in [vec2(700.0, 624.0), vec2(1400.0, 760.0), vec2(3180.0, 1360.0)] {
+        let save = IglooSave {
+            shells: Shells::pow10(30),
+            ..IglooSave::default()
+        };
+        for size in [
+            vec2(700.0, 624.0),
+            vec2(1400.0, 760.0),
+            vec2(3180.0, 1360.0),
+        ] {
             for _ in 0..2 {
-                let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                    ..Default::default()
+                };
                 ctx.run_ui(input, |ui| {
                     let s = Stage::new(ui.ctx(), ui.max_rect());
-                    let row = TopRow { title: "Igloo Hold'em", modes: &[("Solo", "Solo"), ("Friends' table", "Friends")], chosen: 0, right: Some("Leave game"), save: &save, note: Some(("not used here, this table has its own chips", kit::pal::muted())) };
+                    let row = TopRow {
+                        title: "Igloo Hold'em",
+                        modes: &[("Solo", "Solo"), ("Friends' table", "Friends")],
+                        chosen: 0,
+                        right: Some("Leave game"),
+                        save: &save,
+                        note: Some((
+                            "not used here, this table has its own chips",
+                            kit::pal::muted(),
+                        )),
+                    };
                     assert_eq!(top_row(ui, &s, &row, true), None);
-                    ledge(ui, &s, &Ledge::beside(&s), Walrus::Calm, Some("Evening. How much are you in for?"), false);
-                    assert!(!action_button(ui, &s, s.mid_area(-100.0, 300.0, 200.0, 80.0), &Action::new("Hit", "take a card", kit::pal::mint()), true));
-                    assert!(!action_button(ui, &s, s.mid_area(-45.0, 400.0, 90.0, 40.0), &Action::new("Split", "", kit::pal::violet()).cant("needs two equal cards"), true));
-                    headline(ui, &s, 0.0, 350.0, 600.0, "You win 1.8B", "Your 19 beats his 18.", kit::pal::mint(), 1.0);
-                    card(ui.painter(), s.area(0.0, 0.0, 80.0, 112.0), Some(("10", 1)), Shade::Dim, false);
+                    ledge(
+                        ui,
+                        &s,
+                        &Ledge::beside(&s),
+                        Walrus::Calm,
+                        Some("Evening. How much are you in for?"),
+                        false,
+                    );
+                    assert!(!action_button(
+                        ui,
+                        &s,
+                        s.mid_area(-100.0, 300.0, 200.0, 80.0),
+                        &Action::new("Hit", "take a card", kit::pal::mint()),
+                        true
+                    ));
+                    assert!(!action_button(
+                        ui,
+                        &s,
+                        s.mid_area(-45.0, 400.0, 90.0, 40.0),
+                        &Action::new("Split", "", kit::pal::violet()).cant("needs two equal cards"),
+                        true
+                    ));
+                    headline(
+                        ui,
+                        &s,
+                        0.0,
+                        350.0,
+                        600.0,
+                        "You win 1.8B",
+                        "Your 19 beats his 18.",
+                        kit::pal::mint(),
+                        1.0,
+                    );
+                    card(
+                        ui.painter(),
+                        s.area(0.0, 0.0, 80.0, 112.0),
+                        Some(("10", 1)),
+                        Shade::Dim,
+                        false,
+                    );
                     card_place(ui.painter(), &s, s.area(90.0, 0.0, 62.0, 87.0), "next card");
-                    marked(ui.painter(), s.mid(0.0, 200.0), Align2::CENTER_TOP, 100.0, Mark::Token, "bet 60", &Type::strong(&s, 20.0), kit::pal::amber());
+                    marked(
+                        ui.painter(),
+                        s.mid(0.0, 200.0),
+                        Align2::CENTER_TOP,
+                        100.0,
+                        Mark::Token,
+                        "bet 60",
+                        &Type::strong(&s, 20.0),
+                        kit::pal::amber(),
+                    );
                     let long = "a very long sentence that has no hope of fitting";
-                    let r = words(ui.painter(), pos2(0.0, 0.0), Align2::LEFT_TOP, 90.0, long, &Type::body(&s, 18.0), kit::pal::text());
+                    let r = words(
+                        ui.painter(),
+                        pos2(0.0, 0.0),
+                        Align2::LEFT_TOP,
+                        90.0,
+                        long,
+                        &Type::body(&s, 18.0),
+                        kit::pal::text(),
+                    );
                     assert!(r.width() <= 90.5, "{r:?}");
-                    let r = paragraph(ui.painter(), pos2(0.0, 0.0), Align2::LEFT_TOP, 90.0, 2, long, &Type::body(&s, 18.0), kit::pal::text());
+                    let r = paragraph(
+                        ui.painter(),
+                        pos2(0.0, 0.0),
+                        Align2::LEFT_TOP,
+                        90.0,
+                        2,
+                        long,
+                        &Type::body(&s, 18.0),
+                        kit::pal::text(),
+                    );
                     assert!(r.width() <= 90.5 && r.height() < 60.0, "{r:?}");
                 })
                 .textures_delta

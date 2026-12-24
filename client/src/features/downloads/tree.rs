@@ -89,11 +89,14 @@ impl Tree {
                     return Err(format!("{path} is inside a file"));
                 }
                 node.size = node.size.saturating_add(file.size);
-                node = node.children.entry((*part).to_owned()).or_insert_with(|| Node {
-                    name: (*part).to_owned(),
-                    path: so_far.clone(),
-                    ..Node::default()
-                });
+                node = node
+                    .children
+                    .entry((*part).to_owned())
+                    .or_insert_with(|| Node {
+                        name: (*part).to_owned(),
+                        path: so_far.clone(),
+                        ..Node::default()
+                    });
                 if depth == parts.len() - 1 {
                     if node.file.is_some() || !node.children.is_empty() {
                         return Err(format!("{path} is listed twice"));
@@ -103,7 +106,10 @@ impl Tree {
                 }
             }
         }
-        Ok(Tree { root, files: manifest.files.clone() })
+        Ok(Tree {
+            root,
+            files: manifest.files.clone(),
+        })
     }
 
     pub fn all_paths(&self) -> BTreeSet<String> {
@@ -145,7 +151,11 @@ impl Tree {
                     Some((path.strip_prefix(&prefix)?.to_owned(), entry.clone()))
                 })
                 .collect();
-            out.push(Pick { name: node.name.clone(), is_folder: true, files });
+            out.push(Pick {
+                name: node.name.clone(),
+                is_folder: true,
+                files,
+            });
             return;
         }
         for child in node.children.values() {
@@ -182,7 +192,12 @@ mod tests {
 
     #[test]
     fn whole_folders_are_picked_as_folders() {
-        let m = manifest(&[("Kit/README.txt", 10), ("Kit/docs/a.txt", 5), ("Kit/docs/b.txt", 7), ("loose.txt", 1)]);
+        let m = manifest(&[
+            ("Kit/README.txt", 10),
+            ("Kit/docs/a.txt", 5),
+            ("Kit/docs/b.txt", 7),
+            ("loose.txt", 1),
+        ]);
         let tree = Tree::new(&m).unwrap();
         assert_eq!(tree.root.size, 23);
         assert_eq!(tree.root.children["Kit"].size, 22);
@@ -192,7 +207,10 @@ mod tests {
         assert_eq!((all[0].name.as_str(), all[0].is_folder), ("Kit", true));
         let inside: Vec<&str> = all[0].files.iter().map(|(p, _)| p.as_str()).collect();
         assert_eq!(inside, ["README.txt", "docs/a.txt", "docs/b.txt"]);
-        assert_eq!((all[1].name.as_str(), all[1].is_folder), ("loose.txt", false));
+        assert_eq!(
+            (all[1].name.as_str(), all[1].is_folder),
+            ("loose.txt", false)
+        );
 
         // Part of Kit: its full sub-folder and a lone file.
         let some = tree.picks(&set(&["Kit/docs/a.txt", "Kit/docs/b.txt"]));

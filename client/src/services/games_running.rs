@@ -61,7 +61,12 @@ impl GameWatch {
         self.start(!packs.is_empty(), Some(packs), wake);
     }
 
-    fn start(&mut self, on: bool, packs: Option<Vec<Pack>>, wake: impl FnOnce() -> Box<dyn Fn() + Send>) {
+    fn start(
+        &mut self,
+        on: bool,
+        packs: Option<Vec<Pack>>,
+        wake: impl FnOnce() -> Box<dyn Fn() + Send>,
+    ) {
         // A test run doesn't look through whoever's PC it runs on.
         if !on || cfg!(feature = "ui-testing") || super::pretend::on() {
             self.watch = None;
@@ -69,14 +74,25 @@ impl GameWatch {
             let (stop, stopped) = mpsc::channel();
             let found = Arc::new(Mutex::new(None));
             let (tell, wake, wanted) = (found.clone(), wake(), packs.clone());
-            let _ = thread::Builder::new().name("games".into()).spawn(move || run(&stopped, wanted.as_deref(), &tell, &*wake));
-            self.watch = Some(Watch { packs, _stop: stop, found });
+            let _ = thread::Builder::new()
+                .name("games".into())
+                .spawn(move || run(&stopped, wanted.as_deref(), &tell, &*wake));
+            self.watch = Some(Watch {
+                packs,
+                _stop: stop,
+                found,
+            });
         }
     }
 
     /// The game being played, as last seen.
     pub fn game(&self) -> Option<Game> {
-        self.watch.as_ref()?.found.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.watch
+            .as_ref()?
+            .found
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -86,16 +102,33 @@ fn modded(packs: &[Pack]) -> Vec<Modded> {
     packs
         .iter()
         .map(|(id, pack, game)| {
-            let receipt = data.as_ref().ok().and_then(|d| receipt::load(d, id).ok().flatten());
-            let folders = receipt.iter().flat_map(|r| r.locations.values()).map(|p| p.to_string_lossy().into_owned()).collect();
-            Modded { pack: pack.clone(), game: game.clone(), folders }
+            let receipt = data
+                .as_ref()
+                .ok()
+                .and_then(|d| receipt::load(d, id).ok().flatten());
+            let folders = receipt
+                .iter()
+                .flat_map(|r| r.locations.values())
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect();
+            Modded {
+                pack: pack.clone(),
+                game: game.clone(),
+                folders,
+            }
         })
         .collect()
 }
 
-fn run(stopped: &Receiver<()>, packs: Option<&[Pack]>, found: &Mutex<Option<Game>>, wake: &dyn Fn()) {
-    let epic = PathBuf::from(std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into()))
-        .join(r"Epic\EpicGamesLauncher\Data\Manifests");
+fn run(
+    stopped: &Receiver<()>,
+    packs: Option<&[Pack]>,
+    found: &Mutex<Option<Game>>,
+    wake: &dyn Fn(),
+) {
+    let epic =
+        PathBuf::from(std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into()))
+            .join(r"Epic\EpicGamesLauncher\Data\Manifests");
     let mut before: Option<Game> = None;
     loop {
         // Read afresh each time: games come and go.
@@ -104,8 +137,14 @@ fn run(stopped: &Receiver<()>, packs: Option<&[Pack]>, found: &Mutex<Option<Game
             installed = running::modded(&installed, &modded(packs));
         }
         let programs = processes::paths();
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let game = running::pick(before.as_ref(), &running::running(&programs, &installed), now);
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let game = running::pick(
+            before.as_ref(),
+            &running::running(&programs, &installed),
+            now,
+        );
         if game != before {
             before.clone_from(&game);
             *found.lock().unwrap_or_else(PoisonError::into_inner) = game;

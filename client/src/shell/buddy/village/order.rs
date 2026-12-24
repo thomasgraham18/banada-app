@@ -12,13 +12,29 @@ const KEPT: usize = 64;
 /// Each of `friends` (their key, and whether they are here) their number, in
 /// the order given. New ones join `kept` at its end; when every drawn plot is
 /// taken, they take over one whose friend is no longer `listed`.
-pub fn settle(kept: &mut Vec<VillagePlot>, friends: &[(&str, bool)], listed: Option<&[String]>, today: &str) -> Vec<usize> {
-    let mut new: Vec<&str> = friends.iter().map(|f| f.0).filter(|key| !kept.iter().any(|p| p.key == *key)).collect();
+pub fn settle(
+    kept: &mut Vec<VillagePlot>,
+    friends: &[(&str, bool)],
+    listed: Option<&[String]>,
+    today: &str,
+) -> Vec<usize> {
+    let mut new: Vec<&str> = friends
+        .iter()
+        .map(|f| f.0)
+        .filter(|key| !kept.iter().any(|p| p.key == *key))
+        .collect();
     new.sort_unstable();
     for key in new {
-        let gone = |p: &VillagePlot| listed.is_some_and(|l| !l.contains(&p.key)) && !friends.iter().any(|f| f.0 == p.key);
-        let free = (kept.len() >= MOST_PLOTS).then(|| kept.iter().position(gone)).flatten();
-        let plot = VillagePlot { key: key.to_owned(), here: String::new() };
+        let gone = |p: &VillagePlot| {
+            listed.is_some_and(|l| !l.contains(&p.key)) && !friends.iter().any(|f| f.0 == p.key)
+        };
+        let free = (kept.len() >= MOST_PLOTS)
+            .then(|| kept.iter().position(gone))
+            .flatten();
+        let plot = VillagePlot {
+            key: key.to_owned(),
+            here: String::new(),
+        };
         match free {
             Some(n) => kept[n] = plot,
             None if kept.len() < KEPT => kept.push(plot),
@@ -53,8 +69,18 @@ pub struct Plots {
 pub fn arrange(numbers: &[usize]) -> Plots {
     let last = MOST_PLOTS - 1;
     let past = numbers.iter().any(|n| *n > last);
-    let sharing: Vec<usize> = (0..numbers.len()).filter(|&i| past && numbers[i] >= last).collect();
-    let mut plots = Plots { count: numbers.iter().map(|n| n + 1).max().unwrap_or(0).min(MOST_PLOTS), ..Plots::default() };
+    let sharing: Vec<usize> = (0..numbers.len())
+        .filter(|&i| past && numbers[i] >= last)
+        .collect();
+    let mut plots = Plots {
+        count: numbers
+            .iter()
+            .map(|n| n + 1)
+            .max()
+            .unwrap_or(0)
+            .min(MOST_PLOTS),
+        ..Plots::default()
+    };
     for (i, &n) in numbers.iter().enumerate() {
         if !sharing.contains(&i) {
             plots.drawn.push((n, i));
@@ -69,7 +95,15 @@ pub fn arrange(numbers: &[usize]) -> Plots {
 
 /// "Away since Tuesday", from the day they were last here.
 pub fn away_words(here: &str, today: &str) -> String {
-    const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const DAYS: [&str; 7] = [
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+    ];
     if here.is_empty() {
         return "Away".to_owned();
     }
@@ -78,7 +112,10 @@ pub fn away_words(here: &str, today: &str) -> String {
         1..=6 => format!("Away since {}", DAYS[weekday(here) as usize % 7]),
         _ => match crate::shell::buddy::day_words(here) {
             // Without the year.
-            Some(day) => format!("Away since {}", day.rsplit_once(' ').map_or(day.as_str(), |d| d.0)),
+            Some(day) => format!(
+                "Away since {}",
+                day.rsplit_once(' ').map_or(day.as_str(), |d| d.0)
+            ),
             None => "Away".to_owned(),
         },
     }
@@ -105,7 +142,10 @@ mod tests {
         assert_eq!(numbers(&mut kept, &["jo", "sam"], &all), [2, 1]);
         // In another order, and with one gone from view.
         assert_eq!(numbers(&mut kept, &["sam", "jo", "kim"], &all), [1, 2, 0]);
-        assert_eq!(kept.iter().map(|p| p.key.as_str()).collect::<Vec<_>>(), ["kim", "sam", "jo"]);
+        assert_eq!(
+            kept.iter().map(|p| p.key.as_str()).collect::<Vec<_>>(),
+            ["kim", "sam", "jo"]
+        );
         assert_eq!(kept[0].here, "2026-12-23");
     }
 
@@ -129,9 +169,15 @@ mod tests {
     #[test]
     fn those_past_the_last_plot_are_counted_on_it() {
         let drawn = arrange(&(0..16).collect::<Vec<_>>());
-        assert_eq!((drawn.count, drawn.drawn.len(), drawn.rest.len()), (16, 16, 0));
+        assert_eq!(
+            (drawn.count, drawn.drawn.len(), drawn.rest.len()),
+            (16, 16, 0)
+        );
         let more = arrange(&(0..20).collect::<Vec<_>>());
-        assert_eq!((more.count, more.drawn.len(), more.rest.clone()), (16, 15, (15..20).collect()));
+        assert_eq!(
+            (more.count, more.drawn.len(), more.rest.clone()),
+            (16, 15, (15..20).collect())
+        );
         // One past it, and its own plot empty: they stand there.
         assert_eq!(arrange(&[0, 17]).drawn, [(0, 0), (15, 1)]);
         assert_eq!(arrange(&[2]).count, 3);

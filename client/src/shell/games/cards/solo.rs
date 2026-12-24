@@ -22,9 +22,9 @@ pub(in crate::shell::games) mod fly;
 #[cfg(debug_assertions)]
 mod preview;
 pub(in crate::shell::games) mod show;
-pub(in crate::shell::games) mod words;
 #[cfg(test)]
 mod tests;
+pub(in crate::shell::games) mod words;
 
 use show::{Show, Step};
 use words::{move_words, result_of, worth};
@@ -96,7 +96,10 @@ fn kind_at(kind: SideKind) -> u8 {
 }
 
 fn hand_spot(hand: usize, of: usize) -> Spot {
-    Spot::Hand { hand: hand as u8, of: of as u8 }
+    Spot::Hand {
+        hand: hand as u8,
+        of: of as u8,
+    }
 }
 
 /// Where side chip `i` of `show` lies, and how wide: right of one hand alone,
@@ -110,7 +113,16 @@ fn side_spot(show: &Show, i: usize) -> (Spot, Width) {
     let at = show.hands_at(spot);
     let slot = show.sides[..i].iter().filter(|s| s.spot == spot).count();
     let count = show.sides.iter().filter(|s| s.spot == spot).count();
-    (Spot::SideUnder { from: at.start as u8, hands: at.len() as u8, of: of as u8, slot: slot as u8, count: count as u8 }, Width::UNDER)
+    (
+        Spot::SideUnder {
+            from: at.start as u8,
+            hands: at.len() as u8,
+            of: of as u8,
+            slot: slot as u8,
+            count: count as u8,
+        },
+        Width::UNDER,
+    )
 }
 
 fn side_pile(spot: usize, kind: SideKind) -> Pile {
@@ -120,7 +132,12 @@ fn side_pile(spot: usize, kind: SideKind) -> Pile {
 impl Solo {
     /// What stays when the page is left.
     pub fn kept(&mut self) -> Solo {
-        Solo { bets: std::mem::take(&mut self.bets), owes: self.owes, hand: self.hand, ..Solo::default() }
+        Solo {
+            bets: std::mem::take(&mut self.bets),
+            owes: self.owes,
+            hand: self.hand,
+            ..Solo::default()
+        }
     }
 
     /// Another way to play is chosen: what is found on the table when this one
@@ -131,17 +148,25 @@ impl Solo {
 
     /// Is what lies on the table still on its way to what the save says?
     pub fn busy(&self, table: &Table) -> bool {
-        self.unsaved || self.show.as_ref().is_some_and(|s| s.stage < show::Stage::Result && s.next(table).is_some())
+        self.unsaved
+            || self
+                .show
+                .as_ref()
+                .is_some_and(|s| s.stage < show::Stage::Result && s.next(table).is_some())
     }
 
     /// No hand is shown: the bet, the chips and Deal.
     fn betting(&self) -> bool {
-        self.show.as_ref().is_none_or(|s| !s.started || s.stage == show::Stage::Cleared)
+        self.show
+            .as_ref()
+            .is_none_or(|s| !s.started || s.stage == show::Stage::Cleared)
     }
 
     /// The result, once it is said.
     fn resulting(&self) -> bool {
-        self.show.as_ref().is_some_and(|s| s.stage >= show::Stage::Result && s.stage < show::Stage::Cleared)
+        self.show
+            .as_ref()
+            .is_some_and(|s| s.stage >= show::Stage::Result && s.stage < show::Stage::Cleared)
     }
 
     /// What was just done at the table: a new deal begins its own show.
@@ -198,7 +223,8 @@ impl Solo {
     /// Keep the bets in today's chips and within the purse.
     fn mind_the_bets(&mut self, save: &IglooSave) {
         let unit = economy::bet_unit(save);
-        self.bets.remember(&Solo::last_bets(&save.table), save.table_unit);
+        self.bets
+            .remember(&Solo::last_bets(&save.table), save.table_unit);
         self.bets.at(unit, rules::chips_in(save.shells, unit));
         self.bets.treat = self.bets.treat.filter(|t| t.count(save) > 0);
     }
@@ -232,7 +258,12 @@ impl Solo {
             show.forward(table, Some(Step::Home));
             if table.over() {
                 self.result_at = Some(time);
-                self.ready_at = time + if show.hands.len() > 1 { SPLIT_STANDS } else { STANDS };
+                self.ready_at = time
+                    + if show.hands.len() > 1 {
+                        SPLIT_STANDS
+                    } else {
+                        STANDS
+                    };
             }
         }
         let cleared = show.stage == show::Stage::Cleared;
@@ -257,7 +288,9 @@ impl Solo {
         }
         // (More steps than any table asks for.)
         for _ in 0..200 {
-            let Some(step) = self.show.as_ref().and_then(|s| s.next(table)) else { return };
+            let Some(step) = self.show.as_ref().and_then(|s| s.next(table)) else {
+                return;
+            };
             if !fly::due(step, time, self.ready_at, desk.moves) {
                 break;
             }
@@ -269,13 +302,16 @@ impl Solo {
             let long = self.show.as_ref().is_some_and(|s| s.hands.len() > 1);
             fly::after(&mut self.ready_at, step, wait, time, desk.moves, long);
         }
-        ui.ctx().request_repaint_after(Duration::from_secs_f64((self.ready_at - time).max(0.0)));
+        ui.ctx()
+            .request_repaint_after(Duration::from_secs_f64((self.ready_at - time).max(0.0)));
     }
 
     /// Take one step, and send what it moves. Returns how long to look at it.
     fn take(&mut self, step: Step, save: &IglooSave, time: f64) -> f64 {
         let table = &save.table;
-        let Some(mut show) = self.show.take() else { return 0.0 };
+        let Some(mut show) = self.show.take() else {
+            return 0.0;
+        };
         let before = show.clone();
         show.apply(step, table);
         let wait = show.wait(step, table);
@@ -302,14 +338,20 @@ impl Solo {
         }
         let gain = shown.table.gain();
         let net = gain.shells + gain.sardines + gain.salmon;
-        let money = Money { unit: shown.table_unit, play: false };
+        let money = Money {
+            unit: shown.table_unit,
+            play: false,
+        };
         let words = match gain.shells {
             0 => change(gain, shown.table_unit),
             _ => signed(gain, money),
         };
         // Small: the note takes "Your shells"'s place, so it says whose.
         let words = match small {
-            true if gain.shells < 0 => format!("You lost {}", money.named(gain.shells.unsigned_abs() as u32)),
+            true if gain.shells < 0 => format!(
+                "You lost {}",
+                money.named(gain.shells.unsigned_abs() as u32)
+            ),
             true if !words.is_empty() => format!("You got {words}"),
             _ => words,
         };
@@ -339,11 +381,16 @@ impl Solo {
             Some(Full::Pile(spot)) => {
                 let place = place_at(spot);
                 let has = self.bets.on[spot].main > 0;
-                self.scene.nudge(if has { Nudge::Pile(Pile::Bet(place)) } else { Nudge::Ring(place) });
+                self.scene.nudge(if has {
+                    Nudge::Pile(Pile::Bet(place))
+                } else {
+                    Nudge::Ring(place)
+                });
             }
             Some(Full::Ring(spot)) => self.scene.nudge(Nudge::Ring(place_at(spot))),
             Some(Full::Side(spot, side)) => {
-                self.scene.nudge(Nudge::Pile(Pile::Side(place_at(spot), side as u8)));
+                self.scene
+                    .nudge(Nudge::Pile(Pile::Side(place_at(spot), side as u8)));
                 if spot == MIDDLE && !self.bets.outer() {
                     self.scene.nudge(Nudge::Label(side as u8));
                 }
@@ -365,10 +412,32 @@ impl Solo {
         let was: [PlaceBet; 3] = if had_treat { Default::default() } else { was };
         for (spot, (is, was)) in self.bets.on.iter().zip(was).enumerate() {
             let place = place_at(spot);
-            let mut piles = vec![(Pile::Bet(place), Spot::Bet(place), Width::BET, is.main, was.main)];
-            piles.extend((0..3u8).map(|i| (Pile::Side(place, i), Spot::Tab(place, i), Width::SIDE, is.sides[usize::from(i)], was.sides[usize::from(i)])));
+            let mut piles = vec![(
+                Pile::Bet(place),
+                Spot::Bet(place),
+                Width::BET,
+                is.main,
+                was.main,
+            )];
+            piles.extend((0..3u8).map(|i| {
+                (
+                    Pile::Side(place, i),
+                    Spot::Tab(place, i),
+                    Width::SIDE,
+                    is.sides[usize::from(i)],
+                    was.sides[usize::from(i)],
+                )
+            }));
             for (pile, at, wide, is, was) in piles {
-                fly::moved(&mut self.scene, now, pile, (from, width), (at, wide), is, was);
+                fly::moved(
+                    &mut self.scene,
+                    now,
+                    pile,
+                    (from, width),
+                    (at, wide),
+                    is,
+                    was,
+                );
             }
         }
     }
@@ -376,10 +445,19 @@ impl Solo {
 
 impl Cards {
     /// Solo's page: the table over all of it, then the top row over that.
-    pub(super) fn solo_page(&mut self, ui: &mut egui::Ui, stage: &Stage, desk: &mut Desk, offered: bool, time: f64) -> Option<Nav> {
+    pub(super) fn solo_page(
+        &mut self,
+        ui: &mut egui::Ui,
+        stage: &Stage,
+        desk: &mut Desk,
+        offered: bool,
+        time: f64,
+    ) -> Option<Nav> {
         let page = ui.max_rect();
         let places = Places::new(page);
-        self.solo.scene.begin(time, desk.moves, CHIPS.map(u64::from));
+        self.solo
+            .scene
+            .begin(time, desk.moves, CHIPS.map(u64::from));
         self.solo.scene.aurora = desk.igloo.get().uses(Item::CardBacks);
         self.solo.advance(ui, desk, time);
         let busy = self.solo.busy(&desk.igloo.get().table);
@@ -392,10 +470,25 @@ impl Cards {
         if let Some(purse) = tabletop::purse_place(ui) {
             places.purse = ((purse.center() - page.min) / places.s).to_pos2();
         }
-        let money = Money { unit: desk.igloo.get().table_unit, play: false };
-        let money = if self.solo.betting() { Money { unit: economy::bet_unit(desk.igloo.get()), play: false } } else { money };
+        let money = Money {
+            unit: desk.igloo.get().table_unit,
+            play: false,
+        };
+        let money = if self.solo.betting() {
+            Money {
+                unit: economy::bet_unit(desk.igloo.get()),
+                play: false,
+            }
+        } else {
+            money
+        };
         self.solo.scene.finish(ui, &places, &|n| worth(money, n));
-        let up = self.solo.resulting() && !self.rules && self.solo.result_at.is_some_and(|since| time - since >= SKIP_AFTER);
+        let up = self.solo.resulting()
+            && !self.rules
+            && self
+                .solo
+                .result_at
+                .is_some_and(|since| time - since >= SKIP_AFTER);
         if up && hurried(ui, under_row(page, stage)) {
             self.solo.hurry(desk.igloo.get(), time);
             ui.ctx().request_repaint();
@@ -461,16 +554,26 @@ impl Cards {
     pub(super) fn deal_bets(&mut self, desk: &mut Desk, seed: impl FnOnce() -> u64) {
         let mut problem = None;
         if let Some(treat) = self.solo.bets.treat {
-            let stake = if treat == Treat::Salmon { Stake::Salmon } else { Stake::Sardine };
-            self.act(desk, |s| problem = rules::deal_at_home(s, stake, [0; 3], seed).err());
+            let stake = if treat == Treat::Salmon {
+                Stake::Salmon
+            } else {
+                Stake::Sardine
+            };
+            self.act(desk, |s| {
+                problem = rules::deal_at_home(s, stake, [0; 3], seed).err()
+            });
         } else {
-            let Ok(places) = self.solo.bets.places() else { return };
+            let Ok(places) = self.solo.bets.places() else {
+                return;
+            };
             let spots: Vec<u8> = places.iter().map(|p| p.0 as u8).collect();
             let bets: Vec<(u32, [u32; 3])> = places.iter().map(|p| (p.1.main, p.1.sides)).collect();
             if bets.is_empty() {
                 return;
             }
-            self.act(desk, |s| problem = rules::deal_at_home_places(s, &bets, &spots, seed).err());
+            self.act(desk, |s| {
+                problem = rules::deal_at_home_places(s, &bets, &spots, seed).err()
+            });
         }
         self.solo.problem = problem;
     }

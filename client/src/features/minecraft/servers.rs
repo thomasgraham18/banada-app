@@ -102,7 +102,9 @@ impl Servers {
                     }
                 }
             }
-            let wait = look.next.and_then(|at| at.checked_duration_since(Instant::now()));
+            let wait = look
+                .next
+                .and_then(|at| at.checked_duration_since(Instant::now()));
             if let Some(wait) = wait {
                 ctx.request_repaint_after(wait);
                 continue;

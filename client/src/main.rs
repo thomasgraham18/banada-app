@@ -49,8 +49,15 @@ fn main() -> eframe::Result {
         // What it says may quote what it was working on: only where it
         // happened and Banada's own fixed words are sent.
         services::log::error_local(format!("crash: {panic}"));
-        let at = panic.location().map(ToString::to_string).unwrap_or_default();
-        let words = panic.payload().downcast_ref::<&'static str>().copied().unwrap_or("");
+        let at = panic
+            .location()
+            .map(ToString::to_string)
+            .unwrap_or_default();
+        let words = panic
+            .payload()
+            .downcast_ref::<&'static str>()
+            .copied()
+            .unwrap_or("");
         services::log::info(format!("crash at {at} {words}"));
         usual(panic);
     }));
@@ -77,7 +84,11 @@ fn main() -> eframe::Result {
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([960.0, 660.0])
             // No Windows title bar: the app draws its own (`banada_ui::window`).
-            .with_title(if services::pretend::on() { "Banada: pretend friend" } else { "Banada" })
+            .with_title(if services::pretend::on() {
+                "Banada: pretend friend"
+            } else {
+                "Banada"
+            })
             .with_decorations(false)
             .with_icon(banada_ui::window_icon())
             // Started at sign-in: stay in the tray until the player opens it.
@@ -99,7 +110,10 @@ fn main() -> eframe::Result {
             let show = services::background::ShowRequest::default();
             instance.watch(show.clone(), cc.egui_ctx.clone());
             let app = shell::App::new(cc, show);
-            services::log::info(format!("ready after {}", banada_core::trace::secs(started.elapsed())));
+            services::log::info(format!(
+                "ready after {}",
+                banada_core::trace::secs(started.elapsed())
+            ));
             Ok(Box::new(app))
         }),
     );

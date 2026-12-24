@@ -10,11 +10,14 @@ use banada_core::{
 use banada_ui::{
     self as kit,
     buddy::{self as art, glow_color, Dressed},
-    buddy3d, space, text,
+    buddy3d, space,
     sprite::Pose,
+    text,
     wheel::Wheel,
 };
-use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Key, Layout, Rect, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{
+    self, pos2, vec2, Align, Color32, CursorIcon, Key, Layout, Rect, RichText, Sense, Stroke, Vec2,
+};
 
 use super::{
     lines,
@@ -45,7 +48,10 @@ pub enum Step {
 /// the answers' order in the north, an order of the roll's own elsewhere.
 fn ranked(settings: &Settings, roll: &str) -> Vec<Species> {
     let shuffled = |mut all: Vec<Species>| {
-        all.sort_by_key(|s| Species::reroll(&format!("{roll}:{}", s.word()), Species::Puffin, &[]).map(|r| (r.word(), s.word())));
+        all.sort_by_key(|s| {
+            Species::reroll(&format!("{roll}:{}", s.word()), Species::Puffin, &[])
+                .map(|r| (r.word(), s.word()))
+        });
         all
     };
     let north = match settings.buddy.met.as_ref().and_then(|m| m.answers) {
@@ -141,7 +147,14 @@ impl Hatch {
 
     /// Draw it. `roll` and `taken` (the animals other friends hold) say who is
     /// offered when the site isn't asked.
-    pub fn show(&mut self, ui: &mut egui::Ui, settings: &Settings, roll: &str, taken: &[Species], moves: bool) -> Option<Step> {
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        settings: &Settings,
+        roll: &str,
+        taken: &[Species],
+        moves: bool,
+    ) -> Option<Step> {
         // The owner's pick is who it is: nothing to choose.
         let choose = settings.buddy.pick.is_none() && settings.buddy.made.buddy.is_none();
         if settings.buddy.chosen {
@@ -154,21 +167,35 @@ impl Hatch {
         // Who answered the questions comes from a whole screen, and gets one.
         let answers = settings.buddy.met.as_ref().and_then(|m| m.answers);
         if let (Some(answers), true) = (answers, self.out()) {
-            return self.out_it_comes(ui, settings, &dressed, &answers, moves).map(Step::Named);
+            return self
+                .out_it_comes(ui, settings, &dressed, &answers, moves)
+                .map(Step::Named);
         }
         // The steps are company for a wide window; a narrow one does without.
         if answers.is_none() && ui.available_width() >= 1040.0 {
             egui::Panel::left("buddy-steps")
                 .exact_size(STEPS_WIDTH)
                 .resizable(false)
-                .frame(egui::Frame::new().fill(kit::look().ground).inner_margin(egui::Margin { left: 40, right: 40, top: 24, bottom: 0 }))
+                .frame(
+                    egui::Frame::new()
+                        .fill(kit::look().ground)
+                        .inner_margin(egui::Margin {
+                            left: 40,
+                            right: 40,
+                            top: 24,
+                            bottom: 0,
+                        }),
+                )
                 .show(ui, |ui| self.steps(ui, &dressed, settings.buddy.chosen));
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(kit::look().ground))
             .show(ui, |ui| {
                 let room = ui.available_height();
-                kit::page_scroll(ui, |ui| ui.vertical_centered(|ui| self.stage(ui, settings, &dressed, room, moves)).inner)
+                kit::page_scroll(ui, |ui| {
+                    ui.vertical_centered(|ui| self.stage(ui, settings, &dressed, room, moves))
+                        .inner
+                })
             })
             .inner
             .map(Step::Named)
@@ -188,13 +215,17 @@ impl Hatch {
         match &self.asking {
             None => {
                 let ctx = ui.ctx().clone();
-                self.asking = Some(Asking::start(&ranked(settings, roll), move || ctx.request_repaint()));
+                self.asking = Some(Asking::start(&ranked(settings, roll), move || {
+                    ctx.request_repaint()
+                }));
             }
             Some(asking) => match asking.poll() {
                 Some(Some(shapes)) => (self.shapes, self.asking) = (Some(shapes), None),
                 // Signed in, a guess could give a friend of the series the
                 // wrong animals for good: say so instead.
-                Some(None) if settings.account.is_some() => (self.failed, self.asking) = (true, None),
+                Some(None) if settings.account.is_some() => {
+                    (self.failed, self.asking) = (true, None)
+                }
                 Some(None) => (self.shapes, self.asking) = (Some(local()), None),
                 None => {}
             },
@@ -202,7 +233,14 @@ impl Hatch {
     }
 
     /// The three blocks. Holding one long enough thaws it.
-    fn three(&mut self, ui: &mut egui::Ui, settings: &Settings, roll: &str, taken: &[Species], moves: bool) -> Option<Step> {
+    fn three(
+        &mut self,
+        ui: &mut egui::Ui,
+        settings: &Settings,
+        roll: &str,
+        taken: &[Species],
+        moves: bool,
+    ) -> Option<Step> {
         self.find_shapes(ui, settings, roll, taken);
         let glow = super::of(settings).buddy;
         let thawed = egui::CentralPanel::default()
@@ -244,7 +282,13 @@ impl Hatch {
         Some(Step::Thawed(species))
     }
 
-    fn blocks(&mut self, ui: &mut egui::Ui, shapes: &[Species], like: Buddy, moves: bool) -> Option<Species> {
+    fn blocks(
+        &mut self,
+        ui: &mut egui::Ui,
+        shapes: &[Species],
+        like: Buddy,
+        moves: bool,
+    ) -> Option<Species> {
         const GAP: f32 = 32.0;
         let time = ui.input(|i| i.time);
         let key = ui.input(|i| i.key_down(Key::Space) || i.key_down(Key::Enter));
@@ -259,18 +303,26 @@ impl Hatch {
                     ui.set_width(side);
                     // Drag too: a press that only senses clicks stops counting
                     // as held before the ice has had time to thaw.
-                    let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click_and_drag());
+                    let (rect, response) =
+                        ui.allocate_exact_size(Vec2::splat(side), Sense::click_and_drag());
                     let label = format!("Thaw block {}", i + 1);
-                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, &label)
+                    });
                     if i == 0 && ui.memory(|m| m.focused().is_none()) {
                         response.request_focus();
                     }
-                    let held = response.is_pointer_button_down_on() || (response.has_focus() && key);
+                    let held =
+                        response.is_pointer_button_down_on() || (response.has_focus() && key);
                     let since = match self.held {
                         Some((block, since)) if block == i => since,
                         _ => time,
                     };
-                    let progress = if held { ((time - since) / HOLD).min(1.0) as f32 } else { 0.0 };
+                    let progress = if held {
+                        ((time - since) / HOLD).min(1.0) as f32
+                    } else {
+                        0.0
+                    };
                     if held {
                         holding = Some((i, since));
                         ui.ctx().request_repaint();
@@ -283,17 +335,49 @@ impl Hatch {
                         thawed = Some(species);
                     }
                     let cracked = (progress * 3.0) as u8;
-                    let shake = if moves && held { (time * 30.0).sin() as f32 * 0.04 * progress } else { 0.0 };
+                    let shake = if moves && held {
+                        (time * 30.0).sin() as f32 * 0.04 * progress
+                    } else {
+                        0.0
+                    };
                     let painter = ui.painter();
                     // A dim shape: enough to wonder about. Laid over the block in
                     // the ice's own shade, so that it shows as if inside.
-                    let dim = Pose { alpha: 0.3 + 0.5 * progress, angle: shake, ..Pose::default() };
-                    let shape = Dressed { stage: Stage::Hatchling, ..Dressed::plain(Buddy { species, ..like }) };
-                    art::paint_ice(painter, rect.shrink(side * 0.08), cracked.min(2), Pose { angle: shake, ..Pose::default() });
+                    let dim = Pose {
+                        alpha: 0.3 + 0.5 * progress,
+                        angle: shake,
+                        ..Pose::default()
+                    };
+                    let shape = Dressed {
+                        stage: Stage::Hatchling,
+                        ..Dressed::plain(Buddy { species, ..like })
+                    };
+                    art::paint_ice(
+                        painter,
+                        rect.shrink(side * 0.08),
+                        cracked.min(2),
+                        Pose {
+                            angle: shake,
+                            ..Pose::default()
+                        },
+                    );
                     let inside = Color32::from_rgb(0x1f, 0x4d, 0x8a);
-                    buddy3d::paint_shape(painter, &shape, Rect::from_center_size(rect.center() + vec2(0.0, side * 0.04), Vec2::splat(side * 0.46)), inside, dim);
+                    buddy3d::paint_shape(
+                        painter,
+                        &shape,
+                        Rect::from_center_size(
+                            rect.center() + vec2(0.0, side * 0.04),
+                            Vec2::splat(side * 0.46),
+                        ),
+                        inside,
+                        dim,
+                    );
                     ui.add_space(space::S);
-                    ui.label(RichText::new(format!("\u{201c}{}\u{201d}", hint(species))).font(text(15.0)).color(kit::pal::text()));
+                    ui.label(
+                        RichText::new(format!("\u{201c}{}\u{201d}", hint(species)))
+                            .font(text(15.0))
+                            .color(kit::pal::text()),
+                    );
                     kit::mono_label(ui, "Mr. Walrus", 11.0, kit::pal::muted(), 0.2);
                 });
             }
@@ -303,7 +387,14 @@ impl Hatch {
     }
 
     /// It steps out in its aura, beside the answers it came from.
-    fn out_it_comes(&mut self, ui: &mut egui::Ui, settings: &Settings, dressed: &Dressed, answers: &Answers, moves: bool) -> Option<String> {
+    fn out_it_comes(
+        &mut self,
+        ui: &mut egui::Ui,
+        settings: &Settings,
+        dressed: &Dressed,
+        answers: &Answers,
+        moves: bool,
+    ) -> Option<String> {
         let scene = met::Scene {
             eyebrow: "First run · the drop",
             title: "Somebody followed you in",
@@ -335,7 +426,14 @@ impl Hatch {
 
     /// The wheel of names, "Keep" and "Surprise me", spread over `width`.
     /// Returns the name once it is kept.
-    fn naming(&mut self, ui: &mut egui::Ui, settings: &Settings, rows: usize, moves: bool, width: f32) -> Option<String> {
+    fn naming(
+        &mut self,
+        ui: &mut egui::Ui,
+        settings: &Settings,
+        rows: usize,
+        moves: bool,
+        width: f32,
+    ) -> Option<String> {
         const WHEEL: f32 = 250.0;
         // As wide as the longest name needs, so the wheel stays put while
         // the names go by.
@@ -364,8 +462,20 @@ impl Hatch {
             }
             // Not right away: somebody tapping the ice with Enter would name it unseen.
             // A fresh press: the one still held from thawing doesn't count.
-            let entered = |e: &egui::Event| matches!(e, egui::Event::Key { key: Key::Enter, pressed: true, repeat: false, .. });
-            kept |= on_wheel.has_focus() && since > STEP_OUT * 2.0 && ui.input(|i| i.events.iter().any(entered));
+            let entered = |e: &egui::Event| {
+                matches!(
+                    e,
+                    egui::Event::Key {
+                        key: Key::Enter,
+                        pressed: true,
+                        repeat: false,
+                        ..
+                    }
+                )
+            };
+            kept |= on_wheel.has_focus()
+                && since > STEP_OUT * 2.0
+                && ui.input(|i| i.events.iter().any(entered));
             ui.add_space((width - WHEEL - BUTTONS - 2.0 * GAP).max(0.0));
             // Against the right edge when there is a whole width to fill.
             let side = if width > 0.0 { Align::Max } else { Align::Min };
@@ -387,12 +497,23 @@ impl Hatch {
     fn steps(&self, ui: &mut egui::Ui, dressed: &Dressed, chosen: bool) {
         kit::eyebrow(ui, "First run · the drop");
         ui.add_space(space::XS);
-        ui.label(RichText::new("It happens once, the first time Banada opens.").color(kit::pal::muted()));
+        ui.label(
+            RichText::new("It happens once, the first time Banada opens.").color(kit::pal::muted()),
+        );
         ui.add_space(space::M);
         // Picked from the three shapes, or the one block that was tapped.
         let (waiting, opening) = match chosen {
-            true => (("A parcel at the door", "Three shapes were waiting."), ("Hold one to thaw it", "You picked. The others wait for somebody else.")),
-            false => (("A parcel at the door", "A block of ice is waiting."), ("Tap to crack it", "Three taps. It glows warmer each time.")),
+            true => (
+                ("A parcel at the door", "Three shapes were waiting."),
+                (
+                    "Hold one to thaw it",
+                    "You picked. The others wait for somebody else.",
+                ),
+            ),
+            false => (
+                ("A parcel at the door", "A block of ice is waiting."),
+                ("Tap to crack it", "Three taps. It glows warmer each time."),
+            ),
         };
         let steps = [
             waiting,
@@ -401,29 +522,71 @@ impl Hatch {
         ];
         for (i, (title, body)) in steps.into_iter().enumerate() {
             let now = self.step() == i + 1;
-            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 132.0), Sense::hover());
+            let (row, _) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 132.0), Sense::hover());
             let painter = ui.painter();
-            let picture = Rect::from_min_size(pos2(row.left(), row.center().y - 48.0), Vec2::splat(96.0));
+            let picture =
+                Rect::from_min_size(pos2(row.left(), row.center().y - 48.0), Vec2::splat(96.0));
             match i {
                 0 => art::paint_ice(painter, picture, 0, Pose::default()),
                 1 => art::paint_ice(painter, picture, 2, Pose::default()),
                 // Not given away before it is out.
-                _ if self.out() => art::paint_buddy(painter, dressed, picture.center_bottom(), 96.0, Pose::default()),
+                _ if self.out() => art::paint_buddy(
+                    painter,
+                    dressed,
+                    picture.center_bottom(),
+                    96.0,
+                    Pose::default(),
+                ),
                 _ => {
-                    painter.text(picture.center(), egui::Align2::CENTER_CENTER, "?", kit::mono(40.0), kit::pal::muted().gamma_multiply(0.6));
+                    painter.text(
+                        picture.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "?",
+                        kit::mono(40.0),
+                        kit::pal::muted().gamma_multiply(0.6),
+                    );
                 }
             }
-            let words = Rect::from_min_max(pos2(picture.right() + 18.0, row.top() + 34.0), row.right_bottom());
-            let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(words).layout(Layout::top_down(Align::Min)));
+            let words = Rect::from_min_max(
+                pos2(picture.right() + 18.0, row.top() + 34.0),
+                row.right_bottom(),
+            );
+            let mut ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(words)
+                    .layout(Layout::top_down(Align::Min)),
+            );
             ui.spacing_mut().item_spacing.y = 6.0;
-            kit::mono_label(&mut ui, &format!("{:02} · {title}", i + 1), 12.0, if now { kit::pal::mint() } else { kit::pal::muted() }, 0.12);
+            kit::mono_label(
+                &mut ui,
+                &format!("{:02} · {title}", i + 1),
+                12.0,
+                if now {
+                    kit::pal::mint()
+                } else {
+                    kit::pal::muted()
+                },
+                0.12,
+            );
             ui.label(RichText::new(body).font(text(14.0)).color(kit::pal::text()));
-            ui.painter().hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0, kit::look().line));
+            ui.painter().hline(
+                row.x_range(),
+                row.bottom() - 0.5,
+                Stroke::new(1.0, kit::look().line),
+            );
         }
     }
 
     /// The middle: the ice, then the buddy with its tags and its name.
-    fn stage(&mut self, ui: &mut egui::Ui, settings: &Settings, dressed: &Dressed, room: f32, moves: bool) -> Option<String> {
+    fn stage(
+        &mut self,
+        ui: &mut egui::Ui,
+        settings: &Settings,
+        dressed: &Dressed,
+        room: f32,
+        moves: bool,
+    ) -> Option<String> {
         let time = ui.input(|i| i.time);
         let since = time - self.tapped;
         let b = &dressed.buddy;
@@ -442,9 +605,17 @@ impl Hatch {
         let tall = room > 660.0;
         let side = (room - if tall { 480.0 } else { 430.0 }).clamp(170.0, 300.0);
         let k = side / 300.0;
-        let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), if self.out() { Sense::hover() } else { Sense::click() });
+        let (rect, response) = ui.allocate_exact_size(
+            Vec2::splat(side),
+            if self.out() {
+                Sense::hover()
+            } else {
+                Sense::click()
+            },
+        );
         if !self.out() {
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Tap the ice"));
+            response
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Tap the ice"));
             let shake = if moves && self.taps > 0 && since < WOBBLE {
                 ui.ctx().request_repaint();
                 let t = (since / WOBBLE) as f32;
@@ -453,8 +624,21 @@ impl Hatch {
                 0.0
             };
             let block = Rect::from_center_size(rect.center(), Vec2::splat(190.0 * k));
-            art::paint_rays(ui.painter(), rect, kit::pal::amber(), f32::from(self.taps) * 0.33);
-            art::paint_ice(ui.painter(), block, self.taps, Pose { angle: shake, ..Pose::default() });
+            art::paint_rays(
+                ui.painter(),
+                rect,
+                kit::pal::amber(),
+                f32::from(self.taps) * 0.33,
+            );
+            art::paint_ice(
+                ui.painter(),
+                block,
+                self.taps,
+                Pose {
+                    angle: shake,
+                    ..Pose::default()
+                },
+            );
             let key = ui.input(|i| i.key_pressed(Key::Space) || i.key_pressed(Key::Enter));
             if response.on_hover_cursor(CursorIcon::PointingHand).clicked() || key {
                 self.taps += 1;
@@ -475,8 +659,19 @@ impl Hatch {
         art::paint_rays(ui.painter(), rect, glow_color(b.glow), grown);
         // Its aura reaches one and a half times its height.
         let foot = rect.center() + vec2(0.0, 82.0 * k);
-        let pose = Pose { scale: Vec2::splat(grown.max(0.05)), alpha: grown.max(0.2), ..Pose::default() };
-        art::paint_stage(ui.painter(), dressed, foot, 150.0 * k, pose, super::alive(ui, dressed, moves));
+        let pose = Pose {
+            scale: Vec2::splat(grown.max(0.05)),
+            alpha: grown.max(0.2),
+            ..Pose::default()
+        };
+        art::paint_stage(
+            ui.painter(),
+            dressed,
+            foot,
+            150.0 * k,
+            pose,
+            super::alive(ui, dressed, moves),
+        );
 
         ui.add_space(space::S);
         let mut tags = vec![
@@ -494,11 +689,17 @@ impl Hatch {
             }
         });
         ui.add_space(space::S);
-        ui.label(RichText::new(lines::first_impression(b)).font(text(16.0)).color(kit::pal::text()));
+        ui.label(
+            RichText::new(lines::first_impression(b))
+                .font(text(16.0))
+                .color(kit::pal::text()),
+        );
         ui.add_space(space::M);
 
         let mut named = None;
-        centred_row(ui, "buddy-name", |ui| named = self.naming(ui, settings, if tall { 5 } else { 3 }, moves, 0.0));
+        centred_row(ui, "buddy-name", |ui| {
+            named = self.naming(ui, settings, if tall { 5 } else { 3 }, moves, 0.0)
+        });
         ui.add_space(space::S);
         kit::mono_label(ui, "This one picked you.", 11.0, kit::pal::muted(), 0.2);
         named
@@ -514,7 +715,10 @@ mod tests {
     fn it_can_be_met_and_named() {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
-        let mut settings = Settings { install_id: "0123456789abcdef0123456789abcdef".into(), ..Settings::default() };
+        let mut settings = Settings {
+            install_id: "0123456789abcdef0123456789abcdef".into(),
+            ..Settings::default()
+        };
         settings.buddy.pick = Some(Buddy::of(&settings.install_id));
         let mut hatch = Hatch::default();
         let mut time = 0.0;
@@ -538,7 +742,13 @@ mod tests {
             kept
         };
         let press = |key| {
-            let event = |pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+            let event = |pressed| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Default::default(),
+            };
             vec![event(true), event(false)]
         };
         frame(&mut hatch, vec![]);
@@ -565,7 +775,11 @@ mod tests {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
         // Usage off: the site isn't asked.
-        let settings = Settings { install_id: "0123456789abcdef0123456789abcdef".into(), skip_usage_id: true, ..Settings::default() };
+        let settings = Settings {
+            install_id: "0123456789abcdef0123456789abcdef".into(),
+            skip_usage_id: true,
+            ..Settings::default()
+        };
         let mut hatch = Hatch::default();
         let mut time = 0.0;
         let mut frame = |hatch: &mut Hatch, events: Vec<egui::Event>| {
@@ -577,10 +791,20 @@ mod tests {
                 ..Default::default()
             };
             let mut step = None;
-            ctx.run_ui(input, |ui| step = hatch.show(ui, &settings, "roll", &[], true)).textures_delta.clear();
+            ctx.run_ui(input, |ui| {
+                step = hatch.show(ui, &settings, "roll", &[], true)
+            })
+            .textures_delta
+            .clear();
             step
         };
-        let down = egui::Event::Key { key: Key::Space, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        let down = egui::Event::Key {
+            key: Key::Space,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
         assert_eq!(frame(&mut hatch, vec![]), None);
         frame(&mut hatch, vec![]);
         let shapes = hatch.shapes.clone().unwrap();
@@ -598,12 +822,19 @@ mod tests {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
         ctx.enable_accesskit();
-        let mut settings = Settings { install_id: "0123456789abcdef0123456789abcdef".into(), skip_usage_id: true, ..Settings::default() };
+        let mut settings = Settings {
+            install_id: "0123456789abcdef0123456789abcdef".into(),
+            skip_usage_id: true,
+            ..Settings::default()
+        };
         let mut hatch = Hatch::default();
         let mut time = 0.0;
         // Where each labelled thing was drawn last.
         let mut places = std::collections::HashMap::new();
-        let mut frame = |hatch: &mut Hatch, settings: &Settings, places: &mut std::collections::HashMap<String, Rect>, events: Vec<egui::Event>| {
+        let mut frame = |hatch: &mut Hatch,
+                         settings: &Settings,
+                         places: &mut std::collections::HashMap<String, Rect>,
+                         events: Vec<egui::Event>| {
             time += 0.25;
             let input = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Default::default(), vec2(1280.0, 764.0))),
@@ -612,25 +843,46 @@ mod tests {
                 ..Default::default()
             };
             let mut step = None;
-            let mut out = ctx.run_ui(input, |ui| step = hatch.show(ui, settings, "roll", &[], true));
+            let mut out = ctx.run_ui(input, |ui| {
+                step = hatch.show(ui, settings, "roll", &[], true)
+            });
             out.textures_delta.clear();
             if let Some(tree) = out.platform_output.accesskit_update {
                 for (_, node) in tree.nodes {
                     if let (Some(label), Some(b)) = (node.label(), node.bounds()) {
-                        places.insert(label.to_owned(), Rect::from_min_max(pos2(b.x0 as f32, b.y0 as f32), pos2(b.x1 as f32, b.y1 as f32)));
+                        places.insert(
+                            label.to_owned(),
+                            Rect::from_min_max(
+                                pos2(b.x0 as f32, b.y0 as f32),
+                                pos2(b.x1 as f32, b.y1 as f32),
+                            ),
+                        );
                     }
                 }
             }
             step
         };
-        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
         for _ in 0..3 {
             frame(&mut hatch, &settings, &mut places, vec![]);
         }
         let shapes = hatch.shapes.clone().unwrap();
         let at = places["Thaw block 2"].center();
-        frame(&mut hatch, &settings, &mut places, vec![egui::Event::PointerMoved(at)]);
-        assert_eq!(frame(&mut hatch, &settings, &mut places, vec![button(at, true)]), None);
+        frame(
+            &mut hatch,
+            &settings,
+            &mut places,
+            vec![egui::Event::PointerMoved(at)],
+        );
+        assert_eq!(
+            frame(&mut hatch, &settings, &mut places, vec![button(at, true)]),
+            None
+        );
         let mut thawed = None;
         for n in 1..8 {
             let moved = egui::Event::PointerMoved(at + vec2(n as f32 * 3.0, n as f32 * 2.0));
@@ -645,9 +897,22 @@ mod tests {
         }
         let name = hatch.name.as_ref().map(Wheel::chosen).unwrap().to_owned();
         let keep = places[&format!("Keep {name} →")].center();
-        frame(&mut hatch, &settings, &mut places, vec![egui::Event::PointerMoved(keep)]);
+        frame(
+            &mut hatch,
+            &settings,
+            &mut places,
+            vec![egui::Event::PointerMoved(keep)],
+        );
         frame(&mut hatch, &settings, &mut places, vec![button(keep, true)]);
-        assert_eq!(frame(&mut hatch, &settings, &mut places, vec![button(keep, false)]), Some(Step::Named(name)));
+        assert_eq!(
+            frame(
+                &mut hatch,
+                &settings,
+                &mut places,
+                vec![button(keep, false)]
+            ),
+            Some(Step::Named(name))
+        );
     }
 
     #[test]

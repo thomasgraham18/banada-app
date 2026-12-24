@@ -6,9 +6,9 @@ use banada_ui::{
     self as kit,
     buddy::{self as art, Dressed},
     fit::Fit,
-    igloo_art,
+    igloo_art, mono_bold,
     sticker::{self, Sticker},
-    mono_bold, text, text_strong,
+    text, text_strong,
     village_art::{self, Piece},
 };
 use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Painter, Rect, Sense};
@@ -44,20 +44,40 @@ impl Art {
     fn paint(&self, painter: &Painter, place: Rect) {
         // The widest of them never touches the next.
         let k = (place.height() / 164.0).min(place.width() / 140.0);
-        let middle = |w: f32, h: f32| Rect::from_min_size(pos2(place.center().x - w * k / 2.0, place.bottom() - h * k), vec2(w * k, h * k));
+        let middle = |w: f32, h: f32| {
+            Rect::from_min_size(
+                pos2(place.center().x - w * k / 2.0, place.bottom() - h * k),
+                vec2(w * k, h * k),
+            )
+        };
         match self {
             Art::Trophy(word) => {
                 games::room::shelf::paint_trophy(painter, middle(170.0, 164.0), word);
             }
-            Art::Globe => sticker::paint_in(painter, sticker::fitted(middle(150.0, 150.0), Sticker::SnowGlobe, 1.0), Sticker::SnowGlobe, Default::default()),
+            Art::Globe => sticker::paint_in(
+                painter,
+                sticker::fitted(middle(150.0, 150.0), Sticker::SnowGlobe, 1.0),
+                Sticker::SnowGlobe,
+                Default::default(),
+            ),
             Art::Stamp => art::paint_stamp(painter, middle(130.0, 130.0)),
             Art::Year(year) => {
                 let card = middle(150.0, 110.0);
                 kit::paint::neon_rect(painter, card, 1.0, kit::pal::amber(), 0.4);
-                painter.text(card.center(), egui::Align2::CENTER_CENTER, year, mono_bold((34.0 * k).max(8.0)), kit::pal::amber());
+                painter.text(
+                    card.center(),
+                    egui::Align2::CENTER_CENTER,
+                    year,
+                    mono_bold((34.0 * k).max(8.0)),
+                    kit::pal::amber(),
+                );
             }
-            Art::Moment(moment, dressed) => igloo_art::paint_moment(painter, middle(180.0, 132.0), *moment, dressed),
-            Art::Goal(goal, glow) => village_art::paint_fit(painter, Piece::Goal(*goal), middle(160.0, 150.0), *glow),
+            Art::Moment(moment, dressed) => {
+                igloo_art::paint_moment(painter, middle(180.0, 132.0), *moment, dressed)
+            }
+            Art::Goal(goal, glow) => {
+                village_art::paint_fit(painter, Piece::Goal(*goal), middle(160.0, 150.0), *glow)
+            }
             Art::Ledger => games::paint_ledger(painter, middle(170.0, 130.0)),
         }
     }
@@ -92,7 +112,11 @@ pub(super) fn height(width: f32, count: usize, low: bool) -> f32 {
 
 /// The names are all one size: what most of them need to stay on one line.
 fn name_size(each: f32) -> f32 {
-    if each < 150.0 { 18.0 } else { 21.0 }
+    if each < 150.0 {
+        18.0
+    } else {
+        21.0
+    }
 }
 
 /// How much deeper each shelf has to be for the words under `things`: in small
@@ -101,7 +125,13 @@ pub(super) fn spill(ui: &egui::Ui, fit: Fit, width: f32, things: &[Thing]) -> f3
     let each = width / split(width, things.len()).0 as f32;
     let line = fit.size(17.0) * 1.3 / fit.k;
     let reach = things.iter().map(|one| {
-        let name = fit.second_line(ui.painter(), text_strong, name_size(each), each - 8.0, &one.name);
+        let name = fit.second_line(
+            ui.painter(),
+            text_strong,
+            name_size(each),
+            each - 8.0,
+            &one.name,
+        );
         let under = fit.second_line(ui.painter(), text, 17.0, each - 8.0, &one.under);
         56.0 + name + under + line / 2.0
     });
@@ -111,31 +141,94 @@ pub(super) fn spill(ui: &egui::Ui, fit: Fit, width: f32, things: &[Thing]) -> f3
 /// The shelves with their top at (x, y); `empty` is written on one with
 /// nothing to stand on it. Returns what a click chose.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn show(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, color: Color32, things: Vec<Thing>, empty: &str, low: bool) -> Option<Nav> {
+pub(super) fn show(
+    ui: &mut egui::Ui,
+    fit: Fit,
+    x: f32,
+    y: f32,
+    width: f32,
+    color: Color32,
+    things: Vec<Thing>,
+    empty: &str,
+    low: bool,
+) -> Option<Nav> {
     let painter = ui.painter().clone();
     let (per, shelves) = split(width, things.len());
     let each = width / per as f32;
     let step = STEP + spill(ui, fit, width, &things);
-    let line = if things.is_empty() && low { EMPTY_LOW } else { PICTURE };
+    let line = if things.is_empty() && low {
+        EMPTY_LOW
+    } else {
+        PICTURE
+    };
     for n in 0..shelves {
-        fit.neon_line(&painter, x, x + width, y + n as f32 * step + line, 3.0, color);
+        fit.neon_line(
+            &painter,
+            x,
+            x + width,
+            y + n as f32 * step + line,
+            3.0,
+            color,
+        );
     }
     if things.is_empty() {
-        fit.words(&painter, x + width / 2.0, y + line - 30.0, Align::Center, text, 19.0, 0.0, kit::pal::muted(), width, empty);
+        fit.words(
+            &painter,
+            x + width / 2.0,
+            y + line - 30.0,
+            Align::Center,
+            text,
+            19.0,
+            0.0,
+            kit::pal::muted(),
+            width,
+            empty,
+        );
     }
     let size = name_size(each);
     let mut nav = None;
     for (i, thing) in things.into_iter().enumerate() {
         let (left, top) = (x + (i % per) as f32 * each, y + (i / per) as f32 * step);
-        thing.art.paint(&painter, fit.rect(left + 3.0, top + PICTURE - 166.0, each - 6.0, 164.0));
+        thing.art.paint(
+            &painter,
+            fit.rect(left + 3.0, top + PICTURE - 166.0, each - 6.0, 164.0),
+        );
         let middle = left + each / 2.0;
-        let more = fit.two_lines(&painter, middle, top + PICTURE + 30.0, Align::Center, text_strong, size, kit::pal::text(), each - 8.0, &thing.name);
-        fit.two_lines(&painter, middle, top + PICTURE + 56.0 + more, Align::Center, text, 17.0, kit::pal::muted(), each - 8.0, &thing.under);
+        let more = fit.two_lines(
+            &painter,
+            middle,
+            top + PICTURE + 30.0,
+            Align::Center,
+            text_strong,
+            size,
+            kit::pal::text(),
+            each - 8.0,
+            &thing.name,
+        );
+        fit.two_lines(
+            &painter,
+            middle,
+            top + PICTURE + 56.0 + more,
+            Align::Center,
+            text,
+            17.0,
+            kit::pal::muted(),
+            each - 8.0,
+            &thing.under,
+        );
         let place = fit.rect(left, top, each, PICTURE + 70.0);
         let click = thing.goes.is_some();
-        let sense = if click { Sense::click() } else { Sense::hover() };
+        let sense = if click {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
         let response = ui.interact(place, ui.scope_id().with(("shelf", &thing.words, i)), sense);
-        let role = if click { egui::Role::Button } else { egui::Role::Label };
+        let role = if click {
+            egui::Role::Button
+        } else {
+            egui::Role::Label
+        };
         response.widget_info(|| egui::WidgetInfo::labeled(role, true, &thing.words));
         let response = response.on_hover_text(thing.words.as_str());
         if click && response.on_hover_cursor(CursorIcon::PointingHand).clicked() {

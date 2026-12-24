@@ -17,13 +17,26 @@ const TROPHY: f32 = 92.0;
 /// The block with its top at `y`, `width` units wide; `low`: an empty shelf
 /// takes less room. Returns its height.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn show(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, save: &BuddySave, holds: &[String], low: bool) -> f32 {
+pub(super) fn show(
+    ui: &mut egui::Ui,
+    fit: Fit,
+    x: f32,
+    y: f32,
+    width: f32,
+    save: &BuddySave,
+    holds: &[String],
+    low: bool,
+) -> f32 {
     let amber = kit::pal::amber();
     heading(ui, fit, x, y + 10.0, kit::accent(), "Won so far");
     let painter = ui.painter().clone();
     let all = feats_shown(&save.feats).count();
     let of = format!("{} of {all}", save.feats.len());
-    let of = if width >= 560.0 { format!("{of} achievements") } else { of };
+    let of = if width >= 560.0 {
+        format!("{of} achievements")
+    } else {
+        of
+    };
     fit.label(&painter, x + width, y + 10.0, Align::Max, 16.0, amber, &of);
 
     // As many as fit, newest first; only those this build knows.
@@ -44,7 +57,18 @@ pub(super) fn show(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, save
     }
     let less = if shown == 0 && low { LOWER } else { 0.0 };
     if shown == 0 {
-        fit.words(&painter, x + width / 2.0, y + 108.0 - less, Align::Center, text, 18.0, 0.0, kit::pal::muted(), width, "Win a game with friends and it stands here.");
+        fit.words(
+            &painter,
+            x + width / 2.0,
+            y + 108.0 - less,
+            Align::Center,
+            text,
+            18.0,
+            0.0,
+            kit::pal::muted(),
+            width,
+            "Win a game with friends and it stands here.",
+        );
     }
     fit.neon_line(&painter, x, x + width, y + 148.0 - less, 3.0, amber);
 
@@ -52,10 +76,22 @@ pub(super) fn show(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, save
     for i in 0..all {
         let tick = fit.rect(x + i as f32 * (step + 6.0), y + 172.0 - less, step, 10.0);
         if i < save.feats.len() {
-            kit::fit::soft(&painter, tick, fit.len(3.0), amber.gamma_multiply(0.8 * kit::look().glow), fit.len(10.0), false);
+            kit::fit::soft(
+                &painter,
+                tick,
+                fit.len(3.0),
+                amber.gamma_multiply(0.8 * kit::look().glow),
+                fit.len(10.0),
+                false,
+            );
             painter.rect_filled(tick, fit.len(3.0), amber);
         } else {
-            painter.rect_stroke(tick, fit.len(3.0), Stroke::new(fit.len(1.5).max(1.0), kit::look().line), StrokeKind::Inside);
+            painter.rect_stroke(
+                tick,
+                fit.len(3.0),
+                Stroke::new(fit.len(1.5).max(1.0), kit::look().line),
+                StrokeKind::Inside,
+            );
         }
     }
     TALL - less

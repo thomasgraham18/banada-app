@@ -40,16 +40,29 @@ impl WindowSize {
             return;
         }
         if !self.placed {
-            let Some(monitor) = view.monitor_size.map(|m| m * zoom) else { return };
+            let Some(monitor) = view.monitor_size.map(|m| m * zoom) else {
+                return;
+            };
             self.placed = true;
-            let size = settings.get().window.map_or_else(|| first(monitor), |(w, h)| vec2(w, h).max(LEAST).min(monitor));
+            let size = settings.get().window.map_or_else(
+                || first(monitor),
+                |(w, h)| vec2(w, h).max(LEAST).min(monitor),
+            );
             ctx.send_viewport_cmd(ViewportCommand::InnerSize(size / zoom));
             // Where Windows put it, it may now hang off the screen.
-            if let Some(at) = view.outer_rect.map(|r| pos2(r.min.x * zoom, r.min.y * zoom)) {
+            if let Some(at) = view
+                .outer_rect
+                .map(|r| pos2(r.min.x * zoom, r.min.y * zoom))
+            {
                 let on_main = at.x >= 0.0 && at.y >= 0.0 && at.x < monitor.x && at.y < monitor.y;
-                if on_main && (at.x + size.x > monitor.x || at.y + size.y > monitor.y - MARGIN.y / 2.0) {
+                if on_main
+                    && (at.x + size.x > monitor.x || at.y + size.y > monitor.y - MARGIN.y / 2.0)
+                {
                     let to = ((monitor - size - vec2(0.0, MARGIN.y / 2.0)) / 2.0).max(Vec2::ZERO);
-                    ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(to.x / zoom, to.y / zoom)));
+                    ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(
+                        to.x / zoom,
+                        to.y / zoom,
+                    )));
                 }
             }
             if settings.get().window_maximized {
@@ -58,7 +71,9 @@ impl WindowSize {
             return;
         }
         let maximized = view.maximized == Some(true);
-        let Some(size) = view.inner_rect.map(|r| (r.size() * zoom).round()) else { return };
+        let Some(size) = view.inner_rect.map(|r| (r.size() * zoom).round()) else {
+            return;
+        };
         // A change of the player's own: what is on screen at the first look
         // after placing is only what was asked for.
         let pending = *self.pending.get_or_insert((size, -SETTLED));
@@ -70,7 +85,11 @@ impl WindowSize {
         if pending.1 < 0.0 || now - pending.1 < SETTLED {
             return;
         }
-        let kept = if maximized { settings.get().window } else { Some((size.x, size.y)) };
+        let kept = if maximized {
+            settings.get().window
+        } else {
+            Some((size.x, size.y))
+        };
         if (kept, maximized) != (settings.get().window, settings.get().window_maximized) {
             settings.update(|s| (s.window, s.window_maximized) = (kept, maximized));
         }

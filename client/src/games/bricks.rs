@@ -88,7 +88,14 @@ pub enum Crew {
 }
 
 impl Crew {
-    pub const ALL: [Crew; 6] = [Crew::Snowman, Crew::Lemmings, Crew::Sled, Crew::Saw, Crew::Walrus, Crew::Kiln];
+    pub const ALL: [Crew; 6] = [
+        Crew::Snowman,
+        Crew::Lemmings,
+        Crew::Sled,
+        Crew::Saw,
+        Crew::Walrus,
+        Crew::Kiln,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -387,7 +394,13 @@ impl BrickSave {
             return;
         }
         let had = match self.globes.last() {
-            Some(globe) => globe.landmarks as usize > Landmark::ALL.iter().filter(|l| **l != Landmark::Guests && l.opens_in() <= globe.night).count(),
+            Some(globe) => {
+                globe.landmarks as usize
+                    > Landmark::ALL
+                        .iter()
+                        .filter(|l| **l != Landmark::Guests && l.opens_in() <= globe.night)
+                        .count()
+            }
             None => true,
         };
         self.guest_star = Some(had);
@@ -415,7 +428,11 @@ struct Grown {
 
 impl Grown {
     fn new(base: u64, up: u32) -> Grown {
-        Grown { x: u128::from(base) * 10u128.pow(DECIMALS), exp: 0, up: u128::from(up) }
+        Grown {
+            x: u128::from(base) * 10u128.pow(DECIMALS),
+            exp: 0,
+            up: u128::from(up),
+        }
     }
 
     /// Past every amount of shells: no need to go on.
@@ -513,8 +530,14 @@ fn crew_prices(save: &BrickSave, crew: Crew) -> impl Iterator<Item = Shells> {
 /// What the next `k` cost together: the sum of the `k` single prices.
 /// `Shells::MAX`: they can't be had.
 pub fn crew_price_for(save: &BrickSave, crew: Crew, k: u32) -> Shells {
-    let (sum, n) = crew_prices(save, crew).take(k as usize).fold((Shells::ZERO, 0u32), |(sum, n), p| (sum + p, n + 1));
-    if n < k { Shells::MAX } else { sum }
+    let (sum, n) = crew_prices(save, crew)
+        .take(k as usize)
+        .fold((Shells::ZERO, 0u32), |(sum, n), p| (sum + p, n + 1));
+    if n < k {
+        Shells::MAX
+    } else {
+        sum
+    }
 }
 
 /// How many of a kind the purse affords.
@@ -523,14 +546,19 @@ pub fn most(save: &IglooSave, crew: Crew) -> u32 {
         return 0;
     }
     let mut left = save.shells;
-    crew_prices(&save.bricks, crew).take_while(|p| left.pay(*p)).count() as u32
+    crew_prices(&save.bricks, crew)
+        .take_while(|p| left.pay(*p))
+        .count() as u32
 }
 
 /// A kind shows once the one before it is owned or affordable.
 pub fn crew_shows(save: &IglooSave, crew: Crew) -> bool {
     let i = crew as usize;
     let had = &save.bricks.crew;
-    i == 0 || had[i] > 0 || had[i - 1] > 0 || save.shells >= crew_price(&save.bricks, Crew::ALL[i - 1])
+    i == 0
+        || had[i] > 0
+        || had[i - 1] > 0
+        || save.shells >= crew_price(&save.bricks, Crew::ALL[i - 1])
 }
 
 /// Hire `k` of a kind, all or none.
@@ -556,11 +584,15 @@ pub fn hire(save: &mut IglooSave, crew: Crew, k: u32, now: u64) -> bool {
 pub fn tool_price(save: &IglooSave, tool: Tool) -> Option<Shells> {
     let level = save.bricks.level(tool) as usize;
     let floor = *tool.floors().get(level)?;
-    Some(economy::two_figures(minutes_of_work(save, tool.minutes()[level])).max(Shells::from(floor)))
+    Some(
+        economy::two_figures(minutes_of_work(save, tool.minutes()[level])).max(Shells::from(floor)),
+    )
 }
 
 pub fn buy_tool(save: &mut IglooSave, tool: Tool) -> bool {
-    let Some(price) = tool_price(save, tool) else { return false };
+    let Some(price) = tool_price(save, tool) else {
+        return false;
+    };
     if !save.shells.pay(price) {
         return false;
     }
@@ -630,7 +662,9 @@ fn thousandths(save: &IglooSave, visitors: usize) -> Shells {
 fn boosted(save: &IglooSave, made: Shells, visitors: usize) -> Shells {
     let b = &save.bricks;
     let percent = 100 + STAR_PERCENT * b.boosts() + VISITOR_PERCENT * visitors.min(GUESTS) as u64;
-    doubled(made, b.pages.min(PAGES)).times(percent).times(10 + u64::from(save.rank.prestige()))
+    doubled(made, b.pages.min(PAGES))
+        .times(percent)
+        .times(10 + u64::from(save.rank.prestige()))
 }
 
 // ------------------------------------------------------------- What it says ---
@@ -638,7 +672,10 @@ fn boosted(save: &IglooSave, made: Shells, visitors: usize) -> Shells {
 /// Whole minutes until the village has earned `price` by itself. 0: the purse
 /// holds it. `None`: it earns nothing yet.
 pub fn wait(save: &IglooSave, price: Shells, visitors: usize) -> Option<u64> {
-    minutes_to(price.saturating_sub(save.shells), rate(save, visitors, false))
+    minutes_to(
+        price.saturating_sub(save.shells),
+        rate(save, visitors, false),
+    )
 }
 
 /// What hiring `k` more of a kind would add a minute, with every boost.
@@ -647,20 +684,26 @@ pub fn gain_of(save: &IglooSave, crew: Crew, k: u32, visitors: usize) -> Shells 
     let n = &mut more.crew[crew as usize];
     *n = n.saturating_add(k);
     let after = boosted(save, crew_sum(&more), visitors);
-    after.saturating_sub(thousandths(save, visitors)).part(1, 1_000)
+    after
+        .saturating_sub(thousandths(save, visitors))
+        .part(1, 1_000)
 }
 
 /// What the crew makes a minute before the village's and friends' percentages.
 #[cfg(test)]
 pub fn crew_made(save: &IglooSave) -> Shells {
     let b = &save.bricks;
-    doubled(crew_sum(b), b.pages.min(PAGES)).times(10 + u64::from(save.rank.prestige())).part(1, 10)
+    doubled(crew_sum(b), b.pages.min(PAGES))
+        .times(10 + u64::from(save.rank.prestige()))
+        .part(1, 10)
 }
 
 /// Whole minutes until the village's own work fills the day's order.
 pub fn order_left(save: &IglooSave, visitors: usize) -> Option<u64> {
     let (_, part) = order(save);
-    let left = load(save).times(u64::from(LOADS)).part(((1.0 - part.min(1.0)) * 1_000.0) as u64, 1_000);
+    let left = load(save)
+        .times(u64::from(LOADS))
+        .part(((1.0 - part.min(1.0)) * 1_000.0) as u64, 1_000);
     minutes_to(left, rate(save, visitors, false))
 }
 
@@ -676,13 +719,19 @@ pub struct Gain {
 
 /// How big one load of today's order is.
 pub fn load(save: &IglooSave) -> Shells {
-    base_rate(save).times(LOAD_MINUTES).max(Shells::from(LOAD_LEAST))
+    base_rate(save)
+        .times(LOAD_MINUTES)
+        .max(Shells::from(LOAD_LEAST))
 }
 
 /// Loads of today's order delivered, and how far the whole order is (0 to 1).
 pub fn order(save: &IglooSave) -> (u32, f32) {
     let loads = save.today.loads.min(LOADS);
-    let part = if loads == LOADS { 0.0 } else { save.today.load_made.ratio(load(save)) };
+    let part = if loads == LOADS {
+        0.0
+    } else {
+        save.today.load_made.ratio(load(save))
+    };
     (loads, (loads as f32 + part) / LOADS as f32)
 }
 
@@ -695,7 +744,11 @@ fn add(save: &mut IglooSave, made: Shells) -> Gain {
     while today.loads < LOADS && today.load_made.pay(each) {
         today.loads += 1;
     }
-    let bonus = if today.loads >= LOADS { economy::brick_order(save) } else { Shells::ZERO };
+    let bonus = if today.loads >= LOADS {
+        economy::brick_order(save)
+    } else {
+        Shells::ZERO
+    };
     Gain { made: given, bonus }
 }
 
@@ -710,14 +763,17 @@ pub fn work(save: &mut IglooSave, ms: u64, flurry_ms: u64, visitors: usize) -> G
     let (whole, rest) = thousandths(save, visitors).div_rem(SHELL);
     let rest = u128::from(rest) * u128::from(ms) + u128::from(save.bricks.carry);
     save.bricks.carry = (rest % u128::from(SHELL)) as u64;
-    let made = whole.times(ms) + Shells::from(u64::try_from(rest / u128::from(SHELL)).unwrap_or(u64::MAX));
+    let made =
+        whole.times(ms) + Shells::from(u64::try_from(rest / u128::from(SHELL)).unwrap_or(u64::MAX));
     add(save, made)
 }
 
 /// A save from when bricks were their own money: they become shells, one for
 /// one. Does nothing to any other.
 pub(super) fn from_bricks(save: &mut IglooSave) {
-    let Some(bricks) = save.bricks.bricks_before.take() else { return };
+    let Some(bricks) = save.bricks.bricks_before.take() else {
+        return;
+    };
     save.shells += Shells::from(bricks);
     save.bricks.walrus_bought += Shells::from(bricks);
     save.bricks.carry = (save.bricks.carry % BRICK_BEFORE) * (SHELL / BRICK_BEFORE);
@@ -832,7 +888,11 @@ pub fn head_start(save: &mut IglooSave, now: u64) -> Option<Shells> {
 
 /// Does `names_heard` have something to write down?
 pub fn names_due(save: &IglooSave) -> bool {
-    !save.bricks.names_counted || save.shown().name().is_some_and(|(step, _)| step > save.bricks.named)
+    !save.bricks.names_counted
+        || save
+            .shown()
+            .name()
+            .is_some_and(|(step, _)| step > save.bricks.named)
 }
 
 /// Write down a name the purse has just reached. What it already had the
@@ -845,7 +905,10 @@ pub fn names_heard(save: &mut IglooSave, day: &str) {
         (b.named, b.cheered) = (step, step);
     } else if step > b.named {
         b.named = step;
-        b.names.push(Named { step, day: day.to_owned() });
+        b.names.push(Named {
+            step,
+            day: day.to_owned(),
+        });
     }
 }
 
@@ -871,8 +934,16 @@ pub enum Buys {
 /// The next of everything there is to buy, one of each, and its price. The
 /// ledger's page is in only while it can't be signed yet or once it can.
 fn on_sale(save: &IglooSave, friends: &[Friend]) -> Vec<(Aim, Shells)> {
-    let mut all: Vec<(Aim, Shells)> = Crew::ALL.into_iter().filter(|c| crew_shows(save, *c)).map(|c| (Aim::Crew(c), crew_price(&save.bricks, c))).collect();
-    all.extend(Tool::ALL.into_iter().filter_map(|t| tool_price(save, t).map(|p| (Aim::Tool(t), p))));
+    let mut all: Vec<(Aim, Shells)> = Crew::ALL
+        .into_iter()
+        .filter(|c| crew_shows(save, *c))
+        .map(|c| (Aim::Crew(c), crew_price(&save.bricks, c)))
+        .collect();
+    all.extend(
+        Tool::ALL
+            .into_iter()
+            .filter_map(|t| tool_price(save, t).map(|p| (Aim::Tool(t), p))),
+    );
     all.extend(next(&save.bricks, friends).map(|(l, p)| (Aim::Landmark(l), p)));
     if save.bricks.pages < PAGES && save.bricks.has_crew() {
         all.push((Aim::Page, page_price(&save.bricks)));
@@ -889,17 +960,33 @@ pub fn buys(save: &IglooSave, friends: &[Friend]) -> Option<Buys> {
     if page_ready(save) == Ready::Yes {
         return enough(Aim::Page, 1);
     }
-    if let Some((landmark, _)) = next(&save.bricks, friends).filter(|(_, price)| save.shells >= *price && *price < Shells::MAX) {
+    if let Some((landmark, _)) = next(&save.bricks, friends)
+        .filter(|(_, price)| save.shells >= *price && *price < Shells::MAX)
+    {
         return enough(Aim::Landmark(landmark), 1);
     }
-    if let Some((crew, count)) = Crew::ALL.into_iter().rev().map(|c| (c, most(save, c))).find(|(_, n)| *n > 0) {
+    if let Some((crew, count)) = Crew::ALL
+        .into_iter()
+        .rev()
+        .map(|c| (c, most(save, c)))
+        .find(|(_, n)| *n > 0)
+    {
         return enough(Aim::Crew(crew), count);
     }
-    if let Some(tool) = Tool::ALL.into_iter().find(|t| tool_price(save, *t).is_some_and(|p| save.shells >= p)) {
+    if let Some(tool) = Tool::ALL
+        .into_iter()
+        .find(|t| tool_price(save, *t).is_some_and(|p| save.shells >= p))
+    {
         return enough(Aim::Tool(tool), 1);
     }
-    let (aim, price) = on_sale(save, friends).into_iter().filter(|(aim, price)| *aim != Aim::Page && *price > save.shells).min_by_key(|(_, price)| *price)?;
-    Some(Buys::Toward { aim, percent: (save.shells.ratio(price) * 100.0) as u32 })
+    let (aim, price) = on_sale(save, friends)
+        .into_iter()
+        .filter(|(aim, price)| *aim != Aim::Page && *price > save.shells)
+        .min_by_key(|(_, price)| *price)?;
+    Some(Buys::Toward {
+        aim,
+        percent: (save.shells.ratio(price) * 100.0) as u32,
+    })
 }
 
 /// Whole minutes, rounded up, to earn `short` at `rate` a minute.
@@ -915,7 +1002,11 @@ fn minutes_to(short: Shells, rate: Shells) -> Option<u64> {
     }
     let part = f64::from(rate.ratio(short));
     // A hair off, so a whole number of minutes isn't rounded up to the next.
-    Some(if part > 0.0 { (1.0 / part - 1e-4).ceil() as u64 } else { u64::MAX })
+    Some(if part > 0.0 {
+        (1.0 / part - 1e-4).ceil() as u64
+    } else {
+        u64::MAX
+    })
 }
 
 // ------------------------------------------------------------------ Away ---
@@ -949,7 +1040,9 @@ pub fn back(save: &mut IglooSave, now: u64) -> Option<Away> {
         work(save, gap * 1_000, 0, 0);
         return None;
     }
-    let seconds = gap.min(away_cap(&save.bricks)).min(AWAY_A_DAY.saturating_sub(save.today.away));
+    let seconds = gap
+        .min(away_cap(&save.bricks))
+        .min(AWAY_A_DAY.saturating_sub(save.today.away));
     if seconds == 0 {
         return None;
     }
@@ -964,7 +1057,9 @@ pub fn back(save: &mut IglooSave, now: u64) -> Option<Away> {
 
 /// The friends without an igloo yet, in the lineup's order.
 fn homeless<'a>(save: &'a BrickSave, friends: &'a [Friend]) -> impl Iterator<Item = &'a Friend> {
-    friends.iter().filter(|f| !save.guests.iter().any(|g| g.key == f.key))
+    friends
+        .iter()
+        .filter(|f| !save.guests.iter().any(|g| g.key == f.key))
 }
 
 /// A friend who signed in since has a new key: their igloo goes by their name.
@@ -974,7 +1069,9 @@ pub fn same_friends(save: &mut BrickSave, friends: &[Friend]) {
         if guest.name.is_empty() || friends.iter().any(|f| f.key == guest.key) {
             continue;
         }
-        let found = homeless(save, friends).find(|f| f.owner == guest.name).map(|f| f.key.clone());
+        let found = homeless(save, friends)
+            .find(|f| f.owner == guest.name)
+            .map(|f| f.key.clone());
         if let Some(key) = found {
             save.guests[i].key = key;
         }
@@ -984,16 +1081,26 @@ pub fn same_friends(save: &mut BrickSave, friends: &[Friend]) {
 /// What is built next, and what it costs.
 pub fn next(save: &BrickSave, friends: &[Friend]) -> Option<(Landmark, Shells)> {
     let night = save.night();
-    let landmark = Landmark::ALL.into_iter().filter(|l| l.opens_in() <= night).find(|l| match l {
-        Landmark::Guests => save.guests.len() < GUESTS && homeless(save, friends).next().is_some(),
-        _ => !save.has(*l),
-    })?;
+    let landmark = Landmark::ALL
+        .into_iter()
+        .filter(|l| l.opens_in() <= night)
+        .find(|l| match l {
+            Landmark::Guests => {
+                save.guests.len() < GUESTS && homeless(save, friends).next().is_some()
+            }
+            _ => !save.has(*l),
+        })?;
     Some((landmark, price(save, landmark)))
 }
 
 pub fn price(save: &BrickSave, landmark: Landmark) -> Shells {
     let base = match landmark {
-        Landmark::Guests => grown(landmark.base(), 160, save.guests.len().min(GUESTS) as u32, 0),
+        Landmark::Guests => grown(
+            landmark.base(),
+            160,
+            save.guests.len().min(GUESTS) as u32,
+            0,
+        ),
         _ => Shells::from(landmark.base()),
     };
     // A Night's prices are a thousand times the last one's, up to where the
@@ -1008,7 +1115,10 @@ pub fn build(save: &mut IglooSave, friends: &[Friend]) -> Option<Landmark> {
     if price == Shells::MAX || save.shells < price {
         return None;
     }
-    let guest = homeless(&save.bricks, friends).next().map(|f| Guest { key: f.key.clone(), name: f.owner.clone() });
+    let guest = homeless(&save.bricks, friends).next().map(|f| Guest {
+        key: f.key.clone(),
+        name: f.owner.clone(),
+    });
     if !save.shells.pay(price) {
         return None;
     }
@@ -1036,7 +1146,11 @@ fn visiting_now(friend: &Friend, standing: Option<&str>) -> bool {
 pub fn visitors<'a>(save: &IglooSave, friends: &'a [Friend]) -> Vec<&'a Friend> {
     // The first guest stands by the igloo; the others wait their turn.
     let standing = save.guests.first().map(|g| g.from.as_str());
-    friends.iter().filter(|f| visiting_now(f, standing) && save.bricks.guests.iter().any(|g| g.key == f.key)).take(GUESTS).collect()
+    friends
+        .iter()
+        .filter(|f| visiting_now(f, standing) && save.bricks.guests.iter().any(|g| g.key == f.key))
+        .take(GUESTS)
+        .collect()
 }
 
 /// Wave at a visitor: once a day, ten minutes of the crew's work. With no
@@ -1056,7 +1170,10 @@ pub fn wave(save: &mut IglooSave) -> Option<Gain> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ready {
     /// Not until the village has worked this much longer.
-    No { hours_left: u32, ms_left: u64 },
+    No {
+        hours_left: u32,
+        ms_left: u64,
+    },
     /// This many shells short.
     Short(Shells),
     Yes,
@@ -1076,7 +1193,10 @@ pub fn page_ready(save: &IglooSave) -> Ready {
     let needed = (PAGE_FIRST_MS + PAGE_ADDS_MS * u64::from(b.pages)).min(PAGE_MOST_MS);
     let ms_left = needed.saturating_sub(b.read_ms);
     if ms_left > 0 {
-        return Ready::No { hours_left: ms_left.div_ceil(HOUR * 1_000) as u32, ms_left };
+        return Ready::No {
+            hours_left: ms_left.div_ceil(HOUR * 1_000) as u32,
+            ms_left,
+        };
     }
     match page_price(b).checked_sub(save.shells) {
         Some(short) if !short.is_zero() => Ready::Short(short),
@@ -1117,11 +1237,25 @@ pub fn thaw(save: &mut IglooSave, memory: Memory, day: u32) -> Option<Gain> {
         return None;
     }
     // Worked out while the village still stands.
-    let reward = if save.bricks.thaw_paid { Shells::ZERO } else { economy::worth(save, economy::FIRST_THAW_MINUTES, economy::FIRST_THAW) };
+    let reward = if save.bricks.thaw_paid {
+        Shells::ZERO
+    } else {
+        economy::worth(save, economy::FIRST_THAW_MINUTES, economy::FIRST_THAW)
+    };
     let b = &mut save.bricks;
     let landmarks = b.standing();
-    let friends = b.guests.iter().map(|g| g.name.clone()).filter(|n| !n.is_empty()).collect();
-    b.globes.push(Globe { night: b.night(), day, landmarks, friends });
+    let friends = b
+        .guests
+        .iter()
+        .map(|g| g.name.clone())
+        .filter(|n| !n.is_empty())
+        .collect();
+    b.globes.push(Globe {
+        night: b.night(),
+        day,
+        landmarks,
+        friends,
+    });
     let over = b.globes.len().saturating_sub(GLOBES);
     b.globes.drain(..over);
     b.stars = b.stars.saturating_add(landmarks);
@@ -1137,7 +1271,10 @@ pub fn thaw(save: &mut IglooSave, memory: Memory, day: u32) -> Option<Gain> {
     b.built.clear();
     b.thaw_paid = true;
     let bonus = economy::earn(save, reward);
-    Some(Gain { made: Shells::ZERO, bonus })
+    Some(Gain {
+        made: Shells::ZERO,
+        bonus,
+    })
 }
 
 #[cfg(test)]

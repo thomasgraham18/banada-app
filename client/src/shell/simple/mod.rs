@@ -76,7 +76,12 @@ fn places(ids: &[&str]) -> [Vec<Page>; 4] {
     [
         pages(&[feature("mods"), feature("minecraft")]),
         pages(&[feature("downloads"), feature("send")]),
-        pages(&[Some(Page::CheckPc), feature("winutil"), disk, Some(Page::Hours)]),
+        pages(&[
+            Some(Page::CheckPc),
+            feature("winutil"),
+            disk,
+            Some(Page::Hours),
+        ]),
         pages(&[feature("requests")]),
     ]
 }
@@ -98,7 +103,10 @@ pub enum Gate {
 
 /// What is installed already can always be played.
 fn gate(s: &Settings, state: Option<&SignState>) -> Gate {
-    let have = matches!(state, Some(SignState::Ready | SignState::Update | SignState::Working { .. }));
+    let have = matches!(
+        state,
+        Some(SignState::Ready | SignState::Update | SignState::Working { .. })
+    );
     match &s.account {
         _ if have || let_in(s) => Gate::Open,
         Some(_) => Gate::Owner,
@@ -112,25 +120,54 @@ impl App {
         #[cfg(feature = "ui-testing")]
         if let Some(state) = self.simple.fake.clone() {
             let i = self.features.iter().position(|f| f.id() == "minecraft")?;
-            return Some((i, Sign { entry_id: "made-up".into(), state }));
+            return Some((
+                i,
+                Sign {
+                    entry_id: "made-up".into(),
+                    state,
+                },
+            ));
         }
-        self.features.iter().enumerate().find_map(|(i, f)| f.sign().map(|s| (i, s)))
+        self.features
+            .iter()
+            .enumerate()
+            .find_map(|(i, f)| f.sign().map(|s| (i, s)))
     }
 
     /// Lights to be seen, over everything else.
     pub(super) fn reveal_waits(&self) -> bool {
         let settings = self.settings.get();
-        settings.reveal_due && buddy::has_buddy(settings) && !self.buddy.has_the_window(&self.settings)
+        settings.reveal_due
+            && buddy::has_buddy(settings)
+            && !self.buddy.has_the_window(&self.settings)
     }
 
     fn press_sign(&mut self, i: usize, start: bool, ctx: &egui::Context) {
         #[cfg(feature = "ui-testing")]
         if self.simple.fake.is_some() {
-            self.simple.fake = Some(SignState::Working { share: Some(0.0), left: None, words: "Getting it ready".into() });
+            self.simple.fake = Some(SignState::Working {
+                share: Some(0.0),
+                left: None,
+                words: "Getting it ready".into(),
+            });
             return;
         }
-        let App { features, tasks, notes, settings, .. } = self;
-        features[i].press_sign(start, &mut Cx { tasks, notes, settings, egui: ctx });
+        let App {
+            features,
+            tasks,
+            notes,
+            settings,
+            ..
+        } = self;
+        features[i].press_sign(
+            start,
+            &mut Cx {
+                tasks,
+                notes,
+                settings,
+                egui: ctx,
+            },
+        );
     }
 
     fn start_after(&mut self, start: bool) {
@@ -148,14 +185,27 @@ impl App {
         let settings = self.settings.get();
         let is_simple = simple(settings);
         // Waiting for the owner's yes: ask, so it goes on by itself.
-        if is_simple && !settings.just_useful && settings.sign_in_ready && settings.account.as_ref().is_some_and(|a| !a.approved) {
+        if is_simple
+            && !settings.just_useful
+            && settings.sign_in_ready
+            && settings.account.as_ref().is_some_and(|a| !a.approved)
+        {
             let wait = self.account.wait_for_yes(&mut self.settings, ctx);
             ctx.request_repaint_after(wait);
         }
         let settings = self.settings.get();
         if settings.press_pending {
             if let_in(settings) {
-                if let (Some((i, _)), Some(SignState::Install | SignState::Update | SignState::Ready | SignState::Failed(_))) = (&sign, state) {
+                if let (
+                    Some((i, _)),
+                    Some(
+                        SignState::Install
+                        | SignState::Update
+                        | SignState::Ready
+                        | SignState::Failed(_),
+                    ),
+                ) = (&sign, state)
+                {
                     // Not into a game while they are with the ice.
                     let start = is_simple && self.simple.start_after;
                     self.settings.update(|s| s.press_pending = false);
@@ -175,7 +225,11 @@ impl App {
             Some(SignState::Ready | SignState::Update) => self.simple.had_pack = true,
             Some(SignState::Working { .. }) => {
                 let settings = self.settings.get();
-                if is_simple && !settings.just_useful && !settings.offer_made && !self.simple.had_pack {
+                if is_simple
+                    && !settings.just_useful
+                    && !settings.offer_made
+                    && !self.simple.had_pack
+                {
                     self.simple.offer = true;
                     self.settings.update(|s| s.offer_made = true);
                 }
@@ -193,14 +247,17 @@ impl App {
         self.close_blocked_banner(ui);
         self.help.show(ui, &owner, &mut self.notes);
         self.update_banner(ui);
-        ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
+        ui.painter()
+            .rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
         let ids: Vec<&str> = self.features.iter().map(|f| f.id()).collect();
         let places = places(&ids);
         let page = self.page;
         // Minecraft's page is also where the sign's questions are asked.
         let group = places.iter().find(|p| p.contains(&page));
         match page {
-            Page::Settings | Page::Activity => self.simple_page(ui, &[Page::Settings, Page::Activity]),
+            Page::Settings | Page::Activity => {
+                self.simple_page(ui, &[Page::Settings, Page::Activity])
+            }
             _ => match group {
                 Some(group) => self.simple_page(ui, group),
                 None => {
@@ -210,7 +267,10 @@ impl App {
                 }
             },
         }
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && self.page != Page::Home && !egui::Popup::is_any_open(&ctx) {
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape))
+            && self.page != Page::Home
+            && !egui::Popup::is_any_open(&ctx)
+        {
             self.go(Page::Home);
         }
         kit::window::resize_edges(ui);
@@ -221,9 +281,15 @@ impl App {
         let sign = self.sign();
         let settings = self.settings.get();
         let state = sign.as_ref().map(|(_, s)| s.state.clone());
-        let server = sign.as_ref().and_then(|(i, _)| self.features[*i].game_server());
+        let server = sign
+            .as_ref()
+            .and_then(|(i, _)| self.features[*i].game_server());
         #[cfg(feature = "ui-testing")]
-        let server = server.or(self.simple.fake.as_ref().map(|_| GameServer::Awake { players: 3 }));
+        let server = server.or(self
+            .simple
+            .fake
+            .as_ref()
+            .map(|_| GameServer::Awake { players: 3 }));
         let moves = self.buddy.moves();
         let working = matches!(state, Some(SignState::Working { .. }));
         let friend = if settings.just_useful && !settings.buddy.name.is_empty() {
@@ -233,8 +299,15 @@ impl App {
                 Some(SignState::Working { left, .. }) => *left,
                 _ => None,
             };
-            let said = if self.simple.offer { words::downloading(left) } else { words::PRESSED.to_owned() };
-            home::Walrus::Offer { said, carries_on: working }
+            let said = if self.simple.offer {
+                words::downloading(left)
+            } else {
+                words::PRESSED.to_owned()
+            };
+            home::Walrus::Offer {
+                said,
+                carries_on: working,
+            }
         } else if settings.offer_declined {
             home::Walrus::Quiet
         } else {
@@ -258,7 +331,8 @@ impl App {
         };
         let shown = home::show(ui, &view);
         let owner = self.owner();
-        self.help.popup_from(&shown.help, &owner, egui::RectAlign::BOTTOM_END);
+        self.help
+            .popup_from(&shown.help, &owner, egui::RectAlign::BOTTOM_END);
         let Some(action) = shown.action else { return };
         ctx.request_repaint();
         match action {
@@ -320,7 +394,9 @@ impl App {
             .iter()
             .map(|p| match p {
                 // "WinUtil" says nothing to somebody who only came for Minecraft.
-                Page::Feature(i) if self.features[*i].id() == "winutil" => "Apps & tweaks".to_owned(),
+                Page::Feature(i) if self.features[*i].id() == "winutil" => {
+                    "Apps & tweaks".to_owned()
+                }
                 Page::Feature(i) => self.features[*i].title().to_owned(),
                 Page::Hours => "Game hours".to_owned(),
                 Page::CheckPc => "Check my PC".to_owned(),
@@ -329,11 +405,17 @@ impl App {
                 _ => "Settings".to_owned(),
             })
             .collect();
-        let message = self.content.message().filter(|_| page == Page::Settings).map(str::to_owned);
+        let message = self
+            .content
+            .message()
+            .filter(|_| page == Page::Settings)
+            .map(str::to_owned);
         let owner = self.owner();
         let mut go = None;
         egui::Panel::top("simple-bar")
-            .frame(egui::Frame::new().inner_margin(Margin::symmetric(space::L as i8, space::S as i8)))
+            .frame(
+                egui::Frame::new().inner_margin(Margin::symmetric(space::L as i8, space::S as i8)),
+            )
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().interact_size.y = layout::LEAST_PRESS;
@@ -344,36 +426,91 @@ impl App {
                         ui.add_space(space::M);
                         let chosen = group.iter().position(|p| *p == page).unwrap_or(0);
                         for (n, label) in labels.iter().enumerate() {
-                            if ui.selectable_label(n == chosen, RichText::new(label).font(text_strong(15.0))).clicked() {
+                            if ui
+                                .selectable_label(
+                                    n == chosen,
+                                    RichText::new(label).font(text_strong(15.0)),
+                                )
+                                .clicked()
+                            {
                                 go = Some(group[n]);
                             }
                         }
                     }
                 });
                 if let Some(message) = &message {
-                    ui.label(RichText::new(format!("From {owner}: {message}")).font(text(15.0)).color(kit::pal::warm_white()));
+                    ui.label(
+                        RichText::new(format!("From {owner}: {message}"))
+                            .font(text(15.0))
+                            .color(kit::pal::warm_white()),
+                    );
                 }
             });
         let mut nav = None;
         {
             let desk_away = self.desk_buddy.away();
-            let App { features, tasks, notes, settings, updates, content, report, settings_tab, pc_check, disk_space, hours, account, past_help, .. } = self;
-            let mut cx = Cx { tasks, notes, settings, egui: &ctx };
+            let App {
+                features,
+                tasks,
+                notes,
+                settings,
+                updates,
+                content,
+                report,
+                settings_tab,
+                pc_check,
+                disk_space,
+                hours,
+                account,
+                past_help,
+                ..
+            } = self;
+            let mut cx = Cx {
+                tasks,
+                notes,
+                settings,
+                egui: &ctx,
+            };
             match page {
                 Page::Feature(i) => {
-                    egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| features[i].ui(ui, &mut cx));
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::new())
+                        .show(ui, |ui| features[i].ui(ui, &mut cx));
                 }
-                Page::CheckPc => nav = check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
-                Page::Space => space_page::show(ui, disk_space, cx.settings.get().prism_exe.clone()),
+                Page::CheckPc => {
+                    nav = check_page::show(ui, pc_check, |ui| {
+                        settings_page::report_card(ui, report, updates, content)
+                    })
+                }
+                Page::Space => {
+                    space_page::show(ui, disk_space, cx.settings.get().prism_exe.clone())
+                }
                 Page::Hours => {
                     hours_page::show(ui, hours, cx.settings, false, None);
                 }
                 Page::Activity => {
                     let repaint = ctx.clone();
                     past_help.look(move || repaint.request_repaint());
-                    activity::show(ui, &mut cx, past_help.sessions(), content.owner().unwrap_or("the owner"));
+                    activity::show(
+                        ui,
+                        &mut cx,
+                        past_help.sessions(),
+                        content.owner().unwrap_or("the owner"),
+                    );
                 }
-                _ => nav = settings_page::show(ui, &mut cx, None, settings_tab, updates, content, report, account, desk_away),
+                _ => {
+                    nav = settings_page::show(
+                        ui,
+                        &mut cx,
+                        None,
+                        settings_tab,
+                        updates,
+                        content,
+                        report,
+                        account,
+                        desk_away,
+                    )
+                }
             }
         }
         match nav {

@@ -10,8 +10,8 @@ use banada_ui::{
 };
 use eframe::egui::{self, Align};
 
-use super::{games::Picture, stand_buddy};
 use super::super::{kind_of, look_of, pot, seated::face, GameRoom};
+use super::{games::Picture, stand_buddy};
 use crate::shell::{buddy::lineup, games::Desk};
 
 pub struct Ticket {
@@ -31,16 +31,29 @@ pub struct Ticket {
 
 /// The tables there are: a turn of yours first, then those to join, then the
 /// rest of yours and those to watch.
-pub fn tickets(room: &GameRoom, rooms: &[RoomView], desk: &Desk, friends: &[Friend]) -> Vec<Ticket> {
-    let mut tickets: Vec<(u8, Ticket)> = rooms.iter().filter_map(|r| ticket(room, r, desk, friends)).collect();
+pub fn tickets(
+    room: &GameRoom,
+    rooms: &[RoomView],
+    desk: &Desk,
+    friends: &[Friend],
+) -> Vec<Ticket> {
+    let mut tickets: Vec<(u8, Ticket)> = rooms
+        .iter()
+        .filter_map(|r| ticket(room, r, desk, friends))
+        .collect();
     tickets.sort_by_key(|t| t.0);
     tickets.into_iter().map(|t| t.1).collect()
 }
 
 fn ticket(room: &GameRoom, at: &RoomView, desk: &Desk, friends: &[Friend]) -> Option<(u8, Ticket)> {
     let kind = kind_of(at.game)?;
-    let faces: Vec<_> = (0..at.seats.len()).map(|i| face(at, i, desk, friends)).collect();
-    let host = at.host.as_ref().and_then(|key| friends.iter().find(|f| &f.key == key));
+    let faces: Vec<_> = (0..at.seats.len())
+        .map(|i| face(at, i, desk, friends))
+        .collect();
+    let host = at
+        .host
+        .as_ref()
+        .and_then(|key| friends.iter().find(|f| &f.key == key));
     let mine = at.your.is_some();
     let turn = at.your.is_some_and(|s| at.turn.contains(&s));
     // The buy-in still to be paid to sit down here.
@@ -53,7 +66,13 @@ fn ticket(room: &GameRoom, at: &RoomView, desk: &Desk, friends: &[Friend]) -> Op
         _ => at.view.is_some().then_some("Watch"),
     };
     let button = button.map(|word| (word, buy.is_none() || (why.is_none() && room.free())));
-    let other = host.map(lineup::owner).map(str::to_owned).or_else(|| faces.iter().enumerate().find(|(i, _)| at.your != Some(*i)).map(|(_, f)| f.name.clone()));
+    let other = host.map(lineup::owner).map(str::to_owned).or_else(|| {
+        faces
+            .iter()
+            .enumerate()
+            .find(|(i, _)| at.your != Some(*i))
+            .map(|(_, f)| f.name.clone())
+    });
     let title = match (other, mine, at.started) {
         _ if mine && turn => "Your move".to_owned(),
         _ if mine && at.started => "Your game".to_owned(),
@@ -70,12 +89,31 @@ fn ticket(room: &GameRoom, at: &RoomView, desk: &Desk, friends: &[Friend]) -> Op
     let notes = match at.stake {
         _ if at.settling => vec!["Counting the pot.".to_owned()],
         // To be paid: what it takes, or why it can't be. Paid: what is down.
-        Some(stake) => why.or_else(|| buy.map(|n| pot::seat_line(desk.igloo.get(), n))).or_else(|| pot::pot_line(desk.igloo.get(), at, stake)).into_iter().collect(),
+        Some(stake) => why
+            .or_else(|| buy.map(|n| pot::seat_line(desk.igloo.get(), n)))
+            .or_else(|| pot::pot_line(desk.igloo.get(), at, stake))
+            .into_iter()
+            .collect(),
         None => vec!["For fun".to_owned()],
     };
-    let with = (faces.len() > 1).then(|| faces.iter().map(|f| f.name.as_str()).collect::<Vec<_>>().join(", "));
+    let with = (faces.len() > 1).then(|| {
+        faces
+            .iter()
+            .map(|f| f.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    });
     // Whoever is at the door: the host, else the first other seat.
-    let host = host.map(|f| Dressed::from_card(&f.card)).or_else(|| faces.iter().enumerate().find(|(i, _)| at.your != Some(*i)).and_then(|(_, f)| f.dressed)).or_else(|| Some(desk.dressed()));
+    let host = host
+        .map(|f| Dressed::from_card(&f.card))
+        .or_else(|| {
+            faces
+                .iter()
+                .enumerate()
+                .find(|(i, _)| at.your != Some(*i))
+                .and_then(|(_, f)| f.dressed)
+        })
+        .or_else(|| Some(desk.dressed()));
     let rank = match () {
         _ if turn => 0,
         _ if !mine && !at.started => 1,
@@ -83,13 +121,33 @@ fn ticket(room: &GameRoom, at: &RoomView, desk: &Desk, friends: &[Friend]) -> Op
         _ => 3,
     };
     let game = look_of(at.game).map(|look| (look.picture, (look.color)()));
-    Some((rank, Ticket { room: at.clone(), host, game, title, what, notes, with, button }))
+    Some((
+        rank,
+        Ticket {
+            room: at.clone(),
+            host,
+            game,
+            title,
+            what,
+            notes,
+            with,
+            button,
+        },
+    ))
 }
 
 /// One ticket at unit (0, y), `width` wide. `compact`: the small
 /// arrangement's low form. `hot`: the first, lit in mint. Returns its height
 /// and whether its button was pressed.
-pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, compact: bool, hot: bool, ticket: &Ticket) -> (f32, bool) {
+pub fn draw(
+    ui: &mut egui::Ui,
+    fit: Fit,
+    y: f32,
+    width: f32,
+    compact: bool,
+    hot: bool,
+    ticket: &Ticket,
+) -> (f32, bool) {
     let narrow = width < 600.0;
     let least = if compact { 92.0 } else { 148.0 };
     let painter = ui.painter().clone();
@@ -99,9 +157,17 @@ pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, compact: bool, hot:
     let words_at = 14.0 + buddy + 8.0 + if sticker > 0.0 { sticker + 8.0 } else { 0.0 } + 8.0;
 
     let font = if narrow { 17.0 } else { 19.0 };
-    let (button_tall, pad) = (if compact { 48.0 } else { 60.0 }, if narrow { 15.0 } else { 24.0 });
+    let (button_tall, pad) = (
+        if compact { 48.0 } else { 60.0 },
+        if narrow { 15.0 } else { 24.0 },
+    );
     let button_wide = ticket.button.map_or(0.0, |(word, _)| {
-        let job = kit::spaced_job(&word.to_uppercase(), fit.font(mono_bold, font), kit::pal::text(), 0.12);
+        let job = kit::spaced_job(
+            &word.to_uppercase(),
+            fit.font(mono_bold, font),
+            kit::pal::text(),
+            0.12,
+        );
         painter.layout_job(job).size().x / fit.k + 2.0 * pad
     });
     let right = if narrow { 16.0 } else { 22.0 };
@@ -114,9 +180,19 @@ pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, compact: bool, hot:
         painter.layout_job(job)
     };
     let amber = ticket.notes.join(" ");
-    let mut lines = vec![lay(&ticket.title, text_strong, if narrow { 20.0 } else { 23.0 }, kit::pal::text(), if narrow { 2 } else { 1 })];
+    let mut lines = vec![lay(
+        &ticket.title,
+        text_strong,
+        if narrow { 20.0 } else { 23.0 },
+        kit::pal::text(),
+        if narrow { 2 } else { 1 },
+    )];
     if compact {
-        let both = if amber.is_empty() { ticket.what.clone() } else { format!("{} \u{b7} {amber}", ticket.what) };
+        let both = if amber.is_empty() {
+            ticket.what.clone()
+        } else {
+            format!("{} \u{b7} {amber}", ticket.what)
+        };
         lines.push(lay(&both, text, 18.0, kit::pal::text(), 3));
     } else {
         lines.push(lay(&ticket.what, text, 18.0, kit::pal::text(), 2));
@@ -138,10 +214,25 @@ pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, compact: bool, hot:
         fit.card(&painter, rect, 20.0, 1.5, kit::look().line, 0.0);
     }
     if let Some(d) = &ticket.host {
-        stand_buddy(&painter, d, fit.pos(14.0 + buddy / 2.0, y + tall / 2.0 + least * 0.4), fit.len(buddy.min(least * 0.82)), false);
+        stand_buddy(
+            &painter,
+            d,
+            fit.pos(14.0 + buddy / 2.0, y + tall / 2.0 + least * 0.4),
+            fit.len(buddy.min(least * 0.82)),
+            false,
+        );
     }
     if let Some((picture, color)) = ticket.game.filter(|_| sticker > 0.0) {
-        picture(&painter, fit.rect(14.0 + buddy + 8.0, y + (tall - sticker) / 2.0, sticker, sticker), color);
+        picture(
+            &painter,
+            fit.rect(
+                14.0 + buddy + 8.0,
+                y + (tall - sticker) / 2.0,
+                sticker,
+                sticker,
+            ),
+            color,
+        );
     }
     let mut top = y + (tall - words) / 2.0;
     for galley in lines {
@@ -151,10 +242,24 @@ pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, compact: bool, hot:
     }
     let mut pressed = false;
     if let Some((word, can)) = ticket.button {
-        let at = fit.rect(width - right - button_wide, y + (tall - button_tall) / 2.0, button_wide, button_tall);
+        let at = fit.rect(
+            width - right - button_wide,
+            y + (tall - button_tall) / 2.0,
+            button_wide,
+            button_tall,
+        );
         let parts = [Part::Words(word)];
-        let look = Button { size: font, enabled: can, glow: hot, ..Button::outline(word, &parts, mint) };
-        pressed = ui.push_id(("ticket", ticket.room.id), |ui| fit.button(ui, at, &look).clicked()).inner;
+        let look = Button {
+            size: font,
+            enabled: can,
+            glow: hot,
+            ..Button::outline(word, &parts, mint)
+        };
+        pressed = ui
+            .push_id(("ticket", ticket.room.id), |ui| {
+                fit.button(ui, at, &look).clicked()
+            })
+            .inner;
     }
     (tall, pressed)
 }
@@ -162,18 +267,43 @@ pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, compact: bool, hot:
 /// "Waiting for someone" and who is in, over the tickets. Returns its height.
 pub fn heading(ui: &egui::Ui, fit: Fit, y: f32, width: f32, friends: &[Friend]) -> f32 {
     let painter = ui.painter();
-    let title = fit.label(painter, 0.0, y + 10.0, Align::Min, 16.0, kit::pal::mint(), "Waiting for someone");
+    let title = fit.label(
+        painter,
+        0.0,
+        y + 10.0,
+        Align::Min,
+        16.0,
+        kit::pal::mint(),
+        "Waiting for someone",
+    );
     let here = friends.iter().filter(|f| f.here).count();
     // The short form where the two would touch.
-    let words = if width - title.width() / fit.k < 210.0 { format!("{here} in") } else { format!("{} in", kit::plural(here, "friend")) };
-    fit.label(painter, width, y + 10.0, Align::Max, 16.0, kit::pal::muted(), &words);
+    let words = if width - title.width() / fit.k < 210.0 {
+        format!("{here} in")
+    } else {
+        format!("{} in", kit::plural(here, "friend"))
+    };
+    fit.label(
+        painter,
+        width,
+        y + 10.0,
+        Align::Max,
+        16.0,
+        kit::pal::muted(),
+        &words,
+    );
     40.0
 }
 
 /// What stands where the tickets would. Returns its height.
 pub fn nobody(ui: &egui::Ui, fit: Fit, y: f32, width: f32) -> f32 {
     let painter = ui.painter();
-    let mut job = kit::spaced_job("Nobody is waiting. Open a table and friends get told.", fit.font(text, 19.0), kit::pal::muted(), 0.0);
+    let mut job = kit::spaced_job(
+        "Nobody is waiting. Open a table and friends get told.",
+        fit.font(text, 19.0),
+        kit::pal::muted(),
+        0.0,
+    );
     job.wrap.max_width = fit.len(width);
     job.wrap.max_rows = 3;
     let galley = painter.layout_job(job);

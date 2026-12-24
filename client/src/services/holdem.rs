@@ -32,7 +32,10 @@ fn site(question: live::Question<Ask>) -> Result<Answer, Problem> {
     let (server, turn) = account::social_server().map_err(|_| Problem::SiteOff)?;
     let heard = match question {
         Ok(had) => server.wait_for_holdem(had),
-        Err(ask) => server.post_answer("/holdem", &serde_json::to_value(ask).map_err(|_| Problem::Trouble)?),
+        Err(ask) => server.post_answer(
+            "/holdem",
+            &serde_json::to_value(ask).map_err(|_| Problem::Trouble)?,
+        ),
     };
     match heard {
         Ok((status, answer)) => {
@@ -82,8 +85,14 @@ mod tests {
 
     #[test]
     fn the_sites_answers_are_read() {
-        assert_eq!(read_answer(200, br#"{"word":"ok","rev":4}"#).map(|a| a.rev), Ok(4));
-        assert_eq!(read_answer(200, br#"{"word":"no_card"}"#), Err(Problem::NoCard));
+        assert_eq!(
+            read_answer(200, br#"{"word":"ok","rev":4}"#).map(|a| a.rev),
+            Ok(4)
+        );
+        assert_eq!(
+            read_answer(200, br#"{"word":"no_card"}"#),
+            Err(Problem::NoCard)
+        );
         assert_eq!(read_answer(200, b"nonsense"), Err(Problem::Trouble));
         assert_eq!(read_answer(404, b""), Err(Problem::TooOld));
         assert_eq!(read_answer(530, b""), Err(Problem::SiteOff));

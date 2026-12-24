@@ -5,14 +5,17 @@
 
 mod below;
 mod news;
-mod plain;
 mod page;
+mod plain;
 mod sign;
 
 use banada_core::song::Song;
 use eframe::egui;
 
-use super::{buddy::{self, BuddyUi}, Nav};
+use super::{
+    buddy::{self, BuddyUi},
+    Nav,
+};
 use crate::{
     features::{Cx, Feature, Playable},
     games::save::IglooSave,
@@ -97,7 +100,24 @@ pub fn show(
     #[cfg(debug_assertions)]
     playables.extend(preview_play(features));
     let has_buddy = buddy::has_buddy(cx.settings.get());
-    let mut home = Home { features, cx, content, buddy, igloo, stall, friends, song, hosting, account, parcel, playing, burst, haul, new_games, playables };
+    let mut home = Home {
+        features,
+        cx,
+        content,
+        buddy,
+        igloo,
+        stall,
+        friends,
+        song,
+        hosting,
+        account,
+        parcel,
+        playing,
+        burst,
+        haul,
+        new_games,
+        playables,
+    };
     if has_buddy {
         page::show(ui, beside, &mut home)
     } else {
@@ -154,13 +174,24 @@ mod tests {
     /// Everything bought, out as far as it goes; a few things put away.
     fn full_yard() -> IglooSave {
         use banada_ui::Item;
-        let mut igloo = IglooSave { owned: Item::ALL.to_vec(), out: Item::ALL.to_vec(), ..Default::default() };
+        let mut igloo = IglooSave {
+            owned: Item::ALL.to_vec(),
+            out: Item::ALL.to_vec(),
+            ..Default::default()
+        };
         crate::games::village::test_everything(&mut igloo.village);
-        igloo.out.retain(|i| !matches!(i, Item::Sled | Item::Mailbox));
+        igloo
+            .out
+            .retain(|i| !matches!(i, Item::Sled | Item::Mailbox));
         igloo
     }
 
-    fn page_fits(count: usize, haul: Option<banada_core::shells::Shells>, igloo: IglooSave, arranging: bool) {
+    fn page_fits(
+        count: usize,
+        haul: Option<banada_core::shells::Shells>,
+        igloo: IglooSave,
+        arranging: bool,
+    ) {
         let mut tasks = Tasks::new(std::sync::Arc::new(|| {}));
         let mut notes = Notifications::default();
         let (mut settings, _) = SettingsStore::open(None);
@@ -169,18 +200,50 @@ mod tests {
             s.buddy.name = "Biscuit".into();
         });
         let ctx = egui::Context::default();
-        let features = crate::features::all(&mut Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx });
-        let (content, stall) = (ContentChecks::default(), Shelf::default());
-        let (mut buddy, mut account, mut friends) = (BuddyUi::default(), Account::default(), Friends::default());
-        friends.make_up(count);
-        sizes::fits(&format!("Home with {count} friends, arranging: {arranging}"), |ui| {
-            if arranging {
-                buddy.arranging.get_or_insert_with(Default::default);
-            }
-            let ctx = ui.ctx().clone();
-            let mut cx = Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx };
-            show(ui, 240.0, &features, &mut cx, &content, &mut buddy, &igloo, &stall, &friends, None, false, &mut account, None, false, None, haul, None);
+        let features = crate::features::all(&mut Cx {
+            tasks: &mut tasks,
+            notes: &mut notes,
+            settings: &mut settings,
+            egui: &ctx,
         });
+        let (content, stall) = (ContentChecks::default(), Shelf::default());
+        let (mut buddy, mut account, mut friends) =
+            (BuddyUi::default(), Account::default(), Friends::default());
+        friends.make_up(count);
+        sizes::fits(
+            &format!("Home with {count} friends, arranging: {arranging}"),
+            |ui| {
+                if arranging {
+                    buddy.arranging.get_or_insert_with(Default::default);
+                }
+                let ctx = ui.ctx().clone();
+                let mut cx = Cx {
+                    tasks: &mut tasks,
+                    notes: &mut notes,
+                    settings: &mut settings,
+                    egui: &ctx,
+                };
+                show(
+                    ui,
+                    240.0,
+                    &features,
+                    &mut cx,
+                    &content,
+                    &mut buddy,
+                    &igloo,
+                    &stall,
+                    &friends,
+                    None,
+                    false,
+                    &mut account,
+                    None,
+                    false,
+                    None,
+                    haul,
+                    None,
+                );
+            },
+        );
     }
 
     #[test]

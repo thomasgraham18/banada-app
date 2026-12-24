@@ -7,13 +7,14 @@
 
 use std::time::Duration;
 
+use banada_core::buddy::Friend;
 use banada_ui::{
     self as kit,
     buddy::{self as art, glow_color, Dressed, Scene, ICE_Y, SCENE},
-    space, text,
+    space,
     sprite::Pose,
+    text,
 };
-use banada_core::buddy::Friend;
 use eframe::egui::{self, vec2, Align2, Event, Key, Rect, RichText, Sense, Stroke};
 
 use super::{buddy, page_frame, Nav, Page};
@@ -101,7 +102,12 @@ struct World {
 
 impl World {
     fn new(seed: u64) -> World {
-        World { next: 900.0, since_door: 99.0, seed: seed | 1, ..World::default() }
+        World {
+            next: 900.0,
+            since_door: 99.0,
+            seed: seed | 1,
+            ..World::default()
+        }
     }
 
     fn random(&mut self) -> f32 {
@@ -128,7 +134,8 @@ impl World {
             let at = self.next;
             // Clear ice around each door.
             if door - at <= CLEAR {
-                self.things.push((door - Thing::Door.width() / 2.0, Thing::Door));
+                self.things
+                    .push((door - Thing::Door.width() / 2.0, Thing::Door));
                 self.next = door + 330.0;
                 continue;
             }
@@ -244,12 +251,19 @@ impl SnowRun {
         if self.phase == Phase::Sliding {
             self.end(settings);
         }
-        *self = SnowRun { slid: self.slid, caught: self.caught, ..SnowRun::default() };
+        *self = SnowRun {
+            slid: self.slid,
+            caught: self.caught,
+            ..SnowRun::default()
+        };
     }
 
     /// Write down what the slide has so far.
     fn keep(&mut self, settings: &mut SettingsStore) {
-        let (metres, fish) = (self.world.metres(), self.world.fish.saturating_sub(self.kept_fish));
+        let (metres, fish) = (
+            self.world.metres(),
+            self.world.fish.saturating_sub(self.kept_fish),
+        );
         if fish == 0 && metres < settings.get().buddy.best.saturating_add(KEEP_EVERY) {
             return;
         }
@@ -283,7 +297,9 @@ impl SnowRun {
     /// Debug builds: `over` in `BANADA_BUDDY_PREVIEW` shows a run that ended.
     #[cfg(debug_assertions)]
     pub fn preview_from_env(&mut self) {
-        if !std::env::var("BANADA_BUDDY_PREVIEW").is_ok_and(|v| v.split_whitespace().any(|w| w == "over")) {
+        if !std::env::var("BANADA_BUDDY_PREVIEW")
+            .is_ok_and(|v| v.split_whitespace().any(|w| w == "over"))
+        {
             return;
         }
         self.world = World::new(7);
@@ -302,64 +318,128 @@ impl SnowRun {
         self.sardines += sardines;
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, server_asleep: bool, friends: &[Friend], trail: bool) -> Option<Nav> {
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        settings: &mut SettingsStore,
+        server_asleep: bool,
+        friends: &[Friend],
+        trail: bool,
+    ) -> Option<Nav> {
         let dressed = buddy::of(settings.get());
         let mut nav = None;
-        egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
-            kit::page_scroll(ui, |ui| {
-                let best = settings.get().buddy.best;
-                let small = if server_asleep { "Server's napping. Go for a slide?" } else { "Go for a slide?" };
-                nav = super::games::menu(ui, Page::SnowRun, &super::games::Who::of(settings.get()), None);
-                ui.add_space(space::S);
-                super::games::title_row(ui, small, "Snow Run", |ui| {
-                    ui.add_space(space::M);
-                    kit::mono_label(ui, &match self.world.metres() { m @ 0..1000 => format!("{m:04} m"), m => metres(m) }, 22.0, kit::pal::warm_white(), 0.14);
-                    kit::mono_label(ui, &format!("Fish {:02} · best {}", self.world.fish, metres(best)), 12.0, kit::pal::muted(), 0.14);
+        egui::CentralPanel::default()
+            .frame(page_frame())
+            .show(ui, |ui| {
+                kit::page_scroll(ui, |ui| {
+                    let best = settings.get().buddy.best;
+                    let small = if server_asleep {
+                        "Server's napping. Go for a slide?"
+                    } else {
+                        "Go for a slide?"
+                    };
+                    nav = super::games::menu(
+                        ui,
+                        Page::SnowRun,
+                        &super::games::Who::of(settings.get()),
+                        None,
+                    );
+                    ui.add_space(space::S);
+                    super::games::title_row(ui, small, "Snow Run", |ui| {
+                        ui.add_space(space::M);
+                        kit::mono_label(
+                            ui,
+                            &match self.world.metres() {
+                                m @ 0..1000 => format!("{m:04} m"),
+                                m => metres(m),
+                            },
+                            22.0,
+                            kit::pal::warm_white(),
+                            0.14,
+                        );
+                        kit::mono_label(
+                            ui,
+                            &format!("Fish {:02} · best {}", self.world.fish, metres(best)),
+                            12.0,
+                            kit::pal::muted(),
+                            0.14,
+                        );
+                    });
+                    ui.add_space(space::L);
+                    // As large as the window allows, in the middle, with room left
+                    // for the words under it.
+                    let used = ui.next_widget_position().y - ui.min_rect().top();
+                    let page = ui.available_width();
+                    let room = ui.clip_rect().height() - used - 200.0;
+                    let width = page
+                        .min(SCENE.x.max(room * SCENE.x / SCENE.y))
+                        .min(SCENE.x * 2.4);
+                    let size = vec2(width, width * SCENE.y / SCENE.x);
+                    let (row, _) = ui.allocate_exact_size(vec2(page, size.y), Sense::hover());
+                    let rect = egui::Rect::from_min_size(
+                        egui::pos2(row.center().x - width / 2.0, row.top()),
+                        size,
+                    );
+                    let response =
+                        ui.interact(rect, ui.scope_id().with("slide"), Sense::click_and_drag());
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, "Snow Run: jump")
+                    });
+                    if self.phase != Phase::Sliding {
+                        self.had_best = best;
+                    }
+                    self.play(ui, &response);
+                    if self.phase == Phase::Sliding {
+                        self.keep(settings);
+                    } else if self.phase == Phase::Over && !self.world.counted {
+                        self.end(settings);
+                        let metres = self.world.metres();
+                        self.says = buddy::talk::after_slide(
+                            metres,
+                            metres > self.had_best,
+                            settings,
+                            &mut self.dice,
+                        );
+                    }
+                    self.draw(ui, rect, &dressed, trail);
+                    if let (Phase::Over, Some(says)) = (self.phase, &self.says) {
+                        // Over its head, in the empty sky.
+                        let k = rect.width() / SCENE.x;
+                        let tag =
+                            Rect::from_min_size(rect.min + vec2(24.0, 16.0), vec2(230.0, 92.0));
+                        buddy::speech_tag(
+                            ui,
+                            tag,
+                            rect.min + vec2(BUDDY_X, 190.0) * k,
+                            says,
+                            None,
+                            false,
+                        );
+                    }
+                    ui.add_space(space::L);
+                    words(ui, settings, dressed, friends);
                 });
-                ui.add_space(space::L);
-                // As large as the window allows, in the middle, with room left
-                // for the words under it.
-                let used = ui.next_widget_position().y - ui.min_rect().top();
-                let page = ui.available_width();
-                let room = ui.clip_rect().height() - used - 200.0;
-                let width = page.min(SCENE.x.max(room * SCENE.x / SCENE.y)).min(SCENE.x * 2.4);
-                let size = vec2(width, width * SCENE.y / SCENE.x);
-                let (row, _) = ui.allocate_exact_size(vec2(page, size.y), Sense::hover());
-                let rect = egui::Rect::from_min_size(egui::pos2(row.center().x - width / 2.0, row.top()), size);
-                let response = ui.interact(rect, ui.scope_id().with("slide"), Sense::click_and_drag());
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Snow Run: jump"));
-                if self.phase != Phase::Sliding {
-                    self.had_best = best;
-                }
-                self.play(ui, &response);
-                if self.phase == Phase::Sliding {
-                    self.keep(settings);
-                } else if self.phase == Phase::Over && !self.world.counted {
-                    self.end(settings);
-                    let metres = self.world.metres();
-                    self.says = buddy::talk::after_slide(metres, metres > self.had_best, settings, &mut self.dice);
-                }
-                self.draw(ui, rect, &dressed, trail);
-                if let (Phase::Over, Some(says)) = (self.phase, &self.says) {
-                    // Over its head, in the empty sky.
-                    let k = rect.width() / SCENE.x;
-                    let tag = Rect::from_min_size(rect.min + vec2(24.0, 16.0), vec2(230.0, 92.0));
-                    buddy::speech_tag(ui, tag, rect.min + vec2(BUDDY_X, 190.0) * k, says, None, false);
-                }
-                ui.add_space(space::L);
-                words(ui, settings, dressed, friends);
             });
-        });
         nav
     }
 
     /// Take the keys and the mouse, and move the game along.
     fn play(&mut self, ui: &egui::Ui, response: &egui::Response) {
-        let (mut pressed, mut released, mut up) = (response.is_pointer_button_down_on() && self.held.is_none(), false, false);
+        let (mut pressed, mut released, mut up) = (
+            response.is_pointer_button_down_on() && self.held.is_none(),
+            false,
+            false,
+        );
         let mouse = response.is_pointer_button_down_on();
         let (down, dt, focused) = ui.input(|i| {
             for e in &i.events {
-                if let Event::Key { key, pressed: p, repeat: false, .. } = e {
+                if let Event::Key {
+                    key,
+                    pressed: p,
+                    repeat: false,
+                    ..
+                } = e
+                {
                     match (key, p) {
                         (Key::Space, true) => pressed = true,
                         (Key::Space, false) => released = true,
@@ -392,7 +472,10 @@ impl SnowRun {
         if pressed {
             self.held = Some(0.0);
         }
-        let mut input = Input { hop: up, slide: down };
+        let mut input = Input {
+            hop: up,
+            slide: down,
+        };
         if let Some(held) = &mut self.held {
             *held += dt;
             if released || !(mouse || ui.input(|i| i.key_down(Key::Space))) {
@@ -416,9 +499,20 @@ impl SnowRun {
     }
 
     fn draw(&self, ui: &egui::Ui, rect: Rect, dressed: &Dressed, trail: bool) {
-        kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::accent().gamma_multiply(0.4), 0.5);
-        let painter = ui.painter().with_clip_rect(rect.shrink(1.0).intersect(ui.clip_rect()));
-        let scene = Scene { painter: &painter, rect };
+        kit::paint::neon_rect(
+            ui.painter(),
+            rect,
+            1.0,
+            kit::accent().gamma_multiply(0.4),
+            0.5,
+        );
+        let painter = ui
+            .painter()
+            .with_clip_rect(rect.shrink(1.0).intersect(ui.clip_rect()));
+        let scene = Scene {
+            painter: &painter,
+            rect,
+        };
         let w = &self.world;
         let ready = self.phase == Phase::Ready;
         scene.sky();
@@ -435,18 +529,31 @@ impl SnowRun {
             scene.spikes(420.0, 3);
             scene.spikes(770.0, 2);
             scene.icicles(560.0, 56.0);
-            for (x, y) in [(330.0, 206.0), (374.0, 186.0), (418.0, 180.0), (680.0, 250.0), (724.0, 250.0)] {
+            for (x, y) in [
+                (330.0, 206.0),
+                (374.0, 186.0),
+                (418.0, 180.0),
+                (680.0, 250.0),
+                (724.0, 250.0),
+            ] {
                 scene.fish(x, y);
             }
             scene.door(1010.0);
             let hop: Vec<_> = (0..=24)
                 .map(|i| {
                     let t = i as f32 / 24.0;
-                    let q = |a: f32, b: f32, c: f32| (1.0 - t).powi(2) * a + 2.0 * t * (1.0 - t) * b + t * t * c;
+                    let q = |a: f32, b: f32, c: f32| {
+                        (1.0 - t).powi(2) * a + 2.0 * t * (1.0 - t) * b + t * t * c
+                    };
                     scene.at(q(236.0, 300.0, 372.0), q(300.0, 150.0, 214.0))
                 })
                 .collect();
-            painter.extend(egui::Shape::dashed_line(&hop, Stroke::new(1.5, color.gamma_multiply(0.6)), 3.0, 7.0));
+            painter.extend(egui::Shape::dashed_line(
+                &hop,
+                Stroke::new(1.5, color.gamma_multiply(0.6)),
+                3.0,
+                7.0,
+            ));
         } else {
             for (x, thing) in &w.things {
                 let x = x - w.x + BUDDY_X;
@@ -465,8 +572,12 @@ impl SnowRun {
             let points = (0..34).map(|i| {
                 let back = i as f32 * 6.0;
                 let rise = w.rise + GRAVITY * back / speed;
-                let lift = (w.y - w.rise * back / speed - 0.5 * GRAVITY * (back / speed).powi(2)).max(0.0);
-                scene.at(BUDDY_X - 40.0 - back, ICE_Y - 26.0 - if rise > HOP { 0.0 } else { lift })
+                let lift =
+                    (w.y - w.rise * back / speed - 0.5 * GRAVITY * (back / speed).powi(2)).max(0.0);
+                scene.at(
+                    BUDDY_X - 40.0 - back,
+                    ICE_Y - 26.0 - if rise > HOP { 0.0 } else { lift },
+                )
             });
             super::games::trail(&painter, points, scene.scale());
         } else if w.y == 0.0 && self.phase != Phase::Over {
@@ -476,13 +587,24 @@ impl SnowRun {
 
         let caption = match self.phase {
             Phase::Ready => "Space to hop · hold to slide".to_owned(),
-            Phase::Over if self.sardines > 0 => format!("{} · {} for the Pantry · Space to go again", metres(w.metres()), kit::plural(self.sardines as usize, "sardine")),
+            Phase::Over if self.sardines > 0 => format!(
+                "{} · {} for the Pantry · Space to go again",
+                metres(w.metres()),
+                kit::plural(self.sardines as usize, "sardine")
+            ),
             Phase::Over => format!("{} · Space to go again", metres(w.metres())),
             Phase::Sliding if !ui.input(|i| i.focused) => "Paused".to_owned(),
-            Phase::Sliding if w.since_door < 2.0 => format!("Igloo {}. The night gets faster.", w.doors),
+            Phase::Sliding if w.since_door < 2.0 => {
+                format!("Igloo {}. The night gets faster.", w.doors)
+            }
             Phase::Sliding => String::new(),
         };
-        let galley = painter.layout_job(kit::spaced_job(&caption.to_uppercase(), kit::mono(12.0), kit::accent(), 0.3));
+        let galley = painter.layout_job(kit::spaced_job(
+            &caption.to_uppercase(),
+            kit::mono(12.0),
+            kit::accent(),
+            0.3,
+        ));
         let at = Align2::CENTER_CENTER.anchor_size(scene.at(SCENE.x / 2.0, 322.0), galley.size());
         painter.galley(at.min, galley, kit::accent());
     }
@@ -493,16 +615,25 @@ impl SnowRun {
         let k = scene.scale();
         let size = 96.0 * k;
         // In the game everybody is the same size: it would not be fair.
-        let mut pose = Pose { angle: -14f32.to_radians(), ..Pose::default() };
+        let mut pose = Pose {
+            angle: -14f32.to_radians(),
+            ..Pose::default()
+        };
         let mut x = BUDDY_X;
         let mut lift = w.y;
         if w.low {
             if dressed.buddy.species.slides() {
                 // Already low down: just flatter.
-                pose = Pose { scale: vec2(1.08, 0.66), ..Pose::default() };
+                pose = Pose {
+                    scale: vec2(1.08, 0.66),
+                    ..Pose::default()
+                };
             } else {
                 // Face first, belly down.
-                pose = Pose { angle: 84f32.to_radians(), ..Pose::default() };
+                pose = Pose {
+                    angle: 84f32.to_radians(),
+                    ..Pose::default()
+                };
                 x -= 50.0;
                 lift += 24.0;
             }
@@ -514,7 +645,15 @@ impl SnowRun {
             pose.angle = (-w.rise / HOP * 16.0 - 6.0).to_radians();
         }
         // The board has it 8 off the ice (its feet a little above the line).
-        let foot = scene.at(x, ICE_Y - 8.0 - lift) + vec2(0.0, if w.low || self.phase == Phase::Over { 0.0 } else { 6.0 * k });
+        let foot = scene.at(x, ICE_Y - 8.0 - lift)
+            + vec2(
+                0.0,
+                if w.low || self.phase == Phase::Over {
+                    0.0
+                } else {
+                    6.0 * k
+                },
+            );
         art::paint_buddy(scene.painter, dressed, foot, size, pose);
     }
 }
@@ -589,7 +728,12 @@ mod tests {
             while w.x < 3010.0 * METRE {
                 let input = bot(&w);
                 w.step(DT, input);
-                assert!(!w.hit, "seed {seed}: stuck at {} m, {:?}", w.metres(), w.things.first());
+                assert!(
+                    !w.hit,
+                    "seed {seed}: stuck at {} m, {:?}",
+                    w.metres(),
+                    w.things.first()
+                );
             }
             assert_eq!(w.doors, 12, "a door every 250 m");
             assert!(w.speed() > START_SPEED);
@@ -600,7 +744,11 @@ mod tests {
     #[test]
     fn a_slide_cut_off_in_the_middle_still_counts() {
         let (mut settings, _) = SettingsStore::open(None);
-        let mut run = SnowRun { phase: Phase::Sliding, world: World::new(7919), ..SnowRun::default() };
+        let mut run = SnowRun {
+            phase: Phase::Sliding,
+            world: World::new(7919),
+            ..SnowRun::default()
+        };
         while run.world.fish < 3 {
             let input = bot(&run.world);
             run.world.step(DT, input);
@@ -613,8 +761,18 @@ mod tests {
         // Closed or left instead: all of it, and the slide counts once.
         run.left(&mut settings);
         run.left(&mut settings);
-        assert_eq!((settings.get().buddy.best, settings.get().buddy.fish, settings.get().buddy.slides), (metres, fish, 1));
-        assert_eq!((run.just_slid(), run.just_slid()), (Some((metres, fish)), None));
+        assert_eq!(
+            (
+                settings.get().buddy.best,
+                settings.get().buddy.fish,
+                settings.get().buddy.slides
+            ),
+            (metres, fish, 1)
+        );
+        assert_eq!(
+            (run.just_slid(), run.just_slid()),
+            (Some((metres, fish)), None)
+        );
     }
 
     #[test]
@@ -630,13 +788,25 @@ mod tests {
     #[test]
     fn a_hop_clears_and_lands() {
         let mut w = World::new(5);
-        w.step(DT, Input { hop: true, slide: false });
+        w.step(
+            DT,
+            Input {
+                hop: true,
+                slide: false,
+            },
+        );
         let (mut highest, mut frames) = (0.0f32, 0);
         while w.y > 0.0 {
             highest = highest.max(w.y);
             frames += 1;
             // Pressing again in the air does nothing.
-            w.step(DT, Input { hop: true, slide: true });
+            w.step(
+                DT,
+                Input {
+                    hop: true,
+                    slide: true,
+                },
+            );
             assert!(!w.low || w.y == 0.0);
         }
         assert!((105.0..130.0).contains(&highest), "{highest}");
@@ -653,7 +823,13 @@ mod tests {
         let mut time = 0.0;
         let mut frame = |run: &mut SnowRun, pressed: Option<bool>| {
             time += 1.0 / 60.0;
-            let key = |pressed| Event::Key { key: Key::Space, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+            let key = |pressed| Event::Key {
+                key: Key::Space,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Default::default(),
+            };
             let input = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Default::default(), vec2(1280.0, 764.0))),
                 time: Some(time),
@@ -661,14 +837,22 @@ mod tests {
                 events: pressed.map(key).into_iter().collect(),
                 ..Default::default()
             };
-            ctx.run_ui(input, |ui| { run.show(ui, &mut settings, false, &[], true); }).textures_delta.clear();
+            ctx.run_ui(input, |ui| {
+                run.show(ui, &mut settings, false, &[], true);
+            })
+            .textures_delta
+            .clear();
         };
         frame(&mut run, None);
         frame(&mut run, Some(true));
         frame(&mut run, Some(false));
         assert_eq!(run.phase, Phase::Sliding);
         frame(&mut run, None);
-        assert_eq!((run.world.y, run.world.low), (0.0, false), "the first press only starts it");
+        assert_eq!(
+            (run.world.y, run.world.low),
+            (0.0, false),
+            "the first press only starts it"
+        );
         // A tap hops.
         frame(&mut run, Some(true));
         frame(&mut run, None);

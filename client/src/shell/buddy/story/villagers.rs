@@ -34,13 +34,17 @@ pub fn nana_on(species: Species) -> &'static str {
         Kraken => "{name} takes eight sardines. One per arm. Says it's only fair.",
         Yeti => "{name} eats with the mitten on. I wash it on Sundays. It lets me.",
         Phoenix => "{name} likes it well done. Everything is, by the time it gets there.",
-        Sabertooth => "Soft food for {name}. Those teeth get in the way. Pride gets in the way more.",
+        Sabertooth => {
+            "Soft food for {name}. Those teeth get in the way. Pride gets in the way more."
+        }
         Mammoth => "{name} remembers every meal I ever made. Rates them, too. I'm at four stars.",
         Fenrir => "{name} sits before I ask. Good boy. I say it every time. Somebody should have.",
         Cerberus => "Three bowls for {name}. Same size. I measure. I've seen what happens.",
         Megalodon => "{name} asked for a small portion, to look tough. Came back for four more.",
         Minotaur => "{name} says thank you so loud the jars rattle. I never mind.",
-        Griffin => "{name} can't choose between fish and meat. Half and half, that one. All the way down.",
+        Griffin => {
+            "{name} can't choose between fish and meat. Half and half, that one. All the way down."
+        }
         Mothman => "{name} only comes after dark. I leave the lamp on and a plate under it.",
         Gremlin => "I hide the tin opener from {name}. Not the tins. The opener.",
         Nessie => "I leave {name}'s by the back door and look away. The plate's always clean.",

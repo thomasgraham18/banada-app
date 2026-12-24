@@ -34,7 +34,12 @@ impl Tab {
     /// What is on it on `today`. This month's thing has its own card, and
     /// joins the tab once bought.
     pub fn listed(self, save: &IglooSave, today: &str) -> Vec<Item> {
-        self.items().filter(|i| save.owned.contains(i) || released(*i, today) && !arrives_in(*i, today) && !for_a_shelved_game(*i)).collect()
+        self.items()
+            .filter(|i| {
+                save.owned.contains(i)
+                    || released(*i, today) && !arrives_in(*i, today) && !for_a_shelved_game(*i)
+            })
+            .collect()
     }
 }
 
@@ -58,8 +63,15 @@ pub fn tab(item: Item) -> Tab {
         | Item::IcicleLights
         | Item::PathLamps
         | Item::FishingHole => Tab::Corner,
-        Item::PaperStar | Item::IceRink | Item::Mailbox | Item::Kite | Item::Snowdrops | Item::Campfire => Tab::Corner,
-        Item::FloeColours | Item::CardBacks | Item::RunTrail | Item::TagFrame | Item::IceChips => Tab::Games,
+        Item::PaperStar
+        | Item::IceRink
+        | Item::Mailbox
+        | Item::Kite
+        | Item::Snowdrops
+        | Item::Campfire => Tab::Corner,
+        Item::FloeColours | Item::CardBacks | Item::RunTrail | Item::TagFrame | Item::IceChips => {
+            Tab::Games
+        }
     }
 }
 
@@ -93,7 +105,9 @@ pub fn price(item: Item) -> u32 {
 
 pub fn about(item: Item) -> &'static str {
     match item {
-        Item::AuroraScarf => "Knitted from a bit of northern light. Mint at one end, violet at the other.",
+        Item::AuroraScarf => {
+            "Knitted from a bit of northern light. Mint at one end, violet at the other."
+        }
         Item::Earmuffs => "Warm ears, and an excuse for not having heard you.",
         Item::SnowShades => "For bright snow, and for looking like nothing happened.",
         Item::BowTie => "For the blackjack table, or a very formal update.",
@@ -109,13 +123,19 @@ pub fn about(item: Item) -> &'static str {
         Item::CardBacks => "Aurora backs on the cards, in Igloo 21 and in Igloo Hold'em.",
         Item::RunTrail => "Your buddy leaves a glowing trail on the ice in Snow Run.",
         Item::TagFrame => "A neon frame around your buddy's name in the sidebar.",
-        Item::PaperStar => "Folded from the brightest paper in the igloo. It goes on top. It insists.",
+        Item::PaperStar => {
+            "Folded from the brightest paper in the igloo. It goes on top. It insists."
+        }
         Item::IceRink => "A patch of perfect ice. Your buddy has opinions about its skating.",
         Item::Mailbox => "For letters. None yet. The flag is up anyway, out of hope.",
         Item::Kite => "It flies whether or not there's wind. Nobody has asked how.",
-        Item::Snowdrops => "The first flowers of the year, a little early, like they couldn't wait.",
+        Item::Snowdrops => {
+            "The first flowers of the year, a little early, like they couldn't wait."
+        }
         Item::Campfire => "A small fire that never melts anything. Good for sitting next to.",
-        Item::IceChips => "The chips used at the Igloo Hold'em table, cut from ice. They don't melt.",
+        Item::IceChips => {
+            "The chips used at the Igloo Hold'em table, cut from ice. They don't melt."
+        }
     }
 }
 
@@ -129,7 +149,10 @@ pub fn week_of(day: &str) -> u64 {
 fn month_of(day: &str) -> (u16, u8) {
     let mut parts = day.split('-').map(|p| p.parse().unwrap_or(0));
     let year = parts.next().unwrap_or(0);
-    (year, parts.next().and_then(|m| u8::try_from(m).ok()).unwrap_or(0))
+    (
+        year,
+        parts.next().and_then(|m| u8::try_from(m).ok()).unwrap_or(0),
+    )
 }
 
 /// Is it here yet? A thing that hasn't arrived doesn't exist for the player
@@ -151,7 +174,11 @@ pub fn this_month(today: &str) -> Option<Item> {
 /// Is there a thing for next month?
 pub fn next_month(today: &str) -> bool {
     let (year, month) = month_of(today);
-    let next = if month >= 12 { (year + 1, 1) } else { (year, month + 1) };
+    let next = if month >= 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    };
     Item::ALL.iter().any(|i| i.arrives() == Some(next))
 }
 
@@ -175,7 +202,10 @@ pub fn just_in(item: Item, week: u64, today: &str) -> bool {
 /// Buy it, if it is on the stall, not here yet and there are shells for it.
 /// It goes into use right away.
 pub fn buy(save: &mut IglooSave, item: Item, week: u64, today: &str) -> bool {
-    if save.owned.contains(&item) || !on_the_stall(item, week, today) || !save.shells.pay(price(item)) {
+    if save.owned.contains(&item)
+        || !on_the_stall(item, week, today)
+        || !save.shells.pay(price(item))
+    {
         return false;
     }
     save.owned.push(item);
@@ -196,7 +226,8 @@ pub fn note_got(save: &mut IglooSave, item: Item, today: &str) {
 
 /// Set it out. A set of dome lights puts the others away.
 fn set_out(save: &mut IglooSave, item: Item) {
-    save.out.retain(|i| *i != item && !(item.is_dome_light() && i.is_dome_light()));
+    save.out
+        .retain(|i| *i != item && !(item.is_dome_light() && i.is_dome_light()));
     save.out.push(item);
 }
 
@@ -223,32 +254,59 @@ mod tests {
         assert_eq!(week_of("2026-12-21"), week_of("2026-12-27"));
         for week in 100..110 {
             let stall = |i: &Item| on_the_stall(*i, week, LATER);
-            assert!(Item::ALL.iter().all(|i| stall(i) || on_the_stall(*i, week + 1, LATER)));
+            assert!(Item::ALL
+                .iter()
+                .all(|i| stall(i) || on_the_stall(*i, week + 1, LATER)));
             for tab in Tab::ALL {
-                let count = |f: fn(Item, u64, &str) -> bool| tab.items().filter(|i| f(*i, week, LATER)).count();
+                let count = |f: fn(Item, u64, &str) -> bool| {
+                    tab.items().filter(|i| f(*i, week, LATER)).count()
+                };
                 assert!(count(just_in) >= 1, "something comes back on every tab");
                 assert!(count(on_the_stall) >= 3, "and most of it is there");
                 for (place, item) in tab.items().enumerate() {
                     assert_eq!(!stall(&item), place as u64 % 4 == week % 4, "{item:?}");
-                    assert_eq!(just_in(item, week, LATER), place as u64 % 4 == (week - 1) % 4, "{item:?}");
+                    assert_eq!(
+                        just_in(item, week, LATER),
+                        place as u64 % 4 == (week - 1) % 4,
+                        "{item:?}"
+                    );
                 }
             }
         }
         for item in Item::ALL {
-            let here = (100..104).filter(|w| on_the_stall(*item, *w, LATER)).count();
+            let here = (100..104)
+                .filter(|w| on_the_stall(*item, *w, LATER))
+                .count();
             assert_eq!(here, 3, "{item:?}: three weeks on the stall, one away");
         }
         // 4 worn, 14 for the corner, 5 for the games.
-        let resting = |week| Item::ALL.iter().filter(|i| !on_the_stall(**i, week, LATER)).count();
-        assert_eq!([resting(100), resting(101), resting(102), resting(103)], [7, 6, 5, 5]);
+        let resting = |week| {
+            Item::ALL
+                .iter()
+                .filter(|i| !on_the_stall(**i, week, LATER))
+                .count()
+        };
+        assert_eq!(
+            [resting(100), resting(101), resting(102), resting(103)],
+            [7, 6, 5, 5]
+        );
     }
 
     #[test]
     fn one_new_thing_a_month_and_none_before_its_time() {
         assert_eq!(this_month("2026-11-30"), None);
         assert!(next_month("2026-11-30"));
-        let months = ["2026-12", "2027-01", "2027-02", "2027-03", "2027-04", "2027-05"];
-        let things = [Item::PaperStar, Item::IceRink, Item::Mailbox, Item::Kite, Item::Snowdrops, Item::Campfire];
+        let months = [
+            "2026-12", "2027-01", "2027-02", "2027-03", "2027-04", "2027-05",
+        ];
+        let things = [
+            Item::PaperStar,
+            Item::IceRink,
+            Item::Mailbox,
+            Item::Kite,
+            Item::Snowdrops,
+            Item::Campfire,
+        ];
         for (n, (month, thing)) in months.into_iter().zip(things).enumerate() {
             let today = format!("{month}-01");
             assert_eq!(this_month(&today), Some(thing));
@@ -264,28 +322,57 @@ mod tests {
             let listed = Tab::Corner.listed(&IglooSave::default(), &today);
             assert_eq!(listed.len(), 8 + n, "the earlier ones, not this month's");
         }
-        assert_eq!((this_month("2027-06-01"), next_month("2027-06-01")), (None, false));
-        assert_eq!(Tab::Corner.listed(&IglooSave::default(), "2027-06-01").len(), 14);
+        assert_eq!(
+            (this_month("2027-06-01"), next_month("2027-06-01")),
+            (None, false)
+        );
+        assert_eq!(
+            Tab::Corner
+                .listed(&IglooSave::default(), "2027-06-01")
+                .len(),
+            14
+        );
         // Bought, or a gift from early: it is on its tab to set out.
-        let mine = IglooSave { owned: vec![Item::Campfire], ..Default::default() };
-        assert!(Tab::Corner.listed(&mine, "2026-12-22").contains(&Item::Campfire));
+        let mine = IglooSave {
+            owned: vec![Item::Campfire],
+            ..Default::default()
+        };
+        assert!(Tab::Corner
+            .listed(&mine, "2026-12-22")
+            .contains(&Item::Campfire));
     }
 
     fn lit(save: &IglooSave) -> Vec<Item> {
-        Item::ALL.iter().copied().filter(|i| save.uses(*i)).collect()
+        Item::ALL
+            .iter()
+            .copied()
+            .filter(|i| save.uses(*i))
+            .collect()
     }
 
     #[test]
     fn one_set_of_dome_lights_at_a_time() {
-        let mut s = IglooSave { shells: 5000u32.into(), ..Default::default() };
+        let mut s = IglooSave {
+            shells: 5000u32.into(),
+            ..Default::default()
+        };
         let buy_it = |s: &mut IglooSave, item| {
             let week = (0..4).find(|w| on_the_stall(item, *w, LATER)).unwrap();
             assert!(buy(s, item, week, LATER));
         };
         buy_it(&mut s, Item::PathLamps);
-        for item in [Item::StringLights, Item::LanternRow, Item::AuroraLights, Item::IcicleLights] {
+        for item in [
+            Item::StringLights,
+            Item::LanternRow,
+            Item::AuroraLights,
+            Item::IcicleLights,
+        ] {
             buy_it(&mut s, item);
-            assert_eq!(lit(&s), [item, Item::PathLamps], "buying one puts the others away");
+            assert_eq!(
+                lit(&s),
+                [item, Item::PathLamps],
+                "buying one puts the others away"
+            );
         }
         toggle(&mut s, Item::LanternRow);
         assert_eq!(lit(&s), [Item::LanternRow, Item::PathLamps]);
@@ -293,7 +380,11 @@ mod tests {
         assert_eq!(lit(&s), [Item::PathLamps]);
         toggle(&mut s, Item::StringLights);
         toggle(&mut s, Item::PathLamps);
-        assert_eq!(lit(&s), [Item::StringLights], "the path lamps are on their own");
+        assert_eq!(
+            lit(&s),
+            [Item::StringLights],
+            "the path lamps are on their own"
+        );
         toggle(&mut s, Item::PathLamps);
         assert_eq!(lit(&s), [Item::StringLights, Item::PathLamps]);
     }
@@ -301,23 +392,43 @@ mod tests {
     #[test]
     fn a_save_with_several_sets_out_shows_the_last_one() {
         let owned = vec![Item::StringLights, Item::IcicleLights, Item::LanternRow];
-        let mut s = IglooSave { owned: owned.clone(), out: owned, ..Default::default() };
+        let mut s = IglooSave {
+            owned: owned.clone(),
+            out: owned,
+            ..Default::default()
+        };
         assert_eq!(lit(&s), [Item::LanternRow]);
         // Setting out one that was hidden shows it, rather than putting it away.
         toggle(&mut s, Item::StringLights);
-        assert_eq!((lit(&s), s.out.as_slice()), (vec![Item::StringLights], [Item::StringLights].as_slice()));
+        assert_eq!(
+            (lit(&s), s.out.as_slice()),
+            (vec![Item::StringLights], [Item::StringLights].as_slice())
+        );
     }
 
     #[test]
     fn buying_takes_shells_once() {
-        let week = (0..4).find(|w| on_the_stall(Item::BowTie, *w, LATER) && on_the_stall(Item::Sled, *w, LATER)).unwrap();
-        let mut s = IglooSave { shells: 450u32.into(), ..Default::default() };
+        let week = (0..4)
+            .find(|w| on_the_stall(Item::BowTie, *w, LATER) && on_the_stall(Item::Sled, *w, LATER))
+            .unwrap();
+        let mut s = IglooSave {
+            shells: 450u32.into(),
+            ..Default::default()
+        };
         assert!(buy(&mut s, Item::BowTie, week, LATER));
         assert!(!buy(&mut s, Item::BowTie, week, LATER), "already here");
         assert!(!buy(&mut s, Item::Sled, week, LATER), "too dear");
-        assert_eq!((s.shells, s.owned.as_slice()), (250u32.into(), [Item::BowTie].as_slice()));
-        let away = (0..4).find(|w| !on_the_stall(Item::TagFrame, *w, LATER)).unwrap();
-        assert!(!buy(&mut s, Item::TagFrame, away, LATER), "it rests this week");
+        assert_eq!(
+            (s.shells, s.owned.as_slice()),
+            (250u32.into(), [Item::BowTie].as_slice())
+        );
+        let away = (0..4)
+            .find(|w| !on_the_stall(Item::TagFrame, *w, LATER))
+            .unwrap();
+        assert!(
+            !buy(&mut s, Item::TagFrame, away, LATER),
+            "it rests this week"
+        );
         assert!(buy(&mut s, Item::TagFrame, away + 1, LATER));
         assert!(s.uses(Item::TagFrame) && s.got_on.is_empty());
         toggle(&mut s, Item::TagFrame);
@@ -325,7 +436,10 @@ mod tests {
         toggle(&mut s, Item::Sled);
         assert!(!s.uses(Item::Sled), "not bought");
         s.shells = 2000u32.into();
-        assert!(!buy(&mut s, Item::PaperStar, 0, "2026-11-30"), "not here yet");
+        assert!(
+            !buy(&mut s, Item::PaperStar, 0, "2026-11-30"),
+            "not here yet"
+        );
         assert!(buy(&mut s, Item::PaperStar, 0, "2026-12-22"));
         assert_eq!(s.got_on, [(Item::PaperStar, "2026-12-22".to_owned())]);
     }

@@ -35,7 +35,13 @@ impl Notifications {
         self.push_at(level, title, body, super::local_time_hm());
     }
 
-    fn push_at(&mut self, level: Level, title: impl Into<String>, body: impl Into<String>, time: String) {
+    fn push_at(
+        &mut self,
+        level: Level,
+        title: impl Into<String>,
+        body: impl Into<String>,
+        time: String,
+    ) {
         self.items.push(Notification {
             level,
             title: title.into(),
@@ -95,7 +101,11 @@ mod tests {
             n.push_at(Level::Info, format!("x{i}"), "", String::new());
         }
         assert_eq!(n.newest_first().count(), KEEP);
-        assert_eq!(n.newest_first().last().unwrap().title, "x0", "oldest dropped");
+        assert_eq!(
+            n.newest_first().last().unwrap().title,
+            "x0",
+            "oldest dropped"
+        );
         n.clear();
         assert!(n.is_empty());
     }

@@ -10,7 +10,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use banada_core::talk::{parse_answer, parse_away, parse_moments, Away, AwayPost, Line, TalkAnswer, TalkAsk};
+use banada_core::talk::{
+    parse_answer, parse_away, parse_moments, Away, AwayPost, Line, TalkAnswer, TalkAsk,
+};
 use serde::{Deserialize, Serialize};
 
 use super::{account, log, settings::Settings};
@@ -24,7 +26,10 @@ pub struct News {
 
 impl News {
     pub fn parse(answer: &[u8]) -> News {
-        News { moments: parse_moments(answer), away: parse_away(answer) }
+        News {
+            moments: parse_moments(answer),
+            away: parse_away(answer),
+        }
     }
 }
 
@@ -105,12 +110,19 @@ pub struct TableLimit {
 impl TableLimit {
     /// Ask once for each piece of news; a yes counts as told.
     pub fn table_opened(&mut self, friend: &str, settings: &Settings, now: Instant) -> Tell {
-        let lately = self.told.get(friend).is_some_and(|at| now.saturating_duration_since(*at) < TABLE_AGAIN);
+        let lately = self
+            .told
+            .get(friend)
+            .is_some_and(|at| now.saturating_duration_since(*at) < TABLE_AGAIN);
         if settings.skip_table_news || lately {
             return Tell::No;
         }
         self.told.insert(friend.to_owned(), now);
-        if settings.may_disturb() { Tell::PopUp } else { Tell::Quietly }
+        if settings.may_disturb() {
+            Tell::PopUp
+        } else {
+            Tell::Quietly
+        }
     }
 }
 
@@ -134,14 +146,21 @@ fn post(ask: &TalkAsk) -> Option<TalkAnswer> {
 /// buddy (their lineup key), so that they hear of it. `won`: the player won.
 /// Call it once per finished game. Never waits, never tries again.
 pub fn post_away(game: &str, buddy_of: &str, won: bool) {
-    let ask = TalkAsk::Away(AwayPost { game: game.to_owned(), buddy_of: buddy_of.to_owned(), won });
+    let ask = TalkAsk::Away(AwayPost {
+        game: game.to_owned(),
+        buddy_of: buddy_of.to_owned(),
+        won,
+    });
     thread::spawn(move || {
         post(&ask);
     });
 }
 
 /// Ask for one game's board, or all games' without `game`.
-pub fn fetch_board(game: Option<String>, repaint: impl Fn() + Send + 'static) -> Receiver<Option<TalkAnswer>> {
+pub fn fetch_board(
+    game: Option<String>,
+    repaint: impl Fn() + Send + 'static,
+) -> Receiver<Option<TalkAnswer>> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let _ = tx.send(post(&TalkAsk::Board { game }));
@@ -159,11 +178,23 @@ mod tests {
         let mut seen = Seen::default();
         assert_eq!(seen.surface(&[], 10_000), None);
         assert_eq!(seen.surface(&[1, 2], 10_000), Some(2), "the newest first");
-        assert_eq!(seen.surface(&[1, 2, 3], 10_000 + HOUR - 1), Some(2), "the next waits");
+        assert_eq!(
+            seen.surface(&[1, 2, 3], 10_000 + HOUR - 1),
+            Some(2),
+            "the next waits"
+        );
         assert_eq!(seen.surface(&[1, 2, 3], 10_000 + HOUR), Some(3));
         assert_eq!(seen.surface(&[1, 2, 3], 10_000 + 2 * HOUR), Some(1));
-        assert_eq!(seen.surface(&[1, 2, 3], 10_000 + 3 * HOUR), Some(1), "nothing new: it stays");
-        assert_eq!(seen.surface(&[2, 3], 10_000 + 3 * HOUR), None, "gone from the site's list");
+        assert_eq!(
+            seen.surface(&[1, 2, 3], 10_000 + 3 * HOUR),
+            Some(1),
+            "nothing new: it stays"
+        );
+        assert_eq!(
+            seen.surface(&[2, 3], 10_000 + 3 * HOUR),
+            None,
+            "gone from the site's list"
+        );
         seen.read(&[1, 2, 3, 4]);
         assert_eq!(seen.surface(&[1, 2, 3, 4], 10_000 + 5 * HOUR), None);
         // It all survives a restart.
@@ -191,7 +222,11 @@ mod tests {
         let start = Instant::now();
         let later = |min: u64| start + Duration::from_secs(60 * min);
         assert_eq!(limit.table_opened("sam", &settings, start), Tell::PopUp);
-        assert_eq!(limit.table_opened("sam", &settings, later(29)), Tell::No, "whatever the game");
+        assert_eq!(
+            limit.table_opened("sam", &settings, later(29)),
+            Tell::No,
+            "whatever the game"
+        );
         assert_eq!(limit.table_opened("jo", &settings, later(1)), Tell::PopUp);
         assert_eq!(limit.table_opened("sam", &settings, later(30)), Tell::PopUp);
         settings.do_not_disturb = true;

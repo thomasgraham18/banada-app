@@ -47,14 +47,36 @@ pub fn minutes(left: Duration) -> u64 {
 /// A count in words, up to sixty; digits beyond that.
 fn number(n: u64) -> String {
     const ONES: [&str; 20] = [
-        "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen",
-        "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen",
+        "Zero",
+        "One",
+        "Two",
+        "Three",
+        "Four",
+        "Five",
+        "Six",
+        "Seven",
+        "Eight",
+        "Nine",
+        "Ten",
+        "Eleven",
+        "Twelve",
+        "Thirteen",
+        "Fourteen",
+        "Fifteen",
+        "Sixteen",
+        "Seventeen",
+        "Eighteen",
+        "Nineteen",
     ];
     const TENS: [&str; 5] = ["Twenty", "Thirty", "Forty", "Fifty", "Sixty"];
     match n {
         0..=19 => ONES[n as usize].to_owned(),
         20..=60 if n.is_multiple_of(10) => TENS[n as usize / 10 - 2].to_owned(),
-        21..=59 => format!("{}-{}", TENS[n as usize / 10 - 2], ONES[n as usize % 10].to_lowercase()),
+        21..=59 => format!(
+            "{}-{}",
+            TENS[n as usize / 10 - 2],
+            ONES[n as usize % 10].to_lowercase()
+        ),
         _ => n.to_string(),
     }
 }

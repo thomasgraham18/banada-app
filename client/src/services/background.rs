@@ -41,7 +41,8 @@ pub fn has_tray() -> bool {
     !cfg!(any(debug_assertions, feature = "ui-testing"))
         && !crate::services::pretend::on()
         && crate::services::dirs::get().is_some_and(|d| {
-            std::env::current_exe().is_ok_and(|exe| stays_put(d.mode(), &exe, &std::env::temp_dir()))
+            std::env::current_exe()
+                .is_ok_and(|exe| stays_put(d.mode(), &exe, &std::env::temp_dir()))
         })
 }
 
@@ -51,7 +52,9 @@ fn stays_put(mode: Mode, exe: &Path, temp: &Path) -> bool {
     match mode {
         Mode::Installed => true,
         Mode::Portable => {
-            exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case("banada.exe")) && !exe.starts_with(temp)
+            exe.file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case("banada.exe"))
+                && !exe.starts_with(temp)
         }
         Mode::Loose => false,
     }
@@ -92,8 +95,8 @@ mod imp {
         Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HANDLE},
         System::{
             Registry::{
-                RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
-                HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ,
+                RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+                HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ,
             },
             Threading::{CreateEventW, SetEvent, WaitForSingleObject, INFINITE},
         },
@@ -119,7 +122,11 @@ mod imp {
         if cfg!(feature = "ui-testing") {
             return wide("Local\\Banada-show-ui-test");
         }
-        wide(if cfg!(debug_assertions) { "Local\\Banada-show-debug" } else { "Local\\Banada-show" })
+        wide(if cfg!(debug_assertions) {
+            "Local\\Banada-show-debug"
+        } else {
+            "Local\\Banada-show"
+        })
     }
 
     pub struct Instance(HANDLE);
@@ -186,9 +193,11 @@ mod imp {
             let open = MenuItem::new("Open Banada", true, None);
             let check = MenuItem::new("Check for new versions", true, None);
             let quit = MenuItem::new("Quit Banada", true, None);
-            menu.append_items(&[&open, &check, &PredefinedMenuItem::separator(), &quit]).ok()?;
+            menu.append_items(&[&open, &check, &PredefinedMenuItem::separator(), &quit])
+                .ok()?;
             let picture = banada_ui::tray_icon();
-            let icon = tray_icon::Icon::from_rgba(picture.rgba, picture.width, picture.height).ok()?;
+            let icon =
+                tray_icon::Icon::from_rgba(picture.rgba, picture.width, picture.height).ok()?;
             let tray = TrayIconBuilder::new()
                 .with_tooltip("Banada")
                 .with_icon(icon)
@@ -208,7 +217,12 @@ mod imp {
                 let _ = MENU.0.send(e);
                 wake.request_repaint();
             })));
-            Some(Tray { icon: tray, open: open.id().clone(), check: check.id().clone(), quit: quit.id().clone() })
+            Some(Tray {
+                icon: tray,
+                open: open.id().clone(),
+                check: check.id().clone(),
+                quit: quit.id().clone(),
+            })
         }
 
         /// The buddy's head (a square of straight RGBA) instead of the logo.
@@ -225,14 +239,31 @@ mod imp {
         /// What was clicked since the last look.
         pub fn poll(&self) -> Vec<TrayAsk> {
             let mut asks = Vec::new();
-            while let Ok(e) = TRAY.1.lock().map(|rx| rx.try_recv()).unwrap_or(Err(std::sync::mpsc::TryRecvError::Empty)) {
-                if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. }
-                | TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } = e
+            while let Ok(e) = TRAY
+                .1
+                .lock()
+                .map(|rx| rx.try_recv())
+                .unwrap_or(Err(std::sync::mpsc::TryRecvError::Empty))
+            {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                }
+                | TrayIconEvent::DoubleClick {
+                    button: MouseButton::Left,
+                    ..
+                } = e
                 {
                     asks.push(TrayAsk::Open);
                 }
             }
-            while let Ok(e) = MENU.1.lock().map(|rx| rx.try_recv()).unwrap_or(Err(std::sync::mpsc::TryRecvError::Empty)) {
+            while let Ok(e) = MENU
+                .1
+                .lock()
+                .map(|rx| rx.try_recv())
+                .unwrap_or(Err(std::sync::mpsc::TryRecvError::Empty))
+            {
                 if e.id == self.open {
                     asks.push(TrayAsk::Open);
                 } else if e.id == self.check {
@@ -245,7 +276,10 @@ mod imp {
         }
     }
 
-    type Channel<T> = (std::sync::mpsc::Sender<T>, std::sync::Mutex<std::sync::mpsc::Receiver<T>>);
+    type Channel<T> = (
+        std::sync::mpsc::Sender<T>,
+        std::sync::Mutex<std::sync::mpsc::Receiver<T>>,
+    );
 
     fn channel<T>() -> Channel<T> {
         let (tx, rx) = std::sync::mpsc::channel();
@@ -261,7 +295,11 @@ mod imp {
         if crate::services::pretend::on() {
             return;
         }
-        let id = if crate::services::dirs::is_portable() { Toast::POWERSHELL_APP_ID } else { APP_ID };
+        let id = if crate::services::dirs::is_portable() {
+            Toast::POWERSHELL_APP_ID
+        } else {
+            APP_ID
+        };
         let (show, ctx) = (show.clone(), ctx.clone());
         let result = Toast::new(id)
             .title(title)
@@ -284,7 +322,8 @@ mod imp {
         let key = wide(RUN_KEY);
         let mut handle: HKEY = std::ptr::null_mut();
         // SAFETY: valid strings and an out pointer.
-        (unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, access, &mut handle) } == 0).then_some(handle)
+        (unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, access, &mut handle) } == 0)
+            .then_some(handle)
     }
 
     /// Does Banada start when the user signs in?
@@ -292,11 +331,20 @@ mod imp {
         if crate::services::pretend::on() {
             return false;
         }
-        let Some(key) = open_run(KEY_QUERY_VALUE) else { return false };
+        let Some(key) = open_run(KEY_QUERY_VALUE) else {
+            return false;
+        };
         let name = wide(RUN_VALUE);
         // SAFETY: only asks whether the value exists.
         let found = unsafe {
-            RegQueryValueExW(key, name.as_ptr(), std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut())
+            RegQueryValueExW(
+                key,
+                name.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
         } == 0;
         // SAFETY: `key` is open.
         unsafe { RegCloseKey(key) };
@@ -319,16 +367,31 @@ mod imp {
             let command = wide(&format!("\"{}\" {TRAY_ARG}", exe.display()));
             // SAFETY: `command` is a NUL-terminated UTF-16 string; the size counts its bytes.
             unsafe {
-                RegSetValueExW(key, name.as_ptr(), 0, REG_SZ, command.as_ptr() as *const u8, (command.len() * 2) as u32)
+                RegSetValueExW(
+                    key,
+                    name.as_ptr(),
+                    0,
+                    REG_SZ,
+                    command.as_ptr() as *const u8,
+                    (command.len() * 2) as u32,
+                )
             }
         } else {
             // SAFETY: valid key and name; a missing value is fine.
             let s = unsafe { RegDeleteValueW(key, name.as_ptr()) };
-            if s == 2 { 0 } else { s } // ERROR_FILE_NOT_FOUND: already off
+            if s == 2 {
+                0
+            } else {
+                s
+            } // ERROR_FILE_NOT_FOUND: already off
         };
         // SAFETY: `key` is open.
         unsafe { RegCloseKey(key) };
-        if status == 0 { Ok(()) } else { Err(format!("Windows refused the change (error {status}).")) }
+        if status == 0 {
+            Ok(())
+        } else {
+            Err(format!("Windows refused the change (error {status})."))
+        }
     }
 }
 
@@ -383,7 +446,9 @@ static HUSHED_UNTIL: AtomicU64 = AtomicU64::new(0);
 static HELD_BACK: AtomicBool = AtomicBool::new(false);
 
 fn now_secs() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 pub fn hush(secs: u64) {
@@ -396,7 +461,13 @@ pub fn hush_over() -> bool {
 }
 
 /// A Windows pop-up, unless Do Not Disturb is on. Returns whether it went out.
-pub fn pop_up(settings: &super::settings::Settings, title: &str, body: &str, show: &ShowRequest, ctx: &egui::Context) -> bool {
+pub fn pop_up(
+    settings: &super::settings::Settings,
+    title: &str,
+    body: &str,
+    show: &ShowRequest,
+    ctx: &egui::Context,
+) -> bool {
     if now_secs() < HUSHED_UNTIL.load(Ordering::Relaxed) {
         HELD_BACK.store(true, Ordering::Relaxed);
         return false;
@@ -426,8 +497,17 @@ mod tests {
     #[test]
     fn do_not_disturb_stops_a_pop_up() {
         // A visit's pop-up goes through here; with it on, nothing is shown.
-        let settings = crate::services::settings::Settings { do_not_disturb: true, ..Default::default() };
-        assert!(!pop_up(&settings, "Sam sent Pixel over", "Pixel left footprints in the snow.", &ShowRequest::default(), &egui::Context::default()));
+        let settings = crate::services::settings::Settings {
+            do_not_disturb: true,
+            ..Default::default()
+        };
+        assert!(!pop_up(
+            &settings,
+            "Sam sent Pixel over",
+            "Pixel left footprints in the snow.",
+            &ShowRequest::default(),
+            &egui::Context::default()
+        ));
     }
 
     #[test]

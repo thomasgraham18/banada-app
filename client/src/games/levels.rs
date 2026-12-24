@@ -31,7 +31,11 @@ pub struct Rank {
 
 impl Default for Rank {
     fn default() -> Self {
-        Rank { level: 1, prestige: 0, master: 0 }
+        Rank {
+            level: 1,
+            prestige: 0,
+            master: 0,
+        }
     }
 }
 
@@ -54,17 +58,34 @@ impl Rank {
 /// each once, and every finish bought for one. What is used up by using it is never kept, so never counts.
 pub fn things(save: &IglooSave) -> u32 {
     fn kinds<T: PartialEq>(of: &[T]) -> usize {
-        of.iter().enumerate().filter(|(i, t)| !of[..*i].contains(t)).count()
+        of.iter()
+            .enumerate()
+            .filter(|(i, t)| !of[..*i].contains(t))
+            .count()
     }
     let village = &save.village;
     // The stall's are each once already (`games::stall`).
-    u32::try_from(kinds(&save.owned) + save.bought.len() + kinds(&village.owned) + kinds(&village.built)).unwrap_or(u32::MAX).saturating_add(finishes::bought(save))
+    u32::try_from(
+        kinds(&save.owned) + save.bought.len() + kinds(&village.owned) + kinds(&village.built),
+    )
+    .unwrap_or(u32::MAX)
+    .saturating_add(finishes::bought(save))
 }
 
 /// What friends are told: the card's post carries it.
 pub fn standing(save: &IglooSave) -> Standing {
     let r = &save.rank;
-    Standing { level: r.level(), prestige: r.prestige(), master: r.master, purse: save.shown(), things: things(save), envelope: save.envelope.filter(|_| r.is_master()), winter: save.bricks.night(), landmarks: u32::try_from(save.bricks.boosts()).unwrap_or(u32::MAX), pages: save.bricks.pages }
+    Standing {
+        level: r.level(),
+        prestige: r.prestige(),
+        master: r.master,
+        purse: save.shown(),
+        things: things(save),
+        envelope: save.envelope.filter(|_| r.is_master()),
+        winter: save.bricks.night(),
+        landmarks: u32::try_from(save.bricks.boosts()).unwrap_or(u32::MAX),
+        pages: save.bricks.pages,
+    }
 }
 
 /// A Master opens one of the two envelopes, once: it is never swapped. All of
@@ -102,16 +123,29 @@ pub fn most(save: &IglooSave) -> u32 {
     let r = &save.rank;
     if r.is_master() {
         // Divided, never counted one by one. 10^72 is past `u64`, so in two.
-        let many = save.shells.div_rem(10u64.pow(18)).0.div_rem(10u64.pow(18)).0.div_rem(10u64.pow(18)).0.div_rem(10u64.pow(18)).0;
+        let many = save
+            .shells
+            .div_rem(10u64.pow(18))
+            .0
+            .div_rem(10u64.pow(18))
+            .0
+            .div_rem(10u64.pow(18))
+            .0
+            .div_rem(10u64.pow(18))
+            .0;
         return many.up_to_u32().min(u32::MAX - r.master);
     }
     let (mut left, prestige) = (save.shells, r.prestige());
-    (r.level()..TOP).take_while(|l| left.pay(step_price(*l, prestige))).count() as u32
+    (r.level()..TOP)
+        .take_while(|l| left.pay(step_price(*l, prestige)))
+        .count() as u32
 }
 
 /// Buy `k` levels, all or none.
 pub fn buy(save: &mut IglooSave, k: u32) -> bool {
-    let Some(price) = price_for(save, k).filter(|_| k > 0) else { return false };
+    let Some(price) = price_for(save, k).filter(|_| k > 0) else {
+        return false;
+    };
     if !save.shells.pay(price) {
         return false;
     }
@@ -144,18 +178,36 @@ mod tests {
     use crate::games::bricks::Crew;
 
     fn rich(shells: Shells, level: u32, prestige: u32) -> IglooSave {
-        IglooSave { shells, rank: Rank { level, prestige, master: 0 }, ..Default::default() }
+        IglooSave {
+            shells,
+            rank: Rank {
+                level,
+                prestige,
+                master: 0,
+            },
+            ..Default::default()
+        }
     }
 
     #[test]
     fn levels_cost_more_each_and_ten_million_times_more_each_prestige() {
         let price = |l, p| next_price(&rich(Shells::ZERO, l, p)).unwrap();
-        assert_eq!([1, 2, 3, 4].map(|l| price(l, 0)), [80u32, 112, 155, 215].map(Shells::from));
+        assert_eq!(
+            [1, 2, 3, 4].map(|l| price(l, 0)),
+            [80u32, 112, 155, 215].map(Shells::from)
+        );
         assert_eq!(price(1, 1), Shells::pow10(7).times(80));
         assert_eq!(price(1, 9), Shells::pow10(63).times(80));
         let last = price(49, 9);
-        assert!(last > Shells::pow10(71) && last < Shells::pow10(72), "{last}");
-        assert_eq!(next_price(&rich(Shells::ZERO, 50, 3)), None, "prestige first");
+        assert!(
+            last > Shells::pow10(71) && last < Shells::pow10(72),
+            "{last}"
+        );
+        assert_eq!(
+            next_price(&rich(Shells::ZERO, 50, 3)),
+            None,
+            "prestige first"
+        );
     }
 
     #[test]
@@ -194,7 +246,10 @@ mod tests {
         s.shells = Shells::PURSE;
         assert_eq!((next_price(&s), most(&s)), (Some(Shells::pow10(72)), 1_000));
         assert!(buy(&mut s, 999));
-        assert_eq!((s.rank.master, s.rank.level, s.shells), (999, 1, Shells::pow10(72)));
+        assert_eq!(
+            (s.rank.master, s.rank.level, s.shells),
+            (999, 1, Shells::pow10(72))
+        );
         assert!(!buy(&mut s, 2) && buy(&mut s, 1) && !buy(&mut s, 1));
         (s.shells, s.rank.master) = (Shells::MAX, u32::MAX - 3);
         assert_eq!(most(&s), 3);
@@ -218,6 +273,9 @@ mod tests {
             s.rank.prestige = p;
             bricks::base_rate(s)
         };
-        assert_eq!([0, 1, 5, 10, u32::MAX].map(|p| at(&mut s, p)), [60u32, 66, 90, 120, 120].map(Shells::from));
+        assert_eq!(
+            [0, 1, 5, 10, u32::MAX].map(|p| at(&mut s, p)),
+            [60u32, 66, 90, 120, 120].map(Shells::from)
+        );
     }
 }

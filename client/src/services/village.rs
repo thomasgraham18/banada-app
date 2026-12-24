@@ -28,8 +28,8 @@ use std::{
 use banada_core::{
     identity::new_install_id,
     net::Posted,
-    village::{Act, Ask, Goal, GoalNews, News, Once, Out, Pot, Project, Reply, Word, SHARES_EACH},
     shells::Shells,
+    village::{Act, Ask, Goal, GoalNews, News, Once, Out, Pot, Project, Reply, Word, SHARES_EACH},
 };
 
 use super::{account, log};
@@ -73,7 +73,10 @@ impl Site {
         match news {
             None => Site::Old,
             Some(news) if news.closed => Site::Closed,
-            Some(news) => Site::Open { news, at: Instant::now() },
+            Some(news) => Site::Open {
+                news,
+                at: Instant::now(),
+            },
         }
     }
 
@@ -89,7 +92,10 @@ impl Site {
     /// The goal being raised, if this Banada knows it.
     pub fn goal(&self) -> Option<(Goal, &GoalNews)> {
         match self {
-            Site::Open { news, .. } => news.goal.as_ref().and_then(|g| Some((banada_core::village::goal(&g.goal)?, g))),
+            Site::Open { news, .. } => news
+                .goal
+                .as_ref()
+                .and_then(|g| Some((banada_core::village::goal(&g.goal)?, g))),
             _ => None,
         }
     }
@@ -97,7 +103,9 @@ impl Site {
     /// The pot of `project`; `None`: nothing is known of the pots.
     pub fn pot(&self, project: Project) -> Option<Pot> {
         match self {
-            Site::Open { news, .. } => Some(news.pots.get(project.word()).cloned().unwrap_or_default()),
+            Site::Open { news, .. } => {
+                Some(news.pots.get(project.word()).cloned().unwrap_or_default())
+            }
             _ => None,
         }
     }
@@ -176,8 +184,12 @@ pub struct Polled {
 type Post = Arc<dyn Fn(&Ask) -> Posted + std::marker::Send + Sync>;
 
 fn post(ask: &Ask) -> Posted {
-    let Ok(body) = serde_json::to_value(ask) else { return Posted::NotSent };
-    let Ok((server, turn)) = account::social_server() else { return Posted::NotSent };
+    let Ok(body) = serde_json::to_value(ask) else {
+        return Posted::NotSent;
+    };
+    let Ok((server, turn)) = account::social_server() else {
+        return Posted::NotSent;
+    };
     let posted = server.post_once("/village", &body);
     if let Posted::Answer(status, _) = &posted {
         account::heard(*status, turn);
@@ -248,7 +260,8 @@ impl Village {
 
     /// The click: set the price aside. It goes out from `poll`.
     pub fn use_it(&mut self, igloo: &mut Igloo, once: Once, offline: bool) -> bool {
-        self.can_use(igloo.get(), once, offline) && self.begin(igloo, |s, id| rules::hold(s, id, once))
+        self.can_use(igloo.get(), once, offline)
+            && self.begin(igloo, |s, id| rules::hold(s, id, once))
     }
 
     /// The pot of `project` as the site has it (`None`: not known).
@@ -272,15 +285,19 @@ impl Village {
 
     /// May a share be given? Also while appearing offline.
     pub fn can_share(&self, save: &IglooSave, price: Shells) -> bool {
-        self.goal().is_some_and(|(goal, news)| news.mine < SHARES_EACH && !save.village.raised.contains(&goal))
-            && save.village.pending.is_none()
+        self.goal().is_some_and(|(goal, news)| {
+            news.mine < SHARES_EACH && !save.village.raised.contains(&goal)
+        }) && save.village.pending.is_none()
             && save.shells >= price
     }
 
     /// The click: set the price of a share aside. It goes out from `poll`.
     pub fn share(&mut self, igloo: &mut Igloo) -> bool {
-        let Some((goal, _)) = self.goal() else { return false };
-        self.can_share(igloo.get(), rules::share_price(igloo.get())) && self.begin(igloo, |s, id| rules::hold_share(s, id, goal))
+        let Some((goal, _)) = self.goal() else {
+            return false;
+        };
+        self.can_share(igloo.get(), rules::share_price(igloo.get()))
+            && self.begin(igloo, |s, id| rules::hold_share(s, id, goal))
     }
 
     /// What to say under the goal's button.
@@ -291,15 +308,23 @@ impl Village {
                 Act::Use | Act::Chip => ONE_AT_A_TIME.to_owned(),
             });
         }
-        self.note.as_ref().filter(|(act, ..)| *act == Act::Share).map(|(.., note)| note.words().to_owned())
+        self.note
+            .as_ref()
+            .filter(|(act, ..)| *act == Act::Share)
+            .map(|(.., note)| note.words().to_owned())
     }
 
     /// The click: set the shells aside. They go out from `poll`.
     pub fn chip(&mut self, igloo: &mut Igloo, project: Project, shells: u32) -> bool {
-        self.can_chip(igloo.get(), project, shells) && self.begin(igloo, |s, id| rules::hold_chip(s, id, project, shells))
+        self.can_chip(igloo.get(), project, shells)
+            && self.begin(igloo, |s, id| rules::hold_chip(s, id, project, shells))
     }
 
-    fn begin(&mut self, igloo: &mut Igloo, hold: impl FnOnce(&mut IglooSave, String) -> bool) -> bool {
+    fn begin(
+        &mut self,
+        igloo: &mut Igloo,
+        hold: impl FnOnce(&mut IglooSave, String) -> bool,
+    ) -> bool {
         let id = format!("p{}", new_install_id());
         if !igloo.update(|s| hold(s, id.clone())) {
             return false;
@@ -311,12 +336,20 @@ impl Village {
 
     /// Where the shells set aside are.
     fn waiting(&self, pending: &rules::Pending) -> String {
-        let first = self.fresh.as_ref() == Some(&pending.id) || self.flying.as_ref().is_some_and(|(id, first)| *first && *id == pending.id);
+        let first = self.fresh.as_ref() == Some(&pending.id)
+            || self
+                .flying
+                .as_ref()
+                .is_some_and(|(id, first)| *first && *id == pending.id);
         if first {
             "On the way…".to_owned()
         } else {
             let shells = pending.held.count();
-            let (are, they) = if pending.held == 1 { ("is", "it") } else { ("are", "they") };
+            let (are, they) = if pending.held == 1 {
+                ("is", "it")
+            } else {
+                ("are", "they")
+            };
             if self.shut_out {
                 return format!("Sign in again to settle this. Your {shells} {are} set aside.");
             }
@@ -345,7 +378,10 @@ impl Village {
         if offline {
             return Some(APPEARING_OFFLINE.to_owned());
         }
-        self.note.as_ref().filter(|(act, ..)| *act == Act::Use).map(|(.., note)| note.words().to_owned())
+        self.note
+            .as_ref()
+            .filter(|(act, ..)| *act == Act::Use)
+            .map(|(.., note)| note.words().to_owned())
     }
 
     /// What to say on `project`'s card, under its buttons.
@@ -359,7 +395,10 @@ impl Village {
                 false => (!save.village.built(project)).then(|| ONE_AT_A_TIME.to_owned()),
             };
         }
-        self.note.as_ref().filter(|(act, thing, _)| *act == Act::Chip && thing == word).map(|(.., note)| note.words().to_owned())
+        self.note
+            .as_ref()
+            .filter(|(act, thing, _)| *act == Act::Chip && thing == word)
+            .map(|(.., note)| note.words().to_owned())
     }
 
     /// The player left the market: the last result has been read.
@@ -368,11 +407,22 @@ impl Village {
     }
 
     /// Every frame, also in the tray.
-    pub fn poll(&mut self, igloo: &mut Igloo, site: &Site, repaint: impl Fn() + std::marker::Send + 'static) -> Polled {
+    pub fn poll(
+        &mut self,
+        igloo: &mut Igloo,
+        site: &Site,
+        repaint: impl Fn() + std::marker::Send + 'static,
+    ) -> Polled {
         self.poll_at(Instant::now(), igloo, site, repaint)
     }
 
-    fn poll_at(&mut self, now: Instant, igloo: &mut Igloo, site: &Site, repaint: impl Fn() + std::marker::Send + 'static) -> Polled {
+    fn poll_at(
+        &mut self,
+        now: Instant,
+        igloo: &mut Igloo,
+        site: &Site,
+        repaint: impl Fn() + std::marker::Send + 'static,
+    ) -> Polled {
         self.hear(site, now);
         self.keep_built(igloo);
         let mut polled = Polled::default();
@@ -395,7 +445,10 @@ impl Village {
                 if settled {
                     // The save failed: nothing is asked that could be forgotten.
                     igloo.update(|s| rules::settle(s, &pending.id, 0));
-                    (self.fresh, self.note) = (None, Some((pending.act, pending.thing.clone(), Note::CantSave)));
+                    (self.fresh, self.note) = (
+                        None,
+                        Some((pending.act, pending.thing.clone(), Note::CantSave)),
+                    );
                 } else {
                     polled.wait = Some(Duration::from_millis(50));
                 }
@@ -421,16 +474,27 @@ impl Village {
         self.flying = Some((pending.id.clone(), first));
         let (post, tx) = (self.post.clone(), self.tx.clone());
         thread::spawn(move || {
-            let posted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| post(&ask))).unwrap_or(Posted::Unsure);
+            let posted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| post(&ask)))
+                .unwrap_or(Posted::Unsure);
             let _ = tx.send((ask.id, first, posted));
             repaint();
         });
         polled
     }
 
-    fn answered(&mut self, now: Instant, igloo: &mut Igloo, id: &str, first: bool, posted: Posted, polled: &mut Polled) {
+    fn answered(
+        &mut self,
+        now: Instant,
+        igloo: &mut Igloo,
+        id: &str,
+        first: bool,
+        posted: Posted,
+        polled: &mut Polled,
+    ) {
         // Gone (a wipe of everything): a late answer changes nothing.
-        let Some(pending) = igloo.get().village.pending.clone().filter(|p| p.id == id) else { return };
+        let Some(pending) = igloo.get().village.pending.clone().filter(|p| p.id == id) else {
+            return;
+        };
         let ended = |note| Some((pending.act, pending.thing.clone(), note));
         let reply = match &posted {
             Posted::Answer(200, bytes) => serde_json::from_slice::<Reply>(bytes).ok(),
@@ -476,13 +540,17 @@ impl Village {
 
     /// What the site says is built stays known here, also without it.
     fn keep_built(&self, igloo: &mut Igloo) {
-        let Site::Open { news, .. } = &self.site else { return };
+        let Site::Open { news, .. } = &self.site else {
+            return;
+        };
         if news.built.iter().any(|p| !igloo.get().village.built(*p)) {
             igloo.update(|s| rules::add_built(&mut s.village, &news.built));
         }
         let village = &igloo.get().village;
         let missing = |done: &banada_core::village::Raised| {
-            banada_core::village::goal(&done.goal).is_some_and(|g| !village.raised.contains(&g) || (done.mine && !village.keepsakes.contains(&g)))
+            banada_core::village::goal(&done.goal).is_some_and(|g| {
+                !village.raised.contains(&g) || (done.mine && !village.keepsakes.contains(&g))
+            })
         };
         if news.raised.iter().any(missing) {
             igloo.update(|s| rules::add_raised(&mut s.village, &news.raised));
@@ -513,7 +581,10 @@ impl Village {
         }
         let on = |(by, since): &(String, Instant)| {
             let since = now.saturating_duration_since(*since).as_secs_f32();
-            (since < BURST_SECS).then(|| Burst { by: by.clone(), since })
+            (since < BURST_SECS).then(|| Burst {
+                by: by.clone(),
+                since,
+            })
         };
         if let Some(burst) = self.burst.as_ref().and_then(on) {
             return Some(burst);
@@ -521,7 +592,10 @@ impl Village {
         let next = self.site.out().find(|o| {
             o.thing == Once::Firework
                 && !self.played.contains(&o.id)
-                && self.heard.get(&o.id).is_some_and(|at| now.saturating_duration_since(*at) < FRESH)
+                && self
+                    .heard
+                    .get(&o.id)
+                    .is_some_and(|at| now.saturating_duration_since(*at) < FRESH)
         });
         let next = next.map(|o| (o.id.clone(), o.by.clone()));
         self.burst = next.map(|(id, by)| {
@@ -542,7 +616,12 @@ pub type FakeSite = Arc<std::sync::Mutex<Option<News>>>;
 #[cfg(feature = "ui-testing")]
 pub fn fake_use(news: &mut News, once: Once, by: &str) {
     let left = if once == Once::Firework { 120 } else { 3600 };
-    news.out.push(Out { id: format!("p{}", new_install_id()), thing: once, by: by.to_owned(), left });
+    news.out.push(Out {
+        id: format!("p{}", new_install_id()),
+        thing: once,
+        by: by.to_owned(),
+        left,
+    });
 }
 
 /// Put `shells` into a made-up pot under `name`, as the site would. Returns
@@ -569,7 +648,15 @@ impl Village {
         self.post = Arc::new(move |ask| {
             let mut site = site.lock().unwrap_or_else(|e| e.into_inner());
             let reply = |word, taken, village| {
-                Posted::Answer(200, serde_json::to_vec(&Reply { word, taken, village }).unwrap_or_default())
+                Posted::Answer(
+                    200,
+                    serde_json::to_vec(&Reply {
+                        word,
+                        taken,
+                        village,
+                    })
+                    .unwrap_or_default(),
+                )
             };
             match word.as_str() {
                 "old" => Posted::Answer(404, Vec::new()),
@@ -581,15 +668,26 @@ impl Village {
                 _ if ask.void => reply(Word::Void, 0, site.clone()),
                 _ if ask.act == Act::Chip => {
                     let taken = match (site.as_mut(), banada_core::village::project(&ask.thing)) {
-                        (Some(news), Some(project)) => fake_chip(news, project, ask.shells.up_to_u32(), "You"),
+                        (Some(news), Some(project)) => {
+                            fake_chip(news, project, ask.shells.up_to_u32(), "You")
+                        }
                         _ => 0,
                     };
-                    reply(if taken > 0 { Word::Ok } else { Word::Full }, taken, site.clone())
+                    reply(
+                        if taken > 0 { Word::Ok } else { Word::Full },
+                        taken,
+                        site.clone(),
+                    )
                 }
                 _ => {
-                    if let (Some(news), Some(once)) = (site.as_mut(), banada_core::village::once(&ask.thing)) {
+                    if let (Some(news), Some(once)) =
+                        (site.as_mut(), banada_core::village::once(&ask.thing))
+                    {
                         fake_use(news, once, &me);
-                        let left = news.left.entry(ask.thing.clone()).or_insert_with(|| once.a_day());
+                        let left = news
+                            .left
+                            .entry(ask.thing.clone())
+                            .or_insert_with(|| once.a_day());
                         *left = left.saturating_sub(1);
                     }
                     reply(Word::Ok, ask.shells.up_to_u32(), site.clone())

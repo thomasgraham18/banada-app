@@ -13,7 +13,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use banada_core::seerr::{self, Details, Error, Kind, List, Me, Quota, Request, Seerr, Session, Title};
+use banada_core::seerr::{
+    self, Details, Error, Kind, List, Me, Quota, Request, Seerr, Session, Title,
+};
 use eframe::egui;
 
 use crate::services::account;
@@ -28,15 +30,36 @@ const PATIENCE: Duration = Duration::from_secs(5 * 60);
 pub enum Command {
     /// Take up the saved session, if there is one.
     Start,
-    SignIn { client_id: String, cancel: Arc<AtomicBool> },
+    SignIn {
+        client_id: String,
+        cancel: Arc<AtomicBool>,
+    },
     SignOut,
     /// `list` and `view` number what the page is waiting for, so an answer
     /// that comes after the player moved on is dropped.
-    Browse { list: u64, which: List },
-    Search { list: u64, query: String },
-    Open { view: u64, kind: Kind, id: u64 },
-    Ask { view: u64, kind: Kind, id: u64, seasons: Vec<u32> },
-    Decide { request: u64, approve: bool },
+    Browse {
+        list: u64,
+        which: List,
+    },
+    Search {
+        list: u64,
+        query: String,
+    },
+    Open {
+        view: u64,
+        kind: Kind,
+        id: u64,
+    },
+    Ask {
+        view: u64,
+        kind: Kind,
+        id: u64,
+        seasons: Vec<u32>,
+    },
+    Decide {
+        request: u64,
+        approve: bool,
+    },
     Refresh,
 }
 
@@ -51,15 +74,27 @@ pub enum Event {
     Me(Option<Me>),
     /// Plex's page for this sign-in (to open it again).
     Page(String),
-    Titles { list: u64, titles: Vec<Title> },
-    Details { view: u64, details: Box<Details> },
+    Titles {
+        list: u64,
+        titles: Vec<Title>,
+    },
+    Details {
+        view: u64,
+        details: Box<Details>,
+    },
     /// A name looked up after its request was listed.
-    Name { kind: Kind, tmdb: u64, name: String },
+    Name {
+        kind: Kind,
+        tmdb: u64,
+        name: String,
+    },
     Mine(Vec<Named>),
     Waiting(Vec<Named>),
     Quota(Quota),
     /// The request went in.
-    Asked { view: u64 },
+    Asked {
+        view: u64,
+    },
     Problem(String),
     Done,
 }
@@ -83,15 +118,17 @@ impl Worker {
         let (tell, events) = mpsc::channel();
         thread::spawn(move || {
             let file = folder.map(|f| f.join(FILE));
-            let mut state: Option<State> = Seerr::new(sites.seerr, file.as_deref().and_then(load)).ok().map(|seerr| State {
-                seerr,
-                sites,
-                file,
-                names: HashMap::new(),
-                failed: HashMap::new(),
-                wanted: VecDeque::new(),
-                me: None,
-            });
+            let mut state: Option<State> = Seerr::new(sites.seerr, file.as_deref().and_then(load))
+                .ok()
+                .map(|seerr| State {
+                    seerr,
+                    sites,
+                    file,
+                    names: HashMap::new(),
+                    failed: HashMap::new(),
+                    wanted: VecDeque::new(),
+                    me: None,
+                });
             let send = |event| {
                 let _ = tell.send(event);
                 ctx.request_repaint();
@@ -166,7 +203,9 @@ impl State {
     }
 
     fn look_up(&mut self, send: &dyn Fn(Event)) {
-        let Some((kind, tmdb)) = self.wanted.pop_front() else { return };
+        let Some((kind, tmdb)) = self.wanted.pop_front() else {
+            return;
+        };
         match self.seerr.details(kind, tmdb) {
             Ok(details) => {
                 let name = details.title.name;
@@ -194,7 +233,10 @@ impl State {
                 self.save();
                 self.me = Some(me.clone());
                 send(Event::Me(Some(me)));
-                send(Event::Titles { list: 0, titles: self.seerr.list(List::Trending)? });
+                send(Event::Titles {
+                    list: 0,
+                    titles: self.seerr.list(List::Trending)?,
+                });
                 self.refresh(send)?;
             }
             Command::SignIn { client_id, cancel } => {
@@ -205,7 +247,10 @@ impl State {
                 self.save();
                 self.me = Some(me.clone());
                 send(Event::Me(Some(me)));
-                send(Event::Titles { list: 0, titles: self.seerr.list(List::Trending)? });
+                send(Event::Titles {
+                    list: 0,
+                    titles: self.seerr.list(List::Trending)?,
+                });
                 self.refresh(send)?;
             }
             Command::SignOut => {
@@ -213,15 +258,30 @@ impl State {
                 self.signed_out();
                 send(Event::Me(None));
             }
-            Command::Browse { list, which } => send(Event::Titles { list, titles: self.seerr.list(which)? }),
-            Command::Search { list, query } => send(Event::Titles { list, titles: self.seerr.search(&query)? }),
-            Command::Open { view, kind, id } => {
-                send(Event::Details { view, details: Box::new(self.seerr.details(kind, id)?) })
-            }
-            Command::Ask { view, kind, id, seasons } => {
+            Command::Browse { list, which } => send(Event::Titles {
+                list,
+                titles: self.seerr.list(which)?,
+            }),
+            Command::Search { list, query } => send(Event::Titles {
+                list,
+                titles: self.seerr.search(&query)?,
+            }),
+            Command::Open { view, kind, id } => send(Event::Details {
+                view,
+                details: Box::new(self.seerr.details(kind, id)?),
+            }),
+            Command::Ask {
+                view,
+                kind,
+                id,
+                seasons,
+            } => {
                 self.seerr.request(kind, id, &seasons)?;
                 send(Event::Asked { view });
-                send(Event::Details { view, details: Box::new(self.seerr.details(kind, id)?) });
+                send(Event::Details {
+                    view,
+                    details: Box::new(self.seerr.details(kind, id)?),
+                });
                 self.refresh(send)?;
             }
             Command::Decide { request, approve } => {
@@ -238,7 +298,12 @@ impl State {
     }
 
     /// `None`: the player stopped it, or never came back.
-    fn sign_in(&mut self, client_id: &str, cancel: &AtomicBool, send: &dyn Fn(Event)) -> Result<Option<Me>, Error> {
+    fn sign_in(
+        &mut self,
+        client_id: &str,
+        cancel: &AtomicBool,
+        send: &dyn Fn(Event),
+    ) -> Result<Option<Me>, Error> {
         let pin = seerr::start_pin(self.sites.plex, client_id)?;
         let stopped = || cancel.load(Ordering::Relaxed);
         if stopped() {
@@ -281,12 +346,16 @@ impl State {
                 }
             }
         }
-        send(Event::Problem("Nothing came back from Plex's page. Try once more.".into()));
+        send(Event::Problem(
+            "Nothing came back from Plex's page. Try once more.".into(),
+        ));
         Ok(None)
     }
 
     fn refresh(&mut self, send: &dyn Fn(Event)) -> Result<(), Error> {
-        let Some(me) = self.me.clone() else { return Ok(()) };
+        let Some(me) = self.me.clone() else {
+            return Ok(());
+        };
         let mine = self.seerr.my_requests(me.id)?;
         let mine = self.named(mine);
         send(Event::Mine(mine));
@@ -330,7 +399,12 @@ fn store(file: &Path, session: &Session) {
         let _ = account::patiently(|| std::fs::remove_file(file));
         return;
     }
-    let Some(locked) = serde_json::to_vec(session).ok().and_then(|plain| account::lock(&plain)) else { return };
+    let Some(locked) = serde_json::to_vec(session)
+        .ok()
+        .and_then(|plain| account::lock(&plain))
+    else {
+        return;
+    };
     let tmp = file.with_extension("tmp");
     if account::patiently(|| std::fs::write(&tmp, &locked)).is_ok() {
         let _ = account::patiently(|| std::fs::rename(&tmp, file));
@@ -360,18 +434,28 @@ impl Posters {
         let (tell, got) = mpsc::channel();
         thread::spawn(move || {
             for path in inbox {
-                let image = seerr::poster(pictures, &path).ok().and_then(|bytes| decode(&bytes));
+                let image = seerr::poster(pictures, &path)
+                    .ok()
+                    .and_then(|bytes| decode(&bytes));
                 let _ = tell.send((path, image));
                 ctx.request_repaint();
             }
         });
-        Posters { wanted, got, kept: HashMap::new() }
+        Posters {
+            wanted,
+            got,
+            kept: HashMap::new(),
+        }
     }
 
     pub fn get(&mut self, ctx: &egui::Context, path: &str) -> Option<egui::TextureHandle> {
         while let Ok((path, image)) = self.got.try_recv() {
             let poster = match image {
-                Some(image) => Poster::Ready(ctx.load_texture(format!("poster{path}"), image, egui::TextureOptions::LINEAR)),
+                Some(image) => Poster::Ready(ctx.load_texture(
+                    format!("poster{path}"),
+                    image,
+                    egui::TextureOptions::LINEAR,
+                )),
                 None => Poster::Missing(Instant::now()),
             };
             self.kept.insert(path, poster);
@@ -396,12 +480,17 @@ impl Posters {
 
 /// A JPEG or PNG of a sensible size, or nothing.
 fn decode(bytes: &[u8]) -> Option<egui::ColorImage> {
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(2000);
     limits.max_image_height = Some(3000);
     reader.limits(limits);
     let image = reader.decode().ok()?.to_rgba8();
     let size = [image.width() as usize, image.height() as usize];
-    Some(egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw()))
+    Some(egui::ColorImage::from_rgba_unmultiplied(
+        size,
+        image.as_raw(),
+    ))
 }

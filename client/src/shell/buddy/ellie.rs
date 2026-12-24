@@ -49,7 +49,12 @@ fn rounds(time: f64) -> (f32, &'static str, f64, bool) {
     let into = into % leg;
     let (from, to) = if back { (TO, FROM) } else { (FROM, TO) };
     if into < WALK {
-        (from + (to - from) * (into / WALK) as f32, "walk", into, back)
+        (
+            from + (to - from) * (into / WALK) as f32,
+            "walk",
+            into,
+            back,
+        )
     } else {
         (to, "idle", into - WALK, back)
     }
@@ -58,7 +63,15 @@ fn rounds(time: f64) -> (f32, &'static str, f64, bool) {
 impl Keeper {
     /// Draw her on the ground of Home's scene, `left` its left edge and `k`
     /// its size; `aside` moves her past whoever lives there.
-    pub fn show(&mut self, ui: &mut egui::Ui, left: f32, ground: f32, k: f32, aside: f32, moves: bool) -> Option<Words> {
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        left: f32,
+        ground: f32,
+        k: f32,
+        aside: f32,
+        moves: bool,
+    ) -> Option<Words> {
         let moving = moves && smooth::watched(ui.ctx());
         let time = if moving { ui.input(|i| i.time) } else { 0.0 };
         let (mut x, mut clip, mut t, mut heads_left) = if on_duty(crate::services::local_hour()) {
@@ -88,8 +101,13 @@ impl Keeper {
         if moving {
             smooth::next(ui.ctx());
         }
-        let hit = Rect::from_min_max(foot - vec2(11.0, 20.0) * scale, foot + vec2(11.0 * scale, 4.0));
-        let response = ui.interact(hit, ui.scope_id().with("keeper"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        let hit = Rect::from_min_max(
+            foot - vec2(11.0, 20.0) * scale,
+            foot + vec2(11.0 * scale, 4.0),
+        );
+        let response = ui
+            .interact(hit, ui.scope_id().with("keeper"), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Ellie Mae"));
         if response.clicked() {
             self.rubbed = Some((Instant::now(), x, heads_left));
@@ -98,10 +116,14 @@ impl Keeper {
         }
         response.on_hover_text("Ellie Mae, keeper of Banada");
         let speaking = self.rubbed.filter(|(at, ..)| at.elapsed() < SPEAKS)?;
-        ui.ctx().request_repaint_after(SPEAKS.saturating_sub(speaking.0.elapsed()));
+        ui.ctx()
+            .request_repaint_after(SPEAKS.saturating_sub(speaking.0.elapsed()));
         // Her first words are the first line.
         let line = SAYS[(self.next + SAYS.len() - 1) % SAYS.len()];
-        Some(Words { line, head: foot - vec2(0.0, 24.0 * scale) })
+        Some(Words {
+            line,
+            head: foot - vec2(0.0, 24.0 * scale),
+        })
     }
 }
 
@@ -119,7 +141,10 @@ mod tests {
         }
         assert_eq!(rounds(0.0).1, "walk");
         assert_eq!(rounds(WALK + 1.0), (TO, "idle", 1.0, false));
-        assert!(rounds(WALK + LOOK + 1.0).3, "on the way back she heads left");
+        assert!(
+            rounds(WALK + LOOK + 1.0).3,
+            "on the way back she heads left"
+        );
     }
 
     #[test]

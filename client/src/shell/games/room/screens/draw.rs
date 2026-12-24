@@ -3,7 +3,11 @@
 //! a second.
 
 use banada_core::buddy::Temper;
-use banada_core::games_draw::{points, push_point, Feed, Line, Move, Phase, View, COLOURS, DRAW_MS, ERASER, GUESS_CHARS, HEIGHT, IDLE_MS, MAX_LINES, MAX_POINTS, NUDGE_MS, PICK_MS, POST_LINES, POST_POINTS, SHOW_MS, WIDTH};
+use banada_core::games_draw::{
+    points, push_point, Feed, Line, Move, Phase, View, COLOURS, DRAW_MS, ERASER, GUESS_CHARS,
+    HEIGHT, IDLE_MS, MAX_LINES, MAX_POINTS, NUDGE_MS, PICK_MS, POST_LINES, POST_POINTS, SHOW_MS,
+    WIDTH,
+};
 use banada_ui::{self as kit, buddy as art, space, sprite::Pose, text, text_strong};
 use eframe::egui::{self, pos2, vec2, Color32, Pos2, RichText, Sense, Shape, Stroke, StrokeKind};
 use serde_json::Value;
@@ -35,8 +39,14 @@ const INKS: [(&str, Color32); COLOURS as usize] = [
 ];
 
 /// Said before there is a word, or once it is out.
-const START: [&str; 2] = ["Mittens off. Drawing hands on.", "I'm guessing 'walrus'. It's always a walrus."];
-const LOSING: [&str; 2] = ["That is not a giraffe. That is a ladder with a face.", "We are drawing with our feet today."];
+const START: [&str; 2] = [
+    "Mittens off. Drawing hands on.",
+    "I'm guessing 'walrus'. It's always a walrus.",
+];
+const LOSING: [&str; 2] = [
+    "That is not a giraffe. That is a ladder with a face.",
+    "We are drawing with our feet today.",
+];
 const WIN: [&str; 2] = ["Best doodler in the village.", "Hang it on the igloo wall."];
 const SNICKER: [&str; 2] = ["Hee hee. What was that?", "Snrk. Lovely. Truly."];
 const PLEASED: [&str; 2] = ["Told you I can draw.", "Nailed it."];
@@ -112,15 +122,23 @@ impl Doodle {
         let had = std::mem::replace(&mut self.had, view.got.clone());
         let heard = std::mem::replace(&mut self.heard, view.feed.clone());
         // The feed drops its oldest: the longest old tail that still leads it.
-        let old = (0..=heard.len().min(view.feed.len())).rev().find(|&k| heard[heard.len() - k..] == view.feed[..k]).unwrap_or(0);
+        let old = (0..=heard.len().min(view.feed.len()))
+            .rev()
+            .find(|&k| heard[heard.len() - k..] == view.feed[..k])
+            .unwrap_or(0);
         if !matches!(view.phase, Phase::Draw | Phase::Show) {
             return;
         }
         let seed = u64::from(view.turn) * 31 + u64::from(view.seq);
         let there = |s: usize| !view.gone.get(s).copied().unwrap_or_default();
-        let of = |t: Temper, not: usize| (0..seats.len()).find(|&s| s != not && s != view.drawer && there(s) && temper(&seats[s]) == Some(t));
+        let of = |t: Temper, not: usize| {
+            (0..seats.len())
+                .find(|&s| s != not && s != view.drawer && there(s) && temper(&seats[s]) == Some(t))
+        };
         let right = (0..view.got.len()).find(|&s| view.got[s] && had.get(s) != Some(&true));
-        let shout = view.feed[old..].iter().rev().find(|f| !f.got && !f.hush && seats.get(f.seat).and_then(temper) == Some(Temper::Chatty));
+        let shout = view.feed[old..].iter().rev().find(|f| {
+            !f.got && !f.hush && seats.get(f.seat).and_then(temper) == Some(Temper::Chatty)
+        });
         let said = if let Some(s) = right {
             match of(Temper::Brave, s) {
                 Some(brave) => Some((brave, pick(&BRAVE, seed).to_owned())),
@@ -139,8 +157,16 @@ impl Doodle {
             None
         };
         if let Some((seat, say)) = said {
-            let late = if seats.get(seat).and_then(temper) == Some(Temper::Sleepy) { LATE } else { 0.0 };
-            self.remark = Some(Remark { seat, say, from: now + late });
+            let late = if seats.get(seat).and_then(temper) == Some(Temper::Sleepy) {
+                LATE
+            } else {
+                0.0
+            };
+            self.remark = Some(Remark {
+                seat,
+                say,
+                from: now + late,
+            });
         }
     }
 
@@ -153,7 +179,10 @@ impl Doodle {
         if view.phase == Phase::Pick {
             return Some((view.drawer, pick(&START, seed)));
         }
-        let r = self.remark.as_ref().filter(|r| now >= r.from && now < r.from + REMARK)?;
+        let r = self
+            .remark
+            .as_ref()
+            .filter(|r| now >= r.from && now < r.from + REMARK)?;
         Some((r.seat, &r.say))
     }
 
@@ -171,15 +200,25 @@ impl Doodle {
                     return;
                 }
                 let c = if self.eraser { ERASER } else { self.colour };
-                self.mine.push(Line { i: self.next, c, w: self.size, p: String::new() });
+                self.mine.push(Line {
+                    i: self.next,
+                    c,
+                    w: self.size,
+                    p: String::new(),
+                });
                 self.next = self.next.saturating_add(1);
             }
         }
         self.down = Some(at);
-        let Some(line) = self.mine.last_mut() else { return };
+        let Some(line) = self.mine.last_mut() else {
+            return;
+        };
         push_point(&mut line.p, at.0 as u16, at.1 as u16);
         if self.pending.last().is_none_or(|l| l.i != line.i) {
-            self.pending.push(Line { p: String::new(), ..line.clone() });
+            self.pending.push(Line {
+                p: String::new(),
+                ..line.clone()
+            });
         }
         if let Some(piece) = self.pending.last_mut() {
             push_point(&mut piece.p, at.0 as u16, at.1 as u16);
@@ -212,9 +251,14 @@ impl Doodle {
                 let (rect, r) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
                 let name = ["Thin", "Medium", "Thick"][i];
                 r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-                ui.painter().circle_filled(rect.center(), wide / 2.0 + 1.0, kit::pal::warm_white());
+                ui.painter()
+                    .circle_filled(rect.center(), wide / 2.0 + 1.0, kit::pal::warm_white());
                 if usize::from(self.size) == i {
-                    ui.painter().circle_stroke(rect.center(), 12.0, Stroke::new(2.0, kit::pal::cyan()));
+                    ui.painter().circle_stroke(
+                        rect.center(),
+                        12.0,
+                        Stroke::new(2.0, kit::pal::cyan()),
+                    );
                 }
                 if r.clicked() {
                     self.size = i as u8;
@@ -229,7 +273,11 @@ impl Doodle {
                     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, *name));
                     ui.painter().circle_filled(rect.center(), 9.0, *color);
                     if !self.eraser && self.colour == i {
-                        ui.painter().circle_stroke(rect.center(), 12.0, Stroke::new(2.0, kit::pal::warm_white()));
+                        ui.painter().circle_stroke(
+                            rect.center(),
+                            12.0,
+                            Stroke::new(2.0, kit::pal::warm_white()),
+                        );
                     }
                     if r.on_hover_text(*name).clicked() {
                         (self.colour, self.eraser) = (i, false);
@@ -248,24 +296,46 @@ impl Doodle {
                 out = Some(Move::Undo { turn, i: line.i });
             }
         }
-        if kit::secondary_button(ui, if self.sure { "Sure?" } else { "Clear" }, !self.mine.is_empty()) && std::mem::replace(&mut self.sure, true) {
+        if kit::secondary_button(
+            ui,
+            if self.sure { "Sure?" } else { "Clear" },
+            !self.mine.is_empty(),
+        ) && std::mem::replace(&mut self.sure, true)
+        {
             self.sure = false;
             self.mine.clear();
             self.pending.clear();
             self.down = None;
-            out = Some(Move::Clear { turn, i: self.next.saturating_sub(1) });
+            out = Some(Move::Clear {
+                turn,
+                i: self.next.saturating_sub(1),
+            });
         }
         out
     }
 
     fn canvas(&mut self, ui: &mut egui::Ui, view: &View, drawing: bool, size: egui::Vec2) {
-        let (rect, response) = ui.allocate_exact_size(size, if drawing { Sense::click_and_drag() } else { Sense::hover() });
+        let (rect, response) = ui.allocate_exact_size(
+            size,
+            if drawing {
+                Sense::click_and_drag()
+            } else {
+                Sense::hover()
+            },
+        );
         let scale = rect.width() / f32::from(WIDTH);
         if drawing {
-            ui.ctx().set_cursor_icon(if response.hovered() { egui::CursorIcon::Crosshair } else { egui::CursorIcon::Default });
+            ui.ctx().set_cursor_icon(if response.hovered() {
+                egui::CursorIcon::Crosshair
+            } else {
+                egui::CursorIcon::Default
+            });
             let at = response.interact_pointer_pos().map(|p| {
                 let p = (p - rect.min) / scale;
-                (p.x.clamp(0.0, f32::from(WIDTH)), p.y.clamp(0.0, f32::from(HEIGHT)))
+                (
+                    p.x.clamp(0.0, f32::from(WIDTH)),
+                    p.y.clamp(0.0, f32::from(HEIGHT)),
+                )
             });
             match at {
                 Some(at) if response.is_pointer_button_down_on() || response.clicked() => {
@@ -283,7 +353,9 @@ impl Doodle {
         for line in if drawing { &self.mine } else { &view.lines } {
             let color = INKS.get(usize::from(line.c)).map_or(SNOW_NIGHT, |c| c.1);
             let wide = WIDTHS[usize::from(line.w).min(2)] * scale;
-            let path: Vec<Pos2> = points(&line.p).map(|(x, y)| rect.min + vec2(f32::from(x), f32::from(y)) * scale).collect();
+            let path: Vec<Pos2> = points(&line.p)
+                .map(|(x, y)| rect.min + vec2(f32::from(x), f32::from(y)) * scale)
+                .collect();
             for &p in &path {
                 painter.circle_filled(p, wide / 2.0, color);
             }
@@ -291,7 +363,12 @@ impl Doodle {
                 painter.add(Shape::line(path, Stroke::new(wide, color)));
             }
         }
-        painter.rect_stroke(rect, 8.0, Stroke::new(2.0, kit::pal::muted()), StrokeKind::Inside);
+        painter.rect_stroke(
+            rect,
+            8.0,
+            Stroke::new(2.0, kit::pal::muted()),
+            StrokeKind::Inside,
+        );
     }
 }
 
@@ -302,29 +379,72 @@ fn score(ui: &mut egui::Ui, face: &SeatFace, seat: usize, view: &View, moves: bo
     let got = view.got.get(seat).copied().unwrap_or_default();
     if let Some(d) = &face.dressed {
         let size = 30.0;
-        let hop = if got && moves { (ui.input(|i| i.time) * 6.0).sin().abs() as f32 * 4.0 } else { 0.0 };
+        let hop = if got && moves {
+            (ui.input(|i| i.time) * 6.0).sin().abs() as f32 * 4.0
+        } else {
+            0.0
+        };
         let foot = buddy::standing(d, pos2(rect.left() + 20.0, rect.bottom() - 2.0 - hop), size);
         // A nosy one leans toward the canvas.
-        let lean = if temper(face) == Some(Temper::Nosy) && view.phase == Phase::Draw && seat != view.drawer { -0.25 } else { 0.0 };
-        art::paint_buddy(&painter, d, foot, size, Pose { angle: lean, ..Default::default() });
+        let lean = if temper(face) == Some(Temper::Nosy)
+            && view.phase == Phase::Draw
+            && seat != view.drawer
+        {
+            -0.25
+        } else {
+            0.0
+        };
+        art::paint_buddy(
+            &painter,
+            d,
+            foot,
+            size,
+            Pose {
+                angle: lean,
+                ..Default::default()
+            },
+        );
     }
     let gone = view.gone.get(seat).copied().unwrap_or_default();
-    let color = if gone { kit::pal::muted() } else { kit::pal::warm_white() };
+    let color = if gone {
+        kit::pal::muted()
+    } else {
+        kit::pal::warm_white()
+    };
     let mut name = face.name.clone();
     if gone {
         name.push_str(" (left)");
     } else if seat == view.drawer && view.phase != Phase::Done {
         name.push_str(" (drawing)");
     }
-    painter.text(pos2(rect.left() + 44.0, rect.center().y), egui::Align2::LEFT_CENTER, name, text_strong(13.0), color);
+    painter.text(
+        pos2(rect.left() + 44.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        name,
+        text_strong(13.0),
+        color,
+    );
     let mut points = view.scores.get(seat).copied().unwrap_or(0).to_string();
     if let Some(gain) = view.gains.get(seat).filter(|g| **g > 0) {
         points = format!("+{gain}  {points}");
     }
-    painter.text(pos2(rect.right() - 4.0, rect.center().y), egui::Align2::RIGHT_CENTER, points, text(13.0), color);
+    painter.text(
+        pos2(rect.right() - 4.0, rect.center().y),
+        egui::Align2::RIGHT_CENTER,
+        points,
+        text(13.0),
+        color,
+    );
     if got {
         let c = pos2(rect.left() + 36.0, rect.top() + 9.0);
-        painter.add(Shape::line(vec![c + vec2(-5.0, 0.0), c + vec2(-1.0, 4.0), c + vec2(6.0, -5.0)], Stroke::new(2.5, kit::pal::mint())));
+        painter.add(Shape::line(
+            vec![
+                c + vec2(-5.0, 0.0),
+                c + vec2(-1.0, 4.0),
+                c + vec2(6.0, -5.0),
+            ],
+            Stroke::new(2.5, kit::pal::mint()),
+        ));
     }
     pos2(rect.left() + 20.0, rect.top() + 4.0)
 }
@@ -347,13 +467,21 @@ impl Screen for Doodle {
         let mut out = None;
 
         ui.vertical_centered(|ui| {
-            say(ui, format!("Round {} of {}", view.round, view.rounds), 13.0, kit::pal::muted());
+            say(
+                ui,
+                format!("Round {} of {}", view.round, view.rounds),
+                13.0,
+                kit::pal::muted(),
+            );
             let blanks: String = view.mask.chars().flat_map(|c| [c, ' ']).collect();
             let head = match view.phase {
                 _ if table.over => match table.winners {
                     [] => "The snow settles. No winner.".to_owned(),
                     [w] if table.your == Some(*w) => "Best doodler in the village: you!".to_owned(),
-                    w => format!("Best doodler: {}", w.iter().map(|&s| name(s)).collect::<Vec<_>>().join(" and ")),
+                    w => format!(
+                        "Best doodler: {}",
+                        w.iter().map(|&s| name(s)).collect::<Vec<_>>().join(" and ")
+                    ),
                 },
                 Phase::Pick if drawer => "Pick a word to draw.".to_owned(),
                 Phase::Pick => format!("{} is picking a word.", name(view.drawer)),
@@ -362,24 +490,50 @@ impl Screen for Doodle {
                 Phase::Show | Phase::Done if view.word.is_empty() => "Turn over.".to_owned(),
                 Phase::Show | Phase::Done => format!("The word was {}.", view.word),
             };
-            ui.label(RichText::new(head).font(text_strong(22.0)).color(kit::pal::warm_white()));
+            ui.label(
+                RichText::new(head)
+                    .font(text_strong(22.0))
+                    .color(kit::pal::warm_white()),
+            );
             let whole = match view.phase {
                 Phase::Pick => PICK_MS,
                 Phase::Draw => DRAW_MS,
                 _ => SHOW_MS,
             } as f64
                 / 1000.0;
-            let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width().min(420.0), 5.0), Sense::hover());
+            let (bar, _) =
+                ui.allocate_exact_size(vec2(ui.available_width().min(420.0), 5.0), Sense::hover());
             if !table.over {
-                ui.painter().rect_filled(bar, 2.0, kit::pal::muted().gamma_multiply(0.3));
+                ui.painter()
+                    .rect_filled(bar, 2.0, kit::pal::muted().gamma_multiply(0.3));
                 let mut full = bar;
                 full.set_width(bar.width() * (left / whole).min(1.0) as f32);
-                ui.painter().rect_filled(full, 2.0, if left <= 5.0 { kit::pal::amber() } else { kit::pal::cyan() });
-                ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+                ui.painter().rect_filled(
+                    full,
+                    2.0,
+                    if left <= 5.0 {
+                        kit::pal::amber()
+                    } else {
+                        kit::pal::cyan()
+                    },
+                );
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(200));
             }
             let still = view.phase == Phase::Draw && view.lines.is_empty() && self.mine.is_empty();
-            let nudge = still && left * 1000.0 <= (DRAW_MS - NUDGE_MS) as f64 && left * 1000.0 > (DRAW_MS - IDLE_MS) as f64;
-            say(ui, if nudge { "Mr. Walrus: Draw something!" } else { " " }, 13.0, kit::pal::amber());
+            let nudge = still
+                && left * 1000.0 <= (DRAW_MS - NUDGE_MS) as f64
+                && left * 1000.0 > (DRAW_MS - IDLE_MS) as f64;
+            say(
+                ui,
+                if nudge {
+                    "Mr. Walrus: Draw something!"
+                } else {
+                    " "
+                },
+                13.0,
+                kit::pal::amber(),
+            );
         });
 
         if view.phase == Phase::Pick && drawer {
@@ -390,7 +544,10 @@ impl Screen for Doodle {
                 ui.add_space(((ui.available_width() - 3.0 * card - gaps) / 2.0).max(0.0));
                 for (i, word) in view.choices.iter().enumerate() {
                     if kit::move_button(ui, word, true, false, card) {
-                        out = Some(Move::Pick { turn: view.turn, choice: i as u8 });
+                        out = Some(Move::Pick {
+                            turn: view.turn,
+                            choice: i as u8,
+                        });
                     }
                 }
             });
@@ -399,7 +556,9 @@ impl Screen for Doodle {
 
         let tools = if drawer { TOOLS } else { 0.0 };
         let gaps = if drawer { 2.0 } else { 1.0 } * ui.spacing().item_spacing.x;
-        let wide = (ui.available_width() - tools - SIDE - gaps).min((ui.available_height() - 60.0) * 4.0 / 3.0).clamp(280.0, 1400.0);
+        let wide = (ui.available_width() - tools - SIDE - gaps)
+            .min((ui.available_height() - 60.0) * 4.0 / 3.0)
+            .clamp(280.0, 1400.0);
         ui.horizontal_top(|ui| {
             ui.add_space(((ui.available_width() - tools - wide - SIDE - gaps) / 2.0).max(0.0));
             if drawer {
@@ -413,7 +572,12 @@ impl Screen for Doodle {
             self.canvas(ui, &view, drawing, vec2(wide, wide * 0.75));
             ui.vertical(|ui| {
                 ui.set_width(SIDE);
-                let mouths: Vec<Pos2> = table.seats.iter().enumerate().map(|(seat, face)| score(ui, face, seat, &view, table.moves)).collect();
+                let mouths: Vec<Pos2> = table
+                    .seats
+                    .iter()
+                    .enumerate()
+                    .map(|(seat, face)| score(ui, face, seat, &view, table.moves))
+                    .collect();
                 ui.add_space(6.0);
                 for f in &view.feed {
                     let who = name(f.seat);
@@ -427,7 +591,10 @@ impl Screen for Doodle {
                 }
                 // Last, so that it lies over the rows.
                 if let Some((seat, line)) = self.saying(&view, table, now) {
-                    if let Some(&mouth) = mouths.get(seat).filter(|_| table.seats[seat].dressed.is_some()) {
+                    if let Some(&mouth) = mouths
+                        .get(seat)
+                        .filter(|_| table.seats[seat].dressed.is_some())
+                    {
                         bubble(ui.painter(), mouth, line, kit::pal::cyan());
                     }
                 }
@@ -444,11 +611,21 @@ impl Screen for Doodle {
                         // The box and its button, in the middle.
                         let box_wide = wide.min(360.0);
                         ui.add_space(((ui.available_width() - box_wide - 100.0) / 2.0).max(0.0));
-                        let edit = ui.add(egui::TextEdit::singleline(&mut self.guess).char_limit(GUESS_CHARS).hint_text("Type your guess").desired_width(box_wide));
-                        let entered = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                        let pressed = kit::primary_button(ui, "Guess", !self.guess.trim().is_empty());
+                        let edit = ui.add(
+                            egui::TextEdit::singleline(&mut self.guess)
+                                .char_limit(GUESS_CHARS)
+                                .hint_text("Type your guess")
+                                .desired_width(box_wide),
+                        );
+                        let entered =
+                            edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        let pressed =
+                            kit::primary_button(ui, "Guess", !self.guess.trim().is_empty());
                         if (entered || pressed) && !self.guess.trim().is_empty() {
-                            out = Some(Move::Guess { turn: view.turn, text: std::mem::take(&mut self.guess) });
+                            out = Some(Move::Guess {
+                                turn: view.turn,
+                                text: std::mem::take(&mut self.guess),
+                            });
                             edit.request_focus();
                         }
                     });
@@ -461,9 +638,13 @@ impl Screen for Doodle {
             let wait = self.sent_at + SEND_EVERY - now;
             if wait <= 0.0 && out.is_none() {
                 self.sent_at = now;
-                out = Some(Move::Ink { turn: view.turn, lines: self.post() });
+                out = Some(Move::Ink {
+                    turn: view.turn,
+                    lines: self.post(),
+                });
             } else {
-                ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(wait.max(0.05)));
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_secs_f64(wait.max(0.05)));
             }
         }
         out.and_then(|m| serde_json::to_value(m).ok())
@@ -476,10 +657,19 @@ mod tests {
 
     #[test]
     fn what_a_buddy_says_while_guessing_holds_no_word() {
-        let plain = |s: &str| format!(" {} ", s.to_lowercase().replace(|c: char| !c.is_alphanumeric(), " "));
+        let plain = |s: &str| {
+            format!(
+                " {} ",
+                s.to_lowercase()
+                    .replace(|c: char| !c.is_alphanumeric(), " ")
+            )
+        };
         for word in include_str!("../../../../../../core/src/games_draw_words.txt").lines() {
             for line in GOT.iter().chain(&BRAVE) {
-                assert!(!plain(line).contains(&plain(word)), "{line:?} holds {word:?}");
+                assert!(
+                    !plain(line).contains(&plain(word)),
+                    "{line:?} holds {word:?}"
+                );
             }
         }
     }

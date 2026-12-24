@@ -85,7 +85,10 @@ fn counted(step: Step, igloo: &IglooSave) -> u64 {
         // Any hand against him: a friends' table is one too.
         Step::Cards => {
             let t = &igloo.stats.twentyone;
-            [&t.solo, &t.friends, &t.daily, &t.pot].iter().map(|t| t.hands).sum()
+            [&t.solo, &t.friends, &t.daily, &t.pot]
+                .iter()
+                .map(|t| t.hands)
+                .sum()
         }
         _ => 0,
     }
@@ -93,7 +96,11 @@ fn counted(step: Step, igloo: &IglooSave) -> u64 {
 
 /// The step, begun now.
 pub fn begin(step: Step, igloo: &IglooSave) -> Tour {
-    Tour { step, base: counted(step, igloo), gift: false }
+    Tour {
+        step,
+        base: counted(step, igloo),
+        gift: false,
+    }
 }
 
 /// The first treat is free: true while the step needs one handed over.
@@ -109,7 +116,9 @@ fn no_treats(igloo: &IglooSave) -> bool {
 /// one already had, the first step lets them past, so nobody is stuck.
 pub fn done(tour: Tour, buddy: &BuddySave, igloo: &IglooSave) -> bool {
     match tour.step {
-        Step::Treat => counted(tour.step, igloo) > tour.base || buddy.tour_treat && no_treats(igloo),
+        Step::Treat => {
+            counted(tour.step, igloo) > tour.base || buddy.tour_treat && no_treats(igloo)
+        }
         Step::Bricks => laid(tour, igloo) >= BRICKS,
         Step::Cards => counted(tour.step, igloo) > tour.base,
         _ => false,
@@ -128,8 +137,14 @@ struct Words {
 }
 
 fn words(step: Step, done: bool, name: &str, owner: &str, paid_before: bool, laid: u64) -> Words {
-    let said = |said: &str| Words { said: said.to_owned(), task: Vec::new() };
-    let task = |said: String, task: String| Words { said, task: vec![task] };
+    let said = |said: &str| Words {
+        said: said.to_owned(),
+        task: Vec::new(),
+    };
+    let task = |said: String, task: String| Words {
+        said,
+        task: vec![task],
+    };
     match (step, done) {
         (Step::Welcome, _) => said("I'm Mr. Walrus. I run this place. Four things, two minutes, then I leave you alone."),
         (Step::Treat, false) => task(format!("That's {name}. It's hungry. They always are."), format!("Give {name} a treat")),
@@ -237,17 +252,32 @@ impl TourUi {
         let short = window.y < 760.0;
         let mut press = None;
         egui::Panel::bottom("shell-tour")
-            .frame(egui::Frame::new().fill(kit::look().ground).inner_margin(Margin::symmetric(space::L as i8, space::S as i8)))
+            .frame(
+                egui::Frame::new()
+                    .fill(kit::look().ground)
+                    .inner_margin(Margin::symmetric(space::L as i8, space::S as i8)),
+            )
             .show(ui, |ui| {
                 let inner = egui::Frame::new()
                     .inner_margin(Margin::symmetric(16, if short { 8 } else { 12 }))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
-                            let side = if short { vec2(84.0, 76.0) } else { vec2(112.0, 100.0) };
+                            let side = if short {
+                                vec2(84.0, 76.0)
+                            } else {
+                                vec2(112.0, 100.0)
+                            };
                             let (walrus, _) = ui.allocate_exact_size(side, Sense::hover());
                             let foot = pos2(walrus.center().x, walrus.bottom() - 6.0);
-                            kit::igloo_art::paint_host(ui.painter(), clip, time - since, scene.moves, foot, side.y * 0.042);
+                            kit::igloo_art::paint_host(
+                                ui.painter(),
+                                clip,
+                                time - since,
+                                scene.moves,
+                                foot,
+                                side.y * 0.042,
+                            );
                             if scene.moves && kit::smooth::watched(ui.ctx()) {
                                 kit::smooth::next(ui.ctx());
                             }
@@ -256,13 +286,21 @@ impl TourUi {
                             // there is no room for both.
                             if ui.available_width() > 640.0 {
                                 let words_room = ui.available_width() - 250.0;
-                                ui.allocate_ui_with_layout(vec2(words_room, side.y), Layout::top_down(Align::Min), |ui| {
-                                    ui.set_width(words_room);
-                                    say(ui, scene, short);
-                                });
-                                ui.allocate_ui_with_layout(vec2(ui.available_width(), side.y), Layout::right_to_left(Align::Center), |ui| {
-                                    buttons(ui, scene, &mut press);
-                                });
+                                ui.allocate_ui_with_layout(
+                                    vec2(words_room, side.y),
+                                    Layout::top_down(Align::Min),
+                                    |ui| {
+                                        ui.set_width(words_room);
+                                        say(ui, scene, short);
+                                    },
+                                );
+                                ui.allocate_ui_with_layout(
+                                    vec2(ui.available_width(), side.y),
+                                    Layout::right_to_left(Align::Center),
+                                    |ui| {
+                                        buttons(ui, scene, &mut press);
+                                    },
+                                );
                             } else {
                                 ui.vertical(|ui| {
                                     say(ui, scene, short);
@@ -272,7 +310,13 @@ impl TourUi {
                             }
                         });
                     });
-                kit::paint::neon_rect(ui.painter(), inner.response.rect, 1.0, kit::pal::violet(), 0.5);
+                kit::paint::neon_rect(
+                    ui.painter(),
+                    inner.response.rect,
+                    1.0,
+                    kit::pal::violet(),
+                    0.5,
+                );
             });
         press
     }
@@ -286,10 +330,31 @@ fn say(ui: &mut egui::Ui, scene: &Scene, short: bool) {
         None => "Mr. Walrus".to_owned(),
     };
     kit::mono_label(ui, &who, 11.0, kit::pal::violet(), 0.22);
-    let words = words(step, scene.done, scene.name, scene.owner, scene.paid_before, scene.laid);
-    ui.add(egui::Label::new(RichText::new(words.said).font(text(if short { 15.0 } else { 17.0 })).color(kit::pal::warm_white())).wrap());
+    let words = words(
+        step,
+        scene.done,
+        scene.name,
+        scene.owner,
+        scene.paid_before,
+        scene.laid,
+    );
+    ui.add(
+        egui::Label::new(
+            RichText::new(words.said)
+                .font(text(if short { 15.0 } else { 17.0 }))
+                .color(kit::pal::warm_white()),
+        )
+        .wrap(),
+    );
     for task in words.task {
-        ui.add(egui::Label::new(RichText::new(task).font(text_strong(14.0)).color(kit::pal::cyan())).wrap());
+        ui.add(
+            egui::Label::new(
+                RichText::new(task)
+                    .font(text_strong(14.0))
+                    .color(kit::pal::cyan()),
+            )
+            .wrap(),
+        );
     }
 }
 
@@ -320,14 +385,25 @@ fn buttons(ui: &mut egui::Ui, scene: &Scene, press: &mut Option<Press>) {
     }
     if !matches!(step, Step::End | Step::Skipped) {
         let skip = ui.add(
-            egui::Label::new(RichText::new("Skip the tour").font(mono(12.0)).color(kit::pal::muted()))
-                .selectable(false)
-                .sense(Sense::click()),
+            egui::Label::new(
+                RichText::new("Skip the tour")
+                    .font(mono(12.0))
+                    .color(kit::pal::muted()),
+            )
+            .selectable(false)
+            .sense(Sense::click()),
         );
         if skip.hovered() {
-            ui.painter().hline(skip.rect.x_range(), skip.rect.bottom(), Stroke::new(1.0, kit::pal::muted()));
+            ui.painter().hline(
+                skip.rect.x_range(),
+                skip.rect.bottom(),
+                Stroke::new(1.0, kit::pal::muted()),
+            );
         }
-        if skip.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        if skip
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
             *press = Some(Press::Skip);
         }
     }
@@ -343,7 +419,13 @@ mod tests {
     use super::*;
 
     fn saves() -> (BuddySave, IglooSave) {
-        (BuddySave { name: "Biscuit".into(), ..BuddySave::default() }, IglooSave::default())
+        (
+            BuddySave {
+                name: "Biscuit".into(),
+                ..BuddySave::default()
+            },
+            IglooSave::default(),
+        )
     }
 
     #[test]
@@ -382,7 +464,17 @@ mod tests {
             step = next;
             seen.push(step);
         }
-        assert_eq!(seen, [Step::Welcome, Step::Treat, Step::Bricks, Step::Cards, Step::Useful, Step::End]);
+        assert_eq!(
+            seen,
+            [
+                Step::Welcome,
+                Step::Treat,
+                Step::Bricks,
+                Step::Cards,
+                Step::Useful,
+                Step::End
+            ]
+        );
         for step in seen.into_iter().chain([Step::Skipped]) {
             for done in [false, true] {
                 let said = words(step, done, name, "Thomas", false, 3).said;

@@ -19,7 +19,12 @@ use crate::services::pretend::on as pretending;
 /// real one is never looked for, asked, closed or started.
 pub fn pretend(folder: &Path) -> Option<Prism> {
     let data_dir = folder.join("prism");
-    data_dir.is_dir().then(|| Prism { exe: data_dir.join(EXE), data_dir, version: None, portable: true })
+    data_dir.is_dir().then(|| Prism {
+        exe: data_dir.join(EXE),
+        data_dir,
+        version: None,
+        portable: true,
+    })
 }
 
 /// Is any copy of Prism Launcher running right now? (Prism rewrites an
@@ -60,7 +65,10 @@ fn request_close(exe: &str) {
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     let taskkill = Path::new(&root).join("System32").join("taskkill.exe");
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let _ = Command::new(taskkill).args(["/IM", exe]).creation_flags(CREATE_NO_WINDOW).status();
+    let _ = Command::new(taskkill)
+        .args(["/IM", exe])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
 }
 
 #[cfg(not(windows))]
@@ -101,7 +109,9 @@ pub fn run_installer(setup: &Path, quiet: bool) -> std::io::Result<std::process:
     if quiet {
         command.arg("/S");
     }
-    command.current_dir(setup.parent().unwrap_or(Path::new("."))).status()
+    command
+        .current_dir(setup.parent().unwrap_or(Path::new(".")))
+        .status()
 }
 
 /// The first of these files that some program has open right now (a
@@ -116,7 +126,11 @@ fn in_use(path: &Path) -> bool {
     use std::os::windows::fs::OpenOptionsExt;
     // Share nothing: opening fails with a sharing violation (32) or lock
     // violation (33) if anyone else has the file open.
-    match std::fs::OpenOptions::new().read(true).share_mode(0).open(path) {
+    match std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(path)
+    {
         Ok(_) => false,
         Err(e) => matches!(e.raw_os_error(), Some(32 | 33)),
     }
@@ -136,7 +150,9 @@ const PRISM_FILES: &[&str] = &["instance.cfg", "mmc-pack.json"];
 /// player changed) keeps the whole folder. Returns whether it was removed.
 pub fn remove_if_only_prism_files(dir: &Path) -> bool {
     fn only_empty_dirs(dir: &Path) -> bool {
-        let Ok(entries) = std::fs::read_dir(dir) else { return false };
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return false;
+        };
         entries.flatten().all(|e| match e.file_type() {
             Ok(t) if t.is_dir() => only_empty_dirs(&e.path()),
             _ => false,
@@ -152,16 +168,22 @@ pub fn remove_if_only_prism_files(dir: &Path) -> bool {
             }
         }
     }
-    let Ok(meta) = std::fs::symlink_metadata(dir) else { return false };
+    let Ok(meta) = std::fs::symlink_metadata(dir) else {
+        return false;
+    };
     if !meta.is_dir() {
         return false;
     }
-    let Ok(entries) = std::fs::read_dir(dir) else { return false };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
     let mut prism_files = Vec::new();
     for e in entries.flatten() {
         let name = e.file_name().to_string_lossy().to_string();
         match e.file_type() {
-            Ok(t) if t.is_file() && PRISM_FILES.iter().any(|f| f.eq_ignore_ascii_case(&name)) => prism_files.push(e.path()),
+            Ok(t) if t.is_file() && PRISM_FILES.iter().any(|f| f.eq_ignore_ascii_case(&name)) => {
+                prism_files.push(e.path())
+            }
             Ok(t) if t.is_dir() && only_empty_dirs(&e.path()) => {}
             _ => return false,
         }
@@ -193,7 +215,11 @@ mod tests {
         );
         // Anything that isn't a plain address never reaches the command line.
         for bad in ["-d C:\\x", "a b", "", "x:0"] {
-            assert_eq!(launch_args("Banada-pack", Some(bad)), ["-l", "Banada-pack"], "{bad}");
+            assert_eq!(
+                launch_args("Banada-pack", Some(bad)),
+                ["-l", "Banada-pack"],
+                "{bad}"
+            );
         }
     }
 
@@ -219,7 +245,10 @@ mod tests {
         std::fs::write(world.join("instance.cfg"), "x").unwrap();
         std::fs::write(world.join("minecraft/saves/W/level.dat"), "x").unwrap();
         assert!(!remove_if_only_prism_files(&world));
-        assert!(world.join("instance.cfg").is_file() && world.join("minecraft/saves/W/level.dat").is_file());
+        assert!(
+            world.join("instance.cfg").is_file()
+                && world.join("minecraft/saves/W/level.dat").is_file()
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 

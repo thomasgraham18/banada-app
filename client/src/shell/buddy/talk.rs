@@ -20,10 +20,8 @@ use banada_ui::buddy::Hat;
 use super::{
     jam::Song,
     jokes::JOKES,
-    tale,
-    unhinged,
     smalltalk::{For, Topic, When, TOPICS},
-    Mood,
+    tale, unhinged, Mood,
 };
 use crate::services::{
     memories::{days_between, line_id, weekday, Memories, Moment, Part},
@@ -44,7 +42,9 @@ pub struct Dice(u64);
 
 impl Default for Dice {
     fn default() -> Self {
-        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default();
         Dice::new(now.as_nanos() as u64)
     }
 }
@@ -127,7 +127,11 @@ impl Scene {
             best: save.best,
             slides: save.slides,
             here,
-            traits: save.met.as_ref().and_then(|m| m.answers).map_or_else(Vec::new, |a| a.traits().to_vec()),
+            traits: save
+                .met
+                .as_ref()
+                .and_then(|m| m.answers)
+                .map_or_else(Vec::new, |a| a.traits().to_vec()),
             slid: None,
             song: None,
             unhinged: !settings.skip_unhinged,
@@ -150,7 +154,9 @@ impl Scene {
             When::Usually(p) => m.usual_part() == Some(p),
             When::Unusual => m.usual_part().is_some_and(|p| p != part),
             When::Weekday(day) => weekday(&self.today) == day,
-            When::Dates(from, to) => month_and_day(&self.today).is_some_and(|d| from <= d && d <= to),
+            When::Dates(from, to) => {
+                month_and_day(&self.today).is_some_and(|d| from <= d && d <= to)
+            }
             // Only the day's first visits: later on it isn't "back" any more.
             When::Away(days) => m.away >= days && m.visits <= 1,
             When::Again(times) => m.visits >= times,
@@ -166,12 +172,19 @@ impl Scene {
             When::NeverSlid => self.slides == 0 && !shelved(Game::SnowRun),
             When::Pets(n) => m.pets >= n,
             When::Heard(id) => {
-                let steps = JOKES.iter().find(|j| j.id == id).map_or(usize::MAX, |j| j.steps.len());
+                let steps = JOKES
+                    .iter()
+                    .find(|j| j.id == id)
+                    .map_or(usize::MAX, |j| j.steps.len());
                 m.jokes.get(id).is_some_and(|at| at.told >= steps)
             }
             When::Trait(tag) => self.traits.iter().any(|t| t.eq_ignore_ascii_case(tag)),
-            When::About(kind, detail) => about.is_some_and(|a| a.kind == kind && (detail.is_empty() || a.detail == detail)),
-            When::Slid(from, below) => self.slid.is_some_and(|(metres, _)| (from..below).contains(&metres)),
+            When::About(kind, detail) => {
+                about.is_some_and(|a| a.kind == kind && (detail.is_empty() || a.detail == detail))
+            }
+            When::Slid(from, below) => self
+                .slid
+                .is_some_and(|(metres, _)| (from..below).contains(&metres)),
             When::Titled => self.song.as_ref().is_some_and(|s| !s.title.is_empty()),
             When::SameArtist => self.song.as_ref().is_some_and(|s| s.again),
             When::Record => self.slid.is_some_and(|(_, record)| record),
@@ -194,12 +207,33 @@ impl Scene {
             ("{row}", number(m.in_a_row)),
             ("{fish}", number(self.fish)),
             ("{best}", number(self.best)),
-            ("{metres}", number(self.slid.map_or(0, |(metres, _)| metres))),
-            ("{title}", self.song.as_ref().map_or_else(String::new, |s| cut(&s.title, 26))),
-            ("{artist}", self.song.as_ref().map_or_else(String::new, |s| cut(&s.artist, 22))),
+            (
+                "{metres}",
+                number(self.slid.map_or(0, |(metres, _)| metres)),
+            ),
+            (
+                "{title}",
+                self.song
+                    .as_ref()
+                    .map_or_else(String::new, |s| cut(&s.title, 26)),
+            ),
+            (
+                "{artist}",
+                self.song
+                    .as_ref()
+                    .map_or_else(String::new, |s| cut(&s.artist, 22)),
+            ),
             ("{pets}", number(m.pets)),
-            ("{what}", about.map_or_else(String::new, |a| short(&a.detail))),
-            ("{ago}", about.map_or("", |a| ago(days_between(&a.day, &self.today))).to_owned()),
+            (
+                "{what}",
+                about.map_or_else(String::new, |a| short(&a.detail)),
+            ),
+            (
+                "{ago}",
+                about
+                    .map_or("", |a| ago(days_between(&a.day, &self.today)))
+                    .to_owned(),
+            ),
         ] {
             if out.contains(slot) {
                 out = out.replace(slot, &value);
@@ -207,7 +241,9 @@ impl Scene {
         }
         // "{ago}, we slid": a sentence starts with a capital.
         let mut letters = out.chars();
-        letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+        letters.next().map_or_else(String::new, |first| {
+            first.to_uppercase().chain(letters).collect()
+        })
     }
 }
 
@@ -241,25 +277,50 @@ fn ago(days: u64) -> &'static str {
 
 /// A line for this, from a topic that fits and not said lately. If all were,
 /// the one said longest ago.
-pub fn pick(what_for: For, scene: &Scene, m: &mut Memories, about: Option<&Moment>, dice: &mut Dice) -> Option<String> {
+pub fn pick(
+    what_for: For,
+    scene: &Scene,
+    m: &mut Memories,
+    about: Option<&Moment>,
+    dice: &mut Dice,
+) -> Option<String> {
     let fits = |t: &&Topic| t.what_for == what_for && t.when.iter().all(|w| scene.is(*w, m, about));
     let topics: Vec<(&Topic, Vec<&str>)> = TOPICS
         .iter()
         .filter(fits)
-        .map(|t| (t, t.lines.iter().copied().filter(|l| !m.said.contains(&line_id(l))).collect()))
+        .map(|t| {
+            (
+                t,
+                t.lines
+                    .iter()
+                    .copied()
+                    .filter(|l| !m.said.contains(&line_id(l)))
+                    .collect(),
+            )
+        })
         .collect();
-    let all: usize = topics.iter().filter(|(_, fresh)| !fresh.is_empty()).map(|(t, _)| t.weight as usize).sum();
+    let all: usize = topics
+        .iter()
+        .filter(|(_, fresh)| !fresh.is_empty())
+        .map(|(t, _)| t.weight as usize)
+        .sum();
     let line = if all > 0 {
         let mut at = dice.roll(all);
-        let (_, fresh) = topics.iter().filter(|(_, fresh)| !fresh.is_empty()).find(|(t, _)| {
-            let here = at < t.weight as usize;
-            at = at.saturating_sub(t.weight as usize);
-            here
-        })?;
+        let (_, fresh) = topics
+            .iter()
+            .filter(|(_, fresh)| !fresh.is_empty())
+            .find(|(t, _)| {
+                let here = at < t.weight as usize;
+                at = at.saturating_sub(t.weight as usize);
+                here
+            })?;
         fresh[dice.roll(fresh.len())]
     } else {
         let when = |line: &str| m.said.iter().position(|s| *s == line_id(line));
-        topics.iter().flat_map(|(t, _)| t.lines.iter().copied()).min_by_key(|l| when(l))?
+        topics
+            .iter()
+            .flat_map(|(t, _)| t.lines.iter().copied())
+            .min_by_key(|l| when(l))?
     };
     m.said(line_id(line));
     Some(scene.fill(line, m, about))
@@ -269,7 +330,12 @@ pub fn pick(what_for: For, scene: &Scene, m: &mut Memories, about: Option<&Momen
 pub fn speak(hello: bool, scene: &Scene, m: &mut Memories, dice: &mut Dice) -> Option<String> {
     while !m.news.is_empty() {
         let (kind, detail) = m.news.remove(0);
-        let about = Moment { day: scene.today.clone(), kind, detail, ..Moment::default() };
+        let about = Moment {
+            day: scene.today.clone(),
+            kind,
+            detail,
+            ..Moment::default()
+        };
         // News this version has no words for is skipped.
         if let Some(words) = pick(For::News, scene, m, Some(&about), dice) {
             return Some(words);
@@ -290,7 +356,9 @@ pub fn speak(hello: bool, scene: &Scene, m: &mut Memories, dice: &mut Dice) -> O
             return Some(words);
         }
     }
-    if (m.recalled.is_empty() || days_between(&m.recalled, &scene.today) >= RECALL_EVERY) && dice.roll(4) == 0 {
+    if (m.recalled.is_empty() || days_between(&m.recalled, &scene.today) >= RECALL_EVERY)
+        && dice.roll(4) == 0
+    {
         if let Some(words) = remember(scene, m, dice) {
             return Some(words);
         }
@@ -304,12 +372,32 @@ pub fn speak(hello: bool, scene: &Scene, m: &mut Memories, dice: &mut Dice) -> O
 /// Rarely, instead of a remark, something unhinged: at most
 /// `unhinged::PER_DAY` a day, never on its first day, not if it's switched off.
 fn blurt(scene: &Scene, m: &mut Memories, dice: &mut Dice) -> Option<String> {
-    let today = if m.unhinged_day == scene.today { m.unhinged_today } else { 0 };
-    if !scene.unhinged || scene.days < 2 || today >= unhinged::PER_DAY || dice.roll(unhinged::CHANCE) != 0 {
+    let today = if m.unhinged_day == scene.today {
+        m.unhinged_today
+    } else {
+        0
+    };
+    if !scene.unhinged
+        || scene.days < 2
+        || today >= unhinged::PER_DAY
+        || dice.roll(unhinged::CHANCE) != 0
+    {
         return None;
     }
-    let lines: Vec<&str> = unhinged::ANYTIME.iter().chain(if scene.here.is_empty() { &[][..] } else { unhinged::FRIENDS }).copied().collect();
-    let fresh: Vec<&str> = lines.iter().copied().filter(|l| !m.said.contains(&line_id(l))).collect();
+    let lines: Vec<&str> = unhinged::ANYTIME
+        .iter()
+        .chain(if scene.here.is_empty() {
+            &[][..]
+        } else {
+            unhinged::FRIENDS
+        })
+        .copied()
+        .collect();
+    let fresh: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|l| !m.said.contains(&line_id(l)))
+        .collect();
     let line = if fresh.is_empty() {
         let when = |line: &str| m.said.iter().position(|s| *s == line_id(line));
         lines.iter().copied().min_by_key(|l| when(l))?
@@ -330,7 +418,11 @@ fn remember(scene: &Scene, m: &mut Memories, dice: &mut Dice) -> Option<String> 
     let about = &old[dice.roll(old.len())];
     let words = pick(For::Memory, scene, m, Some(about), dice);
     // Also one there are no words for, so it isn't tried again every time.
-    if let Some(moment) = m.moments.iter_mut().find(|x| x.kind == about.kind && x.detail == about.detail) {
+    if let Some(moment) = m
+        .moments
+        .iter_mut()
+        .find(|x| x.kind == about.kind && x.detail == about.detail)
+    {
         moment.told = scene.today.clone();
     }
     if words.is_some() {
@@ -341,7 +433,9 @@ fn remember(scene: &Scene, m: &mut Memories, dice: &mut Dice) -> Option<String> 
 
 /// The next step of a running joke, if it is time for one.
 fn next_joke(scene: &Scene, m: &mut Memories, dice: &mut Dice) -> Option<String> {
-    let mine = JOKES.iter().filter(|j| j.whose.is_none_or(|t| t == scene.temper));
+    let mine = JOKES
+        .iter()
+        .filter(|j| j.whose.is_none_or(|t| t == scene.temper));
     let (mut going, mut new) = (0, Vec::new());
     // The one that waited longest goes on.
     let mut due = None;
@@ -350,7 +444,9 @@ fn next_joke(scene: &Scene, m: &mut Memories, dice: &mut Dice) -> Option<String>
             new.push(joke);
             continue;
         };
-        let Some((wait, _)) = joke.steps.get(at.told) else { continue };
+        let Some((wait, _)) = joke.steps.get(at.told) else {
+            continue;
+        };
         going += 1;
         let waited = days_between(&at.day, &scene.today);
         if waited >= *wait && due.is_none_or(|(most, _)| waited > most) {
@@ -361,7 +457,10 @@ fn next_joke(scene: &Scene, m: &mut Memories, dice: &mut Dice) -> Option<String>
         Some((_, joke)) => joke,
         None if going < JOKES_AT_ONCE && !new.is_empty() => {
             // Its own comes first.
-            new.iter().find(|j| j.whose.is_some()).copied().unwrap_or_else(|| new[dice.roll(new.len())])
+            new.iter()
+                .find(|j| j.whose.is_some())
+                .copied()
+                .unwrap_or_else(|| new[dice.roll(new.len())])
         }
         None => return None,
     };
@@ -374,7 +473,12 @@ fn next_joke(scene: &Scene, m: &mut Memories, dice: &mut Dice) -> Option<String>
 }
 
 /// What it says after a slide, and what it will remember of it.
-pub fn after_slide(metres: u32, record: bool, settings: &mut SettingsStore, dice: &mut Dice) -> Option<String> {
+pub fn after_slide(
+    metres: u32,
+    record: bool,
+    settings: &mut SettingsStore,
+    dice: &mut Dice,
+) -> Option<String> {
     let mut scene = Scene::of(settings.get(), "", Vec::new());
     scene.slid = Some((metres, record));
     let mut m = settings.get().buddy.memories.clone();
@@ -383,7 +487,11 @@ pub fn after_slide(metres: u32, record: bool, settings: &mut SettingsStore, dice
         m.moments.retain(|x| x.kind != "best");
         m.happened(&scene.today, "best", &metres.to_string());
     }
-    let words = if !settings.get().buddy_may_chat() { None } else { pick(For::Slide, &scene, &mut m, None, dice) };
+    let words = if !settings.get().buddy_may_chat() {
+        None
+    } else {
+        pick(For::Slide, &scene, &mut m, None, dice)
+    };
     settings.update(|s| s.buddy.memories = m);
     words
 }
@@ -400,7 +508,11 @@ pub enum BrickNews {
 }
 
 /// What it says about it, unless it was asked to be quiet.
-pub fn about_bricks(news: BrickNews, settings: &mut SettingsStore, dice: &mut Dice) -> Option<String> {
+pub fn about_bricks(
+    news: BrickNews,
+    settings: &mut SettingsStore,
+    dice: &mut Dice,
+) -> Option<String> {
     if !settings.get().buddy_may_chat() {
         return None;
     }
@@ -419,7 +531,16 @@ pub fn about_bricks(news: BrickNews, settings: &mut SettingsStore, dice: &mut Di
 
 /// What it says about the song that plays.
 pub fn about_song(song: Song, scene: &Scene, m: &mut Memories, dice: &mut Dice) -> Option<String> {
-    pick(For::Song, &Scene { song: Some(song), ..scene.clone() }, m, None, dice)
+    pick(
+        For::Song,
+        &Scene {
+            song: Some(song),
+            ..scene.clone()
+        },
+        m,
+        None,
+        dice,
+    )
 }
 
 /// How long it waits between two remarks.
@@ -540,7 +661,11 @@ impl Voice {
 
     /// How long until something changes here.
     pub fn wait(&self, now: Instant) -> Option<Duration> {
-        let next = self.saying.as_ref().map(|(_, until)| *until).or(self.next)?;
+        let next = self
+            .saying
+            .as_ref()
+            .map(|(_, until)| *until)
+            .or(self.next)?;
         Some(next.saturating_duration_since(now) + Duration::from_millis(20))
     }
 }
@@ -580,17 +705,26 @@ mod tests {
     }
 
     fn long_song() -> Song {
-        Song { title: "The Very Long Road Home Through All That Snow".into(), artist: "The Extraordinarily Loud Icebergs".into(), again: true }
+        Song {
+            title: "The Very Long Road Home Through All That Snow".into(),
+            artist: "The Extraordinarily Loud Icebergs".into(),
+            again: true,
+        }
     }
 
     #[test]
     fn a_moment_gives_it_more_to_say() {
         let line = "I made a snowball. Then a second one, to keep it company.";
         let says = |points| {
-            let s = Scene { points, ..scene(Temper::Brave) };
+            let s = Scene {
+                points,
+                ..scene(Temper::Brave)
+            };
             let mut m = Memories::default();
             let mut dice = Dice::new(3);
-            (0..2000).any(|_| pick(For::Remark, &s, &mut m, None, &mut dice).is_some_and(|words| words == line))
+            (0..2000).any(|_| {
+                pick(For::Remark, &s, &mut m, None, &mut dice).is_some_and(|words| words == line)
+            })
         };
         assert!(!says(399));
         assert!(says(400));
@@ -600,20 +734,49 @@ mod tests {
     fn it_knows_the_song() {
         let mut dice = Dice::new(21);
         let mut all = |song: &Song, temper| -> BTreeSet<String> {
-            (0..2000).filter_map(|_| about_song(song.clone(), &scene(temper), &mut Memories::default(), &mut dice)).collect()
+            (0..2000)
+                .filter_map(|_| {
+                    about_song(
+                        song.clone(),
+                        &scene(temper),
+                        &mut Memories::default(),
+                        &mut dice,
+                    )
+                })
+                .collect()
         };
         for &temper in Temper::ALL {
             // A video, or a player that doesn't say.
             let unnamed = all(&Song::default(), temper);
-            assert!(unnamed.len() >= 7 && !unnamed.iter().any(|l| l.contains('{') || l.contains("  ")), "{unnamed:#?}");
-            let named = all(&Song { title: "Night Drive".into(), artist: "The Floes".into(), again: false }, temper);
+            assert!(
+                unnamed.len() >= 7 && !unnamed.iter().any(|l| l.contains('{') || l.contains("  ")),
+                "{unnamed:#?}"
+            );
+            let named = all(
+                &Song {
+                    title: "Night Drive".into(),
+                    artist: "The Floes".into(),
+                    again: false,
+                },
+                temper,
+            );
             assert!(named.contains("Ooh, Night Drive! Good pick."));
             assert!(!named.iter().any(|l| l.contains("again?")));
-            let again = all(&Song { title: "Day Drive".into(), artist: "The Floes".into(), again: true }, temper);
+            let again = all(
+                &Song {
+                    title: "Day Drive".into(),
+                    artist: "The Floes".into(),
+                    again: true,
+                },
+                temper,
+            );
             assert!(again.contains("The Floes again? I'm not complaining."));
         }
         let long = all(&long_song(), Temper::Brave);
-        assert!(long.contains("Ooh, The Very Long Road Home T…! Good pick."), "{long:#?}");
+        assert!(
+            long.contains("Ooh, The Very Long Road Home T…! Good pick."),
+            "{long:#?}"
+        );
     }
 
     #[test]
@@ -622,12 +785,21 @@ mod tests {
         let mut voice = Voice::default();
         voice.visit(start);
         assert!(voice.greets());
-        assert_eq!(voice.speaks_up(start + HELLO_AFTER, Temper::Brave), Some(true));
+        assert_eq!(
+            voice.speaks_up(start + HELLO_AFTER, Temper::Brave),
+            Some(true)
+        );
         assert!(!voice.greets());
         let later = start + Duration::from_secs(3600);
         voice.spoke(later, Temper::Brave);
-        assert_eq!(voice.speaks_up(later + Duration::from_secs(60), Temper::Brave), None);
-        assert_eq!(voice.speaks_up(later + pause(Temper::Brave), Temper::Brave), Some(false));
+        assert_eq!(
+            voice.speaks_up(later + Duration::from_secs(60), Temper::Brave),
+            None
+        );
+        assert_eq!(
+            voice.speaks_up(later + pause(Temper::Brave), Temper::Brave),
+            Some(false)
+        );
     }
 
     fn day(n: u64) -> String {
@@ -644,15 +816,26 @@ mod tests {
     #[test]
     fn there_is_plenty_and_no_line_twice() {
         let mut seen = HashSet::new();
-        let lines: Vec<&str> = TOPICS.iter().flat_map(|t| t.lines.iter().copied()).chain(JOKES.iter().flat_map(|j| j.steps.iter().map(|s| s.1))).collect();
+        let lines: Vec<&str> = TOPICS
+            .iter()
+            .flat_map(|t| t.lines.iter().copied())
+            .chain(JOKES.iter().flat_map(|j| j.steps.iter().map(|s| s.1)))
+            .collect();
         for line in &lines {
             assert!(seen.insert(line_id(line)), "twice: {line}");
         }
         assert!(lines.len() >= 430, "{}", lines.len());
         // One buddy alone has hundreds for an ordinary evening and the weeks around it.
         for temper in Temper::ALL {
-            let theirs = TOPICS.iter().filter(|t| t.when.iter().all(|w| !matches!(w, When::Is(x) if x != temper)));
-            assert!(theirs.map(|t| t.lines.len()).sum::<usize>() >= 250, "{temper:?}");
+            let theirs = TOPICS.iter().filter(|t| {
+                t.when
+                    .iter()
+                    .all(|w| !matches!(w, When::Is(x) if x != temper))
+            });
+            assert!(
+                theirs.map(|t| t.lines.len()).sum::<usize>() >= 250,
+                "{temper:?}"
+            );
         }
     }
 
@@ -661,19 +844,30 @@ mod tests {
         for t in TOPICS {
             let has = |f: fn(&When) -> bool| t.when.iter().any(f);
             for line in t.lines {
-                let needs = |slot: &str, ok: bool| assert!(!line.contains(slot) || ok, "{slot} may be missing: {line}");
+                let needs = |slot: &str, ok: bool| {
+                    assert!(!line.contains(slot) || ok, "{slot} may be missing: {line}")
+                };
                 needs("{who}", has(|w| matches!(w, When::Here(_))));
                 needs("{pal}", has(|w| matches!(w, When::Here(_))));
                 needs("{pack}", has(|w| matches!(w, When::Favourite(_))));
-                needs("{hours}", has(|w| matches!(w, When::Favourite(m) if *m >= 120)));
+                needs(
+                    "{hours}",
+                    has(|w| matches!(w, When::Favourite(m) if *m >= 120)),
+                );
                 needs("{row}", has(|w| matches!(w, When::InARow(_))));
                 needs("{days}", has(|w| matches!(w, When::Days(_))));
                 needs("{fish}", has(|w| matches!(w, When::Fish(_))));
                 needs("{best}", has(|w| matches!(w, When::Best(_))));
                 needs("{pets}", has(|w| matches!(w, When::Pets(_))));
                 needs("{metres}", has(|w| matches!(w, When::Slid(..))));
-                needs("{title}", has(|w| matches!(w, When::Titled | When::SameArtist)));
-                needs("{artist}", has(|w| matches!(w, When::Titled | When::SameArtist)));
+                needs(
+                    "{title}",
+                    has(|w| matches!(w, When::Titled | When::SameArtist)),
+                );
+                needs(
+                    "{artist}",
+                    has(|w| matches!(w, When::Titled | When::SameArtist)),
+                );
                 needs("{what}", has(|w| matches!(w, When::About(..))));
                 needs("{ago}", has(|w| matches!(w, When::About(..))));
             }
@@ -682,13 +876,38 @@ mod tests {
 
     #[test]
     fn every_line_fits_its_tag() {
-        let guest = Guest { who: "Alexander".into(), pal: "Dumpling".into(), days: 9 };
-        let s = Scene { days: 1234, fish: 1234, best: 12345, slid: Some((12345, true)), here: vec![guest], song: Some(long_song()), ..scene(Temper::Nosy) };
-        let mut m = Memories { pets: 1234, in_a_row: 123, ..Memories::default() };
+        let guest = Guest {
+            who: "Alexander".into(),
+            pal: "Dumpling".into(),
+            days: 9,
+        };
+        let s = Scene {
+            days: 1234,
+            fish: 1234,
+            best: 12345,
+            slid: Some((12345, true)),
+            here: vec![guest],
+            song: Some(long_song()),
+            ..scene(Temper::Nosy)
+        };
+        let mut m = Memories {
+            pets: 1234,
+            in_a_row: 123,
+            ..Memories::default()
+        };
         m.packs.insert("Banadaland Deluxe".into(), 60_000);
-        let about = Moment { day: "2025-01-01".into(), kind: "pack".into(), detail: "Banadaland Deluxe".into(), told: String::new() };
+        let about = Moment {
+            day: "2025-01-01".into(),
+            kind: "pack".into(),
+            detail: "Banadaland Deluxe".into(),
+            told: String::new(),
+        };
         let mut too_long = Vec::new();
-        for line in TOPICS.iter().flat_map(|t| t.lines.iter().copied()).chain(JOKES.iter().flat_map(|j| j.steps.iter().map(|s| s.1))) {
+        for line in TOPICS
+            .iter()
+            .flat_map(|t| t.lines.iter().copied())
+            .chain(JOKES.iter().flat_map(|j| j.steps.iter().map(|s| s.1)))
+        {
             let words = s.fill(line, &m, Some(&about));
             assert!(!words.contains('{'), "{words}");
             if words.chars().count() > FITS {
@@ -702,7 +921,15 @@ mod tests {
     fn it_never_guilt_trips() {
         for line in TOPICS.iter().flat_map(|t| t.lines.iter()) {
             let line = line.to_lowercase();
-            for word in ["miss you", "missed you", "lonely", "where were you", "abandon", "forgot me", "sad"] {
+            for word in [
+                "miss you",
+                "missed you",
+                "lonely",
+                "where were you",
+                "abandon",
+                "forgot me",
+                "sad",
+            ] {
                 assert!(!line.contains(word), "{line}");
             }
         }
@@ -710,15 +937,44 @@ mod tests {
 
     #[test]
     fn unhinged_lines_are_well_formed() {
-        let guest = Guest { who: "Alexander".into(), pal: "Dumpling".into(), days: 9 };
-        let s = Scene { here: vec![guest], ..scene(Temper::Nosy) };
-        let mut seen: HashSet<u32> = TOPICS.iter().flat_map(|t| t.lines.iter()).chain(JOKES.iter().flat_map(|j| j.steps.iter().map(|s| &s.1))).map(|l| line_id(l)).collect();
-        for (line, friends) in unhinged::ANYTIME.iter().map(|l| (l, false)).chain(unhinged::FRIENDS.iter().map(|l| (l, true))) {
-            assert!(seen.insert(line_id(line)), "twice (or also in small talk): {line}");
-            assert!(friends || !(line.contains("{who}") || line.contains("{pal}")), "{{who}} and {{pal}} only in FRIENDS: {line}");
+        let guest = Guest {
+            who: "Alexander".into(),
+            pal: "Dumpling".into(),
+            days: 9,
+        };
+        let s = Scene {
+            here: vec![guest],
+            ..scene(Temper::Nosy)
+        };
+        let mut seen: HashSet<u32> = TOPICS
+            .iter()
+            .flat_map(|t| t.lines.iter())
+            .chain(JOKES.iter().flat_map(|j| j.steps.iter().map(|s| &s.1)))
+            .map(|l| line_id(l))
+            .collect();
+        for (line, friends) in unhinged::ANYTIME
+            .iter()
+            .map(|l| (l, false))
+            .chain(unhinged::FRIENDS.iter().map(|l| (l, true)))
+        {
+            assert!(
+                seen.insert(line_id(line)),
+                "twice (or also in small talk): {line}"
+            );
+            assert!(
+                friends || !(line.contains("{who}") || line.contains("{pal}")),
+                "{{who}} and {{pal}} only in FRIENDS: {line}"
+            );
             let words = s.fill(line, &Memories::default(), None);
-            assert!(!words.contains('{') && !words.contains('}'), "unknown {{word}}: {line}");
-            assert!(words.chars().count() <= FITS, "too long for the bubble ({} > {FITS}): {words}", words.chars().count());
+            assert!(
+                !words.contains('{') && !words.contains('}'),
+                "unknown {{word}}: {line}"
+            );
+            assert!(
+                words.chars().count() <= FITS,
+                "too long for the bubble ({} > {FITS}): {words}",
+                words.chars().count()
+            );
         }
         assert!(unhinged::ANYTIME.len() >= 20 && unhinged::FRIENDS.len() >= 5);
     }
@@ -731,7 +987,13 @@ mod tests {
             let mut dice = Dice::new(42);
             let (mut wild, mut all, mut friends) = (0, 0, 0);
             for d in 0..30 {
-                let s = Scene { today: day(d), days: d as u32 + 1, unhinged: on, here: here.clone(), ..scene(Temper::Chatty) };
+                let s = Scene {
+                    today: day(d),
+                    days: d as u32 + 1,
+                    unhinged: on,
+                    here: here.clone(),
+                    ..scene(Temper::Chatty)
+                };
                 let mut today = 0;
                 for i in 0..20 {
                     let words = speak(i == 0, &s, &mut m, &mut dice).unwrap();
@@ -752,7 +1014,11 @@ mod tests {
         let (wild, all, friends) = count(true, vec![]);
         assert!((10..=all / 8).contains(&wild), "{wild} of {all}");
         assert_eq!(friends, 0, "no friend lines with nobody here");
-        let guest = Guest { who: "Sam".into(), pal: "Pixel".into(), days: 6 };
+        let guest = Guest {
+            who: "Sam".into(),
+            pal: "Pixel".into(),
+            days: 6,
+        };
         assert!(count(true, vec![guest]).2 > 0);
     }
 
@@ -761,7 +1027,10 @@ mod tests {
         let kinds: Vec<(&str, String)> = banada_core::buddy::Feat::ALL
             .iter()
             .map(|f| ("feat", f.word().to_owned()))
-            .chain([Stage::Fledgling, Stage::Grown, Stage::Elder].map(|s| ("stage", s.label().to_owned())))
+            .chain(
+                [Stage::Fledgling, Stage::Grown, Stage::Elder]
+                    .map(|s| ("stage", s.label().to_owned())),
+            )
             .chain([("days", "50".to_owned()), ("year", "1".to_owned())])
             .collect();
         for temper in Temper::ALL {
@@ -769,16 +1038,39 @@ mod tests {
             let mut m = Memories::default();
             let s = scene(*temper);
             for (kind, detail) in &kinds {
-                let about = Moment { kind: (*kind).into(), detail: detail.clone(), ..Moment::default() };
-                assert!(pick(For::News, &s, &mut m, Some(&about), &mut dice).is_some(), "{kind} {detail}");
+                let about = Moment {
+                    kind: (*kind).into(),
+                    detail: detail.clone(),
+                    ..Moment::default()
+                };
+                assert!(
+                    pick(For::News, &s, &mut m, Some(&about), &mut dice).is_some(),
+                    "{kind} {detail}"
+                );
             }
-            for what_for in [For::Hello, For::Remark, For::Pet, For::Shh, For::TalkAgain, For::Cutting, For::Built, For::Hauled, For::Thawed] {
+            for what_for in [
+                For::Hello,
+                For::Remark,
+                For::Pet,
+                For::Shh,
+                For::TalkAgain,
+                For::Cutting,
+                For::Built,
+                For::Hauled,
+                For::Thawed,
+            ] {
                 assert!(pick(what_for, &s, &mut m, None, &mut dice).is_some());
             }
             for metres in [0, 99, 100, 499, 500, 1499, 1500, 90_000] {
-                let s = Scene { slid: Some((metres, false)), ..s.clone() };
+                let s = Scene {
+                    slid: Some((metres, false)),
+                    ..s.clone()
+                };
                 let words = pick(For::Slide, &s, &mut m, None, &mut dice).unwrap();
-                assert!(!words.contains("record") && !words.contains("best ever"), "{words}");
+                assert!(
+                    !words.contains("record") && !words.contains("best ever"),
+                    "{words}"
+                );
             }
         }
     }
@@ -788,33 +1080,83 @@ mod tests {
         // Everything it could say now, by asking often.
         let all = |s: &Scene, m: &Memories, what_for| -> BTreeSet<String> {
             let mut dice = Dice::new(3);
-            (0..4000).filter_map(|_| pick(what_for, s, &mut m.clone(), None, &mut dice)).collect()
+            (0..4000)
+                .filter_map(|_| pick(what_for, s, &mut m.clone(), None, &mut dice))
+                .collect()
         };
         let evening = scene(Temper::Brave);
-        let m = Memories { seen: "2027-02-10".into(), visits: 1, away: 1, in_a_row: 2, ..Memories::default() };
+        let m = Memories {
+            seen: "2027-02-10".into(),
+            visits: 1,
+            away: 1,
+            in_a_row: 2,
+            ..Memories::default()
+        };
         let hellos = all(&evening, &m, For::Hello);
         assert!(hellos.contains("Good evening. How was the day?"));
-        assert!(!hellos.iter().any(|l| l.contains("orning") || l.contains("You're back") || l.contains("in a row")));
-        let back = all(&evening, &Memories { away: 5, ..m.clone() }, For::Hello);
+        assert!(!hellos
+            .iter()
+            .any(|l| l.contains("orning") || l.contains("You're back") || l.contains("in a row")));
+        let back = all(
+            &evening,
+            &Memories {
+                away: 5,
+                ..m.clone()
+            },
+            For::Hello,
+        );
         assert!(back.contains("Nothing got past me while you were out. Not one snowflake."));
         // The second time that day it isn't "back" any more.
-        assert!(!all(&evening, &Memories { away: 5, visits: 2, ..m.clone() }, For::Hello).iter().any(|l| l.contains("You're back!")));
-        let christmas = Scene { today: "2027-12-24".into(), ..evening.clone() };
-        assert!(all(&christmas, &m, For::Hello).iter().any(|l| l.starts_with("Merry Christmas")));
-        let owl = Scene { traits: vec!["NIGHT OWL"], hour: 2, ..evening.clone() };
+        assert!(!all(
+            &evening,
+            &Memories {
+                away: 5,
+                visits: 2,
+                ..m.clone()
+            },
+            For::Hello
+        )
+        .iter()
+        .any(|l| l.contains("You're back!")));
+        let christmas = Scene {
+            today: "2027-12-24".into(),
+            ..evening.clone()
+        };
+        assert!(all(&christmas, &m, For::Hello)
+            .iter()
+            .any(|l| l.starts_with("Merry Christmas")));
+        let owl = Scene {
+            traits: vec!["NIGHT OWL"],
+            hour: 2,
+            ..evening.clone()
+        };
         assert!(all(&owl, &m, For::Hello).contains("Our time of day. Finally."));
-        let guest = Guest { who: "Sam".into(), pal: "Pixel".into(), days: 6 };
-        let company = Scene { here: vec![guest], ..evening };
-        assert!(all(&company, &m, For::Remark).contains("You and Sam, me and Pixel. That's a good four."));
+        let guest = Guest {
+            who: "Sam".into(),
+            pal: "Pixel".into(),
+            days: 6,
+        };
+        let company = Scene {
+            here: vec![guest],
+            ..evening
+        };
+        assert!(all(&company, &m, For::Remark)
+            .contains("You and Sam, me and Pixel. That's a good four."));
     }
 
     #[test]
     fn some_lines_are_only_for_the_starborn() {
-        let theirs: Vec<&str> =
-            TOPICS.iter().filter(|t| t.when.contains(&When::Starlit)).flat_map(|t| t.lines.iter().copied()).collect();
+        let theirs: Vec<&str> = TOPICS
+            .iter()
+            .filter(|t| t.when.contains(&When::Starlit))
+            .flat_map(|t| t.lines.iter().copied())
+            .collect();
         assert_eq!(theirs.len(), 6);
         for (night, said) in [(false, false), (true, true)] {
-            let s = Scene { night, ..scene(Temper::Brave) };
+            let s = Scene {
+                night,
+                ..scene(Temper::Brave)
+            };
             let mut dice = Dice::new(5);
             let mut heard = false;
             for _ in 0..4000 {
@@ -830,7 +1172,9 @@ mod tests {
         let mut m = Memories::default();
         let mut dice = Dice::new(11);
         let s = scene(Temper::Sleepy);
-        let lines: Vec<String> = (0..40).filter_map(|_| pick(For::Remark, &s, &mut m, None, &mut dice)).collect();
+        let lines: Vec<String> = (0..40)
+            .filter_map(|_| pick(For::Remark, &s, &mut m, None, &mut dice))
+            .collect();
         assert_eq!(lines.iter().collect::<HashSet<_>>().len(), 40);
         // Even with nothing new left it has something to say.
         for _ in 0..500 {
@@ -845,7 +1189,10 @@ mod tests {
         let s = scene(Temper::Chatty);
         m.news(&s.today, "feat", "gone_fishing");
         m.news(&s.today, "something_from_later", "x");
-        assert_eq!(speak(true, &s, &mut m, &mut dice).as_deref(), Some("A hundred fish! I ate the evidence."));
+        assert_eq!(
+            speak(true, &s, &mut m, &mut dice).as_deref(),
+            Some("A hundred fish! I ate the evidence.")
+        );
         let hello = speak(true, &s, &mut m, &mut dice).unwrap();
         assert!(m.news.is_empty() && !hello.contains("fish!"));
     }
@@ -860,7 +1207,11 @@ mod tests {
             let mut told: Vec<(u64, String)> = Vec::new();
             let mut remembered = 0;
             for d in 0..180 {
-                let s = Scene { today: day(d), days: d as u32 + 1, ..scene(*temper) };
+                let s = Scene {
+                    today: day(d),
+                    days: d as u32 + 1,
+                    ..scene(*temper)
+                };
                 m.visit(&s.today, 19);
                 for i in 0..10 {
                     let before = m.jokes.clone();
@@ -873,13 +1224,29 @@ mod tests {
                 }
             }
             let own = JOKES.iter().find(|j| j.whose == Some(*temper)).unwrap();
-            let when = |line: &str| told.iter().find(|(_, words)| words == line).map(|(d, _)| *d);
-            let (first, last) = (when(own.steps[0].1).unwrap(), when(own.steps[own.steps.len() - 1].1).unwrap());
-            assert!((20..=70).contains(&(last - first)), "{temper:?}: {first} to {last}");
+            let when = |line: &str| {
+                told.iter()
+                    .find(|(_, words)| words == line)
+                    .map(|(d, _)| *d)
+            };
+            let (first, last) = (
+                when(own.steps[0].1).unwrap(),
+                when(own.steps[own.steps.len() - 1].1).unwrap(),
+            );
+            assert!(
+                (20..=70).contains(&(last - first)),
+                "{temper:?}: {first} to {last}"
+            );
             let days: Vec<u64> = told.iter().map(|(d, _)| *d).collect();
-            assert!(days.windows(2).all(|w| w[0] < w[1]), "one step a day at most");
+            assert!(
+                days.windows(2).all(|w| w[0] < w[1]),
+                "one step a day at most"
+            );
             // Nobody else's own joke.
-            assert!(JOKES.iter().filter(|j| j.whose.is_some_and(|t| t != *temper)).all(|j| !m.jokes.contains_key(j.id)));
+            assert!(JOKES
+                .iter()
+                .filter(|j| j.whose.is_some_and(|t| t != *temper))
+                .all(|j| !m.jokes.contains_key(j.id)));
             // All of them, by now.
             assert_eq!(m.jokes.len(), 6, "{temper:?}");
             // One moment, brought up again after months at the soonest.
@@ -891,7 +1258,10 @@ mod tests {
     fn it_leaves_you_in_peace_when_you_are_busy() {
         let start = Instant::now();
         let remarks = |temper, answers: bool| {
-            let mut voice = Voice { dice: Dice::new(9), ..Voice::default() };
+            let mut voice = Voice {
+                dice: Dice::new(9),
+                ..Voice::default()
+            };
             voice.visit(start);
             let mut count = 0;
             for second in 0..2 * 3600 {
@@ -908,7 +1278,11 @@ mod tests {
             }
             count
         };
-        let (ignored, sleepy, chatty) = (remarks(Temper::Chatty, false), remarks(Temper::Sleepy, false), remarks(Temper::Chatty, true));
+        let (ignored, sleepy, chatty) = (
+            remarks(Temper::Chatty, false),
+            remarks(Temper::Sleepy, false),
+            remarks(Temper::Chatty, true),
+        );
         assert!((8..=15).contains(&ignored), "{ignored}");
         assert!((3..=8).contains(&sleepy), "{sleepy}");
         assert!((30..=50).contains(&chatty), "{chatty}");
@@ -924,7 +1298,11 @@ mod tests {
         assert_eq!(voice.saying(now, false), Some("Hi."));
         let pick = voice.words_for(Mood::Update(1));
         assert_eq!(voice.saying(now, false), None);
-        assert_eq!(voice.words_for(Mood::Update(2)), pick, "it doesn't change its words halfway");
+        assert_eq!(
+            voice.words_for(Mood::Update(2)),
+            pick,
+            "it doesn't change its words halfway"
+        );
         voice.say("Oh! That's nice.".into(), now);
         assert!(voice.saying(now + Duration::from_secs(60), true).is_some());
         assert!(voice.saying(now + Duration::from_secs(60), false).is_none());

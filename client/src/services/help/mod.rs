@@ -72,7 +72,11 @@ struct Shared {
 
 impl Default for Shared {
     fn default() -> Self {
-        Shared { state: Mutex::new(State::Idle), stop: AtomicBool::new(false), told: AtomicBool::new(false) }
+        Shared {
+            state: Mutex::new(State::Idle),
+            stop: AtomicBool::new(false),
+            told: AtomicBool::new(false),
+        }
     }
 }
 
@@ -101,7 +105,11 @@ impl Stopper {
 
 impl Help {
     pub fn state(&self) -> State {
-        self.shared.state.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.shared
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// True once after each session the site was told about has ended.
@@ -110,7 +118,10 @@ impl Help {
     }
 
     pub fn active(&self) -> bool {
-        matches!(self.state(), State::Preparing(_) | State::Waiting | State::Connected)
+        matches!(
+            self.state(),
+            State::Preparing(_) | State::Waiting | State::Connected
+        )
     }
 
     /// Can a new request start? (The last one's worker may still be closing
@@ -129,33 +140,41 @@ impl Help {
         let shared = Arc::new(Shared::default());
         shared.set(State::Preparing(None));
         self.shared = shared.clone();
-        let spawned = thread::Builder::new().name("request-help".into()).spawn(move || {
-            let set = |state: State| {
-                shared.set(state);
-                repaint();
-            };
-            let mut session = None;
-            let over = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&shared, &set, &mut session)))
-                .unwrap_or_else(|_| Over::Failed("Something went wrong inside Banada. Try again.".into()));
-            log::info(format!("help session over: {over:?}"));
-            // The owner sees why in their Inbox, without being told.
-            if let Over::Failed(why) = &over {
-                tell_owner(Some(why));
-            }
-            // RustDesk is closed by now (that cut the owner off); the goodbye
-            // to the site comes last, since it may be slow.
-            set(State::Over(over));
-            if let Some(session) = session {
-                let _ = post_help(&HelpPost::End { session });
-                shared.told.store(true, Ordering::SeqCst);
-                repaint();
-            }
-        });
+        let spawned = thread::Builder::new()
+            .name("request-help".into())
+            .spawn(move || {
+                let set = |state: State| {
+                    shared.set(state);
+                    repaint();
+                };
+                let mut session = None;
+                let over = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    run(&shared, &set, &mut session)
+                }))
+                .unwrap_or_else(|_| {
+                    Over::Failed("Something went wrong inside Banada. Try again.".into())
+                });
+                log::info(format!("help session over: {over:?}"));
+                // The owner sees why in their Inbox, without being told.
+                if let Over::Failed(why) = &over {
+                    tell_owner(Some(why));
+                }
+                // RustDesk is closed by now (that cut the owner off); the goodbye
+                // to the site comes last, since it may be slow.
+                set(State::Over(over));
+                if let Some(session) = session {
+                    let _ = post_help(&HelpPost::End { session });
+                    shared.told.store(true, Ordering::SeqCst);
+                    repaint();
+                }
+            });
         match spawned {
             Ok(worker) => self.worker = Some(worker),
             Err(e) => {
                 log::error(format!("couldn't start the help worker: {e}"));
-                self.shared.set(State::Over(Over::Failed("Windows is out of resources. Restart the PC and try again.".into())));
+                self.shared.set(State::Over(Over::Failed(
+                    "Windows is out of resources. Restart the PC and try again.".into(),
+                )));
             }
         }
     }
@@ -186,7 +205,9 @@ impl Help {
     /// RustDesk with us, and the settings are put back next time.)
     pub fn shut_down(&mut self) {
         self.stop();
-        let Some(worker) = self.worker.take() else { return };
+        let Some(worker) = self.worker.take() else {
+            return;
+        };
         let deadline = Instant::now() + Duration::from_secs(4);
         while !worker.is_finished() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(50));
@@ -289,10 +310,21 @@ fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over
     // Each step is logged with the time since the press, so a session that
     // never gets going shows where it stopped.
     let began = Instant::now();
-    let step = |what: &str| log::info(format!("help: {what} ({})", banada_core::trace::secs(began.elapsed())));
+    let step = |what: &str| {
+        log::info(format!(
+            "help: {what} ({})",
+            banada_core::trace::secs(began.elapsed())
+        ))
+    };
     step("asked for, checking the site");
     let post: Post = Arc::new(post_help);
-    match send_steady(&post, &HelpPost::Alive { session: remote_help::new_session() }, shared) {
+    match send_steady(
+        &post,
+        &HelpPost::Alive {
+            session: remote_help::new_session(),
+        },
+        shared,
+    ) {
         None => return Over::Stopped,
         Some(Ok(409)) => {}
         Some(answer) => return refused(&answer, SITE_OFF),
@@ -315,19 +347,30 @@ fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over
     // `n` is how much is here in all, not what just came.
     let mut on_bytes = |n: u64| {
         done = n;
-        set(State::Preparing(Some((done as f32 / remote_help::SIZE as f32).min(1.0))));
+        set(State::Preparing(Some(
+            (done as f32 / remote_help::SIZE as f32).min(1.0),
+        )));
     };
     step("getting the RustDesk program ready");
     let exe = match remote_help::ensure(&data, &shared.stop, &mut on_bytes) {
         Ok(exe) => exe,
         Err(_) if shared.stopping() => {
             if started.elapsed() >= GAVE_UP {
-                tell_owner(Some(&format!("They cancelled after {} with {} of {} MB downloaded.", minutes(started.elapsed()), megabytes(done), megabytes(remote_help::SIZE))));
+                tell_owner(Some(&format!(
+                    "They cancelled after {} with {} of {} MB downloaded.",
+                    minutes(started.elapsed()),
+                    megabytes(done),
+                    megabytes(remote_help::SIZE)
+                )));
             }
             return Over::Stopped;
         }
         Err(e) => {
-            log::error(format!("help: couldn't get RustDesk after {} of {} MB: {e}", megabytes(done), megabytes(remote_help::SIZE)));
+            log::error(format!(
+                "help: couldn't get RustDesk after {} of {} MB: {e}",
+                megabytes(done),
+                megabytes(remote_help::SIZE)
+            ));
             return Over::Failed(match e {
                 Error::Network { .. } => DOWNLOAD_STOPPED.into(),
                 e => e.user_message(),
@@ -355,7 +398,10 @@ fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over
             return Over::Stopped;
         }
         if !host.running() {
-            return Over::Failed("The remote help program closed by itself. Your antivirus may have blocked it.".into());
+            return Over::Failed(
+                "The remote help program closed by itself. Your antivirus may have blocked it."
+                    .into(),
+            );
         }
         if Instant::now() > deadline {
             return Over::Failed("Couldn't reach the remote help service. Check your internet connection and try again.".into());
@@ -373,7 +419,12 @@ fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over
     step("RustDesk gave its number, sending the request");
     let session = remote_help::new_session();
     *asked = Some(session.clone());
-    let ask = HelpPost::Ask { session: session.clone(), remote_id, password, pc: pc.recv().ok() };
+    let ask = HelpPost::Ask {
+        session: session.clone(),
+        remote_id,
+        password,
+        pc: pc.recv().ok(),
+    };
     match send_steady(&post, &ask, shared) {
         None => Over::Stopped,
         Some(Ok(200)) => {
@@ -428,7 +479,9 @@ fn send_steady(post: &Post, body: &HelpPost, shared: &Shared) -> Option<Result<u
     for _ in 0..2 {
         match send(post, body.clone(), shared)? {
             Err(e) => log::info(format!("help: trying again after: {e}")),
-            Ok(status @ (0 | 500..)) => log::info(format!("help: trying again after status {status}")),
+            Ok(status @ (0 | 500..)) => {
+                log::info(format!("help: trying again after status {status}"))
+            }
             answer => return Some(answer),
         }
         for _ in 0..20 {
@@ -460,7 +513,14 @@ impl Timing {
 }
 
 /// From "the owner was told" to the end.
-fn watch(desk: &mut dyn Desk, session: &str, post: &Post, shared: &Shared, set: &dyn Fn(State), timing: &Timing) -> Over {
+fn watch(
+    desk: &mut dyn Desk,
+    session: &str,
+    post: &Post,
+    shared: &Shared,
+    set: &dyn Fn(State),
+    timing: &Timing,
+) -> Over {
     let asked = Instant::now();
     let mut last_alive = Instant::now();
     let mut answer: Option<mpsc::Receiver<Result<u16, Error>>> = None;
@@ -484,21 +544,38 @@ fn watch(desk: &mut dyn Desk, session: &str, post: &Post, shared: &Shared, set: 
             None if asked.elapsed() > timing.longest_wait => return Over::NoAnswer,
             _ => {}
         }
-        let state = if connected { State::Connected } else { State::Waiting };
+        let state = if connected {
+            State::Connected
+        } else {
+            State::Waiting
+        };
         if state != shown {
-            log::info(if connected { "help: connected" } else { "help: disconnected" });
+            log::info(if connected {
+                "help: connected"
+            } else {
+                "help: disconnected"
+            });
             shown = state.clone();
             set(state);
         }
 
         if answer.is_none() && last_alive.elapsed() >= timing.alive_every {
             last_alive = Instant::now();
-            answer = Some(post_aside(post, HelpPost::Alive { session: session.to_owned() }));
+            answer = Some(post_aside(
+                post,
+                HelpPost::Alive {
+                    session: session.to_owned(),
+                },
+            ));
         }
         match answer.as_ref().map(mpsc::Receiver::try_recv) {
             // The owner dismissed or ended it.
             Some(Ok(Ok(410))) => {
-                return if last_connected.is_some() { Over::Finished } else { Over::Declined };
+                return if last_connected.is_some() {
+                    Over::Finished
+                } else {
+                    Over::Declined
+                };
             }
             // The site forgot it (it was out of reach for too long). Nobody
             // can come any more, but someone already here may stay.
@@ -526,7 +603,11 @@ mod tests {
 
     impl Fake {
         fn new(connected: Vec<std::ops::Range<u64>>) -> Fake {
-            Fake { start: Instant::now(), connected, dies_at: u64::MAX }
+            Fake {
+                start: Instant::now(),
+                connected,
+                dies_at: u64::MAX,
+            }
         }
         fn now(&self) -> u64 {
             self.start.elapsed().as_millis() as u64
@@ -562,7 +643,14 @@ mod tests {
                 shared.stop.store(true, Ordering::SeqCst);
             });
         }
-        let over = watch(&mut desk, "s", &post, &shared, &|s| seen.lock().unwrap().push(s), &FAST);
+        let over = watch(
+            &mut desk,
+            "s",
+            &post,
+            &shared,
+            &|s| seen.lock().unwrap().push(s),
+            &FAST,
+        );
         (over, seen.into_inner().unwrap())
     }
 
@@ -579,7 +667,10 @@ mod tests {
         // A site that stops answering properly doesn't end the wait early.
         for status in [200, 503] {
             let start = Instant::now();
-            assert_eq!(watch_with(Fake::new(vec![]), status, None).0, Over::NoAnswer);
+            assert_eq!(
+                watch_with(Fake::new(vec![]), status, None).0,
+                Over::NoAnswer
+            );
             assert!(start.elapsed() >= FAST.longest_wait);
         }
     }
@@ -589,17 +680,29 @@ mod tests {
         assert_eq!(watch_with(Fake::new(vec![]), 410, None).0, Over::Declined);
         assert_eq!(watch_with(Fake::new(vec![]), 409, None).0, Over::NoAnswer);
         let start = Instant::now();
-        assert_eq!(watch_with(Fake::new(vec![0..5000]), 410, None).0, Over::Finished);
+        assert_eq!(
+            watch_with(Fake::new(vec![0..5000]), 410, None).0,
+            Over::Finished
+        );
         assert!(start.elapsed() < Duration::from_millis(1000));
         let start = Instant::now();
-        assert_eq!(watch_with(Fake::new(vec![0..400]), 409, None).0, Over::Finished);
+        assert_eq!(
+            watch_with(Fake::new(vec![0..400]), 409, None).0,
+            Over::Finished
+        );
         assert!(start.elapsed() >= Duration::from_millis(390));
     }
 
     #[test]
     fn stop_and_a_dead_program_end_it() {
-        assert_eq!(watch_with(Fake::new(vec![0..5000]), 200, Some(100)).0, Over::Stopped);
-        let desk = Fake { dies_at: 100, ..Fake::new(vec![]) };
+        assert_eq!(
+            watch_with(Fake::new(vec![0..5000]), 200, Some(100)).0,
+            Over::Stopped
+        );
+        let desk = Fake {
+            dies_at: 100,
+            ..Fake::new(vec![])
+        };
         assert!(matches!(watch_with(desk, 200, None).0, Over::Failed(_)));
     }
 
@@ -611,17 +714,27 @@ mod tests {
             let mut n = count.lock().unwrap();
             *n += 1;
             match *n {
-                1 => Err(Error::Network { url: "u".into(), message: "reset".into() }),
+                1 => Err(Error::Network {
+                    url: "u".into(),
+                    message: "reset".into(),
+                }),
                 2 => Ok(200),
                 _ => Ok(403),
             }
         });
-        let (shared, alive) = (Shared::default(), HelpPost::Alive { session: "s".into() });
+        let (shared, alive) = (
+            Shared::default(),
+            HelpPost::Alive {
+                session: "s".into(),
+            },
+        );
         assert!(matches!(send_steady(&post, &alive, &shared), Some(Ok(200))));
         assert!(matches!(send_steady(&post, &alive, &shared), Some(Ok(403))));
         assert_eq!(*tries.lock().unwrap(), 3);
         // A PC that isn't approved is told so, not that the server is off.
-        assert!(matches!(refused(&Ok(403), SITE_OFF), Over::Failed(why) if why.contains("approved")));
+        assert!(
+            matches!(refused(&Ok(403), SITE_OFF), Over::Failed(why) if why.contains("approved"))
+        );
     }
 
     #[test]
@@ -633,7 +746,14 @@ mod tests {
             Ok(200)
         });
         let start = Instant::now();
-        assert!(send(&post, HelpPost::Alive { session: "s".into() }, &shared).is_none());
+        assert!(send(
+            &post,
+            HelpPost::Alive {
+                session: "s".into()
+            },
+            &shared
+        )
+        .is_none());
         assert!(start.elapsed() < Duration::from_secs(2));
     }
 }

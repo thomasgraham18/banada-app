@@ -2,9 +2,7 @@
 //! what the two do together, by their tempers, and how the visitor is drawn.
 //! The player's own buddy never leaves home.
 
-use std::{
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use banada_core::buddy::Temper;
 use banada_ui::{
@@ -16,11 +14,11 @@ use banada_ui::{
 use eframe::egui::{self, pos2, Rect, Sense};
 
 use super::{alive, jam, standing, Act, Mood};
-use crate::services::friends::Sent;
 use crate::games::{
     save::{Igloo, IglooSave},
     visits::{self, Guest},
 };
+use crate::services::friends::Sent;
 
 const MINUTE: Duration = Duration::from_secs(60);
 /// A grown visitor's size: a little smaller than the one at home.
@@ -80,7 +78,9 @@ impl Pair {
     /// What the visitor does at this time.
     fn act(self, time: f64, d: &Dressed) -> Act {
         // A move, once every `every` seconds.
-        let once = |play: Play, every: f64| Some((play, time % every)).filter(|(_, at)| *at < buddy3d::length(d, play));
+        let once = |play: Play, every: f64| {
+            Some((play, time % every)).filter(|(_, at)| *at < buddy3d::length(d, play))
+        };
         let play = match self {
             Pair::Nap => Some((Play::Sleep, time)),
             Pair::Watch | Pair::QuietSit | Pair::Staring => None,
@@ -88,7 +88,10 @@ impl Pair {
             Pair::Talkers | Pair::Stories => once(Play::Wave, 5.0),
             Pair::Inspecting | Pair::Snowballs => once(Play::Special, 8.0),
         };
-        Act { play, ..Act::default() }
+        Act {
+            play,
+            ..Act::default()
+        }
     }
 
     /// What they did, told afterwards.
@@ -140,8 +143,23 @@ impl Wave {
 /// `jams`: there is music; `k`: how large the scene is drawn. True when the
 /// wave button was pressed.
 #[allow(clippy::too_many_arguments)]
-pub fn paint(ui: &mut egui::Ui, guest: &Guest, crown: bool, host: &Dressed, mood: Mood, ground: egui::Pos2, x: f32, moves: bool, jams: bool, k: f32, wave: &Wave) -> bool {
-    let dressed = Dressed { crown, ..Dressed::from_card(&guest.card) };
+pub fn paint(
+    ui: &mut egui::Ui,
+    guest: &Guest,
+    crown: bool,
+    host: &Dressed,
+    mood: Mood,
+    ground: egui::Pos2,
+    x: f32,
+    moves: bool,
+    jams: bool,
+    k: f32,
+    wave: &Wave,
+) -> bool {
+    let dressed = Dressed {
+        crown,
+        ..Dressed::from_card(&guest.card)
+    };
     let size = SIZE * dressed.relative_size() * k;
     // It looks at the one at home (which paces its line while installing).
     let faces_left = !matches!(mood, Mood::Installing(_) | Mood::FriendIn);
@@ -155,7 +173,8 @@ pub fn paint(ui: &mut egui::Ui, guest: &Guest, crown: bool, host: &Dressed, mood
         _ => pair.act(time, &dressed),
     };
     if moves {
-        ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
+        ui.ctx()
+            .request_repaint_after(Duration::from_secs_f64(act.next));
     }
     let pose = Pose {
         flip: faces_left != act.away,
@@ -165,29 +184,74 @@ pub fn paint(ui: &mut egui::Ui, guest: &Guest, crown: bool, host: &Dressed, mood
         play: act.play,
     };
     let foot = standing(&dressed, pos2(x + act.x * k, ground.y - act.lift * k), size);
-    art::paint_stage(ui.painter(), &dressed, foot, SIZE * k, pose, alive(ui, &dressed, moves));
+    art::paint_stage(
+        ui.painter(),
+        &dressed,
+        foot,
+        SIZE * k,
+        pose,
+        alive(ui, &dressed, moves),
+    );
     if jams {
-        jam::paint_notes(ui.painter(), &dressed, pos2(x, ground.y), size, moves.then_some(time));
+        jam::paint_notes(
+            ui.painter(),
+            &dressed,
+            pos2(x, ground.y),
+            size,
+            moves.then_some(time),
+        );
     }
     let words = format!("{}'s {}", guest.who, guest.card.name);
-    let caption = if jams { "Dancing together" } else { pair.words() };
+    let caption = if jams {
+        "Dancing together"
+    } else {
+        pair.words()
+    };
     // Readable over the snow.
-    let said = ui.painter().layout_no_wrap(caption.to_owned(), kit::text(12.0), kit::pal::text());
-    let pill = Rect::from_center_size(pos2(x - 30.0, ground.y + 20.0), said.size() + egui::vec2(16.0, 6.0));
-    ui.painter().rect_filled(pill, 10.0, kit::look().surface.gamma_multiply(0.85));
-    ui.painter().galley(pill.min + egui::vec2(8.0, 3.0), said, kit::pal::text());
-    let hit = Rect::from_min_max(pos2(x - size * 0.45, ground.y - size * 0.9), pos2(x + size * 0.45, ground.y));
-    ui.interact(hit, ui.scope_id().with("visitor"), Sense::hover()).on_hover_ui(|ui| {
-        ui.label(egui::RichText::new(words).font(kit::text_strong(14.0)).color(kit::pal::warm_white()));
-        ui.label(egui::RichText::new(format!("Visiting for about {} more", kit::plural(guest.minutes_left as usize, "minute"))).color(kit::pal::muted()));
-    });
-    let Some((label, can)) = wave.button() else { return false };
+    let said = ui
+        .painter()
+        .layout_no_wrap(caption.to_owned(), kit::text(12.0), kit::pal::text());
+    let pill = Rect::from_center_size(
+        pos2(x - 30.0, ground.y + 20.0),
+        said.size() + egui::vec2(16.0, 6.0),
+    );
+    ui.painter()
+        .rect_filled(pill, 10.0, kit::look().surface.gamma_multiply(0.85));
+    ui.painter()
+        .galley(pill.min + egui::vec2(8.0, 3.0), said, kit::pal::text());
+    let hit = Rect::from_min_max(
+        pos2(x - size * 0.45, ground.y - size * 0.9),
+        pos2(x + size * 0.45, ground.y),
+    );
+    ui.interact(hit, ui.scope_id().with("visitor"), Sense::hover())
+        .on_hover_ui(|ui| {
+            ui.label(
+                egui::RichText::new(words)
+                    .font(kit::text_strong(14.0))
+                    .color(kit::pal::warm_white()),
+            );
+            ui.label(
+                egui::RichText::new(format!(
+                    "Visiting for about {} more",
+                    kit::plural(guest.minutes_left as usize, "minute")
+                ))
+                .color(kit::pal::muted()),
+            );
+        });
+    let Some((label, can)) = wave.button() else {
+        return false;
+    };
     let rect = Rect::from_center_size(pos2(x - 30.0, ground.y + WAVE_DOWN), egui::vec2(0.0, 30.0));
     let layout = egui::Layout::top_down(egui::Align::Center);
     // Backed like the words above it, as things in the yard may stand behind.
     // No width to start from, so that the backing is the button's own size.
-    let back = egui::Frame::new().fill(kit::look().surface.gamma_multiply(0.85)).corner_radius(kit::neon::RADIUS);
-    ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(layout), |ui| back.show(ui, |ui| kit::small_button(ui, label, can)).inner).inner
+    let back = egui::Frame::new()
+        .fill(kit::look().surface.gamma_multiply(0.85))
+        .corner_radius(kit::neon::RADIUS);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(layout), |ui| {
+        back.show(ui, |ui| kit::small_button(ui, label, can)).inner
+    })
+    .inner
 }
 
 /// Counts the time the visitor is watched: only with the window open.
@@ -243,8 +307,30 @@ mod tests {
     #[test]
     fn the_hour_only_runs_while_the_window_is_open() {
         let mut igloo = Igloo::open(None, "test");
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
-        igloo.update(|i| visits::apply(i, &Visit { id: "v1".into(), from: "a".into(), ..Visit::default() }, Some(("Sam", &card))));
+        let card = Card {
+            name: "Pixel".into(),
+            buddy: Buddy::of("x"),
+            days: 1,
+            hat: None,
+            best: 0,
+            extra: 0,
+            feats: vec![],
+            grown: None,
+            night: None,
+            worn: None,
+            pulse: vec![],
+        };
+        igloo.update(|i| {
+            visits::apply(
+                i,
+                &Visit {
+                    id: "v1".into(),
+                    from: "a".into(),
+                    ..Visit::default()
+                },
+                Some(("Sam", &card)),
+            )
+        });
         let mut watch = Watch::default();
         let start = Instant::now();
         let left = |i: &Igloo| i.get().guests.first().map(|g| g.minutes_left);
@@ -253,7 +339,10 @@ mod tests {
         }
         assert_eq!(left(&igloo), Some(visits::STAY_MINUTES - 10));
         // In the tray for a day: nothing goes by.
-        assert_eq!(watch.tick(start + Duration::from_secs(90_000), false, &mut igloo), None);
+        assert_eq!(
+            watch.tick(start + Duration::from_secs(90_000), false, &mut igloo),
+            None
+        );
         watch.tick(start + Duration::from_secs(90_001), true, &mut igloo);
         assert_eq!(left(&igloo), Some(visits::STAY_MINUTES - 10));
         // The PC slept with the window open: a minute at most.

@@ -33,8 +33,12 @@ fn due(since: Option<Duration>) -> bool {
 }
 
 fn ask() -> (u64, Option<Vec<HelpSession>>) {
-    let asked = account::social_server()
-        .and_then(|(server, turn)| Ok((server.post_answer("/help/history", &serde_json::json!({}))?, turn)));
+    let asked = account::social_server().and_then(|(server, turn)| {
+        Ok((
+            server.post_answer("/help/history", &serde_json::json!({}))?,
+            turn,
+        ))
+    });
     match asked {
         Ok(((status, body), turn)) => {
             account::heard(status, turn);

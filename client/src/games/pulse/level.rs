@@ -102,7 +102,11 @@ pub fn nights() -> &'static [Night] {
 
 /// Semitones of a scale's steps.
 pub fn scale(minor: bool) -> [i32; 7] {
-    if minor { [0, 2, 3, 5, 7, 8, 10] } else { [0, 2, 4, 5, 7, 9, 11] }
+    if minor {
+        [0, 2, 3, 5, 7, 8, 10]
+    } else {
+        [0, 2, 4, 5, 7, 9, 11]
+    }
 }
 
 fn note(name: &str) -> Option<i32> {
@@ -165,12 +169,21 @@ impl Night {
             way: vec![],
             path: vec![],
             // FNV-1a: only to tell two versions apart. Line endings don't count.
-            version: text.bytes().filter(|b| *b != b'\r').fold(0x811c_9dc5, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193)),
+            version: text
+                .bytes()
+                .filter(|b| *b != b'\r')
+                .fold(0x811c_9dc5, |h, b| {
+                    (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+                }),
         };
         let mut gaps = [130.0, 140.0];
         let mut all = Lanes::default();
         let mut in_tune = false;
-        for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        for line in text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        {
             let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
             let rest = rest.trim();
             let bad = || format!("can't read: {line}");
@@ -204,7 +217,11 @@ impl Night {
                     let tune = night.tunes.last_mut().ok_or_else(bad)?;
                     match word {
                         "chords" => {
-                            tune.chords = rest.split(' ').map(|c| chord(c, key)).collect::<Option<_>>().ok_or_else(bad)?;
+                            tune.chords = rest
+                                .split(' ')
+                                .map(|c| chord(c, key))
+                                .collect::<Option<_>>()
+                                .ok_or_else(bad)?;
                             if tune.chords.len() != 4 {
                                 return Err(bad());
                             }
@@ -228,7 +245,11 @@ impl Night {
                 }
                 name if rest.is_empty() => {
                     in_tune = false;
-                    let tune = night.tunes.iter().position(|t| t.name == name).ok_or_else(bad)?;
+                    let tune = night
+                        .tunes
+                        .iter()
+                        .position(|t| t.name == name)
+                        .ok_or_else(bad)?;
                     night.song.push(tune);
                     let cells = night.song.len() * GROUP;
                     for lane in [&mut all.ice, &mut all.top, &mut all.tap, &mut all.prl] {
@@ -298,8 +319,15 @@ impl Night {
         }
         self.cues.sort_unstable();
         self.cues.dedup();
-        if let Some(two) = self.cues.windows(2).find(|w| w[1] - w[0] < 2 * CELL && self.ground_at(w[1]) != Ground::Air) {
-            return Err(format!("no time to land before {}", bar((two[1] / CELL) as usize)));
+        if let Some(two) = self
+            .cues
+            .windows(2)
+            .find(|w| w[1] - w[0] < 2 * CELL && self.ground_at(w[1]) != Ground::Air)
+        {
+            return Err(format!(
+                "no time to land before {}",
+                bar((two[1] / CELL) as usize)
+            ));
         }
         for cue in &self.cues {
             self.way.extend([*cue, cue + 4]);
@@ -316,7 +344,10 @@ impl Night {
             }
             world.step(self, held);
             if world.crashed {
-                return Err(format!("the way through ends at {}", bar((tick / CELL) as usize)));
+                return Err(format!(
+                    "the way through ends at {}",
+                    bar((tick / CELL) as usize)
+                ));
             }
             self.path.push(world.y);
         }
@@ -324,9 +355,12 @@ impl Night {
             let gap = gaps[usize::from(self.ground[i] == Ground::Air)];
             // A steep way needs a taller gap: the buddy is in it for a while.
             let near = &self.path[at(i) as usize - 8..=at(i) as usize + 8];
-            let (low, high) = near.iter().fold((f32::MAX, f32::MIN), |(l, h), y| (l.min(*y), h.max(*y)));
+            let (low, high) = near
+                .iter()
+                .fold((f32::MAX, f32::MIN), |(l, h), y| (l.min(*y), h.max(*y)));
             let spare = (gap - World::TALL) / 2.0;
-            self.things.push((at(i), Thing::Gate(low - spare, high + World::TALL + spare)));
+            self.things
+                .push((at(i), Thing::Gate(low - spare, high + World::TALL + spare)));
         }
         self.things.sort_by_key(|t| t.0);
         for (i, c) in lanes.prl.iter().enumerate().filter(|(_, c)| **c != b'.') {
@@ -355,7 +389,10 @@ impl Night {
     }
 
     pub fn ground_at(&self, tick: u32) -> Ground {
-        *self.ground.get((tick / CELL) as usize).unwrap_or(&Ground::Ice(0))
+        *self
+            .ground
+            .get((tick / CELL) as usize)
+            .unwrap_or(&Ground::Ice(0))
     }
 
     pub fn ticks_a_second(&self) -> f64 {
@@ -366,8 +403,14 @@ impl Night {
     pub fn zone(&self, tick: u32) -> (u32, u32) {
         let here = (tick / CELL) as usize;
         let kind = self.ground_at(tick);
-        let from = self.ground[..=here.min(self.ground.len() - 1)].iter().rposition(|g| *g != kind).map_or(0, |i| i + 1);
-        let to = self.ground[from..].iter().position(|g| *g != kind).map_or(self.ground.len(), |n| from + n);
+        let from = self.ground[..=here.min(self.ground.len() - 1)]
+            .iter()
+            .rposition(|g| *g != kind)
+            .map_or(0, |i| i + 1);
+        let to = self.ground[from..]
+            .iter()
+            .position(|g| *g != kind)
+            .map_or(self.ground.len(), |n| from + n);
         (from as u32 * CELL, to as u32 * CELL)
     }
 }

@@ -25,7 +25,10 @@ impl Stand {
 
     /// The square its drawing takes where it is `tall` points high.
     pub fn of(foot: Pos2, tall: f32) -> Stand {
-        Stand { foot, k: tall / (SIZE_AT_HOME * 0.92) }
+        Stand {
+            foot,
+            k: tall / (SIZE_AT_HOME * 0.92),
+        }
     }
 
     /// Its drawing's side.
@@ -67,7 +70,10 @@ impl Moment {
     /// Where its feet are now, and how large it is drawn.
     pub fn now(&self) -> (Pos2, f32) {
         let Stand { foot, k } = self.stand;
-        (pos2(foot.x + self.act.x * k, foot.y - self.act.lift * k), SIZE_AT_HOME * self.dressed.relative_size() * k)
+        (
+            pos2(foot.x + self.act.x * k, foot.y - self.act.lift * k),
+            SIZE_AT_HOME * self.dressed.relative_size() * k,
+        )
     }
 
     /// The buddy and what it holds, without anything that is clicked.
@@ -79,11 +85,17 @@ impl Moment {
         let at = |x: f32| self.stand.left() + x * k;
         if let Mood::Installing(progress) = self.mood {
             // The line it paces.
-            let line = Rect::from_min_max(pos2(at(446.0), ground - 1.5), pos2(at(640.0), ground + 1.5));
+            let line =
+                Rect::from_min_max(pos2(at(446.0), ground - 1.5), pos2(at(640.0), ground + 1.5));
             painter.rect_filled(line, 0, kit::look().track);
             let lit = line.width() * progress.unwrap_or(0.0).clamp(0.0, 1.0);
             if lit > 0.0 {
-                kit::paint::neon_line(painter, vec![line.left_center(), line.left_center() + vec2(lit, 0.0)], 3.0, kit::pal::cyan());
+                kit::paint::neon_line(
+                    painter,
+                    vec![line.left_center(), line.left_center() + vec2(lit, 0.0)],
+                    3.0,
+                    kit::pal::cyan(),
+                );
             }
         }
         let act = &self.act;
@@ -98,14 +110,32 @@ impl Moment {
         let foot = standing(&self.dressed, pos2(x, ground - act.lift * k), drawn);
         // The angel it made lies under it; the rest is in front.
         let extra = |under: bool| {
-            if let Some(extra) = act.extra.filter(|e| matches!(e, potter::Extra::Angel(_)) == under) {
+            if let Some(extra) = act
+                .extra
+                .filter(|e| matches!(e, potter::Extra::Angel(_)) == under)
+            {
                 potter::paint(painter, extra, home, pos2(x, ground), drawn, act.turned);
             }
         };
         extra(true);
         match self.reveal {
-            Some(t) => art::paint_reveal(painter, &self.dressed, foot, self.stand.square(), pose, self.time, t),
-            None => art::paint_stage(painter, &self.dressed, foot, self.stand.square(), pose, self.time),
+            Some(t) => art::paint_reveal(
+                painter,
+                &self.dressed,
+                foot,
+                self.stand.square(),
+                pose,
+                self.time,
+                t,
+            ),
+            None => art::paint_stage(
+                painter,
+                &self.dressed,
+                foot,
+                self.stand.square(),
+                pose,
+                self.time,
+            ),
         }
         extra(false);
         // A parcel stays on the ground while its owner dances.
@@ -115,9 +145,26 @@ impl Moment {
             Some((x, own)) => {
                 let pal = arrived(self.visitor.as_ref());
                 let foot = standing(&pal, pos2(at(x), ground), own * k);
-                art::paint_buddy(painter, &pal, foot, own * k, Pose { flip: true, ..Pose::default() });
+                art::paint_buddy(
+                    painter,
+                    &pal,
+                    foot,
+                    own * k,
+                    Pose {
+                        flip: true,
+                        ..Pose::default()
+                    },
+                );
             }
-            None => paint_prop(painter, self.mood, self.visitor.as_ref(), pos2(prop_x, ground), drawn, k, self.asleep),
+            None => paint_prop(
+                painter,
+                self.mood,
+                self.visitor.as_ref(),
+                pos2(prop_x, ground),
+                drawn,
+                k,
+                self.asleep,
+            ),
         }
         if let Some(time) = self.jams {
             jam::paint_notes(painter, &self.dressed, home, drawn, time);
@@ -127,12 +174,32 @@ impl Moment {
 
 impl BuddyUi {
     /// What the buddy does this frame, standing at `stand`.
-    pub fn at_home(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, door: &AtDoor, stand: Stand) -> Moment {
+    pub fn at_home(
+        &mut self,
+        ui: &mut egui::Ui,
+        settings: &mut SettingsStore,
+        door: &AtDoor,
+        stand: Stand,
+    ) -> Moment {
         let moves = self.moves();
-        let dressed = Dressed { crown: (door.crowned)(""), ..of(settings.get()) };
+        let dressed = Dressed {
+            crown: (door.crowned)(""),
+            ..of(settings.get())
+        };
         let size = SIZE_AT_HOME * dressed.relative_size();
-        let guest = door.igloo.guests.first().filter(|_| !settings.get().skip_visits).cloned();
-        let company = company(self.mood, size, guest.as_ref().map(|g| Dressed::from_card(&g.card).relative_size() * visit::SIZE));
+        let guest = door
+            .igloo
+            .guests
+            .first()
+            .filter(|_| !settings.get().skip_visits)
+            .cloned();
+        let company = company(
+            self.mood,
+            size,
+            guest
+                .as_ref()
+                .map(|g| Dressed::from_card(&g.card).relative_size() * visit::SIZE),
+        );
         self.rink = door.igloo.uses(Item::IceRink);
 
         let time = ui.input(|i| i.time);
@@ -143,7 +210,12 @@ impl BuddyUi {
         let reveal = self.reveal_at(settings, focused, moves);
         self.guest_over = guest.is_some();
         // Back from an outing: it says so, once, when it is looked at.
-        if let Some(line) = door.igloo.home_line.as_ref().filter(|_| focused && reveal.is_none() && !self.voice.speaking()) {
+        if let Some(line) = door
+            .igloo
+            .home_line
+            .as_ref()
+            .filter(|_| focused && reveal.is_none() && !self.voice.speaking())
+        {
             if settings.get().buddy_may_chat() {
                 self.voice.tell(line.clone(), Instant::now());
             }
@@ -162,13 +234,28 @@ impl BuddyUi {
         let moving = moves && kit::smooth::watched(ui.ctx());
         if moving {
             act = self.act(time, &dressed, size);
-            if let Some(t) = self.petted.map(|at| at.elapsed().as_secs_f32() / PETTED.as_secs_f32()).filter(|t| *t < 1.0) {
-                act = Act { play: Some((Play::Happy, f64::from(t * PETTED.as_secs_f32()))), ..Act::default() };
+            if let Some(t) = self
+                .petted
+                .map(|at| at.elapsed().as_secs_f32() / PETTED.as_secs_f32())
+                .filter(|t| *t < 1.0)
+            {
+                act = Act {
+                    play: Some((Play::Happy, f64::from(t * PETTED.as_secs_f32()))),
+                    ..Act::default()
+                };
             }
-            if let Some(since) = self.woke.map(|at| at.elapsed().as_secs_f64()).filter(|t| *t < buddy3d::length(&dressed, Play::Wake)) {
-                act = Act { play: Some((Play::Wake, since)), ..Act::default() };
+            if let Some(since) = self
+                .woke
+                .map(|at| at.elapsed().as_secs_f64())
+                .filter(|t| *t < buddy3d::length(&dressed, Play::Wake))
+            {
+                act = Act {
+                    play: Some((Play::Wake, since)),
+                    ..Act::default()
+                };
             }
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(act.next));
         }
         if reveal.is_some() {
             ui.ctx().request_repaint();
@@ -194,7 +281,17 @@ impl BuddyUi {
     /// visitor's button, Ellie Mae, its menu and its speech tag. Nothing is
     /// written outside `bounds`, nor over `sign`.
     #[allow(clippy::too_many_arguments)]
-    pub fn after_home(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, door: &AtDoor, moment: Moment, keeper_at: Stand, bounds: Rect, sign: Rect, igloo: Rect) -> Option<Nav> {
+    pub fn after_home(
+        &mut self,
+        ui: &mut egui::Ui,
+        settings: &mut SettingsStore,
+        door: &AtDoor,
+        moment: Moment,
+        keeper_at: Stand,
+        bounds: Rect,
+        sign: Rect,
+        igloo: Rect,
+    ) -> Option<Nav> {
         let moves = self.moves();
         let mut nav = None;
         let Stand { foot: home, k } = moment.stand;
@@ -203,31 +300,62 @@ impl BuddyUi {
         if let Some(guest) = &moment.guest {
             let now = crate::shell::now_secs();
             let wave = match door.igloo.guestbook.iter().find(|e| e.id == guest.id) {
-                Some(entry) if !visits::waveable(entry, now) => visit::Wave::Yes(entry.waved.then_some(Sent::Ok)),
+                Some(entry) if !visits::waveable(entry, now) => {
+                    visit::Wave::Yes(entry.waved.then_some(Sent::Ok))
+                }
                 Some(_) if settings.get().appear_offline => visit::Wave::Hidden,
                 Some(_) => visit::Wave::Yes((door.waving)(&guest.id)),
                 None => visit::Wave::No,
             };
             let left = moment.stand.left();
-            if visit::paint(ui, guest, (door.crowned)(&guest.from), &dressed, moment.mood, pos2(left, ground), moment.company.guest * k, moves, self.jams(), k, &wave) {
+            if visit::paint(
+                ui,
+                guest,
+                (door.crowned)(&guest.from),
+                &dressed,
+                moment.mood,
+                pos2(left, ground),
+                moment.company.guest * k,
+                moves,
+                self.jams(),
+                k,
+                &wave,
+            ) {
                 nav = Some(Nav::Wave(guest.id.clone()));
             }
         }
 
-        let keeper = self.keeper.show(ui, keeper_at.left(), keeper_at.foot.y, keeper_at.k, 0.0, moves);
+        let keeper = self.keeper.show(
+            ui,
+            keeper_at.left(),
+            keeper_at.foot.y,
+            keeper_at.k,
+            0.0,
+            moves,
+        );
 
         // The buddy is a button: its menu.
         let (foot, drawn) = moment.now();
-        let hit = Rect::from_min_max(pos2(foot.x - drawn * 0.45, ground - drawn * 0.9), pos2(foot.x + drawn * 0.45, ground + 4.0));
-        let response = ui.interact(hit, ui.scope_id().with("buddy"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &settings.get().buddy.name));
+        let hit = Rect::from_min_max(
+            pos2(foot.x - drawn * 0.45, ground - drawn * 0.9),
+            pos2(foot.x + drawn * 0.45, ground + 4.0),
+        );
+        let response = ui
+            .interact(hit, ui.scope_id().with("buddy"), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand);
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, &settings.get().buddy.name)
+        });
         #[cfg(debug_assertions)]
         if std::mem::take(&mut self.preview_menu) {
             egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&response));
         }
-        nav = self.menu(&response, settings, door.igloo, door.owner).or(nav);
+        nav = self
+            .menu(&response, settings, door.igloo, door.owner)
+            .or(nav);
         let was_chatting = self.chatting;
-        self.chatting = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+        self.chatting =
+            egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
         let save = &settings.get().buddy;
         let answers = save.met.as_ref().and_then(|m| m.answers);
         if let (true, Some(answers)) = (self.how_we_met, &answers) {
@@ -238,7 +366,9 @@ impl BuddyUi {
             // Woken up: it has something to say.
             let silent = !settings.get().buddy_may_chat() || self.voice.speaking();
             if talk::calm(self.mood) && !silent {
-                self.talk(settings, door.owner, |scene, m, dice| talk::speak(false, scene, m, dice));
+                self.talk(settings, door.owner, |scene, m, dice| {
+                    talk::speak(false, scene, m, dice)
+                });
             }
         }
 
@@ -249,7 +379,10 @@ impl BuddyUi {
         let head = ground - drawn * HEAD;
         let tag = |x: f32, head: f32| {
             let area = tag_area(bounds, sign, pos2(x, head - POINTER));
-            (area, pos2(x.clamp(area.left() + 12.0, area.right() - 12.0), head))
+            (
+                area,
+                pos2(x.clamp(area.left() + 12.0, area.right() - 12.0), head),
+            )
         };
         let (area, tip) = tag(foot.x, head);
         let mood = moment.mood;
@@ -263,25 +396,47 @@ impl BuddyUi {
             speech_tag(ui, area, tip, words, None, false);
         } else if moment.reveal.is_some() {
             tagged = true;
-        } else if self.up == Some(Up::Missing) && !matches!(mood, Mood::Installing(_) | Mood::Broke) {
+        } else if self.up == Some(Up::Missing) && !matches!(mood, Mood::Installing(_) | Mood::Broke)
+        {
             tagged = true;
             if speech_tag(ui, area, tip, lines::MISSING, Some("Help it look"), true) {
                 self.quiz = Some(Default::default());
             }
         } else if mood != Mood::UpToDate && self.tells() {
             let turn = match (mood, self.working_since) {
-                (Mood::Installing(_), Some(at)) => (at.elapsed().as_secs() / NEW_WORDS.as_secs()) as u32,
+                (Mood::Installing(_), Some(at)) => {
+                    (at.elapsed().as_secs() / NEW_WORDS.as_secs()) as u32
+                }
                 _ => 0,
             };
-            let visitor = moment.visitor.as_ref().map_or(("A friend", "Their buddy"), |f| (lineup::owner(f), f.card.name.as_str()));
-            let words = lines::say(mood, &dressed, door.owner, moment.pick.wrapping_add(turn), visitor, answers.as_ref());
+            let visitor = moment
+                .visitor
+                .as_ref()
+                .map_or(("A friend", "Their buddy"), |f| {
+                    (lineup::owner(f), f.card.name.as_str())
+                });
+            let words = lines::say(
+                mood,
+                &dressed,
+                door.owner,
+                moment.pick.wrapping_add(turn),
+                visitor,
+                answers.as_ref(),
+            );
             let link = match mood {
                 Mood::Broke => Some(send_to(door.owner)),
                 _ if self.offers_a_slide() => Some("Go for a slide".to_owned()),
                 _ => None,
             };
             tagged = true;
-            if speech_tag(ui, area, tip, &words, link.as_deref(), matches!(mood, Mood::Update(_))) {
+            if speech_tag(
+                ui,
+                area,
+                tip,
+                &words,
+                link.as_deref(),
+                matches!(mood, Mood::Update(_)),
+            ) {
                 nav = match mood {
                     Mood::Broke => Some(Nav::Go(Page::CheckPc)),
                     Mood::Update(_) => Some(Nav::BringUpdates),
@@ -307,7 +462,10 @@ fn tag_area(bounds: Rect, sign: Rect, point: Pos2) -> Rect {
         right = right.min(sign.left() - 8.0);
     }
     let middle = point.x.min(right - half).max(bounds.left() + 8.0 + half);
-    Rect::from_min_max(pos2(middle - half, bounds.top()), pos2(middle + half, point.y))
+    Rect::from_min_max(
+        pos2(middle - half, bounds.top()),
+        pos2(middle + half, point.y),
+    )
 }
 
 /// Where the buddy stands on its own stage.
@@ -354,7 +512,10 @@ fn company(mood: Mood, size: f32, guest: Option<f32>) -> Company {
         Mood::FriendIn => 420.0,
         _ => (HOME_X + held.max(size / 2.0) + BESIDE + own / 2.0).max(598.0),
     };
-    Company { arrival, guest: guest_x }
+    Company {
+        arrival,
+        guest: guest_x,
+    }
 }
 
 #[cfg(test)]
@@ -366,11 +527,25 @@ mod tests {
         for size in [60.0, 92.0, 120.0] {
             let with = company(Mood::FriendIn, size, Some(80.0));
             let (x, own) = with.arrival.unwrap();
-            assert!(x - own / 2.0 >= HOME_X + size / 2.0 + BESIDE - 0.1, "the arrival is beside it");
-            assert!(with.guest + 40.0 <= HOME_X - size / 2.0, "the visitor makes way");
-            for mood in [Mood::UpToDate, Mood::Update(1), Mood::ServerAsleep, Mood::Broke] {
+            assert!(
+                x - own / 2.0 >= HOME_X + size / 2.0 + BESIDE - 0.1,
+                "the arrival is beside it"
+            );
+            assert!(
+                with.guest + 40.0 <= HOME_X - size / 2.0,
+                "the visitor makes way"
+            );
+            for mood in [
+                Mood::UpToDate,
+                Mood::Update(1),
+                Mood::ServerAsleep,
+                Mood::Broke,
+            ] {
                 let with = company(mood, size, Some(80.0));
-                assert!(with.arrival.is_none() && with.guest - 40.0 >= HOME_X + size / 2.0, "{mood:?}");
+                assert!(
+                    with.arrival.is_none() && with.guest - 40.0 >= HOME_X + size / 2.0,
+                    "{mood:?}"
+                );
             }
         }
     }
@@ -381,7 +556,10 @@ mod tests {
         let sign = Rect::from_min_size(pos2(540.0, 10.0), vec2(240.0, 100.0));
         for x in [0.0, 400.0, 620.0, 900.0] {
             let area = tag_area(bounds, sign, pos2(x, 200.0));
-            assert!(area.left() >= 0.0 && area.right() <= sign.left(), "{x}: {area:?}");
+            assert!(
+                area.left() >= 0.0 && area.right() <= sign.left(),
+                "{x}: {area:?}"
+            );
         }
         // Well under the sign it has the whole width.
         assert!(tag_area(bounds, sign, pos2(900.0, 500.0)).right() > sign.left());

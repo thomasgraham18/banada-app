@@ -39,11 +39,23 @@ pub struct Story {
     pub elder: &'static [&'static str],
 }
 
-const fn chapter(title: &'static str, beats: &'static [&'static str], after: &'static [&'static str]) -> Chapter {
-    Chapter { title, beats, after }
+const fn chapter(
+    title: &'static str,
+    beats: &'static [&'static str],
+    after: &'static [&'static str],
+) -> Chapter {
+    Chapter {
+        title,
+        beats,
+        after,
+    }
 }
 
 /// The story of this kind of buddy.
 pub fn of(species: Species) -> Option<&'static Story> {
-    ice_one::STORIES.iter().chain(ice_two::STORIES).chain(north::STORIES).find(|s| s.species == species)
+    ice_one::STORIES
+        .iter()
+        .chain(ice_two::STORIES)
+        .chain(north::STORIES)
+        .find(|s| s.species == species)
 }

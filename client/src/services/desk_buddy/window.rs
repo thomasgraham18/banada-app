@@ -19,10 +19,23 @@ use banada_core::detect::running;
 use windows_sys::{
     core::BOOL,
     Win32::{
-        Foundation::{CloseHandle, GetLastError, ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, ERROR_SUCCESS, HWND, INVALID_HANDLE_VALUE, LPARAM, LRESULT, POINT, RECT, SIZE, TRUE, FALSE, WPARAM},
-        Graphics::{Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED}, Gdi::*},
-        System::{Diagnostics::ToolHelp::*, LibraryLoader::GetModuleHandleW, Registry::*, SystemInformation::GetTickCount, Threading::GetCurrentProcessId},
-        UI::{HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI}, Shell::*, WindowsAndMessaging::*},
+        Foundation::{
+            CloseHandle, GetLastError, ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, ERROR_SUCCESS,
+            FALSE, HWND, INVALID_HANDLE_VALUE, LPARAM, LRESULT, POINT, RECT, SIZE, TRUE, WPARAM,
+        },
+        Graphics::{
+            Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
+            Gdi::*,
+        },
+        System::{
+            Diagnostics::ToolHelp::*, LibraryLoader::GetModuleHandleW, Registry::*,
+            SystemInformation::GetTickCount, Threading::GetCurrentProcessId,
+        },
+        UI::{
+            HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
+            Shell::*,
+            WindowsAndMessaging::*,
+        },
     },
 };
 
@@ -66,7 +79,17 @@ fn registry_string(key: HKEY, sub: &str, value: &str) -> Option<String> {
     let mut buf = [0u16; 1024];
     let mut len = size_of::<[u16; 1024]>() as u32;
     // SAFETY: the buffer's real length is passed.
-    let ok = unsafe { RegGetValueW(key, wide(sub).as_ptr(), wide(value).as_ptr(), RRF_RT_REG_SZ, null_mut(), buf.as_mut_ptr().cast(), &mut len) };
+    let ok = unsafe {
+        RegGetValueW(
+            key,
+            wide(sub).as_ptr(),
+            wide(value).as_ptr(),
+            RRF_RT_REG_SZ,
+            null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut len,
+        )
+    };
     (ok == ERROR_SUCCESS).then(|| text(&buf))
 }
 
@@ -78,7 +101,15 @@ fn steam_game() -> Option<u32> {
     let (mut id, mut len) = (0u32, 4u32);
     // SAFETY: a four byte value into a u32.
     let result = unsafe {
-        RegGetValueW(HKEY_CURRENT_USER, wide(STEAM).as_ptr(), wide("RunningAppID").as_ptr(), RRF_RT_REG_DWORD, null_mut(), (&mut id as *mut u32).cast(), &mut len)
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            wide(STEAM).as_ptr(),
+            wide("RunningAppID").as_ptr(),
+            RRF_RT_REG_DWORD,
+            null_mut(),
+            (&mut id as *mut u32).cast(),
+            &mut len,
+        )
     };
     match result {
         ERROR_SUCCESS => Some(id),
@@ -94,19 +125,35 @@ fn store_games(stop: &AtomicBool) -> HashSet<String> {
         .map(PathBuf::from)
         .or_else(|| Some(PathBuf::from(std::env::var_os("ProgramFiles(x86)")?).join("Steam")))
         .filter(|root| root.is_dir());
-    let epic = PathBuf::from(std::env::var_os("ProgramData").unwrap_or_default()).join("Epic\\EpicGamesLauncher\\Data\\Manifests");
+    let epic = PathBuf::from(std::env::var_os("ProgramData").unwrap_or_default())
+        .join("Epic\\EpicGamesLauncher\\Data\\Manifests");
     let mut names = HashSet::new();
     for game in running::installed(steam_root.as_deref(), &epic) {
         let tool = [
-            "steam", "steamvr", "steamworks common redistributables", "epic games launcher", "epic online services", "banada",
-            "wallpaper engine", "lossless scaling", "soundpad", "borderless gaming", "rtss", "obs studio",
+            "steam",
+            "steamvr",
+            "steamworks common redistributables",
+            "epic games launcher",
+            "epic online services",
+            "banada",
+            "wallpaper engine",
+            "lossless scaling",
+            "soundpad",
+            "borderless gaming",
+            "rtss",
+            "obs studio",
         ];
         if !tool.contains(&game.name.to_lowercase().as_str()) {
             exes_in(Path::new(&game.folder), 4, &mut names, stop);
         }
     }
     let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
-    exes_in(Path::new(&format!("{system}\\XboxGames")), 5, &mut names, stop);
+    exes_in(
+        Path::new(&format!("{system}\\XboxGames")),
+        5,
+        &mut names,
+        stop,
+    );
     names
 }
 
@@ -114,11 +161,15 @@ fn exes_in(dir: &Path, depth: u32, names: &mut HashSet<String>, stop: &AtomicBoo
     if stop.load(Ordering::Relaxed) {
         return;
     }
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_lowercase();
         if entry.file_type().is_ok_and(|t| t.is_dir()) {
-            if depth > 0 && !["_commonredist", "redist", "directx", "__installer"].contains(&name.as_str()) {
+            if depth > 0
+                && !["_commonredist", "redist", "directx", "__installer"].contains(&name.as_str())
+            {
                 exes_in(&entry.path(), depth - 1, names, stop);
             }
         } else if safety::counts(&name) {
@@ -133,18 +184,40 @@ pub(crate) fn windows_games(names: &mut HashSet<String>) -> bool {
     let mut list: HKEY = null_mut();
     // SAFETY: the key is closed below, and every buffer comes with its length.
     unsafe {
-        match RegOpenKeyExW(HKEY_CURRENT_USER, wide("System\\GameConfigStore\\Children").as_ptr(), 0, KEY_READ, &mut list) {
+        match RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            wide("System\\GameConfigStore\\Children").as_ptr(),
+            0,
+            KEY_READ,
+            &mut list,
+        ) {
             ERROR_SUCCESS => {}
             result => return result == ERROR_FILE_NOT_FOUND,
         }
         for i in 0.. {
             let mut name = [0u16; 256];
             let mut len = 256u32;
-            if RegEnumKeyExW(list, i, name.as_mut_ptr(), &mut len, null(), null_mut(), null_mut(), null_mut()) != ERROR_SUCCESS {
+            if RegEnumKeyExW(
+                list,
+                i,
+                name.as_mut_ptr(),
+                &mut len,
+                null(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+            ) != ERROR_SUCCESS
+            {
                 break;
             }
-            let exe = registry_string(list, &text(&name), "MatchedExeFullPath")
-                .and_then(|path| Some(Path::new(&path).file_name()?.to_string_lossy().to_lowercase()));
+            let exe = registry_string(list, &text(&name), "MatchedExeFullPath").and_then(|path| {
+                Some(
+                    Path::new(&path)
+                        .file_name()?
+                        .to_string_lossy()
+                        .to_lowercase(),
+                )
+            });
             if let Some(exe) = exe.filter(|exe| safety::counts(exe)) {
                 names.insert(exe);
             }
@@ -171,7 +244,10 @@ fn programs(known: &HashSet<String>) -> Option<Programs> {
         }
         let mut entry: PROCESSENTRY32W = zeroed();
         entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
-        let mut found = Programs { game: None, names: HashMap::new() };
+        let mut found = Programs {
+            game: None,
+            names: HashMap::new(),
+        };
         let mut more = Process32FirstW(list, &mut entry) != 0;
         while more {
             let name = text(&entry.szExeFile);
@@ -207,7 +283,12 @@ unsafe extern "system" fn look_at(window: HWND, look: LPARAM) -> BOOL {
     }
     // Suspended Store apps and other virtual desktops: "visible", but not shown.
     let mut cloaked = 0u32;
-    DwmGetWindowAttribute(window, DWMWA_CLOAKED as u32, (&mut cloaked as *mut u32).cast(), 4);
+    DwmGetWindowAttribute(
+        window,
+        DWMWA_CLOAKED as u32,
+        (&mut cloaked as *mut u32).cast(),
+        4,
+    );
     if cloaked != 0 {
         return TRUE;
     }
@@ -216,27 +297,46 @@ unsafe extern "system" fn look_at(window: HWND, look: LPARAM) -> BOOL {
     let class = text(&class);
     let program = look.names.get(&process).map(String::as_str).unwrap_or("");
     if safety::is_game_window(&class, program) {
-        look.found = Some((Reason::Game, format!("{program} has a game window ({class})")));
+        look.found = Some((
+            Reason::Game,
+            format!("{program} has a game window ({class})"),
+        ));
         return FALSE;
     }
     let style = GetWindowLongW(window, GWL_STYLE) as u32;
     let ex = GetWindowLongW(window, GWL_EXSTYLE) as u32;
-    if style & WS_CAPTION == WS_CAPTION || ex & (WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) != 0 {
+    if style & WS_CAPTION == WS_CAPTION
+        || ex & (WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) != 0
+    {
         return TRUE;
     }
-    let shell = ["Progman", "WorkerW", "Shell_TrayWnd", "XamlExplorerHostIslandWindow", "Windows.UI.Core.CoreWindow"];
+    let shell = [
+        "Progman",
+        "WorkerW",
+        "Shell_TrayWnd",
+        "XamlExplorerHostIslandWindow",
+        "Windows.UI.Core.CoreWindow",
+    ];
     if shell.contains(&class.as_str()) {
         return TRUE;
     }
     let mut r: RECT = zeroed();
     let mut screen: MONITORINFO = zeroed();
     screen.cbSize = size_of::<MONITORINFO>() as u32;
-    if GetWindowRect(window, &mut r) == 0 || GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &mut screen) == 0 {
+    if GetWindowRect(window, &mut r) == 0
+        || GetMonitorInfoW(
+            MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
+            &mut screen,
+        ) == 0
+    {
         return TRUE;
     }
     let s = screen.rcMonitor;
     if r.left <= s.left && r.top <= s.top && r.right >= s.right && r.bottom >= s.bottom {
-        look.found = Some((Reason::Fullscreen, format!("a window covers a whole screen ({class})")));
+        look.found = Some((
+            Reason::Fullscreen,
+            format!("a window covers a whole screen ({class})"),
+        ));
         return FALSE;
     }
     TRUE
@@ -252,23 +352,47 @@ fn reason(known: &HashSet<String>) -> Option<(Reason, String)> {
     if unsafe { SHQueryUserNotificationState(&mut state) } < 0 {
         return unsure("Windows couldn't say whether something is fullscreen");
     }
-    if [QUNS_NOT_PRESENT, QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE, QUNS_APP].contains(&state) {
-        return Some((Reason::Fullscreen, format!("Windows reports fullscreen, locked or presenting ({state})")));
+    if [
+        QUNS_NOT_PRESENT,
+        QUNS_BUSY,
+        QUNS_RUNNING_D3D_FULL_SCREEN,
+        QUNS_PRESENTATION_MODE,
+        QUNS_APP,
+    ]
+    .contains(&state)
+    {
+        return Some((
+            Reason::Fullscreen,
+            format!("Windows reports fullscreen, locked or presenting ({state})"),
+        ));
     }
     if crate::services::pc::on_battery() {
         return Some((Reason::Battery, "on battery".into()));
     }
-    let Some(programs) = programs(known) else { return unsure("couldn't list running programs") };
+    let Some(programs) = programs(known) else {
+        return unsure("couldn't list running programs");
+    };
     if let Some(name) = &programs.game {
         return Some((Reason::Game, format!("{name} is running")));
     }
-    let Some(steam_id) = steam_game() else { return unsure("couldn't ask Steam's registry") };
+    let Some(steam_id) = steam_game() else {
+        return unsure("couldn't ask Steam's registry");
+    };
     // Without Steam running, the number is what a crash left behind.
-    let steam = programs.names.values().any(|n| n.eq_ignore_ascii_case("steam.exe"));
+    let steam = programs
+        .names
+        .values()
+        .any(|n| n.eq_ignore_ascii_case("steam.exe"));
     if steam && steam_id != 0 && !safety::STEAM_TOOLS.contains(&steam_id) {
-        return Some((Reason::Game, format!("Steam says a game is running ({steam_id})")));
+        return Some((
+            Reason::Game,
+            format!("Steam says a game is running ({steam_id})"),
+        ));
     }
-    let mut look = Look { names: &programs.names, found: None };
+    let mut look = Look {
+        names: &programs.names,
+        found: None,
+    };
     // SAFETY: `look` outlives the call, which is synchronous.
     let all = unsafe { EnumWindows(Some(look_at), &mut look as *mut Look as LPARAM) } != 0;
     match look.found {
@@ -316,8 +440,12 @@ fn create() -> HWND {
             wide(CLASS).as_ptr(),
             wide("Banada buddy").as_ptr(),
             WS_POPUP,
-            0, 0, 1, 1,
-            null_mut(), null_mut(),
+            0,
+            0,
+            1,
+            1,
+            null_mut(),
+            null_mut(),
             GetModuleHandleW(null()),
             null(),
         );
@@ -361,7 +489,12 @@ fn draw(window: HWND, picture: &Picture, left: bool, x: i32, y: i32, alpha: u8) 
         let mut drawn = false;
         if !bitmap.is_null() {
             let out = std::slice::from_raw_parts_mut(bits.cast::<u8>(), picture.rgba.len());
-            for (to, from) in out.as_chunks_mut::<4>().0.iter_mut().zip(picture.rgba.as_chunks::<4>().0) {
+            for (to, from) in out
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(picture.rgba.as_chunks::<4>().0)
+            {
                 *to = [from[2], from[1], from[0], from[3]];
             }
             if left {
@@ -370,9 +503,20 @@ fn draw(window: HWND, picture: &Picture, left: bool, x: i32, y: i32, alpha: u8) 
                 }
             }
             let old = SelectObject(memory, bitmap);
-            let (at, from, size) = (POINT { x, y }, POINT { x: 0, y: 0 }, SIZE { cx: side, cy: side });
-            let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: alpha, AlphaFormat: AC_SRC_ALPHA as u8 };
-            drawn = UpdateLayeredWindow(window, screen, &at, &size, memory, &from, 0, &blend, ULW_ALPHA) != 0;
+            let (at, from, size) = (
+                POINT { x, y },
+                POINT { x: 0, y: 0 },
+                SIZE { cx: side, cy: side },
+            );
+            let blend = BLENDFUNCTION {
+                BlendOp: AC_SRC_OVER as u8,
+                BlendFlags: 0,
+                SourceConstantAlpha: alpha,
+                AlphaFormat: AC_SRC_ALPHA as u8,
+            };
+            drawn = UpdateLayeredWindow(
+                window, screen, &at, &size, memory, &from, 0, &blend, ULW_ALPHA,
+            ) != 0;
             SelectObject(memory, old);
             DeleteObject(bitmap);
         }
@@ -425,10 +569,10 @@ impl Stroll {
         self.clock += f64::from(dt);
         let (mut play, mut lift, mut alpha) = (Play::Idle, 0.0f32, 255u8);
         self.act = match self.act {
-            Act::Standing(left) if left > 0.0 => {
-                Act::Standing(left - dt)
+            Act::Standing(left) if left > 0.0 => Act::Standing(left - dt),
+            Act::Standing(_) if self.rng.next() < 0.2 => {
+                Act::Napping(15.0 + 30.0 * self.rng.next())
             }
-            Act::Standing(_) if self.rng.next() < 0.2 => Act::Napping(15.0 + 30.0 * self.rng.next()),
             Act::Standing(_) => {
                 // A stroll, not a dash across an ultrawide.
                 self.target = (self.x + (self.rng.next() - 0.5) * 900.0 * scale).clamp(min, max);
@@ -460,7 +604,13 @@ impl Stroll {
             alpha = 255;
         }
         self.x = self.x.clamp(min, max);
-        Frame { left: self.left, play, clock: self.clock, lift, alpha }
+        Frame {
+            left: self.left,
+            play,
+            clock: self.clock,
+            lift,
+            alpha,
+        }
     }
 
     fn poked(&mut self) {
@@ -540,7 +690,8 @@ pub(super) fn run(shared: Arc<Shared>, tell: Sender<Asked>, wake: Box<dyn Fn() +
                 }
                 continue;
             }
-            if checked.is_none_or(|t| t.elapsed() >= Duration::from_millis(u64::from(IDLE_MS) - 50)) {
+            if checked.is_none_or(|t| t.elapsed() >= Duration::from_millis(u64::from(IDLE_MS) - 50))
+            {
                 checked = Some(Instant::now());
                 if let Ok(names) = scans.try_recv() {
                     known.extend(names);
@@ -559,7 +710,10 @@ pub(super) fn run(shared: Arc<Shared>, tell: Sender<Asked>, wake: Box<dyn Fn() +
                 let now = if !scanned {
                     Some((Reason::Starting, "still reading the game folders".into()))
                 } else if !windows_ok {
-                    Some((Reason::Unsure, "couldn't read Windows' list of games".into()))
+                    Some((
+                        Reason::Unsure,
+                        "couldn't read Windows' list of games".into(),
+                    ))
                 } else {
                     reason(&known)
                 };
@@ -590,7 +744,12 @@ pub(super) fn run(shared: Arc<Shared>, tell: Sender<Asked>, wake: Box<dyn Fn() +
                 }
                 // The main screen's scaling, which can change while it is out.
                 let (mut dpi, mut other) = (96u32, 96u32);
-                GetDpiForMonitor(MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY), MDT_EFFECTIVE_DPI, &mut dpi, &mut other);
+                GetDpiForMonitor(
+                    MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY),
+                    MDT_EFFECTIVE_DPI,
+                    &mut dpi,
+                    &mut other,
+                );
                 if scale != dpi as f32 / 96.0 {
                     scale = dpi as f32 / 96.0;
                     pictures.clear();
@@ -627,12 +786,19 @@ pub(super) fn run(shared: Arc<Shared>, tell: Sender<Asked>, wake: Box<dyn Fn() +
             let mut area: RECT = zeroed();
             SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut area as *mut RECT).cast(), 0);
             // With the taskbar hidden away, not flat against the very edge.
-            let raise = if area.bottom >= GetSystemMetrics(SM_CYSCREEN) { 6.0 * scale } else { 0.0 };
+            let raise = if area.bottom >= GetSystemMetrics(SM_CYSCREEN) {
+                6.0 * scale
+            } else {
+                0.0
+            };
             if CLICKED.take() {
                 stroll.poked();
             }
             let size = SIZE_AT_96 * scale;
-            let (min, max) = (area.left as f32 + size / 2.0, area.right as f32 - size / 2.0);
+            let (min, max) = (
+                area.left as f32 + size / 2.0,
+                area.right as f32 - size / 2.0,
+            );
             // As long as it really was, or it would walk unevenly.
             let passed = stepped.elapsed().as_secs_f32().min(0.1);
             stepped = Instant::now();
@@ -642,13 +808,19 @@ pub(super) fn run(shared: Arc<Shared>, tell: Sender<Asked>, wake: Box<dyn Fn() +
                 doing = (frame.play, frame.clock);
             }
             // The moves go round, so every picture is drawn once.
-            let step = ((frame.clock - doing.1) * PICTURES) as u32 % ((buddy3d::length(&dressed, frame.play) * PICTURES).round() as u32).max(1);
+            let step = ((frame.clock - doing.1) * PICTURES) as u32
+                % ((buddy3d::length(&dressed, frame.play) * PICTURES).round() as u32).max(1);
             let at = (frame.play, f64::from(step) / PICTURES);
             leaving = leaving.filter(|(_, since)| frame.clock - since < BLEND);
             // On the way from one move to another none of them is kept.
             let passing = leaving.and_then(|(was, since)| {
                 let left = 1.0 - ((frame.clock - since) / BLEND) as f32;
-                picture(&dressed, size, at, Some((was, left * left * (3.0 - 2.0 * left))))
+                picture(
+                    &dressed,
+                    size,
+                    at,
+                    Some((was, left * left * (3.0 - 2.0 * left))),
+                )
             });
             let key = (frame.play, step);
             if passing.is_none() && !pictures.contains_key(&key) {
@@ -661,7 +833,8 @@ pub(super) fn run(shared: Arc<Shared>, tell: Sender<Asked>, wake: Box<dyn Fn() +
             }
             let mixed = passing.as_ref().map(|_| frame.clock.to_bits());
             if let Some(p) = passing.as_ref().or_else(|| pictures.get(&key)) {
-                let top = area.bottom - p.side as i32 + p.under - (frame.lift + raise).round() as i32;
+                let top =
+                    area.bottom - p.side as i32 + p.under - (frame.lift + raise).round() as i32;
                 let x = (stroll.x - p.side as f32 / 2.0).round() as i32;
                 // Standing still costs nothing.
                 let now = (key, mixed, frame.left, x, top, frame.alpha, p.side);

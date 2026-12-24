@@ -8,7 +8,11 @@ use super::{
     report::{Section, Series, Shape, Weight},
     Rng,
 };
-use crate::games::{blackjack::{deal_at_home, decline, stand, SideKind, Stake, MAX_BET, MIN_BET}, bricks, economy, save::IglooSave};
+use crate::games::{
+    blackjack::{deal_at_home, decline, stand, SideKind, Stake, MAX_BET, MIN_BET},
+    bricks, economy,
+    save::IglooSave,
+};
 
 /// Hands an hour, for someone who only plays cards.
 const HANDS_AN_HOUR: u32 = 150;
@@ -24,7 +28,10 @@ const DAY_HANDS: u32 = 100;
 const ENOUGH: u32 = 2_000;
 
 fn purse(shells: u32) -> IglooSave {
-    IglooSave { shells: shells.into(), ..IglooSave::default() }
+    IglooSave {
+        shells: shells.into(),
+        ..IglooSave::default()
+    }
 }
 
 /// The work shared out over threads, each with its own dice.
@@ -36,11 +43,17 @@ fn shared<T: Send>(n: u32, seed: u64, one: impl Fn(&mut Rng) -> T + Sync) -> Vec
             .map(|t| {
                 scope.spawn(move || {
                     let mut rng = Rng(seed + u64::from(t) * 1_000_003);
-                    (t..n).step_by(threads as usize).map(|_| one(&mut rng)).collect::<Vec<T>>()
+                    (t..n)
+                        .step_by(threads as usize)
+                        .map(|_| one(&mut rng))
+                        .collect::<Vec<T>>()
                 })
             })
             .collect();
-        running.into_iter().flat_map(|t| t.join().expect("a thread")).collect()
+        running
+            .into_iter()
+            .flat_map(|t| t.join().expect("a thread"))
+            .collect()
     })
 }
 
@@ -49,7 +62,9 @@ fn average(bet: u32) -> f64 {
     let chunk = 10_000;
     let sums = shared(HANDS / chunk, 21, |rng| {
         let mut save = purse(100_000_000);
-        (0..chunk).filter_map(|_| hand(&mut save, bet, rng)).sum::<i64>()
+        (0..chunk)
+            .filter_map(|_| hand(&mut save, bet, rng))
+            .sum::<i64>()
     });
     sums.iter().sum::<i64>() as f64 / f64::from(HANDS)
 }
@@ -62,7 +77,11 @@ fn side_returns() -> [f64; 3] {
         let mut save = purse(100_000_000);
         let mut sum = [0i64; 3];
         for _ in 0..chunk {
-            if deal_at_home(&mut save, Stake::Shells(MIN_BET), [MIN_BET; 3], || rng.next()).is_err() {
+            if deal_at_home(&mut save, Stake::Shells(MIN_BET), [MIN_BET; 3], || {
+                rng.next()
+            })
+            .is_err()
+            {
                 break;
             }
             // Settled by the deal, so the hand itself is left at once.
@@ -70,13 +89,18 @@ fn side_returns() -> [f64; 3] {
             while save.table.playing() {
                 stand(&mut save);
             }
-            for (sum, side) in sum.iter_mut().zip(save.table.round.iter().flat_map(|r| &r.sides)) {
+            for (sum, side) in sum
+                .iter_mut()
+                .zip(save.table.round.iter().flat_map(|r| &r.sides))
+            {
                 *sum += side.gain();
             }
         }
         sum
     });
-    std::array::from_fn(|i| sums.iter().map(|s| s[i]).sum::<i64>() as f64 / f64::from(HANDS) / f64::from(MIN_BET))
+    std::array::from_fn(|i| {
+        sums.iter().map(|s| s[i]).sum::<i64>() as f64 / f64::from(HANDS) / f64::from(MIN_BET)
+    })
 }
 
 /// `TRY_HANDS` at the top bet from `PURSE`: what is left, and did it run out.
@@ -102,15 +126,25 @@ fn living_on_help(double: bool, rng: &mut Rng) -> (f64, u32) {
         economy::opened(&mut save, day);
         // The day's opening shells aren't the trick's.
         let opening = save.shells;
-        save.shells = opening.saturating_sub(Shells::from(economy::DAILY.max(if day == 1 { economy::WELCOME } else { 0 })));
+        save.shells = opening.saturating_sub(Shells::from(economy::DAILY.max(if day == 1 {
+            economy::WELCOME
+        } else {
+            0
+        })));
         for _ in 0..DAY_HANDS {
             helped += u32::from(economy::walrus(&mut save));
             let have = save.shells.up_to_u32();
             if have < MIN_BET || (!double && have >= ENOUGH) {
                 break;
             }
-            let bet = if double { next.min(have).min(MAX_BET) } else { have.min(MAX_BET) };
-            let Some(gain) = hand(&mut save, bet.max(MIN_BET), rng) else { break };
+            let bet = if double {
+                next.min(have).min(MAX_BET)
+            } else {
+                have.min(MAX_BET)
+            };
+            let Some(gain) = hand(&mut save, bet.max(MIN_BET), rng) else {
+                break;
+            };
             if double {
                 next = match gain {
                     ..0 => (next * 2).min(MAX_BET),
@@ -134,33 +168,84 @@ pub(super) fn section(year: &Year) -> Section {
     let an_hour = mean * f64::from(HANDS_AN_HOUR);
     let mut findings = Vec::new();
     let words = format!("Playing by the book, a hand of Igloo 21 brings {edge:+.2}% of the bet on average. At {HANDS_AN_HOUR} hands an hour with the top bet that is {an_hour:+.0} shells an hour.");
-    findings.push(finding(if edge > 0.0 { Weight::Look } else { Weight::Fine }, words));
+    findings.push(finding(
+        if edge > 0.0 {
+            Weight::Look
+        } else {
+            Weight::Fine
+        },
+        words,
+    ));
 
     for (kind, back) in SideKind::ALL.into_iter().zip(side_returns()) {
-        let words = format!("The {} side bet brings {:+.2}% of what is put on it on average.", kind.name(), back * 100.0);
-        findings.push(finding(if back > 0.0 { Weight::Broken } else { Weight::Fine }, words));
+        let words = format!(
+            "The {} side bet brings {:+.2}% of what is put on it on average.",
+            kind.name(),
+            back * 100.0
+        );
+        findings.push(finding(
+            if back > 0.0 {
+                Weight::Broken
+            } else {
+                Weight::Fine
+            },
+            words,
+        ));
     }
 
     let mut tries = shared(TRIES, 5, big_bets);
     let ruined = tries.iter().filter(|t| t.1).count() as f64 * 100.0 / f64::from(TRIES);
     tries.sort_unstable();
     let ends: Vec<u32> = tries.iter().map(|t| t.0).collect();
-    let big = vec![vec![at(&ends, 0.5).to_string(), at(&ends, 0.05).to_string(), at(&ends, 0.95).to_string(), format!("{ruined:.1}%")]];
+    let big = vec![vec![
+        at(&ends, 0.5).to_string(),
+        at(&ends, 0.05).to_string(),
+        at(&ends, 0.95).to_string(),
+        format!("{ruined:.1}%"),
+    ]];
 
     let mut help = Vec::new();
-    for (name, double) in [("Everything on every hand", false), ("Double after a loss", true)] {
+    for (name, double) in [
+        ("Everything on every hand", false),
+        ("Double after a loss", true),
+    ] {
         let mut years = shared(YEARS, 77, |rng| living_on_help(double, rng));
         years.sort_by(|a, b| a.0.total_cmp(&b.0));
         let ends: Vec<f64> = years.iter().map(|y| y.0).collect();
         let helps = years.iter().map(|y| u64::from(y.1)).sum::<u64>() as f64 / f64::from(YEARS);
-        help.push(vec![name.to_owned(), format!("{:.0}", at(&ends, 0.5)), format!("{:.0}", at(&ends, 0.05)), format!("{:.0}", at(&ends, 0.95)), format!("{:.0}", ends.iter().sum::<f64>() / f64::from(YEARS)), format!("{helps:.0}")]);
+        help.push(vec![
+            name.to_owned(),
+            format!("{:.0}", at(&ends, 0.5)),
+            format!("{:.0}", at(&ends, 0.05)),
+            format!("{:.0}", at(&ends, 0.95)),
+            format!("{:.0}", ends.iter().sum::<f64>() / f64::from(YEARS)),
+            format!("{helps:.0}"),
+        ]);
         findings.push(finding(Weight::Fine, format!("{name}, living on the Walrus's help for a year from nothing: the middle player ends with {:.0} shells.", at(&ends, 0.5))));
     }
 
     let regular = year.player("regular");
-    let village: Vec<(u32, Shells)> = PAY_DAYS.iter().filter_map(|day| regular.snapshots.iter().find(|s| s.0 == *day).map(|(d, save)| (*d, bricks::minutes_of_work(save, 60)))).collect();
-    let rows = village.iter().map(|(day, hour)| vec![day.to_string(), hour.short(), format!("{an_hour:+.0}")]).collect();
-    let series = vec![Series { name: "A daily regular's village".into(), points: village.iter().map(|(d, h)| (f64::from(*d), super::log10(*h))).collect() }];
+    let village: Vec<(u32, Shells)> = PAY_DAYS
+        .iter()
+        .filter_map(|day| {
+            regular
+                .snapshots
+                .iter()
+                .find(|s| s.0 == *day)
+                .map(|(d, save)| (*d, bricks::minutes_of_work(save, 60)))
+        })
+        .collect();
+    let rows = village
+        .iter()
+        .map(|(day, hour)| vec![day.to_string(), hour.short(), format!("{an_hour:+.0}")])
+        .collect();
+    let series = vec![Series {
+        name: "A daily regular's village".into(),
+        points: village
+            .iter()
+            .map(|(d, h)| (f64::from(*d), super::log10(*h)))
+            .collect(),
+    }];
     Section {
         id: "igloo21",
         title: "Igloo 21 as a money machine".into(),

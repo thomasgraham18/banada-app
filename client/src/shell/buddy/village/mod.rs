@@ -10,7 +10,10 @@ mod yard;
 
 use std::time::Duration;
 
-use banada_core::{song::Song, village::{Decor, Goal, Project}};
+use banada_core::{
+    song::Song,
+    village::{Decor, Goal, Project},
+};
 use banada_ui::{
     self as kit,
     scene::{self, spots::Spot, Backdrop, Built, Growth, Layout, Stage},
@@ -64,9 +67,18 @@ pub struct Seen<'a> {
 
 /// Who has which plot, with the list of them brought up to date.
 pub fn plots(settings: &mut SettingsStore, friends: &Friends) -> order::Plots {
-    let others: Vec<(&str, bool)> = friends.others().iter().map(|f| (f.key.as_str(), f.here)).collect();
+    let others: Vec<(&str, bool)> = friends
+        .others()
+        .iter()
+        .map(|f| (f.key.as_str(), f.here))
+        .collect();
     let mut kept = settings.get().village_plots.clone();
-    let numbers = order::settle(&mut kept, &others, friends.lineup(), &crate::services::local_date());
+    let numbers = order::settle(
+        &mut kept,
+        &others,
+        friends.lineup(),
+        &crate::services::local_date(),
+    );
     if kept != settings.get().village_plots {
         settings.update(|s| s.village_plots = kept);
     }
@@ -79,7 +91,11 @@ pub fn firework_from(seen: &Seen, me: &str, my_buddy: &str) -> Option<String> {
     if by == me {
         return Some(my_buddy.to_owned());
     }
-    seen.friends.others().iter().find(|f| f.key == *by).map(|f| f.card.name.clone())
+    seen.friends
+        .others()
+        .iter()
+        .find(|f| f.key == *by)
+        .map(|f| f.card.name.clone())
 }
 
 fn names_id() -> egui::Id {
@@ -90,7 +106,9 @@ fn names_id() -> egui::Id {
 /// they run onto a friend's name; as the village was last drawn.
 pub fn names_under(ctx: &egui::Context, across: std::ops::RangeInclusive<f32>) -> f32 {
     let names: Vec<Rect> = ctx.data(|d| d.get_temp(names_id())).unwrap_or_default();
-    let under = names.iter().filter(|r| r.right() > *across.start() && r.left() < *across.end());
+    let under = names
+        .iter()
+        .filter(|r| r.right() > *across.start() && r.left() < *across.end());
     under.map(Rect::top).fold(f32::INFINITY, f32::min)
 }
 
@@ -98,7 +116,15 @@ pub fn names_under(ctx: &egui::Context, across: std::ops::RangeInclusive<f32>) -
 ///
 /// `picture`: a picture of it alone, for the reveal: nothing answers, the
 /// player's own buddy isn't in it, and no name is put over these.
-pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore, seen: &Seen, plots: &order::Plots, layout: &Layout, picture: Option<&[Rect]>) -> Option<Nav> {
+pub fn show(
+    ui: &mut egui::Ui,
+    buddy: &mut BuddyUi,
+    settings: &mut SettingsStore,
+    seen: &Seen,
+    plots: &order::Plots,
+    layout: &Layout,
+    picture: Option<&[Rect]>,
+) -> Option<Nav> {
     let mut view = std::mem::take(&mut buddy.village);
     let moves = buddy.moves();
     let time = village_row::clock(ui, moves);
@@ -111,25 +137,56 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     let can_go = Opened::of(&settings.get().buddy).has(Page::SnowMarket);
     let waving = |visit: &str| -> Option<Sent> { seen.friends.waving(visit) };
     let crowned = |key: &str| seen.friends.crowned(key);
-    let door = AtDoor { igloo, owner: seen.owner, awake, waving: &waving, crowned: &crowned };
+    let door = AtDoor {
+        igloo,
+        owner: seen.owner,
+        awake,
+        waving: &waving,
+        crowned: &crowned,
+    };
 
     // The buddy first: what it does decides what else is shown.
     let pal = layout.to_screen(scene::PAL.group, scene::PAL.x, scene::PAL.y);
     let stand = Stand::of(pal, scene::PAL.width * layout.per_unit(scene::PAL.y));
-    let moment = picture.is_none().then(|| buddy.at_home(ui, settings, &door, stand));
+    let moment = picture
+        .is_none()
+        .then(|| buddy.at_home(ui, settings, &door, stand));
 
     let wake = ui.ctx().clone();
-    let you = lineup::you(settings.get(), igloo, seen.friends.rides(), || pc::card(move || wake.request_repaint()), seen.song.clone(), now);
+    let you = lineup::you(
+        settings.get(),
+        igloo,
+        seen.friends.rides(),
+        || pc::card(move || wake.request_repaint()),
+        seen.song.clone(),
+        now,
+    );
     let talk = buddy.talk.clone();
-    let crowns = (seen.friends.crown(), seen.friends.tusk(), seen.friends.night_crown());
-    let places = lineup::people(you.as_ref(), others, village, seen.friends.site(), crowns, &talk, now);
+    let crowns = (
+        seen.friends.crown(),
+        seen.friends.tusk(),
+        seen.friends.night_crown(),
+    );
+    let places = lineup::people(
+        you.as_ref(),
+        others,
+        village,
+        seen.friends.site(),
+        crowns,
+        &talk,
+        now,
+    );
     let first = usize::from(you.is_some());
 
     let residents = settings.get().buddy.residents.clone();
     let things = games_ui::stall_on_hand(seen.stall);
     let standing = rules::standing(igloo, &things);
     // Arrange's own state, for as long as this frame takes it.
-    let mut arranging = if picture.is_none() { buddy.arranging.take() } else { None };
+    let mut arranging = if picture.is_none() {
+        buddy.arranging.take()
+    } else {
+        None
+    };
     let held = arranging.as_ref().and_then(|a| a.held().cloned());
     let yard = yard::Yard {
         igloo,
@@ -147,11 +204,15 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
             n if n >= Project::ALL.len() => Growth::Full,
             _ => Growth::Half,
         },
-        pond: standing.iter().any(|(_, at)| matches!(at, Spot::FishingHole | Spot::IceRink)),
+        pond: standing
+            .iter()
+            .any(|(_, at)| matches!(at, Spot::FishingHole | Spot::IceRink)),
         moon: village.uses(Decor::Moon),
-        harbour_path: village.raised.contains(&Goal::Harbour) || goal.is_some_and(|g| g.0 == Goal::Harbour),
+        harbour_path: village.raised.contains(&Goal::Harbour)
+            || goal.is_some_and(|g| g.0 == Goal::Harbour),
     };
-    view.backdrop.paint(ui.painter(), layout, built, if awake { 1.0 } else { 0.35 });
+    view.backdrop
+        .paint(ui.painter(), layout, built, if awake { 1.0 } else { 0.35 });
     moon_finish(ui, layout, igloo, time);
 
     let (swing, swinging) = sites::bell(seen.friends.came_at());
@@ -163,24 +224,51 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     let mut in_village = Vec::new();
     let mut igloos = Vec::new();
     for &(plot, friend) in &plots.drawn {
-        let Some(plot) = layout.plots.get(plot).copied() else { continue };
-        let kept = settings.get().village_plots.iter().find(|p| p.key == others[friend].key);
+        let Some(plot) = layout.plots.get(plot).copied() else {
+            continue;
+        };
+        let kept = settings
+            .get()
+            .village_plots
+            .iter()
+            .find(|p| p.key == others[friend].key);
         let away = order::away_words(kept.map_or("", |p| &p.here), &today);
         let who = first + friend;
-        in_village.push(friends::add(ui, &mut stage, &painter, who, &places[who], plot, &away, moves));
+        in_village.push(friends::add(
+            ui,
+            &mut stage,
+            &painter,
+            who,
+            &places[who],
+            plot,
+            &away,
+            moves,
+        ));
         igloos.push(layout.rect(plot.igloo, vec2(84.0, 44.0)));
     }
     let rest: Vec<usize> = plots.rest.iter().map(|f| first + f).collect();
-    let more = layout.plots.last().filter(|_| !rest.is_empty()).map(|plot| friends::add_more(&mut stage, *plot, rest.len()));
+    let more = layout
+        .plots
+        .last()
+        .filter(|_| !rest.is_empty())
+        .map(|plot| friends::add_more(&mut stage, *plot, rest.len()));
     yard.paths(&mut stage, &igloos);
     stage.home(awake);
     if let Some(arranging) = &arranging {
-        arrange::ground(&mut stage, arranging, &yard, &things, ui.input(|i| i.pointer.interact_pos()));
+        arrange::ground(
+            &mut stage,
+            arranging,
+            &yard,
+            &things,
+            ui.input(|i| i.pointer.interact_pos()),
+        );
     }
     yard.add(&mut stage);
     let foot = moment.as_ref().map_or(pal, |m| m.now().0);
     if let Some(moment) = &moment {
-        stage.stand_buddy(moment.dressed, scene::PAL, moment.now().1, |painter, _| moment.paint(painter));
+        stage.stand_buddy(moment.dressed, scene::PAL, moment.now().1, |painter, _| {
+            moment.paint(painter)
+        });
     }
     if let Some(me) = places.first().filter(|_| first == 1) {
         let name = stage.home_name(igloo.uses(Item::PaperStar));
@@ -189,31 +277,61 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     }
     let home = stage.home_rect();
     let placed = stage.paint(&painter);
-    ui.ctx().data_mut(|d| d.insert_temp(names_id(), friends::names(&in_village, &placed)));
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(names_id(), friends::names(&in_village, &placed)));
 
     if village.built(Project::GreatSpruce) {
         let at = scene::project(Project::GreatSpruce);
-        friends::baubles(&painter, layout.rect(at, scene::project_sticker(Project::GreatSpruce).size()), &places);
+        friends::baubles(
+            &painter,
+            layout.rect(at, scene::project_sticker(Project::GreatSpruce).size()),
+            &places,
+        );
     }
     let bandstand = seen.playing && village.built(Project::Bandstand);
     if bandstand {
         sites::bandstand_notes(&painter, layout, time);
     }
     let (lantern, sparkler, cocoa) = yard::once(places.first().filter(|_| first == 1));
-    yard.front(&painter, layout, foot, stand.k, lantern, sparkler && moment.is_some(), cocoa);
+    yard.front(
+        &painter,
+        layout,
+        foot,
+        stand.k,
+        lantern,
+        sparkler && moment.is_some(),
+        cocoa,
+    );
     // A burst also plays while the window isn't focused; with movement off it
     // stands still until its time is up.
     if let Some(burst) = &seen.burst {
-        let sky = Rect::from_center_size(layout.scene.center_top() + vec2(0.0, layout.scene.height() * 0.16), vec2(300.0, 200.0) * (layout.scale * 1.6).max(0.5));
-        village_row::paint_burst(&painter, sky, burst.since, moves.then(|| ui.input(|i| i.time)));
-        let next = if moves { village_row::FRAME } else { f64::from((BURST_SECS - burst.since).max(0.1)) };
-        ui.ctx().request_repaint_after(Duration::from_secs_f64(next));
+        let sky = Rect::from_center_size(
+            layout.scene.center_top() + vec2(0.0, layout.scene.height() * 0.16),
+            vec2(300.0, 200.0) * (layout.scale * 1.6).max(0.5),
+        );
+        village_row::paint_burst(
+            &painter,
+            sky,
+            burst.since,
+            moves.then(|| ui.input(|i| i.time)),
+        );
+        let next = if moves {
+            village_row::FRAME
+        } else {
+            f64::from((BURST_SECS - burst.since).max(0.1))
+        };
+        ui.ctx()
+            .request_repaint_after(Duration::from_secs_f64(next));
     }
 
     // What is clicked: the group's sites, the friends, then the player's own.
     // While arranging, only the yard answers.
     let still = arranging.is_none() && picture.is_none();
-    let mut nav = if picture.is_none() { sites::after(ui, raising, &placed, can_go && still) } else { None };
+    let mut nav = if picture.is_none() {
+        sites::after(ui, raising, &placed, can_go && still)
+    } else {
+        None
+    };
     let mut clicked = friends::after(ui, in_village, &places, &placed, still);
     if still {
         yard.name_older(ui, layout);
@@ -239,10 +357,12 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     if time.is_some() {
         let smoke = others.iter().any(|f| f.here);
         if swinging || bandstand || smoke || yard.moving() {
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(village_row::FRAME));
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(village_row::FRAME));
         }
         if let Some(wait) = yard.next_wave() {
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(wait));
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(wait));
         }
     }
 
@@ -252,16 +372,40 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     };
     // Ellie Mae's rounds are on the clear snow left of the bear's door; with
     // things set out before her she keeps behind them, by the bear's side.
-    let taken = standing.iter().any(|(_, at)| matches!(at, Spot::Sled | Spot::Chair | Spot::Campfire));
-    let (x, y) = if taken { (262.0, 1095.0) } else { (435.0, 1112.0) };
+    let taken = standing
+        .iter()
+        .any(|(_, at)| matches!(at, Spot::Sled | Spot::Chair | Spot::Campfire));
+    let (x, y) = if taken {
+        (262.0, 1095.0)
+    } else {
+        (435.0, 1112.0)
+    };
     let rounds = layout.to_screen(scene::Group::Yard, x, y);
     let k = stand.k * 0.62;
     // Her rounds begin 40 units in from the left of her own stage.
-    let keeper = Stand { foot: egui::pos2(rounds.x + k * (524.0 - 40.0), rounds.y), k };
+    let keeper = Stand {
+        foot: egui::pos2(rounds.x + k * (524.0 - 40.0), rounds.y),
+        k,
+    };
     let igloo_box = banada_ui::buddy::igloo_box(home);
     match &mut arranging {
-        Some(arranging) => nav = arrange::show(ui, arranging, &yard, &things, layout, &placed, can_go).or(nav),
-        None => nav = buddy.after_home(ui, settings, &door, moment, keeper, layout.scene, layout.sign(), igloo_box).or(nav),
+        Some(arranging) => {
+            nav = arrange::show(ui, arranging, &yard, &things, layout, &placed, can_go).or(nav)
+        }
+        None => {
+            nav = buddy
+                .after_home(
+                    ui,
+                    settings,
+                    &door,
+                    moment,
+                    keeper,
+                    layout.scene,
+                    layout.sign(),
+                    igloo_box,
+                )
+                .or(nav)
+        }
     }
     buddy.arranging = arranging;
     buddy.village = view;
@@ -282,13 +426,23 @@ fn home_line(me: &lineup::Place, buddy: &str, awake: bool) -> String {
 
 /// The finish bought for the moon lies over the one in the sky.
 fn moon_finish(ui: &egui::Ui, layout: &Layout, igloo: &IglooSave, time: Option<f64>) {
-    let coat = crate::games::finishes::shown(&igloo.finishes, crate::games::finishes::Thing::Decor(Decor::Moon));
+    let coat = crate::games::finishes::shown(
+        &igloo.finishes,
+        crate::games::finishes::Thing::Decor(Decor::Moon),
+    );
     if coat == 0 || !igloo.village.uses(Decor::Moon) {
         return;
     }
     let middle = layout.scene.min + scene::MOON.to_vec2() * layout.scale;
     kit::finish::paint(ui.painter(), coat, time, |painter| {
         let k = layout.scale * 2.0;
-        village_art::paint_at(painter, Piece::Decor(Decor::Moon), middle + vec2(-1.0, 38.0) * k, k, Color32::TRANSPARENT, Default::default());
+        village_art::paint_at(
+            painter,
+            Piece::Decor(Decor::Moon),
+            middle + vec2(-1.0, 38.0) * k,
+            k,
+            Color32::TRANSPARENT,
+            Default::default(),
+        );
     });
 }

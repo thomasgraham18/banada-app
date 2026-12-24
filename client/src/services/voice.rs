@@ -38,7 +38,10 @@ impl Voice {
     }
 
     pub fn note(&self) -> Option<&'static str> {
-        self.note.as_ref().filter(|n| n.at.elapsed() < SHOWN).map(|n| n.words)
+        self.note
+            .as_ref()
+            .filter(|n| n.at.elapsed() < SHOWN)
+            .map(|n| n.words)
     }
 
     /// Send the song, on a thread of its own.
@@ -78,18 +81,28 @@ impl Voice {
     }
 
     fn say(&mut self, words: &'static str) {
-        self.note = Some(Note { words, at: Instant::now() });
+        self.note = Some(Note {
+            words,
+            at: Instant::now(),
+        });
     }
 }
 
 fn post(song: &VoicePlay) -> Reply {
     let answer = account::social_server().and_then(|(server, turn)| {
-        let (status, body) = server.post_answer("/voice", &serde_json::to_value(song).unwrap_or_default())?;
+        let (status, body) =
+            server.post_answer("/voice", &serde_json::to_value(song).unwrap_or_default())?;
         account::heard(status, turn);
         Ok((status, body))
     });
     match answer {
-        Ok((status, body)) => (status, serde_json::from_slice::<VoiceAnswer>(&body).ok().filter(|_| status == 200).map(|a| a.result)),
+        Ok((status, body)) => (
+            status,
+            serde_json::from_slice::<VoiceAnswer>(&body)
+                .ok()
+                .filter(|_| status == 200)
+                .map(|a| a.result),
+        ),
         Err(e) => {
             log::info(format!("play in voice: {e}"));
             (0, None)
@@ -120,9 +133,16 @@ mod tests {
     #[test]
     fn only_a_song_the_bot_took_stops_the_player() {
         let ctx = egui::Context::default();
-        for (result, taken) in [(VoiceResult::Playing, true), (VoiceResult::Queued, true), (VoiceResult::NotInVoice, false)] {
+        for (result, taken) in [
+            (VoiceResult::Playing, true),
+            (VoiceResult::Queued, true),
+            (VoiceResult::NotInVoice, false),
+        ] {
             let (tell, told) = mpsc::channel();
-            let mut voice = Voice { asking: Some((told, VoicePlay::default())), note: None };
+            let mut voice = Voice {
+                asking: Some((told, VoicePlay::default())),
+                note: None,
+            };
             assert_eq!(voice.poll(&ctx), None);
             assert!(voice.busy());
             tell.send((200, Some(result))).unwrap();

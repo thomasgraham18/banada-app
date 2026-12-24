@@ -95,7 +95,9 @@ impl SendFiles {
         let owner = self.owner().to_owned();
         let tell = self.outcomes.0.clone();
         let name = format!("Sending {} to {owner}", plural(items.len(), "file"));
-        let task = cx.tasks.spawn(name, move |r| run(r, &items, &batch, &note, &owner, &tell));
+        let task = cx
+            .tasks
+            .spawn(name, move |r| run(r, &items, &batch, &note, &owner, &tell));
         cx.tasks.counts_as(task, Deed::Tool(Tool::Send));
         cx.tasks.keep_private(task);
         self.running = Some(task);
@@ -105,7 +107,10 @@ impl SendFiles {
     fn perform(&mut self, cx: &mut Cx, action: Action) {
         match action {
             Action::Pick => {
-                if let Some(paths) = rfd::FileDialog::new().set_title("Choose files to send").pick_files() {
+                if let Some(paths) = rfd::FileDialog::new()
+                    .set_title("Choose files to send")
+                    .pick_files()
+                {
                     self.message = self.outbox.add(paths);
                 }
             }
@@ -118,7 +123,14 @@ impl SendFiles {
 }
 
 /// The task: send every file, and say how each went.
-fn run(r: &Reporter, items: &[Item], batch: &str, note: &str, owner: &str, tell: &Sender<Outcome>) -> Ended {
+fn run(
+    r: &Reporter,
+    items: &[Item],
+    batch: &str,
+    note: &str,
+    owner: &str,
+    tell: &Sender<Outcome>,
+) -> Ended {
     let (server, turn) = match crate::services::account::social_server() {
         Ok(s) => s,
         Err(e) => return Ended::Failed(e.user_message()),
@@ -153,10 +165,19 @@ fn run(r: &Reporter, items: &[Item], batch: &str, note: &str, owner: &str, tell:
                     sender.cancel.store(true, Ordering::Relaxed);
                 }
                 let sent = before + sender.sent.load(Ordering::Relaxed);
-                r.progress(Some(if total == 0 { 1.0 } else { sent as f32 / total as f32 }), status.as_str());
+                r.progress(
+                    Some(if total == 0 {
+                        1.0
+                    } else {
+                        sent as f32 / total as f32
+                    }),
+                    status.as_str(),
+                );
                 thread::sleep(Duration::from_millis(100));
             }
-            sending.join().unwrap_or(Err(SendError::Offline("it crashed".into())))
+            sending
+                .join()
+                .unwrap_or(Err(SendError::Offline("it crashed".into())))
         });
         before += item.size;
         if matches!(result, Err(SendError::SignInFirst)) {
@@ -164,17 +185,29 @@ fn run(r: &Reporter, items: &[Item], batch: &str, note: &str, owner: &str, tell:
         }
         let stop = result.as_ref().is_err_and(SendError::stops_all);
         let result = result.map_err(|e| {
-            crate::services::log::error_local(format!("send files: {} ({} bytes): {e:?}", item.name, item.size));
+            crate::services::log::error_local(format!(
+                "send files: {} ({} bytes): {e:?}",
+                item.name, item.size
+            ));
             // For the log that is sent: what went wrong, not which file.
             let kind = format!("{e:?}");
             let kind = kind.split(['(', ' ']).next().unwrap_or_default();
-            crate::services::log::info(format!("send files: a file of {} bytes didn't go: {kind}", item.size));
+            crate::services::log::info(format!(
+                "send files: a file of {} bytes didn't go: {kind}",
+                item.size
+            ));
             last_problem = e.message(owner);
             let stopped = matches!(e, SendError::Cancelled);
-            Failure { why: (!stopped).then(|| last_problem.clone()), starts_over: e.starts_over() }
+            Failure {
+                why: (!stopped).then(|| last_problem.clone()),
+                starts_over: e.starts_over(),
+            }
         });
         arrived += usize::from(result.is_ok());
-        let _ = tell.send(Outcome { upload: item.upload.clone(), result });
+        let _ = tell.send(Outcome {
+            upload: item.upload.clone(),
+            result,
+        });
         if stop {
             break;
         }
@@ -233,17 +266,28 @@ impl Feature for SendFiles {
     fn poll(&mut self, cx: &mut Cx) {
         while let Ok(Outcome { upload, result }) = self.outcomes.1.try_recv() {
             match result {
-                Ok(()) => self.outbox.arrived(&upload, crate::services::local_timestamp()),
+                Ok(()) => self
+                    .outbox
+                    .arrived(&upload, crate::services::local_timestamp()),
                 Err(f) => self.outbox.failed(&upload, f.why, f.starts_over),
             }
         }
-        if self.running.is_some_and(|t| cx.tasks.get(t).is_none_or(|t| !t.running())) {
+        if self
+            .running
+            .is_some_and(|t| cx.tasks.get(t).is_none_or(|t| !t.running()))
+        {
             self.running = None;
         }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
-        let dropped: Vec<PathBuf> = ui.ctx().input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        let dropped: Vec<PathBuf> = ui.ctx().input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .collect()
+        });
         if !dropped.is_empty() {
             self.message = self.outbox.add(dropped);
         }
@@ -259,7 +303,10 @@ impl Feature for SendFiles {
 
 impl SendFiles {
     fn draw(&mut self, ui: &mut egui::Ui, cx: &Cx, action: &mut Option<Action>) {
-        let subtitle = format!("Screenshots, worlds, logs or anything else, straight to {}. Up to 2 GB a file.", self.owner());
+        let subtitle = format!(
+            "Screenshots, worlds, logs or anything else, straight to {}. Up to 2 GB a file.",
+            self.owner()
+        );
         kit::page_header(ui, "Send files", Some(&subtitle), |_| ());
         // With nothing sent yet there is only the one column to fill.
         let sent = self.outbox.sent().next().is_some();
@@ -286,7 +333,9 @@ impl SendFiles {
     }
 
     fn draw_sending(&self, ui: &mut egui::Ui, cx: &Cx, action: &mut Option<Action>) {
-        let Some(task) = self.running.and_then(|t| cx.tasks.get(t)) else { return };
+        let Some(task) = self.running.and_then(|t| cx.tasks.get(t)) else {
+            return;
+        };
         ui.add_space(space::L);
         kit::card(ui, |ui| {
             let ((), cancel) = kit::split_row(
@@ -297,7 +346,11 @@ impl SendFiles {
                 |ui| {
                     let cancel = task.cancellable && kit::small_button(ui, "Cancel", true);
                     if let Some(f) = task.fraction {
-                        ui.label(RichText::new(format!("{:.0}%", f * 100.0)).font(kit::mono(12.0)).color(kit::pal::muted()));
+                        ui.label(
+                            RichText::new(format!("{:.0}%", f * 100.0))
+                                .font(kit::mono(12.0))
+                                .color(kit::pal::muted()),
+                        );
                     }
                     cancel
                 },
@@ -310,7 +363,10 @@ impl SendFiles {
     }
 
     fn draw_waiting(&mut self, ui: &mut egui::Ui, action: &mut Option<Action>) {
-        let (count, bytes) = self.outbox.waiting().fold((0, 0), |(n, b), i| (n + 1, b + i.size));
+        let (count, bytes) = self
+            .outbox
+            .waiting()
+            .fold((0, 0), |(n, b), i| (n + 1, b + i.size));
         if count == 0 {
             return;
         }
@@ -327,14 +383,22 @@ impl SendFiles {
                 let ((), remove) = kit::split_row(
                     ui,
                     |ui| {
-                        ui.label(RichText::new(&item.name).font(text_strong(14.0)).color(kit::pal::text()));
+                        ui.label(
+                            RichText::new(&item.name)
+                                .font(text_strong(14.0))
+                                .color(kit::pal::text()),
+                        );
                         if let Some(problem) = &item.problem {
                             ui.label(RichText::new(problem).color(kit::pal::error()));
                         }
                     },
                     |ui| {
                         let remove = kit::link(ui, "Remove", kit::accent(), idle);
-                        ui.label(RichText::new(human_size(item.size)).font(kit::mono(12.0)).color(kit::pal::muted()));
+                        ui.label(
+                            RichText::new(human_size(item.size))
+                                .font(kit::mono(12.0))
+                                .color(kit::pal::muted()),
+                        );
                         remove
                     },
                 );
@@ -344,7 +408,12 @@ impl SendFiles {
             }
             if idle {
                 ui.add_space(space::M);
-                kit::form::text_field_hint(ui, &mut self.note, true, &format!("A note for {owner}, if you like"));
+                kit::form::text_field_hint(
+                    ui,
+                    &mut self.note,
+                    true,
+                    &format!("A note for {owner}, if you like"),
+                );
                 ui.add_space(space::M);
                 let label = format!("Send {} ({})", plural(count, "file"), human_size(bytes));
                 if kit::primary_button(ui, &label, true) {
@@ -358,8 +427,11 @@ impl SendFiles {
         if self.outbox.sent().next().is_none() {
             return;
         }
-        let ((), clear) =
-            kit::split_row(ui, |ui| kit::section_label(ui, "Sent"), |ui| kit::link(ui, "Clear list", kit::accent(), true));
+        let ((), clear) = kit::split_row(
+            ui,
+            |ui| kit::section_label(ui, "Sent"),
+            |ui| kit::link(ui, "Clear list", kit::accent(), true),
+        );
         if clear {
             *action = Some(Action::ClearSent);
         }
@@ -377,7 +449,11 @@ impl SendFiles {
                     |ui| {
                         let when = item.sent.as_deref().unwrap_or("");
                         let line = format!("{} · {when}", human_size(item.size));
-                        ui.label(RichText::new(line).font(kit::mono(12.0)).color(kit::pal::muted()));
+                        ui.label(
+                            RichText::new(line)
+                                .font(kit::mono(12.0))
+                                .color(kit::pal::muted()),
+                        );
                     },
                 );
             }
@@ -388,22 +464,62 @@ impl SendFiles {
 /// The dashed box to drop files on; a click chooses them instead.
 fn drop_zone(ui: &mut egui::Ui) -> bool {
     let hovering = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 130.0), egui::Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Drop files here or click to choose them"));
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), 130.0),
+        egui::Sense::click(),
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            true,
+            "Drop files here or click to choose them",
+        )
+    });
     let lit = hovering || response.hovered();
-    let color = if lit { kit::accent() } else { kit::pal::muted().gamma_multiply(0.6) };
-    let points = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()];
+    let color = if lit {
+        kit::accent()
+    } else {
+        kit::pal::muted().gamma_multiply(0.6)
+    };
+    let points = [
+        rect.left_top(),
+        rect.right_top(),
+        rect.right_bottom(),
+        rect.left_bottom(),
+        rect.left_top(),
+    ];
     let painter = ui.painter();
     if hovering {
         painter.rect_filled(rect, 0.0, kit::accent().gamma_multiply(0.06));
     }
-    painter.extend(egui::Shape::dashed_line(&points, egui::Stroke::new(1.0, color), 4.0, 4.0));
-    let icon = egui::Rect::from_center_size(rect.center() - egui::vec2(0.0, 30.0), egui::Vec2::splat(26.0));
+    painter.extend(egui::Shape::dashed_line(
+        &points,
+        egui::Stroke::new(1.0, color),
+        4.0,
+        4.0,
+    ));
+    let icon = egui::Rect::from_center_size(
+        rect.center() - egui::vec2(0.0, 30.0),
+        egui::Vec2::splat(26.0),
+    );
     kit::paint::icon(painter, icon, kit::Icon::Upload, color);
     let line = |y: f32, words: &str, font, color| {
-        painter.text(rect.center() + egui::vec2(0.0, y), egui::Align2::CENTER_CENTER, words, font, color);
+        painter.text(
+            rect.center() + egui::vec2(0.0, y),
+            egui::Align2::CENTER_CENTER,
+            words,
+            font,
+            color,
+        );
     };
     line(6.0, "Drop files here", text_strong(16.0), kit::pal::text());
-    line(30.0, "or click to choose them", text(14.0), kit::pal::muted());
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    line(
+        30.0,
+        "or click to choose them",
+        text(14.0),
+        kit::pal::muted(),
+    );
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
 }

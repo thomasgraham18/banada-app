@@ -59,7 +59,13 @@ pub(in crate::shell::games) enum Spot {
     SideRight { slot: u8 },
     /// The small row under a place's piles: its hands are `from..from + hands`
     /// of `of`, and this is chip `slot` of `count`.
-    SideUnder { from: u8, hands: u8, of: u8, slot: u8, count: u8 },
+    SideUnder {
+        from: u8,
+        hands: u8,
+        of: u8,
+        slot: u8,
+        count: u8,
+    },
     /// Where Mr. Walrus takes lost chips.
     Walrus,
     /// Where he pays from.
@@ -193,7 +199,11 @@ impl Places {
     pub fn new(rect: Rect) -> Places {
         let (w, h) = (rect.width().max(1.0), rect.height().max(1.0));
         let small = (w / 1240.0).min(h / 900.0) < 0.8;
-        let (bw, bh) = if small { (780.0, 620.0) } else { (1240.0, 900.0) };
+        let (bw, bh) = if small {
+            (780.0, 620.0)
+        } else {
+            (1240.0, 900.0)
+        };
         let s = (w / bw).min(h / bh).min(if small { 9.0 } else { 1.4 });
         let (vw, vh) = (w / s, h / s);
         let e = (vh - bh) * 0.45;
@@ -240,7 +250,11 @@ impl Places {
 
     /// `big` on the big table, `little` on the small one.
     pub fn pick<T>(&self, big: T, little: T) -> T {
-        if self.small { little } else { big }
+        if self.small {
+            little
+        } else {
+            big
+        }
     }
 
     /// Units as points.
@@ -287,10 +301,22 @@ impl Places {
                 let of = usize::from(of);
                 // (On the small table split bets stay on the line, to leave
                 // the side chips' row under them clear of the move clock.)
-                pos2(self.hand_x(usize::from(hand), of), self.pile + if of > 1 { self.pick(18.0, 0.0) } else { 0.0 })
+                pos2(
+                    self.hand_x(usize::from(hand), of),
+                    self.pile + if of > 1 { self.pick(18.0, 0.0) } else { 0.0 },
+                )
             }
-            Spot::SideRight { slot } => pos2(self.cx + self.pick(100.0, 66.0) + f32::from(slot) * self.pick(70.0, 48.0), self.pile + self.pick(5.0, 3.0)),
-            Spot::SideUnder { from, hands, of, slot, count } => {
+            Spot::SideRight { slot } => pos2(
+                self.cx + self.pick(100.0, 66.0) + f32::from(slot) * self.pick(70.0, 48.0),
+                self.pile + self.pick(5.0, 3.0),
+            ),
+            Spot::SideUnder {
+                from,
+                hands,
+                of,
+                slot,
+                count,
+            } => {
                 let (of, hands) = (usize::from(of), usize::from(hands.max(1)));
                 let first = self.hand_x(usize::from(from), of);
                 let last = self.hand_x(usize::from(from) + hands - 1, of);
@@ -298,11 +324,17 @@ impl Places {
                 let room = self.column(of) * hands as f32;
                 let count = f32::from(count.max(1));
                 let step = self.pick(52.0_f32, 42.0).min(room / count);
-                pos2((first + last) / 2.0 + step * (f32::from(slot) - (count - 1.0) / 2.0), self.pile + self.pick(68.0, 32.0))
+                pos2(
+                    (first + last) / 2.0 + step * (f32::from(slot) - (count - 1.0) / 2.0),
+                    self.pile + self.pick(68.0, 32.0),
+                )
             }
             Spot::Walrus => pos2(self.cx, self.yb),
             Spot::Pay => pos2(self.cx, self.yb + 10.0),
-            Spot::Me => pos2(self.cx - self.pick(340.0, 208.0), self.spot + self.pick(134.0, 72.0)),
+            Spot::Me => pos2(
+                self.cx - self.pick(340.0, 208.0),
+                self.spot + self.pick(134.0, 72.0),
+            ),
             Spot::Buddy(i) => self.seat(usize::from(i)).0,
             Spot::Seat(i) => self.seat(usize::from(i)).1 + vec2(0.0, self.pick(34.0, 22.0)),
         }
@@ -312,7 +344,10 @@ impl Places {
 
     /// The middle of a chip of the rack, 0 to 2.
     pub fn rack_chip(&self, i: usize) -> Pos2 {
-        pos2(self.cx + (i as f32 - 1.0) * self.pick(118.0, 78.0), self.rack)
+        pos2(
+            self.cx + (i as f32 - 1.0) * self.pick(118.0, 78.0),
+            self.rack,
+        )
     }
 
     /// Undo, Clear, ×2, Max.
@@ -321,24 +356,41 @@ impl Places {
         let bx = 1.5 * self.pick(118.0, 78.0) + self.pick(6.0, 0.0);
         let at = |x: f32, y: f32| Rect::from_min_size(pos2(x, y), vec2(bw, bh));
         let (left, right) = (self.cx - bx - bw, self.cx + bx);
-        [at(left, self.rack - bh - 2.0), at(left, self.rack + 3.0), at(right, self.rack - bh - 2.0), at(right, self.rack + 3.0)]
+        [
+            at(left, self.rack - bh - 2.0),
+            at(left, self.rack + 3.0),
+            at(right, self.rack - bh - 2.0),
+            at(right, self.rack + 3.0),
+        ]
     }
 
     /// The coral button.
     pub fn coral(&self) -> Rect {
         let w = self.pick(300.0, 250.0);
-        Rect::from_min_size(pos2(self.cx - w / 2.0, self.act + self.pick(4.0, 3.0)), vec2(w, self.pick(76.0, 58.0)))
+        Rect::from_min_size(
+            pos2(self.cx - w / 2.0, self.act + self.pick(4.0, 3.0)),
+            vec2(w, self.pick(76.0, 58.0)),
+        )
     }
 
     /// The betting clock's bar.
     pub fn bet_clock(&self) -> Rect {
         let w = self.pick(330.0, 220.0);
-        Rect::from_min_size(pos2(self.cx - w / 2.0, self.clock), vec2(w, self.pick(6.0, 5.0)))
+        Rect::from_min_size(
+            pos2(self.cx - w / 2.0, self.clock),
+            vec2(w, self.pick(6.0, 5.0)),
+        )
     }
 
     /// The thin clock over the moves.
     pub fn move_clock(&self) -> Rect {
-        Rect::from_min_size(pos2(self.cx - self.pick(252.0, 258.0), self.act - self.pick(14.0, 9.0)), vec2(self.pick(504.0, 516.0), 4.0))
+        Rect::from_min_size(
+            pos2(
+                self.cx - self.pick(252.0, 258.0),
+                self.act - self.pick(14.0, 9.0),
+            ),
+            vec2(self.pick(504.0, 516.0), 4.0),
+        )
     }
 
     /// The middle of a place's bet ring. The outer places stand higher along
@@ -347,7 +399,11 @@ impl Places {
         if place == Place::Middle {
             return pos2(self.cx, self.spot);
         }
-        let dx = if self.small { 190.0 } else { (0.6 * self.rx).clamp(300.0, 330.0) };
+        let dx = if self.small {
+            190.0
+        } else {
+            (0.6 * self.rx).clamp(300.0, 330.0)
+        };
         // A few units under the drawing's 560 and 350, so that an outer place's
         // middle tab stays clear of Undo, Clear, ×2 and Max.
         let y = self.pick(572.0, 354.0) + self.e;
@@ -383,7 +439,9 @@ impl Places {
     /// How wide each of `of` hands' columns is.
     pub fn column(&self, of: usize) -> f32 {
         match of {
-            0 | 1 => self.pick(1.5 * self.rx, 1.55 * self.rx).min(self.pick(760.0, 480.0)),
+            0 | 1 => self
+                .pick(1.5 * self.rx, 1.55 * self.rx)
+                .min(self.pick(760.0, 480.0)),
             2 => 2.0 * self.pick(150.0, 104.0),
             n => self.pick((1.5 * self.rx).min(760.0), (1.55 * self.rx).min(480.0)) / n as f32,
         }
@@ -427,7 +485,10 @@ impl Places {
         let dw = self.dealer_w;
         let step = (dw * 1.08_f32).min(self.pick(230.0, 140.0) / (n - 1) as f32);
         let x0 = self.cx - (dw + step) / 2.0;
-        Rect::from_min_size(pos2(x0 + step * i as f32, self.dealer_y), vec2(dw, dw * 1.4))
+        Rect::from_min_size(
+            pos2(x0 + step * i as f32, self.dealer_y),
+            vec2(dw, dw * 1.4),
+        )
     }
 
     /// Where the moves stand, one rectangle for each of `can`, in the drawing's
@@ -439,11 +500,17 @@ impl Places {
             .map(|&m| {
                 let (x, y, w, h) = if self.small {
                     if m.big() {
-                        (self.cx - 258.0 + if m == Move::Stand { 264.0 } else { 0.0 }, self.act, 252.0, 54.0)
+                        (
+                            self.cx - 258.0 + if m == Move::Stand { 264.0 } else { 0.0 },
+                            self.act,
+                            252.0,
+                            54.0,
+                        )
                     } else {
                         let n = small_others as f32;
                         let w = ((516.0 - 10.0 * (n - 1.0)) / n).min(204.0);
-                        let x = self.cx - (w * n + 10.0 * (n - 1.0)) / 2.0 + other as f32 * (w + 10.0);
+                        let x =
+                            self.cx - (w * n + 10.0 * (n - 1.0)) / 2.0 + other as f32 * (w + 10.0);
                         other += 1;
                         (x, self.act + 63.0, w, 44.0)
                     }
@@ -455,14 +522,24 @@ impl Places {
                         Move::Split => self.cx + 264.0,
                         // Beside Split it would pass the edge of the narrowest big
                         // table by 4 units: it comes in that much.
-                        Move::Surrender => (self.cx + if can.contains(&Move::Split) { 448.0 } else { 264.0 }).min(self.vw - 178.0),
+                        Move::Surrender => (self.cx
+                            + if can.contains(&Move::Split) {
+                                448.0
+                            } else {
+                                264.0
+                            })
+                        .min(self.vw - 178.0),
                     };
                     let w = match m {
                         Move::Hit | Move::Stand => 246.0,
                         Move::Double => 192.0,
                         _ => 176.0,
                     };
-                    if m.big() { (x, self.act, w, 82.0) } else { (x, self.act + 9.0, w, 64.0) }
+                    if m.big() {
+                        (x, self.act, w, 82.0)
+                    } else {
+                        (x, self.act + 9.0, w, 64.0)
+                    }
                 };
                 Rect::from_min_size(pos2(x, y), vec2(w, h))
             })
@@ -475,7 +552,12 @@ impl Places {
     pub fn seat(&self, i: usize) -> (Pos2, Pos2) {
         let (side, deg) = SEATS[i.min(SEATS.len() - 1)];
         let a = deg.to_radians();
-        let at = |k: f32| pos2(self.cx + side * k * self.rx * a.cos(), self.cy + k * self.ry * a.sin());
+        let at = |k: f32| {
+            pos2(
+                self.cx + side * k * self.rx * a.cos(),
+                self.cy + k * self.ry * a.sin(),
+            )
+        };
         let mut buddy = at(1.0 + self.pick(92.0, 58.0) / self.rx);
         buddy.y += self.pick(26.0, 16.0);
         let mut cards = at(self.pick(0.76, 0.77));
@@ -510,7 +592,10 @@ impl Places {
         if hands >= if self.small { 2 } else { 4 } {
             return None;
         }
-        let foot = pos2(self.cx - self.pick(340.0, 208.0), self.spot + self.pick(134.0, 72.0));
+        let foot = pos2(
+            self.cx - self.pick(340.0, 208.0),
+            self.spot + self.pick(134.0, 72.0),
+        );
         Some(buddy(foot, self.pick(126.0, 78.0)))
     }
 
@@ -524,7 +609,13 @@ impl Places {
 
     /// The speech bubble's top left and the most it is wide.
     pub fn bubble(&self) -> (Pos2, f32) {
-        (pos2(self.cx + self.pick(205.0, 122.0), self.yb - self.pick(176.0, 98.0)), self.pick(215.0, 190.0))
+        (
+            pos2(
+                self.cx + self.pick(205.0, 122.0),
+                self.yb - self.pick(176.0, 98.0),
+            ),
+            self.pick(215.0, 190.0),
+        )
     }
 
     /// Everything a hand or a bet can cover, for tests.

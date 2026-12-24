@@ -30,7 +30,9 @@ pub struct Cx<'a> {
 pub enum GameServer {
     Asleep,
     /// Up, with this many playing.
-    Awake { players: u32 },
+    Awake {
+        players: u32,
+    },
 }
 
 /// A feature's card on Home.
@@ -162,18 +164,20 @@ pub fn merge_fresh<T>(
 ) -> Vec<T> {
     fresh
         .into_iter()
-        .map(|mut item| match old.iter().position(|o| key(o) == key(&item)) {
-            Some(i) => {
-                let o = old.swap_remove(i);
-                if !ok(&item) && ok(&o) {
-                    o
-                } else {
-                    carry(o, &mut item);
-                    item
+        .map(
+            |mut item| match old.iter().position(|o| key(o) == key(&item)) {
+                Some(i) => {
+                    let o = old.swap_remove(i);
+                    if !ok(&item) && ok(&o) {
+                        o
+                    } else {
+                        carry(o, &mut item);
+                        item
+                    }
                 }
-            }
-            None => item,
-        })
+                None => item,
+            },
+        )
         .collect()
 }
 
@@ -297,11 +301,17 @@ mod tests {
         let fresh = vec![("a", false, 0), ("b", true, 0), ("new", false, 0)];
         // a: fresh is broken, old kept. b: fresh taken, screen state carried.
         // new: added even though broken. gone: dropped.
-        assert_eq!(merge(old, fresh), vec![("a", true, 7), ("b", true, 8), ("new", false, 0)]);
+        assert_eq!(
+            merge(old, fresh),
+            vec![("a", true, 7), ("b", true, 8), ("new", false, 0)]
+        );
     }
 
     #[test]
     fn a_good_reload_replaces_a_broken_row() {
-        assert_eq!(merge(vec![("a", false, 3)], vec![("a", true, 0)]), vec![("a", true, 3)]);
+        assert_eq!(
+            merge(vec![("a", false, 3)], vec![("a", true, 0)]),
+            vec![("a", true, 3)]
+        );
     }
 }

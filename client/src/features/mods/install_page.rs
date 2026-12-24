@@ -138,14 +138,23 @@ impl InstallPage {
         };
         let show = |f: &str| f.replace('/', "\\");
         match p {
-            Progress::Downloading { done, total, file, reusing } => {
+            Progress::Downloading {
+                done,
+                total,
+                file,
+                reusing,
+            } => {
                 self.phase = 0;
                 self.reusing = reusing;
                 self.fraction = ratio(done as f64, total as f64);
                 self.file = show(&file);
                 self.log_once(
                     "fetch",
-                    format!("fetching {} ({})", plural(self.file_count, "file"), human_size(total)),
+                    format!(
+                        "fetching {} ({})",
+                        plural(self.file_count, "file"),
+                        human_size(total)
+                    ),
                 );
                 if done == total {
                     self.log_once("fetched", format!("downloaded {}", human_size(total)));
@@ -260,7 +269,9 @@ pub(super) fn draw_install_page(ui: &mut egui::Ui, page: &InstallPage) -> Option
                         None => format!("Installing {}", page.pack_name),
                         Some(Outcome::Done(_)) => format!("Installed {}", page.pack_name),
                         Some(Outcome::Failed(_)) => format!("Couldn't install {}", page.pack_name),
-                        Some(Outcome::Cancelled(_)) => format!("Install of {} cancelled", page.pack_name),
+                        Some(Outcome::Cancelled(_)) => {
+                            format!("Install of {} cancelled", page.pack_name)
+                        }
                     };
                     kit::heading(ui, &title);
                     ui.add_space(space::L);
@@ -278,12 +289,18 @@ pub(super) fn draw_install_page(ui: &mut egui::Ui, page: &InstallPage) -> Option
                             kit::mono_label(ui, &step, 13.0, accent(), 0.1);
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 let percent = format!("{:.0}%", page.overall_fraction() * 100.0);
-                                ui.label(RichText::new(percent).font(regular(13.0)).color(accent()));
+                                ui.label(
+                                    RichText::new(percent).font(regular(13.0)).color(accent()),
+                                );
                             });
                         });
                         ui.add_space(space::M);
                         if running {
-                            kit::progress_bar_live(ui, page.overall_fraction(), ui.available_width());
+                            kit::progress_bar_live(
+                                ui,
+                                page.overall_fraction(),
+                                ui.available_width(),
+                            );
                         } else {
                             kit::progress_bar(ui, page.overall_fraction(), ui.available_width());
                         }
@@ -293,16 +310,25 @@ pub(super) fn draw_install_page(ui: &mut egui::Ui, page: &InstallPage) -> Option
                         } else {
                             page.file.clone()
                         };
-                        ui.label(RichText::new(current).font(regular(12.0)).color(kit::pal::muted()));
+                        ui.label(
+                            RichText::new(current)
+                                .font(regular(12.0))
+                                .color(kit::pal::muted()),
+                        );
                         ui.add_space(space::L);
 
                         // The steps.
                         for i in 0..STEPS.len() {
                             let name = capitalized(page.step_label(i, false));
-                            let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::hover());
+                            let (rect, _) = ui.allocate_exact_size(
+                                Vec2::new(ui.available_width(), 30.0),
+                                Sense::hover(),
+                            );
                             let (mark, color, font) = if failed && i == page.phase {
                                 (StepMark::Failed, kit::pal::text(), kit::text_medium(14.0))
-                            } else if i < page.phase || matches!(page.outcome, Some(Outcome::Done(_))) {
+                            } else if i < page.phase
+                                || matches!(page.outcome, Some(Outcome::Done(_)))
+                            {
                                 (StepMark::Done, kit::pal::text_body(), text(14.0))
                             } else if i == page.phase && running {
                                 (StepMark::Running, kit::pal::text(), kit::text_medium(14.0))
@@ -311,37 +337,49 @@ pub(super) fn draw_install_page(ui: &mut egui::Ui, page: &InstallPage) -> Option
                             };
                             let y = rect.center().y;
                             paint_step_mark(ui, egui::pos2(rect.left() + 8.0, y), mark);
-                            ui.painter().text(egui::pos2(rect.left() + 28.0, y), Align2::LEFT_CENTER, name, font, color);
+                            ui.painter().text(
+                                egui::pos2(rect.left() + 28.0, y),
+                                Align2::LEFT_CENTER,
+                                name,
+                                font,
+                                color,
+                            );
                         }
                     });
                     ui.add_space(space::M);
 
                     // The log.
-                    kit::card_frame().inner_margin(Margin::same(space::M as i8)).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        kit::section_label(ui, "Log");
-                        ui.add_space(space::S);
-                        egui::ScrollArea::vertical()
-                            .max_height(150.0)
-                            .auto_shrink([false, true])
-                            .stick_to_bottom(true)
-                            .show(ui, |ui| {
-                                ui.spacing_mut().item_spacing.y = 4.0;
-                                for line in &page.log {
-                                    ui.label(
-                                        RichText::new(format!("{}  {}", line.time, line.text))
-                                            .font(regular(12.0))
-                                            .color(kit::pal::muted()),
-                                    );
-                                }
-                            });
-                    });
+                    kit::card_frame()
+                        .inner_margin(Margin::same(space::M as i8))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            kit::section_label(ui, "Log");
+                            ui.add_space(space::S);
+                            egui::ScrollArea::vertical()
+                                .max_height(150.0)
+                                .auto_shrink([false, true])
+                                .stick_to_bottom(true)
+                                .show(ui, |ui| {
+                                    ui.spacing_mut().item_spacing.y = 4.0;
+                                    for line in &page.log {
+                                        ui.label(
+                                            RichText::new(format!("{}  {}", line.time, line.text))
+                                                .font(regular(12.0))
+                                                .color(kit::pal::muted()),
+                                        );
+                                    }
+                                });
+                        });
                     ui.add_space(space::L);
 
                     // Footer row: a note (or the result) and the button.
                     ui.horizontal(|ui| {
                         let (note, color) = match &page.outcome {
-                            None => ("Your original files are backed up before anything is copied.".to_string(), kit::pal::muted()),
+                            None => (
+                                "Your original files are backed up before anything is copied."
+                                    .to_string(),
+                                kit::pal::muted(),
+                            ),
                             Some(Outcome::Done(m)) => (m.clone(), kit::pal::mint()),
                             Some(Outcome::Failed(m)) => (m.clone(), kit::pal::error()),
                             Some(Outcome::Cancelled(m)) => (m.clone(), kit::pal::muted()),

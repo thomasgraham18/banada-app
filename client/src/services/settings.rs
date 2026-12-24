@@ -44,24 +44,53 @@ mod editor_tests {
 
     #[test]
     fn starborn_is_saved_with_its_scene_and_the_testing_switch_clears_it() {
-        let mut save = BuddySave { name: "Pixel".into(), night: Some(5), night_played: true, ..BuddySave::default() };
+        let mut save = BuddySave {
+            name: "Pixel".into(),
+            night: Some(5),
+            night_played: true,
+            ..BuddySave::default()
+        };
         let back = lenient_buddy(serde_json::to_value(&save).unwrap());
         assert_eq!((back.night, back.night_played), (Some(5), true));
         let plain = serde_json::to_string(&BuddySave::default()).unwrap();
         assert!(!plain.contains("night"), "{plain}");
         // What another PC sends never takes it away.
-        save.take(&Keep { name: "Pixel".into(), ..Keep::default() });
+        save.take(&Keep {
+            name: "Pixel".into(),
+            ..Keep::default()
+        });
         assert_eq!((save.night, save.night_played), (Some(5), true));
-        save.edit(&Edit { night: Some(false), ..Edit::default() }, 100);
+        save.edit(
+            &Edit {
+                night: Some(false),
+                ..Edit::default()
+            },
+            100,
+        );
         assert_eq!((save.night, save.night_played), (None, false));
-        save.edit(&Edit { night: Some(true), ..Edit::default() }, 200);
+        save.edit(
+            &Edit {
+                night: Some(true),
+                ..Edit::default()
+            },
+            200,
+        );
         assert!(save.night.is_some() && !save.night_played);
     }
 
     #[test]
     fn the_owners_edit_goes_in_and_goes_with_the_account() {
-        let mut save = BuddySave { name: "Pixel".into(), hats: vec![Hat::Toque], wearing: Some(Hat::Toque), styled: 900, ..BuddySave::default() };
-        let buddy = Buddy { species: Species::Bear, ..Buddy::of("x") };
+        let mut save = BuddySave {
+            name: "Pixel".into(),
+            hats: vec![Hat::Toque],
+            wearing: Some(Hat::Toque),
+            styled: 900,
+            ..BuddySave::default()
+        };
+        let buddy = Buddy {
+            species: Species::Bear,
+            ..Buddy::of("x")
+        };
         let edit = Edit {
             name: Some("Comet".into()),
             buddy: Some(buddy),
@@ -70,31 +99,68 @@ mod editor_tests {
             hats: Some(vec!["goggles".into(), "no_such_hat".into()]),
             wearing: Some("goggles".into()),
             purse: None,
-            night: None, worn: None,
+            night: None,
+            worn: None,
         };
         save.edit(&edit, 500);
-        assert_eq!((save.name.as_str(), save.made.buddy, save.made.stage), ("Comet", Some(buddy), Some(Stage::Elder)));
-        assert_eq!((save.hats.clone(), save.wearing), (vec![Hat::Goggles], Some(Hat::Goggles)));
+        assert_eq!(
+            (save.name.as_str(), save.made.buddy, save.made.stage),
+            ("Comet", Some(buddy), Some(Stage::Elder))
+        );
+        assert_eq!(
+            (save.hats.clone(), save.wearing),
+            (vec![Hat::Goggles], Some(Hat::Goggles))
+        );
         assert!(save.styled > 900, "the newer name");
         // Another PC still has the toque: it stays gone.
-        let mut other = Keep { name: "Pixel".into(), hats: vec!["toque".into()], styled: 900, ..Keep::default() };
+        let mut other = Keep {
+            name: "Pixel".into(),
+            hats: vec!["toque".into()],
+            styled: 900,
+            ..Keep::default()
+        };
         other.merge(&save.keep());
-        assert_eq!((other.name.as_str(), other.hats.clone(), other.made), ("Comet", vec!["goggles".to_owned()], save.made));
+        assert_eq!(
+            (other.name.as_str(), other.hats.clone(), other.made),
+            ("Comet", vec!["goggles".to_owned()], save.made)
+        );
         // Back to its real age.
-        save.edit(&Edit { set_stage: true, ..Edit::default() }, 600);
+        save.edit(
+            &Edit {
+                set_stage: true,
+                ..Edit::default()
+            },
+            600,
+        );
         assert_eq!((save.made.stage, save.made.buddy), (None, Some(buddy)));
     }
 
     #[test]
     fn the_owners_edit_puts_things_on_for_show_and_takes_them_off() {
         let mut save = BuddySave::default();
-        let worn = Worn { alien: true, look: 2, ..Worn::default() };
-        save.edit(&Edit { worn: Some(worn), ..Edit::default() }, 500);
+        let worn = Worn {
+            alien: true,
+            look: 2,
+            ..Worn::default()
+        };
+        save.edit(
+            &Edit {
+                worn: Some(worn),
+                ..Edit::default()
+            },
+            500,
+        );
         assert_eq!((save.made.worn, save.made.at), (Some(worn), 500));
         // An edit that says nothing of it leaves it on.
         save.edit(&Edit::default(), 600);
         assert_eq!(save.made.worn, Some(worn));
-        save.edit(&Edit { worn: Some(Worn::default()), ..Edit::default() }, 700);
+        save.edit(
+            &Edit {
+                worn: Some(Worn::default()),
+                ..Edit::default()
+            },
+            700,
+        );
         assert_eq!((save.made.worn, save.made.at), (None, 700));
     }
 }
@@ -234,7 +300,10 @@ pub struct Met {
 impl Met {
     /// The part that goes with the account: who hatched, not why.
     fn outcome(&self) -> Outcome {
-        Outcome { own: self.own, aura: self.aura }
+        Outcome {
+            own: self.own,
+            aura: self.aura,
+        }
     }
 }
 
@@ -253,8 +322,14 @@ impl BuddySave {
             (self.made.stage, self.made.at) = (edit.stage, at);
         }
         if let Some(hats) = &edit.hats {
-            self.hats = Hat::ALL.into_iter().filter(|h| hats.iter().any(|w| w == h.word())).collect();
-            self.wearing = edit.wearing.as_ref().and_then(|w| self.hats.iter().copied().find(|h| h.word() == w));
+            self.hats = Hat::ALL
+                .into_iter()
+                .filter(|h| hats.iter().any(|w| w == h.word()))
+                .collect();
+            self.wearing = edit
+                .wearing
+                .as_ref()
+                .and_then(|w| self.hats.iter().copied().find(|h| h.word() == w));
             self.hats_set = at.max(self.hats_set + 1);
             self.styled = at.max(self.styled + 1);
         }
@@ -273,7 +348,9 @@ impl BuddySave {
     /// their PCs.
     pub fn style(&mut self, change: impl FnOnce(&mut BuddySave)) {
         change(self);
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
         self.styled = now.max(self.styled + 1);
     }
 
@@ -347,8 +424,16 @@ impl BuddySave {
         self.chosen |= keep.chosen;
         banada_core::account::move_in(&mut self.residents, &keep.residents);
         // What another PC knows without the answers: those never leave it.
-        if let Some(o) = keep.met.filter(|o| self.met.as_ref().map(Met::outcome) != Some(*o)) {
-            self.met = Some(Met { answers: None, traits: Vec::new(), own: o.own, aura: o.aura });
+        if let Some(o) = keep
+            .met
+            .filter(|o| self.met.as_ref().map(Met::outcome) != Some(*o))
+        {
+            self.met = Some(Met {
+                answers: None,
+                traits: Vec::new(),
+                own: o.own,
+                aura: o.aura,
+            });
         }
     }
 }
@@ -623,7 +708,10 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         discord_show_game: take(&mut fields, "discord_show_game"),
         optins_seen: take(&mut fields, "optins_seen"),
         skip_unhinged: take(&mut fields, "skip_unhinged"),
-        buddy: fields.remove("buddy").map(lenient_buddy).unwrap_or_default(),
+        buddy: fields
+            .remove("buddy")
+            .map(lenient_buddy)
+            .unwrap_or_default(),
         account: take(&mut fields, "account"),
         buddy_of: take(&mut fields, "buddy_of"),
         buddy_wipe: take(&mut fields, "buddy_wipe"),
@@ -643,13 +731,18 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
 /// The same for the buddy: a hat from a newer version must not cost the
 /// player a year of days.
 fn lenient_buddy(value: serde_json::Value) -> BuddySave {
-    let serde_json::Value::Object(mut fields) = value else { return BuddySave::default() };
+    let serde_json::Value::Object(mut fields) = value else {
+        return BuddySave::default();
+    };
     let mut take = |name: &str| fields.remove(name).unwrap_or_default();
     fn read<T: serde::de::DeserializeOwned + Default>(v: serde_json::Value) -> T {
         serde_json::from_value(v).unwrap_or_default()
     }
     fn known<T: serde::de::DeserializeOwned>(v: serde_json::Value) -> Vec<T> {
-        read::<Vec<serde_json::Value>>(v).into_iter().filter_map(|h| serde_json::from_value(h).ok()).collect()
+        read::<Vec<serde_json::Value>>(v)
+            .into_iter()
+            .filter_map(|h| serde_json::from_value(h).ok())
+            .collect()
     }
     BuddySave {
         night: read(take("night")),
@@ -766,7 +859,10 @@ impl SettingsStore {
     /// Something happened that counts towards the year (`services::year`).
     /// It isn't part of the settings, and nothing here saves it.
     pub fn note(&mut self, event: year::Event) {
-        self.year.push(year::Note { day: super::local_date(), event });
+        self.year.push(year::Note {
+            day: super::local_date(),
+            event,
+        });
     }
 
     pub fn take_notes(&mut self) -> Vec<year::Note> {
@@ -822,7 +918,10 @@ mod tests {
 
     impl TempDir {
         fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("banada-settings-test-{name}-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!(
+                "banada-settings-test-{name}-{}",
+                std::process::id()
+            ));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
             TempDir(dir)
@@ -849,7 +948,9 @@ mod tests {
             r#"{"start_page": "last_used", "last_page": "mods", "from_the_future": {"x": 1}}"#,
         )
         .unwrap();
-        let Loaded::Ok(mut s) = load(&tmp.0) else { panic!("should load") };
+        let Loaded::Ok(mut s) = load(&tmp.0) else {
+            panic!("should load")
+        };
         assert_eq!(s.start_page, StartPage::LastUsed);
         assert_eq!(s.last_page, "mods");
         assert_eq!(s.downloads_folder, None);
@@ -858,19 +959,27 @@ mod tests {
         s.sign_in_ready = true;
         s.downloads_folder = Some(PathBuf::from(r"D:\Stuff"));
         s.skip_content_checks = true;
-        s.announced_updates.insert("mods/example".into(), "1.2.0".into());
+        s.announced_updates
+            .insert("mods/example".into(), "1.2.0".into());
         save(&tmp.0, &s).unwrap();
         let text = fs::read_to_string(tmp.0.join(FILE)).unwrap();
         assert!(text.contains("from_the_future"), "{text}");
         assert!(!tmp.0.join(format!("{FILE}.tmp")).exists());
-        let Loaded::Ok(again) = load(&tmp.0) else { panic!() };
+        let Loaded::Ok(again) = load(&tmp.0) else {
+            panic!()
+        };
         assert_eq!(again, s);
     }
 
     #[test]
     fn the_install_id_and_its_switch_survive_a_round_trip() {
         let tmp = TempDir::new("usage-id");
-        let s = Settings { install_id: "0123456789abcdef0123456789abcdef".into(), skip_usage_id: true, hide_from_discord: true, ..Settings::default() };
+        let s = Settings {
+            install_id: "0123456789abcdef0123456789abcdef".into(),
+            skip_usage_id: true,
+            hide_from_discord: true,
+            ..Settings::default()
+        };
         save(&tmp.0, &s).unwrap();
         assert_eq!(load(&tmp.0), Loaded::Ok(s));
     }
@@ -879,15 +988,30 @@ mod tests {
     fn the_theme_is_kept_and_anything_else_is_igloo() {
         let tmp = TempDir::new("theme");
         assert_eq!(Settings::default().theme, Theme::Igloo);
-        let s = Settings { theme: Theme::Dark, ..Settings::default() };
+        let s = Settings {
+            theme: Theme::Dark,
+            ..Settings::default()
+        };
         save(&tmp.0, &s).unwrap();
-        assert!(fs::read_to_string(tmp.0.join(FILE)).unwrap().contains(r#""theme": "dark""#));
+        assert!(fs::read_to_string(tmp.0.join(FILE))
+            .unwrap()
+            .contains(r#""theme": "dark""#));
         assert_eq!(load(&tmp.0), Loaded::Ok(s));
         // One from a newer version, or not a theme at all: only the theme
         // falls back.
         for theme in [r#""plaid""#, "7", "null"] {
-            fs::write(tmp.0.join(FILE), format!(r#"{{"theme": {theme}, "last_page": "mods"}}"#)).unwrap();
-            assert_eq!(load(&tmp.0), Loaded::Ok(Settings { last_page: "mods".into(), ..Settings::default() }));
+            fs::write(
+                tmp.0.join(FILE),
+                format!(r#"{{"theme": {theme}, "last_page": "mods"}}"#),
+            )
+            .unwrap();
+            assert_eq!(
+                load(&tmp.0),
+                Loaded::Ok(Settings {
+                    last_page: "mods".into(),
+                    ..Settings::default()
+                })
+            );
         }
     }
 
@@ -896,13 +1020,28 @@ mod tests {
         let tmp = TempDir::new("presence");
         let s = Settings::default();
         assert!(!s.appear_offline && !s.do_not_disturb && s.may_disturb() && s.buddy_may_chat());
-        let s = Settings { appear_offline: true, do_not_disturb: true, skip_table_news: true, ..s };
+        let s = Settings {
+            appear_offline: true,
+            do_not_disturb: true,
+            skip_table_news: true,
+            ..s
+        };
         assert!(!s.may_disturb() && !s.buddy_may_chat());
         save(&tmp.0, &s).unwrap();
         assert_eq!(load(&tmp.0), Loaded::Ok(s));
         // A value that isn't a switch counts as off.
-        fs::write(tmp.0.join(FILE), r#"{"appear_offline": "yes", "last_page": "mods"}"#).unwrap();
-        assert_eq!(load(&tmp.0), Loaded::Ok(Settings { last_page: "mods".into(), ..Settings::default() }));
+        fs::write(
+            tmp.0.join(FILE),
+            r#"{"appear_offline": "yes", "last_page": "mods"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            load(&tmp.0),
+            Loaded::Ok(Settings {
+                last_page: "mods".into(),
+                ..Settings::default()
+            })
+        );
         // "Shh" quiets the buddy, not the pop-ups.
         let mut s = Settings::default();
         s.buddy.memories.quiet = true;
@@ -930,7 +1069,12 @@ mod tests {
         let mut aside: Vec<String> = fs::read_dir(&tmp.0)
             .unwrap()
             .map(|e| e.unwrap().path())
-            .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("settings.json.damaged-"))
+            .filter(|p| {
+                p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("settings.json.damaged-")
+            })
             .map(|p| fs::read_to_string(p).unwrap())
             .collect();
         aside.sort();
@@ -945,7 +1089,9 @@ mod tests {
             r#"{"start_page": "favourites", "last_page": "mods", "new_thing": 3}"#,
         )
         .unwrap();
-        let Loaded::Ok(s) = load(&tmp.0) else { panic!("should load") };
+        let Loaded::Ok(s) = load(&tmp.0) else {
+            panic!("should load")
+        };
         assert_eq!(s.start_page, StartPage::Home);
         assert_eq!(s.last_page, "mods");
         assert_eq!(s.other.get("new_thing"), Some(&serde_json::json!(3)));
@@ -960,11 +1106,19 @@ mod tests {
                 "extra": 37, "feats": ["unpacked", "moonwalk"], "played": 610, "today": ["slide"]}}"#,
         )
         .unwrap();
-        let Loaded::Ok(s) = load(&tmp.0) else { panic!("should load") };
-        assert_eq!((s.buddy.name.as_str(), s.buddy.days, s.buddy.best), ("Biscuit", 251, 1412));
+        let Loaded::Ok(s) = load(&tmp.0) else {
+            panic!("should load")
+        };
+        assert_eq!(
+            (s.buddy.name.as_str(), s.buddy.days, s.buddy.best),
+            ("Biscuit", 251, 1412)
+        );
         assert_eq!(s.buddy.hats, [Hat::Toque, Hat::Scarf]);
         assert_eq!(s.buddy.wearing, None);
-        assert_eq!((s.buddy.extra, s.buddy.played, s.buddy.today.len()), (37, 610, 1));
+        assert_eq!(
+            (s.buddy.extra, s.buddy.played, s.buddy.today.len()),
+            (37, 610, 1)
+        );
         assert_eq!(s.buddy.feats, [Feat::Unpacked]);
         // It hatched before there were questions.
         assert_eq!(s.buddy.met, None);
@@ -977,11 +1131,21 @@ mod tests {
     fn a_buddy_from_before_holdem_still_loads() {
         let tmp = TempDir::new("holdem");
         fs::write(tmp.0.join(FILE), r#"{"buddy": {"name": "Biscuit", "hats": ["toque"], "wearing": "toque", "feats": ["unpacked"]}}"#).unwrap();
-        let Loaded::Ok(mut s) = load(&tmp.0) else { panic!("should load") };
-        assert_eq!((s.buddy.hats.as_slice(), s.buddy.feats.as_slice()), (&[Hat::Toque][..], &[Feat::Unpacked][..]));
+        let Loaded::Ok(mut s) = load(&tmp.0) else {
+            panic!("should load")
+        };
+        assert_eq!(
+            (s.buddy.hats.as_slice(), s.buddy.feats.as_slice()),
+            (&[Hat::Toque][..], &[Feat::Unpacked][..])
+        );
         s.buddy.hats.push(Hat::Visor);
         s.buddy.wearing = Some(Hat::Visor);
-        s.buddy.feats.extend([Feat::DealtIn, Feat::CardShark, Feat::StoneFace, Feat::NorthernLights]);
+        s.buddy.feats.extend([
+            Feat::DealtIn,
+            Feat::CardShark,
+            Feat::StoneFace,
+            Feat::NorthernLights,
+        ]);
         save(&tmp.0, &s).unwrap();
         assert_eq!(load(&tmp.0), Loaded::Ok(s));
     }
@@ -989,11 +1153,27 @@ mod tests {
     #[test]
     fn how_they_met_is_kept() {
         let tmp = TempDir::new("met");
-        let answers = Answers { pull: 2, banana: 2, hour: 5, grab: banada_core::quiz::Grab::Hand, grab_ms: 1800 };
+        let answers = Answers {
+            pull: 2,
+            banana: 2,
+            hour: 5,
+            grab: banada_core::quiz::Grab::Hand,
+            grab_ms: 1800,
+        };
         let mut s = Settings::default();
-        for (answers, own) in [(Some(answers), Some(answers.buddy("x"))), (Some(answers), None), (None, None)] {
-            let traits = answers.map_or(vec![], |a: Answers| a.traits().map(str::to_owned).to_vec());
-            s.buddy.met = Some(Met { answers, traits, own, aura: Aura::of("x") });
+        for (answers, own) in [
+            (Some(answers), Some(answers.buddy("x"))),
+            (Some(answers), None),
+            (None, None),
+        ] {
+            let traits =
+                answers.map_or(vec![], |a: Answers| a.traits().map(str::to_owned).to_vec());
+            s.buddy.met = Some(Met {
+                answers,
+                traits,
+                own,
+                aura: Aura::of("x"),
+            });
             save(&tmp.0, &s).unwrap();
             assert_eq!(load(&tmp.0), Loaded::Ok(s.clone()));
         }
@@ -1015,7 +1195,10 @@ mod tests {
                     break;
                 }
             }
-            assert!(start.elapsed() < std::time::Duration::from_secs(5), "never saved");
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(5),
+                "never saved"
+            );
             thread::sleep(std::time::Duration::from_millis(5));
         }
     }

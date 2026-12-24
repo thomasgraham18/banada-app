@@ -53,7 +53,9 @@ impl PcCheck {
         let (tx, rx) = mpsc::channel();
         let ctx = ctx.clone();
         thread::spawn(move || {
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
             let info = pc::gather();
             let found = info.check(now, pc::needs_java());
             let checkup = info.checkup(&found);
@@ -68,9 +70,18 @@ impl PcCheck {
 /// The label of a fix's button, and what it opens.
 fn fix_link(fix: Fix) -> (&'static str, &'static str) {
     match fix {
-        Fix::NvidiaDriver => ("Get the NVIDIA driver", "https://www.nvidia.com/en-us/drivers/"),
-        Fix::AmdDriver => ("Get the AMD driver", "https://www.amd.com/en/support/download/drivers.html"),
-        Fix::IntelDriver => ("Get the Intel driver", "https://www.intel.com/content/www/us/en/support/detect.html"),
+        Fix::NvidiaDriver => (
+            "Get the NVIDIA driver",
+            "https://www.nvidia.com/en-us/drivers/",
+        ),
+        Fix::AmdDriver => (
+            "Get the AMD driver",
+            "https://www.amd.com/en/support/download/drivers.html",
+        ),
+        Fix::IntelDriver => (
+            "Get the Intel driver",
+            "https://www.intel.com/content/www/us/en/support/detect.html",
+        ),
         Fix::WindowsUpdate => ("Open Windows Update", "ms-settings:windowsupdate"),
         Fix::Security => ("Open Windows Security", "windowsdefender:"),
         Fix::Display => ("Open display settings", "ms-settings:display-advanced"),
@@ -80,7 +91,11 @@ fn fix_link(fix: Fix) -> (&'static str, &'static str) {
 }
 
 /// `report` draws the "Something wrong?" card, for when this didn't help.
-pub fn show(ui: &mut egui::Ui, check: &mut PcCheck, report: impl FnOnce(&mut egui::Ui)) -> Option<Nav> {
+pub fn show(
+    ui: &mut egui::Ui,
+    check: &mut PcCheck,
+    report: impl FnOnce(&mut egui::Ui),
+) -> Option<Nav> {
     let mut nav = None;
     if let Some(rx) = &check.checking {
         match rx.try_recv() {
@@ -158,11 +173,19 @@ fn draw_finding(ui: &mut egui::Ui, finding: &Finding) -> bool {
         |ui| {
             ui.horizontal_wrapped(|ui| {
                 kit::dot(ui, color, 8.0);
-                ui.label(RichText::new(&finding.what).font(kit::text_medium(16.0)).color(kit::pal::text()));
+                ui.label(
+                    RichText::new(&finding.what)
+                        .font(kit::text_medium(16.0))
+                        .color(kit::pal::text()),
+                );
                 ui.label(RichText::new(&finding.have).color(kit::pal::text_body()));
             });
             if !finding.advice.is_empty() {
-                let color = if finding.level == Level::Fine { kit::pal::muted() } else { color };
+                let color = if finding.level == Level::Fine {
+                    kit::pal::muted()
+                } else {
+                    color
+                };
                 ui.label(RichText::new(&finding.advice).color(color));
             }
         },

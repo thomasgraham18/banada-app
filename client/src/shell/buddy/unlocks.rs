@@ -37,23 +37,32 @@ pub fn shelved_page(page: Page) -> bool {
 /// An achievement nobody can win now, because its game is shelved or it was
 /// cut: not shown until it is won.
 pub fn shelved_feat(feat: Feat) -> bool {
-    matches!(feat, Feat::IceLegs | Feat::Avalanche | Feat::GoneFishing) && shelved(Game::SnowRun) || pc_chore(feat) && cut(Cut::PcChores)
+    matches!(feat, Feat::IceLegs | Feat::Avalanche | Feat::GoneFishing) && shelved(Game::SnowRun)
+        || pc_chore(feat) && cut(Cut::PcChores)
 }
 
 /// An achievement for looking after the PC.
 pub fn pc_chore(feat: Feat) -> bool {
     use Feat::{CalmWinter, ClearSkies, DugOut, Handy, Lookout, MendedNet, WeatherReport};
-    matches!(feat, Handy | WeatherReport | ClearSkies | DugOut | Lookout | MendedNet | CalmWinter)
+    matches!(
+        feat,
+        Handy | WeatherReport | ClearSkies | DugOut | Lookout | MendedNet | CalmWinter
+    )
 }
 
 /// The achievements a player is shown: every one that can be won, and any won.
 pub fn feats_shown(won: &[Feat]) -> impl Iterator<Item = Feat> + '_ {
-    Feat::ALL.iter().copied().filter(move |f| won.contains(f) || !shelved_feat(*f))
+    Feat::ALL
+        .iter()
+        .copied()
+        .filter(move |f| won.contains(f) || !shelved_feat(*f))
 }
 
 /// The same for the hats.
 pub fn hats_shown(won: &[Hat]) -> impl Iterator<Item = Hat> + '_ {
-    Hat::ALL.into_iter().filter(move |h| won.contains(h) || !shelved_feat(h.feat()))
+    Hat::ALL
+        .into_iter()
+        .filter(move |h| won.contains(h) || !shelved_feat(h.feat()))
 }
 
 /// Which of the later things are open.
@@ -117,10 +126,16 @@ pub fn had_one_before(settings: &mut Settings, data: &Path) {
         return;
     }
     let another = |number: u32| {
-        let kept = std::fs::read(data.join(format!("before-wipe-{number}")).join("buddy.json")).ok();
+        let kept = std::fs::read(
+            data.join(format!("before-wipe-{number}"))
+                .join("buddy.json"),
+        )
+        .ok();
         kept.and_then(|b| serde_json::from_slice::<BuddySave>(&b).ok())
             // The same buddy: it hatched after the wipe and was left alone.
-            .is_some_and(|old| !old.name.is_empty() && (old.hatched_at, &old.name) != (now.hatched_at, &now.name))
+            .is_some_and(|old| {
+                !old.name.is_empty() && (old.hatched_at, &old.name) != (now.hatched_at, &now.name)
+            })
     };
     if (1..=settings.buddy_wipe).any(another) {
         settings.buddy.gradual = Some(false);
@@ -130,10 +145,16 @@ pub fn had_one_before(settings: &mut Settings, data: &Path) {
 impl Opened {
     pub fn of(save: &BuddySave) -> Opened {
         if !gradual(save) {
-            return Opened { games: true, market: true };
+            return Opened {
+                games: true,
+                market: true,
+            };
         }
         let grown = growth::stage(save) >= MARKET_STAGE;
-        Opened { games: grown || save.days >= GAMES_DAY, market: grown }
+        Opened {
+            games: grown || save.days >= GAMES_DAY,
+            market: grown,
+        }
     }
 
     /// Igloo Hold'em's page is open from the start; its solo side thaws with
@@ -172,7 +193,9 @@ impl Opened {
             .filter(|(news, open)| *open && save.told_open & news.bit() == 0)
             .map(|(news, _)| news)
             .collect();
-        let told = news.iter().fold(save.told_open, |told, news| told | news.bit());
+        let told = news
+            .iter()
+            .fold(save.told_open, |told, news| told | news.bit());
         (!news.is_empty()).then_some((told, news))
     }
 }
@@ -183,18 +206,36 @@ mod tests {
     use banada_core::account::Keep;
 
     fn new_buddy(days: u32) -> BuddySave {
-        BuddySave { name: "Biscuit".into(), days, gradual: Some(true), ..BuddySave::default() }
+        BuddySave {
+            name: "Biscuit".into(),
+            days,
+            gradual: Some(true),
+            ..BuddySave::default()
+        }
     }
 
     fn open_pages(save: &BuddySave) -> Vec<Page> {
-        let all = [Page::SnowRun, Page::Pantry, Page::Igloo21, Page::Holdem, Page::PolarPulse, Page::Bricks, Page::SnowMarket];
-        all.into_iter().filter(|p| Opened::of(save).has(*p)).collect()
+        let all = [
+            Page::SnowRun,
+            Page::Pantry,
+            Page::Igloo21,
+            Page::Holdem,
+            Page::PolarPulse,
+            Page::Bricks,
+            Page::SnowMarket,
+        ];
+        all.into_iter()
+            .filter(|p| Opened::of(save).has(*p))
+            .collect()
     }
 
     #[test]
     fn a_new_buddy_opens_as_it_grows() {
         // Snow Run and Polar Pulse are put away: never there, however it grew.
-        assert_eq!(open_pages(&new_buddy(1)), [Page::Pantry, Page::Igloo21, Page::Holdem, Page::Bricks]);
+        assert_eq!(
+            open_pages(&new_buddy(1)),
+            [Page::Pantry, Page::Igloo21, Page::Holdem, Page::Bricks]
+        );
         assert_eq!(open_pages(&new_buddy(GAMES_DAY - 1)).len(), 4);
         assert!(!Opened::of(&new_buddy(GAMES_DAY - 1)).has(Page::Levels));
         assert!(Opened::of(&new_buddy(GAMES_DAY)).has(Page::Levels));
@@ -205,7 +246,10 @@ mod tests {
     #[test]
     fn a_buddy_from_before_keeps_everything() {
         for gradual in [None, Some(false)] {
-            let save = BuddySave { gradual, ..new_buddy(1) };
+            let save = BuddySave {
+                gradual,
+                ..new_buddy(1)
+            };
             assert_eq!(open_pages(&save).len(), 5);
             assert!(Opened::of(&save).solo_holdem());
             assert_eq!(Opened::news(&save), None);
@@ -214,9 +258,16 @@ mod tests {
 
     #[test]
     fn a_reset_takes_no_places_away() {
-        let mut settings = Settings { buddy: new_buddy(30), ..Settings::default() };
+        let mut settings = Settings {
+            buddy: new_buddy(30),
+            ..Settings::default()
+        };
         settings.buddy.hats.clear();
-        let wipe = banada_core::buddy::Wipe { number: 1, at: 100, everything: 1 };
+        let wipe = banada_core::buddy::Wipe {
+            number: 1,
+            at: 100,
+            everything: 1,
+        };
         assert_eq!(super::super::wipe(&mut settings, &wipe), Some(true));
         // It hatches again as `first_meeting` has it.
         settings.buddy.name = "Toast".into();
@@ -235,14 +286,27 @@ mod tests {
         let data = std::env::temp_dir().join(format!("banada-before-wipe-{}", std::process::id()));
         let kept = data.join("before-wipe-2");
         std::fs::create_dir_all(&kept).unwrap();
-        let write = |buddy: &BuddySave| std::fs::write(kept.join("buddy.json"), serde_json::to_vec(buddy).unwrap()).unwrap();
+        let write = |buddy: &BuddySave| {
+            std::fs::write(kept.join("buddy.json"), serde_json::to_vec(buddy).unwrap()).unwrap()
+        };
         let run = |buddy: BuddySave| {
-            let mut settings = Settings { buddy, buddy_wipe: 2, ..Settings::default() };
+            let mut settings = Settings {
+                buddy,
+                buddy_wipe: 2,
+                ..Settings::default()
+            };
             had_one_before(&mut settings, &data);
             settings.buddy.gradual
         };
-        let now = BuddySave { hatched_at: 500, ..new_buddy(1) };
-        write(&BuddySave { name: "Old".into(), hatched_at: 7, ..BuddySave::default() });
+        let now = BuddySave {
+            hatched_at: 500,
+            ..new_buddy(1)
+        };
+        write(&BuddySave {
+            name: "Old".into(),
+            hatched_at: 7,
+            ..BuddySave::default()
+        });
         assert_eq!(run(now.clone()), Some(false));
         // Reset, and not hatched again yet.
         assert_eq!(run(BuddySave::default()), Some(false));
@@ -273,7 +337,11 @@ mod tests {
 
     #[test]
     fn accounts_never_close_what_was_open() {
-        let keep = |gradual| Keep { name: "Biscuit".into(), gradual, ..Keep::default() };
+        let keep = |gradual| Keep {
+            name: "Biscuit".into(),
+            gradual,
+            ..Keep::default()
+        };
         for (mine, theirs, both) in [
             (Some(true), Some(false), Some(false)),
             (Some(false), Some(true), Some(false)),

@@ -37,14 +37,14 @@ use std::{
 
 use banada_core::{
     buddy::Doing,
-    pc_card::{PackNews, Verb},
     catalog::{Catalog, CatalogEntry, Experience},
     detect::prism::{self as find_prism, Lookup, Prism},
     install::{self, InstallContext, Progress},
     manifest::Manifest,
-    net::Server,
     minecraft::{self, MinecraftInfo, INSTANCE_LOCATION},
+    net::Server,
     paths::{Places, System},
+    pc_card::{PackNews, Verb},
     prism_setup,
     receipt::{self, ReceiptState},
     uninstall, verify, Error,
@@ -53,7 +53,10 @@ use banada_ui::{self as kit, human_size, plural, space, text_strong, Tone};
 use eframe::egui::{self, RichText};
 
 use crate::{
-    features::{is_newer, mods::worker::Changes, Card, ContentUpdate, Cx, Feature, GameServer, GuideStep, Playable, Playing, Sign},
+    features::{
+        is_newer, mods::worker::Changes, Card, ContentUpdate, Cx, Feature, GameServer, GuideStep,
+        Playable, Playing, Sign,
+    },
     services::{
         deeds::{Deed, Tool},
         tasks::{Ended, Reporter, TaskId, TaskState},
@@ -75,7 +78,10 @@ const ASK_AGAIN: Duration = Duration::from_secs(20);
 enum Installed {
     No,
     /// The version installed; `complete` false = an install was cut short.
-    Yes { version: String, complete: bool },
+    Yes {
+        version: String,
+        complete: bool,
+    },
     /// The install record can't be read.
     Damaged,
 }
@@ -276,7 +282,10 @@ impl Minecraft {
                 Some(folder) => prism::pretend(folder),
                 None => find_prism::find(&Lookup::real(), located.as_deref()),
             };
-            let _ = tx.send(Loaded { prism, packs: load_packs() });
+            let _ = tx.send(Loaded {
+                prism,
+                packs: load_packs(),
+            });
             ctx.request_repaint();
         });
         self.loader = Some(rx);
@@ -293,12 +302,15 @@ impl Minecraft {
     /// are any, they choose which to keep (`choice`); otherwise the update
     /// starts straight away. Returns whether anything started.
     fn start_update_check(&mut self, cx: &mut Cx, i: usize) -> bool {
-        let Some(pack) = self.pack(i) else { return false };
+        let Some(pack) = self.pack(i) else {
+            return false;
+        };
         if self.busy(&pack.entry.id).is_some() || self.checking.is_some() {
             return false;
         }
         let Some(prism) = self.prism.clone() else {
-            self.message = Some("Get Prism Launcher first: Minecraft packs are played through it.".into());
+            self.message =
+                Some("Get Prism Launcher first: Minecraft packs are played through it.".into());
             return false;
         };
         let entry = pack.entry.clone();
@@ -342,7 +354,9 @@ impl Minecraft {
     /// Start installing or updating a pack, leaving the player's own version
     /// of the settings in `keep`. Returns whether it started.
     fn start_install(&mut self, cx: &mut Cx, i: usize, keep: BTreeSet<String>) -> bool {
-        let Some(pack) = self.pack(i) else { return false };
+        let Some(pack) = self.pack(i) else {
+            return false;
+        };
         if self.busy(&pack.entry.id).is_some() {
             return false;
         }
@@ -351,7 +365,12 @@ impl Minecraft {
             let id = pack.entry.id.clone();
             self.failed.remove(&id);
             self.done.remove(&id);
-            self.ask_close = Some(AskClose { pack: id, job: Job::Install, keep, reset: false });
+            self.ask_close = Some(AskClose {
+                pack: id,
+                job: Job::Install,
+                keep,
+                reset: false,
+            });
             return true;
         }
         self.begin_install(cx, i, keep, false)
@@ -359,33 +378,70 @@ impl Minecraft {
 
     /// Start the install task. `close_prism`: the player agreed to Banada
     /// closing Prism if it's open.
-    fn begin_install(&mut self, cx: &mut Cx, i: usize, keep: BTreeSet<String>, close_prism: bool) -> bool {
-        let Some(pack) = self.pack(i) else { return false };
+    fn begin_install(
+        &mut self,
+        cx: &mut Cx,
+        i: usize,
+        keep: BTreeSet<String>,
+        close_prism: bool,
+    ) -> bool {
+        let Some(pack) = self.pack(i) else {
+            return false;
+        };
         if self.busy(&pack.entry.id).is_some() {
             return false;
         }
         let Some(prism) = self.prism.clone() else {
-            self.message = Some("Get Prism Launcher first: Minecraft packs are played through it.".into());
+            self.message =
+                Some("Get Prism Launcher first: Minecraft packs are played through it.".into());
             return false;
         };
         let entry = pack.entry.clone();
         let id = entry.id.clone();
-        let verb = if matches!(pack.installed, Installed::Yes { .. }) { "Updating" } else { "Installing" };
-        let happened = if verb == "Updating" { Verb::Updated } else { Verb::Installed };
-        let news = PackNews { pack: entry.name.clone(), version: pack.version.clone(), verb: happened, t: 0 };
+        let verb = if matches!(pack.installed, Installed::Yes { .. }) {
+            "Updating"
+        } else {
+            "Installing"
+        };
+        let happened = if verb == "Updating" {
+            Verb::Updated
+        } else {
+            Verb::Installed
+        };
+        let news = PackNews {
+            pack: entry.name.clone(),
+            version: pack.version.clone(),
+            verb: happened,
+            t: 0,
+        };
         self.failed.remove(&id);
         self.done.remove(&id);
         self.message = None;
-        let action = if verb == "Updating" { "update" } else { "install" };
+        let action = if verb == "Updating" {
+            "update"
+        } else {
+            "install"
+        };
         let task = cx.tasks.spawn(format!("{verb} {}", entry.name), move |r| {
             let result = install_pack(&entry, &prism, &keep, close_prism, r);
             report_outcome(action, &entry.id, &entry.version, &result);
             ended(result, "minecraft: install")
         });
         cx.tasks.counts_as(task, Deed::Brought(id.clone()));
-        cx.tasks.shows_as(task, if verb == "Updating" { Doing::Updating } else { Doing::Installing });
+        cx.tasks.shows_as(
+            task,
+            if verb == "Updating" {
+                Doing::Updating
+            } else {
+                Doing::Installing
+            },
+        );
         cx.tasks.announces(task, news);
-        self.running.push(Running { task, pack: id, job: Job::Install });
+        self.running.push(Running {
+            task,
+            pack: id,
+            job: Job::Install,
+        });
         true
     }
 
@@ -398,14 +454,21 @@ impl Minecraft {
             let id = pack.entry.id.clone();
             self.failed.remove(&id);
             self.done.remove(&id);
-            self.ask_close = Some(AskClose { pack: id, job: Job::Repair, keep: BTreeSet::new(), reset });
+            self.ask_close = Some(AskClose {
+                pack: id,
+                job: Job::Repair,
+                keep: BTreeSet::new(),
+                reset,
+            });
             return;
         }
         self.begin_repair(cx, i, reset, false);
     }
 
     fn begin_repair(&mut self, cx: &mut Cx, i: usize, reset: bool, close_prism: bool) {
-        let (Some(pack), Some(prism)) = (self.pack(i), self.prism.clone()) else { return };
+        let (Some(pack), Some(prism)) = (self.pack(i), self.prism.clone()) else {
+            return;
+        };
         if self.busy(&pack.entry.id).is_some() {
             return;
         }
@@ -413,13 +476,19 @@ impl Minecraft {
         let id = entry.id.clone();
         self.failed.remove(&id);
         self.done.remove(&id);
-        let task = cx.tasks.spawn(format!("Repairing {}", entry.name), move |r| {
-            let result = repair_pack(&entry, &prism, reset, close_prism, r);
-            report_outcome("repair", &entry.id, &entry.version, &result);
-            ended(result, "minecraft: repair")
-        });
+        let task = cx
+            .tasks
+            .spawn(format!("Repairing {}", entry.name), move |r| {
+                let result = repair_pack(&entry, &prism, reset, close_prism, r);
+                report_outcome("repair", &entry.id, &entry.version, &result);
+                ended(result, "minecraft: repair")
+            });
         cx.tasks.counts_as(task, Deed::Tool(Tool::Repair));
-        self.running.push(Running { task, pack: id, job: Job::Repair });
+        self.running.push(Running {
+            task,
+            pack: id,
+            job: Job::Repair,
+        });
     }
 
     /// A pack is being installed, updated or removed right now (Prism
@@ -437,7 +506,12 @@ impl Minecraft {
             let id = pack.entry.id.clone();
             self.failed.remove(&id);
             self.done.remove(&id);
-            self.ask_close = Some(AskClose { pack: id, job: Job::Remove, keep: BTreeSet::new(), reset: false });
+            self.ask_close = Some(AskClose {
+                pack: id,
+                job: Job::Remove,
+                keep: BTreeSet::new(),
+                reset: false,
+            });
             return;
         }
         self.begin_remove(cx, i, false);
@@ -458,7 +532,11 @@ impl Minecraft {
             report_outcome("remove", &pack_id, "", &result);
             ended(result, "minecraft: remove")
         });
-        self.running.push(Running { task, pack: id, job: Job::Remove });
+        self.running.push(Running {
+            task,
+            pack: id,
+            job: Job::Remove,
+        });
     }
 
     /// `quiet`: from the sign, so Prism's installer asks nothing.
@@ -469,7 +547,9 @@ impl Minecraft {
         self.failed.remove(PRISM_TASK);
         self.done.remove(PRISM_TASK);
         let located = cx.settings.get().prism_exe.clone();
-        let task = cx.tasks.spawn("Getting Prism Launcher", move |r| ended(get_prism(r, quiet, located), "minecraft: get Prism"));
+        let task = cx.tasks.spawn("Getting Prism Launcher", move |r| {
+            ended(get_prism(r, quiet, located), "minecraft: get Prism")
+        });
         self.running.push(Running {
             task,
             pack: PRISM_TASK.into(),
@@ -481,8 +561,15 @@ impl Minecraft {
         // Something done on the page: an old failure of the sign is over.
         if matches!(
             action,
-            Action::GetPrism | Action::Install(_) | Action::Launch(_) | Action::ConfirmRemove(_) | Action::ConfirmRepair(..)
-        ) && self.pressed.as_ref().is_some_and(|(_, c)| c.failed.is_some())
+            Action::GetPrism
+                | Action::Install(_)
+                | Action::Launch(_)
+                | Action::ConfirmRemove(_)
+                | Action::ConfirmRepair(..)
+        ) && self
+            .pressed
+            .as_ref()
+            .is_some_and(|(_, c)| c.failed.is_some())
         {
             self.pressed = None;
         }
@@ -510,7 +597,10 @@ impl Minecraft {
                         self.message = None;
                         self.load(cx, true);
                     } else {
-                        self.message = Some("That isn't Prism Launcher. Pick the file called prismlauncher.exe.".into());
+                        self.message = Some(
+                            "That isn't Prism Launcher. Pick the file called prismlauncher.exe."
+                                .into(),
+                        );
                     }
                 }
             }
@@ -522,7 +612,10 @@ impl Minecraft {
             Action::Install(i) => {
                 // Pressed on the page: just update, don't start the game after.
                 self.play_after = None;
-                if matches!(self.pack(i).map(|p| &p.installed), Some(Installed::Yes { .. })) {
+                if matches!(
+                    self.pack(i).map(|p| &p.installed),
+                    Some(Installed::Yes { .. })
+                ) {
                     self.start_update_check(cx, i);
                 } else {
                     self.start_install(cx, i, BTreeSet::new());
@@ -540,7 +633,12 @@ impl Minecraft {
             }
             Action::UpdateChosen => {
                 if let Some(choice) = self.choice.take() {
-                    let keep = choice.files.into_iter().filter(|(_, replace)| !replace).map(|(path, _)| path).collect();
+                    let keep = choice
+                        .files
+                        .into_iter()
+                        .filter(|(_, replace)| !replace)
+                        .map(|(path, _)| path)
+                        .collect();
                     if let Some(i) = self.index_of(&choice.pack) {
                         self.start_install(cx, i, keep);
                     }
@@ -579,7 +677,9 @@ impl Minecraft {
             }
             Action::Launch(i) => self.launch(i),
             Action::OpenFolder(i) => {
-                let (Some(pack), Some(prism)) = (self.pack(i), &self.prism) else { return };
+                let (Some(pack), Some(prism)) = (self.pack(i), &self.prism) else {
+                    return;
+                };
                 let dir = prism.instances_dir().join(pack.folder());
                 if dir.is_dir() {
                     crate::services::open_folder(&dir);
@@ -596,17 +696,26 @@ impl Minecraft {
         if self.changing_files() {
             return;
         }
-        let (Some(pack), Some(prism)) = (self.pack(i), &self.prism) else { return };
+        let (Some(pack), Some(prism)) = (self.pack(i), &self.prism) else {
+            return;
+        };
         let server = pack.info.as_ref().ok().and_then(|info| info.server.clone());
         let id = pack.entry.id.clone();
         match prism::launch(&prism.exe, &pack.folder(), server.as_deref()) {
             Ok(()) => {
                 self.failed.remove(&id);
-                let words = if crate::services::pretend::on() { "Minecraft would start here." } else { "Prism Launcher is starting the game." };
+                let words = if crate::services::pretend::on() {
+                    "Minecraft would start here."
+                } else {
+                    "Prism Launcher is starting the game."
+                };
                 self.done.insert(id, words.into());
             }
             Err(e) => {
-                crate::services::log::error(format!("minecraft: launching {}: {e}", prism.exe.display()));
+                crate::services::log::error(format!(
+                    "minecraft: launching {}: {e}",
+                    prism.exe.display()
+                ));
                 self.failed.insert(
                     id,
                     "Couldn't start Prism Launcher. Check it still opens on its own, or press Locate Prism.".into(),
@@ -619,14 +728,20 @@ impl Minecraft {
     /// play first (or one half way there), else the first that joins a
     /// server, else the first.
     fn sign_pack(&self) -> Option<usize> {
-        let List::Loaded(packs) = &self.list else { return None };
+        let List::Loaded(packs) = &self.list else {
+            return None;
+        };
         let held = self.pressed.as_ref().and_then(|(id, _)| self.index_of(id));
-        held.or_else(|| packs.iter().position(|p| matches!(p.installed, Installed::Yes { complete: true, .. }) && p.info.is_ok()))
-            .or_else(|| packs.iter().position(|p| self.busy(&p.entry.id).is_some()))
-            .or_else(|| packs.iter().position(|p| p.installed != Installed::No))
-            .or_else(|| packs.iter().position(|p| server_of(p).is_some()))
-            .or_else(|| packs.iter().position(|p| p.info.is_ok()))
-            .or_else(|| (!packs.is_empty()).then_some(0))
+        held.or_else(|| {
+            packs.iter().position(|p| {
+                matches!(p.installed, Installed::Yes { complete: true, .. }) && p.info.is_ok()
+            })
+        })
+        .or_else(|| packs.iter().position(|p| self.busy(&p.entry.id).is_some()))
+        .or_else(|| packs.iter().position(|p| p.installed != Installed::No))
+        .or_else(|| packs.iter().position(|p| server_of(p).is_some()))
+        .or_else(|| packs.iter().position(|p| p.info.is_ok()))
+        .or_else(|| (!packs.is_empty()).then_some(0))
     }
 
     /// The facts the sign goes by. `None`: no pack to offer.
@@ -667,17 +782,27 @@ impl Minecraft {
             self.busy(id).map(|job| match job {
                 Job::Repair => sign::Busy::Repairing,
                 Job::Remove => sign::Busy::Removing,
-                _ if matches!(pack.installed, Installed::Yes { complete: true, .. }) => sign::Busy::Updating,
+                _ if matches!(pack.installed, Installed::Yes { complete: true, .. }) => {
+                    sign::Busy::Updating
+                }
                 _ => sign::Busy::Installing,
             })
         };
         // Which half of getting Prism it is, as `measure` last saw it.
         let setting_up = self.meter.as_ref().is_some_and(sign::Meter::setting_up);
-        facts.getting = self.running.iter().any(|r| r.job == Job::GetPrism).then_some(setting_up);
+        facts.getting = self
+            .running
+            .iter()
+            .any(|r| r.job == Job::GetPrism)
+            .then_some(setting_up);
         // The page is looking at another pack's settings: one at a time.
         facts.reading |= self.checking.as_ref().is_some_and(|c| c.pack != id);
-        facts.others = self.running.iter().any(|r| r.job != Job::GetPrism && r.pack != id);
-        facts.asking = self.ask_close.as_ref().is_some_and(|a| a.pack == id) || self.choice.as_ref().is_some_and(|c| c.pack == id);
+        facts.others = self
+            .running
+            .iter()
+            .any(|r| r.job != Job::GetPrism && r.pack != id);
+        facts.asking = self.ask_close.as_ref().is_some_and(|a| a.pack == id)
+            || self.choice.as_ref().is_some_and(|c| c.pack == id);
         Some(facts)
     }
 
@@ -691,7 +816,10 @@ impl Minecraft {
                 break;
             };
             let step = chain.next(&facts);
-            let id = i.and_then(|i| self.pack(i)).map(|p| p.entry.id.clone()).unwrap_or_default();
+            let id = i
+                .and_then(|i| self.pack(i))
+                .map(|p| p.entry.id.clone())
+                .unwrap_or_default();
             self.pressed = Some((if id.is_empty() { held } else { id.clone() }, chain));
             let Some(i) = i else { break };
             self.plan(i);
@@ -703,7 +831,10 @@ impl Minecraft {
                     break;
                 }
                 sign::Step::Install => {
-                    let installed = matches!(self.pack(i).map(|p| &p.installed), Some(Installed::Yes { .. }));
+                    let installed = matches!(
+                        self.pack(i).map(|p| &p.installed),
+                        Some(Installed::Yes { .. })
+                    );
                     let started = if installed {
                         self.start_update_check(cx, i)
                     } else {
@@ -739,14 +870,25 @@ impl Minecraft {
             return;
         }
         let Some(pack) = self.pack(i) else { return };
-        let bytes = pack.changes.as_ref().filter(|_| pack.update_available()).map_or(pack.bytes, |c| c.bytes);
+        let bytes = pack
+            .changes
+            .as_ref()
+            .filter(|_| pack.update_available())
+            .map_or(pack.bytes, |c| c.bytes);
         self.meter = Some(sign::Meter::new(self.prism.is_none(), bytes));
     }
 
     fn measure(&mut self, cx: &mut Cx) {
-        let id = self.sign_pack().and_then(|i| self.pack(i)).map(|p| p.entry.id.clone()).unwrap_or_default();
+        let id = self
+            .sign_pack()
+            .and_then(|i| self.pack(i))
+            .map(|p| p.entry.id.clone())
+            .unwrap_or_default();
         let getting = self.running.iter().find(|r| r.job == Job::GetPrism);
-        let ours = self.running.iter().find(|r| r.pack == id && matches!(r.job, Job::Install | Job::Repair));
+        let ours = self
+            .running
+            .iter()
+            .find(|r| r.pack == id && matches!(r.job, Job::Install | Job::Repair));
         let checking = self.checking.as_ref().is_some_and(|c| c.pack == id);
         // (Prism got from the page's own button is no chain: nothing to measure.)
         if self.pressed.is_none() && ours.is_none() && !checking {
@@ -756,7 +898,11 @@ impl Minecraft {
         let at = if let Some(task) = ours.and_then(|r| cx.tasks.get(r.task)) {
             Some((sign::Part::Pack, task.fraction))
         } else if let Some(task) = getting.and_then(|r| cx.tasks.get(r.task)) {
-            let part = if task.status == SETTING_UP { sign::Part::SetUpPrism } else { sign::Part::GetPrism };
+            let part = if task.status == SETTING_UP {
+                sign::Part::SetUpPrism
+            } else {
+                sign::Part::GetPrism
+            };
             Some((part, task.fraction))
         } else {
             checking.then_some((sign::Part::Pack, None))
@@ -778,13 +924,22 @@ impl Minecraft {
             List::Loaded(packs) => packs,
             _ => Vec::new(),
         };
-        self.list = List::Loaded(crate::features::merge_fresh(old, packs, |p| p.entry.id.as_str(), |p| p.info.is_ok(), |_, _| {}));
+        self.list = List::Loaded(crate::features::merge_fresh(
+            old,
+            packs,
+            |p| p.entry.id.as_str(),
+            |p| p.info.is_ok(),
+            |_, _| {},
+        ));
         // What's on this PC was just read again: that's always the fresh one.
         self.read_installed();
     }
 
     fn read_installed(&mut self) {
-        let (List::Loaded(packs), Ok(dir)) = (&mut self.list, crate::services::dirs::data_dir()) else { return };
+        let (List::Loaded(packs), Ok(dir)) = (&mut self.list, crate::services::dirs::data_dir())
+        else {
+            return;
+        };
         for p in packs {
             p.installed = installed(&dir, &p.entry.id);
         }
@@ -912,7 +1067,8 @@ fn ended(result: Result<String, Stop>, what: &str) -> Ended {
     }
 }
 
-const CLOSE_PRISM: &str = "Close Prism Launcher first (it changes instance files while it's open), then try again.";
+const CLOSE_PRISM: &str =
+    "Close Prism Launcher first (it changes instance files while it's open), then try again.";
 const PRISM_WONT_CLOSE: &str = "Prism Launcher didn't close. It may be asking you something, or Minecraft may still be running. Close it yourself, then try again. Nothing was changed.";
 const GAME_OPEN: &str = "Minecraft or Prism Launcher is still using this pack's files. Close the game and Prism, then try again.";
 
@@ -952,7 +1108,10 @@ fn prepare(entry: &CatalogEntry, prism: &Prism) -> Result<Prepared, Stop> {
     let server = crate::services::server()?;
     let (manifest, manifest_hash) = server.fetch_manifest_for(entry)?;
     if manifest.id != entry.id {
-        return Err(Stop::Say("This pack doesn't match the catalog. Please tell the person who runs the server.".into()));
+        return Err(Stop::Say(
+            "This pack doesn't match the catalog. Please tell the person who runs the server."
+                .into(),
+        ));
     }
     minecraft::check_manifest(&manifest)?;
     let instances = prism.instances_dir();
@@ -965,7 +1124,10 @@ fn prepare(entry: &CatalogEntry, prism: &Prism) -> Result<Prepared, Stop> {
     // Prism's instances folder moved (its settings changed, or another copy
     // of Prism was picked): installing in the new place would leave the
     // player's worlds behind in the old one, so ask them to move it.
-    if let Some(old) = previous.as_ref().and_then(|r| r.location(INSTANCE_LOCATION)) {
+    if let Some(old) = previous
+        .as_ref()
+        .and_then(|r| r.location(INSTANCE_LOCATION))
+    {
         if old.is_dir() && !banada_core::paths::same_path(old, &folder) {
             return Err(Stop::Say(format!(
                 "This pack's instance is in {}, but Prism Launcher now keeps instances in {}. Move the {} folder \
@@ -978,13 +1140,28 @@ fn prepare(entry: &CatalogEntry, prism: &Prism) -> Result<Prepared, Stop> {
     }
     let chosen = BTreeMap::from([(INSTANCE_LOCATION.to_owned(), instances)]);
     let places = Places::for_manifest(&manifest, &System::real(), &chosen)?;
-    let prism_cfg = std::fs::read_to_string(prism.data_dir.join("prismlauncher.cfg")).unwrap_or_default();
-    Ok(Prepared { data_dir, server, manifest, manifest_hash, previous, places, prism_cfg })
+    let prism_cfg =
+        std::fs::read_to_string(prism.data_dir.join("prismlauncher.cfg")).unwrap_or_default();
+    Ok(Prepared {
+        data_dir,
+        server,
+        manifest,
+        manifest_hash,
+        previous,
+        places,
+        prism_cfg,
+    })
 }
 
 /// Install or update a pack's instance. Settings in `keep` stay the
 /// player's own (the pack's version of them isn't installed).
-fn install_pack(entry: &CatalogEntry, prism: &Prism, keep: &BTreeSet<String>, close_prism: bool, r: &Reporter) -> Result<String, Stop> {
+fn install_pack(
+    entry: &CatalogEntry,
+    prism: &Prism,
+    keep: &BTreeSet<String>,
+    close_prism: bool,
+    r: &Reporter,
+) -> Result<String, Stop> {
     r.progress(None, "Getting the pack's file list");
     let mut pack = prepare(entry, prism)?;
     ensure_prism_closed(close_prism, r)?;
@@ -1005,7 +1182,13 @@ fn install_pack(entry: &CatalogEntry, prism: &Prism, keep: &BTreeSet<String>, cl
 /// Check every file of an installed pack and put back the damaged ones.
 /// What changes in normal use (`minecraft::is_normal_change`) stays, unless
 /// the player asked for the pack's settings back (`reset`).
-fn repair_pack(entry: &CatalogEntry, prism: &Prism, reset: bool, close_prism: bool, r: &Reporter) -> Result<String, Stop> {
+fn repair_pack(
+    entry: &CatalogEntry,
+    prism: &Prism,
+    reset: bool,
+    close_prism: bool,
+    r: &Reporter,
+) -> Result<String, Stop> {
     r.progress(None, "Getting the pack's file list");
     let mut pack = prepare(entry, prism)?;
     let Some(receipt) = &pack.previous else {
@@ -1020,7 +1203,10 @@ fn repair_pack(entry: &CatalogEntry, prism: &Prism, reset: bool, close_prism: bo
     let mut drift = verify::check(receipt, r.cancel_flag(), &|done, total| {
         if last.get().elapsed() >= Duration::from_millis(100) {
             last.set(Instant::now());
-            r.progress(Some(share(done as u64, total as u64)), "Checking the pack's files");
+            r.progress(
+                Some(share(done as u64, total as u64)),
+                "Checking the pack's files",
+            );
         }
     })?;
     let added = added_mods(receipt);
@@ -1028,12 +1214,20 @@ fn repair_pack(entry: &CatalogEntry, prism: &Prism, reset: bool, close_prism: bo
     if !reset {
         let info = pack.manifest.minecraft.clone().unwrap_or_default();
         let normal = |location: &str, path: &banada_core::manifest::RelPath| {
-            pack.places.resolve(location, path).is_ok_and(|at| minecraft::is_normal_change(path.as_str(), &at, &info))
+            pack.places
+                .resolve(location, path)
+                .is_ok_and(|at| minecraft::is_normal_change(path.as_str(), &at, &info))
         };
         // Settings the player kept on an update aren't in the record, so
         // they come from the manifest; Prism's own files from the check.
-        let settings = minecraft::changed_settings(&pack.manifest, pack.previous.as_ref(), &pack.places);
-        for f in pack.manifest.files.iter().filter(|f| settings.iter().any(|s| s == f.path.as_str())) {
+        let settings =
+            minecraft::changed_settings(&pack.manifest, pack.previous.as_ref(), &pack.places);
+        for f in pack
+            .manifest
+            .files
+            .iter()
+            .filter(|f| settings.iter().any(|s| s == f.path.as_str()))
+        {
             if normal(&f.location, &f.path) {
                 leave.insert(f.path.as_str().to_owned());
             }
@@ -1046,13 +1240,29 @@ fn repair_pack(entry: &CatalogEntry, prism: &Prism, reset: bool, close_prism: bo
         drift.changed.retain(|f| !leave.contains(f.path.as_str()));
     }
     let mut message = if drift.is_empty() {
-        format!("Every file of {} is as it should be. Nothing had to be repaired.", entry.name)
+        format!(
+            "Every file of {} is as it should be. Nothing had to be repaired.",
+            entry.name
+        )
     } else {
-        let names: Vec<&str> = drift.missing.iter().chain(&drift.changed).map(|f| f.path.as_str()).collect();
-        crate::services::log::info(format!("minecraft: repairing {}: {}", entry.id, names.join(", ")));
+        let names: Vec<&str> = drift
+            .missing
+            .iter()
+            .chain(&drift.changed)
+            .map(|f| f.path.as_str())
+            .collect();
+        crate::services::log::info(format!(
+            "minecraft: repairing {}: {}",
+            entry.id,
+            names.join(", ")
+        ));
         pack.manifest = minecraft::leaving(&pack.manifest, &leave);
         put_in_place(pack, r)?;
-        format!("{} is repaired: {} put back.", entry.name, plural(names.len(), "file"))
+        format!(
+            "{} is repaired: {} put back.",
+            entry.name,
+            plural(names.len(), "file")
+        )
     };
     if !added.is_empty() {
         message.push_str(&format!(
@@ -1069,7 +1279,12 @@ fn repair_pack(entry: &CatalogEntry, prism: &Prism, reset: bool, close_prism: bo
 /// "a.jar, b.jar and 3 more".
 fn short_list(names: &[String]) -> String {
     const SHOWN: usize = 4;
-    let mut list = names.iter().take(SHOWN).cloned().collect::<Vec<_>>().join(", ");
+    let mut list = names
+        .iter()
+        .take(SHOWN)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
     if names.len() > SHOWN {
         list.push_str(&format!(" and {} more", names.len() - SHOWN));
     }
@@ -1085,7 +1300,9 @@ fn added_mods(receipt: &receipt::Receipt) -> Vec<String> {
         .filter_map(|f| places.resolve(&f.location, &f.path).ok())
         .map(|p| PathBuf::from(p.to_string_lossy().to_lowercase()))
         .collect();
-    let Some(folder) = receipt.location(INSTANCE_LOCATION) else { return Vec::new() };
+    let Some(folder) = receipt.location(INSTANCE_LOCATION) else {
+        return Vec::new();
+    };
     let mut added: Vec<String> = [".minecraft", "minecraft"]
         .iter()
         .filter_map(|game| std::fs::read_dir(folder.join(game).join("mods")).ok())
@@ -1103,13 +1320,29 @@ fn added_mods(receipt: &receipt::Receipt) -> Vec<String> {
 /// Run the installer on a prepared pack (Prism is closed). Returns how many
 /// changed files it backed up first.
 fn put_in_place(pack: Prepared, r: &Reporter) -> Result<usize, Stop> {
-    let Prepared { data_dir, server, manifest, manifest_hash, previous, places, prism_cfg } = pack;
+    let Prepared {
+        data_dir,
+        server,
+        manifest,
+        manifest_hash,
+        previous,
+        places,
+        prism_cfg,
+    } = pack;
     // Minecraft keeps mod jars open while it runs, even after Prism itself
     // has closed: a file in use can't be replaced, so stop before starting.
-    let mut touched: Vec<PathBuf> = manifest.files.iter().filter_map(|f| places.resolve(&f.location, &f.path).ok()).collect();
+    let mut touched: Vec<PathBuf> = manifest
+        .files
+        .iter()
+        .filter_map(|f| places.resolve(&f.location, &f.path).ok())
+        .collect();
     if let Some(prev) = &previous {
         let old = prev.places();
-        touched.extend(prev.files.iter().filter_map(|f| old.resolve(&f.location, &f.path).ok()));
+        touched.extend(
+            prev.files
+                .iter()
+                .filter_map(|f| old.resolve(&f.location, &f.path).ok()),
+        );
     }
     if prism::first_in_use(&touched).is_some() {
         return Err(Stop::Say(GAME_OPEN.into()));
@@ -1127,16 +1360,30 @@ fn put_in_place(pack: Prepared, r: &Reporter) -> Result<usize, Stop> {
                 }
                 return;
             }
-            Progress::Downloading { done, total, file, reusing } => {
+            Progress::Downloading {
+                done,
+                total,
+                file,
+                reusing,
+            } => {
                 if done < total && last.get().elapsed() < Duration::from_millis(100) {
                     return;
                 }
                 let verb = if *reusing { "Copying" } else { "Downloading" };
                 (0.8 * share(*done, *total), format!("{verb} {file}"))
             }
-            Progress::Verifying { done, total, .. } => (0.8 + 0.05 * share(*done as u64, *total as u64), "Checking files".into()),
-            Progress::Extracting { done, total, .. } => (0.85 + 0.05 * share(*done as u64, *total as u64), "Preparing".into()),
-            Progress::Copying { done, total, .. } => (0.9 + 0.1 * share(*done as u64, *total as u64), "Installing".into()),
+            Progress::Verifying { done, total, .. } => (
+                0.8 + 0.05 * share(*done as u64, *total as u64),
+                "Checking files".into(),
+            ),
+            Progress::Extracting { done, total, .. } => (
+                0.85 + 0.05 * share(*done as u64, *total as u64),
+                "Preparing".into(),
+            ),
+            Progress::Copying { done, total, .. } => (
+                0.9 + 0.1 * share(*done as u64, *total as u64),
+                "Installing".into(),
+            ),
         };
         last.set(Instant::now());
         r.progress(Some(fraction), status);
@@ -1154,7 +1401,12 @@ fn put_in_place(pack: Prepared, r: &Reporter) -> Result<usize, Stop> {
     let cfg = manifest
         .files
         .iter()
-        .find(|f| f.location.eq_ignore_ascii_case(INSTANCE_LOCATION) && f.path.as_str().eq_ignore_ascii_case(minecraft::INSTANCE_CFG))
+        .find(|f| {
+            f.location.eq_ignore_ascii_case(INSTANCE_LOCATION)
+                && f.path
+                    .as_str()
+                    .eq_ignore_ascii_case(minecraft::INSTANCE_CFG)
+        })
         .and_then(|f| places.resolve(&f.location, &f.path).ok());
     let before = cfg.as_ref().and_then(|at| std::fs::read_to_string(at).ok());
     install::install(&ctx, &manifest, manifest_hash, previous)?;
@@ -1167,11 +1419,21 @@ fn put_in_place(pack: Prepared, r: &Reporter) -> Result<usize, Stop> {
 /// Write the player's memory setting into `instance.cfg`. If that fails the
 /// pack still works, with Prism's general setting.
 fn keep_memory(at: &Path, before: Option<&str>, prism_cfg: &str) {
-    let Ok(now) = std::fs::read_to_string(at) else { return };
-    let new = minecraft::with_memory(&now, before, prism_cfg, crate::services::pc::installed_memory_mb());
+    let Ok(now) = std::fs::read_to_string(at) else {
+        return;
+    };
+    let new = minecraft::with_memory(
+        &now,
+        before,
+        prism_cfg,
+        crate::services::pc::installed_memory_mb(),
+    );
     if new != now {
         let part = at.with_extension("cfg.part");
-        if std::fs::write(&part, new).and_then(|()| std::fs::rename(&part, at)).is_err() {
+        if std::fs::write(&part, new)
+            .and_then(|()| std::fs::rename(&part, at))
+            .is_err()
+        {
             let _ = std::fs::remove_file(&part);
         }
     }
@@ -1194,7 +1456,11 @@ fn remove_pack(id: &str, close_prism: bool, r: &Reporter) -> Result<String, Stop
     };
     ensure_prism_closed(close_prism, r)?;
     let places = receipt.places();
-    let files: Vec<PathBuf> = receipt.files.iter().filter_map(|f| places.resolve(&f.location, &f.path).ok()).collect();
+    let files: Vec<PathBuf> = receipt
+        .files
+        .iter()
+        .filter_map(|f| places.resolve(&f.location, &f.path).ok())
+        .collect();
     if prism::first_in_use(&files).is_some() {
         return Err(Stop::Say(GAME_OPEN.into()));
     }
@@ -1204,7 +1470,8 @@ fn remove_pack(id: &str, close_prism: bool, r: &Reporter) -> Result<String, Stop
     // The instance folder itself goes too, but only if nothing of the
     // player's is left in it (Prism's own two files don't count).
     let emptied = folder.as_deref().is_some_and(|dir| {
-        dir.file_name().and_then(|n| n.to_str()) == Some(minecraft::instance_folder_name(id).as_str())
+        dir.file_name().and_then(|n| n.to_str())
+            == Some(minecraft::instance_folder_name(id).as_str())
             && prism::remove_if_only_prism_files(dir)
     });
     let mut message = String::from("Pack removed.");
@@ -1215,9 +1482,19 @@ fn remove_pack(id: &str, close_prism: bool, r: &Reporter) -> Result<String, Stop
         );
     }
     // Prism's `instance.cfg` always differs (play time, memory): not news.
-    let changed = report.kept_modified.iter().filter(|p| !p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(minecraft::INSTANCE_CFG))).count();
+    let changed = report
+        .kept_modified
+        .iter()
+        .filter(|p| {
+            !p.file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case(minecraft::INSTANCE_CFG))
+        })
+        .count();
     if changed > 0 {
-        message.push_str(&format!(" {} changed since installing (by you or by the game) were left alone.", plural(changed, "file")));
+        message.push_str(&format!(
+            " {} changed since installing (by you or by the game) were left alone.",
+            plural(changed, "file")
+        ));
     }
     if !report.folder_missing.is_empty() {
         message.push_str(" Its instance folder is gone or can't be reached right now, so nothing in it was touched.");
@@ -1245,7 +1522,12 @@ fn get_prism(r: &Reporter, quiet: bool, located: Option<PathBuf>) -> Result<Stri
             last.set(Instant::now());
             r.progress(
                 Some(share(done, total)),
-                format!("Downloading Prism Launcher {} ({} of {})", asset.version, human_size(done), human_size(total)),
+                format!(
+                    "Downloading Prism Launcher {} ({} of {})",
+                    asset.version,
+                    human_size(done),
+                    human_size(total)
+                ),
             );
         }
     };
@@ -1253,10 +1535,13 @@ fn get_prism(r: &Reporter, quiet: bool, located: Option<PathBuf>) -> Result<Stri
     r.progress(None, SETTING_UP);
     let mut status = prism::run_installer(&setup, quiet);
     let worked = |status: &std::io::Result<std::process::ExitStatus>| {
-        status.as_ref().is_ok_and(|s| s.success()) && find_prism::find(&Lookup::real(), located.as_deref()).is_some()
+        status.as_ref().is_ok_and(|s| s.success())
+            && find_prism::find(&Lookup::real(), located.as_deref()).is_some()
     };
     if quiet && !worked(&status) && !r.cancel_flag().load(std::sync::atomic::Ordering::Relaxed) {
-        crate::services::log::error(format!("minecraft: Prism's quiet install didn't work ({status:?}); showing its window"));
+        crate::services::log::error(format!(
+            "minecraft: Prism's quiet install didn't work ({status:?}); showing its window"
+        ));
         status = prism::run_installer(&setup, false);
     }
     let _ = std::fs::remove_file(&setup);
@@ -1301,11 +1586,17 @@ impl Feature for Minecraft {
             List::Loading => ("Loading the Minecraft packs…".to_owned(), None),
             List::Failed(m) => (
                 "Couldn't load the Minecraft packs.".to_owned(),
-                Some((crate::features::mods::failure_badge(m).to_owned(), Tone::Error)),
+                Some((
+                    crate::features::mods::failure_badge(m).to_owned(),
+                    Tone::Error,
+                )),
             ),
             List::Loaded(packs) if packs.is_empty() => ("No Minecraft packs yet.".to_owned(), None),
             List::Loaded(packs) => {
-                let have = packs.iter().filter(|p| matches!(p.installed, Installed::Yes { .. })).count();
+                let have = packs
+                    .iter()
+                    .filter(|p| matches!(p.installed, Installed::Yes { .. }))
+                    .count();
                 let mut status = if have == 0 {
                     format!("{} to play.", plural(packs.len(), "pack"))
                 } else {
@@ -1322,7 +1613,10 @@ impl Feature for Minecraft {
             badge = Some(("Working…".to_owned(), Tone::Accent));
         } else if updates > 0 {
             badge = Some((plural(updates, "update"), Tone::Accent));
-        } else if self.looked && self.prism.is_none() && matches!(&self.list, List::Loaded(p) if !p.is_empty()) {
+        } else if self.looked
+            && self.prism.is_none()
+            && matches!(&self.list, List::Loaded(p) if !p.is_empty())
+        {
             badge = Some(("Needs Prism".to_owned(), Tone::Warn));
         }
         Card {
@@ -1338,10 +1632,14 @@ impl Feature for Minecraft {
     }
 
     fn game_server(&self) -> Option<GameServer> {
-        let List::Loaded(packs) = &self.list else { return None };
+        let List::Loaded(packs) = &self.list else {
+            return None;
+        };
         Some(match self.servers.get(main_server(packs)?)? {
             servers::State::Offline => GameServer::Asleep,
-            servers::State::Online(on) => GameServer::Awake { players: on.players },
+            servers::State::Online(on) => GameServer::Awake {
+                players: on.players,
+            },
         })
     }
 
@@ -1353,9 +1651,10 @@ impl Feature for Minecraft {
         let same = match &self.list {
             List::Loaded(packs) => {
                 packs.len() == offered.len()
-                    && packs
-                        .iter()
-                        .all(|p| p.info.is_ok() && offered.get(p.entry.id.as_str()) == Some(&p.entry.version.as_str()))
+                    && packs.iter().all(|p| {
+                        p.info.is_ok()
+                            && offered.get(p.entry.id.as_str()) == Some(&p.entry.version.as_str())
+                    })
             }
             List::Loading => true,
             List::Failed(_) => false,
@@ -1373,7 +1672,9 @@ impl Feature for Minecraft {
             .iter()
             .filter(|p| p.update_available())
             .map(|pack| {
-                let Installed::Yes { version, .. } = &pack.installed else { unreachable!() };
+                let Installed::Yes { version, .. } = &pack.installed else {
+                    unreachable!()
+                };
                 let busy = self.busy(&pack.entry.id).map(|job| match job {
                     Job::Remove => "Removing…".to_owned(),
                     Job::Repair => "Repairing…".to_owned(),
@@ -1386,7 +1687,11 @@ impl Feature for Minecraft {
                     installed_version: version.clone(),
                     available_version: pack.version.clone(),
                     download_bytes: pack.changes.as_ref().map(|c| c.bytes),
-                    summary: pack.changes.as_ref().map(Changes::summary).unwrap_or_default(),
+                    summary: pack
+                        .changes
+                        .as_ref()
+                        .map(Changes::summary)
+                        .unwrap_or_default(),
                     notes: pack.entry.notes.clone(),
                     action: "Update".into(),
                     problem: self.failed.get(&pack.entry.id).cloned(),
@@ -1397,15 +1702,21 @@ impl Feature for Minecraft {
     }
 
     fn start_update(&mut self, entry_id: &str, cx: &mut Cx) -> bool {
-        let List::Loaded(packs) = &self.list else { return false };
-        let Some(i) = packs.iter().position(|p| p.entry.id == entry_id) else { return false };
+        let List::Loaded(packs) = &self.list else {
+            return false;
+        };
+        let Some(i) = packs.iter().position(|p| p.entry.id == entry_id) else {
+            return false;
+        };
         // Opens the page only if it started; the page shows the settings
         // choice, if any, then the progress.
         self.start_update_check(cx, i)
     }
 
     fn playables(&self) -> Vec<Playable> {
-        let List::Loaded(packs) = &self.list else { return Vec::new() };
+        let List::Loaded(packs) = &self.list else {
+            return Vec::new();
+        };
         packs
             .iter()
             .filter(|p| matches!(p.installed, Installed::Yes { complete: true, .. }))
@@ -1430,7 +1741,10 @@ impl Feature for Minecraft {
                     name: pack.entry.name.clone(),
                     detail,
                     update: pack.update_available(),
-                    ready: self.prism.is_some() && self.busy(id).is_none() && !asking && !self.changing_files(),
+                    ready: self.prism.is_some()
+                        && self.busy(id).is_none()
+                        && !asking
+                        && !self.changing_files(),
                     status,
                 })
             })
@@ -1438,8 +1752,12 @@ impl Feature for Minecraft {
     }
 
     fn play(&mut self, entry_id: &str, cx: &mut Cx) -> bool {
-        let Some(i) = self.index_of(entry_id) else { return false };
-        let Some(pack) = self.pack(i) else { return false };
+        let Some(i) = self.index_of(entry_id) else {
+            return false;
+        };
+        let Some(pack) = self.pack(i) else {
+            return false;
+        };
         if pack.update_available() {
             // Update first (the page may ask which settings to keep), then play.
             let started = self.start_update_check(cx, i);
@@ -1455,18 +1773,36 @@ impl Feature for Minecraft {
 
     fn sign(&self) -> Option<Sign> {
         let facts = self.facts()?;
-        let entry_id = self.sign_pack().and_then(|i| self.pack(i)).map(|p| p.entry.id.clone()).unwrap_or_default();
+        let entry_id = self
+            .sign_pack()
+            .and_then(|i| self.pack(i))
+            .map(|p| p.entry.id.clone())
+            .unwrap_or_default();
         let pressed = self.pressed.as_ref().map(|(_, chain)| chain);
-        Some(Sign { entry_id, state: sign::state(&facts, pressed, self.meter.as_ref()) })
+        Some(Sign {
+            entry_id,
+            state: sign::state(&facts, pressed, self.meter.as_ref()),
+        })
     }
 
     fn press_sign(&mut self, start: bool, cx: &mut Cx) {
         // From "Play" the press is to play.
-        let start = start || matches!(self.sign(), Some(Sign { state: crate::features::SignState::Ready, .. }));
+        let start = start
+            || matches!(
+                self.sign(),
+                Some(Sign {
+                    state: crate::features::SignState::Ready,
+                    ..
+                })
+            );
         match &mut self.pressed {
             Some((_, chain)) if chain.failed.is_none() => chain.start = start,
             _ => {
-                let id = self.sign_pack().and_then(|i| self.pack(i)).map(|p| p.entry.id.clone()).unwrap_or_default();
+                let id = self
+                    .sign_pack()
+                    .and_then(|i| self.pack(i))
+                    .map(|p| p.entry.id.clone())
+                    .unwrap_or_default();
                 self.failed.remove(&id);
                 self.failed.remove(PRISM_TASK);
                 self.pressed = Some((id, sign::Chain::new(start)));
@@ -1487,19 +1823,30 @@ impl Feature for Minecraft {
     }
 
     fn playing(&self) -> Option<Playing> {
-        let List::Loaded(packs) = &self.list else { return None };
+        let List::Loaded(packs) = &self.list else {
+            return None;
+        };
         packs.iter().find_map(|pack| {
             Some(Playing {
                 since: self.games.since(&pack.folder())?,
                 name: pack.entry.name.clone(),
-                detail: pack.info.as_ref().map_or_else(|_| "Minecraft".into(), |i| format!("Minecraft {}", i.minecraft_version)),
+                detail: pack.info.as_ref().map_or_else(
+                    |_| "Minecraft".into(),
+                    |i| format!("Minecraft {}", i.minecraft_version),
+                ),
             })
         })
     }
 
     fn guide(&self) -> Option<Vec<GuideStep>> {
-        let List::Loaded(packs) = &self.list else { return None };
-        if packs.is_empty() || packs.iter().any(|p| matches!(p.installed, Installed::Yes { .. })) {
+        let List::Loaded(packs) = &self.list else {
+            return None;
+        };
+        if packs.is_empty()
+            || packs
+                .iter()
+                .any(|p| matches!(p.installed, Installed::Yes { .. }))
+        {
             return None;
         }
         Some(vec![
@@ -1540,7 +1887,9 @@ impl Feature for Minecraft {
             let result = match checking.rx.try_recv() {
                 Ok(result) => Some(result),
                 Err(TryRecvError::Empty) => None,
-                Err(TryRecvError::Disconnected) => Some(Err("Something unexpected went wrong. Please try again.".into())),
+                Err(TryRecvError::Disconnected) => Some(Err(
+                    "Something unexpected went wrong. Please try again.".into(),
+                )),
             };
             if let Some(result) = result {
                 let pack = self.checking.take().map(|c| c.pack).unwrap_or_default();
@@ -1581,7 +1930,9 @@ impl Feature for Minecraft {
                         Ok(packs) if quiet => self.merge(packs),
                         Ok(packs) => self.list = List::Loaded(packs),
                         // The server may just be off: keep what's shown.
-                        Err(_) if quiet && matches!(self.list, List::Loaded(_)) => self.read_installed(),
+                        Err(_) if quiet && matches!(self.list, List::Loaded(_)) => {
+                            self.read_installed()
+                        }
                         Err(message) => self.list = List::Failed(message),
                     }
                     if std::mem::take(&mut self.read_again) {
@@ -1591,7 +1942,8 @@ impl Feature for Minecraft {
                 Err(TryRecvError::Empty) => {}
                 Err(TryRecvError::Disconnected) => {
                     self.loader = None;
-                    self.list = List::Failed("Something unexpected went wrong. Please try again.".into());
+                    self.list =
+                        List::Failed("Something unexpected went wrong. Please try again.".into());
                 }
             }
         }
@@ -1601,14 +1953,22 @@ impl Feature for Minecraft {
         let mut stopped = None;
         let mut cancelled = false;
         for r in &self.running {
-            let signs = self.pressed.as_ref().is_some_and(|(id, _)| r.job == Job::GetPrism || *id == r.pack);
-            let after = self.play_after.as_deref() == Some(r.pack.as_str()) && r.job == Job::Install;
+            let signs = self
+                .pressed
+                .as_ref()
+                .is_some_and(|(id, _)| r.job == Job::GetPrism || *id == r.pack);
+            let after =
+                self.play_after.as_deref() == Some(r.pack.as_str()) && r.job == Job::Install;
             match cx.tasks.get(r.task).map(|t| &t.state) {
                 Some(TaskState::Ended(Ended::Failed(message))) => {
                     self.failed.insert(r.pack.clone(), message.clone());
                     reload = true;
                     if signs {
-                        let at = if r.job == Job::GetPrism { sign::At::Prism } else { sign::At::Pack };
+                        let at = if r.job == Job::GetPrism {
+                            sign::At::Prism
+                        } else {
+                            sign::At::Pack
+                        };
                         stopped = Some((at, message.clone()));
                     }
                     if after {
@@ -1636,7 +1996,8 @@ impl Feature for Minecraft {
                 None => reload = true,
             }
         }
-        self.running.retain(|r| cx.tasks.get(r.task).is_some_and(|t| t.running()));
+        self.running
+            .retain(|r| cx.tasks.get(r.task).is_some_and(|t| t.running()));
         if let Some((at, why)) = stopped {
             self.sign_failed(at, &why);
         }
@@ -1647,7 +2008,11 @@ impl Feature for Minecraft {
         if let Some(i) = play.as_ref().and_then(|id| self.index_of(id)) {
             self.launch(i);
             // Started once: the sign's press has nothing left to do.
-            if self.pressed.as_ref().is_some_and(|(id, _)| Some(id) == play.as_ref()) {
+            if self
+                .pressed
+                .as_ref()
+                .is_some_and(|(id, _)| Some(id) == play.as_ref())
+            {
                 self.pressed = None;
             }
         }
@@ -1656,7 +2021,8 @@ impl Feature for Minecraft {
             self.load(cx, true);
         }
         // Pressed, and not let in yet: ask now and then.
-        let waiting = self.pressed.is_some() && matches!(&self.list, List::Failed(m) if *m == Error::NotApproved.user_message());
+        let waiting = self.pressed.is_some()
+            && matches!(&self.list, List::Failed(m) if *m == Error::NotApproved.user_message());
         if waiting {
             if self.read_at.elapsed() >= ASK_AGAIN {
                 self.load(cx, true);
@@ -1679,7 +2045,8 @@ impl Feature for Minecraft {
 
 impl Minecraft {
     fn draw(&self, ui: &mut egui::Ui, cx: &Cx, action: &mut Option<Action>) {
-        let subtitle = "Modpacks played through Prism Launcher. Each pack gets its own Prism instance; \
+        let subtitle =
+            "Modpacks played through Prism Launcher. Each pack gets its own Prism instance; \
                         your other instances are never touched.";
         if kit::page_header(ui, "Minecraft", Some(subtitle), |ui| {
             kit::secondary_button(ui, "Refresh", self.loader.is_none())
@@ -1716,15 +2083,25 @@ impl Minecraft {
             }
             List::Loaded(packs) => {
                 // Two abreast where there is room, in reading order.
-                let columns = if ui.available_width() >= 1100.0 && packs.len() > 1 { 2 } else { 1 };
+                let columns = if ui.available_width() >= 1100.0 && packs.len() > 1 {
+                    2
+                } else {
+                    1
+                };
                 let mut draw = |ui: &mut egui::Ui, column: usize| {
-                    for (i, pack) in packs.iter().enumerate().filter(|(i, _)| i % columns == column) {
+                    for (i, pack) in packs
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| i % columns == column)
+                    {
                         self.draw_pack(ui, cx, i, pack, action);
                         ui.add_space(space::S);
                     }
                 };
                 if columns == 2 {
-                    kit::split_wide(ui, 1100.0, 0.5, |ui, side| draw(ui, usize::from(side == kit::Side::Right)));
+                    kit::split_wide(ui, 1100.0, 0.5, |ui, side| {
+                        draw(ui, usize::from(side == kit::Side::Right))
+                    });
                 } else {
                     draw(ui, 0);
                 }
@@ -1739,7 +2116,10 @@ impl Minecraft {
     /// it needs the player (no download running, no error).
     fn prism_settled(&self) -> bool {
         self.looked
-            && self.prism.as_ref().is_some_and(|p| p.tested() != Some(false))
+            && self
+                .prism
+                .as_ref()
+                .is_some_and(|p| p.tested() != Some(false))
             && !self.running.iter().any(|r| r.job == Job::GetPrism)
             && !self.failed.contains_key(PRISM_TASK)
     }
@@ -1753,13 +2133,22 @@ impl Minecraft {
         }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = space::M;
-            let version = prism.version.as_deref().map(|v| format!(" {v}")).unwrap_or_default();
-            ui.label(RichText::new(format!("Playing through Prism Launcher{version}")).color(kit::pal::muted()))
-                .on_hover_text(prism.exe.display().to_string());
+            let version = prism
+                .version
+                .as_deref()
+                .map(|v| format!(" {v}"))
+                .unwrap_or_default();
+            ui.label(
+                RichText::new(format!("Playing through Prism Launcher{version}"))
+                    .color(kit::pal::muted()),
+            )
+            .on_hover_text(prism.exe.display().to_string());
             if kit::link(ui, "Use another copy", kit::accent(), true) {
                 *action = Some(Action::LocatePrism);
             }
-            if cx.settings.get().prism_exe.is_some() && kit::link(ui, "Find it by itself", kit::accent(), true) {
+            if cx.settings.get().prism_exe.is_some()
+                && kit::link(ui, "Find it by itself", kit::accent(), true)
+            {
                 *action = Some(Action::ForgetPrism);
             }
         });
@@ -1769,16 +2158,34 @@ impl Minecraft {
         let getting = self.running.iter().find(|r| r.job == Job::GetPrism);
         kit::card(ui, |ui| {
             let words = |ui: &mut egui::Ui| {
-                ui.label(RichText::new("Prism Launcher").font(text_strong(14.0)).color(kit::pal::text()));
+                ui.label(
+                    RichText::new("Prism Launcher")
+                        .font(text_strong(14.0))
+                        .color(kit::pal::text()),
+                );
                 match (&self.prism, self.looked) {
                     (_, false) => {
                         ui.label(RichText::new("Looking for it…").color(kit::pal::muted()));
                     }
                     (Some(prism), true) => {
-                        let version = prism.version.as_deref().map(|v| format!("Version {v} · ")).unwrap_or_default();
-                        let kind = if prism.portable { "portable copy" } else { "installed" };
-                        ui.label(RichText::new(format!("{version}{kind}")).color(kit::pal::text_body()));
-                        ui.label(RichText::new(prism.exe.display().to_string()).font(kit::mono(12.0)).color(kit::pal::muted()));
+                        let version = prism
+                            .version
+                            .as_deref()
+                            .map(|v| format!("Version {v} · "))
+                            .unwrap_or_default();
+                        let kind = if prism.portable {
+                            "portable copy"
+                        } else {
+                            "installed"
+                        };
+                        ui.label(
+                            RichText::new(format!("{version}{kind}")).color(kit::pal::text_body()),
+                        );
+                        ui.label(
+                            RichText::new(prism.exe.display().to_string())
+                                .font(kit::mono(12.0))
+                                .color(kit::pal::muted()),
+                        );
                         if prism.tested() == Some(false) {
                             ui.label(
                                 RichText::new("Banada wasn't tested with this version of Prism. It should still work; if it doesn't, update Prism.")
@@ -1797,13 +2204,18 @@ impl Minecraft {
             let buttons = |ui: &mut egui::Ui| {
                 // In the wide row, right to left: the first button added is the rightmost.
                 let mut pressed = None;
-                if self.looked && self.prism.is_none() && kit::primary_button(ui, "Get Prism Launcher", getting.is_none()) {
+                if self.looked
+                    && self.prism.is_none()
+                    && kit::primary_button(ui, "Get Prism Launcher", getting.is_none())
+                {
                     pressed = Some(Action::GetPrism);
                 }
                 if kit::secondary_button(ui, "Locate Prism", true) {
                     pressed = Some(Action::LocatePrism);
                 }
-                if cx.settings.get().prism_exe.is_some() && kit::link(ui, "Find it by itself", kit::accent(), true) {
+                if cx.settings.get().prism_exe.is_some()
+                    && kit::link(ui, "Find it by itself", kit::accent(), true)
+                {
                     pressed = Some(Action::ForgetPrism);
                 }
                 pressed
@@ -1831,7 +2243,9 @@ impl Minecraft {
     }
 
     fn draw_task(&self, ui: &mut egui::Ui, cx: &Cx, task: TaskId, action: &mut Option<Action>) {
-        let Some(task) = cx.tasks.get(task) else { return };
+        let Some(task) = cx.tasks.get(task) else {
+            return;
+        };
         ui.add_space(space::S);
         let ((), cancel) = kit::split_row(
             ui,
@@ -1841,7 +2255,11 @@ impl Minecraft {
             |ui| {
                 let cancel = task.cancellable && kit::small_button(ui, "Cancel", true);
                 if let Some(f) = task.fraction {
-                    ui.label(RichText::new(format!("{:.0}%", f * 100.0)).font(kit::mono(12.0)).color(kit::pal::muted()));
+                    ui.label(
+                        RichText::new(format!("{:.0}%", f * 100.0))
+                            .font(kit::mono(12.0))
+                            .color(kit::pal::muted()),
+                    );
                 }
                 cancel
             },
@@ -1859,7 +2277,14 @@ impl Minecraft {
         }
     }
 
-    fn draw_pack(&self, ui: &mut egui::Ui, cx: &Cx, i: usize, pack: &Pack, action: &mut Option<Action>) {
+    fn draw_pack(
+        &self,
+        ui: &mut egui::Ui,
+        cx: &Cx,
+        i: usize,
+        pack: &Pack,
+        action: &mut Option<Action>,
+    ) {
         let busy = self.running.iter().find(|r| r.pack == pack.entry.id);
         let have_prism = self.prism.is_some();
         kit::card(ui, |ui| {
@@ -1867,12 +2292,18 @@ impl Minecraft {
                 ui,
                 |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(&pack.entry.name).font(text_strong(17.0)).color(kit::pal::text()));
+                        ui.label(
+                            RichText::new(&pack.entry.name)
+                                .font(text_strong(17.0))
+                                .color(kit::pal::text()),
+                        );
                         if !pack.version.is_empty() {
                             kit::badge(ui, &format!("v{}", pack.version), Tone::Neutral);
                         }
                         match &pack.installed {
-                            Installed::Yes { complete: false, .. } => {
+                            Installed::Yes {
+                                complete: false, ..
+                            } => {
                                 kit::badge(ui, "Install didn't finish", Tone::Warn);
                             }
                             Installed::Damaged => {
@@ -1889,7 +2320,9 @@ impl Minecraft {
                     });
                     ui.add_space(space::XS);
                     if !pack.entry.description.is_empty() {
-                        ui.label(RichText::new(&pack.entry.description).color(kit::pal::text_body()));
+                        ui.label(
+                            RichText::new(&pack.entry.description).color(kit::pal::text_body()),
+                        );
                     }
                     match &pack.info {
                         Ok(info) => {
@@ -1901,10 +2334,14 @@ impl Minecraft {
                                 line.push_str(&format!(" · by {author}"));
                             }
                             ui.label(RichText::new(line).color(kit::pal::muted()));
-                            if let Some(state) = info.server.as_deref().and_then(|s| self.servers.get(s)) {
+                            if let Some(state) =
+                                info.server.as_deref().and_then(|s| self.servers.get(s))
+                            {
                                 ui.horizontal(|ui| {
                                     kit::dot(ui, state.color(), 8.0);
-                                    ui.label(RichText::new(state.text()).color(kit::pal::text_body()));
+                                    ui.label(
+                                        RichText::new(state.text()).color(kit::pal::text_body()),
+                                    );
                                 });
                             }
                         }
@@ -1915,7 +2352,10 @@ impl Minecraft {
                 },
                 |ui| {
                     let mut pressed = None;
-                    let asking = self.ask_close.as_ref().is_some_and(|a| a.pack == pack.entry.id);
+                    let asking = self
+                        .ask_close
+                        .as_ref()
+                        .is_some_and(|a| a.pack == pack.entry.id);
                     let free = busy.is_none() && !asking && have_prism && pack.info.is_ok();
                     // Never while a pack's files are being changed.
                     let can_launch = free && !self.changing_files();
@@ -1954,13 +2394,23 @@ impl Minecraft {
             match &pack.installed {
                 Installed::Yes { version, .. } if pack.update_available() => {
                     // The rest is its tip: nobody reads a paragraph here.
-                    let size = pack.changes.as_ref().map(|c| format!(" \u{b7} {} download", human_size(c.bytes))).unwrap_or_default();
-                    let files = pack.changes.as_ref().map(|c| format!("{}. ", c.summary())).unwrap_or_default();
+                    let size = pack
+                        .changes
+                        .as_ref()
+                        .map(|c| format!(" \u{b7} {} download", human_size(c.bytes)))
+                        .unwrap_or_default();
+                    let files = pack
+                        .changes
+                        .as_ref()
+                        .map(|c| format!("{}. ", c.summary()))
+                        .unwrap_or_default();
                     ui.label(RichText::new(format!("You have {version}{size}")).color(kit::accent())).on_hover_text(format!(
                         "{files}Your worlds and anything you added stay; files from the pack you changed are backed up and replaced."
                     ));
                     if let Some(notes) = &pack.entry.notes {
-                        ui.label(RichText::new(format!("What's new: {notes}")).color(kit::pal::text()));
+                        ui.label(
+                            RichText::new(format!("What's new: {notes}")).color(kit::pal::text()),
+                        );
                     }
                 }
                 Installed::Damaged => {
@@ -1972,12 +2422,18 @@ impl Minecraft {
                 _ => {}
             }
             if !have_prism && self.looked {
-                ui.label(RichText::new("Needs Prism Launcher (see above).").color(kit::pal::muted()));
+                ui.label(
+                    RichText::new("Needs Prism Launcher (see above).").color(kit::pal::muted()),
+                );
             }
             if let Some(running) = busy {
                 self.draw_task(ui, cx, running.task, action);
             }
-            if self.checking.as_ref().is_some_and(|c| c.pack == pack.entry.id) {
+            if self
+                .checking
+                .as_ref()
+                .is_some_and(|c| c.pack == pack.entry.id)
+            {
                 ui.horizontal(|ui| {
                     ui.spinner();
                     ui.label(RichText::new("Checking your settings…").color(kit::pal::text_body()));
@@ -2045,7 +2501,11 @@ impl Minecraft {
 fn draw_repair(ui: &mut egui::Ui, i: usize, action: &mut Option<Action>) {
     ui.add_space(space::S);
     ui.separator();
-    ui.label(RichText::new("Game crashing or acting strange?").font(text_strong(14.0)).color(kit::pal::text()));
+    ui.label(
+        RichText::new("Game crashing or acting strange?")
+            .font(text_strong(14.0))
+            .color(kit::pal::text()),
+    );
     ui.label(
         RichText::new(
             "Banada checks every file of this pack and puts back the ones that are missing or damaged. \
@@ -2083,7 +2543,11 @@ fn draw_ask_close(ui: &mut egui::Ui, ask: &AskClose, action: &mut Option<Action>
     };
     ui.add_space(space::S);
     ui.separator();
-    ui.label(RichText::new("Prism Launcher is open").font(text_strong(14.0)).color(kit::pal::text()));
+    ui.label(
+        RichText::new("Prism Launcher is open")
+            .font(text_strong(14.0))
+            .color(kit::pal::text()),
+    );
     ui.label(
         RichText::new(format!(
             "Banada has to close Prism to {what}, because Prism changes its instances while it's open. \
@@ -2107,7 +2571,11 @@ fn draw_ask_close(ui: &mut egui::Ui, ask: &AskClose, action: &mut Option<Action>
 fn draw_choice(ui: &mut egui::Ui, choice: &Choice, action: &mut Option<Action>) {
     ui.add_space(space::S);
     ui.separator();
-    ui.label(RichText::new("You've changed some settings since this pack was installed").font(text_strong(14.0)).color(kit::pal::text()));
+    ui.label(
+        RichText::new("You've changed some settings since this pack was installed")
+            .font(text_strong(14.0))
+            .color(kit::pal::text()),
+    );
     ui.label(
         RichText::new(
             "Replaced files get the pack's new version (Banada keeps a copy of yours). Keep the ones you want \
@@ -2116,10 +2584,20 @@ fn draw_choice(ui: &mut egui::Ui, choice: &Choice, action: &mut Option<Action>) 
         .color(kit::pal::text_body()),
     );
     ui.horizontal(|ui| {
-        if kit::link(ui, "Replace all", kit::accent(), choice.files.iter().any(|f| !f.1)) {
+        if kit::link(
+            ui,
+            "Replace all",
+            kit::accent(),
+            choice.files.iter().any(|f| !f.1),
+        ) {
             *action = Some(Action::TickAllSettings(true));
         }
-        if kit::link(ui, "Keep all of mine", kit::accent(), choice.files.iter().any(|f| f.1)) {
+        if kit::link(
+            ui,
+            "Keep all of mine",
+            kit::accent(),
+            choice.files.iter().any(|f| f.1),
+        ) {
             *action = Some(Action::TickAllSettings(false));
         }
     });
@@ -2131,12 +2609,28 @@ fn draw_choice(ui: &mut egui::Ui, choice: &Choice, action: &mut Option<Action>) 
             ui,
             |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
-                ui.label(RichText::new(name).font(kit::mono(14.0)).color(kit::pal::text()));
+                ui.label(
+                    RichText::new(name)
+                        .font(kit::mono(14.0))
+                        .color(kit::pal::text()),
+                );
                 if let Some(hint) = hint {
-                    ui.label(RichText::new(hint).font(kit::text(13.0)).color(kit::pal::muted()));
+                    ui.label(
+                        RichText::new(hint)
+                            .font(kit::text(13.0))
+                            .color(kit::pal::muted()),
+                    );
                 }
             },
-            |ui| kit::segmented(ui, ["Keep mine", "Replace"], usize::from(*replace), [kit::pal::mint(), kit::pal::amber()], true),
+            |ui| {
+                kit::segmented(
+                    ui,
+                    ["Keep mine", "Replace"],
+                    usize::from(*replace),
+                    [kit::pal::mint(), kit::pal::amber()],
+                    true,
+                )
+            },
         );
         if let Some(side) = picked {
             *action = Some(Action::TickSetting(n, side == 1));
@@ -2154,7 +2648,11 @@ fn draw_choice(ui: &mut egui::Ui, choice: &Choice, action: &mut Option<Action>) 
     ui.horizontal(|ui| {
         let replacing = choice.files.iter().filter(|f| f.1).count();
         let kept = choice.files.len() - replacing;
-        let label = if kept == 0 { "Update".to_owned() } else { format!("Update, keeping {}", plural(kept, "of my files")) };
+        let label = if kept == 0 {
+            "Update".to_owned()
+        } else {
+            format!("Update, keeping {}", plural(kept, "of my files"))
+        };
         if kit::primary_button(ui, &label, true) {
             *action = Some(Action::UpdateChosen);
         }

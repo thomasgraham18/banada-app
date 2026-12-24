@@ -4,17 +4,28 @@ use super::*;
 use crate::{games::visits::Entry, services::settings::SettingsStore};
 
 fn dressed(stage: Stage) -> Dressed {
-    Dressed { stage, ..Dressed::plain(Buddy::of("x")) }
+    Dressed {
+        stage,
+        ..Dressed::plain(Buddy::of("x"))
+    }
 }
 
 fn save() -> BuddySave {
-    BuddySave { name: "Waffles".into(), ..BuddySave::default() }
+    BuddySave {
+        name: "Waffles".into(),
+        ..BuddySave::default()
+    }
 }
 
 #[test]
 fn what_is_left_today_is_told_in_words() {
     let mut save = save();
-    for (extra, words) in [(0, "Ten to go today"), (7, "Three to go today"), (9, "One to go today"), (10, "All done today")] {
+    for (extra, words) in [
+        (0, "Ten to go today"),
+        (7, "Three to go today"),
+        (9, "One to go today"),
+        (10, "All done today"),
+    ] {
         save.today_extra = extra;
         assert_eq!(tiles::title(&save), words);
     }
@@ -35,7 +46,9 @@ fn the_best_one_to_do_shines_and_one_that_wins_comes_first() {
     assert_eq!(tiles::best(&all, &save), Some(1));
     // One short of an achievement beats more points.
     save.feats.retain(|f| *f != Feat::OutVisiting);
-    igloo.visited = (0..crate::games::visits::FRIENDS_FOR_A_HAT - 1).map(|i| i.to_string()).collect();
+    igloo.visited = (0..crate::games::visits::FRIENDS_FOR_A_HAT - 1)
+        .map(|i| i.to_string())
+        .collect();
     let all = tiles::all(&save, &igloo);
     assert_eq!(tiles::best(&all, &save), Some(6));
     save.today_extra = 10;
@@ -54,7 +67,9 @@ fn nearly_yours_is_the_nearest_first_and_never_the_won() {
     assert_eq!(near[0].under, "One more update to go");
     assert_eq!(near[0].right, "9 of 10");
     assert!(!names.contains(&Feat::Regular.label()));
-    assert!(near.windows(2).all(|w| w[0].near >= w[1].near && w[0].near < 1.0));
+    assert!(near
+        .windows(2)
+        .all(|w| w[0].near >= w[1].near && w[0].near < 1.0));
     // The next rank only once levels are open.
     let with_rank = nearly::all(&save, &igloo, save_species(), true);
     assert_eq!(with_rank.len(), near.len() + 1);
@@ -67,9 +82,15 @@ fn save_species() -> banada_core::buddy::Species {
 #[test]
 fn the_stages_behind_and_ahead_follow_the_card() {
     assert!(walk::behind_it(Stage::Hatchling).is_empty());
-    assert_eq!(walk::behind_it(Stage::Grown), [Stage::Hatchling, Stage::Fledgling]);
+    assert_eq!(
+        walk::behind_it(Stage::Grown),
+        [Stage::Hatchling, Stage::Fledgling]
+    );
     assert_eq!(walk::behind_it(Stage::Elder).len(), 3);
-    assert_eq!(walk::walk_words(&dressed(Stage::Grown)), "The walk to elder");
+    assert_eq!(
+        walk::walk_words(&dressed(Stage::Grown)),
+        "The walk to elder"
+    );
     assert_eq!(walk::walk_words(&dressed(Stage::Elder)), "All grown up");
     // Elder only takes time; the ones before it count points.
     assert_eq!(walk::away(Stage::Elder, 41, 500), "In 139 days");
@@ -120,15 +141,32 @@ fn shelves_take_what_does_not_fit_onto_the_next() {
 const SHEETS: [Tab; 2] = [Tab::Today, Tab::Collection];
 
 /// The page at every window size, on each of `tabs`.
-fn fits_everywhere(what: &str, tabs: &[Tab], setup: impl Fn(&mut SettingsStore, &mut Friends, &mut IglooSave) -> Shelf) {
+fn fits_everywhere(
+    what: &str,
+    tabs: &[Tab],
+    setup: impl Fn(&mut SettingsStore, &mut Friends, &mut IglooSave) -> Shelf,
+) {
     let (mut settings, _) = SettingsStore::open(None);
     settings.update(|s| s.install_id = "0123456789abcdef0123456789abcdef".into());
     let (mut friends, mut igloo) = (Friends::default(), IglooSave::default());
     let shelf = setup(&mut settings, &mut friends, &mut igloo);
     for &tab in tabs {
-        let mut buddy = BuddyUi { tab, ..BuddyUi::default() };
+        let mut buddy = BuddyUi {
+            tab,
+            ..BuddyUi::default()
+        };
         buddy.talk.holds = if settings.get().buddy.best > 0 {
-            ["night_crown", "fourinarow_gold", "board_gold", "chess_bronze", "tusk", "every_game", "dice_bronze"].map(str::to_owned).to_vec()
+            [
+                "night_crown",
+                "fourinarow_gold",
+                "board_gold",
+                "chess_bronze",
+                "tusk",
+                "every_game",
+                "dice_bronze",
+            ]
+            .map(str::to_owned)
+            .to_vec()
         } else {
             Vec::new()
         };
@@ -140,7 +178,13 @@ fn fits_everywhere(what: &str, tabs: &[Tab], setup: impl Fn(&mut SettingsStore, 
 }
 
 /// A buddy that has done it all, with a long name.
-fn everything(settings: &mut SettingsStore, friends: &mut Friends, igloo: &mut IglooSave, name: &str, days: u32) {
+fn everything(
+    settings: &mut SettingsStore,
+    friends: &mut Friends,
+    igloo: &mut IglooSave,
+    name: &str,
+    days: u32,
+) {
     friends.make_up(6);
     settings.update(|s| {
         let b = &mut s.buddy;
@@ -154,15 +198,31 @@ fn everything(settings: &mut SettingsStore, friends: &mut Friends, igloo: &mut I
     igloo.bricks.book_closed = Some("2026-12-01".into());
     igloo.village.keepsakes = banada_core::village::Goal::ALL.to_vec();
     for night in 1..=5 {
-        igloo.bricks.globes.push(crate::games::bricks::Globe { night, day: 40, landmarks: 14, friends: vec!["Sam".into(), "Jo".into()] });
+        igloo.bricks.globes.push(crate::games::bricks::Globe {
+            night,
+            day: 40,
+            landmarks: 14,
+            friends: vec!["Sam".into(), "Jo".into()],
+        });
     }
     for (i, friend) in friends.others().iter().take(4).enumerate() {
-        let entry = Entry { who: "Alexandra".into(), pal: friend.card.name.clone(), made: 1_999_900_000 - i as u64 * 90_000, id: format!("v{i}"), shells: banada_core::shells::Shells::from(5u32), ..Entry::default() };
+        let entry = Entry {
+            who: "Alexandra".into(),
+            pal: friend.card.name.clone(),
+            made: 1_999_900_000 - i as u64 * 90_000,
+            id: format!("v{i}"),
+            shells: banada_core::shells::Shells::from(5u32),
+            ..Entry::default()
+        };
         igloo.guestbook.push(entry);
     }
 }
 
-const WINTER: Shelf = Shelf { founding: true, winter: true, running: Some((2027, 41)) };
+const WINTER: Shelf = Shelf {
+    founding: true,
+    winter: true,
+    running: Some((2027, 41)),
+};
 
 #[test]
 fn a_grown_buddy_with_everything_fits() {
@@ -175,7 +235,9 @@ fn a_grown_buddy_with_everything_fits() {
 #[test]
 fn a_hatchling_with_nothing_fits() {
     fits_everywhere("Hatchling", &SHEETS, |settings, _, _| {
-        settings.update(|s| (s.buddy.name, s.buddy.days, s.buddy.gradual) = ("Pip".into(), 1, Some(true)));
+        settings.update(|s| {
+            (s.buddy.name, s.buddy.days, s.buddy.gradual) = ("Pip".into(), 1, Some(true))
+        });
         Shelf::default()
     });
 }
@@ -206,7 +268,15 @@ fn the_story_fits_untold_and_told() {
 #[test]
 fn the_about_tab_fits() {
     fits_everywhere("Choosing", &[Tab::About], |settings, _, _| {
-        settings.update(|s| (s.buddy.name, s.buddy.reroll) = ("Snickerdoodle Bumble".into(), Some(Reroll { offer: banada_core::buddy::Species::Seal, done: false })));
+        settings.update(|s| {
+            (s.buddy.name, s.buddy.reroll) = (
+                "Snickerdoodle Bumble".into(),
+                Some(Reroll {
+                    offer: banada_core::buddy::Species::Seal,
+                    done: false,
+                }),
+            )
+        });
         Shelf::default()
     });
 }

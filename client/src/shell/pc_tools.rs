@@ -28,7 +28,8 @@ pub fn bar(ui: &mut egui::Ui, size: Size, here: Page, winutil: Option<Page>) -> 
     let gap = size.px(24.0);
     ui.spacing_mut().item_spacing.x = gap;
     // Beside the bar where both fit, else on a low line of its own.
-    let one = back.width(ui, size) + gap + pieces::places_width(ui, size, &names) <= ui.max_rect().width();
+    let one = back.width(ui, size) + gap + pieces::places_width(ui, size, &names)
+        <= ui.max_rect().width();
     if !one {
         ui.set_row_height(size.px(34.0));
     }

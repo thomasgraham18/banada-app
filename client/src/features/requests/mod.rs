@@ -138,9 +138,17 @@ impl Requests {
         if self.worker.is_some() {
             return;
         }
-        let sites = Sites { seerr: SEERR_URL, plex: PLEX_URL, pictures: PICTURES_URL };
+        let sites = Sites {
+            seerr: SEERR_URL,
+            plex: PLEX_URL,
+            pictures: PICTURES_URL,
+        };
         self.posters = Some(Posters::start(sites.pictures, ctx.clone()));
-        self.worker = Some(Worker::start(sites, crate::services::dirs::data_dir().ok(), ctx.clone()));
+        self.worker = Some(Worker::start(
+            sites,
+            crate::services::dirs::data_dir().ok(),
+            ctx.clone(),
+        ));
         self.send(Command::Start);
     }
 
@@ -192,14 +200,31 @@ impl Requests {
                     return;
                 }
                 // The one already open keeps its ticks.
-                let same = self.open.as_ref().is_some_and(|o| o.title.kind == details.title.kind && o.title.id == details.title.id);
+                let same = self.open.as_ref().is_some_and(|o| {
+                    o.title.kind == details.title.kind && o.title.id == details.title.id
+                });
                 if !same {
-                    self.picked = details.seasons.iter().filter(|s| s.can_request()).map(|s| s.number).collect();
+                    self.picked = details
+                        .seasons
+                        .iter()
+                        .filter(|s| s.can_request())
+                        .map(|s| s.number)
+                        .collect();
                     self.note = None;
                 }
-                self.picked.retain(|n| details.seasons.iter().any(|s| s.number == *n && s.can_request()));
+                self.picked.retain(|n| {
+                    details
+                        .seasons
+                        .iter()
+                        .any(|s| s.number == *n && s.can_request())
+                });
                 // The lists show where it stands now.
-                if let Some(t) = self.titles.iter_mut().flatten().find(|t| t.kind == details.title.kind && t.id == details.title.id) {
+                if let Some(t) = self
+                    .titles
+                    .iter_mut()
+                    .flatten()
+                    .find(|t| t.kind == details.title.kind && t.id == details.title.id)
+                {
                     t.status = details.title.status;
                 }
                 self.open = Some(details);
@@ -208,7 +233,9 @@ impl Requests {
             Event::Waiting(waiting) => self.waiting = waiting,
             Event::Quota(quota) => self.quota = quota,
             Event::Asked { view } if view != self.view_no => {}
-            Event::Asked { .. } => self.note = Some(format!("Asked. It's with {} now.", self.owner())),
+            Event::Asked { .. } => {
+                self.note = Some(format!("Asked. It's with {} now.", self.owner()))
+            }
             Event::Problem(problem) => {
                 self.signing_in = None;
                 self.problem = Some(problem);
@@ -233,7 +260,10 @@ impl Requests {
                 self.page = None;
                 let cancel = Arc::new(AtomicBool::new(false));
                 self.signing_in = Some(cancel.clone());
-                self.send(Command::SignIn { client_id: cx.settings.get().plex_client_id.clone(), cancel });
+                self.send(Command::SignIn {
+                    client_id: cx.settings.get().plex_client_id.clone(),
+                    cancel,
+                });
             }
             Action::CancelSignIn => {
                 if let Some(cancel) = self.signing_in.take() {
@@ -252,7 +282,10 @@ impl Requests {
                 let list = self.list_no;
                 if query.is_empty() {
                     self.list = Some(List::Trending);
-                    self.send(Command::Browse { list, which: List::Trending });
+                    self.send(Command::Browse {
+                        list,
+                        which: List::Trending,
+                    });
                 } else {
                     self.list = None;
                     self.send(Command::Search { list, query });
@@ -263,13 +296,20 @@ impl Requests {
                 self.query.clear();
                 self.titles = None;
                 self.list_no += 1;
-                self.send(Command::Browse { list: self.list_no, which });
+                self.send(Command::Browse {
+                    list: self.list_no,
+                    which,
+                });
             }
             Action::Open(kind, id) => {
                 self.open = None;
                 self.note = None;
                 self.view_no += 1;
-                self.send(Command::Open { view: self.view_no, kind, id });
+                self.send(Command::Open {
+                    view: self.view_no,
+                    kind,
+                    id,
+                });
             }
             Action::Back => {
                 self.open = None;
@@ -281,7 +321,12 @@ impl Requests {
                     let (kind, id) = (open.title.kind, open.title.id);
                     let seasons = self.picked.iter().copied().collect();
                     self.note = None;
-                    self.send(Command::Ask { view: self.view_no, kind, id, seasons });
+                    self.send(Command::Ask {
+                        view: self.view_no,
+                        kind,
+                        id,
+                        seasons,
+                    });
                 }
             }
             Action::Decide(request, approve) => {
@@ -384,8 +429,18 @@ fn kind_line(title: &Title) -> String {
 }
 
 /// The poster, or an outline with the name while there is none.
-fn poster(ui: &mut egui::Ui, posters: Option<&mut Posters>, title: &Title, size: egui::Vec2, click: bool) -> egui::Response {
-    let sense = if click { egui::Sense::click() } else { egui::Sense::hover() };
+fn poster(
+    ui: &mut egui::Ui,
+    posters: Option<&mut Posters>,
+    title: &Title,
+    size: egui::Vec2,
+    click: bool,
+) -> egui::Response {
+    let sense = if click {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
     let (rect, response) = ui.allocate_exact_size(size, sense);
     if click {
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &title.name));
@@ -393,19 +448,40 @@ fn poster(ui: &mut egui::Ui, posters: Option<&mut Posters>, title: &Title, size:
     if !ui.is_rect_visible(rect) {
         return response;
     }
-    let texture = posters.zip(title.poster.as_deref()).and_then(|(p, path)| p.get(ui.ctx(), path));
+    let texture = posters
+        .zip(title.poster.as_deref())
+        .and_then(|(p, path)| p.get(ui.ctx(), path));
     match texture {
         Some(texture) => {
             let all = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-            ui.painter().image(texture.id(), rect, all, egui::Color32::WHITE);
+            ui.painter()
+                .image(texture.id(), rect, all, egui::Color32::WHITE);
         }
         None => {
-            let galley = ui.painter().layout(title.name.clone(), text(14.0), kit::pal::muted(), size.x - 2.0 * space::M);
-            ui.painter().galley(rect.center() - galley.size() / 2.0, galley, kit::pal::muted());
+            let galley = ui.painter().layout(
+                title.name.clone(),
+                text(14.0),
+                kit::pal::muted(),
+                size.x - 2.0 * space::M,
+            );
+            ui.painter().galley(
+                rect.center() - galley.size() / 2.0,
+                galley,
+                kit::pal::muted(),
+            );
         }
     }
-    let line = if click && (response.hovered() || response.has_focus()) { kit::accent() } else { kit::look().line };
-    ui.painter().rect_stroke(rect, 0, egui::Stroke::new(1.0, line), egui::StrokeKind::Outside);
+    let line = if click && (response.hovered() || response.has_focus()) {
+        kit::accent()
+    } else {
+        kit::look().line
+    };
+    ui.painter().rect_stroke(
+        rect,
+        0,
+        egui::Stroke::new(1.0, line),
+        egui::StrokeKind::Outside,
+    );
     if click && response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -414,20 +490,34 @@ fn poster(ui: &mut egui::Ui, posters: Option<&mut Posters>, title: &Title, size:
 
 impl Requests {
     fn draw(&mut self, ui: &mut egui::Ui, action: &mut Option<Action>) {
-        let subtitle = self.me.is_none().then(|| "Ask for something to watch, and see when it lands on Plex.".to_owned());
+        let subtitle = self
+            .me
+            .is_none()
+            .then(|| "Ask for something to watch, and see when it lands on Plex.".to_owned());
         let name = self.me.as_ref().map(|m| m.display_name.clone());
-        kit::page_header_with(ui, Some("PLEX REQUESTS"), "Movies & shows", subtitle.as_deref(), |ui| {
-            if let Some(name) = &name {
-                if kit::link(ui, "Sign out", kit::accent(), true) {
-                    *action = Some(Action::SignOut);
+        kit::page_header_with(
+            ui,
+            Some("PLEX REQUESTS"),
+            "Movies & shows",
+            subtitle.as_deref(),
+            |ui| {
+                if let Some(name) = &name {
+                    if kit::link(ui, "Sign out", kit::accent(), true) {
+                        *action = Some(Action::SignOut);
+                    }
+                    ui.label(
+                        RichText::new(format!("Signed in as {name}")).color(kit::pal::muted()),
+                    );
                 }
-                ui.label(RichText::new(format!("Signed in as {name}")).color(kit::pal::muted()));
-            }
-        });
+            },
+        );
         if let Some(problem) = &self.problem {
             ui.label(RichText::new(problem).color(kit::pal::amber()));
             // Signed out, or a saved sign-in that couldn't be checked.
-            if self.me.is_none() && self.signing_in.is_none() && kit::link(ui, "Try again", kit::accent(), self.busy == 0) {
+            if self.me.is_none()
+                && self.signing_in.is_none()
+                && kit::link(ui, "Try again", kit::accent(), self.busy == 0)
+            {
                 *action = Some(Action::Retry);
             }
             ui.add_space(space::M);
@@ -436,7 +526,9 @@ impl Requests {
             self.draw_sign_in(ui, action);
         } else if self.open.is_some() {
             self.draw_title(ui, action);
-        } else if ui.available_width() >= 1100.0 && !(self.waiting.is_empty() && self.mine.is_empty()) {
+        } else if ui.available_width() >= 1100.0
+            && !(self.waiting.is_empty() && self.mine.is_empty())
+        {
             kit::split_wide(ui, 1100.0, 0.66, |ui, side| {
                 if side == kit::Side::Left {
                     self.draw_browse(ui, action);
@@ -452,9 +544,11 @@ impl Requests {
         }
         ui.add_space(space::XL);
         ui.label(
-            RichText::new("Pictures and details come from TMDB. Banada isn't endorsed or certified by TMDB.")
-                .font(text(12.0))
-                .color(kit::pal::muted()),
+            RichText::new(
+                "Pictures and details come from TMDB. Banada isn't endorsed or certified by TMDB.",
+            )
+            .font(text(12.0))
+            .color(kit::pal::muted()),
         );
     }
 
@@ -498,7 +592,12 @@ impl Requests {
             );
         });
         ui.add_space(space::M);
-        ui.label(RichText::new(format!("Not on {owner}'s Plex yet? Ask {owner} to share it with you first.")).color(kit::pal::muted()));
+        ui.label(
+            RichText::new(format!(
+                "Not on {owner}'s Plex yet? Ask {owner} to share it with you first."
+            ))
+            .color(kit::pal::muted()),
+        );
     }
 
     fn draw_waiting(&self, ui: &mut egui::Ui, action: &mut Option<Action>) {
@@ -512,7 +611,9 @@ impl Requests {
             kit::split_row(
                 ui,
                 |ui| {
-                    ui.label(RichText::new(named.name.as_deref().unwrap_or("…")).font(text_medium(15.0)));
+                    ui.label(
+                        RichText::new(named.name.as_deref().unwrap_or("…")).font(text_medium(15.0)),
+                    );
                     let mut line = format!("{} asked, {}", r.by, r.date);
                     if !r.seasons.is_empty() {
                         line = format!("{line} · {}", seasons(&r.seasons));
@@ -540,7 +641,12 @@ impl Requests {
             let label = ui.label(RichText::new("Search").color(kit::pal::muted()));
             let width = (ui.available_width() - 140.0).max(160.0);
             let field = ui
-                .add(egui::TextEdit::singleline(&mut self.query).char_limit(100).desired_width(width).hint_text("A movie or show"))
+                .add(
+                    egui::TextEdit::singleline(&mut self.query)
+                        .char_limit(100)
+                        .desired_width(width)
+                        .hint_text("A movie or show"),
+                )
                 .labelled_by(label.id);
             let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if kit::secondary_button(ui, "Find", true) || entered {
@@ -553,8 +659,16 @@ impl Requests {
                 kit::section_label(ui, "WHAT WAS FOUND");
                 ui.add_space(space::M);
             }
-            for (which, label) in [(List::Trending, "Popular now"), (List::Movies, "Movies"), (List::Shows, "Shows")] {
-                let color = if self.list == Some(which) { kit::accent() } else { kit::pal::muted() };
+            for (which, label) in [
+                (List::Trending, "Popular now"),
+                (List::Movies, "Movies"),
+                (List::Shows, "Shows"),
+            ] {
+                let color = if self.list == Some(which) {
+                    kit::accent()
+                } else {
+                    kit::pal::muted()
+                };
                 if kit::link(ui, label, color, true) {
                     *action = Some(Action::Browse(which));
                 }
@@ -575,16 +689,29 @@ impl Requests {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(18.0, space::L);
                     for title in titles {
-                        ui.allocate_ui_with_layout(vec2(CARD_WIDTH, POSTER.y + 70.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                            ui.set_width(CARD_WIDTH);
-                            ui.spacing_mut().item_spacing.y = 4.0;
-                            if poster(ui, posters.as_mut(), title, POSTER, true).clicked() {
-                                *action = Some(Action::Open(title.kind, title.id));
-                            }
-                            ui.add(egui::Label::new(RichText::new(&title.name).font(text_medium(14.0))).truncate());
-                            ui.label(RichText::new(kind_line(title)).font(text(12.0)).color(kit::pal::muted()));
-                            tag(ui, title.status);
-                        });
+                        ui.allocate_ui_with_layout(
+                            vec2(CARD_WIDTH, POSTER.y + 70.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_width(CARD_WIDTH);
+                                ui.spacing_mut().item_spacing.y = 4.0;
+                                if poster(ui, posters.as_mut(), title, POSTER, true).clicked() {
+                                    *action = Some(Action::Open(title.kind, title.id));
+                                }
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&title.name).font(text_medium(14.0)),
+                                    )
+                                    .truncate(),
+                                );
+                                ui.label(
+                                    RichText::new(kind_line(title))
+                                        .font(text(12.0))
+                                        .color(kit::pal::muted()),
+                                );
+                                tag(ui, title.status);
+                            },
+                        );
                     }
                 });
             }
@@ -605,14 +732,19 @@ impl Requests {
                 ui,
                 |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(named.name.as_deref().unwrap_or("…")).font(text_medium(15.0)));
+                        ui.label(
+                            RichText::new(named.name.as_deref().unwrap_or("…"))
+                                .font(text_medium(15.0)),
+                        );
                         if !r.seasons.is_empty() {
                             ui.label(RichText::new(seasons(&r.seasons)).color(kit::pal::muted()));
                         }
                         let (words, tone) = match r.stage {
                             Stage::Waiting => (format!("Waiting for {owner}"), Tone::Warn),
                             Stage::Approved => ("Approved".into(), Tone::Accent),
-                            Stage::Downloading { percent } => (format!("Downloading {percent}%"), Tone::Accent),
+                            Stage::Downloading { percent } => {
+                                (format!("Downloading {percent}%"), Tone::Accent)
+                            }
                             Stage::Ready => ("Ready to watch".into(), Tone::Ok),
                             Stage::Declined => ("Declined".into(), Tone::Warn),
                             Stage::Failed => ("Didn't work".into(), Tone::Warn),
@@ -672,7 +804,10 @@ impl Requests {
                                         picked.remove(&season.number);
                                     }
                                 }
-                                ui.label(RichText::new(kit::plural(season.episodes as usize, "episode")).color(kit::pal::muted()));
+                                ui.label(
+                                    RichText::new(kit::plural(season.episodes as usize, "episode"))
+                                        .color(kit::pal::muted()),
+                                );
                             } else {
                                 ui.label(name);
                                 tag(ui, season.status);
@@ -692,8 +827,11 @@ impl Requests {
                     }
                     if let Some(left) = quota {
                         ui.label(
-                            RichText::new(format!("{} of {} requests used in {} days.", left.used, left.limit, left.days))
-                                .color(kit::pal::muted()),
+                            RichText::new(format!(
+                                "{} of {} requests used in {} days.",
+                                left.used, left.limit, left.days
+                            ))
+                            .color(kit::pal::muted()),
                         );
                     }
                 }
@@ -713,6 +851,10 @@ impl Requests {
 /// "season 2", "seasons 1, 3".
 fn seasons(numbers: &[u32]) -> String {
     let list: Vec<String> = numbers.iter().map(u32::to_string).collect();
-    let word = if numbers.len() == 1 { "season" } else { "seasons" };
+    let word = if numbers.len() == 1 {
+        "season"
+    } else {
+        "seasons"
+    };
     format!("{word} {}", list.join(", "))
 }

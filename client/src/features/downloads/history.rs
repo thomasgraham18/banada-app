@@ -69,7 +69,9 @@ impl History {
                         entries = newer;
                     }
                     if let Err(e) = save(&dir, &entries) {
-                        crate::services::log::error(format!("downloads: couldn't save the history: {e}"));
+                        crate::services::log::error(format!(
+                            "downloads: couldn't save the history: {e}"
+                        ));
                     }
                 }
             });
@@ -116,7 +118,9 @@ enum Loaded {
 }
 
 fn load(dir: &Path) -> Loaded {
-    let Ok(bytes) = fs::read(dir.join(FILE)) else { return Loaded::Entries(Vec::new()) };
+    let Ok(bytes) = fs::read(dir.join(FILE)) else {
+        return Loaded::Entries(Vec::new());
+    };
     #[derive(Deserialize)]
     struct Version {
         schema_version: u32,
@@ -190,7 +194,10 @@ mod tests {
             if again.len() == KEEP && again[0].pack == format!("Pack {}", KEEP + 2) {
                 break;
             }
-            assert!(start.elapsed() < Duration::from_secs(5), "history wasn't saved");
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "history wasn't saved"
+            );
             thread::sleep(Duration::from_millis(10));
         }
         let _ = fs::remove_dir_all(&dir);

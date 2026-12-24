@@ -10,8 +10,8 @@ use banada_ui::{
     text, text_strong,
 };
 use eframe::egui::{
-    self, pos2, text::LayoutJob, vec2, Align, Color32, ColorImage, CursorIcon, Key, Layout, Modifiers, Pos2, Rect, RichText,
-    Sense, Stroke, TextFormat, TextureOptions,
+    self, pos2, text::LayoutJob, vec2, Align, Color32, ColorImage, CursorIcon, Key, Layout,
+    Modifiers, Pos2, Rect, RichText, Sense, Stroke, TextFormat, TextureOptions,
 };
 
 use super::{postcard, Card, Picture, Wrapped};
@@ -39,18 +39,25 @@ impl Wrapped {
         }
         let back = key(ui, Key::ArrowLeft) && self.place > 0;
         // On the postcard, Space and Enter belong to its buttons.
-        let on = self.place < cards.len() && [Key::Space, Key::Enter, Key::ArrowRight].into_iter().filter(|k| key(ui, *k)).count() > 0;
-        egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
-            if self.place < cards.len() {
-                if self.card_page(ui, settings.get(), &cards, moves) || on {
-                    self.place += 1;
-                    self.note = None;
-                    ui.ctx().request_repaint();
+        let on = self.place < cards.len()
+            && [Key::Space, Key::Enter, Key::ArrowRight]
+                .into_iter()
+                .filter(|k| key(ui, *k))
+                .count()
+                > 0;
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new())
+            .show(ui, |ui| {
+                if self.place < cards.len() {
+                    if self.card_page(ui, settings.get(), &cards, moves) || on {
+                        self.place += 1;
+                        self.note = None;
+                        ui.ctx().request_repaint();
+                    }
+                } else {
+                    self.postcard_page(ui, settings.get());
                 }
-            } else {
-                self.postcard_page(ui, settings.get());
-            }
-        });
+            });
         if back {
             self.place -= 1;
             ui.ctx().request_repaint();
@@ -58,7 +65,13 @@ impl Wrapped {
     }
 
     /// One card. True: on to the next.
-    fn card_page(&mut self, ui: &mut egui::Ui, settings: &Settings, cards: &[Card], moves: bool) -> bool {
+    fn card_page(
+        &mut self,
+        ui: &mut egui::Ui,
+        settings: &Settings,
+        cards: &[Card],
+        moves: bool,
+    ) -> bool {
         let area = ui.available_rect_before_wrap();
         // Below everything else, so the buttons keep their own clicks.
         let anywhere = ui.interact(area, ui.scope_id().with("next-card"), Sense::click());
@@ -71,8 +84,19 @@ impl Wrapped {
         let head = 104.0;
         let top = area.top() + ((area.height() - head - CARD.y) / 2.0).max(8.0);
         let painter = ui.painter();
-        spaced(painter, pos2(area.center().x, top + 14.0), "Banada Wrapped \u{b7} 2026", 12.0, kit::pal::amber(), true);
-        let title = painter.layout_no_wrap("The First Winter".to_owned(), kit::script(48.0), kit::pal::warm_white());
+        spaced(
+            painter,
+            pos2(area.center().x, top + 14.0),
+            "Banada Wrapped \u{b7} 2026",
+            12.0,
+            kit::pal::amber(),
+            true,
+        );
+        let title = painter.layout_no_wrap(
+            "The First Winter".to_owned(),
+            kit::script(48.0),
+            kit::pal::warm_white(),
+        );
         let at = pos2(area.center().x - title.size().x / 2.0, top + 28.0);
         kit::paint::glow_galley(painter, at, &title, kit::pal::coral_glow());
         painter.galley(at, title, kit::pal::warm_white());
@@ -81,18 +105,34 @@ impl Wrapped {
         kit::paint::neon_rect(painter, rect, 1.0, card.color.gamma_multiply(0.6), 0.3);
         let (left, right) = (rect.left() + 30.0, rect.right() - 30.0);
         let eyebrow = format!("{:02} \u{b7} {}", self.place + 1, card.eyebrow);
-        spaced(painter, pos2(left, rect.top() + 32.0), &eyebrow, 12.0, card.color, false);
+        spaced(
+            painter,
+            pos2(left, rect.top() + 32.0),
+            &eyebrow,
+            12.0,
+            card.color,
+            false,
+        );
         for i in 0..cards.len() {
             let x = right - 22.0 * (cards.len() - i) as f32 + 4.0;
             let lit = i <= self.place;
-            let color = if lit { card.color } else { kit::pal::muted().gamma_multiply(0.35) };
+            let color = if lit {
+                card.color
+            } else {
+                kit::pal::muted().gamma_multiply(0.35)
+            };
             painter.hline(x..=x + 18.0, rect.top() + 32.0, Stroke::new(2.0, color));
         }
         let big = painter.layout_no_wrap(card.big.clone(), kit::mono_bold(64.0), card.color);
         let at = pos2(left, rect.top() + 62.0);
         kit::paint::glow_galley(painter, at, &big, card.color.gamma_multiply(0.6));
         painter.galley(at, big, card.color);
-        let mut label = kit::spaced_job(&card.label.to_uppercase(), kit::mono(14.0), kit::pal::text(), 0.1);
+        let mut label = kit::spaced_job(
+            &card.label.to_uppercase(),
+            kit::mono(14.0),
+            kit::pal::text(),
+            0.1,
+        );
         label.wrap.max_width = right - left;
         let label = painter.layout_job(label);
         painter.galley(pos2(left, rect.top() + 150.0), label, kit::pal::text());
@@ -103,23 +143,44 @@ impl Wrapped {
         let foot = pos2(left + 96.0, ground);
         paint_pal(ui, &dressed, foot, moves);
         let mut line = LayoutJob::default();
-        let italic = TextFormat { font_id: text(17.0), color: kit::pal::text(), italics: true, ..Default::default() };
+        let italic = TextFormat {
+            font_id: text(17.0),
+            color: kit::pal::text(),
+            italics: true,
+            ..Default::default()
+        };
         line.append(&format!("\u{201c}{}\u{201d}", card.says), 0.0, italic);
         line.wrap.max_width = right - left - 228.0;
         let painter = ui.painter();
         let line = painter.layout_job(line);
-        painter.galley(pos2(left + 228.0, ground - 36.0 - line.size().y / 2.0), line, kit::pal::text());
+        painter.galley(
+            pos2(left + 228.0, ground - 36.0 - line.size().y / 2.0),
+            line,
+            kit::pal::text(),
+        );
 
-        let corner = Rect::from_min_max(pos2(right - 220.0, rect.bottom() - 66.0), pos2(right, rect.bottom() - 18.0));
-        let mut footer = ui.new_child(egui::UiBuilder::new().max_rect(corner).layout(Layout::right_to_left(Align::Center)));
+        let corner = Rect::from_min_max(
+            pos2(right - 220.0, rect.bottom() - 66.0),
+            pos2(right, rect.bottom() - 18.0),
+        );
+        let mut footer = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(corner)
+                .layout(Layout::right_to_left(Align::Center)),
+        );
         if last {
             next |= kit::primary_button(&mut footer, "Keep it \u{2192}", true);
         } else {
             next |= kit::link(&mut footer, "SPACE \u{2192}", kit::accent(), true);
         }
 
-        let under = Rect::from_min_size(pos2(rect.left(), rect.bottom() + 10.0), vec2(CARD.x, 30.0));
-        let mut under = ui.new_child(egui::UiBuilder::new().max_rect(under).layout(Layout::left_to_right(Align::Center)));
+        let under =
+            Rect::from_min_size(pos2(rect.left(), rect.bottom() + 10.0), vec2(CARD.x, 30.0));
+        let mut under = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(under)
+                .layout(Layout::left_to_right(Align::Center)),
+        );
         if self.place > 0 && kit::small_button(&mut under, "\u{2190} Back", true) {
             self.place -= 1;
             under.ctx().request_repaint();
@@ -145,25 +206,45 @@ impl Wrapped {
             self.picture = postcard::render(&wanted.0, wanted.1).map(|rgba| {
                 let size = [postcard::SIZE[0] as usize, postcard::SIZE[1] as usize];
                 let image = Arc::new(ColorImage::from_rgba_premultiplied(size, &rgba));
-                let texture = ui.ctx().load_texture("wrapped-postcard", image.clone(), TextureOptions::LINEAR);
-                Picture { of: wanted, image, rgba: Arc::new(rgba), texture }
+                let texture = ui.ctx().load_texture(
+                    "wrapped-postcard",
+                    image.clone(),
+                    TextureOptions::LINEAR,
+                );
+                Picture {
+                    of: wanted,
+                    image,
+                    rgba: Arc::new(rgba),
+                    texture,
+                }
             });
         }
         kit::page_scroll(ui, |ui| {
             let close = |ui: &mut egui::Ui| kit::secondary_button(ui, "Close", true);
-            if kit::page_header_with(ui, Some("The last card \u{b7} yours to keep"), "One postcard from the winter", None, close) {
+            if kit::page_header_with(
+                ui,
+                Some("The last card \u{b7} yours to keep"),
+                "One postcard from the winter",
+                None,
+                close,
+            ) {
                 self.close();
                 return;
             }
             let width = ui.available_width();
             const SIDE: f32 = 280.0;
             let beside = width >= 800.0;
-            let wide = if beside { (width - SIDE - space::L).min(640.0) } else { width.min(640.0) };
+            let wide = if beside {
+                (width - SIDE - space::L).min(640.0)
+            } else {
+                width.min(640.0)
+            };
             let preview = |ui: &mut egui::Ui, picture: Option<&Picture>| {
                 let (rect, _) = ui.allocate_exact_size(vec2(wide, wide * 0.625), Sense::hover());
                 if let Some(p) = picture {
                     let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-                    ui.painter().image(p.texture.id(), rect, whole, Color32::WHITE);
+                    ui.painter()
+                        .image(p.texture.id(), rect, whole, Color32::WHITE);
                 }
             };
             if beside {
@@ -193,10 +274,22 @@ impl Wrapped {
         for (words, there, on) in [
             ("Your first name", data.player.is_some(), &mut lines.name),
             ("Days at the igloo", data.days > 0, &mut lines.days),
-            ("Hours played and top pack", data.played > 0 || data.top_pack.is_some(), &mut lines.played),
-            ("Game bests", data.best > 0 || data.nights > 0, &mut lines.games),
+            (
+                "Hours played and top pack",
+                data.played > 0 || data.top_pack.is_some(),
+                &mut lines.played,
+            ),
+            (
+                "Game bests",
+                data.best > 0 || data.nights > 0,
+                &mut lines.games,
+            ),
             (pets.as_str(), data.pets > 0, &mut lines.pets),
-            ("Friends\u{2019} names", !data.friends.is_empty(), &mut lines.friends),
+            (
+                "Friends\u{2019} names",
+                !data.friends.is_empty(),
+                &mut lines.friends,
+            ),
         ] {
             if there && toggle(ui, words, *on) {
                 *on = !*on;
@@ -238,7 +331,9 @@ impl Wrapped {
 
     /// Ask where to, and write it there, off the UI thread.
     fn save(&mut self, ctx: &egui::Context) {
-        let Some(rgba) = self.picture.as_ref().map(|p| p.rgba.clone()) else { return };
+        let Some(rgba) = self.picture.as_ref().map(|p| p.rgba.clone()) else {
+            return;
+        };
         let (tx, rx) = mpsc::channel();
         self.saving = Some(rx);
         self.note = None;
@@ -275,13 +370,36 @@ fn paint_pal(ui: &egui::Ui, d: &Dressed, foot: Pos2, moves: bool) {
     let size = 112.0 * (0.4 + 0.6 * d.relative_size().min(1.0));
     let full = size / d.relative_size();
     let time = buddy::alive(ui, d, moves);
-    art::paint_stage(ui.painter(), d, buddy::standing(d, foot, size), full, Pose::default(), time);
+    art::paint_stage(
+        ui.painter(),
+        d,
+        buddy::standing(d, foot, size),
+        full,
+        Pose::default(),
+        time,
+    );
 }
 
 /// Spaced mono capitals, from the left or around the middle.
-fn spaced(painter: &egui::Painter, at: Pos2, words: &str, size: f32, color: Color32, centred: bool) {
-    let galley = painter.layout_job(kit::spaced_job(&words.to_uppercase(), kit::mono(size), color, 0.25));
-    let x = if centred { at.x - galley.size().x / 2.0 } else { at.x };
+fn spaced(
+    painter: &egui::Painter,
+    at: Pos2,
+    words: &str,
+    size: f32,
+    color: Color32,
+    centred: bool,
+) {
+    let galley = painter.layout_job(kit::spaced_job(
+        &words.to_uppercase(),
+        kit::mono(size),
+        color,
+        0.25,
+    ));
+    let x = if centred {
+        at.x - galley.size().x / 2.0
+    } else {
+        at.x
+    };
     painter.galley(pos2(x, at.y - galley.size().y / 2.0), galley, color);
 }
 
@@ -293,14 +411,41 @@ fn toggle(ui: &mut egui::Ui, words: &str, on: bool) -> bool {
     let painter = ui.painter();
     let y = rect.center().y;
     let state = if on { "On card" } else { "Left off" };
-    let color = if on { kit::pal::mint() } else { kit::pal::muted() };
-    let state = painter.layout_job(kit::spaced_job(&state.to_uppercase(), kit::mono(10.0), color, 0.12));
-    let pill = Rect::from_center_size(pos2(rect.right() - state.size().x / 2.0 - 9.0, y), state.size() + vec2(16.0, 8.0));
-    let edge = if response.hovered() || response.has_focus() { 2.0 } else { 1.0 };
+    let color = if on {
+        kit::pal::mint()
+    } else {
+        kit::pal::muted()
+    };
+    let state = painter.layout_job(kit::spaced_job(
+        &state.to_uppercase(),
+        kit::mono(10.0),
+        color,
+        0.12,
+    ));
+    let pill = Rect::from_center_size(
+        pos2(rect.right() - state.size().x / 2.0 - 9.0, y),
+        state.size() + vec2(16.0, 8.0),
+    );
+    let edge = if response.hovered() || response.has_focus() {
+        2.0
+    } else {
+        1.0
+    };
     painter.rect_stroke(pill, 0, Stroke::new(edge, color), egui::StrokeKind::Inside);
     painter.galley(pill.center() - state.size() / 2.0, state, color);
     let font = if on { text_strong(14.0) } else { text(14.0) };
-    kit::paint::text_elided(painter, pos2(rect.left(), y), words, font, kit::pal::text(), pill.left() - rect.left() - 8.0);
-    painter.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, kit::look().line_soft));
+    kit::paint::text_elided(
+        painter,
+        pos2(rect.left(), y),
+        words,
+        font,
+        kit::pal::text(),
+        pill.left() - rect.left() - 8.0,
+    );
+    painter.hline(
+        rect.x_range(),
+        rect.bottom(),
+        Stroke::new(1.0, kit::look().line_soft),
+    );
     response.clicked()
 }

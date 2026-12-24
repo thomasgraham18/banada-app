@@ -26,7 +26,10 @@ pub struct Games {
 impl Games {
     /// Since when (Unix seconds) the game in this instance folder runs.
     pub fn since(&self, folder: &str) -> Option<u64> {
-        self.seen.iter().find(|p| is_game_in(&p.command_line, folder)).map(|p| p.started)
+        self.seen
+            .iter()
+            .find(|p| is_game_in(&p.command_line, folder))
+            .map(|p| p.started)
     }
 
     /// Every frame: take in the last look, and look again when it's time.
@@ -40,7 +43,10 @@ impl Games {
             self.looking = None;
             self.next = Some(Instant::now() + EVERY);
         }
-        if let Some(wait) = self.next.and_then(|at| at.checked_duration_since(Instant::now())) {
+        if let Some(wait) = self
+            .next
+            .and_then(|at| at.checked_duration_since(Instant::now()))
+        {
             ctx.request_repaint_after(wait);
             return;
         }
@@ -72,6 +78,9 @@ mod tests {
         assert!(!is_game_in(line, "Banada-pack-2"));
         assert!(!is_game_in(line, "pack"));
         // The pack's server or a tool working in its folder isn't the game.
-        assert!(!is_game_in(r"java -jar C:\instances\Banada-pack\tool.jar", "Banada-pack"));
+        assert!(!is_game_in(
+            r"java -jar C:\instances\Banada-pack\tool.jar",
+            "Banada-pack"
+        ));
     }
 }

@@ -18,9 +18,13 @@ const HAD: &str = "pack.json";
 /// Make `folder` match the site's pack. True if any recording changed.
 pub fn sync(server: &Server, folder: &Path) -> Result<bool> {
     let pack = server.fetch_music()?;
-    let had = fs::read(folder.join(HAD)).ok().and_then(|b| Pack::parse(&b).ok());
+    let had = fs::read(folder.join(HAD))
+        .ok()
+        .and_then(|b| Pack::parse(&b).ok());
     if had.as_ref().is_some_and(|h| pack.issued < h.issued) {
-        return Err(Error::ContentRejected("the music pack is older than the one this PC has".into()));
+        return Err(Error::ContentRejected(
+            "the music pack is older than the one this PC has".into(),
+        ));
     }
     fs::create_dir_all(folder).map_err(|e| Error::io(folder, e))?;
     let cancel = AtomicBool::new(false);
@@ -28,7 +32,11 @@ pub fn sync(server: &Server, folder: &Path) -> Result<bool> {
     for track in &pack.tracks {
         let name = track.file_name();
         let dest = folder.join(&name);
-        let want = Want { sha256: &track.sha256, size: track.size, what: &name };
+        let want = Want {
+            sha256: &track.sha256,
+            size: track.size,
+            what: &name,
+        };
         if dest.is_file() && fetch::check(&dest, want, &cancel).is_ok() {
             continue;
         }

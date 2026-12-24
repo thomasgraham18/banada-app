@@ -15,11 +15,11 @@ use banada_ui::buddy::Hat;
 use crate::{
     games::{save::IglooSave, visits::FRIENDS_FOR_A_HAT},
     services::{
-    cuts::{cut, Cut},
-    deeds::{Deed, Tool},
-    notify::{Level, Notifications},
-    settings::{BuddySave, SettingsStore},
-    year::Event,
+        cuts::{cut, Cut},
+        deeds::{Deed, Tool},
+        notify::{Level, Notifications},
+        settings::{BuddySave, SettingsStore},
+        year::Event,
     },
 };
 
@@ -86,13 +86,27 @@ fn moment_words(moment: Moment) -> &'static str {
 
 /// Announce the earliest moment it has come to and not told of, at most one a
 /// day. Returns it.
-pub fn next_moment(settings: &mut SettingsStore, notes: &mut Notifications, today: &str) -> Option<Moment> {
+pub fn next_moment(
+    settings: &mut SettingsStore,
+    notes: &mut Notifications,
+    today: &str,
+) -> Option<Moment> {
     let save = &settings.get().buddy;
-    let moment = Moment::reached(save.days, total(save)).find(|m| !save.moments_told.iter().any(|w| w == m.word()))?;
-    if save.memories.moments.iter().any(|m| m.kind == "moment" && m.day == today) {
+    let moment = Moment::reached(save.days, total(save))
+        .find(|m| !save.moments_told.iter().any(|w| w == m.word()))?;
+    if save
+        .memories
+        .moments
+        .iter()
+        .any(|m| m.kind == "moment" && m.day == today)
+    {
         return None;
     }
-    notes.push(Level::Success, format!("{} picked something up: {}", save.name, moment.label()), moment_words(moment));
+    notes.push(
+        Level::Success,
+        format!("{} picked something up: {}", save.name, moment.label()),
+        moment_words(moment),
+    );
     settings.update(|s| {
         let save = &mut s.buddy;
         save.moments_told.push(moment.word().to_owned());
@@ -106,7 +120,9 @@ pub fn next_moment(settings: &mut SettingsStore, notes: &mut Notifications, toda
 /// How grown up it is: by its days and doings, unless one was set by hand.
 pub fn stage(save: &BuddySave) -> Stage {
     // The owner's testing editor can set one.
-    save.made.stage.unwrap_or_else(|| Stage::of(save.days, save.extra))
+    save.made
+        .stage
+        .unwrap_or_else(|| Stage::of(save.days, save.extra))
 }
 
 /// Count today if it wasn't counted yet. Days only add up: no streaks to lose.
@@ -116,8 +132,14 @@ pub fn another_day(settings: &mut SettingsStore, notes: &mut Notifications, toda
         return;
     }
     // A clock that was moved can't make more days than there were.
-    let since = days_since_1970(if save.since.is_empty() { FIRST_DAY } else { &save.since });
-    let passed = days_since_1970(today).zip(since).map_or(0, |(now, then)| now.saturating_sub(then));
+    let since = days_since_1970(if save.since.is_empty() {
+        FIRST_DAY
+    } else {
+        &save.since
+    });
+    let passed = days_since_1970(today)
+        .zip(since)
+        .map_or(0, |(now, then)| now.saturating_sub(then));
     let counts = u64::from(save.days) <= passed;
     change(settings, notes, |s| {
         s.last_day = today.to_owned();
@@ -131,14 +153,20 @@ pub fn another_day(settings: &mut SettingsStore, notes: &mut Notifications, toda
 }
 
 /// The player did something. Returns the points it was worth now.
-pub fn did(deed: &Deed, settings: &mut SettingsStore, notes: &mut Notifications, today: &str) -> u32 {
+pub fn did(
+    deed: &Deed,
+    settings: &mut SettingsStore,
+    notes: &mut Notifications,
+    today: &str,
+) -> u32 {
     another_day(settings, notes, today);
     let save = &settings.get().buddy;
     let key = deed.key();
     if save.today.contains(&key) {
         return 0;
     }
-    let room = (EXTRA_A_DAY.saturating_sub(save.today_extra)).min((save.days * EXTRA_A_DAY + save.bonus_days * DAY_POINTS).saturating_sub(save.extra));
+    let room = (EXTRA_A_DAY.saturating_sub(save.today_extra))
+        .min((save.days * EXTRA_A_DAY + save.bonus_days * DAY_POINTS).saturating_sub(save.extra));
     let gained = points(deed).min(room);
     change(settings, notes, |s| {
         s.today.push(key);
@@ -146,7 +174,9 @@ pub fn did(deed: &Deed, settings: &mut SettingsStore, notes: &mut Notifications,
         s.extra += gained;
         match deed {
             Deed::Brought(_) => s.brought = s.brought.saturating_add(1),
-            Deed::Tool(tool) if !s.tools.iter().any(|t| t == tool.word()) => s.tools.push(tool.word().to_owned()),
+            Deed::Tool(tool) if !s.tools.iter().any(|t| t == tool.word()) => {
+                s.tools.push(tool.word().to_owned())
+            }
             _ => {}
         }
     });
@@ -154,7 +184,11 @@ pub fn did(deed: &Deed, settings: &mut SettingsStore, notes: &mut Notifications,
 }
 
 /// The game ran for another minute.
-pub fn played_a_minute(settings: &mut SettingsStore, notes: &mut Notifications, today: &str) -> u32 {
+pub fn played_a_minute(
+    settings: &mut SettingsStore,
+    notes: &mut Notifications,
+    today: &str,
+) -> u32 {
     another_day(settings, notes, today);
     settings.update(|s| {
         s.buddy.played = s.buddy.played.saturating_add(1);
@@ -173,7 +207,15 @@ fn change(settings: &mut SettingsStore, notes: &mut Notifications, f: impl FnOnc
     let save = &settings.get().buddy;
     let now = stage(save);
     if now > before {
-        notes.push(Level::Success, format!("{} grew up: {}", save.name, super::of(settings.get()).stage_name(now)), now.brings());
+        notes.push(
+            Level::Success,
+            format!(
+                "{} grew up: {}",
+                save.name,
+                super::of(settings.get()).stage_name(now)
+            ),
+            now.brings(),
+        );
         settings.update(|s| {
             let day = s.buddy.last_day.clone();
             s.buddy.memories.news(&day, "stage", now.label());
@@ -188,7 +230,12 @@ const CALM_MONTHS: u32 = 3;
 
 /// Check my PC finished: note what the tech achievements count. Months need
 /// not follow each other, and none is ever lost.
-pub fn checked(checkup: &Checkup, settings: &mut SettingsStore, notes: &mut Notifications, today: &str) {
+pub fn checked(
+    checkup: &Checkup,
+    settings: &mut SettingsStore,
+    notes: &mut Notifications,
+    today: &str,
+) {
     let Some(month) = today.get(..7) else { return };
     let save = &settings.get().buddy;
     // Was open last time, and was looked at again and found in order.
@@ -196,7 +243,8 @@ pub fn checked(checkup: &Checkup, settings: &mut SettingsStore, notes: &mut Noti
     settings.update(|s| {
         let save = &mut s.buddy;
         // What couldn't be read this time stays open.
-        save.pc_open.retain(|w| !checkup.fine.contains(w) && !checkup.open.contains(w));
+        save.pc_open
+            .retain(|w| !checkup.fine.contains(w) && !checkup.open.contains(w));
         save.pc_open.extend(checkup.open.iter().cloned());
         let note = |months: &mut Vec<String>, need: u32| {
             if months.len() < need as usize && !months.iter().any(|m| m == month) {
@@ -238,7 +286,11 @@ pub fn progress(feat: Feat, save: &BuddySave) -> Option<(u32, u32)> {
         Feat::Lookout => (save.checked_months.len() as u32, LOOKOUT_MONTHS),
         Feat::CalmWinter => (save.clear_months.len() as u32, CALM_MONTHS),
         // Visits are counted in the igloo (`games::visits`).
-        Feat::Unpacked | Feat::FullIgloo | Feat::NightWatch | Feat::OpenDoor | Feat::OutVisiting => return None,
+        Feat::Unpacked
+        | Feat::FullIgloo
+        | Feat::NightWatch
+        | Feat::OpenDoor
+        | Feat::OutVisiting => return None,
         // Once is enough: no bar to fill.
         Feat::WeatherReport | Feat::ClearSkies | Feat::DugOut | Feat::MendedNet => return None,
         // Seen at the Hold'em table, once.
@@ -267,7 +319,11 @@ pub fn achieve(seen: &[Feat], settings: &mut SettingsStore, notes: &mut Notifica
         let hat = Hat::of(feat);
         // Earned before there were achievements.
         let had = hat.is_some_and(|h| save.hats.contains(&h));
-        if !(had || seen.contains(&feat) || done(feat, save) || progress(feat, save).is_some_and(|(have, need)| have >= need)) {
+        if !(had
+            || seen.contains(&feat)
+            || done(feat, save)
+            || progress(feat, save).is_some_and(|(have, need)| have >= need))
+        {
             continue;
         }
         settings.update(|s| {
@@ -291,8 +347,14 @@ pub fn achieve(seen: &[Feat], settings: &mut SettingsStore, notes: &mut Notifica
             s.buddy.memories.news(&day, "feat", feat.word());
         });
         let name = &settings.get().buddy.name;
-        let with = hat.map_or_else(String::new, |h| format!(" It comes with a hat: {}.", h.label().to_lowercase()));
-        notes.push(Level::Success, format!("{name} achieved: {}", feat.label()), format!("{}.{with}", feat.how()));
+        let with = hat.map_or_else(String::new, |h| {
+            format!(" It comes with a hat: {}.", h.label().to_lowercase())
+        });
+        notes.push(
+            Level::Success,
+            format!("{name} achieved: {}", feat.label()),
+            format!("{}.{with}", feat.how()),
+        );
     }
 }
 
@@ -325,15 +387,50 @@ pub fn helps(save: &BuddySave) -> [Help; 9] {
     let count = |deed: &Deed| usize::from(save.today.contains(&deed.key()));
     let starting = |with: &str| save.today.iter().filter(|k| k.starts_with(with)).count();
     let cared = CARING.iter().map(|&t| count(&Deed::Tool(t))).sum();
-    let help = |what, points, done, of| Help { what, points, done, of };
+    let help = |what, points, done, of| Help {
+        what,
+        points,
+        done,
+        of,
+    };
     [
         help(Helps::TurnedUp, DAY_POINTS, 1, 1),
-        help(Helps::Brought, points(&Deed::Brought(String::new())), starting("brought:"), 0),
-        help(Helps::Pack, points(&Deed::Played(10)), count(&Deed::Played(10)), 1),
-        help(Helps::Hour, points(&Deed::Played(60)), count(&Deed::Played(60)), 1),
-        help(Helps::BuddyGame, points(&Deed::Together), count(&Deed::Together), 1),
-        help(Helps::CardHand, points(&Deed::CardHand), count(&Deed::CardHand), 1),
-        help(Helps::Tool, points(&Deed::Tool(Tool::CheckPc)), cared, CARING.len()),
+        help(
+            Helps::Brought,
+            points(&Deed::Brought(String::new())),
+            starting("brought:"),
+            0,
+        ),
+        help(
+            Helps::Pack,
+            points(&Deed::Played(10)),
+            count(&Deed::Played(10)),
+            1,
+        ),
+        help(
+            Helps::Hour,
+            points(&Deed::Played(60)),
+            count(&Deed::Played(60)),
+            1,
+        ),
+        help(
+            Helps::BuddyGame,
+            points(&Deed::Together),
+            count(&Deed::Together),
+            1,
+        ),
+        help(
+            Helps::CardHand,
+            points(&Deed::CardHand),
+            count(&Deed::CardHand),
+            1,
+        ),
+        help(
+            Helps::Tool,
+            points(&Deed::Tool(Tool::CheckPc)),
+            cared,
+            CARING.len(),
+        ),
         help(Helps::Slide, points(&Deed::Slide), count(&Deed::Slide), 1),
         help(Helps::Visit, points(&Deed::Visit), count(&Deed::Visit), 1),
     ]
@@ -380,12 +477,20 @@ mod tests {
         }
         assert_eq!(settings.get().buddy.days, 2);
         for _ in 0..10 {
-            for deed in [Deed::Brought("a".into()), Deed::Brought("b".into()), Deed::Slide, Deed::Tool(Tool::Repair)] {
+            for deed in [
+                Deed::Brought("a".into()),
+                Deed::Brought("b".into()),
+                Deed::Slide,
+                Deed::Tool(Tool::Repair),
+            ] {
                 did(&deed, &mut settings, &mut notes, "2027-01-02");
                 did(&deed, &mut settings, &mut notes, "2027-01-01");
             }
         }
-        assert!(settings.get().buddy.extra <= 20, "never more than twice as fast");
+        assert!(
+            settings.get().buddy.extra <= 20,
+            "never more than twice as fast"
+        );
     }
 
     #[test]
@@ -394,17 +499,47 @@ mod tests {
         let day = "2027-01-01";
         let pack = Deed::Brought("mods".into());
         assert_eq!(did(&pack, &mut settings, &mut notes, day), 4);
-        assert_eq!(did(&pack, &mut settings, &mut notes, day), 0, "reinstalling it doesn't help");
+        assert_eq!(
+            did(&pack, &mut settings, &mut notes, day),
+            0,
+            "reinstalling it doesn't help"
+        );
         assert_eq!(settings.get().buddy.brought, 1);
         let tool = points(&Deed::Tool(Tool::CheckPc));
-        assert_eq!(did(&Deed::Tool(Tool::CheckPc), &mut settings, &mut notes, day), tool);
+        assert_eq!(
+            did(&Deed::Tool(Tool::CheckPc), &mut settings, &mut notes, day),
+            tool
+        );
         assert_eq!(did(&Deed::CardHand, &mut settings, &mut notes, day), 3);
-        assert_eq!(did(&Deed::CardHand, &mut settings, &mut notes, day), 0, "one hand a day");
-        assert_eq!(did(&Deed::Brought("minecraft".into()), &mut settings, &mut notes, day), 3 - tool);
-        assert_eq!(did(&Deed::Tool(Tool::Send), &mut settings, &mut notes, day), 0, "that was enough for today");
+        assert_eq!(
+            did(&Deed::CardHand, &mut settings, &mut notes, day),
+            0,
+            "one hand a day"
+        );
+        assert_eq!(
+            did(
+                &Deed::Brought("minecraft".into()),
+                &mut settings,
+                &mut notes,
+                day
+            ),
+            3 - tool
+        );
+        assert_eq!(
+            did(&Deed::Tool(Tool::Send), &mut settings, &mut notes, day),
+            0,
+            "that was enough for today"
+        );
         assert_eq!(settings.get().buddy.tools, ["check-pc", "send"]);
-        assert_eq!(growth(settings.get().buddy.days, settings.get().buddy.extra), 20);
-        assert_eq!(did(&pack, &mut settings, &mut notes, "2027-01-02"), 4, "a new day");
+        assert_eq!(
+            growth(settings.get().buddy.days, settings.get().buddy.extra),
+            20
+        );
+        assert_eq!(
+            did(&pack, &mut settings, &mut notes, "2027-01-02"),
+            4,
+            "a new day"
+        );
     }
 
     #[test]
@@ -414,11 +549,28 @@ mod tests {
         }
         let (mut settings, mut notes) = store();
         for tool in [Tool::Help, Tool::Send] {
-            assert_eq!(did(&Deed::Tool(tool), &mut settings, &mut notes, "2027-01-01"), 0);
+            assert_eq!(
+                did(&Deed::Tool(tool), &mut settings, &mut notes, "2027-01-01"),
+                0
+            );
         }
-        assert_eq!(did(&Deed::Together, &mut settings, &mut notes, "2027-01-01"), 3);
-        assert_eq!(did(&Deed::Visit, &mut settings, &mut notes, "2027-01-01"), 1);
-        assert_eq!(did(&Deed::Tool(Tool::CheckPc), &mut settings, &mut notes, "2027-01-01"), 2);
+        assert_eq!(
+            did(&Deed::Together, &mut settings, &mut notes, "2027-01-01"),
+            3
+        );
+        assert_eq!(
+            did(&Deed::Visit, &mut settings, &mut notes, "2027-01-01"),
+            1
+        );
+        assert_eq!(
+            did(
+                &Deed::Tool(Tool::CheckPc),
+                &mut settings,
+                &mut notes,
+                "2027-01-01"
+            ),
+            2
+        );
         assert_eq!(settings.get().buddy.tools, ["help", "send", "check-pc"]);
         let tools = &helps(&settings.get().buddy)[6];
         assert_eq!(tools.what, Helps::Tool);
@@ -427,7 +579,11 @@ mod tests {
 
     fn checkup(clear: bool, open: &[&str], fine: &[&str]) -> Checkup {
         let words = |w: &[&str]| w.iter().map(|w| w.to_string()).collect();
-        Checkup { clear, open: words(open), fine: words(fine) }
+        Checkup {
+            clear,
+            open: words(open),
+            fine: words(fine),
+        }
     }
 
     #[test]
@@ -437,12 +593,27 @@ mod tests {
         }
         let (mut settings, mut notes) = store();
         let has = |s: &SettingsStore, f| s.get().buddy.feats.contains(&f);
-        checked(&checkup(false, &["Disk C:"], &[]), &mut settings, &mut notes, "2027-01-01");
+        checked(
+            &checkup(false, &["Disk C:"], &[]),
+            &mut settings,
+            &mut notes,
+            "2027-01-01",
+        );
         // Not read the next time: neither sorted out nor forgotten.
-        checked(&checkup(false, &[], &["Windows Update"]), &mut settings, &mut notes, "2027-01-02");
+        checked(
+            &checkup(false, &[], &["Windows Update"]),
+            &mut settings,
+            &mut notes,
+            "2027-01-02",
+        );
         assert!(!has(&settings, Feat::DugOut));
         assert_eq!(settings.get().buddy.pc_open, ["Disk C:"]);
-        checked(&checkup(true, &[], &["Disk C:"]), &mut settings, &mut notes, "2027-01-03");
+        checked(
+            &checkup(true, &[], &["Disk C:"]),
+            &mut settings,
+            &mut notes,
+            "2027-01-03",
+        );
         assert!(has(&settings, Feat::DugOut) && has(&settings, Feat::ClearSkies));
         assert!(settings.get().buddy.pc_open.is_empty());
     }
@@ -473,7 +644,12 @@ mod tests {
             return;
         }
         let (mut settings, mut notes) = store();
-        did(&Deed::Tool(Tool::Repair), &mut settings, &mut notes, "2027-01-01");
+        did(
+            &Deed::Tool(Tool::Repair),
+            &mut settings,
+            &mut notes,
+            "2027-01-01",
+        );
         achieve(&[], &mut settings, &mut notes);
         let feats = &settings.get().buddy.feats;
         assert!(feats.contains(&Feat::MendedNet) && !feats.contains(&Feat::WeatherReport));
@@ -487,12 +663,22 @@ mod tests {
         let (mut settings, mut notes) = store();
         settings.update(|s| s.buddy.feats = vec![Feat::Handy]);
         for tool in [Tool::CheckPc, Tool::Repair, Tool::Send] {
-            assert_eq!(did(&Deed::Tool(tool), &mut settings, &mut notes, "2027-01-01"), 0);
+            assert_eq!(
+                did(&Deed::Tool(tool), &mut settings, &mut notes, "2027-01-01"),
+                0
+            );
         }
-        checked(&checkup(true, &[], &[]), &mut settings, &mut notes, "2027-01-01");
+        checked(
+            &checkup(true, &[], &[]),
+            &mut settings,
+            &mut notes,
+            "2027-01-01",
+        );
         let feats = &settings.get().buddy.feats;
         assert_eq!(*feats, [Feat::Handy]);
-        let shown: Vec<Feat> = crate::shell::buddy::feats_shown(feats).filter(|f| super::super::unlocks::pc_chore(*f)).collect();
+        let shown: Vec<Feat> = crate::shell::buddy::feats_shown(feats)
+            .filter(|f| super::super::unlocks::pc_chore(*f))
+            .collect();
         assert_eq!(shown, [Feat::Handy]);
     }
 
@@ -503,10 +689,16 @@ mod tests {
         assert_eq!(stage(&settings.get().buddy), Stage::Hatchling);
         assert!(treated(&mut settings, &mut notes));
         let save = &settings.get().buddy;
-        assert_eq!((save.days, save.extra, stage(save)), (3, 30, Stage::Fledgling));
+        assert_eq!(
+            (save.days, save.extra, stage(save)),
+            (3, 30, Stage::Fledgling)
+        );
         assert_eq!(notes.newest_first().count(), 1, "growing up is announced");
         // Also when another PC gave it.
-        let mut there = BuddySave { days: 3, ..Default::default() };
+        let mut there = BuddySave {
+            days: 3,
+            ..Default::default()
+        };
         there.take(&save.keep());
         settings.update(|s| s.buddy = there);
         assert!(!treated(&mut settings, &mut notes));
@@ -518,10 +710,20 @@ mod tests {
     #[test]
     fn playing_counts_after_ten_minutes_and_an_hour() {
         let (mut settings, mut notes) = store();
-        let gains: Vec<u32> = (1..=70).map(|_| played_a_minute(&mut settings, &mut notes, "2027-01-01")).collect();
-        let when: Vec<_> = gains.iter().enumerate().filter(|(_, g)| **g > 0).map(|(i, g)| (i + 1, *g)).collect();
+        let gains: Vec<u32> = (1..=70)
+            .map(|_| played_a_minute(&mut settings, &mut notes, "2027-01-01"))
+            .collect();
+        let when: Vec<_> = gains
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| **g > 0)
+            .map(|(i, g)| (i + 1, *g))
+            .collect();
         assert_eq!(when, [(10, 4), (60, 3)]);
-        assert_eq!((settings.get().buddy.played, settings.get().buddy.days), (70, 1));
+        assert_eq!(
+            (settings.get().buddy.played, settings.get().buddy.days),
+            (70, 1)
+        );
     }
 
     #[test]
@@ -536,10 +738,16 @@ mod tests {
         for _ in 0..3 {
             achieve(&[Feat::NightWatch], &mut settings, &mut notes);
         }
-        assert_eq!(settings.get().buddy.hats, [Hat::Toque, Hat::Goggles, Hat::Lantern]);
+        assert_eq!(
+            settings.get().buddy.hats,
+            [Hat::Toque, Hat::Goggles, Hat::Lantern]
+        );
         assert_eq!(notes.newest_first().count(), 2);
         achieve(&[Feat::FullIgloo], &mut settings, &mut notes);
-        assert!(settings.get().buddy.feats.contains(&Feat::Wardrobe), "the fourth hat brings one more");
+        assert!(
+            settings.get().buddy.feats.contains(&Feat::Wardrobe),
+            "the fourth hat brings one more"
+        );
     }
 
     #[test]
@@ -557,27 +765,50 @@ mod tests {
         assert_eq!(next_moment(&mut settings, &mut notes, "2027-03-01"), None);
         // Already past three when this comes.
         settings.update(|s| s.buddy.days = 140);
-        assert_eq!(next_moment(&mut settings, &mut notes, "2027-03-01"), Some(Moment::Snowball));
+        assert_eq!(
+            next_moment(&mut settings, &mut notes, "2027-03-01"),
+            Some(Moment::Snowball)
+        );
         assert_eq!(next_moment(&mut settings, &mut notes, "2027-03-01"), None);
-        assert_eq!(next_moment(&mut settings, &mut notes, "2027-03-02"), Some(Moment::Stargazer));
-        assert_eq!(next_moment(&mut settings, &mut notes, "2027-03-03"), Some(Moment::SnowAngel));
+        assert_eq!(
+            next_moment(&mut settings, &mut notes, "2027-03-02"),
+            Some(Moment::Stargazer)
+        );
+        assert_eq!(
+            next_moment(&mut settings, &mut notes, "2027-03-03"),
+            Some(Moment::SnowAngel)
+        );
         assert_eq!(next_moment(&mut settings, &mut notes, "2027-03-04"), None);
         let save = &settings.get().buddy;
         assert_eq!(save.moments_told, ["snowball", "stargazer", "snow_angel"]);
         assert_eq!(save.moment_days, [140, 140, 140]);
-        assert!(save.memories.moments.iter().any(|m| m.kind == "moment" && m.detail == "snowball" && m.day == "2027-03-01"));
+        assert!(save
+            .memories
+            .moments
+            .iter()
+            .any(|m| m.kind == "moment" && m.detail == "snowball" && m.day == "2027-03-01"));
         let first = notes.newest_first().last().unwrap();
         assert_eq!(first.title, "Biscuit picked something up: Snowball season");
         assert_eq!(notes.newest_first().count(), 3);
         // A stage set by hand is at least its points.
-        let grown = BuddySave { made: banada_core::buddy::Made { stage: Some(Stage::Grown), ..Default::default() }, ..Default::default() };
+        let grown = BuddySave {
+            made: banada_core::buddy::Made {
+                stage: Some(Stage::Grown),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         assert_eq!(total(&grown), 300);
     }
 
     #[test]
     fn a_full_day_can_reach_the_limit_without_playing() {
         let (settings, _) = store();
-        let sum: u32 = helps(&settings.get().buddy).iter().skip(1).map(|h| h.points * h.of.max(1) as u32).sum();
+        let sum: u32 = helps(&settings.get().buddy)
+            .iter()
+            .skip(1)
+            .map(|h| h.points * h.of.max(1) as u32)
+            .sum();
         assert!(sum >= EXTRA_A_DAY);
     }
 }

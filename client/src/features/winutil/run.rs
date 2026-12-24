@@ -54,7 +54,12 @@ pub struct Step {
 
 impl Step {
     pub fn new(kind: StepKind, keys: Vec<String>, label: &str) -> Step {
-        Step { kind, keys, value: String::new(), label: label.to_owned() }
+        Step {
+            kind,
+            keys,
+            value: String::new(),
+            label: label.to_owned(),
+        }
     }
 
     pub fn with_value(mut self, value: &str) -> Step {
@@ -107,7 +112,9 @@ fn read_progress(text: &str, steps: &[Step]) -> Progress {
     let mut p = Progress::default();
     let whole = text.rfind('\n').map_or("", |end| &text[..end]);
     for line in whole.lines() {
-        let Ok(l) = serde_json::from_str::<Line>(line) else { continue };
+        let Ok(l) = serde_json::from_str::<Line>(line) else {
+            continue;
+        };
         if l.done {
             p.done = true;
             p.stopped = l.stopped;
@@ -116,7 +123,8 @@ fn read_progress(text: &str, steps: &[Step]) -> Progress {
             p.finished_steps += 1;
             p.percent = 100;
             let label = steps.get(l.step).map_or("", |s| s.label.as_str());
-            p.errors.extend(l.errors.iter().map(|e| format!("{label}: {e}")));
+            p.errors
+                .extend(l.errors.iter().map(|e| format!("{label}: {e}")));
         } else {
             if l.step != p.step {
                 p.percent = 0;
@@ -132,7 +140,10 @@ fn read_progress(text: &str, steps: &[Step]) -> Progress {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// A PowerShell single-quoted string.
@@ -159,8 +170,19 @@ struct Prepared {
 
 fn prepare(saved: &Saved, steps: &[Step], dir: &Path) -> std::io::Result<Prepared> {
     fs::create_dir_all(dir)?;
-    let (out, stop, log) = (dir.join("progress.jsonl"), dir.join("stop"), dir.join("winutil.log"));
-    let request = Request { script: &saved.path, sha256: saved.sha256.to_hex(), out: &out, log: &log, stop: &stop, steps };
+    let (out, stop, log) = (
+        dir.join("progress.jsonl"),
+        dir.join("stop"),
+        dir.join("winutil.log"),
+    );
+    let request = Request {
+        script: &saved.path,
+        sha256: saved.sha256.to_hex(),
+        out: &out,
+        log: &log,
+        stop: &stop,
+        steps,
+    };
     let request = serde_json::to_vec(&request)?;
     let (runner_path, request_path) = (dir.join("runner.ps1"), dir.join("request.json"));
     fs::write(&runner_path, RUNNER)?;
@@ -178,10 +200,18 @@ fn prepare(saved: &Saved, steps: &[Step], dir: &Path) -> std::io::Result<Prepare
         quoted(&request_path),
         hex(&request),
     );
-    let utf16: Vec<u8> = bootstrap.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let utf16: Vec<u8> = bootstrap
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
     let encoded = base64::engine::general_purpose::STANDARD.encode(utf16);
     let arguments = format!("-NoProfile -ExecutionPolicy Bypass -EncodedCommand {encoded}");
-    Ok(Prepared { out, stop, log, arguments })
+    Ok(Prepared {
+        out,
+        stop,
+        log,
+        arguments,
+    })
 }
 
 /// Do `steps`, reporting to `r`. Blocks until WinUtil is finished.
@@ -194,17 +224,23 @@ pub fn run(saved: &Saved, steps: &[Step], dir: &Path, r: &Reporter) -> Ended {
         Ok(p) => p,
         Err(e) => {
             crate::services::log::error(format!("winutil: preparing: {e}"));
-            return Ended::Failed("Couldn't write the files WinUtil needs. Is the disk full?".into());
+            return Ended::Failed(
+                "Couldn't write the files WinUtil needs. Is the disk full?".into(),
+            );
         }
     };
     r.progress(None, "Waiting for Windows to ask for permission…");
     let process = match elevated::start(&prepared.arguments) {
         Ok(p) => p,
         Err(elevated::Refused::ByPerson) => {
-            return Ended::Cancelled("Windows wasn't given permission, so nothing was changed.".into())
+            return Ended::Cancelled(
+                "Windows wasn't given permission, so nothing was changed.".into(),
+            )
         }
         Err(elevated::Refused::ByWindows(code)) => {
-            crate::services::log::error(format!("winutil: couldn't start PowerShell (error {code})"));
+            crate::services::log::error(format!(
+                "winutil: couldn't start PowerShell (error {code})"
+            ));
             return Ended::Failed("Windows couldn't start WinUtil, so nothing was changed.".into());
         }
     };
@@ -219,7 +255,9 @@ fn follow(steps: &[Step], files: &Prepared, r: &Reporter, running: impl Fn() -> 
     loop {
         // Asked before reading, so nothing written just before the end is missed.
         let alive = running();
-        let text = fs::read(&files.out).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        let text = fs::read(&files.out)
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_default();
         let p = read_progress(&text, steps);
         if p.done || !alive {
             return ending(&p, steps.len(), &files.log);
@@ -230,7 +268,11 @@ fn follow(steps: &[Step], files: &Prepared, r: &Reporter, running: impl Fn() -> 
         let now = (p.step, p.status.clone(), p.percent);
         if now != shown && !text.is_empty() {
             let label = steps.get(p.step).map_or("", |s| s.label.as_str());
-            let status = if p.status.is_empty() { format!("{label}…") } else { format!("{label}: {}", p.status) };
+            let status = if p.status.is_empty() {
+                format!("{label}…")
+            } else {
+                format!("{label}: {}", p.status)
+            };
             let fraction = (p.step as f32 + p.percent as f32 / 100.0) / steps.len().max(1) as f32;
             r.progress(Some(fraction.min(1.0)), status);
             shown = now;
@@ -245,20 +287,26 @@ fn ending(p: &Progress, steps: usize, log: &Path) -> Ended {
     }
     let see = format!("WinUtil's log: {}", log.display());
     if let Some(why) = &p.failed {
-        return Ended::Failed(format!("WinUtil couldn't run: {why} Nothing more was changed."));
+        return Ended::Failed(format!(
+            "WinUtil couldn't run: {why} Nothing more was changed."
+        ));
     }
     if p.stopped {
         return Ended::Cancelled(format!("Stopped. What was already done stays done. {see}"));
     }
     if !p.done {
-        return Ended::Failed(format!("WinUtil ended before it was finished ({} of {steps} parts done). {see}", p.finished_steps));
+        return Ended::Failed(format!(
+            "WinUtil ended before it was finished ({} of {steps} parts done). {see}",
+            p.finished_steps
+        ));
     }
     match p.errors.as_slice() {
         [] => Ended::Finished("All done. Some changes only show after you restart the PC.".into()),
         [one] => Ended::Failed(format!("Finished, but one thing went wrong. {one}. {see}")),
-        [first, rest @ ..] => {
-            Ended::Failed(format!("Finished, but {} things went wrong. The first: {first}. {see}", rest.len() + 1))
-        }
+        [first, rest @ ..] => Ended::Failed(format!(
+            "Finished, but {} things went wrong. The first: {first}. {see}",
+            rest.len() + 1
+        )),
     }
 }
 
@@ -269,7 +317,9 @@ mod elevated {
         Foundation::{CloseHandle, GetLastError, ERROR_CANCELLED, HANDLE, WAIT_TIMEOUT},
         System::Threading::WaitForSingleObject,
         UI::{
-            Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW},
+            Shell::{
+                ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
+            },
             WindowsAndMessaging::SW_HIDE,
         },
     };
@@ -301,7 +351,9 @@ mod elevated {
         let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
         // The full path: never a powershell.exe from somewhere else.
         let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-        let file = wide(&format!(r"{root}\System32\WindowsPowerShell\v1.0\powershell.exe"));
+        let file = wide(&format!(
+            r"{root}\System32\WindowsPowerShell\v1.0\powershell.exe"
+        ));
         let (verb, arguments) = (wide("runas"), wide(arguments));
         // SAFETY: a plain struct for which all zeroes is valid.
         let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
@@ -349,7 +401,10 @@ mod tests {
     use super::*;
 
     fn steps() -> Vec<Step> {
-        vec![Step::new(StepKind::Tweaks, vec!["A".into()], "Tweaks"), Step::new(StepKind::Install, vec!["B".into()], "Apps")]
+        vec![
+            Step::new(StepKind::Tweaks, vec!["A".into()], "Tweaks"),
+            Step::new(StepKind::Install, vec!["B".into()], "Apps"),
+        ]
     }
 
     #[test]
@@ -358,7 +413,10 @@ mod tests {
                     {\"step\":0,\"ended\":true,\"errors\":[\"no luck\"],\"warnings\":0}\n\
                     {\"step\":1,\"status\":\"Two\",\"percent\":-1}\n{\"step\":1,\"sta";
         let p = read_progress(text, &steps());
-        assert_eq!((p.step, p.status.as_str(), p.percent, p.finished_steps), (1, "Two", 0, 1));
+        assert_eq!(
+            (p.step, p.status.as_str(), p.percent, p.finished_steps),
+            (1, "Two", 0, 1)
+        );
         assert_eq!(p.errors, ["Tweaks: no luck"]);
         assert!(!p.done);
     }
@@ -366,19 +424,35 @@ mod tests {
     #[test]
     fn the_ending_says_what_really_happened() {
         let log = Path::new("x.log");
-        let done = Progress { done: true, ..Default::default() };
+        let done = Progress {
+            done: true,
+            ..Default::default()
+        };
         assert!(matches!(ending(&done, 2, log), Ended::Finished(_)));
-        let errors = Progress { done: true, errors: vec!["a".into(), "b".into()], ..Default::default() };
+        let errors = Progress {
+            done: true,
+            errors: vec!["a".into(), "b".into()],
+            ..Default::default()
+        };
         assert!(matches!(ending(&errors, 2, log), Ended::Failed(m) if m.contains("2 things")));
         // The process went away without saying done.
-        assert!(matches!(ending(&Progress::default(), 2, log), Ended::Failed(m) if m.contains("0 of 2")));
-        let stopped = Progress { done: true, stopped: true, ..Default::default() };
+        assert!(
+            matches!(ending(&Progress::default(), 2, log), Ended::Failed(m) if m.contains("0 of 2"))
+        );
+        let stopped = Progress {
+            done: true,
+            stopped: true,
+            ..Default::default()
+        };
         assert!(matches!(ending(&stopped, 2, log), Ended::Cancelled(_)));
     }
 
     #[test]
     fn quotes_in_a_path_stay_text() {
-        assert_eq!(quoted(Path::new("C:\\it's\\\u{2019}x")), "'C:\\it''s\\\u{2019}\u{2019}x'");
+        assert_eq!(
+            quoted(Path::new("C:\\it's\\\u{2019}x")),
+            "'C:\\it''s\\\u{2019}\u{2019}x'"
+        );
     }
 
     /// The runner against the real checked release, not as administrator and
@@ -391,17 +465,33 @@ mod tests {
         use banada_core::winutil;
         let dir = std::env::temp_dir().join(format!("banada it's a test {}", std::process::id()));
         let release = winutil::checked();
-        let mut saved = winutil::download(&release, &dir, &std::sync::atomic::AtomicBool::new(false), &mut |_| {}).unwrap();
+        let mut saved = winutil::download(
+            &release,
+            &dir,
+            &std::sync::atomic::AtomicBool::new(false),
+            &mut |_| {},
+        )
+        .unwrap();
         let test = [Step::new(StepKind::Selftest, vec![], "Test")];
         let go = |saved: &Saved, name: &str| {
             let p = prepare(saved, &test, &dir.join(name)).unwrap();
-            let status = std::process::Command::new("powershell.exe").args(p.arguments.split(' ')).output().unwrap();
+            let status = std::process::Command::new("powershell.exe")
+                .args(p.arguments.split(' '))
+                .output()
+                .unwrap();
             let text = fs::read_to_string(&p.out).unwrap_or_default();
-            println!("{name}: {:?}\n{text}{}", status.status, String::from_utf8_lossy(&status.stderr));
+            println!(
+                "{name}: {:?}\n{text}{}",
+                status.status,
+                String::from_utf8_lossy(&status.stderr)
+            );
             read_progress(&text, &test)
         };
         let p = go(&saved, "good");
-        assert!(p.done && p.failed.is_none() && p.errors.is_empty() && p.finished_steps == 1, "{p:?}");
+        assert!(
+            p.done && p.failed.is_none() && p.errors.is_empty() && p.finished_steps == 1,
+            "{p:?}"
+        );
         // Changed after it was checked: refused before anything runs.
         fs::write(&saved.path, "Write-Host hi").unwrap();
         saved.version.push('x');
@@ -412,7 +502,10 @@ mod tests {
     /// What a line of PowerShell prints.
     #[cfg(windows)]
     fn powershell(script: &str) -> String {
-        let out = std::process::Command::new("powershell.exe").args(["-NoProfile", "-Command", script]).output().unwrap();
+        let out = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-Command", script])
+            .output()
+            .unwrap();
         String::from_utf8_lossy(&out.stdout).trim().to_owned()
     }
 
@@ -437,58 +530,166 @@ mod tests {
         }
         let dir = std::env::temp_dir().join("banada-real");
         let release = winutil::checked();
-        let saved = winutil::download(&release, &dir, &std::sync::atomic::AtomicBool::new(false), &mut |_| {}).unwrap();
+        let saved = winutil::download(
+            &release,
+            &dir,
+            &std::sync::atomic::AtomicBool::new(false),
+            &mut |_| {},
+        )
+        .unwrap();
         let mut problems = Vec::new();
-        let mut go = |name: &str, steps: Vec<Step>, stop_after: Option<u64>, check: &str, want: &str| {
-            let started = Instant::now();
-            let (files, saved) = (dir.join("runs").join(name.replace(' ', "-")), saved.clone());
-            let mut tasks = Tasks::new(Arc::new(|| {}));
-            let id = tasks.spawn("WinUtil", move |r| run(&saved, &steps, &files, r));
-            let ended = loop {
-                if let Some((_, ended)) = tasks.poll().pop() {
-                    break ended;
-                }
-                if stop_after.is_some_and(|s| started.elapsed().as_secs() >= s) {
-                    tasks.cancel(id);
-                }
-                std::thread::sleep(Duration::from_millis(100));
-            };
-            let found = if check.is_empty() { String::new() } else { powershell(check) };
-            let ok = found == want
-                && match ended {
-                    Ended::Finished(_) => stop_after.is_none(),
-                    Ended::Cancelled(_) => stop_after.is_some(),
-                    Ended::Failed(_) => false,
+        let mut go =
+            |name: &str, steps: Vec<Step>, stop_after: Option<u64>, check: &str, want: &str| {
+                let started = Instant::now();
+                let (files, saved) = (dir.join("runs").join(name.replace(' ', "-")), saved.clone());
+                let mut tasks = Tasks::new(Arc::new(|| {}));
+                let id = tasks.spawn("WinUtil", move |r| run(&saved, &steps, &files, r));
+                let ended = loop {
+                    if let Some((_, ended)) = tasks.poll().pop() {
+                        break ended;
+                    }
+                    if stop_after.is_some_and(|s| started.elapsed().as_secs() >= s) {
+                        tasks.cancel(id);
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
                 };
-            println!("{} {name} ({} s): {ended:?}; found {found:?}, wanted {want:?}", if ok { "PASS" } else { "FAIL" }, started.elapsed().as_secs());
-            if !ok {
-                problems.push(name.to_owned());
-            }
-        };
+                let found = if check.is_empty() {
+                    String::new()
+                } else {
+                    powershell(check)
+                };
+                let ok = found == want
+                    && match ended {
+                        Ended::Finished(_) => stop_after.is_none(),
+                        Ended::Cancelled(_) => stop_after.is_some(),
+                        Ended::Failed(_) => false,
+                    };
+                println!(
+                    "{} {name} ({} s): {ended:?}; found {found:?}, wanted {want:?}",
+                    if ok { "PASS" } else { "FAIL" },
+                    started.elapsed().as_secs()
+                );
+                if !ok {
+                    problems.push(name.to_owned());
+                }
+            };
         let one = |kind, key: &str| vec![Step::new(kind, vec![key.to_owned()], "Test")];
-        let app = saved.lists.apps.iter().find(|a| a.name == "WinDirStat").unwrap().key.clone();
-        let built_in = saved.lists.built_in.iter().find(|b| b.name == "Get Help").unwrap().key.clone();
+        let app = saved
+            .lists
+            .apps
+            .iter()
+            .find(|a| a.name == "WinDirStat")
+            .unwrap()
+            .key
+            .clone();
+        let built_in = saved
+            .lists
+            .built_in
+            .iter()
+            .find(|b| b.name == "Get Help")
+            .unwrap()
+            .key
+            .clone();
         let activity = "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System' -EA 0).PublishUserActivities";
         let hidden = "(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced' -EA 0).Hidden";
-        let overlay = "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Dwm' -EA 0).OverlayTestMode";
+        let overlay =
+            "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Dwm' -EA 0).OverlayTestMode";
         let dns = "[string]((Get-DnsClientServerAddress -AddressFamily IPv4).ServerAddresses -contains '8.8.8.8')";
         let windirstat = "[string][bool](winget list --id WinDirStat.WinDirStat -e --accept-source-agreements | Select-String WinDirStat.WinDirStat)";
 
         use StepKind::*;
         // Windows Server has no restore points.
         if powershell("(Get-CimInstance Win32_OperatingSystem).ProductType") == "1" {
-            go("restore point", one(Tweaks, RESTORE_POINT), None, "[string](@(Get-ComputerRestorePoint).Count -gt 0)", "True");
+            go(
+                "restore point",
+                one(Tweaks, RESTORE_POINT),
+                None,
+                "[string](@(Get-ComputerRestorePoint).Count -gt 0)",
+                "True",
+            );
         }
-        go("tweak", vec![Step::new(Tweaks, vec!["WPFTweaksActivity".into(), "WPFTweaksDeliveryOptimization".into()], "Test")], None, activity, "0");
-        go("tweak undo", vec![Step::new(Undo, vec!["WPFTweaksActivity".into(), "WPFTweaksDeliveryOptimization".into()], "Test")], None, activity, "");
-        go("preference on", one(TogglesOn, "WPFToggleHiddenFiles"), None, hidden, "1");
-        go("preference off", one(Undo, "WPFToggleHiddenFiles"), None, hidden, "0");
-        go("choice", vec![one(Choice, "WPFMultiplaneOverlay").remove(0).with_value("Fully Disabled")], None, overlay, "5");
-        go("choice back", vec![one(Choice, "WPFMultiplaneOverlay").remove(0).with_value("Enabled")], None, overlay, "");
-        go("feature", one(Features, "WPFFeatureRegBackup"), None, "[string][bool](Get-ScheduledTask -TaskName AutoRegBackup -EA 0)", "True");
-        go("fix", one(Button, "WPFFixesNTPPool"), None, "[string]((w32tm /query /configuration) -match 'pool.ntp.org').Count", "1");
+        go(
+            "tweak",
+            vec![Step::new(
+                Tweaks,
+                vec![
+                    "WPFTweaksActivity".into(),
+                    "WPFTweaksDeliveryOptimization".into(),
+                ],
+                "Test",
+            )],
+            None,
+            activity,
+            "0",
+        );
+        go(
+            "tweak undo",
+            vec![Step::new(
+                Undo,
+                vec![
+                    "WPFTweaksActivity".into(),
+                    "WPFTweaksDeliveryOptimization".into(),
+                ],
+                "Test",
+            )],
+            None,
+            activity,
+            "",
+        );
+        go(
+            "preference on",
+            one(TogglesOn, "WPFToggleHiddenFiles"),
+            None,
+            hidden,
+            "1",
+        );
+        go(
+            "preference off",
+            one(Undo, "WPFToggleHiddenFiles"),
+            None,
+            hidden,
+            "0",
+        );
+        go(
+            "choice",
+            vec![one(Choice, "WPFMultiplaneOverlay")
+                .remove(0)
+                .with_value("Fully Disabled")],
+            None,
+            overlay,
+            "5",
+        );
+        go(
+            "choice back",
+            vec![one(Choice, "WPFMultiplaneOverlay")
+                .remove(0)
+                .with_value("Enabled")],
+            None,
+            overlay,
+            "",
+        );
+        go(
+            "feature",
+            one(Features, "WPFFeatureRegBackup"),
+            None,
+            "[string][bool](Get-ScheduledTask -TaskName AutoRegBackup -EA 0)",
+            "True",
+        );
+        go(
+            "fix",
+            one(Button, "WPFFixesNTPPool"),
+            None,
+            "[string]((w32tm /query /configuration) -match 'pool.ntp.org').Count",
+            "1",
+        );
         go("updates security", one(Button, "WPFUpdatessecurity"), None, "[string](Get-ItemProperty 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate' -EA 0).DeferFeatureUpdatesPeriodInDays", "365");
-        go("updates default", one(Button, "WPFUpdatesdefault"), None, "", "");
+        go(
+            "updates default",
+            one(Button, "WPFUpdatesdefault"),
+            None,
+            "",
+            "",
+        );
         // GitHub's Windows 11 machine comes without winget, and WinUtil can't
         // add it there. In the Sandbox it has to.
         if sandbox || powershell("[string][bool](Get-Command winget -EA 0)") == "True" {
@@ -497,10 +698,37 @@ mod tests {
         } else {
             println!("SKIP install and uninstall: no winget here");
         }
-        go("built-in app", one(RemoveBuiltIn, &built_in), None, "[string]@(Get-AppxPackage -AllUsers Microsoft.GetHelp).Count", "0");
-        go("dns", vec![one(Dns, "WPFchangedns").remove(0).with_value("Google")], None, dns, "True");
-        go("dns back", vec![one(Dns, "WPFchangedns").remove(0).with_value("DHCP")], None, dns, "False");
-        go("stop", vec![one(Install, &app).remove(0), one(Tweaks, "WPFTweaksActivity").remove(0)], Some(2), activity, "");
+        go(
+            "built-in app",
+            one(RemoveBuiltIn, &built_in),
+            None,
+            "[string]@(Get-AppxPackage -AllUsers Microsoft.GetHelp).Count",
+            "0",
+        );
+        go(
+            "dns",
+            vec![one(Dns, "WPFchangedns").remove(0).with_value("Google")],
+            None,
+            dns,
+            "True",
+        );
+        go(
+            "dns back",
+            vec![one(Dns, "WPFchangedns").remove(0).with_value("DHCP")],
+            None,
+            dns,
+            "False",
+        );
+        go(
+            "stop",
+            vec![
+                one(Install, &app).remove(0),
+                one(Tweaks, "WPFTweaksActivity").remove(0),
+            ],
+            Some(2),
+            activity,
+            "",
+        );
         assert!(problems.is_empty(), "went wrong: {problems:?}");
     }
 }

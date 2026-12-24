@@ -42,7 +42,10 @@ struct Game {
     needs_java: Option<u32>,
 }
 
-static GAME: RwLock<Game> = RwLock::new(Game { prism: None, needs_java: None });
+static GAME: RwLock<Game> = RwLock::new(Game {
+    prism: None,
+    needs_java: None,
+});
 
 /// Called by the Minecraft feature when it has looked: the Prism in use, and
 /// the Java the installed packs need.
@@ -82,20 +85,33 @@ pub fn card(ready: impl FnOnce() + Send + 'static) -> Option<PcCard> {
 fn look_for_card() -> PcCard {
     let drives = aside(health::drives);
     let system = std::env::var_os("SystemDrive").and_then(|d| drive(Path::new(&d)));
-    let number = system.as_deref().and_then(health::disk_of).map(|(number, _)| number);
+    let number = system
+        .as_deref()
+        .and_then(health::disk_of)
+        .map(|(number, _)| number);
     let drives = wait(drives, Instant::now() + CARD_WAIT).unwrap_or_default();
-    let hard_disk = drives.iter().find(|d| Some(d.number) == number).and_then(|d| d.hard_disk);
+    let hard_disk = drives
+        .iter()
+        .find(|d| Some(d.number) == number)
+        .and_then(|d| d.hard_disk);
     PcCard::from_pc(&PcInfo {
         processor: processor(),
         memory_mb: memory().0,
         graphics: graphics(),
-        disks: vec![Disk { hard_disk, ..Disk::default() }],
+        disks: vec![Disk {
+            hard_disk,
+            ..Disk::default()
+        }],
         ..PcInfo::default()
     })
 }
 
 fn processor() -> String {
-    registry_string(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString").unwrap_or_default()
+    registry_string(
+        r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+        "ProcessorNameString",
+    )
+    .unwrap_or_default()
 }
 
 pub fn gather() -> PcInfo {
@@ -126,12 +142,17 @@ pub fn gather() -> PcInfo {
     };
     let cards = wait(cards, until).unwrap_or_default();
     for g in &mut pc.graphics {
-        g.temperature = cards.iter().find(|(name, _)| *name == g.name).map(|(_, t)| *t);
+        g.temperature = cards
+            .iter()
+            .find(|(name, _)| *name == g.name)
+            .map(|(_, t)| *t);
     }
     let drives = wait(drives, until).unwrap_or_default();
     let errors = wait(errors, until).unwrap_or_default();
     for d in &mut pc.disks {
-        let Some((number, temperature)) = health::disk_of(&d.name) else { continue };
+        let Some((number, temperature)) = health::disk_of(&d.name) else {
+            continue;
+        };
         d.temperature = temperature;
         d.errors = errors.iter().filter(|n| **n == number).count() as u32;
         if let Some(drive) = drives.iter().find(|x| x.number == number) {
@@ -151,7 +172,8 @@ fn aside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> mpsc::
 }
 
 fn wait<T>(rx: mpsc::Receiver<T>, until: Instant) -> Option<T> {
-    rx.recv_timeout(until.saturating_duration_since(Instant::now())).ok()
+    rx.recv_timeout(until.saturating_duration_since(Instant::now()))
+        .ok()
 }
 
 #[cfg(not(windows))]
@@ -163,7 +185,9 @@ fn restart_waiting() -> bool {
 /// there exactly as long as that is so.
 #[cfg(windows)]
 fn restart_waiting() -> bool {
-    use windows_sys::Win32::System::Registry::{RegCloseKey, RegOpenKeyExW, HKEY_LOCAL_MACHINE, KEY_READ};
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, HKEY_LOCAL_MACHINE, KEY_READ,
+    };
     let key = r"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired";
     let key: Vec<u16> = key.encode_utf16().chain(Some(0)).collect();
     let mut opened = std::ptr::null_mut();
@@ -201,7 +225,9 @@ pub(crate) fn on_battery() -> bool {
     unsafe {
         let mut status: SYSTEM_POWER_STATUS = std::mem::zeroed();
         // Line status 0 is "not plugged in"; 128 in the flag is "has no battery".
-        GetSystemPowerStatus(&mut status) != 0 && status.ACLineStatus == 0 && status.BatteryFlag & 128 == 0
+        GetSystemPowerStatus(&mut status) != 0
+            && status.ACLineStatus == 0
+            && status.BatteryFlag & 128 == 0
     }
 }
 
@@ -225,7 +251,10 @@ fn memory() -> (u64, u8) {
         status.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
         match GlobalMemoryStatusEx(&mut status) {
             0 => (0, 0),
-            _ => (status.ullTotalPhys / (1024 * 1024), status.dwMemoryLoad.min(100) as u8),
+            _ => (
+                status.ullTotalPhys / (1024 * 1024),
+                status.dwMemoryLoad.min(100) as u8,
+            ),
         }
     }
 }
@@ -238,7 +267,9 @@ fn graphics() -> Vec<Graphics> {
 /// The graphics cards Windows can show a picture with, and their drivers.
 #[cfg(windows)]
 fn graphics() -> Vec<Graphics> {
-    use windows_sys::Win32::Graphics::Gdi::{EnumDisplayDevicesW, DISPLAY_DEVICEW, DISPLAY_DEVICE_MIRRORING_DRIVER};
+    use windows_sys::Win32::Graphics::Gdi::{
+        EnumDisplayDevicesW, DISPLAY_DEVICEW, DISPLAY_DEVICE_MIRRORING_DRIVER,
+    };
     let mut names: Vec<String> = Vec::new();
     for i in 0..64 {
         // SAFETY: the struct is plain data, and says its own size as asked.
@@ -253,10 +284,18 @@ fn graphics() -> Vec<Graphics> {
         if device.StateFlags & DISPLAY_DEVICE_MIRRORING_DRIVER != 0 {
             continue;
         }
-        let len = device.DeviceString.iter().position(|c| *c == 0).unwrap_or(device.DeviceString.len());
-        let name = String::from_utf16_lossy(&device.DeviceString[..len]).trim().to_owned();
+        let len = device
+            .DeviceString
+            .iter()
+            .position(|c| *c == 0)
+            .unwrap_or(device.DeviceString.len());
+        let name = String::from_utf16_lossy(&device.DeviceString[..len])
+            .trim()
+            .to_owned();
         // Once per card, not per plug; screen-sharing programs' pretend cards don't count.
-        let pretend = ["virtual", "remote", "mirror"].iter().any(|w| name.to_ascii_lowercase().contains(w));
+        let pretend = ["virtual", "remote", "mirror"]
+            .iter()
+            .any(|w| name.to_ascii_lowercase().contains(w));
         if !name.is_empty() && !pretend && !names.contains(&name) {
             names.push(name);
         }
@@ -281,8 +320,13 @@ fn graphics() -> Vec<Graphics> {
 /// "2026-09-17" from the registry's "9-17-2026".
 #[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
 fn iso_date(text: &str) -> Option<String> {
-    let nums: Vec<u32> = text.split('-').map(|p| p.parse().ok()).collect::<Option<_>>()?;
-    let [month, day, year] = nums[..] else { return None };
+    let nums: Vec<u32> = text
+        .split('-')
+        .map(|p| p.parse().ok())
+        .collect::<Option<_>>()?;
+    let [month, day, year] = nums[..] else {
+        return None;
+    };
     Some(format!("{year:04}-{month:02}-{day:02}"))
 }
 
@@ -301,7 +345,10 @@ fn disks(prism: Option<&Prism>) -> Vec<Disk> {
     let mut drives: Vec<String> = Vec::new();
     let windows = std::env::var_os("SystemDrive").map(PathBuf::from);
     let banada = super::dirs::data_dir().ok();
-    for path in [windows, banada, prism.map(Prism::instances_dir)].into_iter().flatten() {
+    for path in [windows, banada, prism.map(Prism::instances_dir)]
+        .into_iter()
+        .flatten()
+    {
         if let Some(name) = drive(&path) {
             if !drives.contains(&name) {
                 drives.push(name);
@@ -320,7 +367,12 @@ fn disks(prism: Option<&Prism>) -> Vec<Disk> {
         .filter_map(|(i, name)| {
             let (free, total) = space(&name)?;
             const MB: u64 = 1024 * 1024;
-            let disk = Disk { name, free_mb: free / MB, total_mb: total / MB, ..Disk::default() };
+            let disk = Disk {
+                name,
+                free_mb: free / MB,
+                total_mb: total / MB,
+                ..Disk::default()
+            };
             (i < in_use || disk.total_mb >= SMALLEST_DRIVE_MB).then_some(disk)
         })
         .collect()
@@ -354,7 +406,9 @@ fn drive(path: &Path) -> Option<String> {
     use std::path::{Component, Prefix};
     match path.components().next()? {
         Component::Prefix(p) => match p.kind() {
-            Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => Some(format!("{}:", letter.to_ascii_uppercase() as char)),
+            Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
+                Some(format!("{}:", letter.to_ascii_uppercase() as char))
+            }
             _ => None,
         },
         _ => None,
@@ -373,25 +427,46 @@ fn space(drive: &str) -> Option<(u64, u64)> {
     let root: Vec<u16> = format!("{drive}\\").encode_utf16().chain(Some(0)).collect();
     let (mut free, mut total) = (0u64, 0u64);
     // SAFETY: `root` is NUL-terminated and the numbers outlive the call.
-    let ok = unsafe { GetDiskFreeSpaceExW(root.as_ptr(), &mut free, &mut total, std::ptr::null_mut()) };
+    let ok =
+        unsafe { GetDiskFreeSpaceExW(root.as_ptr(), &mut free, &mut total, std::ptr::null_mut()) };
     (ok != 0).then_some((free, total))
 }
 
 /// Every Java in the usual places (and Prism's own), newest first.
 fn java(prism: Option<&Prism>) -> Vec<String> {
-    let mut homes: Vec<PathBuf> = std::env::var_os("JAVA_HOME").map(PathBuf::from).into_iter().collect();
+    let mut homes: Vec<PathBuf> = std::env::var_os("JAVA_HOME")
+        .map(PathBuf::from)
+        .into_iter()
+        .collect();
     if let Some(path) = std::env::var_os("PATH") {
         let bins = std::env::split_paths(&path).filter(|dir| dir.join("java.exe").is_file());
         homes.extend(bins.filter_map(|dir| dir.parent().map(Path::to_owned)));
     }
     let mut roots: Vec<PathBuf> = prism.map(prism_java_dir).into_iter().collect();
-    for programs in ["ProgramFiles", "ProgramFiles(x86)"].into_iter().filter_map(std::env::var_os) {
-        for vendor in ["Java", "Eclipse Adoptium", "Microsoft", "Zulu", "Amazon Corretto", "BellSoft", "Semeru"] {
+    for programs in ["ProgramFiles", "ProgramFiles(x86)"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+    {
+        for vendor in [
+            "Java",
+            "Eclipse Adoptium",
+            "Microsoft",
+            "Zulu",
+            "Amazon Corretto",
+            "BellSoft",
+            "Semeru",
+        ] {
             roots.push(Path::new(&programs).join(vendor));
         }
     }
     for root in roots {
-        homes.extend(std::fs::read_dir(root).into_iter().flatten().flatten().map(|e| e.path()));
+        homes.extend(
+            std::fs::read_dir(root)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path()),
+        );
     }
     let found: BTreeSet<String> = homes
         .iter()
@@ -405,7 +480,11 @@ fn java(prism: Option<&Prism>) -> Vec<String> {
 
 /// The version in a Java's `release` file (`JAVA_VERSION="25.0.5"`).
 fn java_version(release: &str) -> Option<String> {
-    let version = release.lines().find_map(|l| l.strip_prefix("JAVA_VERSION="))?.trim().trim_matches('"');
+    let version = release
+        .lines()
+        .find_map(|l| l.strip_prefix("JAVA_VERSION="))?
+        .trim()
+        .trim_matches('"');
     java_major(version).map(|_| version.to_owned())
 }
 
@@ -442,9 +521,22 @@ mod tests {
         let pc = gather();
         assert!(pc.windows.starts_with("Windows"));
         assert!(pc.memory_mb > 512, "{}", pc.memory_mb);
-        assert!(pc.disks.first().is_some_and(|d| d.total_mb > 0 && d.free_mb <= d.total_mb), "{pc:?}");
-        for name in built_in_drives().iter().filter(|n| space(n).is_some_and(|(_, total)| total >> 20 >= SMALLEST_DRIVE_MB)).take(8) {
-            assert!(pc.disks.iter().any(|d| d.name == *name), "{name} is missing: {:?}", pc.disks);
+        assert!(
+            pc.disks
+                .first()
+                .is_some_and(|d| d.total_mb > 0 && d.free_mb <= d.total_mb),
+            "{pc:?}"
+        );
+        for name in built_in_drives()
+            .iter()
+            .filter(|n| space(n).is_some_and(|(_, total)| total >> 20 >= SMALLEST_DRIVE_MB))
+            .take(8)
+        {
+            assert!(
+                pc.disks.iter().any(|d| d.name == *name),
+                "{name} is missing: {:?}",
+                pc.disks
+            );
         }
         assert!(!pc.processor.is_empty() && pc.memory_used_percent > 0);
         // Small enough for the events and help requests it travels with (4 KB).
@@ -456,7 +548,10 @@ mod tests {
     fn reads_the_registrys_dates_and_java_versions() {
         assert_eq!(iso_date("9-17-2026").as_deref(), Some("2026-09-17"));
         assert_eq!(iso_date("nope"), None);
-        assert_eq!(java_version("IMPLEMENTOR=\"X\"\r\nJAVA_VERSION=\"1.8.0_402\"\r\n").as_deref(), Some("1.8.0_402"));
+        assert_eq!(
+            java_version("IMPLEMENTOR=\"X\"\r\nJAVA_VERSION=\"1.8.0_402\"\r\n").as_deref(),
+            Some("1.8.0_402")
+        );
         assert_eq!(java_version("JAVA_VERSION=\"\""), None);
         assert_eq!(drive(Path::new(r"d:\games")).as_deref(), Some("D:"));
         assert_eq!(drive(Path::new(r"\\nas\games")), None);
@@ -464,7 +559,9 @@ mod tests {
 
     #[test]
     fn knows_when_prism_gets_java_itself() {
-        assert!(gets_java("[General]\nAutomaticJavaDownload=true\nJavaPath=C:/java.exe"));
+        assert!(gets_java(
+            "[General]\nAutomaticJavaDownload=true\nJavaPath=C:/java.exe"
+        ));
         assert!(!gets_java("AutomaticJavaDownload=false"));
         assert!(gets_java(""));
         assert!(!gets_java("JavaPath=C:/java/bin/javaw.exe"));

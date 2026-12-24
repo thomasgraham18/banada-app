@@ -3,8 +3,7 @@
 //! roof. A click opens their card.
 
 use banada_ui::{
-    self as kit,
-    buddy as art,
+    self as kit, buddy as art,
     scene::{self, Layout, Placed, Plate, Plot, Shown, Stage},
     sprite::Pose,
     village_art,
@@ -32,7 +31,12 @@ pub(super) struct Marks {
 
 impl Marks {
     fn none() -> Marks {
-        Marks { tag: 0.0, rank: None, court: false, crown: false }
+        Marks {
+            tag: 0.0,
+            rank: None,
+            court: false,
+            crown: false,
+        }
     }
 
     fn of(painter: &Painter, place: &lineup::Place, font: egui::FontId) -> Marks {
@@ -40,7 +44,15 @@ impl Marks {
         let standing = standing.as_ref();
         Marks {
             tag: standing.map_or(0.0, |s| levels::rank_tag_width(painter, EMBLEM, s) + GAP),
-            rank: standing.map(|s| levels::rank_mark(painter, place.dressed().branch(), s, font, kit::pal::warm_white())),
+            rank: standing.map(|s| {
+                levels::rank_mark(
+                    painter,
+                    place.dressed().branch(),
+                    s,
+                    font,
+                    kit::pal::warm_white(),
+                )
+            }),
             court: place.court,
             // While they are in, their buddy wears it.
             crown: place.crown && !place.here,
@@ -57,12 +69,19 @@ impl Marks {
 
     /// Paint them beside the name in `name`. Returns where a rank's words can
     /// be asked for.
-    fn paint(self, painter: &Painter, place: &lineup::Place, name: Rect) -> Option<(Rect, &'static str)> {
+    fn paint(
+        self,
+        painter: &Painter,
+        place: &lineup::Place,
+        name: Rect,
+    ) -> Option<(Rect, &'static str)> {
         let left = pos2(name.left() - self.lead(), name.center().y);
         if let Some(standing) = place.shown().filter(|_| self.tag > 0.0) {
             levels::rank_tag(painter, left, EMBLEM, &standing);
         }
-        let bar = self.rank.and_then(|r| r.paint(painter, left + vec2(self.tag, 0.0)));
+        let bar = self
+            .rank
+            .and_then(|r| r.paint(painter, left + vec2(self.tag, 0.0)));
         let mut x = name.right() + MARK / 2.0;
         if self.court {
             lineup::gavel(painter, pos2(x, name.bottom() - 2.0), name.height() * 0.8);
@@ -70,8 +89,19 @@ impl Marks {
         }
         if self.crown {
             let at = |dx: f32, dy: f32| pos2(x + dx, name.center().y + dy);
-            let points = vec![at(-6.0, 4.0), at(-6.0, -4.0), at(-3.0, 0.0), at(0.0, -5.0), at(3.0, 0.0), at(6.0, -4.0), at(6.0, 4.0)];
-            painter.add(egui::Shape::line(points, egui::Stroke::new(1.4, kit::pal::amber())));
+            let points = vec![
+                at(-6.0, 4.0),
+                at(-6.0, -4.0),
+                at(-3.0, 0.0),
+                at(0.0, -5.0),
+                at(3.0, 0.0),
+                at(6.0, -4.0),
+                at(6.0, 4.0),
+            ];
+            painter.add(egui::Shape::line(
+                points,
+                egui::Stroke::new(1.4, kit::pal::amber()),
+            ));
         }
         bar
     }
@@ -111,20 +141,50 @@ fn glow(place: &lineup::Place) -> Color32 {
 
 /// Stand a friend on `plot`. `away`: what to say of them while they are away.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn add<'a>(ui: &egui::Ui, stage: &mut Stage<'a>, painter: &Painter, who: usize, place: &'a lineup::Place<'a>, plot: Plot, away: &str, moves: bool) -> Person {
+pub(super) fn add<'a>(
+    ui: &egui::Ui,
+    stage: &mut Stage<'a>,
+    painter: &Painter,
+    who: usize,
+    place: &'a lineup::Place<'a>,
+    plot: Plot,
+    away: &str,
+    moves: bool,
+) -> Person {
     let layout = stage.layout;
     let dressed = place.dressed();
     // Toward the outside of the plot, and away from their buddy.
     let out = (plot.keepsake.x - plot.igloo.x).signum();
     // Among many, the front plots stand too close for things on the ground.
     let roomy = !(layout.crowded() && plot.front);
-    let mut things = place.spot.iter().filter(|d| roomy && !d.on_igloo()).filter_map(|d| scene::keepsake_of(*d, place.card.buddy.glow));
-    let shown = Shown { away: !place.here, finish: 0 };
+    let mut things = place
+        .spot
+        .iter()
+        .filter(|d| roomy && !d.on_igloo())
+        .filter_map(|d| scene::keepsake_of(*d, place.card.buddy.glow));
+    let shown = Shown {
+        away: !place.here,
+        finish: 0,
+    };
     if let Some((what, width)) = things.next() {
-        stage.thing(what, scene::Place { width, ..plot.keepsake }, shown);
+        stage.thing(
+            what,
+            scene::Place {
+                width,
+                ..plot.keepsake
+            },
+            shown,
+        );
     }
     if let Some((what, width)) = things.next() {
-        stage.thing(what, scene::Place { width: width * 0.9, ..plot.keepsake.moved(out * 90.0, 34.0) }, shown);
+        stage.thing(
+            what,
+            scene::Place {
+                width: width * 0.9,
+                ..plot.keepsake.moved(out * 90.0, 34.0)
+            },
+            shown,
+        );
     }
     let house = stage.neighbour_house(plot, place.card.buddy.glow, !place.here);
     mounted(stage, plot, house, place);
@@ -135,15 +195,31 @@ pub(super) fn add<'a>(ui: &egui::Ui, stage: &mut Stage<'a>, painter: &Painter, w
         let size = high / 0.92;
         let drawn = size * dressed.relative_size();
         let foot = layout.to_screen(at.group, at.x, at.y);
-        body = body.union(Rect::from_min_max(foot - vec2(drawn * 0.45, drawn * 0.9), foot + vec2(drawn * 0.45, 0.0)));
+        body = body.union(Rect::from_min_max(
+            foot - vec2(drawn * 0.45, drawn * 0.9),
+            foot + vec2(drawn * 0.45, 0.0),
+        ));
         // The aura of somebody who isn't here keeps still.
         let time = aura_time(ui, &dressed, moves);
         let clock = stage.time;
         let (holds, tusk, court, sparkler) = (place.holds, place.tusk, place.court, place.sparkler);
         stage.stand_buddy(dressed, at, drawn, move |painter, ground| {
-            art::paint_stage(painter, &dressed, standing(&dressed, ground, drawn), size, Pose::default(), time);
+            art::paint_stage(
+                painter,
+                &dressed,
+                standing(&dressed, ground, drawn),
+                size,
+                Pose::default(),
+                time,
+            );
             // The newest trophy that moves stands beside whoever holds it.
-            shelf::paint_in_hand(painter, ground + vec2(size * 0.46, 0.0), size * 0.36, holds, tusk);
+            shelf::paint_in_hand(
+                painter,
+                ground + vec2(size * 0.46, 0.0),
+                size * 0.36,
+                holds,
+                tusk,
+            );
             if court {
                 lineup::gavel(painter, ground - vec2(size * 0.46, 0.0), size * 0.28);
             }
@@ -157,17 +233,32 @@ pub(super) fn add<'a>(ui: &egui::Ui, stage: &mut Stage<'a>, painter: &Painter, w
         let at = plot.igloo.moved(plot.igloo.width * 0.16, 14.0);
         let foot = layout.to_screen(at.group, at.x, at.y);
         let k = house.width() / 84.0;
-        stage.add(at, move |painter| village_row::paint_mug(painter, foot.x, foot.y, k));
+        stage.add(at, move |painter| {
+            village_row::paint_mug(painter, foot.x, foot.y, k)
+        });
     }
     // Where friends are many or small, a plate is the name alone.
-    let marks = if layout.small() || layout.crowded() { Marks::none() } else { Marks::of(painter, place, font(layout)) };
-    let line = if place.here { line_of(place).unwrap_or_else(|| "In Banada".to_owned()) } else { away.to_owned() };
+    let marks = if layout.small() || layout.crowded() {
+        Marks::none()
+    } else {
+        Marks::of(painter, place, font(layout))
+    };
+    let line = if place.here {
+        line_of(place).unwrap_or_else(|| "In Banada".to_owned())
+    } else {
+        away.to_owned()
+    };
     let mut plate = Plate::new(lineup::told_apart(place.owner), line, glow(place));
     plate.away = !place.here;
     plate.live = place.here && place.doing().is_some();
     (plate.lead, plate.tail) = (marks.lead(), marks.tail());
     let plate = stage.plate(stage.roof(plot), plate);
-    Person { who, body: Some(body), plate, marks }
+    Person {
+        who,
+        body: Some(body),
+        plate,
+        marks,
+    }
 }
 
 /// What of their spot is on their little igloo.
@@ -176,25 +267,57 @@ fn mounted<'a>(stage: &mut Stage<'a>, plot: Plot, house: Rect, place: &'a lineup
         return;
     }
     let width = house.width() * 0.9;
-    let over = Rect::from_min_size(pos2(house.center().x - width / 2.0, house.bottom() - width * 44.0 / 84.0), vec2(width, width * 44.0 / 84.0));
+    let over = Rect::from_min_size(
+        pos2(
+            house.center().x - width / 2.0,
+            house.bottom() - width * 44.0 / 84.0,
+        ),
+        vec2(width, width * 44.0 / 84.0),
+    );
     let time = stage.time.filter(|_| place.here);
     stage.add(plot.igloo.moved(0.0, 1.0), move |painter| {
         // A friend's finishes aren't known: theirs are plain.
-        village_row::paint_mounted(painter, &place.spot, over, place.here, time, &Default::default());
+        village_row::paint_mounted(
+            painter,
+            &place.spot,
+            over,
+            place.here,
+            time,
+            &Default::default(),
+        );
     });
 }
 
 /// The player's own name over their igloo, `at`.
-pub(super) fn add_you(stage: &mut Stage, painter: &Painter, who: usize, place: &lineup::Place, at: Pos2, line: String) -> Person {
+pub(super) fn add_you(
+    stage: &mut Stage,
+    painter: &Painter,
+    who: usize,
+    place: &lineup::Place,
+    at: Pos2,
+    line: String,
+) -> Person {
     let layout = stage.layout;
     // The badge alone: it is a place's name, so no rank goes before it.
-    let marks = if layout.small() || layout.crowded() { Marks::none() } else { Marks { rank: None, ..Marks::of(painter, place, font(layout)) } };
+    let marks = if layout.small() || layout.crowded() {
+        Marks::none()
+    } else {
+        Marks {
+            rank: None,
+            ..Marks::of(painter, place, font(layout))
+        }
+    };
     let mut plate = Plate::new("Your place", line, kit::pal::cyan());
     (plate.lead, plate.tail) = (marks.lead(), marks.tail());
     // Among many, the player's own line stays.
     plate.keep_line = !layout.small();
     let plate = stage.plate(at, plate);
-    Person { who, body: None, plate, marks }
+    Person {
+        who,
+        body: None,
+        plate,
+        marks,
+    }
 }
 
 /// The last plot when more share it: "+N", with the list of them on a click.
@@ -222,10 +345,18 @@ fn set_apart(hits: &mut [Rect]) {
             }
             let middle = both.center();
             if both.width() <= both.height() {
-                let (west, east) = if a.center().x <= b.center().x { (&mut *a, &mut *b) } else { (&mut *b, &mut *a) };
+                let (west, east) = if a.center().x <= b.center().x {
+                    (&mut *a, &mut *b)
+                } else {
+                    (&mut *b, &mut *a)
+                };
                 (west.max.x, east.min.x) = (middle.x, middle.x);
             } else {
-                let (north, south) = if a.center().y <= b.center().y { (&mut *a, &mut *b) } else { (&mut *b, &mut *a) };
+                let (north, south) = if a.center().y <= b.center().y {
+                    (&mut *a, &mut *b)
+                } else {
+                    (&mut *b, &mut *a)
+                };
                 (north.max.y, south.min.y) = (middle.y, middle.y);
             }
         }
@@ -235,24 +366,51 @@ fn set_apart(hits: &mut [Rect]) {
 /// Where the friends' names are.
 pub(super) fn names(people: &[Person], placed: &[Placed]) -> Vec<Rect> {
     let theirs = people.iter().filter(|p| p.body.is_some());
-    theirs.filter_map(|p| placed.get(p.plate)).map(|on| on.rect).filter(Rect::is_positive).collect()
+    theirs
+        .filter_map(|p| placed.get(p.plate))
+        .map(|on| on.rect)
+        .filter(Rect::is_positive)
+        .collect()
 }
 
 /// Marks, and with `clicks` the clicks and what pointing tells. Returns the key
 /// of whoever was clicked.
-pub(super) fn after(ui: &mut egui::Ui, people: Vec<Person>, places: &[lineup::Place], placed: &[Placed], clicks: bool) -> Option<String> {
+pub(super) fn after(
+    ui: &mut egui::Ui,
+    people: Vec<Person>,
+    places: &[lineup::Place],
+    placed: &[Placed],
+    clicks: bool,
+) -> Option<String> {
     let mut clicked = None;
-    let mut hits: Vec<Rect> = people.iter().map(|p| placed.get(p.plate).map_or(Rect::NOTHING, |on| p.body.map_or(on.rect, |body| body.union(on.rect)))).collect();
+    let mut hits: Vec<Rect> = people
+        .iter()
+        .map(|p| {
+            placed.get(p.plate).map_or(Rect::NOTHING, |on| {
+                p.body.map_or(on.rect, |body| body.union(on.rect))
+            })
+        })
+        .collect();
     set_apart(&mut hits);
     for (person, hit) in people.into_iter().zip(hits) {
         let place = &places[person.who];
         // (A picture leaves some names out.)
-        let Some(&Placed { name: words, .. }) = placed.get(person.plate).filter(|p| p.rect.is_positive()) else { continue };
+        let Some(&Placed { name: words, .. }) =
+            placed.get(person.plate).filter(|p| p.rect.is_positive())
+        else {
+            continue;
+        };
         let bar = person.marks.paint(ui.painter(), place, words);
         if !clicks {
             continue;
         }
-        let response = ui.interact(hit, ui.scope_id().with(("friend", person.who)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        let response = ui
+            .interact(
+                hit,
+                ui.scope_id().with(("friend", person.who)),
+                Sense::click(),
+            )
+            .on_hover_cursor(CursorIcon::PointingHand);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name(place)));
         if response.clicked() {
             clicked = Some(place.key.to_owned());
@@ -269,7 +427,9 @@ pub(super) fn after(ui: &mut egui::Ui, people: Vec<Person>, places: &[lineup::Pl
                 ui.label(RichText::new(cocoa).color(kit::pal::amber()));
             }
             if place.court {
-                ui.label(RichText::new("In court today. See Thaw & Order.").color(kit::pal::amber()));
+                ui.label(
+                    RichText::new("In court today. See Thaw & Order.").color(kit::pal::amber()),
+                );
             }
             ui.label(RichText::new("Click for the whole card").color(kit::accent()));
         });
@@ -279,33 +439,53 @@ pub(super) fn after(ui: &mut egui::Ui, people: Vec<Person>, places: &[lineup::Pl
 }
 
 /// The "+N" plot's list. Returns the key picked from it.
-pub(super) fn more(ui: &mut egui::Ui, (house, plate): (Rect, usize), rest: &[usize], places: &[lineup::Place], placed: &[Placed]) -> Option<String> {
+pub(super) fn more(
+    ui: &mut egui::Ui,
+    (house, plate): (Rect, usize),
+    rest: &[usize],
+    places: &[lineup::Place],
+    placed: &[Placed],
+) -> Option<String> {
     let hit = placed.get(plate).map_or(house, |p| p.rect.union(house));
-    let response = ui.interact(hit, ui.scope_id().with("more-friends"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    let response = ui
+        .interact(hit, ui.scope_id().with("more-friends"), Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "More friends"));
     let mut picked = None;
     egui::Popup::menu(&response).show(|ui| {
-        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-            for &i in rest {
-                let place = &places[i];
-                let here = if place.here { "" } else { " · away" };
-                if ui.button(format!("{}{here}", name(place))).clicked() {
-                    picked = Some(place.key.to_owned());
-                    ui.close();
+        egui::ScrollArea::vertical()
+            .max_height(320.0)
+            .show(ui, |ui| {
+                for &i in rest {
+                    let place = &places[i];
+                    let here = if place.here { "" } else { " · away" };
+                    if ui.button(format!("{}{here}", name(place))).clicked() {
+                        picked = Some(place.key.to_owned());
+                        ui.close();
+                    }
                 }
-            }
-        });
+            });
     });
     picked
 }
 
 /// A bauble for everyone on the great spruce, drawn in `tree`.
 pub(super) fn baubles(painter: &Painter, tree: Rect, places: &[lineup::Place]) {
-    let [left, top, right, bottom] = village_art::baubles().into_iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, (x, y)| [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]);
+    let [left, top, right, bottom] = village_art::baubles()
+        .into_iter()
+        .fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, (x, y)| {
+            [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]
+        });
     // Within the tree's own branches.
-    let branches = Rect::from_min_max(tree.lerp_inside(vec2(0.28, 0.24)), tree.lerp_inside(vec2(0.72, 0.8)));
+    let branches = Rect::from_min_max(
+        tree.lerp_inside(vec2(0.28, 0.24)),
+        tree.lerp_inside(vec2(0.72, 0.8)),
+    );
     for ((x, y), place) in village_art::baubles().into_iter().zip(places) {
-        let at = branches.lerp_inside(vec2((x - left) / (right - left), (y - top) / (bottom - top)));
+        let at = branches.lerp_inside(vec2(
+            (x - left) / (right - left),
+            (y - top) / (bottom - top),
+        ));
         let k = tree.width() / 90.0;
         painter.circle_filled(at, 2.6 * k, glow(place).gamma_multiply(0.3));
         painter.circle_filled(at, 1.4 * k, glow(place));

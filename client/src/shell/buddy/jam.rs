@@ -63,12 +63,23 @@ impl Jam {
         let before = self.song.as_ref().map(|(song, _)| song);
         if before.is_none_or(|b| (&b.title, &b.artist) != (&playing.title, &playing.artist)) {
             let again = playing.is_song() && before.is_some_and(|b| b.artist == playing.artist);
-            self.song = Some((Song { title: playing.title.clone(), artist: playing.artist.clone(), again }, now));
+            self.song = Some((
+                Song {
+                    title: playing.title.clone(),
+                    artist: playing.artist.clone(),
+                    again,
+                },
+                now,
+            ));
             // One that comes too soon after a remark goes by without.
-            self.told = self.remarked.is_some_and(|at| now.duration_since(at) < REMARK_EVERY);
+            self.told = self
+                .remarked
+                .is_some_and(|at| now.duration_since(at) < REMARK_EVERY);
         }
         let (_, since) = self.song.as_ref()?;
-        (!self.told).then(|| SETTLE.saturating_sub(now.duration_since(*since))).filter(|wait| !wait.is_zero())
+        (!self.told)
+            .then(|| SETTLE.saturating_sub(now.duration_since(*since)))
+            .filter(|wait| !wait.is_zero())
     }
 
     pub fn on(&self) -> bool {
@@ -103,19 +114,58 @@ struct Style {
 
 fn style(temper: Temper, species: Species) -> Style {
     let mut s = match temper {
-        Temper::Sleepy => Style { tempo: 0.5, bob: 0.05, lean: 0.07, sway: 0.02, hop: (16, 0.05), turn: 0 },
-        Temper::Nosy => Style { tempo: 1.0, bob: 0.05, lean: 0.09, sway: 0.03, hop: (16, 0.12), turn: 8 },
+        Temper::Sleepy => Style {
+            tempo: 0.5,
+            bob: 0.05,
+            lean: 0.07,
+            sway: 0.02,
+            hop: (16, 0.05),
+            turn: 0,
+        },
+        Temper::Nosy => Style {
+            tempo: 1.0,
+            bob: 0.05,
+            lean: 0.09,
+            sway: 0.03,
+            hop: (16, 0.12),
+            turn: 8,
+        },
         // Feet on the ground, mostly.
-        Temper::Brave => Style { tempo: 1.0, bob: 0.09, lean: 0.05, sway: 0.01, hop: (8, 0.10), turn: 0 },
-        Temper::Chatty => Style { tempo: 1.0, bob: 0.07, lean: 0.12, sway: 0.04, hop: (8, 0.13), turn: 0 },
-        Temper::Gremlin => Style { tempo: 1.0, bob: 0.06, lean: 0.14, sway: 0.05, hop: (8, 0.16), turn: 4 },
+        Temper::Brave => Style {
+            tempo: 1.0,
+            bob: 0.09,
+            lean: 0.05,
+            sway: 0.01,
+            hop: (8, 0.10),
+            turn: 0,
+        },
+        Temper::Chatty => Style {
+            tempo: 1.0,
+            bob: 0.07,
+            lean: 0.12,
+            sway: 0.04,
+            hop: (8, 0.13),
+            turn: 0,
+        },
+        Temper::Gremlin => Style {
+            tempo: 1.0,
+            bob: 0.06,
+            lean: 0.14,
+            sway: 0.05,
+            hop: (8, 0.16),
+            turn: 4,
+        },
     };
     match species {
         // Low down: they slide more than they tilt.
-        _ if species.slides() => (s.lean, s.sway, s.hop.1) = (s.lean * 0.6, s.sway + 0.03, s.hop.1 * 0.6),
+        _ if species.slides() => {
+            (s.lean, s.sway, s.hop.1) = (s.lean * 0.6, s.sway + 0.03, s.hop.1 * 0.6)
+        }
         Species::Hare => s.hop = (s.hop.0 / 2, s.hop.1 * 1.4),
         Species::Penguin | Species::Puffin => s.lean *= 1.2,
-        Species::Bear | Species::Mammoth | Species::Sloth | Species::Yeti => (s.bob, s.hop.1) = (s.bob * 1.2, s.hop.1 * 0.7),
+        Species::Bear | Species::Mammoth | Species::Sloth | Species::Yeti => {
+            (s.bob, s.hop.1) = (s.bob * 1.2, s.hop.1 * 0.7)
+        }
         _ => {}
     }
     s
@@ -134,7 +184,11 @@ pub fn act(time: f64, d: &Dressed, size: f32) -> Act {
     Act {
         play: None,
         x: side * s.sway * size,
-        lift: if hops { (phase * PI).sin() * s.hop.1 * size } else { 0.0 },
+        lift: if hops {
+            (phase * PI).sin() * s.hop.1 * size
+        } else {
+            0.0
+        },
         angle: side * s.lean,
         scale: vec2(1.0 + 0.6 * s.bob * down, 1.0 - s.bob * down),
         away: s.turn > 0 && (count / s.turn) % 2 == 1,
@@ -151,8 +205,28 @@ pub fn paint_notes(painter: &Painter, d: &Dressed, ground: Pos2, size: f32, time
     let at = |x: f32, up: f32| pos2(ground.x + x * size, ground.y - up * size);
     let tall = (size * 0.26).clamp(14.0, 28.0);
     let Some(time) = time else {
-        art::paint_note(painter, at(0.58, 0.92), tall, false, color, Pose { alpha: 0.9, ..Pose::default() });
-        art::paint_note(painter, at(-0.60, 0.78), tall, true, color, Pose { alpha: 0.7, ..Pose::default() });
+        art::paint_note(
+            painter,
+            at(0.58, 0.92),
+            tall,
+            false,
+            color,
+            Pose {
+                alpha: 0.9,
+                ..Pose::default()
+            },
+        );
+        art::paint_note(
+            painter,
+            at(-0.60, 0.78),
+            tall,
+            true,
+            color,
+            Pose {
+                alpha: 0.7,
+                ..Pose::default()
+            },
+        );
         return;
     };
     const NOTES: usize = 3;
@@ -162,8 +236,19 @@ pub fn paint_notes(painter: &Painter, d: &Dressed, ground: Pos2, size: f32, time
         let (n, t) = (along as u64 + i as u64, along.fract() as f32);
         let side = if n.is_multiple_of(2) { 1.0 } else { -1.0 };
         let out = 0.48 + 0.07 * (n * 7 % 3) as f32 + 0.05 * (t * 2.0 * PI).sin();
-        let pose = Pose { alpha: (t * PI).sin().max(0.0).powf(0.5), angle: 0.22 * (t * 3.0 * PI).sin(), ..Pose::default() };
-        art::paint_note(painter, at(side * out, 0.6 + 0.5 * t), tall, n.is_multiple_of(3), color, pose);
+        let pose = Pose {
+            alpha: (t * PI).sin().max(0.0).powf(0.5),
+            angle: 0.22 * (t * 3.0 * PI).sin(),
+            ..Pose::default()
+        };
+        art::paint_note(
+            painter,
+            at(side * out, 0.6 + 0.5 * t),
+            tall,
+            n.is_multiple_of(3),
+            color,
+            pose,
+        );
     }
 }
 
@@ -174,7 +259,11 @@ mod tests {
     use eframe::egui::Vec2;
 
     fn song(title: &str, artist: &str) -> Playing {
-        Playing { title: title.into(), artist: artist.into(), tellable: true }
+        Playing {
+            title: title.into(),
+            artist: artist.into(),
+            tellable: true,
+        }
     }
 
     struct Clock(Instant);
@@ -219,7 +308,14 @@ mod tests {
         let (clock, mut jam) = (Clock(Instant::now()), Jam::default());
         assert_eq!(jam.hear(clock.at(0.0), Some(&song("A", "X"))), Some(SETTLE));
         assert_eq!(jam.remark(clock.at(1.0)), None, "its name may still change");
-        assert_eq!(jam.remark(clock.at(3.0)), Some(Song { title: "A".into(), artist: "X".into(), again: false }));
+        assert_eq!(
+            jam.remark(clock.at(3.0)),
+            Some(Song {
+                title: "A".into(),
+                artist: "X".into(),
+                again: false
+            })
+        );
         assert_eq!(jam.remark(clock.at(4.0)), None, "once");
         // Two hours of songs of three minutes.
         let mut remarks = Vec::new();
@@ -229,9 +325,13 @@ mod tests {
             remarks.extend(jam.remark(now).map(|s| (second, s)));
         }
         assert!((10..=20).contains(&remarks.len()), "{}", remarks.len());
-        assert!(remarks.windows(2).all(|w| w[1].0 - w[0].0 >= REMARK_EVERY.as_secs() as u32));
+        assert!(remarks
+            .windows(2)
+            .all(|w| w[1].0 - w[0].0 >= REMARK_EVERY.as_secs() as u32));
         // Never in the middle of a song.
-        assert!(remarks.iter().all(|(second, s)| second % 180 == 3 && s.again));
+        assert!(remarks
+            .iter()
+            .all(|(second, s)| second % 180 == 3 && s.again));
     }
 
     #[test]
@@ -249,15 +349,37 @@ mod tests {
     fn everybody_dances_and_nobody_leaves_the_floor() {
         for &temper in Temper::ALL {
             for &species in Species::ALL {
-                let d = Dressed::plain(Buddy { species, temper, glow: Glow::Mint, accent: Glow::Cyan, aura: None });
-                let acts: Vec<Act> = (0..1200).map(|i| act(1000.0 + f64::from(i) / 30.0, &d, 100.0)).collect();
-                assert!(acts.iter().all(|a| a.x.abs() < 10.0 && (0.0..30.0).contains(&a.lift) && a.angle.abs() < 0.2));
-                assert!(acts.iter().all(|a| (a.scale - Vec2::splat(1.0)).length() < 0.15));
-                assert!(acts.iter().any(|a| a.lift > 1.0) && acts.iter().any(|a| a.angle > 0.02) && acts.iter().any(|a| a.angle < -0.02));
+                let d = Dressed::plain(Buddy {
+                    species,
+                    temper,
+                    glow: Glow::Mint,
+                    accent: Glow::Cyan,
+                    aura: None,
+                });
+                let acts: Vec<Act> = (0..1200)
+                    .map(|i| act(1000.0 + f64::from(i) / 30.0, &d, 100.0))
+                    .collect();
+                assert!(acts.iter().all(|a| a.x.abs() < 10.0
+                    && (0.0..30.0).contains(&a.lift)
+                    && a.angle.abs() < 0.2));
+                assert!(acts
+                    .iter()
+                    .all(|a| (a.scale - Vec2::splat(1.0)).length() < 0.15));
+                assert!(
+                    acts.iter().any(|a| a.lift > 1.0)
+                        && acts.iter().any(|a| a.angle > 0.02)
+                        && acts.iter().any(|a| a.angle < -0.02)
+                );
                 // Smooth: no jump from one picture to the next.
                 for w in acts.windows(2) {
-                    assert!((w[0].x - w[1].x).abs() < 3.0 && (w[0].lift - w[1].lift).abs() < 6.0, "{temper:?} {species:?}");
-                    assert!((w[0].angle - w[1].angle).abs() < 0.05 && (w[0].scale - w[1].scale).length() < 0.05);
+                    assert!(
+                        (w[0].x - w[1].x).abs() < 3.0 && (w[0].lift - w[1].lift).abs() < 6.0,
+                        "{temper:?} {species:?}"
+                    );
+                    assert!(
+                        (w[0].angle - w[1].angle).abs() < 0.05
+                            && (w[0].scale - w[1].scale).length() < 0.05
+                    );
                 }
             }
         }

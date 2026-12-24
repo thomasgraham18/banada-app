@@ -55,7 +55,11 @@ struct Point {
 }
 
 fn point(save: &IglooSave, kind: &Kind) -> Point {
-    Point { pages: save.bricks.pages, levels: levels_of(save), work: bricks::minutes_of_work(save, day_minutes(kind)).roughly() }
+    Point {
+        pages: save.bricks.pages,
+        levels: levels_of(save),
+        work: bricks::minutes_of_work(save, day_minutes(kind)).roughly(),
+    }
 }
 
 /// Which calendar days a friend opens Banada: the same for every run of them.
@@ -64,14 +68,31 @@ fn opens(me: usize, day: u32) -> Option<Today> {
     let mut rng = Rng(u64::from(day) * 1_000 + me as u64);
     let weekend = matches!((day - 1) % 7, 1 | 2);
     let here = if weekend { kind.weekend } else { kind.weekday };
-    let open = day >= kind.joins && (day == kind.joins || rng.below(100) < u64::from(kind.opens.max(here)));
-    open.then(|| Today { won: rng.below(100) < u64::from(kind.skill), place: 1 + rng.below(4) as usize })
+    let open = day >= kind.joins
+        && (day == kind.joins || rng.below(100) < u64::from(kind.opens.max(here)));
+    open.then(|| Today {
+        won: rng.below(100) < u64::from(kind.skill),
+        place: 1 + rng.below(4) as usize,
+    })
 }
 
 /// The late friend's two habits.
 fn habits() -> [(&'static str, Kind); 2] {
-    let regular = Kind { joins: JOINS, ..FRIENDS[NEWCOMER] };
-    [("Daily regular", regular), ("A few minutes a day", Kind { open: 10, taps: 20, ..regular })]
+    let regular = Kind {
+        joins: JOINS,
+        ..FRIENDS[NEWCOMER]
+    };
+    [
+        ("Daily regular", regular),
+        (
+            "A few minutes a day",
+            Kind {
+                open: 10,
+                taps: 20,
+                ..regular
+            },
+        ),
+    ]
 }
 
 /// What double shifts add.
@@ -89,7 +110,9 @@ fn extra_work(save: &mut IglooSave, kind: &Kind, shifts: Shifts, times: u64) {
     let ms = (times - 1) * day_minutes(kind) * 60_000;
     match shifts {
         Shifts::None => {}
-        Shifts::Hours if save.bricks.has_crew() => save.bricks.read_ms = save.bricks.read_ms.saturating_add(ms),
+        Shifts::Hours if save.bricks.has_crew() => {
+            save.bricks.read_ms = save.bricks.read_ms.saturating_add(ms)
+        }
         Shifts::Hours => {}
         Shifts::Income | Shifts::Both => {
             let read = save.bricks.read_ms;
@@ -111,10 +134,22 @@ struct Path {
 
 /// A late or returning friend to `end`. `away`: from which day, how long.
 /// `middle`: the group's middle friend each day, to know who is behind.
-fn late(me: usize, kind: &Kind, away: Option<(u32, u32)>, shifts: Shifts, times: u64, middle: &[Point], end: u32) -> Path {
+fn late(
+    me: usize,
+    kind: &Kind,
+    away: Option<(u32, u32)>,
+    shifts: Shifts,
+    times: u64,
+    middle: &[Point],
+    end: u32,
+) -> Path {
     let friends = group::neighbours(me);
     let mut save = IglooSave::default();
-    let mut path = Path { days: Vec::new(), shifted: 0, spare: IglooSave::default() };
+    let mut path = Path {
+        days: Vec::new(),
+        shifted: 0,
+        spare: IglooSave::default(),
+    };
     let (mut ages, mut on) = (0, false);
     for day in 1..=end {
         let gone = away.is_some_and(|(from, n)| day >= from && day < from + n);
@@ -122,13 +157,17 @@ fn late(me: usize, kind: &Kind, away: Option<(u32, u32)>, shifts: Shifts, times:
         if day >= kind.joins && !gone {
             ages += 1;
             if let Some(them) = day.checked_sub(2).map(|d| middle[d as usize]) {
-                on = them.pages > save.bricks.pages + BEHIND_PAGES || on && them.pages > save.bricks.pages;
+                on = them.pages > save.bricks.pages + BEHIND_PAGES
+                    || on && them.pages > save.bricks.pages;
             }
             if on && shifts != Shifts::None {
                 path.shifted += 1;
                 extra_work(&mut save, kind, shifts, times);
             }
-            let today = Today { won: rng.below(100) < u64::from(kind.skill), place: 1 + rng.below(4) as usize };
+            let today = Today {
+                won: rng.below(100) < u64::from(kind.skill),
+                place: 1 + rng.below(4) as usize,
+            };
             group::earn_day(&mut save, kind, &friends, ages, day, today, true);
         }
         path.days.push(point(&save, kind));
@@ -164,7 +203,11 @@ fn veterans(end: u32) -> (Vec<Point>, IglooSave) {
     let mid = (0..end as usize)
         .map(|d| {
             let of = |f: fn(&Point) -> f64| middle(runs.iter().map(|r| f(&r.0[d])).collect());
-            Point { pages: of(|p| f64::from(p.pages)) as u32, levels: of(|p| f64::from(p.levels)) as u32, work: of(|p| p.work) }
+            Point {
+                pages: of(|p| f64::from(p.pages)) as u32,
+                levels: of(|p| f64::from(p.levels)) as u32,
+                work: of(|p| p.work),
+            }
         })
         .collect();
     (mid, runs.into_iter().next().expect("the grinder").1)
@@ -172,12 +215,17 @@ fn veterans(end: u32) -> (Vec<Point>, IglooSave) {
 
 /// Days from `from` until level with the middle, from when on `of` says so.
 fn until(path: &[Point], mid: &[Point], from: u32, of: fn(&Point) -> u32) -> Option<u32> {
-    (from as usize..=path.len()).find(|&d| of(&path[d - 1]) >= of(&mid[d - 1])).map(|d| d as u32 - from + 1)
+    (from as usize..=path.len())
+        .find(|&d| of(&path[d - 1]) >= of(&mid[d - 1]))
+        .map(|d| d as u32 - from + 1)
 }
 
 /// How many days ago the middle friend was where `has` is now.
 fn days_ago(mid: &[Point], day: u32, has: u32, of: fn(&Point) -> u32) -> u32 {
-    let first = mid.iter().position(|p| of(p) >= has).map_or(day, |at| at as u32 + 1);
+    let first = mid
+        .iter()
+        .position(|p| of(p) >= has)
+        .map_or(day, |at| at as u32 + 1);
     day.saturating_sub(first)
 }
 
@@ -203,21 +251,61 @@ fn late_sections() -> Late {
     let away = Some((AWAY_FROM, AWAY_DAYS));
     let who: [Who; 3] = {
         let [(a, regular), (b, few)] = habits();
-        [(a, NEWCOMER, regular, None, JOINS), (b, NEWCOMER, few, None, JOINS), ("Regular back after 30 days away", 1, FRIENDS[1], away, back)]
+        [
+            (a, NEWCOMER, regular, None, JOINS),
+            (b, NEWCOMER, few, None, JOINS),
+            ("Regular back after 30 days away", 1, FRIENDS[1], away, back),
+        ]
     };
-    let tries: Vec<(Shifts, u64)> = std::iter::once((Shifts::None, 1)).chain([Shifts::Income, Shifts::Hours, Shifts::Both].into_iter().flat_map(|s| [(s, 2), (s, 3)])).collect();
-    let jobs: Vec<(usize, usize)> = (0..who.len()).flat_map(|w| (0..tries.len()).map(move |t| (w, t))).collect();
-    let paths = spread(jobs, |&(w, t)| late(who[w].1, &who[w].2, who[w].3, tries[t].0, tries[t].1, &mid, end));
+    let tries: Vec<(Shifts, u64)> = std::iter::once((Shifts::None, 1))
+        .chain(
+            [Shifts::Income, Shifts::Hours, Shifts::Both]
+                .into_iter()
+                .flat_map(|s| [(s, 2), (s, 3)]),
+        )
+        .collect();
+    let jobs: Vec<(usize, usize)> = (0..who.len())
+        .flat_map(|w| (0..tries.len()).map(move |t| (w, t)))
+        .collect();
+    let paths = spread(jobs, |&(w, t)| {
+        late(
+            who[w].1, &who[w].2, who[w].3, tries[t].0, tries[t].1, &mid, end,
+        )
+    });
     let path = |w: usize, t: usize| &paths[w * tries.len() + t];
 
-    let mut distance = table("How far behind the group's middle friend, with no help", &["Friend", "Days after joining or coming back", "Ledger pages behind", "Pages: the middle friend was there this many days ago", "Prestiges behind", "Levels behind", "Levels: that was this many days ago"], vec![]);
-    let mut catch = table("Days until level with the middle friend", &["Friend", "Double shifts", "Level in ledger pages", "Level in levels", "Days the shifts ran"], vec![]);
+    let mut distance = table(
+        "How far behind the group's middle friend, with no help",
+        &[
+            "Friend",
+            "Days after joining or coming back",
+            "Ledger pages behind",
+            "Pages: the middle friend was there this many days ago",
+            "Prestiges behind",
+            "Levels behind",
+            "Levels: that was this many days ago",
+        ],
+        vec![],
+    );
+    let mut catch = table(
+        "Days until level with the middle friend",
+        &[
+            "Friend",
+            "Double shifts",
+            "Level in ledger pages",
+            "Level in levels",
+            "Days the shifts ran",
+        ],
+        vec![],
+    );
     let mut first_gap = String::new();
     let mut away_gap = 0;
     for (w, &(name, _, _, _, from)) in who.iter().enumerate() {
         let base = &path(w, 0).days;
         if away.is_some() && w == 2 {
-            away_gap = mid[from as usize - 1].pages.saturating_sub(base[from as usize - 1].pages);
+            away_gap = mid[from as usize - 1]
+                .pages
+                .saturating_sub(base[from as usize - 1].pages);
         }
         for n in AT {
             let day = from + n - 1;
@@ -228,12 +316,18 @@ fn late_sections() -> Late {
                 n.to_string(),
                 behind(them.pages, me.pages).to_string(),
                 days_ago(&mid, day, me.pages, |p| p.pages).to_string(),
-                (them.levels / PRESTIGE_LEVELS).saturating_sub(me.levels / PRESTIGE_LEVELS).to_string(),
+                (them.levels / PRESTIGE_LEVELS)
+                    .saturating_sub(me.levels / PRESTIGE_LEVELS)
+                    .to_string(),
                 behind(them.levels, me.levels).to_string(),
                 days_ago(&mid, day, me.levels, |p| p.levels).to_string(),
             ]);
             if w == 0 && n == AT[0] {
-                first_gap = format!("{} ledger pages and {} levels", behind(them.pages, me.pages), behind(them.levels, me.levels));
+                first_gap = format!(
+                    "{} ledger pages and {} levels",
+                    behind(them.pages, me.pages),
+                    behind(them.levels, me.levels)
+                );
             }
         }
         for (t, &(shifts, times)) in tries.iter().enumerate() {
@@ -244,10 +338,21 @@ fn late_sections() -> Late {
                 Shifts::Hours => format!("{times}x work hours only"),
                 Shifts::Both => format!("{times}x both"),
             };
-            catch.rows.push(vec![name.to_owned(), what, in_days(until(&p.days, &mid, from, |p| p.pages)), in_days(until(&p.days, &mid, from, |p| p.levels)), p.shifted.to_string()]);
+            catch.rows.push(vec![
+                name.to_owned(),
+                what,
+                in_days(until(&p.days, &mid, from, |p| p.pages)),
+                in_days(until(&p.days, &mid, from, |p| p.levels)),
+                p.shifted.to_string(),
+            ]);
         }
     }
-    let line = |name: &str, days: &[Point]| Series { name: name.into(), points: (1..=end).map(|d| (f64::from(d), f64::from(days[d as usize - 1].pages))).collect() };
+    let line = |name: &str, days: &[Point]| Series {
+        name: name.into(),
+        points: (1..=end)
+            .map(|d| (f64::from(d), f64::from(days[d as usize - 1].pages)))
+            .collect(),
+    };
     let at = |t: usize| in_days(until(&path(0, t).days, &mid, JOINS, |p| p.pages));
     let three = |s: Shifts| tries.iter().position(|t| *t == (s, 3)).expect("a try");
     let section = Section {
@@ -273,7 +378,13 @@ fn late_sections() -> Late {
         let flat = shells / rate;
         most = most.max(flat);
         let timed = (ceiling * 60).min(3 * day_minutes(&kind)) as f64;
-        rows.push(vec![name.to_owned(), Shells::from(shells.min(1e18) as u64).short(), stakes::span(flat), stakes::span(flat), stakes::span(timed)]);
+        rows.push(vec![
+            name.to_owned(),
+            Shells::from(shells.min(1e18) as u64).short(),
+            stakes::span(flat),
+            stakes::span(flat),
+            stakes::span(timed),
+        ]);
     }
     let second = Section {
         id: "second-account",
@@ -310,7 +421,11 @@ fn giver(me: usize, on: u32, shares: u32) -> Given {
     let friends = group::neighbours(me);
     let mut save = IglooSave::default();
     let (mut ages, mut owes) = (0, None);
-    let mut out = Given { days: Vec::new(), saved: 0, then: IglooSave::default() };
+    let mut out = Given {
+        days: Vec::new(),
+        saved: 0,
+        then: IglooSave::default(),
+    };
     for day in 1..=JUDGED_ON {
         if day == on && shares > 0 {
             owes = Some(share(&save).times(u64::from(shares)));
@@ -335,10 +450,19 @@ fn giver(me: usize, on: u32, shares: u32) -> Given {
 fn behind(base: &Given, given: &Given) -> String {
     let at = *given.days.last().expect("days");
     let ago = |f: fn(&Point) -> f64| {
-        let first = base.days.iter().position(|p| f(p) >= f(&at)).map_or(JUDGED_ON, |d| d as u32 + 1);
+        let first = base
+            .days
+            .iter()
+            .position(|p| f(p) >= f(&at))
+            .map_or(JUDGED_ON, |d| d as u32 + 1);
         JUDGED_ON - first
     };
-    format!("{} / {} / {}", ago(|p| f64::from(p.pages)), ago(|p| f64::from(p.levels)), ago(|p| p.work))
+    format!(
+        "{} / {} / {}",
+        ago(|p| f64::from(p.pages)),
+        ago(|p| f64::from(p.levels)),
+        ago(|p| p.work)
+    )
 }
 
 /// Days until `GOALS` goals are full, one after another, from `GIVES_ON`, each
@@ -354,13 +478,21 @@ fn goal_days(every: u32, must_save: bool) -> Vec<Option<u32>> {
     let (mut goal, mut full, mut given) = (0, 0, [0u32; 12]);
     let mut done = vec![None; GOALS as usize];
     for day in GIVES_ON..=seen.len() as u32 {
-        let active = (0..12).filter(|&i| (day.saturating_sub(ACTIVE_DAYS)..day).any(|d| seen[d as usize].today[i].is_some())).count() as u32;
+        let active = (0..12)
+            .filter(|&i| {
+                (day.saturating_sub(ACTIVE_DAYS)..day).any(|d| seen[d as usize].today[i].is_some())
+            })
+            .count() as u32;
         for i in 0..12 {
             let here = seen[day as usize - 1].today[i].is_some();
             if goal < GOALS && here && day >= next[i] && given[i] < MOST_EACH {
                 given[i] += 1;
                 full += 1;
-                let saving = if must_save { SHARE_MINUTES.div_ceil(day_minutes(&FRIENDS[i])) as u32 } else { 0 };
+                let saving = if must_save {
+                    SHARE_MINUTES.div_ceil(day_minutes(&FRIENDS[i])) as u32
+                } else {
+                    0
+                };
                 next[i] = day + every.max(saving);
                 if full >= NEEDS_EACH * active {
                     done[goal as usize] = Some(day - GIVES_ON + 1);
@@ -375,9 +507,24 @@ fn goal_days(every: u32, must_save: bool) -> Vec<Option<u32>> {
 
 fn buildings_section() -> Section {
     // One of each kind of player.
-    let types = [(0usize, "Grinder"), (1, "Regular"), (4, "A few minutes a day"), (7, "Weekends"), (10, "Quick check"), (NEWCOMER, "Day 60 joiner")];
-    const CASES: [(u32, u32); 5] = [(GIVES_ON, 0), (GIVES_ON, 1), (GIVES_ON, 5), (GIVES_ON, 10), (EARLY_ON, 5)];
-    let jobs: Vec<(usize, usize)> = (0..types.len()).flat_map(|t| (0..CASES.len()).map(move |c| (t, c))).collect();
+    let types = [
+        (0usize, "Grinder"),
+        (1, "Regular"),
+        (4, "A few minutes a day"),
+        (7, "Weekends"),
+        (10, "Quick check"),
+        (NEWCOMER, "Day 60 joiner"),
+    ];
+    const CASES: [(u32, u32); 5] = [
+        (GIVES_ON, 0),
+        (GIVES_ON, 1),
+        (GIVES_ON, 5),
+        (GIVES_ON, 10),
+        (EARLY_ON, 5),
+    ];
+    let jobs: Vec<(usize, usize)> = (0..types.len())
+        .flat_map(|t| (0..CASES.len()).map(move |c| (t, c)))
+        .collect();
     let runs = spread(jobs, |&(t, c)| {
         let (on, shares) = CASES[c];
         // The day 60 joiner can't give before they are there.
@@ -388,31 +535,97 @@ fn buildings_section() -> Section {
     for (t, &(me, name)) in types.iter().enumerate() {
         let worth = share(&at(t, 0).then);
         let day = bricks::minutes_of_work(&at(t, 0).then, day_minutes(&FRIENDS[me])).roughly();
-        let days = if day > 0.0 { format!("{:.1}", worth.roughly() / day) } else { "no village".into() };
-        cost.rows.push(vec![name.to_owned(), days, behind(at(t, 0), at(t, 1)), behind(at(t, 0), at(t, 2)), behind(at(t, 0), at(t, 3)), format!("{} / {} / {}", at(t, 1).saved, at(t, 2).saved, at(t, 3).saved), behind(at(t, 0), at(t, 4))]);
+        let days = if day > 0.0 {
+            format!("{:.1}", worth.roughly() / day)
+        } else {
+            "no village".into()
+        };
+        cost.rows.push(vec![
+            name.to_owned(),
+            days,
+            behind(at(t, 0), at(t, 1)),
+            behind(at(t, 0), at(t, 2)),
+            behind(at(t, 0), at(t, 3)),
+            format!(
+                "{} / {} / {}",
+                at(t, 1).saved,
+                at(t, 2).saved,
+                at(t, 3).saved
+            ),
+            behind(at(t, 0), at(t, 4)),
+        ]);
     }
 
-    let mut fair = table("Is a share the same weight for a new friend?", &["Who", "One share in shells", "In days of their own village work"], vec![]);
+    let mut fair = table(
+        "Is a share the same weight for a new friend?",
+        &[
+            "Who",
+            "One share in shells",
+            "In days of their own village work",
+        ],
+        vec![],
+    );
     let newcomer = &at(types.len() - 1, 0);
     let mut first = IglooSave::default();
-    group::earn_day(&mut first, &FRIENDS[1], &group::neighbours(1), 1, 1, Today { won: false, place: 4 }, true);
+    group::earn_day(
+        &mut first,
+        &FRIENDS[1],
+        &group::neighbours(1),
+        1,
+        1,
+        Today {
+            won: false,
+            place: 4,
+        },
+        true,
+    );
     let day_90 = &at(1, 0).then;
-    for (who, save, kind) in [("A friend on their first day", &first, 1), ("Day 60 joiner, on day 90", &newcomer.then, NEWCOMER), ("Regular from day 1, on day 90", day_90, 1)] {
+    for (who, save, kind) in [
+        ("A friend on their first day", &first, 1),
+        ("Day 60 joiner, on day 90", &newcomer.then, NEWCOMER),
+        ("Regular from day 1, on day 90", day_90, 1),
+    ] {
         let day = bricks::minutes_of_work(save, day_minutes(&FRIENDS[kind])).roughly();
-        let days = if day > 0.0 { format!("{:.1}", share(save).roughly() / day) } else { format!("no village yet: the flat {SHARE_LEAST}") };
-        fair.rows.push(vec![who.to_owned(), share(save).short(), days]);
+        let days = if day > 0.0 {
+            format!("{:.1}", share(save).roughly() / day)
+        } else {
+            format!("no village yet: the flat {SHARE_LEAST}")
+        };
+        fair.rows
+            .push(vec![who.to_owned(), share(save).short(), days]);
     }
 
-    let mut goals = table(format!("Days to fill goals one after another, from day {GIVES_ON}"), &["Each friend gives at most one share every", "Shells ready", "Goal 1", "Goal 2", "Goal 3"], vec![]);
+    let mut goals = table(
+        format!("Days to fill goals one after another, from day {GIVES_ON}"),
+        &[
+            "Each friend gives at most one share every",
+            "Shells ready",
+            "Goal 1",
+            "Goal 2",
+            "Goal 3",
+        ],
+        vec![],
+    );
     let mut weekly = String::new();
     for every in [1u32, 3, 7] {
         for must_save in [false, true] {
             let done = goal_days(every, must_save);
-            let cell = |d: &Option<u32>| d.map_or_else(|| "not in 90 days".into(), |d| d.to_string());
+            let cell =
+                |d: &Option<u32>| d.map_or_else(|| "not in 90 days".into(), |d| d.to_string());
             if every == 3 && must_save {
                 weekly = cell(&done[0]);
             }
-            goals.rows.push(std::iter::once(format!("{every} days")).chain([if must_save { "must save them up first" } else { "already in the purse" }.to_owned()]).chain(done.iter().map(cell)).collect());
+            goals.rows.push(
+                std::iter::once(format!("{every} days"))
+                    .chain([if must_save {
+                        "must save them up first"
+                    } else {
+                        "already in the purse"
+                    }
+                    .to_owned()])
+                    .chain(done.iter().map(cell))
+                    .collect(),
+            );
         }
     }
     let regular = SHARE_MINUTES as f64 / day_minutes(&FRIENDS[1]) as f64;
@@ -446,10 +659,17 @@ mod tests {
         let mut save = IglooSave::default();
         save.bricks.crew[0] = 10;
         assert_eq!(share(&save), bricks::minutes_of_work(&save, SHARE_MINUTES));
-        for (shifts, shells, hours) in [(Shifts::Income, true, false), (Shifts::Hours, false, true), (Shifts::Both, true, true)] {
+        for (shifts, shells, hours) in [
+            (Shifts::Income, true, false),
+            (Shifts::Hours, false, true),
+            (Shifts::Both, true, true),
+        ] {
             let mut s = save.clone();
             extra_work(&mut s, &kind, shifts, 3);
-            assert_eq!((s.shells > save.shells, s.bricks.read_ms > 0), (shells, hours));
+            assert_eq!(
+                (s.shells > save.shells, s.bricks.read_ms > 0),
+                (shells, hours)
+            );
         }
     }
 }

@@ -19,18 +19,38 @@ pub fn at(trick: Trick, t: f32) -> (Vec2, Pose) {
     let bump = (t * PI).sin();
     match trick {
         // Twice around on the spot, on its toes.
-        Trick::Twirl => (vec2(0.0, -0.06 * bump), Pose { scale: vec2((smooth * 2.0 * TAU).cos(), 1.0 + 0.05 * bump), ..Pose::default() }),
+        Trick::Twirl => (
+            vec2(0.0, -0.06 * bump),
+            Pose {
+                scale: vec2((smooth * 2.0 * TAU).cos(), 1.0 + 0.05 * bump),
+                ..Pose::default()
+            },
+        ),
         Trick::Backflip => {
             let angle = -smooth * TAU;
             // The drawing turns around its feet; this one turns around its middle.
             let middle = vec2(0.0, -0.45);
-            (middle - Rot2::from_angle(angle) * middle - vec2(0.0, 0.75 * bump), Pose { angle, ..Pose::default() })
+            (
+                middle - Rot2::from_angle(angle) * middle - vec2(0.0, 0.75 * bump),
+                Pose {
+                    angle,
+                    ..Pose::default()
+                },
+            )
         }
         // Backwards over the ice while looking ahead, and home again.
         Trick::Moonslide => {
             let there = (1.0 - (smooth * TAU).cos()) / 2.0;
             let step = (t * 8.0 * PI).sin();
-            (vec2(-0.7 * there, 0.0), Pose { angle: -0.12 * bump, scale: vec2(1.0, 1.0 + 0.03 * step * bump), flip: t > 0.5, ..Pose::default() })
+            (
+                vec2(-0.7 * there, 0.0),
+                Pose {
+                    angle: -0.12 * bump,
+                    scale: vec2(1.0, 1.0 + 0.03 * step * bump),
+                    flip: t > 0.5,
+                    ..Pose::default()
+                },
+            )
         }
     }
 }

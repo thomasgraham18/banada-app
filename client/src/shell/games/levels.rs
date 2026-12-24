@@ -17,20 +17,31 @@ use crate::games::levels::{self as rules, Rank, PRESTIGES, TOP};
 
 /// What `standing` is ranked as.
 pub(in crate::shell) fn rank_of(standing: &Standing) -> Rank {
-    Rank { level: standing.level, prestige: standing.prestige, master: standing.master }
+    Rank {
+        level: standing.level,
+        prestige: standing.prestige,
+        master: standing.master,
+    }
 }
 
 /// The number said beside the emblem: after the last prestige, the levels
 /// counted since.
 fn number(rank: &Rank) -> u32 {
-    if rank.is_master() { rank.master } else { rank.level() }
+    if rank.is_master() {
+        rank.master
+    } else {
+        rank.level()
+    }
 }
 
 /// "Level 23", "Prestige 4 · Level 23", "Prestige Master, 187 levels".
 pub(in crate::shell) fn words(standing: &Standing) -> String {
     let r = rank_of(standing);
     match () {
-        _ if r.is_master() => format!("Prestige Master, {}", kit::plural(r.master as usize, "level")),
+        _ if r.is_master() => format!(
+            "Prestige Master, {}",
+            kit::plural(r.master as usize, "level")
+        ),
         _ if r.prestige() > 0 => format!("Prestige {} · Level {}", r.prestige(), r.level()),
         _ => format!("Level {}", r.level()),
     }
@@ -82,11 +93,28 @@ pub(in crate::shell) struct RankMark {
     color: Color32,
 }
 
-pub(in crate::shell) fn rank_mark(painter: &Painter, branch: Branch, standing: &Standing, font: FontId, color: Color32) -> RankMark {
-    let unit = standing.envelope.filter(|_| rank_of(standing).is_master()).map(|e| e.unit(branch));
+pub(in crate::shell) fn rank_mark(
+    painter: &Painter,
+    branch: Branch,
+    standing: &Standing,
+    font: FontId,
+    color: Color32,
+) -> RankMark {
+    let unit = standing
+        .envelope
+        .filter(|_| rank_of(standing).is_master())
+        .map(|e| e.unit(branch));
     // The bar is about five letters long.
-    let word = if unit.is_some() { "nnnnn" } else { branch.spoken(ranks::level_of(standing)) };
-    RankMark { word: painter.layout_no_wrap(word.to_owned(), font, color), unit, color }
+    let word = if unit.is_some() {
+        "nnnnn"
+    } else {
+        branch.spoken(ranks::level_of(standing))
+    };
+    RankMark {
+        word: painter.layout_no_wrap(word.to_owned(), font, color),
+        unit,
+        color,
+    }
 }
 
 impl RankMark {
@@ -99,10 +127,17 @@ impl RankMark {
     pub fn paint(&self, painter: &Painter, left_middle: Pos2) -> Option<(Rect, &'static str)> {
         let size = self.word.size();
         let Some(unit) = self.unit else {
-            painter.galley(left_middle - vec2(0.0, size.y / 2.0), self.word.clone(), self.color);
+            painter.galley(
+                left_middle - vec2(0.0, size.y / 2.0),
+                self.word.clone(),
+                self.color,
+            );
             return None;
         };
-        let bar = Rect::from_min_size(left_middle - vec2(0.0, size.y * 0.36), vec2(size.x, size.y * 0.72));
+        let bar = Rect::from_min_size(
+            left_middle - vec2(0.0, size.y * 0.36),
+            vec2(size.x, size.y * 0.72),
+        );
         classified_bar(painter, bar);
         Some((bar, unit))
     }
@@ -111,35 +146,62 @@ impl RankMark {
 /// Black, with a faint edge so that it shows on a dark ground too.
 fn classified_bar(painter: &Painter, bar: Rect) {
     painter.rect_filled(bar, 0, Color32::BLACK);
-    painter.rect_stroke(bar, 0, Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.6)), egui::StrokeKind::Inside);
+    painter.rect_stroke(
+        bar,
+        0,
+        Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.6)),
+        egui::StrokeKind::Inside,
+    );
 }
 
 /// What pointing at a black bar says. Call it after whatever lies under it.
 pub(in crate::shell) fn classified_hover(ui: &egui::Ui, bar: Option<(Rect, &'static str)>) {
     let Some((rect, unit)) = bar else { return };
     let words = format!("Rank: classified. {unit}");
-    let response = ui.interact(rect, ui.scope_id().with(("classified", rect.left() as i32, rect.top() as i32)), Sense::hover());
+    let response = ui.interact(
+        rect,
+        ui.scope_id()
+            .with(("classified", rect.left() as i32, rect.top() as i32)),
+        Sense::hover(),
+    );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words.clone()));
     response.on_hover_text(words);
 }
 
 /// The page's lines about the buddy's service: branch and rank, the title
 /// kept from prestige 5, the unit, and, with `next`, what comes next.
-pub(in crate::shell) fn service(ui: &mut egui::Ui, standing: &Standing, species: Species, next: bool) {
+pub(in crate::shell) fn service(
+    ui: &mut egui::Ui,
+    standing: &Standing,
+    species: Species,
+    next: bool,
+) {
     let branch = Branch::of(species);
     let rank = rank_of(standing);
     let level = ranks::level_of(standing);
-    let strong = |words: &str, color: Color32| RichText::new(words).font(text_strong(15.0)).color(color);
+    let strong =
+        |words: &str, color: Color32| RichText::new(words).font(text_strong(15.0)).color(color);
     match standing.envelope {
         None => {
-            ui.label(strong(&format!("{} · {}", branch.label(), branch.rank(level)), kit::pal::warm_white()));
+            ui.label(strong(
+                &format!("{} · {}", branch.label(), branch.rank(level)),
+                kit::pal::warm_white(),
+            ));
         }
         Some(envelope) => {
             let font = text_strong(15.0);
-            let words = ui.painter().layout_no_wrap(format!("{} · ", branch.label()), font.clone(), kit::pal::warm_white());
+            let words = ui.painter().layout_no_wrap(
+                format!("{} · ", branch.label()),
+                font.clone(),
+                kit::pal::warm_white(),
+            );
             let mark = rank_mark(ui.painter(), branch, standing, font, kit::pal::warm_white());
-            let (row, _) = ui.allocate_exact_size(vec2(words.size().x + mark.width() - GAP, words.size().y), Sense::hover());
-            ui.painter().galley(row.min, words.clone(), kit::pal::warm_white());
+            let (row, _) = ui.allocate_exact_size(
+                vec2(words.size().x + mark.width() - GAP, words.size().y),
+                Sense::hover(),
+            );
+            ui.painter()
+                .galley(row.min, words.clone(), kit::pal::warm_white());
             let bar = mark.paint(ui.painter(), row.left_center() + vec2(words.size().x, 0.0));
             classified_hover(ui, bar);
             ui.label(strong(envelope.unit(branch), kit::pal::mint()));
@@ -149,23 +211,51 @@ pub(in crate::shell) fn service(ui: &mut egui::Ui, standing: &Standing, species:
         ui.label(strong(branch.title(), kit::pal::amber()));
     }
     if let Some((name, at)) = branch.next(level).filter(|_| next && !rank.is_master()) {
-        ui.label(RichText::new(format!("Next rank: {name} at level {at}")).font(text(14.0)).color(kit::pal::muted()));
+        ui.label(
+            RichText::new(format!("Next rank: {name} at level {at}"))
+                .font(text(14.0))
+                .color(kit::pal::muted()),
+        );
     }
 }
 
 /// The emblem (`size` across) and the level beside a name. Returns how wide
 /// it is; `rank_tag_width` says so beforehand.
-pub(in crate::shell) fn rank_tag(painter: &Painter, left_middle: Pos2, size: f32, standing: &Standing) -> f32 {
+pub(in crate::shell) fn rank_tag(
+    painter: &Painter,
+    left_middle: Pos2,
+    size: f32,
+    standing: &Standing,
+) -> f32 {
     let rank = rank_of(standing);
-    emblem(painter, Rect::from_min_size(left_middle - vec2(0.0, size / 2.0), Vec2::splat(size)), &rank);
-    let galley = painter.layout_no_wrap(number(&rank).to_string(), mono(size * 0.55), kit::pal::text());
+    emblem(
+        painter,
+        Rect::from_min_size(left_middle - vec2(0.0, size / 2.0), Vec2::splat(size)),
+        &rank,
+    );
+    let galley = painter.layout_no_wrap(
+        number(&rank).to_string(),
+        mono(size * 0.55),
+        kit::pal::text(),
+    );
     let wide = size + 3.0 + galley.size().x;
-    painter.galley(pos2(left_middle.x + size + 3.0, left_middle.y - galley.size().y / 2.0), galley, kit::pal::text());
+    painter.galley(
+        pos2(
+            left_middle.x + size + 3.0,
+            left_middle.y - galley.size().y / 2.0,
+        ),
+        galley,
+        kit::pal::text(),
+    );
     wide
 }
 
 pub(in crate::shell) fn rank_tag_width(painter: &Painter, size: f32, standing: &Standing) -> f32 {
-    let galley = painter.layout_no_wrap(number(&rank_of(standing)).to_string(), mono(size * 0.55), kit::pal::text());
+    let galley = painter.layout_no_wrap(
+        number(&rank_of(standing)).to_string(),
+        mono(size * 0.55),
+        kit::pal::text(),
+    );
     size + 3.0 + galley.size().x
 }
 
@@ -185,61 +275,79 @@ impl Levels {
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk) -> Option<Nav> {
         let mut nav = None;
-        egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
-            kit::page_scroll(ui, |ui| {
-                let who = Who::of(desk.settings.get());
-                nav = header(ui, Page::Levels, "For showing off", "Levels", desk.igloo.get(), &who);
-                // Emblem beside the buttons where there is room, above them where not.
-                // The long button has to fit its half, and the card's own
-                // margins the page, or it stands off to the right.
-                let by = kit::fit::flowing(ui);
-                let wide = ui.available_width() >= 1000.0 * by;
-                let width = (ui.available_width() - 2.0 * space::XL).min(by * if wide { 960.0 } else { 700.0 });
-                let side = (ui.available_width() - width) / 2.0;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    ui.add_space(side);
-                    ui.vertical(|ui| {
-                        ui.set_width(width);
-                        if self.scene.plays(ui, desk) {
+        egui::CentralPanel::default()
+            .frame(page_frame())
+            .show(ui, |ui| {
+                kit::page_scroll(ui, |ui| {
+                    let who = Who::of(desk.settings.get());
+                    nav = header(
+                        ui,
+                        Page::Levels,
+                        "For showing off",
+                        "Levels",
+                        desk.igloo.get(),
+                        &who,
+                    );
+                    // Emblem beside the buttons where there is room, above them where not.
+                    // The long button has to fit its half, and the card's own
+                    // margins the page, or it stands off to the right.
+                    let by = kit::fit::flowing(ui);
+                    let wide = ui.available_width() >= 1000.0 * by;
+                    let width = (ui.available_width() - 2.0 * space::XL)
+                        .min(by * if wide { 960.0 } else { 700.0 });
+                    let side = (ui.available_width() - width) / 2.0;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        ui.add_space(side);
+                        ui.vertical(|ui| {
+                            ui.set_width(width);
+                            if self.scene.plays(ui, desk) {
+                                kit::card(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.vertical_centered(|ui| self.scene.show(ui, desk));
+                                });
+                                ui.add_space(space::M);
+                            }
                             kit::card(ui, |ui| {
                                 ui.set_width(ui.available_width());
-                                ui.vertical_centered(|ui| self.scene.show(ui, desk));
-                            });
-                            ui.add_space(space::M);
-                        }
-                        kit::card(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            if wide {
-                                ui.horizontal(|ui| {
-                                    // The emblem needs less than the words do.
-                                    let emblem = 300.0 * by;
-                                    let rest = ui.available_width() - space::XL - emblem;
-                                    ui.spacing_mut().item_spacing.x = space::XL;
-                                    ui.vertical(|ui| {
-                                        ui.set_width(emblem);
-                                        ui.vertical_centered(|ui| {
-                                            ui.add_space(space::M);
-                                            Levels::badge(ui, desk, 260.0);
+                                if wide {
+                                    ui.horizontal(|ui| {
+                                        // The emblem needs less than the words do.
+                                        let emblem = 300.0 * by;
+                                        let rest = ui.available_width() - space::XL - emblem;
+                                        ui.spacing_mut().item_spacing.x = space::XL;
+                                        ui.vertical(|ui| {
+                                            ui.set_width(emblem);
+                                            ui.vertical_centered(|ui| {
+                                                ui.add_space(space::M);
+                                                Levels::badge(ui, desk, 260.0);
+                                            });
+                                        });
+                                        ui.vertical(|ui| {
+                                            ui.set_width(rest);
+                                            ui.vertical_centered(|ui| self.words(ui, desk));
                                         });
                                     });
-                                    ui.vertical(|ui| {
-                                        ui.set_width(rest);
-                                        ui.vertical_centered(|ui| self.words(ui, desk));
+                                } else {
+                                    ui.vertical_centered(|ui| {
+                                        Levels::badge(
+                                            ui,
+                                            desk,
+                                            if ui.ctx().content_rect().height() >= 760.0 {
+                                                240.0
+                                            } else {
+                                                160.0
+                                            },
+                                        );
+                                        ui.add_space(space::S);
+                                        self.words(ui, desk);
                                     });
-                                });
-                            } else {
-                                ui.vertical_centered(|ui| {
-                                    Levels::badge(ui, desk, if ui.ctx().content_rect().height() >= 760.0 { 240.0 } else { 160.0 });
-                                    ui.add_space(space::S);
-                                    self.words(ui, desk);
-                                });
-                            }
+                                }
+                            });
                         });
                     });
                 });
             });
-        });
         nav
     }
 
@@ -247,9 +355,11 @@ impl Levels {
         let rank = desk.igloo.get().rank;
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
         // The Master's head turns, where the page may move.
-        let time = (rank.is_master() && desk.moves && kit::smooth::watched(ui.ctx())).then(|| ui.input(|i| i.time));
+        let time = (rank.is_master() && desk.moves && kit::smooth::watched(ui.ctx()))
+            .then(|| ui.input(|i| i.time));
         if time.is_some() && ui.is_rect_visible(rect) {
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / badge::FRAMES));
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(1.0 / badge::FRAMES));
         }
         moving_emblem(ui.painter(), rect, &rank, time);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Your emblem"));
@@ -259,26 +369,57 @@ impl Levels {
         let save = desk.igloo.get().clone();
         let rank = save.rank;
         let muted = |ui: &mut egui::Ui, words: &str| {
-            ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::muted()));
+            ui.label(
+                RichText::new(words)
+                    .font(text(14.0))
+                    .color(kit::pal::muted()),
+            );
         };
         let title = match () {
             _ if rank.is_master() => words(&rules::standing(&save)),
             _ => format!("Level {}", rank.level()),
         };
-        ui.label(RichText::new(title).font(text_strong(24.0)).color(kit::pal::warm_white()));
+        ui.label(
+            RichText::new(title)
+                .font(text_strong(24.0))
+                .color(kit::pal::warm_white()),
+        );
         if !rank.is_master() {
             if rank.prestige() > 0 {
-                ui.label(RichText::new(format!("Prestige {}", rank.prestige())).font(text_strong(15.0)).color(kit::pal::amber()));
+                ui.label(
+                    RichText::new(format!("Prestige {}", rank.prestige()))
+                        .font(text_strong(15.0))
+                        .color(kit::pal::amber()),
+                );
             }
             ui.add_space(space::XS);
-            let (bar, _) = ui.allocate_exact_size(vec2(280.0_f32.min(ui.available_width()), 6.0), Sense::hover());
-            ui.painter().line_segment([bar.left_center(), bar.right_center()], Stroke::new(3.0, kit::look().track));
+            let (bar, _) = ui.allocate_exact_size(
+                vec2(280.0_f32.min(ui.available_width()), 6.0),
+                Sense::hover(),
+            );
+            ui.painter().line_segment(
+                [bar.left_center(), bar.right_center()],
+                Stroke::new(3.0, kit::look().track),
+            );
             let full = rank.level() as f32 / TOP as f32;
-            kit::paint::neon_line(ui.painter(), vec![bar.left_center(), bar.left_center() + vec2(bar.width() * full, 0.0)], 3.0, kit::accent());
+            kit::paint::neon_line(
+                ui.painter(),
+                vec![
+                    bar.left_center(),
+                    bar.left_center() + vec2(bar.width() * full, 0.0),
+                ],
+                3.0,
+                kit::accent(),
+            );
             muted(ui, &format!("{} of {TOP}", rank.level()));
         }
         ui.add_space(space::S);
-        service(ui, &rules::standing(&save), Who::of(desk.settings.get()).dressed.buddy.species, true);
+        service(
+            ui,
+            &rules::standing(&save),
+            Who::of(desk.settings.get()).dressed.buddy.species,
+            true,
+        );
         ui.add_space(space::M);
         if rules::can_prestige(&save) {
             self.prestige(ui, desk);
@@ -323,7 +464,11 @@ impl Levels {
             prices.to_owned(),
             "Your shells, your village and your Snow Market things stay as they are.".to_owned(),
         ] {
-            ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::text()));
+            ui.label(
+                RichText::new(words)
+                    .font(text(14.0))
+                    .color(kit::pal::text()),
+            );
         }
         ui.add_space(space::S);
         kit::centred_row(ui, "prestige", |ui| {
@@ -345,16 +490,30 @@ impl Levels {
     /// or `envelope-eagle` in
     /// `BANADA_BUDDY_PREVIEW`: a rank for a picture, with shells to spend.
     pub fn preview(&mut self, words: &[&str], igloo: &mut Igloo) -> bool {
-        let number = |key: &str| words.iter().find_map(|w| w.strip_prefix(key)?.parse::<u32>().ok());
+        let number = |key: &str| {
+            words
+                .iter()
+                .find_map(|w| w.strip_prefix(key)?.parse::<u32>().ok())
+        };
         let (level, prestige, master) = (number("level-"), number("prestige-"), number("master-"));
         let confirm = words.contains(&"level-confirm");
         if level.is_none() && prestige.is_none() && master.is_none() && !confirm {
             return false;
         }
         igloo.update(|s| {
-            s.rank = Rank { level: if confirm { TOP } else { level.unwrap_or(1) }, prestige: prestige.unwrap_or(if master.is_some() { PRESTIGES } else { 0 }), master: master.unwrap_or(0) };
+            s.rank = Rank {
+                level: if confirm { TOP } else { level.unwrap_or(1) },
+                prestige: prestige.unwrap_or(if master.is_some() { PRESTIGES } else { 0 }),
+                master: master.unwrap_or(0),
+            };
             s.shells = Shells::from(40_000u32).max(s.shells);
-            s.envelope = [("envelope-maple", Envelope::Maple), ("envelope-eagle", Envelope::Eagle)].into_iter().find(|(word, _)| words.contains(word)).map(|(_, e)| e);
+            s.envelope = [
+                ("envelope-maple", Envelope::Maple),
+                ("envelope-eagle", Envelope::Eagle),
+            ]
+            .into_iter()
+            .find(|(word, _)| words.contains(word))
+            .map(|(_, e)| e);
         });
         self.scene = scene::Envelopes::preview(words);
         self.confirming = confirm;
@@ -368,8 +527,22 @@ mod tests {
 
     #[test]
     fn the_words_for_a_rank() {
-        let of = |level, prestige, master| words(&Standing { level, prestige, master, ..Standing::default() });
-        assert_eq!([of(23, 0, 0), of(1, 4, 0), of(1, 10, 187)], ["Level 23", "Prestige 4 · Level 1", "Prestige Master, 187 levels"]);
+        let of = |level, prestige, master| {
+            words(&Standing {
+                level,
+                prestige,
+                master,
+                ..Standing::default()
+            })
+        };
+        assert_eq!(
+            [of(23, 0, 0), of(1, 4, 0), of(1, 10, 187)],
+            [
+                "Level 23",
+                "Prestige 4 · Level 1",
+                "Prestige Master, 187 levels"
+            ]
+        );
     }
 
     #[test]
@@ -377,15 +550,35 @@ mod tests {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
         let mut out = ctx.run_ui(Default::default(), |ui| {
-            let mark = |species, standing: Standing| rank_mark(ui.painter(), Branch::of(species), &standing, text_strong(14.0), Color32::WHITE);
-            let at = |level, prestige, envelope| Standing { level, prestige, envelope, ..Standing::default() };
+            let mark = |species, standing: Standing| {
+                rank_mark(
+                    ui.painter(),
+                    Branch::of(species),
+                    &standing,
+                    text_strong(14.0),
+                    Color32::WHITE,
+                )
+            };
+            let at = |level, prestige, envelope| Standing {
+                level,
+                prestige,
+                envelope,
+                ..Standing::default()
+            };
             let chief = mark(Species::Kraken, at(14, 0, None));
             assert_eq!((chief.word.text(), chief.unit), ("Chief", None));
-            assert_eq!(mark(Species::Fox, at(1, 10, None)).word.text(), "General", "a Master");
+            assert_eq!(
+                mark(Species::Fox, at(1, 10, None)).word.text(),
+                "General",
+                "a Master"
+            );
             let secret = mark(Species::Owl, at(1, 10, Some(Envelope::Eagle)));
             assert_eq!(secret.unit, Some("160th SOAR"));
             // No envelope counts before Master.
-            assert_eq!(mark(Species::Owl, at(5, 9, Some(Envelope::Eagle))).unit, None);
+            assert_eq!(
+                mark(Species::Owl, at(5, 9, Some(Envelope::Eagle))).unit,
+                None
+            );
         });
         out.textures_delta.clear();
     }
@@ -400,9 +593,19 @@ mod tests {
         for p in 0..=PRESTIGES {
             for size in [20.0, 160.0] {
                 // The first drawing is on a thread of its own.
-                let draw = || ctx.run_ui(Default::default(), |ui| {
-                    emblem(ui.painter(), Rect::from_min_size(Pos2::ZERO, Vec2::splat(size)), &Rank { level: 50, prestige: p, master: 12_345 });
-                });
+                let draw = || {
+                    ctx.run_ui(Default::default(), |ui| {
+                        emblem(
+                            ui.painter(),
+                            Rect::from_min_size(Pos2::ZERO, Vec2::splat(size)),
+                            &Rank {
+                                level: 50,
+                                prestige: p,
+                                master: 12_345,
+                            },
+                        );
+                    })
+                };
                 // The badge, and on a big one the number.
                 let all = if size < badge::SMALL { 1 } else { 2 };
                 let there = (0..600).any(|_| {
@@ -418,12 +621,30 @@ mod tests {
             }
         }
         let mut page = Levels::default();
-        for words in [vec!["level-1"], vec!["level-23", "prestige-4"], vec!["level-confirm", "prestige-9"], vec!["master-187"], vec!["master-3"], vec!["master-3", "envelopes"], vec!["master-3", "envelope-ask"], vec!["master-123456789", "envelope-eagle"]] {
+        for words in [
+            vec!["level-1"],
+            vec!["level-23", "prestige-4"],
+            vec!["level-confirm", "prestige-9"],
+            vec!["master-187"],
+            vec!["master-3"],
+            vec!["master-3", "envelopes"],
+            vec!["master-3", "envelope-ask"],
+            vec!["master-123456789", "envelope-eagle"],
+        ] {
             page.preview(&words, &mut igloo);
             for size in [vec2(700.0, 600.0), vec2(1280.0, 800.0)] {
-                let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                    ..Default::default()
+                };
                 let mut out = ctx.run_ui(input, |ui| {
-                    let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: true, village: &mut Default::default() };
+                    let mut desk = Desk {
+                        igloo: &mut igloo,
+                        settings: &mut settings,
+                        notes: &mut notes,
+                        moves: true,
+                        village: &mut Default::default(),
+                    };
                     page.show(ui, &mut desk);
                 });
                 out.textures_delta.clear();

@@ -80,8 +80,15 @@ impl TaskInfo {
 }
 
 enum Msg {
-        Progress { id: TaskId, fraction: Option<f32>, status: String },
-    Ended { id: TaskId, ended: Ended },
+    Progress {
+        id: TaskId,
+        fraction: Option<f32>,
+        status: String,
+    },
+    Ended {
+        id: TaskId,
+        ended: Ended,
+    },
 }
 
 /// Handed to a spawned task's closure: report progress, check for Cancel.
@@ -196,7 +203,10 @@ impl Tasks {
                 (reporter.repaint)();
             });
         if started.is_err() {
-            self.end(id, Ended::Failed("Couldn't start the task. Please try again.".into()));
+            self.end(
+                id,
+                Ended::Failed("Couldn't start the task. Please try again.".into()),
+            );
         }
         id
     }
@@ -278,7 +288,11 @@ impl Tasks {
     pub fn poll(&mut self) -> Vec<(TaskInfo, Ended)> {
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
-                Msg::Progress { id, fraction, status } => self.update(id, fraction, status),
+                Msg::Progress {
+                    id,
+                    fraction,
+                    status,
+                } => self.update(id, fraction, status),
                 Msg::Ended { id, ended } => self.end(id, ended),
             }
         }
@@ -291,7 +305,9 @@ impl Tasks {
         let Some(t) = self.get_running_mut(id) else {
             return; // Unknown, or already ended: the first ending wins.
         };
-        let took = began.map_or_else(String::new, |at| format!(" after {}", banada_core::trace::secs(at.elapsed())));
+        let took = began.map_or_else(String::new, |at| {
+            format!(" after {}", banada_core::trace::secs(at.elapsed()))
+        });
         match &ended {
             _ if private => {
                 let how = match &ended {
@@ -305,8 +321,13 @@ impl Tasks {
                 super::log::info(format!("task {id} {how}{took}"));
             }
             Ended::Finished(m) => super::log::info(format!("task {id} finished{took}: {m}")),
-            Ended::Failed(m) => super::log::error(format!("task {id} failed{took}, at \"{}\": {m}", t.status)),
-            Ended::Cancelled(m) => super::log::info(format!("task {id} cancelled{took}, at \"{}\": {m}", t.status)),
+            Ended::Failed(m) => {
+                super::log::error(format!("task {id} failed{took}, at \"{}\": {m}", t.status))
+            }
+            Ended::Cancelled(m) => super::log::info(format!(
+                "task {id} cancelled{took}, at \"{}\": {m}",
+                t.status
+            )),
         }
         t.state = TaskState::Ended(ended.clone());
         t.cancellable = false;
@@ -380,7 +401,10 @@ mod tests {
         let mut out = Vec::new();
         while out.len() < n {
             out.extend(tasks.poll());
-            assert!(start.elapsed() < Duration::from_secs(5), "timed out waiting for tasks");
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "timed out waiting for tasks"
+            );
             thread::sleep(Duration::from_millis(5));
         }
         out
@@ -461,7 +485,10 @@ mod tests {
         t.update(id, Some(0.5), "Downloading");
         t.set_cancellable(id, true);
         let info = t.get(id).unwrap();
-        assert_eq!((info.status.as_str(), info.cancellable, info.fraction), (CANCELLING, false, Some(0.5)));
+        assert_eq!(
+            (info.status.as_str(), info.cancellable, info.fraction),
+            (CANCELLING, false, Some(0.5))
+        );
 
         t.finish(id, Ended::Failed("Nope.".into()));
         t.finish(id, Ended::Finished("Late.".into()));

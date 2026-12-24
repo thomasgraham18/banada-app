@@ -16,7 +16,11 @@ static PRETEND: OnceLock<(PathBuf, Pretend)> = OnceLock::new();
 /// pretend friend was asked for and can't be had, so Banada must quit.
 pub fn start() -> Result<(), &'static str> {
     let args: Vec<_> = std::env::args_os().collect();
-    match pretend::ask(&args, dirs::config_dir().as_deref(), dirs::data_local_dir().as_deref()) {
+    match pretend::ask(
+        &args,
+        dirs::config_dir().as_deref(),
+        dirs::data_local_dir().as_deref(),
+    ) {
         None => Ok(()),
         Some(Err(why)) => Err(why),
         Some(Ok(found)) => {

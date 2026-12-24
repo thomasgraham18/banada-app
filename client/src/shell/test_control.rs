@@ -17,7 +17,7 @@ use std::{
 use banada_core::{
     buddy::{Feat, Gift, Species, Stage},
     village::Goal,
-    visit::{Back, Kind, Left, Visit, Treat},
+    visit::{Back, Kind, Left, Treat, Visit},
 };
 use banada_ui::buddy::Hat;
 use eframe::egui;
@@ -31,7 +31,11 @@ use crate::{
         finishes::{Finished, Thing},
         gift,
     },
-    services::{cuts::{cut, Cut}, friends::Sent, local_date, optins, year},
+    services::{
+        cuts::{cut, Cut},
+        friends::Sent,
+        local_date, optins, year,
+    },
 };
 
 /// What `visit-answer` can have the site say.
@@ -82,7 +86,9 @@ pub struct Control {
 
 impl Control {
     pub fn start(ctx: &egui::Context) -> Control {
-        let folder = crate::ui_testing::dir().map(|d| d.join("control")).unwrap_or_default();
+        let folder = crate::ui_testing::dir()
+            .map(|d| d.join("control"))
+            .unwrap_or_default();
         let (tx, commands) = mpsc::sync_channel(0);
         if folder.is_absolute() && fs::create_dir_all(&folder).is_ok() {
             let (file, ctx) = (folder.join("command.json"), ctx.clone());
@@ -90,7 +96,9 @@ impl Control {
                 thread::sleep(Duration::from_millis(50));
                 let Ok(bytes) = fs::read(&file) else { continue };
                 let _ = fs::remove_file(&file);
-                let Ok(command) = serde_json::from_slice::<Command>(&bytes) else { continue };
+                let Ok(command) = serde_json::from_slice::<Command>(&bytes) else {
+                    continue;
+                };
                 ctx.request_repaint();
                 // Waits until the app takes it, asking for a frame until then.
                 if tx.send(command).is_err() {
@@ -108,18 +116,30 @@ fn reply(folder: &Path, id: &str, result: Result<Value, String>) {
         Err(why) => json!({ "id": id, "ok": false, "error": why }),
     };
     let tmp = folder.join("reply.tmp");
-    let done = fs::write(&tmp, body.to_string()).and_then(|()| fs::rename(&tmp, folder.join("reply.json")));
+    let done = fs::write(&tmp, body.to_string())
+        .and_then(|()| fs::rename(&tmp, folder.join("reply.json")));
     if let Err(e) = done {
         crate::services::log::error(format!("test control: couldn't answer: {e}"));
     }
 }
 
-fn number<T: std::str::FromStr + PartialOrd + std::fmt::Display>(word: Option<&str>, most: T) -> Result<T, String> {
+fn number<T: std::str::FromStr + PartialOrd + std::fmt::Display>(
+    word: Option<&str>,
+    most: T,
+) -> Result<T, String> {
     let word = word.ok_or("Which number?")?;
-    word.parse().ok().filter(|n| *n <= most).ok_or_else(|| format!("Want a number from 0 to {most}, not {word}."))
+    word.parse()
+        .ok()
+        .filter(|n| *n <= most)
+        .ok_or_else(|| format!("Want a number from 0 to {most}, not {word}."))
 }
 
-fn one_of<T: Copy>(word: Option<&str>, all: &[T], name: impl Fn(T) -> String, what: &str) -> Result<T, String> {
+fn one_of<T: Copy>(
+    word: Option<&str>,
+    all: &[T],
+    name: impl Fn(T) -> String,
+    what: &str,
+) -> Result<T, String> {
     let names = || all.iter().map(|x| name(*x)).collect::<Vec<_>>().join(", ");
     all.iter()
         .copied()
@@ -129,14 +149,20 @@ fn one_of<T: Copy>(word: Option<&str>, all: &[T], name: impl Fn(T) -> String, wh
 
 impl App {
     pub(super) fn run_test_command(&mut self, ctx: &egui::Context) {
-        let Ok(Command { id, command }) = self.control.commands.try_recv() else { return };
+        let Ok(Command { id, command }) = self.control.commands.try_recv() else {
+            return;
+        };
         let result = self.test_command(ctx, &command);
         ctx.request_repaint();
         reply(&self.control.folder, &id, result);
     }
 
     fn test_pages(&self) -> Vec<(&'static str, Page)> {
-        PAGES.into_iter().chain((0..self.features.len()).map(Page::Feature)).map(|p| (self.page_id(p), p)).collect()
+        PAGES
+            .into_iter()
+            .chain((0..self.features.len()).map(Page::Feature))
+            .map(|p| (self.page_id(p), p))
+            .collect()
     }
 
     /// Is the first meeting over every page?
@@ -144,7 +170,8 @@ impl App {
         if super::simple::simple(self.settings.get()) {
             return false;
         }
-        self.buddy.door(self.settings.get()) == super::sign_in::Door::SignIn || self.buddy.has_the_window(&self.settings)
+        self.buddy.door(self.settings.get()) == super::sign_in::Door::SignIn
+            || self.buddy.has_the_window(&self.settings)
     }
 
     fn need_buddy(&self) -> Result<(), String> {
@@ -587,18 +614,48 @@ impl App {
     /// Made-up wins and crowns, keepsakes, and a while of playing, fishing
     /// and sliding behind it.
     fn test_trophies(&mut self) {
-        self.test_talk(&["night_crown", "fourinarow", "fourinarow_gold", "board", "fourinarow_silver", "chess_bronze", "dice_bronze", "every_friend"]);
+        self.test_talk(&[
+            "night_crown",
+            "fourinarow",
+            "fourinarow_gold",
+            "board",
+            "fourinarow_silver",
+            "chess_bronze",
+            "dice_bronze",
+            "every_friend",
+        ]);
         self.settings.update(|s| {
             let save = &mut s.buddy;
-            (save.days, save.played, save.best, save.fish, save.brought) = (41, 15_600, 1_840, 212, 9);
-            save.feats = vec![Feat::Unpacked, Feat::IceLegs, Feat::Marathon, Feat::GoneFishing, Feat::Regular];
+            (save.days, save.played, save.best, save.fish, save.brought) =
+                (41, 15_600, 1_840, 212, 9);
+            save.feats = vec![
+                Feat::Unpacked,
+                Feat::IceLegs,
+                Feat::Marathon,
+                Feat::GoneFishing,
+                Feat::Regular,
+            ];
             save.hats = vec![Hat::Toque, Hat::Goggles];
         });
-        let friends: Vec<String> = self.friends.others().iter().map(|f| f.owner.clone()).take(4).collect();
+        let friends: Vec<String> = self
+            .friends
+            .others()
+            .iter()
+            .map(|f| f.owner.clone())
+            .take(4)
+            .collect();
         self.games.igloo.update(|i| {
             (i.hosted, i.visited) = (friends.clone(), friends.iter().take(1).cloned().collect());
-            let globe = |night, landmarks, friends| Globe { night, day: 20, landmarks, friends };
-            i.bricks.globes = vec![globe(1, 14, Vec::new()), globe(2, 9, friends.iter().take(2).cloned().collect())];
+            let globe = |night, landmarks, friends| Globe {
+                night,
+                day: 20,
+                landmarks,
+                friends,
+            };
+            i.bricks.globes = vec![
+                globe(1, 14, Vec::new()),
+                globe(2, 9, friends.iter().take(2).cloned().collect()),
+            ];
             i.bricks.book_closed = Some("2026-12-01".into());
             i.village.keepsakes = Goal::ALL.iter().copied().take(2).collect();
         });
@@ -616,7 +673,9 @@ impl App {
             keep: None,
             minecraft: None,
         };
-        self.settings.update(|s| (s.sign_in_ready, s.account, s.buddy_of) = (true, Some(me), "preview".into()));
+        self.settings.update(|s| {
+            (s.sign_in_ready, s.account, s.buddy_of) = (true, Some(me), "preview".into())
+        });
     }
 
     fn test_state(&self) -> Result<Value, String> {

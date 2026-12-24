@@ -135,7 +135,15 @@ fn camera(ground: Ground, y: f32) -> f32 {
 /// Those with wings fly a little better.
 fn has_wings(d: &Dressed) -> bool {
     use banada_core::buddy::Species;
-    matches!(d.buddy.species, Species::Owl | Species::Puffin | Species::Dragon | Species::Phoenix | Species::Griffin | Species::Mothman)
+    matches!(
+        d.buddy.species,
+        Species::Owl
+            | Species::Puffin
+            | Species::Dragon
+            | Species::Phoenix
+            | Species::Griffin
+            | Species::Mothman
+    )
 }
 
 /// Each Night opens with the one before it.
@@ -146,18 +154,33 @@ fn open(save: &IglooSave, night: usize) -> bool {
 impl Pulse {
     /// A page that looks for recordings in Banada's data folder.
     pub fn with_data(data: Option<&std::path::Path>) -> Pulse {
-        Pulse { pack: recording::folder(data), ..Pulse::default() }
+        Pulse {
+            pack: recording::folder(data),
+            ..Pulse::default()
+        }
     }
 
     /// As new, but still knowing where the pack is.
     pub fn fresh(&mut self) {
-        *self = Pulse { pack: self.pack.take(), asked: self.asked, new_music: self.new_music.clone(), ..Pulse::default() };
+        *self = Pulse {
+            pack: self.pack.take(),
+            asked: self.asked,
+            new_music: self.new_music.clone(),
+            ..Pulse::default()
+        };
     }
 
     pub fn left(&mut self, igloo: &mut Igloo) {
         self.keep_best(igloo);
         // The songs stay: they take a moment to make.
-        *self = Pulse { songs: std::mem::take(&mut self.songs), chosen: self.chosen, pack: self.pack.take(), asked: self.asked, new_music: self.new_music.clone(), ..Pulse::default() };
+        *self = Pulse {
+            songs: std::mem::take(&mut self.songs),
+            chosen: self.chosen,
+            pack: self.pack.take(),
+            asked: self.asked,
+            new_music: self.new_music.clone(),
+            ..Pulse::default()
+        };
     }
 
     /// Debug builds: `ride` shows a run on its way, `swim` and `glide` further
@@ -189,7 +212,12 @@ impl Pulse {
         ride.before = ride.world.y;
         ride.camera = camera(n.ground_at(tick), ride.world.y);
         ride.phase = match () {
-            _ if has("home") => Phase::Home(Haul { shells: 175u32.into(), first: true, pearls: 3, jelly: true }),
+            _ if has("home") => Phase::Home(Haul {
+                shells: 175u32.into(),
+                first: true,
+                pearls: 3,
+                jelly: true,
+            }),
             _ if has("crash") => Phase::Crashed(OUCH),
             // Riding, but its time stands still.
             _ => Phase::Riding,
@@ -197,7 +225,13 @@ impl Pulse {
         (self.ride, self.posed) = (Some(ride), true);
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], rides: &[NightBest]) -> Option<Nav> {
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        desk: &mut Desk,
+        friends: &[Friend],
+        rides: &[NightBest],
+    ) -> Option<Nav> {
         if !desk.igloo.get().muted {
             self.get_pack(ui.ctx());
         }
@@ -218,7 +252,12 @@ impl Pulse {
 
     /// The Night picked on the list: at first the newest one that is open.
     fn pick(&mut self, save: &IglooSave) -> usize {
-        *self.chosen.get_or_insert_with(|| (0..nights().len()).rev().find(|i| open(save, *i)).unwrap_or(0))
+        *self.chosen.get_or_insert_with(|| {
+            (0..nights().len())
+                .rev()
+                .find(|i| open(save, *i))
+                .unwrap_or(0)
+        })
     }
 
     // ------------------------------------------------------------ Music ---
@@ -229,20 +268,25 @@ impl Pulse {
         if cfg!(test) || self.asked.is_some_and(|at| at.elapsed() < PACK_AGAIN) {
             return;
         }
-        let Some(folder) = self.pack.clone() else { return };
+        let Some(folder) = self.pack.clone() else {
+            return;
+        };
         self.asked = Some(Instant::now());
         let (new_music, ctx) = (self.new_music.clone(), ctx.clone());
-        let _ = std::thread::Builder::new().name("polar-pulse-pack".into()).spawn(move || {
-            match services::server().and_then(|server| services::music::sync(&server, &folder)) {
-                Ok(true) => {
-                    log::info("Polar Pulse: the music pack is up to date");
-                    new_music.store(true, Ordering::Relaxed);
-                    ctx.request_repaint();
+        let _ = std::thread::Builder::new()
+            .name("polar-pulse-pack".into())
+            .spawn(move || {
+                match services::server().and_then(|server| services::music::sync(&server, &folder))
+                {
+                    Ok(true) => {
+                        log::info("Polar Pulse: the music pack is up to date");
+                        new_music.store(true, Ordering::Relaxed);
+                        ctx.request_repaint();
+                    }
+                    Ok(false) => {}
+                    Err(e) => log::info(format!("Polar Pulse: no music pack: {e}")),
                 }
-                Ok(false) => {}
-                Err(e) => log::info(format!("Polar Pulse: no music pack: {e}")),
-            }
-        });
+            });
     }
 
     /// Make a Night's song in the background, the first time it is needed.
@@ -251,10 +295,16 @@ impl Pulse {
         self.songs.entry(night).or_insert_with(|| {
             let song = Song::default();
             let (made, ctx) = (song.clone(), ctx.clone());
-            let started = std::thread::Builder::new().name("polar-pulse-band".into()).spawn(move || {
-                let _ = made.set(Arc::new(recording::song(pack.as_deref(), night, &nights()[night])));
-                ctx.request_repaint();
-            });
+            let started = std::thread::Builder::new()
+                .name("polar-pulse-band".into())
+                .spawn(move || {
+                    let _ = made.set(Arc::new(recording::song(
+                        pack.as_deref(),
+                        night,
+                        &nights()[night],
+                    )));
+                    ctx.request_repaint();
+                });
             if started.is_err() {
                 // No band tonight.
                 let _ = song.set(Arc::default());
@@ -304,7 +354,12 @@ impl Pulse {
         let wait = if from.is_some() { COUNT_IN } else { 0.0 };
         let world = from.unwrap_or_else(|| World::new(has_wings(&desk.dressed())));
         let had_best = desk.igloo.get().night(night).best;
-        self.ride = Some(Ride { lanterns, wait, had_best, ..Ride::new(night, practice, world) });
+        self.ride = Some(Ride {
+            lanterns,
+            wait,
+            had_best,
+            ..Ride::new(night, practice, world)
+        });
         if !practice {
             desk.igloo.update(|s| s.night_mut(night).attempts += 1);
         }
@@ -312,10 +367,16 @@ impl Pulse {
 
     /// Note how far a ride came, if that is a new best.
     fn keep_best(&mut self, igloo: &mut Igloo) {
-        let Some(ride) = self.ride.as_ref().filter(|r| !r.practice && !self.posed) else { return };
+        let Some(ride) = self.ride.as_ref().filter(|r| !r.practice && !self.posed) else {
+            return;
+        };
         let night = &nights()[ride.night];
         let percent = ride.world.percent(night);
-        let (best, had_aurora) = igloo.get().nights.get(ride.night).map_or((0, false), |n| (n.best, n.aurora));
+        let (best, had_aurora) = igloo
+            .get()
+            .nights
+            .get(ride.night)
+            .map_or((0, false), |n| (n.best, n.aurora));
         // An Aurora clear is better than any other.
         if percent > best || ride.world.aurora(night) && !had_aurora {
             let run = ride.world.run(night);
@@ -335,15 +396,26 @@ impl Pulse {
         let Some(ride) = &mut self.ride else { return };
         let night = &nights()[ride.night];
         let now = Instant::now();
-        let passed = now.duration_since(std::mem::replace(&mut ride.last, now)).as_secs_f64();
+        let passed = now
+            .duration_since(std::mem::replace(&mut ride.last, now))
+            .as_secs_f64();
         let mut pressed = false;
         let on_it = response.contains_pointer();
         ui.input(|i| {
             for e in &i.events {
                 let key = match e {
-                    egui::Event::Key { key: egui::Key::Space | egui::Key::ArrowUp, pressed, repeat: false, .. } => *pressed,
+                    egui::Event::Key {
+                        key: egui::Key::Space | egui::Key::ArrowUp,
+                        pressed,
+                        repeat: false,
+                        ..
+                    } => *pressed,
                     // Letting go counts wherever the mouse is by then.
-                    egui::Event::PointerButton { button: egui::PointerButton::Primary, pressed, .. } if on_it || !pressed => *pressed,
+                    egui::Event::PointerButton {
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        ..
+                    } if on_it || !pressed => *pressed,
                     _ => continue,
                 };
                 ride.keys.push_back(key);
@@ -384,7 +456,11 @@ impl Pulse {
                 // the ice doesn't jerk; wait for one that hasn't begun.
                 if let Some(heard) = self.player.as_ref().and_then(Player::position) {
                     let off = heard - ride.clock;
-                    ride.clock += if off < -0.12 { -passed } else { (off * 0.12).clamp(-0.6 * passed, 0.6 * passed) };
+                    ride.clock += if off < -0.12 {
+                        -passed
+                    } else {
+                        (off * 0.12).clamp(-0.6 * passed, 0.6 * passed)
+                    };
                 }
                 self.steps(night, desk);
                 ui.ctx().request_repaint();
@@ -439,8 +515,11 @@ impl Pulse {
         } else if ride.world.home {
             let mut haul = Haul::default();
             if !ride.practice {
-                let (which, pearls, aurora) = (ride.night, ride.world.pearls, ride.world.aurora(night));
-                haul = desk.igloo.update(|s| economy::cleared(s, which, pearls, aurora));
+                let (which, pearls, aurora) =
+                    (ride.night, ride.world.pearls, ride.world.aurora(night));
+                haul = desk
+                    .igloo
+                    .update(|s| economy::cleared(s, which, pearls, aurora));
             }
             if let Some(ride) = &mut self.ride {
                 ride.phase = Phase::Home(haul);
@@ -476,43 +555,74 @@ impl Pulse {
         let key = |ui: &egui::Ui, key| ui.input(|i| i.key_pressed(key));
         let mut leave = key(ui, egui::Key::Escape);
         let mut again = None;
-        egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
-            let area = ui.available_rect_before_wrap().shrink2(vec2(space::L, space::M));
-            let bar = Rect::from_min_max(pos2(area.left(), area.bottom() - 40.0), area.max);
-            let rect = Rect::from_min_max(area.min, pos2(area.right(), bar.top() - space::S));
-            let response = ui.interact(rect, ui.scope_id().with("pulse"), Sense::click_and_drag());
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Polar Pulse: the ride"));
-            self.play(ui, &response, desk);
-            let Some(ride) = &mut self.ride else { return };
-            view::draw(ui, rect, ride, desk);
-            let (night, practice, over) = (ride.night, ride.practice, matches!(ride.phase, Phase::Home(_)));
+        egui::CentralPanel::default()
+            .frame(page_frame())
+            .show(ui, |ui| {
+                let area = ui
+                    .available_rect_before_wrap()
+                    .shrink2(vec2(space::L, space::M));
+                let bar = Rect::from_min_max(pos2(area.left(), area.bottom() - 40.0), area.max);
+                let rect = Rect::from_min_max(area.min, pos2(area.right(), bar.top() - space::S));
+                let response =
+                    ui.interact(rect, ui.scope_id().with("pulse"), Sense::click_and_drag());
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, "Polar Pulse: the ride")
+                });
+                self.play(ui, &response, desk);
+                let Some(ride) = &mut self.ride else { return };
+                view::draw(ui, rect, ride, desk);
+                let (night, practice, over) = (
+                    ride.night,
+                    ride.practice,
+                    matches!(ride.phase, Phase::Home(_)),
+                );
 
-            let mut row = ui.new_child(egui::UiBuilder::new().max_rect(bar).layout(egui::Layout::left_to_right(egui::Align::Center)));
-            let row = &mut row;
-            leave |= kit::small_button(row, "Leave", true);
-            if practice && !over {
-                let riding = ride.phase == Phase::Riding;
-                if (kit::small_button(row, "Checkpoint (C)", riding) || key(row, egui::Key::C)) && riding {
-                    ride.lanterns.push(ride.world.clone());
+                let mut row = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(bar)
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                );
+                let row = &mut row;
+                leave |= kit::small_button(row, "Leave", true);
+                if practice && !over {
+                    let riding = ride.phase == Phase::Riding;
+                    if (kit::small_button(row, "Checkpoint (C)", riding) || key(row, egui::Key::C))
+                        && riding
+                    {
+                        ride.lanterns.push(ride.world.clone());
+                    }
+                    if kit::small_button(row, "Remove (X)", !ride.lanterns.is_empty())
+                        || key(row, egui::Key::X)
+                    {
+                        ride.lanterns.pop();
+                    }
                 }
-                if kit::small_button(row, "Remove (X)", !ride.lanterns.is_empty()) || key(row, egui::Key::X) {
-                    ride.lanterns.pop();
+                if over {
+                    let next = night + 1;
+                    if kit::small_button(row, "Once more", true) {
+                        again = Some((night, practice));
+                    }
+                    if next < nights().len()
+                        && open(desk.igloo.get(), next)
+                        && kit::small_button(row, &format!("On to {}", nights()[next].name), true)
+                    {
+                        again = Some((next, false));
+                    }
                 }
-            }
-            if over {
-                let next = night + 1;
-                if kit::small_button(row, "Once more", true) {
-                    again = Some((night, practice));
+                let muted = desk.igloo.get().muted;
+                if kit::small_button(
+                    row,
+                    if muted {
+                        "Sound on (M)"
+                    } else {
+                        "Sound off (M)"
+                    },
+                    true,
+                ) || key(row, egui::Key::M)
+                {
+                    self.mute(!muted, row.ctx(), desk);
                 }
-                if next < nights().len() && open(desk.igloo.get(), next) && kit::small_button(row, &format!("On to {}", nights()[next].name), true) {
-                    again = Some((next, false));
-                }
-            }
-            let muted = desk.igloo.get().muted;
-            if kit::small_button(row, if muted { "Sound on (M)" } else { "Sound off (M)" }, true) || key(row, egui::Key::M) {
-                self.mute(!muted, row.ctx(), desk);
-            }
-        });
+            });
         if let Some((night, practice)) = again {
             if !desk.igloo.get().muted {
                 self.make_song(night, ui.ctx());
@@ -526,7 +636,13 @@ impl Pulse {
 
     // ------------------------------------------------------------- List ---
 
-    fn list_page(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], rides: &[NightBest]) -> Option<Nav> {
+    fn list_page(
+        &mut self,
+        ui: &mut egui::Ui,
+        desk: &mut Desk,
+        friends: &[Friend],
+        rides: &[NightBest],
+    ) -> Option<Nav> {
         let mut nav = None;
         let mut start = None;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
@@ -602,7 +718,13 @@ impl Pulse {
 const BOARD_WIDE: f32 = 360.0;
 
 /// How the friends did on the picked Night, and the player among them.
-fn friends_board(ui: &mut egui::Ui, night: usize, desk: &Desk, friends: &[Friend], rides: &[NightBest]) {
+fn friends_board(
+    ui: &mut egui::Ui,
+    night: usize,
+    desk: &Desk,
+    friends: &[Friend],
+    rides: &[NightBest],
+) {
     kit::eyebrow(ui, &format!("Igloo board · {}", nights()[night].name));
     // This PC's rides, and what the site has from the player's other PCs.
     let mut mine = desk.igloo.get().pulse_bests();
@@ -616,16 +738,27 @@ fn friends_board(ui: &mut egui::Ui, night: usize, desk: &Desk, friends: &[Friend
             b if b.percent == 0 => "Not tried yet".to_owned(),
             b => format!("{} %", b.percent),
         };
-        let color = if best.percent >= 100 { kit::pal::mint() } else { kit::pal::warm_white() };
+        let color = if best.percent >= 100 {
+            kit::pal::mint()
+        } else {
+            kit::pal::warm_white()
+        };
         let (row, score) = lineup::board_row(ui, width, &name, &buddy, &words, 64.0, color);
         // Pearls only come home with a clear.
         if best.percent >= 100 {
             for n in 0..3u8 {
-                let at = pos2(row.right() - score - 52.0 + 18.0 * f32::from(n), row.center().y);
+                let at = pos2(
+                    row.right() - score - 52.0 + 18.0 * f32::from(n),
+                    row.center().y,
+                );
                 if n < best.pearls {
                     igloo_art::paint_pearl(ui.painter(), at, 7.0, false);
                 } else {
-                    ui.painter().circle_stroke(at, 6.0, Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.6)));
+                    ui.painter().circle_stroke(
+                        at,
+                        6.0,
+                        Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.6)),
+                    );
                 }
             }
         }
@@ -667,7 +800,12 @@ fn how_it_plays(ui: &mut egui::Ui) {
         return;
     }
     ui.spacing_mut().item_spacing.x = 40.0;
-    ui.columns(3, |columns| columns.iter_mut().zip(parts).for_each(|(ui, words)| part(ui, words)));
+    ui.columns(3, |columns| {
+        columns
+            .iter_mut()
+            .zip(parts)
+            .for_each(|(ui, words)| part(ui, words))
+    });
 }
 
 /// One Night on the list. True when picked.
@@ -679,14 +817,38 @@ fn night_box(ui: &mut egui::Ui, rect: Rect, i: usize, on: bool, save: &IglooSave
     let mine = save.night(i);
     let left = rect.left() + 16.0;
     let small = |at: Pos2, words: &str, color: Color32| {
-        let galley = painter.layout_job(kit::spaced_job(&words.to_uppercase(), mono(10.5), color, 0.12));
+        let galley = painter.layout_job(kit::spaced_job(
+            &words.to_uppercase(),
+            mono(10.5),
+            color,
+            0.12,
+        ));
         painter.galley(at, galley, color);
     };
-    small(pos2(left, rect.top() + 14.0), &format!("Night {} · {} bpm", i + 1, night.bpm), kit::pal::muted());
-    let color = if open { kit::pal::warm_white() } else { kit::pal::muted() };
-    kit::paint::text_elided(painter, pos2(left, rect.top() + 44.0), &night.name, text_strong(18.0), color, rect.width() - 30.0);
+    small(
+        pos2(left, rect.top() + 14.0),
+        &format!("Night {} · {} bpm", i + 1, night.bpm),
+        kit::pal::muted(),
+    );
+    let color = if open {
+        kit::pal::warm_white()
+    } else {
+        kit::pal::muted()
+    };
+    kit::paint::text_elided(
+        painter,
+        pos2(left, rect.top() + 44.0),
+        &night.name,
+        text_strong(18.0),
+        color,
+        rect.width() - 30.0,
+    );
     if !open {
-        small(pos2(left, rect.top() + 64.0), &format!("Opens after {}", nights()[i - 1].name), kit::pal::muted());
+        small(
+            pos2(left, rect.top() + 64.0),
+            &format!("Opens after {}", nights()[i - 1].name),
+            kit::pal::muted(),
+        );
         return false;
     }
     let mut ways = "Slide".to_owned();
@@ -695,13 +857,28 @@ fn night_box(ui: &mut egui::Ui, rect: Rect, i: usize, on: bool, save: &IglooSave
             ways.push_str(word);
         }
     }
-    painter.text(pos2(left, rect.top() + 70.0), Align2::LEFT_CENTER, ways, text(13.0), kit::pal::text_body());
+    painter.text(
+        pos2(left, rect.top() + 70.0),
+        Align2::LEFT_CENTER,
+        ways,
+        text(13.0),
+        kit::pal::text_body(),
+    );
     let y = rect.bottom() - 46.0;
     let (from, to) = (pos2(left, y), pos2(rect.right() - 16.0, y));
     painter.line_segment([from, to], Stroke::new(3.0, kit::look().track));
     if mine.best > 0 {
-        let color = if mine.cleared { kit::pal::mint() } else { kit::accent() };
-        kit::paint::neon_line(painter, vec![from, from.lerp(to, mine.best as f32 / 100.0)], 3.0, color);
+        let color = if mine.cleared {
+            kit::pal::mint()
+        } else {
+            kit::accent()
+        };
+        kit::paint::neon_line(
+            painter,
+            vec![from, from.lerp(to, mine.best as f32 / 100.0)],
+            3.0,
+            color,
+        );
     }
     let words = match (mine.aurora, mine.cleared, mine.attempts) {
         (true, ..) => "Aurora clear".to_owned(),
@@ -710,13 +887,25 @@ fn night_box(ui: &mut egui::Ui, rect: Rect, i: usize, on: bool, save: &IglooSave
         (_, _, 1) => format!("Best {} % · 1 try", mine.best),
         (_, _, n) => format!("Best {} % · {n} tries", mine.best),
     };
-    small(pos2(left, rect.bottom() - 30.0), &words, if mine.cleared { kit::pal::mint() } else { kit::pal::muted() });
+    small(
+        pos2(left, rect.bottom() - 30.0),
+        &words,
+        if mine.cleared {
+            kit::pal::mint()
+        } else {
+            kit::pal::muted()
+        },
+    );
     for (n, have) in mine.pearls.into_iter().enumerate() {
         let at = pos2(rect.right() - 62.0 + 20.0 * n as f32, rect.bottom() - 23.0);
         if have {
             igloo_art::paint_pearl(painter, at, 7.0, false);
         } else {
-            painter.circle_stroke(at, 6.0, Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.6)));
+            painter.circle_stroke(
+                at,
+                6.0,
+                Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.6)),
+            );
         }
     }
     clicked
@@ -751,11 +940,23 @@ mod tests {
             kit::setup(&ctx);
             let mut igloo = Igloo::open(None, "x");
             igloo.update(|s| s.muted = true);
-            Rig { ctx, pulse: Pulse::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default() }
+            Rig {
+                ctx,
+                pulse: Pulse::default(),
+                igloo,
+                settings: super::super::tests::settings(),
+                notes: Notifications::default(),
+            }
         }
 
         fn with<R>(&mut self, f: impl FnOnce(&mut Pulse, &mut Desk) -> R) -> R {
-            let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true, village: &mut Default::default() };
+            let mut desk = Desk {
+                igloo: &mut self.igloo,
+                settings: &mut self.settings,
+                notes: &mut self.notes,
+                moves: true,
+                village: &mut Default::default(),
+            };
             f(&mut self.pulse, &mut desk)
         }
 
@@ -807,7 +1008,13 @@ mod tests {
     }
 
     fn key(key: egui::Key, pressed: bool) -> egui::Event {
-        egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() }
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Default::default(),
+        }
     }
 
     #[test]
@@ -817,15 +1024,34 @@ mod tests {
             rig.start(false);
             assert_eq!(rig.get().phase, Phase::Riding);
             rig.ride(u32::MAX);
-            let Phase::Home(haul) = rig.get().phase else { panic!("{:?}", rig.get().phase) };
-            assert_eq!((haul.shells, haul.jelly), if round == 0 { (100u32.into(), true) } else { (10u32.into(), false) });
+            let Phase::Home(haul) = rig.get().phase else {
+                panic!("{:?}", rig.get().phase)
+            };
+            assert_eq!(
+                (haul.shells, haul.jelly),
+                if round == 0 {
+                    (100u32.into(), true)
+                } else {
+                    (10u32.into(), false)
+                }
+            );
             rig.frame(vec![]);
         }
         let save = rig.igloo.get();
         assert_eq!((save.shells, save.jellies), (110u32.into(), 1));
         let night = save.night(0);
-        assert_eq!((night.best, night.attempts, night.cleared, night.aurora), (100, 2, true, true));
-        assert_eq!(save.pulse_bests(), [NightBest { aurora: true, percent: 100, pearls: night.pearls.iter().filter(|p| **p).count() as u8 }]);
+        assert_eq!(
+            (night.best, night.attempts, night.cleared, night.aurora),
+            (100, 2, true, true)
+        );
+        assert_eq!(
+            save.pulse_bests(),
+            [NightBest {
+                aurora: true,
+                percent: 100,
+                pearls: night.pearls.iter().filter(|p| **p).count() as u8
+            }]
+        );
         // The first account signed in here keeps the rides.
         let mut shared = save.clone();
         assert_eq!(shared.claim_rides(""), save.pulse_bests());
@@ -871,7 +1097,10 @@ mod tests {
         rig.change(|r| r.phase = Phase::Crashed(OUCH));
         rig.frame(vec![key(egui::Key::Space, true)]);
         rig.frame(vec![key(egui::Key::Space, false)]);
-        assert_eq!((rig.get().phase, rig.igloo.get().night(0).attempts), (Phase::Riding, 2));
+        assert_eq!(
+            (rig.get().phase, rig.igloo.get().night(0).attempts),
+            (Phase::Riding, 2)
+        );
         assert_eq!(rig.igloo.get().shells, 0);
     }
 
@@ -885,14 +1114,20 @@ mod tests {
         assert!(lantern >= 1000);
         rig.change(|r| r.phase = Phase::Crashed(OUCH));
         rig.frame(vec![]);
-        assert_eq!((rig.get().world.tick, rig.get().lanterns.len()), (lantern, 1));
+        assert_eq!(
+            (rig.get().world.tick, rig.get().lanterns.len()),
+            (lantern, 1)
+        );
         assert!(rig.get().wait > 0.0);
         rig.frame(vec![]);
         rig.change(|r| r.wait = 0.0);
         rig.ride(u32::MAX);
         assert_eq!(rig.get().phase, Phase::Home(Haul::default()));
         let save = rig.igloo.get();
-        assert_eq!((save.shells, save.jellies, save.night(0)), (0u32.into(), 0, Default::default()));
+        assert_eq!(
+            (save.shells, save.jellies, save.night(0)),
+            (0u32.into(), 0, Default::default())
+        );
     }
 
     #[test]

@@ -138,7 +138,9 @@ pub struct Memories {
 /// Days from `then` to `now` (both "YYYY-MM-DD"); 0 if either is no date or
 /// the clock went back.
 pub fn days_between(then: &str, now: &str) -> u64 {
-    days_since_1970(now).zip(days_since_1970(then)).map_or(0, |(now, then)| now.saturating_sub(then))
+    days_since_1970(now)
+        .zip(days_since_1970(then))
+        .map_or(0, |(now, then)| now.saturating_sub(then))
 }
 
 /// 0 is Sunday.
@@ -150,7 +152,9 @@ pub fn weekday(day: &str) -> u64 {
 /// A line's short name in the file: FNV-1a, which stays the same between
 /// versions (the standard library's hash may not).
 pub fn line_id(text: &str) -> u32 {
-    text.bytes().fold(0x811c_9dc5, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
+    text.bytes().fold(0x811c_9dc5, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    })
 }
 
 impl Memories {
@@ -162,8 +166,16 @@ impl Memories {
             return false;
         }
         let first = self.seen.is_empty();
-        self.away = if first { 0 } else { days_between(&self.seen, today) };
-        self.in_a_row = if self.away == 1 { self.in_a_row.saturating_add(1) } else { 1 };
+        self.away = if first {
+            0
+        } else {
+            days_between(&self.seen, today)
+        };
+        self.in_a_row = if self.away == 1 {
+            self.in_a_row.saturating_add(1)
+        } else {
+            1
+        };
         self.visits = 1;
         self.seen = today.to_owned();
         let part = Part::of(hour);
@@ -177,7 +189,9 @@ impl Memories {
     /// The part of the day Banada is mostly opened in, once that is clear.
     pub fn usual_part(&self) -> Option<Part> {
         let all: u32 = self.parts.iter().sum();
-        let most = Part::ALL.into_iter().max_by_key(|p| self.parts[*p as usize])?;
+        let most = Part::ALL
+            .into_iter()
+            .max_by_key(|p| self.parts[*p as usize])?;
         (all >= 8 && self.parts[most as usize] * 10 >= all * 6).then_some(most)
     }
 
@@ -186,7 +200,11 @@ impl Memories {
     pub fn played(&mut self, pack: &str, today_minutes: u32, today: &str) {
         if !self.packs.contains_key(pack) {
             if self.packs.len() >= PACKS {
-                let least = self.packs.iter().min_by_key(|(_, m)| **m).map(|(k, _)| k.clone());
+                let least = self
+                    .packs
+                    .iter()
+                    .min_by_key(|(_, m)| **m)
+                    .map(|(k, _)| k.clone());
                 least.map(|k| self.packs.remove(&k));
             }
             self.happened(today, "pack", pack);
@@ -200,7 +218,10 @@ impl Memories {
 
     /// The pack played most: its name and minutes.
     pub fn favourite(&self) -> Option<(&str, u32)> {
-        self.packs.iter().max_by_key(|(_, m)| **m).map(|(name, m)| (name.as_str(), *m))
+        self.packs
+            .iter()
+            .max_by_key(|(_, m)| **m)
+            .map(|(name, m)| (name.as_str(), *m))
     }
 
     /// Does this friend being here change anything? (Asked every frame.)
@@ -211,7 +232,11 @@ impl Memories {
     pub fn met(&mut self, key: &str, owner: &str, today: &str) {
         if !self.pals.contains_key(key) {
             if self.pals.len() >= PALS {
-                let oldest = self.pals.iter().min_by(|a, b| a.1.last.cmp(&b.1.last)).map(|(k, _)| k.clone());
+                let oldest = self
+                    .pals
+                    .iter()
+                    .min_by(|a, b| a.1.last.cmp(&b.1.last))
+                    .map(|(k, _)| k.clone());
                 oldest.map(|k| self.pals.remove(&k));
             }
             // Someone without a name isn't worth remembering out loud.
@@ -226,18 +251,32 @@ impl Memories {
 
     /// Something worth remembering. The same thing is kept once.
     pub fn happened(&mut self, today: &str, kind: &str, detail: &str) {
-        if self.moments.iter().any(|m| m.kind == kind && m.detail == detail) {
+        if self
+            .moments
+            .iter()
+            .any(|m| m.kind == kind && m.detail == detail)
+        {
             return;
         }
         if self.moments.len() >= MOMENTS {
             // One it already told, else the oldest. A growing moment stays:
             // its keepsake says the day it came.
             let goes = |m: &&Moment| m.kind != "moment";
-            let told = self.moments.iter().position(|m| goes(&m) && !m.told.is_empty());
-            let out = told.or_else(|| self.moments.iter().position(|m| goes(&m))).unwrap_or(0);
+            let told = self
+                .moments
+                .iter()
+                .position(|m| goes(&m) && !m.told.is_empty());
+            let out = told
+                .or_else(|| self.moments.iter().position(|m| goes(&m)))
+                .unwrap_or(0);
             self.moments.remove(out);
         }
-        self.moments.push(Moment { day: today.to_owned(), kind: kind.to_owned(), detail: detail.to_owned(), told: String::new() });
+        self.moments.push(Moment {
+            day: today.to_owned(),
+            kind: kind.to_owned(),
+            detail: detail.to_owned(),
+            told: String::new(),
+        });
     }
 
     /// The same, and it is bursting to tell.
@@ -255,7 +294,8 @@ impl Memories {
     /// Moments old enough to remember, not brought up lately.
     pub fn old_moments<'a>(&'a self, today: &'a str) -> impl Iterator<Item = &'a Moment> {
         self.moments.iter().filter(move |m| {
-            days_between(&m.day, today) >= OLD && (m.told.is_empty() || days_between(&m.told, today) >= RETELL)
+            days_between(&m.day, today) >= OLD
+                && (m.told.is_empty() || days_between(&m.told, today) >= RETELL)
         })
     }
 
@@ -297,7 +337,17 @@ mod tests {
         assert_eq!(m.usual_part(), None);
         m.visit("2027-01-08", 21);
         assert_eq!(m.usual_part(), Some(Part::Evening));
-        assert_eq!([4, 5, 12, 18, 23, 2].map(Part::of), [Part::Night, Part::Morning, Part::Afternoon, Part::Evening, Part::Night, Part::Night]);
+        assert_eq!(
+            [4, 5, 12, 18, 23, 2].map(Part::of),
+            [
+                Part::Night,
+                Part::Morning,
+                Part::Afternoon,
+                Part::Evening,
+                Part::Night,
+                Part::Night
+            ]
+        );
     }
 
     #[test]
@@ -325,7 +375,13 @@ mod tests {
             m.played(&i.to_string(), 1, "2027-01-01");
             m.said(i);
         }
-        assert!(m.moments.len() <= MOMENTS && m.pals.len() <= PALS && m.packs.len() <= PACKS && m.said.len() <= SAID && m.news.len() <= 4);
+        assert!(
+            m.moments.len() <= MOMENTS
+                && m.pals.len() <= PALS
+                && m.packs.len() <= PACKS
+                && m.said.len() <= SAID
+                && m.news.len() <= 4
+        );
     }
 
     #[test]

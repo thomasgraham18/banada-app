@@ -52,13 +52,30 @@ impl Cloth {
     pub fn reconcile(&mut self, answer: &Answer) {
         let dealt = matches!(answer.phase, Phase::Asking | Phase::Picking);
         if dealt && self.round != answer.round {
-            (self.hands, self.ids, self.walrus, self.open, self.newest, self.round) = (Default::default(), Default::default(), 0, false, None, answer.round);
+            (
+                self.hands,
+                self.ids,
+                self.walrus,
+                self.open,
+                self.newest,
+                self.round,
+            ) = (
+                Default::default(),
+                Default::default(),
+                0,
+                false,
+                None,
+                answer.round,
+            );
             self.flipped = false;
         }
         for ((laid, ids), chair) in self.hands.iter_mut().zip(&mut self.ids).zip(&answer.seats) {
             // A split: one card of the pair to each side.
             while laid.len() < chair.hands.len() {
-                let pair = (0..laid.len()).find(|&i| laid[i].len() >= 2 && chair.hands.get(i + 1).and_then(|h| h.cards.first()) == laid[i].get(1));
+                let pair = (0..laid.len()).find(|&i| {
+                    laid[i].len() >= 2
+                        && chair.hands.get(i + 1).and_then(|h| h.cards.first()) == laid[i].get(1)
+                });
                 let Some(i) = pair else { break };
                 let second = laid[i].split_off(1);
                 laid.insert(i + 1, second);
@@ -68,7 +85,11 @@ impl Cloth {
             laid.resize(chair.hands.len(), Vec::new());
             ids.resize(chair.hands.len(), Vec::new());
             for ((cards, ids), hand) in laid.iter_mut().zip(ids).zip(&chair.hands) {
-                let same = cards.iter().zip(&hand.cards).take_while(|(a, b)| a == b).count();
+                let same = cards
+                    .iter()
+                    .zip(&hand.cards)
+                    .take_while(|(a, b)| a == b)
+                    .count();
                 cards.truncate(same);
                 ids.truncate(same);
             }
@@ -80,7 +101,13 @@ impl Cloth {
     /// An empty cloth for `round`. `lay`: its cards are to come one by one
     /// even if nothing was seen before.
     pub fn cleared(&self, round: u64, lay: bool) -> Cloth {
-        Cloth { looked: self.looked || lay, round, at: self.at, laid: self.laid, ..Cloth::default() }
+        Cloth {
+            looked: self.looked || lay,
+            round,
+            at: self.at,
+            laid: self.laid,
+            ..Cloth::default()
+        }
     }
 
     /// The next card to lay, or `Some(None)` to turn the Walrus's over.
@@ -89,7 +116,10 @@ impl Cloth {
         // The deal goes around, right to left, then the Walrus.
         for k in 0..2 {
             for (seat, chair) in answer.seats.iter().enumerate().rev() {
-                if chair.hands.len() == 1 && self.hands[seat].first().is_some_and(|c| c.len() == k) && chair.hands[0].cards.len() > k {
+                if chair.hands.len() == 1
+                    && self.hands[seat].first().is_some_and(|c| c.len() == k)
+                    && chair.hands[0].cards.len() > k
+                {
                     return Some(Some((Some((seat, 0)), k)));
                 }
             }
@@ -116,7 +146,12 @@ impl Cloth {
             None => self.open = true,
             Some((None, _)) => self.walrus += 1,
             Some((Some((seat, hand)), i)) => {
-                if let Some(card) = answer.seats.get(seat).and_then(|c| c.hands.get(hand)).and_then(|h| h.cards.get(i)) {
+                if let Some(card) = answer
+                    .seats
+                    .get(seat)
+                    .and_then(|c| c.hands.get(hand))
+                    .and_then(|h| h.cards.get(i))
+                {
                     self.hands[seat][hand].push(*card);
                     self.laid += 1;
                     self.ids[seat][hand].push(self.laid);
@@ -162,7 +197,10 @@ impl Cloth {
             if time - self.at >= self.wait(answer, next) {
                 self.put(answer, next);
                 self.at = time;
-                if next.and_then(|p| p.0).is_some_and(|(seat, _)| answer.me == Some(seat)) {
+                if next
+                    .and_then(|p| p.0)
+                    .is_some_and(|(seat, _)| answer.me == Some(seat))
+                {
                     self.mine_at = time;
                 }
             }
@@ -176,6 +214,12 @@ impl Cloth {
 
     /// Does the whole of this seat lie there?
     pub fn lies(&self, answer: &Answer, seat: usize) -> bool {
-        answer.seats.get(seat).is_some_and(|c| c.hands.len() == self.hands[seat].len() && c.hands.iter().zip(&self.hands[seat]).all(|(h, c)| h.cards.len() == c.len()))
+        answer.seats.get(seat).is_some_and(|c| {
+            c.hands.len() == self.hands[seat].len()
+                && c.hands
+                    .iter()
+                    .zip(&self.hands[seat])
+                    .all(|(h, c)| h.cards.len() == c.len())
+        })
     }
 }
