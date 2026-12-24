@@ -8,6 +8,8 @@ use eframe::egui::{
     pos2, vec2, Color32, ColorImage, Context, Id, Painter, Pos2, Rect, Shape, TextureHandle, TextureOptions, Vec2,
 };
 
+use std::{cell::Cell, rc::Rc};
+
 use super::{
     alive::{self, snow, sparks, Daytime},
     front,
@@ -20,7 +22,8 @@ use super::{
 };
 use crate::{
     buddy::{feet, paint_buddy, Dressed},
-    buddy3d, finish,
+    buddy3d, finish, gpu, lit, look,
+    smooth::{self, Graphics},
     sprite::Pose,
     sticker::{self, Sticker},
     tokens::theme,
@@ -357,8 +360,12 @@ impl<'a> Stage<'a> {
         let ground = self.layout.to_screen(at.group, at.x, at.y);
         let width = high * 0.8;
         self.patch(ground, width);
-        self.lay(move |painter| {
-            let Some((texture, share, foot)) = silhouette(painter.ctx(), &d) else { return };
+        // Lit by what is near, where the card can: its shadow then has its
+        // place kept here and is filled when it is drawn, so it moves with it.
+        let slot = Rc::new(Cell::new(None));
+        let kept = slot.clone();
+        let flat = move |painter: &Painter| -> Option<Shape> {
+            let (texture, share, foot) = silhouette(painter.ctx(), &d)?;
             let side = square / share;
             let rect = Rect::from_min_size(ground - vec2(side / 2.0, side * foot), Vec2::splat(side));
             // Its feet are what the shadow turns about.
@@ -367,9 +374,30 @@ impl<'a> Stage<'a> {
             // The picture as `picture` gives it looks right: mirrored, as they stand.
             shape.add_rect_with_uv(rect, Rect::from_min_max(pos2(1.0, 0.0), pos2(0.0, 1.0)), Color32::from_white_alpha(shadow() * 2));
             shape.vertices.iter_mut().for_each(|v| v.pos = warp(v.pos));
-            painter.add(Shape::mesh(shape));
+            Some(Shape::mesh(shape))
+        };
+        let real = smooth::graphics() != Graphics::Potato && gpu::works() && look::of(&d).is_none();
+        let flat = Rc::new(flat);
+        let without = flat.clone();
+        self.lay(move |painter| {
+            if real {
+                kept.set(Some(painter.add(Shape::Noop)));
+            } else if let Some(shadow) = flat(painter) {
+                painter.add(shadow);
+            }
         });
-        self.add(at, move |painter| draw(painter, ground));
+        let sky = self.alive.air.light();
+        self.add(at, move |painter| {
+            let Some(slot) = slot.get() else { return draw(painter, ground) };
+            let around = light::on(painter.ctx(), ground, sky, slot);
+            // Something that draws its buddy another way keeps the plain shadow.
+            if !lit::within(painter.ctx(), around, || draw(painter, ground)) {
+                if let Some(mut shadow) = without(painter) {
+                    shadow.translate(around.shift);
+                    painter.set(slot, shadow);
+                }
+            }
+        });
         self.lip(at, width, self.palette.snow(at.y - 40.0));
     }
 
@@ -384,8 +412,10 @@ impl<'a> Stage<'a> {
         }
         // A stable sort: parts of one thing keep their order.
         self.standing.sort_by(|a, b| a.0.total_cmp(&b.0));
+        self.lights.for_buddies(painter.ctx());
         for (row, draw) in self.standing.drain(..) {
             let by = view.at(top + row * scale);
+            light::moved_by(painter.ctx(), by);
             alive::moved(&painter, |_| by, draw);
         }
         if let Some(lighthouse) = self.beam {

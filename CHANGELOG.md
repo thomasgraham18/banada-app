@@ -12,10 +12,14 @@ Semantic Versioning.
 ### Added
 - **The village on Home moves:** near things shift more than far ones as your mouse moves, snow falls and
   settles on roofs and hats, and sparks bounce off your campfire. Graphics on Potato keeps it still.
+- **Buddies on Home are lit by what's around them:** the fire, lamps, sun or moon light them and they cast
+  real shadows. On High end they also shade themselves. Potato stays as before.
 - **Your weather in your village:** type your town under Settings > Look and Home shows its weather and
   time of day. It's off until you do.
 - **Settings has a new look:** sections down the side, a box to find any setting, and a picture that shows
   what your choices do.
+- **Your buddy feels your mouse:** stroke its head and it leans into your hand, poke it and it
+  wobbles, and on Home you can pick it up. Let go, and it drops and walks back to its place.
 - **A new table for Igloo 21:** a full table with Mr. Walrus dealing. Pick a chip, put it on your spot
   and watch your chips fly and stack.
 - Alone, you can play up to three hands at once. They share the most you may bet.
@@ -35,6 +39,9 @@ Semantic Versioning.
   name and rank before Banada opens instead of hatching one.
 
 ### Changed
+- **Calmer auras:** your aura is now one thing: a little light that circles your buddy, a rune ring in
+  the snow or a band of northern light, in your colours. It stays faint until you win, level up or give
+  your buddy a pat or a treat, and then it flares.
 - **Your buddy's story is a comic strip now:** each part you've heard is four moving pictures, with a button to play it.
 - **The About page** shows your buddy acting out its six moods. Click one to see its move.
 - **The Boards are a podium** with your friends' buddies standing on it.

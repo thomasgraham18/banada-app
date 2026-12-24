@@ -99,6 +99,8 @@ impl Moment {
             angle: act.angle,
             scale: act.scale,
             play: act.play,
+            lifted: act.lifted,
+            up: act.lift * k,
         };
         let foot = standing(&self.dressed, pos2(x, ground - act.lift * k), drawn);
         // The angel it made lies under it; the rest is in front.
@@ -127,6 +129,49 @@ impl Moment {
         if let Some(time) = self.jams {
             jam::paint_notes(painter, &self.dressed, home, drawn, time);
         }
+    }
+}
+
+/// How fast it falls (points of its stage a second, each second), and how fast it walks back.
+const FALLS: f32 = 1500.0;
+const WALKS: f32 = 55.0;
+
+/// The buddy away from its place, since the mouse lifted it: in the hand, then
+/// falling, then walking back.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Carried {
+    /// How far aside it is, and how high.
+    x: f32,
+    lift: f32,
+    /// The mouse still has it.
+    held: bool,
+    /// How fast it falls; how long it has been on its way back.
+    fast: f32,
+    back: f32,
+}
+
+impl Carried {
+    /// Where it is `passed` seconds later. `None`: back in its place.
+    fn on(mut self, passed: f32) -> Option<Carried> {
+        if self.held {
+            return Some(self);
+        }
+        if self.lift > 0.0 {
+            self.fast += FALLS * passed;
+            self.lift = (self.lift - self.fast * passed).max(0.0);
+            return Some(self);
+        }
+        self.back += passed;
+        // It lands and gathers itself first.
+        if self.back > 0.6 {
+            self.x -= self.x.signum() * (WALKS * passed).min(self.x.abs());
+        }
+        (self.x != 0.0 || self.back < 0.6).then_some(self)
+    }
+
+    fn act(self) -> Act {
+        let walks = !self.held && self.lift <= 0.0 && self.back > 0.6;
+        Act { x: self.x, lift: self.lift, lifted: self.held, away: walks && self.x < 0.0, play: walks.then_some((Play::Walk, f64::from(self.back - 0.6))), next: 0.0, ..Act::default() }
     }
 }
 
@@ -173,7 +218,15 @@ impl BuddyUi {
             if let Some(since) = self.woke.map(|at| at.elapsed().as_secs_f64()).filter(|t| *t < buddy3d::length(&dressed, Play::Wake)) {
                 act = Act { play: Some((Play::Wake, since)), ..Act::default() };
             }
+            let passed = ui.input(|i| i.stable_dt).min(0.05);
+            self.carried = self.carried.filter(|_| reveal.is_none()).and_then(|c| c.on(passed));
+            if let Some(carried) = self.carried {
+                act = carried.act();
+            }
             ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
+        }
+        if !moving {
+            self.carried = None;
         }
         if reveal.is_some() {
             ui.ctx().request_repaint();
@@ -223,9 +276,23 @@ impl BuddyUi {
 
         // The buddy is a button: its menu.
         let (foot, drawn) = moment.now();
-        let hit = Rect::from_min_max(pos2(foot.x - drawn * 0.45, ground - drawn * 0.9), pos2(foot.x + drawn * 0.45, ground + 4.0));
-        let response = ui.interact(hit, ui.scope_id().with("buddy"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        let feet = if self.carried.is_some() { foot.y } else { ground };
+        let hit = Rect::from_min_max(pos2(foot.x - drawn * 0.45, feet - drawn * 0.9), pos2(foot.x + drawn * 0.45, feet + 4.0));
+        let response = ui.interact(hit, ui.scope_id().with("buddy"), Sense::click_and_drag()).on_hover_cursor(CursorIcon::PointingHand);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &settings.get().buddy.name));
+        // It can be picked up; let go, it falls and walks back to its place.
+        if response.dragged_by(egui::PointerButton::Primary) && moves && moment.reveal.is_none() {
+            let was = self.carried.unwrap_or(Carried { x: moment.act.x, lift: moment.act.lift, ..Carried::default() });
+            let by = response.drag_delta() / k;
+            let room = |side: f32| (side - home.x) / k;
+            let half = drawn * 0.5;
+            let (left, right) = (room(bounds.left() + half), room(bounds.right() - half));
+            let high = (ground - bounds.top() - drawn).max(0.0) / k;
+            self.carried = Some(Carried { x: (was.x + by.x).clamp(left.min(0.0), right.max(0.0)), lift: (was.lift - by.y).clamp(0.0, high), held: true, ..Carried::default() });
+            ui.ctx().request_repaint();
+        } else if let Some(carried) = &mut self.carried {
+            carried.held = false;
+        }
         #[cfg(debug_assertions)]
         if std::mem::take(&mut self.preview_menu) {
             egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&response));
@@ -365,6 +432,26 @@ fn company(mood: Mood, size: f32, guest: Option<f32>) -> Company {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn let_go_it_falls_lands_and_walks_back_to_its_place() {
+        let held = Carried { x: -90.0, lift: 120.0, held: true, ..Carried::default() };
+        assert_eq!(held.on(1.0), Some(held));
+        assert!(held.act().lifted);
+        let (mut now, mut seconds, mut landed) = (Some(Carried { held: false, ..held }), 0.0, None);
+        while let Some(c) = now {
+            assert!((-90.0..=0.0).contains(&c.x) && c.lift >= 0.0);
+            if c.lift == 0.0 {
+                landed.get_or_insert(seconds);
+            }
+            if c.act().play.is_some() {
+                assert!(c.lift == 0.0 && c.act().away, "it looks where it walks");
+            }
+            seconds += 1.0 / 60.0;
+            now = c.on(1.0 / 60.0);
+        }
+        assert!((0.3..0.6).contains(&landed.unwrap()) && (2.0..3.5).contains(&seconds), "{landed:?} {seconds}");
+    }
 
     #[test]
     fn whoever_is_beside_the_buddy_never_stands_on_it() {

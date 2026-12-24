@@ -87,6 +87,7 @@ impl BuddyUi {
         self.rename = None;
         self.thaw = None;
         (self.story, self.about) = Default::default();
+        self.buying_skin = false;
     }
 
     /// `you`: the player as friends get them (`lineup::you`).
