@@ -36,6 +36,7 @@ use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use super::{
     blackjack::Table,
     bricks::BrickSave,
+    by_book::ByBook,
     holdem::PokerSave,
     finishes::{self, Finishes},
     levels::Rank,
@@ -101,6 +102,10 @@ pub struct Today {
     /// Shells won from friends' pots, over the stakes. A loss takes nothing off
     /// (`economy::pot::room_left`).
     pub pot_won: Shells,
+    /// Igloo 21 hands paid for being played by the book, and what they paid
+    /// (`by_book`).
+    pub book_hands: u32,
+    pub book_shells: Shells,
 }
 
 /// The shells put down on one round of the friends' table, out of the purse
@@ -187,6 +192,9 @@ pub struct IglooSave {
     /// Shells a chip at the last bet for shells, alone or with friends: what
     /// the next one's worth is kept to while the purse hardly moves.
     pub last_chip: Shells,
+    /// Igloo 21 by the book, and its little pay.
+    #[serde(deserialize_with = "lenient")]
+    pub by_book: ByBook,
     /// The last round of the friends' table that was settled here.
     pub last_paid: u64,
     /// Rounds whose bet came back because the site was silent, the newest
@@ -610,6 +618,7 @@ impl Igloo {
                 table: save.table.clone(),
                 table_unit: save.table_unit,
                 last_chip: save.last_chip,
+                by_book: save.by_book.clone(),
                 held: save.held,
                 gave_up: save.gave_up.clone(),
                 bricks: save.bricks.clone(),

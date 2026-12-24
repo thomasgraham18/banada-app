@@ -9,6 +9,7 @@ use crate::shell::games::full_table::{
 };
 use bets::{No, Press};
 use banada_core::odds::Move;
+use crate::games::by_book;
 
 /// The side bets: name, what it pays, and the whole rule.
 const SIDES: [(&str, &str, &str); 3] = [
@@ -411,6 +412,7 @@ impl FriendsTable {
         };
         if let Some(judged) = judged {
             self.seen.push(Seen::Pick((answer.round, answer.beat.into()), judged));
+            desk.igloo.update(|i| by_book::picked(i, answer.round, answer.beat, judged.right(), judged.moved()));
         }
         let ask = Ask::Pick { round: answer.round, beat: answer.beat, play };
         let more = match play {

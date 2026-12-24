@@ -57,7 +57,12 @@ impl Judged {
         Judged { did, book: Move::Stand, total: 0, soft: false, pair: None, up: 1 }
     }
 
-    fn right(self) -> bool {
+    /// A move on the cards, not an answer to his ace.
+    pub fn moved(self) -> bool {
+        matches!(self.did, Did::Move(_))
+    }
+
+    pub fn right(self) -> bool {
         match self.did {
             Did::Move(m) => m == self.book,
             Did::Refused => true,

@@ -18,6 +18,7 @@ use super::{
     tonight::{Did, Judged},
     *,
 };
+use crate::games::by_book;
 use crate::shell::games::full_table::{self as ft, Dropped, Nudge, Pile, Place, Places, Spot, Width};
 
 mod draw;
@@ -176,6 +177,8 @@ impl Solo {
             more = show::chips_taken(&save.table).saturating_sub(s.taken);
             if s.stage < show::Stage::Counted {
                 less = show::chips_back(&save.table);
+                // Its little pay comes home with the chips.
+                shown.shells = shown.shells.saturating_sub(save.by_book.paid);
             }
         }
         let unit = save.table_unit;
@@ -545,7 +548,12 @@ impl Cards {
     /// A choice of yours: counted for tonight if the table took it.
     fn choose(&mut self, desk: &mut Desk, judged: Option<Judged>, change: impl FnOnce(&mut IglooSave)) {
         let before = desk.igloo.get().table.clone();
-        self.act(desk, change);
+        self.act(desk, |s| {
+            change(s);
+            if let Some(judged) = judged.filter(|_| s.table != before) {
+                by_book::chose(s, before.at(), judged.right(), judged.moved());
+            }
+        });
         if let Some(judged) = judged.filter(|_| desk.igloo.get().table != before) {
             self.tonight.choice(judged);
         }

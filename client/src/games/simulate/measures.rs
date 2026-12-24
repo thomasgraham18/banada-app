@@ -104,7 +104,7 @@ fn who(year: &Year) -> Section {
 }
 
 fn income(year: &Year) -> Section {
-    let shares = |by: &[Shells; 9], total: Shells| Source::ALL.iter().map(|s| format!("{:.1}%", percent(by[*s as usize], total))).collect::<Vec<_>>();
+    let shares = |by: &[Shells; 10], total: Shells| Source::ALL.iter().map(|s| format!("{:.1}%", percent(by[*s as usize], total))).collect::<Vec<_>>();
     let mut head = vec!["Player"];
     head.extend(Source::ALL.iter().map(|s| s.label()));
     let whole = year.now.iter().map(|p| {
@@ -119,7 +119,7 @@ fn income(year: &Year) -> Section {
         let p = year.player(id);
         let rows = (1..=12).map(|month| {
             let (from, to) = (p.at((month - 1) * 30).cloned().unwrap_or_default(), p.at(month * 30).cloned().unwrap_or_default());
-            let by: [Shells; 9] = std::array::from_fn(|i| to.by[i].saturating_sub(from.by[i]));
+            let by: [Shells; 10] = std::array::from_fn(|i| to.by[i].saturating_sub(from.by[i]));
             let mut row = vec![month.to_string()];
             row.extend(shares(&by, to.earned.saturating_sub(from.earned)));
             row

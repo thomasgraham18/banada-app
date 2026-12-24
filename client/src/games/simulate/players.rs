@@ -18,7 +18,7 @@ use crate::{
         blackjack as rules,
         decks,
         bricks::{self, Crew, Landmark, Memory, Ready, Tool},
-        economy,
+        by_book, economy,
         finishes::{self, Thing},
         levels, market,
         save::IglooSave,
@@ -181,12 +181,13 @@ pub(super) enum Source {
     Holdem,
     Pulse,
     Igloo21,
+    ByBook,
     Dues,
     GrowingUp,
 }
 
 impl Source {
-    pub(super) const ALL: [Source; 9] = [Source::Village, Source::Opening, Source::Hands, Source::GameRoom, Source::Holdem, Source::Pulse, Source::Igloo21, Source::Dues, Source::GrowingUp];
+    pub(super) const ALL: [Source; 10] = [Source::Village, Source::Opening, Source::Hands, Source::GameRoom, Source::Holdem, Source::Pulse, Source::Igloo21, Source::ByBook, Source::Dues, Source::GrowingUp];
 
     pub(super) fn label(self) -> &'static str {
         match self {
@@ -197,6 +198,7 @@ impl Source {
             Source::Holdem => "Hold'em",
             Source::Pulse => "Polar Pulse",
             Source::Igloo21 => "Igloo 21 wins",
+            Source::ByBook => "Igloo 21 by the book",
             Source::Dues => "Game nights",
             Source::GrowingUp => "Growing up",
         }
@@ -211,7 +213,7 @@ pub(super) struct Day {
     pub purse: Shells,
     pub earned: Shells,
     pub spent: Shells,
-    pub by: [Shells; 9],
+    pub by: [Shells; 10],
     pub pages: u32,
     /// Levels bought, over all prestiges.
     pub levels: u32,
@@ -265,7 +267,7 @@ pub(super) struct Player {
     /// Every shell that came in and went out, as the functions said.
     pub earned: Shells,
     pub spent: Shells,
-    by: [Shells; 9],
+    by: [Shells; 10],
     /// The calendar day, and the time in seconds since 1970.
     pub day: u32,
     pub now: u64,
@@ -322,7 +324,7 @@ impl Player {
             rng: Rng(habit.id.bytes().fold(7, |h, b| h * 31 + u64::from(b))),
             earned: Shells::ZERO,
             spent: Shells::ZERO,
-            by: [Shells::ZERO; 9],
+            by: [Shells::ZERO; 10],
             day: 0,
             now: midnight(1),
             visits_this_week: (0, 0),
@@ -617,6 +619,7 @@ impl Player {
             if should != self.save.shells {
                 self.broke(format!("Igloo 21 said {gain}, the purse went from {before} to {}", self.save.shells));
             }
+            self.booked();
             g.played(gain);
         }
         g.end_day();
@@ -647,7 +650,14 @@ impl Player {
                     self.broke(format!("Igloo 21 said {gain}, the purse went from {before} to {}", self.save.shells));
                 }
             }
+            self.booked();
         }
+    }
+
+    /// The little pay for a hand by the book.
+    fn booked(&mut self) {
+        let paid = by_book::table_over(&mut self.save);
+        self.earn(Source::ByBook, paid);
     }
 
     fn broke(&mut self, what: String) {
@@ -980,6 +990,7 @@ pub(super) fn play_out(save: &mut IglooSave) -> Option<i64> {
     while let Some(round) = save.table.current().filter(|_| save.table.playing()) {
         let cards = &round.hands[round.active()?].cards;
         let step = by_the_book(cards, round.dealer[0], rules::can_double(save), rules::can_split(save), rules::can_surrender(save));
+        by_book::chose(save, save.table.at(), true, true);
         match step {
             Move::Hit => rules::hit(save),
             Move::Stand => rules::stand(save),

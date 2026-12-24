@@ -23,6 +23,7 @@ fn at_todays_chip(save: &mut IglooSave, deal: impl FnOnce(&mut IglooSave) -> Res
         save.table_unit = had;
     } else {
         save.last_chip = save.table_unit;
+        super::by_book::dealt(save);
     }
     dealt
 }
