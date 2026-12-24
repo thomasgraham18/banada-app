@@ -8,7 +8,11 @@ use banada_core::{
     pretend::{hat_word, Chosen, HatWord},
     ranks::{self, Branch, Envelope},
 };
-use banada_ui::{self as kit, buddy::Hat};
+use banada_ui::{
+    self as kit,
+    buddy::{same_spot, Hat},
+    Item,
+};
 use eframe::egui::{self, RichText};
 
 use crate::theme::*;
@@ -22,6 +26,8 @@ pub fn first() -> Chosen {
         starborn: false,
         look: 0,
         hat: None,
+        wear: None,
+        crown: 0,
         glow: Glow::ALL[0],
         aura: Aura::of("pretend"),
         branch: None,
@@ -79,6 +85,20 @@ pub fn draw(ui: &mut egui::Ui, chosen: &mut Chosen) {
             Hat::ALL.into_iter().find(|h| Some(hat_word(h.word())) == word).map_or("None".into(), |h| h.label().into())
         });
     }
+    let item_of = |word: Option<HatWord>| Item::ALL.iter().copied().find(|i| Some(hat_word(i.label())) == word);
+    let worn: Vec<Option<HatWord>> = std::iter::once(None).chain(Item::ALL.iter().filter(|i| i.is_worn()).map(|i| Some(hat_word(i.label())))).collect();
+    let before = chosen.wear;
+    pick(ui, "Market wear", &mut chosen.wear, &worn, |word| item_of(word).map_or("None".into(), |i| i.label().into()));
+    // Two things for one spot: the one just picked stays.
+    let hat = Hat::ALL.into_iter().find(|h| Some(hat_word(h.word())) == chosen.hat);
+    if hat.zip(item_of(chosen.wear)).is_some_and(|(hat, item)| same_spot(hat, item)) {
+        if chosen.wear != before {
+            chosen.hat = None;
+        } else {
+            chosen.wear = None;
+        }
+    }
+    pick(ui, "Crown", &mut chosen.crown, &[0, 1, 2], |crown| ["None", "Hands of the day", "Game Night"][usize::from(crown.min(2))].into());
     pick(ui, "Colour", &mut chosen.glow, Glow::ALL, |g| g.label().into());
     pick(ui, "Aura shape", &mut chosen.aura.shape, Shape::ALL, |v| v.label().into());
     pick(ui, "Aura moves", &mut chosen.aura.motion, Motion::ALL, |v| v.label().into());

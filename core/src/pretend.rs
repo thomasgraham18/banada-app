@@ -86,6 +86,12 @@ pub struct Chosen {
     /// The hat's word.
     #[serde(default)]
     pub hat: Option<HatWord>,
+    /// Something from the Snow Market to wear, by its word (as `hat_word`).
+    #[serde(default)]
+    pub wear: Option<HatWord>,
+    /// 1: the crown of the hands of the day. 2: Game Night's. 0: none.
+    #[serde(default)]
+    pub crown: u8,
     pub glow: Glow,
     pub aura: Aura,
     /// A branch other than their animal's.

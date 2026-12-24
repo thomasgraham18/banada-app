@@ -320,6 +320,11 @@ impl Default for Friends {
     }
 }
 
+/// The crown the owner gave a pretend friend: see `Chosen::crown`.
+fn pretend_crown() -> u8 {
+    crate::services::pretend::get().and_then(|p| p.chosen).map_or(0, |c| c.crown)
+}
+
 impl Friends {
     fn with(send: Send) -> Self {
         let (tx, rx) = mpsc::channel();
@@ -505,13 +510,13 @@ impl Friends {
 
     /// Does the player wear the crown of the hands of the day?
     pub fn crown(&self) -> bool {
-        self.crown
+        self.crown || pretend_crown() == 1
     }
 
     /// Is the Lucky Tusk the player's?
     /// Does the player wear Game Night's crown?
     pub fn night_crown(&self) -> bool {
-        self.night_crown
+        self.night_crown || pretend_crown() == 2
     }
 
     pub fn tusk(&self) -> bool {
@@ -520,7 +525,7 @@ impl Friends {
 
     /// Does this friend? (By lineup key; empty is the player.)
     pub fn crowned(&self, key: &str) -> bool {
-        if key.is_empty() { self.crown || self.night_crown } else { self.list.iter().any(|f| f.key == key && (f.crown || f.night_crown)) }
+        if key.is_empty() { self.crown() || self.night_crown() } else { self.list.iter().any(|f| f.key == key && (f.crown || f.night_crown)) }
     }
 
     /// The species other friends hold, as of the last answer: a new buddy

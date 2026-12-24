@@ -497,6 +497,12 @@ impl App {
         });
         let rank = crate::games::levels::Rank { level: chosen.level, prestige: chosen.prestige, master: chosen.master };
         self.games.pretend_rank(rank, chosen.envelope);
+        let wear = chosen.wear.and_then(|word| banada_ui::Item::ALL.iter().copied().find(|i| banada_core::pretend::hat_word(i.label()) == word));
+        if let Some(item) = wear {
+            // Theirs, or it would be taken off again.
+            self.games.pretend_owns(item);
+            self.settings.update(|s| s.buddy.wear = Some(item));
+        }
     }
 
     fn owner(&self) -> String {
