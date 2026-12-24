@@ -28,6 +28,7 @@ mod modsettings;
 pub mod motd;
 mod page;
 mod players;
+pub mod ready;
 mod settings;
 pub mod theme;
 mod update;
@@ -94,6 +95,16 @@ pub struct Settings {
     /// No automatic backup when nobody has played since the last one.
     #[serde(default = "yes", rename = "mc_backup_skip_idle")]
     pub backup_skip_idle: bool,
+    /// Automatic backups also keep one a day for this many days.
+    #[serde(default = "default_backup_days", rename = "mc_backup_days")]
+    pub backup_days: u32,
+    /// "Tell me when they're ready": mods that block a Minecraft update.
+    #[serde(default, rename = "mc_ready_for", skip_serializing_if = "Option::is_none")]
+    pub ready: Option<ready::ReadyAsk>,
+}
+
+fn default_backup_days() -> u32 {
+    mcbackup::KEEP_DAYS as u32
 }
 
 fn default_backup_keep() -> u32 {
@@ -127,6 +138,8 @@ impl Default for Settings {
             backup_hours: 0,
             backup_keep: default_backup_keep(),
             backup_skip_idle: true,
+            backup_days: default_backup_days(),
+            ready: None,
         }
     }
 }
@@ -249,6 +262,8 @@ pub struct McServerUi {
     /// "New server" is open.
     create: Option<create::CreateUi>,
     update: update::UpdateUi,
+    ready: ready::ReadyUi,
+    page: page::PageUi,
     /// When the current process was started (to find its crash report).
     started_at: Option<SystemTime>,
     /// The crash report of the last crash: (file, first lines).
@@ -483,7 +498,7 @@ impl McServerUi {
     pub fn tail(&self, n: usize) -> Vec<String> {
         let Some(process) = &self.process else { return Vec::new() };
         process.with_console(|c| {
-            let lines: Vec<String> = c.lines().map(|l| l.text.clone()).collect();
+            let lines: Vec<String> = c.lines().filter(|l| !l.quiet).map(|l| l.text.clone()).collect();
             lines[lines.len().saturating_sub(n)..].to_vec()
         })
     }
@@ -535,6 +550,7 @@ fn tick(page: &mut McServerUi, s: &mut Settings) {
     create::tick(page, s);
     update::tick(page, s);
     backups::tick(page, s);
+    ready::tick(page, s);
     players::tick(page, s.server.as_deref());
     if let Some(folder) = &s.server {
         friends::tick(page, folder);
@@ -1353,6 +1369,7 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
             start(page, s);
         }
         Do::Stop => {
+            page.live.call_off();
             helper::stopped(page);
             page.restart_after_stop = false;
             page.start_after_backup = false;

@@ -207,6 +207,11 @@ pub fn is_auto(file: &str, level_name: &str) -> bool {
 /// (at least one), and the newest of each of the last [`KEEP_DAYS`] days that
 /// have one. Nothing else in the folder is touched. Returns what was deleted.
 pub fn prune(server: &Path, level_name: &str, latest: usize) -> Vec<String> {
+    prune_days(server, level_name, latest, KEEP_DAYS)
+}
+
+/// [`prune`], keeping one a day for `keep_days` days.
+pub fn prune_days(server: &Path, level_name: &str, latest: usize, keep_days: usize) -> Vec<String> {
     let dir = server.join(BACKUPS_FOLDER);
     let files: Vec<String> = list_backups(server).into_iter().map(|b| b.file).collect();
     let mut auto: Vec<(&str, u32, &String)> =
@@ -216,7 +221,7 @@ pub fn prune(server: &Path, level_name: &str, latest: usize) -> Vec<String> {
     let mut deleted = Vec::new();
     for (i, (stamp, _, file)) in auto.into_iter().enumerate() {
         let day = &stamp[..10];
-        let newest_of_day = !days.contains(&day) && days.len() < KEEP_DAYS;
+        let newest_of_day = !days.contains(&day) && days.len() < keep_days;
         if newest_of_day {
             days.push(day);
         }
@@ -224,6 +229,7 @@ pub fn prune(server: &Path, level_name: &str, latest: usize) -> Vec<String> {
             continue;
         }
         if fs::remove_file(dir.join(file)).is_ok() {
+            crate::mcnotes::remove(server, file);
             deleted.push(file.clone());
         }
     }

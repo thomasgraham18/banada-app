@@ -5,7 +5,7 @@
 //! must be running.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::Path,
     time::{Duration, Instant},
 };
@@ -22,23 +22,25 @@ use crate::theme::*;
 #[derive(Default)]
 pub(super) struct PlayersUi {
     pub online: Online,
+    /// When each of them joined, as far as this panel saw.
+    pub(super) joined: BTreeMap<String, Instant>,
     /// Filters the list; a new name can be added from it.
-    name: String,
+    pub(super) name: String,
     /// Whose buttons are on the right.
-    picked: Option<String>,
+    pub(super) picked: Option<String>,
     /// Ban or operator, waiting for a yes.
     confirm: Option<(Action, String)>,
     /// Words for "Message" and "Big words".
-    words: String,
+    pub(super) words: String,
     /// What was last pressed, so a press is seen to do something.
-    said: Option<String>,
+    pub(super) said: Option<String>,
     /// Asked where somebody died: their name, mine, and when.
     death: Option<(String, String, Instant)>,
     /// The server's own `help` answer, for "All commands".
-    help: BTreeSet<String>,
+    pub(super) help: BTreeSet<String>,
     help_asked: Option<Instant>,
-    search: String,
-    command: String,
+    pub(super) search: String,
+    pub(super) command: String,
     files: Option<Files>,
     /// After a command: read the files often until then, because the server
     /// writes ops.json and the like a moment after it answers.
@@ -53,18 +55,18 @@ const WATCH_AFTER_COMMAND: Duration = Duration::from_secs(8);
 
 /// The names in the server's player files, and when they were read.
 #[derive(Clone)]
-struct Files {
-    whitelist: Vec<String>,
-    ops: Vec<String>,
-    banned: Vec<String>,
+pub(super) struct Files {
+    pub(super) whitelist: Vec<String>,
+    pub(super) ops: Vec<String>,
+    pub(super) banned: Vec<String>,
     /// What another program asked for, and what we did about it.
-    friends: mcfriends::Record,
+    pub(super) friends: mcfriends::Record,
     /// Somebody is asking for friends on the whitelist.
-    asked: bool,
+    pub(super) asked: bool,
     /// Those friends' Minecraft names and what to call them.
-    wanted: Vec<mcfriends::Friend>,
-    frozen: BTreeSet<String>,
-    spawn: Option<[i32; 3]>,
+    pub(super) wanted: Vec<mcfriends::Friend>,
+    pub(super) frozen: BTreeSet<String>,
+    pub(super) spawn: Option<[i32; 3]>,
     read: Instant,
 }
 
@@ -72,11 +74,17 @@ impl PlayersUi {
     /// A new process: nobody is online yet.
     pub(super) fn reset(&mut self) {
         self.online = Online::default();
+        self.joined.clear();
         self.files = None;
         self.death = None;
         self.help.clear();
         self.help_asked = None;
         self.said = None;
+    }
+
+    /// Show this one's buttons.
+    pub(super) fn pick(&mut self, name: &str) {
+        self.picked = Some(name.to_owned());
     }
 
     /// Read the files again soon (after a command changed them).
@@ -128,6 +136,15 @@ pub(super) fn tick(page: &mut McServerUi, folder: Option<&Path>) {
                 if read_frozen(folder).contains(name) {
                     commands.extend(mcactions::commands(Act::Freeze, name, None).unwrap_or_default());
                 }
+            }
+            match &event {
+                mcplayers::PlayerEvent::Joined(name) => {
+                    players.joined.insert(name.clone(), Instant::now());
+                }
+                mcplayers::PlayerEvent::Left(name) => {
+                    players.joined.remove(name);
+                }
+                _ => {}
             }
             players.online.apply(event);
         }
@@ -246,29 +263,29 @@ fn known(online: &BTreeSet<String>, files: &Files) -> Vec<String> {
     all
 }
 
-fn has(names: &[String], name: &str) -> bool {
+pub(super) fn has(names: &[String], name: &str) -> bool {
     names.iter().any(|n| n.eq_ignore_ascii_case(name))
 }
 
 /// What the two columns are drawn from.
-struct View {
-    alive: bool,
-    online: BTreeSet<String>,
-    files: Files,
-    all: Vec<String>,
+pub(super) struct View {
+    pub(super) alive: bool,
+    pub(super) online: BTreeSet<String>,
+    pub(super) files: Files,
+    pub(super) all: Vec<String>,
     /// The owner's own player, if picked.
-    me: Option<String>,
-    online_mode: bool,
-    problem: Option<String>,
-    white_on: bool,
+    pub(super) me: Option<String>,
+    pub(super) online_mode: bool,
+    pub(super) problem: Option<String>,
+    pub(super) white_on: bool,
 }
 
 impl View {
-    fn is_online(&self, name: &str) -> bool {
+    pub(super) fn is_online(&self, name: &str) -> bool {
         self.alive && self.online.contains(name)
     }
 
-    fn tags(&self, name: &str) -> String {
+    pub(super) fn tags(&self, name: &str) -> String {
         let mut tags = Vec::new();
         if self.me.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(name)) {
             tags.push("you".to_owned());
@@ -304,14 +321,15 @@ fn act(ui: &mut egui::Ui, todo: &mut Option<Do>, view: &View, name: &str, act: A
     }
 }
 
-pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &Settings, folder: &Path) -> Option<Do> {
-    let mut todo = None;
+/// Everyone the tab shows, with the player files read again when they are
+/// old, and somebody picked. Both looks of the tab draw from this.
+pub(super) fn view(page: &mut McServerUi, s: &Settings, folder: &Path) -> Option<View> {
     let alive = page.alive();
     // egui only redraws on input, so ask for a redraw ourselves: that keeps
     // the lists in step with the files (an op removed from the console, or
     // by our own buttons) without leaving the tab and coming back.
     let every = page.players.read_every();
-    ui.ctx().request_repaint_after(every);
+    page.egui.request_repaint_after(every);
     let level = page.info().and_then(|i| i.properties.as_ref()).and_then(|p| p.get("level-name"));
     let level = level.map_or_else(|| "world".to_owned(), |v| v.to_string());
     let stale = page.players.files.as_ref().is_none_or(|f| f.read.elapsed() >= every);
@@ -352,6 +370,13 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &Settings, folde
         let other = view.all.iter().find(|n| view.me.as_deref() != Some(n.as_str()));
         players.picked = other.or(view.all.first()).cloned();
     }
+    Some(view)
+}
+
+pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &Settings, folder: &Path) -> Option<Do> {
+    let mut todo = None;
+    let view = view(page, s, folder)?;
+    let players = &mut page.players;
 
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         let sides = [(kit::Side::Left, kit::Side::Left), (kit::Side::Right, kit::Side::Right)];

@@ -15,10 +15,8 @@ use mccp_core::{
     mcserver::Loader,
 };
 
-use super::McServerUi;
+use super::{McServerUi, EULA_URL};
 use crate::{theme::*, Settings};
-
-const EULA_URL: &str = "https://aka.ms/MinecraftEULA";
 
 type Releases = Result<Vec<String>, String>;
 
@@ -29,31 +27,130 @@ enum Msg {
 
 #[derive(Default)]
 pub(super) struct CreateUi {
-    kind: Option<Loader>,
+    pub(super) kind: Option<Loader>,
     /// The releases for each kind asked about so far (by its label).
-    versions: BTreeMap<&'static str, Result<Vec<String>, String>>,
+    pub(super) versions: BTreeMap<&'static str, Result<Vec<String>, String>>,
     asking: Option<(&'static str, Receiver<Releases>)>,
-    version: String,
-    name: String,
+    pub(super) version: String,
+    pub(super) name: String,
     /// The folder the new server's folder is made in.
-    parent: Option<PathBuf>,
-    eula: bool,
-    pack: Option<(PathBuf, String, Loader, String)>,
+    pub(super) parent: Option<PathBuf>,
+    pub(super) eula: bool,
+    pub(super) pack: Option<(PathBuf, String, Loader, String)>,
     running: Option<Receiver<Msg>>,
-    step: String,
-    error: Option<String>,
+    pub(super) step: String,
+    pub(super) error: Option<String>,
     /// The Java picked for the server being made.
-    java: Option<PathBuf>,
+    pub(super) java: Option<PathBuf>,
 }
 
 impl CreateUi {
-    fn kind(&self) -> Loader {
+    pub(super) fn kind(&self) -> Loader {
         self.kind.unwrap_or(Loader::Fabric)
     }
 
     pub(super) fn busy(&self) -> bool {
         self.running.is_some()
     }
+}
+
+impl CreateUi {
+    /// Beside the server already chosen.
+    pub(super) fn default_parent(&mut self, chosen: Option<&PathBuf>, others: &[PathBuf]) {
+        if self.parent.is_none() {
+            self.parent = chosen.or(others.first()).and_then(|f| f.parent()).map(PathBuf::from);
+        }
+    }
+
+    /// Fetch the releases of the chosen kind, once.
+    pub(super) fn ask_versions(&mut self, egui: &egui::Context) {
+        let key = self.kind().label();
+        if !self.versions.contains_key(key) && self.asking.is_none() {
+            let (tx, rx) = mpsc::channel();
+            let egui = egui.clone();
+            let kind = self.kind();
+            std::thread::spawn(move || {
+                let _ = tx.send(mccreate::versions(kind).map(|v| v.0).map_err(|e| e.to_string()));
+                egui.request_repaint();
+            });
+            self.asking = Some((key, rx));
+        }
+    }
+
+    /// Start from a Modrinth pack, chosen in a file box.
+    pub(super) fn choose_pack(&mut self) {
+        let Some(path) = rfd::FileDialog::new().add_filter("Modrinth pack", &["mrpack"]).pick_file() else { return };
+        match Pack::read(&path) {
+            Ok(p) => {
+                if self.name.is_empty() {
+                    self.name = p.name.clone();
+                }
+                self.pack = Some((path, p.name.clone(), p.kind, p.minecraft.clone()));
+                self.error = None;
+            }
+            Err(e) => self.error = Some(e.to_string()),
+        }
+    }
+
+    /// Choose the folder the new server's folder is made in.
+    pub(super) fn choose_parent(&mut self) {
+        if let Some(p) = rfd::FileDialog::new().set_title("Make the server's folder in\u{2026}").pick_folder() {
+            self.parent = Some(p);
+        }
+    }
+
+    /// The Minecraft the new server will run.
+    pub(super) fn minecraft(&self) -> String {
+        self.pack.as_ref().map_or_else(|| self.version.clone(), |p| p.3.clone())
+    }
+
+    /// Where it goes.
+    pub(super) fn folder(&self) -> Option<PathBuf> {
+        self.parent.as_ref().map(|p| p.join(folder_name(&self.name)))
+    }
+
+    /// Is everything filled in (Java found, too)?
+    pub(super) fn ready(&self, java: Option<&PathBuf>) -> bool {
+        self.eula && java.is_some() && self.parent.is_some() && !self.name.trim().is_empty() && !self.minecraft().is_empty()
+    }
+
+    /// Make the server, on a thread of its own.
+    pub(super) fn begin(&mut self, java: PathBuf, taken: &[u16], egui: &egui::Context) {
+        let Some(folder) = self.folder() else { return };
+        let new = NewServer {
+            kind: self.kind(),
+            minecraft: self.minecraft(),
+            loader_version: None,
+            folder,
+            name: self.name.trim().to_owned(),
+            eula: self.eula,
+            pack: self.pack.as_ref().map(|p| p.0.clone()),
+            port: free_port(taken),
+        };
+        self.java = Some(java.clone());
+        self.error = None;
+        self.step = "Starting\u{2026}".to_owned();
+        let (tx, rx) = mpsc::channel();
+        let egui = egui.clone();
+        std::thread::spawn(move || {
+            let result = mccreate::create(&new, &java, &mut |step| {
+                let _ = tx.send(Msg::Step(step.to_owned()));
+                egui.request_repaint();
+            });
+            let _ = tx.send(Msg::Done(result.map_err(|e| e.to_string())));
+            egui.request_repaint();
+        });
+        self.running = Some(rx);
+    }
+}
+
+/// The newest Java found that is new enough.
+pub(super) fn java_for(minecraft: &str, javas: Option<&[mcprocess::JavaInstall]>) -> Option<PathBuf> {
+    if minecraft.is_empty() {
+        return None;
+    }
+    let need = mcprocess::required_java(minecraft);
+    javas?.iter().find(|j| j.major.is_some_and(|m| m >= need)).map(|j| j.path.clone())
 }
 
 /// The folder name for a server called `name`.
@@ -145,10 +242,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &Settings) {
     let mut cancel = false;
     let Some(c) = &mut page.create else { return };
     let busy = c.busy();
-    if c.parent.is_none() {
-        // Beside the server already chosen.
-        c.parent = s.server.as_ref().or(page.others.folders.first()).and_then(|f| f.parent()).map(PathBuf::from);
-    }
+    c.default_parent(s.server.as_ref(), &page.others.folders);
 
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         let kind = c.kind();
@@ -179,16 +273,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &Settings) {
                 );
                 ui.add_space(6.0);
                 let key = c.kind().label();
-                if !c.versions.contains_key(key) && c.asking.is_none() {
-                    let (tx, rx) = mpsc::channel();
-                    let egui = egui.clone();
-                    let kind = c.kind();
-                    std::thread::spawn(move || {
-                        let _ = tx.send(mccreate::versions(kind).map(|v| v.0).map_err(|e| e.to_string()));
-                        egui.request_repaint();
-                    });
-                    c.asking = Some((key, rx));
-                }
+                c.ask_versions(&egui);
                 match c.versions.get(key) {
                     None => {
                         ui.spinner();
@@ -221,35 +306,22 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &Settings) {
                         c.pack = None;
                     }
                 } else if outline_button(ui, "Start from a Modrinth pack…", !busy) {
-                    if let Some(path) = rfd::FileDialog::new().add_filter("Modrinth pack", &["mrpack"]).pick_file() {
-                        match Pack::read(&path) {
-                            Ok(p) => {
-                                if c.name.is_empty() {
-                                    c.name = p.name.clone();
-                                }
-                                c.pack = Some((path, p.name.clone(), p.kind, p.minecraft.clone()));
-                                c.error = None;
-                            }
-                            Err(e) => c.error = Some(e.to_string()),
-                        }
-                    }
+                    c.choose_pack();
                 }
             });
         });
         ui.add_space(12.0);
 
-        let minecraft = c.pack.as_ref().map_or_else(|| c.version.clone(), |p| p.3.clone());
+        let minecraft = c.minecraft();
         kit::card(ui, |ui| {
             field_label(ui, "Name");
             text_field_hint(ui, &mut c.name, !busy, "The boys");
             ui.add_space(8.0);
             field_label(ui, "Where");
-            let folder = c.parent.as_ref().map(|p| p.join(folder_name(&c.name)));
+            let folder = c.folder();
             ui.horizontal(|ui| {
                 if outline_button(ui, "Choose…", !busy) {
-                    if let Some(p) = rfd::FileDialog::new().set_title("Make the server's folder in…").pick_folder() {
-                        c.parent = Some(p);
-                    }
+                    c.choose_parent();
                 }
                 let text = folder.map_or_else(|| "Pick where its folder goes.".to_owned(), |f| f.display().to_string());
                 ui.add(egui::Label::new(RichText::new(text).font(mono(12.0)).color(kit::pal::text_body())).truncate());
@@ -259,7 +331,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &Settings) {
 
         // Java: the newest found that is new enough.
         let need = (!minecraft.is_empty()).then(|| mcprocess::required_java(&minecraft));
-        let java = need.and_then(|need| javas.as_ref()?.iter().find(|j| j.major.is_some_and(|m| m >= need)).map(|j| j.path.clone()));
+        let java = java_for(&minecraft, javas.as_deref());
         kit::card(ui, |ui| {
             match (need, &java, &javas) {
                 (Some(need), Some(_), _) => {
@@ -297,34 +369,11 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &Settings) {
             });
             return;
         }
-        let ready = c.eula && java.is_some() && c.parent.is_some() && !c.name.trim().is_empty() && !minecraft.is_empty();
+        let ready = c.ready(java.as_ref());
         ui.horizontal(|ui| {
             if primary_button(ui, "Create server", ready) {
-                if let (Some(java), Some(parent)) = (java.clone(), c.parent.clone()) {
-                    let new = NewServer {
-                        kind: c.kind(),
-                        minecraft: minecraft.clone(),
-                        loader_version: None,
-                        folder: parent.join(folder_name(&c.name)),
-                        name: c.name.trim().to_owned(),
-                        eula: c.eula,
-                        pack: c.pack.as_ref().map(|p| p.0.clone()),
-                        port: free_port(&taken),
-                    };
-                    c.java = Some(java.clone());
-                    c.error = None;
-                    c.step = "Starting…".to_owned();
-                    let (tx, rx) = mpsc::channel();
-                    let egui = egui.clone();
-                    std::thread::spawn(move || {
-                        let result = mccreate::create(&new, &java, &mut |step| {
-                            let _ = tx.send(Msg::Step(step.to_owned()));
-                            egui.request_repaint();
-                        });
-                        let _ = tx.send(Msg::Done(result.map_err(|e| e.to_string())));
-                        egui.request_repaint();
-                    });
-                    c.running = Some(rx);
+                if let Some(java) = java.clone() {
+                    c.begin(java, &taken, &egui);
                 }
             }
             cancel = outline_button(ui, "Cancel", true);
