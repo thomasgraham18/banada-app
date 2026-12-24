@@ -36,10 +36,11 @@ impl Marks {
     }
 
     fn of(painter: &Painter, place: &lineup::Place, font: egui::FontId) -> Marks {
-        let standing = place.standing.as_ref();
+        let standing = place.shown();
+        let standing = standing.as_ref();
         Marks {
             tag: standing.map_or(0.0, |s| levels::rank_tag_width(painter, EMBLEM, s) + GAP),
-            rank: standing.map(|s| levels::rank_mark(painter, place.card.buddy.species, s, font, kit::pal::warm_white())),
+            rank: standing.map(|s| levels::rank_mark(painter, place.dressed().branch(), s, font, kit::pal::warm_white())),
             court: place.court,
             // While they are in, their buddy wears it.
             crown: place.crown && !place.here,
@@ -58,8 +59,8 @@ impl Marks {
     /// be asked for.
     fn paint(self, painter: &Painter, place: &lineup::Place, name: Rect) -> Option<(Rect, &'static str)> {
         let left = pos2(name.left() - self.lead(), name.center().y);
-        if let Some(standing) = place.standing.as_ref().filter(|_| self.tag > 0.0) {
-            levels::rank_tag(painter, left, EMBLEM, standing);
+        if let Some(standing) = place.shown().filter(|_| self.tag > 0.0) {
+            levels::rank_tag(painter, left, EMBLEM, &standing);
         }
         let bar = self.rank.and_then(|r| r.paint(painter, left + vec2(self.tag, 0.0)));
         let mut x = name.right() + MARK / 2.0;

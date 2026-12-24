@@ -84,6 +84,19 @@ mod editor_tests {
         save.edit(&Edit { set_stage: true, ..Edit::default() }, 600);
         assert_eq!((save.made.stage, save.made.buddy), (None, Some(buddy)));
     }
+
+    #[test]
+    fn the_owners_edit_puts_things_on_for_show_and_takes_them_off() {
+        let mut save = BuddySave::default();
+        let worn = Worn { alien: true, look: 2, ..Worn::default() };
+        save.edit(&Edit { worn: Some(worn), ..Edit::default() }, 500);
+        assert_eq!((save.made.worn, save.made.at), (Some(worn), 500));
+        // An edit that says nothing of it leaves it on.
+        save.edit(&Edit::default(), 600);
+        assert_eq!(save.made.worn, Some(worn));
+        save.edit(&Edit { worn: Some(Worn::default()), ..Edit::default() }, 700);
+        assert_eq!((save.made.worn, save.made.at), (None, 700));
+    }
 }
 
 /// Which page the app opens on.

@@ -147,6 +147,7 @@ pub fn draw(ui: &mut egui::Ui, key: &str, f: &mut EditForm) -> Option<Gift> {
             star: false,
             alien: false,
             look: 0,
+            worn_branch: None,
             buddy: f.now.buddy,
             stage: f.now.stage.unwrap_or(f.natural),
             hat: f.now.wearing.filter(|_| f.now.stage.unwrap_or(f.natural) > Stage::Hatchling),

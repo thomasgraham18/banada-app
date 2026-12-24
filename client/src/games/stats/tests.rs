@@ -160,7 +160,7 @@ fn a_round_for_the_pot_once() {
 
 #[test]
 fn a_solo_holdem_hand_counts_once() {
-    let pal = |key: &str| Pal { key: key.into(), name: key.into(), buddy: banada_core::buddy::Buddy::of(key), stage: banada_core::buddy::Stage::Grown, hat: None, skill: 1 };
+    let pal = |key: &str| Pal { key: key.into(), name: key.into(), buddy: banada_core::buddy::Buddy::of(key), stage: banada_core::buddy::Stage::Grown, hat: None, skill: 1, worn: None };
     let mut save = IglooSave::default();
     save.poker.solo = Some(Solo::start(3, vec![Some(pal("a")), Some(pal("b"))]));
     let mut solo = save.poker.solo.clone().unwrap();

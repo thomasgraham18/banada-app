@@ -1074,7 +1074,7 @@ impl App {
         let b = buddy::of(settings).buddy;
         Some((
             format!("{}{}", discord::BUDDY_PICTURES, buddy_picture(&b)),
-            format!("{}, {}", settings.buddy.name, b.species.label()),
+            format!("{}, {}", settings.buddy.name, buddy::of(settings).animal()),
         ))
     }
 

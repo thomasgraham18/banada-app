@@ -444,6 +444,14 @@ pub struct Card {
     pub pulse: Vec<NightBest>,
 }
 
+impl Card {
+    /// `real` as it shows beside this buddy, with what it wears for show.
+    /// Boards and whoever leads go by `real`.
+    pub fn shown(&self, real: Option<Standing>) -> Option<Standing> {
+        real.map(|s| self.worn.map_or(s, |w| w.over(s)))
+    }
+}
+
 /// Worn for show on the owner's own buddy, set in Banada Admin: what is really
 /// theirs (animal, age, level) stays underneath and goes on counting.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]

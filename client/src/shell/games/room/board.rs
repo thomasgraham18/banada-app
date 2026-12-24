@@ -373,6 +373,10 @@ mod tests {
             friend("d", Some(of(2, 4, 0, 40, 4))),
         ];
         let mine = of(1, 10, 0, 900, 4);
+        // A rank worn for show moves nobody.
+        let mut friends = friends;
+        let rank = banada_core::buddy::WornRank { level: 50, prestige: 10, master: 99, envelope: None };
+        friends[3].card.worn = Some(banada_core::buddy::Worn { rank: Some(rank), ..Default::default() });
         let order = |board| ranked(board, mine, &friends).iter().map(|(place, who, _)| (*place, *who)).collect::<Vec<_>>();
         assert_eq!(order(Village::Richest), [(1, None), (1, Some(0)), (3, Some(2)), (3, Some(3))]);
         assert_eq!(order(Village::Level), [(1, Some(2)), (2, None), (3, Some(3)), (4, Some(0))]);

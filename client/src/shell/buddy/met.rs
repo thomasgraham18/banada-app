@@ -93,7 +93,7 @@ fn who(ui: &mut egui::Ui, room: Rect, scene: &Scene) {
     let b = &d.buddy;
     centred_row(&mut ui, "who", |ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        kit::tag(ui, b.species.label(), kit::accent());
+        kit::tag(ui, d.animal(), kit::accent());
         kit::tag(ui, b.glow.label(), glow_color(b.glow));
         kit::tag(ui, b.temper.label(), kit::pal::amber());
     });
