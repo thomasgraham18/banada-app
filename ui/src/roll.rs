@@ -157,7 +157,11 @@ impl Counter {
         } else {
             0.0
         };
-        let turning = self.turn(&face, part, self.to >= self.from, dt);
+        let up = self.to >= self.from;
+        let most = if words && self.to >= Shells::from(1_000_000u32) { self.to.long_steady() } else { digits(self.to) };
+        // Going up, the wheels together never say more than there will be.
+        let most = (up && most.find(' ').map_or("", |at| &most[at..]) == self.name).then_some(most);
+        let turning = self.turn(&face, part, up, most.as_deref(), dt);
         (face, turning)
     }
 
@@ -212,12 +216,21 @@ impl Counter {
     }
 
     /// Turn the wheels towards `text`, with `part` of one more on its way in.
-    /// True while any is still turning.
-    fn turn(&mut self, text: &str, part: f64, up: bool, dt: f32) -> bool {
+    /// A wheel waits while its next digit would make them say more than `most`:
+    /// the smaller ones are still on their way round. True while any is still
+    /// turning.
+    fn turn(&mut self, text: &str, part: f64, up: bool, most: Option<&str>, dt: f32) -> bool {
         // Each digit stands a moment before it gives way.
         let t = ((part as f32 - 0.4) / 0.6).clamp(0.0, 1.0);
         let mut carry = t * t * (3.0 - 2.0 * t);
-        self.wheels.truncate(text.chars().filter(char::is_ascii_digit).count());
+        let count = text.chars().filter(char::is_ascii_digit).count();
+        self.wheels.truncate(count);
+        if up && self.wheels.len() < count {
+            // A new digit in front: the smaller ones start on their own figures,
+            // or it would stand before what they still show.
+            self.wheels.clear();
+        }
+        let most: Option<Vec<u32>> = most.map(|m| m.chars().rev().filter_map(|c| c.to_digit(10)).collect());
         let mut turning = false;
         for (i, digit) in text.chars().rev().filter_map(|c| c.to_digit(10)).enumerate() {
             // As in a car: a wheel moves on while the one after it leaves its
@@ -230,15 +243,30 @@ impl Counter {
             };
             let left = if up { want - *wheel } else { *wheel - want }.rem_euclid(10.0);
             let by = if up { FASTEST } else { BACK } * dt;
-            if left <= by || left > 9.9 {
-                *wheel = want;
-            } else {
-                *wheel = (*wheel + if up { by } else { -by }).rem_euclid(10.0);
-                turning = true;
+            let there = left <= by || left > 9.9;
+            let before = *wheel;
+            *wheel = if there { want } else { (before + if up { by } else { -by }).rem_euclid(10.0) };
+            turning |= !there;
+            if let Some(most) = &most {
+                let after = std::mem::replace(&mut self.wheels[i], before);
+                let already = says_more(&self.wheels, most);
+                self.wheels[i] = after;
+                if !already && says_more(&self.wheels, most) {
+                    self.wheels[i] = before;
+                    turning = true;
+                }
             }
         }
         turning
     }
+}
+
+/// Do the wheels say more than the digits `most`, both from the right? One
+/// that is turning counts as the digit coming in.
+fn says_more(wheels: &[f32], most: &[u32]) -> bool {
+    let said = |i: usize| wheels.get(i).map_or(0, |w| w.ceil() as u32 % 10);
+    let all = wheels.len().max(most.len());
+    (0..all).rev().map(|i| (said(i), most.get(i).copied().unwrap_or(0))).find(|(a, b)| a != b).is_some_and(|(a, b)| a > b)
 }
 
 /// A total ready to lay out and paint.
@@ -436,14 +464,45 @@ mod tests {
     #[test]
     fn wheels_come_to_rest_on_the_number() {
         let mut c = Counter::at(0u32.into(), 0.0);
-        c.turn("1,299", 0.0, true, 0.016);
+        c.turn("1,299", 0.0, true, None, 0.016);
         // The last shell half in: all three wheels leave together.
-        assert!(!c.turn("1,299", 0.7, true, 0.1));
+        assert!(!c.turn("1,299", 0.7, true, None, 0.1));
         assert_eq!(c.wheels, [9.5, 9.5, 2.5, 1.0]);
         for _ in 0..600 {
-            c.turn("1,300", 0.0, true, 0.016);
+            c.turn("1,300", 0.0, true, None, 0.016);
         }
         assert_eq!(c.wheels, [0.0, 0.0, 3.0, 1.0]);
+    }
+
+    #[test]
+    fn a_win_never_reads_more_than_there_is() {
+        let read = |c: &Counter| c.wheels.iter().rev().fold(0u64, |n, w| n * 10 + w.ceil() as u64 % 10);
+        for (from, won) in [(44_480_000_000u64, 60_000_000u64), (45_500_000_000, 1_234_567_890), (998_000, 5_300), (99_999_900_000, 777_000_000), (7, 95)] {
+            for words in [false, true] {
+                let mut c = Counter::at(from.into(), 0.0);
+                // The village's income keeps coming in before and after the win.
+                let (mut purse, mut due, mut settled) = (from, 1.0, 0);
+                for frame in 0..900 {
+                    let now = f64::from(frame) / 60.0;
+                    if now >= due && now < 9.0 {
+                        purse += if due == 3.0 { won } else { won / 900 };
+                        c.aim(purse.into(), now);
+                        due += 1.0;
+                    }
+                    let (shown, part) = c.shown(now);
+                    let (face, turning) = c.face(shown, part, words, 1.0 / 60.0);
+                    let most = if face.contains(' ') { Shells::from(purse).long_steady() } else { digits(purse.into()) };
+                    let most: u64 = most.chars().filter(char::is_ascii_digit).collect::<String>().parse().unwrap();
+                    // Under a new name the figures are of another size.
+                    if Shells::from(purse).name() == shown.name() || !words {
+                        assert!(read(&c) <= most, "{from} + {won} at {now}: {} is over {most}", read(&c));
+                    }
+                    settled = if turning || shown != c.to { frame } else { settled };
+                }
+                assert!(settled < 60 * 12, "{from} + {won} is still turning at frame {settled}");
+                assert_eq!(c.shown(15.0).0, Shells::from(purse));
+            }
+        }
     }
 
     #[test]

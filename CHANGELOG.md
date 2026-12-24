@@ -26,6 +26,7 @@ Semantic Versioning.
 - Igloo 21 for the pot stands next to Igloo 21 in Mr. Walrus's game room.
 
 ### Fixed
+- After a win your shell total no longer reads too high for a moment while it counts up.
 - Your shells written as a number and a name ("1.070 million") now keep their width and roll as they
   count, so the icons beside them stay still.
 - A long level line no longer runs into the unit's name on the profile card.
