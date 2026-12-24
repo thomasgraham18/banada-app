@@ -119,6 +119,8 @@ pub(super) struct Scene {
     drag: Option<drag::Drag>,
     /// Your own stack, to play with.
     heap: toys::Heap,
+    /// Blackjacks bursting into chips: where, and since when.
+    bursts: Vec<(Spot, f64)>,
     faces: Vec<String>,
     /// How the player's cards look.
     pub look: Look,
@@ -191,7 +193,7 @@ impl Scene {
 
     /// Is anything on its way? (Mr. Walrus's breathing aside.)
     pub fn moving(&self) -> bool {
-        self.motion.moving() || self.flights.moving(self.now)
+        self.motion.moving() || self.flights.moving(self.now) || !self.bursts.is_empty()
     }
 
     /// Mr. Walrus begins a move, from its start even if he is in one.
@@ -339,10 +341,25 @@ impl Scene {
         draw::paint(painter, shapes, Xf { scale: vec2(w, h), shift: vec2(0.0, places.len(down) * h), ..Xf::about(about) });
     }
 
+    /// Where your winnings go: onto your stack, or to the purse if there is
+    /// none.
+    pub fn home(&self) -> Spot {
+        self.heap.home().map_or(Spot::Purse, |p| Spot::Stack(p.x.round() as i32, p.y.round() as i32))
+    }
+
+    /// A blackjack at `at`: it bursts into chips.
+    pub fn celebrate(&mut self, at: Spot) {
+        if self.moves {
+            self.bursts.push((at, self.now));
+            card_sounds::play(Cue::Burst, self.real);
+        }
+    }
+
     /// The end of a frame: the chips in the air, over everything, and the next
     /// frame asked for while anything moves.
     pub fn finish(&mut self, ui: &egui::Ui, places: &Places, say: &dyn Fn(u64) -> String) {
         self.flights.paint(ui.painter(), places, self.now, say);
+        toys::burst(ui.painter(), places, &mut self.bursts, self.now);
         self.jolt(ui);
         self.paint_note(ui, places);
         // Held by the hand, not by the table: a blow does not shake it.

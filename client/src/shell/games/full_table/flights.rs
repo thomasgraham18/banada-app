@@ -130,6 +130,7 @@ impl Flights {
         let cue = match (flight.knock, flight.to) {
             (Knock::Mint, _) => Cue::Win,
             (_, Spot::Purse) => Cue::Win,
+            (_, Spot::Stack(..)) => Cue::Land,
             (_, Spot::Walrus | Spot::RackMiddle | Spot::Pay) => Cue::Sweep,
             _ => Cue::Bet,
         };
@@ -161,6 +162,11 @@ impl Flights {
         for f in self.flying.iter_mut().filter(|f| f.onto == Some(pile) && now < f.lands()) {
             (f.onto, f.knock) = (None, Knock::None);
         }
+    }
+
+    /// When chips last came down on your stack, if a moment ago.
+    pub fn came_home(&self, now: f64) -> Option<f64> {
+        self.flying.iter().filter(|f| matches!(f.to, Spot::Stack(..))).map(Flight::lands).filter(|&t| now >= t && now < t + SQUASH).reduce(f64::max)
     }
 
     /// The table is cleared: nothing is in the air.

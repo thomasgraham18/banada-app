@@ -70,6 +70,8 @@ impl HandAt {
 pub(in crate::shell::games) enum Spot {
     /// The shells at the top right (`Places::purse`).
     Purse,
+    /// The top of your own stack, in units.
+    Stack(i32, i32),
     /// A chip of the rack.
     Rack(u8),
     /// Where the hand let go of chips it dragged, in units.
@@ -392,6 +394,7 @@ impl Places {
     pub fn spot_at(&self, spot: Spot) -> Pos2 {
         match spot {
             Spot::Purse => self.purse,
+            Spot::Stack(x, y) => pos2(x as f32, y as f32),
             Spot::Rack(i) => self.rack_chip(usize::from(i)),
             Spot::Held(x, y) => pos2(x as f32, y as f32),
             Spot::RackMiddle => pos2(self.cx, self.rack),

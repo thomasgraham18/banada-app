@@ -76,17 +76,19 @@ pub(in crate::shell::games) fn stack(ui: &mut egui::Ui, places: &Places, scene: 
         let at = places.at(face) - vec2(0.0, chips::sits(1) * size / 100.0);
         let mut shapes = chips::pile(&painter, at, size, &[colour], "");
         if !shadow {
-            shapes.remove(0);
+            let _ = shapes.remove(0);
         }
         painter.extend(shapes);
     };
     let mut order: Vec<usize> = (0..heap.piles.len()).collect();
     order.sort_by(|&a, &b| heap.piles[a].at.y.total_cmp(&heap.piles[b].at.y));
     let wound = heap.charged(now);
+    // Chips just came home: the piles give a little hop.
+    let hop = scene.flights.came_home(now).map_or(0.0, |t| (((now - t) / 0.3) as f32 * std::f32::consts::PI).sin() * d * 0.09);
     for i in order {
         let pile = &heap.piles[i];
         for (level, &colour) in pile.chips.iter().enumerate() {
-            chip(colour, pile.at - vec2(0.0, level as f32 * lift), level == 0);
+            chip(colour, pile.at - vec2(0.0, level as f32 * lift + hop * (level > 0) as u8 as f32), level == 0);
         }
     }
     if let Some(held) = &heap.held {

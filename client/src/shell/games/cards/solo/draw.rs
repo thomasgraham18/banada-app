@@ -52,7 +52,7 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     ice::wall(ui.painter(), places);
     solo.scene.walrus(ui.painter(), places);
     ice::table(ui.painter(), places);
-    let owns = u64::from(rules::chips_in(save.shells, solo.unit(save)));
+    let owns = u64::from(rules::chips_in(solo.purse(save).shells, solo.unit(save)));
     full_table::play_stack(ui, places, &mut solo.scene, owns);
     // The printed rules fold away while a headline is up, or a hand needs
     // their room.

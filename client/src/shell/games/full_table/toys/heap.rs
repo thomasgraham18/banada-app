@@ -110,15 +110,68 @@ impl Heap {
         if self.owns == owns && self.walls == walls && self.d == d {
             return;
         }
-        let tidy = self.owns != owns || self.d != d;
+        let anew = self.piles.is_empty() || self.d != d;
+        let changed = self.owns != owns;
         (self.owns, self.walls, self.d) = (owns.to_vec(), walls, d);
-        if tidy {
+        if anew {
             self.restack();
-        } else {
-            for i in 0..self.piles.len() {
-                self.piles[i].at = self.walls.inside(self.piles[i].at, d);
+            return;
+        }
+        for i in 0..self.piles.len() {
+            self.piles[i].at = self.walls.inside(self.piles[i].at, d);
+        }
+        if changed {
+            self.match_owns();
+        }
+    }
+
+    /// Chips came or went: the piles you have made stay as they are, and only
+    /// the difference is taken off or put on.
+    fn match_owns(&mut self) {
+        // What is in the air or in your fingers comes down first.
+        for c in std::mem::take(&mut self.air) {
+            self.land(vec![c.colour], c.at);
+        }
+        if let Some(h) = self.held.take() {
+            self.land(h.chips, h.at);
+        }
+        let mut short: Vec<(usize, u64)> = self.owns.clone();
+        for pile in self.piles.iter_mut().rev() {
+            for level in (0..pile.chips.len()).rev() {
+                let colour = pile.chips[level];
+                match short.iter_mut().find(|s| s.0 == colour && s.1 > 0) {
+                    Some(s) => s.1 -= 1,
+                    None => {
+                        pile.chips.remove(level);
+                    }
+                }
             }
         }
+        self.piles.retain(|p| !p.chips.is_empty());
+        let mut slots = self.slots(self.piles.len() + 8).into_iter();
+        for (colour, mut n) in short {
+            while n > 0 {
+                if let Some(pile) = self.piles.iter_mut().find(|p| p.chips.last() == Some(&colour) && (p.chips.len() as u64) < TALL) {
+                    pile.chips.push(colour);
+                } else {
+                    let free = slots.find(|&at| self.piles.iter().all(|p| p.at.distance(at) > self.d * 0.9));
+                    match free {
+                        Some(at) => self.piles.push(Pile { at, chips: vec![colour] }),
+                        // No room left: on the lowest pile.
+                        None => match self.piles.iter_mut().min_by_key(|p| p.chips.len()) {
+                            Some(pile) => pile.chips.push(colour),
+                            None => self.piles.push(Pile { at: self.walls.inside(Pos2::ZERO, self.d), chips: vec![colour] }),
+                        },
+                    }
+                }
+                n -= 1;
+            }
+        }
+    }
+
+    /// Where winnings go: the top of your first pile.
+    pub fn home(&self) -> Option<Pos2> {
+        self.piles.first().map(|p| p.at - vec2(0.0, p.chips.len() as f32 * self.lift()))
     }
 
     /// Neat again: a pile per colour, ten high at most, rows from the near edge.
@@ -134,6 +187,18 @@ impl Heap {
                 left -= take;
             }
         }
+        let slots = self.slots(piles.len());
+        self.piles.clear();
+        for (i, chips) in piles.into_iter().enumerate() {
+            match self.piles.get_mut(i % slots.len()) {
+                Some(pile) => pile.chips.extend(chips),
+                None => self.piles.push(Pile { at: slots[i % slots.len()], chips }),
+            }
+        }
+    }
+
+    /// Up to `want` places for neat piles, rows from the near edge.
+    fn slots(&self, want: usize) -> Vec<Pos2> {
         let d = self.d;
         let mut slots = Vec::new();
         let low = self.walls.parts.iter().map(|r| r.max.y).fold(0.0, f32::max);
@@ -141,10 +206,10 @@ impl Heap {
         let left = self.walls.parts.iter().map(|r| r.min.x).fold(f32::MAX, f32::min);
         let mut y = low - d * 0.45;
         let mut row = 0;
-        while y >= high + d && slots.len() < piles.len() {
+        while y >= high + d && slots.len() < want {
             let right = self.walls.parts.iter().filter(|r| r.y_range().contains(y)).map(|r| r.max.x).fold(left, f32::max).min(self.walls.tidy);
             let mut x = left + d * 0.55 + if row % 2 == 1 { d * 0.2 } else { 0.0 };
-            while x <= right - d * 0.5 && slots.len() < piles.len() {
+            while x <= right - d * 0.5 && slots.len() < want {
                 slots.push(pos2(x, y));
                 x += d * 1.3;
             }
@@ -153,13 +218,7 @@ impl Heap {
         if slots.is_empty() {
             slots.push(self.walls.inside(pos2(left, low), d));
         }
-        self.piles.clear();
-        for (i, chips) in piles.into_iter().enumerate() {
-            match self.piles.get_mut(i % slots.len()) {
-                Some(pile) => pile.chips.extend(chips),
-                None => self.piles.push(Pile { at: slots[i % slots.len()], chips }),
-            }
-        }
+        slots
     }
 
     /// The pile and the chip in it under a press at `p`: the front pile first.
@@ -373,6 +432,22 @@ mod tests {
         }
         h.restack();
         assert_eq!(h.chips(), 32);
+    }
+
+    #[test]
+    fn winnings_and_losses_leave_your_piles_where_you_put_them() {
+        let mut h = heap();
+        let top = h.piles[0].at - vec2(0.0, (h.piles[0].chips.len() - 1) as f32 * h.lift());
+        assert!(h.grab(top, 0.0));
+        h.drag(pos2(300.0, 100.0), 1.0);
+        h.release(2.0);
+        let walls = h.walls.clone();
+        for owns in [[(0, 30), (3, 7)], [(0, 3), (3, 9)], [(0, 40), (3, 0)]] {
+            h.lay(&owns, walls.clone(), 60.0);
+            assert_eq!(h.chips() as u64, owns[0].1 + owns[1].1, "{:?}", h.piles);
+        }
+        assert!(h.piles.iter().any(|p| p.at == pos2(300.0, 100.0)) || h.piles.len() > 1);
+        assert!(all_inside(&h));
     }
 
     #[test]
