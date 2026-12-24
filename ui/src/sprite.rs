@@ -35,6 +35,8 @@ pub struct Pose {
     pub play: Option<(Play, f64)>,
     /// For a buddy: it hangs from the hand that lifts it.
     pub lifted: bool,
+    /// For a buddy: how far its feet are off the ground, in points. What its aura draws on the ground stays there.
+    pub up: f32,
 }
 
 /// A buddy's moves, as its model has them.
@@ -71,7 +73,7 @@ impl Play {
 
 impl Default for Pose {
     fn default() -> Self {
-        Pose { flip: false, angle: 0.0, scale: Vec2::splat(1.0), alpha: 1.0, play: None, lifted: false }
+        Pose { flip: false, angle: 0.0, scale: Vec2::splat(1.0), alpha: 1.0, play: None, lifted: false, up: 0.0 }
     }
 }
 

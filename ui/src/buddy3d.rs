@@ -11,6 +11,7 @@ use std::{
 };
 
 use banada_core::{
+    aura::Signature,
     buddy::{Glow, Species, Stage},
 };
 use eframe::egui::{mutex::Mutex, pos2, vec2, Color32, Id, Painter, Pos2, Rect};
@@ -233,7 +234,10 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
     let pose = Pose { flip: !pose.flip, ..pose };
     let who = who(d);
     let lights = aura.map(|(time, a)| {
-        let at = stand(&f, rect);
+        let mut at = stand(&f, rect);
+        if a.tidy().shape.signature() == Signature::GroundMark {
+            at.foot.y += pose.up;
+        }
         let since = time.and_then(|_| aura::since(painter.ctx(), a));
         let time = aura_moment(painter, &who, rect.width(), time);
         aura::lights(a, at, time, since, pose.alpha, crate::look().light)

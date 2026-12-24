@@ -26,9 +26,17 @@ const STIFF: f32 = 0.7;
 /// The fastest a piece turns, in radians a second, seen from what it hangs from: a very quick move doesn't make it snap.
 const FASTEST: f32 = 14.0;
 
+/// How much a wide sheet (a cape, a skirt: anything but a scarf's end) goes round with a body that turns, as its neighbours pull it along.
+/// Without that its strips stay behind each by itself and wind round the body. The faster the turn, the more it flares.
+const ALONG: f32 = 0.9;
+/// How much of that throws it outwards.
+const FLARES: f32 = 0.4;
+
 /// One piece, from where it hangs to its end.
 pub(super) struct Cloth {
     joints: Vec<usize>,
+    /// The body's joint, and which way it faced last time, for a wide sheet.
+    round: Option<(usize, f32)>,
     /// The end of each joint's part, in that joint, standing still, and how long it is.
     ends: Vec<(V3, f32)>,
     /// The middle of the ball behind each end: seen from the joint the first one hangs in, and from the body's.
@@ -107,7 +115,7 @@ impl Model {
                 })
                 .collect();
             let count = joints.len();
-            all.push(Cloth { ends: ends.into_iter().map(|e| (e, long(e))).collect(), behind, joints, now: vec![[0.0; 3]; count], speed: vec![[0.0; 3]; count], went: vec![[0.0; 3]; count] });
+            all.push(Cloth { ends: ends.into_iter().map(|e| (e, long(e))).collect(), behind, round: (!node.name.starts_with("scarf_tail")).then_some((body, 0.0)), joints, now: vec![[0.0; 3]; count], speed: vec![[0.0; 3]; count], went: vec![[0.0; 3]; count] });
         }
         all
     }
@@ -171,6 +179,27 @@ impl Cloth {
         for now in &mut self.now {
             *now = sub(*now, moved);
         }
+        // How fast its body turns, and around where.
+        let mut flare = None;
+        if let Some((body, faced)) = &mut self.round {
+            let place = &places[*body];
+            let [x, _, z] = way(place, [0.0, 0.0, 1.0]);
+            let faces = x.atan2(z);
+            if let Some(passed) = passed.filter(|p| *p > 0.0) {
+                use std::f32::consts::{PI, TAU};
+                let turned = (faces - *faced + PI).rem_euclid(TAU) - PI;
+                let middle = at(place, [0.0; 3]);
+                let (sin, cos) = (turned * ALONG).sin_cos();
+                let along = |v: V3| [v[0] * cos + v[2] * sin, v[1], v[2] * cos - v[0] * sin];
+                for (now, speed) in self.now.iter_mut().zip(&mut self.speed) {
+                    *now = plus(middle, along(sub(*now, middle)), 1.0);
+                    *speed = along(*speed);
+                }
+                let fast = (turned * ALONG / passed).abs().min(9.0);
+                flare = Some((middle, FLARES * fast * fast));
+            }
+            *faced = faces;
+        }
         for step in 0..(steps as u32).max(1) {
             let (mut from, mut bent) = (top, [0.0; 3]);
             for (i, (_, l)) in self.ends.iter().enumerate() {
@@ -184,6 +213,10 @@ impl Cloth {
                     let pull = sub(to, self.now[i]);
                     let was = self.speed[i];
                     self.speed[i] = std::array::from_fn(|k| was[k] + (pull[k] * w * w - 2.0 * STOP * w * was[k]) * dt);
+                    if let Some((middle, much)) = flare {
+                        let out = sub(self.now[i], middle);
+                        self.speed[i] = plus(self.speed[i], [out[0], 0.0, out[2]], much * dt);
+                    }
                     self.now[i] = plus(self.now[i], self.speed[i], dt);
                 }
                 let free = self.now[i];

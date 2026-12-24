@@ -365,7 +365,7 @@ impl Model {
                 }
                 let mut at: V3 = std::array::from_fn(|k| own.at[k] + held.0[eye].at[k] - self.nodes[eye].rest.at[k]);
                 // Clear of the cheek and the lid.
-                let [x, z] = self.outwards(i);
+                let [x, z] = self.outwards.get_or_init(|| (0..self.nodes.len()).filter(|n| self.nodes[*n].name.starts_with("shut_")).map(|n| (n, self.outwards(n))).collect()).get(&i).copied().unwrap_or([0.0, 1.0]);
                 at[0] += x * 0.22 * self.eyes;
                 at[2] += z * 0.22 * self.eyes;
                 // Laughing it is upside down; turned round instead, its outer end would sink into the cheek.

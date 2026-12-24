@@ -463,6 +463,8 @@ pub struct Model {
     /// Its face acts and its loose parts swing.
     alive: bool,
     baked: OnceLock<Baked>,
+    /// Which way each closed eye looks, by its joint.
+    outwards: OnceLock<HashMap<usize, [f32; 2]>>,
 }
 
 /// The most colour steps a material has.
@@ -637,7 +639,7 @@ impl Model {
         for (own, joints, back) in skins {
             nodes[own].skin = joints.iter().map(|j| spots.get(j).copied()).zip(back).map(|(j, b)| Some((j?, b))).collect::<Option<_>>()?;
         }
-        let mut model = Model { materials, nodes, bounds: [0.0; 4], turn, size, hat, eyes, fits, ink, alive, baked: OnceLock::new() };
+        let mut model = Model { materials, nodes, bounds: [0.0; 4], turn, size, hat, eyes, fits, ink, alive, baked: OnceLock::new(), outwards: OnceLock::new() };
         let places = model.places(&Stance::default());
         let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for (i, node) in model.nodes.iter().enumerate() {
