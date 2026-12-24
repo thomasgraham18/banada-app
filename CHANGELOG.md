@@ -10,6 +10,7 @@ Semantic Versioning.
 ### Added
 - **A Games tab** beside Brick by Brick, straight to Mr. Walrus's game room.
 - **Mr. Walrus reacts** at Igloo 21: a chuckle, a laugh, a hum or a grumble at how your hand goes.
+- **The igloo sounds like one:** faint wind and a crackling fire at Igloo 21, with its own switch.
 - **Table music:** quiet music by Kevin MacLeod at Igloo 21 and Hold'em, with its own volume and switch.
   It stops while anything else plays.
 - **Button clicks:** a soft keyboard tap on Banada's buttons, with its own switch under Settings > Sound.

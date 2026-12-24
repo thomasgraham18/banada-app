@@ -96,12 +96,12 @@ fn pack_places(folder: Option<&Path>) {
     };
     let one = |name: &str| file(name).map_or("None".to_owned(), |f| format!("Some({f})"));
     let steps: Vec<String> = (1..=8).filter_map(|n| file(&format!("step-{n}"))).collect();
-    let (wind, fire) = (one("wind"), one("campfire"));
+    let (wind, fire, room) = (one("wind"), one("campfire"), one("room"));
     if env::var("PROFILE").as_deref() == Ok("release") && wind == "None" && fire == "None" && steps.is_empty() {
         println!("cargo:warning=no place sounds found: this build's village is silent");
     }
     let code = format!(
-        "const WIND: Option<&[u8]> = {wind};\nconst FIRE: Option<&[u8]> = {fire};\nconst STEPS: &[&[u8]] = &[{}];\n",
+        "const WIND: Option<&[u8]> = {wind};\nconst FIRE: Option<&[u8]> = {fire};\nconst ROOM: Option<&[u8]> = {room};\nconst STEPS: &[&[u8]] = &[{}];\n",
         steps.join(", ")
     );
     generated("places.rs", code);

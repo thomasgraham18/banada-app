@@ -31,6 +31,7 @@ pub(super) enum Id {
     CardSounds,
     CardVolume,
     Clicks,
+    RoomSound,
     TableMusic,
     MusicVolume,
     PlaceSounds,
@@ -146,6 +147,9 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
     if has {
         add(CardSounds, Tab::Open, "Sound", "Card and chip sounds", "Cards dealt and chips put down at Mr. Walrus's tables.", "", "sound audio mute effects casino poker holdem igloo 21");
         add(CardVolume, Tab::Open, "Sound", "Card sound volume", "", "", "sound audio loud quiet louder effects");
+    }
+    if place_sounds::HAVE_ROOM {
+        add(RoomSound, Tab::Open, "Sound", "Igloo room sound", "Faint wind and a crackling fire at Igloo 21, at the village sound volume.", "", "sound audio mute ambience fire wind igloo 21 room");
     }
     if table_music::HAVE {
         add(TableMusic, Tab::Open, "Sound", "Table music", "Quiet music at Igloo 21 and Hold'em. It stops while anything else plays on this PC.", "", "sound audio mute music background casino poker holdem igloo 21");
