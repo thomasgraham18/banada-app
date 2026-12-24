@@ -207,10 +207,9 @@ fn strips(ui: &mut egui::Ui, p: Page, cx: &mut Cx) {
         panes::gap(ui, k, 14.0);
     }
     if let Some(left) = cx.page.live.asked_left() {
-        let words = format!("The server restarts in {}. Players have been warned.", words::long(left));
+        let words = format!("The server restarts in {}. Players have been warned.", words::left(left));
         if panes::warn(ui, k, panes::CY, &words, |ui| panes::btn(ui, k, Btn::Line(panes::CY), "Call it off").clicked()) {
-            cx.page.live.call_off();
-            cx.todo = Some(Do::Send(mccp_core::mcplayers::say("The restart is called off.")));
+            cx.page.call_off_restart();
         }
         panes::gap(ui, k, 14.0);
     }
@@ -221,7 +220,17 @@ fn strips(ui: &mut egui::Ui, p: Page, cx: &mut Cx) {
         }
         panes::gap(ui, k, 14.0);
     }
-    if let Some((text, is_error)) = &cx.page.message {
+    // Why Start is greyed. Overview's card asks for it itself.
+    let unaccepted = cx.page.info().is_some_and(|i| i.looks_like_server() && i.eula != mccp_core::mcserver::Eula::Accepted);
+    if unaccepted && !cx.page.alive() && cx.page.tab != Tab::Overview {
+        let words = "The server can\u{2019}t start until Minecraft\u{2019}s EULA is accepted.";
+        if panes::warn(ui, k, panes::AM, words, |ui| panes::btn(ui, k, Btn::Line(panes::AM), "See Overview").clicked()) {
+            cx.page.tab = Tab::Overview;
+        }
+        panes::gap(ui, k, 14.0);
+    }
+    // Pressing anyway left the same words as a message: once is enough.
+    if let Some((text, is_error)) = cx.page.message.as_ref().filter(|m| !(unaccepted && m.0.contains("EULA"))) {
         panes::say(ui, k, 15.0, if *is_error { panes::ER } else { panes::MI }, text);
         panes::gap(ui, k, 14.0);
     }

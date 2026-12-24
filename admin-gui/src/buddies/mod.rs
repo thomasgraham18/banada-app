@@ -25,7 +25,6 @@ mod who;
 
 use std::{
     collections::HashMap,
-    time::{Duration, Instant},
 };
 
 use banada_admin::{buddies, usage, village as raising};
@@ -40,8 +39,6 @@ use style::K;
 
 /// The pretend friend's place in the list: no Discord id or install id.
 const PRETEND: &str = "pretend-friend";
-/// How long a line at the foot stays.
-const TOAST: Duration = Duration::from_millis(4200);
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum Place {
@@ -157,8 +154,6 @@ struct Page {
     playing: bool,
     card: card::CardState,
     rolls: u32,
-    /// The last thing done, its colour and when.
-    toast: Option<(String, bool, Instant)>,
     /// "Reset all buddies" was pressed: the question is open, with its "clear
     /// the igloos too" switch.
     wiping: Option<bool>,
@@ -287,13 +282,12 @@ fn show(app: &mut App, ui: &mut egui::Ui, page: &mut Page, acts: &mut Vec<Act>) 
             let mut toast = None;
             scroll(ui, k, frame.body, "village", |ui| village::draw(ui, k, &data, &mut page.wiping, &mut toast, acts));
             if let Some(words) = toast {
-                page.toast = Some((words, false, Instant::now()));
+                app.toast.say(words, false);
             }
         }
         Place::Market => scroll(ui, k, frame.body, "market", |ui| crate::stall_card::draw(app, ui)),
     }
     village::question(&ctx, k, &mut page.wiping, acts);
-    toast(&ctx, k, area, page);
     page.reading.data = Some(data);
 }
 
@@ -417,34 +411,6 @@ fn tabs(ui: &mut egui::Ui, s: &Shown, frame: &Frame, page: &mut Page, draft: &mu
     }
 }
 
-/// The line at the foot of the page that says what was done.
-fn toast(ctx: &egui::Context, k: K, area: Rect, page: &mut Page) {
-    let Some((words, bad, since)) = &page.toast else { return };
-    let left = TOAST.saturating_sub(since.elapsed());
-    if left.is_zero() {
-        page.toast = None;
-        return;
-    }
-    ctx.request_repaint_after(left);
-    let color = if *bad { style::ER } else { style::MI };
-    egui::Area::new(egui::Id::unique("buddies-toast"))
-        .order(egui::Order::Foreground)
-        .pivot(egui::Align2::CENTER_BOTTOM)
-        .fixed_pos(pos2(area.center().x, area.bottom() - k.l(28.0)))
-        .show(ctx, |ui| {
-            egui::Frame::new()
-                .fill(style::BACK)
-                .stroke(egui::Stroke::new(k.l(1.5).max(1.0), color))
-                .corner_radius(k.l(12.0))
-                .inner_margin(k.v(20.0, 12.0))
-                .shadow(egui::Shadow { offset: [0, 0], blur: k.l(20.0) as u8, spread: 0, color: style::faint(color, 0.33) })
-                .show(ui, |ui| {
-                    ui.set_max_width(area.width() * 0.9);
-                    ui.label(egui::RichText::new(words).font(k.font(banada_ui::text_medium, 15.0)).color(color));
-                });
-        });
-}
-
 /// Do what was pressed.
 fn done(app: &mut App, page: &mut Page, act: Act) {
     let Some(ws) = &app.ws else { return };
@@ -491,9 +457,9 @@ fn done(app: &mut App, page: &mut Page, act: Act) {
             return;
         }
     };
-    page.toast = Some(match said {
-        Ok(words) => (words, false, Instant::now()),
-        Err(words) => (words, true, Instant::now()),
-    });
+    match said {
+        Ok(words) => app.toast.say(words, false),
+        Err(words) => app.toast.say(words, true),
+    }
     page.reading.refresh();
 }

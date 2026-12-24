@@ -80,6 +80,16 @@ Semantic Versioning.
 - Spotify Jam invites, and "Play in voice" on the music player. In Discord, Banada Bot's /play does the same.
 
 ### Fixed
+- In Banada Admin, an error now stays on screen until you press OK or something newer is said.
+- Banada Admin finds everyone who is waiting to come in, including a member who hasn't signed in, and the
+  counts agree on every page. Blocking someone names who else would be shut out, and says if it didn't work.
+- Banada Admin offers "Pick a buddy" and "Leave them out" for everyone again, and asks before signing
+  someone out of several PCs.
+- On Banada Admin's Server page you can type a number past the end of a slider, kick a player straight
+  from the list, and see why Start is greyed. Today shows a planned restart too, with a button to cancel it.
+- The backup made by a restart no longer pushes out Banada Admin's older scheduled backups.
+- Small fixes in Banada Admin: pop-up buttons stay in view in a small window, checking the bot's link saves
+  it first, and you can copy finished inbox items and a whole log.
 - The button that buys as many levels as you can now shows its price in a small window too, and it's gone when it would only buy one.
 - The card for your first million says you made it, not that you still have it.
 - Your Collection counts the achievements you've won, instead of saying "nearest first" above them.

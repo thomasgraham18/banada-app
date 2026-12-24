@@ -1,7 +1,9 @@
 //! What the tabs ask for, done with the functions the old pages called, with
 //! the same arguments. Nothing here writes a file of its own.
 
-use banada_admin::{accounts::ChosenRole, block::Who, desk, help_history, open_games, usage};
+use std::path::Path;
+
+use banada_admin::{accounts::{self, ChosenRole}, block::Who, desk, help_history, open_games, usage};
 use banada_core::{buddy::Buddy, remote_help::clean_note};
 use eframe::egui;
 
@@ -23,8 +25,12 @@ pub enum Act {
     /// Read everything again.
     Refresh,
     Person(Action),
-    /// Block a whole account, and these addresses too.
-    BlockAccount(String, Vec<String>),
+    /// Block a whole account, or these PCs, and these addresses too.
+    BlockThem { account: Option<String>, pcs: Vec<String>, ips: Vec<String> },
+    /// Approve every one of these PCs (install ids).
+    LetInPcs(Vec<String>),
+    /// Sign an account out on these PCs.
+    SignOutAll(String, Vec<String>),
     /// Approve (or not) the PC a code or an id means.
     ApprovePc(String, bool),
     Block(Who, bool),
@@ -72,13 +78,29 @@ pub fn run(app: &mut App, ctx: &egui::Context, act: Act) {
                 app.usage = None;
             }
         }
-        Act::BlockAccount(id, addresses) => {
-            if accounts_card::apply(app, Action::Block(id, true)) {
-                app.usage = None;
+        Act::BlockThem { account, pcs, ips } => {
+            app.status = Some(match block_them(&dir, account.as_deref(), &pcs, &ips) {
+                Ok(()) if account.is_some() => ("Blocked, with all their PCs.".to_owned(), false),
+                Ok(()) => ("Blocked. The site refuses them from now on.".to_owned(), false),
+                Err(why) => (why, true),
+            });
+            app.usage = None;
+        }
+        Act::LetInPcs(pcs) => {
+            for id in pcs {
+                // Stop at the first that fails, so that its error stays.
+                if !usage_page::approve(app, &id, true) {
+                    break;
+                }
             }
-            for ip in addresses {
-                usage_page::block(app, &Who::Ip(ip), true);
+        }
+        Act::SignOutAll(id, pcs) => {
+            for pc in pcs {
+                if !accounts_card::apply(app, Action::SignOut(id.clone(), pc)) {
+                    break;
+                }
             }
+            app.usage = None;
         }
         Act::ApprovePc(text, yes) => {
             if usage_page::approve(app, &text, yes) && app.friends.code.trim() == text {
@@ -186,5 +208,52 @@ pub fn run(app: &mut App, ctx: &egui::Context, act: Act) {
                 app.usage = None;
             }
         }
+    }
+}
+
+/// Block an account (or single PCs), then these addresses. When the account or
+/// a PC can't be blocked nothing more is done; an address that can't be is
+/// named, and the others are still blocked.
+fn block_them(dir: &Path, account: Option<&str>, pcs: &[String], ips: &[String]) -> Result<(), String> {
+    if let Some(id) = account {
+        accounts::set_blocked(dir, id, true).map_err(|e| format!("Couldn't block them: {e}. No address was blocked either."))?;
+    }
+    for id in pcs {
+        usage_page::set_blocked(dir, &Who::Id(id.clone()), true)
+            .map_err(|e| format!("Couldn't block their PC: {e}. No address was blocked either."))?;
+    }
+    let failed: Vec<String> = ips
+        .iter()
+        .filter_map(|ip| usage_page::set_blocked(dir, &Who::Ip(ip.clone()), true).err().map(|e| format!("{ip} ({e})")))
+        .collect();
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("Blocked them, but couldn't block the address {}.", failed.join(" or ")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use banada_admin::{accounts::{sign_in, Profile}, block::Blocked};
+
+    #[test]
+    fn a_block_that_fails_stops_and_a_failed_address_is_named() {
+        let dir = std::env::temp_dir().join(format!("banada-friends-block-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let pc = "a".repeat(32);
+        let sam = Profile { id: "1000001".into(), username: "sam".into(), ..Profile::default() };
+        sign_in(&dir, &pc, &sam, None, None, usage::now_secs()).unwrap();
+        let ips = vec!["not-an-address".to_owned(), "203.0.113.5".to_owned()];
+        // No such account: the addresses are left alone.
+        let why = block_them(&dir, Some("999"), &[], &ips).unwrap_err();
+        assert!(why.starts_with("Couldn't block them"), "{why}");
+        assert!(Blocked::read(&dir).unwrap().ips.is_empty());
+        let why = block_them(&dir, Some("1000001"), &[], &ips).unwrap_err();
+        assert!(why.contains("not-an-address") && !why.contains("203.0.113.5"), "{why}");
+        let blocked = Blocked::read(&dir).unwrap();
+        assert!(blocked.ids.contains(&pc) && blocked.ips.contains("203.0.113.5"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

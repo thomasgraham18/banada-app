@@ -82,18 +82,25 @@ impl LiveUi {
     }
 }
 
-/// Restart in `minutes`, telling the players now and again at 1 minute.
+/// Restart after `delay`, telling the players now and again at 1 minute.
+/// There is only ever one such restart: asking again takes its place.
+pub(super) fn plan_restart(page: &mut McServerUi, delay: Duration, backup: bool) -> Result<(), String> {
+    let running = page.process.as_ref().filter(|p| p.state() == State::Running);
+    let Some(p) = running else { return Err("The server isn't running.".to_owned()) };
+    if !delay.is_zero() {
+        let minutes = delay.as_secs().div_ceil(60) as usize;
+        let words = mcplayers::say(&format!("The server restarts in {}.", banada_ui::plural(minutes, "minute")));
+        p.send(&words).map_err(|e| e.to_string())?;
+    }
+    page.live.asked = Some(Asked { at: Instant::now() + delay, backup, warned_1: delay <= Duration::from_secs(60) });
+    Ok(())
+}
+
+/// The Server page's and the panel's "Restart in 5 minutes".
 pub(super) fn ask_restart(page: &mut McServerUi, minutes: u64, backup: bool) {
-    let Some(p) = &page.process else { return };
-    if p.state() != State::Running {
-        return;
+    if let Err(why) = plan_restart(page, Duration::from_secs(minutes * 60), backup) {
+        page.message = Some((why, true));
     }
-    let words = mccp_core::mcplayers::say(&format!("The server restarts in {}.", banada_ui::plural(minutes as usize, "minute")));
-    if let Err(e) = p.send(&words) {
-        page.message = Some((e.to_string(), true));
-        return;
-    }
-    page.live.asked = Some(Asked { at: Instant::now() + Duration::from_secs(minutes * 60), backup, warned_1: minutes <= 1 });
 }
 
 /// The warnings are over: restart, after a backup when asked. Never under a

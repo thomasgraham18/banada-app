@@ -450,6 +450,29 @@ pub fn rule(painter: &Painter, x: egui::Rangef, y: f32) {
     painter.hline(x, y, Stroke::new(1.0, SEP));
 }
 
+/// Say that a row scrolled sideways goes on: it fades out at the side where
+/// there is more, with an arrow pointing that way.
+pub fn goes_on(painter: &Painter, k: K, rect: Rect, left: bool, right: bool) {
+    let wide = k.l(46.0);
+    for (more, edge, inward, arrow) in [(left, rect.left(), 1.0, "\u{2039}"), (right, rect.right(), -1.0, "\u{203a}")] {
+        if !more {
+            continue;
+        }
+        let inner = edge + inward * wide;
+        let mut mesh = egui::Mesh::default();
+        for (x, color) in [(edge, BACK), (edge + inward * wide * 0.4, BACK), (inner, Color32::TRANSPARENT)] {
+            mesh.colored_vertex(pos2(x, rect.top()), color);
+            mesh.colored_vertex(pos2(x, rect.bottom()), color);
+        }
+        for first in [0, 2] {
+            mesh.add_triangle(first, first + 1, first + 2);
+            mesh.add_triangle(first + 1, first + 3, first + 2);
+        }
+        painter.add(mesh);
+        k.label(painter, pos2(edge + inward * k.l(9.0), rect.center().y), Align::Center, 26.0, CY, arrow);
+    }
+}
+
 /// Give a widget egui made (a field) its name.
 pub fn name(ui: &egui::Ui, response: &Response, name: &str) {
     let name = name.to_owned();

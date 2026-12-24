@@ -66,6 +66,15 @@ pub(super) fn long(d: Duration) -> String {
     }
 }
 
+/// Time still to go, rounded up: a restart asked for in 5 minutes says 5 at
+/// first, not 4.
+pub(super) fn left(d: Duration) -> String {
+    match d.as_secs() {
+        s @ 0..60 => format!("{s} s"),
+        s => long(Duration::from_secs(s.div_ceil(60) * 60)),
+    }
+}
+
 /// "Jo", "Jo and Kim", "Jo, Kim and 3 more".
 pub(super) fn names(all: &[String]) -> String {
     match all {

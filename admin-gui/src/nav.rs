@@ -49,7 +49,7 @@ fn badge(app: &mut App, screen: Screen) -> Option<Badge> {
     match screen {
         Screen::Friends => {
             let files = usize::from(app.inbox.files.unseen());
-            count(app.help.len() + app.inbox.open_items() + files + crate::usage_page::waiting_pcs(app))
+            count(app.help.len() + app.inbox.open_items() + files + crate::pages::friends::waiting(app).len())
         }
         // Changes made here that friends don't have yet.
         Screen::Packs => count(crate::server_page::changes(app).len()),

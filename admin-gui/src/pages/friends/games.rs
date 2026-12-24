@@ -279,7 +279,7 @@ pub fn let_in_form(app: &App, ui: &mut egui::Ui, k: K, form: &mut LetIn, acts: &
         roles(app, ui, k, choice, form, acts);
     }
     let mut done = false;
-    super::pops::row(ui, k, |ui| {
+    super::pops::last(ui, k, |ui| {
         if panes::btn_big(ui, k, Btn::Quiet, "Not now").clicked() {
             done = true;
         }

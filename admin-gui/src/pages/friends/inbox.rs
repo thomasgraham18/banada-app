@@ -105,7 +105,7 @@ pub fn draw(app: &App, ui: &mut egui::Ui, tab: Tab, state: &mut FriendsUi, draft
             let k = p.k;
             if column == 0 {
                 let files = app.inbox.files.count();
-                let labels = [format!("Waiting {count}"), format!("Files {files}"), "Finished".to_owned(), "Logs".to_owned()];
+                let labels = [format!("Waiting {count}"), format!("Files {files}"), format!("Finished {}", app.inbox.items.iter().filter(|i| i.state != State::Open).count()), "Logs".to_owned()];
                 let tabs = [Tab::Needs, Tab::Files, Tab::Finished, Tab::Logs];
                 let chosen = tabs.iter().position(|t| *t == tab).unwrap_or(0);
                 if let Some(i) = panes::seg_fill(ui, k, &labels.each_ref().map(String::as_str), chosen) {
@@ -340,6 +340,9 @@ fn answered(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, data: &Da
                     panes::st(ui, k, panes::MI, "Works now");
                 } else if panes::button(ui, k, Btn::Quiet, panes::Size::Usual, "Open again", &format!("Open {}\u{2019}s again", item.who)).clicked() {
                     acts.push(Act::Done(item.key.clone(), false));
+                }
+                if panes::button(ui, k, Btn::Quiet, panes::Size::Usual, "Copy", &format!("Copy {}\u{2019}s for Claude", item.who)).clicked() {
+                    acts.push(Act::Copy(as_text(item, &name), "Copied."));
                 }
                 if panes::button(ui, k, Btn::Quiet, panes::Size::Usual, "More", &format!("More about {}\u{2019}s", item.who)).clicked() {
                     state.pop = Some(Pop::Details(item.key.clone()));

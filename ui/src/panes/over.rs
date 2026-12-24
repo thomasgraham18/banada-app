@@ -7,8 +7,9 @@ use eframe::egui::{self, pos2, Color32, Sense, Stroke, StrokeKind};
 
 use super::{
     bar::script_words,
+    input::{button, Size},
     list::{at_right, dot, read_out, wrapped},
-    style::{faint, K},
+    style::{faint, Btn, K},
     BACK, ER, MI, TX,
 };
 use crate::{fit::soft, text_medium};
@@ -42,6 +43,11 @@ pub fn warn<R>(ui: &mut egui::Ui, k: K, color: Color32, words: &str, acts: impl 
     out
 }
 
+/// Set while a pop-up's inside is drawn.
+pub(super) fn in_pop() -> egui::Id {
+    egui::Id::unique("panes-in-pop")
+}
+
 const VEIL: Color32 = Color32::from_rgba_premultiplied(0x02, 0x05, 0x10, 0xcc);
 
 /// The pop-up over the page, one at a time: a script title over `body` (words,
@@ -71,20 +77,24 @@ pub fn ask(ctx: &egui::Context, k: K, title: &str, color: Color32, wide: bool, b
         // arrives) would otherwise stay as low as it first was, and scroll.
         let high = screen.y - 40.0 - 2.0 * k.l(30.0);
         egui::ScrollArea::vertical().max_height(high).min_scrolled_height(high).show(ui, |ui| {
+            // The buttons stay in view while the rest scrolls (`acts`).
+            ui.data_mut(|d| d.insert_temp(in_pop(), true));
             ui.set_width(inside);
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             script_words(ui, k, 46.0, inside, false, title);
             ui.add_space(k.l(12.0));
             body(ui);
+            ui.data_mut(|d| d.remove_temp::<bool>(in_pop()));
         });
     });
     modal.should_close()
 }
 
-/// How long a line at the foot stays.
+/// How long good news at the foot stays.
 const TOAST: Duration = Duration::from_millis(4200);
 
-/// The line at the foot of the window that says what was done.
+/// The line at the foot of the window that says what was done. Good news
+/// fades; an error stays until it is dismissed or the next news replaces it.
 #[derive(Default)]
 pub struct Toast {
     now: Option<(String, bool, Instant)>,
@@ -95,17 +105,25 @@ impl Toast {
         self.now = Some((words.into(), bad, Instant::now()));
     }
 
+    /// The words showing, and whether they are an error.
+    pub fn showing(&self) -> Option<(&str, bool)> {
+        self.now.as_ref().map(|(words, bad, _)| (words.as_str(), *bad))
+    }
+
     /// Once a frame.
     pub fn show(&mut self, ctx: &egui::Context, k: K) {
         let Some((words, bad, since)) = &self.now else { return };
-        let left = TOAST.saturating_sub(since.elapsed());
-        if left.is_zero() {
-            self.now = None;
-            return;
+        if !bad {
+            let left = TOAST.saturating_sub(since.elapsed());
+            if left.is_zero() {
+                self.now = None;
+                return;
+            }
+            ctx.request_repaint_after(left);
         }
-        ctx.request_repaint_after(left);
         let color = if *bad { ER } else { MI };
         let screen = ctx.content_rect();
+        let mut dismissed = false;
         egui::Area::new(egui::Id::unique("panes-toast"))
             .order(egui::Order::Foreground)
             .pivot(egui::Align2::CENTER_BOTTOM)
@@ -118,9 +136,45 @@ impl Toast {
                     .inner_margin(k.v(20.0, 12.0))
                     .shadow(egui::Shadow { offset: [0, 0], blur: k.l(20.0) as u8, spread: 0, color: faint(color, 0.33) })
                     .show(ui, |ui| {
-                        ui.set_max_width(screen.width() * 0.9);
-                        ui.label(egui::RichText::new(words).font(k.font(text_medium, 15.0)).color(color));
+                        let most = (screen.width() * 0.9 - k.l(40.0)).min(k.l(900.0));
+                        let room = if *bad { most - k.l(70.0) } else { most };
+                        let galley = wrapped(ui, k, text_medium, 15.0, color, room, words);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing = k.v(16.0, 0.0);
+                            let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
+                            read_out(&response, words);
+                            ui.painter().galley(rect.min, galley, color);
+                            if *bad {
+                                let ok = button(ui, k, Btn::Line(ER), Size::Usual, "OK", "Dismiss the message");
+                                dismissed = ok.clicked();
+                            }
+                        });
                     });
             });
+        if dismissed {
+            self.now = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_error_stays_and_good_news_fades() {
+        let ctx = egui::Context::default();
+        let long_ago = Instant::now().checked_sub(TOAST * 3).unwrap_or_else(Instant::now);
+        let mut toast = Toast::default();
+        for (bad, stays) in [(true, true), (false, false)] {
+            toast.say("Something happened.", bad);
+            toast.now = Some(("Something happened.".to_owned(), bad, long_ago));
+            ctx.run_ui(Default::default(), |ui| toast.show(ui.ctx(), K(1.0))).textures_delta.clear();
+            assert_eq!(toast.showing().is_some(), stays);
+        }
+        // The next news replaces an error.
+        toast.say("It failed.", true);
+        toast.say("Saved.", false);
+        assert_eq!(toast.showing(), Some(("Saved.", false)));
     }
 }

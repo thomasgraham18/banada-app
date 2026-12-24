@@ -84,8 +84,9 @@ pub fn read(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, acts: &mu
             if let Some(i) = panes::seg(ui, k, &["Everything", "Only trouble"], usize::from(log.trouble_only)) {
                 log.trouble_only = i == 1;
             }
-            if panes::btn(ui, k, Btn::Quiet, "Copy").clicked() {
-                acts.push(Act::Copy(shown.join("\n"), "Copied."));
+            // All of it, not only the end that is shown.
+            if panes::btn(ui, k, Btn::Quiet, "Copy the whole log").clicked() {
+                acts.push(Act::Copy(diag::tail(&usage::dir_for_site(&ws.site()), pc, u64::MAX), "Copied the whole log."));
             }
         });
         panes::gap(ui, k, 8.0);

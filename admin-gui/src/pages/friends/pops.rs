@@ -1,7 +1,7 @@
 //! Friends' pop-ups: the questions before something dangerous, and the small
 //! forms.
 
-use banada_admin::{accounts::ChosenRole, block::Who, usage};
+use banada_admin::{accounts::ChosenRole, block::Who, usage, usage::Friend};
 use banada_core::{
     aura::{Aura, Charm, Colours, Motion, Shape},
     buddy::{Buddy, Glow, Species, Temper},
@@ -38,6 +38,8 @@ pub enum Pop {
     Write { id: String, name: String, standing: Standing, chosen: usize, words: String },
     Pc(String),
     Buddy { seed: String, now: Buddy, typed: Buddy, picked: bool },
+    /// Sign somebody out on every PC: asked when there is more than one.
+    SignOutAll { id: String, name: String, pcs: Vec<String> },
     /// Whose PC is this (an install id).
     Claim(String),
     ClearLog,
@@ -70,10 +72,34 @@ pub fn row(ui: &mut egui::Ui, k: K, body: impl FnOnce(&mut egui::Ui)) {
     panes::bt(ui, k, body);
 }
 
+/// A pop-up's last buttons: they stay in view while it scrolls.
+pub fn last(ui: &mut egui::Ui, k: K, body: impl FnOnce(&mut egui::Ui)) {
+    panes::gap(ui, k, 6.0);
+    panes::foot(ui, k, |ui| {
+        row(ui, k, body);
+        // Room for their outline inside the pop-up's scroll.
+        panes::gap(ui, k, 4.0);
+    });
+}
+
+/// What blocking these addresses also does, seen from the person blocked:
+/// their own PCs (`theirs`, by `card_key`) are never among the others shut out.
+fn shut_out(friends: &[Friend], ips: &[String], theirs: &[String]) -> Vec<(String, String)> {
+    let is_theirs = |f: &Friend| theirs.contains(&usage_page::card_key(f));
+    ips.iter()
+        .filter_map(|ip| {
+            let own = friends.iter().find(|f| is_theirs(f) && f.places.iter().any(|p| &p.ip == ip))?;
+            let mut seen: Vec<Friend> = friends.iter().filter(|f| !is_theirs(f)).cloned().collect();
+            seen.push(own.clone());
+            Some(usage_page::block_question(&Who::Ip(ip.clone()), own, &seen))
+        })
+        .collect()
+}
+
 /// "Not now" and what to do. `Some(true)`: do it; `Some(false)`: close.
 fn answer(ui: &mut egui::Ui, k: K, yes: &str, danger: bool, ready: bool) -> Option<bool> {
     let mut answer = None;
-    row(ui, k, |ui| {
+    last(ui, k, |ui| {
         if panes::btn_big(ui, k, Btn::Quiet, "Not now").clicked() {
             answer = Some(false);
         }
@@ -91,7 +117,7 @@ fn answer(ui: &mut egui::Ui, k: K, yes: &str, danger: bool, ready: bool) -> Opti
 
 fn close(ui: &mut egui::Ui, k: K) -> bool {
     let mut pressed = false;
-    row(ui, k, |ui| pressed = panes::btn_big(ui, k, Btn::Quiet, "Close").clicked());
+    last(ui, k, |ui| pressed = panes::btn_big(ui, k, Btn::Quiet, "Close").clicked());
     pressed
 }
 
@@ -143,6 +169,7 @@ fn head(app: &App, data: &Data, pop: &Pop) -> (String, egui::Color32, bool) {
         Pop::Write { name, .. } => cy(&format!("Write to {name}")),
         Pop::Pc(key) => (pc_name(app, data, key), panes::CY, true),
         Pop::Buddy { .. } => ("Pick a buddy".to_owned(), panes::CY, false),
+        Pop::SignOutAll { name, .. } => er(format!("Sign {name} out?")),
         Pop::Claim(_) => cy("Whose PC is this?"),
         Pop::ClearLog => er("Start the visits log again?".to_owned()),
         Pop::Door(Choice::OnlyMe) => er("Close Banada to friends?".to_owned()),
@@ -177,39 +204,35 @@ fn body(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, data: &Data, 
         }
         Pop::BlockPerson { key, name, addresses } => {
             let account = matches!(key, Key::Account(_));
+            let theirs = people.iter().find(|p| &p.key == key).map(|p| p.pcs.clone()).unwrap_or_default();
             say(ui, if account {
                 "The site refuses all their PCs everything, and they can\u{2019}t sign in on another one with this Discord account."
+            } else if theirs.len() > 1 {
+                "The site refuses these PCs everything: packs, updates, reports and help. If they delete Banada\u{2019}s data and install it again they get a new ID; block their address too to stop that."
             } else {
                 "The site refuses this PC everything: packs, updates, reports and help. If they delete Banada\u{2019}s data and install it again they get a new ID; block their address too to stop that."
             });
             // The latest address of each of their PCs.
-            let pcs = people.iter().find(|p| &p.key == key).map(|p| p.pcs.clone()).unwrap_or_default();
-            let mut ips: Vec<String> = pcs.iter().filter_map(|id| Some(data.pc(id)?.places.first()?.ip.clone())).collect();
+            let mut ips: Vec<String> = theirs.iter().filter_map(|id| Some(data.pc(id)?.places.first()?.ip.clone())).collect();
             ips.sort();
             ips.dedup();
             if !ips.is_empty() {
                 panes::sw(ui, k, addresses, "Block their internet address too", "Shuts out everyone in their house");
                 if *addresses {
-                    for ip in &ips {
-                        if let Some(f) = data.friends.iter().find(|f| f.places.iter().any(|p| &p.ip == ip)) {
-                            let (title, text) = usage_page::block_question(&Who::Ip(ip.clone()), f, data.friends);
-                            panes::say(ui, k, 14.0, panes::AM, &format!("{title} {text}"));
-                        }
+                    for (title, text) in shut_out(data.friends, &ips, &theirs) {
+                        panes::say(ui, k, 14.0, panes::AM, &format!("{title} {text}"));
                     }
                 }
             }
             if answer(ui, k, &format!("Block {name}"), true, true)? {
+                let account = match key {
+                    Key::Account(id) => Some(id.clone()),
+                    _ => None,
+                };
+                // An account takes its PCs with it.
+                let pcs = if account.is_some() { Vec::new() } else { theirs.iter().filter_map(|id| data.pc(id)?.id.clone()).collect() };
                 let ips = if *addresses { ips } else { Vec::new() };
-                match key {
-                    Key::Account(id) => acts.push(Act::BlockAccount(id.clone(), ips)),
-                    Key::Pc(card) => {
-                        if let Some(id) = data.pc(card).and_then(|f| f.id.clone()) {
-                            acts.push(Act::Block(Who::Id(id), true));
-                        }
-                        acts.extend(ips.into_iter().map(|ip| Act::Block(Who::Ip(ip), true)));
-                    }
-                    Key::Member(_) => {}
-                }
+                acts.push(Act::BlockThem { account, pcs, ips });
             }
             return Some(());
         }
@@ -265,8 +288,7 @@ fn body(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, data: &Data, 
             return Some(());
         }
         Pop::Pc(key) => {
-            friend::pc_details(app, ui, k, state, data, key, acts);
-            if close(ui, k) {
+            if friend::pc_details(app, ui, k, state, data, key, acts) {
                 return Some(());
             }
         }
@@ -275,7 +297,7 @@ fn body(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, data: &Data, 
             panes::fade(ui, k, "Goes out with the pack list. Its name, days and hats stay.");
             let ready = app.busy.is_none();
             let mut done = false;
-            row(ui, k, |ui| {
+            last(ui, k, |ui| {
                 if panes::btn_big(ui, k, Btn::Quiet, "Not now").clicked() {
                     done = true;
                 }
@@ -291,6 +313,17 @@ fn body(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, data: &Data, 
             if done {
                 return Some(());
             }
+        }
+        Pop::SignOutAll { id, pcs, .. } => {
+            let all = match pcs.len() {
+                2 => "both PCs".to_owned(),
+                n => format!("all {n} PCs"),
+            };
+            say(ui, &format!("This signs them out on {all}. They sign in with Discord again to go on. To sign out only one, use More beside it."));
+            if answer(ui, k, "Sign out all", true, true)? {
+                acts.push(Act::SignOutAll(id.clone(), pcs.clone()));
+            }
+            return Some(());
         }
         Pop::Claim(id) => {
             // Only someone who never signed in can have a PC linked to them:
@@ -496,4 +529,27 @@ fn buddy_form(ui: &mut egui::Ui, k: K, seed: &str, b: &mut Buddy) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use banada_admin::usage::Place;
+
+    #[test]
+    fn blocking_an_address_names_the_housemates_and_never_the_one_blocked() {
+        let pc = |id: char, name: &str, ip: &str| Friend {
+            id: Some(id.to_string().repeat(32)),
+            name: Some(name.to_owned()),
+            places: vec![Place { ip: ip.to_owned(), ..Place::default() }],
+            ..Friend::default()
+        };
+        // The housemate comes first in the log: the question is still Sam's.
+        let friends = [pc('a', "Alex", "203.0.113.5"), pc('b', "Sam", "203.0.113.5"), pc('c', "Sam laptop", "203.0.113.5")];
+        let theirs = ["b".repeat(32), "c".repeat(32)];
+        let said = shut_out(&friends, &["203.0.113.5".to_owned()], &theirs);
+        assert_eq!(said.len(), 1);
+        assert!(said[0].1.contains("That also shuts out: Alex."), "{}", said[0].1);
+        assert!(!said[0].1.contains("Sam"), "{}", said[0].1);
+    }
 }

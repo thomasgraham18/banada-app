@@ -7,8 +7,10 @@ use eframe::egui;
 
 use crate::{app::App, server_page};
 
-/// The longest the bot will post.
-const LIMIT: usize = 500;
+/// The longest message the site keeps (and the bot posts).
+const LIMIT: usize = banada_admin::site_settings::MAX_TEXT;
+/// The room left is said once it is this little.
+const NEARLY: usize = 100;
 
 /// The message itself is the site's (`app.site.form.message`): what friends
 /// have on their Home.
@@ -50,7 +52,12 @@ pub(super) fn draw(app: &mut App, ui: &mut egui::Ui, p: Page) -> bool {
         if panes::input(ui, k, &mut message, field).changed() {
             tell.said = None;
         }
+        let left = LIMIT.saturating_sub(message.chars().count());
+        if left <= NEARLY {
+            panes::fade(ui, k, &format!("{} left", banada_ui::plural(left, "character")));
+        }
         site.form.message = Some(message);
+        let mut note = String::new();
         panes::bt(ui, k, |ui| {
             if panes::toggle(ui, k, tell.banada, "In Banada") {
                 tell.banada = !tell.banada;
@@ -65,26 +72,35 @@ pub(super) fn draw(app: &mut App, ui: &mut egui::Ui, p: Page) -> bool {
             } else if panes::toggle(ui, k, tell.minecraft, "In Minecraft") {
                 tell.minecraft = !tell.minecraft;
             }
+            // Beside the places when there is room, else on the next line, with
+            // what became of the message after it.
+            let empty = words(&site.form.message).is_empty();
+            // Banada alone can be emptied: that takes the message away.
+            let elsewhere = (tell.discord && linked) || (tell.minecraft && server_on);
+            let ready = !busy && ((tell.banada && (edited || unsent)) || (elsewhere && !empty));
+            let pressed = panes::btn_big(ui, k, if ready { Btn::Line(panes::CY) } else { Btn::Off }, "Send it");
+            send = pressed.clicked() && ready;
+            note = match () {
+                _ if elsewhere && empty => "Discord and Minecraft need words.".to_owned(),
+                _ if edited => "Not sent yet".to_owned(),
+                _ if tell.said.is_some() => tell.said.clone().unwrap_or_default(),
+                _ if unsent => "Saved, but friends don\u{2019}t have it yet.".to_owned(),
+                _ if empty => "No message".to_owned(),
+                _ => "Friends have this".to_owned(),
+            };
+            let wide = ui.painter().layout_no_wrap(note.clone(), k.font(banada_ui::text_medium, 14.0), panes::MUT).size().x + k.l(2.0);
+            if wide <= ui.available_size_before_wrap().x {
+                let room = egui::vec2(wide, pressed.rect.height());
+                ui.allocate_ui_with_layout(room, egui::Layout::left_to_right(egui::Align::Center), |ui| panes::say(ui, k, 14.0, panes::MUT, &note));
+                note.clear();
+            }
         });
         if tell.discord && linked {
             panes::fade(ui, k, "In your updates channel, without a ping.");
         }
-        let empty = words(&site.form.message).is_empty();
-        // Banada alone can be emptied: that takes the message away.
-        let elsewhere = (tell.discord && linked) || (tell.minecraft && server_on);
-        let ready = !busy && ((tell.banada && (edited || unsent)) || (elsewhere && !empty));
-        let note = match () {
-            _ if elsewhere && empty => "Discord and Minecraft need words.".to_owned(),
-            _ if edited => "Not sent yet".to_owned(),
-            _ if tell.said.is_some() => tell.said.clone().unwrap_or_default(),
-            _ if unsent => "Saved, but friends don\u{2019}t have it yet.".to_owned(),
-            _ if empty => "No message".to_owned(),
-            _ => "Friends have this".to_owned(),
-        };
-        panes::bt(ui, k, |ui| {
-            send = panes::btn_big(ui, k, if ready { Btn::Line(panes::CY) } else { Btn::Off }, "Send it").clicked() && ready;
-        });
-        panes::fade(ui, k, &note);
+        if !note.is_empty() {
+            panes::fade(ui, k, &note);
+        }
     });
     send
 }

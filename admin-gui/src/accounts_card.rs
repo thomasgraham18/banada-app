@@ -147,11 +147,12 @@ pub fn apply(app: &mut App, action: Action) -> bool {
         Action::ClearName(id) => (accounts::clear_minecraft(&dir, id), "Unlinked their Minecraft name."),
         Action::Minecraft(_) | Action::ChooseServer | Action::SetName(..) | Action::Community(_) => return false,
     };
+    let worked = result.is_ok();
     app.status = Some(match result {
         Ok(()) => (done.to_owned(), false),
         Err(e) => (format!("That didn't work: {e}"), true),
     });
-    true
+    worked
 }
 
 /// Ask Mojang and link the name, on a thread of its own (`tick` hears back).

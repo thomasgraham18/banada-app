@@ -237,7 +237,8 @@ fn field(ui: &mut egui::Ui, k: K, cx: &mut Cx, f: &Field) {
             let mut value: f64 = current.trim().parse().unwrap_or_else(|_| f.default.parse().unwrap_or(low));
             // A value beyond the usual ends stays as it is until it is moved.
             let range = low.min(value)..=high.max(value);
-            if panes::slide(ui, k, label, &mut value, range, 1.0, unit).changed() {
+            // Typed, it takes what the old box took: any whole number.
+            if panes::slide_typed(ui, k, label, &mut value, range, 0.0..=f64::from(u32::MAX), 1.0, unit).changed() {
                 new = Some(format!("{value:.0}"));
             }
         }

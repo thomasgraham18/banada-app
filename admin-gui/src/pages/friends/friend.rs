@@ -8,6 +8,7 @@ use banada_admin::{
 };
 use banada_core::identity::public_code;
 use banada_ui::{
+    buddy::Dressed,
     panes::{self, Btn, Row, K},
     sticker::Sticker,
 };
@@ -67,7 +68,7 @@ fn edit(ui: &mut egui::Ui, k: K, draft: &mut Option<(Key, String)>, key: &Key, n
 fn who(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, data: &Data, person: &Person, acts: &mut Vec<Act>) {
     panes::sec(ui, k, "Who they are", "", |ui| match &person.key {
         Key::Account(id) => account_rows(app, ui, k, state, data, person, id, acts),
-        Key::Member(id) => member_rows(ui, k, data, id, acts),
+        Key::Member(id) => member_rows(ui, k, state, data, person, id, acts),
         Key::Pc(key) => {
             let Some((f, install)) = data.pc(key).and_then(|f| Some((f, f.id.clone()?))) else {
                 panes::note(ui, k, "Their Banada sends no code, so it can\u{2019}t be named.");
@@ -77,7 +78,9 @@ fn who(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, data: &Data, p
             if let Some(name) = edit(ui, k, &mut state.name, &person.key, &now, "What you call them", "Save name") {
                 acts.push(Act::NamePc(install, name));
             }
-            buddy_row(ui, k, state, data, person, key);
+            if let Some(d) = person.buddy {
+                buddy_row(ui, k, state, data, d, key);
+            }
         }
     });
 }
@@ -132,8 +135,11 @@ fn account_rows(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, data:
     words.push_str(&format!(". {}", seen.words(data.now)));
     Row::new(&name).sub(&words).sticker(Sticker::Lantern).show_with(ui, k, |ui| {
         if !signed.is_empty() && panes::btn(ui, k, Btn::Quiet, "Sign out").clicked() {
-            for pc in &signed {
-                acts.push(Act::Person(Action::SignOut(id.to_owned(), (*pc).clone())));
+            if let [only] = signed.as_slice() {
+                acts.push(Act::Person(Action::SignOut(id.to_owned(), (*only).clone())));
+            } else {
+                let pcs = signed.iter().map(|pc| (*pc).clone()).collect();
+                state.pop = Some(Pop::SignOutAll { id: id.to_owned(), name: person.name.clone(), pcs });
             }
         }
     });
@@ -143,12 +149,13 @@ fn account_rows(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, data:
     if app.accounts.alike.contains(id) {
         panes::say(ui, k, 14.0, panes::AM, &format!("Careful: {}.", help::SAME_NAME));
     }
-    buddy_row(ui, k, state, data, person, &a.buddy_seed);
+    if let Some(d) = person.buddy {
+        buddy_row(ui, k, state, data, d, &a.buddy_seed);
+    }
 }
 
 /// Their buddy, and the owner's way to pick one by hand.
-fn buddy_row(ui: &mut egui::Ui, k: K, state: &mut FriendsUi, data: &Data, person: &Person, seed: &str) {
-    let Some(d) = person.buddy else { return };
+fn buddy_row(ui: &mut egui::Ui, k: K, state: &mut FriendsUi, data: &Data, d: Dressed, seed: &str) {
     let picked = data.picks.contains_key(&banada_core::buddy::pick_key(seed));
     let b = d.buddy;
     let aura = b.aura.map(|a| format!(", {} aura", a.shape.label().to_lowercase())).unwrap_or_default();
@@ -162,7 +169,7 @@ fn buddy_row(ui: &mut egui::Ui, k: K, state: &mut FriendsUi, data: &Data, person
 }
 
 /// Somebody in the server who never signed in: which PC is theirs.
-fn member_rows(ui: &mut egui::Ui, k: K, data: &Data, id: &str, acts: &mut Vec<Act>) {
+fn member_rows(ui: &mut egui::Ui, k: K, state: &mut FriendsUi, data: &Data, person: &Person, id: &str, acts: &mut Vec<Act>) {
     let Some(m) = data.community.members.iter().find(|m| m.id == id) else { return };
     let joined = if m.joined > 0 { format!("In your server since {}", community_card::joined_words(m.joined)) } else { "In your server".to_owned() };
     let mut sub = format!("{joined}, never signed in");
@@ -175,6 +182,17 @@ fn member_rows(ui: &mut egui::Ui, k: K, data: &Data, id: &str, acts: &mut Vec<Ac
     }
     Row::new(&format!("@{}", m.username)).sub(&sub).sticker(Sticker::Lantern).show(ui, k);
     let act = |a| Act::Person(Action::Community(a));
+    if let (Some(d), Some(pc)) = (person.buddy, person.pcs.first()) {
+        buddy_row(ui, k, state, data, d, pc);
+    }
+    // Somebody not on Banada has this on their card already.
+    if !person.not_on {
+        panes::bt(ui, k, |ui| {
+            if panes::lk_in(ui, k, panes::MUT, "Leave them off this list").clicked() {
+                acts.push(act(community_card::Action::LeaveOut(id.to_owned(), true)));
+            }
+        });
+    }
     if data.community.pcs.get(id).is_some_and(|p| !p.is_empty()) {
         panes::bt(ui, k, |ui| {
             if panes::lk(ui, k, "That isn\u{2019}t their PC").clicked() {
@@ -395,11 +413,14 @@ fn lately(app: &App, ui: &mut egui::Ui, k: K, data: &Data, person: &Person, acts
     });
 }
 
-/// Everything about one PC, in its pop-up.
-pub fn pc_details(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, data: &Data, key: &str, acts: &mut Vec<Act>) {
+/// Everything about one PC, in its pop-up. True when Close was pressed.
+pub fn pc_details(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, data: &Data, key: &str, acts: &mut Vec<Act>) -> bool {
+    let mut close = false;
+    let mut shut = |ui: &mut egui::Ui| close |= panes::btn(ui, k, Btn::Quiet, "Close").clicked();
     let Some(f) = data.pc(key) else {
         panes::note(ui, k, "The log no longer has this PC.");
-        return;
+        pops::last(ui, k, shut);
+        return close;
     };
     let now = data.now;
     let ago = |t| usage::format_ago(t, now);
@@ -479,7 +500,14 @@ pub fn pc_details(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, dat
             }
         });
     }
-    let Some(id) = id else { return };
+    let Some(id) = id else {
+        pops::last(ui, k, shut);
+        return close;
+    };
+    // Every PC's buddy can be picked, whoever's card it is on or none.
+    let account = owner.as_ref().and_then(|o| data.accounts.accounts.get(o).map(|a| (o.clone(), a.buddy_seed.clone())));
+    let (buddy_key, seed) = account.unwrap_or_else(|| (id.to_owned(), id.to_owned()));
+    buddy_row(ui, k, state, data, data.buddy_of(&buddy_key, &seed), &seed);
     if let Some(a) = owner.as_ref().and_then(|o| data.accounts.accounts.get(o)).filter(|a| a.approved && !blocked) {
         panes::fade(ui, k, &format!("Signed in as {}: approval counts for their whole account, on all their PCs.", a.name()));
     }
@@ -491,7 +519,7 @@ pub fn pc_details(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, dat
             acts.push(Act::NamePc(id.to_owned(), name));
         }
     }
-    pops::row(ui, k, |ui| {
+    pops::last(ui, k, |ui| {
         if let Some(who) = &owner {
             let account = data.accounts.accounts.get(who);
             if account.is_some_and(|a| a.devices.len() > 1 && a.buddy_seed != id) && panes::btn(ui, k, Btn::Quiet, "Use this PC\u{2019}s buddy").clicked() {
@@ -519,5 +547,7 @@ pub fn pc_details(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, dat
         } else if panes::btn(ui, k, Btn::Line(panes::ER), "Block only this PC").clicked() {
             state.pop = Some(Pop::BlockPc(id.to_owned()));
         }
+        shut(ui);
     });
+    close
 }

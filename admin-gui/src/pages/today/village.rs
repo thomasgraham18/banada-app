@@ -35,8 +35,8 @@ impl Spot {
     fn friend(person: &Person, group: u8, line: String) -> Self {
         let pic = match &person.buddy {
             Some(d) => Pic::Buddy(Box::new(*d)),
-            // Theirs isn't shared: a little lantern stands for them.
-            None => Pic::Thing(Sticker::SnowLantern),
+            // Theirs isn't shared: a little hut stands for them.
+            None => Pic::Thing(Sticker::Hut),
         };
         let press = person.pcs.first().cloned().map(Press::Friend).unwrap_or_else(|| friends(FriendsTab::Everyone));
         Spot { pic, name: person.name.clone(), line, color: panes::TX, high: 120.0, group, press: Some(press) }
@@ -135,7 +135,7 @@ pub(super) fn draw(app: &App, ui: &mut egui::Ui, p: Page, presses: &mut Vec<Pres
         .iter()
         .map(|name| match people.iter().find(|x| x.minecraft.as_ref().is_some_and(|m| m.eq_ignore_ascii_case(name))) {
             Some(person) => Spot::friend(person, 1, "On now".to_owned()),
-            None => Spot::thing(Sticker::SnowLantern, 110.0, 1, panes::TX, name.as_str(), "On now", server()),
+            None => Spot::thing(Sticker::Hut, 110.0, 1, panes::TX, name.as_str(), "On now", server()),
         })
         .collect();
     crowd(&mut spots, players, most(p), 1, server);
@@ -252,7 +252,7 @@ fn heads(ui: &mut egui::Ui, p: Page, version: &str, color: Color32, list: &[&Per
                 let at = Rect::from_center_size(rect.center() - vec2(0.0, lift), rect.size());
                 match &person.buddy {
                     Some(d) => panes::art::buddy(ui.painter(), d, at, 1.0, 1.0),
-                    None => panes::art::thing(ui.painter(), Sticker::SnowLantern, at, 1.0),
+                    None => panes::art::thing(ui.painter(), Sticker::Hut, at, 1.0),
                 }
                 if response.on_hover_text(words).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     presses.extend(person.pcs.first().cloned().map(Press::Friend));

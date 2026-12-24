@@ -85,6 +85,7 @@ mod list;
 mod meter;
 mod over;
 mod page;
+mod slide;
 pub mod style;
 mod talk;
 
@@ -97,5 +98,6 @@ pub use list::*;
 pub use meter::*;
 pub use over::*;
 pub use page::*;
+pub use slide::*;
 pub use talk::*;
 pub use style::{faint, Btn, K, AM, BACK, CO, CY, EDGE, EMPTY, ER, MI, MUT, SEP, TX, VI};

@@ -148,7 +148,18 @@ fn list(ui: &mut egui::Ui, p: Page, cx: &mut Cx, view: &View, seen: &BTreeMap<St
                 let line = if extra.is_empty() { line } else { format!("{line} \u{b7} {}", extra.join(" \u{b7} ")) };
                 let on = cx.page.players.picked.as_deref() == Some(name.as_str());
                 let sticker = if online { Sticker::IglooAwake } else { Sticker::IglooAsleep };
-                if super::player_row(cx.page, name, sticker).sub(&line).clickable().on(on).show(ui, k).clicked() {
+                let row = super::player_row(cx.page, name, sticker).sub(&line).clickable().on(on);
+                let mut kicked = false;
+                let pressed = row
+                    .show_with(ui, k, |ui| {
+                        if online && view.alive {
+                            kicked = panes::button(ui, k, Btn::Line(panes::AM), Size::Usual, "Kick", &format!("Kick {name}")).clicked();
+                        }
+                    })
+                    .clicked();
+                if kicked {
+                    cx.todo = Some(Do::Player(Action::Kick, name.to_owned()));
+                } else if pressed {
                     cx.page.players.pick(name);
                     cx.page.players.said = None;
                 }

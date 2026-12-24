@@ -12,10 +12,9 @@ use super::{friends, popups::Pop, release, server, Press, SITE};
 use crate::{
     app::{App, Screen},
     health_page,
-    pages::{friends::FriendsTab, setup::SetupTab, Tab},
+    pages::{friends::{FriendsTab, Key}, setup::SetupTab, Tab},
     release_run::State,
     server_page::Change,
-    usage_page,
     worker::Tunnel,
 };
 
@@ -94,26 +93,40 @@ fn help(app: &App, needs: &mut Vec<Need>) {
 }
 
 fn doors(app: &App, needs: &mut Vec<Need>) {
-    for asker in &app.today.askers {
+    // The same people the Friends tabs count and Who gets in lists.
+    let mut pcs = 0;
+    for person in crate::pages::friends::waiting(app) {
+        let (line, press) = match &person.key {
+            Key::Account(id) => (asked_as(app, id), Press::Approve(id.clone())),
+            Key::Member(_) => ("In your Discord server, not signed in".to_owned(), Press::LetIn(person.asking.clone())),
+            // PCs nobody signed in on are named and let in on Friends.
+            Key::Pc(_) => {
+                pcs += 1;
+                continue;
+            }
+        };
         needs.push(Need {
-            pic: picture(app, &asker.pcs, Sticker::Gate),
-            name: format!("{} wants to come in", asker.name),
-            sub: asker.line.clone(),
-            buttons: vec![button("Let in", &asker.name, panes::MI, Press::Approve(asker.key.clone()))],
+            pic: picture(app, &person.pcs, Sticker::Gate),
+            name: format!("{} wants to come in", person.name),
+            sub: line,
+            buttons: vec![button("Let in", &person.name, panes::MI, press)],
         });
     }
-    // PCs nobody signed in on: named and let in on Friends.
-    let signed: usize = app
-        .usage
-        .iter()
-        .flatten()
-        .filter(|f| f.refused.is_some() && f.id.as_ref().is_some_and(|id| app.today.askers.iter().any(|a| a.pcs.contains(id))))
-        .count();
-    let waiting = usage_page::waiting_pcs(app).saturating_sub(signed);
-    if waiting > 0 {
-        let name = format!("{} waiting to be approved", plural(waiting, "PC"));
-        let sub = if waiting == 1 { "Nobody is signed in on it" } else { "Nobody is signed in on them" };
+    if pcs > 0 {
+        let name = format!("{} waiting to be approved", plural(pcs, "PC"));
+        let sub = if pcs == 1 { "Nobody is signed in on it" } else { "Nobody is signed in on them" };
         needs.push(look(Sticker::Gate, name, sub, friends(FriendsTab::Door)));
+    }
+}
+
+/// How an account that asks is known on Discord.
+fn asked_as(app: &App, id: &str) -> String {
+    let Some(a) = app.accounts.all.accounts.get(id) else { return String::new() };
+    let handle = if a.username.is_empty() { String::new() } else { format!("@{}", a.username) };
+    match a.member {
+        Some(true) if !handle.is_empty() => format!("{handle}, in your Discord server"),
+        Some(false) if !handle.is_empty() => format!("{handle}, not in your Discord server"),
+        _ => handle,
     }
 }
 
@@ -171,6 +184,18 @@ fn packs(app: &App, changes: &[Change], needs: &mut Vec<Need>) {
     needs.push(Need { pic: Pic::Thing(Sticker::BrickStack), name, sub: sub.to_owned(), buttons });
 }
 
+/// The restart somebody asked for, here or on the Server page: the same one.
+fn restart(app: &App, needs: &mut Vec<Need>) {
+    let Some(left) = app.mcserver.panel.restart_due() else { return };
+    let left = left.as_secs();
+    let name = match left {
+        0..=59 => format!("Minecraft restarts in {left} s"),
+        _ => format!("Minecraft restarts in {}", plural(left.div_ceil(60) as usize, "minute")),
+    };
+    let buttons = vec![button("Cancel", "the restart", panes::AM, Press::CallOffRestart)];
+    needs.push(Need { pic: Pic::Thing(Sticker::SnowFort), name, sub: "Players have been warned".to_owned(), buttons });
+}
+
 fn trouble(app: &mut App, needs: &mut Vec<Need>) {
     let serving = app.server.is_some() || app.server_elsewhere;
     if !serving || app.tunnel == Some(Tunnel::Down) {
@@ -196,6 +221,10 @@ pub(super) fn draw(app: &mut App, ui: &mut egui::Ui, p: Page, changes: &[Change]
     let k = p.k;
     let mut needs = Vec::new();
     help(app, &mut needs);
+    restart(app, &mut needs);
+    if app.mcserver.panel.restart_due().is_some() {
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+    }
     trouble(app, &mut needs);
     doors(app, &mut needs);
     inbox(app, &mut needs);

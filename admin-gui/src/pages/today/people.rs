@@ -98,35 +98,3 @@ pub fn read(app: &App) -> Vec<Person> {
     list.sort_by(|a, b| (!a.own, std::cmp::Reverse(a.seen), &a.name).cmp(&(!b.own, std::cmp::Reverse(b.seen), &b.name)));
     list
 }
-
-/// Somebody who signed in and waits to be let in.
-pub struct Asker {
-    pub key: String,
-    pub name: String,
-    pub line: String,
-    pub pcs: Vec<String>,
-}
-
-/// Accounts with a PC that nobody has approved, removed or blocked. Empty
-/// while everyone may get packs.
-pub fn askers(app: &App) -> Vec<Asker> {
-    let (Some(ws), Ok(access)) = (&app.ws, &app.access) else { return Vec::new() };
-    if !access.on {
-        return Vec::new();
-    }
-    let who = People::load(&usage::dir_for_site(&ws.site()), access.clone());
-    who.accounts
-        .accounts
-        .iter()
-        .filter(|(_, a)| !a.approved && !a.blocked && !a.denied && !a.devices.is_empty())
-        .map(|(key, a)| {
-            let handle = if a.username.is_empty() { String::new() } else { format!("@{}", a.username) };
-            let line = match a.member {
-                Some(true) if !handle.is_empty() => format!("{handle}, in your Discord server"),
-                Some(false) if !handle.is_empty() => format!("{handle}, not in your Discord server"),
-                _ => handle,
-            };
-            Asker { key: key.clone(), name: who.name(key), line, pcs: a.devices.clone() }
-        })
-        .collect()
-}

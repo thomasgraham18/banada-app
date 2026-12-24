@@ -19,7 +19,7 @@ use crate::{accounts_card::Action, app::App, owner_card::Press, usage_page};
 use super::{
     friend::pc_name,
     open_for::{self, Choice, Door},
-    Act, Data, FriendsUi, Key, Person, Pop,
+    Act, Data, FriendsUi, Person, Pop,
 };
 
 fn now_door(app: &App) -> Door {
@@ -41,7 +41,7 @@ pub fn draw(app: &App, ui: &mut egui::Ui, state: &mut FriendsUi, data: &Data, pe
         panes::grid(ui, p, "door", &tracks, &[Cell::full(), Cell::scroll(), Cell::span()], |ui, column| match column {
             0 => card(app, ui, p, state),
             1 => {
-                asking(app, ui, p.k, state, data, people, acts);
+                asking(app, ui, p.k, state, people, acts);
                 without_asking(app, ui, p.k, state, acts);
                 code(app, ui, p.k, state, data, acts);
                 unnamed(app, ui, p.k, state, data, people, acts);
@@ -124,7 +124,7 @@ fn pending(app: &App) -> Option<String> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn asking(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, data: &Data, people: &[Person], acts: &mut Vec<Act>) {
+fn asking(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, people: &[Person], acts: &mut Vec<Act>) {
     let waiting: Vec<&Person> = people.iter().filter(|p| p.waiting).collect();
     panes::sec(ui, k, &format!("Asking to come in, {}", waiting.len()), "", |ui| {
         if let Err(e) = &app.access {
@@ -142,15 +142,7 @@ fn asking(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, data: &Data
             row.show_with(ui, k, |ui| {
                 let called = format!("Let {} in", person.name);
                 if app.access.is_ok() && panes::button(ui, k, Btn::Line(panes::MI), Size::Usual, "Let in", &called).clicked() {
-                    match &person.key {
-                        Key::Account(id) => acts.push(Act::Person(Action::Approve(id.clone()))),
-                        Key::Pc(card) => {
-                            if let Some(id) = data.pc(card).and_then(|f| f.id.clone()) {
-                                acts.push(Act::ApprovePc(id, true));
-                            }
-                        }
-                        Key::Member(_) => {}
-                    }
+                    acts.push(super::let_in(person));
                 }
                 let block = format!("Block {}", person.name);
                 if app.blocked.is_ok() && panes::button(ui, k, Btn::Quiet, Size::Usual, "Block", &block).clicked() {
@@ -225,8 +217,10 @@ fn code(app: &App, ui: &mut egui::Ui, k: K, state: &mut FriendsUi, data: &Data, 
         if entered && !state.code.trim().is_empty() && app.access.is_ok() {
             acts.push(Act::ApprovePc(state.code.trim().to_owned(), true));
         }
-        let approved = data.access.ids.len();
-        panes::fade(ui, k, &format!("{} let in by their PC alone.", banada_ui::plural(approved, "PC")));
+        // Not the PCs that are in because their person is.
+        let by_account = |id: &str| data.accounts.of_device(id).and_then(|a| data.accounts.accounts.get(a)).is_some_and(|a| a.approved);
+        let alone = data.access.ids.iter().filter(|id| !by_account(id)).count();
+        panes::fade(ui, k, &format!("{} let in by their PC alone.", banada_ui::plural(alone, "PC")));
     });
 }
 

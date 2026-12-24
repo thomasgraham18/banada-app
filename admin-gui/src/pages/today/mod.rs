@@ -27,7 +27,6 @@ const READ_EVERY: Duration = Duration::from_secs(30);
 #[derive(Default)]
 pub struct TodayUi {
     pub(crate) people: Vec<Person>,
-    askers: Vec<people::Asker>,
     read_at: Option<Instant>,
     pub(crate) facts: Facts,
     pop: Option<popups::Pop>,
@@ -54,7 +53,10 @@ enum Press {
     Pop(popups::Pop),
     Help(Box<crate::help::Do>),
     Approve(String),
+    /// Approve these PCs (install ids).
+    LetIn(Vec<String>),
     CopyInvite,
+    CallOffRestart,
     Pretend,
 }
 
@@ -91,7 +93,6 @@ fn read(app: &mut App) {
     }
     let folder = app.config.mc.server.as_deref().filter(|_| !app.mcserver.alive());
     facts.elsewhere = folder.is_some_and(mccp_core::mcserver::running_elsewhere);
-    app.today.askers = people::askers(app);
     app.today.people = people;
     app.today.facts = facts;
     app.today.read_at = Some(Instant::now());
@@ -165,6 +166,17 @@ fn act(app: &mut App, ctx: &egui::Context, press: Press) {
             if crate::accounts_card::apply(app, crate::accounts_card::Action::Approve(id)) {
                 app.usage = None;
             }
+        }
+        Press::LetIn(pcs) => {
+            for id in pcs {
+                if !usage_page::approve(app, &id, true) {
+                    break;
+                }
+            }
+        }
+        Press::CallOffRestart => {
+            app.mcserver.panel.call_off_restart();
+            app.toast.say("The restart is called off.", false);
         }
         Press::CopyInvite => {
             ctx.copy_text(server_page::invite_text());

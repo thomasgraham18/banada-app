@@ -163,14 +163,10 @@ fn foot(app: &App, ui: &mut egui::Ui, k: panes::K, state: &mut FriendsUi, data: 
     if person.waiting {
         let ready = app.access.is_ok();
         if panes::cta(ui, k, Cta::Full, "Let them in", ready).clicked() {
-            match &person.key {
-                Key::Account(id) => acts.push(Act::Person(crate::accounts_card::Action::Approve(id.clone()))),
-                Key::Pc(id) => acts.push(Act::ApprovePc(id.clone(), true)),
-                Key::Member(_) => {}
-            }
+            acts.push(super::let_in(person));
         }
         panes::bt(ui, k, |ui| {
-            if !matches!(person.key, Key::Member(_)) && panes::lk_in(ui, k, panes::ER, "Block").clicked() {
+            if panes::lk_in(ui, k, panes::ER, "Block").clicked() {
                 state.pop = Some(Pop::block(person));
             }
         });

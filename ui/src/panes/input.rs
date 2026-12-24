@@ -1,6 +1,5 @@
 //! Buttons, switches, fields, drop-downs and sliders.
 
-use std::ops::RangeInclusive;
 
 use eframe::egui::{
     self, pos2, vec2, Align, Color32, CursorIcon, Rect, Response, Sense, Stroke, StrokeKind, UiBuilder,
@@ -9,9 +8,9 @@ use eframe::egui::{
 use super::{
     list::{at_right, focus_ring, read_out, wrapped},
     style::{self, button_at, button_width, faint, Btn, Written, K},
-    BACK, CO, CY, EDGE, EMPTY, MI, MUT, SEP, TX,
+    BACK, CO, CY, EDGE, MI, MUT, SEP, TX,
 };
-use crate::{fit::soft, mono_bold, text_medium, text_strong};
+use crate::{fit::soft, mono_bold, text_medium};
 
 const PLACEHOLDER: Color32 = Color32::from_rgb(0x7e, 0x88, 0xb8);
 
@@ -139,8 +138,18 @@ pub fn bt<R>(ui: &mut egui::Ui, k: K, body: impl FnOnce(&mut egui::Ui) -> R) -> 
     .inner
 }
 
-/// Buttons at the right end of the line, in the order given.
+/// Buttons at the right end of the line, in the order given. In a pop-up
+/// they are its last buttons, and stay in view (see `foot`).
 pub fn acts<R>(ui: &mut egui::Ui, k: K, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let in_pop = ui.data(|d| d.get_temp::<bool>(super::over::in_pop()).unwrap_or(false));
+    if in_pop {
+        foot(ui, k, |ui| right(ui, k, body))
+    } else {
+        right(ui, k, body)
+    }
+}
+
+fn right<R>(ui: &mut egui::Ui, k: K, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let room = ui.available_width();
     let id = ui.next_auto_id();
     ui.skip_ahead_auto_ids(1);
@@ -150,6 +159,40 @@ pub fn acts<R>(ui: &mut egui::Ui, k: K, body: impl FnOnce(&mut egui::Ui) -> R) -
         body(ui)
     });
     ui.allocate_exact_size(vec2(room, used.height()), Sense::hover());
+    out
+}
+
+/// The buttons a pop-up ends in, once a pop-up: where they would be out of
+/// sight they are held at the bottom, and the body scrolls behind them.
+pub fn foot<R>(ui: &mut egui::Ui, k: K, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let room = ui.available_width();
+    let id = ui.next_auto_id();
+    ui.skip_ahead_auto_ids(1);
+    let was: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
+    let natural = ui.cursor().top();
+    let clip = ui.clip_rect();
+    // Room under them for their outline and glow.
+    let lowest = clip.bottom() - was - k.l(8.0);
+    let top = if was > 0.0 && lowest < natural { lowest } else { natural };
+    if top < natural {
+        // Only as wide as the body: a list that scrolls only downwards doesn't
+        // cut at its sides, and this must not reach the pop-up's outline.
+        let (left, side) = (ui.cursor().left(), k.l(6.0));
+        let behind = Rect::from_min_max(pos2(left - side, top - k.l(8.0)), pos2(left + room + side, clip.bottom()));
+        ui.painter().rect_filled(behind, 0.0, BACK);
+        // Nothing under them may be pressed by mistake.
+        ui.interact(behind, id.with("behind"), Sense::click());
+    }
+    let rect = Rect::from_min_size(pos2(ui.cursor().left(), top), vec2(room, was.max(k.l(42.0))));
+    let mut child = ui.new_child(UiBuilder::new().scope_id(id.with("foot")).max_rect(rect));
+    child.spacing_mut().item_spacing = egui::Vec2::ZERO;
+    let out = body(&mut child);
+    let high = child.min_rect().height();
+    if (high - was).abs() > 0.5 {
+        ui.data_mut(|d| d.insert_temp(id, high));
+        ui.ctx().request_discard("a pop-up's buttons found their height");
+    }
+    ui.allocate_exact_size(vec2(room, high), Sense::hover());
     out
 }
 
@@ -386,53 +429,6 @@ fn drop_down<S: AsRef<str>>(ui: &mut egui::Ui, k: K, label: &str, said: &str, op
     });
     response.on_hover_cursor(CursorIcon::PointingHand);
     picked
-}
-
-/// A slider: its name and value over a cyan track. Arrow keys move it by a
-/// step. The response has changed() when `value` did.
-pub fn slide(ui: &mut egui::Ui, k: K, label: &str, value: &mut f64, range: RangeInclusive<f64>, step: f64, unit: &str) -> Response {
-    ui.add_space(k.l(12.0));
-    let room = ui.available_width();
-    let (lo, hi) = (*range.start(), *range.end());
-    let decimals = if step >= 1.0 { 0 } else if step >= 0.1 { 1 } else { 2 };
-    let (head, _) = ui.allocate_exact_size(vec2(room, k.l(18.0)), Sense::hover());
-    ui.add_space(k.l(6.0));
-    let (rect, mut response) = ui.allocate_exact_size(vec2(room, k.l(26.0)), Sense::click_and_drag());
-    let knob_r = k.l(11.0);
-    let span = (rect.width() - 2.0 * knob_r).max(1.0);
-    let before = *value;
-    let snap = |v: f64| (lo + ((v - lo) / step).round() * step).clamp(lo, hi);
-    if let Some(at) = response.interact_pointer_pos() {
-        let part = f64::from((at.x - rect.left() - knob_r) / span).clamp(0.0, 1.0);
-        *value = snap(lo + part * (hi - lo));
-    }
-    if response.has_focus() {
-        ui.memory_mut(|m| m.set_focus_lock_filter(response.id, egui::EventFilter { horizontal_arrows: true, ..Default::default() }));
-        let (left, right) = ui.input(|i| (i.num_presses(egui::Key::ArrowLeft), i.num_presses(egui::Key::ArrowRight)));
-        if left + right > 0 {
-            *value = snap(*value + (right as f64 - left as f64) * step);
-        }
-    }
-    if *value != before {
-        response.mark_changed();
-    }
-    let now = *value;
-    response.widget_info(|| egui::WidgetInfo::slider(true, now, label));
-    let words = format!("{now:.decimals$}{unit}");
-    let painter = ui.painter();
-    k.line(painter, pos2(head.left(), head.center().y), Align::Min, text_medium, 13.5, 0.0, MUT, room * 0.7, label);
-    k.line(painter, pos2(head.right(), head.center().y), Align::Max, text_strong, 13.5, 0.0, TX, room * 0.3, &words);
-    let part = if hi > lo { ((now - lo) / (hi - lo)).clamp(0.0, 1.0) as f32 } else { 0.0 };
-    let track = Rect::from_center_size(rect.center(), vec2(rect.width(), k.l(6.0)));
-    painter.rect_filled(track, k.l(3.0), EMPTY);
-    let at = pos2(rect.left() + knob_r + span * part, rect.center().y);
-    painter.rect_filled(Rect::from_min_max(track.min, pos2(at.x, track.bottom())), k.l(3.0), CY);
-    soft(painter, Rect::from_center_size(at, vec2(2.0 * knob_r, 2.0 * knob_r)), knob_r, faint(CY, 0.7), k.l(10.0), false);
-    painter.circle_filled(at, knob_r - k.l(1.0), BACK);
-    painter.circle_stroke(at, knob_r - k.l(1.0), Stroke::new(k.l(2.0).max(1.0), CY));
-    focus_ring(ui, k, &response, rect, 13.0);
-    ui.add_space(k.l(4.0));
-    response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// A search box with something after it (links, a button, a switch of views).

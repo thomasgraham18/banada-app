@@ -54,6 +54,8 @@ pub(super) struct BackupsUi {
     resume_saving: bool,
     /// The backup being made is the schedule's.
     auto: bool,
+    /// The backup being made was asked for by a restart.
+    for_restart: bool,
     /// The running server never said it had saved.
     unconfirmed: bool,
     /// When the schedule's next backup is due (`None`: not worked out yet).
@@ -318,6 +320,7 @@ pub(super) fn start(page: &mut McServerUi, s: &Settings, auto: bool) {
     }
     let egui = page.egui.clone();
     page.backups.auto = auto;
+    page.backups.for_restart = page.live.restart_after_backup;
     page.backups.unconfirmed = false;
     page.backups.keep = s.backup_keep;
     page.backups.keep_days = s.backup_days;
@@ -368,9 +371,10 @@ fn start_zip(page: &mut McServerUi, folder: &std::path::Path, egui: &egui::Conte
     let egui = egui.clone();
     let keep = page.backups.keep;
     let keep_days = page.backups.keep_days;
+    let for_restart = page.backups.for_restart;
     // What was going on, noted beside the backup.
     let note = mcnotes::Note {
-        why: if page.live.restart_after_backup {
+        why: if for_restart {
             mcnotes::Why::BeforeRestart
         } else if auto {
             mcnotes::Why::Schedule
@@ -392,7 +396,8 @@ fn start_zip(page: &mut McServerUi, folder: &std::path::Path, egui: &egui::Conte
                 }
                 // Only once the new one is safely there.
                 if auto && !unconfirmed {
-                    for old in mcbackup::prune_days(&folder, &level, keep as usize, keep_days as usize) {
+                    let prune = if for_restart { mcbackup::prune_restarts } else { mcbackup::prune_days };
+                    for old in prune(&folder, &level, keep as usize, keep_days as usize) {
                         crate::log::info(format!("removed the old automatic backup {old}"));
                     }
                 }

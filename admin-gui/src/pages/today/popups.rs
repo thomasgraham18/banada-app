@@ -120,7 +120,7 @@ fn restart(app: &mut App, ctx: &egui::Context, k: K, delay: &mut usize, backup: 
     });
     if off {
         app.mcserver.panel.call_off_restart();
-        app.toast.say("The restart is off.", false);
+        app.toast.say("The restart is called off.", false);
         return false;
     }
     if go {

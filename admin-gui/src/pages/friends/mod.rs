@@ -121,6 +121,19 @@ impl Snapshot {
     }
 }
 
+/// Everybody waiting to be let in, as the tabs count and list them.
+pub fn waiting(app: &App) -> Vec<Person> {
+    Snapshot::of(app).data(app).waiting()
+}
+
+/// Let somebody waiting in: their account, or the PCs they asked with.
+pub(crate) fn let_in(person: &Person) -> Act {
+    match &person.key {
+        Key::Account(id) => Act::Person(crate::accounts_card::Action::Approve(id.clone())),
+        Key::Member(_) | Key::Pc(_) => Act::LetInPcs(person.asking.clone()),
+    }
+}
+
 /// Read what isn't read yet.
 fn read(app: &mut App) {
     if app.usage.is_none() {
@@ -206,7 +219,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
 pub fn bar(app: &App, ui: &mut egui::Ui, p: Page, acts: &mut Vec<Act>, actions: impl FnOnce(&mut egui::Ui, &mut Vec<Act>)) {
     let inbox = app.help.len() + app.inbox.open_items() + usize::from(app.inbox.files.unseen());
     let places = [
-        Place::new("Everyone", Sticker::LongTable).count(crate::usage_page::waiting_pcs(app)),
+        Place::new("Everyone", Sticker::LongTable).count(waiting(app).len()),
         Place::new("Inbox", Sticker::Mailbox).count(inbox),
         Place::new("Games", Sticker::Igloo21),
         Place::new("Who gets in", Sticker::Gate),

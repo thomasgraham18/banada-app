@@ -82,20 +82,6 @@ pub fn set_hidden(app: &mut App, change: impl FnOnce(&mut BTreeSet<String>)) {
     }
 }
 
-/// PCs that were refused and are neither approved nor blocked, while access
-/// control is on: somebody waiting to be let in.
-pub fn waiting_pcs(app: &App) -> usize {
-    let (Ok(access), Ok(blocked)) = (&app.access, &app.blocked) else { return 0 };
-    if !access.on {
-        return 0;
-    }
-    app.usage
-        .iter()
-        .flatten()
-        .filter(|f| f.refused.is_some() && f.id.as_deref().is_some_and(|id| !access.is_approved(id) && !blocked.ids.contains(id)))
-        .count()
-}
-
 /// Approve or un-approve the PC that `text` means (a code or an id). A PC
 /// somebody signed in on stands for their whole account. True when saved.
 pub fn approve(app: &mut App, text: &str, yes: bool) -> bool {
@@ -203,7 +189,8 @@ fn resolve_pc(text: &str, known: &[String]) -> Result<String, String> {
             "No PC the site has seen has the code {code}. Ask them to open Banada with \"Let the site log what I \
              download\" switched on in Settings, then try again."
         )),
-        _ => Err(format!("More than one PC has the code {code}, so nothing was approved. Use the button on the right one's card below.")),
+        _ => Err(format!("More than one PC has the code {code}, so nothing was approved. Press More beside the right PC (on its person's card, or under PCs without a name) \
+             and approve it there.")),
     }
 }
 
@@ -255,14 +242,14 @@ pub fn card_key(f: &Friend) -> String {
 
 /// Save one block or unblock, starting from the file, so a change made
 /// elsewhere isn't lost, and never writing over a file that couldn't be read.
-fn set_blocked(dir: &std::path::Path, who: &Who, yes: bool) -> std::io::Result<()> {
+pub(crate) fn set_blocked(dir: &std::path::Path, who: &Who, yes: bool) -> std::io::Result<()> {
     let _lock = accounts::lock(dir)?;
     let mut list = Blocked::read(dir).map_err(std::io::Error::other)?;
     list.set(who, yes)?;
     list.save(dir)
 }
 
-fn blocked_status(who: &Who, yes: bool) -> &'static str {
+pub(crate) fn blocked_status(who: &Who, yes: bool) -> &'static str {
     match (who, yes) {
         (Who::Id(_), true) => "Blocked. The site refuses that PC from now on.",
         (Who::Ip(_), true) => "Blocked. The site refuses that address from now on.",

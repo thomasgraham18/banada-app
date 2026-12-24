@@ -87,7 +87,8 @@ pub fn token_pop(app: &mut App, ctx: &egui::Context) {
         let ready = app.discord.form.is_set_up() && !app.discord.asking();
         panes::bt(ui, k, |ui| check = panes::btn_big(ui, k, if ready { Btn::Line(CY) } else { Btn::Off }, "Check").clicked());
     });
-    if check {
+    // Checking saves first: what was checked is what is used.
+    if check && discord_card::save_form(app) {
         discord_card::check(app);
     }
     if save && discord_card::save_form(app) {

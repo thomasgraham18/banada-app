@@ -92,6 +92,7 @@ fn left(ui: &mut egui::Ui, p: Page, cx: &mut Cx) {
     let online: Vec<String> = if alive { cx.page.players.online.names.iter().cloned().collect() } else { Vec::new() };
     let head = if online.is_empty() { "On now".to_owned() } else { format!("On now, {}", online.len()) };
     let mut more = None;
+    let mut kick = None;
     panes::sec(ui, k, &head, "", |ui| {
         for name in &online {
             let since = cx.page.players.joined.get(name).map_or_else(String::new, |t| words::long(t.elapsed()));
@@ -100,12 +101,18 @@ fn left(ui: &mut egui::Ui, p: Page, cx: &mut Cx) {
                 if panes::button(ui, k, Btn::Quiet, panes::Size::Usual, "More", &label).clicked() {
                     more = Some(name.clone());
                 }
+                if panes::button(ui, k, Btn::Line(panes::AM), panes::Size::Usual, "Kick", &format!("Kick {name}")).clicked() {
+                    kick = Some(name.clone());
+                }
             });
         }
         if online.is_empty() {
             panes::note(ui, k, if alive { "Nobody is on." } else { "The server isn't running." });
         }
     });
+    if let Some(name) = kick {
+        cx.todo = Some(Do::Player(mccp_core::mcplayers::Action::Kick, name));
+    }
     if let Some(name) = more {
         cx.page.players.pick(&name);
         cx.page.tab = Tab::Players;
@@ -236,7 +243,7 @@ fn running(ui: &mut egui::Ui, p: Page, cx: &mut Cx, state: Option<State>) {
     let players = format!("{} of {most}", online.len());
     let speed = cx.page.page.speed.now().map_or_else(|| "\u{2013}".into(), |s| format!("{s:.1}"));
     let restart = match cx.page.live.asked_left() {
-        Some(left) => words::long(left),
+        Some(left) => words::left(left),
         None if mcstats::parse_clock(&cx.s.restart_at).is_some() => cx.s.restart_at.clone(),
         None => "Never".into(),
     };
@@ -407,13 +414,15 @@ fn memory(ui: &mut egui::Ui, p: Page, cx: &mut Cx, alive: bool) {
         Row::new("Memory it may use").sub(&words).show(ui, k);
     } else {
         let mut max = f64::from(cx.s.memory_max_mb) / 1024.0;
-        if panes::slide(ui, k, "Memory it may use", &mut max, 1.0..=most, 1.0, " GB").changed() {
-            cx.s.memory_max_mb = (max * 1024.0) as u32;
+        // In GB; typed, anything the old box took (262144 MB).
+        let typed = 0.0..=256.0;
+        if panes::slide_typed(ui, k, "Memory it may use", &mut max, 1.0..=most, typed.clone(), 0.25, " GB").changed() {
+            cx.s.memory_max_mb = (max * 1024.0).round() as u32;
             cx.page.settings_changed = true;
         }
         let mut min = f64::from(cx.s.memory_min_mb) / 1024.0;
-        if panes::slide(ui, k, "Memory it takes right away", &mut min, 0.0..=most, 1.0, " GB").changed() {
-            cx.s.memory_min_mb = (min * 1024.0) as u32;
+        if panes::slide_typed(ui, k, "Memory it takes right away", &mut min, 0.0..=most, typed, 0.25, " GB").changed() {
+            cx.s.memory_min_mb = (min * 1024.0).round() as u32;
             cx.page.settings_changed = true;
         }
     }

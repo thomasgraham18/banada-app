@@ -67,6 +67,9 @@ pub struct Person {
     pub pcs: Vec<String>,
     pub you: bool,
     pub waiting: bool,
+    /// The PCs they are waiting with (install ids), when it isn't an account
+    /// that waits.
+    pub asking: Vec<String>,
     pub help: bool,
     pub blocked: bool,
     pub not_on: bool,
@@ -106,9 +109,12 @@ impl<'a> Data<'a> {
         self.friends.iter().find(|f| card_key(f) == key)
     }
 
-    /// A PC that was refused and is neither approved nor blocked.
+    /// A PC that was refused and is neither approved nor blocked, while only
+    /// approved PCs are let in.
     pub fn pc_waits(&self, f: &Friend) -> bool {
-        f.refused.is_some() && f.id.as_deref().is_some_and(|id| !self.access.is_approved(id) && !self.blocked.ids.contains(id))
+        self.access.on
+            && f.refused.is_some()
+            && f.id.as_deref().is_some_and(|id| !self.access.is_approved(id) && !self.blocked.ids.contains(id))
     }
 
     /// The buddy made from `seed`, unless the owner picked one or their app
@@ -133,6 +139,7 @@ impl<'a> Data<'a> {
             line: String::new(),
             pcs,
             waiting: false,
+            asking: Vec::new(),
             blocked: false,
             not_on: false,
             quiet,
@@ -165,7 +172,7 @@ impl<'a> Data<'a> {
         for (id, a) in &self.accounts.accounts {
             let mut p = self.base(Key::Account(id.clone()), a.name().to_owned(), a.devices.clone());
             p.blocked = a.blocked;
-            p.waiting = !a.approved && !a.blocked && !a.denied;
+            p.waiting = self.access.on && !a.approved && !a.blocked && !a.denied;
             let seed = a.buddy_seed.clone();
             p.buddy = Some(self.buddy_of(id, &seed));
             all.push(p);
@@ -179,7 +186,10 @@ impl<'a> Data<'a> {
             theirs.extend(pcs.iter().cloned());
             let mut p = self.base(Key::Member(m.id.clone()), m.name.clone(), pcs);
             p.not_on = p.pcs.is_empty();
-            p.blocked = p.pcs.iter().any(|pc| self.blocked.ids.contains(pc));
+            p.asking = p.pcs.iter().filter(|pc| self.pc(pc).is_some_and(|f| self.pc_waits(f))).cloned().collect();
+            p.waiting = !p.asking.is_empty();
+            // One PC blocked while another asks: they are still waiting.
+            p.blocked = !p.waiting && p.pcs.iter().any(|pc| self.blocked.ids.contains(pc));
             p.buddy = p.pcs.first().map(|pc| self.buddy_of(pc, pc));
             all.push(p);
         }
@@ -196,6 +206,7 @@ impl<'a> Data<'a> {
             }
             let mut p = self.base(Key::Pc(key.clone()), f.label(), vec![key.clone()]);
             p.waiting = waits;
+            p.asking = f.id.iter().filter(|_| waits).cloned().collect();
             p.blocked = f.id.as_deref().is_some_and(|id| self.blocked.ids.contains(id));
             p.buddy = f.id.as_deref().map(|id| self.buddy_of(id, id));
             all.push(p);
@@ -206,6 +217,14 @@ impl<'a> Data<'a> {
         all.sort_by_cached_key(|p| {
             (!p.waiting, !p.help, !p.you, p.not_on, u64::MAX - p.last.unwrap_or(0), p.name.to_lowercase())
         });
+        all
+    }
+
+    /// Everybody who waits to be let in: the one count and the one list, for
+    /// the tabs, Who gets in and Today.
+    pub fn waiting(&self) -> Vec<Person> {
+        let mut all = self.people();
+        all.retain(|p| p.waiting);
         all
     }
 
@@ -222,6 +241,51 @@ mod tests {
         accounts::{sign_in, Profile},
         community::Member,
     };
+
+    #[test]
+    fn every_pc_that_waits_is_somebody_waiting() {
+        let dir = std::env::temp_dir().join(format!("banada-friends-waiting-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (linked, alone, signed, named) = ("a".repeat(32), "b".repeat(32), "c".repeat(32), "d".repeat(32));
+        let now = usage::now_secs();
+        let sam = Profile { id: "1000001".into(), username: "sam".into(), ..Profile::default() };
+        sign_in(&dir, &signed, &sam, None, None, now).unwrap();
+        let accounts = Accounts::read(&dir).unwrap();
+        let pc = |id: &str| Friend { id: Some(id.to_owned()), last_seen: now, refused: Some(now), ..Friend::default() };
+        let friends = [pc(&linked), pc(&alone), pc(&signed), pc(&named)];
+        let mut community = Community { members: vec![Member { id: "100007".into(), username: "robin".into(), name: "Robin".into(), joined: 0 }], ..Community::default() };
+        community.link("100007", &linked);
+        let access = Access { on: true, ..Access::default() };
+        let (blocked, looks, picks) = (Blocked::default(), BTreeMap::new(), Picks::new());
+        let known = BTreeSet::from([linked.clone(), signed.clone(), named.clone()]);
+        let none = BTreeSet::new();
+        let mut data = Data {
+            friends: &friends,
+            accounts: &accounts,
+            community: &community,
+            access: &access,
+            blocked: &blocked,
+            owners: &none,
+            known: &known,
+            helping: &none,
+            looks: &looks,
+            picks: &picks,
+            now,
+        };
+        let waiting = data.waiting();
+        for f in friends.iter().filter(|f| data.pc_waits(f)) {
+            let key = card_key(f);
+            assert!(waiting.iter().any(|p| p.pcs.contains(&key)), "{key} counts but nobody is listed for it");
+        }
+        assert_eq!(waiting.len(), 4);
+        let robin = waiting.iter().find(|p| p.key == Key::Member("100007".into())).unwrap();
+        assert!(!robin.not_on && robin.asking == [linked.clone()]);
+        // With everyone let in, nobody waits.
+        let open = Access::default();
+        data.access = &open;
+        assert!(data.waiting().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn one_list_of_accounts_members_and_known_pcs() {
