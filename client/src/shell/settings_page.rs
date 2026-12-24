@@ -29,8 +29,9 @@ pub enum Tab {
     Credits,
 }
 
-/// Below this width the two columns of a tab go under one another.
-const TWO_COLUMNS: f32 = 540.0;
+/// Below this width the two columns of a tab go under one another: each has
+/// to hold the row of themes, which doesn't wrap.
+const TWO_COLUMNS: f32 = 840.0;
 
 /// Two columns of cards side by side, or one after the other when narrow.
 fn columns(
@@ -39,7 +40,7 @@ fn columns(
     left: impl FnOnce(&mut egui::Ui, &mut Cx),
     right: impl FnOnce(&mut egui::Ui, &mut Cx),
 ) {
-    if ui.available_width() < TWO_COLUMNS {
+    if ui.available_width() < TWO_COLUMNS * kit::fit::flowing(ui) {
         left(ui, cx);
         ui.add_space(space::M);
         right(ui, cx);

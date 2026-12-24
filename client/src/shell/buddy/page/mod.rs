@@ -147,7 +147,8 @@ impl BuddyUi {
         let (fit, y) = (sheet.fit, tabs_y(sheet));
         let wide = match (sheet.arrangement, self.tab) {
             (Arrangement::Small, _) => 520.0,
-            (Arrangement::Full, Tab::Today) => today::left_width(sheet),
+            // A little of the gap before the card too, for small windows.
+            (Arrangement::Full, Tab::Today) => today::left_width(sheet) + 20.0,
             (Arrangement::Full, _) => 580.0,
         };
         let names = Tab::ALL.map(Tab::label);

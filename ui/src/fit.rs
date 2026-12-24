@@ -273,7 +273,8 @@ impl Fit {
         let mut job = spaced_job(words, self.font(of, units), color, 0.0);
         job.halign = align;
         job.wrap.max_width = self.len(width);
-        job.wrap.max_rows = 2;
+        // A third only in a narrow box, where two would cut the words short.
+        job.wrap.max_rows = 3;
         let galley = painter.layout_job(job);
         let first = galley.rows.first().map_or(0.0, |row| row.height());
         let more = (galley.size().y - first) / self.k;
@@ -350,7 +351,13 @@ impl Fit {
     pub fn segmented(self, ui: &mut egui::Ui, rect: Rect, names: &[&str], chosen: usize) -> Option<usize> {
         let font = self.font(mono_bold, 16.0);
         let pad = self.len(14.0);
-        let galleys: Vec<_> = names.iter().map(|n| self.galley(ui.painter(), font.clone(), 0.12, pal::muted(), &n.to_uppercase())).collect();
+        let spaced = |spacing| names.iter().map(|n| self.galley(ui.painter(), font.clone(), spacing, pal::muted(), &n.to_uppercase())).collect::<Vec<_>>();
+        let mut galleys = spaced(0.12);
+        // In a strip too narrow to leave room between the words, the letters close up first.
+        let tight = |galleys: &[Arc<Galley>]| galleys.iter().map(|g| g.size().x + 2.0 * pad).sum::<f32>() > rect.width();
+        if tight(&galleys) {
+            galleys = spaced(0.0);
+        }
         let widths = shares(rect.width(), &galleys.iter().map(|g| g.size().x + 2.0 * pad).collect::<Vec<_>>());
         let radius = self.len(14.0);
         ui.painter().rect_stroke(rect, radius, Stroke::new(self.len(1.5).max(1.0), look().line), StrokeKind::Inside);

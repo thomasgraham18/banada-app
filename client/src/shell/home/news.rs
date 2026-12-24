@@ -163,6 +163,22 @@ fn words(ui: &mut egui::Ui, text: &str, font: FontId, color: Color32, wide: f32,
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
+/// How many of `lines`, from the first, are shown in `height` without running
+/// onto what is under them. The one that leads and one more are always kept.
+pub(super) fn fitting(ui: &egui::Ui, wide: f32, size: f32, lines: &[Line], height: f32) -> usize {
+    let tall = |words: &str, font: FontId| ui.painter().layout(words.to_owned(), font, Color32::WHITE, wide - size * 1.1).size().y;
+    let least = 1 + usize::from(lines.first().is_some_and(|l| l.dot == Dot::Mint));
+    let mut used = 0.0;
+    let fits = lines.iter().take_while(|line| {
+        let action = line.actions.first().map_or(0.0, |(label, _)| 1.0 + tall(label, kit::text_strong(size)));
+        used += (tall(&line.words, kit::text(size)) + action).max(size * 1.3);
+        let over = used > height;
+        used += size * 0.4;
+        !over
+    });
+    fits.count().max(least).min(lines.len())
+}
+
 /// The lines from `top` down, within `wide`. Returns what was asked for.
 pub(super) fn show(ui: &mut egui::Ui, top: egui::Pos2, wide: f32, size: f32, lines: Vec<Line>) -> Option<Do> {
     let area = Rect::from_min_size(top, vec2(wide, 0.0));

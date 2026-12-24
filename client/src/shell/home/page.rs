@@ -141,10 +141,15 @@ fn greeting_and_sign(ui: &mut egui::Ui, home: &mut Home, layout: &Layout, seen: 
         firework: buddy::village::firework_from(seen, &me, &name),
     };
     let big = layout.area.width() >= BIG.0 && layout.area.height() >= BIG.1;
-    let (shown, rest) = news::split(news::lines(facts), if big { 5 } else { 3 });
+    let (mut shown, mut rest) = news::split(news::lines(facts), if big { 5 } else { 3 });
     let hello = if friends.is_empty() { "Welcome home" } else { greeting(crate::services::local_hour()) };
     let under = heading(ui, layout, hello);
     let (corner, size, wide) = news_column(layout);
+    // Friends' names stay clear: what would run onto them waits below.
+    let names = buddy::village::names_under(ui.ctx(), corner.x..=corner.x + wide);
+    let mut below = shown.split_off(news::fitting(ui, wide, size, &shown, names - under - 4.0));
+    below.append(&mut rest);
+    let rest = below;
     let mut asked = news::show(ui, pos2(corner.x, under), wide, size, shown);
     if let Some(go) = sign::show(ui, layout, home.features, &home.playables, home.parcel.is_none()) {
         asked = Some(go);

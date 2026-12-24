@@ -20,6 +20,9 @@ use crate::shell::{games, Nav};
 const PICTURE: f32 = 176.0;
 const LEAST: f32 = 112.0;
 const STEP: f32 = 262.0;
+/// How far under its picture a thing's words may reach before what follows has
+/// to move down for them.
+const WORDS: f32 = 100.0;
 /// Where the line of an empty shelf made low runs.
 const EMPTY_LOW: f32 = 62.0;
 
@@ -87,6 +90,24 @@ pub(super) fn height(width: f32, count: usize, low: bool) -> f32 {
     PICTURE + 70.0 + (split(width, count).1 - 1) as f32 * STEP
 }
 
+/// The names are all one size: what most of them need to stay on one line.
+fn name_size(each: f32) -> f32 {
+    if each < 150.0 { 18.0 } else { 21.0 }
+}
+
+/// How much deeper each shelf has to be for the words under `things`: in small
+/// windows letters stop shrinking before the page does, and take more lines.
+pub(super) fn spill(ui: &egui::Ui, fit: Fit, width: f32, things: &[Thing]) -> f32 {
+    let each = width / split(width, things.len()).0 as f32;
+    let line = fit.size(17.0) * 1.3 / fit.k;
+    let reach = things.iter().map(|one| {
+        let name = fit.second_line(ui.painter(), text_strong, name_size(each), each - 8.0, &one.name);
+        let under = fit.second_line(ui.painter(), text, 17.0, each - 8.0, &one.under);
+        56.0 + name + under + line / 2.0
+    });
+    (reach.fold(0.0, f32::max) - WORDS).max(0.0)
+}
+
 /// The shelves with their top at (x, y); `empty` is written on one with
 /// nothing to stand on it. Returns what a click chose.
 #[allow(clippy::too_many_arguments)]
@@ -94,18 +115,18 @@ pub(super) fn show(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, colo
     let painter = ui.painter().clone();
     let (per, shelves) = split(width, things.len());
     let each = width / per as f32;
+    let step = STEP + spill(ui, fit, width, &things);
     let line = if things.is_empty() && low { EMPTY_LOW } else { PICTURE };
     for n in 0..shelves {
-        fit.neon_line(&painter, x, x + width, y + n as f32 * STEP + line, 3.0, color);
+        fit.neon_line(&painter, x, x + width, y + n as f32 * step + line, 3.0, color);
     }
     if things.is_empty() {
         fit.words(&painter, x + width / 2.0, y + line - 30.0, Align::Center, text, 19.0, 0.0, kit::pal::muted(), width, empty);
     }
-    // The names are all one size: what most of them need to stay on one line.
-    let size = if each < 150.0 { 18.0 } else { 21.0 };
+    let size = name_size(each);
     let mut nav = None;
     for (i, thing) in things.into_iter().enumerate() {
-        let (left, top) = (x + (i % per) as f32 * each, y + (i / per) as f32 * STEP);
+        let (left, top) = (x + (i % per) as f32 * each, y + (i / per) as f32 * step);
         thing.art.paint(&painter, fit.rect(left + 3.0, top + PICTURE - 166.0, each - 6.0, 164.0));
         let middle = left + each / 2.0;
         let more = fit.two_lines(&painter, middle, top + PICTURE + 30.0, Align::Center, text_strong, size, kit::pal::text(), each - 8.0, &thing.name);

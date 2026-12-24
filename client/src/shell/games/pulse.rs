@@ -633,33 +633,41 @@ fn friends_board(ui: &mut egui::Ui, night: usize, desk: &Desk, friends: &[Friend
 }
 
 fn how_it_plays(ui: &mut egui::Ui) {
-    ui.spacing_mut().item_spacing.x = 40.0;
-    ui.columns(3, |columns| {
-        for (ui, (title, body)) in columns.iter_mut().zip([
-            (
-                "How it plays",
-                "One key: Space (or a click). On the ice it hops, always just before the thing in your way. In a dive hole, hold it to rise and \
-                 let go to sink. Off a cliff, tap to flap.",
-            ),
-            (
-                "On the beat",
-                "The violet marks show where to press. Hit every one for an Aurora clear (a perfect run): you get an aurora jelly \
-                 and a trail on that Night.",
-            ),
-            (
-                "Pearls and practice",
-                "Three pearls hide off the safe way through each Night. They're yours if you get home with them. In practice you can set checkpoints \
-                 and restart from them, but nothing counts.",
-            ),
-        ]) {
-            kit::eyebrow(ui, title);
-            ui.add_space(space::XS);
-            // Columns stretch their text to both edges unless told not to.
-            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                ui.label(RichText::new(body).font(text(14.0)).color(kit::pal::text()));
-            });
+    let parts = [
+        (
+            "How it plays",
+            "One key: Space (or a click). On the ice it hops, always just before the thing in your way. In a dive hole, hold it to rise and \
+             let go to sink. Off a cliff, tap to flap.",
+        ),
+        (
+            "On the beat",
+            "The violet marks show where to press. Hit every one for an Aurora clear (a perfect run): you get an aurora jelly \
+             and a trail on that Night.",
+        ),
+        (
+            "Pearls and practice",
+            "Three pearls hide off the safe way through each Night. They're yours if you get home with them. In practice you can set checkpoints \
+             and restart from them, but nothing counts.",
+        ),
+    ];
+    let part = |ui: &mut egui::Ui, (title, body): (&str, &str)| {
+        kit::eyebrow(ui, title);
+        ui.add_space(space::XS);
+        // Columns stretch their text to both edges unless told not to.
+        ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+            ui.label(RichText::new(body).font(text(14.0)).color(kit::pal::text()));
+        });
+    };
+    // Three across only where each is wide enough for its heading.
+    if ui.available_width() < 620.0 * kit::fit::flowing(ui) {
+        for words in parts {
+            part(ui, words);
+            ui.add_space(space::M);
         }
-    });
+        return;
+    }
+    ui.spacing_mut().item_spacing.x = 40.0;
+    ui.columns(3, |columns| columns.iter_mut().zip(parts).for_each(|(ui, words)| part(ui, words)));
 }
 
 /// One Night on the list. True when picked.

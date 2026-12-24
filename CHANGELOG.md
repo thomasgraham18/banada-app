@@ -40,6 +40,16 @@ Semantic Versioning.
 
 ### Fixed
 - Igloo 21 stays on "Place your bet" after a hand. It no longer jumps back to the result now and then.
+- Settings boxes no longer sit on top of each other in small or zoomed windows.
+- Home's lines under the greeting no longer run over your friends' names in small windows; what doesn't fit is further down the page.
+- Trophy and keepsake words in your Collection no longer run into the hats below them.
+- Achievement names in your Collection wrap onto a second line instead of being cut off.
+- Buttons and tabs keep their words whole in small windows.
+- The tabs on your buddy's Today page keep clear of the card beside them in small windows.
+- The Levels card sits in the middle of a wide window.
+- The Pantry's words about this week's feeding and its treat names fit in small windows.
+- Polar Pulse's how-to-play words are no longer cut off in small windows.
+- In the game room, the tag saying a friend is waiting sits with its game.
 
 ## [0.60.27] - 2026-12-23
 

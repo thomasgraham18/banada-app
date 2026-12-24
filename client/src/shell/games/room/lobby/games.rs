@@ -212,7 +212,9 @@ pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, how: &Shelf, tiles:
             fit.words(&painter, middle, under, Align::Center, text_strong, how.font, 0.0, color, wide - 16.0, one.name);
         }
         if let Some((_, who)) = marks.waiting.iter().find(|w| one.choice == Choice::Table(w.0)) {
-            tag(&painter, fit, left + wide - 6.0, top + 4.0, wide - 12.0, &format!("{who} waits"));
+            // Just over the drawing, which stands low in a tall narrow tile.
+            let drawn = top + 6.0 + how.picture - (how.picture - 10.0).min(wide * 0.82);
+            tag(&painter, fit, left + wide - 6.0, (drawn - 16.0).max(top + 4.0), wide - 12.0, &format!("{who} waits"));
         }
         if !open {
             if let Choice::Page(page) = one.choice {

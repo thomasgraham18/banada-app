@@ -191,8 +191,11 @@ impl Levels {
                 let who = Who::of(desk.settings.get());
                 nav = header(ui, Page::Levels, "For showing off", "Levels", desk.igloo.get(), &who);
                 // Emblem beside the buttons where there is room, above them where not.
-                let wide = ui.available_width() >= 900.0;
-                let width = ui.available_width().min(if wide { 900.0 } else { 560.0 });
+                // The long button has to fit its half, and the card's own
+                // margins the page, or it stands off to the right.
+                let by = kit::fit::flowing(ui);
+                let wide = ui.available_width() >= 1000.0 * by;
+                let width = (ui.available_width() - 2.0 * space::XL).min(by * if wide { 960.0 } else { 700.0 });
                 let side = (ui.available_width() - width) / 2.0;
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
@@ -210,17 +213,19 @@ impl Levels {
                             ui.set_width(ui.available_width());
                             if wide {
                                 ui.horizontal(|ui| {
-                                    let half = (ui.available_width() - space::XL) / 2.0;
+                                    // The emblem needs less than the words do.
+                                    let emblem = 300.0 * by;
+                                    let rest = ui.available_width() - space::XL - emblem;
                                     ui.spacing_mut().item_spacing.x = space::XL;
                                     ui.vertical(|ui| {
-                                        ui.set_width(half);
+                                        ui.set_width(emblem);
                                         ui.vertical_centered(|ui| {
                                             ui.add_space(space::M);
                                             Levels::badge(ui, desk, 260.0);
                                         });
                                     });
                                     ui.vertical(|ui| {
-                                        ui.set_width(half);
+                                        ui.set_width(rest);
                                         ui.vertical_centered(|ui| self.words(ui, desk));
                                     });
                                 });

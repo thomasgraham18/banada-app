@@ -82,6 +82,18 @@ pub fn firework_from(seen: &Seen, me: &str, my_buddy: &str) -> Option<String> {
     seen.friends.others().iter().find(|f| f.key == *by).map(|f| f.card.name.clone())
 }
 
+fn names_id() -> egui::Id {
+    egui::Id::unique("village-names")
+}
+
+/// How far down the words over the village may go, between `across`, before
+/// they run onto a friend's name; as the village was last drawn.
+pub fn names_under(ctx: &egui::Context, across: std::ops::RangeInclusive<f32>) -> f32 {
+    let names: Vec<Rect> = ctx.data(|d| d.get_temp(names_id())).unwrap_or_default();
+    let under = names.iter().filter(|r| r.right() > *across.start() && r.left() < *across.end());
+    under.map(Rect::top).fold(f32::INFINITY, f32::min)
+}
+
 /// The village laid out by `layout`, with its clicks.
 ///
 /// `picture`: a picture of it alone, for the reveal: nothing answers, the
@@ -177,6 +189,7 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     }
     let home = stage.home_rect();
     let placed = stage.paint(&painter);
+    ui.ctx().data_mut(|d| d.insert_temp(names_id(), friends::names(&in_village, &placed)));
 
     if village.built(Project::GreatSpruce) {
         let at = scene::project(Project::GreatSpruce);

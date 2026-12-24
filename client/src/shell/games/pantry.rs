@@ -159,7 +159,10 @@ impl Pantry {
         let room = buttons.min_rect().left() - rect.left() - 70.0;
         let painter = ui.painter();
         let name = format!("{} · {have}", treat.label());
-        kit::paint::text_elided(painter, pos2(rect.left() + 58.0, rect.center().y - 10.0), &name, text_strong(15.0), kit::pal::warm_white(), room);
+        // Smaller before the count is cut off the end.
+        let wide = painter.layout_no_wrap(name.clone(), text_strong(15.0), kit::pal::warm_white()).size().x;
+        let font = text_strong(if wide > room { 12.0 } else { 15.0 });
+        kit::paint::text_elided(painter, pos2(rect.left() + 58.0, rect.center().y - 10.0), &name, font, kit::pal::warm_white(), room);
         let about = match treat {
             // Zoomed in as far as it goes.
             Treat::Sardine if room < 120.0 => "+1 in the jar.",
@@ -259,7 +262,14 @@ impl Pantry {
 fn week(ui: &mut egui::Ui, desk: &Desk) {
     let save = desk.igloo.get();
     let fed = save.fed.min(TREATS_A_WEEK);
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 62.0), Sense::hover());
+    let (words, color) = if save.bonus {
+        ("That was a bonus day of growing. The next one is next week.".to_owned(), kit::pal::mint())
+    } else {
+        (format!("{fed} of {TREATS_A_WEEK} fed. Feed 5 in a week and {} grows one extra day.", desk.name()), kit::pal::muted())
+    };
+    // Under the steps, on as many lines as it takes to be read.
+    let said = ui.painter().layout(words, text(13.0), color, ui.available_width());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0 + said.size().y.max(18.0)), Sense::hover());
     let painter = ui.painter();
     let title = painter.layout_job(kit::spaced_job("THIS WEEK'S TREATS", mono(11.0), kit::accent(), 0.2));
     painter.galley(rect.min, title, kit::accent());
@@ -274,10 +284,5 @@ fn week(ui: &mut egui::Ui, desk: &Desk) {
             painter.add(egui::Shape::line(line, Stroke::new(4.0, kit::look().track)));
         }
     }
-    let (words, color) = if save.bonus {
-        ("That was a bonus day of growing. The next one is next week.".to_owned(), kit::pal::mint())
-    } else {
-        (format!("{fed} of {TREATS_A_WEEK} fed. Feed 5 in a week and {} grows one extra day.", desk.name()), kit::pal::muted())
-    };
-    kit::paint::text_elided(painter, pos2(rect.left(), rect.top() + 48.0), &words, text(13.0), color, rect.width());
+    painter.galley(pos2(rect.left(), rect.top() + 40.0), said, color);
 }

@@ -231,6 +231,12 @@ fn set_apart(hits: &mut [Rect]) {
     }
 }
 
+/// Where the friends' names are.
+pub(super) fn names(people: &[Person], placed: &[Placed]) -> Vec<Rect> {
+    let theirs = people.iter().filter(|p| p.body.is_some());
+    theirs.filter_map(|p| placed.get(p.plate)).map(|on| on.rect).filter(Rect::is_positive).collect()
+}
+
 /// Marks, and with `clicks` the clicks and what pointing tells. Returns the key
 /// of whoever was clicked.
 pub(super) fn after(ui: &mut egui::Ui, people: Vec<Person>, places: &[lineup::Place], placed: &[Placed], clicks: bool) -> Option<String> {

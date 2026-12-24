@@ -187,11 +187,13 @@ fn achievement(ui: &mut egui::Ui, fit: Fit, rect: Rect, feat: Feat, near: f32, m
     let font = egui::FontId::new(fit.size(16.0).max(9.0), text(1.0).family);
     let how = painter.layout(feat.short().to_owned(), font, kit::pal::muted(), fit.len(room));
     let lines = how.size().y / fit.k;
-    let tall = 26.0 + lines + if bar { 12.0 } else { 0.0 };
+    // A long name in a narrow card takes a second line too.
+    let more = fit.second_line(&painter, text_strong, 19.0, room, feat.label());
+    let tall = 26.0 + more + lines + if bar { 12.0 } else { 0.0 };
     let from = y + (h - tall) / 2.0;
     let name = if earned { amber } else { kit::pal::text() };
-    fit.words(&painter, tx, from + 12.0, Align::Min, text_strong, 19.0, 0.0, name, room, feat.label());
-    painter.galley(fit.pos(tx, from + 26.0), how, kit::pal::muted());
+    fit.two_lines(&painter, tx, from + 12.0, Align::Min, text_strong, 19.0, name, room, feat.label());
+    painter.galley(fit.pos(tx, from + 26.0 + more), how, kit::pal::muted());
     if bar {
         fit.progress(&painter, fit.rect(tx, from + tall - 4.0, room, 4.0), near, kit::accent());
     }
@@ -236,12 +238,17 @@ pub(super) fn show(buddy: &BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, s
         fit.label(&painter, trophy_width, top + 10.0, Align::Max, 16.0, kit::pal::muted(), &format!("Next: {next}"));
     }
     heading(ui, fit, kx, ky + 10.0, kit::accent(), "Keepsakes");
-    let shelf_height = shelves::height(trophy_width, won.len(), low).max(if small { 0.0 } else { shelves::height(kw, kept.len(), low) });
+    // Deeper where the words under a thing need it.
+    let won_spill = shelves::spill(ui, fit, trophy_width, &won);
+    let kept_spill = shelves::spill(ui, fit, kw, &kept);
+    let ky = if small { ky + won_spill } else { ky };
+    let deep = |width, count, spill| shelves::height(width, count, low) + shelves::split(width, count).1 as f32 * spill;
+    let shelf_height = deep(trophy_width, won.len(), won_spill).max(if small { 0.0 } else { deep(kw, kept.len(), kept_spill) });
     let mut nav = shelves::show(ui, fit, 0.0, top + 40.0, trophy_width, kit::pal::amber(), won, "Win a game with friends and it stands here.", low);
     let kept_count = kept.len();
     let chosen = shelves::show(ui, fit, kx, ky + 40.0, kw, kit::pal::violet(), kept, "What you are given and build together is kept here.", low);
     nav = chosen.or(nav);
-    let mut y = if small { ky + 40.0 + shelves::height(kw, kept_count, true) + 54.0 } else { top + 40.0 + shelf_height + 50.0 };
+    let mut y = if small { ky + 40.0 + shelves::height(kw, kept_count, true) + shelves::split(kw, kept_count).1 as f32 * kept_spill + 54.0 } else { top + 40.0 + shelf_height + 50.0 };
 
     // Hats.
     heading(ui, fit, 0.0, y + 10.0, kit::accent(), "Hats");
