@@ -498,6 +498,6 @@ The overlap report can list wrapped text whose boxes cross though nothing on scr
 - **Admin tunnel light:** it loads `catalog.json`, so a site still on the old `games.json` reads "down" even when the tunnel works.
 
 ## 9. Status
-Released: Banada **0.100.0** (2026-12-24) on the owner's site; Banada Panel **0.4.0** (2026-12-22) on
+Released: Banada **0.110.0** (2026-12-24) on the owner's site; Banada Panel **0.4.0** (2026-12-22) on
 GitHub. All roadmap phases (0-6, including Minecraft) are done and released; `progress.md` lists
 what is still open and `CHANGELOG.md` `[Unreleased]` what the next release carries.
