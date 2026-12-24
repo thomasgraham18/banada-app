@@ -449,7 +449,7 @@ impl Felt<'_> {
             let offered: Vec<_> = offered.into_iter().filter(|o| can(o.2)).collect();
             let kinds: Vec<Move> = offered.iter().map(|o| o.0).collect();
             for ((which, name, what), rect) in offered.iter().zip(p.moves(&kinds)) {
-                if rack::move_button(ui, p, rect, *which, name, open) {
+                if rack::move_button(ui, p, rect, *which, name, kinds.contains(&Move::Split), open) {
                     play = Some(*what);
                 }
             }

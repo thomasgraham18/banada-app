@@ -352,7 +352,6 @@ impl FriendsTable {
             match done {
                 Ok(()) => self.anim.pressed(before, (self.bet.main, self.bet.sides), from),
                 Err(No::Bet) => self.anim.scene.nudge(Nudge::Pile(Pile::Bet(Ring::Middle))),
-                Err(No::Spot) => self.anim.scene.nudge(Nudge::Ring(Ring::Middle)),
                 Err(No::Side(i)) => {
                     self.anim.scene.nudge(Nudge::Label(i as u8));
                     self.anim.scene.nudge(Nudge::Pile(Pile::Side(Ring::Middle, i as u8)));

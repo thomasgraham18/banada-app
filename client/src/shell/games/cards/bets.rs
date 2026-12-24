@@ -218,16 +218,29 @@ impl Bets {
                 None
             }
             Press::Tab(spot, side) => {
-                if self.on[spot].main == 0 {
+                // A side bet with no hand under it brings the smallest chip to
+                // the ring, in the same step (one Undo takes both).
+                let bare = self.on[spot].main == 0;
+                if bare && !self.up {
                     return Some(Full::Ring(spot));
                 }
+                if bare && spot != MIDDLE && self.mains() == 0 {
+                    return Some(Full::Ring(MIDDLE));
+                }
+                let along = if bare { CHIPS[0] } else { 0 };
                 let now = self.on[spot].sides[side];
                 let n = chip.min(SIDE_MAX.saturating_sub(now));
                 // Under the least a side bet may be it would be refused.
-                if !self.up || n == 0 || n > free || now + n < MIN_BET {
+                if !self.up || n == 0 || n + along > free || now + n < MIN_BET {
                     return Some(Full::Side(spot, side));
                 }
-                self.put(|on| on[spot].sides[side] += n, spot);
+                self.put(
+                    |on| {
+                        on[spot].main += along;
+                        on[spot].sides[side] += n;
+                    },
+                    spot,
+                );
                 None
             }
             Press::Double => {
@@ -371,7 +384,7 @@ impl Bets {
         let hand = |spot: usize, want: u32| if MAX_BET.saturating_sub(self.on[spot].main) < want { Why::Table } else { Why::Shells };
         match press {
             Press::Ring(spot) if spot != MIDDLE && self.on[spot].main == 0 && self.mains() == 0 => Why::Middle,
-            Press::Tab(spot, _) if self.on[spot].main == 0 => Why::NoHand,
+            Press::Tab(spot, _) if spot != MIDDLE && self.on[spot].main == 0 && self.mains() == 0 => Why::Middle,
             Press::Ring(_) | Press::Tab(..) if !self.up => Why::NoChip,
             Press::Tab(spot, side) if self.on[spot].sides[side] >= SIDE_MAX => Why::SideFull,
             Press::Tab(..) => Why::Shells,

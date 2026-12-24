@@ -172,7 +172,7 @@ impl PotTable {
                 1.. if natural => ("Blackjack!", labels::Tone::Win),
                 1.. => ("You win", labels::Tone::Win),
                 0 => ("Even", labels::Tone::Even),
-                _ => ("Walrus wins", labels::Tone::Lose),
+                _ => ("You lose", labels::Tone::Lose),
             };
             (format!("{how} · {} points", points(last)), tone, String::new())
         };

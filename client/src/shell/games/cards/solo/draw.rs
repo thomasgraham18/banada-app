@@ -599,7 +599,7 @@ fn moves(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Option
     }
     let mut pressed = None;
     for ((turn, which, name), rect) in can.into_iter().zip(places.moves(&kinds)) {
-        if rack::move_button(ui, places, rect, which, name, ready) {
+        if rack::move_button(ui, places, rect, which, name, kinds.contains(&Move::Split), ready) {
             pressed = Some(turn);
         }
     }
