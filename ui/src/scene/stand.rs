@@ -87,15 +87,21 @@ fn seed(d: &Dressed) -> u32 {
 fn buddy_runs(d: &Dressed) -> Vec<snow::Run> {
     const SIDE: usize = 192;
     // Pixels an edge may move and still hold snow.
-    const STILL: usize = 3;
+    const STILL: usize = 6;
     // Over a whole round of standing about.
     let moments: Vec<_> = [0.0, 0.6, 1.2, 1.8, 2.4, 3.0, 3.6, 4.2, 4.8, 5.4].into_iter().filter_map(|t| buddy3d::headwear(d, SIDE as u32, t)).collect();
     let Some((all, bare)) = moments.first() else { return Vec::new() };
     let top = |rgba: &[u8], x: usize| (0..SIDE).find(|&y| rgba[(y * SIDE + x) * 4 + 3] > 150).unwrap_or(SIDE);
-    let still: Vec<bool> = (0..SIDE)
-        .map(|x| moments[1..].iter().all(|(later, _)| top(later, x).abs_diff(top(all, x)) <= STILL))
+    // In each column, the lowest the edge gets: snow lies there, so that none
+    // is left in the air when it breathes out.
+    let lowest: Vec<usize> = (0..SIDE)
+        .map(|x| {
+            let tops = moments.iter().map(|(rgba, _)| top(rgba, x));
+            let (low, high) = (tops.clone().max().unwrap_or(SIDE), tops.min().unwrap_or(0));
+            if low - high <= STILL { low } else { SIDE }
+        })
         .collect();
-    let mut runs = snow::runs(|x, y| if still[x] { all[(y * SIDE + x) * 4 + 3] } else { 0 }, [SIDE; 2], 0.6);
+    let mut runs = snow::runs(|x, y| if y >= lowest[x] { all[(y * SIDE + x) * 4 + 3] } else { 0 }, [SIDE; 2], 0.65);
     if let Some(bare) = bare {
         let hat = |x: usize, y: usize| {
             let i = (y * SIDE + x) * 4;

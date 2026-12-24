@@ -72,7 +72,7 @@ impl Moment {
 
     /// It is doing more than standing there.
     pub fn stirring(&self) -> bool {
-        self.act.play.is_some_and(|(play, _)| play != Play::Idle)
+        self.act.lifted || self.act.play.is_some_and(|(play, _)| play != Play::Idle)
     }
 
     /// The buddy and what it holds, without anything that is clicked.
