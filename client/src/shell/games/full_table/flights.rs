@@ -226,7 +226,7 @@ impl Flights {
             let pile = chips::stack(f.amount, self.values);
             let top = &pile[pile.len().saturating_sub(3)..];
             let at = places.at(spot);
-            let shapes = chips::pile(painter, at, places.len(d), top, &say(f.amount));
+            let shapes = chips::pile(painter, at, places.len(d), places.small, top, &say(f.amount));
             let about = at + vec2(0.0, places.len(0.03 * d));
             draw::paint(painter, shapes, Xf { scale: vec2(size, size), ..Xf::about(about) });
         }
