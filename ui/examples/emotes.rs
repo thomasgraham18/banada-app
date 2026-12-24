@@ -1,0 +1,289 @@
+//! A film of emote ideas, made in code on the joints every buddy shares, as raw
+//! RGBA frames on standard out. A sketch to look at, not used by the app:
+//! `cargo run --release -p banada-ui --example emotes -- <emote> <pixels> <name:age>...`
+
+use std::f32::consts::{PI, TAU};
+use std::io::Write;
+
+use banada_core::buddy::{Species, Stage};
+use banada_ui::{
+    living,
+    model::{Move, Paint},
+    model_files,
+};
+
+const RATE: f64 = 60.0;
+
+#[derive(Default)]
+struct Pose(Vec<(&'static str, Move)>);
+
+impl Pose {
+    fn joint(&mut self, name: &'static str) -> &mut Move {
+        let at = self.0.iter().position(|(n, _)| *n == name).unwrap_or_else(|| {
+            self.0.push((name, Move::default()));
+            self.0.len() - 1
+        });
+        &mut self.0[at].1
+    }
+    fn turn(&mut self, name: &'static str, x: f32, y: f32, z: f32) {
+        let m = self.joint(name);
+        m.turn = [m.turn[0] + x, m.turn[1] + y, m.turn[2] + z];
+    }
+    fn squash(&mut self, by: f32) {
+        self.joint("body").stretch = [1.0 + by * 0.7, 1.0 - by, 1.0 + by * 0.7];
+    }
+}
+
+fn smooth(f: f32) -> f32 {
+    let f = f.clamp(0.0, 1.0);
+    f * f * (3.0 - 2.0 * f)
+}
+
+/// 0, up to 1 between `from` and `full`, held, and back to 0 between `hold` and `gone`.
+fn held(t: f32, from: f32, full: f32, hold: f32, gone: f32) -> f32 {
+    smooth((t - from) / (full - from)) * (1.0 - smooth((t - hold) / (gone - hold)))
+}
+
+/// One hop starting at `from`, `long` seconds: (crouch, height in the air).
+fn hop(t: f32, from: f32, long: f32) -> (f32, f32) {
+    let f = (t - from) / long;
+    if !(0.0..=1.0).contains(&f) {
+        return (0.0, 0.0);
+    }
+    let crouch = (1.0 - (f - 0.12).abs() / 0.12).max(0.0) + (1.0 - (f - 0.92).abs() / 0.08).max(0.0);
+    let air = ((f - 0.2) / 0.65).clamp(0.0, 1.0);
+    (crouch, (air * PI).sin())
+}
+
+/// How long each emote runs, in seconds.
+fn long(emote: &str) -> f32 {
+    match emote {
+        "pump" => 2.6,
+        "hop" => 2.2,
+        "shrug" => 2.4,
+        "flop" => 3.4,
+        "bow" => 3.6,
+        "hide" => 3.2,
+        _ => 2.0,
+    }
+}
+
+fn pose(emote: &str, t: f32, four: bool) -> (Vec<(&'static str, Move)>, f32) {
+    let mut p = Pose::default();
+    let mut turn = 0.0;
+    match emote {
+        // Fist pump: a wind-up, a jump with one paw punched up, two small pumps.
+        // On four legs: the front comes up off the ground with it.
+        "pump" => {
+            let wind = held(t, 0.0, 0.25, 0.3, 0.45);
+            let (crouch, air) = hop(t, 0.25, 0.75);
+            let up = held(t, 0.4, 0.55, 1.9, 2.3);
+            let pumps = if (0.95..1.9).contains(&t) { ((t - 0.95) * TAU / 0.45).sin().max(0.0) } else { 0.0 };
+            p.joint("root").lift = 4.0 * air;
+            p.squash(0.14 * (crouch + wind) - 0.07 * air);
+            if four {
+                let rear = 0.7 * up;
+                p.turn("body", -rear, 0.0, 0.0);
+                p.turn("leg_l", rear, 0.0, 0.0);
+                p.turn("leg_r", rear, 0.0, 0.0);
+                p.turn("neck", 0.4 * rear, 0.0, 0.0);
+                p.joint("body").lift = 4.8 * rear.sin();
+                p.turn("arm_l", -1.2 * up - 0.5 * pumps, 0.0, 0.0);
+                p.turn("arm_r", 0.3 * up, 0.0, 0.0);
+            } else {
+                p.turn("arm_l", 0.5 * wind - 2.7 * up + 0.5 * pumps, 0.0, 0.25 * up);
+                p.turn("arm_l_2", -1.1 * wind - 0.9 * pumps, 0.0, 0.0);
+                p.turn("arm_r", 0.4 * up, 0.0, -0.3 * up);
+                p.turn("arm_r_2", -0.9 * up, 0.0, 0.0);
+                p.turn("body", 0.0, 0.0, -0.08 * up);
+            }
+            p.turn("head", 0.2 * wind - 0.3 * up, 0.0, 0.1 * up);
+            p.turn("tail", -0.5 * up, 0.5 * (t * 14.0).sin() * up, 0.0);
+            p.joint("body").lift -= 1.0 * (crouch + wind);
+        }
+        // Excited hop: three quick little hops, tail and ears going.
+        "hop" => {
+            let mut lift = 0.0;
+            let mut low = 0.0;
+            for (i, from) in [0.15, 0.7, 1.25].iter().enumerate() {
+                let (crouch, air) = hop(t, *from, 0.55);
+                lift += air * (2.4 + 0.7 * i as f32);
+                low += crouch;
+            }
+            let on = held(t, 0.1, 0.3, 1.8, 2.1);
+            p.joint("root").lift = lift;
+            p.squash(0.13 * low - 0.02 * lift);
+            p.joint("body").lift = -0.9 * low;
+            p.turn("tail", -0.4 * on, 0.7 * (t * 20.0).sin() * on, 0.0);
+            p.turn("head", -0.18 * on, 0.0, 0.12 * (t * TAU / 0.55).sin() * on);
+            for ear in ["ear_l", "ear_r"] {
+                p.turn(ear, 0.25 * low - 0.06 * lift, 0.0, 0.0);
+            }
+            if four {
+                p.turn("arm_l", -0.25 * lift, 0.0, 0.0);
+                p.turn("arm_r", -0.25 * lift, 0.0, 0.0);
+                p.turn("leg_l", 0.2 * lift, 0.0, 0.0);
+                p.turn("leg_r", 0.2 * lift, 0.0, 0.0);
+            } else {
+                p.turn("arm_l", -0.5 * lift, 0.0, 0.5 * on);
+                p.turn("arm_r", -0.5 * lift, 0.0, -0.5 * on);
+            }
+        }
+        // Shrug: shoulders and paws up, head to one side, a beat, and down.
+        "shrug" => {
+            let up = held(t, 0.2, 0.5, 1.5, 1.9);
+            p.joint("body").stretch = [1.0 - 0.03 * up, 1.0 + 0.06 * up, 1.0 - 0.03 * up];
+            p.turn("head", -0.1 * up, 0.0, 0.3 * up);
+            if four {
+                p.turn("neck", -0.15 * up, 0.0, 0.0);
+                p.turn("ear_l", 0.4 * up, 0.0, 0.0);
+                p.turn("ear_r", 0.4 * up, 0.0, 0.0);
+                p.turn("tail", 0.3 * up, 0.0, 0.0);
+            } else {
+                for (arm, fore, s) in [("arm_l", "arm_l_2", 1.0), ("arm_r", "arm_r_2", -1.0)] {
+                    p.turn(arm, -0.35 * up, 0.0, 0.85 * s * up);
+                    p.turn(fore, -1.5 * up, 0.0, 0.0);
+                }
+            }
+        }
+        // Flop: a wobble, flat as a pancake, a twitch, and it pops back up.
+        "flop" => {
+            let wobble = held(t, 0.0, 0.2, 0.5, 0.7);
+            let flat = held(t, 0.55, 0.8, 2.5, 2.75);
+            let pop = held(t, 2.6, 2.8, 2.85, 3.2);
+            let twitch = if (1.5..1.8).contains(&t) { ((t - 1.5) * TAU / 0.15).sin() } else { 0.0 };
+            p.turn("body", 0.0, 0.0, 0.15 * (t * 22.0).sin() * wobble);
+            let s = 0.62 * flat - 0.12 * pop;
+            p.joint("body").stretch = [1.0 + s * 0.9, 1.0 - s, 1.0 + s * 0.9];
+            p.joint("body").lift = -3.2 * flat;
+            p.turn("head", 0.55 * flat, 0.0, 0.2 * flat);
+            p.turn("tail", 0.5 * flat + 0.4 * twitch, 0.0, 0.0);
+            for ear in ["ear_l", "ear_r"] {
+                p.turn(ear, 0.5 * flat, 0.0, 0.0);
+            }
+            if four {
+                p.turn("neck", 0.5 * flat, 0.0, 0.0);
+                p.turn("arm_l", -1.2 * flat, 0.0, 0.3 * flat);
+                p.turn("arm_r", -1.2 * flat, 0.0, -0.3 * flat);
+                p.turn("leg_l", 1.2 * flat, 0.0, 0.3 * flat);
+                p.turn("leg_r", 1.2 * flat, 0.0, -0.3 * flat);
+            } else {
+                p.turn("arm_l", 0.0, 0.0, 1.3 * flat);
+                p.turn("arm_r", 0.0, 0.0, -1.3 * flat);
+                p.turn("leg_l", 0.0, 0.0, 0.6 * flat);
+                p.turn("leg_r", 0.0, 0.0, -0.6 * flat);
+            }
+            p.joint("root").lift = 2.0 * pop;
+        }
+        // Spin and bow: a jump right round, then a deep bow with one arm swept out.
+        "bow" => {
+            let (crouch, _) = hop(t, 0.0, 1.5);
+            let air = ((t - 0.3) / 0.9).clamp(0.0, 1.0);
+            let fly = (air * PI).sin();
+            turn = smooth(air) * TAU;
+            p.joint("root").lift = 4.5 * fly;
+            p.squash(0.15 * crouch - 0.06 * fly);
+            let bow = held(t, 1.6, 2.0, 2.9, 3.3);
+            p.turn("arm_l", -0.5 * fly, 0.0, 1.2 * fly + 1.1 * bow);
+            p.turn("arm_r", -0.5 * fly - 0.9 * bow, 0.0, -1.2 * fly);
+            p.turn("tail", -0.6 * fly - 0.5 * bow, 0.0, 0.0);
+            if four {
+                // Front down, tail end up.
+                p.turn("body", 0.38 * bow, 0.0, 0.0);
+                p.turn("leg_l", -0.38 * bow, 0.0, 0.0);
+                p.turn("leg_r", -0.38 * bow, 0.0, 0.0);
+                p.turn("neck", 0.3 * bow, 0.0, 0.0);
+                p.turn("arm_l", -0.6 * bow, 0.0, -1.1 * bow);
+                p.turn("arm_r", 0.3 * bow, 0.0, 0.0);
+            } else {
+                p.turn("body", 0.75 * bow, 0.0, 0.0);
+                p.turn("leg_l", -0.75 * bow, 0.0, 0.0);
+                p.turn("leg_r", -0.75 * bow, 0.0, 0.0);
+                p.turn("arm_r_2", -1.2 * bow, 0.0, 0.0);
+            }
+            p.turn("head", 0.3 * bow - 0.2 * fly, 0.0, 0.0);
+        }
+        // Can't look: head down and turned away, paws up in front, one peek.
+        "hide" => {
+            let down = held(t, 0.1, 0.45, 2.5, 2.9);
+            let peek = held(t, 1.4, 1.6, 1.9, 2.1);
+            p.turn("head", 0.5 * down - 0.3 * peek, 0.5 * down - 0.4 * peek, 0.0);
+            p.squash(0.08 * down);
+            p.turn("tail", 0.5 * down, 0.0, 0.0);
+            for ear in ["ear_l", "ear_r"] {
+                p.turn(ear, 0.5 * down - 0.4 * peek, 0.0, 0.0);
+            }
+            if four {
+                p.turn("neck", 0.5 * down - 0.2 * peek, 0.0, 0.0);
+                p.turn("arm_l", -1.0 * down, 0.0, -0.3 * down);
+            } else {
+                for (arm, fore, s) in [("arm_l", "arm_l_2", 1.0), ("arm_r", "arm_r_2", -1.0)] {
+                    p.turn(arm, -2.0 * down + 0.5 * peek * (s + 1.0) / 2.0, 0.0, -0.45 * s * down);
+                    p.turn(fore, -0.9 * down, 0.0, 0.0);
+                }
+                p.joint("body").lift = -0.8 * down;
+            }
+        }
+        _ => {}
+    }
+    (p.0, turn)
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let emote = args.next().expect("an emote");
+    let size: u32 = args.next().and_then(|a| a.parse().ok()).expect("pixels");
+    let figures: Vec<_> = args
+        .map(|a| {
+            let (name, age) = a.split_once(':').expect("name:age");
+            let species = *Species::ALL.iter().find(|s| s.word() == name).expect("a kind");
+            let stage = [Stage::Hatchling, Stage::Fledgling, Stage::Grown, Stage::Elder][age.parse::<usize>().unwrap()];
+            model_files::of(species, false, stage).expect("its model")
+        })
+        .collect();
+    // Half a second of standing still before and after.
+    let count = ((f64::from(long(&emote)) + 1.0) * RATE).round() as usize;
+    let paint = Paint { border: [0x7d, 0xf0, 0xff], glow: [0x7d, 0xf0, 0xff], accent: [0xff, 0x9e, 0x5e], accent_steps: [[0xb2, 0x3f, 0x45], [0xec, 0x71, 0x3f], [0xff, 0x9a, 0x4d]] };
+    let films: Vec<Vec<Vec<u8>>> = std::thread::scope(|scope| {
+        let jobs: Vec<_> = figures
+            .iter()
+            .map(|f| {
+                let (paint, emote) = (&paint, &emote);
+                scope.spawn(move || {
+                    let four = f.model.has("neck");
+                    let shots: Vec<_> = (0..count)
+                        .map(|n| {
+                            let now = n as f64 / RATE;
+                            let (moves, turn) = pose(emote, now as f32 - 0.5, four);
+                            living::Shot { now, clip: "idle", t: now, moves, turn, room: 9.0, ..Default::default() }
+                        })
+                        .collect();
+                    let mut out = Vec::with_capacity(count);
+                    living::film(f, size, paint, &shots, |px| out.push(px));
+                    out
+                })
+            })
+            .collect();
+        jobs.into_iter().map(|j| j.join().unwrap()).collect()
+    });
+    let side = size as usize;
+    let mut out = std::io::stdout().lock();
+    let mut row = vec![0u8; side * figures.len() * 3];
+    for n in 0..count {
+        for y in 0..side {
+            for (i, film) in films.iter().enumerate() {
+                for x in 0..side {
+                    let from = &film[n][(y * side + x) * 4..][..4];
+                    let ground: [u32; 3] = if y as f32 > side as f32 * 0.88 { [0x14, 0x1f, 0x44] } else { [0x0b, 0x10, 0x2a] };
+                    let at = (i * side + x) * 3;
+                    let clear = 255 - u32::from(from[3]);
+                    for c in 0..3 {
+                        row[at + c] = (u32::from(from[c]) + ground[c] * clear / 255).min(255) as u8;
+                    }
+                }
+            }
+            out.write_all(&row).unwrap();
+        }
+    }
+    eprintln!("{count} frames, {} x {side}", side * figures.len());
+}
