@@ -389,3 +389,58 @@ fn repeat_pressed_over_a_result_is_kept() {
     rig.frames(4.0, false);
     assert!(rig.cards.solo.bets.total() > 0, "the bet is back on the table");
 }
+
+/// The "last" line is what the purse really gained or lost, side bets and
+/// insurance included, over many random rounds.
+#[test]
+fn last_is_the_purse_after_less_the_purse_before() {
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let folder = std::env::temp_dir().join(format!("banada-igloo21-last-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut igloo = Igloo::open(Some(folder), "x");
+    igloo.update(|save| save.shells = 1_000_000u32.into());
+    let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
+    let mut insured = 0;
+    for seed in 1..=300u64 {
+        rig.cards = Cards::default();
+        let before = rig.igloo.get().shells;
+        rig.with(|cards, desk, _| {
+            cards.solo.bets.on[1].main = 20;
+            cards.solo.bets.on[1].sides = [10, 5, 5];
+            if seed % 3 == 0 {
+                cards.solo.bets.on[2].main = 15;
+                cards.solo.bets.on[2].sides = [5, 0, 10];
+            }
+            cards.solo.bets.keep(economy::bet_unit(desk.igloo.get()));
+            cards.deal_bets(desk, || seed);
+        });
+        for _ in 0..40 {
+            if !rig.igloo.get().table.playing() {
+                break;
+            }
+            insured += u32::from(seed % 2 == 0 && rules::can_insure(rig.igloo.get()));
+            rig.with(|cards, desk, _| {
+                cards.act(desk, |s| {
+                    if s.table.current().is_some_and(|r| r.asks) {
+                        if seed % 2 == 0 && rules::can_insure(s) { rules::insure(s) } else { rules::decline(s) }
+                    } else if seed % 4 == 0 {
+                        rules::hit(s)
+                    } else {
+                        rules::stand(s)
+                    }
+                })
+            });
+        }
+        let save = rig.igloo.get();
+        assert!(!save.table.playing(), "seed {seed}");
+        let net = solo::words::net_of(&save.table);
+        let chips = rules::in_shells(net.unsigned_abs(), save.table_unit);
+        let after = save.shells;
+        match net {
+            0.. => assert_eq!(after, before + chips, "seed {seed}"),
+            _ => assert_eq!(after + chips, before, "seed {seed}"),
+        }
+    }
+    assert!(insured > 0);
+}
