@@ -38,10 +38,25 @@ Semantic Versioning.
 - Igloo 21 for the pot stands next to Igloo 21 in Mr. Walrus's game room.
 
 ### Fixed
+- Pressing Cancel while a pack is updating or being repaired now keeps the version you had, instead of
+  removing it.
+- If your igloo's save can't be read, Banada keeps it, brings back the last good copy and tells you,
+  instead of quietly starting over. A save from a newer Banada no longer counts as damaged.
+- A gift from Thomas arrives once, also with Banada open on two PCs.
+- The hands of the day's shells are no longer lost when your PC couldn't save them at that moment.
+- Chess for shells: your clock no longer runs while nobody is at the table.
+- Igloo 21 for the pot: one slow player can't stretch everyone's wait any more.
 - After a win your shell total no longer reads too high for a moment while it counts up.
 - Your shells written as a number and a name ("1.070 million") now keep their width and roll as they
   count, so the icons beside them stay still.
 - A long level line no longer runs into the unit's name on the profile card.
+
+### Behind the scenes
+- A file on the site that is locked or damaged (Game Night's book, the buddies, gifts, hands, visits,
+  table dues) is never read as empty and written over; the page asks again instead.
+- A mod settings file nested very deeply, or ending inside a comment, no longer crashes Banada Admin or
+  Banada Panel.
+- Gifts and visits are confirmed to the site only once they are saved on this PC.
 
 ## [0.70.0] - 2026-12-24
 

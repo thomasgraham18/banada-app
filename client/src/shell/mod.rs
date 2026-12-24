@@ -188,6 +188,8 @@ pub struct App {
     games: games::Games,
     /// Everyone else's buddies.
     friends: Friends,
+    /// Gifts and visits put in the igloo that the site isn't told of yet.
+    unsaved_got: Vec<String>,
     /// How long the visiting buddy has been watched.
     visitor_time: buddy::visit::Watch,
     /// When Banada started (seconds since 1970).
@@ -279,6 +281,9 @@ impl App {
         let year = year::Recorder::new(data_dir.clone());
         // After that: the install id is what its file is sealed with.
         let games = games::Games::new(data_dir, &mut settings);
+        if let Some((level, title, body)) = games.igloo.loaded().note() {
+            notes.push(level, title, body);
+        }
         let account = Account::open(&mut settings);
         crate::services::updates::report_unfinished(&mut notes);
         crate::services::help::clean_up();
@@ -325,6 +330,7 @@ impl App {
             snow_run: Default::default(),
             games,
             friends: Default::default(),
+            unsaved_got: Vec::new(),
             visitor_time: Default::default(),
             started: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()),
             year,
@@ -781,7 +787,7 @@ impl App {
                     self.notes.push(Level::Success, title, body);
                 }
             }
-            self.friends.got(gifts.into_iter().map(|g| g.id));
+            self.unsaved_got.extend(gifts.into_iter().map(|g| g.id));
             // Something it wore may have been taken away.
             let owned = &self.games.igloo.get().owned;
             if self.settings.get().buddy.wear.is_some_and(|w| !owned.contains(&w)) {
@@ -789,6 +795,14 @@ impl App {
             }
         }
         self.visits(ctx);
+        // The site hears "got" only once the igloo with them in is on disk.
+        if !self.unsaved_got.is_empty() {
+            if self.games.igloo.on_disk() {
+                self.friends.got(self.unsaved_got.drain(..));
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(200));
+            }
+        }
         match self.friends.mine() {
             Some(Mine::Known(me)) => self.settings.update(|s| account::know(s, *me)),
             Some(Mine::Waiting) => self.settings.update(|s| s.account.iter_mut().for_each(|a| a.approved = false)),
@@ -898,7 +912,7 @@ impl App {
                 }
                 self.notes.push(Level::Success, title, body);
             }
-            self.friends.got(came.into_iter().map(|v| v.id));
+            self.unsaved_got.extend(came.into_iter().map(|v| v.id));
         }
         self.backs(ctx);
         for (key, treat) in self.friends.reached() {

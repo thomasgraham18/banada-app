@@ -72,6 +72,11 @@ pub enum Error {
     #[error("permission denied: {}", path.display())]
     PermissionDenied { path: PathBuf },
 
+    /// Windows refused access partway through an update, after which the
+    /// whole install was undone: the old version isn't there to fall back on.
+    #[error("permission denied during an update, which was undone: {}", path.display())]
+    UpdateUndone { path: PathBuf },
+
     /// Another program (usually the game) has the file open.
     #[error("file in use: {}", path.display())]
     FileInUse { path: PathBuf },
@@ -177,6 +182,11 @@ impl Error {
             Error::PermissionDenied { .. } => "Windows wouldn't let Banada change these files, so nothing \
                  was changed. Close the game and try again. If it still fails, the folder may be \
                  protected (such as Program Files): please tell the person who runs the server."
+                .into(),
+            Error::UpdateUndone { .. } => "Windows wouldn't let Banada change these files partway \
+                 through the update, so the old version isn't working any more. Close the game, \
+                 then install it again. If it still fails, the folder may be protected: please \
+                 tell the person who runs the server."
                 .into(),
             Error::FileInUse { .. } => {
                 "A file is being used by another program. Close the game (and anything else \

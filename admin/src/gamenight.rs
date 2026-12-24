@@ -97,7 +97,10 @@ pub struct Book {
 
 impl Book {
     fn due(&mut self, key: &str, night: bool, won: bool, pay: u32, now: u64) {
-        self.next += 1;
+        // Apps remember the ids they were paid. Counting on from the clock
+        // (`now` in seconds, so ids are milliseconds) keeps a book that was
+        // started again above every id already handed out.
+        self.next = self.next.max(now.saturating_mul(1000)) + 1;
         self.owed.push(Owed { key: key.to_owned(), due: Due { id: self.next, night, won, pay }, pc: None, at: now });
     }
 
@@ -512,6 +515,17 @@ mod tests {
         }
         assert!(book.decide_rounds(AT));
         assert_eq!(state(&mut book, "a").crown, ["b"]);
+    }
+
+    #[test]
+    fn a_book_started_again_hands_out_no_id_twice() {
+        let ids = |now| {
+            let mut book = Book::default();
+            book.report(&done(NightGame::Chess, &["a"]), true, now, day);
+            state(&mut book, "a").dues.iter().map(|d| d.id).collect::<Vec<_>>()
+        };
+        let (old, new) = (ids(AT), ids(AT + 1));
+        assert!(new.iter().min() > old.iter().max(), "{old:?} then {new:?}");
     }
 
     #[test]

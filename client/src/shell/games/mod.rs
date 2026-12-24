@@ -44,7 +44,7 @@ use crate::{
         bricks::Landmark,
         economy::{self, Treat},
         finishes::{self, Thing},
-        save::{Igloo, IglooSave},
+        save::{Igloo, IglooSave, Loaded},
     },
     services::{
         notify::{Level, Notifications},
@@ -108,8 +108,9 @@ impl Games {
         let room = room::GameRoom::new(data_dir.clone());
         let stall = crate::services::stall::Stall::with_data(data_dir.as_deref());
         let igloo = Igloo::open(data_dir, &settings.get().install_id);
-        // The settings came from another PC, or the igloo's file is gone.
-        if settings.get().buddy.wear.is_some_and(|w| !igloo.get().owned.contains(&w)) {
+        // The settings came from another PC, or the igloo's file is gone (not
+        // one that just couldn't be read this time).
+        if *igloo.loaded() != Loaded::CouldNotRead && settings.get().buddy.wear.is_some_and(|w| !igloo.get().owned.contains(&w)) {
             settings.update(|s| s.buddy.wear = None);
         }
         Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse, bricks: Default::default(), holdem: Default::default(), levels: Default::default(), fair: Default::default(), village: Default::default(), stall, crown: false, room }

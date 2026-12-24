@@ -18,7 +18,7 @@ use std::{
 use banada_core::visit::{Back, Kind, Left, Treat, Visit, TREATS_A_WEEK, WEEK_SECS};
 use serde::{Deserialize, Serialize};
 
-use crate::night;
+use crate::{dues, night};
 
 /// Buddies one friend can send in a day, each to a different host.
 pub const SENT_A_DAY: usize = 5;
@@ -123,25 +123,21 @@ struct Arrival {
     made: u64,
 }
 
+const FILE: &str = "buddy-visits.json";
+
 fn file(dir: &Path) -> PathBuf {
-    dir.join("buddy-visits.json")
+    dir.join(FILE)
 }
 
 impl Book {
     /// What was kept. A damaged file is set aside: it only holds surprises.
-    pub fn open(dir: &Path) -> Book {
-        let Ok(bytes) = fs::read(file(dir)) else { return Book::default() };
-        serde_json::from_slice(&bytes).unwrap_or_else(|_| {
-            drop(fs::rename(file(dir), dir.join("buddy-visits.damaged.json")));
-            Book::default()
-        })
+    /// An error while it can't be read (`dues::open`).
+    pub fn open(dir: &Path) -> std::io::Result<Book> {
+        dues::open(dir, FILE)
     }
 
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
-        fs::create_dir_all(dir)?;
-        let tmp = file(dir).with_extension("tmp");
-        fs::write(&tmp, serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?)?;
-        fs::rename(&tmp, file(dir))
+        dues::save(dir, FILE, self)
     }
 
     /// Forget yesterday's counts and old visits.
@@ -464,7 +460,7 @@ mod tests {
         book.add("pc", "host", Kind::Sent, None, 6, DAY);
         book.add("host", "pc", Kind::Sent, None, 3, DAY);
         book.save(&dir).unwrap();
-        let mut book = Book::open(&dir);
+        let mut book = Book::open(&dir).unwrap();
         assert!(book.visited("pc", "host"));
         assert!(book.rename("pc", "account"));
         assert!(book.visited("account", "host") && book.visited("host", "account"));
@@ -472,8 +468,8 @@ mod tests {
         assert_eq!(book.waiting("host")[0].from, "account");
         assert_eq!(received(&dir).get("host"), Some(&1));
         fs::write(file(&dir), b"{nonsense").unwrap();
-        assert_eq!(Book::open(&dir), Book::default());
-        assert!(dir.join("buddy-visits.damaged.json").exists());
+        assert_eq!(Book::open(&dir).unwrap(), Book::default());
+        assert!(fs::read_dir(&dir).unwrap().filter_map(Result::ok).any(|f| f.file_name().to_string_lossy().starts_with("buddy-visits.damaged-")));
         let _ = fs::remove_dir_all(&dir);
     }
 }

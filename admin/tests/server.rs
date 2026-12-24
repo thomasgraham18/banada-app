@@ -1545,7 +1545,7 @@ fn a_whole_run_of_the_hands_of_the_day() {
     let server = start();
     site(&server, &sam).post_answer("/buddies", &post).unwrap();
     assert_eq!(ask(&server, &Ask::default()).0.step, 0);
-    assert!(folder.join("hands-of-the-day.damaged.json").exists());
+    assert!(std::fs::read_dir(&folder).unwrap().filter_map(Result::ok).any(|f| f.file_name().to_string_lossy().starts_with("hands-of-the-day.damaged-")));
     server.stop();
 }
 

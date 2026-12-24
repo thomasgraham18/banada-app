@@ -370,7 +370,7 @@ fn a_pot_room_goes_on_after_a_restart() {
     assert_eq!((back.stake(), back.next_due(), back.seats()), (Some(50), Some(560_000), room.seats()));
     // A table for fun is written as it always was.
     let fun = serde_json::to_string(&two().save()).unwrap();
-    for word in ["stake", "settled", "last_in", "ticket", "out", "missed"] {
+    for word in ["stake", "settled", "last_in", "ticket", "out", "missed", "stood_since"] {
         assert!(!fun.contains(&format!("\"{word}\"")), "{word}");
     }
 }
@@ -382,4 +382,109 @@ fn igloo_21_for_the_pot_is_told_to_nobody() {
     assert!(room.leave("a", STYLE, 0));
     room.paid(0);
     assert!(room.settled() && room.take_finished().is_none());
+}
+
+// -------------------------------------------------------------- Game clocks
+
+const HOURS_4: u64 = 4 * 3_600_000;
+
+/// Chess for the pot, "a" White: it moved at 1 min and "b" has thought 40 s.
+fn pot_chess() -> Room {
+    let chess = super::kind(NightGame::Chess).unwrap();
+    let mut room = pot_of(chess, 2);
+    assert!(room.play("a", &json!({"move": "e2e4"}), 60_000, &mut dice()));
+    assert!(!room.tick(100_000, &mut dice()));
+    room.hear(100_000);
+    room
+}
+
+fn chess(room: &Room) -> crate::chess::table::View {
+    serde_json::from_value(room.shown("a", 0).view.unwrap()).unwrap()
+}
+
+/// Both clocks as they were when the friends left, 40 s into "b"'s turn.
+fn assert_as_left(room: &Room, back: u64) {
+    let view = chess(room);
+    assert_eq!((room.over(), view.end), (false, None));
+    assert_eq!((view.left_ms, view.deadline), ([545_000, 600_000], back + 560_000));
+}
+
+#[test]
+fn chess_clocks_stop_while_nobody_is_there() {
+    let mut room = pot_chess();
+    assert!(room.presence(|_| false));
+    assert!(!room.tick(HOURS_4, &mut dice()));
+    assert!(room.presence(|_| true));
+    assert!(!room.tick(HOURS_4, &mut dice()));
+    assert_as_left(&room, HOURS_4);
+
+    // A move that arrives before the next tick is not too late either.
+    let mut room = pot_chess();
+    assert!(room.presence(|_| false) && room.presence(|_| true));
+    assert!(room.play("b", &json!({"move": "e7e5"}), HOURS_4, &mut dice()));
+    assert_eq!(chess(&room).left_ms, [545_000, 565_000]);
+}
+
+#[test]
+fn chess_clocks_stop_over_a_restart() {
+    let reload = |room: &Room| {
+        let saved = serde_json::to_string(&room.save()).unwrap();
+        Room::load(serde_json::from_str(&saved).unwrap(), super::kind).unwrap()
+    };
+    // Written down with nobody there, and not looked at for a while.
+    let mut room = pot_chess();
+    assert!(room.presence(|_| false));
+    let mut back = reload(&reload(&room));
+    back.resume(HOURS_4);
+    assert!(!back.tick(2 * HOURS_4, &mut dice()));
+    assert!(back.presence(|_| true));
+    assert!(!back.tick(2 * HOURS_4, &mut dice()));
+    assert_as_left(&back, 2 * HOURS_4);
+
+    // Written down under way: the turn begins again, as the room's own does.
+    let mut back = reload(&pot_chess());
+    back.resume(HOURS_4);
+    assert!(!back.tick(HOURS_4, &mut dice()));
+    assert_eq!((back.over(), chess(&back).deadline), (false, HOURS_4 + 600_000));
+}
+
+#[test]
+fn a_chess_clock_runs_while_anyone_is_there() {
+    // "b" is to move; only "a" is away, then only "b".
+    for away in ["a", "b"] {
+        let mut room = pot_chess();
+        room.presence(|k| k != away);
+        assert!(!room.tick(200_000, &mut dice()));
+        room.presence(|_| true);
+        assert!(!room.tick(200_000, &mut dice()));
+        assert_eq!(chess(&room).deadline, 660_000, "{away}");
+    }
+}
+
+#[test]
+fn a_pot_chess_game_is_still_lost_on_time() {
+    let mut room = pot_chess();
+    // Turns short of the room's five minutes, until "b" has none left.
+    assert!(room.play("b", &json!({"move": "e7e5"}), 300_000, &mut dice()));
+    assert!(room.play("a", &json!({"move": "g1f3"}), 301_000, &mut dice()));
+    assert!(room.play("b", &json!({"move": "b8c6"}), 590_000, &mut dice()));
+    assert!(room.play("a", &json!({"move": "f1c4"}), 591_000, &mut dice()));
+    let deadline = chess(&room).deadline;
+    assert!(!room.tick(deadline - 1, &mut dice()));
+    assert!(room.tick(deadline, &mut dice()));
+    room.paid(deadline);
+    assert_eq!((room.over(), room.shown("a", deadline).winners), (true, vec![0]));
+}
+
+#[test]
+fn an_igloo_21_beat_has_one_wait_for_all() {
+    let igloo = super::kind(NightGame::Igloo21).unwrap();
+    let mut room = pot_of(igloo, 3);
+    let pick = json!("stand");
+    assert!(room.play("a", &pick, 20_000, &mut dice()));
+    assert_eq!(room.next_due(), Some(30_000), "a pick is no new beat");
+    assert!(room.tick(30_000, &mut dice()));
+    assert_eq!(room.next_due(), Some(30_000), "nor is a turn that ran out");
+    assert!(room.tick(30_000, &mut dice()));
+    assert_eq!(room.seats().iter().map(|s| s.missed).collect::<Vec<_>>(), [0, 1, 1]);
 }

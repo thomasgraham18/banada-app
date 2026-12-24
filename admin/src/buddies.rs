@@ -23,7 +23,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard},
 };
@@ -48,6 +48,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     discord::Face,
     accounts::People,
+    dues,
     hands,
     inbox::Refused,
     night,
@@ -69,6 +70,18 @@ const RETRY_AFTER: u64 = 10 * 60;
 const GOT_KEPT: usize = 500;
 /// Gifts kept per friend on the owner's Buddies page (delivered ones go first).
 const GIFTS_KEPT: usize = 30;
+/// A PC that was handed a gift has this long to say it has it, before another
+/// of the account's PCs is handed it. Long, because one that put it in and was
+/// closed before saying so does say so when it next opens: only a PC that
+/// stays away (reinstalled, sold) should lose it.
+const HANDED_SECS: u64 = 3 * 24 * 60 * 60;
+
+/// A gift a PC was handed and hasn't said it has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Handed {
+    pc: String,
+    at: u64,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Kept {
@@ -76,6 +89,10 @@ struct Kept {
     /// Banada than this one: their app sends it again).
     #[serde(default, deserialize_with = "or_default")]
     card: Option<Card>,
+    /// Gifts on their way, by id: each PC has its own purse, so only one of
+    /// an account's PCs is handed each.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    handed: BTreeMap<String, Handed>,
     /// When its card first came (seconds since 1970, UTC).
     hatched: u64,
     /// Discord knows.
@@ -197,6 +214,8 @@ struct State {
     hands: hands::Book,
     /// The shapes each friend was just offered, and until when.
     offers: HashMap<String, (Vec<Species>, u64)>,
+    /// A file couldn't be read: nothing is taken or written until it can.
+    unread: bool,
 }
 
 /// The last word from one PC.
@@ -211,6 +230,19 @@ struct Seen {
 }
 
 impl State {
+    /// Read what was kept. A damaged file is set aside: apps send their cards
+    /// again within a minute. One that can't be read leaves all of it unread.
+    fn load(&mut self, dir: &Path) {
+        let read = || Ok::<_, io::Error>((dues::open(dir, KEPT_FILE)?, Book::open(dir)?, hands::Book::open(dir)?));
+        self.unread = match read() {
+            Ok((kept, visits, hands)) => {
+                (self.kept, self.visits, self.hands) = (kept, visits, hands);
+                false
+            }
+            Err(_) => true,
+        };
+    }
+
     /// What friends see of `id` now: here or not, and busy with what.
     /// Appearing offline on one PC hides the others too.
     fn sees(&self, id: &str, now: u64) -> (bool, Option<Doing>) {
@@ -361,23 +393,23 @@ pub enum What {
     Grew { stage: Option<Stage>, feats: Vec<Feat> },
 }
 
+const KEPT_FILE: &str = "buddies.json";
+const GIFTS_FILE: &str = "buddy-gifts.json";
+const WIPE_FILE: &str = "buddy-wipe.json";
+
 fn file(dir: &Path) -> PathBuf {
-    dir.join("buddies.json")
+    dir.join(KEPT_FILE)
 }
 
 /// The owner's gifts, by friend (`Kept`'s key). Written by Banada Admin only;
 /// the site server only reads it.
-fn gifts_file(dir: &Path) -> PathBuf {
-    dir.join("buddy-gifts.json")
-}
-
-fn read_gifts(dir: &Path) -> BTreeMap<String, Vec<Gift>> {
-    fs::read(gifts_file(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+fn read_gifts(dir: &Path) -> io::Result<BTreeMap<String, Vec<Gift>>> {
+    dues::open(dir, GIFTS_FILE)
 }
 
 /// The newest buddy wipe. Written by Banada Admin only, like the gifts.
 fn wipe_file(dir: &Path) -> PathBuf {
-    dir.join("buddy-wipe.json")
+    dir.join(WIPE_FILE)
 }
 
 /// The newest wipe; number 0 if there was none.
@@ -389,7 +421,11 @@ pub fn last_wipe(dir: &Path) -> Wipe {
 /// and each app see to their own part when they next meet; what the site had
 /// is copied aside first. Returns the wipe's number.
 pub fn wipe(dir: &Path, everything: bool, now: u64) -> std::io::Result<u32> {
-    let mut wipe = last_wipe(dir);
+    // Not `last_wipe`: one that can't be read must not start over at 1.
+    let mut wipe: Wipe = match dues::read(dir, WIPE_FILE)? {
+        Some(bytes) => serde_json::from_slice(&bytes).map_err(io::Error::other)?,
+        None => Wipe::default(),
+    };
     wipe.number += 1;
     wipe.at = now;
     if everything {
@@ -399,9 +435,7 @@ pub fn wipe(dir: &Path, everything: bool, now: u64) -> std::io::Result<u32> {
     if file(dir).exists() {
         fs::copy(file(dir), dir.join(format!("buddies-before-wipe-{}.json", wipe.number)))?;
     }
-    let tmp = wipe_file(dir).with_extension("tmp");
-    fs::write(&tmp, serde_json::to_vec_pretty(&wipe).map_err(std::io::Error::other)?)?;
-    fs::rename(&tmp, wipe_file(dir))?;
+    dues::save(dir, WIPE_FILE, &wipe)?;
     Ok(wipe.number)
 }
 
@@ -422,7 +456,7 @@ fn ended_by_wipe(gift: &Gift, wipe: Wipe) -> bool {
 /// The owner's gifts for one friend that still count.
 fn live_gifts(dir: &Path, key: &str) -> Vec<Gift> {
     let wipe = last_wipe(dir);
-    let mut gifts = read_gifts(dir).remove(key).unwrap_or_default();
+    let mut gifts = read_gifts(dir).unwrap_or_default().remove(key).unwrap_or_default();
     gifts.retain(|g| wipe.number == 0 || !ended_by_wipe(g, wipe));
     gifts
 }
@@ -470,6 +504,22 @@ fn set_stage(gifts: &[Gift], got: &[String]) -> Option<Stage> {
     gifts.iter().rev().filter(|g| got.contains(&g.id)).find_map(|g| g.edit.as_ref().filter(|e| e.set_stage)).and_then(|e| e.stage)
 }
 
+/// Cut `gifts` down to those for this PC, and note them as its own if it
+/// puts gifts in. `true` if what is kept changed.
+fn hand_out(kept: &mut Kept, gifts: &mut Vec<Gift>, pc: &str, takes: bool, now: u64) -> bool {
+    let had = kept.handed.len();
+    kept.handed.retain(|id, h| !kept.got.contains(id) && now.saturating_sub(h.at) < HANDED_SECS);
+    let mut changed = kept.handed.len() != had;
+    gifts.retain(|g| !kept.got.contains(&g.id) && kept.handed.get(&g.id).is_none_or(|h| h.pc == pc));
+    for gift in gifts.iter().filter(|_| takes) {
+        kept.handed.entry(gift.id.clone()).or_insert_with(|| {
+            changed = true;
+            Handed { pc: pc.to_owned(), at: now }
+        });
+    }
+    changed
+}
+
 /// What the owner last put on this buddy for show, once their app has it. An
 /// app's own word for it (`Card::worn`) is never taken.
 fn set_worn(gifts: &[Gift], got: &[String]) -> Option<Worn> {
@@ -488,20 +538,18 @@ fn tidy(card: Card, now: u64) -> Option<Card> {
 }
 
 impl Lineup {
-    /// Read what was kept. A damaged file is set aside: apps send their
-    /// cards again within a minute.
+    /// Read what was kept (`State::load`).
     pub fn open(dir: impl Into<PathBuf>) -> Lineup {
         let dir = dir.into();
         let mut state = State::default();
-        if let Ok(bytes) = fs::read(file(&dir)) {
-            match serde_json::from_slice(&bytes) {
-                Ok(kept) => state.kept = kept,
-                Err(_) => drop(fs::rename(file(&dir), dir.join("buddies.damaged.json"))),
-            }
-        }
-        state.visits = Book::open(&dir);
-        state.hands = hands::Book::open(&dir);
+        state.load(&dir);
         Lineup { dir, state: Mutex::new(state), at_table: Mutex::default(), at_holdem: Mutex::default(), night_crown: Mutex::default(), talk: Mutex::default(), dice: random, clock: hands::local_secs }
+    }
+
+    /// Has what is kept been read? Tried again if not. While it hasn't, the
+    /// server answers nothing about buddies: it would look like nobody's.
+    pub fn readable(&self) -> bool {
+        !self.locked().unread
     }
 
     /// Take `id`'s card (`usage` = it may be shown) and answer with the
@@ -516,6 +564,7 @@ impl Lineup {
         let (backs_got, got): (Vec<String>, Vec<String>) = got.into_iter().partition(|id| is_back_id(id));
         let visitors = post.visitors;
         let quiet_games = post.quiet_games;
+        let has_card = post.card.is_some();
         let purse = post.purse.filter(|_| usage && post.card.is_some()).map(Purse::tidy);
         let mut card = match post.card.filter(|_| usage) {
             Some(card) => Some(tidy(card, now).ok_or(Refused::Bad)?),
@@ -529,8 +578,12 @@ impl Lineup {
         let song = post.song.filter(|_| card.is_some() && !post.appear_offline).and_then(|s| s.cleaned());
         let jam = post.jam.filter(|_| card.is_some() && !post.appear_offline);
         let is_account = people.accounts.accounts.contains_key(id);
+        // A PC with a buddy sends its card, and only it puts gifts in.
         let owners = live_gifts(&self.dir, id);
         let mut state = self.locked();
+        if state.unread {
+            return Err(Refused::Full);
+        }
         let wipe = last_wipe(&self.dir);
         // An app that hasn't been through the newest wipe still has the old
         // buddy: nothing of it is taken, it only hears about the wipe.
@@ -641,7 +694,7 @@ impl Lineup {
                 let mut kept = Kept {
                     claimed: is_account.then(|| card.buddy.species.word().to_owned()),
                     told_stage: Some(card.natural_stage()),
-                    card: Some(card), hatched: now, told: false, told_growth, told_feats, keep: keep.clone(), purse, standing, got: Vec::new(), last: now,
+                    card: Some(card), handed: BTreeMap::new(), hatched: now, told: false, told_growth, told_feats, keep: keep.clone(), purse, standing, got: Vec::new(), last: now,
                     visitors: None,
                     replies: post.replies,
                     off_pcs: BTreeSet::new(),
@@ -671,6 +724,13 @@ impl Lineup {
                 changed = true;
             }
         }
+        // The owner's gifts it hasn't put in its igloo yet. (An app from before
+        // the editor would call an edit arrived and drop it.)
+        let mut gifts: Vec<Gift> = owners.iter().filter(|g| post.edits || g.edit.is_none()).cloned().filter_map(Gift::cleaned).collect();
+        if let Some(kept) = state.kept.get_mut(id) {
+            changed |= hand_out(kept, &mut gifts, pc, has_card, now);
+        }
+        // Which PC has a gift is written down before it is told.
         if changed {
             self.save(&state).map_err(|_| Refused::Full)?;
         }
@@ -746,17 +806,8 @@ impl Lineup {
                 Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news, song, jam, spot, crown: crowned.contains(id), at_table: seated.contains(id) && !state.hides(id, now), at_holdem: holdem.contains(id) && !state.hides(id, now), tusk: tusk.as_ref() == Some(id), night_crown: self.night_crown.lock().unwrap_or_else(|e| e.into_inner()).contains(id), standing: kept.and_then(|k| k.standing), holds, at }
             })
             .collect();
-        // The owner's gifts it hasn't put in its igloo yet.
-        let done = state.kept.get(id).map(|k| k.got.clone()).unwrap_or_default();
         let taken = taken_by_others(&state, people, id);
         drop(state);
-        let gifts: Vec<Gift> = owners
-            .into_iter()
-            .filter(|g| !done.contains(&g.id))
-            // An app from before the editor would call an edit arrived and drop it.
-            .filter(|g| post.edits || g.edit.is_none())
-            .filter_map(Gift::cleaned)
-            .collect();
         let mut answer = serde_json::json!({ "friends": friends });
         if crowned.contains(id) {
             answer["crown"] = true.into();
@@ -804,6 +855,9 @@ impl Lineup {
     pub fn clear(&self, account: &str, pc: &str, usage: bool, body: &[u8]) -> Result<(), Refused> {
         let post: CardPost = serde_json::from_slice(body).map_err(|_| Refused::Bad)?;
         let mut state = self.locked();
+        if state.unread {
+            return Err(Refused::Full);
+        }
         if let Some(pcs) = state.seen.get_mut(account) {
             pcs.remove(pc);
         }
@@ -837,6 +891,9 @@ impl Lineup {
     pub fn visit(&self, id: &str, body: &[u8], people: &People, now: u64) -> Result<String, Refused> {
         let ask: Ask = serde_json::from_slice(body).map_err(|_| Refused::Bad)?;
         let mut state = self.locked();
+        if state.unread {
+            return Err(Refused::Full);
+        }
         state.visits.tidy(now);
         let word = 'word: {
             // The sender has a card to show and isn't hiding.
@@ -998,6 +1055,9 @@ impl Lineup {
     /// is the one that stays (`accounts::use_buddy_of`), with its name.
     pub fn move_in(&self, install_id: &str, account: &str, now: u64) -> std::io::Result<bool> {
         let mut state = self.locked();
+        if state.unread {
+            return Err(io::Error::other("the buddies can't be read"));
+        }
         let Some(mut pc) = state.kept.remove(install_id) else {
             // A wipe can leave the visits without a buddy: they move too.
             if state.visits.rename(install_id, account) {
@@ -1033,6 +1093,7 @@ impl Lineup {
                 have.told_growth = have.told_growth.max(pc.told_growth);
             have.told_stage = Some(have.told().max(pc.told()));
                 have.night = have.night.or(pc.night);
+                have.handed.append(&mut pc.handed);
                 if have.spot.is_empty() {
                     (have.spot, have.spot_by) = (std::mem::take(&mut pc.spot), pc.spot_by.clone());
                 }
@@ -1153,6 +1214,9 @@ impl Lineup {
     /// What is kept, after any wipe since it was last looked at.
     fn locked(&self) -> MutexGuard<'_, State> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.unread {
+            state.load(&self.dir);
+        }
         let number = last_wipe(&self.dir).number;
         if state.kept.values().any(|k| k.wipe < number) {
             state.kept.retain(|_, k| k.wipe >= number);
@@ -1164,11 +1228,11 @@ impl Lineup {
         state
     }
 
-    fn save(&self, state: &State) -> std::io::Result<()> {
-        fs::create_dir_all(&self.dir)?;
-        let tmp = file(&self.dir).with_extension("tmp");
-        fs::write(&tmp, serde_json::to_vec_pretty(&state.kept).map_err(std::io::Error::other)?)?;
-        fs::rename(&tmp, file(&self.dir))
+    fn save(&self, state: &State) -> io::Result<()> {
+        if state.unread {
+            return Err(io::Error::other("the buddies can't be read"));
+        }
+        dues::save(&self.dir, KEPT_FILE, &state.kept)
     }
 }
 
@@ -1252,7 +1316,7 @@ pub fn own_row<'a>(keys: impl IntoIterator<Item = &'a str>, pcs: &BTreeSet<Strin
 /// so it shows what a separately running server wrote.
 pub fn rows(dir: &Path) -> Vec<Row> {
     let kept = read_kept(dir);
-    let mut gifts = read_gifts(dir);
+    let mut gifts = read_gifts(dir).unwrap_or_default();
     let wipe = last_wipe(dir);
     let received = visits::received(dir);
     kept.into_iter()
@@ -1278,7 +1342,7 @@ pub fn rows(dir: &Path) -> Vec<Row> {
 /// Send `key`'s igloo a gift (or take something). Their app puts it in the
 /// next time it is open and writes to the site. Returns the gift's id.
 pub fn send_gift(dir: &Path, key: &str, mut gift: Gift, now: u64) -> std::io::Result<String> {
-    let mut all = read_gifts(dir);
+    let mut all = read_gifts(dir)?;
     let list = all.entry(key.to_owned()).or_default();
     gift.made = now;
     gift.id = format!("g{now}-{}", list.len() + 1);
@@ -1289,7 +1353,7 @@ pub fn send_gift(dir: &Path, key: &str, mut gift: Gift, now: u64) -> std::io::Re
     let id = gift.id.clone();
     list.push(gift);
     // Keep the list short: the oldest delivered ones go first.
-    let got = got_of(dir, key);
+    let got = got_of(dir, key)?;
     while list.len() > GIFTS_KEPT {
         // The newest stage and show set by hand stay: the site reads them here.
         let stage = list.iter().rposition(|g| g.edit.as_ref().is_some_and(|e| e.set_stage));
@@ -1304,10 +1368,10 @@ pub fn send_gift(dir: &Path, key: &str, mut gift: Gift, now: u64) -> std::io::Re
 /// Take back a gift that hasn't arrived yet. False if it already has (or is
 /// gone): send the opposite instead.
 pub fn cancel_gift(dir: &Path, key: &str, id: &str) -> std::io::Result<bool> {
-    if got_of(dir, key).iter().any(|g| g == id) {
+    if got_of(dir, key)?.iter().any(|g| g == id) {
         return Ok(false);
     }
-    let mut all = read_gifts(dir);
+    let mut all = read_gifts(dir)?;
     let Some(list) = all.get_mut(key) else { return Ok(false) };
     let before = list.len();
     list.retain(|g| g.id != id);
@@ -1321,16 +1385,16 @@ pub fn cancel_gift(dir: &Path, key: &str, id: &str) -> std::io::Result<bool> {
     Ok(true)
 }
 
-fn got_of(dir: &Path, key: &str) -> Vec<String> {
-    let kept = read_kept(dir);
-    kept.get(key).map(|k| k.got.clone()).unwrap_or_default()
+/// Not `read_kept`: what can't be read is not "nothing has arrived".
+fn got_of(dir: &Path, key: &str) -> io::Result<Vec<String>> {
+    let Some(bytes) = dues::read(dir, KEPT_FILE)? else { return Ok(Vec::new()) };
+    let mut kept: BTreeMap<String, Kept> = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+    let number = last_wipe(dir).number;
+    Ok(kept.remove(key).filter(|k| k.wipe >= number).map(|k| k.got).unwrap_or_default())
 }
 
 fn write_gifts(dir: &Path, all: &BTreeMap<String, Vec<Gift>>) -> std::io::Result<()> {
-    fs::create_dir_all(dir)?;
-    let tmp = gifts_file(dir).with_extension("tmp");
-    fs::write(&tmp, serde_json::to_vec_pretty(all).map_err(std::io::Error::other)?)?;
-    fs::rename(&tmp, gifts_file(dir))
+    dues::save(dir, GIFTS_FILE, all)
 }
 
 /// The cards friends may see: those of approved friends.
@@ -1627,6 +1691,91 @@ mod tests {
         assert!(!cancel_gift(&dir, SAM, &id).unwrap());
         let row = rows(&dir).into_iter().find(|r| r.key == SAM).unwrap();
         assert_eq!(row.gifts.iter().map(|(g, got)| (g.id.clone(), *got)).collect::<Vec<_>>(), [(id, true)]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn aside(dir: &Path, stem: &str) -> bool {
+        fs::read_dir(dir).unwrap().filter_map(Result::ok).any(|f| f.file_name().to_string_lossy().starts_with(&format!("{stem}.damaged-")))
+    }
+
+    #[test]
+    fn what_cant_be_read_is_not_written_over() {
+        for name in [KEPT_FILE, "buddy-visits.json", "hands-of-the-day.json"] {
+            let (dir, people) = setup(&format!("locked-{name}"));
+            Lineup::open(&dir).post(SAM, SAM, true, &body("Pixel", 7), &people, 1000).unwrap();
+            let had = fs::read(file(&dir)).unwrap();
+            // A directory stands in for a file that is locked.
+            let _ = fs::remove_file(dir.join(name));
+            fs::create_dir(dir.join(name)).unwrap();
+            let lineup = Lineup::open(&dir);
+            assert!(!lineup.readable(), "{name}");
+            assert!(lineup.post(JO, JO, true, &body("Moose", 5), &people, 1100).is_err(), "{name}");
+            assert!(lineup.move_in(SAM, JO, 1100).is_err(), "{name}");
+            fs::remove_dir(dir.join(name)).unwrap();
+            if name == KEPT_FILE {
+                fs::write(file(&dir), &had).unwrap();
+            }
+            // Let go of: read, and Sam is still there.
+            let answer = lineup.post(JO, JO, true, &body("Moose", 5), &people, 1200).unwrap();
+            assert!(answer.contains("Pixel"), "{name}");
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn damaged_buddies_are_set_aside() {
+        let (dir, _) = setup("junk");
+        fs::write(file(&dir), b"{nonsense").unwrap();
+        assert!(Lineup::open(&dir).readable());
+        assert!(aside(&dir, "buddies") && !file(&dir).exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gifts_that_cant_be_read_are_not_written_over() {
+        let (dir, _) = setup("gift-file");
+        let gift = || Gift { shells: 5.into(), ..Gift::default() };
+        fs::create_dir(dir.join(GIFTS_FILE)).unwrap();
+        assert!(send_gift(&dir, SAM, gift(), NOW).is_err());
+        assert!(cancel_gift(&dir, SAM, "g1").is_err());
+        assert!(dir.join(GIFTS_FILE).is_dir());
+        fs::remove_dir(dir.join(GIFTS_FILE)).unwrap();
+        fs::write(dir.join(GIFTS_FILE), b"{nonsense").unwrap();
+        send_gift(&dir, SAM, gift(), NOW).unwrap();
+        assert!(aside(&dir, "buddy-gifts"));
+        // Nor is a gift taken back while it isn't known whether it arrived.
+        let id = send_gift(&dir, SAM, gift(), NOW + 1).unwrap();
+        fs::create_dir(file(&dir)).unwrap();
+        assert!(cancel_gift(&dir, SAM, &id).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_gift_goes_to_one_pc_of_an_account() {
+        let (dir, people) = setup("one-pc");
+        let lineup = Lineup::open(&dir);
+        let post = |lineup: &Lineup, pc: &str, got: &[&str], now: u64| {
+            let CardPost { card, .. } = serde_json::from_slice(&body("Pixel", 1)).unwrap();
+            let got = got.iter().map(|g| (*g).to_owned()).collect();
+            let post = serde_json::to_vec(&CardPost { card, got, ..CardPost::default() }).unwrap();
+            let answer = lineup.post(SAM, pc, true, &post, &people, now).unwrap();
+            parse_gifts(answer.as_bytes()).len()
+        };
+        post(&lineup, "desk", &[], NOW);
+        let id = send_gift(&dir, SAM, Gift { shells: 500.into(), ..Gift::default() }, NOW).unwrap();
+        assert_eq!((post(&lineup, "desk", &[], NOW + 60), post(&lineup, "laptop", &[], NOW + 61)), (1, 0));
+        // Also after a restart of the site, and again to the same PC.
+        let lineup = Lineup::open(&dir);
+        assert_eq!((post(&lineup, "laptop", &[], NOW + 90), post(&lineup, "desk", &[], NOW + 120)), (0, 1));
+        post(&lineup, "desk", &[&id], NOW + 180);
+        assert_eq!((post(&lineup, "desk", &[], NOW + 240), post(&lineup, "laptop", &[], NOW + 241)), (0, 0));
+        // One that never says so loses it in the end.
+        send_gift(&dir, SAM, Gift { shells: 5.into(), ..Gift::default() }, NOW + 300).unwrap();
+        let start = NOW + 360;
+        assert_eq!(post(&lineup, "desk", &[], start), 1);
+        assert_eq!(post(&lineup, "laptop", &[], start + HANDED_SECS - 1), 0);
+        assert_eq!(post(&lineup, "laptop", &[], start + HANDED_SECS), 1);
+        assert_eq!(post(&lineup, "desk", &[], start + HANDED_SECS + 1), 0);
         let _ = fs::remove_dir_all(&dir);
     }
 

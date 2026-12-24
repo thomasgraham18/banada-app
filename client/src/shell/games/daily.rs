@@ -220,8 +220,9 @@ impl Daily {
         }
         if let Some(day) = self.hands.answer().filter(|a| a.reward).map(|a| a.day) {
             desk.igloo.update(|i| economy::hands(i, day));
-            // The site is told once it is on disk.
-            if desk.igloo.settled() {
+            // The site is told once it is on disk: a save that failed doesn't
+            // count, or the site would close a day this PC forgot.
+            if desk.igloo.kept() {
                 self.hands.got(day, repaint(ui.ctx()));
             } else {
                 ui.ctx().request_repaint_after(Duration::from_millis(20));
