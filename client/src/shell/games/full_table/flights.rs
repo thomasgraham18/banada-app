@@ -7,6 +7,7 @@
 //! are names (`Spot`), so that a window may change size in mid flight. Time is
 //! egui's (`input.time`). Everything here follows from the time alone.
 
+use crate::services::card_sounds::{self, Cue};
 use banada_ui as kit;
 use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Shape, Stroke};
 
@@ -125,6 +126,14 @@ impl Flights {
         if !self.moves {
             return flight.start;
         }
+        // Heard as it lands.
+        let cue = match (flight.knock, flight.to) {
+            (Knock::Mint, _) => Cue::Win,
+            (_, Spot::Purse) => Cue::Win,
+            (_, Spot::Walrus | Spot::RackMiddle | Spot::Pay) => Cue::Sweep,
+            _ => Cue::Bet,
+        };
+        card_sounds::play(cue, flight.lands());
         self.flying.push(flight);
         flight.lands()
     }

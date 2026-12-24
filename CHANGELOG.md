@@ -8,7 +8,6 @@ Semantic Versioning.
 ## [Unreleased]
 
 <!-- release: big -->
-<!-- release: 0.100.0 -->
 
 ### Added
 - **Drag your chips** at Igloo 21: from the rack onto your bet or a side bet, or a bet off the table. A
@@ -21,6 +20,39 @@ Semantic Versioning.
 - **Games and buttons have some weight:** buttons give under a press and spring back, cards and chips wind
   up before they fly, and a capture, an all-in or a big win lands with a tiny freeze and a shake. All of it
   is still with Windows' animations off or Graphics on Potato.
+- **Every buddy is redrawn, and so is Mr. Walrus:** the same characters with ink lines and painted fur, at
+  every age. Their faces act, their eyes follow you, and scarves and capes hang like cloth.
+- **Your buddy feels your mouse:** stroke its head and it leans into your hand, poke it and it
+  wobbles, and on Home you can pick it up. Let go, and it drops and walks back to its place.
+- **Everything matches the new buddies:** hats and things to wear, the shop, village things, trophies
+  and game pictures are painted in the same style, and so are Pip, Nana Moss, Isla, Ellie and Hunter.
+- **The village on Home moves:** near things shift more than far ones as your mouse moves, snow falls and
+  settles on roofs and buddies, and sparks bounce off your campfire. Graphics on Potato keeps it still.
+- **Buddies on Home are lit by what's around them:** the fire, lamps, sun or moon light them and they cast
+  real shadows. On High end they also shade themselves. Potato stays as before.
+- **Real ice:** light moves inside igloos, ice blocks and other ice things, with a warm glow where a
+  fire is inside. Graphics on Potato goes without.
+- **Your weather in your village:** type your town under Settings > Look and Home shows its weather and
+  time of day. It's off until you do.
+- **The card tables have sound:** cards sliding and turning and real chips at Igloo 21 and Hold'em. Settings
+  has a volume slider and an off switch.
+- **The village has sound:** wind, the campfire while it is out, and your buddy's steps in the snow, with
+  a volume slider and an off switch in Settings.
+- **The buddies have voices:** short made-up words when your buddy, Ellie or Mr. Walrus speaks, and a rare
+  remark from Hunter. Settings has a volume slider and off switches.
+
+### Changed
+- **Calmer auras:** your aura is now one thing: a little light that circles your buddy, a rune ring in
+  the snow or a band of northern light, in your colours. It stays faint until you win, level up or give
+  your buddy a pat or a treat, and then it flares.
+- Hats, glasses and scarves fit every kind of buddy at every age.
+
+## [0.100.0] - 2026-12-24
+
+<!-- release: big -->
+<!-- release: 0.100.0 -->
+
+### Added
 - **Settings has a new look:** sections down the side, a box to find any setting, and a picture that shows
   what your choices do.
 - **A new table for Igloo 21:** a full table with Mr. Walrus dealing. Pick a chip, put it on your spot
@@ -91,7 +123,7 @@ Semantic Versioning.
 - Spotify Jam invites, and "Play in voice" on the music player. In Discord, Banada Bot's /play does the same.
 
 ### Fixed
-- A round at the friends' Igloo 21 table that finished while the server couldn't be reached is settled when it answers again, whichever way it went.
+- A round at the friends' Igloo 21 table that finished while the server couldn't be reached is settled when it answers again, whichever way it went. It is paid once, and you are told what was paid or taken.
 - The button that buys as many levels as you can now shows its price in a small window too, and it's gone when it would only buy one.
 - The card for your first million says you made it, not that you still have it.
 - Your Collection counts the achievements you've won, instead of saying "nearest first" above them.

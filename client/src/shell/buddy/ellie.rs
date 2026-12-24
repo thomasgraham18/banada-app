@@ -8,6 +8,7 @@ use banada_ui::{igloo_art, smooth};
 use eframe::egui::{self, pos2, vec2, CursorIcon, Pos2, Rect, Sense};
 
 use super::story::keeper::SAYS;
+use crate::services::voices;
 
 /// Points to a unit of her model, in a full-sized scene.
 const SCALE: f32 = 3.6;
@@ -93,6 +94,7 @@ impl Keeper {
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Ellie Mae"));
         if response.clicked() {
             self.rubbed = Some((Instant::now(), x, heads_left));
+            voices::belly_rub(ui.input(|i| i.time));
             self.next = (self.next + 1) % SAYS.len();
             ui.ctx().request_repaint();
         }

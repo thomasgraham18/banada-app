@@ -184,6 +184,17 @@ pub struct BuddySave {
     /// Starborn since then: the site said so once, and it stays.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub night: Option<u64>,
+    /// The skin it wears (`banada_core::skins`), 0 for none; shows only once
+    /// open.
+    pub skin: u8,
+    /// Since when the site has seen it an Elder: its skins open from then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elder_since: Option<u64>,
+    /// The second skin was paid for.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub skin_bought: bool,
+    /// Friends whose buddies have visited since it became an Elder.
+    pub skin_guests: u32,
     /// The scene for it on Home has played.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub night_played: bool,
@@ -287,6 +298,8 @@ impl BuddySave {
             name: self.name.clone(),
             wearing: self.wearing.map(|h| h.word().to_owned()),
             styled: self.styled,
+            skin: self.skin,
+            skin_bought: self.skin_bought,
             since: self.since.clone(),
             days: self.days,
             last_day: self.last_day.clone(),
@@ -321,6 +334,8 @@ impl BuddySave {
         self.wearing = keep.wearing.as_ref().and_then(hat);
         self.toured = keep.toured;
         self.styled = keep.styled;
+        self.skin = keep.skin;
+        self.skin_bought |= keep.skin_bought;
         self.since = keep.since.clone();
         self.days = keep.days;
         self.last_day = keep.last_day.clone();
@@ -420,6 +435,10 @@ pub struct Settings {
     /// keeps theirs.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub village_plots: Vec<VillagePlot>,
+    /// The town whose weather the village on Home shows. Stays on this PC;
+    /// `None` until the player types one (see `banada_core::weather`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weather_town: Option<banada_core::weather::Town>,
     /// The page open last (a page id: "home", "activity", a feature id).
     pub last_page: String,
     /// The player turned off automatic update checks (stored this way
@@ -516,6 +535,23 @@ pub struct Settings {
     /// The buddy never says anything unhinged (stored this way round so a
     /// missing field means "it may").
     pub skip_unhinged: bool,
+    /// No card and chip sounds at the tables (this way round so a missing
+    /// field means they play).
+    pub skip_card_sounds: bool,
+    /// Their volume's notch (`card_sounds::NOTCHES`). `None`: the usual one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub card_volume: Option<u8>,
+    /// Home stays quiet: no wind, fire or steps.
+    pub skip_place_sounds: bool,
+    /// Their volume's notch, as for the cards.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place_volume: Option<u8>,
+    /// The buddies keep their voices to themselves.
+    pub skip_voices: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voice_volume: Option<u8>,
+    /// Never Hunter's crude surprise.
+    pub skip_rude_surprise: bool,
     pub buddy: BuddySave,
     /// Who is signed in with Discord (`services::account`; the token isn't
     /// here). What the site last said about them, for when it is off.
@@ -627,6 +663,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         window_maximized: take(&mut fields, "window_maximized"),
         sidebar_folded: take(&mut fields, "sidebar_folded"),
         village_plots: take(&mut fields, "village_plots"),
+        weather_town: take(&mut fields, "weather_town"),
         last_page: take(&mut fields, "last_page"),
         skip_update_checks: take(&mut fields, "skip_update_checks"),
         downloads_folder: take(&mut fields, "downloads_folder"),
@@ -660,6 +697,13 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         discord_show_game: take(&mut fields, "discord_show_game"),
         optins_seen: take(&mut fields, "optins_seen"),
         skip_unhinged: take(&mut fields, "skip_unhinged"),
+        skip_card_sounds: take(&mut fields, "skip_card_sounds"),
+        card_volume: take(&mut fields, "card_volume"),
+        skip_place_sounds: take(&mut fields, "skip_place_sounds"),
+        place_volume: take(&mut fields, "place_volume"),
+        skip_voices: take(&mut fields, "skip_voices"),
+        voice_volume: take(&mut fields, "voice_volume"),
+        skip_rude_surprise: take(&mut fields, "skip_rude_surprise"),
         buddy: fields.remove("buddy").map(lenient_buddy).unwrap_or_default(),
         account: take(&mut fields, "account"),
         buddy_of: take(&mut fields, "buddy_of"),
@@ -690,6 +734,10 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
     }
     BuddySave {
         night: read(take("night")),
+        skin: read(take("skin")),
+        elder_since: read(take("elder_since")),
+        skin_bought: read(take("skin_bought")),
+        skin_guests: read(take("skin_guests")),
         night_played: read(take("night_played")),
         name: read(take("name")),
         days: read(take("days")),

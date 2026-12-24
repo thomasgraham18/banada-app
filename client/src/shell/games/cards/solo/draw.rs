@@ -2,6 +2,7 @@
 //! the hands with their cards and chips, the headline and the moves. It draws
 //! and says what was pressed; it changes nothing but the scene.
 
+use crate::services::voices;
 use super::super::*;
 use super::show::Stage as At;
 use super::{kind_at, move_words, place_at, press_at, result_of, side_pile, side_spot, worth, Press, Show, Solo, CHIPS, MIDDLE};
@@ -131,6 +132,7 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
     let cheers = came_out_ahead(gain) || show.is_some_and(|s| s.side_head);
     let bust = result && table.rounds().flat_map(|r| &r.hands).all(|h| h.outcome == Some(Outcome::Bust));
     let lost = result && !cheers && !bust && table.rounds().flat_map(|r| &r.hands).any(|h| matches!(h.outcome, Some(Outcome::Lose | Outcome::Bust)));
+    voices::round(result, (cheers || bust || lost).then_some(cheers), frame.time);
     let mine = show.filter(|_| !result).and_then(|s| {
         let cards: Vec<_> = s.hands.get(current(s, table)?)?.cards.iter().map(|c| c.1).collect();
         Some(rules::total(&cards).0)

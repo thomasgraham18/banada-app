@@ -1,0 +1,557 @@
+//! The buddies' voices: short made-up words ("Driftish") under the speech tag,
+//! Mr. Walrus at his table, and Hunter's rare remarks. A page says what
+//! happens; the shell's `tick` plays it, never over another voice and never
+//! the same thing again soon. The recordings are packed in by `build.rs`
+//! where the building PC has them; without them everything here is silent.
+
+use std::{
+    cell::RefCell,
+    collections::{hash_map::DefaultHasher, HashMap},
+    hash::{Hash, Hasher},
+    sync::Arc,
+    time::Duration,
+};
+
+use banada_core::buddy::Species;
+use eframe::egui;
+
+use super::{
+    card_sounds::{decode, level},
+    sound::{Player, Song},
+};
+
+include!(concat!(env!("OUT_DIR"), "/voices.rs"));
+
+/// Is there anybody to hear?
+pub const HAVE: bool = !CLIPS.is_empty();
+
+pub const WALRUS: &str = "mr-walrus";
+pub const ELLIE: &str = "ellie";
+const HUNTER: &str = "hunter";
+pub const TOUR: &str = "walrus-tour";
+const NANA: &str = "nana-moss";
+const SIBLINGS: &str = "siblings";
+/// Between the two of them.
+const GAP_SECS: f64 = 0.35;
+
+/// Which voice a buddy of this kind has (the voice plan's table).
+pub fn of(species: Species) -> &'static str {
+    use Species::*;
+    match species {
+        Bear | Mammoth | Yeti => "john-north",
+        Dragon | Kraken | Megalodon | Fenrir => "burnt-umber",
+        Minotaur | Cerberus | Trex => "dublin-grit",
+        Otter | Seal | Narwhal => "mick",
+        Gremlin | Sabertooth => "northern-terry",
+        Owl | Sloth | Griffin => "cornelius",
+        Hare | Lynx | Puffin => "taylor",
+        Nessie | Phoenix | Mothman => "laura",
+        Fox | Penguin => "elowen",
+        Crab => "jimbo",
+        Reindeer => "josh",
+    }
+}
+
+/// What there is to say.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Line {
+    Hello,
+    Packs,
+    Installing,
+    Chatter,
+    Asleep,
+    Broke,
+    FriendIn,
+    Fed,
+    /// Mr. Walrus at his tables.
+    Deal,
+    YouWin,
+    YouLose,
+    ThreeWins,
+    Streak,
+    Losing,
+    DeepLosing,
+    Folded,
+    AllIn,
+    BigPot,
+    Back,
+    VeryLate,
+    Fireside,
+    NewBuddy,
+    Lore,
+    /// Nana Moss over her counter.
+    Cawfee,
+    /// One recording, by the start of its name.
+    Said(&'static [&'static str]),
+    /// Ellie and Hunter, to and fro.
+    Exchange(u8),
+    // Ellie's own.
+    CaughtSinging,
+    BellyRubs,
+    HooahAgain,
+    // Hunter's.
+    Hooah,
+    Jersey,
+    BackAtTheTable,
+    Hatched,
+    Gabagool,
+    Penguins,
+    Egg,
+}
+
+impl Line {
+    /// The starts of its recordings' names.
+    fn names(self) -> &'static [&'static str] {
+        match self {
+            Line::Hello => &["a01", "a02", "a03"],
+            Line::Packs => &["a04", "a05", "a06"],
+            Line::Installing => &["a07", "a08"],
+            Line::Chatter => &["a26", "a09", "a30", "a27", "a31"],
+            Line::Asleep => &["a11", "a12"],
+            Line::Broke => &["a13", "a14"],
+            Line::FriendIn => &["a15", "a16"],
+            Line::Fed => &["a21", "a22"],
+            Line::Deal => &["b03", "01"],
+            Line::YouWin => &["b10", "05"],
+            Line::YouLose => &["b11", "07", "02"],
+            Line::ThreeWins => &["14"],
+            Line::Streak => &["13"],
+            Line::Losing => &["15"],
+            Line::DeepLosing => &["16"],
+            Line::Folded => &["03"],
+            Line::AllIn => &["10", "b05"],
+            Line::BigPot => &["09", "b09"],
+            Line::Back => &["11", "12"],
+            Line::VeryLate => &["18"],
+            Line::Fireside => &["17"],
+            Line::NewBuddy => &["20"],
+            Line::Lore => &["1-walrus", "3-walrus"],
+            Line::Cawfee => &["2-nana"],
+            Line::Said(names) => names,
+            Line::Exchange(1) => &["1a", "1b"],
+            Line::Exchange(2) => &["2a", "2b"],
+            Line::Exchange(3) => &["3a", "3b"],
+            Line::Exchange(_) => &["4a", "4b", "4c"],
+            Line::CaughtSinging => &["1"],
+            Line::BellyRubs => &["3"],
+            Line::HooahAgain => &["5"],
+            Line::Hooah => &["hooah"],
+            Line::Jersey => &["jersey"],
+            Line::BackAtTheTable => &["card-table"],
+            Line::Hatched => &["new-hatch"],
+            Line::Gabagool => &["feeding"],
+            Line::Penguins => &["penguins"],
+            Line::Egg => &["egg"],
+        }
+    }
+}
+
+/// A voice does not say the same kind of thing again sooner than this.
+const REPEAT: f64 = 120.0;
+/// Quiet between two voices.
+const BREATH: f64 = 3.0;
+
+#[derive(Default)]
+struct Cast {
+    queued: Option<(&'static str, Line)>,
+    said: HashMap<(&'static str, Line), f64>,
+    /// Nobody speaks before this.
+    free_at: f64,
+    /// The speech tag that was last heard.
+    tag: u64,
+    turn: HashMap<(&'static str, Line), usize>,
+    dice: u64,
+    /// When Hunter was last looked at, and when he may speak.
+    hunter_seen: f64,
+    hunter_next: f64,
+    table_seen: Option<f64>,
+    home_seen: Option<f64>,
+    /// Hands won in a row, or lost (below zero).
+    run: i32,
+    /// This round's end has been spoken of.
+    round_over: bool,
+    pantry_seen: f64,
+    /// When Ellie answers Hunter's "hooah".
+    answer_at: Option<f64>,
+}
+
+impl Cast {
+    /// One time in `n`.
+    fn one_in(&mut self, n: u64) -> bool {
+        // xorshift: nothing here needs better.
+        let mut x = self.dice | 1;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.dice = x;
+        x.is_multiple_of(n)
+    }
+
+    fn say(&mut self, voice: &'static str, line: Line, now: f64) {
+        let again = self.said.get(&(voice, line)).is_some_and(|at| now - at < REPEAT);
+        if self.queued.is_none() && now >= self.free_at && !again {
+            self.queued = Some((voice, line));
+            self.said.insert((voice, line), now);
+        }
+    }
+
+    /// The recording to play for `line`, the takes in turn.
+    fn pick<'a>(&mut self, clips: &[(&str, &str, &'a [u8])], voice: &'static str, line: Line) -> Option<&'a [u8]> {
+        let named = |name: &str| line.names().iter().position(|n| name == *n || name.strip_prefix(n).is_some_and(|r| r.starts_with('-')));
+        let mut takes: Vec<_> = clips.iter().filter(|c| c.0 == voice).filter_map(|c| named(c.1).map(|at| (at, c.2))).collect();
+        takes.sort_by_key(|t| t.0);
+        let turn = self.turn.entry((voice, line)).or_default();
+        let take = takes.get(*turn % takes.len().max(1))?.1;
+        *turn += 1;
+        Some(take)
+    }
+
+    /// Brick by Brick is on screen, where Hunter watches.
+    fn hunter_watching(&mut self, now: f64) {
+        if now - self.hunter_seen > 5.0 {
+            self.hunter_next = now + 20.0;
+        }
+        self.hunter_seen = now;
+        if now < self.hunter_next {
+            return;
+        }
+        self.hunter_next = now + 90.0;
+        if self.one_in(200) {
+            self.say(HUNTER, Line::Egg, now);
+        } else if self.one_in(8) {
+            self.say(HUNTER, Line::Jersey, now);
+        } else if self.one_in(3) {
+            self.say(HUNTER, Line::Hooah, now);
+        }
+    }
+
+    /// The card table is on screen; rarely a word on coming back to it.
+    fn card_table(&mut self, hour: u16, now: f64) {
+        let back = self.table_seen.is_some_and(|at| now - at > 600.0);
+        let arrived = self.table_seen.is_none_or(|at| now - at > 600.0);
+        self.table_seen = Some(now);
+        if arrived && (1..5).contains(&hour) {
+            self.say(WALRUS, Line::VeryLate, now);
+        } else if back && self.one_in(4) {
+            self.say(HUNTER, Line::BackAtTheTable, now);
+        } else if back && self.one_in(3) {
+            self.say(WALRUS, Line::Back, now);
+        } else if back && self.one_in(6) {
+            self.say(WALRUS, Line::Lore, now);
+        }
+    }
+
+    /// Nana Moss's Pantry is on screen.
+    fn pantry(&mut self, now: f64) {
+        let arrived = now - self.pantry_seen > 60.0;
+        self.pantry_seen = now;
+        if arrived && self.one_in(8) {
+            self.say(NANA, Line::Cawfee, now);
+        }
+    }
+
+    /// A round of Igloo 21 lies on the table. `over`: it has ended, `won` or
+    /// lost (`None`: neither).
+    fn round(&mut self, over: bool, won: Option<bool>, now: f64) {
+        if !std::mem::replace(&mut self.round_over, over) && over {
+            let Some(won) = won else { return };
+            self.run = match won {
+                true => self.run.max(0) + 1,
+                false => self.run.min(0) - 1,
+            };
+            let chance = self.one_in(3);
+            let line = match self.run {
+                3 => Line::ThreeWins,
+                n if n >= 5 && n % 5 == 0 => Line::Streak,
+                -3 => Line::Losing,
+                -6 => Line::DeepLosing,
+                _ if !chance => return,
+                _ if won => Line::YouWin,
+                _ => Line::YouLose,
+            };
+            self.say(WALRUS, line, now);
+        }
+    }
+
+    /// Home is on screen, with a penguin or without.
+    fn home(&mut self, penguin: bool, now: f64) {
+        let arrived = self.home_seen.is_none_or(|at| now - at > 60.0);
+        self.home_seen = Some(now);
+        if !arrived {
+        } else if penguin && self.one_in(8) {
+            self.say(HUNTER, Line::Penguins, now);
+        } else if self.one_in(100) {
+            self.say(SIBLINGS, Line::Exchange(4), now);
+        } else if self.one_in(15) {
+            let which = 1 + (self.dice % 3) as u8;
+            self.say(SIBLINGS, Line::Exchange(which), now);
+        } else if self.one_in(10) {
+            self.say(ELLIE, Line::CaughtSinging, now);
+        } else if self.one_in(12) {
+            self.say(WALRUS, Line::Fireside, now);
+        }
+    }
+
+    /// Every part of an exchange, in order. Empty if one is missing.
+    fn parts<'a>(&self, clips: &[(&str, &str, &'a [u8])], voice: &str, line: Line) -> Vec<&'a [u8]> {
+        let part = |n: &&str| clips.iter().find(|c| c.0 == voice && c.1.strip_prefix(*n).is_some_and(|r| r.starts_with('-'))).map(|c| c.2);
+        line.names().iter().map(part).collect::<Option<_>>().unwrap_or_default()
+    }
+
+    /// `voice` has begun `line`, over at `until`.
+    fn began(&mut self, voice: &str, line: Line, until: f64) {
+        self.free_at = until + BREATH;
+        // Now and then she has had enough of it. Rare, so it stays funny.
+        if voice == HUNTER && line == Line::Hooah && self.one_in(3) {
+            self.answer_at = Some(until + 1.2);
+        }
+    }
+
+    /// What is to be played at `now`.
+    fn due(&mut self, now: f64) -> Option<(&'static str, Line)> {
+        if self.answer_at.is_some_and(|at| now >= at) {
+            self.answer_at = None;
+            self.queued = None;
+            return Some((ELLIE, Line::HooahAgain));
+        }
+        self.queued.take()
+    }
+
+    fn tag(&mut self, voice: &'static str, words: &str, line: Line, now: f64) {
+        let mut hasher = DefaultHasher::new();
+        (voice, words).hash(&mut hasher);
+        let tag = hasher.finish();
+        if tag != self.tag {
+            self.tag = tag;
+            // On the tour the next step is what counts, not the last one.
+            if voice == TOUR {
+                (self.queued, self.free_at) = (None, now);
+            }
+            self.say(voice, line, now);
+        }
+    }
+}
+
+thread_local! {
+    // The UI thread's alone.
+    static CAST: RefCell<Cast> = RefCell::default();
+    static MOUTH: RefCell<Option<Player>> = RefCell::default();
+}
+
+fn cast(f: impl FnOnce(&mut Cast)) {
+    if HAVE {
+        CAST.with_borrow_mut(f);
+    }
+}
+
+/// Something worth saying, at egui's time `now`.
+pub fn say(voice: &'static str, line: Line, now: f64) {
+    cast(|c| c.say(voice, line, now));
+}
+
+/// A speech tag shows `words`: heard once, when the words are new.
+pub fn tag(voice: &'static str, words: &str, line: Line, now: f64) {
+    cast(|c| c.tag(voice, words, line, now));
+}
+
+pub fn round(over: bool, won: Option<bool>, now: f64) {
+    cast(|c| c.round(over, won, now));
+}
+
+pub fn pantry(now: f64) {
+    cast(|c| c.pantry(now));
+}
+
+/// Mr. Walrus says it one time in `n`.
+pub fn walrus(line: Line, n: u64, now: f64) {
+    cast(|c| {
+        if c.one_in(n) {
+            c.say(WALRUS, line, now);
+        }
+    });
+}
+
+/// One of Hunter's lines, one time in `n`.
+pub fn hunter(line: Line, n: u64, now: f64) {
+    cast(|c| {
+        if c.one_in(n) {
+            c.say(HUNTER, line, now);
+        }
+    });
+}
+
+pub fn hunter_watching(now: f64) {
+    cast(|c| c.hunter_watching(now));
+}
+
+pub fn card_table(hour: u16, now: f64) {
+    cast(|c| c.card_table(hour, now));
+}
+
+pub fn home(penguin: bool, now: f64) {
+    cast(|c| c.home(penguin, now));
+}
+
+/// Ellie is rubbed; sometimes she says so herself.
+pub fn belly_rub(now: f64) {
+    cast(|c| {
+        if c.one_in(3) {
+            c.say(ELLIE, Line::BellyRubs, now);
+        }
+    });
+}
+
+/// Say hello now, whatever was said before: a newly picked volume.
+pub fn sample(voice: &'static str, now: f64) {
+    cast(|c| (c.queued, c.free_at) = (Some((voice, Line::Hello)), now));
+}
+
+/// The takes one after another, a breath between them.
+fn joined(takes: &[&[u8]]) -> Option<Song> {
+    let mut all: Option<Song> = None;
+    for take in takes {
+        let next = decode(take)?;
+        match &mut all {
+            None => all = Some(next),
+            Some(song) => {
+                let gap = (f64::from(song.rate) * GAP_SECS) as usize * usize::from(song.channels);
+                song.pcm.resize(song.pcm.len() + gap, 0);
+                song.pcm.extend(next.pcm);
+            }
+        }
+    }
+    all
+}
+
+/// Every frame: play what waits, at `notch` (`None`: switched off, or nobody
+/// is at the window). `rude`: Hunter's crude one may be heard.
+pub fn tick(ctx: &egui::Context, notch: Option<u8>, rude: bool) {
+    let now = ctx.input(|i| i.time);
+    if let Some(at) = CAST.with_borrow(|c| c.answer_at) {
+        ctx.request_repaint_after(Duration::from_secs_f64((at - now).max(0.0)));
+    }
+    let Some((voice, line, takes)) = CAST.with_borrow_mut(|c| {
+        let (voice, line) = c.due(now)?;
+        notch?;
+        if line == Line::Egg && !rude {
+            return None;
+        }
+        let takes = match line {
+            Line::Exchange(_) => c.parts(CLIPS, voice, line),
+            _ => vec![c.pick(CLIPS, voice, line)?],
+        };
+        Some((voice, line, takes))
+    }) else {
+        return;
+    };
+    let (Some(mut song), Some(notch)) = (joined(&takes), notch) else { return };
+    let gain = level(notch);
+    song.pcm.iter_mut().for_each(|s| *s = (f32::from(*s) * gain) as i16);
+    let song: Arc<Song> = Arc::new(song);
+    CAST.with_borrow_mut(|c| c.began(voice, line, now + song.seconds()));
+    if CAST.with_borrow(|c| c.answer_at).is_some() {
+        ctx.request_repaint();
+    }
+    MOUTH.with_borrow_mut(|m| {
+        *m = m.take().or_else(Player::open);
+        if let Some(player) = m {
+            player.play(&song, 0.0);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where the recordings are packed in, each must be one that plays, and
+    /// every kind of buddy must have a voice among them.
+    #[test]
+    fn the_packed_voices_are_sounds() {
+        for clip in CLIPS {
+            assert!(decode(clip.2).is_some_and(|song| song.seconds() > 0.05), "{} {}", clip.0, clip.1);
+        }
+        for &species in Species::ALL.iter().filter(|_| HAVE) {
+            assert!(Cast::default().pick(CLIPS, of(species), Line::Hello).is_some(), "{species:?}");
+        }
+    }
+
+    /// Nothing is asked for that the recordings don't have. (A line is dropped
+    /// by deleting its file: then drop it here too.)
+    #[test]
+    fn every_line_has_its_recording() {
+        use Line::*;
+        let walrus = [Deal, YouWin, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, Lore];
+        let tour = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16"];
+        let mut wanted: Vec<(&str, &str)> = walrus.iter().flat_map(|l| l.names().iter().map(|n| (WALRUS, *n))).collect();
+        wanted.extend(tour.iter().map(|n| (TOUR, *n)));
+        wanted.extend((1..=4).flat_map(|i| Exchange(i).names().iter().map(|n| (SIBLINGS, *n))));
+        wanted.extend([CaughtSinging, BellyRubs, HooahAgain].iter().flat_map(|l| l.names().iter().map(|n| (ELLIE, *n))));
+        wanted.extend([Hooah, Jersey, BackAtTheTable, Hatched, Gabagool, Penguins, Egg].iter().flat_map(|l| l.names().iter().map(|n| (HUNTER, *n))));
+        wanted.extend(Cawfee.names().iter().map(|n| (NANA, *n)));
+        for (voice, name) in wanted.into_iter().filter(|_| HAVE) {
+            let found = CLIPS.iter().any(|c| c.0 == voice && (c.1 == name || c.1.starts_with(&format!("{name}-"))));
+            assert!(found, "{voice} {name}");
+        }
+    }
+
+    #[test]
+    fn takes_go_in_turn_and_only_the_right_voices() {
+        let clips: &[(&str, &str, &[u8])] = &[("mick", "a02-hello", b"2"), ("mick", "a01-hello", b"1"), ("josh", "a01-hello", b"j"), ("hunter", "eggs", b"no")];
+        let mut cast = Cast::default();
+        let next = |cast: &mut Cast| cast.pick(clips, "mick", Line::Hello).map(<[u8]>::to_vec);
+        assert_eq!([next(&mut cast), next(&mut cast), next(&mut cast)], [Some(b"1".to_vec()), Some(b"2".to_vec()), Some(b"1".to_vec())]);
+        assert_eq!(cast.pick(clips, "hunter", Line::Egg), None, "a longer name is another recording");
+        assert_eq!(cast.pick(clips, "laura", Line::Hello), None);
+    }
+
+    #[test]
+    fn ellie_answers_a_hooah_after_it_now_and_then() {
+        let mut cast = Cast::default();
+        let answered = (0..300)
+            .filter(|_| {
+                cast.began(HUNTER, Line::Hooah, 10.0);
+                assert_eq!(cast.due(10.5), None, "not over him");
+                cast.due(12.0) == Some((ELLIE, Line::HooahAgain))
+            })
+            .count();
+        assert!((40..200).contains(&answered), "{answered}");
+    }
+
+    #[test]
+    fn a_run_of_rounds_is_noticed_once_each() {
+        let mut cast = Cast::default();
+        for n in 0..3 {
+            let now = f64::from(n) * 200.0;
+            cast.queued = None;
+            cast.round(true, Some(true), now);
+            cast.round(true, Some(true), now + 1.0);
+            cast.round(false, None, now + 2.0);
+        }
+        assert_eq!(cast.run, 3);
+        assert_eq!(cast.queued, Some((WALRUS, Line::ThreeWins)));
+        cast.round(true, Some(false), 900.0);
+        assert_eq!(cast.run, -1);
+    }
+
+    #[test]
+    fn an_exchange_needs_every_part() {
+        let clips: &[(&str, &str, &[u8])] = &[("siblings", "1b-hunter", b"b"), ("siblings", "1a-ellie", b"a"), ("siblings", "2a-hunter", b"c")];
+        let cast = Cast::default();
+        assert_eq!(cast.parts(clips, "siblings", Line::Exchange(1)), [b"a", b"b"]);
+        assert!(cast.parts(clips, "siblings", Line::Exchange(2)).is_empty());
+    }
+
+    #[test]
+    fn a_tag_is_heard_once_and_not_too_often() {
+        let mut cast = Cast::default();
+        cast.tag("mick", "Hello!", Line::Hello, 10.0);
+        assert_eq!(cast.queued.take(), Some(("mick", Line::Hello)));
+        cast.tag("mick", "Hello!", Line::Hello, 500.0);
+        assert_eq!(cast.queued, None, "the same tag, still there");
+        cast.tag("mick", "Hi again!", Line::Hello, 60.0);
+        assert_eq!(cast.queued, None, "too soon after the last hello");
+        cast.tag("mick", "Lovely day.", Line::Chatter, 60.0);
+        assert_eq!(cast.queued, Some(("mick", Line::Chatter)));
+    }
+}

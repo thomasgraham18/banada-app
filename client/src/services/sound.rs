@@ -15,7 +15,7 @@ use std::{
 use windows_sys::Win32::Media::{
     Audio::{
         waveOutClose, waveOutGetPosition, waveOutOpen, waveOutPrepareHeader, waveOutReset, waveOutUnprepareHeader, waveOutWrite, PlaySoundW,
-        CALLBACK_NULL, HWAVEOUT, SND_ASYNC, SND_MEMORY, SND_NODEFAULT, WAVEFORMATEX, WAVEHDR, WAVE_FORMAT_PCM, WAVE_MAPPER,
+        CALLBACK_NULL, HWAVEOUT, WHDR_BEGINLOOP, WHDR_ENDLOOP, SND_ASYNC, SND_MEMORY, SND_NODEFAULT, WAVEFORMATEX, WAVEHDR, WAVE_FORMAT_PCM, WAVE_MAPPER,
     },
     MMTIME, TIME_BYTES, TIME_SAMPLES,
 };
@@ -80,6 +80,10 @@ impl Player {
         match self.0 {}
     }
 
+    pub fn play_looped(&mut self, _first: &Arc<Song>, _around: &Arc<Song>) -> bool {
+        match self.0 {}
+    }
+
     pub fn stop(&mut self) {
         match self.0 {}
     }
@@ -98,6 +102,8 @@ pub struct Player {
     /// What Windows is playing now: its header and the samples it points
     /// into. Both must stay put until `stop`.
     playing: Option<(Box<WAVEHDR>, Arc<Song>)>,
+    /// A loop queued behind it.
+    looping: Option<(Box<WAVEHDR>, Arc<Song>)>,
     /// The frame it started from.
     from: usize,
 }
@@ -106,7 +112,7 @@ pub struct Player {
 impl Player {
     pub fn open() -> Option<Player> {
         let format = (RATE, 1);
-        open_output(format).map(|out| Player { out, format, playing: None, from: 0 })
+        open_output(format).map(|out| Player { out, format, playing: None, looping: None, from: 0 })
     }
 
     /// Play from this many seconds in, instead of whatever was playing.
@@ -146,14 +152,51 @@ impl Player {
         started
     }
 
+    /// Play `first` once, then `around` over and over until `stop`. Both have
+    /// the same rate and channels.
+    pub fn play_looped(&mut self, first: &Arc<Song>, around: &Arc<Song>) -> bool {
+        if (first.rate, first.channels) != (around.rate, around.channels) || around.pcm.is_empty() || !self.play(first, 0.0) {
+            return false;
+        }
+        let mut header = Box::new(WAVEHDR {
+            // Windows only reads it.
+            lpData: around.pcm.as_ptr().cast_mut().cast(),
+            dwBufferLength: size_of_val(around.pcm.as_slice()) as u32,
+            dwLoops: u32::MAX,
+            ..Default::default()
+        });
+        // SAFETY: as in `play`; `looping` keeps both alive until `stop`.
+        let queued = unsafe {
+            waveOutPrepareHeader(self.out, &mut *header, HEADER) == 0 && {
+                header.dwFlags |= WHDR_BEGINLOOP | WHDR_ENDLOOP;
+                let ok = waveOutWrite(self.out, &mut *header, HEADER) == 0;
+                if !ok {
+                    waveOutUnprepareHeader(self.out, &mut *header, HEADER);
+                }
+                ok
+            }
+        };
+        if queued {
+            self.looping = Some((header, around.clone()));
+        } else {
+            self.stop();
+        }
+        queued
+    }
+
     pub fn stop(&mut self) {
-        let Some((mut header, song)) = self.playing.take() else { return };
-        // SAFETY: `out` is open. After the reset Windows is done with the header.
+        let (first, around) = (self.playing.take(), self.looping.take());
+        if first.is_none() && around.is_none() {
+            return;
+        }
+        // SAFETY: `out` is open. After the reset Windows is done with the
+        // headers, and their samples are still held here.
         unsafe {
             waveOutReset(self.out);
-            waveOutUnprepareHeader(self.out, &mut *header, HEADER);
+            for (mut header, _song) in first.into_iter().chain(around) {
+                waveOutUnprepareHeader(self.out, &mut *header, HEADER);
+            }
         }
-        drop(song);
     }
 
     /// How many seconds into the song is heard now. `None` while nothing plays.
