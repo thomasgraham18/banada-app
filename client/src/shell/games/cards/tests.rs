@@ -358,3 +358,34 @@ fn solo_fits_every_window() {
         });
     }
 }
+
+/// R puts the last bet back, also when it is pressed while the last hand
+/// still lies there.
+#[test]
+fn repeat_pressed_over_a_result_is_kept() {
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let folder = std::env::temp_dir().join(format!("banada-igloo21-repeat-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut igloo = Igloo::open(Some(folder), "x");
+    igloo.update(|save| save.shells = 1000u32.into());
+    let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
+    rig.frames(1.0, false);
+    rig.deal(2);
+    rig.frames(0.2, false);
+    rig.with(|cards, desk, _| cards.act(desk, rules::stand));
+    rig.frames(0.1, false);
+    rig.time += 0.05;
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1500.0, 900.0))),
+        time: Some(rig.time),
+        events: vec![egui::Event::Key { key: egui::Key::R, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }],
+        ..Default::default()
+    };
+    let mut desk = Desk { igloo: &mut rig.igloo, settings: &mut rig.settings, notes: &mut rig.notes, moves: false, village: &mut Default::default() };
+    let cards = &mut rig.cards;
+    let mut out = rig.ctx.run_ui(input, |ui| drop(cards.show(ui, &mut desk, &[], false)));
+    out.textures_delta.clear();
+    rig.frames(4.0, false);
+    assert!(rig.cards.solo.bets.total() > 0, "the bet is back on the table");
+}

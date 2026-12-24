@@ -364,11 +364,16 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
                 let need: u32 = again.iter().map(super::PlaceBet::total).sum();
                 let enough = need <= purse;
                 let under = if enough { "" } else { "not enough shells" };
-                if rack::go(ui, places, "Repeat", under, bets.up, open && rested && enough) {
+                if open && !rested && rack::repeat_typed(ui) {
+                    solo.bets.again = true;
+                }
+                let queued = rested && std::mem::take(&mut solo.bets.again) && open && enough;
+                if rack::go(ui, places, "Repeat", under, solo.bets.up, open && rested && enough) || queued {
                     return Some(Pressed::Bet(Press::Repeat(again)));
                 }
                 return dropped.map(Pressed::Drop).or(pressed.map(Pressed::Bet));
             }
+            solo.bets.again = false;
             if open && rested && cant.is_none() && solo.scene.box_look.swap.is_none() {
                 kit::guide::mark(ui, crate::shell::tour::CARDS, places.area(places.coral()), kit::guide::Side::Above);
             }

@@ -71,6 +71,8 @@ pub(super) struct Bets {
     /// It is picked up, and lit in the rack.
     pub up: bool,
     history: Vec<[PlaceBet; 3]>,
+    /// Repeat was pressed too early: do it once the table is clear.
+    pub again: bool,
     /// Where a chip was last put: what ×2 and Max go on.
     last: usize,
     /// The shells the player chose.
@@ -81,7 +83,7 @@ pub(super) struct Bets {
 
 impl Default for Bets {
     fn default() -> Self {
-        Bets { on: Default::default(), picked: 0, up: false, history: Vec::new(), last: MIDDLE, meant: None, unit: None }
+        Bets { on: Default::default(), picked: 0, up: false, history: Vec::new(), again: false, last: MIDDLE, meant: None, unit: None }
     }
 }
 

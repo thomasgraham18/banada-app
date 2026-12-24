@@ -44,6 +44,12 @@ pub(in crate::shell::games) fn typed(ui: &egui::Ui, key: Letter) -> bool {
     })
 }
 
+/// R: the last bet again. Pressed while a hand is still on the table it is
+/// kept, not lost, and runs once the table is clear.
+pub(in crate::shell::games) fn repeat_typed(ui: &egui::Ui) -> bool {
+    typed(ui, letter::REPEAT)
+}
+
 /// Something to press at `rect` (points), with its accessible name.
 pub(super) fn press(ui: &egui::Ui, id: Id, rect: Rect, name: &str, enabled: bool) -> Response {
     let enabled = enabled && ui.is_enabled();

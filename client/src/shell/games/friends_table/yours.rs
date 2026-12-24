@@ -390,11 +390,18 @@ impl FriendsTable {
             let need = main + sides.iter().sum::<u32>();
             let enough = need <= affords;
             let under = if enough { "" } else { "not enough shells" };
-            if rack::go(ui, &p, "Repeat", under, self.bet.up, free && enough) && self.bet.press(Press::Repeat(main, sides), affords).is_ok() {
+            if !free && rack::repeat_typed(ui) {
+                self.bet.again = true;
+            }
+            let queued = free && std::mem::take(&mut self.bet.again) && enough;
+            if (rack::go(ui, &p, "Repeat", under, self.bet.up, free && enough) || queued) && self.bet.press(Press::Repeat(main, sides), affords).is_ok() {
                 self.anim.pressed((0, [0; 3]), (main, sides), Spot::Purse);
                 ui.ctx().request_repaint();
             }
-        } else if rack::go(ui, &p, &words, under, self.bet.up, can) {
+        } else if {
+            self.bet.again = false;
+            rack::go(ui, &p, &words, under, self.bet.up, can)
+        } {
             let sides = self.bet.sides;
             self.bet.placed(n);
             self.on_ring = 0;

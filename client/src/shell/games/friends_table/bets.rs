@@ -44,6 +44,8 @@ pub(super) struct Bets {
     pub picked: usize,
     /// It is picked up, and lit in the rack.
     pub up: bool,
+    /// Repeat was pressed too early: do it once the bets are open.
+    pub again: bool,
     /// What was last sent to the site, in shells.
     sent: Option<(Shells, [Shells; 3])>,
     pub main: u32,
