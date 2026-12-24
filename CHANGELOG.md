@@ -52,6 +52,9 @@ Semantic Versioning.
 - Spotify Jam invites, and "Play in voice" on the music player. In Discord, Banada Bot's /play does the same.
 
 ### Fixed
+- The button that buys as many levels as you can now shows its price in a small window too, and it's gone when it would only buy one.
+- The card for your first million says you made it, not that you still have it.
+- Your Collection counts the achievements you've won, instead of saying "nearest first" above them.
 - Pressing Cancel while a pack is updating or being repaired now keeps the version you had, instead of
   removing it.
 - If your igloo's save can't be read, Banada keeps it, brings back the last good copy and tells you,

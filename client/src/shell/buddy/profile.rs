@@ -677,9 +677,8 @@ fn number_row(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, sizes: (f
 }
 
 /// The foot's buttons in a row, their top at `y`, `tall` units high.
-/// `drawn`: the standing card's, with its second lines.
 #[allow(clippy::too_many_arguments)]
-fn buttons(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, tall: f32, sizes: (f32, f32), drawn: bool, foot: &Foot, pressed: &mut Option<Pressed>) {
+fn buttons(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, tall: f32, sizes: (f32, f32), foot: &Foot, pressed: &mut Option<Pressed>) {
     let gap = if matches!(foot, Foot::Own(_)) { 16.0 } else { 14.0 };
     match foot {
         Foot::None => {}
@@ -693,7 +692,9 @@ fn buttons(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, tall: f32, s
                 }
                 return;
             }
-            let big = (width - gap) * 2.0 / 3.0;
+            // One level to buy is what "Level up" does already.
+            let alone = own.most == 1;
+            let big = if alone { width } else { (width - gap) * 2.0 / 3.0 };
             let price = own.price.map_or_else(String::new, kit::roll::digits);
             let parts = [Part::Words("Level up"), Part::Picture(Sticker::Shell, 26.0), Part::Words(&price)];
             let mut lit = Button::lit("Level up", &parts);
@@ -701,11 +702,14 @@ fn buttons(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, tall: f32, s
             if fit.button(ui, fit.rect(x, y, big, tall), &lit).clicked() {
                 *pressed = Some(Pressed::LevelUp);
             }
+            if alone {
+                return;
+            }
             let words = if own.most > 0 { format!("Buy {}", own.most) } else { "Buy more".to_owned() };
             let parts = [Part::Words(&words)];
             let mut many = Button::quiet("Buy as many as I can", &parts, kit::pal::text());
             (many.size, many.enabled, many.gap) = (sizes.1, own.most > 0, 0.0);
-            many.under = (drawn && own.most > 0).then(|| fit::Under::Figures(kit::roll::digits(own.most_price)));
+            many.under = (own.most > 0).then(|| fit::Under::Figures(kit::roll::digits(own.most_price)));
             if fit.button(ui, fit.rect(x + big + gap, y, width - big - gap, tall), &many).clicked() {
                 *pressed = Some(Pressed::BuyMost);
             }
@@ -810,7 +814,7 @@ fn standing(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData, foot: &Foo
             }
         }
         let button_top = y - 80.0;
-        buttons(ui, fit, x, button_top, wide, 80.0, if w < 680.0 { (20.0, 17.0) } else { (22.0, 17.0) }, true, foot, pressed);
+        buttons(ui, fit, x, button_top, wide, 80.0, if w < 680.0 { (20.0, 17.0) } else { (22.0, 17.0) }, foot, pressed);
         let row = button_top - 32.0;
         let (left, right) = match foot {
             Foot::Own(own) if own.prestige_ready => ("At the top".to_owned(), None),
@@ -891,7 +895,7 @@ fn lying(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData, foot: &Foot, 
         y += 68.0;
     }
     let top = y.min(h - 86.0);
-    buttons(ui, fit, x, top, wide, 62.0, (19.0, 17.0), false, foot, pressed);
+    buttons(ui, fit, x, top, wide, 62.0, (19.0, 17.0), foot, pressed);
     if let Foot::Friend(SendFoot { send: (.., Some(why)), .. }) = foot {
         fit.words(&painter, x + wide / 2.0 - 40.0, top + 62.0 + 20.0, Align::Center, text, 16.0, 0.0, kit::pal::muted(), wide - 90.0, why);
     }

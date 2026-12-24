@@ -510,7 +510,7 @@ impl Bricks {
                 kit::mono_label(ui, "A new number", 11.0, kit::pal::amber(), 0.24);
                 let size = (ui.available_width() / (word.len() as f32 * 0.55)).min(96.0);
                 ui.label(RichText::new(word).font(kit::script(size)).color(kit::pal::warm_white()));
-                ui.label(RichText::new(format!("You've got {an} {word} shells.")).font(text_strong(18.0)).color(kit::pal::mint()));
+                ui.label(RichText::new(format!("You made {an} {word} shells.")).font(text_strong(18.0)).color(kit::pal::mint()));
                 let (rect, _) = ui.allocate_exact_size(vec2(120.0, 140.0), Sense::hover());
                 let size = 88.0 * (0.4 + 0.6 * dressed.relative_size().min(1.0));
                 let foot = pos2(rect.center().x, rect.bottom() - 16.0);
