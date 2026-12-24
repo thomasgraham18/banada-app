@@ -47,13 +47,12 @@ impl FriendsTable {
             } else {
                 self.in_for(ui, felt, answer, chair);
             }
-            self.reactions(ui, &p, false, time);
+            self.reactions(ui, &p, time);
             return;
         }
         felt.my_hands(ui, &mut self.anim, answer);
         self.stakes_of_mine(ui, felt, answer, chair, ended);
-        let split = chair.hands.len() > 1;
-        self.reactions(ui, &p, split, time);
+        self.reactions(ui, &p, time);
 
         if dealt && !answer.over {
             if let Some((said, part, _)) = self.clock(answer) {
@@ -541,17 +540,16 @@ impl FriendsTable {
         ui.ctx().request_repaint();
     }
 
-    /// "React" by your buddy, and the four it opens. `split`: more hands than
-    /// one are on the table.
-    fn reactions(&mut self, ui: &mut egui::Ui, p: &Places, split: bool, time: f64) {
+    /// "React", and the four it opens.
+    fn reactions(&mut self, ui: &mut egui::Ui, p: &Places, time: f64) {
         let wait = self.reacted + REACT_EVERY_MS as f64 / 1000.0 - time;
         if wait > 0.0 {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(wait));
         }
-        let at = |dx: f32, y: f32, w: f32, h: f32| Rect::from_min_size(pos2(p.cx + dx, p.spot + y), vec2(w, h));
-        // The small table's split bets lie where it stands: beside Hit then.
-        let small = if split { at(-332.0, p.act - p.spot + 12.0, 64.0, 28.0) } else { at(-176.0, 40.0, 64.0, 28.0) };
-        let rect = p.pick(at(-270.0, 96.0, 84.0, 34.0), small);
+        // Left of the small keys, clear of the rack, the moves and the near
+        // friend.
+        let (dx, w, h) = p.pick((520.0, 84.0, 34.0), (322.0, 64.0, 28.0));
+        let rect = Rect::from_min_size(pos2(p.cx - dx, p.rack - h / 2.0), vec2(w, h));
         if rack::out_button(ui, p, rect, "React", "React", wait <= 0.0) {
             self.reacting = !self.reacting;
             ui.ctx().request_repaint();
@@ -562,8 +560,10 @@ impl FriendsTable {
         let whats = [("Cheer", "Cheer", Emote::Cheer), ("Gasp", "Gasp", Emote::Gasp), ("Laugh", "Laugh", Emote::Laugh), ("Facepalm", "Oh no", Emote::Facepalm)];
         for (i, (name, face, what)) in whats.into_iter().enumerate() {
             let (col, row) = ((i % 2) as f32, (i / 2) as f32);
-            let rect = p.pick(at(-270.0 + 88.0 * col, 20.0 + 38.0 * row, 84.0, 34.0), at(-190.0 + 64.0 * col, -24.0 + 31.0 * row, 60.0, 28.0));
-            if rack::out_button(ui, p, rect, face, name, wait <= 0.0) {
+            let step = vec2(w + p.pick(4.0, 4.0), h + p.pick(4.0, 3.0));
+            let top = pos2(p.cx - dx, rect.top() - 2.0 * step.y);
+            let choice = Rect::from_min_size(top + vec2(col * step.x, row * step.y), vec2(w, h));
+            if rack::out_button(ui, p, choice, face, name, wait <= 0.0) {
                 self.service.send(Ask::React { what });
                 (self.reacted, self.reacting) = (time, false);
                 ui.ctx().request_repaint();

@@ -82,6 +82,8 @@ pub(super) struct Show {
     pub called: Option<(f64, String, String)>,
     end: Option<End>,
     walrus: (u64, usize, usize),
+    /// The round he looked under his card in, and since when.
+    peek: Option<(u64, f64)>,
     /// The round each seat's lost chips have gone in, and since when its
     /// winners are happy.
     lost: [u64; SEATS],
@@ -122,6 +124,13 @@ impl Show {
 
     /// Mr. Walrus's arm goes out when he deals or draws.
     pub fn walrus_deals(&mut self, cloth: &Cloth, answer: &Answer) {
+        // Showing an ace or a ten, he looks under his hidden card: the same
+        // every time, so it gives nothing away.
+        let looks = answer.walrus.first().is_some_and(|&up| matches!(rules::total(&[up]).0, 10 | 11));
+        if self.looked && looks && cloth.walrus >= 2 && answer.phase == Phase::Picking && !answer.over && self.peek.is_none_or(|p| p.0 != cloth.round) {
+            self.peek = Some((cloth.round, self.now()));
+            self.scene.play(Clip::Peek);
+        }
         let mine = answer.me.map_or(0, |i| cloth.hands[i].iter().map(Vec::len).sum());
         let now = (cloth.round, cloth.walrus, mine);
         let was = std::mem::replace(&mut self.walrus, now);
@@ -131,7 +140,15 @@ impl Show {
         let dealing = was.0 != now.0 || answer.over && now.1 > was.1.max(2) || !answer.over && was.2 >= 2 && now.2 > was.2;
         if dealing {
             self.scene.play(Clip::Deal);
+        } else if was.0 != now.0 && !cfg!(test) && rules::fresh_seed().is_multiple_of(30) {
+            // Now and then he takes a long look at you first.
+            self.scene.play(Clip::Look);
         }
+    }
+
+    /// How high his hidden card's corner is lifted now.
+    pub fn peek_lift(&self, round: u64, now: f64) -> f32 {
+        self.peek.filter(|p| p.0 == round).map_or(0.0, |p| crate::shell::games::full_table::lifted(now - p.1))
     }
 
     /// Since when the winners of this round are happy.

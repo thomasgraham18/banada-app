@@ -399,10 +399,12 @@ impl FriendsTable {
         if let Some(problem) = self.service.problem() {
             let page = Stage::page(ui.ctx(), rect, top::PAGE);
             let high = page.len(96.0);
-            let strip = Rect::from_min_size(rect.min, vec2(rect.width(), high)).shrink2(vec2(kit::PAGE_MARGIN_X, 0.0));
+            // Under the top row, which lies over the table.
+            let under = super::cards::under_row(rect, &Stage::new(ui.ctx(), rect)).min.y;
+            let strip = Rect::from_min_size(pos2(rect.min.x, under), vec2(rect.width(), high)).shrink2(vec2(kit::PAGE_MARGIN_X, 0.0));
             let mut child = ui.new_child(egui::UiBuilder::new().id_salt("trouble").max_rect(strip));
             nav = self.trouble(&mut child, &page, problem);
-            rect.min.y += high + 4.0;
+            rect.min.y = under + high + 4.0;
         }
         if self.left && !self.service.posting() {
             self.left = false;
@@ -433,7 +435,9 @@ impl FriendsTable {
         let clock = self.clock(&answer).filter(|_| !bare).map(|c| c.1);
         let felt = Felt { places, cloth: &cloth, reactions: &reactions, moves: desk.moves, chips: true, time, bare, clock };
         self.anim.walrus_deals(&cloth, &answer);
-        felt::room(ui, &places, &mut self.anim, bare);
+        // The printed rules stand until a headline is up.
+        let headed = !bare && answer.over && !cloth.busy(&answer);
+        felt::room(ui, &places, &mut self.anim, !headed);
         felt.walrus_cards(ui, &mut self.anim, &answer);
         let thanks = self.thanks.filter(|t| time < t.1).map(|t| t.0.to_owned());
         let asked = self.asked.filter(|a| (a.0, a.1) == (answer.round, answer.beat.into())).map(|a| a.2.to_owned());

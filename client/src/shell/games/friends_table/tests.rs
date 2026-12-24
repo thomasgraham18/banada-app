@@ -485,11 +485,8 @@ fn the_friends_table_fits_every_window() {
             let mut desk = Desk { igloo, settings, notes, moves: false, village: &mut Default::default() };
             ctx.run_ui(input, |ui| {
                 table.lay(ui, &desk, time);
-                // As under the page's top row.
-                let page = ui.max_rect();
-                let stage = top::Stage::new(ui.ctx(), page);
-                let under = cards::under_row(page, &stage);
-                let mut child = ui.new_child(egui::UiBuilder::new().id_salt("friends").max_rect(under));
+                // The whole page, as under the top row.
+                let mut child = ui.new_child(egui::UiBuilder::new().id_salt("friends").max_rect(ui.max_rect()));
                 table.show(&mut child, &mut desk, friends.others(), false, time);
             })
         });

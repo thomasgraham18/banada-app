@@ -377,12 +377,6 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     dropped.map(Pressed::Drop).or(pressed.map(Pressed::Bet))
 }
 
-/// How high his lifted corner is, `since` seconds into the look.
-fn lifted(since: f64) -> f32 {
-    let t = (since / 1.1) as f32;
-    (4.0 * t.min(1.0 - t)).clamp(0.0, 1.0)
-}
-
 /// The tag under a hand that has ended.
 fn tag_of(outcome: Outcome) -> (&'static str, Tone) {
     match outcome {
@@ -444,7 +438,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     // Mr. Walrus's cards.
     let n = show.dealer.max(2);
     let fan = places.dealer_fan(n);
-    let lift = solo.peek_since.filter(|_| !show.open()).map_or(0.0, |since| lifted(time - since));
+    let lift = solo.peek_since.filter(|_| !show.open()).map_or(0.0, |since| crate::shell::games::full_table::lifted(time - since));
     let mut here = Vec::new();
     for (i, &card) in first.dealer.iter().enumerate().take(show.dealer) {
         let face = (i != 1 || show.open()).then_some(card);

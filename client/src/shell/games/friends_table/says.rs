@@ -68,7 +68,8 @@ impl FriendsTable {
         let painter = ui.painter();
         let left = p.pick(24.0, 14.0);
         let style = felt::mono(p, p.pick(13.0, 11.5));
-        let at = p.at(pos2(left, p.pick(24.0, 14.0)));
+        // Under the top row, which lies over the table.
+        let at = p.at(pos2(left, p.pick(152.0, 100.0)));
         let fair = top::words(painter, at, Align2::LEFT_CENTER, p.len(160.0), "Fair deal", &style, kit::pal::cyan());
         painter.hline(fair.x_range(), fair.bottom(), Stroke::new(1.0, kit::pal::cyan().gamma_multiply(0.5)));
         ui.interact(fair.expand(4.0), ui.scope_id().with("fair"), Sense::hover())
