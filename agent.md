@@ -107,7 +107,10 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - `job.rs`: one download; claims names, never overwrites.
   - `history.rs`: `downloads.json`, last 50, `pack_id`/version.
 - `features/minecraft/`:
-  - `mod.rs`: page and state; install/update/repair/remove of `Banada-<id>` as tasks; get Prism. Repair leaves changed settings alone (`minecraft::is_normal_change`, `leaving`) unless the player resets them, and names mods that aren't the pack's.
+  - `page.rs` (with `page/`): the page, drawn on a `Fit` sheet: the pack's sign, its island (`banada_ui::island`:
+    built as far as the download is; friends playing stand on it, `crowd`), the one button (the sign's chain) and the
+    questions (`page/ask.rs`). `made_up.rs`: its states for tests and `do minecraft`.
+  - `mod.rs`: state; install/update/repair/remove of `Banada-<id>` as tasks; get Prism. Repair leaves changed settings alone (`minecraft::is_normal_change`, `leaving`) unless the player resets them, and names mods that aren't the pack's.
   - `servers.rs`: asks the packs' servers for their status every minute (`mccp_core::mcping`).
   - `playing.rs`: is a pack being played: a Java whose command line names `<instance>/natives` (looked for every 10 s, only while Discord shows it).
   - `prism.rs`: is Prism running, launch (`-l <folder> [-s <server>]`), run its installer.
@@ -449,6 +452,9 @@ updates run for real: in the server folder, `start-seconds` slows a start, and a
   `cocoa`), or have a friend's arrive; `village-answer <ok|already|no|full|old|off|unsure>`: what the
   made-up site says from then on. Both need `friends` first.
 - `jam <host|friend|off>`: this PC, or the first made-up friend, hosts a Spotify Jam (after `friends`).
+- `minecraft <ready|update|new|busy|playing|offline|failed|two|keep>`: the Minecraft page in that state, with made-up packs
+  and a made-up lineup (two friends playing;
+  `keep`: an update asking which settings to keep). Nothing is read, asked or started from then on.
 - `winter`: a First Winter with something on every card (parcel, cards, postcard, Keepsakes; until January 31).
 
 For pictures at twice the size, give `start` a display of at least 2560x1600 (`DISPLAY`) and

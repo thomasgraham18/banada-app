@@ -299,6 +299,7 @@ impl App {
                 notes: &mut notes,
                 settings: &mut settings,
                 egui: &cc.egui_ctx,
+                friends: &[],
             };
             features::all(&mut cx)
         };
@@ -651,6 +652,7 @@ impl App {
             tasks,
             notes,
             settings,
+            friends,
             ..
         } = self;
         let mut cx = Cx {
@@ -658,6 +660,7 @@ impl App {
             notes,
             settings,
             egui: ctx,
+            friends: friends.others(),
         };
         for feature in features.iter_mut() {
             feature.poll(&mut cx);
@@ -1513,6 +1516,7 @@ impl eframe::App for App {
             notes,
             settings,
             egui: &ctx,
+            friends: friends.others(),
         };
         match page {
             _ if wrapping => wrapped.show(ui, cx.settings, buddy.moves()),
@@ -1599,6 +1603,7 @@ impl eframe::App for App {
                     tasks,
                     notes,
                     settings,
+                    friends,
                     ..
                 } = self;
                 let mut cx = Cx {
@@ -1606,6 +1611,7 @@ impl eframe::App for App {
                     notes,
                     settings,
                     egui: &ctx,
+                    friends: friends.others(),
                 };
                 if features[i].card_action(&mut cx) {
                     self.go(Page::Feature(i));
@@ -1617,6 +1623,7 @@ impl eframe::App for App {
                     tasks,
                     notes,
                     settings,
+                    friends,
                     ..
                 } = self;
                 let mut cx = Cx {
@@ -1624,6 +1631,7 @@ impl eframe::App for App {
                     notes,
                     settings,
                     egui: &ctx,
+                    friends: friends.others(),
                 };
                 if features[i].start_update(&entry_id, &mut cx) {
                     self.go(Page::Feature(i));
@@ -1636,6 +1644,7 @@ impl eframe::App for App {
                     tasks,
                     notes,
                     settings,
+                    friends,
                     ..
                 } = self;
                 let mut cx = Cx {
@@ -1643,6 +1652,7 @@ impl eframe::App for App {
                     notes,
                     settings,
                     egui: &ctx,
+                    friends: friends.others(),
                 };
                 if features[i].play(&entry_id, &mut cx) {
                     self.go(Page::Feature(i));
@@ -2246,6 +2256,7 @@ mod tests {
             notes: &mut notes,
             settings: &mut settings,
             egui: &ctx,
+            friends: &[],
         };
         // The same pack id in two features is two different things.
         let mut features: Vec<Box<dyn Feature>> = vec![

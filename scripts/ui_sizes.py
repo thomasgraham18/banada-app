@@ -42,6 +42,7 @@ PAGES = {
     "collection": ("page buddy", "Collection"),
     "about": ("page buddy", "About"),
     "game-night": ("page game-night", None),
+    "minecraft": ("minecraft ready", None),
 }
 # Pages there is nothing for until something is owned.
 OWNED = ["arrange"]

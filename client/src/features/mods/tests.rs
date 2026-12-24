@@ -214,7 +214,7 @@ fn drain(mods: &mut Mods) {
     let mut tasks = Tasks::new(std::sync::Arc::new(|| {}));
     let mut notes = Notifications::default();
     let mut settings = SettingsStore::open(None).0;
-    mods.drain_events(&mut Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx });
+    mods.drain_events(&mut Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx, friends: &[] });
 }
 
 #[test]

@@ -35,6 +35,8 @@ Semantic Versioning.
 - **A new Mods page:** your games on the left, each game's mods as crates on shelves, and a toolbox
   you can drop a crate into (or press the button). An install shows its steps right there, and games
   from Steam get a Play button.
+- **A new Minecraft page:** your pack is an island of blocks that builds itself while it downloads, with the
+  friends who are playing standing on it, and one big button that gets, updates and plays.
 - Check my PC and Disk space left the sidebar. Open them from Settings, under "This PC".
 - A buddy also grows from winning a hand at Igloo 21, once a day. That takes the place of "Use a tool".
 - The music player at the bottom is off until you tick it in Settings. Your buddy still dances.

@@ -71,6 +71,8 @@ pub struct Sheet {
     pub size: Vec2,
     /// The room at each side of the page, in units, in a very wide window.
     pub beside: f32,
+    /// The height (units) that shows before anything is scrolled; `size` has a least.
+    pub shown: f32,
 }
 
 impl Sheet {
@@ -186,9 +188,12 @@ impl Fit {
         // The page's own foot: the music player may stand under it.
         let window = ctx.content_rect();
         let foot = window.bottom().min(ui.clip_rect().bottom());
-        let content = vec2(ui.available_width(), foot - window.top() - TITLE_BAR_HEIGHT);
+        // And its own top: the simple Banada has a bar over it.
+        let top = (window.top() + TITLE_BAR_HEIGHT).max(ui.clip_rect().top());
+        let content = vec2(ui.available_width(), foot - top);
         let (k, arrangement) = choose(comfort(ctx), unzoomed(ctx, content), content);
         let mut size = vec2(content.x, content.y - PAGE_MARGIN_TOP) / k;
+        let shown = size.y;
         let mut origin = ui.cursor().min;
         let mut beside = 0.0;
         if arrangement == Arrangement::Full {
@@ -197,7 +202,7 @@ impl Fit {
             origin.x += beside * k;
             size = vec2(size.x - 2.0 * beside, size.y.clamp(least, MOST_SHEET.y));
         }
-        Sheet { fit: Fit::new(origin, k), arrangement, size, beside }
+        Sheet { fit: Fit::new(origin, k), arrangement, size, beside, shown }
     }
 
     /// The same scale, with unit (0, 0) somewhere else (units).

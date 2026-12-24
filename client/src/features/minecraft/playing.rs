@@ -24,6 +24,12 @@ pub struct Games {
 }
 
 impl Games {
+    /// A made-up game in this instance folder, or none, for the screen tests.
+    #[cfg(any(test, feature = "ui-testing"))]
+    pub fn pretend(&mut self, folder: Option<&str>) {
+        self.seen = folder.map(|f| Process { command_line: format!("/{f}/natives"), started: 0 }).into_iter().collect();
+    }
+
     /// Since when (Unix seconds) the game in this instance folder runs.
     pub fn since(&self, folder: &str) -> Option<u64> {
         self.seen.iter().find(|p| is_game_in(&p.command_line, folder)).map(|p| p.started)
