@@ -37,6 +37,9 @@ pub struct Pose {
     pub lifted: bool,
     /// For a buddy: how far its feet are off the ground, in points. What its aura draws on the ground stays there.
     pub up: f32,
+    /// For a buddy: how many beats into its dance (`dance`); it dances
+    /// instead of what `play` says. Only where the graphics card draws it.
+    pub dance: Option<f64>,
 }
 
 /// A buddy's moves, as its model has them.
@@ -73,7 +76,7 @@ impl Play {
 
 impl Default for Pose {
     fn default() -> Self {
-        Pose { flip: false, angle: 0.0, scale: Vec2::splat(1.0), alpha: 1.0, play: None, lifted: false, up: 0.0 }
+        Pose { flip: false, angle: 0.0, scale: Vec2::splat(1.0), alpha: 1.0, play: None, lifted: false, up: 0.0, dance: None }
     }
 }
 

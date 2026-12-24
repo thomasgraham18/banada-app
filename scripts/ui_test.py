@@ -19,6 +19,16 @@ The app is a debug build with the `ui-testing` feature. Everything it keeps is
 under target/ui-test/, and its site is on 127.0.0.1 with test keys. Runs on
 Linux (which needs Xvfb when there is no display) and on Windows (where the
 window is on your screen); standard library only.
+
+Several can run at once. Give each its own, for every command of that run:
+
+    BANADA_UI_TEST_SHIFT=20           its ports (steps of 10)
+    BANADA_UI_TEST_SCRATCH=/tmp/ui-b  what it keeps (default target/ui-test)
+    CARGO_TARGET_DIR=/path            where it builds (default this checkout's)
+    BANADA_UI_TEST_OWN_DISPLAY=1      its own Xvfb even when DISPLAY is set
+
+A checkout of its own (a git worktree) already has its own scratch and target
+folder, so it needs only the shift. Without DISPLAY each starts its own Xvfb.
 """
 
 import argparse
@@ -39,7 +49,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fake_pack  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
-BASE = REPO / "target" / "ui-test"
+BASE = Path(os.environ.get("BANADA_UI_TEST_SCRATCH") or REPO / "target" / "ui-test").resolve()
 STATE = BASE / "state.json"
 WINDOWS = os.name == "nt"
 # Where cargo builds to: a shared cache when the environment names one.
@@ -52,7 +62,7 @@ EXE = ".exe" if WINDOWS else ""
 def built(name):
     return TARGET / "debug" / f"{name}{EXE}"
 
-# Two checkouts can run at once: give one of them BANADA_UI_TEST_SHIFT=20, say.
+# Runs side by side differ in this (see the top).
 SHIFT = int(os.environ.get("BANADA_UI_TEST_SHIFT", "0"))
 INSPECT = ("127.0.0.1", 5719 + SHIFT)
 # Neither may be 8787: the real site's tunnel points there.
@@ -66,7 +76,17 @@ EGUI_MCP_VERSION = "0.3.0"
 SIZES = {"client": ((1280, 800), (960, 660)), "admin": ((1280, 800), (960, 600))}
 # Ctrl + presses that reach the largest zoom.
 ZOOM_PRESSES = 6
-ADMIN_PAGES = ["Today", "Inbox", "Friends", "Buddies", "Mods & files", "Minecraft", "Server", "Bot", "Testing", "Setup"]
+# Admin's pages as the menu names them, each with its tabs.
+ADMIN_PAGES = {
+    "Today": [],
+    "Release": ["Release", "Testing"],
+    "Friends": ["Everyone", "Inbox", "Games", "Who gets in"],
+    "Buddies": [],
+    "Server": ["Overview", "Console", "Players", "Mods", "Mod settings", "Settings", "Backups"],
+    "Packs": ["Minecraft", "Other games", "Downloads"],
+    "Bot": ["Music", "Posts", "Role menus", "Settings"],
+    "Setup": ["Your site", "Signing in", "Keys", "Game music", "This app"],
+}
 
 
 def fail(why):
@@ -562,7 +582,7 @@ def start(app, fresh, pack=False):
     log = scratch / "app.log"
     log.write_bytes(b"")
     running = []
-    if not WINDOWS and not env.get("DISPLAY"):
+    if not WINDOWS and (os.environ.get("BANADA_UI_TEST_OWN_DISPLAY") or not env.get("DISPLAY")):
         if not shutil.which("Xvfb"):
             fail("there is no display and no Xvfb (apt-get install xvfb)")
         read, write = os.pipe()
@@ -707,6 +727,16 @@ def reach(mcp, text):
     return find(text, 1)
 
 
+def tab_button(name):
+    """An Admin page's tab. The menu comes first in the tree and shares some
+    words ("Release"), so it is the one right of the menu."""
+    wanted = name.casefold()
+    for w in on_screen():
+        if w.clickable and w.name.casefold() == wanted and w.box[0] > 160:
+            return w
+    return None
+
+
 def states(mcp, look):
     """What no page shows by itself: a friend's card, a visitor, the guestbook
     and Banada Wrapped. Reached by clicking and the `do` commands."""
@@ -837,7 +867,13 @@ def tour(folder, pages):
             settle()
         everything = do("pages")
     else:
-        everything = ADMIN_PAGES
+        # "Friends" means all its tabs, "Friends/Inbox" one of them.
+        everything = [f"{page}/{tab}" for page, tabs in ADMIN_PAGES.items() for tab in tabs or [""]]
+        everything = [name.rstrip("/") for name in everything]
+        if pages:
+            wanted = set(pages)
+            pages = [n for n in everything if n in wanted or n.split("/")[0] in wanted]
+            pages += sorted(wanted - set(everything) - {n.split("/")[0] for n in everything})
     unknown = set(pages or []) - set(everything) - {"first-meeting", "sharing", "states"}
     if unknown:
         fail(f"no such page: {', '.join(sorted(unknown))}. There are: {', '.join(everything)}")
@@ -849,9 +885,17 @@ def tour(folder, pages):
         if app == "client":
             do(f"page {page}")
         else:
-            mcp.call("click", pos=find(page, 1).center())
+            menu, _, tab = page.partition("/")
+            mcp.call("click", pos=find(menu, 1).center())
+            settle()
+            if tab:
+                button = tab_button(tab)
+                if button is None:  # the server's tabs need a server folder
+                    report.append(f"{page}: no such tab on screen, skipped")
+                    continue
+                mcp.call("click", pos=button.center())
         settle()
-        look(page)
+        look(page.replace("/", "-"))
     if app == "client" and (not pages or "states" in pages):
         states(mcp, look)
     mcp.call("resize", width=usual[0], height=usual[1])

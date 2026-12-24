@@ -1,10 +1,11 @@
-//! The page's colours and the pieces its tabs are built from: neon outlines,
-//! never filled boxes, and one coral button. Sizes are the drawing's own, in
-//! its units (CSS px at a scale of 1); `k` turns them into points.
+//! The colours, the scale and the lowest painters everything in `panes` is
+//! made of, first drawn for the Buddies page: neon outlines, never filled
+//! boxes, and one coral button. Sizes are the drawing's own, in its units (CSS
+//! px at a scale of 1); `k` turns them into points.
 
 use std::sync::Arc;
 
-use banada_ui::{
+use crate::{
     fit::{soft, Fit, LEAST_TEXT},
     mono_bold, smooth, text_medium, text_strong,
 };
@@ -39,7 +40,7 @@ pub fn faint(color: Color32, part: f32) -> Color32 {
 }
 
 /// Units to points.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct K(pub f32);
 
 impl K {
@@ -113,6 +114,8 @@ pub enum Btn {
     Quiet,
     /// Line and words in one colour.
     Line(Color32),
+    /// The chosen one of a few: a white line and white words.
+    On,
     /// The page's one call to action.
     Lit,
     /// The call to action with nothing to do yet.
@@ -133,15 +136,30 @@ pub const SMALL_BUTTON: Written = Written { size: 12.5, pad: 13.0, spacing: 0.1,
 
 /// The width a button needs for `words`.
 pub fn button_width(painter: &Painter, k: K, how: Written, words: &str) -> f32 {
-    let job = banada_ui::spaced_job(&words.to_uppercase(), k.font(mono_bold, how.size), MUT, how.spacing);
+    let job = crate::spaced_job(&words.to_uppercase(), k.font(mono_bold, how.size), MUT, how.spacing);
     painter.layout_job(job).size().x + 2.0 * k.l(how.pad)
+}
+
+/// An id by where the widget comes in its `Ui`, so that two of one name on a
+/// page (a list's "Let in") don't answer for each other.
+fn own_id(ui: &mut egui::Ui, what: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
+    let id = ui.next_auto_id().with(what);
+    ui.skip_ahead_auto_ids(1);
+    id
 }
 
 /// A button filling `rect`, named `name` for screen readers.
 pub fn button(ui: &mut egui::Ui, k: K, rect: Rect, look: Btn, how: Written, words: &str, name: &str) -> Response {
+    let id = own_id(ui, ("button", name));
+    button_at(ui, id, k, rect, look, how, words, name)
+}
+
+/// `button` with its own id, for where two on a page share a name.
+#[allow(clippy::too_many_arguments)]
+pub fn button_at(ui: &mut egui::Ui, id: egui::Id, k: K, rect: Rect, look: Btn, how: Written, words: &str, name: &str) -> Response {
     let enabled = look != Btn::Off;
     let sense = if enabled { Sense::click_and_drag() } else { Sense::hover() };
-    let response = ui.interact(rect, ui.scope_id().with(("button", name)), sense);
+    let response = ui.interact(rect, id, sense);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
     let hot = enabled && (response.hovered() || response.has_focus());
     let rect = if hot && look != Btn::Lit { rect.translate(vec2(0.0, -k.l(1.0))) } else { rect };
@@ -150,6 +168,7 @@ pub fn button(ui: &mut egui::Ui, k: K, rect: Rect, look: Btn, how: Written, word
     let (edge, ink) = match look {
         Btn::Quiet => (if hot { TX } else { EDGE }, if hot { TX } else { MUT }),
         Btn::Off => (EDGE, MUT),
+        Btn::On => (TX, TX),
         Btn::Line(c) => (c, c),
         Btn::Lit => (CO, rgb(0x0a0d22)),
     };
@@ -176,7 +195,7 @@ pub fn button(ui: &mut egui::Ui, k: K, rect: Rect, look: Btn, how: Written, word
 #[allow(clippy::too_many_arguments)]
 pub fn segmented(ui: &mut egui::Ui, k: K, at: Pos2, room: f32, high: f32, size: f32, pad: f32, spacing: f32, items: &[(&str, String, bool)], chosen: usize) -> (egui::Vec2, Option<usize>) {
     let width_of = |painter: &Painter, spacing: f32, words: &str| {
-        painter.layout_job(banada_ui::spaced_job(&words.to_uppercase(), k.font(mono_bold, size), MUT, spacing)).size().x
+        painter.layout_job(crate::spaced_job(&words.to_uppercase(), k.font(mono_bold, size), MUT, spacing)).size().x
     };
     let mut spacing = spacing;
     let words: f32 = items.iter().map(|i| width_of(ui.painter(), spacing, i.0)).sum();
@@ -199,7 +218,8 @@ pub fn segmented(ui: &mut egui::Ui, k: K, at: Pos2, room: f32, high: f32, size: 
     for (i, ((words, name, violet), wide)) in items.iter().zip(widths).enumerate() {
         let side = Rect::from_min_size(pos2(x, strip.top()), vec2(wide, strip.height()));
         x += wide;
-        let response = ui.interact(side, ui.scope_id().with(("seg", name.as_str())), Sense::click());
+        let id = own_id(ui, ("seg", name.as_str()));
+        let response = ui.interact(side, id, Sense::click());
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i == chosen, name));
         let painter = ui.painter();
         let color = if i == chosen {
@@ -230,7 +250,7 @@ pub fn head_high(ui: &mut egui::Ui, k: K, title: &str, side: &str, high: f32) ->
     let room = ui.available_width();
     // What stands at the right wraps there when it is too long for the line.
     let note = (!side.is_empty()).then(|| {
-        let title = ui.painter().layout_job(banada_ui::spaced_job(&title.to_uppercase(), k.font(mono_bold, 12.5), CY, 0.16)).size().x;
+        let title = ui.painter().layout_job(crate::spaced_job(&title.to_uppercase(), k.font(mono_bold, 12.5), CY, 0.16)).size().x;
         let wide = (room - title - k.l(24.0)).max(room * 0.4);
         let mut job = egui::text::LayoutJob::simple(side.to_owned(), k.font(text_medium, 13.5), MUT, wide);
         job.halign = egui::Align::RIGHT;
@@ -345,7 +365,8 @@ impl Tile<'_> {
     }
 
     pub fn show(&self, ui: &mut egui::Ui, k: K, rect: Rect, picture: Picture<'_>) -> Response {
-        let response = ui.interact(rect, ui.scope_id().with(("tile", self.label.as_str())), Sense::click());
+        let id = own_id(ui, ("tile", self.label.as_str()));
+        let response = ui.interact(rect, id, Sense::click());
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, self.on, &self.label));
         let hot = response.hovered() || response.has_focus();
         let rect = if hot { rect.translate(vec2(0.0, -k.l(2.0))) } else { rect };
@@ -407,7 +428,8 @@ pub fn tiles(ui: &mut egui::Ui, k: K, least: f32, few: bool, all: &[Tile<'_>], p
 /// A row that switches: the little switch and its words. Returns true when
 /// clicked.
 pub fn switch(ui: &mut egui::Ui, k: K, rect: Rect, on: bool, words: &str, name: &str) -> bool {
-    let response = ui.interact(rect, ui.scope_id().with(("switch", name)), Sense::click());
+    let id = own_id(ui, ("switch", name));
+    let response = ui.interact(rect, id, Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, name));
     let painter = ui.painter();
     let track = Rect::from_min_size(pos2(rect.left(), rect.center().y - k.l(12.0)), k.v(44.0, 24.0));
@@ -426,6 +448,29 @@ pub fn switch(ui: &mut egui::Ui, k: K, rect: Rect, on: bool, words: &str, name: 
 /// A thin line across at `y`.
 pub fn rule(painter: &Painter, x: egui::Rangef, y: f32) {
     painter.hline(x, y, Stroke::new(1.0, SEP));
+}
+
+/// Say that a row scrolled sideways goes on: it fades out at the side where
+/// there is more, with an arrow pointing that way.
+pub fn goes_on(painter: &Painter, k: K, rect: Rect, left: bool, right: bool) {
+    let wide = k.l(46.0);
+    for (more, edge, inward, arrow) in [(left, rect.left(), 1.0, "\u{2039}"), (right, rect.right(), -1.0, "\u{203a}")] {
+        if !more {
+            continue;
+        }
+        let inner = edge + inward * wide;
+        let mut mesh = egui::Mesh::default();
+        for (x, color) in [(edge, BACK), (edge + inward * wide * 0.4, BACK), (inner, Color32::TRANSPARENT)] {
+            mesh.colored_vertex(pos2(x, rect.top()), color);
+            mesh.colored_vertex(pos2(x, rect.bottom()), color);
+        }
+        for first in [0, 2] {
+            mesh.add_triangle(first, first + 1, first + 2);
+            mesh.add_triangle(first + 1, first + 3, first + 2);
+        }
+        painter.add(mesh);
+        k.label(painter, pos2(edge + inward * k.l(9.0), rect.center().y), Align::Center, 26.0, CY, arrow);
+    }
 }
 
 /// Give a widget egui made (a field) its name.

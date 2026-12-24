@@ -332,6 +332,8 @@ pub struct Line {
     pub seq: u64,
     pub source: Source,
     pub text: String,
+    /// The answer to a question the panel asked by itself.
+    pub quiet: bool,
 }
 
 /// The newest lines of the server's output.
@@ -344,7 +346,7 @@ pub struct Console {
 impl Console {
     pub fn push(&mut self, source: Source, text: impl Into<String>) {
         self.next += 1;
-        self.lines.push_back(Line { seq: self.next, source, text: text.into() });
+        self.lines.push_back(Line { seq: self.next, source, text: text.into(), quiet: false });
         while self.lines.len() > CONSOLE_LINES {
             self.lines.pop_front();
         }
@@ -388,7 +390,20 @@ impl State {
 /// Called (from a reader thread) for every new line, e.g. to repaint the window.
 pub type OnLine = Arc<dyn Fn(&Line) + Send + Sync>;
 
+/// How long the answer to a quiet question is waited for.
+const ASKED_FOR: Duration = Duration::from_secs(5);
+
+/// A question the panel put by itself: the lines that answer it are kept out
+/// of sight.
+struct Asked {
+    at: Instant,
+    /// How many lines it may still hide.
+    left: u32,
+    answers: Box<dyn Fn(&str) -> bool + Send>,
+}
+
 struct Shared {
+    asked: Mutex<Vec<Asked>>,
     console: Mutex<Console>,
     state: Mutex<State>,
     stop_requested: AtomicBool,
@@ -398,9 +413,13 @@ struct Shared {
 
 impl Shared {
     fn note(&self, source: Source, text: String) {
+        let quiet = source == Source::Out && self.is_answer(&text);
         let line = {
             let mut console = self.console.lock().unwrap_or_else(|e| e.into_inner());
             console.push(source, text);
+            if let Some(last) = console.lines.back_mut() {
+                last.quiet = quiet;
+            }
             console.lines.back().cloned()
         };
         if let Some(line) = line {
@@ -412,6 +431,17 @@ impl Shared {
             }
             (self.on_line)(&line);
         }
+    }
+}
+
+impl Shared {
+    /// Is this line the answer to a quiet question still waited for?
+    fn is_answer(&self, text: &str) -> bool {
+        let mut asked = self.asked.lock().unwrap_or_else(|e| e.into_inner());
+        asked.retain(|a| a.left > 0 && a.at.elapsed() < ASKED_FOR);
+        let Some(found) = asked.iter_mut().find(|a| (a.answers)(text)) else { return false };
+        found.left -= 1;
+        true
     }
 }
 
@@ -459,6 +489,7 @@ impl ServerProcess {
             Error::Invalid(format!("Couldn't start the server ({}): {e}", plan.program.display()))
         })?;
         let shared = Arc::new(Shared {
+            asked: Mutex::new(Vec::new()),
             console: Mutex::new(Console::default()),
             state: Mutex::new(State::Starting),
             stop_requested: AtomicBool::new(false),
@@ -512,8 +543,20 @@ impl ServerProcess {
         self.shared.note(Source::Panel, text.into());
     }
 
+    /// Put a question the panel asks by itself: neither it nor up to `lines`
+    /// lines `answers` accepts are shown in a console that leaves quiet lines
+    /// out. The server's own log still has them.
+    pub fn ask(&self, command: &str, lines: u32, answers: impl Fn(&str) -> bool + Send + 'static) -> Result<()> {
+        self.shared.asked.lock().unwrap_or_else(|e| e.into_inner()).push(Asked { at: Instant::now(), left: lines, answers: Box::new(answers) });
+        self.write(command, true)
+    }
+
     /// Type a command into the server's console (no leading `/` needed).
     pub fn send(&self, command: &str) -> Result<()> {
+        self.write(command, false)
+    }
+
+    fn write(&self, command: &str, quiet: bool) -> Result<()> {
         let command = command.trim().trim_start_matches('/');
         if command.is_empty() {
             return Ok(());
@@ -528,7 +571,9 @@ impl ServerProcess {
         pipe.write_all(format!("{command}\n").as_bytes())
             .and_then(|_| pipe.flush())
             .map_err(|e| Error::Invalid(format!("Couldn't send that to the server: {e}")))?;
-        self.shared.note(Source::Input, format!("> {command}"));
+        if !quiet {
+            self.shared.note(Source::Input, format!("> {command}"));
+        }
         if command.eq_ignore_ascii_case("stop") {
             self.mark_stopping();
         }

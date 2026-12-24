@@ -205,7 +205,8 @@ impl<'a> Yard<'a> {
             let dressed = Dressed::plain(resident.buddy);
             let size = at.width * stage.layout.per_unit(at.y) / 0.92;
             let angle = self.time.map_or(0.0, |time| wave(time, n).0);
-            stage.stand_buddy(dressed, at, size, move |painter, ground| {
+            let dust = stage.dust(&dressed);
+            stage.stand_buddy(dressed, at, size, dust, move |painter, ground| {
                 art::paint_buddy(painter, &dressed, ground + vec2(0.0, art::feet(size)), size, Pose { angle, ..Pose::default() });
             });
         }

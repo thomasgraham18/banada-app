@@ -178,11 +178,13 @@ pub struct Status {
     pub state: State,
     /// The last lines the script printed.
     pub log: String,
+    /// Each step the newest start has begun, with when.
+    pub taken: Vec<(String, u64)>,
 }
 
 impl Default for Status {
     fn default() -> Self {
-        Status { run: None, state: State::Idle, log: String::new() }
+        Status { run: None, state: State::Idle, log: String::new(), taken: Vec::new() }
     }
 }
 
@@ -237,6 +239,11 @@ pub fn retry_words(list: &[(String, String)]) -> Option<&'static str> {
         [one] => Some(one),
         _ => Some("Try the failed steps again"),
     }
+}
+
+/// Every step's id and words, in the script's order.
+pub fn all_steps() -> impl Iterator<Item = (&'static str, &'static str)> {
+    STEPS.iter().map(|s| (s.0, s.1))
 }
 
 pub fn step_words(id: &str) -> &'static str {
@@ -412,7 +419,9 @@ pub fn status(runs_dir: &Path, repo: &Path, seen: Option<&str>) -> Status {
     if dismissed && !matches!(state, State::Running { .. } | State::Checking) {
         state = State::Idle;
     }
-    Status { run: Some(dir.clone()), state, log: tail(dir) }
+    let from = run.events.iter().rposition(|e| e.event == "start").unwrap_or(0);
+    let taken = run.events[from..].iter().filter(|e| e.event == "step").map(|e| (e.id.clone(), e.t)).collect();
+    Status { run: Some(dir.clone()), state, log: tail(dir), taken }
 }
 
 // --------------------------------------------------------------- Starting ---

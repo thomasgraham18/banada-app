@@ -177,7 +177,7 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
             "At home",
             "Dances to my music",
             &format!("And may say something about the song. What {name} hears never leaves your PC."),
-            &format!("When music or a video plays on this PC, {name} dances along."),
+            &format!("When music or a video plays on this PC, {name} dances to its beat. Banada listens to the sound to find it; nothing is saved or sent."),
             "music dance sound",
         );
         add(Rude, Tab::Buddy, "At home", "Unhinged", &format!("{name} sometimes says rude, crude, out-of-line stuff."), "", "swearing rude");

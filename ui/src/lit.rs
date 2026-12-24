@@ -149,7 +149,7 @@ pub fn pose(painter: &Painter, s: &Standing) -> Option<Posed> {
     let ppp = painter.ctx().pixels_per_point();
     let px = [(2.0 * WIDE * s.scale * ppp) as u32, ((UP + DOWN) * s.scale * ppp) as u32];
     let spot = living::Spot { foot: s.foot, scale: s.scale * if s.mirrored { -1.0 } else { 1.0 }, yaw, layer: painter.layer_id(), lifted: false };
-    let held = living::hold(painter.ctx(), &key, px, &f, Some((s.clip, s.time)), (s.clip, s.time), Some(spot));
+    let held = living::hold(painter.ctx(), &key, px, &f, Some((s.clip, s.time)), (s.clip, s.time), Some(spot), None);
     let picture = buddy3d::picture_of(s.who, &f, &held, yaw);
     // One picture for each place it stands; its habits go by who it is.
     let key = format!("{key}/{}", s.foot.x as i32);
@@ -183,7 +183,7 @@ impl Posed {
         let foot = [(self.foot.x - rect.left()) * point, (self.foot.y - rect.top()) * point];
         let foot = [if self.mirrored { px[0] as f32 - foot[0] } else { foot[0] } + off[0], foot[1] + off[1]];
         let scale = self.scale * point;
-        Shot { layers: self.picture.layers.clone(), px, scale, foot, border: self.picture.border, tint: ([0; 3], 0.0), edge: None, fine: gpu::fineness(px, scale * self.picture.size), kind }
+        Shot { layers: self.picture.layers.clone(), px, scale, foot, border: self.picture.border, tint: ([0; 3], 0.0), edge: None, snow: 0.0, fine: gpu::fineness(px, scale * self.picture.size), kind }
     }
 
     fn paint_as(&self, painter: &Painter, key: &str, rect: Rect, alpha: f32, kind: Kind) {
