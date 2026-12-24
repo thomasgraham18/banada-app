@@ -8,6 +8,7 @@ use banada_core::{
 };
 
 use super::*;
+use banada_core::blackjack::SideKind;
 
 thread_local! {
     static RIGGED: RefCell<VecDeque<u64>> = RefCell::default();
@@ -112,7 +113,7 @@ impl Night {
 
     fn bet_as(&mut self, key: &str, amount: u32, fun: bool) -> Answer {
         let round = self.look(key).round;
-        self.ask(key, Ask::Bet { round, amount, fun, salt: 0, unit: Default::default(), sides: [0; 3] })
+        self.ask(key, Ask::Bet { round, amount, fun, salt: 0, unit: Default::default(), sides: [0; 3], third: None })
     }
 
     fn bet(&mut self, key: &str, amount: u32) -> Answer {
@@ -326,17 +327,17 @@ fn stale_and_repeated_bets_and_picks_change_nothing() {
     let round = night.look("a").round;
     let rev = night.look("a").rev;
     for bad in [
-        Ask::Bet { round: round + 1, amount: 10, fun: false, salt: 0, unit: Default::default(), sides: [0; 3] },
-        Ask::Bet { round, amount: 4, fun: false, salt: 0, unit: Default::default(), sides: [0; 3] },
-        Ask::Bet { round, amount: 201, fun: true, salt: 0, unit: Default::default(), sides: [0; 3] },
+        Ask::Bet { round: round + 1, amount: 10, fun: false, salt: 0, unit: Default::default(), sides: [0; 3], third: None },
+        Ask::Bet { round, amount: 4, fun: false, salt: 0, unit: Default::default(), sides: [0; 3], third: None },
+        Ask::Bet { round, amount: 201, fun: true, salt: 0, unit: Default::default(), sides: [0; 3], third: None },
         Ask::Pick { round, beat: 0, play: Play::Hit },
         Ask::Got { round },
         Ask::Sit { seat: Some(3) },
     ] {
         assert_eq!(night.ask("a", bad).rev, rev, "{bad:?}");
     }
-    let bet = night.ask("a", Ask::Bet { round, amount: 10, fun: false, salt: 0, unit: Default::default(), sides: [0; 3] });
-    let again = night.ask("a", Ask::Bet { round, amount: 200, fun: true, salt: 0, unit: Default::default(), sides: [0; 3] });
+    let bet = night.ask("a", Ask::Bet { round, amount: 10, fun: false, salt: 0, unit: Default::default(), sides: [0; 3], third: None });
+    let again = night.ask("a", Ask::Bet { round, amount: 200, fun: true, salt: 0, unit: Default::default(), sides: [0; 3], third: None });
     assert_eq!((again.rev, mine(&again).bet, mine(&again).fun), (bet.rev, 10, false));
     rig(&[10, 7]);
     let dealt = night.bet("b", 10);
@@ -348,7 +349,7 @@ fn stale_and_repeated_bets_and_picks_change_nothing() {
         Ask::Pick { round, beat: 1, play: Play::Deal(10) },
         Ask::Pick { round, beat: 1, play: Play::Split },
         Ask::Pick { round, beat: 1, play: Play::Insure },
-        Ask::Bet { round, amount: 10, fun: false, salt: 0, unit: Default::default(), sides: [0; 3] },
+        Ask::Bet { round, amount: 10, fun: false, salt: 0, unit: Default::default(), sides: [0; 3], third: None },
     ] {
         assert_eq!(night.ask("a", bad).rev, dealt.rev, "{bad:?}");
     }
@@ -366,7 +367,8 @@ fn side_bets_are_taken_with_the_bet_settled_once_and_only_their_own_to_see() {
     rig(&[10, 7]);
     let mut night = Night::seated(&["a", "b"]);
     let round = night.look("a").round;
-    let ask = |sides, fun| Ask::Bet { round, amount: 10, fun, salt: 0, unit: Default::default(), sides };
+    let third = Some(SideKind::third_at(night.now / 1000));
+    let ask = |sides, fun| Ask::Bet { round, amount: 10, fun, salt: 0, unit: Default::default(), sides, third };
     // Outside 5 to 25 chips nothing is put down at all.
     assert_eq!(mine(&night.ask("a", ask([4, 0, 0], false))).bet, 0);
     assert_eq!(mine(&night.ask("a", ask([0, 26, 0], false))).bet, 0);
@@ -385,6 +387,47 @@ fn side_bets_are_taken_with_the_bet_settled_once_and_only_their_own_to_see() {
     let beside: u32 = sides.iter().filter(|s| s.pays > 0).map(|s| s.chips * (s.pays + 1)).sum();
     assert!(settled.back >= beside);
     assert_eq!(mine(&a).gain, Some(i64::from(settled.back) - i64::from(settled.staked)));
+}
+
+/// The time in the week `weeks` after the first King's Bounty.
+fn week(weeks: u64) -> u64 {
+    (rules::FIRST_WEEK + weeks * 7 * 86_400 + 3600) * 1000
+}
+
+#[test]
+fn chips_for_another_weeks_bet_take_nothing() {
+    let mut night = Night::seated(&["a"]);
+    night.now = week(1);
+    let now = night.look("a");
+    assert_eq!(now.third, Some(SideKind::Bust));
+    let ask = |sides, third| Ask::Bet { round: now.round, amount: 10, fun: false, salt: 0, unit: Default::default(), sides, third };
+    // An app from before the weeks, and one that showed last week's.
+    assert_eq!(mine(&night.ask("a", ask([0, 0, 5], None))).bet, 0);
+    assert_eq!(mine(&night.ask("a", ask([0, 0, 5], Some(SideKind::Bounty)))).bet, 0);
+    assert_eq!(mine(&night.ask("a", ask([5, 0, 5], Some(SideKind::Bust)))).bet, 10);
+}
+
+#[test]
+fn a_bust_bet_replays_and_the_walrus_draws_it_out() {
+    rig(&[10, 6, 10]);
+    let mut night = Night::seated(&["a"]);
+    night.game = Game::new(Owed::new(), 1, dice, drawn);
+    night.game.set_friends([("a".to_owned(), "key-a".to_owned())].into());
+    night.now = week(1);
+    let before = night.ask("a", Ask::Sit { seat: Some(0) });
+    let ask = Ask::Bet { round: before.round, amount: 10, fun: false, salt: 0, unit: Default::default(), sides: [0, 0, 5], third: Some(SideKind::Bust) };
+    let bet = night.ask("a", ask);
+    let done = if bet.over { bet } else { night.finish(&["a"]) };
+    let proof = done.proof.clone().unwrap();
+    assert!(proof.seats.iter().any(|s| s.bust), "{proof:?}");
+    let promise = Promise { round: before.round, seal: before.seal.unwrap(), seat: 0, bet: 10, salt: 0 };
+    assert_eq!(check(&promise, &proof, &done), Ok(()));
+    let settled = done.owed.iter().find(|s| s.round == before.round).unwrap();
+    let side = mine(&done).sides[0];
+    let dealer = &done.walrus;
+    assert!(rules::total(dealer).0 >= 17, "{dealer:?}");
+    assert_eq!(side.pays, SideKind::Bust.pays([dealer[0]; 2], dealer));
+    assert_eq!(settled.staked, 15);
 }
 
 #[test]
@@ -672,6 +715,7 @@ impl Evening {
         let mut night = Night::of(&keys);
         night.game = Game::new(Owed::new(), 1, dice, drawn);
         night.game.set_friends(Evening::friends(&keys, None));
+        night.now = week(1);
         Evening { night, luck: Luck(21), keys, promises: [None; 7], opened: 0, rounds: 0, checked: 0, rev: 0, seen: BTreeMap::new() }
     }
 
@@ -805,7 +849,8 @@ impl Evening {
                     let fun = self.luck.below(4) == 0;
                     let seat = now.me.unwrap() as u8;
                     self.promises[i] = Some(Promise { round: now.round, seal: now.seal.unwrap(), seat, bet: amount, salt });
-                    self.night.ask(key, Ask::Bet { round: now.round, amount, fun, salt, unit: Default::default(), sides: [0; 3] });
+                    let beside = if self.luck.below(3) == 0 { MIN_BET } else { 0 };
+                    self.night.ask(key, Ask::Bet { round: now.round, amount, fun, salt, unit: Default::default(), sides: [0, 0, beside], third: now.third });
                 }
             }
             (_, Some(chair)) => {
@@ -849,7 +894,7 @@ fn a_round_is_sealed_before_the_bets_and_the_next_one_is_sealed_anew() {
     let before = night.ask("a", Ask::Sit { seat: Some(0) });
     let seal = before.seal.unwrap();
     assert_eq!(before.proof, None);
-    let bet = night.ask("a", Ask::Bet { round: before.round, amount: 10, fun: false, salt: 0, unit: Default::default(), sides: [0; 3] });
+    let bet = night.ask("a", Ask::Bet { round: before.round, amount: 10, fun: false, salt: 0, unit: Default::default(), sides: [0; 3], third: None });
     // An app from before the proof sends no salt: 0, and it still holds.
     let done = if bet.over { bet } else { night.finish(&["a"]) };
     let proof = done.proof.clone().unwrap();

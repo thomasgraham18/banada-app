@@ -25,6 +25,36 @@ use crate::{
     shell::buddy::tale,
 };
 
+/// The week's third side bet, by this PC's clock (the friends' table goes by
+/// the site's). Tests always get King's Bounty.
+pub(super) fn third_now() -> SideKind {
+    if cfg!(test) {
+        return SideKind::Bounty;
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    SideKind::third_at(now)
+}
+
+/// A side bet's whole name, what it is for, and the most it pays in a few
+/// words.
+pub(super) fn side_words_of(kind: SideKind) -> (&'static str, &'static str, &'static str) {
+    match kind {
+        SideKind::Pairs => ("Pairs", "Your first two cards are a pair.", "8 or 25 to 1"),
+        SideKind::Poker => ("21+3", "Your two cards and the Walrus's open one, as a poker hand.", "up to 100 to 1"),
+        SideKind::Bounty => ("King's Bounty", "Your first two cards make 20.", "up to 500 to 1"),
+        SideKind::Bust => ("Bust", "The Walrus goes over 21: the more cards it takes him, the more it pays. Decided when the round ends.", "up to 250 to 1"),
+        SideKind::Lucky => ("Lucky Three", "Your two cards and the Walrus's open one make 19, 20 or 21.", "up to 500 to 1"),
+        SideKind::Match => ("Match the Walrus", "Your cards of the same rank as his open one. Two matches add up.", "up to 28 to 1"),
+        SideKind::Suited => ("Suited", "Your first two cards share a suit.", "up to 25 to 1"),
+    }
+}
+
+/// The whole rule of a side bet and every payout.
+pub(super) fn side_rule(kind: SideKind) -> String {
+    let pays: Vec<String> = kind.table().iter().map(|(what, times)| format!("{what}: {times} to 1")).collect();
+    format!("{} {}.", side_words_of(kind).1, pays.join(", "))
+}
+
 /// A new button comes up where another was: a click too many must not press it.
 pub(super) const REST: f64 = 0.7;
 /// How long a result stands before the table clears by itself, longer after a
@@ -254,12 +284,12 @@ impl Cards {
                 // The same hand with side bets: its flush wins 21+3.
                 "sides" => {
                     rules::set_up(s, Stake::Shells(50), &[8, 24], &[&[9, 3]]);
-                    rules::set_sides(s, [5, 10, 5]);
+                    rules::set_sides(s, [5, 10, 5], third_now());
                 }
                 // A ten and a king, to split.
                 "pair" => {
                     rules::set_up(s, Stake::Shells(50), &[8, 24], &[&[9, 25]]);
-                    rules::set_sides(s, [5, 10, 5]);
+                    rules::set_sides(s, [5, 10, 5], third_now());
                 }
                 // A ten and a four against a nine.
                 "hand" => rules::set_up(s, Stake::Shells(50), &[8, 24], &[&[9, 29]]),
@@ -650,10 +680,10 @@ fn house_rules(ui: &mut egui::Ui, page: &Stage, mode: Mode, friends: &[String]) 
         ("Insurance", "Walrus shows an ace: costs half your bet, pays 2 to 1 if it has blackjack. Shells only."),
         ("Surrender", "Instead of your first move: give up and get half your bet back. Shells only."),
         ("Treats", "Win a treat bet and you get another. A blackjack turns a sardine into a salmon."),
-        ("Side bets", "Optional, beside a bet of shells, 5 to 25 chips each. They are settled by your first two cards and paid when the hand is over."),
+        ("Side bets", "Optional, beside a bet of shells, 5 to 25 chips each, paid when the hand is over. Pairs and 21+3 are always there. The third changes every Monday, the same for everyone."),
         ("Pairs", "Your first two cards are a pair: 8 to 1, or 25 to 1 if they match in suit."),
         ("21+3", "Your two cards and the Walrus's open one as a poker hand: flush 5, straight 10, three of a kind 30, straight flush 40, suited three of a kind 100 to 1."),
-        ("Bounty", "King's Bounty, your first two cards make 20: any 20 6, two kings 10, suited 20 12, suited pair 30, suited kings 50, two star kings 100 (500 if the Walrus has blackjack), all to 1."),
+        (third_now().name(), &side_rule(third_now())),
     ] {
         ui.horizontal_top(|ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(86.0, 18.0) * k, Sense::hover());

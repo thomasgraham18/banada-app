@@ -132,6 +132,10 @@ pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &
             }
             for (i, side) in show.sides.iter().enumerate() {
                 let (spot, width) = side_spot(show, i);
+                if side.pile == 0 {
+                    flights.fly(Flight::new(side.bet.into(), spot, Spot::Walrus, now + 0.07 * i as f64).widths(width, width.times(0.6)).ms(520.0));
+                    continue;
+                }
                 let f = Flight::new(side.pile.saturating_sub(side.bet).into(), Spot::Pay, spot, now + 0.14 + 0.12 * i as f64);
                 flights.fly(f.widths(Width::both(24.0), width).onto(side_pile(side.spot, side.kind)).knock(Knock::Mint).ms(620.0));
             }

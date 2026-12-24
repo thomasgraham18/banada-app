@@ -197,6 +197,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     // A deal that is being saved takes no more presses.
     let open = !solo.unsaved;
     let bets = solo.bets.clone();
+    let third = super::third_of(&save.table);
     let outer = bets.outer();
     let treat = bets.treat;
     let gift = walrus_would_help(save).then(|| Shells::from(WALRUS_TO).saturating_sub(save.total()).short());
@@ -242,12 +243,12 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
             continue;
         }
         let says: [String; 3] = std::array::from_fn(|i| {
-            let kind = SideKind::ALL[i];
+            let kind = SideKind::slots(third)[i];
             let amount = if on.sides[i] > 0 { short(on.sides[i]) } else { "off".to_owned() };
             let extra = if at == MIDDLE { String::new() } else { format!(", {hand}") };
-            format!("{} side bet{extra}, {amount}. {}", kind.name(), rule_of(kind))
+            format!("{} side bet{extra}, {amount}. {}", kind.name(), super::super::side_rule(kind))
         });
-        let tabs: [spot::TabLook; 3] = std::array::from_fn(|i| spot::TabLook { name: SideKind::ALL[i].name(), says: &says[i], on: on.sides[i] > 0 });
+        let tabs: [spot::TabLook; 3] = std::array::from_fn(|i| spot::TabLook { name: SideKind::slots(third)[i].name(), says: &says[i], on: on.sides[i] > 0 });
         let name = match () {
             _ if at != MIDDLE => format!("Your bet, {hand} {}", short(on.main)),
             _ if on.main > 0 => format!("Your bet {}", short(on.main)),
@@ -264,8 +265,9 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
         let on = if treat.is_some() { [0; 3] } else { bets.on[MIDDLE].sides };
         let most = format!("{} is the most", short(SIDE_MAX));
         let labels: [spot::SideLabel; 3] = std::array::from_fn(|i| {
-            let pays = ["8 or 25 to 1", "up to 100 to 1", "up to 500 to 1"][i];
-            spot::SideLabel { name: SideKind::ALL[i].name(), pays, on: on[i] > 0, most: (on[i] >= SIDE_MAX).then_some(most.as_str()) }
+            let kind = SideKind::slots(third)[i];
+            let pays = super::super::side_words_of(kind).2;
+            spot::SideLabel { name: kind.name(), pays, on: on[i] > 0, most: (on[i] >= SIDE_MAX).then_some(most.as_str()) }
         });
         spot::tab_labels(ui, places, &mut solo.scene, &labels);
     }
@@ -301,7 +303,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
         let place = place_at(at);
         let on = if treat.is_some() { Default::default() } else { bet };
         solo.scene.pile(ui.painter(), places, Pile::Bet(place), on.main.into(), Spot::Bet(place), Width::BET, &say, false);
-        for (i, kind) in SideKind::ALL.into_iter().enumerate() {
+        for (i, kind) in SideKind::slots(third).into_iter().enumerate() {
             let pile = side_pile(at, kind);
             solo.scene.pile(ui.painter(), places, pile, on.sides[i].into(), Spot::Tab(place, kind_at(kind)), Width::SIDE, &say, false);
         }
@@ -378,17 +380,6 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
         }
     }
     dropped.map(Pressed::Drop).or(pressed.map(Pressed::Bet))
-}
-
-/// What a side bet is for, and what it pays.
-fn rule_of(kind: SideKind) -> String {
-    let how = match kind {
-        SideKind::Pairs => "Your first two cards are a pair.",
-        SideKind::Poker => "Your two cards and the Walrus's open one, as a poker hand.",
-        SideKind::Bounty => "Your first two cards make 20.",
-    };
-    let pays: Vec<String> = kind.table().iter().map(|(what, times)| format!("{what}: {times} to 1")).collect();
-    format!("{how} {}.", pays.join(", "))
 }
 
 /// The treats that can be bet instead: two small ones under Undo and Clear.

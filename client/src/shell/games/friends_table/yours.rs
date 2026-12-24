@@ -9,12 +9,18 @@ use crate::shell::games::full_table::{
 };
 use bets::{No, Press};
 
-/// The side bets: name, what it pays, and the whole rule.
-const SIDES: [(&str, &str, &str); 3] = [
-    ("Pairs", "8 or 25 to 1", "Pairs: your first two cards are a pair. Any pair pays 8 to 1, the same suit 25 to 1."),
-    ("21+3", "up to 100 to 1", "21+3: your two cards and the Walrus's open one as a poker hand. Flush 5, straight 10, three of a kind 30, straight flush 40, suited three of a kind 100 to 1."),
-    ("Bounty", "up to 500 to 1", "Bounty: your first two cards make 20. Any 20 pays 6 to 1, and it goes up to 500 to 1."),
-];
+/// The third side bet of the site's round (an older site has King's Bounty).
+fn third_of(answer: &Answer) -> SideKind {
+    answer.third.unwrap_or(SideKind::Bounty)
+}
+
+/// The side bets on the felt: name, what it pays, and the whole rule.
+fn side_tabs(third: SideKind) -> [(&'static str, &'static str, String); 3] {
+    SideKind::slots(third).map(|kind| {
+        let (_, _, most) = cards::side_words_of(kind);
+        (kind.name(), most, format!("{}: {}", kind.name(), cards::side_rule(kind)))
+    })
+}
 
 /// The press a chip dropped on a spot makes.
 fn press_at(at: At) -> Press {
@@ -120,7 +126,10 @@ impl FriendsTable {
             self.anim.scene.pile(ui.painter(), p, Pile::Side(Ring::Middle, i as u8), n.into(), spot, width, &amount, false);
             let (words, won) = match lying.won[i] {
                 Some(won) => (format!("+{}", chips(won)), true),
-                None => (SIDES[i].0.to_owned(), false),
+                None => {
+                    let kind = chair.sides.iter().find(|s| s.kind.slot() == i).map_or(SideKind::slots(third_of(answer))[i], |s| s.kind);
+                    (kind.name().to_owned(), false)
+                }
             };
             labels::side_tag(ui, p, p.spot_at(spot), width, &words, won);
         }
@@ -143,7 +152,7 @@ impl FriendsTable {
         let others = others_to_bet(answer);
         labels::title(ui, &p, if others { "Waiting for the others" } else { "The cards are on their way" });
         self.betting_clock(ui, &p, answer);
-        self.ring(ui, &p, answer.side_bets, (chair.bet, sides), &amount, false);
+        self.ring(ui, &p, answer.side_bets.then(|| third_of(answer)), (chair.bet, sides), &amount, false);
         self.ring_chips(ui, &p, (chair.bet, sides), &amount);
         let beside: u32 = sides.iter().sum();
         let words = match beside {
@@ -181,14 +190,15 @@ impl FriendsTable {
 
     /// Your place: the ring with its tabs, and what lies on them. Returns what
     /// was clicked.
-    fn ring(&mut self, ui: &mut egui::Ui, p: &Places, takes: bool, bet: (u32, [u32; 3]), amount: &dyn Fn(u64) -> String, enabled: bool) -> Option<At> {
+    fn ring(&mut self, ui: &mut egui::Ui, p: &Places, takes: Option<SideKind>, bet: (u32, [u32; 3]), amount: &dyn Fn(u64) -> String, enabled: bool) -> Option<At> {
         let (main, sides) = bet;
-        let tabs = takes.then(|| std::array::from_fn(|i| TabLook { name: SIDES[i].0, says: SIDES[i].2, on: sides[i] > 0 }));
+        let side = takes.map(side_tabs);
+        let tabs = side.as_ref().map(|side| std::array::from_fn(|i| TabLook { name: side[i].0, says: &side[i].2, on: sides[i] > 0 }));
         let look = PlaceLook { name: "Your bet", empty: main == 0 && enabled, tabs, names_inside: false, enabled };
         let clicked = spot::place(ui, p, &mut self.anim.scene, Ring::Middle, &look);
-        if takes {
+        if let Some(side) = &side {
             let most = format!("{} is the most", amount(rules::SIDE_MAX.into()));
-            let labels: [SideLabel; 3] = std::array::from_fn(|i| SideLabel { name: SIDES[i].0, pays: SIDES[i].1, on: sides[i] > 0, most: (sides[i] >= rules::SIDE_MAX).then_some(most.as_str()) });
+            let labels: [SideLabel; 3] = std::array::from_fn(|i| SideLabel { name: side[i].0, pays: side[i].1, on: sides[i] > 0, most: (sides[i] >= rules::SIDE_MAX).then_some(most.as_str()) });
             spot::tab_labels(ui, p, &mut self.anim.scene, &labels);
         }
         clicked
@@ -257,7 +267,7 @@ impl FriendsTable {
             Some(_) => press = Some((Press::Max, Spot::Max)),
             None => {}
         }
-        match self.ring(ui, &p, takes, before, &worth, free) {
+        match self.ring(ui, &p, takes.then(|| third_of(answer)), before, &worth, free) {
             Some(At::Ring) => press = Some((Press::Spot, Spot::Rack(self.bet.picked as u8))),
             Some(At::Tab(i)) => press = Some((Press::Side(i.into()), Spot::Rack(self.bet.picked as u8))),
             None => {}
@@ -373,7 +383,8 @@ impl FriendsTable {
             // Without a seal or a salt of our own, nothing is claimed.
             self.promise = answer.seal.zip(answer.me).filter(|_| salt != 0).map(|(seal, seat)| Promise { round, seal, seat: seat as u8, bet: amount, salt });
             let unit = desk.igloo.get().held.map_or(Shells::ZERO, |h| h.unit);
-            let ask = Ask::Bet { round, amount, fun, salt, unit, sides };
+            let third = (sides[2] > 0).then(|| third_of(answer));
+            let ask = Ask::Bet { round, amount, fun, salt, unit, sides, third };
             self.pending = Some(Pending { ask, more: if fun { 0 } else { all } });
             ui.ctx().request_repaint();
         }

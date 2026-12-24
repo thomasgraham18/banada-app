@@ -968,7 +968,7 @@ pub(super) fn hand(save: &mut IglooSave, bet: u32, rng: &mut Rng) -> Option<i64>
 /// The same for one to three places with their side bets.
 pub(super) fn round(save: &mut IglooSave, places: &[(u32, [u32; 3])], rng: &mut Rng) -> Option<i64> {
     let spots: &[u8] = [&[1][..], &[0, 1], &[0, 1, 2]].get(places.len().checked_sub(1)?)?;
-    rules::deal_at_home_places(save, places, spots, || rng.next()).ok()?;
+    rules::deal_at_home_places(save, places, spots, rules::SideKind::Bounty, || rng.next()).ok()?;
     while save.table.asking() {
         rules::decline(save);
     }

@@ -7,7 +7,7 @@ const BYTES: [u8; 32] = [7; 32];
 /// A round as the site would play it: seats 0 and 3 friends, seat 4 a buddy
 /// there for show, hitting below 17, the friends below 15.
 fn played(round: u64, bytes: [u8; 32]) -> (Promise, Proof, Answer) {
-    let seated = vec![Seated { seat: 0, bet: 20, salt: Some(11) }, Seated { seat: 3, bet: 50, salt: Some(u64::MAX) }, Seated { seat: 4, bet: MIN, salt: None }];
+    let seated = vec![Seated { seat: 0, bet: 20, salt: Some(11), bust: false }, Seated { seat: 3, bet: 50, salt: Some(u64::MAX), bust: false }, Seated { seat: 4, bet: MIN, salt: None, bust: false }];
     let secret = Secret::new(bytes);
     let (a, b) = secret.seeds(round, &seated);
     let (mut shoe, walrus) = (Table::shuffled(a), Table::shuffled(b));
@@ -51,7 +51,7 @@ fn the_seal_is_of_the_round_and_the_secret_and_every_salt_steers_the_shoes() {
     assert_ne!(secret.seal(ROUND), secret.seal(ROUND + 1));
     assert_ne!(secret.seal(ROUND), Secret::new([8; 32]).seal(ROUND));
 
-    let seat = |seat, salt| Seated { seat, bet: 10, salt };
+    let seat = |seat, salt| Seated { seat, bet: 10, salt, bust: false };
     let seeds = |s: &[Seated]| secret.seeds(ROUND, s);
     let two = [seat(1, Some(5)), seat(2, Some(6))];
     // Seat 0 first, however they are listed; a buddy for show has no say.

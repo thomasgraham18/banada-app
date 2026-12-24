@@ -261,7 +261,7 @@ fn a_bet_is_held_before_it_goes_and_comes_back_paid() {
     rig.settle();
     let desk_round = rig.table.service.answer().map(|a| a.round).unwrap_or(0);
     assert!(rig.igloo.update(|i| economy::table_bet(i, desk_round, 30, false)));
-    rig.table.pending = Some(Pending { ask: Ask::Bet { round: desk_round, amount: 30, fun: false, salt: 0, unit: Default::default(), sides: [0; 3] }, more: 30 });
+    rig.table.pending = Some(Pending { ask: Ask::Bet { round: desk_round, amount: 30, fun: false, salt: 0, unit: Default::default(), sides: [0; 3], third: None }, more: 30 });
     let said = rig.settle();
     assert!(said.contains("BET 30\n") && said.contains("you're in") && said.contains("WAITING FOR THE OTHERS"), "{said}");
     // The bet stays lying in your ring.
@@ -282,7 +282,7 @@ fn honest_site(rigged: bool) -> crate::services::table::fake::Site {
     std::sync::Arc::new(move |question| {
         let mut now = now.lock().unwrap_or_else(|e| e.into_inner());
         if let Err(Ask::Bet { round, amount, salt, .. }) = question {
-            let seated = vec![Seated { seat: 2, bet: amount, salt: Some(salt) }];
+            let seated = vec![Seated { seat: 2, bet: amount, salt: Some(salt), bust: false }];
             let (a, b) = secret(round).seeds(round, &seated);
             let (mut shoe, walrus) = (Table::shuffled(a), Table::shuffled(b));
             let mut spot = Spot::deal(amount, &mut shoe, &walrus).expect("a bet within the limits");
@@ -390,7 +390,7 @@ fn another_pc_that_bet_first_accuses_nobody() {
     // The site took the other PC's bet: another salt, the same shells.
     rig.table.service = Service::fake(std::sync::Arc::new(move |question| {
         site(match question {
-            Err(Ask::Bet { round, amount, fun, salt, unit, sides }) => Err(Ask::Bet { round, amount, fun, salt: salt ^ 1, unit, sides }),
+            Err(Ask::Bet { round, amount, fun, salt, unit, sides, third }) => Err(Ask::Bet { round, amount, fun, salt: salt ^ 1, unit, sides, third }),
             other => other,
         })
     }));
