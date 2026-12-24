@@ -227,15 +227,14 @@ fn habits_card(ui: &mut egui::Ui, cx: &mut Cx) {
                 cx.settings.update(|s| s.skip_table_news = !table);
             }
         }
-        let mut player = !cx.settings.get().skip_player;
+        let mut player = cx.settings.get().show_player;
         let shown = ui.checkbox(&mut player, "Show the music player").on_hover_text(
             "While Spotify or another player is playing or paused on this PC, a small player shows at the bottom of Banada, and \
              Banada's preview on the taskbar gets Previous, Play or Pause and Next. \
-             It needs no sign-in, and what you listen to stays on your PC unless you press Play in voice, which sends that \
-             song to Banada Bot.",
+             It needs no sign-in, and what you listen to stays on your PC.",
         );
         if shown.changed() {
-            cx.settings.update(|s| s.skip_player = !player);
+            cx.settings.update(|s| s.show_player = player);
         }
         useful_switch(ui, cx);
         if super::buddy::has_buddy(cx.settings.get()) {
@@ -601,7 +600,7 @@ fn sharing_card(ui: &mut egui::Ui, cx: &mut Cx) {
         if box_.changed() {
             cx.settings.update(|s| s.appear_offline = offline);
         }
-        for o in optins::ALL.iter().filter(|o| o.seen == Seen::InBanada) {
+        for o in optins::offered().filter(|o| o.seen == Seen::InBanada) {
             optin_switch(ui, cx, o);
         }
         let mut heard = !cx.settings.get().skip_games_talk;
@@ -646,7 +645,7 @@ fn discord_card(ui: &mut egui::Ui, cx: &mut Cx) {
         if box_.changed() {
             cx.settings.update(|s| s.hide_from_discord = !show);
         }
-        for o in optins::ALL.iter().filter(|o| o.seen == Seen::OnDiscord) {
+        for o in optins::offered().filter(|o| o.seen == Seen::OnDiscord) {
             optin_switch(ui, cx, o);
         }
     });
@@ -657,7 +656,7 @@ fn optin_switch(ui: &mut egui::Ui, cx: &mut Cx, o: &OptIn) {
     ui.add_space(space::S);
     let blocked = (o.blocked)(cx.settings.get());
     let mut on = (o.get)(cx.settings.get());
-    // What others will see is its tip; the first ask shows it all (`optins_page`).
+    // What others will see is its tip.
     let box_ = ui
         .add_enabled(blocked.is_none(), egui::Checkbox::new(&mut on, o.title))
         .on_hover_text(o.words)

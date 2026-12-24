@@ -226,13 +226,41 @@ impl Levels {
             let x = (wide - each) / 2.0;
             (fit.rect(x, y, each, 78.0), fit.rect(x, y + 92.0, each, 82.0), y + 174.0)
         };
+        // Buying as many as it can asks first when it takes most of the shells.
+        let left = rules::left_after_most(&save);
+        self.buying &= left.is_some();
+        if let (true, Some(left), Some(price)) = (self.buying, left, price) {
+            let (name, shown) = (format!("Buy {most} levels · {} shells", price.words()), format!("Buy {most} levels"));
+            let parts = [Part::Words(&shown)];
+            let mut yes = Button::lit(&name, &parts);
+            yes.under = Some(fit::Under::Figures(format!("{} shells", price.words())));
+            if fit.button(ui, first, &yes).clicked() {
+                self.buying = false;
+                desk.igloo.update(|s| rules::buy(s, most));
+                self.peek = None;
+            }
+            // Where the first press was: pressed twice, nothing is bought.
+            if fit.button(ui, second, &Button::outline("Not now", &[Part::Words("Not now")], kit::accent())).clicked() {
+                self.buying = false;
+                ui.ctx().request_repaint();
+            }
+            let painter = ui.painter().clone();
+            let words = format!("That leaves you {} shells.", left.words());
+            y += 34.0;
+            y += fit.two_lines(&painter, wide / 2.0, y, Align::Center, text_strong, 22.0, kit::pal::amber(), wide, &words);
+            return y + 12.0;
+        }
         if fit.button(ui, first, &one_button).clicked() {
             desk.igloo.update(|s| rules::buy(s, 1));
             self.peek = None;
         }
         if fit.button(ui, second, &most_button).clicked() {
-            desk.igloo.update(|s| rules::buy(s, most));
+            self.buying = left.is_some();
+            if !self.buying {
+                desk.igloo.update(|s| rules::buy(s, most));
+            }
             self.peek = None;
+            ui.ctx().request_repaint();
         }
         if most == 0 {
             let painter = ui.painter().clone();

@@ -5,6 +5,7 @@
 //! for a repaint, the App runs it on the UI thread, and the answer is renamed
 //! to `control\reply.json` with the same id. One command at a time.
 
+use crate::features::Cx;
 use banada_core::shells::{ShellChange, Shells};
 use std::{
     fs,
@@ -31,7 +32,7 @@ use crate::{
         finishes::{Finished, Thing},
         gift,
     },
-    services::{friends::Sent, local_date, optins, year},
+    services::{cuts::{cut, Cut}, friends::Sent, local_date, optins, year},
 };
 
 /// What `visit-answer` can have the site say.
@@ -283,6 +284,16 @@ impl App {
                 self.test_trophies();
                 self.test_state()
             }
+            // The Minecraft page in a drawn state, with made-up packs and friends.
+            "minecraft" => {
+                let i = self.features.iter().position(|f| f.id() == "minecraft").ok_or("No Minecraft feature.")?;
+                let mut cx = Cx { tasks: &mut self.tasks, notes: &mut self.notes, settings: &mut self.settings, egui: ctx, friends: &[] };
+                self.features[i].test_show(first.unwrap_or_default(), &mut cx)?;
+                self.friends.make_up(6);
+                self.friends.test_playing(&["Jo", "Kim"]);
+                self.go(Page::Feature(i));
+                self.test_state()
+            }
             "friends" => {
                 let n: usize = number(first, MOST_FRIENDS)?;
                 self.need_buddy()?;
@@ -466,7 +477,11 @@ impl App {
             "poker" => {
                 self.need_buddy()?;
                 let state = one_of(first, &crate::shell::games::Games::HOLDEM_STATES, |s| s.to_string(), "state")?;
-                self.games.test_holdem(state, &mut self.settings, &mut self.friends);
+                // "lesson 3": its third step.
+                let step = words.next().filter(|_| state == "lesson");
+                let step = step.map(|w| number(Some(w), 5u8)).transpose()?;
+                let state = step.map_or_else(|| state.to_owned(), |n| format!("{state}{n}"));
+                self.games.test_holdem(&state, &mut self.settings, &mut self.friends);
                 self.go(Page::Holdem);
                 self.test_state()
             }
@@ -639,7 +654,7 @@ impl App {
         Ok(json!({
             "page": self.page_id(self.page),
             "first_meeting": self.covered(),
-            "sharing_choices": !optins::unseen(settings).is_empty(),
+            "sharing_choices": !cut(Cut::SharingPage) && !optins::unseen(settings).is_empty(),
             "simple": super::simple::simple(settings),
             "buddy": buddy,
             "shells": igloo.shells,

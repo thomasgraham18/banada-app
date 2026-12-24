@@ -205,6 +205,9 @@ pub fn bounce(ui: &Ui, response: &egui::Response) -> f32 {
 /// The three buttons share one drawing: an outline, a mono label in
 /// capitals with wide letter spacing, a glow that grows on hover, and a
 /// focus ring for the keyboard. None of them is filled.
+/// How round a filled call to action is.
+const FILLED_RADIUS: u8 = 10;
+
 fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Option<f32>, by: f32) -> bool {
     let enabled = enabled && ui.is_enabled();
     let (font, spacing, height, pad, min_width, color, line) = match kind {
@@ -215,7 +218,10 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Optio
     let color = if enabled { color } else { crate::pal::muted().gamma_multiply(0.7) };
     let font = FontId::new(font.size * by, font.family);
     let (height, pad, min_width) = (height * by, pad * by, min_width * by);
-    let job = spaced_job(&label.to_uppercase(), font, color, spacing);
+    // In Banada itself the one call to action is filled, on every page.
+    let filled = enabled && kind == ButtonKind::Primary && !crate::neon::on();
+    let ink = if filled { crate::pal::on_fill() } else { color };
+    let job = spaced_job(&label.to_uppercase(), font, ink, spacing);
     let galley = ui.painter().layout_job(job);
     // Letter spacing also follows the last letter; leave it out when centring.
     let text_width = galley.size().x - galley.job.sections[0].format.extra_letter_spacing;
@@ -241,14 +247,22 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Optio
     let pressed = enabled && response.is_pointer_button_down_on();
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        let round = if !crate::neon::on() {
+        let round = if filled {
+            FILLED_RADIUS
+        } else if !crate::neon::on() {
             0
         } else if kind == ButtonKind::Primary {
             crate::neon::CALL_RADIUS
         } else {
             crate::neon::RADIUS
         };
-        if enabled {
+        if filled {
+            crate::fit::soft(painter, rect, f32::from(round), color.gamma_multiply((0.53 + 0.27 * hover) * look().glow), 14.0, false);
+            painter.rect_filled(rect, round, color);
+            if pressed {
+                painter.rect_filled(rect, round, look().ground.gamma_multiply(0.18));
+            }
+        } else if enabled {
             let fill = if pressed { 0.16 } else { 0.07 * hover };
             if fill > 0.0 {
                 painter.rect_filled(rect, round, color.gamma_multiply(fill));
@@ -270,10 +284,10 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Optio
             painter.rect_stroke(rect.expand(3.0), round, Stroke::new(1.0, look().accent_hover), StrokeKind::Outside);
         }
         let pos = egui::pos2(rect.center().x - text_width / 2.0, rect.center().y - galley.size().y / 2.0);
-        if enabled && kind == ButtonKind::Primary {
+        if enabled && !filled && kind == ButtonKind::Primary {
             paint::glow_galley(painter, pos, &galley, crate::pal::coral_glow());
         }
-        painter.galley(pos, galley, color);
+        painter.galley(pos, galley, ink);
     }
     if enabled {
         response.on_hover_cursor(CursorIcon::PointingHand).clicked()
@@ -282,8 +296,8 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Optio
     }
 }
 
-/// The one call to action of a screen ("ENTER →", "INSTALL"): outlined in
-/// coral, glowing. At most one per screen; use `secondary_button` or
+/// The one call to action of a screen ("ENTER →", "INSTALL"): filled
+/// with coral (outlined in Admin). At most one per screen; use `secondary_button` or
 /// `small_button` for the rest.
 pub fn primary_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     button(ui, label, enabled, ButtonKind::Primary, None, 1.0)

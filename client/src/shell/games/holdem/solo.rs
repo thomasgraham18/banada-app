@@ -20,6 +20,7 @@ use super::{
     controls::{self, Controls},
     felt::{Felt, Scene, Seat},
     guide,
+    lesson::Lesson,
     lines::{self, Event},
     words,
 };
@@ -70,6 +71,8 @@ pub struct SoloTable {
     ending: bool,
     /// The list of hands between games.
     hands: bool,
+    /// The first-time explanation.
+    lesson: Lesson,
     leaving: bool,
     /// Choosing who to play, though a game is over.
     choosing: bool,
@@ -93,6 +96,7 @@ impl Default for SoloTable {
             opponents: 4,
             ending: false,
             hands: false,
+            lesson: Lesson::default(),
             leaving: false,
             choosing: false,
         }
@@ -287,6 +291,23 @@ impl SoloTable {
         save.poker.explained && save.poker.solo.as_ref().is_some_and(|s| !s.over())
     }
 
+    /// The lesson is on: it has not been read yet.
+    pub fn learning(desk: &Desk) -> bool {
+        !desk.igloo.get().poker.explained
+    }
+
+    /// The lesson has been read, or skipped.
+    pub fn learned(ui: &egui::Ui, desk: &mut Desk) {
+        desk.igloo.update(|s| s.poker.explained = true);
+        ui.ctx().request_repaint();
+    }
+
+    /// UI testing and debug builds: the lesson at `step` (0 to 4).
+    #[cfg(any(debug_assertions, feature = "ui-testing"))]
+    pub fn lesson_at(&mut self, step: usize) {
+        self.lesson.go(step, 0.0);
+    }
+
     /// "Leave game" was pressed: are you sure?
     pub fn leaving(&self) -> bool {
         self.leaving
@@ -298,39 +319,41 @@ impl SoloTable {
 
     /// `ui` is the whole page, under which the top row is drawn already.
     /// `list`: the table's list of hands is open.
-    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], list: &mut bool, time: f64) {
+    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], list: &mut bool, time: f64) -> Option<Nav> {
         let stage = tt::Stage::new(ui.ctx(), ui.max_rect());
         let save = desk.igloo.get();
         let at_table = save.poker.explained && save.poker.solo.as_ref().is_some_and(|s| !s.over() || self.ending);
         if at_table {
             self.table(ui, &stage, desk, list, time);
-            return;
+            return None;
         }
-        below(ui, &stage, |ui, page| {
-            if !desk.igloo.get().poker.explained {
-                if guide::explain(ui, page, &desk.dressed(), &desk.name(), desk.moves) {
-                    desk.igloo.update(|s| s.poker.explained = true);
-                    ui.ctx().request_repaint();
-                }
-                return;
+        if Self::learning(desk) {
+            let aurora = desk.igloo.get().uses(Item::CardBacks);
+            if self.lesson.show(ui, &desk.dressed(), &desk.name(), aurora, desk.moves, time) {
+                Self::learned(ui, desk);
             }
+            return None;
+        }
+        let mut odds = false;
+        below(ui, &stage, |ui, page| {
             tt::column(ui, page, 760.0, |ui| {
-                let label = if self.hands { "Back to the table" } else { "Hands, best to worst" };
-                if tt::button(ui, page, label, "", tt::Weight::Other, true, 250.0, desk.moves) {
-                    self.hands = !self.hands;
+                if tt::button(ui, page, "Hands, best to worst", "", tt::Weight::Other, true, 250.0, desk.moves) {
+                    self.hands = true;
                     ui.ctx().request_repaint();
                 }
-                tt::gap(ui, page, 8.0);
-                if self.hands {
-                    guide::hands(ui, page);
-                    return;
+                if self.hands && guide::hands(ui.ctx(), &stage, None) {
+                    self.hands = false;
+                    ui.ctx().request_repaint();
                 }
+                odds = odds_link(ui, desk.settings.get());
+                tt::gap(ui, page, 8.0);
                 match &desk.igloo.get().poker.solo {
                     Some(s) if s.over() && !self.choosing => self.result(ui, page, desk, time),
                     _ => self.setup(ui, page, desk, friends, time),
                 }
             });
         });
+        odds.then_some(Nav::Go(Page::Fair))
     }
 
     fn start(&mut self, desk: &mut Desk, others: Vec<Pal>, time: f64) {
@@ -504,7 +527,7 @@ impl SoloTable {
             },
         };
         let save = desk.igloo.get();
-        let scene = Scene { view: &view, mine: Some(&own), seats: &seats, walrus: &walrus, aurora: save.uses(Item::CardBacks), moves: desk.moves, time, clock: None, trouble: None };
+        let scene = Scene { view: &view, mine: Some(&own), seats: &seats, walrus: &walrus, aurora: save.uses(Item::CardBacks), moves: desk.moves, time, clock: None, trouble: None, light: None };
         self.felt.draw(ui, stage, &scene, list);
         if self.leaving {
             self.leave(ui, stage, desk);
@@ -664,6 +687,7 @@ pub fn set_up(state: &str, igloo: &mut Igloo, settings: &mut SettingsStore, frie
         friends.make_up(5);
     }
     let locked = state == "locked";
+    let lesson = state.starts_with("lesson");
     settings.update(|s| {
         s.buddy.gradual = Some(locked);
         if locked {
@@ -675,7 +699,7 @@ pub fn set_up(state: &str, igloo: &mut Igloo, settings: &mut SettingsStore, frie
     let solo = (1u64..3000).find_map(|seed| preview_game(state, seed, seated(myself(settings.get()), cast(&pals, &settings.get().buddy.name, seed, 5))));
     igloo.update(|s| {
         s.today.poker_solo = false;
-        s.poker.explained = true;
+        s.poker.explained = !lesson;
         s.poker.pals = pals;
         s.poker.solo = solo;
         // A finished one is paid and counted like any other.

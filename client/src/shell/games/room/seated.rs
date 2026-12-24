@@ -4,7 +4,7 @@
 use banada_core::{
     buddy::Friend,
     pot::MOST_SEATS,
-    rooms::{Ask, RoomView},
+    rooms::{Ask, GameKind, RoomView},
 };
 use banada_ui::{self as kit, buddy::Dressed, space, text, text_strong};
 use eframe::egui::{self, RichText};
@@ -36,13 +36,7 @@ impl GameRoom {
         });
         ui.add_space(space::M);
         if leave {
-            if id >= SOLO {
-                self.solo.retain(|r| r.id != id);
-                self.save_solo();
-            } else {
-                self.send(Ask::Leave { room: id });
-            }
-            self.at = None;
+            self.leave(id);
             return;
         }
         if room.settling {
@@ -86,13 +80,10 @@ impl GameRoom {
             return;
         }
         if room.over && kit::secondary_button(ui, "Copy result", true) {
-            let me = desk.settings.get().account.as_ref().map_or("A friend", |a| a.name.as_str());
-            let names: Vec<&str> = faces.iter().enumerate().map(|(i, f)| if room.your == Some(i) { me } else { f.name.as_str() }).collect();
-            ui.ctx().copy_text(result_words(kind.name, &names, &room.winners));
+            copy_result(ui, desk, &room, kind, &faces);
         }
         if room.over && id >= SOLO && kit::primary_button(ui, "Play again", true) {
-            let options = self.solo.iter().find(|r| r.id == id).map_or(Value::Null, |r| r.save().options().clone());
-            self.open_solo(room.game, options, desk, friends);
+            self.again(id, desk, friends);
             return;
         }
         let Some(view) = &room.view else { return };
@@ -112,17 +103,47 @@ impl GameRoom {
             moves: desk.moves,
         };
         if let Some(m) = screen.show(ui, &table) {
-            if id >= SOLO {
-                if let Some(r) = self.solo.iter_mut().find(|r| r.id == id) {
-                    r.play(ME, &m, now_ms(), &mut dice);
-                    self.save_solo();
-                    ui.ctx().request_repaint();
-                }
-            } else {
-                self.send(Ask::Play { room: id, m });
-            }
+            self.played(ui.ctx(), id, m);
         }
     }
+
+    /// Send or make a move at table `id`.
+    pub(super) fn played(&mut self, ctx: &egui::Context, id: u64, m: Value) {
+        if id >= SOLO {
+            if let Some(r) = self.solo.iter_mut().find(|r| r.id == id) {
+                r.play(ME, &m, now_ms(), &mut dice);
+                self.save_solo();
+                ctx.request_repaint();
+            }
+        } else {
+            self.send(Ask::Play { room: id, m });
+        }
+    }
+
+    /// Give up the seat at table `id`, and go back to the list.
+    pub(super) fn leave(&mut self, id: u64) {
+        if id >= SOLO {
+            self.solo.retain(|r| r.id != id);
+            self.save_solo();
+        } else {
+            self.send(Ask::Leave { room: id });
+        }
+        self.at = None;
+    }
+
+    /// The same game against buddies once more.
+    pub(super) fn again(&mut self, id: u64, desk: &Desk, friends: &[Friend]) {
+        let Some(game) = self.room(id).map(|r| r.game) else { return };
+        let options = self.solo.iter().find(|r| r.id == id).map_or(Value::Null, |r| r.save().options().clone());
+        self.open_solo(game, options, desk, friends);
+    }
+}
+
+/// Put the result on the clipboard, in words.
+pub(super) fn copy_result(ui: &egui::Ui, desk: &Desk, room: &RoomView, kind: &GameKind, faces: &[SeatFace]) {
+    let me = desk.settings.get().account.as_ref().map_or("A friend", |a| a.name.as_str());
+    let names: Vec<&str> = faces.iter().enumerate().map(|(i, f)| if room.your == Some(i) { me } else { f.name.as_str() }).collect();
+    ui.ctx().copy_text(result_words(kind.name, &names, &room.winners));
 }
 
 /// "Chess in Banada: Sam beat Jo.", to paste somewhere.
@@ -155,7 +176,8 @@ pub(super) fn face(room: &RoomView, i: usize, desk: &Desk, friends: &[Friend]) -
         None if seat.buddy => ("A buddy".to_owned(), Some(Dressed::plain(buddy::of(desk.settings.get()).buddy))),
         None => ("A friend".to_owned(), None),
     };
-    SeatFace { name, dressed, buddy: seat.buddy, away: seat.away, standing: friend.filter(|_| !you).and_then(|f| f.card.shown(f.standing)) }
+    let owner = friend.filter(|_| seat.buddy && !you).map(|f| lineup::owner(f).to_owned());
+    SeatFace { name, dressed, buddy: seat.buddy, owner, away: seat.away, standing: friend.filter(|_| !you).and_then(|f| f.card.shown(f.standing)) }
 }
 
 /// The seats before the start.

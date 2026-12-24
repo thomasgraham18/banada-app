@@ -111,6 +111,15 @@ fn shares_line(save: &IglooSave, room: &RoomView, stake: u32, kind: &GameKind) -
     (!free).then(|| money::win_words(save, stake, unit, free, paid, all_in))
 }
 
+/// What is asked before a seat that was paid for is given up.
+pub(super) fn leave_words(save: &IglooSave, stake: u32) -> String {
+    match own(save, stake) {
+        Some(h) if !h.free => format!("Leave and lose your {} shells?", h.put().words()),
+        Some(_) => "Leave the game?".to_owned(),
+        None => "Leave and lose your seat?".to_owned(),
+    }
+}
+
 /// Why `stake` can't be put down from this purse now.
 fn why_not(save: &IglooSave, stake: u32) -> Option<String> {
     if stake == 0 || money::can_pay(save, stake) {
@@ -303,17 +312,22 @@ impl GameRoom {
             }
             return false;
         }
-        let lose = match own(save, stake) {
-            Some(h) if !h.free => format!("Leave and lose your {} shells?", h.put().words()),
-            Some(_) => "Leave the game?".to_owned(),
-            None => "Leave and lose your seat?".to_owned(),
-        };
+        let lose = leave_words(save, stake);
         let leave = kit::secondary_button(ui, &lose, true);
         if kit::secondary_button(ui, "Stay", true) || leave {
             self.pots.leaving = None;
             ui.ctx().request_repaint();
         }
         leave
+    }
+
+    /// `pot_header`'s lines as plain words, for a game that draws the whole
+    /// window.
+    pub(super) fn pot_words(&self, save: &IglooSave, room: &RoomView, kind: &GameKind, stake: u32) -> Vec<String> {
+        if room.over {
+            return self.pots.ends.get(&room.id).map(money::came_to).into_iter().collect();
+        }
+        pot_line(save, room, stake).into_iter().chain(shares_line(save, room, stake, kind)).collect()
     }
 
     /// What a pot table says above its seats or its board.

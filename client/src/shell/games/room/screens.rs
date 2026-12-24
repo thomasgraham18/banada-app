@@ -8,6 +8,7 @@ use eframe::egui::{self, Color32, Painter, Rect};
 use serde_json::Value;
 
 use super::super::pictures;
+use crate::games::save::IglooSave;
 
 mod fleet;
 mod cards;
@@ -24,6 +25,8 @@ pub struct SeatFace {
     pub dressed: Option<Dressed>,
     /// The buddy plays this seat.
     pub buddy: bool,
+    /// Whose buddy that is, if a friend's.
+    pub owner: Option<String>,
     pub away: bool,
     /// A friend's level, if theirs is known.
     pub standing: Option<banada_core::buddy::Standing>,
@@ -61,6 +64,46 @@ pub trait Screen {
     fn roomy(&self) -> bool {
         false
     }
+
+    /// The started game takes the whole window, as Igloo 21's full table
+    /// does: no menu at the left, and its own top row (`show_whole`).
+    fn whole_window(&self) -> bool {
+        false
+    }
+
+    /// `show` for such a game: it also draws what the room would have put
+    /// round it (`host`), and says what was asked of the room.
+    fn show_whole(&mut self, ui: &mut egui::Ui, table: &Seated, _host: &Host) -> (Option<Value>, Option<Asked>) {
+        (self.show(ui, table), None)
+    }
+}
+
+/// What the room has for a game that draws the whole window.
+pub struct Host<'a> {
+    /// For the purse in the top row.
+    pub save: &'a IglooSave,
+    /// Leaving the table, while it can be left.
+    pub leave: Option<Leave>,
+    /// Another game against buddies can be begun.
+    pub again: bool,
+    /// The game is over: its result can be copied.
+    pub copy: bool,
+    /// What a table for the pot says.
+    pub pot: Vec<String>,
+}
+
+pub struct Leave {
+    pub words: &'static str,
+    /// What is asked before it, where leaving costs shells.
+    pub sure: Option<String>,
+}
+
+/// What a whole-window game asks of the room.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Asked {
+    Leave,
+    Again,
+    CopyResult,
 }
 
 /// How a game looks in the list.

@@ -276,7 +276,7 @@ pub(super) fn show(buddy: &BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, s
     // Achievements.
     heading(ui, fit, 0.0, y + 10.0, kit::accent(), "Achievements");
     let all = feats_shown(&me.save.feats).count();
-    let of = format!("{} of {all}, nearest first", me.save.feats.len());
+    let of = format!("{} of {all} won", me.save.feats.len());
     fit.label(&painter, width, y + 10.0, Align::Max, 16.0, kit::pal::amber(), &of);
     y += 38.0;
     let columns = if small { ((width / 300.0) as usize).clamp(2, 4) } else { 6 };

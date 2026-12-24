@@ -516,7 +516,7 @@ impl FriendsSide {
         let clock = whole.map(|whole| (left as f32 / whole, left.div_ceil(1000), own));
         let settings = matches!(problem, Some(Problem::SignedOut | Problem::NoCard));
         let trouble_line = problem.map(|p| (trouble_words(p), if settings { "Open Settings" } else { "Try again" }));
-        let scene = Scene { view, mine: answer.mine.as_ref(), seats: &seats, walrus: &walrus, aurora: desk.igloo.get().uses(Item::CardBacks), moves: desk.moves, time, clock, trouble: trouble_line };
+        let scene = Scene { view, mine: answer.mine.as_ref(), seats: &seats, walrus: &walrus, aurora: desk.igloo.get().uses(Item::CardBacks), moves: desk.moves, time, clock, trouble: trouble_line, light: None };
         let mut nav = None;
         if self.felt.draw(ui, stage, &scene, list).trouble {
             if settings {

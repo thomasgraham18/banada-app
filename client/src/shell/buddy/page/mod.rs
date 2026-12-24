@@ -131,16 +131,11 @@ impl BuddyUi {
     /// The tabs under the bar; the Collection says what it is beside them.
     fn tabs(&mut self, ui: &mut egui::Ui, sheet: &Sheet) -> Option<Nav> {
         let (fit, y) = (sheet.fit, tabs_y(sheet));
-        let wide = match (sheet.arrangement, self.tab) {
-            (Arrangement::Small, _) => 520.0,
+        // In one place on every page, so that the next press finds it there.
+        let (x, wide) = match sheet.arrangement {
+            Arrangement::Small => (0.0, 520.0),
             // A little of the gap before the card too, for small windows.
-            (Arrangement::Full, Tab::Today) => today::left_width(sheet) + 20.0,
-            (Arrangement::Full, _) => 580.0,
-        };
-        // The story and about pages are centred, and so are their tabs.
-        let (x, wide) = match self.tab {
-            Tab::Story | Tab::About => ((sheet.size.x - 520.0) / 2.0, 520.0),
-            _ => (0.0, wide),
+            Arrangement::Full => (0.0, today::left_width(sheet) + 20.0),
         };
         let names = Tab::ALL.map(Tab::label);
         if let Some(i) = fit.segmented(ui, fit.rect(x, y, wide, TABS_TALL), &names, self.tab as usize) {

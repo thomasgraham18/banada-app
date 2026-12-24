@@ -27,7 +27,8 @@ struct Built {
 fn built(painter: &Painter, places: &Places) -> Arc<Built> {
     let id = Id::unique("full-table-ice");
     let pixels = painter.ctx().pixels_per_point();
-    let same = |b: &Built| b.places.rect == places.rect && b.pixels == pixels;
+    // The doorway too: Kings of the Ice stands a smaller one in the same room.
+    let same = |b: &Built| (b.places.rect, b.places.yb, b.places.arch) == (places.rect, places.yb, places.arch) && b.pixels == pixels;
     if let Some(built) = painter.ctx().data(|d| d.get_temp::<Arc<Built>>(id)).filter(|b| same(b)) {
         return built;
     }
@@ -315,7 +316,7 @@ fn shaded(places: &Places, outline: &[Pos2], middle: Pos2, rings: u32, color: im
 
 /// The soft shadow the table throws: its outline drawn further and further out,
 /// fainter as a blur would.
-fn shadow(places: &Places, outline: &[Pos2]) -> Shape {
+pub(in crate::shell::games) fn shadow(places: &Places, outline: &[Pos2]) -> Shape {
     // The drawing's blur of 50 and fall of 24 on a picture 1.25 times as fine
     // as the screen: a spread of 20 units, 19 down.
     const RINGS: [(f32, f32); 7] = [(-34.0, 0.955), (-18.0, 0.816), (-8.0, 0.655), (0.0, 0.5), (10.0, 0.309), (24.0, 0.115), (44.0, 0.0)];

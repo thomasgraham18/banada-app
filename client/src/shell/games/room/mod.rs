@@ -30,6 +30,7 @@ mod pot;
 #[cfg(feature = "ui-testing")]
 mod pretend;
 mod seated;
+mod whole;
 #[cfg(test)]
 mod random;
 pub mod screens;
@@ -449,6 +450,10 @@ impl GameRoom {
         self.tick_solo(ui.ctx());
         let mut nav = None;
         egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
+            if let Some(id) = self.whole_table() {
+                self.whole(ui, id, desk, friends);
+                return;
+            }
             // In a low window the bar gives its room to the board.
             let low = ui.available_height() < LOW_ROOM;
             if let Some(id) = self.roomy_table(low) {

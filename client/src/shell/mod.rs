@@ -11,6 +11,7 @@ mod check_page;
 mod credits;
 mod home;
 mod optins_page;
+mod pc_tools;
 mod player;
 mod settings_page;
 mod sign_in;
@@ -54,6 +55,7 @@ use crate::{
         jam::Jam,
         games_running::GameWatch,
         playtime::Playtime,
+        cuts::{cut, Cut},
         optins,
         doorbell::Doorbell,
         friends::{self, CardTable, Friends, Mine},
@@ -99,6 +101,8 @@ pub enum Page {
 /// Something a page asks the shell to do (collected while drawing).
 pub enum Nav {
     Go(Page),
+    /// Back from a PC tool: Settings, on This PC.
+    ThisPc,
     /// Something moved, put out or put away in Home's Arrange mode.
     Yard(crate::games::yard::Change),
     /// Press a feature card's button (index into `features`).
@@ -180,6 +184,8 @@ pub struct App {
     jam: Jam,
     /// Per friend: the Jam last told of, and when.
     jams_told: std::collections::HashMap<String, (banada_core::jam::JamLink, Instant)>,
+    /// Hands won at Igloo 21 when last looked, to see the next one.
+    hands_won: Option<u64>,
     /// Signing in with Discord.
     account: Account,
     buddy: buddy::BuddyUi,
@@ -293,6 +299,7 @@ impl App {
                 notes: &mut notes,
                 settings: &mut settings,
                 egui: &cc.egui_ctx,
+                friends: &[],
             };
             features::all(&mut cx)
         };
@@ -325,6 +332,7 @@ impl App {
             voice: Default::default(),
             jam: Default::default(),
             jams_told: Default::default(),
+            hands_won: None,
             account,
             buddy: Default::default(),
             snow_run: Default::default(),
@@ -644,6 +652,7 @@ impl App {
             tasks,
             notes,
             settings,
+            friends,
             ..
         } = self;
         let mut cx = Cx {
@@ -651,6 +660,7 @@ impl App {
             notes,
             settings,
             egui: ctx,
+            friends: friends.others(),
         };
         for feature in features.iter_mut() {
             feature.poll(&mut cx);
@@ -851,7 +861,7 @@ impl App {
         let shares = shares_song(settings);
         // While sharing a Jam, also to see when the music has stopped.
         let hosting = self.jam.link().is_some();
-        let listens = !crate::services::pretend::on() && (shares || hosting || (!self.hidden && (dances || !settings.skip_player)));
+        let listens = !crate::services::pretend::on() && (shares || hosting || (!self.hidden && (dances || settings.show_player)));
         self.media.listen(listens, self.hidden, || {
             let ctx = ctx.clone();
             Box::new(move || ctx.request_repaint())
@@ -1122,6 +1132,10 @@ impl App {
                 ctx.request_repaint_after(again);
             }
         }
+        let won = self.games.igloo.get().stats.twentyone.won();
+        if self.hands_won.replace(won).is_some_and(|had| won > had) {
+            self.buddy.did(&Deed::CardHand, &mut self.settings, &mut self.notes);
+        }
         // After `hidden`: the seat it gives up is said at once.
         let cards = self.games.poll_table(ctx, self.friends.others(), self.friends.crown(), &mut self.notes);
         let holdem = self.games.poll_holdem(ctx, self.friends.others(), &mut self.notes);
@@ -1217,7 +1231,7 @@ impl App {
     /// same switch turns both off.
     fn taskbar_music(&mut self, ctx: &egui::Context) {
         let Some(taskbar) = &mut self.taskbar else { return };
-        let on = !self.settings.get().skip_player;
+        let on = self.settings.get().show_player;
         for command in taskbar.pressed() {
             if on {
                 self.media.send(command);
@@ -1375,7 +1389,7 @@ impl eframe::App for App {
             return;
         }
         // Then, never on top of those: the sharing choices not asked yet.
-        let unasked = optins::unseen(self.settings.get());
+        let unasked = if cut(Cut::SharingPage) { Vec::new() } else { optins::unseen(self.settings.get()) };
         if !unasked.is_empty() {
             ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
             self.choices.show(ui, &mut self.settings, &unasked);
@@ -1408,9 +1422,9 @@ impl eframe::App for App {
         // draw on a transparent frame).
         ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
 
-        // Igloo 21 takes the whole window, without the signpost on the left.
-        // It is painted last: Home's village goes on behind it.
-        let post = (!wrapping && self.page != Page::Igloo21).then(|| self.signpost_room(ui));
+        // Igloo 21, Hold'em and a game of chess take the whole window, without the
+        // signpost on the left. It is painted last: Home's village goes on behind it.
+        let post = (!wrapping && !self.games.whole_window(self.page)).then(|| self.signpost_room(ui));
         let beside = post.map_or(0.0, |(room, _)| room.width());
         let mut nav = None;
 
@@ -1427,7 +1441,7 @@ impl eframe::App for App {
 
         // The music player, under the page. Not under the games, which need the
         // room and the player's whole attention.
-        if !wrapping && !self.settings.get().skip_player && !is_game(self.page) {
+        if !wrapping && self.settings.get().show_player && !is_game(self.page) {
             if let Some(track) = self.media.track() {
                 // Only with friends to share it with, and not while hiding.
                 self.player.jam = may_host(self.settings.get(), self.friends.others()).then(|| self.jam.link().is_some());
@@ -1435,7 +1449,7 @@ impl eframe::App for App {
                 // Only for a signed-in friend: that is how the bot knows
                 // whose voice channel to join.
                 let signed_in = self.settings.get().account.as_ref().is_some_and(|a| a.approved);
-                self.player.voice = signed_in.then(|| player::VoiceButton { busy: self.voice.busy(), note: self.voice.note() });
+                self.player.voice = (signed_in && !cut(Cut::PlayInVoice)).then(|| player::VoiceButton { busy: self.voice.busy(), note: self.voice.note() });
                 if let Some(command) = self.player.show(ui, &track) {
                     self.media.send(command);
                     ctx.request_repaint();
@@ -1502,6 +1516,7 @@ impl eframe::App for App {
             notes,
             settings,
             egui: &ctx,
+            friends: friends.others(),
         };
         match page {
             _ if wrapping => wrapped.show(ui, cx.settings, buddy.moves()),
@@ -1515,7 +1530,7 @@ impl eframe::App for App {
                 let burst = games.village.burst(cx.settings.get().may_disturb() && !friends.others().is_empty());
                 nav = home::show(ui, beside, features, &mut cx, content, buddy, games.igloo.get(), &games.stall.shelf(), friends, self.media.song(), self.jam.link().is_some(), account, parcel, playing, burst, games.haul(), games.room.new_at_the_table()).or(nav);
             }
-            Page::Hours => hours_page::show(ui, &mut self.hours, cx.settings),
+            Page::Hours => nav = hours_page::show(ui, &mut self.hours, cx.settings, true, winutil).or(nav),
             Page::Activity => {
                 let repaint = ctx.clone();
                 past_help.look(move || repaint.request_repaint());
@@ -1561,6 +1576,10 @@ impl eframe::App for App {
 
         match nav {
             Some(Nav::Go(page)) => self.go(page),
+            Some(Nav::ThisPc) => {
+                self.go(Page::Settings);
+                self.settings_tab = settings_page::Tab::Pc;
+            }
             Some(Nav::Unwrap) => {
                 self.wrapped.unwrap();
                 ctx.request_repaint();
@@ -1584,6 +1603,7 @@ impl eframe::App for App {
                     tasks,
                     notes,
                     settings,
+                    friends,
                     ..
                 } = self;
                 let mut cx = Cx {
@@ -1591,6 +1611,7 @@ impl eframe::App for App {
                     notes,
                     settings,
                     egui: &ctx,
+                    friends: friends.others(),
                 };
                 if features[i].card_action(&mut cx) {
                     self.go(Page::Feature(i));
@@ -1602,6 +1623,7 @@ impl eframe::App for App {
                     tasks,
                     notes,
                     settings,
+                    friends,
                     ..
                 } = self;
                 let mut cx = Cx {
@@ -1609,6 +1631,7 @@ impl eframe::App for App {
                     notes,
                     settings,
                     egui: &ctx,
+                    friends: friends.others(),
                 };
                 if features[i].start_update(&entry_id, &mut cx) {
                     self.go(Page::Feature(i));
@@ -1621,6 +1644,7 @@ impl eframe::App for App {
                     tasks,
                     notes,
                     settings,
+                    friends,
                     ..
                 } = self;
                 let mut cx = Cx {
@@ -1628,6 +1652,7 @@ impl eframe::App for App {
                     notes,
                     settings,
                     egui: &ctx,
+                    friends: friends.others(),
                 };
                 if features[i].play(&entry_id, &mut cx) {
                     self.go(Page::Feature(i));
@@ -1761,12 +1786,12 @@ const JAM_AGAIN: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 /// May this PC share a Jam? Its card has to go out, to friends who may see it,
 /// and not while hiding.
 fn may_host(settings: &crate::services::settings::Settings, friends: &[banada_core::buddy::Friend]) -> bool {
-    may_tell(settings) && !friends.is_empty()
+    !cut(Cut::SpotifyJam) && may_tell(settings) && !friends.is_empty()
 }
 
 /// The friends hosting a Jam: key, name and link.
 pub fn hosts(friends: &[banada_core::buddy::Friend]) -> Vec<(String, String, banada_core::jam::JamLink)> {
-    friends.iter().filter(|f| f.here).filter_map(|f| Some((f.key.clone(), buddy::lineup::owner(f).to_owned(), f.jam.clone()?))).collect()
+    friends.iter().filter(|f| f.here && !cut(Cut::SpotifyJam)).filter_map(|f| Some((f.key.clone(), buddy::lineup::owner(f).to_owned(), f.jam.clone()?))).collect()
 }
 
 /// Who sat down at a card table, in a title and a line.
@@ -2231,6 +2256,7 @@ mod tests {
             notes: &mut notes,
             settings: &mut settings,
             egui: &ctx,
+            friends: &[],
         };
         // The same pack id in two features is two different things.
         let mut features: Vec<Box<dyn Feature>> = vec![

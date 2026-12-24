@@ -26,18 +26,45 @@ Semantic Versioning.
   name and rank before Banada opens instead of hatching one.
 
 ### Changed
+- Buying many levels at once asks first when it takes more than half your shells, and says what is left.
+- The main button looks the same on every page: filled coral.
+- The bar at the top of your buddy's pages has Brick by Brick, the Pantry and the Snow Market, with their names
+  in the smallest window too. Your buddy and the game room have their own signs at the left.
+- The lifebuoy at the bottom left says "Help" now.
+- Game hours has a new look: your hours in big, a bar for each month you can click to see its games, and buttons at the top to get to the other PC tools.
+- **Kings of the Ice has a new table:** a board of ice with the other buddy in the igloo doorway behind it,
+  yours beside it, and the seldom-used things under More. The menu steps aside while you play.
 - **The sidebar is a signpost now.** Seven signs with pictures: Home, your buddy, Games, Minecraft, Mods, Files and
-  Movies. Your buddy stands in the snow at the bottom on every page. On Home the village runs on behind it.
+  Movies. Your buddy stands in the snow at the bottom, unless it is on the page already. On Home the village runs on behind it.
 - Games have their own sign. Downloads and Send files share one, called Files, with a switch between them.
 - Activity is a small bell at the bottom, beside Request help and Settings. It counts what is new.
 - WinUtil and Game hours moved to Settings, under "This PC".
+- **A new Mods page:** your games on the left, each game's mods as crates on shelves, and a toolbox
+  you can drop a crate into (or press the button). An install shows its steps right there, and games
+  from Steam get a Play button.
+- **A new Minecraft page:** your pack is an island of blocks that builds itself while it downloads, with the
+  friends who are playing standing on it, and one big button that gets, updates and plays.
 - Check my PC and Disk space left the sidebar. Open them from Settings, under "This PC".
+- A buddy also grows from winning a hand at Igloo 21, once a day. That takes the place of "Use a tool".
+- The music player at the bottom is off until you tick it in Settings. Your buddy still dances.
+- Fair games, the page with the odds, is now a link in the rules of Igloo 21 and Hold'em.
 - King's Bounty at Igloo 21 pays more: 6 to 1 for any 20, 30 to 1 for a suited pair, and 500 to 1 for two
   star kings when Mr. Walrus has blackjack.
 - Some games are put away for more work. Your scores, trophies and saves are kept.
 - Igloo 21 for the pot stands next to Igloo 21 in Mr. Walrus's game room.
+- The first time at Igloo Hold'em, your buddy shows you the rules at the table itself, in five steps.
+  The list of best hands shows the cards that make each one.
+
+### Removed
+- The seven achievements for looking after your PC. If you won one, you keep it.
+- The PC card, and the line about what you install or update.
+- The "What do you want to share?" page. Your song and your game on Discord are still in Settings.
+- Spotify Jam invites, and "Play in voice" on the music player. In Discord, Banada Bot's /play does the same.
 
 ### Fixed
+- The button that buys as many levels as you can now shows its price in a small window too, and it's gone when it would only buy one.
+- The card for your first million says you made it, not that you still have it.
+- Your Collection counts the achievements you've won, instead of saying "nearest first" above them.
 - Pressing Cancel while a pack is updating or being repaired now keeps the version you had, instead of
   removing it.
 - If your igloo's save can't be read, Banada keeps it, brings back the last good copy and tells you,
