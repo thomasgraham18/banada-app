@@ -468,6 +468,11 @@ impl GameRoom {
             }
             self.side.held.clone_from(&self.closed.held);
             let table = self.at.as_ref().map(|a| a.0).filter(|&id| self.room(id).is_some());
+            if table.is_none() && self.side.boards_open() {
+                fit::bar_in_margin(ui);
+                kit::page_scroll(ui, |ui| nav = self.side.boards(ui, desk, friends));
+                return;
+            }
             if table.is_some() || self.side.open() {
                 // A table, or a side page: the bar, and it under it.
                 let by = fit::comfort(ui.ctx());
@@ -477,7 +482,7 @@ impl GameRoom {
                     ui.add_space(space::M);
                     match table {
                         Some(id) => self.table(ui, id, desk, friends),
-                        None => self.side.show(ui, desk, friends, by),
+                        None => self.side.show(ui, by),
                     }
                 });
                 return;

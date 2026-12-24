@@ -21,9 +21,11 @@ use eframe::egui::{
 };
 
 pub mod ask;
+mod bubble;
 mod button;
 pub mod parts;
 
+pub use bubble::Tail;
 pub use button::{dashed, Button, Kind, Part, Under};
 
 use crate::{
@@ -325,6 +327,19 @@ impl Fit {
         soft(painter, rect, radius, color.gamma_multiply(0.75 * strength), self.len(30.0), false);
         soft(painter, rect, radius, color.gamma_multiply(0.9 * strength), self.len(12.0), false);
         painter.rect_filled(rect, radius, color);
+    }
+
+    /// A neon line things stand on, its light rising a little above it.
+    pub fn ledge(self, painter: &Painter, x0: f32, x1: f32, y: f32, color: Color32) {
+        let glow = color.gamma_multiply(0.2 * look().glow);
+        let mut mesh = Mesh::default();
+        for (at, color) in [(self.pos(x0, y - 24.0), Color32::TRANSPARENT), (self.pos(x1, y - 24.0), Color32::TRANSPARENT), (self.pos(x1, y), glow), (self.pos(x0, y), glow)] {
+            mesh.colored_vertex(at, color);
+        }
+        mesh.add_triangle(0, 1, 2);
+        mesh.add_triangle(0, 2, 3);
+        painter.add(Shape::mesh(mesh));
+        self.neon_line(painter, x0, x1, y, 3.0, color);
     }
 
     /// An outlined card with round corners. `glow`: how strongly it shines

@@ -33,6 +33,13 @@ Semantic Versioning.
   name and rank before Banada opens instead of hatching one.
 
 ### Changed
+- **Your buddy's story is a comic strip now:** each part you've heard is four moving pictures, with a button to play it.
+- **The About page** shows your buddy acting out its six moods. Click one to see its move.
+- **The Boards are a podium** with your friends' buddies standing on it.
+- **Levels are a mountain:** your buddy climbs from camp to camp, one for each rank. Click a camp to see its badge.
+- **Fair games** shows the odds as 100 hands. Dealing thousands yourself and how the cards are dealt have pages of their own.
+- **The Pantry is one kitchen:** drag a treat to your buddy, or press Feed.
+- **The Snow Market has shelves,** and your buddy tries on what you click. The village's things are in five small groups.
 - Movies & shows, Downloads, Send files and Activity have a new look: a poster wall with the picked title beside it,
   one card for the files you choose, and your buddy walking along while things load.
 - Check my PC, Disk space and WinUtil have a new look: what needs a look comes first, each drive shows
