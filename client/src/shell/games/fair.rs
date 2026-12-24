@@ -1,5 +1,6 @@
-//! "Fair games": the odds worked out, what 20 million hands gave, what this PC
-//! has counted, and a simulator to run here. It reads the counters and
+//! "Fair games": the odds worked out, what 20 million hands gave and what this
+//! PC has counted (`odds`), a simulator to run here (`deal`), and how the cards
+//! are dealt and checked (`how`). It reads the counters and
 //! the kept proofs, nothing else: the page has no access to the igloo, its shells or the save.
 
 use std::{
@@ -18,13 +19,18 @@ use banada_core::{
     odds::{self, Holdem, Twentyone, TwentyoneMath, HOLDEM_MADE, HOLDEM_TOTAL, SIM_HOLDEM, SIM_TWENTYONE},
     stats::{self, Stats},
 };
-use banada_ui::{self as kit, mono, space, text, text_strong};
-use eframe::egui::{self, pos2, vec2, Align2, Color32, Pos2, Rect, RichText, Sense, Shape, Stroke};
+use banada_ui::{self as kit, fit::{Arrangement, Button, Fit, Part}, mono, mono_bold, pal, sticker::{self, Sticker}, text, text_strong};
+use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind};
 
-use super::{menu, title_row, Who};
-use crate::{games::save::Kept, services::settings::Settings, shell::{page_frame, Nav, Page}};
+use super::{top_bar, Purse, Who, ALL_GAMES};
+use crate::{games::save::{IglooSave, Kept}, services::settings::Settings, shell::{Nav, Page}};
 
-const SIZES: [(u64, &str); 3] = [(100, "100 hands"), (10_000, "10,000 hands"), (1_000_000, "1 million hands")];
+mod deal;
+mod how;
+mod odds_view;
+
+/// How many hands, its name, and what its tab says.
+const SIZES: [(u64, &str, &str); 3] = [(100, "100 hands", "100"), (10_000, "10,000 hands", "10,000"), (1_000_000, "1 million hands", "1 million")];
 /// The worker tells the page no more often than this.
 const TELL: Duration = Duration::from_millis(50);
 /// Hands between two looks at Stop, and two yields.
@@ -179,9 +185,20 @@ fn work(game: Game, seed: u64, target: u64, stop: &AtomicBool, tell: impl Fn(Upd
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+enum View {
+    #[default]
+    Odds,
+    Deal,
+    How,
+}
+
 #[derive(Default)]
 pub struct Fair {
     game: Game,
+    view: View,
+    /// When the chips came up: they pop in, one after another.
+    shown: Option<f64>,
     size: usize,
     /// The start number typed in; empty for a new one each time.
     seed: String,
@@ -236,33 +253,6 @@ fn date_of(day: &str) -> String {
 type Row = (&'static str, Vec<String>);
 
 const NONE: &str = "-";
-
-fn table(ui: &mut egui::Ui, salt: &str, heads: &[&str], rows: &[Row]) {
-    let wide = ui.available_width();
-    let gap = space::L;
-    let each = ((wide * 0.55 - gap * heads.len() as f32) / heads.len() as f32).clamp(80.0, 150.0);
-    let first = (wide - (each + gap) * heads.len() as f32 - 36.0).clamp(150.0, 300.0);
-    egui::Grid::new(salt).num_columns(heads.len() + 1).spacing(vec2(gap, 7.0)).striped(false).show(ui, |ui| {
-        ui.allocate_space(vec2(first, 1.0));
-        for head in heads {
-            ui.allocate_ui_with_layout(vec2(each, 14.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.set_min_width(each);
-                kit::mono_label(ui, head, 10.5, kit::accent(), 0.12);
-            });
-        }
-        ui.end_row();
-        for (name, numbers) in rows {
-            ui.label(RichText::new(*name).font(text(14.0)).color(kit::pal::text()));
-            for number in numbers {
-                ui.allocate_ui_with_layout(vec2(each, 18.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.set_min_width(each);
-                    ui.label(RichText::new(number).font(mono(13.5)).color(kit::pal::warm_white()));
-                });
-            }
-            ui.end_row();
-        }
-    });
-}
 
 /// The rows of Igloo 21, each with a number from every column that has one.
 fn rows21(columns: &[&dyn Fn(usize) -> Option<String>]) -> Vec<Row> {
@@ -337,234 +327,125 @@ fn yours_holdem(h: &stats::Holdem, i: usize) -> Option<String> {
     (of > 0).then(|| percent(part(n, of)))
 }
 
-fn note(ui: &mut egui::Ui, words: &str) {
-    ui.label(RichText::new(words).font(text(13.0)).color(kit::pal::muted()));
-}
+/// Where the views start under the bar, the title and the tabs; and where the
+/// room's own page is.
+const BODY: f32 = 330.0;
+const BODY_SMALL: f32 = 300.0;
 
 impl Fair {
-    pub fn show(&mut self, ui: &mut egui::Ui, settings: &Settings, counted: &Stats, proofs: &[Kept]) -> Option<Nav> {
+    /// `moves`: Windows wants things to move. `save`: the purse in the bar.
+    pub fn show(&mut self, ui: &mut egui::Ui, settings: &Settings, save: &IglooSave, moves: bool) -> Option<Nav> {
         let mut nav = None;
         if let Some(run) = &mut self.run {
             run.hear();
         }
-        egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
+            kit::fit::bar_in_margin(ui);
             kit::page_scroll(ui, |ui| {
-                nav = menu(ui, Page::Fair, &Who::of(settings), None);
-                ui.add_space(space::S);
-                title_row(ui, "Nothing up his sleeve", "Fair games", |_| {});
-                ui.add_space(space::L);
-                ui.label(RichText::new("The real odds, what millions of hands gave, and what you got yourself.").font(text(15.0)).color(kit::pal::text()));
-                ui.add_space(space::S);
-                let chosen = usize::from(self.game == Game::Holdem);
-                if let Some(i) = kit::segmented(ui, ["Igloo 21", "Hold'em"], chosen, [kit::pal::cards(), kit::pal::holdem()], true) {
-                    self.game = if i == 0 { Game::Twentyone } else { Game::Holdem };
-                    self.run = None;
-                }
-                ui.add_space(space::M);
-                if ui.available_width() >= 1100.0 {
-                    kit::split_wide(ui, 1100.0, 0.55, |ui, side| {
-                        if side == kit::Side::Left {
-                            self.numbers(ui, counted);
-                            ui.add_space(space::M);
-                            self.how(ui);
-                        } else {
-                            self.simulator(ui);
-                            ui.add_space(space::M);
-                            if self.game == Game::Twentyone {
-                                self.checked(ui, counted, proofs);
-                            }
-                        }
-                    });
-                } else {
-                    self.numbers(ui, counted);
-                    ui.add_space(space::L);
-                    self.simulator(ui);
-                    ui.add_space(space::L);
-                    if self.game == Game::Twentyone {
-                        self.checked(ui, counted, proofs);
-                    }
-                    self.how(ui);
-                }
+                let sheet = Fit::page(ui);
+                sheet.walls(ui);
+                let (fit, width) = (sheet.fit, sheet.size.x);
+                let small = sheet.arrangement == Arrangement::Small;
+                let who = Who::of(settings);
+                nav = top_bar(ui, fit, width, Page::Fair, &who, Some(&Purse { save, change: None }));
+                nav = self.head(ui, fit, width, small).or(nav.take());
+                let area = Rect::from_min_max(pos2(0.0, if small { BODY_SMALL } else { BODY }), pos2(width, sheet.size.y - 20.0));
+                let moves = moves && ui.style().animation_time > 0.0;
+                let tall = match self.view {
+                    View::Odds => self.odds(ui, fit, area, small, &save.stats, moves),
+                    View::Deal => self.deal(ui, fit, area, small),
+                    View::How => self.how(ui, fit, area, small, &save.stats, &save.proofs),
+                };
+                let reach = vec2(ui.available_width(), (fit.len(tall) - kit::space::XL).max(0.0));
+                ui.allocate_rect(Rect::from_min_size(fit.origin, reach), Sense::hover());
             });
         });
         nav
     }
 
-    fn numbers(&self, ui: &mut egui::Ui, counted: &Stats) {
-        let since = |ui: &mut egui::Ui, hands: u64, what: &str| {
-            if hands == 0 {
-                note(ui, "You: play a few hands first. They are counted on this PC only.");
-            } else {
-                note(ui, &format!("You: {} {what} since {}, counted on this PC only.", count(hands), date(counted.since)));
-            }
-        };
-        let simulated = format!("Simulated: 20 million hands of each, played on {} with the game's own dealing code.", date_of(odds::SIM_DATE));
-        kit::card(ui, |ui| {
-            ui.set_width(ui.available_width());
-            match self.game {
-                Game::Twentyone => {
-                    let mut mine = stats::Twentyone::default();
-                    for t in [&counted.twentyone.solo, &counted.twentyone.daily, &counted.twentyone.friends, &counted.twentyone.pot] {
-                        mine.add(t);
-                    }
-                    let rows = rows21(&[&math21, &|i| sim21(&SIM_TWENTYONE, i), &|i| yours21(&mine, i)]);
-                    table(ui, "fair-21", &["The math", "Simulated", "You"], &rows);
-                    ui.add_space(space::S);
-                    since(ui, mine.rounds, "rounds");
-                    note(ui, &format!("About {:.1} of every 100 shells come back with perfect play.", math().back * 100.0));
-                    note(ui, "The math and the simulation play every hand by the book. Your own numbers depend on how you play.");
-                    note(ui, "The math is for a deck that never runs low. With eight real decks, ties come out a touch rarer.");
-                    note(ui, &simulated);
-                    if mine.rounds > 0 {
-                        ui.add_space(space::M);
-                        open_cards(ui, &mine.up);
-                    }
-                }
-                Game::Holdem => {
-                    let mut mine = counted.holdem.solo.clone();
-                    mine.add(&counted.holdem.friends);
-                    let rows = rows_holdem(&[&math_holdem, &|i| sim_holdem(&SIM_HOLDEM, i), &|i| yours_holdem(&mine, i)]);
-                    table(ui, "fair-holdem", &["The math", "Simulated", "You"], &rows);
-                    ui.add_space(space::S);
-                    since(ui, mine.hands, "hands");
-                    note(ui, "The hand names are your two cards and all five on the table.");
-                    note(ui, "Your hand names count only hands you kept to the last card, so they lean to the better ones.");
-                    note(ui, &simulated);
-                    if mine.all_ins >= ALL_INS {
-                        ui.add_space(space::M);
-                        luck(ui, &mine);
-                    }
-                }
-            }
-        });
-    }
-
-    fn simulator(&mut self, ui: &mut egui::Ui) {
-        let color = match self.game {
-            Game::Twentyone => kit::pal::cards(),
-            Game::Holdem => kit::pal::holdem(),
-        };
-        kit::section_label(ui, "Simulate it yourself");
-        ui.add_space(space::S);
-        kit::card(ui, |ui| {
-            ui.set_width(ui.available_width());
-            note(ui, "Your PC deals the hands itself, with play money. Your shells and your numbers stay as they are.");
-            ui.add_space(space::S);
-            let running = self.run.as_ref().is_some_and(|r| !r.over);
-            if let Some(i) = kit::segmented(ui, SIZES.map(|s| s.1), self.size, [color; 3], !running) {
-                self.size = i;
-            }
-            ui.add_space(space::S);
-            ui.horizontal(|ui| {
-                let label = ui.label(RichText::new("Start number").font(text(14.0)).color(kit::pal::text()));
-                let edit = egui::TextEdit::singleline(&mut self.seed).char_limit(19).hint_text("a new one").desired_width(170.0);
-                ui.add_enabled(!running, edit).labelled_by(label.id);
-                self.seed.retain(|c| c.is_ascii_digit());
-                if running {
-                    if kit::secondary_button(ui, "Stop", true) {
-                        if let Some(run) = &self.run {
-                            run.stop.store(true, Ordering::Relaxed);
-                        }
-                    }
-                } else if kit::primary_button(ui, "Start", true) {
-                    // Short enough to read out to a friend.
-                    let seed = self.seed.parse().unwrap_or_else(|_| fresh_seed() % 1_000_000_000);
-                    let wake = ui.ctx().clone();
-                    self.run = Run::start(self.game, seed, SIZES[self.size].0, move || wake.request_repaint());
-                }
-            });
-            let Some(run) = &self.run else {
-                note(ui, "Type a number to get the same cards as somebody else, or leave it empty.");
-                return;
-            };
-            ui.add_space(space::S);
-            ui.label(RichText::new(format!("Start number {}: same number, same cards.", run.seed)).font(text_strong(14.0)).color(kit::pal::warm_white()));
-            let done = run.tally.hands();
-            let state = match () {
-                _ if !run.over => "Dealing",
-                _ if done >= run.target => "Done",
-                _ => "Stopped",
-            };
-            let wide = ui.available_width();
-            kit::progress_line(ui, state, &format!("{} of {} hands", count(done), count(run.target)), part(done, run.target) as f32, wide, !run.over);
-            ui.add_space(space::M);
-            let rows = match &run.tally {
-                Tally::Twentyone(t) => rows21(&[&math21, &|i| sim21(t, i)]),
-                Tally::Holdem(h) => rows_holdem(&[&math_holdem, &|i| sim_holdem(h, i)]),
-            };
-            table(ui, "fair-run", &["The math", "This run"], &rows);
-            ui.add_space(space::M);
-            let (what, line) = match self.game {
-                Game::Twentyone => ("Share of hands won, as more hands are played", math().won),
-                Game::Holdem => ("Share of hands that end as one pair, as more hands are played", part(HOLDEM_MADE[1], HOLDEM_TOTAL)),
-            };
-            ui.label(RichText::new(what).font(text_strong(14.0)).color(kit::pal::text()));
-            settling(ui, &run.points, run.target, line, color);
-        });
-    }
-
-    /// The friends' table: the rounds this PC checked, and the last ones to
-    /// check again.
-    fn checked(&mut self, ui: &mut egui::Ui, counted: &Stats, proofs: &[Kept]) {
-        kit::section_label(ui, "The friends' table, checked");
-        ui.add_space(space::S);
-        let proven = &counted.proven;
-        kit::card(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let head = match (proven.rounds, proven.broken) {
-                (0, _) => "No rounds checked yet. It happens by itself when you play Igloo 21 with friends.".to_owned(),
-                (n, 0) => format!("{} of {} rounds matched.", count(n.into()), count(n.into())),
-                (n, bad) => format!("{} of {} rounds did NOT match their shuffle.", count(bad.into()), count(n.into())),
-            };
-            ui.label(RichText::new(head).font(text_strong(15.0)).color(if proven.broken > 0 { kit::pal::error() } else { kit::pal::text() }));
-            if proven.unchecked > 0 {
-                note(ui, &format!("{} more couldn't be checked, for example when the answer never came. That is no sign of cheating.", count(proven.unchecked.into())));
-            }
-            note(ui, "Mr. Walrus's part of the shuffle is locked in before anyone bets, and every player's PC adds its own. Then your PC checks that the cards dealt are exactly that shuffle's.");
-            if proofs.is_empty() {
-                return;
-            }
-            ui.add_space(space::S);
-            if kit::secondary_button(ui, "Check the last ones again", true) {
-                self.again = proofs.iter().rev().map(again).collect();
-            }
-            for line in &self.again {
-                ui.label(RichText::new(line).font(mono(12.0)).color(kit::pal::text()));
-            }
-        });
-        ui.add_space(space::L);
-    }
-
-    fn how(&self, ui: &mut egui::Ui) {
-        kit::section_label(ui, "How the cards are dealt");
-        ui.add_space(space::S);
-        let (lines, file): (&[&str], &str) = match self.game {
-            Game::Twentyone => (
-                &[
-                    "Eight decks are shuffled together (a Fisher-Yates shuffle) from a random number that Windows gives.",
-                    "On your own, the shoe is dealt in order until three quarters are gone, and only then shuffled again.",
-                    "At the friends' table every round gets a new shuffle, and in the hands of the day every hand has its own.",
-                    "The shuffle is never told your bet, your shells or how your luck has been.",
-                ],
-                "blackjack.rs",
-            ),
-            Game::Holdem => (
-                &[
-                    "Every hand gets its own deck of 52 and a Fisher-Yates shuffle.",
-                    "On your own, the decks come from one random number that Windows gives when the game starts, so each is set before you bet.",
-                    "At the friends' table the site shuffles with Windows' random numbers before any betting.",
-                    "The shuffle is never told the bets, the chips or who has been lucky.",
-                ],
-                "holdem/deck.rs",
-            ),
-        };
-        for line in lines {
-            ui.label(RichText::new(*line).font(text(14.0)).color(kit::pal::text()));
+    /// The button back, the title, the two games, what the page is for and the
+    /// three views.
+    fn head(&mut self, ui: &mut egui::Ui, fit: Fit, width: f32, small: bool) -> Option<Nav> {
+        let mut nav = None;
+        let back = [Part::Words("‹ All tables")];
+        if fit.button(ui, fit.rect(0.0, 116.0, 200.0, 48.0), &Button::outline("All tables", &back, kit::accent())).clicked() {
+            ui.data_mut(|d| d.insert_temp(egui::Id::unique(ALL_GAMES), true));
+            nav = Some(Nav::Go(Page::GameNight));
         }
-        ui.add_space(space::S);
-        ui.hyperlink_to("Read the dealing code on GitHub", format!("{SOURCE}{file}"));
-        ui.add_space(space::L);
+        let painter = ui.painter().clone();
+        let title = fit.title(&painter, 230.0, 140.0, Align::Min, 72.0, width - 240.0, "Fair games");
+        const GAMES: f32 = 420.0;
+        let two = title.right() > fit.pos(width - GAMES - 24.0, 0.0).x;
+        let (x, y) = if two { (0.0, 180.0) } else { (width - GAMES, 114.0) };
+        let chosen = usize::from(self.game == Game::Holdem);
+        let games = [("Igloo 21", "Igloo 21", Some(Sticker::Igloo21)), ("Hold'em", "Hold'em", Some(Sticker::Holdem))];
+        if let Some(i) = tabs(ui, fit, fit.rect(x, y, GAMES, 54.0), &games, chosen, true) {
+            self.game = if i == 0 { Game::Twentyone } else { Game::Holdem };
+            (self.run, self.shown) = (None, None);
+        }
+        let intro = "The real odds, what millions of hands gave, and what you got yourself.";
+        let at = if two { 262.0 } else { 210.0 };
+        if !small {
+            fit.words(&painter, 0.0, at, Align::Min, text, 26.0, 0.0, pal::text(), width, intro);
+        }
+        let views = [("The odds", "The odds", None), ("Deal them yourself", "Deal them yourself", None), ("How it's dealt", "How it's dealt", None)];
+        let wide = 660.0_f32.min(width);
+        // In a narrow window the sentence comes after the tabs, on two lines if need be.
+        let y = if small { if two { 250.0 } else { 196.0 } } else { 256.0 };
+        if small {
+            fit.two_lines(&painter, 0.0, y + 76.0, Align::Min, text, 24.0, pal::text(), width, intro);
+        }
+        if let Some(i) = tabs(ui, fit, fit.rect((width - wide) / 2.0, y, wide, 52.0), &views, self.view as usize, true) {
+            self.view = [View::Odds, View::Deal, View::How][i];
+            self.shown = None;
+        }
+        nav
     }
+}
+
+/// One outlined strip with the chosen tab filled, as `Fit::segmented`, each
+/// with an accessible name, its words and maybe a picture before them.
+fn tabs(ui: &mut egui::Ui, fit: Fit, rect: Rect, items: &[(&str, &str, Option<Sticker>)], chosen: usize, enabled: bool) -> Option<usize> {
+    let painter = ui.painter().clone();
+    let radius = fit.len(14.0);
+    painter.rect_stroke(rect, radius, Stroke::new(fit.len(1.5).max(1.0), kit::look().line), StrokeKind::Inside);
+    let picture = |p: Option<Sticker>| p.map_or(0.0, |_| fit.len(46.0));
+    let lay = |room: f32, words: &str| kit::fit::line(&painter, room, kit::fit::LEAST_TEXT, fit.font(mono_bold, 17.0), 0.06, pal::muted(), &words.to_uppercase());
+    let least: Vec<f32> = items.iter().map(|(_, words, p)| lay(f32::INFINITY, words).size().x + picture(*p) + fit.len(20.0)).collect();
+    let all: f32 = least.iter().sum();
+    let mut clicked = None;
+    let mut x = rect.left();
+    for (i, (&(name, words, art), least)) in items.iter().zip(&least).enumerate() {
+        let wide = if all > rect.width() { least * rect.width() / all } else { least + (rect.width() - all) / items.len() as f32 };
+        let side = Rect::from_min_size(pos2(x, rect.top()), vec2(wide, rect.height()));
+        x += wide;
+        let response = ui.interact(side, ui.scope_id().with(("fair-tab", name)), if enabled { Sense::click() } else { Sense::hover() });
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, i == chosen, name));
+        let alpha = if enabled { 1.0 } else { 0.4 };
+        let ink = if i == chosen {
+            painter.rect_filled(side, fit.len(12.0), kit::accent().gamma_multiply(alpha));
+            pal::on_fill()
+        } else {
+            if enabled && response.hovered() {
+                painter.rect_filled(side, fit.len(12.0), kit::accent().gamma_multiply(0.08));
+            }
+            pal::muted().gamma_multiply(alpha)
+        };
+        let galley = lay((wide - picture(art) - fit.len(8.0)).max(0.0), words);
+        let mut left = side.center().x - (galley.size().x + picture(art)) / 2.0;
+        if let Some(what) = art {
+            let at = Rect::from_min_size(pos2(left, side.center().y - fit.len(18.0)), vec2(fit.len(38.0), fit.len(36.0)));
+            sticker::paint_in(&painter, sticker::fitted(at, what, 0.5), what, Default::default());
+            left += picture(art);
+        }
+        painter.galley_with_override_text_color(pos2(left, side.center().y - galley.size().y / 2.0), galley, ink);
+        let response = if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
+        if response.clicked() && i != chosen {
+            clicked = Some(i);
+            ui.ctx().request_repaint();
+        }
+    }
+    clicked
 }
 
 /// Run a kept round's check once more, and say what it dealt.
@@ -578,94 +459,6 @@ fn again(kept: &Kept) -> String {
     let mine = played.seats.get(usize::from(kept.promise.seat)).and_then(|s| s.as_ref());
     let mine = mine.map(|r| r.hands.iter().map(|h| cards(&h.cards)).collect::<Vec<_>>().join(" / ")).unwrap_or_default();
     format!("{when}: matches. You {mine}, Mr. Walrus {}", cards(&played.walrus))
-}
-
-/// The Walrus's open card by rank, as bars, with the line every bar should
-/// come to.
-fn open_cards(ui: &mut egui::Ui, up: &[u64; 13]) {
-    ui.label(RichText::new("Mr. Walrus's open card, in your rounds").font(text_strong(14.0)).color(kit::pal::text()));
-    let total: u64 = up.iter().sum();
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width().min(640.0), 130.0), Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, "Bar chart of Mr. Walrus's open card"));
-    let painter = ui.painter();
-    let plot = Rect::from_min_max(rect.min + vec2(0.0, 6.0), rect.max - vec2(90.0, 18.0));
-    let expected = 1.0 / 13.0;
-    let top = up.iter().map(|n| part(*n, total)).fold(2.0 * expected, f64::max);
-    let y = |share: f64| plot.bottom() - (share / top) as f32 * plot.height();
-    let each = plot.width() / 13.0;
-    for (i, (n, face)) in up.iter().zip(["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]).enumerate() {
-        let x = plot.left() + i as f32 * each;
-        let bar = Rect::from_min_max(pos2(x + 3.0, y(part(*n, total))), pos2(x + each - 3.0, plot.bottom()));
-        painter.rect_filled(bar, 0, kit::pal::cards().gamma_multiply(0.75));
-        painter.text(pos2(x + each / 2.0, rect.bottom() - 7.0), Align2::CENTER_CENTER, face, mono(11.0), kit::pal::muted());
-    }
-    painter.hline(plot.x_range(), plot.bottom(), Stroke::new(1.0, kit::look().line));
-    dashed(painter, plot.x_range(), y(expected), kit::pal::warm_white());
-    painter.text(pos2(plot.right() + 8.0, y(expected)), Align2::LEFT_CENTER, "1 in 13", mono(11.0), kit::pal::warm_white());
-}
-
-fn dashed(painter: &egui::Painter, x: egui::Rangef, y: f32, color: Color32) {
-    painter.extend(Shape::dashed_line(&[pos2(x.min, y), pos2(x.max, y)], Stroke::new(2.0, color), 6.0, 5.0));
-}
-
-/// All-ins: the pots the cards promised and the pots that came.
-fn luck(ui: &mut egui::Ui, mine: &stats::Holdem) {
-    ui.label(RichText::new(format!("Your luck over {} all-ins", count(mine.all_ins))).font(text_strong(14.0)).color(kit::pal::text()));
-    let (expected, got) = (mine.expected as f64 / 1000.0, mine.got as f64 / 1000.0);
-    for (words, pots) in [("The cards said", expected), ("You won", got)] {
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().min(520.0), 22.0), Sense::hover());
-        let painter = ui.painter();
-        painter.text(rect.left_center(), Align2::LEFT_CENTER, words, text(13.0), kit::pal::text());
-        let track = Rect::from_min_max(pos2(rect.left() + 120.0, rect.top() + 6.0), pos2(rect.right() - 90.0, rect.bottom() - 6.0));
-        painter.rect_filled(track, 0, kit::look().line.gamma_multiply(0.5));
-        let filled = track.width() * (pots / mine.all_ins.max(1) as f64).min(1.0) as f32;
-        painter.rect_filled(Rect::from_min_size(track.min, vec2(filled, track.height())), 0, kit::pal::holdem());
-        painter.text(rect.right_center(), Align2::RIGHT_CENTER, format!("{pots:.1} pots"), mono(12.0), kit::pal::warm_white());
-    }
-}
-
-/// A line of the followed share against hands played (log), settling onto the
-/// dashed line of the math.
-fn settling(ui: &mut egui::Ui, points: &[(u64, f64)], target: u64, math: f64, color: Color32) {
-    const HALF: f64 = 0.15;
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 210.0), Sense::hover());
-    let now = points.last().map_or_else(String::new, |p| format!(", now {}", percent(p.1)));
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("Chart: the math says {}{now}", percent(math))));
-    let painter = ui.painter();
-    let plot = Rect::from_min_max(rect.min + vec2(48.0, 10.0), rect.max - vec2(118.0, 22.0));
-    let (from, to) = ((CHART_FROM as f64).log10(), (target as f64).log10());
-    let x = |hands: u64| plot.left() + ((hands as f64).log10() - from) as f32 / (to - from) as f32 * plot.width();
-    let y = |share: f64| plot.center().y - ((share - math) / HALF).clamp(-1.0, 1.0) as f32 * plot.height() / 2.0;
-    let grid = Stroke::new(1.0, kit::look().line.gamma_multiply(0.7));
-    for off in [-HALF, -HALF / 2.0, HALF / 2.0, HALF] {
-        painter.hline(plot.x_range(), y(math + off), grid);
-        painter.text(pos2(plot.left() - 6.0, y(math + off)), Align2::RIGHT_CENTER, format!("{:.0}%", (math + off) * 100.0), mono(10.5), kit::pal::muted());
-    }
-    let mut tick = CHART_FROM;
-    while tick <= target {
-        painter.vline(x(tick), plot.y_range(), grid);
-        let words = match tick {
-            1_000_000 => "1 million".to_owned(),
-            n => count(n),
-        };
-        painter.text(pos2(x(tick), plot.bottom() + 11.0), Align2::CENTER_CENTER, words, mono(10.5), kit::pal::muted());
-        tick *= 10;
-    }
-    dashed(painter, plot.x_range(), y(math), kit::pal::warm_white());
-    let line: Vec<Pos2> = points.iter().filter(|p| p.0 >= CHART_FROM).map(|p| pos2(x(p.0), y(p.1))).collect();
-    let end = line.last().copied();
-    painter.add(Shape::line(line, Stroke::new(2.0, color)));
-    painter.text(pos2(plot.right() + 8.0, y(math)), Align2::LEFT_CENTER, format!("the math {:.1}%", math * 100.0), mono(11.0), kit::pal::warm_white());
-    if let (Some(end), Some(last)) = (end, points.last()) {
-        painter.circle_filled(end, 3.0, color);
-        // Clear of the math's own words.
-        let mid = y(math);
-        let at = match () {
-            _ if end.y <= mid => (end.y).min(mid - 15.0),
-            _ => (end.y).max(mid + 15.0),
-        };
-        painter.text(pos2(plot.right() + 8.0, at), Align2::LEFT_CENTER, format!("this run {:.1}%", last.1 * 100.0), mono(11.0), color);
-    }
 }
 
 #[cfg(test)]
@@ -755,13 +548,17 @@ mod tests {
             for game in [Game::Twentyone, Game::Holdem] {
                 let mut fair = Fair { game, run: Run::start(game, 1, 100, || {}), ..Fair::default() };
                 wait(fair.run.as_mut().unwrap());
-                for size in [vec2(700.0, 600.0), vec2(1300.0, 900.0)] {
-                    let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
-                    let mut out = ctx.run_ui(input, |ui| {
-                        fair.show(ui, settings.get(), &counted, &proofs);
-                    });
-                    out.textures_delta.clear();
-                    assert!(out.shapes.len() > 10, "{game:?} {round}");
+                let save = IglooSave { stats: counted.clone(), proofs: proofs.clone(), ..IglooSave::default() };
+                for view in [View::Odds, View::Deal, View::How] {
+                    fair.view = view;
+                    for size in [vec2(700.0, 600.0), vec2(1300.0, 900.0)] {
+                        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
+                        let mut out = ctx.run_ui(input, |ui| {
+                            fair.show(ui, settings.get(), &save, false);
+                        });
+                        out.textures_delta.clear();
+                        assert!(out.shapes.len() > 10, "{game:?} {view:?} {round}");
+                    }
                 }
             }
             counted.since = 1_800_000_000;
@@ -775,4 +572,44 @@ mod tests {
             (counted.holdem.solo.all_ins, counted.holdem.solo.expected, counted.holdem.solo.got) = (40, 22_000, 19_000);
         }
     }
+
+    /// Every view of both games, with nothing counted, with much, with rounds
+    /// that didn't match, and with a run.
+    #[test]
+    fn fair_games_fits_every_window() {
+        let settings = super::super::tests::settings();
+        let mut save = IglooSave::default();
+        for full in [false, true] {
+            if full {
+                let s = &mut save.stats;
+                s.since = 1_800_000_000;
+                (s.proven.rounds, s.proven.broken, s.proven.unchecked) = (1_000_000, 12, 3);
+                s.twentyone.solo.rounds = 1_000_000;
+                s.twentyone.solo.hands = 1_200_000;
+                (s.twentyone.solo.won, s.twentyone.solo.pushed) = (500_000, 90_000);
+                s.twentyone.solo.up = [80_000; 13];
+                s.holdem.solo.hands = 90_000;
+                s.holdem.solo.made = [20_000, 40_000, 20_000, 4_000, 3_000, 2_000, 900, 90, 10];
+                (s.holdem.solo.all_ins, s.holdem.solo.expected, s.holdem.solo.got) = (4_000, 2_200_000, 1_900_000);
+                save.proofs = vec![kept()];
+            }
+            for game in [Game::Twentyone, Game::Holdem] {
+                for view in [View::Odds, View::Deal, View::How] {
+                    let run = (full && view == View::Deal).then(|| {
+                        let mut run = Run::start(game, 999_999_999, 100, || {}).unwrap();
+                        wait(&mut run);
+                        run
+                    });
+                    let mut fair = Fair { game, view, run, ..Fair::default() };
+                    if full && view == View::How {
+                        fair.again = save.proofs.iter().map(again).collect();
+                    }
+                    crate::shell::sizes::fits(&format!("Fair games, {game:?} {view:?}, counted {full}"), |ui| {
+                        fair.show(ui, &settings.get().clone(), &save, false);
+                    });
+                }
+            }
+        }
+    }
+
 }

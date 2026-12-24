@@ -66,17 +66,6 @@ impl Status {
             Status::Refused => "The server's pack list couldn't be trusted, so it wasn't used.".into(),
         }
     }
-
-    /// The same, in two short lines for the sidebar's footer.
-    pub fn short_lines(&self) -> Vec<String> {
-        match self {
-            Status::NotChecked => vec!["Not checked yet".into()],
-            Status::Online { at } => vec!["Up to date".into(), format!("Checked {at}")],
-            Status::Offline { last_ok: Some(at) } => vec!["Server offline".into(), format!("Last checked {at}")],
-            Status::Offline { last_ok: None } => vec!["Server offline".into()],
-            Status::Refused => vec!["Pack list refused".into()],
-        }
-    }
 }
 
 /// A check's result: the catalog, and whether it is the saved copy (the
@@ -174,15 +163,6 @@ impl ContentChecks {
             "Checking for new content…".into()
         } else {
             self.status.line()
-        }
-    }
-
-    /// `line`, in two short lines for the sidebar's footer.
-    pub fn short_lines(&self) -> Vec<String> {
-        if self.checking {
-            vec!["Checking…".into()]
-        } else {
-            self.status.short_lines()
         }
     }
 

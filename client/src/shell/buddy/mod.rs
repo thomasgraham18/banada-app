@@ -420,8 +420,9 @@ pub struct BuddyUi {
     found: bool,
     /// "How we met" is open (from its menu).
     how_we_met: bool,
-    /// Its page asks "really?" before the one reroll.
-    rerolling: bool,
+    /// What of the Story and About tabs is open.
+    story: page::StoryView,
+    about: page::AboutView,
     /// The part of its page shown.
     pub(super) tab: page::Tab,
     /// The whole guestbook is open over its page.
@@ -536,7 +537,8 @@ impl Default for BuddyUi {
             quiz: None,
             found: false,
             how_we_met: false,
-            rerolling: false,
+            story: Default::default(),
+            about: Default::default(),
             tab: Default::default(),
             all_guests: false,
             up: None,
@@ -604,7 +606,7 @@ impl BuddyUi {
     pub fn start_over(&mut self) {
         let new = BuddyUi::default();
         (self.hatch, self.quiz, self.found) = (new.hatch, new.quiz, new.found);
-        (self.how_we_met, self.rerolling, self.rename, self.thaw) = (false, false, None, None);
+        (self.how_we_met, self.story, self.about, self.rename, self.thaw) = (false, Default::default(), Default::default(), None, None);
         (self.happy, self.jar, self.gained, self.welcomed) = (false, 0, None, None);
         (self.moments, self.show_off, self.woke) = (Vec::new(), None, None);
     }
@@ -1283,66 +1285,30 @@ impl BuddyUi {
 
     // ---------------------------------------------------- Sidebar and menu ---
 
-    /// The sidebar's footer: the buddy as it feels, its name and what it is
-    /// up to (or what it just gained). Clicking it opens its page.
-    pub fn footer(&mut self, ui: &mut egui::Ui, settings: &SettingsStore, igloo: &IglooSave, open: bool) -> Option<Nav> {
+    /// On its patch of snow at the foot of the signpost: `tall` high, its feet
+    /// at `foot`, with what it holds and what it just gained. How it is doing
+    /// is its tip, and a click opens its page.
+    pub fn on_the_snow(&mut self, ui: &mut egui::Ui, settings: &SettingsStore, foot: Pos2, tall: f32) -> Option<Nav> {
         let dressed = of(settings.get());
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 61.0), Sense::click());
+        let rect = Rect::from_min_max(foot - vec2(tall * 0.55, tall), foot + vec2(tall * 0.55, tall * 0.06)).intersect(ui.max_rect());
+        let response = ui.interact(rect, ui.scope_id().with("buddy-on-the-snow"), Sense::click());
         let painter = ui.painter();
-        painter.hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0, kit::look().line));
-        // 44 whatever its age, or a hatchling would be a dot.
         let asleep = self.asleep();
-        let foot = pos2(rect.left() + 20.0, rect.bottom());
-        buddy3d::paint_head(painter, &dressed, Rect::from_center_size(foot - vec2(0.0, 28.0), Vec2::splat(40.0)), if asleep { 0.75 } else { 1.0 });
-        paint_prop(painter, self.mood, self.visitor.as_ref(), foot - vec2(0.0, 6.0), 44.0, 0.45, asleep);
-        let save = &settings.get().buddy;
-        let x = rect.left() + 60.0;
-        let color = if response.hovered() || open { kit::accent() } else { kit::pal::warm_white() };
-        let framed = igloo.uses(Item::TagFrame);
-        let name = painter.layout_no_wrap(save.name.clone(), text_strong(14.0), color);
-        // The frame needs room, so the name moves into it.
-        let place = Align2::LEFT_CENTER.anchor_size(pos2(if framed { x + 9.0 } else { x }, rect.top() + if framed { 27.0 } else { 32.0 }), name.size());
-        if framed {
-            games::name_frame(painter, place);
-        }
-        painter.galley(place.min, name, color);
-        let gained = self.gained.filter(|(_, at)| at.elapsed() < GAIN_SHOWS);
-        let (line, color) = match gained {
-            Some((points, at)) => {
-                ui.ctx().request_repaint_after(GAIN_SHOWS.saturating_sub(at.elapsed()));
-                (format!("Grew +{points}"), kit::pal::mint())
-            }
-            None => (format!("{} · day {}", self.doing(), save.days.max(1)), kit::pal::muted()),
-        };
-        let galley = painter.layout_job(kit::spaced_job(&line.to_uppercase(), kit::mono(10.0), color, 0.14));
-        painter.galley(pos2(x, rect.top() + 44.0), galley, color);
-        let hint = format!("See how {} is doing", save.name);
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &hint));
-        response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(hint).clicked().then_some(Nav::Go(Page::Buddy))
-    }
-
-    /// The footer of the folded sidebar: only the buddy, the rest is its tip.
-    pub fn small_footer(&mut self, ui: &mut egui::Ui, settings: &SettingsStore, open: bool) -> Option<Nav> {
-        let dressed = of(settings.get());
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::click());
-        let painter = ui.painter();
-        // Marked while its page is open. No box on hover: the buddy stands free.
-        if open {
-            painter.rect_filled(rect, kit::radius::BUTTON, kit::accent().gamma_multiply(0.07));
-        }
-        let asleep = self.asleep();
-        // A little left of the middle: what it holds is on its right.
-        // Centred when nothing is beside it.
-        let beside = asleep || matches!(self.mood, Mood::Update(_) | Mood::FriendIn | Mood::ServerAsleep | Mood::Broke);
-        let foot = rect.center_bottom() - vec2(if beside { 8.0 } else { 0.0 }, 2.0);
-        buddy3d::paint_head(painter, &dressed, Rect::from_center_size(foot - vec2(0.0, 28.0), Vec2::splat(40.0)), if asleep { 0.75 } else { 1.0 });
-        paint_prop(painter, self.mood, self.visitor.as_ref(), foot - vec2(0.0, 6.0), 44.0, 0.45, asleep);
+        // A young one is smaller, but never a dot.
+        let tall = tall * dressed.relative_size().clamp(0.72, 1.0);
+        // What it holds is on its right.
+        let beside = matches!(self.mood, Mood::Update(_) | Mood::FriendIn | Mood::ServerAsleep);
+        let at = foot - vec2(if beside { tall * 0.14 } else { 0.0 }, 0.0);
+        let time = ui.input(|i| i.time);
+        let play = (asleep && self.moves()).then_some((Play::Sleep, time));
+        art::paint_buddy(painter, &dressed, standing(&dressed, at, tall), tall, Pose { play, ..Pose::default() });
+        paint_prop(painter, self.mood, self.visitor.as_ref(), at, tall, tall / 100.0 * 0.8, asleep);
         let save = &settings.get().buddy;
         let mut words = format!("{} · {} · day {}", save.name, self.doing().to_lowercase(), save.days.max(1));
         if let Some((points, at)) = self.gained.filter(|(_, at)| at.elapsed() < GAIN_SHOWS) {
             ui.ctx().request_repaint_after(GAIN_SHOWS.saturating_sub(at.elapsed()));
             words = format!("{} grew +{points}", save.name);
-            painter.text(rect.left_top() + vec2(2.0, 2.0), Align2::LEFT_TOP, format!("+{points}"), kit::mono(10.0), kit::pal::mint());
+            painter.text(rect.right_top(), Align2::RIGHT_TOP, format!("+{points}"), kit::mono_bold(14.0), kit::pal::mint());
         }
         kit::beside(response, &words).clicked().then_some(Nav::Go(Page::Buddy))
     }

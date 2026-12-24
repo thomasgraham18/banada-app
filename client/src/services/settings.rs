@@ -381,12 +381,8 @@ pub struct Settings {
     pub window: Option<(f32, f32)>,
     pub window_maximized: bool,
     pub start_page: StartPage,
-    /// The sidebar shows only its icons.
+    /// The signpost shows only its pictures.
     pub sidebar_folded: bool,
-    /// Sidebar sections the player has opened (true) or closed, by id; one
-    /// that isn't here is as it comes (`features::Group::open_at_first`).
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub sidebar_groups: BTreeMap<String, bool>,
     /// The friends' plots on Home, in the order first seen, so that each
     /// keeps theirs.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -432,9 +428,8 @@ pub struct Settings {
     /// The buddy doesn't listen for music to dance to (stored this way round
     /// so a missing field means "dance").
     pub skip_buddy_dance: bool,
-    /// No music player at the bottom of the window (stored this way round so a
-    /// missing field means "show").
-    pub skip_player: bool,
+    /// The music player at the bottom of the window. Off until ticked.
+    pub show_player: bool,
     /// The buddy strolls along the bottom of the main screen, also while
     /// Banada is in the tray (`services::desk_buddy`). Off until turned on.
     pub desk_buddy: bool,
@@ -595,7 +590,6 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         window: take(&mut fields, "window"),
         window_maximized: take(&mut fields, "window_maximized"),
         sidebar_folded: take(&mut fields, "sidebar_folded"),
-        sidebar_groups: take(&mut fields, "sidebar_groups"),
         village_plots: take(&mut fields, "village_plots"),
         last_page: take(&mut fields, "last_page"),
         skip_update_checks: take(&mut fields, "skip_update_checks"),
@@ -611,7 +605,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         hide_from_discord: take(&mut fields, "hide_from_discord"),
         discord_hint_shown: take(&mut fields, "discord_hint_shown"),
         skip_buddy_dance: take(&mut fields, "skip_buddy_dance"),
-        skip_player: take(&mut fields, "skip_player"),
+        show_player: take(&mut fields, "show_player"),
         desk_buddy: take(&mut fields, "desk_buddy"),
         appear_offline: take(&mut fields, "appear_offline"),
         skip_visits: take(&mut fields, "skip_visits"),
@@ -861,7 +855,6 @@ mod tests {
         assert_eq!(s.downloads_folder, None);
         s.last_page = "activity".into();
         s.sidebar_folded = true;
-        s.sidebar_groups.insert("tools".into(), true);
         s.sign_in_ready = true;
         s.downloads_folder = Some(PathBuf::from(r"D:\Stuff"));
         s.skip_content_checks = true;

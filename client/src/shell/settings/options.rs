@@ -1,0 +1,260 @@
+//! Every option in Settings, in one list: the sections show their part of it
+//! and the search looks through all of it. How each is drawn is `draw`'s.
+
+use crate::services::{
+    cuts::{cut, Cut},
+    optins::{self, OptIn, Seen},
+    settings::Settings,
+};
+
+use super::super::{buddy, sign_in};
+use super::Tab;
+
+#[derive(Clone, Copy)]
+pub(super) enum Id {
+    Theme,
+    Size,
+    Graphics,
+    Rest,
+    Start,
+    Boot,
+    Tray,
+    Dnd,
+    Table,
+    Player,
+    Tour,
+    Useful,
+    Dance,
+    Rude,
+    Visits,
+    Desk,
+    Account,
+    Minecraft,
+    Offline,
+    Sharing(&'static OptIn),
+    Talk,
+    Discord,
+    Doors,
+    Daily,
+    Hours,
+    NewApp,
+    AutoApp,
+    NewPacks,
+    AutoPacks,
+    Code,
+    Usage,
+    About,
+    RustDesk,
+}
+
+pub(super) struct Opt {
+    pub id: Id,
+    pub tab: Tab,
+    pub group: &'static str,
+    pub title: String,
+    /// The line under the title.
+    pub words: String,
+    /// What the pointer is told on top of that.
+    pub tip: String,
+    /// What else a player might type when looking for it.
+    keys: &'static str,
+}
+
+impl Opt {
+    /// Does every word of `find` (in small letters) turn up in it?
+    pub fn found(&self, find: &str, section: &str) -> bool {
+        let all = format!("{} {} {} {} {} {}", self.title, self.words, self.tip, self.keys, section, self.group).to_lowercase();
+        find.split_whitespace().all(|w| all.contains(w))
+    }
+}
+
+/// What the list depends on, beside the settings.
+pub(super) struct Facts {
+    pub owner: Option<String>,
+    /// How the last look for new packs went.
+    pub content_line: String,
+    pub app_line: String,
+    /// When the PC was last checked, "today" or a date.
+    pub checked: Option<String>,
+}
+
+/// A sharing choice's shorter words here; its full words are the tip.
+fn sharing_words(o: &'static OptIn) -> (&'static str, &'static str, &'static str) {
+    match o.id {
+        "song" => ("The song I'm listening to", "Title and artist, from music players and music sites, not videos. Never saved.", "share spotify music sound"),
+        "pc-card" => ("My PC card", "Your processor, graphics card, memory, SSD or hard disk, and a score out of 1000. Nothing else.", "share specs score hardware"),
+        "pack-activity" => ("What I install and update", "A short line under your buddy. It goes away after 7 days.", "share mods"),
+        "discord-game" => ("Show the game I'm playing", "The name of the Steam or Epic game on this PC. It never goes to Banada's site.", "rich presence steam epic discord"),
+        _ => (o.title, o.words, "share"),
+    }
+}
+
+/// The options there are for this player, in the order of the sections.
+pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
+    let mut list: Vec<Opt> = Vec::new();
+    let name = s.buddy.name.clone();
+    let has = buddy::has_buddy(s);
+    let friends = sign_in::offered(s);
+    let owner = facts.owner.clone().unwrap_or_else(|| "the person who runs the server".to_owned());
+    let mut add = |id, tab, group, title: &str, words: &str, tip: &str, keys| {
+        list.push(Opt { id, tab, group, title: title.to_owned(), words: words.to_owned(), tip: tip.to_owned(), keys });
+    };
+
+    use Id::*;
+    add(Theme, Tab::Look, "Colours", "Theme", "", "", "dark light mode color colour colours white");
+    add(Size, Tab::Look, "Size", "How big everything is", "Also Ctrl and + or -, or Ctrl and the scroll wheel.", "", "zoom scale text font bigger smaller");
+    add(Graphics, Tab::Look, "Movement", "Graphics", "", "", "fps frames slow performance potato lag");
+    add(Rest, Tab::Look, "Movement", "Pause animations when I click away", "Everything stands still while another window is in front.", "", "motion");
+
+    add(Start, Tab::Open, "When Banada opens", "Start on", "", "", "first page startup home");
+    if cfg!(windows) {
+        add(Boot, Tab::Open, "When Banada opens", "Start with Windows", "Banada waits by the clock after you sign in.", "", "startup boot autostart tray");
+    }
+    add(Tray, Tab::Open, "When I close it", "Keep running by the clock", "So it can tell you when a pack has a new version. Right-click its icon to quit.", "", "tray background quit exit close");
+    let quiet = if has { format!("No Windows pop-ups, and {name} keeps quiet. New versions still show on Home and in Activity.") } else { "No Windows pop-ups. New versions still show on Home and in Activity.".to_owned() };
+    add(Dnd, Tab::Open, "What it tells me", "Do Not Disturb", &quiet, "Stops Banada's Windows pop-ups, and your buddy's chatter and waving when a friend comes in.", "notifications quiet mute popup sound");
+    // Only friends who are signed in have a table to sit at.
+    if friends && has {
+        add(Table, Tab::Open, "What it tells me", "Tell me when a friend opens a table", "A pop-up for any game, at most every half hour for each friend. Do Not Disturb stops it too.", "", "notifications game night");
+    }
+    let voice = if cut(Cut::PlayInVoice) { "" } else { ", unless you press Play in voice" };
+    let player = format!("At the bottom of Banada and on the taskbar. What you listen to stays on this PC{voice}.");
+    add(
+        Player,
+        Tab::Open,
+        "What it tells me",
+        "Show the music player",
+        &player,
+        "While Spotify or another player is playing or paused on this PC, a small player shows at the bottom of Banada, and \
+         Banada's preview on the taskbar gets Previous, Play or Pause and Next. It needs no sign-in.",
+        "spotify song media sound",
+    );
+    if has {
+        add(Tour, Tab::Open, "How much Banada", "Show me around", "Mr. Walrus's two-minute tour.", "Mr. Walrus's two-minute tour of Banada.", "tutorial guide help");
+        add(Useful, Tab::Open, "How much Banada", "Just the useful stuff", &format!("The simple Banada, without {name} and the games. Nothing is lost."), "", "simple no buddy hide games");
+    } else if s.just_useful && !name.is_empty() {
+        add(Useful, Tab::Open, "How much Banada", &super::super::simple::words::bring_back(&name), &format!("{name} and the games, as you left them."), "", "simple buddy games back");
+    }
+
+    if has {
+        add(
+            Dance,
+            Tab::Buddy,
+            "At home",
+            "Dances to my music",
+            &format!("And may say something about the song. What {name} hears never leaves your PC."),
+            &format!("When music or a video plays on this PC, {name} dances along."),
+            "music dance sound",
+        );
+        add(Rude, Tab::Buddy, "At home", "Unhinged", &format!("{name} sometimes says rude, crude, out-of-line stuff."), "", "swearing rude");
+        add(
+            Visits,
+            Tab::Buddy,
+            "At home",
+            "Let buddies visit",
+            "Friends' buddies drop by and may leave a few shells. Yours never leaves home, but may wander over.",
+            "Friends can send their buddy over to yours, and now and then one wanders over by itself. It leaves a few shells, \
+             a sardine or just footprints. Off, nobody visits and yours never wanders.",
+            "visit friends",
+        );
+        add(
+            Desk,
+            Tab::Buddy,
+            "On my desktop",
+            &format!("Let {name} out on my desktop"),
+            "It strolls along the bottom of your main screen. Click to make it hop, double-click to open Banada, right-click to send it home. It leaves for games, anything full screen and battery.",
+            &format!("{name} strolls while Banada is open or in the tray."),
+            "overlay desktop pet",
+        );
+    }
+
+    if friends {
+        add(Account, Tab::Friends, "Your account", "Your account", "Signed in with Discord", "", "discord login sign out sign in");
+        if let Some(mc) = s.account.as_ref().filter(|a| a.approved).and_then(|a| a.minecraft.as_ref()) {
+            let words = if mc.may_join {
+                format!("It gets you on the server by itself. {owner} sees it, and the site checks it with Mojang.")
+            } else {
+                format!("Save it, then ask {owner} to approve you for the Minecraft server. {owner} sees it, and the site checks it with Mojang.")
+            };
+            add(Minecraft, Tab::Friends, "Your account", "Your Minecraft name", &words, "", "whitelist mojang username");
+        }
+    }
+    let group = "What friends see in Banada";
+    let seen = if has { format!("Friends still see {name}, but you look offline.") } else { "Friends still see your buddy, but you look offline.".to_owned() };
+    add(Offline, Tab::Friends, group, "Appear offline", &seen, "", "invisible hide status");
+    for o in optins::offered().filter(|o| o.seen == Seen::InBanada) {
+        let (title, words, keys) = sharing_words(o);
+        add(Sharing(o), Tab::Friends, group, title, words, o.words, keys);
+    }
+    add(
+        Talk,
+        Tab::Friends,
+        group,
+        "Friends hear about my games",
+        "Mr. Walrus jokes in Thaw & Order about who beat who.",
+        "Thaw & Order: Mr. Walrus jokes about who beat who, and friends see it. Off, none mention you.",
+        "thaw order jokes",
+    );
+    let group = "On my Discord profile";
+    add(
+        Discord,
+        Tab::Friends,
+        group,
+        "Show Banada",
+        "That you're in Banada, or which Minecraft pack you're playing and for how long.",
+        "While Discord is open on this PC, your profile can show that you're in Banada.",
+        "rich presence status discord",
+    );
+    for o in optins::offered().filter(|o| o.seen == Seen::OnDiscord) {
+        let (title, words, keys) = sharing_words(o);
+        add(Sharing(o), Tab::Friends, group, title, words, o.words, keys);
+    }
+
+    add(Doors, Tab::Pc, "Tools", "Tools", "", "", "");
+    let last = facts.checked.as_ref().map_or_else(String::new, |day| format!("Last checked {day}. "));
+    add(
+        Daily,
+        Tab::Pc,
+        "Quiet checks",
+        "Banada checks this PC once a day",
+        &format!("{last}You only hear about it on Home, when something needs you. It waits for games, and changes nothing."),
+        "It waits while a game or a full-screen program is up. It only looks: nothing is changed or deleted.",
+        "health check my pc",
+    );
+    add(
+        Hours,
+        Tab::Pc,
+        "Quiet checks",
+        "Count my game hours",
+        "Steam, Epic, Minecraft and full-screen games. The hours stay on this PC.",
+        "Steam and Epic games, Minecraft, and games Windows knows about while they fill the screen. Counted while Banada is running, also by the clock.",
+        "playtime hours played",
+    );
+
+    add(NewApp, Tab::Updates, "Banada", "Look for a new Banada", &facts.app_line, "", "update version upgrade");
+    add(AutoApp, Tab::Updates, "Banada", "Look by itself", "", "Check for updates automatically.", "automatic updates");
+    add(
+        NewPacks,
+        Tab::Updates,
+        "Mods and files",
+        "Look for new mods and files",
+        &format!("{} Nothing updates until you press the button.", facts.content_line),
+        "Banada looks for new versions of the packs you installed or downloaded.",
+        "update packs content",
+    );
+    add(AutoPacks, Tab::Updates, "Mods and files", "Look every 15 minutes while Banada is open", "", "", "automatic updates packs");
+
+    add(Code, Tab::Help, "Who uses Banada", "This PC's code", &format!("If {owner} asks for it, send this. It says nothing about you."), "", "id code copy approve");
+    add(
+        Usage,
+        Tab::Help,
+        "Who uses Banada",
+        "Send Banada's activity log",
+        "What you download, whether installs worked, and what was slow or broke. Off, friends see nothing of you in Banada either.",
+        "Banada tells its own site a random code for this PC and its version. Friends on the same server see your buddy and first name.",
+        "privacy telemetry log data sent",
+    );
+    add(About, Tab::Help, "About this Banada", "Version and files", "", "", "version log diagnostics folder portable data");
+    add(RustDesk, Tab::Help, "About this Banada", "Request help uses RustDesk", "A separate free program (AGPL-3.0 licence).", "", "remote control licence");
+    list
+}

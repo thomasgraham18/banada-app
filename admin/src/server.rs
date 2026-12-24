@@ -1389,6 +1389,10 @@ fn ask_bot(dir: &Path, account: &str) -> Option<Heard> {
 /// An approved account's PC brings its own buddy into the account; the older
 /// of the two stays.
 fn move_buddy_in(dir: &Path, village: Option<&crate::village::Village>, lineup: &Lineup, install_id: &str, account: &str) {
+    // Both move, or neither: an unread lineup can't be written.
+    if !lineup.readable() {
+        return;
+    }
     if let Some(village) = village {
         village.rename(install_id, account);
     }
@@ -1580,6 +1584,9 @@ fn answer_held(
     let (Some(dir), Some(access), Some(lineup)) = (&shared.inbox, &shared.access, &shared.lineup) else {
         return refuse(request, 404, "not found\n");
     };
+    if !lineup.readable() {
+        return refuse(request, 503, "try again later\n");
+    }
     let had = request.url().split_once("?had=").and_then(|(_, rev)| rev.parse().ok()).filter(|_| !head);
     let (count, most) = held;
     let holding = had.map(|_| {
@@ -1602,7 +1609,11 @@ fn answer_held(
 fn answer_table(request: tiny_http::Request, shared: &Shared, head: bool) -> (u16, u64) {
     answer_held(request, shared, head, (&shared.watching, MAX_HELD), |key, pc, dir, access, lineup, had, later| {
         let friends = lineup.table_friends(&people(shared, dir, access));
-        let mut answer = shared.table.as_ref().ok_or((404, "not found\n"))?.watch(key, pc, friends, had, &shared.stopping);
+        let table = shared.table.as_ref().ok_or((404, "not found\n"))?;
+        if !table.readable() {
+            return Err((503, "try again later\n"));
+        }
+        let mut answer = table.watch(key, pc, friends, had, &shared.stopping);
         answer.later = later;
         Ok(serde_json::to_string(&answer).unwrap_or_default())
     })
@@ -1632,6 +1643,9 @@ fn answer_room(request: tiny_http::Request, shared: &Shared, head: bool) -> (u16
     answer_held(request, shared, head, (&shared.room_watching, banada_core::rooms::MAX_HELD), |key, pc, dir, access, lineup, had, later| {
         let friends = lineup.holdem_friends(&holdem_people(shared, dir, access).ok_or(LATER)?);
         let rooms = shared.rooms.as_ref().ok_or((404, "not found\n"))?;
+        if !rooms.readable() {
+            return Err(LATER);
+        }
         let mut answer = rooms.watch(key, pc, friends, had, &shared.stopping);
         answer.later = later;
         Ok(serde_json::to_string(&answer).unwrap_or_default())
@@ -1640,7 +1654,8 @@ fn answer_room(request: tiny_http::Request, shared: &Shared, head: bool) -> (u16
 
 /// Tell Game Night what the two older tables finished.
 fn night_news(shared: &Shared) {
-    let Some(rooms) = &shared.rooms else { return };
+    // What the tables finished waits there while the book can't be read.
+    let Some(rooms) = shared.rooms.as_ref().filter(|r| r.readable()) else { return };
     let finished = shared.holdem.as_ref().map(holdem::Live::take_finished).unwrap_or_default();
     let rounds = shared.table.as_ref().map(table::Live::take_scored).unwrap_or_default();
     rooms.heard(finished, rounds);
@@ -1687,6 +1702,10 @@ fn answer_auth(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         _ => return reply(request, 404, "not found\n"),
     };
     let (Some(dir), Some(lineup)) = (&shared.inbox, &shared.lineup) else { return reply(request, 404, "not found\n") };
+    // Signing in without the buddy kept here would look like having none.
+    if !lineup.readable() {
+        return reply(request, 503, "try again later\n");
+    }
     let len = match request.body_length() {
         Some(n) if n <= banada_core::account::MAX_AUTH_BYTES => n,
         _ => return reply(request, 413, "too large\n"),
@@ -2058,6 +2077,14 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             },
             _ => people(shared, dir, access),
         };
+        // Nothing is answered from a file that can't be read: it would be
+        // taken for empty.
+        let unread = !lineup.readable()
+            || (post == Post::Table && shared.table.as_ref().is_some_and(|t| !t.readable()))
+            || (matches!(post, Post::Room | Post::Talk) && shared.rooms.as_ref().is_some_and(|r| !r.readable()));
+        if unread {
+            return reply(request, 503, "try again later\n");
+        }
         if let (Post::Buddies, Some(table)) = (post, &shared.table) {
             lineup.set_at_table(table.sitting());
         }

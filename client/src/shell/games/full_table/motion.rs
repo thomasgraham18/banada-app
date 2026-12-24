@@ -120,7 +120,12 @@ impl Motion {
     /// A card's way out of the shoe: how it is moved (in units, about `centre`,
     /// where it lies), turned, grown and faded in. `shoe`: the shoe's mouth.
     pub fn deal(&mut self, id: Id, centre: Pos2, shoe: Pos2) -> Xf {
-        let born = self.thing(id, centre, false).born;
+        self.deal_after(id, centre, shoe, 0.0)
+    }
+
+    /// The same, waiting `after` seconds in the shoe first.
+    pub fn deal_after(&mut self, id: Id, centre: Pos2, shoe: Pos2, after: f64) -> Xf {
+        let born = self.thing(id, centre, false).born + after;
         let Some(t) = self.part(born, SLIDE) else { return Xf::about(centre) };
         let p = bezier(SOFT, t);
         let away = pos2(shoe.x - 20.0, shoe.y + 14.0) - centre;

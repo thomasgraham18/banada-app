@@ -18,7 +18,10 @@ use super::{
 };
 use crate::{
     games::save::IglooSave,
-    services::settings::BuddySave,
+    services::{
+        cuts::{cut, Cut},
+        settings::BuddySave,
+    },
     shell::{Nav, Page},
 };
 
@@ -67,7 +70,7 @@ fn wins(what: Helps, save: &BuddySave, igloo: &IglooSave) -> Option<Feat> {
         Helps::Tool => short(Feat::Handy).then_some(Feat::Handy).or_else(|| new(Feat::WeatherReport)),
         Helps::Hour => short(Feat::Marathon).then_some(Feat::Marathon),
         Helps::Visit => [Feat::OutVisiting, Feat::OpenDoor].into_iter().find(|f| short(*f)),
-        Helps::TurnedUp | Helps::Pack | Helps::BuddyGame | Helps::Slide => None,
+        Helps::TurnedUp | Helps::Pack | Helps::BuddyGame | Helps::CardHand | Helps::Slide => None,
     }
 }
 
@@ -78,6 +81,7 @@ fn tile(help: &Help, save: &BuddySave, igloo: &IglooSave) -> Tile {
         Helps::Pack => ("Play a pack", "For 10 minutes", Sticker::Hut, Some(Page::Home)),
         Helps::Hour => ("Play for an hour", "Any game counts", Sticker::SnowFort, Some(Page::Home)),
         Helps::BuddyGame => ("Play a buddy game", "For 3 minutes", Sticker::Holdem, Some(Page::GameNight)),
+        Helps::CardHand => ("Win a hand", "At Igloo 21", Sticker::Igloo21, Some(Page::Igloo21)),
         Helps::Tool => ("Use a tool", "Check my PC, Repair", Sticker::Spyglass, Some(Page::CheckPc)),
         Helps::Slide => ("Slide 100 m", "In Snow Run", Sticker::SnowRun, Some(Page::SnowRun)),
         Helps::Visit => ("Go visiting", "Or get a visitor", Sticker::Mailbox, Some(Page::Home)),
@@ -93,8 +97,12 @@ fn tile(help: &Help, save: &BuddySave, igloo: &IglooSave) -> Tile {
 }
 
 pub(super) fn all(save: &BuddySave, igloo: &IglooSave) -> Vec<Tile> {
-    // Sliding is no way to grow while Snow Run is put away.
-    let can = |help: &&Help| help.what != Helps::Slide || !shelved_page(Page::SnowRun);
+    // Not what is put away or cut.
+    let can = |help: &&Help| match help.what {
+        Helps::Slide => !shelved_page(Page::SnowRun),
+        Helps::Tool => !cut(Cut::PcChores),
+        _ => true,
+    };
     growth::helps(save).iter().filter(can).map(|help| tile(help, save, igloo)).collect()
 }
 

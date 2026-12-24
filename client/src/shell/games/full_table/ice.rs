@@ -27,12 +27,13 @@ struct Built {
 fn built(painter: &Painter, places: &Places) -> Arc<Built> {
     let id = Id::unique("full-table-ice");
     let pixels = painter.ctx().pixels_per_point();
-    let same = |b: &Built| b.places.rect == places.rect && b.pixels == pixels;
+    // The doorway too: Kings of the Ice stands a smaller one in the same room.
+    let same = |b: &Built| (b.places.rect, b.places.yb, b.places.arch) == (places.rect, places.yb, places.arch) && b.pixels == pixels;
     if let Some(built) = painter.ctx().data(|d| d.get_temp::<Arc<Built>>(id)).filter(|b| same(b)) {
         return built;
     }
     let meshes = |shapes| draw::tessellate(painter, shapes).into_iter().map(Arc::new).collect();
-    let built = Arc::new(Built { places: *places, pixels, behind: meshes(behind(places)), front: meshes(front(places)) });
+    let built = Arc::new(Built { places: *places, pixels, behind: meshes(behind(places)), front: meshes(front(places, None)) });
     painter.ctx().data_mut(|d| d.insert_temp(id, built.clone()));
     built
 }
@@ -315,7 +316,7 @@ fn shaded(places: &Places, outline: &[Pos2], middle: Pos2, rings: u32, color: im
 
 /// The soft shadow the table throws: its outline drawn further and further out,
 /// fainter as a blur would.
-fn shadow(places: &Places, outline: &[Pos2]) -> Shape {
+pub(in crate::shell::games) fn shadow(places: &Places, outline: &[Pos2]) -> Shape {
     // The drawing's blur of 50 and fall of 24 on a picture 1.25 times as fine
     // as the screen: a spread of 20 units, 19 down.
     const RINGS: [(f32, f32); 7] = [(-34.0, 0.955), (-18.0, 0.816), (-8.0, 0.655), (0.0, 0.5), (10.0, 0.309), (24.0, 0.115), (44.0, 0.0)];
@@ -344,7 +345,23 @@ fn shadow(places: &Places, outline: &[Pos2]) -> Shape {
     mesh(vertices, indices)
 }
 
-fn front(places: &Places) -> Vec<Shape> {
+/// The table with no shoe and its edge in `color`, for a card game that is
+/// not Igloo 21: Whiteout's edge takes the colour in play.
+pub(in crate::shell::games) fn table_edged(painter: &Painter, places: &Places, color: Color32) {
+    type Kept = Arc<((Places, f32, Color32), Vec<Arc<Mesh>>)>;
+    let id = Id::unique("full-table-edged");
+    let key = (*places, painter.ctx().pixels_per_point(), color);
+    let kept = painter.ctx().data(|d| d.get_temp::<Kept>(id)).filter(|k| k.0 == key).unwrap_or_else(|| {
+        let shapes = front(places, Some(color));
+        let built = Arc::new((key, draw::tessellate(painter, shapes).into_iter().map(Arc::new).collect()));
+        painter.ctx().data_mut(|d| d.insert_temp(id, Arc::clone(&built)));
+        built
+    });
+    add(painter, places, &kept.1);
+}
+
+/// `edged`: a felt line of that colour and no shoe.
+fn front(places: &Places, edged: Option<Color32>) -> Vec<Shape> {
     let (cx, cy, yb, rx, ry, rim) = (places.cx, places.cy, places.yb, places.rx, places.ry, places.rim);
     let screen = |line: &[Pos2]| line.iter().map(|p| places.at(*p)).collect::<Vec<_>>();
     let edge = |line: &[Pos2], width: f32, color: Color32| draw::closed(screen(line), places.len(width), color);
@@ -371,9 +388,11 @@ fn front(places: &Places) -> Vec<Shape> {
     let light = pos2(cx, cy + ry * 0.35);
     let pool = [(0.0, rgb(0x10275a)), (0.6, rgb(0x0c1b43)), (1.0, rgb(0x091231))];
     out.push(shaded(places, &felt, light, 28, |p| gradient(&pool, (p.distance(light) - 20.0) / (rx - 20.0))));
-    out.push(edge(&felt, 1.6, rgba(0x7ff0_ff70)));
-    out.push(edge(&outline(places, -10.0, 0.0), 1.0, rgba(0x7ff0_ff1c)));
-    shoe(places, &mut out);
+    out.push(edge(&felt, 1.6, edged.unwrap_or_else(|| rgba(0x7ff0_ff70))));
+    out.push(edge(&outline(places, -10.0, 0.0), 1.0, edged.map_or_else(|| rgba(0x7ff0_ff1c), |c| c.gamma_multiply(0.2))));
+    if edged.is_none() && !places.shoeless {
+        shoe(places, &mut out);
+    }
     out
 }
 

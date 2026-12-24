@@ -1,12 +1,12 @@
 //! The lights coming on: a ring of light grows from the buddy, the village
-//! (Home's own) out of the dark inside it, and the sidebar's lines light one
-//! after another.
+//! (Home's own) out of the dark inside it, and the signs on the signpost light
+//! one after another.
 //! About three seconds; a click or a key finishes it, and with Windows'
 //! animations off it is lit at once. It stays until "Come in".
 
 use std::time::{Duration, Instant};
 
-use banada_ui::{self as kit, buddy as art, mono, mono_bold, scene, sprite::Pose, sticker, text_strong};
+use banada_ui::{self as kit, buddy as art, scene, sprite::Pose, sticker, text_strong};
 use eframe::egui::{
     self, epaint::Mesh, pos2, text::LayoutJob, vec2, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2,
 };
@@ -18,7 +18,7 @@ use super::{
 };
 use crate::{
     features::SignState,
-    shell::{buddy, nav_rows, App, Page, Row},
+    shell::{buddy, signpost, App, Page},
 };
 
 /// How long the whole of it takes, and the ring's part of it.
@@ -82,12 +82,12 @@ impl App {
         // He kept a place for one put away; a new one brought the power back.
         let said = if settings.wants_buddy { words::reveal(&name) } else { words::welcome_back(&name) };
         let measure = |job: LayoutJob| painter.layout_job(job).size();
-        let page = layout::reveal(rect, &name, &said, &measure);
+        let page = layout::reveal(rect, signpost::width(ctx.content_rect().size()), &name, &said, &measure);
         let s = page.stage;
         let (cx, foot) = (page.cx, page.foot);
 
         painter.rect_filled(rect, 0, BG);
-        // The page beside the sidebar, the whole of it lit; the dark goes over.
+        // The page beside the signpost, the whole of it lit; the dark goes over.
         let beside = Rect::from_min_max(pos2(page.panel.right(), rect.top()), rect.max);
         let behind = page.who.rect.union(page.said.rect).expand(10.0 * s.k);
         let mut clear = vec![page.buddy, page.name, page.card, page.walrus.rect, behind, page.come_in.rect];
@@ -101,8 +101,8 @@ impl App {
         let full = (home.left_top().distance(center) + 20.0 * s.k).max(RADIUS * s.k);
         let ring = Ring { s, cx, foot, center, radius: full * ease, grown: ease };
         let painter = ui.painter_at(rect);
-        night(&ui.painter_at(beside), beside, &ring);
-        wave(&ui.painter_at(beside), &ring);
+        night(&painter, rect, &ring);
+        wave(&painter, &ring);
         burst(&painter, &ring);
 
         // The ring it stands on, the buddy, and its name over it.
@@ -123,7 +123,7 @@ impl App {
         home::draw(&painter, &page.said);
 
         let play = self.sign_card(ui, &painter, &s, page.card_x);
-        self.sidebar(&painter, &s, t);
+        self.signs_lighting(&painter, page.panel, ctx.content_rect().size(), t);
 
         // "Come in": the only way on.
         let label = "Come in";
@@ -151,7 +151,7 @@ impl App {
     /// is.
     fn village(&mut self, ui: &mut egui::Ui, beside: Rect, clear: &[Rect]) -> Rect {
         let plots = buddy::village::plots(&mut self.settings, &self.friends);
-        let layout = scene::Layout::at_comfort(beside, plots.count, kit::fit::comfort(ui.ctx()));
+        let layout = scene::Layout::at_comfort(beside, plots.count, kit::fit::comfort(ui.ctx())).going_on(beside.left() - ui.max_rect().left());
         let shelf = self.games.stall.shelf();
         let seen = buddy::village::Seen {
             igloo: self.games.igloo.get(),
@@ -163,7 +163,7 @@ impl App {
             burst: None,
         };
         let mut over = ui.new_child(egui::UiBuilder::new().id_salt("reveal-village").max_rect(beside));
-        over.set_clip_rect(beside.intersect(over.clip_rect()));
+        over.set_clip_rect(layout.ground().union(beside).intersect(over.clip_rect()));
         buddy::village::show(&mut over, &mut self.buddy, &mut self.settings, &seen, &plots, &layout, Some(clear));
         // Under a very tall window's village, where Home goes on: still empty.
         let under = Rect::from_min_max(pos2(beside.left(), layout.scene.bottom()), beside.max);
@@ -202,46 +202,11 @@ impl App {
         response.clicked()
     }
 
-    /// The sidebar as it will be, its lines striking one after another.
-    fn sidebar(&mut self, painter: &Painter, s: &Stage, t: f32) {
-        let entries = self.nav_entries();
-        let names: Vec<String> = nav_rows(&entries, |_| false, Page::Home)
-            .into_iter()
-            .map(|row| match row {
-                Row::Head { group, .. } => group.label().to_owned(),
-                Row::Entry(i) => entries[i].label.clone(),
-            })
-            .collect();
-        let drop = s.drop();
-        let panel = s.area(0.0, 36.0, 262.0, 1044.0 + drop);
-        painter.rect_filled(panel, 0, BG);
-        painter.rect_filled(s.area(259.0, 36.0, 3.0, 1044.0 + drop), 0, Color32::from_rgb(0x2b, 0x34, 0x64));
-        let each = 0.8 / names.len().max(1) as f32;
-        let struck = (t / each).floor() as usize;
-        painter.rect_filled(s.area(259.0, 36.0, 3.0, 66.0 * struck.min(names.len()) as f32 + 80.0), 0, CYAN);
-        home::neon_script(painter, s.at(120.0, 88.0), "Banada", 60.0 * s.k, None);
-        for (n, name) in names.iter().enumerate() {
-            let y = 164.0 + 66.0 * n as f32;
-            let (color, line) = if n < struck || t >= 1.0 {
-                if n == 1 {
-                    (CYAN, CYAN)
-                } else {
-                    (Color32::from_rgb(0xe4, 0xe9, 0xff), CYAN.gamma_multiply(0.45))
-                }
-            } else if n == struck {
-                (WHITE, CYAN.gamma_multiply(0.9))
-            } else {
-                (Color32::from_rgb(0x3d, 0x46, 0x7c), Color32::from_rgb(0x23, 0x2b, 0x55))
-            };
-            let font = (if n == 1 { mono_bold } else { mono })(s.size(19.0));
-            let painter = painter.with_clip_rect(s.area(30.0, y, 204.0, 60.0));
-            home::write(&painter, s.at(30.0, y + 25.0), Align2::LEFT_CENTER, name, font, color);
-            painter.rect_filled(s.area(30.0, y + 50.0, 204.0, 2.0), 0, line);
-        }
-        let help = s.area(30.0, 996.0 + drop, 204.0, 52.0);
-        let help = Rect::from_center_size(help.center(), vec2(help.width(), help.height().max(layout::LEAST_PRESS)));
-        painter.rect(help, (14.0 * s.k) as u8, BG, Stroke::new(2.0 * s.k, CYAN), StrokeKind::Inside);
-        home::spaced(painter, help.center(), Align2::CENTER_CENTER, "REQUEST HELP", mono(s.size(16.0)), CYAN, 0.12);
+    /// The signpost as it will be, its signs lit one after another.
+    fn signs_lighting(&self, painter: &Painter, panel: Rect, window: Vec2, t: f32) {
+        let signs = self.signs();
+        let struck = if t >= 1.0 { signs.len() as f32 } else { t / 0.8 * signs.len() as f32 };
+        signpost::paint_still(painter, panel, window, &signs, struck, &buddy::of(self.settings.get()));
     }
 }
 

@@ -9,9 +9,12 @@
 //!     (the rename is atomic, so a target is never half-written).
 //!
 //! If phase 3 fails part-way, everything applied so far is rolled back.
+//! Cancelling an update or repair before the first game file changes keeps
+//! the installed version; cancelling a first install leaves nothing.
 
 use std::{
     collections::HashSet,
+    ffi::OsString,
     fs::{self, File},
     io::Read,
     path::{Path, PathBuf},
@@ -65,7 +68,7 @@ pub struct InstallContext<'a> {
     pub data_dir: &'a Path,
     /// Shared by the download workers, so it must be `Sync`.
     pub blobs: &'a (dyn BlobSource + Sync),
-    /// Set from the UI thread to stop the download phase.
+    /// Set from the UI thread to stop, up to the first change to a game file.
     pub cancel: &'a AtomicBool,
     pub on_progress: &'a dyn Fn(Progress),
 }
@@ -138,6 +141,14 @@ pub fn install(
     let tmp = tmp_dir_for(ctx, manifest)?;
     download_all(ctx, manifest, &tmp.0, previous.as_ref())?;
     verify_all(ctx, manifest, &tmp.0)?;
+    // Some updates change things straight away (below), so look once more.
+    if ctx.cancel.load(Ordering::Relaxed) {
+        return Err(Error::Cancelled);
+    }
+    let updating = previous.is_some();
+    // False once something of the old version is gone: it can't be put back,
+    // so finishing is the only way to leave the player a working one.
+    let mut may_cancel = true;
 
     // The old install, with the folders it used (from its own record).
     let previous = match previous {
@@ -146,6 +157,7 @@ pub fn install(
         // it fully first. (Folders that no longer exist are skipped.)
         Some(prev) if !same_places(&prev, ctx.places) => {
             uninstall::uninstall(ctx.data_dir, &prev)?;
+            may_cancel = false;
             None
         }
         other => other,
@@ -155,8 +167,10 @@ pub fn install(
     // every moment the receipt on disk accounts for every file we may have
     // changed (and every original we are holding a backup of).
     let mut owned: Vec<ReceiptFile> = Vec::new();
+    // Files this version no longer has. They go at the end of `owned`, so
+    // taking them out later doesn't move the others.
+    let mut dropped: Vec<ReceiptFile> = Vec::new();
     if let Some(prev) = &previous {
-        let old_places = prev.places();
         let wanted: HashSet<_> = manifest
             .files
             .iter()
@@ -166,17 +180,11 @@ pub fn install(
             if wanted.contains(&key(&file.location, file.path.as_str())) {
                 owned.push(file.clone());
             } else {
-                // This version dropped the file: remove it and restore the original.
-                let mut report = UninstallReport::default();
-                uninstall::undo_file(&old_places, ctx.data_dir, prev, file, &mut report)?;
-                // If the user had changed it (or its folder can't be reached
-                // now), it stays ours so its backup isn't lost.
-                if !report.kept_modified.is_empty() || !report.folder_missing.is_empty() {
-                    owned.push(file.clone());
-                }
+                dropped.push(file.clone());
             }
         }
     }
+    owned.extend(dropped.iter().cloned());
 
     // Phase 3: apply, journaling into the receipt as we go.
     let mut receipt = Receipt::new(&manifest.id, &manifest.game_id, &manifest.version, manifest_sha256, unix_now());
@@ -218,9 +226,27 @@ pub fn install(
             }
         }
     }
+    // Dropped files are removed as late as possible, so Cancel still works
+    // until then. One that is where a new file goes (or a folder of it) has
+    // to go first.
+    let remove_first = previous.as_ref().is_some_and(|prev| in_the_way(prev, &dropped, &targets));
+    let backups_before = backup_names(ctx.data_dir, &manifest.id);
+    let mut made_dirs = Vec::new();
     receipt::save(ctx.data_dir, &receipt)?;
 
-    match apply(ctx, manifest, &tmp.0, &mut receipt) {
+    let mut removal_failed = false;
+    let mut remove = |receipt: &mut Receipt| {
+        let Some(prev) = &previous else { return Ok(()) };
+        remove_dropped(ctx, prev, &dropped, receipt).inspect_err(|_| removal_failed = true)
+    };
+    let result = if remove_first {
+        may_cancel = false;
+        remove(&mut receipt).and_then(|()| apply(ctx, manifest, &tmp.0, &mut receipt, may_cancel, &mut made_dirs, &mut |_| Ok(())))
+    } else {
+        apply(ctx, manifest, &tmp.0, &mut receipt, may_cancel, &mut made_dirs, &mut remove)
+    };
+
+    match result {
         Ok(()) => {
             // Folders we made that this version no longer uses (it dropped
             // their files) are empty now: take them away.
@@ -241,14 +267,81 @@ pub fn install(
             Ok(receipt)
         }
         Err(e) => {
+            // Cancelled, or an old file couldn't be removed: no new file is in
+            // the game yet, so the old version's record stands.
+            if let Some(prev) = &previous {
+                if removal_failed || matches!(e, Error::Cancelled) {
+                    back_to(ctx, prev, &receipt, made_dirs, &backups_before)?;
+                    return Err(e);
+                }
+            }
             // Put things back how we found them (for an upgrade that means the
             // original files, not the previous mod version). If even that fails,
             // the InProgress receipt and backups stay so a retry or uninstall
             // can finish the job.
             let _ = uninstall::uninstall(ctx.data_dir, &receipt);
-            Err(e)
+            Err(match e {
+                // Its usual message says nothing was changed.
+                Error::PermissionDenied { path } if updating => Error::UpdateUndone { path },
+                e => e,
+            })
         }
     }
+}
+
+/// Is a file the new version drops where one of `targets` goes, or on the way
+/// to it (or the other way round)?
+fn in_the_way(prev: &Receipt, dropped: &[ReceiptFile], targets: &[PathBuf]) -> bool {
+    let places = prev.places();
+    let norm = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+    let targets: Vec<PathBuf> = targets.iter().map(|t| norm(t)).collect();
+    dropped
+        .iter()
+        .filter_map(|f| places.resolve(&f.location, &f.path).ok())
+        .map(|old| norm(&old))
+        .any(|old| targets.iter().any(|new| new.starts_with(&old) || old.starts_with(new)))
+}
+
+/// Remove the files this version dropped and restore their originals, taking
+/// them out of `receipt`.
+fn remove_dropped(ctx: &InstallContext, prev: &Receipt, dropped: &[ReceiptFile], receipt: &mut Receipt) -> Result<()> {
+    let places = prev.places();
+    for file in dropped {
+        let mut report = UninstallReport::default();
+        uninstall::undo_file(&places, ctx.data_dir, prev, file, &mut report)?;
+        // If the user had changed it (or its folder can't be reached now), it
+        // stays ours so its backup isn't lost.
+        if report.kept_modified.is_empty() && report.folder_missing.is_empty() {
+            receipt.files.retain(|f| f != file);
+        }
+    }
+    receipt::save(ctx.data_dir, receipt)
+}
+
+/// The files in the pack's backup folder.
+fn backup_names(data_dir: &Path, manifest_id: &str) -> HashSet<OsString> {
+    let dir = receipt::backups_dir(data_dir, manifest_id);
+    fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name()).collect()
+}
+
+/// An update stopped before any new file went into the game: record the old
+/// version again, then take away the folders and backups this run made.
+fn back_to(
+    ctx: &InstallContext,
+    prev: &Receipt,
+    receipt: &Receipt,
+    made_dirs: Vec<CreatedDir>,
+    backups_before: &HashSet<OsString>,
+) -> Result<()> {
+    // The record first: if this fails, the InProgress one still has its backups.
+    receipt::save(ctx.data_dir, prev)?;
+    uninstall::remove_created_dirs(&receipt.places(), made_dirs);
+    let dir = receipt::backups_dir(ctx.data_dir, &prev.manifest_id);
+    for name in backup_names(ctx.data_dir, &prev.manifest_id).difference(backups_before) {
+        let _ = fs::remove_file(dir.join(name));
+    }
+    let _ = fs::remove_dir(&dir); // only if empty
+    Ok(())
 }
 
 /// The folders above `rel` (in its location) that don't exist yet, as they
@@ -549,9 +642,12 @@ fn apply(
     manifest: &Manifest,
     tmp: &Path,
     receipt: &mut Receipt,
+    may_cancel: bool,
+    made_dirs: &mut Vec<CreatedDir>,
+    before_copy: &mut dyn FnMut(&mut Receipt) -> Result<()>,
 ) -> Result<()> {
     let mut staged: Vec<Staged> = Vec::new();
-    let result = apply_inner(ctx, manifest, tmp, receipt, &mut staged);
+    let result = apply_inner(ctx, manifest, tmp, receipt, &mut staged, may_cancel, made_dirs, before_copy);
     if result.is_err() {
         // Don't leave prepared-but-unplaced files lying around the game folder.
         for s in &staged {
@@ -561,19 +657,24 @@ fn apply(
     result
 }
 
+#[allow(clippy::too_many_arguments)]
 fn apply_inner(
     ctx: &InstallContext,
     manifest: &Manifest,
     tmp: &Path,
     receipt: &mut Receipt,
     staged: &mut Vec<Staged>,
+    may_cancel: bool,
+    made_dirs: &mut Vec<CreatedDir>,
+    before_copy: &mut dyn FnMut(&mut Receipt) -> Result<()>,
 ) -> Result<()> {
+    let cancelled = || may_cancel && ctx.cancel.load(Ordering::Relaxed);
     let total = manifest.files.len();
 
     // Pass 1 ("extract"): back up originals and copy each verified file next
     // to its destination. The game's own files are not touched in this pass.
     for (i, entry) in manifest.files.iter().enumerate() {
-        if ctx.cancel.load(Ordering::Relaxed) {
+        if cancelled() {
             return Err(Error::Cancelled);
         }
         (ctx.on_progress)(Progress::Extracting {
@@ -592,6 +693,7 @@ fn apply_inner(
             // create_dir_all may have walked through something new; check again.
             ctx.places.resolve(&entry.location, &entry.path)?;
             // Remember the folders made just now (saved with the next record).
+            made_dirs.extend(new_dirs.iter().cloned());
             if let Some(created) = &mut receipt.created_dirs {
                 for dir in new_dirs {
                     if !created.contains(&dir) {
@@ -653,6 +755,11 @@ fn apply_inner(
         total,
         file: "".into(),
     });
+    // The last chance to cancel.
+    if cancelled() {
+        return Err(Error::Cancelled);
+    }
+    before_copy(receipt)?;
 
     // Pass 2 ("copy"): rename each prepared file over its destination. Each
     // rename is atomic, so a target is never half-written. No cancelling here.
@@ -1784,5 +1891,134 @@ mod tests {
         let report = env.uninstall(&r);
         assert_eq!((report.restored, report.backups_kept_in), (1, None));
         assert_eq!(fs::read(&target).unwrap(), b"ORIGINAL");
+    }
+
+    // ----------------------------------------------------------- cancelling ---
+
+    /// Install with cancel pressed at the first "Extracting".
+    fn cancel_while_extracting(env: &Env, places: &Places, m: &Manifest, prev: Option<Receipt>) -> Result<Receipt> {
+        let cancel = AtomicBool::new(false);
+        let progress = |p| {
+            if matches!(p, Progress::Extracting { .. }) {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        };
+        let ctx = InstallContext {
+            places,
+            data_dir: &env.data,
+            blobs: &env.blobs,
+            cancel: &cancel,
+            on_progress: &progress,
+        };
+        install(&ctx, m, Sha256::of_bytes(b"m2"), prev)
+    }
+
+    fn no_leftovers(dir: &Path) {
+        for entry in fs::read_dir(dir).into_iter().flatten() {
+            let path = entry.unwrap().path();
+            assert!(!path.to_string_lossy().ends_with(".banada-part"), "{}", path.display());
+            if path.is_dir() {
+                no_leftovers(&path);
+            }
+        }
+    }
+
+    /// v2 of the example pack: the readme has other bytes, there is a new
+    /// file in a new folder, and the settings file is dropped.
+    fn changed() -> Manifest {
+        let mut m = manifest();
+        m.version = "2.0.0".into();
+        let (sha256, size) = (m.files[1].sha256, m.files[1].size);
+        m.files.truncate(1);
+        m.files[0].sha256 = sha256;
+        m.files[0].size = size;
+        let mut extra = m.files[0].clone();
+        extra.path = RelPath::new("mods/new/extra.ini").unwrap();
+        m.files.push(extra);
+        checked(m)
+    }
+
+    #[test]
+    fn a_cancelled_update_leaves_the_old_version_working() {
+        for (name, m2) in [("cancel-repair", manifest()), ("cancel-update", changed())] {
+            let env = Env::new(name);
+            let v1 = env.run(&manifest(), None).unwrap();
+            let settings = env.docs().join("My Games/Example Game/settings.ini");
+            let was = fs::read(&settings).unwrap();
+
+            let err = cancel_while_extracting(&env, &env.places(&m2), &m2, Some(v1.clone())).unwrap_err();
+            assert!(matches!(err, Error::Cancelled), "{err}");
+            assert_eq!(fs::read(env.game.join("mods/readme.txt")).unwrap(), b"hello from mod file one\n");
+            assert_eq!(fs::read(&settings).unwrap(), was);
+            assert_eq!(env.load(), Some(v1.clone()));
+            assert!(!env.game.join("mods/new").exists());
+            no_leftovers(&env.base);
+            assert!(!receipt::tmp_dir(&env.data, "example-game").exists());
+
+            let report = env.uninstall(&v1);
+            assert_eq!((report.removed, report.backups_kept_in), (2, None));
+            assert!(!env.game.join("mods").exists());
+        }
+    }
+
+    #[test]
+    fn a_cancelled_update_keeps_the_original_and_drops_only_its_own_backups() {
+        let env = Env::new("cancel-original");
+        let target = env.game.join("mods/readme.txt");
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::write(&target, b"my original").unwrap();
+        let v1 = env.run(&manifest(), None).unwrap();
+        // Edited since: the update backs this up before it is cancelled.
+        fs::write(&target, b"user edited this").unwrap();
+
+        let m2 = changed();
+        cancel_while_extracting(&env, &env.places(&m2), &m2, Some(v1.clone())).unwrap_err();
+        assert_eq!(fs::read(&target).unwrap(), b"user edited this");
+        assert_eq!(backups(&env), [b"my original".to_vec()]);
+        assert_eq!(env.load(), Some(v1.clone()));
+
+        fs::write(&target, b"hello from mod file one\n").unwrap();
+        assert_eq!(env.uninstall(&v1).restored, 1);
+        assert_eq!(fs::read(&target).unwrap(), b"my original");
+    }
+
+    #[test]
+    fn a_cancelled_fresh_install_leaves_nothing() {
+        let env = Env::new("cancel-fresh");
+        let m = manifest();
+        let err = cancel_while_extracting(&env, &env.places(&m), &m, None).unwrap_err();
+        assert!(matches!(err, Error::Cancelled), "{err}");
+        assert!(!env.game.join("mods").exists());
+        assert!(!env.docs().join("My Games").exists());
+        assert!(env.load().is_none());
+        no_leftovers(&env.base);
+    }
+
+    /// Once the old version has had to be touched, Cancel is too late: the
+    /// update finishes rather than leave neither version.
+    #[test]
+    fn an_update_that_has_already_removed_things_is_not_cancelled() {
+        // The game folder moved, so the old install is undone first.
+        let env = Env::new("cancel-moved");
+        let v1 = env.run(&manifest(), None).unwrap();
+        let other = env.base.join("game2");
+        fs::create_dir_all(&other).unwrap();
+        let places = env.places_with(&manifest(), &[("GAME", other.clone())]);
+        cancel_while_extracting(&env, &places, &manifest(), Some(v1)).unwrap();
+        assert!(other.join("mods/readme.txt").is_file());
+
+        // The new version names the same file through another location, so
+        // the old entry has to be removed before the new one is prepared.
+        let env = Env::new("cancel-inway");
+        let v1 = env.run(&manifest(), None).unwrap();
+        let mut m2 = manifest();
+        m2.locations.insert("Mods".into(), Location::new(LocationKind::Ask));
+        m2.files[0].location = "Mods".into();
+        m2.files[0].path = RelPath::new("readme.txt").unwrap();
+        let m2 = checked(m2);
+        let places = env.places_with(&m2, &[("GAME", env.game.clone()), ("Mods", env.game.join("mods"))]);
+        let v2 = cancel_while_extracting(&env, &places, &m2, Some(v1)).unwrap();
+        assert!(env.game.join("mods/readme.txt").is_file());
+        assert_eq!(v2.files.len(), 2);
     }
 }

@@ -1,12 +1,15 @@
 //! What the ledgers that owe friends shells share (Hold'em's and the pot's):
-//! the dues by friend, and a file of the usage folder that is written whole,
-//! set aside when damaged and left alone when it can't be read.
+//! the dues by friend. And what every store of the usage folder shares: a
+//! file is written whole, set aside when damaged and left alone when it can't
+//! be read.
 
 use std::{
     collections::BTreeMap,
     fs::{self, File},
     io::{self, Write},
     path::Path,
+    thread,
+    time::Duration,
 };
 
 use serde::{de::DeserializeOwned, Serialize};
@@ -14,6 +17,10 @@ use serde::{de::DeserializeOwned, Serialize};
 /// Dues are kept this long, and this many a friend.
 pub(crate) const OWED_SECS: u64 = 60 * 86_400;
 pub(crate) const OWED_KEPT: usize = 200;
+
+/// Another program (a backup, a virus scanner) may hold a file for a moment.
+const TRIES: u32 = 3;
+const TRY_EVERY: Duration = Duration::from_millis(50);
 
 /// Shells owed for one seat.
 pub(crate) trait Owed {
@@ -81,15 +88,25 @@ pub(crate) fn rename<D: Owed>(dues: &mut Dues<D>, from: &str, to: &str) -> bool 
     true
 }
 
+/// The bytes of `name` in `dir`; `None` only if there is no such file.
+pub(crate) fn read(dir: &Path, name: &str) -> io::Result<Option<Vec<u8>>> {
+    let mut tried = 1;
+    loop {
+        match fs::read(dir.join(name)) {
+            Ok(bytes) => return Ok(Some(bytes)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if tried >= TRIES => return Err(e),
+            Err(_) => thread::sleep(TRY_EVERY),
+        }
+        tried += 1;
+    }
+}
+
 /// What `name` in `dir` holds; nothing yet if there is no file. A damaged one
 /// is set aside under a name of its own. One that can't be read (locked by a
 /// backup, say) is an error and stays where it is.
 pub(crate) fn open<T: DeserializeOwned + Default>(dir: &Path, name: &str) -> io::Result<T> {
-    let bytes = match fs::read(dir.join(name)) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
-        Err(e) => return Err(e),
-    };
+    let Some(bytes) = read(dir, name)? else { return Ok(T::default()) };
     if let Ok(kept) = serde_json::from_slice(&bytes) {
         return Ok(kept);
     }

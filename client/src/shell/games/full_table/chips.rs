@@ -71,7 +71,7 @@ pub(super) fn face(painter: &Painter, c: Pos2, d: f32, chip: usize, words: &str)
 /// Chips lying on the table: `colors` from the bottom up, `words` on top
 /// (empty: none). The lowest chip's face has its middle at `at`; `d` points
 /// across. `small`: the chips of a tall pile lie closer together.
-pub(super) fn pile(painter: &Painter, at: Pos2, d: f32, small: bool, colors: &[usize], words: &str) -> Vec<Shape> {
+pub(in crate::shell::games) fn pile(painter: &Painter, at: Pos2, d: f32, small: bool, colors: &[usize], words: &str) -> Vec<Shape> {
     let k = d / 100.0;
     let between = colors.len().saturating_sub(1).max(1) as f32;
     let lift = if small { LIFT.min(SMALL_RISE / between) } else { LIFT };

@@ -4,7 +4,8 @@
 //! The first line is a seal over the rest (`banada_core::seal`). A file whose
 //! seal is wrong still counts: it only gets a note that somebody edited it,
 //! since there is nobody to cheat but yourself. A file that can't be read at
-//! all is set aside, never deleted, like the settings.
+//! all is set aside, never deleted, like the settings, and the copy of the
+//! last one that loaded (`igloo.json.good`) takes its place.
 //!
 //! Saves are numbered and written in the background; `settled` says whether
 //! everything up to now is on disk. The blackjack table shows no new card
@@ -43,9 +44,11 @@ use super::{
     yard,
     visits::{Entry, Guest},
 };
-use crate::services::{account::patiently, local_date, year};
+use crate::services::{account::patiently, local_date, notify::Level, year};
 
 const FILE: &str = "igloo.json";
+/// The file as it was the last time it loaded.
+const GOOD: &str = "igloo.json.good";
 
 /// What was already given today, by Banada's own day counter
 /// (`BuddySave::days`): turning the PC's clock back doesn't make it new.
@@ -184,6 +187,7 @@ pub struct IglooSave {
     #[serde(deserialize_with = "super::stall::readable")]
     pub bought: Vec<super::stall::Bought>,
     /// The floe's colour, once those are bought.
+    #[serde(deserialize_with = "banada_core::buddy::or_default")]
     pub floe: Option<Glow>,
     pub nights: Vec<NightSave>,
     /// The account whose rides these are (`Settings::buddy_of`), once one has
@@ -358,20 +362,95 @@ pub(super) fn from_bytes(bytes: &[u8], install_id: &str) -> Option<IglooSave> {
     Some(save)
 }
 
-fn write(dir: &Path, bytes: &[u8]) -> std::io::Result<()> {
+fn write(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
     fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!("{FILE}.tmp"));
+    let tmp = dir.join(format!("{name}.tmp"));
     let mut file = patiently(|| fs::File::create(&tmp))?;
     file.write_all(bytes)?;
     file.sync_all()?;
     drop(file);
-    patiently(|| fs::rename(&tmp, dir.join(FILE)))
+    patiently(|| fs::rename(&tmp, dir.join(name)))
+}
+
+/// What `Igloo::open` found.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Loaded {
+    /// The save, or none yet.
+    Fine,
+    /// The file couldn't be read, so it was set aside and the last good copy
+    /// is used.
+    RestoredFromCopy,
+    /// No good copy either: the file was set aside here.
+    StartedEmptyDamagedKept(PathBuf),
+    /// Locked or no permission: nothing is saved this time.
+    CouldNotRead,
+}
+
+impl Loaded {
+    /// What the player is told about it.
+    pub fn note(&self) -> Option<(Level, &'static str, String)> {
+        match self {
+            Loaded::Fine => None,
+            Loaded::RestoredFromCopy => Some((
+                Level::Info,
+                "Your igloo was restored",
+                "Your igloo's save couldn't be read, so it was set aside and the last good copy is used. The newest changes may be missing.".into(),
+            )),
+            Loaded::StartedEmptyDamagedKept(aside) => Some((
+                Level::Info,
+                "Your igloo was reset",
+                format!(
+                    "Your igloo's save couldn't be read, so it was set aside and you're starting afresh. The old one is kept in Banada's data folder as {}.",
+                    aside.file_name().unwrap_or_default().to_string_lossy()
+                ),
+            )),
+            Loaded::CouldNotRead => Some((
+                Level::Error,
+                "Your igloo couldn't be opened",
+                "Banada couldn't read your igloo's save, so progress this time will not be saved. Close Banada and open it again to retry.".into(),
+            )),
+        }
+    }
+}
+
+/// The save in `dir`, keeping a copy of one that loads for the day one doesn't.
+fn load(dir: &Path, install_id: &str) -> (IglooSave, Loaded) {
+    let (path, good) = (dir.join(FILE), dir.join(GOOD));
+    let failed = (IglooSave::default(), Loaded::CouldNotRead);
+    let bytes = match patiently(|| fs::read(&path)) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == ErrorKind::NotFound => return (IglooSave::default(), Loaded::Fine),
+        // Don't save over it.
+        Err(_) => return failed,
+    };
+    if let Some(save) = from_bytes(&bytes, install_id) {
+        if fs::read(&good).ok().as_ref() != Some(&bytes) {
+            let _ = write(dir, GOOD, &bytes);
+        }
+        return (save, Loaded::Fine);
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let aside = dir.join(format!("{FILE}.damaged-{now}"));
+    let copy = patiently(|| fs::read(&good)).ok().and_then(|bytes| Some((from_bytes(&bytes, install_id)?, bytes)));
+    match copy {
+        // Copied aside and then written over: without an `igloo.json` the next
+        // start would take this for the first one.
+        Some((save, bytes)) => match patiently(|| fs::copy(&path, &aside)).and_then(|_| write(dir, FILE, &bytes)) {
+            Ok(()) => (save, Loaded::RestoredFromCopy),
+            Err(_) => failed,
+        },
+        None => match patiently(|| fs::rename(&path, &aside)) {
+            Ok(()) => (IglooSave::default(), Loaded::StartedEmptyDamagedKept(aside)),
+            Err(_) => failed,
+        },
+    }
 }
 
 type Saves = Sender<(u64, Vec<u8>)>;
 
 pub struct Igloo {
     save: IglooSave,
+    loaded: Loaded,
     install_id: String,
     /// The number of the newest save, and of the newest one written.
     made: u64,
@@ -402,27 +481,15 @@ const TELL_SHELLS: Duration = Duration::from_secs(60);
 impl Igloo {
     /// Load it from the data folder (`None`: nothing is kept).
     pub fn open(dir: Option<PathBuf>, install_id: &str) -> Self {
-        let mut keep = dir;
-        let mut save = IglooSave::default();
-        if let Some(path) = keep.as_ref().map(|d| d.join(FILE)) {
-            match fs::read(&path) {
-                Ok(bytes) => match from_bytes(&bytes, install_id) {
-                    Some(found) => save = found,
-                    None => {
-                        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
-                        if fs::rename(&path, path.with_file_name(format!("{FILE}.damaged-{now}"))).is_err() {
-                            keep = None;
-                        }
-                    }
-                },
-                Err(e) if e.kind() == ErrorKind::NotFound => {}
-                // Locked or no permission: don't save over it.
-                Err(_) => keep = None,
-            }
-        }
+        let (save, loaded) = dir.as_deref().map_or_else(|| (IglooSave::default(), Loaded::Fine), |d| load(d, install_id));
+        let keep = dir.filter(|_| loaded != Loaded::CouldNotRead);
         let (done_tx, done) = mpsc::channel();
         let saver = keep.and_then(|dir| spawn_saver(dir, done_tx));
-        Igloo { save, install_id: install_id.to_owned(), made: 0, written: 0, sent: None, unsent: false, saver, done, failed: false, unkept: false, failed_at: Instant::now(), year: Vec::new(), shells_due: None, shells_told: None }
+        Igloo { save, loaded, install_id: install_id.to_owned(), made: 0, written: 0, sent: None, unsent: false, saver, done, failed: false, unkept: false, failed_at: Instant::now(), year: Vec::new(), shells_due: None, shells_told: None }
+    }
+
+    pub fn loaded(&self) -> &Loaded {
+        &self.loaded
     }
 
     pub fn get(&self) -> &IglooSave {
@@ -623,7 +690,7 @@ fn spawn_saver(dir: PathBuf, done: Sender<(u64, bool)>) -> Option<(Saves, JoinHa
                 while let Ok(newer) = rx.try_recv() {
                     latest = newer;
                 }
-                let _ = done.send((latest.0, write(&dir, &latest.1).is_ok()));
+                let _ = done.send((latest.0, write(&dir, FILE, &latest.1).is_ok()));
             }
         })
         .ok()?;
@@ -988,6 +1055,82 @@ mod tests {
         let kept = fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).any(|e| e.file_name().to_string_lossy().contains("damaged"));
         assert!(kept);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_word_from_a_newer_banada_is_dropped_and_nothing_else() {
+        use crate::games::bricks::Landmark;
+        let body = r#"{"shells":5000,"floe":"something_new","bricks":{"built":["something_new","igloo"],"paid":["something_new"]}}"#;
+        let save = from_bytes(&sealed(body), ID).expect("the rest of the file still reads");
+        assert_eq!((save.shells, &save.bricks.built[..], save.bricks.paid.len(), save.floe), (Shells::from(5000u32), &[Landmark::Igloo][..], 0, None));
+    }
+
+    #[test]
+    fn a_damaged_file_with_no_copy_is_kept_and_told_of() {
+        let dir = folder("nocopy");
+        fs::write(dir.join(FILE), "what is this").unwrap();
+        // A copy that is no better.
+        fs::write(dir.join(GOOD), "nor this").unwrap();
+        let igloo = Igloo::open(Some(dir.clone()), ID);
+        let Loaded::StartedEmptyDamagedKept(aside) = igloo.loaded() else { panic!("{:?}", igloo.loaded()) };
+        assert_eq!((igloo.get(), fs::read(aside).unwrap()), (&IglooSave::default(), b"what is this".to_vec()));
+        assert!(igloo.loaded().note().is_some());
+        drop(igloo);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_never_written_over() {
+        let dir = folder("unreadable");
+        fs::create_dir_all(dir.join(FILE)).unwrap();
+        let mut igloo = Igloo::open(Some(dir.clone()), ID);
+        assert_eq!(igloo.loaded(), &Loaded::CouldNotRead);
+        igloo.update(|s| s.shells = 3u32.into());
+        assert!(!igloo.on_disk());
+        drop(igloo);
+        assert!(dir.join(FILE).is_dir());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_good_copy_is_written_only_when_it_changed() {
+        let dir = folder("good");
+        let first = sealed(r#"{"shells":7}"#);
+        fs::write(dir.join(FILE), &first).unwrap();
+        assert_eq!(Igloo::open(Some(dir.clone()), ID).loaded(), &Loaded::Fine);
+        assert_eq!(fs::read(dir.join(GOOD)).unwrap(), first);
+        let written = || fs::metadata(dir.join(GOOD)).unwrap().modified().unwrap();
+        let before = written();
+        thread::sleep(Duration::from_millis(50));
+        drop(Igloo::open(Some(dir.clone()), ID));
+        assert_eq!(written(), before);
+        let second = sealed(r#"{"shells":8}"#);
+        fs::write(dir.join(FILE), &second).unwrap();
+        drop(Igloo::open(Some(dir.clone()), ID));
+        assert_eq!(fs::read(dir.join(GOOD)).unwrap(), second);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_file_gives_way_to_the_last_good_copy() {
+        let dir = folder("restore");
+        fs::write(dir.join(FILE), sealed(r#"{"shells":7}"#)).unwrap();
+        drop(Igloo::open(Some(dir.clone()), ID));
+        fs::write(dir.join(FILE), "what is this").unwrap();
+        let igloo = Igloo::open(Some(dir.clone()), ID);
+        assert_eq!((igloo.get().shells, igloo.loaded()), (Shells::from(7u32), &Loaded::RestoredFromCopy));
+        drop(igloo);
+        assert_eq!(damaged(&dir), [b"what is this".to_vec()]);
+        // It is the file again, though nothing was saved since.
+        assert_eq!(Igloo::open(Some(dir.clone()), ID).get().shells, Shells::from(7u32));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// What was set aside in `dir`.
+    fn damaged(dir: &Path) -> Vec<Vec<u8>> {
+        let all = fs::read_dir(dir).unwrap().filter_map(|e| e.ok());
+        all.filter(|e| e.file_name().to_string_lossy().contains("damaged")).map(|e| fs::read(e.path()).unwrap()).collect()
     }
 
     #[test]

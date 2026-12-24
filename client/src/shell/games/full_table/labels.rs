@@ -13,18 +13,18 @@ use super::{
 use crate::shell::games::tabletop::{self as top, Type, LEAST_LABEL, LEAST_WORDS};
 
 /// Mono, `units` high, with `spacing` of its size between letters.
-pub(super) fn mono(places: &Places, units: f32, spacing: f32, caps: bool) -> Type {
+pub(in crate::shell::games) fn mono(places: &Places, units: f32, spacing: f32, caps: bool) -> Type {
     Type { font: kit::mono_bold(places.label(units)), spacing, floor: LEAST_LABEL, glow: false, caps }
 }
 
 /// A sentence in DM Sans.
-pub(super) fn sans(places: &Places, units: f32) -> Type {
+pub(in crate::shell::games) fn sans(places: &Places, units: f32) -> Type {
     Type { font: kit::text_medium(places.font(units)), spacing: 0.0, floor: LEAST_WORDS, glow: false, caps: false }
 }
 
 /// One line, its `align` point at (`x`, `y`) in units, `room` units wide.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn line(painter: &Painter, places: &Places, x: f32, y: f32, align: Align2, room: f32, words: &str, style: &Type, color: Color32) -> Rect {
+pub(in crate::shell::games) fn line(painter: &Painter, places: &Places, x: f32, y: f32, align: Align2, room: f32, words: &str, style: &Type, color: Color32) -> Rect {
     top::words(painter, places.at(pos2(x, y)), align, places.len(room), words, style, color)
 }
 
@@ -143,31 +143,37 @@ pub(in crate::shell::games) fn book(ui: &egui::Ui, places: &Places, scene: &mut 
 /// How it ended: large words and a sentence under them, popping up. `id`: a
 /// new one pops anew.
 pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, title: &str, sentence: &str, tone: Tone) {
-    headline_at(ui, places, scene, id, places.head, title, sentence, tone);
+    headline_at(ui, places, scene, id, (places.head, places.pick(32.0, 21.0), places.pick(9.0, 5.0)), title, sentence, tone);
 }
 
 /// A question (insurance, even money): the same, and with `by_the_book` its
 /// answer on the quiet line under the sentence, in the colour of that button.
-/// The heading then stands a little higher, so that all of it ends over your
-/// cards.
+/// Then there are three lines between his cards and yours, so the heading is
+/// smaller and starts just under his.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::shell::games) fn question(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, title: &str, sentence: &str, by_the_book: Option<Move>) {
-    let lift = if by_the_book.is_some() { places.pick(13.0, 8.0) } else { 0.0 };
-    let under = headline_at(ui, places, scene, id, places.head - lift, title, sentence, Tone::Even);
+    let heading = if by_the_book.is_some() {
+        let his = places.dealer_y + places.dealer_w * 1.4;
+        (his + places.pick(5.0, 3.0), places.pick(26.0, 18.0), places.pick(4.0, 3.0))
+    } else {
+        (places.head, places.pick(32.0, 21.0), places.pick(9.0, 5.0))
+    };
+    let under = headline_at(ui, places, scene, id, heading, title, sentence, Tone::Even);
     if let Some(like) = by_the_book {
         book(ui, places, scene, u64::MAX, places.cx, under, like, "No thanks");
     }
 }
 
-/// The headline with its top at `head` (units). Returns where the sentence ends.
+/// The headline: `heading` is its top, its size and the gap under it (units).
+/// Returns where the sentence ends.
 #[allow(clippy::too_many_arguments)]
-fn headline_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, head: f32, title: &str, sentence: &str, tone: Tone) -> f32 {
+fn headline_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, heading: (f32, f32, f32), title: &str, sentence: &str, tone: Tone) -> f32 {
     let painter = ui.painter();
-    let size = places.pick(32.0, 21.0);
+    let (head, size, gap) = heading;
     let heading = top::words(painter, places.at(pos2(places.cx, head + size / 2.0)), Align2::CENTER_CENTER, places.len(600.0), title, &mono(places, size, 0.06, true), tone.color());
     top::named(ui, heading, title);
     // (The words are drawn to measure them, then moved as one.)
-    let under = head + size + places.pick(9.0, 5.0);
+    let under = head + size + gap;
     let body = sans(places, places.pick(16.0, 13.0));
     let galley = painter.layout(sentence.to_owned(), body.font.clone(), ink::TEXT, places.len(600.0));
     let mut job = (*galley.job).clone();
@@ -189,8 +195,12 @@ fn headline_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, head:
 
 /// What Mr. Walrus says, in its bubble; new words pop up.
 pub(in crate::shell::games) fn bubble(ui: &egui::Ui, places: &Places, scene: &mut Scene, says: &str) {
+    bubble_at(ui, places, scene, places.bubble(), says);
+}
+
+/// The same bubble somewhere else: its top left and the most it is wide.
+pub(in crate::shell::games) fn bubble_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most): (Pos2, f32), says: &str) {
     let painter = ui.painter();
-    let (corner, most) = places.bubble();
     let style = sans(places, places.pick(15.0, 13.0));
     let pad = vec2(places.len(places.pick(13.0, 10.0) + 1.0), places.len(places.pick(9.0, 6.0) + 1.0));
     let mut job = kit::spaced_job(says, style.font.clone(), ink::TEXT, 0.0);

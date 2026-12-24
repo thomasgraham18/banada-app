@@ -9,7 +9,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use banada_ui as kit;
 use eframe::egui;
 use mccp_core::mcping::{ping, Online};
 
@@ -35,12 +34,6 @@ impl State {
         }
     }
 
-    pub fn color(self) -> egui::Color32 {
-        match self {
-            State::Online(_) => kit::pal::mint(),
-            State::Offline => kit::pal::muted(),
-        }
-    }
 }
 
 #[derive(Default)]
@@ -77,6 +70,12 @@ impl Look {
 pub struct Servers(HashMap<String, Look>);
 
 impl Servers {
+    /// A made-up answer, for the screen tests.
+    #[cfg(any(test, feature = "ui-testing"))]
+    pub fn pretend(&mut self, address: &str, state: State) {
+        self.0.entry(address.to_owned()).or_default().state = Some(state);
+    }
+
     pub fn get(&self, address: &str) -> Option<State> {
         self.0.get(address)?.state
     }

@@ -32,6 +32,7 @@ use crate::{
 };
 
 use super::profile;
+use crate::services::cuts::{cut, Cut};
 use crate::games::village::VillageSave;
 use crate::services::village::Site;
 
@@ -227,8 +228,8 @@ pub(super) fn of_friend(f: &Friend, court: bool, now: u64) -> Place<'_> {
         at: f.at.as_deref().filter(|_| f.here).map(at_table),
         holds: &f.holds,
         court,
-        pc: f.pc.as_ref(),
-        news: f.news.as_ref().filter(|n| n.fresh(now)),
+        pc: f.pc.as_ref().filter(|_| !cut(Cut::PcCard)),
+        news: f.news.as_ref().filter(|n| n.fresh(now) && !cut(Cut::PackActivity)),
         song: f.song.as_ref().filter(|_| f.here),
         treats: f.treats,
         spot: things(&f.spot),
@@ -498,7 +499,7 @@ mod tests {
         (settings.share_pc_card, settings.share_pack_activity) = (true, true);
         let rides = [NightBest { aurora: false, percent: 40, pearls: 0 }];
         let on = you(&settings, &igloo, &rides, pc, None, 200).expect("a buddy");
-        assert_eq!((on.pc, on.news), (pc(), settings.pack_news.clone()));
+        assert_eq!((on.pc, on.news), (pc().filter(|_| !cut(Cut::PcCard)), settings.pack_news.clone().filter(|_| !cut(Cut::PackActivity))));
         assert_eq!((on.standing.level, on.card.pulse[0].percent), (1, 40));
         settings.skip_usage_id = true;
         assert!(you(&settings, &igloo, &[], pc, None, 200).is_none());

@@ -74,7 +74,7 @@ pub enum Change {
 /// What `change` makes of `chosen`, where `shown` is the factor in use now.
 /// In a window too small for the choice, bigger does nothing and smaller
 /// starts from what is shown, so every press that counts can be seen.
-fn changed(chosen: Zoom, change: Change, shown: f32) -> Zoom {
+pub fn changed(chosen: Zoom, change: Change, shown: f32) -> Zoom {
     let held_back = shown + 0.005 < chosen.factor();
     match change {
         Change::Reset => Zoom::default(),
