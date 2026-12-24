@@ -314,6 +314,12 @@ impl Show {
                 self.scene.blow(PAY + 0.62, Blow::BigWin);
             }
             let count = back.len();
+            for (h, (&b, &f)) in back.iter().zip(&full).enumerate() {
+                if u64::from(b) * 2 >= u64::from(f) * 5 {
+                    self.scene.celebrate(Spot::Hand(my_hand(h, count)));
+                }
+            }
+            let home_at = self.scene.home();
             // A lost Bust bet has lain there until now.
             for side in chair.sides.iter().filter(|s| s.kind == SideKind::Bust && s.pays == 0) {
                 let (at, width) = Show::side_spot(side.kind.slot(), count);
@@ -328,14 +334,14 @@ impl Show {
                     self.scene.flights.fly(Flight::new((b - f).into(), Spot::Pay, spot, now + PAY).widths(width.times(0.5), width).onto(Pile::Hand(h as u8)).knock(Knock::Mint).ms(620.0));
                 }
                 if b > 0 {
-                    self.scene.flights.fly(Flight::new(b.into(), spot, Spot::Purse, end.home()).widths(width, Width::both(26.0)).ms(620.0));
+                    self.scene.flights.fly(Flight::new(b.into(), spot, home_at, end.home()).widths(width, Width::both(26.0)).ms(620.0));
                 }
             }
             for i in (0..3).filter(|&i| wins[i] > 0) {
                 let (at, width) = Show::side_spot(i, count);
                 let paid = Flight::new(wins[i].into(), Spot::Pay, at, now + PAY + 0.14 + 0.12 * i as f64).widths(Width::both(24.0), width).onto(Pile::Side(Ring::Middle, i as u8)).knock(Knock::Mint).ms(620.0);
                 self.scene.flights.fly(paid);
-                let home = Flight::new((chosen[i] + wins[i]).into(), at, Spot::Purse, end.home() + 0.08 * i as f64).widths(width, Width::both(22.0)).ms(620.0);
+                let home = Flight::new((chosen[i] + wins[i]).into(), at, home_at, end.home() + 0.08 * i as f64).widths(width, Width::both(22.0)).ms(620.0);
                 self.scene.flights.fly(home);
             }
         }

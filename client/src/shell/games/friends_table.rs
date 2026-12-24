@@ -438,6 +438,11 @@ impl FriendsTable {
         // The printed rules stand until a headline is up.
         let headed = !bare && answer.over && !cloth.busy(&answer);
         felt::room(ui, &places, &mut self.anim, !headed);
+        {
+            let save = desk.igloo.get();
+            let owns = rules::chips_in(self.purse.unwrap_or(save.shells), economy::bet_unit(save));
+            full_table::play_stack(ui, &places, &mut self.anim.scene, owns.into());
+        }
         felt.walrus_cards(ui, &mut self.anim, &answer);
         let thanks = self.thanks.filter(|t| time < t.1).map(|t| t.0.to_owned());
         let asked = self.asked.filter(|a| (a.0, a.1) == (answer.round, answer.beat.into())).map(|a| a.2.to_owned());

@@ -54,6 +54,8 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     ice::table(ui.painter(), places);
     solo.scene.box_look = solo.swap.look(&save.table, betting, time);
     solo.scene.shoe(ui.painter(), places);
+    let owns = u64::from(rules::chips_in(solo.purse(save).shells, solo.unit(save)));
+    full_table::play_stack(ui, places, &mut solo.scene, owns);
     // The printed rules fold away while a headline is up, or a hand needs
     // their room.
     let show = solo.show.as_ref().filter(|_| !betting);
