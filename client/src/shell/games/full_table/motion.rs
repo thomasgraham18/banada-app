@@ -74,6 +74,11 @@ impl Motion {
         self.moves && self.now < self.until
     }
 
+    /// Will the thing named `id` be seen to arrive, if it is drawn now?
+    pub fn appears(&self, id: Id) -> bool {
+        self.moves && !self.settled && !self.things.contains_key(&id)
+    }
+
     fn thing(&mut self, id: Id, at: Pos2, hidden: bool) -> &mut Thing {
         let born = if self.settled || !self.moves { f64::NEG_INFINITY } else { self.now };
         let frame = self.frame;
@@ -130,6 +135,11 @@ impl Motion {
         let p = bezier(SOFT, t);
         let away = pos2(shoe.x - 20.0, shoe.y + 14.0) - centre;
         Xf { shift: away * (1.0 - p), angle: (-28.0_f32).to_radians() * (1.0 - p), scale: vec2(1.0, 1.0) * (0.45 + 0.55 * p), alpha: (p / 0.15).min(1.0), ..Xf::about(centre) }
+    }
+
+    /// Is the thing named `id` lying with its back up?
+    pub fn hides(&self, id: Id) -> bool {
+        self.things.get(&id).is_some_and(|t| t.hidden)
     }
 
     /// The hidden card's turn: how narrow it is, 1 when done. `hidden`: its

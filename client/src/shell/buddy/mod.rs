@@ -38,6 +38,7 @@ pub(crate) mod unlocks;
 pub mod village;
 pub mod visit;
 
+use crate::services::voices;
 use std::time::{Duration, Instant};
 
 use banada_core::{
@@ -434,6 +435,8 @@ pub struct BuddyUi {
     /// Time in its games: the day, when last seen playing, how long so far.
     together: Option<(String, Instant, Duration)>,
     hatch: hatch::Hatch,
+    /// The words it is about to say are a hello.
+    greeting: bool,
     /// The four questions, while they are asked.
     quiz: Option<quiz::Quiz>,
     /// The aura was just found: show it before going back to Home.
@@ -558,6 +561,7 @@ impl Default for BuddyUi {
             talk: Default::default(),
             together: None,
             hatch: Default::default(),
+            greeting: false,
             quiz: None,
             found: false,
             how_we_met: false,
@@ -691,6 +695,8 @@ impl BuddyUi {
                 // Or the same account's earlier roll would stand.
             }),
             Some(hatch::Step::Named(name)) => settings.update(|s| {
+                voices::hunter(voices::Line::Hatched, 3, ui.input(|i| i.time));
+                voices::walrus(voices::Line::NewBuddy, 1, ui.input(|i| i.time));
                 s.buddy.style(|b| b.name = name);
                 s.buddy.since = crate::services::local_date();
                 // `style` has just put the time there.
@@ -1135,6 +1141,7 @@ impl BuddyUi {
         }
         if words.is_none() && may {
             if let Some(hello) = self.voice.speaks_up(now, of(settings.get()).buddy.temper) {
+                self.greeting = hello;
                 self.talk(settings, owner, |scene, m, dice| talk::speak(hello, scene, m, dice));
                 words = self.voice.saying(now, true).map(str::to_owned);
             } else if let Some(song) = (self.jams() && !telling && !self.voice.greets()).then(|| self.jam.remark(now)).flatten() {

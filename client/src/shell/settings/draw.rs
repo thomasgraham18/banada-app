@@ -1,5 +1,6 @@
 //! How each option is drawn: the same in its section and in the search.
 
+use crate::services::{card_sounds, place_sounds, voices};
 use banada_ui::{
     self as kit, fit, mono, mono_bold,
     pieces::{self, Glyph, Press, Size},
@@ -103,6 +104,23 @@ fn one(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
         }
         Id::Dance => flag(ui, size, desk, o, !s.skip_buddy_dance, |s, on| s.skip_buddy_dance = !on),
         Id::Rude => flag(ui, size, desk, o, !s.skip_unhinged, |s, on| s.skip_unhinged = !on),
+        Id::CardSounds => flag(ui, size, desk, o, !s.skip_card_sounds, |s, on| s.skip_card_sounds = !on),
+        Id::CardVolume => card_volume(ui, size, desk, o),
+        Id::Voices => flag(ui, size, desk, o, !s.skip_voices, |s, on| s.skip_voices = !on),
+        Id::VoiceVolume => {
+            if let Some(at) = volume(ui, size, o, s.skip_voices, s.voice_volume) {
+                desk.cx.settings.update(|s| s.voice_volume = Some(at));
+                voices::sample(voices::of(crate::shell::buddy::of(desk.cx.settings.get()).buddy.species), ui.input(|i| i.time));
+            }
+        }
+        Id::RudeSurprise => flag(ui, size, desk, o, !s.skip_rude_surprise, |s, on| s.skip_rude_surprise = !on),
+        Id::PlaceSounds => flag(ui, size, desk, o, !s.skip_place_sounds, |s, on| s.skip_place_sounds = !on),
+        Id::PlaceVolume => {
+            if let Some(at) = volume(ui, size, o, s.skip_place_sounds, s.place_volume) {
+                desk.cx.settings.update(|s| s.place_volume = Some(at));
+                place_sounds::sample();
+            }
+        }
         Id::Visits => flag(ui, size, desk, o, !s.skip_visits, |s, on| s.skip_visits = !on),
         Id::Desk => {
             let staying = if s.may_disturb() { desk.around.desk_away.map(|r| r.words()) } else { Some("Do Not Disturb is on") };
@@ -223,6 +241,28 @@ fn town(ui: &mut egui::Ui, size: Size, desk: &mut Desk, set: Option<&banada_core
         ui.add_space(size.px(8.0));
         parts::para(ui, size, why, text, 15.5, kit::pal::amber());
     }
+}
+
+/// How loud the tables are. Letting go of a new notch lets it be heard.
+fn card_volume(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
+    let s = desk.cx.settings.get();
+    if let Some(at) = volume(ui, size, o, s.skip_card_sounds, s.card_volume) {
+        desk.cx.settings.update(|s| s.card_volume = Some(at));
+        card_sounds::play(card_sounds::Cue::Bet, ui.input(|i| i.time));
+    }
+}
+
+/// A volume's slider, greyed while `off`. The notch, when another was picked.
+fn volume(ui: &mut egui::Ui, size: Size, o: &Opt, off: bool, kept: Option<u8>) -> Option<u8> {
+    let was = usize::from(kept.unwrap_or(card_sounds::USUAL_NOTCH)).min(card_sounds::NOTCHES - 1);
+    let mut at = was;
+    block(ui, size, &o.title, &o.words, &o.tip, |ui| {
+        ui.add_enabled_ui(!off, |ui| {
+            let width = ui.available_width().min(size.px(320.0));
+            kit::notch::slider(ui, &o.title, width, &mut at, card_sounds::NOTCHES, kit::smooth::watched(ui.ctx()));
+        });
+    });
+    (at != was).then_some(at as u8)
 }
 
 /// A switch over the whole line, with `note` in amber under it (why it does
