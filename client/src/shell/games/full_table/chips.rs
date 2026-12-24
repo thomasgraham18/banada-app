@@ -108,7 +108,6 @@ pub(in crate::shell::games) fn face(painter: &Painter, set: Option<ChipSet>, c: 
         out.extend(number(painter, set, chip, c, [97.2 * k; 2], words));
         return out;
     }
-    let size = if words.chars().count() > 4 { 17.0 } else { 21.0 };
     let (main, dark, _) = SHADES[chip.min(SHADES.len() - 1)];
     let (main, dark) = (rgb(main), rgb(dark));
     let ring = |r: f32, fill, width: f32| {

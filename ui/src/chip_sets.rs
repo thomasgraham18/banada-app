@@ -140,19 +140,52 @@ fn open(webp: &[u8], wide: u32) -> Option<ColorImage> {
     Some(ColorImage::new([w, h], pixels))
 }
 
-/// `part` of a chip as a texture, sharp at `wide` pixels across.
-fn texture(ctx: &Context, set: Option<ChipSet>, chip: usize, part: &str, webp: &[u8], wide: f32) -> Option<TextureId> {
+/// A picture of a chip.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Part {
+    Face,
+    Small,
+    Side,
+    Pulse,
+    Spin,
+}
+
+impl Part {
+    fn of(self, files: &Files) -> Option<&'static [u8]> {
+        match self {
+            Part::Face => Some(files.face),
+            Part::Small => files.small,
+            Part::Side => Some(files.side),
+            Part::Pulse => files.pulse,
+            Part::Spin => files.spin,
+        }
+    }
+}
+
+/// `part` of a chip as a texture, sharp at `wide` pixels across. `None`: this
+/// chip has none. The first time, the whole set's are opened, all at once: one
+/// by one they would hold up the picture.
+fn texture(ctx: &Context, set: Option<ChipSet>, chip: usize, part: Part, wide: f32) -> Option<TextureId> {
+    part.of(files::of(set, chip))?;
     // A few sizes only, so a moving window doesn't open them all again.
     let wide = (wide.max(1.0) as u32).next_power_of_two().clamp(32, 2048);
-    let id = Id::unique(("chip", set, chip, part, wide));
-    if let Some(kept) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
-        return Some(kept.id());
+    let id = |chip: usize| Id::unique(("chip", set, chip, part, wide));
+    let kept = || ctx.data(|d| d.get_temp::<TextureHandle>(id(chip))).map(|t| t.id());
+    if let Some(kept) = kept() {
+        return Some(kept);
     }
+    let opened: Vec<Option<ColorImage>> = std::thread::scope(|s| {
+        let all: Vec<_> = (0..=BIG).map(|chip| part.of(files::of(set, chip)).map(|webp| s.spawn(move || open(webp, wide)))).collect();
+        all.into_iter().map(|one| one?.join().ok()?).collect()
+    });
     let options = TextureOptions { mipmap_mode: Some(TextureFilter::Linear), ..TextureOptions::LINEAR };
-    let made = ctx.load_texture(format!("chip-{part}"), open(webp, wide)?, options);
-    let out = made.id();
-    ctx.data_mut(|d| d.insert_temp(id, made));
-    Some(out)
+    for (chip, picture) in opened.into_iter().enumerate() {
+        if let Some(picture) = picture {
+            let made = ctx.load_texture(format!("chip-{part:?}"), picture, options);
+            ctx.data_mut(|d| d.insert_temp(id(chip), made));
+        }
+    }
+    kept()
 }
 
 /// A picture laid on an oval `turn`ed round its middle.
@@ -187,8 +220,8 @@ pub fn face(painter: &Painter, set: Option<ChipSet>, chip: usize, c: Pos2, rx: f
     let chip = chip.min(BIG);
     let files = files::of(set, chip);
     let wide = 2.0 * rx * ctx.pixels_per_point();
-    let (part, webp) = files.small.filter(|_| 2.0 * rx < SMALL).map_or(("face", files.face), |small| ("small", small));
-    let base = texture(ctx, set, chip, part, webp, wide)?;
+    let part = if files.small.is_some() && 2.0 * rx < SMALL { Part::Small } else { Part::Face };
+    let base = texture(ctx, set, chip, part, wide)?;
     // Still with the animations off: lit halfway, nothing passing.
     let moves = smooth::lively();
     let t = if moves { ctx.input(|i| i.time) } else { 0.0 };
@@ -200,7 +233,7 @@ pub fn face(painter: &Painter, set: Option<ChipSet>, chip: usize, c: Pos2, rx: f
     // Night Drive's big chip is a wheel.
     let rolls = moves && set == Some(ChipSet::NightDrive) && chip == BIG;
     let mut out = vec![oval(base, c, rx, ry, if rolls { turn(0.9) } else { 0.0 }, Color32::WHITE)];
-    if let Some(pulse) = files.pulse.and_then(|webp| texture(ctx, set, chip, "pulse", webp, wide)) {
+    if let Some(pulse) = texture(ctx, set, chip, Part::Pulse, wide) {
         let k = match set {
             _ if !moves => 0.4,
             Some(ChipSet::Campfire) => 0.5 + 0.28 * wave(2.1, 1.7) + 0.14 * wave(7.3, 1.0) + 0.08 * wave(13.0, 3.0),
@@ -211,7 +244,7 @@ pub fn face(painter: &Painter, set: Option<ChipSet>, chip: usize, c: Pos2, rx: f
         };
         out.push(oval(pulse, c, rx, ry, 0.0, light(k)));
     }
-    if let Some(spin) = files.spin.and_then(|webp| texture(ctx, set, chip, "spin", webp, wide)) {
+    if let Some(spin) = texture(ctx, set, chip, Part::Spin, wide) {
         out.push(oval(spin, c, rx, ry, turn(0.8), light(0.9)));
     }
     // A glint crosses one value after another; not on coals or matte black.
@@ -251,7 +284,7 @@ pub fn side(ctx: &Context, set: Option<ChipSet>, chip: usize, across: f32) -> Op
         return None;
     }
     let chip = chip.min(BIG);
-    texture(ctx, set, chip, "side", files::of(set, chip).side, 3.0 * across * ctx.pixels_per_point())
+    texture(ctx, set, chip, Part::Side, 3.0 * across * ctx.pixels_per_point())
 }
 
 #[cfg(test)]
