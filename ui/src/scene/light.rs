@@ -7,10 +7,14 @@ use eframe::egui::{
 };
 
 use super::{
+    alive::Depth,
     layout::{Layout, Place},
     mesh,
     palette::ink,
 };
+
+/// A campfire's own light.
+pub const FIRE: Color32 = Color32::from_rgb(0xff, 0xa0, 0x3c);
 
 /// How high a glow is for its width, lying on the ground.
 pub const FLAT: f32 = 0.42;
@@ -52,6 +56,13 @@ impl Lights {
         let middle = layout.to_screen(at.group, at.x, at.y);
         let size = vec2(radius, radius * tall) * 2.0 * layout.scale;
         self.0.push((Rect::from_center_size(middle, size), color.gamma_multiply(strength)));
+    }
+
+    /// Each with what it lights, as the view moves.
+    pub(super) fn moved(&mut self, view: Depth) {
+        for (rect, _) in &mut self.0 {
+            *rect = rect.translate(view.at(rect.center().y));
+        }
     }
 
     pub(super) fn paint(&self, painter: &Painter) {
