@@ -26,7 +26,7 @@ use crate::{
     aura::Edge,
     drawn,
     lit::Lit,
-    model::{Corner, Model, Rgb, BORDER, COAT, LIGHT, STEPS, THINNEST},
+    model::{Corner, Model, Rgb, Stroke, BORDER, COAT, LIGHT, STEPS, THINNEST},
 };
 
 /// One picture to draw.
@@ -47,6 +47,10 @@ pub(crate) struct Shot {
     /// Snow settled on what faces the sky (`Stance::snow`).
     pub snow: f32,
     pub kind: Kind,
+    /// The third look's: its outline goes through the rainbow, this far round.
+    pub rainbow: Option<f32>,
+    /// Its stars and the lines between them, on top of it, in the picture's pixels.
+    pub stars: Vec<Stroke>,
 }
 
 /// What is made of it.
@@ -234,13 +238,20 @@ out vec4 color;
 
 //FILL
 //SCENE
+//LOOKS
 void main() {
     if (u_pass == 1) { color = vec4(1.0); return; }
     // The higher up, the fainter its shadow ends.
     if (u_pass == 2) { color = vec4(1.0 - 0.55 * clamp(v_pos.y / 24.0, 0.0, 1.0)); return; }
     if (u_mask == 1) { color = vec4(1.0); return; }
     int first = u_slots * 3 + v_coat * 9;
-    if (u_line == 1) { color = vec4(row(first + 8).rgb * mix(vec3(1.0), u_night, 0.6 * float(u_lit)), 1.0); return; }
+    // Below zero: painted over in one of the other looks (`look.rs`).
+    int look = int(0.5 - row(first + 7).a);
+    float t = row(first + 4).x;
+    if (u_line == 1) {
+        color = vec4(look > 0 ? look_line(look, t) : row(first + 8).rgb * mix(vec3(1.0), u_night, 0.6 * float(u_lit)), 1.0);
+        return;
+    }
     float wet = row(first + 7).z, gloss = max(row(first + 4).y, wet);
     // As `model::snowy` has it.
     if (u_snow > 0.0 && wet <= 0.0 && v_facing.y + 0.09 * sin(v_at.x * 2.3 + v_at.z) * sin(v_at.z * 1.9 - v_at.y) > 1.0 - 0.45 * u_snow) {
@@ -258,7 +269,91 @@ void main() {
         vec4 step = texelFetch(u_numbers, ivec2(i % 256, i / 256), 0);
         if (v_light >= step.a) { c = step.rgb; }
     }
+    if (look > 0) {
+        vec4 one = row(first + 4);
+        color = vec4(look_fill(look, int(one.y + 0.5), t, vec3(one.zw, row(first + 5).x), c), 1.0);
+        return;
+    }
     color = vec4(u_lit == 1 ? in_scene(c * v_own.rgb, wet, wet) : c * v_own.rgb, 1.0);
+}
+";
+
+/// The rainbow and the bands of `look.rs`.
+const RAINBOW: &str = r"
+vec3 rainbow(float f) {
+    vec3 c[8] = vec3[8](vec3(95.0, 240.0, 184.0), vec3(89.0, 216.0, 255.0), vec3(125.0, 139.0, 255.0), vec3(192.0, 123.0, 255.0), vec3(255.0, 127.0, 200.0), vec3(255.0, 179.0, 122.0), vec3(255.0, 240.0, 138.0), vec3(157.0, 245.0, 143.0));
+    float at = fract(f) * 8.0;
+    int i = int(at) % 8;
+    return mix(c[i], c[(i + 1) % 8], fract(at)) / 255.0;
+}
+float band(vec3 at, float facing, float t) {
+    return 0.042 * at.y + 0.018 * at.x - 0.02 * at.z + 0.5 * facing + 0.07 * sin(0.55 * at.y + 0.35 * at.x + 6.2831853 * t) - t;
+}
+";
+
+/// `LookAt::fill` and `line`, for the card. The kinds are `look::Kind`'s, in order.
+const LOOKS: &str = r"
+vec3 rgb(float r, float g, float b) { return vec3(r, g, b) / 255.0; }
+vec3 look_fill(int look, int kind, float t, vec3 accent, vec3 plain) {
+    bool coat = kind == 0, face = kind == 2, mark = kind == 3, scarf = kind == 4;
+    if (kind == 7) return vec3(1.0);
+    if (look == 1) {
+        if (face) return rgb(27.0, 20.0, 60.0);
+        if (mark) return vec3(1.0);
+        if (scarf) return plain;
+        float f = band(v_at, 1.0 - min(abs(v_facing.z), 1.0), t) + (coat ? 0.0 : 0.16);
+        vec3 shade = v_light < 0.42 ? rgb(90.0, 79.0, 176.0) : v_light < 0.7 ? rgb(185.0, 178.0, 234.0) : vec3(1.0);
+        return rainbow(floor(fract(f) * 16.0) / 16.0) * shade;
+    }
+    if (look == 2) {
+        if (face || mark || scarf || kind == 6) return accent;
+        if (kind == 5) return rgb(4.0, 5.0, 10.0);
+        // A light that walks round it.
+        vec3 l = normalize(vec3(0.8 * sin(6.2831853 * t), 0.55, 0.55 * (cos(6.2831853 * t) + 0.35)));
+        float lit = 0.5 + 0.5 * dot(v_facing, l);
+        return lit >= (coat ? 0.84 : 0.8) ? vec3(1.0) : rgb(4.0, 5.0, 10.0);
+    }
+    if (face) return vec3(1.0);
+    if (mark) return rainbow(band(v_at, 0.0, t));
+    if (scarf) return plain;
+    int step = v_light < 0.42 ? 0 : v_light < 0.74 ? 1 : 2;
+    if (coat) return step == 0 ? rgb(10.0, 16.0, 64.0) : step == 1 ? rgb(18.0, 27.0, 92.0) : rgb(30.0, 44.0, 134.0);
+    return step == 0 ? rgb(26.0, 20.0, 88.0) : step == 1 ? rgb(42.0, 31.0, 124.0) : rgb(61.0, 47.0, 159.0);
+}
+vec3 look_line(int look, float t) {
+    if (look == 1) return rgb(228.0, 226.0, 244.0);
+    if (look == 2) return rgb(232.0, 232.0, 234.0);
+    return mix(rgb(18.0, 27.0, 92.0), rainbow(band(v_at, 1.0, t)), 0.6);
+}
+";
+
+/// The third look's stars and lines: a quad around each, cut to round ends.
+const STROKE_BODY: &str = r"
+in vec3 a_at; in vec3 a_facing; in vec4 a_joints;
+uniform vec2 u_size;
+out vec2 v_here;
+flat out vec4 v_ends;
+flat out float v_half;
+flat out vec3 v_colour;
+void main() {
+    v_here = a_at.xy;
+    v_ends = a_joints;
+    v_half = a_at.z;
+    v_colour = a_facing;
+    gl_Position = vec4(a_at.xy * 2.0 / u_size - 1.0, 0.0, 1.0);
+}
+";
+const STROKE: &str = r"
+in vec2 v_here;
+flat in vec4 v_ends;
+flat in float v_half;
+flat in vec3 v_colour;
+out vec4 color;
+void main() {
+    vec2 along = v_ends.zw - v_ends.xy, from = v_here - v_ends.xy;
+    float t = clamp(dot(from, along) / max(dot(along, along), 1e-6), 0.0, 1.0);
+    if (length(from - along * t) > v_half) discard;
+    color = vec4(v_colour, 1.0);
 }
 ";
 
@@ -376,7 +471,11 @@ uniform vec3 u_border;
 uniform vec4 u_tint;
 uniform vec3 u_high;
 uniform float u_edge;
+uniform float u_rainbow;
+uniform vec2 u_foot;
+uniform float u_k;
 out vec4 color;
+//RAINBOW
 void main() {
     ivec2 at = ivec2(gl_FragCoord.xy);
     vec4 own = vec4(0.0);
@@ -399,6 +498,11 @@ void main() {
         under = max(line, halo);
         border = mix(u_high, u_border, (float(at.y) + 0.5) / float(u_px.y));
     }
+    if (u_rainbow >= 0.0) {
+        // Rows go down the picture, as in the processor's.
+        vec3 here = vec3((float(at.x) - u_foot.x) / u_k, (u_foot.y - float(at.y)) / u_k, 0.0);
+        border = rainbow(band(here, 1.0, u_rainbow));
+    }
     color = own + vec4(border, 1.0) * under * (1.0 - own.a);
 }
 ";
@@ -410,7 +514,7 @@ struct Program {
 
 const NAMES: &[&str] = &[
     "u_numbers", "u_slots", "u_size", "u_foot", "u_k", "u_deep", "u_fat", "u_line", "u_mask", "u_from", "u_sharp", "u_snow", "u_a", "u_b", "u_fine", "u_reach", "u_px", "u_wide", "u_border", "u_tint",
-    "u_pass", "u_grow", "u_place", "u_su", "u_sv", "u_sw", "u_lay", "u_lit", "u_shadows", "u_depth", "u_night", "u_at", "u_fire", "u_reach_of", "u_high", "u_edge", "u_step", "u_map", "u_dark",
+    "u_pass", "u_grow", "u_place", "u_su", "u_sv", "u_sw", "u_lay", "u_lit", "u_shadows", "u_depth", "u_night", "u_at", "u_fire", "u_reach_of", "u_high", "u_edge", "u_step", "u_map", "u_dark", "u_rainbow",
 ];
 
 impl Program {
@@ -462,6 +566,9 @@ struct Card {
     cover: Program,
     along: Program,
     near: Program,
+    stroke: Program,
+    /// The stars' corners, filled anew for each picture.
+    strokes: (glow::VertexArray, glow::Buffer),
     nothing: glow::VertexArray,
     frame: glow::Framebuffer,
     depth: glow::Renderbuffer,
@@ -509,6 +616,22 @@ unsafe fn texture(gl: &glow::Context) -> Result<glow::Texture, String> {
     }
 }
 
+/// Where the stars' corners go: a place and a width, a colour, the line's ends.
+unsafe fn stroke_list(gl: &glow::Context) -> Result<(glow::VertexArray, glow::Buffer), String> {
+    unsafe {
+        let list = gl.create_vertex_array()?;
+        gl.bind_vertex_array(Some(list));
+        let corners = gl.create_buffer()?;
+        gl.bind_buffer(glow::ARRAY_BUFFER, Some(corners));
+        for (i, many, from) in [(0, 3, 0), (1, 3, 12), (2, 4, 24)] {
+            gl.enable_vertex_attrib_array(i);
+            gl.vertex_attrib_pointer_f32(i, many, glow::FLOAT, false, 40, from);
+        }
+        gl.bind_vertex_array(None);
+        Ok((list, corners))
+    }
+}
+
 unsafe fn linear(gl: &glow::Context) -> Result<glow::Texture, String> {
     unsafe {
         let t = texture(gl)?;
@@ -534,7 +657,7 @@ impl Card {
         unsafe {
             let card = Card {
                 of: Arc::as_ptr(gl) as usize,
-                body: Program::new(gl, BODY, &FLAT.replace("//FILL", drawn::FILL).replace("//SCENE", SCENE))?,
+                body: Program::new(gl, BODY, &FLAT.replace("//FILL", drawn::FILL).replace("//SCENE", SCENE).replace("//LOOKS", &format!("{RAINBOW}{LOOKS}")))?,
                 blur: Program::new(gl, ALL, BLUR)?,
                 cast: linear(gl)?,
                 soft: linear(gl)?,
@@ -543,7 +666,9 @@ impl Card {
                 sunlit_colour: texture(gl)?,
                 cover: Program::new(gl, ALL, COVER)?,
                 along: Program::new(gl, ALL, ALONG)?,
-                near: Program::new(gl, ALL, NEAR)?,
+                near: Program::new(gl, ALL, &NEAR.replace("//RAINBOW", RAINBOW))?,
+                stroke: Program::new(gl, STROKE_BODY, STROKE)?,
+                strokes: stroke_list(gl)?,
                 nothing: gl.create_vertex_array()?,
                 frame: gl.create_framebuffer()?,
                 depth: gl.create_renderbuffer()?,
@@ -610,6 +735,10 @@ impl Card {
                 shadows.is_some().hash(&mut hash);
             }
             Kind::Ground { lay, dark } => (lay.map(f32::to_bits), dark.to_bits()).hash(&mut hash),
+        }
+        shot.rainbow.map(f32::to_bits).hash(&mut hash);
+        for s in &shot.stars {
+            (s.a.map(f32::to_bits), s.b.map(f32::to_bits), s.half.to_bits(), s.colour).hash(&mut hash);
         }
         let hash = hash.finish();
         if self.drawn.get(&to) == Some(&hash) {
@@ -736,6 +865,10 @@ impl Card {
             gl.front_face(glow::CCW);
             gl.cull_face(glow::BACK);
             gl.disable(glow::CULL_FACE);
+            if !shot.stars.is_empty() {
+                onto(self.colours);
+                self.stars(gl, &shot.stars, fine as f32, [fw, fh]);
+            }
             gl.active_texture(glow::TEXTURE1);
             gl.bind_texture(glow::TEXTURE_2D, None);
             gl.active_texture(glow::TEXTURE0);
@@ -761,6 +894,9 @@ impl Card {
                 let high = part(shot.edge.map_or(shot.border, |e| e.high));
                 gl.uniform_3_f32(p.at("u_high"), high[0], high[1], high[2]);
                 gl.uniform_1_f32(p.at("u_edge"), shot.edge.map_or(-1.0, |e| e.strength));
+                gl.uniform_1_f32(p.at("u_rainbow"), shot.rainbow.unwrap_or(-1.0));
+                gl.uniform_2_f32(p.at("u_foot"), shot.foot[0], shot.foot[1]);
+                gl.uniform_1_f32(p.at("u_k"), shot.scale);
                 gl.uniform_3_f32(p.at("u_border"), b[0], b[1], b[2]);
                 gl.uniform_4_f32(p.at("u_tint"), t[0], t[1], t[2], mix);
                 gl.draw_arrays(glow::TRIANGLES, 0, 3);
@@ -797,6 +933,31 @@ impl Card {
         }
         self.drawn.insert(to, hash);
         Ok(())
+    }
+
+    /// `strokes`, over what is drawn, `fine` times as fine as they are given.
+    unsafe fn stars(&mut self, gl: &glow::Context, strokes: &[Stroke], fine: f32, [w, h]: [i32; 2]) {
+        let mut corners: Vec<[f32; 10]> = Vec::with_capacity(strokes.len() * 6);
+        for s in strokes {
+            let ([ax, ay], [bx, by], half) = (s.a.map(|v| v * fine), s.b.map(|v| v * fine), s.half * fine);
+            let [r, g, b] = s.colour.map(|v| f32::from(v) / 255.0);
+            let long = (bx - ax).hypot(by - ay);
+            // Along the line and across it; a dot is a square.
+            let [ux, uy] = if long > 1e-3 { [(bx - ax) / long, (by - ay) / long] } else { [1.0, 0.0] };
+            let reach = half + 1.0;
+            let corner = |end: [f32; 2], on: f32, over: f32| [end[0] + (ux * on - uy * over) * reach, end[1] + (uy * on + ux * over) * reach, half, r, g, b, ax, ay, bx, by];
+            let (p, q, t, v) = (corner([ax, ay], -1.0, -1.0), corner([bx, by], 1.0, -1.0), corner([bx, by], 1.0, 1.0), corner([ax, ay], -1.0, 1.0));
+            corners.extend([p, q, t, p, t, v]);
+        }
+        unsafe {
+            gl.disable(glow::DEPTH_TEST);
+            gl.use_program(Some(self.stroke.id));
+            gl.uniform_2_f32(self.stroke.at("u_size"), w as f32, h as f32);
+            gl.bind_vertex_array(Some(self.strokes.0));
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.strokes.1));
+            gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, bytes(&corners), glow::STREAM_DRAW);
+            gl.draw_arrays(glow::TRIANGLES, 0, corners.len() as i32);
+        }
     }
 
     /// Every triangle of `layers`, both sides, for a shadow.

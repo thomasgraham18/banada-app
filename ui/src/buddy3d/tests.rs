@@ -1,0 +1,58 @@
+use std::cell::Cell;
+
+use banada_core::aura::{Aura, Shape};
+
+use super::*;
+
+thread_local! {
+    /// Pictures the processor has drawn on this thread.
+    pub(super) static PROCESSOR: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Nothing a buddy can wear may send it to the processor while the card can
+/// draw: every animal and the alien, at every stage and by night, plain and in
+/// each of the three looks, with each shape of aura and none. Every screen of
+/// the app and of Admin draws a buddy through these two.
+#[test]
+fn no_way_of_dressing_one_leaves_it_to_the_processor() {
+    let ctx = eframe::egui::Context::default();
+    let mut left = Vec::new();
+    let mut drawn = 0;
+    let mut shown = ctx.run_ui(Default::default(), |ui| {
+        let painter = ui.ctx().layer_painter(eframe::egui::LayerId::background());
+        let rect = Rect::from_min_size(pos2(100.0, 100.0), vec2(160.0, 160.0));
+        let auras: Vec<Option<Shape>> = std::iter::once(None).chain(Shape::ALL.iter().copied().map(Some)).collect();
+        for species in Species::ALL.iter().copied() {
+            for alien in [false, true] {
+                for (stage, night) in Stage::ALL.iter().map(|s| (*s, false)).chain([(Stage::Elder, true)]) {
+                    for look in 0..=3u8 {
+                        let mut d = Dressed::plain(banada_core::buddy::Buddy { species, ..banada_core::buddy::Buddy::of("test") });
+                        (d.stage, d.night, d.alien, d.look) = (stage, night || look > 0, alien, look);
+                        if figure(&d).is_none() {
+                            continue;
+                        }
+                        for shape in &auras {
+                            d.buddy.aura = shape.map(|shape| Aura { shape, ..Aura::of("test") }.tidy());
+                            let before = PROCESSOR.with(Cell::get);
+                            let pose = || Pose { play: Some((Play::Idle, 0.3)), ..Pose::default() };
+                            let here = paint(&painter, &d, rect, pose(), shape.map(|_| Some(1.0)));
+                            // As a chess king.
+                            let fit = |size: [u32; 2]| Fit { size, foot: [size[0] as f32 / 2.0, size[1] as f32 * 0.8], tall: size[1] as f32 * 0.7, wide: size[0] as f32 * 0.8, rim: [0; 3], tint: ([0; 3], 0.0) };
+                            let fitted = paint_fitted(&painter, "test", Some(&d), 8.0, rect, pose(), None, fit);
+                            drawn += 1;
+                            // Seeing how far one reaches from its foot is done
+                            // once, small, on the processor.
+                            let once = u32::from(PROCESSOR.with(Cell::get) - before <= 1 && shape.is_none());
+                            if !here || !fitted || PROCESSOR.with(Cell::get) - before > once {
+                                left.push(format!("{species:?} alien {alien} {stage:?} night {night} look {look} aura {shape:?}"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+    shown.textures_delta.clear();
+    assert!(drawn > 1000, "only {drawn} tried");
+    assert!(left.is_empty(), "drawn on the processor: {} of {drawn}, first {:?}", left.len(), &left[..left.len().min(5)]);
+}

@@ -14,7 +14,7 @@ use banada_core::{
     aura::Signature,
     buddy::{Glow, Species, Stage},
 };
-use eframe::egui::{mutex::Mutex, pos2, vec2, Color32, Id, Painter, Pos2, Rect, Shape};
+use eframe::egui::{mutex::Mutex, pos2, vec2, Color32, Context, Id, Painter, Pos2, Rect, Shape};
 
 use crate::{
     aura::{self, Edge, Stand},
@@ -23,7 +23,7 @@ use crate::{
     gpu::{self, Shot},
     lit, living,
     look::{self, LookAt},
-    model::{Held, Model, Paint, Put, Rgb, Stance},
+    model::{Held, Model, Paint, Put, Rgb, Stance, Stroke},
     model_files::{self, Figure, Villager},
     smooth::{self, Graphics},
     sprite::{self, Play, Pose},
@@ -207,6 +207,8 @@ fn draw(f: &Figure, d: &Dressed, at: At, px: [usize; 2], scale: f32, foot: [f32;
 
 #[allow(clippy::too_many_arguments)]
 fn draw_in(f: &Figure, d: &Dressed, paint: &Paint, (play, t): At, from: Option<(Held, f32)>, clock: Option<f64>, edge: Option<Edge>, snow: f32, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
+    #[cfg(test)]
+    tests::PROCESSOR.with(|n| n.set(n.get() + 1));
     let w = worn(d, f);
     let things = things(&w);
     let stance = Stance {
@@ -230,16 +232,47 @@ pub(crate) struct Picture {
     pub layers: Vec<(Arc<Model>, Vec<[f32; 4]>)>,
     pub border: Rgb,
     pub size: f32,
+    /// Its other look, and what `extras` needs for it.
+    pub look: Option<LookAt>,
+    pub yaw: f32,
+    pub held: Held,
 }
 
 /// For `lit`, which lays it out in a scene itself.
-pub(crate) fn picture_of(who: crate::lit::Who, f: &Figure, held: &Held, yaw: f32) -> Picture {
+pub(crate) fn picture_of(ctx: &Context, who: crate::lit::Who, f: &Figure, held: &Held, yaw: f32) -> Picture {
     let (paint, w) = match who {
         crate::lit::Who::Buddy(d) => (own_paint(d), worn(d, f)),
         crate::lit::Who::Villager(_) => (paint_of(Glow::Violet, Glow::Amber), Worn::default()),
     };
-    let stance = Stance { yaw, without: &w.without, scarf: w.scarf, ..Stance::default() };
-    Picture { layers: f.model.layers(&paint, &stance, held, &things(&w)), border: paint.border, size: f.model.size }
+    let look = match who {
+        crate::lit::Who::Buddy(d) => worn_look(ctx, d),
+        crate::lit::Who::Villager(_) => None,
+    };
+    let stance = Stance { yaw, without: &w.without, scarf: w.scarf, look, ..Stance::default() };
+    let border = if look.is_some() { LOOK_EDGE } else { paint.border };
+    Picture { layers: f.model.layers(&paint, &stance, held, &things(&w)), border, size: f.model.size, look, yaw, held: held.clone() }
+}
+
+/// The outline of one in a look: white (the third's goes through the rainbow).
+const LOOK_EDGE: Rgb = [255; 3];
+
+/// Its look at this frame, for the graphics card. A look moves even where the
+/// buddy doesn't, so this asks for the next frame.
+fn worn_look(ctx: &Context, d: &Dressed) -> Option<LookAt> {
+    look::of(d)?;
+    if smooth::watched(ctx) {
+        smooth::next(ctx);
+    }
+    painted(d, ctx.input(|i| i.time))
+}
+
+/// What the graphics card draws on a look besides its parts: the third one's
+/// rainbow outline and its stars.
+pub(crate) fn extras(model: &Model, look: Option<LookAt>, yaw: f32, held: &Held, scale: f32, foot: [f32; 2]) -> (Option<f32>, Vec<Stroke>) {
+    match look.filter(|l| l.look == 3) {
+        Some(l) => (Some(l.t), model.stars(&l, yaw, held, scale, foot)),
+        None => (None, Vec::new()),
+    }
 }
 
 /// Can the graphics card draw it? Things in a finish are recoloured pixel by
@@ -298,7 +331,7 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
     painter.add(behind);
     let key = &who;
     let snow = painter.ctx().data(|d| d.get_temp::<f32>(snow_id())).unwrap_or(0.0);
-    if live(painter) && look::of(d).is_none() {
+    if live(painter) {
         // In a scene's light, unless the player's Graphics setting goes without.
         let around = lit::take(painter.ctx()).filter(|_| smooth::graphics() != Graphics::Potato);
         // On the snow, also while it is held in the air.
@@ -314,7 +347,8 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
             let yaw = f.model.turn + step.as_ref().map_or(0.0, |s| s.turn);
             let held = living::hold(painter.ctx(), &who, px, &f, play.map(|(play, t)| (play.clip(), t)), (Play::Idle.clip(), 0.0), Some(living::Spot { foot: rect.min + vec2(rect.width() / 2.0, rect.height() * FEET), scale: rect.height() / SQUARE / f.model.size * if pose.flip { -1.0 } else { 1.0 }, yaw, layer: painter.layer_id(), lifted: pose.lifted }), step.as_ref());
             let w = worn(d, &f);
-            let stance = Stance { yaw, without: &w.without, scarf: w.scarf, ..Stance::default() };
+            let look = worn_look(painter.ctx(), d);
+            let stance = Stance { yaw, without: &w.without, scarf: w.scarf, look, ..Stance::default() };
             let paint = own_paint(d);
             let layers = f.model.layers(&paint, &stance, &held, &things(&w));
             let kind = match lit {
@@ -324,7 +358,10 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
                 }
                 None => gpu::Kind::Plain,
             };
-            Shot { layers, px, scale, foot, border: paint.border, tint: ([0; 3], 0.0), edge, snow, fine: gpu::fineness(px, scale * f.model.size), kind }
+            // A look has its own outline, not its aura's.
+            let (border, edge) = if look.is_some() { (LOOK_EDGE, None) } else { (paint.border, edge) };
+            let (rainbow, stars) = extras(&f.model, look, yaw, &held, scale, foot);
+            Shot { layers, px, scale, foot, border, tint: ([0; 3], 0.0), edge, snow, fine: gpu::fineness(px, scale * f.model.size), kind, rainbow, stars }
         });
         // Its shadow, under everything that stands.
         if let Some((around, (layers, lit))) = around.zip(thrown) {
@@ -336,7 +373,7 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
                     let x = (foot_at.x - ground.left()) * point;
                     let foot = [if pose.flip { px[0] as f32 - x } else { x } + off[0], (foot_at.y - ground.top()) * point + off[1]];
                     let scale = unit * point;
-                    Shot { layers, px, scale, foot, border: [0; 3], tint: ([0; 3], 0.0), edge: None, snow: 0.0, fine: 1, kind: gpu::Kind::Ground { lay, dark } }
+                    Shot { layers, px, scale, foot, border: [0; 3], tint: ([0; 3], 0.0), edge: None, snow: 0.0, fine: 1, kind: gpu::Kind::Ground { lay, dark }, rainbow: None, stars: Vec::new() }
                 });
                 if let Some(shadow) = shadow {
                     let mut shadow = Shape::Vec(shadow.into());
@@ -398,7 +435,7 @@ pub(crate) fn paint_villager(painter: &Painter, who: Villager, clip: &str, t: f6
             let foot = [px[0] as f32 / 2.0 + off[0], (ground.y - rect.top()) * point + off[1]];
             let held = living::hold(painter.ctx(), &key, px, &f, moves.then_some((clip, t)), (clip, t), Some(living::Spot { foot: ground, scale: scale * if pose.flip { -1.0 } else { 1.0 }, yaw, layer: painter.layer_id(), lifted: pose.lifted }), None);
             let layers = f.model.layers(&paint, &Stance { yaw, ..Stance::default() }, &held, &[]);
-            Shot { layers, px, scale: scale * point, foot, border: paint.border, tint: ([0; 3], 0.0), edge: None, snow: 0.0, fine: gpu::fineness(px, scale * point * f.model.size), kind: gpu::Kind::Plain }
+            Shot { layers, px, scale: scale * point, foot, border: paint.border, tint: ([0; 3], 0.0), edge: None, snow: 0.0, fine: gpu::fineness(px, scale * point * f.model.size), kind: gpu::Kind::Plain, rainbow: None, stars: Vec::new() }
         });
         return;
     }
@@ -504,7 +541,7 @@ pub(crate) fn fitted(d: Option<&Dressed>, fit: &Fit, play: Option<Mixed>) -> Opt
 /// it can't, or there is no model.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_fitted(painter: &Painter, key: &str, d: Option<&Dressed>, pad: f32, rect: Rect, pose: Pose, play: Option<Mixed>, fit: impl FnOnce([u32; 2]) -> Fit) -> bool {
-    let Some(f) = fitted_figure(d).filter(|_| live(painter) && d.is_none_or(|d| look::of(d).is_none())) else { return false };
+    let Some(f) = fitted_figure(d).filter(|_| live(painter)) else { return false };
     sprite::paint_live(painter, key, pad, rect, pose, |px, off| {
         let fit = fit(px);
         let scale = fitted_scale(d, &f, &fit) / f.model.size;
@@ -512,10 +549,13 @@ pub(crate) fn paint_fitted(painter: &Painter, key: &str, d: Option<&Dressed>, pa
         let yaw = if d.is_some() { f.model.turn } else { 0.0 };
         let held = mixed(&f, yaw, play);
         let w = d.map(|d| worn(d, &f)).unwrap_or_default();
-        let stance = Stance { yaw, without: &w.without, scarf: w.scarf, ..Stance::default() };
+        let look = d.and_then(|d| worn_look(painter.ctx(), d));
+        let stance = Stance { yaw, without: &w.without, scarf: w.scarf, look, ..Stance::default() };
         let layers = f.model.layers(&paint, &stance, &held, &things(&w));
         let foot = [fit.foot[0] + off[0], fit.foot[1] + off[1]];
-        Shot { layers, px, scale, foot, border: fit.rim, tint: fit.tint, edge: None, snow: 0.0, fine: gpu::fineness(px, scale * f.model.size), kind: gpu::Kind::Plain }
+        let border = if look.is_some() { LOOK_EDGE } else { fit.rim };
+        let (rainbow, stars) = extras(&f.model, look, yaw, &held, scale, foot);
+        Shot { layers, px, scale, foot, border, tint: fit.tint, edge: None, snow: 0.0, fine: gpu::fineness(px, scale * f.model.size), kind: gpu::Kind::Plain, rainbow, stars }
     });
     true
 }
@@ -709,3 +749,6 @@ pub(crate) fn cut_off(d: &Dressed, time: f64) -> bool {
     // The last faint skirt of a glow may reach the edge.
     rgba.as_chunks::<4>().0.iter().enumerate().any(|(i, p)| p[3] > 24 && (i < side || i >= side * (side - 1) || i % side == 0 || i % side == side - 1))
 }
+
+#[cfg(test)]
+mod tests;

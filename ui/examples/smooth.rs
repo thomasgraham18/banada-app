@@ -33,6 +33,8 @@ struct Check {
     level: usize,
     auras: bool,
     walrus: bool,
+    /// Alien elders in this look (0: as `who` has them).
+    look: u8,
 }
 
 impl Check {
@@ -41,6 +43,9 @@ impl Check {
             return igloo_art::paint_walrus(painter, foot, size, igloo_art::Walrus::Pleased, pose);
         }
         let mut d = who(n);
+        if self.look > 0 {
+            (d.look, d.alien, d.night, d.stage) = (self.look, n % 2 == 0, true, Stage::Elder);
+        }
         if self.auras {
             d.buddy.aura = Some(Aura { shape: Shape::ALL[n % 4], ..Aura::of(&n.to_string()) }.tidy());
             paint_stage(painter, &d, foot, 0.6 * size / d.relative_size(), pose, time);
@@ -137,12 +142,14 @@ impl eframe::App for Check {
 fn main() -> eframe::Result {
     let auras = std::env::args().any(|a| a == "auras");
     let walrus = std::env::args().any(|a| a == "walrus");
+    // `look1` to `look3`.
+    let look = std::env::args().find_map(|a| a.strip_prefix("look").and_then(|n| n.parse().ok())).unwrap_or(0);
     let mut args = std::env::args().skip(1);
     let out = (args.next().as_deref() == Some("compare")).then(|| args.next().unwrap_or("compare.png".into()));
     smooth::set(if out.is_some() { Graphics::Medium } else { Graphics::Potato });
     let options = eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_inner_size(SIZE), glow_options: eframe::egui_glow::GlowConfiguration { vsync: false, ..Default::default() }, ..Default::default() };
     eframe::run_native("Smooth", options, Box::new(move |cc| {
         println!("{}", unsafe { cc.gl.as_ref().map(|gl| eframe::glow::HasContext::get_parameter_string(&**gl, eframe::glow::RENDERER)).unwrap_or_default() });
-        Ok(Box::new(Check { out, frame: 0, began: Instant::now(), work: Vec::new(), level: 0, auras, walrus }))
+        Ok(Box::new(Check { out, frame: 0, began: Instant::now(), work: Vec::new(), level: 0, auras, walrus, look }))
     }))
 }

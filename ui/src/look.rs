@@ -108,6 +108,14 @@ pub struct LookAt {
 }
 
 impl LookAt {
+    /// What the graphics card needs for a part of this kind, in the five rows
+    /// that otherwise say how it is drawn (`gpu.rs`, `LOOKS`). The last number
+    /// of the fourth says which look, below zero.
+    pub(crate) fn rows(&self, kind: Kind) -> [[f32; 4]; 5] {
+        let [r, g, b] = self.accent.map(|v| f32::from(v) / 255.0);
+        [[self.t, kind as u8 as f32, r, g], [b, 0.0, 0.0, 0.0], [0.0; 4], [0.0, 0.0, 0.0, -f32::from(self.look)], [0.0; 4]]
+    }
+
     /// The band's place in the rainbow before it is turned into a colour.
     /// `at` is in the model's units: sideways, up, front.
     fn band(&self, [x, up, front]: [f32; 3], facing: f32) -> f32 {

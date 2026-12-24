@@ -18,7 +18,7 @@
 use crate::aura::Edge;
 use std::{
     collections::HashMap,
-    sync::{Arc, OnceLock},
+    sync::{Arc, LazyLock, Mutex, OnceLock},
 };
 
 mod alive;
@@ -531,6 +531,18 @@ pub(crate) struct Coat {
     material: usize,
     base: Option<String>,
     trim: bool,
+    /// What a look paints it as (`look.rs`).
+    kind: look::Kind,
+}
+
+/// A line of the third look's, or a part of one of its stars: from `a` to `b`
+/// in the picture's pixels, `half` as wide on each side, with round ends.
+#[derive(Clone, Copy)]
+pub(crate) struct Stroke {
+    pub a: [f32; 2],
+    pub b: [f32; 2],
+    pub half: f32,
+    pub colour: Rgb,
 }
 
 fn colour(word: &str) -> Option<Rgb> {
@@ -825,28 +837,71 @@ impl Model {
         }
     }
 
-    /// The third look's points and the lines between them, on top of it all.
+    /// The third look's points and the lines between them, which go on top of it all.
     fn points(&self, canvas: &mut Canvas, look: &LookAt, to: &Screen, view: &Mat, places: &[Mat]) {
-        let Some(points) = look.points() else { return };
-        // Each goes with the nearest point of its own part, or of any.
+        for s in self.strokes(look, to, canvas.fine as f32, view, places) {
+            canvas.stroke(s.a, s.b, s.half, s.colour);
+        }
+    }
+
+    /// `points` for the graphics card: in the picture's own pixels, for it in
+    /// `held`, `scale` pixels to a unit, its feet at `foot`.
+    pub(crate) fn stars(&self, look: &LookAt, yaw: f32, held: &Held, scale: f32, foot: [f32; 2]) -> Vec<Stroke> {
+        let screen = Screen { k: scale, foot, fat: self.size };
+        self.strokes(look, &screen, 1.0, &Self::view(yaw), &self.placed(held))
+    }
+
+    /// Which vertex (of which part and mesh) each point goes with: the nearest
+    /// of its own part, or of any. Worked out once: models are kept as long as
+    /// the program runs, so where one is names it.
+    fn anchors(&self, points: &look::Points) -> Arc<Vec<Option<(usize, usize, usize)>>> {
+        type Kept = HashMap<(usize, usize), Arc<Vec<Option<(usize, usize, usize)>>>>;
+        static KEPT: LazyLock<Mutex<Kept>> = LazyLock::new(Default::default);
+        let key = (self as *const Model as usize, points as *const look::Points as usize);
+        let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        kept.entry(key)
+            .or_insert_with(|| {
+                Arc::new(
+                    points
+                        .p
+                        .iter()
+                        .map(|(part, x, up, front, ..)| {
+                            let rest = [x * self.size, up * self.size, front * self.size];
+                            let mut near: Option<(bool, f32, (usize, usize, usize))> = None;
+                            for (i, node) in self.nodes.iter().enumerate() {
+                                let own = node.name.split('.').next().unwrap_or_default().starts_with(part.as_str());
+                                for (m, mesh) in node.meshes.iter().enumerate() {
+                                    for (n, p) in mesh.points.iter().enumerate() {
+                                        let far: f32 = p.iter().zip(rest).map(|(a, b)| (a - b) * (a - b)).sum();
+                                        if near.is_none_or(|(was, d, _)| (own && !was) || (own == was && far < d)) {
+                                            near = Some((own, far, (i, m, n)));
+                                        }
+                                    }
+                                }
+                            }
+                            near.map(|near| near.2)
+                        })
+                        .collect(),
+                )
+            })
+            .clone()
+    }
+
+    fn strokes(&self, look: &LookAt, to: &Screen, fine: f32, view: &Mat, places: &[Mat]) -> Vec<Stroke> {
+        let mut out = Vec::new();
+        let Some(points) = look.points() else { return out };
+        let anchors = self.anchors(points);
+        let mut pulls: HashMap<usize, Vec<Mat>> = HashMap::new();
         let held: Vec<(V3, bool, f32)> = points
             .p
             .iter()
-            .map(|(part, x, up, front, way, head)| {
+            .zip(anchors.iter())
+            .map(|((_, x, up, front, way, head), near)| {
                 let rest = [x * self.size, up * self.size, front * self.size];
-                let mut near: Option<(bool, f32, usize, &Mesh, usize)> = None;
-                for (i, node) in self.nodes.iter().enumerate() {
-                    let own = node.name.split('.').next().unwrap_or_default().starts_with(part.as_str());
-                    for mesh in &node.meshes {
-                        for (n, p) in mesh.points.iter().enumerate() {
-                            let far: f32 = p.iter().zip(rest).map(|(a, b)| (a - b) * (a - b)).sum();
-                            if near.is_none_or(|(was, d, ..)| (own && !was) || (own == was && far < d)) {
-                                near = Some((own, far, i, mesh, n));
-                            }
-                        }
-                    }
-                }
-                let p = near.map_or(rest, |(_, _, i, mesh, n)| at(&mesh.pull(n, &self.pulled(i, places, view)), rest));
+                let p = near.map_or(rest, |(i, m, n)| {
+                    let pulled = pulls.entry(i).or_insert_with(|| self.pulled(i, places, view));
+                    at(&self.nodes[i].meshes[m].pull(n, pulled), rest)
+                });
                 ([to.foot[0] + p[0] * to.k, to.foot[1] - p[1] * to.k, p[2] * to.k], *head == 1, *way)
             })
             .collect();
@@ -856,23 +911,24 @@ impl Model {
             let p = at(view, [m[3][0], m[3][1], m[3][2]]);
             [to.foot[0] + p[0] * to.k, to.foot[1] - p[1] * to.k]
         });
-        let thick = (0.09 * unit).max(0.45 * canvas.fine as f32);
+        let thick = (0.09 * unit).max(0.45 * fine);
         for &[a, b] in &points.l {
             let (Some(&(p, ph, pw)), Some(&(q, qh, qw))) = (held.get(a), held.get(b)) else { continue };
             // Nothing of the body's is drawn across the face.
             let across = face.filter(|_| !ph && !qh).is_some_and(|f| from_line(f, [p[0], p[1]], [q[0], q[1]]) < 3.0 * unit);
             if !across {
-                canvas.stroke([p[0], p[1]], [q[0], q[1]], thick, look.star((pw + qw) / 2.0).0);
+                out.push(Stroke { a: [p[0], p[1]], b: [q[0], q[1]], half: thick, colour: look.star((pw + qw) / 2.0).0 });
             }
         }
         for &(p, _, way) in &held {
             let (colour, size) = look.star(way);
-            let long = (size * unit).max(1.6 * canvas.fine as f32);
+            let long = (size * unit).max(1.6 * fine);
             let at = [p[0], p[1]];
-            canvas.stroke([at[0] - long, at[1]], [at[0] + long, at[1]], thick, colour);
-            canvas.stroke([at[0], at[1] - long], [at[0], at[1] + long], thick, colour);
-            canvas.stroke(at, at, long * 0.3, colour);
+            out.push(Stroke { a: [at[0] - long, at[1]], b: [at[0] + long, at[1]], half: thick, colour });
+            out.push(Stroke { a: [at[0], at[1] - long], b: [at[0], at[1] + long], half: thick, colour });
+            out.push(Stroke { a: at, b: at, half: long * 0.3, colour });
         }
+        out
     }
 
     /// Has it been fitted for this thing?
@@ -906,7 +962,8 @@ impl Model {
             let mut out = Baked::default();
             for (i, node) in self.nodes.iter().enumerate() {
                 for mesh in &node.meshes {
-                    let coat = Coat { material: mesh.material, base: node.base.clone(), trim: node.base.is_some() && ["stripe", "fringe"].iter().any(|n| node.name.starts_with(n)) };
+                    let kind = look::kind(&node.name, &self.materials[mesh.material].name, node.base.as_deref() == Some("neck"));
+                    let coat = Coat { material: mesh.material, base: node.base.clone(), trim: node.base.is_some() && ["stripe", "fringe"].iter().any(|n| node.name.starts_with(n)), kind };
                     let coat = out.coats.iter().position(|c| *c == coat).unwrap_or_else(|| {
                         out.coats.push(coat);
                         out.coats.len() - 1
@@ -946,14 +1003,17 @@ impl Model {
             out.extend((0..3).map(|r| [m[0][r], m[1][r], m[2][r], m[3][r]]));
         }
         for coat in &baked.coats {
-            if coat.base.as_deref().is_some_and(|b| stance.without.contains(&b)) {
+            if coat.base.as_deref().is_some_and(|b| stance.without.contains(&b)) || (stance.look.is_some() && coat.kind == look::Kind::Gone) {
                 out.extend([[0.0, 0.0, 0.0, -1.0]; COAT]);
                 continue;
             }
             let ramp = self.ramp(coat.material, coat.base.as_deref(), coat.trim, paint, stance);
             // More steps than it has: the last one again, never reached.
             out.extend((0..STEPS).map(|i| ramp.get(i).map_or([0.0, 0.0, 0.0, 9.0], |(from, c)| [f32::from(c[0]) / 255.0, f32::from(c[1]) / 255.0, f32::from(c[2]) / 255.0, from.max(0.0)])));
-            let mut rows = Drawn::rows(self.materials[coat.material].drawn.as_ref(), self.ink);
+            let mut rows = match stance.look {
+                Some(look) => look.rows(coat.kind),
+                None => Drawn::rows(self.materials[coat.material].drawn.as_ref(), self.ink),
+            };
             rows[3][2] = shine(&self.materials[coat.material].name);
             out.extend(rows);
         }
