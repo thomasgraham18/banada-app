@@ -16,6 +16,8 @@ mod stall;
 pub(in crate::shell) mod tabletop;
 mod pantry;
 mod pictures;
+#[cfg(feature = "pulse-test")]
+pub mod pulse_test;
 mod pulse;
 mod pulse_view;
 mod purse;

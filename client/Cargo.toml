@@ -9,7 +9,14 @@ edition.workspace = true
 name = "banada"
 path = "src/main.rs"
 
+# Side branch only: Polar Pulse alone, every Night open, nothing kept or sent.
+[[bin]]
+name = "banada-pulse-test"
+path = "src/main.rs"
+required-features = ["pulse-test"]
+
 [features]
+pulse-test = []
 # For testing the screens (`scripts/ui_test.py`): lets another program on this
 # PC read and drive the window. Debug builds only; never in what friends get.
 ui-testing = ["eframe/inspection", "eframe/x11"]

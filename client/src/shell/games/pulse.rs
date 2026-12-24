@@ -140,13 +140,19 @@ fn has_wings(d: &Dressed) -> bool {
 
 /// Each Night opens with the one before it.
 fn open(save: &IglooSave, night: usize) -> bool {
-    night == 0 || save.nights.get(night - 1).is_some_and(|n| n.cleared)
+    cfg!(feature = "pulse-test") || night == 0 || save.nights.get(night - 1).is_some_and(|n| n.cleared)
 }
 
 impl Pulse {
     /// A page that looks for recordings in Banada's data folder.
     pub fn with_data(data: Option<&std::path::Path>) -> Pulse {
         Pulse { pack: recording::folder(data), ..Pulse::default() }
+    }
+
+    /// The test build opens on this Night.
+    #[cfg(feature = "pulse-test")]
+    pub fn choose(&mut self, night: usize) {
+        self.chosen = Some(night);
     }
 
     /// As new, but still knowing where the pack is.
@@ -226,7 +232,8 @@ impl Pulse {
     /// Bring the music pack up to date, in the background and without a word
     /// about it: with none, the synth plays.
     fn get_pack(&mut self, ctx: &egui::Context) {
-        if cfg!(test) || self.asked.is_some_and(|at| at.elapsed() < PACK_AGAIN) {
+        // The test build plays the file beside it and never asks the site.
+        if cfg!(any(test, feature = "pulse-test")) || self.asked.is_some_and(|at| at.elapsed() < PACK_AGAIN) {
             return;
         }
         let Some(folder) = self.pack.clone() else { return };

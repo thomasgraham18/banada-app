@@ -26,6 +26,11 @@ mod fast_card {
 }
 
 fn main() -> eframe::Result {
+    // Before the data folder, the log, the site or the one-Banada claim: the
+    // test build touches none of them.
+    #[cfg(feature = "pulse-test")]
+    return shell::games::pulse_test::run();
+    #[allow(unreachable_code)]
     let started = std::time::Instant::now();
     // Before anything is read or written.
     if let Err(why) = services::pretend::start() {
