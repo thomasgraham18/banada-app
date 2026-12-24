@@ -47,7 +47,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
 
 /// The tabs with the page's actions at the right, and under them what the
 /// worker says: every tab shows it.
-pub fn bar(app: &mut App, ui: &mut egui::Ui, p: Page, say: bool, actions: impl FnOnce(&mut egui::Ui, &mut App)) {
+pub fn bar(app: &mut App, ui: &mut egui::Ui, p: Page, say: bool, shows: impl std::hash::Hash + std::fmt::Debug, actions: impl FnOnce(&mut egui::Ui, &mut App)) {
     let places = [
         Place::new("Minecraft", Sticker::SnowFort),
         Place::new("Other games", Sticker::PlaceTower),
@@ -55,7 +55,11 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui, p: Page, say: bool, actions: impl F
     ];
     let chosen = app.packs_tab as usize;
     let mut picked = None;
-    panes::bar(ui, p, |ui| picked = panes::places(ui, p, &places, chosen), |ui| actions(ui, app));
+    // The line remembers how wide its actions were; when others come, it has
+    // to measure them afresh or they are cut.
+    ui.push_id(("packs-bar", shows), |ui| {
+        panes::bar(ui, p, |ui| picked = panes::places(ui, p, &places, chosen), |ui| actions(ui, app));
+    });
     if let Some(i) = picked {
         app.go_to(Screen::Packs, super::Tab::Packs(PacksTab::ALL[i]));
     }
@@ -92,6 +96,8 @@ pub(crate) fn capitalise(s: &str) -> String {
 pub(crate) fn buttons(ui: &mut egui::Ui, k: panes::K, body: impl FnOnce(&mut egui::Ui)) {
     panes::gap(ui, k, 22.0);
     panes::acts(ui, k, body);
+    // Room for the buttons' outline and glow inside the pop-up's scroll.
+    panes::gap(ui, k, 6.0);
 }
 
 /// "Not now", which Esc and a click outside also are.

@@ -19,7 +19,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let name = if app.builder.form.name.is_empty() { app.builder.pack.clone() } else { app.builder.form.name.clone() };
     app.packs_tab = super::area(app);
     panes::page(ui, "builder", |ui, p| {
-        crate::pages::packs::bar(app, ui, p, true, |ui, _| {
+        crate::pages::packs::bar(app, ui, p, true, "builder", |ui, _| {
             back = panes::lk(ui, p.k, "Back to packs").clicked();
         });
         panes::title(ui, p, &name);

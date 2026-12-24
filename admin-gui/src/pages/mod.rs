@@ -13,6 +13,7 @@
 //! ```
 
 pub mod bot;
+pub mod first_start;
 pub mod friends;
 pub mod packs;
 pub mod release;

@@ -50,7 +50,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         builder::sync(app);
     }
     panes::page(ui, "packs-games", |ui, p| {
-        super::bar(app, ui, p, true, |ui, app| super::send_everything(app, ui, p.k));
+        super::bar(app, ui, p, true, super::anything_to_send(app), |ui, app| super::send_everything(app, ui, p.k));
         let tracks = Tracks::new(&TRACKS).small(&[Fix(260.0), Fr(1.0)]).tight(&[Fr(1.0)]);
         panes::grid(ui, p, "games", &tracks, &[Cell::scroll(), Cell::scroll(), Cell::span()], |ui, column| match column {
             0 => games(app, ui, p, &mut list),

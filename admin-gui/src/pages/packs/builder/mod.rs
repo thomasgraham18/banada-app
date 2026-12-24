@@ -130,8 +130,9 @@ pub struct BuilderState {
     new_location: Option<NewLocation>,
     /// "What's new", sent with the next version.
     notes: String,
-    /// The version that was sent, to clear `notes` once it is out.
-    sent: Option<String>,
+    /// The version friends had when "Send" was pressed, to clear `notes` once
+    /// another one is out.
+    sent: Option<Option<String>>,
     /// The game's new name, while its pop-up is open.
     pub(crate) renaming_game: Option<String>,
     /// The pack last open on Other games, and on Downloads.
@@ -252,8 +253,9 @@ pub(crate) fn sync(app: &mut App) {
     keep_selection_valid(app, busy);
     sync_location_edit(app, busy);
     // Sent and out: the next version starts with an empty note.
-    if let Some(sent) = &app.builder.sent {
-        if app.plan_for(&app.builder.pack).is_some_and(|p| matches!(&p.state, PackState::Live { version } if version == sent)) {
+    if let Some(had) = &app.builder.sent {
+        let out = |p: &banada_admin::PackPlan| matches!(&p.state, PackState::Live { version } if had.as_ref() != Some(version));
+        if app.plan_for(&app.builder.pack).is_some_and(out) {
             app.builder.notes.clear();
             app.builder.sent = None;
         }
@@ -509,8 +511,9 @@ fn perform(app: &mut App, act: Act) {
             let pending = take_location_edit(app);
             let notes = Some(app.builder.notes.trim().to_owned()).filter(|n| !n.is_empty());
             app.builder.sent = app.plan_for(&pack).map(|p| match &p.state {
-                PackState::Unpublished { next } | PackState::Modified { next, .. } => next.clone(),
-                _ => p.manifest.version.clone(),
+                PackState::Live { version } => Some(version.clone()),
+                PackState::Modified { published, .. } => Some(published.clone()),
+                _ => None,
             });
             let (dir, form, game2, pack2) = (pack_dir(app), app.builder.form.clone(), game.clone(), pack.clone());
             app.job("publishing", move |ctx| {

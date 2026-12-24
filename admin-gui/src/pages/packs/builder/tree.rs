@@ -89,7 +89,8 @@ pub(crate) fn files(app: &mut App, ui: &mut egui::Ui, p: Page, name_of_pack: &st
             let here = selected == (row.location.clone(), row.path.clone());
             let inside = if bare { row.depth.saturating_sub(1) } else { row.depth };
             if !(bare && row.path.is_empty()) {
-                folder_row(ui, p, row, inside, here, &locations, busy, acts);
+                // Its own id: its buttons keep their widths when rows come and go.
+                ui.push_id((&row.location, &row.path), |ui| folder_row(ui, p, row, inside, here, &locations, busy, acts));
             }
             if row.collapsed {
                 continue;
@@ -109,12 +110,15 @@ pub(crate) fn files(app: &mut App, ui: &mut egui::Ui, p: Page, name_of_pack: &st
                         let line = Row::new(&file.name).sub(&file.sub).plain().thin().dot(CY).indent(depth).on(chosen);
                         let said = format!("Remove {}", file.name);
                         let mut remove = false;
-                        let clicked = line
-                            .show_with(ui, k, |ui| {
-                                let how = if busy { Btn::Off } else { Btn::Quiet };
-                                remove = panes::button(ui, k, how, Size::Usual, "Delete", &said).clicked();
+                        let clicked = ui
+                            .push_id((&row.location, &path, &file.name), |ui| {
+                                line.show_with(ui, k, |ui| {
+                                    let how = if busy { Btn::Off } else { Btn::Quiet };
+                                    remove = panes::button(ui, k, how, Size::Usual, "Delete", &said).clicked();
+                                })
+                                .clicked()
                             })
-                            .clicked();
+                            .inner;
                         if remove || clicked {
                             acts.push(Act::SelectNode(row.location.clone(), path.clone()));
                             acts.push(if remove { Act::AskRemoveFile(file.name.clone()) } else { Act::SelectFile(file.name.clone()) });

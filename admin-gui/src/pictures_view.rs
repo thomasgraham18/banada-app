@@ -13,14 +13,14 @@ use std::{
 
 use banada_admin::pictures::{self, Ask, DrawError, Drawn, Key, Made, Model};
 use banada_core::manifest::Sha256;
-use banada_ui::{self as kit};
-use eframe::egui::{self, vec2, RichText, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions};
-
-use crate::theme::*;
+use banada_ui::{
+    panes::{self, Btn, Field, AM, BACK, CY, EDGE, ER, MUT, TX, K},
+    plural,
+};
+use eframe::egui::{self, vec2, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions};
 
 /// How many drawn pictures are kept, in memory only.
 const KEPT: usize = 12;
-const KEY_FIELD: &str = "openai-key";
 
 /// What the view keeps between frames.
 pub struct PicturesUi {
@@ -29,6 +29,10 @@ pub struct PicturesUi {
     key: Option<Key>,
     /// The key being pasted, until it is saved.
     pasted: String,
+    /// The box it was pasted into, whose undo history holds it too.
+    pasted_in: Option<egui::Id>,
+    /// "Style" is unfolded.
+    styling: bool,
     replacing: bool,
     /// "Forget the key" was pressed: the question is open.
     forgetting: bool,
@@ -52,6 +56,8 @@ impl Default for PicturesUi {
             loaded: false,
             key: None,
             pasted: String::new(),
+            pasted_in: None,
+            styling: false,
             replacing: false,
             forgetting: false,
             key_trouble: None,
@@ -84,8 +90,8 @@ fn open(url: &'static str) {
     let _ = std::process::Command::new(with).arg(url).spawn();
 }
 
-fn link(ui: &mut egui::Ui, label: &str, url: &'static str) {
-    if kit::link(ui, label, ACCENT, true) {
+fn link(ui: &mut egui::Ui, k: K, label: &str, url: &'static str) {
+    if panes::lk(ui, k, label).clicked() {
         open(url);
     }
 }
@@ -168,29 +174,28 @@ impl PicturesUi {
     fn drop_pasted(&mut self, ctx: &egui::Context) {
         self.pasted.clear();
         // The text field's undo history holds what was typed.
-        ctx.data_mut(|d| d.remove::<egui::text_edit::TextEditState>(egui::Id::unique(KEY_FIELD)));
+        if let Some(id) = self.pasted_in.take() {
+            ctx.data_mut(|d| d.remove::<egui::text_edit::TextEditState>(id));
+        }
     }
 
     /// The card that asks for the key.
-    fn ask_for_key(&mut self, ui: &mut egui::Ui, dir: &Path) {
-        let body = |ui: &mut egui::Ui, text: &str| ui.label(RichText::new(text).color(kit::pal::text_body()));
-        body(ui, "Banada Admin can draw a picture from your words. It costs a few cents a picture, paid to OpenAI from your own account.");
+    fn ask_for_key(&mut self, ui: &mut egui::Ui, k: K, dir: &Path) {
+        panes::gap(ui, k, 12.0);
+        panes::note(ui, k, "Banada Admin can draw a picture from your words. It costs a few cents a picture, paid to OpenAI from your own account.");
         for (step, label, url) in [
             ("1. Make an account and add some credit:", "platform.openai.com", pictures::BILLING_PAGE),
             ("2. Make an API key:", "platform.openai.com/api-keys", pictures::KEYS_PAGE),
         ] {
-            ui.horizontal_wrapped(|ui| {
-                // A line of words, not of buttons.
-                ui.spacing_mut().interact_size.y = 0.0;
-                body(ui, step);
-                link(ui, label, url);
-            });
+            panes::gap(ui, k, 8.0);
+            panes::say(ui, k, 15.0, TX, step);
+            link(ui, k, label, url);
         }
-        let label = body(ui, "3. Paste the key here:");
-        let field = egui::TextEdit::singleline(&mut self.pasted).id(egui::Id::unique(KEY_FIELD)).password(true).hint_text("sk-…").desired_width(f32::INFINITY);
-        ui.add(field).labelled_by(label.id);
-        ui.horizontal(|ui| {
-            if outline_button(ui, "Save the key", !self.pasted.trim().is_empty()) {
+        let field = panes::password(ui, k, "3. Paste the key here:", &mut self.pasted, "sk-\u{2026}");
+        self.pasted_in = Some(field.id);
+        panes::bt(ui, k, |ui| {
+            let ready = !self.pasted.trim().is_empty();
+            if panes::btn(ui, k, if ready { Btn::Line(CY) } else { Btn::Off }, "Save the key").clicked() && ready {
                 let saved = Key::new(&self.pasted).map_err(str::to_owned).and_then(|key| {
                     pictures::save_key(dir, &key).map_err(|e| format!("The key couldn't be saved: {e}"))?;
                     Ok(key)
@@ -203,116 +208,124 @@ impl PicturesUi {
                     Err(why) => self.key_trouble = Some(why),
                 }
             }
-            if self.replacing && kit::small_button(ui, "Cancel", true) {
+            if self.replacing && panes::btn(ui, k, Btn::Quiet, "Cancel").clicked() {
                 self.drop_pasted(ui.ctx());
                 (self.replacing, self.key_trouble) = (false, None);
             }
         });
         if let Some(why) = &self.key_trouble {
-            ui.label(RichText::new(why).color(kit::pal::error()));
+            panes::say(ui, k, 14.0, ER, why);
         }
     }
 
     /// Draws the view. The picture that was clicked, if any: its bytes, ready
     /// to publish. `chosen`: the form's picture now.
-    pub fn show(&mut self, ui: &mut egui::Ui, dir: &Path, sky: bool, chosen: Option<Sha256>) -> Option<(Vec<u8>, banada_core::stall::Picture)> {
+    pub fn show(&mut self, ui: &mut egui::Ui, k: K, dir: &Path, sky: bool, chosen: Option<Sha256>) -> Option<(Vec<u8>, banada_core::stall::Picture)> {
         self.load(dir);
         self.receive(dir);
         if self.key.is_none() || self.replacing {
-            self.ask_for_key(ui, dir);
+            self.ask_for_key(ui, k, dir);
             // What was drawn stays in sight.
-            return self.tiles(ui, chosen);
+            return self.tiles(ui, k, chosen);
         }
         let drawing = self.job.is_some();
-        let label = ui.label(RichText::new("What to draw").color(kit::pal::text_body()));
-        let edit = egui::TextEdit::singleline(&mut self.words).char_limit(*pictures::WORDS.end()).hint_text("a paper lantern shaped like a fish").desired_width(f32::INFINITY);
-        ui.add(edit).labelled_by(label.id);
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("How many").color(kit::pal::text_body()));
-            if let Some(i) = kit::segmented(ui, ["1", "2", "3", "4"], usize::from(self.count - 1), [ACCENT; 4], !drawing) {
+        panes::input(ui, k, &mut self.words, Field { label: "What to draw", hint: "a paper lantern shaped like a fish", limit: *pictures::WORDS.end(), ..Field::default() });
+        panes::lab(ui, k, "How many");
+        if let Some(i) = panes::seg(ui, k, &["1", "2", "3", "4"], usize::from(self.count - 1)) {
+            if !drawing {
                 self.count = i as u8 + 1;
             }
-            let finer = usize::from(self.model == Model::Finer);
-            if let Some(i) = kit::segmented(ui, ["Quick", "Finer"], finer, [ACCENT, ACCENT], !drawing) {
+        }
+        panes::gap(ui, k, 8.0);
+        if let Some(i) = panes::seg(ui, k, &["Quick", "Finer"], usize::from(self.model == Model::Finer)) {
+            if !drawing {
                 self.model = if i == 1 { Model::Finer } else { Model::Quick };
             }
-        });
-        egui::CollapsingHeader::new("Style").id_salt("pictures-style").show(ui, |ui| {
-            let edit = egui::TextEdit::multiline(&mut self.style).char_limit(pictures::MAX_STYLE).desired_rows(4).desired_width(f32::INFINITY);
-            ui.add(edit);
-            if kit::small_button(ui, "Back to standard", self.style != pictures::STYLE) {
-                self.style = pictures::STYLE.to_owned();
-            }
-        });
+        }
+        panes::gap(ui, k, 10.0);
+        if panes::lk(ui, k, if self.styling { "Hide the style" } else { "Style" }).clicked() {
+            self.styling = !self.styling;
+        }
+        if self.styling {
+            panes::input(ui, k, &mut self.style, Field { hint: "Style", rows: 4, limit: pictures::MAX_STYLE, ..Field::default() });
+            panes::bt(ui, k, |ui| {
+                let changed = self.style != pictures::STYLE;
+                if panes::btn(ui, k, if changed { Btn::Quiet } else { Btn::Off }, "Back to standard").clicked() && changed {
+                    self.style = pictures::STYLE.to_owned();
+                }
+            });
+        }
         let ask = Ask { words: self.words.clone(), style: self.style.clone(), sky, count: self.count, model: self.model };
-        ui.horizontal_wrapped(|ui| {
-            if drawing {
-                ui.add(egui::Spinner::new().size(18.0).color(ACCENT));
-                ui.label(RichText::new("Drawing… this can take a minute.").color(kit::pal::text_body()));
-            } else {
-                let ready = ask.check();
-                let button = if self.results.is_empty() { "Draw" } else { "Draw again" };
-                if outline_button(ui, button, ready.is_ok()) {
+        if drawing {
+            panes::gap(ui, k, 10.0);
+            panes::loading(ui, k, "Drawing\u{2026} this can take a minute.");
+        } else {
+            let ready = ask.check();
+            let button = if self.results.is_empty() { "Draw" } else { "Draw again" };
+            panes::bt(ui, k, |ui| {
+                if panes::btn(ui, k, if ready.is_ok() { Btn::Line(CY) } else { Btn::Off }, button).clicked() && ready.is_ok() {
                     self.start(ui.ctx(), dir, ask);
                 }
-                if let Err(why) = ready {
-                    ui.label(RichText::new(why).color(kit::pal::muted()));
-                }
+            });
+            if let Err(why) = ready {
+                panes::say(ui, k, 14.0, MUT, why);
             }
-        });
+        }
         if let Some(trouble) = &self.trouble {
-            ui.label(RichText::new(trouble.to_string()).color(kit::pal::error()));
+            panes::gap(ui, k, 8.0);
+            panes::say(ui, k, 14.0, ER, &trouble.to_string());
             if let Some((label, url)) = trouble.link() {
-                link(ui, label, url);
+                link(ui, k, label, url);
             }
         }
         if self.left_out > 0 {
-            let left = kit::format::plural(self.left_out, "picture");
-            ui.label(RichText::new(format!("{left} couldn't be used (damaged, or with no see-through background) and was left out.")).color(kit::pal::amber()));
+            let left = plural(self.left_out, "picture");
+            panes::say(ui, k, 14.0, AM, &format!("{left} couldn't be used (damaged, or with no see-through background) and was left out."));
         }
-        let picked = self.tiles(ui, chosen);
-        let drawn = kit::format::plural(self.month as usize, "picture");
-        ui.label(RichText::new(format!("{drawn} drawn with this key on this PC this month.")).color(kit::pal::muted()));
-        ui.horizontal_wrapped(|ui| {
-            link(ui, "What it cost (OpenAI)", pictures::USAGE_PAGE);
-            ui.add_space(8.0);
-            if kit::small_button(ui, "Replace the key", !drawing) {
+        let picked = self.tiles(ui, k, chosen);
+        let drawn = plural(self.month as usize, "picture");
+        panes::fade(ui, k, &format!("{drawn} drawn with this key on this PC this month."));
+        panes::bt(ui, k, |ui| {
+            link(ui, k, "What it cost (OpenAI)", pictures::USAGE_PAGE);
+            let how = if drawing { Btn::Off } else { Btn::Quiet };
+            if panes::btn(ui, k, how, "Replace the key").clicked() && !drawing {
                 (self.replacing, self.forgetting) = (true, false);
             }
-            if kit::small_button(ui, "Forget the key", !drawing) {
+            if panes::btn(ui, k, how, "Forget the key").clicked() && !drawing {
                 self.forgetting = true;
             }
         });
         if self.forgetting {
-            ui.label(RichText::new("Forget the key? To draw again you'd paste one in again.").color(kit::pal::amber()));
-            ui.horizontal(|ui| {
-                if outline_button(ui, "Yes, forget it", !drawing) {
+            panes::gap(ui, k, 8.0);
+            panes::say(ui, k, 14.0, AM, "Forget the key? To draw again you'd paste one in again.");
+            panes::bt(ui, k, |ui| {
+                if panes::btn(ui, k, if drawing { Btn::Off } else { Btn::Line(ER) }, "Yes, forget it").clicked() && !drawing {
                     self.forgetting = false;
                     match pictures::forget_key(dir) {
                         Ok(()) => (self.key, self.month, self.key_trouble) = (None, 0, None),
                         Err(e) => self.key_trouble = Some(format!("The key couldn't be removed: {e}")),
                     }
                 }
-                if kit::small_button(ui, "Keep it", true) {
+                if panes::btn(ui, k, Btn::Quiet, "Keep it").clicked() {
                     self.forgetting = false;
                 }
             });
         }
         if let (Some(why), true) = (&self.key_trouble, self.key.is_some()) {
-            ui.label(RichText::new(why).color(kit::pal::error()));
+            panes::say(ui, k, 14.0, ER, why);
         }
-        ui.add_space(4.0);
+        panes::gap(ui, k, 4.0);
         picked
     }
 
     /// Each picture on a dark and on a light patch, so its see-through edge
     /// shows.
-    fn tiles(&mut self, ui: &mut egui::Ui, chosen: Option<Sha256>) -> Option<(Vec<u8>, banada_core::stall::Picture)> {
+    fn tiles(&mut self, ui: &mut egui::Ui, k: K, chosen: Option<Sha256>) -> Option<(Vec<u8>, banada_core::stall::Picture)> {
         if self.results.is_empty() {
             return None;
         }
         let mut picked = None;
-        ui.label(RichText::new("Click one to use it.").color(kit::pal::muted()));
+        panes::fade(ui, k, "Click one to use it.");
         ui.horizontal_wrapped(|ui| {
             for (i, tile) in self.results.iter_mut().enumerate() {
                 let picture = &tile.made.picture;
@@ -330,17 +343,17 @@ impl PicturesUi {
                 let size = texture.size_vec2();
                 let size = size * ((patch - 6.0) / size.x.max(size.y));
                 let whole = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-                for (at, ground) in [BG, kit::pal::warm_white()].into_iter().enumerate() {
+                for (at, ground) in [BACK, TX].into_iter().enumerate() {
                     let side = egui::Rect::from_min_size(rect.min + vec2(4.0 + at as f32 * patch, 4.0), vec2(patch, patch));
                     painter.rect_filled(side, 0, ground);
                     painter.image(texture.id(), egui::Rect::from_center_size(side.center(), size), whole, egui::Color32::WHITE);
                 }
                 let line = if chosen {
-                    Stroke::new(2.0, ACCENT)
+                    Stroke::new(2.0, CY)
                 } else if response.hovered() {
-                    Stroke::new(1.0, ACCENT)
+                    Stroke::new(1.0, CY)
                 } else {
-                    Stroke::new(1.0, LINE)
+                    Stroke::new(1.0, EDGE)
                 };
                 painter.rect_stroke(rect, 0, line, StrokeKind::Inside);
                 if response.hovered() {

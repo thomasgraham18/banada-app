@@ -14,7 +14,7 @@ use banada_admin::{
     AdminError, Experience, PackPlan, RequestLog, ServerHandle, ServerOptions,
 };
 use banada_ui::{self as kit, panes};
-use eframe::egui::{self, Align, Layout, Margin, RichText};
+use eframe::egui;
 
 use crate::{
     config::{self, Config},
@@ -514,7 +514,7 @@ impl eframe::App for App {
         self.update_banner(ui);
         crate::release_card::strip(self, ui);
         match self.screen {
-            Screen::FirstRun => draw_setup(self, ui),
+            Screen::FirstRun => pages::first_start::draw(self, ui),
             Screen::Today => pages::today::draw(self, ui),
             Screen::Release => pages::release::draw(self, ui),
             Screen::Friends => pages::friends::draw(self, ui),
@@ -536,24 +536,6 @@ impl eframe::App for App {
         self.stop_server();
         mcserver_page::shut_down(self);
     }
-}
-
-// ----------------------------------------------------------- Shared chrome ---
-
-/// Top bar: brand, a breadcrumb, and whatever goes on the right.
-pub fn top_bar(ui: &mut egui::Ui, trail: &str, last: &str, right: impl FnOnce(&mut egui::Ui)) {
-    egui::Panel::top("top")
-        .exact_size(45.0)
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin::symmetric(16, 0)))
-        .show(ui, |ui| {
-            ui.horizontal_centered(|ui| {
-                brand(ui, 28.0);
-                ui.add_space(8.0);
-                ui.label(RichText::new(trail).font(regular(14.0)).color(kit::pal::muted()));
-                ui.label(RichText::new(last).font(regular(14.0)).color(kit::pal::text()));
-                ui.with_layout(Layout::right_to_left(Align::Center), right);
-            });
-        });
 }
 
 impl App {
@@ -688,51 +670,4 @@ fn site_answers(port: u16) -> bool {
     }
     let mut head = [0u8; 12];
     stream.read_exact(&mut head).is_ok() && matches!(&head, b"HTTP/1.1 200" | b"HTTP/1.0 200" | b"HTTP/1.1 403")
-}
-
-/// First run: pick the folder that will hold the packs.
-fn draw_setup(app: &mut App, ui: &mut egui::Ui) {
-    top_bar(ui, "", "Set up", |_| {});
-    let mut chosen: Option<PathBuf> = None;
-    egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin::symmetric(24, 64)))
-        .show(ui, |ui| {
-            let width = ui.available_width().min(640.0);
-            ui.horizontal_top(|ui| {
-                ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
-                ui.vertical(|ui| {
-                    ui.set_width(width);
-                    ui.label(RichText::new("Where should your packs live?").font(bold(22.0)));
-                    ui.add_space(12.0);
-                    ui.label(
-                        RichText::new(
-                            "This folder holds mock (the packs you build), site (what your server \
-                             shares with friends) and build (test builds).",
-                        )
-                        .color(kit::pal::text_body()),
-                    );
-                    ui.add_space(24.0);
-                    let default = config::default_workspace();
-                    ui.label(RichText::new(format!("Suggested: {}", default.display())).color(kit::pal::muted()));
-                    ui.add_space(12.0);
-                    ui.horizontal(|ui| {
-                        if primary_button(ui, "Use this folder", true) {
-                            chosen = Some(default.clone());
-                        }
-                        if outline_button(ui, "Choose another folder…", true) {
-                            chosen = rfd::FileDialog::new()
-                                .set_title("Choose the workspace folder")
-                                .pick_folder();
-                        }
-                    });
-                    if let Some((text, true)) = &app.status {
-                        ui.add_space(16.0);
-                        ui.label(RichText::new(text).color(kit::pal::error()));
-                    }
-                });
-            });
-        });
-    if let Some(root) = chosen {
-        app.start_workspace(root);
-    }
 }

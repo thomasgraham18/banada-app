@@ -13,7 +13,6 @@ pub use kit::{human_size, link, plural, primary_button};
 /// look is set in one place.
 pub const ACCENT: Color32 = kit::ARCTIC.accent;
 pub const BG: Color32 = kit::ARCTIC.ground;
-pub const LINE: Color32 = kit::ARCTIC.line;
 
 pub const HOVER_BG: Color32 = kit::ARCTIC.hover;
 

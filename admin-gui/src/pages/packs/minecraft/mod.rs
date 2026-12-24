@@ -57,7 +57,8 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
 
     panes::page(ui, "packs-minecraft", |ui, p| {
         // The steps say how an update is going.
-        super::bar(app, ui, p, !updating, |ui, app| head(app, ui, p, &packs, shown, &mut todo));
+        let words = shown.map(|s| (s.id.clone(), prism_page::send_button(app, &s.id, false).map(|w| w.0)));
+        super::bar(app, ui, p, !updating, words, |ui, app| head(app, ui, p, &packs, shown, &mut todo));
         if let Some(pack) = shown {
             problems(app, ui, p, &pack.id);
         }
