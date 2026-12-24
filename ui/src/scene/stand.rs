@@ -23,7 +23,7 @@ use super::{
 use crate::{
     buddy::{feet, paint_buddy, Dressed},
     buddy3d, finish, gpu, lit, look,
-    smooth::{self, Graphics},
+    smooth,
     sprite::Pose,
     sticker::{self, Sticker},
     tokens::theme,
@@ -383,7 +383,7 @@ impl<'a> Stage<'a> {
             shape.vertices.iter_mut().for_each(|v| v.pos = warp(v.pos));
             Some(Shape::mesh(shape))
         };
-        let real = smooth::graphics() != Graphics::Potato && gpu::works() && look::of(&d).is_none();
+        let real = smooth::effects() && gpu::works() && look::of(&d).is_none();
         let flat = Rc::new(flat);
         let without = flat.clone();
         self.lay(move |painter| {

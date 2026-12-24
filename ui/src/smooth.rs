@@ -74,6 +74,20 @@ pub fn graphics() -> Graphics {
     Graphics::ALL[usize::from(GRAPHICS.load(Ordering::Relaxed)).min(2)]
 }
 
+/// Scene light and ice light left out: only for timing what they cost
+/// (`examples/home_speed.rs`).
+static PLAIN: AtomicBool = AtomicBool::new(false);
+
+#[doc(hidden)]
+pub fn try_plain(plain: bool) {
+    PLAIN.store(plain, Ordering::Relaxed);
+}
+
+/// Whether places are lit: not on Potato.
+pub fn effects() -> bool {
+    graphics() != Graphics::Potato && !PLAIN.load(Ordering::Relaxed)
+}
+
 /// What only the program knows: how many frames a second the screen shows (0:
 /// unknown), and whether the window may be seen while another one is in use.
 pub fn set_screen(frames: u32, clear: bool) {
