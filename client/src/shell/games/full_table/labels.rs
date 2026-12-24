@@ -13,18 +13,18 @@ use super::{
 use crate::shell::games::tabletop::{self as top, Type, LEAST_LABEL, LEAST_WORDS};
 
 /// Mono, `units` high, with `spacing` of its size between letters.
-pub(super) fn mono(places: &Places, units: f32, spacing: f32, caps: bool) -> Type {
+pub(in crate::shell::games) fn mono(places: &Places, units: f32, spacing: f32, caps: bool) -> Type {
     Type { font: kit::mono_bold(places.label(units)), spacing, floor: LEAST_LABEL, glow: false, caps }
 }
 
 /// A sentence in DM Sans.
-pub(super) fn sans(places: &Places, units: f32) -> Type {
+pub(in crate::shell::games) fn sans(places: &Places, units: f32) -> Type {
     Type { font: kit::text_medium(places.font(units)), spacing: 0.0, floor: LEAST_WORDS, glow: false, caps: false }
 }
 
 /// One line, its `align` point at (`x`, `y`) in units, `room` units wide.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn line(painter: &Painter, places: &Places, x: f32, y: f32, align: Align2, room: f32, words: &str, style: &Type, color: Color32) -> Rect {
+pub(in crate::shell::games) fn line(painter: &Painter, places: &Places, x: f32, y: f32, align: Align2, room: f32, words: &str, style: &Type, color: Color32) -> Rect {
     top::words(painter, places.at(pos2(x, y)), align, places.len(room), words, style, color)
 }
 
@@ -189,8 +189,12 @@ fn headline_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, head:
 
 /// What Mr. Walrus says, in its bubble; new words pop up.
 pub(in crate::shell::games) fn bubble(ui: &egui::Ui, places: &Places, scene: &mut Scene, says: &str) {
+    bubble_at(ui, places, scene, places.bubble(), says);
+}
+
+/// The same bubble somewhere else: its top left and the most it is wide.
+pub(in crate::shell::games) fn bubble_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most): (Pos2, f32), says: &str) {
     let painter = ui.painter();
-    let (corner, most) = places.bubble();
     let style = sans(places, places.pick(15.0, 13.0));
     let pad = vec2(places.len(places.pick(13.0, 10.0) + 1.0), places.len(places.pick(9.0, 6.0) + 1.0));
     let mut job = kit::spaced_job(says, style.font.clone(), ink::TEXT, 0.0);

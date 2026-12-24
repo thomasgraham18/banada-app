@@ -84,7 +84,17 @@ impl Controls {
     /// The moves and the raise. `ready`: it is the player's turn and
     /// everything is on screen; otherwise they stand there, not to be pressed.
     pub fn moves(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, view: &TableView, mine: &Mine, ready: bool, moves: bool) -> Option<Move> {
+        let chosen = self.buttons(ui, stage, view, mine, ready, None, moves);
         let legal = mine.legal.filter(|_| ready).unwrap_or_default();
+        self.raising(ui, stage, view, &legal, moves);
+        chosen
+    }
+
+    /// Fold, Check or Call and Raise alone. `lesson`: how brightly each is
+    /// drawn there, where they say what they do also when not to be pressed.
+    #[allow(clippy::too_many_arguments)]
+    pub fn buttons(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, view: &TableView, mine: &Mine, ready: bool, lesson: Option<[f32; 3]>, moves: bool) -> Option<Move> {
+        let legal = mine.legal.filter(|_| ready || lesson.is_some()).unwrap_or_default();
         if self.seen != (view.hand, view.step) {
             self.seen = (view.hand, view.step);
             self.raise = mine.legal.and_then(|l| l.raise).map_or(0, |r| r.0);
@@ -106,11 +116,11 @@ impl Controls {
             // Not the player's turn: quiet, rather than dashed with no reason.
             let turn = ready && mine.legal.is_some();
             // The moves that count now are the only things that glow.
-            action.heavy = turn;
+            action.heavy = turn && lesson.is_none_or(|light| light[i] >= 1.0);
             if !button.can && turn {
                 action = action.cant(&button.line);
             }
-            if !turn {
+            if !turn && lesson.is_none() {
                 action.line = "";
             }
             let rect = if stage.small {
@@ -118,13 +128,20 @@ impl Controls {
             } else {
                 [stage.cx() - 420.0 + i as f32 * 284.0, 746.0, 272.0, 72.0]
             };
+            // The lesson dims them itself, not egui's way.
+            let (faded, opacity) = (ui.visuals().disabled_alpha, ui.opacity());
+            if let Some(light) = lesson {
+                ui.visuals_mut().disabled_alpha = 1.0;
+                ui.multiply_opacity(light[i]);
+            }
             ui.add_enabled_ui(turn, |ui| {
                 if press(ui, stage, rect, action, (24.0, 15.0), (19.0, 13.0), moves) {
                     chosen = Some(mv);
                 }
             });
+            ui.visuals_mut().disabled_alpha = faded;
+            ui.set_opacity(opacity);
         }
-        self.raising(ui, stage, view, &legal, moves);
         chosen
     }
 

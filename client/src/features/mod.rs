@@ -12,7 +12,7 @@ pub mod requests;
 pub mod send;
 pub mod winutil;
 
-use banada_core::catalog::Catalog;
+use banada_core::{buddy::Friend, catalog::Catalog};
 use banada_ui::Tone;
 use eframe::egui;
 
@@ -27,6 +27,8 @@ pub struct Cx<'a> {
     pub notes: &'a mut Notifications,
     pub settings: &'a mut SettingsStore,
     pub egui: &'a egui::Context,
+    /// The other friends, as the lineup last said.
+    pub friends: &'a [Friend],
 }
 
 /// How the game server the player's packs join is doing.
@@ -194,6 +196,11 @@ pub trait Feature {
     /// Its icon in the navigation and on its Home card.
     fn icon(&self) -> banada_ui::Icon {
         banada_ui::Icon::Layers
+    }
+    /// `do <id> <state>` of the screen tests: show a made-up state.
+    #[cfg(feature = "ui-testing")]
+    fn test_show(&mut self, _state: &str, _cx: &mut Cx) -> Result<(), String> {
+        Err("This feature has no made-up states.".into())
     }
     /// The feature's card on Home.
     fn card(&self) -> Card;

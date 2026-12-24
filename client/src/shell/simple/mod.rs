@@ -130,7 +130,7 @@ impl App {
             return;
         }
         let App { features, tasks, notes, settings, .. } = self;
-        features[i].press_sign(start, &mut Cx { tasks, notes, settings, egui: ctx });
+        features[i].press_sign(start, &mut Cx { tasks, notes, settings, egui: ctx, friends: &[] });
     }
 
     fn start_after(&mut self, start: bool) {
@@ -358,7 +358,7 @@ impl App {
         {
             let around = self.settings_around();
             let App { features, tasks, notes, settings, updates, content, report, settings_ui, pc_check, disk_space, hours, account, past_help, .. } = self;
-            let mut cx = Cx { tasks, notes, settings, egui: &ctx };
+            let mut cx = Cx { tasks, notes, settings, egui: &ctx, friends: &[] };
             match page {
                 Page::Feature(i) => {
                     egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| features[i].ui(ui, &mut cx));

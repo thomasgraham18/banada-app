@@ -300,6 +300,7 @@ impl App {
                 notes: &mut notes,
                 settings: &mut settings,
                 egui: &cc.egui_ctx,
+                friends: &[],
             };
             features::all(&mut cx)
         };
@@ -667,6 +668,7 @@ impl App {
             tasks,
             notes,
             settings,
+            friends,
             ..
         } = self;
         let mut cx = Cx {
@@ -674,6 +676,7 @@ impl App {
             notes,
             settings,
             egui: ctx,
+            friends: friends.others(),
         };
         for feature in features.iter_mut() {
             feature.poll(&mut cx);
@@ -1435,9 +1438,9 @@ impl eframe::App for App {
         // draw on a transparent frame).
         ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
 
-        // Igloo 21 takes the whole window, without the signpost on the left.
-        // It is painted last: Home's village goes on behind it.
-        let post = (!wrapping && self.page != Page::Igloo21).then(|| self.signpost_room(ui));
+        // Igloo 21, Hold'em and a game of chess take the whole window, without the
+        // signpost on the left. It is painted last: Home's village goes on behind it.
+        let post = (!wrapping && !self.games.whole_window(self.page)).then(|| self.signpost_room(ui));
         let beside = post.map_or(0.0, |(room, _)| room.width());
         let mut nav = None;
 
@@ -1530,6 +1533,7 @@ impl eframe::App for App {
             notes,
             settings,
             egui: &ctx,
+            friends: friends.others(),
         };
         match page {
             _ if wrapping => wrapped.show(ui, cx.settings, buddy.moves()),
@@ -1631,6 +1635,7 @@ impl eframe::App for App {
                     tasks,
                     notes,
                     settings,
+                    friends,
                     ..
                 } = self;
                 let mut cx = Cx {
@@ -1638,6 +1643,7 @@ impl eframe::App for App {
                     notes,
                     settings,
                     egui: &ctx,
+                    friends: friends.others(),
                 };
                 if features[i].card_action(&mut cx) {
                     self.go(Page::Feature(i));
@@ -1649,6 +1655,7 @@ impl eframe::App for App {
                     tasks,
                     notes,
                     settings,
+                    friends,
                     ..
                 } = self;
                 let mut cx = Cx {
@@ -1656,6 +1663,7 @@ impl eframe::App for App {
                     notes,
                     settings,
                     egui: &ctx,
+                    friends: friends.others(),
                 };
                 if features[i].start_update(&entry_id, &mut cx) {
                     self.go(Page::Feature(i));
@@ -1668,6 +1676,7 @@ impl eframe::App for App {
                     tasks,
                     notes,
                     settings,
+                    friends,
                     ..
                 } = self;
                 let mut cx = Cx {
@@ -1675,6 +1684,7 @@ impl eframe::App for App {
                     notes,
                     settings,
                     egui: &ctx,
+                    friends: friends.others(),
                 };
                 if features[i].play(&entry_id, &mut cx) {
                     self.go(Page::Feature(i));
@@ -2278,6 +2288,7 @@ mod tests {
             notes: &mut notes,
             settings: &mut settings,
             egui: &ctx,
+            friends: &[],
         };
         // The same pack id in two features is two different things.
         let mut features: Vec<Box<dyn Feature>> = vec![

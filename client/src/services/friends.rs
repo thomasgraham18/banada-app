@@ -847,6 +847,22 @@ impl Friends {
         self.list = list;
     }
 
+    /// Those of a made-up lineup with these owners are playing Minecraft, and
+    /// nobody else is.
+    #[cfg(feature = "ui-testing")]
+    pub fn test_playing(&mut self, owners: &[&str]) {
+        use banada_core::buddy::Doing;
+        for friend in &mut self.list {
+            if owners.contains(&friend.owner.as_str()) {
+                (friend.status, friend.here) = (Some(Doing::Playing), true);
+            } else if friend.status == Some(Doing::Playing) {
+                friend.status = None;
+            }
+        }
+        let shown = self.list.clone();
+        self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), ..Answer::default() }));
+    }
+
     /// The first two friends of a made-up lineup sit at Igloo 21, or nobody.
     #[cfg(feature = "ui-testing")]
     pub fn test_at_table(&mut self, on: bool) {
