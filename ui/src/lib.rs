@@ -24,6 +24,7 @@ pub mod gpu;
 pub mod igloo_art;
 pub mod island;
 mod item;
+pub mod ice;
 pub mod lit;
 pub mod living;
 pub mod look;

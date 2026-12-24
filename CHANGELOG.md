@@ -8,18 +8,23 @@ Semantic Versioning.
 ## [Unreleased]
 
 <!-- release: big -->
+<!-- release: 0.100.0 -->
 
 ### Added
 - **The village on Home moves:** near things shift more than far ones as your mouse moves, snow falls and
   settles on roofs and hats, and sparks bounce off your campfire. Graphics on Potato keeps it still.
 - **Buddies on Home are lit by what's around them:** the fire, lamps, sun or moon light them and they cast
   real shadows. On High end they also shade themselves. Potato stays as before.
+- **Real ice:** light moves inside igloos, ice blocks and other ice things, with a warm glow where a
+  fire is inside. Graphics on Potato goes without.
 - **Your weather in your village:** type your town under Settings > Look and Home shows its weather and
   time of day. It's off until you do.
 - **Settings has a new look:** sections down the side, a box to find any setting, and a picture that shows
   what your choices do.
 - **Your buddy feels your mouse:** stroke its head and it leans into your hand, poke it and it
   wobbles, and on Home you can pick it up. Let go, and it drops and walks back to its place.
+- **Everything matches the new buddies:** hats and things to wear, the shop, village things, trophies
+  and game pictures are painted in the same style, and so are Pip, Nana Moss, Isla, Ellie and Hunter.
 - **A new table for Igloo 21:** a full table with Mr. Walrus dealing. Pick a chip, put it on your spot
   and watch your chips fly and stack.
 - Alone, you can play up to three hands at once. They share the most you may bet.
@@ -91,6 +96,7 @@ Semantic Versioning.
 - Spotify Jam invites, and "Play in voice" on the music player. In Discord, Banada Bot's /play does the same.
 
 ### Fixed
+- A round at the friends' Igloo 21 table that finished while the server couldn't be reached is settled when it answers again, whichever way it went. It is paid once, and you are told what was paid or taken.
 - The button that buys as many levels as you can now shows its price in a small window too, and it's gone when it would only buy one.
 - The card for your first million says you made it, not that you still have it.
 - Your Collection counts the achievements you've won, instead of saying "nearest first" above them.

@@ -143,6 +143,9 @@ pub enum Nav {
     Hands,
 }
 
+/// Wins, rank (master, prestige, level), pets, and whether it was fed.
+type Cheered = (u64, (u32, u32, u32), u32, bool);
+
 pub struct App {
     features: Vec<Box<dyn Feature>>,
     page: Page,
@@ -220,9 +223,8 @@ pub struct App {
     access: Option<bool>,
     /// What the tray icon shows now: who, holding a parcel or not, and its words.
     tray_shows: Option<(kit::buddy::Dressed, bool, String)>,
-    /// What the buddy's aura last saw, to flare when something good happens:
-    /// wins, rank (master, prestige, level), pets, and whether it was fed.
-    cheered: Option<(u64, (u32, u32, u32), u32, bool)>,
+    /// What the buddy's aura last saw, to flare when something good happens.
+    cheered: Option<Cheered>,
     /// The sidebar was opened in a window too narrow for it (not saved).
     opened_narrow: bool,
     /// The player tried to close the window while work was running.
@@ -1633,7 +1635,7 @@ impl eframe::App for App {
         }
 
         if std::mem::take(&mut self.buddy.pay_skin) {
-            let price = buddy::skin_price(&self.games.igloo.get());
+            let price = buddy::skin_price(self.games.igloo.get());
             if self.games.igloo.update(|i| i.shells.pay(price)) {
                 self.settings.update(|s| {
                     s.buddy.skin_bought = true;

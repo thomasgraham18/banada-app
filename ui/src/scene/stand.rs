@@ -345,6 +345,8 @@ impl<'a> Stage<'a> {
         // What it shakes off flies from its head and back.
         let high = buddy3d::tall(&d).min(1.0) * square;
         self.add(at, move |painter| {
+            // A stretch or a look about shakes it off too.
+            let dust = dust.stirred(crate::living::stirred(painter.ctx(), &buddy3d::who(&d)));
             buddy3d::snowed(painter.ctx(), dust.lying, || {
                 let Some(slot) = slot.get() else { return draw(painter, ground) };
                 let around = light::on(painter.ctx(), ground, sky, slot);

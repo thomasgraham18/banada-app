@@ -179,6 +179,8 @@ pub(in super::super) fn lie(painter: &Painter, rect: Rect, runs: &[Run], deep: f
 
 /// Seconds of standing still in a snowfall until a buddy is well covered.
 const COVERS: f32 = 25.0;
+/// The same after it only stretched or looked about, which it does often.
+const GATHERS: f32 = 8.0;
 /// How long a shake lasts, and what was shaken off takes to drop.
 pub const SHAKE: f32 = 0.8;
 
@@ -205,6 +207,16 @@ impl Dust {
         let every = f64::from(COVERS + 15.0 + 30.0 * chance(seed, 20));
         let since = (time + every * f64::from(chance(seed, 21))).rem_euclid(every) as f32;
         Dust::after(since, Some(since))
+    }
+
+    /// The same on one that stretched or looked about: `stirred` is how many
+    /// seconds ago that began and ended.
+    pub(in super::super) fn stirred(self, stirred: Option<[f32; 2]>) -> Dust {
+        let Some([began, ended]) = stirred else { return self };
+        // Still at it, or only just done.
+        let quiet = (ended - 0.5).max(0.0);
+        let shaking = self.shaking.or(Some(began).filter(|age| *age < SHAKE && self.lying > 0.2));
+        Dust { lying: self.lying.min(quiet / GATHERS), shaking }
     }
 
     /// How far aside it is as it shakes, as a share of its width.
@@ -286,6 +298,16 @@ mod tests {
         assert_eq!(dusting.frame(&at(135.0), true).shaking, None, "once");
         assert!(dusting.frame(&at(136.0), false).lying < 0.05, "it begins again from nothing");
         assert!(dusting.frame(&at(148.0), false).lying > 0.4);
+    }
+
+    #[test]
+    fn a_stretch_shakes_the_snow_off_too() {
+        let full = Dust { lying: 1.0, shaking: None };
+        assert_eq!(full.stirred(None), full);
+        assert_eq!(full.stirred(Some([0.1, 0.0])), Dust { lying: 0.0, shaking: Some(0.1) });
+        assert_eq!(full.stirred(Some([2.0, 0.0])), Dust::default(), "still at it");
+        assert_eq!(full.stirred(Some([30.0, 20.0])), full, "covered again");
+        assert_eq!(Dust::default().stirred(Some([0.1, 0.0])).shaking, None, "nothing to fly off");
     }
 
     #[test]
