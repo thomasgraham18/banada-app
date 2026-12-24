@@ -385,3 +385,26 @@ fn holdem_fits_every_window() {
         });
     }
 }
+
+/// The village earns and saves while a hand's result stands.
+#[test]
+fn a_save_from_elsewhere_doesnt_move_the_table() {
+    let folder = std::env::temp_dir().join(format!("banada-holdem-still-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut rig = Rig::at("showdown", Igloo::open(Some(folder.clone()), "x"));
+    while !rig.frame().to_lowercase().contains("next hand") {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        assert!(rig.time < 200.0);
+    }
+    rig.frames(30);
+    let mut unsettled = 0;
+    for _ in 0..150 {
+        rig.igloo.update(|s| s.shells += banada_core::shells::Shells::from(1u32));
+        unsettled += u32::from(!rig.igloo.settled());
+        let said = rig.frame();
+        assert!(said.to_lowercase().contains("next hand"), "{said}");
+    }
+    assert!(unsettled > 0, "no frame was drawn while a save was on its way");
+    drop(rig);
+    let _ = std::fs::remove_dir_all(folder);
+}

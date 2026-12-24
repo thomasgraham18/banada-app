@@ -139,6 +139,9 @@ pub struct Cards {
     problem: Option<&'static str>,
     /// Something was played since the page opened.
     played: bool,
+    /// The last move isn't on disk yet: nothing of it shows. Other saves (the
+    /// village earns all the time) don't touch the table.
+    unsaved: bool,
     /// The rules lie over the table.
     rules: bool,
     /// What Mr. Walrus has for this visit of the story, once solo showed.
@@ -158,7 +161,7 @@ struct Story {
 
 impl Default for Cards {
     fn default() -> Self {
-        Cards { bet: Bet::of(25), treat: None, felt: Felt::default(), daily: Default::default(), table: Default::default(), mode: Mode::Solo, answered: -REST, purse: None, helped: false, problem: None, played: false, story: None, rules: false, stood: None, cleared: None }
+        Cards { bet: Bet::of(25), treat: None, felt: Felt::default(), daily: Default::default(), table: Default::default(), mode: Mode::Solo, answered: -REST, purse: None, helped: false, problem: None, played: false, unsaved: false, story: None, rules: false, stood: None, cleared: None }
     }
 }
 
@@ -1169,14 +1172,13 @@ impl Cards {
     }
 
     fn lay(&mut self, ui: &egui::Ui, desk: &mut Desk, time: f64) {
-        let settled = desk.igloo.settled();
-        self.felt.lay(ui, desk.igloo.get().table.round.as_ref(), settled, desk.moves, time);
+        self.unsaved &= !desk.igloo.settled();
+        self.felt.lay(ui, desk.igloo.get().table.round.as_ref(), !self.unsaved, desk.moves, time);
     }
 
     /// Cards are still on their way.
-    fn busy(&self, desk: &mut Desk) -> bool {
-        let settled = desk.igloo.settled();
-        self.felt.busy(desk.igloo.get().table.round.as_ref(), settled)
+    fn busy(&self, desk: &Desk) -> bool {
+        self.felt.busy(desk.igloo.get().table.round.as_ref(), !self.unsaved)
     }
 
     /// Do something at the table, and keep the purse as it was before what
@@ -1195,7 +1197,7 @@ impl Cards {
             stats::solo21(s, &table);
         });
         self.purse = Some(before);
-        (self.helped, self.played) = (false, true);
+        (self.helped, self.played, self.unsaved) = (false, true, true);
         (self.stood, self.cleared) = (None, None);
     }
 
@@ -1786,6 +1788,39 @@ mod tests {
             assert_eq!(rig.cards.problem, None);
             assert!(!rig.frames(0.1, true).contains("WALRUS WINS"));
         }
+    }
+
+    /// The village earns and saves while a finished hand's table is clear.
+    #[test]
+    fn a_save_from_elsewhere_doesnt_bring_the_result_back() {
+        let folder = std::env::temp_dir().join(format!("banada-igloo21-clear-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let mut igloo = Igloo::open(Some(folder.clone()), "x");
+        igloo.update(|s| s.shells = 1000u32.into());
+        let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
+        rig.frames(0.1, true);
+        rig.with(|cards, desk, _| cards.act(desk, Some(Stake::Shells(25)), |s| rules::deal(s, Stake::Shells(25), || 1).unwrap()));
+        rig.with(|cards, desk, _| cards.act(desk, None, rules::stand));
+        let saved = |rig: &mut Rig| {
+            while !rig.igloo.settled() {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        saved(&mut rig);
+        assert!(rig.frames(12.0, true).contains("DEAL\n"));
+        let mut unsettled = 0;
+        for _ in 0..200 {
+            rig.igloo.update(|s| s.shells += Shells::from(1u32));
+            unsettled += u32::from(!rig.igloo.settled());
+            let words = rig.frames(0.05, true);
+            assert!(words.contains("PLACE YOUR BET") && words.contains("DEAL\n") && !words.contains("YOU HAVE"), "{words}");
+        }
+        assert!(unsettled > 0, "no frame was drawn while a save was on its way");
+        saved(&mut rig);
+        drop(rig);
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[test]

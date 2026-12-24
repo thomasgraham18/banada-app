@@ -1201,6 +1201,12 @@ mod tests {
         assert!(said.contains("YOU WIN 50") && !said.contains("PLACE YOUR BET"), "{said}");
         let said = rig.frames(40);
         assert!(!said.contains("YOU WIN 50") && said.contains("PLACE YOUR BET") && said.contains("PLAY FOR FUN"), "{said}");
+        // And they stay, whatever else is saved meanwhile.
+        for _ in 0..60 {
+            rig.igloo.update(|s| s.shells += Shells::from(1u32));
+            let said = rig.frames(1);
+            assert!(!said.contains("YOU WIN 50") && said.contains("PLACE YOUR BET"), "{said}");
+        }
     }
 
     #[test]

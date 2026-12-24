@@ -7,6 +7,9 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Fixed
+- Igloo 21 stays on "Place your bet" after a hand. It no longer jumps back to the result now and then.
+
 ## [0.60.27] - 2026-12-23
 
 ### Changed
