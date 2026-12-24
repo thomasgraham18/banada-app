@@ -4,7 +4,7 @@
 //! live here, built from the same tokens.
 
 use banada_ui as kit;
-use eframe::egui::{self, Align2, Color32, FontId, Painter, Rect, Shape, Stroke};
+use eframe::egui::{self, Color32, FontId};
 
 pub use kit::{human_size, link, plural, primary_button};
 
@@ -15,9 +15,6 @@ pub const ACCENT: Color32 = kit::ARCTIC.accent;
 pub const BG: Color32 = kit::ARCTIC.ground;
 pub const LINE: Color32 = kit::ARCTIC.line;
 
-/// Lines between table rows.
-pub const ROW_LINE: Color32 = kit::ARCTIC.line_soft;
-pub const SEL_BG: Color32 = kit::ARCTIC.selected;
 pub const HOVER_BG: Color32 = kit::ARCTIC.hover;
 
 /// UI text.
@@ -33,10 +30,6 @@ pub fn bold(size: f32) -> FontId {
 /// Paths and file names in trees (also has the ▸ ▾ arrows).
 pub fn mono(size: f32) -> FontId {
     kit::mono(size)
-}
-
-pub fn mono_bold(size: f32) -> FontId {
-    kit::mono_bold(size)
 }
 
 /// Banada's fonts and dark style, plus the editor's taller controls.
@@ -59,19 +52,7 @@ pub fn outline_button(ui: &mut egui::Ui, text: &str, enabled: bool) -> bool {
 }
 
 // Form fields: shared with the Server panel, so they live in `banada-ui`.
-pub use kit::form::{dropdown, field_label, text_field, text_field_hint};
-
-/// A dashed rectangle outline (used for "new game" and the drop zone).
-pub fn dashed_rect(painter: &Painter, rect: Rect, color: Color32) {
-    let points = [
-        rect.left_top(),
-        rect.right_top(),
-        rect.right_bottom(),
-        rect.left_bottom(),
-        rect.left_top(),
-    ];
-    painter.extend(Shape::dashed_line(&points, Stroke::new(1.0, color), 4.0, 4.0));
-}
+pub use kit::form::{field_label, text_field, text_field_hint};
 
 /// The logo ("Banada" in the neon script) with an "Admin" tag, at the top
 /// of the sidebar and the setup screen.
@@ -80,18 +61,6 @@ pub fn brand(ui: &mut egui::Ui, size: f32) {
         kit::logo(ui, size);
         kit::badge(ui, "Admin", kit::Tone::Accent);
     });
-}
-
-/// Draw text at a point with the painter (used by hand-drawn tables and trees).
-pub fn paint_text(
-    painter: &Painter,
-    pos: egui::Pos2,
-    align: Align2,
-    text: impl ToString,
-    font: FontId,
-    color: Color32,
-) {
-    painter.text(pos, align, text.to_string(), font, color);
 }
 
 #[cfg(test)]

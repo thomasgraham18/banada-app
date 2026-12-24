@@ -17,13 +17,12 @@ use banada_ui::{self as kit, panes};
 use eframe::egui::{self, Align, Layout, Margin, RichText};
 
 use crate::{
-    builder::{self, BuilderState},
     config::{self, Config},
     inbox_page::{self, InboxUi},
     mcserver_page::{self, McServerUi},
     minecraft_page::{MinecraftUi, PendingImport},
     mods_page::GameForm,
-    pages::{self, bot::BotTab, friends::FriendsTab, packs::PacksTab, release::ReleaseTab, setup::SetupTab, Tab},
+    pages::{self, bot::BotTab, friends::FriendsTab, packs::{builder::{self, BuilderState}, PacksTab}, release::ReleaseTab, setup::SetupTab, Tab},
     usage_page,
     theme::{self, *},
     worker::{self, Ctx, Event, Handle, Tunnel},
@@ -637,8 +636,11 @@ impl App {
 
     /// Switch pages (leaving the builder saves what it still holds).
     pub fn go(&mut self, screen: Screen) {
-        if self.screen == Screen::Builder {
-            builder::leave(self);
+        match self.screen {
+            Screen::Builder => builder::leave(self),
+            // The open pack stays; what was typed for it is written.
+            Screen::Packs => builder::save(self),
+            _ => {}
         }
         self.screen = screen;
         // Today is read afresh each time it opens.

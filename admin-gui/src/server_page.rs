@@ -455,7 +455,7 @@ fn publish_message(app: &mut App) {
 
 /// Publish every pack that isn't a draft. `notes` go with the packs that get
 /// a new version.
-fn publish_all(app: &mut App, notes: Option<String>) {
+pub(crate) fn publish_all(app: &mut App, notes: Option<String>) {
     app.job("publishing", |ctx| {
         // Without the key, or on a site someone else changed, nothing is published.
         ctx.sign(&[])?;
