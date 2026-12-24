@@ -6,13 +6,13 @@ use super::super::*;
 use crate::shell::games::full_table as ft;
 
 /// What the cards of a solo table pay, for the words.
-pub(super) fn worth(money: Money, n: u64) -> String {
+pub(in crate::shell::games) fn worth(money: Money, n: u64) -> String {
     money.short(u32::try_from(n).unwrap_or(u32::MAX))
 }
 
 /// What Double, Split and Surrender say under their names, in the drawing's
 /// words: what each costs or gives back.
-pub(super) fn move_words(stake: Stake, money: Money) -> [String; 3] {
+pub(in crate::shell::games) fn move_words(stake: Stake, money: Money) -> [String; 3] {
     let once = stake_short(stake, 1, money);
     let back = match stake {
         // What the rules take, taken from the bet.
@@ -23,7 +23,7 @@ pub(super) fn move_words(stake: Stake, money: Money) -> [String; 3] {
 }
 
 /// The headline, the sentence under it and how it went, for the whole table.
-pub(super) fn result_of(table: &Table, money: Money) -> (String, String, ft::labels::Tone) {
+pub(in crate::shell::games) fn result_of(table: &Table, money: Money) -> (String, String, ft::labels::Tone) {
     use ft::labels::Tone;
     let Some(first) = table.round.as_ref() else { return (String::new(), String::new(), Tone::Even) };
     let dealer = rules::total(&first.dealer).0;

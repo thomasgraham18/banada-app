@@ -5,14 +5,26 @@
 use banada_core::shells::Shells;
 use std::time::Duration;
 
+mod table;
+
+use table::Bet;
+
 use banada_core::{
     account::Me,
-    blackjack::{self as rules, Card, Round},
-    hands::{Answer, Play, Played, Row, HANDS, MAX_BET, MIN_BET, REWARD_SHELLS},
+    blackjack::{self as rules, Card, Round, Table},
+    hands::{Answer, Play, Played, Row, BET_STEP, HANDS, MAX_BET, MIN_BET, REWARD_SHELLS},
 };
 
 use super::{
-    cards::{self, board, Bet, Felt, Money, Moving, Press, Reply, Turn, View, REST},
+    cards::{
+        self,
+        solo::{
+            fly,
+            show::{self, Show, Stage as At, Step},
+            words::{move_words, result_of},
+        },
+        Money, REST, SPLIT_STANDS, STANDS,
+    },
     tabletop::{self, Stage, Type},
     *,
 };
@@ -38,16 +50,15 @@ pub struct Daily {
     who: String,
     /// The site was asked since the mode was opened.
     opened: bool,
-    felt: Felt,
+    /// The table (`table`).
+    felt: table::Felt,
     /// At the table, not on the page before it or the board.
     playing: bool,
     /// The last hand "Next hand" was pressed for.
     moved: u32,
     bet: Bet,
-    /// The chips shown until the cards lie there: no peeking at the result.
-    purse: Option<u32>,
-    /// When the player last answered about insurance.
-    answered: f64,
+    /// The chip of the rack that is picked.
+    chip: usize,
     /// The hand picked on the board, from 0.
     picked: usize,
     yesterday: bool,
@@ -55,7 +66,7 @@ pub struct Daily {
 
 impl Default for Daily {
     fn default() -> Self {
-        Daily { hands: Hands::default(), who: String::new(), opened: false, felt: Felt::default(), playing: false, moved: 0, bet: Bet::of(50), purse: None, answered: -REST, picked: 0, yesterday: false }
+        Daily { hands: Hands::default(), who: String::new(), opened: false, felt: Default::default(), playing: false, moved: 0, bet: Bet::of(50), chip: 1, picked: 0, yesterday: false }
     }
 }
 
@@ -73,12 +84,6 @@ fn face(key: &str, me: &str, settings: &Settings, friends: &[Friend]) -> Option<
     }
     let f = friends.iter().find(|f| f.key == key)?;
     Some(Face { buddy: Dressed::from_card(&f.card), pal: f.card.name.clone(), owner: lineup::owner(f).to_owned() })
-}
-
-/// What a round has on the table, in chips.
-fn staked(round: &Round) -> u32 {
-    let rules::Stake::Shells(bet) = round.stake else { return 0 };
-    bet * round.hands.iter().map(|h| 1 + u32::from(h.doubled)).sum::<u32>() + round.insured
 }
 
 /// "Sam", "Sam and Jo", "Sam, Jo and Kim".
@@ -146,6 +151,19 @@ fn did(played: &Played) -> String {
     letters.next().map(|c| c.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
 
+/// Why the site's table can't be heard, in words.
+fn words_of(problem: Problem) -> &'static str {
+    match problem {
+        Problem::SignedOut => "Sign in with Discord to play the hands of the day. You can do that in Settings.",
+        Problem::NotLetIn => "You're signed in, but not let in yet. This opens once you are.",
+        Problem::NoCard => "Friends can't see your buddy, so there is no board to join. Turn \"Who uses Banada\" back on in Settings.",
+        Problem::SiteOff => "The server is off right now. Your hands are kept there, so try again later.",
+        Problem::TooOld => "The server needs an update before this works.",
+        Problem::TooMany => "Too many tries just now. Give it a minute.",
+        Problem::Trouble => "Something went wrong at the server.",
+    }
+}
+
 /// Won, lost or even, as a square.
 fn square(painter: &Painter, at: Pos2, size: f32, gain: i64) {
     let rect = Rect::from_center_size(at, Vec2::splat(size));
@@ -178,7 +196,7 @@ fn repaint(ctx: &egui::Context) -> impl Fn() + Send + 'static {
 impl Daily {
     /// The page or the mode was left: ask again next time.
     pub fn left(&mut self) {
-        (self.opened, self.playing, self.yesterday, self.purse, self.felt) = (false, false, false, None, Felt::default());
+        (self.opened, self.playing, self.yesterday, self.felt) = (false, false, false, Default::default());
     }
 
     /// The hand on the table. None once "Next hand" cleared it.
@@ -189,19 +207,17 @@ impl Daily {
 
     /// Every frame of Igloo 21: take the site's answer, lay its cards, and pay
     /// the shells for a finished run.
-    pub fn poll(&mut self, ui: &egui::Ui, desk: &mut Desk, time: f64) {
+    pub fn poll(&mut self, ui: &egui::Ui, desk: &mut Desk) {
         if let Some(before) = self.hands.poll() {
-            self.heard(before, time);
+            self.heard(before);
         }
         if let Some(answer) = self.hands.answer().filter(|a| stats::daily_due(desk.igloo.get(), a)) {
             desk.igloo.update(|i| stats::daily(i, answer));
         }
-        let round = self.hands.answer().and_then(|a| a.round.as_ref()).cloned();
-        self.felt.lay(ui, round.as_ref(), true, desk.moves, time);
-        if self.felt.busy(round.as_ref(), true) {
+        // Nothing is paid before the cards lie there.
+        if self.hands.answer().is_some_and(|a| self.felt.busy(a)) {
             return;
         }
-        self.purse = None;
         if let Some(day) = self.hands.answer().filter(|a| a.reward).map(|a| a.day) {
             desk.igloo.update(|i| economy::hands(i, day));
             // The site is told once it is on disk.
@@ -213,25 +229,13 @@ impl Daily {
         }
     }
 
-    /// A new answer: what changed decides how the cards move.
-    fn heard(&mut self, before: Option<Answer>, time: f64) {
+    /// A new answer: a new day starts over, a new hand is laid step by step.
+    fn heard(&mut self, before: Option<Answer>) {
         let (Some(before), Some(now)) = (before, self.hands.answer()) else { return };
         if before.day != now.day {
-            (self.felt, self.moved, self.picked, self.purse, self.playing, self.yesterday) = (Felt::default(), 0, 0, None, false, false);
-            return;
-        }
-        let dealt = now.hand > before.hand;
-        if now.step > before.step {
-            let had = before.round.as_ref().filter(|_| !dealt).map_or(0, staked);
-            let more = now.round.as_ref().map_or(0, staked).saturating_sub(had);
-            self.purse = Some(before.chips.saturating_sub(more));
-        }
-        if dealt {
-            self.felt.dealt(time);
-        } else if let (Some(old), Some(new)) = (&before.round, &now.round) {
-            if let Some(active) = old.active().filter(|_| new.hands.len() > old.hands.len()) {
-                self.felt.split(active);
-            }
+            (self.felt, self.moved, self.picked, self.playing, self.yesterday) = (Default::default(), 0, 0, false, false);
+        } else if now.hand > before.hand && self.opened {
+            self.felt.dealt(now.hand);
         }
     }
 
@@ -281,15 +285,8 @@ impl Daily {
         };
         self.playing |= !answer.finished && answer.hand > 0;
         if self.at_table() {
-            self.table(ui, &stage, desk, &answer, time);
-            if let Some(problem) = self.hands.problem() {
-                // Left of the walrus, where the table is empty.
-                let (x, y, w, h) = stage.pick((24.0 - stage.cx(), 100.0, 420.0, 180.0), (-334.0, 52.0, 230.0, 90.0));
-                let mut aside = ui.new_child(egui::UiBuilder::new().id_salt("trouble").max_rect(stage.mid_area(x, y, w, h)));
-                let page = Stage { u: 1.0, small: false, ..stage };
-                nav = self.trouble(&mut aside, &page, problem);
-            }
-            return nav;
+            self.table_page(ui, desk, &answer, time);
+            return None;
         }
         // The board is wider than the other pages.
         let board = answer.finished || self.yesterday && !answer.yesterday.is_empty();
@@ -314,15 +311,7 @@ impl Daily {
     }
 
     fn trouble(&mut self, ui: &mut egui::Ui, page: &Stage, problem: Problem) -> Option<Nav> {
-        let line = match problem {
-            Problem::SignedOut => "Sign in with Discord to play the hands of the day. You can do that in Settings.",
-            Problem::NotLetIn => "You're signed in, but not let in yet. This opens once you are.",
-            Problem::NoCard => "Friends can't see your buddy, so there is no board to join. Turn \"Who uses Banada\" back on in Settings.",
-            Problem::SiteOff => "The server is off right now. Your hands are kept there, so try again later.",
-            Problem::TooOld => "The server needs an update before this works.",
-            Problem::TooMany => "Too many tries just now. Give it a minute.",
-            Problem::Trouble => "Something went wrong at the server.",
-        };
+        let line = words_of(problem);
         let mut nav = None;
         tabletop::column(ui, page, 640.0, |ui| {
             tabletop::say(ui, page, line, 19.0, kit::pal::text());
@@ -386,149 +375,9 @@ impl Daily {
         }
     }
 
-    // ------------------------------------------------------------ Playing ---
-
-    fn table(&mut self, ui: &mut egui::Ui, stage: &Stage, desk: &mut Desk, answer: &Answer, time: f64) {
-        let busy = self.felt.busy(answer.round.as_ref(), true);
-        let round = self.round().cloned();
-        let view = View {
-            round: round.as_ref(),
-            moves: desk.moves,
-            aurora: desk.igloo.get().uses(Item::CardBacks),
-            buddy: desk.dressed(),
-            helped: false,
-            money: Money::PLAY,
-            greeting: (answer.hand > 0).then_some("Next one. How much?"),
-            aside: None,
-        };
-        self.felt.table(ui, stage, &view, time, busy);
-        self.score(ui, stage, answer, round.as_ref(), busy);
-        match &round {
-            Some(round) if !round.over() || busy => self.moves(ui, stage, desk.moves, answer, round, busy, time),
-            Some(_) => {
-                // It comes up where STAND was: a click too many must not skip.
-                let rested = self.felt.rested(ui, time);
-                let (label, line) = if answer.finished { ("See the board", "how everyone did".to_owned()) } else { ("Next hand", format!("on to hand {}", answer.hand + 1)) };
-                if ui.add_enabled_ui(rested, |ui| board::coral(ui, stage, label, &line, None, desk.moves)).inner {
-                    self.moved = answer.hand;
-                    ui.ctx().request_repaint();
-                }
-            }
-            None => self.bets(ui, stage, desk.moves, answer),
-        }
-    }
-
-    /// Which hand it is, the chips and the hands so far, above the buddy.
-    fn score(&self, ui: &mut egui::Ui, stage: &Stage, answer: &Answer, round: Option<&Round>, busy: bool) {
-        let over = round.is_some_and(Round::over);
-        let number = if round.is_some() { answer.hand } else { answer.hand + 1 }.clamp(1, HANDS as u32);
-        // A hand whose cards are still coming has no square yet.
-        let done = &answer.past[..answer.past.len().saturating_sub(usize::from(busy && over))];
-        let chips = self.purse.filter(|_| busy).unwrap_or(answer.chips);
-        // Big: in the group's top left corner, clear of the Walrus's total.
-        // What went wrong with the site is written there when something did.
-        let dx = stage.pick(-360.0, -266.0);
-        let low = if round.is_none() { 300.0 } else { 290.0 };
-        let y = stage.pick(if self.hands.problem().is_some() { low } else { 92.0 }, 160.0);
-        let painter = ui.painter();
-        let label = Type::label(stage, stage.pick(16.0, 12.0));
-        let room = stage.len(stage.pick(300.0, 160.0));
-        let hand = format!("Hand {number} of {HANDS}");
-        let at = tabletop::words(painter, stage.mid(dx, y), Align2::CENTER_TOP, room, &hand, &label, kit::pal::muted());
-        tabletop::named(ui, at, &hand);
-        let big = Type::number(stage, stage.pick(32.0, 24.0));
-        let count = format!("{} chips", thousands(chips));
-        let at = tabletop::words(painter, stage.mid(dx, y + stage.pick(26.0, 18.0)), Align2::CENTER_TOP, room, &count, &big, kit::pal::warm_white());
-        tabletop::named(ui, at, &count);
-        let step = stage.pick(20.0, 14.0);
-        let row = y + stage.pick(94.0, 60.0);
-        let all = stage.centred(dx, row - step / 2.0, step * HANDS as f32, step);
-        for i in 0..HANDS {
-            let at = stage.mid(dx + step * (i as f32 - (HANDS - 1) as f32 / 2.0), row);
-            match done.get(i) {
-                Some(played) => square(painter, at, stage.len(step * 0.66), played.gain),
-                None => {
-                    painter.circle_filled(at, stage.len(2.0).max(1.0), kit::pal::muted().gamma_multiply(0.6));
-                }
-            }
-        }
-        tabletop::named(ui, all, &format!("{} of {HANDS} hands played", done.len()));
-    }
-
     fn play(&mut self, ui: &egui::Ui, play: Play) {
+        self.felt.played = true;
         self.hands.ask(Some(play), repaint(ui.ctx()));
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn moves(&mut self, ui: &mut egui::Ui, stage: &Stage, moves: bool, answer: &Answer, round: &Round, busy: bool, time: f64) {
-        if busy && round.over() && self.felt.turned() {
-            return;
-        }
-        // After an answer about insurance the other buttons come up in the
-        // same place.
-        let rested = time - self.answered >= REST;
-        if !rested {
-            ui.ctx().request_repaint_after(Duration::from_secs_f64((REST - (time - self.answered)).max(0.0)));
-        }
-        let free = !busy && !self.hands.busy();
-        if round.asks && !busy {
-            let reply = cards::question_row(ui, stage, round, Money::PLAY, answer.can(Play::Insure), free && rested, moves);
-            if let Some(reply) = reply {
-                self.answered = time;
-                self.play(ui, match reply {
-                    Reply::Decline => Play::Decline,
-                    Reply::EvenMoney => Play::EvenMoney,
-                    Reply::Insure => Play::Insure,
-                });
-            }
-            return;
-        }
-        let ready = free && !round.over() && rested;
-        let can = [Play::Double, Play::Split, Play::Surrender].map(|p| answer.can(p));
-        let affords = matches!(round.stake, rules::Stake::Shells(n) if n <= answer.chips);
-        let moving = Moving { round, money: Money::PLAY, can, affords, cards: self.felt.laid_in_play(round), ready, busy };
-        if let Some(turn) = cards::moves_row(ui, stage, &moving, self.felt.laid_total(round), moves) {
-            self.play(ui, match turn {
-                Turn::Double => Play::Double,
-                Turn::Hit => Play::Hit,
-                Turn::Stand => Play::Stand,
-                Turn::Split => Play::Split,
-                Turn::Surrender => Play::Surrender,
-            });
-        }
-    }
-
-    fn bets(&mut self, ui: &mut egui::Ui, stage: &Stage, moves: bool, answer: &Answer) {
-        let most = answer.chips.min(MAX_BET) / MIN_BET * MIN_BET;
-        self.bet.keep_within(most);
-        let n = self.bet.n;
-        let same = answer.round.as_ref().is_some_and(|r| r.stake == rules::Stake::Shells(n));
-        let line = match n {
-            0 => "click a chip to add it to your bet".to_owned(),
-            _ if same => format!("same as last time · win +{}", thousands(n)),
-            _ => format!("win +{}", thousands(n)),
-        };
-        let chips = CHIPS.map(|value| board::Chip { value, face: thousands(value), name: format!("Add {value} chips to the bet"), fits: n + value <= most });
-        let chips = board::Chips { list: chips, max: thousands(most), max_on: n != most, undo: self.bet.can_undo(), clear: n > 0 };
-        let amount = thousands(n);
-        let table = board::Board { several: false, title: "Place your bet", amount: &amount, line: &line, chips: Some(chips), sides: None };
-        let press = board::board(ui, stage, &table, moves);
-        let under = format!("bet {}", Money::PLAY.named(n));
-        let cant = (n == 0).then_some("click a chip first");
-        let rested = !self.hands.busy() && (n == 0 || answer.can(Play::Deal(n)));
-        if ui.add_enabled_ui(rested, |ui| board::low_coral(ui, stage, false, "Deal", &under, cant, moves)).inner {
-            self.play(ui, Play::Deal(n));
-        } else {
-            match press {
-                Some(Press::Chip(chip)) => self.bet.set(n + chip),
-                Some(Press::Max) => self.bet.set(most),
-                Some(Press::Undo) => self.bet.undo(CHIPS),
-                Some(Press::Clear) => self.bet.set(0),
-                Some(Press::Side(_)) => {}
-                None => return,
-            }
-        }
-        ui.ctx().request_repaint();
     }
 
     // ------------------------------------------------------------- Board ---
@@ -897,7 +746,7 @@ mod tests {
                 let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true, village: &mut Default::default() };
                 let (daily, friends, time) = (&mut self.daily, self.friends.others(), self.time);
                 let mut out = self.ctx.run_ui(input, |ui| {
-                    daily.poll(ui, &mut desk, time);
+                    daily.poll(ui, &mut desk);
                     daily.show(ui, &mut desk, friends, time);
                 });
                 out.textures_delta.clear();
@@ -943,7 +792,7 @@ mod tests {
     fn the_last_hand_pays_once_and_leads_to_the_board() {
         let mut rig = Rig::new("last");
         let said = rig.settle();
-        assert!(said.contains("HAND 10 OF 10") && said.contains("DEAL\n"), "{said}");
+        assert!(said.contains("HAND 10 OF 10") && said.contains("DEAL 50\n"), "{said}");
         assert_eq!(rig.igloo.get().shells, 100);
         let mut said = rig.play(Play::Deal(10));
         for play in [Play::Decline, Play::Stand] {
@@ -975,11 +824,184 @@ mod tests {
         assert!(said.contains("Sign in with Discord"), "{said}");
     }
 
+    fn hand(cards: &[u8]) -> rules::Hand {
+        rules::Hand { cards: cards.iter().copied().map(Card).collect(), doubled: false, done: false, outcome: None }
+    }
+
+    /// The fake site of `state`, its answers changed by `with` before they
+    /// reach the page.
+    fn site(rig: &mut Rig, state: &str, with: impl Fn(&banada_core::hands::Ask, &mut Answer) -> Result<(), Problem> + Send + Sync + 'static) {
+        use crate::services::hands::fake;
+        let keys: Vec<String> = rig.friends.others().iter().map(|f| f.key.clone()).collect();
+        let real = fake::new(state, &rig.settings.get().account.as_ref().map(|a| a.key.clone()).unwrap_or_default(), &keys);
+        rig.daily.hands = Hands::fake(std::sync::Arc::new(move |ask| {
+            let mut answer = real(ask)?;
+            with(ask, &mut answer)?;
+            Ok(answer)
+        }));
+    }
+
+    #[test]
+    fn a_site_that_cant_be_heard_is_said_at_the_table() {
+        let mut rig = Rig::new("playing");
+        site(&mut rig, "playing", |ask, _| if ask.play.is_some() { Err(Problem::SiteOff) } else { Ok(()) });
+        rig.settle();
+        let said = rig.play(Play::Hit);
+        assert!(said.contains("The server is off") && said.contains("TRY AGAIN") && said.contains("STAND\n"), "{said}");
+    }
+
+    #[test]
+    fn the_score_counts_only_what_has_come_home() {
+        let mut rig = Rig::new("last");
+        rig.settle();
+        let before = rig.daily.hands.answer().map_or(0, |a| a.chips);
+        // A bet on the ring is taken off the score.
+        let said = rig.settle();
+        assert!(said.contains(&format!("{} chips", thousands(before - 50))), "{said}");
+    }
+
+    #[test]
+    fn the_bet_goes_back_click_by_click_and_stays_within_the_site() {
+        let mut daily = Daily::default();
+        assert_eq!((daily.bet.n, daily.chip), (50, 1));
+        // Each click on a chip or the ring is one step back.
+        for press in [table::Press::Chip(2), table::Press::Ring, table::Press::Double, table::Press::Max] {
+            daily.press(press, MAX_BET);
+        }
+        assert_eq!(daily.bet.n, MAX_BET);
+        for want in [300, 150, 50] {
+            daily.press(table::Press::Undo, MAX_BET);
+            assert_eq!(daily.bet.n, want);
+        }
+        // Nothing left to remember: the smallest chip goes.
+        daily.press(table::Press::Undo, MAX_BET);
+        assert_eq!(daily.bet.n, 0);
+        // Clearing can be taken back, and a smaller purse isn't a step.
+        daily.press(table::Press::Ring, MAX_BET);
+        daily.press(table::Press::Clear, MAX_BET);
+        daily.press(table::Press::Undo, 40);
+        assert_eq!(daily.bet.n, 40);
+        assert_eq!((table::most_of(5000), table::most_of(47), table::most_of(9)), (MAX_BET, 40, 0));
+    }
+
+    /// What is seen, whatever the piles and cards are called.
+    type Picture = (Vec<(Vec<u8>, u32, bool)>, usize, [u32; 3], u64, At);
+
+    fn picture(s: &Show) -> Picture {
+        (s.hands.iter().map(|h| (h.cards.iter().map(|c| c.1 .0).collect(), h.bet, h.doubled)).collect(), s.dealer, s.insured, s.taken, s.stage)
+    }
+
+    #[test]
+    fn random_play_ends_in_the_same_picture_as_fast_forward() {
+        use banada_core::hands::Seat;
+        let mut random = 11u64;
+        let mut roll = move |n: u64| {
+            random = random.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (random >> 33) % n
+        };
+        let (mut splits, mut insured) = (0, 0);
+        for seed in 1..=800u64 {
+            let mut seat = Seat { chips: 1000, table: Table::shuffled(seed), walrus: Table::shuffled(seed + 5000) };
+            let bet = 10 * (1 + roll(20) as u32);
+            rules::deal(&mut seat, rules::Stake::Shells(bet), || 1).unwrap();
+            let mut show = Show::default();
+            // As the site answers: one card of the Walrus's until the end.
+            let sent = |seat: &Seat| {
+                let mut round = seat.table.round.clone().unwrap();
+                if !round.over() {
+                    round.dealer.truncate(1);
+                }
+                Answer { chips: seat.chips, hand: 1, round: Some(round), ..Answer::default() }
+            };
+            let lay = |show: &mut Show, seat: &Seat| {
+                let answer = sent(seat);
+                let round = answer.round.clone().unwrap();
+                let table = table::table_of(&round);
+                let mut steps = 0;
+                while let Some(step) = show.next(&table).filter(|s| *s != Step::Clear) {
+                    show.apply(step, &table);
+                    steps += 1;
+                    assert!(steps < 100, "seed {seed}: it never stands still at {step:?}");
+                    // Nothing lies there that the site hasn't sent.
+                    let cards: Vec<Card> = round.hands.iter().flat_map(|h| h.cards.iter().copied()).collect();
+                    assert!(show.hands.iter().flat_map(|h| &h.cards).all(|c| cards.contains(&c.1)), "seed {seed}");
+                    assert!(show.dealer <= round.dealer.len().max(2), "seed {seed}");
+                    assert!(round.over() || !show.open() && show.stage < At::Result, "seed {seed}");
+                    // The score: never more than there was until it is home.
+                    let chips = table::chips_shown(&answer, Some(&table), Some(show), 0);
+                    if show.stage < At::Counted {
+                        assert_eq!(u64::from(chips), 1000 - show.taken, "seed {seed} {step:?}");
+                    } else {
+                        assert_eq!(chips, seat.chips, "seed {seed}");
+                    }
+                }
+                assert!(show.fits(&table), "seed {seed}");
+                table
+            };
+            let mut table = lay(&mut show, &seat);
+            while seat.table.playing() {
+                let round = seat.table.round.as_ref().unwrap();
+                if round.asks {
+                    if roll(2) == 0 && rules::can_insure(&seat) {
+                        insured += 1;
+                        rules::insure(&mut seat);
+                    } else if round.even_money() && roll(2) == 0 {
+                        rules::even_money(&mut seat);
+                    } else {
+                        rules::decline(&mut seat);
+                    }
+                } else if rules::can_split(&seat) && roll(4) > 0 {
+                    splits += 1;
+                    rules::split(&mut seat);
+                } else if rules::can_double(&seat) && roll(6) == 0 {
+                    rules::double(&mut seat);
+                } else if rules::can_surrender(&seat) && roll(10) == 0 {
+                    rules::surrender(&mut seat);
+                } else if roll(2) == 0 {
+                    rules::hit(&mut seat);
+                } else {
+                    rules::stand(&mut seat);
+                }
+                table = lay(&mut show, &seat);
+            }
+            assert_eq!(show.stage, At::Counted, "seed {seed}");
+            let mut at_once = Show::default();
+            at_once.forward(&table, Some(Step::Clear));
+            assert_eq!(picture(&show), picture(&at_once), "seed {seed}");
+        }
+        assert!(splits > 5 && insured > 5, "{splits} {insured}");
+    }
+
     #[test]
     fn the_hands_of_the_day_fit_every_window() {
-        for (turn, (state, scrolls)) in [("intro", true), ("playing", false), ("over", false), ("board", true)].into_iter().enumerate() {
-            let mut rig = Rig::new(state);
+        let states = [("intro", true), ("playing", false), ("insurance", false), ("over", false), ("last", false), ("board", true), ("yesterday", true), ("off", true), ("split", false), ("split over", false), ("trouble", false)];
+        for (turn, (state, scrolls)) in states.into_iter().enumerate() {
+            let fake = match state {
+                "split" | "split over" | "trouble" => "playing",
+                word => word,
+            };
+            let mut rig = Rig::new(fake);
+            if state.starts_with("split") {
+                // Four hands, the most there can be.
+                let over = state == "split over";
+                site(&mut rig, fake, move |_, answer| {
+                    if let Some(round) = &mut answer.round {
+                        round.hands = [[7, 28], [20, 2], [33, 0], [7, 17]].iter().map(|c| hand(c)).collect();
+                        if over {
+                            round.dealer = [8, 25, 3].map(Card).to_vec();
+                            round.hands.iter_mut().for_each(|h| (h.done, h.outcome) = (true, Some(rules::Outcome::Lose)));
+                        }
+                    }
+                    Ok(())
+                });
+            }
+            if state == "trouble" {
+                site(&mut rig, fake, |ask, _| if ask.play.is_some() { Err(Problem::SiteOff) } else { Ok(()) });
+            }
             rig.settle();
+            if state == "trouble" {
+                rig.play(Play::Hit);
+            }
             let Rig { ctx, daily, igloo, settings, notes, friends, .. } = &mut rig;
             crate::shell::games::tabletop::sweep::sweep(ctx, state, turn, scrolls, |input| {
                 let time = input.time.unwrap_or_default();

@@ -7,7 +7,15 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+<!-- release: big -->
+
 ### Added
+- **A new table for Igloo 21:** a full table with Mr. Walrus dealing. Pick a chip, put it on your spot
+  and watch your chips fly and stack.
+- Alone, you can play up to three hands at once. They share the most you may bet.
+- A quiet "By the book" line tells you the best move, alone and at the friends' table. You can switch
+  it off under Rules.
+- The friends' table and the hands of the day have the new table too.
 - Banada Admin's pretend friend: choose their buddy and rank before Banada opens, instead of hatching one.
 - Igloo 21 says the best move by the odds over your hand ("By the book: Hit"), alone and at the friends'
   table. A switch under Rules turns it off.

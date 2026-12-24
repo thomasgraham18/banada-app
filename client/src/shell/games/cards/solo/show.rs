@@ -10,7 +10,7 @@ use banada_core::blackjack::{self as rules, Card, Outcome, Round, SideKind, Stak
 
 /// A hand as it lies on the table.
 #[derive(Clone, PartialEq, Debug)]
-pub(super) struct Hand {
+pub(in crate::shell::games) struct Hand {
     /// Its name for its pile, whatever place it moves to.
     pub key: u8,
     pub spot: usize,
@@ -23,7 +23,7 @@ pub(super) struct Hand {
 
 /// A side bet as it lies on the table.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(super) struct SideChips {
+pub(in crate::shell::games) struct SideChips {
     pub spot: usize,
     pub kind: SideKind,
     pub bet: u32,
@@ -35,7 +35,7 @@ pub(super) struct SideChips {
 
 /// How far the show has come. In order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default)]
-pub(super) enum Stage {
+pub(in crate::shell::games) enum Stage {
     /// Dealing and playing.
     #[default]
     Play,
@@ -56,7 +56,7 @@ pub(super) enum Stage {
 }
 
 #[derive(Clone, PartialEq, Debug, Default)]
-pub(super) struct Show {
+pub(in crate::shell::games) struct Show {
     pub started: bool,
     /// Left to right.
     pub hands: Vec<Hand>,
@@ -75,7 +75,7 @@ pub(super) struct Show {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Step {
+pub(in crate::shell::games) enum Step {
     /// The bets move to where the hands are.
     Start,
     /// The next card of hand `hand` (left to right).
@@ -108,7 +108,7 @@ fn stake_of(round: &Round) -> u32 {
 
 /// All the chips that went onto the table: bets, doubles, splits, side bets and
 /// insurance.
-pub(super) fn chips_taken(table: &Table) -> u64 {
+pub(in crate::shell::games) fn chips_taken(table: &Table) -> u64 {
     table
         .rounds()
         .map(|r| {
@@ -119,7 +119,7 @@ pub(super) fn chips_taken(table: &Table) -> u64 {
 }
 
 /// All the chips that come back, once the table is over.
-pub(super) fn chips_back(table: &Table) -> u64 {
+pub(in crate::shell::games) fn chips_back(table: &Table) -> u64 {
     if !table.over() {
         return 0;
     }
@@ -129,7 +129,7 @@ pub(super) fn chips_back(table: &Table) -> u64 {
 }
 
 /// The chips that lie on a hand's pile once he has paid it.
-pub(super) fn home(round: &Round, hand: usize) -> u32 {
+pub(in crate::shell::games) fn home(round: &Round, hand: usize) -> u32 {
     let n = stake_of(round);
     let Some(h) = round.hands.get(hand) else { return 0 };
     let staked = n * (1 + u32::from(h.doubled));
@@ -144,18 +144,18 @@ pub(super) fn home(round: &Round, hand: usize) -> u32 {
 }
 
 /// What insurance brings back.
-pub(super) fn insurance_home(round: &Round) -> u32 {
+pub(in crate::shell::games) fn insurance_home(round: &Round) -> u32 {
     if rules::natural(&round.dealer) { 3 * round.insured } else { 0 }
 }
 
 /// The place of the round that stands on `spot`.
-pub(super) fn round_at(table: &Table, spot: usize) -> Option<&Round> {
+pub(in crate::shell::games) fn round_at(table: &Table, spot: usize) -> Option<&Round> {
     table.rounds().enumerate().find(|(i, _)| table.spot(*i) == spot).map(|r| r.1)
 }
 
 /// What a side bet of this kind pays on `spot`, in times the bet (0: lost).
 /// `over`: the hidden card may show in it.
-pub(super) fn side_pays(table: &Table, spot: usize, kind: SideKind, over: bool) -> u32 {
+pub(in crate::shell::games) fn side_pays(table: &Table, spot: usize, kind: SideKind, over: bool) -> u32 {
     let pays = round_at(table, spot).and_then(|r| r.sides.iter().find(|s| s.kind == kind)).map_or(0, |s| s.pays);
     if !over && kind == SideKind::Bounty { pays.min(rules::STAR_KINGS) } else { pays }
 }

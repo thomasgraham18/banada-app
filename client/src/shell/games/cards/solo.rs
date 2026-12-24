@@ -14,13 +14,15 @@ use super::{
     bets::{Bets, Full, PlaceBet, Press, CHIPS, MIDDLE},
     *,
 };
-use crate::shell::games::full_table::{self as ft, Clip, Flight, Knock, Nudge, Pile, Place, Places, Spot, Width};
+use crate::shell::games::full_table::{self as ft, Nudge, Pile, Place, Places, Spot, Width};
 
 mod draw;
+/// The flights and the pace, which the hands of the day use too.
+pub(in crate::shell::games) mod fly;
 #[cfg(debug_assertions)]
 mod preview;
-mod show;
-mod words;
+pub(in crate::shell::games) mod show;
+pub(in crate::shell::games) mod words;
 #[cfg(test)]
 mod tests;
 
@@ -210,12 +212,10 @@ impl Solo {
         if !fly || self.bets.treat.is_some() {
             return;
         }
-        let now = self.scene.now();
         for spot in 0..3 {
             let n = self.bets.on[spot].main;
             if n > 0 {
-                let place = place_at(spot);
-                self.scene.flights.fly(Flight::new(n.into(), Spot::Purse, Spot::Bet(place), now).widths(Width::both(30.0), Width::BET).onto(Pile::Bet(place)));
+                fly::back(&mut self.scene, place_at(spot), n);
             }
         }
     }
@@ -258,10 +258,7 @@ impl Solo {
         // (More steps than any table asks for.)
         for _ in 0..200 {
             let Some(step) = self.show.as_ref().and_then(|s| s.next(table)) else { return };
-            // Without movement everything is where it goes at once; what was
-            // paid still stands for its moment.
-            let holds = matches!(step, Step::Home | Step::Count | Step::Clear);
-            if time < self.ready_at && (desk.moves || holds) {
+            if !fly::due(step, time, self.ready_at, desk.moves) {
                 break;
             }
             #[cfg(test)]
@@ -269,12 +266,8 @@ impl Solo {
                 return;
             }
             let wait = self.take(step, save, time);
-            if desk.moves {
-                self.ready_at = time + wait;
-            } else if step == Step::Pay {
-                let long = self.show.as_ref().is_some_and(|s| s.hands.len() > 1);
-                self.ready_at = time + if long { SPLIT_STANDS } else { STANDS };
-            }
+            let long = self.show.as_ref().is_some_and(|s| s.hands.len() > 1);
+            fly::after(&mut self.ready_at, step, wait, time, desk.moves, long);
         }
         ui.ctx().request_repaint_after(Duration::from_secs_f64((self.ready_at - time).max(0.0)));
     }
@@ -286,116 +279,14 @@ impl Solo {
         let before = show.clone();
         show.apply(step, table);
         let wait = show.wait(step, table);
-        let now = self.scene.now();
-        let of = show.hands.len();
-        let flights = &mut self.scene.flights;
+        fly::send(&mut self.scene, step, &before, &show, table);
         match step {
-            Step::Start => {
-                for (h, hand) in show.hands.iter().enumerate() {
-                    if hand.bet > 0 {
-                        let f = Flight::new(hand.bet.into(), Spot::Bet(place_at(hand.spot)), hand_spot(h, of), now);
-                        flights.fly(f.widths(Width::BET, Width::hand(of)).onto(Pile::Hand(hand.key)).ms(260.0));
-                    }
-                }
-                for (i, side) in show.sides.iter().enumerate() {
-                    let (spot, width) = side_spot(&show, i);
-                    let from = Spot::Tab(place_at(side.spot), kind_at(side.kind));
-                    let f = Flight::new(side.pile.into(), from, spot, now + 0.06 * i as f64);
-                    flights.fly(f.widths(Width::SIDE, width).onto(side_pile(side.spot, side.kind)).ms(320.0));
-                }
-                self.scene.play(Clip::Deal);
-            }
-            Step::Card(h) => {
-                if show.hands[h].cards.len() > 2 {
-                    self.scene.play(Clip::Deal);
-                }
-            }
-            Step::Dealer => {
-                if show.open() {
-                    self.scene.play(Clip::Deal);
-                }
-            }
-            Step::Sides => {
-                for (i, side) in before.sides.iter().enumerate() {
-                    let (spot, width) = side_spot(&before, i);
-                    if show.sides.iter().any(|s| s.spot == side.spot && s.kind == side.kind) {
-                        flights.knock(side_pile(side.spot, side.kind), spot, width, MINT, now);
-                    } else {
-                        let f = Flight::new(side.pile.into(), spot, Spot::Walrus, now + 0.07 * i as f64);
-                        flights.fly(f.widths(width, width.times(0.6)).ms(520.0));
-                    }
-                }
-            }
-            Step::Split(h) => {
-                if let Some(hand) = show.hands.get(h + 1) {
-                    let f = Flight::new(hand.bet.into(), Spot::Purse, hand_spot(h + 1, of), now);
-                    flights.fly(f.widths(Width::both(30.0), Width::hand(of)).onto(Pile::Hand(hand.key)).ms(520.0));
-                }
-                self.scene.play(Clip::Deal);
-            }
-            Step::Double(h) => {
-                let hand = &show.hands[h];
-                let more = hand.bet.saturating_sub(before.hands[h].bet);
-                if more > 0 {
-                    let f = Flight::new(more.into(), Spot::Purse, hand_spot(h, of), now);
-                    flights.fly(f.widths(Width::both(30.0), Width::hand(of)).onto(Pile::Hand(hand.key)).ms(520.0));
-                }
-            }
-            Step::Insure(spot) => {
-                let f = Flight::new(show.insured[spot].into(), Spot::Purse, Spot::Walrus, now);
-                flights.fly(f.widths(Width::both(30.0), Width::SIDE).ms(520.0));
-            }
-            Step::Result => {
-                self.result_at = Some(time);
-                let gain = table.gain();
-                let net = gain.shells + gain.sardines + gain.salmon;
-                self.scene.play(match () {
-                    _ if net > 0 => Clip::Groan,
-                    _ if net < 0 => Clip::Pleased,
-                    _ => Clip::Nod,
-                });
-            }
-            Step::Pay => {
-                for (h, (hand, was)) in show.hands.iter().zip(&before.hands).enumerate() {
-                    let width = Width::hand(of);
-                    if hand.bet < was.bet {
-                        let f = Flight::new((was.bet - hand.bet).into(), hand_spot(h, of), Spot::Pay, now);
-                        flights.fly(f.widths(width, width.times(0.5)).ms(560.0));
-                    } else if hand.bet > was.bet {
-                        let f = Flight::new((hand.bet - was.bet).into(), Spot::Pay, hand_spot(h, of), now);
-                        flights.fly(f.widths(width.times(0.5), width).onto(Pile::Hand(hand.key)).knock(Knock::Mint).ms(620.0));
-                    }
-                }
-                for (i, side) in show.sides.iter().enumerate() {
-                    let (spot, width) = side_spot(&show, i);
-                    let f = Flight::new(side.pile.saturating_sub(side.bet).into(), Spot::Pay, spot, now + 0.14 + 0.12 * i as f64);
-                    flights.fly(f.widths(Width::both(24.0), width).onto(side_pile(side.spot, side.kind)).knock(Knock::Mint).ms(620.0));
-                }
-            }
-            Step::Home => {
-                for (h, was) in before.hands.iter().enumerate() {
-                    if was.bet > 0 {
-                        let f = Flight::new(was.bet.into(), hand_spot(h, of), Spot::Purse, now);
-                        flights.fly(f.widths(Width::BET, Width::both(26.0)).ms(620.0));
-                    }
-                }
-                for (i, side) in before.sides.iter().enumerate() {
-                    let (spot, width) = side_spot(&before, i);
-                    if side.pile > 0 {
-                        let f = Flight::new(side.pile.into(), spot, Spot::Purse, now + 0.08 * i as f64);
-                        flights.fly(f.widths(width, Width::both(22.0)).ms(620.0));
-                    }
-                }
-                let insurance: u32 = table.rounds().map(show::insurance_home).sum();
-                if insurance > 0 {
-                    flights.fly(Flight::new(insurance.into(), Spot::Pay, Spot::Purse, now).widths(Width::SIDE, Width::both(22.0)).ms(620.0));
-                }
-            }
-            Step::SidesSaid | Step::Walrus | Step::Open | Step::Count => {}
+            Step::Result => self.result_at = Some(time),
             Step::Clear => {
                 self.result_at = None;
                 self.cleared_at = time;
             }
+            _ => {}
         }
         self.show = Some(show);
         if step == Step::Clear {
@@ -477,12 +368,7 @@ impl Solo {
             let mut piles = vec![(Pile::Bet(place), Spot::Bet(place), Width::BET, is.main, was.main)];
             piles.extend((0..3u8).map(|i| (Pile::Side(place, i), Spot::Tab(place, i), Width::SIDE, is.sides[usize::from(i)], was.sides[usize::from(i)])));
             for (pile, at, wide, is, was) in piles {
-                if is > was {
-                    self.scene.flights.fly(Flight::new((is - was).into(), from, at, now).widths(width, wide).onto(pile));
-                } else if was > is {
-                    self.scene.flights.take_back(pile, now);
-                    self.scene.flights.fly(Flight::new((was - is).into(), at, Spot::RackMiddle, now).widths(wide, Width::BACK).ms(300.0));
-                }
+                fly::moved(&mut self.scene, now, pile, (from, width), (at, wide), is, was);
             }
         }
     }

@@ -177,15 +177,14 @@ fn insurance_and_surrender_have_their_words() {
         end(&mut s);
         let round = s.table.round.as_ref().unwrap();
         let money = Money { unit: Shells::ZERO, play: false };
-        let e = result(round, Shells::ZERO);
-        (headline_words(round, money), e.change, e.totals)
+        (headline_words(round, money), change(round.hand_gain(), Shells::ZERO))
     };
     let said = ending(&[0, 25], 50, 100, rules::stand);
     assert_eq!((said.0 .0.as_str(), said.1.as_str()), ("Even", ""));
     assert_eq!(said.0 .1, "His ace and ten: blackjack. Insurance paid 100 shells.");
-    assert_eq!(said.2, "You 17 · Walrus 21 · insurance paid 100");
     let said = ending(&[0, 7], 12, 25, rules::stand);
-    assert_eq!((said.0 .0.as_str(), said.1.as_str(), said.2.as_str()), ("Walrus wins", "-37 shells", "You 17 · Walrus 19 · insurance lost 12"));
+    assert_eq!((said.0 .0.as_str(), said.1.as_str()), ("Walrus wins", "-37 shells"));
+    assert!(said.0 .1.ends_with("Insurance lost 12 shells."), "{}", said.0 .1);
     let said = ending(&[9, 25], 0, 25, rules::surrender);
     assert_eq!((said.0, said.1.as_str()), (("Surrendered".to_owned(), "You get 13 back.".to_owned()), "-12 shells"));
 }
@@ -193,7 +192,7 @@ fn insurance_and_surrender_have_their_words() {
 #[test]
 fn every_result_has_its_words() {
     let shells = Stake::Shells(25);
-    for (stake, dealer, hands, title, sentence, change) in [
+    for (stake, dealer, hands, title, sentence, paid) in [
         (shells, vec![8, 25], vec![vec![9, 33]], "Walrus wins", "His 19 beats your 18.", "-25 shells"),
         (shells, vec![8, 24], vec![vec![9, 33, 50]], "Walrus wins", "Your 28 went over 21.", "-25 shells"),
         (shells, vec![0, 25], vec![vec![9, 33]], "Walrus wins", "His ace and ten: blackjack.", "-25 shells"),
@@ -212,25 +211,12 @@ fn every_result_has_its_words() {
         let round = s.table.round.as_ref().unwrap();
         let money = Money { unit: Shells::ZERO, play: false };
         let got = headline_words(round, money);
-        assert_eq!((got.0.as_str(), got.1.as_str(), result(round, Shells::ZERO).change.as_str()), (title, sentence, change));
+        assert_eq!((got.0.as_str(), got.1.as_str(), change(round.hand_gain(), Shells::ZERO).as_str()), (title, sentence, paid));
     }
 }
 
 #[test]
-fn the_bet_keeps_its_shells_when_a_chip_grows() {
-    let shells = |n: u32, unit: u32| Shells::from(n) .times(u64::from(unit));
-    // 2.25M as 25 chips of 90,000; a chip then grows to 130,000.
-    let mut bet = Bet::of(25);
-    bet.at(90_000u32.into(), MAX_BET);
-    bet.chose();
-    bet.at(130_000u32.into(), MAX_BET);
-    // 15 chips are 1.95M, 20 are 2.6M.
-    assert_eq!(bet.n, 15);
-    // Growing again is measured from what was chosen, not from the last.
-    bet.at(450_000u32.into(), MAX_BET);
-    assert_eq!((bet.n, shells(bet.n, 450_000)), (5, shells(5, 450_000)));
-    bet.at(90_000u32.into(), MAX_BET);
-    assert_eq!(bet.n, 25);
+fn the_nearest_bet_stays_within_the_tables_and_the_purse() {
     // Never under the table's least, nor over what there is.
     assert_eq!(nearest_bet(100u32.into(), 1_000_000u32.into(), MAX_BET), MIN_BET);
     assert_eq!(nearest_bet(1_000_000u32.into(), 100u32.into(), 37), 35);
@@ -255,7 +241,7 @@ fn a_reopened_page_says_same_only_for_the_same_shells() {
         let words = rig.frames(1.0, true);
         assert!(words.contains("DEAL ") && !words.contains("WALRUS WINS"), "a finished hand goes straight to betting: {words}");
         let now = economy::bet_unit(rig.igloo.get());
-        let chips = nearest_bet(rules::in_shells(25, unit.into()), now, most_bet(rig.igloo.get().shells, now));
+        let chips = nearest_bet(rules::in_shells(25, unit.into()), now, MAX_BET.min(rules::chips_in(rig.igloo.get().shells, now)));
         assert_eq!(rig.cards.solo.bets.on[1].main, chips);
         let really = rules::in_shells(chips.into(), now) == rules::in_shells(25, unit.into());
         assert_eq!(words.contains("same as last time"), really, "{unit} {same}: {words}");
@@ -296,37 +282,6 @@ fn a_press_hurries_the_result_but_not_at_once() {
 }
 
 #[test]
-fn undo_takes_back_the_last_chip_and_max_all_that_may_be_bet() {
-    let values = [5, 25, 100];
-    let mut bet = Bet::of(25);
-    bet.set(bet.n + 100);
-    bet.set(bet.n + 5);
-    bet.set(most_bet(10_000u32.into(), Shells::ZERO));
-    assert_eq!(bet.n, MAX_BET);
-    for want in [130, 125, 25] {
-        bet.undo(values);
-        assert_eq!(bet.n, want);
-    }
-    // Nothing left to remember: the smallest chip on the ring goes.
-    bet.undo(values);
-    assert_eq!((bet.n, bet.can_undo()), (0, false));
-    // Clearing can be taken back, and a smaller purse isn't a step.
-    bet.set(55);
-    bet.set(0);
-    bet.undo(values);
-    assert_eq!(bet.n, 55);
-    bet.keep_within(30);
-    bet.undo(values);
-    assert_eq!(bet.n, 0);
-    // All that the purse holds, in whole chips, and never over the table's.
-    let million = Shells::from(12_000_000u32);
-    assert_eq!(most_bet(445_000_000u32.into(), million), 37);
-    assert_eq!(most_bet(48_200_000_000u64.into(), million), MAX_BET);
-    assert_eq!(most_bet(11_999_999u32.into(), million), 0);
-    assert_eq!(pieces(37, values), [25, 5, 5, 2]);
-}
-
-#[test]
 fn the_amounts_shown_are_the_rules_own() {
     let money = Money { unit: 12_000_000u32.into(), play: false };
     // An odd number of chips: the half is rounded as the rules round it.
@@ -337,10 +292,8 @@ fn the_amounts_shown_are_the_rules_own() {
     assert_eq!(insurance_pays(stake, 12), 24);
     let mut s = IglooSave { shells: 1_000_000_000u32.into(), table_unit: 12_000_000u32.into(), ..Default::default() };
     rules::set_up(&mut s, stake, &[8, 25], &[&[9, 31]]);
-    let moving = Moving { round: s.table.round.as_ref().unwrap(), money, can: [true, false, true], affords: true, cards: 2, ready: true, busy: false };
-    let lines = move_lines(&moving, 16).map(|l| l.0);
-    assert_eq!(lines[0], "bet 600M, one last card");
-    assert_eq!(lines[4], "give up, get 156M back");
+    let [double, _, back] = solo::words::move_words(stake, money);
+    assert_eq!((double.as_str(), back.as_str()), ("bet 300M more, one card", "get 156M back"));
     // What the button says is what comes back.
     let before = s.shells;
     rules::surrender(&mut s);
