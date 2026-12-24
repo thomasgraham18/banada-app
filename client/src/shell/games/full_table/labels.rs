@@ -140,7 +140,10 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
     let words = Shape::galley(places.at(pos2(places.cx, under)), galley, ink::TEXT);
     let said = words.visual_bounding_rect();
     draw::paint(painter, vec![words], Xf { scale: vec2(scale, scale), alpha, ..Xf::about(whole.center()) });
-    top::named(ui, said, sentence);
+    // No sentence, nothing to name (its box would be nowhere).
+    if !sentence.is_empty() {
+        top::named(ui, said, sentence);
+    }
 }
 
 /// What Mr. Walrus says, in its bubble; new words pop up.

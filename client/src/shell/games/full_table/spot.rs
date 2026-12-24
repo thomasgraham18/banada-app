@@ -156,7 +156,8 @@ fn tab_face(painter: &Painter, places: &Places, scene: &mut Scene, at: Place, i:
     if names_inside {
         let style = mono(places, places.pick(13.0, 11.5), 0.0, true);
         line(painter, places, middle.x, middle.y, Align2::CENTER_CENTER, places.r * 1.5, tab.name, &style, color);
-    } else {
+    } else if !tab.on {
+        // (Chips lie over it once there is a bet.)
         // As SVG sets it: its baseline 5 under the tab's middle.
         let size = places.pick(20.0, 16.0);
         line(painter, places, middle.x, middle.y + 5.0 - 0.341 * size, Align2::CENTER_CENTER, places.r, "+", &mono(places, size, 0.0, false), color);

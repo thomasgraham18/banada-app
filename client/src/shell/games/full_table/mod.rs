@@ -82,6 +82,8 @@ impl Nudge {
 pub(super) struct Scene {
     pub flights: Flights,
     motion: motion::Motion,
+    /// The bought card backs.
+    pub aurora: bool,
     clip: Clip,
     since: f64,
     now: f64,
@@ -156,7 +158,11 @@ impl Scene {
         let deal = self.motion.deal(motion::key("card-in", id), rect.center(), places.shoe);
         let narrow = self.motion.flip(motion::key("card-turn", id), rect.center(), face.is_none());
         let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, scale: deal.scale * vec2(narrow, 1.0), light: if dim { 0.5 } else { 1.0 }, ..deal };
-        draw::paint(painter, cards::shapes(painter, places.area(rect), places.s, face), xf);
+        if face.is_none() && self.aurora {
+            cards::aurora(painter, places.area(rect), xf);
+        } else {
+            draw::paint(painter, cards::shapes(painter, places.area(rect), places.s, face), xf);
+        }
     }
 
     /// The chips on `pile`, which holds `total` and lies at `spot`: what has

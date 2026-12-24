@@ -54,6 +54,15 @@ pub(super) fn shapes(painter: &Painter, rect: Rect, s: f32, face: Option<Card>) 
     out
 }
 
+/// The bought back, which keeps its own drawing, moved as `xf` says (its
+/// sprite turns round the middle of its foot).
+pub(super) fn aurora(painter: &Painter, rect: Rect, xf: draw::Xf) {
+    let size = rect.size() * xf.scale.abs();
+    let at = Rect::from_center_size(xf.point(rect.center()), size);
+    let pose = kit::sprite::Pose { angle: xf.angle, alpha: xf.alpha * if xf.light < 1.0 { 0.5 } else { 1.0 }, ..Default::default() };
+    banada_ui::igloo_art::paint_card_back(painter, at, true, pose);
+}
+
 /// A suit in a box `side` points across from `at`.
 fn suit(at: Pos2, side: f32, which: u8) -> Vec<Shape> {
     let k = side / 24.0;
