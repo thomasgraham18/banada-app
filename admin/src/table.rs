@@ -20,7 +20,6 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -40,6 +39,8 @@ use banada_core::{
     },
     update::to_hex,
 };
+
+use crate::dues;
 
 /// How often a held question looks whether the server is stopping.
 const LOOK_EVERY: Duration = Duration::from_millis(500);
@@ -669,24 +670,16 @@ impl Game {
     }
 }
 
-fn file(dir: &Path) -> PathBuf {
-    dir.join("friends-table.json")
-}
+const FILE: &str = "friends-table.json";
 
-/// What was kept. A damaged file is set aside.
-fn read_owed(dir: &Path) -> Owed {
-    let Ok(bytes) = fs::read(file(dir)) else { return Owed::new() };
-    serde_json::from_slice(&bytes).unwrap_or_else(|_| {
-        drop(fs::rename(file(dir), dir.join("friends-table.damaged.json")));
-        Owed::new()
-    })
+/// What was kept. A damaged file is set aside. An error while it can't be
+/// read (`dues::open`).
+fn read_owed(dir: &Path) -> std::io::Result<Owed> {
+    dues::open(dir, FILE)
 }
 
 fn save_owed(dir: &Path, owed: &Owed) -> std::io::Result<()> {
-    fs::create_dir_all(dir)?;
-    let tmp = file(dir).with_extension("tmp");
-    fs::write(&tmp, serde_json::to_vec_pretty(owed).map_err(std::io::Error::other)?)?;
-    fs::rename(&tmp, file(dir))
+    dues::save(dir, FILE, owed)
 }
 
 /// A round's secret, from the system's own random numbers.
@@ -702,14 +695,31 @@ pub struct Live {
     changed: Condvar,
     /// The time when it started, and a clock that can't be set back since.
     since: (u64, Instant),
+    /// What is owed hasn't been read: the file is not written, and the server
+    /// answers nothing about the table (`readable`).
+    unread: AtomicBool,
 }
 
 impl Live {
     pub fn open(dir: impl Into<PathBuf>, dice: fn() -> u64) -> Live {
         let dir = dir.into();
         let start = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
-        let game = Mutex::new(Game::new(read_owed(&dir), start, dice, secret));
-        Live { dir, game, changed: Condvar::new(), since: (start, Instant::now()) }
+        let game = Mutex::new(Game::new(Owed::new(), start, dice, secret));
+        let live = Live { dir, game, changed: Condvar::new(), since: (start, Instant::now()), unread: AtomicBool::new(true) };
+        live.readable();
+        live
+    }
+
+    /// Has what is owed been read? Tried again if not.
+    pub fn readable(&self) -> bool {
+        let mut game = self.locked();
+        if self.unread.load(Ordering::SeqCst) {
+            if let Ok(owed) = read_owed(&self.dir) {
+                game.owed = owed;
+                self.unread.store(false, Ordering::SeqCst);
+            }
+        }
+        !self.unread.load(Ordering::SeqCst)
     }
 
     fn now(&self) -> u64 {
@@ -725,7 +735,7 @@ impl Live {
         let rev = game.rev;
         let out = change(game);
         // Kept in memory if it can't be written now: the next change has it.
-        if game.unsaved && save_owed(&self.dir, &game.owed).is_ok() {
+        if game.unsaved && !self.unread.load(Ordering::SeqCst) && save_owed(&self.dir, &game.owed).is_ok() {
             game.unsaved = false;
         }
         if game.rev != rev {

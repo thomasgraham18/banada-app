@@ -14,8 +14,7 @@
 
 use std::{
     collections::BTreeMap,
-    fs,
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 use banada_core::{
@@ -23,6 +22,8 @@ use banada_core::{
     hands::{allowed, Answer, Ask, Move, Play, Played, Row, Seat, HANDS, MIN_BET, START_CHIPS},
 };
 use serde::{Deserialize, Serialize};
+
+use crate::dues;
 
 /// How long after midnight a run may still be finished.
 pub const GRACE_SECS: u64 = 60 * 60;
@@ -173,25 +174,17 @@ pub struct Book {
     crown: Option<Crown>,
 }
 
-fn file(dir: &Path) -> PathBuf {
-    dir.join("hands-of-the-day.json")
-}
+const FILE: &str = "hands-of-the-day.json";
 
 impl Book {
-    /// What was kept. A damaged file is set aside: the day starts over.
-    pub fn open(dir: &Path) -> Book {
-        let Ok(bytes) = fs::read(file(dir)) else { return Book::default() };
-        serde_json::from_slice(&bytes).unwrap_or_else(|_| {
-            drop(fs::rename(file(dir), dir.join("hands-of-the-day.damaged.json")));
-            Book::default()
-        })
+    /// What was kept. A damaged file is set aside: the day starts over. An
+    /// error while it can't be read (`dues::open`).
+    pub fn open(dir: &Path) -> std::io::Result<Book> {
+        dues::open(dir, FILE)
     }
 
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
-        fs::create_dir_all(dir)?;
-        let tmp = file(dir).with_extension("tmp");
-        fs::write(&tmp, serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?)?;
-        fs::rename(&tmp, file(dir))
+        dues::save(dir, FILE, self)
     }
 
     /// Move on to the local time `local` (`local_secs`): start the new day,
@@ -384,6 +377,8 @@ impl Book {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     /// Local midnight of some day.
@@ -652,7 +647,7 @@ mod tests {
         step(&mut book, "pc", NOON, 10);
         let before = book.answer("pc", DAY, NOON, &friends());
         book.save(&dir).unwrap();
-        let mut book = Book::open(&dir);
+        let mut book = Book::open(&dir).unwrap();
         assert_eq!(book.answer("pc", DAY, NOON, &friends()), before);
         assert!(book.rename("pc", "account") && !book.rename("pc", "account"));
         assert_eq!(book.answer("account", DAY, NOON, &friends()).step, before.step);
@@ -663,9 +658,9 @@ mod tests {
         book.crown = Some(Crown { day: DAY, keys: vec!["pc".into(), "account".into()] });
         assert!(book.rename("pc", "account"));
         assert_eq!(book.crowned(), ["account"]);
-        fs::write(file(&dir), b"{nonsense").unwrap();
-        assert_eq!(Book::open(&dir), Book::default());
-        assert!(dir.join("hands-of-the-day.damaged.json").exists());
+        fs::write(dir.join(FILE), b"{nonsense").unwrap();
+        assert_eq!(Book::open(&dir).unwrap(), Book::default());
+        assert!(fs::read_dir(&dir).unwrap().filter_map(Result::ok).any(|f| f.file_name().to_string_lossy().starts_with("hands-of-the-day.damaged-")));
         let _ = fs::remove_dir_all(&dir);
     }
 

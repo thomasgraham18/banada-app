@@ -51,6 +51,10 @@ pub(super) fn answer(mut request: tiny_http::Request, shared: &Shared) -> (u16, 
     let (Some(dir), Some(lineup), Some(access)) = (&shared.inbox, &shared.lineup, &shared.access) else {
         return reply(request, 404, "not found\n");
     };
+    // Which animals are taken isn't known.
+    if !lineup.readable() {
+        return reply(request, 503, "try again later\n");
+    }
     let now = now_secs();
     let ip = origin(&request).ip.unwrap_or_default();
     if !within_limits(&shared.hatch_posts, HATCH_PER_HOUR, HATCH_PER_IP_PER_HOUR, ip, now) {
