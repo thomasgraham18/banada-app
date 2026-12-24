@@ -11,7 +11,10 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use banada_core::buddy::{Species, Stage, Temper};
+use banada_core::{
+    buddy::{Species, Stage, Temper},
+    open_games::{shelved, Game},
+};
 use banada_ui::buddy::Hat;
 
 use super::{
@@ -159,8 +162,8 @@ impl Scene {
             When::Crowd(n) => self.here.len() >= n,
             When::Fish(n) => self.fish >= n,
             When::Best(n) => self.best >= n,
-            When::Slides(n) => self.slides >= n,
-            When::NeverSlid => self.slides == 0,
+            When::Slides(n) => self.slides >= n && !shelved(Game::SnowRun),
+            When::NeverSlid => self.slides == 0 && !shelved(Game::SnowRun),
             When::Pets(n) => m.pets >= n,
             When::Heard(id) => {
                 let steps = JOKES.iter().find(|j| j.id == id).map_or(usize::MAX, |j| j.steps.len());

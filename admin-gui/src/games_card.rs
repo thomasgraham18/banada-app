@@ -3,7 +3,7 @@
 //! opening a game needs no release (`banada_admin::open_games`).
 
 use banada_admin::open_games::Choice;
-use banada_core::{gamenight_result::NightGame, open_games::HOLDABLE, rooms};
+use banada_core::{gamenight_result::NightGame, open_games::{shelved, Game, HOLDABLE}, rooms};
 use banada_ui::{self as kit, neon};
 use eframe::egui::{self, RichText};
 
@@ -30,7 +30,7 @@ pub fn show(ui: &mut egui::Ui, choice: &Result<Choice, String>, friends: &[(Stri
         };
         let friend = |key: &str| friends.iter().find(|f| f.0 == key).map_or("Someone who is gone", |f| f.1.as_str()).to_owned();
         neon::note(ui, "Tick a game to open it for everyone. A closed one isn't shown to anyone you haven't let in.");
-        for game in HOLDABLE {
+        for game in HOLDABLE.into_iter().filter(|g| !shelved(Game::Table(*g))) {
             let mut open = choice.open.contains(&game);
             let mut add = None;
             ui.horizontal(|ui| {

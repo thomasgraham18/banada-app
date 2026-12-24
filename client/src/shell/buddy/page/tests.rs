@@ -37,7 +37,7 @@ fn the_best_one_to_do_shines_and_one_that_wins_comes_first() {
     save.feats.retain(|f| *f != Feat::OutVisiting);
     igloo.visited = (0..crate::games::visits::FRIENDS_FOR_A_HAT - 1).map(|i| i.to_string()).collect();
     let all = tiles::all(&save, &igloo);
-    assert_eq!(tiles::best(&all, &save), Some(7));
+    assert_eq!(tiles::best(&all, &save), Some(6));
     save.today_extra = 10;
     assert_eq!(tiles::best(&tiles::all(&save, &igloo), &save), None);
 }

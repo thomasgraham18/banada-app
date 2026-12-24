@@ -9,7 +9,7 @@ use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Painter, Rect, 
 
 use super::super::{kind_of, kinds, look_of};
 use crate::shell::{
-    buddy::Opened,
+    buddy::{shelved_page, Opened},
     games::{pictures, place_color, press_give, Page},
 };
 
@@ -88,17 +88,17 @@ impl Filter {
 /// The order they stand in. A game not named here goes to the end.
 const ORDER: [Choice; 12] = [
     Choice::Page(Page::Igloo21),
+    Choice::Table(NightGame::Igloo21),
     Choice::Page(Page::Holdem),
     Choice::Table(NightGame::Chess),
-    Choice::Page(Page::PolarPulse),
-    Choice::Page(Page::SnowRun),
-    Choice::Table(NightGame::Dice),
-    Choice::Table(NightGame::Board),
     Choice::Table(NightGame::FourInARow),
-    Choice::Table(NightGame::Igloo21),
     Choice::Table(NightGame::Fleet),
     Choice::Table(NightGame::Cards),
+    Choice::Table(NightGame::Dice),
+    Choice::Table(NightGame::Board),
     Choice::Table(NightGame::Draw),
+    Choice::Page(Page::PolarPulse),
+    Choice::Page(Page::SnowRun),
 ];
 
 fn tile(choice: Choice) -> Option<Tile> {
@@ -130,7 +130,13 @@ pub fn shelf() -> Vec<Tile> {
 /// Tiles of games that are held back aren't there at all.
 pub fn shown(held: &BTreeSet<NightGame>, filter: Filter) -> Vec<Tile> {
     let mut tiles = shelf();
-    tiles.retain(|t| filter.shows(t.choice) && !matches!(t.choice, Choice::Table(game) if held.contains(&game)));
+    tiles.retain(|t| {
+        filter.shows(t.choice)
+            && match t.choice {
+                Choice::Table(game) => !held.contains(&game),
+                Choice::Page(page) => !shelved_page(page),
+            }
+    });
     tiles
 }
 
@@ -261,20 +267,22 @@ mod tests {
         for kind in kinds().filter(|k| look_of(k.game).is_some()) {
             assert!(tiles.iter().any(|t| t.choice == Choice::Table(kind.game)), "{}", kind.name);
         }
-        assert_eq!(tiles[0].choice, Choice::Page(Page::Igloo21));
-        assert_eq!(tiles[1].choice, Choice::Page(Page::Holdem));
-        // Chess and the two ridden alone are up front with the card tables.
-        let front: Vec<Choice> = tiles.iter().take(5).map(|t| t.choice).collect();
-        assert_eq!(front[2..], [Choice::Table(NightGame::Chess), Choice::Page(Page::PolarPulse), Choice::Page(Page::SnowRun)]);
+        // The owner's order (2026-12-24), then the ones put away.
+        let names: Vec<&str> = shown(&BTreeSet::new(), Filter::All).iter().map(|t| t.name).take(4).collect();
+        assert_eq!(names, ["Igloo 21", "Igloo 21 for the pot", "Igloo Hold'em", "Kings of the Ice"]);
     }
 
     #[test]
-    fn held_games_and_the_filters() {
+    fn held_and_shelved_games_are_not_there() {
         let held = BTreeSet::from([NightGame::Chess]);
         let all = shown(&held, Filter::All);
         assert!(all.iter().all(|t| t.choice != Choice::Table(NightGame::Chess)));
-        let solo = shown(&held, Filter::Solo);
-        assert_eq!(solo.iter().map(|t| t.name).collect::<Vec<_>>(), ["Polar Pulse", "Snow Run"]);
-        assert_eq!(shown(&held, Filter::Table).len() + solo.len(), all.len());
+        // Both games ridden alone are put away.
+        assert!(shown(&held, Filter::Solo).is_empty());
+        assert_eq!(shown(&held, Filter::Table).len(), all.len());
+        let real = shown(&banada_core::open_games::Closed::default().shelve().held, Filter::All);
+        for gone in ["The Walrus's Cut", "Cold Bluff", "Snow Doodle", "Snowballs", "Doodles", "Polar Pulse", "Snow Run"] {
+            assert!(real.iter().all(|t| t.name != gone), "{gone}");
+        }
     }
 }

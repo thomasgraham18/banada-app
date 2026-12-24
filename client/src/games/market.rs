@@ -1,5 +1,6 @@
 //! The Snow Market: prices, what is on the stall this week, and buying.
 
+use banada_core::open_games::{shelved, Game};
 use banada_core::pc::days_since_1970;
 use banada_ui::Item;
 
@@ -33,7 +34,16 @@ impl Tab {
     /// What is on it on `today`. This month's thing has its own card, and
     /// joins the tab once bought.
     pub fn listed(self, save: &IglooSave, today: &str) -> Vec<Item> {
-        self.items().filter(|i| save.owned.contains(i) || released(*i, today) && !arrives_in(*i, today)).collect()
+        self.items().filter(|i| save.owned.contains(i) || released(*i, today) && !arrives_in(*i, today) && !for_a_shelved_game(*i)).collect()
+    }
+}
+
+/// Only of use in a game that is put away: not sold meanwhile.
+fn for_a_shelved_game(item: Item) -> bool {
+    match item {
+        Item::FloeColours => shelved(Game::PolarPulse),
+        Item::RunTrail => shelved(Game::SnowRun),
+        _ => false,
     }
 }
 
