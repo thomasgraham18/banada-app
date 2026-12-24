@@ -5,7 +5,7 @@ use std::path::{Component, Path, Prefix};
 
 use banada_core::pc::Disk;
 use banada_ui::{
-    self as kit, human_size,
+    self as kit, round_size,
     pieces::{self, Size},
     text, text_strong,
 };
@@ -103,9 +103,9 @@ fn drive(ui: &mut Ui, size: Size, disk: &Disk, parts: &[(String, u64)]) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = size.px(7.0);
         ui.label(RichText::new(&disk.name).font(size.font(text_strong, 21.0)).color(kit::pal::text()));
-        ui.label(RichText::new(format!("{} free", human_size(free))).font(size.font(text_strong, 18.0)).color(color));
+        ui.label(RichText::new(format!("{} free", round_size(free))).font(size.font(text_strong, 18.0)).color(color));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new(format!("of {}", human_size(total))).font(size.font(text, 15.5)).color(kit::pal::muted()));
+            ui.label(RichText::new(format!("of {}", round_size(total))).font(size.font(text, 15.5)).color(kit::pal::muted()));
         });
     });
     ui.add_space((size.px(9.0) - ui.spacing().item_spacing.y).round());
@@ -126,7 +126,7 @@ fn drive(ui: &mut Ui, size: Size, disk: &Disk, parts: &[(String, u64)]) {
         let brick = Rect::from_min_size(pos2(x, rect.top()), vec2(wide, rect.height()));
         x += wide + gap;
         let part = parts.get(i);
-        let name = part.map_or_else(|| format!("Free, {}", human_size(free)), |(n, b)| format!("{n}, {}", human_size(*b)));
+        let name = part.map_or_else(|| format!("Free, {}", round_size(free)), |(n, b)| format!("{n}, {}", round_size(*b)));
         let response = ui.interact(brick, id.with(i), Sense::click());
         let said = format!("{} {name}", disk.name);
         response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, &said));
@@ -158,7 +158,7 @@ fn drive(ui: &mut Ui, size: Size, disk: &Disk, parts: &[(String, u64)]) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(size.px(20.0), size.px(4.0));
         for (i, (name, bytes)) in parts.iter().enumerate() {
-            let words = format!("{name}, {}", human_size(*bytes));
+            let words = format!("{name}, {}", round_size(*bytes));
             let galley = kit::fit::line(ui.painter(), ui.max_rect().width() - size.px(18.0), kit::fit::LEAST_TEXT, size.font(text, 15.5), 0.0, Color32::PLACEHOLDER, &words);
             let (rect, response) = ui.allocate_exact_size(galley.size() + vec2(size.px(17.0), 0.0), Sense::hover());
             response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, &words));

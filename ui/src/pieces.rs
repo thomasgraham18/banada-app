@@ -271,6 +271,8 @@ pub fn columns(ui: &mut Ui, size: Size, salt: &str, plan: &Plan, mut add: impl F
         x += width + gap;
         let mut child = ui.new_child(UiBuilder::new().id_salt((salt, i)).max_rect(at).layout(Layout::top_down(Align::Min)));
         fit::bar_in_margin(&mut child);
+        // Between two columns a bright bar reads as a dividing line.
+        child.spacing_mut().scroll.dormant_handle_opacity = 0.2;
         ScrollArea::vertical().id_salt((salt, i)).auto_shrink([false, false]).show(&mut child, |ui| {
             egui::Frame::new().inner_margin(pad).show(ui, |ui| {
                 ui.set_width(ui.available_width());

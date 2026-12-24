@@ -255,7 +255,7 @@ mod tests {
             crate::shell::sizes::fits("Activity", |ui| {
                 let ctx = ui.ctx().clone();
                 drop(tasks.poll());
-                let mut cx = Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx };
+                let mut cx = Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx, friends: &[] };
                 show(ui, &mut cx, help, "Thomas");
             });
         }

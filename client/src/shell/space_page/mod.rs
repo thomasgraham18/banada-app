@@ -19,7 +19,7 @@ use banada_core::{
     space::{Cleared, Measure},
 };
 use banada_ui::{
-    self as kit, human_size,
+    self as kit, round_size,
     pieces::{self, Glyph, Plan, Press, Size, Tick},
     plural,
     text, text_strong,
@@ -209,7 +209,7 @@ fn places(ui: &mut Ui, size: Size, page: &mut SpacePage) {
         ui.push_id(place.name, |ui| {
             ui.add_space(size.px(10.0).round());
             line(ui, size, Some(color), place.name, |ui| {
-                ui.label(RichText::new(human_size(place.bytes)).font(size.font(text_strong, 18.0)).color(kit::pal::text()));
+                ui.label(RichText::new(round_size(place.bytes)).font(size.font(text_strong, 18.0)).color(kit::pal::text()));
             });
             pieces::bar(ui, size, (place.bytes as f32 / most as f32).max(0.015), color);
             let open = page.open.contains(place.name);
@@ -233,7 +233,7 @@ fn places(ui: &mut Ui, size: Size, page: &mut SpacePage) {
                                 if pieces::link("Open").quiet().show(ui, size) {
                                     services::open_folder(&item.folder);
                                 }
-                                ui.label(RichText::new(human_size(item.bytes)).color(kit::pal::muted()));
+                                ui.label(RichText::new(round_size(item.bytes)).color(kit::pal::muted()));
                             });
                             ui.add_space(size.px(6.0).round());
                             pieces::rule(ui);
@@ -282,7 +282,7 @@ fn cleaner(ui: &mut Ui, size: Size, page: &mut SpacePage) {
                     let words = match measure {
                         None => "Looking…".to_owned(),
                         Some(m) if m.files == 0 => "Nothing to clear".to_owned(),
-                        Some(m) => human_size(m.bytes),
+                        Some(m) => round_size(m.bytes),
                     };
                     let color = if there { kit::pal::text() } else { kit::pal::muted() };
                     ui.label(RichText::new(words).font(size.font(text_strong, 17.0)).color(color));
@@ -306,7 +306,7 @@ fn cleaner(ui: &mut Ui, size: Size, page: &mut SpacePage) {
                 ui.label(RichText::new(words).color(kit::accent()));
             });
         } else {
-            let label = if ticked.is_empty() { "Tick what to clear".to_owned() } else { format!("Clear {}", human_size(bytes)) };
+            let label = if ticked.is_empty() { "Tick what to clear".to_owned() } else { format!("Clear {}", round_size(bytes)) };
             // Not while sizes are still coming in: the question must be right.
             if pieces::call_wide(ui, size, &label, !ticked.is_empty() && page.looking.is_none() && !page.asking) {
                 page.checking = Some(services::space::recheck(ui.ctx(), ticked));
@@ -325,7 +325,7 @@ fn small(ui: &mut Ui, size: Size, words: &str, color: Color32) {
 
 /// How clearing went.
 fn freed(done: Cleared) -> String {
-    let mut words = format!("Freed {}.", human_size(done.freed.bytes));
+    let mut words = format!("Freed {}.", round_size(done.freed.bytes));
     if done.left > 0 {
         let was = if done.left == 1 { "was" } else { "were" };
         words.push_str(&format!(" {} couldn't be deleted and {was} left, usually because something is using it.", plural(done.left as usize, "file")));
@@ -345,7 +345,7 @@ fn question(ui: &mut Ui, size: Size, page: &mut SpacePage) {
     }
     let names: Vec<_> = ticked.iter().map(|j| j.title()).collect();
     let files = ticked.iter().filter_map(|j| page.junk[*j as usize]).map(|m| m.files).sum::<u64>();
-    let title = format!("Delete {}?", human_size(bytes));
+    let title = format!("Delete {}?", round_size(bytes));
     let (answer, close) = pieces::ask(ui, size, "clear", kit::accent(), &title, |ui| {
         let words = format!("{}: {}. This can't be undone.", names.join(", "), plural(files as usize, "file"));
         ui.add(egui::Label::new(RichText::new(words).color(kit::pal::text())).wrap());

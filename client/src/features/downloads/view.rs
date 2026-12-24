@@ -554,7 +554,7 @@ mod tests {
             crate::shell::sizes::fits(name, |ui| {
                 let ctx = ui.ctx().clone();
                 drop(tasks.poll());
-                let cx = Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx };
+                let cx = Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx, friends: &[] };
                 page.draw(ui, &cx, &mut None);
             });
         }

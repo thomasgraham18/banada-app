@@ -49,7 +49,7 @@ impl Rig {
         };
         crate::shell::sizes::fits(name, |ui| {
             let ctx = ui.ctx().clone();
-            let mut cx = Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut self.settings, egui: &ctx };
+            let mut cx = Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut self.settings, egui: &ctx, friends: &[] };
             show(ui, &mut cx, &mut self.state, &around, &mut self.updates, &mut self.content, &mut self.report, &mut self.account);
         });
     }
@@ -84,7 +84,7 @@ fn the_questions_fit() {
         rig.state.ask = Some(ask);
         crate::shell::sizes::fits(&format!("Settings, asking {ask:?}"), |ui| {
             let ctx = ui.ctx().clone();
-            let mut cx = Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut rig.settings, egui: &ctx };
+            let mut cx = Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut rig.settings, egui: &ctx, friends: &[] };
             asks(ui, &mut cx, &mut rig.state, &mut rig.account, &rig.content);
         });
         assert_eq!(rig.state.ask, Some(ask));

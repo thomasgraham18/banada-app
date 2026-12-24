@@ -500,7 +500,7 @@ mod tests {
             let mut settings = crate::services::settings::SettingsStore::open(None).0;
             crate::shell::sizes::fits(what, |ui| {
                 let ctx = ui.ctx().clone();
-                let cx = Cx { tasks: &mut *tasks, notes: &mut notes, settings: &mut settings, egui: &ctx };
+                let cx = Cx { tasks: &mut *tasks, notes: &mut notes, settings: &mut settings, egui: &ctx, friends: &[] };
                 let mut bar_draw = |ui: &mut egui::Ui, size: kit::pieces::Size| {
                     let _ = crate::shell::pc_tools::bar(ui, size, crate::shell::Page::Feature(0), Some(crate::shell::Page::Feature(0)));
                 };
