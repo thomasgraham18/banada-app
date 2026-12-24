@@ -171,9 +171,13 @@ impl Felt<'_> {
         }
         let fan = p.dealer_fan(n);
         let mut here = Vec::new();
+        let lift = if self.cloth.open || !self.moves { 0.0 } else { show.peek_lift(self.cloth.round, show.now()) };
         for i in 0..n {
             let known = answer.walrus.get(i).filter(|_| i != 1 || self.cloth.open).copied();
-            if show.scene.card_covered(ui.painter(), p, (self.cloth.round, SEATS, 0, i), p.dealer_card(n, i), known, false, Cover::of(&fan, i)) {
+            if i == 1 && lift > 0.0 {
+                show.scene.peeked(ui.painter(), p, (self.cloth.round, SEATS, 0, i), p.dealer_card(n, i), lift);
+                ui.ctx().request_repaint();
+            } else if show.scene.card_covered(ui.painter(), p, (self.cloth.round, SEATS, 0, i), p.dealer_card(n, i), known, false, Cover::of(&fan, i)) {
                 here.extend(known);
             }
         }

@@ -66,6 +66,12 @@ pub(super) enum Clip {
     Look,
 }
 
+/// How high his hidden card's lifted corner is, `since` seconds into the look.
+pub(in crate::shell::games) fn lifted(since: f64) -> f32 {
+    let t = (since / 1.1) as f32;
+    (4.0 * t.min(1.0 - t)).clamp(0.0, 1.0)
+}
+
 impl Clip {
     /// Its model's name for it, how long the drawing takes over it (seconds),
     /// and how much faster than the model's own that is.
