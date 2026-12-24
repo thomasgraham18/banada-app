@@ -693,7 +693,7 @@ mod tests {
         let mut save = (1..)
             .find_map(|seed| {
                 let mut s = fresh.clone();
-                blackjack::deal_at_home_places(&mut s, &[(5, [0; 3]), (10, [0; 3]), (15, [0; 3])], || seed).unwrap();
+                blackjack::deal_at_home_places(&mut s, &[(5, [0; 3]), (10, [0; 3]), (15, [0; 3])], &[2, 1, 0], || seed).unwrap();
                 s.table.playing().then_some(s)
             })
             .unwrap();

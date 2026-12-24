@@ -9,8 +9,6 @@ pub fn deal_at_home(save: &mut IglooSave, stake: Stake, sides: [u32; 3], seed: i
 }
 
 /// The same for one to three places (`deal_places`), shells only.
-// The table that offers more than one place isn't built yet.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn deal_at_home_places(save: &mut IglooSave, places: &[(u32, [u32; 3])], spots: &[u8], seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
     at_todays_chip(save, |s| deal_places(s, places, spots, seed))
 }

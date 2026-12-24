@@ -1713,7 +1713,8 @@ impl eframe::App for App {
         // Wrapped has the whole window, without the sidebar.
         let wrapping = self.wrapped.is_open() && buddy::has_buddy(self.settings.get());
 
-        let mut nav = if wrapping { None } else { self.nav_panel(ui) };
+        // Igloo 21 takes the whole window, without the menu on the left.
+        let mut nav = if wrapping || self.page == Page::Igloo21 { None } else { self.nav_panel(ui) };
 
         self.close_blocked_banner(ui);
 

@@ -391,6 +391,7 @@ pub(in crate::shell::games) fn side_badge(ui: &egui::Ui, stage: &Stage, words: &
     top::named(ui, r, &words.replace('\n', " · "));
 }
 
+#[allow(dead_code)]
 /// The treats that can be bet instead, small, at the right. Returns the one
 /// pressed.
 pub(in crate::shell::games) fn treats(ui: &mut egui::Ui, stage: &Stage, chosen: Option<Treat>, have: [u32; 2], moves: bool) -> Option<Treat> {
