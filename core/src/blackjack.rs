@@ -465,6 +465,11 @@ impl Table {
         self.rounds().map(Round::gain).sum()
     }
 
+    /// The same without the side bets: how the hands themselves went.
+    pub fn hand_gain(&self) -> Gain {
+        self.rounds().map(Round::hand_gain).sum()
+    }
+
     /// Could this have come from a real game? (A file can say anything.)
     pub fn is_sound(&self) -> bool {
         let shells = |r: &Round| matches!(r.stake, Stake::Shells(_));
@@ -1435,6 +1440,7 @@ mod tests {
         assert!(round.sides[0].pays >= 8);
         assert_eq!(round.hand_gain().shells, -20);
         assert_eq!((round.gain().shells, i64::from(s.shells) - 1000), (sides - 20, sides - 20));
+        assert_eq!((s.table.gain().shells, s.table.hand_gain().shells), (sides - 20, -20));
         assert!(s.table.is_sound());
         // Not for treats, not over the limit, not without the shells.
         assert!(deal_with(&mut s, Stake::Sardine, [5, 0, 0], || 1).is_err());

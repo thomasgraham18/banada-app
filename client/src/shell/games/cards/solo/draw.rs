@@ -70,7 +70,8 @@ fn walrus_says(frame: &Frame, solo: &Solo, aside: Option<&str>) -> String {
     };
     let dealing = show.side_head || show.dealer < 2 || show.hands.iter().any(|h| h.cards.len() < 2);
     if show.stage >= At::Result {
-        let gain = table.gain();
+        // The hands, as the headline says: lost side bets don't make a win his.
+        let gain = table.hand_gain();
         let net = gain.shells + gain.sardines + gain.salmon;
         let hands: Vec<_> = table.rounds().flat_map(|r| &r.hands).collect();
         let one = |o: Outcome| hands.len() == 1 && hands[0].outcome == Some(o);

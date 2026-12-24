@@ -27,7 +27,7 @@ pub(in crate::shell::games) fn result_of(table: &Table, money: Money) -> (String
     use ft::labels::Tone;
     let Some(first) = table.round.as_ref() else { return (String::new(), String::new(), Tone::Even) };
     let dealer = rules::total(&first.dealer).0;
-    let gain: Gain = table.rounds().map(Round::hand_gain).sum();
+    let gain: Gain = table.hand_gain();
     let net = gain.shells + gain.sardines + gain.salmon;
     let tone = match () {
         _ if net > 0 => Tone::Win,

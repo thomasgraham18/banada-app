@@ -89,7 +89,7 @@ pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &
             flights.fly(f.widths(Width::both(30.0), Width::SIDE).ms(520.0));
         }
         Step::Result => {
-            let gain = table.gain();
+            let gain = table.hand_gain();
             let net = gain.shells + gain.sardines + gain.salmon;
             scene.play(match () {
                 _ if net > 0 => Clip::Groan,

@@ -97,8 +97,7 @@ impl FriendsTable {
         let head = mine.map(|chair| {
             let round = words::round_of(chair, answer);
             // The hand's own: the side bets have their sentence.
-            let beside: i64 = chair.sides.iter().map(|s| s.gain()).sum();
-            let gain = chair.gain.unwrap_or(0) - beside;
+            let gain = chair.hand_gain().unwrap_or(0);
             let natural = round.hands.len() == 1 && rules::natural(&round.hands[0].cards) && gain > 0;
             let unit = round_unit(answer, chair);
             let fun = chair.fun;
@@ -160,7 +159,7 @@ pub(super) fn walrus_says(cloth: &Cloth, answer: &Answer, bare: bool) -> &'stati
             None => "Let me see...",
         };
     }
-    let Some((chair, gain)) = answer.mine().and_then(|c| Some((c, c.gain?))) else { return "" };
+    let Some((chair, gain)) = answer.mine().and_then(|c| Some((c, c.hand_gain()?))) else { return "" };
     let only = |o| chair.hands.len() == 1 && chair.hands[0].outcome == Some(o);
     match gain {
         1.. => "Well played. That's yours.",

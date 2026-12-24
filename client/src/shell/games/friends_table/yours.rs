@@ -88,7 +88,7 @@ impl FriendsTable {
         if ended && self.cheered != answer.round {
             self.cheered = answer.round;
             if self.anim.watched() {
-                self.anim.scene.play(match chair.gain {
+                self.anim.scene.play(match chair.hand_gain() {
                     Some(1..) => Clip::Groan,
                     Some(..=-1) => Clip::Pleased,
                     _ => Clip::Nod,
