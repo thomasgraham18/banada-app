@@ -64,6 +64,11 @@ fn one(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
                 desk.cx.settings.update(|s| s.rest_when_away = !s.rest_when_away);
             }
         }
+        Id::Fire => {
+            if switch(ui, size, o, !s.plain_chips, None, "") {
+                desk.cx.settings.update(|s| s.plain_chips = !s.plain_chips);
+            }
+        }
         Id::Town => block(ui, size, &o.title, &o.words, &o.tip, |ui| town(ui, size, desk, s.weather_town.as_ref())),
         Id::Start => block(ui, size, &o.title, &o.words, &o.tip, |ui| {
             let chosen = usize::from(s.start_page == StartPage::LastUsed);

@@ -209,6 +209,11 @@ impl Scene {
     }
 
     /// The chip or pile in hand, over everything.
+    /// Where the chips in your hand are, in points, and how far across.
+    pub(super) fn in_hand(&self, places: &Places) -> Option<(Pos2, f32)> {
+        self.drag.as_ref().filter(|d| d.moving).map(|d| (d.at, places.len(places.width(Width::BET))))
+    }
+
     pub(super) fn paint_held(&self, ui: &egui::Ui, places: &Places, say: &dyn Fn(u64) -> String, label: &[String]) {
         let Some(Drag { held, at, moving: true, .. }) = self.drag.clone() else { return };
         let painter = ui.painter();

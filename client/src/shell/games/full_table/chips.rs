@@ -31,6 +31,11 @@ pub(super) fn sits(n: usize) -> f32 {
     if n > 1 { LIFT.min(RISE / (n - 1) as f32) / 2.0 } else { 4.5 }
 }
 
+/// How far one of `n` piled chips lies above the next, of 100 across.
+pub(super) fn lift(n: usize) -> f32 {
+    LIFT.min(RISE / n.saturating_sub(1).max(1) as f32)
+}
+
 /// A chip's own colour, by its place in the rack.
 pub(super) fn color(chip: usize) -> eframe::egui::Color32 {
     rgb(SHADES[chip.min(SHADES.len() - 1)].0)

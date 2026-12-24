@@ -54,6 +54,7 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     ice::table(ui.painter(), places);
     solo.scene.box_look = solo.swap.look(&save.table, betting, time);
     solo.scene.shoe(ui.painter(), places);
+    solo.scene.dusk(ui.painter(), places);
     let owns = u64::from(rules::chips_in(solo.purse(save).shells, solo.unit(save)));
     full_table::play_stack(ui, places, &mut solo.scene, owns, false);
     // The printed rules fold away while a headline is up, or a hand needs
@@ -333,6 +334,8 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
             solo.scene.pile(ui.painter(), places, pile, on.sides[i].into(), Spot::Tab(place, kind_at(kind)), Width::SIDE, &say, false);
         }
     }
+    let read = solo.read(save);
+    solo.scene.burn(ui, places, &read);
 
     // The one button.
     let total = bets.total();
@@ -403,7 +406,7 @@ fn tag_of(outcome: Outcome) -> (&'static str, Tone) {
 }
 
 /// The side arcs that have bets, at every place.
-fn side_arcs(ui: &egui::Ui, places: &Places, show: &Show, table: &Table, money: Money) {
+fn side_arcs(ui: &egui::Ui, places: &Places, show: &Show, table: &Table, money: Money, scene: &mut full_table::Scene) {
     for spot in 0..3 {
         let here: Vec<_> = show.sides.iter().filter(|s| s.spot == spot).collect();
         let first = show.hands_at(spot).start;
@@ -423,6 +426,7 @@ fn side_arcs(ui: &egui::Ui, places: &Places, show: &Show, table: &Table, money: 
         });
         let tabs: [spot::TabLook; 3] = std::array::from_fn(|i| spot::TabLook { kind: slots[i], name: slots[i].name(), says: &shown[i].2, chips: shown[i].0, won: shown[i].1.as_deref() });
         spot::still_tabs(ui, places, show.at(first), &tabs);
+        spot::keep_won(scene, places, show.at(first), &tabs);
     }
 }
 
@@ -445,7 +449,18 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         let name = format!("{} bet circle {}", ["Left", "Middle", "Right"][at.place as usize], say(show.hands[h].bet.into()));
         spot::hand_ring(ui, places, at, turn, &name);
     }
-    side_arcs(ui, places, &show, table, money);
+    side_arcs(ui, places, &show, table, money, &mut solo.scene);
+
+    // The chips, and the fire on them, before the cards: no flame covers one.
+    for (h, hand) in show.hands.iter().enumerate() {
+        solo.scene.pile(ui.painter(), places, Pile::Hand(hand.key), hand.bet.into(), Spot::Hand(show.at(h)), Width::BET, &say, false);
+    }
+    for (i, side) in show.sides.iter().enumerate() {
+        let (spot, width) = side_spot(&show, i);
+        solo.scene.pile(ui.painter(), places, side_pile(side.spot, side.kind), side.pile.into(), spot, width, &say, false);
+    }
+    let read = solo.read(save);
+    solo.scene.burn(ui, places, &read);
 
     // Mr. Walrus's cards.
     let n = show.dealer.max(2);
@@ -491,7 +506,6 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
             let name = if of == 1 { "You have".to_owned() } else { format!("Hand {}", h + 1) };
             labels::total_badge(ui, places, &fan, &here, live, dim, &name);
         }
-        solo.scene.pile(ui.painter(), places, Pile::Hand(hand.key), hand.bet.into(), Spot::Hand(at), Width::BET, &say, false);
         if let Some(treat) = treat.filter(|_| show.stage < At::Home) {
             let d = places.len(places.width(Width::BET)) * 0.8;
             igloo_art::paint_food(ui.painter(), Rect::from_center_size(places.at(places.hand_ring(at)), Vec2::splat(d)), food(treat), true);
@@ -510,12 +524,6 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         if held > 0 && at.h == 0 && (!show.peeked || rules::natural(&first.dealer)) && show.stage < At::Cleared {
             labels::tag(ui, places, pos2(x, low - places.pick(13.0, 10.0)), &format!("insured {}", money.short(held)), Tone::Even);
         }
-    }
-
-    // The side bets' chips.
-    for (i, side) in show.sides.iter().enumerate() {
-        let (spot, width) = side_spot(&show, i);
-        solo.scene.pile(ui.painter(), places, side_pile(side.spot, side.kind), side.pile.into(), spot, width, &say, false);
     }
 
     // What is said where the headline goes.

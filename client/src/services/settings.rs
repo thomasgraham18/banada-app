@@ -393,6 +393,8 @@ pub struct Settings {
     pub graphics: Graphics,
     /// Nothing moves while another window is in use.
     pub rest_when_away: bool,
+    /// No fire on the chips at Igloo 21.
+    pub plain_chips: bool,
     /// How big everything is (Ctrl + and -).
     pub zoom: Zoom,
     /// Your shells are written as "46.4 billion" (a click on them).
@@ -638,6 +640,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         theme: take(&mut fields, "theme"),
         graphics: take(&mut fields, "graphics"),
         rest_when_away: take(&mut fields, "rest_when_away"),
+        plain_chips: take(&mut fields, "plain_chips"),
         zoom: take(&mut fields, "zoom"),
         shells_in_words: take(&mut fields, "shells_in_words"),
         start_page: take(&mut fields, "start_page"),

@@ -21,6 +21,7 @@ mod drawn;
 pub mod feel;
 pub mod felt;
 pub mod finish;
+pub mod fire;
 pub mod fit;
 pub mod fonts;
 pub mod form;
