@@ -208,8 +208,9 @@ impl FriendsTable {
         let shells = desk.igloo.get().shells;
         let unit = economy::bet_unit(desk.igloo.get());
         let affords = rules::chips_in(shells, unit);
-        // Something still held is about to be settled or given back.
-        let free = desk.igloo.get().held.is_none() && self.pending.is_none() && !self.service.posting() && time - felt.cloth.at >= REST;
+        // Something still held is about to be settled or given back. No bet on
+        // a table that stopped answering: it may hold an earlier one.
+        let free = desk.igloo.get().held.is_none() && self.pending.is_none() && !self.service.posting() && self.service.problem().is_none() && time - felt.cloth.at >= REST;
         if !free {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
