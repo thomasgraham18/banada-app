@@ -63,7 +63,7 @@ fn stage(d: &Dressed) -> Stage {
 }
 
 fn figure(d: &Dressed) -> Option<Arc<Figure>> {
-    model_files::of(d.buddy.species, stage(d))
+    model_files::of(d.buddy.species, d.alien, stage(d))
 }
 
 /// How big it is next to a young one of any species.
@@ -74,7 +74,7 @@ pub(crate) fn size(d: &Dressed) -> f32 {
 /// Its other look, `seconds` into the look's own round.
 fn painted(d: &Dressed, seconds: f64) -> Option<LookAt> {
     let look = look::of(d)?;
-    let name = if model_files::is_alien(d.buddy.species) { "alien" } else { d.buddy.species.word() };
+    let name = model_files::name(d.buddy.species, d.alien);
     Some(LookAt { look, t: (seconds / look::ROUND).rem_euclid(1.0) as f32, accent: shades(d.buddy.glow).0, name })
 }
 
@@ -153,7 +153,7 @@ pub fn length(d: &Dressed, play: Play) -> f64 {
 
 pub(crate) fn who(d: &Dressed) -> String {
     let b = &d.buddy;
-    format!("3d/{}/{}/{}/{}/{:?}/{:?}/{}{}/{:?}", b.species.word(), stage(d) as u8, b.glow.word(), b.accent.word(), d.hat, d.wear, d.crown, d.star, look::of(d))
+    format!("3d/{}/{}/{}/{}/{:?}/{:?}/{}{}/{:?}", model_files::name(b.species, d.alien), stage(d) as u8, b.glow.word(), b.accent.word(), d.hat, d.wear, d.crown, d.star, look::of(d))
 }
 
 /// What it does, and since how many seconds.

@@ -3,7 +3,8 @@
 //! All of them move and come round again in `ROUND` seconds. The processor
 //! draws them (`model.rs`); the graphics card never does.
 //!
-//! In a pretend friend's run only: nothing else turns one on.
+//! In a pretend friend's run (`pretend_look`), or on the owner's own buddy
+//! (`Dressed::look`): nothing else turns one on.
 
 use std::{
     collections::HashMap,
@@ -30,6 +31,9 @@ pub fn pretend_look(species: Species, look: u8) {
 
 /// The look this one wears: 1, 2 or 3.
 pub(crate) fn of(d: &Dressed) -> Option<u8> {
+    if (1..=3).contains(&d.look) {
+        return Some(d.look);
+    }
     SHOWN.get().filter(|(species, _)| d.night && *species == d.buddy.species).map(|s| s.1)
 }
 

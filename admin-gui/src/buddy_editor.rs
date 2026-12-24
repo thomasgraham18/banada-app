@@ -87,6 +87,7 @@ impl EditForm {
             wearing: now.wearing.filter(|_| hats_changed).map(|h| h.word().to_owned()),
             purse: now.purse.clone().filter(|_| now.purse != was.purse),
             night: (now.night != was.night).then_some(now.night),
+            worn: None,
         }
     }
 }
@@ -144,6 +145,8 @@ pub fn draw(ui: &mut egui::Ui, key: &str, f: &mut EditForm) -> Option<Gift> {
         // How it will look.
         let dressed = Dressed {
             star: false,
+            alien: false,
+            look: 0,
             buddy: f.now.buddy,
             stage: f.now.stage.unwrap_or(f.natural),
             hat: f.now.wearing.filter(|_| f.now.stage.unwrap_or(f.natural) > Stage::Hatchling),
@@ -302,7 +305,7 @@ mod tests {
             extra: 0,
             feats: vec![],
             grown: None,
-            night: None,
+            night: None, worn: None,
             pulse: Vec::new(),
         };
         let row = Row {

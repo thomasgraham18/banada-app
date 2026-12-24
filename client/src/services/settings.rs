@@ -26,7 +26,7 @@ use std::{
 use banada_core::{
     account::{Keep, Me, Outcome, Resident},
     aura::Aura,
-    buddy::{Buddy, Edit, Feat, Made, Reroll},
+    buddy::{Buddy, Edit, Feat, Made, Reroll, Worn},
     pc_card::PackNews,
     quiz::Answers,
 };
@@ -70,7 +70,7 @@ mod editor_tests {
             hats: Some(vec!["goggles".into(), "no_such_hat".into()]),
             wearing: Some("goggles".into()),
             purse: None,
-            night: None,
+            night: None, worn: None,
         };
         save.edit(&edit, 500);
         assert_eq!((save.name.as_str(), save.made.buddy, save.made.stage), ("Comet", Some(buddy), Some(Stage::Elder)));
@@ -244,6 +244,9 @@ impl BuddySave {
             self.wearing = edit.wearing.as_ref().and_then(|w| self.hats.iter().copied().find(|h| h.word() == w));
             self.hats_set = at.max(self.hats_set + 1);
             self.styled = at.max(self.styled + 1);
+        }
+        if let Some(worn) = edit.worn {
+            (self.made.worn, self.made.at) = (Some(worn).filter(|w| *w != Worn::default()), at);
         }
         // The owner's testing switch. Off forgets the scene, to try it again.
         match edit.night {

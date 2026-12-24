@@ -318,7 +318,7 @@ impl Games {
                 "guest" => self.igloo.update(|s| {
                     use banada_core::{buddy::{Buddy, Card}, visit::{Left, Visit}};
                     (s.guests, s.guestbook, s.visits) = Default::default();
-                    let card = Card { name: "Pixel".into(), buddy: Buddy::of("pixel"), days: 104, hat: Some("toque".into()), best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
+                    let card = Card { name: "Pixel".into(), buddy: Buddy::of("pixel"), days: 104, hat: Some("toque".into()), best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
                     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
                     for (i, shells) in [0, 5].into_iter().enumerate() {
                         let visit = Visit { id: format!("v{i}"), from: format!("sam{i}"), left: Left { shells, sardines: 0 }, made: now - 90_000 * (1 - i as u64), ..Visit::default() };

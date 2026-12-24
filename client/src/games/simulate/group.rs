@@ -180,7 +180,7 @@ pub(super) fn neighbours(me: usize) -> Vec<Friend> {
         .filter(|(i, _)| *i != me)
         .map(|(_, k)| {
             let name = k.name.to_owned();
-            let card = Card { name: name.clone(), buddy: Buddy::of(&name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
+            let card = Card { name: name.clone(), buddy: Buddy::of(&name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
             Friend { key: name.clone(), owner: name, card, here: false, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, standing: None, holds: vec![], at: None }
         })
         .collect()

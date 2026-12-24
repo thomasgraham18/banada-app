@@ -299,7 +299,10 @@ pub fn of(settings: &Settings) -> Dressed {
         night: save.night.is_some(),
         crown: false,
         star: false,
+        alien: false,
+        look: 0,
     }
+    .worn(save.made.worn)
 }
 
 /// Did it hatch before there were questions, and not get its aura yet?
@@ -373,6 +376,7 @@ pub fn card(settings: &Settings) -> Option<Card> {
         // Only so the player's own place in the lineup shows it: the site
         // ignores what an app says here.
         night: save.night,
+        worn: save.made.worn,
         // The rides are in the igloo's file: the shell adds them to the post.
         pulse: Vec::new(),
     })
@@ -1589,7 +1593,7 @@ impl BuddyUi {
             hats: hat.map(|h| vec![h.word().to_owned()]),
             wearing: hat.map(|h| h.word().to_owned()),
             purse: None,
-            night: None,
+            night: None, worn: None,
         };
         settings.update(|s| {
             s.buddy.edit(&edit, now);

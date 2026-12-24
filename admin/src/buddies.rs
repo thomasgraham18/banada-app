@@ -31,7 +31,7 @@ use std::{
 use banada_core::{
     account::{Keep, Outcome},
     aura::Aura,
-    buddy::{growth, or_default, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, Standing, Wipe, MAX_GOT, NAME_CHARS, NightBest, Reroll},
+    buddy::{growth, or_default, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, Standing, Wipe, Worn, MAX_GOT, NAME_CHARS, NightBest, Reroll},
     identity::clean_name,
     visit::{is_back_id, Ask, Kind, Reply, Word, MAX_KEY},
     hands::{self as daily, Answer},
@@ -416,7 +416,7 @@ fn read_kept(dir: &Path) -> BTreeMap<String, Kept> {
 /// A gift that is about the old buddy (or, after a full wipe, the old igloo):
 /// it must not reach the new one.
 fn ended_by_wipe(gift: &Gift, wipe: Wipe) -> bool {
-    gift.made <= wipe.at && (wipe.everything == wipe.number || gift.edit.as_ref().is_some_and(|e| e.buddy.is_some() || e.set_stage || e.hats.is_some() || e.name.is_some() || e.night.is_some()))
+    gift.made <= wipe.at && (wipe.everything == wipe.number || gift.edit.as_ref().is_some_and(|e| e.buddy.is_some() || e.set_stage || e.hats.is_some() || e.name.is_some() || e.night.is_some() || e.worn.is_some()))
 }
 
 /// The owner's gifts for one friend that still count.
@@ -470,11 +470,17 @@ fn set_stage(gifts: &[Gift], got: &[String]) -> Option<Stage> {
     gifts.iter().rev().filter(|g| got.contains(&g.id)).find_map(|g| g.edit.as_ref().filter(|e| e.set_stage)).and_then(|e| e.stage)
 }
 
+/// What the owner last put on this buddy for show, once their app has it. An
+/// app's own word for it (`Card::worn`) is never taken.
+fn set_worn(gifts: &[Gift], got: &[String]) -> Option<Worn> {
+    gifts.iter().rev().filter(|g| got.contains(&g.id)).find_map(|g| g.edit.as_ref()?.worn).filter(|w| *w != Worn::default())
+}
+
 fn tidy(card: Card, now: u64) -> Option<Card> {
     let mut card = card.honest(now);
     let name: String = clean_name(&card.name)?.chars().take(NAME_CHARS).collect();
     card.name = name.trim().to_owned();
-    card.night = None;
+    (card.night, card.worn) = (None, None);
     card.best = card.best.min(MAX_METRES);
     card.buddy.aura = card.buddy.aura.map(Aura::tidy);
     card.hat = card.hat.filter(|h| h.len() <= 20 && h.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'));
@@ -546,7 +552,8 @@ impl Lineup {
         let was_undecided = undecided(state.kept.get(id).and_then(|k| k.keep.as_ref()));
         if let Some(card) = &mut card {
             let had = state.kept.get(id).map(|k| k.got.clone()).unwrap_or_default();
-            card.grown = set_stage(&owners, &[had, got.clone()].concat());
+            let has = [had, got.clone()].concat();
+            (card.grown, card.worn) = (set_stage(&owners, &has), set_worn(&owners, &has));
         }
         // An account's PCs each know a part of it: put them together first.
         let mut keep = state.kept.get(id).and_then(|k| k.keep.clone());
@@ -1268,9 +1275,10 @@ pub fn send_gift(dir: &Path, key: &str, mut gift: Gift, now: u64) -> std::io::Re
     // Keep the list short: the oldest delivered ones go first.
     let got = got_of(dir, key);
     while list.len() > GIFTS_KEPT {
-        // The newest stage set by hand stays: the site reads it from here.
+        // The newest stage and show set by hand stay: the site reads them here.
         let stage = list.iter().rposition(|g| g.edit.as_ref().is_some_and(|e| e.set_stage));
-        let at = (0..list.len()).find(|i| Some(*i) != stage && got.contains(&list[*i].id)).unwrap_or(0);
+        let worn = list.iter().rposition(|g| g.edit.as_ref().is_some_and(|e| e.worn.is_some()));
+        let at = (0..list.len()).find(|i| ![stage, worn].contains(&Some(*i)) && got.contains(&list[*i].id)).unwrap_or(0);
         list.remove(at);
     }
     write_gifts(dir, &all)?;
@@ -1395,7 +1403,7 @@ mod tests {
 
     fn grown(name: &str, best: u32, days: u32, extra: u32, feats: &[&str]) -> Vec<u8> {
         let feats = feats.iter().map(|f| (*f).to_owned()).collect();
-        let card = Card { name: name.into(), buddy: Buddy::of(name), days, hat: None, best, extra, feats, grown: None, night: None, pulse: vec![] };
+        let card = Card { name: name.into(), buddy: Buddy::of(name), days, hat: None, best, extra, feats, grown: None, night: None, worn: None, pulse: vec![] };
         serde_json::to_vec(&CardPost { card: Some(card), keep: None, ..CardPost::default() }).unwrap()
     }
 
@@ -1410,6 +1418,21 @@ mod tests {
         access.save(&dir).unwrap();
         let people = People::load(&dir, access);
         (dir, people)
+    }
+
+    /// What the owner puts on their own buddy reaches friends once their app
+    /// has it; nobody can claim one.
+    #[test]
+    fn what_is_worn_for_show_comes_only_from_an_edit() {
+        use banada_core::buddy::{Edit, WornRank};
+        let edit = |worn| Gift { id: format!("g{}", u8::from(worn != Worn::default())), edit: Some(Edit { worn: Some(worn), ..Edit::default() }), ..Gift::default() };
+        let worn = Worn { alien: true, rank: Some(WornRank { level: 50, prestige: 10, master: 3, envelope: None }), ..Worn::default() };
+        let gifts = [edit(worn), edit(Worn::default())];
+        assert_eq!(set_worn(&gifts, &[]), None);
+        assert_eq!(set_worn(&gifts, &["g1".into()]), Some(worn));
+        assert_eq!(set_worn(&gifts, &["g1".into(), "g0".into()]), None, "taken off");
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: Some(worn), pulse: vec![] };
+        assert_eq!(tidy(card, NOW).unwrap().worn, None);
     }
 
     #[test]
@@ -1533,7 +1556,7 @@ mod tests {
             name: "\u{1F427}".repeat(NAME_CHARS), buddy, days: u32::MAX, hat: Some("goggles".into()), best: u32::MAX, extra: u32::MAX,
             feats: Feat::ALL.iter().map(|f| f.word().to_owned()).collect(),
             grown: None,
-            night: None,
+            night: None, worn: None,
             pulse: vec![NightBest { aurora: true, percent: 100, pearls: 3 }; banada_core::buddy::MAX_NIGHTS],
         };
         let body = serde_json::to_vec(&CardPost { card: Some(card), keep: None, ..CardPost::default() }).unwrap();
@@ -2076,7 +2099,7 @@ mod tests {
     }
 
     fn posted(species: Species, change: impl FnOnce(&mut CardPost)) -> Vec<u8> {
-        let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
+        let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
         let keep = Keep { name: "Pixel".into(), days: 1, ..Keep::default() };
         let mut post = CardPost { card: Some(card), keep: Some(keep), edits: true, ..CardPost::default() };
         change(&mut post);
@@ -2105,7 +2128,7 @@ mod tests {
                 let keep = p.keep.as_mut().unwrap();
                 keep.reroll = Some(Reroll { offer: Species::Seal, done: true });
                 if keeps_new {
-                    keep.made = Made { at: NOW, buddy: Some(Buddy { species: Species::Seal, ..Buddy::of("x") }), stage: None };
+                    keep.made = Made { at: NOW, buddy: Some(Buddy { species: Species::Seal, ..Buddy::of("x") }), stage: None, worn: None };
                 }
             };
             lineup.post(ann, SAM, true, &posted(now_is, chosen), &people, NOW + 2).unwrap();
@@ -2141,7 +2164,7 @@ mod tests {
 
         let applied = |p: &mut CardPost| {
             p.got = vec![id.clone()];
-            p.keep.as_mut().unwrap().made = Made { at: NOW, buddy: Some(buddy), stage: Some(Stage::Elder) };
+            p.keep.as_mut().unwrap().made = Made { at: NOW, buddy: Some(buddy), stage: Some(Stage::Elder), worn: None };
         };
         let answer = lineup.post(ann, SAM, true, &posted(Species::Bear, applied), &people, NOW + 3).unwrap();
         assert_eq!(taken_for_ben(&lineup, &people), [Species::Bear]);
@@ -2163,7 +2186,7 @@ mod tests {
         let (dir, _) = setup("one-each");
         let lineup = Lineup::open(&dir);
         let card = |species: Species| {
-            let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
+            let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
             serde_json::to_vec(&CardPost { card: Some(card), ..CardPost::default() }).unwrap()
         };
         const CY: &str = "cccccccccccccccccccccccccccccccc";
@@ -2212,7 +2235,7 @@ mod tests {
     /// Check in as a buddy `past` points past Elder (below it if negative).
     fn check_in(lineup: &Lineup, people: &People, id: &str, past: i32, got: &[String], now: u64) -> String {
         let days = u32::try_from(180 + past.div_euclid(10)).unwrap();
-        let card = Card { name: id[..1].into(), buddy: Buddy::of(id), days, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
+        let card = Card { name: id[..1].into(), buddy: Buddy::of(id), days, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
         let post = CardPost { card: Some(card), got: got.to_vec(), visitors: Some(true), edits: true, ..CardPost::default() };
         lineup.post(id, id, true, &serde_json::to_vec(&post).unwrap(), people, now).unwrap()
     }
@@ -2354,7 +2377,7 @@ mod tests {
     #[test]
     fn an_app_cannot_say_it_but_the_owners_testing_switch_can() {
         let (dir, people, lineup) = four("night-switch");
-        let card = Card { name: "s".into(), buddy: Buddy::of("x"), days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: Some(9), pulse: vec![] };
+        let card = Card { name: "s".into(), buddy: Buddy::of("x"), days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: Some(9), worn: None, pulse: vec![] };
         let cheat = serde_json::to_vec(&CardPost { card: Some(card), ..CardPost::default() }).unwrap();
         for now in [LATE, LATE + 1] {
             let answer = lineup.post(SAM, SAM, true, &cheat, &people, now).unwrap();

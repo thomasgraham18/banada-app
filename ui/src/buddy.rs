@@ -3,7 +3,7 @@
 //! Props and scenery are the approved boards' SVG; hats and achievements are stickers.
 
 use crate::sticker::Sticker;
-use banada_core::buddy::{Buddy, Card, Feat, Glow, Stage};
+use banada_core::buddy::{Buddy, Card, Feat, Glow, Stage, Worn};
 use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Vec2};
 use serde::{Deserialize, Serialize};
 
@@ -137,12 +137,16 @@ pub struct Dressed {
     pub crown: bool,
     /// With `crown`: it is Game Night's, with a star on top.
     pub star: bool,
+    /// Drawn as the alien, whatever its animal (`banada_core::buddy::Worn`).
+    pub alien: bool,
+    /// Painted in one of the other three ways (1 to 3), as an elder; 0: none.
+    pub look: u8,
 }
 
 impl Dressed {
     /// Grown up, no hat: how it is shown on the drop.
     pub fn plain(buddy: Buddy) -> Self {
-        Dressed { buddy, stage: Stage::Grown, hat: None, wear: None, night: false, crown: false, star: false }
+        Dressed { buddy, stage: Stage::Grown, hat: None, wear: None, night: false, crown: false, star: false, alien: false, look: 0 }
     }
 
     /// A friend's, from the lineup.
@@ -150,7 +154,13 @@ impl Dressed {
         let stage = card.stage();
         // A hat from a newer Banada is left off.
         let hat = card.hat.as_deref().and_then(|h| Hat::ALL.into_iter().find(|hat| hat.word() == h));
-        Dressed { buddy: card.buddy, stage, hat: hat.filter(|_| stage > Stage::Hatchling), wear: None, night: card.night.is_some(), crown: false, star: false }
+        Dressed { hat: hat.filter(|_| stage > Stage::Hatchling), stage, night: card.night.is_some(), ..Dressed::plain(card.buddy) }.worn(card.worn)
+    }
+
+    /// With what the owner put on it for show.
+    pub fn worn(self, worn: Option<Worn>) -> Self {
+        let Some(worn) = worn else { return self };
+        Dressed { alien: worn.alien, look: worn.look, night: self.night || worn.look > 0, ..self }
     }
 
     /// Its size next to a grown one (the "Growing up" board: 56, 84, 116, 132).
