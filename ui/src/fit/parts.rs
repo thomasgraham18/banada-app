@@ -76,7 +76,7 @@ pub fn facts(painter: &Painter, fit: Fit, x: f32, y: f32, width: f32, size: f32,
         let mut job = spaced_job(row.value, fit.font(text, size), row.color.unwrap_or_else(pal::text), 0.0);
         job.halign = Align::Max;
         job.wrap.max_width = (fit.len(width - GAP) - name.size().x).max(fit.len(width * 0.3));
-        job.wrap.break_anywhere = false;
+        job.wrap.max_rows = 8;
         let value = painter.layout_job(job);
         let tall = name.size().y.max(value.size().y) / fit.k;
         painter.galley(fit.pos(x, at + PAD), name, pal::muted());
@@ -230,7 +230,7 @@ mod tests {
             sign.paint(&painter, fit, 10.0, 60.0, 360.0, 120.0, 50.0);
             let short = facts(&painter, fit, 0.0, 0.0, 600.0, 25.5, &[Fact::new("Version", "2.0.3")]);
             let long = facts(&painter, fit, 0.0, 0.0, 300.0, 25.5, &[Fact::new("Also puts files in", "Documents\\A very long folder name that has to wrap")]);
-            assert!(short > 30.0 && long > short);
+            assert!(short > 30.0 && long > short, "{short} {long}");
             let shown = state(&painter, fit, 100.0, 100.0, Align::Center, 25.5, pal::amber(), 300.0, "Update");
             assert!((shown.center().x - 70.0).abs() < 1.0);
             let care_buttons = [Care { glyph: Glyph::Repair, words: "Repair" }, Care { glyph: Glyph::Bin, words: "Uninstall" }];
