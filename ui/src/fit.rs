@@ -21,6 +21,7 @@ use eframe::egui::{
 };
 
 mod button;
+pub mod parts;
 
 pub use button::{dashed, Button, Kind, Part, Under};
 

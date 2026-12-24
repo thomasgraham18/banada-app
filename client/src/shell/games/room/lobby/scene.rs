@@ -5,10 +5,10 @@
 use banada_ui::{
     self as kit,
     buddy::{self as art, Dressed},
-    fit::Fit,
+    fit::{parts::Sign, Fit},
     igloo_art, mono_bold, text, text_strong,
 };
-use eframe::egui::{self, vec2, Align, Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, vec2, Align, Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 
 use super::games::Picture;
 use crate::shell::{buddy, games::at_the_table};
@@ -108,17 +108,12 @@ pub fn players_words((least, most): (usize, usize)) -> String {
 /// The neon sign, hung over the table: the game's name in its colour.
 fn sign(painter: &Painter, fit: Fit, scene: &Scene) {
     let color = if scene.sign.is_some() { scene.color } else { kit::pal::cards() };
-    for x in [330.0, 960.0] {
-        painter.line_segment([fit.pos(x, 0.0), fit.pos(x, 44.0)], Stroke::new(fit.len(3.0).max(1.0), kit::look().line));
-    }
-    let plate = fit.rect(195.0, 44.0, 900.0, 170.0);
-    painter.rect_filled(plate, fit.len(34.0), kit::look().ground);
-    fit.card(painter, plate, 34.0, 3.5, color, 1.0);
-    painter.rect_stroke(fit.rect(207.0, 56.0, 876.0, 146.0), fit.len(25.0), Stroke::new(fit.len(2.0).max(1.0), color.gamma_multiply(0.35)), StrokeKind::Inside);
-    match scene.sign {
-        Some(name) => fit.title_in(painter, 645.0, 131.0, Align::Center, 100.0, 830.0, (Color32::WHITE.lerp_to_gamma(color, 0.55), color), name),
-        None => fit.title(painter, 645.0, 131.0, Align::Center, 88.0, 850.0, "Mr. Walrus\u{2019}s game room"),
+    let mut sign = match scene.sign {
+        Some(name) => Sign { ink: (Color32::WHITE.lerp_to_gamma(color, 0.55), color), ..Sign::new(name, color, 100.0) },
+        None => Sign { ink: (kit::pal::warm_white(), kit::pal::coral_glow()), ..Sign::new("Mr. Walrus\u{2019}s game room", color, 88.0) },
     };
+    (sign.chain, sign.chains) = (kit::look().line, 0.15);
+    sign.paint(painter, fit, 195.0, 44.0, 900.0, 170.0, 44.0);
 }
 
 /// A free chair: a dashed ring with a plus.
