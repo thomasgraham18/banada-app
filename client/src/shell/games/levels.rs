@@ -10,6 +10,8 @@ use banada_ui::{badge, fit::LEAST_TEXT};
 use eframe::egui::{FontId, Galley};
 use std::{sync::Arc, time::Duration};
 
+mod mountain;
+mod page;
 mod scene;
 
 use super::*;
@@ -123,36 +125,6 @@ pub(in crate::shell) fn classified_hover(ui: &egui::Ui, bar: Option<(Rect, &'sta
     response.on_hover_text(words);
 }
 
-/// The page's lines about the buddy's service: branch and rank, the title
-/// kept from prestige 5, the unit, and, with `next`, what comes next.
-pub(in crate::shell) fn service(ui: &mut egui::Ui, standing: &Standing, species: Species, next: bool) {
-    let branch = Branch::of(species);
-    let rank = rank_of(standing);
-    let level = ranks::level_of(standing);
-    let strong = |words: &str, color: Color32| RichText::new(words).font(text_strong(15.0)).color(color);
-    match standing.envelope {
-        None => {
-            ui.label(strong(&format!("{} · {}", branch.label(), branch.rank(level)), kit::pal::warm_white()));
-        }
-        Some(envelope) => {
-            let font = text_strong(15.0);
-            let words = ui.painter().layout_no_wrap(format!("{} · ", branch.label()), font.clone(), kit::pal::warm_white());
-            let mark = rank_mark(ui.painter(), branch, standing, font, kit::pal::warm_white());
-            let (row, _) = ui.allocate_exact_size(vec2(words.size().x + mark.width() - GAP, words.size().y), Sense::hover());
-            ui.painter().galley(row.min, words.clone(), kit::pal::warm_white());
-            let bar = mark.paint(ui.painter(), row.left_center() + vec2(words.size().x, 0.0));
-            classified_hover(ui, bar);
-            ui.label(strong(envelope.unit(branch), kit::pal::mint()));
-        }
-    }
-    if rank.prestige() >= ranks::TITLE_FROM {
-        ui.label(strong(branch.title(), kit::pal::amber()));
-    }
-    if let Some((name, at)) = branch.next(level).filter(|_| next && !rank.is_master()) {
-        ui.label(RichText::new(format!("Next rank: {name} at level {at}")).font(text(14.0)).color(kit::pal::muted()));
-    }
-}
-
 /// The emblem (`size` across) and the level beside a name. Returns how wide
 /// it is; `rank_tag_width` says so beforehand.
 pub(in crate::shell) fn rank_tag(painter: &Painter, left_middle: Pos2, size: f32, standing: &Standing) -> f32 {
@@ -175,166 +147,18 @@ pub struct Levels {
     confirming: bool,
     /// Mr. Walrus's two envelopes, while a Master is at them.
     scene: scene::Envelopes,
+    /// The level the slider looks ahead to, and when it was last moved.
+    peek: Option<(u32, f64)>,
+    /// The buddy's way up the mountain.
+    climb: mountain::Climb,
 }
 
 impl Levels {
     pub fn left(&mut self) {
         self.confirming = false;
         self.scene = Default::default();
-    }
-
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk) -> Option<Nav> {
-        let mut nav = None;
-        egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
-            kit::page_scroll(ui, |ui| {
-                let who = Who::of(desk.settings.get());
-                nav = header(ui, Page::Levels, "For showing off", "Levels", desk.igloo.get(), &who);
-                // Emblem beside the buttons where there is room, above them where not.
-                // The long button has to fit its half, and the card's own
-                // margins the page, or it stands off to the right.
-                let by = kit::fit::flowing(ui);
-                let wide = ui.available_width() >= 1000.0 * by;
-                let width = (ui.available_width() - 2.0 * space::XL).min(by * if wide { 960.0 } else { 700.0 });
-                let side = (ui.available_width() - width) / 2.0;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    ui.add_space(side);
-                    ui.vertical(|ui| {
-                        ui.set_width(width);
-                        if self.scene.plays(ui, desk) {
-                            kit::card(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.vertical_centered(|ui| self.scene.show(ui, desk));
-                            });
-                            ui.add_space(space::M);
-                        }
-                        kit::card(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            if wide {
-                                ui.horizontal(|ui| {
-                                    // The emblem needs less than the words do.
-                                    let emblem = 300.0 * by;
-                                    let rest = ui.available_width() - space::XL - emblem;
-                                    ui.spacing_mut().item_spacing.x = space::XL;
-                                    ui.vertical(|ui| {
-                                        ui.set_width(emblem);
-                                        ui.vertical_centered(|ui| {
-                                            ui.add_space(space::M);
-                                            Levels::badge(ui, desk, 260.0);
-                                        });
-                                    });
-                                    ui.vertical(|ui| {
-                                        ui.set_width(rest);
-                                        ui.vertical_centered(|ui| self.words(ui, desk));
-                                    });
-                                });
-                            } else {
-                                ui.vertical_centered(|ui| {
-                                    Levels::badge(ui, desk, if ui.ctx().content_rect().height() >= 760.0 { 240.0 } else { 160.0 });
-                                    ui.add_space(space::S);
-                                    self.words(ui, desk);
-                                });
-                            }
-                        });
-                    });
-                });
-            });
-        });
-        nav
-    }
-
-    fn badge(ui: &mut egui::Ui, desk: &Desk, size: f32) {
-        let rank = desk.igloo.get().rank;
-        let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-        // The Master's head turns, where the page may move.
-        let time = (rank.is_master() && desk.moves && kit::smooth::watched(ui.ctx())).then(|| ui.input(|i| i.time));
-        if time.is_some() && ui.is_rect_visible(rect) {
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / badge::FRAMES));
-        }
-        moving_emblem(ui.painter(), rect, &rank, time);
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Your emblem"));
-    }
-
-    fn words(&mut self, ui: &mut egui::Ui, desk: &mut Desk) {
-        let save = desk.igloo.get().clone();
-        let rank = save.rank;
-        let muted = |ui: &mut egui::Ui, words: &str| {
-            ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::muted()));
-        };
-        let title = match () {
-            _ if rank.is_master() => words(&rules::standing(&save)),
-            _ => format!("Level {}", rank.level()),
-        };
-        ui.label(RichText::new(title).font(text_strong(24.0)).color(kit::pal::warm_white()));
-        if !rank.is_master() {
-            if rank.prestige() > 0 {
-                ui.label(RichText::new(format!("Prestige {}", rank.prestige())).font(text_strong(15.0)).color(kit::pal::amber()));
-            }
-            ui.add_space(space::XS);
-            let (bar, _) = ui.allocate_exact_size(vec2(280.0_f32.min(ui.available_width()), 6.0), Sense::hover());
-            ui.painter().line_segment([bar.left_center(), bar.right_center()], Stroke::new(3.0, kit::look().track));
-            let full = rank.level() as f32 / TOP as f32;
-            kit::paint::neon_line(ui.painter(), vec![bar.left_center(), bar.left_center() + vec2(bar.width() * full, 0.0)], 3.0, kit::accent());
-            muted(ui, &format!("{} of {TOP}", rank.level()));
-        }
-        ui.add_space(space::S);
-        service(ui, &rules::standing(&save), Who::of(desk.settings.get()).dressed.buddy.species, true);
-        ui.add_space(space::M);
-        if rules::can_prestige(&save) {
-            self.prestige(ui, desk);
-        } else {
-            self.confirming = false;
-            let one = rules::next_price(&save).unwrap_or(Shells::MAX);
-            let label = format!("Buy one level · {} shells", one.words());
-            if kit::secondary_button(ui, &label, save.shells >= one) {
-                desk.igloo.update(|s| rules::buy(s, 1));
-            }
-            ui.add_space(space::XS);
-            let most = rules::most(&save);
-            let label = match rules::price_for(&save, most).filter(|_| most > 0) {
-                Some(price) => format!("Buy as many as I can ({most}) · {} shells", price.words()),
-                None => "Buy as many as I can (0)".to_owned(),
-            };
-            if kit::primary_button(ui, &label, most > 0) {
-                desk.igloo.update(|s| rules::buy(s, most));
-            }
-        }
-        ui.add_space(space::M);
-        muted(ui, "Levels are only for showing off.");
-    }
-
-    /// At the top of a climb: the button, then "really?" in its place.
-    fn prestige(&mut self, ui: &mut egui::Ui, desk: &mut Desk) {
-        let now = desk.igloo.get().rank.prestige();
-        if !self.confirming {
-            if kit::primary_button(ui, "Prestige", true) {
-                self.confirming = true;
-            }
-            return;
-        }
-        let prices = if now + 1 < PRESTIGES {
-            "Levels will cost ten million times more than before."
-        } else {
-            "This is the last prestige. After it every level costs the same."
-        };
-        for words in [
-            format!("Prestige {}: back to level 1, with a new emblem.", now + 1),
-            format!("Your village earns 10% more for good (now +{}%).", now * 10),
-            prices.to_owned(),
-            "Your shells, your village and your Snow Market things stay as they are.".to_owned(),
-        ] {
-            ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::text()));
-        }
-        ui.add_space(space::S);
-        kit::centred_row(ui, "prestige", |ui| {
-            if kit::primary_button(ui, "Yes, prestige", true) {
-                desk.igloo.update(rules::prestige);
-                self.confirming = false;
-            }
-            if kit::secondary_button(ui, "Not yet", true) {
-                self.confirming = false;
-            }
-        });
+        self.peek = None;
+        self.climb = Default::default();
     }
 }
 
@@ -358,6 +182,7 @@ impl Levels {
         });
         self.scene = scene::Envelopes::preview(words);
         self.confirming = confirm;
+        self.peek = None;
         true
     }
 }
@@ -431,4 +256,29 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn levels_fits_every_window() {
+        let mut settings = super::super::tests::settings();
+        settings.update(|s| s.buddy.name = "Wwwwwwwwwwwwwwwwwwww".into());
+        let mut notes = Notifications::default();
+        let mut igloo = Igloo::open(None, "test");
+        let mut page = Levels::default();
+        let states = [
+            ("Levels, just started", vec!["level-1"], 0),
+            ("Levels, shells to spend", vec!["level-23", "prestige-5"], 40),
+            ("Levels, before a prestige", vec!["level-confirm", "prestige-9"], 40),
+            ("Levels, a Master past the envelopes", vec!["master-123456789", "envelope-eagle"], 40),
+            ("Levels, a Master at the envelopes", vec!["master-3", "envelope-ask"], 40),
+        ];
+        for (name, words, ten) in states {
+            page.preview(&words, &mut igloo);
+            igloo.update(|s| s.shells = if ten == 0 { Shells::ZERO } else { Shells::pow10(ten) });
+            crate::shell::sizes::fits(name, |ui| {
+                let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: false, village: &mut Default::default() };
+                page.show(ui, &mut desk);
+            });
+        }
+    }
+
 }

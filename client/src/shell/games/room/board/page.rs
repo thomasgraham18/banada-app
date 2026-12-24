@@ -527,9 +527,9 @@ impl Side {
         let size = full * who.dressed.relative_size();
         let pose = Pose { play: Some((Play::Sleep, if watched { time } else { 0.0 })), ..Pose::default() };
         art::paint_stage(&painter, &who.dressed, buddy::standing(&who.dressed, ground, fit.len(size)), fit.len(full), pose, None);
-        let more = fit.two_lines(&painter, middle, top + 430.0, Align::Center, text, 30.0, pal::text(), text_wide, "The server didn't answer. The boards are kept there.");
+        let more = fit.two_lines(&painter, middle, top + 450.0, Align::Center, text, 30.0, pal::text(), text_wide, "The server didn't answer. The boards are kept there.");
         let again = [Part::Words("Try again")];
-        if fit.button(ui, fit.rect(middle - 120.0, top + 476.0 + more, 240.0, 74.0), &Button::lit("Try again", &again)).clicked() {
+        if fit.button(ui, fit.rect(middle - 120.0, top + 496.0 + more, 240.0, 74.0), &Button::lit("Try again", &again)).clicked() {
             self.got.remove(self.pick);
             ui.ctx().request_repaint();
         }
