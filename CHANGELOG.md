@@ -11,7 +11,7 @@ Semantic Versioning.
 
 ### Added
 - **Drag your chips** at Igloo 21: from the rack onto your bet or a side bet, or a bet off the table. A
-  right click takes the top chip back.
+  right click takes the top chip back. Picking chips up and putting them down has the table's chip sounds.
 - The rack has five chips now. A click picks a chip up, and a click on the picked one puts it down, so you
   can look through them.
 - The chips are redrawn: the squares run straight down the sides and stacks sit flush.

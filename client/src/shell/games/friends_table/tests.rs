@@ -519,6 +519,7 @@ fn the_book_line_is_at_the_friends_table_until_switched_off() {
 
 #[test]
 fn a_chip_is_dragged_onto_your_bet_and_the_bet_off_again() {
+    use crate::services::card_sounds::{self, Cue};
     use crate::shell::games::full_table::{Place, Places};
     let mut rig = Rig::new("betting");
     rig.settle();
@@ -531,8 +532,11 @@ fn a_chip_is_dragged_onto_your_bet_and_the_bet_off_again() {
         rig.send(vec![button(to, egui::PointerButton::Primary, false)]);
     };
     let before = rig.table.bet.main;
+    card_sounds::waiting();
     drag(&mut rig, p.at(p.rack_chip(1)), ring);
     assert_eq!((rig.table.bet.main, rig.table.bet.picked), (before + 10, 1));
+    // Heard as it leaves the rack and again as it lands.
+    assert_eq!(card_sounds::waiting().iter().map(|h| h.1).collect::<Vec<_>>(), [Cue::Bet, Cue::Bet]);
     rig.send(vec![egui::Event::PointerMoved(ring), button(ring, egui::PointerButton::Secondary, true)]);
     rig.send(vec![button(ring, egui::PointerButton::Secondary, false)]);
     assert!(rig.table.bet.main < before + 10);

@@ -6,6 +6,8 @@
 
 use eframe::egui::{self, vec2, Color32, CursorIcon, Painter, Pos2, Shape};
 
+use crate::services::card_sounds::{self, Cue};
+
 use super::{
     chips,
     draw::{self, ink, rgba, Xf},
@@ -124,8 +126,13 @@ impl Scene {
         }
         let drag = self.drag.as_mut()?;
         if let Some(p) = pointer {
+            let was = drag.moving;
             drag.at = p;
             drag.moving |= p.distance(drag.origin) > SLACK;
+            if drag.moving && !was {
+                // Chips leave the table or the rack.
+                card_sounds::play(Cue::Bet, ui.input(|i| i.time));
+            }
         }
         let Drag { held, at: p, moving, .. } = *drag;
         if !down || !look.open {

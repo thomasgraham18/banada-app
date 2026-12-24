@@ -12,7 +12,10 @@ use super::{
     places::{Move, Places},
     Scene,
 };
-use crate::shell::games::tabletop as top;
+use crate::{
+    services::card_sounds::{self, Cue},
+    shell::games::tabletop as top,
+};
 
 /// The rack's lift: quick, and a little past where it stops.
 const LIFT: [f32; 4] = [0.3, 1.6, 0.5, 1.0];
@@ -74,6 +77,11 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
         draw::paint(ui.painter(), shapes, Xf { scale: Vec2::splat(at.y), shift: vec2(0.0, places.len(at.x)), alpha, ..Xf::about(centre) });
         if response.clicked() && enabled && near(response.interact_pointer_pos()) {
             clicked = Some(i);
+            // Picked up. A click on the picked chip puts it down, which is
+            // heard where it lands.
+            if !on {
+                card_sounds::play(Cue::Bet, ui.input(|i| i.time));
+            }
         }
     }
     clicked
