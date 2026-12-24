@@ -1097,7 +1097,7 @@ mod tests {
         let news = PackNews { pack: "Banada SMP".into(), version: "2".into(), verb: Verb::Updated, t: 100 };
         // A cut one never goes out, whatever an old save says.
         let card = || pc().filter(|_| !cut(Cut::PcCard));
-        let told = Some(news.clone()).filter(|_| !cut(Cut::PackActivity));
+        let told = (!cut(Cut::PackActivity)).then(|| news.clone());
         let mut settings = Settings { pack_news: Some(news.clone()), ..Settings::default() };
         let shared = |settings: &Settings, appear_offline, now| {
             let mut post = CardPost { card: Some(friend("Me", true).card), appear_offline, ..CardPost::default() };

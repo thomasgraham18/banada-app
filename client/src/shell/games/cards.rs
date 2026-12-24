@@ -379,10 +379,8 @@ impl Cards {
                     }
                 }
             }
-            if self.rules {
-                if self.rules_panel(ui, under, mode, desk.settings) {
-                    nav = Some(Nav::Go(Page::Fair));
-                }
+            if self.rules && self.rules_panel(ui, under, mode, desk.settings) {
+                nav = Some(Nav::Go(Page::Fair));
             }
         });
         nav
