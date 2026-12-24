@@ -14,6 +14,7 @@ Semantic Versioning.
   or click a thing and then a place. Drop one on another to swap them. "Your things" puts them out and away.
 
 ### Changed
+- The first time the lights come on for a new buddy, it is Home's own village that lights up, and Come in walks you into it.
 - **Home is now one village.** With a buddy, your bear igloo, your friends' little igloos, the
   village's buildings and everything you have set out share one place that fills the page. Click a
   friend's igloo for their card. Each friend keeps their spot.
@@ -21,8 +22,9 @@ Semantic Versioning.
   village. Six things from the owner's stall can stand on the ground, plus one in the sky. Friends see the two
   village things you put out last.
 - **Play is the Minecraft sign** that hangs over the village, and what's new is in short lines under
-  the greeting, each one clickable. The buttons for Mods, Files and the rest run along the bottom,
-  and longer things, like the owner's message and Updates, are further down the page.
+  the greeting, each one clickable. So are updates, downloads and requests that
+  wait. The row of buttons is gone, because everything on it is in the sidebar. Longer things, like the
+  owner's message, are further down the page.
 - **Brick by Brick fits your screen** like the other new pages: the same page at every size, calmer, and on a wide screen the island gets the room.
 - **Tap the ice:** a giant block in the middle of the island is what you tap now. It cracks as you go and bursts when the crew starts earning double.
 - **Brick by Brick's village is an island:** every building stands on its own spot with its name and what it gives, the next one is staked out, your friends' igloos are round the square and Hunter has a work site of his own.

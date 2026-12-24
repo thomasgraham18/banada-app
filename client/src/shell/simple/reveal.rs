@@ -165,11 +165,10 @@ impl App {
         let mut over = ui.new_child(egui::UiBuilder::new().id_salt("reveal-village").max_rect(beside));
         over.set_clip_rect(beside.intersect(over.clip_rect()));
         buddy::village::show(&mut over, &mut self.buddy, &mut self.settings, &seen, &plots, &layout, Some(clear));
-        // Where Home has its tiles: their band, still empty.
-        if layout.strip.height > 0.0 {
-            let band = Rect::from_min_max(pos2(beside.left(), layout.scene.bottom()), beside.max);
-            over.painter().rect_filled(band, 0, kit::look().ground);
-            over.painter().hline(band.x_range(), band.top(), Stroke::new(2.0, kit::accent().gamma_multiply(0.5)));
+        // Under a very tall window's village, where Home goes on: still empty.
+        let under = Rect::from_min_max(pos2(beside.left(), layout.scene.bottom()), beside.max);
+        if under.is_positive() {
+            over.painter().rect_filled(under, 0, kit::look().ground);
         }
         layout.rect(scene::HOME, sticker::Sticker::IglooAwake.size())
     }

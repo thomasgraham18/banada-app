@@ -141,17 +141,19 @@ fn drifts(out: &mut String, layout: &Layout, p: &Palette) {
     ];
     let mut scatter = Scatter::new(88);
     let mut spots: Vec<(f32, f32)> = AT.to_vec();
+    let sky = layout.lift;
     // A tall picture has more open snow below.
     if layout.between.0 == 1 {
         for _ in 0..9 {
             spots.push((
                 1500.0 + scatter.next() * (layout.map.x - 1600.0),
-                1450.0 + layout.lift + scatter.next() * (layout.map.y - layout.lift - 1500.0),
+                1450.0 + scatter.next() * (layout.map.y - sky - 1500.0),
             ));
         }
     }
     for (x, y) in spots {
         let w = 150.0 * depth(y) * scatter.between(0.7, 1.6);
+        let y = y + sky;
         let crest = format!("M{} {y}Q{} {} {} {}", x - w, x - w * 0.3, y - w * 0.2, x + w * 0.2, y - w * 0.08);
         out.push_str(&format!(
             r#"<path d="{crest}T{} {y}Q{} {} {} {y}Z" fill="{}" opacity=".3"/><path d="{crest}" stroke="{}" stroke-width="2.5" fill="none" opacity=".4" stroke-linecap="round"/>"#,

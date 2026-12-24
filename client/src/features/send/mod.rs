@@ -208,6 +208,16 @@ impl Feature for SendFiles {
         kit::Icon::Upload
     }
 
+    fn news(&self) -> Option<String> {
+        if self.running.is_some() {
+            return Some(format!("Sending files to {}", self.owner()));
+        }
+        match self.outbox.waiting().count() {
+            0 => None,
+            n => Some(format!("{} not sent yet", plural(n, "file"))),
+        }
+    }
+
     fn card(&self) -> Card {
         Card {
             title: "Send files".into(),

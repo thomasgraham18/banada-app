@@ -1,14 +1,14 @@
-//! Home with a buddy: the village fills the page, with the news, the sign and
-//! the strip on it, and everything larger below, by scrolling.
+//! Home with a buddy: the village fills the page, with the news, and the
+//! sign on it, and everything larger below, by scrolling.
 
 use banada_ui::{
     self as kit,
-    scene::{Layout, Strip},
+    scene::Layout,
     space,
 };
 use eframe::egui::{self, pos2, vec2, CursorIcon, Rect, Sense};
 
-use super::{below, greeting, news, sign, strip, Do, Home, Section};
+use super::{below, greeting, news, sign, Do, Home, Section};
 use crate::shell::{buddy, hosts, page_frame, sign_in, Nav};
 
 /// The chevron that says there is more below.
@@ -17,6 +17,8 @@ const MORE: egui::Vec2 = vec2(40.0, 24.0);
 const ARRANGE: egui::Vec2 = vec2(96.0, 30.0);
 /// Wide and high enough for more lines of news.
 const BIG: (f32, f32) = (1600.0, 900.0);
+/// This much of what is below in view, and it needs no arrow.
+const SEEN: f32 = 120.0;
 
 pub(super) fn show(ui: &mut egui::Ui, home: &mut Home) -> Option<Nav> {
     let mut nav = None;
@@ -31,17 +33,21 @@ pub(super) fn show(ui: &mut egui::Ui, home: &mut Home) -> Option<Nav> {
         }
         page.show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            // The first screen is the village and its strip, exactly. What is
-            // placed on it doesn't move what comes below.
-            let (first, _) = ui.allocate_exact_size(panel, Sense::hover());
+            // The first screen is the village, exactly; a very tall one has
+            // room under it for the start of the rest. What is placed on it
+            // doesn't move what comes below.
+            let screen = Rect::from_min_size(ui.cursor().min, panel);
+            let plots = buddy::village::plots(home.cx.settings, home.friends);
+            let layout = Layout::at_comfort(screen, plots.count, kit::fit::comfort(ui.ctx()));
+            let (first, _) = ui.allocate_exact_size(layout.scene.size(), Sense::hover());
             let mut over = ui.new_child(egui::UiBuilder::new().id_salt("home-village").max_rect(first));
-            let top = first_screen(&mut over, home, first);
+            let top = first_screen(&mut over, home, &plots, &layout);
             nav = top.nav;
             // Nothing below can be reached while arranging.
             if home.buddy.arranging.is_some() {
                 return;
             }
-            if let Some(go) = below_the_strip(ui, home, first, top.rest, top.scroll, top.tiles) {
+            if let Some(go) = below_the_village(ui, home, first, top.rest, top.scroll) {
                 nav = Some(go);
             }
         });
@@ -56,14 +62,10 @@ struct Top {
     rest: Vec<news::Line>,
     /// The part asked for.
     scroll: Option<Section>,
-    /// The strip had no room: its tiles come below.
-    tiles: bool,
 }
 
-fn first_screen(ui: &mut egui::Ui, home: &mut Home, first: Rect) -> Top {
+fn first_screen(ui: &mut egui::Ui, home: &mut Home, plots: &buddy::village::order::Plots, layout: &Layout) -> Top {
     let mut nav = None;
-    let plots = buddy::village::plots(home.cx.settings, home.friends);
-    let layout = Layout::at_comfort(first, plots.count, kit::fit::comfort(ui.ctx()));
     let owner = home.content.owner().unwrap_or("the owner").to_owned();
     let seen = buddy::village::Seen {
         igloo: home.igloo,
@@ -74,24 +76,25 @@ fn first_screen(ui: &mut egui::Ui, home: &mut Home, first: Rect) -> Top {
         playing: home.playing,
         burst: home.burst.clone(),
     };
-    if let Some(go) = buddy::village::show(ui, home.buddy, home.cx.settings, &seen, &plots, &layout, None) {
+    if let Some(go) = buddy::village::show(ui, home.buddy, home.cx.settings, &seen, plots, layout, None) {
         nav = Some(go);
     }
 
-    let band = Rect::from_min_max(pos2(first.left(), layout.scene.bottom()), first.max);
-    let mut asked = if layout.strip.height > 0.0 { strip::show(ui, band, layout.strip, home.features) } else { None };
+    let mut asked = None;
     let mut rest = Vec::new();
     if home.buddy.arranging.is_some() {
-        arranging_words(ui, home, &layout);
+        arranging_words(ui, home, layout);
     } else {
-        let (shown, other) = greeting_and_sign(ui, home, &layout, first, &seen);
+        let (shown, other) = greeting_and_sign(ui, home, layout, &seen);
         rest = other;
-        asked = shown.or(asked);
+        asked = shown;
         if !crate::games::yard::owned(home.igloo, &crate::shell::games::stall_on_hand(home.stall)).is_empty() {
-            arrange_button(ui, home, &layout);
+            arrange_button(ui, home, layout);
         }
-        // There is more below, until the page has been scrolled to it.
-        if first.top() >= ui.clip_rect().top() - 1.0 && more_below(ui, layout.clear_at_foot(MORE.x, 16.0)) {
+        // There is more below, until it is seen: the page has been scrolled to
+        // it, or is tall enough.
+        let seen = layout.area.bottom() - layout.scene.bottom() > SEEN;
+        if !seen && layout.scene.top() >= ui.clip_rect().top() - 1.0 && more_below(ui, layout.clear_at_foot(MORE.x, 16.0)) {
             asked = Some(Do::Below(Section::More));
         }
     }
@@ -104,12 +107,12 @@ fn first_screen(ui: &mut egui::Ui, home: &mut Home, first: Rect) -> Top {
         Some(Do::Below(section)) => Some(section),
         None => None,
     };
-    Top { nav, rest, scroll, tiles: layout.strip.height <= 0.0 }
+    Top { nav, rest, scroll }
 }
 
 /// The greeting and the news at the top left, and the sign at the top right.
 /// Returns what was asked for, and the news there was no room for.
-fn greeting_and_sign(ui: &mut egui::Ui, home: &mut Home, layout: &Layout, first: Rect, seen: &buddy::village::Seen) -> (Option<Do>, Vec<news::Line>) {
+fn greeting_and_sign(ui: &mut egui::Ui, home: &mut Home, layout: &Layout, seen: &buddy::village::Seen) -> (Option<Do>, Vec<news::Line>) {
     let friends = home.friends.others();
     let settings = home.cx.settings.get();
     let name = settings.buddy.name.clone();
@@ -117,11 +120,17 @@ fn greeting_and_sign(ui: &mut egui::Ui, home: &mut Home, layout: &Layout, first:
     let sign_in = sign_in::offered(settings) && settings.account.is_none();
     let made = home.haul.map(|made| made.words().to_string());
     let ruling = home.buddy.talk.home.as_ref().map(|r| r.words.clone());
+    let updates: Vec<_> = home.features.iter().enumerate().flat_map(|(i, f)| f.updates().into_iter().map(move |u| (i, u))).collect();
+    // What an update being fetched says already isn't said twice.
+    let fetching = |i: usize| updates.iter().any(|(of, u)| *of == i && u.busy.is_some());
+    let work = home.features.iter().enumerate().filter(|(i, _)| !fetching(*i)).filter_map(|(i, f)| Some((i, f.news()?))).collect();
     let facts = news::Facts {
         here: friends.iter().filter(|f| f.here).count(),
         friends: friends.len(),
         welcome: home.buddy.welcome.then_some(name.as_str()),
         parcel: home.parcel.is_some(),
+        updates,
+        work,
         jams: hosts(friends).into_iter().map(|(_, who, link)| (who, link)).collect(),
         hosting: home.hosting,
         haul: made,
@@ -131,7 +140,7 @@ fn greeting_and_sign(ui: &mut egui::Ui, home: &mut Home, layout: &Layout, first:
         sign_in: sign_in.then_some(name.as_str()),
         firework: buddy::village::firework_from(seen, &me, &name),
     };
-    let big = first.width() >= BIG.0 && first.height() >= BIG.1;
+    let big = layout.area.width() >= BIG.0 && layout.area.height() >= BIG.1;
     let (shown, rest) = news::split(news::lines(facts), if big { 5 } else { 3 });
     let hello = if friends.is_empty() { "Welcome home" } else { greeting(crate::services::local_hour()) };
     let under = heading(ui, layout, hello);
@@ -200,19 +209,9 @@ fn more_below(ui: &mut egui::Ui, at: egui::Pos2) -> bool {
     more.clicked()
 }
 
-fn below_the_strip(ui: &mut egui::Ui, home: &mut Home, first: Rect, rest: Vec<news::Line>, scroll: Option<Section>, tiles: bool) -> Option<Nav> {
+fn below_the_village(ui: &mut egui::Ui, home: &mut Home, first: Rect, rest: Vec<news::Line>, scroll: Option<Section>) -> Option<Nav> {
     let mut nav = None;
     let start = ui.cursor().top();
-    if tiles {
-        let high = strip::height_below(home.features, first.width());
-        let (band, _) = ui.allocate_exact_size(vec2(first.width(), high), Sense::hover());
-        let low = Strip { height: high, cards: false, columns: 1 };
-        match strip::show(ui, band, low, home.features) {
-            Some(Do::Nav(go)) => nav = Some(go),
-            Some(Do::Below(Section::Updates)) => home.buddy.show_updates = true,
-            _ => {}
-        }
-    }
     if scroll == Some(Section::More) {
         let top = Rect::from_min_size(pos2(first.left(), start), vec2(1.0, first.height() * 0.7));
         ui.scroll_to_rect(top, Some(egui::Align::Max));
@@ -238,7 +237,7 @@ fn news_column(layout: &Layout) -> (egui::Pos2, f32, f32) {
     (corner, size, wide)
 }
 
-/// The larger things, under the strip. `rest`: the news there was no room
+/// The larger things, under the village. `rest`: the news there was no room
 /// for; `scroll`: the part asked for from above.
 fn rest_of_home(ui: &mut egui::Ui, home: &mut Home, rest: Vec<news::Line>, mut scroll: Option<Section>) -> Option<Nav> {
     let mut nav = None;
@@ -332,7 +331,10 @@ mod tests {
                     // The buddy's feet. (The scene's own things: `banada_ui::scene`.)
                     let pal = layout.to_screen(scene::PAL.group, scene::PAL.x, scene::PAL.y);
                     assert!(layout.scene.contains(pal), "{at}: the buddy at {pal:?}");
-                    assert!(layout.strip.height == 0.0 || layout.scene.bottom() + layout.strip.height <= area.bottom() + 1.0, "{at}");
+                    // No bare edge under it: it fills the page, or there is
+                    // room for the start of what is below.
+                    let under = area.bottom() - layout.scene.bottom();
+                    assert!((-1.0..=1.0).contains(&under) || under > SEEN, "{at}: {under} left");
                 }
             }
         }
