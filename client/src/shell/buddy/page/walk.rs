@@ -129,7 +129,7 @@ pub(super) fn behind(ui: &mut egui::Ui, fit: Fit, x: f32, width: f32, ground: f3
             Stage::Fledgling => "First hat",
             _ => "Full size",
         };
-        let name = stage.name(me.dressed.buddy.species);
+        let name = me.dressed.stage_name(stage);
         caption(fit, &painter, middle, ground, each - 8.0, name, under, kit::pal::muted());
         told(ui, fit, (middle, ground - high / 2.0), (high, high), ("age", i), &format!("{name}: {}", stage.brings()));
     }
@@ -183,7 +183,7 @@ pub(super) fn ahead(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Ahead,
     // Under the middle of the ice.
     let x = to - tall * 0.55;
     dot(fit, &painter, x, ground, amber);
-    let name = next.name(d.buddy.species);
+    let name = d.stage_name(next);
     let far = away(next, days, points);
     // Its words stay on the page.
     let middle = x.min(to - 90.0);
@@ -202,7 +202,7 @@ pub(super) fn title(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, me: &Me) {
             "{} of {} points to {}. Doing things together gets there sooner.",
             thousands(points),
             thousands(next.from_points().max(points)),
-            next.name(me.dressed.buddy.species)
+            me.dressed.stage_name(next)
         ),
         None => format!("{} points together.", thousands(points)),
     };

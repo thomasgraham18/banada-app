@@ -45,6 +45,8 @@ pub struct Persona {
     pub points: u32,
     /// A buddy and rank picked for them, in place of hatching one.
     pub chosen: Option<Chosen>,
+    /// What that buddy is called.
+    pub buddy_name: String,
 }
 
 /// The pretend site while it runs. Dropping it stops both servers.
@@ -61,7 +63,7 @@ impl PretendSite {
 
     /// What Banada is told (`pretend.json`).
     pub fn told(&self, persona: &Persona) -> Pretend {
-        Pretend { port: self.port(), name: persona.name.clone(), signed_in: persona.signed_in, points: persona.points, chosen: persona.chosen }
+        Pretend { port: self.port(), name: persona.name.clone(), signed_in: persona.signed_in, points: persona.points, chosen: persona.chosen, buddy_name: persona.buddy_name.clone() }
     }
 
     /// The owner lets the pretend friend in while they wait. Works once they
@@ -232,7 +234,7 @@ mod tests {
         let listed = |dir: &Path| fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>();
         let before = listed(&real);
 
-        let persona = Persona { name: "Sam Stranger".into(), role: None, signed_in: false, let_in: false, access_control: true, points: 0, chosen: None };
+        let persona = Persona { name: "Sam Stranger".into(), role: None, signed_in: false, let_in: false, access_control: true, points: 0, chosen: None, buddy_name: String::new() };
         let site = start(&real.join("site"), &real, &work, &persona).unwrap();
         assert!(!sign_in(&site).approved, "no role: they wait");
         site.let_in().unwrap();

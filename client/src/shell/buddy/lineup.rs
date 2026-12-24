@@ -152,6 +152,11 @@ pub(super) struct Place<'a> {
 }
 
 impl Place<'_> {
+    /// Their level as it is shown; `standing` is the real one, to rank by.
+    pub(super) fn shown(&self) -> Option<Standing> {
+        self.card.shown(self.standing)
+    }
+
     /// The line under its name.
     pub(super) fn doing(&self) -> Option<&'static str> {
         match () {
@@ -314,7 +319,7 @@ pub(super) fn progress(ui: &mut egui::Ui, place: &Place, d: &Dressed) {
     ui.set_max_width(260.0);
     let b = d.buddy;
     ui.label(RichText::new(&place.card.name).font(text_strong(15.0)).color(kit::pal::warm_white()));
-    ui.label(RichText::new(format!("{} · {}", b.species.label(), b.temper.label().to_lowercase())).color(kit::pal::muted()));
+    ui.label(RichText::new(format!("{} · {}", d.animal(), b.temper.label().to_lowercase())).color(kit::pal::muted()));
     for line in facts(place.card, d) {
         ui.label(RichText::new(line).color(kit::pal::text()));
     }
@@ -333,7 +338,7 @@ pub fn days_until(next: Stage, days: u32, points: u32) -> usize {
 fn facts(card: &Card, d: &Dressed) -> Vec<String> {
     let mut lines = vec![format!("{} · day {}", d.age_name(), card.days.max(1))];
     if let Some(next) = d.stage.next().filter(|_| !d.night) {
-        lines.push(format!("{} in {} or sooner", next.name(d.buddy.species), kit::plural(days_until(next, card.days, growth(card.days, card.extra)), "day")));
+        lines.push(format!("{} in {} or sooner", d.stage_name(next), kit::plural(days_until(next, card.days, growth(card.days, card.extra)), "day")));
     }
     if !card.feats.is_empty() {
         let won: Vec<Feat> = Feat::ALL.iter().copied().filter(|f| card.feats.iter().any(|w| w == f.word())).collect();

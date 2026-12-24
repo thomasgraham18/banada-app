@@ -576,7 +576,7 @@ impl FriendsTable {
             return None;
         }
         Some(match friends.iter().find(|f| f.key == chair.key) {
-            Some(f) => Face { buddy: Some(Dressed { crown: f.crown || f.night_crown, star: f.night_crown, ..Dressed::from_card(&f.card) }), pal: f.card.name.clone(), owner: lineup::owner(f).to_owned(), standing: f.standing, named: true },
+            Some(f) => Face { buddy: Some(Dressed { crown: f.crown || f.night_crown, star: f.night_crown, ..Dressed::from_card(&f.card) }), pal: f.card.name.clone(), owner: lineup::owner(f).to_owned(), standing: f.card.shown(f.standing), named: true },
             None => Face { buddy: None, pal: "A buddy".into(), owner: "A friend".into(), standing: None, named: false },
         })
     }

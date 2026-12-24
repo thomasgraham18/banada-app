@@ -3,7 +3,10 @@
 //! Props and scenery are the approved boards' SVG; hats and achievements are stickers.
 
 use crate::sticker::Sticker;
-use banada_core::buddy::{Buddy, Card, Feat, Glow, Stage, Worn};
+use banada_core::{
+    buddy::{Buddy, Card, Feat, Glow, Stage, Worn},
+    ranks::Branch,
+};
 use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Vec2};
 use serde::{Deserialize, Serialize};
 
@@ -141,12 +144,14 @@ pub struct Dressed {
     pub alien: bool,
     /// Painted in one of the other three ways (1 to 3), as an elder; 0: none.
     pub look: u8,
+    /// A branch worn instead of its animal's; `branch()` says which it has.
+    pub worn_branch: Option<Branch>,
 }
 
 impl Dressed {
     /// Grown up, no hat: how it is shown on the drop.
     pub fn plain(buddy: Buddy) -> Self {
-        Dressed { buddy, stage: Stage::Grown, hat: None, wear: None, night: false, crown: false, star: false, alien: false, look: 0 }
+        Dressed { buddy, stage: Stage::Grown, hat: None, wear: None, night: false, crown: false, star: false, alien: false, look: 0, worn_branch: None }
     }
 
     /// A friend's, from the lineup.
@@ -160,7 +165,7 @@ impl Dressed {
     /// With what the owner put on it for show.
     pub fn worn(self, worn: Option<Worn>) -> Self {
         let Some(worn) = worn else { return self };
-        Dressed { alien: worn.alien, look: worn.look, night: self.night || worn.look > 0, ..self }
+        Dressed { alien: worn.alien, look: worn.look, worn_branch: worn.branch, night: self.night || worn.look > 0, ..self }
     }
 
     /// Its size next to a grown one (the "Growing up" board: 56, 84, 116, 132).
@@ -177,13 +182,33 @@ impl Dressed {
         age * (buddy3d::size(self) / usual).sqrt()
     }
 
+    /// The branch it serves in, as shown.
+    pub fn branch(&self) -> Branch {
+        self.worn_branch.unwrap_or_else(|| Branch::of(self.buddy.species))
+    }
+
+    /// What people read for its animal.
+    pub fn animal(&self) -> &'static str {
+        if self.alien { "Alien" } else { self.buddy.species.label() }
+    }
+
+    /// What its age at `stage` is called: "Owlet", "Grown fox".
+    pub fn stage_name(&self, stage: Stage) -> &'static str {
+        match stage {
+            _ if !self.alien => stage.name(self.buddy.species),
+            Stage::Hatchling => "Little alien",
+            Stage::Fledgling => "Young alien",
+            Stage::Grown => "Grown alien",
+            Stage::Elder => "Elder alien",
+        }
+    }
+
     /// What people read for its age: "Grown fox", "Elder fox", "Starborn fox".
     pub fn age_name(&self) -> String {
-        let species = self.buddy.species;
         if self.night {
-            Stage::Elder.name(species).replacen("Elder", "Starborn", 1)
+            self.stage_name(Stage::Elder).replacen("Elder", "Starborn", 1)
         } else {
-            self.stage.name(species).to_owned()
+            self.stage_name(self.stage).to_owned()
         }
     }
 }
@@ -766,6 +791,16 @@ mod tests {
     use super::*;
     use crate::tokens::GROUND;
     use banada_core::buddy::Species;
+
+    #[test]
+    fn a_buddy_worn_as_the_alien_reads_as_one() {
+        let real = Dressed::plain(Buddy::of("x"));
+        let alien = real.worn(Some(Worn { alien: true, branch: Some(Branch::Navy), ..Worn::default() }));
+        assert_eq!((alien.animal(), alien.age_name(), alien.branch()), ("Alien", "Grown alien".to_owned(), Branch::Navy));
+        let at = |stage, night| Dressed { stage, night, ..alien }.age_name();
+        assert_eq!([at(Stage::Hatchling, false), at(Stage::Fledgling, false), at(Stage::Elder, false), at(Stage::Elder, true)], ["Little alien", "Young alien", "Elder alien", "Starborn alien"]);
+        assert_eq!((real.worn(None), real.branch()), (real, Branch::of(real.buddy.species)));
+    }
 
     #[test]
     fn everything_to_wear_fits_everybody() {

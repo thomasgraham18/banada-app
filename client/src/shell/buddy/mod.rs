@@ -301,6 +301,7 @@ pub fn of(settings: &Settings) -> Dressed {
         star: false,
         alien: false,
         look: 0,
+        worn_branch: None,
     }
     .worn(save.made.worn)
 }
@@ -1361,12 +1362,12 @@ impl BuddyUi {
                     // "Penguin · nosy · grown", not "grown penguin" after "Penguin".
                     let age = match dressed.stage {
                         _ if dressed.night => "starborn",
-                        s if s < Stage::Grown => s.name(b.species),
+                        s if s < Stage::Grown => dressed.stage_name(s),
                         s => s.label(),
                     };
                     ui.label(RichText::new(&save.name).font(text_strong(17.0)).color(kit::pal::warm_white()));
                     ui.label(
-                        RichText::new(format!("{} · {} · {}", b.species.label(), b.temper.label().to_lowercase(), age.to_lowercase()))
+                        RichText::new(format!("{} · {} · {}", dressed.animal(), b.temper.label().to_lowercase(), age.to_lowercase()))
                             .color(kit::pal::muted()),
                     );
                     ui.add_space(space::S);

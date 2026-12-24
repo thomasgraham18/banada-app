@@ -481,7 +481,7 @@ fn done(app: &mut App, page: &mut Page, act: Act) {
             let base = draft::pretend_base();
             let Some(look) = draft.and_then(|d| d.look.as_ref()).or(base.look.as_ref()) else { return };
             let extras: Extras = page.pretend.extras;
-            page.pretend.open(&root, &site, draft::chosen(look, extras));
+            page.pretend.open(&root, &site, draft::chosen(look, extras), &look.name);
             return;
         }
     };

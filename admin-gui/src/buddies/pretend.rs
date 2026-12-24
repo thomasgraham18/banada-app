@@ -49,7 +49,7 @@ impl Drop for Pretend {
 }
 
 fn stranger() -> Persona {
-    Persona { name: "Sam Stranger".into(), role: None, signed_in: false, let_in: false, access_control: true, points: 0, chosen: None }
+    Persona { name: "Sam Stranger".into(), role: None, signed_in: false, let_in: false, access_control: true, points: 0, chosen: None, buddy_name: String::new() }
 }
 
 /// The three ready-made friends.
@@ -128,7 +128,8 @@ impl Pretend {
     }
 
     /// Open Banada as them, with `chosen` unless they are to hatch one.
-    pub fn open(&mut self, workspace: &Path, site: &Path, chosen: Chosen) {
+    pub fn open(&mut self, workspace: &Path, site: &Path, chosen: Chosen, name: &str) {
+        self.persona.buddy_name = name.trim().to_owned();
         self.note = self.start(workspace, site, chosen).err().map(|why| (why, true));
     }
 

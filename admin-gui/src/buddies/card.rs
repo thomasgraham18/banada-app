@@ -171,7 +171,7 @@ fn send_written(small: bool) -> Written {
 fn name(ui: &mut egui::Ui, s: &Shown, at: Rect, draft: &mut Draft) {
     let k = s.k;
     let units = if s.small { 42.0 } else { 66.0 };
-    let editable = !s.pretend && draft.look.is_some();
+    let editable = draft.look.is_some();
     let shown = draft.look.as_ref().map_or_else(|| s.who.to_owned(), |l| l.name.clone());
     let mut size = k.size(units);
     let wide = |size: f32| ui.painter().layout_no_wrap(shown.clone(), script(size), NAME_INK).size().x;
@@ -186,8 +186,9 @@ fn name(ui: &mut egui::Ui, s: &Shown, at: Rect, draft: &mut Draft) {
     let text_at = pos2(at.left(), y - high / 2.0);
     let id = ui.scope_id().with(("buddy-name", s.key));
     banada_ui::paint::glow_galley(ui.painter(), text_at, &galley, NAME_GLOW);
+    // The field would cut off the letters' swings, so it only holds the cursor.
+    ui.painter().galley(text_at, galley.clone(), NAME_INK);
     if !editable {
-        ui.painter().galley(text_at, galley, NAME_INK);
         return;
     }
     let Some(look) = &mut draft.look else { return };
@@ -195,7 +196,7 @@ fn name(ui: &mut egui::Ui, s: &Shown, at: Rect, draft: &mut Draft) {
     let edit = egui::TextEdit::singleline(&mut look.name)
         .id(id)
         .font(font)
-        .text_color(NAME_INK)
+        .text_color(eframe::egui::Color32::TRANSPARENT)
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
         .char_limit(NAME_CHARS)

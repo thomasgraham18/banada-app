@@ -310,7 +310,7 @@ impl Felt<'_> {
         let rank = face.standing.as_ref().map_or(0.0, |st| levels::rank_tag_width(painter, tag_high, st) + 3.0);
         // A long rank tag gives way to the name.
         let rank = if rank + name.size().x > room_at { 0.0 } else { rank };
-        let mark = face.standing.as_ref().zip(face.buddy.as_ref().filter(|_| face.named)).map(|(st, d)| levels::rank_mark(painter, d.buddy.species, st, font.clone(), white));
+        let mark = face.standing.as_ref().zip(face.buddy.as_ref().filter(|_| face.named)).map(|(st, d)| levels::rank_mark(painter, d.branch(), st, font.clone(), white));
         let mark = mark.filter(|m| rank + m.width() + name.size().x <= room_at);
         let before = mark.as_ref().map_or(0.0, levels::RankMark::width);
         let left_of = room_at - rank - before;

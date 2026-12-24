@@ -117,8 +117,6 @@ fn line_of(temper: Temper) -> &'static str {
     }
 }
 
-/// The pretend friend's Banada is told a glow only: the rest comes with its
-/// hatch.
 pub fn colours(ui: &mut egui::Ui, s: &Shown, draft: &mut Draft) {
     let k = s.k;
     let Some(look) = draft.look.clone() else { return };
@@ -147,10 +145,6 @@ pub fn colours(ui: &mut egui::Ui, s: &Shown, draft: &mut Draft) {
         l.glow = g;
     }
     style::after(ui, k);
-    if s.pretend {
-        return;
-    }
-
     let baby = look.stage(natural) == Stage::Hatchling;
     let side = if baby { "A hatchling has one colour, so this shows once it grows" } else { "Beak, nose and feet" };
     style::head(ui, k, "Second colour", side);

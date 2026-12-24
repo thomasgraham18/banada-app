@@ -337,7 +337,7 @@ impl Tile<'_> {
         let (name, under) = self.words(painter, k, wide);
         let mut high = name.size().y + under.map_or(0.0, |u| u.size().y + k.l(4.0)) + k.l(19.0);
         if self.picture > 0.0 {
-            high += k.l(self.picture + 4.0);
+            high += k.l(self.picture + 9.0);
         } else {
             high = high.max(k.l(58.0));
         }
@@ -377,7 +377,7 @@ impl Tile<'_> {
         // With a picture everything stands at the foot; without, in the middle.
         let mut y = if self.picture > 0.0 { rect.bottom() - k.l(10.0) - all } else { rect.center().y - all / 2.0 };
         if let Some(picture) = picture {
-            let art = Rect::from_min_size(pos2(rect.left() + k.l(7.0), y - k.l(4.0 + self.picture)), vec2(rect.width() - k.l(14.0), k.l(self.picture)));
+            let art = Rect::from_min_size(pos2(rect.left() + k.l(7.0), y - k.l(9.0 + self.picture)), vec2(rect.width() - k.l(14.0), k.l(self.picture)));
             let alpha = if matches!(self.tone, Tone::Dim | Tone::TakeDim) { 0.42 } else { 1.0 };
             picture(painter, art, alpha);
         }

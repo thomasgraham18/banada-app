@@ -58,6 +58,8 @@ pub fn chosen(look: &Look, extras: Extras) -> Chosen {
         wear: extras.wear.map(|i| hat_word(i.label())),
         crown: extras.crown,
         glow: look.glow,
+        accent: Some(look.accent),
+        temper: Some(look.temper),
         aura: look.aura.unwrap_or_else(|| Aura::of("pretend")),
         branch: Some(look.branch()).filter(|b| *b != Branch::of(species)),
         level: look.rank.level,

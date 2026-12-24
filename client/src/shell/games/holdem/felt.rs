@@ -358,7 +358,7 @@ impl Felt {
         }
         let color = fade(if turn { kit::pal::cyan() } else { kit::pal::text() });
         // The rank only where the whole name still fits after it.
-        let mark = info.standing.as_ref().zip(info.look.as_ref().filter(|_| info.named)).map(|(s, d)| levels::rank_mark(painter, d.buddy.species, s, font.clone(), color));
+        let mark = info.standing.as_ref().zip(info.look.as_ref().filter(|_| info.named)).map(|(s, d)| levels::rank_mark(painter, d.branch(), s, font.clone(), color));
         let mark = mark.filter(|m| at + m.width() + painter.layout_no_wrap(info.name.clone(), font.clone(), color).size().x <= right);
         if let Some(mark) = mark {
             let width = mark.width();

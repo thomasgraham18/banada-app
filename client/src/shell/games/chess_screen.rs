@@ -11,7 +11,8 @@ mod tests;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use banada_core::{
-    buddy::{Buddy, Species, Standing, Temper},
+    buddy::{Buddy, Standing, Temper},
+    ranks::Branch,
     chess::{
         san,
         table::{Pace, Play, Strength, View},
@@ -219,9 +220,9 @@ fn name_of(view: &View, seats: &[SeatFace], seat: usize) -> String {
 
 /// Whose rank stands before a seat's name: a friend's buddy's, when the name
 /// shown is that buddy's own.
-fn buddy_rank<'a>(view: &View, seats: &'a [SeatFace], seat: usize) -> Option<(Species, &'a Standing)> {
+fn buddy_rank<'a>(view: &View, seats: &'a [SeatFace], seat: usize) -> Option<(Branch, &'a Standing)> {
     let face = seats.get(seat).filter(|f| f.buddy && view.strength != Strength::Walrus)?;
-    Some((face.dressed.as_ref()?.buddy.species, face.standing.as_ref()?))
+    Some((face.dressed.as_ref()?.branch(), face.standing.as_ref()?))
 }
 
 /// The one line that says where the game stands.
@@ -558,7 +559,7 @@ impl ChessScreen {
             let name = name_of(view, table.seats, seat);
             let color = if turn { kit::accent() } else { kit::pal::warm_white() };
             // The rank before a friend's buddy's own name, where the whole row still fits.
-            let mark = buddy_rank(view, table.seats, seat).map(|(species, standing)| levels::rank_mark(ui.painter(), species, standing, text_strong(16.0), color));
+            let mark = buddy_rank(view, table.seats, seat).map(|(branch, standing)| levels::rank_mark(ui.painter(), branch, standing, text_strong(16.0), color));
             let whole = |words: &str, font| ui.painter().layout_no_wrap(words.to_owned(), font, color).size().x;
             let rest = whole(&name, text_strong(16.0)) + whole(side_name(side), mono(11.0)) + whole("Check", text_strong(13.0)) + 3.0 * ui.spacing().item_spacing.x;
             if let Some(mark) = mark.filter(|m| m.width() + rest <= ui.available_width()) {

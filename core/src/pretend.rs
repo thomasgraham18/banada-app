@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     aura::Aura,
-    buddy::{Glow, Species, Stage},
+    buddy::{Glow, Species, Stage, Temper},
     ranks::{Branch, Envelope},
 };
 
@@ -54,6 +54,9 @@ pub struct Pretend {
     /// A buddy and rank the owner picked for them, in place of hatching one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chosen: Option<Chosen>,
+    /// What that buddy is called. Empty: a name of Banada's own.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub buddy_name: String,
 }
 
 /// A hat by its word (`banada_ui::buddy::Hat`), short enough to stay `Copy`.
@@ -93,6 +96,11 @@ pub struct Chosen {
     #[serde(default)]
     pub crown: u8,
     pub glow: Glow,
+    /// Its second colour and its temper; `None`: its own.
+    #[serde(default)]
+    pub accent: Option<Glow>,
+    #[serde(default)]
+    pub temper: Option<Temper>,
     pub aura: Aura,
     /// A branch other than their animal's.
     #[serde(default)]
