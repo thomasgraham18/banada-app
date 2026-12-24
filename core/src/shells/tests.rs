@@ -387,6 +387,8 @@ fn a_price_is_typed_as_a_number_and_its_name() {
 #[test]
 fn the_long_way_has_three_decimals_and_a_name() {
     let long = |n: u64| Shells::from(n).long();
+    assert_eq!(Shells::from(46_400_000_000u64).long_steady(), "46.400 billion");
+    assert_eq!(Shells::from(1_000_000u64).long_steady(), "1.000 million");
     assert_eq!(long(999_999), "999,999");
     assert_eq!(long(1_000_000), "1 million");
     assert_eq!(long(46_400_000_000), "46.4 billion");

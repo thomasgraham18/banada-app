@@ -7,6 +7,10 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Fixed
+- Your shells written as a number and a name ("1.070 million") now keep their width and roll as they
+  count, so the icons beside them stay still.
+
 ## [0.70.0] - 2026-12-24
 
 <!-- release: big -->
