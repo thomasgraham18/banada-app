@@ -313,6 +313,14 @@ impl Feature for Requests {
         kit::Icon::Play
     }
 
+    fn news(&self) -> Option<String> {
+        match self.waiting.len() {
+            0 => None,
+            1 => Some("1 movie or show request waits for you".into()),
+            n => Some(format!("{n} movie and show requests wait for you")),
+        }
+    }
+
     fn card(&self) -> Card {
         Card {
             title: "Movies & shows".into(),

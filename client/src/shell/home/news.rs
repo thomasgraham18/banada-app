@@ -6,7 +6,10 @@ use banada_ui::{self as kit};
 use eframe::egui::{self, pos2, vec2, Color32, CursorIcon, FontId, Rect, Sense};
 
 use super::{Do, Section};
-use crate::shell::{Nav, Page};
+use crate::{
+    features::ContentUpdate,
+    shell::{Nav, Page},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Dot {
@@ -33,6 +36,10 @@ pub(super) struct Facts<'a> {
     pub welcome: Option<&'a str>,
     /// Wrapped's parcel waits.
     pub parcel: bool,
+    /// New versions of what the player has, each with its feature's place.
+    pub updates: Vec<(usize, ContentUpdate)>,
+    /// What features are doing or have waiting, each with its place.
+    pub work: Vec<(usize, String)>,
     /// Friends' Jams: who, and the way in.
     pub jams: Vec<(String, JamLink)>,
     pub hosting: bool,
@@ -62,6 +69,24 @@ pub(super) fn lines(facts: Facts) -> Vec<Line> {
     let mut out = Vec::new();
     if facts.parcel {
         out.push(line(Dot::Coral, "Something came for you", vec![("Unwrap", Do::Nav(Nav::Unwrap))]));
+    }
+    match &facts.updates[..] {
+        [] => {}
+        [(i, update)] => out.push(match &update.busy {
+            Some(busy) => line(Dot::Coral, format!("{}: {busy}", update.name), vec![("See it", Do::Nav(Nav::Go(Page::Feature(*i))))]),
+            None => {
+                let (words, label) = match update.problem {
+                    Some(_) => (format!("{} couldn't be updated", update.name), "Try again"),
+                    None => (format!("{} {} is ready", update.name, update.available_version), "Get it"),
+                };
+                let see = ("What's new", Do::Below(Section::Updates));
+                line(Dot::Coral, words, vec![(label, Do::Nav(Nav::StartUpdate(*i, update.entry_id.clone()))), see])
+            }
+        }),
+        many => out.push(line(Dot::Coral, format!("{} updates are waiting", many.len()), vec![("See them", Do::Below(Section::Updates))])),
+    }
+    for (i, words) in facts.work {
+        out.push(line(Dot::Amber, words, vec![("Open", Do::Nav(Nav::Go(Page::Feature(i))))]));
     }
     for (who, link) in facts.jams {
         out.push(line(Dot::Violet, format!("{who} is hosting a Spotify Jam"), vec![("Join", Do::Nav(Nav::JoinJam(link)))]));
@@ -211,6 +236,35 @@ mod tests {
         // Nothing is lost.
         assert_eq!(shown.len() + rest.len(), lines(everything()).len());
         assert!(words_of(&rest).contains(&"4 of 5 friends inside"));
+    }
+
+    fn update(name: &str) -> ContentUpdate {
+        ContentUpdate {
+            feature_id: "downloads",
+            entry_id: name.to_lowercase(),
+            name: name.into(),
+            installed_version: "1.1".into(),
+            available_version: "1.2".into(),
+            download_bytes: None,
+            summary: String::new(),
+            notes: None,
+            action: "Update".into(),
+            problem: None,
+            busy: None,
+        }
+    }
+
+    #[test]
+    fn updates_and_work_are_among_the_first_lines() {
+        let one = Facts { updates: vec![(2, update("Winter pack"))], work: vec![(3, "Downloading 1 pack".into())], ..everything() };
+        let (shown, _) = split(lines(one), 3);
+        assert_eq!(words_of(&shown), ["Something came for you", "Winter pack 1.2 is ready", "Downloading 1 pack"]);
+        assert!(matches!(&shown[1].actions[0].1, Do::Nav(Nav::StartUpdate(2, id)) if id == "winter pack"));
+        assert!(matches!(shown[2].actions[0].1, Do::Nav(Nav::Go(Page::Feature(3)))));
+
+        let two = lines(Facts { updates: vec![(2, update("Winter pack")), (4, update("Maps"))], ..Facts::default() });
+        assert_eq!(two[0].words, "2 updates are waiting");
+        assert!(matches!(two[0].actions[0].1, Do::Below(Section::Updates)));
     }
 
     #[test]

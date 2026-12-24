@@ -29,7 +29,7 @@ mod walks;
 pub use backdrop::Backdrop;
 pub use dressing::{goal_sticker, keepsake_of, project_sticker, Lively, Neighbour, SecondIgloo};
 pub use ground::{Built, Growth};
-pub use layout::{depth, Group, Layout, Place, Strip};
+pub use layout::{depth, Group, Layout, Place};
 pub use light::Lights;
 pub use marker::{marker_rect, paint_marker, Mark};
 pub use palette::Palette;

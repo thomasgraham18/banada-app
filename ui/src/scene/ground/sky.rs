@@ -15,23 +15,23 @@ use crate::{
 
 pub(super) fn sky(out: &mut String, layout: &Layout, built: Built, p: &Palette) {
     let width = super::view(layout).x.max(layout.map.x);
-    // Below its own height the colour goes on down to the mountains' feet.
+    // Down to the mountains' feet, however much sky is added.
     let high = SKY + layout.offset(Group::Village).y;
-    out.push_str(&fall("sky", 0.0, SKY, &[(0.0, p.sky_top), (0.6, p.sky_mid), (1.0, p.sky_low)]));
+    out.push_str(&fall("sky", 0.0, high, &[(0.0, p.sky_top), (0.6, p.sky_mid), (1.0, p.sky_low)]));
     out.push_str(&format!(r#"<rect width="{width}" height="{high}" fill="url(#sky)"/>"#));
-    stars(out, width, p);
+    stars(out, width, high / SKY, p);
     if built.moon {
         moon(out, p);
     }
 }
 
-fn stars(out: &mut String, width: f32, p: &Palette) {
+fn stars(out: &mut String, width: f32, tall: f32, p: &Palette) {
     let mut scatter = Scatter::new(7);
     // As thick as on the widest drawing, however wide the picture is.
-    let count = (230.0 * width.max(5600.0) / 5600.0) as usize;
+    let count = (230.0 * tall * width.max(5600.0) / 5600.0) as usize;
     for _ in 0..count {
         let x = scatter.next() * width.max(5600.0);
-        let y = scatter.next().powf(1.3) * 430.0;
+        let y = scatter.next().powf(1.3) * 430.0 * tall;
         let r = scatter.between(0.5, 2.2);
         // None behind the words at the top left.
         if x < 1100.0 && y > 150.0 && y < 290.0 {

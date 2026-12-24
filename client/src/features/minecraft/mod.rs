@@ -1296,6 +1296,10 @@ impl Feature for Minecraft {
         banada_ui::Icon::Cube
     }
 
+    fn news(&self) -> Option<String> {
+        (!self.running.is_empty()).then(|| "Working on your Minecraft pack".to_owned())
+    }
+
     fn card(&self) -> Card {
         let (status, mut badge) = match &self.list {
             List::Loading => ("Loading the Minecraft packs…".to_owned(), None),

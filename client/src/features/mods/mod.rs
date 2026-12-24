@@ -703,6 +703,10 @@ impl Feature for Mods {
         banada_ui::Icon::Layers
     }
 
+    fn news(&self) -> Option<String> {
+        self.busy.as_ref().filter(|b| !b.game_id.is_empty()).map(|b| format!("{} {}", b.what, b.game_id))
+    }
+
     fn card(&self) -> Card {
         let (status, badge) = match &self.games {
             GameList::Loading => ("Loading the mod list…".to_owned(), None),

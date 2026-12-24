@@ -45,16 +45,6 @@ impl Place {
     }
 }
 
-/// The band under the scene that holds the feature tiles.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Strip {
-    /// 0 in a low window: the tiles then come below the scene, by scrolling.
-    pub height: f32,
-    /// Tall enough to show the tiles as cards with pictures.
-    pub cards: bool,
-    pub columns: usize,
-}
-
 /// One keyframe. Offsets are each group's; the two paths are the way in from
 /// the bottom (`way_in`) and the one through the yard (`yard_path`).
 struct Key {
@@ -109,13 +99,14 @@ const KEYS: [Key; 3] = [
 /// the village stops growing and a window's room goes to the sky and the land.
 const MOST_SCALE: f32 = 0.7;
 /// The most sky that is added for it.
-const MOST_SKY: f32 = 500.0;
+const MOST_SKY: f32 = 650.0;
+/// Less than this left under the scene is filled with sky as well: it is too
+/// little to show what comes there.
+const SLIVER: f32 = 160.0;
 /// The sign's scale on a 1080 screen, where it is as large as it gets at that
 /// comfort, and how wide a page is for a sign of full size.
 const SIGN: f32 = 0.573;
 const SIGN_WIDE: f32 = 2420.0;
-/// The height of the strip under the scene at the usual comfort.
-const STRIP: f32 = 73.0;
 /// The most points to a unit of words at the usual comfort.
 const WORDS: f32 = 0.6;
 /// How much of a wide space's extra width goes to the left of the yard, of
@@ -137,7 +128,8 @@ pub fn depth(y: f32) -> f32 {
 /// The village laid out in a given space.
 #[derive(Clone, Debug)]
 pub struct Layout {
-    /// The whole space: the scene and, under it, the strip.
+    /// The whole space. The scene fills it, unless it is so tall that the
+    /// page goes on under the scene.
     pub area: Rect,
     /// The part of `area` the scene is painted in.
     pub scene: Rect,
@@ -145,10 +137,9 @@ pub struct Layout {
     pub scale: f32,
     /// The picture's size in its own units.
     pub map: Vec2,
-    pub strip: Strip,
     /// How large the sign and the words at the top are, 0.42 to 1.
     pub sign_scale: f32,
-    /// Width by height of the space above the strip, within the keyframes.
+    /// Width by height of the space, within the keyframes.
     pub(super) aspect: f32,
     /// How far into which pair of keyframes this shape falls.
     pub(super) between: (usize, f32),
@@ -172,7 +163,7 @@ pub struct Layout {
 
 impl Layout {
     /// `area`: everything the page has beside the sidebar and under the title
-    /// bar, the strip's room included. `friends`: how many there are.
+    /// bar. `friends`: how many there are.
     pub fn new(area: Rect, friends: usize) -> Layout {
         Layout::at_comfort(area, friends, 1.0)
     }
@@ -181,9 +172,7 @@ impl Layout {
     /// (`kit::comfort`).
     pub fn at_comfort(area: Rect, friends: usize, comfort: f32) -> Layout {
         let (cw, ch) = (area.width().max(1.0), area.height().max(1.0));
-        let low = ch < 720.0;
-        let strip_least = if low { 0.0 } else { STRIP * comfort };
-        let aspect = (cw / (ch - strip_least)).clamp(KEYS[2].aspect, KEYS[0].aspect);
+        let aspect = (cw / ch).clamp(KEYS[2].aspect, KEYS[0].aspect);
         let first = usize::from(aspect <= KEYS[1].aspect);
         let (a, b) = (&KEYS[first], &KEYS[first + 1]);
         let t = (a.aspect - aspect) / (a.aspect - b.aspect);
@@ -194,13 +183,14 @@ impl Layout {
         // Sky is added until the sign at the top clears the lighthouse.
         let mut sky = 0.0;
         let most = MOST_SCALE * comfort;
-        let scaled = |sky: f32| (cw / size.x).min((ch - strip_least) / (size.y + sky)).min(most);
+        let scaled = |sky: f32| (cw / size.x).min(ch / (size.y + sky)).min(most);
         for _ in 0..16 {
             sky = (292.0 * sign_scale / scaled(sky) - 285.0 - shore.y).max(0.0);
         }
-        if scaled(sky) >= most {
-            sky = ((ch - strip_least) / most - size.y).clamp(sky, MOST_SKY.max(sky));
-        }
+        // What the ground doesn't fill, more sky does.
+        let all = ch / scaled(sky) - size.y;
+        let sliver = (all - MOST_SKY) * scaled(sky) < SLIVER;
+        sky = if sliver { all.max(sky) } else { MOST_SKY.max(sky) };
         let scale = scaled(sky);
         let map = vec2((size.x.max(cw / scale)).round(), (size.y + sky).round());
         // What a wide space has over its keyframe spreads the groups out.
@@ -217,19 +207,14 @@ impl Layout {
         for (i, x) in yard_path.iter_mut().step_by(2).enumerate() {
             *x += lerp(to_yard, to_village, (i as f32 - 2.0).max(0.0) / 4.0);
         }
-        let high = if low { ch } else { (ch - strip_least).min((map.y * scale).round()) };
-        let strip_height = if low { 0.0 } else { ch - high };
-        let columns = match cw {
-            w if w >= 1000.0 => 5,
-            _ if strip_height > 170.0 => 2,
-            _ => 3,
-        };
+        // Rounding leaves no gap.
+        let high = map.y * scale;
+        let high = if high > ch - 4.0 { ch } else { high.round() };
         let mut layout = Layout {
             area,
             scene: Rect::from_min_size(area.min, vec2(cw, high)),
             scale,
             map,
-            strip: Strip { height: strip_height, cards: strip_height > 150.0, columns },
             sign_scale,
             aspect,
             between: (first, t),
@@ -298,7 +283,6 @@ impl Layout {
             scene: area,
             scale,
             map,
-            strip: Strip { height: 0.0, cards: false, columns: 0 },
             sign_scale: 1.0,
             comfort: 1.0,
             spread: 0.0,
