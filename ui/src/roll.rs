@@ -400,7 +400,8 @@ impl Rolled {
                             let from = band as f32 / BANDS as f32;
                             let window = Rect::from_min_size(pos2(x, top + from * height), vec2(wide + extra, height / BANDS as f32));
                             let off = (from + 0.5 / BANDS as f32 - 0.5).abs();
-                            let color = color.gamma_multiply(((0.5 - off) / 0.2).clamp(0.0, 1.0));
+                            // Gone short of the line's edges, where a label may sit close.
+                            let color = color.gamma_multiply(((0.42 - off) / 0.14).clamp(0.0, 1.0));
                             let window = painter.with_clip_rect(window.intersect(painter.clip_rect()));
                             for (galley, y) in &pair {
                                 window.galley_with_override_text_color(pos2(x, *y), galley.clone(), color);

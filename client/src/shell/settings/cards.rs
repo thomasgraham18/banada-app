@@ -22,8 +22,18 @@ use crate::services::{
 /// The card of `tab`, if it has one.
 pub(super) fn show(ui: &mut egui::Ui, size: Size, desk: &mut Desk, form: &mut ReportForm, tab: Tab) {
     ui.spacing_mut().item_spacing.y = 0.0;
-    // On a very wide screen the card stops growing, so all of it stays in view.
-    ui.set_max_width(ui.available_width().min(size.px(760.0)));
+    // On a very wide screen the card stops growing while all of it, picture and
+    // words, is still in view: its height follows its width.
+    let tallest = ui.ctx().content_rect().height() - size.px(200.0);
+    let widest = ui.available_width().min((tallest * 1.45).max(size.px(300.0)));
+    // (A column of its own: the one it is in already has its width.)
+    ui.vertical(|ui| {
+        ui.set_max_width(widest);
+        card(ui, size, desk, form, tab);
+    });
+}
+
+fn card(ui: &mut egui::Ui, size: Size, desk: &mut Desk, form: &mut ReportForm, tab: Tab) {
     pieces::glow_card(ui, size, kit::accent(), |ui| {
         ui.spacing_mut().item_spacing.y = size.px(12.0);
         match tab {

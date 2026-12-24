@@ -176,6 +176,10 @@ pub struct IglooSave {
     pub table_unit: Shells,
     /// The last round of the friends' table that was settled here.
     pub last_paid: u64,
+    /// Rounds whose bet came back because the site was silent, the newest
+    /// last. Their ending is still owed or due if the site tells it after all.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub gave_up: Vec<Held>,
     /// Game Night's and the game room's dues paid here, the newest last.
     pub room_paid: Vec<u64>,
     #[serde(deserialize_with = "known")]
