@@ -66,6 +66,10 @@ fn long(emote: &str) -> f32 {
         "hide" => 3.2,
         "ell" => 5.2,
         "wipe" => 5.4,
+        "groove" => 6.2,
+        "vibe" => 6.4,
+        "elbows" => 5.6,
+        "taste" => 6.2,
         _ => 2.0,
     }
 }
@@ -298,7 +302,121 @@ fn pose(emote: &str, t: f32, four: bool, reach: &[[f32; 4]; 2]) -> (Vec<(&'stati
                 p.joint("body").lift += 4.8 * rear.sin();
             }
         }
+        // The bouncy one: knees wide and soft, elbows out and swinging, a bounce on
+        // every beat, and every other bar one arm thrown up high.
+        "groove" => {
+            let on = held(t, 0.0, 0.35, 5.8, 6.2);
+            let beats = (t - 0.3).max(0.0) * 124.0 / 60.0;
+            let phase = beats.fract();
+            let bob = (1.0 - phase).powi(2);
+            let sway = (beats * PI).cos();
+            let bar = (beats / 4.0).fract() * 4.0;
+            let throw = smooth((bar - 1.6) / 0.4) * (1.0 - smooth((bar - 3.2) / 0.5)) * on;
+            let left = (beats / 4.0).floor() as i32 % 2 == 0;
+            p.joint("body").lift = (-0.9 - 0.9 * bob) * on;
+            p.squash(0.05 * on + 0.07 * bob * on);
+            p.turn("body", 0.0, 0.18 * sway * on, 0.1 * sway * on);
+            p.turn("head", 0.14 * bob * on, 0.0, -0.1 * sway * on);
+            for (leg, shin, s) in [("leg_l", "leg_l_2", 1.0), ("leg_r", "leg_r_2", -1.0)] {
+                let step = (sway * s).max(0.0);
+                p.turn(leg, -0.2 * on - 0.25 * step * on, 0.0, (0.3 + 0.2 * step) * s * on);
+                p.turn(shin, (0.3 + 0.3 * bob) * on, 0.0, 0.0);
+            }
+            for (arm, fore, s, up) in [("arm_l", "arm_l_2", 1.0, left), ("arm_r", "arm_r_2", -1.0, !left)] {
+                let high = if up { throw } else { 0.0 };
+                let swing = 0.45 * sway * s;
+                p.turn(arm, (-0.3 + swing) * on * (1.0 - high) - 2.5 * high, 0.0, (0.75 * on * (1.0 - high) + 0.55 * high) * s);
+                p.turn(fore, (-1.2 - 0.3 * bob) * on * (1.0 - high) - 0.15 * high, 0.0, 0.0);
+            }
+            p.turn("tail", 0.0, 0.6 * sway * on, 0.0);
+        }
+        // The cool one: an easy step to each side, arms low and opening out, one
+        // paw coming up to the chest, shoulders rolling.
+        "vibe" => {
+            let on = held(t, 0.0, 0.4, 6.0, 6.4);
+            let beats = (t - 0.3).max(0.0) * 104.0 / 60.0;
+            // Out to a side over a beat, back in over the next; sides take turns.
+            let two = (beats / 2.0).fract() * 2.0;
+            let side = if (beats / 2.0).floor() as i32 % 2 == 0 { 1.0 } else { -1.0 };
+            let out = (smooth(two / 0.7) * (1.0 - smooth((two - 1.1) / 0.8))) * on;
+            let roll = (beats * PI).sin();
+            p.joint("body").lift = (-0.6 - 0.5 * out) * on;
+            p.turn("body", -0.06 * on, 0.2 * side * out + 0.08 * roll * on, -0.12 * side * out);
+            p.turn("head", 0.08 * on, -0.18 * side * out, 0.12 * side * out);
+            let (step, shin) = if side > 0.0 { ("leg_l", "leg_l_2") } else { ("leg_r", "leg_r_2") };
+            p.turn(step, 0.0, 0.0, 0.6 * side * out);
+            p.turn(shin, 0.15 * out, 0.0, 0.0);
+            // The arm on the stepping side opens out low; the other comes up to the chest.
+            let (open, open_fore, held_arm, held_fore) = if side > 0.0 { ("arm_l", "arm_l_2", "arm_r", "arm_r_2") } else { ("arm_r", "arm_r_2", "arm_l", "arm_l_2") };
+            p.turn(open, -0.25 * on, 0.0, (0.35 * on + 0.75 * out) * side);
+            p.turn(open_fore, -0.35 * on, 0.0, 0.0);
+            p.turn(held_arm, -0.3 * on - 0.75 * out, 0.0, 0.3 * on * -side);
+            p.turn(held_fore, -0.5 * on - 1.3 * out, 0.0, 0.0);
+            p.turn("tail", 0.0, 0.5 * side * out, 0.0);
+        }
+        // The one that is all elbows: both forearms up together in front of the
+        // face, feet wide, the hips and elbows going round.
+        "elbows" => {
+            let on = held(t, 0.0, 0.4, 5.2, 5.6);
+            let beats = (t - 0.3).max(0.0) * 112.0 / 60.0;
+            let round = beats * PI;
+            let (sway, dip) = (round.cos(), round.sin());
+            let bob = (beats * TAU).cos() * 0.5 + 0.5;
+            p.joint("body").lift = (-1.2 - 0.5 * bob) * on;
+            p.squash(0.06 * on);
+            p.turn("body", 0.08 * dip * on, 0.12 * sway * on, 0.16 * sway * on);
+            p.turn("head", 0.0, 0.0, -0.1 * sway * on);
+            for (leg, shin, s) in [("leg_l", "leg_l_2", 1.0), ("leg_r", "leg_r_2", -1.0)] {
+                p.turn(leg, -0.15 * on, 0.0, 0.42 * s * on);
+                p.turn(shin, 0.35 * on, 0.0, 0.0);
+            }
+            let r = reach[0];
+            for (arm, fore, s) in [("arm_l", "arm_l_2", 1.0), ("arm_r", "arm_r_2", -1.0)] {
+                p.turn(arm, (-r[0] + 0.14 * dip) * on, 0.0, (-r[1] + 0.1 * sway * s) * s * on);
+                p.turn(fore, -r[2] * on, 0.0, 0.0);
+                p.joint(arm).stretch[1] = 1.0 + r[3] * on;
+            }
+            p.turn("tail", 0.0, 0.6 * sway * on, 0.0);
+        }
+        // The showy one, a little routine: a knee up with the arms out, both arms
+        // overhead with a sway, a wide sweep, a turn to the side, and a paw at the chin.
+        "taste" => {
+            let knee = held(t, 0.0, 0.3, 0.8, 1.1);
+            let over = held(t, 1.0, 1.3, 2.1, 2.4);
+            let wide = held(t, 2.3, 2.6, 3.0, 3.3);
+            let side = held(t, 3.2, 3.5, 4.1, 4.4);
+            let chin = held(t, 4.3, 4.6, 5.5, 5.9);
+            let sway = (t * TAU / 0.55).sin();
+            turn = 0.9 * side + 0.6 * chin;
+            let (_, air) = hop(t, 0.1, 0.6);
+            p.joint("root").lift = 1.6 * air;
+            p.joint("body").lift = -1.6 * chin - 0.5 * side;
+            p.squash(0.1 * chin);
+            p.turn("body", 0.1 * side, 0.0, 0.14 * sway * over + 0.15 * wide - 0.1 * chin);
+            p.turn("head", -0.15 * over + 0.1 * chin, -0.3 * side - 0.3 * chin, -0.1 * sway * over + 0.2 * chin);
+            p.turn("leg_r", -1.0 * knee, 0.0, 0.0);
+            p.turn("leg_r_2", 1.1 * knee, 0.0, 0.0);
+            p.turn("leg_l", -0.3 * chin, 0.0, 0.25 * wide);
+            p.turn("leg_l_2", 0.5 * chin, 0.0, 0.0);
+            let c = reach[0];
+            p.turn("arm_l", -0.3 * knee - 2.6 * over - 0.2 * wide - 1.4 * side - c[0] * chin, 0.0, 1.1 * knee + 0.25 * over + 1.3 * wide - c[1] * chin);
+            p.turn("arm_l_2", -0.4 * over - c[2] * chin, 0.0, 0.0);
+            p.joint("arm_l").stretch[1] = 1.0 + c[3] * chin;
+            p.turn("arm_r", -0.3 * knee - 2.6 * over - 0.2 * wide - 1.1 * side - 0.4 * chin, 0.0, -1.1 * knee - 0.25 * over - 1.3 * wide + 0.2 * chin);
+            p.turn("arm_r_2", -0.4 * over - 0.5 * side - 1.4 * chin, 0.0, 0.0);
+            p.turn("tail", -0.4 * over, 0.5 * sway * (over + wide), 0.0);
+        }
         _ => {}
+    }
+    if four && matches!(emote, "groove" | "vibe" | "elbows" | "taste") {
+        // On four legs it gets up on its hind ones for these.
+        let rear = 0.85 * held(t, 0.0, 0.35, long(emote) - 0.4, long(emote));
+        p.turn("body", -rear, 0.0, 0.0);
+        p.turn("leg_l", rear, 0.0, 0.0);
+        p.turn("leg_r", rear, 0.0, 0.0);
+        p.turn("neck", 0.45 * rear, 0.0, 0.0);
+        p.turn("head", 0.4 * rear, 0.0, 0.0);
+        p.joint("body").lift += 4.8 * rear.sin();
     }
     (p.0, turn)
 }
@@ -341,8 +459,10 @@ fn find(model: &Model, emote: &str, t: f32, four: bool, [right, up]: [f32; 2], a
 /// Where the paws go for this emote on this buddy.
 fn reaches(model: &Model, emote: &str, four: bool) -> [[f32; 4]; 2] {
     match emote {
-        "ell" => [find(model, emote, 2.0, four, [1.7, 1.2], 1.5); 2],
+        "ell" => [if four { find(model, emote, 2.0, four, [1.9, -0.5], 1.2) } else { find(model, emote, 2.0, four, [1.7, 1.2], 1.5) }; 2],
         "wipe" => [find(model, emote, 1.5, four, [-0.9, -2.0], 4.0), find(model, emote, 1.5, four, [1.3, -2.0], 4.0)],
+        "elbows" => [find(model, emote, 2.0, four, [0.35, 0.9], 2.6); 2],
+        "taste" => [find(model, emote, 5.0, four, [0.2, -1.1], 2.4); 2],
         _ => [[0.0; 4]; 2],
     }
 }
