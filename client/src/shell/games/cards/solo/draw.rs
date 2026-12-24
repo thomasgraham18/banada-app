@@ -239,7 +239,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
         let on = if treat.is_some() { [0; 3] } else { bets.on[MIDDLE].sides };
         let most = format!("{} is the most", short(SIDE_MAX));
         let labels: [spot::SideLabel; 3] = std::array::from_fn(|i| {
-            let pays = ["8 or 25 to 1", "up to 100 to 1", "up to 250 to 1"][i];
+            let pays = ["8 or 25 to 1", "up to 100 to 1", "up to 500 to 1"][i];
             spot::SideLabel { name: SideKind::ALL[i].name(), pays, on: on[i] > 0, most: (on[i] >= SIDE_MAX).then_some(most.as_str()) }
         });
         spot::tab_labels(ui, places, &mut solo.scene, &labels);

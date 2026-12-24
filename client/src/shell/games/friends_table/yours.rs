@@ -13,7 +13,7 @@ use bets::{No, Press};
 const SIDES: [(&str, &str, &str); 3] = [
     ("Pairs", "8 or 25 to 1", "Pairs: your first two cards are a pair. Any pair pays 8 to 1, the same suit 25 to 1."),
     ("21+3", "up to 100 to 1", "21+3: your two cards and the Walrus's open one as a poker hand. Flush 5, straight 10, three of a kind 30, straight flush 40, suited three of a kind 100 to 1."),
-    ("Bounty", "up to 250 to 1", "Bounty: your first two cards make 20. Any 20 pays 5 to 1, and it goes up to 250 to 1."),
+    ("Bounty", "up to 500 to 1", "Bounty: your first two cards make 20. Any 20 pays 6 to 1, and it goes up to 500 to 1."),
 ];
 
 impl FriendsTable {

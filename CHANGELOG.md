@@ -32,6 +32,8 @@ Semantic Versioning.
 - Activity is a small bell at the bottom, beside Request help and Settings. It counts what is new.
 - WinUtil and Game hours moved to Settings, under "This PC".
 - Check my PC and Disk space left the sidebar. Open them from Settings, under "This PC".
+- King's Bounty at Igloo 21 pays more: 6 to 1 for any 20, 30 to 1 for a suited pair, and 500 to 1 for two
+  star kings when Mr. Walrus has blackjack.
 - Some games are put away for more work. Your scores, trophies and saves are kept.
 - Igloo 21 for the pot stands next to Igloo 21 in Mr. Walrus's game room.
 
