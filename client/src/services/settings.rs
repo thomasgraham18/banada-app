@@ -384,6 +384,39 @@ pub struct VillagePlot {
     pub back: String,
 }
 
+/// When Igloo 21's "By the book" line shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Book {
+    /// For a new player's first hands, and after three lost in a row until the
+    /// next win.
+    Losing,
+    Always,
+    Never,
+}
+
+impl Settings {
+    pub fn book(&self) -> Book {
+        match () {
+            _ if self.skip_book => Book::Never,
+            _ if self.book_always => Book::Always,
+            _ => Book::Losing,
+        }
+    }
+
+    pub fn set_book(&mut self, book: Book) {
+        (self.skip_book, self.book_always) = (book == Book::Never, book == Book::Always);
+    }
+
+    /// Is the line up, for a player whose counts are `stats`?
+    pub fn book_shows(&self, stats: &banada_core::stats::Stats) -> bool {
+        match self.book() {
+            Book::Losing => stats.book_wanted(),
+            Book::Always => true,
+            Book::Never => false,
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -473,9 +506,12 @@ pub struct Settings {
     /// "Friends hear about my games" is off (stored this way round so a
     /// missing field means they do).
     pub skip_games_talk: bool,
-    /// Igloo 21's "By the book" line is off (stored this way round so a
-    /// missing field means it shows).
+    /// Igloo 21's "By the book" line: never (stored this way round so a
+    /// missing field, or one from before there were three choices, keeps what
+    /// was chosen).
     pub skip_book: bool,
+    /// The line always, not only when losing. Ask `book`.
+    pub book_always: bool,
     /// The rulings and away news already shown (`services::talk`).
     pub talk: super::talk::Seen,
     /// No Windows pop-ups, no chat from the buddy. Ask `may_disturb`.
@@ -656,6 +692,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         skip_game_hours: take(&mut fields, "skip_game_hours"),
         skip_games_talk: take(&mut fields, "skip_games_talk"),
         skip_book: take(&mut fields, "skip_book"),
+        book_always: take(&mut fields, "book_always"),
         talk: take(&mut fields, "talk"),
         do_not_disturb: take(&mut fields, "do_not_disturb"),
         pc_watch: take(&mut fields, "pc_watch"),

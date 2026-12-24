@@ -270,12 +270,15 @@ impl Felt<'_> {
         let counts: Vec<usize> = if self.bare { Vec::new() } else { self.cloth.hands[i].iter().map(Vec::len).collect() };
         if !counts.is_empty() {
             let split = counts.len() > 1;
+            let mine = show.scene.look;
+            show.scene.look = face.cards.unwrap_or(mine);
             for (h, (cards, places)) in self.cloth.hands[i].iter().zip(friend_cards(p, slot, &counts)).enumerate() {
                 let faded = dim || split && !answer.over && !(dealt && lies && chair.active() == Some(h));
                 for ((card, id), rest) in cards.iter().zip(&self.cloth.ids[i][h]).zip(places) {
                     show.scene.card(ui.painter(), p, (self.cloth.round, i, 1, *id as usize), rest, Some(*card), faded);
                 }
             }
+            show.scene.look = mine;
         }
 
         // The buddy, the name, and what goes on.

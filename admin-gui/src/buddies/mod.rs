@@ -146,6 +146,8 @@ struct Page {
     place: Place,
     /// The one picked in the list.
     picked: Option<String>,
+    /// Picked from another page, and not yet found in the list.
+    asked: Option<String>,
     tab: Tab,
     /// Unsent changes, per friend: kept while Admin is open.
     drafts: HashMap<String, Draft>,
@@ -176,6 +178,7 @@ impl BuddiesUi {
     pub fn pick_friend(&mut self, key: &str) {
         self.page.place = Place::Buddies;
         self.page.picked = Some(key.to_owned());
+        self.page.asked = Some(key.to_owned());
     }
 
     /// "Open a pretend friend" elsewhere in Admin leads here.
@@ -227,6 +230,11 @@ fn show(app: &mut App, ui: &mut egui::Ui, page: &mut Page, acts: &mut Vec<Act>) 
     let Some(data) = page.reading.data.take() else { return };
     page.pretend.watch(&ctx);
 
+    // Without this the owner's own shows in their place, unsaid.
+    if page.asked.take().is_some_and(|key| data.person(&key).is_none()) {
+        app.toast.say("They have no buddy here yet: their Banada hasn\u{2019}t sent one.".to_owned(), true);
+    }
+
     // Someone is always picked.
     if page.picked.as_deref().is_none_or(|p| p != PRETEND && data.person(p).is_none()) {
         page.picked = Some(data.own.clone().or_else(|| data.people.first().map(|p| p.row.key.clone())).unwrap_or_else(|| PRETEND.to_owned()));
@@ -269,7 +277,7 @@ fn show(app: &mut App, ui: &mut egui::Ui, page: &mut Page, acts: &mut Vec<Act>) 
         Place::Buddies => {
             top::purse(ui, &shown, frame.bar, &draft);
             let list = entries(&data, &page.drafts);
-            let clicked = top::people(ui, k, frame.small, frame.people, &list, &key, |key| Some(draft_for(&page.drafts, key)));
+            let clicked = top::people(ui, k, frame.small, frame.people, &list, &key, data.problem.as_deref(), |key| Some(draft_for(&page.drafts, key)));
             card_side(ui, &shown, &frame, page, &mut draft, person, acts);
             tabs(ui, &shown, &frame, page, &mut draft, person, &data, acts);
             page.drafts.insert(key.clone(), draft);

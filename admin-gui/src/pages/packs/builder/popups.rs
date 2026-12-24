@@ -109,7 +109,9 @@ fn manifest(app: &mut App, ctx: &egui::Context, text: &str) {
     let closed = panes::ask(ctx, k, "The manifest", CY, true, |ui| {
         panes::note(ui, k, "What friends\u{2019} Banada reads about this pack.");
         panes::gap(ui, k, 10.0);
-        egui::ScrollArea::both().id_salt("manifest").max_height(k.l(520.0)).min_scrolled_height(k.l(520.0)).show(ui, |ui| {
+        // Never higher than the pop-up has room for, or both would scroll.
+        let high = k.l(520.0).min(ui.ctx().content_rect().height() - k.l(300.0));
+        egui::ScrollArea::both().id_salt("manifest").max_height(high).min_scrolled_height(high).show(ui, |ui| {
             // Read-only, and it can be selected and copied.
             let mut text = text;
             ui.add(

@@ -408,8 +408,11 @@ impl App {
                 Event::Loaded { games, plans } => {
                     self.games = games;
                     self.plans = plans;
-                    // The live pack list may have changed (a publish).
-                    self.site = None;
+                    // The live pack list may have changed (a publish): read it
+                    // again, but keep what is typed and not yet sent.
+                    if let Some(old) = self.site.take().filter(|s| s.form != s.saved) {
+                        self.site = Some(crate::server_page::SiteUi { form: old.form, ..crate::server_page::SiteUi::load(self) });
+                    }
                     self.prism.look_again();
                     self.after_load();
                 }

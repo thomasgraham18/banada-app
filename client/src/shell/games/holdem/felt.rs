@@ -5,11 +5,16 @@
 //! a `TableView`, the player's `Mine` and what is known of each seat, nothing
 //! else. The moves are `controls`', the sentences `words`'.
 
+use banada_ui::decks::Look;
 use crate::services::voices;
 use std::time::Duration;
 
 use banada_core::holdem::{Card, Emote, Gesture, Mine, Street, TableView, SEATS};
-use banada_ui::igloo_art::Walrus;
+use banada_ui::{
+    self as kit,
+    feel::{Blow, Impact},
+    igloo_art::Walrus,
+};
 
 use crate::services::card_sounds::{self, Cue};
 
@@ -46,6 +51,8 @@ pub struct Seat {
     pub tusk: bool,
     /// A friend's level.
     pub standing: Option<banada_core::buddy::Standing>,
+    /// How their cards look; `None`: as the player's own.
+    pub cards: Option<Look>,
     /// `name` is the buddy's own, so its rank may stand before it.
     pub named: bool,
 }
@@ -56,8 +63,8 @@ pub struct Scene<'a> {
     pub seats: &'a [Option<Seat>; SEATS],
     /// What the Walrus says.
     pub walrus: &'a str,
-    /// The aurora card backs.
-    pub aurora: bool,
+    /// How the player's cards look.
+    pub look: Look,
     pub moves: bool,
     pub time: f64,
     /// The turn's clock at the friends' table: how much of it is left (0 to
@@ -113,6 +120,11 @@ pub struct Felt {
     /// The bet that opened a street, as first seen: its hand, street and
     /// amount.
     opened: Option<(u32, Street, u32)>,
+    /// The last big thing on this table, the hand and seats already all in,
+    /// and the hand whose big win has jolted.
+    impact: Impact,
+    shoved: (u32, u8),
+    jolted: Option<u32>,
     /// For the sounds: the chips put in this hand so far, and whether its end
     /// has been heard.
     staked: u32,
@@ -161,7 +173,7 @@ impl Felt {
         }
         (self.holes, self.board) = (self.holes.min(holes), self.board.min(view.board.len()));
         let beat = if self.holes < holes { DEAL_BEAT } else { BOARD_BEAT };
-        if (self.holes < holes || self.board < view.board.len()) && time - self.at >= beat {
+        if (self.holes < holes || self.board < view.board.len()) && time - self.at >= beat && !self.impact.frozen(time) {
             if self.holes < holes {
                 self.holes += 1;
                 card_sounds::play(Cue::Deal, time);
@@ -198,6 +210,29 @@ impl Felt {
         busy
     }
 
+    /// Someone pushing everything in jolts the table, and so does winning a
+    /// big pot (thirty big blinds or more). `me`: the player's seat.
+    pub fn blows(&mut self, view: &TableView, me: Option<usize>, moves: bool, time: f64) {
+        let now_in = view.seats.iter().take(8).enumerate().filter(|(_, s)| s.all_in && !s.folded).fold(0_u8, |a, (i, _)| a | 1 << i);
+        // What lies there when the table is first seen is not news.
+        let first = self.shoved.0 == 0;
+        let seen = if self.shoved.0 == view.hand { self.shoved.1 } else { 0 };
+        let live = moves && !first;
+        if live && now_in & !seen != 0 {
+            self.impact.land(time, Blow::Heavy);
+        }
+        self.shoved = (view.hand, seen | now_in);
+        let big = 30 * view.blinds.1;
+        let mine = me.and_then(|i| view.end.as_ref()?.won.get(i).copied());
+        let dealt = self.holes >= 2 * order(view).len() && self.board >= view.board.len();
+        if dealt && self.jolted != Some(view.hand) && view.end.is_some() {
+            self.jolted = Some(view.hand);
+            if live && mine.is_some_and(|n| n >= big) {
+                self.impact.land(time, Blow::BigWin);
+            }
+        }
+    }
+
     /// How many of its two cards `seat` has so far.
     fn has(&self, view: &TableView, seat: usize) -> usize {
         let order = order(view);
@@ -208,6 +243,7 @@ impl Felt {
     /// `list`: the list of hands is open. It stays as it is left.
     pub fn draw(&self, ui: &mut egui::Ui, stage: &tt::Stage, scene: &Scene, list: &mut bool) -> Pressed {
         let view = scene.view;
+        let shaken = kit::feel::mark(ui.painter());
         let busy = self.holes < 2 * order(view).len() || self.board < view.board.len();
         let me = scene.mine.map(|m| m.seat);
         let name = |i: usize| scene.seats.get(i).and_then(Option::as_ref).map_or_else(|| "A buddy".to_owned(), |s| s.name.clone());
@@ -255,6 +291,8 @@ impl Felt {
             clock(ui, stage, part, secs, own);
         }
         self.bubbles(ui, stage, scene, &others, (from, each), &open);
+        kit::feel::jolt(ui, shaken, self.impact.offset(scene.time));
+        kit::feel::keep_up(ui.ctx(), &self.impact, scene.time);
         pressed
     }
 
@@ -345,7 +383,7 @@ impl Felt {
                 _ => Shade::Plain,
             };
             let raised = if light.count.contains(&card) { stage.len(stage.pick(5.0, 3.0)) } else { 0.0 };
-            face_up(painter, from.translate(vec2(0.0, -raised)), Some(card), shade, scene.aurora);
+            face_up(painter, from.translate(vec2(0.0, -raised)), Some(card), shade, &scene.look);
         }
         let under = end.map_or("Everyone shares these cards", |e| e.under.as_str());
         let style = Type::body(stage, stage.pick(15.0, 12.0));
@@ -359,7 +397,7 @@ impl Felt {
         if !scene.moves {
             return 1.0;
         }
-        1.0 - (1.0 - (((scene.time - self.at) as f32) / SLIDE).clamp(0.0, 1.0)).powi(3)
+        1.0 - (1.0 - (((self.impact.time(scene.time) - self.at) as f32) / SLIDE).clamp(0.0, 1.0)).powi(3)
     }
 
     /// Whether `seat`'s card `i` is the one still on its way, and where it is.
@@ -403,6 +441,7 @@ impl Felt {
         // Two small backs while it is in the hand; open cards over the buddy,
         // clear of it.
         let has = if spot.out || spot.folded && !open { 0 } else { self.has(view, seat) };
+        let theirs = info.cards.unwrap_or(scene.look);
         for i in 0..has {
             let face = cards.get(i).copied();
             let k = i as f32;
@@ -419,8 +458,8 @@ impl Felt {
                 Some(e) if face.is_some_and(|c| e.five.contains(&c)) && end_won(view, seat) => Shade::Lit,
                 _ => Shade::Plain,
             };
-            if face.is_some() || scene.aurora {
-                face_up(painter, place, face, shade, scene.aurora);
+            if face.is_some() || theirs.aurora || theirs.deck.is_some() {
+                face_up(painter, place, face, shade, &theirs);
             } else {
                 let round = place.width() * 0.13;
                 painter.rect_filled(place, round, kit::look().ground);
@@ -599,7 +638,7 @@ impl Felt {
             };
             let raised = if light.count.contains(&card) { stage.len(stage.pick(10.0, 7.0)) } else { 0.0 };
             let place = self.dealt(stage, scene, mine.seat, i, place).translate(vec2(0.0, -raised));
-            face_up(&dimmed(painter, light.cards), place, Some(card), shade, scene.aurora);
+            face_up(&dimmed(painter, light.cards), place, Some(card), shade, &scene.look);
         }
 
         // What they make, or what became of them, with a short sentence.
@@ -761,7 +800,7 @@ fn end_won(view: &TableView, seat: usize) -> bool {
 }
 
 /// A card face up, or its back.
-fn face_up(painter: &Painter, rect: Rect, card: Option<Card>, shade: Shade, aurora: bool) {
-    tt::card(painter, rect, card.map(|c| (c.face(), c.suit())), shade, aurora);
+fn face_up(painter: &Painter, rect: Rect, card: Option<Card>, shade: Shade, look: &Look) {
+    tt::card(painter, rect, card.map(|c| (c.face(), c.suit())), shade, look);
 }
 

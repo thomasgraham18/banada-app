@@ -24,6 +24,7 @@ use crate::{
 };
 
 pub(super) mod aside;
+mod cards;
 pub(super) mod goods;
 mod month;
 mod scene;
@@ -36,7 +37,10 @@ pub use scene::{name_frame, trail};
 pub struct Market {
     tab: Tab,
     looking_at: Option<Item>,
-    /// The fourth tab, which sells no `Item`s, and what is looked at there.
+    /// The Cards tab, and the deck looked at there.
+    on_cards: bool,
+    deck: Option<banada_ui::decks::Deck>,
+    /// The last tab, which sells no `Item`s, and what is looked at there.
     on_village: bool,
     village: village::VillageTab,
     /// Pip's line, kept while the page is open.
@@ -81,7 +85,13 @@ impl Columns {
 impl Market {
     /// Open at the Village tab.
     pub fn show_village(&mut self) {
-        (self.on_village, self.village) = (true, Default::default());
+        (self.on_cards, self.on_village, self.village) = (false, true, Default::default());
+    }
+
+    /// Open at the Cards tab, looking at `deck` (debug previews).
+    #[cfg(debug_assertions)]
+    pub fn show_cards(&mut self, deck: banada_ui::decks::Deck) {
+        (self.on_cards, self.on_village, self.deck) = (true, false, Some(deck));
     }
 
     #[cfg(test)]
@@ -156,6 +166,8 @@ impl Market {
 
         let end = if self.on_village {
             self.village.body(ui, fit, at, desk, week, y, lowest)
+        } else if self.on_cards {
+            self.deck_shelves(ui, sheet, at, desk, y, lowest)
         } else {
             let save = desk.igloo.get();
             let items = self.tab.listed(save, today);
@@ -188,6 +200,8 @@ impl Market {
             let place = (x, top + along, wide, high);
             let bottom = if self.on_village {
                 self.village.stage(ui, fit, place, desk, week)
+            } else if self.on_cards {
+                self.deck_stage(ui, fit, place, desk)
             } else {
                 self.item_stage(ui, fit, place, desk, week, today)
             };
@@ -241,16 +255,21 @@ impl Market {
         line_y
     }
 
-    /// The four tabs, and the village's own beside them. Returns where the
+    /// The tabs, and the village's own beside them. Returns where the
     /// page goes on.
     fn tabs(&mut self, ui: &mut egui::Ui, fit: Fit, at: Columns, desk: &Desk, y: f32) -> f32 {
-        let labels: Vec<&str> = Tab::ALL.iter().map(|t| t.label()).chain(["Village"]).collect();
-        let chosen = Tab::ALL.iter().position(|&t| !self.on_village && t == self.tab).unwrap_or(Tab::ALL.len());
-        let wide = 620.0_f32.min(at.left);
+        let labels: Vec<&str> = Tab::ALL.iter().map(|t| t.label()).chain(["Cards", "Village"]).collect();
+        let chosen = match (self.on_cards, self.on_village) {
+            (true, _) => Tab::ALL.len(),
+            (_, true) => Tab::ALL.len() + 1,
+            _ => Tab::ALL.iter().position(|&t| t == self.tab).unwrap_or(0),
+        };
+        let wide = 760.0_f32.min(at.left);
         if let Some(i) = fit.segmented(ui, fit.rect(0.0, y, wide, 54.0), &labels, chosen) {
             match Tab::ALL.get(i) {
-                Some(&tab) => (self.tab, self.looking_at, self.on_village) = (tab, None, false),
-                None => (self.on_village, self.village) = (true, Default::default()),
+                Some(&tab) => (self.tab, self.looking_at, self.on_cards, self.on_village) = (tab, None, false, false),
+                None if i == Tab::ALL.len() => (self.on_cards, self.on_village, self.deck) = (true, false, desk.igloo.get().deck),
+                None => (self.on_cards, self.on_village, self.village) = (false, true, Default::default()),
             }
             self.trying = None;
             ui.ctx().request_repaint();
@@ -268,7 +287,10 @@ impl Market {
         if self.on_village && self.village.on_the_spot() {
             words.push_str("Friends see the two you put out last. ");
         }
-        if !self.on_village && self.tab == Tab::Corner {
+        if self.on_cards {
+            words.push_str("Your deck is used in Igloo 21, Igloo Hold'em and the hands of the day. ");
+        }
+        if !self.on_village && !self.on_cards && self.tab == Tab::Corner {
             words.push_str("Everything you put out stands in your yard. Arrange, on Home, moves it around. ");
         }
         // Weeks turn on Mondays; 1970 began on a Thursday.
@@ -294,7 +316,7 @@ impl Market {
             thing: Some(Thing::Item(item)),
             owned: save.owned.contains(&item),
             on_stall: on_the_stall(item, week, today),
-            price: price(item),
+            price: price(item).into(),
             toggle: match (item.is_worn(), on) {
                 (true, true) => "Take it off",
                 (true, false) => "Put it on",

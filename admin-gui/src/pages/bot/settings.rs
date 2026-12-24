@@ -103,7 +103,7 @@ fn menu(app: &mut App, ui: &mut egui::Ui, k: panes::K, schema: &[Value]) {
     let inside = rest.iter().any(|p| p["id"] == app.bot.settings.page.as_str());
     let store = egui::Id::unique("bot-more");
     let shown = inside || ui.data(|d| d.get_temp(store)).unwrap_or(false);
-    let sub = format!("{} smaller ones", rest.len());
+    let sub = banada_ui::plural(rest.len(), "smaller one");
     if Row::new("More").sub(&sub).clickable().thin().show(ui, k).clicked() {
         ui.data_mut(|d| d.insert_temp(store, !shown));
     }

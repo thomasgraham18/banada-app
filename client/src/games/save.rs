@@ -30,6 +30,7 @@ use banada_core::{
     shells::Shells,
 };
 use banada_ui::Item;
+use banada_ui::decks::Deck;
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 
 use super::{
@@ -202,6 +203,11 @@ pub struct IglooSave {
     /// What is theirs from the owner's own stall (`games::stall`).
     #[serde(deserialize_with = "super::stall::readable")]
     pub bought: Vec<super::stall::Bought>,
+    /// The card decks bought, and the one in use (`None`: the plain cards).
+    #[serde(with = "super::decks::words")]
+    pub decks: Vec<Deck>,
+    #[serde(with = "super::decks::word")]
+    pub deck: Option<Deck>,
     /// The floe's colour, once those are bought.
     #[serde(deserialize_with = "banada_core::buddy::or_default")]
     pub floe: Option<Glow>,

@@ -68,6 +68,18 @@ static SCREEN: AtomicU32 = AtomicU32::new(0);
 static CLEAR: AtomicBool = AtomicBool::new(true);
 /// The player wants things still while another window is in use.
 static RESTS: AtomicBool = AtomicBool::new(false);
+/// Windows' animations are on.
+static ANIMATIONS: AtomicBool = AtomicBool::new(true);
+
+pub fn set_animations(on: bool) {
+    ANIMATIONS.store(on, Ordering::Relaxed);
+}
+
+/// May the extras move: the wind-ups, springs and shakes (`feel`)? Not with
+/// Windows' animations off, nor on Potato.
+pub fn lively() -> bool {
+    ANIMATIONS.load(Ordering::Relaxed) && graphics() != Graphics::Potato
+}
 
 pub fn set(graphics: Graphics) {
     // Picked anew: it may try again.

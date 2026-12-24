@@ -3,7 +3,7 @@
 //! `sections`.
 
 use banada_core::{shells::Shells, village::Decor};
-use banada_ui::{finish::MOST, Item};
+use banada_ui::{decks::Deck, finish::MOST, Item};
 
 use super::{
     headline::Number,
@@ -15,6 +15,7 @@ use super::{
 use crate::{
     games::{
         bricks,
+        decks,
         economy,
         finishes::{self, Thing},
         levels, market,
@@ -187,6 +188,7 @@ fn affording(year: &Year) -> Section {
         row
     };
     let items = Item::ALL.iter().enumerate().map(|(i, item)| row(item.label().into(), market::price(*item).to_string(), &|p| p.items[i])).collect();
+    let decks = Deck::ALL.iter().enumerate().map(|(i, &deck)| row(deck.label().into(), decks::price(deck).short(), &|p| p.decks[i])).collect();
     let decor = Decor::ALL.iter().enumerate().map(|(i, thing)| row(thing.word().into(), village::price(*thing).to_string(), &|p| p.decor[i])).collect();
     let cheapest = Thing::all().map(Thing::price).min().unwrap_or(0);
     let tiers = (0..usize::from(MOST)).map(|n| row(banada_ui::finish::name(n as u8 + 1).to_string(), finishes::finish_price(cheapest, n as u8 + 1).short(), &|p| p.tiers[n])).collect();
@@ -233,6 +235,7 @@ fn affording(year: &Year) -> Section {
         )],
         tables: vec![
             table("Snow Market things", &head, items),
+            table("Card decks", &head, decks),
             table("Village decorations", &head, decor),
             table("Finishes (the cheapest thing in each finish)", &head, tiers),
             table("Ledger pages (the day each was signed)", &head, pages.into()),

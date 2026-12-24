@@ -9,7 +9,7 @@ use std::{
 
 use banada_admin::{
     access::Access,
-    accounts::People,
+    accounts::{Accounts, People},
     buddies::{self, Row},
     private::Owner,
     village::{self, GoalLine, PotLine, Unreadable},
@@ -51,6 +51,8 @@ pub struct Data {
     pub pots: Option<Result<Vec<PotLine>, Unreadable>>,
     pub goal: Option<Result<GoalLine, Unreadable>>,
     pub wipe: Wipe,
+    /// Why the list may be missing people: a file that can't be read.
+    pub problem: Option<String>,
 }
 
 impl Data {
@@ -72,6 +74,16 @@ fn people(dir: &Path) -> People {
     People::load(dir, Access::read(dir).unwrap_or_default())
 }
 
+/// The list reads a damaged file as an empty one, so it is said here.
+fn problem(dir: &Path) -> Option<String> {
+    let buddies = match std::fs::read(dir.join("buddies.json")) {
+        Ok(bytes) => serde_json::from_slice::<serde_json::Value>(&bytes).err().map(|e| format!("buddies.json is damaged ({e})")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => Some(format!("buddies.json can't be read ({e})")),
+    };
+    buddies.or_else(|| Accounts::read(dir).err()).map(|why| format!("Can\u{2019}t show every buddy: {why}."))
+}
+
 fn load(dir: &Path, known_pcs: &std::collections::BTreeSet<String>) -> Data {
     let who = people(dir);
     let hidden = banada_admin::hidden::load(dir);
@@ -89,6 +101,7 @@ fn load(dir: &Path, known_pcs: &std::collections::BTreeSet<String>) -> Data {
         pots: Some(village::board(dir, &who)),
         goal: Some(village::goals(dir, &who, now())),
         wipe: buddies::last_wipe(dir),
+        problem: problem(dir),
         people: list,
         own,
         dir: dir.to_owned(),
@@ -146,5 +159,24 @@ impl Reading {
         self.stamps = stamps;
         self.data = Some(load(dir, known_pcs));
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_damaged_file_is_told_apart_from_no_buddies() {
+        let dir = std::env::temp_dir().join(format!("banada-buddies-problem-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(problem(&dir), None);
+        std::fs::write(dir.join("buddies.json"), "{broken").unwrap();
+        assert!(problem(&dir).unwrap().contains("buddies.json is damaged"));
+        std::fs::write(dir.join("buddies.json"), "{}").unwrap();
+        std::fs::write(dir.join("accounts.json"), "{broken").unwrap();
+        assert!(problem(&dir).unwrap().contains("accounts.json"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -171,7 +171,7 @@ impl VillageTab {
             thing: Some(Thing::Decor(thing)),
             owned: save.village.owned.contains(&thing),
             on_stall: rules::on_the_stall(thing, week),
-            price: rules::price(thing),
+            price: rules::price(thing).into(),
             toggle: if on { "Put it away" } else { "Put it out" },
             floe: false,
         };

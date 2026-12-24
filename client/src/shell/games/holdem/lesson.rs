@@ -3,6 +3,7 @@
 //! rest is dimmed, and the player's buddy says what it is. Nothing here
 //! touches a game or the save: the page hears only that it has been read.
 
+use banada_ui::decks::Look;
 use std::time::Duration;
 
 use banada_core::{
@@ -213,7 +214,7 @@ impl Lesson {
 
     /// `ui` is the whole page, under which the top row is drawn already. True
     /// once the player has been through it.
-    pub fn show(&mut self, ui: &mut egui::Ui, buddy: &Dressed, name: &str, aurora: bool, moves: bool, time: f64) -> bool {
+    pub fn show(&mut self, ui: &mut egui::Ui, buddy: &Dressed, name: &str, look: Look, moves: bool, time: f64) -> bool {
         let stage = stage_in(ui.ctx(), ui.max_rect());
         let view = view(self.step);
         // Only the first two steps deal; the others come with the cards down.
@@ -238,7 +239,7 @@ impl Lesson {
         }
         let mine = own(self.step);
         let seats = seats(name);
-        let scene = Scene { view: &view, mine: Some(&mine), seats: &seats, walrus: "", aurora, moves, time, clock: None, trouble: None, light: Some(&lit) };
+        let scene = Scene { view: &view, mine: Some(&mine), seats: &seats, walrus: "", look, moves, time, clock: None, trouble: None, light: Some(&lit) };
         self.felt.draw(ui, &stage, &scene, &mut self.list);
         if let Some(pressed) = self.controls.buttons(ui, &stage, &view, &mine, self.step == TURN, Some(lit.buttons), moves) {
             let which = match pressed {

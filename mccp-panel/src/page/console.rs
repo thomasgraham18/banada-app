@@ -121,6 +121,8 @@ fn command(ui: &mut egui::Ui, p: Page, cx: &mut Cx) {
     if !alive {
         let how = panes::Field { hint: "Start the server to type commands", disabled: true, ..Default::default() };
         panes::input(ui, k, &mut cx.page.command, how);
+        // The row with the Send button keeps this room under itself.
+        panes::gap(ui, k, 12.0);
         return;
     }
     let mut command = std::mem::take(&mut cx.page.command);

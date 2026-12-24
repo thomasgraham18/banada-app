@@ -115,6 +115,7 @@ fn left(ui: &mut egui::Ui, p: Page, cx: &mut Cx) {
     }
     if let Some(name) = more {
         cx.page.players.pick(&name);
+        cx.page.page.players.jump = true;
         cx.page.tab = Tab::Players;
     }
     gauges(ui, p, cx, alive);

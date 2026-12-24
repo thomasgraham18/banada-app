@@ -28,6 +28,8 @@ use crate::{
 #[derive(Default)]
 pub(super) struct Look {
     vitals: Vitals,
+    /// A player was just picked: bring their card into view.
+    pub(super) jump: bool,
     /// When each known name was last on, and when that was read.
     last_on: Option<(Instant, BTreeMap<String, SystemTime>)>,
 }
@@ -162,6 +164,7 @@ fn list(ui: &mut egui::Ui, p: Page, cx: &mut Cx, view: &View, seen: &BTreeMap<St
                 } else if pressed {
                     cx.page.players.pick(name);
                     cx.page.players.said = None;
+                    cx.page.page.players.jump = true;
                 }
             }
             if view.all.is_empty() {
@@ -255,6 +258,7 @@ fn picked(ui: &mut egui::Ui, p: Page, cx: &mut Cx, view: &View, folder: &Path) {
     };
     let online = view.is_online(&name);
     ask(cx, folder, &name, online);
+    super::jump_to(ui, p, &mut cx.page.page.players.jump);
     card(ui, p, cx, view, &name, online);
     panes::gap(ui, k, 14.0);
     if let Some(said) = &cx.page.players.said {

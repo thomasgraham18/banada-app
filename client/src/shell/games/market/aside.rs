@@ -11,7 +11,7 @@ pub(crate) struct Subject<'a> {
     pub thing: Option<Thing>,
     pub owned: bool,
     pub on_stall: bool,
-    pub price: u32,
+    pub price: Shells,
     /// What the button says once it is owned.
     pub toggle: &'a str,
     /// The floe's colour is picked under it.
@@ -171,17 +171,19 @@ pub(crate) fn show(
     } else if !subject.on_stall {
         note(&mut mine, at + 30.0, "Not for sale this week. Back Monday.".to_owned());
     } else {
-        let amount = Shells::from(subject.price).short();
+        let amount = subject.price.short();
         let accessible = format!("Buy · {amount} shells");
         let parts = [Part::Words("Buy"), Part::Picture(Sticker::Shell, 30.0), Part::Words(&amount)];
-        let short = Shells::from(subject.price).saturating_sub(desk.igloo.get().shells);
+        let short = subject.price.saturating_sub(desk.igloo.get().shells);
         let mut button = Button::lit(&accessible, &parts);
         button.enabled = short.is_zero();
         if fit.button(&mut mine, rect, &button).clicked() {
             act = Some(Act::Buy);
         }
         if !short.is_zero() {
-            note(&mut mine, at + BUY + 24.0, format!("{} more to go.", short.count()));
+            // In full while it is a number anybody would read out.
+            let left = if subject.price > Shells::from(u32::MAX) { short.short() } else { short.count() };
+            note(&mut mine, at + BUY + 24.0, format!("{left} more to go."));
         }
     }
     (at + BUY + 56.0, act)

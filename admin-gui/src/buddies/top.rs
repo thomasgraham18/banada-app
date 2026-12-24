@@ -97,7 +97,8 @@ pub struct Entry {
 
 /// Everyone, down the side, or along the top in a small window. Returns the
 /// one clicked.
-pub fn people(ui: &mut egui::Ui, k: K, small: bool, rect: Rect, list: &[Entry], picked: &str, draft_of: impl Fn(&str) -> Option<Draft>) -> Option<String> {
+#[allow(clippy::too_many_arguments)]
+pub fn people(ui: &mut egui::Ui, k: K, small: bool, rect: Rect, list: &[Entry], picked: &str, problem: Option<&str>, draft_of: impl Fn(&str) -> Option<Draft>) -> Option<String> {
     let mut clicked = None;
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.expand2(k.v(10.0, 0.0))));
     let ui = &mut child;
@@ -108,6 +109,12 @@ pub fn people(ui: &mut egui::Ui, k: K, small: bool, rect: Rect, list: &[Entry], 
         let row = egui::ScrollArea::horizontal().id_salt("everyone").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.add_space(k.l(10.0));
+                // First, so that it isn't off the end of the row.
+                if let Some(why) = problem {
+                    let (at, _) = ui.allocate_exact_size(k.v(340.0, 62.0), Sense::hover());
+                    k.say(ui, at.min + k.v(0.0, 4.0), at.width(), 12.5, style::AM, why);
+                    ui.add_space(k.l(10.0));
+                }
                 for entry in list {
                     let font = |of: fn(f32) -> egui::FontId, units: f32| k.font(of, units);
                     let wide = |words: &str, font: egui::FontId| ui.painter().layout_no_wrap(words.to_owned(), font, style::TX).size().x;
@@ -131,6 +138,11 @@ pub fn people(ui: &mut egui::Ui, k: K, small: bool, rect: Rect, list: &[Entry], 
     k.label(ui.painter(), pos2(head.left() + k.l(10.0), head.top() + k.l(8.0)), Align::Min, 12.5, style::CY, "Everyone");
     egui::ScrollArea::vertical().id_salt("everyone").auto_shrink([false, false]).show(ui, |ui| {
         ui.add_space(k.l(4.0));
+        if let Some(why) = problem {
+            let at = ui.cursor().min + k.v(10.0, 4.0);
+            let high = k.say(ui, at, ui.available_width() - k.l(20.0), 13.5, style::AM, why);
+            ui.allocate_exact_size(vec2(ui.available_width(), high + k.l(14.0)), Sense::hover());
+        }
         for (i, entry) in list.iter().enumerate() {
             let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), k.l(82.0)), Sense::hover());
             let rect = Rect::from_min_size(row.min + k.v(10.0, 0.0), vec2(row.width() - k.l(20.0), k.l(74.0)));
@@ -142,7 +154,7 @@ pub fn people(ui: &mut egui::Ui, k: K, small: bool, rect: Rect, list: &[Entry], 
                 clicked = Some(entry.key.clone());
             }
         }
-        if list.len() == 1 {
+        if list.len() == 1 && problem.is_none() {
             let at = ui.cursor().min + k.v(10.0, 8.0);
             let note = "No buddies yet. A friend\u{2019}s buddy shows up here once their Banada has written to the site.";
             k.say(ui, at, ui.available_width() - k.l(20.0), 13.5, style::MUT, note);

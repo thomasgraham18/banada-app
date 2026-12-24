@@ -10,12 +10,13 @@ use banada_core::{
     shells::Shells,
     village::Decor,
 };
-use banada_ui::{finish::MOST, Item};
+use banada_ui::{decks::Deck, finish::MOST, Item};
 
 use super::{date, headline::Number, midnight, weekday, Rng, Section, DAY};
 use crate::{
     games::{
         blackjack as rules,
+        decks,
         bricks::{self, Crew, Landmark, Memory, Ready, Tool},
         economy,
         finishes::{self, Thing},
@@ -243,7 +244,7 @@ fn friends() -> Vec<Friend> {
     (0..FRIENDS)
         .map(|i| {
             let name = format!("F{i}");
-            let card = Card { name: name.clone(), buddy: Buddy::of(&name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
+            let card = Card { name: name.clone(), buddy: Buddy::of(&name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
             Friend { key: name.clone(), owner: name, card, here: false, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, standing: None, holds: vec![], at: None }
         })
         .collect()
@@ -279,6 +280,7 @@ pub(super) struct Player {
     /// Each level reached: (prestige, level, day).
     pub climbed: Vec<(u32, u32, u32)>,
     pub items: Afforded,
+    pub decks: Afforded,
     pub decor: Afforded,
     pub tiers: Afforded,
     pub flat_1: Afforded,
@@ -329,6 +331,7 @@ impl Player {
             names: Vec::new(),
             climbed: Vec::new(),
             items: vec![None; Item::ALL.len()],
+            decks: vec![None; Deck::ALL.len()],
             decor: vec![None; Decor::ALL.len()],
             tiers: vec![None; usize::from(MOST)],
             flat_1: vec![None; flat_amounts().len()],
@@ -634,6 +637,9 @@ impl Player {
                 if market::released(*item, &today) {
                     first(slot, market::price(*item).into());
                 }
+            }
+            for (slot, deck) in self.decks.iter_mut().zip(Deck::ALL) {
+                first(slot, decks::price(deck));
             }
             for (slot, thing) in self.decor.iter_mut().zip(Decor::ALL.iter()) {
                 first(slot, village::price(*thing).into());

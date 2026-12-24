@@ -86,7 +86,10 @@ fn build(app: &mut App, ctx: &egui::Context, k: K, plan: &Plan, fresh: bool, ope
             }
             panes::field(ui, k, "Version", &mut release.version, "");
         }
-        if panes::area(ui, k, "What friends will read", &mut release.notes, "", 6).changed() {
+        // Shorter in a short window, so what "Straight to everyone" warns of
+        // stands in view with the button.
+        let rows = if ui.ctx().content_rect().height() < k.l(800.0) { 3 } else { 6 };
+        if panes::area(ui, k, "What friends will read", &mut release.notes, "", rows).changed() {
             release.edited = true;
         }
         if release.edited && release.notes != plan.notes {
@@ -170,7 +173,9 @@ fn give(app: &mut App, ctx: &egui::Context, k: K, plan: &Plan, fresh: bool, open
 
 fn log(ctx: &egui::Context, k: K, status: &Status, open: &mut bool) -> bool {
     panes::ask(ctx, k, "The log", panes::CY, true, |ui| {
-        panes::log(ui, k, "release-log", k.l(420.0), true, |ui| {
+        // Never so high that the pop-up scrolls too and hides where the log is.
+        let high = (ui.ctx().content_rect().height() - k.l(320.0)).clamp(k.l(120.0), k.l(420.0));
+        panes::log(ui, k, "release-log", high, true, |ui| {
             for line in status.log.lines() {
                 panes::log_line(ui, k, "", line, panes::LOG_TEXT);
             }

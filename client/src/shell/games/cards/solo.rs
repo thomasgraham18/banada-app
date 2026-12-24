@@ -14,7 +14,7 @@ use super::{
     bets::{Bets, Full, PlaceBet, Press, CHIPS, MIDDLE},
     *,
 };
-use crate::shell::games::full_table::{self as ft, Nudge, Pile, Place, Places, Spot, Width};
+use crate::shell::games::full_table::{self as ft, Dropped, Nudge, Pile, Place, Places, Spot, Width};
 
 mod draw;
 /// The flights and the pace, which the hands of the day use too.
@@ -83,6 +83,14 @@ impl Default for Solo {
             #[cfg(test)]
             hold: false,
         }
+    }
+}
+
+/// The press a chip dropped on a spot makes.
+fn press_at(place: Place, part: ft::spot::At) -> Press {
+    match part {
+        ft::spot::At::Ring => Press::Ring(place as usize),
+        ft::spot::At::Tab(i) => Press::Tab(place as usize, usize::from(i)),
     }
 }
 
@@ -329,8 +337,67 @@ impl Solo {
         self.take(Step::Clear, save, time);
     }
 
+    /// Chips dragged and let go: the same bet as a click, or a bet taken off.
+    fn dropped(&mut self, dropped: Dropped, save: &IglooSave) {
+        match dropped {
+            Dropped::Put { chip, place, at, from } => {
+                self.bets.picked = chip;
+                self.bet_from(press_at(place, at), save, Some(from));
+            }
+            Dropped::Peel { place, at, chip } => {
+                let (spot, side) = match at {
+                    ft::spot::At::Ring => (place as usize, None),
+                    ft::spot::At::Tab(i) => (place as usize, Some(usize::from(i))),
+                };
+                let was = self.bets.on[spot];
+                self.problem = None;
+                if !self.bets.peel(spot, side, chip) {
+                    self.scene.nudge(Nudge::Ring(place));
+                    return;
+                }
+                // What is less now slides back to the rack.
+                let (is, now) = (self.bets.on[spot], self.scene.now());
+                let (pile, to, width) = ft::pile_at(place, ft::spot::At::Ring);
+                fly::moved(&mut self.scene, now, pile, (to, width), (to, width), is.main, was.main);
+                for i in 0..3u8 {
+                    let (pile, to, width) = ft::pile_at(place, ft::spot::At::Tab(i));
+                    fly::moved(&mut self.scene, now, pile, (to, width), (to, width), is.sides[usize::from(i)], was.sides[usize::from(i)]);
+                }
+            }
+            Dropped::Off { place, at, from } => {
+                let (spot, side) = match at {
+                    ft::spot::At::Ring => (place as usize, None),
+                    ft::spot::At::Tab(i) => (place as usize, Some(usize::from(i))),
+                };
+                let was = self.bets.on[spot];
+                let held = side.map_or(was.main, |i| was.sides[i]);
+                let (pile, to, width) = ft::pile_at(place, at);
+                self.problem = None;
+                if !self.bets.take_off(spot, side) {
+                    self.scene.nudge(Nudge::Ring(place));
+                    self.scene.put_back_from(pile, from, to, width, held.into());
+                    return;
+                }
+                self.scene.taken_from(pile, from, width, held.into());
+                // A hand's side bets go with it.
+                if side.is_none() {
+                    let now = self.scene.now();
+                    for i in 0..3u8 {
+                        let (pile, to, width) = ft::pile_at(place, ft::spot::At::Tab(i));
+                        fly::moved(&mut self.scene, now, pile, (to, width), (to, width), 0, was.sides[usize::from(i)]);
+                    }
+                }
+            }
+        }
+    }
+
     /// A press while betting: change the bets and send the chips that moved.
     fn bet(&mut self, press: Press, save: &IglooSave) {
+        self.bet_from(press, save, None);
+    }
+
+    /// The same; `hand`: where the chips were let go, when they were dragged.
+    fn bet_from(&mut self, press: Press, save: &IglooSave, hand: Option<Spot>) {
         let purse = rules::chips_in(save.shells, economy::bet_unit(save));
         let (was, had_treat) = (self.bets.on, self.bets.treat.is_some());
         let full = self.bets.press(press, purse);
@@ -361,6 +428,7 @@ impl Solo {
             Press::Undo => (Spot::RackMiddle, Width::both(60.0)),
             _ => (Spot::Rack(self.bets.picked as u8), Width::RACK),
         };
+        let from = hand.unwrap_or(from);
         // With a treat there were no chips on the table to take back.
         let was: [PlaceBet; 3] = if had_treat { Default::default() } else { was };
         for (spot, (is, was)) in self.bets.on.iter().zip(was).enumerate() {
@@ -379,8 +447,8 @@ impl Cards {
     pub(super) fn solo_page(&mut self, ui: &mut egui::Ui, stage: &Stage, desk: &mut Desk, offered: bool, time: f64) -> Option<Nav> {
         let page = ui.max_rect();
         let places = Places::new(page);
-        self.solo.scene.begin(time, desk.moves, CHIPS.map(u64::from));
-        self.solo.scene.aurora = desk.igloo.get().uses(Item::CardBacks);
+        self.solo.scene.begin(time, desk.moves, &CHIPS.map(u64::from));
+        self.solo.scene.look = desk.card_look();
         self.solo.advance(ui, desk, time);
         let busy = self.solo.busy(&desk.igloo.get().table);
         let aside = self.aside(ui, desk, busy, time);
@@ -413,6 +481,10 @@ impl Cards {
             Pressed::Bet(press) => {
                 self.solo.helped = false;
                 self.solo.bet(press, desk.igloo.get());
+            }
+            Pressed::Drop(dropped) => {
+                self.solo.helped = false;
+                self.solo.dropped(dropped, desk.igloo.get());
             }
             Pressed::Deal => self.deal_bets(desk, rules::fresh_seed),
             Pressed::Gift => {

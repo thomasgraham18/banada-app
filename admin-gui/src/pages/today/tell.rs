@@ -82,8 +82,10 @@ pub(super) fn draw(app: &mut App, ui: &mut egui::Ui, p: Page) -> bool {
             send = pressed.clicked() && ready;
             note = match () {
                 _ if elsewhere && empty => "Discord and Minecraft need words.".to_owned(),
-                _ if edited => "Not sent yet".to_owned(),
+                // Before "not sent": the words may stay unsaved after they went
+                // to Discord or Minecraft alone. Typing clears it.
                 _ if tell.said.is_some() => tell.said.clone().unwrap_or_default(),
+                _ if edited => "Not sent yet".to_owned(),
                 _ if unsent => "Saved, but friends don\u{2019}t have it yet.".to_owned(),
                 _ if empty => "No message".to_owned(),
                 _ => "Friends have this".to_owned(),

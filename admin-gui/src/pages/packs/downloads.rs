@@ -90,12 +90,18 @@ fn rail(app: &mut App, ui: &mut egui::Ui, p: Page, all: &[(String, String, Strin
                 pick = Some((game.clone(), id.clone()));
             }
         }
-        panes::bt(ui, k, |ui| {
+        let mut new = |ui: &mut egui::Ui| {
             let how = if app.busy.is_some() { Btn::Off } else { Btn::Line(CY) };
             if panes::btn(ui, k, how, "New download").clicked() {
                 *act = Some(Act::StartNewPack);
             }
-        });
+        };
+        if all.is_empty() {
+            // Under the middle of the words above it.
+            ui.vertical_centered(new);
+        } else {
+            panes::bt(ui, k, |ui| new(ui));
+        }
     });
     if let Some((game, id)) = pick {
         builder::open(app, game, id);

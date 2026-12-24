@@ -3,9 +3,9 @@
 
 use super::*;
 use crate::shell::games::full_table::{
-    rack,
+    pile_at, rack,
     spot::{self, At, PlaceLook, SideLabel, TabLook},
-    Nudge, Pile, Place as Ring, Spot, Width,
+    Draggable, Dropped, Nudge, Pile, Place as Ring, Spot, Width,
 };
 use bets::{No, Press};
 
@@ -15,6 +15,14 @@ const SIDES: [(&str, &str, &str); 3] = [
     ("21+3", "up to 100 to 1", "21+3: your two cards and the Walrus's open one as a poker hand. Flush 5, straight 10, three of a kind 30, straight flush 40, suited three of a kind 100 to 1."),
     ("Bounty", "up to 500 to 1", "Bounty: your first two cards make 20. Any 20 pays 6 to 1, and it goes up to 500 to 1."),
 ];
+
+/// The press a chip dropped on a spot makes.
+fn press_at(at: At) -> Press {
+    match at {
+        At::Ring => Press::Spot,
+        At::Tab(i) => Press::Side(i.into()),
+    }
+}
 
 impl FriendsTable {
     /// Buddy, cards, chips, and what you can do.
@@ -229,11 +237,11 @@ impl FriendsTable {
 
         let before = (self.bet.main, self.bet.sides);
         let mut press = None;
-        let chips: [(String, String); 3] = std::array::from_fn(|i| {
+        let chips: [(String, String); CHIPS.len()] = std::array::from_fn(|i| {
             let face = worth(CHIPS[i].into());
             (format!("Add {face} shells to the bet"), face)
         });
-        let chips = std::array::from_fn(|i| rack::RackChip { label: &chips[i].1, name: &chips[i].0 });
+        let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &chips[i].1, name: &chips[i].0 });
         if let Some(i) = rack::rack(ui, &p, &mut self.anim.scene, &chips, self.bet.picked, free) {
             press = Some((Press::Chip(i), Spot::Rack(i as u8)));
         }
@@ -252,6 +260,58 @@ impl FriendsTable {
         match self.ring(ui, &p, takes, before, &worth, free) {
             Some(At::Ring) => press = Some((Press::Spot, Spot::Rack(self.bet.picked as u8))),
             Some(At::Tab(i)) => press = Some((Press::Side(i.into()), Spot::Rack(self.bet.picked as u8))),
+            None => {}
+        }
+        // Dragging: a chip from the rack to a spot, or a bet off the table.
+        let mut spots = vec![(Ring::Middle, At::Ring)];
+        let mut lies = vec![(Ring::Middle, At::Ring, u64::from(before.0))];
+        if takes {
+            spots.extend((0..3u8).map(|i| (Ring::Middle, At::Tab(i))));
+            lies.extend((0..3u8).map(|i| (Ring::Middle, At::Tab(i), u64::from(before.1[usize::from(i)]))));
+        }
+        let taking = |chip: usize| {
+            let takes = |&(_, at): &(Ring, At)| {
+                let mut tried = self.bet.clone();
+                tried.picked = chip;
+                tried.press(press_at(at), affords).is_ok()
+            };
+            spots.iter().copied().filter(takes).collect()
+        };
+        let labels: Vec<&str> = chips.iter().map(|c| c.label).collect();
+        let look = Draggable { open: free, labels: &labels, bets: &lies, takes: &taking, spots: &spots };
+        // What lay there before what is dragged off.
+        let mut was = before;
+        match self.anim.scene.drag(ui, &p, &look) {
+            Some(Dropped::Put { chip, at, from, .. }) => {
+                self.bet.picked = chip;
+                press = Some((press_at(at), from));
+            }
+            Some(Dropped::Off { place, at, from }) => {
+                let side = match at {
+                    At::Ring => None,
+                    At::Tab(i) => Some(usize::from(i)),
+                };
+                let (pile, _, width) = pile_at(place, at);
+                let held = side.map_or(was.0, |i| was.1[i]);
+                self.anim.scene.taken_from(pile, from, width, held.into());
+                // (Its own chips are on their way already.)
+                match side {
+                    None => was.0 = 0,
+                    Some(i) => was.1[i] = 0,
+                }
+                self.bet.take_off(side);
+                self.anim.pressed(was, (self.bet.main, self.bet.sides), from);
+                ui.ctx().request_repaint();
+            }
+            Some(Dropped::Peel { at, chip, .. }) => {
+                let side = match at {
+                    At::Ring => None,
+                    At::Tab(i) => Some(usize::from(i)),
+                };
+                self.bet.peel(side, chip);
+                self.anim.pressed(before, (self.bet.main, self.bet.sides), Spot::RackMiddle);
+                ui.ctx().request_repaint();
+            }
             None => {}
         }
         if let Some((what, from)) = press {
@@ -286,7 +346,7 @@ impl FriendsTable {
         };
         let limits = format!("bet {} to {}", worth(MIN_BET.into()), worth(MAX_BET.into()));
         let under = match () {
-            _ if n == 0 => "click a chip first",
+            _ if n == 0 => "put a chip on your bet",
             _ if affords < MIN_BET || affords < n + beside => "not enough shells",
             _ if n < MIN_BET => limits.as_str(),
             _ if beside > 0 => "your bet and your side bets",
@@ -330,7 +390,7 @@ impl FriendsTable {
         let said = move_words(chair, &round, unit);
         // Not while a side bet's win is called out over the same strip.
         let calling = self.anim.called.as_ref().is_some_and(|c| self.anim.now() < c.0);
-        let book = !desk.settings.get().skip_book && !calling;
+        let book = desk.settings.get().book_shows(&desk.igloo.get().stats) && !calling;
         let play = felt.move_row(ui, &mut self.anim, &round, answer.phase == Phase::Asking, &said, ready, book, can);
         let Some(play) = play else { return };
         let ask = Ask::Pick { round: answer.round, beat: answer.beat, play };

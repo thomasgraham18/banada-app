@@ -399,6 +399,8 @@ pub fn card(settings: &Settings) -> Option<Card> {
         worn: save.made.worn,
         // The rides are in the igloo's file: the shell adds them to the post.
         pulse: Vec::new(),
+        // The deck too.
+        deck: None,
     })
 }
 

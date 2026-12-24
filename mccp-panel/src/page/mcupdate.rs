@@ -151,7 +151,7 @@ fn mod_list(ui: &mut egui::Ui, k: K, cx: &mut Cx, fits: &[ModFit], version: &str
     Row::new(&format!("{updates} get an update")).dot(panes::CY).thin().show(ui, k);
     let waiting = named(Fit::NotReady);
     if !waiting.is_empty() {
-        let sub = format!("{}. They'd be turned off, and their blocks would vanish from the world.", waiting.join(", "));
+        let sub = format!("{}. They'd be turned off, and their blocks would vanish from the world.", some_of(&waiting));
         Row::new(&format!("{} not ready for {version}", waiting.len())).sub(&sub).dot(panes::AM).thin().show(ui, k);
         let asked = cx.s.ready.as_ref().is_some_and(|r| r.minecraft == version && Some(&r.server) == cx.s.server.as_ref());
         panes::bt(ui, k, |ui| {
@@ -167,7 +167,18 @@ fn mod_list(ui: &mut egui::Ui, k: K, cx: &mut Cx, fits: &[ModFit], version: &str
     }
     let unknown = named(Fit::Unknown);
     if !unknown.is_empty() {
-        let sub = format!("{}. Left as they are.", unknown.join(", "));
+        let sub = format!("{}. Left as they are.", some_of(&unknown));
         Row::new(&format!("{} not from Modrinth, not checked", unknown.len())).sub(&sub).dot(panes::MUT).thin().show(ui, k);
+    }
+}
+
+/// Names for a row of the pop-up: a big pack's whole list would bury what
+/// stands under it.
+fn some_of(names: &[String]) -> String {
+    const SHOWN: usize = 12;
+    let first = names[..names.len().min(SHOWN)].join(", ");
+    match names.len().saturating_sub(SHOWN) {
+        0 => first,
+        more => format!("{first} and {more} more"),
     }
 }
