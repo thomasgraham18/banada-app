@@ -619,7 +619,9 @@ impl FriendsTable {
         // Left of the small keys, clear of the rack, the moves and the near
         // friend.
         let (dx, w, h) = p.pick((520.0, 84.0, 34.0), (322.0, 64.0, 28.0));
-        let rect = Rect::from_min_size(pos2(p.cx - dx, p.rack - h / 2.0), vec2(w, h));
+        // A narrow table's near friend stands where the rack's row would be.
+        let y = if p.narrow() && p.tall() { p.spot + 20.0 } else { p.rack - h / 2.0 };
+        let rect = Rect::from_min_size(pos2(p.cx - dx, y), vec2(w, h));
         if rack::out_button(ui, p, rect, "React", "React", wait <= 0.0) {
             self.reacting = !self.reacting;
             ui.ctx().request_repaint();
