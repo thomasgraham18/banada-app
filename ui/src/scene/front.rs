@@ -3,17 +3,22 @@
 
 use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Shape, Stroke};
 
-use super::{layout::Layout, mesh, palette::Palette, rng::Scatter};
+use super::{alive, layout::Layout, mesh, palette::Palette, rng::Scatter};
 
-pub(super) fn paint(painter: &Painter, layout: &Layout, p: &Palette) {
+pub(super) fn paint(painter: &Painter, layout: &Layout, p: &Palette, frame: &alive::Frame) {
     if layout.bare {
         return;
     }
+    // The dimmed corners are the window's, so they stay; the trees are near.
     vignette(painter, layout, p);
     if !layout.crowded() {
-        trees(painter, layout, p);
+        let by = frame.depth.at(layout.scene.bottom());
+        alive::moved(painter, |_| by, |painter| trees(painter, layout, p));
     }
-    snow(painter, layout, p);
+    // Where snow falls, or rain does, the still flakes are not wanted.
+    if frame.time.is_none() {
+        snow(painter, layout, p);
+    }
 }
 
 fn vignette(painter: &Painter, layout: &Layout, p: &Palette) {

@@ -54,6 +54,7 @@ pub mod telemetry;
 pub mod updates;
 pub mod village;
 pub mod voice;
+pub mod weather;
 pub mod year;
 
 /// Where the Banada site lives (content, and for now the app's own update

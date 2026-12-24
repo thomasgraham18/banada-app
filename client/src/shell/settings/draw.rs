@@ -22,6 +22,7 @@ use crate::{
         content::ContentChecks,
         settings::{Settings, StartPage},
         updates::{Status, Updates},
+        weather::{self, Search},
     },
     shell::{buddy, sign_in, Nav},
 };
@@ -62,6 +63,7 @@ fn one(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
                 desk.cx.settings.update(|s| s.rest_when_away = !s.rest_when_away);
             }
         }
+        Id::Town => block(ui, size, &o.title, &o.words, &o.tip, |ui| town(ui, size, desk, s.weather_town.as_ref())),
         Id::Start => block(ui, size, &o.title, &o.words, &o.tip, |ui| {
             let chosen = usize::from(s.start_page == StartPage::LastUsed);
             if let Some(i) = pieces::choice(ui, size, &["Home", "The page I had open"], chosen) {
@@ -206,6 +208,38 @@ fn one(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
                 crate::services::open_link(banada_core::remote_help::SOURCE_URL);
             }
         }),
+    }
+}
+
+/// The town set, with a way to forget it; or a place to type one.
+fn town(ui: &mut egui::Ui, size: Size, desk: &mut Desk, set: Option<&banada_core::weather::Town>) {
+    let found = weather::search();
+    if let Search::Found(town) = &found {
+        desk.cx.settings.update(|s| s.weather_town = Some(town.clone()));
+    }
+    if let Some(town) = set {
+        pieces::row(ui, size, None, &town.name, "", |ui| {
+            if Press::new("Forget it").small().quiet().show(ui, size) {
+                desk.cx.settings.update(|s| s.weather_town = None);
+            }
+        });
+        return;
+    }
+    let id = ui.make_persistent_id("settings-town");
+    let mut words: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    let looking = found == Search::Looking;
+    let wide = ui.available_width().min(size.px(360.0));
+    let entered = parts::field(ui, size, &mut words, "Your town", "Your town", 1, 80, wide, !looking).lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    ui.data_mut(|d| d.insert_temp(id, words.clone()));
+    ui.add_space(size.px(8.0));
+    let typed = words.trim().chars().count() >= 2;
+    let pressed = Press::new(if looking { "Looking\u{2026}" } else { "Use this town" }).small().enabled(typed && !looking).show(ui, size);
+    if (pressed || entered) && typed && !looking {
+        weather::look_up(ui.ctx(), words.trim().to_owned());
+    }
+    if let Search::Failed(why) = &found {
+        ui.add_space(size.px(8.0));
+        parts::para(ui, size, why, text, 15.5, kit::pal::amber());
     }
 }
 

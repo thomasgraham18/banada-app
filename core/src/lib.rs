@@ -47,6 +47,7 @@ pub mod remote_help;
 pub mod rooms;
 pub mod seal;
 pub mod seerr;
+pub mod skins;
 pub mod shells;
 pub mod song;
 pub mod signed;
@@ -63,6 +64,7 @@ pub mod verify;
 pub mod village;
 pub mod voice;
 pub mod visit;
+pub mod weather;
 pub mod winutil;
 
 pub use error::{Error, Result};

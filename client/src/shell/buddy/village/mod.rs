@@ -14,7 +14,7 @@ use std::time::Duration;
 use banada_core::{song::Song, village::{Decor, Goal, Project}};
 use banada_ui::{
     self as kit,
-    scene::{self, spots::Spot, Backdrop, Built, Growth, Layout, Stage},
+    scene::{self, spots::Spot, Alive, Backdrop, Built, Dusting, Growth, Layout, Stage},
     village_art::{self, Piece},
     Item,
 };
@@ -31,6 +31,7 @@ use crate::{
         pc,
         settings::SettingsStore,
         stall::Shelf,
+        weather,
         village::{Burst, BURST_SECS},
     },
     shell::{games as games_ui, Nav, Page},
@@ -40,6 +41,9 @@ use crate::{
 #[derive(Default)]
 pub struct View {
     backdrop: Backdrop,
+    alive: Alive,
+    /// The snow on the player's own buddy.
+    dusting: Dusting,
 }
 
 impl View {
@@ -152,13 +156,24 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
         moon: village.uses(Decor::Moon),
         harbour_path: village.raised.contains(&Goal::Harbour) || goal.is_some_and(|g| g.0 == Goal::Harbour),
     };
-    view.backdrop.paint(ui.painter(), layout, built, if awake { 1.0 } else { 0.35 });
-    moon_finish(ui, layout, igloo, time);
+    // Potato, a picture for the reveal and Arrange keep the village as it was.
+    let lively = picture.is_none() && arranging.is_none() && kit::smooth::graphics() != kit::smooth::Graphics::Potato;
+    let frame = if lively {
+        let pointer = ui.input(|i| i.pointer.latest_pos()).filter(|p| layout.scene.contains(*p));
+        let air = weather::air(ui.ctx(), settings.get().weather_town.as_ref());
+        view.alive.frame(layout, air, time, pointer)
+    } else {
+        Default::default()
+    };
+    let shift = |at: egui::Pos2| at + frame.depth.at(at.y);
+    view.backdrop.paint_alive(ui.painter(), layout, built, if awake { 1.0 } else { 0.35 }, &frame);
+    moon_finish(ui, layout, igloo, frame.depth.at(layout.scene.top()), time);
 
     let (swing, swinging) = sites::bell(seen.friends.came_at());
     let painter = ui.painter().clone();
     let mut stage = Stage::new(layout);
     stage.time = time;
+    stage.alive = frame;
     stage.clear = picture.map_or_else(Vec::new, <[Rect]>::to_vec);
     let raising = sites::add(&mut stage, village, seen.friends.site(), swing, goal);
     let mut in_village = Vec::new();
@@ -183,9 +198,15 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     if let Some(moment) = &moment {
         let (x, up) = moment.along();
         place_sounds::home(ui.ctx(), igloo.uses(Item::Campfire), x, up);
-    }
-    if let Some(moment) = &moment {
         stage.stand_buddy(moment.dressed, scene::PAL, moment.now().1, |painter, _| moment.paint(painter));
+        // Off at its spot it stands in the snow; anything else shakes it off.
+        let away = moment.now().0.distance(pal) >= 2.0;
+        let mut dust = view.dusting.frame(&frame, away || moment.stirring());
+        if away {
+            // What flies off does so where it stood.
+            dust.lying = 0.0;
+        }
+        stage.snow_on(moment.dressed, scene::PAL, moment.now().1, dust);
     }
     if let Some(me) = places.first().filter(|_| first == 1) {
         let name = stage.home_name(igloo.uses(Item::PaperStar));
@@ -198,14 +219,15 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
 
     if village.built(Project::GreatSpruce) {
         let at = scene::project(Project::GreatSpruce);
-        friends::baubles(&painter, layout.rect(at, scene::project_sticker(Project::GreatSpruce).size()), &places);
+        let tree = layout.rect(at, scene::project_sticker(Project::GreatSpruce).size());
+        friends::baubles(&painter, tree.translate(frame.depth.at(tree.bottom())), &places);
     }
     let bandstand = seen.playing && village.built(Project::Bandstand);
     if bandstand {
         sites::bandstand_notes(&painter, layout, time);
     }
     let (lantern, sparkler, cocoa) = yard::once(places.first().filter(|_| first == 1));
-    yard.front(&painter, layout, foot, stand.k, lantern, sparkler && moment.is_some(), cocoa);
+    yard.front(&painter, layout, shift(foot), stand.k, lantern, sparkler && moment.is_some(), cocoa);
     // A burst also plays while the window isn't focused; with movement off it
     // stands still until its time is up.
     if let Some(burst) = &seen.burst {
@@ -251,6 +273,11 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
         }
     }
 
+    // Snow, sparks and a view on its way want the next frame.
+    if frame.moving() {
+        kit::smooth::next(ui.ctx());
+    }
+
     let Some(moment) = moment else {
         buddy.village = view;
         return None;
@@ -262,7 +289,7 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     let rounds = layout.to_screen(scene::Group::Yard, x, y);
     let k = stand.k * 0.62;
     // Her rounds begin 40 units in from the left of her own stage.
-    let keeper = Stand { foot: egui::pos2(rounds.x + k * (524.0 - 40.0), rounds.y), k };
+    let keeper = Stand { foot: shift(egui::pos2(rounds.x + k * (524.0 - 40.0), rounds.y)), k };
     let igloo_box = banada_ui::buddy::igloo_box(home);
     match &mut arranging {
         Some(arranging) => nav = arrange::show(ui, arranging, &yard, &things, layout, &placed, can_go).or(nav),
@@ -286,12 +313,12 @@ fn home_line(me: &lineup::Place, buddy: &str, awake: bool) -> String {
 }
 
 /// The finish bought for the moon lies over the one in the sky.
-fn moon_finish(ui: &egui::Ui, layout: &Layout, igloo: &IglooSave, time: Option<f64>) {
+fn moon_finish(ui: &egui::Ui, layout: &Layout, igloo: &IglooSave, by: egui::Vec2, time: Option<f64>) {
     let coat = crate::games::finishes::shown(&igloo.finishes, crate::games::finishes::Thing::Decor(Decor::Moon));
     if coat == 0 || !igloo.village.uses(Decor::Moon) {
         return;
     }
-    let middle = layout.scene.min + scene::MOON.to_vec2() * layout.scale;
+    let middle = layout.scene.min + by + scene::MOON.to_vec2() * layout.scale;
     kit::finish::paint(ui.painter(), coat, time, |painter| {
         let k = layout.scale * 2.0;
         village_art::paint_at(painter, Piece::Decor(Decor::Moon), middle + vec2(-1.0, 38.0) * k, k, Color32::TRANSPARENT, Default::default());
