@@ -206,13 +206,13 @@ pub(super) fn path(d: &str, to: impl Fn(f32, f32) -> Pos2) -> Vec<Vec<Pos2>> {
                 at = pos2(n[0], n[1]);
                 start = at;
                 go(&mut line, at);
-                for p in n[2..].chunks_exact(2) {
+                for p in n[2..].as_chunks::<2>().0 {
                     at = pos2(p[0], p[1]);
                     go(&mut line, at);
                 }
             }
             'L' => {
-                for p in n.chunks_exact(2) {
+                for p in n.as_chunks::<2>().0 {
                     at = pos2(p[0], p[1]);
                     go(&mut line, at);
                 }
@@ -226,7 +226,7 @@ pub(super) fn path(d: &str, to: impl Fn(f32, f32) -> Pos2) -> Vec<Vec<Pos2>> {
                 go(&mut line, at);
             }
             'Q' => {
-                for q in n.chunks_exact(4) {
+                for q in n.as_chunks::<4>().0 {
                     let (from, mid, end) = (at, pos2(q[0], q[1]), pos2(q[2], q[3]));
                     for i in 1..=10 {
                         let t = i as f32 / 10.0;
@@ -236,7 +236,7 @@ pub(super) fn path(d: &str, to: impl Fn(f32, f32) -> Pos2) -> Vec<Vec<Pos2>> {
                 }
             }
             'C' => {
-                for q in n.chunks_exact(6) {
+                for q in n.as_chunks::<6>().0 {
                     let (from, a, b, end) = (at, pos2(q[0], q[1]), pos2(q[2], q[3]), pos2(q[4], q[5]));
                     for i in 1..=14 {
                         let t = i as f32 / 14.0;
