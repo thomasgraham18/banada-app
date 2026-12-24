@@ -399,6 +399,13 @@ voices/mr-walrus/b09-table-big-pot.ogg
 voices/mr-walrus/b10-table-you-win.ogg
 voices/mr-walrus/b11-table-you-lose-sorry.ogg
 voices/mr-walrus/b12-table-one-more-game.ogg
+voices/mr-walrus/react-chuckle.ogg
+voices/mr-walrus/react-grumble.ogg
+voices/mr-walrus/react-ha.ogg
+voices/mr-walrus/react-hmm.ogg
+voices/mr-walrus/react-hum.ogg
+voices/mr-walrus/react-laugh.ogg
+voices/mr-walrus/react-ohh.ogg
 voices/nana-moss/2-nana-moss-cawfee.ogg
 voices/northern-terry/a01-hello-hello-friend.ogg
 voices/northern-terry/a02-hello-hello-come-here.ogg

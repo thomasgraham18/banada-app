@@ -79,6 +79,16 @@ pub enum Line {
     Fireside,
     NewBuddy,
     Lore,
+    /// Mr. Walrus's noises over a round of Igloo 21: a laugh after three
+    /// losses, at a bad one, a hum at a risky card, at a bust, while the player
+    /// thinks, at a blackjack, and a grumble at a big win.
+    Chuckle,
+    Laugh,
+    Hmm,
+    Ohh,
+    Hum,
+    Ha,
+    Grumble,
     /// Nana Moss over her counter.
     Cawfee,
     /// One recording, by the start of its name.
@@ -126,6 +136,13 @@ impl Line {
             Line::Fireside => &["17"],
             Line::NewBuddy => &["20"],
             Line::Lore => &["1-walrus", "3-walrus"],
+            Line::Chuckle => &["react-chuckle"],
+            Line::Laugh => &["react-laugh"],
+            Line::Hmm => &["react-hmm"],
+            Line::Ohh => &["react-ohh"],
+            Line::Hum => &["react-hum"],
+            Line::Ha => &["react-ha"],
+            Line::Grumble => &["react-grumble"],
             Line::Cawfee => &["2-nana"],
             Line::Said(names) => names,
             Line::Exchange(1) => &["1a", "1b"],
@@ -148,6 +165,20 @@ impl Line {
 
 /// A voice does not say the same kind of thing again sooner than this.
 const REPEAT: f64 = 120.0;
+/// A total this high makes another card a risk.
+const RISKY: u32 = 15;
+/// Seconds over one decision before he hums.
+const PATIENCE: f64 = 20.0;
+
+/// How a round ended, beyond won or lost.
+#[derive(Clone, Copy, Default)]
+pub struct Ended {
+    pub blackjack: bool,
+    pub bust: bool,
+    /// Much was won or lost.
+    pub big: bool,
+}
+
 /// Quiet between two voices.
 const BREATH: f64 = 3.0;
 
@@ -170,6 +201,11 @@ struct Cast {
     run: i32,
     /// This round's end has been spoken of.
     round_over: bool,
+    /// The noise he made last: never twice running.
+    noise: Option<Line>,
+    /// The hand being decided (which, how many cards, its total) and since
+    /// when. No time: he has hummed about this one.
+    deciding: Option<((usize, usize, u32), Option<f64>)>,
     pantry_seen: f64,
     /// When Ellie answers Hunter's "hooah".
     answer_at: Option<f64>,
@@ -192,6 +228,42 @@ impl Cast {
         if self.queued.is_none() && now >= self.free_at && !again {
             self.queued = Some((voice, line));
             self.said.insert((voice, line), now);
+        }
+    }
+
+    /// One of his noises.
+    fn react(&mut self, noise: Line, now: f64) {
+        if self.noise == Some(noise) {
+            return;
+        }
+        let quiet = self.queued.is_none();
+        self.say(WALRUS, noise, now);
+        if quiet && self.queued == Some((WALRUS, noise)) {
+            self.noise = Some(noise);
+        }
+    }
+
+    /// The hand the player is deciding on, or `None` when it is not their turn.
+    fn hand(&mut self, hand: Option<(usize, usize, u32)>, now: f64) {
+        let Some(hand) = hand else {
+            self.deciding = None;
+            return;
+        };
+        match self.deciding {
+            Some((was, since)) if was == hand => {
+                if since.is_some_and(|at| now - at >= PATIENCE) {
+                    self.deciding = Some((hand, None));
+                    self.react(Line::Hum, now);
+                }
+            }
+            was => {
+                // Another card onto a high total.
+                let risked = was.is_some_and(|((h, cards, total), _)| h == hand.0 && hand.1 == cards + 1 && total >= RISKY);
+                self.deciding = Some((hand, Some(now)));
+                if risked && self.one_in(2) {
+                    self.react(Line::Hmm, now);
+                }
+            }
         }
     }
 
@@ -252,13 +324,26 @@ impl Cast {
 
     /// A round of Igloo 21 lies on the table. `over`: it has ended, `won` or
     /// lost (`None`: neither).
-    fn round(&mut self, over: bool, won: Option<bool>, now: f64) {
+    fn round(&mut self, over: bool, won: Option<bool>, how: Ended, now: f64) {
         if !std::mem::replace(&mut self.round_over, over) && over {
             let Some(won) = won else { return };
             self.run = match won {
                 true => self.run.max(0) + 1,
                 false => self.run.min(0) - 1,
             };
+            let noise = match won {
+                true if how.blackjack => Some(Line::Ha),
+                true if how.big => Some(Line::Grumble),
+                false if how.big => Some(Line::Laugh),
+                false if self.run == -3 => Some(Line::Chuckle),
+                false if how.bust && self.one_in(2) => Some(Line::Ohh),
+                _ => None,
+            };
+            // A run is worth words; anything else gets the noise.
+            if let Some(noise) = noise.filter(|&n| n == Line::Chuckle || !matches!(self.run, 3 | -6) && self.run % 5 != 0) {
+                self.react(noise, now);
+                return;
+            }
             let chance = self.one_in(3);
             let line = match self.run {
                 3 => Line::ThreeWins,
@@ -354,8 +439,12 @@ pub fn tag(voice: &'static str, words: &str, line: Line, now: f64) {
     cast(|c| c.tag(voice, words, line, now));
 }
 
-pub fn round(over: bool, won: Option<bool>, now: f64) {
-    cast(|c| c.round(over, won, now));
+pub fn round(over: bool, won: Option<bool>, how: Ended, now: f64) {
+    cast(|c| c.round(over, won, how, now));
+}
+
+pub fn hand(hand: Option<(usize, usize, u32)>, now: f64) {
+    cast(|c| c.hand(hand, now));
 }
 
 pub fn pantry(now: f64) {
@@ -489,6 +578,7 @@ mod tests {
         wanted.extend([CaughtSinging, BellyRubs, HooahAgain].iter().flat_map(|l| l.names().iter().map(|n| (ELLIE, *n))));
         wanted.extend([Hooah, Jersey, BackAtTheTable, Hatched, Gabagool, Penguins, Egg].iter().flat_map(|l| l.names().iter().map(|n| (HUNTER, *n))));
         wanted.extend(Cawfee.names().iter().map(|n| (NANA, *n)));
+        wanted.extend([Chuckle, Laugh, Hmm, Ohh, Hum, Ha, Grumble].iter().flat_map(|l| l.names().iter().map(|n| (WALRUS, *n))));
         for (voice, name) in wanted.into_iter().filter(|_| HAVE) {
             let found = CLIPS.iter().any(|c| c.0 == voice && (c.1 == name || c.1.starts_with(&format!("{name}-"))));
             assert!(found, "{voice} {name}");
@@ -524,14 +614,40 @@ mod tests {
         for n in 0..3 {
             let now = f64::from(n) * 200.0;
             cast.queued = None;
-            cast.round(true, Some(true), now);
-            cast.round(true, Some(true), now + 1.0);
-            cast.round(false, None, now + 2.0);
+            cast.round(true, Some(true), Ended::default(), now);
+            cast.round(true, Some(true), Ended::default(), now + 1.0);
+            cast.round(false, None, Ended::default(), now + 2.0);
         }
         assert_eq!(cast.run, 3);
         assert_eq!(cast.queued, Some((WALRUS, Line::ThreeWins)));
-        cast.round(true, Some(false), 900.0);
+        cast.round(true, Some(false), Ended::default(), 900.0);
         assert_eq!(cast.run, -1);
+    }
+
+    #[test]
+    fn his_noises_fit_the_hand_and_never_repeat() {
+        let mut cast = Cast::default();
+        let natural = Ended { blackjack: true, ..Ended::default() };
+        cast.round(true, Some(true), natural, 10.0);
+        assert_eq!(cast.queued.take(), Some((WALRUS, Line::Ha)));
+        cast.round(false, None, Ended::default(), 200.0);
+        cast.round(true, Some(true), natural, 300.0);
+        assert_eq!(cast.queued, None, "not the same noise twice running");
+
+        cast.hand(Some((0, 2, 16)), 400.0);
+        cast.hand(Some((0, 2, 16)), 400.0 + PATIENCE);
+        assert_eq!(cast.queued.take(), Some((WALRUS, Line::Hum)));
+        cast.hand(Some((0, 2, 16)), 900.0);
+        assert_eq!(cast.queued, None, "one hum a decision");
+        let hummed_at_risk = (0..20).any(|n| {
+            let now = 1000.0 + f64::from(n) * 200.0;
+            cast.queued = None;
+            cast.noise = None;
+            cast.hand(Some((0, 2, 16)), now);
+            cast.hand(Some((0, 3, 19)), now + 1.0);
+            cast.queued == Some((WALRUS, Line::Hmm))
+        });
+        assert!(hummed_at_risk);
     }
 
     #[test]
