@@ -297,11 +297,13 @@ pub struct BrickSave {
     /// Each `Tool`'s level.
     pub tools: [u32; 2],
     /// Built this Night (guest igloos are in `guests`).
+    #[serde(deserialize_with = "super::save::known")]
     pub built: Vec<Landmark>,
     /// These stay through a Thaw.
     pub guests: Vec<Guest>,
     /// Ever built. Landmarks once paid shells the first time; kept so that
     /// saves from then still load.
+    #[serde(deserialize_with = "super::save::known")]
     pub paid: Vec<Landmark>,
     pub guests_paid: u32,
     /// The Night after the first is 2; 0 counts as 1.
