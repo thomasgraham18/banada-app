@@ -205,7 +205,7 @@ impl Whiteout {
         let page = Page { at, table, view, host, moves, mine, bottom: table.your.unwrap_or(0), now };
         self.tidy(view, mine);
         self.arrivals(view, now, moves);
-        self.scene.begin(now, moves, [1; 3]);
+        self.scene.begin(now, moves, &[1; 3]);
 
         let storm_at = if moves { now } else { 0.0 };
         ft::ice::wall(ui.painter(), &at.places);

@@ -672,7 +672,7 @@ impl ChessScreen {
         let game = self.game.clone();
         let page = Page { at, places, table, view, game: &game, host, bottom };
         let now = ui.input(|i| i.time);
-        self.scene.begin(now, table.moves, [1; 3]);
+        self.scene.begin(now, table.moves, &[1; 3]);
         let walrus = view.strength == Strength::Walrus;
         if let Some(taker) = self.took.take() {
             self.cheer = Some((taker, now));

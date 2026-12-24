@@ -48,10 +48,11 @@ fn others(answer: &Answer, sorted: &[&Friend]) -> Option<String> {
 
 impl Daily {
     pub(super) fn intro(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], answer: &Answer, time: f64) {
-        let places = Places::new(ui.max_rect());
+        let mut places = Places::new(ui.max_rect());
+        places.chips = super::CHIPS.len();
         let scene = &mut self.felt.scene;
         scene.aurora = desk.igloo.get().uses(banada_ui::Item::CardBacks);
-        scene.begin(time, desk.moves, super::CHIPS.map(u64::from));
+        scene.begin(time, desk.moves, &super::CHIPS.map(u64::from));
         ice::wall(ui.painter(), &places);
         scene.walrus(ui.painter(), &places);
         ice::table(ui.painter(), &places, false);

@@ -75,7 +75,8 @@ fn wearers(names: &[String], one: &str, many: &str) -> String {
 
 impl Daily {
     pub(super) fn board(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], answer: &Answer, time: f64) {
-        let places = Places::leaning(ui.max_rect());
+        let mut places = Places::leaning(ui.max_rect());
+        places.chips = super::CHIPS.len();
         let settings = desk.settings.get();
         let resolve = |rows: &'_ [Row]| -> Vec<(Row, Face)> {
             rows.iter().filter_map(|r| Some((r.clone(), pieces::face(&r.key, &self.who, settings, friends)?))).collect()
@@ -86,7 +87,7 @@ impl Daily {
         let old = !yesterday.is_empty() && (!answer.finished || self.yesterday && !wide);
         let rows = if old { &yesterday } else { &today };
 
-        self.felt.scene.begin(time, desk.moves, super::CHIPS.map(u64::from));
+        self.felt.scene.begin(time, desk.moves, &super::CHIPS.map(u64::from));
         ice::wall(ui.painter(), &places);
         self.felt.scene.walrus(ui.painter(), &places);
         ice::table(ui.painter(), &places, false);

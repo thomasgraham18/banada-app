@@ -108,8 +108,8 @@ struct Hit {
 pub(in crate::shell::games) struct Flights {
     flying: Vec<Flight>,
     knocks: Vec<Hit>,
-    /// What the three chips are worth.
-    pub values: [u64; 3],
+    /// What the rack's chips are worth, the least first.
+    pub values: Vec<u64>,
     /// Off: everything is where it goes at once.
     pub moves: bool,
 }
@@ -162,7 +162,7 @@ impl Flights {
     }
 
     fn color(&self, amount: u64) -> Color32 {
-        chips::color(chips::stack(amount, self.values).last().copied().unwrap_or(0))
+        chips::color(chips::stack(amount, &self.values).last().copied().unwrap_or(0))
     }
 
     fn hits(&self) -> impl Iterator<Item = Hit> + '_ {
@@ -201,6 +201,12 @@ impl Flights {
         let small = places.width(f.from_width) / places.width(f.to_width);
         let top = pos2((from.x + to.x) / 2.0, from.y.min(to.y) - ARC);
         let high = (small + 1.0) / 2.0 * 1.12;
+        // Out of the hand it only settles: no wind-up and no arc.
+        if matches!(f.from, Spot::Held(..)) {
+            // Chips put down settle quickly.
+            let t = bezier(EASE_OUT, p);
+            return Some((from.lerp(to, t), small + (1.0 - small) * t));
+        }
         // It draws back a little before it goes.
         let wind = if kit::smooth::lively() { WIND } else { 0.0 };
         if p < wind {
@@ -233,7 +239,7 @@ impl Flights {
             let Some((spot, size)) = Flights::whereabouts(places, f, now) else { continue };
             let d = places.width(f.to_width);
             // The three at the top of the pile it would make.
-            let pile = chips::stack(f.amount, self.values);
+            let pile = chips::stack(f.amount, &self.values);
             let top = &pile[pile.len().saturating_sub(3)..];
             let at = places.at(spot);
             let shapes = chips::pile(painter, at, places.len(d), places.small, top, &say(f.amount));

@@ -4,11 +4,12 @@
 
 use super::super::*;
 use super::show::Stage as At;
-use super::{kind_at, move_words, place_at, result_of, side_pile, side_spot, worth, Press, Show, Solo, CHIPS, MIDDLE};
+use super::{kind_at, move_words, place_at, press_at, result_of, side_pile, side_spot, worth, Press, Show, Solo, CHIPS, MIDDLE};
 use crate::shell::games::full_table::{
-    book_words, ice,
+    self as ft,
+    book_words, ice, spot::At as Part,
     labels::{self, Tone},
-    rack, spot, Move, Pile, Places, Spot, Width,
+    rack, spot, Draggable, Dropped, Move, Pile, Places, Spot, Width,
 };
 use banada_core::odds::by_the_book as by_the_book_move;
 use eframe::egui::{pos2, vec2};
@@ -17,6 +18,8 @@ use eframe::egui::{pos2, vec2};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Pressed {
     Bet(Press),
+    /// Chips dragged and let go.
+    Drop(Dropped),
     Deal,
     /// Mr. Walrus's gift to an empty purse.
     Gift,
@@ -192,7 +195,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     }
 
     let faces = CHIPS.map(|v| (short(v), format!("{} chip", short(v))));
-    let chips: [rack::RackChip; 3] = std::array::from_fn(|i| rack::RackChip { label: &faces[i].0, name: &faces[i].1 });
+    let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &faces[i].0, name: &faces[i].1 });
     if let Some(i) = rack::rack(ui, places, &mut solo.scene, &chips, bets.picked, open) {
         pressed = Some(Press::Chip(i));
     }
@@ -245,6 +248,31 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
         spot::tab_labels(ui, places, &mut solo.scene, &labels);
     }
 
+    // Dragging: a chip from the rack to a spot, or a bet off the table.
+    let (mut lies, mut spots) = (Vec::new(), Vec::new());
+    for at in [MIDDLE, 0, 2] {
+        let (place, on) = (place_at(at), if treat.is_some() { Default::default() } else { bets.on[at] });
+        spots.push((place, Part::Ring));
+        lies.push((place, Part::Ring, u64::from(on.main)));
+        if at == MIDDLE || on.main > 0 {
+            for i in 0..3u8 {
+                spots.push((place, Part::Tab(i)));
+                lies.push((place, Part::Tab(i), u64::from(on.sides[usize::from(i)])));
+            }
+        }
+    }
+    let takes = |chip: usize| -> Vec<(ft::Place, Part)> {
+        let takes = |&(place, part): &(ft::Place, Part)| {
+            let mut tried = bets.clone();
+            tried.picked = chip;
+            tried.press(press_at(place, part), purse).is_none()
+        };
+        spots.iter().copied().filter(takes).collect()
+    };
+    let labels: Vec<&str> = faces.iter().map(|f| f.0.as_str()).collect();
+    let look = Draggable { open, labels: &labels, bets: &lies, takes: &takes, spots: &spots };
+    let dropped = solo.scene.drag(ui, places, &look);
+
     // The chips lying there.
     let say = |n: u64| worth(money, n);
     for (at, &bet) in bets.on.iter().enumerate() {
@@ -285,7 +313,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     };
     let cant = match stake {
         None if empty => Some("your purse is empty".to_owned()),
-        None => Some("click a chip first".to_owned()),
+        None => Some("put a chip on your bet".to_owned()),
         _ if treat.is_none() && bets.places().is_err() => Some(format!("bet {} or more", money.named(MIN_BET))),
         _ => None,
     };
@@ -324,7 +352,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
             }
         }
     }
-    pressed.map(Pressed::Bet)
+    dropped.map(Pressed::Drop).or(pressed.map(Pressed::Bet))
 }
 
 /// What a side bet is for, and what it pays.

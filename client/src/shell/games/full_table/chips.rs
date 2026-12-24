@@ -7,9 +7,9 @@ use eframe::egui::{pos2, vec2, Painter, Pos2, Shape, Stroke};
 use super::draw::{self, ink, rgb, rgba};
 use crate::shell::games::tabletop::LEAST_LABEL;
 
-/// The three chips' colours, the least worth first: mint, amber, violet. The
-/// dark fill and the middle one of each.
-const SHADES: [(u32, u32, u32); 3] = [(0x5ef2c2, 0x0f3a3b, 0x1c6a60), (0xffb36b, 0x43291f, 0x7d5233), (0xb49cff, 0x2a2358, 0x53469a)];
+/// The chips' colours, the least worth first: mint, sky, amber, pink, violet.
+/// The dark fill and the middle one of each.
+const SHADES: [(u32, u32, u32); 5] = [(0x5ef2c2, 0x0f3a3b, 0x1c6a60), (0x6fc3ff, 0x10294a, 0x1f5486), (0xffb36b, 0x43291f, 0x7d5233), (0xff7fc0, 0x42193a, 0x85336c), (0xb49cff, 0x2a2358, 0x53469a)];
 /// No pile is higher than this.
 const HIGH: usize = 5;
 /// How far each chip of a pile lies above the one under it, of 100 across.
@@ -18,18 +18,18 @@ const LIFT: f32 = 9.0;
 /// over the hand's total.
 const SMALL_RISE: f32 = 14.0;
 
-/// A chip's own colour, 0 to 2.
+/// A chip's own colour, by its place in the rack.
 pub(super) fn color(chip: usize) -> eframe::egui::Color32 {
-    rgb(SHADES[chip.min(2)].0)
+    rgb(SHADES[chip.min(SHADES.len() - 1)].0)
 }
 
 /// The chips an amount is shown as, from the bottom up: the largest lowest, at
-/// most five. `values`: what the three are worth, the least first.
-pub(super) fn stack(amount: u64, values: [u64; 3]) -> Vec<usize> {
-    let least = values[0].max(1);
+/// most five. `values`: what the rack's chips are worth, the least first.
+pub(super) fn stack(amount: u64, values: &[u64]) -> Vec<usize> {
+    let least = values.first().copied().unwrap_or(1).max(1);
     let mut left = amount.div_ceil(least).saturating_mul(least);
     let mut out = Vec::new();
-    for chip in [2, 1, 0] {
+    for chip in (0..values.len()).rev() {
         let worth = values[chip].max(1);
         while left >= worth && out.len() < HIGH {
             out.push(chip);
@@ -37,6 +37,12 @@ pub(super) fn stack(amount: u64, values: [u64; 3]) -> Vec<usize> {
         }
     }
     out
+}
+
+/// What the chip on top of a pile of `amount` is worth; all of it, if no chip
+/// is that small.
+pub(super) fn top(amount: u64, values: &[u64]) -> u64 {
+    stack(amount, values).last().map_or(amount, |&chip| values[chip].min(amount))
 }
 
 /// Words with their middle at `c`, `size` points high.
@@ -49,7 +55,7 @@ pub(super) fn label(painter: &Painter, c: Pos2, words: &str, size: f32, color: e
 /// A chip of the rack, `d` points across, its middle at `c`.
 pub(super) fn face(painter: &Painter, c: Pos2, d: f32, chip: usize, words: &str) -> Vec<Shape> {
     let k = d / 100.0;
-    let (main, dark, _) = SHADES[chip.min(2)];
+    let (main, dark, _) = SHADES[chip.min(SHADES.len() - 1)];
     let (main, dark) = (rgb(main), rgb(dark));
     let ring = |r: f32, fill, width: f32| {
         let points = draw::ellipse(c, r * k, r * k);
@@ -80,7 +86,7 @@ pub(in crate::shell::games) fn pile(painter: &Painter, at: Pos2, d: f32, small: 
     let mut out = vec![draw::filled(draw::ellipse(p(50.0, 49.0), 51.0 * k, 37.0 * k), rgba(0x0206_1580))];
     for (i, &chip) in colors.iter().enumerate() {
         let y = 40.0 - i as f32 * lift;
-        let (main, dark, mid) = SHADES[chip.min(2)];
+        let (main, dark, mid) = SHADES[chip.min(SHADES.len() - 1)];
         let (main, dark, mid) = (rgb(main), rgb(dark), rgb(mid));
         let mut side = vec![p(2.0, y)];
         side.extend(draw::arc(p(50.0, y + lift), 48.0 * k, 34.0 * k, std::f32::consts::PI, 0.0, 28));
@@ -127,17 +133,18 @@ mod tests {
 
     #[test]
     fn a_pile_is_made_greedily_the_largest_lowest_and_no_higher_than_five() {
-        let v = [5, 25, 100];
+        let v = &[5, 10, 25, 50, 100];
         assert_eq!(stack(0, v), Vec::<usize>::new());
         assert_eq!(stack(5, v), [0]);
-        assert_eq!(stack(30, v), [1, 0]);
-        assert_eq!(stack(135, v), [2, 1, 0, 0]);
+        assert_eq!(stack(30, v), [2, 0]);
+        assert_eq!(stack(135, v), [4, 2, 1]);
         // Not a whole number of chips: the next one up.
-        assert_eq!(stack(7, v), [0, 0]);
-        assert_eq!(stack(495, v), [2, 2, 2, 2, 1]);
-        assert_eq!(stack(u64::MAX, v), [2; 5]);
+        assert_eq!(stack(7, v), [1]);
+        assert_eq!(stack(495, v), [4, 4, 4, 4, 3]);
+        assert_eq!(stack(u64::MAX, v), [4; 5]);
         for amount in 0..2000 {
             let s = stack(amount, v);
+            assert!(amount == 0 || top(amount, v) <= amount, "{amount}");
             assert!(s.len() <= HIGH && s.windows(2).all(|w| w[0] >= w[1]), "{amount}: {s:?}");
             let worth: u64 = s.iter().map(|&c| v[c]).sum();
             // All of it, unless five chips can't hold it.

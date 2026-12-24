@@ -39,9 +39,10 @@ pub(in crate::shell::games) struct RackChip<'a> {
     pub name: &'a str,
 }
 
-/// The three chips. Returns the one clicked, 0 to 2.
-pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &mut Scene, chips_shown: &[RackChip; 3], picked: usize, enabled: bool) -> Option<usize> {
+/// The chips of the rack. Returns the one clicked.
+pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &mut Scene, chips_shown: &[RackChip], picked: usize, enabled: bool) -> Option<usize> {
     let mut clicked = None;
+    scene.faces = chips_shown.iter().map(|c| c.label.to_owned()).collect();
     for (i, chip) in chips_shown.iter().enumerate() {
         let d = places.len(places.rack_d);
         let centre = places.at(places.rack_chip(i));
@@ -53,12 +54,17 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
         let near = |p: Option<Pos2>| p.is_none_or(|p| p.distance(centre) <= d / 2.0 + 1.0);
         let over = enabled && response.hovered() && near(response.hover_pos());
         let down = over && response.is_pointer_button_down_on();
-        // The small table's picked chip stays put.
-        let (lift, scale) = if on && places.small { (0.0, 1.0) } else if down { (2.0, 0.95) } else if over { (-8.0, 1.0) } else if on { (-6.0, 1.0) } else { (0.0, 1.0) };
+        // The picked chip stands out of the rack; the small table's less.
+        let (lift, scale) = if on && places.small { (-5.0, 1.06) } else if down { (2.0, 0.95) } else if on { (-11.0, 1.08) } else if over { (-6.0, 1.0) } else { (0.0, 1.0) };
         let at = scene.motion.glide(motion::key("rack", i), pos2(lift, scale), 0.16, LIFT);
         let mut shapes = chips::face(ui.painter(), centre, d, i, chip.label);
         if on {
             let (out, wide) = places.pick((5.5, 3.0), (2.75, 2.5));
+            // Its glow, under the ring.
+            for (more, soft) in [(9.0, 0.10), (6.0, 0.18), (3.0, 0.28)] {
+                let r = d / 2.0 + places.len(out + more);
+                shapes.push(draw::closed(draw::ellipse(centre, r, r), places.len(wide + 2.0), ink::WARM.gamma_multiply(soft)));
+            }
             shapes.push(draw::closed(draw::ellipse(centre, d / 2.0 + places.len(out), d / 2.0 + places.len(out)), places.len(wide), ink::WARM));
         }
         if response.has_focus() {

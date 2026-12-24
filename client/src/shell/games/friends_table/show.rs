@@ -17,7 +17,7 @@ const ARRIVES: f64 = 0.52;
 const CALLED: f64 = 1.7;
 
 /// The colour of the ring where chips land: the top chip's.
-const RINGS: [Color32; 3] = [Color32::from_rgb(0x5e, 0xf2, 0xc2), Color32::from_rgb(0xff, 0xb3, 0x6b), Color32::from_rgb(0xb4, 0x9c, 0xff)];
+const RINGS: [Color32; 5] = [Color32::from_rgb(0x5e, 0xf2, 0xc2), Color32::from_rgb(0x6f, 0xc3, 0xff), Color32::from_rgb(0xff, 0xb3, 0x6b), Color32::from_rgb(0xff, 0x7f, 0xc0), Color32::from_rgb(0xb4, 0x9c, 0xff)];
 
 fn ring_color(amount: u32) -> Color32 {
     let top = CHIPS.iter().rposition(|c| amount.is_multiple_of(*c)).unwrap_or(0);
@@ -84,9 +84,9 @@ pub(super) struct Show {
 
 impl Show {
     pub fn begin(&mut self, now: f64, moves: bool) {
-        self.scene.begin(now, moves, CHIPS.map(u64::from));
+        self.scene.begin(now, moves, &CHIPS.map(u64::from));
         for f in &mut self.theirs {
-            (f.moves, f.values) = (moves, CHIPS.map(u64::from));
+            (f.moves, f.values) = (moves, CHIPS.map(u64::from).to_vec());
         }
     }
 
@@ -187,7 +187,7 @@ impl Show {
         for (pile, to, width, was, is) in pairs {
             if is > was {
                 let leaves = match from {
-                    Spot::Rack(_) => Width::RACK,
+                    Spot::Rack(_) | Spot::Held(..) => Width::RACK,
                     Spot::RackMiddle => Width::BACK,
                     _ => Width::both(40.0),
                 };
