@@ -30,7 +30,7 @@ use banada_core::{
     shells::Shells,
 };
 use banada_ui::Item;
-use banada_ui::decks::Deck;
+use banada_ui::{chip_sets::ChipSet, decks::Deck};
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 
 use super::{
@@ -208,6 +208,11 @@ pub struct IglooSave {
     pub decks: Vec<Deck>,
     #[serde(with = "super::decks::word")]
     pub deck: Option<Deck>,
+    /// The chip sets bought, and the one in use (`None`: the plain chips).
+    #[serde(with = "super::decks::set_words")]
+    pub chip_sets: Vec<ChipSet>,
+    #[serde(with = "super::decks::set_word")]
+    pub chip_set: Option<ChipSet>,
     /// The floe's colour, once those are bought.
     #[serde(deserialize_with = "banada_core::buddy::or_default")]
     pub floe: Option<Glow>,

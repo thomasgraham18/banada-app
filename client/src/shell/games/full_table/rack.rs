@@ -61,7 +61,7 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
         // The picked chip stands out of the rack; the small table's less.
         let (lift, scale) = if on && places.small { (-2.0, 1.04) } else if down { (2.0, 0.95) } else if on { (-10.0, 1.06) } else if over { (-6.0, 1.0) } else { (0.0, 1.0) };
         let at = scene.motion.glide(motion::key("rack", i), pos2(lift, scale), 0.16, LIFT);
-        let mut shapes = chips::face(ui.painter(), centre, d, i, chip.label);
+        let mut shapes = chips::face(ui.painter(), scene.look.chips, centre, d, i, chip.label);
         if on {
             let (out, wide) = places.pick((4.0, 3.0), (2.25, 2.0));
             // Its glow, under the ring.
