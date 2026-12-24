@@ -27,7 +27,7 @@ pub struct OwnerUi {
     this_pc: Option<String>,
 }
 
-enum Press {
+pub enum Press {
     Close,
     Open,
     SaveMessage,
@@ -60,7 +60,7 @@ fn show_on_home(app: &mut App, message: Option<String>, done: &'static str) {
     }
 }
 
-fn act(app: &mut App, press: Press) {
+pub fn act(app: &mut App, press: Press) {
     let Some(ws) = app.ws.as_ref() else { return };
     let dir = usage::dir_for_site(&ws.site());
     // Read again: the server or a release may have added a PC since.
@@ -112,17 +112,44 @@ fn act(app: &mut App, press: Press) {
     }
 }
 
-pub fn draw(app: &mut App, ui: &mut egui::Ui) {
-    let Some(ws) = app.ws.as_ref() else { return };
-    let (root, site) = (ws.root.clone(), ws.site());
+/// Read `owner.json`, once for each workspace.
+pub fn load(app: &mut App, root: &std::path::Path, site: &std::path::Path) {
     let state = &mut app.owner;
-    if state.loaded_for.as_ref() != Some(&root) {
-        let read = Owner::read(&usage::dir_for_site(&site));
+    if state.loaded_for.as_deref() != Some(root) {
+        let read = Owner::read(&usage::dir_for_site(site));
         state.message = read.as_ref().map(|o| o.closed_message().to_owned()).unwrap_or_default();
         state.owner = Some(read);
         state.this_pc = private::this_pcs_id();
-        state.loaded_for = Some(root);
+        state.loaded_for = Some(root.to_owned());
     }
+}
+
+impl OwnerUi {
+    /// `owner.json` as last read; `None` before that.
+    pub fn owner(&self) -> Option<Result<&Owner, &str>> {
+        self.owner.as_ref().map(|o| o.as_ref().map_err(String::as_str))
+    }
+
+    pub fn this_pc(&self) -> Option<&str> {
+        self.this_pc.as_deref()
+    }
+
+    /// The closed message as typed.
+    pub fn message(&mut self) -> &mut String {
+        &mut self.message
+    }
+
+    /// Read the file again next frame.
+    pub fn forget(&mut self) {
+        self.loaded_for = None;
+    }
+}
+
+pub fn draw(app: &mut App, ui: &mut egui::Ui) {
+    let Some(ws) = app.ws.as_ref() else { return };
+    let (root, site) = (ws.root.clone(), ws.site());
+    load(app, &root, &site);
+    let state = &mut app.owner;
     let pending = private::pending(&site);
     let public = private::released_in(&site);
     let friends = app.usage.as_deref().unwrap_or(&[]);

@@ -287,7 +287,6 @@ pub fn versions_card(app: &mut App, ui: &mut egui::Ui) -> Option<String> {
         },
     );
     if see_others {
-        app.usage_tab = crate::usage_page::Tab::Pcs;
         app.go_to(crate::app::Screen::Friends, crate::pages::Tab::Friends(crate::pages::friends::FriendsTab::Everyone));
     }
     open

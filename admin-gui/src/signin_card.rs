@@ -37,7 +37,7 @@ pub struct SignInUi {
 }
 
 /// Ask the bot for the roles, on a thread of its own.
-fn list_roles(s: &mut SignInUi, ws: &Path, egui: egui::Context) {
+pub fn list_roles(s: &mut SignInUi, ws: &Path, egui: egui::Context) {
     let link = discord::load(ws);
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -59,7 +59,7 @@ pub fn server_roles(s: &mut SignInUi, ws: &Path, egui: &egui::Context) -> Vec<(S
 
 /// Who would lose a standing approval over choosing `new`, in words: those let
 /// in without the owner, unless they have that role.
-fn change_words(all: &Accounts, saved: Option<&ChosenRole>, new: Option<&ChosenRole>) -> Vec<String> {
+pub fn change_words(all: &Accounts, saved: Option<&ChosenRole>, new: Option<&ChosenRole>) -> Vec<String> {
     if saved.map(|r| &r.id) == new.map(|r| &r.id) {
         return Vec::new();
     }
@@ -272,6 +272,54 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             egui.request_repaint();
         });
         s.pending = Some(rx);
+    }
+}
+
+/// Read the settings once for each workspace, and ask the bot for the roles.
+/// For Friends > Who gets in, which changes the role and "must sign in".
+pub fn load(app: &mut App, ws: &Path) {
+    if app.signin.loaded_for.as_deref() != Some(ws) {
+        let saved = SignInSettings::load(ws);
+        app.signin = SignInUi { form: saved.clone(), saved, loaded_for: Some(ws.to_owned()), ..SignInUi::default() };
+        list_roles(&mut app.signin, ws, app.egui.clone());
+    }
+}
+
+/// Is the file there and unreadable? Then nothing is written over it: it holds
+/// the client secret.
+pub fn damaged(ws: &Path) -> bool {
+    match std::fs::read(ws.join("discord-signin.json")) {
+        Ok(bytes) => serde_json::from_slice::<SignInSettings>(&bytes).is_err(),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
+/// Change one setting in the file and nothing else; what is typed on Setup
+/// but not saved stays typed.
+pub fn change(s: &mut SignInUi, ws: &Path, edit: impl Fn(&mut SignInSettings)) -> Result<(), String> {
+    if damaged(ws) {
+        return Err("discord-signin.json can't be read, so nothing was changed.".to_owned());
+    }
+    let mut saved = SignInSettings::load(ws);
+    edit(&mut saved);
+    saved.save(ws).map_err(|e| format!("Couldn't save: {e}"))?;
+    edit(&mut s.form);
+    s.saved = saved;
+    Ok(())
+}
+
+impl SignInUi {
+    pub fn saved(&self) -> &SignInSettings {
+        &self.saved
+    }
+
+    /// The server's roles, or why they can't be listed; `None` while asking.
+    pub fn roles(&self) -> Option<Result<&[GuildRole], &str>> {
+        self.roles.as_ref().map(|r| r.as_deref().map_err(String::as_str))
+    }
+
+    pub fn listing(&self) -> bool {
+        self.listing.is_some()
     }
 }
 

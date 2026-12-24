@@ -71,17 +71,6 @@ pub fn card<A, R>(ui: &mut egui::Ui, title: &str, right: impl FnOnce(&mut egui::
     .inner
 }
 
-/// `card` with a glowing outline, for the few things that matter most.
-pub fn card_lined<A, R>(
-    ui: &mut egui::Ui,
-    line: Color32,
-    title: &str,
-    right: impl FnOnce(&mut egui::Ui) -> A,
-    body: impl FnOnce(&mut egui::Ui) -> R,
-) -> (A, R) {
-    kit::neon::panel(ui, line, |ui| card(ui, title, right, body))
-}
-
 /// One section in a column: a gap under it, unless it drew nothing.
 pub fn stacked(ui: &mut egui::Ui, section: impl FnOnce(&mut egui::Ui)) {
     let top = ui.cursor().top();
