@@ -103,7 +103,7 @@ pub fn show(ui: &mut egui::Ui, page: &mut HoursPage, settings: &mut SettingsStor
     egui::CentralPanel::default()
         .frame(page_frame())
         .show(ui, |ui| {
-            pieces::page(ui, "hours", |ui, size| {
+            pieces::page_roomy(ui, "hours", |ui, size| {
                 let mut nav = None;
                 if bar {
                     pieces::top(ui, size, |ui| nav = pc_tools::bar(ui, size, Page::Hours, winutil), |_| {});

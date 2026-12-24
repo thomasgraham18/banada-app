@@ -144,7 +144,7 @@ pub fn show(ui: &mut Ui, page: &mut SpacePage, prism_exe: Option<std::path::Path
     egui::CentralPanel::default()
         .frame(page_frame())
         .show(ui, |ui| {
-            pieces::page(ui, "space", |ui, size| {
+            pieces::page_roomy(ui, "space", |ui, size| {
                 let mut nav = None;
                 let free = page.looking.is_none() && page.cleaning.is_none() && page.checking.is_none();
                 let mut again = false;

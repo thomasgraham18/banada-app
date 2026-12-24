@@ -50,6 +50,9 @@ pub const USUAL: f32 = 0.7;
 /// sheet, gets the small arrangement.
 pub const LEAST_FULL: f32 = 0.47;
 const LOWEST: f32 = 0.38;
+/// A window that shows this many units of height at the full arrangement's
+/// scale leaves too much of itself empty.
+const TALL: f32 = 2000.0;
 /// The small arrangement's scale.
 pub const SMALL: f32 = 0.64;
 /// No text is written smaller than this, in points: past it, a line is cut.
@@ -164,12 +167,15 @@ pub fn comfort(ctx: &egui::Context) -> f32 {
 /// wide enough for the columns. Both are the width right of the sidebar less
 /// the page's margins, by the height from the title bar to the window's foot
 /// or the music player.
-fn choose(comfort: f32, usual: Vec2, content: Vec2) -> (f32, Arrangement) {
+fn choose(comfort: f32, usual: Vec2, content: Vec2, tall_runs_down: bool) -> (f32, Arrangement) {
     let k = (USUAL * comfort).min(usual.y / SHEET.y).min(usual.x / NARROWEST);
     let low = k < LEAST_FULL && usual.y >= LOWEST * SHEET.y && usual.x >= LEAST_FULL * NARROWEST;
     let k = if low { LEAST_FULL } else { k };
+    // Much taller than the sheet, and held small by the width: the small
+    // arrangement is bigger and runs down the window.
+    let tall = tall_runs_down && k < SMALL && usual.y > TALL * k;
     match () {
-        _ if k < LEAST_FULL => (SMALL, Arrangement::Small),
+        _ if k < LEAST_FULL || tall => (SMALL, Arrangement::Small),
         // Zoomed in until the columns no longer stand side by side: the small
         // arrangement, at the size the page has.
         _ if content.x / k < NARROWEST - 1.0 => (k.max(SMALL * 0.9), Arrangement::Small),
@@ -186,6 +192,16 @@ impl Fit {
     /// margins, as `page_scroll` leaves it). In a very wide window it stands
     /// in the middle.
     pub fn page(ui: &egui::Ui) -> Sheet {
+        Fit::sheet(ui, true)
+    }
+
+    /// `page` for one that spreads itself over a tall window (the game room):
+    /// it keeps the full arrangement there.
+    pub fn page_whole(ui: &egui::Ui) -> Sheet {
+        Fit::sheet(ui, false)
+    }
+
+    fn sheet(ui: &egui::Ui, tall_runs_down: bool) -> Sheet {
         let ctx = ui.ctx();
         // The page's own foot: the music player may stand under it.
         let window = ctx.content_rect();
@@ -193,7 +209,7 @@ impl Fit {
         // And its own top: the simple Banada has a bar over it.
         let top = (window.top() + TITLE_BAR_HEIGHT).max(ui.clip_rect().top());
         let content = vec2(ui.available_width(), foot - top);
-        let (k, arrangement) = choose(comfort(ctx), unzoomed(ctx, content), content);
+        let (k, arrangement) = choose(comfort(ctx), unzoomed(ctx, content), content, tall_runs_down);
         let mut size = vec2(content.x, content.y - PAGE_MARGIN_TOP) / k;
         let shown = size.y;
         let mut origin = ui.cursor().min;
@@ -584,7 +600,7 @@ mod tests {
     /// What a window `w` by `h` gets with the sidebar open, zoomed by `zoom`.
     fn page(w: f32, h: f32, zoom: f32) -> (f32, Arrangement) {
         let room = |zoom: f32| vec2(w, h) / zoom - vec2(340.0, TITLE_BAR_HEIGHT);
-        choose(comfort_at(h), room(1.0), room(zoom))
+        choose(comfort_at(h), room(1.0), room(zoom), true)
     }
 
     #[test]

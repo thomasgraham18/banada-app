@@ -23,6 +23,8 @@ use crate::{
     TITLE_BAR_HEIGHT,
 };
 
+/// The largest unit of a roomy page.
+const ROOMY_MOST: f32 = 1.9;
 /// Between the sections of a column, in units.
 const SECTION: f32 = 30.0;
 /// The room a column keeps at its sides for glows, and at its top and foot.
@@ -69,14 +71,33 @@ impl Size {
         Size { u, shape }
     }
 
+    /// `of` for a page with little on it (the PC tools, Activity): in a big or
+    /// tall window all of it is larger, so long as its columns still stand
+    /// side by side. The same for each of them, so their bar stays put.
+    pub fn roomy(usual: Vec2, room: Vec2) -> Size {
+        let size = Size::of(usual, room);
+        let wide = match size.shape {
+            Shape::Vast => 1800.0,
+            Shape::Usual => 1380.0,
+            Shape::Narrow => 800.0,
+            Shape::Tiny => return size,
+        };
+        let grown = (usual.x / wide).min(usual.y / 950.0).min(ROOMY_MOST);
+        Size { u: size.u.max(grown), ..size }
+    }
+
     /// For the page that starts at `ui`'s cursor: right of the signpost and
     /// under the title bar.
     pub fn at(ui: &Ui) -> Size {
+        Size::from(ui, Size::of)
+    }
+
+    fn from(ui: &Ui, of: fn(Vec2, Vec2) -> Size) -> Size {
         let ctx = ui.ctx();
         let window = ctx.content_rect();
         let foot = window.bottom().min(ui.clip_rect().bottom());
         let room = vec2(ui.available_width(), foot - window.top() - TITLE_BAR_HEIGHT);
-        Size::of(fit::unzoomed(ctx, room), room)
+        of(fit::unzoomed(ctx, room), room)
     }
 
     /// Units in points.
@@ -126,7 +147,15 @@ impl Size {
 /// A page: its margins and text sizes. In `Usual` and `Vast` it fills the
 /// window and its `columns` scroll by themselves; narrower, all of it scrolls.
 pub fn page<R>(ui: &mut Ui, salt: &str, body: impl FnOnce(&mut Ui, Size) -> R) -> R {
-    let size = Size::at(ui);
+    sized(ui, salt, Size::at(ui), body)
+}
+
+/// `page` at `Size::roomy`.
+pub fn page_roomy<R>(ui: &mut Ui, salt: &str, body: impl FnOnce(&mut Ui, Size) -> R) -> R {
+    sized(ui, salt, Size::from(ui, Size::roomy), body)
+}
+
+fn sized<R>(ui: &mut Ui, salt: &str, size: Size, body: impl FnOnce(&mut Ui, Size) -> R) -> R {
     let (sides, top, bottom) = size.margins();
     if size.narrow() {
         fit::bar_in_margin(ui);
@@ -1200,6 +1229,19 @@ mod tests {
         assert_eq!((of(770.0, 624.0).shape, of(770.0, 624.0).u), (Shape::Narrow, 0.8));
         assert_eq!((of(3190.0, 1404.0).shape, of(3190.0, 1404.0).u), (Shape::Vast, 1.3));
         assert_eq!(of(500.0, 400.0).shape, Shape::Tiny);
+    }
+
+    #[test]
+    fn a_roomy_page_grows_with_a_big_window_only() {
+        let both = |w: f32, h: f32| (Size::of(vec2(w, h), vec2(w, h)), Size::roomy(vec2(w, h), vec2(w, h)));
+        // The smallest window: nothing changes.
+        let (plain, roomy) = both(770.0, 624.0);
+        assert_eq!(plain.u, roomy.u);
+        for (w, h) in [(890.0, 1264.0), (1704.0, 1044.0), (3190.0, 1404.0), (4870.0, 1404.0)] {
+            let (plain, roomy) = both(w, h);
+            assert!(roomy.u > plain.u && roomy.u <= ROOMY_MOST, "{w} by {h}");
+            assert_eq!(plain.shape, roomy.shape);
+        }
     }
 
     #[test]

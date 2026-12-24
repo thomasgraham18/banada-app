@@ -19,17 +19,22 @@ use crate::{
     },
 };
 
+/// From this many notes on, a very wide window has two lists.
+const TWO_FROM: usize = 6;
+
 /// A column's content.
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
     Now,
     Lately,
+    /// The older half of what Lately lists, where there is width for two.
+    Earlier,
     Help,
 }
 
 pub fn show(ui: &mut egui::Ui, cx: &mut Cx, past_help: &[HelpSession], owner: &str) {
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
-        pieces::page(ui, "activity", |ui, size| {
+        pieces::page_roomy(ui, "activity", |ui, size| {
             let any = !cx.notes.is_empty();
             let clear = pieces::top(
                 ui,
@@ -51,8 +56,12 @@ fn body(ui: &mut egui::Ui, size: Size, cx: &mut Cx, past_help: &[HelpSession], o
     let running: Vec<TaskInfo> = cx.tasks.running().cloned().collect();
     let help = !past_help.is_empty();
     // The columns, and what each holds.
+    // A very wide window shows a long list as two.
+    let halves = size.shape == Shape::Vast && running.is_empty() && cx.notes.len() >= TWO_FROM;
     let (mut columns, mut usual, mut vast): (Vec<Vec<Part>>, Vec<f32>, Vec<f32>) =
-        if size.shape == Shape::Vast && !running.is_empty() {
+        if halves {
+            (vec![vec![Part::Lately], vec![Part::Earlier]], vec![1.0, 1.0], vec![1.0, 1.0])
+        } else if size.shape == Shape::Vast && !running.is_empty() {
             (vec![vec![Part::Now], vec![Part::Lately]], vec![1.1, 1.1], vec![1.1, 1.1])
         } else {
             (vec![vec![Part::Now, Part::Lately]], vec![1.45], vec![1.5])
@@ -65,6 +74,7 @@ fn body(ui: &mut egui::Ui, size: Size, cx: &mut Cx, past_help: &[HelpSession], o
     let side_by_side: &[(usize, f32)] = if help { &[(0, 1.0), (1, 1.0)] } else { &[(0, 1.0)] };
     let narrow = [side_by_side];
     let plan = Plan { usual: &usual, vast: &vast, narrow: &narrow };
+    let first = cx.notes.len().div_ceil(2);
     let mut cancel = None;
     pieces::columns(ui, size, "activity", &plan, |ui, column| {
         for &part in &columns[column] {
@@ -74,7 +84,9 @@ fn body(ui: &mut egui::Ui, size: Size, cx: &mut Cx, past_help: &[HelpSession], o
                     pieces::gap(ui, size);
                 }
                 Part::Now => {}
+                Part::Lately if halves => list(ui, size, "Lately", cx.notes.newest_first().take(first)),
                 Part::Lately => lately(ui, size, cx, running.is_empty()),
+                Part::Earlier => list(ui, size, "Earlier", cx.notes.newest_first().skip(first)),
                 Part::Help => past(ui, size, cx, past_help, owner),
             }
         }
@@ -149,9 +161,13 @@ fn lately(ui: &mut egui::Ui, size: Size, cx: &Cx, idle: bool) {
         }
         return;
     }
-    pieces::label(ui, size, "Lately");
+    list(ui, size, "Lately", cx.notes.newest_first());
+}
+
+fn list<'a>(ui: &mut egui::Ui, size: Size, label: &str, notes: impl Iterator<Item = &'a Notification>) {
+    pieces::label(ui, size, label);
     let art = size.fit(egui::Pos2::ZERO).vec(50.0, 46.0);
-    for note in cx.notes.newest_first() {
+    for note in notes {
         let (what, color) = match note.level {
             Level::Success => (Sticker::Gate, kit::pal::muted()),
             Level::Info => (Sticker::Bell, kit::pal::muted()),
@@ -251,6 +267,10 @@ mod tests {
             crate::services::tasks::Ended::Finished(String::new())
         });
         let help = [HelpSession { id: "made-up".into(), helper: "Thomas".into(), asked: 1_790_000_000, connected: Some(1_790_000_060), ended: 1_790_001_500, note: "Fixed the Java version, updated the graphics driver.".into() }];
+        // And with enough of them for two lists.
+        for n in 0..6 {
+            notes.push(Level::Info, format!("News number {n}"), "From a friend.");
+        }
         for help in [&help[..], &[]] {
             crate::shell::sizes::fits("Activity", |ui| {
                 let ctx = ui.ctx().clone();

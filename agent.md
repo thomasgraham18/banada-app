@@ -246,7 +246,7 @@ site folder read only, scratch workspace in Admin's config folder, stand-in Disc
 - `example-mock/` → `example-server/`: test data for publishing and serving.
 
 ### Adding a page
-- Scaling (`kit::fit`): lists and settings flow (`flow_scale`, `flow`); a page from a drawing uses `Fit::page`; a card table `tabletop::Stage`.
+- Scaling (`kit::fit`): lists and settings flow (`flow_scale`, `flow`); a page from a drawing uses `Fit::page`; a card table `tabletop::Stage`. A much taller window than the sheet gets a `Fit::page` page's small arrangement (`Fit::page_whole` opts out); a `pieces` page with little on it uses `pieces::page_roomy`, which is larger in big windows.
 - Bar of places: `games::menu` (or `top_bar` on a sheet) with a `games::Purse`; the purse is painted only by `games/purse.rs`.
 - A player: `buddy::profile::show` (any shape) or `card` (modal). A button: `Fit::button(&Button)`; tables use `tabletop::action_button`.
 - One test: `sizes::fits("Name", |ui| page.show(ui, ...))` (`shell/sizes.rs`): every window size and scale, nothing off, overlapping, out of reach or tiny.
