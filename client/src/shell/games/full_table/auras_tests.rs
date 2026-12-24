@@ -88,3 +88,23 @@ fn the_mask_marks_what_burns_and_what_stays_clear() {
     a.mask(&p, false, &[]);
     assert_eq!(at(&a, 620.0), [0, 0, 255, 0]);
 }
+
+#[test]
+#[ignore = "a measurement"]
+fn the_time_it_takes() {
+    let (mut a, p) = (Auras::default(), places());
+    let start = std::time::Instant::now();
+    for frame in 0..600 {
+        a.begin(f64::from(frame) / 60.0);
+        for i in 0..130 {
+            // All of them on the move: the mask is new every frame.
+            a.chip(pos2(80.0 + (i % 5) as f32 * 60.0 + frame as f32 * 0.6, 700.0 - (i / 5) as f32 * 6.0), 60.0, 5.0);
+        }
+        a.bet(Kind::Main, pos2(620.0, 600.0), 50.0, 5.0);
+        a.survey();
+        a.step(&read(Phase::Walrus, 600, 8, 0), &p, 1.0 / 60.0, false);
+        a.mask(&p, true, &[]);
+        a.frame(&p, 1.0 / 60.0);
+    }
+    println!("{:.2} ms a frame", start.elapsed().as_secs_f64() / 600.0 * 1000.0);
+}

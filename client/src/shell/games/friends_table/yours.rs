@@ -47,13 +47,15 @@ impl FriendsTable {
             } else {
                 self.in_for(ui, felt, answer, chair);
             }
-            self.burn(ui, felt, answer, chair, false);
+            let sides = if chair.bet == 0 { self.bet.sides } else { words::side_chips(&chair.sides) };
+            self.burn(ui, felt, answer, chair, false, answer.side_bets.then_some(sides[1] > 0));
             self.reactions(ui, &p, time);
             return;
         }
         // The chips and the fire on them first: no flame covers a card.
-        self.stakes_of_mine(ui, felt, answer, chair, ended);
-        self.burn(ui, felt, answer, chair, ended);
+        felt.my_rings(ui, answer);
+        let named = self.stakes_of_mine(ui, felt, answer, chair, ended);
+        self.burn(ui, felt, answer, chair, ended, named.then_some(true));
         felt.my_hands(ui, &mut self.anim, answer);
         self.said_of_mine(ui, felt, answer, chair, ended);
         self.reactions(ui, &p, time);
@@ -93,8 +95,9 @@ impl FriendsTable {
     }
 
     /// The fire on your chips, by what the table shows. A friend, their name,
-    /// their cards and their bet stay clear of it.
-    fn burn(&mut self, ui: &egui::Ui, felt: &Felt, answer: &Answer, chair: &Chair, ended: bool) {
+    /// their cards and their bet stay clear of it. `middle`: the middle side
+    /// bet's name stands there, and whether chips do.
+    fn burn(&mut self, ui: &egui::Ui, felt: &Felt, answer: &Answer, chair: &Chair, ended: bool, middle: Option<bool>) {
         let (p, cloth) = (&felt.places, felt.cloth);
         let sides: u32 = words::side_chips(&chair.sides).iter().sum();
         let (phase, riding) = if felt.bare {
@@ -112,6 +115,8 @@ impl FriendsTable {
         };
         for i in 0..4 {
             let (seat, k) = (p.seat(i), p.pick(1.0, 0.66));
+            let cards = seat.cards + vec2(0.0, p.pick(31.0, 21.0));
+            self.anim.scene.auras.keep_clear(p.at(cards), vec2(p.pick(76.0, 52.0), p.pick(46.0, 32.0)) * p.s);
             for (y, half) in [(-18.0, vec2(50.0, 52.0)), (24.0, vec2(46.0, 26.0))] {
                 self.anim.scene.auras.keep_clear(p.at(seat.buddy + vec2(0.0, y * k)), half * p.len(k));
             }
@@ -126,10 +131,15 @@ impl FriendsTable {
             wins: None,
         };
         self.anim.scene.burn(ui, p, &read);
+        let c = if felt.bare { p.ring(Ring::Middle) } else { p.hand_ring(show::my_hand(0, chair.hands.len())) };
+        if let Some(full) = middle {
+            spot::name_over(ui.painter(), p, &self.anim.scene, c, 1, SideKind::slots(third_of(answer))[1].name(), full);
+        }
     }
 
-    /// Your chips under your hands, and a side bet that came in.
-    fn stakes_of_mine(&mut self, ui: &egui::Ui, felt: &Felt, answer: &Answer, chair: &Chair, ended: bool) {
+    /// Your chips under your hands, and a side bet that came in. True: the
+    /// middle side bet lies there under its name.
+    fn stakes_of_mine(&mut self, ui: &egui::Ui, felt: &Felt, answer: &Answer, chair: &Chair, ended: bool) -> bool {
         let p = &felt.places;
         let amount = felt::amounts_of(chair);
         let chips = |n: u32| amount(n.into());
@@ -179,6 +189,7 @@ impl FriendsTable {
             let (spot, width) = show::Show::side_spot(i, of);
             self.anim.scene.pile(ui.painter(), p, Pile::Side(Ring::Middle, i as u8), n.into(), spot, width, &amount, false);
         }
+        of > 0 && lying.sides[1] > 0 && lying.won[1].is_none()
     }
 
     /// What is said over your cards: insurance, and a side bet that came in.

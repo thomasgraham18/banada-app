@@ -357,6 +357,9 @@ impl Scene {
         // Your bet in play can be tossed and juggled: its chips are then drawn
         // at the end of the frame.
         if matches!(pile, Pile::Hand(_)) && lying == total && self.juggles.lies(pile, pos2(slid.x + shake, rest.y), places.width(width), &stack, &words) {
+            for face in self.juggles.faces(pile, at, d) {
+                self.auras.bet(auras::Kind::Main, face, d, chips::lift(1) * d / 100.0);
+            }
             return;
         }
         // The aura is told where its top is and how high its side.

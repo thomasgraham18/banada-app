@@ -53,6 +53,14 @@ impl Juggles {
         })
     }
 
+    /// Where the tossed chips of `pile`, which lies at `at` and is `d` across
+    /// (points), are: the middle of each face.
+    pub fn faces(&self, pile: Pile, at: Pos2, d: f32) -> Vec<Pos2> {
+        let Some(toss) = self.tosses.get(&pile) else { return Vec::new() };
+        let base = foot(at, d, toss.bodies.len());
+        toss.bodies.iter().map(|b| base + vec2(b.x * d, -(b.h + b.rest * LIFT) * d)).collect()
+    }
+
     /// Presses, flight and drawing, at the end of the frame.
     pub fn finish(
         &mut self,

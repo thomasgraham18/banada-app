@@ -5,7 +5,7 @@
 
 use banada_core::blackjack::SideKind;
 use banada_ui::tip::Tip;
-use eframe::egui::{self, pos2, vec2, Align2, Color32, Painter, Pos2, Rect};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Vec2};
 
 use super::{
     draw::{self, ink, mix, rgb, rgba, EASE},
@@ -264,12 +264,28 @@ fn tab_face(painter: &Painter, places: &Places, c: Pos2, i: usize, tab: &TabLook
 
 /// What a side bet won stays free of the fire on the chips.
 pub(in crate::shell::games) fn keep_won(scene: &mut Scene, places: &Places, at: HandAt, tabs: &[TabLook; 3]) {
-    let c = places.at(places.hand_ring(HandAt { h: 0, ..at }));
+    let c = places.hand_ring(HandAt { h: 0, ..at });
     for (i, won) in tabs.iter().enumerate().filter_map(|(i, t)| Some((i, t.won?))) {
         let half = vec2(places.label(places.pick(12.5, 10.5)) * 0.34 * won.chars().count() as f32, places.len(places.r * 0.24));
         let out = [-1.0, 0.0, 1.0][i] * half.x;
-        scene.auras.keep_clear(round(places, c, i, 0.0, OUT + 0.28) + vec2(out, 0.0), half * 1.15);
+        scene.auras.keep_clear(places.at(round(places, c, i, 0.0, OUT + 0.28)) + vec2(out, 0.0), half * 1.15);
     }
+}
+
+/// The flames of a bet rise over the name of the arc above it (`i` 1): it is written once more on top of them. `full`: chips lie in it. Call
+/// it after `Scene::burn`.
+pub(in crate::shell::games) fn name_over(painter: &Painter, places: &Places, scene: &Scene, c: Pos2, i: usize, name: &str, full: bool) {
+    if !scene.auras.hot() {
+        return;
+    }
+    let at = round(places, c, i, 0.0, if full { OUT + 0.28 } else { 1.9 });
+    let style = mono(places, places.pick(12.5, 10.5), 0.02, false);
+    let align = if full && i == 0 { Align2::RIGHT_CENTER } else { Align2::CENTER_CENTER };
+    let write = |off: Vec2, color| line(painter, places, at.x + off.x, at.y + off.y, align, if full { 140.0 } else { places.r * 1.5 }, name, &style, color);
+    for k in 0..8 {
+        write(Vec2::angled(k as f32 * std::f32::consts::TAU / 8.0) * 1.6, ink::GROUND);
+    }
+    write(Vec2::ZERO, Color32::WHITE);
 }
 
 /// A place not yet taken: a dashed, smaller ring with "+ hand" in it. True:

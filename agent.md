@@ -425,6 +425,7 @@ updates run for real: in the server folder, `start-seconds` slows a start, and a
 **`do` commands** (the features' own code paths, scratch data only):
 - `pages`, `page <id>`, `state`.
 - `solo <hand|lost|pushed|bust|blackjack|split|both|four|insurance|even|surrendered|sides|beside|pair|places|places-over|bets>`: that hand on Igloo 21's solo table (`places`: three places mid hand; `bets`: three places with bets, not dealt).
+- `aura [<money 0-3> <run 0-3> [beat]]`: the fire on the chips at Igloo 21 as with that much riding and that long a run, whatever the table says; no numbers: as it is.
 - `unit <n>`: a chip at Igloo 21 is worth `n` shells, whatever the village, so that large bets can be seen.
 - `crew <n>`: so many of each helper in the village, so that shells come in all the time.
 - `buddy <species> <stage> [hat]`, `shells <n>`, `treats <n>`, `skip-days <n>`, `sharing` (ask the choices again), `as-new` (the buddy opens its games and shop as it grows, like a new one).

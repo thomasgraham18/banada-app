@@ -53,7 +53,7 @@ const BOLT: u32 = 0x9d7bff;
 const RED: u32 = 0xff3448;
 
 /// Longer than this a frame, for as long as `PATIENCE`: the PC can't keep up,
-/// and keeps only the outlines until Banada is closed.
+/// and keeps only the outlines until the table is opened again.
 const SLOW: f32 = 0.034;
 const PATIENCE: f32 = 3.0;
 
@@ -278,6 +278,11 @@ impl Auras {
         let u = t / long * 2.0;
         let up = if u < 1.0 { 1.0 - (1.0 - u).powi(2) } else { 1.0 - (u - 1.0).powi(2) };
         d * k * odd * up
+    }
+
+    /// Do the bets burn?
+    pub fn hot(&self) -> bool {
+        self.live && self.tall > 0.1 && (self.was.money >= 2 || self.was.run >= 2)
     }
 
     pub(super) fn bet(&mut self, kind: Kind, at: Pos2, d: f32, thick: f32) {
@@ -702,7 +707,8 @@ impl Auras {
                 edge: l.edge * if self.was.beat { 0.5 + self.surge } else { 1.0 },
                 lap: self.lap,
                 flash: self.flash,
-                top: (places.yb - places.pick(150.0, 92.0)) / cell,
+                // Chips he pays with burn on the table, not before his face.
+                top: places.yb / cell,
                 middle: [middle.x, middle.y],
                 ..*l
             },
@@ -833,7 +839,8 @@ impl Scene {
         }
         self.auras.paint_lines(ui.painter(), dt);
         // A fire that makes the table stutter is worth less than the table.
-        if self.auras.tall > 0.1 && kit::smooth::watched(ui.ctx()) && preview().is_none() {
+        // (The screens' own test draws without a graphics card.)
+        if !cfg!(feature = "ui-testing") && self.auras.tall > 0.1 && kit::smooth::watched(ui.ctx()) && preview().is_none() {
             self.auras.late = if dt > SLOW { self.auras.late + dt } else { (self.auras.late - dt * 2.0).max(0.0) };
             self.auras.spare |= self.auras.late > PATIENCE;
         }

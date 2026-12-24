@@ -16,6 +16,8 @@ Semantic Versioning.
 - A click anywhere else puts your chip down, and the Deal button just says Deal and the amount.
 
 ### Added
+- **Your chips catch fire** at Igloo 21: neon, lightning and black fire the more you put down, gold fire and northern
+  lights on a winning streak. Its switch is in Settings, under Movement.
 - **Your own stack at Igloo 21:** your shells stand on the felt as chips. Pick them up, drag them, stack them, spill them, and Restack when you're done.
 - Toss your bet while a hand is on and hit the chips in the air to keep them up.
 - A blackjack bursts into chips, and what you win flies home to your stack.
