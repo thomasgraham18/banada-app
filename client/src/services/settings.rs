@@ -184,6 +184,17 @@ pub struct BuddySave {
     /// Starborn since then: the site said so once, and it stays.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub night: Option<u64>,
+    /// The skin it wears (`banada_core::skins`), 0 for none; shows only once
+    /// open.
+    pub skin: u8,
+    /// Since when the site has seen it an Elder: its skins open from then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elder_since: Option<u64>,
+    /// The second skin was paid for.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub skin_bought: bool,
+    /// Friends whose buddies have visited since it became an Elder.
+    pub skin_guests: u32,
     /// The scene for it on Home has played.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub night_played: bool,
@@ -287,6 +298,8 @@ impl BuddySave {
             name: self.name.clone(),
             wearing: self.wearing.map(|h| h.word().to_owned()),
             styled: self.styled,
+            skin: self.skin,
+            skin_bought: self.skin_bought,
             since: self.since.clone(),
             days: self.days,
             last_day: self.last_day.clone(),
@@ -321,6 +334,8 @@ impl BuddySave {
         self.wearing = keep.wearing.as_ref().and_then(hat);
         self.toured = keep.toured;
         self.styled = keep.styled;
+        self.skin = keep.skin;
+        self.skin_bought |= keep.skin_bought;
         self.since = keep.since.clone();
         self.days = keep.days;
         self.last_day = keep.last_day.clone();
@@ -653,6 +668,10 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
     }
     BuddySave {
         night: read(take("night")),
+        skin: read(take("skin")),
+        elder_since: read(take("elder_since")),
+        skin_bought: read(take("skin_bought")),
+        skin_guests: read(take("skin_guests")),
         night_played: read(take("night_played")),
         name: read(take("name")),
         days: read(take("days")),

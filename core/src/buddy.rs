@@ -679,6 +679,13 @@ pub struct CardPost {
     /// has put in its igloo, so the site stops sending them. At most `MAX_GOT`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub got: Vec<String>,
+    /// The skin it is to wear (`skins`), 0 for none. The site cuts it down to
+    /// the open ones and shows it to friends in the card's `worn`.
+    #[serde(default, skip_serializing_if = "nothing")]
+    pub skin: u8,
+    /// The second skin was paid for (from the igloo's purse, so the app's word).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skin_bought: bool,
     /// "Appear Offline": stay in the lineup, but never as someone who is here.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub appear_offline: bool,

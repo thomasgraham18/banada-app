@@ -793,6 +793,12 @@ impl App {
         if let Some(wipe) = self.friends.wipe() {
             self.wipe_buddy(&wipe, ctx);
         }
+        if let Some((since, guests)) = self.friends.elder_since() {
+            let save = &self.settings.get().buddy;
+            if (save.elder_since, save.skin_guests) != (Some(since), guests) {
+                self.settings.update(|s| (s.buddy.elder_since, s.buddy.skin_guests) = (Some(since), guests));
+            }
+        }
         // Before the gifts: the owner's testing switch can turn it off again.
         if let Some(since) = self.friends.night() {
             if self.settings.get().buddy.night.is_none() {
@@ -1624,6 +1630,17 @@ impl eframe::App for App {
                     None
                 }
             };
+        }
+
+        if std::mem::take(&mut self.buddy.pay_skin) {
+            let price = buddy::skin_price(&self.games.igloo.get());
+            if self.games.igloo.update(|i| i.shells.pay(price)) {
+                self.settings.update(|s| {
+                    s.buddy.skin_bought = true;
+                    s.buddy.style(|b| b.skin = 2);
+                });
+            }
+            ctx.request_repaint();
         }
 
         match nav {

@@ -15,10 +15,10 @@ Semantic Versioning.
   your buddy a pat or a treat, and then it flares.
 
 ### Added
-- **Your buddy feels your mouse:** stroke its head and it leans into your hand, poke it and it
-  wobbles, and on Home you can pick it up. Let go, and it drops and walks back to its place.
 - **Settings has a new look:** sections down the side, a box to find any setting, and a picture that shows
   what your choices do.
+- **Your buddy feels your mouse:** stroke its head and it leans into your hand, poke it and it
+  wobbles, and on Home you can pick it up. Let go, and it drops and walks back to its place.
 - **A new table for Igloo 21:** a full table with Mr. Walrus dealing. Pick a chip, put it on your spot
   and watch your chips fly and stack.
 - Alone, you can play up to three hands at once. They share the most you may bet.
