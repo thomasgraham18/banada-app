@@ -183,7 +183,7 @@ impl Posed {
         let foot = [(self.foot.x - rect.left()) * point, (self.foot.y - rect.top()) * point];
         let foot = [if self.mirrored { px[0] as f32 - foot[0] } else { foot[0] } + off[0], foot[1] + off[1]];
         let scale = self.scale * point;
-        Shot { layers: self.picture.layers.clone(), px, scale, foot, border: self.picture.border, tint: ([0; 3], 0.0), edge: None, fine: gpu::fineness(px, scale * self.picture.size), kind }
+        Shot { layers: self.picture.layers.clone(), px, scale, foot, border: self.picture.border, tint: ([0; 3], 0.0), edge: None, snow: 0.0, fine: gpu::fineness(px, scale * self.picture.size), kind }
     }
 
     fn paint_as(&self, painter: &Painter, key: &str, rect: Rect, alpha: f32, kind: Kind) {

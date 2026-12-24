@@ -116,6 +116,8 @@ pub struct Stance<'a> {
     pub look: Option<LookAt>,
     /// An aura's light along the outline, where the solid border would be.
     pub edge: Option<Edge>,
+    /// Snow settled on what faces the sky, 0 (none) to 1.
+    pub snow: f32,
 }
 
 /// Columns, as in glTF.
@@ -123,6 +125,20 @@ pub(crate) type Mat = [[f32; 4]; 4];
 type V3 = [f32; 3];
 
 const ONE: Mat = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+/// Does snow lie here? `facing`: as seen; `at`: on the model standing still,
+/// so the edge of a patch stays where it is on a moving one. The card has its
+/// own copy (`gpu`).
+fn snowy(facing: V3, at: V3, amount: f32) -> bool {
+    facing[1] + 0.09 * (at[0] * 2.3 + at[2]).sin() * (at[2] * 1.9 - at[1]).sin() > 1.0 - 0.45 * amount
+}
+
+fn snow_colour(light: f32) -> Rgb {
+    if light > 0.6 { SNOW[0] } else { SNOW[1] }
+}
+
+/// Settled snow, in the light and out of it.
+pub(crate) const SNOW: [Rgb; 2] = [[236, 246, 255], [190, 214, 246]];
+
 /// Where the drawn light comes from. It stays put when a buddy turns.
 pub(crate) const LIGHT: V3 = [-0.451, 0.661, 0.601];
 /// Seen from a little above.
@@ -1001,10 +1017,16 @@ impl Model {
                 let trim = ["stripe", "fringe"].iter().any(|n| node.name.starts_with(n));
                 let ramp = self.ramp(mesh.material, node.base.as_deref(), trim, paint, stance);
                 let (drawn, sharp) = (self.materials[mesh.material].drawn.as_ref(), k / fine);
+                // None stays on an eye.
+                let wet = shine(&self.materials[mesh.material].name) > 0.0;
                 for &[a, b, c] in &mesh.faces {
                     let (a, b, c) = (a as usize, b as usize, c as usize);
                     canvas.fill([points[a], points[b], points[c]], true, node.border, |[u, v, w]| {
                         let light = shades[a] * u + shades[b] * v + shades[c] * w;
+                        let between = |of: &[V3]| std::array::from_fn(|i| of[a][i] * u + of[b][i] * v + of[c][i] * w);
+                        if stance.snow > 0.0 && !wet && snowy(between(&facings), between(&mesh.points), stance.snow) {
+                            return snow_colour(light);
+                        }
                         let own = |i: usize| mesh.own.get(i).copied().unwrap_or(drawn::PLAIN).map(|v| f32::from(v) / 255.0);
                         if let (Some(d), None) = (drawn, stance.look) {
                             let mix = |of: &[V3]| std::array::from_fn(|i| of[a][i] * u + of[b][i] * v + of[c][i] * w);
@@ -1020,7 +1042,6 @@ impl Model {
                             let (oa, ob, oc) = (own(a), own(b), own(c));
                             return std::array::from_fn(|i| (f32::from(plain[i]) * (oa[i] * u + ob[i] * v + oc[i] * w)).round() as u8);
                         };
-                        let between = |of: &[V3]| std::array::from_fn(|i| of[a][i] * u + of[b][i] * v + of[c][i] * w);
                         look.fill(kind, plain, light, between(&facings), between(&mesh.points))
                     });
                 }

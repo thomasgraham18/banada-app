@@ -195,7 +195,6 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     yard.add(&mut stage);
     let foot = moment.as_ref().map_or(pal, |m| m.now().0);
     if let Some(moment) = &moment {
-        stage.stand_buddy(moment.dressed, scene::PAL, moment.now().1, |painter, _| moment.paint(painter));
         // Off at its spot it stands in the snow; anything else shakes it off.
         let away = moment.now().0.distance(pal) >= 2.0;
         let mut dust = view.dusting.frame(&frame, away || moment.stirring());
@@ -203,7 +202,7 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
             // What flies off does so where it stood.
             dust.lying = 0.0;
         }
-        stage.snow_on(moment.dressed, scene::PAL, moment.now().1, dust);
+        stage.stand_buddy(moment.dressed, scene::PAL, moment.now().1, dust, |painter, _| moment.paint(painter));
     }
     if let Some(me) = places.first().filter(|_| first == 1) {
         let name = stage.home_name(igloo.uses(Item::PaperStar));
