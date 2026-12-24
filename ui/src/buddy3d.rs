@@ -33,10 +33,18 @@ const FRAMES: f64 = 12.0;
 /// In the square of a drawing (0 to 1): where the feet are, from its top.
 pub(crate) const FEET: f32 = 104.0 / 120.0;
 /// Room around that square, in squares: for a jump, a horn, spread wings, and
-/// more for a tall hat.
+/// more for a tall hat. A tall one or one with wide wings needs more of it.
 fn room(d: &Dressed) -> f32 {
-    if d.crown || matches!(d.hat, Some(Hat::ChefHat | Hat::Toque | Hat::ExplorerCap)) { 0.6 } else { 0.4 }
+    let hat = d.crown || matches!(d.hat, Some(Hat::ChefHat | Hat::Toque | Hat::ExplorerCap));
+    let own = figure(d).map_or(0.0, |f| {
+        let [left, _, right, top] = f.model.bounds.map(|v| v / (SQUARE * f.model.size));
+        // Its hops, and its swinging about.
+        (top - FEET + HOP).max(right.max(-left) - 0.5 + HOP / 2.0)
+    });
+    if hat { 0.6 } else { 0.4f32 }.max(own + if hat { 0.12 } else { 0.0 })
 }
+/// How high its liveliest move takes it, in squares.
+const HOP: f32 = 0.22;
 /// Room around the square of one in its aura.
 const AURA_ROOM: f32 = 0.74;
 /// How high a square is in the model's units, for a buddy of size 1.

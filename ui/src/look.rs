@@ -69,7 +69,8 @@ pub(crate) fn kind(node: &str, material: &str, neck: bool) -> Kind {
         ("water", _) => Kind::Water,
         ("ripple", _) => Kind::Ripple,
         ("eye" | "nose", _) | (_, "eye" | "nose") => Kind::Face,
-        ("scarf" | "fringe" | "stripe", _) | (_, "wool") => Kind::Scarf,
+        // Not by "fringe": hair has one too.
+        ("scarf" | "stripe", _) | (_, "wool") => Kind::Scarf,
         _ if neck => Kind::Scarf,
         (_, "ink" | "rune" | "scar" | "scale") => Kind::Mark,
         (_, m) if m.contains("line") => Kind::Mark,

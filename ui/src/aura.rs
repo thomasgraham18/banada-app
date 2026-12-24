@@ -159,7 +159,7 @@ fn line(mesh: &mut Mesh, ink: Ink, path: &[(Pos2, f32, Rgb, f32)]) {
     if path.len() < 2 {
         return;
     }
-    let mut rows = vec![Vec::with_capacity(path.len()); 3];
+    let mut rows = [(); 3].map(|()| Vec::with_capacity(path.len()));
     for (i, &(at, wide, c, k)) in path.iter().enumerate() {
         let along = path[(i + 1).min(path.len() - 1)].0 - path[i.saturating_sub(1)].0;
         let side = along.normalized().rot90() * wide;
