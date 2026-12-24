@@ -40,6 +40,8 @@ pub(super) struct Facts<'a> {
     pub updates: Vec<(usize, ContentUpdate)>,
     /// What features are doing or have waiting, each with its place.
     pub work: Vec<(usize, String)>,
+    /// What the daily look found, and whether Disk space is where to go.
+    pub pc: Option<(String, bool)>,
     /// Friends' Jams: who, and the way in.
     pub jams: Vec<(String, JamLink)>,
     pub hosting: bool,
@@ -87,6 +89,10 @@ pub(super) fn lines(facts: Facts) -> Vec<Line> {
     }
     for (i, words) in facts.work {
         out.push(line(Dot::Amber, words, vec![("Open", Do::Nav(Nav::Go(Page::Feature(i))))]));
+    }
+    if let Some((words, space)) = facts.pc {
+        let (label, page) = if space { ("See what takes up space", Page::Space) } else { ("See it", Page::CheckPc) };
+        out.push(line(Dot::Amber, words, vec![(label, Do::Nav(Nav::Go(page))), ("Okay", Do::Nav(Nav::PcSeen))]));
     }
     for (who, link) in facts.jams {
         out.push(line(Dot::Violet, format!("{who} is hosting a Spotify Jam"), vec![("Join", Do::Nav(Nav::JoinJam(link)))]));

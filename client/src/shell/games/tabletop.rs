@@ -39,8 +39,8 @@ const SMALL: Vec2 = Vec2::new(700.0, 624.0);
 /// The big stage: this high, and never narrower than this.
 const BIG: Vec2 = Vec2::new(1200.0, 900.0);
 /// The least size of a sentence, and of a mono label, in points.
-const LEAST_WORDS: f32 = 11.0;
-const LEAST_LABEL: f32 = 10.0;
+pub(in crate::shell) const LEAST_WORDS: f32 = 11.0;
+pub(in crate::shell) const LEAST_LABEL: f32 = 10.0;
 
 // ------------------------------------------------------------- The stage ---
 
@@ -96,11 +96,6 @@ impl Stage {
         Stage { frame: self.frame.translate(vec2(0.0, (top - self.frame.top()).min(0.0))), ..*self }
     }
 
-    /// The same stage `units` further down.
-    pub fn lowered(&self, units: f32) -> Stage {
-        Stage { frame: self.frame.translate(vec2(0.0, units * self.u)), ..*self }
-    }
-
     /// The middle, in units from the left.
     pub fn cx(&self) -> f32 {
         self.w / 2.0
@@ -139,11 +134,6 @@ impl Stage {
     /// A rectangle whose left edge is `dx` from the middle.
     pub fn mid_area(&self, dx: f32, y: f32, w: f32, h: f32) -> Rect {
         self.area(self.cx() + dx, y, w, h)
-    }
-
-    /// A rectangle centred on `dx` from the middle.
-    pub fn centred(&self, dx: f32, y: f32, w: f32, h: f32) -> Rect {
-        self.mid_area(dx - w / 2.0, y, w, h)
     }
 
     /// What an ultrawide page adds to the table's width: a little more air.
@@ -312,8 +302,7 @@ pub(in crate::shell) fn named(ui: &egui::Ui, rect: Rect, words: &str) {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(in crate::shell) enum State {
-    /// Glowing in its colour when it is one of the moves that count now
-    /// (`Action::main`), else a thin quiet outline: one thing glows at a time.
+    /// A thin quiet outline: one thing glows at a time.
     #[default]
     Outline,
     /// Filled: the one call to action of the page.
@@ -338,41 +327,12 @@ pub(in crate::shell) struct Action<'a> {
     pub small: (f32, f32),
     /// A thicker edge and more glow.
     pub heavy: bool,
-    /// Edge and name in its colour, so that it is not missed.
-    pub tint: Tint,
-}
-
-/// How much colour a lesser move carries.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(in crate::shell) enum Tint {
-    /// Thin and quiet.
-    None,
-    /// Its colour on the edge and the name.
-    Color,
-    /// The same with a thicker edge and a soft light: a move that only comes up
-    /// now and then (Split).
-    Loud,
 }
 
 impl<'a> Action<'a> {
-    /// A lesser move (Double, Max, ...): thin and quiet.
+    /// A lesser move: thin and quiet.
     pub fn new(name: &'a str, line: &'a str, color: Color32) -> Action<'a> {
-        Action { name, shows: None, line, color, state: State::Outline, big: (16.0, 14.0), small: (15.0, 13.0), heavy: false, tint: Tint::None }
-    }
-    /// In its colour (Double, Surrender).
-    pub fn colored(mut self) -> Self {
-        self.tint = Tint::Color;
-        self
-    }
-    /// In its colour, and more so (Split).
-    pub fn loud(mut self) -> Self {
-        self.tint = Tint::Loud;
-        self
-    }
-    /// Hit and Stand: they glow.
-    pub fn main(mut self) -> Self {
-        (self.big, self.small, self.heavy) = ((30.0, 16.0), (26.0, 14.0), true);
-        self
+        Action { name, shows: None, line, color, state: State::Outline, big: (16.0, 14.0), small: (15.0, 13.0), heavy: false }
     }
     /// The filled call to action (Deal, Next hand, ...), at its size.
     pub fn lit(mut self) -> Self {
@@ -407,7 +367,6 @@ pub(in crate::shell) fn action_button(ui: &mut egui::Ui, stage: &Stage, rect: Re
     let (name, line) = stage.pick(action.big, action.small);
     let parts = [Part::Words(action.shows.unwrap_or(action.name))];
     let mut button = match action.state {
-        State::Outline if action.heavy || action.tint != Tint::None => Button::outline(action.name, &parts, action.color),
         State::Outline => Button::quiet(action.name, &parts, kit::pal::text()),
         State::Lit => Button::lit(action.name, &parts),
         State::Cant => Button::cant(action.name, &parts),
@@ -419,14 +378,11 @@ pub(in crate::shell) fn action_button(ui: &mut egui::Ui, stage: &Stage, rect: Re
     button.size = stage.label(name);
     button.under = (!action.line.is_empty()).then(|| Under::Words(action.line.to_owned()));
     button.under_size = stage.font(line);
-    button.under_ink = (action.state == State::Outline).then(if action.heavy || action.tint != Tint::None { kit::pal::text } else { kit::pal::muted });
+    button.under_ink = (action.state == State::Outline).then_some(kit::pal::muted());
     button.spacing = 0.1;
     button.radius = f32::from(kit::radius::CARD).min(rect.height() / 3.0);
     (button.border, button.glow) = if action.heavy { (2.0, true) } else { (1.0, false) };
-    (button.halo, button.still) = (action.heavy || action.tint == Tint::Loud, !moves);
-    if action.tint == Tint::Loud {
-        button.border = 2.5;
-    }
+    (button.halo, button.still) = (action.heavy, !moves);
     Fit::new(rect.min, 1.0).button(ui, rect, &button).clicked()
 }
 
@@ -584,6 +540,12 @@ const PURSE: &str = "tabletop purse";
 /// Returns what was pressed.
 pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool) -> Option<Top> {
     igloo_wall(ui, stage);
+    top_row_bare(ui, stage, row, moves)
+}
+
+/// The same without the wall behind it: for a table that draws its own room
+/// (`full_table::ice`).
+pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool) -> Option<Top> {
     let stage = &stage.raised(ui.max_rect().top());
     let mut pressed = None;
     let margin = stage.len(stage.pick(40.0, 16.0));
@@ -667,14 +629,6 @@ pub(in crate::shell) struct Ledge {
 }
 
 impl Ledge {
-    /// The dealer's: in the middle, on a line across the table (Igloo 21).
-    pub fn across(stage: &Stage) -> Ledge {
-        let (cx, half) = (stage.cx(), stage.span() / 2.0);
-        let (y, height) = stage.pick((208.0, 118.0), (142.0, 88.0));
-        let bubble = stage.pick((pos2(cx + 128.0, 112.0), 300.0), (pos2(cx + 120.0, 64.0), 214.0));
-        Ledge { foot: pos2(cx, y), height, line: (cx - half, cx + half), bubble }
-    }
-
     /// At the left, on a short line of his own (Hold'em).
     pub fn beside(stage: &Stage) -> Ledge {
         let x0 = stage.cx() - stage.span() / 2.0;
@@ -742,40 +696,6 @@ pub(in crate::shell) fn headline(ui: &egui::Ui, stage: &Stage, dx: f32, y: f32, 
 /// An arc of a circle, turns from the right going down.
 fn arc(c: Pos2, r: f32, from: f32, part: f32) -> Vec<Pos2> {
     (0..=6).map(|i| c + Vec2::angled((from + part * i as f32 / 6.0) * TAU) * r).collect()
-}
-
-/// A chip, `d` points across, with its worth on it.
-pub(in crate::shell) fn chip(painter: &Painter, c: Pos2, d: f32, color: Color32, value: &str, dim: bool) {
-    let color = if dim { color.gamma_multiply(0.4) } else { color };
-    painter.circle_filled(c, d * 0.47, kit::look().ground);
-    painter.circle_stroke(c, d * 0.47, Stroke::new((d * 0.02).max(1.0), color));
-    for i in 0..6 {
-        painter.add(Shape::line(arc(c, d * 0.41, i as f32 / 6.0, 0.054), Stroke::new(d * 0.07, color)));
-    }
-    let share = if value.chars().count() > 4 { 0.17 } else { 0.215 };
-    let style = Type { font: kit::mono_bold((d * share).max(LEAST_LABEL)), spacing: 0.0, floor: 8.0, glow: false, caps: false };
-    words(painter, c, Align2::CENTER_CENTER, d * 0.7, value, &style, if dim { kit::pal::muted() } else { kit::pal::warm_white() });
-}
-
-/// A chip that can be clicked. `name`: its accessible name and hover text
-/// ("Add 60M shells to the bet"). True: pressed.
-#[allow(clippy::too_many_arguments)]
-pub(in crate::shell) fn chip_choice(ui: &mut egui::Ui, c: Pos2, d: f32, color: Color32, value: &str, name: &str, enabled: bool, moves: bool) -> bool {
-    let enabled = enabled && ui.is_enabled();
-    let id = ui.scope_id().with(("chip", name));
-    let response = ui.interact(Rect::from_center_size(c, Vec2::splat(d)), id, if enabled { Sense::click() } else { Sense::hover() });
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
-    let c = if moves { c + vec2(0.0, kit::bounce(ui, &response)) } else { c };
-    let painter = ui.painter();
-    if enabled && response.hovered() {
-        painter.circle_filled(c, d * 0.54, color.gamma_multiply(0.16));
-    }
-    chip(painter, c, d, color, value, !enabled);
-    if response.has_focus() {
-        painter.circle_stroke(c, d * 0.54, Stroke::new(1.5, kit::look().accent_hover));
-    }
-    let response = if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
-    response.on_hover_text(name).clicked() && enabled
 }
 
 /// A table's own chips as a sign (never the shell), `d` points across.
@@ -947,10 +867,9 @@ mod tests {
                     let s = Stage::new(ui.ctx(), ui.max_rect());
                     let row = TopRow { title: "Igloo Hold'em", modes: &[("Solo", "Solo"), ("Friends' table", "Friends")], chosen: 0, right: Some("Leave game"), save: &save, note: Some(("not used here, this table has its own chips", kit::pal::muted())) };
                     assert_eq!(top_row(ui, &s, &row, true), None);
-                    ledge(ui, &s, &Ledge::across(&s), Walrus::Calm, Some("Evening. How much are you in for?"), false);
-                    assert!(!action_button(ui, &s, s.centred(0.0, 300.0, 200.0, 80.0), &Action::new("Hit", "take a card", kit::pal::mint()).main(), true));
-                    assert!(!action_button(ui, &s, s.centred(0.0, 400.0, 90.0, 40.0), &Action::new("Split", "", kit::pal::violet()).cant("needs two equal cards"), true));
-                    assert!(!chip_choice(ui, s.mid(0.0, 500.0), s.len(80.0), kit::pal::mint(), "60M", "Add 60M shells to the bet", true, true));
+                    ledge(ui, &s, &Ledge::beside(&s), Walrus::Calm, Some("Evening. How much are you in for?"), false);
+                    assert!(!action_button(ui, &s, s.mid_area(-100.0, 300.0, 200.0, 80.0), &Action::new("Hit", "take a card", kit::pal::mint()), true));
+                    assert!(!action_button(ui, &s, s.mid_area(-45.0, 400.0, 90.0, 40.0), &Action::new("Split", "", kit::pal::violet()).cant("needs two equal cards"), true));
                     headline(ui, &s, 0.0, 350.0, 600.0, "You win 1.8B", "Your 19 beats his 18.", kit::pal::mint(), 1.0);
                     card(ui.painter(), s.area(0.0, 0.0, 80.0, 112.0), Some(("10", 1)), Shade::Dim, false);
                     card_place(ui.painter(), &s, s.area(90.0, 0.0, 62.0, 87.0), "next card");

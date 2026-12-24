@@ -371,7 +371,7 @@ impl App {
                     past_help.look(move || repaint.request_repaint());
                     activity::show(ui, &mut cx, past_help.sessions(), content.owner().unwrap_or("the owner"));
                 }
-                _ => settings_page::show(ui, &mut cx, settings_tab, updates, content, report, account, desk_away),
+                _ => nav = settings_page::show(ui, &mut cx, settings_tab, updates, content, report, account, desk_away),
             }
         }
         match nav {

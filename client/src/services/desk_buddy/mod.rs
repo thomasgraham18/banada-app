@@ -92,6 +92,18 @@ impl DeskBuddy {
     }
 }
 
+/// Is a game running, or something filling the screen? Also true on battery
+/// and when Windows won't say. Reads the game folders: not for the UI thread.
+#[cfg(windows)]
+pub fn game_or_fullscreen() -> bool {
+    window::game_or_fullscreen()
+}
+
+#[cfg(not(windows))]
+pub fn game_or_fullscreen() -> bool {
+    false
+}
+
 #[cfg(windows)]
 fn start(dressed: buddy::Dressed, wake: impl FnOnce() -> Box<dyn Fn() + Send>) -> Option<Worker> {
     let shared = Arc::new(Shared {

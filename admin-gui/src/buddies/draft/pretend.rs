@@ -80,3 +80,16 @@ pub fn one_to_a_spot(look: &mut Look, extras: &mut Extras, hat_picked: bool) {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn its_second_colour_and_temper_reach_banada() {
+        let mut look = pretend_base().look.unwrap();
+        (look.accent, look.temper) = (Glow::Amber, Temper::Nosy);
+        let told = serde_json::to_vec(&chosen(&look, Extras::default())).unwrap();
+        let heard: Chosen = serde_json::from_slice(&told).unwrap();
+        assert_eq!((heard.accent, heard.temper), (Some(Glow::Amber), Some(Temper::Nosy)));
+    }
+}

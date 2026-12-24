@@ -7,10 +7,26 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+<!-- release: big -->
+
 ### Added
-- Banada Admin's pretend friend: choose their buddy and rank before Banada opens, instead of hatching one.
+- **A new table for Igloo 21:** a full table with Mr. Walrus dealing. Pick a chip, put it on your spot
+  and watch your chips fly and stack.
+- Alone, you can play up to three hands at once. They share the most you may bet.
+- A quiet "By the book" line tells you the best move, alone and at the friends' table. You can switch
+  it off under Rules.
+- The friends' table and the hands of the day have the new table too.
+- Banada now looks over your PC by itself once a day, never during a game. If something matters, like a
+  disk filling up, it says so on Home. It only looks: nothing is changed or deleted.
+- **A new Buddies page in Banada Admin,** drawn like Banada itself: everyone at the left, one big card with
+  the live buddy, and everything you can change beside it. You try things on first and send them together.
+- On that page the owner can wear any animal or rank just for show. Their real buddy, level and shells stay
+  as they are.
+- Banada Admin's pretend friend stands in the same list with the same choices, so you can pick their buddy,
+  name and rank before Banada opens instead of hatching one.
 
 ### Changed
+- Check my PC and Disk space left the sidebar. Open them from Settings, under "This PC".
 - Some games are put away for more work. Your scores, trophies and saves are kept.
 - Igloo 21 for the pot stands next to Igloo 21 in Mr. Walrus's game room.
 

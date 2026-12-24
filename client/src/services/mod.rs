@@ -30,6 +30,7 @@ pub mod notify;
 pub mod optins;
 pub mod processes;
 pub mod pc;
+pub mod pc_watch;
 pub mod playtime;
 pub mod pretend;
 pub mod report;

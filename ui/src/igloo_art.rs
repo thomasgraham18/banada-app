@@ -459,6 +459,15 @@ pub fn paint_keeper(painter: &Painter, clip: &str, t: f64, moves: bool, foot: Po
     crate::buddy3d::paint_villager(painter, crate::model_files::Villager::Ellie, clip, t, moves, foot, scale, 0.0, Pose { flip, ..Pose::default() });
 }
 
+/// Mr. Walrus at Igloo 21's full table: `t` seconds into his move `clip`
+/// ("idle", "deal", "nod", "groan", "pleased"), `scale` points to a unit of his
+/// model, his feet `under` units below `foot`. The table is painted over him.
+/// Unless `moves`, he stays at that moment.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_walrus_move(painter: &Painter, foot: Pos2, scale: f32, under: f32, clip: &str, t: f64, moves: bool) {
+    crate::buddy3d::paint_villager(painter, crate::model_files::Villager::Walrus, clip, t, moves, foot, scale, under, Pose::default());
+}
+
 /// Mr. Walrus on his own feet at `foot`, showing somebody round: `t` seconds
 /// into his move `clip`, which plays once (then he stands, and fidgets).
 /// Unless `moves`, he stands still.

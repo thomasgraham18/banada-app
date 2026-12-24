@@ -9,6 +9,7 @@ pub(in crate::shell) mod chess_screen;
 mod daily;
 mod fair;
 mod friends_table;
+mod full_table;
 mod holdem;
 pub(in crate::shell) mod levels;
 mod market;

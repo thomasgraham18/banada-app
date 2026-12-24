@@ -6,7 +6,7 @@
 use banada_core::{
     buddy::{Buddy, Card, Friend, Stage},
     gamenight::Due,
-    odds::{basic, Move},
+    odds::{by_the_book, Move},
     shells::Shells,
     village::Decor,
 };
@@ -902,17 +902,14 @@ impl Player {
 }
 
 /// A hand of Igloo 21 against the Walrus, played by the book
-/// (`odds::basic`). What the round says it brought or cost. `None`: the bet
+/// (`odds::by_the_book`). What the round says it brought or cost. `None`: the bet
 /// couldn't be put down.
 pub(super) fn hand(save: &mut IglooSave, bet: u32, rng: &mut Rng) -> Option<i64> {
     crate::games::blackjack::deal_at_home(save, rules::Stake::Shells(bet), [0; 3], || rng.next()).ok()?;
     rules::decline(save);
     while let Some(round) = save.table.round.as_ref().filter(|r| !r.over()) {
         let cards = &round.hands[round.active()?].cards;
-        let (total, soft) = rules::total(cards);
-        let split = rules::can_split(save);
-        let pair = split.then(|| cards[0].value());
-        let step = basic(total, soft, pair, round.dealer[0].value(), rules::can_double(save), split, rules::can_surrender(save));
+        let step = by_the_book(cards, round.dealer[0], rules::can_double(save), rules::can_split(save), rules::can_surrender(save));
         match step {
             Move::Hit => rules::hit(save),
             Move::Stand => rules::stand(save),

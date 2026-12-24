@@ -453,10 +453,15 @@ pub struct Settings {
     /// "Friends hear about my games" is off (stored this way round so a
     /// missing field means they do).
     pub skip_games_talk: bool,
+    /// Igloo 21's "By the book" line is off (stored this way round so a
+    /// missing field means it shows).
+    pub skip_book: bool,
     /// The rulings and away news already shown (`services::talk`).
     pub talk: super::talk::Seen,
     /// No Windows pop-ups, no chat from the buddy. Ask `may_disturb`.
     pub do_not_disturb: bool,
+    /// What the daily look over this PC found (`services::pc_watch`).
+    pub pc_watch: super::pc_watch::Saved,
     /// Opt-in: friends see this PC's card (processor, graphics, memory,
     /// storage type and the spec score). Off until the player turns it on.
     pub share_pc_card: bool,
@@ -613,8 +618,10 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         skip_table_news: take(&mut fields, "skip_table_news"),
         skip_game_hours: take(&mut fields, "skip_game_hours"),
         skip_games_talk: take(&mut fields, "skip_games_talk"),
+        skip_book: take(&mut fields, "skip_book"),
         talk: take(&mut fields, "talk"),
         do_not_disturb: take(&mut fields, "do_not_disturb"),
+        pc_watch: take(&mut fields, "pc_watch"),
         share_pc_card: take(&mut fields, "share_pc_card"),
         share_pack_activity: take(&mut fields, "share_pack_activity"),
         share_song: take(&mut fields, "share_song"),
