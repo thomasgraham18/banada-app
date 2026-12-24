@@ -1,0 +1,138 @@
+/* Banada's look, for drawings of pages. Taken from the Igloo 21 table, the key buttons and ui/src/tip.rs.
+   A page is drawn once at 1600 x 1000 units (.pg) and frame.js scales it to the window. */
+@font-face{font-family:Yellowtail;src:url(../../ui/assets/fonts/Yellowtail-Regular.ttf)}
+@font-face{font-family:"DM Mono";font-weight:500;src:url(../../ui/assets/fonts/DMMono-Medium.ttf)}
+@font-face{font-family:"DM Sans";font-weight:500;src:url(../../ui/assets/fonts/DMSans-Medium.ttf)}
+@font-face{font-family:"DM Sans";font-weight:700;src:url(../../ui/assets/fonts/DMSans-Bold.ttf)}
+.win{
+  --bg:#070b1f;--cap:#0a1130;--cap-hover:#101a3d;
+  --cyan:#7ff0ff;--coral:#ff8a7a;--glow:#ff6a5c;--mint:#5ef2c2;--amber:#ffb36b;--violet:#b49cff;--pink:#ff7fb8;--error:#ff5c86;--warm:#fff3e0;
+  --line:#5d6792;--soft:#1f2540;--text:#dfe8ff;--body:#b6c0ea;--muted:#8a96c8;
+  position:relative;overflow:hidden;background:var(--bg);color:var(--text);font:500 17px/1.42 "DM Sans",sans-serif;transform-origin:0 0}
+.win *,.win *::before,.win *::after{box-sizing:border-box;min-width:0}
+.win :is(h1,h2,h3,p,ul){margin:0;padding:0}
+.win img{display:block;object-fit:contain}
+.win button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;position:relative;text-align:left}
+.win button:disabled{cursor:default}
+.win :focus-visible{outline:3px solid #fff;outline-offset:3px;border-radius:12px}
+.c-cyan{--c:var(--cyan)}.c-coral{--c:var(--coral)}.c-mint{--c:var(--mint)}.c-amber{--c:var(--amber)}.c-violet{--c:var(--violet)}.c-pink{--c:var(--pink)}.c-error{--c:var(--error)}.c-warm{--c:var(--warm)}.c-muted{--c:var(--muted)}
+.t-cyan{color:var(--cyan)}.t-mint{color:var(--mint)}.t-amber{color:var(--amber)}.t-coral{color:var(--coral)}.t-violet{color:var(--violet)}.t-error{color:var(--error)}.t-muted{color:var(--muted)}
+
+/* ---- The page: margins, the top row, columns ---- */
+.pg{position:absolute;overflow:hidden auto;transform-origin:0 0;scrollbar-color:var(--line) transparent;scrollbar-width:thin}
+.page{height:100%;display:flex;flex-direction:column;gap:30px;padding:22px 44px 0}
+.top{display:flex;align-items:center;gap:12px 28px;flex:none;min-height:62px}.top .push{flex:1}
+.cols{flex:1;min-height:0;display:grid;grid-template-columns:var(--cols);gap:0 56px}
+.col{overflow:hidden auto;scrollbar-width:none;padding:6px 14px 44px;margin:0 -14px;display:flex;flex-direction:column;gap:34px}.col>*{flex:none}
+.col.middle{justify-content:safe center;align-items:center}
+.vast .page{padding:28px 70px 0}.vast .cols{grid-template-columns:var(--vast,var(--cols));gap:0 84px}
+.narrow .page{height:auto;min-height:100%;padding:14px 26px 30px;gap:20px}
+.narrow .cols{flex:1 0 auto;grid-template-columns:var(--narrow,minmax(0,1fr) minmax(0,1fr));gap:30px 36px;align-items:start}
+.narrow .col{overflow:visible;padding:0;margin:0}.narrow .wide{grid-column:1/-1}.narrow .first{order:-1}.narrow .col.middle{align-self:center}
+.tiny .cols{grid-template-columns:minmax(0,1fr)}
+
+/* ---- Words ---- */
+.script{font:400 58px/1 Yellowtail,cursive;color:var(--warm);text-shadow:0 0 4px #ff6a5c99,0 0 14px var(--glow),0 0 30px #ff6a5c80;padding:4px 14px 8px 4px;white-space:nowrap}
+.narrow .script{font-size:46px}
+.lab{font:500 15px/1.3 "DM Mono",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--c,var(--cyan))}
+.head{display:flex;justify-content:space-between;align-items:center;gap:6px 18px;min-height:34px;margin-bottom:8px}
+.h2{font:700 28px/1.2 "DM Sans",sans-serif;color:var(--text)}
+.name{font-weight:700;font-size:18px;color:var(--text)}
+.mono{font:500 16px/1.4 "DM Mono",monospace}
+.big{font:500 34px/1.1 "DM Mono",monospace;color:var(--c,var(--warm));white-space:nowrap}
+.huge{font:500 60px/1 "DM Mono",monospace;color:var(--c,var(--warm));white-space:nowrap}
+.win p{color:var(--body);text-wrap:pretty}.win small{font-size:15.5px;color:var(--body)}
+.stat{display:grid;gap:7px;justify-items:start}.stat .lab{--c:var(--muted)}.stat.mid{justify-items:center}
+
+/* ---- What you press ---- */
+/* The one main button of a page: filled coral, always the same colour, sinks when pressed. */
+.go{display:inline-flex!important;align-items:center;justify-content:center;gap:14px;flex:none;min-height:60px;padding:0 34px!important;border-radius:15px;background:var(--coral)!important;color:#070b1f!important;font:500 22px/1 "DM Mono",monospace!important;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;text-align:center!important;box-shadow:0 6px 0 #a94d4d,0 0 26px #ff6a5c80;margin-bottom:6px!important;transition:transform .07s,box-shadow .07s,filter .15s}
+.go:hover:enabled{filter:brightness(1.07)}.go:active:enabled{transform:translateY(6px);box-shadow:none}
+.go:disabled{background:#a55f58!important;color:#2a1116!important;box-shadow:0 6px 0 #6d3434}
+.narrow .go{font-size:19px!important;min-height:54px;padding:0 26px!important}
+/* A key: something you do to the thing you are looking at. Its colour is its meaning. */
+.key{--c:var(--cyan);display:inline-flex!important;align-items:center;justify-content:center;flex:none;min-width:112px;height:50px;padding:0 20px!important;border-radius:13px;border:2px solid var(--c)!important;background:var(--cap)!important;color:var(--c)!important;font:500 15px/1 "DM Mono",monospace!important;letter-spacing:.07em;text-transform:uppercase;white-space:nowrap;text-align:center!important;box-shadow:0 5px 0 var(--c),0 10px 12px #0008;margin-bottom:5px!important;transition:transform .07s,box-shadow .07s,opacity .2s}
+.key.c-coral{--c:var(--coral)}.key.c-mint{--c:var(--mint)}.key.c-amber{--c:var(--amber)}.key.c-violet{--c:var(--violet)}.key.c-warm{--c:var(--warm)}.key.c-error{--c:var(--error)}.key.c-pink{--c:var(--pink)}
+.key:hover:enabled{background:var(--cap-hover)!important}.key:active:enabled{transform:translateY(5px);box-shadow:0 0 0 var(--c),0 2px 5px #0008}
+.key:disabled{opacity:.34}
+.key.small{min-width:88px;height:40px;border-radius:11px;font-size:14px!important;padding:0 14px!important;box-shadow:0 4px 0 var(--c),0 8px 10px #0008;margin-bottom:4px!important}.key.small:active:enabled{transform:translateY(4px);box-shadow:0 0 0 var(--c)}
+.key svg.run{position:absolute;inset:-2px;width:calc(100% + 4px);height:calc(100% + 4px);overflow:visible;pointer-events:none}
+.key svg.run rect{x:1.5px;y:1.5px;width:calc(100% - 3px);height:calc(100% - 3px);rx:12px;fill:none;stroke:color-mix(in srgb,var(--c) 55%,#fff);stroke-width:3;stroke-linecap:round;stroke-dasharray:22 78;opacity:.75;animation:lap 3s linear infinite}
+.key.lit{box-shadow:0 5px 0 var(--c),0 10px 12px #0008,0 0 8px var(--c),0 0 20px color-mix(in srgb,var(--c) 75%,transparent),inset 0 0 8px color-mix(in srgb,var(--c) 55%,transparent)}
+.key.lit.fresh{animation:flick .8s linear both}
+@keyframes flick{0%{opacity:0}8%{opacity:1}13%{opacity:.1}26%{opacity:.15}30%{opacity:1}38%{opacity:.3}46%{opacity:1}52%{opacity:.55}60%,100%{opacity:1}}
+@keyframes lap{to{stroke-dashoffset:-100}}
+/* Everything else you press: a thin quiet box, or a plain link. */
+.quiet{display:inline-flex!important;align-items:center;justify-content:center;gap:10px;flex:none;height:44px;padding:0 18px!important;border:1px solid var(--line)!important;border-radius:12px;background:#070b1fcc!important;color:var(--text)!important;font:500 15px/1 "DM Mono",monospace!important;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.quiet:hover:enabled{border-color:var(--cyan)!important;color:var(--cyan)!important}.quiet:active:enabled{transform:translateY(2px)}.quiet:disabled{opacity:.4}
+.link{display:inline-flex!important;align-items:center;gap:8px;min-height:34px;color:var(--cyan)!important;white-space:nowrap}.link.dim{color:var(--muted)!important}.link:hover{text-decoration:underline;text-underline-offset:4px}
+.acts{display:flex;flex-wrap:wrap;align-items:center;gap:16px 20px}.acts.mid{justify-content:center}
+.icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* ---- Choosing ---- */
+.places{display:flex;border:1px solid var(--line);border-radius:17px;height:62px;flex:none}
+.places button{display:flex;align-items:center;gap:12px;padding:0 24px 0 16px;margin:-1px;border:2px solid transparent;border-radius:16px;font:500 15.5px/1 "DM Mono",monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+.places img{width:48px;height:44px}.places button:hover{color:var(--text)}
+.places .on{color:var(--cyan)!important;border-color:var(--cyan);box-shadow:0 0 14px #7ff0ff55,inset 0 0 12px #7ff0ff22}
+.narrow .places{height:52px}.narrow .places button{padding:0 14px 0 9px;gap:8px;letter-spacing:.03em}.narrow .places img{width:36px;height:34px}
+.tiny .places img{display:none}.tiny .places button{padding:0 12px}
+.choice{display:inline-flex;border:1px solid var(--line);border-radius:12px;flex:none;height:44px}
+.choice button{display:flex;align-items:center;padding:0 18px;margin:-1px;border:2px solid transparent;border-radius:12px;font:500 15px/1 "DM Mono",monospace;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+.choice button:hover{color:var(--text)}.choice .on{color:var(--cyan)!important;border-color:var(--cyan)}
+/* A thing to pick from a list or a shelf: bare until pointed at, outlined once picked. */
+.pick{display:flex!important;gap:18px;align-items:center;width:100%;min-height:86px;padding:12px 16px!important;border:2px solid transparent!important;border-radius:18px}
+.pick>img{width:68px;height:64px;flex:none;transition:transform .16s}.pick .name,.pick small{display:block}
+.pick:hover .name{color:var(--cyan)}.pick:hover>img{transform:scale(1.07) rotate(-3deg)}.pick.on{border-color:var(--cyan)!important}
+.pick.up{flex-direction:column;justify-content:flex-end;gap:10px;text-align:center;padding:14px 10px!important}.pick.up>img{width:100%;height:var(--tall,112px)}.pick.dim>img{opacity:.3}
+.price{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}.price img{height:1.05em;width:1.5em}.go .price{gap:10px}
+.shelfrow{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--each,170px),1fr));gap:26px 20px}
+.tick{display:inline-flex!important;gap:12px;align-items:center;min-height:38px}.tick i{width:23px;height:23px;border-radius:7px;border:2px solid var(--line);position:relative;flex:none}.tick:hover i{border-color:var(--cyan)}.tick.on i{border-color:var(--cyan)}
+.tick.on i::after{content:"";position:absolute;left:6px;top:1px;width:6px;height:12px;border:solid var(--cyan);border-width:0 3px 3px 0;transform:rotate(42deg)}
+.sw{width:52px;height:28px;border:2px solid var(--line);border-radius:20px;position:relative;flex:none;transition:.15s}.sw::after{content:"";position:absolute;left:4px;top:4px;width:16px;height:16px;border-radius:50%;background:var(--muted);transition:.15s}
+.on>.sw{border-color:var(--mint)}.on>.sw::after{left:28px;background:var(--mint)}
+.field{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:0 14px;min-height:48px;color:var(--muted);flex:none}.field:focus-within{border-color:var(--cyan)}
+.field :is(input,textarea){all:unset;flex:1;color:var(--text);min-height:46px;min-width:0}.field ::placeholder{color:var(--muted)}
+
+/* ---- Lists, boxes, pictures ---- */
+.row{display:flex!important;align-items:center;gap:18px;width:100%;min-height:66px;padding:13px 0!important;border-bottom:1px solid var(--soft)!important;text-align:left}
+.row>img{width:50px;height:46px;flex:none}.row>.grow{flex:1;line-height:1.35}.row .name,.row small{display:block}.row small{margin-top:2px}button.row:hover .name{color:var(--cyan)}
+.tag{display:inline-block;flex:none;border:1px solid var(--c,var(--line));color:var(--c,var(--muted));border-radius:9px;padding:3px 10px;font:500 14px/1.35 "DM Mono",monospace;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.pill{display:inline-block;flex:none;background:var(--warm);color:#070b1f;border-radius:14px;padding:3px 11px;font:700 16px/1.25 "DM Sans",sans-serif;white-space:nowrap}
+.box{border:1px solid var(--line);border-radius:14px;background:#070b1fe6;padding:18px 22px}
+/* The one card a page is about. At most one, and only when the page has one subject. */
+.card{--c:var(--cyan);border:3px solid var(--c);border-radius:30px;box-shadow:0 0 12px color-mix(in srgb,var(--c) 55%,transparent),0 0 40px color-mix(in srgb,var(--c) 16%,transparent);padding:32px 36px 34px;margin:6px;display:flex;flex-direction:column;gap:24px}
+.card>*{flex:none}.narrow .card{padding:24px 26px 26px;gap:20px}
+.bar{width:100%;height:12px;border-radius:8px;border:1px solid var(--line);overflow:hidden}.bar i{display:block;height:100%;background:var(--c,var(--cyan));border-radius:8px;transition:width .2s linear}
+.ledge{height:3px;border-radius:3px;background:#7fa8ff;box-shadow:0 0 8px #5a8bff99}
+.bob{animation:bob 3.2s ease-in-out infinite;transform-origin:50% 100%}@keyframes bob{50%{transform:scale(1.025,.965)}}
+.none{display:grid;justify-items:center;align-content:center;gap:14px;text-align:center;padding:40px 16px}.none img{height:150px}.none p{max-width:34ch}
+.purse{display:grid;justify-items:end;gap:6px;flex:none}.purse .lab{font-size:14.5px;--c:var(--muted)}.purse div{display:flex;align-items:center;gap:12px;font:500 28px/1 "DM Mono",monospace;color:var(--warm);white-space:nowrap}.purse img{height:30px;width:42px}
+.narrow .purse div{font-size:21px;gap:8px}.narrow .purse img{height:24px;width:32px}.narrow .purse .lab{font-size:14px}
+
+/* ---- Over the page: tips, questions, answers ---- */
+.tip{--c:var(--cyan);position:absolute;z-index:9;max-width:360px;border:2px solid var(--c);border-bottom-width:6px;border-radius:14px;background:var(--cap);padding:11px 18px 10px;pointer-events:none;font:500 16px/1.38 "DM Sans",sans-serif;color:var(--text);text-align:center;box-shadow:0 0 14px color-mix(in srgb,var(--c) 38%,transparent);transform-origin:0 0}
+.tip b{display:block;font:500 17px/1.4 "DM Mono",monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--c)}
+.tip::before{content:"";position:absolute;left:var(--tail);top:-8px;width:13px;height:13px;background:var(--cap);border:solid var(--c);border-width:2px 0 0 2px;transform:translateX(-50%) rotate(45deg)}
+.tip.over::before{top:auto;bottom:-12px;border-width:0 2px 2px 0;background:var(--c)}
+.veil{position:absolute;inset:0;z-index:8;background:#070b1fd9;display:grid;place-items:center;padding:24px;transform-origin:0 0}
+.ask{width:min(620px,100%);background:var(--bg);text-align:center;align-items:center}
+.toast{position:absolute;left:50%;bottom:34px;z-index:9;transform:translateX(-50%);background:var(--warm);color:#070b1f;border-radius:10px;padding:10px 18px;font:700 17px/1.25 "DM Sans",sans-serif;box-shadow:0 6px 16px #000a;animation:up .22s}@keyframes up{from{opacity:0;transform:translate(-50%,12px)}}
+
+/* ---- The signpost on the left and the window's own bar. Never redrawn by a page. ---- */
+.chrome{position:absolute;inset:0 0 auto;height:36px;border-bottom:1px solid #8a96c859;pointer-events:none}.chrome svg{position:absolute;right:12px;top:8px;width:120px;height:20px;fill:none;stroke:#9aa5d2;stroke-width:1.2}
+.signs{position:absolute;left:0;top:36px;bottom:0;width:var(--room);--h:62px;--g:17px}
+.signs .logo{position:absolute;left:0;right:0;top:12px;text-align:center;font:400 46px/1.2 Yellowtail,cursive;color:var(--warm);text-shadow:0 0 6px var(--glow),0 0 18px #ff6a5ccc;z-index:2}
+.signs .post{position:absolute;left:calc(50% - 9px);top:78px;bottom:88px;width:16px;border-radius:8px 8px 0 0;background:linear-gradient(90deg,#c08a62,#8f6248);border:3px solid #101941}
+.signs .mid{position:absolute;left:12px;right:10px;top:100px;display:flex;flex-direction:column;gap:var(--g)}
+.signs .it{height:var(--h);width:94%;display:flex;align-items:center;gap:9px;padding:0 22px 0 10px;transition:transform .16s}.signs .odd{margin-left:6%}.signs .gap{margin-top:var(--g)}
+.signs .it svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.signs .it path{fill:#182150;stroke:#5a68a8;stroke-width:2}
+.signs .it img{position:relative;height:calc(var(--h)*.74);width:calc(var(--h)*.86);flex:none}.signs .it span{position:relative;font-size:18px;font-weight:700;color:#c3cdf0}
+.signs .it:hover{transform:translateX(5px)}.signs .it.on span{color:#fff}.signs .it.on path{fill:#1c2a66;stroke:var(--c);stroke-width:3;filter:drop-shadow(0 0 6px var(--c))}
+.signs .snow{position:absolute;left:9%;right:9%;bottom:60px;height:50px;border-radius:50%/68% 68% 32% 32%;background:linear-gradient(#f2f8ff,#c3d8fb 55%,#86a6e6);box-shadow:0 0 0 2px #7ff0ff88}
+.signs .buddy{position:absolute;height:150px;left:0;right:0;margin:0 auto;bottom:78px}
+.signs .quick{position:absolute;left:0;right:0;bottom:8px;display:flex;justify-content:center;gap:14px}.signs .quick button{width:34px;height:34px;display:grid;place-items:center;color:var(--muted)}.signs .quick button:hover{color:var(--text)}.signs .quick .on{color:var(--cyan)}
+.small .signs{--h:43px;--g:5px}.small .logo{font-size:34px!important;top:4px!important}.small .signs .mid{top:52px;left:7px;right:5px}.small .post{top:44px;bottom:54px}.small .it span{font-size:15px}.small .it{gap:6px;padding-left:7px}.small .snow{bottom:38px;height:30px}.small .buddy{bottom:47px;height:96px}.small .quick{bottom:2px;gap:8px}
+.large .signs{--h:70px;--g:24px}.large .logo{font-size:54px!important}.large .signs .mid{top:150px}.large .post{top:96px;bottom:100px}.large .it span{font-size:20px}.large .snow{bottom:76px;height:56px}.large .buddy{height:190px;bottom:94px}
+.low :is(.buddy,.snow){display:none}.low .signs{--h:39px;--g:4px}
+
+@media(prefers-reduced-motion:reduce){.win *,.win *::before,.win *::after{animation:none!important;transition:none!important}.key svg.run{display:none}}
