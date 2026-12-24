@@ -48,6 +48,8 @@ pub struct Stage<'a> {
     /// Each with how far down the picture it stands.
     standing: Vec<(f32, Draw<'a>)>,
     plates: Vec<(Pos2, Plate)>,
+    /// No name is put over any of these: whatever is painted there later.
+    pub clear: Vec<Rect>,
     /// Where the lighthouse stands, while it shines.
     pub(super) beam: Option<Place>,
 }
@@ -121,6 +123,7 @@ impl<'a> Stage<'a> {
             under: Vec::new(),
             standing: Vec::new(),
             plates: Vec::new(),
+            clear: Vec::new(),
             beam: None,
         }
     }
@@ -289,7 +292,19 @@ impl<'a> Stage<'a> {
         }
         self.lights.paint(&painter);
         front::paint(&painter, self.layout, &self.palette);
-        self.plates.iter().map(|(at, plate)| plate::plate(&painter, self.layout, *at, plate)).collect()
+        let clear = &self.clear;
+        self.plates
+            .iter()
+            .map(|(at, plate)| {
+                if !clear.is_empty() {
+                    let room = plate::bounds(&painter, self.layout, *at, plate);
+                    if clear.iter().any(|c| c.intersects(room)) {
+                        return Placed { rect: Rect::NOTHING, name: Rect::NOTHING };
+                    }
+                }
+                plate::plate(&painter, self.layout, *at, plate)
+            })
+            .collect()
     }
 
     /// The top of the Sleepy Bear, for what is put on it and over it.

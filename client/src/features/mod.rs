@@ -192,6 +192,11 @@ pub trait Feature {
     }
     /// The feature's card on Home.
     fn card(&self) -> Card;
+    /// In a few words, what it is doing or what of it waits on the player: a
+    /// line on Home, as long as it lasts. Updates have their own.
+    fn news(&self) -> Option<String> {
+        None
+    }
     /// The card's button was pressed. Return true to open the feature too.
     fn card_action(&mut self, _cx: &mut Cx) -> bool {
         true

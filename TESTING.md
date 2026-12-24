@@ -1,6 +1,10 @@
 # How to test Banada yourself
 
-Run these in PowerShell, in `C:\Repos\banada-app` after `git pull`. Keep the build folder you
+**The easy way:** Banada Admin > **Testing**. Press **Run all**, or one check's **Run**. It tests the
+copy of the code Admin was started from; **Get the newest code** pulls first. The screen pictures and
+the release script check need Python 3.
+
+The same by hand: run these in PowerShell, in `C:\Repos\banada-app` after `git pull`. Keep the build folder you
 already use: `$env:CARGO_TARGET_DIR="C:\Users\thomas\AppData\Local\banada-build-cache"`.
 
 ## Does the code still work?
@@ -32,9 +36,9 @@ one friend at a time and starts from zero each time.
 
 ## Do the screens look right?
 - Words overlapping or cut off, on the pages that have the many-sizes test: part of `cargo test`.
-- Pictures to look through: `python3 scripts/ui_sizes.py --quick` makes `target/ui-test/sizes/index.html`.
-  **Linux only for now**, so it doesn't run on your PC, and it hasn't been run from start to finish.
-  It covers Waffles' page and Game Night.
+- Pictures to look through: `python scripts/ui_sizes.py --quick` makes `target\ui-test\sizes\index.html`
+  (leave `--quick` out for every size). A Banada window opens and resizes itself; a size your screen
+  can't hold is left out and named on the page. It was made on Linux and hasn't run on Windows yet.
 
 ## Not on your PC
 `scripts/test_installers.ps1` and `scripts/test_install_server.ps1` install things for real and

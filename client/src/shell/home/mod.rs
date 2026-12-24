@@ -1,6 +1,6 @@
 //! Home. With a buddy it is the village (`page`): the player's igloo and
-//! friends, the news at the top left, the Play sign at the top right and a
-//! strip of the features under it; what is larger is further down (`below`).
+//! friends, the news at the top left, the Play sign at the top right; what
+//! is larger is further down (`below`).
 //! Without one it is `plain`.
 
 mod below;
@@ -8,7 +8,6 @@ mod news;
 mod plain;
 mod page;
 mod sign;
-mod strip;
 
 use banada_core::song::Song;
 use eframe::egui;
@@ -20,7 +19,7 @@ use crate::{
     services::{account::Account, content::ContentChecks, friends::Friends, village::Burst},
 };
 
-/// A part of Home under the strip.
+/// A part of Home under the village.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Section {
     /// Whatever comes first.

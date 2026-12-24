@@ -1,4 +1,4 @@
-//! Brick by Brick: the village, the buddy at the brick button, the crew, and
+//! Brick by Brick: the cube that is tapped, the village, the crew, and
 //! the Thaw. The rules are in `crate::games::bricks`; here is what is on
 //! screen, and the crew's clock while Banada is open.
 
@@ -15,10 +15,9 @@ use banada_ui::{
 
 use super::*;
 
-mod island;
+mod cube;
 mod view;
 
-use island::Spot;
 use view::Tab;
 use crate::{
     games::bricks::{self as rules, Aim, Away, Buys, Crew, Flurry, Gain, Globe, Landmark, Memory, Tool},
@@ -36,8 +35,7 @@ const MELT: f64 = 20.0;
 const STREAK: u32 = 60;
 /// How long the buddy's words stay.
 const SPOKEN: f64 = 7.0;
-const HOP: f64 = 0.18;
-/// The ice gives under a tap for this long, a tap's shells float this long,
+/// The cube gives under a tap for this long, a tap's shells float this long,
 /// and a burst flies this long, in seconds.
 const PUSH: f64 = 0.14;
 const CHIP: f64 = 0.8;
@@ -118,8 +116,6 @@ pub struct Bricks {
     says: Option<String>,
     said_at: Option<f64>,
     dice: Dice,
-    /// When the foreman was last clicked.
-    nodded: Option<Instant>,
     /// What the player was just shown to, since when, and whether the page has
     /// still to scroll to it.
     lit: Option<(Aim, f64, bool)>,
@@ -129,30 +125,6 @@ pub struct Bricks {
 
 fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
-}
-
-/// What is in the ice: coloured light, a golden shell frozen in it, clearer
-/// with every crack, and glints.
-fn inside(painter: &Painter, block: Rect, cracks: u32, time: f64) {
-    let (wide, middle) = (block.width(), block.center());
-    let turn = (time * 0.6) as f32;
-    for (i, colour) in [kit::pal::violet(), kit::pal::mint(), kit::accent()].into_iter().enumerate() {
-        let a = turn + i as f32 * std::f32::consts::TAU / 3.0;
-        let at = middle + vec2(a.cos(), a.sin()) * wide * 0.13;
-        for grow in [0.25, 0.19, 0.13, 0.07] {
-            painter.circle_filled(at, wide * grow, colour.gamma_multiply(0.12));
-        }
-    }
-    let shell = Rect::from_center_size(middle + vec2(0.0, wide * 0.02), Vec2::splat(wide * 0.42));
-    let clear = 0.55 + 0.17 * cracks as f32;
-    sticker::paint_in(painter, shell, Sticker::Shell, kit::sprite::Pose { alpha: clear, ..Default::default() });
-    for (i, (x, y)) in [(-0.27, -0.2), (0.24, -0.27), (0.29, 0.14), (-0.2, 0.24)].into_iter().enumerate() {
-        let k = ((time * 1.3 + i as f64 * 0.9).sin() as f32 * 0.5 + 0.5).powi(3);
-        let (at, long) = (middle + vec2(x, y) * wide, wide * (0.025 + 0.04 * k));
-        let line = Stroke::new((wide * 0.012).max(1.0), Color32::WHITE.gamma_multiply(0.35 + 0.65 * k));
-        painter.line_segment([at - vec2(long, 0.0), at + vec2(long, 0.0)], line);
-        painter.line_segment([at - vec2(0.0, long), at + vec2(0.0, long)], line);
-    }
 }
 
 impl Bricks {
@@ -271,7 +243,7 @@ impl Bricks {
             kit::page_scroll(ui, |ui| {
                 let who = Who::of(desk.settings.get());
                 let sheet = kit::fit::Fit::page(ui);
-                // The island's page has its own sign; the cards over it are
+                // The village's page has its own sign; the cards over it are
                 // titled as any page is.
                 let village = self.card.is_none() && matches!(self.showing, Showing::Village);
                 if village {
@@ -312,99 +284,46 @@ impl Bricks {
         }
     }
 
-    /// The island in `rect`, and what a click on it does.
-    fn village(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], rect: Rect, most: f32) {
+    /// The cube and the ring round it in `area`, and what a click on them does.
+    fn village(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], area: Rect, most: f32) {
         let save = desk.igloo.get().bricks.clone();
         let next = rules::next(&save, friends);
         let shells = desk.igloo.get().shells;
-        let visiting: Vec<String> = rules::visitors(desk.igloo.get(), friends).iter().map(|f| f.key.clone()).collect();
-        let time = ui.input(|i| i.time);
-        let moving = desk.moves && kit::smooth::watched(ui.ctx());
-        let hunter = self.hunter_clip(ui, moving);
-        let isle = island::Isle { save: &save, friends, visiting: &visiting, next, time: moving.then_some(time), hunter };
-        let spots = island::paint(ui.painter(), rect, &isle, most);
-        if moving {
-            kit::smooth::next(ui.ctx());
-        }
-
+        let round = cube::Round::fit(area, most);
+        let shown: Vec<Landmark> = Landmark::ALL.into_iter().filter(|l| l.opens_in() <= save.night()).collect();
         let mut build = false;
-        let mut ice = None;
-        for (slot, spot) in spots {
-            match spot {
-                Spot::Ice => ice = Some(slot),
-                Spot::Built(landmark) => {
-                    ui.interact(slot, ui.scope_id().with(("spot", landmark.label())), Sense::hover()).on_hover_text(format!("{} +{}%", landmark.label(), rules::STAR_PERCENT));
-                }
-                Spot::Next(landmark, price) => build |= build_spot(ui, slot, landmark, price, shells >= price),
-                Spot::Hunter => {
-                    let response = ui.interact(slot, ui.scope_id().with("foreman"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Hunter"));
-                    if response.on_hover_text("Hunter, the foreman").clicked() {
-                        self.nod(ui);
-                    }
-                }
-                Spot::Guest(i) => {
-                    let Some(guest) = save.guests.get(i) else { continue };
-                    let Some(friend) = friends.iter().find(|f| f.key == guest.key && visiting.contains(&f.key)) else {
-                        let name = friends.iter().find(|f| f.key == guest.key).map_or(guest.name.as_str(), |f| f.card.name.as_str());
-                        let name = if name.is_empty() { "A friend" } else { name };
-                        let dark = format!("{name}'s igloo. It lights up, +{}%, while they're in Banada.", rules::VISITOR_PERCENT);
-                        ui.interact(slot, ui.scope_id().with(("guest", i)), Sense::hover()).on_hover_text(dark);
-                        continue;
-                    };
-                    let spot = ui.interact(slot, ui.scope_id().with(("guest", i)), Sense::click());
-                    let waved = desk.igloo.get().today.waved;
-                    let pal = &friend.card.name;
-                    let hint = if waved {
-                        format!("{pal} is visiting. You've had today's wave.")
-                    } else if rules::base_rate(desk.igloo.get()).is_zero() {
-                        format!("{pal} is visiting. Hire some crew, then wave.")
-                    } else {
-                        format!("Wave at {pal}: ten minutes of your crew's work, once a day.")
-                    };
-                    spot.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !waved, &hint));
-                    let spot = if waved { spot } else { spot.on_hover_cursor(CursorIcon::PointingHand) };
-                    if spot.on_hover_text(hint).clicked() {
-                        if let Some(gain) = desk.igloo.update(rules::wave) {
-                            (self.says, self.said_at) = (Some(format!("{pal} waved back. +{} shells.", gain.made.words())), Some(time));
-                        }
-                    }
+        for (i, &landmark) in shown.iter().enumerate() {
+            let price = next.filter(|(l, _)| *l == landmark).map(|(_, price)| price);
+            let built = save.has(landmark);
+            round.paint_stretch(ui.painter(), i, shown.len(), landmark, built, price.is_some());
+            let spot = round.badge_rect(i, shown.len());
+            match price {
+                Some(price) => build |= build_spot(ui, spot, landmark, price, shells >= price),
+                None => {
+                    let words = if built { format!("{} +{}%", landmark.label(), rules::STAR_PERCENT) } else { format!("{}: build it later", landmark.label()) };
+                    ui.interact(spot, ui.scope_id().with(("spot", landmark.label())), Sense::hover()).on_hover_text(words);
                 }
             }
         }
-
-        // Over everything on the island, so its shells float past the rest.
-        if let Some(slot) = ice {
-            self.ice(ui, desk, slot);
-        }
-
-        // The buddy's words, in the sky over the island.
-        match (&self.says, self.said_at) {
-            (Some(says), Some(at)) if time - at < SPOKEN => {
-                let tag = Rect::from_center_size(pos2(rect.center().x, rect.top() + 92.0), vec2(rect.width().min(320.0), 52.0));
-                buddy::speech_tag(ui, tag, pos2(tag.left() + 14.0, tag.bottom()), says, None, false);
-            }
-            _ => self.says = None,
-        }
-
+        self.cube(ui, desk, round);
         if build {
+            let time = ui.input(|i| i.time);
             self.build(desk, friends, time);
         }
     }
 
-    /// The block of ice, which is what is tapped (or Space). It cracks as the
-    /// flurry fills, bursts when it starts and freezes whole again; the buddy
-    /// stands beside it.
-    fn ice(&mut self, ui: &mut egui::Ui, desk: &mut Desk, rect: Rect) {
-        let dressed = desk.dressed();
-        let stage = dressed.stage as u32;
+    /// The pink cube, which is what is tapped (or Space). It cracks as the
+    /// flurry fills, bursts when it starts and comes back whole.
+    fn cube(&mut self, ui: &mut egui::Ui, desk: &mut Desk, round: cube::Round) {
+        let stage = desk.dressed().stage as u32;
         let time = ui.input(|i| i.time);
         let save = desk.igloo.get().clone();
         let power = rules::tap_power(&save, stage);
-        let block = ui.interact(rect.shrink(rect.width() * 0.05), ui.scope_id().with("ice"), Sense::click());
+        let (middle, r) = (round.middle, round.cube);
+        let block = ui.interact(Rect::from_center_size(middle, vec2(r * 1.74, r * 1.9)), ui.scope_id().with("cube"), Sense::click());
         block.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Cut a brick"));
         let block = block.on_hover_cursor(CursorIcon::PointingHand);
-        // Space is for the ice wherever the focus is on the page.
+        // Space is for the cube wherever the focus is on the page.
         let space = ui.input_mut(|i| {
             let pressed = i.focused && i.events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::Space, pressed: true, repeat: false, .. }));
             i.consume_key(egui::Modifiers::NONE, egui::Key::Space);
@@ -432,45 +351,25 @@ impl Bricks {
 
         let moves = desk.moves;
         let painter = ui.painter().clone();
-        let wide = rect.width();
-        let glow = if on { kit::pal::amber() } else { kit::accent() };
-        for (grow, strength) in [(0.62, 0.05), (0.54, 0.07), (0.47, 0.09)] {
-            painter.circle_filled(rect.center(), wide * grow, glow.gamma_multiply(if on { strength * 2.4 } else { strength }));
-        }
         // It gives under the finger and springs back.
         let since = time - self.last_tap;
         let push = if moves && self.taps > 0 && since < PUSH { (since / PUSH * std::f64::consts::PI).sin() as f32 } else { 0.0 };
-        let side = if self.taps.is_multiple_of(2) { 1.0 } else { -1.0 };
-        let size = vec2(rect.width() * (1.0 + 0.04 * push), rect.height() * (1.0 - 0.07 * push));
-        let drawn = Rect::from_min_size(pos2(rect.center().x - size.x / 2.0 + side * wide * 0.015 * push, rect.bottom() - size.y), size);
-        let cracks = if on { 0 } else { (self.flurry.meter * 3 / rules::FLURRY_TAPS).min(2) };
-        let lift = if block.hovered() && moves { wide * 0.012 } else { 0.0 };
-        let drawn = drawn.translate(vec2(0.0, -lift));
-        sticker::paint(&painter, drawn, [Sticker::IceBlock0, Sticker::IceBlock1, Sticker::IceBlock2][cracks as usize]);
-        inside(&painter, drawn, cracks, if moves { time } else { 0.0 });
+        let cracks = if on { 0 } else { (self.flurry.meter * cube::CRACKS / rules::FLURRY_TAPS).min(cube::CRACKS) };
+        let lift = if block.hovered() && moves { r * 0.025 } else { 0.0 };
+        let bright = if on { 2.0 } else if block.hovered() { 1.3 } else { 1.0 };
+        cube::paint(&painter, middle - vec2(0.0, lift), r, vec2(1.0 + 0.04 * push, 1.0 - 0.06 * push), cracks, bright);
+        cube::glints(&painter, middle - vec2(0.0, lift), r, if moves { time } else { 0.0 });
         if moves && kit::smooth::watched(ui.ctx()) {
             kit::smooth::next(ui.ctx());
         }
 
-        // The buddy beside it, hopping as it cuts.
-        let mut pose = Pose::default();
-        let tall = rect.height() * 0.4 * (0.55 + 0.45 * dressed.relative_size().min(1.0));
-        let mut foot = pos2(rect.left() + wide * 0.02, rect.bottom() - 2.0);
-        if moves && self.taps > 0 && since < HOP {
-            let up = (since / HOP * std::f64::consts::PI).sin() as f32;
-            foot.y -= tall * 0.12 * up;
-            pose.scale = vec2(1.0 - 0.06 * up, 1.0 + 0.08 * up);
-        }
-        let aura = buddy::alive(ui, &dressed, moves);
-        art::paint_stage(&painter, &dressed, buddy::standing(&dressed, foot, tall), tall / dressed.relative_size(), pose, aura);
-
         // What each tap gave, floating off the top: a shell and the number.
-        let font = egui::FontId::monospace((wide * 0.17).clamp(20.0, 40.0));
+        let font = egui::FontId::monospace((r * 0.24).clamp(20.0, 40.0));
         for &(at, n) in &self.chips {
             let k = ((time - at) / CHIP) as f32;
             let across = ((n * 37) % 70) as f32 / 100.0 - 0.35;
-            let rise = if moves { rect.height() * 0.3 * k } else { 0.0 };
-            let at = pos2(rect.center().x + across * wide, rect.top() + rect.height() * 0.1 - rise);
+            let rise = if moves { r * 0.45 * k } else { 0.0 };
+            let at = pos2(middle.x + across * r * 1.6, middle.y - r * 0.82 - rise);
             // Whole for most of the way, then gone.
             let shown = ((1.0 - k) * 3.0).min(1.0);
             let words = format!("+{}", fits(power));
@@ -482,54 +381,19 @@ impl Bricks {
             let shell = Rect::from_center_size(pos2(at.x - font.size * 0.65, said.center().y), Vec2::splat(font.size * 1.1));
             sticker::paint_in(&painter, shell, Sticker::Shell, kit::sprite::Pose { alpha: shown, ..Default::default() });
         }
-        // Little blocks flying out as it bursts.
+        // Little cubes flying out as it bursts.
         let since_burst = time - self.burst;
         if moves && self.burst > 0.0 && since_burst < BURST {
             let k = (since_burst / BURST) as f32;
             for i in 0..12 {
                 let turn = i as f32 / 12.0 * std::f32::consts::TAU + 0.3;
-                let far = wide * (0.35 + 0.55 * k) * if i % 2 == 0 { 1.0 } else { 0.78 };
-                let at = rect.center() + vec2(turn.cos() * far, turn.sin() * far + wide * 0.5 * k * k);
-                let size = wide * 0.26 * (1.0 - k);
-                sticker::paint(&painter, Rect::from_center_size(at, vec2(size, size * island::ICE_TALL)), Sticker::IceBlock0);
+                let far = r * (0.7 + 0.9 * k) * if i % 2 == 0 { 1.0 } else { 0.78 };
+                let at = middle + vec2(turn.cos() * far, turn.sin() * far + r * 0.8 * k * k);
+                cube::chip(&painter, at, r * 0.16 * (1.0 - k * 0.6), 1.0 - k);
             }
         }
-        if moves && (!self.chips.is_empty() || push > 0.0 || since < HOP || (self.burst > 0.0 && since_burst < BURST)) {
+        if moves && (!self.chips.is_empty() || push > 0.0 || (self.burst > 0.0 && since_burst < BURST)) {
             ui.ctx().request_repaint();
-        }
-    }
-
-    /// What Hunter is doing: sitting, or the slow blink after a click.
-    fn hunter_clip(&self, ui: &egui::Ui, moving: bool) -> (&'static str, f64) {
-        const BLINK: f64 = 2.5;
-        match self.nodded.map(|at| at.elapsed().as_secs_f64()).filter(|t| *t < BLINK) {
-            Some(t) if moving => ("blink", t),
-            _ => ("sit", if moving { ui.input(|i| i.time) } else { 0.0 }),
-        }
-    }
-
-    fn nod(&mut self, ui: &egui::Ui) {
-        self.nodded = Some(Instant::now());
-        ui.ctx().request_repaint();
-    }
-
-    /// Hunter, the foreman: sits on the half-built wall and watches the work.
-    /// He says nothing; a click gets the slow blink.
-    fn foreman(&mut self, ui: &mut egui::Ui, foot: Pos2, moves: bool, k: f32) {
-        let (wall, scale) = (30.0 * k, 2.6 * k);
-        brick_art::paint_half_wall(ui.painter(), foot, wall);
-        let moving = moves && kit::smooth::watched(ui.ctx());
-        let (clip, t) = self.hunter_clip(ui, moving);
-        let seat = foot - vec2(0.0, brick_art::wall_seat(wall));
-        igloo_art::paint_foreman(ui.painter(), clip, t, moving, seat, scale);
-        if moving {
-            kit::smooth::next(ui.ctx());
-        }
-        let hit = Rect::from_min_max(seat - vec2(10.0, 22.0) * scale, foot + vec2(10.0 * scale, 0.0));
-        let response = ui.interact(hit, ui.scope_id().with("foreman"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Hunter"));
-        if response.on_hover_text("Hunter, the foreman").clicked() {
-            self.nod(ui);
         }
     }
 
@@ -963,11 +827,11 @@ fn buys_words(save: &IglooSave, buys: Buys) -> String {
     }
 }
 
-/// A dim landmark in the scene can be built by clicking it.
+/// The next landmark's badge on the ring can be clicked to build it.
 fn build_spot(ui: &mut egui::Ui, rect: Rect, landmark: Landmark, price: Shells, can: bool) -> bool {
     let response = ui.interact(rect, ui.scope_id().with(("spot", landmark.label())), Sense::click());
     if can && response.hovered() {
-        kit::paint::neon_rect(ui.painter(), rect.shrink(2.0), 1.0, kit::pal::mint(), 0.4);
+        kit::paint::neon_circle(ui.painter(), rect.center(), rect.width() / 2.0 + 3.0, 2.0, kit::pal::mint());
     }
     let response = if can { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
     let words = format!("{}: {} shells{}", landmark.label(), price.words(), if can { ". Click to build it." } else { "" });
@@ -1106,9 +970,9 @@ mod tests {
         assert_eq!([30, 60 * 45, 8 * 3600, 22_320].map(span), ["1 min", "45 min", "8 h", "6 h 12 min"]);
     }
 
-    /// Space taps the ice, wherever the focus is.
+    /// Space taps the cube, wherever the focus is.
     #[test]
-    fn space_taps_the_ice() {
+    fn space_taps_the_cube() {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
         let mut settings = super::super::tests::settings();
@@ -1118,7 +982,7 @@ mod tests {
         page.preview(&["bricks"], &mut igloo, 12);
         let space = |pressed| egui::Event::Key { key: egui::Key::Space, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
         let before = igloo.get().shells;
-        // Both layouts: the ice on the island, and over the lists in one column.
+        // Both layouts: three columns, and one.
         for (n, size) in [vec2(1920.0, 1080.0), vec2(700.0, 600.0)].into_iter().enumerate() {
             for events in [vec![], vec![space(true)], vec![space(false)]] {
                 let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), focused: true, events, ..Default::default() };

@@ -649,6 +649,7 @@ pub fn gain_of(save: &IglooSave, crew: Crew, k: u32, visitors: usize) -> Shells 
 }
 
 /// What the crew makes a minute before the village's and friends' percentages.
+#[cfg(test)]
 pub fn crew_made(save: &IglooSave) -> Shells {
     let b = &save.bricks;
     doubled(crew_sum(b), b.pages.min(PAGES)).times(10 + u64::from(save.rank.prestige())).part(1, 10)

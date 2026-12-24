@@ -199,7 +199,7 @@ fn mainland(layout: &Layout, p: &Palette) -> String {
     let whole = format!("{top}V{low}H-4000V505Z");
     let rock = "M2925 632C2960 596 3060 580 3150 584C3260 588 3330 612 3335 640C3330 668 3220 684 3110 680C3010 678 2935 662 2925 632Z";
     let edge = hex(p.shore_edge);
-    fall("land", 470.0, layout.map.y, &[(0.0, p.land_far), (0.45, p.land_mid), (1.0, p.land_near)])
+    fall("land", 470.0 + layout.lift, layout.map.y, &[(0.0, p.land_far), (0.45, p.land_mid), (1.0, p.land_near)])
         + &format!(
             r#"<path d="{whole}" fill="{high}" transform="translate(10 26)"/><path d="{whole}" fill="{mid}" transform="translate(6 15)"/><path d="{whole}" fill="url(#land)"/><path d="{top}" fill="none" stroke="{edge}" stroke-width="4"/><path d="{rock}" fill="{high}" transform="translate(0 16)"/><path d="{rock}" fill="{lake}" stroke="{edge}" stroke-width="3.5"/>"#,
             high = hex(p.cliff_high),

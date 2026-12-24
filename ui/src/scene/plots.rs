@@ -70,7 +70,7 @@ const FRONT: [Front; 6] = [
 /// The bottom right corner of a narrow space: from the picture's right edge and
 /// its bottom, then width; and where the same friend is when it is a bit wider.
 const CORNER: [(usize, [f32; 3], f32, f32); 3] = [
-    (ELEVENTH, [-790.0, -60.0, 260.0], 110.0, 1.36),
+    (ELEVENTH, [-790.0, -60.0, 260.0], 110.0, 1.34),
     (EIGHTH, [-505.0, -70.0, 290.0], 300.0, 1.36),
     (THIRTEENTH, [-170.0, -120.0, 270.0], 495.0, 1.45),
 ];

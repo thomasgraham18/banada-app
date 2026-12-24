@@ -137,8 +137,7 @@ fn dress(stage: &mut Stage, want: &Want) {
     }
 }
 
-/// The sign, the greeting and the strip, roughly: the page's own, not the
-/// scene's.
+/// The sign and the greeting, roughly: the page's own, not the scene's.
 fn page(painter: &egui::Painter, layout: &Layout) {
     let (z, sign, look) = (layout.sign_scale, layout.sign(), banada_ui::look());
     let pink = Color32::from_rgb(0xff, 0x7f, 0xc4);
@@ -149,11 +148,6 @@ fn page(painter: &egui::Painter, layout: &Layout) {
     painter.text(play.center(), Align2::CENTER_CENTER, "Play", banada_ui::text_strong(38.0 * z), look.on_fill);
     let corner = layout.area.min + vec2(46.0 * z + 4.0, 26.0 * z);
     painter.text(corner, Align2::LEFT_TOP, "Good evening", banada_ui::script(82.0 * z), look.warm_white);
-    if layout.strip.height > 0.0 {
-        let band = Rect::from_min_max(pos2(layout.area.left(), layout.scene.bottom()), layout.area.max);
-        painter.rect_filled(band, 0, look.ground);
-        painter.hline(band.x_range(), band.top(), Stroke::new(2.0, look.accent.gamma_multiply(0.5)));
-    }
 }
 
 fn main() {
