@@ -12,6 +12,7 @@ pub mod brick_art;
 pub mod buddy;
 pub mod buddy3d;
 pub mod chess_art;
+mod drawn;
 pub mod finish;
 pub mod fit;
 pub mod fonts;

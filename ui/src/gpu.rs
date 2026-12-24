@@ -22,7 +22,10 @@ use eframe::{
     glow::{self, HasContext, PixelUnpackData},
 };
 
-use crate::model::{Corner, Model, Rgb, BORDER, INK, LIGHT, STEPS, THINNEST};
+use crate::{
+    drawn,
+    model::{Corner, Model, Rgb, BORDER, COAT, LIGHT, STEPS, THINNEST},
+};
 
 /// One picture to draw.
 pub(crate) struct Shot {
@@ -103,7 +106,7 @@ pub(crate) fn shape(rect: Rect, to: TextureId, shot: Shot) -> Shape {
 const ROW: i32 = 256;
 
 const BODY: &str = r"
-in vec3 a_at; in vec3 a_facing; in vec4 a_joints; in vec4 a_weights; in vec3 a_kind;
+in vec3 a_at; in vec3 a_facing; in vec4 a_joints; in vec4 a_weights; in vec3 a_kind; in vec4 a_own;
 uniform sampler2D u_numbers;
 uniform int u_slots;
 uniform vec2 u_size;
@@ -115,6 +118,9 @@ uniform int u_line;
 uniform int u_mask;
 uniform vec3 u_from;
 out float v_light;
+out vec3 v_facing;
+out vec3 v_at;
+out vec4 v_own;
 flat out int v_coat;
 vec4 number(int i) { return texelFetch(u_numbers, ivec2(i % 256, i / 256), 0); }
 void main() {
@@ -130,9 +136,12 @@ void main() {
     vec3 x = vec3(r[0].x, r[1].x, r[2].x), y = vec3(r[0].y, r[1].y, r[2].y), z = vec3(r[0].z, r[1].z, r[2].z);
     vec3 n = normalize(cross(y, z) * a_facing.x + cross(z, x) * a_facing.y + cross(x, y) * a_facing.z);
     v_light = dot(n, u_from) * 0.5 + 0.5;
+    v_facing = n;
+    v_at = a_at;
+    v_own = a_own;
     v_coat = int(a_kind.x + 0.5);
     float line = a_kind.y;
-    if (number(u_slots * 3 + v_coat * 4).a < 0.0 || (u_line == 1 && line <= 0.0) || (u_mask == 1 && a_kind.z < 0.5)) {
+    if (number(u_slots * 3 + v_coat * 9).a < 0.0 || (u_line == 1 && line <= 0.0) || (u_mask == 1 && a_kind.z < 0.5)) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }
@@ -144,23 +153,30 @@ void main() {
 
 const FLAT: &str = r"
 in float v_light;
+in vec3 v_facing;
+in vec3 v_at;
+in vec4 v_own;
 flat in int v_coat;
 uniform sampler2D u_numbers;
 uniform int u_slots;
 uniform int u_line;
 uniform int u_mask;
-uniform vec3 u_ink;
+uniform vec3 u_from;
+uniform float u_sharp;
 out vec4 color;
+
+//FILL
 void main() {
     if (u_mask == 1) { color = vec4(1.0); return; }
-    if (u_line == 1) { color = vec4(u_ink, 1.0); return; }
-    int first = u_slots * 3 + v_coat * 4;
+    int first = u_slots * 3 + v_coat * 9;
+    if (u_line == 1) { color = vec4(row(first + 8).rgb, 1.0); return; }
+    if (row(first + 7).a > 0.5) { color = vec4(fill(first), 1.0); return; }
     vec3 c = texelFetch(u_numbers, ivec2(first % 256, first / 256), 0).rgb;
     for (int i = first + 1; i < first + 4; i++) {
         vec4 step = texelFetch(u_numbers, ivec2(i % 256, i / 256), 0);
         if (v_light >= step.a) { c = step.rgb; }
     }
-    color = vec4(c, 1.0);
+    color = vec4(c * v_own.rgb, 1.0);
 }
 ";
 
@@ -236,7 +252,7 @@ struct Program {
 }
 
 const NAMES: &[&str] = &[
-    "u_numbers", "u_slots", "u_size", "u_foot", "u_k", "u_deep", "u_fat", "u_line", "u_mask", "u_from", "u_ink", "u_a", "u_b", "u_fine", "u_reach", "u_px", "u_wide", "u_border", "u_tint",
+    "u_numbers", "u_slots", "u_size", "u_foot", "u_k", "u_deep", "u_fat", "u_line", "u_mask", "u_from", "u_sharp", "u_a", "u_b", "u_fine", "u_reach", "u_px", "u_wide", "u_border", "u_tint",
 ];
 
 impl Program {
@@ -258,7 +274,7 @@ impl Program {
                 gl.attach_shader(id, shader);
                 gl.delete_shader(shader);
             }
-            for (i, name) in ["a_at", "a_facing", "a_joints", "a_weights", "a_kind"].iter().enumerate() {
+            for (i, name) in ["a_at", "a_facing", "a_joints", "a_weights", "a_kind", "a_own"].iter().enumerate() {
                 gl.bind_attrib_location(id, i as u32, name);
             }
             gl.link_program(id);
@@ -339,7 +355,7 @@ impl Card {
         unsafe {
             let card = Card {
                 of: Arc::as_ptr(gl) as usize,
-                body: Program::new(gl, BODY, FLAT)?,
+                body: Program::new(gl, BODY, &FLAT.replace("//FILL", drawn::FILL))?,
                 cover: Program::new(gl, ALL, COVER)?,
                 along: Program::new(gl, ALL, ALONG)?,
                 near: Program::new(gl, ALL, NEAR)?,
@@ -382,6 +398,8 @@ impl Card {
                 gl.vertex_attrib_pointer_f32(i as u32, many, glow::FLOAT, false, size_of::<Corner>() as i32, from);
                 from += many * 4;
             }
+            gl.enable_vertex_attrib_array(5);
+            gl.vertex_attrib_pointer_f32(5, 4, glow::UNSIGNED_BYTE, true, size_of::<Corner>() as i32, from);
             let count = baked.faces.len() as i32;
             self.models.insert(key, Shaped { list, count });
             Ok((list, count))
@@ -455,8 +473,7 @@ impl Card {
             gl.uniform_1_f32(at("u_deep"), 60.0 * size * k);
             gl.uniform_2_f32(at("u_fat"), size * k, THINNEST * fine as f32);
             gl.uniform_3_f32(at("u_from"), LIGHT[0], LIGHT[1], LIGHT[2]);
-            let ink = part(INK);
-            gl.uniform_3_f32(at("u_ink"), ink[0], ink[1], ink[2]);
+            gl.uniform_1_f32(at("u_sharp"), shot.scale);
             let mut layers = Vec::new();
             for (model, numbers) in &shot.layers {
                 let (list, count) = self.shaped(gl, model)?;
@@ -549,4 +566,4 @@ impl Card {
 }
 
 // The shaders count on these.
-const _: () = assert!(STEPS == 4 && ROW == 256 && size_of::<Corner>() == 68);
+const _: () = assert!(STEPS == 4 && COAT == 9 && ROW == 256 && size_of::<Corner>() == 72);
