@@ -23,6 +23,7 @@ pub(super) mod spot;
 
 use banada_ui::{self as kit, igloo_art};
 use banada_core::blackjack::Card;
+use crate::services::card_sounds::{self, Cue};
 use eframe::egui::{self, pos2, vec2, Painter, Rect};
 
 pub(super) use draw::{ink, Xf};
@@ -167,7 +168,13 @@ impl Scene {
     pub fn card(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, face: Option<Card>, dim: bool) {
         let at = self.motion.slide(motion::key("card-at", id), rest.min, 0.28);
         let rect = Rect::from_min_size(at, rest.size());
+        if self.motion.appears(motion::key("card-in", id)) {
+            card_sounds::play(Cue::Deal, self.now);
+        }
         let deal = self.motion.deal(motion::key("card-in", id), rect.center(), places.shoe);
+        if face.is_some() && self.moves && self.motion.hides(motion::key("card-turn", id)) {
+            card_sounds::play(Cue::Turn, self.now);
+        }
         let narrow = self.motion.flip(motion::key("card-turn", id), rect.center(), face.is_none());
         let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, scale: deal.scale * vec2(narrow, 1.0), light: if dim { 0.5 } else { 1.0 }, ..deal };
         if face.is_none() && self.aurora {
@@ -180,6 +187,9 @@ impl Scene {
     /// A card's back lying at `rest` (units), tilted by `tilt` radians. It
     /// comes out of the shoe `after` seconds after it first shows.
     pub fn back(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, tilt: f32, after: f64) {
+        if self.motion.appears(motion::key("back-in", id)) {
+            card_sounds::play(Cue::Deal, self.now + after);
+        }
         let deal = self.motion.deal_after(motion::key("back-in", id), rest.center(), places.shoe, after);
         let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, angle: deal.angle + tilt, ..deal };
         if self.aurora {

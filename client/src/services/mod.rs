@@ -41,6 +41,7 @@ pub mod screen;
 pub mod screenshot;
 pub mod settings;
 pub mod sound;
+pub mod card_sounds;
 pub mod space;
 pub mod stall;
 pub mod table;

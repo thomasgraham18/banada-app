@@ -26,6 +26,8 @@ pub(super) enum Id {
     Useful,
     Dance,
     Rude,
+    CardSounds,
+    CardVolume,
     Visits,
     Desk,
     Account,
@@ -119,6 +121,10 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
     }
     let voice = if cut(Cut::PlayInVoice) { "" } else { ", unless you press Play in voice" };
     let player = format!("At the bottom of Banada and on the taskbar. What you listen to stays on this PC{voice}.");
+    if has {
+        add(CardSounds, Tab::Open, "Sound", "Card and chip sounds", "Cards dealt and chips put down at Mr. Walrus's tables.", "", "sound audio mute effects casino poker holdem igloo 21");
+        add(CardVolume, Tab::Open, "Sound", "Card sound volume", "", "", "sound audio loud quiet louder effects");
+    }
     add(
         Player,
         Tab::Open,

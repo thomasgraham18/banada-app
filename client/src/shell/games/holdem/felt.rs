@@ -10,6 +10,8 @@ use std::time::Duration;
 use banada_core::holdem::{Card, Emote, Gesture, Mine, Street, TableView, SEATS};
 use banada_ui::igloo_art::Walrus;
 
+use crate::services::card_sounds::{self, Cue};
+
 use super::{
     super::{
         tabletop::{self as tt, Shade, Type},
@@ -110,6 +112,10 @@ pub struct Felt {
     /// The bet that opened a street, as first seen: its hand, street and
     /// amount.
     opened: Option<(u32, Street, u32)>,
+    /// For the sounds: the chips put in this hand so far, and whether its end
+    /// has been heard.
+    staked: u32,
+    paid: bool,
 }
 
 /// The seats in the hand, the order the cards go around in.
@@ -137,24 +143,39 @@ impl Felt {
         }
         let holes = 2 * order(view).len();
         let first = !std::mem::replace(&mut self.looked, true);
+        // Chips are what is in the pots and what lies before the seats.
+        let staked = view.pots.iter().chain(view.seats.iter().map(|s| &s.bet)).fold(0u32, |a, &n| a.saturating_add(n));
         if first || !moves {
             (self.hand, self.holes, self.board) = (view.hand, holes, view.board.len());
+            (self.staked, self.paid) = (staked, view.end.is_some());
             return false;
         }
         if self.hand != view.hand {
             (self.hand, self.holes, self.board, self.at) = (view.hand, 0, 0, time - DEAL_BEAT);
+            (self.staked, self.paid) = (0, false);
+            card_sounds::play(Cue::Shuffle, time);
         }
         (self.holes, self.board) = (self.holes.min(holes), self.board.min(view.board.len()));
         let beat = if self.holes < holes { DEAL_BEAT } else { BOARD_BEAT };
         if (self.holes < holes || self.board < view.board.len()) && time - self.at >= beat {
             if self.holes < holes {
                 self.holes += 1;
+                card_sounds::play(Cue::Deal, time);
             } else {
                 self.board += 1;
+                card_sounds::play(Cue::Turn, time);
             }
             self.at = time;
         }
         let busy = self.holes < holes || self.board < view.board.len();
+        if view.end.is_none() && staked > self.staked {
+            card_sounds::play(Cue::Bet, time);
+        }
+        self.staked = staked;
+        if view.end.is_some() && !busy && !self.paid {
+            self.paid = true;
+            card_sounds::play(Cue::Win, time);
+        }
         if busy || time - self.at < f64::from(SLIDE) {
             ui.ctx().request_repaint();
         }

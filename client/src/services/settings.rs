@@ -480,6 +480,12 @@ pub struct Settings {
     /// The buddy never says anything unhinged (stored this way round so a
     /// missing field means "it may").
     pub skip_unhinged: bool,
+    /// No card and chip sounds at the tables (this way round so a missing
+    /// field means they play).
+    pub skip_card_sounds: bool,
+    /// Their volume's notch (`card_sounds::NOTCHES`). `None`: the usual one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub card_volume: Option<u8>,
     pub buddy: BuddySave,
     /// Who is signed in with Discord (`services::account`; the token isn't
     /// here). What the site last said about them, for when it is off.
@@ -623,6 +629,8 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         discord_show_game: take(&mut fields, "discord_show_game"),
         optins_seen: take(&mut fields, "optins_seen"),
         skip_unhinged: take(&mut fields, "skip_unhinged"),
+        skip_card_sounds: take(&mut fields, "skip_card_sounds"),
+        card_volume: take(&mut fields, "card_volume"),
         buddy: fields.remove("buddy").map(lenient_buddy).unwrap_or_default(),
         account: take(&mut fields, "account"),
         buddy_of: take(&mut fields, "buddy_of"),

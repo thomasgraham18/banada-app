@@ -1,5 +1,6 @@
 //! How each option is drawn: the same in its section and in the search.
 
+use crate::services::card_sounds;
 use banada_ui::{
     self as kit, fit, mono, mono_bold,
     pieces::{self, Glyph, Press, Size},
@@ -101,6 +102,8 @@ fn one(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
         }
         Id::Dance => flag(ui, size, desk, o, !s.skip_buddy_dance, |s, on| s.skip_buddy_dance = !on),
         Id::Rude => flag(ui, size, desk, o, !s.skip_unhinged, |s, on| s.skip_unhinged = !on),
+        Id::CardSounds => flag(ui, size, desk, o, !s.skip_card_sounds, |s, on| s.skip_card_sounds = !on),
+        Id::CardVolume => card_volume(ui, size, desk, o),
         Id::Visits => flag(ui, size, desk, o, !s.skip_visits, |s, on| s.skip_visits = !on),
         Id::Desk => {
             let staying = if s.may_disturb() { desk.around.desk_away.map(|r| r.words()) } else { Some("Do Not Disturb is on") };
@@ -188,6 +191,23 @@ fn one(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
                 crate::services::open_link(banada_core::remote_help::SOURCE_URL);
             }
         }),
+    }
+}
+
+/// How loud the tables are. Letting go of a new notch lets it be heard.
+fn card_volume(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
+    let s = desk.cx.settings.get();
+    let was = usize::from(s.card_volume.unwrap_or(card_sounds::USUAL_NOTCH)).min(card_sounds::NOTCHES - 1);
+    let (off, mut at) = (s.skip_card_sounds, was);
+    block(ui, size, &o.title, &o.words, &o.tip, |ui| {
+        ui.add_enabled_ui(!off, |ui| {
+            let width = ui.available_width().min(size.px(320.0));
+            kit::notch::slider(ui, &o.title, width, &mut at, card_sounds::NOTCHES, kit::smooth::watched(ui.ctx()));
+        });
+    });
+    if at != was {
+        desk.cx.settings.update(|s| s.card_volume = Some(at as u8));
+        card_sounds::play(card_sounds::Cue::Bet, ui.input(|i| i.time));
     }
 }
 

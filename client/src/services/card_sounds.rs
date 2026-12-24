@@ -1,0 +1,191 @@
+//! The card tables' sounds: Kenney's "Casino Audio" pack (CC0, its licence
+//! lies beside the files in `assets/sounds/cards`). A table says what happened
+//! and when with `play`; the shell's `tick` plays what is due, so no table
+//! needs the settings. A PC without a sound card stays silent.
+
+use std::{cell::RefCell, io::Cursor, sync::Arc};
+
+use eframe::egui;
+use lewton::inside_ogg::OggStreamReader;
+
+use super::sound::{Player, Song};
+
+/// What happened on the table.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Cue {
+    Shuffle,
+    /// A card slides out.
+    Deal,
+    /// A card turns over.
+    Turn,
+    /// Chips put down.
+    Bet,
+    /// Chips swept off, or back to their owner.
+    Sweep,
+    /// Winnings.
+    Win,
+}
+
+macro_rules! files {
+    ($($name:literal),*) => { &[$(include_bytes!(concat!("../../../assets/sounds/cards/", $name, ".ogg")) as &[u8]),*] };
+}
+
+impl Cue {
+    const ALL: [Cue; 6] = [Cue::Shuffle, Cue::Deal, Cue::Turn, Cue::Bet, Cue::Sweep, Cue::Win];
+
+    /// The takes of this sound, played in turn so that no two in a row are alike.
+    fn takes(self) -> &'static [&'static [u8]] {
+        match self {
+            Cue::Shuffle => files!("card-shuffle"),
+            Cue::Deal => files!("card-slide-1", "card-slide-2", "card-slide-3", "card-slide-4"),
+            Cue::Turn => files!("card-place-1", "card-place-2", "card-place-3"),
+            Cue::Bet => files!("chip-lay-1", "chip-lay-2", "chip-lay-3"),
+            Cue::Sweep => files!("chips-collide-1", "chips-collide-2"),
+            Cue::Win => files!("chips-handle-1", "chips-handle-5"),
+        }
+    }
+}
+
+/// The volume's notches, and the one a new player is on.
+pub const NOTCHES: usize = 5;
+pub const USUAL_NOTCH: u8 = 2;
+
+/// How loud notch `n` is, as a share of the recording.
+fn level(notch: u8) -> f32 {
+    [0.12, 0.25, 0.45, 0.7, 1.0][usize::from(notch).min(NOTCHES - 1)]
+}
+
+/// Two of one sound closer than this are heard as one.
+const APART: f64 = 0.045;
+/// A sound this late is not played any more (the window was away).
+const STALE: f64 = 0.35;
+/// No more than this wait at once.
+const MOST: usize = 32;
+/// Sounds that may ring at the same time.
+const VOICES: usize = 6;
+
+/// What waits to be played, by egui's time.
+#[derive(Default)]
+struct Queue {
+    due: Vec<(f64, Cue)>,
+}
+
+impl Queue {
+    fn add(&mut self, cue: Cue, at: f64) {
+        if self.due.len() < MOST && !self.due.iter().any(|&(t, c)| c == cue && (t - at).abs() < APART) {
+            self.due.push((at, cue));
+        }
+    }
+
+    /// Takes what is due at `now`, and says when the next one is.
+    fn take(&mut self, now: f64) -> (Vec<Cue>, Option<f64>) {
+        let ready = self.due.iter().filter(|&&(t, _)| t <= now && now - t < STALE).map(|&(_, c)| c).collect();
+        self.due.retain(|&(t, _)| t > now);
+        (ready, self.due.iter().map(|&(t, _)| t).reduce(f64::min))
+    }
+}
+
+#[derive(Default)]
+struct Voices {
+    players: Vec<Player>,
+    next: usize,
+    take: [usize; Cue::ALL.len()],
+    /// The decoded takes at the volume they were last asked for.
+    made: Vec<((Cue, usize, u8), Arc<Song>)>,
+}
+
+impl Voices {
+    fn play(&mut self, cue: Cue, notch: u8) {
+        if self.players.len() < VOICES {
+            self.players.extend(Player::open());
+        }
+        if self.players.is_empty() {
+            return;
+        }
+        let takes = cue.takes();
+        let turn = &mut self.take[cue as usize];
+        let which = *turn % takes.len();
+        *turn += 1;
+        let key = (cue, which, notch);
+        let song = match self.made.iter().find(|m| m.0 == key) {
+            Some(m) => m.1.clone(),
+            None => {
+                let Some(mut song) = decode(takes[which]) else { return };
+                let gain = level(notch);
+                song.pcm.iter_mut().for_each(|s| *s = (f32::from(*s) * gain) as i16);
+                let song = Arc::new(song);
+                self.made.retain(|m| m.0 .2 == notch);
+                self.made.push((key, song.clone()));
+                song
+            }
+        };
+        self.next = (self.next + 1) % self.players.len();
+        self.players[self.next].play(&song, 0.0);
+    }
+}
+
+fn decode(bytes: &[u8]) -> Option<Song> {
+    let mut reader = OggStreamReader::new(Cursor::new(bytes)).ok()?;
+    let (rate, channels) = (reader.ident_hdr.audio_sample_rate, u16::from(reader.ident_hdr.audio_channels));
+    let mut pcm = Vec::new();
+    while let Some(packet) = reader.read_dec_packet_itl().ok()? {
+        pcm.extend(packet);
+    }
+    Some(Song { pcm, rate, channels })
+}
+
+thread_local! {
+    // The UI thread's alone: tables are drawn and ticked there.
+    static QUEUE: RefCell<Queue> = RefCell::default();
+    static PLAYING: RefCell<Voices> = RefCell::default();
+}
+
+/// Something happens on a table at egui's time `at`.
+pub fn play(cue: Cue, at: f64) {
+    QUEUE.with_borrow_mut(|q| q.add(cue, at));
+}
+
+/// Every frame: play what is due at `notch` (`None`: switched off).
+pub fn tick(ctx: &egui::Context, notch: Option<u8>) {
+    let now = ctx.input(|i| i.time);
+    let (ready, next) = QUEUE.with_borrow_mut(|q| q.take(now));
+    if let Some(notch) = notch {
+        PLAYING.with_borrow_mut(|v| ready.into_iter().for_each(|cue| v.play(cue, notch)));
+    }
+    if let Some(next) = next {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64((next - now).max(0.0)));
+    }
+}
+
+/// What waits, for the tests of the tables.
+#[cfg(test)]
+pub fn waiting() -> Vec<(f64, Cue)> {
+    QUEUE.with_borrow_mut(|q| std::mem::take(&mut q.due))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_take_is_a_sound() {
+        for cue in Cue::ALL {
+            for take in cue.takes() {
+                let song = decode(take).expect("an ogg file");
+                assert!(song.seconds() > 0.05 && song.seconds() < 4.0, "{cue:?} {}", song.seconds());
+            }
+        }
+    }
+
+    #[test]
+    fn a_sound_waits_for_its_time_and_doubles_are_one() {
+        let mut queue = Queue::default();
+        queue.add(Cue::Bet, 1.0);
+        queue.add(Cue::Bet, 1.01);
+        queue.add(Cue::Win, 2.0);
+        assert_eq!(queue.take(0.5), (vec![], Some(1.0)));
+        assert_eq!(queue.take(1.0), (vec![Cue::Bet], Some(2.0)));
+        // Long past: dropped, not played late.
+        assert_eq!(queue.take(9.0), (vec![], None));
+    }
+}
