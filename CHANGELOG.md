@@ -10,6 +10,8 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- **Settings has a new look:** sections down the side, a box to find any setting, and a picture that shows
+  what your choices do.
 - **A new table for Igloo 21:** a full table with Mr. Walrus dealing. Pick a chip, put it on your spot
   and watch your chips fly and stack.
 - Alone, you can play up to three hands at once. They share the most you may bet.

@@ -5,10 +5,12 @@ use banada_ui::{
     self as kit,
     buddy::{self as art, Dressed, Hat},
     buddy3d,
+    pieces::{self, Press, Size},
+    script,
     sprite::{Play, Pose},
-    space, text_strong,
+    text, text_strong,
 };
-use eframe::egui::{self, pos2, vec2, Rect, RichText, Sense};
+use eframe::egui::{self, pos2, vec2, Sense};
 
 use super::buddy::{alive, standing};
 
@@ -64,54 +66,83 @@ const PEOPLE: [Person; 4] = [
 ];
 
 /// The licences that must travel with the fonts built into Banada.
-const FONT_LICENCES: [(&str, &str); 3] = [
+pub const FONT_LICENCES: [(&str, &str); 3] = [
     ("DM Sans (SIL Open Font License)", include_str!("../../../ui/assets/fonts/DMSans-OFL.txt")),
     ("DM Mono (SIL Open Font License)", include_str!("../../../ui/assets/fonts/DMMono-OFL.txt")),
     ("Yellowtail (Apache License 2.0)", include_str!("../../../ui/assets/fonts/Yellowtail-LICENSE.txt")),
 ];
 
-/// A buddy's square, and the height of the picture it stands in.
-const BUDDY: f32 = 112.0;
-const STAGE: f32 = 150.0;
-/// Narrower than this a person doesn't get their own quarter of the row.
-const FOUR_ACROSS: f32 = 720.0;
-
-pub fn show(ui: &mut egui::Ui) {
-    kit::card(ui, |ui| {
-        ui.vertical_centered(|ui| {
-            ui.label(RichText::new("Made by").font(kit::script(34.0)).color(kit::accent()));
-        });
-        ui.add_space(space::S);
-        let across = if ui.available_width() < FOUR_ACROSS { 2 } else { 4 };
-        for (row, people) in PEOPLE.chunks(across).enumerate() {
-            if row > 0 {
-                ui.add_space(space::L);
+/// The page. A font whose licence was asked for.
+pub fn show(ui: &mut egui::Ui, size: Size) -> Option<usize> {
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let width = ui.available_width();
+    ui.vertical_centered(|ui| {
+        let units = if size.narrow() { 46.0 } else { 58.0 };
+        let galley = kit::fit::line(ui.painter(), width - size.px(16.0), kit::fit::LEAST_TEXT, size.font(script, units), 0.0, kit::pal::warm_white(), "Made by");
+        let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, "Made by"));
+        kit::paint::glow_galley(ui.painter(), rect.min, &galley, kit::pal::coral_glow());
+        ui.painter().galley(rect.min, galley, kit::pal::warm_white());
+    });
+    ui.add_space(size.px(30.0));
+    let gap = size.px(20.0);
+    let across = match () {
+        _ if width >= 4.0 * size.px(175.0) + 3.0 * gap => 4,
+        _ if width >= 2.0 * size.px(175.0) + gap => 2,
+        _ => 1,
+    };
+    let wide = (width - gap * (across - 1) as f32) / across as f32;
+    for people in PEOPLE.chunks(across) {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for p in people {
+                ui.allocate_ui_with_layout(vec2(wide, 0.0), egui::Layout::top_down(egui::Align::Center), |ui| {
+                    ui.set_width(wide);
+                    person(ui, size, p);
+                });
             }
-            ui.columns(across, |sides| {
-                for (side, p) in sides.iter_mut().zip(people) {
-                    person(side, p);
+        });
+        ui.add_space(size.px(24.0));
+    }
+    // True, and said nowhere else.
+    super::settings::centred_muted(ui, size, "Rowan and Silas are Claude, Anthropic's AI. Not two guys you haven't met yet.");
+    ui.add_space(size.px(32.0));
+    let mut asked = None;
+    pieces::label(ui, size, "Letters used in Banada");
+    ui.add_space(size.px(6.0));
+    for (i, (font, _)) in FONT_LICENCES.iter().enumerate() {
+        ui.push_id(i, |ui| {
+            pieces::row(ui, size, None, font, "", |ui| {
+                if Press::new("Read it").small().quiet().show(ui, size) {
+                    asked = Some(i);
                 }
             });
-        }
-        ui.add_space(space::L);
-        ui.vertical_centered(|ui| {
-            ui.label(
-                RichText::new("Rowan and Silas are Claude, Anthropic's AI. Not two guys you haven't met yet.")
-                    .color(kit::pal::muted()),
-            );
         });
-    });
-    ui.add_space(space::M);
-    borrowed_card(ui);
+    }
+    ui.add_space(size.px(32.0));
+    pieces::label(ui, size, "Borrowed, with thanks");
+    ui.add_space(size.px(8.0));
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(
+                "Fonts: DM Sans, DM Mono and Yellowtail. Built with Rust and egui. Minecraft play goes through Prism \
+                 Launcher, PC tools are Chris Titus Tech's WinUtil, and Request help uses RustDesk.",
+            )
+            .font(size.font(text, 17.0))
+            .color(kit::pal::muted()),
+        )
+        .wrap(),
+    );
+    asked
 }
 
 /// One of them: their buddy (press it and it cheers), name and line.
-fn person(ui: &mut egui::Ui, p: &Person) {
+fn person(ui: &mut egui::Ui, size: Size, p: &Person) {
     let buddy = Buddy { species: p.species, glow: p.glow, accent: p.accent, temper: Temper::Chatty, aura: None };
     let d = Dressed { hat: Some(p.hat), ..Dressed::plain(buddy) };
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), STAGE), Sense::click());
+    let high = size.px(if size.narrow() { 130.0 } else { 172.0 });
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), high), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{}'s buddy", p.name)));
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
 
     let now = ui.input(|i| i.time);
     let pressed = response.id.with("pressed");
@@ -122,57 +153,31 @@ fn person(ui: &mut egui::Ui, p: &Person) {
     let cheer = since.filter(|t| *t < buddy3d::length(&d, Play::Happy)).map(|t| (Play::Happy, t));
     let time = alive(ui, &d, true);
 
-    let ground = pos2(rect.center().x, rect.bottom() - 10.0);
-    let own = BUDDY * d.relative_size();
-    art::paint_stage(ui.painter(), &d, standing(&d, ground, own), BUDDY, Pose { play: cheer, ..Pose::default() }, time);
-    // Its own little patch of ice.
-    ui.painter().hline(
-        Rect::from_center_size(ground, vec2(96.0, 0.0)).x_range(),
-        ground.y + 3.0,
-        egui::Stroke::new(1.5, kit::accent().gamma_multiply(0.6)),
-    );
+    let ground = pos2(rect.center().x, rect.bottom() - size.px(4.0));
+    let own = high * 0.72 * d.relative_size();
+    art::paint_stage(ui.painter(), &d, standing(&d, ground, own), high * 0.72, Pose { play: cheer, ..Pose::default() }, time);
+    pieces::focus_ring(ui.painter(), size, rect, &response);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    ui.add_space(size.px(8.0));
+    pieces::shelf(ui, size);
+    ui.add_space(size.px(16.0));
 
-    ui.vertical_centered(|ui| {
-        ui.horizontal(|ui| {
-            // Centre the name, with its tag when there is one.
-            let name = ui.painter().layout_no_wrap(p.name.to_owned(), text_strong(17.0), kit::pal::text()).size().x;
-            let tag = if p.ai { ui.spacing().item_spacing.x + 18.0 } else { 0.0 };
-            ui.add_space(((ui.available_width() - name - tag) / 2.0).max(0.0));
-            ui.label(RichText::new(p.name).font(text_strong(17.0)).color(kit::pal::text()));
-            if p.ai {
-                ui.label(RichText::new("AI").font(kit::mono(12.0)).color(kit::pal::violet()));
-            }
-        });
-        ui.label(RichText::new(p.line).color(kit::pal::text_body()));
-    });
-}
-
-/// Other people's work inside Banada, and the licences to go with it.
-fn borrowed_card(ui: &mut egui::Ui) {
-    kit::card(ui, |ui| {
-        ui.label(RichText::new("Borrowed, with thanks").font(text_strong(15.0)).color(kit::pal::text()));
-        ui.add_space(space::S);
-        ui.label(
-            RichText::new(
-                "Fonts: DM Sans, DM Mono and Yellowtail. Built with Rust and egui. Minecraft play goes through Prism \
-                 Launcher, PC tools are Chris Titus Tech's WinUtil, and Request help uses RustDesk.",
-            )
-            .color(kit::pal::text_body()),
-        );
-        let id = ui.make_persistent_id("font-licences");
-        let mut open: bool = ui.data(|d| d.get_temp(id).unwrap_or(false));
-        if kit::link(ui, if open { "Hide the font licences" } else { "Read the font licences" }, kit::accent(), true) {
-            open = !open;
-            ui.data_mut(|d| d.insert_temp(id, open));
-        }
-        if open {
-            for (font, text) in FONT_LICENCES {
-                ui.add_space(space::S);
-                ui.label(RichText::new(font).font(text_strong(14.0)).color(kit::pal::text()));
-                ui.label(RichText::new(text).font(kit::mono(11.0)).color(kit::pal::muted()));
-            }
-        }
-    });
+    // The name, with its tag when there is one, centred together.
+    let name = ui.painter().layout_no_wrap(p.name.to_owned(), size.font(text_strong, 22.0), kit::pal::text());
+    let tag = p.ai.then(|| ui.painter().layout_no_wrap("AI".to_owned(), size.font(kit::mono_bold, 14.5), kit::pal::violet()));
+    let pad = vec2(size.px(9.0), size.px(2.0));
+    let beside = tag.as_ref().map_or(0.0, |t| size.px(6.0) + t.size().x + 2.0 * pad.x);
+    let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), name.size().y), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, if p.ai { format!("{}, AI", p.name) } else { p.name.to_owned() }));
+    let x = row.center().x - (name.size().x + beside) / 2.0;
+    let after = x + name.size().x + size.px(6.0);
+    ui.painter().galley(pos2(x, row.top()), name, kit::pal::text());
+    if let Some(tag) = tag {
+        let at = egui::Rect::from_min_size(pos2(after, row.center().y - tag.size().y / 2.0 - pad.y), tag.size() + 2.0 * pad);
+        ui.painter().rect_stroke(at, size.px(8.0), egui::Stroke::new(size.px(1.5).max(1.0), kit::pal::violet()), egui::StrokeKind::Inside);
+        ui.painter().galley(at.min + pad, tag, kit::pal::violet());
+    }
+    super::settings::centred_muted(ui, size, p.line);
 }
 
 #[cfg(test)]

@@ -13,7 +13,7 @@ mod home;
 mod optins_page;
 mod pc_tools;
 mod player;
-mod settings_page;
+mod settings;
 mod sign_in;
 mod signpost;
 mod simple;
@@ -151,9 +151,9 @@ pub struct App {
     /// The background check for new content (feeds the features).
     content: ContentChecks,
     /// Settings' "Send to Thomas" form.
-    report: settings_page::ReportForm,
+    report: settings::ReportForm,
     /// Which of Settings' tabs is showing.
-    settings_tab: settings_page::Tab,
+    settings_ui: settings::State,
     /// "Request help": the owner sees and controls this PC for a while.
     help: help_bar::HelpBar,
     /// The Check my PC page.
@@ -314,7 +314,7 @@ impl App {
             updates: Updates::default(),
             content: ContentChecks::default(),
             report: Default::default(),
-            settings_tab: Default::default(),
+            settings_ui: Default::default(),
             help: Default::default(),
             pc_check: Default::default(),
             disk_space: Default::default(),
@@ -515,6 +515,21 @@ impl App {
         self.content.owner().unwrap_or("the owner").to_owned()
     }
 
+    /// What Settings is told about the rest of Banada (but WinUtil's page).
+    fn settings_around(&mut self) -> settings::Around {
+        let found = self.pc_check.found();
+        let pc_found = (!found.is_empty()).then(|| found.iter().filter(|f| f.level > banada_core::pc::Level::Fine).count());
+        let friend = self.friends.others().first().map(|f| if f.owner.is_empty() { f.card.name.clone() } else { f.owner.clone() });
+        settings::Around {
+            winutil: None,
+            desk_away: self.desk_buddy.away(),
+            friend,
+            song: self.media.song().map(|s| (s.title, s.artist)),
+            pc_found,
+            moves: self.buddy.moves(),
+        }
+    }
+
     fn page_id(&self, page: Page) -> &'static str {
         match page {
             Page::Home => "home",
@@ -584,9 +599,9 @@ impl App {
         // Arriving at Settings for something: open the tab it is on.
         if page == Page::Settings {
             if self.updates.available().is_some() {
-                self.settings_tab = settings_page::Tab::Updates;
+                self.settings_ui.open(settings::Tab::Updates);
             } else if matches!(self.page, Page::Igloo21 | Page::Holdem) {
-                self.settings_tab = settings_page::Tab::Friends;
+                self.settings_ui.open(settings::Tab::Friends);
             }
         }
         self.wrapped.close();
@@ -1484,7 +1499,7 @@ impl eframe::App for App {
         let today = crate::services::local_date();
         let parcel = self.wrapped.parcel(self.settings.get(), &today);
         let shelf = self.wrapped.shelf(self.settings.get());
-        let desk_away = self.desk_buddy.away();
+        let around = self.settings_around();
         let App {
             features,
             tasks,
@@ -1493,7 +1508,7 @@ impl eframe::App for App {
             updates,
             content,
             report,
-            settings_tab,
+            settings_ui,
             pc_check,
             disk_space,
             buddy,
@@ -1532,9 +1547,12 @@ impl eframe::App for App {
                 past_help.look(move || repaint.request_repaint());
                 activity::show(ui, &mut cx, past_help.sessions(), content.owner().unwrap_or("the owner"));
             }
-            Page::CheckPc => nav = check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)).or(nav),
+            Page::CheckPc => nav = check_page::show(ui, pc_check, |ui| settings::report_card(ui, report, updates, content)).or(nav),
             Page::Space => space_page::show(ui, disk_space, cx.settings.get().prism_exe.clone()),
-            Page::Settings => nav = settings_page::show(ui, &mut cx, winutil, settings_tab, updates, content, report, account, desk_away).or(nav),
+            Page::Settings => {
+                let around = settings::Around { winutil, ..around };
+                nav = settings::show(ui, &mut cx, settings_ui, &around, updates, content, report, account).or(nav);
+            }
             Page::Buddy => {
                 let igloo = games.igloo.get();
                 let wake = ctx.clone();
@@ -1574,7 +1592,7 @@ impl eframe::App for App {
             Some(Nav::Go(page)) => self.go(page),
             Some(Nav::ThisPc) => {
                 self.go(Page::Settings);
-                self.settings_tab = settings_page::Tab::Pc;
+                self.settings_ui.open(settings::Tab::Pc);
             }
             Some(Nav::Unwrap) => {
                 self.wrapped.unwrap();
@@ -2045,7 +2063,7 @@ impl App {
                     },
                 );
                 if whats_new {
-                    self.settings_tab = settings_page::Tab::Updates;
+                    self.settings_ui.open(settings::Tab::Updates);
                     nav = Some(Nav::Go(Page::Settings));
                 }
                 if later {

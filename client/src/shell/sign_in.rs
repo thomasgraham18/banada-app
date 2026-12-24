@@ -1,16 +1,15 @@
 //! "Sign in with Discord", wherever it is offered: the door (the first time
-//! Banada opens), Home, and Settings. What it does is in `services::account`.
+//! Banada opens), Home, and Settings (`settings`). What it does is in `services::account`.
 
-use banada_ui::{self as kit, buddy as art, space, sprite::Pose, text, text_strong, Tone};
-use banada_core::account::MinecraftMe;
+use banada_ui::{self as kit, buddy as art, space, sprite::Pose, text, text_strong};
 use eframe::egui::{self, vec2, RichText, Sense};
 
 use crate::services::{
-    account::{Account, MinecraftField, Step},
+    account::{Account, Step},
     settings::{Settings, SettingsStore},
 };
 
-const ASKS_FOR: &str = "Discord only tells Banada your name and picture. Your password stays with Discord.";
+pub const ASKS_FOR: &str = "Discord only tells Banada your name and picture. Your password stays with Discord.";
 
 /// What the player finds when Banada opens.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -129,87 +128,6 @@ pub fn nudge(ui: &mut egui::Ui, account: &mut Account, buddy: &str) {
         ui.add_space(space::S);
         button(ui, account);
     });
-}
-
-/// The account in Settings.
-pub fn settings_card(ui: &mut egui::Ui, account: &mut Account, settings: &mut SettingsStore) {
-    kit::card(ui, |ui| {
-        ui.label(RichText::new("Your account").font(text_strong(15.0)).color(kit::pal::text()));
-        ui.add_space(space::S);
-        let Some(me) = settings.get().account.clone() else {
-            ui.label(
-                RichText::new(format!("Your buddy, your friends' buddies, Request help and Send files go with your Discord account. Packs and updates work without it. {ASKS_FOR}"))
-                    .color(kit::pal::text_body()),
-            );
-            ui.add_space(space::S);
-            button(ui, account);
-            return;
-        };
-        let ((), out) = kit::split_row(
-            ui,
-            |ui| {
-                ui.horizontal(|ui| {
-                    account.portraits.show(ui, me.avatar.as_deref(), &me.name, 44.0);
-                    ui.add_space(space::S);
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new(&me.name).font(text_strong(17.0)).color(kit::pal::warm_white()));
-                        let (words, tone) = if me.approved { ("Signed in", Tone::Ok) } else { ("Waiting to be let in", Tone::Warn) };
-                        kit::badge(ui, words, tone);
-                    });
-                });
-            },
-            |ui| kit::secondary_button(ui, "Sign out", true),
-        );
-        if !me.approved {
-            ui.add_space(space::S);
-            ui.label(
-                RichText::new("The owner lets people in; some roles in the owner's Discord server get in by themselves. If nothing happens, ask the owner.")
-                    .color(kit::pal::text_body()),
-            );
-        }
-        if let Some(minecraft) = me.minecraft.as_ref().filter(|_| me.approved) {
-            ui.add_space(space::M);
-            minecraft_name(ui, &mut account.minecraft, minecraft);
-        }
-        if out {
-            account.sign_out(settings);
-        }
-    });
-}
-
-/// Shown while the owner whitelists friends on his Minecraft server.
-fn minecraft_name(ui: &mut egui::Ui, field: &mut MinecraftField, minecraft: &MinecraftMe) {
-    let linked = minecraft.name.clone().unwrap_or_default();
-    let label = ui.label(RichText::new("Your Minecraft name").font(text_strong(14.0)).color(kit::pal::text()));
-    let words = if minecraft.may_join {
-        "Save your Minecraft name to get on the owner's server by yourself."
-    } else {
-        "Save your Minecraft name, then ask the owner to approve you for the Minecraft server."
-    };
-    ui.label(RichText::new(format!("{words} The owner sees it, and the site checks it with Mojang.")).color(kit::pal::text_body()));
-    ui.add_space(space::S);
-    let mut typed = field.typed.clone().unwrap_or_else(|| linked.clone());
-    ui.horizontal_wrapped(|ui| {
-        let edit = ui.add(egui::TextEdit::singleline(&mut typed).char_limit(16).desired_width(200.0)).labelled_by(label.id);
-        if edit.changed() {
-            field.typed = Some(typed.clone());
-            field.note = None;
-        }
-        let name = typed.trim();
-        let new = !name.is_empty() && name != linked && !field.saving();
-        if kit::secondary_button(ui, "Save", new) {
-            field.save(Some(name.to_owned()), ui.ctx());
-        }
-        if !linked.is_empty() && kit::small_button(ui, "Remove", !field.saving()) {
-            field.save(None, ui.ctx());
-        }
-        if field.saving() {
-            ui.spinner();
-        }
-    });
-    if let Some((note, error)) = &field.note {
-        ui.label(RichText::new(note).color(if *error { kit::pal::coral() } else { kit::pal::mint() }));
-    }
 }
 
 #[cfg(test)]

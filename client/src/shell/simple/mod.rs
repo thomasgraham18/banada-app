@@ -14,7 +14,7 @@ pub mod words;
 use banada_ui::{self as kit, space, text, text_strong};
 use eframe::egui::{self, Margin, RichText};
 
-use super::{activity, buddy, check_page, hours_page, settings_page, space_page, App, Nav, Page};
+use super::{activity, buddy, check_page, hours_page, settings, space_page, App, Nav, Page};
 use crate::{
     features::{Cx, GameServer, Sign, SignState},
     services::{
@@ -356,14 +356,14 @@ impl App {
             });
         let mut nav = None;
         {
-            let desk_away = self.desk_buddy.away();
-            let App { features, tasks, notes, settings, updates, content, report, settings_tab, pc_check, disk_space, hours, account, past_help, .. } = self;
+            let around = self.settings_around();
+            let App { features, tasks, notes, settings, updates, content, report, settings_ui, pc_check, disk_space, hours, account, past_help, .. } = self;
             let mut cx = Cx { tasks, notes, settings, egui: &ctx };
             match page {
                 Page::Feature(i) => {
                     egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| features[i].ui(ui, &mut cx));
                 }
-                Page::CheckPc => nav = check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
+                Page::CheckPc => nav = check_page::show(ui, pc_check, |ui| settings::report_card(ui, report, updates, content)),
                 Page::Space => space_page::show(ui, disk_space, cx.settings.get().prism_exe.clone()),
                 Page::Hours => {
                     hours_page::show(ui, hours, cx.settings, false, None);
@@ -373,7 +373,7 @@ impl App {
                     past_help.look(move || repaint.request_repaint());
                     activity::show(ui, &mut cx, past_help.sessions(), content.owner().unwrap_or("the owner"));
                 }
-                _ => nav = settings_page::show(ui, &mut cx, None, settings_tab, updates, content, report, account, desk_away),
+                _ => nav = settings::show(ui, &mut cx, settings_ui, &around, updates, content, report, account),
             }
         }
         match nav {

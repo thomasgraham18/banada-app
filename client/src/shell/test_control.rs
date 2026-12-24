@@ -230,6 +230,18 @@ impl App {
                 }
                 Ok(json!(true))
             }
+            // A newer Banada, made up: the site here has no signed feed.
+            "newer" => {
+                let file = banada_core::update::ReleaseFile { file: "banada.exe".into(), sha256: banada_core::manifest::Sha256::of_bytes(b"made up"), size: 1 };
+                self.updates.pretend(crate::services::updates::Status::Available(banada_core::update::Release {
+                    schema_version: 1,
+                    version: "0.71.0".into(),
+                    notes: "A signpost to find your way around\nNew looks for Settings, Movies and Files\nThe big Igloo 21 table".into(),
+                    installer: file.clone(),
+                    portable: file,
+                }));
+                Ok(json!(true))
+            }
             "reveal" => {
                 self.need_buddy()?;
                 let new = first != Some("back");

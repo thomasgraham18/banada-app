@@ -402,7 +402,7 @@ pub fn glyph(painter: &Painter, rect: Rect, glyph: Glyph, color: Color32) {
 }
 
 /// The ring round whatever the keyboard is on.
-fn focus_ring(painter: &Painter, size: Size, rect: Rect, response: &Response) {
+pub fn focus_ring(painter: &Painter, size: Size, rect: Rect, response: &Response) {
     if response.has_focus() {
         painter.rect_stroke(rect.expand(size.px(3.0)), size.px(14.0), Stroke::new(size.px(3.0).max(1.5), pal::text()), StrokeKind::Outside);
     }
@@ -410,7 +410,7 @@ fn focus_ring(painter: &Painter, size: Size, rect: Rect, response: &Response) {
 
 /// A shine of `blur` units off a rounded outline, outwards and inwards, each
 /// as strong as its share of `color`.
-fn shine(painter: &Painter, size: Size, rect: Rect, radius: f32, color: Color32, (out, blur_out): (f32, f32), (within, blur_in): (f32, f32)) {
+pub fn shine(painter: &Painter, size: Size, rect: Rect, radius: f32, color: Color32, (out, blur_out): (f32, f32), (within, blur_in): (f32, f32)) {
     let glow = look().glow;
     if glow > 0.0 {
         soft(painter, rect, size.px(radius), color.gamma_multiply(out * glow), size.px(blur_out), false);
