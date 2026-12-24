@@ -8,6 +8,7 @@ Semantic Versioning.
 ## [Unreleased]
 
 <!-- release: big -->
+<!-- release: 0.100.0 -->
 
 ### Added
 - **The card tables have sound:** cards sliding and turning and real chips at Igloo 21 and Hold'em. Settings
@@ -82,6 +83,7 @@ Semantic Versioning.
 - Spotify Jam invites, and "Play in voice" on the music player. In Discord, Banada Bot's /play does the same.
 
 ### Fixed
+- A round at the friends' Igloo 21 table that finished while the server couldn't be reached is settled when it answers again, whichever way it went.
 - The button that buys as many levels as you can now shows its price in a small window too, and it's gone when it would only buy one.
 - The card for your first million says you made it, not that you still have it.
 - Your Collection counts the achievements you've won, instead of saying "nearest first" above them.
