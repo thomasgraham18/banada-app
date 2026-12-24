@@ -28,22 +28,25 @@ spin and bow), the wheel, and first passes of their six picks. Nothing is wired 
 The models have nothing solid in them, so a move written as angles will put arms through bellies and heads.
 `ui/src/model/solid.rs` fixes that for every buddy and every emote:
 
-- `Solids::of(model)` works out an egg round each body part and balls along the forearms and paws.
-- `Solids::settle(model, clip, frames)` turns the arms out of the body in every frame, as little as it takes,
-  and smooths it over time. It returns the deepest overlap before and after.
+- `Solids::of(model)` works out an egg round each body part (wings and tails too) and balls along the
+  forearms, paws, shins and feet.
+- `Solids::calmly(model, clip, frames)` turns arms and legs out of the body and out of each other in every
+  frame, as little as it takes, and holds each frame close to its neighbours. If a paw still turns much more
+  sharply than the move as written does, it tries again more firmly. It returns the deepest overlap and the
+  sharpest turn before and after, and whether it still twitches.
 
-Every emote goes through `settle` before it is shown. Don't tune angles per buddy to dodge a belly.
+Every emote goes through `calmly` before it is shown. Don't tune angles per buddy to dodge a belly.
 
 Check after writing or changing an emote (about a minute):
 
     cargo run --release -p banada-ui --example emotes -- check 2
 
-It runs every emote on every kind at that age (0 to 3) and lists the deepest overlap before and after. Add a
-new emote to `EMOTES` in `check`. A buddy is about 20 units tall: under 0.3 can't be seen. Known leftover: the
-T. rex, whose arms are too short to get clear in some moves.
+It runs every emote on every kind at that age (0 to 3, about two minutes each) and lists the deepest overlap
+and the sharpest turn before and after, with TWITCH on a move that still twitches. Add a new emote to `EMOTES`
+in `check`. A buddy is about 20 units tall: under 0.3 can't be seen. On 2026-12-24 a handful stayed between
+0.3 and 0.8, mostly the T. rex, whose arms grow out of its chest.
 
-What `settle` does not cover yet: legs, the upper arm near the shoulder, tails, wings, worn hats, and one arm
-against the other.
+Not covered yet: worn hats and other worn things, and the upper arm near the shoulder.
 
 ## Films
 
