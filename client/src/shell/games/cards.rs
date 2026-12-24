@@ -60,8 +60,8 @@ pub(super) fn side_rule(kind: SideKind) -> String {
 pub(super) const REST: f64 = 0.7;
 /// How long a result stands before the table clears by itself, longer after a
 /// split, and how soon a press may hurry it.
-pub(super) const STANDS: f64 = 7.5;
-pub(super) const SPLIT_STANDS: f64 = 7.5;
+pub(super) const STANDS: f64 = 2.5;
+pub(super) const SPLIT_STANDS: f64 = 2.5;
 pub(super) const SKIP_AFTER: f64 = 0.35;
 /// Which Igloo 21 is on screen.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -253,7 +253,7 @@ impl Cards {
                 let unit = economy::bet_unit(igloo.get());
                 self.solo.bets.keep(unit);
             }
-            if matches!(*word, "places" | "places-over" | "bets") {
+            if matches!(*word, "places" | "places-over" | "bets" | "reshuffle") {
                 self.preview_places(word, igloo);
             }
             igloo.update(|s| match *word {

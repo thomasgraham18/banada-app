@@ -116,6 +116,12 @@ pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &
             flights.fly(f.widths(Width::both(30.0), Width::SIDE).ms(520.0));
         }
         Step::Result => {
+            for h in 0..show.hands.len() {
+                let natural = show.of(table, h).and_then(|(r, i)| r.hands.get(i)).is_some_and(|h| h.outcome == Some(Outcome::Blackjack));
+                if natural {
+                    scene.celebrate(hand_spot(show, h));
+                }
+            }
             let net = super::words::net_of(table);
             scene.play(match () {
                 _ if net > 0 => Clip::Groan,
@@ -149,22 +155,24 @@ pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &
             }
         }
         Step::Home => {
+            let home = scene.home();
+            let flights = &mut scene.flights;
             for (h, was) in before.hands.iter().enumerate() {
                 if was.bet > 0 {
-                    let f = Flight::new(was.bet.into(), hand_spot(before, h), Spot::Purse, now);
+                    let f = Flight::new(was.bet.into(), hand_spot(before, h), home, now);
                     flights.fly(f.widths(Width::BET, Width::both(26.0)).ms(620.0));
                 }
             }
             for (i, side) in before.sides.iter().enumerate() {
                 let (spot, width) = side_spot(before, i);
                 if side.pile > 0 {
-                    let f = Flight::new(side.pile.into(), spot, Spot::Purse, now + 0.08 * i as f64);
+                    let f = Flight::new(side.pile.into(), spot, home, now + 0.08 * i as f64);
                     flights.fly(f.widths(width, Width::both(22.0)).ms(620.0));
                 }
             }
             let insurance: u32 = table.rounds().map(show::insurance_home).sum();
             if insurance > 0 {
-                flights.fly(Flight::new(insurance.into(), Spot::Pay, Spot::Purse, now).widths(Width::SIDE, Width::both(22.0)).ms(620.0));
+                flights.fly(Flight::new(insurance.into(), Spot::Pay, home, now).widths(Width::SIDE, Width::both(22.0)).ms(620.0));
             }
         }
         Step::Peek => scene.play(Clip::Peek),

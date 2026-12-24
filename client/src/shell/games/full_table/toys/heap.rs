@@ -56,6 +56,8 @@ pub struct Walls {
     pub parts: Vec<Rect>,
     /// Neat piles stay left of this.
     pub tidy: f32,
+    /// What neat piles stand clear of: friends and their buttons.
+    pub off: Vec<Rect>,
 }
 
 impl Walls {
@@ -64,8 +66,14 @@ impl Walls {
         self.parts
             .iter()
             .map(|r| {
-                let r = Rect::from_min_max(r.min + vec2(d * 0.5, d * 0.38), r.max - vec2(d * 0.5, d * 0.4));
-                pos2(p.x.clamp(r.min.x, r.max.x.max(r.min.x)), p.y.clamp(r.min.y, r.max.y.max(r.min.y)))
+                let r = Rect::from_min_max(
+                    r.min + vec2(d * 0.5, d * 0.38),
+                    r.max - vec2(d * 0.5, d * 0.4),
+                );
+                pos2(
+                    p.x.clamp(r.min.x, r.max.x.max(r.min.x)),
+                    p.y.clamp(r.min.y, r.max.y.max(r.min.y)),
+                )
             })
             .min_by(|a, b| a.distance_sq(p).total_cmp(&b.distance_sq(p)))
             .unwrap_or(p)
@@ -83,12 +91,17 @@ pub struct Heap {
     /// What was last laid out.
     owns: Vec<(usize, u64)>,
     seed: u32,
+    /// You have moved something since it was last laid out neat.
+    messed: bool,
 }
 
 impl Heap {
     fn chance(&mut self) -> f32 {
         // Small and repeatable: it only decides which way a chip hops.
-        self.seed = self.seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        self.seed = self
+            .seed
+            .wrapping_mul(1_664_525)
+            .wrapping_add(1_013_904_223);
         (self.seed >> 16) as f32 / 65_536.0
     }
 
@@ -101,30 +114,102 @@ impl Heap {
     }
 
     pub fn chips(&self) -> usize {
-        self.piles.iter().map(|p| p.chips.len()).sum::<usize>() + self.air.len() + self.held.as_ref().map_or(0, |h| h.chips.len())
+        self.piles.iter().map(|p| p.chips.len()).sum::<usize>()
+            + self.air.len()
+            + self.held.as_ref().map_or(0, |h| h.chips.len())
     }
 
     /// Lay out `owns` (colour, how many) in `walls`. Piles stay where they lie
     /// unless the room or what you have has changed.
     pub fn lay(&mut self, owns: &[(usize, u64)], walls: Walls, d: f32) {
+        let anew = self.piles.is_empty() || self.d != d || !self.messed;
         if self.owns == owns && self.walls == walls && self.d == d {
             return;
         }
-        let tidy = self.owns != owns || self.d != d;
+        let changed = self.owns != owns;
         (self.owns, self.walls, self.d) = (owns.to_vec(), walls, d);
-        if tidy {
+        if anew {
             self.restack();
-        } else {
-            for i in 0..self.piles.len() {
-                self.piles[i].at = self.walls.inside(self.piles[i].at, d);
+            return;
+        }
+        for i in 0..self.piles.len() {
+            self.piles[i].at = self.walls.inside(self.piles[i].at, d);
+        }
+        if changed {
+            self.match_owns();
+        }
+    }
+
+    /// Chips came or went: the piles you have made stay as they are, and only
+    /// the difference is taken off or put on.
+    fn match_owns(&mut self) {
+        // What is in the air or in your fingers comes down first.
+        for c in std::mem::take(&mut self.air) {
+            self.land(vec![c.colour], c.at);
+        }
+        if let Some(h) = self.held.take() {
+            self.land(h.chips, h.at);
+        }
+        let mut short: Vec<(usize, u64)> = self.owns.clone();
+        for pile in self.piles.iter_mut().rev() {
+            for level in (0..pile.chips.len()).rev() {
+                let colour = pile.chips[level];
+                match short.iter_mut().find(|s| s.0 == colour && s.1 > 0) {
+                    Some(s) => s.1 -= 1,
+                    None => {
+                        pile.chips.remove(level);
+                    }
+                }
             }
         }
+        self.piles.retain(|p| !p.chips.is_empty());
+        let mut slots = self.slots(self.piles.len() + 8).into_iter();
+        for (colour, mut n) in short {
+            while n > 0 {
+                if let Some(pile) = self
+                    .piles
+                    .iter_mut()
+                    .find(|p| p.chips.last() == Some(&colour) && (p.chips.len() as u64) < TALL)
+                {
+                    pile.chips.push(colour);
+                } else {
+                    let free = slots
+                        .find(|&at| self.piles.iter().all(|p| p.at.distance(at) > self.d * 0.9));
+                    match free {
+                        Some(at) => self.piles.push(Pile {
+                            at,
+                            chips: vec![colour],
+                        }),
+                        // No room left: on the lowest pile that isn't full.
+                        None => {
+                            if let Some(pile) = self
+                                .piles
+                                .iter_mut()
+                                .filter(|p| (p.chips.len() as u64) < TALL)
+                                .min_by_key(|p| p.chips.len())
+                            {
+                                pile.chips.push(colour);
+                            }
+                        }
+                    }
+                }
+                n -= 1;
+            }
+        }
+    }
+
+    /// Where winnings go: the top of your first pile.
+    pub fn home(&self) -> Option<Pos2> {
+        self.piles
+            .first()
+            .map(|p| p.at - vec2(0.0, p.chips.len() as f32 * self.lift()))
     }
 
     /// Neat again: a pile per colour, ten high at most, rows from the near edge.
     pub fn restack(&mut self) {
         self.air.clear();
         self.held = None;
+        self.messed = false;
         let mut piles: Vec<Vec<usize>> = Vec::new();
         for &(colour, n) in &self.owns {
             let mut left = n;
@@ -134,18 +219,62 @@ impl Heap {
                 left -= take;
             }
         }
+        let slots = self.slots(piles.len());
+        self.piles.clear();
+        // Where there is only so much room (a friends' table) the rest stays
+        // off the felt: never a tower over a friend.
+        if piles.len() > slots.len() {
+            // One of each colour in turn, so what does lie there is mixed.
+            let mut seen = [0usize; 8];
+            let mut turns: Vec<(usize, Vec<usize>)> = piles
+                .into_iter()
+                .map(|p| {
+                    let n = &mut seen[p[0].min(7)];
+                    *n += 1;
+                    (*n, p)
+                })
+                .collect();
+            turns.sort_by_key(|t| t.0);
+            piles = turns.into_iter().map(|t| t.1).collect();
+        }
+        for (chips, at) in piles.into_iter().zip(slots) {
+            self.piles.push(Pile { at, chips });
+        }
+    }
+
+    /// Up to `want` places for neat piles, rows from the near edge.
+    fn slots(&self, want: usize) -> Vec<Pos2> {
         let d = self.d;
         let mut slots = Vec::new();
         let low = self.walls.parts.iter().map(|r| r.max.y).fold(0.0, f32::max);
         let high = self.walls.parts.iter().map(|r| r.min.y).fold(low, f32::min);
-        let left = self.walls.parts.iter().map(|r| r.min.x).fold(f32::MAX, f32::min);
+        let left = self
+            .walls
+            .parts
+            .iter()
+            .map(|r| r.min.x)
+            .fold(f32::MAX, f32::min);
         let mut y = low - d * 0.45;
         let mut row = 0;
-        while y >= high + d && slots.len() < piles.len() {
-            let right = self.walls.parts.iter().filter(|r| r.y_range().contains(y)).map(|r| r.max.x).fold(left, f32::max).min(self.walls.tidy);
+        while y >= high + d && slots.len() < want {
+            let right = self
+                .walls
+                .parts
+                .iter()
+                .filter(|r| r.y_range().contains(y))
+                .map(|r| r.max.x)
+                .fold(left, f32::max)
+                .min(self.walls.tidy);
             let mut x = left + d * 0.55 + if row % 2 == 1 { d * 0.2 } else { 0.0 };
-            while x <= right - d * 0.5 && slots.len() < piles.len() {
-                slots.push(pos2(x, y));
+            while x <= right - d * 0.5 && slots.len() < want {
+                // A full pile reaches this far up from its foot.
+                let covers = Rect::from_min_max(
+                    pos2(x - d * 0.5, y - d * 1.3),
+                    pos2(x + d * 0.5, y + d * 0.4),
+                );
+                if !self.walls.off.iter().any(|r| r.intersects(covers)) {
+                    slots.push(pos2(x, y));
+                }
                 x += d * 1.3;
             }
             (y, row) = (y - d * 1.16, row + 1);
@@ -153,13 +282,7 @@ impl Heap {
         if slots.is_empty() {
             slots.push(self.walls.inside(pos2(left, low), d));
         }
-        self.piles.clear();
-        for (i, chips) in piles.into_iter().enumerate() {
-            match self.piles.get_mut(i % slots.len()) {
-                Some(pile) => pile.chips.extend(chips),
-                None => self.piles.push(Pile { at: slots[i % slots.len()], chips }),
-            }
-        }
+        slots
     }
 
     /// The pile and the chip in it under a press at `p`: the front pile first.
@@ -181,7 +304,9 @@ impl Heap {
         if self.held.is_some() {
             return false;
         }
-        let Some((i, level)) = self.pick(p) else { return false };
+        let Some((i, level)) = self.pick(p) else {
+            return false;
+        };
         let lift = self.lift();
         let from = self.piles[i].at;
         let top = level + 1 == self.piles[i].chips.len();
@@ -189,13 +314,26 @@ impl Heap {
         if self.piles[i].chips.is_empty() {
             self.piles.remove(i);
         }
-        self.held = Some(Held { chips, at: from - vec2(0.0, level as f32 * lift), from, press: p, top, since: now, moved: false, speed: vec2(0.0, 0.0), last: now });
+        self.messed = true;
+        self.held = Some(Held {
+            chips,
+            at: from - vec2(0.0, level as f32 * lift),
+            from,
+            press: p,
+            top,
+            since: now,
+            moved: false,
+            speed: vec2(0.0, 0.0),
+            last: now,
+        });
         true
     }
 
     /// How wound up the pile under your finger is, 0 to 1.
     pub fn charged(&self, now: f64) -> f32 {
-        self.held.as_ref().filter(|h| !h.moved).map_or(0.0, |h| ((now - h.since - CHARGE_AFTER) / CHARGE).clamp(0.0, 1.0) as f32)
+        self.held.as_ref().filter(|h| !h.moved).map_or(0.0, |h| {
+            ((now - h.since - CHARGE_AFTER) / CHARGE).clamp(0.0, 1.0) as f32
+        })
     }
 
     /// The pointer is at `p`.
@@ -219,7 +357,9 @@ impl Heap {
     /// on the side spills the pile. Returns whether anything clacked.
     pub fn release(&mut self, now: f64) -> bool {
         let force = 1.0 + 1.5 * self.charged(now);
-        let Some(h) = self.held.take() else { return false };
+        let Some(h) = self.held.take() else {
+            return false;
+        };
         let (d, lift) = (self.d, self.lift());
         if !h.moved {
             let mut under = self.take_pile(h.from).map_or_else(Vec::new, |p| p.chips);
@@ -231,7 +371,10 @@ impl Heap {
             }
             let start = if h.top { under.len() } else { 0 };
             if !under.is_empty() {
-                self.piles.push(Pile { at: h.from, chips: under });
+                self.piles.push(Pile {
+                    at: h.from,
+                    chips: under,
+                });
             }
             let n = out.len();
             for (k, colour) in out.into_iter().enumerate() {
@@ -240,17 +383,38 @@ impl Heap {
                 if h.top {
                     let turns = if a < 0.6 { 2.0 } else { 3.0 };
                     let rise = (2.0 * GRAVITY * d * d * (1.7 + 0.7 * b) * force).sqrt();
-                    self.fly(colour, h.from, height, vec2((a - 0.5) * 2.6, b - 0.5) * d * force, rise, turns);
+                    self.fly(
+                        colour,
+                        h.from,
+                        height,
+                        vec2((a - 0.5) * 2.6, b - 0.5) * d * force,
+                        rise,
+                        turns,
+                    );
                 } else {
                     let angle = a * std::f32::consts::TAU;
                     let far = d * (0.8 + 1.8 * b) * force;
-                    let rise = (2.0 * GRAVITY * d * d * (0.25 + 0.65 * b) * (0.6 + k as f32 / n as f32)).sqrt() * force;
-                    self.fly(colour, h.from, height, vec2(angle.cos() * 1.7, angle.sin()) * far, rise, if b > 0.7 { 1.0 } else { 0.0 });
+                    let rise =
+                        (2.0 * GRAVITY * d * d * (0.25 + 0.65 * b) * (0.6 + k as f32 / n as f32))
+                            .sqrt()
+                            * force;
+                    self.fly(
+                        colour,
+                        h.from,
+                        height,
+                        vec2(angle.cos() * 1.7, angle.sin()) * far,
+                        rise,
+                        if b > 0.7 { 1.0 } else { 0.0 },
+                    );
                 }
             }
             return true;
         }
-        let fast = if now - h.last < 0.08 { h.speed } else { vec2(0.0, 0.0) };
+        let fast = if now - h.last < 0.08 {
+            h.speed
+        } else {
+            vec2(0.0, 0.0)
+        };
         if h.chips.len() == 1 && fast.length() > d * THROWN {
             let cap = (d * 22.0 / fast.length()).min(1.0);
             let at = self.walls.inside(h.at, d);
@@ -266,15 +430,39 @@ impl Heap {
         Some(self.piles.remove(i))
     }
 
-    fn fly(&mut self, colour: usize, at: Pos2, h: f32, speed: eframe::egui::Vec2, rise: f32, turns: f32) {
-        self.air.push(Loose { colour, at, h, speed, rise, turn: 0.0, turn_to: turns * 360.0, bounced: false });
+    fn fly(
+        &mut self,
+        colour: usize,
+        at: Pos2,
+        h: f32,
+        speed: eframe::egui::Vec2,
+        rise: f32,
+        turns: f32,
+    ) {
+        self.air.push(Loose {
+            colour,
+            at,
+            h,
+            speed,
+            rise,
+            turn: 0.0,
+            turn_to: turns * 360.0,
+            bounced: false,
+        });
     }
 
     /// Put chips down: onto a pile if one is right there, else exactly there.
     fn land(&mut self, chips: Vec<usize>, at: Pos2) {
-        match self.piles.iter_mut().find(|p| p.at.distance(at) <= self.d * 0.5) {
+        match self
+            .piles
+            .iter_mut()
+            .find(|p| p.at.distance(at) <= self.d * 0.5)
+        {
             Some(pile) => pile.chips.extend(chips),
-            None => self.piles.push(Pile { at: self.walls.inside(at, self.d), chips }),
+            None => self.piles.push(Pile {
+                at: self.walls.inside(at, self.d),
+                chips,
+            }),
         }
     }
 
@@ -291,7 +479,11 @@ impl Heap {
             c.rise -= g * dt;
             c.h += c.rise * dt - g * dt * dt / 2.0;
             // A little magnet: coming down near a pile, it is drawn onto it.
-            let near = self.piles.iter().map(|p| (p.at, p.chips.len() as f32 * lift)).find(|(at, _)| at.distance(c.at) < d * 1.2);
+            let near = self
+                .piles
+                .iter()
+                .map(|p| (p.at, p.chips.len() as f32 * lift))
+                .find(|(at, _)| at.distance(c.at) < d * 1.2);
             if let Some((at, _)) = near.filter(|_| c.rise < 0.0) {
                 c.speed += (at - c.at) * 60.0 * dt;
                 c.speed *= 1.0 - 6.0 * dt;
@@ -305,7 +497,9 @@ impl Heap {
                 c.speed.y *= -0.6;
             }
             c.at = held_in;
-            let floor = near.filter(|(at, _)| at.distance(c.at) <= d * 0.5).map_or(0.0, |(_, h)| h);
+            let floor = near
+                .filter(|(at, _)| at.distance(c.at) <= d * 0.5)
+                .map_or(0.0, |(_, h)| h);
             if c.rise < 0.0 && c.h <= floor {
                 let hit = -c.rise;
                 hard = Some(hard.unwrap_or(0.0).max((hit / (d * 9.0)).min(1.0)));
@@ -331,7 +525,11 @@ mod tests {
 
     fn heap() -> Heap {
         let mut h = Heap::default();
-        let walls = Walls { parts: vec![Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 600.0))], tidy: 400.0 };
+        let walls = Walls {
+            parts: vec![Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 600.0))],
+            tidy: 400.0,
+            off: Vec::new(),
+        };
         h.lay(&[(0, 25), (3, 7)], walls, 60.0);
         h
     }
@@ -344,7 +542,9 @@ mod tests {
     }
 
     fn all_inside(h: &Heap) -> bool {
-        h.piles.iter().all(|p| h.walls.inside(p.at, h.d).distance(p.at) < 0.1)
+        h.piles
+            .iter()
+            .all(|p| h.walls.inside(p.at, h.d).distance(p.at) < 0.1)
     }
 
     #[test]
@@ -356,7 +556,11 @@ mod tests {
             let p = h.piles[i].at;
             // By turns: flip the top, spill the side, throw, drag far away.
             let top = p - vec2(0.0, (h.piles[i].chips.len() - 1) as f32 * h.lift());
-            let at = if round % 4 == 1 { p + vec2(0.0, 18.0) } else { top };
+            let at = if round % 4 == 1 {
+                p + vec2(0.0, 18.0)
+            } else {
+                top
+            };
             assert!(h.grab(at, 0.0));
             if round % 4 == 2 {
                 h.drag(at + vec2(300.0, -200.0), 0.02);
@@ -373,6 +577,22 @@ mod tests {
         }
         h.restack();
         assert_eq!(h.chips(), 32);
+    }
+
+    #[test]
+    fn winnings_and_losses_leave_your_piles_where_you_put_them() {
+        let mut h = heap();
+        let top = h.piles[0].at - vec2(0.0, (h.piles[0].chips.len() - 1) as f32 * h.lift());
+        assert!(h.grab(top, 0.0));
+        h.drag(pos2(300.0, 100.0), 1.0);
+        h.release(2.0);
+        let walls = h.walls.clone();
+        for owns in [[(0, 30), (3, 7)], [(0, 3), (3, 9)], [(0, 40), (3, 0)]] {
+            h.lay(&owns, walls.clone(), 60.0);
+            assert_eq!(h.chips() as u64, owns[0].1 + owns[1].1, "{:?}", h.piles);
+        }
+        assert!(h.piles.iter().any(|p| p.at == pos2(300.0, 100.0)) || h.piles.len() > 1);
+        assert!(all_inside(&h));
     }
 
     #[test]

@@ -220,11 +220,11 @@ impl Scene {
         let (shapes, across) = match held {
             Held::Chip(i) => {
                 let d = places.len(places.rack_d) * 1.05;
-                (chips::face(painter, at, d, i, label.get(i).map_or("", |s| s)), d)
+                (chips::face(painter, self.look.chips, at, d, i, label.get(i).map_or("", |s| s)), d)
             }
             Held::Bet(place, spot, amount) => {
                 let d = places.len(places.width(pile_at(place, spot).2));
-                let shapes = chips::pile(painter, at, d, &chips::stack(amount, &self.flights.values), &say(amount));
+                let shapes = chips::pile(painter, self.look.chips, at, d, places.small, &chips::stack(amount, &self.flights.values), &say(amount));
                 (shapes, d)
             }
         };

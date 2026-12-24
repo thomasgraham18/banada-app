@@ -3,7 +3,7 @@ use super::*;
 const RANKS: [&str; 13] = ["2", "3", "4", "5", "6", "7", "8", "9", "T", "J", "Q", "K", "A"];
 
 fn look(deck: Deck) -> Look {
-    Look { deck: Some(deck), aurora: false, court: Some(Dressed::plain(of(Species::Fox, Glow::Amber, Glow::Mint))) }
+    Look { deck: Some(deck), aurora: false, chips: None, court: Some(Dressed::plain(of(Species::Fox, Glow::Amber, Glow::Mint))) }
 }
 
 /// `BANADA_DECK_SHEET=<file.png> cargo test -p banada-ui decks` also writes

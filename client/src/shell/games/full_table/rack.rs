@@ -44,6 +44,12 @@ pub(in crate::shell::games) fn typed(ui: &egui::Ui, key: Letter) -> bool {
     })
 }
 
+/// R: the last bet again. Pressed while a hand is still on the table it is
+/// kept, not lost, and runs once the table is clear.
+pub(in crate::shell::games) fn repeat_typed(ui: &egui::Ui) -> bool {
+    typed(ui, letter::REPEAT)
+}
+
 /// Something to press at `rect` (points), with its accessible name.
 pub(super) fn press(ui: &egui::Ui, id: Id, rect: Rect, name: &str, enabled: bool) -> Response {
     let enabled = enabled && ui.is_enabled();
@@ -111,7 +117,7 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
                 shapes.push(Shape::from(glow.as_shape(Rect::from_center_size(centre, Vec2::splat(d * 0.94)), d)));
             }
         }
-        shapes.extend(chips::face(ui.painter(), centre, d, i, chip.label));
+        shapes.extend(chips::face(ui.painter(), scene.look.chips, centre, d, i, chip.label));
         if response.has_focus() {
             shapes.push(draw::closed(draw::ellipse(centre, d / 2.0 + places.len(4.0), d / 2.0 + places.len(4.0)), places.len(2.0), FOCUS));
         }
@@ -178,8 +184,15 @@ pub(in crate::shell::games) fn rack_buttons(ui: &mut egui::Ui, places: &Places, 
     let mut clicked = None;
     for (i, (rect, (face, name, why))) in places.rack_buttons().into_iter().zip(faces).enumerate() {
         let why = if look.enabled[i] { "" } else { why };
-        if quiet_key(ui, places, rect, face, why, name, look.enabled[i]) {
+        let (key, cap) = letter::RACK[i];
+        let typed = look.enabled[i] && typed(ui, key);
+        if quiet_key(ui, places, rect, face, why, name, look.enabled[i]) || typed {
             clicked = Some(i);
+        }
+        if look.enabled[i] {
+            // No room beside the word: the letter sits on the corner.
+            let inset = places.len(places.pick(1.0, 0.0));
+            kbd(ui.painter(), places, places.area(rect).min + vec2(inset, inset), cap, rgb(0x8b97c6), ink::GROUND);
         }
     }
     clicked
@@ -220,7 +233,7 @@ pub(in crate::shell::games) fn coral_at(ui: &mut egui::Ui, places: &Places, rect
 /// Deal or Repeat, which Space presses too. `quiet`: a chip is in hand, and it
 /// doesn't glow.
 pub(in crate::shell::games) fn go(ui: &mut egui::Ui, places: &Places, words: &str, under: &str, quiet: bool, enabled: bool) -> bool {
-    let pressed = enabled && typed(ui, Letter::Space);
+    let pressed = enabled && (typed(ui, Letter::Space) || words == "Repeat" && typed(ui, letter::REPEAT));
     filled(ui, places, places.coral(), words, under, "Space", quiet, enabled) || pressed
 }
 
@@ -262,22 +275,39 @@ fn filled(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str, under: &s
     response.clicked() && enabled
 }
 
+/// Every key of the card tables, in one place (besides 1 to 5 for the chips
+/// and Space for Deal and "No thanks"): the key and what is written on it.
+mod letter {
+    use eframe::egui::Key;
+    pub const HIT: (Key, &str) = (Key::W, "W");
+    pub const STAND: (Key, &str) = (Key::S, "S");
+    pub const DOUBLE: (Key, &str) = (Key::D, "D");
+    pub const SPLIT: (Key, &str) = (Key::A, "A");
+    pub const SURRENDER: (Key, &str) = (Key::X, "X");
+    pub const INSURE: (Key, &str) = (Key::E, "E");
+    pub const NO_THANKS: (Key, &str) = (Key::Space, "Space");
+    pub const ASK: (Key, &str) = (Key::E, "E");
+    /// Undo, Clear, ×2 and Max, in the order they are drawn.
+    pub const RACK: [(Key, &str); 4] = [(Key::Z, "Z"), (Key::C, "C"), (Key::X, "X"), (Key::F, "F")];
+    pub const REPEAT: Key = Key::R;
+}
+
 /// A move's key letter.
 fn letter_of(which: Move) -> (Letter, &'static str) {
     match which {
-        Move::Hit => (Letter::H, "H"),
-        Move::Stand => (Letter::S, "S"),
-        Move::Double => (Letter::D, "D"),
-        Move::Split => (Letter::P, "P"),
-        Move::Surrender => (Letter::R, "R"),
+        Move::Hit => letter::HIT,
+        Move::Stand => letter::STAND,
+        Move::Double => letter::DOUBLE,
+        Move::Split => letter::SPLIT,
+        Move::Surrender => letter::SURRENDER,
     }
 }
 
 /// A move of the hand in `rect` (units, from `Places::moves`): its name alone,
 /// which is its accessible name too. Double, Split and Surrender light up as
-/// they come.
-pub(in crate::shell::games) fn move_button(ui: &mut egui::Ui, places: &Places, rect: Rect, which: Move, name: &str, enabled: bool) -> bool {
-    let lit = if which.big() { keys::Lit::None } else { keys::Lit::Comes };
+/// they come; with a split on offer, it alone does.
+pub(in crate::shell::games) fn move_button(ui: &mut egui::Ui, places: &Places, rect: Rect, which: Move, name: &str, split_offered: bool, enabled: bool) -> bool {
+    let lit = if which.big() || split_offered && which != Move::Split { keys::Lit::None } else { keys::Lit::Comes };
     let (key, letter) = letter_of(which);
     let typed = enabled && typed(ui, key);
     framed(ui, places, rect, move_color(which), which.big(), lit, name, "", letter, enabled) || typed
@@ -287,7 +317,7 @@ pub(in crate::shell::games) fn move_button(ui: &mut egui::Ui, places: &Places, r
 /// on offer, lights up and keeps its price.
 pub(in crate::shell::games) fn answer_button(ui: &mut egui::Ui, places: &Places, rect: Rect, name: &str, under: &str, enabled: bool, offer: bool) -> bool {
     let (color, lit) = if offer { (ink::WARM, keys::Lit::Comes) } else { (rgb(0x8b97c6), keys::Lit::None) };
-    let (key, letter) = if offer { (Letter::Y, "Y") } else { (Letter::N, "N") };
+    let (key, letter) = if offer { letter::INSURE } else { letter::NO_THANKS };
     let typed = enabled && typed(ui, key);
     framed(ui, places, rect, color, false, lit, name, under, letter, enabled) || typed
 }
@@ -295,8 +325,8 @@ pub(in crate::shell::games) fn answer_button(ui: &mut egui::Ui, places: &Places,
 /// Hit and Stand while a question waits: in their places, not to be pressed.
 pub(in crate::shell::games) fn resting_keys(ui: &mut egui::Ui, places: &Places) {
     let [hit, stand] = [Move::Hit, Move::Stand].map(|m| (m, places.moves(&[m])[0]));
-    move_button(ui, places, hit.1, hit.0, "Hit", false);
-    move_button(ui, places, stand.1, stand.0, "Stand", false);
+    move_button(ui, places, hit.1, hit.0, "Hit", false, false);
+    move_button(ui, places, stand.1, stand.0, "Stand", false, false);
 }
 
 /// A way out of the table that isn't a move: a key with no light.
@@ -347,7 +377,7 @@ fn framed(ui: &mut egui::Ui, places: &Places, rect: Rect, color: Color32, big: b
 pub(in crate::shell::games) fn ask_button(ui: &mut egui::Ui, places: &Places) -> bool {
     let area = places.area(places.ask());
     let response = press(ui, id("ask"), area, "Ask Mr. Walrus", true);
-    let typed = typed(ui, Letter::A);
+    let typed = typed(ui, letter::ASK.0);
     let painter = ui.painter();
     let edge = if response.hovered() { ink::AMBER } else { ink::LINE };
     painter.rect(area, places.len(11.0), rgba(0x070b_1fe6), Stroke::new(places.len(1.0).max(1.0), edge), StrokeKind::Inside);
@@ -355,7 +385,7 @@ pub(in crate::shell::games) fn ask_button(ui: &mut egui::Ui, places: &Places) ->
     let cap = places.len(places.pick(23.0, 17.0));
     let at = pos2(area.center().x + cap / 2.0, area.center().y);
     let said = top::words(painter, at, Align2::CENTER_CENTER, area.width() - cap - places.len(10.0), "Ask Mr. Walrus", &style, ink::WARM);
-    kbd(painter, places, pos2(said.left() - cap / 2.0 - places.len(2.0), area.center().y), "A", ink::WARM, Color32::TRANSPARENT);
+    kbd(painter, places, pos2(said.left() - cap / 2.0 - places.len(2.0), area.center().y), letter::ASK.1, ink::WARM, Color32::TRANSPARENT);
     if response.has_focus() {
         painter.rect_stroke(area.expand(3.0), places.len(11.0), Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
     }

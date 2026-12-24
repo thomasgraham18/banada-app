@@ -53,3 +53,23 @@ fn the_card_decks_fit_every_window() {
         });
     }
 }
+
+#[test]
+fn the_chip_sets_fit_every_window() {
+    use banada_ui::chip_sets::ChipSet;
+
+    for (what, set, have) in [("a set to buy", Some(ChipSet::Tactical), false), ("a set in use", Some(ChipSet::Campfire), true), ("the plain chips", None, false)] {
+        let mut settings = crate::shell::games::tests::settings();
+        settings.update(|s| (s.buddy.name, s.buddy.days) = ("Bartholomew Snowdrop".into(), 40));
+        let mut igloo = Igloo::open(None, "x");
+        if have {
+            igloo.update(|s| (s.shells, s.chip_sets, s.chip_set) = (Shells::PURSE, ChipSet::ALL.to_vec(), set));
+        }
+        let (mut notes, mut village) = (Notifications::default(), Village::default());
+        let mut market = Market { on_chips: true, chip_set: set, ..Default::default() };
+        crate::shell::sizes::fits(what, |ui| {
+            let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: true, village: &mut village };
+            market.show(ui, &mut desk, &Default::default());
+        });
+    }
+}

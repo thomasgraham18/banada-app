@@ -1,15 +1,21 @@
 //! The room and the table (`drawWall` and `drawTable` in the drawing): courses
 //! of ice blocks, the doorway with its aurora and stars, the table with its rim
-//! of snow blocks, the shoe, and the words printed on the felt.
+//! of snow blocks, and the words printed on the felt. The shoe is `shoe`.
 //!
-//! The wall, the doorway, the table and the shoe are laid out once for each
+//! The wall, the doorway and the table are laid out once for each
 //! size and kept as meshes; a frame only adds them again. Mr. Walrus stands
 //! between the doorway (`wall`) and the table (`table`).
 
-use banada_ui as kit;
-use std::{f32::consts::PI, sync::Arc};
+use banada_ui::{
+    self as kit,
+    felt::{self, Cloth},
+};
+use std::{
+    f32::consts::PI,
+    sync::{Arc, Mutex},
+};
 
-use eframe::egui::{self, epaint::Vertex, pos2, vec2, Color32, Id, Mesh, Painter, Pos2, Shape, Stroke, TextureId};
+use eframe::egui::{self, epaint::Vertex, pos2, vec2, Color32, ColorImage, Id, Mesh, Painter, Pos2, Rect, Shape, Stroke, TextureHandle, TextureId, TextureOptions};
 
 use super::{
     draw::{self, ink, mix, rgb, rgba},
@@ -52,6 +58,76 @@ pub(in crate::shell::games) fn wall(painter: &Painter, places: &Places) {
 /// The table and the shoe.
 pub(in crate::shell::games) fn table(painter: &Painter, places: &Places) {
     add(painter, places, &built(painter, places).front);
+    if places.long {
+        surface(painter, places);
+    }
+}
+
+/// How long a size stands still before the felt is painted for it.
+const SETTLED: f64 = 0.15;
+
+#[derive(Default)]
+struct Surface {
+    /// The size asked for last, and since when.
+    wants: Option<([u32; 2], Cloth, f64)>,
+    painting: Option<([u32; 2], Cloth, std::sync::mpsc::Receiver<Option<Vec<u8>>>)>,
+    have: Option<([u32; 2], Cloth, Option<TextureHandle>)>,
+}
+
+/// The felt over the cloth: one picture, painted off the frame once the
+/// window has stopped changing size. Till then the last one is stretched.
+fn surface(painter: &Painter, places: &Places) {
+    let ctx = painter.ctx();
+    let outline = long_outline(places, -1.0, 0.0);
+    let cloth = Cloth {
+        outline: outline.iter().map(|p| [p.x, p.y]).collect(),
+        cx: places.cx,
+        top: places.yb,
+        bottom: places.vh - places.pick(12.0, 8.0) - places.rim - 1.0,
+        half: places.rx - 1.0,
+        q: places.r / 48.0,
+        focus: places.spot,
+    };
+    let [x, y, w, h] = cloth.bounds();
+    let area = places.area(Rect::from_min_size(pos2(x, y), vec2(w, h)));
+    let ppp = ctx.pixels_per_point();
+    let size = [(area.width() * ppp).round().max(1.0) as u32, (area.height() * ppp).round().max(1.0) as u32];
+    let kept = ctx.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<Surface>>>(Id::unique("full-table-felt")).clone());
+    let Ok(mut kept) = kept.lock() else { return };
+    let now = ctx.input(|i| i.time);
+    if let Some((size, cloth, painted)) = &kept.painting {
+        if let Ok(pixels) = painted.try_recv() {
+            let texture = pixels.map(|p| {
+                let image = ColorImage::from_rgba_premultiplied([size[0] as usize, size[1] as usize], &p);
+                ctx.load_texture("table-felt", image, TextureOptions::LINEAR)
+            });
+            kept.have = Some((*size, cloth.clone(), texture));
+            kept.painting = None;
+        }
+    }
+    let same = |a: &[u32; 2], c: &Cloth| *a == size && *c == cloth;
+    if !kept.have.as_ref().is_some_and(|h| same(&h.0, &h.1)) {
+        if !kept.wants.as_ref().is_some_and(|w| same(&w.0, &w.1)) {
+            kept.wants = Some((size, cloth.clone(), now));
+        }
+        let since = kept.wants.as_ref().map_or(now, |w| w.2);
+        // The first picture doesn't wait for the window to settle.
+        if kept.painting.is_none() && (kept.have.is_none() || now - since >= SETTLED) {
+            let (send, painted) = std::sync::mpsc::channel();
+            let (job, repaint) = (cloth.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                let _ = send.send(felt::paint(&job, size));
+                repaint.request_repaint();
+            });
+            kept.painting = Some((size, cloth.clone(), painted));
+        } else {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(SETTLED));
+        }
+    }
+    if let Some((_, _, Some(texture))) = &kept.have {
+        let painter = painter.with_clip_rect(places.rect.intersect(painter.clip_rect()));
+        painter.image(texture.id(), area, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    }
 }
 
 /// The printed rules, a board on the right of Igloo 21's table. `friends`: it
@@ -348,7 +424,7 @@ pub(in crate::shell::games) fn shadow(places: &Places, outline: &[Pos2]) -> Shap
     mesh(vertices, indices)
 }
 
-/// The table with no shoe and its edge in `color`, for a card game that is
+/// The table with its edge in `color`, for a card game that is
 /// not Igloo 21: Whiteout's edge takes the colour in play.
 pub(in crate::shell::games) fn table_edged(painter: &Painter, places: &Places, color: Color32) {
     type Kept = Arc<((Places, f32, Color32), Vec<Arc<Mesh>>)>;
@@ -363,7 +439,7 @@ pub(in crate::shell::games) fn table_edged(painter: &Painter, places: &Places, c
     add(painter, places, &kept.1);
 }
 
-/// `edged`: a felt line of that colour and no shoe.
+/// `edged`: a felt line of that colour.
 fn front(places: &Places, edged: Option<Color32>) -> Vec<Shape> {
     let (cx, cy, yb, rx, ry, rim) = (places.cx, places.cy, places.yb, places.rx, places.ry, places.rim);
     let screen = |line: &[Pos2]| line.iter().map(|p| places.at(*p)).collect::<Vec<_>>();
@@ -393,9 +469,6 @@ fn front(places: &Places, edged: Option<Color32>) -> Vec<Shape> {
     out.push(shaded(places, &felt, light, 28, |p| gradient(&pool, (p.distance(light) - 20.0) / (rx - 20.0))));
     out.push(edge(&felt, 1.6, edged.unwrap_or_else(|| rgba(0x7ff0_ff70))));
     out.push(edge(&outline(places, -10.0, 0.0), 1.0, edged.map_or_else(|| rgba(0x7ff0_ff1c), |c| c.gamma_multiply(0.2))));
-    if edged.is_none() && !places.shoeless {
-        shoe(places, &mut out);
-    }
     out
 }
 
@@ -467,25 +540,7 @@ fn long_front(places: &Places) -> Vec<Shape> {
     out.push(shaded(places, &felt, light, 28, |p| gradient(&pool, (p.distance(light) - 20.0) / (rx - 20.0))));
     out.push(edge(&felt, 1.6, rgba(0x7ff0_ff70)));
     out.push(edge(&long_outline(places, -10.0, 0.0), 1.0, rgba(0x7ff0_ff1c)));
-    if !places.shoeless {
-        shoe(places, &mut out);
-    }
     out
-}
-
-/// The shoe, a block of ice the cards come out of.
-fn shoe(places: &Places, out: &mut Vec<Shape>) {
-    let k = places.pick(1.0, 0.56);
-    let mut face = |points: &[(f32, f32)], fill: Color32, line: Color32| {
-        let at: Vec<Pos2> = points.iter().map(|&(u, v)| places.at(places.shoe + vec2(u, v) * k)).collect();
-        // Not convex: filled from its triangles' own corner.
-        out.push(mesh(at.iter().map(|p| (*p, fill)).collect(), (1..at.len() as u32 - 1).flat_map(|i| [0, i, i + 1]).collect()));
-        out.push(draw::closed(at, places.len(1.4), line));
-    };
-    let ice = rgb(0x8b97c6);
-    face(&[(-46.0, 6.0), (40.0, -40.0), (82.0, -34.0), (82.0, 0.0), (-2.0, 36.0), (-46.0, 30.0)], rgb(0x16244e), ice);
-    face(&[(-46.0, 6.0), (40.0, -40.0), (82.0, -34.0), (0.0, 13.0)], rgb(0x1b2d5e), ice);
-    face(&[(-58.0, 24.0), (-46.0, 12.0), (-6.0, 19.0), (-14.0, 36.0)], rgb(0x0d1034), ink::VIOLET);
 }
 
 /// Which layout of the ice is kept, for tests.

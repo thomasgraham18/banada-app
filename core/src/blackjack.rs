@@ -20,6 +20,8 @@ pub const DECKS: usize = 8;
 const CARDS: usize = 52 * DECKS;
 /// Shuffle once this many cards are gone (between hands).
 const CUT: usize = CARDS * 3 / 4;
+/// What `Table::left` reads when the cut card comes out.
+pub const CUT_LEFT: f32 = 1.0 - CUT as f32 / CARDS as f32;
 pub const MIN_BET: u32 = 5;
 pub const MAX_BET: u32 = 200;
 pub const MAX_HANDS: usize = 4;
@@ -511,6 +513,21 @@ impl Table {
     /// No hand has ever been dealt here.
     pub fn untouched(&self) -> bool {
         self.seed == 0
+    }
+
+    /// How much of the shoe is still in the box, 0 to 1.
+    pub fn left(&self) -> f32 {
+        1.0 - self.gone.min(CARDS) as f32 / CARDS as f32
+    }
+
+    /// The cut card is out: the next deal shuffles a fresh shoe first.
+    pub fn due(&self) -> bool {
+        self.seed != 0 && self.gone >= CUT
+    }
+
+    /// How many cards of this shoe are gone: tells one shoe's end from another's.
+    pub fn dealt(&self) -> usize {
+        self.gone
     }
 
     /// Every place's round, in the order they are dealt to and played.

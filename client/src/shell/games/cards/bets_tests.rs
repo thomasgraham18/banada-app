@@ -172,3 +172,16 @@ fn a_right_click_takes_the_top_chip_and_a_bet_dragged_off_goes_whole() {
     pressed(&mut b, &[Press::Undo]);
     assert_eq!(mains(&b), [0, 25, 0]);
 }
+
+#[test]
+fn a_side_bet_brings_the_smallest_chip_to_its_hand() {
+    let mut b = Bets::default();
+    pressed(&mut b, &[Press::Chip(2), Press::Tab(MIDDLE, 0)]);
+    assert_eq!((b.on[MIDDLE].main, b.on[MIDDLE].sides), (5, [25, 0, 0]));
+    pressed(&mut b, &[Press::Undo]);
+    assert_eq!(b.total(), 0);
+    // Not with too little for both, and not on an outer place before the middle.
+    assert_eq!(b.press(Press::Tab(MIDDLE, 0), 29), Some(Full::Side(MIDDLE, 0)));
+    assert_eq!(b.press(Press::Tab(2, 0), RICH), Some(Full::Ring(MIDDLE)));
+    assert_eq!(b.total(), 0);
+}

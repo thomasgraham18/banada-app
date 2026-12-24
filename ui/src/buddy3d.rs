@@ -14,7 +14,7 @@ use banada_core::{
     aura::Signature,
     buddy::{Glow, Species, Stage},
 };
-use eframe::egui::{mutex::Mutex, pos2, vec2, Color32, Context, Id, Painter, Pos2, Rect, Shape};
+use eframe::egui::{mutex::Mutex, pos2, vec2, Color32, Context, Id, Painter, Pos2, Rect, Shape, Vec2};
 
 use crate::{
     aura::{self, Edge, Stand},
@@ -23,7 +23,7 @@ use crate::{
     gpu::{self, Shot},
     lit, living,
     look::{self, LookAt},
-    model::{Held, Model, Paint, Put, Rgb, Stance, Stroke},
+    model::{Held, Model, Move, Paint, Put, Rgb, Stance, Stroke},
     model_files::{self, Figure, Villager},
     smooth::{self, Graphics},
     sprite::{self, Play, Pose},
@@ -558,6 +558,54 @@ pub(crate) fn paint_fitted(painter: &Painter, key: &str, d: Option<&Dressed>, pa
         Shot { layers, px, scale, foot, border, tint: fit.tint, edge: None, snow: 0.0, fine: gpu::fineness(px, scale * f.model.size), kind: gpu::Kind::Plain, rainbow, stars }
     });
     true
+}
+
+/// A buddy with something in its arms, as the one that swaps the card box at
+/// Igloo 21 has it: `height` points from its feet at `foot` to the top of it,
+/// turned by `yaw` (0 faces you, less than 0 to the left), `t` seconds into
+/// its `walk` or else standing, its arms `arms` of the way up (0 to 1).
+#[allow(clippy::too_many_arguments)]
+pub fn paint_carrier(painter: &Painter, d: &Dressed, foot: Pos2, height: f32, yaw: f32, walk: bool, t: f64, arms: f32) {
+    let Some(f) = figure(d) else { return };
+    let side = height / (f.model.bounds[3] / (SQUARE * f.model.size)).max(0.1);
+    let rect = Rect::from_min_size(pos2(foot.x - side / 2.0, foot.y - side * FEET), Vec2::splat(side));
+    let pad = side * room(d);
+    let clip = if walk { Play::Walk } else { Play::Idle }.clip();
+    // Twelfths are as fine as the eye tells them apart.
+    let arms = (arms.clamp(0.0, 1.0) * 12.0).round() / 12.0;
+    let w = worn(d, &f);
+    let things = things(&w);
+    let stance = |t: f32| {
+        let mut moves = Vec::new();
+        for (arm, fore, side) in [("arm_l", "arm_l_2", 1.0), ("arm_r", "arm_r_2", -1.0)] {
+            moves.push((arm, Move { turn: [-1.25 * arms, 0.0, -0.25 * arms * side], ..Move::default() }));
+            moves.push((fore, Move { turn: [-0.5 * arms, 0.0, 0.0], ..Move::default() }));
+        }
+        Stance { yaw, clip: Some((&f.moves, clip, t)), moves, without: &w.without, scarf: w.scarf, ..Stance::default() }
+    };
+    let paint = own_paint(d);
+    let key = format!("{}/carrier", who(d));
+    let length = f.moves.length(clip).map_or(1.0, f64::from);
+    let t = t.max(0.0) % length;
+    if live(painter) {
+        sprite::paint_live(painter, &key, pad, rect, Pose::default(), |px, off| {
+            let point = px[1] as f32 / (side + 2.0 * pad);
+            let foot = [px[0] as f32 / 2.0 + off[0], (pad + side * FEET) * point + off[1]];
+            let scale = side * point / SQUARE / f.model.size;
+            let held = f.model.hold(&stance(t as f32));
+            let layers = f.model.layers(&paint, &Stance { yaw, without: &w.without, scarf: w.scarf, ..Stance::default() }, &held, &things);
+            Shot { layers, px, scale, foot, border: paint.border, tint: ([0; 3], 0.0), edge: None, snow: 0.0, fine: gpu::fineness(px, scale * f.model.size), kind: gpu::Kind::Plain, rainbow: None, stars: Vec::new() }
+        });
+        return;
+    }
+    let step = (t * FRAMES) as u32;
+    sprite::paint_moving(painter, &key, &format!("{clip}{step}/{arms}/{yaw:.2}"), pad, rect, Pose::default(), |[wide, high]| {
+        let point = high as f32 / (side + 2.0 * pad);
+        let foot = [wide as f32 / 2.0, (pad + side * FEET) * point];
+        let mut stance = stance((f64::from(step) / FRAMES) as f32);
+        stance.worn = things.iter().map(|(m, put)| (&**m, *put)).collect();
+        Some(f.model.render(&paint, &stance, [wide as usize, high as usize], side * point / SQUARE / f.model.size, foot))
+    });
 }
 
 /// How wide a `picture` is whose square is `square` pixels.

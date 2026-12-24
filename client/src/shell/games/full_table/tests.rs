@@ -43,6 +43,7 @@ impl Table {
             ice::wall(ui.painter(), &places);
             scene.walrus(ui.painter(), &places);
             ice::table(ui.painter(), &places);
+            scene.shoe(ui.painter(), &places);
             let tab = |kind, name, says| TabLook { kind, name, says, chips: 0, won: None };
             let tabs = [tab(SideKind::Pairs, "Pairs", "Pairs rule"), tab(SideKind::Poker, "21+3", "Poker rule"), tab(SideKind::Bounty, "Bounty", "Bounty rule")];
             let look = PlaceLook { name: "Your bet", empty: false, tabs: Some(tabs), enabled: true };

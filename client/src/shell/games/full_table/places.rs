@@ -70,6 +70,8 @@ impl HandAt {
 pub(in crate::shell::games) enum Spot {
     /// The shells at the top right (`Places::purse`).
     Purse,
+    /// The top of your own stack, in units.
+    Stack(i32, i32),
     /// A chip of the rack.
     Rack(u8),
     /// Where the hand let go of chips it dragged, in units.
@@ -235,7 +237,7 @@ pub(in crate::shell::games) struct Places {
     pub act: f32,
     /// Units to a pixel of the drawing's picture of Mr. Walrus.
     pub wal: f32,
-    /// The shoe, in units.
+    /// The middle of the shoe's foot, in units.
     pub shoe: Pos2,
     /// Where chips to and from the purse go, in units. The drawing's place; a
     /// screen may put it where its own top row drew the shells.
@@ -292,7 +294,7 @@ impl Places {
             mine_w: pick(104.0, 76.0),
             act: pick(808.0, 500.0) + e,
             wal: pick(0.62, 0.385),
-            shoe: pos2(cx + pick(262.0, 158.0), pick(276.0, 160.0) + e),
+            shoe: pos2(cx + pick(279.0, 170.0), yb + pick(18.0, 11.0)),
             purse: pos2(vw - pick(160.0, 110.0), pick(60.0, 36.0)),
             shoeless: false,
             long: false,
@@ -315,11 +317,11 @@ impl Places {
         (p.title, p.clock, p.print) = (pick(268.0, 176.0) + e, pick(306.0, 202.0) + e, pick(360.0, 228.0) + e);
         p.head = pick(338.0, 214.0) + e;
         (p.dealer_y, p.dealer_w) = (pick(244.0, 154.0) + e, pick(60.0, 40.0));
-        (p.mine_y, p.mine_w) = (pick(378.0, 240.0) + e, pick(78.0, 54.0));
-        (p.spot, p.r) = (pick(598.0, 397.0) + e, pick(48.0, 34.0));
+        (p.mine_y, p.mine_w) = (pick(362.0, 229.0) + e, pick(92.0, 60.0));
+        (p.spot, p.r) = (pick(612.0, 405.0) + e, pick(48.0, 34.0));
         (p.rack, p.rack_d) = (pick(718.0, 486.0) + e, pick(76.0, 52.0));
         p.act = pick(790.0, 542.0) + e;
-        p.shoe = pos2(cx + pick(263.0, 163.0), p.yb - pick(26.0, 12.0) + pick(40.0, 22.0));
+        p.shoe = pos2(cx + pick(279.0, 170.0), p.yb + pick(31.0, 19.0));
         p.purse = pos2(p.vw - pick(170.0, 110.0), pick(60.0, 36.0));
         p
     }
@@ -392,6 +394,7 @@ impl Places {
     pub fn spot_at(&self, spot: Spot) -> Pos2 {
         match spot {
             Spot::Purse => self.purse,
+            Spot::Stack(x, y) => pos2(x as f32, y as f32),
             Spot::Rack(i) => self.rack_chip(usize::from(i)),
             Spot::Held(x, y) => pos2(x as f32, y as f32),
             Spot::RackMiddle => pos2(self.cx, self.rack),
@@ -523,7 +526,9 @@ impl Places {
     /// `open`: side by side where there is room.
     pub fn fan(&self, n: usize, x: f32, top: f32, w: f32, room: f32, open: bool) -> Fan {
         let gaps = n.saturating_sub(1);
-        let w = w.min(room / (1.0 + 0.3 * gaps as f32));
+        // Big while there is room, overlapping more before shrinking; a card
+        // is never stretched (it is 1.4 as high as it is wide).
+        let w = w.min((w * 0.7).max(room / (1.0 + 0.52 * gaps as f32))).min(room / (1.0 + 0.3 * gaps as f32));
         let step = (w * if open { 1.08 } else { 0.58 }).min((room - w) / gaps.max(1) as f32);
         Fan { x0: x - (w + step * gaps as f32) / 2.0, top, w, step, n }
     }
