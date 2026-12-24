@@ -343,7 +343,7 @@ fn main() {
             for (i, film) in films.iter().enumerate() {
                 for x in 0..side {
                     let from = &film[n][(y * side + x) * 4..][..4];
-                    let ground: [u32; 3] = if y as f32 > side as f32 * 0.88 { [0x14, 0x1f, 0x44] } else { [0x0b, 0x10, 0x2a] };
+                    let ground: [u32; 3] = [0x07, 0x0b, 0x1f];
                     let at = (i * side + x) * 3;
                     let clear = 255 - u32::from(from[3]);
                     for c in 0..3 {
