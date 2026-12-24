@@ -1,6 +1,7 @@
 //! Buttons, switches, fields, drop-downs and sliders.
 
 
+use crate::tip::Tip as _;
 use eframe::egui::{
     self, pos2, vec2, Align, Color32, CursorIcon, Rect, Response, Sense, Stroke, StrokeKind, UiBuilder,
 };
@@ -483,7 +484,7 @@ pub fn swatches(ui: &mut egui::Ui, k: K, all: &[(Color32, &str)], chosen: Option
             ui.painter().rect_stroke(rect, k.l(10.0), Stroke::new(k.l(1.5).max(1.0), edge), StrokeKind::Inside);
             ui.painter().circle_filled(rect.center(), k.l(8.0), *color);
             focus_ring(ui, k, &response, rect, 10.0);
-            if response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(*name).clicked() {
+            if response.on_hover_cursor(CursorIcon::PointingHand).tip(*name).clicked() {
                 clicked = Some(i);
             }
         }

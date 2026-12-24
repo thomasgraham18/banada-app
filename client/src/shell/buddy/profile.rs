@@ -8,6 +8,7 @@
 //! as a small strip; what is pressed comes back to the caller. `card` is the
 //! same as the modal a friend opens from the lineup on Home.
 
+use banada_ui::tip::Tip as _;
 use banada_core::{
     buddy::{Feat, NightBest, Standing},
     pc_card::PcCard,
@@ -555,7 +556,7 @@ fn buddy_on(ui: &mut egui::Ui, fit: Fit, card: Rect, x: f32, ground: f32, tall: 
     let hit = Rect::from_center_size(foot - vec2(0.0, own * 0.45), vec2(own * 0.8, own * 0.9));
     let response = ui.interact(hit, ui.scope_id().with("say-hi"), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Say hi"));
-    if response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Say hi").clicked() {
+    if response.on_hover_cursor(CursorIcon::PointingHand).tip_in(kit::pal::mint(), "Say hi").clicked() {
         state.play = MOVES[state.clicks % MOVES.len()];
         state.clicks += 1;
         state.since = ui.input(|i| i.time);
@@ -589,7 +590,7 @@ fn emblem(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, side: f32, standing: &Sta
     let response = ui.interact(rect, ui.scope_id().with("emblem"), Sense::hover());
     let words = levels::words(standing);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &words));
-    response.on_hover_text(words);
+    response.tip(words);
 }
 
 /// "Level 23" at the left and the rank at the right, their middle at `y`.
@@ -909,7 +910,7 @@ fn levels_link(ui: &mut egui::Ui, rect: Rect, foot: &Foot, pressed: &mut Option<
     }
     let response = ui.interact(rect, ui.scope_id().with("levels"), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "All about levels"));
-    if response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text("All about levels").clicked() {
+    if response.on_hover_cursor(CursorIcon::PointingHand).tip("All about levels").clicked() {
         *pressed = Some(Pressed::Levels);
     }
 }
@@ -1037,7 +1038,7 @@ fn paint_back(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData) -> bool 
                 if let Some(words) = shelf::paint_trophy(ui.painter(), art, word) {
                     let response = ui.interact(place, ui.scope_id().with(("trophy", i)), Sense::hover());
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
-                    response.on_hover_text(words);
+                    response.tip(words);
                 }
             }
             let line = Fit::new(row.min, fit.k);
@@ -1077,7 +1078,7 @@ fn paint_back(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData) -> bool 
                     art::paint_feat(ui.painter(), rect, feat, 1.0);
                     let words = format!("{}: {}", feat.label(), feat.how());
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
-                    response.on_hover_text(words);
+                    response.tip(words);
                 }
             });
         }
@@ -1103,7 +1104,7 @@ fn paint_back(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData) -> bool 
             let score = format!("PC, {}, {} of 1000", pc.tier(), pc.score());
             let response = say(ui, fit, &format!("{} · {} of 1000", pc.tier(), pc.score()), 17.0, kit::pal::mint());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &score));
-            response.on_hover_text("The graphics card counts most.");
+            response.tip("The graphics card counts most.");
         }
         if let Some(shells) = data.shells.filter(|s| *s > Shells::ZERO) {
             section(ui, fit, "Your shells");
@@ -1115,7 +1116,7 @@ fn paint_back(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData) -> bool 
                 kit::roll::switch(ui.ctx());
             }
             let hint = kit::roll::hint(ui.ctx());
-            response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!("{}\n{hint}", shells.words()));
+            response.on_hover_cursor(egui::CursorIcon::PointingHand).tip_amount(kit::pal::amber(), &shells.words(), "shells", hint);
         }
         if !data.friends_see.is_empty() {
             section(ui, fit, "What friends see");

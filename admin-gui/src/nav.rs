@@ -2,6 +2,7 @@
 //! their numbers and what waits on each, and at the foot whether the site is
 //! reachable, the compact switch and the version.
 
+use banada_ui::tip::Tip as _;
 use banada_ui::{
     self as kit, fit,
     panes::{faint, style::K, AM, BACK, CY, ER, MI, MUT, SEP, TX},
@@ -181,7 +182,7 @@ fn foot(app: &mut App, ui: &mut egui::Ui, k: K) {
         // Everything else about the site's server is in Setup.
         if app.ws.is_some() {
             let (color, words) = site(app);
-            if line(ui, k, color, words, true).on_hover_text("Setup, Your site").clicked() {
+            if line(ui, k, color, words, true).tip("Setup, Your site").clicked() {
                 app.go_to(Screen::Setup, Tab::Setup(SetupTab::Site));
             }
         }

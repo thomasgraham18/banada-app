@@ -30,7 +30,7 @@ mod test_control;
 mod test_village;
 mod wrapped;
 
-use crate::services::{card_sounds, clicks, place_sounds, voices};
+use crate::services::{card_sounds, clicks, place_sounds, table_music, voices};
 use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews, visit::Treat};
 use banada_ui::{self as kit, space, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
@@ -894,9 +894,11 @@ impl App {
         let settings = self.settings.get();
         let dances = !self.hidden && buddy::has_buddy(settings) && !settings.skip_buddy_dance;
         let shares = shares_song(settings);
+        // At a card table, so that its music can step back.
+        let playing_cards = !self.hidden && table_music::HAVE && !settings.skip_table_music && matches!(self.page, Page::Igloo21 | Page::Holdem);
         // While sharing a Jam, also to see when the music has stopped.
         let hosting = self.jam.link().is_some();
-        let listens = !crate::services::pretend::on() && (shares || hosting || (!self.hidden && (dances || settings.show_player)));
+        let listens = !crate::services::pretend::on() && (shares || hosting || (!self.hidden && (dances || settings.show_player || playing_cards)));
         self.media.listen(listens, self.hidden, || {
             let ctx = ctx.clone();
             Box::new(move || ctx.request_repaint())
@@ -1315,6 +1317,10 @@ impl eframe::App for App {
         let looking = ctx.input(|i| i.focused && i.viewport().minimized != Some(true));
         let notch = (looking && !s.skip_place_sounds).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         place_sounds::tick(ctx, notch);
+        // The tables' music steps back for whatever else plays on this PC.
+        let at_table = looking && !self.hidden && matches!(self.page, Page::Igloo21 | Page::Holdem);
+        let free = at_table && !s.skip_table_music && self.media.playing().is_none();
+        table_music::tick(ctx, free.then(|| s.music_volume.unwrap_or(card_sounds::USUAL_NOTCH)));
         let notch = (looking && !s.skip_voices).then(|| s.voice_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         voices::tick(ctx, notch, !s.skip_rude_surprise && !s.skip_unhinged);
         let asks = self.tray.as_ref().map(Tray::poll).unwrap_or_default();
@@ -1671,6 +1677,8 @@ impl eframe::App for App {
             }
             ctx.request_repaint();
         }
+
+        self.games.night_slip(&ctx, self.page);
 
         match nav {
             Some(Nav::Go(page)) => self.go(page),

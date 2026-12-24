@@ -1,6 +1,7 @@
 //! The Igloo tab: shells and treats to give or take, or to set exactly, and
 //! the Snow Market's things.
 
+use banada_ui::tip::Tip as _;
 use banada_core::{buddy::MAX_GIFT, shells::Shells};
 use banada_ui::{mono_bold, sticker::Sticker, Item};
 use eframe::egui::{self, pos2, vec2, Align, Rect, Sense, Stroke, StrokeKind};
@@ -82,7 +83,7 @@ pub fn draw(ui: &mut egui::Ui, s: &Shown, draft: &mut Draft) {
 
     let head = style::head_high(ui, k, "Shells and treats", "", 36.0);
     // What this page can know, for who wonders.
-    ui.interact(head, ui.scope_id().with("how-gifts-work"), Sense::hover()).on_hover_text(
+    ui.interact(head, ui.scope_id().with("how-gifts-work"), Sense::hover()).tip(
         "What you see is what their Banada last told the site. A gift arrives the next time their Banada is \
          open (within a minute), and counts once. Taking never goes below nothing, and only gifts show them a note.",
     );
@@ -233,7 +234,7 @@ fn shells_row(ui: &mut egui::Ui, k: K, draft: &mut Draft, who: &str, exact: bool
         // An older Banada takes a million at most.
         let at = ui.min_rect();
         ui.interact(Rect::from_min_max(pos2(at.left(), at.bottom() - k.l(62.0)), pos2(at.left() + k.l(200.0), at.bottom())), ui.scope_id().with("over-a-million"), Sense::hover())
-            .on_hover_text("A friend on a Banada older than the big gifts gets 1 million, or nothing until they update.");
+            .tip("A friend on a Banada older than the big gifts gets 1 million, or nothing until they update.");
     }
 }
 

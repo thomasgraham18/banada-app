@@ -1,6 +1,7 @@
 //! The board of The Walrus's Cut: draws a `View` and returns the move clicked, nothing
 //! else. The shared friends' table holds the game, online or solo.
 
+use banada_ui::tip::Tip as _;
 use banada_core::games_board::{cost, kit_cost, Event, For, Move, Phase, Space, View, BOARD, CARDS, SLED_FARE, SPOT_LIST, SUPPER};
 use banada_ui::igloo_art::Walrus;
 
@@ -429,7 +430,7 @@ fn purse(ui: &mut egui::Ui, view: &View, table: &Table, seat: usize) {
     let more = format!("{} spots, worth {}p in all{tab}", view.owned(seat), view.total(seat));
     ui.horizontal(|ui| {
         ui.label(RichText::new(format!("{}{}", if turn { "> " } else { "" }, name(table, seat))).color(colour(seat)));
-        ui.label(RichText::new(format!("{}p", p.cash)).color(if p.cash < 0 { kit::pal::amber() } else { kit::pal::text() })).on_hover_text(more);
+        ui.label(RichText::new(format!("{}p", p.cash)).color(if p.cash < 0 { kit::pal::amber() } else { kit::pal::text() })).tip(more);
     });
 }
 

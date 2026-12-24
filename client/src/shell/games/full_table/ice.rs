@@ -28,12 +28,13 @@ fn built(painter: &Painter, places: &Places) -> Arc<Built> {
     let id = Id::unique("full-table-ice");
     let pixels = painter.ctx().pixels_per_point();
     // The doorway too: Kings of the Ice stands a smaller one in the same room.
-    let same = |b: &Built| (b.places.rect, b.places.yb, b.places.arch) == (places.rect, places.yb, places.arch) && b.pixels == pixels;
+    let same = |b: &Built| (b.places.rect, b.places.yb, b.places.arch, b.places.long) == (places.rect, places.yb, places.arch, places.long) && b.pixels == pixels;
     if let Some(built) = painter.ctx().data(|d| d.get_temp::<Arc<Built>>(id)).filter(|b| same(b)) {
         return built;
     }
     let meshes = |shapes| draw::tessellate(painter, shapes).into_iter().map(Arc::new).collect();
-    let built = Arc::new(Built { places: *places, pixels, behind: meshes(behind(places)), front: meshes(front(places, None)) });
+    let table = if places.long { long_front(places) } else { front(places, None) };
+    let built = Arc::new(Built { places: *places, pixels, behind: meshes(behind(places)), front: meshes(table) });
     painter.ctx().data_mut(|d| d.insert_temp(id, built.clone()));
     built
 }
@@ -48,53 +49,55 @@ pub(in crate::shell::games) fn wall(painter: &Painter, places: &Places) {
     add(painter, places, &built(painter, places).behind);
 }
 
-/// The table and the shoe, and with `print` the words on the felt.
-pub(in crate::shell::games) fn table(painter: &Painter, places: &Places, print: bool) {
+/// The table and the shoe.
+pub(in crate::shell::games) fn table(painter: &Painter, places: &Places) {
     add(painter, places, &built(painter, places).front);
-    if print {
-        printed(painter, places, "BLACKJACK PAYS 3 TO 2", places.print, places.pick(20.0, 13.0), rgba(0x7f92_cf99));
-        if !places.small {
-            printed(painter, places, "THE WALRUS STANDS ON 17", places.print + 25.0, 12.5, rgba(0x7f92_cf80));
-        }
-    }
 }
 
-/// Words along a curve, printed on the table.
-fn printed(painter: &Painter, places: &Places, words: &str, y: f32, size: f32, color: Color32) {
-    let (radius, squash) = (places.rx * 1.25, 0.62);
-    let font = kit::mono_bold(places.len(size));
-    let glyphs: Vec<_> = words.chars().map(|c| painter.layout_no_wrap(c.to_string(), font.clone(), color)).collect();
-    // In units, with the air between letters.
-    let widths: Vec<f32> = glyphs.iter().map(|g| g.size().x / places.s + size * 0.16).collect();
-    let mut at = -widths.iter().sum::<f32>() / 2.0;
-    // Where each letter's middle goes, and how far it leans.
-    let placed: Vec<(Pos2, f32)> = widths
+/// The printed rules, a board on the right of Igloo 21's table. `friends`: it
+/// sits over the far right seat. `alpha`: it folds away when a hand needs the
+/// room.
+pub(in crate::shell::games) fn board(ui: &egui::Ui, places: &Places, friends: bool, alpha: f32) {
+    if alpha <= 0.0 {
+        return;
+    }
+    let painter = ui.painter();
+    let (x, top, wide) = places.board(friends);
+    let head = kit::mono_bold(places.label(places.pick(16.0, 11.5)));
+    let small = kit::mono_bold(places.label(places.pick(13.0, 9.5)));
+    let spacing = places.pick(0.1, 0.06);
+    let lines = [
+        ("Blackjack pays 3 to 2", &head, ink::BODY),
+        ("The Walrus stands on 17", &small, rgb(0x8294c8)),
+        ("Insurance pays 2 to 1", &small, rgb(0x8294c8)),
+    ];
+    let room = places.len(wide - 8.0);
+    let galleys: Vec<_> = lines
         .iter()
-        .map(|&wide| {
-            let t = (at + wide / 2.0) / radius;
-            at += wide;
-            (places.at(pos2(places.cx + radius * t.sin(), y - radius * squash * (1.0 - t.cos()))), -t * squash)
+        .map(|&(words, font, color)| {
+            let lay = |font: egui::FontId| {
+                painter.layout_job(kit::spaced_job(&words.to_uppercase(), font, color.gamma_multiply(alpha), spacing))
+            };
+            let galley = lay(font.clone());
+            if galley.size().x <= room {
+                return galley;
+            }
+            lay(egui::FontId::new(font.size * room / galley.size().x, font.family.clone()))
         })
         .collect();
-    // All letters in one go: each one's points come in turn.
-    let counts: Vec<usize> = glyphs.iter().map(|g| g.num_vertices).collect();
-    let shapes = glyphs.into_iter().zip(&placed).map(|(g, (middle, _))| Shape::galley(*middle - g.size() / 2.0, g, color)).collect();
-    let mut letters = counts.into_iter().zip(placed);
-    let (mut left, mut here) = (0, (Pos2::ZERO, 0.0));
-    for mut mesh in draw::tessellate(painter, shapes) {
-        for v in &mut mesh.vertices {
-            while left == 0 {
-                let Some((count, next)) = letters.next() else { break };
-                (left, here) = (count, next);
-            }
-            left = left.saturating_sub(1);
-            // Squashed flat first, then turned to the curve.
-            let (middle, lean) = here;
-            let (sin, cos) = lean.sin_cos();
-            let d = (v.pos - middle) * vec2(1.0, 0.86);
-            v.pos = middle + vec2(d.x * cos - d.y * sin, d.x * sin + d.y * cos);
-        }
-        painter.add(Shape::mesh(mesh));
+    let (pad, gap) = (places.len(places.pick(11.0, 7.0)), places.len(places.pick(7.0, 4.0)));
+    let tall = galleys.iter().map(|g| g.size().y).sum::<f32>() + 2.0 * gap + 2.0 * pad;
+    let area = egui::Rect::from_min_size(places.at(pos2(x - wide / 2.0, top)), vec2(places.len(wide), tall));
+    let round = places.len(12.0);
+    painter.rect(area, round, rgba(0x0b17_3899).gamma_multiply(alpha), Stroke::new(places.len(1.0), rgb(0x4b567f).gamma_multiply(alpha)), egui::StrokeKind::Inside);
+    let mut y = area.top() + pad;
+    for galley in galleys {
+        let size = galley.size();
+        painter.galley(pos2(area.center().x - size.x / 2.0, y), galley, ink::BODY);
+        y += size.y + gap;
+    }
+    if alpha > 0.5 {
+        crate::shell::games::tabletop::named(ui, area, "Blackjack pays 3 to 2. The Walrus stands on 17. Insurance pays 2 to 1.");
     }
 }
 
@@ -391,6 +394,80 @@ fn front(places: &Places, edged: Option<Color32>) -> Vec<Shape> {
     out.push(edge(&felt, 1.6, edged.unwrap_or_else(|| rgba(0x7ff0_ff70))));
     out.push(edge(&outline(places, -10.0, 0.0), 1.0, edged.map_or_else(|| rgba(0x7ff0_ff1c), |c| c.gamma_multiply(0.2))));
     if edged.is_none() && !places.shoeless {
+        shoe(places, &mut out);
+    }
+    out
+}
+
+/// The long table's outline: straight sides and round corners (`drawTable`),
+/// `o` units wider all round and `dy` further down.
+fn long_outline(places: &Places, o: f32, dy: f32) -> Vec<Pos2> {
+    let cx = places.cx;
+    let w = places.rx + o;
+    let top = places.yb - o * 0.35 + dy;
+    let foot = places.vh - places.pick(12.0, 8.0) - places.rim + o + dy;
+    let (r, c) = (40.0, places.pick(150.0, 96.0) + o);
+    let quad = |from: Pos2, mid: Pos2, to: Pos2| (1..=12).map(move |i| {
+        let t = i as f32 / 12.0;
+        from.lerp(mid, t).lerp(mid.lerp(to, t), t)
+    });
+    let cubic = |p: [Pos2; 4]| (1..=20).map(move |i| {
+        let t = i as f32 / 20.0;
+        let (a, b, d) = (p[0].lerp(p[1], t), p[1].lerp(p[2], t), p[2].lerp(p[3], t));
+        a.lerp(b, t).lerp(b.lerp(d, t), t)
+    });
+    let mut points: Vec<Pos2> = (0..=24).map(|i| pos2(cx - w + r + 2.0 * (w - r) * i as f32 / 24.0, top)).collect();
+    points.extend(quad(pos2(cx + w - r, top), pos2(cx + w, top), pos2(cx + w, top + r)));
+    points.push(pos2(cx + w, foot - c));
+    points.extend(cubic([pos2(cx + w, foot - c), pos2(cx + w, foot - c * 0.45), pos2(cx + w - c * 0.45, foot), pos2(cx + w - c, foot)]));
+    points.push(pos2(cx - w + c, foot));
+    points.extend(cubic([pos2(cx - w + c, foot), pos2(cx - w + c * 0.45, foot), pos2(cx - w, foot - c * 0.45), pos2(cx - w, foot - c)]));
+    points.push(pos2(cx - w, top + r));
+    let mut last: Vec<Pos2> = quad(pos2(cx - w, top + r), pos2(cx - w, top), pos2(cx - w + r, top)).collect();
+    last.pop();
+    points.extend(last);
+    points
+}
+
+fn long_front(places: &Places) -> Vec<Shape> {
+    let (cx, yb, rx, rim) = (places.cx, places.yb, places.rx, places.rim);
+    let bottom = places.vh - places.pick(12.0, 8.0);
+    let screen = |line: &[Pos2]| line.iter().map(|p| places.at(*p)).collect::<Vec<_>>();
+    let edge = |line: &[Pos2], width: f32, color: Color32| draw::closed(screen(line), places.len(width), color);
+    let deep = places.pick(22.0, 12.0);
+    let side = long_outline(places, rim, deep);
+    let mut out = vec![shadow(places, &side), draw::filled(screen(&side), rgb(0x080e26)), edge(&side, 1.2, rgba(0x5d67_9299))];
+    let low = bottom - rim;
+    let top = long_outline(places, rim, 0.0);
+    let down = [(0.0, rgb(0x0d1737)), (1.0, rgb(0x16244e))];
+    out.push(shaded(places, &top, pos2(cx, (yb + low) / 2.0), 8, |p| gradient(&down, (p.y - yb) / (bottom - yb))));
+    out.push(edge(&top, 1.5, rgb(0x8b97c6)));
+    // The rim is cut from snow blocks, like the wall.
+    let cut = Stroke::new(places.len(1.2), rgba(0x5d67_92b0));
+    let (step, corner) = (places.pick(92.0, 62.0), places.pick(150.0, 96.0));
+    let line = |a: Pos2, b: Pos2| Shape::line_segment([places.at(a), places.at(b)], cut);
+    let mut y = yb + step;
+    while y < low - corner {
+        for d in [-1.0, 1.0] {
+            out.push(line(pos2(cx + d * rx, y), pos2(cx + d * (rx + rim), y)));
+        }
+        y += step;
+    }
+    let mut at = step / 2.0;
+    while at < rx - corner {
+        for d in [-1.0, 1.0] {
+            out.push(line(pos2(cx + d * at, low), pos2(cx + d * at, low + rim)));
+        }
+        at += step;
+    }
+    // The felt: deepest at its edges.
+    let felt = long_outline(places, 0.0, 0.0);
+    let light = pos2(cx, yb + (low - yb) * 0.55);
+    let pool = [(0.0, rgb(0x10275a)), (0.6, rgb(0x0c1b43)), (1.0, rgb(0x091231))];
+    out.push(shaded(places, &felt, light, 28, |p| gradient(&pool, (p.distance(light) - 20.0) / (rx - 20.0))));
+    out.push(edge(&felt, 1.6, rgba(0x7ff0_ff70)));
+    out.push(edge(&long_outline(places, -10.0, 0.0), 1.0, rgba(0x7ff0_ff1c)));
+    if !places.shoeless {
         shoe(places, &mut out);
     }
     out

@@ -519,7 +519,7 @@ mod tests {
         (1..200)
             .find_map(|round| {
                 let (seal, salt) = (Secret::new(secret).seal(round), 9);
-                let proof = Proof { round, seal, secret: "07".repeat(32), seats: vec![Seated { seat: 2, bet: 5, salt: Some(salt) }], plays: vec![Played { beat: 1, seat: 2, play: Play::Stand }] };
+                let proof = Proof { round, seal, secret: "07".repeat(32), seats: vec![Seated { seat: 2, bet: 5, salt: Some(salt), bust: false }], plays: vec![Played { beat: 1, seat: 2, play: Play::Stand }] };
                 let promise = Promise { round, seal, seat: 2, bet: 5, salt };
                 fair::verify(&promise, &proof).ok().map(|_| Kept { proof, promise, broken: None, at: 1_800_000_000 })
             })

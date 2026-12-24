@@ -13,6 +13,22 @@ fn pack_sounds() {
     pack_places(folder.as_deref());
     pack_voices(folder.as_deref());
     pack_clicks(folder.as_deref());
+    pack_music(folder.as_deref());
+}
+
+/// `music.rs`: the card tables' tracks, `music/table-1.ogg` and on.
+fn pack_music(folder: Option<&Path>) {
+    let music = folder.map(|f| f.join("music")).filter(|f| f.is_dir());
+    if let Some(music) = &music {
+        println!("cargo:rerun-if-changed={}", music.display());
+    }
+    let tracks: Vec<String> = (1..=8)
+        .filter_map(|n| {
+            let path = music.as_ref()?.join(format!("table-{n}.ogg"));
+            path.is_file().then(|| packed(&path))
+        })
+        .collect();
+    generated("music.rs", format!("const MUSIC: &[&[u8]] = &[{}];\n", tracks.join(", ")));
 }
 
 /// `clicks.rs`: the takes of the button tap, `clicks/key-1.ogg` and on.

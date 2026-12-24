@@ -1,6 +1,7 @@
 //! "Deal them yourself": the controls, the line settling on the math and what
 //! the run has counted.
 
+use banada_ui::tip::Tip as _;
 use super::*;
 
 /// The chart reaches this far above and below the math.
@@ -152,7 +153,7 @@ impl Fair {
         if let Some(pointer) = response.hover_pos() {
             if let Some(&(hands, share)) = shown.iter().min_by(|a, b| (at_x(a.0) - pointer.x).abs().total_cmp(&(at_x(b.0) - pointer.x).abs())) {
                 painter.circle_stroke(pos2(at_x(hands), at_y(share)), fit.len(10.0).max(4.0), Stroke::new(1.5, pal::warm_white()));
-                response.on_hover_text_at_pointer(format!("{} hands: {}. The math: {}.", count(hands), percent(share), percent(math)));
+                response.tip_at_pointer(format!("{} hands: {}. The math: {}.", count(hands), percent(share), percent(math)));
             }
         }
         top + tall
@@ -204,7 +205,7 @@ impl Fair {
             let under = top + 14.0 + size + 16.0;
             fit.words(&painter, left, under, Align::Min, text, 19.0, 0.0, pal::muted(), each, name);
             fit.words(&painter, left, under + 24.0, Align::Min, mono, 18.0, 0.0, pal::muted(), each, &format!("The math {}", said[0]));
-            response.on_hover_text(told);
+            response.tip(told);
         };
         cell(ui, 0, 0, 188.0, 60.0, kit::accent(), large);
         let mut last = 1;

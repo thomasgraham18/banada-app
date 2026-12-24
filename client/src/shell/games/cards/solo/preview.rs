@@ -33,7 +33,7 @@ impl Cards {
             };
             s.table.beside = vec![beside([0, 12]), beside([9, 29])];
             s.table.spots = vec![2, 1, 0];
-            rules::set_sides(s, [0, 10, 0]);
+            rules::set_sides(s, [0, 10, 0], super::super::third_now());
             if over {
                 while s.table.playing() {
                     rules::stand(s);

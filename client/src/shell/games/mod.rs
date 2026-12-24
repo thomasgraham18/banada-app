@@ -24,6 +24,7 @@ pub mod room;
 mod row;
 mod village;
 
+use banada_ui::tip::Tip as _;
 use banada_core::shells::Shells;
 use std::time::Duration;
 
@@ -289,6 +290,13 @@ impl Games {
         }
     }
 
+    /// "That's me for tonight", over whatever page you went to from Igloo 21.
+    pub fn night_slip(&mut self, ctx: &egui::Context, page: Page) {
+        if page != Page::Igloo21 && self.cards.slip.as_mut().is_some_and(|slip| !slip.show(ctx)) {
+            self.cards.slip = None;
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn show(&mut self, page: Page, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &[Friend], rides: &[NightBest], notes: &mut Notifications, moves: bool) -> Option<Nav> {
         let stall = self.stall.shelf();
@@ -425,6 +433,10 @@ impl Games {
             friends.test_decks();
         }
         self.cards.preview(&words, &mut self.igloo, settings, friends);
+        // `night`, `night-loose`: tonight's card from Igloo 21, over the page.
+        if let Some(word) = words.iter().find(|w| matches!(**w, "night" | "night-loose")) {
+            self.cards.slip = Some(cards::tonight::Slip::made_up(*word == "night-loose"));
+        }
         self.pulse.preview(&words);
         let days = settings.get().buddy.days;
         let bricks = self.bricks.preview(&words, &mut self.igloo, days).then_some(Page::Bricks);
@@ -531,7 +543,7 @@ pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
     if response.clicked() {
         kit::roll::switch(ui.ctx());
     }
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(kit::roll::hint(ui.ctx()));
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).tip(kit::roll::hint(ui.ctx()));
     let at = pos2(rect.left() + 11.0, rect.center().y);
     igloo_art::paint_shell(ui.painter(), Rect::from_center_size(at, Vec2::splat(22.0)));
     let words = Rect::from_min_size(pos2(rect.left() + 28.0, rect.center().y - laid.size.y / 2.0), laid.size);
@@ -722,18 +734,23 @@ fn picture_size(page: Page, narrow: bool) -> (f32, f32) {
     match page {
         Page::Bricks => wide_of(Sticker::BrickStack, if narrow { 42.0 } else { 52.0 }),
         Page::Pantry => wide_of(Sticker::TreatJarFull, if narrow { 42.0 } else { 52.0 }),
+        Page::GameNight => wide_of(Sticker::Igloo21, if narrow { 42.0 } else { 52.0 }),
         _ => wide_of(Sticker::MarketStall, if narrow { 42.0 } else { 52.0 }),
     }
 }
 
-/// Brick by Brick and the two shops in one slim bar at the sheet's unit (0, 0), the
+/// Brick by Brick, Games and the two shops in one slim bar at the sheet's unit (0, 0), the
 /// same on each of them, with the purse against the right edge of `width`
-/// units: a click swaps what is under it. The buddy and the game room have signs
-/// of their own on the post. Beside a purse too long for the names, only the
+/// units: a click swaps what is under it. The buddy has a sign of its own on the
+/// post; Games goes where the post's Games sign does, and is lit all through the
+/// game room. Beside a purse too long for the names, only the
 /// chosen place keeps its. A place that isn't open yet is dim and says when it
 /// opens under the pointer. Takes no room: it is `bar_height(width)` tall.
 pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: Page, who: &Who, purse: Option<&Purse>) -> Option<Nav> {
-    let places: Vec<(Page, &str)> = PLACES.iter().map(|(page, name, _)| (*page, *name)).filter(|(page, _)| *page != Page::Levels && !IN_THE_ROOM.contains(page)).collect();
+    let mut places: Vec<(Page, &str)> = PLACES.iter().map(|(page, name, _)| (*page, *name)).filter(|(page, _)| *page != Page::Levels && !IN_THE_ROOM.contains(page)).collect();
+    let after_bricks = places.iter().position(|(page, _)| *page == Page::Bricks).map_or(0, |i| i + 1);
+    places.insert(after_bricks, (Page::GameNight, "Games"));
+    let lit = |page: Page| page == here || (page == Page::GameNight && IN_THE_ROOM.contains(&here));
     let small = width < NARROW_BAR;
     let height = bar_height(width);
     // Measured with every name, then again with only the chosen one's.
@@ -741,7 +758,7 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
         let spots: Vec<Spot> = places
             .iter()
             .map(|&(page, name)| {
-                let chosen = page == here;
+                let chosen = lit(page);
                 let words = (!narrow || chosen).then(|| {
                     let font = fit.font(mono_bold, if narrow { 16.0 } else { 17.0 });
                     ui.painter().layout_job(kit::spaced_job(&name.to_uppercase(), font, kit::pal::muted(), 0.12))
@@ -785,7 +802,7 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
         x = rect.right();
         let open = who.opened.has(page);
         let enabled = open && ui.is_enabled();
-        let chosen = page == here;
+        let chosen = lit(page);
         let response = ui.interact(rect, ui.scope_id().with(("place", i)), if enabled { Sense::click() } else { Sense::hover() });
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, chosen, name));
         let color = place_color(page);
@@ -806,6 +823,7 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
         match page {
             Page::Bricks => kit::sticker::paint_in(painter, kit::sticker::fitted(art, Sticker::BrickStack, 0.5), Sticker::BrickStack, sprite::Pose { alpha, ..Default::default() }),
             Page::Pantry => pictures::pantry(painter, art, tint),
+            Page::GameNight => kit::sticker::paint_in(painter, kit::sticker::fitted(art, Sticker::Igloo21, 0.5), Sticker::Igloo21, sprite::Pose { alpha, ..Default::default() }),
             _ => pictures::market(painter, art, tint),
         }
         if let Some(words) = &spot.words {
@@ -832,9 +850,13 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
             response.clone().on_hover_cursor(CursorIcon::PointingHand);
         }
         if let Some(hint) = hint {
-            response.on_hover_text(hint);
+            response.tip(hint);
         }
-        if pressed && page != here {
+        // Games leads back to the list from a table too, as the post's sign does.
+        if pressed && (page != here || page == Page::GameNight) {
+            if page == Page::GameNight {
+                to_all_games(ui.ctx());
+            }
             nav = Some(Nav::Go(page));
         }
     }

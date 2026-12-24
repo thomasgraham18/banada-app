@@ -2,6 +2,7 @@
 //! another player is playing or paused on this PC (`services::media`). It only
 //! draws and says what was pressed; the shell passes that on.
 
+use banada_ui::tip::Tip as _;
 use std::time::{Duration, Instant};
 
 use banada_ui::{self as kit, space, Icon};
@@ -169,9 +170,9 @@ fn button(ui: &mut egui::Ui, rect: Rect, icon: Icon, label: &str, enabled: bool,
         painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::accent()), StrokeKind::Outside);
     }
     let response = if enabled {
-        response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label)
+        response.on_hover_cursor(egui::CursorIcon::PointingHand).tip(label)
     } else {
-        response.on_hover_text("This player doesn't allow that")
+        response.tip("This player doesn't allow that")
     };
     enabled && response.clicked()
 }
@@ -197,7 +198,7 @@ fn voice_button(ui: &mut egui::Ui, rect: Rect, busy: bool) -> bool {
     }
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text("Banada Bot plays this in the Discord voice channel you're in, and your player pauses")
+        .tip_titled(kit::accent(), "Play in voice", "Banada Bot plays it in your voice channel.\nYour player pauses.")
         .clicked()
 }
 
@@ -222,7 +223,7 @@ fn jam_button(ui: &mut egui::Ui, rect: Rect, hosting: bool) -> bool {
     } else {
         "In Spotify: Start a Jam, Invite, copy the link. Then press this and friends can join."
     };
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(hover).clicked()
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).tip(hover).clicked()
 }
 
 impl Player {
@@ -348,9 +349,9 @@ impl Player {
         }
         response.widget_info(|| egui::WidgetInfo::slider(enabled, f64::from(percent), "Volume"));
         if enabled {
-            response.on_hover_cursor(egui::CursorIcon::ResizeVertical).on_hover_text(format!("Volume: {percent}%"));
+            response.on_hover_cursor(egui::CursorIcon::ResizeVertical).tip(format!("Volume: {percent}%"));
         } else {
-            response.on_hover_text("Banada can't find this player's volume");
+            response.tip("Banada can't find this player's volume");
         }
         (media::percent(level) != media::percent(was)).then_some(Command::Volume(level))
     }
@@ -393,7 +394,7 @@ impl Player {
         let whole = if track.artist.is_empty() { track.title.clone() } else { format!("{} by {}", track.title, track.artist) };
         let response = ui.interact(rect, ui.scope_id().with("player-song"), Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &whole));
-        response.on_hover_text(note.map_or(whole, str::to_owned));
+        response.tip(note.map_or(whole, str::to_owned));
     }
 
     /// The times and the line between them; pressing or dragging it seeks.

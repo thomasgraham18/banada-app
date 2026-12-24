@@ -1,6 +1,7 @@
 //! The drives as bars of bricks: only what has really been measured has a
 //! brick of its own, the rest in use is "Everything else".
 
+use banada_ui::tip::Tip as _;
 use std::path::{Component, Path, Prefix};
 
 use banada_core::pc::Disk;
@@ -152,7 +153,7 @@ fn drive(ui: &mut Ui, size: Size, disk: &Disk, parts: &[(String, u64)]) {
             None => dashed(painter, brick, size, if on { kit::pal::text() } else { kit::look().line }),
         }
         pieces::focus_ring(painter, size, brick, &response);
-        response.on_hover_text(name);
+        response.tip(name);
     }
     ui.add_space((size.px(9.0) - ui.spacing().item_spacing.y).round());
     ui.horizontal_wrapped(|ui| {

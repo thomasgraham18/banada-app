@@ -2,6 +2,7 @@
 //! walks her rounds by the lanterns; by day she sleeps. A click rolls her over
 //! for a belly rub and she says one of her lines. Never a pop-up.
 
+use banada_ui::tip::Tip as _;
 use std::time::{Duration, Instant};
 
 use banada_ui::{igloo_art, smooth};
@@ -98,7 +99,7 @@ impl Keeper {
             self.next = (self.next + 1) % SAYS.len();
             ui.ctx().request_repaint();
         }
-        response.on_hover_text("Ellie Mae, keeper of Banada");
+        response.tip("Ellie Mae, keeper of Banada");
         let speaking = self.rubbed.filter(|(at, ..)| at.elapsed() < SPEAKS)?;
         ui.ctx().request_repaint_after(SPEAKS.saturating_sub(speaking.0.elapsed()));
         // Her first words are the first line.

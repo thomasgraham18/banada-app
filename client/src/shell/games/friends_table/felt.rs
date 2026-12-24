@@ -6,9 +6,8 @@
 use banada_ui::{self as kit, sprite::Play as Move_};
 
 use super::*;
-use banada_core::odds::by_the_book;
 use crate::shell::games::{
-    full_table::{book_words, ice, labels, rack, Move, Pile, Places, Width},
+    full_table::{ice, labels, rack, spot, Cover, Move, Pile, Places, Width},
     tabletop::{self as top, Type, LEAST_LABEL, LEAST_WORDS},
 };
 
@@ -72,6 +71,8 @@ pub(super) struct Felt<'a> {
     pub time: f64,
     /// Between rounds: the cards are off the table.
     pub bare: bool,
+    /// How much of the clock is left, while one runs.
+    pub clock: Option<f32>,
 }
 
 pub(super) fn gain_color(gain: i64) -> Color32 {
@@ -105,38 +106,40 @@ pub(super) fn paragraph(ui: &egui::Ui, places: &Places, x: f32, y: f32, room: f3
 pub(super) fn room(ui: &egui::Ui, places: &Places, show: &mut show::Show, print: bool) {
     ice::wall(ui.painter(), places);
     show.scene.walrus(ui.painter(), places);
-    ice::table(ui.painter(), places, print);
+    ice::table(ui.painter(), places);
+    if print {
+        ice::board(ui, places, true, 1.0);
+    }
 }
 
-/// Where a friend's cards lie round: the seat's own place, or the middle.
+/// The top middle of a friend's cards: the seat's own place, or yours.
 fn anchor(places: &Places, slot: Option<usize>) -> Pos2 {
-    slot.map_or_else(|| pos2(places.cx, places.spot - places.pick(70.0, 46.0)), |i| places.seat(i).1)
+    slot.map_or_else(|| pos2(places.cx, places.mine_y), |i| places.seat(i).cards)
 }
 
 /// Where a friend's buddy has its feet.
 fn feet(places: &Places, slot: Option<usize>) -> Pos2 {
-    // On the small table your own corner has no room under it for a name.
-    let own = || if places.small { pos2(places.cx - 80.0, places.spot + 18.0) } else { places.spot_at(crate::shell::games::full_table::Spot::Me) };
-    slot.map_or_else(own, |i| places.seat(i).0)
+    // Looking on at a full table, the fifth stands where you would.
+    slot.map_or_else(|| places.me(true).0, |i| places.seat(i).buddy)
 }
 
 /// A friend's small cards, in units: a row for one hand, two across after a
 /// split, two rows for three or four. `counts`: the cards of each hand.
 pub(super) fn friend_cards(places: &Places, slot: Option<usize>, counts: &[usize]) -> Vec<Vec<Rect>> {
-    let at = anchor(places, slot);
+    let top = anchor(places, slot);
     if counts.len() <= 1 {
         let n = counts.first().copied().unwrap_or(0);
-        let cw = places.pick(40.0_f32, 27.0);
-        let step = (cw * 0.62).min(cw * 1.9 / n.saturating_sub(1).max(1) as f32);
-        let x = at.x - (cw + step * n.saturating_sub(1) as f32) / 2.0;
-        let y = at.y - places.pick(42.0, 28.0);
-        return vec![(0..n).map(|i| Rect::from_min_size(pos2(x + step * i as f32, y), vec2(cw, cw * TALL))).collect()];
+        let fan = friend_fan(places, slot, n);
+        return vec![(0..n).map(|i| fan.rect(i)).collect()];
     }
+    let at = top + vec2(0.0, places.pick(31.0, 21.0));
     let cw = places.pick(27.0_f32, 18.0);
     let (ch, cell, gap) = (cw * TALL, places.pick(60.0_f32, 40.0), places.pick(4.0, 3.0));
     let rows = counts.len().div_ceil(2);
-    // The lowest row ends over the pile.
-    let top_y = at.y + places.pick(14.0, 9.0) - rows as f32 * (ch + gap);
+    // The lowest row ends over the pile. A near seat's rows go down instead,
+    // out of the way of the far seat above it.
+    let near = matches!(slot, Some(0 | 3));
+    let top_y = if near { top.y } else { at.y + places.pick(14.0, 9.0) - rows as f32 * (ch + gap) };
     counts
         .iter()
         .enumerate()
@@ -151,6 +154,12 @@ pub(super) fn friend_cards(places: &Places, slot: Option<usize>, counts: &[usize
         .collect()
 }
 
+/// The fan of a friend's one hand of `n` cards.
+fn friend_fan(places: &Places, slot: Option<usize>, n: usize) -> crate::shell::games::full_table::Fan {
+    let top = anchor(places, slot);
+    places.fan(n, top.x, top.y, places.pick(44.0, 30.0), places.pick(124.0, 86.0), false)
+}
+
 impl Felt<'_> {
     /// His cards, and what they come to. A back stands for the card the site
     /// hasn't shown.
@@ -160,14 +169,18 @@ impl Felt<'_> {
         if n == 0 || self.bare {
             return;
         }
+        let fan = p.dealer_fan(n);
+        let mut here = Vec::new();
         for i in 0..n {
-            let known = answer.walrus.get(i).filter(|_| i != 1 || self.cloth.open);
-            show.scene.card(ui.painter(), p, (self.cloth.round, SEATS, 0, i), p.dealer_card(n, i), known.copied(), false);
+            let known = answer.walrus.get(i).filter(|_| i != 1 || self.cloth.open).copied();
+            if show.scene.card_covered(ui.painter(), p, (self.cloth.round, SEATS, 0, i), p.dealer_card(n, i), known, false, Cover::of(&fan, i)) {
+                here.extend(known);
+            }
         }
-        let seen: Vec<Card> = answer.walrus.iter().copied().take(if self.cloth.open { n } else { n.min(1) }).collect();
-        if !seen.is_empty() {
+        if !here.is_empty() {
             let says = if answer.over && self.cloth.open { "Walrus has" } else { "Walrus shows" };
-            labels::dealer_total(ui, p, n, says, &words::total_words(&seen));
+            let live = !answer.over && (!self.cloth.open || rules::total(&here).0 < 17);
+            labels::total_badge(ui, p, &fan, &here, live, false, says);
         }
     }
 
@@ -258,6 +271,9 @@ impl Felt<'_> {
             let lying = show.friend(i, slot, if chair.show { 0 } else { staked }, self.bare, lost);
             let say = amounts(chair, self.bare);
             let spot = show::chip_spot(slot);
+            if slot.is_some() {
+                spot::friend_ring(ui.painter(), p, p.spot_at(spot));
+            }
             show.scene.pile(ui.painter(), p, Pile::Seat(i as u8), lying.into(), spot, Width::SEAT, &|n| say(n), p.small);
             if lying > 0 {
                 let at = p.at(p.spot_at(spot));
@@ -268,15 +284,28 @@ impl Felt<'_> {
 
         // Their cards.
         let counts: Vec<usize> = if self.bare { Vec::new() } else { self.cloth.hands[i].iter().map(Vec::len).collect() };
+        let playing = dealt && !answer.over && lies && !chair.ready && (chair.asks || answer.phase == Phase::Picking && chair.active().is_some());
         if !counts.is_empty() {
             let split = counts.len() > 1;
             let mine = show.scene.look;
             show.scene.look = face.cards.unwrap_or(mine);
-            for (h, (cards, places)) in self.cloth.hands[i].iter().zip(friend_cards(p, slot, &counts)).enumerate() {
-                let faded = dim || split && !answer.over && !(dealt && lies && chair.active() == Some(h));
-                for ((card, id), rest) in cards.iter().zip(&self.cloth.ids[i][h]).zip(places) {
-                    show.scene.card(ui.painter(), p, (self.cloth.round, i, 1, *id as usize), rest, Some(*card), faded);
+            for (h, (cards, rects)) in self.cloth.hands[i].iter().zip(friend_cards(p, slot, &counts)).enumerate() {
+                let turn = !answer.over && dealt && lies && chair.active() == Some(h);
+                let faded = dim || split && !answer.over && !turn;
+                let fan = friend_fan(p, slot, cards.len());
+                let mut here = Vec::new();
+                for (c, ((card, id), rest)) in cards.iter().zip(&self.cloth.ids[i][h]).zip(&rects).enumerate() {
+                    let cover = if split { Cover::No } else { Cover::of(&fan, c) };
+                    if show.scene.card_covered(ui.painter(), p, (self.cloth.round, i, 1, *id as usize), *rest, Some(*card), faded, cover) {
+                        here.push(*card);
+                    }
                 }
+                let Some(last) = rects.last() else { continue };
+                // Its total on the last card's corner.
+                let of_these = crate::shell::games::full_table::Fan { x0: last.left(), top: last.top(), w: last.width(), step: 0.0, n: 1 };
+                let live = dealt && !answer.over && chair.hands.get(h).is_some_and(|h| !h.done);
+                let name = if split { format!("{}'s hand {}", face.pal, h + 1) } else { format!("{} has", face.pal) };
+                labels::total_badge(ui, p, &of_these, &here, live, faded, &name);
             }
             show.scene.look = mine;
         }
@@ -284,35 +313,39 @@ impl Felt<'_> {
         // The buddy, the name, and what goes on.
         let foot = feet(p, slot);
         if let Some(d) = &face.buddy {
-            let size = p.pick(112.0, 74.0);
+            let size = p.pick(96.0, 62.0);
             let won = gain.filter(|g| *g > 0).map(|_| show.won_since(answer.round));
-            self.buddy(ui, d, i, chair, foot + vec2(0.0, 0.05 * size), 0.76 * size, matches!(slot, Some(0 | 1)) || slot.is_none(), won.flatten());
+            self.buddy(ui, d, i, chair, foot + vec2(0.0, 0.05 * size), 0.76 * size, matches!(slot, Some(0 | 1)), won.flatten());
         }
         let fade = |c: Color32| if dim { c.gamma_multiply(0.55) } else { c };
         // As wide as drawn, or what the page's edge leaves.
-        let room = (2.0 * foot.x.min(p.vw - foot.x) - 8.0).min(if slot.is_none() { 160.0 } else { 140.0 });
-        let y = foot.y + p.pick(4.0, 2.0);
-        let (big, little) = (p.pick(15.0, 12.5), p.pick(14.0, 12.0));
-        self.name(ui, face, pos2(foot.x, y + big * 0.65), room, fade(kit::pal::warm_white()), i);
+        let room = (2.0 * foot.x.min(p.vw - foot.x) - 8.0).min(110.0);
+        let y = foot.y + p.pick(5.0, 2.0);
+        let (big, little) = (p.pick(14.0, 12.0), p.pick(13.0, 11.0));
+        self.name(ui, face, pos2(foot.x, y + big * 0.65), room, fade(if playing { kit::pal::mint() } else { kit::pal::warm_white() }), i);
 
-        let totals: Vec<String> = self.cloth.hands[i].iter().filter(|h| !h.is_empty() && !self.bare).map(|h| words::total_words(h)).collect();
-        let has = (!totals.is_empty()).then(|| format!("has {}", totals.join(" · ")));
-        let mut lines = on_it(chair, gain, has);
-        // Ready or still picking: never what was picked.
-        if !self.bare {
-            lines.extend(match () {
-                _ if chair.gone => None,
-                _ if chair.away => Some(("Away".to_owned(), kit::pal::muted())),
-                _ if dealt && chair.ready => Some(("Ready".to_owned(), kit::pal::mint())),
-                _ if dealt && lies && (chair.asks || answer.phase == Phase::Picking && chair.active().is_some()) => Some(("Picking...".to_owned(), kit::accent())),
-                _ => None,
-            });
+        let mut lines = on_it(chair, gain, None);
+        // With cards out: ready or still picking, never what was picked.
+        if !self.bare && gain.is_none() && !counts.is_empty() {
+            let bet = if p.small && chair.bet > 0 { format!(", {}", amounts(chair, self.bare)(chair.bet.into())) } else { String::new() };
+            lines = vec![match () {
+                _ if chair.away => ("Away".to_owned(), kit::pal::muted()),
+                _ if playing => ("playing".to_owned(), kit::pal::mint()),
+                _ if dealt && chair.ready => (format!("ready{bet}"), kit::pal::mint()),
+                _ => (format!("in{bet}"), kit::pal::muted()),
+            }];
         }
         let mut y = y + big * 1.3 + little * 0.65;
         for (words, color) in lines.iter().filter(|l| !l.0.is_empty()) {
             let r = write(ui, p, foot.x, y, room, words, &sans(p, little), fade(*color));
             top::named(ui, r, &format!("{}: {words}", face.pal));
             y += little * 1.3;
+        }
+        // Their turn's clock under them.
+        if let Some(part) = self.clock.filter(|_| playing) {
+            let size = p.pick(vec2(72.0, 5.0), vec2(52.0, 4.0));
+            let bar = Rect::from_min_size(pos2(foot.x - size.x / 2.0, foot.y + p.pick(44.0, 32.0)), size);
+            labels::clock(ui, p, bar, part, &format!("{}'s clock", face.pal));
         }
     }
 
@@ -341,7 +374,7 @@ impl Felt<'_> {
         kit::paint::text_elided(painter, start + vec2(rank + before, 0.0), &face.pal, font, color, left_of);
         // Whose it is: told to who asks.
         let whole = Rect::from_center_size(p.at(middle), vec2(room_at, name.size().y));
-        ui.interact(whole, ui.scope_id().with(("whose", seat)), Sense::hover()).on_hover_text(&face.owner);
+        ui.interact(whole, ui.scope_id().with(("whose", seat)), Sense::hover()).tip(&face.owner);
     }
 
     /// Your buddy at the left, where it stands while there is room for it.
@@ -349,10 +382,8 @@ impl Felt<'_> {
         let p = &self.places;
         let Some((seat, chair)) = answer.me.zip(answer.mine()) else { return };
         let Some(d) = face.and_then(|f| f.buddy.as_ref()) else { return };
-        let hands = if self.bare { 1 } else { self.cloth.hands[seat].len() };
-        if let Some((foot, size)) = p.me(hands) {
-            self.buddy(ui, d, seat, chair, foot, size, true, won);
-        }
+        let (foot, size) = p.me(true);
+        self.buddy(ui, d, seat, chair, foot, size, true, won);
     }
 
     /// Your hand, or your hands, the largest thing on the table.
@@ -367,63 +398,55 @@ impl Felt<'_> {
         let lies = self.cloth.lies(answer, seat);
         let dealt = matches!(answer.phase, Phase::Asking | Phase::Picking);
         for (h, cards) in laid.iter().enumerate() {
-            let dim = of > 1 && dealt && !(lies && chair.active() == Some(h));
+            let at = show::my_hand(h, of);
+            let turn = dealt && !answer.over && lies && chair.active() == Some(h);
+            let dim = of > 1 && dealt && !turn;
+            if self.chips {
+                let name = format!("Middle bet circle {}", amounts_of(chair)(chair.bet.into()));
+                spot::hand_ring(ui, p, at, turn && !chair.ready && !chair.asks, &name);
+            }
+            let fan = p.hand_fan(at, cards.len());
+            let mut here = Vec::new();
             for (i, (card, id)) in cards.iter().zip(&self.cloth.ids[seat][h]).enumerate() {
-                show.scene.card(ui.painter(), p, (self.cloth.round, seat, 1, *id as usize), p.card(h, of, cards.len(), i), Some(*card), dim);
+                if show.scene.card_covered(ui.painter(), p, (self.cloth.round, seat, 1, *id as usize), p.card(at, cards.len(), i), Some(*card), dim, Cover::of(&fan, i)) {
+                    here.push(*card);
+                }
             }
             if cards.is_empty() {
                 continue;
             }
-            let total = rules::total(cards).0;
-            let color = labels::total_color(total);
-            if of == 1 {
-                labels::my_total(ui, p, cards.len(), "You have", &words::total_words(cards), color);
-            } else {
-                labels::hand_total(ui, p, h, of, &words::total_words(cards), color, dim);
-            }
+            let live = dealt && !answer.over && chair.hands.get(h).is_some_and(|h| !h.done);
+            let name = if of == 1 { "You have".to_owned() } else { format!("Hand {}", h + 1) };
+            labels::total_badge(ui, p, &fan, &here, live, dim, &name);
         }
     }
 
     /// The moves (insurance or even money first), the same at both tables.
     /// `open`: they can be pressed now. `can`: the rules would take this; a
     /// move they wouldn't isn't drawn.
-    /// `book`: the quiet "By the book" line too.
-    #[allow(clippy::too_many_arguments)]
-    pub fn move_row(&self, ui: &mut egui::Ui, show: &mut show::Show, round: &Round, asking: bool, words: &MoveWords, open: bool, book: bool, can: impl Fn(Play) -> bool) -> Option<Play> {
+    pub fn move_row(&self, ui: &mut egui::Ui, round: &Round, asking: bool, words: &MoveWords, open: bool, can: impl Fn(Play) -> bool) -> Option<Play> {
         let p = &self.places;
-        let book = book && open;
-        let offered: Vec<(Move, String, &str, Play)> = if asking {
-            let even = round.even_money();
-            let (title, sentence) = if even { ("Even money?", &words.even) } else { ("Insurance?", &words.insure) };
-            // No thanks to both, in its button's colour.
-            let says = (book && can(Play::Decline)).then_some(Move::Hit);
-            labels::question(ui, p, &mut show.scene, round.dealer.len() as u64, title, sentence, says);
-            let other = if even { (Move::Stand, "Even money".to_owned(), "take it now", Play::EvenMoney) } else { (Move::Stand, words.insure_name.clone(), words.cost.as_str(), Play::Insure) };
-            vec![(Move::Hit, "No thanks".to_owned(), "play on without it", Play::Decline), other]
-        } else {
-            vec![
-                (Move::Double, "Double".to_owned(), words.double.as_str(), Play::Double),
-                (Move::Hit, "Hit".to_owned(), "take a card", Play::Hit),
-                (Move::Stand, "Stand".to_owned(), words.stand.as_str(), Play::Stand),
-                (Move::Split, "Split".to_owned(), words.split.as_str(), Play::Split),
-                (Move::Surrender, "Surrender".to_owned(), words.surrender.as_str(), Play::Surrender),
-            ]
-        };
-        let offered: Vec<_> = offered.into_iter().filter(|o| can(o.3)).collect();
-        // Over the hand in play, while it has a move.
-        let hand = round.active().and_then(|h| Some((h, round.hands.get(h)?)));
-        if let (true, false, Some((h, hand)), Some(&up)) = (book && !offered.is_empty(), asking, hand, round.dealer.first()) {
-            let surrender = can(Play::Surrender);
-            let best = by_the_book(&hand.cards, up, can(Play::Double), can(Play::Split), surrender);
-            let (like, says) = book_words(best);
-            labels::book(ui, p, &mut show.scene, h as u64, p.hand_x(h, round.hands.len()), p.book, like, says);
-        }
-        // Hit and Stand keep their places.
-        let kinds: Vec<Move> = offered.iter().map(|o| o.0).collect();
         let mut play = None;
-        for ((which, name, under, what), rect) in offered.iter().zip(p.moves(&kinds)) {
-            if rack::move_button(ui, p, rect, *which, name, under, open) {
-                play = Some(*what);
+        if asking {
+            let even = round.even_money();
+            let (name, under, what) = if even { ("Even money", &words.even, Play::EvenMoney) } else { ("Insurance", &words.cost, Play::Insure) };
+            // Over Hit and Stand, which stay where they are.
+            rack::resting_keys(ui, p);
+            let [no, offer] = p.answers();
+            if can(Play::Decline) && rack::answer_button(ui, p, no, "No thanks", "", open, false) {
+                play = Some(Play::Decline);
+            }
+            if rack::answer_button(ui, p, offer, name, under, open && can(what), true) {
+                play = Some(what);
+            }
+        } else {
+            let offered = [(Move::Double, "Double", Play::Double), (Move::Hit, "Hit", Play::Hit), (Move::Stand, "Stand", Play::Stand), (Move::Split, "Split", Play::Split), (Move::Surrender, "Surrender", Play::Surrender)];
+            let offered: Vec<_> = offered.into_iter().filter(|o| can(o.2)).collect();
+            let kinds: Vec<Move> = offered.iter().map(|o| o.0).collect();
+            for ((which, name, what), rect) in offered.iter().zip(p.moves(&kinds)) {
+                if rack::move_button(ui, p, rect, *which, name, open) {
+                    play = Some(*what);
+                }
             }
         }
         play
@@ -449,16 +472,10 @@ pub(super) fn amounts_of(chair: &Chair) -> impl Fn(u64) -> String {
     amounts(chair, false)
 }
 
-/// What the move buttons say they do or cost.
+/// What the two answers to his ace say they cost or give.
 pub(super) struct MoveWords {
-    pub stand: String,
-    pub double: String,
-    pub split: String,
-    pub surrender: String,
-    pub insure_name: String,
-    /// Under the insurance button.
+    /// Under "Insurance".
     pub cost: String,
-    /// The sentence under each question.
-    pub insure: String,
+    /// Under "Even money".
     pub even: String,
 }

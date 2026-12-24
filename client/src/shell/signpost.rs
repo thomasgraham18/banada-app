@@ -5,6 +5,7 @@
 //! Sizes follow the window (`Sizes::of`), and in a low one everything closes
 //! up rather than touch: `lay` says where each thing is, and paints nothing.
 
+use banada_ui::tip::Tip as _;
 use banada_ui::{
     self as kit,
     paint::{self, Icon},
@@ -627,10 +628,7 @@ fn quiet_icon(ui: &mut egui::Ui, rect: Rect, icon: Icon, name: &str, chosen: boo
 
 /// A tip beside the thing: under it, it would cover the next one.
 fn to_the_right(response: egui::Response, words: &str) -> egui::Response {
-    let mut tip = egui::Tooltip::for_enabled(&response);
-    tip.popup = tip.popup.align(egui::RectAlign::RIGHT);
-    tip.show(|ui| ui.label(words));
-    response
+    response.tip_beside(words)
 }
 
 #[cfg(test)]

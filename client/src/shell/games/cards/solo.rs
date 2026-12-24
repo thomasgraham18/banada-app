@@ -8,12 +8,17 @@
 //! hears what is pressed. Nothing moves on before the save is on disk, and the
 //! purse shows shells only as their chips reach the table or come home.
 
-use banada_core::blackjack::{SideKind, Table};
+use banada_core::{
+    blackjack::{SideKind, Table},
+    odds::{by_the_book, Move},
+};
 
 use super::{
     bets::{Bets, Full, PlaceBet, Press, CHIPS, MIDDLE},
+    tonight::{Did, Judged},
     *,
 };
+use crate::games::by_book;
 use crate::shell::games::full_table::{self as ft, Dropped, Nudge, Pile, Place, Places, Spot, Width};
 
 mod draw;
@@ -27,7 +32,7 @@ pub(in crate::shell::games) mod words;
 mod tests;
 
 use show::{Show, Step};
-use words::{move_words, result_of, worth};
+use words::worth;
 
 /// Winnings, on the night's table.
 const MINT: Color32 = Color32::from_rgb(0x5e, 0xf2, 0xc2);
@@ -36,9 +41,14 @@ const MINT: Color32 = Color32::from_rgb(0x5e, 0xf2, 0xc2);
 /// found again from the save.
 pub(super) struct Solo {
     pub bets: Bets,
+    /// The third side bet the bet screen last showed: what is dealt, even if
+    /// Monday has come since.
+    third: SideKind,
     /// A bet was dealt and not yet put back for the next hand.
     owes: bool,
     scene: ft::Scene,
+    /// The table as last laid out: where a tip flies.
+    places: Option<Places>,
     /// What of the saved table is on screen; `None` until the page has looked.
     show: Option<Show>,
     /// When the next step may be taken.
@@ -47,6 +57,15 @@ pub(super) struct Solo {
     result_at: Option<f64>,
     /// When the table last became clear for a bet.
     cleared_at: f64,
+    /// What Mr. Walrus answered when asked, until the choice is made.
+    pub asked: Option<&'static str>,
+    /// His thanks for a tip, and until when he says them.
+    pub thanks: Option<(&'static str, f64)>,
+    /// Since when he has been looking at his hidden card.
+    pub peek_since: Option<f64>,
+    /// The last results, the latest last: above, under or at nothing, and how
+    /// each is written.
+    history: Vec<(i8, String)>,
     /// When the player last answered about insurance.
     pub answered: f64,
     /// "On the house", just now.
@@ -68,13 +87,19 @@ impl Default for Solo {
     fn default() -> Self {
         Solo {
             bets: Bets::default(),
+            third: super::third_now(),
             owes: false,
             scene: Default::default(),
+            places: None,
             show: None,
             ready_at: 0.0,
             result_at: None,
             cleared_at: f64::MIN,
             answered: -REST,
+            asked: None,
+            thanks: None,
+            peek_since: None,
+            history: Vec::new(),
             helped: false,
             problem: None,
             played: false,
@@ -100,25 +125,26 @@ fn place_at(spot: usize) -> Place {
 }
 
 fn kind_at(kind: SideKind) -> u8 {
-    SideKind::ALL.iter().position(|k| *k == kind).unwrap_or(0) as u8
+    kind.slot() as u8
 }
 
-fn hand_spot(hand: usize, of: usize) -> Spot {
-    Spot::Hand { hand: hand as u8, of: of as u8 }
+/// The third side bet the table shows: the one on the cards while a hand is
+/// on, else the week's.
+fn third_of(table: &Table) -> SideKind {
+    let on = table.playing().then(|| table.rounds().flat_map(|r| &r.sides).find(|s| s.kind.slot() == 2)).flatten();
+    on.map_or_else(super::third_now, |s| s.kind)
 }
 
-/// Where side chip `i` of `show` lies, and how wide: right of one hand alone,
-/// else in a small row under its place's piles.
+fn hand_spot(show: &Show, hand: usize) -> Spot {
+    Spot::Hand(show.at(hand))
+}
+
+/// Where side chip `i` of `show` lies, and how wide: in its arc round the
+/// first hand of its place.
 fn side_spot(show: &Show, i: usize) -> (Spot, Width) {
-    let of = show.hands.len();
-    if of <= 1 {
-        return (Spot::SideRight { slot: i as u8 }, Width::SIDE);
-    }
-    let spot = show.sides[i].spot;
-    let at = show.hands_at(spot);
-    let slot = show.sides[..i].iter().filter(|s| s.spot == spot).count();
-    let count = show.sides.iter().filter(|s| s.spot == spot).count();
-    (Spot::SideUnder { from: at.start as u8, hands: at.len() as u8, of: of as u8, slot: slot as u8, count: count as u8 }, Width::UNDER)
+    let side = show.sides[i];
+    let first = show.at(show.hands_at(side.spot).start);
+    (Spot::Side(first, kind_at(side.kind)), Width::SIDE)
 }
 
 fn side_pile(spot: usize, kind: SideKind) -> Pile {
@@ -128,7 +154,7 @@ fn side_pile(spot: usize, kind: SideKind) -> Pile {
 impl Solo {
     /// What stays when the page is left.
     pub fn kept(&mut self) -> Solo {
-        Solo { bets: std::mem::take(&mut self.bets), owes: self.owes, hand: self.hand, ..Solo::default() }
+        Solo { bets: std::mem::take(&mut self.bets), owes: self.owes, hand: self.hand, history: std::mem::take(&mut self.history), ..Solo::default() }
     }
 
     /// Another way to play is chosen: what is found on the table when this one
@@ -152,6 +178,25 @@ impl Solo {
         self.show.as_ref().is_some_and(|s| s.stage >= show::Stage::Result && s.stage < show::Stage::Cleared)
     }
 
+    /// A deal is being saved: the purse has paid it, nothing shows it yet.
+    pub(super) fn dealing(&self) -> bool {
+        self.unsaved && self.show.as_ref().is_some_and(|s| !s.started)
+    }
+
+    /// Shells a chip as the screen counts them: the coming bet's while betting,
+    /// else the table's (also while a deal is being saved).
+    pub(super) fn unit(&self, save: &IglooSave) -> Shells {
+        if self.betting() && !self.dealing() { economy::bet_unit(save) } else { save.table_unit }
+    }
+
+    /// The recent results' line.
+    pub(super) fn log(&self, ui: &egui::Ui, places: &Places) {
+        let nets: Vec<i8> = self.history.iter().map(|h| h.0).collect();
+        if let Some((_, last)) = self.history.last() {
+            ft::labels::log(ui, places, &nets, last);
+        }
+    }
+
     /// What was just done at the table: a new deal begins its own show.
     pub fn changed(&mut self, was_playing: bool) {
         (self.helped, self.played, self.unsaved) = (false, true, true);
@@ -172,6 +217,8 @@ impl Solo {
             more = show::chips_taken(&save.table).saturating_sub(s.taken);
             if s.stage < show::Stage::Counted {
                 less = show::chips_back(&save.table);
+                // Its little pay comes home with the chips.
+                shown.shells = shown.shells.saturating_sub(save.by_book.paid);
             }
         }
         let unit = save.table_unit;
@@ -183,8 +230,7 @@ impl Solo {
         }
         // What is put down for the next bet (not while a deal is being saved:
         // the purse has paid it then).
-        let dealing = self.unsaved && self.show.as_ref().is_some_and(|s| !s.started);
-        if self.betting() && !dealing && self.bets.treat.is_none() && self.bets.total() > 0 {
+        if self.betting() && !self.dealing() && self.bets.total() > 0 {
             let down = rules::in_shells(self.bets.total().into(), economy::bet_unit(save));
             shown.shells = shown.shells.saturating_sub(down);
         }
@@ -211,7 +257,6 @@ impl Solo {
     fn mind_the_bets(&mut self, save: &IglooSave) {
         let unit = economy::bet_unit(save);
         self.bets.at(unit, rules::chips_in(save.shells, unit));
-        self.bets.treat = self.bets.treat.filter(|t| t.count(save) > 0);
     }
 
     /// The table is clear: nothing is on it until a chip or Repeat.
@@ -281,8 +326,33 @@ impl Solo {
         show.apply(step, table);
         let wait = show.wait(step, table);
         fly::send(&mut self.scene, step, &before, &show, table);
+        let mut wait = wait;
         match step {
-            Step::Result => self.result_at = Some(time),
+            // Now and then he takes a long look at you first.
+            Step::Start if self.scene.moves() && !cfg!(test) && rules::fresh_seed().is_multiple_of(30) => {
+                self.scene.play(ft::Clip::Look);
+                wait += 2.2;
+            }
+            Step::Peek => self.peek_since = self.scene.moves().then_some(time),
+            Step::Result => {
+                self.result_at = Some(time);
+                let net = words::net_of(table);
+                let sign = match net {
+                    1.. => "+",
+                    0 => "",
+                    _ => "−",
+                };
+                let gain = table.gain();
+                let money = Money { unit: save.table_unit, play: false };
+                let amount = match gain.shells {
+                    0 => amount_of(gain, money),
+                    n => worth(money, n.unsigned_abs()),
+                };
+                self.history.push((net.signum() as i8, format!("{sign}{amount}")));
+                if self.history.len() > 8 {
+                    self.history.remove(0);
+                }
+            }
             Step::Clear => {
                 self.result_at = None;
                 self.cleared_at = time;
@@ -296,32 +366,6 @@ impl Solo {
         wait
     }
 
-    /// What the top row says beside the purse once the result is up.
-    pub fn note(&self, shown: &IglooSave, small: bool) -> Option<(String, Color32)> {
-        if !self.resulting() {
-            return None;
-        }
-        let gain = shown.table.gain();
-        let net = gain.shells + gain.sardines + gain.salmon;
-        let money = Money { unit: shown.table_unit, play: false };
-        let words = match gain.shells {
-            0 => change(gain, shown.table_unit),
-            _ => signed(gain, money),
-        };
-        // Small: the note takes "Your shells"'s place, so it says whose.
-        let words = match small {
-            true if gain.shells < 0 => format!("You lost {}", money.named(gain.shells.unsigned_abs() as u32)),
-            true if !words.is_empty() => format!("You got {words}"),
-            _ => words,
-        };
-        let color = match () {
-            _ if net > 0 => kit::pal::mint(),
-            _ if net < 0 => kit::pal::amber(),
-            _ => kit::pal::warm_white(),
-        };
-        (!words.is_empty()).then_some((words, color))
-    }
-
     /// A press while the result is up: on to the next bet.
     fn hurry(&mut self, save: &IglooSave, time: f64) {
         let Some(show) = &mut self.show else { return };
@@ -333,6 +377,8 @@ impl Solo {
     /// Chips dragged and let go: the same bet as a click, or a bet taken off.
     fn dropped(&mut self, dropped: Dropped, save: &IglooSave) {
         match dropped {
+            // (A tip spends shells: the page takes it.)
+            Dropped::Tip { .. } => {}
             Dropped::Put { chip, place, at, from } => {
                 (self.bets.picked, self.bets.up) = (chip, true);
                 self.bet_from(press_at(place, at), save, Some(from));
@@ -405,7 +451,7 @@ impl Solo {
     /// The same; `hand`: where the chips were let go, when they were dragged.
     fn bet_from(&mut self, press: Press, save: &IglooSave, hand: Option<Spot>) {
         let purse = rules::chips_in(save.shells, economy::bet_unit(save));
-        let (was, had_treat) = (self.bets.on, self.bets.treat.is_some());
+        let was = self.bets.on;
         let full = self.bets.press(press, purse);
         self.problem = None;
         if let Some(full) = full {
@@ -424,15 +470,9 @@ impl Solo {
             Some(Full::Ring(spot)) => self.scene.nudge(Nudge::Ring(place_at(spot))),
             Some(Full::Side(spot, side)) => {
                 self.scene.nudge(Nudge::Pile(Pile::Side(place_at(spot), side as u8)));
-                if spot == MIDDLE && !self.bets.outer() {
-                    self.scene.nudge(Nudge::Label(side as u8));
-                }
+                self.scene.nudge(Nudge::Label(side as u8));
             }
             None => {}
-        }
-        // Nothing flies for a treat: it takes the chips' place.
-        if self.bets.treat.is_some() {
-            return;
         }
         let now = self.scene.now();
         let (from, width) = match press {
@@ -443,8 +483,6 @@ impl Solo {
             _ => (Spot::Rack(self.bets.picked as u8), Width::RACK),
         };
         let from = hand.unwrap_or(from);
-        // With a treat there were no chips on the table to take back.
-        let was: [PlaceBet; 3] = if had_treat { Default::default() } else { was };
         for (spot, (is, was)) in self.bets.on.iter().zip(was).enumerate() {
             let place = place_at(spot);
             let mut piles = vec![(Pile::Bet(place), Spot::Bet(place), Width::BET, is.main, was.main)];
@@ -460,9 +498,10 @@ impl Cards {
     /// Solo's page: the table over all of it, then the top row over that.
     pub(super) fn solo_page(&mut self, ui: &mut egui::Ui, stage: &Stage, desk: &mut Desk, offered: bool, time: f64) -> Option<Nav> {
         let page = ui.max_rect();
-        let places = Places::new(page);
+        let places = Places::long(page);
         self.solo.scene.begin(time, desk.moves, &CHIPS.map(u64::from));
         self.solo.scene.look = desk.card_look();
+        self.solo.places = Some(places);
         self.solo.advance(ui, desk, time);
         let busy = self.solo.busy(&desk.igloo.get().table);
         let aside = self.aside(ui, desk, busy, time);
@@ -474,11 +513,11 @@ impl Cards {
         if let Some(purse) = tabletop::purse_place(ui) {
             places.purse = ((purse.center() - page.min) / places.s).to_pos2();
         }
-        let money = Money { unit: desk.igloo.get().table_unit, play: false };
-        let money = if self.solo.betting() { Money { unit: economy::bet_unit(desk.igloo.get()), play: false } } else { money };
+        let money = Money { unit: self.solo.unit(desk.igloo.get()), play: false };
         self.solo.scene.finish(ui, &places, &|n| worth(money, n));
         let up = self.solo.resulting() && !self.rules && self.solo.result_at.is_some_and(|since| time - since >= SKIP_AFTER);
-        if up && hurried(ui, under_row(page, stage)) {
+        // (A tip is not a press on the table.)
+        if up && !matches!(pressed, Some(draw::Pressed::Tip(..))) && hurried(ui, under_row(page, stage)) {
             self.solo.hurry(desk.igloo.get(), time);
             ui.ctx().request_repaint();
         }
@@ -501,23 +540,48 @@ impl Cards {
                 self.solo.dropped(dropped, desk.igloo.get());
             }
             Pressed::Deal => self.deal_bets(desk, rules::fresh_seed),
+            Pressed::Ask => self.ask(desk),
+            Pressed::Tip(chips, from) => self.tip(desk, chips, from, time),
             Pressed::Gift => {
                 self.solo.helped = desk.igloo.update(walrus);
                 self.solo.problem = None;
             }
-            Pressed::Move(turn) => self.act(
-                desk,
-                match turn {
-                    Turn::Double => rules::double,
-                    Turn::Hit => rules::hit,
-                    Turn::Stand => rules::stand,
-                    Turn::Split => rules::split,
-                    Turn::Surrender => rules::surrender,
-                },
-            ),
-            Pressed::Reply(reply) => {
-                self.act(
+            Pressed::Move(turn) => {
+                // Judged on the hand as it stood.
+                let save = desk.igloo.get();
+                let judged = save.table.current().and_then(|round| {
+                    let hand = round.hands.get(round.active()?)?;
+                    let did = match turn {
+                        Turn::Double => Move::Double,
+                        Turn::Hit => Move::Hit,
+                        Turn::Stand => Move::Stand,
+                        Turn::Split => Move::Split,
+                        Turn::Surrender => Move::Surrender,
+                    };
+                    let (double, split, surrender) = (rules::can_double(save), rules::can_split(save), rules::can_surrender(save));
+                    Some(Judged::turn(&hand.cards, *round.dealer.first()?, double, split, surrender, did))
+                });
+                self.choose(
                     desk,
+                    judged,
+                    match turn {
+                        Turn::Double => rules::double,
+                        Turn::Hit => rules::hit,
+                        Turn::Stand => rules::stand,
+                        Turn::Split => rules::split,
+                        Turn::Surrender => rules::surrender,
+                    },
+                );
+            }
+            Pressed::Reply(reply) => {
+                let did = match reply {
+                    Reply::Decline => Did::Refused,
+                    Reply::EvenMoney => Did::EvenMoney,
+                    Reply::Insure => Did::Insurance,
+                };
+                self.choose(
+                    desk,
+                    Some(Judged::ace(did)),
                     match reply {
                         Reply::Decline => rules::decline,
                         Reply::EvenMoney => rules::even_money,
@@ -529,6 +593,68 @@ impl Cards {
         }
     }
 
+    /// Mr. Walrus answers by the book. The hand counts as before.
+    fn ask(&mut self, desk: &Desk) {
+        let save = desk.igloo.get();
+        let Some(round) = save.table.current() else { return };
+        let words = if round.asks {
+            "No thanks, if it were me."
+        } else {
+            let (Some(hand), Some(&open)) = (round.active().and_then(|h| round.hands.get(h)), round.dealer.first()) else { return };
+            match by_the_book(&hand.cards, open, rules::can_double(save), rules::can_split(save), rules::can_surrender(save)) {
+                Move::Hit => "I’d take a card.",
+                Move::Stand => "I’d stand.",
+                Move::Double => "I’d double.",
+                Move::Split => "Split those.",
+                Move::Surrender => "I’d surrender.",
+            }
+        };
+        self.solo.asked = Some(words);
+        self.solo.scene.play(ft::Clip::Nod);
+    }
+
+    /// Tip Mr. Walrus `chips`: shells spent, never more than are to be seen.
+    /// No card, bet or odds is touched.
+    fn tip(&mut self, desk: &mut Desk, chips: u32, from: Option<Spot>, time: f64) {
+        let save = desk.igloo.get();
+        let shells = rules::in_shells(chips.into(), self.solo.unit(save));
+        let seen = self.solo.purse(save).shells;
+        if shells > seen || !desk.igloo.update(|s| economy::tip(s, shells)) {
+            self.solo.scene.refuse(Spot::Walrus, "Not enough shells for that tip".to_owned());
+            return;
+        }
+        let places = self.solo.places;
+        if let Some(places) = places {
+            let at = from.unwrap_or_else(|| {
+                let c = places.tip().center();
+                Spot::Held(c.x.round() as i32, c.y.round() as i32)
+            });
+            let to = Spot::Held(places.cx.round() as i32, (places.yb - places.pick(40.0, 26.0)).round() as i32);
+            let d = places.rack_d;
+            let width = |k: f32| Width::both(d * k);
+            let now = self.solo.scene.now();
+            self.solo.scene.flights.fly(ft::Flight::new(chips.into(), at, to, now).widths(width(0.7), width(0.55)).ms(520.0));
+        }
+        self.solo.scene.play(ft::Clip::Pleased);
+        // A chuckle, a bigger one for a big tip.
+        self.solo.thanks = Some(if chips >= 50 { ("Ho ho ho! Too kind.", time + 2.7) } else { ("Heh heh.", time + 1.9) });
+    }
+
+    /// A choice of yours: counted for tonight if the table took it.
+    fn choose(&mut self, desk: &mut Desk, judged: Option<Judged>, change: impl FnOnce(&mut IglooSave)) {
+        self.solo.asked = None;
+        let before = desk.igloo.get().table.clone();
+        self.act(desk, |s| {
+            change(s);
+            if let Some(judged) = judged.filter(|_| s.table != before) {
+                by_book::chose(s, before.at(), judged.right(), judged.moved());
+            }
+        });
+        if let Some(judged) = judged.filter(|_| desk.igloo.get().table != before) {
+            self.tonight.choice(judged);
+        }
+    }
+
     /// Do something at the table.
     pub(super) fn act(&mut self, desk: &mut Desk, change: impl FnOnce(&mut IglooSave)) {
         let was_playing = desk.igloo.get().table.playing();
@@ -537,27 +663,26 @@ impl Cards {
             change(s);
             stats::solo21(s, &table);
         });
-        if desk.igloo.get().table != table {
+        let now = &desk.igloo.get().table;
+        if *now != table {
+            if now.over() && !table.rounds().eq(now.rounds()) {
+                now.rounds().filter(|r| !r.asks).for_each(|r| self.tonight.hands(&r.hands));
+            }
             self.solo.changed(was_playing);
         }
     }
 
-    /// Deal what lies on the table: a treat on the middle place, or every
-    /// place's chips from the Walrus's left.
+    /// Deal what lies on the table: every place's chips from the Walrus's left.
     pub(super) fn deal_bets(&mut self, desk: &mut Desk, seed: impl FnOnce() -> u64) {
         let mut problem = None;
-        if let Some(treat) = self.solo.bets.treat {
-            let stake = if treat == Treat::Salmon { Stake::Salmon } else { Stake::Sardine };
-            self.act(desk, |s| problem = rules::deal_at_home(s, stake, [0; 3], seed).err());
-        } else {
-            let Ok(places) = self.solo.bets.places() else { return };
-            let spots: Vec<u8> = places.iter().map(|p| p.0 as u8).collect();
-            let bets: Vec<(u32, [u32; 3])> = places.iter().map(|p| (p.1.main, p.1.sides)).collect();
-            if bets.is_empty() {
-                return;
-            }
-            self.act(desk, |s| problem = rules::deal_at_home_places(s, &bets, &spots, seed).err());
+        let Ok(places) = self.solo.bets.places() else { return };
+        let spots: Vec<u8> = places.iter().map(|p| p.0 as u8).collect();
+        let bets: Vec<(u32, [u32; 3])> = places.iter().map(|p| (p.1.main, p.1.sides)).collect();
+        if bets.is_empty() {
+            return;
         }
+        let third = self.solo.third;
+        self.act(desk, |s| problem = rules::deal_at_home_places(s, &bets, &spots, third, seed).err());
         self.solo.problem = problem;
     }
 }

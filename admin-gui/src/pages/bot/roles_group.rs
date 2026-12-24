@@ -1,5 +1,6 @@
 //! The chosen role menu: how it works, its messages and what each offers.
 
+use banada_ui::tip::Tip as _;
 use banada_ui::panes::{self, Btn, Page, CY, ER, MUT};
 use eframe::egui;
 
@@ -95,7 +96,7 @@ fn colour_button(ui: &mut egui::Ui, value: &mut String, hint: &str) {
     let response = ui.color_edit_button_srgb(&mut rgb);
     let name = hint.to_owned();
     ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(name));
-    if response.on_hover_text(hint).changed() {
+    if response.tip(hint).changed() {
         *value = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]);
     }
 }

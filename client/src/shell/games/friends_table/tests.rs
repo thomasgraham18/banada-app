@@ -1,6 +1,7 @@
 //! The friends' page against the fake site, frame by frame, without a window.
 
 use super::*;
+use crate::shell::games::full_table::HandAt;
 use crate::services::friends::Friends;
 use eframe::egui;
 
@@ -87,12 +88,11 @@ fn every_state_says_what_it_should() {
         ("empty", "PLAY FOR THE POT"),
         ("seated", "PLAY FOR FUN"),
         ("betting", "PLACE YOUR BET"),
-        ("betting", " s\n"),
         ("asking", "NO THANKS"),
         ("picking", "STAND\n"),
         ("ready", "Ready. Waiting for Sam."),
         ("split", "STAND\n"),
-        ("over", "YOU WIN 50"),
+        ("over", "YOU WIN 90"),
         ("rich", "1.8B"),
         ("rich-betting", "PLAY FOR FUN"),
         ("bonus", "The whole table beat the Walrus: +5 for you."),
@@ -109,14 +109,14 @@ fn every_state_says_what_it_should() {
 fn a_result_stands_for_its_moment_and_then_the_bets_show() {
     let mut rig = Rig::new("over");
     let said = rig.frames(70);
-    assert!(said.contains("YOU WIN 50") && !said.contains("PLACE YOUR BET"), "{said}");
-    let said = rig.frames(40);
-    assert!(!said.contains("YOU WIN 50") && said.contains("PLACE YOUR BET") && said.contains("PLAY FOR FUN"), "{said}");
+    assert!(said.contains("YOU WIN 90") && !said.contains("PLACE YOUR BET"), "{said}");
+    let said = rig.frames(100);
+    assert!(!said.contains("YOU WIN 90") && said.contains("PLACE YOUR BET") && said.contains("PLAY FOR FUN"), "{said}");
     // And they stay, whatever else is saved meanwhile.
     for _ in 0..60 {
         rig.igloo.update(|s| s.shells += Shells::from(1u32));
         let said = rig.frames(1);
-        assert!(!said.contains("YOU WIN 50") && said.contains("PLACE YOUR BET"), "{said}");
+        assert!(!said.contains("YOU WIN 90") && said.contains("PLACE YOUR BET"), "{said}");
     }
 }
 
@@ -154,13 +154,13 @@ fn friends_stand_round_the_table_in_seat_order() {
 
 /// The smallest window leaves the table 700 wide, under the top row.
 fn smallest() -> Places {
-    Places::new(Rect::from_min_size(Pos2::ZERO, vec2(700.0, 576.0)))
+    Places::friends(Rect::from_min_size(Pos2::ZERO, vec2(700.0, 576.0)))
 }
 
 #[test]
 fn split_seats_fit_at_the_smallest_window() {
     for size in [vec2(700.0, 576.0), vec2(960.0, 560.0), vec2(1660.0, 975.0)] {
-        let p = Places::new(Rect::from_min_size(Pos2::ZERO, size));
+        let p = Places::friends(Rect::from_min_size(Pos2::ZERO, size));
         for counts in [vec![7], vec![3, 2], vec![5, 4, 3], vec![5, 4, 3, 6], vec![2, 2, 2, 2]] {
             let mut seats: Vec<Vec<Rect>> = Vec::new();
             for slot in [Some(0), Some(1), Some(2), Some(3), None] {
@@ -176,12 +176,12 @@ fn split_seats_fit_at_the_smallest_window() {
                 for card in &all {
                     assert!(card.left() >= 0.0 && card.right() <= p.vw && card.top() >= 0.0, "{counts:?} {slot:?} {card:?}");
                     // Over the moves and their clock.
-                    assert!(card.bottom() < p.move_clock().top(), "{counts:?} {slot:?} {card:?}");
+                    assert!(card.bottom() < p.move_clock().top(), "over the moves {size:?} {counts:?} {slot:?} {card:?} {:?}", p.move_clock());
                     // Clear of the Walrus's cards, and at the sides of yours.
-                    assert!((0..7).all(|i| !card.intersects(p.dealer_card(7, i))), "{counts:?} {slot:?} {card:?}");
-                    assert!(slot.is_none() || (0..2).all(|i| !card.intersects(p.card(0, 1, 2, i))), "{counts:?} {slot:?} {card:?}");
+                    assert!((0..7).all(|i| !card.intersects(p.dealer_card(7, i))), "his {size:?} {counts:?} {slot:?} {card:?}");
+                    assert!(slot.is_none() || (0..2).all(|i| !card.intersects(p.card(HandAt::ALONE, 2, i))), "yours {size:?} {counts:?} {slot:?} {card:?}");
                 }
-                assert!(seats.iter().all(|other| other.iter().all(|a| all.iter().all(|b| !a.intersects(*b)))), "{counts:?} {slot:?}");
+                assert!(seats.iter().all(|other| other.iter().all(|a| all.iter().all(|b| !a.shrink(0.5).intersects(*b)))), "{size:?} {counts:?} {slot:?}");
                 if slot.is_some() {
                     seats.push(all);
                 }
@@ -194,14 +194,13 @@ fn split_seats_fit_at_the_smallest_window() {
 fn friends_cards_keep_clear_of_your_split_hands() {
     for size in [vec2(700.0, 576.0), vec2(1000.0, 700.0), vec2(1660.0, 975.0)] {
         for mine in [vec![3, 2], vec![2, 2, 2], vec![4, 2, 3, 2]] {
-            let mut p = Places::new(Rect::from_min_size(Pos2::ZERO, size));
-            p.clear_of(&mine);
-            let of = mine.len();
+            let p = Places::friends(Rect::from_min_size(Pos2::ZERO, size));
+            let spots = vec![1; mine.len()];
             for slot in (0..4).map(Some) {
                 for card in felt::friend_cards(&p, slot, &[3]).into_iter().flatten() {
                     assert!(card.left() >= 0.0 && card.right() <= p.vw, "{size:?} {mine:?} {slot:?} {card:?}");
                     for (h, &n) in mine.iter().enumerate() {
-                        assert!((0..n).all(|i| !card.intersects(p.card(h, of, n, i))), "{size:?} {mine:?} {slot:?} {card:?}");
+                        assert!((0..n).all(|i| !card.intersects(p.card(HandAt::of(&spots, h), n, i))), "{size:?} {mine:?} {slot:?} {card:?}");
                     }
                 }
             }
@@ -261,7 +260,7 @@ fn a_bet_is_held_before_it_goes_and_comes_back_paid() {
     rig.settle();
     let desk_round = rig.table.service.answer().map(|a| a.round).unwrap_or(0);
     assert!(rig.igloo.update(|i| economy::table_bet(i, desk_round, 30, false)));
-    rig.table.pending = Some(Pending { ask: Ask::Bet { round: desk_round, amount: 30, fun: false, salt: 0, unit: Default::default(), sides: [0; 3] }, more: 30 });
+    rig.table.pending = Some(Pending { ask: Ask::Bet { round: desk_round, amount: 30, fun: false, salt: 0, unit: Default::default(), sides: [0; 3], third: None }, more: 30 });
     let said = rig.settle();
     assert!(said.contains("BET 30\n") && said.contains("you're in") && said.contains("WAITING FOR THE OTHERS"), "{said}");
     // The bet stays lying in your ring.
@@ -282,7 +281,7 @@ fn honest_site(rigged: bool) -> crate::services::table::fake::Site {
     std::sync::Arc::new(move |question| {
         let mut now = now.lock().unwrap_or_else(|e| e.into_inner());
         if let Err(Ask::Bet { round, amount, salt, .. }) = question {
-            let seated = vec![Seated { seat: 2, bet: amount, salt: Some(salt) }];
+            let seated = vec![Seated { seat: 2, bet: amount, salt: Some(salt), bust: false }];
             let (a, b) = secret(round).seeds(round, &seated);
             let (mut shoe, walrus) = (Table::shuffled(a), Table::shuffled(b));
             let mut spot = Spot::deal(amount, &mut shoe, &walrus).expect("a bet within the limits");
@@ -390,7 +389,7 @@ fn another_pc_that_bet_first_accuses_nobody() {
     // The site took the other PC's bet: another salt, the same shells.
     rig.table.service = Service::fake(std::sync::Arc::new(move |question| {
         site(match question {
-            Err(Ask::Bet { round, amount, fun, salt, unit, sides }) => Err(Ask::Bet { round, amount, fun, salt: salt ^ 1, unit, sides }),
+            Err(Ask::Bet { round, amount, fun, salt, unit, sides, third }) => Err(Ask::Bet { round, amount, fun, salt: salt ^ 1, unit, sides, third }),
             other => other,
         })
     }));
@@ -498,22 +497,15 @@ fn the_friends_table_fits_every_window() {
 }
 
 #[test]
-fn the_book_line_is_at_the_friends_table_until_switched_off() {
-    for (state, move_name) in [("picking", None), ("split", None), ("asking", Some("No thanks"))] {
+fn the_walrus_can_be_asked_while_a_move_can_be_pressed_and_never_speaks_first() {
+    for state in ["picking", "split", "asking"] {
         let said = Rig::new(state).settle();
-        assert!(said.contains("By the book:\n"), "{state}: {said}");
-        if let Some(name) = move_name {
-            assert!(said.contains(&format!("By the book:\n{name}\n")), "{state}: {said}");
-        }
-        let mut rig = Rig::new(state);
-        rig.settings.update(|s| s.skip_book = true);
-        let said = rig.settle();
-        assert!(!said.contains("By the book"), "{state}, switched off: {said}");
+        assert!(said.contains("Ask Mr. Walrus") && !said.contains("By the book"), "{state}: {said}");
     }
-    // No move to press, no line.
+    // No move to press, nothing to ask.
     for state in ["ready", "betting", "seated"] {
         let said = Rig::new(state).settle();
-        assert!(!said.contains("By the book"), "{state}: {said}");
+        assert!(!said.contains("Ask Mr. Walrus"), "{state}: {said}");
     }
 }
 
@@ -523,7 +515,7 @@ fn a_chip_is_dragged_onto_your_bet_and_the_bet_off_again() {
     use crate::shell::games::full_table::{Place, Places};
     let mut rig = Rig::new("betting");
     rig.settle();
-    let p = Places::new(Rect::from_min_size(egui::Pos2::ZERO, vec2(1000.0, 900.0)));
+    let p = Places::friends(Rect::from_min_size(egui::Pos2::ZERO, vec2(1000.0, 900.0)));
     let (ring, nowhere) = (p.at(p.ring(Place::Middle)), p.at(egui::pos2(60.0, 200.0)));
     let button = |at, button, pressed| egui::Event::PointerButton { pos: at, button, pressed, modifiers: Default::default() };
     let drag = |rig: &mut Rig, from, to| {

@@ -90,7 +90,7 @@ impl Daily {
         self.felt.scene.begin(time, desk.moves, &super::CHIPS.map(u64::from));
         ice::wall(ui.painter(), &places);
         self.felt.scene.walrus(ui.painter(), &places);
-        ice::table(ui.painter(), &places, false);
+        ice::table(ui.painter(), &places);
         match self.hands.problem() {
             Some(problem) => self.trouble_here(ui, &places, problem),
             None => {

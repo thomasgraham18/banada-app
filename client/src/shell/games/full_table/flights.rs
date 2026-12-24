@@ -252,10 +252,10 @@ impl Flights {
         for f in &self.flying {
             let Some((spot, size)) = Flights::whereabouts(places, f, now) else { continue };
             let d = places.width(f.to_width);
-            // The pile it would make, so that its chips add up to its number.
-            let pile = chips::stack(f.amount, &self.values);
+            let mut pile = chips::stack(f.amount, &self.values);
+            pile.drain(..pile.len().saturating_sub(3));
             let at = places.at(spot);
-            let shapes = chips::pile(painter, at, places.len(d), places.small, &pile, &say(f.amount));
+            let shapes = chips::pile(painter, at, places.len(d), &pile, &say(f.amount));
             let about = at + vec2(0.0, places.len(0.03 * d));
             draw::paint(painter, shapes, Xf { scale: vec2(size, size), ..Xf::about(about) });
         }

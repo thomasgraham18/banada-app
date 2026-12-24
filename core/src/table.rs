@@ -12,7 +12,7 @@
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 
 use crate::{
-    blackjack::{Card, Hand, Round, Side, Stake, Table, MAX_HANDS},
+    blackjack::{Card, Hand, Round, Side, SideKind, Stake, Table, MAX_HANDS},
     fair::{Proof, Seal},
     hands::{self, Play, Word},
     shells::Shells,
@@ -87,9 +87,14 @@ pub enum Ask {
         /// Shells a chip, only so the others can be shown the bet in shells.
         #[serde(default, skip_serializing_if = "no_shells")]
         unit: Shells,
-        /// Chips on the side bets (`blackjack::SideKind::ALL`), beside `amount`.
+        /// Chips on the side bets (`blackjack::SideKind::slots`), beside `amount`.
         #[serde(default, skip_serializing_if = "no_sides")]
         sides: [u32; 3],
+        /// The third side bet the app showed (none: an app from before the
+        /// weeks, which showed King's Bounty). With chips on it and another
+        /// one this week, the whole bet is not taken.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        third: Option<SideKind>,
     },
     /// `round` and `beat` as last heard. Never `Play::Deal`.
     Pick { round: u64, beat: u32, play: Play },
@@ -253,6 +258,10 @@ pub struct Answer {
     /// This site takes side bets: an older one would hold them and play none.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub side_bets: bool,
+    /// The third side bet of `round` (none: a site from before the weeks,
+    /// which takes King's Bounty).
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "maybe")]
+    pub third: Option<SideKind>,
     /// The cards on the table are a finished round's.
     pub over: bool,
     /// Everyone who bet on it ended ahead.
@@ -267,9 +276,17 @@ pub struct Answer {
     /// The last finished round, opened: never the one being played.
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "proof")]
     pub proof: Option<Proof>,
+    /// `proof` when a Bust bet was in the round (see `opened`).
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "proof")]
+    pub bust_proof: Option<Proof>,
 }
 
 impl Answer {
+    /// The last finished round, opened, under whichever name.
+    pub fn opened(&self) -> Option<&Proof> {
+        self.proof.as_ref().or(self.bust_proof.as_ref())
+    }
+
     pub fn mine(&self) -> Option<&Chair> {
         self.seats.get(self.me?)
     }
@@ -333,8 +350,8 @@ mod tests {
             (Ask::Sit { seat: None }, r#"{"sit":{}}"#),
             (Ask::Sit { seat: Some(4) }, r#"{"sit":{"seat":4}}"#),
             (Ask::Leave, r#""leave""#),
-            (Ask::Bet { round: 7, amount: 25, fun: true, salt: 0, unit: Shells::ZERO, sides: [0; 3] }, r#"{"bet":{"round":7,"amount":25,"fun":true}}"#),
-            (Ask::Bet { round: 7, amount: 25, fun: false, salt: u64::MAX, unit: Shells::ZERO, sides: [0; 3] }, r#"{"bet":{"round":7,"amount":25,"fun":false,"salt":18446744073709551615}}"#),
+            (Ask::Bet { round: 7, amount: 25, fun: true, salt: 0, unit: Shells::ZERO, sides: [0; 3], third: None }, r#"{"bet":{"round":7,"amount":25,"fun":true}}"#),
+            (Ask::Bet { round: 7, amount: 25, fun: false, salt: u64::MAX, unit: Shells::ZERO, sides: [0; 3], third: None }, r#"{"bet":{"round":7,"amount":25,"fun":false,"salt":18446744073709551615}}"#),
             (Ask::Pick { round: 7, beat: 2, play: Play::EvenMoney }, r#"{"pick":{"round":7,"beat":2,"play":"even_money"}}"#),
             (Ask::React { what: Emote::Facepalm }, r#"{"react":{"what":"facepalm"}}"#),
             (Ask::Got { round: 7 }, r#"{"got":{"round":7}}"#),
@@ -345,7 +362,7 @@ mod tests {
         assert_eq!(parse_ask(b"{}"), Some(Ask::Look));
         assert_eq!(parse_ask(br#"{"peek":{}}"#), None);
         assert_eq!(parse_ask(b"nonsense"), None);
-        for longest in [Ask::Pick { round: u64::MAX, beat: u32::MAX, play: Play::EvenMoney }, Ask::Bet { round: u64::MAX, amount: u32::MAX, fun: false, salt: u64::MAX, unit: Shells::PURSE, sides: [u32::MAX; 3] }] {
+        for longest in [Ask::Pick { round: u64::MAX, beat: u32::MAX, play: Play::EvenMoney }, Ask::Bet { round: u64::MAX, amount: u32::MAX, fun: false, salt: u64::MAX, unit: Shells::PURSE, sides: [u32::MAX; 3], third: Some(SideKind::Suited) }] {
             assert!(serde_json::to_string(&longest).unwrap().len() <= MAX_ASK_BYTES);
         }
     }
