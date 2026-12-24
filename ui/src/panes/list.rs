@@ -184,7 +184,9 @@ pub(super) fn at_right<R>(ui: &mut egui::Ui, id: egui::Id, rect: Rect, most: f32
     let wide = was.map_or(most, |s| s.x.min(most));
     let tall = was.map_or(rect.height(), |s| s.y);
     let top = rect.top() + ((rect.height() - tall) / 2.0).max(0.0);
-    let room = Rect::from_min_size(pos2(rect.right() - wide, top), vec2(wide, tall.max(1.0)));
+    // Laid out with all the room, only placed by what it took: held to that
+    // width, a longer button that has since taken the spot would stay cut.
+    let room = Rect::from_min_size(pos2(rect.right() - wide, top), vec2(most, tall.max(1.0)));
     let layout = egui::Layout::left_to_right(Align::Min);
     let mut child = ui.new_child(UiBuilder::new().scope_id(id.with("right")).max_rect(room).layout(layout));
     child.set_clip_rect(ui.clip_rect());
