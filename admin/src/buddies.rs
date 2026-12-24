@@ -2462,7 +2462,7 @@ mod tests {
         let (_dir, people, lineup) = four("skin-open");
         let day = 86_400;
         let ask = |id: &str, skin: u8, skin_bought: bool, now: u64| {
-            let card = Card { name: id[..1].into(), buddy: Buddy::of(id), days: 200, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![] };
+            let card = Card { name: id[..1].into(), buddy: Buddy::of(id), days: 200, hat: None, best: 0, extra: 0, feats: vec![], deck: None, grown: None, night: None, worn: None, pulse: vec![] };
             let post = CardPost { card: Some(card), skin, skin_bought, edits: true, ..CardPost::default() };
             lineup.post(id, id, true, &serde_json::to_vec(&post).unwrap(), &people, now).unwrap()
         };

@@ -8,8 +8,8 @@ use banada_core::{
     shells::Shells,
 };
 
-/// The three chips.
-pub(super) const CHIPS: [u32; 3] = [5, 25, 100];
+/// The chips of the rack.
+pub(super) const CHIPS: [u32; 5] = [5, 10, 25, 50, 100];
 
 /// What was clicked.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -58,7 +58,7 @@ pub(super) fn nearest_bet(meant: Shells, unit: Shells, most: u32) -> u32 {
 
 impl Bets {
     pub fn new() -> Bets {
-        Bets { picked: 1, ..Bets::default() }
+        Bets { picked: 2, ..Bets::default() }
     }
 
     pub fn total(&self) -> u32 {
@@ -129,15 +129,15 @@ impl Bets {
     /// Do what was clicked. `purse`: the chips that can be afforded. A chip
     /// too large puts down what fits.
     pub fn press(&mut self, what: Press, purse: u32) -> Result<(), No> {
-        let chip = CHIPS[self.picked.min(2)];
+        let chip = CHIPS[self.picked.min(CHIPS.len() - 1)];
         let free = purse.saturating_sub(self.total());
         let room = MAX_BET.saturating_sub(self.main).min(free);
         match what {
             Press::Chip(i) => {
-                // The first click picks; on the picked one, or with no bet
-                // yet, the chip goes on the bet by itself.
-                let again = i == self.picked || self.main == 0;
-                self.picked = i.min(2);
+                // A click picks a chip; a click on the picked one puts it on
+                // the bet.
+                let again = i == self.picked;
+                self.picked = i.min(CHIPS.len() - 1);
                 if again {
                     return self.press(Press::Spot, purse);
                 }
@@ -149,6 +149,10 @@ impl Bets {
             Press::Side(i) => {
                 if self.main == 0 {
                     return Err(No::Spot);
+                }
+                // A chip larger than a side bet may ever be is not for it.
+                if chip > SIDE_MAX {
+                    return Err(No::Side(i));
                 }
                 let n = chip.min(SIDE_MAX.saturating_sub(self.sides[i])).min(free);
                 // A side bet is never under the least.
@@ -182,6 +186,31 @@ impl Bets {
         Ok(())
     }
 
+    /// Take a bet off the table: a side bet, or the bet with its side bets.
+    pub fn take_off(&mut self, side: Option<usize>) {
+        self.history.push((self.main, self.sides));
+        match side {
+            Some(i) => self.sides[i] = 0,
+            None => (self.main, self.sides) = (0, [0; 3]),
+        }
+    }
+
+    /// Take `chip` chips off a bet: the chip on top.
+    pub fn peel(&mut self, side: Option<usize>, chip: u32) {
+        let left = side.map_or(self.main, |i| self.sides[i]).saturating_sub(chip);
+        if left < MIN_BET {
+            return self.take_off(side);
+        }
+        self.history.push((self.main, self.sides));
+        match side {
+            Some(i) => self.sides[i] = left,
+            None => {
+                self.main = left;
+                self.last = Some(rules::in_shells(left.into(), self.unit));
+            }
+        }
+    }
+
     /// The bets as they were before the page was looked at (pictures).
     #[cfg(any(test, debug_assertions, feature = "ui-testing"))]
     pub fn set(&mut self, round: u64, unit: Shells, main: u32, sides: [u32; 3]) {
@@ -203,13 +232,15 @@ mod tests {
     #[test]
     fn a_click_picks_a_chip_and_the_next_puts_it_down() {
         let mut b = bets();
-        // No bet yet: the chip goes down at once.
+        // A click only picks, bet or no bet.
+        b.press(Press::Chip(0), 1000).unwrap();
+        assert_eq!((b.picked, b.main), (0, 0));
+        // On the picked one it goes down.
         b.press(Press::Chip(0), 1000).unwrap();
         assert_eq!((b.picked, b.main), (0, 5));
-        // Another one only gets picked, then goes down.
-        b.press(Press::Chip(2), 1000).unwrap();
-        assert_eq!((b.picked, b.main), (2, 5));
-        b.press(Press::Chip(2), 1000).unwrap();
+        b.press(Press::Chip(4), 1000).unwrap();
+        assert_eq!((b.picked, b.main), (4, 5));
+        b.press(Press::Chip(4), 1000).unwrap();
         b.press(Press::Spot, 1000).unwrap();
         // 5 + 100 + what fits of the next 100.
         assert_eq!(b.main, 200);
@@ -221,10 +252,12 @@ mod tests {
         let mut b = bets();
         assert_eq!(b.press(Press::Side(0), 1000), Err(No::Spot));
         b.press(Press::Spot, 1000).unwrap();
-        b.press(Press::Chip(2), 1000).unwrap();
         b.press(Press::Side(1), 1000).unwrap();
         assert_eq!(b.sides, [0, 25, 0]);
         assert_eq!(b.press(Press::Side(1), 1000), Err(No::Side(1)));
+        // The 100 is not for a side bet, even an empty one.
+        b.press(Press::Chip(4), 1000).unwrap();
+        assert_eq!(b.press(Press::Side(0), 1000), Err(No::Side(0)));
     }
 
     #[test]

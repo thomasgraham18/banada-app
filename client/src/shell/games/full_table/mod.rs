@@ -13,6 +13,7 @@
 mod cards;
 pub(super) mod chips;
 mod draw;
+pub(super) mod drag;
 pub(super) mod flights;
 pub(super) mod ice;
 pub(super) mod labels;
@@ -23,14 +24,22 @@ pub(super) mod spot;
 
 use banada_ui::decks::Look;
 use crate::services::voices;
-use banada_ui::{self as kit, igloo_art};
+use banada_ui::{
+    self as kit,
+    feel::{Blow, Impact},
+    igloo_art,
+};
 use banada_core::blackjack::Card;
 use crate::services::card_sounds::{self, Cue};
-use eframe::egui::{self, pos2, vec2, Painter, Rect};
+use eframe::egui::{self, layers::ShapeIdx, pos2, vec2, Painter, Rect};
 
+pub(super) use drag::{pile_at, Draggable, Dropped};
 pub(super) use draw::{ink, Xf};
 pub(super) use flights::{Flight, Flights, Knock, Pile};
 pub(super) use places::{Move, Place, Places, Spot, Width};
+
+/// The chips of a full rack. A screen with fewer says so in `Places::chips`.
+pub(super) const RACK: usize = 5;
 
 /// What Mr. Walrus does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -97,23 +106,58 @@ impl Nudge {
 pub(super) struct Scene {
     pub flights: Flights,
     motion: motion::Motion,
+    /// The chip or pile in hand, and what the rack's chips say.
+    drag: Option<drag::Drag>,
+    faces: Vec<String>,
     /// How the player's cards look.
     pub look: Look,
     clip: Clip,
     since: f64,
     now: f64,
     moves: bool,
+    /// The last big thing that landed, and where the shaken picture begins.
+    impact: Impact,
+    mark: Option<ShapeIdx>,
+    /// egui's own time, which `now` holds back during a freeze.
+    real: f64,
     /// Something that never stands still was drawn this frame.
     breathes: bool,
 }
 
 impl Scene {
     /// Begin a frame at egui's time `now`. `moves`: things may move. `values`:
-    /// what the three chips are worth.
-    pub fn begin(&mut self, now: f64, moves: bool, values: [u64; 3]) {
+    /// what the rack's chips are worth.
+    pub fn begin(&mut self, now: f64, moves: bool, values: &[u64]) {
+        (self.real, self.mark) = (now, None);
+        let now = if moves { self.impact.time(now) } else { now };
         (self.now, self.moves, self.breathes) = (now, moves, false);
-        (self.flights.moves, self.flights.values) = (moves, values);
+        (self.flights.moves, self.flights.values) = (moves, values.to_vec());
         self.motion.begin(now, moves);
+    }
+
+    /// Something big lands `after` seconds from now: a tiny freeze and a shake.
+    pub fn blow(&mut self, after: f64, blow: Blow) {
+        if self.moves {
+            self.impact.land(self.real + after, blow);
+        }
+    }
+
+    /// Is the picture held still this frame?
+    pub fn frozen(&self, now: f64) -> bool {
+        self.impact.frozen(now)
+    }
+
+    /// What is painted from here to `jolt` is what a blow shakes.
+    pub fn mark(&mut self, painter: &Painter) {
+        self.mark.get_or_insert_with(|| kit::feel::mark(painter));
+    }
+
+    /// Shake what was painted since `mark`.
+    pub fn jolt(&mut self, ui: &egui::Ui) {
+        if let Some(from) = self.mark.take() {
+            kit::feel::jolt(ui, from, self.impact.offset(self.real));
+            kit::feel::keep_up(ui.ctx(), &self.impact, self.real);
+        }
     }
 
     /// This frame's time.
@@ -151,6 +195,7 @@ impl Scene {
 
     /// Mr. Walrus behind his table. Paint the table after him.
     pub fn walrus(&mut self, painter: &Painter, places: &Places) {
+        self.mark(painter);
         let long = self.clip.plays().1;
         if self.clip != Clip::Idle && self.now - self.since >= long {
             (self.clip, self.since) = (Clip::Idle, self.since + long);
@@ -208,7 +253,7 @@ impl Scene {
     pub fn pile(&mut self, painter: &Painter, places: &Places, pile: Pile, total: u64, spot: Spot, width: Width, say: &dyn Fn(u64) -> String, plain: bool) {
         let shake = self.motion.shake(Nudge::Pile(pile).key());
         let lying = self.flights.lying(pile, total, self.now);
-        if lying == 0 {
+        if lying == 0 || self.holds(pile) {
             return;
         }
         let rest = places.spot_at(spot);
@@ -217,7 +262,7 @@ impl Scene {
         let at = places.at(pos2(slid.x + shake, rest.y));
         let d = places.len(places.width(width));
         let words = if plain || places.small && width == Width::UNDER { String::new() } else { say(lying) };
-        let shapes = chips::pile(painter, at, d, places.small, &chips::stack(lying, self.flights.values), &words);
+        let shapes = chips::pile(painter, at, d, places.small, &chips::stack(lying, &self.flights.values), &words);
         let (w, h, down) = self.flights.squash(pile, self.now);
         let about = at + vec2(0.0, 0.03 * d);
         draw::paint(painter, shapes, Xf { scale: vec2(w, h), shift: vec2(0.0, places.len(down) * h), ..Xf::about(about) });
@@ -227,6 +272,9 @@ impl Scene {
     /// frame asked for while anything moves.
     pub fn finish(&mut self, ui: &egui::Ui, places: &Places, say: &dyn Fn(u64) -> String) {
         self.flights.paint(ui.painter(), places, self.now, say);
+        self.jolt(ui);
+        // Held by the hand, not by the table: a blow does not shake it.
+        self.paint_held(ui, places, say, &self.faces);
         if self.moves && (self.moving() || self.breathes) && kit::smooth::watched(ui.ctx()) {
             kit::smooth::next(ui.ctx());
         }

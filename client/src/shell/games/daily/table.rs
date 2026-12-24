@@ -7,7 +7,7 @@ use super::{pieces, *};
 use crate::shell::games::full_table::{
     self as ft, ice,
     labels::{self, Tone},
-    rack, spot, Move, Nudge, Pile, Place, Places, Spot, Width,
+    rack, spot, Draggable, Dropped, Move, Nudge, Pile, Place, Places, Spot, Width,
 };
 
 /// What of the table is on screen, and what moves.
@@ -200,11 +200,12 @@ impl Daily {
     pub(super) fn table_page(&mut self, ui: &mut egui::Ui, desk: &mut Desk, answer: &Answer, time: f64) {
         let page = ui.max_rect();
         let mut places = Places::new(page);
+        places.chips = CHIPS.len();
         let stage = Stage::new(ui.ctx(), page);
         let round = self.round().cloned();
         let table = round.as_ref().map(table_of);
         self.felt.scene.look = desk.card_look();
-        self.felt.scene.begin(time, desk.moves, CHIPS.map(u64::from));
+        self.felt.scene.begin(time, desk.moves, &CHIPS.map(u64::from));
         if let Some(table) = &table {
             self.felt.advance(ui, table, answer.hand, desk.moves, time);
         } else {
@@ -396,7 +397,7 @@ impl Daily {
         let mut pressed = None;
         labels::title(ui, places, "Place your bet");
         let faces = CHIPS.map(|v| (thousands(v), format!("{v} chip")));
-        let chips: [rack::RackChip; 3] = std::array::from_fn(|i| rack::RackChip { label: &faces[i].0, name: &faces[i].1 });
+        let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &faces[i].0, name: &faces[i].1 });
         if let Some(i) = rack::rack(ui, places, &mut self.felt.scene, &chips, self.chip, open) {
             pressed = Some(Press::Chip(i));
         }
@@ -414,11 +415,18 @@ impl Daily {
         if spot::place(ui, places, &mut self.felt.scene, Place::Middle, &ring).is_some() {
             pressed = Some(Press::Ring);
         }
+        // Dragging: a chip from the rack to the ring, or the bet off it.
+        let spots = [(Place::Middle, spot::At::Ring)];
+        let takes = |_| if n < most { spots.to_vec() } else { Vec::new() };
+        let labels: Vec<&str> = faces.iter().map(|f| f.0.as_str()).collect();
+        let lies = [(Place::Middle, spot::At::Ring, u64::from(n))];
+        let look = Draggable { open, labels: &labels, bets: &lies, takes: &takes, spots: &spots };
+        let dropped = self.felt.scene.drag(ui, places, &look);
         self.felt.scene.pile(ui.painter(), places, Pile::Bet(Place::Middle), n.into(), Spot::Bet(Place::Middle), Width::BET, &amount, false);
 
         let same = answer.round.as_ref().is_some_and(|r| r.stake == rules::Stake::Shells(n));
         let under = match n {
-            0 => "click a chip first".to_owned(),
+            0 => "put a chip on your bet".to_owned(),
             _ if same => format!("same as last time · win +{}", thousands(n)),
             _ => format!("win {} more", thousands(n)),
         };
@@ -430,21 +438,51 @@ impl Daily {
         }
         if rack::coral(ui, places, &words, &under, open && wait <= 0.0 && n > 0 && answer.can(Play::Deal(n))) {
             self.play(ui, Play::Deal(n));
+        } else if let Some(dropped) = dropped {
+            self.dropped(dropped, most);
+            ui.ctx().request_repaint();
         } else if let Some(press) = pressed {
             self.press(press, most);
             ui.ctx().request_repaint();
         }
     }
 
+    /// Chips dragged and let go: the same bet as a click, or the bet taken
+    /// off.
+    fn dropped(&mut self, dropped: Dropped, most: u32) {
+        match dropped {
+            Dropped::Put { chip, from, .. } => {
+                self.chip = chip;
+                self.press_from(Press::Ring, most, Some(from));
+            }
+            Dropped::Peel { chip, .. } => {
+                let was = self.bet.n;
+                let left = was.saturating_sub(chip);
+                self.bet.set(if left < CHIPS[0] { 0 } else { left });
+                let (ring, now) = (Spot::Bet(Place::Middle), self.felt.scene.now());
+                fly::moved(&mut self.felt.scene, now, Pile::Bet(Place::Middle), (ring, Width::BET), (ring, Width::BET), self.bet.n, was);
+            }
+            Dropped::Off { from, .. } => {
+                self.felt.scene.taken_from(Pile::Bet(Place::Middle), from, Width::BET, self.bet.n.into());
+                self.bet.set(0);
+            }
+        }
+    }
+
     /// A press while betting: change the bet and send the chips that moved.
     pub(super) fn press(&mut self, press: Press, most: u32) {
+        self.press_from(press, most, None);
+    }
+
+    /// The same; `hand`: where a chip was let go, when it was dragged.
+    fn press_from(&mut self, press: Press, most: u32, hand: Option<Spot>) {
         let was = self.bet.n;
         let room = most.saturating_sub(was);
         match press {
-            // A chip that is clicked is picked; with no bet yet, or when it is
-            // picked already, it goes into the ring by itself.
+            // A click picks a chip; a click on the picked one puts it into the
+            // ring.
             Press::Chip(i) => {
-                let again = i == self.chip || was == 0;
+                let again = i == self.chip;
                 self.chip = i.min(2);
                 if again {
                     self.press(Press::Ring, most);
@@ -470,6 +508,7 @@ impl Daily {
             Press::Undo => (Spot::RackMiddle, Width::both(60.0)),
             _ => (Spot::Rack(self.chip as u8), Width::RACK),
         };
+        let from = hand.unwrap_or(from);
         let now = self.felt.scene.now();
         let ring = Spot::Bet(Place::Middle);
         fly::moved(&mut self.felt.scene, now, Pile::Bet(Place::Middle), (from, width), (ring, Width::BET), self.bet.n, was);

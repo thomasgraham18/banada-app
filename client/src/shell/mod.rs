@@ -1350,6 +1350,7 @@ impl eframe::App for App {
         }
         self.screen.look(ctx.input(|i| i.focused));
         kit::smooth::set(self.settings.get().graphics);
+        kit::smooth::set_animations(self.buddy.moves());
         if kit::roll::take_switch(ui.ctx()) {
             let on = kit::roll::in_words(ui.ctx());
             self.settings.update(|s| s.shells_in_words = on);

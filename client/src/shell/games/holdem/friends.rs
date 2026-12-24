@@ -454,6 +454,7 @@ impl FriendsSide {
     fn table(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk, friends: &[Friend], answer: &Answer, problem: Option<Problem>, list: &mut bool, time: f64) -> Option<Nav> {
         let view = answer.table.as_ref()?;
         let busy = self.felt.lay(ui, view, desk.moves, time);
+        self.felt.blows(view, answer.mine.as_ref().map(|m| m.seat), desk.moves, time);
         let me = mine_of(answer);
         let faces: Vec<Option<Face>> = answer.chairs.iter().map(|c| (!c.key.is_empty()).then(|| face(c, desk, friends))).collect();
         let tusk = answer.tusk.as_deref();

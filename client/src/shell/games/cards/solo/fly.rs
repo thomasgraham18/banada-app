@@ -3,12 +3,31 @@
 //! of the day. It only sends chips and moves Mr. Walrus; what lies where is
 //! `show`'s.
 
-use banada_core::blackjack::Table;
+use banada_core::blackjack::{Outcome, Stake, Table};
+use banada_ui::feel::Blow;
 
 use super::super::*;
 use super::show::{self, Show, Step};
 use super::{hand_spot, place_at, side_pile, side_spot, MINT};
 use crate::shell::games::full_table::{self as ft, Clip, Flight, Knock, Pile, Place, Spot, Width};
+
+/// When the winnings reach their piles, after `Step::Pay`.
+const PAID_LANDS: f64 = 0.62;
+pub(in crate::shell::games) const BIG_SIDE: u32 = 10;
+
+/// A win worth a jolt: a blackjack, two bets or more ahead on the hands, or a
+/// side bet paying ten times or better.
+fn big_win(table: &Table) -> bool {
+    table.rounds().enumerate().any(|(i, round)| {
+        let n = match round.stake {
+            Stake::Shells(n) => i64::from(n),
+            _ => 0,
+        };
+        let natural = round.hands.iter().any(|h| h.outcome == Some(Outcome::Blackjack));
+        let ahead: i64 = round.hands.iter().enumerate().map(|(h, hand)| i64::from(show::home(round, h)) - n * (1 + i64::from(hand.doubled))).sum();
+        natural || n > 0 && ahead >= 2 * n || round.sides.iter().any(|s| show::side_pays(table, table.spot(i), s.kind, true) >= BIG_SIDE)
+    })
+}
 
 /// Has the time for `step` come? Without movement everything is where it goes
 /// at once; what was paid still stands for its moment.
@@ -31,6 +50,9 @@ pub(in crate::shell::games) fn after(ready_at: &mut f64, step: Step, wait: f64, 
 pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &Show, show: &Show, table: &Table) {
     let now = scene.now();
     let of = show.hands.len();
+    if step == Step::Pay && big_win(table) {
+        scene.blow(PAID_LANDS, Blow::BigWin);
+    }
     let flights = &mut scene.flights;
     match step {
         Step::Start => {

@@ -17,6 +17,7 @@ pub mod crate_art;
 pub mod dance;
 pub mod decks;
 mod drawn;
+pub mod feel;
 pub mod finish;
 pub mod fit;
 pub mod fonts;
@@ -60,6 +61,7 @@ pub use format::{human_size, plural, round_size};
 pub use item::Item;
 pub use paint::Icon;
 pub use tokens::*;
+pub use feel::bounce;
 pub use widgets::*;
 pub use zoom::Zoom;
 
