@@ -8,7 +8,11 @@
 use std::time::Duration;
 
 use banada_core::holdem::{Card, Emote, Gesture, Mine, Street, TableView, SEATS};
-use banada_ui::igloo_art::Walrus;
+use banada_ui::{
+    self as kit,
+    feel::{Blow, Impact},
+    igloo_art::Walrus,
+};
 
 use super::{
     super::{
@@ -110,6 +114,11 @@ pub struct Felt {
     /// The bet that opened a street, as first seen: its hand, street and
     /// amount.
     opened: Option<(u32, Street, u32)>,
+    /// The last big thing on this table, the hand and seats already all in,
+    /// and the hand whose big win has jolted.
+    impact: Impact,
+    all_in: (u32, u8),
+    won: Option<u32>,
 }
 
 /// The seats in the hand, the order the cards go around in.
@@ -146,7 +155,7 @@ impl Felt {
         }
         (self.holes, self.board) = (self.holes.min(holes), self.board.min(view.board.len()));
         let beat = if self.holes < holes { DEAL_BEAT } else { BOARD_BEAT };
-        if (self.holes < holes || self.board < view.board.len()) && time - self.at >= beat {
+        if (self.holes < holes || self.board < view.board.len()) && time - self.at >= beat && !self.impact.frozen(time) {
             if self.holes < holes {
                 self.holes += 1;
             } else {
@@ -161,6 +170,29 @@ impl Felt {
         busy
     }
 
+    /// Someone pushing everything in jolts the table, and so does winning a
+    /// big pot (thirty big blinds or more). `me`: the player's seat.
+    pub fn blows(&mut self, view: &TableView, me: Option<usize>, moves: bool, time: f64) {
+        let now_in = view.seats.iter().take(8).enumerate().filter(|(_, s)| s.all_in && !s.folded).fold(0_u8, |a, (i, _)| a | 1 << i);
+        // What lies there when the table is first seen is not news.
+        let first = self.all_in.0 == 0;
+        let seen = if self.all_in.0 == view.hand { self.all_in.1 } else { 0 };
+        let live = moves && !first;
+        if live && now_in & !seen != 0 {
+            self.impact.land(time, Blow::Heavy);
+        }
+        self.all_in = (view.hand, seen | now_in);
+        let big = 30 * view.blinds.1;
+        let mine = me.and_then(|i| view.end.as_ref()?.won.get(i).copied());
+        let dealt = self.holes >= 2 * order(view).len() && self.board >= view.board.len();
+        if dealt && self.won != Some(view.hand) && view.end.is_some() {
+            self.won = Some(view.hand);
+            if live && mine.is_some_and(|n| n >= big) {
+                self.impact.land(time, Blow::BigWin);
+            }
+        }
+    }
+
     /// How many of its two cards `seat` has so far.
     fn has(&self, view: &TableView, seat: usize) -> usize {
         let order = order(view);
@@ -171,6 +203,7 @@ impl Felt {
     /// `list`: the list of hands is open. It stays as it is left.
     pub fn draw(&self, ui: &mut egui::Ui, stage: &tt::Stage, scene: &Scene, list: &mut bool) -> Pressed {
         let view = scene.view;
+        let shaken = kit::feel::mark(ui.painter());
         let busy = self.holes < 2 * order(view).len() || self.board < view.board.len();
         let me = scene.mine.map(|m| m.seat);
         let name = |i: usize| scene.seats.get(i).and_then(Option::as_ref).map_or_else(|| "A buddy".to_owned(), |s| s.name.clone());
@@ -218,6 +251,8 @@ impl Felt {
             clock(ui, stage, part, secs, own);
         }
         self.bubbles(ui, stage, scene, &others, (from, each), &open);
+        kit::feel::jolt(ui, shaken, self.impact.offset(scene.time));
+        kit::feel::keep_up(ui.ctx(), &self.impact, scene.time);
         pressed
     }
 
@@ -322,7 +357,7 @@ impl Felt {
         if !scene.moves {
             return 1.0;
         }
-        1.0 - (1.0 - (((scene.time - self.at) as f32) / SLIDE).clamp(0.0, 1.0)).powi(3)
+        1.0 - (1.0 - (((self.impact.time(scene.time) - self.at) as f32) / SLIDE).clamp(0.0, 1.0)).powi(3)
     }
 
     /// Whether `seat`'s card `i` is the one still on its way, and where it is.

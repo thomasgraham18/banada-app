@@ -277,7 +277,7 @@ pub fn call_to_action(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     let (galley, width) = cta_galley(ui, label, color);
     let size = vec2(width + 2.0 * CTA_PAD, CTA_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
-    let rect = rect.translate(vec2(0.0, crate::widgets::bounce(ui, &response)));
+    let rect = rect.translate(vec2(0.0, crate::feel::bounce(ui, &response)));
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, label));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();

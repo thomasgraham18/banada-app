@@ -1,6 +1,7 @@
 //! What is pressed: the three chips with the picked one ringed, Undo, Clear,
 //! ×2 and Max, the coral button and the moves.
 
+use banada_ui as kit;
 use eframe::egui::{self, epaint::Shadow, pos2, vec2, Align2, Color32, CursorIcon, Id, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Vec2};
 
 use super::{
@@ -143,9 +144,7 @@ pub(in crate::shell::games) fn coral(ui: &mut egui::Ui, places: &Places, words: 
 pub(in crate::shell::games) fn coral_at(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str, under: &str, enabled: bool) -> bool {
     let area = places.area(rect);
     let response = press(ui, id("coral"), area, words, enabled);
-    let down = enabled && response.is_pointer_button_down_on();
-    let k = if down { 0.98 } else { 1.0 };
-    let shown = Rect::from_center_size(area.center(), area.size() * k);
+    let (k, shown) = weighed(ui, &response, area, enabled);
     let painter = ui.painter();
     let round = places.len(16.0);
     let (size, under_size) = places.pick((27.0, 14.5), (20.0, 12.5));
@@ -163,6 +162,14 @@ pub(in crate::shell::games) fn coral_at(ui: &mut egui::Ui, places: &Places, rect
         painter.rect_stroke(shown.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
     }
     response.clicked() && enabled
+}
+
+/// A table button under the finger: how much smaller or larger it is, and
+/// where it is drawn.
+fn weighed(ui: &egui::Ui, response: &egui::Response, area: Rect, enabled: bool) -> (f32, Rect) {
+    let p = if enabled { kit::feel::press(ui, response) } else { 0.0 };
+    let k = 1.0 - 0.035 * p;
+    (k, Rect::from_center_size(area.center() + vec2(0.0, 2.0 * p), area.size() * k))
 }
 
 /// A move of the hand in `rect` (units, from `Places::moves`): its name, which
@@ -193,9 +200,7 @@ fn framed(ui: &mut egui::Ui, places: &Places, rect: Rect, which: Move, big: bool
     let area = places.area(rect);
     let response = press(ui, id(("move", name)), area, name, enabled);
     let color = move_color(which);
-    let down = enabled && response.is_pointer_button_down_on();
-    let k = if down { 0.98 } else { 1.0 };
-    let shown = Rect::from_center_size(area.center(), area.size() * k);
+    let (k, shown) = weighed(ui, &response, area, enabled);
     let painter = ui.painter();
     let round = places.len(15.0);
     let alpha = if enabled { 1.0 } else { 0.38 };

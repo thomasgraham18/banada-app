@@ -21,9 +21,13 @@ pub(super) mod places;
 pub(super) mod rack;
 pub(super) mod spot;
 
-use banada_ui::{self as kit, igloo_art};
+use banada_ui::{
+    self as kit,
+    feel::{Blow, Impact},
+    igloo_art,
+};
 use banada_core::blackjack::Card;
-use eframe::egui::{self, pos2, vec2, Painter, Rect};
+use eframe::egui::{self, layers::ShapeIdx, pos2, vec2, Painter, Rect};
 
 pub(super) use draw::{ink, Xf};
 pub(super) use flights::{Flight, Flights, Knock, Pile};
@@ -100,6 +104,11 @@ pub(super) struct Scene {
     since: f64,
     now: f64,
     moves: bool,
+    /// The last big thing that landed, and where the shaken picture begins.
+    impact: Impact,
+    mark: Option<ShapeIdx>,
+    /// egui's own time, which `now` holds back during a freeze.
+    real: f64,
     /// Something that never stands still was drawn this frame.
     breathes: bool,
 }
@@ -108,9 +117,36 @@ impl Scene {
     /// Begin a frame at egui's time `now`. `moves`: things may move. `values`:
     /// what the three chips are worth.
     pub fn begin(&mut self, now: f64, moves: bool, values: [u64; 3]) {
+        (self.real, self.mark) = (now, None);
+        let now = if moves { self.impact.time(now) } else { now };
         (self.now, self.moves, self.breathes) = (now, moves, false);
         (self.flights.moves, self.flights.values) = (moves, values);
         self.motion.begin(now, moves);
+    }
+
+    /// Something big lands `after` seconds from now: a tiny freeze and a shake.
+    pub fn blow(&mut self, after: f64, blow: Blow) {
+        if self.moves {
+            self.impact.land(self.real + after, blow);
+        }
+    }
+
+    /// Is the picture held still this frame?
+    pub fn frozen(&self, now: f64) -> bool {
+        self.impact.frozen(now)
+    }
+
+    /// What is painted from here to `jolt` is what a blow shakes.
+    pub fn mark(&mut self, painter: &Painter) {
+        self.mark.get_or_insert_with(|| kit::feel::mark(painter));
+    }
+
+    /// Shake what was painted since `mark`.
+    pub fn jolt(&mut self, ui: &egui::Ui) {
+        if let Some(from) = self.mark.take() {
+            kit::feel::jolt(ui, from, self.impact.offset(self.real));
+            kit::feel::keep_up(ui.ctx(), &self.impact, self.real);
+        }
     }
 
     /// This frame's time.
@@ -148,6 +184,7 @@ impl Scene {
 
     /// Mr. Walrus behind his table. Paint the table after him.
     pub fn walrus(&mut self, painter: &Painter, places: &Places) {
+        self.mark(painter);
         let long = self.clip.plays().1;
         if self.clip != Clip::Idle && self.now - self.since >= long {
             (self.clip, self.since) = (Clip::Idle, self.since + long);
@@ -215,6 +252,7 @@ impl Scene {
     /// frame asked for while anything moves.
     pub fn finish(&mut self, ui: &egui::Ui, places: &Places, say: &dyn Fn(u64) -> String) {
         self.flights.paint(ui.painter(), places, self.now, say);
+        self.jolt(ui);
         if self.moves && (self.moving() || self.breathes) && kit::smooth::watched(ui.ctx()) {
             kit::smooth::next(ui.ctx());
         }

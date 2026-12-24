@@ -3,6 +3,7 @@
 //! `poll`; this only shows it.
 
 use banada_core::blackjack::SideKind;
+use banada_ui::feel::Blow;
 
 use super::*;
 use crate::shell::games::full_table::{Flight, Flights, Knock, Pile, Place as Ring, Places, Scene, Spot, Width};
@@ -285,6 +286,12 @@ impl Show {
             let end = End { round: answer.round, at: now, won };
             self.end = Some(end);
             self.called = None;
+            let ahead = back.iter().zip(&full).map(|(&b, &f)| i64::from(b) - i64::from(f)).sum::<i64>();
+            let natural = chair.hands.iter().zip(&back).zip(&full).any(|((_, &b), &f)| u64::from(b) * 2 >= u64::from(f) * 5);
+            let side = chair.sides.iter().any(|s| s.chips > 0 && words::pays_said(s, ended) >= 10);
+            if self.looked && (natural || side || bet > 0 && ahead >= 2 * i64::from(bet)) {
+                self.scene.blow(PAY + 0.62, Blow::BigWin);
+            }
             let count = back.len();
             for (h, (&b, &f)) in back.iter().zip(&full).enumerate() {
                 let spot = Spot::Hand { hand: h as u8, of: count as u8 };

@@ -9,18 +9,32 @@ use std::{
     hash::Hash,
 };
 
+use banada_ui as kit;
 use eframe::egui::{pos2, vec2, Id, Pos2};
 
 use super::draw::{bezier, Xf, EASE, SOFT};
 
 /// A card's slide from the shoe.
-const SLIDE: f64 = 0.4;
+const SLIDE: f64 = 0.46;
 /// The hidden card turning over.
 const FLIP: f64 = 0.26;
 /// Words that come up.
 const POP: f64 = 0.32;
 /// A shake: no more goes there.
 const NUDGE: f64 = 0.26;
+
+/// How much of a card's wind-up takes, of its whole way.
+const WIND: f32 = 0.16;
+
+/// A thrown card's way at `t`: drawn back a little first, then out, a touch
+/// past its place and back onto it. 0 to 1.
+fn thrown(t: f32) -> f32 {
+    if t < WIND {
+        return -0.03 * (std::f32::consts::PI * t / WIND).sin();
+    }
+    let u = (t - WIND) / (1.0 - WIND) - 1.0;
+    1.0 + 1.6 * u * u * u + 0.6 * u * u
+}
 
 #[derive(Clone, Copy)]
 struct Thing {
@@ -127,9 +141,9 @@ impl Motion {
     pub fn deal_after(&mut self, id: Id, centre: Pos2, shoe: Pos2, after: f64) -> Xf {
         let born = self.thing(id, centre, false).born + after;
         let Some(t) = self.part(born, SLIDE) else { return Xf::about(centre) };
-        let p = bezier(SOFT, t);
+        let p = if kit::smooth::lively() { thrown(t) } else { bezier(SOFT, t) };
         let away = pos2(shoe.x - 20.0, shoe.y + 14.0) - centre;
-        Xf { shift: away * (1.0 - p), angle: (-28.0_f32).to_radians() * (1.0 - p), scale: vec2(1.0, 1.0) * (0.45 + 0.55 * p), alpha: (p / 0.15).min(1.0), ..Xf::about(centre) }
+        Xf { shift: away * (1.0 - p), angle: (-28.0_f32).to_radians() * (1.0 - p), scale: vec2(1.0, 1.0) * (0.45 + 0.55 * p), alpha: (t / 0.1).min(1.0), ..Xf::about(centre) }
     }
 
     /// The hidden card's turn: how narrow it is, 1 when done. `hidden`: its

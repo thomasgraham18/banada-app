@@ -7,6 +7,7 @@
 //! are names (`Spot`), so that a window may change size in mid flight. Time is
 //! egui's (`input.time`). Everything here follows from the time alone.
 
+use banada_ui as kit;
 use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Shape, Stroke};
 
 use super::{
@@ -22,6 +23,9 @@ const SQUASH: f64 = 0.3;
 const BURST: f64 = 0.46;
 /// How high a flight's middle lies over the higher of its ends.
 const ARC: f32 = 46.0;
+/// The share of a flight spent winding up, and how far back it goes (units).
+const WIND: f32 = 0.16;
+const PULL: f32 = 9.0;
 
 /// A pile on the table: it stays itself while it moves about.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -197,8 +201,14 @@ impl Flights {
         let small = places.width(f.from_width) / places.width(f.to_width);
         let top = pos2((from.x + to.x) / 2.0, from.y.min(to.y) - ARC);
         let high = (small + 1.0) / 2.0 * 1.12;
+        // It draws back a little before it goes.
+        let wind = if kit::smooth::lively() { WIND } else { 0.0 };
+        if p < wind {
+            let back = (std::f32::consts::PI * p / wind).sin();
+            return Some((from - (to - from).normalized() * PULL * back, small * (1.0 - 0.08 * back)));
+        }
         Some(if p < 0.45 {
-            let t = bezier(EASE_OUT, p / 0.45);
+            let t = bezier(EASE_OUT, (p - wind) / (0.45 - wind));
             (from.lerp(top, t), small + (high - small) * t)
         } else {
             let t = bezier(EASE_IN, (p - 0.45) / 0.55);

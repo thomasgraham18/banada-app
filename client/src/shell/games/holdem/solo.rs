@@ -214,6 +214,7 @@ impl SoloTable {
     fn pace(&mut self, ui: &egui::Ui, desk: &mut Desk, time: f64) {
         let Some((view, _)) = &self.drawn else { return };
         self.busy = self.felt.lay(ui, view, desk.moves, time);
+        self.felt.blows(view, Some(ME), desk.moves, time);
         if self.busy || !desk.igloo.settled() || self.snapshot_is_old(desk) {
             return;
         }

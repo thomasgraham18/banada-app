@@ -93,6 +93,11 @@ pub fn act_of(set: &Set, piece: Piece) -> Act {
     species_of(set, piece).map_or(Act::Hop, Act::of)
 }
 
+/// How far through its capture `taker` lands (`paint_capture`'s `t`).
+pub fn capture_hit(set: &Set, taker: Piece) -> f32 {
+    act_of(set, taker).hit()
+}
+
 /// The two squares of the board of ice, light then dark, each from its far
 /// left corner to its near right one. Ice is ice: the same in every theme.
 pub const ICE: [[Color32; 3]; 2] = [

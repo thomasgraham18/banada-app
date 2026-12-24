@@ -10,6 +10,9 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- **Games and buttons have some weight:** buttons give under a press and spring back, cards and chips wind
+  up before they fly, and a capture, an all-in or a big win lands with a tiny freeze and a shake. All of it
+  is still with Windows' animations off or Graphics on Potato.
 - **Settings has a new look:** sections down the side, a box to find any setting, and a picture that shows
   what your choices do.
 - **A new table for Igloo 21:** a full table with Mr. Walrus dealing. Pick a chip, put it on your spot

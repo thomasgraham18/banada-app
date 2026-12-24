@@ -47,6 +47,19 @@ impl Act {
         }
     }
 
+    /// The `t` at which the taker lands on the taken one: where the blow is.
+    pub fn hit(self) -> f32 {
+        match self {
+            Act::Swoop => 0.74,
+            Act::Shove => 0.51,
+            Act::Slide => 0.56,
+            Act::Pounce => 0.68,
+            Act::Flop => 0.57,
+            Act::Drag => 0.62,
+            Act::Hop => 0.60,
+        }
+    }
+
     /// The word used in preview states.
     pub fn word(self) -> &'static str {
         match self {

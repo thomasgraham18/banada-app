@@ -19,7 +19,7 @@ use crate::{
     fonts::{mono_bold, script, text, text_strong},
     look, paint, pal, spaced_job,
     sticker::{self, Sticker},
-    widgets::bounce,
+    feel::bounce,
     TITLE_BAR_HEIGHT,
 };
 
