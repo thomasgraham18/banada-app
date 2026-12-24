@@ -9,7 +9,7 @@ use banada_core::{
 };
 use banada_ui::{
     brick_art, igloo_art,
-    scene::{depth, Group, Layout, Place, Plate, Shown, Stage},
+    scene::{depth, plate_bounds, Group, Layout, Place, Plate, Shown, Stage},
     sticker::Sticker,
 };
 
@@ -25,6 +25,11 @@ const TOP: f32 = 620.0;
 const LEAST_ACROSS: f32 = 980.0;
 /// Width by height the island is drawn in; a space of another shape leaves room
 /// beside or above it.
+/// The island's back and front edges, as shares of its height, and the sky
+/// over it in units: the same in a tall space, which spreads the island only.
+const BACK: f32 = 0.145;
+const FRONT: f32 = 0.985;
+const SKY: f32 = 80.0;
 const NARROWEST: f32 = 0.7;
 const WIDEST: f32 = 2.1;
 
@@ -39,6 +44,8 @@ const ROOMY: f32 = 480.0;
 /// Where the plates that aren't under a picture go.
 const LANTERNS_NAMED: (f32, f32) = (0.27, 0.68);
 const GUESTS_NAMED: (f32, f32) = (0.52, 0.87);
+/// The igloo that name stands over, by its place in `GUESTS`.
+const GUESTS_NAMED_OVER: usize = 7;
 const TREES: [(f32, f32, f32); 5] = [(0.045, 0.25, 70.0), (0.085, 0.21, 50.0), (0.51, 0.18, 55.0), (0.945, 0.29, 75.0), (0.905, 0.24, 52.0)];
 
 /// Where a landmark stands (shares of the island) and how wide it is.
@@ -122,13 +129,16 @@ pub(super) fn paint(painter: &Painter, rect: Rect, isle: &Isle<'_>, most: f32) -
     stage.time = isle.time;
     // Narrow islands shrink what stands on them.
     let size = (across / 1300.0).clamp(0.72, 1.0);
+    let sky = SKY.min(BACK * high);
+    let deep = (FRONT * high - sky) / (FRONT - BACK);
+    let back = TOP + sky - BACK * deep;
     // Sizes come from where a thing would stand in the usual shape, not from
     // how far a tall space has spread it.
     let place = |u: f32, v: f32, width: f32| {
-        let y = TOP + v * high;
+        let y = back + v * deep;
         Place::new(Group::Village, u * across, y, width * size * depth(TOP + v * HIGH) / depth(y))
     };
-    let under = |u: f32, v: f32| layout.to_screen(Group::Village, u * across, TOP + v * high + 6.0);
+    let under = |u: f32, v: f32| layout.to_screen(Group::Village, u * across, back + v * deep + 6.0);
     let named = |name: &str, line: &str, colour: Color32| {
         let mut plate = Plate::new(name, line, colour);
         (plate.beside, plate.above) = (true, false);
@@ -142,7 +152,8 @@ pub(super) fn paint(painter: &Painter, rect: Rect, isle: &Isle<'_>, most: f32) -
     let percent = format!("+{}%", rules::STAR_PERCENT);
     let mut spots = Vec::new();
 
-    ground(&mut stage, &layout, vec2(across, high), save, next);
+    ground(&mut stage, &layout, (across, back, deep), save, next);
+    let mut names = Names::default();
     for (u, v, width) in TREES {
         stage.sticker(Sticker::Spruce, place(u, v, width), Shown::default());
     }
@@ -171,6 +182,7 @@ pub(super) fn paint(painter: &Painter, rect: Rect, isle: &Isle<'_>, most: f32) -
                 layout.rect(part, picture(l).size())
             };
             hit = Some(hit.map_or(shown, |r| r.union(shown)));
+            names.bodies.push(body(shown));
         }
         if built {
             lit(&mut stage, l, at, &place);
@@ -187,7 +199,9 @@ pub(super) fn paint(painter: &Painter, rect: Rect, isle: &Isle<'_>, most: f32) -
         };
         let (u, v) = if l == Landmark::Lanterns { LANTERNS_NAMED } else { (u, v) };
         if roomy || coming {
-            stage.plate(under(u, v), plate);
+            // The path's name belongs to no one picture.
+            let over = (l != Landmark::Lanterns).then(|| pos2(hit.center().x, hit.top()));
+            names.tags.push(Tag { rank: if coming { 0 } else { 2 }, under: under(u, v), over, plate });
         }
         if built {
             spots.push((hit, Spot::Built(l)));
@@ -196,12 +210,67 @@ pub(super) fn paint(painter: &Painter, rect: Rect, isle: &Isle<'_>, most: f32) -
         }
     }
 
-    spots.extend(guests(&mut stage, &layout, isle, &place, &under, roomy));
-    spots.push((hunter(&mut stage, place(0.85, 0.89, 195.0), place(0.93, 0.95, 100.0), isle), Spot::Hunter));
-    stage.plate(under(0.81, 0.93), named("Hunter's work site", "", look.amber));
+    spots.extend(guests(&mut stage, &layout, isle, &place, &under, &mut names, roomy));
+    let (wall, stack) = (place(0.85, 0.89, 195.0), place(0.93, 0.95, 100.0));
+    let seat = hunter(&mut stage, wall, stack, isle);
+    spots.push((seat, Spot::Hunter));
+    names.bodies.extend([body(seat.union(layout.rect(wall, Sticker::HalfWall.size()))), body(layout.rect(stack, Sticker::BrickStack.size()))]);
+    names.tags.push(Tag { rank: 0, under: under(0.80, 0.93), over: None, plate: named("Hunter's work site", "", look.amber) });
+
+    // A tag goes under its thing, or over it, where it covers nothing; else
+    // the thing is named on hover. What is next and Hunter's always show.
+    let Names { bodies, mut tags } = names;
+    tags.sort_by_key(|t| t.rank);
+    let mut taken: Vec<Rect> = Vec::new();
+    let at = |u: f32, v: f32| layout.to_screen(Group::Village, u * across, back + v * deep);
+    let (middle, half) = (at(0.5, 0.565), at(0.992, FRONT) - at(0.5, 0.565));
+    let on_island = |r: Rect| {
+        [r.left_top(), r.right_top(), r.left_bottom(), r.right_bottom()].iter().all(|c| {
+            let d = *c - middle;
+            (d.x / half.x).abs().powf(3.6) + (d.y / half.y).abs().powf(3.6) <= 1.15
+        })
+    };
+    for tag in tags {
+        let free = |r: Rect| on_island(r) && !bodies.iter().chain(&taken).any(|b| b.intersects(r));
+        let over = tag.over.map(|p| (p, Plate { above: true, ..tag.plate.clone() }));
+        let found = std::iter::once((tag.under, tag.plate.clone()))
+            .chain(over)
+            .map(|(p, plate)| (plate_bounds(painter, &layout, p, &plate), p, plate))
+            .find(|(r, ..)| free(*r));
+        let shown = match found {
+            Some((r, p, plate)) => Some((r, p, plate)),
+            None if tag.rank == 0 => Some((plate_bounds(painter, &layout, tag.under, &tag.plate), tag.under, tag.plate)),
+            None => None,
+        };
+        if let Some((r, p, plate)) = shown {
+            taken.push(r);
+            stage.plate(p, plate);
+        }
+    }
 
     stage.paint(painter);
     spots
+}
+
+/// What stands on the island, and the tags that ask for room beside it.
+#[derive(Default)]
+struct Names {
+    bodies: Vec<Rect>,
+    tags: Vec<Tag>,
+}
+
+/// A name asking for a place: under its thing, or else over it.
+struct Tag {
+    /// Who gets room first; 0 always shows.
+    rank: u8,
+    under: Pos2,
+    over: Option<Pos2>,
+    plate: Plate,
+}
+
+/// What a tag must not cover of a picture: all but its clear margin.
+fn body(picture: Rect) -> Rect {
+    picture.shrink2(picture.size() * 0.12)
 }
 
 /// The light a landmark gives, and its smoke.
@@ -228,6 +297,7 @@ fn guests(
     isle: &Isle<'_>,
     place: &impl Fn(f32, f32, f32) -> Place,
     under: &impl Fn(f32, f32) -> Pos2,
+    names: &mut Names,
     roomy: bool,
 ) -> Vec<(Rect, Spot)> {
     const IGLOO: f32 = 170.0;
@@ -258,7 +328,9 @@ fn guests(
             stage.lights.glow(layout, at.moved(wide * 0.1, 6.0), wide * 0.6, Color32::from_rgb(0xff, 0x9f, 0x4d), 0.6, 0.42);
             if let Some(friend) = friend {
                 let tall = at.width * 0.62;
-                stage.buddy(Dressed::from_card(&friend.card), Place { width: tall, ..at.moved(wide * 0.55, 8.0) });
+                let beside = Place { width: tall, ..at.moved(wide * 0.55, 8.0) };
+                names.bodies.push(body(layout.rect(beside, vec2(1.0, 1.0))));
+                stage.buddy(Dressed::from_card(&friend.card), beside);
             }
         }
         // With many friends only those here are named; the others on hover.
@@ -266,8 +338,9 @@ fn guests(
             let line = if here { format!("+{}%", rules::VISITOR_PERCENT) } else { String::new() };
             let mut plate = Plate::new(name, line, if here { look.mint } else { look.cyan });
             (plate.beside, plate.above, plate.away) = (true, false, !here);
-            stage.plate(under(u, v), plate);
+            names.tags.push(Tag { rank: if here { 1 } else { 3 }, under: under(u, v), over: Some(pos2(rect.center().x, rect.top())), plate });
         }
+        names.bodies.push(body(rect));
         spots.push((rect, Spot::Guest(i)));
     }
     let count = isle.save.guests.len();
@@ -278,13 +351,16 @@ fn guests(
         stage.ghost(Sticker::LittleCyan, at, 0.7);
         let mut plate = Plate::new(l.label(), "build next", look.amber);
         (plate.beside, plate.above) = (true, false);
-        stage.plate(under(u, v), plate);
-        spots.push((layout.rect(at, Sticker::LittleCyan.size()), Spot::Next(l, price)));
+        let rect = layout.rect(at, Sticker::LittleCyan.size());
+        names.bodies.push(body(rect));
+        names.tags.push(Tag { rank: 0, under: under(u, v), over: Some(pos2(rect.center().x, rect.top())), plate });
+        spots.push((rect, Spot::Next(l, price)));
     }
-    if roomy && count > 0 {
+    // Only where an igloo stands under it: it floats over bare snow before.
+    if roomy && count > GUESTS_NAMED_OVER {
         let mut plate = Plate::new("Guest igloos", format!("+{}%", rules::STAR_PERCENT), look.mint);
         (plate.beside, plate.above) = (true, false);
-        stage.plate(under(GUESTS_NAMED.0, GUESTS_NAMED.1), plate);
+        names.tags.push(Tag { rank: 4, under: under(GUESTS_NAMED.0, GUESTS_NAMED.1), over: None, plate });
     }
     spots
 }
@@ -303,9 +379,9 @@ fn hunter(stage: &mut Stage<'_>, at: Place, stack: Place, isle: &Isle<'_>) -> Re
 }
 
 /// The island itself: its cliff of ice, the snow, the square and the paths.
-fn ground(stage: &mut Stage<'_>, layout: &Layout, island: Vec2, save: &rules::BrickSave, next: Option<Landmark>) {
+fn ground(stage: &mut Stage<'_>, layout: &Layout, (across, back, deep): (f32, f32, f32), save: &rules::BrickSave, next: Option<Landmark>) {
     let p = stage.palette;
-    let at = move |u: f32, v: f32| layout.to_screen(Group::Village, u * island.x, TOP + v * island.y);
+    let at = move |u: f32, v: f32| layout.to_screen(Group::Village, u * across, back + v * deep);
     // A rounded square, a little uneven.
     let edge = |down: f32| -> Vec<Pos2> {
         (0..72)

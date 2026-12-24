@@ -278,12 +278,12 @@ impl Bricks {
             let text = button.left() - row.left() - x - get - s.len(20.0);
 
             let picked = pick == Some(crew);
-            let lift = if picked { h * 0.07 } else { 0.0 };
+            let lift = if picked { h * 0.08 } else { 0.0 };
             if picked {
                 let face = s.len(30.0).max(14.0);
-                let at = pos2(row.left() + x, row.top() + h * 0.13);
+                let at = pos2(row.left() + x, row.top() + h * 0.11);
                 pictures::foreman(painter, Rect::from_min_size(at - vec2(0.0, face / 2.0), Vec2::splat(face)), 1.0);
-                left(ui, row, x + face + 4.0, h * 0.13, button.left() - row.left() - x - face - 8.0, "Hunter's pick \u{b7} pays back fastest", &Type::label(s, 17.0), kit::pal::amber());
+                left(ui, row, x + face + 4.0, h * 0.11, button.left() - row.left() - x - face - 8.0, "Hunter's pick \u{b7} pays back fastest", &Type::label(s, 17.0), kit::pal::amber());
             }
             left(ui, row, x, h * 0.28 + lift, text, crew.label(), &Type::strong(s, 38.0), kit::pal::warm_white());
             let to_double = rules::to_next_doubling(&save.bricks, crew);
@@ -294,9 +294,9 @@ impl Bricks {
 
             let gx = x + text + s.len(20.0);
             let gain = rules::gain_of(&save, crew, k, visitors);
-            left(ui, row, gx, h * 0.24, get, "You get", &Type::label(s, 17.0), kit::pal::mint());
-            left(ui, row, gx, h * 0.50, get, &format!("+{}", fits(gain)), &Type::number(s, 46.0), kit::pal::mint());
-            left(ui, row, gx, h * 0.76, get, "a minute", &Type::body(s, 22.0), kit::pal::text());
+            left(ui, row, gx, h * 0.24 + lift, get, "You get", &Type::label(s, 17.0), kit::pal::mint());
+            left(ui, row, gx, h * 0.50 + lift, get, &format!("+{}", fits(gain)), &Type::number(s, 46.0), kit::pal::mint());
+            left(ui, row, gx, h * 0.76 + lift, get, "a minute", &Type::body(s, 22.0), kit::pal::text());
 
             let verb = match self.many {
                 Many::Next => format!("Hire {k}"),
@@ -318,17 +318,19 @@ impl Bricks {
         left(ui, head, 0.0, head.height() / 2.0, head.width(), "Build next", &Type::script(s, 72.0), kit::pal::warm_white());
         let save = desk.igloo.get().clone();
         let visitors = rules::visitors(&save, friends).len();
-        let card = block(ui, s, 210.0);
         let next = rules::next(&save.bricks, friends);
+        if next.is_none() {
+            let line = block(ui, s, 40.0);
+            left(ui, line, 0.0, line.height() / 2.0, line.width(), "Everything is built.", &Type::body(s, 26.0), kit::pal::muted());
+            return;
+        }
+        let card = block(ui, s, 210.0);
         if let Some(scroll) = next.and_then(|(l, _)| self.lit_now(Aim::Landmark(l))) {
             light(ui, card, scroll);
         }
         ui.painter().rect_stroke(card, kit::radius::CARD, Stroke::new(1.0, kit::pal::amber()), egui::StrokeKind::Inside);
         let inner = card.shrink(s.len(20.0).max(8.0));
-        let Some((landmark, price)) = next else {
-            paragraph(ui.painter(), inner.center(), Align2::CENTER_CENTER, inner.width(), 2, "Everything is built.", &Type::strong(s, 34.0), kit::pal::warm_white());
-            return;
-        };
+        let Some((landmark, price)) = next else { return };
         let (w, h) = (inner.width(), inner.height());
         let picture = Rect::from_min_size(inner.min, vec2(w * 0.2, h));
         paint_landmark(ui.painter(), picture, landmark, save.bricks.night());
@@ -363,7 +365,7 @@ impl Bricks {
         let bought = save.bricks.pages.min(rules::PAGES);
         let ready = rules::page_ready(&save);
         let price = rules::page_price(&save.bricks);
-        let card = block(ui, s, 385.0);
+        let card = block(ui, s, 405.0);
         if let Some(scroll) = self.lit_now(Aim::Page) {
             light(ui, card, scroll);
         }
@@ -372,7 +374,8 @@ impl Bricks {
         let (w, h) = (inner.width(), inner.height());
         let face = Rect::from_min_size(inner.min, Vec2::splat((h * 0.3).min(w * 0.18)));
         igloo_art::paint_walrus(ui.painter(), face.center_bottom(), face.height(), igloo_art::Walrus::Calm, Pose::default());
-        let x = face.width() + s.len(18.0);
+        // The picture is a little wider than its box.
+        let x = face.width() + s.len(40.0);
         left(ui, inner, x, h * 0.04, w - x, &format!("Mr. Walrus's upgrade \u{b7} {bought} bought"), &Type::label(s, 17.0), kit::pal::amber());
         paragraph(ui.painter(), pos2(inner.left() + x, inner.top() + h * 0.09), Align2::LEFT_TOP, w - x, 2, "Double everything you earn, forever", &Type::strong(s, 34.0), kit::pal::warm_white());
         if ready == rules::Ready::Full {
@@ -381,7 +384,7 @@ impl Bricks {
         }
         let now = rules::base_rate(&save);
         if !now.is_zero() {
-            left(ui, inner, 0.0, h * 0.42, w, &format!("{} \u{2192} {} a minute", fits(now), fits(now.times(2))), &Type::body(s, 26.0), kit::pal::mint());
+            left(ui, inner, 0.0, h * 0.39, w, &format!("{} \u{2192} {} a minute", fits(now), fits(now.times(2))), &Type::body(s, 26.0), kit::pal::mint());
         }
         let ms_left = match ready {
             rules::Ready::No { ms_left, .. } => ms_left,
@@ -393,13 +396,13 @@ impl Bricks {
             rules::Ready::No { hours_left, .. } => format!("{}, also while closed (up to {hours} h)", kit::plural(hours_left as usize, "hour")),
             _ => "done".to_owned(),
         };
-        left(ui, inner, 0.0, h * 0.54, w * 0.2, "1 Wait", &Type::label(s, 20.0), kit::pal::amber());
-        paragraph(ui.painter(), pos2(inner.left() + w * 0.22, inner.top() + h * 0.50), Align2::LEFT_TOP, w * 0.78, 2, &waiting, &Type::body(s, 23.0), if ms_left == 0 { kit::pal::mint() } else { kit::pal::text() });
-        left(ui, inner, 0.0, h * 0.70, w * 0.2, "2 Pay", &Type::label(s, 20.0), kit::pal::amber());
+        left(ui, inner, 0.0, h * 0.50, w * 0.2, "1 Wait", &Type::label(s, 20.0), kit::pal::amber());
+        paragraph(ui.painter(), pos2(inner.left() + w * 0.22, inner.top() + h * 0.46), Align2::LEFT_TOP, w * 0.78, 2, &waiting, &Type::body(s, 23.0), if ms_left == 0 { kit::pal::mint() } else { kit::pal::text() });
+        left(ui, inner, 0.0, h * 0.65, w * 0.2, "2 Pay", &Type::label(s, 20.0), kit::pal::amber());
         let held = (save.shells.ratio(price) * 100.0) as u32;
         let pay = if save.shells >= price { format!("{} shells", fits(price)) } else { format!("{} shells \u{b7} you have {held}%", fits(price)) };
-        left(ui, inner, w * 0.22, h * 0.70, w * 0.78, &pay, &Type::body(s, 24.0), kit::pal::text());
-        let button = Rect::from_min_max(pos2(inner.left(), inner.bottom() - (h * 0.22).max(34.0)), inner.max);
+        left(ui, inner, w * 0.22, h * 0.65, w * 0.78, &pay, &Type::body(s, 24.0), kit::pal::text());
+        let button = Rect::from_min_max(pos2(inner.left(), inner.bottom() - (h * 0.2).max(34.0)), inner.max);
         if ready == rules::Ready::Yes {
             if action_button(ui, s, button, &Action::new("Buy Mr. Walrus's upgrade", "", kit::pal::mint()).shows("Buy").sizes(34.0, 0.0), desk.moves) {
                 desk.igloo.update(rules::sign_page);

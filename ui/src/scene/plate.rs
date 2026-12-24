@@ -49,8 +49,17 @@ impl Plate {
     }
 }
 
+/// Where `plate` would be, painted at `at`.
+pub fn bounds(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate) -> Rect {
+    set(painter, layout, at, plate, false).rect
+}
+
 /// Paint `plate` at `at` on screen.
 pub fn plate(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate) -> Placed {
+    set(painter, layout, at, plate, true)
+}
+
+fn set(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate, draw: bool) -> Placed {
     let look = crate::look();
     let s = layout.scale;
     let terse = layout.small() || layout.crowded();
@@ -90,6 +99,14 @@ pub fn plate(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate) -> Pla
     let edges = layout.scene.shrink(2.0);
     let middle = at.x.max(edges.left() + width / 2.0).min(edges.right() - width / 2.0);
     let rect = Rect::from_min_size(Pos2::new(middle - width / 2.0, top), vec2(width, high));
+    let mut y = rect.top() + pad.y - name.size().y * 0.03;
+    // On one row the name comes first, on two each is in the middle.
+    let name_left = if plate.beside { rect.left() + pad.x } else { middle - named / 2.0 } + plate.lead;
+    let name_at = Rect::from_min_size(Pos2::new(name_left, y), name.size());
+    let placed = Placed { rect, name: name_at };
+    if !draw {
+        return placed;
+    }
     let radius = (14.0 * s).max(6.0);
     let edge = if plate.away { plate.colour.lerp_to_gamma(look.selected, 0.55) } else { plate.colour };
     if !plate.away && look.glow > 0.0 {
@@ -99,17 +116,13 @@ pub fn plate(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate) -> Pla
         }
     }
     painter.rect(rect, radius, look.field.gamma_multiply(0.86), Stroke::new((2.0 * s).max(1.0), edge), StrokeKind::Inside);
-    let mut y = rect.top() + pad.y - name.size().y * 0.03;
-    // On one row the name comes first, on two each is in the middle.
-    let name_left = if plate.beside { rect.left() + pad.x } else { middle - named / 2.0 } + plate.lead;
-    let name_at = Rect::from_min_size(Pos2::new(name_left, y), name.size());
     painter.galley(name_at.min, name.clone(), name_colour);
     if plate.beside {
         if let Some(line) = line {
             let top = y + (name.size().y - line.size().y) / 2.0;
             painter.galley(Pos2::new(name_at.right() + plate.tail + gap + dot, top), line, line_colour);
         }
-        return Placed { rect, name: name_at };
+        return placed;
     }
     y += name.size().y * 0.95;
     if let Some(line) = line {
@@ -127,5 +140,5 @@ pub fn plate(painter: &Painter, layout: &Layout, at: Pos2, plate: &Plate) -> Pla
         let filled = track.with_max_x(track.left() + track.width() * raised.clamp(0.0, 1.0));
         painter.rect_filled(filled, bar / 2.0, plate.colour);
     }
-    Placed { rect, name: name_at }
+    placed
 }
