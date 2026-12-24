@@ -1,8 +1,8 @@
 //! The room and the table (`drawWall` and `drawTable` in the drawing): courses
 //! of ice blocks, the doorway with its aurora and stars, the table with its rim
-//! of snow blocks, the shoe, and the words printed on the felt.
+//! of snow blocks, and the words printed on the felt. The shoe is `shoe`.
 //!
-//! The wall, the doorway, the table and the shoe are laid out once for each
+//! The wall, the doorway and the table are laid out once for each
 //! size and kept as meshes; a frame only adds them again. Mr. Walrus stands
 //! between the doorway (`wall`) and the table (`table`).
 
@@ -48,7 +48,7 @@ pub(in crate::shell::games) fn wall(painter: &Painter, places: &Places) {
     add(painter, places, &built(painter, places).behind);
 }
 
-/// The table and the shoe, and with `print` the words on the felt.
+/// The table, and with `print` the words on the felt.
 pub(in crate::shell::games) fn table(painter: &Painter, places: &Places, print: bool) {
     add(painter, places, &built(painter, places).front);
     if print {
@@ -345,7 +345,7 @@ pub(in crate::shell::games) fn shadow(places: &Places, outline: &[Pos2]) -> Shap
     mesh(vertices, indices)
 }
 
-/// The table with no shoe and its edge in `color`, for a card game that is
+/// The table with its edge in `color`, for a card game that is
 /// not Igloo 21: Whiteout's edge takes the colour in play.
 pub(in crate::shell::games) fn table_edged(painter: &Painter, places: &Places, color: Color32) {
     type Kept = Arc<((Places, f32, Color32), Vec<Arc<Mesh>>)>;
@@ -360,7 +360,7 @@ pub(in crate::shell::games) fn table_edged(painter: &Painter, places: &Places, c
     add(painter, places, &kept.1);
 }
 
-/// `edged`: a felt line of that colour and no shoe.
+/// `edged`: a felt line of that colour.
 fn front(places: &Places, edged: Option<Color32>) -> Vec<Shape> {
     let (cx, cy, yb, rx, ry, rim) = (places.cx, places.cy, places.yb, places.rx, places.ry, places.rim);
     let screen = |line: &[Pos2]| line.iter().map(|p| places.at(*p)).collect::<Vec<_>>();
@@ -390,25 +390,7 @@ fn front(places: &Places, edged: Option<Color32>) -> Vec<Shape> {
     out.push(shaded(places, &felt, light, 28, |p| gradient(&pool, (p.distance(light) - 20.0) / (rx - 20.0))));
     out.push(edge(&felt, 1.6, edged.unwrap_or_else(|| rgba(0x7ff0_ff70))));
     out.push(edge(&outline(places, -10.0, 0.0), 1.0, edged.map_or_else(|| rgba(0x7ff0_ff1c), |c| c.gamma_multiply(0.2))));
-    if edged.is_none() && !places.shoeless {
-        shoe(places, &mut out);
-    }
     out
-}
-
-/// The shoe, a block of ice the cards come out of.
-fn shoe(places: &Places, out: &mut Vec<Shape>) {
-    let k = places.pick(1.0, 0.56);
-    let mut face = |points: &[(f32, f32)], fill: Color32, line: Color32| {
-        let at: Vec<Pos2> = points.iter().map(|&(u, v)| places.at(places.shoe + vec2(u, v) * k)).collect();
-        // Not convex: filled from its triangles' own corner.
-        out.push(mesh(at.iter().map(|p| (*p, fill)).collect(), (1..at.len() as u32 - 1).flat_map(|i| [0, i, i + 1]).collect()));
-        out.push(draw::closed(at, places.len(1.4), line));
-    };
-    let ice = rgb(0x8b97c6);
-    face(&[(-46.0, 6.0), (40.0, -40.0), (82.0, -34.0), (82.0, 0.0), (-2.0, 36.0), (-46.0, 30.0)], rgb(0x16244e), ice);
-    face(&[(-46.0, 6.0), (40.0, -40.0), (82.0, -34.0), (0.0, 13.0)], rgb(0x1b2d5e), ice);
-    face(&[(-58.0, 24.0), (-46.0, 12.0), (-6.0, 19.0), (-14.0, 36.0)], rgb(0x0d1034), ink::VIOLET);
 }
 
 /// Which layout of the ice is kept, for tests.

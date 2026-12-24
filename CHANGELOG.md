@@ -16,6 +16,8 @@ Semantic Versioning.
 ### Added
 - **Mr. Walrus reacts** at Igloo 21: a chuckle, a laugh, a hum or a grumble at how your hand goes.
 - **Button clicks:** a soft keyboard tap on Banada's buttons, with its own switch under Settings > Sound.
+- **A new card box** at Igloo 21 that empties as you play. When it runs low a penguin in a bow tie swaps it,
+  and Deal waits five seconds while the cards are reshuffled. Your chips can go down meanwhile.
 
 ## [0.110.0] - 2026-12-24
 

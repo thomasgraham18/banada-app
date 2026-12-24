@@ -106,6 +106,7 @@ pub(super) fn room(ui: &egui::Ui, places: &Places, show: &mut show::Show, print:
     ice::wall(ui.painter(), places);
     show.scene.walrus(ui.painter(), places);
     ice::table(ui.painter(), places, print);
+    show.scene.shoe(ui.painter(), places);
 }
 
 /// Where a friend's cards lie round: the seat's own place, or the middle.

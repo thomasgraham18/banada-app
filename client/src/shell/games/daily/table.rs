@@ -216,6 +216,7 @@ impl Daily {
         ice::wall(ui.painter(), &places);
         self.felt.scene.walrus(ui.painter(), &places);
         ice::table(ui.painter(), &places, table.is_none());
+        self.felt.scene.shoe(ui.painter(), &places);
         match self.hands.problem() {
             // What went wrong is said where he speaks.
             Some(problem) => self.trouble_here(ui, &places, problem),

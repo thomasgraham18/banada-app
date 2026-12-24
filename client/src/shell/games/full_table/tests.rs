@@ -41,6 +41,7 @@ impl Table {
             ice::wall(ui.painter(), &places);
             scene.walrus(ui.painter(), &places);
             ice::table(ui.painter(), &places, true);
+                scene.shoe(ui.painter(), &places);
             let tabs = [TabLook { name: "Pairs", says: "Pairs rule", on: true }, TabLook { name: "21+3", says: "Poker rule", on: false }, TabLook { name: "Bounty", says: "Bounty rule", on: false }];
             let look = PlaceLook { name: "Your bet", empty: false, tabs: Some(tabs), names_inside: false, enabled: true };
             pressed = spot::place(ui, &places, scene, Place::Middle, &look);

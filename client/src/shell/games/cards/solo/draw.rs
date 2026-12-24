@@ -50,8 +50,13 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     ice::wall(ui.painter(), places);
     solo.scene.walrus(ui.painter(), places);
     ice::table(ui.painter(), places, betting && !solo.bets.outer());
+    solo.scene.box_look = solo.swap.look(&save.table, betting, time);
+    solo.scene.shoe(ui.painter(), places);
     let says = walrus_says(&frame, solo, aside);
-    labels::bubble(ui, places, &mut solo.scene, &says);
+    // The penguin walks where he speaks.
+    if solo.scene.box_look.swap.is_none() {
+        labels::bubble(ui, places, &mut solo.scene, &says);
+    }
     me(ui, &frame, solo);
     if betting {
         bet_screen(ui, &frame, solo)
@@ -375,10 +380,14 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
                 }
                 return dropped.map(Pressed::Drop).or(pressed.map(Pressed::Bet));
             }
-            if open && rested && cant.is_none() {
+            if open && rested && cant.is_none() && solo.scene.box_look.swap.is_none() {
                 kit::guide::mark(ui, crate::shell::tour::CARDS, places.area(places.coral()), kit::guide::Side::Above);
             }
-            if rack::coral(ui, places, &words, &under, open && rested && cant.is_none()) {
+            if let Some((t, _)) = solo.scene.box_look.swap {
+                // The chips can go down meanwhile; only the cards wait.
+                rack::coral(ui, places, "Reshuffling", "", false);
+                ft::shoe::progress(ui, places, places.area(places.coral()), t);
+            } else if rack::coral(ui, places, &words, &under, open && rested && cant.is_none()) {
                 return Some(Pressed::Deal);
             }
             if let Some(gift) = &gift {
