@@ -137,7 +137,6 @@ pub(super) const SOFT: [f32; 4] = [0.3, 0.7, 0.3, 1.0];
 pub(super) const EASE: [f32; 4] = [0.25, 0.1, 0.25, 1.0];
 pub(super) const EASE_IN: [f32; 4] = [0.42, 0.0, 1.0, 1.0];
 pub(super) const EASE_OUT: [f32; 4] = [0.0, 0.0, 0.58, 1.0];
-pub(super) const EASE_IN_OUT: [f32; 4] = [0.42, 0.0, 0.58, 1.0];
 
 /// Points round an ellipse, `from` to `to` radians (clockwise from the right).
 pub(super) fn arc(c: Pos2, rx: f32, ry: f32, from: f32, to: f32, steps: usize) -> Vec<Pos2> {

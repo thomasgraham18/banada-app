@@ -4,6 +4,7 @@
 pub use banada_core::blackjack::*;
 
 /// `deal_with` as the app does it: what a chip is worth is settled for the hand.
+#[cfg(test)]
 pub fn deal_at_home(save: &mut IglooSave, stake: Stake, sides: [u32; 3], third: SideKind, seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
     at_todays_chip(save, |s| deal_with(s, stake, sides, third, seed))
 }

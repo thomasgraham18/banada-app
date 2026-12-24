@@ -8,7 +8,7 @@
 //!
 //! A screen keeps one `Scene`, makes `Places` for its room every frame, and
 //! paints in this order: `scene.begin`, `ice::wall`, `scene.walrus`,
-//! `ice::table`, everything on the table, `scene.finish`.
+//! `ice::table`, `scene.shoe`, everything on the table, `scene.finish`.
 
 mod cards;
 pub(super) mod chips;
@@ -19,8 +19,10 @@ pub(super) mod ice;
 mod keys;
 pub(super) mod labels;
 mod motion;
+mod toys;
 pub(super) mod places;
 pub(super) mod rack;
+pub(super) mod shoe;
 pub(super) mod spot;
 mod why;
 
@@ -42,7 +44,9 @@ pub(super) use drag::{pile_at, Draggable, Dropped};
 pub(super) use draw::{ink, Xf};
 pub(super) use flights::{Flight, Flights, Knock, Pile};
 pub(super) use why::Why;
-pub(super) use places::{Move, Place, Places, Spot, Width};
+pub(super) use places::{Fan, HandAt, Move, Place, Places, Spot, Width};
+pub(super) use cards::Cover;
+pub(super) use toys::stack as play_stack;
 
 /// The chips of a full rack. A screen with fewer says so in `Places::chips`.
 pub(super) const RACK: usize = 5;
@@ -59,18 +63,16 @@ pub(super) enum Clip {
     Groan,
     /// He takes.
     Pleased,
+    /// He looks at the corner of his hidden card.
+    Peek,
+    /// The rare long look before a deal, which ends in a nod.
+    Look,
 }
 
-/// The book's move, as its button is coloured and named.
-pub(super) fn book_words(best: banada_core::odds::Move) -> (Move, &'static str) {
-    use banada_core::odds::Move as Best;
-    match best {
-        Best::Hit => (Move::Hit, "Hit"),
-        Best::Stand => (Move::Stand, "Stand"),
-        Best::Double => (Move::Double, "Double"),
-        Best::Split => (Move::Split, "Split"),
-        Best::Surrender => (Move::Surrender, "Surrender"),
-    }
+/// How high his hidden card's lifted corner is, `since` seconds into the look.
+pub(in crate::shell::games) fn lifted(since: f64) -> f32 {
+    let t = (since / 1.1) as f32;
+    (4.0 * t.min(1.0 - t)).clamp(0.0, 1.0)
 }
 
 impl Clip {
@@ -83,6 +85,8 @@ impl Clip {
             Clip::Nod => ("nod", 32.0 / 14.0, 1.0),
             Clip::Groan => ("groan", 39.0 / 14.0, 1.0),
             Clip::Pleased => ("pleased", 1.5, 1.0),
+            Clip::Peek => ("count", 1.1, 1.0),
+            Clip::Look => ("nod", 2.2, 1.0),
         }
     }
 }
@@ -114,6 +118,10 @@ pub(super) struct Scene {
     motion: motion::Motion,
     /// The chip or pile in hand, and what the rack's chips say.
     drag: Option<drag::Drag>,
+    /// Your own stack, to play with.
+    heap: toys::Heap,
+    /// Blackjacks bursting into chips: where, and since when.
+    bursts: Vec<(Spot, f64)>,
     faces: Vec<String>,
     /// How the player's cards look.
     pub look: Look,
@@ -126,6 +134,8 @@ pub(super) struct Scene {
     mark: Option<ShapeIdx>,
     /// egui's own time, which `now` holds back during a freeze.
     real: f64,
+    /// The card box, as this frame has it.
+    pub box_look: shoe::Look,
     /// Something that never stands still was drawn this frame.
     breathes: bool,
     /// Why a chip was just refused: over which spot, and until when.
@@ -186,7 +196,7 @@ impl Scene {
 
     /// Is anything on its way? (Mr. Walrus's breathing aside.)
     pub fn moving(&self) -> bool {
-        self.motion.moving() || self.flights.moving(self.now)
+        self.motion.moving() || self.flights.moving(self.now) || !self.bursts.is_empty()
     }
 
     /// Mr. Walrus begins a move, from its start even if he is in one.
@@ -241,17 +251,46 @@ impl Scene {
         self.breathes = true;
     }
 
+    /// The card box on the table, or the penguin swapping it. Paint it after
+    /// the table.
+    pub fn shoe(&mut self, painter: &Painter, places: &Places) {
+        shoe::paint(painter, places, self.box_look, self.moves);
+        self.breathes |= self.box_look.swap.is_some();
+    }
+
     /// A card at `rest` (units). `id` names it for as long as it lies there, the
     /// hand's number included: a new name slides out of the shoe, a name that
     /// moves slides over, and a card that was face down (`None`) turns over.
     /// `dim`: its hand is not in play.
     pub fn card(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, face: Option<Card>, dim: bool) {
+        self.card_covered(painter, places, id, rest, face, dim, Cover::No);
+    }
+
+    /// His hidden card while he lifts its corner: `lift` of the way up (0 to
+    /// 1), tilted as his flipper has it.
+    pub fn peeked(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, lift: f32) {
+        let at = self.motion.slide(motion::key("card-at", id), rest.min, 0.28);
+        let rect = places.area(Rect::from_min_size(at, rest.size()));
+        let xf = Xf { about: rect.center(), shift: vec2(0.0, -places.len(7.0) * lift), angle: -5f32.to_radians() * lift, ..Xf::about(rect.center()) };
+        let mut shapes = cards::shapes(painter, rect, places.s, None, Cover::No);
+        // The corner he turns up.
+        let c = rect.width() * 0.62 * lift;
+        if c > 0.5 {
+            let (left, low) = (rect.left(), rect.bottom());
+            shapes.push(draw::filled(vec![pos2(left, low - c), pos2(left + c, low - c), pos2(left + c, low)], draw::ink::WARM));
+        }
+        draw::paint(painter, shapes, xf);
+    }
+
+    /// The same, with the next card of its fan lying over it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn card_covered(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, face: Option<Card>, dim: bool, cover: Cover) -> bool {
         let at = self.motion.slide(motion::key("card-at", id), rest.min, 0.28);
         let rect = Rect::from_min_size(at, rest.size());
         if self.motion.appears(motion::key("card-in", id)) {
             card_sounds::play(Cue::Deal, self.now);
         }
-        let deal = self.motion.deal(motion::key("card-in", id), rect.center(), places.shoe);
+        let deal = self.motion.deal(motion::key("card-in", id), rect.center(), shoe::mouth(places));
         if face.is_some() && self.moves && self.motion.hides(motion::key("card-turn", id)) {
             card_sounds::play(Cue::Turn, self.now);
         }
@@ -259,10 +298,12 @@ impl Scene {
         if self.moves && (deal.shift.length() > 1.0 || (at - rest.min).length() > 1.0) {
             banada_ui::living::watch(painter.ctx(), places.at(rect.center() + deal.shift));
         }
-        let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, scale: deal.scale * vec2(narrow, 1.0), light: if dim { 0.5 } else { 1.0 }, ..deal };
+        let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, scale: deal.scale * vec2(narrow, 1.0), light: if dim { 0.52 } else { 1.0 }, ..deal };
         if !cards::themed(painter, places.area(rect), xf, &self.look, face) {
-            draw::paint(painter, cards::shapes(painter, places.area(rect), places.s, face), xf);
+            draw::paint(painter, cards::shapes(painter, places.area(rect), places.s, face, cover), xf);
         }
+        // It has arrived, and may be counted.
+        deal.shift.length() < 6.0
     }
 
     /// A card's back lying at `rest` (units), tilted by `tilt` radians. It
@@ -272,10 +313,10 @@ impl Scene {
             card_sounds::play(Cue::Deal, self.now + after);
             voices::walrus(voices::Line::Deal, 4, self.now);
         }
-        let deal = self.motion.deal_after(motion::key("back-in", id), rest.center(), places.shoe, after);
+        let deal = self.motion.deal_after(motion::key("back-in", id), rest.center(), shoe::mouth(places), after);
         let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, angle: deal.angle + tilt, ..deal };
         if !cards::themed(painter, places.area(rest), xf, &self.look, None) {
-            draw::paint(painter, cards::shapes(painter, places.area(rest), places.s, None), xf);
+            draw::paint(painter, cards::shapes(painter, places.area(rest), places.s, None, Cover::No), xf);
         }
     }
 
@@ -294,17 +335,42 @@ impl Scene {
         let slid = self.motion.slide(motion::key("pile", pile), pos2(rest.x, 0.0), 0.25);
         let at = places.at(pos2(slid.x + shake, rest.y));
         let d = places.len(places.width(width));
-        let words = if plain || places.small && width == Width::UNDER { String::new() } else { say(lying) };
-        let shapes = chips::pile(painter, at, d, places.small, &chips::stack(lying, &self.flights.values), &words);
+        let words = if plain { String::new() } else { say(lying) };
+        let mut stack = chips::stack(lying, &self.flights.values);
+        // Side bets keep low in their arcs, a friend's bet lower than yours.
+        let high = match pile {
+            Pile::Side(..) => places.pick(3, 2),
+            Pile::Seat(_) => 4,
+            _ => stack.len(),
+        };
+        let cut = stack.len().saturating_sub(high);
+        stack.drain(..cut);
+        let shapes = chips::pile(painter, self.look.chips, at, d, places.small, &stack, &words);
         let (w, h, down) = self.flights.squash(pile, self.now);
         let about = at + vec2(0.0, 0.03 * d);
         draw::paint(painter, shapes, Xf { scale: vec2(w, h), shift: vec2(0.0, places.len(down) * h), ..Xf::about(about) });
     }
 
+    /// Where your winnings go: onto your stack, or to the purse if there is
+    /// none.
+    pub fn home(&self) -> Spot {
+        self.heap.home().map_or(Spot::Purse, |p| Spot::Stack(p.x.round() as i32, p.y.round() as i32))
+    }
+
+    /// A blackjack at `at`: it bursts into chips.
+    pub fn celebrate(&mut self, at: Spot) {
+        if self.moves {
+            self.bursts.push((at, self.now));
+            card_sounds::play(Cue::Burst, self.real);
+        }
+    }
+
     /// The end of a frame: the chips in the air, over everything, and the next
     /// frame asked for while anything moves.
     pub fn finish(&mut self, ui: &egui::Ui, places: &Places, say: &dyn Fn(u64) -> String) {
+        self.flights.set = self.look.chips;
         self.flights.paint(ui.painter(), places, self.now, say);
+        toys::burst(ui.painter(), places, &mut self.bursts, self.now);
         self.jolt(ui);
         self.paint_note(ui, places);
         // Held by the hand, not by the table: a blow does not shake it.

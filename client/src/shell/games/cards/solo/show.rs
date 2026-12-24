@@ -8,6 +8,8 @@
 
 use banada_core::blackjack::{self as rules, Card, Outcome, Round, SideKind, Stake, Table};
 
+use crate::shell::games::{cards::STANDS, full_table::HandAt};
+
 /// A hand as it lies on the table.
 #[derive(Clone, PartialEq, Debug)]
 pub(in crate::shell::games) struct Hand {
@@ -69,6 +71,8 @@ pub(in crate::shell::games) struct Show {
     pub taken: u64,
     /// A side bet's win is being said.
     pub side_head: bool,
+    /// He has looked at the corner of his hidden card.
+    pub peeked: bool,
     pub stage: Stage,
     keys: u8,
     serial: u32,
@@ -85,6 +89,9 @@ pub(in crate::shell::games) enum Step {
     /// The first cards settle the side bets.
     Sides,
     SidesSaid,
+    /// Showing an ace or a ten, he looks at his hidden card. The same every
+    /// time, so it gives nothing away.
+    Peek,
     /// Hand `.0` was split: a new one stands right of it.
     Split(usize),
     Double(usize),
@@ -176,6 +183,12 @@ impl Show {
         self.stage >= Stage::Open
     }
 
+    /// Where hand `h` stands on the table.
+    pub fn at(&self, h: usize) -> HandAt {
+        let spots: Vec<usize> = self.hands.iter().map(|h| h.spot).collect();
+        HandAt::of(&spots, h)
+    }
+
     /// The hands of `spot`, as indices left to right.
     pub fn hands_at(&self, spot: usize) -> std::ops::Range<usize> {
         let from = self.hands.iter().take_while(|h| h.spot < spot).count();
@@ -241,6 +254,10 @@ impl Show {
         if let Some(spot) = (0..table.rounds().count()).map(|i| table.spot(i)).find(|s| self.insured[*s] == 0 && round_at(table, *s).is_some_and(|r| r.insured > 0)) {
             return Some(Step::Insure(spot));
         }
+        let looks = table.round.as_ref().and_then(|r| r.dealer.first()).is_some_and(|&up| matches!(rules::total(&[up]).0, 10 | 11));
+        if !self.peeked && looks && table.rounds().all(|r| !r.asks) {
+            return Some(Step::Peek);
+        }
         // Then place by place, in the order they are played.
         for (i, round) in table.rounds().enumerate() {
             let at = self.hands_at(table.spot(i));
@@ -261,7 +278,7 @@ impl Show {
     }
 
     /// The round and hand of the table that hand `h` shows.
-    fn of<'a>(&self, table: &'a Table, h: usize) -> Option<(&'a Round, usize)> {
+    pub(in crate::shell::games) fn of<'a>(&self, table: &'a Table, h: usize) -> Option<(&'a Round, usize)> {
         let spot = self.hands.get(h)?.spot;
         Some((round_at(table, spot)?, h - self.hands_at(spot).start))
     }
@@ -294,11 +311,19 @@ impl Show {
                 }
             }
             Step::Dealer => self.dealer += 1,
+            Step::Peek => self.peeked = true,
             Step::Sides => {
                 // What lost goes to him.
                 // A Bust bet stays: he hasn't drawn yet.
                 self.sides.retain(|s| s.kind == SideKind::Bust || side_pays(table, s.spot, s.kind, false) > 0);
-                self.sides.iter_mut().for_each(|s| s.settled = true);
+                // What won is paid where it lies.
+                for s in &mut self.sides {
+                    s.settled = true;
+                    let pays = side_pays(table, s.spot, s.kind, false);
+                    if pays > 0 {
+                        s.pile = s.bet * (pays + 1);
+                    }
+                }
                 self.side_head = self.sides.iter().any(|s| s.kind != SideKind::Bust);
             }
             Step::SidesSaid => self.side_head = false,
@@ -354,8 +379,6 @@ impl Show {
     pub fn wait(&self, step: Step, table: &Table) -> f64 {
         let dealing = self.hands.iter().any(|h| h.cards.len() < 2) || self.dealer < 2;
         let last_of_deal = !dealing && self.next(table) == Some(Step::Sides);
-        let sides = !self.sides.is_empty();
-        let won = table.over() && (table.gain().shells > 0 || self.sides.iter().any(|s| side_pays(table, s.spot, s.kind, true) > 0));
         match step {
             Step::Start => 0.62,
             Step::Card(h) => {
@@ -372,15 +395,17 @@ impl Show {
             Step::Sides if self.side_head => 1.7,
             Step::Sides => 0.45,
             Step::SidesSaid => 0.0,
+            Step::Peek => 1.2,
             Step::Split(_) | Step::Insure(_) => 0.52,
             Step::Double(_) => 0.77,
             Step::Walrus => 0.35,
             Step::Open => 0.65,
             Step::Result => 0.35,
             // The chips' flights, then a moment with what was paid.
-            Step::Pay => (if sides { 1.0 } else { 0.62 }) + (if won { 0.9 } else { 0.5 }),
+            // It stays up so it can be read; a press moves on sooner.
+            Step::Pay => STANDS - 0.35,
             Step::Home => 0.52,
-            Step::Count => 1.5,
+            Step::Count => 0.3,
             Step::Clear => 0.0,
         }
     }

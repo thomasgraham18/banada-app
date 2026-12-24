@@ -26,7 +26,7 @@ impl eframe::App for Tips {
         ui.painter().rect_filled(ui.max_rect(), 0.0, banada_ui::look().ground);
         let size = ui.max_rect().size();
         // An owner at a fraction of the window: its tip opens under it.
-        let mut owner = |x: f32, y: f32, name: &str| {
+        let owner = |x: f32, y: f32, name: &str| {
             let rect = Rect::from_center_size(pos2(size.x * x, size.y * y), vec2(96.0, 30.0));
             let response = ui.interact(rect, ui.scope_id().with(name), Sense::hover());
             ui.painter().rect_stroke(rect, 8.0, egui::Stroke::new(1.0, pal::muted()), egui::StrokeKind::Inside);

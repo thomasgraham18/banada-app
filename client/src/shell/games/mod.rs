@@ -85,7 +85,7 @@ fn their_look(card: &Card, mine: Look) -> Look {
     let deck = card.deck.as_deref().and_then(Deck::from_word);
     let court = (deck == Some(Deck::BuddyCourt)).then(|| Dressed::from_card(card));
     match deck {
-        Some(_) => Look { deck, aurora: false, court },
+        Some(_) => Look { deck, aurora: false, court, chips: mine.chips },
         None => Look { deck: None, ..mine },
     }
 }
@@ -113,7 +113,7 @@ impl Desk<'_> {
     fn card_look(&self) -> Look {
         let save = self.igloo.get();
         let court = (save.deck == Some(Deck::BuddyCourt)).then(|| self.dressed());
-        Look { deck: save.deck, aurora: save.uses(Item::CardBacks), court }
+        Look { deck: save.deck, aurora: save.uses(Item::CardBacks), court, chips: save.chip_set }
     }
 }
 
@@ -431,6 +431,14 @@ impl Games {
             self.market.show_cards(deck);
             friends.make_up(5);
             friends.test_decks();
+        }
+        // `chips-campfire` (a set's word): had and in use, the market open at Chips.
+        for set in words.iter().filter_map(|w| w.strip_prefix("chips-").and_then(banada_ui::chip_sets::ChipSet::from_word)) {
+            self.igloo.update(|s| {
+                s.chip_sets.push(set);
+                s.chip_set = Some(set);
+            });
+            self.market.show_chips(set);
         }
         self.cards.preview(&words, &mut self.igloo, settings, friends);
         // `night`, `night-loose`: tonight's card from Igloo 21, over the page.
@@ -971,9 +979,9 @@ fn odds_link(ui: &mut egui::Ui, settings: &Settings) -> bool {
 mod tests {
     #[test]
     fn a_friends_cards_are_their_deck_or_plain() {
-        let mine = Look { deck: Some(Deck::Kraken), aurora: true, court: None };
+        let mine = Look { deck: Some(Deck::Kraken), aurora: true, court: None, chips: None };
         let mut card = Card { name: "Pixel".into(), buddy: banada_core::buddy::Buddy::of("pixel"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
-        assert_eq!(their_look(&card, mine), Look { deck: None, aurora: true, court: None });
+        assert_eq!(their_look(&card, mine), Look { deck: None, aurora: true, court: None, chips: None });
         card.deck = Some("buddy_court".into());
         let theirs = their_look(&card, mine);
         assert_eq!((theirs.deck, theirs.court.map(|d| d.buddy)), (Some(Deck::BuddyCourt), Some(card.buddy)));

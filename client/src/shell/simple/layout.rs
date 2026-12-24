@@ -96,7 +96,7 @@ fn job(words: &str, font: FontId, color: Color32, wrap: f32) -> LayoutJob {
 const WALRUS_SIZE: f32 = 0.85;
 
 fn walrus_job(words: &str, size: f32, wrap: f32) -> LayoutJob {
-    let mut job = job(words, kit::walrus::font(size), kit::walrus::ink(), wrap);
+    let mut job = job(words, kit::walrus::font(size), WHITE, wrap);
     job.sections.iter_mut().for_each(|s| s.format.line_height = Some(size * kit::walrus::LEADING));
     job
 }

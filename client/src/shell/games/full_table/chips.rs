@@ -1,8 +1,11 @@
 //! Chips: the rack's, seen from the front, and piles lying on the table
 //! (`chipFace` and `chipPile` in the drawing), made from an amount.
 
-use banada_ui as kit;
-use eframe::egui::{pos2, vec2, Painter, Pos2, Shape, Stroke};
+use banada_ui::{
+    self as kit,
+    chip_sets::{self, ChipSet, BIG},
+};
+use eframe::egui::{epaint::Mesh, epaint::Vertex, pos2, vec2, Color32, Painter, Pos2, Shape, Stroke, TextureId};
 
 use super::draw::{self, ink, rgb, rgba};
 use crate::shell::games::tabletop::LEAST_LABEL;
@@ -19,12 +22,14 @@ const SQUARE: f32 = 8.0;
 /// chips than any pile holds, and its number says it.
 const HIGH: usize = 8;
 /// The most the top chip of a pile rises: tall piles lie closer together.
-const RISE: f32 = 50.0;
+const RISE: f32 = 36.0;
 /// How far each chip of a pile lies above the one under it, of 100 across.
 const LIFT: f32 = 9.0;
-/// The most the top chip rises in a small window, where a tall pile would lie
-/// over the hand's total.
-const SMALL_RISE: f32 = 14.0;
+/// How far above the lowest face a pile's place is, of 100 across, for `n`
+/// chips (`pileTop`): a tall pile only grows upwards.
+pub(super) fn sits(n: usize) -> f32 {
+    if n > 1 { LIFT.min(RISE / (n - 1) as f32) / 2.0 } else { 4.5 }
+}
 
 /// A chip's own colour, by its place in the rack.
 pub(super) fn color(chip: usize) -> eframe::egui::Color32 {
@@ -60,9 +65,48 @@ pub(super) fn label(painter: &Painter, c: Pos2, words: &str, size: f32, color: e
     Shape::galley(c - galley.size() / 2.0 - vec2(0.0, 0.08 * size), galley, color)
 }
 
+/// A picture laid on an oval: its middle at `c`, `rx` and `ry` out.
+fn oval(texture: TextureId, c: Pos2, rx: f32, ry: f32) -> Shape {
+    const STEPS: u32 = 48;
+    let mut mesh = Mesh::with_texture(texture);
+    mesh.vertices.push(Vertex { pos: c, uv: pos2(0.5, 0.5), color: Color32::WHITE });
+    for i in 0..=STEPS {
+        let (s, co) = (i as f32 / STEPS as f32 * std::f32::consts::TAU).sin_cos();
+        mesh.vertices.push(Vertex { pos: c + vec2(co * rx, s * ry), uv: pos2(0.5 + co * 0.5, 0.5 + s * 0.5), color: Color32::WHITE });
+    }
+    for i in 0..STEPS {
+        mesh.add_triangle(0, i + 1, i + 2);
+    }
+    Shape::mesh(mesh)
+}
+
+/// The front of a chip's side, as deep as `lift`, with its strip round it.
+fn rim(texture: TextureId, on: &dyn Fn(f32, f32, f32) -> Pos2, y: f32, lift: f32) -> Shape {
+    const STEPS: u32 = 30;
+    let mut mesh = Mesh::with_texture(texture);
+    for i in 0..=STEPS {
+        let a = i as f32 / STEPS as f32 * 180.0;
+        mesh.vertices.push(Vertex { pos: on(y, a, 1.0), uv: pos2(a / 360.0, 0.0), color: Color32::WHITE });
+        mesh.vertices.push(Vertex { pos: on(y + lift, a, 1.0), uv: pos2(a / 360.0, 1.0), color: Color32::WHITE });
+    }
+    for i in 0..STEPS {
+        let k = 2 * i;
+        mesh.add_triangle(k, k + 1, k + 2);
+        mesh.add_triangle(k + 1, k + 3, k + 2);
+    }
+    Shape::mesh(mesh)
+}
+
 /// A chip of the rack, `d` points across, its middle at `c`.
-pub(in crate::shell::games) fn face(painter: &Painter, c: Pos2, d: f32, chip: usize, words: &str) -> Vec<Shape> {
+pub(in crate::shell::games) fn face(painter: &Painter, set: Option<ChipSet>, c: Pos2, d: f32, chip: usize, words: &str) -> Vec<Shape> {
     let k = d / 100.0;
+    let size = if words.chars().count() > 4 { 17.0 } else { 21.0 };
+    if let Some(texture) = chip_sets::face(painter.ctx(), set, chip, d * painter.ctx().pixels_per_point()) {
+        let (color, down) = chip_sets::words(set, chip);
+        let mut out = vec![oval(texture, c, 48.6 * k, 48.6 * k), draw::closed(draw::ellipse(c, 48.6 * k, 48.6 * k), 1.4 * k, rgb(0x020615))];
+        out.push(label(painter, c + vec2(0.0, down * 97.2 + 1.0) * k, words, (size * k).max(LEAST_LABEL), color));
+        return out;
+    }
     let (main, dark, _) = SHADES[chip.min(SHADES.len() - 1)];
     let (main, dark) = (rgb(main), rgb(dark));
     let ring = |r: f32, fill, width: f32| {
@@ -79,8 +123,8 @@ pub(in crate::shell::games) fn face(painter: &Painter, c: Pos2, d: f32, chip: us
     out.extend(ring(33.0, rgb(0x0a1130), 1.6));
     out.push(Shape::line(draw::arc(c, 43.0 * k, 43.0 * k, 3.45, 4.5, 14), Stroke::new(2.4 * k, rgba(0xffff_ff80))));
     out.push(draw::closed(draw::ellipse(c, 48.6 * k, 48.6 * k), 1.4 * k, rgb(0x020615)));
-    let size = if words.chars().count() > 4 { 17.0 } else { 21.0 };
-    out.push(label(painter, c + vec2(0.0, 1.0) * k, words, (size * k).max(LEAST_LABEL), ink::WARM));
+    let size = if words.chars().count() > 4 { 19.0_f32 } else { 22.0 };
+    out.push(label(painter, c + vec2(0.0, 1.0) * k, words, (size * k).max(1150.0 * k / 100.0).max(LEAST_LABEL), ink::WARM));
     out
 }
 
@@ -92,11 +136,12 @@ fn band(on: &dyn Fn(f32, f32, f32) -> Pos2, y: f32, lift: f32, from: f32, to: f3
 
 /// Chips lying on the table: `colors` from the bottom up, `words` on top
 /// (empty: none). The lowest chip's face has its middle at `at`; `d` points
-/// across. `small`: the chips of a tall pile lie closer together.
-pub(in crate::shell::games) fn pile(painter: &Painter, at: Pos2, d: f32, small: bool, colors: &[usize], words: &str) -> Vec<Shape> {
+/// across. A tall pile's chips lie closer together.
+pub(in crate::shell::games) fn pile(painter: &Painter, set: Option<ChipSet>, at: Pos2, d: f32, _small: bool, colors: &[usize], words: &str) -> Vec<Shape> {
     let k = d / 100.0;
     let between = colors.len().saturating_sub(1).max(1) as f32;
-    let lift = LIFT.min(if small { SMALL_RISE } else { RISE } / between);
+    let lift = LIFT.min(RISE / between);
+    let at = at + vec2(0.0, sits(colors.len()) * k);
     // The drawing's box is 100 by 86, and `at` is (50, 40) in it.
     let p = |x: f32, y: f32| at + vec2(x - 50.0, y - 40.0) * k;
     // A point of a chip's face (`y` its middle) at `a` degrees round it, `r`
@@ -110,7 +155,33 @@ pub(in crate::shell::games) fn pile(painter: &Painter, at: Pos2, d: f32, small: 
     for (i, &chip) in colors.iter().enumerate() {
         // Every chip of a pile lies the same way: a clean stack.
         let y = 40.0 - i as f32 * lift;
-        let (main, dark, mid) = SHADES[chip.min(SHADES.len() - 1)];
+        // A bought set's chip, and the big one of any: its own pictures.
+        let across = 0.96 * d * painter.ctx().pixels_per_point();
+        if let (Some(face), Some(side)) = (chip_sets::face(painter.ctx(), set, chip, across), chip_sets::side(painter.ctx(), set, chip)) {
+            out.push(rim(side, &on, y, lift));
+            for (from, to, dim) in [(0.0, 28.0, 0x55), (28.0, 58.0, 0x2a)] {
+                out.push(band(&on, y, lift, from, to, rgba(0x0206_1500 | dim)));
+            }
+            let mut edge = draw::arc(p(50.0, y + lift), 48.0 * k, 34.0 * k, std::f32::consts::PI, 0.0, 28);
+            edge.insert(0, p(2.0, y));
+            edge.push(p(98.0, y));
+            out.push(Shape::line(edge, Stroke::new(1.4 * k, rgb(0x020615))));
+            out.push(oval(face, p(50.0, y), 48.0 * k, 34.0 * k));
+            out.push(draw::closed(draw::ellipse(p(50.0, y), 48.0 * k, 34.0 * k), 1.2 * k, rgb(0x020615)));
+            let arc = draw::arc(p(50.0, y), 44.6 * k, 31.6 * k, 3.45, 4.5, 14);
+            out.push(Shape::line(arc, Stroke::new(2.4 * k, rgba(0xffff_ff60))));
+            if i + 1 == colors.len() && !words.is_empty() {
+                let size = match words.chars().count() {
+                    n if n > 5 => 17.0,
+                    5 => 19.0,
+                    _ => 23.0,
+                };
+                let (color, down) = chip_sets::words(set, chip);
+                out.push(label(painter, p(50.0, y + 1.0 + down * 68.0), words, (size * k).max(LEAST_LABEL), color));
+            }
+            continue;
+        }
+        let (main, dark, mid) = SHADES[chip.min(BIG - 1)];
         let (main, dark, mid) = (rgb(main), rgb(dark), rgb(mid));
         let mut side = vec![p(2.0, y)];
         side.extend(draw::arc(p(50.0, y + lift), 48.0 * k, 34.0 * k, std::f32::consts::PI, 0.0, 28));

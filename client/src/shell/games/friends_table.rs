@@ -55,7 +55,9 @@ const FUN_BET: u32 = 25;
 const REST: f64 = 0.7;
 /// The finished round's result, while he pays and it all goes home; then a
 /// press hurries it.
-const STANDS: f64 = 4.2;
+const STANDS: f64 = 7.5;
+/// With less than this left to bet in, the result gives way sooner.
+const BETS_NEED_MS: u64 = 9000;
 const SKIP_AFTER: f64 = 0.35;
 
 // --------------------------------------------------------------- The page ---
@@ -106,6 +108,10 @@ pub struct FriendsTable {
     bet: Bets,
     /// What moves on the table.
     anim: show::Show,
+    /// What Mr. Walrus answered when asked, for that round and beat.
+    asked: Option<(u64, u64, &'static str)>,
+    /// His thanks for a tip, and until when he says them.
+    thanks: Option<(&'static str, f64)>,
     /// Chips lying in your ring that are not paid for yet: the purse shows
     /// what would be left.
     on_ring: u32,
@@ -140,6 +146,8 @@ pub struct FriendsTable {
 impl Default for FriendsTable {
     fn default() -> Self {
         FriendsTable {
+            asked: None,
+            thanks: None,
             service: Service::default(),
             pending: None,
             tell: Vec::new(),
@@ -359,7 +367,8 @@ impl FriendsTable {
         }
         let since = self.stood.filter(|s| s.0 == answer.round).map_or(time, |s| s.1);
         self.stood = Some((answer.round, since));
-        let left = STANDS - (time - since);
+        let late = answer.phase == Phase::Betting && (1..BETS_NEED_MS).contains(&self.service.left_ms());
+        let left = if late { 0.0 } else { STANDS - (time - since) };
         if left <= 0.0 {
             self.cleared = Some(answer.round);
             ui.ctx().request_repaint();
@@ -390,10 +399,12 @@ impl FriendsTable {
         if let Some(problem) = self.service.problem() {
             let page = Stage::page(ui.ctx(), rect, top::PAGE);
             let high = page.len(96.0);
-            let strip = Rect::from_min_size(rect.min, vec2(rect.width(), high)).shrink2(vec2(kit::PAGE_MARGIN_X, 0.0));
+            // Under the top row, which lies over the table.
+            let under = super::cards::under_row(rect, &Stage::new(ui.ctx(), rect)).min.y;
+            let strip = Rect::from_min_size(pos2(rect.min.x, under), vec2(rect.width(), high)).shrink2(vec2(kit::PAGE_MARGIN_X, 0.0));
             let mut child = ui.new_child(egui::UiBuilder::new().id_salt("trouble").max_rect(strip));
             nav = self.trouble(&mut child, &page, problem);
-            rect.min.y += high + 4.0;
+            rect.min.y = under + high + 4.0;
         }
         if self.left && !self.service.posting() {
             self.left = false;
@@ -414,20 +425,28 @@ impl FriendsTable {
         // Between rounds, with nothing left to show: the bets.
         let bare = answer.phase == Phase::Betting && !busy && had;
         let (cloth, reactions) = (std::mem::take(&mut self.cloth), self.reactions);
-        let mut places = Places::new(rect);
+        let mut places = Places::friends(rect);
         // Chips to and from the purse go where the top row drew it.
         if let Some(purse) = top::purse_place(ui) {
             places.purse = ((purse.center() - rect.min) / places.s).to_pos2();
         }
-        let mine: Vec<usize> = answer.me.and_then(|seat| cloth.hands.get(seat)).map(|hands| hands.iter().map(Vec::len).collect()).unwrap_or_default();
-        places.clear_of(if bare { &[] } else { &mine });
         self.anim.begin(time, desk.moves);
         self.anim.scene.look = desk.card_look();
-        let felt = Felt { places, cloth: &cloth, reactions: &reactions, moves: desk.moves, chips: true, time, bare };
+        let clock = self.clock(&answer).filter(|_| !bare).map(|c| c.1);
+        let felt = Felt { places, cloth: &cloth, reactions: &reactions, moves: desk.moves, chips: true, time, bare, clock };
         self.anim.walrus_deals(&cloth, &answer);
-        felt::room(ui, &places, &mut self.anim, bare);
+        // The printed rules stand until a headline is up.
+        let headed = !bare && answer.over && !cloth.busy(&answer);
+        felt::room(ui, &places, &mut self.anim, !headed);
+        {
+            let save = desk.igloo.get();
+            let owns = rules::chips_in(self.purse.unwrap_or(save.shells), economy::bet_unit(save));
+            full_table::play_stack(ui, &places, &mut self.anim.scene, owns.into());
+        }
         felt.walrus_cards(ui, &mut self.anim, &answer);
-        let says = aside.unwrap_or_else(|| walrus_says(&cloth, &answer, bare).to_owned());
+        let thanks = self.thanks.filter(|t| time < t.1).map(|t| t.0.to_owned());
+        let asked = self.asked.filter(|a| (a.0, a.1) == (answer.round, answer.beat.into())).map(|a| a.2.to_owned());
+        let says = thanks.or(asked).or(aside).unwrap_or_else(|| walrus_says(&cloth, &answer, bare).to_owned());
         if !says.is_empty() {
             labels::bubble(ui, &places, &mut self.anim.scene, &says);
         }
@@ -440,8 +459,9 @@ impl FriendsTable {
         }
         if answer.over && !busy && !bare {
             self.result(ui, &felt, desk, &answer);
-            // A press hurries it away.
-            if self.stood.is_some_and(|s| time - s.1 >= SKIP_AFTER) && hurried(ui, rect) {
+            // A press hurries it away (not one on the tip).
+            let on_tip = ui.input(|i| i.pointer.interact_pos()).is_some_and(|at| places.area(places.tip()).contains(at));
+            if self.stood.is_some_and(|s| time - s.1 >= SKIP_AFTER) && !on_tip && hurried(ui, rect) {
                 self.cleared = Some(answer.round);
                 ui.ctx().request_repaint();
             }
@@ -449,6 +469,7 @@ impl FriendsTable {
         if !busy {
             self.fair(ui, &felt, &answer);
         }
+        self.tips(ui, &felt, desk, &answer, time);
         let mine = answer.mine().map(felt::amounts_of);
         self.anim.scene.finish(ui, &places, &|n| mine.as_ref().map_or_else(|| n.to_string(), |say| say(n)));
         let chairs: Vec<_> = answer.seats.iter().map(|c| felt::amounts(c, bare)).collect();

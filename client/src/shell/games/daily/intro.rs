@@ -7,7 +7,7 @@ use banada_core::{
     hands::{Answer, HANDS, REWARD_SHELLS, START_CHIPS},
 };
 use banada_ui::{self as kit, sticker::Sticker};
-use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Pos2, Rect};
 
 use super::{
     pieces::{self, Face},
@@ -55,7 +55,8 @@ impl Daily {
         scene.begin(time, desk.moves, &super::CHIPS.map(u64::from));
         ice::wall(ui.painter(), &places);
         scene.walrus(ui.painter(), &places);
-        ice::table(ui.painter(), &places, false);
+        ice::table(ui.painter(), &places);
+        scene.shoe(ui.painter(), &places);
         match self.hands.problem() {
             Some(problem) => self.trouble_here(ui, &places, problem),
             None => labels::bubble(ui, &places, &mut self.felt.scene, "Same ten for all of you. No excuses."),
@@ -74,9 +75,9 @@ impl Daily {
             let r = labels::line(ui.painter(), &places, places.cx, y, Align2::CENTER_CENTER, 500.0, &words, &labels::sans(&places, places.pick(15.0, 12.5)), ink::MUTED);
             tabletop::named(ui, r, &words);
         }
-        if let Some((foot, size)) = places.me(1) {
-            pieces::stand(ui.painter(), &desk.dressed(), places.at(foot), places.len(size), false);
-        }
+        let b = places.pick(126.0, 78.0);
+        let foot = pos2(places.cx - places.pick(340.0, 208.0), places.spot + places.pick(134.0, 72.0) + 0.05 * b);
+        pieces::stand(ui.painter(), &desk.dressed(), places.at(foot), places.len(0.76 * b), false);
 
         let (w, h) = (places.pick(376.0, 290.0), places.pick(76.0, 58.0));
         let play = Rect::from_min_size(pos2(places.cx - w / 2.0, places.act), vec2(w, h));
@@ -147,7 +148,7 @@ fn facts(ui: &egui::Ui, places: &Places, reward: &str) {
         let centre = places.at(pos2(places.cx + (i as f32 - 1.0) * places.pick(250.0, 178.0), middle));
         let left = centre.x - all / 2.0;
         match i {
-            0 => painter.extend(chips::pile(painter, pieces::chips_at(left, centre.y, picture), picture, places.small, &[0, 1, 2], "")),
+            0 => painter.extend(chips::pile(painter, None, pieces::chips_at(left, centre.y, picture), picture, places.small, &[0, 1, 2], "")),
             2 => kit::sticker::paint_in(painter, Rect::from_center_size(pos2(left + picture / 2.0, centre.y), egui::Vec2::splat(picture)), Sticker::Shell, Default::default()),
             _ => {}
         }
@@ -160,9 +161,18 @@ fn facts(ui: &egui::Ui, places: &Places, reward: &str) {
     }
 }
 
+/// Where a friend's buddy has its feet: round the curve of the table, left to
+/// right.
+fn rim_seat(places: &Places, i: usize) -> Pos2 {
+    let (side, deg) = [(-1.0_f32, 44.0_f32), (-1.0, 13.0), (1.0, 13.0), (1.0, 44.0)][i.min(3)];
+    let a = deg.to_radians();
+    let k = 1.0 + places.pick(92.0, 58.0) / places.rx;
+    pos2(places.cx + side * k * places.rx * a.cos(), places.cy + k * places.ry * a.sin() + places.pick(26.0, 16.0))
+}
+
 /// A friend at the rim: their buddy, their name, and whether they have played.
 fn seat(ui: &egui::Ui, places: &Places, i: usize, face: &Face, played: bool, crowned: bool) {
-    let (foot, _) = places.seat(i);
+    let foot = rim_seat(places, i);
     let d = banada_ui::buddy::Dressed { crown: crowned, ..face.buddy };
     pieces::stand(ui.painter(), &d, places.at(foot), places.len(places.pick(112.0, 74.0)), i < SEATS / 2);
     let size = places.pick(15.0, 12.5);

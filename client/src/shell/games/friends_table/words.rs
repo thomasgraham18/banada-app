@@ -3,12 +3,6 @@
 
 use super::*;
 
-/// "4/14" while an ace can be both.
-pub(super) fn total_words(cards: &[Card]) -> String {
-    let (total, soft) = rules::total(cards);
-    if soft && total != 21 { format!("{}/{total}", total - 10) } else { total.to_string() }
-}
-
 /// A chair's cards as a round of the rules, for its words and sums.
 pub(super) fn round_of(chair: &Chair, answer: &Answer) -> Round {
     let bet = if chair.bet > 0 { chair.bet } else { chair.past_bet };
@@ -26,39 +20,6 @@ pub(super) fn comes_back(bet: u32, hand: &Hand) -> u32 {
     let stake = i64::from(bet) * if hand.doubled { 2 } else { 1 };
     let gain = hand.outcome.map_or(0, |o| gain_if(bet, hand.doubled, o));
     u32::try_from(stake + gain).unwrap_or(0)
-}
-
-/// The two totals against each other, and the insurance, in a sentence each.
-/// `chips`: an amount as it is written.
-pub(super) fn result_lines(round: &Round, chips: &dyn Fn(u32) -> String) -> Vec<String> {
-    let dealer = rules::total(&round.dealer).0;
-    let mut out = Vec::new();
-    match round.hands.as_slice() {
-        [hand] => {
-            let mine = hand.total();
-            out.push(match hand.outcome {
-                Some(Outcome::Win) if dealer > 21 => format!("He went over with {dealer}."),
-                Some(Outcome::Win) => format!("Your {mine} beats his {dealer}."),
-                Some(Outcome::Lose) if rules::natural(&round.dealer) => "His ace and ten: blackjack.".to_owned(),
-                Some(Outcome::Lose) => format!("His {dealer} beats your {mine}."),
-                Some(Outcome::Push) => format!("{mine} each."),
-                Some(Outcome::Bust) => format!("Your {mine} went over 21."),
-                Some(Outcome::Blackjack) if dealer > 21 => format!("Your ace and ten: blackjack. He went over with {dealer}."),
-                Some(Outcome::Blackjack) => format!("Your ace and ten beat his {dealer}."),
-                Some(Outcome::EvenMoney) => "Paid before he looked.".to_owned(),
-                Some(Outcome::Surrender) => "Half of your bet comes back.".to_owned(),
-                None => return out,
-            });
-        }
-        _ => out.push(format!("The Walrus has {dealer}.")),
-    }
-    if round.insured > 0 {
-        let natural = rules::natural(&round.dealer);
-        // What it pays, by the rules' own sums.
-        let paid = Round { dealer: vec![Card(0), Card(9)], hands: Vec::new(), ..round.clone() }.gain().shells.max(0) as u32;
-        out.push(if natural { format!("Insurance paid {}.", chips(paid)) } else { format!("Insurance lost {}.", chips(round.insured)) });
-    }
-    out
 }
 
 /// The side bets of a round as they were put down, by spot.

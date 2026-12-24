@@ -15,6 +15,9 @@ Semantic Versioning.
 - A click anywhere else puts your chip down, and the Deal button just says Deal and the amount.
 
 ### Added
+- **Chip sets** for Igloo 21 in the Snow Market, under Chips: one to match each deck but Under the
+  Kraken, each bought on its own for the deck's price.
+- **A Tactical deck**: matte black with chevrons.
 - **A Games tab** beside Brick by Brick, straight to Mr. Walrus's game room.
 - **Bigger bets when you're rich:** the top bet at Igloo 21 is an hour of your village's work or about 5% of the shells
   you hold, whichever is more. The chips change between rounds, in clear steps.
@@ -23,11 +26,14 @@ Semantic Versioning.
 - **That's me for tonight:** after ten hands or more at Igloo 21, getting up shows a small card with your
   hands played, your best hand and how often you played by the book. Any click closes it.
 - **Mr. Walrus reacts** at Igloo 21: a chuckle, a laugh, a hum or a grumble at how your hand goes.
+- **The igloo sounds like one:** faint wind and a crackling fire at Igloo 21, with its own switch.
 - **Table music:** quiet music by Kevin MacLeod at Igloo 21 and Hold'em, with its own volume and switch.
   It stops while anything else plays.
 - **Button clicks:** a soft keyboard tap on Banada's buttons, with its own switch under Settings > Sound.
 - **New tooltips** everywhere: glowing cards in the colour of what they explain, and a shared card for
   side bets that shows each winning hand as little cards.
+- **A new card box** at Igloo 21 that empties as you play. When it runs low a penguin in a bow tie swaps it,
+  and Deal waits five seconds while the cards are reshuffled. Your chips can go down meanwhile.
 
 ## [0.110.0] - 2026-12-24
 

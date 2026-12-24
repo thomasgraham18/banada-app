@@ -1,15 +1,16 @@
-//! The words on the table: the heading, the clocks, the totals by the cards,
-//! the result, what Mr. Walrus says, and the friends' names.
+//! The words on the table: the heading, the clocks, the totals on the cards,
+//! the result and the tags under hands, what Mr. Walrus says and the recent
+//! results.
 
+use banada_core::blackjack::{self as rules, Card};
 use banada_ui as kit;
-use eframe::egui::{
-    text::LayoutJob,self, pos2, vec2, Align, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
+use eframe::egui::{self, epaint::Shadow, pos2, text::LayoutJob, vec2, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
 
 use super::{
     draw::{self, ink, rgb, rgba, Xf},
     motion,
-    places::{Move, Places, Width},
-    rack, Scene,
+    places::{Fan, Places},
+    Scene,
 };
 use crate::shell::games::tabletop::{self as top, Type, LEAST_LABEL, LEAST_WORDS};
 
@@ -38,6 +39,7 @@ pub(in crate::shell::games) enum Tone {
 }
 
 impl Tone {
+    /// Losses are quiet on a tag; the headline says them in coral.
     pub fn color(self) -> Color32 {
         match self {
             Tone::Win => ink::MINT,
@@ -49,149 +51,186 @@ impl Tone {
 
 /// "Place your bet".
 pub(in crate::shell::games) fn title(ui: &egui::Ui, places: &Places, words: &str) {
-    let size = places.pick(23.0, 16.0);
+    let size = places.pick(22.0, 15.0);
     let r = line(ui.painter(), places, places.cx, places.title + size / 2.0, Align2::CENTER_CENTER, 500.0, words, &mono(places, size, 0.12, true), ink::CYAN);
     top::named(ui, r, words);
 }
 
 /// A clock running down in `bar` (units, `Places::bet_clock` or `move_clock`),
-/// `left` of it still to go, 1 to 0. `seconds`: written after it.
-pub(in crate::shell::games) fn clock(ui: &egui::Ui, places: &Places, bar: Rect, left: f32, seconds: Option<&str>) {
+/// `left` of it still to go, 1 to 0. `says`: its name for a screen reader.
+pub(in crate::shell::games) fn clock(ui: &egui::Ui, places: &Places, bar: Rect, left: f32, says: &str) {
     let painter = ui.painter();
     let whole = places.area(bar);
     let round = places.len(9.0).min(whole.height() / 2.0);
     painter.rect_filled(whole, round, rgb(0x2e3557));
     let fill = Rect::from_min_size(whole.min, vec2(whole.width() * left.clamp(0.0, 1.0), whole.height()));
     painter.with_clip_rect(fill.intersect(painter.clip_rect())).rect_filled(whole, round, ink::MINT);
-    let Some(seconds) = seconds else { return };
-    let size = places.pick(19.0, 14.0);
-    let y = places.clock - places.pick(7.0, 5.0) + size / 2.0;
-    let r = line(painter, places, bar.right() + 14.0, y, Align2::LEFT_CENTER, 80.0, seconds, &mono(places, size, 0.0, false), ink::MINT);
-    top::named(ui, r, seconds);
+    top::named(ui, whole, says);
 }
 
-/// What the Walrus's cards come to, left of them. `cards`: how many he has.
-pub(in crate::shell::games) fn dealer_total(ui: &egui::Ui, places: &Places, cards: usize, says: &str, total: &str) {
-    let right = places.dealer_card(cards, 0).left() - 14.0;
-    let (dy, size) = (places.dealer_y, places.pick(46.0, 30.0));
-    let label = line(ui.painter(), places, right, dy + places.pick(18.0, 8.0) + 6.5, Align2::RIGHT_CENTER, 200.0, says, &mono(places, 13.0, 0.08, true), ink::MUTED);
-    let number = line(ui.painter(), places, right, dy + places.pick(38.0, 24.0) + size / 2.0, Align2::RIGHT_CENTER, 200.0, total, &mono(places, size, 0.0, false), ink::WARM);
-    top::named(ui, label.union(number), &format!("{says} {total}"));
+/// What the cards come to, as the badge writes it: "8/18" only while the hand
+/// can still act (`live`) and its ace can be 1 or 11.
+pub(in crate::shell::games) fn badge_words(cards: &[Card], live: bool) -> String {
+    let (total, soft) = rules::total(cards);
+    if live && soft && total < 21 { format!("{}/{total}", total - 10) } else { total.to_string() }
 }
 
-/// A total's colour: over 21 it is dull, at 21 mint.
-pub(in crate::shell::games) fn total_color(total: u32) -> Color32 {
-    match total {
-        0..=20 => ink::WARM,
-        21 => ink::MINT,
-        _ => ink::MUTED,
+/// The total on the last card's corner of `fan`. It counts only the cards that
+/// have arrived, which are those in `cards`. `name`: how it is told.
+pub(in crate::shell::games) fn total_badge(ui: &egui::Ui, places: &Places, fan: &Fan, cards: &[Card], live: bool, dim: bool, name: &str) {
+    if cards.is_empty() {
+        return;
     }
-}
-
-/// "You have 14", left of your one hand of `cards` cards.
-pub(in crate::shell::games) fn my_total(ui: &egui::Ui, places: &Places, cards: usize, says: &str, total: &str, color: Color32) {
-    let right = places.card(0, 1, cards, 0).left() - places.pick(18.0, 10.0);
-    let (my, size) = (places.mine_y, places.pick(76.0, 50.0));
-    let label = line(ui.painter(), places, right, my + places.pick(22.0, 14.0) + 6.5, Align2::RIGHT_CENTER, 200.0, says, &mono(places, 13.0, 0.08, true), ink::CYAN);
-    let number = line(ui.painter(), places, right, my + places.pick(44.0, 32.0) + size / 2.0, Align2::RIGHT_CENTER, 200.0, total, &mono(places, size, 0.0, false), color);
-    top::named(ui, label.union(number), &format!("{says} {total}"));
-}
-
-/// The total under hand `hand` of `of` (two or more). `dim`: not in play.
-pub(in crate::shell::games) fn hand_total(ui: &egui::Ui, places: &Places, hand: usize, of: usize, total: &str, color: Color32, dim: bool) {
-    let size = places.pick(24.0, 17.0);
-    let y = places.mine_y + places.hand_card(of) * 1.4 + 5.0 + size / 2.0;
-    let color = if dim { color.lerp_to_gamma(Color32::BLACK, 0.5) } else { color };
-    let r = line(ui.painter(), places, places.hand_x(hand, of), y, Align2::CENTER_CENTER, places.column(of).min(80.0), total, &mono(places, size, 0.0, false), color);
-    top::named(ui, r, total);
-}
-
-/// The words under side chips: the side bet's name, or what it won. `at`: the
-/// chips' spot (units), `chips`: how wide they are drawn.
-pub(in crate::shell::games) fn side_tag(ui: &egui::Ui, places: &Places, at: Pos2, chips: Width, words: &str, won: bool) {
-    // As far under them as drawn, nearer under the small row's smaller ones.
-    let down = places.pick(26.0, 17.0) * places.width(chips) / places.width(Width::SIDE);
-    let y = at.y + down + places.pick(13.0, 11.5) * 0.625;
-    let style = mono(places, places.pick(13.0, 11.5), 0.0, !won);
-    let r = line(ui.painter(), places, at.x, y, Align2::CENTER_CENTER, 90.0, words, &style, if won { ink::MINT } else { ink::MUTED });
-    top::named(ui, r, words);
-}
-
-/// "By the book: Hit": one quiet line centred over `x` (units; it keeps on
-/// the page), its top at `y`, the move in the colour of `like`'s button. It
-/// fades in; `id`: a new one does so anew.
-#[allow(clippy::too_many_arguments)]
-pub(in crate::shell::games) fn book(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, x: f32, y: f32, like: Move, says: &str) {
-    let painter = ui.painter();
-    let size = places.pick(17.0, 13.5);
-    let alpha = scene.motion.fade(motion::key("book", id), 0.25);
-    let plain = painter.layout_no_wrap("By the book:".to_owned(), kit::text_medium(places.font(size)), ink::BODY.gamma_multiply(alpha));
-    let tone = rack::move_color(like).gamma_multiply(alpha);
-    let strong = painter.layout_no_wrap(says.to_owned(), kit::text_strong(places.font(size)), tone);
-    let gap = places.len(7.0);
-    let wide = plain.size().x + gap + strong.size().x;
-    let edge = places.at(pos2(8.0, 0.0)).x;
-    let right = places.at(pos2(places.vw - 8.0, 0.0)).x;
-    let middle = places.at(pos2(x, y + size * 0.6));
-    let from = pos2((middle.x - wide / 2.0).min(right - wide).max(edge), middle.y - plain.size().y / 2.0);
-    let second = pos2(from.x + plain.size().x + gap, middle.y - strong.size().y / 2.0);
-    let all = Rect::from_min_size(from, vec2(wide, plain.size().y));
-    painter.galley(from, plain, ink::BODY);
-    painter.galley(second, strong, tone);
-    top::named(ui, all, &format!("By the book: {says}"));
-}
-
-/// How it ended: large words and a sentence under them, popping up. `id`: a
-/// new one pops anew.
-pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, title: &str, sentence: &str, tone: Tone) {
-    headline_at(ui, places, scene, id, (places.head, places.pick(32.0, 21.0), places.pick(9.0, 5.0)), title, sentence, tone);
-}
-
-/// A question (insurance, even money): the same, and with `by_the_book` its
-/// answer on the quiet line under the sentence, in the colour of that button.
-/// Then there are three lines between his cards and yours, so the heading is
-/// smaller and starts just under his.
-#[allow(clippy::too_many_arguments)]
-pub(in crate::shell::games) fn question(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, title: &str, sentence: &str, by_the_book: Option<Move>) {
-    let heading = if by_the_book.is_some() {
-        let his = places.dealer_y + places.dealer_w * 1.4;
-        (his + places.pick(5.0, 3.0), places.pick(26.0, 18.0), places.pick(4.0, 3.0))
-    } else {
-        (places.head, places.pick(32.0, 21.0), places.pick(9.0, 5.0))
+    let (total, _) = rules::total(cards);
+    let words = badge_words(cards, live);
+    let (fill, text) = match total {
+        0..=20 => (ink::WARM, ink::GROUND),
+        21 => (ink::MINT, ink::GROUND),
+        _ => (rgb(0x59608a), Color32::WHITE),
     };
-    let under = headline_at(ui, places, scene, id, heading, title, sentence, Tone::Even);
-    if let Some(like) = by_the_book {
-        book(ui, places, scene, u64::MAX, places.cx, under, like, "No thanks");
+    let shade = |c: Color32| if dim { c.lerp_to_gamma(Color32::BLACK, 0.4) } else { c };
+    let painter = ui.painter();
+    let font = kit::text_strong(places.font(places.pick(17.0, 13.5)));
+    let galley = painter.layout_no_wrap(words.clone(), font, shade(text));
+    let (least, high, pad) = places.pick((32.0, 28.0, 7.0), (25.0, 22.0, 5.0));
+    let wide = places.len(least).max(galley.size().x + places.len(2.0 * pad + 4.0));
+    let centre = places.at(pos2(fan.x0 + fan.all() - places.pick(3.0, 2.0), fan.top + places.pick(2.0, 1.0)));
+    let area = Rect::from_center_size(centre, vec2(wide, places.len(high).max(galley.size().y)));
+    painter.rect(area, area.height() / 2.0, shade(fill), Stroke::new(places.len(2.0), ink::GROUND), StrokeKind::Inside);
+    painter.galley(area.center() - galley.size() / 2.0, galley, shade(text));
+    top::named(ui, area, &format!("{name} {}", words.replace('/', " or ")));
+}
+
+/// A small tag under a hand, its middle at `c` (units): "Win", "insured 25".
+pub(in crate::shell::games) fn tag(ui: &egui::Ui, places: &Places, c: Pos2, words: &str, tone: Tone) {
+    let painter = ui.painter();
+    let size = places.pick(13.0, 11.0);
+    let font = kit::mono_bold(places.label(size));
+    let galley = painter.layout_job(kit::spaced_job(&words.to_uppercase(), font.clone(), tone.color(), 0.06));
+    let pad = vec2(places.len(places.pick(10.0, 7.0)), places.len(places.pick(5.0, 3.0)));
+    let area = Rect::from_center_size(places.at(c), galley.size() + 2.0 * pad);
+    painter.rect(area, places.len(9.0), rgba(0x070b_1ff2), Stroke::new(places.len(1.5).max(1.0), tone.color()), StrokeKind::Inside);
+    painter.galley(area.min + pad, galley, tone.color());
+    top::named(ui, area, words);
+}
+
+/// What the headline says: the words, the amount beside them or the line
+/// under them, and a short reason.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub(in crate::shell::games) struct Head {
+    pub title: String,
+    /// A loss's amount, written beside the words.
+    pub amount: String,
+    pub under: String,
+    pub tone: Option<Tone>,
+}
+
+impl Head {
+    pub fn new(title: impl Into<String>, under: impl Into<String>, tone: Tone) -> Head {
+        Head { title: title.into(), under: under.into(), tone: Some(tone), ..Head::default() }
+    }
+
+    fn tone(&self) -> Tone {
+        self.tone.unwrap_or(Tone::Even)
     }
 }
 
-/// The headline: `heading` is its top, its size and the gap under it (units).
-/// Returns where the sentence ends.
-#[allow(clippy::too_many_arguments)]
-fn headline_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, heading: (f32, f32, f32), title: &str, sentence: &str, tone: Tone) -> f32 {
+/// The result, its top middle at `top` (units), popping up. `aside`: large,
+/// beside the table (solo); else in the middle of it. `id`: a new one pops
+/// anew.
+pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, top_at: Pos2, head: &Head, aside: bool) {
     let painter = ui.painter();
-    let (head, size, gap) = heading;
-    let heading = top::words(painter, places.at(pos2(places.cx, head + size / 2.0)), Align2::CENTER_CENTER, places.len(600.0), title, &mono(places, size, 0.06, true), tone.color());
-    top::named(ui, heading, title);
-    // (The words are drawn to measure them, then moved as one.)
-    let under = head + size + gap;
-    let body = sans(places, places.pick(16.0, 13.0));
-    let galley = painter.layout(sentence.to_owned(), body.font.clone(), ink::TEXT, places.len(600.0));
-    let mut job = (*galley.job).clone();
-    job.halign = Align::Center;
-    job.sections.iter_mut().for_each(|s| s.format.line_height = Some(body.font.size * 1.3));
-    let galley = painter.layout_job(job);
-    let ends = under + galley.size().y / places.s;
-    let whole = Rect::from_min_max(places.at(pos2(places.cx - 300.0, head)), places.at(pos2(places.cx + 300.0, under)) + vec2(0.0, galley.size().y));
-    let (scale, alpha) = scene.motion.pop(motion::key("head", id));
-    let words = Shape::galley(places.at(pos2(places.cx, under)), galley, ink::TEXT);
-    let said = words.visual_bounding_rect();
-    draw::paint(painter, vec![words], Xf { scale: vec2(scale, scale), alpha, ..Xf::about(whole.center()) });
-    // No sentence, nothing to name (its box would be nowhere).
-    if !sentence.is_empty() {
-        top::named(ui, said, sentence);
+    let tone = head.tone();
+    let calm = tone == Tone::Lose;
+    // A friends' table loss is one quiet line.
+    let quiet = calm && !aside;
+    let size = match () {
+        _ if aside => places.pick(30.0, 19.0),
+        _ if quiet => places.pick(15.0, 12.0),
+        _ if tone == Tone::Win => places.pick(32.0, 21.0),
+        _ => places.pick(27.0, 18.0),
+    };
+    let color = match tone {
+        Tone::Win => ink::MINT,
+        Tone::Lose => ink::CORAL,
+        Tone::Even => ink::CYAN,
+    };
+    let most = places.len(places.pick(560.0, 380.0));
+    let spaced = |words: &str, size: f32, spacing: f32, color: Color32| {
+        let font = kit::mono_bold(places.label(size));
+        let mut job = kit::spaced_job(&words.to_uppercase(), font.clone(), color, spacing);
+        job.wrap.max_width = most;
+        painter.layout_job(job)
+    };
+    let title = spaced(&head.title, size, 0.06, color);
+    let amount_size = if aside { places.pick(28.0, 19.0) } else { size };
+    let amount = (!head.amount.is_empty()).then(|| {
+        painter.layout_no_wrap(head.amount.clone(), kit::mono_bold(places.label(amount_size)), ink::MUTED)
+    });
+    let under = (!head.under.is_empty()).then(|| {
+        let size = if aside { places.pick(16.0, 12.0) } else if quiet { places.pick(13.0, 11.0) } else { places.pick(15.0, 12.0) };
+        let mut job = kit::spaced_job(&head.under, kit::text_medium(places.font(size)), if quiet { ink::BODY } else { ink::TEXT }, 0.0);
+        job.wrap.max_width = most;
+        painter.layout_job(job)
+    });
+    let gap = places.len(10.0);
+    let first_wide = title.size().x + amount.as_ref().map_or(0.0, |a| gap + a.size().x);
+    let first_high = title.size().y.max(amount.as_ref().map_or(0.0, |a| a.size().y));
+    let under_gap = places.len(places.pick(7.0, 4.0));
+    let (pad_x, pad_y) = match () {
+        _ if aside => places.pick((30.0, 14.0), (16.0, 8.0)),
+        _ if quiet => places.pick((14.0, 7.0), (9.0, 4.0)),
+        _ if tone == Tone::Win => places.pick((32.0, 13.0), (18.0, 7.0)),
+        _ => places.pick((26.0, 11.0), (16.0, 6.0)),
+    };
+    let (pad_x, pad_y) = (places.len(pad_x), places.len(pad_y));
+    let wide = first_wide.max(under.as_ref().map_or(0.0, |u| u.size().x)) + 2.0 * pad_x;
+    let high = first_high + under.as_ref().map_or(0.0, |u| under_gap + u.size().y) + 2.0 * pad_y;
+    let mut top_mid = places.at(top_at);
+    // Wholly on the page.
+    let left = places.rect.left() + places.len(8.0) + wide / 2.0;
+    top_mid.x = top_mid.x.max(left).min(places.rect.right() - wide / 2.0 - places.len(8.0));
+    let area = Rect::from_min_size(top_mid - vec2(wide / 2.0, 0.0), vec2(wide, high));
+    let round = places.len(14.0);
+    let mut shapes = Vec::new();
+    let (edge, edge_wide, fill) = match tone {
+        Tone::Win => (ink::MINT, 2.0, rgba(0x070b_1ff2)),
+        Tone::Lose if aside => (rgba(0xff8a_7a80), 1.0, rgba(0x070b_1ff2)),
+        Tone::Lose => (Color32::TRANSPARENT, 0.0, rgba(0x070b_1fcc)),
+        Tone::Even => (ink::LINE, 1.0, rgba(0x070b_1ff2)),
+    };
+    if tone == Tone::Win {
+        for (blur, strong) in [(22.0, 0.45), (60.0, 0.19)] {
+            let glow = Shadow { offset: [0, 0], blur: places.len(blur).min(255.0) as u8, spread: 0, color: ink::MINT.gamma_multiply(strong) };
+            shapes.push(Shape::from(glow.as_shape(area, round)));
+        }
     }
-    ends
+    shapes.push(Shape::rect_filled(area, round, fill));
+    if edge_wide > 0.0 {
+        shapes.push(Shape::rect_stroke(area, round, Stroke::new(places.len(edge_wide).max(1.0), edge), StrokeKind::Inside));
+    }
+    let y = area.top() + pad_y;
+    let mut x = area.center().x - first_wide / 2.0;
+    let title_at = pos2(x, y + (first_high - title.size().y) / 2.0);
+    x += title.size().x + gap;
+    let mut said = head.title.clone();
+    shapes.push(Shape::galley(title_at, title, color));
+    if let Some(amount) = amount {
+        shapes.push(Shape::galley(pos2(x, y + (first_high - amount.size().y) / 2.0), amount, ink::MUTED));
+    }
+    if let Some(under) = under {
+        shapes.push(Shape::galley(pos2(area.center().x - under.size().x / 2.0, y + first_high + under_gap), under, ink::TEXT));
+    }
+    let (scale, alpha) = scene.motion.pop(motion::key("head", id));
+    let scale = if tone == Tone::Win { scale } else { 1.0 };
+    draw::paint(painter, shapes, Xf { scale: vec2(scale, scale), alpha, ..Xf::about(area.center()) });
+    if !head.amount.is_empty() {
+        said = format!("{said} {}", head.amount);
+    }
+    top::named(ui, area, &said);
+    if !head.under.is_empty() {
+        top::named(ui, area, &head.under);
+    }
 }
 
 /// What Mr. Walrus says, in its bubble; new words pop up.
@@ -202,13 +241,15 @@ pub(in crate::shell::games) fn bubble(ui: &egui::Ui, places: &Places, scene: &mu
 /// The same bubble somewhere else: its top left and the most it is wide.
 pub(in crate::shell::games) fn bubble_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, at: (Pos2, f32), says: &str) {
     let units = kit::walrus::units(says, places.pick(14.0, 12.5));
-    let job = kit::walrus::job(says, places.font(units), f32::INFINITY);
+    let mut job = kit::walrus::job(says, places.font(units), f32::INFINITY);
+    // The table is dark in every theme.
+    job.sections.iter_mut().for_each(|s| s.format.color = ink::WARM);
     boxed_words(ui, places, scene, at, says, job);
 }
 
 /// The same box with a buddy's words in it, in the table's own letters.
 pub(in crate::shell::games) fn buddy_bubble_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, at: (Pos2, f32), says: &str) {
-    let font = sans(places, places.pick(15.0, 13.0)).font;
+    let font = sans(places, places.pick(15.0, 12.0)).font;
     let mut job = kit::spaced_job(says, font.clone(), ink::TEXT, 0.0);
     job.sections.iter_mut().for_each(|s| s.format.line_height = Some(font.size * 1.25));
     boxed_words(ui, places, scene, at, says, job);
@@ -216,7 +257,7 @@ pub(in crate::shell::games) fn buddy_bubble_at(ui: &egui::Ui, places: &Places, s
 
 fn boxed_words(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most): (Pos2, f32), says: &str, mut job: LayoutJob) {
     let painter = ui.painter();
-    let pad = vec2(places.len(places.pick(13.0, 10.0) + 1.0), places.len(places.pick(9.0, 6.0) + 1.0));
+    let pad = vec2(places.len(places.pick(13.0, 9.0) + 1.0), places.len(places.pick(9.0, 6.0) + 1.0));
     job.wrap.max_width = (places.len(most) - 2.0 * pad.x).max(1.0);
     // As many lines as the words take (the story's are long).
     job.wrap.max_rows = 8;
@@ -231,4 +272,37 @@ fn boxed_words(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most)
     let (scale, alpha) = scene.motion.pop(motion::key("say", says));
     draw::paint(painter, shapes, Xf { scale: vec2(scale, scale), alpha, ..Xf::about(rect.center()) });
     top::named(ui, rect, says);
+}
+
+/// The recent results, the latest last: a circle each and "last +150M".
+/// `nets`: above, under or at nothing; `last`: how the last one is written.
+pub(in crate::shell::games) fn log(ui: &egui::Ui, places: &Places, nets: &[i8], last: &str) {
+    if nets.is_empty() {
+        return;
+    }
+    let painter = ui.painter();
+    let (dot, ring, gap) = places.pick((13.0, 2.5, 5.0), (10.0, 1.5, 3.0));
+    let font = kit::mono_bold(places.label(places.pick(12.0, 10.5)));
+    let words = painter.layout_no_wrap(format!("last {last}"), font, ink::MUTED);
+    let pad = vec2(places.len(places.pick(12.0, 8.0)), places.len(places.pick(8.0, 5.0)));
+    let dots = nets.len() as f32 * places.len(dot + gap);
+    let wide = dots + places.len(6.0) + words.size().x + 2.0 * pad.x;
+    let high = words.size().y.max(places.len(dot)) + 2.0 * pad.y;
+    let room = places.area(places.log());
+    let area = Rect::from_min_size(pos2((room.right() - wide).max(places.rect.left() + places.len(6.0)), room.top()), vec2(wide, high));
+    painter.rect(area, places.len(12.0), rgba(0x070b_1fe6), Stroke::new(places.len(1.0), ink::LINE), StrokeKind::Inside);
+    let mut x = area.left() + pad.x + places.len(dot) / 2.0;
+    for &net in nets {
+        let (edge, fill) = match net {
+            1.. => (rgb(0x3fae8f), rgb(0x0f3a3b)),
+            0 => (rgb(0x4f9db1), rgb(0x10294a)),
+            _ => (rgb(0x6a739c), rgb(0x171d3a)),
+        };
+        let c = pos2(x, area.center().y);
+        painter.circle(c, places.len(dot - ring) / 2.0, fill, Stroke::new(places.len(ring), edge));
+        x += places.len(dot + gap);
+    }
+    let at = pos2(area.right() - pad.x - words.size().x, area.center().y - words.size().y / 2.0);
+    painter.galley(at, words, ink::MUTED);
+    top::named(ui, area, &format!("Recent results, last {last}"));
 }

@@ -1116,7 +1116,7 @@ fn paint_back(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData) -> bool 
                 kit::roll::switch(ui.ctx());
             }
             let hint = kit::roll::hint(ui.ctx());
-            response.on_hover_cursor(egui::CursorIcon::PointingHand).tip_amount(kit::pal::amber(), &shells.words(), "shells", &hint);
+            response.on_hover_cursor(egui::CursorIcon::PointingHand).tip_amount(kit::pal::amber(), &shells.words(), "shells", hint);
         }
         if !data.friends_see.is_empty() {
             section(ui, fit, "What friends see");
