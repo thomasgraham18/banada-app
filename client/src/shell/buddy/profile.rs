@@ -28,6 +28,7 @@ use banada_ui::{
 use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Painter, Pos2, Rect, RichText, Sense, Shape as Draw, Stroke, StrokeKind, Vec2};
 
 use super::{
+    feats_shown, shelved_page,
     lineup::{cocoa_line, Outing, Place, You},
     village_row,
 };
@@ -37,6 +38,7 @@ use crate::{
     shell::{
         games::{levels, room::shelf},
         snow_run::metres,
+        Page,
     },
 };
 
@@ -255,18 +257,19 @@ impl CardData {
             (place.here, words)
         });
         let feats = earned(&c.feats);
+        let slides = !shelved_page(Page::SnowRun);
         let mut numbers = vec![days_together(c.days)];
         match you {
             // Yours is what you did; theirs is what they have.
             Some(you) => {
                 numbers.extend(played_words(you.played).map(|p| (p, "played")));
-                numbers.extend((c.best > 0).then(|| (metres(c.best), "best slide")));
+                numbers.extend((c.best > 0 && slides).then(|| (metres(c.best), "best slide")));
                 numbers.extend((you.fish > 0).then(|| (kit::format::thousands(you.fish), "fish caught")));
             }
             None => {
                 numbers.extend(place.standing.as_ref().filter(|s| s.purse > Shells::ZERO).map(|s| (s.purse.short(), "shells")));
-                numbers.extend((c.best > 0).then(|| (metres(c.best), "best slide")));
-                numbers.extend((!feats.is_empty()).then(|| (format!("{} of {}", feats.len(), Feat::ALL.len()), "achievements")));
+                numbers.extend((c.best > 0 && slides).then(|| (metres(c.best), "best slide")));
+                numbers.extend((!feats.is_empty()).then(|| (format!("{} of {}", feats.len(), feats_shown(&feats).count()), "achievements")));
             }
         }
         CardData {
@@ -1117,7 +1120,8 @@ fn pulse_words(rides: &[NightBest]) -> Option<String> {
 /// The games they did something in, and how well.
 fn best_games(snow: u32, rides: &[NightBest]) -> Vec<(&'static str, String)> {
     let rows = [("Snow Run", (snow > 0).then(|| metres(snow))), ("Polar Pulse", pulse_words(rides))];
-    rows.into_iter().filter_map(|(n, r)| Some((n, r?))).collect()
+    let pages = [Page::SnowRun, Page::PolarPulse];
+    rows.into_iter().zip(pages).filter(|(_, page)| !shelved_page(*page)).filter_map(|((n, r), _)| Some((n, r?))).collect()
 }
 
 /// What is known of a PC, in the order shown.
@@ -1172,7 +1176,7 @@ pub(super) fn best_in_group(people: &[(Option<Standing>, u32)], me: usize) -> Ve
     if mine.is_some_and(|s| s.things > 0) && leads(of(|s| (s.things, 0, 0)), me) {
         tags.push("Most things");
     }
-    if leads(people.iter().map(|p| (p.1 > 0).then_some(p.1)).collect(), me) {
+    if !shelved_page(Page::SnowRun) && leads(people.iter().map(|p| (p.1 > 0).then_some(p.1)).collect(), me) {
         tags.push("Longest Snow Run");
     }
     tags
@@ -1258,7 +1262,8 @@ mod tests {
         // A prestige beats any level; a tie in things is nobody's.
         assert_eq!(best_in_group(&people, 0), ["Richest", "Highest level"]);
         assert_eq!(best_in_group(&people, 1), Vec::<&str>::new());
-        assert_eq!(best_in_group(&people, 3), ["Longest Snow Run"]);
+        // Snow Run is put away: nobody is told of it.
+        assert!(best_in_group(&people, 3).is_empty());
         // Only two known.
         assert!(best_in_group(&people[..2], 0).is_empty());
         assert!(best_in_group(&[(of(1, 0, 0, 0), 0), (None, 0), (None, 0)], 0).is_empty());
@@ -1272,7 +1277,7 @@ mod tests {
         let card = Card { feats: vec![Feat::ALL[0].word().into(), Feat::ALL[1].word().into()], ..card };
         let kim = friend(card, None);
         let numbers = CardData::of(&of_friend(&kim, false, 100), None, &[]).numbers;
-        assert_eq!(numbers[1], (format!("2 of {}", Feat::ALL.len()), "achievements"));
+        assert_eq!(numbers[1], (format!("2 of {}", feats_shown(&[Feat::ALL[0], Feat::ALL[1]]).count()), "achievements"));
         assert_eq!((played_words(0), played_words(59), played_words(15_600)), (None, Some("59 min".into()), Some("260 h".into())));
     }
 

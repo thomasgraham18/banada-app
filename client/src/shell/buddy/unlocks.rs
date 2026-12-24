@@ -6,7 +6,11 @@
 
 use std::path::Path;
 
-use banada_core::buddy::Stage;
+use banada_core::{
+    buddy::{Feat, Stage},
+    open_games::{shelved, Game},
+};
+use banada_ui::buddy::Hat;
 
 use super::growth;
 use crate::{
@@ -18,6 +22,31 @@ use crate::{
 pub const GAMES_DAY: u32 = 4;
 /// The stage the Snow Market opens at.
 const MARKET_STAGE: Stage = Stage::Fledgling;
+
+/// A game put away for more work: no tile, button or line leads to its page.
+pub fn shelved_page(page: Page) -> bool {
+    let game = match page {
+        Page::SnowRun => Game::SnowRun,
+        Page::PolarPulse => Game::PolarPulse,
+        _ => return false,
+    };
+    shelved(game)
+}
+
+/// An achievement that only a shelved game gives: not shown until it is won.
+pub fn shelved_feat(feat: Feat) -> bool {
+    matches!(feat, Feat::IceLegs | Feat::Avalanche | Feat::GoneFishing) && shelved(Game::SnowRun)
+}
+
+/// The achievements a player is shown: every one that can be won, and any won.
+pub fn feats_shown(won: &[Feat]) -> impl Iterator<Item = Feat> + '_ {
+    Feat::ALL.iter().copied().filter(move |f| won.contains(f) || !shelved_feat(*f))
+}
+
+/// The same for the hats.
+pub fn hats_shown(won: &[Hat]) -> impl Iterator<Item = Hat> + '_ {
+    Hat::ALL.into_iter().filter(move |h| won.contains(h) || !shelved_feat(h.feat()))
+}
 
 /// Which of the later things are open.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -51,7 +80,7 @@ impl News {
 
     pub fn words(self) -> &'static str {
         match self {
-            News::Games => "Polar Pulse, levels and solo Igloo Hold'em have thawed.",
+            News::Games => "Levels and solo Igloo Hold'em have thawed.",
             News::Market => "It is open now: things to spend your shells on.",
         }
     }
@@ -108,6 +137,7 @@ impl Opened {
     /// Can this page be gone to?
     pub fn has(self, page: Page) -> bool {
         match page {
+            page if shelved_page(page) => false,
             Page::PolarPulse | Page::Levels => self.games,
             Page::SnowMarket => self.market,
             _ => true,
@@ -155,19 +185,20 @@ mod tests {
 
     #[test]
     fn a_new_buddy_opens_as_it_grows() {
-        assert_eq!(open_pages(&new_buddy(1)), [Page::SnowRun, Page::Pantry, Page::Igloo21, Page::Holdem, Page::Bricks]);
-        assert_eq!(open_pages(&new_buddy(GAMES_DAY - 1)).len(), 5);
+        // Snow Run and Polar Pulse are put away: never there, however it grew.
+        assert_eq!(open_pages(&new_buddy(1)), [Page::Pantry, Page::Igloo21, Page::Holdem, Page::Bricks]);
+        assert_eq!(open_pages(&new_buddy(GAMES_DAY - 1)).len(), 4);
         assert!(!Opened::of(&new_buddy(GAMES_DAY - 1)).has(Page::Levels));
         assert!(Opened::of(&new_buddy(GAMES_DAY)).has(Page::Levels));
-        assert_eq!(open_pages(&new_buddy(GAMES_DAY)).len(), 6);
-        assert_eq!(open_pages(&new_buddy(Stage::Fledgling.from_day())).len(), 7);
+        assert_eq!(open_pages(&new_buddy(GAMES_DAY)).len(), 4);
+        assert_eq!(open_pages(&new_buddy(Stage::Fledgling.from_day())).len(), 5);
     }
 
     #[test]
     fn a_buddy_from_before_keeps_everything() {
         for gradual in [None, Some(false)] {
             let save = BuddySave { gradual, ..new_buddy(1) };
-            assert_eq!(open_pages(&save).len(), 7);
+            assert_eq!(open_pages(&save).len(), 5);
             assert!(Opened::of(&save).solo_holdem());
             assert_eq!(Opened::news(&save), None);
         }
@@ -183,12 +214,12 @@ mod tests {
         settings.buddy.name = "Toast".into();
         settings.buddy.days = 1;
         settings.buddy.gradual = settings.buddy.gradual.or(Some(true));
-        assert_eq!(open_pages(&settings.buddy).len(), 7);
+        assert_eq!(open_pages(&settings.buddy).len(), 5);
         assert_eq!(Opened::news(&settings.buddy), None);
         // The account brings the old one along to another PC.
         let mut other = new_buddy(1);
         other.take(&settings.buddy.keep());
-        assert_eq!(open_pages(&other).len(), 7);
+        assert_eq!(open_pages(&other).len(), 5);
     }
 
     #[test]

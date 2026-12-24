@@ -17,7 +17,7 @@ use banada_core::{
 use eframe::egui::{vec2, Event, PointerButton, Pos2, Rect};
 
 use super::*;
-use super::lobby::games::{shelf, Choice};
+use super::lobby::games::{shown, Choice, Filter};
 use crate::games::economy::pot::{self as money, SILENT_SECS};
 
 struct Rig {
@@ -456,16 +456,16 @@ fn every_game_on_the_shelf_behaves_the_same() {
     let mut rig = Rig::new("shelf", 500, takes_buy_ins());
     rig.settle();
     assert_eq!(rig.room.lobby.chosen, None);
-    for tile in shelf().into_iter().take(9) {
+    for tile in shown(&Default::default(), Filter::All).into_iter().take(9) {
         rig.press(tile.name, 0);
         assert_eq!(rig.room.lobby.chosen, Some(tile.choice), "{}", tile.name);
         assert!(rig.nav.is_none(), "{} started", tile.name);
         let button = if tile.choice.table().is_some() { "Open a table" } else { "Play" };
         assert!(rig.said.iter().any(|(t, _)| t.eq_ignore_ascii_case(button)), "{}: {:?}", tile.name, rig.said);
     }
-    rig.press("Snow Run", 0);
+    rig.press("Igloo 21", 0);
     rig.press("Play", 0);
-    assert!(matches!(rig.nav, Some(Nav::Go(Page::SnowRun))));
+    assert!(matches!(rig.nav, Some(Nav::Go(Page::Igloo21))));
 }
 
 /// No night called yet, and nights won before: the words beside the title.

@@ -13,7 +13,7 @@ use banada_ui::{
 };
 use eframe::egui::{self, Align, Rect, Sense, Vec2};
 
-use super::{super::growth, figures, in_words};
+use super::{super::growth, super::shelved_feat, figures, in_words};
 use crate::{games::save::IglooSave, services::settings::BuddySave, shell::games::levels};
 
 /// What a card shows a picture of.
@@ -60,7 +60,7 @@ fn told(feat: Feat, have: u32, need: u32) -> (String, String) {
 pub(super) fn all(save: &BuddySave, igloo: &IglooSave, species: Species, levels: bool) -> Vec<Near> {
     let mut near: Vec<Near> = Feat::ALL
         .iter()
-        .filter(|f| !save.feats.contains(f))
+        .filter(|f| !save.feats.contains(f) && !shelved_feat(**f))
         .filter_map(|&feat| {
             let (have, need) = growth::progress_with_visits(feat, save, igloo).filter(|(have, need)| *have > 0 && have < need)?;
             let (under, right) = told(feat, have, need);

@@ -7,6 +7,14 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- Some games are put away for more work. Your scores, trophies and saves are kept.
+- Igloo 21 for the pot stands next to Igloo 21 in Mr. Walrus's game room.
+
+### Fixed
+- Your shells written as a number and a name ("1.070 million") now keep their width and roll as they
+  count, so the icons beside them stay still.
+
 ## [0.70.0] - 2026-12-24
 
 <!-- release: big -->

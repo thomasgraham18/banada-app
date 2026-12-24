@@ -5,6 +5,9 @@
 //! refuse to open or join it); the app keeps the last answer and, before it has
 //! ever had one, takes [`HELD_AT_FIRST`] as closed. Igloo 21 and Hold'em are
 //! not here: friends have had them for a while, so they can't be taken back.
+//!
+//! [`SHELVED`] is another thing: games put away for more work, which nobody
+//! sees, the owner and testers included, whatever is ticked.
 
 use std::collections::BTreeSet;
 
@@ -40,6 +43,36 @@ pub fn held(open: &BTreeSet<NightGame>) -> BTreeSet<NightGame> {
     HOLDABLE.into_iter().filter(|g| !open.contains(g)).collect()
 }
 
+/// A game that can be put away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Game {
+    Table(NightGame),
+    SnowRun,
+    PolarPulse,
+}
+
+/// Put away for more work (the owner, 2026-12-24). Only hidden: the code, the
+/// saves, scores and trophies all stay. To bring one back, delete its line.
+pub const SHELVED: &[Game] = &[
+    Game::Table(NightGame::Board),
+    Game::Table(NightGame::Dice),
+    Game::Table(NightGame::Draw),
+    Game::SnowRun,
+    Game::PolarPulse,
+];
+
+pub fn shelved(game: Game) -> bool {
+    SHELVED.contains(&game)
+}
+
+/// The table games among them.
+pub fn shelved_tables() -> impl Iterator<Item = NightGame> {
+    SHELVED.iter().filter_map(|g| match g {
+        Game::Table(game) => Some(*game),
+        _ => None,
+    })
+}
+
 /// What one asker is told.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Closed {
@@ -54,7 +87,16 @@ pub struct Closed {
 impl Closed {
     /// Before the site has ever been heard.
     pub fn at_first() -> Closed {
-        Closed { held: held_at_first(), early: BTreeSet::new() }
+        Closed { held: held_at_first(), early: BTreeSet::new() }.shelve()
+    }
+
+    /// With the shelved games closed, whoever asks.
+    pub fn shelve(mut self) -> Closed {
+        for game in shelved_tables() {
+            self.early.remove(&game);
+            self.held.insert(game);
+        }
+        self
     }
 }
 

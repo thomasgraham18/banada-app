@@ -12,6 +12,7 @@ use banada_ui::{
 use eframe::egui::{self, pos2, Align, CursorIcon, Rect, Sense, Shape, Stroke};
 
 use super::{
+    super::shelved_page,
     super::growth::{self, Help, Helps},
     figures, in_words, Me,
 };
@@ -92,7 +93,9 @@ fn tile(help: &Help, save: &BuddySave, igloo: &IglooSave) -> Tile {
 }
 
 pub(super) fn all(save: &BuddySave, igloo: &IglooSave) -> Vec<Tile> {
-    growth::helps(save).iter().map(|help| tile(help, save, igloo)).collect()
+    // Sliding is no way to grow while Snow Run is put away.
+    let can = |help: &&Help| help.what != Helps::Slide || !shelved_page(Page::SnowRun);
+    growth::helps(save).iter().filter(can).map(|help| tile(help, save, igloo)).collect()
 }
 
 /// The one to do next: one that also wins something, else the most points.

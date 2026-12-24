@@ -351,7 +351,7 @@ pub fn aura_time(ui: &egui::Ui, d: &Dressed, moves: bool) -> Option<f64> {
 
 /// Enough treats this week: a bonus day.
 pub use growth::treated;
-pub use unlocks::{had_one_before, Opened};
+pub use unlocks::{had_one_before, hats_shown, feats_shown, shelved_feat, shelved_page, Opened};
 
 /// What friends may see of it. `None`: not met yet, or the player turned
 /// usage off.
@@ -1043,6 +1043,9 @@ impl BuddyUi {
 
     /// Time for a slide: the server sleeps, or the work is a long one.
     fn offers_a_slide(&self) -> bool {
+        if shelved_page(Page::SnowRun) {
+            return false;
+        }
         match self.mood {
             Mood::ServerAsleep => true,
             Mood::Installing(_) => self.working_since.is_some_and(|at| at.elapsed() > LONG_WORK),

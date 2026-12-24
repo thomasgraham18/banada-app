@@ -1,6 +1,7 @@
 //! The Pantry: feed the buddy, fill the treat jar, learn tricks. It is never
 //! hungry and never minds waiting; treats are only ever a bit of fun.
 
+use banada_core::open_games::{shelved, Game};
 use banada_core::shells::Shells;
 
 use super::*;
@@ -171,8 +172,10 @@ impl Pantry {
             Treat::Sardine if room < 260.0 => "+1 in the treat jar.",
             Treat::Salmon if room < 260.0 => "+3 in the treat jar.",
             Treat::Jelly if room < 330.0 => "+5. Never for sale.",
+            Treat::Sardine if shelved(Game::SnowRun) => "+1 in the jar. The village's fishing hut brings them.",
             Treat::Sardine => "+1 in the jar. Catch 25 fish in Snow Run to get one.",
             Treat::Salmon => "+3 in the treat jar.",
+            Treat::Jelly if shelved(Game::PolarPulse) => "+5 in the jar. Not sold: you get one for growing up.",
             Treat::Jelly => "+5 in the jar. Not sold: grow up or clear Polar Pulse perfectly.",
         };
         kit::paint::text_elided(painter, pos2(rect.left() + 58.0, rect.center().y + 10.0), about, text(12.5), kit::pal::muted(), room);
