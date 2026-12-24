@@ -7,6 +7,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use banada_core::buddy::Friend;
 use banada_ui::{
+    sticker::{self, Sticker},
     brick_art::{self, Icon, Place},
     igloo_art,
     sprite::Pose,
@@ -36,6 +37,11 @@ const STREAK: u32 = 60;
 /// How long the buddy's words stay.
 const SPOKEN: f64 = 7.0;
 const HOP: f64 = 0.18;
+/// The ice gives under a tap for this long, a tap's shells float this long,
+/// and a burst flies this long, in seconds.
+const PUSH: f64 = 0.14;
+const CHIP: f64 = 0.8;
+const BURST: f64 = 0.7;
 /// A shorter time away isn't worth a line on Home, in seconds.
 const HOME_HAUL: u64 = 10 * 60;
 /// How long the thing a haul was for stays lit, in seconds.
@@ -104,6 +110,11 @@ pub struct Bricks {
     started: Option<Instant>,
     taps: u32,
     last_tap: f64,
+    /// The taps whose shells are still floating off the ice: when, and which.
+    chips: Vec<(f64, u32)>,
+    /// When the ice last burst, and whether a flurry was on the frame before.
+    burst: f64,
+    was_on: bool,
     says: Option<String>,
     said_at: Option<f64>,
     dice: Dice,
@@ -126,6 +137,7 @@ impl Bricks {
         self.showing = Showing::Village;
         self.lit = None;
         (self.taps, self.says, self.said_at) = (0, None, None);
+        self.chips.clear();
     }
 
     /// Banada is in the tray: from now on the crew counts as alone.
@@ -292,8 +304,10 @@ impl Bricks {
         }
 
         let mut build = false;
+        let mut ice = None;
         for (slot, spot) in spots {
             match spot {
+                Spot::Ice => ice = Some(slot),
                 Spot::Built(landmark) => {
                     ui.interact(slot, ui.scope_id().with(("spot", landmark.label())), Sense::hover()).on_hover_text(format!("{} +{}%", landmark.label(), rules::STAR_PERCENT));
                 }
@@ -335,10 +349,15 @@ impl Bricks {
             }
         }
 
+        // Over everything on the island, so its shells float past the rest.
+        if let Some(slot) = ice {
+            self.ice(ui, desk, slot);
+        }
+
         // The buddy's words, in the sky over the island.
         match (&self.says, self.said_at) {
             (Some(says), Some(at)) if time - at < SPOKEN => {
-                let tag = Rect::from_center_size(pos2(rect.center().x, rect.top() + 26.0), vec2(rect.width().min(320.0), 52.0));
+                let tag = Rect::from_center_size(pos2(rect.center().x, rect.top() + 44.0), vec2(rect.width().min(320.0), 52.0));
                 buddy::speech_tag(ui, tag, pos2(tag.left() + 14.0, tag.bottom()), says, None, false);
             }
             _ => self.says = None,
@@ -346,6 +365,99 @@ impl Bricks {
 
         if build {
             self.build(desk, friends, time);
+        }
+    }
+
+    /// The block of ice, which is what is tapped (or Space). It cracks as the
+    /// flurry fills, bursts when it starts and freezes whole again; the buddy
+    /// stands beside it.
+    fn ice(&mut self, ui: &mut egui::Ui, desk: &mut Desk, rect: Rect) {
+        let dressed = desk.dressed();
+        let stage = dressed.stage as u32;
+        let time = ui.input(|i| i.time);
+        let save = desk.igloo.get().clone();
+        let power = rules::tap_power(&save, stage);
+        let block = ui.interact(rect.shrink(rect.width() * 0.05), ui.scope_id().with("ice"), Sense::click());
+        block.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Cut a brick"));
+        let block = block.on_hover_cursor(CursorIcon::PointingHand);
+        // Space is for the ice wherever the focus is on the page.
+        let space = ui.input_mut(|i| {
+            let pressed = i.focused && i.events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::Space, pressed: true, repeat: false, .. }));
+            i.consume_key(egui::Modifiers::NONE, egui::Key::Space);
+            pressed
+        });
+        if block.clicked() || space {
+            let started = *self.started.get_or_insert_with(Instant::now);
+            self.pass();
+            if self.flurry.tap(started.elapsed().as_millis() as u64, rules::flurry_ms(&save.bricks)) {
+                let was = desk.igloo.get().today.brick_first;
+                desk.igloo.update(|s| rules::tap(s, stage));
+                (self.taps, self.last_tap) = (self.taps.saturating_add(1), time);
+                self.chips.push((time, self.taps));
+                if self.taps.is_multiple_of(STREAK) || (!was && self.taps == 1) {
+                    self.say(BrickNews::Streak, desk, time);
+                }
+            }
+        }
+        let on = self.flurry.on();
+        if on && !self.was_on {
+            self.burst = time;
+        }
+        self.was_on = on;
+        self.chips.retain(|(at, _)| time - at < CHIP);
+
+        let moves = desk.moves;
+        let painter = ui.painter().clone();
+        let wide = rect.width();
+        let glow = if on { kit::pal::amber() } else { kit::accent() };
+        for (grow, strength) in [(0.62, 0.05), (0.54, 0.07), (0.47, 0.09)] {
+            painter.circle_filled(rect.center(), wide * grow, glow.gamma_multiply(if on { strength * 2.4 } else { strength }));
+        }
+        // It gives under the finger and springs back.
+        let since = time - self.last_tap;
+        let push = if moves && self.taps > 0 && since < PUSH { (since / PUSH * std::f64::consts::PI).sin() as f32 } else { 0.0 };
+        let side = if self.taps.is_multiple_of(2) { 1.0 } else { -1.0 };
+        let size = vec2(rect.width() * (1.0 + 0.04 * push), rect.height() * (1.0 - 0.07 * push));
+        let drawn = Rect::from_min_size(pos2(rect.center().x - size.x / 2.0 + side * wide * 0.015 * push, rect.bottom() - size.y), size);
+        let cracks = if on { 0 } else { (self.flurry.meter * 3 / rules::FLURRY_TAPS).min(2) };
+        let lift = if block.hovered() && moves { wide * 0.012 } else { 0.0 };
+        sticker::paint(&painter, drawn.translate(vec2(0.0, -lift)), [Sticker::IceBlock0, Sticker::IceBlock1, Sticker::IceBlock2][cracks as usize]);
+
+        // The buddy beside it, hopping as it cuts.
+        let mut pose = Pose::default();
+        let tall = rect.height() * 0.4 * (0.55 + 0.45 * dressed.relative_size().min(1.0));
+        let mut foot = pos2(rect.left() + wide * 0.02, rect.bottom() - 2.0);
+        if moves && self.taps > 0 && since < HOP {
+            let up = (since / HOP * std::f64::consts::PI).sin() as f32;
+            foot.y -= tall * 0.12 * up;
+            pose.scale = vec2(1.0 - 0.06 * up, 1.0 + 0.08 * up);
+        }
+        let aura = buddy::alive(ui, &dressed, moves);
+        art::paint_stage(&painter, &dressed, buddy::standing(&dressed, foot, tall), tall / dressed.relative_size(), pose, aura);
+
+        // What each tap gave, floating off.
+        let font = (wide * 0.12).clamp(16.0, 30.0);
+        for &(at, n) in &self.chips {
+            let k = ((time - at) / CHIP) as f32;
+            let across = ((n * 37) % 90) as f32 / 100.0 - 0.45;
+            let from = pos2(rect.center().x + across * wide, rect.top() + rect.height() * 0.25);
+            let rise = if moves { rect.height() * 0.3 * k } else { 0.0 };
+            painter.text(from - vec2(0.0, rise), Align2::CENTER_CENTER, format!("+{}", fits(power)), egui::FontId::monospace(font), kit::pal::warm_white().gamma_multiply(1.0 - k * k));
+        }
+        // Little blocks flying out as it bursts.
+        let since_burst = time - self.burst;
+        if moves && self.burst > 0.0 && since_burst < BURST {
+            let k = (since_burst / BURST) as f32;
+            for i in 0..12 {
+                let turn = i as f32 / 12.0 * std::f32::consts::TAU + 0.3;
+                let far = wide * (0.35 + 0.55 * k) * if i % 2 == 0 { 1.0 } else { 0.78 };
+                let at = rect.center() + vec2(turn.cos() * far, turn.sin() * far + wide * 0.5 * k * k);
+                let size = wide * 0.26 * (1.0 - k);
+                sticker::paint(&painter, Rect::from_center_size(at, vec2(size, size * island::ICE_TALL)), Sticker::IceBlock0);
+            }
+        }
+        if moves && (!self.chips.is_empty() || push > 0.0 || since < HOP || (self.burst > 0.0 && since_burst < BURST)) {
+            ui.ctx().request_repaint();
         }
     }
 
