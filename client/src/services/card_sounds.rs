@@ -115,6 +115,7 @@ struct Voices {
     players: Vec<Player>,
     next: usize,
     take: [usize; Cue::ALL.len()],
+    chips: super::chip_sounds::Maker,
     /// The decoded takes at the volume they were last asked for.
     made: Vec<(Take, Arc<Song>)>,
 }
@@ -217,11 +218,16 @@ pub fn tick(ctx: &egui::Context, notch: Option<u8>, igloo: bool) {
     let now = ctx.input(|i| i.time);
     let (ready, next) = QUEUE.with_borrow_mut(|q| q.take(now));
     let knocks = KNOCKS.take();
+    let handled = super::chip_sounds::take();
     if let Some(notch) = notch {
         PLAYING.with_borrow_mut(|v| {
             for (pitch, loud) in knocks {
                 let loud = (loud * LIFT * level(notch) / level(USUAL_NOTCH)).min(0.9);
                 v.send(&Arc::new(thud(pitch, loud)));
+            }
+            for (what, count, force) in handled {
+                let song = v.chips.make(what, count, force, igloo_gain(Cue::Bet, notch));
+                v.send(&Arc::new(song));
             }
         });
     }

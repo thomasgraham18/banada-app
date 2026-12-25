@@ -49,6 +49,7 @@ pub mod table_music;
 pub mod brick_sounds;
 pub mod island_sounds;
 pub mod card_sounds;
+pub mod chip_sounds;
 pub mod clicks;
 pub mod voices;
 pub mod place_sounds;

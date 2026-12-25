@@ -8,7 +8,7 @@ use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Pos2, Rect, Sense};
 use banada_ui as kit;
 
 use super::physics::{Toss, LIFT, REACH};
-use crate::services::card_sounds::{self, Cue};
+use crate::services::chip_sounds::{handled, Handling};
 use crate::shell::games::full_table::{chips, draw, Pile, Places, Xf};
 use banada_ui::chip_sets::ChipSet;
 
@@ -119,7 +119,8 @@ impl Juggles {
                                 ((now * 977.0).fract() as f32, (now * 613.0).fract() as f32);
                             toss.juggle(&near, wall, chance);
                         }
-                        card_sounds::play(Cue::Bet, now);
+                        let force = if on_pile { 0.4 } else { 0.7 };
+                        handled(if on_pile { Handling::Toss } else { Handling::Hit }, 1, force);
                     }
                 }
             }
@@ -127,8 +128,8 @@ impl Juggles {
                 continue;
             };
             let frame = toss.step(dt);
-            if frame.clack.is_some() {
-                card_sounds::play(Cue::Bet, now);
+            if let Some(hard) = frame.clack {
+                handled(Handling::Land, 1, hard);
             }
             if !frame.busy && !toss.aloft() {
                 continue;

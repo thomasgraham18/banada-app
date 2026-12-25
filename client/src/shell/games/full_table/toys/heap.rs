@@ -123,6 +123,14 @@ impl Walls {
     }
 }
 
+impl Held {
+    /// For the sound of letting go: how many, whether it was never moved,
+    /// whether it was the top of its pile, and how fast it is going.
+    pub fn let_go(&self) -> (usize, bool, bool, f32) {
+        (self.chips.len(), !self.moved, self.top, self.speed.length())
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Heap {
     pub piles: Vec<Pile>,

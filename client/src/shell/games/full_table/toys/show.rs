@@ -7,7 +7,7 @@ use banada_ui as kit;
 
 use super::heap::{outline, Walls};
 use super::stack::counts;
-use crate::services::card_sounds::{self, Cue};
+use crate::services::chip_sounds::{handled, Handling};
 use crate::shell::games::full_table::{chips, draw, ice, Place, Places, Scene};
 
 /// How long the edge glows after a chip has left it.
@@ -130,7 +130,7 @@ pub(in crate::shell::games) fn stack(
         for p in presses {
             if heap.hit(to_units(p)) {
                 struck = true;
-                card_sounds::play(Cue::Bet, now);
+                handled(Handling::Hit, heap.streak as usize, 0.7);
             }
         }
     }
@@ -159,17 +159,31 @@ pub(in crate::shell::games) fn stack(
         }
     }
     if let Some(p) = pointer {
-        if on && !struck && ui.input(|i| i.pointer.primary_pressed()) {
-            heap.grab(p, now);
+        if on && !struck && ui.input(|i| i.pointer.primary_pressed()) && heap.grab(p, now) {
+            handled(Handling::Pick, heap.held.as_ref().map_or(1, |h| h.chips.len()), 0.3);
         }
         heap.drag(p, now);
     }
-    if heap.held.is_some() && !ui.input(|i| i.pointer.primary_down()) && heap.release(now) {
-        card_sounds::play(Cue::Bet, now);
+    if heap.held.is_some() && !ui.input(|i| i.pointer.primary_down()) {
+        // What was in your hand, and how you let it go.
+        let charged = heap.charged(now);
+        let (count, still, top, speed) = heap.held.as_ref().map_or((1, true, true, 0.0), |h| h.let_go());
+        let flying = heap.air.len();
+        if heap.release(now) {
+            if still && top {
+                handled(Handling::Toss, count, charged);
+            } else if still {
+                handled(Handling::Spill, count, charged);
+            } else if heap.air.len() > flying {
+                handled(Handling::Toss, count, speed / (heap.d * 12.0));
+            } else {
+                handled(Handling::Stack, count, speed / (heap.d * 12.0));
+            }
+        }
     }
     let dt = ui.input(|i| i.stable_dt).min(0.032);
-    if heap.step(dt).is_some() {
-        card_sounds::play(Cue::Bet, now);
+    if let Some(hard) = heap.step(dt) {
+        handled(Handling::Land, 1, hard);
     }
     if moves && (heap.held.is_some() || !heap.air.is_empty()) {
         ui.ctx().request_repaint();
@@ -294,8 +308,9 @@ pub(in crate::shell::games) fn stack(
         ink,
     );
     if restack.clicked() {
+        let count = heap.chips();
         heap.restack();
-        card_sounds::play(Cue::Bet, now);
+        handled(Handling::Stack, count, 0.4);
     }
 }
 
