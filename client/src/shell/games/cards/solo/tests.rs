@@ -389,6 +389,72 @@ fn leaving_mid_count_writes_the_round_down_once_and_hangs_nowhere() {
     assert_eq!((table.cards.solo.history.len(), table.show().stage), (1, At::Cleared));
 }
 
+/// Space on a result, then Space again and again: the same steps go by in a
+/// moment, the cards are swept, the same bet comes back once, and nothing is
+/// dealt while its chips are still on the way.
+#[test]
+fn spamming_space_hurries_the_round_repeats_the_bet_and_deals_only_what_is_seen() {
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let (mut cards, mut igloo) = (Cards::default(), Igloo::open(None, "x"));
+    let (mut settings, mut notes) = (super::super::super::tests::settings(), Notifications::default());
+    igloo.update(|s| s.shells = Shells::pow10(9));
+    cards.solo.bets.on[1] = PlaceBet { main: 25, sides: [0, 0, 0] };
+    cards.solo.bets.keep(economy::bet_unit(igloo.get()));
+    let screen = Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0));
+    let mut time = 10.0;
+    let mut frame = |cards: &mut Cards, igloo: &mut Igloo, space: bool| {
+        time += 0.03;
+        // (Let go again each time: a key still down would only repeat.)
+        let key = |pressed| egui::Event::Key { key: egui::Key::Space, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+        let events = if space { vec![key(true), key(false)] } else { Vec::new() };
+        let mut desk = Desk { igloo, settings: &mut settings, notes: &mut notes, moves: true, village: &mut Default::default() };
+        let input = egui::RawInput { screen_rect: Some(screen), time: Some(time), events, ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| drop(cards.show(ui, &mut desk, &[], false)));
+        out.textures_delta.clear();
+        time
+    };
+    frame(&mut cards, &mut igloo, false);
+    frame(&mut cards, &mut igloo, false);
+    let mut rounds = 0;
+    let mut hurried = 0;
+    let mut pressed_at = None;
+    for i in 0..4000 {
+        // A press every fifth frame: 150 ms apart.
+        let was = (cards.solo.betting() && !cards.solo.dealing(), cards.solo.resulting(), igloo.get().table.clone());
+        let flying = cards.solo.scene.flights.betting(cards.solo.scene.now());
+        let now = frame(&mut cards, &mut igloo, i % 5 == 0);
+        if was.1 && i % 5 == 0 && pressed_at.is_none() && cards.solo.skipping {
+            pressed_at = Some(now);
+        }
+        if let Some(at) = pressed_at.filter(|_| cards.solo.betting()) {
+            assert!(now - at < 0.8, "fast-forward took {}", now - at);
+            (pressed_at, hurried) = (None, hurried + 1);
+        }
+        // Insurance isn't Space's to answer here.
+        if igloo.get().table.current().is_some_and(|r| r.asks) {
+            let mut desk_village = Default::default();
+            let mut desk = Desk { igloo: &mut igloo, settings: &mut super::super::super::tests::settings(), notes: &mut Notifications::default(), moves: true, village: &mut desk_village };
+            cards.act(&mut desk, rules::decline);
+        }
+        if igloo.get().table.playing() && !was.2.playing() {
+            rounds += 1;
+            assert!(!flying, "dealt while the bet was still flying");
+            assert_eq!(cards.solo.bets.total(), 25);
+        }
+        // Stand is not Space's here: do it for the player.
+        if igloo.get().table.playing() && !cards.solo.busy(&igloo.get().table) && i % 40 == 0 {
+            let mut village = Default::default();
+            let mut desk = Desk { igloo: &mut igloo, settings: &mut super::super::super::tests::settings(), notes: &mut Notifications::default(), moves: true, village: &mut village };
+            cards.act(&mut desk, rules::stand);
+        }
+        if rounds == 8 {
+            break;
+        }
+    }
+    assert!(rounds == 8 && hurried >= 6, "{rounds} rounds, {hurried} hurried");
+}
+
 #[test]
 fn without_movement_the_number_is_there_at_once_and_nothing_waits_longer() {
     let mut table = Played::new(false);

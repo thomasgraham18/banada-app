@@ -25,10 +25,12 @@ const HIGH: usize = 8;
 const RISE: f32 = 36.0;
 /// How far each chip of a pile lies above the one under it, of 100 across.
 const LIFT: f32 = 9.0;
-/// How far above the lowest face a pile's place is, of 100 across, for `n`
-/// chips (`pileTop`): a tall pile only grows upwards.
+/// How far below a pile's place its lowest face lies, of 100 across, for `n`
+/// chips (negative: above it). A chip and a small pile stand with what is seen
+/// of them, side and all, in the middle of the place; a tall one only grows
+/// upwards.
 pub(super) fn sits(n: usize) -> f32 {
-    if n > 1 { LIFT.min(RISE / (n - 1) as f32) / 2.0 } else { 4.5 }
+    ((n as f32 - 2.0) * lift(n) / 2.0).min(LIFT)
 }
 
 /// How far one of `n` piled chips lies above the next, of 100 across.
@@ -260,6 +262,27 @@ mod tests {
             let worth: u64 = s.iter().map(|&c| v[c]).sum();
             // All of it, unless five chips can't hold it.
             assert!(worth >= amount.min(worth) && (s.len() == HIGH || worth == amount.div_ceil(5) * 5), "{amount}: {s:?}");
+        }
+    }
+
+    /// Thomas, 0.120.0: a single chip sat low in its ring.
+    #[test]
+    fn a_chip_and_a_small_pile_sit_in_the_middle_of_their_place() {
+        let ctx = eframe::egui::Context::default();
+        banada_ui::setup(&ctx);
+        let (at, d) = (pos2(300.0, 300.0), 100.0);
+        let sets = std::iter::once(None).chain(ChipSet::ALL.into_iter().map(Some));
+        for set in sets {
+            for n in 1..=4 {
+                let mut out = ctx.run_ui(Default::default(), |ui| {
+                    let shapes = pile(ui.painter(), set, at, d, false, &vec![2; n], "25");
+                    // Not the shadow it casts, which lies first.
+                    let seen = shapes.iter().skip(1).fold(eframe::egui::Rect::NOTHING, |r, s| r.union(s.visual_bounding_rect()));
+                    let off = seen.center() - at;
+                    assert!(off.x.abs() < 0.8 && off.y.abs() < 0.8, "{set:?}, {n}: {off:?} of {seen:?}");
+                });
+                out.textures_delta.clear();
+            }
         }
     }
 }
