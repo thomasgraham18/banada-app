@@ -1450,7 +1450,7 @@ impl eframe::App for App {
         egui::Panel::top("shell-title-bar")
             .exact_size(TITLE_BAR_HEIGHT)
             .frame(egui::Frame::new().fill(kit::look().ground))
-            .show(ui, |ui| kit::window::title_bar(ui, pretend_mark));
+            .show(ui, |ui| kit::window::title_bar(ui, kit::window::Mark::Banada, pretend_mark));
 
         // Closed for work: the owner's words and nothing else. Updates still
         // arrive (they are not part of what is closed).

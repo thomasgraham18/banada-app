@@ -22,9 +22,9 @@ fn maximized(ctx: &egui::Context) -> bool {
 }
 
 /// The title bar: call inside a top panel `TITLE_BAR_HEIGHT` high. `left`
-/// draws what sits at its left (the wordmark). The rest of the bar moves
+/// draws what sits beside the app's cube. The rest of the bar moves
 /// the window.
-pub fn title_bar(ui: &mut Ui, left: impl FnOnce(&mut Ui)) {
+pub fn title_bar(ui: &mut Ui, app: Mark, left: impl FnOnce(&mut Ui)) {
     let rect = ui.max_rect();
     // Registered first, so the buttons drawn later get their own clicks.
     let bar = ui.interact(rect, ui.scope_id().with("title-bar"), Sense::click_and_drag());
@@ -37,7 +37,7 @@ pub fn title_bar(ui: &mut Ui, left: impl FnOnce(&mut Ui)) {
     }
 
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)), |ui| {
-        mark(ui);
+        mark(ui, app);
         left(ui);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
@@ -57,29 +57,31 @@ pub fn title_bar(ui: &mut Ui, left: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// The small mark (Neon Script B) at the left end of the title bar, its
-/// line in the theme's accent.
-fn mark(ui: &mut Ui) {
-    let theme = crate::theme();
-    let id = egui::Id::unique(("title-bar-mark", theme.label()));
+/// Which app the title bar belongs to: its own neon cube stands at the left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Mark {
+    Banada,
+    Admin,
+    Panel,
+}
+
+/// The app's small cube (64 x 64 RGBA, `scripts/icons.py`) at the left end of
+/// the title bar. Its dark edge keeps it clear on a light theme too.
+fn mark(ui: &mut Ui, app: Mark) {
+    let id = egui::Id::unique(("title-bar-mark", app));
     let texture = ui.ctx().data(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
-        let image = egui::ColorImage::from_rgba_unmultiplied([64, 64], mark_pixels(theme));
+        let pixels: &[u8] = match app {
+            Mark::Banada => include_bytes!("../../assets/icon/banada-tray-64.rgba"),
+            Mark::Admin => include_bytes!("../../assets/icon/banada-admin-mark-64.rgba"),
+            Mark::Panel => include_bytes!("../../assets/icon/banada-panel-mark-64.rgba"),
+        };
+        let image = egui::ColorImage::from_rgba_unmultiplied([64, 64], pixels);
         let texture = ui.ctx().load_texture("title-bar-mark", image, egui::TextureOptions::LINEAR);
         ui.ctx().data_mut(|d| d.insert_temp(id, texture.clone()));
         texture
     });
     ui.add_space(10.0);
     ui.add(egui::Image::new(&texture).fit_to_exact_size(vec2(24.0, 24.0)));
-}
-
-fn mark_pixels(theme: crate::Theme) -> &'static [u8] {
-    match theme {
-        crate::Theme::Igloo => include_bytes!("../../assets/icon/banada-mark-igloo-64.rgba"),
-        crate::Theme::Dark => include_bytes!("../../assets/icon/banada-mark-dark-64.rgba"),
-        crate::Theme::Hearth => include_bytes!("../../assets/icon/banada-mark-hearth-64.rgba"),
-        crate::Theme::Aurora => include_bytes!("../../assets/icon/banada-mark-aurora-64.rgba"),
-        crate::Theme::Daylight => include_bytes!("../../assets/icon/banada-mark-daylight-64.rgba"),
-    }
 }
 
 /// One of the three buttons at the right of the title bar.

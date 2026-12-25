@@ -23,6 +23,7 @@ Semantic Versioning.
 - The game room is down to Igloo 21, Igloo Hold'em and Brick by Brick. The other games are put away for
   more work; your trophies and saves are kept.
 - **New icons:** a neon block for each app, in its own colour. Banada is blue with an igloo, Banada Admin purple with a lookout tower, Banada Panel orange with a server.
+  It stands in the corner of each window too.
 
 ### Fixed
 - **Nobody talks over anybody:** on the tour Mr. Walrus waits for your buddy to finish, and his words appear when he speaks.
