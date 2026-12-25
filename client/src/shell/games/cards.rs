@@ -379,7 +379,7 @@ impl Cards {
             self.rules = false;
         }
         // While the rules are read, keys play nothing.
-        crate::shell::games::full_table::rack::keys_off(ui.ctx(), self.rules);
+        crate::shell::games::full_table::rack::keys_off(ui.ctx(), self.rules || self.solo.emotes.is_open());
         let mut nav = None;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             let page = ui.max_rect();

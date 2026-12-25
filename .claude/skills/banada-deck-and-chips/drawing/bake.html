@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script src="kit.js"></script>
+<script src="sets.js"></script>
+<script src="sets2.js"></script>
+<script>
+// Chips are drawn 768 across and made smaller on the way out.
+const K = 1.5, IMG = {};
+const HEADS = ['bear1', 'penguin1', 'fox1', 'hare1', 'owl1', 'walrus'];
+const load = name => new Promise((ok, no) => {
+  const i = new Image();
+  i.onload = () => { IMG[name] = i; ok(); };
+  i.onerror = () => no(new Error(`heads/${name}.webp`));
+  i.src = `heads/${name}.webp`;
+});
+
+// One chip: `v` 0 to 4 are the values, 5 the special chip.
+function layers(name, v, small) {
+  const set = small ? NEW[name].small : NEW[name], P = new Paint(512, 512, K);
+  set.face(P, v);
+  const face = P.lit();
+  if (set.over) {
+    const g = face.getContext('2d');
+    g.save(); g.scale(K, K); set.over(g, v, IMG, P.G); g.restore();
+    if (set.sash) { const Q = new Paint(512, 512, K); set.sash(Q, v); g.drawImage(Q.lit(), 0, 0); }
+  }
+  const S = new Paint(1440, 64, 1);
+  NEW[name].side(S, v);
+  return { face, side: S.lit(4, 1), pulse: P.G.canvas, spin: P.S.canvas };
+}
+const fit = (c, w) => { const o = cv(w, w), g = o.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, w, w); return o; };
+const drawn = c => c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(x => x);
+
+// The app's files for one chip, as data addresses.
+function files(name, v) {
+  const l = layers(name, v), out = { face: fit(l.face, 512).toDataURL('image/webp', .9), side: l.side.toDataURL('image/webp', .88) };
+  if (NEW[name].small) out.small = fit(layers(name, v, true).face, 256).toDataURL('image/webp', .92);
+  for (const k of ['pulse', 'spin']) if (drawn(l[k])) out[k] = fit(l[k], 256).toDataURL('image/webp', .85);
+  return out;
+}
+
+// To look at: each set in a row, large, with its light on, then as small as it is played.
+async function sheet(sets) {
+  const o = cv(6 * 250 + 170, sets.length * 250), g = o.getContext('2d');
+  g.fillStyle = '#0e1e50'; g.fillRect(0, 0, o.width, o.height);
+  g.imageSmoothingQuality = 'high';
+  sets.forEach((name, row) => {
+    for (let v = 0; v < 6; v++) {
+      const l = layers(name, v), s = NEW[name].small ? layers(name, v, true) : l;
+      for (const [c, x, y, w] of [[l, v * 250 + 5, row * 250 + 5, 240], [s, 1510 + v % 3 * 52, row * 250 + 60 + (v / 3 | 0) * 60, 44]]) {
+        g.drawImage(c.face, x, y, w, w);
+        g.globalCompositeOperation = 'lighter';
+        g.globalAlpha = .5; g.drawImage(c.pulse, x, y, w, w); g.globalAlpha = 1; g.drawImage(c.spin, x, y, w, w);
+        g.globalCompositeOperation = 'source-over';
+      }
+    }
+  });
+  return o.toDataURL('image/png');
+}
+Promise.all(HEADS.map(load)).then(() => { window.ready = true; });
+</script>

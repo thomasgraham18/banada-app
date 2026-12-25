@@ -11,6 +11,9 @@ Semantic Versioning.
 - **Brick by Brick looks new:** everything fits one window, with keys for every buy and questions as cards over the ice.
   Every click knocks a brick out of the cube, and the loose ones can be stacked, thrown and juggled.
 
+### Added
+- **Emotes at Igloo 21:** right-click your buddy at the solo table for a wheel of eight moves, from a fist pump to a spin and a bow. Click one, or hold, slide and let go.
+
 ## [0.120.0] - 2026-12-24
 
 <!-- release: big -->
