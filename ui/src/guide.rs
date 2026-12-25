@@ -3,7 +3,7 @@
 //! ([`want`]); a widget that can be one of them says where it is ([`mark`]),
 //! so the two never drift apart, at any window size or scroll.
 
-use eframe::egui::{self, pos2, vec2, Align, Color32, Context, Id, LayerId, Order, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2};
+use eframe::egui::{self, pos2, vec2, Color32, Context, Id, LayerId, Order, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2};
 
 /// One cube's step, and so how long and wide the chevrons are, in a
 /// full-sized window.
