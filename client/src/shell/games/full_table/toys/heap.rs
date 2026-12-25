@@ -77,6 +77,31 @@ impl Walls {
         self.on_felt(held, d, high)
     }
 
+    /// From `from` towards `to`, `reach` at most. The nearest place to the
+    /// pointer can flip from one arm of the L to the other: what is held then
+    /// slides there round the corner and does not jump.
+    fn slide(&self, from: Pos2, to: Pos2, d: f32, reach: f32) -> Pos2 {
+        if from.distance(to) <= reach {
+            return to;
+        }
+        let parts = || self.parts.iter().map(|r| Self::room(*r, d));
+        let one_arm = parts().any(|r| {
+            let r = r.expand(d * 0.5);
+            r.contains(from) && r.contains(to)
+        });
+        // The inner corner, where the arms meet.
+        let via = parts()
+            .reduce(|a, b| a.intersect(b))
+            .filter(|_| !one_arm)
+            .map_or(to, |both| both.max);
+        let first = from.distance(via);
+        if reach < first {
+            from + (via - from) * (reach / first)
+        } else {
+            via + (to - via).normalized() * (reach - first)
+        }
+    }
+
     /// `p`, moved as little as it takes for all of the pile there, its sides,
     /// shadow and height, to be within the felt's edge.
     pub fn on_felt(&self, mut p: Pos2, d: f32, high: f32) -> Pos2 {
@@ -106,15 +131,20 @@ impl Walls {
         p
     }
 
+    /// Where the middle of a chip `d` across may be in `r`.
+    fn room(r: Rect, d: f32) -> Rect {
+        Rect::from_min_max(
+            r.min + vec2(d * 0.5, d * 0.38),
+            r.max - vec2(d * 0.5, d * 0.4),
+        )
+    }
+
     /// The same by the rectangles alone.
     fn boxed(&self, p: Pos2, d: f32) -> Pos2 {
         self.parts
             .iter()
             .map(|r| {
-                let r = Rect::from_min_max(
-                    r.min + vec2(d * 0.5, d * 0.38),
-                    r.max - vec2(d * 0.5, d * 0.4),
-                );
+                let r = Self::room(*r, d);
                 pos2(
                     p.x.clamp(r.min.x, r.max.x.max(r.min.x)),
                     p.y.clamp(r.min.y, r.max.y.max(r.min.y)),
@@ -124,6 +154,9 @@ impl Walls {
             .unwrap_or(p)
     }
 }
+
+/// Chip widths a second that what is held can gain on a pointer.
+const CATCH_UP: f32 = 20.0;
 
 /// Slower than this (chip widths a second) an edge is only leant on.
 const SOFTEST: f32 = 1.2;
@@ -457,11 +490,14 @@ impl Heap {
         }
         let high = h.chips.len().saturating_sub(1) as f32 * lift;
         let held_in = self.walls.inside(at, d, high);
+        // No further than the pointer went, and a quick slide besides.
+        let reach = at.distance(h.aim) + CATCH_UP * d * dt.min(0.05);
+        let next = self.walls.slide(h.at, held_in, d, reach);
         // Only as it first meets the edge: held against it, it stays dark.
         let met = held_in.distance(at) > 0.5 && !h.against;
         h.against = held_in.distance(at) > 0.5;
         let into = h.speed.dot((at - held_in).normalized());
-        (h.at, h.aim, h.moved, h.last) = (held_in, at, true, now);
+        (h.at, h.aim, h.moved, h.last) = (next, at, true, now);
         if met {
             self.bump(held_in, into);
         }
@@ -752,6 +788,37 @@ mod tests {
             let held = parts.iter().any(|r| r.expand(8.0).contains(*p));
             assert!(!inner && held, "{p:?}");
         }
+    }
+
+    #[test]
+    fn what_is_held_slides_round_the_l_and_never_jumps() {
+        let mut h = heap();
+        h.walls.parts = vec![
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(200.0, 600.0)),
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 200.0)),
+        ];
+        let top = h.piles[0].at - vec2(0.0, (h.piles[0].chips.len() - 1) as f32 * h.lift());
+        assert!(h.grab(top, 0.0));
+        h.drag(pos2(150.0, 500.0), 0.1);
+        h.drag(pos2(500.0, 600.0), 0.15);
+        // Up past the notch of the L, a little at a time.
+        let mut last = h.held.as_ref().unwrap().at;
+        for i in 0..=100 {
+            let p = pos2(500.0, 600.0 - 4.0 * i as f32);
+            h.drag(p, 0.2 + 0.016 * i as f64);
+            let at = h.held.as_ref().unwrap().at;
+            assert!(at.distance(last) < 40.0, "{last:?} to {at:?} at {p:?}");
+            last = at;
+        }
+        for i in 0..20 {
+            h.drag(pos2(500.0, 200.0), 2.0 + 0.016 * i as f64);
+        }
+        let at = h.held.as_ref().unwrap().at;
+        assert!(at.x > 300.0, "it ends up along the other arm: {at:?}");
+        // And one great leap of the pointer lands where it is.
+        h.drag(pos2(100.0, 500.0), 3.0);
+        let at = h.held.as_ref().unwrap().at;
+        assert!((at.x - 100.0).abs() < 1.0 && at.y > 400.0, "{at:?}");
     }
 
     #[test]
