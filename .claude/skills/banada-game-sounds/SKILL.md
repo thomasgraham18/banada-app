@@ -50,3 +50,4 @@ You can't hear them. Say so, measure what can be measured, and let Thomas's ear 
 - **None of these files go into the public repo.** They lie in the release PC's sounds folder under `igloo21`, are listed in `client/sounds.txt`, and `client/build.rs` packs them in. Copies for building in the cloud: `/mnt/project-files/banada/sounds/app` (`BANADA_SOUNDS`).
 - The song follows Table music in Settings, the effects Card and chip sounds, the room Igloo room sound. New sounds go under one of these.
 - Listen to the whole mix without a sound card: `BANADA_SOUNDS=... cargo test -p client app_mix -- --ignored` writes a sound file.
+- A recording of the running app without a sound card: start `scripts/ui_test.py` with `BANADA_SOUND_TAP=<folder>` set and every `Stream` (Igloo 21's mix, the background music) is written there as raw stereo. It does not hold the card, click or voice sounds, which go another way.
