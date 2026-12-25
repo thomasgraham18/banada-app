@@ -398,18 +398,35 @@ fn paint_smoke(painter: &Painter, top: Pos2, k: f32, pose: Pose) {
 /// `buddy::paint_little_igloo`).
 pub fn paint_mounted(painter: &Painter, piece: Piece, igloo: Rect, pose: Pose) {
     let (foot, unit) = little_igloo_foot(igloo);
-    let put = |what, right, up| sticker::place(painter, sticker::join(foot, unit, right, up), unit, what, pose);
+    let put = |(what, right, up)| sticker::place(painter, sticker::join(foot, unit, right, up), unit, what, pose);
+    if let Some(on) = mounted(piece) {
+        return put(on);
+    }
     match piece {
-        Piece::Pipe => put(Sticker::Stovepipe, 2.6, 4.9),
         Piece::Smoke => {
             let top = sticker::join(foot, unit, 2.6, 4.9 + Sticker::Stovepipe.from_foot().y);
             paint_smoke(painter, top, igloo.width() / 84.0, pose);
         }
-        Piece::VanePost => put(Sticker::VanePost, 0.0, 6.71),
-        Piece::Fish => put(Sticker::VaneFish, 0.0, 6.71 + 2.6),
-        Piece::Window { lit } => put(if lit { Sticker::IceWindow } else { Sticker::IceWindowDark }, 1.7, 1.3),
         _ => {}
     }
+}
+
+/// The sticker a mounted piece is, and how far right and up of the igloo's
+/// foot it stands, in its model units.
+fn mounted(piece: Piece) -> Option<(Sticker, f32, f32)> {
+    match piece {
+        Piece::Pipe => Some((Sticker::Stovepipe, 2.6, 4.9)),
+        Piece::VanePost => Some((Sticker::VanePost, 0.0, 6.71)),
+        Piece::Fish => Some((Sticker::VaneFish, 0.0, 6.71 + 2.6)),
+        Piece::Window { lit } => Some((if lit { Sticker::IceWindow } else { Sticker::IceWindowDark }, 1.7, 1.3)),
+        _ => None,
+    }
+}
+
+/// The highest a mounted piece's picture reaches over `igloo`, on screen.
+pub fn mounted_top(piece: Piece, igloo: Rect) -> Option<f32> {
+    let (foot, unit) = little_igloo_foot(igloo);
+    mounted(piece).map(|(what, right, up)| what.placed(sticker::join(foot, unit, right, up), unit).top())
 }
 
 /// A snowflake or a paw print, `size` points square around `at`.
