@@ -55,6 +55,16 @@ impl World {
         World::new(Some(0.0), (x, 26.0), 1.0, ((x + wide / 2.0 + 66.0, 34.0), 140.0), (x - 10.0, -58.0), 390.0 + wide * 0.4)
     }
 
+    /// Beside the igloo, its picture's middle where `ground` has its foot: a
+    /// flag flies to one side of its pole, and the buddy may not stand on it.
+    fn beside(what: Sticker) -> World {
+        let wide = wares::width(what);
+        let mut world = World::ground(wide);
+        world.thing.0 .0 += (what.foot().x - 0.5) * wide;
+        world.buddy.0 .0 += (70.0 - wide).max(0.0) * 0.5;
+        world
+    }
+
     /// Something for the whole village, by itself.
     fn alone(wide: f32, high: f32, faint: f32) -> World {
         let span = (high * 1.36).max(wide + 230.0).max(400.0);
@@ -81,7 +91,7 @@ fn world(pick: &Pick, desk: &Desk) -> Option<(Sticker, World)> {
                 }
                 Item::PaperStar => World::dome((8.0, -146.0), 1.35, -128.0),
                 Item::Kite => World::sky((130.0, -330.0), 1.15),
-                _ => World::ground(wares::width(what)),
+                _ => World::beside(what),
             };
             (what, world)
         }
@@ -98,7 +108,7 @@ fn world(pick: &Pick, desk: &Desk) -> Option<(Sticker, World)> {
                 // Whoever left it has walked on, or it would stand in its own trail.
                 Decor::Paws => World { buddy: ((-165.0, 96.0), 125.0), ..World::path((20.0, 40.0), 1.6) },
                 Decor::Bunting => World::path((0.0, 8.0), 1.75),
-                _ => World::ground(wares::width(what)),
+                _ => World::beside(what),
             };
             (what, world)
         }
@@ -108,7 +118,7 @@ fn world(pick: &Pick, desk: &Desk) -> Option<(Sticker, World)> {
                 Once::Firework => World::new(Some(-70.0), (110.0, -110.0), 1.7, ((120.0, 34.0), 140.0), (22.0, -165.0), 540.0),
                 Once::SkyLantern => World::sky((130.0, -330.0), 1.15),
                 Once::Sparkler => World::new(Some(-190.0), (122.0, -30.0), 1.05, ((28.0, 26.0), 175.0), (10.0, -90.0), 380.0),
-                Once::Cocoa => World::ground(wares::width(what)),
+                Once::Cocoa => World::beside(what),
             };
             (what, world)
         }
@@ -141,11 +151,17 @@ pub(super) fn show(ui: &mut egui::Ui, size: Size, rect: Rect, panel: Option<Rect
     let right = panel.map_or(rect.right() - px(14.0), |p| p.left());
     let room = Rect::from_min_max(pos2(rect.left() + left, rect.top()), pos2(right - px(10.0), rect.bottom()));
     // What Pip says, laid out first: tall things keep under it in a low window.
-    let (at, units, most) = if narrow { (vec2(12.0, 8.0), 36.0, 340.0) } else { (vec2(22.0, 16.0), 58.0, 310.0) };
+    let (at, units, most) = if narrow { (vec2(12.0, 8.0), 36.0, 270.0) } else { (vec2(22.0, 16.0), 58.0, 310.0) };
     let from = rect.min + vec2(px(at.x), px(at.y));
-    let words = painter.layout(pip.to_owned(), size.font(text, 17.0), backdrop::INK, px(most).min((right - from.x - px(20.0)).max(px(160.0))));
-    let said = Rect::from_min_size(pos2(from.x + px(6.0), from.y + px(units * 1.24 + 10.0)), words.size());
-    let scene = Scene { ui, painter: &painter, rect, unit: size.u, room, ground, said: said.expand(px(10.0)), desk, trying };
+    let wrap = px(most).min((right - from.x - px(20.0)).max(px(160.0)));
+    let lay = |line: String| painter.layout(line, size.font(text, 17.0), backdrop::INK, wrap);
+    let words = lay(pip.to_owned());
+    let start = pos2(from.x + px(6.0), from.y + px(units * 1.24 + 10.0));
+    let said = Rect::from_min_size(start, words.size());
+    // Room for the longest thing he says, so nothing moves when he says another.
+    let most = tale::pips(&desk.name()).map(|line| lay(line).size()).fold(words.size(), Vec2::max);
+    let kept = Rect::from_min_size(start, most).expand(px(8.0));
+    let scene = Scene { ui, painter: &painter, rect, unit: size.u, room, ground, said: kept, desk, trying };
     match pick {
         None => {}
         Some(pick) => scene.paint(pick, shelf),
@@ -170,6 +186,11 @@ pub(super) fn show(ui: &mut egui::Ui, size: Size, rect: Rect, panel: Option<Rect
     named(ui, rect, "stage", &format!("{name} on the stage"));
 }
 
+/// About where a buddy `tall` high on `foot` is, tail and all.
+fn about(foot: Pos2, tall: f32) -> Rect {
+    Rect::from_min_max(foot - vec2(tall * 0.62, tall), foot + vec2(tall * 0.62, 0.0))
+}
+
 /// How high Pip is in his model's units, cap and all.
 const PIP: f32 = 20.0;
 
@@ -182,7 +203,7 @@ struct Scene<'a> {
     /// Where the thing may be.
     room: Rect,
     ground: f32,
-    /// Where Pip's words stand.
+    /// Where Pip's words stand, whichever they are.
     said: Rect,
     desk: &'a Desk<'a>,
     trying: Option<u8>,
@@ -215,8 +236,9 @@ impl Scene<'_> {
                     let coat = self.trying.unwrap_or_else(|| pick.thing().map_or(0, |t| finishes::shown(&self.desk.igloo.get().finishes, t)));
                     let time = shimmer(self.ui, self.desk);
                     let (foot, times, alpha) = world.thing;
-                    self.world(&world, |origin, k| {
-                        kit::finish::paint(painter, coat, time, |p| kit::sticker::paint_in(p, wares::place(what, origin, foot, times, k), what, Pose { alpha, ..Pose::default() }));
+                    let place = |origin, k| wares::place(what, origin, foot, times, k);
+                    self.world(&world, place, |origin, k| {
+                        kit::finish::paint(painter, coat, time, |p| kit::sticker::paint_in(p, place(origin, k), what, Pose { alpha, ..Pose::default() }));
                     });
                 }
                 // The few that are drawn: card backs, chips, the trail.
@@ -235,10 +257,45 @@ impl Scene<'_> {
         (self.room.width() / span).min(self.rect.height() / (span * 0.94)).min(1.35 * self.unit)
     }
 
+    /// How much smaller, and how far to the right, all of it has to be to stay
+    /// clear of Pip's words. `places`: where everything is at a share of its size.
+    fn clear(&self, places: impl Fn(f32) -> Vec<Rect>) -> (f32, f32) {
+        let mut found = (1.0, 0.0);
+        for step in 0..=20 {
+            let share = 1.0 - step as f32 * 0.025;
+            let all = places(share);
+            let over = all.iter().filter(|r| r.intersects(self.said)).map(|r| self.said.right() - r.left()).fold(0.0, f32::max);
+            let free = self.room.right() - all.iter().map(|r| r.right()).fold(f32::MIN, f32::max);
+            found = (share, over.min(free.max(0.0)));
+            if over <= free.max(0.0) {
+                break;
+            }
+        }
+        #[cfg(test)]
+        for place in places(found.0) {
+            if place.translate(vec2(found.1 + 0.1, 0.0)).shrink(0.2).intersects(self.said) {
+                tests::COVERED.with_borrow_mut(|c| c.push(format!("{place:?} moved {} over {:?}", found.1, self.said)));
+            }
+        }
+        found
+    }
+
     /// The igloo and what is around it, `thing` between that and the buddy.
-    fn world(&self, world: &World, thing: impl FnOnce(Pos2, f32)) {
-        let k = self.scale(world.span);
-        let middle = self.room.center().x;
+    /// `at`: where the thing is.
+    fn world(&self, world: &World, at: impl Fn(Pos2, f32) -> Rect, thing: impl FnOnce(Pos2, f32)) {
+        let full = self.scale(world.span);
+        let origin = |k: f32| pos2(self.room.center().x - world.middle.0 * k, self.ground);
+        let (share, right) = self.clear(|share| {
+            let k = full * share;
+            let origin = origin(k);
+            let ((x, y), tall) = world.buddy;
+            let mut all = vec![at(origin, k), about(origin + vec2(x, y) * k, tall * k)];
+            all.extend(world.others.iter().map(|(what, at, times)| wares::place(*what, origin, *at, *times, k)));
+            all.extend(world.house.map(|x| wares::place(Sticker::IglooAwake, origin, (x, 0.0), 1.0, k)));
+            all
+        });
+        let k = full * share;
+        let middle = self.room.center().x + right;
         let paint = |what: Sticker, origin: Pos2, at: At, times: f32, k: f32| {
             kit::sticker::paint_in(self.painter, wares::place(what, origin, at, times, k), what, Pose::default());
         };
@@ -252,7 +309,7 @@ impl Scene<'_> {
                 kit::sticker::paint_in(self.painter, place, what, Pose::default());
             }
         }
-        let origin = pos2(middle - world.middle.0 * k, self.ground);
+        let origin = origin(k) + vec2(right, 0.0);
         for &(what, at, times) in &world.others {
             paint(what, origin, at, times, k);
         }
@@ -284,6 +341,9 @@ impl Scene<'_> {
         let own = (self.rect.height() * share / kit::buddy3d::tall(&d).max(0.8)).min(self.room.width() * 0.78);
         let time = buddy::alive(self.ui, &d, self.desk.moves);
         let foot = pos2(self.room.center().x, self.ground + self.rect.height() * 0.05);
+        let high = own * kit::buddy3d::tall(&d);
+        let (share, right) = self.clear(|share| vec![about(foot, high * share)]);
+        let (own, foot) = (own * share, foot + vec2(right, 0.0));
         art::paint_stage(self.painter, &d, buddy::standing(&d, foot, own), own / d.relative_size(), Pose::default(), time);
     }
 
@@ -310,17 +370,19 @@ impl Scene<'_> {
     fn stall(&self, pick: &Pick, shelf: &Shelf) {
         let Some(entry) = pick.entry(shelf) else { return };
         let Some(picture) = entry.picture.as_deref() else {
-            return self.world(&World::ground(100.0), |_, _| {});
+            return self.world(&World::ground(100.0), |origin, _| Rect::from_pos(origin), |_, _| {});
         };
         let natural = super::super::stall::fitted(picture, 120.0, 160.0);
         let sky = entry.thing.place() == Some(Kind::Sky);
         let world = if sky { World::sky((130.0, -270.0), 1.15) } else { World::ground(natural.x) };
         let ((x, y), times, _) = world.thing;
-        self.world(&world, |origin, k| {
+        let place = |origin: Pos2, k: f32| {
             let size = natural * times * k;
             let foot = origin + vec2(x, y) * k;
-            let at = if sky { Rect::from_center_size(foot, size) } else { Rect::from_min_size(foot - vec2(size.x / 2.0, size.y), size) };
-            super::super::stall::draw(self.painter, entry, picture, at, self.desk.moves);
+            if sky { Rect::from_center_size(foot, size) } else { Rect::from_min_size(foot - vec2(size.x / 2.0, size.y), size) }
+        };
+        self.world(&world, place, |origin, k| {
+            super::super::stall::draw(self.painter, entry, picture, place(origin, k), self.desk.moves);
         });
     }
 }

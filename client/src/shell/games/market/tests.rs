@@ -11,6 +11,11 @@ use crate::{
     services::{notify::Notifications, settings::SettingsStore, stall::Entry, village::Village},
 };
 
+thread_local! {
+    /// What stood over Pip's words (`stage`), since a test last looked.
+    pub(super) static COVERED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// A name as long as a buddy may have.
 const LONG: &str = "Bartholomew Snowdrop";
 
@@ -109,6 +114,36 @@ fn sleigh() -> Entry {
     thing.price = Shells::from(4_000_000_000u32);
     thing.sha256 = Sha256::of_bytes(b"sleigh");
     Entry { thing, picture: Some(std::sync::Arc::new(Picture { width: 64, height: 24, rgba: vec![255; 64 * 24 * 4] })) }
+}
+
+/// Whatever is looked at, at every window size: nothing over the words, with
+/// room for the longest thing Pip says.
+#[test]
+fn nothing_stands_over_what_pip_says() {
+    let shelf = Shelf::default();
+    let mut rig = Rig::new(everything);
+    let now = Now { today: "2027-03-10", week: rules::week_of("2027-03-10") };
+    let picks: Vec<(Tab, Pick)> = Tab::ALL.iter().flat_map(|t| pick::rows(*t, &rig.desk().0, &shelf, now).into_iter().flat_map(|r| r.picks).map(|p| (*t, p)).collect::<Vec<_>>()).collect();
+    assert!(picks.len() > 60);
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let mut wrong = Vec::new();
+    for size in [vec2(960.0, 660.0), vec2(1280.0, 800.0), vec2(1366.0, 768.0), vec2(1720.0, 1300.0), vec2(1920.0, 1080.0), vec2(3440.0, 1440.0)] {
+        for (tab, pick) in &picks {
+            let mut market = at(*tab, Some(pick.clone()), "2027-03");
+            // The page as the app shows it: the signpost's room is gone.
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size - vec2(size.x * 0.16, 36.0))), ..Default::default() };
+            COVERED.with_borrow_mut(Vec::clear);
+            ctx.run_ui(input, |ui| {
+                let (mut desk, shelf) = rig.desk();
+                market.show(ui, &mut desk, shelf);
+            })
+            .textures_delta
+            .clear();
+            wrong.extend(COVERED.take().into_iter().map(|c| format!("{pick:?} at {size:?}: {c}")));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of them: {:#?}", wrong.len(), &wrong[..wrong.len().min(12)]);
 }
 
 #[test]

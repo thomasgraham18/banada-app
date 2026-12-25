@@ -188,8 +188,13 @@ pub fn nana(species: Species, name: &str, dice: &mut Dice) -> String {
 
 /// And Pip.
 pub fn pip(name: &str, dice: &mut Dice) -> String {
-    let all: Vec<&str> = villagers::PIP.iter().chain(keeper::PIP).copied().collect();
-    all[dice.roll(all.len())].replace("{name}", name)
+    let mut all: Vec<String> = pips(name).collect();
+    all.swap_remove(dice.roll(all.len()))
+}
+
+/// Everything Pip may say at his stall, so there is room for all of it.
+pub fn pips(name: &str) -> impl Iterator<Item = String> + '_ {
+    villagers::PIP.iter().chain(keeper::PIP).map(move |line| line.replace("{name}", name))
 }
 
 #[cfg(test)]
