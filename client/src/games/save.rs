@@ -262,6 +262,8 @@ pub struct IglooSave {
     pub envelope: Option<Envelope>,
     /// Igloo Hold'em.
     pub poker: PokerSave,
+    #[serde(deserialize_with = "lenient")]
+    pub plinko: super::plinko::PlinkoSave,
     /// The village decorations on Home.
     pub village: VillageSave,
     /// The finishes bought for things by the igloo and in the village.
@@ -640,6 +642,7 @@ impl Igloo {
                 table: save.table.clone(),
                 table_unit: save.table_unit,
                 last_chip: save.last_chip,
+                plinko: save.plinko.clone(),
                 by_book: save.by_book.clone(),
                 held: save.held,
                 gave_up: save.gave_up.clone(),

@@ -122,9 +122,6 @@ pub fn draw(app: &App, ui: &mut egui::Ui, state: &mut FriendsUi, data: &Data, ac
             };
             if column == 0 {
                 tiles(app, ui, k, choice, data, acts);
-            } else if changeable().is_empty() {
-                // Nothing to open or let anyone into.
-                put_away(ui, k);
             } else {
                 early(ui, k, state, choice, data);
             }
@@ -132,11 +129,17 @@ pub fn draw(app: &App, ui: &mut egui::Ui, state: &mut FriendsUi, data: &Data, ac
     });
 }
 
+/// Plinko's tile: no table game, so it has no ticks for one person or role
+/// (testers and the owner's PCs play it early).
+fn plinko(choice: &Choice) -> panes::Game<'static> {
+    let line = if choice.plinko { "Open to everyone" } else { "Closed" };
+    panes::Game { picture: Sticker::Plinko, name: "Plinko", line, open: choice.plinko, fixed: false, dim: false }
+}
+
 fn tiles(app: &App, ui: &mut egui::Ui, k: K, choice: &Choice, data: &Data, acts: &mut Vec<Act>) {
     let changeable = changeable();
     let always = [NightGame::Igloo21, NightGame::Holdem];
-    let hint = if changeable.is_empty() { "" } else { "Click one to open or close it" };
-    panes::sec(ui, k, "In the game room", hint, |ui| {
+    panes::sec(ui, k, "In the game room", "Click one to open or close it", |ui| {
         let lines: Vec<(NightGame, bool, String)> = changeable
             .iter()
             .map(|g| {
@@ -148,26 +151,37 @@ fn tiles(app: &App, ui: &mut egui::Ui, k: K, choice: &Choice, data: &Data, acts:
             .iter()
             .map(|(g, open, line)| panes::Game { picture: picture(*g), name: name(*g), line, open: *open, fixed: false, dim: false })
             .collect();
+        tiles.push(plinko(choice));
         let fixed = |g: NightGame| panes::Game { picture: picture(g), name: name(g), line: "Always open", open: true, fixed: true, dim: false };
         // Plain Igloo 21 is played alone against the dealer: not a table game.
         tiles.push(panes::Game { picture: Sticker::Igloo21, name: "Igloo 21", line: "Always open", open: true, fixed: true, dim: false });
         tiles.extend(always.into_iter().map(fixed));
         if let Some(i) = panes::games(ui, k, 170.0, &tiles) {
-            if let Some(game) = changeable.get(i) {
-                let mut next = choice.clone();
-                if !next.open.remove(game) {
-                    next.open.insert(*game);
-                }
+            if let Some(next) = ticked(choice, &changeable, i) {
                 acts.push(Act::Games(next));
             }
         }
-        if !app.own_pcs && !changeable.is_empty() {
+        if !app.own_pcs {
             panes::say(ui, k, 14.0, panes::AM, "No PC of yours is picked under Who gets in, so closed games are closed to you too.");
         }
     });
-    if !changeable.is_empty() {
-        put_away(ui, k);
+    put_away(ui, k);
+}
+
+/// The choice with tile `i` opened or closed: the table games, then Plinko.
+/// The tiles after it are always open.
+fn ticked(choice: &Choice, changeable: &[NightGame], i: usize) -> Option<Choice> {
+    let mut next = choice.clone();
+    if let Some(game) = changeable.get(i) {
+        if !next.open.remove(game) {
+            next.open.insert(*game);
+        }
+    } else if i == changeable.len() {
+        next.plinko = !next.plinko;
+    } else {
+        return None;
     }
+    Some(next)
 }
 
 fn put_away(ui: &mut egui::Ui, k: K) {
@@ -193,36 +207,39 @@ fn remove(ui: &mut egui::Ui, k: K, words: &str) -> bool {
 
 fn early(ui: &mut egui::Ui, k: K, state: &mut FriendsUi, choice: &Choice, data: &Data) {
     let mut next = None;
-    panes::sec(ui, k, "Let someone in early", "", |ui| {
-        for game in changeable().into_iter().filter(|g| !choice.open.contains(g)) {
-            for key in choice.people.get(&game).into_iter().flatten() {
-                let who = friend_name(data, key);
-                Row::new(&who).sub(&format!("Can play {}", name(game))).sticker(picture(game)).show_with(ui, k, |ui| {
-                    if remove(ui, k, &format!("Remove {who} from {}", name(game))) {
-                        let mut c = choice.clone();
-                        c.people.entry(game).or_default().remove(key);
-                        next = Some(c);
-                    }
-                });
+    // One person or role goes into a table game only.
+    if !changeable().is_empty() {
+        panes::sec(ui, k, "Let someone in early", "", |ui| {
+            for game in changeable().into_iter().filter(|g| !choice.open.contains(g)) {
+                for key in choice.people.get(&game).into_iter().flatten() {
+                    let who = friend_name(data, key);
+                    Row::new(&who).sub(&format!("Can play {}", name(game))).sticker(picture(game)).show_with(ui, k, |ui| {
+                        if remove(ui, k, &format!("Remove {who} from {}", name(game))) {
+                            let mut c = choice.clone();
+                            c.people.entry(game).or_default().remove(key);
+                            next = Some(c);
+                        }
+                    });
+                }
+                for (id, role) in choice.roles.get(&game).into_iter().flatten() {
+                    let words = format!("Role: {role}");
+                    Row::new(&words).sub(&format!("Can play {}", name(game))).sticker(picture(game)).show_with(ui, k, |ui| {
+                        if remove(ui, k, &format!("Remove the role {role} from {}", name(game))) {
+                            let mut c = choice.clone();
+                            c.roles.entry(game).or_default().remove(id);
+                            next = Some(c);
+                        }
+                    });
+                }
             }
-            for (id, role) in choice.roles.get(&game).into_iter().flatten() {
-                let words = format!("Role: {role}");
-                Row::new(&words).sub(&format!("Can play {}", name(game))).sticker(picture(game)).show_with(ui, k, |ui| {
-                    if remove(ui, k, &format!("Remove the role {role} from {}", name(game))) {
-                        let mut c = choice.clone();
-                        c.roles.entry(game).or_default().remove(id);
-                        next = Some(c);
-                    }
-                });
-            }
-        }
-        panes::bt(ui, k, |ui| {
-            if panes::btn(ui, k, Btn::Line(panes::CY), "Let someone in\u{2026}").clicked() {
-                let game = changeable().into_iter().find(|g| !choice.open.contains(g));
-                state.pop = Some(Pop::LetIn(LetIn { game, ..LetIn::default() }));
-            }
+            panes::bt(ui, k, |ui| {
+                if panes::btn(ui, k, Btn::Line(panes::CY), "Let someone in\u{2026}").clicked() {
+                    let game = changeable().into_iter().find(|g| !choice.open.contains(g));
+                    state.pop = Some(Pop::LetIn(LetIn { game, ..LetIn::default() }));
+                }
+            });
         });
-    });
+    }
     panes::sec(ui, k, "Testers", "They play every closed game", |ui| {
         Row::new("You").sub("On your own PCs, always").sticker(Sticker::Hut).show(ui, k);
         for key in &choice.testers {
@@ -342,6 +359,17 @@ fn roles(app: &App, ui: &mut egui::Ui, k: K, choice: &Choice, form: &mut LetIn, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plinko_is_one_more_tick_and_the_others_stay() {
+        let before = Choice::default();
+        assert!(!plinko(&before).open);
+        let next = ticked(&before, &[NightGame::Dice], 1).unwrap();
+        assert!(next.plinko && next.open == before.open && plinko(&next).open);
+        assert_eq!(ticked(&next, &[NightGame::Dice], 1).unwrap(), before);
+        assert!(ticked(&next, &[NightGame::Dice], 0).unwrap().plinko, "another tick keeps it");
+        assert_eq!(ticked(&before, &[], 1), None);
+    }
 
     #[test]
     fn letting_in_adds_only_what_was_picked() {

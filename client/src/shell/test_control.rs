@@ -50,7 +50,7 @@ const MOST_DAYS: u32 = 3_650;
 const MOST_FRIENDS: usize = 60;
 const MOST_THINGS: u32 = 1_000_000;
 
-const PAGES: [Page; 17] = [
+const PAGES: [Page; 18] = [
     Page::Home,
     Page::Activity,
     Page::CheckPc,
@@ -65,6 +65,7 @@ const PAGES: [Page; 17] = [
     Page::GameNight,
     Page::Fair,
     Page::Bricks,
+    Page::Plinko,
     Page::Levels,
     Page::Pantry,
     Page::SnowMarket,
@@ -168,11 +169,18 @@ impl App {
                 if self.covered() {
                     return Err("The first meeting covers every page. Make a buddy first: buddy <species> <stage> [hat].".into());
                 }
-                if matches!(page, Page::GameNight | Page::Fair | Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket) {
+                if matches!(page, Page::GameNight | Page::Fair | Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Plinko | Page::Levels | Page::Pantry | Page::SnowMarket) {
                     self.need_buddy()?;
+                }
+                if page == Page::Plinko {
+                    self.games.room.open_plinko();
                 }
                 self.go(page);
                 Ok(json!(self.page_id(page)))
+            }
+            "plinko" => {
+                let n = number(words.next(), 100_000)?;
+                self.games.plinko.test(first.unwrap_or_default(), n, &mut self.igloo).map(|()| json!(n))
             }
             "buddy" => {
                 let species = one_of(first, Species::ALL, |s| s.word().to_owned(), "species")?;

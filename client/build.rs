@@ -12,7 +12,6 @@ fn pack_sounds() {
     let folder = sounds_folder();
     pack_places(folder.as_deref());
     pack_voices(folder.as_deref());
-    pack_clicks(folder.as_deref());
     pack_music(folder.as_deref());
     pack_igloo21(folder.as_deref());
 }
@@ -49,21 +48,6 @@ fn pack_music(folder: Option<&Path>) {
         })
         .collect();
     generated("music.rs", format!("const MUSIC: &[&[u8]] = &[{}];\n", tracks.join(", ")));
-}
-
-/// `clicks.rs`: the takes of the button tap, `clicks/key-1.ogg` and on.
-fn pack_clicks(folder: Option<&Path>) {
-    let clicks = folder.map(|f| f.join("clicks")).filter(|f| f.is_dir());
-    if let Some(clicks) = &clicks {
-        println!("cargo:rerun-if-changed={}", clicks.display());
-    }
-    let takes: Vec<String> = (1..=8)
-        .filter_map(|n| {
-            let path = clicks.as_ref()?.join(format!("key-{n}.ogg"));
-            path.is_file().then(|| packed(&path))
-        })
-        .collect();
-    generated("clicks.rs", format!("const CLICKS: &[&[u8]] = &[{}];\n", takes.join(", ")));
 }
 
 fn sounds_folder() -> Option<PathBuf> {
