@@ -19,6 +19,7 @@ enum Item {
     Cell(usize),
     Toy(usize),
     Bud(usize),
+    Hunter,
 }
 
 /// Words in the drawing's mono, ringed in the night so they read on anything.
@@ -79,6 +80,9 @@ impl Ice {
         }
         for u in &self.buds {
             shadow(painter, cam, u.x, u.z, 0.6, ink::faded(night, 0.45));
+        }
+        if let Some(p) = self.hunter_on_ice() {
+            shadow(painter, cam, p.x, p.z, 1.25, ink::faded(night, 0.42));
         }
         for r in &self.fx.ripples {
             let a = r.t / 0.5;
@@ -150,6 +154,9 @@ impl Ice {
             let p = Vector::new(u.x, 0.9 + u.y, u.z);
             list.push((layer(p), deep(p), Item::Bud(i)));
         }
+        if let Some(p) = self.hunter_on_ice() {
+            list.push((layer(p), deep(p), Item::Hunter));
+        }
         list.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
         let u = cam.u / 62.0;
         for (_, _, item) in list {
@@ -160,7 +167,7 @@ impl Ice {
                     let block = Block {
                         turn,
                         at: middle(c.at),
-                        size: if whole { 1.0 } else { 0.3 + 0.7 * c.grow },
+                        size: Vector::splat(if whole { 1.0 } else { 0.3 + 0.7 * c.grow }),
                         color: c.color,
                         flash: (self.cube.flash * 0.7).max(if whole { 0.0 } else { 0.7 * (1.0 - c.grow) }),
                         cell: whole.then_some((&self.cube, c.at)),
@@ -169,6 +176,7 @@ impl Ice {
                 }
                 Item::Toy(i) => self.paint_toy(painter, cam, i, u),
                 Item::Bud(i) => self.paint_bud(ui, painter, cam, i),
+                Item::Hunter => self.paint_hunter(ui, painter, cam),
             }
         }
     }
@@ -188,7 +196,7 @@ impl Ice {
         }
         let full = if free { B } else { (1.0 - (self.clock - born) as f32 * 1.2).max(B) };
         let flash = flash.max(charge * 0.9).max(if over { 0.3 } else { 0.0 });
-        boxes::paint(painter, cam, &Block { turn, at, size: size.clamp(0.0, 1.0) * full, color, flash, cell: None }, u);
+        boxes::paint(painter, cam, &Block { turn, at, size: Vector::splat(size.clamp(0.0, 1.0) * full), color, flash, cell: None }, u);
     }
 
     /// Sparks, the streak's count and the numbers floating up.

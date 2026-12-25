@@ -166,7 +166,7 @@ impl View<'_> {
     }
 
     /// The kind that pays for itself soonest, of those the purse can pay now:
-    /// Hunter sits on its row.
+    /// Hunter's paw is on its row.
     pub fn hunters(&self) -> Option<Crew> {
         Crew::ALL
             .into_iter()

@@ -10,6 +10,7 @@ Semantic Versioning.
 ### Changed
 - **Brick by Brick looks new:** everything fits one window, with keys for every buy and questions as cards over the ice.
   Every click knocks a brick out of the cube, and the loose ones can be stacked, thrown and juggled.
+  Hunter sits on his half-built wall and watches the work; his paw marks what pays for itself fastest.
 
 ### Added
 - **Igloo 21 has its own song.** It never ends, a drum and ice notes join in as you put more down, and everything goes quiet when he turns a card that matters. Your Table music setting and volume work for it.
