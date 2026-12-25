@@ -327,11 +327,7 @@ impl Plinko {
         seen.shells = logic::shown(&seen, self.board.held());
         let stage = Stage::new(ui.ctx(), area);
         let mut also = vec![if desk.settings.get().skip_card_sounds { "Sound off" } else { "Sound on" }];
-        // In a narrower window the long words would lie on the arch.
-        let narrow = area.width() < 1340.0;
-        // In the smallest there is no room for it: Settings has it too.
-        let room = if area.width() < 1040.0 { &[] } else { tabletop::room_sound(desk.settings) };
-        also.extend(room.iter().map(|&name| if narrow { tabletop::brief_of(name) } else { name }));
+        also.extend(tabletop::room_sound(desk.settings));
         let row = TopRow {
             title: "Plinko",
             modes: &[],
