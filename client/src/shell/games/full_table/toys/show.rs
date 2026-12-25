@@ -266,7 +266,8 @@ fn play(
 ) -> Option<(u64, Spot)> {
     let (now, moves) = (scene.now(), scene.moves());
     let poker = places.poker;
-    let room = if scene.roomy && !friends && poker.is_none() { column(places) } else { walls(places, friends) };
+    let tall = scene.roomy && !friends && poker.is_none();
+    let room = if tall { column(places) } else { walls(places, friends) };
     let d = poker.map_or_else(|| chip_size(places, &room), |p| p.felt_d);
     // Once the chips are worth ten times as much, so is each of the stack's.
     let times = poker.map_or(1, |_| (scene.flights.values.first().copied().unwrap_or(5) / WORTH[0]).max(1));
@@ -278,7 +279,12 @@ fn play(
         }
         None => counts(owns / times),
     };
-    heap.lay(&owns, room, d);
+    if heap.column != tall && !heap.piles.is_empty() && moves {
+        heap.shift(&owns, room, d);
+    } else {
+        heap.lay(&owns, room, d);
+    }
+    heap.column = tall;
     heap.ring = poker.filter(|_| ring_open).map(|p| (p.ring, p.r));
     if heap.chips() == 0 {
         return None;
@@ -1009,6 +1015,35 @@ mod tests {
             frame(&mut scene, vec![Event::PointerMoved(p), press(p, true)]);
             frame(&mut scene, vec![press(p, false)]);
             assert_eq!(scene.heap.streak, hit + 1, "hit {hit} did nothing");
+        }
+    }
+
+    /// A hand comes to the left place and goes again: no pile jumps or changes
+    /// colour, only those in the way glide, and they all come back.
+    #[test]
+    fn the_tall_stack_makes_way_without_a_jump() {
+        for (w, h) in [(960.0, 660.0), (1280.0, 800.0), (1920.0, 1080.0)] {
+            let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(w, h)));
+            let (tall, low) = (column(&places), walls(&places, false));
+            let d = chip_size(&places, &tall);
+            let mut heap = Heap::default();
+            heap.lay(&counts(5_000), tall.clone(), d);
+            let was = heap.piles.clone();
+            let drawn = |heap: &Heap| (0..heap.piles.len()).map(|i| (heap.piles[i].chips[0], heap.drawn(i, 0))).collect::<Vec<_>>();
+            heap.shift(&counts(4_900), low, chip_size(&places, &walls(&places, false)));
+            // As it starts, every pile that stays is drawn where one of its
+            // colour was.
+            for (colour, at) in drawn(&heap) {
+                assert!(was.iter().any(|p| p.chips[0] == colour && p.at.distance(at) < 1.0) || !heap.homing.is_empty(), "{w}x{h}");
+            }
+            for _ in 0..200 {
+                heap.step(1.0 / 60.0);
+            }
+            assert!(heap.homing.is_empty(), "{w}x{h}");
+            heap.shift(&counts(5_000), tall, d);
+            let now: Vec<_> = heap.piles.iter().map(|p| (p.chips[0], p.at)).collect();
+            let kept = was.iter().filter(|p| now.contains(&(p.chips[0], p.at))).count();
+            assert!(kept + 1 >= was.len(), "{w}x{h}: {kept} of {}", was.len());
         }
     }
 }
