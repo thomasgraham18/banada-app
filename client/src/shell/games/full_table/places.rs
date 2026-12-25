@@ -482,7 +482,9 @@ impl Places {
 
     /// The top of Double, Split, Surrender and the insurance answers.
     fn up(&self) -> f32 {
-        self.pick(740.0, 500.0) + self.e
+        // High enough that the letters on Hit's and Stand's corners, and the
+        // lower edge of the keys over them, never meet.
+        (self.pick(740.0, 500.0) + self.e).min(self.act - self.pick(58.0, 49.0))
     }
 
     /// The thin clock over the moves.
@@ -604,7 +606,7 @@ impl Places {
     /// used, are centred as a group over them.
     pub fn moves(&self, can: &[Move]) -> Vec<Rect> {
         let upper = |m: &Move| !m.big();
-        let (w, gap) = (self.pick(136.0, 112.0), self.pick(8.0, 6.0));
+        let (w, gap) = (self.pick(136.0, 112.0), self.pick(11.0, 9.0));
         let count = can.iter().filter(|m| upper(m)).count() as f32;
         let from = self.cx - (count * w + (count - 1.0) * gap) / 2.0;
         let order = [Move::Double, Move::Split, Move::Surrender];
