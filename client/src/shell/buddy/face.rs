@@ -456,6 +456,7 @@ fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &Card
             let play = if asleep { Some((Play::Sleep, time.unwrap_or(0.0))) } else { play };
             let (foot, own) = stands.now(ui, reach(ui, dressed, play));
             let pose = Pose { play, room: Some(stands.room()), lifted, up: -by.y, ..Pose::default() };
+            banada_ui::buddy3d::paint_contact(&inside, pos2(foot.x + by.x, foot.y), own, -by.y);
             art::paint_stage(&inside, dressed, super::standing(dressed, foot + by, own), own / relative, pose, time);
         }
     }

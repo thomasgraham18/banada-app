@@ -245,6 +245,7 @@ fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, stands: &face::St
     if back && !asleep {
         prop((full_size * 0.17).max(30.0));
     }
+    banada_ui::buddy3d::paint_contact(painter, pos2(foot.x, ground.y), size, pose.up);
     art::paint_stage(painter, d, standing(d, foot, size), size / d.relative_size(), pose, alive(ui, d, moves));
     extra(false);
     if buddy.jams() {
