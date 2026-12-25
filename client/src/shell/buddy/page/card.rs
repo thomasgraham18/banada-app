@@ -211,6 +211,9 @@ fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, stands: &face::St
     let aside = ui.ctx().animate_value_with_time(ui.scope_id().with("aside"), aside / size, 0.25) * size;
     let ground = ground - vec2(aside, 0.0);
     let (foot, size) = placed(d, &act, stands, ground, size);
+    // Picked up by the mouse.
+    let foot = foot + stands.held.0;
+    pose.lifted = stands.held.1;
     (pose.room, pose.busy) = (Some(stands.room()), act.habit.is_some());
     // The ring of its aura stays on the snow.
     pose.up = (ground.y - foot.y).max(0.0);

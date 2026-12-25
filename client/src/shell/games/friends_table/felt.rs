@@ -235,6 +235,12 @@ impl Felt<'_> {
     /// this.
     #[allow(clippy::too_many_arguments)]
     pub fn buddy(&self, ui: &egui::Ui, d: &Dressed, seat: usize, chair: &Chair, foot: Pos2, size: f32, flip: bool, won: Option<f64>, own: Option<Own>, hop: Option<(f32, f64)>) {
+        self.buddy_at(ui, d, seat, chair, foot, size, flip, won, own, hop, (Vec2::ZERO, false));
+    }
+
+    /// `held`: how far the mouse has taken it, and whether it still has it.
+    #[allow(clippy::too_many_arguments)]
+    fn buddy_at(&self, ui: &egui::Ui, d: &Dressed, seat: usize, chair: &Chair, foot: Pos2, size: f32, flip: bool, won: Option<f64>, own: Option<Own>, hop: Option<(f32, f64)>, held: (Vec2, bool)) {
         let p = &self.places;
         let foot = p.at(foot);
         let size = p.len(size) * (0.5 + 0.5 * d.relative_size().min(1.0));
@@ -272,6 +278,8 @@ impl Felt<'_> {
             }
         }
         let painter = ui.painter();
+        stands += held.0;
+        (pose.lifted, pose.up) = (held.1, (-held.0.y).max(0.0));
         art::paint_buddy(painter, d, stands, size, pose);
         let Some(what) = reaction.map(|r| r.what) else { return };
         if what == Emote::Facepalm {
@@ -469,10 +477,22 @@ impl Felt<'_> {
         let Some((seat, chair)) = answer.me.zip(answer.mine()) else { return };
         let Some(d) = face.and_then(|f| f.buddy.as_ref()) else { return };
         let (foot, size) = p.me(true);
-        self.buddy(ui, d, seat, chair, foot, size, true, won, own, hop);
-        // Yours opens your card, as a friend's opens theirs.
-        let (at, size) = (p.at(foot), p.len(size));
-        lineup::opens_card(ui, Rect::from_min_max(at - vec2(size * 0.4, size * 0.8), pos2(at.x + size * 0.4, at.y)), "", "You");
+        // Yours opens your card on a click, as a friend's opens theirs, and
+        // can be picked up.
+        let (at, long) = (p.at(foot), p.len(size));
+        let rect = Rect::from_min_max(at - vec2(long * 0.4, long * 0.8), pos2(at.x + long * 0.4, at.y));
+        let id = ui.scope_id().with("my-buddy");
+        let held_at = ui.data(|d| d.get_temp::<Vec2>(id)).unwrap_or_default();
+        let response = ui.interact(rect.translate(held_at), id, Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Your card"));
+        let screen = ui.clip_rect();
+        let walls = Rect::from_min_max((screen.min - at + vec2(long * 0.4, long)).to_pos2(), (screen.max - at - vec2(long * 0.4, 0.0)).to_pos2());
+        let held = crate::shell::buddy::at_home::picked_up(ui, &response, walls, self.moves);
+        ui.data_mut(|d| d.insert_temp(id, held.0));
+        self.buddy_at(ui, d, seat, chair, foot, size, true, won, own, hop, held);
+        if response.clicked() {
+            lineup::ask_card(ui.ctx(), "");
+        }
     }
 
     /// Your hand, or your hands, the largest thing on the table.
