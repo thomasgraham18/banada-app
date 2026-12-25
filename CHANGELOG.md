@@ -7,6 +7,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- **A new player card for your buddy and every friend:** the buddy stands in a tall neon room, with level, shells, hats and
+  how you met in little rooms under it. A sleeping friend's buddy really sleeps, and Prestige got a button worth pressing.
+  The card's old back with best games and PC details is gone.
+- **Name your buddy anything:** type the name yourself, or take one of three ideas. Mr. Walrus turns down the rude ones.
+
 ## [0.130.0] - 2026-12-24
 
 <!-- release: big -->
@@ -26,13 +32,12 @@ Semantic Versioning.
 - **Emotes at Igloo 21:** right-click your buddy at the solo table for a wheel of eight moves, from a fist pump to a spin and a bow. Click one, or hold, slide and let go.
 
 ### Changed
+- **New level badges:** a neon face for every prestige, in a square frame that gets richer the further you go and lights up at levels 10, 25 and 50. After the last prestige, what's in the envelope has a badge of its own.
 - The game room is down to Igloo 21, Igloo Hold'em and Brick by Brick. The other games are put away for
   more work; your trophies and saves are kept.
-- **A new player card, the same one everywhere:** your buddy in a tall neon room, with its level, shells, hats and how you
-  met in little rooms under it. It opens from Home, the boards, the friends' tables, Game Night and a visiting buddy. A
-  sleeping friend's buddy really sleeps, and Prestige got a button worth pressing.
-- **Name your buddy anything:** type the name yourself, or take one of three ideas. Mr. Walrus turns down the rude ones.
-- **New level badges:** a neon face for every prestige, in a square frame that gets richer the further you go and lights up at levels 10, 25 and 50. After the last prestige, what's in the envelope has a badge of its own.
+- **One player card everywhere:** click your buddy on Home and you get the same card as for a friend, with Pet, Shh,
+  Change name, Hats, How we met and All about under it. The old pop-up is gone.
+- The card also opens from the boards, a friend's buddy visiting you, the friends' tables and Game Night.
 - **New icons:** a neon block for each app, in its own colour. Banada is blue with an igloo, Banada Admin purple with a lookout tower, Banada Panel orange with a server.
   It stands in the corner of each window too.
 
