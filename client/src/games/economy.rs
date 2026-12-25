@@ -251,7 +251,16 @@ pub fn bet_unit(save: &IglooSave) -> Shells {
         return unit;
     }
     let village = two_figures(bricks::minutes_of_work(save, 60).div_rem(u64::from(MAX_BET)).0);
-    village.max(purse_chip(save.shells, save.last_chip))
+    village.min(affordable(save.shells, save.last_chip)).max(purse_chip(save.shells, save.last_chip))
+}
+
+/// The most the village may make a chip: a hundredth of the purse, so that it
+/// always covers twenty of the smallest bets (5 chips), and never under 1.
+/// Stepped like `purse_chip`, and `last` is kept until the purse is a fifth
+/// under what it asks for.
+fn affordable(purse: Shells, last: Shells) -> Shells {
+    let step = chip_step(purse.part(1, 100));
+    if last > step && last <= purse.part(5, 400) { last } else { step }
 }
 
 /// The chip that follows the purse. It goes up in clear steps, and comes down
@@ -296,13 +305,16 @@ pub fn stake_time(chips: u32) -> (u64, &'static str) {
     }
 }
 
-/// Shells a chip of such a buy-in, from this village. 1 for a chips game, and
-/// for a little village, which so pays the flat 25, 50 or 100.
+/// Shells a chip of such a buy-in, from this village, and never over a
+/// hundredth of the purse, so that a small purse can still sit down. 1 for a
+/// chips game, and for a little village or purse, which so pays the flat 25, 50
+/// or 100.
 pub fn pot_unit(save: &IglooSave, chips: u32) -> Shells {
     if chips == 0 {
         return Shells::from(1u32);
     }
-    two_figures(bricks::minutes_of_work(save, stake_time(chips).0).div_rem(u64::from(chips)).0)
+    let village = two_figures(bricks::minutes_of_work(save, stake_time(chips).0).div_rem(u64::from(chips)).0);
+    village.min(two_figures(save.shells.part(1, 100)))
 }
 
 /// The friends' table: put a bet on `round`, out of the purse and into
@@ -821,17 +833,37 @@ mod tests {
     }
 
     #[test]
+    fn a_small_purse_bets_small_whatever_the_village_earns() {
+        let mut s = IglooSave::default();
+        s.bricks.crew = [100; 6];
+        for (purse, chip) in [(0u32, 1u32), (100, 1), (1_000, 10), (10_000, 100)] {
+            s.shells = purse.into();
+            assert_eq!(bet_unit(&s), chip, "{purse}");
+            for chips in [25u32, 50, 100] {
+                assert!(pot_unit(&s, chips) <= Shells::from(chip), "{purse}");
+            }
+        }
+        // Kept while the purse sinks a little, dropped once it is a fifth under.
+        (s.shells, s.last_chip) = (850u32.into(), 10u32.into());
+        assert_eq!(bet_unit(&s), 10u32);
+        s.shells = 790u32.into();
+        assert_eq!(bet_unit(&s), 7u32);
+    }
+
+    #[test]
     fn the_top_bet_grows_to_an_hour_of_the_village() {
         let poor = IglooSave::default();
         assert_eq!(bet_unit(&poor), 1u32);
         let mut s = IglooSave::default();
         s.bricks.crew = [100; 6];
-        let (unit, hour) = (bet_unit(&s), bricks::minutes_of_work(&s, 60));
+        let hour = bricks::minutes_of_work(&s, 60);
+        s.shells = hour;
+        let unit = bet_unit(&s);
         assert!(unit > 1u32);
         let top = unit.times(u64::from(MAX_BET));
         assert!(top <= hour && top.times(10) >= hour.times(9), "{top:?} of {hour:?}");
         // Held, doubled, paid: all in the same chips.
-        s.shells = unit.times(100);
+        (s.shells, s.last_chip) = (unit.times(100), unit);
         assert!(table_bet(&mut s, 7, 50, false) && table_more(&mut s, 7, 50));
         assert_eq!((s.shells, s.total()), (Shells::ZERO, unit.times(100)));
         let held = s.held.unwrap();

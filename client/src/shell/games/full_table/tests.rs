@@ -257,3 +257,28 @@ fn a_chip_is_dragged_to_a_spot_that_takes_it_and_a_bet_off_the_table() {
         assert_eq!(said, Some(drag::Dropped::Peel { place: Place::Middle, at: At::Ring, chip: 5 }));
     }
 }
+
+/// Thomas, 0.120.0: after Mr. Walrus peeked, his card was dealt a second time.
+#[test]
+fn a_peeked_card_is_not_dealt_again() {
+    let mut table = Table::new(1600.0, 1000.0);
+    let places = table.places();
+    let rest = places.dealer_card(2, 1);
+    let mut draw = |scene: &mut Scene, time: f64, lift: Option<f32>| {
+        let mut out = table.ctx.run_ui(Default::default(), |ui| {
+            scene.begin(time, true, &[5]);
+            match lift {
+                Some(lift) => scene.peeked(ui.painter(), &places, 7u32, rest, lift),
+                None => scene.card(ui.painter(), &places, 7u32, rest, None, false),
+            }
+        });
+        out.textures_delta.clear();
+    };
+    let mut scene = Scene::default();
+    draw(&mut scene, 1.0, None);
+    draw(&mut scene, 2.0, None);
+    for i in 1..=20 {
+        draw(&mut scene, 2.0 + f64::from(i) * 0.05, Some(0.5));
+        assert!(!scene.motion.appears(super::motion::key("card-in", 7u32)), "forgotten while peeked, frame {i}");
+    }
+}
