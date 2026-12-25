@@ -435,6 +435,9 @@ enum Up {
 pub struct BuddyUi {
     /// Back after a long while: Home sums it up until "Okay".
     pub welcome: bool,
+    /// What a test has it say on Home.
+    #[cfg(any(test, feature = "ui-testing"))]
+    pub test_words: Option<String>,
     /// Thaw & Order and the trophies, as the shell last worked them out.
     pub talk: crate::shell::games::room::talk::Shown,
     /// Time in its games: the day, when last seen playing, how long so far.
@@ -563,6 +566,8 @@ pub struct BuddyUi {
 impl Default for BuddyUi {
     fn default() -> Self {
         BuddyUi {
+            #[cfg(any(test, feature = "ui-testing"))]
+            test_words: None,
             welcome: false,
             talk: Default::default(),
             together: None,
@@ -1728,6 +1733,12 @@ fn send_to(owner: &str) -> String {
     if owner == "the owner" { "Send a report".to_owned() } else { format!("Send to {owner}") }
 }
 
+/// How tall a speech tag `wide` across is with these words in it.
+fn tag_height(painter: &egui::Painter, wide: f32, words: &str, link: Option<&str>) -> f32 {
+    let galley = painter.layout(words.to_owned(), text(14.0), kit::pal::text(), wide - 24.0);
+    galley.size().y + if link.is_some() { 24.0 } else { 0.0 } + 20.0
+}
+
 /// The mint box with its pointer: the one place Banada says "I". Its
 /// bottom edge stays put and it grows upwards from there. True when its
 /// link (or, with `whole`, the box itself) was clicked.
@@ -1735,8 +1746,7 @@ pub fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: O
     let inner = area.width() - 24.0;
     let painter = ui.painter().clone();
     let galley = painter.layout(words.to_owned(), text(14.0), kit::pal::text(), inner);
-    let link_h = if link.is_some() { 24.0 } else { 0.0 };
-    let height = galley.size().y + link_h + 20.0;
+    let height = tag_height(&painter, area.width(), words, link);
     let rect = Rect::from_min_max(pos2(area.left(), area.bottom() - height), area.right_bottom());
     let mut clicked = false;
     let mut line = kit::pal::mint();
@@ -1753,8 +1763,13 @@ pub fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: O
     }
     painter.rect_filled(rect, kit::radius::BUTTON, kit::look().ground);
     kit::paint::neon_rect(&painter, rect, 1.0, line, 0.5);
-    let top = pos2(tip.x, rect.bottom());
-    painter.add(egui::Shape::line(vec![top - vec2(8.0, 0.0), tip, top + vec2(8.0, 0.0)], Stroke::new(1.0, line)));
+    // The pointer leaves by the foot, or by the side that faces the speaker.
+    let (base, along) = if tip.y >= rect.bottom() {
+        (pos2(tip.x, rect.bottom()), vec2(8.0, 0.0))
+    } else {
+        (pos2(if tip.x < rect.center().x { rect.left() } else { rect.right() }, tip.y), vec2(0.0, 8.0))
+    };
+    painter.add(egui::Shape::line(vec![base - along, tip, base + along], Stroke::new(1.0, line)));
     let at = rect.min + vec2(12.0, 10.0);
     let words_h = galley.size().y;
     painter.galley(at, galley, kit::pal::text());

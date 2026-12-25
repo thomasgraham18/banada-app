@@ -178,7 +178,7 @@ impl Felt {
             let before = show.clone();
             show.apply(step, table);
             let wait = show.wait(step, table);
-            fly::send(&mut self.scene, step, &before, show, table);
+            fly::send(&mut self.scene, step, &before, show, table, banada_core::shells::Shells::ZERO);
             if step == Step::Result {
                 self.result_at = time;
             }
@@ -217,6 +217,7 @@ impl Daily {
         ice::wall(ui.painter(), &places);
         self.felt.scene.walrus(ui.painter(), &places);
         ice::table(ui.painter(), &places);
+        full_table::felt_toys(ui, &places, &mut self.felt.scene, false);
         self.felt.scene.shoe(ui.painter(), &places);
         if self.felt.show.as_ref().is_none_or(|s| s.stage < At::Result && s.hands_at(1).len() < 3) {
             ice::board(ui, &places, false, 1.0);
@@ -225,7 +226,7 @@ impl Daily {
             // What went wrong is said where he speaks.
             Some(problem) => self.trouble_here(ui, &places, problem),
             None => {
-                let says = self.walrus_says(answer, table.as_ref());
+                let says = self.felt.scene.poked().map_or_else(|| self.walrus_says(answer, table.as_ref()), str::to_owned);
                 labels::bubble(ui, &places, &mut self.felt.scene, &says);
             }
         }
@@ -385,6 +386,12 @@ impl Daily {
         } else if lost {
             // A sigh, no more: it is only a game.
             pose.scale = vec2(1.04, 0.92);
+        }
+        if let Some((up, since)) = self.felt.scene.hop() {
+            foot.y -= places.len(up);
+            if since > 0.0 || pose.play.is_none() {
+                pose.play = Some((kit::sprite::Play::Happy, since));
+            }
         }
         let stands = buddy::standing(&d, foot, size);
         art::paint_buddy(ui.painter(), &d, stands, size, pose);
@@ -610,7 +617,7 @@ impl Daily {
 
         if show.stage >= At::Result {
             // Under the day's own count, which stands where the top left is.
-            let at = places.headline(false);
+            let at = places.headline();
             let at = pos2(at.x, places.pick(226.0, 156.0) + places.e);
             labels::headline(ui, places, scene, u64::from(id) * 2 + 1, at, &head_of(table, Money::PLAY), true);
             // It comes up after the result has stood a moment where nothing

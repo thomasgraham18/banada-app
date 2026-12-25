@@ -8,8 +8,9 @@ use banada_ui::{
     buddy as art,
     scene::{self, Layout, Placed, Plate, Plot, Shown, Stage},
     sprite::Pose,
-    village_art,
+    wares,
 };
+use banada_core::village::Decor;
 use eframe::egui::{self, pos2, vec2, Color32, CursorIcon, Painter, Pos2, Rect, RichText, Sense};
 
 use super::super::{aura_time, lineup, standing, village_row};
@@ -169,7 +170,7 @@ pub(super) fn add<'a>(ui: &egui::Ui, stage: &mut Stage<'a>, painter: &Painter, w
     plate.away = !place.here;
     plate.live = place.here && place.doing().is_some();
     (plate.lead, plate.tail) = (marks.lead(), marks.tail());
-    let plate = stage.plate(stage.roof(plot), plate);
+    let plate = stage.plate(name_at(stage.roof(plot), house, &place.spot), plate);
     Person { who, body: Some(body), plate, marks }
 }
 
@@ -178,13 +179,18 @@ fn mounted<'a>(stage: &mut Stage<'a>, plot: Plot, house: Rect, place: &'a lineup
     if !place.spot.iter().any(|d| d.on_igloo()) {
         return;
     }
-    let width = house.width() * 0.9;
-    let over = Rect::from_min_size(pos2(house.center().x - width / 2.0, house.bottom() - width * 44.0 / 84.0), vec2(width, width * 44.0 / 84.0));
     let time = stage.time.filter(|_| place.here);
     stage.add(plot.igloo.moved(0.0, 1.0), move |painter| {
         // A friend's finishes aren't known: theirs are plain.
-        village_row::paint_mounted(painter, &place.spot, over, place.here, time, &Default::default());
+        village_row::paint_mounted(painter, &place.spot, house, place.here, time, &Default::default());
     });
+}
+
+/// Where a friend's name goes: `roof`, or higher, over all of what stands on
+/// their roof.
+fn name_at(roof: Pos2, house: Rect, spot: &[Decor]) -> Pos2 {
+    let top = spot.iter().filter_map(|&d| wares::mounted_top(d, house)).fold(f32::INFINITY, f32::min);
+    pos2(roof.x, roof.y.min(top - house.width() * 0.05))
 }
 
 /// The player's own name over their igloo, `at`.
@@ -239,6 +245,12 @@ fn set_apart(hits: &mut [Rect]) {
 pub(super) fn names(people: &[Person], placed: &[Placed]) -> Vec<Rect> {
     let theirs = people.iter().filter(|p| p.body.is_some());
     theirs.filter_map(|p| placed.get(p.plate)).map(|on| on.rect).filter(Rect::is_positive).collect()
+}
+
+/// Where they and their names are, for what must not lie on them.
+pub(super) fn kept_clear(people: &[Person], placed: &[Placed]) -> Vec<Rect> {
+    let bodies = people.iter().filter_map(|p| p.body);
+    placed.iter().map(|on| on.rect).chain(bodies).filter(Rect::is_positive).collect()
 }
 
 /// Marks, and with `clicks` the clicks and what pointing tells. Returns the key
@@ -302,15 +314,52 @@ pub(super) fn more(ui: &mut egui::Ui, (house, plate): (Rect, usize), rest: &[usi
     picked
 }
 
+/// Where friends' baubles hang on the great spruce, from one to the next.
+const BAUBLES: [(f32, f32); 12] = [
+    (48.0, 28.0),
+    (40.0, 44.0),
+    (56.0, 46.0),
+    (34.0, 66.0),
+    (50.0, 62.0),
+    (64.0, 68.0),
+    (44.0, 54.0),
+    (54.0, 32.0),
+    (34.0, 52.0),
+    (62.0, 52.0),
+    (28.0, 73.0),
+    (57.0, 73.0),
+];
+
 /// A bauble for everyone on the great spruce, drawn in `tree`.
 pub(super) fn baubles(painter: &Painter, tree: Rect, places: &[lineup::Place]) {
-    let [left, top, right, bottom] = village_art::baubles().into_iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, (x, y)| [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]);
+    let [left, top, right, bottom] = BAUBLES.into_iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, (x, y)| [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]);
     // Within the tree's own branches.
     let branches = Rect::from_min_max(tree.lerp_inside(vec2(0.28, 0.24)), tree.lerp_inside(vec2(0.72, 0.8)));
-    for ((x, y), place) in village_art::baubles().into_iter().zip(places) {
+    for ((x, y), place) in BAUBLES.into_iter().zip(places) {
         let at = branches.lerp_inside(vec2((x - left) / (right - left), (y - top) / (bottom - top)));
         let k = tree.width() / 90.0;
         painter.circle_filled(at, 2.6 * k, glow(place).gamma_multiply(0.3));
         painter.circle_filled(at, 1.4 * k, glow(place));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// At any size, the name is over everything that stands on the roof.
+    #[test]
+    fn a_name_is_over_what_is_on_the_roof() {
+        for wide in [40.0, 90.0, 160.0, 400.0] {
+            let house = Rect::from_min_size(pos2(100.0, 200.0), vec2(wide, wide * 0.6));
+            // Where the name went before: just over the dome.
+            let roof = pos2(house.center().x, house.top() - 8.0);
+            assert_eq!(name_at(roof, house, &[]), roof);
+            for d in [Decor::Chimney, Decor::Vane, Decor::Window] {
+                let name = name_at(roof, house, &[d]);
+                let top = wares::mounted_top(d, house).unwrap();
+                assert!(name.y < top, "{d:?} {wide}");
+            }
+        }
     }
 }

@@ -47,7 +47,7 @@ pub(in crate::shell::games) fn after(ready_at: &mut f64, step: Step, wait: f64, 
 
 /// Send what `step` moves: `before` is what lay there, `show` what lies there
 /// now.
-pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &Show, show: &Show, table: &Table) {
+pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &Show, show: &Show, table: &Table, unit: banada_core::shells::Shells) {
     let now = scene.now();
     // A counted win is one moment of its own: no jolt before it, and the
     // count sends what is won.
@@ -118,8 +118,8 @@ pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &
             let f = Flight::new(show.insured[spot].into(), Spot::Purse, Spot::Walrus, now);
             flights.fly(f.widths(Width::both(30.0), Width::SIDE).ms(520.0));
         }
-        Step::Result if show.told => cheer(scene, show, table),
-        Step::Landed => cheer(scene, show, table),
+        Step::Result if show.told => cheer(scene, show, table, unit),
+        Step::Landed => cheer(scene, show, table, unit),
         Step::Result => {}
         Step::Pay => {
             for (h, (hand, was)) in show.hands.iter().zip(&before.hands).enumerate() {
@@ -179,14 +179,14 @@ pub(super) fn counted_sides(show: &Show) -> bool {
 }
 
 /// The blackjacks burst, and he groans, is pleased or nods.
-fn cheer(scene: &mut ft::Scene, show: &Show, table: &Table) {
+fn cheer(scene: &mut ft::Scene, show: &Show, table: &Table, unit: banada_core::shells::Shells) {
     for h in 0..show.hands.len() {
         let natural = show.of(table, h).and_then(|(r, i)| r.hands.get(i)).is_some_and(|h| h.outcome == Some(Outcome::Blackjack));
         if natural {
             scene.celebrate(hand_spot(show, h));
         }
     }
-    let net = super::words::net_of(table);
+    let net = super::words::net_of(table, unit);
     scene.play(match () {
         _ if net > 0 => Clip::Groan,
         _ if net < 0 => Clip::Pleased,

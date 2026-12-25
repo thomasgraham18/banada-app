@@ -226,6 +226,24 @@ fn nothing_goes_over_full_scale() {
 }
 
 #[test]
+fn the_fire_runs_on_from_game_to_game() {
+    let mut mixer = Mixer::new(1);
+    mixer.give("room", flat(8000, 50_000));
+    mixer.set(loud());
+    left(&mut mixer, frames(3.0));
+    let (from, level) = (mixer.room.as_ref().unwrap().start, *left(&mut mixer, 100).last().unwrap());
+    // Igloo 21 is left for another game: not a dip.
+    mixer.set(Levels { room: Some(1.0), ..Levels::default() });
+    assert!(left(&mut mixer, frames(1.0)).iter().all(|s| (s - level).abs() < 0.01));
+    // Switched off and on it is the same one still.
+    mixer.set(Levels::default());
+    assert!(left(&mut mixer, frames(1.5)).last().unwrap().abs() < 0.001);
+    mixer.set(Levels { room: Some(1.0), ..Levels::default() });
+    assert!((left(&mut mixer, frames(3.0)).last().unwrap() - level).abs() < 0.01);
+    assert_eq!(mixer.room.as_ref().unwrap().start, from);
+}
+
+#[test]
 fn a_ceiling_is_there_in_time_and_leaves_the_rest_alone() {
     let mut ceiling = Ceiling::new();
     let sound: Vec<f32> = (0..4000).map(|i| if i % 1000 == 500 { 1.6 } else { 0.4 * (i as f32 * 0.05).sin() }).collect();

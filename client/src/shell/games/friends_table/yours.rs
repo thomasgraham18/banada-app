@@ -61,7 +61,7 @@ impl FriendsTable {
         });
         // Its own move takes the place of the plain happy one.
         let happy = happy.filter(|_| own.is_none_or(|o| o.emote.is_none()) && !self.emotes.moving());
-        felt.my_buddy(ui, answer, faces[seat].as_ref(), happy, own);
+        felt.my_buddy(ui, answer, faces[seat].as_ref(), happy, own, self.anim.scene.hop());
         if felt.bare {
             if chair.bet == 0 {
                 self.bets(ui, felt, desk, answer, time);
@@ -237,7 +237,7 @@ impl FriendsTable {
         let now = self.anim.now();
         if let Some((until, title, line)) = self.anim.called.clone().filter(|c| !ended && now < c.0) {
             let head = labels::Head::new(title, line, labels::Tone::Win);
-            labels::headline(ui, p, &mut self.anim.scene, u64::MAX - answer.round, p.headline(true), &head, false);
+            labels::headline(ui, p, &mut self.anim.scene, u64::MAX - answer.round, p.headline(), &head, false);
             ui.ctx().request_repaint_after(Duration::from_secs_f64(until - now));
         }
     }

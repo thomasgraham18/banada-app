@@ -170,6 +170,7 @@ fn heading(ui: &egui::Ui, layout: &Layout, words: &str) -> f32 {
     let galley = painter.layout_no_wrap(words.to_owned(), kit::script((82.0 * layout.sign_scale).max(34.0)), kit::pal::warm_white());
     kit::paint::glow_galley(painter, corner, &galley, kit::pal::coral_glow());
     let under = corner.y + galley.size().y + 4.0;
+    buddy::village::keep_clear(ui, "home heading", egui::Rect::from_min_size(corner, galley.size()));
     painter.galley(corner, galley, kit::pal::warm_white());
     under
 }
@@ -201,6 +202,7 @@ fn arranging_words(ui: &mut egui::Ui, home: &mut Home, layout: &Layout) {
 fn arrange_button(ui: &mut egui::Ui, home: &mut Home, layout: &Layout) {
     let chevron = (layout.clear_at_foot(MORE.x, 16.0).x, MORE.x);
     let at = Rect::from_center_size(layout.clear_at_right(ARRANGE.x, ARRANGE.y / 2.0 + 10.0, chevron), ARRANGE);
+    buddy::village::keep_clear(ui, "home arrange button", at);
     let mut over = ui.new_child(egui::UiBuilder::new().id_salt("home-arrange-button").max_rect(at));
     over.painter().rect_filled(at, banada_ui::radius::BUTTON, kit::look().surface.gamma_multiply(0.8));
     if kit::secondary_button(&mut over, "Arrange", true) {

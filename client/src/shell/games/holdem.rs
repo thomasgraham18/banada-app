@@ -97,7 +97,7 @@ impl Holdem {
                 modes: if offered { &[("Solo", "Solo"), ("Friends' table", "Friends")] } else { &[] },
                 chosen: usize::from(side == Side::Friends),
                 right: if learning { Some("Skip") } else { (playing && !self.solo.leaving()).then_some("Leave game") },
-                also: None,
+                also: tt::room_sound(desk.settings),
                 save: desk.igloo.get(),
                 note: note.map(|n| (n, kit::pal::muted())),
                 book: None,
@@ -116,7 +116,11 @@ impl Holdem {
                     self.solo.ask_to_leave();
                     ui.ctx().request_repaint();
                 }
-                Some(Top::Also | Top::Book) | None => {}
+                Some(Top::Also(_)) => {
+                    tt::turn_room_sound(desk.settings);
+                    ui.ctx().request_repaint();
+                }
+                Some(Top::Book) | None => {}
             }
             match side {
                 Side::Friends => {

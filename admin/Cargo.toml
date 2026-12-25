@@ -29,6 +29,8 @@ ui-testing = []
 base64 = "0.22"
 # Writes the drawn pictures at the stall's size (`pictures`).
 png = "0.18"
+# Reads the pictures put up for download, to make a small one of each (`previews`).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 banada-core = { path = "../core" }
 mccp-core = { path = "../mccp-core" }
 serde.workspace = true

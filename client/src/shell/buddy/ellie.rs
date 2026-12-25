@@ -29,6 +29,8 @@ pub struct Keeper {
     rubbed: Option<(Instant, f32, bool)>,
     /// The line she says next.
     next: usize,
+    /// Where she was last drawn.
+    seen: Option<Rect>,
 }
 
 /// What she is saying, and the top of her head.
@@ -58,6 +60,10 @@ fn rounds(time: f64) -> (f32, &'static str, f64, bool) {
 }
 
 impl Keeper {
+    pub fn seen(&self) -> Option<Rect> {
+        self.seen
+    }
+
     /// Draw her on the ground of Home's scene, `left` its left edge and `k`
     /// its size; `aside` moves her past whoever lives there.
     pub fn show(&mut self, ui: &mut egui::Ui, left: f32, ground: f32, k: f32, aside: f32, moves: bool) -> Option<Words> {
@@ -91,6 +97,7 @@ impl Keeper {
             smooth::next(ui.ctx());
         }
         let hit = Rect::from_min_max(foot - vec2(11.0, 20.0) * scale, foot + vec2(11.0 * scale, 4.0));
+        self.seen = Some(hit);
         let response = ui.interact(hit, ui.scope_id().with("keeper"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Ellie Mae"));
         if response.clicked() {

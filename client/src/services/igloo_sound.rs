@@ -1,5 +1,7 @@
-//! Igloo 21's own band: the song that never ends, the layers that join when
-//! much is riding, the room, and the sounds of a big win, all mixed here so
+//! The igloo's band. The room (wind and the fire) sounds under every game played
+//! in the igloo and in the game room, one sound that runs on from game to game. The rest is Igloo 21's
+//! own: the song that never ends, the layers that join when
+//! much is riding, and the sounds of a big win, all mixed here so
 //! that they can step back for each other and start on the dot. The table says
 //! what happens; the shell's `tick` says what may be heard.
 //!
@@ -88,11 +90,12 @@ struct Table {
     stakes: usize,
     burn: bool,
     talk: bool,
+    table: bool,
 }
 
 impl Default for Table {
     fn default() -> Table {
-        Table { band: None, levels: Levels::default(), clock: None, since: None, bed: 1.0, stakes: 0, burn: false, talk: false }
+        Table { band: None, levels: Levels::default(), clock: None, since: None, bed: 1.0, stakes: 0, burn: false, talk: false, table: false }
     }
 }
 
@@ -108,6 +111,14 @@ impl Table {
     /// count's hush and fire are over with it.
     fn close(&mut self) {
         (self.band, self.bed, self.burn) = (None, 1.0, false);
+    }
+
+    /// Igloo 21 is left, and the fire goes on: nothing of a win stays with it.
+    fn stand_up(&mut self) {
+        (self.bed, self.burn) = (1.0, false);
+        self.say(Word::Cancel);
+        self.say(Word::Bed(1.0, 0.5));
+        self.say(Word::Burn(false));
     }
 
     fn open(&mut self) {
@@ -185,7 +196,7 @@ pub fn talk(on: bool) {
     });
 }
 
-/// What may be heard at Igloo 21: the volume notch of each, `None` when it may
+/// What may be heard in the igloo: the volume notch of each, `None` when it may
 /// not.
 #[derive(Clone, Copy, Default)]
 pub struct Want {
@@ -193,9 +204,12 @@ pub struct Want {
     pub room: Option<u8>,
     /// The sounds of a big win, with the card and chip sounds.
     pub hits: Option<u8>,
+    /// Igloo 21 is on screen.
+    pub table: bool,
 }
 
-/// Every frame: `None` when Igloo 21 is not on screen.
+/// Every frame: `None` when neither the game room nor a game of the igloo is on
+/// screen.
 pub fn tick(ctx: &egui::Context, want: Option<Want>) {
     let now = ctx.input(|i| i.time);
     TABLE.with_borrow_mut(|t| {
@@ -216,6 +230,9 @@ pub fn tick(ctx: &egui::Context, want: Option<Want>) {
             room: want.room.filter(|_| ROOM.is_some()).map(share),
             hits: want.hits.filter(|_| !IGLOO21.is_empty()).map(share),
         };
+        if std::mem::replace(&mut t.table, want.table) && !want.table {
+            t.stand_up();
+        }
         let changed = std::mem::replace(&mut t.levels, levels) != levels;
         if song.is_none() && levels.room.is_none() && levels.hits.is_none() {
             t.close();
@@ -227,17 +244,18 @@ pub fn tick(ctx: &egui::Context, want: Option<Want>) {
     });
 }
 
-/// Unpacks the recordings, those of a win first, until nobody wants them.
+/// Unpacks the recordings, the fire and those of a win first, until nobody wants
+/// them.
 fn unpack(give: &Sender<(&'static str, Song)>) {
     let long = |name: &str| name == "song" || name.starts_with("layer-");
     let send = |name, song: Option<Song>| song.is_none_or(|song| give.send((name, song)).is_ok());
+    if !send("room", ROOM.and_then(decode).map(place_sounds::seamless)) {
+        return;
+    }
     for &(name, bytes) in IGLOO21.iter().filter(|s| !long(s.0)) {
         if !send(name, decode(bytes)) {
             return;
         }
-    }
-    if !send("room", ROOM.and_then(decode).map(place_sounds::seamless)) {
-        return;
     }
     // The song after its layers, as it starts with those that are there.
     for name in ["layer-pulse", "layer-ice", "song"] {
@@ -246,6 +264,19 @@ fn unpack(give: &Sender<(&'static str, Song)>) {
             return;
         }
     }
+}
+
+/// The band with everything unpacked: for `balance`.
+#[cfg(test)]
+pub fn rehearsal() -> Option<Mixer> {
+    if !has_song() {
+        return None;
+    }
+    let (give, given) = mpsc::channel();
+    unpack(&give);
+    let mut mixer = Mixer::new(21);
+    given.try_iter().for_each(|(name, song)| mixer.give(name, song));
+    Some(mixer)
 }
 
 /// Passes on one word. `played`: how much of the mixer's frames has been

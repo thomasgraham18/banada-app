@@ -73,6 +73,8 @@ pub(in crate::shell::games) struct Show {
     pub insured: [u32; 3],
     /// The chips that have left the purse for the table.
     pub taken: u64,
+    /// The half chips of insurance among them (see `rules::Round::half`).
+    pub taken_halves: u32,
     /// A side bet's win is being said.
     pub side_head: bool,
     /// He has looked at the corner of his hidden card.
@@ -145,6 +147,11 @@ pub(in crate::shell::games) fn chips_taken(table: &Table) -> u64 {
         .sum()
 }
 
+/// The half chips insurance took on top of its whole ones.
+pub(in crate::shell::games) fn halves_taken(table: &Table) -> u32 {
+    table.rounds().filter(|r| r.insured > 0).map(rules::Round::insurance_halves).sum()
+}
+
 /// All the chips that come back, once the table is over.
 pub(in crate::shell::games) fn chips_back(table: &Table) -> u64 {
     if !table.over() {
@@ -168,6 +175,25 @@ pub(in crate::shell::games) fn home(round: &Round, hand: usize) -> u32 {
         Some(Outcome::Blackjack) => n + n * 3 / 2,
         Some(Outcome::Lose | Outcome::Bust) | None => 0,
     }
+}
+
+/// A win's whole chips, which is what gets counted up: never past what is paid.
+pub(in crate::shell::games) fn whole_chips(gain: rules::Gain) -> u64 {
+    u64::try_from((2 * gain.shells + gain.halves).div_euclid(2)).unwrap_or(0)
+}
+
+/// What a paid pile of `pile` chips is really worth, where a half chip is in it.
+pub(in crate::shell::games) fn exact_pile(round: &Round, hand: usize, pile: u32, unit: banada_core::shells::Shells) -> Option<banada_core::shells::Shells> {
+    if !round.half || stake_of(round) % 2 == 0 || pile != home(round, hand) {
+        return None;
+    }
+    let whole = match round.hands.get(hand)?.outcome {
+        Some(Outcome::Blackjack) => pile,
+        // Its pile is rounded up to a whole chip.
+        Some(Outcome::Surrender) => pile - 1,
+        _ => return None,
+    };
+    Some(rules::in_shells(whole.into(), unit) + rules::half_chip(unit))
 }
 
 /// What insurance brings back.
@@ -200,7 +226,7 @@ impl Show {
 
     /// The table is clear: nothing of this hand is shown any more.
     pub fn cleared(table: &Table) -> Show {
-        Show { started: true, taken: chips_taken(table), stage: Stage::Cleared, ..Show::default() }
+        Show { started: true, taken: chips_taken(table), taken_halves: halves_taken(table), stage: Stage::Cleared, ..Show::default() }
     }
 
     /// His hidden card lies open.
@@ -220,7 +246,7 @@ impl Show {
 
     /// Is this round's win one to be counted up?
     pub fn counts(&self, table: &Table) -> bool {
-        self.counted && table.over() && table.rounds().any(|r| matches!(r.stake, Stake::Shells(_))) && table.gain().shells > 0
+        self.counted && table.over() && table.rounds().any(|r| matches!(r.stake, Stake::Shells(_))) && whole_chips(table.gain()) > 0
     }
 
     /// Is he still turning his cards in the hush?
@@ -401,6 +427,7 @@ impl Show {
                 let cost = round_at(table, spot).map_or(0, |r| r.insured);
                 self.insured[spot] = cost;
                 self.taken += u64::from(cost);
+                self.taken_halves += round_at(table, spot).map_or(0, rules::Round::insurance_halves);
             }
             Step::Walrus => self.stage = Stage::Walrus,
             Step::Lift if self.stage == Stage::Walrus => self.stage = Stage::Lift,

@@ -374,7 +374,8 @@ fn table_pay(save: &mut IglooSave, held: Held, over: &Settled) {
     save.shells += in_shells(left, held.unit);
     // A bet for fun holds nothing.
     if held.shells > 0 {
-        crate::games::stats::tonight(save, left as i64 - i64::from(held.shells), held.unit);
+        let net = left as i64 - i64::from(held.shells);
+        crate::games::stats::tonight(save, (net >= 0, in_shells(net.unsigned_abs(), held.unit)));
     }
     if over.bonus {
         table_bonus(save);
@@ -468,7 +469,7 @@ fn table_pay_late(save: &mut IglooSave, held: Held, over: &Settled) {
         save.shells = save.shells.checked_sub(late.lost).unwrap_or(Shells::ZERO);
     }
     if held.shells > 0 {
-        crate::games::stats::tonight(save, net, held.unit);
+        crate::games::stats::tonight(save, (net >= 0, amount));
     }
     if over.bonus {
         late.won += table_bonus(save);

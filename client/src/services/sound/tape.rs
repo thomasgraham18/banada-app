@@ -10,12 +10,16 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::{AtomicUsize, Ordering},
-        Arc, Mutex, OnceLock,
+        Mutex, OnceLock,
     },
     time::{Duration, Instant},
 };
+#[cfg(not(test))]
+use std::sync::Arc;
 
-use super::{Song, BLOCK};
+#[cfg(not(test))]
+use super::Song;
+use super::BLOCK;
 
 /// The mixer is kept this far ahead, as on Windows.
 const AHEAD: u64 = 4 * BLOCK as u64;
@@ -47,6 +51,7 @@ impl Tape {
         }
     }
 
+    #[cfg(not(test))]
     fn keep(&self, song: &Song, from: usize) -> Option<String> {
         let name = format!("{}.raw", self.files.fetch_add(1, Ordering::Relaxed));
         let pcm = song.pcm.get(from..)?;
@@ -59,7 +64,8 @@ fn bytes(pcm: &[i16]) -> Vec<u8> {
     pcm.iter().flat_map(|s| s.to_le_bytes()).collect()
 }
 
-/// What plays one sound at a time.
+/// What plays one sound at a time. (The tests have their own: `services/tape.rs`.)
+#[cfg(not(test))]
 pub struct Player {
     tape: &'static Tape,
     output: usize,
@@ -67,6 +73,7 @@ pub struct Player {
     playing: Option<(Instant, f64, Option<f64>)>,
 }
 
+#[cfg(not(test))]
 impl Player {
     pub fn open() -> Option<Player> {
         tape().map(|tape| Player { tape, output: tape.outputs.fetch_add(1, Ordering::Relaxed), playing: None })
@@ -104,6 +111,7 @@ impl Player {
     }
 }
 
+#[cfg(not(test))]
 impl Drop for Player {
     fn drop(&mut self) {
         self.stop();

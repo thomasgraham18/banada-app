@@ -249,21 +249,27 @@ fn mark(n: &Now, out: &mut Lights) {
     }
 }
 
+/// The ribbon `u` of the way up, `ph` round in its sway: where it is, how much
+/// of its height shows there, and whether it is in front.
+fn ribbon_at(Stand { foot, r, h }: Stand, ph: f32, u: f32) -> (Pos2, f32, bool) {
+    let a = 1.95 + u * TAU * 1.12 + 0.22 * (2.0 * ph).sin();
+    let out = r * (1.55 - 0.25 * u) + 0.02 * h * (3.0 * PI * u + 3.0 * ph).sin();
+    let y = foot.y - 0.05 * h - u * 0.98 * h + 0.025 * h * (5.0 * u + 4.0 * ph).sin();
+    // Nothing of the band at its turns, left and right, where it would
+    // stand edge-on and end in a straight upright edge: only the hem goes round.
+    let full = (PI * u).sin().max(0.0).powf(0.8) * ease(a.sin().abs() * 1.25);
+    // Higher than its chest it only passes behind: nothing may cross the face.
+    // Nearly flat: more of a dip and the hem turns in a sharp point.
+    (pos2(foot.x + out * a.cos(), y + out * 0.07 * a.sin()), full, a.sin() > 0.0 && u < 0.45)
+}
+
 /// One band of northern light, winding up round it.
 fn ribbon(n: &Now, out: &mut Lights) {
     const MANY: usize = 110;
-    let Stand { foot, r, h } = n.at;
+    let Stand { h, .. } = n.at;
     let ph = n.turn(10.0) * TAU;
     let high = h * (0.19 + 0.15 * n.f);
-    // Where it is, how much of its height shows there, and whether it is in front.
-    let at = |u: f32| {
-        let a = 1.95 + u * TAU * 1.12 + 0.22 * (2.0 * ph).sin();
-        let out = r * (1.55 - 0.25 * u) + 0.02 * h * (3.0 * PI * u + 3.0 * ph).sin();
-        let y = foot.y - 0.05 * h - u * 0.98 * h + 0.025 * h * (5.0 * u + 4.0 * ph).sin();
-        let full = (PI * u).sin().max(0.0).powf(0.8) * (0.16 + 0.84 * (a + 0.25).sin().abs().powf(0.7));
-        // Higher than its chest it only passes behind: nothing may cross the face.
-        (pos2(foot.x + out * a.cos(), y + out * 0.2 * a.sin()), full, a.sin() > 0.0 && u < 0.45)
-    };
+    let at = |u: f32| ribbon_at(n.at, ph, u);
     let mut start = 0;
     while start < MANY {
         let front = at((start as f32 + 0.5) / MANY as f32).2;
@@ -280,7 +286,7 @@ fn ribbon(n: &Now, out: &mut Lights) {
             let folds = 0.72 + 0.28 * (u * 55.0 - 14.0 * ph).sin();
             let k = (0.18 + 0.60 * n.f) * folds * taper;
             for (row, (up, by)) in rows.iter_mut().zip([(-0.04, 0.0), (0.04, 1.0), (0.55, 0.5), (1.0, 0.0)]) {
-                row.push((low - vec2(0.0, up * high * full), c, k * by));
+                row.push((low - vec2(0.0, up * high * full), c, k * by * full.sqrt()));
             }
             hem.push((low, n.wide(0.006) * (1.0 + 0.6 * n.f), c, ((0.34 + 0.62 * n.f) * taper * 1.3).min(1.0)));
         }
@@ -314,6 +320,10 @@ fn companion(n: &Now, out: &mut Lights) {
             if side == front {
                 run.push(place);
             } else {
+                // Up to the first place on the other side, so nothing is missing between the two.
+                if !run.is_empty() {
+                    run.push(place);
+                }
                 neon(mesh, n.ink, &run);
                 run.clear();
             }
@@ -471,6 +481,25 @@ mod tests {
 
     fn lit(p: &[u8]) -> u64 {
         p.chunks(4).map(|p| u64::from(p[3])).sum()
+    }
+
+    /// Where the ribbon turns back beside a buddy only its thin line goes round:
+    /// the band there would end in a straight upright edge next to the face.
+    #[test]
+    fn the_ribbon_has_no_band_where_it_turns() {
+        let at = Stand { foot: pos2(0.0, 0.0), r: 100.0, h: 300.0 };
+        let mut turns = 0;
+        for sway in 0..20 {
+            let place = |i: i32| ribbon_at(at, sway as f32 / 20.0 * TAU, i as f32 / 2000.0);
+            for i in 1..2000 {
+                let (before, here, after) = (place(i - 1).0.x, place(i), place(i + 1).0.x);
+                if (here.0.x - before) * (after - here.0.x) < 0.0 {
+                    turns += 1;
+                    assert!(here.1 < 0.05, "{} of the band where it turns", here.1);
+                }
+            }
+        }
+        assert!(turns >= 40, "only {turns} turns looked at");
     }
 
     #[test]
