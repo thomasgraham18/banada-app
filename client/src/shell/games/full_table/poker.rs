@@ -132,13 +132,13 @@ impl Places {
         } else {
             pos2(cx + (rx - p(112.0, 90.0)).min(p(540.0, 330.0)), p(682.0, 440.0) + row(0.42, 0.42, 0.0))
         };
-        // A tall table's top row is full once Leave game is in it, so the key
-        // for the list stands to the right of the pot, under the headline.
         let pot = q(424.0, 273.0, 350.0) + row(0.38, 0.38, 0.22);
-        let hands = if tall { pos2(cx + 86.0, pot + 35.0) } else { pos2(cx + p(196.0, 126.0), p(554.0, 351.0) + row(0.47, 0.47, 0.0)) };
         let me = if tall { pos2(cx + 218.0, 660.0 + row(0.0, 0.0, 0.55)) } else { pos2(print.x, p(856.0, 584.0) + row(0.8, 0.8, 0.0)) };
         let left = cx - rx + 8.0;
         let top = q(522.0, 352.0, 516.0) + row(0.3, 0.3, 0.28);
+        // A tall table's top row is full once Leave game is in it, so the key
+        // for the list stands in your column, over "Restack".
+        let hands = if tall { pos2(left + 4.0 + 39.0, top - 22.0) } else { pos2(cx + p(196.0, 126.0), p(554.0, 351.0) + row(0.47, 0.47, 0.0)) };
         let step = rack - p(74.0, 52.0);
         let part = |right: f32, from: f32, to: f32| Some(Rect::from_min_max(pos2(left, from), pos2(right, to)));
         let (felt, felt_d) = if tall {
@@ -281,7 +281,11 @@ impl Places {
     /// The box of a buddy's picture, its feet at `seat.buddy`; `paint_buddy`
     /// takes `poker_painted` of it.
     pub fn seat_picture(&self, at: usize) -> Rect {
-        picture(self.poker_seat(at).buddy, self.pick(114.0, 68.0))
+        let (seat, wide) = (self.poker_seat(at), self.pick(114.0, 68.0));
+        // Where the name comes at once under the feet, it stands higher, so
+        // that no paw or tail lies on the name.
+        let lift = if seat.name.y - seat.buddy.y < wide / 4.0 { self.pick(10.0, 7.0) } else { 0.0 };
+        picture(seat.buddy - vec2(0.0, lift), wide)
     }
 
     /// Your own buddy's picture (it looks to the left).

@@ -42,8 +42,11 @@ pub(super) fn centred(ui: &egui::Ui, places: &Places, mid: egui::Pos2, wide: f32
 impl Table {
     pub(super) fn seats(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input) {
         let lobby = matches!(input.phase, Phase::Lobby { .. });
+        // Before and after a game no cards lie on the table.
+        let over = matches!(input.phase, Phase::Over { .. });
+        let cardless = lobby || over;
         let me = self.seat_of_mine(input);
-        let open_hands = !lobby && (0..SEATS).any(|c| !self.show.open(c).is_empty());
+        let open_hands = !cardless && (0..SEATS).any(|c| !self.show.open(c).is_empty());
         let mut chats = Vec::new();
         for (chair, seat) in input.chairs.iter().enumerate() {
             let Some(at) = place_of(me, chair) else { continue };
@@ -51,7 +54,7 @@ impl Table {
                 Chair::Empty => {}
                 Chair::Open => free(ui, places, at),
                 Chair::Taken(who) => {
-                    let gone = !lobby && who.placed.is_some() && self.show.dealt(chair) == 0;
+                    let gone = !lobby && who.placed.is_some() && (over || self.show.dealt(chair) == 0);
                     self.buddy(ui, places, input, chair, at, who, gone);
                     if gone {
                         continue;
@@ -61,7 +64,7 @@ impl Table {
                     if !open_hands {
                         spot::seat_ring(ui.painter(), places, at, turn, clock);
                     }
-                    if !lobby {
+                    if !cardless {
                         self.hand(ui, places, chair, at, who);
                     }
                     if let Some((words, since)) = &who.said {
@@ -72,7 +75,7 @@ impl Table {
                 }
             }
         }
-        if !lobby {
+        if !cardless {
             self.button(ui, places, input);
         }
         self.own_buddy(ui, places, input, &mut chats);
@@ -120,7 +123,7 @@ impl Table {
 
     /// The bet lying before a buddy.
     pub(super) fn bets(&mut self, ui: &egui::Ui, places: &Places, input: &Input) {
-        if matches!(input.phase, Phase::Lobby { .. }) {
+        if !matches!(input.phase, Phase::Hand) {
             return;
         }
         let me = self.seat_of_mine(input);
@@ -135,8 +138,7 @@ impl Table {
 
     #[allow(clippy::too_many_arguments)]
     fn buddy(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input, chair: usize, at: usize, who: &Who, gone: bool) {
-        let lobby = matches!(input.phase, Phase::Lobby { .. });
-        let dim = gone || who.away || !lobby && self.show.folded(chair);
+        let dim = gone || who.away || matches!(input.phase, Phase::Hand) && self.show.folded(chair);
         let picture = places.seat_picture(at);
         if let Some(d) = &who.look {
             self.paint(ui, places, picture, who, d, picture.center().x < places.cx, if dim { 0.42 } else { 1.0 });

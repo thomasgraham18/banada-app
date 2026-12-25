@@ -4,7 +4,7 @@
 
 use banada_core::blackjack::{self as rules, Card};
 use banada_ui as kit;
-use eframe::egui::{self, epaint::Shadow, pos2, text::LayoutJob, vec2, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, epaint::Shadow, pos2, text::LayoutJob, vec2, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 
 use super::{
     draw::{self, ink, rgb, rgba, Xf},
@@ -151,14 +151,20 @@ impl Head {
 
 /// The result, its top middle at `top` (units), popping up. `aside`: large,
 /// beside the table (solo); else in the middle of it. `id`: a new one pops
-/// anew.
-pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, top_at: Pos2, head: &Head, aside: bool) {
+/// anew. Says where it stands.
+///
+/// Poker's is smaller, as its drawing's: it stands between the shared cards
+/// and yours. It never takes a second line, and its quiet one (`!aside`) is
+/// the same box in calm letters.
+pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, top_at: Pos2, head: &Head, aside: bool) -> Rect {
     let painter = ui.painter();
     let tone = head.tone();
     let calm = tone == Tone::Lose;
+    let poker = places.poker.is_some();
     // A friends' table loss is one quiet line.
-    let quiet = calm && !aside;
+    let quiet = calm && !aside && !poker;
     let size = match () {
+        _ if poker => places.pick(27.0, 17.0),
         _ if aside => places.pick(30.0, 19.0),
         _ if quiet => places.pick(15.0, 12.0),
         _ if tone == Tone::Win => places.pick(32.0, 21.0),
@@ -166,15 +172,27 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
     };
     let color = match tone {
         Tone::Win => ink::MINT,
+        Tone::Lose if poker && !aside => ink::WARM,
         Tone::Lose => ink::CORAL,
         Tone::Even => ink::CYAN,
     };
     let most = places.len(places.pick(560.0, 380.0));
-    let spaced = |words: &str, size: f32, spacing: f32, color: Color32| {
-        let font = kit::mono_bold(places.label(size));
-        let mut job = kit::spaced_job(&words.to_uppercase(), font.clone(), color, spacing);
+    // Poker's lines are made smaller rather than broken in two.
+    let lay = |words: &str, size: f32, font: &dyn Fn(f32) -> FontId, spacing: f32, color: Color32| {
+        let mut job = kit::spaced_job(words, font(size), color, spacing);
+        job.wrap.max_width = if poker { f32::INFINITY } else { most };
+        let galley = painter.layout_job(job);
+        if !poker || galley.size().x <= most {
+            return galley;
+        }
+        let mut job = kit::spaced_job(words, font(size * most / galley.size().x * 0.98), color, spacing);
         job.wrap.max_width = most;
+        job.wrap.max_rows = 1;
+        job.wrap.break_anywhere = true;
         painter.layout_job(job)
+    };
+    let spaced = |words: &str, size: f32, spacing: f32, color: Color32| {
+        lay(&words.to_uppercase(), size, &|size| kit::mono_bold(places.label(size)), spacing, color)
     };
     let title = spaced(&head.title, size, 0.06, color);
     let amount_size = if aside { places.pick(28.0, 19.0) } else { size };
@@ -182,16 +200,20 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
         painter.layout_no_wrap(head.amount.clone(), kit::mono_bold(places.label(amount_size)), ink::MUTED)
     });
     let under = (!head.under.is_empty()).then(|| {
-        let size = if aside { places.pick(16.0, 12.0) } else if quiet { places.pick(13.0, 11.0) } else { places.pick(15.0, 12.0) };
-        let mut job = kit::spaced_job(&head.under, kit::text_medium(places.font(size)), if quiet { ink::BODY } else { ink::TEXT }, 0.0);
-        job.wrap.max_width = most;
-        painter.layout_job(job)
+        let size = match () {
+            _ if poker => places.pick(15.0, 12.0),
+            _ if aside => places.pick(16.0, 12.0),
+            _ if quiet => places.pick(13.0, 11.0),
+            _ => places.pick(15.0, 12.0),
+        };
+        lay(&head.under, size, &|size| kit::text_medium(places.font(size)), 0.0, if quiet { ink::BODY } else { ink::TEXT })
     });
     let gap = places.len(10.0);
     let first_wide = title.size().x + amount.as_ref().map_or(0.0, |a| gap + a.size().x);
     let first_high = title.size().y.max(amount.as_ref().map_or(0.0, |a| a.size().y));
-    let under_gap = places.len(places.pick(7.0, 4.0));
+    let under_gap = places.len(if poker { places.pick(3.0, 1.0) } else { places.pick(7.0, 4.0) });
     let (pad_x, pad_y) = match () {
+        _ if poker => places.pick((26.0, 6.0), (14.0, 4.0)),
         _ if aside => places.pick((30.0, 14.0), (16.0, 8.0)),
         _ if quiet => places.pick((14.0, 7.0), (9.0, 4.0)),
         _ if tone == Tone::Win => places.pick((32.0, 13.0), (18.0, 7.0)),
@@ -209,6 +231,7 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
     let mut shapes = Vec::new();
     let (edge, edge_wide, fill) = match tone {
         Tone::Win => (ink::MINT, 2.0, rgba(0x070b_1ff2)),
+        Tone::Lose if poker && !aside => (ink::LINE, 1.0, rgba(0x070b_1ff2)),
         Tone::Lose if aside => (rgba(0xff8a_7a80), 1.0, rgba(0x070b_1ff2)),
         Tone::Lose => (Color32::TRANSPARENT, 0.0, rgba(0x070b_1fcc)),
         Tone::Even => (ink::LINE, 1.0, rgba(0x070b_1ff2)),
@@ -245,6 +268,7 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
     if !head.under.is_empty() {
         top::named(ui, area, &head.under);
     }
+    area
 }
 
 /// What Mr. Walrus says, in its bubble; new words pop up.

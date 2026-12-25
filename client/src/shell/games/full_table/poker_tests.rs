@@ -41,7 +41,8 @@ fn the_layout_is_the_drawings() {
     close("room", &[p.yb, p.rim, p.arch, p.arch_h, p.wal, p.cy, p.ry], &[158.2857, 15.0, 96.0, 108.0, 0.36, 182.2857, 752.5714]);
     close("middle", &[o.board, o.bw, o.bgap, o.pot, o.pot_d, o.head], &[188.2857, 56.0, 7.0, 368.2286, 44.0, 304.0857]);
     close("yours", &[o.mine, o.cw, o.cgap, o.ring.x, o.ring.y, o.r, p.rack, o.d, o.gap, o.lo, o.lo_h], &[464.8571, 72.0, 6.0, 158.0, 516.8571, 33.0, 766.3714, 47.0, 60.0, 837.6571, 40.0]);
-    close("round", &[o.hands.x, o.hands.y, o.print.x, o.print.y, o.me.x, o.me.y, o.side[0], o.side[1]], &[386.0, 403.2286, 350.0, 629.2857, 518.0, 705.5714, 408.5714, 561.5143]);
+    // "Hands" is ours: the drawing has it in the top row, which is full here.
+    close("round", &[o.hands.x, o.hands.y, o.print.x, o.print.y, o.me.x, o.me.y, o.side[0], o.side[1]], &[79.0, 517.2, 350.0, 629.2857, 518.0, 705.5714, 408.5714, 561.5143]);
     let felt: Vec<f32> = o.felt.into_iter().flatten().flat_map(|r| [r.min.x, r.max.x, r.min.y, r.max.y]).collect();
     close("felt", &felt, &[36.0, 115.0, 539.2, 632.3714, 36.0, 200.0, 632.3714, 672.3714, 36.0, 264.0, 672.3714, 714.3714]);
     close("felt chip", &[o.felt_d], &[38.0]);
@@ -258,4 +259,126 @@ fn keys_answer_their_letters_and_the_pointer() {
         got.push(t.frame(events, false).2);
     }
     assert_eq!(got, [false, false, true]);
+}
+
+/// The window's sizes, and what is left of them under the title bar.
+fn pages() -> impl Iterator<Item = (f32, f32)> {
+    PAGES.into_iter().chain([(1280.0, 720.0)]).flat_map(|(w, h)| [(w, h), (w, h - 36.0)])
+}
+
+/// Everything painted, one frame.
+fn drawn<T>(w: f32, h: f32, mut draw: impl FnMut(&mut egui::Ui, &Places, &mut Scene) -> T) -> T {
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let places = at(w, h);
+    let mut scene = Scene::default();
+    let input = egui::RawInput { screen_rect: Some(places.rect), ..Default::default() };
+    let mut got = None;
+    let mut out = ctx.run_ui(input, |ui| {
+        scene.begin(0.0, false, &values(20));
+        got = Some(draw(ui, &places, &mut scene));
+    });
+    out.textures_delta.clear();
+    got.expect("drawn")
+}
+
+#[test]
+fn the_result_stands_clear_between_the_shared_cards_and_yours() {
+    use crate::shell::games::full_table::labels::{self, Head, Tone};
+    let names = "NorthernL\u{2026}";
+    let heads = [
+        (Head::new("You win 6,000", "Everyone else folded", Tone::Win), true),
+        (Head::new("You lose 6,000", format!("{names}\u{2019}s higher two pair beats yours"), Tone::Lose), true),
+        (Head::new(format!("{names} and {names} win"), format!("Main pot: {names}. Side pot: {names} and {names}"), Tone::Lose), false),
+        (Head::new("Even", "The pot is shared", Tone::Even), true),
+        (Head::new("You finish 2nd", "7.5M shells", Tone::Even), true),
+        (Head::new("You win the game", "22.5M shells", Tone::Win), true),
+    ];
+    let mut wrong = Vec::new();
+    for (w, h) in pages() {
+        for (head, aside) in &heads {
+            let (places, area) = drawn(w, h, |ui, places, scene| (*places, labels::headline(ui, places, scene, 1, places.headline(true), head, *aside)));
+            let lift = places.pick(8.0, 5.0);
+            // A card that won stands higher than it lies.
+            let cards = |r: Rect| places.area(r.translate(vec2(0.0, -lift)).union(r));
+            let mut others: Vec<(String, Rect)> = (0..5).map(|k| (format!("board {k}"), cards(places.board_card(k)))).collect();
+            others.extend((0..2).map(|c| (format!("card {c}"), cards(places.my_card(c)))));
+            others.push(("hands".into(), places.area(places.hands_key())));
+            others.push(("ring".into(), places.area(places.your_ring_box())));
+            for (name, other) in others {
+                // Clear air, not merely apart.
+                if area.expand(places.len(2.0)).intersects(other) {
+                    wrong.push(format!("{w}x{h}: {:?} {area:?} is at {name} {other:?}", head.title));
+                }
+            }
+            assert!(places.rect.contains_rect(area), "{w}x{h}: off the page");
+        }
+    }
+    wrong.dedup();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// How far below its feet a buddy's picture has anything, and how large it is
+/// painted: both against the size it is painted for, the worst of its ages.
+fn reaches_down(species: banada_core::buddy::Species) -> f32 {
+    use banada_core::buddy::{Buddy, Glow, Stage, Temper};
+    let buddy = Buddy { species, glow: Glow::Violet, accent: Glow::Amber, temper: Temper::Nosy, aura: None };
+    let mut most = 0.0f32;
+    for stage in Stage::ALL {
+        let d = kit::buddy::Dressed { stage, ..kit::buddy::Dressed::plain(buddy) };
+        let side = kit::buddy3d::side(&d, 120.0);
+        let (rgba, square) = kit::buddy3d::picture(&d, side, false, None).expect("a picture");
+        let row = rgba.as_chunks::<4>().0.iter().rposition(|p| p[3] > 127).expect("painted") / side as usize;
+        // The square stands in the middle; its feet are 104 of 120 down it.
+        let feet = (side as f32 - square) / 2.0 + square * 104.0 / 120.0;
+        let grown = 0.65 + 0.35 * d.relative_size().min(1.0);
+        most = most.max((row as f32 + 1.0 - feet) / square * (0.92 / kit::buddy3d::tall(&d)).min(1.0) * grown);
+    }
+    most
+}
+
+#[test]
+fn a_buddys_name_stands_clear_under_its_picture() {
+    let worst = banada_core::buddy::Species::ALL.iter().map(|&s| reaches_down(s)).fold(0.0f32, f32::max);
+    for (w, h) in PAGES {
+        let p = at(w, h);
+        for i in 0..6 {
+            let (picture, name) = (p.seat_picture(i), p.seat_name(i));
+            let (foot, size) = p.poker_painted(picture);
+            let lowest = foot.y + worst * size;
+            // The far edge's names are a hand of cards further down.
+            assert!(lowest + 1.0 <= name.top(), "{w}x{h} place {i}: {lowest} on a name at {}", name.top());
+        }
+    }
+}
+
+#[test]
+fn his_long_lines_end_above_the_card_box_and_clear_of_the_purse() {
+    use crate::shell::games::full_table::{labels, shoe};
+    let lines = [
+        "Every bet is in the pot now. Best hand wins it.",
+        "Leave this game? It counts as finishing last.",
+        "NorthernL\u{2026} raised. 2,000 to stay in.",
+        "I\u{2019}d fold. Too dear for that hand.",
+        "Blinds go up. Bigger chips, too.",
+    ];
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    for (w, h) in pages() {
+        for line in lines {
+            let places = at(w, h);
+            let mut scene = Scene::default();
+            let input = egui::RawInput { screen_rect: Some(places.rect), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                scene.begin(0.0, false, &values(20));
+                labels::bubble(ui, &places, &mut scene, line);
+            });
+            let painted: Vec<Rect> = out.shapes.iter().map(|s| s.shape.visual_bounding_rect()).filter(|r| r.is_positive()).collect();
+            out.textures_delta.clear();
+            let bubble = painted.into_iter().fold(Rect::NOTHING, Rect::union);
+            assert!(places.rect.contains_rect(bubble.shrink(1.0)), "{w}x{h}: {line} off the page");
+            assert!(bubble.bottom() <= places.at(pos2(0.0, shoe::top(&places))).y + 1.0, "{w}x{h}: {line} on the box");
+            assert!(bubble.top() >= places.at(places.purse).y + places.len(places.pick(14.0, 12.0)) - 1.0, "{w}x{h}: {line} in the purse");
+        }
+    }
 }

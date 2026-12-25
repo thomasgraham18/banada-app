@@ -419,7 +419,13 @@ impl SoloTable {
         std::array::from_fn(|i| {
             let Some(pal) = seats.get(i).and_then(Option::as_ref) else { return Chair::Empty };
             let manner = self.manners[i].clone();
-            let placed = solo.and_then(|s| s.out.iter().position(|&o| o == i)).map(|k| players.saturating_sub(k as u32));
+            let left = |seat: usize| self.drawn.as_ref().map_or(0, |(v, _)| v.seats[seat].stack);
+            let placed = match solo.filter(|s| s.over()) {
+                // Who went out in the last hand is only in the finishing places.
+                Some(s) if left(i) == 0 => s.places.iter().position(|&o| o == i).map(|k| k as u32 + 1),
+                _ => None,
+            };
+            let placed = placed.or_else(|| solo.and_then(|s| s.out.iter().position(|&o| o == i)).map(|k| players.saturating_sub(k as u32)));
             let (name, look) = if i == ME { (desk.name(), desk.dressed()) } else { (pal.name.clone(), pal.dressed()) };
             Chair::Taken(Box::new(Who { name, look: Some(look), gesture: manner.gesture, reaction: manner.reaction, said: manner.said, placed, ..Who::default() }))
         })

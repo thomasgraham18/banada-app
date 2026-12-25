@@ -89,11 +89,11 @@ impl Table {
 
     /// The shared cards, and where the next ones go.
     pub(super) fn board(&mut self, ui: &egui::Ui, places: &Places, input: &Input) {
-        let lobby = matches!(input.phase, Phase::Lobby { .. });
+        let playing = matches!(input.phase, Phase::Hand);
         let lit = self.show.lit().to_vec();
         for k in 0..5 {
             let rest = places.board_card(k);
-            let card = self.show.board().get(k).copied().filter(|_| !lobby);
+            let card = self.show.board().get(k).copied().filter(|_| playing);
             let Some(card) = card else {
                 slot(ui, places, rest);
                 continue;
@@ -148,6 +148,7 @@ impl Table {
         let gone = if playing { self.show.put_in(me).saturating_sub(self.show.bet(me)) } else { 0 };
         let (amount, _) = says::ring(gone);
         let inside = match () {
+            _ if matches!(input.phase, Phase::Over { .. }) => spot::Inside::Nothing,
             _ if total > 0 || sum > 0 => spot::Inside::Nothing,
             _ if gone > 0 => spot::Inside::InPot(&amount),
             _ if matches!(input.phase, Phase::Lobby { .. }) => spot::Inside::Nothing,
@@ -250,6 +251,9 @@ impl Table {
         }
         let Some(me) = self.seat_of_mine(input) else { return };
         self.burn(ui, places, input, me);
+        if matches!(input.phase, Phase::Over { .. }) {
+            return;
+        }
         let folded = self.show.folded(me);
         let lit = self.show.lit().to_vec();
         for (k, card) in self.show.mine().to_vec().into_iter().enumerate() {
@@ -269,7 +273,7 @@ impl Table {
     fn burn(&mut self, ui: &egui::Ui, places: &Places, input: &Input, me: usize) {
         let (put, start) = (u64::from(self.show.put_in(me)), u64::from(self.show.start(me).unwrap_or(START)));
         let riding = match () {
-            _ if self.show.folded(me) || self.show.stage() == Stage::Said => 0,
+            _ if self.show.folded(me) || self.show.stage() == Stage::Said || !matches!(input.phase, Phase::Hand) => 0,
             _ if put >= start && put > 0 => 3,
             _ if put * 2 >= start => 2,
             _ if put * 4 >= start => 1,
@@ -289,7 +293,7 @@ impl Table {
     /// What your cards make, under them.
     pub(super) fn holding(&mut self, ui: &egui::Ui, places: &Places, input: &Input) {
         let Some(me) = self.seat_of_mine(input) else { return };
-        if matches!(input.phase, Phase::Lobby { .. }) || self.show.folded(me) || self.show.mine().len() != 2 {
+        if !matches!(input.phase, Phase::Hand) || self.show.folded(me) || self.show.mine().len() != 2 {
             return;
         }
         let words = made(&words_so_far(&[self.show.mine(), self.show.board()].concat()));

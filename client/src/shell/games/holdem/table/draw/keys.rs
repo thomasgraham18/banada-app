@@ -174,7 +174,11 @@ impl Table {
             }
         }
         // "Hands" is a key of the drawing's even while something else is asked.
-        if rack::quiet_box(ui, places, places.hands_key(), "Hands", rack::letter::HANDS, "The hands, best to worst", self.list) {
+        // Watching on a tall table, its place is another player's: it goes down
+        // to where your chips would lie.
+        let watching = input.me.is_none() && places.poker.is_some_and(|p| p.tall);
+        let at = places.hands_key().translate(vec2(0.0, if watching { 90.0 } else { 0.0 }));
+        if rack::quiet_box(ui, places, at, "Hands", rack::letter::HANDS, "The hands, best to worst", self.list) {
             self.list = !self.list;
             ui.ctx().request_repaint();
         }

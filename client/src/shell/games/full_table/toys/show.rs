@@ -23,7 +23,10 @@ fn walls(places: &Places, friends: bool) -> Walls {
         // Neat piles keep to the column; a tall table has none, only rows.
         let rights = parts.iter().map(|r| r.max.x);
         let tidy = if poker.tall { rights.fold(0.0, f32::max) } else { rights.fold(f32::MAX, f32::min) };
-        let off = parts.first().map(|r| restack_button(places, r.min)).into_iter().collect();
+        let mut off: Vec<Rect> = parts.first().map(|r| restack_button(places, r.min)).into_iter().collect();
+        if poker.tall {
+            off.push(places.hands_key());
+        }
         return Walls { parts, tidy, off };
     }
     let p = |big, little| places.pick(big, little);
