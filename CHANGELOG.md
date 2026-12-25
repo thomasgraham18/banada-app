@@ -10,6 +10,7 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- At Igloo 21, Double, Split and Surrender each keep their own place and only show when you can use them.
 - At Igloo 21, split hands beside other places share one row, so none lies over another, off the table or in your chips.
 - At Igloo 21's friends' table you get your full time to bet, even when a friend bets the moment a round ends.
 - At Igloo 21's friends' table, Place your bet waits until the last round's cards are swept away.

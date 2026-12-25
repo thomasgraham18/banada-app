@@ -120,13 +120,19 @@ fn split_hands_beside_other_places_keep_apart_and_on_the_table() {
 }
 
 #[test]
-fn hit_and_stand_stay_put_and_the_others_are_centred_over_them() {
+fn every_move_has_its_own_place_and_never_leaves_it() {
     for p in rooms() {
-        let all = p.moves(&[Move::Double, Move::Hit, Move::Stand, Move::Split, Move::Surrender]);
-        let two = p.moves(&[Move::Hit, Move::Stand, Move::Surrender]);
-        assert_eq!((all[1], all[2]), (two[0], two[1]));
-        assert!((two[2].center().x - p.cx).abs() < 0.01 && two[2].bottom() <= two[0].top());
-        assert!((all[0].union(all[4]).center().x - p.cx).abs() < 0.01);
+        let can = [Move::Double, Move::Hit, Move::Stand, Move::Split, Move::Surrender];
+        let all = p.moves(&can);
+        // Whatever else can be used, each stands where it did (#50).
+        for pick in 0..32_u32 {
+            let some: Vec<Move> = can.iter().enumerate().filter(|(i, _)| pick & (1 << i) != 0).map(|(_, &m)| m).collect();
+            for (m, r) in some.iter().zip(p.moves(&some)) {
+                assert_eq!(Some(r), can.iter().position(|c| c == m).map(|i| all[i]), "{m:?} among {some:?}");
+            }
+        }
+        assert!((all[0].union(all[4]).center().x - p.cx).abs() < 0.01 && all[0].bottom() <= all[1].top());
+        assert!(all[0].right() < all[3].left() && all[3].right() < all[4].left());
     }
 }
 
