@@ -733,7 +733,7 @@ pub fn paint_head(painter: &Painter, d: &Dressed, rect: Rect, alpha: f32) {
     });
 }
 
-/// Its head filling `side` pixels square: for the tray, and Discord.
+/// Its head filling `side` pixels square: for Discord.
 pub fn head(d: &Dressed, side: u32) -> Option<Vec<u8>> {
     head_in(d, side, 1.0)
 }
@@ -809,7 +809,7 @@ fn round_off(pixels: &mut [u8], side: u32, edge: Rgb) {
 }
 
 /// Its head in the middle of `side` pixels, `room` times as wide as it needs.
-fn head_in(d: &Dressed, side: u32, room: f32) -> Option<Vec<u8>> {
+pub(crate) fn head_in(d: &Dressed, side: u32, room: f32) -> Option<Vec<u8>> {
     let f = figure(d)?;
     let stance = Stance { yaw: f.model.turn, clip: Some((&f.moves, Play::Idle.clip(), 0.0)), ..Stance::default() };
     let (scale, foot) = head_place(&f, &stance, side, room)?;
