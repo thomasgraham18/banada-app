@@ -1,5 +1,5 @@
 //! The igloo's band. The room (wind and the fire) sounds under every game played
-//! in the igloo, one sound that runs on from game to game. The rest is Igloo 21's
+//! in the igloo and in the game room, one sound that runs on from game to game. The rest is Igloo 21's
 //! own: the song that never ends, the layers that join when
 //! much is riding, and the sounds of a big win, all mixed here so
 //! that they can step back for each other and start on the dot. The table says
@@ -206,12 +206,10 @@ pub struct Want {
     pub hits: Option<u8>,
     /// Igloo 21 is on screen.
     pub table: bool,
-    /// A game is only a click away: the fire is kept ready, unheard, so that it
-    /// is there at once.
-    pub near: bool,
 }
 
-/// Every frame: `None` when no game of the igloo is on screen or near.
+/// Every frame: `None` when neither the game room nor a game of the igloo is on
+/// screen.
 pub fn tick(ctx: &egui::Context, want: Option<Want>) {
     let now = ctx.input(|i| i.time);
     TABLE.with_borrow_mut(|t| {
@@ -236,8 +234,7 @@ pub fn tick(ctx: &egui::Context, want: Option<Want>) {
             t.stand_up();
         }
         let changed = std::mem::replace(&mut t.levels, levels) != levels;
-        let near = want.near && ROOM.is_some();
-        if song.is_none() && levels.room.is_none() && levels.hits.is_none() && !near {
+        if song.is_none() && levels.room.is_none() && levels.hits.is_none() {
             t.close();
         } else if t.band.is_none() {
             t.open();

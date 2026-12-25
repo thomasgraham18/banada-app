@@ -1299,13 +1299,10 @@ fn music_here(page: Page, igloo_has_song: bool) -> Music {
     }
 }
 
-/// Is the igloo's fire heard here? `None`: no game of the igloo is near.
-fn in_the_igloo(page: Page) -> Option<bool> {
-    match page {
-        Page::Igloo21 | Page::Holdem | Page::Plinko | Page::Bricks => Some(true),
-        Page::GameNight => Some(false),
-        _ => None,
-    }
+/// Is the igloo's fire heard here? In the game room too, so that it runs on from
+/// one game to the next.
+fn in_the_igloo(page: Page) -> bool {
+    matches!(page, Page::Igloo21 | Page::Holdem | Page::Plinko | Page::Bricks | Page::GameNight)
 }
 
 /// The square neon key in the title bar that pauses the music and starts it
@@ -1413,12 +1410,11 @@ impl eframe::App for App {
         igloo_sound::talk(talking);
         let room = (looking && !s.skip_room_sound).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         let shown = !self.hidden && ctx.input(|i| i.viewport().minimized != Some(true));
-        let want = shown.then(|| in_the_igloo(self.page)).flatten().map(|fire| igloo_sound::Want {
+        let want = (shown && in_the_igloo(self.page)).then(|| igloo_sound::Want {
             song: music.filter(|_| at_igloo),
-            room: room.filter(|_| fire),
+            room,
             hits: card_notch.filter(|_| at_igloo),
             table: at_igloo,
-            near: room.is_some(),
         });
         igloo_sound::tick(ctx, want);
         let notch = (looking && !s.skip_voices).then(|| s.voice_volume.unwrap_or(card_sounds::USUAL_NOTCH));
@@ -2366,11 +2362,9 @@ mod tests {
         assert_eq!(music_here(Page::Igloo21, false), Music::Table);
         assert_eq!(music_here(Page::Holdem, true), Music::Table);
         assert_eq!(music_here(Page::PolarPulse, true), Music::Own);
-        // The fire under every game of the igloo, and only there.
-        for page in [Page::Igloo21, Page::Holdem, Page::Plinko, Page::Bricks] {
-            assert_eq!(in_the_igloo(page), Some(true));
-        }
-        assert_eq!((in_the_igloo(Page::GameNight), in_the_igloo(Page::Home)), (Some(false), None));
+        // The fire under every game of the igloo, and between them.
+        assert!([Page::Igloo21, Page::Holdem, Page::Plinko, Page::Bricks, Page::GameNight].into_iter().all(in_the_igloo));
+        assert!(![Page::Home, Page::PolarPulse].into_iter().any(in_the_igloo));
     }
     use crate::features::ContentUpdate;
 
