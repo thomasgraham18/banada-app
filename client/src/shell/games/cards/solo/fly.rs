@@ -49,7 +49,9 @@ pub(in crate::shell::games) fn after(ready_at: &mut f64, step: Step, wait: f64, 
 /// now.
 pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &Show, show: &Show, table: &Table) {
     let now = scene.now();
-    if step == Step::Pay && big_win(table) {
+    // A counted win is one moment of its own: no jolt before it, and the
+    // count sends what is won.
+    if step == Step::Pay && show.told && big_win(table) {
         scene.blow(PAID_LANDS, Blow::BigWin);
     }
     let flights = &mut scene.flights;
@@ -80,14 +82,15 @@ pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &
             }
         }
         Step::Sides => {
+            let counted = counted_sides(show);
             for (i, side) in before.sides.iter().enumerate() {
                 let (spot, width) = side_spot(before, i);
                 if let Some(won) = show.sides.iter().find(|s| s.spot == side.spot && s.kind == side.kind) {
                     let more = won.pile.saturating_sub(side.pile);
-                    if more > 0 {
+                    if more > 0 && !counted {
                         let f = Flight::new(more.into(), Spot::Pay, spot, now + 0.12 * i as f64);
                         flights.fly(f.widths(Width::both(24.0), width).onto(side_pile(side.spot, side.kind)).knock(Knock::Mint).ms(560.0));
-                    } else {
+                    } else if more == 0 {
                         flights.knock(side_pile(side.spot, side.kind), spot, width, MINT, now);
                     }
                 } else {
@@ -115,27 +118,16 @@ pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &
             let f = Flight::new(show.insured[spot].into(), Spot::Purse, Spot::Walrus, now);
             flights.fly(f.widths(Width::both(30.0), Width::SIDE).ms(520.0));
         }
-        Step::Result => {
-            for h in 0..show.hands.len() {
-                let natural = show.of(table, h).and_then(|(r, i)| r.hands.get(i)).is_some_and(|h| h.outcome == Some(Outcome::Blackjack));
-                if natural {
-                    scene.celebrate(hand_spot(show, h));
-                }
-            }
-            let net = super::words::net_of(table);
-            scene.play(match () {
-                _ if net > 0 => Clip::Groan,
-                _ if net < 0 => Clip::Pleased,
-                _ => Clip::Nod,
-            });
-        }
+        Step::Result if show.told => cheer(scene, show, table),
+        Step::Landed => cheer(scene, show, table),
+        Step::Result => {}
         Step::Pay => {
             for (h, (hand, was)) in show.hands.iter().zip(&before.hands).enumerate() {
                 let width = Width::BET;
                 if hand.bet < was.bet {
                     let f = Flight::new((was.bet - hand.bet).into(), hand_spot(show, h), Spot::Pay, now);
                     flights.fly(f.widths(width, width.times(0.5)).ms(560.0));
-                } else if hand.bet > was.bet {
+                } else if hand.bet > was.bet && show.told {
                     let f = Flight::new((hand.bet - was.bet).into(), Spot::Pay, hand_spot(show, h), now);
                     flights.fly(f.widths(width.times(0.5), width).onto(Pile::Hand(hand.key)).knock(Knock::Mint).ms(620.0));
                 }
@@ -147,7 +139,7 @@ pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &
                     continue;
                 }
                 let had = before.sides.iter().find(|s| s.spot == side.spot && s.kind == side.kind).map_or(0, |s| s.pile);
-                if side.pile <= had {
+                if side.pile <= had || !show.told {
                     continue;
                 }
                 let f = Flight::new((side.pile - had).into(), Spot::Pay, spot, now + 0.14 + 0.12 * i as f64);
@@ -176,8 +168,30 @@ pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &
             }
         }
         Step::Peek => scene.play(Clip::Peek),
-        Step::SidesSaid | Step::Walrus | Step::Open | Step::Count | Step::Clear => {}
+        Step::SidesSaid | Step::Walrus | Step::Lift | Step::Open | Step::Turned | Step::Count | Step::Clear => {}
     }
+}
+
+/// Are the side bets' wins the first cards brought counted up? (A table that
+/// takes no chips counts nothing.)
+pub(super) fn counted_sides(show: &Show) -> bool {
+    show.counted && show.side_head && show.sides.iter().any(|s| s.bet > 0 && s.pile > s.bet)
+}
+
+/// The blackjacks burst, and he groans, is pleased or nods.
+fn cheer(scene: &mut ft::Scene, show: &Show, table: &Table) {
+    for h in 0..show.hands.len() {
+        let natural = show.of(table, h).and_then(|(r, i)| r.hands.get(i)).is_some_and(|h| h.outcome == Some(Outcome::Blackjack));
+        if natural {
+            scene.celebrate(hand_spot(show, h));
+        }
+    }
+    let net = super::words::net_of(table);
+    scene.play(match () {
+        _ if net > 0 => Clip::Groan,
+        _ if net < 0 => Clip::Pleased,
+        _ => Clip::Nod,
+    });
 }
 
 /// A bet of `n` is put back on `place` from the purse.
