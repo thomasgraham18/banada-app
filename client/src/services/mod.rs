@@ -45,7 +45,12 @@ pub mod screen;
 pub mod screenshot;
 pub mod settings;
 pub mod sound;
+#[cfg(test)]
+mod tape;
+#[cfg(test)]
+mod balance;
 pub mod table_music;
+pub mod thock;
 pub mod brick_sounds;
 pub mod island_sounds;
 pub mod card_sounds;
@@ -53,6 +58,7 @@ pub mod chip_sounds;
 pub mod clicks;
 pub mod voices;
 pub mod place_sounds;
+pub mod plinko_sounds;
 pub mod space;
 pub mod stall;
 pub mod table;
@@ -246,9 +252,10 @@ pub fn local_date() -> String {
 
 /// Does the player want things to move? Windows' "Animation effects" switch
 /// (Settings, Accessibility, Visual effects).
+/// Elsewhere, for the tests in the real app: off with `BANADA_STILL` set.
 #[cfg(not(windows))]
 pub fn animations_on() -> bool {
-    true
+    std::env::var_os("BANADA_STILL").is_none()
 }
 
 /// Does the player want things to move? Windows' "Animation effects" switch

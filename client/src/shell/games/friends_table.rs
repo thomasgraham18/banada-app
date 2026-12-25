@@ -89,6 +89,8 @@ struct Pending {
     ask: Ask,
     /// Shells it moved to `held`.
     more: u32,
+    /// Half chips with them.
+    halves: u32,
 }
 
 pub struct FriendsTable {
@@ -110,6 +112,8 @@ pub struct FriendsTable {
     bet: Bets,
     /// What moves on the table.
     anim: show::Show,
+    /// What your own buddy does by itself when a round ends.
+    emotes: crate::shell::games::full_table::emotes::Emotes,
     /// What Mr. Walrus answered when asked, for that round and beat.
     asked: Option<(u64, u64, &'static str)>,
     /// His thanks for a tip, and until when he says them.
@@ -162,6 +166,7 @@ impl Default for FriendsTable {
             big: Default::default(),
             bet: Bets::new(),
             anim: Default::default(),
+            emotes: Default::default(),
             on_ring: 0,
             cheered: 0,
             stood: None,
@@ -307,8 +312,8 @@ impl FriendsTable {
                     self.service.send(waiting.ask);
                 } else {
                     // Not on disk, so not on the table either.
-                    let (more, bet) = (waiting.more, matches!(waiting.ask, Ask::Bet { .. }));
-                    igloo.update(|i| economy::table_undo(i, more, bet));
+                    let (more, halves, bet) = (waiting.more, waiting.halves, matches!(waiting.ask, Ask::Bet { .. }));
+                    igloo.update(|i| economy::table_undo(i, more, halves, bet));
                     if bet {
                         self.promise = None;
                     }
@@ -463,6 +468,11 @@ impl FriendsTable {
         if let Some(purse) = top::purse_place(ui) {
             places.purse = ((purse.center() - rect.min) / places.s).to_pos2();
         }
+        // The book's little pay for this round, as it comes in.
+        let (round, paid) = desk.igloo.get().by_book.seat;
+        if round == answer.round {
+            full_table::labels::by_book(ui, &places, paid);
+        }
         self.anim.begin(time, desk.moves);
         self.anim.clearing(bare);
         self.anim.scene.look = desk.card_look();
@@ -592,7 +602,7 @@ impl FriendsTable {
         };
         igloo.update(|i| {
             i.shells = i.shells.max(Shells::from(if state == "split" { 940u32 } else { 1140 }));
-            (i.held, i.last_paid, i.today.table_bonuses) = (held.map(|round| Held { round, shells: fake::BET, unit: Shells::from(1u32) }), 0, 0);
+            (i.held, i.last_paid, i.today.table_bonuses) = (held.map(|round| Held { round, shells: fake::BET, unit: Shells::from(1u32), halves: 0 }), 0, 0);
             // A big win is counted into the book each time it is shown.
             if state.starts_with("win-") {
                 i.counted.table = 0;

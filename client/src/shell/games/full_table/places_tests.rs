@@ -135,7 +135,7 @@ fn what_is_written_at_the_top_keeps_clear_of_his_cards() {
 /// The app's own room at the six window sizes it is checked at, and the tall
 /// half-screen one.
 fn windows() -> impl Iterator<Item = (bool, Places)> {
-    let sizes = [(960.0, 660.0), (1280.0, 720.0), (1366.0, 768.0), (1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0), (960.0, 1200.0), (830.0, 660.0), (1000.0, 1400.0), (1280.0, 800.0)];
+    let sizes = [(960.0, 660.0), (1280.0, 720.0), (1366.0, 768.0), (1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0), (960.0, 1200.0), (830.0, 660.0), (1000.0, 1400.0), (1280.0, 800.0), (1720.0, 1300.0), (3440.0, 1440.0)];
     sizes.into_iter().flat_map(|(w, h): (f32, f32)| {
         let room = Rect::from_min_size(pos2(0.0, 36.0), vec2(w, h - 36.0));
         [(false, Places::long(room)), (true, Places::friends(room))]
@@ -217,7 +217,8 @@ fn buddies_and_their_names_stand_on_the_felt() {
         let edge = crate::shell::games::full_table::ice::long_outline(&p, -2.0, 0.0);
         let mut things = Vec::new();
         let (foot, b) = p.me(friends);
-        things.push(("you".to_owned(), Rect::from_min_max(pos2(foot.x - b * 0.4, foot.y - b), pos2(foot.x + b * 0.4, foot.y))));
+        // Tail and all.
+        things.push(("you".to_owned(), Rect::from_min_max(pos2(foot.x - b * 0.65, foot.y - b), pos2(foot.x + b * 0.65, foot.y))));
         if friends {
             for i in 0..4 {
                 // The buddy, and the name and what goes on under it.
@@ -236,4 +237,69 @@ fn buddies_and_their_names_stand_on_the_felt() {
         }
     }
     assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+#[test]
+fn the_react_button_keeps_clear_of_the_near_friend_and_the_keys() {
+    // And at every size in between: it was a few units' matter.
+    let sizes = (830..3500).step_by(10).flat_map(|w| (600..1500).step_by(20).map(move |h| (w as f32, h as f32)));
+    let more = sizes.map(|(w, h)| (true, Places::friends(Rect::from_min_size(pos2(0.0, 36.0), vec2(w, h - 36.0)))));
+    for (friends, p) in windows().chain(more) {
+        if !friends || p.narrow() && p.tall() {
+            continue;
+        }
+        let size = format!("{}x{}", p.rect.width(), p.rect.height() + 36.0);
+        let (foot, b) = p.seat_buddy(0);
+        let near = Rect::from_min_max(pos2(foot.x - b * 0.65, foot.y - b), pos2(foot.x + b * 0.65, foot.y));
+        assert!(!meet(p.react(), near), "{size}: {:?} on {near:?}", p.react());
+        for key in p.rack_buttons() {
+            // A key's letter sits out past its corner: clear of that too, with air.
+            let key = Rect::from_min_max(key.min - vec2(p.pick(10.0, 8.0), p.pick(8.0, 6.0)), key.max).expand(3.0);
+            assert!(!meet(p.react(), key), "{size}: {:?} on {key:?}", p.react());
+        }
+    }
+}
+
+#[test]
+fn no_buddy_stands_on_a_key() {
+    let mut found = Vec::new();
+    for (friends, p) in windows() {
+        if !friends {
+            continue;
+        }
+        let size = format!("{}x{}", p.rect.width(), p.rect.height() + 36.0);
+        let mut buddies = vec![("you", p.me(true))];
+        buddies.extend([("left friend", p.seat_buddy(0)), ("right friend", p.seat_buddy(3))]);
+        let mut keys: Vec<(&str, Rect)> = ["Undo", "Clear", "x2", "Max"].into_iter().zip(p.rack_buttons()).collect();
+        keys.push(("React", p.react()));
+        for (who, (foot, b)) in &buddies {
+            // Tail and all, with a little air.
+            let stands = Rect::from_min_max(pos2(foot.x - b * 0.65, foot.y - b), pos2(foot.x + b * 0.65, foot.y)).expand(3.0);
+            for (key, rect) in &keys {
+                // A key's letter sits out past its corner.
+                let letter = if *key == "React" { vec2(0.0, 0.0) } else { vec2(p.pick(10.0, 8.0), p.pick(8.0, 6.0)) };
+                let rect = &Rect::from_min_max(rect.min - letter, rect.max);
+                if meet(stands, *rect) {
+                    found.push(format!("{size}: {who} {stands:?} on {key} {rect:?}"));
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+/// The tip button stands clear of the doorway's frame, at every size and
+/// table.
+#[test]
+fn the_tip_button_keeps_clear_of_the_arch() {
+    for w in (700..3500).step_by(10) {
+        for h in (600..1500).step_by(20) {
+            let room = Rect::from_min_size(pos2(0.0, 36.0), vec2(w as f32, h as f32 - 36.0));
+            for p in [Places::long(room), Places::friends(room), Places::poker(room)] {
+                let frame = p.cx - p.arch - p.pick(24.0, 15.0);
+                assert!(p.tip().right() <= frame - 4.0, "{w}x{h}: {:?} against {frame}", p.tip());
+                assert!(p.tip().left() >= p.cx - p.rx, "{w}x{h}: {:?} off the table", p.tip());
+            }
+        }
+    }
 }

@@ -119,6 +119,16 @@ pub struct Held {
     pub shells: u32,
     /// Shells a chip (`blackjack::in_shells`).
     pub unit: Shells,
+    /// Half chips put down on top (insurance on an odd bet).
+    #[serde(default)]
+    pub halves: u32,
+}
+
+impl Held {
+    /// What is out of the purse.
+    pub fn out(&self) -> Shells {
+        banada_core::blackjack::in_shells(self.shells.into(), self.unit) + banada_core::blackjack::half_chip(self.unit).times(self.halves.into())
+    }
 }
 
 /// What a given-up round moved when the site told its ending after all.
@@ -262,6 +272,8 @@ pub struct IglooSave {
     pub envelope: Option<Envelope>,
     /// Igloo Hold'em.
     pub poker: PokerSave,
+    #[serde(deserialize_with = "lenient")]
+    pub plinko: super::plinko::PlinkoSave,
     /// The village decorations on Home.
     pub village: VillageSave,
     /// The finishes bought for things by the igloo and in the village.
@@ -299,7 +311,7 @@ impl IglooSave {
     /// table (`held`), a seat at Hold'em's (`PokerSave::hold`) and what is set aside for the village while the site is
     /// asked (`VillageSave::pending`). Each hold is settled by its own answer.
     pub fn total(&self) -> Shells {
-        let held = self.held.map_or(Shells::ZERO, |h| banada_core::blackjack::in_shells(h.shells.into(), h.unit));
+        let held = self.held.map_or(Shells::ZERO, |h| h.out());
         let seat = self.poker.hold.map_or(Shells::ZERO, |h| h.put());
         self.shown() + held + seat
     }
@@ -315,6 +327,9 @@ impl IglooSave {
         if item.is_dome_light() {
             return self.dome_light() == Some(item);
         }
+        if item.is_frame() {
+            return self.frame() == Some(item);
+        }
         self.owned.contains(&item) && self.out.contains(&item)
     }
 
@@ -322,6 +337,11 @@ impl IglooSave {
     /// more than one out.
     pub fn dome_light(&self) -> Option<Item> {
         self.out.iter().rev().copied().find(|i| i.is_dome_light() && self.owned.contains(i))
+    }
+
+    /// The frame around the buddy's name: the one put on last.
+    pub fn frame(&self) -> Option<Item> {
+        self.out.iter().rev().copied().find(|i| i.is_frame() && self.owned.contains(i))
     }
 
     /// The rides `account` may show as its own: the first account signed in
@@ -514,6 +534,8 @@ pub struct Igloo {
     /// since still has to be.
     sent: Option<Instant>,
     unsent: bool,
+    /// The pause it still has to be written after.
+    pause: Duration,
     saver: Option<(Saves, JoinHandle<()>)>,
     done: Receiver<(u64, bool)>,
     failed: bool,
@@ -540,7 +562,7 @@ impl Igloo {
         let keep = dir.filter(|_| loaded != Loaded::CouldNotRead);
         let (done_tx, done) = mpsc::channel();
         let saver = keep.and_then(|dir| spawn_saver(dir, done_tx));
-        Igloo { save, loaded, install_id: install_id.to_owned(), made: 0, written: 0, sent: None, unsent: false, saver, done, failed: false, unkept: false, failed_at: Instant::now(), year: Vec::new(), shells_due: None, shells_told: None }
+        Igloo { save, loaded, install_id: install_id.to_owned(), made: 0, written: 0, sent: None, unsent: false, pause: Duration::ZERO, saver, done, failed: false, unkept: false, failed_at: Instant::now(), year: Vec::new(), shells_due: None, shells_told: None }
     }
 
     pub fn loaded(&self) -> &Loaded {
@@ -562,14 +584,26 @@ impl Igloo {
 
     /// `update` for what comes in all the time and is made up for if Banada
     /// stops at once (the village's work, by `BrickSave::last`): written every
-    /// `pause` at most, or with the next `update`.
+    /// `pause` at most, or with the next `update`. `write_due` writes the rest
+    /// when nothing comes in any more.
     pub fn update_often<R>(&mut self, pause: Duration, change: impl FnOnce(&mut IglooSave) -> R) -> R {
         let (result, changed) = self.change(change);
         self.unsent |= changed;
         if self.unsent && self.sent.is_none_or(|at| at.elapsed() >= pause) {
             self.send();
         }
+        self.pause = pause;
         result
+    }
+
+    /// Every frame: what `update_often` held back is written once its pause is
+    /// over. Returns how long that still is, if anything waits.
+    pub fn write_due(&mut self) -> Option<Duration> {
+        let left = self.pause.saturating_sub(self.sent.map_or(Duration::MAX, |at| at.elapsed()));
+        if self.unsent && left.is_zero() {
+            self.send();
+        }
+        self.unsent.then_some(left)
     }
 
     /// Change it. Was anything changed?
@@ -640,6 +674,7 @@ impl Igloo {
                 table: save.table.clone(),
                 table_unit: save.table_unit,
                 last_chip: save.last_chip,
+                plinko: save.plinko.clone(),
                 by_book: save.by_book.clone(),
                 held: save.held,
                 gave_up: save.gave_up.clone(),
@@ -728,17 +763,23 @@ impl Igloo {
 
 impl Drop for Igloo {
     fn drop(&mut self) {
-        self.flush();
+        self.quit();
     }
 }
 
 impl Igloo {
-    /// Quitting waits for the last save (a few milliseconds).
-    pub fn flush(&mut self) {
+    /// What `update_often` still holds back goes to be written now: the
+    /// player leaves the page it came from.
+    pub fn write_now(&mut self) {
         if self.unsent {
             self.send();
         }
-        self.unsent = false;
+    }
+
+    /// Banada quits: waits for the last save (a few milliseconds). NOTHING is
+    /// saved after this. A page that is left wants `write_now`.
+    pub fn quit(&mut self) {
+        self.write_now();
         if let Some((tx, thread)) = self.saver.take() {
             drop(tx);
             let _ = thread.join();
@@ -781,6 +822,12 @@ mod tests {
         assert_eq!((igloo.made, igloo.unsent), (2, false));
         igloo.update_often(Duration::from_secs(60), |s| s.shells += Shells::from(1u32));
         assert_eq!(igloo.made, 2);
+        assert!(igloo.write_due().is_some_and(|left| left > Duration::from_secs(50)));
+        assert_eq!(igloo.made, 2);
+        // Nothing more comes in: the rest is written when the pause is over.
+        igloo.pause = Duration::ZERO;
+        assert_eq!((igloo.write_due(), igloo.made, igloo.unsent), (None, 3, false));
+        assert_eq!((igloo.write_due(), igloo.made), (None, 3));
         drop(igloo);
         assert_eq!(Igloo::open(Some(dir.clone()), "me").get().shells, Shells::from(6u32));
         let _ = fs::remove_dir_all(&dir);

@@ -301,11 +301,18 @@ impl TourUi {
         let short = window.y < 760.0;
         // The strip grows with a large window, as the pages over it do.
         let k = (window.x / 1366.0).min(window.y / 800.0).clamp(1.0, 1.8);
-        // What the buttons need beside the words.
-        let beside = k * match scene.practice.filter(|_| step == Step::Cards && !scene.done) {
-            Some(Practice::Rigged) => 420.0,
+        // What the buttons need beside the words, with the arrow before the one
+        // to press.
+        let practising = scene.practice.filter(|_| step == Step::Cards && !scene.done);
+        let elsewhere = step.page().is_some_and(|page| page != scene.page);
+        let beside = k * match practising {
+            Some(Practice::Rigged) => 480.0,
             Some(_) => 300.0,
-            None => 270.0,
+            // "Go to the Pantry" is a long one.
+            None if !scene.done && elsewhere => 405.0,
+            // Only the link while there is something to do on the page.
+            None if !scene.done && step.page().is_some() => 150.0,
+            None => 330.0,
         };
         let mut press = None;
         egui::Panel::bottom("shell-tour")
@@ -326,21 +333,20 @@ impl TourUi {
                             ui.add_space(space::M);
                             // Buttons beside the words, or under them where
                             // there is no room for both.
-                            if ui.available_width() > beside + 300.0 * k {
+                            if ui.available_width() > beside + 250.0 * k {
                                 let words_room = ui.available_width() - beside;
                                 ui.allocate_ui_with_layout(vec2(words_room, side.y), Layout::top_down(Align::Min), |ui| {
                                     ui.set_width(words_room);
                                     say(ui, scene, short, k);
                                 });
                                 ui.allocate_ui_with_layout(vec2(ui.available_width(), side.y), Layout::right_to_left(Align::Center), |ui| {
-                                    buttons(ui, scene, Side::Above, k, &mut press);
+                                    buttons(ui, scene, true, k, &mut press);
                                 });
                             } else {
                                 ui.vertical(|ui| {
                                     say(ui, scene, short, k);
                                     ui.add_space(space::XS);
-                                    // Under the words an arrow from above would hide them.
-                                    ui.horizontal_wrapped(|ui| buttons(ui, scene, Side::Left, k, &mut press));
+                                    ui.horizontal_wrapped(|ui| buttons(ui, scene, false, k, &mut press));
                                 });
                             }
                         });
@@ -376,7 +382,7 @@ fn say(ui: &mut egui::Ui, scene: &Scene, short: bool, k: f32) {
 
 /// Laid out right to left where they sit beside the words, so the thing to
 /// press is added first and stands at the far end.
-fn buttons(ui: &mut egui::Ui, scene: &Scene, arrow: Side, k: f32, press: &mut Option<Press>) {
+fn buttons(ui: &mut egui::Ui, scene: &Scene, from_right: bool, k: f32, press: &mut Option<Press>) {
     // Wide enough apart that a link never touches the glow round the button.
     ui.spacing_mut().item_spacing.x = 24.0 * k;
     let step = scene.tour.step;
@@ -397,8 +403,16 @@ fn buttons(ui: &mut egui::Ui, scene: &Scene, arrow: Side, k: f32, press: &mut Op
         }),
     };
     if let Some((label, what)) = main {
-        if kit::guide::button(ui, BAR, arrow, |ui| kit::secondary_button_scaled(ui, label, true, k)) {
+        // The arrow stands inside the strip: from above it would cross its edge.
+        let room = kit::guide::room(ui.ctx()) - space::M;
+        if !from_right {
+            ui.add_space(room);
+        }
+        if kit::guide::button(ui, BAR, Side::Left, |ui| kit::secondary_button_scaled(ui, label, true, k)) {
             *press = Some(what);
+        }
+        if from_right {
+            ui.add_space(room);
         }
     }
     let practising = step == Step::Cards && !scene.done && scene.practice.is_some_and(|p| p != Practice::Rigged);

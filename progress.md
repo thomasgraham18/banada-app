@@ -3,6 +3,8 @@
 Last updated: 2026-12-22. Read `agent.md` first for conventions and rules.
 
 ## Where things stand
+- **Igloo Hold'em's new table** (the drawing's, solo and friends): on branch `claude/project-thread-tw026x`, unreleased,
+  looked at on Linux against made-up states only. The first-time lesson is on the same table.
 - **Igloo 21's full table** (Mr. Walrus dealing, chips that fly and stack): alone, the friends' table and the hands of the
   day are all on it; the old calm table's code is gone. Unreleased, seen on Linux only.
 - **The new Home village** (stages 1 and 2: everything owned out at once, and Arrange) is on main,

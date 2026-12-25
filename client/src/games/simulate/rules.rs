@@ -694,14 +694,14 @@ impl World {
                 if chance(&mut self.rng, 15) {
                     self.act(format!("bet {more} on round {round} and take it back"), LEDGER, move |s| {
                         if economy::table_bet(s, round, more, false) {
-                            economy::table_undo(s, more, true);
+                            economy::table_undo(s, more, 0, true);
                         }
                         none()
                     });
                 } else {
                     self.act(format!("put {more} more (taken back: {undo})"), LEDGER, move |s| {
-                        if economy::table_more(s, round, more) && undo {
-                            economy::table_undo(s, more, false);
+                        if economy::table_more(s, round, more, 0) && undo {
+                            economy::table_undo(s, more, 0, false);
                         }
                         none()
                     });
@@ -730,7 +730,7 @@ impl World {
                     _ => 25,
                 };
                 let paid_back = [0, staked, staked * 2, staked * 5 / 2][self.n(4) as usize];
-                let over = Settled { round: of, staked, back: paid_back, bonus: chance(&mut self.rng, 20), at: 0 };
+                let over = Settled { round: of, staked, back: paid_back, bonus: chance(&mut self.rng, 20), at: 0, staked_halves: 0, back_halves: 0 };
                 let phase = [Phase::Betting, Phase::Asking, Phase::Picking, Phase::Unknown][self.n(4) as usize];
                 let there = chance(&mut self.rng, 30);
                 let chair = there.then(|| Chair { key: "me".into(), bet: staked, ..Chair::default() });
@@ -877,13 +877,17 @@ impl World {
         let stake = [Stake::Shells(bet), Stake::Shells(bet), Stake::Sardine][self.n(3) as usize];
         let seed = self.rng.next_u64();
         let down = |s: &IglooSave| {
-            s.table.round.as_ref().map_or(0u64, |r| match r.stake {
-                Stake::Shells(n) => r.hands.iter().map(|h| u64::from(n) * (1 + u64::from(h.doubled))).sum::<u64>() + u64::from(r.insured),
-                _ => 0,
+            s.table.round.as_ref().map_or(banada_core::shells::Shells::ZERO, |r| match r.stake {
+                Stake::Shells(n) => {
+                    let chips = r.hands.iter().map(|h| u64::from(n) * (1 + u64::from(h.doubled))).sum::<u64>() + u64::from(r.insured);
+                    let halves = if r.insured > 0 { r.insurance_halves() } else { 0 };
+                    banada_core::blackjack::in_shells(chips, s.table_unit) + banada_core::blackjack::half_chip(s.table_unit).times(halves.into())
+                }
+                _ => banada_core::shells::Shells::ZERO,
             })
         };
         self.act(format!("Igloo 21 alone: move {what} ({stake:?})"), LEDGER, move |s| {
-            let before = if s.table.playing() { down(s) } else { 0 };
+            let before = if s.table.playing() { down(s) } else { banada_core::shells::Shells::ZERO };
             let was = s.table.clone();
             match what {
                 0 => {
@@ -900,11 +904,12 @@ impl World {
             }
             let Some(round) = s.table.round.as_ref().filter(|_| s.table != was) else { return none() };
             if round.over() {
-                let net = before as i64 + round.gain().shells;
-                let shells = |n: i64| banada_core::blackjack::in_shells(n.max(0) as u64, s.table_unit);
-                Moved { gave: shells(net), took: shells(-net), earns: false }
+                let (up, by) = round.gain().at(s.table_unit);
+                let gave = if up { before + by } else { before.saturating_sub(by) };
+                let short = if up { banada_core::shells::Shells::ZERO } else { by.saturating_sub(before) };
+                Moved { gave, took: short, earns: false }
             } else {
-                took(banada_core::blackjack::in_shells(down(s) - before, s.table_unit))
+                took(down(s).saturating_sub(before))
             }
         });
     }

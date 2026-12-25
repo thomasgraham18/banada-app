@@ -7,14 +7,9 @@ use crate::games::{
     save::IglooSave,
 };
 
-/// A price on a key: in words, short where those would not fit.
-pub(super) fn on_key(n: Shells) -> String {
-    let words = n.words();
-    if words.len() > 11 { n.short() } else { words }
-}
-
-/// What a crew adds: every digit under a million, short from there.
-pub(super) fn gain(n: Shells) -> String {
+/// A price on a key, or what a crew adds: every digit under a million, short
+/// from there ("300M"), so every row is written the same way.
+pub(super) fn brief(n: Shells) -> String {
     if n < Shells::from(1_000_000u32) { n.words() } else { n.short() }
 }
 
@@ -101,7 +96,7 @@ mod tests {
 
     #[test]
     fn numbers_read_well() {
-        assert_eq!([Shells::from(62_480u32), Shells::pow10(9), Shells::pow10(40)].map(on_key), ["62,480", "1 billion", "10Wa"]);
+        assert_eq!([Shells::from(62_480u32), Shells::pow10(9), Shells::pow10(40)].map(brief), ["62,480", "1B", "10Wa"]);
         assert_eq!([0.4, 37.0, 436.0, 700.0, 3_000.0, 1e7].map(wait), ["24 s", "37 min", "7 h 16 min", "11 h", "2 days", "over a year"]);
         assert_eq!([30, 60 * 45, 8 * 3600, 22_320].map(span), ["1 min", "45 min", "8 h", "6 h 12 min"]);
     }

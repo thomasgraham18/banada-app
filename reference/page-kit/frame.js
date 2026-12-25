@@ -1,7 +1,7 @@
 // The window round a drawing: its size and zoom, the signpost, tips, questions and what a press does.
 // A page calls PAGE({...}) once. ?plain fills the browser window with the drawing alone (check.js, screenshots).
 const WINDOWS = { small: [960, 660], laptop: [1366, 768], hd: [1920, 1080], tall: [1720, 1300], wide: [3440, 1440] };
-const SIGNS = [['home', 'Home', 'igloo-awake', 'cyan'], ['buddy', 'Biscuit', 'kit/head', 'mint'], ['games', 'Games', 'igloo-21', 'pink'], ['minecraft', 'Minecraft', 'sign-minecraft', 'mint', 1], ['mods', 'Mods', 'sign-mods', 'amber'], ['files', 'Files', 'sign-files', 'violet'], ['movies', 'Movies', 'sign-movies', 'pink', 1]];
+const SIGNS = [['home', 'Home', 'icon-home', 'cyan'], ['buddy', 'Biscuit', 'kit/head', 'mint'], ['games', 'Games', 'icon-games', 'pink'], ['minecraft', 'Minecraft', 'sign-minecraft', 'mint', 1], ['mods', 'Mods', 'sign-mods', 'amber'], ['files', 'Files', 'sign-files', 'violet'], ['movies', 'Movies', 'sign-movies', 'pink', 1]];
 const QUICK = [['activity', 'Activity', 'M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15zM10 20.500h4'], ['help', 'Request help', 'M12 3a9 9 0 1 0 .01 0M12 8.500a3.500 3.500 0 1 0 .01 0M5.800 5.800l3.700 3.700M14.500 14.500l3.700 3.700M18.200 5.800l-3.700 3.700M9.500 14.500l-3.700 3.700'], ['settings', 'Settings', 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5']];
 const plain = new URLSearchParams(location.search).has('plain');
 const view = { size: 'hd', zoom: 1, show: '' };

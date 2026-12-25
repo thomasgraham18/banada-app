@@ -300,8 +300,11 @@ impl Hatch {
                     buddy3d::paint_shape(painter, &shape, Rect::from_center_size(rect.center() + vec2(0.0, side * 0.04), Vec2::splat(side * 0.46)), inside, dim);
                     ui.add_space(space::S);
                     let said = format!("\u{201c}{}\u{201d}", hint(species));
-                    ui.label(RichText::new(said).font(kit::walrus::font(13.5)).color(kit::walrus::ink()));
-                    kit::mono_label(ui, "Mr. Walrus", 11.0, kit::pal::muted(), 0.2);
+                    // Under the middle of its block.
+                    ui.vertical_centered(|ui| {
+                        ui.label(RichText::new(said).font(kit::walrus::font(13.5)).color(kit::walrus::ink()));
+                        kit::mono_label(ui, "Mr. Walrus", 11.0, kit::pal::muted(), 0.2);
+                    });
                 });
             }
         });

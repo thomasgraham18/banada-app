@@ -97,6 +97,7 @@ pub mod mojang;
 mod night;
 pub mod pack_details;
 pub mod pictures;
+pub mod previews;
 mod pot;
 pub mod pretend;
 pub mod prism_sync;

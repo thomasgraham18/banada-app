@@ -64,6 +64,7 @@ struct End {
 /// Chips that lie on the table until they go home.
 struct Goes {
     chips: u32,
+    says: Option<banada_core::shells::Shells>,
     at: Spot,
     width: Width,
     to: Width,
@@ -210,7 +211,9 @@ impl Show {
         let Some(end) = &mut self.end else { return };
         end.home = end.home.min(at);
         for g in end.goes.take().unwrap_or_default() {
-            self.scene.flights.fly(Flight::new(g.chips.into(), g.at, to, at + g.after).widths(g.width, g.to).ms(620.0));
+            let mut home = Flight::new(g.chips.into(), g.at, to, at + g.after);
+            home.says = g.says;
+            self.scene.flights.fly(home.widths(g.width, g.to).ms(620.0));
         }
     }
 
@@ -233,7 +236,7 @@ impl Show {
             for at in std::mem::take(&mut end.bursts) {
                 self.scene.celebrate(at);
             }
-            if chair.gain.is_some_and(|g| g > 0) && self.looked {
+            if chair.came().is_some_and(|g| g.shells * 2 + g.halves > 0) && self.looked {
                 self.scene.play(Clip::Groan);
             }
         }
@@ -434,7 +437,8 @@ impl Show {
         if ended && self.end.as_ref().is_none_or(|e| e.round != answer.round) {
             self.finish_count();
             let count = back.len();
-            let gain = chair.gain.unwrap_or(0);
+            // The whole chips of it: a half chip isn't counted up.
+            let gain = chair.came().map_or(0, |g| if g.shells * 2 + g.halves > 0 { i64::try_from(crate::shell::games::cards::solo::show::whole_chips(g)).unwrap_or(0) } else { g.shells.min(0) });
             let tally = self.looked && gain > 0 && !chair.fun && count > 0;
             self.called = None;
             let ahead = back.iter().zip(&full).map(|(&b, &f)| i64::from(b) - i64::from(f)).sum::<i64>();
@@ -464,7 +468,8 @@ impl Show {
                     self.scene.flights.fly(Flight::new((b - f).into(), Spot::Pay, spot, now + PAY).widths(width.times(0.5), width).onto(Pile::Hand(h as u8)).knock(Knock::Mint).ms(620.0));
                 }
                 if b > 0 {
-                    goes.push(Goes { chips: b, at: spot, width, to: Width::both(26.0), after: 0.0 });
+                    let exact = crate::shell::games::cards::solo::show::exact_pile(&words::round_of(chair, answer), h, b, super::says::round_unit(answer, chair));
+                    goes.push(Goes { chips: b, says: exact.filter(|_| !chair.fun), at: spot, width, to: Width::both(26.0), after: 0.0 });
                 }
             }
             for i in (0..3).filter(|&i| wins[i] > 0) {
@@ -478,7 +483,7 @@ impl Show {
                     let paid = Flight::new(more.into(), Spot::Pay, at, now + PAY + 0.14 + 0.12 * i as f64).widths(Width::both(24.0), width).onto(pile).knock(Knock::Mint).ms(620.0);
                     self.scene.flights.fly(paid);
                 }
-                goes.push(Goes { chips: chosen[i] + wins[i], at, width, to: Width::both(22.0), after: 0.08 * i as f64 });
+                goes.push(Goes { chips: chosen[i] + wins[i], says: None, at, width, to: Width::both(22.0), after: 0.08 * i as f64 });
             }
             let mut end = End { round: answer.round, at: now, home: f64::INFINITY, counted: tally, numbered: false, landed: None, goes: Some(goes), bursts: Vec::new() };
             if tally {

@@ -178,7 +178,7 @@ impl Felt {
             let before = show.clone();
             show.apply(step, table);
             let wait = show.wait(step, table);
-            fly::send(&mut self.scene, step, &before, show, table);
+            fly::send(&mut self.scene, step, &before, show, table, banada_core::shells::Shells::ZERO);
             if step == Step::Result {
                 self.result_at = time;
             }
@@ -617,7 +617,7 @@ impl Daily {
 
         if show.stage >= At::Result {
             // Under the day's own count, which stands where the top left is.
-            let at = places.headline(false);
+            let at = places.headline();
             let at = pos2(at.x, places.pick(226.0, 156.0) + places.e);
             labels::headline(ui, places, scene, u64::from(id) * 2 + 1, at, &head_of(table, Money::PLAY), true);
             // It comes up after the result has stood a moment where nothing

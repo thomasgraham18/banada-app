@@ -50,7 +50,7 @@ const MOST_DAYS: u32 = 3_650;
 const MOST_FRIENDS: usize = 60;
 const MOST_THINGS: u32 = 1_000_000;
 
-const PAGES: [Page; 17] = [
+const PAGES: [Page; 18] = [
     Page::Home,
     Page::Activity,
     Page::CheckPc,
@@ -65,6 +65,7 @@ const PAGES: [Page; 17] = [
     Page::GameNight,
     Page::Fair,
     Page::Bricks,
+    Page::Plinko,
     Page::Levels,
     Page::Pantry,
     Page::SnowMarket,
@@ -168,11 +169,18 @@ impl App {
                 if self.covered() {
                     return Err("The first meeting covers every page. Make a buddy first: buddy <species> <stage> [hat].".into());
                 }
-                if matches!(page, Page::GameNight | Page::Fair | Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket) {
+                if matches!(page, Page::GameNight | Page::Fair | Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Plinko | Page::Levels | Page::Pantry | Page::SnowMarket) {
                     self.need_buddy()?;
+                }
+                if page == Page::Plinko {
+                    self.games.room.open_plinko();
                 }
                 self.go(page);
                 Ok(json!(self.page_id(page)))
+            }
+            "plinko" => {
+                let n = number(words.next(), 100_000)?;
+                self.games.plinko.test(first.unwrap_or_default(), n, &mut self.games.igloo).map(|()| json!(n))
             }
             "buddy" => {
                 let species = one_of(first, Species::ALL, |s| s.word().to_owned(), "species")?;
@@ -188,6 +196,12 @@ impl App {
                     s.just_useful = false;
                 });
                 self.test_state()
+            }
+            // What the buddy says on Home, whatever its news.
+            "say" => {
+                let words = std::iter::once(first.unwrap_or_default()).chain(words).collect::<Vec<_>>().join(" ");
+                self.buddy.test_words = (!words.is_empty()).then_some(words);
+                Ok(json!(true))
             }
             // Holding a block of ice takes a real hand: this is one.
             "thaw" => {
@@ -683,7 +697,7 @@ impl App {
     /// Made-up wins and crowns, keepsakes, and a while of playing, fishing
     /// and sliding behind it.
     fn test_trophies(&mut self) {
-        self.test_talk(&["night_crown", "fourinarow", "fourinarow_gold", "board", "fourinarow_silver", "chess_bronze", "dice_bronze", "every_friend"]);
+        self.test_talk(&["night_crown", "tusk", "fourinarow", "fourinarow_gold", "board", "fourinarow_silver", "chess_bronze", "dice_bronze", "every_friend"]);
         self.settings.update(|s| {
             let save = &mut s.buddy;
             (save.days, save.played, save.best, save.fish, save.brought) = (41, 15_600, 1_840, 212, 9);

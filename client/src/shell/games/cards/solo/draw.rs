@@ -122,7 +122,7 @@ fn walrus_says(frame: &Frame, solo: &Solo, aside: Option<&str>) -> String {
         return if table.untouched() { "Evening. How much are you in for?".into() } else { "Mind the cold ones.".into() };
     };
     if show.stage >= At::Result {
-        return if show.told && words::net_of(table) > 0 { "Well played. That’s yours.".into() } else { String::new() };
+        return if show.told && words::net_of(table, frame.save.table_unit) > 0 { "Well played. That’s yours.".into() } else { String::new() };
     }
     let dealing = show.side_head || show.dealer < 2 || show.hands.iter().any(|h| h.cards.len() < 2);
     if show.stage > At::Play || dealing {
@@ -168,14 +168,15 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
     let mut pose = kit::sprite::Pose::default();
     let table = &frame.save.table;
     let result = solo.resulting() && show.is_some_and(|s| s.told);
-    let net = if result { words::net_of(table) } else { 0 };
+    let net = if result { words::net_of(table, frame.save.table_unit) } else { 0 };
     let cheers = net > 0 || show.is_some_and(|s| s.side_head) && !solo.scene.counting();
     // What Mr. Walrus may make a noise about.
     let hands: Vec<_> = table.rounds().flat_map(|r| &r.hands).collect();
     let bust = result && net < 0 && hands.iter().all(|h| h.outcome == Some(Outcome::Bust));
     // Much: a doubled hand, two hands, or a quarter of their shells.
     let gain = if result { table.gain() } else { Gain::default() };
-    let quarter = gain.shells != 0 && banada_core::shells::Shells::from(gain.shells.unsigned_abs()).times(4) >= frame.save.total();
+    let came = gain.at(frame.money.unit).1;
+    let quarter = came != 0 && came.times(4) >= frame.save.total();
     let big = result && (hands.len() > 1 || hands.iter().any(|h| h.doubled) || quarter);
     let blackjack = net > 0 && hands.iter().any(|h| matches!(h.outcome, Some(Outcome::Blackjack | Outcome::EvenMoney)));
     if !solo.practice {
@@ -191,9 +192,27 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
         ui.ctx().request_repaint_after(Duration::from_secs(5));
     }
     let nervous = turn.is_some_and(|t| (12..=16).contains(&t.2));
-    if frame.desk.moves {
+    // Its own answer to how the round went, once the result is told.
+    if result && frame.desk.moves {
+        let ended = if blackjack || net > 0 && big { Some(full_table::emotes::Ended::Big) } else if net > 0 { Some(full_table::emotes::Ended::Won) } else if net < 0 { Some(full_table::emotes::Ended::Lost) } else { None };
+        if let Some(ended) = ended {
+            solo.emotes.react(&d, ended, solo.hand, frame.time);
+        }
+    }
+    let stands = buddy::standing(&d, foot, size);
+    // What it does when asked: the wheel opens with a right click on it.
+    let square = Rect::from_min_size(pos2(stands.x - size / 2.0, stands.y - size), Vec2::splat(size));
+    pose.emote = solo.emotes.hear(ui, square, &d, frame.desk.moves, frame.time);
+    if frame.desk.moves && kit::smooth::watched(ui.ctx()) {
+        // It breathes, blinks and looks about; while you decide, and in its
+        // quiet spells, that is all.
+        pose.play = Some((kit::sprite::Play::Idle, frame.time));
+        pose.calm = turn.is_some() || !full_table::emotes::lively(d.buddy.temper, frame.time);
+        kit::smooth::next(ui.ctx());
+    }
+    if frame.desk.moves && pose.emote.is_none() {
         let since = solo.result_at.map_or(3.0, |at| (frame.time - at) as f32);
-        if cheers && since < 3.0 {
+        if cheers && since < 3.0 && !solo.emotes.moving() {
             foot.y -= places.len(20.0) * (since * 7.0).sin().abs() * (1.0 - since / 3.0);
             ui.ctx().request_repaint();
         } else if nervous {
@@ -212,9 +231,6 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
         }
     }
     let stands = buddy::standing(&d, foot, size);
-    // What it does when asked: the wheel opens with a right click on it.
-    let square = Rect::from_min_size(pos2(stands.x - size / 2.0, stands.y - size), Vec2::splat(size));
-    pose.emote = solo.emotes.hear(ui, square, &d, frame.desk.moves, frame.time);
     art::paint_buddy(ui.painter(), &d, stands, size, pose);
     solo.emotes.wheel(ui, &d, frame.time);
 }
@@ -379,15 +395,15 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     let read = solo.read(save);
     solo.scene.burn(ui, places, &read);
     for at in (0..3).filter(|&at| at == MIDDLE || bets.on[at].main > 0) {
-        // In a small window your stack burns up to the left hand's first arc.
-        for (i, &side) in bets.on[at].sides.iter().enumerate().take(2).skip(usize::from(at != 0 || !places.small)) {
+        // Bets and your stack burn up to the names round them.
+        for (i, &side) in bets.on[at].sides.iter().enumerate() {
             spot::name_over(ui.painter(), places, &solo.scene, places.ring(place_at(at)), i, SideKind::slots(third)[i].name(), side > 0);
         }
     }
 
     // The one button.
     let total = bets.total();
-    let words = if total == 0 { "Deal".to_owned() } else { format!("Deal {}", short(total)) };
+    let words = if total == 0 { "Deal".to_owned() } else { format!("Deal {}", money.whole(total)) };
     let cant = match () {
         _ if bets.mains() == 0 && empty => Some("your purse is empty".to_owned()),
         _ if bets.mains() == 0 => Some(String::new()),
@@ -512,7 +528,10 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
 
     // The chips, and the fire on them, before the cards: no flame covers one.
     for (h, hand) in show.hands.iter().enumerate() {
-        solo.scene.pile(ui.painter(), places, Pile::Hand(hand.key), hand.bet.into(), Spot::Hand(show.at(h)), Width::BET, &say, false);
+        // A paid pile of an odd bet says the half chip too.
+        let exact = show.of(table, h).and_then(|(r, i)| super::show::exact_pile(r, i, hand.bet, money.unit)).filter(|_| !money.play);
+        let said = |n: u64| exact.map_or_else(|| say(n), |x| x.short());
+        solo.scene.pile(ui.painter(), places, Pile::Hand(hand.key), hand.bet.into(), Spot::Hand(show.at(h)), Width::BET, &said, false);
     }
     for (i, side) in show.sides.iter().enumerate() {
         let (spot, width) = side_spot(&show, i);
@@ -592,12 +611,12 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         }
         let held = show.insured[hand.spot];
         if held > 0 && at.h == 0 && (!show.peeked || rules::natural(&first.dealer)) && !swept {
-            labels::tag(ui, places, pos2(x, low - places.pick(13.0, 10.0)), &format!("insured {}", money.short(held)), Tone::Even);
+            labels::tag(ui, places, pos2(x, low - places.pick(13.0, 10.0)), &format!("insured {}", money.change(Gain { shells: held.into(), halves: super::show::round_at(table, hand.spot).map_or(0, |r| r.insurance_halves().into()), ..Gain::default() })), Tone::Even);
         }
     }
 
     // What is said where the headline goes.
-    let at = places.headline(false);
+    let at = places.headline();
     // A small win counts up in the headline itself; a bigger one has its number.
     let reads = solo.scene.count_reads();
     let small = reads.filter(|r| r.1 == 0).map(|r| r.0);
@@ -611,7 +630,9 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     } else if !solo.numbered && (resulted || show.stage == At::Paid && small.is_some()) {
         let mut head = words::head_of(table, money);
         if let Some(n) = small {
-            head.title = format!("You win {}", worth(money, n));
+            let won = table.gain();
+            let said = if won.halves != 0 && n == super::show::whole_chips(won) { money.change(won) } else { worth(money, n) };
+            head.title = format!("You win {said}");
         }
         labels::headline(ui, places, &mut solo.scene, id * 2 + 1, at, &head, true);
     }
@@ -655,7 +676,7 @@ fn question(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Opt
     let even = round.even_money();
     let q = question_words(round, frame.money);
     let [no, offer] = places.answers();
-    kit::guide::mark(ui, crate::shell::tour::CARDS, places.area(no), kit::guide::Side::Above);
+    kit::guide::mark(ui, crate::shell::tour::CARDS, rack::with_letters(ui, places, no, false), kit::guide::Side::Above);
     rack::resting_keys(ui, places);
     let mut pressed = None;
     if rack::answer_button(ui, places, no, "No thanks", "", ready, false) {
@@ -690,9 +711,14 @@ fn moves(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Option
     // One arrow over Hit and Stand together: either one plays the hand out.
     let rects = places.moves(&kinds);
     if ready {
-        let pair = can.iter().zip(&rects).filter(|(c, _)| matches!(c.0, Turn::Hit | Turn::Stand)).map(|(_, r)| places.area(*r));
+        let pair = can.iter().zip(&rects).filter(|(c, _)| matches!(c.0, Turn::Hit | Turn::Stand)).map(|(_, r)| rack::with_letters(ui, places, *r, true));
         if let Some(both) = pair.reduce(Rect::union) {
-            kit::guide::mark(ui, crate::shell::tour::CARDS, both, kit::guide::Side::Above);
+            if kinds.len() > 2 {
+                // Other keys stand right over them: no room for a frame there.
+                kit::guide::arrow(ui, crate::shell::tour::CARDS, both, kit::guide::Side::Left);
+            } else {
+                kit::guide::mark(ui, crate::shell::tour::CARDS, both, kit::guide::Side::Above);
+            }
         }
     }
     let mut pressed = None;

@@ -1,6 +1,6 @@
-//! Today's points: how many are left, the slots they light, and a tile for
-//! each thing that earns them. A tile goes to where it is done; the best one
-//! to do next shines.
+//! Today's points: how many are left, the slots they light, and a bare
+//! picture for each thing that earns them. One goes to where it is done; the
+//! best one to do next is ringed.
 
 use banada_ui::tip::Tip as _;
 use banada_core::buddy::{Feat, DAY_POINTS, EXTRA_A_DAY};
@@ -31,8 +31,12 @@ const DAY: u32 = DAY_POINTS + EXTRA_A_DAY;
 
 /// One tile.
 pub(super) struct Tile {
+    /// The short name shown, and the whole of it.
     title: &'static str,
+    full: &'static str,
     under: String,
+    /// The small line in full.
+    about: &'static str,
     sticker: Sticker,
     points: u32,
     pub done: bool,
@@ -76,25 +80,25 @@ fn wins(what: Helps, save: &BuddySave, igloo: &IglooSave) -> Option<Feat> {
 }
 
 fn tile(help: &Help, save: &BuddySave, igloo: &IglooSave) -> Tile {
-    let (title, under, sticker, goes) = match help.what {
-        Helps::TurnedUp => ("You turned up", "Done", Sticker::IconOpen, None),
-        Helps::Brought => ("Bring in an update", "Or a new pack", Sticker::IconUpdates, Some(Page::Home)),
-        Helps::Pack => ("Play a pack", "For 10 minutes", Sticker::SignMinecraft, Some(Page::Home)),
-        Helps::Hour => ("Play for an hour", "Any game counts", Sticker::IconHours, Some(Page::Home)),
-        Helps::BuddyGame => ("Play a buddy game", "For 3 minutes", Sticker::Holdem, Some(Page::GameNight)),
-        Helps::CardHand => ("Win a hand", "At Igloo 21", Sticker::Igloo21, Some(Page::Igloo21)),
-        Helps::Tool => ("Use a tool", "Check my PC, Repair", Sticker::IconCheck, Some(Page::CheckPc)),
-        Helps::Slide => ("Slide 100 m", "In Snow Run", Sticker::SnowRun, Some(Page::SnowRun)),
-        Helps::Visit => ("Go visiting", "Or get a visitor", Sticker::IconHelp, Some(Page::Home)),
+    let (title, under, full, about, sticker, goes) = match help.what {
+        Helps::TurnedUp => ("Turned up", "Done", "You turned up", "Done", Sticker::IconOpen, None),
+        Helps::Brought => ("Get an update", "Or a pack", "Bring in an update", "Or a new pack", Sticker::IconUpdates, Some(Page::Home)),
+        Helps::Pack => ("Play a pack", "10 min", "Play a pack", "For 10 minutes", Sticker::SignMinecraft, Some(Page::Home)),
+        Helps::Hour => ("Play an hour", "Any game", "Play for an hour", "Any game counts", Sticker::IconHours, Some(Page::Home)),
+        Helps::BuddyGame => ("Buddy game", "3 min", "Play a buddy game", "For 3 minutes", Sticker::Holdem, Some(Page::GameNight)),
+        Helps::CardHand => ("Win a hand", "Igloo 21", "Win a hand", "At Igloo 21", Sticker::Igloo21, Some(Page::Igloo21)),
+        Helps::Tool => ("Use a tool", "Check, Repair", "Use a tool", "Check my PC, Repair", Sticker::IconCheck, Some(Page::CheckPc)),
+        Helps::Slide => ("Slide 100 m", "Snow Run", "Slide 100 m", "In Snow Run", Sticker::SnowRun, Some(Page::SnowRun)),
+        Helps::Visit => ("Go visiting", "A friend", "Go visiting", "Or get a visitor", Sticker::IconHelp, Some(Page::Home)),
     };
     let done = help.done >= help.of.max(1);
     let wins = (!done).then(|| wins(help.what, save, igloo)).flatten();
     let under = match wins {
-        Some(feat) => format!("Wins {}", feat.label()),
-        None if done => "Done".to_owned(),
-        None => under.to_owned(),
+        Some(_) => "A prize",
+        None if done => "Done",
+        None => under,
     };
-    Tile { title, under, sticker, points: help.points, done, goes, wins }
+    Tile { title, full, under: under.to_owned(), about, sticker, points: help.points, done, goes, wins }
 }
 
 pub(super) fn all(save: &BuddySave, igloo: &IglooSave) -> Vec<Tile> {
@@ -121,18 +125,15 @@ pub(super) fn best(tiles: &[Tile], save: &BuddySave) -> Option<usize> {
 /// The script title with the count at the right, and what it is under it.
 /// Units: `y` is the drawing's top of the block.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn count(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, size: f32, note: &str, me: &Me) {
+pub(super) fn count(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, size: f32, me: &Me) {
     let painter = ui.painter().clone();
     let got = DAY - to_go(&me.save);
     let right = x + width;
-    let of = figures(fit, &painter, right, y + 35.0, Align::Max, 34.0, kit::pal::muted(), &format!(" / {DAY}"));
+    let of = figures(fit, &painter, right, y + 37.0, Align::Max, 44.0, kit::pal::muted(), &format!(" / {DAY}"));
     let got_at = fit.pos(0.0, 0.0).x;
     let got_right = (of.left() - got_at) / fit.k;
-    let has = figures(fit, &painter, got_right, y + 35.0, Align::Max, 34.0, kit::pal::text(), &got.to_string());
-    let mut all = of.union(has);
-    if !note.is_empty() {
-        all = all.union(fit.text(&painter, right, y + 70.0, Align::Max, text, 18.0, kit::pal::muted(), note));
-    }
+    let has = figures(fit, &painter, got_right, y + 37.0, Align::Max, 44.0, kit::pal::text(), &got.to_string());
+    let all = of.union(has);
     let taken = (all.width() / fit.k + 30.0).max(200.0);
     fit.title(&painter, x + 6.0, y + size / 2.0 - 4.0, Align::Min, size, width - taken, &title(&me.save));
     let response = ui.interact(all, ui.scope_id().with("day-count"), Sense::hover());
@@ -140,7 +141,7 @@ pub(super) fn count(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, siz
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
     let name = &me.save.name;
     response.tip(format!(
-        "Each thing counts once a day, and doing things adds up to {EXTRA_A_DAY} points a day. {name} never shrinks and has no streaks to lose."
+        "Each thing counts once a day, and doing things adds up to {EXTRA_A_DAY} points a day. Miss a day and nothing is lost: {name} never shrinks and has no streaks to lose."
     ));
 }
 
@@ -184,48 +185,99 @@ fn dashed(painter: &egui::Painter, rect: Rect, radius: f32, stroke: Stroke) {
     painter.extend(Shape::dashed_line(&points, stroke, 4.0, 3.0));
 }
 
-/// From this height a tile has its picture over the words.
-const STACKED: f32 = 116.0;
+/// A tile's picture and its two lines of words, in units.
+const PICTURE: f32 = 92.0;
+/// The picture where the tiles take two rows.
+const PICTURE_LOW: f32 = 80.0;
+const NAME: f32 = 24.0;
+/// How much smaller the names may be written to stay on one line.
+const NAME_LEAST: f32 = 0.88;
+const UNDER: f32 = 21.0;
+/// The least a tile is wide for all of them to stand in one row.
+const LEAST: f32 = 112.0;
+/// What their words keep clear of the ring, and the room they have at the
+/// least: the longest word in one piece.
+const INSET: f32 = 28.0;
+const WORD: f32 = 98.0;
+/// Where the picture begins: under the figure at the top right, also while it
+/// is lifted.
+const TOP: f32 = 36.0;
+/// The room between tiles.
+pub(super) const GAP: f32 = 6.0;
 
-/// One tile filling `rect` (units). Narrow ones put the picture over the
-/// words. Returns where it goes when clicked.
-pub(super) fn paint(ui: &mut egui::Ui, fit: Fit, rect: Rect, one: &Tile, best: bool) -> Option<Nav> {
+/// How many stand in a row `width` units wide: all of them, else four (two on
+/// a very narrow page).
+pub(super) fn per_row(width: f32, count: usize) -> usize {
+    let each = (width - GAP * count.saturating_sub(1) as f32) / count.max(1) as f32;
+    match () {
+        _ if each >= LEAST => count.max(1),
+        _ if width >= 4.0 * LEAST => 4,
+        _ => 2,
+    }
+}
+
+/// What all tiles on the page have in common, in units.
+#[derive(Clone, Copy)]
+pub(super) struct Common {
+    picture: f32,
+    /// How large the names are written.
+    name: f32,
+    /// How wide the words may be.
+    room: f32,
+    pub tall: f32,
+}
+
+/// The tiles, each `width` wide, in one row or more: all as tall as the one
+/// with most words, and every name in the same size.
+pub(super) fn common(ui: &egui::Ui, fit: Fit, width: f32, one_row: bool, tiles: &[Tile]) -> Common {
+    let room = (width - INSET).max(WORD);
+    let picture = if one_row { PICTURE } else { PICTURE_LOW };
+    let second = |font: fn(f32) -> egui::FontId, size: f32, words: &str| fit.second_line(ui.painter(), font, size, room, words);
+    let one_line = |size: f32| tiles.iter().all(|one| second(text_strong, size, one.title) == 0.0);
+    let name = if one_line(NAME * NAME_LEAST) && !one_line(NAME) { NAME * NAME_LEAST } else { NAME };
+    let words = tiles.iter().map(|one| second(text_strong, name, one.title) + second(text, UNDER, &one.under));
+    Common { picture, name, room, tall: TOP + picture + 78.0 + words.fold(0.0, f32::max) }
+}
+
+/// One bare tile in `rect` (units): picture, name, a small line, and what it
+/// brings at the top right. Returns where it goes when clicked.
+pub(super) fn paint(ui: &mut egui::Ui, fit: Fit, rect: Rect, one: &Tile, all: Common, best: bool) -> Option<Nav> {
     let (x, y, w, h) = (rect.left(), rect.top(), rect.width(), rect.height());
     let at = fit.rect(x, y, w, h);
     let goes = one.goes.filter(|_| !one.done);
     let sense = if goes.is_some() { Sense::click() } else { Sense::hover() };
     let response = ui.interact(at, ui.scope_id().with(("help", one.title)), sense);
-    let said = format!("{}: {}, +{}", one.title, one.under, one.points);
+    let wins = one.wins.map(|feat| format!("Wins {}", feat.label()));
+    let about = match &wins {
+        _ if one.done => "Done".to_owned(),
+        Some(wins) => format!("{}, {wins}", one.about),
+        None => one.about.to_owned(),
+    };
+    let said = format!("{}: {about}, +{}", one.full, one.points);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, goes.is_some(), &said));
     let painter = ui.painter().clone();
     let mint = kit::pal::mint();
-    let line = if one.done || best || (goes.is_some() && response.hovered()) { mint } else { kit::look().line };
-    fit.card(&painter, at, 18.0, if best { 2.5 } else { 1.5 }, line, if best { 1.0 } else { 0.0 });
-    let alpha = if one.done { 0.65 } else { 1.0 };
-    let pose = kit::sprite::Pose { alpha, ..Default::default() };
-    let white = kit::pal::text().gamma_multiply(alpha);
-    let under = if one.done { mint.gamma_multiply(alpha) } else if best { kit::pal::text_body() } else { kit::pal::muted() };
-    let picture = |ui: &egui::Ui, rect: Rect| sticker::paint_in(ui.painter(), sticker::fitted(rect, one.sticker, 0.5), one.sticker, pose);
-    if h >= STACKED {
-        // From the foot up: words that need a second line take it from the picture.
-        let room = w - 22.0;
-        let lower = fit.second_line(&painter, text, 15.5, room, &one.under);
-        let upper = lower + fit.second_line(&painter, text_strong, 18.0, room, one.title);
-        picture(ui, fit.rect(x + 14.0, y + 10.0, 80.0_f32.min(w - 74.0), h - 72.0 - upper));
-        fit.two_lines(&painter, x + 14.0, y + h - 42.0 - upper, Align::Min, text_strong, 18.0, white, room, one.title);
-        fit.two_lines(&painter, x + 14.0, y + h - 19.0 - lower, Align::Min, text, 15.5, under, room, &one.under);
-    } else if w < 360.0 {
-        picture(ui, fit.rect(x + 10.0, y + (h - 56.0) / 2.0, 56.0, 56.0));
-        fit.words(&painter, x + 74.0, y + h / 2.0 - 10.0, Align::Min, text_strong, 18.0, 0.0, white, w - 74.0 - 48.0, one.title);
-        fit.words(&painter, x + 74.0, y + h / 2.0 + 16.0, Align::Min, text, 15.5, 0.0, under, w - 82.0, &one.under);
-    } else {
-        picture(ui, fit.rect(x + 18.0, y + (h - 80.0) / 2.0, 84.0, 80.0));
-        let room = w - 118.0 - 66.0;
-        fit.words(&painter, x + 118.0, y + h / 2.0 - 12.0, Align::Min, text_strong, 20.0, 0.0, white, room, one.title);
-        fit.words(&painter, x + 118.0, y + h / 2.0 + 14.0, Align::Min, text, 17.0, 0.0, under, w - 130.0, &one.under);
+    if best {
+        fit.card(&painter, at, 20.0, 2.5, mint, 0.7);
     }
-    figures(fit, &painter, x + w - 16.0, y + 24.0, Align::Max, 23.0, mint.gamma_multiply(alpha), &format!("+{}", one.points));
+    let over = goes.is_some() && response.hovered();
+    let alpha = if one.done { 0.45 } else { 1.0 };
+    let lift = if over { 4.0 } else { 0.0 };
+    let picture = fit.rect(x + 4.0, y + TOP - lift, w - 8.0, all.picture);
+    let pose = kit::sprite::Pose { alpha, ..Default::default() };
+    sticker::paint_in(&painter, sticker::fitted(picture, one.sticker, 0.5), one.sticker, pose);
+    let name = if over { kit::accent() } else { kit::pal::text().gamma_multiply(alpha) };
+    let under = if one.done { mint } else { kit::pal::muted() };
+    let middle = x + w / 2.0;
+    let first = y + TOP + all.picture + 21.0;
+    let more = fit.two_lines(&painter, middle, first, Align::Center, text_strong, all.name, name, all.room, one.title);
+    fit.two_lines(&painter, middle, first + 30.0 + more, Align::Center, text, UNDER, under, all.room, &one.under);
+    figures(fit, &painter, x + w - 16.0, y + 23.0, Align::Max, 21.0, mint.gamma_multiply(alpha), &format!("+{}", one.points));
     let go = goes.filter(|_| response.clicked()).map(Nav::Go);
+    let response = match wins {
+        Some(wins) => response.tip(wins),
+        None => response,
+    };
     if goes.is_some() {
         response.on_hover_cursor(CursorIcon::PointingHand);
     }

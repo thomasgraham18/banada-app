@@ -29,6 +29,9 @@ const THICK: f32 = 0.95;
 const WALRUS: [f32; 3] = [7.25, 0.0, -1.0];
 /// How tall Mr. Walrus is there, and how wide for that.
 const TALL: f32 = 262.0;
+/// A unit of his model, and how far his foot stands over his mark.
+const UNIT: f32 = WALRUS_WIDE / 29.7;
+const FOOT: f32 = WALRUS_WIDE * 0.07;
 pub const WALRUS_WIDE: f32 = TALL / 0.74;
 /// The block of ice.
 const ICE: i32 = 6;
@@ -50,7 +53,7 @@ pub struct Marks {
     pub left: f32,
     pub right: f32,
     pub bottom: f32,
-    /// The middle of Mr. Walrus's foot, and over his head.
+    /// The middle of Mr. Walrus's foot, and over his head at his highest.
     pub walrus: Pos2,
     pub walrus_top: f32,
     /// Under the ice.
@@ -60,7 +63,7 @@ pub struct Marks {
 pub fn marks() -> Marks {
     let c = camera();
     let walrus = c.at(WALRUS) + vec2(0.0, 10.0);
-    Marks { left: 810.0, right: 1845.0, bottom: c.at([SLAB, -THICK, REACH.y]).y + 2.0, walrus, walrus_top: walrus.y - TALL - 14.0, ice_x: c.at([ICE_AT[0], 0.0, ICE_AT[2]]).x }
+    Marks { left: 810.0, right: 1845.0, bottom: c.at([SLAB, -THICK, REACH.y]).y + 2.0, walrus, walrus_top: walrus.y - FOOT - kit::igloo_art::WALRUS_REACHES * UNIT, ice_x: c.at([ICE_AT[0], 0.0, ICE_AT[2]]).x }
 }
 
 /// The block of ice in the drawing: its outline's box.
@@ -83,7 +86,7 @@ fn plan() -> Vec<Block> {
     };
     let pond = |x: i32, z: i32| (1..=4).contains(&x) && (8..=10).contains(&z) && (x, z) != (1, 8) && (x, z) != (4, 10);
     let mut world = Blocks::new(BLOCK, [0.0; 3]);
-    let block = |x, y, z, color, fill| Block { cell: [x, y, z], color, fill, lit: false };
+    let block = |x, y, z, color, fill| Block { cell: [x, y, z], color, fill, lit: 0.0 };
     for x in 0..SIDE {
         for z in 0..SIDE {
             let h = high(x, z);
@@ -127,7 +130,7 @@ fn plan() -> Vec<Block> {
     }
     for up in 0..2 {
         if let Some(door) = world.get_mut([x + 2, y + up, z + 4]) {
-            (door.color, door.lit) = (AMBER, true);
+            (door.color, door.lit) = (AMBER, 0.9);
         }
     }
     let mut all: Vec<Block> = world.all().copied().collect();
@@ -220,13 +223,13 @@ impl Default for World {
         let gone = [[0, 5, 5], [0, 4, 5], [1, 5, 5], [5, 5, 0], [5, 0, 5]];
         for (x, y, z) in (0..ICE).flat_map(|x| (0..ICE).flat_map(move |y| (0..ICE).map(move |z| (x, y, z)))) {
             if !gone.contains(&[x, y, z]) {
-                ice.0.put(Block { cell: [x, y, z], color: CYAN, fill: 1.7, lit: false });
+                ice.0.put(Block { cell: [x, y, z], color: CYAN, fill: 1.7, lit: 0.0 });
             }
         }
         // Snow on it: from the first to the last block of each row.
         for (x, from, to) in [(0, 1, 3), (1, 0, 4), (2, 0, 5), (3, 0, 5), (4, 1, 3), (5, 2, 2)] {
             for z in from..=to {
-                ice.1.put(Block { cell: [x, ICE, z], color: WARM, fill: 4.3, lit: false });
+                ice.1.put(Block { cell: [x, ICE, z], color: WARM, fill: 4.3, lit: 0.0 });
             }
         }
         World {
@@ -300,7 +303,7 @@ impl World {
                 let mut all = standing(&self.plan, 0.0);
                 for block in &self.plan {
                     if let Some(b) = all.get_mut(block.cell) {
-                        (b.color, b.fill, b.lit) = (LINE, 0.25, false);
+                        (b.color, b.fill, b.lit) = (LINE, 0.25, 0.0);
                     }
                 }
                 pen.blocks(&all.faces(&seen), Look { line: line * 0.75, grid: 0.22, glow: 0.0, clear: None, faded: 0.4 });
@@ -308,7 +311,7 @@ impl World {
             self.faces = self.here.faces(&seen);
             pen.blocks(&self.faces, look);
             // The light from the igloo's door.
-            if self.faces.iter().any(|f| f.block.lit && f.side == [0, 0, 1]) {
+            if self.faces.iter().any(|f| f.block.lit > 0.0 && f.side == [0, 0, 1]) {
                 let door = seen.at([8.5 * BLOCK - HALF, 7.0 * BLOCK, 10.2 * BLOCK - HALF]);
                 pen.blob(door, Vec2::splat(120.0), light(AMBER, 0.36), 0.3);
             }
@@ -501,8 +504,8 @@ impl World {
         }
         let (clip, t) = if self.act.is_some() { (clip, t) } else { ("idle", if moves { now } else { 0.0 }) };
         let width = WALRUS_WIDE * fit.scale;
-        let foot = fit.at(marks().walrus) - vec2(width * 0.009, width * 0.07);
-        kit::igloo_art::paint_host(painter, clip, t, moves, foot, width / 29.7);
+        let foot = fit.at(marks().walrus) - vec2(width * 0.009, FOOT * fit.scale);
+        kit::igloo_art::paint_host(painter, clip, t, moves, foot, UNIT * fit.scale);
     }
 
     /// A rough block of ice with snow on it, and two eyes in the dark.
@@ -631,7 +634,7 @@ mod tests {
         let plan = plan();
         assert!(plan.len() > 1000);
         assert!(plan.windows(2).all(|p| p[0].cell[1] <= p[1].cell[1]));
-        assert_eq!(plan.iter().filter(|b| b.lit).count(), 2, "the igloo's door");
+        assert_eq!(plan.iter().filter(|b| b.lit > 0.0).count(), 2, "the igloo's door");
     }
 
     fn after(world: &mut World, share: f32, moves: bool, frames: usize) {
