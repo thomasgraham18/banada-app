@@ -346,12 +346,16 @@ const BESIDE: [(Tab, &str, &str); 2] = [
     (Tab::Credits, "Credits", "credits licences licenses made by thanks music fonts"),
 ];
 
+fn beside(find: &str) -> Vec<(Tab, &'static str, &'static str)> {
+    BESIDE.into_iter().filter(|(.., words)| find.split_whitespace().all(|w| words.contains(w))).collect()
+}
+
 /// Everything that matches, each under its section's name. The section to go
 /// to, if one was pressed.
 fn results(ui: &mut egui::Ui, size: Size, desk: &mut Desk, list: &[Opt], find: &str, buddy: &str) -> Option<Tab> {
     let tools: Vec<&str> = doors::list(desk).iter().filter(|d| d.found(find)).map(|d| d.name).collect();
     let hits: Vec<&Opt> = list.iter().filter(|o| !matches!(o.id, Id::Doors) && o.found(find, o.tab.name(buddy))).collect();
-    let beside: Vec<_> = BESIDE.into_iter().filter(|(.., words)| find.split_whitespace().all(|w| words.contains(w))).collect();
+    let beside = beside(find);
     let n = tools.len() + hits.len() + beside.len();
     if n == 0 {
         pieces::middle(ui, size, "nothing", 520.0, |ui| {
@@ -379,7 +383,9 @@ fn results(ui: &mut egui::Ui, size: Size, desk: &mut Desk, list: &[Opt], find: &
     for (tab, title, _) in beside {
         ui.push_id(("found-beside", title), |ui| {
             go = go.or(section(ui, tab));
-            parts::para(ui, size, title, text_strong, 18.0, kit::pal::text());
+            if Press::new(title).quiet().show(ui, size) {
+                go = Some(tab);
+            }
         });
     }
     for (i, name) in tools.iter().enumerate() {
