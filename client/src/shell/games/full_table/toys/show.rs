@@ -62,8 +62,8 @@ fn walls(places: &Places, friends: bool) -> Walls {
             // and tail.
             let foot = places.seat(i).buddy;
             off.push(Rect::from_min_max(
-                foot - vec2(p(80.0, 56.0), p(108.0, 74.0)),
-                foot + vec2(p(80.0, 56.0), p(53.0, 40.0)),
+                foot - vec2(p(58.0, 40.0), p(104.0, 72.0)),
+                foot + vec2(p(58.0, 40.0), p(50.0, 38.0)),
             ));
             // And their cards, with their ring under them.
             let seat = places.seat(i);
@@ -106,8 +106,9 @@ fn walls(places: &Places, friends: bool) -> Walls {
     // Among friends at a tall window the column is all but full of friends:
     // the top of the felt is yours too, as far as your own cards after a split.
     if friends && tidy - left < p(200.0, 190.0) {
-        // Past the used cards, up to short of where Mr. Walrus's lie.
-        parts[1].max.x = places.cx - p(145.0, 102.0);
+        // No further in than the drawing lets them lie: never out in the
+        // middle of the felt.
+        parts[1].max.x = places.cx - p(300.0, 196.0);
         tidy = parts[1].max.x.max(tidy);
         off.push(own_cards(places));
     }
@@ -215,6 +216,18 @@ fn edge(places: &Places) -> Vec<Pos2> {
 /// and there are many more of them.
 fn chip_size(places: &Places, room: &Walls) -> f32 {
     let full = places.pick(66.0, 46.0) * 0.92;
+    // Friends leave less room: smaller chips, as the drawing has them, rather
+    // than a handful of piles.
+    if places.crowd {
+        let mut d = full;
+        for _ in 0..8 {
+            if Heap::holds(room, d) >= 11 || d * 0.92 < full * 0.6 {
+                break;
+            }
+            d *= 0.92;
+        }
+        return d;
+    }
     let held = Heap::holds(room, full);
     if held >= 8 {
         return full;
@@ -1080,6 +1093,21 @@ mod tests {
             let now: Vec<_> = heap.piles.iter().map(|p| (p.chips[0], p.at)).collect();
             let kept = was.iter().filter(|p| now.contains(&(p.chips[0], p.at))).count();
             assert_eq!(kept, was.len(), "{w}x{h}: {kept} of {}", was.len());
+        }
+    }
+
+    /// Among friends the stack is still a stack (#131): many piles up the
+    /// left, none out in the middle of the felt.
+    #[test]
+    fn the_friends_stack_is_tall_and_keeps_to_the_left() {
+        for (w, h) in [(960.0, 625.0), (1280.0, 765.0), (1366.0, 733.0), (1720.0, 1265.0), (1920.0, 1045.0), (3440.0, 1405.0)] {
+            let places = Places::friends(Rect::from_min_size(Pos2::ZERO, vec2(w, h)));
+            let room = walls(&places, true);
+            let mut heap = Heap::default();
+            heap.lay(&counts(4_635), room.clone(), chip_size(&places, &room));
+            assert!(heap.piles.len() >= 10, "{w}x{h}: {} piles", heap.piles.len());
+            let edge = places.cx - places.pick(300.0, 196.0);
+            assert!(heap.piles.iter().all(|p| p.at.x < edge), "{w}x{h}");
         }
     }
 }
