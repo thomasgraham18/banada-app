@@ -1,7 +1,7 @@
 //! Your stack on the felt: where it may lie, how it is drawn and how the
 //! pointer plays with it.
 
-use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Rect, Sense, Stroke, StrokeKind};
+use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Pos2, Rect, Sense, Stroke, StrokeKind};
 
 use banada_ui as kit;
 
@@ -9,7 +9,7 @@ use super::heap::{outline, Walls};
 use super::stack::{counts, poker_counts, WORTH};
 use super::Heap;
 use crate::services::card_sounds::{self, Cue};
-use crate::shell::games::full_table::{auras::Auras, chips, draw, Place, Places, Scene, Spot};
+use crate::shell::games::full_table::{auras::Auras, chips, draw, ice, Place, Places, Scene, Spot};
 use banada_ui::chip_sets::ChipSet;
 
 /// How long the edge glows after a chip has left it.
@@ -27,7 +27,7 @@ fn walls(places: &Places, friends: bool) -> Walls {
         if poker.tall {
             off.push(places.hands_key());
         }
-        return Walls { parts, tidy, off };
+        return Walls { parts, tidy, off, edge: edge(places) };
     }
     let p = |big, little| places.pick(big, little);
     let left = places.cx - places.rx + 8.0;
@@ -43,6 +43,7 @@ fn walls(places: &Places, friends: bool) -> Walls {
             tidy: strip.max.x,
             parts: vec![strip],
             off: Vec::new(),
+            edge: edge(places),
         };
     }
     let mut parts = vec![Rect::from_min_max(
@@ -93,7 +94,13 @@ fn walls(places: &Places, friends: bool) -> Walls {
         parts,
         tidy: wide.max(left + 80.0),
         off,
+        edge: edge(places),
     }
+}
+
+/// The felt's own curve, a little inside its line.
+fn edge(places: &Places) -> Vec<Pos2> {
+    ice::long_outline(places, -6.0, 0.0)
 }
 
 /// Draw the stack worth `owns` table units and let it be played with. Called
@@ -235,7 +242,13 @@ fn play(
         if fade <= 0.0 {
             heap.glow = None;
         } else {
-            let (d, line) = (heap.d, outline(&heap.walls().parts, 12.0, heap.d * 0.15));
+            let walls = heap.walls();
+            let mut line = outline(&walls.parts, 12.0, heap.d * 0.15);
+            // It follows the table round its corners.
+            for p in &mut line {
+                *p = walls.on_felt(*p, 0.0, 0.0);
+            }
+            let d = heap.d;
             for (i, &a) in line.iter().enumerate() {
                 let b = line[(i + 1) % line.len()];
                 let near = 1.0 - a.lerp(b, 0.5).distance(at) / (d * 2.4);
@@ -367,10 +380,118 @@ pub(in crate::shell::games::full_table) fn loose(painter: &egui::Painter, places
 
 #[cfg(test)]
 mod tests {
-    use eframe::egui::{Event, PointerButton, Pos2};
+    use eframe::egui::{Event, PointerButton};
 
     use super::*;
-    use crate::shell::games::full_table::ice;
+
+    /// Every chip's face, side and shadow against the table's real curve. The
+    /// curve is convex: what lies between a pile's lowest chip and its top one
+    /// is inside when those two are. `flying`: only what is in the air.
+    fn over_the_rim(heap: &Heap, felt: &[Pos2], flying: bool) -> Option<(Pos2, f32)> {
+        let (d, lift) = (heap.d, heap.lift());
+        let out = |p: Pos2| {
+            (0..felt.len()).any(|i| {
+                let (a, b) = (felt[i], felt[(i + 1) % felt.len()]);
+                let along = b - a;
+                along.length_sq() > 1e-6 && (along.x * (p.y - a.y) - along.y * (p.x - a.x)) / along.length() < -0.1
+            })
+        };
+        let chip = |face: Pos2| {
+            (0..24).find_map(|i| {
+                let (s, c) = (i as f32 * 15.0).to_radians().sin_cos();
+                let top = face + vec2(c * d * 0.48, s * d * 0.34);
+                let shadow = face + vec2(c * d * 0.51, d * 0.09 + s * d * 0.37);
+                [top, shadow].into_iter().find(|&p| out(p))
+            })
+        };
+        let resting = heap.piles.iter().filter(|_| !flying).flat_map(|p| [0, p.chips.len() - 1].map(|n| (p.at, n as f32 * lift)));
+        let held = heap.held.iter().flat_map(|h| [0, h.chips.len() - 1].map(|n| (h.at, n as f32 * lift)));
+        let air = heap.air.iter().map(|c| (c.at, c.h));
+        resting.chain(held).chain(air).find_map(|(at, high)| chip(at - vec2(0.0, high)).map(|p| (p, high)))
+    }
+
+    #[test]
+    fn no_chip_of_your_stack_crosses_the_rim() {
+        for (w, h) in [(960.0, 660.0), (1280.0, 720.0), (1366.0, 768.0), (1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+            for friends in [false, true] {
+                let rect = Rect::from_min_size(Pos2::ZERO, vec2(w, h - 36.0));
+                let places = if friends { Places::friends(rect) } else { Places::long(rect) };
+                let felt = ice::long_outline(&places, 0.0, 0.0);
+                let d = places.pick(66.0, 46.0) * 0.92;
+                for owns in [40, 600, 5_000, 40_000] {
+                    let case = format!("{w}x{h} friends {friends} owning {owns}");
+                    let mut heap = Heap::default();
+                    heap.lay(&counts(owns), walls(&places, friends), d);
+                    assert_eq!(over_the_rim(&heap, &felt, false), None, "{case}: laid out");
+                    // Dragged far past each corner and side, then put down.
+                    let far = [(-4000.0, 4000.0), (-4000.0, -4000.0), (-4000.0, 300.0), (300.0, 4000.0), (4000.0, 4000.0)];
+                    for (round, (x, y)) in far.into_iter().enumerate() {
+                        let at = heap.piles[round % heap.piles.len()].at;
+                        assert!(heap.grab(at, 0.0), "{case}");
+                        heap.drag(pos2(x, y), 1.0);
+                        assert_eq!(over_the_rim(&heap, &felt, false), None, "{case}: held {x} {y}");
+                        heap.release(2.0);
+                        assert_eq!(over_the_rim(&heap, &felt, false), None, "{case}: put down {x} {y}");
+                    }
+                    // Winnings and losses on piles left by the edge.
+                    for more in [owns * 2, owns / 2 + 5, owns] {
+                        heap.lay(&counts(more), walls(&places, friends), d);
+                        assert_eq!(over_the_rim(&heap, &felt, false), None, "{case}: now {more}");
+                    }
+                    // Flipped, spilled and thrown, every frame of the way.
+                    heap.restack();
+                    for round in 0..12 {
+                        let pile = heap.piles[round % heap.piles.len()].clone();
+                        let top = pile.at - vec2(0.0, (pile.chips.len() - 1) as f32 * heap.lift());
+                        let press = if round % 3 == 1 { pile.at + vec2(0.0, d * 0.25) } else { top };
+                        assert!(heap.grab(press, 0.0), "{case}");
+                        if round % 3 == 2 {
+                            heap.drag(press + vec2(-400.0, 300.0), 0.02);
+                            heap.release(0.03);
+                        } else {
+                            heap.release(3.0);
+                        }
+                        for frame in 0..600 {
+                            heap.step(1.0 / 60.0);
+                            assert_eq!(over_the_rim(&heap, &felt, true), None, "{case}: toss {round} frame {frame}");
+                            if heap.air.is_empty() {
+                                break;
+                            }
+                        }
+                        assert_eq!(over_the_rim(&heap, &felt, false), None, "{case}: toss {round} landed");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn no_chip_of_pokers_stack_crosses_the_rim() {
+        for (w, h) in [(960.0, 660.0), (1280.0, 720.0), (1366.0, 768.0), (1240.0, 1000.0), (700.0, 1100.0), (1080.0, 1920.0), (1920.0, 1080.0), (3440.0, 1440.0)] {
+            let places = Places::poker(Rect::from_min_size(Pos2::ZERO, vec2(w, h - 36.0)));
+            let poker = places.poker.expect("poker's places");
+            let felt = ice::long_outline(&places, 0.0, 0.0);
+            // From nearly broke to every chip of six players.
+            for owns in [20, 500, 1_000, 2_500, 6_000] {
+                let case = format!("{w}x{h} with {owns}");
+                let mut heap = Heap::default();
+                heap.high = 7;
+                let most = if poker.tall { 60 } else { 130 };
+                heap.lay(&poker_counts(owns, most), walls(&places, false), poker.felt_d);
+                assert_eq!(over_the_rim(&heap, &felt, false), None, "{case}: laid out");
+                if owns >= 1_000 {
+                    assert!(heap.piles.len() >= 5, "{case}: only {} piles", heap.piles.len());
+                }
+                for (round, (x, y)) in [(-4000.0, 4000.0), (300.0, 4000.0), (4000.0, 4000.0)].into_iter().enumerate() {
+                    let at = heap.piles[round % heap.piles.len()].at;
+                    assert!(heap.grab(at, 0.0), "{case}");
+                    heap.drag(pos2(x, y), 1.0);
+                    heap.release(2.0);
+                    assert_eq!(over_the_rim(&heap, &felt, false), None, "{case}: put down {x} {y}");
+                }
+            }
+        }
+    }
 
     /// Real presses, a frame at a time at 60 a second: the top chip is flipped
     /// and then hit again and again while it is in the air.

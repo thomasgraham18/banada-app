@@ -478,7 +478,7 @@ fn front(places: &Places, edged: Option<Color32>) -> Vec<Shape> {
 
 /// The long table's outline: straight sides and round corners (`drawTable`),
 /// `o` units wider all round and `dy` further down.
-fn long_outline(places: &Places, o: f32, dy: f32) -> Vec<Pos2> {
+pub(super) fn long_outline(places: &Places, o: f32, dy: f32) -> Vec<Pos2> {
     let cx = places.cx;
     let w = places.rx + o;
     let top = places.yb - o * 0.35 + dy;

@@ -15,6 +15,11 @@ Semantic Versioning.
 - **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.
 - Igloo 21: the Rules list the keys at the solo and friends' tables.
 
+### Fixed
+- Igloo 21: your own chip stack stays on the felt round the table's curved corners.
+- Igloo 21: the colours in your chip stack are mixed instead of lying in rows.
+- Igloo 21: the key letters on Hit, Stand, Double, Split, Surrender and insurance sit on the button's corner.
+
 ## [0.130.0] - 2026-12-24
 
 <!-- release: big -->
