@@ -238,4 +238,4 @@ How to report a problem, and how the apps protect you: [SECURITY.md](SECURITY.md
 
 ## Licence
 
-MIT: see [LICENSE](LICENSE).
+All rights reserved: see [LICENSE](LICENSE). Third-party parts keep their own licences.
