@@ -286,7 +286,7 @@ impl eframe::App for App {
             .exact_size(kit::TITLE_BAR_HEIGHT)
             .frame(egui::Frame::new().fill(kit::look().ground).inner_margin(egui::Margin { left: 16, ..Default::default() }))
             .show(ui, |ui| {
-                kit::window::title_bar(ui, |ui| {
+                kit::window::title_bar(ui, kit::window::Mark::Panel, |ui| {
                     kit::mono_label(ui, APP_NAME, 12.0, kit::accent(), 0.2);
                     ui.add_space(8.0);
                     kit::mono_label(ui, concat!("v", env!("CARGO_PKG_VERSION")), 11.0, kit::pal::muted(), 0.1);
