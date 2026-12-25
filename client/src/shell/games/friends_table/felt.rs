@@ -470,6 +470,9 @@ impl Felt<'_> {
         let Some(d) = face.and_then(|f| f.buddy.as_ref()) else { return };
         let (foot, size) = p.me(true);
         self.buddy(ui, d, seat, chair, foot, size, true, won, own, hop);
+        // Yours opens your card, as a friend's opens theirs.
+        let (at, size) = (p.at(foot), p.len(size));
+        lineup::opens_card(ui, Rect::from_min_max(at - vec2(size * 0.4, size * 0.8), pos2(at.x + size * 0.4, at.y)), "", "You");
     }
 
     /// Your hand, or your hands, the largest thing on the table.
