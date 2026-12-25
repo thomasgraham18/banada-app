@@ -148,8 +148,8 @@ impl Band {
     }
 }
 
-/// What is left of the song and the room while somebody speaks, as at a big win.
-const ASIDE: f32 = 0.45;
+/// What is left of the song and the room while somebody speaks: 5 dB less.
+const ASIDE: f32 = 0.55;
 
 /// How far behind the limiter hears what goes in, so that it is down in time.
 const LIMITER: u64 = frames(0.006);
