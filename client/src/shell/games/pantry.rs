@@ -10,6 +10,7 @@ use banada_core::open_games::{shelved, Game};
 use banada_core::shells::Shells;
 use banada_ui::{
     fit::{self, Arrangement, Button, Part, Sheet, Tail},
+    PAGE_MARGIN_TOP, TITLE_BAR_HEIGHT,
     sprite::{Play, Pose},
 };
 use eframe::egui::{layers::ShapeIdx, Align, Id, LayerId, Order};
@@ -74,24 +75,45 @@ const ROOM: f32 = 510.0;
 const FIGURE: f32 = 450.0;
 
 impl Kitchen {
-    fn of(sheet: &Sheet) -> Kitchen {
+    fn of(sheet: &Sheet, window: Rect, foot: f32) -> Kitchen {
         let (size, small) = (sheet.size, sheet.arrangement == Arrangement::Small);
         let width = size.x;
         if small {
-            let stall = stall::Stall { small, width, line: 610.0, sign: (98.0, 108.0) };
+            let stall = stall::Stall { small, width, line: 610.0, sign: (98.0, 108.0), counter: 0.0 };
             let grown = ((stall.line - stall.roof() - BUBBLE) / FIGURE).min(width * 0.36 / ROOM).min(0.75);
             return Kitchen { stall, grown, nana: width * 0.17, buddy: width * 0.53, jar: width * 0.84, board: None };
         }
-        // Room under the line for the counter and the words under it.
-        let line = size.y - 340.0;
-        // The stall is only as tall as what is in it: a tall window has more sky.
-        let top = (line - 1000.0).max(112.0);
-        let stall = stall::Stall { small, width, line, sign: (top, 176.0) };
+        // The line and the sign stand where the approved drawing has them. It
+        // is measured in its own units (`u` points) from the window's top, not
+        // from the sheet's.
+        let (wide_room, high_room) = (window.width(), foot - window.top());
+        let side = if wide_room >= 2600.0 && high_room >= 1200.0 { 272.0 } else { 240.0 };
+        let u = ((wide_room - side) / 1600.0).min((high_room - 36.0) / 1000.0).clamp(0.78, 1.3);
+        let high = (high_room - 36.0) / u;
+        // A tall window has more sky.
+        let sky = (high - 1000.0).max(0.0) * 0.45;
+        let drawn_line = if sky > 0.0 { 718.0 + sky } else { high - 282.0 };
+        let short = high < 960.0;
+        let drawn_sign = if short { 96.0 } else { 108.0 } + sky * 0.6;
+        // From the drawing's units to this sheet's.
+        let top_of_page = window.top() + TITLE_BAR_HEIGHT + PAGE_MARGIN_TOP;
+        let here = |y: f32| (window.top() + 36.0 + y * u - top_of_page) / sheet.fit.k;
+        let line = here(drawn_line);
+        let sign = (here(drawn_sign).max(112.0), (if short { 96.0 } else { 112.0 }) * u / sheet.fit.k);
+        let stall = stall::Stall { small, width, line, sign, counter: 232.0 * u / sheet.fit.k };
         let wide = (width * 0.23).min(600.0);
         let board = width - stall.post() - 24.0 - wide;
         let grown = ((line - stall.roof() - BUBBLE) / FIGURE).min(board * 0.39 / ROOM).clamp(0.55, 1.2);
         Kitchen { stall, grown, nana: board * 0.16, buddy: board * 0.55, jar: board * 0.85, board: Some((board, wide)) }
     }
+}
+
+/// The board's margin round the tricks and the week.
+const PAD: f32 = 22.0;
+
+/// How tall the board is at this width.
+fn board_tall(ui: &egui::Ui, fit: Fit, desk: &Desk, wide: f32) -> f32 {
+    week::tricks_tall(desk) + 24.0 + week::week_tall(ui, fit, desk, wide - 2.0 * PAD) + 2.0 * PAD
 }
 
 impl Pantry {
@@ -119,7 +141,19 @@ impl Pantry {
     /// The page under the bar. Returns how far down it reaches, in units.
     fn kitchen(&mut self, ui: &mut egui::Ui, sheet: &Sheet, desk: &mut Desk) -> f32 {
         let fit = sheet.fit;
-        let at = Kitchen::of(sheet);
+        let window = ui.ctx().content_rect();
+        let mut at = Kitchen::of(sheet, window, window.bottom().min(ui.clip_rect().bottom()));
+        // A board too tall for the drawn stall (a long name, a low window):
+        // the sign goes up as far as it may, then the line goes down.
+        if let Some((_, wide)) = at.board {
+            let need = board_tall(ui, fit, desk, wide) + 46.0;
+            let short = need - (at.stall.line - at.stall.roof());
+            if short > 0.0 {
+                let up = short.min(at.stall.sign.0 - 112.0).max(0.0);
+                at.stall.sign.0 -= up;
+                at.stall.line += short - up;
+            }
+        }
         let (stall, grown) = (at.stall, at.grown);
         let (width, line, small) = (stall.width, stall.line, stall.small);
         let painter = ui.painter().clone();
@@ -127,7 +161,9 @@ impl Pantry {
         painter.extend(stall.frame(fit));
         // The title on the sign, and what it has to say.
         let (sign, high) = stall.sign;
-        let (title, words_at, size, said) = if small { (sign + 38.0, sign + 88.0, 48.0, 22.0) } else { (sign + 66.0, sign + 142.0, 82.0, 29.0) };
+        // The words shrink with a sign that is lower than 176 units.
+        let tight = (high / 176.0).min(1.0);
+        let (title, words_at, size, said) = if small { (sign + 38.0, sign + 88.0, 48.0, 22.0) } else { (sign + 66.0 * tight, sign + 142.0 * tight, 82.0 * tight, 29.0 * tight) };
         debug_assert!(words_at < sign + high);
         title_of(ui, fit, width / 2.0, title, size, width - 40.0, "What's for dinner?");
         let words = self.says.clone().unwrap_or_else(|| format!("{} watches your hands.", desk.name()));
@@ -147,13 +183,16 @@ impl Pantry {
         if moves {
             kit::smooth::next(ui.ctx());
         }
-        let foot = line - 4.0;
+        // Its outline stands clear of the words on the counter.
+        let foot = if small { line - 4.0 } else { line - 16.0 };
         // Her model reaches a little under its feet.
         let nana_foot = line - 20.0;
-        igloo_art::paint_nana(&painter, time, moves, fit.pos(at.nana, nana_foot), fit.len(23.0 * grown));
-        let (bubble_w, words_size) = if small { ((width * 0.36).min(380.0), 19.0) } else { (440.0, 26.0) };
+        let (bubble_w, words_size) = if small { ((width * 0.36).min(380.0), 19.0) } else { (540.0, 26.0) };
         let tall = fit.bubble_height(&painter, bubble_w, words_size, "Nana Moss", &nana);
-        let top = (nana_foot - FIGURE * grown - 30.0 - tall).max(roof - 4.0);
+        // A long line in a low stall: she stands a little smaller under it.
+        let hers = grown.min((nana_foot - (roof - 4.0) - tall - 30.0) / FIGURE);
+        igloo_art::paint_nana(&painter, time, moves, fit.pos(at.nana, nana_foot), fit.len(23.0 * hers));
+        let top = (nana_foot - FIGURE * hers - 30.0 - tall).max(roof - 4.0);
         let left = (at.nana - bubble_w * 0.44).max(stall.post());
         let bubble = fit.bubble(&painter, left, top, bubble_w, words_size, kit::pal::amber(), Tail::Down(((at.nana - left) / bubble_w).clamp(0.1, 0.9)), "Nana Moss", &nana);
         let heard = ui.interact(bubble, ui.scope_id().with("nana-says"), Sense::hover());
@@ -196,12 +235,11 @@ impl Pantry {
     /// The tricks and the week on a block-edged board that hangs in the stall.
     #[allow(clippy::too_many_arguments)]
     fn board(&mut self, ui: &mut egui::Ui, fit: Fit, desk: &Desk, x: f32, wide: f32, roof: f32, line: f32) {
-        const PAD: f32 = 22.0;
         let inner = wide - 2.0 * PAD;
         let tricks = week::tricks_tall(desk);
-        let content = tricks + 24.0 + week::week_tall(ui, fit, desk, inner);
-        let top = (line - 30.0 - content - 2.0 * PAD).max(roof + 16.0);
-        let board = fit.rect(x, top, wide, content + 2.0 * PAD);
+        let high = board_tall(ui, fit, desk, wide);
+        let top = (line - 30.0 - high).max(roof + 16.0);
+        let board = fit.rect(x, top, wide, high);
         let violet = kit::pal::violet();
         let painter = ui.painter();
         painter.rect_filled(board.translate(fit.vec(9.0, -8.0)), 0.0, violet.gamma_multiply(0.25));
@@ -275,7 +313,9 @@ impl Pantry {
                 ui.ctx().request_repaint();
             }
         }
-        art::paint_stage(ui.painter(), &dressed, buddy::standing(&dressed, place, size), full, pose, buddy::alive(ui, &dressed, desk.moves));
+        let time = buddy::alive(ui, &dressed, desk.moves);
+        // The solid outline of the approved drawing, as Nana Moss has.
+        banada_ui::buddy3d::solid_edge(ui.ctx(), || art::paint_stage(ui.painter(), &dressed, buddy::standing(&dressed, place, size), full, pose, time));
         if let Some((treat, at, shrunk)) = treat_at {
             let side = fit.len(120.0) * shrunk;
             igloo_art::paint_food(ui.painter(), Rect::from_center_size(at, Vec2::splat(side)), food(treat), true);

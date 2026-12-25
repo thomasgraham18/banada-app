@@ -51,6 +51,8 @@ pub(super) struct Stall {
     pub line: f32,
     /// The sign's top and height.
     pub sign: (f32, f32),
+    /// The counter is at least this deep.
+    pub counter: f32,
 }
 
 impl Stall {

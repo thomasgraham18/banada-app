@@ -37,7 +37,7 @@ impl Pantry {
             bays[i] = (x - 10.0, each + 20.0);
             end = end.max(self.treat(ui, fit, desk, treat, Rect::from_min_size(pos2(x, line + 30.0), vec2(each, 0.0)), small, lit == Some(treat), stand));
         }
-        let foot = end + 32.0;
+        let foot = (end + 32.0).max(line + stall.counter);
         ui.painter().set(counter, egui::Shape::Vec(stall.counter(fit, foot, bays)));
 
         let save = desk.igloo.get();
