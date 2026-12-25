@@ -582,9 +582,10 @@ impl Places {
         if self.crowd { apart.min((reach + 4.0) / f32::from(at.k)) } else { apart }
     }
 
-    /// Do these hands, however long, stay right of your stack's column?
+    /// Do these hands, however long, stay right of your stack's column, with
+    /// felt between the two?
     pub fn leaves_the_column(&self, hands: &[HandAt]) -> bool {
-        let edge = self.cx - self.pick(400.0, 308.0);
+        let edge = self.cx - self.pick(400.0, 308.0) + self.pick(16.0, 14.0);
         hands.iter().all(|&at| self.hand_fan(at, 6).x0 > edge && self.hand_x(at) - self.r > edge)
     }
 

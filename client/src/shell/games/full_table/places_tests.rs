@@ -146,7 +146,7 @@ fn a_split_row_that_reaches_the_stack_moves_it() {
         for spots in [&[1][..], &[1, 1], &[1, 1, 1], &[1, 1, 1, 1], &[2, 1], &[2, 2, 1]] {
             let at = row(spots);
             if p.leaves_the_column(&at) {
-                let edge = p.cx - p.pick(400.0, 308.0);
+                let edge = p.cx - p.pick(388.0, 298.0);
                 assert!(at.iter().all(|&a| (0..6).all(|i| p.card(a, 6, i).left() > edge)), "{spots:?}");
             }
         }
