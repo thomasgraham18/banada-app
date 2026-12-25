@@ -66,6 +66,9 @@ pub struct Walls {
     pub tidy: f32,
     /// What neat piles stand clear of: friends and their buttons.
     pub off: Vec<Rect>,
+    /// Rows close up round what is in the way, for a narrow column (solo).
+    /// Among friends the piles stand in their old places, together.
+    pub close: bool,
     /// The felt's own edge, clockwise on screen and convex. No chip crosses
     /// it. Empty: only the rectangles hold.
     pub edge: Vec<Pos2>,
@@ -590,7 +593,7 @@ impl Heap {
                 );
                 if self.walls.off.iter().any(|r| r.intersects(covers)) {
                     // Past what is in the way, not a whole pile further on.
-                    x += 2.0;
+                    x += if self.walls.close { 2.0 } else { d * 1.3 };
                     continue;
                 }
                 slots.push(pos2(x, y));
@@ -598,7 +601,7 @@ impl Heap {
                 x += d * 1.3;
             }
             // A row that found no room closes up to the next height that does.
-            (y, row) = if laid { (y - d * 1.16, row + 1) } else { (y - 4.0, row) };
+            (y, row) = if laid || !self.walls.close { (y - d * 1.16, row + 1) } else { (y - 4.0, row) };
         }
         if slots.is_empty() {
             slots.push(self.walls.inside(pos2(left, low), d, full));
@@ -986,6 +989,7 @@ mod tests {
     fn heap() -> Heap {
         let mut h = Heap::default();
         let walls = Walls {
+            close: false,
             parts: vec![Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 600.0))],
             tidy: 400.0,
             off: Vec::new(),
@@ -1216,6 +1220,7 @@ mod tests {
     fn the_colours_are_mixed_not_laid_in_rows() {
         let mut h = Heap::default();
         let walls = Walls {
+            close: false,
             parts: vec![Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 600.0))],
             tidy: 400.0,
             off: Vec::new(),
