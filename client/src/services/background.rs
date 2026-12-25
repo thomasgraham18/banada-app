@@ -95,7 +95,7 @@ mod imp {
                 RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
                 HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ,
             },
-            Threading::{CreateEventW, SetEvent, WaitForSingleObject, INFINITE},
+            Threading::{CreateEventW, ResetEvent, SetEvent, WaitForSingleObject, INFINITE},
         },
         UI::Shell::SetCurrentProcessExplicitAppUserModelID,
     };
@@ -122,42 +122,81 @@ mod imp {
         wide(if cfg!(debug_assertions) { "Local\\Banada-show-debug" } else { "Local\\Banada-show" })
     }
 
+    /// How long a second start waits for the open Banada to answer.
+    const ANSWER: u32 = 3_000;
+
+    /// Where a later start's ask goes, once there is a window to show.
+    static WINDOW: std::sync::OnceLock<(ShowRequest, egui::Context)> = std::sync::OnceLock::new();
+    static ASKED: AtomicBool = AtomicBool::new(false);
+
     pub struct Instance(HANDLE);
 
+    fn event(name: &[u16]) -> HANDLE {
+        // SAFETY: a plain auto-reset event; the name is a valid NUL-terminated string.
+        unsafe { CreateEventW(std::ptr::null(), 0, 0, name.as_ptr()) }
+    }
+
+    /// Answer every later start, on a thread of its own: from the first moment,
+    /// so a Banada that is still opening its window counts as open.
+    fn answer(asked: HANDLE, answers: HANDLE) {
+        // A handle is just a number to Windows; carried across as one.
+        let (asked, answers) = (asked as usize, answers as usize);
+        std::thread::spawn(move || loop {
+            // SAFETY: both events stay open for the whole run (never closed).
+            unsafe {
+                if WaitForSingleObject(asked as HANDLE, INFINITE) != 0 {
+                    return;
+                }
+                SetEvent(answers as HANDLE);
+            }
+            ASKED.store(true, Ordering::SeqCst);
+            if let Some((show, ctx)) = WINDOW.get() {
+                show.raise();
+                ctx.request_repaint();
+            }
+        });
+    }
+
     /// `Some` when this is the only Banada; `None` when another one runs
-    /// (it was asked to show its window, so this one should just exit).
+    /// (it was asked to show its window, so this one should just exit). One
+    /// that doesn't answer is a leftover that never ended: this one takes over.
     pub fn claim_instance() -> Option<Instance> {
         let name = event_name();
-        // SAFETY: a plain auto-reset event; the name is a valid NUL-terminated string.
-        let handle = unsafe { CreateEventW(std::ptr::null(), 0, 0, name.as_ptr()) };
-        if handle.is_null() {
-            return Some(Instance(handle)); // Can't tell: better two windows than none.
-        }
+        let mut answers = name[..name.len() - 1].to_vec();
+        answers.extend(wide("-answers"));
+        let asked = event(&name);
         // SAFETY: called right after CreateEventW, as its documentation says.
-        if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
-            // SAFETY: `handle` is the open event.
-            unsafe { SetEvent(handle) };
-            return None;
+        let open = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+        let answers = event(&answers);
+        if asked.is_null() || answers.is_null() {
+            return Some(Instance(std::ptr::null_mut())); // Can't tell: better two windows than none.
         }
-        Some(Instance(handle))
+        if open {
+            // SAFETY: both events are open.
+            let answered = unsafe {
+                ResetEvent(answers);
+                SetEvent(asked);
+                WaitForSingleObject(answers, ANSWER) == 0
+            };
+            if answered {
+                return None;
+            }
+            crate::services::log::info("the Banada that was open didn't answer; this one takes over");
+        }
+        answer(asked, answers);
+        Some(Instance(asked))
     }
 
     impl Instance {
-        /// Wait for later starts on a thread of its own, raising `show`.
+        /// The window is there: later starts show it.
         pub fn watch(self, show: ShowRequest, ctx: egui::Context) {
             if self.0.is_null() {
                 return;
             }
-            // A handle is just a number to Windows; carried across as one.
-            let handle = self.0 as usize;
-            std::thread::spawn(move || loop {
-                // SAFETY: the event stays open for the whole run (never closed).
-                if unsafe { WaitForSingleObject(handle as HANDLE, INFINITE) } != 0 {
-                    return;
-                }
+            let _ = WINDOW.set((show.clone(), ctx));
+            if ASKED.swap(false, Ordering::SeqCst) {
                 show.raise();
-                ctx.request_repaint();
-            });
+            }
         }
     }
 

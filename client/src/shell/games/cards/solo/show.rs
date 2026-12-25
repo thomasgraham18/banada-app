@@ -43,12 +43,16 @@ pub(in crate::shell::games) enum Stage {
     Play,
     /// His turn: "Let me see...".
     Walrus,
+    /// A huge round: his hidden card is being lifted, slowly.
+    Lift,
     /// His hidden card lies open.
     Open,
     /// The result is said.
     Result,
-    /// He has paid and taken.
+    /// He has paid and taken. A win that is counted is counting.
     Paid,
+    /// The count's last hit: a counted win is told.
+    Landed,
     /// The chips have left for the purse.
     Home,
     /// The purse counts up.
@@ -74,6 +78,17 @@ pub(in crate::shell::games) struct Show {
     /// He has looked at the corner of his hidden card.
     pub peeked: bool,
     pub stage: Stage,
+    /// Wins are counted up, and told on the count's last hit. Solo's table;
+    /// the hands of the day keep their own way.
+    pub counted: bool,
+    /// How the round went has been told.
+    pub told: bool,
+    /// His hidden card was turned slowly this round, and what he draws still
+    /// is, until the player skips it.
+    pub slow: bool,
+    pub hush: bool,
+    /// His last card lies face down; true while it is being lifted.
+    pub down: Option<bool>,
     keys: u8,
     serial: u32,
 }
@@ -97,9 +112,14 @@ pub(in crate::shell::games) enum Step {
     Double(usize),
     Insure(usize),
     Walrus,
+    /// A card starts its slow turn: his hidden one, or one dealt in the hush.
+    Lift,
     Open,
+    /// The card dealt face down shows its face.
+    Turned,
     Result,
     Pay,
+    Landed,
     Home,
     Count,
     Clear,
@@ -173,6 +193,11 @@ pub(in crate::shell::games) fn side_pays(table: &Table, spot: usize, kind: SideK
 }
 
 impl Show {
+    /// A new hand at solo's table, whose wins are counted.
+    pub fn counting() -> Show {
+        Show { counted: true, ..Show::default() }
+    }
+
     /// The table is clear: nothing of this hand is shown any more.
     pub fn cleared(table: &Table) -> Show {
         Show { started: true, taken: chips_taken(table), stage: Stage::Cleared, ..Show::default() }
@@ -181,6 +206,26 @@ impl Show {
     /// His hidden card lies open.
     pub fn open(&self) -> bool {
         self.stage >= Stage::Open
+    }
+
+    /// Does his card `i` show its face?
+    pub fn face_up(&self, i: usize) -> bool {
+        (i != 1 || self.open()) && !(self.down.is_some() && i + 1 == self.dealer)
+    }
+
+    /// Every card of his lies there, face up.
+    pub fn all_seen(&self, table: &Table) -> bool {
+        self.open() && self.down.is_none() && table.round.as_ref().is_some_and(|r| self.dealer >= r.dealer.len())
+    }
+
+    /// Is this round's win one to be counted up?
+    pub fn counts(&self, table: &Table) -> bool {
+        self.counted && table.over() && table.rounds().any(|r| matches!(r.stake, Stake::Shells(_))) && table.gain().shells > 0
+    }
+
+    /// Is he still turning his cards in the hush?
+    pub fn hushed(&self) -> bool {
+        self.hush && self.stage >= Stage::Walrus && self.stage < Stage::Result
     }
 
     /// Where hand `h` stands on the table.
@@ -223,11 +268,15 @@ impl Show {
         }
         Some(match self.stage {
             Stage::Play => Step::Walrus,
-            Stage::Walrus => Step::Open,
+            Stage::Walrus if self.hush => Step::Lift,
+            Stage::Walrus | Stage::Lift => Step::Open,
+            Stage::Open if self.down == Some(false) && self.hush => Step::Lift,
+            Stage::Open if self.down.is_some() => Step::Turned,
             Stage::Open if self.dealer < table.round.as_ref().map_or(0, |r| r.dealer.len()) => Step::Dealer,
             Stage::Open => Step::Result,
             Stage::Result => Step::Pay,
-            Stage::Paid => Step::Home,
+            Stage::Paid if !self.told => Step::Landed,
+            Stage::Paid | Stage::Landed => Step::Home,
             Stage::Home => Step::Count,
             Stage::Counted => Step::Clear,
             Stage::Cleared => return None,
@@ -310,7 +359,12 @@ impl Show {
                     self.hands[h].cards.push((self.serial, card));
                 }
             }
-            Step::Dealer => self.dealer += 1,
+            Step::Dealer => {
+                self.dealer += 1;
+                if self.hush && self.stage == Stage::Open {
+                    self.down = Some(false);
+                }
+            }
             Step::Peek => self.peeked = true,
             Step::Sides => {
                 // What lost goes to him.
@@ -349,8 +403,12 @@ impl Show {
                 self.taken += u64::from(cost);
             }
             Step::Walrus => self.stage = Stage::Walrus,
+            Step::Lift if self.stage == Stage::Walrus => self.stage = Stage::Lift,
+            Step::Lift => self.down = Some(true),
             Step::Open => self.stage = Stage::Open,
-            Step::Result => self.stage = Stage::Result,
+            Step::Turned => self.down = None,
+            Step::Result => (self.stage, self.told) = (Stage::Result, !self.counts(table)),
+            Step::Landed => (self.stage, self.told) = (Stage::Landed, true),
             Step::Pay => {
                 for h in 0..self.hands.len() {
                     if let Some((round, i)) = self.of(table, h) {
@@ -390,6 +448,7 @@ impl Show {
                 };
                 beat + if last_of_deal { 0.35 } else { 0.0 }
             }
+            Step::Dealer if self.down.is_some() => 0.65,
             Step::Dealer if self.open() => 0.75,
             Step::Dealer => 0.33 + if last_of_deal { 0.35 } else { 0.0 },
             Step::Sides if self.side_head => 1.7,
@@ -398,9 +457,16 @@ impl Show {
             Step::Peek => 1.2,
             Step::Split(_) | Step::Insure(_) => 0.52,
             Step::Double(_) => 0.77,
+            Step::Walrus if self.hush => 0.3,
             Step::Walrus => 0.35,
+            // (The slow turn's own times are the screen's.)
+            Step::Lift => 0.52,
+            // The face comes down, then a rest.
+            Step::Open if self.hush => 0.75,
             Step::Open => 0.65,
+            Step::Turned => 0.6,
             Step::Result => 0.35,
+            Step::Landed => STANDS,
             // The chips' flights, then a moment with what was paid.
             // It stays up so it can be read; a press moves on sooner.
             Step::Pay => STANDS - 0.35,

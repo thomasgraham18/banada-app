@@ -14,6 +14,26 @@ fn pack_sounds() {
     pack_voices(folder.as_deref());
     pack_clicks(folder.as_deref());
     pack_music(folder.as_deref());
+    pack_igloo21(folder.as_deref());
+}
+
+/// `igloo21.rs`: every `igloo21/*.ogg` there is, by its name.
+fn pack_igloo21(folder: Option<&Path>) {
+    let mut sounds: Vec<PathBuf> = Vec::new();
+    if let Some(dir) = folder.map(|f| f.join("igloo21")).filter(|f| f.is_dir()) {
+        println!("cargo:rerun-if-changed={}", dir.display());
+        sounds = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+        sounds.retain(|p| p.extension().is_some_and(|e| e == "ogg"));
+        sounds.sort();
+    }
+    let sounds: Vec<String> = sounds
+        .iter()
+        .map(|path| {
+            let name = path.file_stem().and_then(|n| n.to_str()).unwrap_or_default();
+            format!("({name:?}, {})", packed(path))
+        })
+        .collect();
+    generated("igloo21.rs", format!("const IGLOO21: &[(&str, &[u8])] = &[{}];\n", sounds.join(", ")));
 }
 
 /// `music.rs`: the card tables' tracks, `music/table-1.ogg` and on.
@@ -101,7 +121,7 @@ fn pack_places(folder: Option<&Path>) {
         println!("cargo:warning=no place sounds found: this build's village is silent");
     }
     let code = format!(
-        "const WIND: Option<&[u8]> = {wind};\nconst FIRE: Option<&[u8]> = {fire};\nconst ROOM: Option<&[u8]> = {room};\nconst STEPS: &[&[u8]] = &[{}];\n",
+        "const WIND: Option<&[u8]> = {wind};\nconst FIRE: Option<&[u8]> = {fire};\npub(super) const ROOM: Option<&[u8]> = {room};\nconst STEPS: &[&[u8]] = &[{}];\n",
         steps.join(", ")
     );
     generated("places.rs", code);

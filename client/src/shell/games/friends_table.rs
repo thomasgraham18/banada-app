@@ -570,7 +570,9 @@ fn hurried(ui: &egui::Ui, table: Rect) -> bool {
         return false;
     }
     let key = |key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
-    let click = ui.input(|i| i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(|p| table.contains(p)));
+    let click = ui.input(|i| i.pointer.primary_clicked()).then(|| ui.input(|i| i.pointer.interact_pos())).flatten();
+    // Not a click on the book that lies over the table.
+    let click = click.is_some_and(|p| table.contains(p) && ui.ctx().layer_id_at(p).is_none_or(|l| l == ui.layer_id()));
     click || key(egui::Key::Space) || key(egui::Key::Enter)
 }
 

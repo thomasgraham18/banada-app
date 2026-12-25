@@ -60,7 +60,7 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     // The printed rules fold away while a headline is up, or a hand needs
     // their room.
     let show = solo.show.as_ref().filter(|_| !betting);
-    let head = show.is_some_and(|s| s.side_head || s.stage >= At::Result && s.stage < At::Cleared);
+    let head = show.is_some_and(|s| s.side_head || s.stage >= At::Result && s.stage < At::Cleared) && !solo.numbered && !solo.scene.number_up();
     let crowded = show.is_some_and(|s| s.hands_at(2).len() > usize::from(!places.small) || s.hands_at(MIDDLE).len() > 2);
     // In a narrow window a hand at the right reaches the board on its own.
     let (x, _, wide) = places.board(false);
@@ -82,7 +82,7 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     let pressed = if betting { bet_screen(ui, &frame, solo) } else { hands(ui, &frame, solo) };
     // The tip: between hands.
     let mut tipped = None;
-    if (betting && !solo.dealing()) || solo.resulting() {
+    if (betting && !solo.dealing()) || solo.resulting() && !solo.scene.number_up() {
         let chips = CHIPS[if solo.bets.up { solo.bets.picked } else { 0 }];
         if rack::tip_button(ui, places, &money.short(chips)).clicked() {
             tipped = Some(Pressed::Tip(chips, None));
@@ -93,6 +93,10 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
 
 /// What Mr. Walrus says just now; nothing when you lost.
 fn walrus_says(frame: &Frame, solo: &Solo, aside: Option<&str>) -> String {
+    // While his card turns slowly the room is quiet.
+    if !solo.betting() && solo.show.as_ref().is_some_and(|s| s.slow && s.stage >= At::Walrus && s.stage < At::Result) {
+        return String::new();
+    }
     if let Some((words, until)) = solo.thanks {
         if frame.time < until {
             return words.to_owned();
@@ -109,7 +113,7 @@ fn walrus_says(frame: &Frame, solo: &Solo, aside: Option<&str>) -> String {
         return if table.untouched() { "Evening. How much are you in for?".into() } else { "Mind the cold ones.".into() };
     };
     if show.stage >= At::Result {
-        return if words::net_of(table) > 0 { "Well played. That’s yours.".into() } else { String::new() };
+        return if show.told && words::net_of(table) > 0 { "Well played. That’s yours.".into() } else { String::new() };
     }
     let dealing = show.side_head || show.dealer < 2 || show.hands.iter().any(|h| h.cards.len() < 2);
     if show.stage > At::Play || dealing {
@@ -154,9 +158,9 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
     let mut foot = places.at(foot);
     let mut pose = kit::sprite::Pose::default();
     let table = &frame.save.table;
-    let result = solo.resulting();
+    let result = solo.resulting() && show.is_some_and(|s| s.told);
     let net = if result { words::net_of(table) } else { 0 };
-    let cheers = net > 0 || show.is_some_and(|s| s.side_head);
+    let cheers = net > 0 || show.is_some_and(|s| s.side_head) && !solo.scene.counting();
     // What Mr. Walrus may make a noise about.
     let hands: Vec<_> = table.rounds().flat_map(|r| &r.hands).collect();
     let bust = result && net < 0 && hands.iter().all(|h| h.outcome == Some(Outcome::Bust));
@@ -191,7 +195,11 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
         pose.scale = vec2(1.03, 0.95);
     }
     let stands = buddy::standing(&d, foot, size);
+    // What it does when asked: the wheel opens with a right click on it.
+    let square = Rect::from_min_size(pos2(stands.x - size / 2.0, stands.y - size), Vec2::splat(size));
+    pose.emote = solo.emotes.hear(ui, square, &d, frame.desk.moves, frame.time);
     art::paint_buddy(ui.painter(), &d, stands, size, pose);
+    solo.emotes.wheel(ui, &d, frame.time);
 }
 
 /// A sentence in the strip under the title.
@@ -414,6 +422,9 @@ fn tag_of(outcome: Outcome) -> (&'static str, Tone) {
 
 /// The side arcs that have bets, at every place.
 fn side_arcs(ui: &egui::Ui, places: &Places, show: &Show, table: &Table, money: Money, scene: &mut full_table::Scene) {
+    // Nothing is told of a win while it is counted up.
+    let counting = show.side_head && scene.counting();
+    let waits = |kind: SideKind| counting || kind == SideKind::Bust && show.stage >= At::Result && !show.told;
     for spot in 0..3 {
         let here: Vec<_> = show.sides.iter().filter(|s| s.spot == spot).collect();
         let first = show.hands_at(spot).start;
@@ -422,7 +433,7 @@ fn side_arcs(ui: &egui::Ui, places: &Places, show: &Show, table: &Table, money: 
         let slots = SideKind::slots(if of.kind.slot() == 2 { of.kind } else { third });
         let shown: [(u32, Option<String>, String); 3] = std::array::from_fn(|i| {
             let Some(side) = here.iter().find(|s| s.kind.slot() == i) else { return (0, None, String::new()) };
-            let pays = if side.settled { super::show::side_pays(table, side.spot, side.kind, show.open()) } else { 0 };
+            let pays = if side.settled && !waits(side.kind) { super::show::side_pays(table, side.spot, side.kind, show.all_seen(table)) } else { 0 };
             let paid = worth(money, u64::from(side.bet) * u64::from(pays));
             let won = (pays > 0 && show.stage < At::Home).then(|| if show.stage >= At::Paid { format!("+{paid}") } else { format!("{pays} to 1") });
             let says = match &won {
@@ -479,7 +490,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     let lift = solo.peek_since.filter(|_| !show.open()).map_or(0.0, |since| crate::shell::games::full_table::lifted(time - since));
     let mut here = Vec::new();
     for (i, &card) in first.dealer.iter().enumerate().take(show.dealer) {
-        let face = (i != 1 || show.open()).then_some(card);
+        let face = show.face_up(i).then_some(card);
         if i == 1 && lift > 0.0 {
             solo.scene.peeked(ui.painter(), places, (id, 0u32, i), places.dealer_card(n, i), lift);
             ui.ctx().request_repaint();
@@ -499,7 +510,10 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         Stake::Shells(_) => None,
     };
     let dealt = show.dealer >= 2 && show.hands.iter().all(|h| h.cards.len() >= 2);
-    let resulted = show.stage >= At::Result && show.stage < At::Cleared;
+    // The hands' own tags are up while a win is still being counted, as on the
+    // approved page.
+    let tagged = show.stage >= At::Result && show.stage < At::Cleared;
+    let resulted = show.told && tagged;
     for (h, hand) in show.hands.iter().enumerate() {
         let at = show.at(h);
         let dim = of > 1 && show.stage == At::Play && table.playing() && dealt && in_turn != Some(h);
@@ -524,7 +538,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         // What it came to, and what he holds as insurance on it.
         let x = places.hand_x(at);
         let low = places.mine_y - places.lift(at.place) + places.mine_w * 1.4;
-        if let Some(outcome) = ends.and_then(|h| h.outcome).filter(|_| resulted) {
+        if let Some(outcome) = ends.and_then(|h| h.outcome).filter(|_| tagged) {
             let (words, tone) = tag_of(outcome);
             // One hand that did not win needs no tag: the few words say it.
             if of > 1 || tone == Tone::Win {
@@ -539,12 +553,20 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
 
     // What is said where the headline goes.
     let at = places.headline(false);
+    // A small win counts up in the headline itself; a bigger one has its number.
+    let reads = solo.scene.count_reads();
+    let small = reads.filter(|r| r.1 == 0).map(|r| r.0);
+    let big = reads.is_some_and(|r| r.1 > 0);
     if show.side_head {
-        if let Some(head) = side_head(&show, table, money) {
+        if let Some(head) = side_head(&show, table, money, small).filter(|_| !big) {
             labels::headline(ui, places, &mut solo.scene, id * 2, at, &head, true);
         }
-    } else if resulted {
-        labels::headline(ui, places, &mut solo.scene, id * 2 + 1, at, &words::head_of(table, money), true);
+    } else if !solo.numbered && (resulted || show.stage == At::Paid && small.is_some()) {
+        let mut head = words::head_of(table, money);
+        if let Some(n) = small {
+            head.title = format!("You win {}", worth(money, n));
+        }
+        labels::headline(ui, places, &mut solo.scene, id * 2 + 1, at, &head, true);
     }
     // His recent results stand where "Ask" does while nothing is to be chosen.
     let choosing = playing && !solo.unsaved;
@@ -568,12 +590,13 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     pressed.or(asked.then_some(Pressed::Ask))
 }
 
-/// "Pairs wins": the best side bet the first cards brought, and all they won.
-fn side_head(show: &Show, table: &Table, money: Money) -> Option<Head> {
+/// "Pairs wins": the best side bet the first cards brought, and all they won,
+/// or what of it is counted so far.
+fn side_head(show: &Show, table: &Table, money: Money, counted: Option<u64>) -> Option<Head> {
     let pays = |s: &super::show::SideChips| super::show::side_pays(table, s.spot, s.kind, false);
     let best = show.sides.iter().max_by_key(|s| u64::from(s.bet) * u64::from(pays(s)))?;
     let all: u64 = show.sides.iter().map(|s| u64::from(s.bet) * u64::from(pays(s))).sum();
-    Some(Head::new(format!("{} wins {}", best.kind.name(), worth(money, all)), best.kind.called(pays(best)), Tone::Win))
+    Some(Head::new(format!("{} wins {}", best.kind.name(), worth(money, counted.unwrap_or(all))), best.kind.called(pays(best)), Tone::Win))
 }
 
 /// Insurance or even money: the two answers, where the upper keys are. He

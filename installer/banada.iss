@@ -75,6 +75,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 ; from inside Banada). This one line covers both, so it starts once.
 Filename: "{app}\banada.exe"; Flags: nowait
 
+; An update ends a leftover banada.exe that never exited (shortcuts.iss).
+#define AppExe "banada.exe"
 #include "shortcuts.iss"
 
 var

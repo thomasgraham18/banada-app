@@ -30,7 +30,7 @@ mod test_control;
 mod test_village;
 mod wrapped;
 
-use crate::services::{card_sounds, clicks, place_sounds, table_music, voices};
+use crate::services::{brick_sounds, card_sounds, clicks, igloo_sound, place_sounds, table_music, voices};
 use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews, visit::Treat};
 use banada_ui::{self as kit, space, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
@@ -897,7 +897,12 @@ impl App {
         let dances = !self.hidden && buddy::has_buddy(settings) && !settings.skip_buddy_dance;
         let shares = shares_song(settings);
         // At a card table, so that its music can step back.
-        let playing_cards = !self.hidden && table_music::HAVE && !settings.skip_table_music && matches!(self.page, Page::Igloo21 | Page::Holdem);
+        let has_music = match self.page {
+            Page::Igloo21 => table_music::HAVE || igloo_sound::has_song(),
+            Page::Holdem => table_music::HAVE,
+            _ => false,
+        };
+        let playing_cards = !self.hidden && has_music && !settings.skip_table_music;
         // While sharing a Jam, also to see when the music has stopped.
         let hosting = self.jam.link().is_some();
         let listens = !crate::services::pretend::on() && (shares || hosting || (!self.hidden && (dances || settings.show_player || playing_cards)));
@@ -1315,16 +1320,22 @@ impl eframe::App for App {
         self.poll(ctx);
         let s = self.settings.get();
         let notch = (!s.skip_card_sounds).then(|| s.card_volume.unwrap_or(card_sounds::USUAL_NOTCH));
-        card_sounds::tick(ctx, notch);
+        let at_igloo = !self.hidden && self.page == Page::Igloo21;
+        card_sounds::tick(ctx, notch, at_igloo);
+        brick_sounds::tick(ctx, notch);
+        let card_notch = notch;
         let looking = ctx.input(|i| i.focused && i.viewport().minimized != Some(true));
         let notch = (looking && !s.skip_place_sounds).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         place_sounds::tick(ctx, notch);
-        let in_igloo = looking && !self.hidden && self.page == Page::Igloo21 && !s.skip_room_sound;
-        place_sounds::room(in_igloo.then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH)));
         // The tables' music steps back for whatever else plays on this PC.
-        let at_table = looking && !self.hidden && matches!(self.page, Page::Igloo21 | Page::Holdem);
-        let free = at_table && !s.skip_table_music && self.media.playing().is_none();
-        table_music::tick(ctx, free.then(|| s.music_volume.unwrap_or(card_sounds::USUAL_NOTCH)));
+        // Igloo 21 has a song of its own, where this build has it.
+        let free = looking && !s.skip_table_music && self.media.playing().is_none();
+        let music = free.then(|| s.music_volume.unwrap_or(card_sounds::USUAL_NOTCH));
+        let at_table = !self.hidden && (self.page == Page::Holdem || (at_igloo && !igloo_sound::has_song()));
+        table_music::tick(ctx, music.filter(|_| at_table));
+        let room = (looking && !s.skip_room_sound).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
+        let shown = at_igloo && ctx.input(|i| i.viewport().minimized != Some(true));
+        igloo_sound::tick(ctx, shown.then_some(igloo_sound::Want { song: music, room, hits: card_notch }));
         let notch = (looking && !s.skip_voices).then(|| s.voice_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         voices::tick(ctx, notch, !s.skip_rude_surprise && !s.skip_unhinged);
         let asks = self.tray.as_ref().map(Tray::poll).unwrap_or_default();
@@ -1353,6 +1364,12 @@ impl eframe::App for App {
         self.count_slide();
         self.games.igloo.hand_over_shells();
         self.record_year();
+        // All of it on disk before the window and the graphics are torn down,
+        // which then gets only a few seconds.
+        self.settings.flush();
+        self.games.igloo.flush();
+        self.year.flush();
+        crate::services::quit::saved();
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

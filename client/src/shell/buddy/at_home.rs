@@ -109,6 +109,7 @@ impl Moment {
             lifted: act.lifted,
             up: act.lift * k,
             dance: act.dance,
+            emote: None,
         };
         let foot = standing(&self.dressed, pos2(x, ground - act.lift * k), drawn);
         // The angel it made lies under it; the rest is in front.

@@ -90,6 +90,7 @@ impl Holdem {
                 also: None,
                 save: desk.igloo.get(),
                 note: note.map(|n| (n, kit::pal::muted())),
+                book: None,
             };
             match tt::top_row(ui, &stage, &row, desk.moves) {
                 Some(Top::AllGames) => nav = Some(Nav::Go(Page::GameNight)),
@@ -105,7 +106,7 @@ impl Holdem {
                     self.solo.ask_to_leave();
                     ui.ctx().request_repaint();
                 }
-                Some(Top::Also) | None => {}
+                Some(Top::Also | Top::Book) | None => {}
             }
             match side {
                 Side::Friends => {
