@@ -674,7 +674,7 @@ impl FriendsTable {
         // A narrow, tall table has a friend up there, and room at its right.
         let (gap, across) = (p.pick(4.0, 3.0), p.narrow() && p.tall());
         let choice = |i: usize| {
-            let by = if across { vec2((w + gap) * (i % 2) as f32 + w + gap * 5.0, (h + gap) * ((i / 2) as f32 - 0.7)) } else { vec2(0.0, (i as f32 - 4.0) * (h + gap)) };
+            let by = if across { vec2((w + gap) * (i % 2) as f32 + w + gap * 5.0, (h + gap) * ((i / 2) as f32 - 1.0)) } else { vec2(0.0, (i as f32 - 4.0) * (h + gap)) };
             rect.translate(by)
         };
         if self.reacting {

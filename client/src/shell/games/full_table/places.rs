@@ -733,7 +733,7 @@ impl Places {
             buddy: if far {
                 // Clear of the ring beside it, tail and all, and its name under
                 // that.
-                let clear = if narrow { vec2(8.0, 22.0) } else { Vec2::ZERO };
+                let clear = if narrow { vec2(11.0, 22.0) } else { Vec2::ZERO };
                 pos2(self.cx + side * (self.rx - self.pick(58.0, 38.0) + clear.x), cards_y + self.pick(106.0, 74.0) + clear.y)
             } else {
                 pos2(self.cx + side * self.rx * self.pick(0.8, 0.86), self.pick(800.0, 546.0) + self.spot - self.pick(636.0, 425.0))

@@ -74,9 +74,12 @@ If Thomas only asked for a drawing, stop at 5. Take the intent of what they say,
 **Colour is meaning**: coral = the main action, stop, lost. Mint = yes, ready, on, won. Amber = new, careful. Violet = secondary. Cyan = chosen, links, labels. Warm white = titles and numbers. Muted = small labels. Never colour for decoration.
 
 **Fixed places**
-- Nothing moves when something appears, changes or is pressed. Keep the room for it. The same button is always in the same spot and does the same thing.
+- Nothing moves when something appears, changes or is pressed. Keep the room for it. The same button is always in the same spot and does the same thing. One exception, at Igloo 21: Double and Surrender slide aside to let Split in between.
 - A choice shows only when it can be used. Something that is only temporarily off stays, dimmed.
 - Pointing previews, a click selects, only the button starts.
+
+**Buttons and their hotkeys**
+- The hotkey is never in the label. The label is exactly centred; the hotkey is a small badge on the button's corner, slightly outside it. Everywhere in the app.
 
 **Words**
 - Buttons are one or two words: "Download", "Hit", not "Take a card". An amount on a button only when pressing it spends that amount ("Buy 800").
