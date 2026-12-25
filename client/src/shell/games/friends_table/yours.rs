@@ -678,11 +678,10 @@ impl FriendsTable {
             return;
         }
         let whats = [("Cheer", "Cheer", Emote::Cheer), ("Gasp", "Gasp", Emote::Gasp), ("Laugh", "Laugh", Emote::Laugh), ("Facepalm", "Oh no", Emote::Facepalm)];
+        // One column straight up from the button: beside it lie Undo and Clear.
         for (i, (name, face, what)) in whats.into_iter().enumerate() {
-            let (col, row) = ((i % 2) as f32, (i / 2) as f32);
-            let step = vec2(w + p.pick(4.0, 4.0), h + p.pick(4.0, 3.0));
-            let top = pos2(rect.left(), rect.top() - 2.0 * step.y);
-            let choice = Rect::from_min_size(top + vec2(col * step.x, row * step.y), vec2(w, h));
+            let step = h + p.pick(4.0, 3.0);
+            let choice = Rect::from_min_size(pos2(rect.left(), rect.top() - (4 - i) as f32 * step), vec2(w, h));
             if rack::out_button(ui, p, choice, face, name, wait <= 0.0) {
                 self.service.send(Ask::React { what });
                 (self.reacted, self.reacting) = (time, false);
