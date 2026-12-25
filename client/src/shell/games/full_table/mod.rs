@@ -161,6 +161,9 @@ pub(super) struct Scene {
     heap: toys::Heap,
     /// Nothing lies on the left place: the stack has the whole column.
     pub roomy: bool,
+    /// Empty chips say how long until they are back, so their inner dashes
+    /// make way.
+    pub timed: bool,
     /// The chips of poker's piles, as they were laid.
     poker_laid: poker::Laid,
     /// Your bets in play, tossed.
