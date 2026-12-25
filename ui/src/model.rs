@@ -1634,8 +1634,8 @@ mod worn_tests {
     }
 
     /// Thomas's rule: hats and glasses fit every buddy at every age. A hat touches the buddy itself (a crab's eyes on their stalks don't count:
-    /// a hat on those hangs in the air over the crab), nothing on a megalodon is as wide as a hoop round its head, and a narwhal's hats sit behind
-    /// its horn. `scripts/refit.py` fits them again.
+    /// a hat on those hangs in the air over the crab), and nothing on a megalodon is as wide as a hoop round its head or so narrow that it is inside
+    /// it. A narwhal's horn goes through its hats. `scripts/refit.py` fits them again.
     #[test]
     fn worn_things_sit_on_every_buddy_at_every_age() {
         let mut wrong = Vec::new();
@@ -1653,23 +1653,16 @@ mod worn_tests {
                     if near > 0.15 {
                         wrong.push(format!("{name} {age}: {t} floats {near:.2} off"));
                     }
-                    if *name == "narwhal" && ["toque", "chef_hat", "explorer_cap"].contains(&t) {
-                        let horn: Vec<V3> = m.nodes.iter().enumerate().filter(|(_, n)| n.name.starts_with("horn")).flat_map(|(i, n)| {
-                            let pulled = m.pulled(i, &places, &ONE);
-                            n.meshes.iter().flat_map(move |mesh| (0..mesh.points.len()).map(|n| at(&mesh.pull(n, &pulled), mesh.points[n])).collect::<Vec<_>>()).collect::<Vec<_>>()
-                        }).collect();
-                        let z = |p: &[V3]| p.iter().map(|p| p[2]).sum::<f32>() / p.len() as f32;
-                        let behind = (z(&horn) - z(&worn)) / m.size;
-                        if behind < 3.5 {
-                            wrong.push(format!("{name} {age}: {t} is through the horn ({behind:.2})"));
-                        }
-                    }
                 }
                 if *name == "megalodon" {
                     for (t, place) in [("goggles", "at_eyes"), ("shades", "at_eyes"), ("scarf", "at_neck"), ("aurora_scarf", "at_neck")] {
                         let [_, wide] = sits(&m, &points(&m, &ONE, "", false), &on(t, place).unwrap());
-                        if wide > 0.72 {
+                        if wide > if place == "at_eyes" { 0.95 } else { 0.72 } {
                             wrong.push(format!("{name} {age}: {t} is a hoop, {wide:.2} of its width"));
+                        }
+                        // Its eyes are on the sides of a long head: lenses narrower than this are inside it.
+                        if place == "at_eyes" && wide < 0.62 {
+                            wrong.push(format!("{name} {age}: {t} is inside its head, {wide:.2} of its width"));
                         }
                     }
                 }

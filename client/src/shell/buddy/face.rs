@@ -470,7 +470,10 @@ fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &Card
     let say = if data.mine.is_some() { "Pet" } else { "Say hi" };
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, if data.mine.is_some() { "Pet it" } else { "Say hi" }));
     let mut petted = false;
-    if !away && response.on_hover_cursor(CursorIcon::PointingHand).tip_in(kit::pal::mint(), say).clicked() {
+    // In the hand it is being carried, not petted: no tip over it then.
+    let response = if away { response } else { response.on_hover_cursor(CursorIcon::PointingHand) };
+    let response = if lifted { response } else { response.tip_in(kit::pal::mint(), say) };
+    if !away && response.clicked() {
         state.play = MOVES[state.clicks % MOVES.len()];
         state.clicks += 1;
         state.since = ui.input(|i| i.time);
