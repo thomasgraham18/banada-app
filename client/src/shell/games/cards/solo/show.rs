@@ -177,6 +177,25 @@ pub(in crate::shell::games) fn home(round: &Round, hand: usize) -> u32 {
     }
 }
 
+/// A win's whole chips, which is what gets counted up: never past what is paid.
+pub(in crate::shell::games) fn whole_chips(gain: rules::Gain) -> u64 {
+    u64::try_from((2 * gain.shells + gain.halves).div_euclid(2)).unwrap_or(0)
+}
+
+/// What a paid pile of `pile` chips is really worth, where a half chip is in it.
+pub(in crate::shell::games) fn exact_pile(round: &Round, hand: usize, pile: u32, unit: banada_core::shells::Shells) -> Option<banada_core::shells::Shells> {
+    if !round.half || stake_of(round) % 2 == 0 || pile != home(round, hand) {
+        return None;
+    }
+    let whole = match round.hands.get(hand)?.outcome {
+        Some(Outcome::Blackjack) => pile,
+        // Its pile is rounded up to a whole chip.
+        Some(Outcome::Surrender) => pile - 1,
+        _ => return None,
+    };
+    Some(rules::in_shells(whole.into(), unit) + rules::half_chip(unit))
+}
+
 /// What insurance brings back.
 pub(in crate::shell::games) fn insurance_home(round: &Round) -> u32 {
     if rules::natural(&round.dealer) { 3 * round.insured } else { 0 }
@@ -227,7 +246,7 @@ impl Show {
 
     /// Is this round's win one to be counted up?
     pub fn counts(&self, table: &Table) -> bool {
-        self.counted && table.over() && table.rounds().any(|r| matches!(r.stake, Stake::Shells(_))) && table.gain().shells > 0
+        self.counted && table.over() && table.rounds().any(|r| matches!(r.stake, Stake::Shells(_))) && whole_chips(table.gain()) > 0
     }
 
     /// Is he still turning his cards in the hush?
