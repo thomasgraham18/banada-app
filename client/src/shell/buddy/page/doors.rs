@@ -12,7 +12,7 @@ use banada_ui::{
 };
 use eframe::egui::{self, pos2, vec2, Align, Rect, Sense, Stroke};
 
-use super::{super::visit::Wave, alone, heading, link, Me};
+use super::{super::{lineup, visit::Wave}, alone, heading, link, Me};
 use crate::{
     games::visits::{self, Entry},
     services::friends::Sent,
@@ -84,6 +84,8 @@ fn row(ui: &mut egui::Ui, fit: Fit, rect: Rect, entry: &Entry, me: &Me, hidden: 
         let dressed = Dressed::from_card(&friend.card);
         animal = dressed.animal().to_lowercase();
         alone(&painter, &dressed, foot, size, Pose::default());
+        // Theirs opens their card. Somebody may have come more than once.
+        ui.push_id((&entry.id, entry.made), |ui| lineup::opens_card(ui, Rect::from_center_size(foot - vec2(0.0, size / 2.0), vec2(size, size)), &friend.key, lineup::owner(friend)));
     } else {
         art::paint_little_igloo(&painter, Rect::from_center_size(foot - vec2(0.0, size / 3.0), vec2(size, size * 0.55)), kit::accent());
     }

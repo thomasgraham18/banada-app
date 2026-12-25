@@ -235,6 +235,12 @@ impl Felt<'_> {
     /// this.
     #[allow(clippy::too_many_arguments)]
     pub fn buddy(&self, ui: &egui::Ui, d: &Dressed, seat: usize, chair: &Chair, foot: Pos2, size: f32, flip: bool, won: Option<f64>, own: Option<Own>, hop: Option<(f32, f64)>) {
+        self.buddy_at(ui, d, seat, chair, foot, size, flip, won, own, hop, (Vec2::ZERO, false));
+    }
+
+    /// `held`: how far the mouse has taken it, and whether it still has it.
+    #[allow(clippy::too_many_arguments)]
+    fn buddy_at(&self, ui: &egui::Ui, d: &Dressed, seat: usize, chair: &Chair, foot: Pos2, size: f32, flip: bool, won: Option<f64>, own: Option<Own>, hop: Option<(f32, f64)>, held: (Vec2, bool)) {
         let p = &self.places;
         let foot = p.at(foot);
         let size = p.len(size) * (0.5 + 0.5 * d.relative_size().min(1.0));
@@ -272,6 +278,9 @@ impl Felt<'_> {
             }
         }
         let painter = ui.painter();
+        banada_ui::buddy3d::paint_contact(painter, pos2(foot.x + held.0.x, foot.y), size, -held.0.y);
+        stands += held.0;
+        (pose.lifted, pose.up) = (held.1, (-held.0.y).max(0.0));
         art::paint_buddy(painter, d, stands, size, pose);
         let Some(what) = reaction.map(|r| r.what) else { return };
         if what == Emote::Facepalm {
@@ -475,7 +484,9 @@ impl Felt<'_> {
         let Some((seat, chair)) = answer.me.zip(answer.mine()) else { return };
         let Some(d) = face.and_then(|f| f.buddy.as_ref()) else { return };
         let (foot, size) = p.me(true);
-        self.buddy(ui, d, seat, chair, foot, size, true, won, own, hop);
+        let (at, long) = (p.at(foot), p.len(size));
+        let held = lineup::your_buddy(ui, Rect::from_min_max(at - vec2(long * 0.4, long * 0.8), pos2(at.x + long * 0.4, at.y)), self.moves);
+        self.buddy_at(ui, d, seat, chair, foot, size, true, won, own, hop, held);
     }
 
     /// Your hand, or your hands, the largest thing on the table.

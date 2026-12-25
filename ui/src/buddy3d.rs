@@ -313,6 +313,35 @@ pub(crate) struct Picture {
     pub held: Held,
 }
 
+/// The soft shadow a buddy stands on where no scene lays one (the card, a
+/// table): its feet at `ground`, `size` its square's side, `up` how far off the
+/// ground it is held. The higher, the smaller and fainter.
+pub fn paint_contact(painter: &Painter, ground: Pos2, size: f32, up: f32) {
+    if smooth::graphics() == Graphics::Potato {
+        return;
+    }
+    let near = 1.0 / (1.0 + up.max(0.0) / size.max(1.0) * 1.5);
+    let half = vec2(0.44, 0.095) * size * (0.6 + 0.4 * near);
+    let dark = |share: f32| Color32::from_black_alpha((share * near * 255.0) as u8);
+    const ROUND: u32 = 32;
+    let mut mesh = eframe::egui::Mesh::default();
+    mesh.colored_vertex(ground, dark(0.8));
+    for (ring, (out, share)) in [(0.6, 0.6), (1.0, 0.0)].into_iter().enumerate() {
+        for i in 0..ROUND {
+            let (sin, cos) = (i as f32 / ROUND as f32 * std::f32::consts::TAU).sin_cos();
+            mesh.colored_vertex(ground + vec2(cos * half.x, sin * half.y) * out, dark(share));
+            let (a, b) = (1 + i, 1 + (i + 1) % ROUND);
+            if ring == 0 {
+                mesh.add_triangle(0, a, b);
+            } else {
+                mesh.add_triangle(a, a + ROUND, b + ROUND);
+                mesh.add_triangle(a, b + ROUND, b);
+            }
+        }
+    }
+    painter.add(Shape::mesh(mesh));
+}
+
 /// For `lit`, which lays it out in a scene itself.
 pub(crate) fn picture_of(ctx: &Context, who: crate::lit::Who, f: &Figure, held: &Held, yaw: f32) -> Picture {
     let (paint, w) = match who {
