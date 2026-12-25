@@ -569,7 +569,7 @@ impl Places {
 
     /// The room each of `count` packed hands has across.
     fn slot(&self, count: u8) -> f32 {
-        let half = self.pick(400.0_f32, 270.0).min(self.rx - self.pick(70.0, 50.0));
+        let half = self.pick(500.0_f32, 340.0).min(self.rx - self.pick(70.0, 50.0));
         (2.0 * half / f32::from(count.max(1))).min(self.pick(230.0, 160.0))
     }
 
