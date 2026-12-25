@@ -4,6 +4,8 @@
 
 use super::super::*;
 use super::{show::Stage as At, PlaceBet, Show};
+use crate::shell::games::full_table::{self as ft, Pile, Places};
+use banada_ui as kit;
 
 /// Three places of two split hands each.
 fn six_hands(s: &mut IglooSave) {
@@ -211,5 +213,218 @@ fn the_walrus_answers_only_when_asked_and_by_the_book() {
         let desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: false, village: &mut Default::default() };
         cards.ask(&desk);
         assert_eq!(cards.solo.asked, answer, "{state}");
+    }
+}
+
+/// Solo's table played without a window, a hundredth of a second a frame.
+struct Played {
+    ctx: egui::Context,
+    cards: Cards,
+    igloo: Igloo,
+    settings: SettingsStore,
+    notes: Notifications,
+    village: crate::services::village::Village,
+    places: Places,
+    time: f64,
+    moves: bool,
+}
+
+impl Played {
+    fn new(moves: bool) -> Played {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let mut igloo = Igloo::open(None, "x");
+        igloo.update(|s| (s.shells, s.table_unit) = (Shells::pow10(9), 1u32.into()));
+        let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0)));
+        Played { ctx, cards: Cards::default(), igloo, settings: super::super::super::tests::settings(), notes: Notifications::default(), village: Default::default(), places, time: 10.0, moves }
+    }
+
+    fn act(&mut self, change: impl FnOnce(&mut IglooSave)) {
+        let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: self.moves, village: &mut self.village };
+        self.cards.act(&mut desk, change);
+    }
+
+    fn frame(&mut self) {
+        self.time += 0.01;
+        let solo = &mut self.cards.solo;
+        solo.scene.begin(self.time, self.moves, &super::CHIPS.map(u64::from));
+        let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: self.moves, village: &mut self.village };
+        solo.advance(&self.ctx, &mut desk, self.time);
+        solo.scene.tick_count(&self.places);
+    }
+
+    fn show(&self) -> &Show {
+        self.cards.solo.show.as_ref().expect("a hand is on")
+    }
+
+    fn lying(&self) -> Vec<(u64, u64)> {
+        let solo = &self.cards.solo;
+        let now = solo.scene.now();
+        let hands = self.show().hands.iter().map(|h| (Pile::Hand(h.key), h.bet));
+        let sides = self.show().sides.iter().map(|s| (super::side_pile(s.spot, s.kind), s.pile));
+        hands.chain(sides).map(|(pile, total)| (solo.scene.flights.lying(pile, total.into(), now), total.into())).collect()
+    }
+}
+
+#[test]
+fn a_counted_round_tells_nothing_early_and_ends_on_exactly_what_is_paid() {
+    let mut random = 5u64;
+    let mut roll = move |n: u64| {
+        random = random.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (random >> 33) % n
+    };
+    let (mut won, mut lost, mut sided, mut slow, mut skipped, mut tiers) = (0, 0, 0, 0, 0, [0; 4]);
+    for seed in 1..=260u64 {
+        let skipping = seed % 2 == 0;
+        let mut table = Played::new(true);
+        let spots: &[u8] = [&[1u8][..], &[2, 1], &[2, 1, 0], &[0]][roll(4) as usize];
+        // (All sizes of bet, so that every tier comes.)
+        let size = [5, 25, 80, 200, 200, 200][roll(6) as usize];
+        let bets: Vec<(u32, [u32; 3])> = spots.iter().map(|_| (size, std::array::from_fn(|_| if roll(3) == 0 { 25 } else { 0 }))).collect();
+        table.act(|s| rules::deal_at_home_places(s, &bets, spots, SideKind::Bounty, || seed).expect("dealt"));
+        let (mut times, mut stage) = (Vec::new(), At::Play);
+        let history = table.cards.solo.history.len();
+        let mut was_slow = false;
+        for frame in 0.. {
+            assert!(frame < 6000, "seed {seed}: stuck at {:?}", table.show());
+            table.frame();
+            let show = table.show().clone();
+            was_slow |= show.slow;
+            // Until a face shows, no side bet or result is told.
+            assert!(!show.hushed() || !show.told, "seed {seed}");
+            let save = table.igloo.get();
+            if show.stage != stage {
+                stage = show.stage;
+                times.push((stage, table.time));
+            }
+            let solo = &table.cards.solo;
+            // Nothing is written down, and no result is said, before the hit.
+            if !show.told && show.stage < At::Cleared {
+                assert_eq!((solo.history.len(), solo.result_at), (history, None), "seed {seed}");
+            }
+            if let Some((reads, tier)) = solo.scene.count_reads() {
+                let to = if show.side_head { solo.sides_shown } else { u64::try_from(save.table.gain().shells).unwrap_or(0) };
+                assert!(reads <= to, "seed {seed}: {reads} over {to}");
+                if !solo.scene.counting() {
+                    assert_eq!(reads, to, "seed {seed}");
+                    // Every chip that was thrown has landed.
+                    if show.stage < At::Home {
+                        assert!(table.lying().iter().all(|(there, all)| there == all), "seed {seed} {tier}: {:?}", table.lying());
+                    }
+                }
+            }
+            if show.stage == At::Landed {
+                for (h, hand) in show.hands.iter().enumerate() {
+                    let (round, i) = show.of(&save.table, h).expect("its hand");
+                    assert_eq!(hand.bet, super::show::home(round, i), "seed {seed}");
+                }
+            }
+            if show.stage == At::Cleared {
+                break;
+            }
+            if skipping && table.cards.solo.rushing() && roll(80) == 0 {
+                skipped += 1;
+                let time = table.time;
+                table.cards.solo.rush(time);
+            }
+            let save = table.igloo.get();
+            let ready = save.table.playing() && !table.cards.solo.busy(&save.table) && !table.cards.solo.scene.counting() && table.show().started && !table.show().side_head;
+            if ready {
+                let turn: fn(&mut IglooSave) = if save.table.asking() {
+                    rules::decline
+                } else if rules::can_split(save) && roll(2) == 0 {
+                    rules::split
+                } else if rules::can_double(save) && roll(5) == 0 {
+                    rules::double
+                } else if roll(3) == 0 {
+                    rules::hit
+                } else {
+                    rules::stand
+                };
+                table.act(turn);
+            }
+        }
+        let save = table.igloo.get();
+        let net = save.table.gain().shells;
+        assert_eq!(table.cards.solo.history.len(), history + 1, "seed {seed}");
+        assert_eq!(table.cards.solo.purse(save).shells, save.shells, "seed {seed}");
+        slow += u32::from(was_slow);
+        let at = |want: At| times.iter().find(|t| t.0 == want).map(|t| t.1);
+        sided += u32::from(table.cards.solo.sides_shown > 0);
+        let result = at(At::Result).expect("a result");
+        if net > 0 {
+            won += 1;
+            let landed = at(At::Landed).expect("a win is told on landing");
+            let tier = ft::count::tier(net as u64 - table.cards.solo.sides_shown.min(net as u64), rules::MAX_BET);
+            tiers[usize::from(tier)] += 1;
+            // A small win is as quick as it ever was.
+            if tier == 0 {
+                assert!(landed - result <= 0.35 + 0.62 + 0.1, "seed {seed}: {}", landed - result);
+            }
+        } else {
+            lost += 1;
+            assert_eq!(at(At::Landed), None, "seed {seed}");
+            let (paid, home) = (at(At::Paid).expect("paid"), at(At::Home).expect("home"));
+            assert!((paid - result - 0.35).abs() < 0.03 && (home - paid - 2.15).abs() < 0.03, "seed {seed}: {} {}", paid - result, home - paid);
+        }
+    }
+    assert!(won > 60 && lost > 60 && sided > 15 && slow > 10 && skipped > 20 && tiers.iter().all(|&n| n > 5), "{won} {lost} {sided} {slow} {skipped} {tiers:?}");
+}
+
+#[test]
+fn leaving_mid_count_writes_the_round_down_once_and_hangs_nowhere() {
+    let mut table = Played::new(true);
+    table.act(|s| {
+        rules::set_up(s, Stake::Shells(200), &[9, 6], &[&[9, 8]]);
+        rules::stand(s);
+    });
+    while !table.cards.solo.scene.counting() {
+        table.frame();
+    }
+    table.cards.left();
+    for _ in 0..800 {
+        table.frame();
+        assert!(!table.cards.solo.scene.counting());
+    }
+    assert_eq!((table.cards.solo.history.len(), table.show().stage), (1, At::Cleared));
+}
+
+#[test]
+fn without_movement_the_number_is_there_at_once_and_nothing_waits_longer() {
+    let mut table = Played::new(false);
+    table.act(|s| {
+        rules::set_up(s, Stake::Shells(200), &[9, 6], &[&[9, 8]]);
+        rules::stand(s);
+    });
+    table.frame();
+    assert_eq!((table.cards.solo.scene.count_reads(), table.show().stage, table.cards.solo.history.len()), (Some((200, 2)), At::Landed, 1));
+    let since = table.time;
+    while table.show().stage != At::Cleared {
+        table.frame();
+    }
+    assert!(table.time - since < 2.6, "{}", table.time - since);
+}
+
+#[test]
+fn the_test_tools_wins_are_wins() {
+    for (word, tier, slow) in [("win-good", 1, false), ("win-big", 2, false), ("win-huge", 3, false), ("win-flip", 3, true), ("win-blackjack", 2, false), ("win-side", 0, false)] {
+        let mut table = Played::new(true);
+        table.cards.preview_win(word, &mut table.igloo);
+        let (mut seen, mut was_slow) = (0, false);
+        // Until the number's hit: the side bet's, or the round's.
+        for _ in 0..3000 {
+            table.frame();
+            was_slow |= table.show().slow;
+            if let Some((_, tier)) = table.cards.solo.scene.count_reads().filter(|_| !table.cards.solo.scene.counting()) {
+                seen = tier;
+                break;
+            }
+        }
+        assert_eq!(was_slow, slow, "{word}");
+        if word == "win-side" {
+            assert!(table.cards.solo.sides_shown > 0 && table.igloo.get().table.playing(), "{word}");
+        } else {
+            assert_eq!(seen, tier, "{word}: {:?}", table.igloo.get().table.gain());
+        }
     }
 }

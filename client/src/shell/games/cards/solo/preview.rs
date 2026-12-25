@@ -1,7 +1,8 @@
 //! Debug builds and tests: the `do solo` states that have several places.
 
 use super::super::*;
-use super::PlaceBet;
+use super::{show::Step, PlaceBet, Show};
+use banada_core::blackjack::{Outcome, Table};
 
 impl Cards {
     /// `bets`, `places`, `places-over`, or `reshuffle`: bets on a shoe whose
@@ -50,5 +51,71 @@ impl Cards {
                 }
             }
         });
+    }
+
+    /// The page's scene buttons: `win-good`, `win-big`, `win-huge` and
+    /// `win-flip` (his card turned slowly) lie there as his turn begins,
+    /// `win-blackjack` and `win-side` (a pair on the side) from the deal.
+    pub(in crate::shell::games) fn preview_win(&mut self, word: &str, igloo: &mut Igloo) {
+        // (Cards are a rank from 0, the ace, and 13 more a suit.)
+        type Scene<'a> = (&'a [(u8, u32)], &'a [u8], &'a [[u8; 2]]);
+        let (bets, dealer, hands): Scene = match word {
+            "win-good" => (&[(1, 100)], &[35, 6], &[[9, 34]]),
+            "win-big" => (&[(2, 75), (1, 200)], &[31, 22], &[[38, 21], [9, 33]]),
+            "win-huge" => (&[(2, 200), (1, 200), (0, 150)], &[31, 22], &[[38, 21], [36, 22], [7, 48]]),
+            "win-flip" => (&[(2, 200), (1, 200), (0, 200)], &[31, 22], &[[38, 21], [36, 22], [7, 48]]),
+            "win-blackjack" => (&[(1, 200)], &[34, 7], &[[13, 51]]),
+            "win-side" => (&[(1, 50)], &[34, 5], &[[7, 20]]),
+            _ => return,
+        };
+        let dealt = word == "win-blackjack" || word == "win-side";
+        // A shoe from which he ends as the scene wants him: busting where he
+        // has to draw.
+        let lay = |s: &mut IglooSave, seed: u64| {
+            s.table = Table::shuffled(seed);
+            let cards: Vec<&[u8]> = hands.iter().map(|h| h.as_slice()).collect();
+            rules::set_up(s, Stake::Shells(bets[0].1), dealer, &cards[..1]);
+            let Some(first) = s.table.round.clone() else { return };
+            s.table.beside = bets[1..]
+                .iter()
+                .zip(&cards[1..])
+                .map(|(bet, cards)| {
+                    let mut round = first.clone();
+                    round.stake = Stake::Shells(bet.1);
+                    round.hands[0].cards = cards.iter().map(|c| rules::Card(*c)).collect();
+                    round
+                })
+                .collect();
+            s.table.spots = bets.iter().map(|b| b.0).collect();
+            if word == "win-side" {
+                rules::set_sides(s, [25, 0, 0], super::super::third_now());
+            }
+        };
+        let wins = |table: &Table| table.over() && table.rounds().flat_map(|r| &r.hands).all(|h| matches!(h.outcome, Some(Outcome::Win | Outcome::Blackjack)));
+        let seed = (1..500)
+            .find(|&seed| {
+                let mut tried = igloo.get().clone();
+                lay(&mut tried, seed);
+                while tried.table.playing() {
+                    rules::stand(&mut tried);
+                }
+                wins(&tried.table)
+            })
+            .unwrap_or(1);
+        igloo.update(|s| {
+            s.shells = s.shells.max(Shells::from(100_000u32));
+            lay(s, seed);
+            // A pair is still to be played; the others are one Stand away.
+            while word != "win-side" && s.table.playing() {
+                rules::stand(s);
+            }
+        });
+        self.solo.changed(false);
+        let mut show = Show::counting();
+        if !dealt {
+            show.forward(&igloo.get().table, Some(Step::Walrus));
+            self.solo.scene.settle();
+        }
+        self.solo.show = Some(show);
     }
 }
