@@ -938,6 +938,32 @@ pub fn roams(d: &Dressed) -> f32 {
     }
 }
 
+/// The outline of it standing, looking to the right, with all it wears: points
+/// from its feet, in squares, down being more.
+pub fn outline(d: &Dressed) -> Arc<[Vec2]> {
+    static KNOWN: LazyLock<Mutex<HashMap<String, Arc<[Vec2]>>>> = LazyLock::new(Default::default);
+    let who = who(d);
+    if let Some(outline) = KNOWN.lock().get(&who) {
+        return outline.clone();
+    }
+    const SIDE: usize = 72;
+    let outline: Arc<[Vec2]> = picture(d, SIDE as u32, false, None).map_or_else(Vec::new, |(rgba, square)| {
+        let rgba = rgba.as_chunks::<4>().0;
+        let solid = |x: usize, y: usize| rgba[y * SIDE + x][3] > 60;
+        let at = |x: usize, y: usize| vec2(x as f32 + 0.5 - SIDE as f32 / 2.0, y as f32 + 0.5 - square_foot(d, square)) / square;
+        // The first and the last of each row and of each column.
+        (0..SIDE)
+            .flat_map(|i| {
+                let row = [(0..SIDE).find(|x| solid(*x, i)), (0..SIDE).rfind(|x| solid(*x, i))];
+                let column = [(0..SIDE).find(|y| solid(i, *y)), (0..SIDE).rfind(|y| solid(i, *y))];
+                row.into_iter().flatten().map(move |x| at(x, i)).chain(column.into_iter().flatten().map(move |y| at(i, y)))
+            })
+            .collect()
+    }).into();
+    KNOWN.lock().insert(who, outline.clone());
+    outline
+}
+
 /// How far a move takes it from its feet, in squares.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Sweep {

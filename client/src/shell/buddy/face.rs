@@ -228,6 +228,11 @@ pub(in crate::shell) struct Stands {
     back: (Pos2, f32),
     /// The lowest the words above it reach.
     top: f32,
+    /// Between the buttons and over them it is clear of them: how far to each
+    /// side of its middle that is, and where they begin. `None`: no buttons.
+    keys: Option<(f32, f32)>,
+    /// How far to each side the walls are.
+    walls: f32,
 }
 
 /// How long the step back takes, in seconds.
@@ -236,7 +241,7 @@ const STEP: f32 = 0.25;
 impl Stands {
     /// In a room of `size` with or without the buttons (`keys`), under words at
     /// `line_y`.
-    fn new(size: Vec2, lying: bool, keys: bool, line_y: f32, d: &art::Dressed) -> Stands {
+    pub(super) fn new(size: Vec2, lying: bool, keys: bool, line_y: f32, d: &art::Dressed) -> Stands {
         /// How far a stretch reaches below the feet, of its size.
         const BENDS: f32 = 0.07;
         // Young ones stay a little smaller; the largest stay clear of the words
@@ -270,12 +275,12 @@ impl Stands {
         // Two rows of words.
         let top = line_y + 36.0;
         let at = |up: f32| pos2(size.x / 2.0, size.y - up);
-        Stands { rest: (at(front), own), back: (at(up), own_back), top }
+        Stands { rest: (at(front), own), back: (at(up), own_back), top, keys: keys.then(|| (size.x / 2.0 - KEY_IN - KEY.x, size.y - if lying { KEY_UP_LYING } else { KEY_UP })), walls: size.x / 2.0 }
     }
 
     fn on(self, fit: Fit) -> Stands {
         let on = |(foot, own): (Pos2, f32)| (fit.pos(foot.x, foot.y), fit.len(own));
-        Stands { rest: on(self.rest), back: on(self.back), top: fit.pos(0.0, self.top).y }
+        Stands { rest: on(self.rest), back: on(self.back), top: fit.pos(0.0, self.top).y, keys: self.keys.map(|(x, y)| (fit.len(x), fit.pos(0.0, y).y)), walls: fit.len(self.walls) }
     }
 
     pub fn rest(&self) -> (Pos2, f32) {
@@ -284,6 +289,29 @@ impl Stands {
 
     pub fn back(&self) -> (Pos2, f32) {
         self.back
+    }
+
+    /// How far up it has to go not to be behind a button with a part of it at
+    /// `at`. That begins `soft` before the button, so it doesn't jump.
+    pub fn under(&self, at: Pos2, soft: f32) -> f32 {
+        let Some((beside, key)) = self.keys else { return 0.0 };
+        let near = (at.x - self.rest.0.x).abs() - beside;
+        let much = if soft > 0.0 { step((near / soft + 1.0).clamp(0.0, 1.0)) } else { f32::from(near > 0.0) };
+        (at.y - key).max(0.0) * much
+    }
+
+    /// How much of its size something `large` may keep to fit between the
+    /// walls, and between the words and the buttons.
+    pub fn fits(&self, large: Vec2) -> f32 {
+        let low = self.keys.map_or(self.rest.0.y, |(_, key)| key);
+        (2.0 * self.walls / large.x.max(1.0)).min((low - self.top) / large.y.max(1.0)).min(1.0)
+    }
+
+    /// How far to the side it has to go not to be in a wall with a part of it
+    /// at `at`.
+    pub fn off_the_wall(&self, at: Pos2) -> f32 {
+        let x = at.x - self.rest.0.x;
+        -x.signum() * (x.abs() - self.walls).max(0.0)
     }
 
     /// The lowest the words above it reach.

@@ -1191,8 +1191,12 @@ impl BuddyUi {
     /// The trick from the treat jar, `t` of the way through it.
     fn trick(&self, time: f64, t: f32, size: f32) -> Act {
         let known = Trick::known(self.jar).count();
-        let (shift, pose) = tricks::at(Trick::ALL[(time / 21.0) as usize % known], t);
-        Act { x: shift.x * size, lift: -shift.y * size, angle: pose.angle, scale: pose.scale, turned: pose.flip, next: 1.0 / 30.0, ..Act::default() }
+        Self::does(Trick::ALL[(time / 21.0) as usize % known], t, size)
+    }
+
+    fn does(trick: Trick, t: f32, size: f32) -> Act {
+        let (shift, pose) = tricks::at(trick, t);
+        Act { over: trick == Trick::Backflip, x: shift.x * size, lift: -shift.y * size, angle: pose.angle, scale: pose.scale, turned: pose.flip, next: 1.0 / 30.0, ..Act::default() }
     }
 
     /// Habit `habit`, `since` seconds after it began. `rest`: seconds until
@@ -1212,6 +1216,11 @@ impl BuddyUi {
     fn potter(&self, time: f64, d: &Dressed, size: f32) -> Act {
         #[cfg(debug_assertions)]
         if let Some((habit, at)) = self.preview_habit {
+            // After the habits, the tricks.
+            if let Some(trick) = habit.checked_sub(10).and_then(|n| Trick::ALL.get(usize::from(n))) {
+                let t = if at < 0.0 { (time % 4.5) as f32 / tricks::LENGTH } else { at };
+                return Act { next: 1.0 / 30.0, ..Self::does(*trick, t, size) };
+            }
             if at < 0.0 {
                 // Over and over, with a rest of 3 seconds.
                 let every = f64::from(potter::length(habit)) + 3.0;
@@ -1436,7 +1445,7 @@ impl BuddyUi {
     /// answers the questions, `found` and `howwemet` show what came of them. `asleep` is
     /// it asleep; `potter` awake, and `potter-1` to `potter-9` one habit, held
     /// mid-movement (`potter-8@1.5`: half its length after it,
-    /// `potter-8@-1`: over and over); `moments` all
+    /// `potter-8@-1`: over and over, `potter-10` to `potter-12` a trick); `moments` all
     /// four, told. It changes the settings of the copy it runs in.
     #[cfg(debug_assertions)]
     pub fn preview_from_env(&mut self, settings: &mut SettingsStore) {
@@ -1665,6 +1674,8 @@ struct Act {
     away: bool,
     /// Turned around by a trick.
     turned: bool,
+    /// Turning head over heels, around its middle.
+    over: bool,
     /// The move it makes, and how far into it. `None`: it just stands.
     play: Option<(Play, f64)>,
     /// What a habit brought out.
@@ -1679,7 +1690,7 @@ struct Act {
 
 impl Default for Act {
     fn default() -> Self {
-        Act { x: 0.0, lift: 0.0, angle: 0.0, scale: Vec2::splat(1.0), away: false, turned: false, play: None, extra: None, lifted: false, dance: None, next: 60.0 }
+        Act { x: 0.0, lift: 0.0, angle: 0.0, scale: Vec2::splat(1.0), away: false, turned: false, over: false, play: None, extra: None, lifted: false, dance: None, next: 60.0 }
     }
 }
 
