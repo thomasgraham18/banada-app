@@ -16,8 +16,8 @@ const attrs = ({ off, tip, tipTitle, tipColor } = {}) => `${off ? ' disabled' : 
 // What you press.
 /** The one main button of the page. */
 const go = (words, act, o) => `<button class="go" data-a="${act}"${attrs(o)}>${words}</button>`;
-/** A key. o: color, small, lit (it has just become possible), off, tip. */
-const key = (words, act, o = {}) => `<button class="key c-${o.color ?? 'cyan'}${o.small ? ' small' : ''}${o.lit ? ' lit' : ''}" data-a="${act}"${attrs(o)}>${words}${o.lit ? '<svg class="run" aria-hidden="true"><rect pathLength="100"/></svg>' : ''}</button>`;
+/** A key. o: color, small, lit (it has just become possible), minor (only tidies up), letter (its keyboard key), off, tip. */
+const key = (words, act, o = {}) => `<button class="key c-${o.color ?? 'cyan'}${o.small ? ' small' : ''}${o.lit ? ' lit' : ''}${o.minor ? ' minor' : ''}" data-a="${act}"${attrs(o)}>${o.letter ? `<kbd class="kbd">${o.letter}</kbd>` : ''}${words}${o.lit ? '<svg class="run" aria-hidden="true"><rect pathLength="100"/></svg>' : ''}</button>`;
 /** A thin box: going somewhere else, tools, anything that must not call for attention. o: icon. */
 const quiet = (words, act, o = {}) => `<button class="quiet" data-a="${act}"${attrs(o)}>${o.icon ? icon(o.icon) : ''}${words}</button>`;
 const link = (words, act, o = {}) => `<button class="link${o.dim ? ' dim' : ''}" data-a="${act}"${attrs(o)}>${o.icon ? icon(o.icon) : ''}${words}</button>`;
