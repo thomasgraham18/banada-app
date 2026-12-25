@@ -304,18 +304,19 @@ pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, how: &Shelf, tiles:
         let [name, now_size, more_size] = how.fonts;
         let left = 16.0 + how.art + 22.0;
         let most = width - left - 8.0;
-        let tall = name * 1.35 + why.now.as_ref().map_or(0.0, |_| now_size * 1.35) + why.more.as_ref().map_or(0.0, |_| more_size * 1.35);
-        let mut line = top + (how.row - tall) / 2.0 - 2.0;
         let color = if open { one.color } else { one.color.gamma_multiply(0.35) };
+        // Long names wrap; the words are never made smaller.
+        let lay = |words: &Option<String>, size: f32, color: Color32| words.as_ref().map(|w| painter.layout(w.clone(), fit.font(text, size), color, fit.len(most)));
+        let now_color = if why.hot { kit::pal::mint() } else { kit::pal::text() };
+        let said: Vec<_> = [lay(&why.now, now_size, now_color), lay(&why.more, more_size, kit::pal::muted())].into_iter().flatten().collect();
+        let tall = name * 1.35 + said.iter().map(|g| g.size().y / fit.k).sum::<f32>();
+        let mut line = top + (how.row - tall) / 2.0 - 2.0;
         fit.words(&painter, left, line + name * 0.675, Align::Min, text_strong, name, 0.0, color, most, one.name);
         line += name * 1.35;
-        if let Some(words) = &why.now {
-            let color = if why.hot { kit::pal::mint() } else { kit::pal::text() };
-            fit.words(&painter, left, line + now_size * 0.675, Align::Min, text, now_size, 0.0, color, most, words);
-            line += now_size * 1.35;
-        }
-        if let Some(words) = &why.more {
-            fit.words(&painter, left, line + more_size * 0.675, Align::Min, text, more_size, 0.0, kit::pal::muted(), most, words);
+        for galley in said {
+            let height = galley.size().y / fit.k;
+            painter.galley(fit.pos(left, line), galley, color);
+            line += height;
         }
 
         if !open {
