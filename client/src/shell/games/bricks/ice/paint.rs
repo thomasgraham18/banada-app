@@ -94,8 +94,8 @@ impl Ice {
         }
     }
 
-    /// The walls you play in, shown while you play. Open at the top, where
-    /// the income is written.
+    /// The walls you play in, shown while you play. Their corners fade away
+    /// upwards: the income is written up there.
     fn paint_room(&self, painter: &Painter, cam: &Camera) {
         let a = self.show_box;
         if a <= 0.02 {
@@ -105,10 +105,16 @@ impl Ice {
         let low: Vec<Pos2> = corners.iter().map(|&(x, z)| cam.see(x, 0.0, z).at).collect();
         let high: Vec<Pos2> = corners.iter().map(|&(x, z)| cam.see(x, cam.roof, z).at).collect();
         for (width, alpha) in [(7.0, 0.06), (1.4, 0.34)] {
-            let stroke = Stroke::new(width * cam.k, ink::faded(banada_ui::accent(), alpha * a));
-            painter.add(Shape::closed_line(low.clone(), stroke));
+            let stroke = |much: f32| Stroke::new(width * cam.k, ink::faded(banada_ui::accent(), alpha * a * much));
+            painter.add(Shape::closed_line(low.clone(), stroke(1.0)));
+            const STEPS: usize = 16;
+            /// How much of the way up they are gone.
+            const GONE: f32 = 0.3;
             for (&l, &h) in low.iter().zip(&high) {
-                painter.line_segment([l, h], stroke);
+                let at = |i: usize| l.lerp(h, GONE * i as f32 / STEPS as f32);
+                for i in 0..STEPS {
+                    painter.line_segment([at(i), at(i + 1)], stroke(1.0 - (i as f32 + 0.5) / STEPS as f32));
+                }
             }
         }
     }

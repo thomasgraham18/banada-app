@@ -197,8 +197,8 @@ pub(in crate::shell::games) fn with_letters(ui: &egui::Ui, places: &Places, rect
     let area = places.area(rect);
     let one = kbd_size(ui.painter(), places, "S") / 2.0;
     let side = if spaced { kbd_size(ui.painter(), places, "Space").x / 2.0 } else { one.x };
-    // The key's own foot, and as much air under it as over the letters.
-    let foot = places.len(8.0);
+    // The key's own foot; more would lie on the felt's edge.
+    let foot = places.len(4.0);
     Rect::from_min_max(area.min - vec2(side, one.y), area.max + vec2(side, foot))
 }
 
