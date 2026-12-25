@@ -72,6 +72,7 @@ Semantic Versioning.
 - Igloo 21 with friends: the sign saying how it ended stands beside Mr. Walrus, no longer over your cards.
 - Igloo 21: on an odd bet, a blackjack, giving up and insurance pay the half chip too, instead of rounding it away. The friends' table does too, with friends on an older app paid as before.
 - Igloo 21: in your chip stack a tall pile no longer stands in front of a short one and hides it, and among friends no pile is left on its own far from the rest.
+- Igloo 21: a two-number total no longer covers the card it sits on, and a long name at the friends' table stays off the rim.
 - Igloo 21: your own chip stack stays on the felt round the table's curved corners.
 - Igloo 21: the colours in your chip stack are mixed instead of lying in rows.
 - Igloo 21: the key letters on Hit, Stand, Double, Split, Surrender and insurance sit on the button's corner.
