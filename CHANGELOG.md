@@ -10,6 +10,7 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- At Igloo 21, holding a chip lights the Tip box instead of laying a box over Mr. Walrus.
 - At Igloo 21 your spare chips stand up the whole left side while nothing lies on the left place.
 - At Igloo 21, Double, Split and Surrender each keep their own place and only show when you can use them.
 - At Igloo 21, split hands beside other places share one row, so none lies over another, off the table or in your chips.
