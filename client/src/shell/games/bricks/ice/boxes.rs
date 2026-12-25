@@ -1,7 +1,7 @@
 //! One box in neon: dark translucent-looking faces and glowing edges, for the
 //! cube's bricks and the loose ones alike.
 
-use eframe::egui::{Color32, Painter, Shape, Stroke};
+use eframe::egui::{epaint::Vertex, Color32, Mesh, Painter, Shape, Stroke};
 use rapier3d::prelude::{Rotation, Vector};
 
 use super::{camera::Camera, cube::Cube, ink};
@@ -31,7 +31,7 @@ enum Edge {
 pub(super) struct Block<'a> {
     pub turn: Rotation,
     pub at: Vector,
-    pub size: f32,
+    pub size: Vector,
     pub color: Color32,
     pub flash: f32,
     /// A brick still in the cube: faces against a neighbour aren't drawn, and
@@ -60,8 +60,8 @@ fn edge_of(cube: &Cube, at: [i32; 3], face: [i32; 3], a: usize, b: usize) -> Edg
 /// Draws the box; `u` is the width one of the drawing's line units takes.
 pub(super) fn paint(painter: &Painter, cam: &Camera, block: &Block, u: f32) {
     let corners: [_; 8] = std::array::from_fn(|i| {
-        let c = corner(i).map(|v| v as f32 * 0.5 * block.size);
-        cam.at(block.turn * Vector::from_array(c) + block.at).at
+        let c = Vector::from_array(corner(i).map(|v| v as f32 * 0.5)) * block.size;
+        cam.at(block.turn * c + block.at).at
     });
     let eye = Camera::eye();
     let mut edges: Vec<(Edge, usize, usize)> = Vec::with_capacity(16);
@@ -72,14 +72,19 @@ pub(super) fn paint(painter: &Painter, cam: &Camera, block: &Block, u: f32) {
                 continue;
             }
         }
-        let normal = block.turn * Vector::from_array(face.map(|v| v as f32));
-        let middle = block.at + normal * 0.5 * block.size;
+        let out = Vector::from_array(face.map(|v| v as f32));
+        let normal = block.turn * out;
+        let middle = block.at + block.turn * (out * 0.5 * block.size);
         if normal.dot(eye - middle) <= 0.0 {
             continue;
         }
         let far = (0.11 + 0.3 * normal.dot(LIGHT).max(0.0) + block.flash * 0.32).clamp(0.0, 0.8);
-        let quad = idx.iter().map(|&i| corners[i]).collect();
-        painter.add(Shape::convex_polygon(quad, ink::shade(block.color, far), Stroke::NONE));
+        // Bare triangles: egui's soft edge on a face seen nearly from its side
+        // shoots a hairline across the whole ice. The lines cover the edges.
+        let mut quad = Mesh::default();
+        quad.vertices.extend(idx.map(|i| Vertex::untextured(corners[i], ink::shade(block.color, far))));
+        quad.indices.extend([0, 1, 2, 0, 2, 3]);
+        painter.add(Shape::mesh(quad));
         for e in 0..4 {
             let (a, b) = (idx[e], idx[(e + 1) % 4]);
             let kind = block.cell.map_or(Edge::Rim, |(cube, at)| edge_of(cube, at, face, a, b));

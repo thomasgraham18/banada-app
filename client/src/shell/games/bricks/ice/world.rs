@@ -156,6 +156,15 @@ impl World {
         self.phys.colliders.insert(shape)
     }
 
+    /// Something that stands still, its middle at `middle`.
+    pub fn still(&mut self, id: u64, shape: ColliderBuilder, middle: Vector, yaw: f32) -> ColliderHandle {
+        let shape = surface(shape, Thing::Bud(id))
+            .translation(middle)
+            .rotation(Vector::new(0.0, yaw, 0.0))
+            .collision_groups(groups(FIXED, BRICK));
+        self.phys.colliders.insert(shape)
+    }
+
     pub fn put(&mut self, post: ColliderHandle, at: Vector) {
         if let Some(post) = self.phys.colliders.get_mut(post) {
             post.set_translation(at);

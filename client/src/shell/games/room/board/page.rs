@@ -333,6 +333,7 @@ impl Side {
             let tall = sizes.heights[(entry.place - 1).min(2)];
             if self.step(ui, fit, sizes, x, line, tall, entry, moves) {
                 self.cheer = Some((entry.key.clone(), now));
+                lineup::ask_card(ui.ctx(), &entry.key);
                 ui.ctx().request_repaint();
             }
         }
@@ -349,6 +350,7 @@ impl Side {
         for entry in rest {
             if self.row(ui, fit, sizes.aside, pos2(x, y), row, entry, village, moves) {
                 self.cheer = Some((entry.key.clone(), now));
+                lineup::ask_card(ui.ctx(), &entry.key);
                 ui.ctx().request_repaint();
             }
             y += row;

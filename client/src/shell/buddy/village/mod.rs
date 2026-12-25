@@ -25,7 +25,7 @@ use super::{
     lineup, village_row, BuddyUi, Opened,
 };
 use crate::{
-    games::{save::IglooSave, visits, yard as rules},
+    games::{save::IglooSave, yard as rules},
     services::{
         friends::{Friends, Sent},
         pc,
@@ -277,18 +277,9 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     if let Some(more) = more.filter(|_| still) {
         clicked = friends::more(ui, more, &rest, &places, &placed).or(clicked);
     }
-    // Keys borrow from `places`; the buddy is free again after them.
-    let outing_name = settings.get().buddy.name.clone();
-    let how = |key: &str| seen.friends.outing(key);
-    let outing = lineup::Outing {
-        name: &outing_name,
-        hidden: settings.get().appear_offline,
-        how: &how,
-        shells: igloo.shells.up_to_u32(),
-        treats_left: visits::treats_left(igloo, now),
-    };
-    if let Some((key, treat)) = lineup::cards(ui, &places, you.as_ref(), clicked, moves, &outing) {
-        nav = Some(Nav::SendVisit(key, treat));
+    // The shell draws the card, over whichever page asks.
+    if let Some(key) = clicked {
+        lineup::ask_card(ui.ctx(), &key);
     }
 
     // What moves by itself is drawn again while somebody looks.

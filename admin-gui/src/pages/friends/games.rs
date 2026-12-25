@@ -122,6 +122,9 @@ pub fn draw(app: &App, ui: &mut egui::Ui, state: &mut FriendsUi, data: &Data, ac
             };
             if column == 0 {
                 tiles(app, ui, k, choice, data, acts);
+            } else if changeable().is_empty() {
+                // Nothing to open or let anyone into.
+                put_away(ui, k);
             } else {
                 early(ui, k, state, choice, data);
             }
@@ -132,7 +135,8 @@ pub fn draw(app: &App, ui: &mut egui::Ui, state: &mut FriendsUi, data: &Data, ac
 fn tiles(app: &App, ui: &mut egui::Ui, k: K, choice: &Choice, data: &Data, acts: &mut Vec<Act>) {
     let changeable = changeable();
     let always = [NightGame::Igloo21, NightGame::Holdem];
-    panes::sec(ui, k, "In the game room", "Click one to open or close it", |ui| {
+    let hint = if changeable.is_empty() { "" } else { "Click one to open or close it" };
+    panes::sec(ui, k, "In the game room", hint, |ui| {
         let lines: Vec<(NightGame, bool, String)> = changeable
             .iter()
             .map(|g| {
@@ -157,10 +161,16 @@ fn tiles(app: &App, ui: &mut egui::Ui, k: K, choice: &Choice, data: &Data, acts:
                 acts.push(Act::Games(next));
             }
         }
-        if !app.own_pcs {
+        if !app.own_pcs && !changeable.is_empty() {
             panes::say(ui, k, 14.0, panes::AM, "No PC of yours is picked under Who gets in, so closed games are closed to you too.");
         }
     });
+    if !changeable.is_empty() {
+        put_away(ui, k);
+    }
+}
+
+fn put_away(ui: &mut egui::Ui, k: K) {
     let away: Vec<(&str, Sticker)> = HOLDABLE
         .into_iter()
         .filter(|g| shelved(Game::Table(*g)))

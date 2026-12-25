@@ -1,4 +1,4 @@
-//! The page's pictures: stickers, the crew's lemming and Hunter, and the three
+//! The page's pictures: stickers, the crew's lemming, and the three
 //! drawn for this page (saw, kiln, ice pick).
 
 use banada_ui::{

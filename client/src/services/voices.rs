@@ -181,6 +181,10 @@ pub struct Ended {
 
 /// Quiet between two voices.
 const BREATH: f64 = 3.0;
+/// The tour's next line starts this soon after whoever is speaking.
+const PAUSE: f64 = 0.4;
+/// And is left unsaid once it has waited this long.
+const WAIT_MOST: f64 = 10.0;
 
 #[derive(Default)]
 struct Cast {
@@ -188,6 +192,10 @@ struct Cast {
     said: HashMap<(&'static str, Line), f64>,
     /// Nobody speaks before this.
     free_at: f64,
+    /// When whoever is speaking has finished.
+    busy_until: f64,
+    /// The queued line is the tour's, waiting since then.
+    waiting: Option<f64>,
     /// The speech tag that was last heard.
     tag: u64,
     turn: HashMap<(&'static str, Line), usize>,
@@ -385,7 +393,8 @@ impl Cast {
 
     /// `voice` has begun `line`, over at `until`.
     fn began(&mut self, voice: &str, line: Line, until: f64) {
-        self.free_at = until + BREATH;
+        (self.busy_until, self.free_at) = (until, until + BREATH);
+        self.answer_at = None;
         // Now and then she has had enough of it. Rare, so it stays funny.
         if voice == HUNTER && line == Line::Hooah && self.one_in(3) {
             self.answer_at = Some(until + 1.2);
@@ -394,12 +403,24 @@ impl Cast {
 
     /// What is to be played at `now`.
     fn due(&mut self, now: f64) -> Option<(&'static str, Line)> {
-        if self.answer_at.is_some_and(|at| now >= at) {
+        if let Some(since) = self.waiting {
+            if now - since > WAIT_MOST {
+                (self.queued, self.waiting) = (None, None);
+            } else if self.held(now) {
+                return None;
+            }
+        } else if self.answer_at.is_some_and(|at| now >= at) {
             self.answer_at = None;
             self.queued = None;
             return Some((ELLIE, Line::HooahAgain));
         }
+        self.waiting = None;
         self.queued.take()
+    }
+
+    /// Is the tour's line still waiting for another to finish?
+    fn held(&self, now: f64) -> bool {
+        self.waiting.is_some_and(|since| now - since <= WAIT_MOST && now < self.busy_until + PAUSE)
     }
 
     fn tag(&mut self, voice: &'static str, words: &str, line: Line, now: f64) {
@@ -408,11 +429,14 @@ impl Cast {
         let tag = hasher.finish();
         if tag != self.tag {
             self.tag = tag;
-            // On the tour the next step is what counts, not the last one.
-            if voice == TOUR {
-                (self.queued, self.free_at) = (None, now);
+            if voice != TOUR {
+                self.say(voice, line, now);
+            } else if self.said.get(&(voice, line)).is_none_or(|at| now - at >= REPEAT) {
+                // The tour's next step is what counts: it takes the place of
+                // whatever hasn't started, and waits for whatever has.
+                (self.queued, self.waiting) = (Some((voice, line)), Some(now));
+                self.said.insert((voice, line), now);
             }
-            self.say(voice, line, now);
         }
     }
 }
@@ -437,6 +461,11 @@ pub fn say(voice: &'static str, line: Line, now: f64) {
 /// A speech tag shows `words`: heard once, when the words are new.
 pub fn tag(voice: &'static str, words: &str, line: Line, now: f64) {
     cast(|c| c.tag(voice, words, line, now));
+}
+
+/// Is Mr. Walrus waiting to say the tour's line? Its words wait with him.
+pub fn held(now: f64) -> bool {
+    HAVE && CAST.with_borrow(|c| c.held(now))
 }
 
 pub fn round(over: bool, won: Option<bool>, how: Ended, now: f64) {
@@ -492,7 +521,7 @@ pub fn belly_rub(now: f64) {
 
 /// Say hello now, whatever was said before: a newly picked volume.
 pub fn sample(voice: &'static str, now: f64) {
-    cast(|c| (c.queued, c.free_at) = (Some((voice, Line::Hello)), now));
+    cast(|c| (c.queued, c.free_at, c.waiting) = (Some((voice, Line::Hello)), now, None));
 }
 
 /// The takes one after another, a breath between them.
@@ -516,7 +545,8 @@ fn joined(takes: &[&[u8]]) -> Option<Song> {
 /// is at the window). `rude`: Hunter's crude one may be heard.
 pub fn tick(ctx: &egui::Context, notch: Option<u8>, rude: bool) {
     let now = ctx.input(|i| i.time);
-    if let Some(at) = CAST.with_borrow(|c| c.answer_at) {
+    let next = CAST.with_borrow(|c| if c.held(now) { Some(c.busy_until + PAUSE) } else { c.answer_at });
+    if let Some(at) = next {
         ctx.request_repaint_after(Duration::from_secs_f64((at - now).max(0.0)));
     }
     let Some((voice, line, takes)) = CAST.with_borrow_mut(|c| {
@@ -606,6 +636,21 @@ mod tests {
             })
             .count();
         assert!((40..200).contains(&answered), "{answered}");
+    }
+
+    #[test]
+    fn the_tour_waits_its_turn_and_gives_up_in_the_end() {
+        let mut cast = Cast::default();
+        cast.began("mick", Line::Fed, 10.0);
+        cast.tag(TOUR, "03", Line::Said(&["03"]), 8.0);
+        assert!(cast.held(8.0));
+        assert_eq!(cast.due(10.2), None, "not over the buddy");
+        assert_eq!(cast.due(10.5), Some((TOUR, Line::Said(&["03"]))));
+        cast.began(TOUR, Line::Said(&["03"]), 60.0);
+        cast.tag(TOUR, "04", Line::Said(&["04"]), 30.0);
+        assert!(!cast.held(41.0));
+        assert_eq!(cast.due(41.0), None);
+        assert_eq!(cast.due(61.0), None, "too late to be said");
     }
 
     #[test]
