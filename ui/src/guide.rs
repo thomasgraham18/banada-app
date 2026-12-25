@@ -57,10 +57,28 @@ struct Wanted {
     moves: bool,
     /// Already pointed at this frame: one arrow to a key.
     shown: Vec<&'static str>,
-    /// Already brought into view once.
-    scrolled: Vec<&'static str>,
+    /// Where each was last, and what showed of its page then. The first of the
+    /// two is as it was when it was last brought into view.
+    placed: Vec<Placed>,
     /// When each was first pointed at.
     since: Vec<(&'static str, f64)>,
+}
+
+#[derive(Clone, Copy)]
+struct Placed {
+    key: &'static str,
+    brought: Option<(Rect, Vec2)>,
+    rect: Rect,
+    clip: Rect,
+}
+
+/// Where `key` was last drawn, and what shows of the page it is on: for a
+/// test that it can be seen.
+pub fn last(ctx: &Context, key: &str) -> Option<(Rect, Rect)> {
+    ctx.data_mut(|d| {
+        let wanted: &mut Wanted = d.get_temp_mut_or_default(store());
+        wanted.placed.iter().find(|p| p.key == key).map(|p| (p.rect, p.clip))
+    })
 }
 
 fn store() -> Id {
@@ -75,7 +93,7 @@ pub fn want(ctx: &Context, keys: &[&'static str], moves: bool) {
         (wanted.pass, wanted.moves) = (pass, moves);
         wanted.keys = keys.to_vec();
         wanted.shown.clear();
-        wanted.scrolled.retain(|k| keys.contains(k));
+        wanted.placed.retain(|p| keys.contains(&p.key));
         wanted.since.retain(|(k, _)| keys.contains(k));
     });
 }
@@ -111,11 +129,16 @@ fn point(ui: &Ui, key: &'static str, rect: Rect, side: Option<Side>) {
             return None;
         }
         wanted.shown.push(key);
-        let hidden = !ui.clip_rect().expand(1.0).contains_rect(rect);
-        let scroll = hidden && !wanted.scrolled.contains(&key);
-        if scroll {
-            wanted.scrolled.push(key);
-        }
+        // Brought into view once, and again only if it is hidden because the
+        // room for the page changed (the window, or Mr. Walrus's strip under
+        // it). A player who scrolls away is left alone.
+        let clip = ui.clip_rect();
+        let hidden = !clip.expand(1.0).contains_rect(rect);
+        let brought = wanted.placed.iter().find(|p| p.key == key).and_then(|p| p.brought);
+        let scroll = hidden && brought.is_none_or(|(was, size)| was != clip || size != rect.size());
+        let brought = if scroll { Some((clip, rect.size())) } else { brought };
+        wanted.placed.retain(|p| p.key != key);
+        wanted.placed.push(Placed { key, brought, rect, clip });
         let since = match wanted.since.iter().find(|s| s.0 == key) {
             Some(&(_, at)) => at,
             None => {
