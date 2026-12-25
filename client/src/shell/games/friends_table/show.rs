@@ -2,11 +2,15 @@
 //! pile at this moment, and the times of the drawing. Money is settled by
 //! `poll`; this only shows it.
 
-use banada_core::blackjack::{Side, SideKind};
+use banada_core::blackjack::{Side, SideKind, MAX_BET};
 use banada_ui::feel::Blow;
 
 use super::*;
-use crate::shell::games::full_table::{Flight, Flights, HandAt, Knock, Pile, Place as Ring, Places, Scene, Spot, Width};
+use crate::services::igloo_sound;
+use crate::shell::games::{
+    cards::{solo::HUGE_STANDS, STANDS as COUNT_STANDS},
+    full_table::{count, Flight, Flights, HandAt, Knock, Paid, Pile, Place as Ring, Places, Scene, Spot, Tally, Width},
+};
 
 /// From the result to Mr. Walrus paying, to his chips landing, and from a
 /// chip leaving for the purse to its number counting up.
@@ -15,6 +19,9 @@ const LANDED: f64 = 0.97;
 const ARRIVES: f64 = 0.52;
 /// How long a side bet's win is called out.
 const CALLED: f64 = 1.7;
+/// A side bet's counted number stays for its hit, and no longer: your move may
+/// be next.
+const HIT: f64 = 0.42;
 
 /// The colour of the ring where chips land: the top chip's.
 const RINGS: [Color32; 5] = [Color32::from_rgb(0x5e, 0xf2, 0xc2), Color32::from_rgb(0x6f, 0xc3, 0xff), Color32::from_rgb(0xff, 0xb3, 0x6b), Color32::from_rgb(0xff, 0x7f, 0xc0), Color32::from_rgb(0xb4, 0x9c, 0xff)];
@@ -37,18 +44,40 @@ pub(super) fn my_hand(h: usize, of: usize) -> HandAt {
 }
 
 /// The round's end as it was first shown.
-#[derive(Clone, Copy)]
 struct End {
     round: u64,
     at: f64,
-    /// Winnings stay a little longer before they go home.
-    won: bool,
+    /// When the chips leave for home: for a counted win not known until its
+    /// last hit.
+    home: f64,
+    /// Your win is counted up, and whether its number is the big one.
+    counted: bool,
+    numbered: bool,
+    /// The count's last hit.
+    landed: Option<f64>,
+    /// The chips still to leave for home (`None`: they have), and where the blackjacks lie that
+    /// burst with the last hit.
+    goes: Option<Vec<Goes>>,
+    bursts: Vec<Spot>,
 }
 
-impl End {
-    fn home(self) -> f64 {
-        self.at + LANDED + if self.won { 0.9 } else { 0.5 }
-    }
+/// Chips that lie on the table until they go home.
+struct Goes {
+    chips: u32,
+    at: Spot,
+    width: Width,
+    to: Width,
+    after: f64,
+}
+
+/// The side bets counted up after the first cards, of `Cloth::round`.
+struct Sides {
+    round: u64,
+    chips: [u32; 3],
+    /// Its number is up.
+    standing: bool,
+    /// When that goes, once it has landed.
+    until: Option<f64>,
 }
 
 /// Your chips as they lie at this moment.
@@ -81,6 +110,7 @@ pub(super) struct Show {
     sides_gone: u64,
     pub called: Option<(f64, String, String)>,
     end: Option<End>,
+    sides: Option<Sides>,
     walrus: (u64, usize, usize),
     /// The round he looked under his card in, and since when.
     peek: Option<(u64, f64)>,
@@ -88,6 +118,11 @@ pub(super) struct Show {
     /// winners are happy.
     lost: [u64; SEATS],
     happy: Option<(u64, f64)>,
+}
+
+/// Is there a move you have yet to make?
+pub(super) fn to_pick(answer: &Answer, chair: &Chair) -> bool {
+    !chair.ready && !chair.hands.is_empty() && (chair.asks || answer.phase == Phase::Picking && chair.active().is_some())
 }
 
 /// Is this side bet gone? Bust is only known once the round has `ended`.
@@ -119,7 +154,87 @@ impl Show {
 
     /// Have the winnings of this round reached the purse?
     pub fn home(&self, round: u64, now: f64) -> bool {
-        self.end.is_some_and(|e| e.round == round && now >= e.home() + ARRIVES)
+        self.end.as_ref().is_some_and(|e| e.round == round && now >= e.home + ARRIVES)
+    }
+
+    /// The round whose end was counted up, with the big number or without.
+    pub fn counted(&self, round: u64) -> Option<bool> {
+        self.end.as_ref().filter(|e| e.round == round && e.counted).map(|e| e.numbered)
+    }
+
+    /// A side bet's count is going: any key ends it.
+    pub fn counting_sides(&self) -> bool {
+        self.sides.as_ref().is_some_and(|s| s.standing) && self.scene.counting()
+    }
+
+    /// May this round's end be told? A counted win not before its last hit.
+    pub fn told(&self, round: u64) -> bool {
+        self.end.as_ref().is_some_and(|e| e.round == round && (!e.counted || e.landed.is_some()))
+    }
+
+    /// Since when your own buddy is happy: a counted win's last hit.
+    pub fn mine_happy(&mut self, round: u64) -> Option<f64> {
+        let (counted, landed) = self.end.as_ref().filter(|e| e.round == round).map(|e| (e.counted, e.landed))?;
+        if counted { landed } else { self.won_since(round) }
+    }
+
+    /// The table moves on: a count still going ends at once, unheard, and the
+    /// chips are on their way home.
+    pub fn finish_count(&mut self) {
+        let now = self.now();
+        let side = self.sides.as_mut().is_some_and(|s| std::mem::take(&mut s.standing));
+        let owed = self.end.as_ref().is_some_and(|e| e.counted && e.goes.is_some());
+        if !side && !owed {
+            return;
+        }
+        if self.scene.counting() {
+            igloo_sound::cancel();
+            igloo_sound::bed(1.0, 1.6);
+        }
+        self.scene.flights.hurry(now);
+        self.scene.drop_count();
+        if owed {
+            self.send_home(now);
+        }
+    }
+
+    fn send_home(&mut self, at: f64) {
+        let to = self.scene.home();
+        let Some(end) = &mut self.end else { return };
+        end.home = end.home.min(at);
+        for g in end.goes.take().unwrap_or_default() {
+            self.scene.flights.fly(Flight::new(g.chips.into(), g.at, to, at + g.after).widths(g.width, g.to).ms(620.0));
+        }
+    }
+
+    /// A counted win's last hit, and later the way home.
+    fn count_on(&mut self, chair: &Chair) {
+        let now = self.now();
+        if let Some(sides) = self.sides.as_mut().filter(|s| s.standing) {
+            if !self.scene.counting() {
+                let until = *sides.until.get_or_insert(now + HIT);
+                if now >= until {
+                    sides.standing = false;
+                    self.scene.drop_count();
+                }
+            }
+        }
+        let Some(end) = self.end.as_mut().filter(|e| e.counted && e.goes.is_some()) else { return };
+        if end.landed.is_none() && !self.scene.counting() {
+            let huge = self.scene.count_reads().is_some_and(|c| c.1 == 3);
+            (end.landed, end.home) = (Some(now), now + COUNT_STANDS + if huge { HUGE_STANDS } else { 0.0 });
+            for at in std::mem::take(&mut end.bursts) {
+                self.scene.celebrate(at);
+            }
+            if chair.gain.is_some_and(|g| g > 0) && self.looked {
+                self.scene.play(Clip::Groan);
+            }
+        }
+        if now >= end.home {
+            let to = self.scene.home();
+            self.send_home(now);
+            self.scene.home_count(to);
+        }
     }
 
     /// Mr. Walrus's arm goes out when he deals or draws.
@@ -132,7 +247,7 @@ impl Show {
             self.scene.play(Clip::Peek);
         }
         let mine = answer.me.map_or(0, |i| cloth.hands[i].iter().map(Vec::len).sum());
-        let now = (cloth.round, cloth.walrus, mine);
+        let now = (cloth.round, cloth.walrus + usize::from(cloth.down), mine);
         let was = std::mem::replace(&mut self.walrus, now);
         if !self.looked || was == now {
             return;
@@ -244,7 +359,10 @@ impl Show {
     /// Your chips in a hand: they move to the pile line with the deal, more
     /// comes from the purse, lost side bets go with the first cards, and at the
     /// end the Walrus takes or pays and all of it goes home.
-    pub fn yours(&mut self, answer: &Answer, chair: &Chair, cloth: &Cloth, ended: bool, amount: &dyn Fn(u32) -> String) -> Lying {
+    ///
+    /// Your own win is counted up (`call`: the rare hand to call out over it),
+    /// and so are side bets that won, if there is time before your move.
+    pub fn yours(&mut self, answer: &Answer, chair: &Chair, cloth: &Cloth, ended: bool, call: Option<(&'static str, String)>, amount: &dyn Fn(u32) -> String) -> Lying {
         let now = self.now();
         let bet = if chair.bet > 0 { chair.bet } else { chair.past_bet };
         let of = chair.hands.len();
@@ -281,8 +399,8 @@ impl Show {
 
         // Side bets are settled by the first cards.
         let settled = lies && cloth.walrus >= 1 && !chair.hands.is_empty();
-        if settled && self.sides_gone != answer.round {
-            self.sides_gone = answer.round;
+        if settled && self.sides_gone != cloth.round {
+            self.sides_gone = cloth.round;
             if self.looked {
                 for i in 0..3 {
                     let Some(side) = chair.sides.iter().find(|s| s.kind.slot() == i && s.chips > 0) else { continue };
@@ -295,75 +413,132 @@ impl Show {
                     }
                 }
                 self.called = words::side_head(&chair.sides, ended, amount).map(|(title, line)| (now + CALLED, title, line));
+                if !answer.over && !chair.fun && !to_pick(answer, chair) && self.count_sides(chair, cloth.round) {
+                    self.called = None;
+                }
             }
         }
+        let counted = self.sides.as_ref().filter(|s| s.round == cloth.round).map_or([0; 3], |s| s.chips);
 
         // Those that lost leave their places to the rest.
         let alive: [u32; 3] = std::array::from_fn(|i| if settled && chair.sides.iter().any(|s| s.kind.slot() == i && lost(s, ended)) { 0 } else { chosen[i] });
         let back: Vec<u32> = chair.hands.iter().map(|h| words::comes_back(bet, h)).collect();
         let wins: [u32; 3] = std::array::from_fn(|i| chair.sides.iter().find(|s| s.kind.slot() == i).map_or(0, |s| s.chips * words::pays_said(s, ended)));
-        if ended && self.end.is_none_or(|e| e.round != answer.round) {
-            let won = back.iter().zip(&full).any(|(b, f)| b > f) || wins.iter().any(|w| *w > 0);
-            let end = End { round: answer.round, at: now, won };
-            self.end = Some(end);
+        if ended && self.end.as_ref().is_none_or(|e| e.round != answer.round) {
+            self.finish_count();
+            let count = back.len();
+            let gain = chair.gain.unwrap_or(0);
+            let tally = self.looked && gain > 0 && !chair.fun && count > 0;
             self.called = None;
             let ahead = back.iter().zip(&full).map(|(&b, &f)| i64::from(b) - i64::from(f)).sum::<i64>();
-            let natural = chair.hands.iter().zip(&back).zip(&full).any(|((_, &b), &f)| u64::from(b) * 2 >= u64::from(f) * 5);
+            let naturals: Vec<Spot> = back.iter().zip(&full).enumerate().filter(|(_, (&b, &f))| u64::from(b) * 2 >= u64::from(f) * 5).map(|(h, _)| Spot::Hand(my_hand(h, count))).collect();
             let side = chair.sides.iter().any(|s| s.chips > 0 && words::pays_said(s, ended) >= 10);
-            if self.looked && (natural || side || bet > 0 && ahead >= 2 * i64::from(bet)) {
-                self.scene.blow(PAY + 0.62, Blow::BigWin);
-            }
-            let count = back.len();
-            for (h, (&b, &f)) in back.iter().zip(&full).enumerate() {
-                if u64::from(b) * 2 >= u64::from(f) * 5 {
-                    self.scene.celebrate(Spot::Hand(my_hand(h, count)));
+            // A counted win is one moment of its own: no jolt before it.
+            if !tally {
+                if self.looked && (!naturals.is_empty() || side || bet > 0 && ahead >= 2 * i64::from(bet)) {
+                    self.scene.blow(PAY + 0.62, Blow::BigWin);
                 }
+                naturals.iter().for_each(|&at| self.scene.celebrate(at));
             }
-            let home_at = self.scene.home();
             // A lost Bust bet has lain there until now.
             for side in chair.sides.iter().filter(|s| s.kind == SideKind::Bust && s.pays == 0) {
                 let (at, width) = Show::side_spot(side.kind.slot(), count);
                 self.scene.flights.fly(Flight::new(side.chips.into(), at, Spot::Walrus, now + PAY).widths(width, width.times(0.6)).ms(520.0));
             }
+            let (mut goes, mut piles) = (Vec::new(), Vec::new());
             for (h, (&b, &f)) in back.iter().zip(&full).enumerate() {
                 let spot = Spot::Hand(my_hand(h, count));
                 let width = Width::BET;
                 if b < f {
                     self.scene.flights.fly(Flight::new((f - b).into(), spot, Spot::Pay, now + PAY).widths(width, width.times(0.5)).ms(560.0));
+                } else if b > f && tally {
+                    piles.push(Paid { pile: Pile::Hand(h as u8), at: spot, width, chips: (b - f).into() });
                 } else if b > f {
                     self.scene.flights.fly(Flight::new((b - f).into(), Spot::Pay, spot, now + PAY).widths(width.times(0.5), width).onto(Pile::Hand(h as u8)).knock(Knock::Mint).ms(620.0));
                 }
                 if b > 0 {
-                    self.scene.flights.fly(Flight::new(b.into(), spot, home_at, end.home()).widths(width, Width::both(26.0)).ms(620.0));
+                    goes.push(Goes { chips: b, at: spot, width, to: Width::both(26.0), after: 0.0 });
                 }
             }
             for i in (0..3).filter(|&i| wins[i] > 0) {
                 let (at, width) = Show::side_spot(i, count);
-                let paid = Flight::new(wins[i].into(), Spot::Pay, at, now + PAY + 0.14 + 0.12 * i as f64).widths(Width::both(24.0), width).onto(Pile::Side(Ring::Middle, i as u8)).knock(Knock::Mint).ms(620.0);
-                self.scene.flights.fly(paid);
-                let home = Flight::new((chosen[i] + wins[i]).into(), at, home_at, end.home() + 0.08 * i as f64).widths(width, Width::both(22.0)).ms(620.0);
-                self.scene.flights.fly(home);
+                let pile = Pile::Side(Ring::Middle, i as u8);
+                // What was counted at the first cards lies there already.
+                let more = wins[i].saturating_sub(counted[i]);
+                if more > 0 && tally {
+                    piles.push(Paid { pile, at, width, chips: more.into() });
+                } else if more > 0 {
+                    let paid = Flight::new(more.into(), Spot::Pay, at, now + PAY + 0.14 + 0.12 * i as f64).widths(Width::both(24.0), width).onto(pile).knock(Knock::Mint).ms(620.0);
+                    self.scene.flights.fly(paid);
+                }
+                goes.push(Goes { chips: chosen[i] + wins[i], at, width, to: Width::both(22.0), after: 0.08 * i as f64 });
+            }
+            let mut end = End { round: answer.round, at: now, home: f64::INFINITY, counted: tally, numbered: false, landed: None, goes: Some(goes), bursts: Vec::new() };
+            if tally {
+                let natural = chair.hands.iter().any(|h| h.outcome == Some(Outcome::Blackjack));
+                let title = if natural { "Blackjack" } else { "You win" };
+                let why = says::head_of(answer, chair).under;
+                let name = if why.is_empty() { title.to_owned() } else { format!("{title} · {why}") };
+                let from = counted.iter().map(|&n| u64::from(n)).sum();
+                self.scene.start_count(Tally { from, to: gain.unsigned_abs(), top: MAX_BET, name, piles });
+                if let Some((name, under)) = call {
+                    self.scene.call(name, under);
+                }
+                (end.numbered, end.bursts) = (self.scene.number_up(), naturals);
+                self.end = Some(end);
+            } else {
+                let won = back.iter().zip(&full).any(|(b, f)| b > f) || wins.iter().any(|w| *w > 0);
+                // Winnings stay a little longer before they go home.
+                let home = now + LANDED + if won { 0.9 } else { 0.5 };
+                self.end = Some(end);
+                self.send_home(home);
             }
         }
-        let end = self.end.filter(|e| e.round == answer.round && ended);
+        self.count_on(chair);
+        let end = self.end.as_ref().filter(|e| e.round == answer.round && ended);
         let paying = end.is_some_and(|e| now >= e.at + PAY);
-        let gone = end.is_some_and(|e| now >= e.home());
+        let gone = end.is_some_and(|e| now >= e.home);
+        let tallied = end.is_some_and(|e| e.counted);
 
-        let mut lying = Lying { hands: if paying { back } else { full }, row: alive, ..Lying::default() };
+        // A counted win is on its pile from the start, less what is still on
+        // its way there.
+        let hands = back.iter().zip(&full).map(|(&b, &f)| if paying || tallied && b > f { b } else { f }).collect();
+        let mut lying = Lying { hands, row: alive, ..Lying::default() };
         for i in 0..3 {
-            lying.sides[i] = if alive[i] == 0 { 0 } else { alive[i] + if paying { wins[i] } else { 0 } };
+            lying.sides[i] = if alive[i] == 0 { 0 } else { alive[i] + if paying || tallied { wins[i] } else { counted[i] } };
             // What it won is told under the chips until they are paid.
-            lying.won[i] = (settled && wins[i] > 0 && !paying).then_some(wins[i]);
+            lying.won[i] = (settled && wins[i] > 0 && !paying && !self.scene.counting()).then_some(wins[i]);
         }
         if gone {
             lying = Lying::default();
             lying.hands.resize(of, 0);
         }
-        if let Some(end) = end.filter(|e| now < e.home() + ARRIVES) {
-            // Wakes for the next step even when nothing flies.
-            let next = [end.at + PAY, end.home(), end.home() + ARRIVES].into_iter().find(|t| *t > now);
-            lying.wake = next.map(|next| next - now);
-        }
+        let side_done = self.sides.as_ref().filter(|s| s.standing).and_then(|s| s.until);
+        // Wakes for the next step even when nothing flies.
+        let next = end.filter(|e| now < e.home + ARRIVES).map(|e| [e.at + PAY, e.home, e.home + ARRIVES]).into_iter().flatten().chain(side_done);
+        lying.wake = next.filter(|t| *t > now && t.is_finite()).reduce(f64::min).map(|next| next - now);
         lying
+    }
+
+    /// Count up what the first cards' side bets won, if it is enough for the
+    /// big number; less is told by its headline, as ever.
+    fn count_sides(&mut self, chair: &Chair, round: u64) -> bool {
+        let chips: [u32; 3] = std::array::from_fn(|i| chair.sides.iter().find(|s| s.kind.slot() == i).map_or(0, |s| s.chips * words::pays_said(s, false)));
+        let to: u64 = chips.iter().map(|&n| u64::from(n)).sum();
+        if count::tier(to, MAX_BET) == 0 {
+            return false;
+        }
+        let piles = (0..3)
+            .filter(|&i| chips[i] > 0)
+            .map(|i| {
+                let (at, width) = Show::side_spot(i, chair.hands.len());
+                Paid { pile: Pile::Side(Ring::Middle, i as u8), at, width, chips: chips[i].into() }
+            })
+            .collect();
+        let best = chair.sides.iter().max_by_key(|s| u64::from(s.chips) * u64::from(words::pays_said(s, false)));
+        let name = best.map_or_else(String::new, |s| format!("{} wins · {}", s.kind.name(), s.kind.called(words::pays_said(s, false))));
+        self.scene.start_count(Tally { from: 0, to, top: MAX_BET, name, piles });
+        self.sides = Some(Sides { round, chips, standing: true, until: None });
+        true
     }
 }

@@ -39,7 +39,7 @@ impl FriendsTable {
         let dealt = matches!(answer.phase, Phase::Asking | Phase::Picking);
         let ended = !felt.bare && answer.over && !busy;
         let won = ended && chair.gain.is_some_and(|g| g > 0);
-        let happy = if won { self.anim.won_since(answer.round) } else { None };
+        let happy = if won { self.anim.mine_happy(answer.round) } else { None };
         felt.my_buddy(ui, answer, faces[seat].as_ref(), happy);
         if felt.bare {
             if chair.bet == 0 {
@@ -54,7 +54,7 @@ impl FriendsTable {
         }
         // The chips and the fire on them first: no flame covers a card.
         felt.my_rings(ui, answer);
-        let named = self.stakes_of_mine(ui, felt, answer, chair, ended);
+        let named = self.stakes_of_mine(ui, felt, desk, answer, chair, ended);
         self.burn(ui, felt, answer, chair, ended, named.then_some(true));
         felt.my_hands(ui, &mut self.anim, answer);
         self.said_of_mine(ui, felt, answer, chair, ended);
@@ -82,7 +82,13 @@ impl FriendsTable {
             .filter_map(|(_, (_, f))| Some(f.as_ref()?.owner.clone()))
             .collect();
         let slow = if slow.is_empty() { String::new() } else { format!(" Waiting for {}.", words::listed(&slow)) };
-        let say = |words: &str| felt.waiting(ui, words);
+        // (A side bet's big number stands where these words do.)
+        let number = self.anim.scene.number_up();
+        let say = |words: &str| {
+            if !number {
+                felt.waiting(ui, words);
+            }
+        };
         match answer.phase {
             Phase::Betting => {}
             Phase::Asking | Phase::Picking if chair.hands.is_empty() => say("You sit this one out. Bets open when the round ends."),
@@ -106,9 +112,11 @@ impl FriendsTable {
         } else {
             let bet = if chair.bet > 0 { chair.bet } else { chair.past_bet };
             let hands: u32 = chair.hands.iter().map(|h| 1 + u32::from(h.doubled)).sum();
+            // While a win is counted the round is not over for the fire.
             let phase = match () {
-                () if ended => ft::Phase::Result,
-                () if answer.over && cloth.open => ft::Phase::Walrus,
+                () if ended && !self.anim.scene.counting() => ft::Phase::Result,
+                () if ended => ft::Phase::Play,
+                () if answer.over && (cloth.open || cloth.hushed()) => ft::Phase::Walrus,
                 () => ft::Phase::Play,
             };
             (phase, bet * hands + sides + chair.insured)
@@ -126,8 +134,8 @@ impl FriendsTable {
             round: answer.round,
             riding: if chair.fun { 0 } else { riding.into() },
             top: MAX_BET,
-            drawn: cloth.walrus,
-            net: chair.gain.filter(|_| ended).unwrap_or(0),
+            drawn: cloth.walrus + usize::from(cloth.down),
+            net: chair.gain.filter(|_| phase == ft::Phase::Result).unwrap_or(0),
             wins: None,
         };
         self.anim.scene.burn(ui, p, &read);
@@ -139,16 +147,19 @@ impl FriendsTable {
 
     /// Your chips under your hands, and a side bet that came in. True: the
     /// middle side bet lies there under its name.
-    fn stakes_of_mine(&mut self, ui: &egui::Ui, felt: &Felt, answer: &Answer, chair: &Chair, ended: bool) -> bool {
+    fn stakes_of_mine(&mut self, ui: &egui::Ui, felt: &Felt, desk: &Desk, answer: &Answer, chair: &Chair, ended: bool) -> bool {
         let p = &felt.places;
         let amount = felt::amounts_of(chair);
         let chips = |n: u32| amount(n.into());
-        let lying = self.anim.yours(answer, chair, felt.cloth, ended, &chips);
+        // The rare hand is called out over the count of this very round.
+        let call = rare::called(desk.igloo.get(), &self.big.unsaid).map(|c| (c.name, c.under));
+        let lying = self.anim.yours(answer, chair, felt.cloth, ended, call, &chips);
         if let Some(wait) = lying.wake {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(wait.max(0.0)));
         }
         // What was won or lost is told once, as it begins to move.
-        if ended && self.cheered != answer.round {
+        // (A counted win is told on its last hit, by `Show`.)
+        if ended && self.anim.counted(answer.round).is_none() && self.cheered != answer.round {
             self.cheered = answer.round;
             if self.anim.watched() {
                 self.anim.scene.play(match chair.gain {
@@ -568,7 +579,7 @@ impl FriendsTable {
 
     /// The tip button: between rounds and while the others play.
     pub(super) fn tips(&mut self, ui: &mut egui::Ui, felt: &Felt, desk: &mut Desk, answer: &Answer, time: f64) {
-        let mine_to_pick = answer.mine().is_some_and(|c| !c.ready && !c.hands.is_empty() && (c.asks || answer.phase == Phase::Picking && c.active().is_some()));
+        let mine_to_pick = answer.mine().is_some_and(|c| show::to_pick(answer, c));
         if answer.me.is_none() || mine_to_pick && !answer.over && !felt.bare {
             return;
         }

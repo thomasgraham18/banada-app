@@ -424,10 +424,8 @@ impl Cards {
                     nav = self.top(ui, &stage, desk, mode, offered, desk.igloo.get().clone()).or(go);
                 }
                 Mode::Friends | Mode::Today => {
-                    let mut shown = desk.igloo.get().clone();
-                    if let Some(shells) = self.table.purse().filter(|_| mode == Mode::Friends) {
-                        shown.shells = shells;
-                    }
+                    let save = desk.igloo.get();
+                    let shown = if mode == Mode::Friends { self.table.shown(save) } else { save.clone() };
                     if mode == Mode::Friends {
                         // The full table, the top row over it.
                         let mut whole = ui.new_child(egui::UiBuilder::new().id_salt("friends").max_rect(page));
@@ -447,7 +445,11 @@ impl Cards {
         });
         if self.book {
             // The same held-back counts as the key that opened it.
-            let save = if mode == Mode::Solo { self.solo.purse(desk.igloo.get()) } else { desk.igloo.get().clone() };
+            let save = match mode {
+                Mode::Solo => self.solo.purse(desk.igloo.get()),
+                Mode::Friends => self.table.shown(desk.igloo.get()),
+                Mode::Today => desk.igloo.get().clone(),
+            };
             if book::show(ui.ctx(), &save) {
                 self.book = false;
                 ui.ctx().request_repaint();
