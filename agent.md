@@ -385,6 +385,7 @@ Debug-only environment variables:
 - `BANADA_GAME_DIR`: stands in for the folder picker.
 - `BANADA_SLOW_MS`: slows progress so it can be watched.
 - `BANADA_ADMIN_CONFIG_DIR`: a scratch admin config.
+- A model with real textures (`ui/src/real.rs`; Mr. Walrus is the first): `ui/models/<name>-colour.webp` holds the colours, `<name>-shape.webp` five grey pictures under each other (facing x, facing y, light, rough, metal), and its points carry where they lie on them (`TEXCOORD_0` in the .glb that `scripts/pack_buddies.py` packs). The light is worked out twice, in `Real::fill` (processor) and `FILL` (graphics card): change both, then look at `smooth -- compare out.png walrus`. It gets no dark line and no border; a test holds that. A part whose `line` is below 0 is a hair, never drawn thinner than can be seen. `real::warm()` unpacks the pictures at the start, on a thread of its own.
 - Speed of the 3D buddies: `cargo run --release -p banada-ui --example smooth -- speed` (frames a second at each Graphics level, twelve large ones); `-- compare out.png` puts the graphics card's picture beside the processor's.
 - `BANADA_SCREENSHOT=<file.bmp>`: the client saves one picture of its window after 4 s, then
   closes (`services/screenshot.rs`). With the "last used page" setting it shows any page without

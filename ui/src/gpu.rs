@@ -217,7 +217,8 @@ void main() {
         gl_Position = vec4(on * 2.0 / u_size - 1.0, 0.0, 1.0);
         return;
     }
-    float fat = u_line == 1 ? max(line * u_fat.x, u_fat.y * min(line / 0.25, 1.0)) : 0.0;
+    // Below 0: how thin a hair is; it is never drawn thinner than can be seen.
+    float fat = u_line == 1 ? max(line * u_fat.x, u_fat.y * min(line / 0.25, 1.0)) : line < 0.0 ? max(u_fat.y * 0.6 + line * u_fat.x, 0.0) : 0.0;
     vec3 s = vec3(u_foot.x + p.x * u_k, u_foot.y - p.y * u_k, p.z * u_k) + vec3(n.x, -n.y, n.z) * fat;
     gl_Position = vec4(s.xy * 2.0 / u_size - 1.0, -s.z / u_deep, 1.0);
 }
