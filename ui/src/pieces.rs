@@ -470,17 +470,31 @@ pub struct Press<'a> {
     small: bool,
     icon: Option<Glyph>,
     enabled: bool,
+    tint: Option<Color32>,
+    tip: &'a str,
 }
 
 impl<'a> Press<'a> {
     /// `words` are written in capitals and are its accessible name.
     pub fn new(words: &'a str) -> Self {
-        Press { words, quiet: false, small: false, icon: None, enabled: true }
+        Press { words, quiet: false, small: false, icon: None, enabled: true, tint: None, tip: "" }
     }
 
     /// Grey, for what matters least.
     pub fn quiet(mut self) -> Self {
         self.quiet = true;
+        self
+    }
+
+    /// Another colour than the accent.
+    pub fn tint(mut self, color: Color32) -> Self {
+        self.tint = Some(color);
+        self
+    }
+
+    /// Shown on hover.
+    pub fn tip(mut self, tip: &'a str) -> Self {
+        self.tip = tip;
         self
     }
 
@@ -516,7 +530,10 @@ impl<'a> Press<'a> {
         let lift = if hot { -size.px(1.0) } else { 0.0 };
         let rect = rect.translate(vec2(0.0, if enabled { bounce(ui, &response) + lift } else { 0.0 }));
         let (mut color, mut line) = match self.quiet {
-            false => (accent(), accent()),
+            false => {
+                let color = self.tint.unwrap_or_else(accent);
+                (color, color)
+            }
             true if hot => (pal::text(), look().line),
             true => (pal::muted(), look().line),
         };
@@ -525,7 +542,7 @@ impl<'a> Press<'a> {
         }
         let painter = ui.painter();
         if hot {
-            let glow = if self.quiet { pal::muted() } else { accent() };
+            let glow = if self.quiet { pal::muted() } else { color };
             shine(painter, size, rect, 12.0, glow, (0.5, 16.0), (0.0, 0.0));
         }
         painter.rect_stroke(rect, size.px(12.0), Stroke::new(size.px(1.5).max(1.0), line), StrokeKind::Inside);
@@ -537,6 +554,7 @@ impl<'a> Press<'a> {
         }
         painter.galley_with_override_text_color(pos2(x, rect.center().y - galley.size().y / 2.0), galley, color);
         focus_ring(painter, size, rect, &response);
+        let response = if self.tip.is_empty() { response } else { response.tip(self.tip) };
         pointer(response, enabled).clicked()
     }
 }

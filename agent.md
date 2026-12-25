@@ -109,10 +109,11 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - The page is drawn on `fit` (approved drawing): `page.rs` (games, crates on shelves, the question), `pick.rs` (toolbox, the picked mod, an install's progress), `job.rs` (one install's state), `view.rs` (what there is to show). Art: `ui/src/crate_art.rs`; shared page parts: `ui/src/fit/parts.rs` (hanging sign, facts, care buttons, state dot) and `fit/ask.rs` (a question card).
 - `features/send/`: the Send files page and its task; `outbox.rs` keeps the list (waiting and sent) in `<data>\sent.json`, with each file's upload id so it resumes after a restart.
 - `features/downloads/`:
-  - `mod.rs`: page and state.
+  - `mod.rs`: state and downloading, one thing at a time; `view.rs`: the shelves and the stand.
+  - `thing.rs`: the top files and folders with their previews (checked here as untrusted).
   - `tree.rs`: picks.
   - `job.rs`: one download; claims names, never overwrites.
-  - `history.rs`: `downloads.json`, last 50, `pack_id`/version.
+  - `history.rs`: `downloads.json`, last 50, `pack_id`/version and what each entry fetched (`got`).
 - `features/minecraft/`:
   - `page.rs` (with `page/`): the page, drawn on a `Fit` sheet: the pack's sign, its island (`banada_ui::island`:
     built as far as the download is; friends playing stand on it, `crowd`), the one button (the sign's chain) and the
@@ -164,6 +165,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 
 **`admin/` (`banada_admin` lib + `banada-admin` CLI)**
 - `scan.rs`: reads `mock/`; `PackConfig`/`GameConfig`; legacy `targets` are upgraded on read; `Problem` (error or warning).
+- `previews.rs`: what a files pack's manifest says about its files beyond their names: a small picture or a text file's first lines (by file path) and the day each top file or folder was put up. The files are other people's: limits there, and the client (`features/downloads/thing.rs`) checks them again. Older apps ignore both fields.
 - `publish.rs`: `plan`, `publish_with`, `unpublish`, `prune`, `check`; versions are bumped automatically.
 - `workspace.rs`: editor operations on `mock/` (games, packs, locations, `add_paths`, `read_tree`).
 - `server.rs`: the built-in HTTP server with a strict allowlist and ranges. The dispatcher never waits for a client; one address (IPv6: /64) gets `DEFAULT_PER_ADDRESS` of the `DEFAULT_THREADS`; sockets time out after 30 s without progress. That last part, and one request per connection, are our patch to tiny_http in `vendor/tiny_http` (changes marked `Banada:`).
