@@ -26,12 +26,12 @@ If they ask for a change, keep the file name, so nothing has to be wired again.
 
 | Who | How |
 |---|---|
-| The buddies | Full Driftish, their made-up language: a mumbly mystery. British in many regional kinds, never posh, plus one Australian and one Canadian. Which kind has which voice: `voices::of`. |
+| The buddies | Real English, from written lines, some only for certain buddies. The player picks their buddy's voice (Thomas, December 25; the plan and the voices still need their yes, so make no clips before it). The app still plays the older Driftish clips, from `voices::of`, until the new ones are approved. |
 | Mr. Walrus | Warm, jolly British. Near-plain English you can follow. One voice everywhere, by the fixed recipe in memory. |
 | Ellie | Posh British. Near-plain English. |
 | Hunter | His own accent, a word that only he says, and rules about what he may say: all in memory. Near-plain English, or the joke is lost. |
 
-- Driftish words come only from the list in the project's files, `banada/sounds/driftish-words.md`. A new word goes into that list and its document, together.
+- Driftish, the buddies' made-up language, is on its way out. Make no new Driftish clips or words.
 - Names, game names and bet sizes stay plain.
 - Fast, like a person mumbling. No beeps, no "tiki" syllables, no narrator or advert voice.
 - Short: one to three seconds. A long line only for a moment that carries it.
