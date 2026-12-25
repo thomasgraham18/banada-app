@@ -240,6 +240,14 @@ impl Solo {
         self.show.as_ref().is_some_and(|s| s.started && s.told)
     }
 
+    /// Tests: the result has been said.
+    #[cfg(test)]
+    pub(super) fn show_told_for_test(&mut self) {
+        let mut show = Show::default();
+        (show.started, show.told) = (true, true);
+        self.show = Some(show);
+    }
+
     /// The first cards lie there.
     pub(super) fn cards_down(&self) -> bool {
         self.show.as_ref().is_some_and(|s| s.started && s.stage >= At::Play)
@@ -415,6 +423,9 @@ impl Solo {
         // (More steps than any table asks for.)
         for _ in 0..200 {
             let Some(step) = self.show.as_ref().and_then(|s| s.next(table)) else { return };
+            if self.practice && step == Step::Clear {
+                return;
+            }
             if !fly::due(step, time, self.ready_at, desk.moves) {
                 break;
             }
@@ -771,7 +782,7 @@ impl Cards {
         let aside = if self.solo.practice { None } else { self.aside(ui, desk, busy, time) };
         // R while the hand still lies there: on to the next, and the same bet.
         // While a count runs it only ends the count.
-        if (self.solo.resulting() || self.solo.scene.counting()) && !self.rules && ft::rack::repeat_typed(ui) {
+        if !self.solo.practice && (self.solo.resulting() || self.solo.scene.counting()) && !self.rules && ft::rack::repeat_typed(ui) {
             self.solo.bets.again = true;
             if self.solo.scene.counting() {
                 self.solo.rush(time);
@@ -792,7 +803,7 @@ impl Cards {
         self.solo.scene.finish(ui, &places, &|n| worth(money, n));
         // The first press while he counts or turns slowly only ends that.
         let rushing = !self.rules && self.solo.rushing();
-        let up = self.solo.resulting() && !self.rules && self.solo.result_at.is_some_and(|since| time - since >= SKIP_AFTER);
+        let up = !self.solo.practice && self.solo.resulting() && !self.rules && self.solo.result_at.is_some_and(|since| time - since >= SKIP_AFTER);
         // (A tip is not a press on the table.)
         if (rushing || up) && !matches!(pressed, Some(draw::Pressed::Tip(..))) && hurried(ui, under_row(page, stage)) {
             if rushing {
@@ -819,7 +830,7 @@ impl Cards {
                     self.solo.deal_pressed = true;
                     return;
                 }
-                Pressed::Move(Turn::Stand) => {}
+                Pressed::Move(Turn::Stand) | Pressed::Ask => {}
                 _ => return,
             }
         }
@@ -940,6 +951,7 @@ impl Cards {
     /// A choice of yours: counted for tonight if the table took it.
     fn choose(&mut self, desk: &mut Desk, judged: Option<Judged>, change: impl FnOnce(&mut IglooSave)) {
         self.solo.asked = None;
+        let judged = judged.filter(|_| !self.solo.practice);
         let before = desk.igloo.get().table.clone();
         self.act(desk, |s| {
             change(s);
@@ -947,7 +959,7 @@ impl Cards {
                 by_book::chose(s, before.at(), judged.right(), judged.moved());
             }
         });
-        if let Some(judged) = judged.filter(|_| !self.solo.practice && desk.igloo.get().table != before) {
+        if let Some(judged) = judged.filter(|_| desk.igloo.get().table != before) {
             self.tonight.choice(judged);
         }
     }

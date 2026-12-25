@@ -227,7 +227,8 @@ impl Cards {
         self.hear_the_friends(&mut table);
         table.left();
         let slip = self.tonight.get_up();
-        *self = Cards { solo: self.solo.kept(), daily, table, mode: self.mode, slip, ..Cards::default() };
+        let practice = self.practice.take();
+        *self = Cards { solo: self.solo.kept(), daily, table, mode: self.mode, slip, practice, ..Cards::default() };
     }
 
     /// What the friends' table saw of your evening since it was last asked.
@@ -497,6 +498,7 @@ impl Cards {
     /// be seen.
     fn top(&mut self, ui: &mut egui::Ui, stage: &Stage, desk: &mut Desk, mode: Mode, offered: bool, shown: IglooSave) -> Option<Nav> {
         let note: Option<(String, Color32)> = match mode {
+            Mode::Solo if self.solo.practice => Some(("practice".to_owned(), kit::pal::muted())),
             Mode::Solo => None,
             Mode::Friends => None,
             Mode::Today => self.daily.at_table().then(|| ("play chips here".to_owned(), kit::pal::muted())),

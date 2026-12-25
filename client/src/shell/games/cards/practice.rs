@@ -52,7 +52,7 @@ impl Hand {
         let mut solo = Solo::default();
         solo.practice = true;
         solo.bets.at(unit, 1000);
-        solo.bets.picked = 2;
+        (solo.bets.picked, solo.bets.up) = (2, true);
         solo.bets.press(Press::Ring(1), 1000);
         solo.scene.flights.rake = RAKE;
         solo.scene.hushed = true;
@@ -112,6 +112,7 @@ mod tests {
         let mut hand = Hand::new();
         let before = hand.igloo.get().shells;
         assert_eq!(hand.phase(), Practice::Bet);
+        assert_eq!(hand.solo.bets.total(), RIGGED_BET, "the bet lies ready");
         hand.deal();
         let round = hand.igloo.get().table.round.clone().expect("dealt");
         assert_eq!(total(&round.hands[0].cards).0, 20);
@@ -121,5 +122,10 @@ mod tests {
         assert!(table.over());
         assert_eq!(table.round.as_ref().and_then(|r| r.hands[0].outcome), Some(Outcome::Lose));
         assert!(hand.igloo.get().shells < before);
+        hand.solo.show_told_for_test();
+        hand.update(0.0, false);
+        hand.update(OWNS_UP, false);
+        assert_eq!(hand.phase(), Practice::Rigged);
+        assert_eq!(hand.igloo.get().shells, before, "every shell comes back, and not one more");
     }
 }
