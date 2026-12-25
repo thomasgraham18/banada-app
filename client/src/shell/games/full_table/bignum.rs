@@ -501,14 +501,18 @@ impl Call {
     fn paint(&self, ui: &egui::Ui, places: &Places, now: f64, moves: bool, big: bool) {
         let painter = ui.painter();
         let size = places.len(places.pick(58.0, 38.0));
-        let at = places.at(stands(places)) - vec2(0.0, if big { places.len(places.pick(98.0, 62.0)) } else { 0.0 });
+        // Close over the big number, clear of the bet's pile, its line under the
+        // number; without a number the two stand together.
+        let middle = places.at(stands(places));
+        let at = middle - vec2(0.0, if big { places.len(places.pick(82.0, 53.0)) } else { 0.0 });
         let name = painter.layout_no_wrap(self.name.to_owned(), kit::script(size), Color32::PLACEHOLDER);
         let under_size = places.font(places.pick(14.0, 12.0));
         let under = painter.layout_no_wrap(self.under.clone(), kit::text_medium(under_size), Color32::PLACEHOLDER);
         let gap = places.len(4.0);
-        let high = name.size().y + gap + under.size().y;
+        let high = name.size().y + if big { 0.0 } else { gap + under.size().y };
         let name_at = pos2(at.x - name.size().x / 2.0, at.y - high / 2.0);
-        let under_at = pos2(at.x - under.size().x / 2.0, name_at.y + name.size().y + gap);
+        let under_y = if big { middle.y + places.len(places.pick(54.0, 36.0)) } else { name_at.y + name.size().y + gap };
+        let under_at = pos2(at.x - under.size().x / 2.0, under_y);
         let mut shapes = Vec::new();
         let coral = rgb(0xff6a5c);
         for (far, a) in [(0.34, 0.035), (0.2, 0.05), (0.11, 0.09)] {
