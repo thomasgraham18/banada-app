@@ -695,7 +695,11 @@ mod tests {
 
     /// Recorded with every voice's set, and asked for by nothing (Mr. Walrus
     /// and Ellie have their own lines: their sets of made-up words stay quiet).
+    /// Two of Mr. Walrus's wait to be recorded again in his own accent.
     fn spare(voice: &str, name: &str) -> bool {
+        if voice == WALRUS && ["06-win-friends", "08-lose-big"].contains(&name) {
+            return true;
+        }
         let id = name.split('-').next().unwrap_or_default();
         let of_the_set = id.starts_with('a') || id.starts_with('b');
         ["a10", "a17", "a18", "a19", "a20", "a23", "a24", "a25", "a28", "a29"].contains(&id) || (of_the_set && (voice == WALRUS || voice == ELLIE))
