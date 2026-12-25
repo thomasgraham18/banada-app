@@ -104,3 +104,24 @@ fn only_your_own_cards_and_stakes_decide_the_slow_flip() {
     assert!(!slow_flip(900, TOP, &[(&bust, false), (&standing, true)]));
     assert!(slow_flip(900, TOP, &[(&bust, false), (&standing, false)]));
 }
+
+/// Poker's chips leave the pot and come to your stack one note at a time, and
+/// none of them is lost on the way, however short the count is made.
+#[test]
+fn what_is_paid_leaves_flies_and_arrives() {
+    for gain in [40u64, 150, 300, 800, 5000] {
+        for secs in [f64::INFINITY, 1.6, 0.4] {
+            let whole = Count::new(0, gain, &[gain], TOP, 1.0, true);
+            let count = whole.clone().within(secs);
+            assert!(count.lands - 1.0 <= secs + 1e-9 && count.lands <= whole.lands + 1e-9, "{gain} {secs}");
+            assert!(count.steps.windows(2).all(|w| w[0].at <= w[1].at) && count.steps.iter().all(|s| s.at <= count.lands + 1e-9));
+            assert_eq!((count.to_leave(count.lands), count.arrived(count.lands), count.shown(count.lands)), (0, gain, gain));
+            let (mut now, mut before) = (1.0, (u64::MAX, 0));
+            while now < count.lands {
+                let at = (count.to_leave(now), count.arrived(now));
+                assert!(at.0 + at.1 <= gain && at.0 <= before.0 && at.1 >= before.1, "{gain} at {now}: {at:?} after {before:?}");
+                (before, now) = (at, now + 0.01);
+            }
+        }
+    }
+}

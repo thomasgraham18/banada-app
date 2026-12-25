@@ -62,21 +62,6 @@ pub(in crate::shell) fn say(ui: &mut egui::Ui, page: &Stage, words: &str, units:
     ui.add(egui::Label::new(RichText::new(words).font(text(page.len(units))).color(color)).wrap());
 }
 
-/// A sentence that matters.
-pub(in crate::shell) fn say_strong(ui: &mut egui::Ui, page: &Stage, words: &str, units: f32, color: Color32) {
-    ui.add(egui::Label::new(RichText::new(words).font(text_strong(page.len(units))).color(color)).wrap());
-}
-
-/// Small mono capitals over what follows.
-pub(in crate::shell) fn heading(ui: &mut egui::Ui, page: &Stage, words: &str, color: Color32) {
-    kit::mono_label(ui, words, page.len(13.0), color, 0.18);
-}
-
-/// A heading in the neon script.
-pub(in crate::shell) fn title(ui: &mut egui::Ui, page: &Stage, words: &str) {
-    kit::script_title(ui, words, page.len(42.0));
-}
-
 /// How a page's button looks.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(in crate::shell) enum Weight {
@@ -100,18 +85,4 @@ pub(in crate::shell) fn button(ui: &mut egui::Ui, page: &Stage, name: &str, line
     let action = Action::new(name, line, color);
     let action = if main { action.lit().sizes(22.0, 14.0) } else { action.sizes(14.0, 13.0) };
     ui.add_enabled_ui(enabled, |ui| action_button(ui, page, rect, &action, moves)).inner
-}
-
-/// One line of a board: a buddy's head, a name and what it came to.
-pub(in crate::shell) fn score_row(ui: &mut egui::Ui, page: &Stage, wide: f32, name: &str, buddy: &Dressed, score: &str, color: Color32) {
-    let k = page.u;
-    let (row, _) = ui.allocate_exact_size(vec2(page.len(wide).min(ui.available_width()), 46.0 * k), Sense::hover());
-    let painter = ui.painter();
-    kit::buddy3d::paint_head(painter, buddy, Rect::from_center_size(row.left_center() + vec2(18.0 * k, 0.0), Vec2::splat(34.0 * k)), 1.0);
-    let words = painter.layout_job(kit::spaced_job(&score.to_uppercase(), mono(13.0 * k), color, 0.14));
-    let size = words.size();
-    kit::paint::text_elided(painter, row.left_center() + vec2(46.0 * k, 0.0), name, kit::text_medium(15.0 * k), kit::pal::text(), row.width() - size.x - 58.0 * k);
-    painter.galley(row.right_center() - vec2(size.x, size.y / 2.0), words, color);
-    painter.hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0, kit::look().line));
-    named(ui, row, &format!("{name}: {score}"));
 }

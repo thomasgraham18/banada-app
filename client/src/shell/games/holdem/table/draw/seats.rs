@@ -9,7 +9,7 @@ use eframe::egui::{self, pos2, vec2, Align2, Color32, Id, Pos2, Rect, Sense, Sha
 
 use super::{
     super::{says, Stage},
-    place_of, Chair, Input, Phase, Table, Who,
+    place_of, Chair, Input, Lobby, Phase, Table, Who,
 };
 use crate::shell::buddy::lineup;
 use crate::shell::games::{
@@ -83,7 +83,7 @@ pub(super) fn centred(ui: &egui::Ui, places: &Places, mid: egui::Pos2, wide: f32
 
 impl Table {
     pub(super) fn seats(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input) {
-        let lobby = matches!(input.phase, Phase::Lobby { .. });
+        let lobby = matches!(input.phase, Phase::Lobby(_));
         // Before and after a game no cards lie on the table.
         let over = matches!(input.phase, Phase::Over { .. });
         let cardless = lobby || over;
@@ -121,7 +121,12 @@ impl Table {
             self.button(ui, places, input);
         }
         self.own_buddy(ui, places, input, &mut chats);
-        for (at, words, until) in chats {
+        self.chats = chats;
+    }
+
+    /// What everybody says, over the fire on your chips.
+    pub(super) fn chatter(&mut self, ui: &egui::Ui, places: &Places) {
+        for (at, words, until) in std::mem::take(&mut self.chats) {
             let (mid, above, sides) = match at {
                 Some(at) => (places.poker_seat(at).chat, places.poker_seat(at).above, places.chat_sides(at)),
                 None => (places.my_words().0, false, places.my_words().1),
@@ -138,6 +143,9 @@ impl Table {
         if let Some(d) = &who.look {
             let alpha = if who.away { 0.42 } else { 1.0 };
             self.paint(ui, places, places.my_picture(), who, d, false, alpha);
+            if who.tusk {
+                self.tusk(ui, places, places.my_picture());
+            }
         }
         if let Some((words, since)) = &who.said {
             if (0.0..CHAT).contains(&(self.scene.now() - since)) {
@@ -156,6 +164,12 @@ impl Table {
         pose.flip = flip;
         pose.alpha *= alpha;
         art::paint_buddy(ui.painter(), d, stands, grown, pose);
+    }
+
+    /// The Lucky Tusk beside the buddy who holds it.
+    fn tusk(&self, ui: &egui::Ui, places: &Places, picture: Rect) {
+        let at = picture.right_bottom() - vec2(places.pick(16.0, 10.0), places.pick(30.0, 20.0));
+        banada_ui::igloo_art::paint_tusk(ui.painter(), places.at(at), places.len(places.pick(22.0, 15.0)));
     }
 
     /// Is `chair` to play, with everything before it on the table?
@@ -185,7 +199,7 @@ impl Table {
         if let Some(d) = &who.look {
             self.paint(ui, places, picture, who, d, picture.center().x < places.cx, if dim { 0.42 } else { 1.0 });
             if who.tusk {
-                banada_ui::igloo_art::paint_tusk(ui.painter(), places.at(picture.right_bottom() - vec2(places.pick(16.0, 10.0), places.pick(30.0, 20.0))), places.len(places.pick(22.0, 15.0)));
+                self.tusk(ui, places, picture);
             }
         }
         if let Some(key) = &who.key {
@@ -227,10 +241,10 @@ impl Table {
             ui.interact(r, Id::unique(("poker-name", chair)), Sense::hover()).tip(whole.as_str());
         }
         let chips = match input.phase {
-            Phase::Lobby { stacks, .. } => stacks,
+            Phase::Lobby(Lobby { stacks, .. }) => stacks,
             _ => self.show.stack(chair),
         };
-        let under = says::under(chips, who.away, who.placed.filter(|_| gone));
+        let under = who.under.clone().unwrap_or_else(|| says::under(chips, who.away, who.placed.filter(|_| gone)));
         let (style, color) = if gone {
             (labels::sans(places, places.pick(13.0, 12.5)), ink::MUTED.gamma_multiply(0.6))
         } else {

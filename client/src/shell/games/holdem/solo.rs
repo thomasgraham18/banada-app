@@ -8,7 +8,7 @@ use banada_core::{
     blackjack::in_shells,
     buddy::Temper,
     holdem::{
-        advice, decide, mine, table, Game, Gesture, Mine, Move, Rng, Shown, Style, TableView, Emote, SEATS, START,
+        advice, decide, mine, table, Game, Gesture, Mine, Move, Rng, Shown, Style, TableView, Thought, Emote, SEATS, START,
     },
 };
 
@@ -20,7 +20,7 @@ use super::{
     },
     lesson::Lesson,
     lines::{self, Event},
-    table::{says, Chair, Input, Phase, Pressed, Table, Who},
+    table::{says, Chair, Go, Input, Lobby, Phase, Pressed, Table, Who},
 };
 use crate::games::{
     blackjack::fresh_seed,
@@ -43,7 +43,7 @@ const CHAIRS: [&[usize]; 3] = [&[2, 3, 5], &[1, 2, 3, 4], &[1, 2, 3, 4, 5]];
 /// How long a hand's end stands before the next comes by itself: all folded,
 /// and after a showdown.
 const HOLD: (f64, f64) = (2.5, 4.5);
-const CHOICES: [&str; 3] = ["3 buddies", "4 buddies", "5 buddies"];
+const CHOICES: [(&str, bool); 3] = [("3 buddies", true), ("4 buddies", true), ("5 buddies", true)];
 /// A tip, in the table's bet units: as Igloo 21's smallest chip.
 const TIP: u32 = 5;
 
@@ -132,6 +132,14 @@ impl Default for SoloTable {
     }
 }
 
+/// What the buddy at `seat` does: always the same in the same spot.
+fn thinks(game: &Game, seed: u64, seat: usize) -> Option<Thought> {
+    let (hand, who) = (game.hand()?, game.who(seat)?);
+    let view = table(hand, game.hand_no(), &Shown::default());
+    let mut dice = Rng::new(seed ^ u64::from(view.hand) << 32 ^ u64::from(view.step) << 8 ^ seat as u64);
+    Some(decide(&view, &mine(hand, seat), &Style::of(who), &mut dice))
+}
+
 impl SoloTable {
     /// Bring the game in step with the save, let the buddies and the dealer
     /// take their turn, and take what is saved to the screen.
@@ -218,11 +226,8 @@ impl SoloTable {
         if street {
             rules::street(&mut live.game);
         } else if let Some(seat) = turn {
-            let view = table(hand, live.game.hand_no(), &Shown::default());
-            let Some(who) = live.game.who(seat) else { return };
-            let temper = who.temper;
-            let mut dice = Rng::new(solo.seed ^ u64::from(view.hand) << 32 ^ u64::from(view.step) << 8 ^ seat as u64);
-            let thought = decide(&view, &mine(hand, seat), &Style::of(who), &mut dice);
+            let Some(temper) = live.game.who(seat).map(|w| w.temper) else { return };
+            let Some(thought) = thinks(&live.game, solo.seed, seat) else { return };
             if !solo.play(&mut live.game, seat, thought.play) {
                 return;
             }
@@ -296,11 +301,6 @@ impl SoloTable {
         self.leaving = true;
     }
 
-    /// Is the table what the page shows? Before the lesson is read it is not.
-    pub fn at_table(desk: &Desk) -> bool {
-        !Self::learning(desk)
-    }
-
     /// The first-time lesson. `ui` is the whole page; the top row is drawn
     /// over it.
     pub fn lesson(&mut self, ui: &mut egui::Ui, desk: &mut Desk, time: f64) {
@@ -327,6 +327,39 @@ impl SoloTable {
         (self.advice, self.thanks) = (None, None);
         self.log.clear();
         self.since = time;
+    }
+
+    /// Before the day it opens: the table with nobody at it.
+    pub fn locked(&mut self, ui: &mut egui::Ui, desk: &Desk, covered: bool, time: f64) {
+        self.table.advance(None, None, desk.moves, time);
+        let learns = format!("{} is still learning the rules.", desk.name());
+        let phase = Phase::Lobby(Lobby { title: "In a few days", about: (&learns, "Solo opens in a few days."), ..Default::default() });
+        let chairs = std::array::from_fn(|_| Chair::Empty);
+        let input = Input {
+            phase,
+            view: None,
+            mine: None,
+            chairs: &chairs,
+            me: Some(ME),
+            clock: None,
+            keys: &[],
+            trouble: None,
+            walrus: None,
+            leaving: false,
+            leave_costs: "",
+            note: None,
+            picker: None,
+            ask: false,
+            skip: false,
+            show_cards: false,
+            prizes: None,
+            log: &[],
+            tip: None,
+            covered,
+            card_look: desk.card_look(),
+            lesson: false,
+        };
+        self.table.draw(ui, &Places::poker(ui.max_rect()), &input);
     }
 
     /// The table, over all of the page. `covered`: the rules lie over it.
@@ -365,7 +398,14 @@ impl SoloTable {
         };
         let over = solo.as_ref().filter(|s| s.over() && !lobby && !self.ending);
         let phase = match over {
-            _ if lobby => Phase::Lobby { title: "Who\u{2019}s playing?", choices: &CHOICES, chosen: self.opponents - 3, go: "Deal", stacks: START },
+            _ if lobby => Phase::Lobby(Lobby {
+                title: "Who\u{2019}s playing?",
+                choices: &CHOICES,
+                chosen: self.opponents - 3,
+                go: Some(Go { words: "Deal", under: "", space: true, enabled: true }),
+                stacks: START,
+                ..Default::default()
+            }),
             Some(solo) => Phase::Over { head: game_head(solo), go: "Play again" },
             None => Phase::Hand,
         };
@@ -526,7 +566,7 @@ impl SoloTable {
                 (self.leaving, self.ending) = (false, false);
             }
             Pressed::Stay => self.leaving = false,
-            Pressed::Mode(_) | Pressed::Pick(_) | Pressed::ShutPicker => {}
+            Pressed::Mode(_) | Pressed::Other | Pressed::Pick(_) | Pressed::ShutPicker => {}
         }
     }
 

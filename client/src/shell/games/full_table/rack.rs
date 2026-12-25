@@ -415,8 +415,11 @@ pub(in crate::shell::games) fn go(ui: &mut egui::Ui, places: &Places, words: &st
 }
 
 /// The lesson's "Next": the coral button in a place of its own, with no letter.
+/// Space and Enter press it too, but where the keyboard is on something else.
 pub(in crate::shell::games) fn next(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str) -> bool {
-    filled(ui, places, rect, words, "", "", false, true)
+    let on_it = ui.memory(|m| m.focused().is_none());
+    let typed = on_it && [Letter::Space, Letter::Enter].map(|k| typed(ui, k)).contains(&true);
+    filled(ui, places, rect, words, "", "", false, true) || typed
 }
 
 #[allow(clippy::too_many_arguments)]

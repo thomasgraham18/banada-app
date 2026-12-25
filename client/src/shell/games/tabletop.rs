@@ -155,14 +155,6 @@ impl Type {
     fn new(font: FontId, spacing: f32, floor: f32, caps: bool) -> Type {
         Type { font, spacing, floor, glow: false, caps }
     }
-    /// A sentence.
-    pub fn body(stage: &Stage, units: f32) -> Type {
-        Type::new(text(stage.font(units)), 0.0, LEAST_WORDS, false)
-    }
-    /// A name, or words that matter.
-    pub fn strong(stage: &Stage, units: f32) -> Type {
-        Type::new(text_strong(stage.font(units)), 0.0, LEAST_WORDS, false)
-    }
     /// Small mono capitals, spread out.
     pub fn label(stage: &Stage, units: f32) -> Type {
         Type::new(mono(stage.label(units)), 0.12, LEAST_LABEL, true)
@@ -828,9 +820,9 @@ mod tests {
                     assert!(!action_button(ui, &s, Rect::from_min_size(s.at(200.0, 300.0), vec2(200.0, 80.0)), &Action::new("Hit", "take a card", kit::pal::mint()), true));
                     card(ui.painter(), Rect::from_min_size(s.at(0.0, 0.0), vec2(80.0, 112.0)), Some(("10", 1)), Shade::Dim, &Default::default());
                     let long = "a very long sentence that has no hope of fitting";
-                    let r = words(ui.painter(), pos2(0.0, 0.0), Align2::LEFT_TOP, 90.0, long, &Type::body(&s, 18.0), kit::pal::text());
+                    let r = words(ui.painter(), pos2(0.0, 0.0), Align2::LEFT_TOP, 90.0, long, &Type { font: kit::text(18.0), spacing: 0.0, floor: 10.0, glow: false, caps: false }, kit::pal::text());
                     assert!(r.width() <= 90.5, "{r:?}");
-                    let r = paragraph(ui.painter(), pos2(0.0, 0.0), Align2::LEFT_TOP, 90.0, 2, long, &Type::body(&s, 18.0), kit::pal::text());
+                    let r = paragraph(ui.painter(), pos2(0.0, 0.0), Align2::LEFT_TOP, 90.0, 2, long, &Type { font: kit::text(18.0), spacing: 0.0, floor: 10.0, glow: false, caps: false }, kit::pal::text());
                     assert!(r.width() <= 90.5 && r.height() < 60.0, "{r:?}");
                 })
                 .textures_delta

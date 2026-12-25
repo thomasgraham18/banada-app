@@ -108,11 +108,17 @@ pub fn win_words(save: &IglooSave, chips: u32, unit: Shells, free: bool, paid: u
         (true, false) => "First gets 65% of the pot, second 35%.".to_owned(),
         (true, true) => format!("Come first and you get {} shells back, second {}.", back(shares[0]).words(), back(shares[1]).words()),
     };
-    // While others can still sit down, look at a full table.
-    let most = if all_in { shares[0] } else { self::shares(chips, MOST_SEATS)[0] };
-    let short = in_shells(most.into(), unit).saturating_sub(bet) > room;
-    let limit = if short { format!(" Today's limit: at most {} shells more than your bet.", room.words()) } else { String::new() };
+    let limit = limit_words(save, chips, unit, paid, all_in).map_or_else(String::new, |l| format!(" {l}"));
     format!("{words} Paid when the game ends.{limit}")
+}
+
+/// What today's limit does to such a seat, if it comes into play.
+pub fn limit_words(save: &IglooSave, chips: u32, unit: Shells, paid: usize, all_in: bool) -> Option<String> {
+    let room = room_for(save, chips, unit);
+    // While others can still sit down, look at a full table.
+    let most = shares(chips, if all_in { paid.clamp(2, MOST_SEATS) } else { MOST_SEATS })[0];
+    let short = in_shells(most.into(), unit).saturating_sub(put(chips, unit, false)) > room;
+    short.then(|| format!("Today's limit: at most {} shells more than your bet.", room.words()))
 }
 
 /// What a finished game did to the player's purse.

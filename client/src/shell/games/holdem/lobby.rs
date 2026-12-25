@@ -1,14 +1,16 @@
-//! The friends' table between games: who is seated and what for, the month's
-//! wins and who holds the Lucky Tusk; and how the last game ended.
+//! The friends' table between games, drawn on the table itself: who is seated
+//! and what for, the month's wins and who holds the Lucky Tusk; how the last
+//! game ended; and what is wrong where there is no table to be had.
 
-use banada_core::shells::Shells;
-use std::time::Duration;
-
-use banada_core::holdem::{Answer, Ask, GameEnd, Kind, SEATS};
+use banada_core::{
+    holdem::{Answer, Ask, GameEnd, Kind, Placed, SEATS, START},
+    shells::Shells,
+};
 
 use super::{
-    super::{tabletop as tt, *},
-    friends::{face, mine_of, name_of, Face, FriendsSide},
+    super::*,
+    friends::{face, mine_of, name_of, prizes, trouble_short, trouble_words, Face, FriendsSide},
+    table as drawn,
 };
 use crate::{
     games::economy::{
@@ -16,11 +18,9 @@ use crate::{
         pot::{self, Sum},
         stake_time,
     },
-    shell::buddy,
+    services::holdem::Problem,
+    shell::{buddy, games::full_table::places::Places},
 };
-
-/// How long the tusk takes to get to its new holder.
-const TUSK_MOVES: f64 = 1.2;
 
 pub(super) fn ordinal(n: usize) -> &'static str {
     ["1st", "2nd", "3rd", "4th", "5th", "6th"].get(n.wrapping_sub(1)).copied().unwrap_or("last")
@@ -57,167 +57,290 @@ fn why_not(save: &IglooSave, kind: Kind) -> Option<String> {
     })
 }
 
-/// One of the things to play for.
-fn choice(ui: &mut egui::Ui, page: &tt::Stage, label: &str, chosen: bool, enabled: bool) -> bool {
-    let k = page.u;
-    let galley = ui.painter().layout_job(kit::spaced_job(&label.to_uppercase(), kit::mono_bold(13.0 * k), kit::pal::text(), 0.08));
-    let (rect, _) = ui.allocate_exact_size(vec2(galley.size().x + 26.0 * k, 36.0 * k), Sense::hover());
-    let response = pick_box(ui, rect, ("holdem-kind", label), label, chosen, enabled);
-    let color = match () {
-        _ if !enabled => kit::pal::muted().gamma_multiply(0.6),
-        _ if chosen => kit::pal::warm_white(),
-        _ => kit::pal::muted(),
-    };
-    ui.painter().galley_with_override_text_color(rect.center() - galley.size() / 2.0, galley, color);
-    response.clicked()
+/// What one of the lobby's own keys does.
+#[derive(Clone, Copy, PartialEq)]
+enum Act {
+    Kind(Kind),
+    Leave,
+    Settings,
+    Again,
 }
 
-pub(super) fn show(side: &mut FriendsSide, ui: &mut egui::Ui, page: &tt::Stage, desk: &mut Desk, friends: &[Friend], answer: &Answer) {
-    let me = mine_of(answer).map(|m| m.0);
-    let seated = answer.chairs.iter().filter(|c| !c.key.is_empty() && !c.reserved).count();
-    seats(ui, page, desk, friends, answer);
-    tt::gap(ui, page, 8.0);
-    // The first to sit picks.
-    if answer.kind.is_none() && me.is_none() {
-        tt::say(ui, page, "The first to sit picks what you play for.", 16.0, kit::pal::muted());
-        tt::gap(ui, page, 4.0);
-        kit::centred_row(ui, "holdem-kinds", |ui| {
-            ui.spacing_mut().item_spacing.x = page.len(8.0);
-            let save = desk.igloo.get();
-            if choice(ui, page, "Chips game", side.choice == Kind::Chips, true) {
-                side.choice = Kind::Chips;
-                ui.ctx().request_repaint();
+/// What can be played for: its words, whether a seat can be had, and which.
+fn kinds(save: &IglooSave) -> Vec<(String, bool, Act)> {
+    let chips = ("Chips".to_owned(), true, Act::Kind(Kind::Chips));
+    let bets = money::BUY_INS.into_iter().map(|n| {
+        let kind = Kind::Shells(n);
+        let words = if pot::terms(save, n).1 { stake_time(n).1.to_owned() } else { format!("Bet {}", pot::price(save, n).short()) };
+        (words, money::can_buy(save, kind), Act::Kind(kind))
+    });
+    std::iter::once(chips).chain(bets).collect()
+}
+
+/// The title where there is no table.
+fn no_seat(problem: Problem) -> &'static str {
+    match problem {
+        Problem::SignedOut | Problem::NotLetIn | Problem::NoCard => "No seat yet",
+        _ => "No table just now",
+    }
+}
+
+/// What to press where something is wrong.
+fn mend(problem: Problem) -> (&'static str, Act) {
+    match problem {
+        Problem::SignedOut | Problem::NoCard => ("Open Settings", Act::Settings),
+        _ => ("Try again", Act::Again),
+    }
+}
+
+/// This month's winners, and whoever holds the tusk if they aren't among them.
+fn wins(desk: &Desk, friends: &[Friend], answer: &Answer) -> Vec<(String, String, bool)> {
+    let holds = |key: &str| answer.tusk.as_deref() == Some(key);
+    let name = |key: &str| name_of(key, desk, friends).name;
+    let row = |(key, wins): &(String, u32)| (name(key), format!("{wins} {}", if *wins == 1 { "win" } else { "wins" }), holds(key));
+    let mut all: Vec<_> = answer.board.iter().map(row).collect();
+    if let Some(key) = answer.tusk.as_ref().filter(|_| all.iter().all(|r| !r.2)) {
+        all.insert(0, (name(key), "Lucky Tusk".to_owned(), true));
+    }
+    all
+}
+
+impl FriendsSide {
+    /// No table to be had: `problem`, or it is still being looked for.
+    pub(super) fn no_table(&mut self, ui: &mut egui::Ui, desk: &mut Desk, problem: Option<Problem>, covered: bool, time: f64) -> Option<Nav> {
+        let fix = problem.map(mend);
+        let lobby = match problem {
+            Some(p) => drawn::Lobby { title: no_seat(p), about: (trouble_words(p), "Solo works as always."), other: fix.map(|f| f.0), ..Default::default() },
+            None => drawn::Lobby { title: "Looking for the table", about: ("One moment.", ""), ..Default::default() },
+        };
+        let chairs = std::array::from_fn(|_| drawn::Chair::Open);
+        let pressed = self.empty_table(ui, desk, drawn::Phase::Lobby(lobby), &chairs, Some(0), &[], None, None, None, covered, time);
+        match pressed {
+            Some(drawn::Pressed::Other) => self.act(ui, fix?.1),
+            _ => None,
+        }
+    }
+
+    /// Before a game: who is there, and what it is for.
+    pub(super) fn lobby(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], answer: &Answer, covered: bool, time: f64) -> Option<Nav> {
+        let me = mine_of(answer).map(|m| m.0);
+        let kept = answer.chairs.iter().position(|c| c.you && c.reserved);
+        let seated = answer.chairs.iter().filter(|c| !c.key.is_empty() && !c.reserved).count();
+        let save = desk.igloo.get();
+        if !money::can_buy(save, self.choice) && save.poker.hold.is_none() {
+            self.choice = Kind::Chips;
+        }
+        // The first to sit picks.
+        let picks = answer.kind.is_none() && me.is_none();
+        let kind = answer.kind.unwrap_or(self.choice);
+        let kinds = if picks { kinds(save) } else { Vec::new() };
+        let choices: Vec<(&str, bool)> = kinds.iter().map(|k| (k.0.as_str(), k.1)).collect();
+        let secs = self.service.left_ms().div_ceil(1000);
+        let title = match () {
+            _ if answer.settling => "Saving the last game".to_owned(),
+            _ if secs > 0 && seated >= 2 => format!("Deals in {secs} {}", if secs == 1 { "second" } else { "seconds" }),
+            _ if me.is_some() => "Waiting for one more friend".to_owned(),
+            _ if kept.is_some() => "A seat is kept for you".to_owned(),
+            _ if picks => "What are we playing for?".to_owned(),
+            _ if seated == SEATS => "All six seats are taken".to_owned(),
+            _ => "There\u{2019}s a seat for you".to_owned(),
+        };
+        let line = kind_line(save, kind);
+        let no = why_not(save, kind).filter(|_| me.is_none());
+        let more = match (no, kind) {
+            (Some(no), _) => no,
+            (None, Kind::Chips) => String::new(),
+            (None, Kind::Shells(n)) => {
+                let (unit, free) = terms(save, n);
+                // Counting the player's own seat.
+                let paid = (seated + usize::from(me.is_none())).min(SEATS);
+                if free { pot::TROPHY.to_owned() } else { pot::limit_words(save, n, unit, paid, paid == SEATS).unwrap_or_default() }
             }
-            for n in money::BUY_INS {
-                let kind = Kind::Shells(n);
-                let time = stake_time(n).1;
-                let label = if pot::terms(save, n).1 { time.to_owned() } else { format!("{}, {time}", pot::price(save, n).short()) };
-                if choice(ui, page, &label, side.choice == kind, money::can_buy(save, kind)) {
-                    side.choice = kind;
-                    ui.ctx().request_repaint();
+        };
+        let price = match kind {
+            Kind::Shells(n) if me.is_none() && !terms(save, n).1 => format!("{} shells", pot::price(save, n).short()),
+            _ => String::new(),
+        };
+        let can_sit = self.free() && money::can_buy(save, kind) && seated < SEATS && !answer.settling;
+        let go = match me {
+            None => drawn::Go { words: "Take a seat", under: &price, space: price.is_empty(), enabled: can_sit },
+            Some(_) => drawn::Go { words: "Deal", under: "", space: true, enabled: seated >= 2 && self.free() && !answer.settling },
+        };
+        let wins = wins(desk, friends, answer);
+        let lobby = drawn::Lobby {
+            title: &title,
+            about: (&line, &more),
+            choices: &choices,
+            chosen: kinds.iter().position(|k| k.2 == Act::Kind(kind)).unwrap_or(0),
+            other: me.map(|_| "Leave seat"),
+            go: Some(go),
+            stacks: START,
+            wins: &wins,
+        };
+        let chairs: [drawn::Chair; SEATS] = std::array::from_fn(|i| match answer.chairs.get(i).filter(|c| !c.key.is_empty()) {
+            Some(chair) => {
+                let mut who = self.who(desk, friends, answer, None, i, &face(chair, desk, friends));
+                if chair.reserved {
+                    (who.away, who.under) = (true, Some("Kept".to_owned()));
                 }
+                drawn::Chair::Taken(Box::new(who))
             }
+            None => drawn::Chair::Open,
         });
-        tt::gap(ui, page, 4.0);
-        if !money::can_buy(desk.igloo.get(), side.choice) && desk.igloo.get().poker.hold.is_none() {
-            side.choice = Kind::Chips;
+        // The seat that would be yours is the one before you.
+        let open = || answer.chairs.iter().position(|c| c.key.is_empty());
+        let mine = me.or(kept).or_else(open);
+        let walrus = match () {
+            _ if answer.settling => "That\u{2019}s the game. Well played, all.",
+            _ if me.is_some() && seated >= 2 => "Say when, and I\u{2019}ll deal.",
+            _ if me.is_some() => "One more, and I\u{2019}ll deal.",
+            _ if seated == SEATS => "Every chair is taken. Do stay and watch.",
+            _ if picks => "The first to sit picks what you play for.",
+            _ => drawn::says::WELCOME,
+        };
+        // The line says it already for a chips game.
+        let prizes = (kind != Kind::Chips).then(|| prizes(desk, answer, kind));
+        let problem = self.service.problem();
+        let fix = problem.map(mend);
+        let keys: Vec<_> = fix.iter().map(|f| drawn::ModeKey { words: f.0, enabled: true, corner: true }).collect();
+        let pressed = self.empty_table(ui, desk, drawn::Phase::Lobby(lobby), &chairs, mine, &keys, problem, Some(walrus), prizes.as_deref(), covered, time);
+        match pressed? {
+            drawn::Pressed::Choice(k) => return self.act(ui, kinds.get(k)?.2),
+            drawn::Pressed::Other => return self.act(ui, Act::Leave),
+            drawn::Pressed::Mode(_) => return self.act(ui, fix?.1),
+            drawn::Pressed::Go if me.is_some() => self.send(ui, Ask::Deal { game: answer.game }),
+            drawn::Pressed::Go => self.sit(desk, answer.game, kind),
+            _ => {}
         }
+        ui.ctx().request_repaint();
+        None
     }
-    let kind = answer.kind.unwrap_or(side.choice);
-    tt::say_strong(ui, page, &kind_line(desk.igloo.get(), kind), 20.0, kit::pal::warm_white());
-    if let Kind::Shells(n) = kind {
-        let (unit, free) = terms(desk.igloo.get(), n);
-        // Counting the player's own seat.
-        let paid = (seated + usize::from(me.is_none())).min(SEATS);
-        tt::say(ui, page, &pot::win_words(desk.igloo.get(), n, unit, free, paid, paid == SEATS), 17.0, kit::pal::text());
-    }
-    tt::gap(ui, page, 8.0);
-    kit::centred_row(ui, "holdem-lobby", |ui| {
-        ui.spacing_mut().item_spacing.x = page.len(16.0);
-        match me {
-            None => {
-                let can = side.free() && money::can_buy(desk.igloo.get(), kind) && seated < SEATS && !answer.settling;
-                if tt::button(ui, page, "Take a seat", "", tt::Weight::Main, can, 260.0, desk.moves) {
-                    side.sit(desk, answer.game, kind);
-                    ui.ctx().request_repaint();
+
+    /// How the last game ended, with everybody still in their chairs.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn result(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], answer: &Answer, end: &GameEnd, covered: bool, time: f64) -> Option<Nav> {
+        let key = buddy::key(desk.settings.get());
+        let (title, sub) = outcome(end, &key, self.paid.filter(|p| p.0 == end.game).map(|p| p.1));
+        let won = end.places.iter().any(|p| p.key == key && p.place == 1);
+        let head = drawn::says::Head { title, sub, tone: if won { drawn::says::Tone::Win } else { drawn::says::Tone::Calm } };
+        let mut chairs: [drawn::Chair; SEATS] = std::array::from_fn(|_| drawn::Chair::Open);
+        let mut late = Vec::new();
+        let mut me = None;
+        for place in &end.places {
+            match self.sat.iter().position(|k| *k == place.key).filter(|&i| chairs[i].who().is_none()) {
+                Some(i) => {
+                    chairs[i] = self.placed(desk, friends, answer, end, place);
+                    me = me.or((place.key == key).then_some(i));
                 }
+                None => late.push(place),
             }
-            Some(_) => {
-                if seated >= 2 && tt::button(ui, page, "Deal", "", tt::Weight::Main, side.free(), 220.0, desk.moves) {
-                    side.send(ui, Ask::Deal { game: answer.game });
-                }
-                if tt::button(ui, page, "Leave seat", "", tt::Weight::Other, side.free(), 200.0, desk.moves) {
-                    side.send(ui, Ask::Leave);
-                }
+        }
+        for place in late {
+            if let Some(i) = chairs.iter().position(|c| c.who().is_none()) {
+                chairs[i] = self.placed(desk, friends, answer, end, place);
+                me = me.or((place.key == key).then_some(i));
             }
         }
-    });
-    tt::gap(ui, page, 4.0);
-    let secs = side.service.left_ms().div_ceil(1000);
-    let line = match () {
-        _ if answer.settling => Some("Saving the last game.".to_owned()),
-        _ if secs > 0 && seated >= 2 => Some(format!("Deals in {secs} {}.", if secs == 1 { "second" } else { "seconds" })),
-        _ if me.is_some() => Some("Waiting for one more friend.".to_owned()),
-        _ if answer.chairs.iter().any(|c| c.you && c.reserved) => Some("A seat is kept for you, for a moment.".to_owned()),
-        _ => why_not(desk.igloo.get(), kind),
-    };
-    if let Some(line) = line {
-        tt::say(ui, page, &line, 17.0, kit::pal::text());
+        for chair in chairs.iter_mut().filter(|c| c.who().is_none()) {
+            *chair = drawn::Chair::Empty;
+        }
+        let tusk = tusk_line(desk, friends, answer, end);
+        let keys = [drawn::ModeKey { words: "Copy result", enabled: true, corner: true }];
+        let pressed = self.empty_table(ui, desk, drawn::Phase::Over { head, go: "Next game" }, &chairs, me, &keys, None, tusk.as_deref(), None, covered, time);
+        match pressed? {
+            drawn::Pressed::Go => self.seen = end.game,
+            drawn::Pressed::Mode(_) => {
+                let mine = desk.settings.get().account.as_ref().map_or("A friend", |a| a.name.as_str());
+                let places: Vec<String> = end
+                    .places
+                    .iter()
+                    .map(|p| {
+                        let name = if p.key == key { mine.to_owned() } else { name_of(&p.key, desk, friends).name };
+                        format!("{} {name}", ordinal(usize::from(p.place)))
+                    })
+                    .collect();
+                ui.ctx().copy_text(format!("Igloo Hold'em in Banada: {}.", places.join(", ")));
+            }
+            _ => {}
+        }
+        ui.ctx().request_repaint();
+        None
     }
-    tt::gap(ui, page, 20.0);
-    board(ui, page, desk, friends, answer);
+
+    /// Somebody in the chair they finished in.
+    fn placed(&self, desk: &Desk, friends: &[Friend], answer: &Answer, end: &GameEnd, place: &Placed) -> drawn::Chair {
+        let Face { name, look, .. } = name_of(&place.key, desk, friends);
+        let look = look.unwrap_or_else(|| Dressed::plain(banada_core::buddy::Buddy::of(&place.key)));
+        // Only a chips game's pay is in shells.
+        let pay = if place.pay > 0 && end.kind == Some(Kind::Chips) { format!(", +{}", Shells::from(place.pay).short()) } else { String::new() };
+        drawn::Chair::Taken(Box::new(drawn::Who {
+            name,
+            look: Some(look),
+            under: Some(format!("{}{pay}", ordinal(usize::from(place.place)))),
+            // The winner stands in the light.
+            placed: (place.place > 1).then_some(u32::from(place.place)),
+            tusk: answer.tusk.as_deref() == Some(place.key.as_str()),
+            ..Default::default()
+        }))
+    }
+
+    fn act(&mut self, ui: &egui::Ui, act: Act) -> Option<Nav> {
+        ui.ctx().request_repaint();
+        match act {
+            Act::Kind(kind) => self.choice = kind,
+            Act::Leave => self.send(ui, Ask::Leave),
+            Act::Settings => return Some(Nav::Go(Page::Settings)),
+            Act::Again => self.service.retry(),
+        }
+        None
+    }
+
+    /// The table with no game on it.
+    #[allow(clippy::too_many_arguments)]
+    fn empty_table(&mut self, ui: &mut egui::Ui, desk: &Desk, phase: drawn::Phase, chairs: &[drawn::Chair; SEATS], me: Option<usize>, keys: &[drawn::ModeKey], problem: Option<Problem>, walrus: Option<&str>, prizes: Option<&str>, covered: bool, time: f64) -> Option<drawn::Pressed> {
+        self.table.advance(None, None, desk.moves, time);
+        let places = Places::poker(ui.max_rect());
+        let input = drawn::Input {
+            phase,
+            view: None,
+            mine: None,
+            chairs,
+            me,
+            clock: None,
+            keys,
+            trouble: problem.map(|p| (trouble_short(p), trouble_words(p))),
+            walrus,
+            leaving: false,
+            leave_costs: "",
+            note: None,
+            picker: None,
+            ask: false,
+            skip: false,
+            show_cards: false,
+            prizes,
+            log: &[],
+            tip: None,
+            covered,
+            card_look: desk.card_look(),
+            lesson: false,
+        };
+        self.table.draw(ui, &places, &input)
+    }
 }
 
-/// The six seats in a row.
-fn seats(ui: &mut egui::Ui, page: &tt::Stage, desk: &Desk, friends: &[Friend], answer: &Answer) {
-    let k = page.u;
-    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 118.0 * k), Sense::hover());
-    let each = row.width() / SEATS as f32;
-    let painter = ui.painter();
-    for (i, chair) in answer.chairs.iter().enumerate() {
-        let column = Rect::from_min_size(pos2(row.left() + each * i as f32, row.top()), vec2(each, row.height()));
-        let middle = column.center().x;
-        if chair.key.is_empty() {
-            let place = Rect::from_center_size(pos2(middle, column.top() + 44.0 * k), vec2(each - 24.0 * k, 72.0 * k));
-            let points = [place.left_top(), place.right_top(), place.right_bottom(), place.left_bottom(), place.left_top()];
-            painter.extend(egui::Shape::dashed_line(&points, Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.45)), 4.0, 4.0));
-            centred(painter, pos2(middle, column.top() + 100.0 * k), "Free seat", 11.0 * k, kit::pal::muted(), 0.14);
-            continue;
-        }
-        let Face { name, look, .. } = face(chair, desk, friends);
-        if let Some(d) = look {
-            let size = 72.0 * k * (0.65 + 0.35 * d.relative_size().min(1.0));
-            let foot = buddy::standing(&d, pos2(middle, column.top() + 80.0 * k), size);
-            let alpha = if chair.reserved { 0.45 } else { 1.0 };
-            art::paint_buddy(painter, &d, foot, size, kit::sprite::Pose { alpha, ..Default::default() });
-        }
-        if answer.tusk.as_deref() == Some(chair.key.as_str()) {
-            igloo_art::paint_tusk(painter, pos2(middle + each.min(110.0 * k) * 0.34, column.top() + 78.0 * k), 32.0 * k);
-        }
-        let color = if chair.you { kit::accent() } else { kit::pal::warm_white() };
-        let at = tt::words(painter, pos2(middle, column.top() + 94.0 * k), Align2::CENTER_CENTER, each - 6.0, &name, &tt::Type::strong(page, 15.0), color);
-        tt::named(ui, at, &name);
-        if chair.reserved {
-            centred(painter, pos2(middle, column.top() + 109.0 * k), "Kept", 11.0 * k, kit::pal::muted(), 0.14);
-        }
-    }
-}
-
-/// This month's wins, and the tusk.
-fn board(ui: &mut egui::Ui, page: &tt::Stage, desk: &Desk, friends: &[Friend], answer: &Answer) {
-    tt::heading(ui, page, "This month's wins", kit::accent());
-    tt::gap(ui, page, 4.0);
-    if answer.board.is_empty() {
-        tt::say(ui, page, "No games won yet this month.", 16.0, kit::pal::muted());
-    }
-    ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        for (key, wins) in &answer.board {
-            let Face { name, look, .. } = name_of(key, desk, friends);
-            let look = look.unwrap_or_else(|| Dressed::plain(banada_core::buddy::Buddy::of(key)));
-            let score = format!("{wins} {}", if *wins == 1 { "win" } else { "wins" });
-            tt::score_row(ui, page, 480.0, &name, &look, &score, kit::pal::amber());
-        }
-    });
-    if let Some(holder) = &answer.tusk {
-        tt::gap(ui, page, 8.0);
-        let name = name_of(holder, desk, friends).name;
-        let line = if name == "You" { "You hold the Lucky Tusk.".to_owned() } else { format!("{name} holds the Lucky Tusk.") };
-        tusk_line(ui, page, &line, 1.0);
-    }
-}
-
-/// A line about the tusk, with it drawn in front. `come`: how much of the way
-/// there it has come, sliding in along its own line.
-fn tusk_line(ui: &mut egui::Ui, page: &tt::Stage, line: &str, come: f32) {
-    let k = page.u;
-    let style = tt::Type::body(page, 17.0);
-    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0 * k), Sense::hover());
-    let at = tt::words(ui.painter(), row.center() + vec2(14.0 * k, 0.0), Align2::CENTER_CENTER, row.width() - 30.0 * k, line, &style, kit::pal::text());
-    let there = at.left() - 19.0 * k;
-    let x = egui::lerp(there - 120.0 * k..=there, 1.0 - (1.0 - come).powi(3));
-    igloo_art::paint_tusk(ui.painter(), pos2(x, row.bottom() - 3.0 * k), 22.0 * k);
-    ui.ctx().accesskit_node_builder(ui.scope_id().with(("tusk", line)), |node| node.set_label(line));
+/// Where the Lucky Tusk is after `end`: it goes to whoever won a game with
+/// three or more friends.
+fn tusk_line(desk: &Desk, friends: &[Friend], answer: &Answer, end: &GameEnd) -> Option<String> {
+    let holder = answer.tusk.as_ref()?;
+    let real = end.places.iter().filter(|p| p.real).count();
+    let won = end.places.first().is_some_and(|p| &p.key == holder) && real >= 3;
+    let name = name_of(holder, desk, friends).name;
+    Some(match (won, name == "You") {
+        (true, true) => "The Lucky Tusk comes to you.".to_owned(),
+        (true, false) => format!("The Lucky Tusk goes to {name}."),
+        (false, true) => "You still hold the Lucky Tusk.".to_owned(),
+        (false, false) => format!("{name} still holds the Lucky Tusk."),
+    })
 }
 
 /// What the end of a game came to for the player.
@@ -236,61 +359,4 @@ fn outcome(end: &GameEnd, me: &str, sum: Option<Sum>) -> (String, String) {
         _ => "Well played, all.".to_owned(),
     };
     (title, line)
-}
-
-/// How the last game ended.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn result(side: &mut FriendsSide, ui: &mut egui::Ui, page: &tt::Stage, desk: &mut Desk, friends: &[Friend], answer: &Answer, end: &GameEnd, since: f64, time: f64) {
-    let me = buddy::key(desk.settings.get());
-    let (title, line) = outcome(end, &me, side.paid.filter(|p| p.0 == end.game).map(|p| p.1));
-    tt::title(ui, page, &title);
-    tt::say(ui, page, &line, 18.0, kit::pal::mint());
-    // The tusk goes to whoever won a game with three or more friends.
-    if let Some(holder) = &answer.tusk {
-        let real = end.places.iter().filter(|p| p.real).count();
-        let won = end.places.first().is_some_and(|p| &p.key == holder) && real >= 3;
-        let name = name_of(holder, desk, friends).name;
-        let line = match (won, name == "You") {
-            (true, true) => "The Lucky Tusk comes to you.".to_owned(),
-            (true, false) => format!("The Lucky Tusk goes to {name}."),
-            (false, true) => "You still hold the Lucky Tusk.".to_owned(),
-            (false, false) => format!("{name} still holds the Lucky Tusk."),
-        };
-        let come = if won && desk.moves { ((time - since) / TUSK_MOVES).clamp(0.0, 1.0) as f32 } else { 1.0 };
-        tusk_line(ui, page, &line, come);
-        if come < 1.0 {
-            ui.ctx().request_repaint_after(Duration::from_millis(16));
-        }
-    }
-    tt::gap(ui, page, 8.0);
-    if tt::button(ui, page, "Next game", "", tt::Weight::Main, true, 260.0, desk.moves) {
-        side.seen = end.game;
-        side.ending = None;
-        ui.ctx().request_repaint();
-    }
-    tt::gap(ui, page, 4.0);
-    if tt::button(ui, page, "Copy result", "", tt::Weight::Other, true, 220.0, desk.moves) {
-            let mine = desk.settings.get().account.as_ref().map_or("A friend", |a| a.name.as_str());
-            let places: Vec<String> = end
-                .places
-                .iter()
-                .map(|p| {
-                    let name = if p.key == me { mine.to_owned() } else { name_of(&p.key, desk, friends).name };
-                    format!("{} {name}", ordinal(usize::from(p.place)))
-                })
-                .collect();
-        ui.ctx().copy_text(format!("Igloo Hold'em in Banada: {}.", places.join(", ")));
-    }
-    tt::gap(ui, page, 8.0);
-    ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        for place in &end.places {
-            let Face { name, look, .. } = name_of(&place.key, desk, friends);
-            let look = look.unwrap_or_else(|| Dressed::plain(banada_core::buddy::Buddy::of(&place.key)));
-            // Only a chips game's pay is in shells.
-            let pay = if place.pay > 0 && end.kind == Some(Kind::Chips) { format!(" · +{}", place.pay) } else { String::new() };
-            let color = if place.key == me { kit::accent() } else { kit::pal::amber() };
-            tt::score_row(ui, page, 440.0, &name, &look, &format!("{}{pay}", ordinal(usize::from(place.place))), color);
-        }
-    });
 }

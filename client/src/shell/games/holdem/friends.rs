@@ -1,6 +1,6 @@
 //! The friends' table of Igloo Hold'em: hearing the site and the shells it
-//! settles. The table while a game is on is `table`'s, the lobby and the end
-//! of a game `lobby`'s. The rules and the clock are the site's; the shells are
+//! settles. The table while a game is on is `table`'s, between games
+//! `lobby`'s. The rules and the clock are the site's; the shells are
 //! `games::economy::holdem`'s: a seat's are held, and saved, before the site
 //! hears of it. `poll` runs on every page and in the tray.
 
@@ -17,10 +17,8 @@ use banada_core::{
 use super::{
     super::{
         cards::REST,
-        tabletop as tt,
         *,
     },
-    below, lobby,
     table as drawn,
 };
 use crate::{
@@ -120,8 +118,8 @@ pub struct FriendsSide {
     watched: Option<u64>,
     /// The game whose end was put away with "Next game".
     pub(super) seen: u64,
-    /// The end being shown, and since when.
-    pub(super) ending: Option<(u64, f64)>,
+    /// Who sat where in it: the end shows them in those chairs.
+    pub(super) sat: [String; SEATS],
     reacted: f64,
     /// When the buttons last changed, so a click too many does nothing.
     since: f64,
@@ -154,7 +152,7 @@ impl Default for FriendsSide {
             step: (0, 0),
             watched: None,
             seen: 0,
-            ending: None,
+            sat: Default::default(),
             reacted: f64::MIN,
             since: -REST,
             met: BTreeSet::new(),
@@ -341,7 +339,7 @@ impl FriendsSide {
             if self.leave_game() {
                 self.say = !std::mem::replace(&mut self.said, true);
             }
-            (self.table, self.seats, self.ending) = (Default::default(), Default::default(), None);
+            (self.table, self.seats) = (Default::default(), Default::default());
             (self.on_table, self.in_lobby, self.leaving, self.reacting) = (None, false, false, false);
         }
     }
@@ -393,38 +391,28 @@ impl FriendsSide {
         self.at_table() && !self.leaving && self.playing_seat()
     }
 
-    /// What the game on the table is played for.
+    /// What the game on the table, or the coming one, is played for.
     pub fn kind(&self) -> Kind {
-        self.service.answer().and_then(|a| a.kind).unwrap_or(Kind::Chips)
+        self.service.answer().and_then(|a| a.kind).unwrap_or(self.choice)
     }
 
     pub fn ask_to_leave(&mut self) {
         self.leaving = true;
     }
 
-    /// `ui` is the whole page. With a game on, the table takes all of it (the
-    /// top row is drawn over it); else the top row is there already. `covered`:
-    /// the rules lie over it.
+    /// The table takes all of `ui`, the whole page; the top row is drawn over
+    /// it. `covered`: the rules lie over it.
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], covered: bool, time: f64) -> Option<Nav> {
-        let stage = tt::Stage::new(ui.ctx(), ui.max_rect());
         if desk.settings.get().account.is_none() && sign_in::offered(desk.settings.get()) {
-            return below(ui, &stage, |ui, page| trouble(ui, page, &mut self.service, Problem::SignedOut, desk.moves));
+            return self.no_table(ui, desk, Some(Problem::SignedOut), covered, time);
         }
         if !std::mem::replace(&mut self.open, true) {
             self.service.retry();
             ui.ctx().request_repaint();
         }
         let Some(answer) = self.service.answer().cloned() else {
-            return below(ui, &stage, |ui, page| match self.service.problem() {
-                Some(problem) => trouble(ui, page, &mut self.service, problem, desk.moves),
-                None => {
-                    ui.vertical_centered(|ui| {
-                        ui.spinner();
-                        tt::say(ui, page, "Looking for the table.", 18.0, kit::pal::text_body());
-                    });
-                    None
-                }
-            });
+            let problem = self.service.problem();
+            return self.no_table(ui, desk, problem, covered, time);
         };
         // Back again: the seat is the player's.
         if self.left && self.free() {
@@ -438,33 +426,17 @@ impl FriendsSide {
         if answer.left_ms > 0 {
             ui.ctx().request_repaint_after(Duration::from_millis(200));
         }
-        let problem = self.service.problem();
         if answer.table.is_some() {
             self.watched = Some(answer.game);
-            self.ending = None;
+            self.sat = std::array::from_fn(|i| answer.chairs.get(i).map_or_else(String::new, |c| c.key.clone()));
             return self.table(ui, desk, friends, &answer, covered, time);
         }
         (self.on_table, self.in_lobby, self.leaving) = (None, true, false);
-        below(ui, &stage, |ui, page| {
-            let mut nav = None;
-            if let Some(problem) = problem {
-                nav = trouble(ui, page, &mut self.service, problem, desk.moves);
-                tt::gap(ui, page, 8.0);
-            }
-            let ended = answer.last.as_ref().filter(|l| Some(l.game) == self.watched && l.game != self.seen);
-            match ended {
-                Some(end) => {
-                    let since = match self.ending {
-                        Some((game, since)) if game == end.game => since,
-                        _ => time,
-                    };
-                    self.ending = Some((end.game, since));
-                    tt::column(ui, page, 760.0, |ui| lobby::result(self, ui, page, desk, friends, &answer, end, since, time));
-                }
-                None => tt::column(ui, page, 800.0, |ui| lobby::show(self, ui, page, desk, friends, &answer)),
-            }
-            nav
-        })
+        let ended = answer.last.as_ref().filter(|l| Some(l.game) == self.watched && l.game != self.seen);
+        match ended {
+            Some(end) => self.result(ui, desk, friends, &answer, end, covered, time),
+            None => self.lobby(ui, desk, friends, &answer, covered, time),
+        }
     }
 
     /// Reactions and tells are told from ones already seen.
@@ -487,7 +459,7 @@ impl FriendsSide {
     }
 }
 
-fn trouble_words(problem: Problem) -> &'static str {
+pub(super) fn trouble_words(problem: Problem) -> &'static str {
     match problem {
         Problem::SignedOut => "Sign in with Discord to sit at the friends' table. You can do that in Settings.",
         Problem::NotLetIn => "You're signed in, but not let in yet. This opens once you are.",
@@ -497,25 +469,6 @@ fn trouble_words(problem: Problem) -> &'static str {
         Problem::TooMany => "Too many tries just now. Give it a minute.",
         Problem::Trouble => "Something went wrong at the server.",
     }
-}
-
-fn trouble(ui: &mut egui::Ui, page: &tt::Stage, service: &mut Service, problem: Problem, moves: bool) -> Option<Nav> {
-    let mut nav = None;
-    tt::column(ui, page, 640.0, |ui| {
-        tt::say(ui, page, trouble_words(problem), 19.0, kit::pal::text());
-        tt::say(ui, page, "Solo works as always.", 17.0, kit::pal::muted());
-        tt::gap(ui, page, 8.0);
-        kit::centred_row(ui, "holdem-trouble", |ui| {
-            if matches!(problem, Problem::SignedOut | Problem::NoCard) && tt::button(ui, page, "Open Settings", "", tt::Weight::Other, true, 200.0, moves) {
-                nav = Some(Nav::Go(Page::Settings));
-            }
-            if problem != Problem::SignedOut && tt::button(ui, page, "Try again", "", tt::Weight::Other, true, 200.0, moves) {
-                service.retry();
-                ui.ctx().request_repaint();
-            }
-        });
-    });
-    nav
 }
 
 impl FriendsSide {
@@ -553,6 +506,7 @@ impl FriendsSide {
 }
 
 mod table;
+pub(super) use table::{prizes, trouble_short};
 
 #[cfg(test)]
 mod random;

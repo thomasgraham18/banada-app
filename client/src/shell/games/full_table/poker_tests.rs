@@ -167,7 +167,7 @@ fn everything_is_on_the_page_and_nothing_overlaps() {
 fn the_lobbys_keys_are_apart_and_on_the_page() {
     for (w, h) in PAGES {
         let p = at(w, h);
-        let mut list: Vec<(String, Rect)> = (0..3).map(|k| (format!("choice {k}"), p.choice_key(k))).collect();
+        let mut list: Vec<(String, Rect)> = (0..3).map(|k| (format!("choice {k}"), p.choice_key(k, 3))).collect();
         list.push(("deal".into(), p.coral()));
         list.push(("print".into(), p.print_box()));
         assert_eq!(apart(&p, &list), Vec::<String>::new());
@@ -546,4 +546,17 @@ fn the_big_table_is_never_drawn_small() {
         assert!(p.small || p.s >= 0.9, "{w}x{h}: {}", p.s);
     }
     assert!(at(1366.0, 732.0).small);
+}
+
+/// A pot won with everything in it went up to the purse, whose shells have
+/// nothing to do with this table: an empty stack had no place.
+#[test]
+fn winnings_come_to_your_felt_even_when_your_stack_is_empty() {
+    for (w, h) in pages() {
+        drawn(w, h, |_, p, scene| {
+            let at = p.spot_at(scene.poker_home(p));
+            let own = p.own();
+            assert!(own.felt.into_iter().flatten().any(|r| r.contains(at)), "{w}x{h}: {at:?}");
+        });
+    }
 }

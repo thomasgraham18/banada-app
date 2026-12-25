@@ -1,9 +1,9 @@
 //! From what was planned before to what a new view says, as steps. What each
 //! seat put in is read off the fall of its stack.
 
-use banada_core::holdem::{Card, Mine, Move, Street, TableView, SEATS};
+use banada_core::holdem::{Card, Mine, Move, Street, TableView, SEATS, START};
 
-use super::{blinds_up, Do, Show, Stage, Tag, What};
+use super::{blinds_up, Do, Show, Stage, Tag, What, Win};
 use crate::shell::games::holdem::table::says::Line;
 
 /// The table as it will be once the queue has run.
@@ -116,7 +116,7 @@ impl Show {
         self.mine = mine.map_or_else(Vec::new, |m| m.cards.clone());
         self.stage = if ended { Stage::Said } else { Stage::Play };
         self.lit = lit(view);
-        (self.runout, self.raiser, self.sending, self.line, self.asked) = (false, None, 0, Line::None, None);
+        (self.runout, self.raiser, self.sending, self.line, self.asked, self.win) = (false, None, 0, Line::None, None, None);
         self.plan = Plan {
             stack: std::array::from_fn(|i| before(view, i)),
             bet,
@@ -197,7 +197,7 @@ impl Show {
         (self.hurried, self.runout, self.stage) = (false, false, Stage::Play);
         (self.dealt, self.folded, self.put, self.bet) = Default::default();
         (self.open, self.tags) = Default::default();
-        (self.pot, self.number, self.raiser, self.sending, self.asked) = (0, 0, None, 0, None);
+        (self.pot, self.number, self.raiser, self.sending, self.asked, self.win) = (0, 0, None, 0, None, None);
         self.board.clear();
         self.side.clear();
         self.lit.clear();
@@ -428,11 +428,22 @@ impl Show {
         let up = mine.is_some_and(|m| self.start[m].is_some_and(|s| view.seats[m].stack > s));
         self.queue.push_back(Do::Finish { lit: lit(view), tags: hand_tags(view), well: up && !alone });
         self.queue.push_back(Do::Wait(if alone { 0.1 } else { 0.5 }));
+        // Your win is counted up, all of it at once; a pot that only gives you
+        // back what you put in is not.
+        let net = mine.and_then(|m| view.seats[m].stack.checked_sub(self.start[m]?)).filter(|&n| n > 0);
+        let counted = mine.zip(net).map(|(seat, net)| {
+            let top = self.start[seat].unwrap_or(START).max(START) * 2 / 5;
+            Win { seat, amount: won(view, seat), net, top }
+        });
+        self.queue.extend(counted.map(Do::Win));
         for (pot, taken) in end.pots.iter().enumerate() {
             let n = taken.winners.len() as u32;
             // As core shares it: the odd chips from the first winner on.
-            let shares = (0u32..).zip(&taken.winners).map(|(at, &seat)| (seat, taken.amount / n + u32::from(at < taken.amount % n))).collect();
-            self.queue.push_back(Do::Pay { pot, shares, me: self.me });
+            let mut shares: Vec<_> = (0u32..).zip(&taken.winners).map(|(at, &seat)| (seat, taken.amount / n + u32::from(at < taken.amount % n))).collect();
+            shares.retain(|s| counted.is_none_or(|w| w.seat != s.0));
+            if !shares.is_empty() {
+                self.queue.push_back(Do::Pay { pot, shares, me: self.me });
+            }
         }
         self.queue.push_back(Do::Said);
         (self.plan.middle, self.plan.ended) = (0, true);

@@ -29,6 +29,9 @@ use crate::{
 /// A turn, and the winner's choice to show, as the clock counts them.
 const TURN_MS: f32 = 20_000.0;
 const CHOOSE_MS: f32 = 5_000.0;
+/// The most a win's count takes: six seconds after a showdown the site deals on,
+/// and by then the cards have been turned and the chips have gone in.
+const WIN_SECS: f64 = 1.6;
 const NAMES: [&str; 6] = [EMOTES[0].0, EMOTES[1].0, EMOTES[2].0, EMOTES[3].0, EMOTES[4].0, EMOTES[5].0];
 
 /// What one of this game's keys does.
@@ -58,13 +61,14 @@ impl FriendsSide {
             (self.reacting, self.leaving) = (false, false);
         }
         let mine = answer.mine.as_ref();
+        self.table.count_within(WIN_SECS);
         let busy = self.table.advance(Some(view), mine, desk.moves, time);
 
         let me = mine_of(answer);
         let seat = me.map(|m| m.0);
         let faces: Vec<Option<Face>> = answer.chairs.iter().map(|c| (!c.key.is_empty() && !c.reserved).then(|| face(c, desk, friends))).collect();
         let chairs: [drawn::Chair; SEATS] = std::array::from_fn(|i| match faces.get(i).and_then(Option::as_ref) {
-            Some(face) => drawn::Chair::Taken(Box::new(self.who(desk, friends, answer, view, i, face))),
+            Some(face) => drawn::Chair::Taken(Box::new(self.who(desk, friends, answer, Some(view), i, face))),
             None => drawn::Chair::Open,
         });
 
@@ -164,10 +168,7 @@ impl FriendsSide {
         let left = self.service.left_ms();
         let clock = timed.map(|(chair, whole)| drawn::Turn { chair, left: (left as f32 / whole).min(1.0), secs: left.div_ceil(1000) });
 
-        let prizes = match kind {
-            Kind::Chips => "The Walrus pays".to_owned(),
-            Kind::Shells(n) => shell_prizes(desk, answer, n),
-        };
+        let prizes = prizes(desk, answer, kind);
         let input = drawn::Input {
             phase: drawn::Phase::Hand,
             view: Some(view),
@@ -229,7 +230,7 @@ impl FriendsSide {
     }
 
     /// Who is in chair `i`, as the drawn table takes it.
-    fn who(&self, desk: &Desk, friends: &[Friend], answer: &Answer, view: &TableView, i: usize, face: &Face) -> drawn::Who {
+    pub(in super::super) fn who(&self, desk: &Desk, friends: &[Friend], answer: &Answer, view: Option<&TableView>, i: usize, face: &Face) -> drawn::Who {
         let chair = &answer.chairs[i];
         let since = self.seats[i];
         let friend = friends.iter().find(|f| f.key == chair.key && !chair.you);
@@ -237,7 +238,7 @@ impl FriendsSide {
         if let Some(look) = look.as_mut().filter(|_| face.stands_in) {
             look.hat = None;
         }
-        let out = view.seats.get(i).is_some_and(|s| s.out && s.stack == 0 && !s.all_in);
+        let out = view.and_then(|v| v.seats.get(i)).is_some_and(|s| s.out && s.stack == 0 && !s.all_in);
         drawn::Who {
             name: face.name.clone(),
             key: friend.map(|f| f.key.clone()),
@@ -252,6 +253,7 @@ impl FriendsSide {
             reaction: since.said,
             said: since.said.map(|(what, at)| (said_of(what).to_owned(), at)),
             placed: out.then_some(0),
+            under: None,
             tusk: answer.tusk.as_deref() == Some(chair.key.as_str()),
         }
     }
@@ -270,8 +272,9 @@ fn walrus_says(answer: &Answer, away: bool, leaving: bool) -> Option<String> {
     Some(words.to_owned())
 }
 
-/// What a shell game pays, in the print.
-fn shell_prizes(desk: &Desk, answer: &Answer, chips: u32) -> String {
+/// What a game pays, in the print.
+pub(in super::super) fn prizes(desk: &Desk, answer: &Answer, kind: Kind) -> String {
+    let Kind::Shells(chips) = kind else { return "The Walrus pays".to_owned() };
     let players = answer.chairs.iter().filter(|c| !c.key.is_empty() && c.real).count();
     match () {
         _ if pot::terms(desk.igloo.get(), chips).1 => "For the trophy".to_owned(),
@@ -303,7 +306,7 @@ fn watching_note(desk: &Desk, answer: &Answer, kind: Kind, can: bool) -> String 
     }
 }
 
-fn trouble_short(problem: Problem) -> &'static str {
+pub(in super::super) fn trouble_short(problem: Problem) -> &'static str {
     match problem {
         Problem::SignedOut => "Signed out",
         Problem::NotLetIn => "Not let in yet",
