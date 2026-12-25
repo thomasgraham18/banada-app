@@ -32,6 +32,7 @@ Semantic Versioning.
 - The old neon name tag, the card backs and the ice chips left the shop. If you have them, you keep them and can still use them.
 - **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.
 - Igloo 21: the Rules list the keys at the solo and friends' tables.
+- **Your buddy reacts at Igloo 21 by itself,** alone and at the friends' table: a fist pump or happy hops when you win, a spin and a bow for a blackjack, a smile for a small win, sometimes a shrug when you lose. Its temper decides how often, and between hands it looks about, stretches and scratches.
 - **Files looks new:** everything to download stands on neon shelves as a block for its kind, newest first, and what you click comes up large beside them. A folder lists its files, each with its own Get. Send files loads your files as blocks on a ledge.
 - **Movies & shows looks new:** a title you press gets the whole page, with its poster on the ice, four cubes for how far it has got, a block for each season and a row of others under it.
 - **No more sticker icons:** the signs, the games, the shops, Settings, the PC tools, the treats and every trophy are neon blocks now. Brick by Brick is the Banada cube.

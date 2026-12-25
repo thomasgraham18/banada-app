@@ -194,11 +194,17 @@ pub fn emote_ready(d: &Dressed, emote: Emote) -> bool {
     figure(d).is_some_and(|f| emote_routine(d, &f, emote).is_some())
 }
 
-/// Start working out everything on the wheel for this buddy, so a pick plays at once.
+/// Does it stand on four legs? Then it hops where one on two pumps a fist.
+pub fn four_legged(d: &Dressed) -> bool {
+    figure(d).is_some_and(|f| f.model.has("neck"))
+}
+
+/// Start working out everything on the wheel for this buddy, and what it
+/// does by itself at a table, so each plays at once.
 pub fn emote_warm(d: &Dressed) {
     if let Some(f) = figure(d) {
         // The last asked for is made first.
-        for emote in Emote::WHEEL.into_iter().rev() {
+        for emote in [Emote::Smile, Emote::Shrug, Emote::Hop].into_iter().chain(Emote::WHEEL.into_iter().rev()) {
             emote_routine(d, &f, emote);
         }
     }
@@ -262,22 +268,32 @@ pub static EMOTE_RATE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU
 
 /// It at one moment of an emote, where the processor draws it.
 #[allow(clippy::too_many_arguments)]
-fn draw_step(f: &Figure, d: &Dressed, paint: &Paint, step: &dance::Step, edge: Option<Edge>, snow: f32, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
+fn draw_step(f: &Figure, d: &Dressed, paint: &Paint, step: &dance::Step, stood: f64, edge: Option<Edge>, snow: f32, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
     let w = worn(d, f);
     let things = things(&w);
     let stance = Stance {
         yaw: f.model.turn + step.turn,
-        clip: Some((&f.moves, Play::Idle.clip(), 0.0)),
+        clip: Some((&f.moves, Play::Idle.clip(), stood as f32)),
         moves: step.moves.clone(),
         without: &w.without,
         worn: things.iter().map(|(m, put)| (&**m, *put)).collect(),
         scarf: w.scarf,
-        look: painted(d, 0.0),
+        look: painted(d, stood),
         edge,
         snow,
         ..Stance::default()
     };
     f.model.render(paint, &stance, px, scale / f.model.size, foot)
+}
+
+/// The moment of its idle at which an emote began: it stands like that under
+/// the whole emote, so that it starts from where it was. `play`: what it was
+/// doing, and the time now.
+fn began(play: Option<(Play, f64)>, emote: Option<(Emote, f64)>) -> f64 {
+    match (play, emote) {
+        (Some((Play::Idle, now)), Some((_, t))) => (now - t).max(0.0),
+        _ => 0.0,
+    }
 }
 
 /// One posed, for the graphics card: it and what it wears.
@@ -358,6 +374,12 @@ pub(crate) fn snowed(ctx: &eframe::egui::Context, amount: f32, draw: impl FnOnce
     ctx.data_mut(|d| d.insert_temp(snow_id(), 0.0f32));
 }
 
+/// The room round a square `wide` in which it dances or does an emote: at
+/// least `DANCE_ROOM`, and whole pixels more than the `pad` it has at rest.
+fn move_room(pad: f32, wide: f32, ppp: f32) -> f32 {
+    pad + ((wide * DANCE_ROOM - pad).max(0.0) * ppp).ceil() / ppp
+}
+
 /// Draw it in the square `rect`. False: it has no model. `aura`: in its aura
 /// too, that many seconds in (`None`: it keeps still).
 pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura: Option<Option<f64>>) -> bool {
@@ -365,7 +387,9 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
     let aura = aura.zip(d.buddy.aura.as_ref());
     let pad = rect.width() * if aura.is_some() { room(d).max(AURA_ROOM) } else { room(d) };
     // It gets up on its hind legs and jumps.
-    let pad = if pose.dance.is_some() || pose.emote.is_some() { pad.max(rect.width() * DANCE_ROOM) } else { pad };
+    // The extra room is whole pixels, so that the picture keeps lying on the
+    // pixels it lay on at rest: as sharp, and where it stood.
+    let pad = if pose.dance.is_some() || pose.emote.is_some() { move_room(pad, rect.width(), painter.ctx().pixels_per_point()) } else { pad };
     // Unless it's mirrored it looks to the right.
     let play = pose.play;
     let pose = Pose { flip: !pose.flip, ..pose };
@@ -400,8 +424,11 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
             let emote = pose.emote.and_then(|(emote, t)| Some(emote_routine(d, &f, emote)?.at(t)));
             let emoting = emote.is_some();
             let step = emote.or_else(|| pose.dance.map(|beats| dance::of(&f, beats)));
-            // Under an emote it holds still: a paw at its chin stays at its chin.
-            let play = if emoting { Some((Play::Idle, 0.0)) } else { play };
+            // Asked to keep calm: a step with nothing in it keeps its own small moves away.
+            let step = step.or_else(|| pose.calm.then(dance::Step::default));
+            // Under an emote it holds still, as it stood when the emote began:
+            // a paw at its chin stays at its chin, and it starts from where it was.
+            let play = if emoting { Some((Play::Idle, began(play, pose.emote))) } else { play };
             let yaw = f.model.turn + step.as_ref().map_or(0.0, |s| s.turn);
             let held = living::hold(painter.ctx(), &who, px, &f, play.map(|(play, t)| (play.clip(), t)), (Play::Idle.clip(), 0.0), Some(living::Spot { foot: rect.min + vec2(rect.width() / 2.0, rect.height() * FEET), scale: rect.height() / SQUARE / f.model.size * if pose.flip { -1.0 } else { 1.0 }, yaw, layer: painter.layer_id(), lifted: pose.lifted }), step.as_ref());
             let w = worn(d, &f);
@@ -456,12 +483,14 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
         let t = (t * rate).floor() / rate;
         Some((emote, t, emote_routine(d, &f, emote)?.at(t)))
     });
-    let doing = emote.as_ref().map_or(String::new(), |(emote, t, _)| format!("{}{t:.2}", emote.word()));
+    // The picture of its idle that it stood in as the emote began.
+    let stood = moment(step(&f, Some((Play::Idle, began(play, pose.emote))))).1;
+    let doing = emote.as_ref().map_or(String::new(), |(emote, t, _)| format!("{}{t:.2}/{stood:.2}", emote.word()));
     sprite::paint_moving(painter, key, &format!("{:?}{}{doing}/{clock:?}/{snow}/{}", at.0, at.1, edge.map_or(String::new(), |e| format!("{:?}{:?}{:.0}", e.low, e.high, e.strength * 20.0))), pad, rect, pose, |[wide, high]| {
         let point = high as f32 / (rect.height() + 2.0 * pad);
         let foot = [wide as f32 / 2.0, (pad + rect.height() * FEET) * point];
         if let Some((_, _, step)) = &emote {
-            return Some(draw_step(&f, d, &own_paint(d), step, edge, snow, [wide as usize, high as usize], rect.height() * point / SQUARE, foot));
+            return Some(draw_step(&f, d, &own_paint(d), step, stood, edge, snow, [wide as usize, high as usize], rect.height() * point / SQUARE, foot));
         }
         Some(draw_in(&f, d, &own_paint(d), moment(at), None, clock, edge, snow, [wide as usize, high as usize], rect.height() * point / SQUARE, foot))
     });
@@ -940,3 +969,35 @@ pub(crate) fn cut_off(d: &Dressed, time: f64) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod move_room_tests {
+    /// Under an emote it stands as it stood when the emote began, however
+    /// long the emote has run: it doesn't snap to another moment of its idle.
+    #[test]
+    fn an_emote_starts_from_where_it_stood() {
+        use super::{began, Emote, Play};
+        for t in [0.0, 0.4, 1.7] {
+            assert!((began(Some((Play::Idle, 31.25 + t)), Some((Emote::Pump, t))) - 31.25).abs() < 1e-9);
+        }
+        // Nothing to go by: a picture that keeps still.
+        assert_eq!(began(None, Some((Emote::Pump, 0.5))), 0.0);
+        assert_eq!(began(Some((Play::Idle, 3.0)), None), 0.0);
+    }
+
+    /// An emote's picture lies on the same pixels as the one at rest: a
+    /// picture half a pixel off is blurred and seems to jump.
+    #[test]
+    fn the_room_for_a_move_is_whole_pixels_more_than_at_rest() {
+        for ppp in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5] {
+            for wide in [38.0, 45.3, 61.7, 96.0, 126.0, 240.5] {
+                for pad in [0.0, wide * 0.08, wide * 0.21, wide * 0.5, wide * 0.7] {
+                    let room = super::move_room(pad, wide, ppp);
+                    let more = (room - pad) * ppp;
+                    assert!((more - more.round()).abs() < 1e-3, "{more} pixels at {ppp}, {wide}, {pad}");
+                    assert!(room >= wide * super::DANCE_ROOM - 1e-3 && room >= pad);
+                }
+            }
+        }
+    }
+}
