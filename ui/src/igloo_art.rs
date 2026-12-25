@@ -160,21 +160,23 @@ const LIGHTS: Vec2 = Vec2::new(404.0, 190.0);
 /// snow: the navy around every sticker.
 const INK: &str = "#1f2b6e";
 
-/// The dome of the bear igloo's sticker, as the lights hang on it: an ellipse's
-/// middle and its two radii.
-const DOME: (f32, f32, f32, f32) = (BEAR_CX + 5.0, 161.0, 134.0, 152.0);
+/// The step under the bear igloo's roof, from left to right, as the lights hang
+/// along it.
+const LEDGE: [(f32, f32); 4] = [(78.0, 34.0), (90.0, 42.0), (271.0, 60.0), (297.0, 55.0)];
+/// The middle of its roof.
+const ROOF: (f32, f32) = (204.0, -10.0);
 
-/// A place on the dome: `along` goes 0 to 1 from its left foot over the top
-/// to its right one, `inside` is how far in from the outline.
-fn on_dome(along: f32, inside: f32) -> (f32, f32) {
-    let (x, y, wide, high) = DOME;
-    let (s, c) = (std::f32::consts::PI * (1.0 - along)).sin_cos();
-    (x + (wide - inside) * c, y - (high - inside) * s)
+/// A place on the ledge: `along` goes 0 to 1 from its left end to its right.
+fn on_ledge(along: f32) -> (f32, f32) {
+    let x = LEDGE[0].0 + (LEDGE[3].0 - LEDGE[0].0) * along;
+    let i = LEDGE[1..3].iter().filter(|p| p.0 < x).count();
+    let (a, b) = (LEDGE[i], LEDGE[i + 1]);
+    (x, a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0))
 }
 
-/// A string along the dome in `parts` sagging pieces, and where they meet.
-fn strung(parts: usize, inside: f32, sag: f32) -> (String, Vec<(f32, f32)>) {
-    let at: Vec<_> = (0..=parts).map(|i| on_dome(0.06 + 0.88 * i as f32 / parts as f32, inside)).collect();
+/// A string along the ledge in `parts` sagging pieces, and where they meet.
+fn strung(parts: usize, sag: f32) -> (String, Vec<(f32, f32)>) {
+    let at: Vec<_> = (0..=parts).map(|i| on_ledge(i as f32 / parts as f32)).collect();
     let wire = at
         .windows(2)
         .map(|two| {
@@ -188,15 +190,15 @@ fn strung(parts: usize, inside: f32, sag: f32) -> (String, Vec<(f32, f32)>) {
 
 /// A lamp hanging under the middle of each of `lamps` pieces of string.
 fn string_of_lamps(lamps: usize, color: impl Fn(usize) -> String) -> String {
-    let (wire, at) = strung(lamps, 9.0, 9.0);
+    let (wire, at) = strung(lamps, 7.0);
     let hung: String = at
         .windows(2)
         .enumerate()
         .map(|(i, two)| {
             let ((ax, ay), (bx, by)) = (two[0], two[1]);
-            let (x, y) = ((ax + bx) / 2.0, (ay + by) / 2.0 + 9.0);
+            let (x, y) = ((ax + bx) / 2.0, (ay + by) / 2.0 + 7.0);
             let color = color(i);
-            format!(r##"<circle cx="{x:.1}" cy="{y:.1}" r="4.9" fill="{INK}" stroke="none"/><circle cx="{x:.1}" cy="{y:.1}" r="3.4" fill="{color}" stroke="none"/><circle cx="{:.1}" cy="{:.1}" r="1" fill="{WW}" stroke="none"/>"##, x - 1.0, y - 1.0)
+            format!(r##"<rect x="{:.1}" y="{:.1}" width="8.4" height="8.4" fill="{INK}" stroke="none"/><rect x="{:.1}" y="{:.1}" width="6" height="6" fill="{color}" stroke="none"/>"##, x - 4.2, y - 4.2, x - 3.0, y - 3.0)
         })
         .collect();
     wire + &hung
@@ -224,7 +226,7 @@ fn lantern(x: f32, y: f32) -> String {
 }
 
 fn lantern_row() -> Drawing {
-    let (wire, at) = strung(8, 3.0, 5.0);
+    let (wire, at) = strung(8, 4.0);
     let hung: String = at[1..8].iter().map(|(x, y)| lantern(*x, *y)).collect();
     Drawing::new("lantern-row", LIGHTS, crate::pal::amber(), wire + &hung)
 }
@@ -233,7 +235,7 @@ fn icicle_lights() -> Drawing {
     const DROPS: usize = 17;
     let drops: String = (0..DROPS)
         .map(|i| {
-            let (x, y) = on_dome(0.1 + 0.8 * i as f32 / (DROPS - 1) as f32, 2.0);
+            let (x, y) = on_ledge(0.02 + 0.96 * i as f32 / (DROPS - 1) as f32);
             let (long, color) = if i % 2 == 0 { (19.0, CY) } else { (10.0, WW) };
             let end = y + long;
             format!(
@@ -271,8 +273,8 @@ pub fn paint_corner(painter: &Painter, item: Item, foot: Pos2, k: f32) {
 /// The paper star on top of the dome of the igloo that `buddy::paint_igloo`
 /// drew in this rect; `k` = how big a unit of the scene is.
 pub fn paint_paper_star(painter: &Painter, igloo: Rect, k: f32) {
-    let (x, y, _, high) = DOME;
-    let top = igloo.min + vec2((x + 12.0) / 404.0 * igloo.width(), (y - high) / 190.0 * igloo.height());
+    let (x, y) = ROOF;
+    let top = igloo.min + vec2(x / 404.0 * igloo.width(), y / 190.0 * igloo.height());
     paint_corner(painter, Item::PaperStar, top + vec2(0.0, 3.0 * k), k);
 }
 

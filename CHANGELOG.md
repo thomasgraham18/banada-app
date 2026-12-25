@@ -7,10 +7,15 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+<!-- release: big -->
+
 ### Changed
+- **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.
+- Igloo 21: the Rules list the keys at the solo and friends' tables.
 - **No more sticker icons:** the signs, the games, the shops, Settings, the PC tools, the treats and every trophy are neon blocks now. Brick by Brick is the Banada cube.
 - **Your buddy by the Windows clock** looks out of an ice cube, so Banada is easier to spot there.
 - The small buttons at the foot of the sidebar are square outlines, like the start screen's, and light up in their own colour.
+- **Mods looks new:** every game is on one wall, each with its own shelf of crates, and the mod you pick has a card with its buttons beside them. Drag a crate onto the card to install it.
 
 ### Fixed
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
@@ -20,7 +25,6 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Changed
-- **Mods looks new:** every game is on one wall, each with its own shelf of crates, and the mod you pick has a card with its buttons beside them. Drag a crate onto the card to install it.
 - Igloo 21: after a hand the cards turn face down, slide together and go to a discard pile instead of vanishing. Space on a result hurries it all and puts the same bet back, so you can keep playing by tapping Space.
 - **Brick by Brick looks new:** everything fits one window, with keys for every buy and questions as cards over the ice.
   Every click knocks a brick out of the cube, and the loose ones can be stacked, thrown and juggled.
