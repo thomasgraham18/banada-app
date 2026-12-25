@@ -10,6 +10,7 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- **Twelve new name tag frames** in the Snow Market, such as Tactical, Night Ops and Night Drive. Point at one and your buddy's sign wears it.
 - **Chips you can't afford yet** at Igloo 21 are empty spots with a ring that fills as you get closer, and the chip drops in once it's yours. The Tactical set keeps them classified, with a black bar over the number.
 - **Your Discord profile tells on you:** it says which Banada game you're at, with a picture for each and a line from
   Mr. Walrus about your streaks, your blackjacks and who's at the table. A Get Banada button sits under it. The
@@ -21,6 +22,9 @@ Semantic Versioning.
 - Downloads shows a picture or the first lines of a text file before you fetch it, and marks what was put up in the last week. Banada Admin makes these when it publishes.
 
 ### Changed
+- **The Snow Market looks new:** six tabs over a night scene, where whatever you pick stands beside your igloo before you buy it. Card decks and chips are together under Games, and everything the village does together is under Together.
+- **Everything for your igloo and the village is built out of blocks now**, on Home too: the sled, the lights, the moon, the kite and all the rest. What you made gold is still gold.
+- The old neon name tag, the card backs and the ice chips left the shop. If you have them, you keep them and can still use them.
 - **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.
 - Igloo 21: the Rules list the keys at the solo and friends' tables.
 - **Files looks new:** everything to download stands on neon shelves as a block for its kind, newest first, and what you click comes up large beside them. A folder lists its files, each with its own Get. Send files loads your files as blocks on a ledge.

@@ -8,7 +8,7 @@ use banada_ui::{
     buddy as art,
     scene::{self, Layout, Placed, Plate, Plot, Shown, Stage},
     sprite::Pose,
-    village_art::{self, Piece},
+    wares,
 };
 use banada_core::village::Decor;
 use eframe::egui::{self, pos2, vec2, Color32, CursorIcon, Painter, Pos2, Rect, RichText, Sense};
@@ -179,30 +179,17 @@ fn mounted<'a>(stage: &mut Stage<'a>, plot: Plot, house: Rect, place: &'a lineup
     if !place.spot.iter().any(|d| d.on_igloo()) {
         return;
     }
-    let over = over(house);
     let time = stage.time.filter(|_| place.here);
     stage.add(plot.igloo.moved(0.0, 1.0), move |painter| {
         // A friend's finishes aren't known: theirs are plain.
-        village_row::paint_mounted(painter, &place.spot, over, place.here, time, &Default::default());
+        village_row::paint_mounted(painter, &place.spot, house, place.here, time, &Default::default());
     });
-}
-
-/// Where a friend's little igloo is drawn over, for what is mounted on it.
-fn over(house: Rect) -> Rect {
-    let width = house.width() * 0.9;
-    Rect::from_min_size(pos2(house.center().x - width / 2.0, house.bottom() - width * 44.0 / 84.0), vec2(width, width * 44.0 / 84.0))
 }
 
 /// Where a friend's name goes: `roof`, or higher, over all of what stands on
 /// their roof.
 fn name_at(roof: Pos2, house: Rect, spot: &[Decor]) -> Pos2 {
-    let on = spot.iter().flat_map(|d| match d {
-        Decor::Chimney => &[Piece::Pipe][..],
-        Decor::Vane => &[Piece::VanePost, Piece::Fish],
-        Decor::Window => &[Piece::Window { lit: true }],
-        _ => &[],
-    });
-    let top = on.filter_map(|piece| village_art::mounted_top(*piece, over(house))).fold(f32::INFINITY, f32::min);
+    let top = spot.iter().filter_map(|&d| wares::mounted_top(d, house)).fold(f32::INFINITY, f32::min);
     pos2(roof.x, roof.y.min(top - house.width() * 0.05))
 }
 
@@ -327,12 +314,28 @@ pub(super) fn more(ui: &mut egui::Ui, (house, plate): (Rect, usize), rest: &[usi
     picked
 }
 
+/// Where friends' baubles hang on the great spruce, from one to the next.
+const BAUBLES: [(f32, f32); 12] = [
+    (48.0, 28.0),
+    (40.0, 44.0),
+    (56.0, 46.0),
+    (34.0, 66.0),
+    (50.0, 62.0),
+    (64.0, 68.0),
+    (44.0, 54.0),
+    (54.0, 32.0),
+    (34.0, 52.0),
+    (62.0, 52.0),
+    (28.0, 73.0),
+    (57.0, 73.0),
+];
+
 /// A bauble for everyone on the great spruce, drawn in `tree`.
 pub(super) fn baubles(painter: &Painter, tree: Rect, places: &[lineup::Place]) {
-    let [left, top, right, bottom] = village_art::baubles().into_iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, (x, y)| [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]);
+    let [left, top, right, bottom] = BAUBLES.into_iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, (x, y)| [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]);
     // Within the tree's own branches.
     let branches = Rect::from_min_max(tree.lerp_inside(vec2(0.28, 0.24)), tree.lerp_inside(vec2(0.72, 0.8)));
-    for ((x, y), place) in village_art::baubles().into_iter().zip(places) {
+    for ((x, y), place) in BAUBLES.into_iter().zip(places) {
         let at = branches.lerp_inside(vec2((x - left) / (right - left), (y - top) / (bottom - top)));
         let k = tree.width() / 90.0;
         painter.circle_filled(at, 2.6 * k, glow(place).gamma_multiply(0.3));
@@ -354,16 +357,8 @@ mod tests {
             assert_eq!(name_at(roof, house, &[]), roof);
             for d in [Decor::Chimney, Decor::Vane, Decor::Window] {
                 let name = name_at(roof, house, &[d]);
-                let pieces = [Piece::Pipe, Piece::VanePost, Piece::Fish, Piece::Window { lit: true }];
-                let mine: &[Piece] = match d {
-                    Decor::Chimney => &pieces[..1],
-                    Decor::Vane => &pieces[1..3],
-                    _ => &pieces[3..],
-                };
-                for piece in mine {
-                    let top = village_art::mounted_top(*piece, over(house)).unwrap();
-                    assert!(name.y < top, "{d:?} {wide}");
-                }
+                let top = wares::mounted_top(d, house).unwrap();
+                assert!(name.y < top, "{d:?} {wide}");
             }
         }
     }

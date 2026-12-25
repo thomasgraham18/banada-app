@@ -1,6 +1,5 @@
 //! The Snow Market: prices, what is on the stall this week, and buying.
 
-use banada_core::open_games::{shelved, Game};
 use banada_core::pc::days_since_1970;
 use banada_ui::Item;
 
@@ -10,21 +9,15 @@ use super::save::IglooSave;
 pub enum Tab {
     #[default]
     Wear,
+    /// Frames for the buddy's name.
+    Tags,
     Corner,
+    /// For the card tables and the arcade: no longer sold, but whoever has one
+    /// keeps it.
     Games,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 3] = [Tab::Wear, Tab::Corner, Tab::Games];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Tab::Wear => "Wear",
-            Tab::Corner => "Buddy corner",
-            Tab::Games => "Games",
-        }
-    }
-
     /// Everything that goes on this tab, whenever it arrives. A thing's
     /// place in here never changes: new things go at the end.
     pub fn items(self) -> impl Iterator<Item = Item> {
@@ -34,17 +27,13 @@ impl Tab {
     /// What is on it on `today`. This month's thing has its own card, and
     /// joins the tab once bought.
     pub fn listed(self, save: &IglooSave, today: &str) -> Vec<Item> {
-        self.items().filter(|i| save.owned.contains(i) || released(*i, today) && !arrives_in(*i, today) && !for_a_shelved_game(*i)).collect()
+        self.items().filter(|i| save.owned.contains(i) || released(*i, today) && !arrives_in(*i, today) && !retired(*i)).collect()
     }
 }
 
-/// Only of use in a game that is put away: not sold meanwhile.
-fn for_a_shelved_game(item: Item) -> bool {
-    match item {
-        Item::FloeColours => shelved(Game::PolarPulse),
-        Item::RunTrail => shelved(Game::SnowRun),
-        _ => false,
-    }
+/// No longer sold. Whoever has one keeps it, and can go on using it.
+pub fn retired(item: Item) -> bool {
+    matches!(item, Item::TagFrame | Item::CardBacks | Item::IceChips | Item::FloeColours | Item::RunTrail)
 }
 
 pub fn tab(item: Item) -> Tab {
@@ -59,7 +48,9 @@ pub fn tab(item: Item) -> Tab {
         | Item::PathLamps
         | Item::FishingHole => Tab::Corner,
         Item::PaperStar | Item::IceRink | Item::Mailbox | Item::Kite | Item::Snowdrops | Item::Campfire => Tab::Corner,
-        Item::FloeColours | Item::CardBacks | Item::RunTrail | Item::TagFrame | Item::IceChips => Tab::Games,
+        Item::FloeColours | Item::CardBacks | Item::RunTrail | Item::IceChips => Tab::Games,
+        // The first frame, no longer sold, and the twelve.
+        _ => Tab::Tags,
     }
 }
 
@@ -88,6 +79,7 @@ pub fn price(item: Item) -> u32 {
         Item::Snowdrops => 600,
         Item::Campfire => 1200,
         Item::IceChips => 350,
+        _ => 250,
     }
 }
 
@@ -108,7 +100,7 @@ pub fn about(item: Item) -> &'static str {
         Item::FloeColours => "Your floe in Polar Pulse in any of the four glows.",
         Item::CardBacks => "Aurora backs on the cards, in Igloo 21 and in Igloo Hold'em.",
         Item::RunTrail => "Your buddy leaves a glowing trail on the ice in Snow Run.",
-        Item::TagFrame => "A neon frame around your buddy's name in the sidebar.",
+        Item::TagFrame => "The first frame there was. Still yours.",
         Item::PaperStar => "Folded from the brightest paper in the igloo. It goes on top. It insists.",
         Item::IceRink => "A patch of perfect ice. Your buddy has opinions about its skating.",
         Item::Mailbox => "For letters. None yet. The flag is up anyway, out of hope.",
@@ -116,6 +108,18 @@ pub fn about(item: Item) -> &'static str {
         Item::Snowdrops => "The first flowers of the year, a little early, like they couldn't wait.",
         Item::Campfire => "A small fire that never melts anything. Good for sitting next to.",
         Item::IceChips => "The chips used at the Igloo Hold'em table, cut from ice. They don't melt.",
+        Item::FrameTactical => "Matte black plate, red corners. No talking.",
+        Item::FrameNightOps => "Seen through the green goggles.",
+        Item::FrameCampfire => "Logs all round and a fire that never goes out.",
+        Item::FrameEightBit => "Insert coin. Player one is ready.",
+        Item::FrameNightDrive => "A sunset that keeps up with you.",
+        Item::FrameDragon => "Castle stone, with one eye open.",
+        Item::FrameHighRoller => "Ivory, gold and four small diamonds.",
+        Item::FrameBuddyCourt => "A crown and a gold rope. Bowing is optional.",
+        Item::FrameKraken => "It is only holding on. Probably.",
+        Item::FrameAurora => "Northern light that will not sit still.",
+        Item::FrameIce => "Cut from the lake, still dripping.",
+        Item::FrameSnow => "A square of the village, snow and all.",
     }
 }
 
@@ -159,12 +163,12 @@ pub fn next_month(today: &str) -> bool {
 /// and others rest, so nothing is ever gone for good. A thing never rests in
 /// the month it arrives.
 fn rests(item: Item, week: u64, today: &str) -> bool {
-    let place = tab(item).items().position(|i| i == item).unwrap_or(0) as u64;
+    let place = tab(item).items().filter(|i| !retired(*i)).position(|i| i == item).unwrap_or(0) as u64;
     place % 4 == week % 4 && !arrives_in(item, today)
 }
 
 pub fn on_the_stall(item: Item, week: u64, today: &str) -> bool {
-    released(item, today) && !rests(item, week, today)
+    released(item, today) && !retired(item) && !rests(item, week, today)
 }
 
 /// Came back this Monday.
@@ -194,9 +198,9 @@ pub fn note_got(save: &mut IglooSave, item: Item, today: &str) {
     }
 }
 
-/// Set it out. A set of dome lights puts the others away.
+/// Set it out. A set of dome lights puts the others away, and so does a frame.
 fn set_out(save: &mut IglooSave, item: Item) {
-    save.out.retain(|i| *i != item && !(item.is_dome_light() && i.is_dome_light()));
+    save.out.retain(|i| *i != item && !(item.is_dome_light() && i.is_dome_light()) && !(item.is_frame() && i.is_frame()));
     save.out.push(item);
 }
 
@@ -223,24 +227,53 @@ mod tests {
         assert_eq!(week_of("2026-12-21"), week_of("2026-12-27"));
         for week in 100..110 {
             let stall = |i: &Item| on_the_stall(*i, week, LATER);
-            assert!(Item::ALL.iter().all(|i| stall(i) || on_the_stall(*i, week + 1, LATER)));
-            for tab in Tab::ALL {
+            assert!(sold().all(|i| stall(&i) || on_the_stall(i, week + 1, LATER)));
+            for tab in [Tab::Wear, Tab::Tags, Tab::Corner] {
                 let count = |f: fn(Item, u64, &str) -> bool| tab.items().filter(|i| f(*i, week, LATER)).count();
                 assert!(count(just_in) >= 1, "something comes back on every tab");
                 assert!(count(on_the_stall) >= 3, "and most of it is there");
-                for (place, item) in tab.items().enumerate() {
+                for (place, item) in tab.items().filter(|i| !retired(*i)).enumerate() {
                     assert_eq!(!stall(&item), place as u64 % 4 == week % 4, "{item:?}");
                     assert_eq!(just_in(item, week, LATER), place as u64 % 4 == (week - 1) % 4, "{item:?}");
                 }
             }
         }
-        for item in Item::ALL {
-            let here = (100..104).filter(|w| on_the_stall(*item, *w, LATER)).count();
+        for item in sold() {
+            let here = (100..104).filter(|w| on_the_stall(item, *w, LATER)).count();
             assert_eq!(here, 3, "{item:?}: three weeks on the stall, one away");
         }
-        // 4 worn, 14 for the corner, 5 for the games.
-        let resting = |week| Item::ALL.iter().filter(|i| !on_the_stall(**i, week, LATER)).count();
-        assert_eq!([resting(100), resting(101), resting(102), resting(103)], [7, 6, 5, 5]);
+        // 4 worn, 12 frames, 14 for the corner.
+        let resting = |week| sold().filter(|i| !on_the_stall(*i, week, LATER)).count();
+        assert_eq!([resting(100), resting(101), resting(102), resting(103)], [8, 8, 7, 7]);
+    }
+
+    fn sold() -> impl Iterator<Item = Item> {
+        Item::ALL.iter().copied().filter(|i| !retired(*i))
+    }
+
+    #[test]
+    fn what_left_the_shop_is_never_sold_and_stays_with_whoever_has_it() {
+        for item in Item::ALL.iter().copied().filter(|i| retired(*i)) {
+            let mut s = IglooSave { shells: 5000u32.into(), ..Default::default() };
+            assert!((100..104).all(|week| !buy(&mut s, item, week, LATER)), "{item:?}");
+            assert!(!tab(item).listed(&s, LATER).contains(&item), "{item:?} is not shown to somebody without it");
+            s.owned.push(item);
+            assert!(tab(item).listed(&s, LATER).contains(&item));
+            toggle(&mut s, item);
+            assert!(s.uses(item), "{item:?} still works");
+        }
+    }
+
+    #[test]
+    fn one_frame_around_the_name_at_a_time() {
+        let mut s = IglooSave { owned: vec![Item::TagFrame, Item::FrameKraken, Item::FrameIce], ..Default::default() };
+        for frame in [Item::TagFrame, Item::FrameKraken, Item::FrameIce, Item::TagFrame] {
+            toggle(&mut s, frame);
+            assert_eq!((s.frame(), s.out.len()), (Some(frame), 1));
+        }
+        toggle(&mut s, Item::TagFrame);
+        assert_eq!(s.frame(), None);
+        assert!(banada_ui::tag_frame::ALL.iter().all(|f| price(*f) == 250 && tab(*f) == Tab::Tags));
     }
 
     #[test]
@@ -316,12 +349,12 @@ mod tests {
         assert!(!buy(&mut s, Item::BowTie, week, LATER), "already here");
         assert!(!buy(&mut s, Item::Sled, week, LATER), "too dear");
         assert_eq!((s.shells, s.owned.as_slice()), (250u32.into(), [Item::BowTie].as_slice()));
-        let away = (0..4).find(|w| !on_the_stall(Item::TagFrame, *w, LATER)).unwrap();
-        assert!(!buy(&mut s, Item::TagFrame, away, LATER), "it rests this week");
-        assert!(buy(&mut s, Item::TagFrame, away + 1, LATER));
-        assert!(s.uses(Item::TagFrame) && s.got_on.is_empty());
-        toggle(&mut s, Item::TagFrame);
-        assert!(!s.uses(Item::TagFrame));
+        let away = (0..4).find(|w| !on_the_stall(Item::FrameTactical, *w, LATER)).unwrap();
+        assert!(!buy(&mut s, Item::FrameTactical, away, LATER), "it rests this week");
+        assert!(buy(&mut s, Item::FrameTactical, away + 1, LATER));
+        assert!(s.uses(Item::FrameTactical) && s.got_on.is_empty());
+        toggle(&mut s, Item::FrameTactical);
+        assert!(!s.uses(Item::FrameTactical));
         toggle(&mut s, Item::Sled);
         assert!(!s.uses(Item::Sled), "not bought");
         s.shells = 2000u32.into();

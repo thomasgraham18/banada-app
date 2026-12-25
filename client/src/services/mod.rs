@@ -247,9 +247,10 @@ pub fn local_date() -> String {
 
 /// Does the player want things to move? Windows' "Animation effects" switch
 /// (Settings, Accessibility, Visual effects).
+/// Elsewhere, for the tests in the real app: off with `BANADA_STILL` set.
 #[cfg(not(windows))]
 pub fn animations_on() -> bool {
-    true
+    std::env::var_os("BANADA_STILL").is_none()
 }
 
 /// Does the player want things to move? Windows' "Animation effects" switch
