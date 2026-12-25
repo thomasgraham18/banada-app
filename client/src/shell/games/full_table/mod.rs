@@ -14,6 +14,7 @@ mod auras;
 mod cards;
 pub(super) mod chips;
 mod draw;
+pub(super) mod emotes;
 pub(super) mod drag;
 pub(super) mod flights;
 pub(super) mod ice;

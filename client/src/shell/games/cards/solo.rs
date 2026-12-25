@@ -47,6 +47,8 @@ pub(super) struct Solo {
     /// A bet was dealt and not yet put back for the next hand.
     owes: bool,
     scene: ft::Scene,
+    /// The emote wheel, and what your buddy does when asked.
+    pub emotes: ft::emotes::Emotes,
     /// The table as last laid out: where a tip flies.
     places: Option<Places>,
     /// The shoe's last swap, or the one going on.
@@ -92,6 +94,7 @@ impl Default for Solo {
             third: super::third_now(),
             owes: false,
             scene: Default::default(),
+            emotes: Default::default(),
             places: None,
             swap: Default::default(),
             show: None,
