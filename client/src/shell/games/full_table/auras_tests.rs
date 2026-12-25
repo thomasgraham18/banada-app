@@ -170,3 +170,19 @@ fn the_time_it_takes() {
     }
     println!("{:.2} ms a frame", start.elapsed().as_secs_f64() / 600.0 * 1000.0);
 }
+
+/// A win's rings ran over the rim and off the table.
+#[test]
+fn a_rings_light_is_gone_before_the_felts_edge() {
+    for size in [vec2(960.0, 626.0), vec2(1240.0, 900.0), vec2(1920.0, 1045.0), vec2(1080.0, 1500.0), vec2(3440.0, 1405.0)] {
+        let whole = egui::Rect::from_min_size(pos2(0.0, 35.0), size);
+        for p in [Places::long(whole), Places::new(whole)] {
+            let edge = if p.long { super::super::ice::long_outline(&p, 0.0, 0.0) } else { super::super::ice::outline(&p, 0.0, 0.0) };
+            let middle = edge.iter().fold(Vec2::ZERO, |a, at| a + at.to_vec2()) / edge.len() as f32;
+            for at in edge {
+                assert!(on_felt(&p, p.at(at)) < 0.05, "{size:?} {}: {at:?} is {} in", p.long, p.on_felt(at));
+            }
+            assert!(on_felt(&p, p.at(middle.to_pos2())) > 0.99, "{size:?} {}", p.long);
+        }
+    }
+}

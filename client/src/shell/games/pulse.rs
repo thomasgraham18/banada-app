@@ -492,10 +492,10 @@ impl Pulse {
             leave |= kit::small_button(row, "Leave", true);
             if practice && !over {
                 let riding = ride.phase == Phase::Riding;
-                if (kit::small_button(row, "Checkpoint (C)", riding) || key(row, egui::Key::C)) && riding {
+                if (kit::small_button_keyed(row, "Checkpoint", "C", riding) || key(row, egui::Key::C)) && riding {
                     ride.lanterns.push(ride.world.clone());
                 }
-                if kit::small_button(row, "Remove (X)", !ride.lanterns.is_empty()) || key(row, egui::Key::X) {
+                if kit::small_button_keyed(row, "Remove", "X", !ride.lanterns.is_empty()) || key(row, egui::Key::X) {
                     ride.lanterns.pop();
                 }
             }
@@ -509,7 +509,7 @@ impl Pulse {
                 }
             }
             let muted = desk.igloo.get().muted;
-            if kit::small_button(row, if muted { "Sound on (M)" } else { "Sound off (M)" }, true) || key(row, egui::Key::M) {
+            if kit::small_button_keyed(row, if muted { "Sound on" } else { "Sound off" }, "M", true) || key(row, egui::Key::M) {
                 self.mute(!muted, row.ctx(), desk);
             }
         });

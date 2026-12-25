@@ -546,7 +546,11 @@ pub fn paint_face_covered(painter: &Painter, rect: Rect, look: &Look, rank: &str
 /// and bottom left corners as they are seen. `None` for the plain deck.
 pub fn back_on(ctx: &Context, look: &Look, [tl, tr, bl]: [Pos2; 3]) -> Option<Shape> {
     let deck = look.deck?;
-    let texture = sprite::pixels_texture(ctx, &format!("deck/{}/back-on", deck.word()), [168, 236], |size| back_pixels(deck, size))?;
+    // As many pixels as it covers, in steps: a large picture on a small card is all specks.
+    let across = ((tr - tl).length() * (bl - tl).length() * VIEW[2] / VIEW[3]).sqrt() * ctx.pixels_per_point();
+    let wide = ((across / 8.0).ceil() as u32 * 8).clamp(16, 336);
+    let size = [wide, (wide as f32 * VIEW[3] / VIEW[2]).round() as u32];
+    let texture = sprite::pixels_texture(ctx, &format!("deck/{}/back-on/{wide}", deck.word()), size, |size| back_pixels(deck, size))?;
     let mut mesh = Mesh::with_texture(texture.id());
     for (pos, uv) in [(tl, pos2(0.0, 0.0)), (tr, pos2(1.0, 0.0)), (tr + (bl - tl), pos2(1.0, 1.0)), (bl, pos2(0.0, 1.0))] {
         mesh.vertices.push(Vertex { pos, uv, color: Color32::WHITE });

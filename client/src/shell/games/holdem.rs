@@ -6,7 +6,7 @@
 
 mod friends;
 mod lesson;
-mod lines;
+pub(super) mod lines;
 mod lobby;
 mod solo;
 mod table;
@@ -219,6 +219,8 @@ fn rules_with(turn: Option<&str>, prizes: String) -> Vec<(String, String)> {
         ("Blinds", format!("The two after the dealer button put chips in first. They rise every {HANDS_A_LEVEL} hands.")),
         ("The game", table::says::start()),
         ("Prizes", prizes),
+        ("Keys", "1 to 5 pick up a chip, and the same number again puts it in your ring. S check or fold, W call, D raise, Space to go on.".to_owned()),
+        ("", "Your raise: Z undo, C clear, X ×2, A half the pot, Q the pot, F all in. H your hands, E Ask Mr. Walrus, V show your cards.".to_owned()),
     ]);
     all.into_iter().map(|(name, what)| (name.to_owned(), what)).collect()
 }
