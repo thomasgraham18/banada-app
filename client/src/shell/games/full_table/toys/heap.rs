@@ -212,7 +212,7 @@ pub struct Heap {
     pub piles: Vec<Pile>,
     pub air: Vec<Loose>,
     pub held: Option<Held>,
-    walls: Walls,
+    pub(super) walls: Walls,
     /// Where chips have run into the edge of your felt and how fast (chip
     /// widths a second), till it is shown.
     bumps: Vec<(Pos2, f32)>,
