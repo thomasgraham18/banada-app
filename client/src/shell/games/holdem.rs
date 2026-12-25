@@ -12,6 +12,7 @@ mod lesson;
 mod lines;
 mod lobby;
 mod solo;
+mod table;
 mod words;
 
 use super::{
