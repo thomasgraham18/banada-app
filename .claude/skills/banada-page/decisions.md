@@ -26,6 +26,7 @@ Dates are Halifax time, December 2026. This is what Thomas decided, not what is 
 | A short tip is centred with even space all round | 24 | |
 | Whatever Mr. Walrus says, anywhere in the app, is written in the same lettering as the "Ask Mr. Walrus" button. Only the lettering is the same: the button itself, which tells you your best move, is only at the blackjack table (#317) | 24 | |
 | Nothing half-finished is visible to friends | 24 | |
+| The mouse is a white pixel mitten: it points, opens over what you can pick up, closes when you hold it. The open one hangs low, so a chip's number stays readable. Settings > Look turns it off | 25 | Windows' own mouse, and its four arrows over chips |
 
 ## Home and the sidebar
 
