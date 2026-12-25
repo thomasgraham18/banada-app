@@ -40,7 +40,7 @@ impl Choice {
 
     /// Ridden alone.
     pub fn alone(self) -> bool {
-        matches!(self, Choice::Page(Page::PolarPulse | Page::SnowRun))
+        matches!(self, Choice::Page(Page::Plinko | Page::PolarPulse | Page::SnowRun))
     }
 
     /// What it is, in a sentence under the table.
@@ -49,6 +49,7 @@ impl Choice {
             Choice::Table(game) => look_of(game).map_or("", |l| l.about),
             Choice::Page(Page::Igloo21) => "Get closer to 21 than Mr. Walrus, without going over.",
             Choice::Page(Page::Holdem) => "The best five cards take the pot. Bluffing allowed.",
+            Choice::Page(Page::Plinko) => "Drop a chip down the ice and see where it lands.",
             Choice::Page(Page::PolarPulse) => "Ride the beat over the ice, as far as it goes.",
             Choice::Page(Page::SnowRun) => "Slide as far as you can, and jump what's in the way.",
             Choice::Page(_) => "",
@@ -91,10 +92,11 @@ impl Filter {
 }
 
 /// The order they stand in. A game not named here goes to the end.
-const ORDER: [Choice; 12] = [
+const ORDER: [Choice; 13] = [
     Choice::Page(Page::Igloo21),
     Choice::Table(NightGame::Igloo21),
     Choice::Page(Page::Holdem),
+    Choice::Page(Page::Plinko),
     Choice::Table(NightGame::Chess),
     Choice::Table(NightGame::FourInARow),
     Choice::Table(NightGame::Fleet),
@@ -112,6 +114,7 @@ fn tile(choice: Choice) -> Option<Tile> {
             let (name, picture): (_, Picture) = match page {
                 Page::Igloo21 => ("Igloo 21", pictures::igloo21),
                 Page::Holdem => ("Igloo Hold'em", pictures::holdem),
+                Page::Plinko => ("Plinko", pictures::plinko),
                 Page::PolarPulse => ("Polar Pulse", pictures::polar_pulse),
                 Page::SnowRun => ("Snow Run", pictures::snow_run),
                 _ => return None,
@@ -139,14 +142,15 @@ pub fn shelf() -> Vec<Tile> {
     ORDER.into_iter().chain(others).filter_map(tile).collect()
 }
 
-/// Tiles of games that are held back aren't there at all.
-pub fn shown(held: &BTreeSet<NightGame>, filter: Filter) -> Vec<Tile> {
+/// Tiles of games that are held back aren't there at all. `plinko`: the owner
+/// has opened it to this player (it is no table game, so not in `held`).
+pub fn shown(held: &BTreeSet<NightGame>, plinko: bool, filter: Filter) -> Vec<Tile> {
     let mut tiles = shelf();
     tiles.retain(|t| {
         filter.shows(t.choice)
             && match t.choice {
                 Choice::Table(game) => !held.contains(&game),
-                Choice::Page(page) => !shelved_page(page),
+                Choice::Page(page) => !shelved_page(page) && (plinko || page != Page::Plinko),
             }
     });
     tiles
@@ -232,6 +236,7 @@ fn block(choice: Choice) -> Option<Sticker> {
     match choice {
         Choice::Page(Page::Igloo21) => Some(Sticker::Igloo21),
         Choice::Page(Page::Holdem) => Some(Sticker::Holdem),
+        Choice::Page(Page::Plinko) => Some(Sticker::Plinko),
         Choice::Table(NightGame::Igloo21) => Some(Sticker::Igloo21Pot),
         _ => None,
     }
@@ -415,7 +420,7 @@ mod tests {
             assert!(tiles.iter().any(|t| t.choice == Choice::Table(kind.game)), "{}", kind.name);
         }
         // The owner's order (2026-12-24), then the ones put away.
-        let names: Vec<&str> = shown(&BTreeSet::new(), Filter::All).iter().map(|t| t.name).take(4).collect();
+        let names: Vec<&str> = shown(&BTreeSet::new(), false, Filter::All).iter().map(|t| t.name).take(4).collect();
         assert_eq!(names, ["Igloo 21", "Igloo 21 for the pot", "Igloo Hold'em", "Kings of the Ice"]);
     }
 
@@ -439,14 +444,26 @@ mod tests {
     #[test]
     fn held_and_shelved_games_are_not_there() {
         let held = BTreeSet::from([NightGame::Chess]);
-        let all = shown(&held, Filter::All);
+        let all = shown(&held, false, Filter::All);
         assert!(all.iter().all(|t| t.choice != Choice::Table(NightGame::Chess)));
         // Both games ridden alone are put away.
-        assert!(shown(&held, Filter::Solo).is_empty());
-        assert_eq!(shown(&held, Filter::Table).len(), all.len());
-        let real = shown(&banada_core::open_games::Closed::default().shelve().held, Filter::All);
-        for gone in ["The Walrus's Cut", "Cold Bluff", "Snow Doodle", "Snowballs", "Doodles", "Polar Pulse", "Snow Run", "Kings of the Ice", "Icefall", "Under the Ice", "Whiteout"] {
+        assert!(shown(&held, false, Filter::Solo).is_empty());
+        assert_eq!(shown(&held, false, Filter::Table).len(), all.len());
+        let real = shown(&banada_core::open_games::Closed::default().shelve().held, false, Filter::All);
+        for gone in ["The Walrus's Cut", "Cold Bluff", "Snow Doodle", "Snowballs", "Doodles", "Polar Pulse", "Snow Run", "Kings of the Ice", "Icefall", "Under the Ice", "Whiteout", "Plinko"] {
             assert!(real.iter().all(|t| t.name != gone), "{gone}");
         }
+    }
+
+    #[test]
+    fn plinko_is_on_the_shelf_only_once_opened() {
+        let held = banada_core::open_games::Closed::at_first().held;
+        let names = |plinko, filter| shown(&held, plinko, filter).iter().map(|t| t.name).collect::<Vec<_>>();
+        assert!(!names(false, Filter::All).contains(&"Plinko"));
+        let all = names(true, Filter::All);
+        let holdem = all.iter().position(|n| *n == "Igloo Hold'em").unwrap();
+        assert_eq!(all[holdem + 1], "Plinko");
+        assert_eq!(names(true, Filter::Solo), ["Plinko"]);
+        assert!(!names(true, Filter::Table).contains(&"Plinko"));
     }
 }

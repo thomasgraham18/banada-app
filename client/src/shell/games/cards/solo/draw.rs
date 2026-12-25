@@ -372,15 +372,15 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     let read = solo.read(save);
     solo.scene.burn(ui, places, &read);
     for at in (0..3).filter(|&at| at == MIDDLE || bets.on[at].main > 0) {
-        // In a small window your stack burns up to the left hand's first arc.
-        for (i, &side) in bets.on[at].sides.iter().enumerate().take(2).skip(usize::from(at != 0 || !places.small)) {
+        // Bets and your stack burn up to the names round them.
+        for (i, &side) in bets.on[at].sides.iter().enumerate() {
             spot::name_over(ui.painter(), places, &solo.scene, places.ring(place_at(at)), i, SideKind::slots(third)[i].name(), side > 0);
         }
     }
 
     // The one button.
     let total = bets.total();
-    let words = if total == 0 { "Deal".to_owned() } else { format!("Deal {}", short(total)) };
+    let words = if total == 0 { "Deal".to_owned() } else { format!("Deal {}", money.whole(total)) };
     let cant = match () {
         _ if bets.mains() == 0 && empty => Some("your purse is empty".to_owned()),
         _ if bets.mains() == 0 => Some(String::new()),

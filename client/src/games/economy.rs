@@ -246,12 +246,18 @@ const BET_SHARE: u64 = 5;
 /// never under 200 shells. Asked between rounds only: a round keeps the chip
 /// it was dealt with.
 pub fn bet_unit(save: &IglooSave) -> Shells {
+    unit_with(save, save.shells)
+}
+
+/// The same, were `purse` what there is: Plinko's winnings still in the air
+/// don't count yet, or the chips would give them away.
+pub fn unit_with(save: &IglooSave, purse: Shells) -> Shells {
     #[cfg(feature = "ui-testing")]
     if let Some(unit) = *TEST_UNIT.lock().unwrap_or_else(|e| e.into_inner()) {
         return unit;
     }
     let village = two_figures(bricks::minutes_of_work(save, 60).div_rem(u64::from(MAX_BET)).0);
-    village.min(affordable(save.shells, save.last_chip)).max(purse_chip(save.shells, save.last_chip))
+    village.min(affordable(purse, save.last_chip)).max(purse_chip(purse, save.last_chip))
 }
 
 /// The most the village may make a chip: a hundredth of the purse, so that it

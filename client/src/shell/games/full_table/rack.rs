@@ -790,4 +790,35 @@ mod corner_tests {
             }
         }
     }
+
+    /// Why ×2 and Max are greyed stands inside their keys, at every size.
+    #[test]
+    fn what_a_greyed_key_says_stays_on_it() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        for (w, h) in [(960.0, 660.0), (1280.0, 720.0), (1280.0, 800.0), (1366.0, 768.0), (1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+            let room = Rect::from_min_size(pos2(0.0, 36.0), vec2(w, h - 36.0));
+            for places in [Places::long(room), Places::friends(room)] {
+                let look = RackButtons { enabled: [false; 4], double_name: "Double your bet", max_name: "The most", whys: ["at the top", "too few"] };
+                let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(w, h))), ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| {
+                    rack_buttons(ui, &places, &look);
+                });
+                out.textures_delta.clear();
+                let mut said = 0;
+                for shape in &out.shapes {
+                    let Shape::Text(text) = &shape.shape else { continue };
+                    if !["at the top", "too few"].contains(&text.galley.text()) {
+                        continue;
+                    }
+                    said += 1;
+                    let words = text.galley.rect.translate(text.pos.to_vec2());
+                    let keys = places.rack_buttons();
+                    let on = keys.iter().any(|k| places.area(*k).expand(1.0).contains_rect(words));
+                    assert!(on, "{w}x{h}: {:?} {words:?} off its key", text.galley.text());
+                }
+                assert_eq!(said, 2, "{w}x{h}");
+            }
+        }
+    }
 }

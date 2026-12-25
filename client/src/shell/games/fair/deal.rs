@@ -40,7 +40,11 @@ impl Fair {
         let painter = ui.painter().clone();
         let running = self.run.as_ref().is_some_and(|r| !r.over);
         fit.label(&painter, x, y + 8.0, Align::Min, 16.0, kit::accent(), "Simulate it yourself");
-        let sizes = SIZES.map(|(_, name, shown)| (name, shown, None));
+        let drops = self.game == Game::Plinko;
+        let mut sizes = SIZES.map(|(_, name, shown)| (name, shown, None));
+        if drops {
+            sizes.iter_mut().zip(DROPS).for_each(|(size, name)| size.0 = name);
+        }
         if let Some(i) = tabs(ui, fit, fit.rect(x, y + 36.0, wide.min(520.0), 52.0), &sizes, self.size, !running) {
             self.size = i;
         }
@@ -57,7 +61,7 @@ impl Fair {
 
         let mut y = y + 208.0;
         if self.run.is_none() {
-            y = note(fit, &painter, x, y, wide, pal::muted(), "Type a number to get the same cards as somebody else, or leave it empty.") + 16.0;
+            y = note(fit, &painter, x, y, wide, pal::muted(), if drops { "Type a number to get the same drops as somebody else, or leave it empty." } else { "Type a number to get the same cards as somebody else, or leave it empty." }) + 16.0;
         }
         let word = if running { "Stop" } else { "Start" };
         let parts = [Part::Words(word)];
@@ -78,9 +82,9 @@ impl Fair {
         let done = self.run.as_ref().map_or(0.0, |r| part(r.tally.hands(), r.target) as f32);
         fit.progress(&painter, fit.rect(x, y, wide, 6.0), done, kit::accent());
         y += 26.0;
-        y = note(fit, &painter, x, y, wide, pal::text(), "Your PC deals the hands itself, with play money. Your shells and your numbers stay as they are.");
+        y = note(fit, &painter, x, y, wide, pal::text(), if drops { "Your PC drops the chips itself, with play money. Your shells and your arch stay as they are." } else { "Your PC deals the hands itself, with play money. Your shells and your numbers stay as they are." });
         if let Some(run) = &self.run {
-            let words = format!("Start number {}: same number, same cards.", run.seed);
+            let words = format!("Start number {}: same number, same {}.", run.seed, if drops { "drops" } else { "cards" });
             y = note(fit, &painter, x, y + 16.0, wide, pal::warm_white(), &words);
         }
         y
@@ -91,6 +95,7 @@ impl Fair {
         match self.game {
             Game::Twentyone => ("Share of hands won, as more hands are played", math().won),
             Game::Holdem => ("Share of hands that end as one pair, as more hands are played", part(HOLDEM_MADE[1], HOLDEM_TOTAL)),
+            Game::Plinko => ("Share of drops in the middle slot, as more chips are dropped", part(odds::plinko_ways(6), 4096)),
         }
     }
 
@@ -109,7 +114,8 @@ impl Fair {
                 _ if done >= run.target => "Done",
                 _ => "Stopped",
             };
-            let words = format!("{state} · {} of {} hands", count(done), count(run.target));
+            let unit = if self.game == Game::Plinko { "drops" } else { "hands" };
+            let words = format!("{state} · {} of {} {unit}", count(done), count(run.target));
             fit.words(&painter, x + wide, top, Align::Max, mono_bold, 17.0, 0.0, pal::warm_white(), wide * 0.36, &words);
         }
         top += 36.0;
@@ -153,7 +159,8 @@ impl Fair {
         if let Some(pointer) = response.hover_pos() {
             if let Some(&(hands, share)) = shown.iter().min_by(|a, b| (at_x(a.0) - pointer.x).abs().total_cmp(&(at_x(b.0) - pointer.x).abs())) {
                 painter.circle_stroke(pos2(at_x(hands), at_y(share)), fit.len(10.0).max(4.0), Stroke::new(1.5, pal::warm_white()));
-                response.tip_at_pointer(format!("{} hands: {}. The math: {}.", count(hands), percent(share), percent(math)));
+                let unit = if self.game == Game::Plinko { "drops" } else { "hands" };
+                response.tip_at_pointer(format!("{} {unit}: {}. The math: {}.", count(hands), percent(share), percent(math)));
             }
         }
         top + tall
@@ -163,9 +170,9 @@ impl Fair {
     fn figure_rows(&self, small: bool) -> usize {
         match (self.game, small) {
             (Game::Twentyone, false) => 2,
-            (Game::Holdem, false) => 3,
+            (Game::Holdem | Game::Plinko, false) => 3,
             (Game::Twentyone, true) => 3,
-            (Game::Holdem, true) => 4,
+            (Game::Holdem | Game::Plinko, true) => 4,
         }
     }
 
@@ -176,15 +183,19 @@ impl Fair {
         let rows = match self.run.as_ref().map(|r| r.tally) {
             Some(Tally::Twentyone(t)) => rows21(&[&math21, &|i| sim21(&t, i)]),
             Some(Tally::Holdem(h)) => rows_holdem(&[&math_holdem, &|i| sim_holdem(&h, i)]),
+            Some(Tally::Plinko(p)) => plinko::rows(&[&plinko::math, &|i| plinko::sim(&p, i)]),
             None => match self.game {
                 Game::Twentyone => rows21(&[&math21, &|_| None]),
                 Game::Holdem => rows_holdem(&[&math_holdem, &|_| None]),
+                Game::Plinko => plinko::rows(&[&plinko::math, &|_| None]),
             },
         };
         // Shells back per 100, or the share that ends as one pair.
+        // Plinko: shells back per 100 of one drop.
         let large = match self.game {
             Game::Twentyone => rows.len() - 1,
             Game::Holdem => 1,
+            Game::Plinko => plinko::LARGE,
         };
         let columns = if small { 3 } else { 4 };
         let gap = 24.0;

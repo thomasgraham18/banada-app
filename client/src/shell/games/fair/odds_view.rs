@@ -172,6 +172,7 @@ impl Fair {
         };
         let simulated = format!("Simulated: 20 million hands of each, played on {} with the game's own dealing code.", date_of(odds::SIM_DATE));
         match self.game {
+            Game::Plinko => plinko::odds_view(ui, fit, area, small),
             Game::Twentyone => {
                 let mut mine = stats::Twentyone::default();
                 for t in [&counted.twentyone.solo, &counted.twentyone.daily, &counted.twentyone.friends, &counted.twentyone.pot] {

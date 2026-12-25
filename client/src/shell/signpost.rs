@@ -124,7 +124,7 @@ fn stands_under(page: Page, id: &str) -> Under {
     match page {
         Page::Home => Under::Home,
         Page::Buddy | Page::Pantry | Page::SnowMarket | Page::Levels => Under::Buddy,
-        Page::GameNight | Page::Fair | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::SnowRun | Page::Bricks => Under::Games,
+        Page::GameNight | Page::Fair | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::SnowRun | Page::Bricks | Page::Plinko => Under::Games,
         Page::Activity => Under::Activity,
         // Opened from Settings > This PC.
         Page::Settings | Page::CheckPc | Page::Space | Page::Hours => Under::Settings,
