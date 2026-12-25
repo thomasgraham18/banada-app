@@ -434,8 +434,9 @@ fn purse_sizes(stage: &Stage) -> purse::Sizes {
         digits: mono(digits),
         // One small line rather than two.
         least: LEAST_LABEL,
-        label: mono(stage.label(13.0)),
-        spacing: stage.pick(0.12, 0.02),
+        // Never larger than the number under it.
+        label: mono(stage.pick(stage.label(13.0), LEAST_LABEL)),
+        spacing: stage.pick(0.12, 0.06),
         count: mono(tall * 0.62),
         shell: digits * 0.95,
         treat: tall,

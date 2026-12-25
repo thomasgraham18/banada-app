@@ -304,6 +304,9 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
     clicked
 }
 
+/// How far a quiet key's edge hangs under its place (units).
+pub(in crate::shell::games) const KEY_EDGE: f32 = 5.0;
+
 /// A quiet key in `rect` (units): a key like the moves' with no light round it
 /// and, when greyed, why under its name.
 fn quiet_key(ui: &mut egui::Ui, places: &Places, rect: Rect, face: &str, why: &str, name: &str, enabled: bool) -> bool {
@@ -311,7 +314,7 @@ fn quiet_key(ui: &mut egui::Ui, places: &Places, rect: Rect, face: &str, why: &s
     let response = kit::cursor::over_key(press(ui, id(("out", name)), area, name, enabled), enabled);
     let round = places.len(places.pick(13.0, 11.0));
     let dead = Some(rgb(0x333b63));
-    let key = keys::Key { rect: area, round, depth: places.len(5.0), edge: places.len(2.0).max(1.0), color: rgb(0x8b97c6), lit: keys::Lit::None, enabled, dead, fill: cap() };
+    let key = keys::Key { rect: area, round, depth: places.len(KEY_EDGE), edge: places.len(2.0).max(1.0), color: rgb(0x8b97c6), lit: keys::Lit::None, enabled, dead, fill: cap() };
     let shown = key.paint(ui, places.s, &response, id(("out-lit", name)));
     let painter = ui.painter();
     let color = if enabled { rgb(0x8b97c6) } else { rgb(0x69739e) };
