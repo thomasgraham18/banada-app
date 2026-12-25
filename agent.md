@@ -513,6 +513,8 @@ The overlap report can list wrapped text whose boxes cross though nothing on scr
 
 ## 8. Gotchas
 - **Never run `cargo fmt`:** the repo isn't rustfmt-formatted, and it rewrites dozens of files.
+- **The mouse pointer:** say what a thing is (`PointingHand`, `Grab`, `Grabbing`, `kit::cursor::over_key` for a key that can be off) and
+  nothing else; `ui/src/cursor.rs` turns that into the mitten or Windows' own. Never call `set_cursor_image` in a screen.
 - **Frameless window:** with `with_decorations(false)` Windows gives no resize border, so
   `window::resize_edges` must run last each frame (on top of everything). Background
   computer-use clicks don't reach the egui window; on-screen checks need full control.

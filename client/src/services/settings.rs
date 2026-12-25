@@ -521,6 +521,8 @@ pub struct Settings {
     pub card_volume: Option<u8>,
     /// No tap on the buttons. Its volume is `card_volume`.
     pub skip_clicks: bool,
+    /// Windows' own mouse pointer, not the mitten.
+    pub skip_mitten: bool,
     /// No music at the card tables.
     pub skip_table_music: bool,
     /// Its volume's notch, as for the cards.
@@ -690,6 +692,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         skip_card_sounds: take(&mut fields, "skip_card_sounds"),
         card_volume: take(&mut fields, "card_volume"),
         skip_clicks: take(&mut fields, "skip_clicks"),
+        skip_mitten: take(&mut fields, "skip_mitten"),
         skip_table_music: take(&mut fields, "skip_table_music"),
         music_volume: take(&mut fields, "music_volume"),
         pause_music: take(&mut fields, "pause_music"),

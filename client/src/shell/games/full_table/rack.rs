@@ -229,6 +229,9 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
         // Only the chip itself is it, not its square's corners.
         let near = |p: Option<Pos2>| p.is_none_or(|p| p.distance(centre) <= d / 2.0 + 1.0);
         let over = enabled && response.hovered() && near(response.hover_pos());
+        if over {
+            ui.ctx().set_cursor_icon(if shut { CursorIcon::NotAllowed } else { CursorIcon::Grab });
+        }
         let shows = over || response.has_focus();
         let peek = scene.motion.glide(motion::key("peek", i), pos2(if shows { 1.0 } else { 0.0 }, 0.0), 0.18, draw::EASE).x;
         let down = over && response.is_pointer_button_down_on();
@@ -294,7 +297,7 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
 /// and, when greyed, why under its name.
 fn quiet_key(ui: &mut egui::Ui, places: &Places, rect: Rect, face: &str, why: &str, name: &str, enabled: bool) -> bool {
     let area = places.area(rect);
-    let response = press(ui, id(("out", name)), area, name, enabled);
+    let response = kit::cursor::over_key(press(ui, id(("out", name)), area, name, enabled), enabled);
     let round = places.len(places.pick(13.0, 11.0));
     let dead = Some(rgb(0x333b63));
     let key = keys::Key { rect: area, round, depth: places.len(5.0), edge: places.len(2.0).max(1.0), color: rgb(0x8b97c6), lit: keys::Lit::None, enabled, dead, fill: cap() };
@@ -424,7 +427,7 @@ pub(in crate::shell::games) fn next(ui: &mut egui::Ui, places: &Places, rect: Re
 #[allow(clippy::too_many_arguments)]
 fn filled(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str, under: &str, letter: &str, quiet: bool, enabled: bool) -> bool {
     let area = places.area(rect);
-    let response = press(ui, id("coral"), area, words, enabled);
+    let response = kit::cursor::over_key(press(ui, id("coral"), area, words, enabled), enabled);
     let p = if enabled { kit::feel::press(ui, &response).clamp(-0.3, 1.0) } else { 0.0 };
     let depth = places.len(6.0);
     let shown = area.translate(vec2(0.0, depth * p));
