@@ -1,0 +1,4 @@
+# Recordings that may never be in a build again, by checksum (sha256): client/build.rs and
+# scripts/release-now.ps1 stop when one is in the sounds folder. One a line: checksum, file, why.
+9aa8fa9dae5e52e8766621854dbcbc1a9800eb6f3f9fdd617e68536912a564cd places/room.ogg the old room at Igloo 21, with the whip crack
+4dbc4284ef86340b4818cd210ab4eaa8b6fe3e4c7413b07db4d9eb024cb901b0 places/campfire.ogg the old campfire on Home, with the whip crack

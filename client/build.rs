@@ -5,15 +5,37 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use sha2::{Digest, Sha256};
+
 /// Writes `places.rs`: the recordings found in `BANADA_SOUNDS`, or else in the
 /// release PC's `Documents\banada-workspace\sounds`. Without them (a clone,
 /// GitHub's checks) the app is built the same and stays quiet.
 fn pack_sounds() {
     let folder = sounds_folder();
+    refuse_old(folder.as_deref());
     pack_places(folder.as_deref());
     pack_voices(folder.as_deref());
     pack_music(folder.as_deref());
     pack_igloo21(folder.as_deref());
+}
+
+/// Stops the build when a recording that was taken out for good
+/// (`old-sounds.txt`) lies in the sounds folder again: it would be packed in
+/// without a word.
+fn refuse_old(folder: Option<&Path>) {
+    println!("cargo:rerun-if-changed=old-sounds.txt");
+    let list = fs::read_to_string("old-sounds.txt").expect("client/old-sounds.txt is missing");
+    for line in list.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        let mut parts = line.splitn(3, ' ');
+        let (Some(sum), Some(file), Some(why)) = (parts.next(), parts.next(), parts.next()) else {
+            panic!("client/old-sounds.txt: can't read this line: {line}");
+        };
+        let Some(path) = folder.map(|f| f.join(file)).filter(|p| p.is_file()) else { continue };
+        println!("cargo:rerun-if-changed={}", path.display());
+        let bytes = fs::read(&path).unwrap_or_else(|e| panic!("can't read {}: {e}", path.display()));
+        let found: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+        assert!(found != sum, "\n\n{} is {why}. It may not be in a build again: put the new recording in its place.\n", path.display());
+    }
 }
 
 /// `igloo21.rs`: every `igloo21/*.ogg` there is, by its name.
