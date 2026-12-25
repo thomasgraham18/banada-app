@@ -240,7 +240,7 @@ impl Requests {
             None => {}
             Some(titles) if titles.is_empty() => {
                 ui.add_space(size.px(36.0));
-                pieces::nothing(ui, size, Sticker::IconCheck, "Nothing by that name", "Check the spelling, or try the original title.");
+                pieces::nothing(ui, size, Sticker::SignMovies, "Nothing by that name", "Check the spelling, or try the original title.");
                 ui.add_space(size.px(60.0));
             }
             Some(titles) => {
@@ -262,7 +262,7 @@ impl Requests {
         let find = if typed { size.px(110.0) } else { 0.0 };
         let gap = size.px(24.0);
         let width = ui.available_width();
-        let beside = width - strip - gap - find >= size.px(230.0);
+        let beside = width - strip - gap - find >= size.px(260.0);
         let field = if beside { width - strip - gap - find } else { width - find };
         let mut picked = None;
         ui.horizontal(|ui| {
@@ -332,14 +332,12 @@ impl Requests {
     fn mine_list(&mut self, ui: &mut egui::Ui, size: Size, action: &mut Option<Action>) {
         pieces::label(ui, size, "Your requests");
         let owner = self.owner_name();
-        let today = services::local_date();
         let posters = &mut self.posters;
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = size.px(2.0);
             for named in &self.mine {
                 let r = &named.request;
-                let date = files::date_words(&r.date, &today);
-                let said = if r.seasons.is_empty() { date } else { format!("{} · {date}", capital(&seasons(&r.seasons))) };
+                let said = if r.seasons.is_empty() { String::new() } else { capital(&seasons(&r.seasons)) };
                 let name = named.name.as_deref().unwrap_or("…");
                 ui.push_id(r.id, |ui| {
                     let pressed = request_line(ui, size, |ui| mini_art(ui, size, posters.as_mut(), named), name, &said, |ui| {
@@ -411,14 +409,16 @@ fn request_line(ui: &mut egui::Ui, size: Size, art: impl FnOnce(&mut egui::Ui), 
             right(ui);
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
                 ui.spacing_mut().item_spacing.y = size.px(2.0);
-                let high = size.px(46.0);
+                let high = size.px(if said.is_empty() { 22.0 } else { 46.0 });
                 ui.add_space(((size.px(78.0) - high) / 2.0).max(0.0));
                 let title = RichText::new(name).font(size.font(text_strong, 18.0)).color(kit::pal::text());
                 let response = ui.add(egui::Label::new(title).truncate().sense(Sense::click()).selectable(false));
                 pieces::focus_ring(ui.painter(), size, response.rect, &response);
                 pressed = response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
-                let under = RichText::new(said).font(size.font(text, 15.5)).color(kit::pal::muted());
-                ui.add(egui::Label::new(under).truncate());
+                if !said.is_empty() {
+                    let under = RichText::new(said).font(size.font(text, 15.5)).color(kit::pal::muted());
+                    ui.add(egui::Label::new(under).truncate());
+                }
             });
         });
     });

@@ -64,7 +64,7 @@ pub(super) fn grid(
         if let Some((say, color)) = status {
             let pad = size.fit(egui::Pos2::ZERO).vec(9.0, 2.0);
             let room = wide - size.px(16.0) - 2.0 * pad.x;
-            let galley = fit::line(painter, room.max(1.0), fit::LEAST_TEXT, size.font(mono_bold, 14.5), 0.0, color, say);
+            let galley = fit::line(painter, room.max(1.0), fit::LEAST_TEXT, size.font(mono_bold, 14.5), 0.0, color, &say.to_uppercase());
             let tag = Rect::from_min_size(art.min + Vec2::splat(size.px(8.0)), galley.size() + 2.0 * pad);
             painter.rect_filled(tag, size.px(3.0), kit::look().ground.gamma_multiply(0.92));
             painter.rect_stroke(tag, size.px(3.0), Stroke::new(size.px(1.5).max(1.0), color), StrokeKind::Inside);

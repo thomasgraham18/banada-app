@@ -1076,7 +1076,7 @@ pub fn tag(ui: &mut Ui, size: Size, words: &str, color: Color32) -> Response {
 
 /// `tag` with the square corners of the block pages.
 pub fn tag_square(ui: &mut Ui, size: Size, words: &str, color: Color32) -> Response {
-    tag_cornered(ui, size, words, color, 3.0)
+    tag_cornered(ui, size, &words.to_uppercase(), color, 3.0)
 }
 
 fn tag_cornered(ui: &mut Ui, size: Size, words: &str, color: Color32, corner: f32) -> Response {

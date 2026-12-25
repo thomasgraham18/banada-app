@@ -111,7 +111,7 @@ impl Requests {
                 ui.allocate_ui_with_layout(vec2(info, 0.0), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(info);
                     // Beside a wide stage the words stand level with its middle.
-                    let id = ui.id().with("movie-info");
+                    let id = ui.scope_id().with("movie-info");
                     let last: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
                     if !size.narrow() && last > 0.0 {
                         ui.add_space(((size.px(stand.high) - last) / 2.0).max(0.0));
@@ -151,12 +151,13 @@ impl Requests {
         // The ice it all stands on.
         let (top, high) = stand.slab;
         let slab = Rect::from_min_size(at(0.0, top), vec2(all.width(), size.px(high)));
-        let ice = kit::look().line.lerp_to_gamma(kit::accent(), 0.35);
+        // Ice blue, out of the theme's own cyan and violet.
+        let ice = Color32::from_rgb(kit::accent().r(), kit::pal::violet().g(), kit::accent().b());
         painter.rect_filled(slab.translate(vec2(0.0, size.px(12.0))), radius, blocks::on_ground(ice, 0.18));
         if glow > 0.0 {
             fit::soft(painter, slab, radius, ice.gamma_multiply(0.4 * glow), size.px(18.0), false);
         }
-        painter.rect_filled(slab, radius, blocks::on_ground(ice, 0.3));
+        painter.rect_filled(slab, radius, blocks::on_ground(ice, 0.24));
         let mut x = slab.left() + size.px(46.0);
         while x < slab.right() - size.px(8.0) {
             painter.vline(x, slab.y_range().shrink(size.px(2.0)), Stroke::new(size.px(2.0).max(1.0), blocks::on_ground(ice, 0.45)));
@@ -326,7 +327,7 @@ fn cubes(ui: &mut egui::Ui, size: Size, j: Journey) {
         if i > 0 {
             // From one cube to the next, lit once both are.
             let y = all.top() + hop + cube * CUBE_HIGH / 2.0;
-            let half = ((cell - cube) / 2.0 - size.px(8.0)).max(size.px(4.0));
+            let half = (((cell - cube) / 2.0 - size.px(8.0)) * 0.7).max(size.px(4.0));
             let bar = Rect::from_center_size(pos2(all.left() + cell * i as f32, y), vec2(half * 2.0, size.px(8.0)));
             let lit = j.lit[i] > 0.0 && j.lit[i - 1] > 0.0;
             painter.rect_filled(bar, size.px(2.0), if lit { color } else { blocks::on_ground(kit::look().line, 0.35) });
