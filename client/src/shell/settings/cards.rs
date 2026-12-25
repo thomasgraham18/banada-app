@@ -150,19 +150,21 @@ fn seen_by(ui: &mut egui::Ui, size: Size, desk: &mut Desk) {
         let (title, artist) = desk.around.song.clone().unwrap_or_else(|| ("Night Swim".to_owned(), "Low Lights".to_owned()));
         seen(ui, size, s.share_song && !offline, Sticker::Earmuffs, &title, &artist);
         if !cut(Cut::PackActivity) {
-            seen(ui, size, s.share_pack_activity, Sticker::PlaceDepot, "Updated Banada SMP to 2.0.3", "2 days ago");
+            seen(ui, size, s.share_pack_activity, Sticker::IconUpdates, "Updated Banada SMP to 2.0.3", "2 days ago");
         }
         if !cut(Cut::PcCard) {
-            seen(ui, size, s.share_pc_card, Sticker::TrophyCupGold, "842 out of 1000", "Ryzen 7, RTX 4070, 32 GB, SSD");
+            seen(ui, size, s.share_pc_card, Sticker::IconPc, "842 out of 1000", "Ryzen 7, RTX 4070, 32 GB, SSD");
         }
-        seen(ui, size, !s.skip_games_talk, Sticker::SnowWalrus, "Lost four hands in a row to Kim", "Mr. Walrus, in Thaw & Order");
+        if !cut(Cut::Thaw) {
+            seen(ui, size, !s.skip_games_talk, Sticker::SnowWalrus, "Lost four hands in a row to Kim", "Mr. Walrus, in Thaw & Order");
+        }
         ui.spacing_mut().item_spacing.y = size.px(12.0);
     }
     ui.add_space(size.px(20.0) - ui.spacing().item_spacing.y);
     head(ui, size, "On your Discord profile");
     ui.add_space(size.px(8.0));
     ui.spacing_mut().item_spacing.y = 0.0;
-    seen(ui, size, !s.hide_from_discord, Sticker::IglooAwake, "Playing Banada", "or your Minecraft pack");
+    seen(ui, size, !s.hide_from_discord, Sticker::IconHome, "Playing Banada", "or your Minecraft pack");
     seen(ui, size, s.discord_show_game && !s.hide_from_discord, Sticker::Igloo21, "Playing Balatro", "from Steam");
 }
 
@@ -170,7 +172,7 @@ fn seen_by(ui: &mut egui::Ui, size: Size, desk: &mut Desk) {
 fn newest(ui: &mut egui::Ui, size: Size, desk: &mut Desk) {
     let status = desk.updates.status().clone();
     ui.vertical_centered(|ui| {
-        let what = Sticker::PlaceDepot;
+        let what = Sticker::IconUpdates;
         let high = size.px(190.0).min(ui.available_width() * what.size().y / what.size().x);
         let (rect, _) = ui.allocate_exact_size(vec2(high * what.size().x / what.size().y, high), Sense::hover());
         sticker::paint_in(ui.painter(), rect, what, Default::default());
@@ -252,7 +254,7 @@ fn note(ui: &mut egui::Ui, size: Size, desk: &mut Desk, form: &mut ReportForm) {
     let owner = desk.content.owner().unwrap_or("the person who runs the server").to_owned();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = size.px(18.0);
-        let what = Sticker::Mailbox;
+        let what = Sticker::IconHelp;
         let high = size.px(if size.narrow() { 90.0 } else { 120.0 });
         let (rect, _) = ui.allocate_exact_size(vec2(high * what.size().x / what.size().y, high), Sense::hover());
         sticker::paint_in(ui.painter(), rect, what, Default::default());

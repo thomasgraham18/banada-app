@@ -81,6 +81,8 @@ pub struct Number {
     pub size: f32,
 }
 
+/// Drawn at any size without a flicker.
+const SHARP: TextureOptions = TextureOptions { mipmap_mode: Some(TextureFilter::Linear), ..TextureOptions::LINEAR };
 /// Chips narrower than this many points get the calmer picture, where a set has one.
 const SMALL: f32 = 76.0;
 
@@ -178,14 +180,35 @@ fn texture(ctx: &Context, set: Option<ChipSet>, chip: usize, part: Part, wide: f
         let all: Vec<_> = (0..=BIG).map(|chip| part.of(files::of(set, chip)).map(|webp| s.spawn(move || open(webp, wide)))).collect();
         all.into_iter().map(|one| one?.join().ok()?).collect()
     });
-    let options = TextureOptions { mipmap_mode: Some(TextureFilter::Linear), ..TextureOptions::LINEAR };
     for (chip, picture) in opened.into_iter().enumerate() {
         if let Some(picture) = picture {
-            let made = ctx.load_texture(format!("chip-{part:?}"), picture, options);
+            let made = ctx.load_texture(format!("chip-{part:?}"), picture, SHARP);
             ctx.data_mut(|d| d.insert_temp(id(chip), made));
         }
     }
     kept()
+}
+
+/// The matte black face of a Tactical chip that can't be afforded yet, the same
+/// for every value, its middle at `c` and `r` out. `None` where no pictures are
+/// drawn.
+pub fn classified(painter: &Painter, c: Pos2, r: f32) -> Option<Shape> {
+    let ctx = painter.ctx();
+    if sprite::blank(ctx) {
+        return None;
+    }
+    let wide = ((2.0 * r * ctx.pixels_per_point()).max(1.0) as u32).next_power_of_two().clamp(32, 512);
+    let id = Id::unique(("chip-classified", wide));
+    let kept = ctx.data(|d| d.get_temp::<TextureHandle>(id));
+    let picture = match kept {
+        Some(kept) => kept,
+        None => {
+            let made = ctx.load_texture("chip-classified", open(files::CLASSIFIED, wide)?, SHARP);
+            ctx.data_mut(|d| d.insert_temp(id, made.clone()));
+            made
+        }
+    };
+    Some(oval(picture.id(), c, r, r, 0.0, Color32::WHITE))
 }
 
 /// A picture laid on an oval `turn`ed round its middle.

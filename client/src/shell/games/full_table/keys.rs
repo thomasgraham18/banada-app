@@ -31,13 +31,14 @@ fn flicker(t: f32) -> f32 {
 
 /// Whether a key is one of those that light up.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::shell::games) enum Lit {
+pub(in crate::shell) enum Lit {
     None,
     Comes,
 }
 
-/// One key, in points. Card tables and Brick by Brick press the same one.
-pub(in crate::shell::games) struct Key {
+/// One key, in points. Card tables, Brick by Brick and the simple Banada press
+/// the same one.
+pub(in crate::shell) struct Key {
     pub rect: Rect,
     pub round: f32,
     /// How far the cap stands over its edge.
@@ -113,7 +114,7 @@ impl Key {
 
 /// The stretch of a rounded box's outline that starts `from` of the way round
 /// and covers `long` of it, clockwise.
-fn runner(rect: Rect, round: f32, from: f32, long: f32) -> Vec<Pos2> {
+pub(in crate::shell) fn runner(rect: Rect, round: f32, from: f32, long: f32) -> Vec<Pos2> {
     const CORNER: usize = 6;
     let r = round.min(rect.width() / 2.0).min(rect.height() / 2.0);
     let corners = [

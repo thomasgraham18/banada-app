@@ -112,11 +112,18 @@ fn tile(choice: Choice) -> Option<Tile> {
                 Page::SnowRun => ("Snow Run", "Endless slide, solo", pictures::snow_run),
                 _ => return None,
             };
-            Some(Tile { choice, name, short, color: place_color(page), picture })
+            // The name in its picture's colour.
+            let color = match page {
+                Page::Igloo21 => kit::pal::mint(),
+                Page::Holdem => kit::pal::violet(),
+                _ => place_color(page),
+            };
+            Some(Tile { choice, name, short, color, picture })
         }
         Choice::Table(game) => {
             let (kind, look) = (kind_of(game)?, look_of(game)?);
-            Some(Tile { choice, name: kind.name, short: look.short, color: (look.color)(), picture: look.picture })
+            let color = if game == NightGame::Igloo21 { kit::pal::coral() } else { (look.color)() };
+            Some(Tile { choice, name: kind.name, short: look.short, color, picture: look.picture })
         }
     }
 }

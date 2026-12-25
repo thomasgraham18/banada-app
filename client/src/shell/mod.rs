@@ -1225,9 +1225,10 @@ impl App {
         let words = self.buddy.tray_line(&self.settings.get().buddy.name);
         let shown = self.tray_shows.as_ref();
         if shown.is_none_or(|(d, h, _)| (*d, *h) != (dressed, holding)) {
-            const SIZE: u32 = 32;
-            if let Some(rgba) = kit::buddy::tray_icon(&dressed, holding, SIZE) {
-                tray.set_picture(rgba, SIZE);
+            // As big as Windows shows it, so it isn't made smaller there.
+            let size = (16.0 * ctx.native_pixels_per_point().unwrap_or(1.0)).round().clamp(16.0, 64.0) as u32;
+            if let Some(rgba) = kit::buddy::tray_icon(&dressed, holding, size) {
+                tray.set_picture(rgba, size);
             }
         }
         if shown.is_none_or(|(.., w)| *w != words) {
@@ -1658,7 +1659,7 @@ impl eframe::App for App {
                 let igloo = games.igloo.get();
                 let wake = ctx.clone();
                 let you = buddy::lineup::you(cx.settings.get(), igloo, friends.rides(), || crate::services::pc::card(move || wake.request_repaint()), media.song(), now_secs());
-                nav = buddy.page(ui, cx.settings, friends, igloo, shelf, you).or(nav);
+                nav = buddy.page(ui, cx.settings, friends, igloo, shelf, you, content.owner().unwrap_or("the owner")).or(nav);
             }
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
             Page::GameNight | Page::Fair | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket => {

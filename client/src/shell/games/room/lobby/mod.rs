@@ -30,6 +30,7 @@ use serde_json::Value;
 
 use self::games::{Choice, Filter, Marks, Shelf, Tile};
 use super::{kind_of, now_ms, screens::screen, GameRoom, ME};
+use crate::services::cuts::{cut, Cut};
 use crate::shell::{
     buddy::{self, lineup, shelved_page},
     games::{top_bar, Desk, Page, Purse, Who},
@@ -295,7 +296,11 @@ fn full(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
         y = night_part(room, ui, at, y, width, desk, friends, seen, did) + loose / 2.0;
         // Two units short of the end, or rounding cuts the last card's edge.
         let left = bottom - TOP - y - 2.0;
-        let tall = left.clamp(2.0 * cards::LEAST_ROW + cards::GAP, 2.0 * cards::most_row(width) + cards::GAP);
+        let tall = if cut(Cut::Thaw) {
+            left.clamp(cards::LEAST_ROW, cards::most_row(width))
+        } else {
+            left.clamp(2.0 * cards::LEAST_ROW + cards::GAP, 2.0 * cards::most_row(width) + cards::GAP)
+        };
         card_row(room, ui, at, cards::Place { y, width, height: tall }, seen);
         let spare = (loose + left - tall).max(0.0);
         if (spare - loose).abs() > 1.0 {
