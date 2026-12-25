@@ -40,7 +40,7 @@ fn walls(places: &Places, friends: bool) -> Walls {
         return Walls {
             tidy: strip.max.x,
             parts: vec![strip],
-            off: vec![restack_room(places, strip.min)],
+            off: vec![restack_room(places, strip.min), tray(places)],
             close: !friends,
             edge: edge(places),
         };
@@ -77,6 +77,8 @@ fn walls(places: &Places, friends: bool) -> Walls {
     }
     // And the Restack button.
     off.push(restack_room(places, pos2(left, top)));
+    // And the used cards' spot, with a full pile in it.
+    off.push(tray(places));
     if !friends {
         // The left place's ring and the side bets round it.
         let (ring, r) = (places.ring(Place::Left), places.r);
@@ -104,6 +106,8 @@ fn walls(places: &Places, friends: bool) -> Walls {
     // Among friends at a tall window the column is all but full of friends:
     // the top of the felt is yours too, as far as your own cards after a split.
     if friends && tidy - left < p(200.0, 190.0) {
+        // Past the used cards, up to short of where Mr. Walrus's lie.
+        parts[1].max.x = places.cx - p(145.0, 102.0);
         tidy = parts[1].max.x.max(tidy);
         off.push(own_cards(places));
     }
@@ -148,6 +152,12 @@ fn own_cards(places: &Places) -> Rect {
     all.expand2(vec2(places.pick(12.0, 8.0), places.pick(20.0, 14.0)))
 }
 
+/// The used cards' spot and what rises from it.
+fn tray(places: &Places) -> Rect {
+    let spot = super::super::sweep::spot(places);
+    Rect::from_min_max(spot.min - vec2(0.0, 8.0), spot.max).expand(2.0)
+}
+
 /// The Restack button, in the top left of the stack's room at `corner`.
 fn restack_key(places: &Places, corner: Pos2) -> Rect {
     Rect::from_min_size(corner + vec2(4.0, 4.0), vec2(places.pick(84.0, 64.0), places.pick(26.0, 20.0)))
@@ -182,9 +192,20 @@ fn edge(places: &Places) -> Vec<Pos2> {
 /// and there are many more of them.
 fn chip_size(places: &Places, room: &Walls) -> f32 {
     let full = places.pick(66.0, 46.0) * 0.92;
-    let less = full * 0.7;
-    let few = !places.small && Heap::holds(room, full) < 8;
-    if few && Heap::holds(room, less) > Heap::holds(room, full) { less } else { full }
+    let held = Heap::holds(room, full);
+    if held >= 8 {
+        return full;
+    }
+    // The first smaller size that holds more, and smaller still if that is
+    // not yet a stack.
+    let mut best = (held, full);
+    for k in places.pick([0.7, 0.58], [0.82, 0.74]) {
+        let less = (Heap::holds(room, full * k), full * k);
+        if best.0 < 6 && less.0 > best.0 {
+            best = less;
+        }
+    }
+    best.1
 }
 
 /// Draw the stack worth `owns` table units and let it be played with. Called
@@ -597,6 +618,34 @@ mod tests {
             }
         }
         assert!(found.is_empty(), "{} times\n{}", found.len(), found.join("\n"));
+    }
+
+    #[test]
+    fn no_pile_lies_on_the_used_cards() {
+        let mut found = Vec::new();
+        for w in (830..3500).step_by(30) {
+            for h in (600..1500).step_by(20) {
+                for friends in [false, true] {
+                    let rect = Rect::from_min_size(Pos2::ZERO, vec2(w as f32, h as f32 - 36.0));
+                    let places = if friends { Places::friends(rect) } else { Places::long(rect) };
+                    let d = chip_size(&places, &walls(&places, friends));
+                    let used = crate::shell::games::full_table::sweep::covered(&places);
+                    for owns in [600, 40_000, 1_000_000] {
+                        let mut heap = crate::shell::games::full_table::toys::heap::Heap::default();
+                        heap.lay(&counts(owns), walls(&places, friends), d);
+                        let lift = heap.lift();
+                        for pile in &heap.piles {
+                            let top = pile.at.y - (pile.chips.len() - 1) as f32 * lift - d * 0.34;
+                            let covers = Rect::from_min_max(pos2(pile.at.x - d * 0.51, top), pos2(pile.at.x + d * 0.51, pile.at.y + d * 0.46));
+                            if covers.intersects(used) {
+                                found.push(format!("{w}x{h} friends {friends} owning {owns}: {covers:?} on {used:?}"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(found.is_empty(), "{} {}", found.len(), found[..found.len().min(10)].join("\n"));
     }
 
     /// A million shells is a massive stack at every window, and among friends

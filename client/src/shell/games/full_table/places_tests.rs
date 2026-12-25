@@ -287,3 +287,19 @@ fn no_buddy_stands_on_a_key() {
     }
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
+
+/// The tip button stands clear of the doorway's frame, at every size and
+/// table.
+#[test]
+fn the_tip_button_keeps_clear_of_the_arch() {
+    for w in (700..3500).step_by(10) {
+        for h in (600..1500).step_by(20) {
+            let room = Rect::from_min_size(pos2(0.0, 36.0), vec2(w as f32, h as f32 - 36.0));
+            for p in [Places::long(room), Places::friends(room), Places::poker(room)] {
+                let frame = p.cx - p.arch - p.pick(24.0, 15.0);
+                assert!(p.tip().right() <= frame - 4.0, "{w}x{h}: {:?} against {frame}", p.tip());
+                assert!(p.tip().left() >= p.cx - p.rx, "{w}x{h}: {:?} off the table", p.tip());
+            }
+        }
+    }
+}
