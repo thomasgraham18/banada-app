@@ -28,6 +28,7 @@ pub(super) mod places;
 pub(super) mod rack;
 pub(super) mod shoe;
 pub(super) mod spot;
+mod sweep;
 mod why;
 
 /// How long a refusal is said, in seconds.
@@ -73,9 +74,17 @@ pub(super) enum Clip {
     Pleased,
     /// He looks at the corner of his hidden card.
     Peek,
+    /// His dealing move backwards: the cards come in.
+    Gather,
     /// The rare long look before a deal, which ends in a nod.
     Look,
 }
+
+/// How long he takes to bring the cards in, and the part of his dealing move
+/// (seconds of its own) that plays backwards meanwhile: his arm out to his
+/// discard pile and home again.
+const GATHER: f64 = 0.55;
+const GATHERS: (f64, f64) = (1.29, 0.5);
 
 /// How high his hidden card's lifted corner is, `since` seconds into the look.
 pub(in crate::shell::games) fn lifted(since: f64) -> f32 {
@@ -95,6 +104,7 @@ impl Clip {
             Clip::Pleased => ("pleased", 1.5, 1.0),
             Clip::Peek => ("count", 1.1, 1.0),
             Clip::Look => ("nod", 2.2, 1.0),
+            Clip::Gather => ("deal", GATHER, 1.0),
         }
     }
 }
@@ -137,6 +147,13 @@ pub(super) struct Scene {
     faces: Vec<String>,
     /// How the player's cards look.
     pub look: Look,
+    /// The cards drawn this frame and in the last one, and that frame's time.
+    laid: Vec<sweep::Laid>,
+    lay: Vec<sweep::Laid>,
+    frame: f64,
+    /// The cards on their way off the table, and how many the last sweep took.
+    sweep: sweep::Sweep,
+    swept: usize,
     clip: Clip,
     since: f64,
     now: f64,
@@ -172,6 +189,12 @@ impl Scene {
         (self.flights.moves, self.flights.values) = (moves, values.to_vec());
         self.motion.begin(now, moves);
         self.auras.begin(now);
+        // (A second pass at the same time is the same frame.)
+        if now != self.frame {
+            self.lay = std::mem::take(&mut self.laid);
+            self.frame = now;
+        }
+        self.laid.clear();
     }
 
     /// Something big lands `after` seconds from now: a tiny freeze and a shake.
@@ -217,7 +240,7 @@ impl Scene {
 
     /// Is anything on its way? (Mr. Walrus's breathing aside.)
     pub fn moving(&self) -> bool {
-        self.motion.moving() || self.flights.moving(self.now) || !self.bursts.is_empty() || self.number_moving()
+        self.motion.moving() || self.flights.moving(self.now) || self.sweep.moving(self.now) || !self.bursts.is_empty() || self.number_moving()
     }
 
     /// Mr. Walrus begins a move, from its start even if he is in one.
@@ -225,6 +248,37 @@ impl Scene {
         if self.moves {
             (self.clip, self.since) = (clip, self.now);
         }
+    }
+
+    /// The cards of the last frame leave the table for the discard pile. The
+    /// screen stops drawing them.
+    pub fn sweep(&mut self) {
+        let cards = std::mem::take(&mut self.lay);
+        self.laid.clear();
+        if cards.is_empty() {
+            return;
+        }
+        self.swept = cards.len();
+        if self.moves {
+            self.sweep = sweep::Sweep::new(cards, self.now);
+            self.play(Clip::Gather);
+        }
+    }
+
+    /// The discard pile, `gone` cards out of the shoe and off the table.
+    pub fn discards(&self, painter: &Painter, places: &Places, gone: usize) {
+        sweep::pile(painter, places, &self.look, gone.saturating_sub(self.sweep.flying(self.now)));
+    }
+
+    /// How many cards the last sweep took.
+    pub fn swept(&self) -> usize {
+        self.swept
+    }
+
+    /// A press: what is still on its way takes `within` seconds at most.
+    pub fn compress(&mut self, within: f64) {
+        self.flights.compress(self.now, within);
+        self.sweep.compress(self.now, within);
     }
 
     /// Shake something: no more goes there.
@@ -265,7 +319,10 @@ impl Scene {
             (self.clip, self.since) = (Clip::Idle, self.since + long);
         }
         let (name, _, faster) = self.clip.plays();
-        let t = if self.moves { (self.now - self.since).max(0.0) * faster } else { 0.0 };
+        let mut t = if self.moves { (self.now - self.since).max(0.0) * faster } else { 0.0 };
+        if self.clip == Clip::Gather {
+            t = GATHERS.0 + (GATHERS.1 - GATHERS.0) * (t / GATHER).min(1.0);
+        }
         let name = if self.moves { name } else { "idle" };
         let (foot, scale, under) = places.walrus();
         igloo_art::paint_walrus_move(painter, places.at(foot), places.len(scale), under, name, t, self.moves);
@@ -298,6 +355,7 @@ impl Scene {
         let _ = self.motion.flip(motion::key("card-turn", id), middle, true);
         let rect = places.area(Rect::from_min_size(at, rest.size()));
         let xf = Xf { about: rect.center(), shift: vec2(0.0, -places.len(7.0) * lift), angle: -5f32.to_radians() * lift, ..Xf::about(rect.center()) };
+        self.laid.push(sweep::Laid { rest, face: None, cover: Cover::No });
         let mut shapes = cards::shapes(painter, rect, places.s, None, Cover::No);
         // The corner he turns up.
         let c = rect.width() * 0.62 * lift;
@@ -329,6 +387,7 @@ impl Scene {
     /// The same, with the next card of its fan lying over it.
     #[allow(clippy::too_many_arguments)]
     pub fn card_covered(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, face: Option<Card>, dim: bool, cover: Cover) -> bool {
+        self.laid.push(sweep::Laid { rest, face, cover });
         let at = self.motion.slide(motion::key("card-at", id), rest.min, 0.28);
         let rect = Rect::from_min_size(at, rest.size());
         if self.motion.appears(motion::key("card-in", id)) {
@@ -448,6 +507,7 @@ impl Scene {
     /// frame asked for while anything moves.
     pub fn finish(&mut self, ui: &egui::Ui, places: &Places, say: &dyn Fn(u64) -> String) {
         self.flights.set = self.look.chips;
+        self.sweep.paint(ui.painter(), places, &self.look, self.now);
         self.juggles.finish(ui, places, self.look.chips, self.now, self.moves);
         self.tick_count(places);
         self.flights.paint(ui.painter(), places, self.now, say);
