@@ -323,7 +323,11 @@ impl Cast {
     }
 
     /// The recording to play for `line`, the takes in turn.
-    fn pick<'a>(&mut self, clips: &[(&str, &str, &'a [u8])], voice: &'static str, line: Line) -> Option<&'a [u8]> {
+    fn pick<'a>(&mut self, clips: &[(&str, &str, &'a [u8])], voice: &'static str, mut line: Line) -> Option<&'a [u8]> {
+        // Until his spoken thanks are recorded and approved, a chuckle.
+        if line == Line::TipThanks && !clips.iter().any(|c| c.0 == voice && c.1.starts_with("23-")) {
+            line = Line::Chuckle;
+        }
         let named = |name: &str| line.names().iter().position(|n| name == *n || name.strip_prefix(n).is_some_and(|r| r.starts_with('-')));
         let mut takes: Vec<_> = clips.iter().filter(|c| c.0 == voice).filter_map(|c| named(c.1).map(|at| (at, c.2))).collect();
         takes.sort_by_key(|t| t.0);
@@ -781,7 +785,8 @@ mod tests {
     #[test]
     fn every_line_has_its_recording() {
         use Line::*;
-        let walrus = [Deal, YouWin, TipAsk, NoTip, TipThanks, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, LevelUp, Lore];
+        // (His spoken thanks, 23, waits for a yes: a chuckle until then.)
+        let walrus = [Deal, YouWin, TipAsk, NoTip, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, LevelUp, Lore];
         // 07 and 14 are words only until a take keeps his accent.
         let tour = ["01", "02", "03", "04", "05", "06", "08", "09", "10", "11", "12", "13", "15", "16", "17", "18", "19"];
         let mut wanted: Vec<(&str, &str)> = walrus.iter().flat_map(|l| l.names().iter().map(|n| (WALRUS, *n))).collect();
