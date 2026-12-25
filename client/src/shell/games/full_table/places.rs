@@ -896,24 +896,24 @@ impl Places {
     /// place, or narrower, or lifted over them. `None`: there is no room.
     /// (`hands`: their cards and the number on each, `labels::badge_room`.)
     pub fn board_clear(&self, hands: &[Rect]) -> Option<Rect> {
-        let mut area = self.board_rect(false);
+        let own = self.board_rect(false);
         let met = |area: Rect| hands.iter().filter(|h| h.expand(7.5).intersects(area)).copied().collect::<Vec<_>>();
-        let reach = met(area).iter().map(|h| h.right() + 8.0).fold(area.left(), f32::max);
-        if area.right() - reach >= 125.0 {
-            area.min.x = reach;
-        }
-        let over = met(area);
+        let over = met(own);
         if over.is_empty() {
-            return Some(area);
+            return Some(own);
         }
-        let top = over.iter().map(|h| h.top() - 8.0).fold(f32::MAX, f32::min) - area.height();
-        let mut lifted = area.translate(vec2(0.0, top - area.top()));
-        // Up there it stands beside the card box, not on it.
+        let mut beside = own;
+        beside.min.x = over.iter().map(|h| h.right() + 8.0).fold(own.left(), f32::max);
+        // Over them it stands beside the card box, not on it.
+        let top = over.iter().map(|h| h.top() - 8.0).fold(f32::MAX, f32::min) - own.height();
+        let mut lifted = own.translate(vec2(0.0, top - own.top()));
         let shoe = super::shoe::bounds(self);
         if !self.shoeless && lifted.intersects(shoe) {
             lifted.min.x = shoe.right() + 4.0;
         }
-        (top >= self.yb - 2.0 && lifted.width() >= 125.0 && met(lifted).is_empty()).then_some(lifted)
+        // The wider of the two: its words shrink with it.
+        let fits = |area: &Rect| area.width() >= 125.0 && area.top() >= self.yb - 2.0 && met(*area).is_empty();
+        [beside, lifted].into_iter().filter(fits).reduce(|a, b| if b.width() > a.width() { b } else { a })
     }
 
     /// What the rules board covers, in units. It keeps off the card box: with
