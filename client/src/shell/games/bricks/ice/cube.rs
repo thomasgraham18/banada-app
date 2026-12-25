@@ -84,10 +84,9 @@ impl Cube {
 
     /// The oldest one out grows back.
     pub fn give_back(&mut self) {
-        if self.out.is_empty() {
-            return;
-        }
-        let c = &mut self.cells[self.out.remove(0)];
+        // The last one out is the first back, so none ever hangs over a hole.
+        let Some(last) = self.out.pop() else { return };
+        let c = &mut self.cells[last];
         (c.on, c.grow, c.color) = (true, 0.0, ink::pink());
     }
 

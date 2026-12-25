@@ -376,6 +376,7 @@ impl Bricks {
 
     /// One memory is taken along; picking it is the Thaw.
     fn memory_card(&mut self, ctx: &egui::Context, desk: &mut Desk, u: Units) {
+        self.ice.thaw(1.0);
         let offers: Vec<Memory> = rules::memories(&desk.igloo.get().bricks).collect();
         let mut picked = None;
         sheet(ctx, u, 760.0, |ui| {

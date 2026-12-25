@@ -182,8 +182,8 @@ fn one_tool(ui: &mut egui::Ui, fit: Fit, at: egui::Pos2, w: f32, view: &View, mo
     fit.words(ui.painter(), mid, cy - 13.0, Align::Min, text_medium, 17.0, 0.0, kit::pal::warm_white(), room, tool.label());
     let gain = if best { now } else { format!("{now} \u{203a} {then}") };
     let line = fit.words(ui.painter(), mid, cy + 13.0, Align::Min, mono_bold, 15.0, 0.0, kit::pal::mint(), room - 56.0, &gain);
-    let after_gain = (line.right() - fit.origin.x) / fit.k;
-    fit.words(ui.painter(), after_gain, cy + 13.0, Align::Min, text_medium, 14.0, 0.0, kit::pal::muted(), 0.0, &format!(" {of}"));
+    let after_gain = (line.right() - fit.origin.x) / fit.k + 7.0;
+    fit.words(ui.painter(), after_gain, cy + 13.0, Align::Min, text_medium, 14.0, 0.0, kit::pal::muted(), 0.0, of);
     let tip = ui.interact(fit.rect(x, cy - 28.0, 68.0 + room, 56.0), ui.scope_id().with(("tool", tool.label())), Sense::hover());
     tips::tool(tip, save, tool);
 

@@ -28,8 +28,9 @@ impl Bricks {
         while done < all && passed >= f64::from(done / DRIPS) * LINE + f64::from(done % DRIPS) * DRIP {
             sounds::play(Cue::Drip((done % DRIPS) as u8));
             done += 1;
-            self.ice.thaw(done as f32 / all as f32);
         }
+        // Every frame: the ice is whole again as soon as nobody says so.
+        self.ice.thaw(done as f32 / all as f32);
         self.showing = Showing::Spring { since: Some(since), drips: done };
 
         let skip = ui.interact(page, ui.scope_id().with("spring"), Sense::click());
@@ -45,14 +46,17 @@ impl Bricks {
         let fit = lay.fit;
         let area = lay.points(lay.stage);
         let crown = layout::arch_top(area.size(), fit.len(82.0), fit.k);
-        let top = (area.top() + crown - fit.len(74.0)).max(page.top() + fit.len(12.0));
         let size = if lay.arr == Arr::Mid { 30.0 } else { 36.0 };
         let shown = if moves { ((passed % LINE) / 0.7).min(1.0) as f32 } else { 1.0 };
         let mut job = kit::spaced_job(LINES[at], script(fit.size(size)), kit::pal::warm_white().gamma_multiply(shown), 0.0);
-        (job.wrap.max_width, job.wrap.max_rows) = (area.width() - fit.len(40.0), 3);
+        (job.wrap.max_width, job.wrap.max_rows) = (page.width().min(fit.len(900.0)) - fit.len(40.0), 3);
         job.halign = egui::Align::Center;
         let galley = ui.painter().layout_job(job);
-        ui.painter().galley(pos2(area.center().x, top), galley, kit::pal::warm_white());
+        // A second line goes above the first's place, never into the arch.
+        let top = (area.top() + crown - fit.len(26.0) - galley.size().y).max(page.top() + fit.len(12.0));
+        let half = galley.size().x / 2.0;
+        let x = area.center().x.clamp(page.left() + half, (page.right() - half).max(page.left() + half));
+        ui.painter().galley(pos2(x, top), galley, kit::pal::warm_white());
         ui.ctx().request_repaint();
     }
 }
