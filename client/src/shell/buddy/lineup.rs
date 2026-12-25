@@ -67,7 +67,9 @@ pub struct You {
     key: String,
     card: Card,
     standing: Standing,
-    pub(super) pc: Option<PcCard>,
+    /// Read by the tests of what may go out; no card shows it any more.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pc: Option<PcCard>,
     news: Option<PackNews>,
     song: Option<Song>,
     /// Minutes played, for your own card.
