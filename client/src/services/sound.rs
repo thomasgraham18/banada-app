@@ -247,11 +247,54 @@ pub const BLOCK: usize = 441;
 #[cfg(windows)]
 const BLOCKS: usize = 4;
 
+/// Screen testing on Linux has no sound output either, but can write down what
+/// would have been heard: with `BANADA_SOUND_TAP=<folder>` every `Stream`
+/// leaves a file of raw 16-bit stereo at 44100 frames a second, named after
+/// the millisecond it was opened, taken as fast as a real output would.
+#[cfg(all(not(windows), feature = "ui-testing"))]
+pub struct Stream {
+    file: std::fs::File,
+    opened: std::time::Instant,
+    written: u64,
+}
+
+#[cfg(all(not(windows), feature = "ui-testing"))]
+impl Stream {
+    pub fn open() -> Option<Stream> {
+        let folder = std::path::PathBuf::from(std::env::var_os("BANADA_SOUND_TAP")?);
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+        let file = std::fs::File::create(folder.join(format!("{at}.raw"))).ok()?;
+        Some(Stream { file, opened: std::time::Instant::now(), written: 0 })
+    }
+
+    fn due(&self) -> u64 {
+        (self.opened.elapsed().as_secs_f64() * 44_100.0) as u64
+    }
+
+    pub fn free(&self) -> bool {
+        self.written < self.due() + 4 * BLOCK as u64
+    }
+
+    pub fn write(&mut self, block: &[i16; 2 * BLOCK]) -> bool {
+        self.written += BLOCK as u64;
+        let bytes: Vec<u8> = block.iter().flat_map(|s| s.to_le_bytes()).collect();
+        std::io::Write::write_all(&mut self.file, &bytes).is_ok()
+    }
+
+    pub fn wait(&self) {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+
+    pub fn played(&mut self) -> u64 {
+        self.due().min(self.written)
+    }
+}
+
 /// No sound outside Windows: there is never a stream.
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(feature = "ui-testing")))]
 pub struct Stream(std::convert::Infallible);
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(feature = "ui-testing")))]
 impl Stream {
     pub fn open() -> Option<Stream> {
         None

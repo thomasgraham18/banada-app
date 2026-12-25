@@ -905,7 +905,8 @@ impl App {
         let playing_cards = !self.hidden && has_music && !settings.skip_table_music;
         // While sharing a Jam, also to see when the music has stopped.
         let hosting = self.jam.link().is_some();
-        let listens = !crate::services::pretend::on() && (shares || hosting || (!self.hidden && (dances || settings.show_player || playing_cards)));
+        // Also for the music on Banada's pages, which steps aside for anything.
+        let listens = !crate::services::pretend::on() && (shares || hosting || (!self.hidden && (dances || settings.show_player || playing_cards || table_music::HAVE)));
         self.media.listen(listens, self.hidden, || {
             let ctx = ctx.clone();
             Box::new(move || ctx.request_repaint())
@@ -1263,6 +1264,50 @@ fn pretend_mark(ui: &mut egui::Ui) {
     kit::badge(ui, &format!("Pretend friend: {}", friend.name), kit::Tone::Warn);
 }
 
+/// Whose music a page has.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Music {
+    /// The quiet tracks around Banada, with the pause key.
+    Around,
+    /// A card table without a song of its own: the same tracks, under
+    /// Settings' Table music.
+    Table,
+    /// The page has its own (Igloo 21's song, Polar Pulse): the tracks go.
+    Own,
+}
+
+fn music_here(page: Page, igloo_has_song: bool) -> Music {
+    match page {
+        Page::Igloo21 if igloo_has_song => Music::Own,
+        Page::Igloo21 | Page::Holdem => Music::Table,
+        Page::PolarPulse => Music::Own,
+        _ => Music::Around,
+    }
+}
+
+/// The square neon key in the title bar that pauses the music and starts it
+/// again. `true`: pressed.
+fn music_key(ui: &mut egui::Ui, paused: bool) -> bool {
+    let (place, response) = ui.allocate_exact_size(egui::vec2(96.0, ui.available_height()), egui::Sense::click());
+    let name = if paused { "Play music" } else { "Pause music" };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    let rect = egui::Rect::from_center_size(place.center(), egui::vec2(82.0, 24.0));
+    let lit = response.hovered() || response.has_focus();
+    let color = if paused { kit::pal::muted() } else { kit::accent() };
+    let painter = ui.painter();
+    if !paused || lit {
+        kit::paint::neon_rect(painter, rect, 1.4, color, if lit { 0.8 } else { 0.4 });
+    } else {
+        painter.rect_stroke(rect, 4.0, egui::Stroke::new(1.2, color), egui::StrokeKind::Inside);
+    }
+    let icon = egui::Rect::from_center_size(egui::pos2(rect.left() + 17.0, rect.center().y), egui::vec2(13.0, 13.0));
+    kit::paint::icon(painter, icon, if paused { kit::Icon::Play } else { kit::Icon::Pause }, color);
+    let words = if lit { kit::pal::text() } else { kit::pal::text_body() };
+    painter.text(egui::pos2(rect.left() + 29.0, rect.center().y), egui::Align2::LEFT_CENTER, "Music", kit::fonts::mono(12.5), words);
+    let hover = if paused { "Play Banada's music" } else { "Pause Banada's music" };
+    banada_ui::tip::Tip::tip(response.on_hover_cursor(egui::CursorIcon::PointingHand), hover).clicked()
+}
+
 /// Takes the web links out of what a pretend friend's frame asks Windows.
 struct NoLinks(egui::Context);
 
@@ -1327,12 +1372,18 @@ impl eframe::App for App {
         let looking = ctx.input(|i| i.focused && i.viewport().minimized != Some(true));
         let notch = (looking && !s.skip_place_sounds).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         place_sounds::tick(ctx, notch);
-        // The tables' music steps back for whatever else plays on this PC.
-        // Igloo 21 has a song of its own, where this build has it.
-        let free = looking && !s.skip_table_music && self.media.playing().is_none();
-        let music = free.then(|| s.music_volume.unwrap_or(card_sounds::USUAL_NOTCH));
-        let at_table = !self.hidden && (self.page == Page::Holdem || (at_igloo && !igloo_sound::has_song()));
-        table_music::tick(ctx, music.filter(|_| at_table));
+        // The music steps back for whatever else plays on this PC. Igloo 21
+        // has a song of its own, where this build has it.
+        let free = looking && self.media.playing().is_none();
+        let volume = s.music_volume.unwrap_or(card_sounds::USUAL_NOTCH);
+        let music = (free && !s.skip_table_music).then_some(volume);
+        let here = music_here(self.page, igloo_sound::has_song());
+        let (notch, paused) = match here {
+            Music::Around => ((free && !self.hidden).then_some(volume), s.pause_music),
+            Music::Table => (music.filter(|_| !self.hidden), false),
+            Music::Own => (None, false),
+        };
+        table_music::tick(ctx, notch, paused);
         let room = (looking && !s.skip_room_sound).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         let shown = at_igloo && ctx.input(|i| i.viewport().minimized != Some(true));
         igloo_sound::tick(ctx, shown.then_some(igloo_sound::Want { song: music, room, hits: card_notch }));
@@ -1452,7 +1503,19 @@ impl eframe::App for App {
         egui::Panel::top("shell-title-bar")
             .exact_size(TITLE_BAR_HEIGHT)
             .frame(egui::Frame::new().fill(kit::look().ground))
-            .show(ui, |ui| kit::window::title_bar(ui, kit::window::Mark::Banada, pretend_mark));
+            .show(ui, |ui| {
+                // The music's pause key, where the background music is what plays.
+                let around = table_music::HAVE && music_here(self.page, igloo_sound::has_song()) == Music::Around;
+                let paused = self.settings.get().pause_music;
+                let mut pressed = false;
+                kit::window::title_bar_with(ui, kit::window::Mark::Banada, pretend_mark, |ui| {
+                    pressed = around && music_key(ui, paused);
+                });
+                if pressed {
+                    self.settings.update(|s| s.pause_music = !paused);
+                    ui.ctx().request_repaint();
+                }
+            });
 
         // Closed for work: the owner's words and nothing else. Updates still
         // arrive (they are not part of what is closed).
@@ -2229,6 +2292,16 @@ fn closed_page(ui: &mut egui::Ui, message: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_never_has_two_musics() {
+        assert_eq!(music_here(Page::Home, true), Music::Around);
+        assert_eq!(music_here(Page::Bricks, true), Music::Around);
+        assert_eq!(music_here(Page::Igloo21, true), Music::Own);
+        assert_eq!(music_here(Page::Igloo21, false), Music::Table);
+        assert_eq!(music_here(Page::Holdem, true), Music::Table);
+        assert_eq!(music_here(Page::PolarPulse, true), Music::Own);
+    }
     use crate::features::ContentUpdate;
 
     /// A feature that only reports updates.
