@@ -333,7 +333,7 @@ impl SoloTable {
     pub fn locked(&mut self, ui: &mut egui::Ui, desk: &Desk, covered: bool, time: f64) {
         self.table.advance(None, None, desk.moves, time);
         let learns = format!("{} is still learning the rules.", desk.name());
-        let phase = Phase::Lobby(Lobby { title: "In a few days", about: (&learns, "Solo opens in a few days."), ..Default::default() });
+        let phase = Phase::Lobby(Lobby { title: "Solo opens in a few days", about: (&learns, ""), ..Default::default() });
         let chairs = std::array::from_fn(|_| Chair::Empty);
         let input = Input {
             phase,

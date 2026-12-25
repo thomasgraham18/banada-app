@@ -123,7 +123,7 @@ fn every_state_says_what_it_should() {
         ("showdown", "You win"),
         ("won", "You win the game"),
         ("lost", "You finish 2nd"),
-        ("locked", "Solo opens in a few days."),
+        ("locked", "Solo opens in a few days"),
         ("lesson", "Nobody else sees them."),
         ("lesson4", "Press one and see what it does."),
     ] {
@@ -211,7 +211,7 @@ fn the_page_is_open_from_the_start_and_solo_from_day_four() {
     assert!(said.contains("Sign in with Discord to sit at the friends' table."), "{said}");
     rig.page.side = Some(Side::Solo);
     let said = rig.frames(3);
-    assert!(said.contains("Solo opens in a few days.") && !said.to_lowercase().contains("who’s playing?"), "{said}");
+    assert!(said.contains("Solo opens in a few days") && !said.to_lowercase().contains("who’s playing?"), "{said}");
     // A buddy from before has it all.
     rig.settings.update(|s| s.buddy.gradual = None);
     let said = rig.frames(3);
