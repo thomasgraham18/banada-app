@@ -257,6 +257,29 @@ fn draw_in(f: &Figure, d: &Dressed, paint: &Paint, (play, t): At, from: Option<(
     f.model.render(paint, &stance, px, scale / f.model.size, foot)
 }
 
+/// Pictures a second of an emote where the processor draws it. Films set it higher.
+pub static EMOTE_RATE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(FRAMES as u32);
+
+/// It at one moment of an emote, where the processor draws it.
+#[allow(clippy::too_many_arguments)]
+fn draw_step(f: &Figure, d: &Dressed, paint: &Paint, step: &dance::Step, edge: Option<Edge>, snow: f32, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
+    let w = worn(d, f);
+    let things = things(&w);
+    let stance = Stance {
+        yaw: f.model.turn + step.turn,
+        clip: Some((&f.moves, Play::Idle.clip(), 0.0)),
+        moves: step.moves.clone(),
+        without: &w.without,
+        worn: things.iter().map(|(m, put)| (&**m, *put)).collect(),
+        scarf: w.scarf,
+        look: painted(d, 0.0),
+        edge,
+        snow,
+        ..Stance::default()
+    };
+    f.model.render(paint, &stance, px, scale / f.model.size, foot)
+}
+
 /// One posed, for the graphics card: it and what it wears.
 pub(crate) struct Picture {
     pub layers: Vec<(Arc<Model>, Vec<[f32; 4]>)>,
@@ -427,9 +450,19 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
         let time = painter.ctx().input(|i| i.time);
         ((time * FRAMES) as u64 % (look::ROUND * FRAMES) as u64) as f64 / FRAMES
     });
-    sprite::paint_moving(painter, key, &format!("{:?}{}/{clock:?}/{snow}/{}", at.0, at.1, edge.map_or(String::new(), |e| format!("{:?}{:?}{:.0}", e.low, e.high, e.strength * 20.0))), pad, rect, pose, |[wide, high]| {
+    // An emote, picture by picture; one that isn't worked out yet stands.
+    let emote = pose.emote.and_then(|(emote, t)| {
+        let rate = f64::from(EMOTE_RATE.load(std::sync::atomic::Ordering::Relaxed));
+        let t = (t * rate).floor() / rate;
+        Some((emote, t, emote_routine(d, &f, emote)?.at(t)))
+    });
+    let doing = emote.as_ref().map_or(String::new(), |(emote, t, _)| format!("{}{t:.2}", emote.word()));
+    sprite::paint_moving(painter, key, &format!("{:?}{}{doing}/{clock:?}/{snow}/{}", at.0, at.1, edge.map_or(String::new(), |e| format!("{:?}{:?}{:.0}", e.low, e.high, e.strength * 20.0))), pad, rect, pose, |[wide, high]| {
         let point = high as f32 / (rect.height() + 2.0 * pad);
         let foot = [wide as f32 / 2.0, (pad + rect.height() * FEET) * point];
+        if let Some((_, _, step)) = &emote {
+            return Some(draw_step(&f, d, &own_paint(d), step, edge, snow, [wide as usize, high as usize], rect.height() * point / SQUARE, foot));
+        }
         Some(draw_in(&f, d, &own_paint(d), moment(at), None, clock, edge, snow, [wide as usize, high as usize], rect.height() * point / SQUARE, foot))
     });
     painter.add(front);

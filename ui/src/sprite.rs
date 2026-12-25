@@ -41,8 +41,8 @@ pub struct Pose {
     /// instead of what `play` says. Only where the graphics card draws it.
     pub dance: Option<f64>,
     /// For a buddy: the emote it does and how many seconds into it (`emote`),
-    /// instead of `play` and `dance`. Only where the graphics card draws it,
-    /// and once it is worked out for this buddy (`buddy3d::emote_ready`).
+    /// instead of `play` and `dance`, once it is worked out for this buddy
+    /// (`buddy3d::emote_ready`).
     pub emote: Option<(crate::emote::Emote, f64)>,
 }
 

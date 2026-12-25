@@ -56,7 +56,7 @@ fn mix(a: Color32, b: Color32, f: f32) -> Color32 {
 /// The ring for a wheel opened at `at`: its middle (kept on the screen), how
 /// far out the keys are and how big a key is.
 pub(in crate::shell::games) fn ring(screen: Rect, at: Pos2) -> (Pos2, f32, f32) {
-    let r = (0.21 * screen.width().min(screen.height())).clamp(96.0, 230.0);
+    let r = (0.25 * screen.width().min(screen.height())).clamp(96.0, 260.0);
     let key = r * 0.24;
     let room = r + key + 30.0;
     let fits = |v: f32, from: f32, to: f32| if to - from < 2.0 * room { (from + to) / 2.0 } else { v.clamp(from + room, to - room) };
