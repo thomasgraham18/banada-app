@@ -9,7 +9,8 @@
 //! Face: moods, blinks and where it looks are small changes to `eye_`, `lid_`,
 //! `brow_` and `stache_`. A nearly closed eye gives way to its `shut_`, a
 //! curved line (`_l` is the model's own left, which is right on the
-//! screen).
+//! screen). Mr. Walrus has real ones instead: `ball_`, which turns to where
+//! `eye_` would have gone, and the lids `upper_` and `lower_` over it (`lids`).
 
 use super::cloth::{sub, Cloth};
 use super::touch::{Felt, Touch};
@@ -343,6 +344,11 @@ fn back_of(m: &Mat) -> [V3; 3] {
     c.map(|row| row.map(|v| v / if size.abs() < 1e-9 { 1.0 } else { size }))
 }
 
+/// Where real lids meet, plainly and laughing, and how far each goes from the
+/// middle of the eye when it is open (radians, down being more).
+const MEET: [f32; 2] = [0.30, -0.12];
+const OPEN: [f32; 2] = [0.86, 0.86];
+
 /// An eye less open than this is shut.
 const SHUT: f32 = 0.3;
 
@@ -381,8 +387,33 @@ impl Model {
                 let eye = find(if name == "lid_l" { "eye_l" } else { "eye_r" })?;
                 (!open(eye)).then_some(super::Place { stretch: [0.01; 3], ..own })
             }
-            _ => None,
+            _ => self.lids(i, held),
         }
+    }
+
+    /// The place of node `i`, if it is a ball that turns in its socket or a lid
+    /// over one. The moves and the face only know eyes that shift and get
+    /// flatter; this makes of that what a real eye does.
+    fn lids(&self, i: usize, held: &Held) -> Option<super::Place> {
+        let (what, side) = self.nodes[i].name.split_once('_')?;
+        matches!(what, "ball" | "upper" | "lower").then_some(())?;
+        let find = |stem: &str| self.nodes.iter().position(|n| n.name.strip_prefix(stem).is_some_and(|r| r == side));
+        let (eye, own) = (find("eye_")?, held.0[i]);
+        let (now, rest) = (held.0[eye], self.nodes[eye].rest);
+        let shift: V3 = std::array::from_fn(|k| now.at[k] - rest.at[k]);
+        let look = [(-shift[1] * 0.8).clamp(-0.35, 0.35), (shift[0] * 0.8).clamp(-0.45, 0.45)];
+        let turn = |x: f32, y: f32| Some(super::Place { turn: turn_by(super::turn_of([x, y, 0.0]), own.turn), ..own });
+        if what == "ball" {
+            return turn(look[0], look[1]);
+        }
+        let open = (now.stretch[1] / rest.stretch[1].max(1e-6) - 0.1) / 0.9;
+        // A lid that hangs of itself takes some of it.
+        let hangs = find("lid_").map_or(0.0, |l| (self.nodes[l].rest.at[1] - held.0[l].at[1] + shift[1]).max(0.0));
+        let open = (open - 0.45 * hangs).clamp(0.0, 1.15);
+        // Laughing, the cheeks push the lower ones up to meet the others.
+        let meet = if held.1 { MEET[1] } else { MEET[0] };
+        let to = if what == "upper" { -OPEN[0] + 0.3 * look[0] } else { OPEN[1] + 0.2 * look[0] };
+        turn(meet + (to - meet) * open, 0.0)
     }
 
     /// Which way the closed eye on joint `i` looks (right and front): square to
