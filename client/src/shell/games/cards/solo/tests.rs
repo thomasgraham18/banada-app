@@ -612,3 +612,48 @@ fn no_key_reaches_the_table_under_the_emote_wheel_and_a_deal_ends_an_emote() {
     assert!(cards.solo.dealing() || !cards.solo.betting(), "Space deals again once the wheel is shut");
     assert_eq!(cards.solo.emotes.picked(), None);
 }
+
+/// Every mix of filled and empty hands, dealt and played out: the purse moves
+/// by exactly what the table says was won or lost.
+#[test]
+fn no_shell_is_made_or_lost_whichever_hands_are_bet() {
+    for filled in 1..8u32 {
+        let spots: Vec<usize> = (0..3).filter(|i| filled & 1 << i != 0).collect();
+        for seed in 1..40u64 {
+            let (mut cards, mut igloo) = (Cards::default(), Igloo::open(None, "x"));
+            let (mut settings, mut notes) = (super::super::super::tests::settings(), Notifications::default());
+            igloo.update(|s| (s.shells, s.table_unit) = (Shells::pow10(9), 1u32.into()));
+            let before = igloo.get().shells;
+            cards.solo.bets.at(1u32.into(), 1_000_000);
+            cards.solo.bets.press(super::Press::Chip(2), 1_000_000);
+            for &spot in &spots {
+                cards.solo.bets.press(super::Press::Ring(spot), 1_000_000);
+                cards.solo.bets.press(super::Press::Tab(spot, seed as usize % 3), 1_000_000);
+            }
+            let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: false, village: &mut Default::default() };
+            cards.deal_bets(&mut desk, || seed);
+            assert_eq!(cards.solo.problem, None, "{spots:?} seed {seed}");
+            assert_eq!(igloo.get().table.rounds().count(), spots.len(), "{spots:?} seed {seed}");
+            igloo.update(|s| {
+                while s.table.playing() {
+                    if s.table.asking() {
+                        rules::decline(s);
+                    } else if seed % 2 == 0 && rules::can_split(s) {
+                        rules::split(s);
+                    } else if seed % 3 == 0 && rules::can_double(s) {
+                        rules::double(s);
+                    } else {
+                        rules::stand(s);
+                    }
+                }
+            });
+            let save = igloo.get();
+            let net = save.table.gain().shells;
+            // The table counts in chips.
+            let moved = rules::in_shells(net.unsigned_abs(), economy::bet_unit(save));
+            let (now, then) = if net < 0 { (save.shells, before.saturating_sub(moved)) } else { (save.shells.saturating_sub(moved), before) };
+            assert_eq!(now, then, "{spots:?} seed {seed}");
+        }
+    }
+}
+

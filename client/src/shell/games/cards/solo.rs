@@ -706,10 +706,7 @@ impl Solo {
                 };
                 let was = self.bets.on[spot];
                 self.problem = None;
-                if !self.bets.peel(spot, side, chip) {
-                    self.scene.nudge(Nudge::Ring(place));
-                    return;
-                }
+                self.bets.peel(spot, side, chip);
                 // What is less now slides back to the rack.
                 let (is, now) = (self.bets.on[spot], self.scene.now());
                 let (pile, to, width) = ft::pile_at(place, ft::spot::At::Ring);
@@ -726,13 +723,9 @@ impl Solo {
                 };
                 let was = self.bets.on[spot];
                 let held = side.map_or(was.main, |i| was.sides[i]);
-                let (pile, to, width) = ft::pile_at(place, at);
+                let (pile, _, width) = ft::pile_at(place, at);
                 self.problem = None;
-                if !self.bets.take_off(spot, side) {
-                    self.scene.nudge(Nudge::Ring(place));
-                    self.scene.put_back_from(pile, from, to, width, held.into());
-                    return;
-                }
+                self.bets.take_off(spot, side);
                 self.scene.taken_from(pile, from, width, held.into());
                 // A hand's side bets go with it.
                 if side.is_none() {

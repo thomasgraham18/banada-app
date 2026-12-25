@@ -12,7 +12,7 @@ use crate::shell::games::tabletop::{LEAST_LABEL, LEAST_WORDS};
 /// The squash of the tabs round a ring.
 pub(in crate::shell::games) const FLAT: f32 = 0.78;
 
-/// A place you can bet on alone. The first hand is always the middle one.
+/// A place you can bet on, any of them alone.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(in crate::shell::games) enum Place {
     Left,
