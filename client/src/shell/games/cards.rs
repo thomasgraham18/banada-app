@@ -625,7 +625,8 @@ impl Cards {
         let asked = desk.igloo.get().table.asking();
         let line = story.lines.get(story.at)?;
         if story.lines.len() == 1 {
-            let greeting = !self.solo.played && !self.solo.helped && !busy && !desk.igloo.get().table.playing();
+            // Cleaned out, what he says about that comes first.
+            let greeting = !self.solo.played && !self.solo.helped && self.solo.cleaned.is_none() && !busy && !desk.igloo.get().table.playing();
             return greeting.then(|| line.clone());
         }
         // His name: it goes on by itself, also over a hand being played.
