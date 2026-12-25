@@ -135,6 +135,13 @@ impl Scene {
                 Some(Drag { held, origin: p, at: p, moving: false })
             });
         }
+        if self.drag.is_none() && look.open && ui.is_enabled() {
+            // A bet that lies there can be picked up.
+            let over = ui.input(|i| i.pointer.hover_pos()).filter(|&p| ours(ui, p));
+            if over.is_some_and(|p| look.bets.iter().any(|&(place, at, n)| n > 0 && under(places, &[(place, at)], p).is_some())) {
+                ui.ctx().set_cursor_icon(CursorIcon::Grab);
+            }
+        }
         let drag = self.drag.as_mut()?;
         if let Some(p) = pointer {
             let was = drag.moving;
@@ -150,8 +157,9 @@ impl Scene {
             self.drag = None;
             return if moving { self.let_go(places, look, held, p, look.open) } else { None };
         }
+        // Closed from the press on, before it has moved.
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         if moving {
-            ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
             if let Held::Chip(i) = held {
                 light(ui.painter(), places, &(look.takes)(i), p);
                 if look.tips {

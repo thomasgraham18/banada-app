@@ -574,8 +574,8 @@ impl Cards {
         let line = stage.raised(ui.max_rect().top()).at(0.0, stage.pick(44.0, 23.0)).y;
         let door = crate::shell::games::full_table::ice::door_reach(&crate::shell::games::full_table::Places::long(ui.max_rect()), line);
         let pressed = match mode {
-            Mode::Solo | Mode::Friends => tabletop::top_row_beside(ui, stage, &row, desk.moves, door),
-            Mode::Today if self.daily.on_ice(desk.settings.get()) => tabletop::top_row_beside(ui, stage, &row, desk.moves, door),
+            Mode::Solo | Mode::Friends => tabletop::top_row_beside(ui, stage, &row, desk.moves, [door, f32::NEG_INFINITY]),
+            Mode::Today if self.daily.on_ice(desk.settings.get()) => tabletop::top_row_beside(ui, stage, &row, desk.moves, [door, f32::NEG_INFINITY]),
             _ => tabletop::top_row(ui, stage, &row, desk.moves),
         };
         match pressed {

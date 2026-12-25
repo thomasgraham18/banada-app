@@ -1084,8 +1084,10 @@ fn round_off(pixels: &mut [u8], side: u32, edge: Rgb) {
 /// Leaves of `all`, `wide` across, a round piece that ends `reach` from the
 /// middle in an edge of colour `edge`, and over that all of its `head`: under
 /// its middle that ends in such an edge too, a wider one, so an ear may hang
-/// beside it but no trunk below.
+/// beside it but no trunk below. What of the rest shows between its ears,
+/// over its head, goes: the end of a tail there reads as a hat.
 fn medallion(all: &mut [u8], head: &[u8], wide: usize, reach: f32, edge: Rgb) {
+    let between = between_ears(head, wide);
     let middle = wide as f32 / 2.0;
     let edge = [edge[0], edge[1], edge[2], 255].map(f32::from);
     let cut = |p: [f32; 4], far: f32| {
@@ -1098,12 +1100,39 @@ fn medallion(all: &mut [u8], head: &[u8], wide: usize, reach: f32, edge: Rgb) {
         let (whole, head) = (p.map(f32::from), head.map(f32::from));
         let (far, over) = (x.hypot(y), head[3] / 255.0);
         // Where both are, the whole one's: there its border isn't in the way.
-        let inside = (reach + 0.5 - far).clamp(0.0, 1.0);
+        let inside = if between[i] { 0.0 } else { (reach + 0.5 - far).clamp(0.0, 1.0) };
         let head = std::array::from_fn(|i| head[i] * (1.0 - inside) + whole[i] * inside * over);
         let head = if y > 0.0 { cut(head, (x * 0.6).hypot(y)) } else { head };
-        let round = cut(whole, far);
+        let round = if between[i] { [0.0; 4] } else { cut(whole, far) };
         *p = std::array::from_fn(|i| (head[i] + round[i] * (1.0 - head[3] / 255.0)) as u8);
     }
+}
+
+/// Which pixels of the upper half lie between two parts of `head` with none of
+/// it over them, and a border's width around those.
+fn between_ears(head: &[u8], wide: usize) -> Vec<bool> {
+    let solid = |i: usize| head[i * 4 + 3] > 8;
+    let mut covered = vec![false; wide];
+    let mut open = vec![false; head.len() / 4];
+    for row in 0..head.len() / 4 / wide / 2 {
+        let at = |x: usize| row * wide + x;
+        (0..wide).for_each(|x| covered[x] |= solid(at(x)));
+        if let (Some(left), Some(right)) = ((0..wide).find(|&x| solid(at(x))), (0..wide).rfind(|&x| solid(at(x)))) {
+            (left..right).for_each(|x| open[at(x)] = !covered[x]);
+        }
+    }
+    let border = (wide / 48).max(1);
+    // Sideways, then up and down.
+    for (step, len) in [(1, wide), (wide, head.len() / 4 / wide)] {
+        let was = open.clone();
+        for i in (0..open.len()).filter(|&i| was[i]) {
+            let along = i / step % len;
+            for by in along.saturating_sub(border)..=(along + border).min(len - 1) {
+                open[i - along * step + by * step] = true;
+            }
+        }
+    }
+    open
 }
 
 /// Leaves only what hangs together with the middle of the picture: the tip of a

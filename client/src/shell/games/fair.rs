@@ -1,7 +1,7 @@
 //! "Fair games": the odds worked out, what 20 million hands gave and what this
 //! PC has counted (`odds`), a simulator to run here (`deal`), and how the cards
 //! are dealt and checked (`how`). Plinko's numbers are in `plinko`; its tab
-//! is there only once the owner has opened it (`Fair::plinko`). It reads the counters and
+//! goes when the owner closes it (`Fair::plinko`). It reads the counters and
 //! the kept proofs, nothing else: the page has no access to the igloo, its shells or the save.
 
 use std::{

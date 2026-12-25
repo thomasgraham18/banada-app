@@ -17,7 +17,7 @@ pub mod buddy3d;
 pub mod chess_art;
 pub mod chip_sets;
 pub mod crate_art;
-mod cursor;
+pub mod cursor;
 pub mod dance;
 pub mod decks;
 pub mod emote;

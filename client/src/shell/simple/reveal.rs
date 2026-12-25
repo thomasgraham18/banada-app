@@ -166,25 +166,30 @@ impl App {
         }
     }
 
-    /// What the player came for, small and never gone out. True: Play.
+    /// What the player came for, small and never gone out; no card where there
+    /// is nothing to play. True: its button was pressed.
     fn sign_card(&mut self, ui: &egui::Ui, painter: &Painter, s: &Stage, x: f32) -> bool {
+        let Some((_, sign)) = self.sign() else { return false };
         painter.rect(s.area(x, 70.0, 360.0, 220.0), 18.0 * s.k, BG.gamma_multiply(0.93), Stroke::new(1.0, LINE), StrokeKind::Inside);
         painter.text(s.at(x + 178.0, 137.0), Align2::CENTER_CENTER, "Minecraft", kit::script(82.0 * s.k), WARM);
-        let Some((_, sign)) = self.sign() else { return false };
         let line = |words: &str, at: Pos2, color| {
             let measure = |job: LayoutJob| painter.layout_job(job).size();
             layout::fitted(&measure, words, mono_bold, s.size(24.0), 0.0, color, 300.0 * s.k, at)
         };
-        if let SignState::Working { left, .. } = &sign.state {
-            // Still coming: say so rather than leave the card empty.
-            let words = left.map_or_else(|| "Downloading".to_owned(), |left| format!("About {} min left", words::minutes(left)));
-            home::draw(painter, &line(&words, s.at(x + 180.0, 233.0), WARM));
-        }
-        let label = match sign.state {
+        // Nothing to press yet: say why rather than leave the card empty.
+        let say = |words: &str| {
+            home::draw(painter, &line(words, s.at(x + 180.0, 233.0), WARM));
+            false
+        };
+        let label = match &sign.state {
             SignState::Ready => "Play",
             SignState::Update => "Update and play",
             SignState::Install => "Install and play",
-            _ => return false,
+            SignState::Failed(_) => "Try again",
+            SignState::Loading => return say("Getting the list\u{2026}"),
+            SignState::Working { left: Some(left), .. } => return say(&format!("About {} min left", words::minutes(*left))),
+            SignState::Working { left: None, .. } => return say("Downloading"),
+            SignState::Asks => return say("One question first"),
         };
         let area = s.area(x + 28.0, 194.0, 304.0, 68.0);
         let rect = Rect::from_center_size(area.center(), vec2(area.width(), area.height().max(layout::LEAST_PRESS)));
