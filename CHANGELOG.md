@@ -37,9 +37,11 @@ Semantic Versioning.
 - **Mods looks new:** every game is on one wall, each with its own shelf of crates, and the mod you pick has a card with its buttons beside them. Drag a crate onto the card to install it.
 - The game room's list of games is now a board: each game says who is there or waiting when someone is, and its block moves when you point at it.
 - **Build on the Minecraft island** while the pack downloads: left click breaks a block, right click places it, middle click picks one. The igloo made room, and the trees, flag and fire are blocks too.
+- The bar across the top writes every place's name in every window, the smallest one too.
 
 ### Fixed
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
+- A buddy's ribbon aura no longer ends in a straight edge beside its face.
 
 ## [0.130.0] - 2026-12-24
 
