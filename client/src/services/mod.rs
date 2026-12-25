@@ -26,6 +26,7 @@ pub mod jam;
 mod live;
 pub mod log;
 pub mod media;
+pub mod mixer;
 pub mod music;
 pub mod memories;
 pub mod notify;

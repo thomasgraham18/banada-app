@@ -62,6 +62,17 @@ pub(super) fn level(notch: u8) -> f32 {
     [0.12, 0.25, 0.45, 0.7, 1.0][usize::from(notch).min(NOTCHES - 1)]
 }
 
+/// Igloo 21 is mixed to the page it was approved on: how loud each sound is
+/// there at the usual notch. The other notches scale as everywhere.
+fn igloo_gain(cue: Cue, notch: u8) -> f32 {
+    let usual = match cue {
+        Cue::Deal | Cue::Turn => 0.3,
+        Cue::Bet | Cue::Win | Cue::Sweep => 0.35,
+        Cue::Burst | Cue::Land | Cue::Shuffle => 0.45,
+    };
+    usual * level(notch) / level(USUAL_NOTCH)
+}
+
 /// Two of one sound closer than this are heard as one.
 const APART: f64 = 0.045;
 /// A sound this late is not played any more (the window was away).
@@ -92,17 +103,20 @@ impl Queue {
     }
 }
 
+/// A take of a sound at a volume: its notch, and whether it is Igloo 21's.
+type Take = (Cue, usize, (u8, bool));
+
 #[derive(Default)]
 struct Voices {
     players: Vec<Player>,
     next: usize,
     take: [usize; Cue::ALL.len()],
     /// The decoded takes at the volume they were last asked for.
-    made: Vec<((Cue, usize, u8), Arc<Song>)>,
+    made: Vec<(Take, Arc<Song>)>,
 }
 
 impl Voices {
-    fn play(&mut self, cue: Cue, notch: u8) {
+    fn play(&mut self, cue: Cue, notch: u8, igloo: bool) {
         if self.players.len() < VOICES {
             self.players.extend(Player::open());
         }
@@ -113,15 +127,15 @@ impl Voices {
         let turn = &mut self.take[cue as usize];
         let which = *turn % takes.len();
         *turn += 1;
-        let key = (cue, which, notch);
+        let key = (cue, which, (notch, igloo));
         let song = match self.made.iter().find(|m| m.0 == key) {
             Some(m) => m.1.clone(),
             None => {
                 let Some(mut song) = decode(takes[which]) else { return };
-                let gain = level(notch);
+                let gain = if igloo { igloo_gain(cue, notch) } else { level(notch) };
                 song.pcm.iter_mut().for_each(|s| *s = (f32::from(*s) * gain) as i16);
                 let song = Arc::new(song);
-                self.made.retain(|m| m.0 .2 == notch);
+                self.made.retain(|m| m.0 .2 == key.2);
                 self.made.push((key, song.clone()));
                 song
             }
@@ -152,12 +166,13 @@ pub fn play(cue: Cue, at: f64) {
     QUEUE.with_borrow_mut(|q| q.add(cue, at));
 }
 
-/// Every frame: play what is due at `notch` (`None`: switched off).
-pub fn tick(ctx: &egui::Context, notch: Option<u8>) {
+/// Every frame: play what is due at `notch` (`None`: switched off), `igloo`
+/// saying that Igloo 21 is on screen.
+pub fn tick(ctx: &egui::Context, notch: Option<u8>, igloo: bool) {
     let now = ctx.input(|i| i.time);
     let (ready, next) = QUEUE.with_borrow_mut(|q| q.take(now));
     if let Some(notch) = notch {
-        PLAYING.with_borrow_mut(|v| ready.into_iter().for_each(|cue| v.play(cue, notch)));
+        PLAYING.with_borrow_mut(|v| ready.into_iter().for_each(|cue| v.play(cue, notch, igloo)));
     }
     if let Some(next) = next {
         ctx.request_repaint_after(std::time::Duration::from_secs_f64((next - now).max(0.0)));
@@ -187,6 +202,14 @@ mod tests {
                 assert!(song.seconds() > 0.05 && song.seconds() < 4.0, "{cue:?} {}", song.seconds());
             }
         }
+    }
+
+    #[test]
+    fn at_the_igloo_the_usual_notch_is_the_pages_mix() {
+        assert_eq!(igloo_gain(Cue::Deal, USUAL_NOTCH), 0.3);
+        assert_eq!(igloo_gain(Cue::Burst, USUAL_NOTCH), 0.45);
+        assert!((igloo_gain(Cue::Bet, 4) - 0.35 / level(USUAL_NOTCH)).abs() < 1e-6);
+        assert!(Cue::ALL.iter().all(|&cue| igloo_gain(cue, 4) <= 1.0 + 1e-6), "the samples would clip");
     }
 
     #[test]
