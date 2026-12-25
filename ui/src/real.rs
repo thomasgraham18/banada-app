@@ -33,14 +33,16 @@ const LAMP: V3 = [1.32, 1.16, 0.96];
 const CYAN: (V3, V3) = ([-0.8546, 0.2514, -0.4544], [0.12, 0.60, 0.85]);
 const PINK: (V3, V3) = ([0.8765, 0.2191, -0.4286], [0.80, 0.20, 0.48]);
 /// The room's light from above and from below, and what comes from in front.
-const ABOVE: V3 = [0.26, 0.30, 0.45];
+const ABOVE: V3 = [0.28, 0.29, 0.40];
 const BELOW: V3 = [0.13, 0.09, 0.16];
 const FRONT: f32 = 0.13;
 /// The lamp as seen in something polished: which way it is, and its sides.
 const WINDOW: V3 = [-0.4498, 0.6592, 0.6026];
 const WINDOW_U: V3 = [0.8014, 0.0, 0.5982];
 const WINDOW_V: V3 = [-0.3943, -0.7519, 0.5283];
-const EXPOSED: f32 = 1.18;
+/// How much of the picture's folds is used: all of it looks scratched at the sizes he is shown.
+const FOLDS: f32 = 0.75;
+const EXPOSED: f32 = 1.08;
 
 fn dot(a: V3, b: V3) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -155,7 +157,7 @@ impl Real {
         let base = each(|i| own.colour[i] + ([0.80, 0.88, 1.0][i] - own.colour[i]) * s.snow);
         let rough = (own.rough + (0.85 - own.rough) * s.snow).clamp(0.12, 1.0);
         let metal = own.metal * (1.0 - s.snow);
-        let shade = 0.5 + 0.5 * (own.open / 0.95).min(1.0);
+        let shade = 0.38 + 0.62 * (own.open / 0.95).min(1.0);
         let shade = [shade, shade.powf(1.12), shade.powf(0.85)];
         // Deep in a fold the lamp doesn't reach.
         let deep = between(0.08, 0.62, own.open);
@@ -216,7 +218,7 @@ in vec2 v_uv;
 uniform sampler2D u_sheet_a;
 uniform sampler2D u_sheet_b;
 const vec3 LAMP = vec3(1.32, 1.16, 0.96), CYAN = vec3(0.12, 0.60, 0.85), PINK = vec3(0.80, 0.20, 0.48);
-const vec3 ABOVE = vec3(0.26, 0.30, 0.45), BELOW = vec3(0.13, 0.09, 0.16);
+const vec3 ABOVE = vec3(0.28, 0.29, 0.40), BELOW = vec3(0.13, 0.09, 0.16);
 float inside(float far, float wide, float e) { return smoothstep(-e, e, wide - abs(far)); }
 vec3 room(vec3 way, float rough) {
     float e = 0.05 + 0.75 * rough;
@@ -261,13 +263,13 @@ vec3 real(int first, float snow) {
     vec3 aq = cross(q, n), ap = cross(n, p), t = aq * u.x + ap * v.x, b = aq * u.y + ap * v.y;
     float big = max(dot(t, t), dot(b, b));
     if (big > 1e-20) {
-        vec2 xy = sb.xy * 2.0 - 1.0;
+        vec2 xy = (sb.xy * 2.0 - 1.0) * 0.75;
         float k = (dot(cross(p, q), n) < 0.0 ? -1.0 : 1.0) * inversesqrt(big);
         n = normalize(t * k * xy.x + b * k * xy.y + n * sqrt(max(1.0 - dot(xy, xy), 0.0)));
     }
     vec3 base = mix(sa.rgb, vec3(0.80, 0.88, 1.0), snow);
     float rough = clamp(mix(sb.a, 0.85, snow), 0.12, 1.0), metal = sa.a * (1.0 - snow);
-    vec3 shade = pow(vec3(0.5 + 0.5 * min(sb.z / 0.95, 1.0)), vec3(1.0, 1.12, 0.85));
+    vec3 shade = pow(vec3(0.38 + 0.62 * min(sb.z / 0.95, 1.0)), vec3(1.0, 1.12, 0.85));
     float deep = smoothstep(0.08, 0.62, sb.z), seen = clamp(n.z, 0.02, 1.0);
     vec3 mirror = mix(vec3(0.04), base, metal), plain = base * (1.0 - metal);
     vec3 ambient = mix(BELOW, ABOVE, 0.5 + 0.5 * n.y) + 0.13 * max(n.z, 0.0), soft = ambient, hard = vec3(0.0);
@@ -296,7 +298,7 @@ vec3 real(int first, float snow) {
         vec3 g = LAMP * night * deep * glint(m, u_from, s, r, vec3(0.04)) + fire * glint(m, l, s, r, vec3(0.04));
         c = c * (1.0 - f) + (g * one.x + room(reflect(vec3(0.0, 0.0, -1.0), m), one.y) * night * f) * shade;
     }
-    return pow(clamp(shown((c + base * two.a * mix(vec3(1.0), night, 0.7)) * 1.18), 0.0, 1.0), vec3(1.0 / 2.2));
+    return pow(clamp(shown((c + base * two.a * mix(vec3(1.0), night, 0.7)) * 1.08), 0.0, 1.0), vec3(1.0 / 2.2));
 }
 ";
 
@@ -382,7 +384,7 @@ impl Sheets {
                 *to += f32::from(v) / 255.0 * w;
             }
         }
-        Texel { colour: [out[0], out[1], out[2]], metal: out[3], tilt: [out[4] * 2.0 - 1.0, out[5] * 2.0 - 1.0], open: out[6], rough: out[7] }
+        Texel { colour: [out[0], out[1], out[2]], metal: out[3], tilt: [out[4] * 2.0 - 1.0, out[5] * 2.0 - 1.0].map(|v| v * FOLDS), open: out[6], rough: out[7] }
     }
 }
 

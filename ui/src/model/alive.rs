@@ -407,9 +407,9 @@ impl Model {
             return turn(look[0], look[1]);
         }
         let open = (now.stretch[1] / rest.stretch[1].max(1e-6) - 0.1) / 0.9;
-        // A lid that hangs of itself takes some of it.
+        // A lid that hangs of itself takes some of it, once it is low enough to meet the eye.
         let hangs = find("lid_").map_or(0.0, |l| (self.nodes[l].rest.at[1] - held.0[l].at[1] + shift[1]).max(0.0));
-        let open = (open - 0.45 * hangs).clamp(0.0, 1.15);
+        let open = (open.max(0.0).powf(0.75) - 0.9 * (hangs - 0.3).max(0.0)).clamp(0.0, 1.15);
         // Laughing, the cheeks push the lower ones up to meet the others.
         let meet = if held.1 { MEET[1] } else { MEET[0] };
         let to = if what == "upper" { -OPEN[0] + 0.3 * look[0] } else { OPEN[1] + 0.2 * look[0] };

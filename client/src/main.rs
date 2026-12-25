@@ -93,6 +93,8 @@ fn main() -> eframe::Result {
         let _ = std::fs::remove_dir_all(dirs.updates());
     }
     services::quit::enable();
+    // Mr. Walrus's pictures take a moment to unpack: before he is first seen.
+    banada_ui::real::warm();
     let result = eframe::run_native(
         "Banada",
         options,
