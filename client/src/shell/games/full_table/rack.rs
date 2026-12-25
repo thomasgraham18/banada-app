@@ -44,6 +44,11 @@ pub(in crate::shell::games) fn typed(ui: &egui::Ui, key: Letter) -> bool {
     })
 }
 
+/// Was Space just typed, for the table? Taken if so.
+pub(in crate::shell::games) fn space_typed(ui: &egui::Ui) -> bool {
+    typed(ui, Letter::Space)
+}
+
 /// R: the last bet again. Pressed while a hand is still on the table it is
 /// kept, not lost, and runs once the table is clear.
 pub(in crate::shell::games) fn repeat_typed(ui: &egui::Ui) -> bool {
