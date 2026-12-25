@@ -637,6 +637,37 @@ mod tests {
         assert!(found.is_empty(), "{}", found.join("\n"));
     }
 
+    /// Every state the stack is re-laid in: a bet, a win, a loss, Restack.
+    #[test]
+    fn no_pile_hides_a_shorter_one_and_none_stands_alone() {
+        let mut found = Vec::new();
+        for (w, h) in [(960.0, 660.0), (1000.0, 1000.0), (1280.0, 720.0), (1280.0, 960.0), (1366.0, 768.0), (1600.0, 1000.0), (1720.0, 1300.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+            for friends in [false, true] {
+                let rect = Rect::from_min_size(Pos2::ZERO, vec2(w, h - 36.0));
+                let places = if friends { Places::friends(rect) } else { Places::long(rect) };
+                let d = places.pick(66.0, 46.0) * 0.92;
+                let mut heap = crate::shell::games::full_table::toys::heap::Heap::default();
+                for owns in [1_000, 1_185_561, 1_185_761, 1_185_861, 1_190_000, 2_400_000, 1_000_000_000_000] {
+                    heap.lay(&counts(owns), walls(&places, friends), d);
+                    let case = format!("{w}x{h} friends {friends} owning {owns}");
+                    for a in &heap.piles {
+                        // In front of another: below it, and over it.
+                        for b in &heap.piles {
+                            let below = a.at.y - b.at.y;
+                            if (a.at.x - b.at.x).abs() < d * 0.8 && below > 1.0 && below < d * 1.6 && a.chips.len() > b.chips.len() + 2 {
+                                found.push(format!("{case}: {} at {:?} hides {} at {:?}", a.chips.len(), a.at, b.chips.len(), b.at));
+                            }
+                        }
+                        if friends && heap.piles.len() > 1 && !heap.piles.iter().any(|b| b.at != a.at && b.at.distance(a.at) < d * 2.2) {
+                            found.push(format!("{case}: alone at {:?}", a.at));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(found.is_empty(), "{}", found.join("\n"));
+    }
+
     #[test]
     fn among_friends_your_piles_stand_together() {
         for (w, h) in [(960.0, 660.0), (1366.0, 768.0)] {
