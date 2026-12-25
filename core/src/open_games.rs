@@ -9,8 +9,8 @@
 //! [`SHELVED`] is another thing: games put away for more work, which nobody
 //! sees, the owner and testers included, whatever is ticked.
 //!
-//! Plinko is held the same way but is no table game (no [`NightGame`]), so it
-//! has a word of its own, [`Closed::plinko`].
+//! Plinko is no table game (no [`NightGame`]), so it has a word of its own,
+//! [`Closed::plinko`]. It is open from the start, and until the owner closes it.
 
 use std::collections::BTreeSet;
 
@@ -86,7 +86,7 @@ pub fn shelved_tables() -> impl Iterator<Item = NightGame> {
 }
 
 /// What one asker is told.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Closed {
     /// Not to be shown, opened or joined.
     #[serde(default, deserialize_with = "known")]
@@ -95,9 +95,20 @@ pub struct Closed {
     #[serde(default, deserialize_with = "known")]
     pub early: BTreeSet<NightGame>,
     /// Plinko is open to this one. No word of it (never asked, or an older
-    /// site) is closed; an older app skips the word.
-    #[serde(default)]
+    /// site) is open; an older app skips the word.
+    #[serde(default = "yes")]
     pub plinko: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Nothing closed.
+impl Default for Closed {
+    fn default() -> Self {
+        Closed { held: BTreeSet::new(), early: BTreeSet::new(), plinko: true }
+    }
 }
 
 impl Closed {
@@ -135,13 +146,13 @@ mod tests {
     }
 
     #[test]
-    fn plinko_is_closed_until_said_and_an_older_app_skips_the_word() {
-        assert!(!Closed::at_first().plinko);
+    fn plinko_is_open_until_closed_and_an_older_app_skips_the_word() {
+        assert!(Closed::at_first().plinko);
         // An older site, or what an older app kept.
         let old: Closed = serde_json::from_str(r#"{"held":["dice"],"early":[]}"#).unwrap();
-        assert!(!old.plinko);
-        let new = serde_json::to_string(&Closed { plinko: true, ..old.clone() }).unwrap();
-        assert!(serde_json::from_str::<Closed>(&new).unwrap().shelve().plinko);
+        assert!(old.plinko);
+        let new = serde_json::to_string(&Closed { plinko: false, ..old.clone() }).unwrap();
+        assert!(!serde_json::from_str::<Closed>(&new).unwrap().shelve().plinko);
         // What an older app reads of it.
         #[derive(Deserialize)]
         struct Before {

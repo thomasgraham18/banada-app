@@ -363,11 +363,11 @@ mod tests {
     #[test]
     fn plinko_is_one_more_tick_and_the_others_stay() {
         let before = Choice::default();
-        assert!(!plinko(&before).open);
+        assert!(plinko(&before).open);
         let next = ticked(&before, &[NightGame::Dice], 1).unwrap();
-        assert!(next.plinko && next.open == before.open && plinko(&next).open);
+        assert!(!next.plinko && next.open == before.open && !plinko(&next).open);
         assert_eq!(ticked(&next, &[NightGame::Dice], 1).unwrap(), before);
-        assert!(ticked(&next, &[NightGame::Dice], 0).unwrap().plinko, "another tick keeps it");
+        assert!(!ticked(&next, &[NightGame::Dice], 0).unwrap().plinko, "another tick keeps it closed");
         assert_eq!(ticked(&before, &[], 1), None);
     }
 
