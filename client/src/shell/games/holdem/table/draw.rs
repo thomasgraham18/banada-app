@@ -13,9 +13,11 @@ mod middle;
 mod panels;
 mod seats;
 
-use banada_core::holdem::{Emote, Gesture, Legal, Mine, Move, TableView, SEATS};
+use std::{fmt::Debug, hash::Hash, ops::Range};
+
+use banada_core::holdem::{Card, Emote, Gesture, Legal, Mine, Move, TableView, SEATS};
 use banada_ui::{buddy::Dressed, decks::Look as CardLook};
-use eframe::egui::{self, Id, Key, Rect, Sense};
+use eframe::egui::{self, Id, Key, Pos2, Rect, Sense, Shape};
 
 use super::{
     raise::Raise,
@@ -182,6 +184,12 @@ pub struct Table {
     settle: bool,
     /// The hand whose end was celebrated.
     cheered: u32,
+    /// Where in this frame's painting the wall, Mr. Walrus, the empty table and
+    /// the card box end.
+    ground: egui::layers::ShapeIdx,
+    /// The painting of each of your cards and the shared ones, and where it
+    /// comes to lie, for one that is still on its way there.
+    dealt: Vec<(Range<egui::layers::ShapeIdx>, Pos2)>,
     /// Every face painted this frame, and whose chair it is.
     #[cfg(test)]
     pub faces: Vec<(usize, banada_core::holdem::Card)>,
@@ -190,7 +198,7 @@ pub struct Table {
 impl Default for Table {
     /// Shows what is there at once: a visit, a game taken up again.
     fn default() -> Table {
-        Table { scene: Default::default(), show: Show::default(), raise: Raise::default(), pending: Vec::new(), building: Vec::new(), ghosts: Vec::new(), list: false, game: 0, settle: true, cheered: 0, #[cfg(test)] faces: Vec::new() }
+        Table { scene: Default::default(), show: Show::default(), raise: Raise::default(), pending: Vec::new(), building: Vec::new(), ghosts: Vec::new(), list: false, game: 0, settle: true, cheered: 0, ground: egui::layers::ShapeIdx(0), dealt: Vec::new(), #[cfg(test)] faces: Vec::new() }
     }
 }
 
@@ -285,11 +293,28 @@ impl Table {
         self.list
     }
 
+    pub fn ground(&self) -> egui::layers::ShapeIdx {
+        self.ground
+    }
+
+    /// Where the card that painted shape `i` comes to lie.
+    pub fn dealt_to(&self, i: usize) -> Option<Pos2> {
+        self.dealt.iter().find(|(own, _)| (own.start.0..own.end.0).contains(&i)).map(|d| d.1)
+    }
+
+    /// `Scene::card`, and a note of what it painted.
+    fn deal(&mut self, painter: &egui::Painter, places: &Places, id: impl Hash + Debug + Copy, rest: Rect, card: Card, dim: bool) {
+        let from = painter.add(Shape::Noop);
+        self.scene.card(painter, places, id, rest, Some(card), dim);
+        self.dealt.push((from..painter.add(Shape::Noop), places.area(rest).center()));
+    }
+
     /// Paint the table into `places` (`Places::poker`) and say what was
     /// pressed.
     pub fn draw(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input) -> Option<Pressed> {
         #[cfg(test)]
         self.faces.clear();
+        self.dealt.clear();
         self.scene.look = input.card_look;
         rack::keys_off(ui.ctx(), self.list || input.covered || input.leaving);
         let behind = ui.interact(places.rect, Id::unique("poker-table-behind"), Sense::click());
@@ -303,6 +328,7 @@ impl Table {
         self.scene.box_look = shoe::Look::default();
         self.scene.shoe(ui.painter(), places);
         self.scene.dusk(ui.painter(), places);
+        self.ground = ui.painter().add(Shape::Noop);
         let legal = your_turn(input, &self.show);
         // In the lesson only the big keys answer.
         let bets = legal.filter(|_| !input.lesson);

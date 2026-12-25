@@ -91,17 +91,17 @@ impl Table {
     pub(super) fn board(&mut self, ui: &egui::Ui, places: &Places, input: &Input) {
         let playing = matches!(input.phase, Phase::Hand);
         let lit = self.show.lit().to_vec();
-        for k in 0..5 {
+        let there = if playing { self.show.board().to_vec() } else { Vec::new() };
+        // The empty places first: a card on its way passes over them.
+        for k in there.len()..5 {
+            slot(ui, places, places.board_card(k));
+        }
+        for (k, card) in there.into_iter().enumerate().take(5) {
             let rest = places.board_card(k);
-            let card = self.show.board().get(k).copied().filter(|_| playing);
-            let Some(card) = card else {
-                slot(ui, places, rest);
-                continue;
-            };
             let best = lit.contains(&card);
-            let up = if best { places.pick(8.0, 5.0) } else { 0.0 };
+            let up = if best { places.board_rise() } else { 0.0 };
             let id = (self.game, self.show.hand(), "board", k);
-            self.scene.card(ui.painter(), places, id, rest.translate(vec2(0.0, -up)), Some(card), !lit.is_empty() && !best);
+            self.deal(ui.painter(), places, id, rest.translate(vec2(0.0, -up)), card, !lit.is_empty() && !best);
             tt::named(ui, places.area(rest), &card_name(card));
         }
     }
@@ -286,7 +286,7 @@ impl Table {
             let down = if folded { places.pick(18.0, 12.0) } else if best { -places.pick(8.0, 5.0) } else { 0.0 };
             let id = (self.game, self.show.hand(), "mine", k);
             let rest = rest.translate(vec2(0.0, down));
-            self.scene.card(ui.painter(), places, id, rest, Some(card), folded || !lit.is_empty() && !best);
+            self.deal(ui.painter(), places, id, rest, card, folded || !lit.is_empty() && !best);
             tt::named(ui, places.area(rest), &format!("Your card: {}", card_name(card)));
             #[cfg(test)]
             self.faces.push((me, card));
