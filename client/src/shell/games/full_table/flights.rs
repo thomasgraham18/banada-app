@@ -125,6 +125,8 @@ pub(in crate::shell::games) struct Flights {
     pub set: Option<banada_ui::chip_sets::ChipSet>,
     /// Off: everything is where it goes at once.
     pub moves: bool,
+    /// Above 1: chips swept to him go this many times slower.
+    pub rake: f32,
 }
 
 impl Flights {
@@ -132,6 +134,9 @@ impl Flights {
     pub fn fly(&mut self, mut flight: Flight) -> f64 {
         if matches!(flight.from, Spot::Held(..)) {
             flight.long = flight.long.min(PUT_DOWN);
+        }
+        if self.rake > 1.0 && matches!(flight.to, Spot::Walrus | Spot::Pay) {
+            flight.long *= self.rake;
         }
         if !self.moves {
             return flight.start;

@@ -59,13 +59,17 @@ const HUGE_STANDS: f64 = 0.9;
 /// Solo's table between frames. The bets stay for the next visit; the rest is
 /// found again from the save.
 pub(super) struct Solo {
+    /// The tour's practice hand (`practice`): a throwaway save, rigged.
+    pub practice: bool,
+    /// Deal was pressed on the practice table.
+    pub deal_pressed: bool,
     pub bets: Bets,
     /// The third side bet the bet screen last showed: what is dealt, even if
     /// Monday has come since.
     third: SideKind,
     /// A bet was dealt and not yet put back for the next hand.
     owes: bool,
-    scene: ft::Scene,
+    pub(super) scene: ft::Scene,
     /// The emote wheel, and what your buddy does when asked.
     pub emotes: ft::emotes::Emotes,
     /// The table as last laid out: where a tip flies.
@@ -118,6 +122,8 @@ pub(super) struct Solo {
 impl Default for Solo {
     fn default() -> Self {
         Solo {
+            practice: false,
+            deal_pressed: false,
             bets: Bets::default(),
             third: super::third_now(),
             owes: false,
@@ -227,6 +233,16 @@ impl Solo {
     /// Is what lies on the table still on its way to what the save says?
     pub fn busy(&self, table: &Table) -> bool {
         self.unsaved || self.show.as_ref().is_some_and(|s| s.stage < show::Stage::Result && s.next(table).is_some())
+    }
+
+    /// The hand is told: its result is up, or was.
+    pub(super) fn told(&self) -> bool {
+        self.show.as_ref().is_some_and(|s| s.started && s.told)
+    }
+
+    /// The first cards lie there.
+    pub(super) fn cards_down(&self) -> bool {
+        self.show.as_ref().is_some_and(|s| s.started && s.stage >= At::Play)
     }
 
     /// No hand is shown: the bet, the chips and Deal.
@@ -752,7 +768,7 @@ impl Cards {
         self.solo.places = Some(places);
         self.solo.advance(ui.ctx(), desk, time);
         let busy = self.solo.busy(&desk.igloo.get().table);
-        let aside = self.aside(ui, desk, busy, time);
+        let aside = if self.solo.practice { None } else { self.aside(ui, desk, busy, time) };
         // R while the hand still lies there: on to the next, and the same bet.
         // While a count runs it only ends the count.
         if (self.solo.resulting() || self.solo.scene.counting()) && !self.rules && ft::rack::repeat_typed(ui) {
@@ -795,6 +811,18 @@ impl Cards {
 
     fn pressed(&mut self, desk: &mut Desk, pressed: draw::Pressed, time: f64) {
         use draw::Pressed;
+        // The practice hand is laid for them: Deal, then Stand.
+        if self.solo.practice {
+            match pressed {
+                Pressed::Deal => {
+                    self.solo.emotes.stop();
+                    self.solo.deal_pressed = true;
+                    return;
+                }
+                Pressed::Move(Turn::Stand) => {}
+                _ => return,
+            }
+        }
         match pressed {
             Pressed::Bet(press) => {
                 self.solo.helped = false;
@@ -919,7 +947,7 @@ impl Cards {
                 by_book::chose(s, before.at(), judged.right(), judged.moved());
             }
         });
-        if let Some(judged) = judged.filter(|_| desk.igloo.get().table != before) {
+        if let Some(judged) = judged.filter(|_| !self.solo.practice && desk.igloo.get().table != before) {
             self.tonight.choice(judged);
         }
     }
@@ -935,7 +963,7 @@ impl Cards {
         });
         let now = &desk.igloo.get().table;
         if *now != table {
-            if now.over() && !table.rounds().eq(now.rounds()) {
+            if !self.solo.practice && now.over() && !table.rounds().eq(now.rounds()) {
                 now.rounds().filter(|r| !r.asks).for_each(|r| self.tonight.hands(&r.hands));
             }
             self.solo.changed(was_playing);

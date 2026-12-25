@@ -17,6 +17,7 @@ Semantic Versioning.
 - **A slow turn:** with three top bets riding, Mr. Walrus turns his hidden card slowly.
 - **Rare hands:** twelve ways to win have a name, such as Good Catch for three sevens, and a little book keeps the ones you found. They bring no shells.
 - **Emotes at Igloo 21:** right-click your buddy at the solo table for a wheel of eight moves, from a fist pump to a spin and a bow. Click one, or hold, slide and let go.
+- **A practice hand on the tour:** Mr. Walrus's first hand of Igloo 21 with you is on his own shells, and nothing of yours is on it.
 
 ### Changed
 - The game room is down to Igloo 21, Igloo Hold'em and Brick by Brick. The other games are put away for

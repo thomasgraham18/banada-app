@@ -122,6 +122,8 @@ impl Nudge {
 /// or turning, and Mr. Walrus's move. It begins anew with `default`.
 #[derive(Default)]
 pub(super) struct Scene {
+    /// Mr. Walrus says nothing of his own here: the tour is talking.
+    pub hushed: bool,
     pub flights: Flights,
     motion: motion::Motion,
     /// The chip or pile in hand, and what the rack's chips say.
@@ -363,7 +365,9 @@ impl Scene {
     pub fn back(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, tilt: f32, after: f64) {
         if self.motion.appears(motion::key("back-in", id)) {
             card_sounds::play(Cue::Deal, self.now + after);
-            voices::walrus(voices::Line::Deal, 4, self.now);
+            if !self.hushed {
+                voices::walrus(voices::Line::Deal, 4, self.now);
+            }
         }
         let deal = self.motion.deal_after(motion::key("back-in", id), rest.center(), shoe::mouth(places), after);
         let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, angle: deal.angle + tilt, ..deal };

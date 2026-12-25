@@ -121,16 +121,16 @@ impl Line {
             Line::Broke => &["a13", "a14"],
             Line::FriendIn => &["a15", "a16"],
             Line::Fed => &["a21", "a22"],
-            Line::Deal => &["b03", "01"],
-            Line::YouWin => &["b10", "05"],
-            Line::YouLose => &["b11", "07", "02"],
+            Line::Deal => &["01"],
+            Line::YouWin => &["05"],
+            Line::YouLose => &["07", "02"],
             Line::ThreeWins => &["14"],
             Line::Streak => &["13"],
             Line::Losing => &["15"],
             Line::DeepLosing => &["16"],
             Line::Folded => &["03"],
-            Line::AllIn => &["10", "b05"],
-            Line::BigPot => &["09", "b09"],
+            Line::AllIn => &["10"],
+            Line::BigPot => &["09"],
             Line::Back => &["11", "12"],
             Line::VeryLate => &["18"],
             Line::Fireside => &["17"],
@@ -601,7 +601,7 @@ mod tests {
     fn every_line_has_its_recording() {
         use Line::*;
         let walrus = [Deal, YouWin, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, Lore];
-        let tour = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16"];
+        let tour = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19"];
         let mut wanted: Vec<(&str, &str)> = walrus.iter().flat_map(|l| l.names().iter().map(|n| (WALRUS, *n))).collect();
         wanted.extend(tour.iter().map(|n| (TOUR, *n)));
         wanted.extend((1..=4).flat_map(|i| Exchange(i).names().iter().map(|n| (SIBLINGS, *n))));

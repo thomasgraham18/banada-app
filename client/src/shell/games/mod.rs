@@ -5,6 +5,7 @@
 
 mod bricks;
 mod cards;
+pub use cards::practice::Practice;
 pub(in crate::shell) mod chess_screen;
 mod daily;
 mod fair;
@@ -257,6 +258,20 @@ impl Games {
     /// Igloo 21 as it is played alone with the Walrus, for his tour.
     pub fn solo_table(&mut self) {
         self.cards.solo();
+    }
+
+    /// The tour's rigged practice hand (`cards::practice`): laid out, where
+    /// it stands, and cleared away.
+    pub fn practise(&mut self) {
+        self.cards.practise();
+    }
+
+    pub fn practising(&self) -> Option<Practice> {
+        self.cards.practising()
+    }
+
+    pub fn practised(&mut self) {
+        self.cards.practised();
     }
 
     /// Home's line about the hands of the day.

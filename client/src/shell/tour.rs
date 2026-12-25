@@ -11,7 +11,7 @@ use banada_ui::{self as kit, mono, space, text_strong};
 use eframe::egui::{self, pos2, vec2, Align, Layout, Margin, RichText, Sense, Stroke};
 use serde::{Deserialize, Serialize};
 
-use super::Page;
+use super::{games::Practice, Page};
 use crate::games::save::IglooSave;
 use crate::services::settings::BuddySave;
 
@@ -135,6 +135,15 @@ pub fn targets(step: Step, done: bool) -> &'static [&'static str] {
     }
 }
 
+/// The same while his practice hand is out: nothing on the table once he has
+/// taken it.
+pub fn practice_targets(practice: Option<Practice>) -> Option<&'static [&'static str]> {
+    Some(match practice? {
+        Practice::Bet | Practice::Twenty => &[BAR, CARDS],
+        Practice::Taken | Practice::Rigged => &[BAR],
+    })
+}
+
 pub const BAR: &str = "tour-bar";
 pub const FEED: &str = "tour-feed";
 pub const CUBE: &str = "tour-cube";
@@ -177,6 +186,17 @@ fn words(step: Step, done: bool, name: &str, owner: &str, paid_before: bool, lai
     }
 }
 
+/// What he says over his practice hand.
+fn practice_words(at: Practice) -> Words {
+    let (said, task) = match at {
+        Practice::Bet => ("This is my game room. When your friends are on, they sit here. Tonight you get me.", Some("First a practice hand, on my shells: press Deal")),
+        Practice::Twenty => ("Twenty. Lovely hand.", Some("Press Stand")),
+        Practice::Taken => ("Blackjack. And I'll have my shells back, thank you.", None),
+        Practice::Rigged => ("All right, I rigged that one. Real hands never are. The shuffle doesn't know your bet or your luck.", None),
+    };
+    Words { said: said.to_owned(), task: task.map(str::to_owned).into_iter().collect() }
+}
+
 /// What was pressed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Press {
@@ -187,6 +207,8 @@ pub enum Press {
     Skip,
     /// The last line was read.
     Close,
+    /// Done with the practice hand, or skipping it.
+    RealHand,
 }
 
 /// What the bar is drawn from.
@@ -196,6 +218,8 @@ pub struct Scene<'a> {
     pub page: Page,
     pub name: &'a str,
     pub owner: &'a str,
+    /// The practice hand, while it is on the table.
+    pub practice: Option<Practice>,
     /// The shells were already had, on an earlier tour.
     pub paid_before: bool,
     /// Bricks of the second step's ten.
@@ -249,6 +273,9 @@ impl TourUi {
             }
         };
         let line: &'static [&'static str] = match (step, scene.done) {
+            (Step::Cards, false) if scene.practice == Some(Practice::Twenty) => &["17"],
+            (Step::Cards, false) if scene.practice == Some(Practice::Taken) => &["18"],
+            (Step::Cards, false) if scene.practice == Some(Practice::Rigged) => &["19"],
             (Step::Welcome, _) => &["01"],
             (Step::Treat, false) => &["02"],
             (Step::Treat, true) => &["03"],
@@ -324,7 +351,10 @@ fn say(ui: &mut egui::Ui, scene: &Scene, short: bool) {
         None => "Mr. Walrus".to_owned(),
     };
     kit::mono_label(ui, &who, 11.0, kit::pal::violet(), 0.22);
-    let words = words(step, scene.done, scene.name, scene.owner, scene.paid_before, scene.laid);
+    let words = match scene.practice.filter(|_| step == Step::Cards && !scene.done) {
+        Some(at) => practice_words(at),
+        None => words(step, scene.done, scene.name, scene.owner, scene.paid_before, scene.laid),
+    };
     // While somebody else is speaking his words wait with him.
     if voices::held(ui.input(|i| i.time)) {
         ui.set_opacity(0.0);
@@ -347,6 +377,7 @@ fn buttons(ui: &mut egui::Ui, scene: &Scene, arrow: Side, press: &mut Option<Pre
         (Step::End, _) => Some(("Done", Press::Close)),
         (Step::Skipped, _) => Some(("OK", Press::Close)),
         (_, true) => Some(("Next", Press::Next)),
+        (Step::Cards, false) if scene.practice == Some(Practice::Rigged) && scene.page == Page::Igloo21 => Some(("Deal me a real one", Press::RealHand)),
         (_, false) => step.page().filter(|page| *page != scene.page).map(|page| {
             let label = match page {
                 Page::Pantry => "Go to the Pantry",
@@ -361,19 +392,25 @@ fn buttons(ui: &mut egui::Ui, scene: &Scene, arrow: Side, press: &mut Option<Pre
             *press = Some(what);
         }
     }
-    if !matches!(step, Step::End | Step::Skipped) {
-        let skip = ui.add(
-            egui::Label::new(RichText::new("Skip the tour").font(mono(12.0)).color(kit::pal::muted()))
-                .selectable(false)
-                .sense(Sense::click()),
-        );
-        if skip.hovered() {
-            ui.painter().hline(skip.rect.x_range(), skip.rect.bottom(), Stroke::new(1.0, kit::pal::muted()));
-        }
-        if skip.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            *press = Some(Press::Skip);
-        }
+    let practising = step == Step::Cards && !scene.done && scene.practice.is_some_and(|p| p != Practice::Rigged);
+    if practising && quiet_link(ui, "Skip practice") {
+        *press = Some(Press::RealHand);
     }
+    if !matches!(step, Step::End | Step::Skipped) && quiet_link(ui, "Skip the tour") {
+        *press = Some(Press::Skip);
+    }
+}
+
+fn quiet_link(ui: &mut egui::Ui, words: &str) -> bool {
+    let link = ui.add(
+        egui::Label::new(RichText::new(words).font(mono(12.0)).color(kit::pal::muted()))
+            .selectable(false)
+            .sense(Sense::click()),
+    );
+    if link.hovered() {
+        ui.painter().hline(link.rect.x_range(), link.rect.bottom(), Stroke::new(1.0, kit::pal::muted()));
+    }
+    link.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 #[cfg(test)]

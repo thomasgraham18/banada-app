@@ -39,6 +39,8 @@ struct Frame<'a> {
     desk: &'a Desk<'a>,
     money: Money,
     time: f64,
+    /// The tour's practice hand: Stand is the one move.
+    practice: bool,
 }
 
 pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &Desk, aside: Option<&str>, time: f64) -> Option<Pressed> {
@@ -48,7 +50,7 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
         solo.mind_the_bets(save);
     }
     let money = Money { unit: solo.unit(save), play: false };
-    let frame = Frame { places, save, desk, money, time };
+    let frame = Frame { places, save, desk, money, time, practice: solo.practice };
     ice::wall(ui.painter(), places);
     solo.scene.walrus(ui.painter(), places);
     ice::table(ui.painter(), places);
@@ -169,13 +171,15 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
     let quarter = gain.shells != 0 && banada_core::shells::Shells::from(gain.shells.unsigned_abs()).times(4) >= frame.save.total();
     let big = result && (hands.len() > 1 || hands.iter().any(|h| h.doubled) || quarter);
     let blackjack = net > 0 && hands.iter().any(|h| matches!(h.outcome, Some(Outcome::Blackjack | Outcome::EvenMoney)));
-    voices::round(result, (net != 0).then_some(net > 0), voices::Ended { blackjack, bust, big }, frame.time);
+    if !solo.practice {
+        voices::round(result, (net != 0).then_some(net > 0), voices::Ended { blackjack, bust, big }, frame.time);
+    }
     let turn = show.filter(|s| !result && s.stage == At::Play).and_then(|s| {
         let h = current(s, table)?;
         let cards: Vec<_> = s.hands.get(h)?.cards.iter().map(|c| c.1).collect();
         Some((h, cards.len(), rules::total(&cards).0))
     });
-    voices::hand(turn, frame.time);
+    voices::hand(turn.filter(|_| !solo.practice), frame.time);
     if turn.is_some() && voices::HAVE {
         ui.ctx().request_repaint_after(Duration::from_secs(5));
     }
@@ -634,6 +638,9 @@ fn moves(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Option
     }
     if rules::can_surrender(save) {
         can.push((Turn::Surrender, Move::Surrender, "Surrender"));
+    }
+    if frame.practice {
+        can.retain(|c| c.0 == Turn::Stand);
     }
     let kinds: Vec<Move> = can.iter().map(|c| c.1).collect();
     // One arrow over Hit and Stand together: either one plays the hand out.

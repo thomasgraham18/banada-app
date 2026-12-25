@@ -9,6 +9,7 @@ use std::time::Duration;
 
 mod bets;
 mod book;
+pub(super) mod practice;
 pub(in crate::shell::games) mod rare;
 pub(super) mod solo;
 pub(super) mod tonight;
@@ -91,6 +92,8 @@ pub struct Cards {
     tonight: tonight::Tonight,
     /// What they came to, once you are up.
     pub(super) slip: Option<tonight::Slip>,
+    /// The tour's rigged practice hand, while it is out.
+    practice: Option<Box<practice::Hand>>,
 }
 
 /// His lines for one visit (none most of the time), and which is showing.
@@ -102,7 +105,7 @@ struct Story {
 
 impl Default for Cards {
     fn default() -> Self {
-        Cards { solo: Default::default(), daily: Default::default(), table: Default::default(), mode: Mode::Solo, story: None, rules: false, book: false, tonight: Default::default(), slip: None }
+        Cards { solo: Default::default(), daily: Default::default(), table: Default::default(), mode: Mode::Solo, story: None, rules: false, book: false, tonight: Default::default(), slip: None, practice: None }
     }
 }
 
@@ -381,6 +384,39 @@ impl Cards {
         self.daily.home_line(ctx, settings, friends)
     }
 
+    /// Mr. Walrus lays out his practice hand.
+    pub(super) fn practise(&mut self) {
+        self.practice = Some(Box::new(practice::Hand::new()));
+    }
+
+    /// And clears it away: the next hand is real.
+    pub(super) fn practised(&mut self) {
+        self.practice = None;
+    }
+
+    pub(super) fn practising(&self) -> Option<practice::Practice> {
+        self.practice.as_ref().map(|p| p.phase())
+    }
+
+    /// Solo's page with the practice hand's table and save in place of the
+    /// player's own.
+    fn practice_page(&mut self, ui: &mut egui::Ui, stage: &Stage, desk: &mut Desk, offered: bool, time: f64) -> Option<Nav> {
+        let mut hand = self.practice.take()?;
+        hand.update(time, desk.moves);
+        std::mem::swap(&mut self.solo, &mut hand.solo);
+        let mut his = Desk { igloo: &mut hand.igloo, settings: &mut *desk.settings, notes: &mut *desk.notes, moves: desk.moves, village: &mut *desk.village };
+        let dealt = his.igloo.get().table.round.is_some();
+        let nav = self.solo_page(ui, stage, &mut his, offered, time);
+        std::mem::swap(&mut self.solo, &mut hand.solo);
+        // Deal was pressed: the rigged cards go down.
+        if !dealt && std::mem::take(&mut hand.solo.deal_pressed) {
+            hand.deal();
+        }
+        ui.ctx().request_repaint_after(Duration::from_millis(100));
+        self.practice = Some(hand);
+        nav
+    }
+
     pub(super) fn solo(&mut self) {
         if self.mode != Mode::Solo {
             self.mode = Mode::Solo;
@@ -417,6 +453,7 @@ impl Cards {
             ui.allocate_rect(page, Sense::hover());
             let stage = Stage::new(ui.ctx(), page);
             match mode {
+                Mode::Solo if self.practice.is_some() => nav = self.practice_page(ui, &stage, desk, offered, time),
                 Mode::Solo => nav = self.solo_page(ui, &stage, desk, offered, time),
                 // The full table of the hands of the day, the top row over it.
                 Mode::Today if self.daily.on_ice(desk.settings.get()) => {
