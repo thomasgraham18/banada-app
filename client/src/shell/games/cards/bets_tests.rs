@@ -227,6 +227,11 @@ fn the_arrows_walk_the_hands_and_open_one_past_the_last() {
     assert_eq!(bets.cursor, MIDDLE);
     bets.press(Press::Chip(0), 1000);
     bets.press(Press::Ring(MIDDLE), 1000);
+    // Left reaches the empty left place too (#57), and Right comes back.
+    bets.step(false);
+    assert_eq!(bets.cursor, 0);
+    bets.step(true);
+    assert_eq!(bets.cursor, MIDDLE);
     bets.step(true);
     assert_eq!(bets.cursor, 2);
     bets.press(Press::Ring(bets.cursor), 1000);

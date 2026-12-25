@@ -276,6 +276,15 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
         hint(ui, places, FIRST_HAND);
     } else if gift.is_some() && bets.mains() == 0 {
         hint(ui, places, GIFT);
+    } else if bets.mains() > 0 {
+        // Short of a full bet on another hand: say what there is for it.
+        let left = purse.saturating_sub(bets.total());
+        if left < MAX_BET {
+            hint(ui, places, &match left {
+                0 => "Nothing left for another hand".to_owned(),
+                n => format!("{} left for your other hands", money.named(n)),
+            });
+        }
     }
 
     let faces = CHIPS.map(|v| (short(v), format!("{} chip", short(v))));
