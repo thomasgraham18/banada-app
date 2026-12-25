@@ -248,7 +248,9 @@ impl Felt<'_> {
         let galley = painter.layout_no_wrap(words.to_owned(), text(p.font(15.0)), kit::pal::warm_white());
         let pad = vec2(5.0, 2.0);
         let size_of = galley.size() + 2.0 * pad;
-        let at = pos2((foot.x + size * 0.3).min(p.rect.right() - size_of.x), foot.y - size * 0.98);
+        // Kept on the felt, clear of the rim.
+        let edge = p.at(pos2(p.cx + p.rx - 8.0, 0.0)).x;
+        let at = pos2((foot.x + size * 0.3).min(edge - size_of.x), foot.y - size * 0.98);
         let bubble = Rect::from_min_size(at, size_of);
         painter.rect_filled(bubble, kit::radius::BUTTON, kit::look().ground);
         painter.rect_stroke(bubble, kit::radius::BUTTON, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
