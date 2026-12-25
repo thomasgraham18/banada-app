@@ -134,7 +134,7 @@ pub(super) fn pile(painter: &Painter, places: &Places, look: &Look, count: usize
     let tray = spot(places);
     painter.rect_stroke(places.area(tray), places.len(8.0), Stroke::new(places.len(1.5), rgb(0x4b567f)), StrokeKind::Inside);
     for i in 0..count.div_ceil(4).min(9) {
-        let off = vec2(((i % 3) as f32 - 1.0) * 0.7, -1.0 * i as f32);
+        let off = vec2(((i % 3) as f32 - 1.0) * 0.7, -(i as f32));
         let rect = places.area(tray.translate(off));
         let lean = (((i * 37) % 7) as f32 - 3.0).to_radians() * 0.9;
         let xf = Xf { angle: lean, ..Xf::about(Pos2::new(rect.center().x, rect.center().y)) };
