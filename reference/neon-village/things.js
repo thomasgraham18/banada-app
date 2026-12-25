@@ -106,13 +106,22 @@ const longTable=()=>{const W=23,B=centred(W,9);
 /** The village's one lantern, which hangs from an arm: its foot is its ring. */
 const hanging=()=>{const B=centred(5,5);box(B,0,0,0,5,1,5,'wood',{fill:1.9});box(B,1,1,1,3,4,3,'amber',{lit:'gold',litA:.9});for(const x of[0,4])for(const z of[0,4])box(B,x,1,z,1,4,1,'wood',{fill:1.9});box(B,0,5,0,5,1,5,'wood',{fill:1.9});box(B,1,6,1,3,1,3,'warm',{fill:2.4});B.put(2,7,2,'wood',{fill:1.9});return blocks(B,{grid:.2,after(g,P,w){halo(g,P([0,3,1.5]),w*11,'gold',.5)}})};
 
+const flag=c=>{const B=centred(3,3);box(B,0,0,0,3,1,3,'snow',{fill:2});box(B,1,1,1,1,12,1,'wood',{fill:1.9});B.put(1,13,1,'gold',{lit:'gold'});
+  [[8,3],[9,5],[10,6],[11,5],[12,3]].forEach(([y,n])=>{for(let i=0;i<n;i++)B.put(2+i,y,1,c,{fill:2.6,lit:c,litA:.45})});return blocks(B,{grid:.24,over:{turn:.3}})};
+
 const bear={bear:true,c:'ice'};
 // name: [thing, its width on screen at 1920 x 1080, picture pixels for each of those]
 const THINGS={'igloo-awake':[stacked(bear),290,2],'igloo-asleep':[stacked({...bear,asleep:true}),290,2]};
 for(const c in GLOWS){THINGS[`little-${c}`]=[stacked({c}),175,2.4];THINGS[`little-${c}-away`]=[stacked({c,lit:false}),175,2.4]}
 Object.assign(THINGS,{'campfire-a':[fire(0),105,3],'campfire-b':[fire(1),105,3],spruce:[spruce(),105,3],'great-spruce':[spruce(true),200,2.2],lantern:[lantern(),50,4],gate:[gate(),245,2],'bell-frame':[bellFrame(),130,3],bell:[bell(),50,4,true],bandstand:[bandstand(),175,2.5],
   'snow-walrus':[snowWalrus(),110,3.5],'wishing-hole':[wish(),135,3],lighthouse:[lighthouse(),180,2.4],harbour:[harbour(),240,2],'long-table':[longTable(),175,2.6],'square-lantern':[hanging(),36,6,true]});
+for(const c in GLOWS)THINGS['flag-'+c]=[flag(c),52,4.5];
+// On the Minecraft page's island, seen as its blocks are: straight on to a corner, from far away.
+// The last number is how many of a block go in one of the island's.
+const isle=(t,n)=>[{...t,turn:Math.PI/4,up:Math.asin(24/47)*180/Math.PI},0,2.5,false,n];
+Object.assign(THINGS,{'isle-igloo-awake':isle(stacked(bear),13/3),'isle-igloo-asleep':isle(stacked({...bear,asleep:true}),13/3),'isle-spruce':isle(spruce(),9),'isle-great-spruce':isle(spruce(true),13),'isle-flag':isle(flag('mint'),8),'isle-fire':isle(fire(1),12)});
 /** One thing on a see-through canvas, cut to its own size, with where its foot is (or, for what hangs, its top). */
-function picture([t,show,x,hangs]){const line=1.7*x,pad=line*2.2,W=Math.round(show*x),at=cam(t.turn,t.up??20),p=t.pts.map(at(1000,0,0)),lo=k=>Math.min(...p.map(q=>q[k])),hi=k=>Math.max(...p.map(q=>q[k]));
-  const k=(W-2*pad)/(hi(0)-lo(0)),H=Math.ceil((hi(1)-lo(1))*k+pad+line*.8),c=document.createElement('canvas');c.width=W;c.height=H;const P=at(1000*k,pad-lo(0)*k,pad-lo(1)*k);t.draw(c.getContext('2d'),P,line);
-  const f=P([0,0,0]);return{canvas:c,size:[W,H],foot:[f[0],hangs?pad:f[1]]}}
+function picture([t,show,x,hangs,isle]){const line=1.7*x,pad=line*2.2,at=cam(t.turn,t.up??20,isle?9000:70),p=t.pts.map(at(1000,0,0)),lo=k=>Math.min(...p.map(q=>q[k])),hi=k=>Math.max(...p.map(q=>q[k]));
+  // Half an island block across is 47 of the island's own points.
+  const one=at(1000,0,0),k=isle?47*x/isle/(one([1,0,0])[0]-one([0,0,0])[0]):(Math.round(show*x)-2*pad)/(hi(0)-lo(0)),W=Math.round((hi(0)-lo(0))*k+2*pad),H=Math.ceil((hi(1)-lo(1))*k+pad+line*.8),c=document.createElement('canvas');c.width=W;c.height=H;const P=at(1000*k,pad-lo(0)*k,pad-lo(1)*k);t.draw(c.getContext('2d'),P,line);
+  const f=P([0,0,0]);return{canvas:c,unit:isle?x:0,size:[W,H],foot:[f[0],hangs?pad:f[1]]}}
