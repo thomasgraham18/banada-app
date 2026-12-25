@@ -551,6 +551,7 @@ impl Cards {
             save: &shown,
             note: note.as_ref().map(|(words, color)| (words.as_str(), *color)),
             // The daily hands keep no book.
+            short: false,
             book: (mode != Mode::Today).then(|| rare::have(&shown)),
         };
         // The full tables draw their own room, and the row goes over them: a

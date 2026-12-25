@@ -13,6 +13,7 @@ mod table;
 mod words;
 
 use banada_core::holdem::{Kind, HANDS_A_LEVEL};
+use super::full_table::places::Places;
 use crate::shell::presence::Scene;
 use super::{
     rules_sheet,
@@ -136,11 +137,13 @@ impl Holdem {
         let among = side == Side::Friends && self.friends.has_game();
         let at_table = open && !learning || among;
         let playing = if among { self.friends.playing_here() } else { at_table && self.solo.playing(desk) };
+        // Mr. Walrus's words come up to the purse at the smaller table.
+        let short = stage.small || (at_table || learning) && Places::poker(ui.max_rect()).small;
         // What the purse has to do with this table.
         let note = match side {
             Side::Solo if playing => Some("not used here, this table has its own chips".to_owned()),
             Side::Solo => None,
-            Side::Friends => self.friends.purse_note(desk.igloo.get(), stage.small),
+            Side::Friends => self.friends.purse_note(desk.igloo.get(), short),
         };
         let note = note.as_deref().map(|n| if n.starts_with(super::purse::UNUSED) { super::purse::UNUSED } else { n });
         let shown = if at_table && !among { self.solo.purse(desk.igloo.get()) } else { desk.igloo.get().clone() };
@@ -156,6 +159,7 @@ impl Holdem {
             extra: (playing && (among || !self.solo.leaving())).then_some("Leave game"),
             save: &shown,
             note: note.map(|n| (n, kit::pal::muted())),
+            short,
             book: None,
         };
         let pressed = if at_table || learning { tt::top_row_bare(ui, stage, &row, desk.moves) } else { tt::top_row(ui, stage, &row, desk.moves) };

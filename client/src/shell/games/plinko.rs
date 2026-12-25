@@ -333,6 +333,7 @@ impl Plinko {
             also: &also,
             save: &seen,
             note: None,
+            short: false,
             book: None,
             extra: None,
         };
