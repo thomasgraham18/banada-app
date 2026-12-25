@@ -348,6 +348,11 @@ impl FriendsTable {
         shown
     }
 
+    /// Is what this round gave still on its way to the purse?
+    fn winnings_fly(&self, answer: &Answer, time: f64) -> bool {
+        answer.over && self.cleared != Some(answer.round) && answer.mine().is_some_and(|c| !c.hands.is_empty()) && !self.anim.home(answer.round, time)
+    }
+
     /// Lay the cards; before the header, which shows the purse.
     pub fn lay(&mut self, ui: &egui::Ui, desk: &Desk, time: f64) {
         if !std::mem::replace(&mut self.open, true) {
@@ -362,7 +367,7 @@ impl FriendsTable {
         let answer = answer.clone();
         self.lay_cards(ui, &answer, desk.moves, time);
         // Winnings count once they have flown home.
-        let flying = desk.moves && answer.over && self.cleared != Some(answer.round) && answer.mine().is_some_and(|c| !c.hands.is_empty()) && !self.anim.home(answer.round, time);
+        let flying = desk.moves && self.winnings_fly(&answer, time);
         if !(self.cloth.busy(&answer) || flying) || self.purse.is_none() {
             let save = desk.igloo.get();
             let mut shells = save.shells;
