@@ -313,7 +313,7 @@ impl FriendsTable {
             let face = worth(CHIPS[i].into());
             (format!("Add {face} shells to the bet"), face)
         });
-        let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &chips[i].1, name: &chips[i].0 });
+        let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &chips[i].1, name: &chips[i].0, near: rack::near(affords.saturating_sub(self.bet.total()).into(), CHIPS[i]) });
         if let Some(i) = rack::rack(ui, &p, &mut self.anim.scene, &chips, self.bet.lit(), free) {
             press = Some((Press::Chip(i), Spot::Rack(i as u8)));
         }

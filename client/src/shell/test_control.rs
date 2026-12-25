@@ -525,6 +525,16 @@ impl App {
                 self.go(Page::Igloo21);
                 self.test_state()
             }
+            // A chip set, had and in use; `plain` for the ordinary one.
+            "chips" => {
+                self.need_buddy()?;
+                let set = first.and_then(banada_ui::chip_sets::ChipSet::from_word);
+                self.games.igloo.update(|s| {
+                    s.chip_sets.extend(set);
+                    s.chip_set = set;
+                });
+                self.test_state()
+            }
             // What rides (0 to 3 top bets), the run (0 to 3), and `beat`; no
             // numbers: as the table says.
             "aura" => {
@@ -635,7 +645,7 @@ impl App {
                 self.test_state()
             }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, story <chapters>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, table <state>, rare <none|some|all>, book, chess <state>, crown [off], trophies, winter, decor <key|all|none>, items <all|none|names>, haul <shells>, village built|empty|pot <project> <n>, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, sign <state>, account <off|needed|waiting|in>, reveal [back], useful [off], state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, story <chapters>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, table <state>, rare <none|some|all>, chips <plain|a set>, book, chess <state>, crown [off], trophies, winter, decor <key|all|none>, items <all|none|names>, haul <shells>, village built|empty|pot <project> <n>, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, sign <state>, account <off|needed|waiting|in>, reveal [back], useful [off], state.".into()),
         }
     }
 

@@ -17,6 +17,8 @@ struct Table {
     scene: Scene,
     size: eframe::egui::Vec2,
     time: f64,
+    /// How much of each rack chip's price there is.
+    near: [f32; 3],
 }
 
 impl Table {
@@ -24,7 +26,7 @@ impl Table {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
         ctx.enable_accesskit();
-        Table { ctx, scene: Scene::default(), size: vec2(w, h), time: 100.0 }
+        Table { ctx, scene: Scene::default(), size: vec2(w, h), time: 100.0, near: [1.0; 3] }
     }
 
     fn places(&self) -> Places {
@@ -36,7 +38,7 @@ impl Table {
         let places = self.places();
         let input = egui::RawInput { screen_rect: Some(places.rect), time: Some(self.time), events, ..Default::default() };
         let (mut pressed, mut chip) = (None, None);
-        let (scene, time) = (&mut self.scene, self.time);
+        let (scene, time, near) = (&mut self.scene, self.time, self.near);
         let mut out = self.ctx.run_ui(input, |ui| {
             let say = |n: u64| n.to_string();
             scene.begin(time, true, &[5, 25, 100]);
@@ -48,7 +50,7 @@ impl Table {
             let tabs = [tab(SideKind::Pairs, "Pairs", "Pairs rule"), tab(SideKind::Poker, "21+3", "Poker rule"), tab(SideKind::Bounty, "Bounty", "Bounty rule")];
             let look = PlaceLook { name: "Your bet", empty: false, tabs: Some(tabs), enabled: true };
             pressed = spot::place(ui, &places, scene, Place::Middle, &look);
-            let chips = [rack::RackChip { label: "5", name: "5 chip" }, rack::RackChip { label: "25", name: "25 chip" }, rack::RackChip { label: "100", name: "100 chip" }];
+            let chips = [rack::RackChip { label: "5", name: "5 chip", near: near[0] }, rack::RackChip { label: "25", name: "25 chip", near: near[1] }, rack::RackChip { label: "100", name: "100 chip", near: near[2] }];
             chip = rack::rack(ui, &places, scene, &chips, 1, true);
             scene.pile(ui.painter(), &places, Pile::Bet(Place::Middle), 130, Spot::Bet(Place::Middle), Width::BET, &say, false);
             scene.card(ui.painter(), &places, 1, places.card(HandAt::ALONE, 2, 0), None, false);
@@ -281,4 +283,33 @@ fn a_peeked_card_is_not_dealt_again() {
         draw(&mut scene, 2.0 + f64::from(i) * 0.05, Some(0.5));
         assert!(!scene.motion.appears(super::motion::key("card-in", 7u32)), "forgotten while peeked, frame {i}");
     }
+}
+
+#[test]
+fn a_chip_you_cannot_afford_stays_until_you_can() {
+    let mut table = Table::new(1280.0, 800.0);
+    table.near = [1.0, 0.8, 0.2];
+    table.frame(vec![]);
+    let p = table.places();
+    let at = p.at(p.rack_chip(2));
+    let key = || vec![Event::Key { key: egui::Key::Num3, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }];
+    assert_eq!(table.click(at).1, None);
+    assert_eq!(table.frame(key()).2, None);
+    // It isn't picked up either.
+    let press = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+    table.frame(vec![press(true)]);
+    table.frame(vec![Event::PointerMoved(at - vec2(0.0, 150.0))]);
+    assert!(table.scene.in_hand(&p).is_none());
+    table.frame(vec![Event::PointerMoved(at)]);
+    table.frame(vec![press(false)]);
+    let (out, ..) = table.frame(vec![]);
+    let names: Vec<_> = out.platform_output.accesskit_update.expect("accesskit is on").nodes.iter().filter_map(|(_, n)| n.label().map(str::to_owned)).collect();
+    // The chip in use says so only while it can be bet.
+    for name in ["5 chip", "25 chip, not enough shells yet", "100 chip, not enough shells yet"] {
+        assert!(names.iter().any(|n| n == name), "{name} in {names:?}");
+    }
+    // From the moment it is afforded, while it still drops into its place.
+    table.near[2] = 1.0;
+    assert_eq!(table.click(at).1, Some(2));
+    assert_eq!(table.frame(key()).2, Some(2));
 }

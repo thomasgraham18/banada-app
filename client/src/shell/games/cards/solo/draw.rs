@@ -235,7 +235,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     }
 
     let faces = CHIPS.map(|v| (short(v), format!("{} chip", short(v))));
-    let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &faces[i].0, name: &faces[i].1 });
+    let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &faces[i].0, name: &faces[i].1, near: rack::near(purse.saturating_sub(bets.total()).into(), CHIPS[i]) });
     if let Some(i) = rack::rack(ui, places, &mut solo.scene, &chips, bets.lit(), open) {
         pressed = Some(Press::Chip(i));
     }
