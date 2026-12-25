@@ -86,7 +86,8 @@ fn roofed(what: Sticker) -> bool {
     use Sticker::*;
     matches!(
         what,
-        IglooAwake | IglooAsleep | LittleAmber | LittleCyan | LittleMint | LittleViolet | Gate | BellFrame | Bandstand | Lantern | SnowLantern
+        IglooAwake | IglooAsleep | LittleAmber | LittleCyan | LittleMint | LittleViolet | LittleAmberAway | LittleCyanAway | LittleMintAway
+            | LittleVioletAway | Gate | BellFrame | Bandstand | Lantern | SnowLantern
             | Mailbox | SnowFort | FishRack | LongTable | Hut | Spruce | GreatSpruce
     )
 }
@@ -137,6 +138,55 @@ fn silhouette(ctx: &Context, d: &Dressed) -> Option<(TextureHandle, f32, f32)> {
     let found = (texture, square / SIDE as f32, buddy3d::square_foot(d, square) / SIDE as f32);
     ctx.data_mut(|data| data.insert_temp(id, found.clone()));
     Some(found)
+}
+
+/// How far past its picture a soft shadow reaches, of the picture's width.
+const SOFT: f32 = 0.14;
+
+/// A broad thing's shape in black, soft all round and paler the further it is
+/// from the foot: laid down sharp, a wall's shadow is a slab.
+fn soft_shadow(ctx: &Context, what: Sticker) -> Option<TextureHandle> {
+    let id = Id::unique(("banada-soft-shadow", what));
+    if let Some(found) = ctx.data(|data| data.get_temp::<TextureHandle>(id)) {
+        return Some(found);
+    }
+    if crate::sprite::blank(ctx) {
+        return None;
+    }
+    let picture = eframe::icon_data::from_png_bytes(what.png()).ok()?;
+    let (w, h) = (picture.width as usize, picture.height as usize);
+    const WIDE: usize = 80;
+    let pad = (WIDE as f32 * SOFT) as usize;
+    let high = (WIDE * h).div_ceil(w);
+    let size = [WIDE + 2 * pad, high + 2 * pad];
+    let mut dark = vec![0.0_f32; size[0] * size[1]];
+    for y in 0..high {
+        let near = (y + 1) as f32 / high as f32;
+        for x in 0..WIDE {
+            let from = (y * h / high * w + x * w / WIDE) * 4 + 3;
+            dark[(y + pad) * size[0] + x + pad] = f32::from(picture.rgba[from]) / 255.0 * near;
+        }
+    }
+    // Three even blurs each way come close to a round one.
+    let reach = pad / 3;
+    for _ in 0..3 {
+        // Along each row, then down each column: (to the next pixel, to the
+        // next line, how many lines, how long).
+        for (step, next, lines, long) in [(1, size[0], size[1], size[0]), (size[0], 1, size[0], size[1])] {
+            for line in 0..lines {
+                let at = |i: usize| line * next + i * step;
+                let old: Vec<f32> = (0..long).map(|i| dark[at(i)]).collect();
+                for i in 0..long {
+                    let around = &old[i.saturating_sub(reach)..(i + reach + 1).min(long)];
+                    dark[at(i)] = around.iter().sum::<f32>() / (2 * reach + 1) as f32;
+                }
+            }
+        }
+    }
+    let pixels = dark.iter().map(|d| Color32::from_black_alpha((d * 255.0) as u8)).collect();
+    let texture = ctx.load_texture("village-soft-shadow", ColorImage::new(size, pixels), TextureOptions::LINEAR);
+    ctx.data_mut(|data| data.insert_temp(id, texture.clone()));
+    Some(texture)
 }
 
 /// How dark a shadow is, of 255, for each of the two passes that soften it.
@@ -213,6 +263,16 @@ impl<'a> Stage<'a> {
         if shadowed {
             let lying = rect.translate(vec2(0.0, -rect.height() * 0.03));
             self.lay(move |painter| {
+                if roofed(what) {
+                    let Some(texture) = soft_shadow(painter.ctx(), what) else { return };
+                    let around = lying.expand(lying.width() * SOFT);
+                    let warp = shadow_of(lying, at.x, 0.0);
+                    let mut shape = Mesh::with_texture(texture.id());
+                    shape.add_rect_with_uv(around, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::from_white_alpha(shadow() * 3));
+                    shape.vertices.iter_mut().for_each(|v| v.pos = warp(v.pos));
+                    painter.add(shape);
+                    return;
+                }
                 for nudge in [-2.0 * s, 2.0 * s] {
                     sticker::paint_warped(painter, lying, what, Color32::from_black_alpha(shadow()), shadow_of(lying, at.x, nudge));
                 }
