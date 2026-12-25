@@ -22,6 +22,8 @@ It exists because a build went out with faults Thomas had already named. Everybo
 
 Never blend them. "Done" means at least Seen. "The thread says so", "it's on main" and "the tests are green" are not Seen.
 
+Seen only counts when the exact case was done in the running app: the key pressed, the hand played, the size opened. The line says how. If a part of the item wasn't tried, the line says Not checked and names that part. Reading the code, or a state that looks close, is never Seen.
+
 ## Who, and on what
 
 - **You built none of it.** If you wrote or changed any part of this build, stop and hand it to someone who didn't. Several checkers can split the list by area. Speed never cuts an item: if the time runs out, the time moves, and Thomas hears it.
@@ -96,13 +98,14 @@ Start the app as `agent.md` says under "Testing the screens yourself" (`scripts/
 
 A folder for each check: `/mnt/project-files/banada/checks/<version or commit>/`, with `result.md` and the pictures. One line for **every** item, also the good ones:
 
-`#7 · Seen | Wrong | Can't be checked here · what you saw, in a sentence, with the numbers · picture(s) · where`
+`#7 · Seen | Wrong | Not checked | Can't be checked here · what you did and what you saw, in a sentence, with the numbers · picture(s) · where`
 
 - **Where it was seen**, always: a picture or film from Linux in the cloud, a recording of the mixer, a real Windows PC, Thomas's own play. A Linux picture says nothing about motion, sound, speed, Windows, the graphics card or two real people.
 - "Seen" without a picture is not Seen. "Looks fine" is not a sentence. If you aren't sure, it's Wrong until someone shows otherwise.
 - "Can't be checked here" says what it takes: Thomas's ears, a real PC, a second person.
 - Then bring `notes-checklist.md` up to date with the same words.
 - Before you finish, count: lines in the list, lines in your result. They match.
+- **Every Wrong line gets an owner and a commit** in `checks/<version>/fixes.md` before the version is handed on: who has it, and the commit that fixes it, or "Open" while there is none. Without that step, faults found in 0.130.0 were never passed on as a list to fix.
 
 ## 5. Tell Thomas
 
@@ -147,3 +150,8 @@ If something they named comes back in a build after all, find how it slipped pas
 ## What this check can't catch
 
 Say these every time they matter: how a sound feels, real Windows, the real graphics card and its speed, two real people at one table, what only shows after days, whether it is fun, and a note Thomas gave that nobody wrote down.
+
+Weak spots found while using it. Cover these by hand:
+- `check_sounds.py` misses bursts longer than 40 ms.
+- The chip stack needs purses just under and just over round numbers: 2,995, 3,000 and 3,074.
+- A tall window (960x1300) and split hands on the left place find faults the six sizes don't.
