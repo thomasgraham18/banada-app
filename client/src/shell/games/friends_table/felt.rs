@@ -477,22 +477,9 @@ impl Felt<'_> {
         let Some((seat, chair)) = answer.me.zip(answer.mine()) else { return };
         let Some(d) = face.and_then(|f| f.buddy.as_ref()) else { return };
         let (foot, size) = p.me(true);
-        // Yours opens your card on a click, as a friend's opens theirs, and
-        // can be picked up.
         let (at, long) = (p.at(foot), p.len(size));
-        let rect = Rect::from_min_max(at - vec2(long * 0.4, long * 0.8), pos2(at.x + long * 0.4, at.y));
-        let id = ui.scope_id().with("my-buddy");
-        let held_at = ui.data(|d| d.get_temp::<Vec2>(id)).unwrap_or_default();
-        let response = ui.interact(rect.translate(held_at), id, Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::PointingHand);
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Your card"));
-        let screen = ui.clip_rect();
-        let walls = Rect::from_min_max((screen.min - at + vec2(long * 0.4, long)).to_pos2(), (screen.max - at - vec2(long * 0.4, 0.0)).to_pos2());
-        let held = crate::shell::buddy::at_home::picked_up(ui, &response, walls, self.moves);
-        ui.data_mut(|d| d.insert_temp(id, held.0));
+        let held = lineup::your_buddy(ui, Rect::from_min_max(at - vec2(long * 0.4, long * 0.8), pos2(at.x + long * 0.4, at.y)), self.moves);
         self.buddy_at(ui, d, seat, chair, foot, size, true, won, own, hop, held);
-        if response.clicked() {
-            lineup::ask_card(ui.ctx(), "");
-        }
     }
 
     /// Your hand, or your hands, the largest thing on the table.

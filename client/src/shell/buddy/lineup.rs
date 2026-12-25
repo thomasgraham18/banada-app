@@ -264,11 +264,30 @@ pub(in crate::shell) fn ask_card(ctx: &egui::Context, key: &str) {
 pub(in crate::shell) fn opens_card(ui: &egui::Ui, rect: Rect, key: &str, whose: &str) {
     use banada_ui::tip::Tip as _;
     let response = ui.interact(rect, ui.scope_id().with(("whose-card", key)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, if key.is_empty() { "Your card".to_owned() } else { format!("{whose}'s card") }));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{whose}'s card")));
     if response.clicked() {
         ask_card(ui.ctx(), key);
     }
     response.tip(whose);
+}
+
+/// Your own buddy at a table, drawn in `rect`: a click opens your card, and it
+/// can be picked up. Gives how far the mouse has taken it, and whether it
+/// still has it.
+pub(in crate::shell) fn your_buddy(ui: &egui::Ui, rect: Rect, moves: bool) -> (egui::Vec2, bool) {
+    let id = ui.scope_id().with("my-buddy");
+    let held_at = ui.data(|d| d.get_temp::<egui::Vec2>(id)).unwrap_or_default();
+    let response = ui.interact(rect.translate(held_at), id, Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Your card"));
+    if response.clicked() {
+        ask_card(ui.ctx(), "");
+    }
+    // Anywhere on the table that keeps all of it in sight.
+    let screen = ui.clip_rect();
+    let room = Rect::from_min_max((screen.min - rect.min).to_pos2(), (screen.max - rect.max).to_pos2());
+    let held = super::at_home::picked_up(ui, &response, room, moves);
+    ui.data_mut(|d| d.insert_temp(id, held.0));
+    held
 }
 
 /// Whose card is open.
