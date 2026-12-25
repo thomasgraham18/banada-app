@@ -52,6 +52,7 @@ pub mod card_sounds;
 pub mod clicks;
 pub mod voices;
 pub mod place_sounds;
+pub mod plinko_sounds;
 pub mod space;
 pub mod stall;
 pub mod table;

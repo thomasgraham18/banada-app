@@ -31,7 +31,7 @@ use serde_json::Value;
 use self::games::{Choice, Filter, Marks, Shelf, Tile};
 use super::{kind_of, now_ms, screens::screen, GameRoom, ME};
 use crate::shell::{
-    buddy::{self, lineup, shelved_page},
+    buddy::{self, lineup},
     games::{top_bar, Desk, Page, Purse, Who},
     Nav,
 };
@@ -46,7 +46,7 @@ const GLOW: f32 = 24.0;
 pub struct Lobby {
     /// The game picked on the shelf: the one on the table.
     pub chosen: Option<Choice>,
-    filter: Filter,
+    pub(super) filter: Filter,
     pub picking: night::Picking,
     /// The choices made for the picked game, as its screen last had them.
     options: Value,
@@ -117,7 +117,7 @@ fn look(room: &mut GameRoom, ctx: &egui::Context, desk: &Desk, friends: &[Friend
         .map(|r| r.shown(ME, now_ms()))
         .chain(room.service.as_ref().and_then(|s| s.answer()).into_iter().flat_map(|a| a.rooms.clone()))
         .collect();
-    let tiles = games::shown(held, room.lobby.filter);
+    let tiles = games::shown(held, room.closed.plinko, room.lobby.filter);
     let waits = rooms
         .iter()
         .filter(|r| !r.started && r.your.is_none())
@@ -234,7 +234,7 @@ fn picker(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, picker: &Picker, des
     fit.title(ui.painter(), 6.0, middle, Align::Min, size, picker.tabs[0] - 36.0, "Pick a game");
     let [x, y, wide, tall] = picker.tabs;
     // Nothing to sort by while no game is ridden alone.
-    if games::shelf().iter().any(|t| t.choice.alone() && matches!(t.choice, Choice::Page(page) if !shelved_page(page))) {
+    if !games::shown(&Default::default(), room.closed.plinko, Filter::Solo).is_empty() {
         let chosen = Filter::ALL.iter().position(|f| f.0 == room.lobby.filter).unwrap_or(0);
         if let Some(i) = fit.segmented(ui, fit.rect(x, y, wide, tall), &Filter::ALL.map(|f| f.1), chosen) {
             room.lobby.filter = Filter::ALL[i].0;

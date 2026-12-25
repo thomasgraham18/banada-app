@@ -9,14 +9,12 @@
 //! Banada mid-fall neither loses a chip nor pays it twice, and starting it
 //! again can't draw another path. A line of drops takes nothing in advance.
 
-use banada_core::shells::Shells;
+use banada_core::{plinko, shells::Shells};
+pub use banada_core::plinko::{PAYS, ROWS};
 use serde::{Deserialize, Serialize};
 
 use super::{economy, save::IglooSave};
 
-pub const ROWS: usize = 12;
-/// What each slot pays, in tenths of the chip.
-pub const PAYS: [u64; ROWS + 1] = [1000, 100, 40, 20, 10, 4, 2, 4, 10, 20, 40, 100, 1000];
 /// The chips, as at Igloo 21: times what a chip is worth (`economy::bet_unit`).
 /// Each is a multiple of 5, so that every slot pays whole shells.
 pub const CHIPS: [u32; 5] = [5, 10, 25, 50, 100];
@@ -83,11 +81,7 @@ impl PlinkoSave {
             self.seed = banada_core::blackjack::fresh_seed().max(1);
         }
         self.drawn = self.drawn.wrapping_add(1);
-        // splitmix64, as the card shoe is shuffled.
-        let mut z = self.seed.wrapping_add(self.drawn.wrapping_mul(0x9e37_79b9_7f4a_7c15));
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        ((z ^ (z >> 31)) >> (64 - ROWS)) as u16
+        plinko::path(self.seed, self.drawn)
     }
 
     fn fall(&mut self, chip: Shells) -> Fall {

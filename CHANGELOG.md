@@ -16,6 +16,8 @@ Semantic Versioning.
   Hunter sits on his half-built wall and watches the work; his paw marks what pays for itself fastest.
 
 ### Added
+- **Plinko** in Mr. Walrus's game room: drop a chip down the ice and it pays by the slot it lands in, up to 100 times the chip. Every drop helps fill his arch, which pours free chips. Fair games shows the odds of every slot.
+- **Banada's own click:** buttons now make a key click of our own, made in code.
 - **Igloo 21 without the mouse:** press a chip's number again to bet it, Shift, Ctrl or Alt with a number drops it on a side bet, and the left and right arrows move between your hands. Space stands too, once you have let it rest.
 - **Igloo 21 has its own song when you play alone.** It never ends, a drum and ice notes join in as you put more down, and everything goes quiet when he turns a card that matters. Your Table music setting and volume work for it.
 - **Wins count up** at Igloo 21 when you play alone, a note higher with every chip. A big one trembles, a huge one burns, and Space or a click skips to the end.

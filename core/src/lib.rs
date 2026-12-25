@@ -33,6 +33,7 @@ pub mod minecraft;
 pub mod music;
 pub mod net;
 pub mod open_games;
+pub mod plinko;
 pub mod odds;
 pub mod paths;
 pub mod pc;
