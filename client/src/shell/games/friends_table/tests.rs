@@ -76,6 +76,21 @@ fn read(shape: &egui::Shape, words: &mut String) {
 }
 
 #[test]
+fn escape_or_a_click_beside_it_puts_the_reactions_away() {
+    let mut rig = Rig::new("picking");
+    rig.settle();
+    let key = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    let press = egui::Event::PointerButton { pos: pos2(500.0, 300.0), button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() };
+    for shut in [key, press] {
+        rig.table.reacting = true;
+        assert!(rig.frames(2).to_uppercase().contains("OH NO"));
+        rig.send(vec![egui::Event::PointerMoved(pos2(500.0, 300.0)), shut]);
+        assert!(!rig.table.reacting);
+        assert!(!rig.frames(2).to_uppercase().contains("OH NO"));
+    }
+}
+
+#[test]
 fn someone_new_at_the_table_is_asked_about_once() {
     let mut rig = Rig::new("picking");
     rig.settle();
@@ -106,6 +121,22 @@ fn every_state_says_what_it_should() {
         let said = Rig::new(state).frames(if matches!(state, "over" | "bonus") { 70 } else { 200 });
         assert!(said.contains(want), "{state}: {want}: {said}");
     }
+}
+
+#[test]
+fn place_your_bet_waits_for_the_old_cards_to_be_swept_away() {
+    let mut rig = Rig::new("over");
+    rig.frames(30);
+    let mut swept = 0;
+    for _ in 0..200 {
+        let said = rig.frames(1);
+        if rig.table.anim.scene.sweeping() {
+            swept += 1;
+            assert!(!said.contains("PLACE YOUR BET"), "over the cards: {said}");
+        }
+    }
+    assert!(swept > 0, "no sweep was seen");
+    assert!(rig.frames(1).contains("PLACE YOUR BET"));
 }
 
 #[test]
@@ -209,6 +240,39 @@ fn friends_cards_keep_clear_of_your_split_hands() {
             }
         }
     }
+}
+
+/// Of all four friends, their names with a badge and at their longest.
+#[test]
+fn no_buddy_or_name_lies_on_a_bet_ring() {
+    let mut wrong = Vec::new();
+    for w in (960..=3440).step_by(40) {
+        for h in (660..=1920).step_by(40) {
+            let p = Places::friends(Rect::from_min_size(Pos2::ZERO, vec2(w as f32, h as f32 - 36.0)));
+            let rings = [0, 1, 2, 3].map(|i| Rect::from_center_size(p.seat(i).chip, p.friend_ring() * 2.0));
+            for slot in 0..4 {
+                let (foot, size) = p.seat_buddy(slot);
+                // With the coloured line round them, and a gap.
+                let wide = size * crate::shell::games::full_table::places::BUDDY_WIDE + 4.0;
+                let buddy = Rect::from_min_max(foot - vec2(wide, size), foot + vec2(wide, 0.0));
+                let foot = p.seat(slot).buddy;
+                let (top, high) = (foot.y + p.pick(8.0, 4.0), p.pick(18.2, 15.6));
+                let (left, right) = p.name_reach(Some(slot), top + high / 2.0, high);
+                let half = (right - left).min(110.0) / 2.0;
+                if half < 32.0 {
+                    wrong.push(format!("{w}x{h}: name {slot} has only {}", half * 2.0));
+                }
+                let x = foot.x.clamp(left + half, right - half);
+                let name = Rect::from_min_max(pos2(x - half, top), pos2(x + half, top + high));
+                for (what, area) in [("buddy", buddy), ("name", name)] {
+                    if rings.iter().any(|r| r.intersects(area)) {
+                        wrong.push(format!("{w}x{h}: {what} {slot} {area:?} on {rings:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} sizes:\n{}", wrong.len(), wrong.iter().step_by(wrong.len().div_ceil(14)).cloned().collect::<Vec<_>>().join("\n"));
 }
 
 #[test]
@@ -609,6 +673,8 @@ fn a_win_counts_to_the_sites_gain_whatever_comes_between() {
         let dealt = deal(&mut roll);
         let site = Arc::new(Mutex::new(dealt.played.clone()));
         let mut rig = Rig::new("seated");
+        // (Every round turned slowly, so that all of these are tried on one.)
+        rig.table.big.reveal.sure = true;
         rig.table.service = Service::fake(held_site(site.clone()));
         rig.igloo.update(|s| {
             (s.shells, s.held, s.counted.table) = (1000u32.into(), Some(Held { round: 99, shells: dealt.staked, unit: 1u32.into(), halves: 0 }), 0);
@@ -724,4 +790,107 @@ fn no_friends_cards_lie_on_a_betting_ring_or_each_other() {
             }
         }
     }
+}
+
+/// After a split the first hand's total lies between the hands, not on the
+/// second one's cards.
+#[test]
+fn a_split_friends_totals_cover_no_other_hand() {
+    use super::felt::friend_cards;
+    use crate::shell::games::full_table::{labels::badge_x, Fan, Places};
+    for (w, h) in [(960.0, 660.0), (1280.0, 800.0), (1720.0, 1300.0), (2560.0, 1440.0)] {
+        let places = Places::friends(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h - 36.0)));
+        // A two-number total, the widest.
+        let wide = places.pick(46.0, 36.0);
+        for slot in 0..4 {
+            for counts in [[2, 2], [3, 2], [4, 3]] {
+                let hands = friend_cards(&places, Some(slot), &counts);
+                let last = hands[0][counts[0] - 1];
+                let of = Fan { x0: last.left(), top: last.top(), w: last.width(), step: 0.0, n: 1 };
+                let badge_right = badge_x(&places, &of, wide) + wide / 2.0;
+                assert!(badge_right <= hands[1][0].left(), "{w}x{h} seat {slot} {counts:?}: {badge_right} over {}", hands[1][0].left());
+            }
+        }
+    }
+}
+
+/// A friend who split beside you who split: both of their totals stay clear
+/// of your cards.
+#[test]
+fn your_split_covers_no_friends_total() {
+    use super::felt::friend_cards;
+    use super::show::my_hand;
+    use crate::shell::games::full_table::{labels::badge_x, Fan, Places};
+    let mut found = Vec::new();
+    for (w, h) in [(960.0, 660.0), (1280.0, 800.0), (1280.0, 960.0), (1366.0, 768.0), (1600.0, 900.0), (1720.0, 1300.0), (1920.0, 1080.0), (2560.0, 1440.0), (3440.0, 1440.0)] {
+        let p = Places::friends(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h - 36.0)));
+        let (wide, high) = p.pick((46.0, 28.0), (36.0, 22.0));
+        let mine: Vec<egui::Rect> = (2..=4).flat_map(|of| (0..of).flat_map(move |hand| (0..5).map(move |i| (of, hand, i)))).map(|(of, hand, i)| p.card(my_hand(hand, of), 5, i)).collect();
+        for slot in 0..4 {
+            for counts in [vec![2, 2], vec![3, 2], vec![3, 3], vec![2, 2, 2, 2]] {
+                for hand in friend_cards(&p, Some(slot), &counts) {
+                    let last = hand[hand.len() - 1];
+                    let of = Fan { x0: last.left(), top: last.top(), w: last.width(), step: 0.0, n: 1 };
+                    let badge = egui::Rect::from_center_size(egui::pos2(badge_x(&p, &of, wide), last.top() + p.pick(2.0, 1.0)), egui::vec2(wide, high));
+                    if let Some(card) = mine.iter().find(|c| c.intersects(badge)) {
+                        found.push(format!("{w}x{h} seat {slot} {counts:?}: {badge:?} under {card:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "{} {}", found.len(), found[..found.len().min(14)].join("\n"));
+}
+
+#[test]
+fn your_buddy_answers_the_result_at_the_friends_table_as_at_solos() {
+    use crate::shell::games::full_table::emotes::{reaction, Ended};
+    use std::sync::{Arc, Mutex};
+    let mut seed = 0x51ed_270b_27b4_f3a5u64;
+    let mut roll = move |n: u32| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        ((seed >> 33) % u64::from(n)) as u32
+    };
+    let (mut wins, mut losses, mut answered) = (0, 0, 0);
+    for _ in 0..10 {
+        let dealt = deal(&mut roll);
+        let site = Arc::new(Mutex::new(dealt.played.clone()));
+        let mut rig = Rig::new("seated");
+        rig.table.service = Service::fake(held_site(site.clone()));
+        rig.igloo.update(|s| {
+            (s.shells, s.held, s.counted.table) = (1000u32.into(), Some(Held { round: 99, shells: dealt.staked, unit: 1u32.into(), halves: 0 }), 0);
+        });
+        let d = crate::shell::buddy::of(rig.settings.get());
+        let four = kit::buddy3d::four_legged(&d);
+        // While the cards are out it does nothing by itself.
+        for _ in 0..60 {
+            rig.frames(1);
+            assert_eq!(rig.table.emotes.reacting().or(rig.table.emotes.picked()), None);
+        }
+        *site.lock().unwrap() = dealt.over.clone();
+        let gain = dealt.gain;
+        let may: Vec<_> = match gain {
+            0 => vec![],
+            g if g > 0 => vec![reaction(d.buddy.temper, four, Ended::Won, dealt.over.round), reaction(d.buddy.temper, four, Ended::Big, dealt.over.round)],
+            _ => vec![reaction(d.buddy.temper, four, Ended::Lost, dealt.over.round)],
+        };
+        let mut seen = None;
+        for _ in 0..400 {
+            rig.frames(1);
+            if let Some(does) = rig.table.emotes.reacting().or(rig.table.emotes.picked()) {
+                assert!(may.contains(&Some(does)), "{does:?} after {gain}");
+                seen = Some(does);
+            }
+        }
+        match gain {
+            g if g > 0 => {
+                wins += 1;
+                assert!(seen.is_some(), "a win of {g} shows");
+            }
+            g if g < 0 => losses += 1,
+            _ => assert_eq!(seen, None),
+        }
+        answered += usize::from(seen.is_some());
+    }
+    assert!(wins > 0 && losses > 0 && answered >= wins, "{wins} wins, {losses} losses, {answered} answered");
 }

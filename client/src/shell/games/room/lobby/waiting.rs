@@ -165,7 +165,7 @@ pub fn heading(ui: &egui::Ui, fit: Fit, y: f32, width: f32, friends: &[Friend]) 
     let title = fit.label(painter, 0.0, y + 10.0, Align::Min, 16.0, kit::pal::mint(), "Waiting for someone");
     let here = friends.iter().filter(|f| f.here).count();
     // The short form where the two would touch.
-    let words = if width - title.width() / fit.k < 210.0 { format!("{here} in") } else { format!("{} in", kit::plural(here, "friend")) };
+    let words = if width - title.width() / fit.k < 210.0 { format!("{here} online") } else { format!("{} in", kit::plural(here, "friend")) };
     fit.label(painter, width, y + 10.0, Align::Max, 16.0, kit::pal::muted(), &words);
     40.0
 }

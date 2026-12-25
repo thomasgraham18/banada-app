@@ -1,23 +1,64 @@
 //! Round the table: the buddies, their names and chips, their rings, bets,
 //! cards and tags, the dealer button and what they say.
 
-use banada_core::holdem::{Card, SEATS};
+use std::time::Duration;
+
+use banada_core::holdem::{Card, Emote, Gesture, SEATS};
 use banada_ui::{self as kit, buddy as art, buddy::Dressed, tip::Tip};
-use eframe::egui::{self, pos2, vec2, Align2, Color32, Id, Rect, Sense, Shape, Stroke};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Id, Pos2, Rect, Sense, Shape, Stroke};
 
 use super::{
     super::{says, Stage},
-    place_of, Chair, Input, Phase, Table, Who,
+    place_of, Chair, Input, Lobby, Phase, Table, Who,
 };
 use crate::shell::buddy::lineup;
 use crate::shell::games::{
     full_table::{ink, labels, places::Places, spot, Pile, Spot, Width},
-    holdem::felt::acting,
     tabletop as tt, thousands,
 };
 
-/// How long a buddy's words stay.
+/// How long a buddy's words stay, and its tell and its emote.
 const CHAT: f64 = 2.6;
+const GESTURE: f64 = 1.4;
+const SAID: f64 = 2.6;
+
+/// How a buddy at a Hold'em table stands while it shows its tell or emotes:
+/// its feet and its pose. `grown`: its size in points, `u` a unit.
+#[allow(clippy::too_many_arguments)]
+fn acting(ctx: &egui::Context, moves: bool, time: f64, gesture: Option<(Gesture, f64)>, reaction: Option<(Emote, f64)>, mut stands: Pos2, grown: f32, u: f32) -> (Pos2, kit::sprite::Pose) {
+    let mut pose = kit::sprite::Pose::default();
+    if !moves {
+        return (stands, pose);
+    }
+    if let Some((gesture, since)) = gesture {
+        let t = (time - since) as f32;
+        if (0.0..GESTURE as f32).contains(&t) {
+            let wave = (t * 14.0).sin() * (1.0 - t / GESTURE as f32);
+            match gesture {
+                Gesture::Tap => stands.y -= (wave * 6.0 * u).abs(),
+                Gesture::Scratch => stands.x += wave * 5.0 * u,
+                Gesture::Yawn => pose.scale = vec2(1.0 - 0.06 * (t * 2.2).sin(), 1.0 + 0.16 * (t * 2.2).sin()),
+                Gesture::Wiggle => pose.scale = vec2(1.0 + 0.1 * wave, 1.0 - 0.1 * wave),
+                Gesture::Peek => stands += vec2(9.0, -5.0) * u * (t * 2.2).sin().max(0.0),
+                Gesture::Sigh => pose.scale = vec2(1.0 + 0.08 * (t * 2.2).sin(), 1.0 - 0.14 * (t * 2.2).sin()),
+            }
+            ctx.request_repaint_after(Duration::from_millis(33));
+        }
+    }
+    if let Some((what, since)) = reaction {
+        let t = (time - since) as f32;
+        if (0.0..SAID as f32).contains(&t) {
+            match what {
+                Emote::Cheer | Emote::SlowClap => stands.y -= grown * 0.14 * (t * 7.0).sin().abs(),
+                Emote::Gasp => pose.scale = vec2(0.94, 1.1),
+                Emote::Facepalm => pose.scale = vec2(1.05, 0.9),
+                Emote::Laugh | Emote::Sweat => stands.x += (t * 30.0).sin() * 3.0 * u,
+            }
+            ctx.request_repaint_after(Duration::from_millis(33));
+        }
+    }
+    (stands, pose)
+}
 
 /// A tag's colour.
 pub(super) fn colour(tone: says::Tone) -> Color32 {
@@ -42,7 +83,7 @@ pub(super) fn centred(ui: &egui::Ui, places: &Places, mid: egui::Pos2, wide: f32
 
 impl Table {
     pub(super) fn seats(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input) {
-        let lobby = matches!(input.phase, Phase::Lobby { .. });
+        let lobby = matches!(input.phase, Phase::Lobby(_));
         // Before and after a game no cards lie on the table.
         let over = matches!(input.phase, Phase::Over { .. });
         let cardless = lobby || over;
@@ -62,7 +103,8 @@ impl Table {
                     }
                     let turn = self.on_turn(input, chair);
                     let clock = input.clock.filter(|c| c.chair == chair).map(|c| spot::Clock { left: c.left, low: c.secs <= 5 });
-                    if !open_hands {
+                    // Nobody bets before a game, and its words stand there.
+                    if !open_hands && !cardless {
                         spot::seat_ring(ui.painter(), places, at, turn, clock);
                     }
                     if !cardless {
@@ -80,19 +122,17 @@ impl Table {
             self.button(ui, places, input);
         }
         self.own_buddy(ui, places, input, &mut chats);
-        for (at, words, until) in chats {
-            let mut right = places.cx + places.rx;
-            let (mid, above) = match at {
-                Some(at) => (places.poker_seat(at).chat, places.poker_seat(at).above),
-                // On a wide table the print lies over your buddy: yours stands
-                // beside it.
-                None if places.poker.is_some_and(|p| !p.tall) => {
-                    right = places.my_picture().left() - 4.0;
-                    (pos2(right, places.my_picture().center().y - 16.0), false)
-                }
-                None => (places.my_picture().center_top(), true),
+        self.chats = chats;
+    }
+
+    /// What everybody says, over the fire on your chips.
+    pub(super) fn chatter(&mut self, ui: &egui::Ui, places: &Places) {
+        for (at, words, until) in std::mem::take(&mut self.chats) {
+            let (mid, above, sides) = match at {
+                Some(at) => (places.poker_seat(at).chat, places.poker_seat(at).above, places.chat_sides(at)),
+                None => (places.my_words().0, false, places.my_words().1),
             };
-            labels::chat_bubble(ui, places, &mut self.scene, mid, above, (places.cx - places.rx, right), &words);
+            labels::chat_bubble(ui, places, &mut self.scene, mid, above, sides, &words);
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((until - self.scene.now()).max(0.0)));
         }
     }
@@ -104,6 +144,9 @@ impl Table {
         if let Some(d) = &who.look {
             let alpha = if who.away { 0.42 } else { 1.0 };
             self.paint(ui, places, places.my_picture(), who, d, false, alpha);
+            if who.tusk {
+                self.tusk(ui, places, places.my_picture());
+            }
         }
         if let Some((words, since)) = &who.said {
             if (0.0..CHAT).contains(&(self.scene.now() - since)) {
@@ -122,6 +165,12 @@ impl Table {
         pose.flip = flip;
         pose.alpha *= alpha;
         art::paint_buddy(ui.painter(), d, stands, grown, pose);
+    }
+
+    /// The Lucky Tusk beside the buddy who holds it.
+    fn tusk(&self, ui: &egui::Ui, places: &Places, picture: Rect) {
+        let at = picture.right_bottom() - vec2(places.pick(16.0, 10.0), places.pick(30.0, 20.0));
+        banada_ui::igloo_art::paint_tusk(ui.painter(), places.at(at), places.len(places.pick(22.0, 15.0)));
     }
 
     /// Is `chair` to play, with everything before it on the table?
@@ -151,7 +200,7 @@ impl Table {
         if let Some(d) = &who.look {
             self.paint(ui, places, picture, who, d, picture.center().x < places.cx, if dim { 0.42 } else { 1.0 });
             if who.tusk {
-                banada_ui::igloo_art::paint_tusk(ui.painter(), places.at(picture.right_bottom() - vec2(places.pick(16.0, 10.0), places.pick(30.0, 20.0))), places.len(places.pick(22.0, 15.0)));
+                self.tusk(ui, places, picture);
             }
         }
         if let Some(key) = &who.key {
@@ -193,10 +242,10 @@ impl Table {
             ui.interact(r, Id::unique(("poker-name", chair)), Sense::hover()).tip(whole.as_str());
         }
         let chips = match input.phase {
-            Phase::Lobby { stacks, .. } => stacks,
+            Phase::Lobby(Lobby { stacks, .. }) => stacks,
             _ => self.show.stack(chair),
         };
-        let under = says::under(chips, who.away, who.placed.filter(|_| gone));
+        let under = who.under.clone().unwrap_or_else(|| says::under(chips, who.away, who.placed.filter(|_| gone)));
         let (style, color) = if gone {
             (labels::sans(places, places.pick(13.0, 12.5)), ink::MUTED.gamma_multiply(0.6))
         } else {

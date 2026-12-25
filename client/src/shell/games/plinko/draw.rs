@@ -97,7 +97,7 @@ pub fn slots(brush: &Brush, board: &Board, moves: bool) {
         let ink = slot_ink(k);
         let x = lay.slot_x(k) - SLOT.x / 2.0;
         let shiver = if moves { (p.heat - 1.0).clamp(0.0, 1.0) * 1.3 } else { 0.0 };
-        let y = lay.slots + p.y + shiver * (board.time as f32 * 31.0 + k as f32 * 2.0).sin();
+        let y = lay.slots + p.y + shiver * (board.time * 31.0 + k as f64 * 2.0).sin() as f32;
         let warm = (p.heat / 1.2).min(1.0);
         let big = PAYS[k] >= 1000;
         if p.glow > 0.03 || big {

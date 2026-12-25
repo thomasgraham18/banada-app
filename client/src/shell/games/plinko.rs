@@ -69,6 +69,8 @@ pub struct Plinko {
     /// The arch as it shows, in blocks, and how many are lit.
     level: f32,
     lit: u32,
+    /// Mr. Walrus has said what the arch is for.
+    told: bool,
     /// What Mr. Walrus says, and until when.
     says: Option<(&'static str, f64)>,
     /// Since when the board shakes.
@@ -83,8 +85,9 @@ impl Plinko {
     /// What is in the air is paid already.
     pub fn left(&mut self, igloo: &mut Igloo) {
         self.board.clear();
-        (self.run, self.open, self.rules, self.says, self.shake) = (Run::default(), false, false, None, None);
-        (self.rack.arcs, self.rack.heat, self.lights) = (Vec::new(), [0.0; 5], Lights::default());
+        (self.run, self.open, self.rules, self.told, self.says, self.shake) = (Run::default(), false, false, false, None, None);
+        self.rack.rest();
+        self.lights = Lights::default();
         igloo.write_now();
     }
 
@@ -281,11 +284,11 @@ impl Plinko {
         self.rack.stats(ui, &brush, plinko.dropped, self.board.best, self.board.won, self.board.lost, 1.0 - 0.4 * d);
 
         let (line, many, floor) = (plinko.line, many_of(desk.igloo.get()), self.floor(desk));
-        let many_words = logic::commas(Shells::from(many));
+        let many_words = logic::field_words(Shells::from(many));
         let wide = painter.layout_no_wrap(many_words, brush::mono(brush.font(18.0)), egui::Color32::WHITE).size().x / lay.u + 14.0;
         let keys = over.keys(wide.clamp(58.0, 124.0));
         let line_words = if line > 0 { format!("{} left", logic::brief(line)) } else { format!("Drop {}", logic::brief(many)) };
-        let auto_words = if line > 0 { "Stop" } else if self.run.resting { "Waiting" } else { "Auto" };
+        let auto_words = auto_words(line > 0, self.run.auto, self.run.resting);
         self.rack.keys(ui, &brush, &keys, &line_words, auto_words, self.run.auto, line > 0, self.spaced, &mut acts);
         let can = [many > 10, many < 1000, !floor.is_zero(), true];
         self.rack.steps(ui, &brush, &keys, many, floor, can, &mut acts);
@@ -333,6 +336,7 @@ impl Plinko {
             also: &also,
             save: &seen,
             note: None,
+            short: false,
             book: None,
             extra: None,
         };
@@ -340,7 +344,12 @@ impl Plinko {
         let mut over = ui.new_child(egui::UiBuilder::new().id_salt("plinko-top").max_rect(shaken));
         over.set_clip_rect(area);
         over.multiply_opacity(alpha);
-        match tabletop::top_row_bare(&mut over, &stage, &row, desk.moves) {
+        // The arch, as wide as it is where the keys end.
+        let arch = lay.rect(lay.arch());
+        let (round, up) = (arch.width() / 2.0, arch.bottom() - tabletop::row_foot(&stage, shaken.top()));
+        let half = if up < round { (round * round - up.max(0.0).powi(2)).sqrt() + 5.0 } else { f32::NEG_INFINITY };
+        let door = [arch.center().x - half, arch.center().x + half];
+        match tabletop::top_row_beside(&mut over, &stage, &row, desk.moves, door) {
             Some(Top::AllGames) => return Some(Nav::Go(Page::GameNight)),
             Some(Top::Right) => self.rules = !self.rules,
             Some(Top::Also(1)) => tabletop::turn_room_sound(desk.settings),
@@ -375,6 +384,15 @@ impl Plinko {
         if let Some((_, until)) = self.says {
             ctx.request_repaint_after(Duration::from_secs_f64((until - self.board.time).clamp(0.0, 3.0)));
         }
+    }
+}
+
+/// The A key: what pressing it does now, or what Auto waits for.
+fn auto_words(line: bool, auto: bool, resting: bool) -> &'static str {
+    match (line, auto, resting) {
+        (false, _, true) => "Waiting",
+        (true, ..) | (_, true, _) => "Stop",
+        _ => "Auto",
     }
 }
 

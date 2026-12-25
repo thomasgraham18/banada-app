@@ -11,6 +11,7 @@ use std::collections::VecDeque;
 use banada_core::holdem::{Card, Mine, Street, TableView, BLINDS, HANDS_A_LEVEL, SEATS};
 
 use super::says::Line;
+use crate::shell::games::full_table::Count;
 
 mod plan;
 
@@ -35,6 +36,8 @@ pub enum What {
     /// A check.
     Knock(usize),
     Pay { seat: usize, amount: u32, pot: usize },
+    /// All you won, counted up.
+    Win(Win),
     Headline,
     /// The heart, before cards come with every hand open.
     Beat,
@@ -46,6 +49,17 @@ pub struct Event {
     pub at: f64,
     pub secs: f64,
     pub what: What,
+}
+
+/// What a hand brought you: `amount` out of the pots, which is `net` more than
+/// you had before it. `top`: what counts as a big bet here, for how much is made
+/// of it (`count::tier`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Win {
+    pub seat: usize,
+    pub amount: u32,
+    pub net: u32,
+    pub top: u32,
 }
 
 /// How far the end of a hand has come. In order.
@@ -86,6 +100,8 @@ struct Air {
     lands: f64,
     to: Dest,
     amount: u32,
+    /// Your winnings, being counted.
+    win: bool,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -111,6 +127,7 @@ enum Do {
     Beat,
     Finish { lit: Vec<Card>, tags: Vec<(usize, Tag)>, well: bool },
     Pay { pot: usize, shares: Vec<(usize, u32)>, me: Option<usize> },
+    Win(Win),
     Said,
 }
 
@@ -146,6 +163,10 @@ pub struct Show {
     stage: Stage,
     lit: Vec<Card>,
     runout: bool,
+    /// Your win, until the next hand; and the most its count may take, where
+    /// the site's clock runs on.
+    win: Option<Win>,
+    pub within: Option<f64>,
     /// Your chips lying in the ring when you pressed a move.
     sending: u32,
     line: Line,
@@ -161,6 +182,34 @@ impl Show {
     /// default shows what is there at once: a visit, a game taken up again.)
     pub fn unlaid() -> Show {
         Show { started: true, ..Show::default() }
+    }
+
+    /// The lesson's made-up hand, as `view` has it at once, with `lit` as its
+    /// best five. `deal`: your cards and the others' are dealt now; `lay`: the
+    /// shared ones are.
+    pub fn teach(&mut self, view: &TableView, mine: &Mine, lit: &[Card], (deal, lay): (bool, bool), time: f64) {
+        self.now = time;
+        self.me = Some(mine.seat);
+        self.snap(view, Some(mine));
+        self.lit = lit.to_vec();
+        // Nobody bet on this street before.
+        for tag in self.tags.iter_mut().flatten().filter(|t| **t == Tag::Raise) {
+            *tag = Tag::Bet;
+        }
+        if deal {
+            self.dealt = Default::default();
+            self.queue.push_back(Do::Wait(0.3));
+            for _ in 0..2 {
+                self.queue.extend((1..=SEATS).map(|k| (view.button + k) % SEATS).filter(|&i| !view.seats[i].out).map(Do::Deal));
+            }
+        }
+        if lay {
+            // Three, then one, then one.
+            for (i, card) in std::mem::take(&mut self.board).into_iter().enumerate() {
+                self.queue.push_back(Do::Wait(if i == 0 || i > 2 { 0.4 } else { 0.0 }));
+                self.queue.push_back(Do::Board(card, 0.17));
+            }
+        }
     }
 
     /// Follow `view`, which must be one that is saved. True while the table is
@@ -306,6 +355,21 @@ impl Show {
         Some(i64::from(self.stack(me)) - i64::from(self.start(me)?))
     }
 
+    /// Your win of this hand, from when it begins to be counted.
+    pub fn win(&self) -> Option<Win> {
+        self.win
+    }
+
+    /// Is it still being counted?
+    pub fn winning(&self) -> bool {
+        self.air.iter().any(|a| a.win)
+    }
+
+    /// The count's last hit comes at `at`: your winnings are yours then.
+    pub fn win_lands(&mut self, at: f64) {
+        self.air.iter_mut().filter(|a| a.win).for_each(|a| a.lands = at);
+    }
+
     pub fn tag(&self, seat: usize) -> Option<&Tag> {
         self.tags.get(seat)?.as_ref()
     }
@@ -360,7 +424,7 @@ impl Show {
 
     fn fly(&mut self, at: f64, secs: f64, to: Dest, amount: u32, what: What) {
         if amount > 0 {
-            self.air.push(Air { lands: at + secs, to, amount });
+            self.air.push(Air { lands: at + secs, to, amount, win: false });
             self.event(at, secs, what);
         }
     }
@@ -390,7 +454,7 @@ impl Show {
             // Some steps take up chips that must have arrived, even hurried.
             let lands = |middle: bool| self.air.iter().filter(|a| !middle || !matches!(a.to, Dest::Stack(_))).map(|a| a.lands).max_by(f64::total_cmp);
             let needs = match self.queue.front() {
-                Some(Do::Gather { .. } | Do::Count { .. } | Do::Back { .. } | Do::Pay { .. }) => lands(true),
+                Some(Do::Gather { .. } | Do::Count { .. } | Do::Back { .. } | Do::Pay { .. } | Do::Win(_)) => lands(true),
                 Some(Do::Said) => lands(false),
                 _ => None,
             };
@@ -544,6 +608,15 @@ impl Show {
                 self.number = self.pot;
                 self.side.clear();
                 return 0.35;
+            }
+            Do::Win(win) => {
+                self.win = Some(win);
+                self.pot = self.pot.saturating_sub(win.amount);
+                self.number = self.pot;
+                self.side.clear();
+                let count = Count::new(0, win.net.into(), &[win.amount.into()], win.top, at, true).within(self.within.unwrap_or(f64::INFINITY));
+                self.air.push(Air { lands: count.lands, to: Dest::Stack(win.seat), amount: win.amount, win: true });
+                self.event(at, count.lands - at, What::Win(win));
             }
             Do::Said => {
                 self.stage = Stage::Said;

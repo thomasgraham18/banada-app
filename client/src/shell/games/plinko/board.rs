@@ -306,7 +306,8 @@ impl Board {
             self.land(lay, b, x, ago, events);
             return true;
         }
-        self.hit[b.row][b.right] = (1.0, INKS[if b.rain { 5 } else { usize::from(b.chip.min(4)) }]);
+        // The blocks of a row start one left of the board, see `draw::blocks`.
+        self.hit[b.row][b.right + 1] = (1.0, INKS[if b.rain { 5 } else { usize::from(b.chip.min(4)) }]);
         events.push(Event::Block { row: b.row, steps: 2 * b.right as i32 - b.row as i32, x, ago });
         b.x0 = x;
         b.y0 = y;

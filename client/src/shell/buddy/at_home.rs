@@ -69,7 +69,33 @@ impl Moment {
     /// Where its feet are now, and how large it is drawn.
     pub fn now(&self) -> (Pos2, f32) {
         let Stand { foot, k } = self.stand;
-        (pos2(foot.x + self.act.x * k, foot.y - self.act.lift * k), SIZE_AT_HOME * self.dressed.relative_size() * k)
+        let drawn = SIZE_AT_HOME * self.dressed.relative_size() * k;
+        (pos2(foot.x + self.act.x * k, foot.y - self.act.lift * k) + self.laid(drawn), drawn)
+    }
+
+    /// How far its feet are from where it stood while it lies in the snow, or is
+    /// on its way there.
+    fn laid(&self, drawn: f32) -> Vec2 {
+        if self.act.lies == 0.0 {
+            return Vec2::ZERO;
+        }
+        (self.snow() - self.lying().center().to_vec2()) * drawn * self.act.down()
+    }
+
+    fn lying(&self) -> Rect {
+        let (angle, back) = potter::LAID;
+        banada_ui::buddy3d::lying(&self.dressed, angle, back)
+    }
+
+    /// Where the middle of it and of its angel is when it lies in the snow, from
+    /// where it stands, of its size: all of it behind the edge of the path.
+    fn snow(&self) -> Vec2 {
+        vec2(0.42, 0.05 - self.lying().height().max(potter::ANGEL.y) / 2.0)
+    }
+
+    /// It lies in the snow, or is on its way down or up.
+    pub fn lies(&self) -> bool {
+        self.act.lies > 0.0
     }
 
     /// The drawings of those who stand with it, and what is written under a visitor.
@@ -122,18 +148,23 @@ impl Moment {
             flip: act.away == act.turned,
             alpha: if self.asleep { 0.85 } else { 1.0 },
             angle: act.angle,
+            lies: act.lies,
             scale: act.scale,
             play: act.play,
             lifted: act.lifted,
             up: act.lift * k,
             dance: act.dance,
             emote: None,
+            calm: false,
+            room: None,
+            busy: act.habit.is_some() || act.angle != 0.0,
         };
-        let foot = standing(&self.dressed, pos2(x, ground - act.lift * k), drawn);
+        let foot = standing(&self.dressed, pos2(x, ground - act.lift * k) + self.laid(drawn), drawn);
         // The angel it made lies under it; the rest is in front.
         let extra = |under: bool| {
             if let Some(extra) = act.extra.filter(|e| matches!(e, potter::Extra::Angel(_)) == under) {
-                potter::paint(painter, extra, home, pos2(x, ground), drawn, act.turned);
+                let home = if under { home + self.snow() * drawn } else { home };
+                potter::paint(painter, extra, home, pos2(x, ground), drawn, act.turned, banada_ui::buddy3d::eyes(&self.dressed));
             }
         };
         extra(true);
@@ -355,7 +386,7 @@ impl BuddyUi {
         let (time, species) = (ui.input(|i| i.time), dressed.buddy.species);
         let voice = voices::of(species);
         let guest_penguin = moment.guest.as_ref().is_some_and(|g| Dressed::from_card(&g.card).buddy.species == Species::Penguin);
-        voices::home(species == Species::Penguin || guest_penguin, time);
+        voices::home(species == Species::Penguin || guest_penguin, crate::services::local_hour(), time);
         let small_talk = moment.small_talk.clone();
         #[cfg(any(test, feature = "ui-testing"))]
         let small_talk = self.test_words.clone().or(small_talk);

@@ -29,6 +29,9 @@ const THICK: f32 = 0.95;
 const WALRUS: [f32; 3] = [7.25, 0.0, -1.0];
 /// How tall Mr. Walrus is there, and how wide for that.
 const TALL: f32 = 262.0;
+/// A unit of his model, and how far his foot stands over his mark.
+const UNIT: f32 = WALRUS_WIDE / 29.7;
+const FOOT: f32 = WALRUS_WIDE * 0.07;
 pub const WALRUS_WIDE: f32 = TALL / 0.74;
 /// The block of ice.
 const ICE: i32 = 6;
@@ -50,7 +53,7 @@ pub struct Marks {
     pub left: f32,
     pub right: f32,
     pub bottom: f32,
-    /// The middle of Mr. Walrus's foot, and over his head.
+    /// The middle of Mr. Walrus's foot, and over his head at his highest.
     pub walrus: Pos2,
     pub walrus_top: f32,
     /// Under the ice.
@@ -60,7 +63,7 @@ pub struct Marks {
 pub fn marks() -> Marks {
     let c = camera();
     let walrus = c.at(WALRUS) + vec2(0.0, 10.0);
-    Marks { left: 810.0, right: 1845.0, bottom: c.at([SLAB, -THICK, REACH.y]).y + 2.0, walrus, walrus_top: walrus.y - TALL - 14.0, ice_x: c.at([ICE_AT[0], 0.0, ICE_AT[2]]).x }
+    Marks { left: 810.0, right: 1845.0, bottom: c.at([SLAB, -THICK, REACH.y]).y + 2.0, walrus, walrus_top: walrus.y - FOOT - kit::igloo_art::WALRUS_REACHES * UNIT, ice_x: c.at([ICE_AT[0], 0.0, ICE_AT[2]]).x }
 }
 
 /// The block of ice in the drawing: its outline's box.
@@ -501,8 +504,8 @@ impl World {
         }
         let (clip, t) = if self.act.is_some() { (clip, t) } else { ("idle", if moves { now } else { 0.0 }) };
         let width = WALRUS_WIDE * fit.scale;
-        let foot = fit.at(marks().walrus) - vec2(width * 0.009, width * 0.07);
-        kit::igloo_art::paint_host(painter, clip, t, moves, foot, width / 29.7);
+        let foot = fit.at(marks().walrus) - vec2(width * 0.009, FOOT * fit.scale);
+        kit::igloo_art::paint_host(painter, clip, t, moves, foot, UNIT * fit.scale);
     }
 
     /// A rough block of ice with snow on it, and two eyes in the dark.

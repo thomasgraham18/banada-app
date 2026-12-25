@@ -41,7 +41,28 @@ impl FriendsTable {
         let ended = !felt.bare && answer.over && !busy;
         let won = ended && chair.way(super::says::round_unit(answer, chair)).is_some_and(|w| w > 0);
         let happy = if won { self.anim.mine_happy(answer.round) } else { None };
-        felt.my_buddy(ui, answer, faces[seat].as_ref(), happy, self.anim.scene.hop());
+        // Its own answer to how the round went, as at solo's table: once the
+        // result has landed, and for a win once its chips are counted.
+        let own = faces[seat].as_ref().and_then(|f| f.buddy.as_ref()).filter(|_| desk.moves).map(|d| {
+            use crate::shell::games::full_table::emotes::{lively, Ended};
+            let blackjack = chair.hands.iter().any(|h| matches!(h.outcome, Some(Outcome::Blackjack | Outcome::EvenMoney)));
+            let how = match chair.way(super::says::round_unit(answer, chair)).filter(|_| ended) {
+                Some(g) if g > 0 && happy.is_some_and(|since| time >= since) => Some(if blackjack || chair.hands.len() > 1 { Ended::Big } else { Ended::Won }),
+                Some(g) if g < 0 => Some(Ended::Lost),
+                _ => None,
+            };
+            if let Some(how) = how {
+                self.emotes.react(d, how, answer.round, time);
+            }
+            if dealt && !ended {
+                // Cards are coming: it stands for them.
+                self.emotes.stop();
+            }
+            felt::Own { emote: self.emotes.does(ui, d, time), calm: dealt || !lively(d.buddy.temper, time) }
+        });
+        // Its own move takes the place of the plain happy one.
+        let happy = happy.filter(|_| own.is_none_or(|o| o.emote.is_none()) && !self.emotes.moving());
+        felt.my_buddy(ui, answer, faces[seat].as_ref(), happy, own, self.anim.scene.hop());
         if felt.bare {
             if chair.bet == 0 {
                 self.bets(ui, felt, desk, answer, time);
@@ -319,8 +340,13 @@ impl FriendsTable {
         }
         self.anim.put_back(self.bet.main);
         let worth = |chips: u64| rules::in_shells(chips, unit).short();
-        labels::title(ui, &p, "Place your bet");
-        self.betting_clock(ui, &p, answer);
+        // The words wait for the old cards: they would be swept over them.
+        if self.anim.scene.sweeping() {
+            ui.ctx().request_repaint();
+        } else {
+            labels::title(ui, &p, "Place your bet");
+            self.betting_clock(ui, &p, answer);
+        }
 
         let before = (self.bet.main, self.bet.sides);
         let mut press = None;
@@ -644,6 +670,29 @@ impl FriendsTable {
         // friend.
         let rect = p.react();
         let (w, h) = (rect.width(), rect.height());
+        // One column straight up from the button: beside it lie Undo and Clear.
+        // A narrow, tall table has a friend up there, and room at its right.
+        let (gap, across) = (p.pick(4.0, 3.0), p.narrow() && p.tall());
+        let choice = |i: usize| {
+            let by = if across { vec2((w + gap) * (i % 2) as f32 + w + gap * 5.0, (h + gap) * ((i / 2) as f32 - 1.0)) } else { vec2(0.0, (i as f32 - 4.0) * (h + gap)) };
+            rect.translate(by)
+        };
+        if self.reacting {
+            // They stand over what lies there, on a panel of their own.
+            let all = choice(0).union(choice(3));
+            let mut around = if across { all } else { all.union(rect) }.expand(p.pick(9.0, 7.0));
+            // A key's edge hangs under its place.
+            around.max.y += rack::KEY_EDGE;
+            let panel = p.area(around);
+            ui.interact(panel, ui.scope_id().with("reactions"), Sense::click());
+            ui.painter().rect(panel, p.len(12.0), egui::Color32::from_rgb(0x07, 0x0b, 0x1f), egui::Stroke::new(p.len(1.5), kit::pal::muted()), egui::StrokeKind::Inside);
+            let ours = panel.union(p.area(rect));
+            let beside = ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|at| !ours.contains(at)));
+            if beside || rack::typed(ui, egui::Key::Escape) {
+                self.reacting = false;
+                ui.ctx().request_repaint();
+            }
+        }
         if rack::out_button(ui, p, rect, "React", "React", wait <= 0.0) {
             self.reacting = !self.reacting;
             ui.ctx().request_repaint();
@@ -653,11 +702,7 @@ impl FriendsTable {
         }
         let whats = [("Cheer", "Cheer", Emote::Cheer), ("Gasp", "Gasp", Emote::Gasp), ("Laugh", "Laugh", Emote::Laugh), ("Facepalm", "Oh no", Emote::Facepalm)];
         for (i, (name, face, what)) in whats.into_iter().enumerate() {
-            let (col, row) = ((i % 2) as f32, (i / 2) as f32);
-            let step = vec2(w + p.pick(4.0, 4.0), h + p.pick(4.0, 3.0));
-            let top = pos2(rect.left(), rect.top() - 2.0 * step.y);
-            let choice = Rect::from_min_size(top + vec2(col * step.x, row * step.y), vec2(w, h));
-            if rack::out_button(ui, p, choice, face, name, wait <= 0.0) {
+            if rack::out_button(ui, p, choice(i), face, name, wait <= 0.0) {
                 self.service.send(Ask::React { what });
                 (self.reacted, self.reacting) = (time, false);
                 ui.ctx().request_repaint();
@@ -677,14 +722,17 @@ impl FriendsTable {
             labels::title(ui, &p, "Bets are open");
             self.betting_clock(ui, &p, answer);
         } else if !answer.over {
-            if let Some((said, part, _)) = self.clock(answer) {
+            if let Some((said, part, secs)) = self.clock(answer) {
                 move_clock(ui, &p, part, &said);
+                labels::clock_secs(ui, &p, p.move_clock(), secs);
             }
         }
         let free = answer.seats.iter().any(|c| c.key.is_empty() || c.show || c.gone);
         let line = if free { who } else { format!("All five seats are taken. You can watch. {who}") };
         if felt.bare || !free {
-            felt::paragraph(ui, &p, p.cx, p.rack - p.pick(16.0, 14.0), if felt.bare { p.pick(640.0, 520.0) } else { p.pick(600.0, 370.0) }, &line, kit::pal::text());
+            // Under the clock, where one runs.
+            let under = if felt.bare || answer.over { 0.0 } else { p.move_clock().bottom() + p.pick(10.0, 8.0) };
+            felt::paragraph(ui, &p, p.cx, (p.rack - p.pick(16.0, 14.0)).max(under), if felt.bare { p.pick(640.0, 520.0) } else { p.pick(600.0, 370.0) }, &line, kit::pal::text());
         }
         let coral = p.coral();
         let mut pot = Rect::from_min_size(pos2(coral.right() + p.pick(14.0, 10.0), coral.top()), vec2(p.pick(240.0, 170.0), coral.height()));

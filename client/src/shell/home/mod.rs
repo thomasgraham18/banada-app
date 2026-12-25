@@ -4,6 +4,7 @@
 //! Without one it is `plain`.
 
 mod below;
+mod haul;
 mod news;
 mod plain;
 mod page;
@@ -59,7 +60,7 @@ struct Home<'a, 'c> {
     /// A firework going off over the village.
     burst: Option<Burst>,
     /// What Brick by Brick's crew brought in while the player was away.
-    haul: Option<banada_core::shells::Shells>,
+    haul: Option<crate::games::bricks::Haul>,
     /// Games newly opened in the game room.
     new_games: Option<String>,
     /// The line about the hands of the day, and what to press.
@@ -85,7 +86,7 @@ pub fn show(
     parcel: Option<usize>,
     playing: bool,
     burst: Option<Burst>,
-    haul: Option<banada_core::shells::Shells>,
+    haul: Option<crate::games::bricks::Haul>,
     new_games: Option<String>,
     hands: Option<(String, &'static str)>,
 ) -> Option<Nav> {
@@ -150,7 +151,8 @@ mod tests {
         shell::sizes,
     };
 
-    fn fits(count: usize, haul: Option<banada_core::shells::Shells>) {
+    fn fits(count: usize, haul: Option<u64>) {
+        let haul = haul.map(|made| crate::games::bricks::Haul { total: made.into(), rows: vec![("Snowman", made.into())] });
         page_fits(count, haul, IglooSave::default(), false);
     }
 
@@ -163,7 +165,7 @@ mod tests {
         igloo
     }
 
-    fn page_fits(count: usize, haul: Option<banada_core::shells::Shells>, igloo: IglooSave, arranging: bool) {
+    fn page_fits(count: usize, haul: Option<crate::games::bricks::Haul>, igloo: IglooSave, arranging: bool) {
         let mut tasks = Tasks::new(std::sync::Arc::new(|| {}));
         let mut notes = Notifications::default();
         let (mut settings, _) = SettingsStore::open(None);
@@ -181,8 +183,11 @@ mod tests {
                 buddy.arranging.get_or_insert_with(Default::default);
             }
             let ctx = ui.ctx().clone();
+            if let Some(haul) = &haul {
+                haul::put_away(&ctx, haul);
+            }
             let mut cx = Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx, friends: &[] };
-            show(ui, 240.0, &features, &mut cx, &content, &mut buddy, &igloo, &stall, &friends, None, false, &mut account, None, false, None, haul, None, None);
+            show(ui, 240.0, &features, &mut cx, &content, &mut buddy, &igloo, &stall, &friends, None, false, &mut account, None, false, None, haul.clone(), None, None);
         });
     }
 

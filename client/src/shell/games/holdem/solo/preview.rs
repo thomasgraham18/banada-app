@@ -9,15 +9,7 @@ pub fn set_up(state: &str, igloo: &mut Igloo, settings: &mut SettingsStore, frie
     if friends.others().len() < 5 {
         friends.make_up(5);
     }
-    let locked = state == "locked";
     let lesson = state.starts_with("lesson");
-    settings.update(|s| {
-        s.buddy.gradual = Some(locked);
-        if locked {
-            // A new buddy on its first day, whatever it was made before.
-            (s.buddy.days, s.buddy.extra, s.buddy.made.stage) = (1, 0, None);
-        }
-    });
     let pals = pals_of(friends.others());
     let solo = (1u64..3000).find_map(|seed| preview_game(state, seed, seated(myself(settings.get()), cast(&pals, &settings.get().buddy.name, seed, 5))));
     igloo.update(|s| {
@@ -39,7 +31,7 @@ pub fn set_up(state: &str, igloo: &mut Igloo, settings: &mut SettingsStore, frie
 #[cfg(any(debug_assertions, feature = "ui-testing"))]
 fn preview_game(state: &str, seed: u64, mut seats: Vec<Option<Pal>>) -> Option<Solo> {
     let duel = state == "won" || state == "lost";
-    if !matches!(state, "turn" | "showdown" | "folded" | "allin" | "rich") && !duel {
+    if !matches!(state, "turn" | "showdown" | "folded" | "allin" | "rich" | "winning" | "bluff" | "jackpot") && !duel {
         return None;
     }
     let mut solo = Solo::start(seed, std::mem::take(&mut seats));
@@ -74,7 +66,7 @@ fn preview_game(state: &str, seed: u64, mut seats: Vec<Option<Pal>>) -> Option<S
         let legal = hand.legal(seat);
         // All in before the flop, and one of them calls: the rest of the board
         // is still to come.
-        if state == "allin" && seat == ME {
+        if matches!(state, "allin" | "jackpot") && seat == ME {
             solo.play(&mut game, seat, Move::Raise { to: legal.raise?.1 });
             let mut called = false;
             while let Some(other) = game.hand().and_then(|h| h.turn()) {
@@ -84,10 +76,40 @@ fn preview_game(state: &str, seed: u64, mut seats: Vec<Option<Pal>>) -> Option<S
                     return None;
                 }
             }
-            return game.hand()?.waiting_for_street().then_some(solo);
+            if !game.hand()?.waiting_for_street() {
+                return None;
+            }
+            // And here it is yours.
+            return (state == "allin" || wins(&solo)? >= 1000).then_some(solo);
+        }
+        // Your call ends the hand, and wins it.
+        if state == "winning" && seat == ME && game.hand()?.board().len() == 5 && legal.call.is_some() {
+            let mut after = solo.clone();
+            let played = after.play(&mut after.clone().resume()?, seat, Move::Call);
+            return (played && (200..1000).contains(&wins(&after)?)).then_some(solo);
+        }
+        // All in, and everybody folds.
+        if state == "bluff" && seat == ME && !game.hand()?.board().is_empty() {
+            let mut after = solo.clone();
+            let mut then = after.resume()?;
+            if !after.play(&mut then, seat, Move::Raise { to: legal.raise?.1 }) {
+                return None;
+            }
+            while let Some(other) = then.hand().and_then(|h| h.turn()) {
+                let play = thinks(&then, seed, other)?.play;
+                if play != Move::Fold || !after.play(&mut then, other, play) {
+                    return None;
+                }
+            }
+            return Some(solo);
         }
         if state == "folded" && seat == ME && !hand.board().is_empty() {
             return (solo.play(&mut game, seat, Move::Fold) && game.hand()?.turn().is_some()).then_some(solo);
+        }
+        if state == "winning" && hand.board().len() == 5 && seat != ME && !raised && legal.raise.is_some() {
+            raised = true;
+            solo.play(&mut game, seat, Move::Raise { to: (legal.raise?.0 * 12).min(legal.raise?.1) });
+            continue;
         }
         if matches!(state, "turn" | "folded" | "rich") && !hand.board().is_empty() {
             if seat == ME {
@@ -116,6 +138,16 @@ fn preview_game(state: &str, seed: u64, mut seats: Vec<Option<Pal>>) -> Option<S
         "lost" => (game.over() && end.won[ME] == 0).then_some(solo),
         _ => None,
     }
+}
+
+/// What you have won once `solo`'s hand, in which nobody bets any more, is
+/// played out.
+#[cfg(any(debug_assertions, feature = "ui-testing"))]
+fn wins(solo: &Solo) -> Option<u32> {
+    let mut game = solo.clone().resume()?;
+    while rules::street(&mut game) {}
+    let had = solo.stacks[ME];
+    game.stacks()[ME].checked_sub(had)
 }
 
 /// What the tests press.

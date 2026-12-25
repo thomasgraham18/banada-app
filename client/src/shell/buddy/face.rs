@@ -14,12 +14,12 @@ use banada_ui::{
     buddy3d,
     fit::{self, Fit, Part},
     script,
-    sprite::{Play, Pose},
+    sprite::{Play, Pose, Room},
     sticker::Sticker,
     text, text_strong,
     tip::Tip as _,
 };
-use eframe::egui::{self, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Key, Rect, Sense, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 
 use super::{
     names::NAMES,
@@ -180,7 +180,7 @@ pub(in crate::shell) fn show(ui: &mut egui::Ui, fit: Fit, at: Rect, lying: bool,
         let corners = if lying { CornerRadius { nw: r, sw: r, ..CornerRadius::ZERO } } else { CornerRadius { nw: r, ne: r, ..CornerRadius::ZERO } };
         room::big(&painter, fit, room_w, if lying { h } else { room_h - 3.0 }, glow, away, corners);
         if lying {
-            painter.vline(fit.pos(room_w, 0.0).x, rect.y_range(), Stroke::new(fit.len(3.0).max(1.0), glow));
+            painter.vline(fit.pos(room_w, 0.0).x, rect.y_range().shrink(fit.len(1.5)), Stroke::new(fit.len(3.0).max(1.0), glow));
         }
         in_the_room(ui, fit, vec2(room_w, room_h), lying, data, &mut how, &mut state, moves, &mut pressed);
 
@@ -210,6 +210,194 @@ pub(in crate::shell) fn show(ui: &mut egui::Ui, fit: Fit, at: Rect, lying: bool,
     pressed
 }
 
+/// The buttons beside the buddy: how wide and tall, and how far from the
+/// room's sides and its foot.
+const KEY: Vec2 = vec2(100.0, 44.0);
+const KEY_IN: f32 = 22.0;
+const KEY_UP: f32 = 67.0;
+const KEY_UP_LYING: f32 = 64.0;
+
+/// The rooms the tests look at, and where the words are in them: as drawn, in a
+/// window of 1366 by 768 and of 2560 by 1440 (`in_the_room`), and lying down.
+#[cfg(test)]
+pub(super) const ROOMS: [(Vec2, bool, f32); 4] = [(vec2(600.0, 548.0), false, 172.0), (vec2(600.0, 804.0), false, 255.5), (vec2(600.0, 962.0), false, 318.5), (vec2(390.0, 390.0), true, 118.0)];
+
+/// Where the buddy stands in its room and how large it is, in units or, once
+/// `on` the screen, in points.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::shell) struct Stands {
+    /// While it stands, sits or sleeps: its middle, its feet and its size.
+    rest: (Pos2, f32),
+    /// While it makes a big move: a step back, so that it never goes behind
+    /// the buttons or through a wall.
+    back: (Pos2, f32),
+    /// The lowest the words above it reach.
+    top: f32,
+    /// Between the buttons and over them it is clear of them: how far to each
+    /// side of its middle that is, and where they begin. `None`: no buttons.
+    keys: Option<(f32, f32)>,
+    /// How far to each side the walls are.
+    walls: f32,
+    /// From the wall behind it to just before its front edge.
+    floor: egui::Rangef,
+}
+
+/// How far from the room's sides it stays with all of it: the picture ends at
+/// the line around the card, 3 units in.
+const EDGE: f32 = 5.0;
+
+/// How long the step back takes, in seconds.
+const STEP: f32 = 0.25;
+
+impl Stands {
+    /// In a room of `size` with or without the buttons (`keys`), under words at
+    /// `line_y`.
+    pub(super) fn new(size: Vec2, lying: bool, keys: bool, line_y: f32, d: &art::Dressed) -> Stands {
+        /// How far a stretch reaches below the feet, of its size.
+        const BENDS: f32 = 0.07;
+        // Young ones stay a little smaller; the largest stay clear of the words
+        // while they wave.
+        let age = ((d.relative_size() - 0.5) / 0.7).clamp(0.0, 1.0);
+        let of_room = (0.8 + 0.2 * age).min(0.915) / buddy3d::tall(d).max(0.92);
+        let floor = size.y - line_y - 26.0;
+        let front = if lying { 34.0 } else { 40.0 };
+        let (left, right) = buddy3d::wide(d);
+        let own = ((floor - front) * of_room).min(size.x * 0.7).min((size.x / 2.0 - 6.0) / left.max(right));
+        // Most stand at the front. One with a low, wide tail, fin or arm stands
+        // as far back as it takes to be clear of the buttons, and no further.
+        let (mut front, mut own) = (front, own);
+        if keys {
+            let key = if lying { KEY_UP_LYING } else { KEY_UP } + 6.0;
+            let between = size.x / 2.0 - KEY_IN - KEY.x - 4.0;
+            let skirt = buddy3d::skirt(d);
+            while front < floor / 2.0 && skirt.iter().any(|(up, out)| front + up * own < key && out * own > between) {
+                front += 1.0;
+                own = own.min((floor - front) * of_room);
+            }
+        }
+        let sides = (size.x / 2.0 - 12.0) / buddy3d::roams(d);
+        let (own_back, up) = if keys {
+            let up = front.max(if lying { KEY_UP_LYING } else { KEY_UP } + 4.0);
+            let small = ((floor - up) * of_room / (1.0 + BENDS * of_room)).min(sides).min(own);
+            (small, up + BENDS * small)
+        } else {
+            (own.min(sides), front)
+        };
+        // Two rows of words.
+        let top = line_y + 36.0;
+        let at = |up: f32| pos2(size.x / 2.0, size.y - up);
+        Stands { rest: (at(front), own), back: (at(up), own_back), top, keys: keys.then(|| (size.x / 2.0 - KEY_IN - KEY.x, size.y - if lying { KEY_UP_LYING } else { KEY_UP })), walls: size.x / 2.0 - EDGE, floor: egui::Rangef::new(room::WALL * size.y, size.y - 12.0) }
+    }
+
+    fn on(self, fit: Fit) -> Stands {
+        let on = |(foot, own): (Pos2, f32)| (fit.pos(foot.x, foot.y), fit.len(own));
+        Stands { rest: on(self.rest), back: on(self.back), top: fit.pos(0.0, self.top).y, keys: self.keys.map(|(x, y)| (fit.len(x), fit.pos(0.0, y).y)), walls: fit.len(self.walls), floor: egui::Rangef::new(fit.pos(0.0, self.floor.min).y, fit.pos(0.0, self.floor.max).y) }
+    }
+
+    pub fn rest(&self) -> (Pos2, f32) {
+        self.rest
+    }
+
+    pub fn back(&self) -> (Pos2, f32) {
+        self.back
+    }
+
+    /// How far up it has to go not to be behind a button with a part of it at
+    /// `at`. That begins `soft` before the button, so it doesn't jump.
+    pub fn under(&self, at: Pos2, soft: f32) -> f32 {
+        let Some((beside, key)) = self.keys else { return 0.0 };
+        let near = (at.x - self.rest.0.x).abs() - beside;
+        let much = if soft > 0.0 { step((near / soft + 1.0).clamp(0.0, 1.0)) } else { f32::from(near > 0.0) };
+        (at.y - key).max(0.0) * much
+    }
+
+    /// How much of its size something `large` may keep to fit between the
+    /// walls, and between the words and the buttons.
+    pub fn fits(&self, large: Vec2) -> f32 {
+        let low = self.keys.map_or(self.rest.0.y, |(_, key)| key);
+        (2.0 * self.walls / large.x.max(1.0)).min((low - self.top) / large.y.max(1.0)).min(1.0)
+    }
+
+    /// Where the floor is seen, from top to bottom.
+    pub fn floor(&self) -> egui::Rangef {
+        self.floor
+    }
+
+    /// The room itself, on the screen: for `Pose::room`.
+    pub fn room(&self) -> Room {
+        let around = |far: f32| egui::Rangef::point(self.rest.0.x).expand(far);
+        Room { walls: around(self.walls), keys: self.keys.map(|(beside, key)| (around(beside), key)) }
+    }
+
+    /// How far to the side it has to go not to be in a wall with a part of it
+    /// at `at`.
+    pub fn off_the_wall(&self, at: Pos2) -> f32 {
+        let x = at.x - self.rest.0.x;
+        -x.signum() * (x.abs() - self.walls).max(0.0)
+    }
+
+    /// The lowest the words above it reach.
+    pub fn top(&self) -> f32 {
+        self.top
+    }
+
+    /// Its size there for a jump `up` squares high: small enough to stay under
+    /// the words, too.
+    fn jump(&self, up: f32) -> f32 {
+        self.back.1.min((self.back.0.y - self.top) / up.max(0.1))
+    }
+
+    /// Where it is now, stepping back smoothly for a big move and forth again
+    /// after it.
+    pub fn now(&self, ui: &egui::Ui, reach: Reach) -> (Pos2, f32) {
+        let t = |what: &str, on| ui.ctx().animate_bool_with_time_and_easing(ui.scope_id().with(what), on, STEP, step);
+        let between = |a: (Pos2, f32), b: (Pos2, f32), t: f32| (a.0.lerp(b.0, t), egui::lerp(a.1..=b.1, t));
+        let back = between(self.rest, self.back, t("steps-back", reach != Reach::Stands));
+        let jumps = t("jumps", matches!(reach, Reach::Jumps(_)));
+        if jumps <= 0.0 && !matches!(reach, Reach::Jumps(_)) {
+            return back;
+        }
+        // One jump right after another: from its height to the next one's.
+        let id = ui.scope_id().with("how-high");
+        let up = match reach {
+            Reach::Jumps(up) => up,
+            _ => ui.data(|d| d.get_temp(id)).unwrap_or(1.0),
+        };
+        ui.data_mut(|d| d.insert_temp(id, up));
+        let up = ui.ctx().animate_value_with_time(id, up, STEP);
+        between(back, (self.back.0, self.jump(up)), jumps)
+    }
+}
+
+/// How far what it does takes it from where it stands.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(in crate::shell) enum Reach {
+    Stands,
+    /// To the sides or down.
+    Out,
+    /// Up, too: so many squares.
+    Jumps(f32),
+}
+
+/// Slow at both ends.
+fn step(t: f32) -> f32 {
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// A move that reaches past where it stands. It walks on the spot.
+fn is_big(play: Play) -> bool {
+    !matches!(play, Play::Idle | Play::Sleep | Play::Walk)
+}
+
+/// What `play`, or something of its own like a stretch, takes.
+pub(super) fn reach(ui: &egui::Ui, d: &art::Dressed, play: Option<(Play, f64)>) -> Reach {
+    match play {
+        Some((play, _)) if is_big(play) => Reach::Jumps(buddy3d::sweep(d, play).up),
+        _ if buddy3d::reaches(ui.ctx(), d) => Reach::Out,
+        _ => Reach::Stands,
+    }
+}
+
 /// The neon name, the buddy, and what is pressed in the big room.
 #[allow(clippy::too_many_arguments)]
 fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &CardData, how: &mut How, state: &mut State, moves: bool, pressed: &mut Option<Pressed>) {
@@ -234,16 +422,11 @@ fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &Card
         fit.two_lines(&painter, middle, line_y, Align::Center, text, 18.0, kit::pal::mint(), most, said);
     }
 
-    // The buddy, its feet on the floor.
-    let ground = size.y - if lying { 34.0 } else { 40.0 };
     let dressed = &data.dressed;
     let relative = dressed.relative_size();
-    // Young ones stay a little smaller; the largest stay clear of the words
-    // while they wave.
-    let age = ((relative - 0.5) / 0.7).clamp(0.0, 1.0);
-    let tall = ground - line_y - 26.0;
-    let own = fit.len((tall * (0.8 + 0.2 * age).min(0.915) / buddy3d::tall(dressed).max(0.92)).min(size.x * 0.7));
-    let foot = fit.pos(middle, ground);
+    let stands = Stands::new(size, lying, data.mine.is_some(), line_y, dressed).on(fit);
+    let (foot, own) = stands.rest();
+    let ground = (foot.y - fit.pos(0.0, 0.0).y) / fit.k;
     let clip = ui.max_rect().shrink(fit.len(3.0)).intersect(ui.clip_rect());
     let inside = painter.with_clip_rect(clip.intersect(fit.rect(0.0, 0.0, size.x, size.y)));
     let away = data.online.as_ref().is_some_and(|(here, _)| !here);
@@ -254,11 +437,12 @@ fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &Card
     });
     let asleep = away || data.mine.as_ref().is_some_and(|m| m.asleep);
     match how.buddy.as_mut() {
-        Some(paint) => paint(ui, &inside, foot, own / relative, play),
+        Some(paint) => paint(ui, &inside, &stands, play),
         None => {
             // Asleep, it sleeps on: nobody is there to wave back.
             let play = if asleep { Some((Play::Sleep, time.unwrap_or(0.0))) } else { play };
-            art::paint_stage(&inside, dressed, super::standing(dressed, foot, own), own / relative, Pose { play, ..Pose::default() }, time);
+            let (foot, own) = stands.now(ui, reach(ui, dressed, play));
+            art::paint_stage(&inside, dressed, super::standing(dressed, foot, own), own / relative, Pose { play, room: Some(stands.room()), ..Pose::default() }, time);
         }
     }
     if asleep && play.is_none() || away {
@@ -283,14 +467,14 @@ fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &Card
     }
 
     if let Some(mine) = &data.mine {
-        let y = size.y - if lying { 64.0 } else { 67.0 };
+        let y = size.y - if lying { KEY_UP_LYING } else { KEY_UP };
         let mint = kit::pal::mint();
-        if room::button(ui, fit, Rect::from_min_size(pos2(22.0, y), vec2(100.0, 44.0)), Kind::Key(mint), "Pet", &[Part::Words("Pet")], true).clicked() {
+        if room::button(ui, fit, Rect::from_min_size(pos2(KEY_IN, y), KEY), Kind::Key(mint), "Pet", &[Part::Words("Pet")], true).clicked() {
             state.cheer(ui.input(|i| i.time));
             petted = true;
         }
         let (word, tip) = if mine.quiet { ("Talk", format!("Let {} talk again", data.name)) } else { ("Shh", format!("{} only speaks up when it matters", data.name)) };
-        let hush = room::button(ui, fit, Rect::from_min_size(pos2(size.x - 122.0, y), vec2(100.0, 44.0)), Kind::Key(kit::pal::violet()), word, &[Part::Words(word)], true);
+        let hush = room::button(ui, fit, Rect::from_min_size(pos2(size.x - KEY_IN - KEY.x, y), KEY), Kind::Key(kit::pal::violet()), word, &[Part::Words(word)], true);
         if hush.tip_in(kit::pal::violet(), tip).clicked() {
             *pressed = Some(Pressed::Hush(!mine.quiet));
         }
@@ -812,10 +996,14 @@ fn mine(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, own: &OwnFoot, s
     let price = own.price.map_or_else(String::new, |p| p.words());
     let up = [Part::Words("Level up"), shell(), Part::Words(&price)];
     let many = [Part::Words(&buy)];
+    let short = own.short.map(|(n, price)| (format!("Buy {n}"), price.count()));
+    let dimmed = short.as_ref().map(|(words, _)| [Part::Words(words.as_str())]);
     let mut all: Vec<Choice> = vec![(Kind::Call, "Level up", &up, own.affordable, own.next_rank.clone().map(|r| (amber, String::new(), r)))];
     // One level to buy is what "Level up" does already.
     if own.most > 1 {
         all.push((Kind::Key(amber), "Buy as many as I can", &many, true, Some((amber, String::new(), own.most_price.count()))));
+    } else if let (Some(parts), Some((_, price))) = (&dimmed, &short) {
+        all.push((Kind::Key(amber), "Buy as many as I can", parts, false, Some((amber, String::new(), price.clone()))));
     }
     match row(ui, fit, x, y, wide, &all) {
         Some(0) => {
@@ -831,6 +1019,142 @@ fn mine(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, own: &OwnFoot, s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every animal in every move: its head and tail never go behind Pet or
+    /// Shh, nor through a wall.
+    #[test]
+    fn no_move_takes_it_behind_a_button_or_through_a_wall() {
+        use banada_core::buddy::{Buddy, Species, Stage};
+        const SIDE: u32 = 64;
+        // As drawn, in a tall window, and lying down.
+        let rooms = ROOMS;
+        let one = |species: Species| {
+            let d = banada_ui::buddy::Dressed { stage: Stage::Grown, ..banada_ui::buddy::Dressed::plain(Buddy { species, ..Buddy::of("test") }) };
+            for play in Play::ALL.into_iter().filter(|p| is_big(*p)) {
+                let length = buddy3d::length(&d, play);
+                let mut looked = 0;
+                let up = buddy3d::sweep(&d, play).up;
+                for part in 1..4 {
+                    let t = length * f64::from(part) / 4.0;
+                    // Only once it has stepped back: a short one repeats.
+                    if t < f64::from(STEP) {
+                        continue;
+                    }
+                    looked += 1;
+                    let (pixels, square) = buddy3d::picture(&d, SIDE, false, Some((play, t))).unwrap();
+                    let feet = buddy3d::square_foot(&d, square);
+                    for (size, lying, line_y) in rooms {
+                        let stands = Stands::new(size, lying, true, line_y, &d);
+                        let (foot, own) = (stands.back.0, stands.jump(up));
+                        let k = own / square;
+                        let key = size.y - if lying { KEY_UP_LYING } else { KEY_UP };
+                        // The middle of each of its pixels.
+                        for (i, _) in pixels.as_chunks::<4>().0.iter().enumerate().filter(|(_, p)| p[3] > 127) {
+                            let x = ((i as u32 % SIDE) as f32 + 0.5 - SIDE as f32 / 2.0) * k;
+                            let y = foot.y + ((i as u32 / SIDE) as f32 + 0.5 - feet) * k;
+                            let said = format!("{species:?} {play:?} {part} in {size}: {x} {y}");
+                            assert!(x.abs() < size.x / 2.0 - 3.0, "wall: {said}");
+                            assert!(y < key || x.abs() < size.x / 2.0 - KEY_IN - KEY.x, "button: {said}");
+                        }
+                    }
+                }
+                assert!(looked > 0, "{species:?} {play:?}: over before it has stepped back");
+            }
+        };
+        std::thread::scope(|s| {
+            for some in Species::ALL.chunks(7) {
+                s.spawn(move || some.iter().copied().for_each(one));
+            }
+        });
+    }
+
+    /// The 28 at each age, standing, asleep and walking on the spot.
+    #[test]
+    fn it_stands_clear_of_the_buttons() {
+        use banada_core::buddy::{Buddy, Species, Stage};
+        const SIDE: u32 = 96;
+        let rooms = ROOMS;
+        let one = |species: Species| {
+            for stage in Stage::ALL {
+                let d = banada_ui::buddy::Dressed { stage, ..banada_ui::buddy::Dressed::plain(Buddy { species, ..Buddy::of("test") }) };
+                let stands = rooms.map(|(size, lying, line_y)| Stands::new(size, lying, true, line_y, &d).rest());
+                // What it does by itself while it stands, where it then is.
+                for (clip, back, pixels) in buddy3d::pastimes(&d, SIDE, 4) {
+                    let (_, square) = buddy3d::picture(&d, SIDE, false, None).unwrap();
+                    let feet = buddy3d::square_foot(&d, square);
+                    for (size, lying, line_y) in rooms {
+                        let stands = Stands::new(size, lying, true, line_y, &d);
+                        let (foot, own) = if back { stands.back() } else { stands.rest() };
+                        let k = own / square;
+                        let key = size.y - if lying { KEY_UP_LYING } else { KEY_UP };
+                        for (i, _) in pixels.as_chunks::<4>().0.iter().enumerate().filter(|(_, p)| p[3] > 127) {
+                            let x = (((i as u32 % SIDE) as f32 + 0.5 - SIDE as f32 / 2.0) * k).abs();
+                            let y = foot.y + ((i as u32 / SIDE) as f32 + 0.5 - feet) * k;
+                            // Off the walls it is moved as it goes (`Pose::room`).
+                            let beside = size.x / 2.0 - KEY_IN - KEY.x;
+                            assert!(y < key || x < beside, "{species:?} {stage:?} {clip} in {size}: {x} {y}");
+                        }
+                    }
+                }
+                for play in [Play::Idle, Play::Sleep, Play::Walk] {
+                    for part in 0..5 {
+                        let t = buddy3d::length(&d, play) * f64::from(part) / 5.0;
+                        let (pixels, square) = buddy3d::picture(&d, SIDE, false, Some((play, t))).unwrap();
+                        let feet = buddy3d::square_foot(&d, square);
+                        for ((size, lying, _), (foot, own)) in rooms.into_iter().zip(stands) {
+                            let k = own / square;
+                            let key = size.y - if lying { KEY_UP_LYING } else { KEY_UP };
+                            for (i, _) in pixels.as_chunks::<4>().0.iter().enumerate().filter(|(_, p)| p[3] > 127) {
+                                let x = ((i as u32 % SIDE) as f32 + 0.5 - SIDE as f32 / 2.0) * k;
+                                let y = foot.y + ((i as u32 / SIDE) as f32 + 0.5 - feet) * k;
+                                assert!(y < key || x.abs() < size.x / 2.0 - KEY_IN - KEY.x, "{species:?} {stage:?} {play:?} {part} in {size}: {x} {y}");
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        std::thread::scope(|s| {
+            for some in Species::ALL.chunks(7) {
+                s.spawn(move || some.iter().copied().for_each(one));
+            }
+        });
+    }
+
+    /// The 28 at each age, bare and in what stands highest.
+    #[test]
+    fn no_jump_covers_the_words() {
+        use banada_core::buddy::{Buddy, Species, Stage};
+        use banada_ui::buddy::{Dressed, Hat};
+        const SIDE: u32 = 72;
+        let rooms = ROOMS;
+        let one = |species: Species| {
+            let hats = |stage| [Hat::Toque, Hat::Scarf, Hat::ChefHat].into_iter().filter(move |_| stage != Stage::Hatchling).map(Some).chain([None]);
+            for (stage, hat) in Stage::ALL.into_iter().flat_map(|stage| hats(stage).map(move |hat| (stage, hat))) {
+                let d = Dressed { stage, hat, ..Dressed::plain(Buddy { species, ..Buddy::of("test") }) };
+                for play in Play::ALL.into_iter().filter(|p| is_big(*p)) {
+                    let high = buddy3d::sweep(&d, play).up;
+                    for part in 0..6 {
+                        let (pixels, square) = buddy3d::picture(&d, SIDE, false, Some((play, buddy3d::length(&d, play) * f64::from(part) / 6.0))).unwrap();
+                        let first = pixels.as_chunks::<4>().0.iter().position(|p| p[3] > 127).unwrap() as u32 / SIDE;
+                        let up = (buddy3d::square_foot(&d, square) - first as f32) / square;
+                        for (size, lying, line_y) in rooms {
+                            for keys in [true, false] {
+                                let stands = Stands::new(size, lying, keys, line_y, &d);
+                                let (foot, own) = (stands.back.0, stands.jump(high));
+                                assert!(foot.y - up * own >= stands.top - 0.5, "{species:?} {stage:?} {hat:?} {play:?} {part} in {size}: {}", foot.y - up * own);
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        std::thread::scope(|s| {
+            for some in Species::ALL.chunks(7) {
+                s.spawn(move || some.iter().copied().for_each(one));
+            }
+        });
+    }
 
     #[test]
     fn every_name_is_suggested_once_before_one_comes_back() {

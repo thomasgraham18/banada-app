@@ -9,6 +9,7 @@ mod sites;
 mod yard;
 
 use crate::services::place_sounds;
+use banada_ui::tip::Tip as _;
 use std::time::Duration;
 
 use banada_core::{song::Song, village::{Decor, Goal, Project}};
@@ -81,11 +82,7 @@ pub fn keep_clear(ui: &egui::Ui, what: &'static str, rect: Rect) {
 fn who_hung_it(ui: &egui::Ui, lamp: Rect) {
     let response = ui.interact(lamp, ui.scope_id().with("lantern"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Lantern"));
-    egui::Popup::menu(&response).show(|ui| {
-        ui.set_max_width(260.0);
-        ui.label(egui::RichText::new("Mr. Walrus").color(kit::accent()));
-        ui.label(egui::RichText::new(WHO_HUNG_IT).font(kit::walrus::font(13.0)).color(kit::walrus::ink()));
-    });
+    response.note_on_click(kit::pal::amber(), "Mr. Walrus", WHO_HUNG_IT, kit::walrus::font(13.0), kit::walrus::ink());
 }
 
 /// Who has which plot, with the list of them brought up to date.
@@ -242,11 +239,11 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
             // What flies off does so where it stood.
             dust.lying = 0.0;
         }
-        stage.stand_buddy(moment.dressed, scene::PAL, moment.now().1, dust, |painter, _| moment.paint(painter));
+        stage.stand_buddy(moment.dressed, scene::PAL, moment.now().1, dust, !moment.lies(), |painter, _| moment.paint(painter));
     }
     if let Some(me) = places.first().filter(|_| first == 1) {
         let name = stage.home_name(igloo.uses(Item::PaperStar));
-        let line = home_line(me, &settings.get().buddy.name, awake);
+        let line = home_line(me, &settings.get().buddy.name, awake, igloo.uses(Item::Campfire));
         in_village.push(friends::add_you(&mut stage, &painter, 0, me, name, line));
     }
     let home = stage.home_rect();
@@ -337,14 +334,15 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
 }
 
 /// The line under "Your place".
-fn home_line(me: &lineup::Place, buddy: &str, awake: bool) -> String {
+fn home_line(me: &lineup::Place, buddy: &str, awake: bool, fire: bool) -> String {
     if let Some(cocoa) = lineup::cocoa_line(&me.cocoa) {
         return cocoa;
     }
-    match (&me.song, awake) {
-        (Some(song), _) => format!("Listening to {}", song.title),
-        (None, true) => format!("{buddy} has the fire going"),
-        (None, false) => format!("{buddy} is at home"),
+    match (&me.song, awake, fire) {
+        (Some(song), ..) => format!("Listening to {}", song.title),
+        (None, true, true) => format!("{buddy} has the fire going"),
+        (None, true, false) => format!("{buddy} is up and about"),
+        (None, false, _) => format!("{buddy} is at home"),
     }
 }
 

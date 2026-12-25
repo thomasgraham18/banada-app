@@ -33,7 +33,9 @@ fn the_layout_is_the_drawings() {
     close("room", &[p.yb, p.rim, p.arch, p.arch_h, p.wal, p.cy, p.ry], &[228.0, 24.0, 150.0, 170.0, 0.56, 262.0, 626.0]);
     close("middle", &[o.board, o.bw, o.bgap, o.pot, o.pot_d, o.head], &[256.0, 80.0, 11.0, 424.0, 64.0, 388.0]);
     close("yours", &[o.mine, o.cw, o.cgap, o.ring.x, o.ring.y, o.r, p.rack, o.d, o.gap, o.lo, o.lo_h], &[480.0, 100.0, 10.0, 604.3906, 536.0, 48.0, 708.0, 72.0, 92.0, 792.0, 54.0]);
-    close("round", &[o.hands.x, o.hands.y, o.print.x, o.print.y, o.me.x, o.me.y, o.side[0], o.side[1]], &[996.3906, 554.0, 1340.3906, 682.0, 1340.3906, 856.0, 568.0, 535.0]);
+    // Your buddy and the print over it stand higher: drawn, its feet were on
+    // the line round the felt.
+    close("round", &[o.hands.x, o.hands.y, o.print.x, o.print.y, o.me.x, o.me.y, o.side[0], o.side[1]], &[996.3906, 554.0, 1340.3906, 675.0, 1340.3906, 841.0, 568.0, 535.0]);
     let felt: Vec<f32> = o.felt.into_iter().flatten().flat_map(|r| [r.min.x, r.max.x, r.min.y, r.max.y]).collect();
     // Your chips stop short of the dealer button here, not under it as drawn.
     close("felt", &felt, &[60.0, 507.39, 522.0, 634.0, 60.0, 422.3906, 522.0, 856.0]);
@@ -53,23 +55,25 @@ fn the_layout_is_the_drawings() {
     close("felt chip", &[o.felt_d], &[38.0]);
 }
 
-/// What `place()` of the drawing says: buddy, name, cards, bet, puck, chat.
+/// What `place()` of the drawing says: buddy, name, cards, bet, puck, chat. The
+/// words of the buddies at the sides are ours: the drawing's lay on other things.
+/// So is how little the far edge's open cards rise: the drawing's lay on paws.
 #[test]
 fn the_places_are_the_drawings() {
     let drawn: [(f32, f32, [[f32; 13]; 5]); 2] = [
         (BIG_PAGE.0, BIG_PAGE.1, [
-            [152.8459, 224.0, 152.8459, 334.0, 152.8459, 246.0, 152.8459, 404.0, 100.8459, 404.0, 152.8459, 442.0, 23.0],
-            [386.6252, 224.0, 386.6252, 334.0, 386.6252, 246.0, 386.6252, 404.0, 334.6252, 404.0, 386.6252, 442.0, 23.0],
-            [1214.1561, 224.0, 1214.1561, 334.0, 1214.1561, 246.0, 1214.1561, 404.0, 1162.1561, 404.0, 1214.1561, 442.0, 23.0],
-            [1447.9353, 224.0, 1447.9353, 334.0, 1447.9353, 246.0, 1447.9353, 404.0, 1395.9353, 404.0, 1447.9353, 442.0, 23.0],
-            [1490.7813, 568.0, 1490.7813, 574.0, 1360.7813, 498.0, 1360.7813, 634.0, 1308.7813, 634.0, 1360.7813, 672.0, 12.0],
+            [152.8459, 224.0, 152.8459, 334.0, 152.8459, 246.0, 152.8459, 404.0, 100.8459, 404.0, 152.8459, 442.0, 7.0],
+            [386.6252, 224.0, 386.6252, 334.0, 386.6252, 246.0, 386.6252, 404.0, 334.6252, 404.0, 386.6252, 442.0, 7.0],
+            [1214.1561, 224.0, 1214.1561, 334.0, 1214.1561, 246.0, 1214.1561, 404.0, 1162.1561, 404.0, 1214.1561, 442.0, 7.0],
+            [1447.9353, 224.0, 1447.9353, 334.0, 1447.9353, 246.0, 1447.9353, 404.0, 1395.9353, 404.0, 1447.9353, 442.0, 7.0],
+            [1490.7813, 568.0, 1490.7813, 574.0, 1360.7813, 498.0, 1360.7813, 634.0, 1308.7813, 634.0, 1360.7813, 514.0, 12.0],
         ]),
         (700.0, 1100.0, [
-            [66.0, 408.5714, 66.0, 412.5714, 136.0, 361.5714, 136.0, 446.5714, 99.0, 446.5714, 114.0, 325.5714, 8.0],
-            [80.0, 156.2857, 80.0, 229.2857, 80.0, 169.2857, 80.0, 280.2857, 43.0, 280.2857, 80.0, 307.2857, 13.0],
-            [520.0, 156.2857, 520.0, 229.2857, 520.0, 169.2857, 520.0, 280.2857, 483.0, 280.2857, 520.0, 307.2857, 13.0],
-            [534.0, 408.5714, 534.0, 412.5714, 464.0, 361.5714, 464.0, 446.5714, 427.0, 446.5714, 486.0, 325.5714, 8.0],
-            [534.0, 561.5143, 534.0, 565.5143, 464.0, 514.5143, 464.0, 599.5143, 427.0, 599.5143, 486.0, 478.5143, 8.0],
+            [66.0, 408.5714, 66.0, 412.5714, 136.0, 361.5714, 136.0, 446.5714, 99.0, 446.5714, 66.0, 444.5714, 8.0],
+            [80.0, 156.2857, 80.0, 229.2857, 80.0, 169.2857, 80.0, 280.2857, 43.0, 280.2857, 80.0, 307.2857, 3.0],
+            [520.0, 156.2857, 520.0, 229.2857, 520.0, 169.2857, 520.0, 280.2857, 483.0, 280.2857, 520.0, 307.2857, 3.0],
+            [534.0, 408.5714, 534.0, 412.5714, 464.0, 361.5714, 464.0, 446.5714, 427.0, 446.5714, 534.0, 444.5714, 8.0],
+            [534.0, 561.5143, 534.0, 565.5143, 464.0, 514.5143, 464.0, 599.5143, 427.0, 599.5143, 534.0, 597.5143, 8.0],
         ]),
     ];
     for (w, h, seats) in drawn {
@@ -78,7 +82,7 @@ fn the_places_are_the_drawings() {
             let s = p.poker_seat(i);
             let got = [s.buddy.x, s.buddy.y, s.name.x, s.name.y, s.cards.x, s.cards.y, s.bet.x, s.bet.y, s.puck.x, s.puck.y, s.chat.x, s.chat.y, s.lift];
             close(&format!("{w}x{h} place {i}"), &got, want);
-            assert_eq!(s.above, p.own().tall && matches!(i, 0 | 3 | 4));
+            assert!(!s.above);
         }
     }
 }
@@ -165,7 +169,7 @@ fn everything_is_on_the_page_and_nothing_overlaps() {
 fn the_lobbys_keys_are_apart_and_on_the_page() {
     for (w, h) in PAGES {
         let p = at(w, h);
-        let mut list: Vec<(String, Rect)> = (0..3).map(|k| (format!("choice {k}"), p.choice_key(k))).collect();
+        let mut list: Vec<(String, Rect)> = (0..3).map(|k| (format!("choice {k}"), p.choice_key(k, 3))).collect();
         list.push(("deal".into(), p.coral()));
         list.push(("print".into(), p.print_box()));
         assert_eq!(apart(&p, &list), Vec::<String>::new());
@@ -343,7 +347,7 @@ fn reaches_down(species: banada_core::buddy::Species) -> f32 {
 }
 
 #[test]
-fn a_buddys_name_stands_clear_under_its_picture() {
+fn a_buddys_name_and_cards_stand_clear_of_its_picture() {
     let worst = banada_core::buddy::Species::ALL.iter().map(|&s| reaches_down(s)).fold(0.0f32, f32::max);
     for (w, h) in PAGES {
         let p = at(w, h);
@@ -353,7 +357,24 @@ fn a_buddys_name_stands_clear_under_its_picture() {
             let lowest = foot.y + worst * size;
             // The far edge's names are a hand of cards further down.
             assert!(lowest + 1.0 <= name.top(), "{w}x{h} place {i}: {lowest} on a name at {}", name.top());
+            for open in [false, true] {
+                let cards = p.seat_cards(i, open);
+                let beside = cards[0].left() > picture.right() || cards[1].right() < picture.left();
+                assert!(beside || lowest + 1.0 <= cards[0].top(), "{w}x{h} place {i}: {lowest} on cards at {} (open: {open})", cards[0].top());
+            }
         }
+    }
+}
+
+/// At 1600x960 its feet stood on the line round the felt.
+#[test]
+fn your_buddys_feet_stand_clear_of_the_felts_edge() {
+    let worst = banada_core::buddy::Species::ALL.iter().map(|&s| reaches_down(s)).fold(0.0f32, f32::max);
+    for (w, h) in PAGES.into_iter().chain([(1600.0, 924.0), (1600.0, 960.0)]) {
+        let p = at(w, h);
+        let (foot, size) = p.poker_painted(p.my_picture());
+        let edge = p.cy + p.ry - p.rim;
+        assert!(foot.y + worst * size + p.pick(10.0, 7.0) <= edge, "{w}x{h}: {} on the edge at {edge}", foot.y + worst * size);
     }
 }
 
@@ -363,6 +384,7 @@ fn his_long_lines_end_above_the_card_box_and_clear_of_the_purse() {
     let lines = [
         "Bets go to the pot. Best hand wins.",
         "Leave this game? You finish last.",
+        "Leave? Your seat plays by itself.",
         "NorthernL\u{2026} raised. 2,000 to stay in.",
         "I\u{2019}d fold. Too dear for that hand.",
         "Blinds go up. Bigger chips, too.",
@@ -386,6 +408,95 @@ fn his_long_lines_end_above_the_card_box_and_clear_of_the_purse() {
             assert!(bubble.top() >= places.at(places.purse).y + places.len(places.pick(14.0, 12.0)) - 1.0, "{w}x{h}: {line} in the purse");
         }
     }
+}
+
+/// What leaving costs is said on the felt: not on the table's edge, nor on a
+/// key, a card or your buddy.
+#[test]
+fn what_leaving_costs_stands_on_the_felt() {
+    for (w, h) in pages() {
+        let p = at(w, h);
+        let words = Rect::from_center_size(p.leave_note(), vec2(p.move_keys()[2].width() + 30.0, p.pick(16.0, 15.0)));
+        assert!(words.bottom() < p.cy + p.ry - p.rim && words.right() < p.cx + p.rx, "{w}x{h}: on the edge");
+        let [_, _, leave] = p.move_keys();
+        for (what, there) in [("the key", leave), ("a card", p.my_card(1)), ("your buddy", p.my_picture()), ("the blinds", p.print_box())] {
+            assert!(!words.intersects(there), "{w}x{h}: {words:?} on {what} {there:?}");
+        }
+    }
+}
+
+/// A shared card that counts rises towards the card box, and so do a buddy's
+/// cards when they open.
+#[test]
+fn the_card_box_touches_no_card_that_rises() {
+    use crate::shell::games::full_table::shoe;
+    for (w, h) in pages() {
+        let places = at(w, h);
+        let corners: Vec<Pos2> = shoe::corners(&places).collect();
+        // Everything on the lines between its corners is all of its outline.
+        let far = |rect: Rect| {
+            let lines = corners.iter().flat_map(|&a| corners.iter().map(move |&b| (a, b)));
+            lines.flat_map(|(a, b)| (0..=20).map(move |t| a.lerp(b, t as f32 / 20.0))).map(|p| rect.distance_to_pos(p)).fold(f32::INFINITY, f32::min)
+        };
+        let least = places.pick(8.0, 6.0);
+        for k in 0..5 {
+            let gap = far(places.board_card(k).translate(vec2(0.0, -places.board_rise())));
+            assert!(gap >= least, "{w}x{h}: the box is {gap} from shared card {k}");
+        }
+        for i in 0..5 {
+            for card in places.seat_cards(i, true) {
+                let gap = far(card);
+                assert!(gap >= least, "{w}x{h}: the box is {gap} from a card at {i}");
+            }
+        }
+    }
+}
+
+/// What a friend calls out covers no words, number, card or bet of anybody else's.
+#[test]
+fn what_friends_say_covers_nothing() {
+    use crate::shell::games::full_table::labels;
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let mut wrong = Vec::new();
+    for (w, h) in pages().chain([(830.0, 660.0), (1000.0, 1400.0), (1280.0, 800.0), (1720.0, 1300.0)]) {
+        let places = at(w, h);
+        let mut all = things(&places, &[0, 1, 2, 3, 4], false);
+        // A picture has air round its edge.
+        all.iter_mut().filter(|t| t.0 == "me").for_each(|t| t.1 = t.1.shrink(4.0));
+        all.extend((0..5).map(|k| (format!("buddy {k}"), places.seat_picture(k).shrink(places.pick(6.0, 4.0)))));
+        for says in ["Hooray!", "Oh!", "Ha ha", "Oh no", "Clap. Clap.", "Phew..."] {
+            // All at once, and you too (5).
+            let mut said: Vec<Rect> = Vec::new();
+            for i in 0..6 {
+                let (mid, above, sides) = match i {
+                    5 => (places.my_words().0, false, places.my_words().1),
+                    _ => (places.poker_seat(i).chat, places.poker_seat(i).above, places.chat_sides(i)),
+                };
+                let mut scene = Scene::default();
+                let input = egui::RawInput { screen_rect: Some(places.rect), ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| {
+                    scene.begin(0.0, false, &values(20));
+                    labels::chat_bubble(ui, &places, &mut scene, mid, above, sides, says);
+                });
+                let bubble = out.shapes.iter().map(|s| s.shape.visual_bounding_rect()).filter(|r| r.is_positive()).fold(Rect::NOTHING, Rect::union).shrink(1.0);
+                out.textures_delta.clear();
+                let others = said.iter().enumerate().map(|(k, r)| (format!("words {k}"), *r));
+                for (name, r) in all.iter().map(|(n, r)| (n.clone(), places.area(*r))).chain(others) {
+                    let both = r.intersect(bubble);
+                    if both.width() > 0.5 && both.height() > 0.5 {
+                        wrong.push(format!("{w}x{h}: {says} of place {i} on {name} by {:?}", both.size()));
+                    }
+                }
+                let felt = (places.at(pos2(places.cx - places.rx, 0.0)).x, places.at(pos2(places.cx + places.rx, 0.0)).x);
+                if bubble.left() < felt.0 + places.len(4.0) || bubble.right() > felt.1 - places.len(4.0) {
+                    wrong.push(format!("{w}x{h}: {says} of place {i} on the felt's edge: {bubble:?}, {felt:?}"));
+                }
+                said.push(bubble);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} times\n{}", wrong.len(), wrong.join("\n"));
 }
 
 /// The dealer button lies on nothing, at your place or a buddy's.
@@ -449,4 +560,17 @@ fn the_big_table_is_never_drawn_small() {
         assert!(p.small || p.s >= 0.9, "{w}x{h}: {}", p.s);
     }
     assert!(at(1366.0, 732.0).small);
+}
+
+/// A pot won with everything in it went up to the purse, whose shells have
+/// nothing to do with this table: an empty stack had no place.
+#[test]
+fn winnings_come_to_your_felt_even_when_your_stack_is_empty() {
+    for (w, h) in pages() {
+        drawn(w, h, |_, p, scene| {
+            let at = p.spot_at(scene.poker_home(p));
+            let own = p.own();
+            assert!(own.felt.into_iter().flatten().any(|r| r.contains(at)), "{w}x{h}: {at:?}");
+        });
+    }
 }

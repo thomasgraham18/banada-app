@@ -128,7 +128,7 @@ pub(in crate::shell::games) enum Step {
 }
 
 /// A hand's stakes on the table, in chips.
-fn stake_of(round: &Round) -> u32 {
+pub(super) fn stake_of(round: &Round) -> u32 {
     match round.stake {
         Stake::Shells(n) => n,
         _ => 0,

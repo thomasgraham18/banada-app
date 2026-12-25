@@ -14,6 +14,7 @@ mod auras;
 mod bignum;
 mod cards;
 pub(super) mod chips;
+pub(super) mod cleaned;
 pub(super) mod count;
 mod draw;
 pub(super) mod emotes;
@@ -53,6 +54,9 @@ pub(crate) use auras::PREVIEW as AURA;
 pub(super) use drag::{pile_at, Draggable, Dropped};
 pub(super) use draw::{ink, Xf};
 pub(super) use bignum::{Paid, Tally};
+pub(super) use count::Count;
+#[cfg(test)]
+pub(super) use count::tier;
 pub(super) use flights::{Flight, Flights, Knock, Pile};
 pub(super) use why::Why;
 pub(super) use places::{Fan, HandAt, Move, Place, Places, Spot, Width};
@@ -93,9 +97,20 @@ pub(super) enum Clip {
 const GATHER: f64 = 0.55;
 const GATHERS: (f64, f64) = (1.29, 0.5);
 
-/// How high his hidden card's lifted corner is, `since` seconds into the look.
-pub(in crate::shell::games) fn lifted(since: f64) -> f32 {
-    let t = (since / 1.1) as f32;
+/// Showing an ace or a ten, Mr. Walrus sometimes looks under his hidden
+/// card: a habit of his, about every other such time, at random, so never on a
+/// count and never telling what is there. `roll` is any random number. When he
+/// does: how long he waits first, and how long the corner stays up (seconds).
+pub(in crate::shell::games) fn habit(roll: u64) -> Option<(f64, f64)> {
+    let wait = ((roll >> 8) % 70) as f64 / 100.0;
+    let long = 0.95 + ((roll >> 24) % 45) as f64 / 100.0;
+    roll.is_multiple_of(2).then_some((wait, long))
+}
+
+/// How high his hidden card's lifted corner is, `since` seconds into a look
+/// `long` seconds long.
+pub(in crate::shell::games) fn lifted(since: f64, long: f64) -> f32 {
+    let t = (since / long) as f32;
     (4.0 * t.min(1.0 - t)).clamp(0.0, 1.0)
 }
 
@@ -147,6 +162,14 @@ pub(super) struct Scene {
     drag: Option<drag::Drag>,
     /// Your own stack, to play with.
     heap: toys::Heap,
+    /// Nothing lies on the left place: the stack has the whole column.
+    pub roomy: bool,
+    /// The outermost bet of a row of split hands, where it comes near the
+    /// stack: no pile, lit edge and all, stands against it.
+    pub row: Option<Rect>,
+    /// Empty chips say how long until they are back, so their inner dashes
+    /// make way.
+    pub timed: bool,
     /// The chips of poker's piles, as they were laid.
     poker_laid: poker::Laid,
     /// Your bets in play, tossed.
@@ -274,6 +297,13 @@ impl Scene {
         }
     }
 
+    /// Mr. Walrus begins a move `wait` seconds from now.
+    pub fn play_in(&mut self, clip: Clip, wait: f64) {
+        if self.moves {
+            (self.clip, self.since) = (clip, self.now + wait);
+        }
+    }
+
     /// The cards of the last frame leave the table for the discard pile. The
     /// screen stops drawing them.
     pub fn sweep(&mut self) {
@@ -292,6 +322,11 @@ impl Scene {
     /// The discard pile, `gone` cards out of the shoe and off the table.
     pub fn discards(&self, painter: &Painter, places: &Places, gone: usize) {
         sweep::pile(painter, places, &self.look, gone.saturating_sub(self.sweep.flying(self.now)));
+    }
+
+    /// Are cards still on their way to the discard pile?
+    pub fn sweeping(&self) -> bool {
+        self.sweep.moving(self.now)
     }
 
     /// How many cards the last sweep took.
@@ -375,7 +410,7 @@ impl Scene {
     /// The card box on the table, or the penguin swapping it. Paint it after
     /// the table.
     pub fn shoe(&mut self, painter: &Painter, places: &Places) {
-        shoe::paint(painter, places, self.box_look, self.moves);
+        shoe::paint(painter, places, &self.look, self.box_look, self.moves);
         self.breathes |= self.box_look.swap.is_some();
     }
 
@@ -459,7 +494,7 @@ impl Scene {
             (xf.about, xf.shift, xf.scale) = (places.area(rect).center(), vec2(0.0, -places.len(pose.up)), Vec2::splat(pose.scale));
             (xf.tilt, xf.depth) = (pose.tilt, places.len(motion::PERSPECTIVE));
         }
-        if !cards::themed(painter, places.area(rect), xf, &self.look, face) {
+        if !cards::themed(painter, places.area(rect), xf, &self.look, face, cover) {
             draw::paint(painter, cards::shapes(painter, places.area(rect), places.s, face, cover), xf);
         }
         if let (Some(from), Some(grip)) = (before, &self.grip) {
@@ -480,7 +515,7 @@ impl Scene {
         }
         let deal = self.motion.deal_after(motion::key("back-in", id), rest.center(), shoe::mouth(places), after);
         let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, angle: deal.angle + tilt, ..deal };
-        if !cards::themed(painter, places.area(rest), xf, &self.look, None) {
+        if !cards::themed(painter, places.area(rest), xf, &self.look, None, Cover::No) {
             draw::paint(painter, cards::shapes(painter, places.area(rest), places.s, None, Cover::No), xf);
         }
     }
@@ -551,6 +586,13 @@ impl Scene {
     /// none.
     pub fn home(&self) -> Spot {
         self.heap.home().map_or(Spot::Purse, |p| Spot::Stack(p.x.round() as i32, p.y.round() as i32))
+    }
+
+    /// The same at poker, where the purse has no part in it: chips won with
+    /// everything in the pot come to where your stack will lie.
+    pub fn poker_home(&self, places: &Places) -> Spot {
+        let at = self.heap.home().unwrap_or_else(|| places.first_chips());
+        Spot::Stack(at.x.round() as i32, at.y.round() as i32)
     }
 
     /// A blackjack at `at`: it bursts into chips.

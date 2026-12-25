@@ -1196,8 +1196,13 @@ impl BuddyUi {
     /// The trick from the treat jar, `t` of the way through it.
     fn trick(&self, time: f64, t: f32, size: f32) -> Act {
         let known = Trick::known(self.jar).count();
-        let (shift, pose) = tricks::at(Trick::ALL[(time / 21.0) as usize % known], t);
-        Act { x: shift.x * size, lift: -shift.y * size, angle: pose.angle, scale: pose.scale, turned: pose.flip, next: 1.0 / 30.0, ..Act::default() }
+        Self::does(Trick::ALL[(time / 21.0) as usize % known], t, size)
+    }
+
+    /// A trick is made for one that looks to the right; at home it looks left.
+    fn does(trick: Trick, t: f32, size: f32) -> Act {
+        let (shift, pose) = tricks::at(trick, t);
+        Act { over: trick == Trick::Backflip, x: -shift.x * size, lift: -shift.y * size, angle: -pose.angle, scale: pose.scale, turned: pose.flip, next: 1.0 / 30.0, ..Act::default() }
     }
 
     /// Habit `habit`, `since` seconds after it began. `rest`: seconds until
@@ -1206,7 +1211,7 @@ impl BuddyUi {
         let len = potter::length(habit);
         if since < len {
             let (shift, pose, extra) = potter::at(habit, since / len);
-            return Act { x: shift.x * size, lift: -shift.y * size, angle: pose.angle, scale: pose.scale, turned: pose.flip, extra, next: 1.0 / 30.0, ..Act::default() };
+            return Act { habit: (since > 0.0).then_some(habit), x: shift.x * size, lift: -shift.y * size, angle: pose.angle, lies: pose.lies, scale: pose.scale, turned: pose.flip, extra, next: 1.0 / 30.0, ..Act::default() };
         }
         let (extra, fades) = potter::left(habit, since - len);
         Act { extra, next: if fades { 0.1 } else { rest }, ..Act::default() }
@@ -1217,6 +1222,16 @@ impl BuddyUi {
     fn potter(&self, time: f64, d: &Dressed, size: f32) -> Act {
         #[cfg(debug_assertions)]
         if let Some((habit, at)) = self.preview_habit {
+            // After the habits, the tricks.
+            if let Some(trick) = habit.checked_sub(10).and_then(|n| Trick::ALL.get(usize::from(n))) {
+                let t = if at < 0.0 { (time % 4.5) as f32 / tricks::LENGTH } else { at };
+                return Act { next: 1.0 / 30.0, ..Self::does(*trick, t, size) };
+            }
+            if at < 0.0 {
+                // Over and over, with a rest of 3 seconds.
+                let every = f64::from(potter::length(habit)) + 3.0;
+                return Self::habit(habit, (time % every) as f32, size, every - time % every);
+            }
             return Act { next: 60.0, ..Self::habit(habit, at * potter::length(habit), size, 60.0) };
         }
         // It listens while its card is open, and holds still for a scene.
@@ -1435,7 +1450,8 @@ impl BuddyUi {
     /// aura); `menu` your card, `names` with its name box open. `answered`
     /// answers the questions, `found` and `howwemet` show what came of them. `asleep` is
     /// it asleep; `potter` awake, and `potter-1` to `potter-9` one habit, held
-    /// mid-movement (`potter-8@1.5`: half its length after it); `moments` all
+    /// mid-movement (`potter-8@1.5`: half its length after it,
+    /// `potter-8@-1`: over and over, `potter-10` to `potter-12` a trick); `moments` all
     /// four, told. It changes the settings of the copy it runs in.
     #[cfg(debug_assertions)]
     pub fn preview_from_env(&mut self, settings: &mut SettingsStore) {
@@ -1626,6 +1642,22 @@ fn paint_igloo(painter: &egui::Painter, at: Pos2, awake: bool, k: f32) -> f32 {
 }
 
 impl Act {
+    /// The same on its card. There it stands looking to the right, not to the
+    /// left at its igloo: what it does to the left it does the other way
+    /// round, and where it goes right it already looks there.
+    fn on_card(mut self) -> Act {
+        match self.habit {
+            Some(habit) if potter::goes_right(habit) => self.turned = !self.turned,
+            _ => (self.x, self.angle) = (-self.x, -self.angle),
+        }
+        self
+    }
+
+    /// How far down on the snow it is, 0 to 1.
+    fn down(&self) -> f32 {
+        self.lies / potter::LAID.1
+    }
+
     /// The short walk the other way, towards the rink, without the waddle.
     /// `t`: how far through it.
     fn glide(mut self, t: f32) -> Act {
@@ -1659,11 +1691,17 @@ struct Act {
     x: f32,
     lift: f32,
     angle: f32,
+    /// How far it is laid down on the snow (`Pose::lies`).
+    lies: f32,
     scale: Vec2,
     /// Looking away from the igloo.
     away: bool,
     /// Turned around by a trick.
     turned: bool,
+    /// Turning head over heels, around its middle.
+    over: bool,
+    /// The habit it is in the middle of.
+    habit: Option<u8>,
     /// The move it makes, and how far into it. `None`: it just stands.
     play: Option<(Play, f64)>,
     /// What a habit brought out.
@@ -1678,7 +1716,7 @@ struct Act {
 
 impl Default for Act {
     fn default() -> Self {
-        Act { x: 0.0, lift: 0.0, angle: 0.0, scale: Vec2::splat(1.0), away: false, turned: false, play: None, extra: None, lifted: false, dance: None, next: 60.0 }
+        Act { x: 0.0, lift: 0.0, angle: 0.0, lies: 0.0, scale: Vec2::splat(1.0), away: false, turned: false, over: false, habit: None, play: None, extra: None, lifted: false, dance: None, next: 60.0 }
     }
 }
 
@@ -1708,7 +1746,7 @@ fn paint_prop(painter: &egui::Painter, mood: Mood, visitor: Option<&Friend>, gro
             painter.galley(pos2(x + 2.0 * k, ground - 88.0 * k - galley.size().y), galley, kit::pal::muted());
         }
         Mood::Update(_) => {
-            art::paint_parcel(painter, Rect::from_min_size(pos2(x + 33.0 * k, ground - 32.0 * prop), Vec2::splat(40.0 * prop)));
+            kit::sticker::stand(painter, pos2(x + 33.0 * k + 20.0 * prop, ground + 8.0 * prop), 44.0 * prop, kit::sticker::Sticker::SignFiles, Pose::default());
         }
         Mood::FriendIn => {
             let pal = arrived(visitor);
@@ -1716,7 +1754,7 @@ fn paint_prop(painter: &egui::Painter, mood: Mood, visitor: Option<&Friend>, gro
             art::paint_buddy(painter, &pal, foot, 64.0 * k, Pose::default());
         }
         Mood::ServerAsleep => {
-            art::paint_lantern(painter, Rect::from_min_size(pos2(x + 33.0 * k, ground - 39.0 * prop), vec2(34.0, 48.0) * prop));
+            kit::sticker::stand(painter, pos2(x + 33.0 * k + 17.0 * prop, ground + 9.0 * prop), 54.0 * prop, kit::sticker::Sticker::Lantern, Pose::default());
         }
         Mood::Broke => {
             let galley = painter.layout_no_wrap("!".to_owned(), kit::mono((11.0 * prop).max(9.0)), kit::pal::amber());

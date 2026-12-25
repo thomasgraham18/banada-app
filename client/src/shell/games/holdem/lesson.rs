@@ -1,25 +1,23 @@
 //! The first-time explanation: five steps at the table itself, with a made-up
-//! hand drawn by the table's own code. What a step is about is lit and the
+//! hand drawn by the table's own code. What a step is about is bright and the
 //! rest is dimmed, and the player's buddy says what it is. Nothing here
 //! touches a game or the save: the page hears only that it has been read.
 
 use banada_ui::decks::Look;
-use std::time::Duration;
+use std::{ops::Range, time::Duration};
 
 use banada_core::{
     buddy::{Buddy, Glow, Species, Temper},
     holdem::{Card, Legal, Mine, Move, Spot, Street, TableView, SEATS},
 };
-use eframe::egui::text::{LayoutJob, TextFormat};
+use eframe::egui::{text::{LayoutJob, TextFormat}, layers::ShapeIdx, Shape};
 
 use super::{
     super::{
-        tabletop::{self as tt, Action},
-        *,
+        full_table::{ink, places::Places, poker::Teach, rack},
+        tabletop as tt, *,
     },
-    controls::Controls,
-    felt::{Felt, Light, Scene, Seat},
-    guide, words,
+    table::draw::{Chair, Input, Phase, Pressed, Table, Who},
 };
 use crate::games::holdem::ME;
 
@@ -33,14 +31,14 @@ const MINE: [Card; 2] = [card(13, 0), card(9, 3)];
 const BOARD: [Card; 5] = [card(9, 1), card(4, 0), card(13, 2), card(2, 1), card(8, 3)];
 /// The best five of those seven.
 const BEST: [Card; 5] = [MINE[0], MINE[1], BOARD[0], BOARD[2], BOARD[4]];
-const WORDS: &str = "Two pair, kings and nines";
 const CHIPS: u32 = 980;
-/// The others, from seat 1: name, animal, colours and chips.
+/// The others, from seat 1: name, animal, colours and chips. Everybody began
+/// with a thousand and has put in twenty.
 const OTHERS: [(&str, Species, Glow, Glow, u32); 4] = [
     ("Comet", Species::Owl, Glow::Violet, Glow::Cyan, 980),
-    ("Moose", Species::Bear, Glow::Cyan, Glow::Mint, 920),
-    ("Pixel", Species::Griffin, Glow::Amber, Glow::Violet, 1000),
-    ("Bolt", Species::Hare, Glow::Violet, Glow::Amber, 990),
+    ("Moose", Species::Bear, Glow::Cyan, Glow::Mint, 980),
+    ("Pixel", Species::Griffin, Glow::Amber, Glow::Violet, 980),
+    ("Bolt", Species::Hare, Glow::Violet, Glow::Amber, 980),
 ];
 /// The seat that has bet, when it is the player's turn.
 const BETTOR: usize = 2;
@@ -81,31 +79,114 @@ const TRIED: [Words; 3] = [
     said("You ", "raise", ": now they have to pay more.", "If everybody else folds, the pot is yours, whatever you had."),
 ];
 
-/// How brightly what a step isn't about is drawn.
-const QUIET: f32 = 0.34;
-/// The moves are thin outlines: a little more, or they are gone.
-const QUIET_MOVE: f32 = 0.5;
-/// Seconds for a part to light up or go quiet, and for new words to come.
+/// How dark what a step isn't about lies.
+const DARK: f32 = 0.66;
+/// Seconds for the light to move, and for new words to come.
 const FADE: f32 = 0.35;
 /// How long the buddy is pleased about a raise.
 const PLEASED: f64 = 1.6;
 
-/// What `step` lights. `tried`: the move pressed on the player's turn.
-fn light(step: usize, tried: Option<usize>) -> Light {
-    let on = |yes: bool| if yes { 1.0 } else { QUIET };
-    Light {
-        seats: std::array::from_fn(|seat| on(step == WIN || step == TURN && seat == BETTOR)),
-        pot: on(step == TURN || step == WIN),
-        board: std::array::from_fn(|i| on(match step {
-            MIDDLE | TURN => true,
-            FIVE => BEST.contains(&BOARD[i]),
-            _ => false,
-        })),
-        cards: on(step == 0 || step == FIVE || step == TURN),
-        chips: on(step == TURN || step == WIN),
-        best: on(step == FIVE),
-        buttons: std::array::from_fn(|i| if step == TURN && tried.is_none_or(|t| t == i) { 1.0 } else { QUIET_MOVE }),
-        count: if step == FIVE { &BEST } else { &[] },
+/// The parts of the table a step can be about.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Part {
+    Seat(usize),
+    Pot,
+    Board,
+    Cards,
+    /// What they make, under them.
+    Made,
+    Hands,
+    /// Your chips: their number and the ring over it, and the stack itself.
+    Chips,
+    Stack,
+    /// Fold, Call and Raise.
+    Key(usize),
+}
+
+const PARTS: [Part; 14] = [
+    Part::Seat(0), Part::Seat(1), Part::Seat(2), Part::Seat(3),
+    Part::Pot, Part::Board, Part::Cards, Part::Made, Part::Hands, Part::Chips, Part::Stack,
+    Part::Key(0), Part::Key(1), Part::Key(2),
+];
+
+/// Is `part` what `step` is about? `tried`: the move pressed on the player's
+/// turn. Which of the shared cards count, the table shows itself.
+fn lit(part: Part, step: usize, tried: Option<usize>) -> bool {
+    match part {
+        Part::Seat(at) => step == WIN || step == TURN && at + 1 == BETTOR,
+        Part::Pot | Part::Chips => step == TURN || step == WIN,
+        Part::Board => matches!(step, MIDDLE | FIVE | TURN),
+        Part::Cards => matches!(step, 0 | FIVE | TURN),
+        Part::Made | Part::Hands => step == FIVE,
+        Part::Stack => step == WIN,
+        Part::Key(i) => step == TURN && tried.is_none_or(|t| t == i),
+    }
+}
+
+/// Where `part` lies, in the table's units.
+fn area(places: &Places, part: Part) -> Rect {
+    let p = |big: f32, small: f32| places.pick(big, small);
+    match part {
+        Part::Seat(at) => {
+            let [a, b] = places.seat_cards(at, false);
+            places.seat_picture(at).union(places.seat_name(at).shrink2(vec2(p(14.0, 12.0), 0.0))).union(a.union(b)).union(places.seat_ring_box(at))
+        }
+        Part::Pot => {
+            let (chips, words) = places.pot_row(p(54.0, 36.0), true);
+            Rect::from_center_size(chips, Vec2::splat(p(64.0, 44.0))).union(Rect::from_center_size(pos2(words + p(27.0, 18.0), chips.y), vec2(p(54.0, 36.0), p(56.0, 40.0))))
+        }
+        Part::Board => places.board_card(0).union(places.board_card(4)),
+        Part::Cards => places.my_card(0).union(places.my_card(1)),
+        Part::Made => Rect::from_center_size(places.makes(), vec2(p(190.0, 150.0), p(28.0, 22.0))),
+        Part::Hands => places.hands_key(),
+        Part::Chips => places.your_ring_box().union(Rect::from_center_size(places.my_chips() + vec2(0.0, p(11.0, 8.0)), vec2(p(116.0, 84.0), p(26.0, 18.0)))),
+        Part::Stack => {
+            // Past the middle of "Restack", as far as it is yours all the way down.
+            let mut all = places.poker.map_or(Rect::NOTHING, |own| own.felt.into_iter().skip(1).flatten().fold(own.felt[0].unwrap_or(Rect::NOTHING), |all, r| if own.tall { all.union(r) } else { r }));
+            all.min.y += p(25.0, 19.5);
+            all
+        }
+        Part::Key(i) => places.move_keys()[i],
+    }
+}
+
+/// Darken `painted`, all but the things that lie where `lights` are (on the screen, each this bright). The felt round
+/// them stays as dark as the rest, so a light has no edge to see. `soft`: how
+/// far past its light a thing may reach. A card on its way (`Table::dealt_to`)
+/// is as bright as where it goes.
+fn dark(painter: &Painter, table: &Table, painted: Range<ShapeIdx>, lights: &[(Rect, f32)], soft: f32) {
+    let keep = |shape: &Shape, to: Option<Pos2>| {
+        let own = shape.visual_bounding_rect();
+        // Two lights over one thing: the brighter counts.
+        let light = lights.iter().filter(|(rect, _)| match to {
+            Some(to) => rect.contains(to),
+            None => rect.expand(soft).contains_rect(own) && rect.contains(own.center()),
+        });
+        1.0 - DARK * (1.0 - light.fold(0.0, |most: f32, l| most.max(l.1)))
+    };
+    let layer = painter.layer_id();
+    painter.ctx().graphics_mut(|g| {
+        for i in painted.start.0..painted.end.0 {
+            let to = table.dealt_to(i);
+            g.entry(layer).mutate_shape(ShapeIdx(i), |s| dim(&mut s.shape, &|shape| keep(shape, to)));
+        }
+    });
+}
+
+/// Each thing in `shape` as bright as `keep` says.
+fn dim(shape: &mut Shape, keep: &impl Fn(&Shape) -> f32) {
+    if let Shape::Vec(all) = shape {
+        all.iter_mut().for_each(|s| dim(s, keep));
+        return;
+    }
+    let bright = keep(shape);
+    if bright < 1.0 {
+        let part = move |c: u8| (f32::from(c) * bright).round() as u8;
+        egui::epaint::shape_transform::adjust_colors(shape, move |c| {
+            if *c != Color32::PLACEHOLDER {
+                *c = Color32::from_rgba_premultiplied(part(c.r()), part(c.g()), part(c.b()), c.a());
+            }
+        });
     }
 }
 
@@ -116,132 +197,89 @@ fn view(step: usize) -> TableView {
     seats.extend(OTHERS.iter().map(|o| spot(o.4)));
     seats.resize(SEATS, Spot { out: true, ..Spot::default() });
     if step == TURN {
-        seats[BETTOR] = Spot { bet: 60, last: Some(Move::Raise { to: 60 }), ..seats[BETTOR].clone() };
+        seats[BETTOR] = Spot { bet: 60, stack: CHIPS - 60, last: Some(Move::Raise { to: 60 }), ..Spot::default() };
     }
     let (street, board) = if step == 0 { (Street::Preflop, Vec::new()) } else { (Street::River, BOARD.to_vec()) };
-    TableView { hand: 1, step: 0, street, button: BUTTON, blinds: (10, 20), level: 0, board, pots: vec![360], bet: 0, turn: None, seats, end: None }
+    TableView { hand: 1, step: 0, street, button: BUTTON, blinds: (10, 20), level: 0, board, pots: vec![if step == TURN { 160 } else { 100 }], bet: if step == TURN { 60 } else { 0 }, turn: (step == TURN).then_some(ME), seats, end: None }
 }
 
-/// The player's side of it. Only the best five are named.
+/// The player's side of it.
 fn own(step: usize) -> Mine {
     let legal = Legal { check: false, call: Some(60), raise: Some((120, CHIPS)) };
-    Mine { seat: ME, cards: MINE.to_vec(), legal: Some(legal), words: if step == FIVE { WORDS.to_owned() } else { String::new() } }
+    Mine { seat: ME, cards: MINE.to_vec(), legal: (step == TURN).then_some(legal), words: String::new() }
 }
 
 /// The others, and the player with no buddy at the table: it is by the talk.
-fn seats(me: &str) -> [Option<Seat>; SEATS] {
+fn chairs(me: &str) -> [Chair; SEATS] {
     std::array::from_fn(|i| {
-        if i == ME {
-            return Some(Seat { name: me.to_owned(), look: None });
-        }
-        let &(name, species, glow, accent, _) = OTHERS.get(i - 1)?;
-        let buddy = Buddy { species, glow, accent, temper: Temper::Chatty, aura: None };
-        Some(Seat { name: name.to_owned(), look: Some(Dressed::plain(buddy)) })
+        let who = if i == ME {
+            Who { name: me.to_owned(), ..Who::default() }
+        } else {
+            let Some(&(name, species, glow, accent, _)) = OTHERS.get(i - 1) else { return Chair::Empty };
+            let buddy = Buddy { species, glow, accent, temper: Temper::Chatty, aura: None };
+            Who { name: name.to_owned(), look: Some(Dressed::plain(buddy)), ..Who::default() }
+        };
+        Chair::Taken(Box::new(who))
     })
 }
 
-/// Where the lesson's own things are, under the table.
-struct Places {
-    /// The buddy's feet, and how large it is in units.
-    foot: Pos2,
-    size: f32,
-    talk: Rect,
-    go: Rect,
-    dots: [Rect; STEPS],
-}
-
-/// The table's stage, made lower where need be so that the talk fits under the
-/// moves.
-fn stage_in(ctx: &egui::Context, page: Rect) -> tt::Stage {
-    let real = tt::Stage::new(ctx, page);
-    let high = real.pick(956.0, 662.0);
-    let u = real.u.min(page.height() / high);
-    let w = if real.small { real.w } else { page.width() / u };
-    let size = vec2(w, high) * u;
-    let spare = (page.height() - size.y).max(0.0);
-    let min = pos2(page.center().x - size.x / 2.0, page.top() + spare * 0.35);
-    tt::Stage { frame: Rect::from_min_size(min, size), small: real.small, u, w, h: high }
-}
-
-/// `last`: the last step's button is wider.
-fn places(stage: &tt::Stage, last: bool) -> Places {
-    let cx = stage.cx();
-    let (top, high) = stage.pick((834.0, 112.0), (562.0, 92.0));
-    let left = cx + stage.pick(-304.0, -244.0);
-    let go_wide = stage.pick(if last { 190.0 } else { 150.0 }, 134.0);
-    let gap = stage.pick(16.0, 10.0);
-    let wide = stage.pick(720.0, 434.0f32).min(stage.w - 12.0 - go_wide - gap - left);
-    let x = left + wide + gap;
-    let dots = std::array::from_fn(|i| {
-        let middle = x + go_wide / 2.0 + (i as f32 - 2.0) * 21.0;
-        stage.area(middle - 10.5, top + stage.pick(82.0, 68.0), 21.0, 21.0)
-    });
-    Places {
-        foot: stage.at(left - stage.pick(66.0, 46.0), top + high - 2.0),
-        // No taller than lets its ears stay under the moves.
-        size: stage.pick(122.0, 92.0),
-        talk: stage.area(left, top, wide, high),
-        go: stage.area(x, top, go_wide, stage.pick(68.0, 58.0)),
-        dots,
-    }
-}
-
+#[derive(Default)]
 pub struct Lesson {
     step: usize,
+    /// The table has `step`'s hand on it.
+    laid: bool,
     /// The move pressed on the player's turn, and when.
     tried: Option<(usize, f64)>,
-    felt: Felt,
-    controls: Controls,
-    /// The list of hands is open.
-    list: bool,
-}
-
-impl Default for Lesson {
-    fn default() -> Self {
-        Lesson { step: 0, tried: None, felt: Felt::unlaid(), controls: Controls::default(), list: false }
-    }
+    table: Table,
 }
 
 impl Lesson {
     /// To `step` (0 to 4). The middle is laid again each time it is explained.
-    pub fn go(&mut self, step: usize, time: f64) {
+    pub fn go(&mut self, step: usize) {
         self.step = step.min(STEPS - 1);
-        (self.tried, self.list) = (None, false);
-        if self.step == MIDDLE {
-            self.felt.take_up_board(time);
-        }
+        (self.tried, self.laid) = (None, false);
     }
 
-    /// `ui` is the whole page, under which the top row is drawn already. True
-    /// once the player has been through it.
+    /// `ui` is the whole page; the top row is drawn over it. True once the
+    /// player has been through it.
     pub fn show(&mut self, ui: &mut egui::Ui, buddy: &Dressed, name: &str, look: Look, moves: bool, time: f64) -> bool {
-        let stage = stage_in(ui.ctx(), ui.max_rect());
-        let view = view(self.step);
-        // Only the first two steps deal; the others come with the cards down.
-        let busy = self.felt.lay(ui, &view, moves && self.step <= MIDDLE, time);
-        let secs = if moves { FADE } else { 0.0 };
-        let ctx = ui.ctx().clone();
-        let ease = |key: (usize, usize), to: f32| ctx.animate_value_with_time(egui::Id::unique(("holdem-lesson", key)), to, secs);
-        let want = light(self.step, self.tried.map(|t| t.0));
-        let mut lit = Light {
-            seats: std::array::from_fn(|i| ease((0, i), want.seats[i])),
-            board: std::array::from_fn(|i| ease((1, i), want.board[i])),
-            buttons: std::array::from_fn(|i| ease((2, i), want.buttons[i])),
-            pot: ease((3, 0), want.pot),
-            cards: ease((3, 1), want.cards),
-            chips: ease((3, 2), want.chips),
-            best: ease((3, 3), want.best),
-            count: want.count,
-        };
-        // Not offered while the middle is on its way.
-        if busy && self.step == MIDDLE {
-            lit.best = 0.0;
+        let (places, teach) = Places::lesson(ui.max_rect());
+        let (view, mine) = (view(self.step), own(self.step));
+        if !std::mem::replace(&mut self.laid, true) {
+            let count: &[Card] = if self.step == FIVE { &BEST } else { &[] };
+            self.table.teach(&view, &mine, count, (self.step == 0, self.step == MIDDLE), time);
         }
-        let mine = own(self.step);
-        let seats = seats(name);
-        let scene = Scene { view: &view, mine: Some(&mine), seats: &seats, look, moves, time, light: Some(&lit) };
-        self.felt.draw(ui, &stage, &scene, &mut self.list);
-        if let Some(pressed) = self.controls.buttons(ui, &stage, &view, &mine, self.step == TURN, Some(lit.buttons), moves) {
+        self.table.advance(Some(&view), Some(&mine), moves, time);
+        let chairs = chairs(name);
+        let input = Input {
+            phase: Phase::Hand,
+            view: Some(&view),
+            mine: Some(&mine),
+            chairs: &chairs,
+            me: Some(ME),
+            clock: None,
+            keys: &[],
+            trouble: None,
+            // The buddy explains, not he.
+            walrus: Some(""),
+            leaving: false,
+            leave_costs: "",
+            note: None,
+            picker: None,
+            ask: false,
+            skip: false,
+            show_cards: false,
+            prizes: None,
+            log: &[],
+            tip: None,
+            covered: false,
+            card_look: look,
+            lesson: true,
+        };
+        // What lies behind the table is dark too.
+        ui.painter().rect_filled(ui.max_rect(), 0.0, Color32::from_rgb(2, 3, 15).gamma_multiply(DARK));
+        let from = ui.painter().add(Shape::Noop);
+        if let Some(Pressed::Move(pressed)) = self.table.draw(ui, &places, &input) {
             let which = match pressed {
                 Move::Fold => 0,
                 Move::Check | Move::Call => 1,
@@ -250,60 +288,64 @@ impl Lesson {
             self.tried = Some((which, time));
             ui.ctx().request_repaint();
         }
-        let done = self.teacher(ui, &stage, buddy, name, moves, time);
-        if self.list && guide::hands(ui.ctx(), &stage, words::category(WORDS)) {
-            self.list = false;
-            ui.ctx().request_repaint();
-        }
-        done
+        let secs = if moves { FADE } else { 0.0 };
+        let tried = self.tried.map(|t| t.0);
+        let lights: Vec<_> = PARTS.iter().enumerate().filter_map(|(i, &part)| {
+            let bright = ui.ctx().animate_bool_with_time(egui::Id::unique(("holdem-lesson", i)), lit(part, self.step, tried), secs);
+            (bright > 0.0).then(|| (places.area(area(&places, part)).expand(places.len(places.pick(4.0, 2.5))), bright))
+        }).collect();
+        let end = ui.painter().add(Shape::Noop);
+        // The wall, Mr. Walrus and his card box are never what a step is about,
+        // though a buddy may stand close to them.
+        dark(ui.painter(), &self.table, from..self.table.ground(), &[], 0.0);
+        dark(ui.painter(), &self.table, self.table.ground()..end, &lights, places.len(places.pick(24.0, 16.0)));
+        self.teacher(ui, &places, &teach, buddy, name, moves, time)
     }
 
     /// The buddy, what it says, the button and the dots.
-    fn teacher(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, buddy: &Dressed, name: &str, moves: bool, time: f64) -> bool {
-        let at = places(stage, self.step == WIN);
+    #[allow(clippy::too_many_arguments)]
+    fn teacher(&mut self, ui: &mut egui::Ui, places: &Places, teach: &Teach, buddy: &Dressed, name: &str, moves: bool, time: f64) -> bool {
         let mut pose = kit::sprite::Pose::default();
         if let Some((2, since)) = self.tried.filter(|t| moves && time - t.1 < PLEASED) {
             pose.play = Some((kit::sprite::Play::Happy, time - since));
             ui.ctx().request_repaint_after(Duration::from_millis(33));
         }
-        let size = stage.len(at.size);
-        let foot = crate::shell::buddy::standing(buddy, at.foot, size);
-        art::paint_buddy(ui.painter(), buddy, foot, size, pose);
-        tt::named(ui, Rect::from_min_max(at.foot - vec2(size / 2.0, size * 0.9), at.foot + vec2(size / 2.0, 0.0)), name);
+        let picture = places.my_picture();
+        let (foot, size) = places.poker_painted(picture);
+        let grown = places.len(size) * (0.65 + 0.35 * buddy.relative_size().min(1.0));
+        art::paint_buddy(ui.painter(), buddy, crate::shell::buddy::standing(buddy, places.at(foot), grown), grown, pose);
+        tt::named(ui, places.area(picture), name);
         let key = (self.step, self.tried.map(|t| t.0));
         let words = key.1.map_or(&SAID[self.step], |i| &TRIED[i]);
-        talk(ui, stage, at.talk, words, name, egui::Id::unique(("holdem-talk", key)), moves);
+        talk(ui, places, places.area(teach.talk), words, name, egui::Id::unique(("holdem-talk", key)), moves);
 
         let mut done = false;
-        let label = if self.step == WIN { "Deal me in" } else { "Next" };
-        let (big, small) = if self.step == WIN { (23.0, 17.0) } else { (25.0, 20.0) };
-        let mut action = Action::new(label, "", kit::pal::coral()).lit();
-        (action.big, action.small) = ((big, 14.0), (small, 13.0));
-        if tt::action_button(ui, stage, at.go, &action, moves) {
+        if rack::next(ui, places, teach.go, if self.step == WIN { "Deal me in" } else { "Next" }) {
             if self.step == WIN {
                 done = true;
             } else {
-                self.go(self.step + 1, time);
+                self.go(self.step + 1);
             }
             ui.ctx().request_repaint();
         }
-        for (i, rect) in at.dots.into_iter().enumerate() {
+        let wide = teach.dots.width() / STEPS as f32;
+        for i in 0..STEPS {
+            let rect = places.area(Rect::from_min_size(teach.dots.min + vec2(i as f32 * wide, 0.0), vec2(wide, teach.dots.height())));
             let response = ui.interact(rect, ui.scope_id().with(("lesson-dot", i)), Sense::click());
             let on = i == self.step;
             response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, format!("Step {}", i + 1)));
-            let radius = stage.len(6.0).max(4.0);
+            let radius = places.len(places.pick(6.0, 4.5)).max(4.0);
             let painter = ui.painter();
-            let was = kit::pal::cyan().gamma_multiply(0.5);
             if i <= self.step {
-                painter.circle_filled(rect.center(), radius, if on { kit::pal::cyan() } else { was });
+                painter.circle_filled(rect.center(), radius, if on { ink::CYAN } else { ink::CYAN.gamma_multiply(0.5) });
             } else {
-                painter.circle_stroke(rect.center(), radius - 0.75, Stroke::new(1.5, kit::look().line));
+                painter.circle_stroke(rect.center(), radius - 0.75, Stroke::new(1.5, ink::MUTED));
             }
             if response.has_focus() {
                 painter.circle_stroke(rect.center(), radius + 3.0, Stroke::new(1.5, kit::look().accent_hover));
             }
             if response.on_hover_cursor(CursorIcon::PointingHand).clicked() && !on {
-                self.go(i, time);
+                self.go(i);
                 ui.ctx().request_repaint();
             }
         }
@@ -313,28 +355,27 @@ impl Lesson {
 
 /// The talk box: the words in the middle of its height, written smaller until
 /// they fit.
-fn talk(ui: &egui::Ui, stage: &tt::Stage, rect: Rect, words: &Words, name: &str, id: egui::Id, moves: bool) {
+fn talk(ui: &egui::Ui, places: &Places, rect: Rect, words: &Words, name: &str, id: egui::Id, moves: bool) {
     let shown = ui.ctx().animate_bool_with_time(id, true, if moves { FADE } else { 0.0 });
     let mut painter = ui.painter().clone();
-    let round = stage.len(20.0);
-    painter.rect_filled(rect, round, kit::look().ground);
-    painter.rect_stroke(rect, round, Stroke::new(1.5, kit::pal::cyan()), egui::StrokeKind::Inside);
+    let p = |big: f32, small: f32| places.len(places.pick(big, small));
+    painter.rect(rect, p(16.0, 12.0), ink::GROUND, Stroke::new(p(1.5, 1.2).max(1.0), ink::CYAN), egui::StrokeKind::Inside);
     painter.multiply_opacity(shown);
-    let pad = vec2(stage.len(stage.pick(24.0, 18.0)), stage.len(8.0));
+    let pad = vec2(p(24.0, 16.0), p(8.0, 6.0));
     let room = rect.size() - 2.0 * pad;
     let mut scale = 1.0;
     let galley = loop {
-        let big = stage.font(stage.pick(21.0, 17.0) * scale);
-        let small = stage.font(stage.pick(16.0, 13.5) * scale);
+        let big = places.font(places.pick(22.0, 17.0) * scale);
+        let small = places.font(places.pick(16.0, 13.5) * scale);
         let mut job = LayoutJob::default();
         job.wrap.max_width = room.x;
-        job.append(words.before, 0.0, TextFormat::simple(text(big), kit::pal::warm_white()));
-        job.append(words.bold, 0.0, TextFormat::simple(text_strong(big), kit::pal::cyan()));
-        job.append(words.after, 0.0, TextFormat::simple(text(big), kit::pal::warm_white()));
+        job.append(words.before, 0.0, TextFormat::simple(text(big), ink::WARM));
+        job.append(words.bold, 0.0, TextFormat::simple(text_strong(big), ink::CYAN));
+        job.append(words.after, 0.0, TextFormat::simple(text(big), ink::WARM));
         // A thin empty line between the two.
-        job.append("\n", 0.0, TextFormat::simple(text(big), kit::pal::warm_white()));
-        job.append("\n", 0.0, TextFormat::simple(text(big * 0.45), kit::pal::warm_white()));
-        job.append(words.small, 0.0, TextFormat::simple(text(small), kit::pal::text_body()));
+        job.append("\n", 0.0, TextFormat::simple(text(big), ink::WARM));
+        job.append("\n", 0.0, TextFormat::simple(text(big * 0.45), ink::WARM));
+        job.append(words.small, 0.0, TextFormat::simple(text(small), ink::TEXT));
         let galley = painter.layout_job(job);
         if galley.size().y <= room.y || scale <= 0.6 {
             break galley;
@@ -342,7 +383,7 @@ fn talk(ui: &egui::Ui, stage: &tt::Stage, rect: Rect, words: &Words, name: &str,
         scale -= 0.04;
     };
     let at = pos2(rect.left() + pad.x, rect.center().y - galley.size().y / 2.0);
-    painter.galley(at, galley, kit::pal::text());
+    painter.galley(at, galley, ink::TEXT);
     tt::named(ui, rect, &format!("{name} says: {}{}{} {}", words.before, words.bold, words.after, words.small));
 }
 
@@ -352,47 +393,52 @@ mod tests {
 
     #[test]
     fn each_step_lights_what_it_is_about() {
-        let lit = |l: f32| l == 1.0;
-        let parts = |step| {
-            let l = light(step, None);
-            [lit(l.cards), l.board.iter().all(|&b| lit(b)), lit(l.pot), lit(l.chips), lit(l.best), l.buttons.iter().all(|&b| lit(b))]
-        };
-        assert_eq!(parts(0), [true, false, false, false, false, false]);
-        assert_eq!(parts(MIDDLE), [false, true, false, false, false, false]);
-        assert_eq!(parts(FIVE), [true, false, false, false, true, false]);
-        assert_eq!(parts(TURN), [true, true, true, true, false, true]);
-        assert_eq!(parts(WIN), [false, false, true, true, false, false]);
-        assert_eq!(light(FIVE, None).board.map(lit), [true, false, true, false, true]);
-        assert_eq!(light(TURN, Some(2)).buttons.map(lit), [false, false, true]);
-        assert_eq!(light(TURN, None).seats.map(lit), [false, false, true, false, false, false]);
+        let on = |step, tried| PARTS.into_iter().filter(|&p| lit(p, step, tried)).collect::<Vec<_>>();
+        assert_eq!(on(0, None), [Part::Cards]);
+        assert_eq!(on(MIDDLE, None), [Part::Board]);
+        assert_eq!(on(FIVE, None), [Part::Board, Part::Cards, Part::Made, Part::Hands]);
+        let turn = [Part::Seat(BETTOR - 1), Part::Pot, Part::Board, Part::Cards, Part::Chips];
+        assert_eq!(on(TURN, None), [&turn[..], &[Part::Key(0), Part::Key(1), Part::Key(2)]].concat());
+        assert_eq!(on(TURN, Some(2)), [&turn[..], &[Part::Key(2)]].concat());
+        assert_eq!(on(WIN, None), [Part::Seat(0), Part::Seat(1), Part::Seat(2), Part::Seat(3), Part::Pot, Part::Chips, Part::Stack]);
     }
 
-    /// The named five are the best of the seven, and said as the table says it.
+    /// The named five are the best of the seven, and Moose's bet and the
+    /// raise are what the keys say.
     #[test]
     fn the_made_up_hand_is_what_the_buddy_says() {
         let seven = [MINE.as_slice(), BOARD.as_slice()].concat();
         let best = banada_core::holdem::best(&seven);
-        assert_eq!(best.words(), WORDS);
-        assert_eq!(words::category(WORDS), Some(6));
+        assert_eq!(best.words(), "Two pair, kings and nines");
+        assert!(best.five.iter().all(|c| BEST.contains(c)), "{:?}", best.five);
+        assert_eq!(OTHERS[BETTOR - 1].0, "Moose");
+        assert!(SAID[TURN].before.starts_with("Moose bet 60."));
+        // Everybody began with as many chips.
+        for step in 0..STEPS {
+            let v = view(step);
+            let all: u32 = v.seats.iter().map(|s| s.stack).sum::<u32>() + v.pots.iter().sum::<u32>();
+            assert_eq!(all, banada_core::holdem::START * 5, "step {step}");
+        }
     }
 
+    /// The lesson's own things touch nothing it explains, nor each other, in
+    /// any window.
     #[test]
-    fn the_talk_stays_inside_the_window_and_under_the_moves() {
-        let ctx = egui::Context::default();
-        for size in [vec2(700.0, 624.0), vec2(1010.0, 750.0), vec2(1000.0, 1300.0), vec2(1660.0, 1044.0), vec2(3180.0, 1404.0), vec2(2900.0, 660.0)] {
-            let page = Rect::from_min_size(pos2(10.0, 20.0), size);
-            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-                let stage = stage_in(ui.ctx(), page);
-                for last in [false, true] {
-                    let p = places(&stage, last);
-                    let moves = stage.at(0.0, stage.pick(818.0, 552.0)).y;
-                    for r in [p.talk, p.go].into_iter().chain(p.dots) {
-                        assert!(page.expand(0.5).contains_rect(r) && r.top() >= moves, "{size} {r:?}");
-                    }
-                    assert!(p.foot.x - stage.len(p.size) / 2.0 >= page.left() && !p.talk.intersects(p.go.shrink(0.5)), "{size}");
+    fn the_talk_has_room_of_its_own() {
+        for size in [vec2(860.0, 620.0), vec2(960.0, 624.0), vec2(1280.0, 764.0), vec2(1366.0, 732.0), vec2(1024.0, 732.0), vec2(1720.0, 1264.0), vec2(1920.0, 1044.0), vec2(3440.0, 1404.0), vec2(700.0, 1064.0), vec2(1000.0, 1364.0), vec2(600.0, 860.0), vec2(2900.0, 660.0)] {
+            let (places, teach) = Places::lesson(Rect::from_min_size(pos2(10.0, 20.0), size));
+            let own = [("talk", teach.talk), ("go", teach.go), ("dots", teach.dots), ("buddy", places.my_picture())];
+            let felt = Rect::from_min_max(pos2(places.cx - places.rx, places.yb), pos2(places.cx + places.rx, places.vh - places.pick(36.0, 23.0)));
+            for (i, (name, rect)) in own.iter().enumerate() {
+                assert!(felt.contains_rect(*rect), "{size}: {name} {rect:?} off the felt {felt:?}");
+                for (other, there) in &own[i + 1..] {
+                    let within = *name == "talk" && *other == "dots" && rect.contains_rect(*there);
+                    assert!(within || !rect.expand(1.0).intersects(*there), "{size}: {name} {rect:?} and {other} {there:?}");
                 }
-            });
-            out.textures_delta.clear();
+                for part in PARTS {
+                    assert!(!rect.expand(3.0).intersects(area(&places, part)), "{size}: {name} {rect:?} and {part:?} {:?}", area(&places, part));
+                }
+            }
         }
     }
 }

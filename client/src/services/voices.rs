@@ -78,6 +78,8 @@ pub enum Line {
     VeryLate,
     Fireside,
     NewBuddy,
+    /// Levels are bought.
+    LevelUp,
     Lore,
     /// Mr. Walrus's noises over a round of Igloo 21: a laugh after three
     /// losses, at a bad one, a hum at a risky card, at a bust, while the player
@@ -97,7 +99,11 @@ pub enum Line {
     Exchange(u8),
     // Ellie's own.
     CaughtSinging,
+    /// A treat is out: is that for her?
+    Churu,
     BellyRubs,
+    /// She has found a spring.
+    Spring,
     HooahAgain,
     // Hunter's.
     Hooah,
@@ -122,19 +128,20 @@ impl Line {
             Line::FriendIn => &["a15", "a16"],
             Line::Fed => &["a21", "a22"],
             Line::Deal => &["01"],
-            Line::YouWin => &["05"],
-            Line::YouLose => &["07", "02"],
+            Line::YouWin => &["05", "06"],
+            Line::YouLose => &["07", "02", "08"],
             Line::ThreeWins => &["14"],
             Line::Streak => &["13"],
             Line::Losing => &["15"],
             Line::DeepLosing => &["16"],
-            Line::Folded => &["03"],
+            Line::Folded => &["03", "04"],
             Line::AllIn => &["10"],
             Line::BigPot => &["09"],
             Line::Back => &["11", "12"],
             Line::VeryLate => &["18"],
             Line::Fireside => &["17"],
             Line::NewBuddy => &["20"],
+            Line::LevelUp => &["19"],
             Line::Lore => &["1-walrus", "3-walrus"],
             Line::Chuckle => &["react-chuckle"],
             Line::Laugh => &["react-laugh"],
@@ -150,7 +157,9 @@ impl Line {
             Line::Exchange(3) => &["3a", "3b"],
             Line::Exchange(_) => &["4a", "4b", "4c"],
             Line::CaughtSinging => &["1"],
+            Line::Churu => &["2"],
             Line::BellyRubs => &["3"],
+            Line::Spring => &["4"],
             Line::HooahAgain => &["5"],
             Line::Hooah => &["hooah"],
             Line::Jersey => &["jersey"],
@@ -366,8 +375,8 @@ impl Cast {
         }
     }
 
-    /// Home is on screen, with a penguin or without.
-    fn home(&mut self, penguin: bool, now: f64) {
+    /// Home is on screen at `hour`, with a penguin or without.
+    fn home(&mut self, penguin: bool, hour: u16, now: f64) {
         let arrived = self.home_seen.is_none_or(|at| now - at > 60.0);
         self.home_seen = Some(now);
         if !arrived {
@@ -380,6 +389,9 @@ impl Cast {
             self.say(SIBLINGS, Line::Exchange(which), now);
         } else if self.one_in(10) {
             self.say(ELLIE, Line::CaughtSinging, now);
+        // By day she sleeps: springs are for her rounds.
+        } else if !(7..18).contains(&hour) && self.one_in(10) {
+            self.say(ELLIE, Line::Spring, now);
         } else if self.one_in(12) {
             self.say(WALRUS, Line::Fireside, now);
         }
@@ -506,8 +518,17 @@ pub fn card_table(hour: u16, now: f64) {
     cast(|c| c.card_table(hour, now));
 }
 
-pub fn home(penguin: bool, now: f64) {
-    cast(|c| c.home(penguin, now));
+pub fn home(penguin: bool, hour: u16, now: f64) {
+    cast(|c| c.home(penguin, hour, now));
+}
+
+/// One of Ellie's lines, one time in `n`.
+pub fn ellie(line: Line, n: u64, now: f64) {
+    cast(|c| {
+        if c.one_in(n) {
+            c.say(ELLIE, line, now);
+        }
+    });
 }
 
 /// Ellie is rubbed; sometimes she says so herself.
@@ -642,12 +663,13 @@ mod tests {
     #[test]
     fn every_line_has_its_recording() {
         use Line::*;
-        let walrus = [Deal, YouWin, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, Lore];
-        let tour = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19"];
+        let walrus = [Deal, YouWin, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, LevelUp, Lore];
+        // 07 and 14 are words only until a take keeps his accent.
+        let tour = ["01", "02", "03", "04", "05", "06", "08", "09", "10", "11", "12", "13", "15", "16", "17", "18", "19"];
         let mut wanted: Vec<(&str, &str)> = walrus.iter().flat_map(|l| l.names().iter().map(|n| (WALRUS, *n))).collect();
         wanted.extend(tour.iter().map(|n| (TOUR, *n)));
         wanted.extend((1..=4).flat_map(|i| Exchange(i).names().iter().map(|n| (SIBLINGS, *n))));
-        wanted.extend([CaughtSinging, BellyRubs, HooahAgain].iter().flat_map(|l| l.names().iter().map(|n| (ELLIE, *n))));
+        wanted.extend([CaughtSinging, Churu, BellyRubs, Spring, HooahAgain].iter().flat_map(|l| l.names().iter().map(|n| (ELLIE, *n))));
         wanted.extend([Hooah, Jersey, BackAtTheTable, Hatched, Gabagool, Penguins, Egg].iter().flat_map(|l| l.names().iter().map(|n| (HUNTER, *n))));
         wanted.extend(Cawfee.names().iter().map(|n| (NANA, *n)));
         wanted.extend([Chuckle, Laugh, Hmm, Ohh, Hum, Ha, Grumble].iter().flat_map(|l| l.names().iter().map(|n| (WALRUS, *n))));
@@ -655,6 +677,95 @@ mod tests {
             let found = CLIPS.iter().any(|c| c.0 == voice && (c.1 == name || c.1.starts_with(&format!("{name}-"))));
             assert!(found, "{voice} {name}");
         }
+    }
+
+    /// The lines each voice is asked for.
+    fn asked() -> Vec<(&'static str, Line)> {
+        use Line::*;
+        let buddy = [Hello, Packs, Installing, Chatter, Asleep, Broke, FriendIn, Fed];
+        let walrus = [Deal, YouWin, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, LevelUp, Lore];
+        let noises = [Chuckle, Laugh, Hmm, Ohh, Hum, Ha, Grumble];
+        let mut all: Vec<(&str, Line)> = Species::ALL.iter().flat_map(|&s| buddy.map(|l| (of(s), l))).collect();
+        all.extend(walrus.into_iter().chain(noises).map(|l| (WALRUS, l)));
+        all.extend([Chatter, CaughtSinging, Churu, BellyRubs, Spring, HooahAgain].map(|l| (ELLIE, l)));
+        all.extend([Hooah, Jersey, BackAtTheTable, Hatched, Gabagool, Penguins, Egg].map(|l| (HUNTER, l)));
+        all.extend((1..=4).map(|i| (SIBLINGS, Exchange(i))));
+        all.push((NANA, Cawfee));
+        all
+    }
+
+    /// Recorded with every voice's set, and asked for by nothing (Mr. Walrus
+    /// and Ellie have their own lines: their sets of made-up words stay quiet).
+    fn spare(voice: &str, name: &str) -> bool {
+        let id = name.split('-').next().unwrap_or_default();
+        let of_the_set = id.starts_with('a') || id.starts_with('b');
+        ["a10", "a17", "a18", "a19", "a20", "a23", "a24", "a25", "a28", "a29"].contains(&id) || (of_the_set && (voice == WALRUS || voice == ELLIE))
+    }
+
+    /// Every recording the list packs has a line that asks for it.
+    #[test]
+    fn every_packed_line_can_be_reached() {
+        let asked = asked();
+        let mut lost = Vec::new();
+        for path in include_str!("../../sounds.txt").lines().filter_map(|l| l.trim().strip_prefix("voices/")) {
+            let (voice, file) = path.split_once('/').expect("voices/<voice>/<name>");
+            let name = file.trim_end_matches(".ogg");
+            let starts = |n: &str| name == n || name.strip_prefix(n).is_some_and(|r| r.starts_with('-'));
+            // The tour asks for its lines by number (`tour.rs` and its pages).
+            let tour = voice == TOUR && (1..=19).any(|n| starts(&format!("{n:02}")));
+            if !tour && !spare(voice, name) && !asked.iter().any(|&(v, l)| v == voice && l.names().iter().any(|n| starts(n))) {
+                lost.push(path);
+            }
+        }
+        assert!(lost.is_empty(), "nothing can play: {lost:?}");
+    }
+
+    /// And every line in that list is said somewhere: naming it is not enough.
+    #[test]
+    fn every_line_asked_for_is_said_somewhere() {
+        fn read(dir: &std::path::Path, into: &mut String) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    read(&path, into);
+                } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("services/voices.rs") {
+                    into.push_str(&std::fs::read_to_string(path).unwrap());
+                }
+            }
+        }
+        let mut source = String::new();
+        read(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut source);
+        // This file without its table of names and without these tests.
+        let own = include_str!("voices.rs").split("#[cfg(test)]").next().unwrap();
+        let (before, rest) = own.split_once("fn names(self)").unwrap();
+        source.push_str(before);
+        source.push_str(rest.split_once("const REPEAT").unwrap().1);
+        for (_, line) in asked() {
+            let word = format!("{line:?}");
+            let word = word.split('(').next().unwrap();
+            let said = source.match_indices(word).any(|(at, _)| {
+                source[..at].ends_with("Line::") && !source[at + word.len()..].starts_with(char::is_alphanumeric)
+            });
+            assert!(said, "{word} is never said");
+        }
+        for n in 1..=19 {
+            assert!(source.contains(&format!("&[\"{n:02}\"]")), "the tour never says {n:02}");
+        }
+    }
+
+    /// Ellie's two that wait for their moment.
+    #[test]
+    fn the_spring_is_for_her_rounds() {
+        let heard = |hour| {
+            let mut cast = Cast::default();
+            (0..2000).any(|n| {
+                cast.queued = None;
+                cast.home(false, hour, f64::from(n) * 200.0);
+                cast.queued == Some((ELLIE, Line::Spring))
+            })
+        };
+        assert!(heard(21) && heard(2));
+        assert!(!heard(12), "she is asleep");
     }
 
     #[test]

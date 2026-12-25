@@ -44,7 +44,7 @@ pub(super) fn side_words_of(kind: SideKind) -> (&'static str, &'static str, &'st
     match kind {
         SideKind::Pairs => ("Pairs", "Your first two cards are a pair.", "8 or 25 to 1"),
         SideKind::Poker => ("21+3", "Your two cards and the Walrus's open one, as a poker hand.", "up to 100 to 1"),
-        SideKind::Bounty => ("King's Bounty", "Your first two cards make 20.", "up to 500 to 1"),
+        SideKind::Bounty => ("King's Bounty", "Your first two cards are both worth 10.", "up to 500 to 1"),
         SideKind::Bust => ("Bust", "The Walrus goes over 21: the more cards it takes him, the more it pays. Decided when the round ends.", "up to 250 to 1"),
         SideKind::Lucky => ("Lucky Three", "Your two cards and the Walrus's open one make 19, 20 or 21.", "up to 500 to 1"),
         SideKind::Match => ("Match the Walrus", "Your cards of the same rank as his open one. Two matches add up.", "up to 28 to 1"),
@@ -275,7 +275,8 @@ impl Cards {
     }
 
     /// Debug builds: `hand`, `lost`, `pushed`, `bust`, `blackjack`, `split` or
-    /// `both` (split, and over), `four` (hands), `insurance`, `even` or
+    /// `both` (split, and over), `four` (hands), `six` and `crowd`
+    /// (every place, split), `insurance`, `even` or
     /// `surrendered` on the table; with several places `places` (mid hand),
     /// `places-over`, `bets` (not dealt yet).
     #[cfg(debug_assertions)]
@@ -328,6 +329,20 @@ impl Cards {
                     rules::stand(s);
                 }
                 "four" => rules::set_up(s, Stake::Shells(25), &[5, 24], &[&[7, 28, 14, 16], &[20, 2, 40], &[33, 0], &[7, 17]]),
+                // Three places with every side bet on: two hands each, or four
+                // in the middle and one on either side.
+                "six" | "crowd" => {
+                    let hands: &[&[u8]] = if *word == "six" { &[&[7, 28, 14, 16], &[20, 2, 40]] } else { &[&[7, 28, 14, 16], &[20, 2, 40, 14], &[33, 0, 16], &[7, 17, 1]] };
+                    let mut place = |hands: &[&[u8]]| {
+                        rules::set_up(s, Stake::Shells(25), &[5, 24], hands);
+                        rules::set_sides(s, [5, 10, 25], third_now());
+                        s.table.round.clone()
+                    };
+                    let side = place(if *word == "six" { hands } else { &[&[9, 29, 15]] });
+                    let _ = place(hands);
+                    s.table.beside = side.iter().chain(&side).cloned().collect();
+                    s.table.spots = vec![1, 2, 0];
+                }
                 "insurance" | "even" => {
                     let mine: &[u8] = if *word == "even" { &[13, 11] } else { &[9, 33] };
                     rules::set_up(s, Stake::Shells(25), &[0, 24], &[mine]);
@@ -551,12 +566,13 @@ impl Cards {
             save: &shown,
             note: note.as_ref().map(|(words, color)| (words.as_str(), *color)),
             // The daily hands keep no book.
+            short: false,
             book: (mode != Mode::Today).then(|| rare::have(&shown)),
         };
         // The full tables draw their own room, and the row goes over them: a
         // wall drawn now would lie across their felt.
         let line = stage.raised(ui.max_rect().top()).at(0.0, stage.pick(44.0, 23.0)).y;
-        let door = crate::shell::games::full_table::ice::door_reach(&crate::shell::games::full_table::Places::long(ui.max_rect()), line);
+        let door = crate::shell::games::full_table::ice::door_sides(&crate::shell::games::full_table::Places::long(ui.max_rect()), line, tabletop::row_foot(stage, ui.max_rect().top()));
         let pressed = match mode {
             Mode::Solo | Mode::Friends => tabletop::top_row_beside(ui, stage, &row, desk.moves, door),
             Mode::Today if self.daily.on_ice(desk.settings.get()) => tabletop::top_row_beside(ui, stage, &row, desk.moves, door),
@@ -609,7 +625,8 @@ impl Cards {
         let asked = desk.igloo.get().table.asking();
         let line = story.lines.get(story.at)?;
         if story.lines.len() == 1 {
-            let greeting = !self.solo.played && !self.solo.helped && !busy && !desk.igloo.get().table.playing();
+            // Cleaned out, what he says about that comes first.
+            let greeting = !self.solo.played && !self.solo.helped && self.solo.cleaned.is_none() && !busy && !desk.igloo.get().table.playing();
             return greeting.then(|| line.clone());
         }
         // His name: it goes on by itself, also over a hand being played.

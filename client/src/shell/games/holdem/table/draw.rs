@@ -9,13 +9,16 @@
 
 mod flow;
 mod keys;
+mod lobby;
 mod middle;
 mod panels;
 mod seats;
 
-use banada_core::holdem::{Emote, Gesture, Legal, Mine, Move, TableView, SEATS};
+use std::{fmt::Debug, hash::Hash, ops::Range};
+
+use banada_core::holdem::{Card, Emote, Gesture, Legal, Mine, Move, TableView, SEATS};
 use banada_ui::{buddy::Dressed, decks::Look as CardLook};
-use eframe::egui::{self, Id, Key, Rect, Sense};
+use eframe::egui::{self, Id, Key, Pos2, Rect, Sense, Shape};
 
 use super::{
     raise::Raise,
@@ -45,6 +48,8 @@ pub struct Who {
     pub said: Option<(String, f64)>,
     /// Out of the game, in this place (0: the place isn't known yet).
     pub placed: Option<u32>,
+    /// Under the name instead of the chips.
+    pub under: Option<String>,
     pub tusk: bool,
 }
 
@@ -68,11 +73,38 @@ impl Chair {
     }
 }
 
+/// The coral button before a game. `under`: what pressing it spends. `space`:
+/// Space presses it too.
+#[derive(Clone, Copy)]
+pub struct Go<'a> {
+    pub words: &'a str,
+    pub under: &'a str,
+    pub space: bool,
+    pub enabled: bool,
+}
+
+/// Before a game: what is chosen, and the button that starts it.
+#[derive(Clone, Copy, Default)]
+pub struct Lobby<'a> {
+    pub title: &'a str,
+    /// Under the title: one line that counts, and what there is to know.
+    pub about: (&'a str, &'a str),
+    /// What can be picked: its words, and whether it can be had.
+    pub choices: &'a [(&'a str, bool)],
+    pub chosen: usize,
+    /// A quiet key in the choices' place: "Leave seat".
+    pub other: Option<&'a str>,
+    pub go: Option<Go<'a>>,
+    /// Everybody has this many chips.
+    pub stacks: u32,
+    /// This month's winners: a name, what they won and whether they hold the
+    /// Lucky Tusk.
+    pub wins: &'a [(String, String, bool)],
+}
+
 /// What the table is there for just now.
-pub enum Phase {
-    /// Before a game: the choice, and the button that starts it. Everybody has
-    /// `stacks` chips.
-    Lobby { title: &'static str, choices: &'static [&'static str], chosen: usize, go: &'static str, stacks: u32 },
+pub enum Phase<'a> {
+    Lobby(Lobby<'a>),
     Hand,
     /// The game is over: what came of it, on the last hand.
     Over { head: says::Head, go: &'static str },
@@ -99,7 +131,7 @@ pub struct ModeKey<'a> {
 
 /// Everything a frame is drawn from.
 pub struct Input<'a> {
-    pub phase: Phase,
+    pub phase: Phase<'a>,
     /// The saved view and your own side of it (`None`: watching, or no game).
     pub view: Option<&'a TableView>,
     pub mine: Option<&'a Mine>,
@@ -136,6 +168,9 @@ pub struct Input<'a> {
     /// Something lies over the table: no key presses it.
     pub covered: bool,
     pub card_look: CardLook,
+    /// The first-time lesson's made-up hand: no chips to bet with, no print,
+    /// and what your cards make only where it is explained.
+    pub lesson: bool,
 }
 
 /// What was pressed.
@@ -146,6 +181,8 @@ pub enum Pressed {
     /// Deal, or "Play again".
     Go,
     Choice(usize),
+    /// `Lobby::other`.
+    Other,
     /// Space or a click on the bare table, once a hand is over.
     Next,
     ShowCards,
@@ -167,6 +204,8 @@ pub struct Table {
     raise: Raise,
     /// Events of `Show` not yet drawn.
     pending: Vec<Event>,
+    /// Until then a win's number is on its way out: no keys or chips under it.
+    clears: f64,
     /// Chips on their way into your ring: how many, and when they are there.
     building: Vec<(u64, f64)>,
     /// Cards thrown in: from where (units), since when, and how they turn.
@@ -179,6 +218,14 @@ pub struct Table {
     settle: bool,
     /// The hand whose end was celebrated.
     cheered: u32,
+    /// Where in this frame's painting the wall, Mr. Walrus, the empty table and
+    /// the card box end.
+    ground: egui::layers::ShapeIdx,
+    /// The painting of each of your cards and the shared ones, and where it
+    /// comes to lie, for one that is still on its way there.
+    dealt: Vec<(Range<egui::layers::ShapeIdx>, Pos2)>,
+    /// Who says what in this frame, and until when (`None`: you).
+    chats: Vec<(Option<usize>, String, f64)>,
     /// Every face painted this frame, and whose chair it is.
     #[cfg(test)]
     pub faces: Vec<(usize, banada_core::holdem::Card)>,
@@ -187,7 +234,7 @@ pub struct Table {
 impl Default for Table {
     /// Shows what is there at once: a visit, a game taken up again.
     fn default() -> Table {
-        Table { scene: Default::default(), show: Show::default(), raise: Raise::default(), pending: Vec::new(), building: Vec::new(), ghosts: Vec::new(), list: false, game: 0, settle: true, cheered: 0, #[cfg(test)] faces: Vec::new() }
+        Table { scene: Default::default(), show: Show::default(), raise: Raise::default(), pending: Vec::new(), clears: f64::NEG_INFINITY, building: Vec::new(), ghosts: Vec::new(), list: false, game: 0, settle: true, cheered: 0, ground: egui::layers::ShapeIdx(0), dealt: Vec::new(), chats: Vec::new(), #[cfg(test)] faces: Vec::new() }
     }
 }
 
@@ -216,6 +263,11 @@ impl Table {
         *self = Table { scene, show: Show::unlaid(), game: self.game + 1, settle: false, ..Table::default() };
     }
 
+    /// Another table is on screen: a count still going is over.
+    pub fn put_aside(&mut self) {
+        self.scene.put_aside();
+    }
+
     /// Follow `view`, which must be saved. True while it is still being shown.
     pub fn advance(&mut self, view: Option<&TableView>, mine: Option<&Mine>, moves: bool, time: f64) -> bool {
         if std::mem::take(&mut self.settle) {
@@ -230,6 +282,18 @@ impl Table {
         busy
     }
 
+    /// The lesson's hand as it is at one of its steps (`Show::teach`).
+    pub fn teach(&mut self, view: &TableView, mine: &Mine, lit: &[banada_core::holdem::Card], fresh: (bool, bool), time: f64) {
+        if fresh.0 {
+            self.deal_anew();
+        } else {
+            self.settle = true;
+            // New cards for the middle; the others lie there already.
+            self.game += u64::from(fresh.1);
+        }
+        self.show.teach(view, mine, lit, fresh, time);
+    }
+
     /// The hand's end stands on the table.
     pub fn said(&self) -> bool {
         self.show.stage() == Stage::Said && !self.show.busy()
@@ -238,6 +302,11 @@ impl Table {
     /// "Skip ahead" was pressed in this hand.
     pub fn hurried(&self) -> bool {
         self.show.hurried()
+    }
+
+    /// The most a win's count may take: the site deals on by its own clock.
+    pub fn count_within(&mut self, secs: f64) {
+        self.show.within = Some(secs);
     }
 
     /// What each chair began the hand with (`Show::began_with`).
@@ -270,16 +339,45 @@ impl Table {
         self.list
     }
 
+    pub fn ground(&self) -> egui::layers::ShapeIdx {
+        self.ground
+    }
+
+    /// Where the card that painted shape `i` comes to lie.
+    pub fn dealt_to(&self, i: usize) -> Option<Pos2> {
+        self.dealt.iter().find(|(own, _)| (own.start.0..own.end.0).contains(&i)).map(|d| d.1)
+    }
+
+    /// The big number goes to your chips; its place is free once it is gone.
+    fn number_home(&mut self, places: &Places) {
+        self.clears = self.scene.now() + self.scene.number_leaves();
+        let home = self.scene.poker_home(places);
+        self.scene.home_count(home);
+    }
+
+    /// Is a win's number, or what is left of its fire, where the keys are?
+    fn numbered(&self) -> bool {
+        self.scene.number_up() || self.scene.now() < self.clears
+    }
+
+    /// `Scene::card`, and a note of what it painted.
+    fn deal(&mut self, painter: &egui::Painter, places: &Places, id: impl Hash + Debug + Copy, rest: Rect, card: Card, dim: bool) {
+        let from = painter.add(Shape::Noop);
+        self.scene.card(painter, places, id, rest, Some(card), dim);
+        self.dealt.push((from..painter.add(Shape::Noop), places.area(rest).center()));
+    }
+
     /// Paint the table into `places` (`Places::poker`) and say what was
     /// pressed.
     pub fn draw(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input) -> Option<Pressed> {
         #[cfg(test)]
         self.faces.clear();
+        self.dealt.clear();
         self.scene.look = input.card_look;
         rack::keys_off(ui.ctx(), self.list || input.covered || input.leaving);
         let behind = ui.interact(places.rect, Id::unique("poker-table-behind"), Sense::click());
         let mut pressed = None;
-        let lobby = matches!(input.phase, Phase::Lobby { .. });
+        let lobby = matches!(input.phase, Phase::Lobby(_));
         self.events(ui, places, input);
 
         ice::wall(ui.painter(), places);
@@ -288,17 +386,25 @@ impl Table {
         self.scene.box_look = shoe::Look::default();
         self.scene.shoe(ui.painter(), places);
         self.scene.dusk(ui.painter(), places);
+        self.ground = ui.painter().add(Shape::Noop);
         let legal = your_turn(input, &self.show);
-        self.stack(ui, places, input, legal);
-        self.print(ui, places, input);
+        // In the lesson only the big keys answer.
+        let bets = legal.filter(|_| !input.lesson);
+        self.stack(ui, places, input, bets);
+        if !input.lesson {
+            self.print(ui, places, input);
+        }
         self.seats(ui, places, input);
         self.bets(ui, places, input);
         self.board(ui, places, input);
         self.pot(ui, places, input);
-        self.ring(ui, places, input, legal);
+        self.ring(ui, places, input, bets);
         self.cards(ui, places, input);
+        self.chatter(ui, places);
         self.mine_chips(ui, places, input);
-        self.holding(ui, places, input);
+        if !input.lesson || !self.show.lit().is_empty() {
+            self.holding(ui, places, input);
+        }
         pressed = pressed.or(self.keys(ui, places, input, legal));
         self.words(ui, places, input);
         pressed = pressed.or(self.corner(ui, places, input, legal));
@@ -308,9 +414,19 @@ impl Table {
         self.muck(ui, places);
         self.scene.finish(ui, places, &|n| crate::shell::games::thousands(u32::try_from(n).unwrap_or(u32::MAX)));
 
-        // Space, or a click on the bare table, brings the next hand.
+        // Over with the hand, over with its number.
+        if !matches!(input.phase, Phase::Hand) && self.scene.number_up() {
+            self.number_home(places);
+        }
+        // Space, or a click on the bare table, ends a count at once, and then
+        // brings the next hand.
         let over = !lobby && matches!(input.phase, Phase::Hand) && self.said() && !input.leaving && !self.list && !input.covered;
-        if pressed.is_none() && over && (rack::typed(ui, Key::Space) || behind.clicked()) {
+        let counts = self.scene.counting() && !input.leaving && !self.list && !input.covered;
+        if pressed.is_none() && counts && (rack::typed(ui, Key::Space) || behind.clicked()) {
+            self.count_now();
+            ui.ctx().request_repaint();
+        }
+        if pressed.is_none() && !counts && over && (rack::typed(ui, Key::Space) || behind.clicked()) {
             pressed = Some(Pressed::Next);
         }
         if let Some(Pressed::Move(_)) = pressed {
@@ -324,6 +440,9 @@ impl Table {
             self.show.skip(self.scene.now());
             ui.ctx().request_repaint();
         }
+        if self.scene.now() < self.clears {
+            ui.ctx().request_repaint();
+        }
         // The table's next step comes by itself.
         if let Some(at) = self.show.next_at() {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((at - self.scene.now()).max(0.0)));
@@ -331,10 +450,17 @@ impl Table {
         pressed
     }
 
-    /// The shared cards and the pot as they lie.
+    /// What a big win's number reads, until it is gone.
+    #[cfg(test)]
+    pub fn number(&self) -> Option<u64> {
+        self.scene.count_reads().filter(|r| r.1 > 0).map(|r| r.0)
+    }
+
+    /// The shared cards as they lie, and all the chips in the pot and before
+    /// the seats.
     #[cfg(test)]
     pub fn lies(&self) -> (&[banada_core::holdem::Card], u32) {
-        (self.show.board(), self.show.pot())
+        (self.show.board(), self.show.pot() + (0..SEATS).map(|i| self.show.bet(i)).sum::<u32>())
     }
 
     /// Your chips in the ring that are not bet.

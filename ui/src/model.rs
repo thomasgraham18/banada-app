@@ -13,7 +13,8 @@
 //! border (`line`, `border` on the part), and each material's flat colour
 //! steps (`ramp`) and job (`slot`). The buddy's own two colours are put in
 //! here, so one file does for every friend. Newer models are drawn with more
-//! than flat steps: `drawn.rs`.
+//! than flat steps: `drawn.rs`. Mr. Walrus has pictures of his own, no dark
+//! line and no border: `real.rs`.
 
 use crate::aura::Edge;
 use std::{
@@ -33,6 +34,7 @@ pub(crate) use touch::Touch;
 use crate::{
     drawn::{self, Drawn, Own, Spot},
     look::{self, LookAt},
+    real::{self, Real},
 };
 
 /// A colour, 0 to 255.
@@ -93,11 +95,23 @@ pub struct Put {
     pub higher: f32,
 }
 
+/// On the ground: turned over in the picture by `turn` (clockwise, radians), it
+/// is laid back `back` around its feet, its top away from you. The picture is
+/// drawn before it is turned over, so only the laying is in it, unless `whole`.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Lies {
+    pub turn: f32,
+    pub back: f32,
+    pub whole: bool,
+}
+
 /// How it stands: which way it faces and what its joints do.
 #[derive(Clone, Default)]
 pub struct Stance<'a> {
     /// Turned to its left (radians); 0 looks straight at you.
     pub yaw: f32,
+    /// It lies down, seen from above (`Lies`).
+    pub lies: Lies,
     /// A clip and how many seconds into it. One the moves don't have is left out.
     pub clip: Option<(&'a Moves, &'a str, f32)>,
     /// On top of the clip.
@@ -119,6 +133,8 @@ pub struct Stance<'a> {
     pub edge: Option<Edge>,
     /// Snow settled on what faces the sky, 0 (none) to 1.
     pub snow: f32,
+    /// Only its head and what is on it. In `render` alone.
+    pub head_only: bool,
 }
 
 /// Columns, as in glTF.
@@ -322,6 +338,9 @@ struct Clip {
     joints: HashMap<String, Change>,
 }
 
+/// The most a buddy's body and head get longer or flatter in a move.
+const FIRM: f32 = 0.03;
+
 /// A species' clips, by name.
 #[derive(Default)]
 pub struct Moves(HashMap<String, Clip>);
@@ -381,6 +400,22 @@ impl Moves {
         Some(Moves(clips))
     }
 
+    /// With hardly any squash and stretch of the body and the head: a buddy hops,
+    /// it doesn't go up and down like an accordion. All of it growing or
+    /// shrinking stays, and so does how it settles down to sleep.
+    pub(crate) fn firm(mut self) -> Moves {
+        let clips = self.0.iter_mut().filter(|(name, _)| !matches!(name.as_str(), "sleep" | "wake"));
+        for (joint, change) in clips.flat_map(|(_, clip)| clip.joints.iter_mut()) {
+            if matches!(joint.as_str(), "root" | "body" | "head") {
+                for by in change.stretch.iter_mut().flat_map(|t| t.values.iter_mut()) {
+                    let whole = by.iter().product::<f32>().max(1e-6).cbrt();
+                    *by = by.map(|v| whole * (v / whole).clamp(1.0 - FIRM, 1.0 + FIRM));
+                }
+            }
+        }
+        self
+    }
+
     /// Has it this clip?
     pub fn has(&self, clip: &str) -> bool {
         self.0.contains_key(clip)
@@ -410,6 +445,7 @@ struct Material {
     /// From where on the light scale (0 dark, 1 light) each colour counts.
     ramp: Vec<(f32, Rgb)>,
     drawn: Option<Drawn>,
+    real: Option<Real>,
 }
 
 /// How wet or polished a material is, by its name: a lit scene puts a glint
@@ -430,6 +466,8 @@ struct Mesh {
     normals: Vec<V3>,
     /// Each point's tint and shade. Empty: none has any.
     own: Vec<Own>,
+    /// Where each point is on the model's pictures (`real.rs`), up being up. Empty: nowhere.
+    sheet: Vec<[f32; 2]>,
     faces: Vec<[u32; 3]>,
     /// For a part that bends: which joints (of its node's `skin`) pull each
     /// point, and how much. Empty: the whole part goes with its node.
@@ -461,7 +499,8 @@ struct Node {
     parent: Option<usize>,
     rest: Place,
     meshes: Vec<Mesh>,
-    /// Its dark line's width; 0 for none.
+    /// Its dark line's width; 0 for none. Below 0: it is a hair this thin, and
+    /// is never drawn thinner than can be seen.
     line: f32,
     border: bool,
     /// The place it is worn, if it is an accessory of the model's own.
@@ -510,6 +549,10 @@ pub(crate) struct Baked {
     /// A node, and the way back from its rest.
     pub slots: Vec<(usize, Mat)>,
     pub coats: Vec<Coat>,
+    /// Has any of it a dark line; does any count for the border; has any pictures?
+    pub lined: bool,
+    pub bordered: bool,
+    pub pictured: bool,
 }
 
 /// One after the other as `gpu.rs` tells the card: numbers with a point, then four bytes.
@@ -524,6 +567,7 @@ pub(crate) struct Corner {
     pub line: f32,
     pub border: f32,
     pub own: Own,
+    pub sheet: [f32; 2],
 }
 
 /// Parts that always have the same colours.
@@ -600,7 +644,7 @@ impl Model {
                     _ => Slot::Own,
                 };
                 let drawn = Drawn::read(word("drawn"), colour(word("weave")));
-                Material { name: m.name().unwrap_or_default().to_owned(), slot, ramp, drawn }
+                Material { name: m.name().unwrap_or_default().to_owned(), slot, ramp, drawn, real: Real::read(word("real")) }
             })
             .collect();
         let mut turn = -0.2;
@@ -655,7 +699,9 @@ impl Model {
                 }
                 let own: Vec<Own> = reader.read_colors(0).map(|c| c.into_rgba_u8().collect()).unwrap_or_default();
                 (own.is_empty() || own.len() == points.len()).then_some(())?;
-                meshes.push(Mesh { own, pulls, material: p.material().index()?, points, normals, faces: faces.as_chunks::<3>().0.to_vec() });
+                let sheet: Vec<[f32; 2]> = reader.read_tex_coords(0).map(|c| c.into_f32().collect()).unwrap_or_default();
+                (sheet.is_empty() || sheet.len() == points.len()).then_some(())?;
+                meshes.push(Mesh { own, sheet, pulls, material: p.material().index()?, points, normals, faces: faces.as_chunks::<3>().0.to_vec() });
             }
             let own = nodes.len();
             spots.insert(node.index(), own);
@@ -797,15 +843,20 @@ impl Model {
         }
     }
 
-    fn view(yaw: f32) -> Mat {
-        mul(&turned([TILT, 0.0, 0.0]), &turned([0.0, yaw, 0.0]))
+    fn view(yaw: f32, lies: Lies) -> Mat {
+        let view = mul(&turned([TILT, 0.0, 0.0]), &turned([0.0, yaw, 0.0]));
+        if lies.back == 0.0 {
+            return view;
+        }
+        let laid = mul(&turned([-lies.back, 0.0, 0.0]), &mul(&turned([0.0, 0.0, -lies.turn]), &view));
+        if lies.whole { laid } else { mul(&turned([0.0, 0.0, lies.turn]), &laid) }
     }
 
     /// Where a joint or place of this name is, in the model's units from its
     /// feet: right and up, as seen.
     pub fn spot(&self, name: &str, stance: &Stance) -> Option<[f32; 2]> {
         let i = self.nodes.iter().position(|n| n.name == name)?;
-        let [x, y, _] = at(&Self::view(stance.yaw), {
+        let [x, y, _] = at(&Self::view(stance.yaw, stance.lies), {
             let m = self.places(stance)[i];
             [m[3][0], m[3][1], m[3][2]]
         });
@@ -818,10 +869,10 @@ impl Model {
         let fine = fineness(scale);
         let (w, h) = (wide * fine, high * fine);
         let mut canvas = Canvas { fine, w, h, depth: vec![f32::MIN; w * h], colour: vec![[0; 4]; w * h], border: vec![false; w * h] };
-        let (view, places) = (Self::view(stance.yaw), self.places(stance));
+        let (view, places) = (Self::view(stance.yaw, stance.lies), self.places(stance));
         let screen = Screen { k: scale * fine as f32, foot: foot.map(|v| v * fine as f32), fat: self.size };
         self.draw(&mut canvas, paint, &screen, &view, &places, stance);
-        for (thing, put) in &stance.worn {
+        for (thing, put) in stance.worn.iter().filter(|(_, put)| !stance.head_only || matches!(put.place, "at_head" | "at_eyes")) {
             let Some(m) = self.wearing(&places, *put) else { continue };
             thing.draw(&mut canvas, paint, &screen, &mul(&view, &m), &thing.places(&Stance::default()), &Stance { snow: stance.snow, ..Stance::default() });
         }
@@ -847,9 +898,9 @@ impl Model {
 
     /// `points` for the graphics card: in the picture's own pixels, for it in
     /// `held`, `scale` pixels to a unit, its feet at `foot`.
-    pub(crate) fn stars(&self, look: &LookAt, yaw: f32, held: &Held, scale: f32, foot: [f32; 2]) -> Vec<Stroke> {
+    pub(crate) fn stars(&self, look: &LookAt, yaw: f32, lies: Lies, held: &Held, scale: f32, foot: [f32; 2]) -> Vec<Stroke> {
         let screen = Screen { k: scale, foot, fat: self.size };
-        self.strokes(look, &screen, 1.0, &Self::view(yaw), &self.placed(held))
+        self.strokes(look, &screen, 1.0, &Self::view(yaw, lies), &self.placed(held))
     }
 
     /// Which vertex (of which part and mesh) each point goes with: the nearest
@@ -963,6 +1014,9 @@ impl Model {
             let mut out = Baked::default();
             for (i, node) in self.nodes.iter().enumerate() {
                 for mesh in &node.meshes {
+                    out.lined |= node.line > 0.0;
+                    out.bordered |= node.border;
+                    out.pictured |= self.materials[mesh.material].real.is_some();
                     let kind = look::kind(&node.name, &self.materials[mesh.material].name, node.base.as_deref() == Some("neck"));
                     let coat = Coat { material: mesh.material, base: node.base.clone(), trim: node.base.is_some() && ["stripe", "fringe"].iter().any(|n| node.name.starts_with(n)), kind };
                     let coat = out.coats.iter().position(|c| *c == coat).unwrap_or_else(|| {
@@ -984,7 +1038,7 @@ impl Model {
                                 (std::array::from_fn(one), if weights[0] >= 0.999 { [1.0, 0.0, 0.0, 0.0] } else { *weights })
                             }
                         };
-                        out.corners.push(Corner { at: *at, facing: *facing, joints, weights, coat, line: node.line, border: if node.border { 1.0 } else { 0.0 }, own: mesh.own.get(n).copied().unwrap_or(drawn::PLAIN) });
+                        out.corners.push(Corner { at: *at, facing: *facing, joints, weights, coat, line: node.line, border: if node.border { 1.0 } else { 0.0 }, own: mesh.own.get(n).copied().unwrap_or(drawn::PLAIN), sheet: mesh.sheet.get(n).copied().unwrap_or_default() });
                     }
                     out.faces.extend(mesh.faces.iter().flatten().map(|v| v + first));
                 }
@@ -1013,7 +1067,10 @@ impl Model {
             out.extend((0..STEPS).map(|i| ramp.get(i).map_or([0.0, 0.0, 0.0, 9.0], |(from, c)| [f32::from(c[0]) / 255.0, f32::from(c[1]) / 255.0, f32::from(c[2]) / 255.0, from.max(0.0)])));
             let mut rows = match stance.look {
                 Some(look) => look.rows(coat.kind),
-                None => Drawn::rows(self.materials[coat.material].drawn.as_ref(), self.ink),
+                None => match &self.materials[coat.material].real {
+                    Some(real) => real.rows(),
+                    None => Drawn::rows(self.materials[coat.material].drawn.as_ref(), self.ink),
+                },
             };
             rows[3][2] = shine(&self.materials[coat.material].name);
             out.extend(rows);
@@ -1024,7 +1081,7 @@ impl Model {
     /// All of `render`'s picture for the graphics card: it and what it wears,
     /// each with its numbers, for `held` (from `hold`).
     pub(crate) fn layers(self: &Arc<Self>, paint: &Paint, stance: &Stance, held: &Held, worn: &[(Arc<Model>, Put)]) -> Vec<(Arc<Model>, Vec<[f32; 4]>)> {
-        let (view, places) = (Self::view(stance.yaw), self.placed(held));
+        let (view, places) = (Self::view(stance.yaw, stance.lies), self.placed(held));
         let mut out = vec![(self.clone(), self.numbers(paint, &view, &places, stance))];
         for (thing, put) in worn {
             if let Some(m) = self.wearing(&places, *put) {
@@ -1035,7 +1092,27 @@ impl Model {
         out
     }
 
-
+    /// Each point of a picture made of these `layers`: how far right of and up
+    /// from its feet it is, in the model's units.
+    pub(crate) fn each_point(layers: &[(Arc<Model>, Vec<[f32; 4]>)], mut each: impl FnMut([f32; 2])) {
+        for (model, numbers) in layers {
+            let baked = model.baked();
+            let coats = &numbers[baked.slots.len() * 3..];
+            for corner in &baked.corners {
+                // Left out: a hat's place without the hat.
+                if coats[corner.coat as usize * COAT][3] < 0.0 {
+                    continue;
+                }
+                let mut at = [0.0f32; 2];
+                for (joint, weight) in corner.joints.iter().zip(corner.weights).filter(|(_, w)| *w > 0.0) {
+                    for (at, m) in at.iter_mut().zip(&numbers[*joint as usize * 3..]) {
+                        *at += weight * (m[0] * corner.at[0] + m[1] * corner.at[1] + m[2] * corner.at[2] + m[3]);
+                    }
+                }
+                each(at);
+            }
+        }
+    }
 
     /// A material's colours, on a part worn at `base`.
     fn ramp(&self, material: usize, base: Option<&str>, trim: bool, paint: &Paint, stance: &Stance) -> Vec<(f32, Rgb)> {
@@ -1045,6 +1122,17 @@ impl Model {
         }
     }
 
+    /// Does part `i` hang on the head, by the joint that pulls most of it?
+    fn on_head(&self, i: usize) -> bool {
+        let node = &self.nodes[i];
+        let mut pulls = vec![0.0; node.skin.len()];
+        for (joints, weights) in node.meshes.iter().flat_map(|m| &m.pulls) {
+            joints.iter().zip(weights).for_each(|(j, w)| if *w > 0.0 { pulls[usize::from(*j)] += w });
+        }
+        let most = (0..pulls.len()).max_by(|a, b| pulls[*a].total_cmp(&pulls[*b])).map_or(i, |j| node.skin[j].0);
+        std::iter::successors(Some(most), |at| self.nodes[*at].parent).any(|at| self.nodes[at].name == "head")
+    }
+
     fn draw(&self, canvas: &mut Canvas, paint: &Paint, to: &Screen, view: &Mat, places: &[Mat], stance: &Stance) {
         let (k, fine) = (to.k, canvas.fine as f32);
         let screen = |p: V3| [to.foot[0] + p[0] * k, to.foot[1] - p[1] * k, p[2] * k];
@@ -1052,7 +1140,7 @@ impl Model {
         let mut facings: Vec<V3> = Vec::new();
         let mut shades: Vec<f32> = Vec::new();
         for (i, node) in self.nodes.iter().enumerate() {
-            if node.base.as_deref().is_some_and(|b| stance.without.contains(&b)) {
+            if node.base.as_deref().is_some_and(|b| stance.without.contains(&b)) || stance.head_only && !self.on_head(i) {
                 continue;
             }
             let pulled = self.pulled(i, places, view);
@@ -1080,6 +1168,15 @@ impl Model {
                 let (drawn, sharp) = (self.materials[mesh.material].drawn.as_ref(), k / fine);
                 // None stays on an eye.
                 let wet = shine(&self.materials[mesh.material].name) > 0.0;
+                if let (Some(real), Some(sheets), None, false) = (&self.materials[mesh.material].real, real::sheets(), stance.look, mesh.sheet.is_empty()) {
+                    let snow = if wet { 0.0 } else { stance.snow };
+                    let fat = if node.line < 0.0 { (THINNEST * 0.85 * fine + node.line * to.fat * k).max(0.0) } else { 0.0 };
+                    for (p, [x, y, z]) in points.iter_mut().zip(&facings) {
+                        *p = [p[0] + x * fat, p[1] - y * fat, p[2] + z * fat];
+                    }
+                    self.pictured(canvas, real, sheets, mesh, (&points, &facings), node.border, snow);
+                    continue;
+                }
                 for &[a, b, c] in &mesh.faces {
                     let (a, b, c) = (a as usize, b as usize, c as usize);
                     canvas.fill([points[a], points[b], points[c]], true, node.border, |[u, v, w]| {
@@ -1123,6 +1220,39 @@ impl Model {
             }
         }
     }
+}
+
+impl Model {
+    /// One part with pictures of its own (`real.rs`); `points` and `facings` as seen.
+    #[allow(clippy::too_many_arguments)]
+    fn pictured(&self, canvas: &mut Canvas, real: &Real, sheets: &real::Sheets, mesh: &Mesh, (points, facings): (&[V3], &[V3]), border: bool, snow: f32) {
+        for &[a, b, c] in &mesh.faces {
+            let [a, b, c] = [a as usize, b as usize, c as usize];
+            let (pa, pb, pc) = (points[a], points[b], points[c]);
+            let (ta, tb, tc) = (mesh.sheet[a], mesh.sheet[b], mesh.sheet[c]);
+            // Two of its sides, on the picture with up being up, and on the sheet.
+            let side = |to: V3| [to[0] - pa[0], pa[1] - to[1], to[2] - pa[2]];
+            let sides = [side(pb), side(pc)];
+            let on = [[tb[0] - ta[0], tb[1] - ta[1]], [tc[0] - ta[0], tc[1] - ta[1]]];
+            let twice = |p: [f32; 2], q: [f32; 2]| (p[0] * q[1] - p[1] * q[0]).abs();
+            let area = twice([sides[0][0], sides[0][1]], [sides[1][0], sides[1][1]]);
+            let level = sheets.level((twice(on[0], on[1]) / area.max(1e-6)).sqrt());
+            canvas.fill([pa, pb, pc], true, border, |[u, v, w]| {
+                let shape = unit(std::array::from_fn(|i| facings[a][i] * u + facings[b][i] * v + facings[c][i] * w));
+                let own = sheets.at(level, std::array::from_fn(|i| ta[i] * u + tb[i] * v + tc[i] * w));
+                let facing = real::tilted(shape, sides, on, own.tilt);
+                let at = std::array::from_fn(|i| mesh.points[a][i] * u + mesh.points[b][i] * v + mesh.points[c][i] * w);
+                let snow = if snow > 0.0 { snow_on(shape, at, snow) } else { 0.0 };
+                real.fill(&real::Spot { shape, facing, snow, own }, LIGHT)
+            });
+        }
+    }
+}
+
+/// How much of the snow that settles lies here: `snowy`, with a soft edge.
+fn snow_on(facing: V3, at: V3, amount: f32) -> f32 {
+    let over = facing[1] + 0.09 * (at[0] * 2.3 + at[2]).sin() * (at[2] * 1.9 - at[1]).sin() - (1.0 - 0.45 * amount);
+    eased(over / 0.06 + 0.5)
 }
 
 /// Where the model's units go in the fine picture.
@@ -1339,7 +1469,8 @@ mod tests {
                 for spot in ["root", "body", "head", "at_head", "at_eyes", "at_neck"] {
                     assert!(m.has(spot), "{name} {age} {spot}");
                 }
-                assert!(m.triangles() <= 10_000);
+                // Mr. Walrus is the best looking of all, and has the finest shape.
+                assert!(m.triangles() <= if *name == "walrus" { 46_000 } else { 10_000 }, "{name} {age}");
                 for clip in ["idle", "sleep", "wake", "walk", "wave", "happy", "shiver", "special"] {
                     assert!(moves.length(clip).is_some_and(|l| l > 0.2), "{name} {age} {clip}");
                 }
@@ -1447,6 +1578,29 @@ mod tests {
             for x in 0..7i32 {
                 let want = (((x - 3).pow(2) + (y - 2).pow(2)) as f32).sqrt();
                 assert!((d[(y * 7 + x) as usize] - want).abs() < 1e-3);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod firm_tests {
+    use banada_core::buddy::{Species, Stage};
+
+    /// No buddy's body goes up and down like an accordion in any move of it.
+    #[test]
+    fn no_buddy_squashes_or_stretches_much() {
+        for &species in Species::ALL {
+            for stage in Stage::ALL {
+                let Some(f) = crate::model_files::of(species, false, stage) else { continue };
+                for (clip, joints) in f.moves.0.iter().map(|(name, c)| (name.as_str(), &c.joints)).filter(|(name, _)| !matches!(*name, "sleep" | "wake")) {
+                    for joint in ["root", "body", "head"] {
+                        for [x, y, z] in joints.get(joint).and_then(|c| c.stretch.as_ref()).iter().flat_map(|t| &t.values) {
+                            let longer = y / (x * z).sqrt();
+                            assert!((0.93..1.07).contains(&longer), "{species:?} {stage:?} {clip} {joint}: {longer}");
+                        }
+                    }
+                }
             }
         }
     }

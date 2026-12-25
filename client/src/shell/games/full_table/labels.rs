@@ -3,6 +3,7 @@
 //! results.
 
 use banada_core::blackjack::{self as rules, Card};
+use banada_core::shells::Shells;
 use banada_ui as kit;
 use eframe::egui::{self, epaint::Shadow, pos2, text::LayoutJob, vec2, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 
@@ -110,6 +111,17 @@ pub(in crate::shell::games) fn total_badge(ui: &egui::Ui, places: &Places, fan: 
     top::named(ui, area, &format!("{name} {}", words.replace('/', " or ")));
 }
 
+/// What a hand's total covers, in units, at its widest ("10/20").
+pub(in crate::shell::games) fn badge_room(places: &Places, fan: &Fan, cards: &[Card]) -> Rect {
+    // Two figures fit the least width; "8/18" is about twice as wide. In a
+    // small window the words shrink less than the table.
+    let (total, soft) = rules::total(cards);
+    let wide = if soft && total < 21 { places.pick(62.0, 50.0) } else { places.pick(34.0, 27.0) };
+    let kept = places.font(places.pick(17.0, 13.5)) / places.len(places.pick(17.0, 13.5));
+    let wide = wide * kept;
+    Rect::from_center_size(pos2(badge_x(places, fan, wide), fan.top + places.pick(2.0, 1.0)), vec2(wide, places.pick(28.0, 22.0) * kept))
+}
+
 /// The badge's middle, `wide` units of it: on the last card's corner, moved
 /// out where it would reach over that card's rank.
 pub(in crate::shell::games) fn badge_x(places: &Places, fan: &Fan, wide: f32) -> f32 {
@@ -119,6 +131,20 @@ pub(in crate::shell::games) fn badge_x(places: &Places, fan: &Fan, wide: f32) ->
 
 /// How much of a card's width its corner rank takes ("10" the widest).
 pub(in crate::shell::games) const RANK: f32 = 0.6;
+
+/// What playing by the book just paid, said quietly under the purse, so that
+/// a purse that goes up after a lost hand says why.
+pub(in crate::shell::games) fn by_book(ui: &egui::Ui, places: &Places, paid: Shells) {
+    let Some(purse) = top::purse_place(ui).filter(|_| paid > Shells::ZERO) else { return };
+    let words = format!("+{} by the book", paid.short());
+    let font = kit::mono_bold(places.label(places.pick(12.0, 11.0)));
+    let color = kit::pal::mint().gamma_multiply(0.8);
+    let painter = ui.painter();
+    let galley = painter.layout_no_wrap(words.clone(), font, color);
+    let area = Rect::from_min_size(pos2(purse.right() - galley.size().x, purse.bottom() + places.len(2.0)), galley.size());
+    painter.galley(area.min, galley, color);
+    top::named(ui, area, &words);
+}
 
 /// A small tag under a hand, its middle at `c` (units): "Win", "insured 25".
 pub(in crate::shell::games) fn tag(ui: &egui::Ui, places: &Places, c: Pos2, words: &str, tone: Tone) {
@@ -234,8 +260,9 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
     let high = first_high + under.as_ref().map_or(0.0, |u| under_gap + u.size().y) + 2.0 * pad_y;
     let mut top_mid = places.at(top_at);
     // Wholly on the page.
-    let left = places.rect.left() + places.len(8.0) + wide / 2.0;
-    top_mid.x = top_mid.x.max(left).min(places.rect.right() - wide / 2.0 - places.len(8.0));
+    let margin = places.len(if poker { 8.0 } else { places.pick(28.0, 18.0) });
+    let left = places.rect.left() + margin + wide / 2.0;
+    top_mid.x = top_mid.x.max(left).min(places.rect.right() - wide / 2.0 - margin);
     let area = Rect::from_min_size(top_mid - vec2(wide / 2.0, 0.0), vec2(wide, high));
     // For the results line, which keeps out from under it.
     let frame = ui.ctx().cumulative_frame_nr();
@@ -339,7 +366,7 @@ fn walrus_job(places: &Places, says: &str) -> LayoutJob {
 
 /// The same bubble somewhere else: its top left and the most it is wide.
 pub(in crate::shell::games) fn bubble_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, at: (Pos2, f32), says: &str) {
-    boxed_words(ui, places, scene, at, says, walrus_job(places, says));
+    boxed_words(ui, places, scene, at, says, walrus_job(places, says), bubble_pad(places));
 }
 
 /// The same box with a buddy's words in it, in the table's own letters.
@@ -347,7 +374,7 @@ pub(in crate::shell::games) fn buddy_bubble_at(ui: &egui::Ui, places: &Places, s
     let font = sans(places, places.pick(15.0, 12.0)).font;
     let mut job = kit::spaced_job(says, font.clone(), ink::TEXT, 0.0);
     job.sections.iter_mut().for_each(|s| s.format.line_height = Some(font.size * 1.25));
-    boxed_words(ui, places, scene, at, says, job);
+    boxed_words(ui, places, scene, at, says, job, bubble_pad(places));
 }
 
 /// A buddy's words centred on `mid`'s x, their top there, or their foot when
@@ -357,13 +384,17 @@ pub(in crate::shell::games) fn chat_bubble(ui: &egui::Ui, places: &Places, scene
     let mut job = kit::spaced_job(says, font.clone(), ink::TEXT, 0.0);
     job.sections.iter_mut().for_each(|s| s.format.line_height = Some(font.size * 1.25));
     let most = places.pick(220.0, 172.0);
-    let pad = places.pick(13.0, 9.0) + 1.0;
+    let mut pad = bubble_pad(places) / places.s;
+    if places.poker.is_some_and(|p| p.tall) {
+        // Between the felt's edge and the ring beside the name.
+        pad.x -= 3.0;
+    }
     let mut probe = job.clone();
-    probe.wrap.max_width = places.len(most - 2.0 * pad).max(1.0);
-    let size = ui.painter().layout_job(probe).size() / places.s + vec2(2.0 * pad, 2.0 * (places.pick(9.0, 6.0) + 1.0));
+    probe.wrap.max_width = places.len(most - 2.0 * pad.x).max(1.0);
+    let size = ui.painter().layout_job(probe).size() / places.s + 2.0 * pad;
     let x = (mid.x - size.x / 2.0).min(right - size.x).max(left);
     let y = if above { mid.y - size.y } else { mid.y };
-    boxed_words(ui, places, scene, (pos2(x, y), most), says, job);
+    boxed_words(ui, places, scene, (pos2(x, y), most), says, job, pad * places.s);
 }
 
 /// Narrow the job as far as it takes no more lines, so that no word is left
@@ -386,9 +417,8 @@ fn balance(painter: &egui::Painter, job: &mut LayoutJob) {
     job.wrap.max_width = high.ceil();
 }
 
-fn boxed_words(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most): (Pos2, f32), says: &str, mut job: LayoutJob) {
+fn boxed_words(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most): (Pos2, f32), says: &str, mut job: LayoutJob, pad: Vec2) {
     let painter = ui.painter();
-    let pad = bubble_pad(places);
     job.wrap.max_width = (places.len(most) - 2.0 * pad.x).max(1.0);
     // As many lines as the words take (the story's are long).
     job.wrap.max_rows = 8;

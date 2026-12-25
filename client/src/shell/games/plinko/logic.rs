@@ -20,7 +20,8 @@ pub const HOUSE: &str = "On the house.";
 pub const SMALLER: &str = "Try a smaller chip.";
 pub const EMPTY: &str = "Your purse is empty.";
 pub const FLOOR: &str = "That is your floor.";
-pub const HEADS_UP: &str = "Heads up!";
+pub const FILLS: &str = "Free chips when full.";
+pub const POURS: &str = "Full! 90 free chips.";
 pub const NEVER: &str = "Well. I never.";
 
 /// Who is dropping, between frames.
@@ -100,7 +101,7 @@ impl Table<'_> {
         if !drop.pour.is_empty() {
             self.board.rain(&drop.pour);
             self.poured = true;
-            self.says.push(HEADS_UP);
+            self.says.push(POURS);
         }
         true
     }
@@ -188,7 +189,7 @@ impl Table<'_> {
     }
 }
 
-/// A count in a few letters: "4,035", "12K", "1.2M".
+/// A count in a few letters: "4,035", "12K", "1.2M", "18.4Qi".
 pub fn brief(n: u64) -> String {
     let tenth = |of: u64| (n / (of / 10)) as f64 / 10.0;
     match n {
@@ -196,8 +197,14 @@ pub fn brief(n: u64) -> String {
         10_000..1_000_000 => format!("{}K", n / 1000),
         1_000_000..1_000_000_000 => format!("{}M", tenth(1_000_000)),
         1_000_000_000..1_000_000_000_000 => format!("{}B", tenth(1_000_000_000)),
-        _ => format!("{}T", brief(n / 1_000_000_000_000)),
+        _ => Shells::from(n).short(),
     }
+}
+
+/// A key's words in capitals. A number keeps its letters: "DROP 18.4Qi".
+pub fn capitals(words: &str) -> String {
+    let word = |word: &str| if word.starts_with(|c: char| c.is_ascii_digit()) { word.to_owned() } else { word.to_uppercase() };
+    words.split(' ').map(word).collect::<Vec<_>>().join(" ")
 }
 
 /// Every digit, with commas.
@@ -213,18 +220,21 @@ pub fn commas(amount: Shells) -> String {
     out
 }
 
-/// The floor as its field shows it: exact, a huge one by its name.
+/// The floor as its field shows it.
 pub fn floor_words(floor: Shells) -> String {
-    if floor.is_zero() {
-        return "None".into();
-    }
-    let all = commas(floor);
+    if floor.is_zero() { "None".into() } else { field_words(floor) }
+}
+
+/// An amount as its field shows it, never wider than the field: every digit,
+/// a large round one by its name, any other large one in three digits.
+pub fn field_words(n: Shells) -> String {
+    let all = commas(n);
     if all.len() <= 11 {
         return all;
     }
-    let (number, step) = floor.as_typed();
-    let named = Shells::step_names().nth(step).filter(|_| step > 0);
-    named.map_or(all.clone(), |name| format!("{number} {name}")).chars().collect()
+    let (number, step) = n.as_typed();
+    let named = Shells::step_names().nth(step).filter(|_| step > 0).map(|name| format!("{number} {name}"));
+    named.filter(|words| words.len() <= 14).unwrap_or_else(|| n.short())
 }
 
 /// "250000", "250k", "1.5m", "3q", "3 quadrillion". Exact however large.

@@ -20,9 +20,22 @@ use crate::shell::games::full_table::{
 /// called, and whether each can.
 type Row = (Step, &'static str, &'static str, &'static str, &'static str, [bool; 2]);
 
+/// Where the chips at the side are in their hops. It adds up frame by frame:
+/// worked out from the clock, the least change of pace would throw them to
+/// another part of the hop, further the longer the page is open.
+#[derive(Default)]
+struct Dance {
+    /// Hops since the page was opened, going round every two.
+    beat: f32,
+    swell: f32,
+    /// How awake each chip is: a chip that can be paid again wakes, not jumps.
+    awake: [f32; 5],
+}
+
 #[derive(Default)]
 pub struct Rack {
     pub heat: [f32; 5],
+    dance: Dance,
     /// How far each is off its place (units) and tilted (radians).
     pub lift: [(f32, f32); 5],
     pub arcs: Vec<(f64, [Pos2; 8])>,
@@ -70,8 +83,11 @@ impl Rack {
     /// The chips at the side wake up as the room darkens, the one being
     /// dropped first.
     pub fn wake(&mut self, board: &mut Board, lay: &Layout, picked: usize, off: [bool; 5], wild: f32, dt: f32) {
-        let time = board.time as f32;
+        use std::f32::consts::{PI, TAU};
         let at = lay.chips();
+        // The pace picks up most in the last blocks.
+        self.dance.beat = (self.dance.beat + dt * (1.5 + wild * wild * 1.6)) % 2.0;
+        self.dance.swell = (self.dance.swell + dt * 2.2) % TAU;
         for i in 0..5 {
             let mine = i == picked;
             let want = match () {
@@ -80,13 +96,14 @@ impl Rack {
                 _ => (wild - 0.38 - (i as f32 - picked as f32).abs() * 0.05).max(0.0) * 3.6,
             };
             self.heat[i] += (want - self.heat[i]) * (1.0 - (-dt * 2.2).exp());
-            let v = if off[i] { 0.0 } else { wild };
+            self.dance.awake[i] += (if off[i] { 0.0 } else { wild } - self.dance.awake[i]) * (1.0 - (-dt * 5.0).exp());
+            let v = self.dance.awake[i];
             // First a slow swell down the row, then hops, one after another.
-            let beat = time * (1.5 + v * 1.6) - i as f32 * 0.16;
-            let hop = (beat * std::f32::consts::TAU).sin().max(0.0).powi(2) * 13.0 * (v - 0.3).max(0.0) / 0.7;
-            let sway = (time * 2.2 - i as f32 * 0.7).sin() * 3.0 * (v * 2.5).min(1.0);
-            let tilt = (beat * std::f32::consts::PI).sin() * 9.0 * (v - 0.45).max(0.0);
-            self.lift[i] = if v > 0.02 { (sway - hop, if v > 0.45 { tilt.to_radians() } else { 0.0 }) } else { (0.0, 0.0) };
+            let beat = self.dance.beat - i as f32 * 0.16;
+            let hop = (beat * TAU).sin().max(0.0).powi(2) * 13.0 * ((v - 0.3).max(0.0) / 0.7).powf(1.4);
+            let sway = (self.dance.swell - i as f32 * 0.7).sin() * 3.0 * (v * 2.5).min(1.0);
+            let tilt = (beat * PI).sin() * 9.0 * (v - 0.45).max(0.0);
+            self.lift[i] = (sway - hop, tilt.to_radians());
             let h = self.heat[i];
             if h > 0.8 && board.rand.roll() < dt * h * 5.0 {
                 let x = at[i].x + (board.rand.roll() - 0.5) * 70.0;
@@ -111,6 +128,11 @@ impl Rack {
             }
         }
         self.arcs.retain(|a| board.time - a.0 < 0.3);
+    }
+
+    /// The page is left: cold and still.
+    pub fn rest(&mut self) {
+        (self.arcs, self.heat, self.dance) = (Vec::new(), [0.0; 5], Dance::default());
     }
 
     /// The five chips, as at Igloo 21.
@@ -191,7 +213,7 @@ impl Rack {
         let cap = key.paint(ui, u, &response, Id::unique(("plinko-key", letter)));
         let ink = if on { Color32::WHITE } else { hex(color) };
         let size = super::brush::font_size(&brush.lay, 15.0 * grown);
-        let galley = brush.painter.layout_job(kit::spaced_job(&words.to_uppercase(), mono(size), ink, 0.07));
+        let galley = brush.painter.layout_job(kit::spaced_job(&logic::capitals(words), mono(size), ink, 0.07));
         brush.painter.galley(cap.center() - galley.size() / 2.0, galley, ink);
         // On the key's corner, a little outside it.
         self.letter(brush, cap.min + vec2(7.0, 1.0) * u, letter, ink, u);
@@ -221,8 +243,11 @@ impl Rack {
         // The one main button: filled coral, and it sinks when held.
         let rect = lay.rect(keys.drop);
         let response = press(ui, "drop", rect, "Drop", true);
-        let pointer = response.is_pointer_button_down_on();
-        if pointer && !self.pointed && ui.input(|i| i.pointer.primary_pressed()) {
+        // egui stops counting a press as held once it's too long for a click, so
+        // from there the button itself says whether it's still down.
+        let (went, stays) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down()));
+        let pointer = response.is_pointer_button_down_on() || self.pointed && stays;
+        if pointer && !self.pointed && went {
             self.pointed = true;
             acts.push(Act::Down);
         } else if !pointer && self.pointed {
@@ -256,7 +281,7 @@ impl Rack {
     /// The two numbers, each typed or stepped.
     #[allow(clippy::too_many_arguments)]
     pub fn steps(&mut self, ui: &mut egui::Ui, brush: &Brush, keys: &super::layout::Keys, many: u64, floor: Shells, can: [bool; 4], acts: &mut Vec<Act>) {
-        let many_words = logic::commas(Shells::from(many));
+        let many_words = logic::field_words(Shells::from(many));
         let floor_words = logic::floor_words(floor);
         let exact = if floor.is_zero() { String::new() } else { floor.to_string() };
         let tip = "Scroll, or use the up and down arrows.";
@@ -267,7 +292,10 @@ impl Rack {
         for (i, (step, label, name, less, more, can)) in rows.into_iter().enumerate() {
             let lay = brush.lay;
             let nudge: fn(bool) -> Act = if i == 0 { Act::NudgeMany } else { Act::NudgeFloor };
-            let about = if i == 0 { tip } else { "Auto never takes you below this." };
+            // What the field can't show in full, the tooltip does.
+            let (about, amount, shown) = if i == 0 { (tip, Shells::from(many), &many_words) } else { ("Auto never takes you below this.", floor, &floor_words) };
+            let whole = logic::commas(amount);
+            let about = if amount.is_zero() || *shown == whole { about.to_owned() } else { format!("{whole}. {about}") };
             let all = press(ui, name, lay.rect(step.all()), "", false);
             for (rect, sign, name, can, up) in [(step.less, "\u{2212}", less, can[0], false), (step.more, "+", more, can[1], true)] {
                 let rect = lay.rect(rect);
@@ -280,10 +308,10 @@ impl Rack {
                 let k = lay.u * keys.grown;
                 brush.painter.rect_stroke(rect, 9.0 * k, Stroke::new(1.0, edge.gamma_multiply(alpha)), egui::StrokeKind::Inside);
                 brush.painter.text(rect.center(), egui::Align2::CENTER_CENTER, sign, mono((19.0 * k).max(9.2)), hex(BODY).gamma_multiply(alpha));
-                response.tip(about);
+                response.tip(&about);
             }
             self.wheel(ui, &all, acts, nudge);
-            all.tip(about);
+            all.tip(&about);
             let size = super::brush::font_size(&lay, 15.0 * keys.grown);
             let words = brush.painter.layout_job(kit::spaced_job(&label.to_uppercase(), mono(size), hex(CYAN), 0.12));
             brush.painter.galley(lay.rect(step.label).center() - words.size() / 2.0, words, hex(CYAN));
@@ -293,7 +321,8 @@ impl Rack {
             let editing = ui.memory(|m| m.has_focus(id));
             let held = if i == 0 { &mut self.many } else { &mut self.floor };
             let mut text = match held {
-                Some(text) if editing => text.clone(),
+                // Also in the frame that takes the focus away: it's read below.
+                Some(text) => text.clone(),
                 _ if i == 0 => many_words.clone(),
                 _ => floor_words.clone(),
             };
@@ -313,6 +342,8 @@ impl Rack {
             let mut child = ui.new_child(egui::UiBuilder::new().id_salt(("plinko-step", i)).max_rect(rect));
             let response = child.put(rect, edit);
             response.widget_info(|| egui::WidgetInfo::text_edit(true, &text, &text, name));
+            // The field lies over the box that has the tip.
+            let response = if editing { response } else { response.tip(&about) };
             let line = if response.hovered() || response.has_focus() { hex(CYAN) } else { hex(LINE) };
             let mut x = rect.left();
             while x < rect.right() {
@@ -329,8 +360,9 @@ impl Rack {
                 }
             }
             if response.lost_focus() {
-                // Escape puts the old one back.
-                if !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                // Escape puts the old one back. Only what was typed counts: the
+                // short words of a large number aren't all of it.
+                if held.is_some() && !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                     let typed = logic::typed(&text);
                     match (i, typed) {
                         (0, Some(n)) => acts.push(Act::Many(u64::try_from(n).unwrap_or(u64::MAX))),
@@ -381,7 +413,7 @@ impl Rack {
         let lay = &brush.lay;
         let size = brush.font(kit::walrus::units(words, 17.0));
         let galley = brush.painter.layout_no_wrap(words.to_owned(), kit::walrus::font(size), kit::walrus::ink().gamma_multiply(alpha));
-        let at = brush.at(lay.cx + 200.0, lay.top - 108.0);
+        let at = brush.at(lay.cx + 178.0, lay.top - 130.0);
         let rect = Rect::from_min_size(at, galley.size() + vec2(brush.len(30.0), brush.len(16.0)));
         brush.painter.rect_filled(rect, brush.len(12.0), faded(0x070b1f, 0.9 * alpha));
         brush.painter.rect_stroke(rect, brush.len(12.0), Stroke::new(1.0, faded(LINE, alpha)), egui::StrokeKind::Inside);
@@ -394,7 +426,7 @@ impl Rack {
         let rect = brush.lay.rect(brush.lay.arch());
         let response = ui.interact(rect, Id::unique("plinko-arch"), Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, "Mr. Walrus's arch"));
-        response.tip("Every drop fills it. When the arch is full, it pours.");
+        response.tip("Every drop fills it. When it is full, it pours 90 free chips.");
     }
 }
 

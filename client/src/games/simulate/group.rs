@@ -309,9 +309,7 @@ pub(super) fn earn_day(save: &mut IglooSave, kind: &Kind, friends: &[Friend], da
     economy::grew_up(save, stage);
     if kind.open >= 10 {
         economy::solo_game(save, u64::from(day), today.won);
-        if open.solo_holdem() {
-            economy::holdem::solo_prize(save, today.place);
-        }
+        economy::holdem::solo_prize(save, today.place);
     }
     if open.has(Page::Bricks) {
         for _ in 0..kind.taps {

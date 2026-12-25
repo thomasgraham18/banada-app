@@ -20,8 +20,10 @@ pub(super) fn counts(chips: u64) -> Vec<(usize, u64)> {
     }
     let want = MOST.min(((chips as f64).powf(1.5) / 2500.0).round() as u64);
     let mut count = [0u64; 6];
-    count[BIG] = MOST_BIG.min(chips / WORTH[BIG]);
-    let mut left = chips % WORTH[BIG];
+    // Enough is kept out of the big ones to be changed into every colour:
+    // without it a purse just over a round number came out all the smallest.
+    count[BIG] = MOST_BIG.min(chips.saturating_sub(want * 20) / WORTH[BIG]);
+    let mut left = if count[BIG] == MOST_BIG { chips % WORTH[BIG] } else { chips - count[BIG] * WORTH[BIG] };
     for colour in (0..BIG).rev() {
         count[colour] = left / WORTH[colour];
         left %= WORTH[colour];
@@ -102,6 +104,22 @@ fn feed(count: &mut [u64; 6], colour: usize) -> bool {
 mod tests {
     use super::*;
 
+    /// However the purse falls, a stack of any size is in more than two
+    /// colours, and none is most of it.
+    #[test]
+    fn no_purse_is_cut_into_one_colour() {
+        let mut found = Vec::new();
+        for chips in 1_500..60_000 {
+            let c = counts(chips);
+            let all: u64 = c.iter().map(|c| c.1).sum();
+            let most = c.iter().map(|c| c.1).max().unwrap_or(0);
+            if c.len() < 3 || most * 3 > all * 2 {
+                found.push(format!("{chips}: {c:?}"));
+            }
+        }
+        assert!(found.is_empty(), "{} {:?}", found.len(), &found[..found.len().min(12)]);
+    }
+
     #[test]
     fn the_stack_is_worth_what_you_have_in_whole_chips() {
         assert!(counts(4).is_empty());
@@ -134,6 +152,24 @@ mod tests {
             let c = poker_counts(6_000, most);
             let all: u64 = c.iter().map(|&(_, n)| n).sum();
             assert!(c.len() >= 3 && c.iter().all(|&(_, n)| n * 3 <= all * 2), "{most}: {c:?}");
+        }
+    }
+
+    /// Winning never makes the stack shrink to a handful, round thousands
+    /// included (#85, #92, #96).
+    #[test]
+    fn a_purse_over_a_round_thousand_keeps_its_stack() {
+        let all = |chips| counts(chips).iter().map(|c| c.1).sum::<u64>();
+        for thousand in (1..=40).map(|k| k * 1_000) {
+            let (below, at, above) = (all(thousand - 5), all(thousand), all(thousand + 5));
+            assert!(at + 10 >= below && above + 10 >= at, "{thousand}: {below} {at} {above}");
+            assert!(at >= 15, "{thousand}: {at}");
+        }
+        let mut last = 0;
+        for chips in (5..=60_000).step_by(5) {
+            let n = all(chips);
+            assert!(n + 10 >= last, "{chips}: {last} then {n}");
+            last = n;
         }
     }
 

@@ -68,7 +68,9 @@ fn main() {
     let folder = std::path::PathBuf::from(args.next().expect("a folder"));
     let (only, size) = (args.next().filter(|a| a != "all"), args.next().and_then(|a| a.parse().ok()).unwrap_or(320u32));
     let rate: f64 = args.next().and_then(|a| a.parse().ok()).unwrap_or(25.0);
-    let films: [(&str, f64, Script); 11] = [
+    let films: [(&str, f64, Script); 12] = [
+        // Every move of his, two seconds each.
+        ("moves", 40.0, &[(0.0, "wake", None), (2.0, "walk", None), (4.0, "wave", None), (6.0, "happy", None), (8.0, "shiver", None), (10.0, "special", None), (12.0, "pleased", None), (14.0, "surprised", None), (16.0, "wink", None), (18.0, "think", None), (20.0, "idle_look", None), (22.0, "idle_stretch", None), (24.0, "idle_scratch", None), (26.0, "idle_shift", None), (28.0, "idle_sniff", None), (30.0, "deal", None), (32.0, "count", None), (34.0, "groan", None), (36.0, "nod", None), (38.0, "sleep", None)]),
         ("moods", 12.5, &[(0.0, "idle", Some(Mood::Calm)), (2.5, "idle", Some(Mood::Happy)), (5.0, "idle", Some(Mood::Smug)), (7.5, "idle", Some(Mood::Worried)), (10.0, "idle", Some(Mood::Sleepy))]),
         ("looks", 6.0, &[(0.0, "idle", Some(Mood::Calm))]),
         ("happy", 4.0, &[(0.0, "idle", None), (0.5, "happy", None), (2.5, "idle", None)]),

@@ -227,6 +227,53 @@ fn the_games_reach_every_step() {
     assert!(all.iter().all(|&n| n > 0), "{all:?}");
 }
 
+/// Whatever a hand brings you more than you had is counted up, all of it at
+/// once, and is yours when the count is over; at the friends' table that is
+/// before the site deals on.
+#[test]
+fn your_win_is_counted_up() {
+    let (mut wins, mut tiers) = (0, [0; 4]);
+    for seed in 0..60 {
+        for within in [None, Some(1.6)] {
+            let views = game(seed, 2 + seed as usize % 5);
+            let mut show = Show::unlaid();
+            show.within = within;
+            let (mut time, mut had, mut counted) = (0.0, 0, None);
+            for (view, own) in &views {
+                loop {
+                    let busy = show.advance(view, Some(own), true, time);
+                    for e in show.events().to_vec() {
+                        match e.what {
+                            What::NewHand => (had, counted) = (view.seats[own.seat].stack + view.seats[own.seat].bet, None),
+                            What::Win(win) => {
+                                wins += 1;
+                                assert!(counted.replace(win).is_none(), "counted twice");
+                                assert!(show.winning());
+                                assert!(within.is_none_or(|w| e.secs <= w + 1e-9), "{}", e.secs);
+                                tiers[usize::from(crate::shell::games::full_table::tier(win.net.into(), win.top))] += 1;
+                                // Not yours yet.
+                                assert_eq!(show.stack(own.seat) + win.amount, view.seats[own.seat].stack);
+                            }
+                            What::Pay { seat, .. } => assert!(seat != own.seat || counted.is_none(), "paid twice"),
+                            _ => {}
+                        }
+                    }
+                    if !busy {
+                        break;
+                    }
+                    time = show.next_at().expect("more");
+                }
+                if view.end.is_some() {
+                    let now = view.seats[own.seat].stack;
+                    assert_eq!(counted.map(|w| w.net), (now > had).then(|| now - had), "seed {seed} hand {}", view.hand);
+                    assert!(!show.winning());
+                }
+            }
+        }
+    }
+    assert!(wins > 100 && tiers.iter().all(|&n| n > 0), "{wins} {tiers:?}");
+}
+
 #[test]
 fn a_visit_and_animations_off_put_everything_there() {
     let views = game(7, 5);

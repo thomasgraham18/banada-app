@@ -213,6 +213,11 @@ fn the_walrus_answers_only_when_asked_and_by_the_book() {
         let desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: false, village: &mut Default::default() };
         cards.ask(&desk);
         assert_eq!(cards.solo.asked, answer, "{state}");
+        // His view is what he says, during the insurance question too (#67).
+        if let Some(said) = answer {
+            let words = painted(&mut cards, &mut igloo, &mut settings);
+            assert!(words.iter().any(|w| w == said), "{state}: {words:?}");
+        }
     }
 }
 
@@ -274,9 +279,11 @@ fn a_counted_round_tells_nothing_early_and_ends_on_exactly_what_is_paid() {
         (random >> 33) % n
     };
     let (mut won, mut lost, mut sided, mut slow, mut skipped, mut tiers) = (0, 0, 0, 0, 0, [0; 4]);
-    for seed in 1..=260u64 {
+    for seed in 1..=420u64 {
         let skipping = seed % 2 == 0;
         let mut table = Played::new(true);
+        // (Half are turned slowly, so that both ways are tried.)
+        table.cards.solo.reveal.sure = seed % 2 == 0;
         let spots: &[u8] = [&[1u8][..], &[2, 1], &[2, 1, 0], &[0]][roll(4) as usize];
         // (All sizes of bet, so that every tier comes.)
         let size = [5, 25, 80, 200, 200, 200][roll(6) as usize];
@@ -611,6 +618,59 @@ fn no_key_reaches_the_table_under_the_emote_wheel_and_a_deal_ends_an_emote() {
     frame(&mut cards, vec![]);
     assert!(cards.solo.dealing() || !cards.solo.betting(), "Space deals again once the wheel is shut");
     assert_eq!(cards.solo.emotes.picked(), None);
+}
+
+#[test]
+fn your_buddy_answers_the_result_by_itself_and_not_before() {
+    use crate::shell::games::full_table::emotes::{reaction, Ended};
+    use egui::{Event, Key};
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let (mut cards, mut igloo) = (Cards::default(), Igloo::open(None, "x"));
+    let (mut settings, mut notes) = (super::super::super::tests::settings(), Notifications::default());
+    igloo.update(|s| s.shells = Shells::pow10(6));
+    cards.solo.bets.on[1] = PlaceBet { main: 125, sides: [0, 0, 0] };
+    cards.solo.bets.keep(economy::bet_unit(igloo.get()));
+    let screen = Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0));
+    let key = |key: Key, pressed: bool| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+    let (mut time, mut seen, mut rounds) = (10.0, 0, 0);
+    for n in 0..1200 {
+        time += 0.1;
+        // Deal with Space, then stand on whatever comes.
+        let events = match n % 10 {
+            0 if cards.solo.betting() && !cards.solo.dealing() => vec![key(Key::Space, true), key(Key::Space, false)],
+            5 if !cards.solo.betting() => vec![key(Key::S, true), key(Key::S, false)],
+            _ => vec![],
+        };
+        let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: true, village: &mut Default::default() };
+        let d = desk.dressed();
+        let input = egui::RawInput { screen_rect: Some(screen), time: Some(time), events, ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            cards.show(ui, &mut desk, &[], false);
+        });
+        out.textures_delta.clear();
+        let table = &igloo.get().table;
+        let told = cards.solo.resulting() && cards.solo.show.as_ref().is_some_and(|s| s.told);
+        let does = cards.solo.emotes.reacting().or(cards.solo.emotes.picked());
+        if !told {
+            // Nothing by itself while cards are out and nothing is said yet.
+            assert_eq!(does.filter(|_| !cards.solo.betting()), None, "frame {n}");
+            continue;
+        }
+        let net = super::words::net_of(table, igloo.get().table_unit);
+        let four = kit::buddy3d::four_legged(&d);
+        let may: Vec<Option<kit::emote::Emote>> = match net {
+            0 => vec![None],
+            n if n > 0 => vec![reaction(d.buddy.temper, four, Ended::Won, cards.solo.hand), reaction(d.buddy.temper, four, Ended::Big, cards.solo.hand)],
+            _ => vec![reaction(d.buddy.temper, four, Ended::Lost, cards.solo.hand), None],
+        };
+        if let Some(does) = does {
+            assert!(may.contains(&Some(does)), "frame {n}: {does:?} after {net}");
+            seen += 1;
+        }
+        rounds += 1;
+    }
+    assert!(rounds > 0 && seen > 0, "{rounds} frames with a result, {seen} with an answer");
 }
 
 /// Every mix of filled and empty hands, dealt and played out: the purse moves

@@ -33,8 +33,9 @@ pub struct Choice {
     /// The games open to every friend.
     #[serde(default = "open_at_first")]
     pub open: BTreeSet<NightGame>,
-    /// Plinko, which is no table game, open to every friend.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    /// Plinko, which is no table game, open to every friend. A file from before
+    /// it doesn't say: open.
+    #[serde(default = "yes")]
     pub plinko: bool,
     /// Friends who play the closed ones too, by their key on this site.
     #[serde(default)]
@@ -47,9 +48,13 @@ pub struct Choice {
     pub roles: BTreeMap<NightGame, BTreeMap<String, String>>,
 }
 
+fn yes() -> bool {
+    true
+}
+
 impl Default for Choice {
     fn default() -> Self {
-        Choice { open: open_at_first(), plinko: false, testers: BTreeSet::new(), people: BTreeMap::new(), roles: BTreeMap::new() }
+        Choice { open: open_at_first(), plinko: true, testers: BTreeSet::new(), people: BTreeMap::new(), roles: BTreeMap::new() }
     }
 }
 
@@ -214,21 +219,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn plinko_is_closed_until_ticked_and_ticking_it_loses_nothing() {
+    fn plinko_is_open_until_unticked_and_that_loses_nothing() {
         let dir = std::env::temp_dir().join(format!("banada-plinko-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         // A file from before Plinko keeps its ticks.
         fs::write(dir.join(FILE), r#"{"open":["dice"],"testers":["josh"]}"#).unwrap();
         let mut choice = Choice::read(&dir).unwrap();
-        assert!(!choice.plinko && choice.open == [NightGame::Dice].into() && choice.testers.contains("josh"));
+        assert!(choice.plinko && choice.open == [NightGame::Dice].into() && choice.testers.contains("josh"));
         let mut gate = Gate::open(&dir);
-        assert!(!gate.closed_to("bo", "pc").plinko);
-        assert!(gate.closed_to("josh", "pc").plinko, "a tester plays it early");
-        choice.plinko = true;
+        assert!(gate.closed_to("bo", "pc").plinko);
+        choice.plinko = false;
         choice.save(&dir).unwrap();
         gate.stamp = None;
-        assert!(gate.changed() && gate.closed_to("bo", "pc").plinko);
+        assert!(gate.changed() && !gate.closed_to("bo", "pc").plinko);
+        assert!(gate.closed_to("josh", "pc").plinko, "a tester plays it all the same");
         assert_eq!(Choice::read(&dir).unwrap(), choice);
         let _ = fs::remove_dir_all(dir);
     }
@@ -242,7 +247,7 @@ mod tests {
         let mut gate = Gate::open(&dir);
         assert!(gate.closed_to("them", &them).held.contains(&NightGame::Dice));
         assert!(gate.closed_to("me", &me).held.is_empty());
-        assert!(gate.closed_to("me", &me).plinko && !gate.closed_to("them", &them).plinko);
+        assert!(gate.closed_to("them", &them).plinko, "nobody has ever chosen");
         let mut choice = Choice::default();
         choice.open.insert(NightGame::Dice);
         choice.testers.insert("josh".into());

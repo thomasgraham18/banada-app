@@ -16,12 +16,10 @@ use crate::shell::games::{
     thousands,
 };
 
-/// The lobby's keys answer to the number they say.
-const COUNTS: [Key; 3] = [Key::Num3, Key::Num4, Key::Num5];
 
 /// A move, a small key or a choice: `rack::poker_key` with a tip.
 #[allow(clippy::too_many_arguments)]
-fn key(ui: &mut egui::Ui, places: &Places, rect: Rect, letter: Option<(Key, &str)>, words: &str, color: Color32, (lit, picked, enabled): (bool, bool, bool), tip: &str) -> bool {
+pub(super) fn key(ui: &mut egui::Ui, places: &Places, rect: Rect, letter: Option<(Key, &str)>, words: &str, color: Color32, (lit, picked, enabled): (bool, bool, bool), tip: &str) -> bool {
     let pressed = rack::poker_key(ui, places, &rack::PokerKey { rect, letter, words, color, lit, picked, enabled });
     if !tip.is_empty() {
         ui.interact(places.area(rect), Id::unique(("poker-tip", words)), Sense::hover()).tip(tip);
@@ -32,18 +30,8 @@ fn key(ui: &mut egui::Ui, places: &Places, rect: Rect, letter: Option<(Key, &str
 impl Table {
     pub(super) fn keys(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input, legal: Option<Legal>) -> Option<Pressed> {
         match &input.phase {
-            Phase::Lobby { title, choices, chosen, go, .. } => {
-                labels::title(ui, places, title);
-                let mut pressed = None;
-                for (k, words) in choices.iter().enumerate().take(3) {
-                    let typed = choices.len() == 3 && rack::typed(ui, COUNTS[k]);
-                    if key(ui, places, places.choice_key(k), None, words, rack::GREY, (false, k == *chosen, true), "") || typed {
-                        pressed = Some(Pressed::Choice(k));
-                    }
-                }
-                let go = rack::go(ui, places, go, "", false, !input.covered);
-                go.then_some(Pressed::Go).or(pressed)
-            }
+            Phase::Lobby(lobby) => self.lobby(ui, places, input, lobby),
+            Phase::Over { .. } if self.numbered() => None,
             Phase::Over { go, .. } => rack::go(ui, places, go, "", false, !input.covered).then_some(Pressed::Go),
             Phase::Hand if input.leaving => self.leaving(ui, places, input),
             Phase::Hand => self.hand_keys(ui, places, input, legal),
@@ -58,11 +46,11 @@ impl Table {
         let stayed = key(ui, places, stay, None, "Keep playing", ink::MINT, (false, false, true), "");
         let left = key(ui, places, leave, None, "Leave game", ink::CORAL, (false, false, true), "");
         rack::keys_off(ui.ctx(), true);
-        let under = input.leave_costs;
+        let costs = input.leave_costs;
         let style = labels::sans(places, places.pick(13.0, 12.0));
-        let at = places.at(pos2(leave.center().x, leave.bottom() + places.pick(17.0, 13.0)));
-        let r = tt::words(ui.painter(), at, Align2::CENTER_CENTER, places.len(leave.width() + 30.0), under, &style, ink::CORAL);
-        tt::named(ui, r, under);
+        let at = places.at(places.leave_note());
+        let r = tt::words(ui.painter(), at, Align2::CENTER_CENTER, places.len(leave.width() + 30.0), costs, &style, ink::CORAL);
+        tt::named(ui, r, costs);
         stayed.then_some(Pressed::Stay).or(left.then_some(Pressed::Leave))
     }
 
@@ -83,7 +71,11 @@ impl Table {
         let spot = view.seats.get(me)?;
         let some = legal.filter(|l| l.raise.is_some());
         let to = some.and_then(|l| self.raise.to(&l));
-        self.rack(ui, places, input, legal);
+        // A big win's number stands where the chips and the moves are.
+        let number = self.numbered();
+        if !input.lesson && !number {
+            self.rack(ui, places, input, legal);
+        }
         // Keys of this kind of game stand in the moves' row instead.
         if input.keys.iter().any(|k| !k.corner) {
             return None;
@@ -91,6 +83,9 @@ impl Table {
         if input.show_cards {
             let violet = ink::VIOLET;
             return key(ui, places, places.show_key(), Some(rack::letter::SHOW), "Show my cards", violet, (false, false, true), "").then_some(Pressed::ShowCards);
+        }
+        if number {
+            return None;
         }
         let [fold, call, raise] = places.move_keys();
         let turn = legal.is_some();
@@ -134,7 +129,7 @@ impl Table {
             // The chip in hand once more goes in the ring, as at Igloo 21.
             Some(rack::Racked::Again(i)) => {
                 if let Some(legal) = some {
-                    self.size(input, &legal, Some(Spot::Rack(i as u8)), |r, l| r.ring(l));
+                    self.size(places, input, &legal, Some(Spot::Rack(i as u8)), |r, l| r.ring(l));
                 }
                 ui.ctx().request_repaint();
             }
@@ -157,7 +152,7 @@ impl Table {
         let (Some(key), Some(legal)) = (pressed, legal) else { return };
         // A quick pick's chips leave from your stack.
         let from: Option<Spot> = None;
-        self.size(input, &legal, from, |raise, legal| {
+        self.size(places, input, &legal, from, |raise, legal| {
             match key {
                 rack::SmallKey::Undo => raise.undo(),
                 rack::SmallKey::Clear => raise.clear(),
@@ -173,7 +168,7 @@ impl Table {
 
     /// What stands beside the table.
     pub(super) fn corner(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input, legal: Option<Legal>) -> Option<Pressed> {
-        let lobby = matches!(input.phase, Phase::Lobby { .. });
+        let lobby = matches!(input.phase, Phase::Lobby(_));
         let mut pressed = None;
         let asks = input.ask && legal.is_some();
         if asks {

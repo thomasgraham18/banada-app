@@ -126,9 +126,11 @@ fn anchor(places: &Places, slot: Option<usize>) -> Pos2 {
 }
 
 /// Where a friend's buddy has its feet.
-fn feet(places: &Places, slot: Option<usize>) -> Pos2 {
+fn feet(places: &Places, slot: Option<usize>, full: bool) -> Pos2 {
     // Looking on at a full table, the fifth stands where you would.
-    slot.map_or_else(|| places.me(true).0, |i| places.seat(i).buddy)
+    // There it has a name and a clock under it: high enough for those.
+    let low = places.cy + places.ry - places.rim - places.pick(62.0, 46.0);
+    slot.map_or_else(|| { let me = places.me(true).0; pos2(me.x, if full { me.y.min(low) } else { me.y }) }, |i| places.seat(i).buddy)
 }
 
 /// A friend's small cards, in units: a row for one hand, two across after a
@@ -142,7 +144,29 @@ pub(super) fn friend_cards(places: &Places, slot: Option<usize>, counts: &[usize
     }
     let at = top + vec2(0.0, places.pick(31.0, 21.0));
     let cw = places.pick(27.0_f32, 18.0);
-    let (ch, cell, gap) = (cw * TALL, places.pick(60.0_f32, 40.0), places.pick(4.0, 3.0));
+    let (ch, gap) = (cw * TALL, places.pick(4.0, 3.0));
+    let (mut cell, pad) = (places.pick(60.0_f32, 40.0), places.pick(32.0, 26.0));
+    // Beside you, out from the middle: clear of your own cards after a split
+    // of four.
+    let mut out = places.pick(30.0, 24.0) * match slot { Some(1) => -1.0, Some(2) => 1.0, _ => 0.0 };
+    // A near seat's place can lie under the end of your own split. Its hands
+    // then close up between your cards and the next ring, and move out.
+    if let Some(seat @ (0 | 3)) = slot {
+        let mine = (2..=4).flat_map(|of| (0..of).map(move |h| places.card(super::show::my_hand(h, of), 5, 0).union(places.card(super::show::my_hand(h, of), 5, 4)))).reduce(Rect::union).unwrap_or(Rect::NOTHING);
+        // How far a total reaches past its cards.
+        let past = places.pick(36.0, 30.0);
+        let (near, side) = if seat == 0 { (mine.left(), 1) } else { (mine.right(), 2) };
+        let ring = places.spot_at(crate::shell::games::full_table::Spot::Seat(side)).x + if seat == 0 { 1.0 } else { -1.0 } * places.pick(30.4, 26.5);
+        let meets = top.y - places.pick(12.0, 10.0) < mine.bottom() && if seat == 0 { top.x + cell + pad / 2.0 + past > near } else { top.x - cell - pad / 2.0 < near };
+        if meets {
+            let span = (near - ring).abs() - 2.0;
+            cell = cell.min((span - pad + gap - past) / 2.0).max(cw + gap);
+            let half = (cell + pad) / 2.0 + (cell - gap) / 2.0;
+            out = if seat == 0 { (near - 2.0 - (top.x + half + past)).min(0.0) } else { (near + 2.0 - (top.x - half)).max(0.0) };
+        }
+    }
+    // Two hands stand a total apart: the first one's lies between them.
+    let apart = cell + pad;
     let rows = counts.len().div_ceil(2);
     // The lowest row ends over the pile. A near seat's rows go down instead,
     // out of the way of the far seat above it.
@@ -155,7 +179,7 @@ pub(super) fn friend_cards(places: &Places, slot: Option<usize>, counts: &[usize
             let step = (cw * 0.45).min((cell - gap - cw) / n.saturating_sub(1).max(1) as f32);
             let wide = cw + step * n.saturating_sub(1) as f32;
             let across = if h + 1 == counts.len() && h % 2 == 0 { 0.0 } else { (h % 2) as f32 - 0.5 };
-            let x = at.x + across * cell - wide / 2.0;
+            let x = at.x + out + across * apart - wide / 2.0;
             let y = top_y + (h / 2) as f32 * (ch + gap);
             (0..n).map(|i| Rect::from_min_size(pos2(x + step * i as f32, y), vec2(cw, ch))).collect()
         })
@@ -166,6 +190,15 @@ pub(super) fn friend_cards(places: &Places, slot: Option<usize>, counts: &[usize
 fn friend_fan(places: &Places, slot: Option<usize>, n: usize) -> crate::shell::games::full_table::Fan {
     let top = anchor(places, slot);
     places.fan(n, top.x, top.y, places.pick(44.0, 30.0), places.pick(124.0, 86.0), false)
+}
+
+/// What your own buddy does by itself at the table.
+#[derive(Clone, Copy)]
+pub struct Own {
+    /// Its answer to how the round went, and how many seconds into it.
+    pub emote: Option<(kit::emote::Emote, f64)>,
+    /// It only breathes and blinks: you are deciding, or it has a quiet spell.
+    pub calm: bool,
 }
 
 impl Felt<'_> {
@@ -201,7 +234,7 @@ impl Felt<'_> {
     /// it does. `flip`: facing the other way. `edge`: its words keep within
     /// this.
     #[allow(clippy::too_many_arguments)]
-    pub fn buddy(&self, ui: &egui::Ui, d: &Dressed, seat: usize, chair: &Chair, foot: Pos2, size: f32, flip: bool, won: Option<f64>, hop: Option<(f32, f64)>) {
+    pub fn buddy(&self, ui: &egui::Ui, d: &Dressed, seat: usize, chair: &Chair, foot: Pos2, size: f32, flip: bool, won: Option<f64>, own: Option<Own>, hop: Option<(f32, f64)>) {
         let p = &self.places;
         let foot = p.at(foot);
         let size = p.len(size) * (0.5 + 0.5 * d.relative_size().min(1.0));
@@ -218,7 +251,15 @@ impl Felt<'_> {
                 Some(Emote::Laugh) => stands.x += (since * 30.0).sin() * 2.0,
                 Some(Emote::Cheer) => stands.y -= size * 0.2 * (time as f32 * 7.0).sin().abs(),
                 // Its happy move, once.
+                // What your own does by itself, as at solo's table.
+                None if own.is_some_and(|o| o.emote.is_some()) => pose.emote = own.and_then(|o| o.emote),
+                // Its happy move, once.
                 None => pose.play = won.filter(|w| time - w < 2.4).map(|w| (Move_::Happy, time - w)),
+            }
+            if let Some(own) = own.filter(|_| pose.play.is_none() && pose.emote.is_none() && kit::smooth::watched(ui.ctx())) {
+                // It breathes, blinks and looks about; while you decide, that is all.
+                (pose.play, pose.calm) = (Some((Move_::Idle, time)), own.calm);
+                kit::smooth::next(ui.ctx());
             }
             if reaction.is_some() || pose.play.is_some() {
                 ui.ctx().request_repaint_after(Duration::from_millis(33));
@@ -339,19 +380,21 @@ impl Felt<'_> {
         }
 
         // The buddy, the name, and what goes on.
-        let foot = feet(p, slot);
+        let full = answer.seats.iter().all(|c| !c.key.is_empty() && !c.show && !c.gone);
+        let foot = feet(p, slot, full);
         if let Some(d) = &face.buddy {
             let size = p.pick(96.0, 62.0);
             let came = gain.and_then(|_| chair.way(super::says::round_unit(answer, chair)));
             let won = came.filter(|w| *w > 0).map(|_| show.won_since(answer.round));
-            self.buddy(ui, d, i, chair, foot + vec2(0.0, 0.05 * size), 0.76 * size, matches!(slot, Some(0 | 1)), won.flatten(), None);
+            self.buddy(ui, d, i, chair, foot + vec2(0.0, 0.05 * size), 0.76 * size, matches!(slot, Some(0 | 1)), won.flatten(), None, None);
         }
         let fade = |c: Color32| if dim { c.gamma_multiply(0.55) } else { c };
-        // As wide as drawn, or what the page's edge leaves.
-        let room = (2.0 * foot.x.min(p.vw - foot.x) - 8.0).min(110.0);
-        let y = foot.y + p.pick(5.0, 2.0);
+        let room = self.label_room(foot.x);
+        // Under the paws, which reach a little past the feet.
+        let y = foot.y + p.pick(8.0, 4.0);
         let (big, little) = (p.pick(14.0, 12.0), p.pick(13.0, 11.0));
-        self.name(ui, face, pos2(foot.x, y + big * 0.65), room, fade(if playing { kit::pal::mint() } else { kit::pal::warm_white() }), i);
+        let reach = p.name_reach(slot, y + big * 0.65, big * 1.3);
+        self.name(ui, face, pos2(foot.x, y + big * 0.65), reach, fade(if playing { kit::pal::mint() } else { kit::pal::warm_white() }), i);
         // Buddy and name open the friend's card.
         if face.named && answer.me != Some(i) {
             let size = p.len(p.pick(96.0, 62.0));
@@ -380,17 +423,24 @@ impl Felt<'_> {
         // Their turn's clock under them.
         if let Some(part) = self.clock.filter(|_| playing) {
             let size = p.pick(vec2(72.0, 5.0), vec2(52.0, 4.0));
-            let bar = Rect::from_min_size(pos2(foot.x - size.x / 2.0, foot.y + p.pick(44.0, 32.0)), size);
+            let bar = Rect::from_min_size(pos2(foot.x - size.x / 2.0, foot.y + p.pick(45.0, 35.5)), size);
             labels::clock(ui, p, bar, part, &format!("{}'s clock", face.pal));
         }
     }
 
-    /// A friend's name, with today's rank before it where all of it fits.
-    fn name(&self, ui: &egui::Ui, face: &Face, middle: Pos2, room: f32, color: Color32, seat: usize) {
+    /// The words under a friend: as wide as drawn, or what the page's edge
+    /// leaves.
+    fn label_room(&self, x: f32) -> f32 {
+        (2.0 * x.min(self.places.vw - x) - 8.0).min(110.0)
+    }
+
+    /// A friend's name between `reach`, with today's rank before it where all
+    /// of it fits.
+    fn name(&self, ui: &egui::Ui, face: &Face, middle: Pos2, reach: (f32, f32), color: Color32, seat: usize) {
         let p = &self.places;
         let painter = ui.painter();
         let font = text_strong(p.font(p.pick(15.0, 12.5)));
-        let room_at = p.len(room);
+        let room_at = p.len(self.label_room(middle.x).min(reach.1 - reach.0));
         let name = painter.layout_no_wrap(face.pal.clone(), font.clone(), color);
         let tag_high = p.len(p.pick(16.0, 13.0)).max(11.0);
         let rank = face.standing.as_ref().map_or(0.0, |st| levels::rank_tag_width(painter, tag_high, st) + 3.0);
@@ -401,9 +451,8 @@ impl Felt<'_> {
         let before = mark.as_ref().map_or(0.0, levels::RankMark::width);
         let left_of = room_at - rank - before;
         let wide = rank + before + left_of.min(name.size().x);
-        // Never onto the rim: a long name moves in from it.
-        let inside = p.rx - p.pick(20.0, 14.0);
-        let (left, right) = (p.at(pos2(p.cx - inside, middle.y)).x, p.at(pos2(p.cx + inside, middle.y)).x);
+        // Never onto the rim or a ring: a long name moves in from it.
+        let (left, right) = (p.at(pos2(reach.0, middle.y)).x, p.at(pos2(reach.1, middle.y)).x);
         let mut start = p.at(middle) - vec2(wide / 2.0, 0.0);
         start.x = start.x.min(right - wide).max(left);
         if let Some(standing) = face.standing.as_ref().filter(|_| rank > 0.0) {
@@ -420,12 +469,13 @@ impl Felt<'_> {
     }
 
     /// Your buddy at the left, where it stands while there is room for it.
-    pub fn my_buddy(&self, ui: &egui::Ui, answer: &Answer, face: Option<&Face>, won: Option<f64>, hop: Option<(f32, f64)>) {
+    /// `own`: what it does by itself (`full_table::emotes`).
+    pub fn my_buddy(&self, ui: &egui::Ui, answer: &Answer, face: Option<&Face>, won: Option<f64>, own: Option<Own>, hop: Option<(f32, f64)>) {
         let p = &self.places;
         let Some((seat, chair)) = answer.me.zip(answer.mine()) else { return };
         let Some(d) = face.and_then(|f| f.buddy.as_ref()) else { return };
         let (foot, size) = p.me(true);
-        self.buddy(ui, d, seat, chair, foot, size, true, won, hop);
+        self.buddy(ui, d, seat, chair, foot, size, true, won, own, hop);
     }
 
     /// Your hand, or your hands, the largest thing on the table.

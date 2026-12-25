@@ -11,6 +11,8 @@ const TRICK: f32 = 82.0;
 const STILL_NOTE: f32 = 26.0;
 /// The week's circles.
 const CIRCLE: f32 = 92.0;
+/// Under its words, which may take two lines: clear of the shelf's glow.
+const UNDER_WEEK: f32 = 38.0;
 
 /// The jar. Returns its height.
 pub(super) fn jar(ui: &mut egui::Ui, fit: Fit, desk: &Desk, x: f32, y: f32) -> f32 {
@@ -81,7 +83,7 @@ fn week_words(desk: &Desk) -> (String, Color32) {
 }
 
 pub(super) fn week_tall(ui: &egui::Ui, fit: Fit, desk: &Desk, width: f32) -> f32 {
-    40.0 + CIRCLE + 40.0 + fit.second_line(ui.painter(), text, 23.0, width, &week_words(desk).0) + 20.0
+    40.0 + CIRCLE + 40.0 + fit.second_line(ui.painter(), text, 23.0, width, &week_words(desk).0) + UNDER_WEEK
 }
 
 /// This week's five steps to a bonus day. Returns their height.
@@ -111,5 +113,5 @@ pub(super) fn week(ui: &mut egui::Ui, fit: Fit, desk: &Desk, x: f32, y: f32, wid
     }
     let (words, color) = week_words(desk);
     let more = fit.two_lines(&painter, x, y + 40.0 + circle + 30.0, Align::Min, text, 23.0, color, width, &words);
-    40.0 + circle + 40.0 + more + 20.0
+    40.0 + circle + 40.0 + more + UNDER_WEEK
 }

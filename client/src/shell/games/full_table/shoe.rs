@@ -79,19 +79,21 @@ fn unit(places: &Places) -> f32 {
     }
 }
 
-/// What the standing box covers, in units: its corners as the camera sees
-/// them, with its glow and the card waiting on its lip.
-pub(super) fn bounds(places: &Places) -> Rect {
-    let corners = [-W, W].into_iter().flat_map(|w| [[BACK, 0.0, w], [LIP, 0.0, w], [LIP, SILL, w], [KNEE, HF, w], [BACK, HB, w]]);
+/// The standing box's corners as the camera sees them, with the card waiting
+/// on its lip, in units.
+pub(super) fn corners(places: &Places) -> impl Iterator<Item = Pos2> {
+    let (foot, unit) = (places.shoe, unit(places));
+    let body = [-W, W].into_iter().flat_map(|w| [[BACK, 0.0, w], [LIP, 0.0, w], [LIP, SILL, w], [KNEE, HF, w], [BACK, HB, w]]);
     let lip = [[LIP + 24.0, 1.0, -26.0], [LIP + 24.0, 1.0, 26.0]];
-    let glow = 8.0 * 0.95;
+    // As `Pen::shoe` places it.
+    body.chain(lip).map(move |p| foot + (project(p) * 0.95 + vec2(0.0, -10.0)) * unit)
+}
+
+/// What the standing box covers, in units, with its glow.
+pub(super) fn bounds(places: &Places) -> Rect {
     let mut seen = Rect::NOTHING;
-    for p in corners.chain(lip) {
-        // As `Pen::shoe` places it.
-        let v = places.shoe + (project(p) * 0.95 + vec2(0.0, -10.0)) * unit(places);
-        seen.extend_with(v);
-    }
-    seen.expand(glow * unit(places))
+    corners(places).for_each(|p| seen.extend_with(p));
+    seen.expand(8.0 * 0.95 * unit(places))
 }
 
 /// How high the box reaches, in units from the room's top.
@@ -152,6 +154,7 @@ impl Stands {
 struct Pen<'a> {
     painter: &'a Painter,
     places: &'a Places,
+    look: &'a banada_ui::decks::Look,
     out: Vec<Shape>,
 }
 
@@ -248,6 +251,12 @@ impl Pen<'_> {
         }
         // The card at the mouth shows its back.
         card(self, front + 4.0, 0.0, card_back, (2.0, card_line));
+        // A bought deck's back over the plain one.
+        let laid = |pen: &mut Pen, corners: [[f32; 3]; 3]| {
+            let corners = corners.map(|p| pen.at(place(p)));
+            pen.out.extend(banada_ui::decks::back_on(pen.painter.ctx(), pen.look, corners));
+        };
+        laid(self, [[front - 1.0, high(front + 4.0), -cw], [front - 1.0, high(front + 4.0), cw], [front + 11.0, floor, -cw]]);
         ring(self, &[[front + 6.0, floor + 14.0, -12.0], [front + 3.0, floor + 26.0, 0.0], [front + 6.0, floor + 14.0, 12.0], [front + 9.0, floor + 2.0, 0.0]], 1.8, light);
 
         // The near wall, see-through.
@@ -268,6 +277,7 @@ impl Pen<'_> {
         // The card waiting to be drawn, flat on the lip.
         face(self, &[[LIP - 6.0, 7.0, -26.0], [LIP + 24.0, 1.0, -26.0], [LIP + 24.0, 1.0, 26.0], [LIP - 6.0, 7.0, 26.0]], rgb(0xf4f1ff), (1.5, rgb(0x6b66a0)));
         face(self, &[[LIP - 3.0, 7.0, -21.0], [LIP + 20.0, 2.0, -21.0], [LIP + 20.0, 2.0, 21.0], [LIP - 3.0, 7.0, 21.0]], card_back, (1.6, card_line));
+        laid(self, [[LIP - 3.0, 7.0, -21.0], [LIP - 3.0, 7.0, 21.0], [LIP + 20.0, 2.0, -21.0]]);
         // The neon edges.
         line(self, [BACK, HB, W], [KNEE, HF, W], 3.5, trim);
         line(self, [KNEE, HF, W], [LIP, SILL, W], 3.5, trim);
@@ -461,12 +471,12 @@ impl Pen<'_> {
 
 /// The box on its table, or the swap. `moves`: things may move; if not, the
 /// box just stands until the new one is there.
-pub(super) fn paint(painter: &Painter, places: &Places, look: Look, moves: bool) {
+pub(super) fn paint(painter: &Painter, places: &Places, deck: &banada_ui::decks::Look, look: Look, moves: bool) {
     if places.shoeless {
         return;
     }
     let painter = painter.with_clip_rect(places.rect.intersect(painter.clip_rect()));
-    let mut pen = Pen { painter: &painter, places, out: Vec::new() };
+    let mut pen = Pen { painter: &painter, places, look: deck, out: Vec::new() };
     match look.swap {
         Some((t, old)) if moves => {
             let far = (places.vw - places.shoe.x) / unit(places) + 150.0;

@@ -38,11 +38,8 @@ use words::worth;
 /// Winnings, on the night's table.
 const MINT: Color32 = Color32::from_rgb(0x5e, 0xf2, 0xc2);
 
-/// The slow turn of his hidden card, and the shorter one when the last was at
-/// most `LATELY` hands ago.
+/// The slow turn of his hidden card.
 pub(in crate::shell::games) const LIFT: f64 = 1.55;
-pub(in crate::shell::games) const LIFT_AGAIN: f64 = 0.8;
-pub(in crate::shell::games) const LATELY: u64 = 3;
 /// A card he draws in the hush is turned this long, and his cards come down
 /// this long.
 pub(in crate::shell::games) const LIFT_DRAWN: f64 = 0.52;
@@ -97,10 +94,12 @@ pub(super) struct Solo {
     /// His thanks for a tip, and until when he says them.
     pub thanks: Option<(&'static str, f64)>,
     /// Since when he has been looking at his hidden card.
-    pub peek_since: Option<f64>,
+    pub peek_since: Option<(f64, f64)>,
     /// The last results, the latest last: above, under or at nothing, and how
     /// each is written.
     history: Vec<(i8, String)>,
+    /// Is this the cleaned-out moment (`full_table::cleaned`)?
+    pub(super) cleaned: Option<crate::shell::games::full_table::cleaned::Cleaned>,
     /// When the player last answered about insurance.
     pub answered: f64,
     /// "On the house", just now.
@@ -113,8 +112,7 @@ pub(super) struct Solo {
     pub unsaved: bool,
     /// Which hand this is, so that its cards are its own.
     hand: u64,
-    /// The last hand whose hidden card was turned slowly.
-    last_slow: Option<u64>,
+    reveal: count::Reveal,
     /// The chips of this hand's side bet wins that were counted up already.
     sides_shown: u64,
     /// This hand's result is the big number: there is no headline.
@@ -155,10 +153,11 @@ impl Default for Solo {
             played: false,
             unsaved: false,
             hand: 0,
-            last_slow: None,
+            reveal: Default::default(),
             sides_shown: 0,
             numbered: false,
             untold: false,
+            cleaned: None,
             #[cfg(test)]
             hold: false,
         }
@@ -226,7 +225,7 @@ impl Solo {
             hand: self.hand,
             history: std::mem::take(&mut self.history),
             swap: self.swap,
-            last_slow: self.last_slow,
+            reveal: self.reveal.clone(),
             sides_shown: self.sides_shown,
             played: untold,
             untold,
@@ -494,7 +493,17 @@ impl Solo {
                 self.scene.play(ft::Clip::Look);
                 wait += 2.2;
             }
-            Step::Peek => self.peek_since = self.scene.moves().then_some(time),
+            // The rules' own check is silent; the look under the card is his
+            // habit, now and then.
+            Step::Peek => {
+                let roll = if cfg!(test) { 0 } else { rules::fresh_seed() };
+                let look = ft::habit(roll).filter(|_| self.scene.moves());
+                self.peek_since = look.map(|(after, long)| (time + after, long));
+                if let Some((after, _)) = look {
+                    self.scene.play_in(ft::Clip::Peek, after);
+                }
+                wait = look.map_or(0.1, |(after, long)| after + long + 0.1);
+            }
             Step::Lift => wait = self.lift(&show, time),
             Step::Open => self.lay(&show, 1, time),
             Step::Turned => self.lay(&show, show.dealer.saturating_sub(1), time),
@@ -553,17 +562,23 @@ impl Solo {
         let gain = table.gain();
         let money = Money { unit: save.table_unit, play: false };
         let amount = if (gain.shells, gain.halves) == (0, 0) { amount_of(gain, money) } else { money.change(gain) };
+        // A push says so in figures, not with a blank.
+        let amount = if amount.is_empty() { "0".to_owned() } else { amount };
         self.history.push((net.signum() as i8, format!("{sign}{amount}")));
         if self.history.len() > 5 {
             self.history.remove(0);
         }
     }
 
-    /// His turn begins: is it a slow one? Asked of your stakes and your own
-    /// cards alone.
+    /// His turn begins: is it a slow one? Asked of your stakes and the cards
+    /// everyone can see alone.
     fn decide_slow(&mut self, show: &mut Show, table: &Table) {
-        let mine: Vec<_> = table.rounds().flat_map(|r| &r.hands).map(|h| (h.cards.as_slice(), h.outcome == Some(Outcome::Surrender))).collect();
-        if !self.scene.moves() || !count::slow_flip(show.taken, rules::MAX_BET, &mine) {
+        let Some(&up) = table.rounds().next().and_then(|r| r.dealer.first()) else { return };
+        let mine: Vec<count::Mine> = table
+            .rounds()
+            .flat_map(|r| r.hands.iter().map(|h| (h.cards.as_slice(), u64::from(show::stake_of(r)) * (1 + u64::from(h.doubled)), h.outcome == Some(Outcome::Surrender))))
+            .collect();
+        if !self.scene.moves() || !self.reveal.slow(self.hand, up, &mine, count::Reveal::roll()) {
             return;
         }
         (show.slow, show.hush) = (true, true);
@@ -581,9 +596,7 @@ impl Solo {
             self.scene.lift_card(self.his(show.dealer.saturating_sub(1)), LIFT_DRAWN, BIG_DRAWN);
             return LIFT_DRAWN;
         }
-        let again = self.last_slow.is_some_and(|last| self.hand - last <= LATELY);
-        self.last_slow = Some(self.hand);
-        let long = if again { LIFT_AGAIN } else { LIFT };
+        let long = LIFT;
         self.scene.lift_card(self.his(1), long, BIG);
         igloo_sound::hit(Hit::Lift, time + 0.45 * long);
         long
@@ -837,6 +850,11 @@ impl Cards {
         if let Some(purse) = tabletop::purse_place(ui) {
             places.purse = ((purse.center() - page.min) / places.s).to_pos2();
         }
+        // The book's little pay, once the purse shows it.
+        let save = desk.igloo.get();
+        if save.table.over() && self.solo.purse(save).shells == save.shells {
+            ft::labels::by_book(ui, &places, save.by_book.paid);
+        }
         let money = Money { unit: self.solo.unit(desk.igloo.get()), play: false };
         // The count goes up in whole chips; where it stops, the half shows too.
         let won = desk.igloo.get().table.gain();
@@ -857,6 +875,9 @@ impl Cards {
                 self.solo.hurry(desk.igloo.get(), time);
             }
             ui.ctx().request_repaint();
+        }
+        if pressed == Some(draw::Pressed::Bricks) && nav.is_none() {
+            return Some(Nav::Go(Page::Bricks));
         }
         if let Some(pressed) = pressed.filter(|_| nav.is_none() && self.mode == Mode::Solo) {
             self.pressed(desk, pressed, time);
@@ -893,6 +914,8 @@ impl Cards {
                 self.solo.emotes.stop();
                 self.deal_bets(desk, rules::fresh_seed);
             }
+            // Taken by the page, which turns to Brick by Brick.
+            Pressed::Bricks => {}
             Pressed::Ask => self.ask(desk),
             Pressed::Tip(chips, from) => self.tip(desk, chips, from, time),
             Pressed::Gift => {

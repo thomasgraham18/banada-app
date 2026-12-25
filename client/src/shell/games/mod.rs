@@ -276,8 +276,8 @@ impl Games {
     }
 
     /// Brick by Brick's haul that hasn't been looked at.
-    pub fn haul(&self) -> Option<Shells> {
-        self.bricks.haul()
+    pub fn haul(&self) -> Option<crate::games::bricks::Haul> {
+        self.bricks.haul(self.igloo.get())
     }
 
     pub fn collect_haul(&mut self) {
@@ -361,7 +361,13 @@ impl Games {
             Page::Igloo21 => self.cards.show(ui, &mut desk, friends, self.crown),
             Page::Bricks => self.bricks.show(ui, &mut desk, friends),
             Page::Plinko => self.plinko.show(ui, &mut desk),
-            Page::Holdem => self.holdem.show(ui, &mut desk, friends),
+            Page::Holdem => {
+                let nav = self.holdem.show(ui, &mut desk, friends);
+                if matches!(nav, Some(Nav::Go(Page::Fair))) {
+                    self.fair.about_holdem();
+                }
+                nav
+            }
             Page::Levels => self.levels.show(ui, &mut desk),
             Page::GameNight => {
                 // Igloo 21's row says the same of the hands of the day as Home does.
@@ -527,7 +533,7 @@ impl Games {
 
     /// The states `do poker` knows.
     #[cfg(feature = "ui-testing")]
-    pub const HOLDEM_STATES: [&'static str; 10] = holdem::STATES;
+    pub const HOLDEM_STATES: [&'static str; 12] = holdem::STATES;
 
     /// UI testing: `do holdem <state>` (`Holdem::preview_friends`).
     #[cfg(feature = "ui-testing")]
@@ -622,7 +628,6 @@ fn food(treat: Treat) -> Food {
     }
 }
 
-pub use bricks::paint_ledger;
 pub use market::trail;
 pub use stall::{draw as draw_stall, fitted as fit_stall, on_hand as stall_on_hand, out_at_home as stall_at_home};
 
@@ -806,6 +811,8 @@ impl Spot<'_> {
 #[derive(Clone, Copy)]
 struct Roomy {
     text: f32,
+    /// Between the letters of a name, as a share of their size.
+    spacing: f32,
     /// Each side of a place, then of the chosen one.
     pad: [(f32, f32); 2],
     gap: f32,
@@ -814,9 +821,9 @@ struct Roomy {
 }
 
 const ROOMS: [Roomy; 3] = [
-    Roomy { text: 17.0, pad: [(20.0, 28.0); 2], gap: 12.0, picture: 52.0 },
-    Roomy { text: 16.0, pad: [(11.0, 11.0), (16.0, 16.0)], gap: 9.0, picture: 42.0 },
-    Roomy { text: 16.0, pad: [(5.0, 5.0), (8.0, 8.0)], gap: 6.0, picture: 28.0 },
+    Roomy { text: 17.0, spacing: 0.12, pad: [(20.0, 28.0); 2], gap: 12.0, picture: 52.0 },
+    Roomy { text: 16.0, spacing: 0.12, pad: [(11.0, 11.0), (16.0, 16.0)], gap: 9.0, picture: 42.0 },
+    Roomy { text: 16.0, spacing: 0.06, pad: [(8.0, 13.0), (12.0, 12.0)], gap: 6.0, picture: 24.0 },
 ];
 
 /// The height and width of a place's picture, in units.
@@ -849,7 +856,7 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
             .iter()
             .map(|&(page, name)| {
                 let font = fit.font(mono_bold, room.text);
-                let words = ui.painter().layout_job(kit::spaced_job(&name.to_uppercase(), font, kit::pal::muted(), 0.12));
+                let words = ui.painter().layout_job(kit::spaced_job(&name.to_uppercase(), font, kit::pal::muted(), room.spacing));
                 let pad = room.pad[usize::from(lit(page))];
                 Spot { page, name, words, picture: fit.len(picture_size(page, room.picture).1), pad: (fit.len(pad.0), fit.len(pad.1)) }
             })
@@ -881,7 +888,10 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
         let (page, name) = (spot.page, spot.name);
         if page == Page::Pantry {
             let line = Rect::from_min_max(pos2(x + fit.len(6.0), bar.top() + fit.len(15.5)), pos2(x + fit.len(7.5), bar.bottom() - fit.len(15.5)));
-            ui.painter().rect_filled(line, 0.0, kit::look().line);
+            // Beside a lit place its frame parts them already.
+            if !lit(Page::GameNight) && !lit(Page::Pantry) {
+                ui.painter().rect_filled(line, 0.0, kit::look().line);
+            }
             x += divider;
         }
         let rect = Rect::from_min_max(pos2(x, bar.top() + border), pos2(x + spot.wide(gap), bar.bottom() - border));

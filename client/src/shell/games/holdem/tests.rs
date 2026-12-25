@@ -1,7 +1,5 @@
 //! The page frame by frame, without a window.
 
-use banada_core::holdem::{Card, Legal, Move, Spot, Street, TableView};
-
 use super::*;
 use crate::{games::holdem::ME, services::friends::Friends};
 
@@ -125,7 +123,6 @@ fn every_state_says_what_it_should() {
         ("showdown", "You win"),
         ("won", "You win the game"),
         ("lost", "You finish 2nd"),
-        ("locked", "Solo opens in a few days."),
         ("lesson", "Nobody else sees them."),
         ("lesson4", "Press one and see what it does."),
     ] {
@@ -154,6 +151,60 @@ fn the_lesson_goes_step_by_step_and_touches_no_game() {
 }
 
 #[test]
+fn space_and_enter_go_on_in_the_lesson() {
+    let mut rig = Rig::new("lesson");
+    let said = |rig: &mut Rig| rig.frames(3).to_uppercase();
+    let first = rig.frames(30).to_uppercase();
+    assert!(first.contains("NOBODY ELSE SEES THEM."), "{first}");
+    rig.press(egui::Key::Space);
+    assert!(!said(&mut rig).contains("NOBODY ELSE SEES THEM."), "Space");
+    let second = said(&mut rig);
+    rig.press(egui::Key::Enter);
+    assert!(said(&mut rig) != second, "Enter");
+    // Not while the list of hands lies over the table.
+    let third = said(&mut rig);
+    rig.press(egui::Key::H);
+    rig.press(egui::Key::Space);
+    rig.press(egui::Key::Escape);
+    assert_eq!(said(&mut rig), third);
+}
+
+/// The next hand's chips and keys came up under a win's burning number.
+#[test]
+fn the_keys_wait_for_a_wins_number_and_its_fire() {
+    let mut rig = Rig::new("jackpot");
+    let (mut gone, mut read, mut back) = (None, 0, false);
+    for _ in 0..600 {
+        let said = rig.frame().to_uppercase();
+        if let Some(n) = rig.page.solo.number() {
+            (gone, read) = (Some(rig.time), read.max(n));
+        }
+        // Its fire goes out after it.
+        let Some(gone) = gone else { continue };
+        let keys = said.lines().any(|l| l == "RAISE" || l == "UNDO" || l == "NEXT GAME");
+        assert!(!keys || rig.time > gone + 0.15, "{read} at {} and the keys at {}", gone, rig.time);
+        back |= keys;
+    }
+    assert!(read >= 1000 && back, "{read} {back}");
+}
+
+/// "Two pair, you" stood in the list before a shared card lay there.
+#[test]
+fn the_list_of_hands_marks_only_what_the_cards_shown_make() {
+    for (state, name) in [("lesson", "High card"), ("lesson3", "Two pair"), ("lesson5", "Two pair")] {
+        let mut rig = Rig::new(state);
+        rig.frames(30);
+        rig.click("Hands");
+        rig.frames(3);
+        let lines = rig.lines();
+        let row = |words: &str| lines.iter().find(|(w, _)| w.trim().eq_ignore_ascii_case(words)).unwrap_or_else(|| panic!("{state}: no {words}: {lines:?}")).1.center().y;
+        let yours = row("you have this");
+        let nearest = words::HANDS.iter().min_by(|a, b| (row(a) - yours).abs().total_cmp(&(row(b) - yours).abs()));
+        assert_eq!(nearest, Some(&name), "{state}: {lines:?}");
+    }
+}
+
+#[test]
 fn skip_counts_as_read_and_the_list_is_still_there_afterwards() {
     let mut rig = Rig::new("lesson");
     rig.frames(30);
@@ -168,21 +219,17 @@ fn skip_counts_as_read_and_the_list_is_still_there_afterwards() {
 }
 
 #[test]
-fn the_page_is_open_from_the_start_and_solo_from_day_four() {
+fn a_new_friend_can_play_solo_on_day_one() {
     let mut rig = Rig::new("new");
     rig.settings.update(|s| (s.buddy.gradual, s.buddy.days) = (Some(true), 1));
     rig.settings.update(|s| s.sign_in_ready = true);
-    // Before day four the friends' table is what it opens on.
+    // It opens on solo's table, not on a friends' table they can't sit at yet.
     rig.page = Holdem::default();
     let said = rig.frames(3);
-    assert!(said.contains("Sign in with Discord to sit at the friends' table."), "{said}");
-    rig.page.side = Some(Side::Solo);
-    let said = rig.frames(3);
-    assert!(said.contains("Solo opens in a few days.") && !said.to_lowercase().contains("who’s playing?"), "{said}");
-    // A buddy from before has it all.
-    rig.settings.update(|s| s.buddy.gradual = None);
-    let said = rig.frames(3);
     assert!(said.to_lowercase().contains("who’s playing?"), "{said}");
+    rig.page.side = Some(Side::Friends);
+    let said = rig.frames(3);
+    assert!(said.contains("Sign in with Discord to sit at the friends' table."), "{said}");
 }
 
 #[test]
@@ -294,102 +341,12 @@ fn the_list_of_hands_is_put_away_and_the_move_still_made() {
 }
 
 #[test]
-fn the_others_sit_in_playing_order_from_the_one_after_you() {
-    let taken = |seats: &[usize]| std::array::from_fn(|i| seats.contains(&i));
-    for (me, seats, want) in [
-        (0, &[0, 3][..], &[3][..]),
-        (3, &[0, 3], &[0]),
-        (0, &[0, 2, 4], &[2, 4]),
-        (2, &[0, 2, 4, 5], &[4, 5, 0]),
-        // A gap where somebody never sat.
-        (4, &[0, 1, 3, 4, 5], &[5, 0, 1, 3]),
-        (0, &[0, 1, 2, 3, 4, 5], &[1, 2, 3, 4, 5]),
-        (5, &[0, 1, 2, 3, 4, 5], &[0, 1, 2, 3, 4]),
-    ] {
-        assert_eq!(words::seat_order(Some(me), taken(seats)), want, "{me} of {seats:?}");
-    }
-    assert_eq!(words::seat_order(None, taken(&[1, 4, 5])), [1, 4, 5]);
-}
-
-/// A flop with a bet of 60: seat 0 to act, seat 1 has bet, seat 2 called.
-fn a_view() -> TableView {
-    let spot = |stack, bet, last| Spot { stack, bet, last, ..Spot::default() };
-    let mut seats = vec![
-        spot(980, 0, None),
-        spot(920, 60, Some(Move::Raise { to: 60 })),
-        spot(920, 60, Some(Move::Call)),
-        spot(950, 0, Some(Move::Check)),
-        spot(940, 0, Some(Move::Fold)),
-        spot(1000, 0, None),
-    ];
-    seats[4].folded = true;
-    TableView { hand: 7, step: 3, street: Street::Flop, button: 5, blinds: (20, 40), level: 1, board: vec![], pots: vec![360], bet: 60, turn: Some(0), seats, end: None }
-}
-
-#[test]
-fn every_move_is_said_in_words_with_its_amount() {
-    let mut view = a_view();
-    let said = |view: &TableView, seat| words::doing(view, seat, Some(0), Some(60)).0;
-    assert_eq!([1, 2, 3, 4, 5].map(|i| said(&view, i)), ["bet 60", "called 60", "checked", "folded", "plays after you"]);
-    view.seats[1] = Spot { stack: 860, bet: 120, last: Some(Move::Raise { to: 120 }), ..Spot::default() };
-    assert_eq!(said(&view, 1), "raised to 120");
-    // Before the flop the blinds are the bet, so a raise is a raise.
-    view.street = Street::Preflop;
-    assert_eq!(words::doing(&view, 1, Some(0), Some(120)).0, "raised to 120");
-    view.seats[5] = Spot { stack: 960, bet: 40, ..Spot::default() };
-    assert_eq!(said(&view, 5), "blind 40");
-    view.seats[2].all_in = true;
-    assert_eq!(said(&view, 2), "all in");
-    view.turn = Some(3);
-    assert_eq!(said(&view, 3), "thinking...");
-    view.seats[5] = Spot { stack: 1000, ..Spot::default() };
-    // Seat 3 is on turn, so 5 comes before the player in seat 0.
-    assert_eq!(said(&view, 5), "plays before you");
-    view.turn = Some(5);
-    view.seats[3] = Spot { stack: 1000, ..Spot::default() };
-    assert_eq!(said(&view, 3), "plays after you");
-    view.seats[5] = Spot { out: true, ..Spot::default() };
-    assert_eq!(said(&view, 5), "out");
-}
-
-#[test]
-fn the_buttons_say_what_they_cost() {
-    let lines = |legal: Legal, stack, to| words::moves(&legal, stack, to).map(|b| (b.face, b.line, b.can));
-    let all = |f: &str, l: &str, c: bool| (f.to_owned(), l.to_owned(), c);
-    assert_eq!(
-        lines(Legal { check: false, call: Some(60), raise: Some((120, 980)) }, 980, 120),
-        [all("Fold", "quit this hand", true), all("Call 60", "stay in, 920 left", true), all("Raise to 120", "make them pay more", true)]
-    );
-    assert_eq!(
-        lines(Legal { check: true, call: None, raise: Some((40, 1200)) }, 1200, 1200),
-        [all("Fold", "checking is free", true), all("Check", "stay in for free", true), all("All in", "put in all your 1,200", true)]
-    );
-    assert_eq!(
-        lines(Legal { check: false, call: Some(500), raise: None }, 500, 0),
-        [all("Fold", "quit this hand", true), all("Call 500", "all your chips, all in", true), all("Raise", "calling takes all you have", false)]
-    );
-    // The accessible names are the old ones.
-    let names = words::moves(&Legal { check: false, call: Some(60), raise: Some((120, 980)) }, 980, 120).map(|b| b.name);
-    assert_eq!(names, ["Fold", "Call 60", "Raise 120"]);
-}
-
-#[test]
 fn hands_are_named_for_what_they_are() {
     for (words_, said) in [("Pair of nines", "a pair of nines"), ("Two pair, kings and nines", "kings and nines"), ("Three of a kind, twos", "three twos"), ("Straight, nine high", "a straight, nine high"), ("Straight flush, nine high, fish", "a straight flush, nine high, fish"), ("Flush, moons", "a flush in moons"), ("High card, ace", "ace high")] {
         assert_eq!(words::phrase(words_), said);
     }
     assert_eq!(words::category("Straight flush, nine high, fish"), Some(0));
     assert_eq!(words::category("Straight, nine high"), Some(4));
-    // Nines on the table are everyone's; with one of them in hand they aren't.
-    let card = |rank: u8, suit: u8| Card(suit * 13 + rank - 1);
-    let board = [card(9, 0), card(9, 1), card(4, 2)];
-    assert!(words::on_the_table("Pair of nines", &[card(13, 0), card(12, 0)], &board));
-    assert!(!words::on_the_table("Three of a kind, nines", &[card(9, 2), card(12, 0)], &board));
-    assert!(!words::on_the_table("Pair of nines", &[card(9, 2), card(12, 0)], &[]));
-    // A higher flush than the table's is the player's own.
-    let fish = [card(2, 1), card(4, 1), card(6, 1), card(8, 1), card(10, 1)];
-    assert!(!words::on_the_table("Flush, fish", &[card(1, 1), card(3, 0)], &fish));
-    assert!(words::on_the_table("Flush, fish", &[card(3, 0), card(5, 0)], &fish));
 }
 
 /// The smallest window's page, a full table and names as long as they get:
@@ -421,8 +378,8 @@ fn it_all_fits_the_smallest_window_with_long_names() {
 
 #[test]
 fn holdem_fits_every_window() {
-    let solo = [("new", true), ("turn", false), ("showdown", false), ("won", true), ("locked", true), ("lesson", false), ("lesson3", false), ("lesson4", false), ("lesson5", false)];
-    let friends = [("empty", true), ("seated", true), ("turn", false), ("runout", false), ("showdown", false), ("over", true), ("off", true), ("full", false), ("away", false), ("late", false), ("choosing", false), ("shells", true)];
+    let solo = [("new", true), ("turn", false), ("showdown", false), ("won", true), ("lesson", false), ("lesson3", false), ("lesson4", false), ("lesson5", false)];
+    let friends = [("empty", false), ("seated", false), ("turn", false), ("runout", false), ("showdown", false), ("over", false), ("off", false), ("packed", false), ("full", false), ("away", false), ("late", false), ("choosing", false), ("shells", false)];
     let all = solo.iter().map(|&(s, scrolls)| (false, s, scrolls)).chain(friends.iter().map(|&(s, scrolls)| (true, s, scrolls)));
     for (turn, (with_friends, state, scrolls)) in all.enumerate() {
         let mut rig = Rig::new("new");
@@ -581,13 +538,17 @@ fn a_full_friends_table_with_long_names_fits() {
     const NAME: &str = "Bartholomew Featherstonehaugh II";
     let sizes = [vec2(960.0, 660.0), vec2(1366.0, 768.0), vec2(1920.0, 1080.0), vec2(700.0, 1100.0), vec2(1080.0, 1920.0), vec2(3440.0, 1440.0)];
     for size in sizes {
-        for state in ["six", "full", "late", "choosing", "away", "runout"] {
+        for state in ["six", "full", "late", "choosing", "away", "runout", "empty", "seated", "shells", "packed", "over", "off"] {
             let mut rig = among(state);
             rig.friends.rename_all(NAME);
             rig.size = size;
+            if state == "shells" {
+                // With today's limit in play there is a line more.
+                rig.igloo.update(|s| s.today.pot_won = 0u64.into());
+            }
             hear(&mut rig, 80);
             let lines = rig.lines();
-            assert!(lines.iter().any(|(w, _)| w.ends_with('\u{2026}')), "{state} {size}: no name cut: {lines:?}");
+            assert!(state == "off" || lines.iter().any(|(w, _)| w.ends_with('\u{2026}')), "{state} {size}: no name cut: {lines:?}");
             let screen = Rect::from_min_size(Pos2::ZERO, rig.size);
             for (i, (words, at)) in lines.iter().enumerate() {
                 assert!(screen.expand(1.5).contains_rect(*at), "{state} {size}: off the page: {words} {at:?}");
@@ -632,11 +593,20 @@ fn a_view_that_arrives_mid_deal_is_caught_up_with() {
     let me = crate::shell::buddy::key(rig.settings.get());
     // The same hand a street on, while its flop is still coming.
     rig.page.friends.service = Service::fake(fake::new("raise", &keys, &me));
+    // The site answers in its own time; the table has these frames from then on.
+    let heard = |rig: &Rig| rig.page.friends.service.answer().and_then(|a| a.table.clone());
+    for _ in 0..2_000 {
+        if heard(&rig).is_some() {
+            break;
+        }
+        hear(&mut rig, 1);
+    }
     hear(&mut rig, 100);
-    let view = rig.page.friends.service.answer().and_then(|a| a.table.clone()).expect("a table");
+    let view = heard(&rig).expect("a table");
     assert_eq!(view.board.len(), 4);
-    let (board, pot) = rig.page.friends.table.lies();
-    assert_eq!((board, pot), (view.board.as_slice(), view.pots.iter().sum()));
+    // The pots count the bets that still lie before the seats.
+    let (board, chips) = rig.page.friends.table.lies();
+    assert_eq!((board, chips), (view.board.as_slice(), view.pots.iter().sum()));
 }
 
 /// A table whose site counts the moves it is sent.

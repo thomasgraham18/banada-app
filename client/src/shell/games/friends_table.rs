@@ -5,6 +5,7 @@
 //! the cards laid one by one, seat 4 first, the Walrus last.
 
 use banada_ui::decks::Look;
+use crate::services::voices;
 use banada_core::shells::Shells;
 use std::{
     collections::BTreeSet,
@@ -112,6 +113,8 @@ pub struct FriendsTable {
     bet: Bets,
     /// What moves on the table.
     anim: show::Show,
+    /// What your own buddy does by itself when a round ends.
+    emotes: crate::shell::games::full_table::emotes::Emotes,
     /// What Mr. Walrus answered when asked, for that round and beat.
     asked: Option<(u64, u64, &'static str)>,
     /// His thanks for a tip, and until when he says them.
@@ -164,6 +167,7 @@ impl Default for FriendsTable {
             big: Default::default(),
             bet: Bets::new(),
             anim: Default::default(),
+            emotes: Default::default(),
             on_ring: 0,
             cheered: 0,
             stood: None,
@@ -184,6 +188,24 @@ impl Default for FriendsTable {
 fn repaint(ctx: &egui::Context) -> impl Fn() + Clone + Send + 'static {
     let ctx = ctx.clone();
     move || ctx.request_repaint()
+}
+
+/// The noises Mr. Walrus makes over your own round, as when you play alone
+/// (#138). `told`: its end has been said.
+fn walrus_noises(answer: &Answer, told: bool, time: f64) {
+    let chair = answer.mine();
+    let hands = chair.map_or(&[][..], |c| c.hands.as_slice());
+    let came = chair.and_then(Chair::came).filter(|_| told).map(|g| 2 * g.shells + g.halves);
+    let won = came.filter(|&n| n != 0).map(|n| n > 0);
+    let blackjack = won == Some(true) && hands.iter().any(|h| h.outcome == Some(Outcome::Blackjack));
+    let bust = won == Some(false) && hands.iter().all(|h| h.outcome == Some(Outcome::Bust));
+    let big = hands.len() > 1 || hands.iter().any(|h| h.doubled);
+    voices::round(came.is_some(), won, voices::Ended { blackjack, bust, big }, time);
+    let turn = chair.filter(|_| !answer.over && answer.phase == Phase::Picking).and_then(|c| {
+        let h = c.active()?;
+        Some((h, c.hands[h].cards.len(), rules::total(&c.hands[h].cards).0))
+    });
+    voices::hand(turn, time);
 }
 
 /// What a round given up on did to the player's shells, once the site told it.
@@ -465,6 +487,11 @@ impl FriendsTable {
         if let Some(purse) = top::purse_place(ui) {
             places.purse = ((purse.center() - rect.min) / places.s).to_pos2();
         }
+        // The book's little pay for this round, as it comes in.
+        let (round, paid) = desk.igloo.get().by_book.seat;
+        if round == answer.round {
+            full_table::labels::by_book(ui, &places, paid);
+        }
         self.anim.begin(time, desk.moves);
         self.anim.clearing(bare);
         self.anim.scene.look = desk.card_look();
@@ -533,6 +560,7 @@ impl FriendsTable {
         }
         self.cloth = cloth;
         self.after_hush(ended || bare || !answer.over);
+        walrus_noises(&answer, ended && told, time);
         self.presses(ui, &places, rect, &answer, ended, time);
         if answer.left_ms > 0 {
             ui.ctx().request_repaint_after(Duration::from_millis(200));
