@@ -40,3 +40,5 @@ jobs:
           persist-credentials: false
       - run: rustup component add clippy
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # The licences Credits shows are those of what is in the app now.
+      - run: python scripts/licences.py --check
