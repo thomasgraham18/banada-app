@@ -52,6 +52,8 @@ pub struct Held {
     pub moved: bool,
     speed: eframe::egui::Vec2,
     last: f64,
+    /// It is being pushed against the edge.
+    against: bool,
 }
 
 /// Your part of the felt: a few rectangles that overlap.
@@ -123,6 +125,9 @@ impl Walls {
     }
 }
 
+/// Slower than this (chip widths a second) an edge is only leant on.
+const SOFTEST: f32 = 1.2;
+
 impl Held {
     /// For the sound of letting go: how many, whether it was never moved,
     /// whether it was the top of its pile, and how fast it is going.
@@ -137,10 +142,11 @@ pub struct Heap {
     pub air: Vec<Loose>,
     pub held: Option<Held>,
     walls: Walls,
-    /// Where a chip last ran into the edge of your felt, till it is shown.
-    bumped: Option<Pos2>,
-    /// The same, and when: the edge glows there for a moment.
-    pub glow: Option<(Pos2, f64)>,
+    /// Where chips have run into the edge of your felt and how fast (chip
+    /// widths a second), till it is shown.
+    bumps: Vec<(Pos2, f32)>,
+    /// The spots of the edge that are lit: where, how hard, and since when.
+    pub glows: Vec<(Pos2, f32, f64)>,
     /// A chip's width.
     pub d: f32,
     /// What was last laid out.
@@ -171,8 +177,17 @@ impl Heap {
     }
 
     /// Where a chip has just run into the edge, if one has.
-    pub fn take_bump(&mut self) -> Option<Pos2> {
-        self.bumped.take()
+    pub fn take_bumps(&mut self) -> Vec<(Pos2, f32)> {
+        std::mem::take(&mut self.bumps)
+    }
+
+    /// A chip at `at` was stopped going `into` the edge (units a second).
+    fn bump(&mut self, at: Pos2, into: f32) {
+        let fast = into / self.d.max(1.0);
+        // Leaning on it or settling against it is no hit.
+        if fast > SOFTEST {
+            self.bumps.push((at, fast));
+        }
     }
 
     pub fn chips(&self) -> usize {
@@ -410,6 +425,7 @@ impl Heap {
             top,
             since: now,
             moved: false,
+            against: false,
             speed: vec2(0.0, 0.0),
             last: now,
         });
@@ -439,9 +455,13 @@ impl Heap {
         }
         let high = h.chips.len().saturating_sub(1) as f32 * lift;
         let held_in = self.walls.inside(at, d, high);
+        // Only as it first meets the edge: held against it, it stays dark.
+        let met = held_in.distance(at) > 0.5 && !h.against;
+        h.against = held_in.distance(at) > 0.5;
+        let into = h.speed.dot((at - held_in).normalized());
         (h.at, h.aim, h.moved, h.last) = (held_in, at, true, now);
-        if held_in.distance(at) > 0.5 {
-            self.bumped = Some(held_in);
+        if met {
+            self.bump(held_in, into);
         }
     }
 
@@ -624,7 +644,8 @@ impl Heap {
             let next = c.at + c.speed * dt;
             let held_in = self.walls.inside(next, d, c.h.max(0.0));
             if held_in.distance(next) > 0.5 {
-                self.bumped = Some(held_in);
+                let into = c.speed.dot((next - held_in).normalized());
+                self.bump(held_in, into);
             }
             if (held_in.x - next.x).abs() > 0.01 {
                 c.speed.x *= -0.6;
@@ -737,9 +758,12 @@ mod tests {
         let top = h.piles[0].at - vec2(0.0, (h.piles[0].chips.len() - 1) as f32 * h.lift());
         assert!(h.grab(top, 0.0));
         h.drag(pos2(200.0, 300.0), 0.1);
-        assert_eq!(h.take_bump(), None);
+        assert_eq!(h.take_bumps(), []);
         h.drag(pos2(900.0, 300.0), 0.2);
-        assert!(h.take_bump().is_some_and(|p| p.x < 400.0));
+        let hits = h.take_bumps();
+        assert!(hits.len() == 1 && hits[0].0.x < 400.0, "{hits:?}");
+        h.drag(pos2(905.0, 300.0), 0.3);
+        assert_eq!(h.take_bumps(), [], "held against it, it stays dark");
     }
 
     fn settle(h: &mut Heap) {

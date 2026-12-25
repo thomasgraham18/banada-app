@@ -5,13 +5,12 @@ use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Pos2, Rect, Sense, Stro
 
 use banada_ui as kit;
 
+use super::glow;
 use super::heap::{outline, Walls};
 use super::stack::counts;
 use crate::services::chip_sounds::{handled, Handling};
 use crate::shell::games::full_table::{chips, draw, ice, Place, Places, Scene};
 
-/// How long the edge glows after a chip has left it.
-const GLOW_SECS: f64 = 0.7;
 
 /// Your part of the felt, in the table's units: everything left of the bets and
 /// the buttons, and across the top to your cards.
@@ -189,36 +188,22 @@ pub(in crate::shell::games) fn stack(
         ui.ctx().request_repaint();
     }
 
-    // The edge of your felt shows only where a chip runs into it, and fades.
+    // The edge of your felt is never seen: only the spot a chip hits lights
+    // up, and fades.
     let painter = ui.painter().clone();
-    if let Some(at) = heap.take_bump() {
-        heap.glow = Some((at, now));
+    for (at, fast) in heap.take_bumps() {
+        glow::hit(&mut heap.glows, at, (fast / glow::HARDEST).min(1.0), now, heap.d);
     }
-    if let Some((at, since)) = heap.glow {
-        let fade = 1.0 - ((now - since) / GLOW_SECS) as f32;
-        if fade <= 0.0 {
-            heap.glow = None;
-        } else {
-            let walls = heap.walls();
-            let mut line = outline(&walls.parts, 12.0, heap.d * 0.15);
-            // It follows the table round its corners.
-            for p in &mut line {
-                *p = walls.on_felt(*p, 0.0, 0.0);
-            }
-            let d = heap.d;
-            for (i, &a) in line.iter().enumerate() {
-                let b = line[(i + 1) % line.len()];
-                let near = 1.0 - a.lerp(b, 0.5).distance(at) / (d * 2.4);
-                if near > 0.0 {
-                    let color = draw::ink::VIOLET.gamma_multiply(near * fade);
-                    painter.line_segment(
-                        [places.at(a), places.at(b)],
-                        Stroke::new(places.len(2.0).max(1.5), color),
-                    );
-                }
-            }
-            ui.ctx().request_repaint();
+    if !heap.glows.is_empty() {
+        let walls = heap.walls();
+        let mut line = outline(&walls.parts, 12.0, heap.d * 0.08);
+        // It follows the table round its corners.
+        for p in &mut line {
+            *p = walls.on_felt(*p, 0.0, 0.0);
         }
+        let d = heap.d;
+        glow::paint(&painter, places, &line, &mut heap.glows, d, now);
+        ui.ctx().request_repaint();
     }
 
     let (d, lift) = (heap.d, heap.lift());
@@ -272,10 +257,13 @@ pub(in crate::shell::games) fn stack(
     // The count, from three in a row, beside the chip that is highest up.
     if heap.streak >= 3 {
         if let Some(c) = heap.air.iter().max_by(|a, b| a.h.total_cmp(&b.h)) {
-            let at = places.at(c.at - vec2(d * 0.8, c.h));
+            // On the chip's left, or on its right where that is off the felt.
+            let left = c.at - vec2(d * 1.9, c.h);
+            let room = heap.walls().on_felt(left, 0.0, 0.0).distance(left) < 0.5;
+            let (side, align) = if room { (-0.8, Align2::RIGHT_CENTER) } else { (0.8, Align2::LEFT_CENTER) };
             painter.text(
-                at,
-                Align2::RIGHT_CENTER,
+                places.at(c.at + vec2(d * side, -c.h)),
+                align,
                 format!("\u{d7}{}", heap.streak),
                 kit::mono_bold(places.label(places.pick(20.0, 15.0))),
                 draw::ink::CYAN,

@@ -226,7 +226,9 @@ impl Felt<'_> {
         }
         if let Some((up, since)) = hop {
             stands.y -= p.len(up);
-            pose.play = Some((Move_::Happy, since));
+            if since > 0.0 || pose.play.is_none() {
+                pose.play = Some((Move_::Happy, since));
+            }
         }
         let painter = ui.painter();
         art::paint_buddy(painter, d, stands, size, pose);

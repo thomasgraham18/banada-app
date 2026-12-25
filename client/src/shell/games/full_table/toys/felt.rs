@@ -83,7 +83,7 @@ pub(in crate::shell::games) fn felt(ui: &mut egui::Ui, places: &Places, scene: &
     if mine(&poke) && scene.pokes.buddy(now) {
         card_sounds::play(Cue::Deal, now);
     }
-    if scene.pokes.hop(now).is_some() || scene.pokes.words(now).is_some() {
+    if scene.pokes.hopping(now) || scene.pokes.words(now).is_some() {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
     }
 }

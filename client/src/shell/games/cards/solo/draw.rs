@@ -207,7 +207,9 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
     }
     if let Some((up, since)) = solo.scene.hop() {
         foot.y -= places.len(up);
-        pose.play = Some((kit::sprite::Play::Happy, since));
+        if since > 0.0 || pose.play.is_none() {
+            pose.play = Some((kit::sprite::Play::Happy, since));
+        }
     }
     let stands = buddy::standing(&d, foot, size);
     // What it does when asked: the wheel opens with a right click on it.

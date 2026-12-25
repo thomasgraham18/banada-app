@@ -389,7 +389,9 @@ impl Daily {
         }
         if let Some((up, since)) = self.felt.scene.hop() {
             foot.y -= places.len(up);
-            pose.play = Some((kit::sprite::Play::Happy, since));
+            if since > 0.0 || pose.play.is_none() {
+                pose.play = Some((kit::sprite::Play::Happy, since));
+            }
         }
         let stands = buddy::standing(&d, foot, size);
         art::paint_buddy(ui.painter(), &d, stands, size, pose);
