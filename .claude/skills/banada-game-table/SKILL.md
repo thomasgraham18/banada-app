@@ -75,7 +75,7 @@ The drawing kit's guide, `reference/page-kit/GUIDE.md`, has how a key and a tip 
 
 - Reactions are small and only for real moments. Idles are calm and varied. The dealer peeks only now and then.
 - Everything loud is on the emote wheel, which opens with a right click on your own buddy.
-- Mr. Walrus's words always have his own lettering: `ui/src/walrus.rs`. Asking him is always in reach, and he gives advice only when asked.
+- Whatever Mr. Walrus says is written in the same lettering as the "Ask Mr. Walrus" button (`ui/src/walrus.rs`). At blackjack that button is always in reach on your turn, and it alone gives advice on your best move.
 - A chip dragged to the dealer is a tip.
 
 ## The end of a round
