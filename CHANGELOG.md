@@ -40,6 +40,7 @@ Semantic Versioning.
 - **Build on the Minecraft island** while the pack downloads: left click breaks a block, right click places it, middle click picks one. The igloo made room, and the trees, flag and fire are blocks too.
 
 ### Fixed
+- A buddy could go missing after the window was resized; it stays now.
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
 - The sharp crack in Igloo 21's room sound and in the campfire on Home is gone. The rest of the fire sounds as it did.
 - The chips that burst out on a blackjack at Igloo 21 fly every way now, not in two clumps.
