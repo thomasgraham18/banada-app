@@ -10,6 +10,9 @@ Semantic Versioning.
 ### Changed
 - Igloo 21: the Rules list the keys at the solo and friends' tables.
 
+### Fixed
+- Igloo 21: your own chip stack stays on the felt round the table's curved corners.
+
 ## [0.130.0] - 2026-12-24
 
 <!-- release: big -->
