@@ -126,15 +126,21 @@ pub fn paint_shelved(painter: &Painter, rect: Rect, word: &str) -> Option<String
     trophy(word).map(|one| one.words)
 }
 
-/// The name under a trophy on the Collection's shelf, and the line under it.
+/// What a trophy is and how it was earned.
+pub fn told(word: &str) -> Option<String> {
+    trophy(word).map(|one| one.words)
+}
+
+/// The name under a trophy on the Collection's shelf, and the line under it,
+/// which is short enough for a full shelf: `told` says it whole.
 pub fn named(word: &str) -> Option<(&'static str, &'static str)> {
     let one = trophy(word)?;
     let special = match word {
-        TUSK => Some(("Lucky Tusk", "Last Hold'em game")),
-        NIGHT_CROWN => Some(("Night Crown", "Last Game Night")),
-        EVERY_FRIEND => Some(("Every friend", "Beat them all")),
-        EVERY_GAME => Some(("Every game", "Won at each")),
-        THREE_NIGHTS => Some(("Three Nights", "Won three")),
+        TUSK => Some(("Lucky Tusk", "Last win")),
+        NIGHT_CROWN => Some(("Night Crown", "Last win")),
+        EVERY_FRIEND => Some(("Every friend", "All beaten")),
+        EVERY_GAME => Some(("Every game", "All won")),
+        THREE_NIGHTS => Some(("Three Nights", "3 wins")),
         _ => None,
     };
     special.or_else(|| {
@@ -142,9 +148,11 @@ pub fn named(word: &str) -> Option<(&'static str, &'static str)> {
             Some(Metal::Bronze) => "First win",
             Some(Metal::Silver) => "10 wins",
             Some(Metal::Gold) => "50 wins",
-            None => "Won the last one",
+            None => "Last win",
         };
-        Some((lines::title(&one.game)?, how))
+        // Without its "The", so that a long one keeps to two lines.
+        let title = lines::title(&one.game)?;
+        Some((title.strip_prefix("The ").unwrap_or(title), how))
     })
 }
 
@@ -168,7 +176,7 @@ mod tests {
 
     #[test]
     fn a_trophy_has_a_name() {
-        assert_eq!(named("night_crown"), Some(("Night Crown", "Last Game Night")));
+        assert_eq!(named("night_crown"), Some(("Night Crown", "Last win")));
         assert_eq!(named("chess_bronze"), Some((lines::title("chess").unwrap(), "First win")));
         assert_eq!(named("chess_tin"), None);
     }

@@ -22,12 +22,12 @@ use super::{
 use crate::shell::{games::room::shelf as trophies, wrapped::Shelf, Nav};
 
 /// The trophies as things on a shelf, newest first.
-fn trophy_things(holds: &[String]) -> Vec<Thing> {
+pub(super) fn trophy_things(holds: &[String]) -> Vec<Thing> {
     holds
         .iter()
         .filter_map(|word| {
             let (name, under) = trophies::named(word)?;
-            Some(Thing { art: Art::Trophy(word.clone()), name: name.to_owned(), under: under.to_owned(), words: format!("{name}: {under}"), goes: None })
+            Some(Thing { art: Art::Trophy(word.clone()), name: name.to_owned(), under: under.to_owned(), words: trophies::told(word)?, goes: None })
         })
         .collect()
 }
@@ -270,14 +270,13 @@ pub(super) fn show(buddy: &BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, s
     let feats = nearest_first(me);
     let gap = 80.0;
     let half = (width - gap) / 2.0;
-    // Half each, or by what stands on them where a half takes a second shelf.
-    let crowded = !small && [won.len(), kept.len()].iter().any(|n| shelves::split(half, *n).1 > 1);
-    let share = if crowded { (won.len() as f32 / (won.len() + kept.len()) as f32).clamp(0.35, 0.65) } else { 0.5 };
-    let (won_wide, kept_wide) = if small { (width, width) } else { ((width - gap) * share, (width - gap) * (1.0 - share)) };
-    let (won_words, kept_words) = (shelves::words(ui, fit, won_wide, &won), shelves::words(ui, fit, kept_wide, &kept));
-    let won_tall = shelves::height(won_wide, won.len(), PICTURE, won_words);
-    let kept_tall = shelves::height(kept_wide, kept.len(), PICTURE, kept_words);
-    let shelf_tall = if small { won_tall + SECTION + UNDER_HEADING + kept_tall } else { won_tall.max(kept_tall) };
+    // One under the other where a half would crowd them.
+    let stacked = small || [&won, &kept].iter().any(|things| shelves::crowded(ui, fit, half, things));
+    let wide = if stacked { width } else { half };
+    let (won_words, kept_words) = (shelves::words(ui, fit, wide, &won), shelves::words(ui, fit, wide, &kept));
+    let won_tall = shelves::height(wide, won.len(), PICTURE, won_words);
+    let kept_tall = shelves::height(wide, kept.len(), PICTURE, kept_words);
+    let shelf_tall = if stacked { won_tall + SECTION + UNDER_HEADING + kept_tall } else { won_tall.max(kept_tall) };
 
     let fits = (width / 145.0) as usize;
     let hat_columns = if fits >= hats.len() { hats.len() } else { fits.clamp(2, 4) };
@@ -303,11 +302,11 @@ pub(super) fn show(buddy: &BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, s
 
     // Trophies and keepsakes, side by side or one under the other.
     let top = head + air;
-    let (kx, ky) = if small { (0.0, top + UNDER_HEADING + won_tall + SECTION) } else { (won_wide + gap, top) };
+    let (kx, ky) = if stacked { (0.0, top + UNDER_HEADING + won_tall + SECTION) } else { (wide + gap, top) };
     heading(ui, fit, 0.0, top, kit::accent(), "Trophies");
     heading(ui, fit, kx, ky, kit::accent(), "Keepsakes");
-    let mut nav = shelves::show(ui, fit, 0.0, top + UNDER_HEADING, won_wide, PICTURE, kit::pal::amber(), won, "Win a game with friends and it stands here.");
-    let chosen = shelves::show(ui, fit, kx, ky + UNDER_HEADING, kept_wide, PICTURE, kit::pal::violet(), kept, "What you are given and build together is kept here.");
+    let mut nav = shelves::show(ui, fit, 0.0, top + UNDER_HEADING, wide, PICTURE, kit::pal::amber(), won, "Win a game with friends and it stands here.");
+    let chosen = shelves::show(ui, fit, kx, ky + UNDER_HEADING, wide, PICTURE, kit::pal::violet(), kept, "What you are given and build together is kept here.");
     nav = chosen.or(nav);
     let mut y = top + UNDER_HEADING + shelf_tall + SECTION + air;
 

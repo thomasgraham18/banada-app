@@ -837,6 +837,25 @@ pub fn tall(d: &Dressed) -> f32 {
     tall
 }
 
+/// How far it reaches to the left and to the right of its feet, looking to the
+/// right, with all it wears, in squares.
+pub fn wide(d: &Dressed) -> (f32, f32) {
+    static KNOWN: LazyLock<Mutex<HashMap<String, (f32, f32)>>> = LazyLock::new(Default::default);
+    let who = who(d);
+    if let Some(wide) = KNOWN.lock().get(&who) {
+        return *wide;
+    }
+    const SIDE: u32 = 72;
+    let wide = picture(d, SIDE, false, None).map_or((0.5, 0.5), |(rgba, square)| {
+        let solid = rgba.as_chunks::<4>().0.iter().enumerate().filter(|(_, p)| p[3] > 60).map(|(i, _)| i as u32 % SIDE);
+        let (first, last) = solid.fold((SIDE / 2, SIDE / 2), |(a, b), x| (a.min(x), b.max(x)));
+        let middle = SIDE as f32 / 2.0;
+        ((middle - first as f32) / square, (last as f32 + 1.0 - middle) / square)
+    });
+    KNOWN.lock().insert(who, wide);
+    wide
+}
+
 /// Where a place on it is in its square (0 to 1), standing still.
 pub(crate) fn spot(d: &Dressed, name: &str) -> Option<[f32; 2]> {
     let f = figure(d)?;

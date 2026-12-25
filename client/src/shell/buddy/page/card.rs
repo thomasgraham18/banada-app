@@ -118,13 +118,20 @@ fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, ground: Pos2, ful
         }
     };
     extra(true);
+    // A parcel and the lantern stand further back in the room, clear of the
+    // buttons at its front.
+    let back = matches!(buddy.mood, Mood::Update(_) | Mood::ServerAsleep);
+    let prop = |up: f32| paint_prop(painter, buddy.mood, buddy.visitor.as_ref(), ground - vec2(0.0, up), size, (size / 126.0).max(0.8), false);
+    if back && !asleep {
+        prop((full * 0.17).max(30.0));
+    }
     art::paint_stage(painter, d, standing(d, pos2(ground.x + act.x, ground.y - act.lift), size), full, pose, alive(ui, d, moves));
     extra(false);
     if buddy.jams() {
         jam::paint_notes(painter, d, ground, size, moves.then_some(time));
     }
     // Asleep, the card itself draws the Zs.
-    if !asleep {
-        paint_prop(painter, buddy.mood, buddy.visitor.as_ref(), ground, size, (size / 126.0).max(0.8), false);
+    if !asleep && !back {
+        prop(0.0);
     }
 }

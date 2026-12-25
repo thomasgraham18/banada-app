@@ -76,10 +76,19 @@ pub(super) fn away(next: Stage, days: u32, points: u32) -> String {
     }
 }
 
-/// "The walk to elder", or where it has got to.
+/// "The walk to elder", or where it has got to: what its kind
+/// is called then, as under the stage itself.
 pub(super) fn walk_words(d: &Dressed) -> String {
     match d.stage.next() {
-        Some(next) => format!("The walk to {}", next.label().to_lowercase()),
+        Some(next) => {
+            let name = d.stage_name(next);
+            match name.split_once(' ') {
+                Some(("Elder", _)) => "The walk to elder".to_owned(),
+                // "a young Fenrir": only its first word is made small.
+                Some((age, kind)) => format!("The walk to a {} {kind}", age.to_lowercase()),
+                None => format!("The walk to {}", name.to_lowercase()),
+            }
+        }
         None => "All grown up".to_owned(),
     }
 }

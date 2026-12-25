@@ -1703,7 +1703,7 @@ fn paint_prop(painter: &egui::Painter, mood: Mood, visitor: Option<&Friend>, gro
             painter.galley(pos2(x + 2.0 * k, ground - 88.0 * k - galley.size().y), galley, kit::pal::muted());
         }
         Mood::Update(_) => {
-            art::paint_parcel(painter, Rect::from_min_size(pos2(x + 33.0 * k, ground - 32.0 * prop), Vec2::splat(40.0 * prop)));
+            kit::sticker::stand(painter, pos2(x + 33.0 * k + 20.0 * prop, ground + 8.0 * prop), 44.0 * prop, kit::sticker::Sticker::SignFiles, Pose::default());
         }
         Mood::FriendIn => {
             let pal = arrived(visitor);
@@ -1711,7 +1711,7 @@ fn paint_prop(painter: &egui::Painter, mood: Mood, visitor: Option<&Friend>, gro
             art::paint_buddy(painter, &pal, foot, 64.0 * k, Pose::default());
         }
         Mood::ServerAsleep => {
-            art::paint_lantern(painter, Rect::from_min_size(pos2(x + 33.0 * k, ground - 39.0 * prop), vec2(34.0, 48.0) * prop));
+            kit::sticker::stand(painter, pos2(x + 33.0 * k + 17.0 * prop, ground + 9.0 * prop), 54.0 * prop, kit::sticker::Sticker::Lantern, Pose::default());
         }
         Mood::Broke => {
             let galley = painter.layout_no_wrap("!".to_owned(), kit::mono((11.0 * prop).max(9.0)), kit::pal::amber());

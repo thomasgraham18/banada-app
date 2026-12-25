@@ -70,7 +70,14 @@ fn the_stages_behind_and_ahead_follow_the_card() {
     assert_eq!(walk::behind_it(Stage::Grown), [Stage::Hatchling, Stage::Fledgling]);
     assert_eq!(walk::behind_it(Stage::Elder).len(), 3);
     assert_eq!(walk::walk_words(&dressed(Stage::Grown)), "The walk to elder");
+    assert_eq!(walk::walk_words(&dressed(Stage::Fledgling)), format!("The walk to a grown {}", dressed(Stage::Grown).stage_name(Stage::Grown).split_once(' ').unwrap().1));
     assert_eq!(walk::walk_words(&dressed(Stage::Elder)), "All grown up");
+    // The same word as under the stage itself, which not every kind shares.
+    for &species in Species::ALL {
+        let d = Dressed { buddy: Buddy { species, ..dressed(Stage::Hatchling).buddy }, ..dressed(Stage::Hatchling) };
+        let said = walk::walk_words(&d).to_lowercase();
+        assert!(said.ends_with(&d.stage_name(Stage::Fledgling).to_lowercase()), "{species:?}: {said}");
+    }
     // Elder only takes time; the ones before it count points.
     assert_eq!(walk::away(Stage::Elder, 41, 500), "In 139 days");
     assert_eq!(walk::away(Stage::Fledgling, 2, 25), "35 points to go");
@@ -112,7 +119,7 @@ fn a_visit_is_told_in_a_line() {
 #[test]
 fn shelves_take_what_does_not_fit_onto_the_next() {
     assert_eq!(shelves::split(1010.0, 4), (4, 1));
-    assert_eq!(shelves::split(1010.0, 14), (10, 2));
+    assert_eq!(shelves::split(1010.0, 14), (9, 2));
     assert_eq!(shelves::split(1010.0, 0), (1, 1));
     assert!(shelves::height(1010.0, 14, 140.0, 80.0) > shelves::height(1010.0, 4, 140.0, 80.0));
     assert!(shelves::height(1010.0, 0, 140.0, 80.0) < shelves::height(1010.0, 4, 140.0, 80.0));
@@ -130,6 +137,24 @@ fn no_word_on_a_shelf_is_broken() {
         let size = shelves::name_size(ui, fit, each, &things);
         let word = ui.painter().layout_no_wrap("lighthouse".into(), fit.font(kit::text_strong, size), egui::Color32::WHITE);
         assert!(word.size().x <= fit.len(each - 8.0), "{} in {}", word.size().x, fit.len(each));
+    });
+}
+
+/// A full shelf stays easy to read: one short line under each trophy.
+#[test]
+fn a_full_trophy_shelf_isnt_cramped() {
+    let all = ["night_crown", "tusk", "fourinarow", "fourinarow_gold", "board", "chess_bronze", "dice_silver", "every_friend", "every_game", "three_nights"];
+    let things = collection::trophy_things(&all.map(str::to_owned));
+    assert_eq!(things.len(), all.len());
+    crate::shell::sizes::named(egui::vec2(1720.0, 1300.0), |ui| {
+        let fit = Fit { origin: egui::Pos2::ZERO, k: 0.9 };
+        // The least room one gets.
+        let each = shelves::LEAST;
+        let size = shelves::name_size(ui, fit, each, &things);
+        for one in &things {
+            assert_eq!(fit.second_line(ui.painter(), kit::text, 19.0, each - 8.0, &one.under), 0.0, "{}", one.under);
+            assert!(fit.second_line(ui.painter(), kit::text_strong, size, each - 8.0, &one.name) < size * 1.9, "{}", one.name);
+        }
     });
 }
 
@@ -318,6 +343,29 @@ fn a_skin_is_a_secret_until_it_is_open() {
     }
     let elder = |look, night| Dressed { look, night, ..dressed(Stage::Elder) }.age_name();
     assert_eq!(elder(1, true), elder(0, false), "a skin never names itself");
+}
+
+/// Every animal at every age, and what stands beside it, inside its card.
+#[test]
+fn a_mood_never_cuts_its_buddy_off() {
+    let pal = (0.6, 0.4);
+    for &species in Species::ALL {
+        for stage in Stage::ALL {
+            let d = Dressed { buddy: Buddy { species, ..dressed(stage).buddy }, ..dressed(stage) };
+            let own = about::drawn_wide(&d);
+            for mood in about::MOODS {
+                for (wide, high) in [(180.0, 230.0), (250.0, 250.0), (300.0, 324.0)] {
+                    let at = about::Placed::new(mood, wide, high, own, pal, d.relative_size().clamp(0.68, 1.0));
+                    let said = format!("{species:?} {stage:?} {mood:?} {wide}: {at:?}");
+                    assert!(at.foot - at.size * own.0 >= 0.0, "{said}");
+                    assert!(at.foot + at.size * own.1 <= wide, "{said}");
+                    if at.prop > 0.0 {
+                        assert!(at.beside > at.foot && at.beside + at.prop * 0.3 <= wide, "{said}");
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// One open and the next for sale, two, and all three.

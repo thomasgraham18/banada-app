@@ -17,7 +17,7 @@ use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Painter, Rect, 
 use crate::shell::{games, Nav};
 
 /// A thing's least share of the width, and the gap to the shelf below, in units.
-const LEAST: f32 = 98.0;
+pub(super) const LEAST: f32 = 104.0;
 const BETWEEN: f32 = 20.0;
 /// How tall a shelf with nothing on it is: just its words.
 const EMPTY: f32 = 70.0;
@@ -89,11 +89,24 @@ pub(super) fn split(width: f32, count: usize) -> (usize, usize) {
 }
 
 /// How big the names on shelves with `each` units a thing are: all alike, and
-/// so small that no word of them has to break.
+/// so small that no word of them has to break and none takes a third line.
 pub(super) fn name_size(ui: &egui::Ui, fit: Fit, each: f32, things: &[Thing]) -> f32 {
     let wide = |word: &str| ui.painter().layout_no_wrap(word.to_owned(), fit.font(text_strong, NAME_SIZE), Color32::WHITE).size().x / fit.k;
     let widest = things.iter().flat_map(|one| one.name.split(' ')).map(wide).fold(1.0, f32::max);
-    NAME_SIZE * ((each - 10.0) / widest).clamp(0.7, 1.0)
+    let mut size = NAME_SIZE * ((each - 10.0) / widest).clamp(0.7, 1.0);
+    let three = |size: f32| things.iter().any(|one| fit.second_line(ui.painter(), text_strong, size, each - 8.0, &one.name) > size * 1.9);
+    while size > NAME_SIZE * 0.75 && three(size) {
+        size -= 0.5;
+    }
+    size
+}
+
+/// Is `width` too narrow for them: a second shelf, or lines under them that
+/// keep breaking?
+pub(super) fn crowded(ui: &egui::Ui, fit: Fit, width: f32, things: &[Thing]) -> bool {
+    let (per, shelves) = split(width, things.len());
+    let breaks = |one: &&Thing| fit.second_line(ui.painter(), text, UNDER_SIZE, width / per as f32 - 8.0, &one.under) > 0.0;
+    shelves > 1 || things.iter().filter(breaks).count() > 1
 }
 
 /// How far under its line the words on a shelf reach.
