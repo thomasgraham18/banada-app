@@ -482,6 +482,7 @@ impl Heap {
                 .fold(left, f32::max)
                 .min(self.walls.tidy);
             let mut x = left + d * 0.55 + if row % 2 == 1 { d * 0.2 } else { 0.0 };
+            let mut laid = false;
             while x <= right - d * 0.5 && slots.len() < want {
                 // By a round corner the row starts further in.
                 let at = pos2(x, y);
@@ -494,12 +495,17 @@ impl Heap {
                     pos2(x - d * 0.5, y - d * 1.3),
                     pos2(x + d * 0.5, y + d * 0.4),
                 );
-                if !self.walls.off.iter().any(|r| r.intersects(covers)) {
-                    slots.push(pos2(x, y));
+                if self.walls.off.iter().any(|r| r.intersects(covers)) {
+                    // Past what is in the way, not a whole pile further on.
+                    x += 2.0;
+                    continue;
                 }
+                slots.push(pos2(x, y));
+                laid = true;
                 x += d * 1.3;
             }
-            (y, row) = (y - d * 1.16, row + 1);
+            // A row that found no room closes up to the next height that does.
+            (y, row) = if laid { (y - d * 1.16, row + 1) } else { (y - 4.0, row) };
         }
         if slots.is_empty() {
             slots.push(self.walls.inside(pos2(left, low), d, full));

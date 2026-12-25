@@ -10,7 +10,7 @@ use super::heap::{outline, Heap, Loose, Walls};
 use super::stack::counts;
 use crate::services::chip_sounds::{handled, Handling};
 use crate::shell::games::full_table::{chips, draw, ice, Place, Places, Scene};
-
+use crate::shell::games::full_table::HandAt;
 
 /// Your part of the felt, in the table's units: everything left of the bets and
 /// the buttons, and across the top to your cards.
@@ -71,16 +71,46 @@ fn walls(places: &Places, friends: bool) -> Walls {
             ring - vec2(r * 2.65, r * 2.3),
             ring + vec2(r * 2.65, r),
         ));
+        // The left hand's cards: five of them, and split in two. (Three or four
+        // splits reach over the whole column.)
+        off.push(left_cards(places));
         // Its first arc's word lies out past that, and fire with it.
         let word = super::super::spot::name_box(places, ring, 0, "Pairs");
         off.push(word.expand2(vec2(places.pick(12.0, 8.0), places.pick(6.0, 4.0))));
     }
+    let mut tidy = wide.max(left + 80.0);
+    // A tall window leaves a column one pile wide beside the bets, and most of
+    // it under the left hand's cards. Under the bets, the felt as far as the
+    // chips and keys is yours too.
+    if !friends && tidy - left < p(200.0, 150.0) {
+        let keys = places.rack_buttons().iter().map(|k| k.left()).chain((0..places.chips).map(|i| places.rack_chip(i).x - places.rack_d / 2.0)).fold(f32::MAX, f32::min);
+        let under = Rect::from_min_max(pos2(left, places.spot + places.r), pos2((keys - p(14.0, 10.0)).max(tidy), foot));
+        tidy = under.max.x;
+        parts.push(under);
+    }
     Walls {
         parts,
-        tidy: wide.max(left + 80.0),
+        tidy,
         off,
         edge: edge(places),
     }
+}
+
+/// All the felt a hand on the left place may lay its cards and total on.
+fn left_cards(places: &Places) -> Rect {
+    let mut all = Rect::NOTHING;
+    for count in 1..=3u8 {
+        for k in 1..=2u8 {
+            for h in 0..k {
+                let at = HandAt { place: Place::Left, h, k, places: count, count };
+                for i in 0..5 {
+                    all = all.union(places.card(at, 5, i));
+                }
+            }
+        }
+    }
+    // Room for the total on the last card's corner, and between.
+    all.expand2(vec2(places.pick(12.0, 8.0), places.pick(20.0, 14.0)))
 }
 
 /// The Restack button, in the top left of the stack's room at `corner`.
@@ -440,6 +470,47 @@ mod tests {
     }
 
     #[test]
+    fn no_pile_lies_on_the_left_hands_cards_and_no_row_is_missing() {
+        let mut found = Vec::new();
+        for (w, h) in [(960.0, 660.0), (1000.0, 1000.0), (1280.0, 720.0), (1280.0, 960.0), (1366.0, 768.0), (1600.0, 1000.0), (1720.0, 1300.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+            let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(w, h - 36.0)));
+            let d = places.pick(66.0, 46.0) * 0.92;
+            for owns in [1_000, 1_000_000, 1_000_000_000_000u64] {
+                let mut heap = crate::shell::games::full_table::toys::heap::Heap::default();
+                heap.lay(&counts(owns), walls(&places, false), d);
+                let lift = heap.lift();
+                assert!(!heap.piles.is_empty(), "{w}x{h} {owns}");
+                for pile in &heap.piles {
+                    let top = pile.at.y - (pile.chips.len() - 1) as f32 * lift - d * 0.34;
+                    let covers = Rect::from_min_max(pos2(pile.at.x - d * 0.48, top), pos2(pile.at.x + d * 0.48, pile.at.y + d * 0.34));
+                    for k in 1..=2u8 {
+                        for hand in 0..k {
+                            let at = HandAt { place: Place::Left, h: hand, k, places: 1, count: 1 };
+                            for i in 0..5 {
+                                let card = places.card(at, 5, i);
+                                if covers.intersects(card) {
+                                    found.push(format!("{w}x{h} owning {owns}: {covers:?} on a card {card:?} of {k} hands"));
+                                }
+                            }
+                        }
+                    }
+                }
+                let mut rows: Vec<f32> = heap.piles.iter().map(|p| p.at.y).collect();
+                rows.sort_by(f32::total_cmp);
+                rows.dedup_by(|a, b| (*a - *b).abs() < 1.0);
+                for two in rows.windows(2) {
+                    // A word may stand between two rows; a whole pile's room may not.
+                    if two[1] - two[0] > d * 2.3 {
+                        found.push(format!("{w}x{h} owning {owns}: a hole from {} to {}, d {d}, {} piles", two[0], two[1], heap.piles.len()));
+                    }
+                }
+                
+            }
+        }
+        assert!(found.is_empty(), "{}", found.join("\n"));
+    }
+
+    #[test]
     fn no_chip_of_your_stack_crosses_the_rim() {
         for (w, h) in [(960.0, 660.0), (1280.0, 720.0), (1366.0, 768.0), (1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
             for friends in [false, true] {
@@ -528,7 +599,7 @@ mod tests {
     fn clicking_a_flipped_chip_keeps_it_up() {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
-        let places = Places::new(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0)));
+        let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0)));
         let mut scene = Scene::default();
         let mut time = 100.0;
         let mut frame = |scene: &mut Scene, events: Vec<Event>| {
