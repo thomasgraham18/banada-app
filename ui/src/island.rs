@@ -76,7 +76,7 @@ impl View {
 }
 
 /// The middle of the top of the block `high - 1` in column (x, y).
-fn at(x: usize, y: usize, high: f32) -> Pos2 {
+pub fn at(x: usize, y: usize, high: f32) -> Pos2 {
     let (x, y) = (x as f32, y as f32);
     ORIGIN + vec2((x - y) * HW, (x + y) * HH - high * CH)
 }
@@ -540,6 +540,15 @@ pub struct Heard {
     pub dug: bool,
     pub kind: Kind,
     pub after: f64,
+    /// The blocks already under it: the higher, the higher it sounds.
+    pub high: u8,
+    /// Where across the island: -1 is all the way left, 1 right.
+    pub pan: f32,
+}
+
+/// How far to the side something at `x` (the drawing's points) is heard.
+fn pan(x: f32) -> f32 {
+    ((x - 450.0) / 500.0).clamp(-0.6, 0.6)
 }
 
 /// A chip flying off a dug block.
@@ -712,7 +721,7 @@ impl Isle {
         }
         self.falls.retain(|f| (f.0.x, f.0.y, f.0.level) != (x, y, high - 1));
         self.burst(at(x, y, f32::from(high)), kind.faces()[0], 9, now, moves);
-        Some(Heard { dug: true, kind, after: 0.0 })
+        Some(Heard { dug: true, kind, after: 0.0, high: 0, pan: pan(at(x, y, 0.0).x) })
     }
 
     fn put(&mut self, (x, y): (usize, usize), kind: Kind, things: &[Thing], now: f64, moves: bool) -> Option<Heard> {
@@ -731,7 +740,7 @@ impl Isle {
                 self.burst(foot, rgb(0xdb_eafe), 5, now + after, moves);
             }
         }
-        Some(Heard { dug: false, kind, after })
+        Some(Heard { dug: false, kind, after, high: level, pan: pan(at(x, y, 0.0).x) })
     }
 
     /// One break or one block down, at what is aimed at.
@@ -764,7 +773,7 @@ impl Isle {
             }),
         }?;
         (self.hand, self.used, self.picked) = (Some(kind), true, true);
-        Some(Heard { dug: false, kind, after: 0.0 })
+        Some(Heard { dug: false, kind, after: 0.0, high: 0, pan: pan(p.x) })
     }
 
     /// A button goes down at `p` (the drawing's points).
@@ -786,7 +795,9 @@ impl Isle {
             if !self.picked {
                 (self.hand, self.used) = (Some(kind), true);
             }
-            return Some(Heard { dug: true, kind, after: 0.0 });
+            // A soft rustle, whatever it gives.
+            let kind = if kind == Kind::Lamp { Kind::Earth } else { Kind::Snow };
+            return Some(Heard { dug: true, kind, after: 0.0, high: 0, pan: pan(c.x) });
         }
         let heard = self.act(self.land.target(p), right, things, now, moves);
         self.held = Some(Held { right, aim: self.land.target(p), since: now, wait: FIRST_AGAIN });
@@ -1133,7 +1144,7 @@ mod tests {
         let body = tree[0].spot.body(&isle.land).center();
         assert_eq!(isle.over(body, &tree), Some(0));
         let heard = click(&mut isle, Primary, body, &tree).unwrap();
-        assert_eq!((heard.kind, isle.hand, isle.land.blocks()), (Kind::Wood, Some(Kind::Wood), WHOLE));
+        assert_eq!((heard.kind, isle.hand, isle.land.blocks()), (Kind::Snow, Some(Kind::Wood), WHOLE));
         for _ in 0..5 {
             let (x, y) = (4, 1);
             let c = at(x, y, f32::from(isle.land.tall(x, y)));

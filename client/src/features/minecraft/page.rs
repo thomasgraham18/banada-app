@@ -549,7 +549,7 @@ fn isle(show: &mut Show, ui: &mut egui::Ui, place: Rect, fit: Fit, seen: &Seen) 
         let (thing, high) = (&things[n], highs[n]);
         let spot = thing.spot;
         let shaken = island.shaken(&thing.who, now).filter(|_| moves);
-        // Art hops when shaken; what is made of blocks sways.
+        // Art hops when shaken; what is made of blocks bends.
         let hop = shaken.map_or(0.0, |t| {
             let up = if t < 0.6 { 46.0 * (t / 0.6 * std::f32::consts::PI).sin() } else { 14.0 * ((t - 0.6) / 0.4 * std::f32::consts::PI).sin() };
             up * view.k
@@ -559,10 +559,12 @@ fn isle(show: &mut Show, ui: &mut egui::Ui, place: Rect, fit: Fit, seen: &Seen) 
         match &looks[n] {
             &Look::Scenery(mut what) => {
                 if what == Sticker::BlockFireA && moves {
-                    what = [Sticker::BlockFireA, Sticker::BlockFireB, Sticker::BlockFireC][(now / FLICKER) as usize % 3];
+                    // Shaken, it burns faster.
+                    let time = now + 0.9 * f64::from(shaken.unwrap_or(0.0));
+                    what = [Sticker::BlockFireA, Sticker::BlockFireB, Sticker::BlockFireC][(time / FLICKER) as usize % 3];
                 }
-                let angle = shaken.map_or(0.0, |t| -(t * 12.1).sin() * 0.07 * (1.0 - t));
-                sticker::place(&painter, rect.center_bottom(), view.k, what, Pose { angle, ..Pose::default() });
+                let lean = shaken.map_or(0.0, |t| (t * 22.0).sin() * 0.07 * (1.0 - t));
+                sticker::bent(&painter, rect.center_bottom(), view.k, what, lean);
                 if thing.gives == Some(Kind::Lamp) {
                     island::halo(&painter, view, spot.ground(high) - vec2(0.0, 14.0), if shaken.is_some() { 150.0 } else { 110.0 }, 0.3);
                 }
