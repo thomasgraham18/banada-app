@@ -125,7 +125,7 @@ impl Bricks {
         let mut paid = None;
         if pays {
             let first = !save.today.brick_first;
-            paid = Some(format!("+{}", words::gain(rules::tap_power(save, stage))));
+            paid = Some(format!("+{}", words::brief(rules::tap_power(save, stage))));
             desk.igloo.update(|s| rules::tap(s, stage));
             self.taps = self.taps.saturating_add(1);
             let burst = !was_on && self.flurry.on();

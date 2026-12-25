@@ -221,8 +221,11 @@ impl Rack {
         // The one main button: filled coral, and it sinks when held.
         let rect = lay.rect(keys.drop);
         let response = press(ui, "drop", rect, "Drop", true);
-        let pointer = response.is_pointer_button_down_on();
-        if pointer && !self.pointed && ui.input(|i| i.pointer.primary_pressed()) {
+        // egui stops counting a press as held once it's too long for a click, so
+        // from there the button itself says whether it's still down.
+        let (went, stays) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down()));
+        let pointer = response.is_pointer_button_down_on() || self.pointed && stays;
+        if pointer && !self.pointed && went {
             self.pointed = true;
             acts.push(Act::Down);
         } else if !pointer && self.pointed {
@@ -256,7 +259,7 @@ impl Rack {
     /// The two numbers, each typed or stepped.
     #[allow(clippy::too_many_arguments)]
     pub fn steps(&mut self, ui: &mut egui::Ui, brush: &Brush, keys: &super::layout::Keys, many: u64, floor: Shells, can: [bool; 4], acts: &mut Vec<Act>) {
-        let many_words = logic::commas(Shells::from(many));
+        let many_words = logic::field_words(Shells::from(many));
         let floor_words = logic::floor_words(floor);
         let exact = if floor.is_zero() { String::new() } else { floor.to_string() };
         let tip = "Scroll, or use the up and down arrows.";
@@ -267,7 +270,10 @@ impl Rack {
         for (i, (step, label, name, less, more, can)) in rows.into_iter().enumerate() {
             let lay = brush.lay;
             let nudge: fn(bool) -> Act = if i == 0 { Act::NudgeMany } else { Act::NudgeFloor };
-            let about = if i == 0 { tip } else { "Auto never takes you below this." };
+            // What the field can't show in full, the tooltip does.
+            let (about, amount, shown) = if i == 0 { (tip, Shells::from(many), &many_words) } else { ("Auto never takes you below this.", floor, &floor_words) };
+            let whole = logic::commas(amount);
+            let about = if amount.is_zero() || *shown == whole { about.to_owned() } else { format!("{whole}. {about}") };
             let all = press(ui, name, lay.rect(step.all()), "", false);
             for (rect, sign, name, can, up) in [(step.less, "\u{2212}", less, can[0], false), (step.more, "+", more, can[1], true)] {
                 let rect = lay.rect(rect);
@@ -280,10 +286,10 @@ impl Rack {
                 let k = lay.u * keys.grown;
                 brush.painter.rect_stroke(rect, 9.0 * k, Stroke::new(1.0, edge.gamma_multiply(alpha)), egui::StrokeKind::Inside);
                 brush.painter.text(rect.center(), egui::Align2::CENTER_CENTER, sign, mono((19.0 * k).max(9.2)), hex(BODY).gamma_multiply(alpha));
-                response.tip(about);
+                response.tip(&about);
             }
             self.wheel(ui, &all, acts, nudge);
-            all.tip(about);
+            all.tip(&about);
             let size = super::brush::font_size(&lay, 15.0 * keys.grown);
             let words = brush.painter.layout_job(kit::spaced_job(&label.to_uppercase(), mono(size), hex(CYAN), 0.12));
             brush.painter.galley(lay.rect(step.label).center() - words.size() / 2.0, words, hex(CYAN));
