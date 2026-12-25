@@ -601,7 +601,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     }
 
     // What is said where the headline goes.
-    let at = places.headline(false);
+    let at = places.headline();
     // A small win counts up in the headline itself; a bigger one has its number.
     let reads = solo.scene.count_reads();
     let small = reads.filter(|r| r.1 == 0).map(|r| r.0);

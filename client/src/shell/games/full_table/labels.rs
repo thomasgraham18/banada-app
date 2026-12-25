@@ -402,9 +402,9 @@ fn headline_id() -> egui::Id {
     egui::Id::unique("full-table-headline")
 }
 
-/// The results line's box, moved under the headline drawn this frame if the
+/// A box of words (the results line, "Fair deal"), moved under the headline drawn this frame if the
 /// two would meet: a long amount makes either of them wide.
-fn clear_of_headline(ui: &egui::Ui, places: &Places, area: Rect) -> Rect {
+pub(in crate::shell::games) fn clear_of_headline(ui: &egui::Ui, places: &Places, area: Rect) -> Rect {
     let frame = ui.ctx().cumulative_frame_nr();
     let head = ui.data(|d| d.get_temp::<(u64, Rect)>(headline_id())).filter(|h| h.0 == frame);
     match head {
@@ -463,7 +463,7 @@ mod tests {
                 for (i, title) in ["You lose", "You win 888.8 quintillion"].into_iter().enumerate() {
                     scene.begin(1.0, false, &[5]);
                     let head = Head::new(title.to_owned(), String::new(), if i == 0 { Tone::Lose } else { Tone::Win });
-                    headline(ui, &places, &mut scene, i as u64, places.headline(false), &head, true);
+                    headline(ui, &places, &mut scene, i as u64, places.headline(), &head, true);
                     log(ui, &places, &[1, -1, 0, 1, -1], "−888.8 quintillion");
                     let drawn = ui.data(|d| d.get_temp::<(u64, Rect)>(headline_id())).map(|h| h.1);
                     let room = places.area(places.log());

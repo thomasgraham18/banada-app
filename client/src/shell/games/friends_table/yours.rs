@@ -216,7 +216,7 @@ impl FriendsTable {
         let now = self.anim.now();
         if let Some((until, title, line)) = self.anim.called.clone().filter(|c| !ended && now < c.0) {
             let head = labels::Head::new(title, line, labels::Tone::Win);
-            labels::headline(ui, p, &mut self.anim.scene, u64::MAX - answer.round, p.headline(true), &head, false);
+            labels::headline(ui, p, &mut self.anim.scene, u64::MAX - answer.round, p.headline(), &head, false);
             ui.ctx().request_repaint_after(Duration::from_secs_f64(until - now));
         }
     }

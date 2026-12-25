@@ -802,10 +802,11 @@ impl Places {
         Rect::from_min_size(pos2(self.cx - w / 2.0, self.yb - h - 6.0), vec2(w, h))
     }
 
-    /// Where a headline's top middle stands: left of him alone, in the middle
-    /// with friends.
-    pub fn headline(&self, friends: bool) -> Pos2 {
-        if friends || self.poker.is_some() {
+    /// Where a headline's top middle stands: left of him, over the felt's rim,
+    /// where no card, total or chip ever lies. (With friends it stood in the
+    /// middle, on top of your cards.) At poker, in the middle.
+    pub fn headline(&self) -> Pos2 {
+        if self.poker.is_some() {
             pos2(self.cx, self.head)
         } else {
             pos2(self.cx - (self.rx * 0.8).min(self.pick(660.0, 420.0)), self.pick(96.0, 56.0))
