@@ -86,6 +86,9 @@ fn hold(t: f32, rise: f32, fall: f32) -> f32 {
     smooth(t / rise) * (1.0 - smooth((t - fall) / (1.0 - fall)))
 }
 
+/// How far from the middle its outer paws stand, of its size.
+const HALF_STANCE: f32 = 0.25;
+
 /// `t` runs 0 to 1. Returns how far it is from its place (in buddy sizes, up
 /// is negative), its pose and what it brought out. `flip`: turned away from
 /// the igloo. It starts and ends standing still.
@@ -171,6 +174,11 @@ pub fn at(habit: u8, t: f32) -> (Vec2, Pose, Option<Extra>) {
             extra = (alpha > 0.0).then_some(Extra::Block { alpha, cut: tap >= 1.5, spark });
         }
         _ => {}
+    }
+    // A tilt turns it about the middle of its feet, which would push the paws of
+    // one side down through the snow it stands on: it comes up by that much.
+    if habit != 8 {
+        shift.y -= HALF_STANCE * pose.angle.sin().abs();
     }
     (shift, pose, extra)
 }
@@ -350,6 +358,16 @@ mod tests {
     use super::*;
 
     const HABITS: std::ops::RangeInclusive<u8> = 1..=9;
+
+    #[test]
+    fn a_tilted_buddy_keeps_its_paws_out_of_the_ground() {
+        for habit in HABITS.filter(|h| *h != 8) {
+            for i in 0..=200 {
+                let (shift, pose, _) = at(habit, i as f32 / 200.0);
+                assert!(shift.y + HALF_STANCE * pose.angle.sin().abs() < 1e-4, "{habit} at {i}: {shift:?}");
+            }
+        }
+    }
 
     #[test]
     fn a_habit_ends_where_it_began() {
