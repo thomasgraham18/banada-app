@@ -119,11 +119,23 @@ struct Voices {
     players: Vec<Player>,
     next: usize,
     take: [usize; Cue::ALL.len()],
+    chips: super::chip_sounds::Maker,
     /// The decoded takes at the volume they were last asked for.
     made: Vec<(Take, Arc<Song>)>,
 }
 
 impl Voices {
+    /// Play a made sound on the next player in turn.
+    fn send(&mut self, song: &Arc<Song>) {
+        if self.players.len() < VOICES {
+            self.players.extend(Player::open());
+        }
+        if !self.players.is_empty() {
+            self.next = (self.next + 1) % self.players.len();
+            self.players[self.next].play(song, 0.0);
+        }
+    }
+
     fn play(&mut self, cue: Cue, notch: u8, igloo: bool) {
         if self.players.len() < VOICES {
             self.players.extend(Player::open());
@@ -167,6 +179,36 @@ thread_local! {
     // The UI thread's alone: tables are drawn and ticked there.
     static QUEUE: RefCell<Queue> = RefCell::default();
     static PLAYING: RefCell<Voices> = RefCell::default();
+    /// Knocks on the felt, not yet played: hertz and how loud.
+    static KNOCKS: RefCell<Vec<(f32, f32)>> = RefCell::default();
+}
+
+/// A knock on the felt: a note falling to `pitch` hertz. Made here and not
+/// recorded, as the page the owner approved made it.
+pub fn knock(pitch: f32, loud: f32) {
+    KNOCKS.with_borrow_mut(|k| {
+        if k.len() < 4 {
+            k.push((pitch, loud));
+        }
+    });
+}
+
+/// The knock's sound: from 1.8 times the note down to it in 50 ms, dying away
+/// over 240.
+fn thud(pitch: f32, loud: f32) -> Song {
+    const RATE: u32 = 44_100;
+    let mut phase = 0.0f32;
+    let pcm = (0..RATE / 4)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let hertz = pitch * 1.8f32.powf(1.0 - (t / 0.05).min(1.0));
+            phase += std::f32::consts::TAU * hertz / RATE as f32;
+            // Two milliseconds in, so that it starts without a click.
+            let fade = (t / 0.002).min(1.0) * (0.001f32 / loud).powf((t / 0.24).min(1.0));
+            (phase.sin() * loud * fade * f32::from(i16::MAX)) as i16
+        })
+        .collect();
+    Song { pcm, rate: RATE, channels: 1 }
 }
 
 /// Something happens on a table at egui's time `at`.
@@ -179,6 +221,20 @@ pub fn play(cue: Cue, at: f64) {
 pub fn tick(ctx: &egui::Context, notch: Option<u8>, igloo: bool) {
     let now = ctx.input(|i| i.time);
     let (ready, next) = QUEUE.with_borrow_mut(|q| q.take(now));
+    let knocks = KNOCKS.take();
+    let handled = super::chip_sounds::take();
+    if let Some(notch) = notch {
+        PLAYING.with_borrow_mut(|v| {
+            for (pitch, loud) in knocks {
+                let loud = (loud * LIFT * level(notch) / level(USUAL_NOTCH)).min(0.9);
+                v.send(&Arc::new(thud(pitch, loud)));
+            }
+            for (what, count, force) in handled {
+                let song = v.chips.make(what, count, force, igloo_gain(Cue::Bet, notch));
+                v.send(&Arc::new(song));
+            }
+        });
+    }
     if let Some(notch) = notch {
         PLAYING.with_borrow_mut(|v| ready.into_iter().for_each(|cue| v.play(cue, notch, igloo)));
     }
@@ -230,5 +286,14 @@ mod tests {
         assert_eq!(queue.take(1.0), (vec![Cue::Bet], Some(2.0)));
         // Long past: dropped, not played late.
         assert_eq!(queue.take(9.0), (vec![], None));
+    }
+
+    #[test]
+    fn a_knock_is_short_and_never_clips() {
+        let song = thud(110.0, 0.9);
+        assert!((song.seconds() - 0.25).abs() < 0.001);
+        assert_eq!(song.pcm[0], 0);
+        assert!(song.pcm.iter().all(|&s| s.unsigned_abs() < 30_000));
+        assert!(song.pcm[song.pcm.len() - 200..].iter().all(|&s| s.unsigned_abs() < 100), "it dies away");
     }
 }
