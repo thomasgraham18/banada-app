@@ -56,3 +56,22 @@ fn no_way_of_dressing_one_leaves_it_to_the_processor() {
     assert!(drawn > 1000, "only {drawn} tried");
     assert!(left.is_empty(), "drawn on the processor: {} of {drawn}, first {:?}", left.len(), &left[..left.len().min(5)]);
 }
+
+/// A sign's face shows all of the head: no wing or hat is cut off flat.
+#[test]
+fn a_head_on_a_sign_is_never_cut_off() {
+    const SIDE: usize = 64;
+    for &species in Species::ALL {
+        for &stage in &Stage::ALL {
+            let mut d = Dressed::plain(banada_core::buddy::Buddy { species, ..banada_core::buddy::Buddy::of("test") });
+            d.stage = stage;
+            let hats = if stage == Stage::Hatchling { &Hat::ALL[..0] } else { &Hat::ALL[..] };
+            for hat in std::iter::once(None).chain(hats.iter().copied().map(Some)) {
+                d.hat = hat;
+                let Some(rgba) = head_whole(&d, SIDE as u32) else { continue };
+                let [left, top, right, bottom] = solid(&rgba, SIDE).unwrap();
+                assert!(left > 0 && top > 0 && right < SIDE && bottom < SIDE, "{species:?} {stage:?} {hat:?}: {left},{top} to {right},{bottom}");
+            }
+        }
+    }
+}

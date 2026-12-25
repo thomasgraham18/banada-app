@@ -70,6 +70,14 @@ pub struct Seen<'a> {
 /// What Mr. Walrus says of the village's lantern.
 const WHO_HUNG_IT: &str = "No idea who hung that. I do know it stays lit. Don't ask how I know.";
 
+/// What Home writes over the village: each tells where it is by this name.
+pub const WORDS: [&str; 3] = ["home heading", "home news", "home arrange button"];
+
+/// Note where one of `WORDS` is.
+pub fn keep_clear(ui: &egui::Ui, what: &'static str, rect: Rect) {
+    ui.data_mut(|d| d.insert_temp(egui::Id::unique(what), rect));
+}
+
 fn who_hung_it(ui: &egui::Ui, lamp: Rect) {
     let response = ui.interact(lamp, ui.scope_id().with("lantern"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Lantern"));
@@ -269,6 +277,11 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     // While arranging, only the yard answers.
     let still = arranging.is_none() && picture.is_none();
     let mut nav = if picture.is_none() { sites::after(ui, raising, &placed, can_go && still) } else { None };
+    // What the buddy's words must not cover: the names, the friends, the page's
+    // sign, and the words and button the page puts over the village.
+    let mut signs = friends::kept_clear(&in_village, &placed);
+    signs.push(layout.sign());
+    signs.extend(ui.data(|d| WORDS.map(|what| d.get_temp::<Rect>(egui::Id::unique(what)))).into_iter().flatten());
     let mut clicked = friends::after(ui, in_village, &places, &placed, still);
     if still {
         who_hung_it(ui, lamp.translate(frame.depth.at(lamp.center().y)));
@@ -316,7 +329,7 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     let igloo_box = banada_ui::buddy::igloo_box(home);
     match &mut arranging {
         Some(arranging) => nav = arrange::show(ui, arranging, &yard, &things, layout, &placed, can_go).or(nav),
-        None => nav = buddy.after_home(ui, settings, &door, moment, keeper, layout.scene, layout.sign(), igloo_box).or(nav),
+        None => nav = buddy.after_home(ui, settings, &door, moment, keeper, layout.scene, &signs, igloo_box).or(nav),
     }
     buddy.arranging = arranging;
     buddy.village = view;

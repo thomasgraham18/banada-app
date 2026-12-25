@@ -8,8 +8,9 @@ use banada_ui::{
     buddy as art,
     scene::{self, Layout, Placed, Plate, Plot, Shown, Stage},
     sprite::Pose,
-    village_art,
+    village_art::{self, Piece},
 };
+use banada_core::village::Decor;
 use eframe::egui::{self, pos2, vec2, Color32, CursorIcon, Painter, Pos2, Rect, RichText, Sense};
 
 use super::super::{aura_time, lineup, standing, village_row};
@@ -169,7 +170,7 @@ pub(super) fn add<'a>(ui: &egui::Ui, stage: &mut Stage<'a>, painter: &Painter, w
     plate.away = !place.here;
     plate.live = place.here && place.doing().is_some();
     (plate.lead, plate.tail) = (marks.lead(), marks.tail());
-    let plate = stage.plate(stage.roof(plot), plate);
+    let plate = stage.plate(name_at(stage.roof(plot), house, &place.spot), plate);
     Person { who, body: Some(body), plate, marks }
 }
 
@@ -178,13 +179,31 @@ fn mounted<'a>(stage: &mut Stage<'a>, plot: Plot, house: Rect, place: &'a lineup
     if !place.spot.iter().any(|d| d.on_igloo()) {
         return;
     }
-    let width = house.width() * 0.9;
-    let over = Rect::from_min_size(pos2(house.center().x - width / 2.0, house.bottom() - width * 44.0 / 84.0), vec2(width, width * 44.0 / 84.0));
+    let over = over(house);
     let time = stage.time.filter(|_| place.here);
     stage.add(plot.igloo.moved(0.0, 1.0), move |painter| {
         // A friend's finishes aren't known: theirs are plain.
         village_row::paint_mounted(painter, &place.spot, over, place.here, time, &Default::default());
     });
+}
+
+/// Where a friend's little igloo is drawn over, for what is mounted on it.
+fn over(house: Rect) -> Rect {
+    let width = house.width() * 0.9;
+    Rect::from_min_size(pos2(house.center().x - width / 2.0, house.bottom() - width * 44.0 / 84.0), vec2(width, width * 44.0 / 84.0))
+}
+
+/// Where a friend's name goes: `roof`, or higher, over all of what stands on
+/// their roof.
+fn name_at(roof: Pos2, house: Rect, spot: &[Decor]) -> Pos2 {
+    let on = spot.iter().flat_map(|d| match d {
+        Decor::Chimney => &[Piece::Pipe][..],
+        Decor::Vane => &[Piece::VanePost, Piece::Fish],
+        Decor::Window => &[Piece::Window { lit: true }],
+        _ => &[],
+    });
+    let top = on.filter_map(|piece| village_art::mounted_top(*piece, over(house))).fold(f32::INFINITY, f32::min);
+    pos2(roof.x, roof.y.min(top - house.width() * 0.05))
 }
 
 /// The player's own name over their igloo, `at`.
@@ -239,6 +258,12 @@ fn set_apart(hits: &mut [Rect]) {
 pub(super) fn names(people: &[Person], placed: &[Placed]) -> Vec<Rect> {
     let theirs = people.iter().filter(|p| p.body.is_some());
     theirs.filter_map(|p| placed.get(p.plate)).map(|on| on.rect).filter(Rect::is_positive).collect()
+}
+
+/// Where they and their names are, for what must not lie on them.
+pub(super) fn kept_clear(people: &[Person], placed: &[Placed]) -> Vec<Rect> {
+    let bodies = people.iter().filter_map(|p| p.body);
+    placed.iter().map(|on| on.rect).chain(bodies).filter(Rect::is_positive).collect()
 }
 
 /// Marks, and with `clicks` the clicks and what pointing tells. Returns the key
@@ -312,5 +337,34 @@ pub(super) fn baubles(painter: &Painter, tree: Rect, places: &[lineup::Place]) {
         let k = tree.width() / 90.0;
         painter.circle_filled(at, 2.6 * k, glow(place).gamma_multiply(0.3));
         painter.circle_filled(at, 1.4 * k, glow(place));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// At any size, the name is over everything that stands on the roof.
+    #[test]
+    fn a_name_is_over_what_is_on_the_roof() {
+        for wide in [40.0, 90.0, 160.0, 400.0] {
+            let house = Rect::from_min_size(pos2(100.0, 200.0), vec2(wide, wide * 0.6));
+            // Where the name went before: just over the dome.
+            let roof = pos2(house.center().x, house.top() - 8.0);
+            assert_eq!(name_at(roof, house, &[]), roof);
+            for d in [Decor::Chimney, Decor::Vane, Decor::Window] {
+                let name = name_at(roof, house, &[d]);
+                let pieces = [Piece::Pipe, Piece::VanePost, Piece::Fish, Piece::Window { lit: true }];
+                let mine: &[Piece] = match d {
+                    Decor::Chimney => &pieces[..1],
+                    Decor::Vane => &pieces[1..3],
+                    _ => &pieces[3..],
+                };
+                for piece in mine {
+                    let top = village_art::mounted_top(*piece, over(house)).unwrap();
+                    assert!(name.y < top, "{d:?} {wide}");
+                }
+            }
+        }
     }
 }

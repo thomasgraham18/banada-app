@@ -136,7 +136,7 @@ impl<'a> Stage<'a> {
     /// on top, under it.
     pub fn home_name(&self, star: bool) -> Pos2 {
         let top = self.home_top();
-        self.layout.to_screen(Group::Yard, places::HOME.x, top - if star { 32.0 } else { 8.0 })
+        self.layout.to_screen(Group::Yard, places::HOME.x, top - if star { 42.0 } else { 8.0 })
     }
 
     /// A set of the Snow Market's lights over the dome, in the finish `coat`.

@@ -44,6 +44,12 @@ Semantic Versioning.
 ### Fixed
 - At the two loudest volume settings a huge win could crackle. It stays clean now.
 - A buddy could go missing after the window was resized; it stays now.
+- The bar across the top writes every place's name in every window, the smallest one too.
+
+### Fixed
+- A buddy's ribbon aura no longer ends in a straight edge beside its face.
+- On Home, what your buddy says no longer lies over a name, a sign or a face.
+- On Home, names no longer cover the weather vane, the chimney or the star on a roof.
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
 - The sharp crack in Igloo 21's room sound and in the campfire on Home is gone. The rest of the fire sounds as it did.
 - The chips that burst out on a blackjack at Igloo 21 fly every way now, not in two clumps.

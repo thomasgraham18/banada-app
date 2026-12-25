@@ -63,6 +63,16 @@ pub(super) fn wants(ui: &egui::Ui, sizes: &Sizes, save: &IglooSave) -> f32 {
     shell_wide(sizes.shell) + sizes.gap + number.size().x
 }
 
+/// The width the whole row takes: the number and the treats beside it.
+pub(super) fn whole(ui: &egui::Ui, sizes: &Sizes, save: &IglooSave) -> f32 {
+    wants(ui, sizes, save) + before(sizes, &Treats::lay(ui, sizes, save))
+}
+
+/// What the treats add to the row: twice the space before the shell.
+fn before(sizes: &Sizes, treats: &Treats) -> f32 {
+    treats.wide() + sizes.gap * 2.6
+}
+
 /// One line of the purse's capitals or sentences, no wider than `room`.
 fn line(ui: &egui::Ui, sizes: &Sizes, room: f32, words: &str, color: Color32) -> Arc<Galley> {
     fit::line(ui.painter(), room, LEAST_TEXT, sizes.label.clone(), sizes.spacing, color, words)
@@ -160,9 +170,10 @@ fn row(ui: &mut egui::Ui, rect: Rect, sizes: &Sizes, shells: &Rolled, save: &Igl
     let (right, middle) = (rect.right(), rect.center().y);
     let shell = shell_wide(sizes.shell);
     let treats = Treats::lay(ui, sizes, save);
-    // Twice the space before the shell.
-    let treats_all = treats.wide() + sizes.gap * 2.6;
-    let treats = (wants(ui, sizes, save) + treats_all <= rect.width()).then_some(treats);
+    let treats_all = before(sizes, &treats);
+    // They stay as long as the number can be read beside them, written smaller.
+    let least = ui.painter().layout_no_wrap(kit::roll::room_for(&shells.text), FontId::new(sizes.least, sizes.digits.family.clone()), Color32::WHITE);
+    let treats = (shell + sizes.gap + least.size().x + treats_all <= rect.width()).then_some(treats);
     let treats_all = treats.as_ref().map_or(0.0, |_| treats_all);
     let room = (rect.width() - shell - sizes.gap - treats_all).max(0.0);
     let laid = shells.lay(ui.painter(), room, &sizes.digits, sizes.least, 0.0);
