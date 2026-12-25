@@ -32,6 +32,7 @@ Semantic Versioning.
 - **The tour points in neon cubes:** two hopping chevrons of little blocks and a thin mint outline in place of the big green arrow. They settle down after a few seconds.
 - Your buddy's About page is shorter: the picture of its icon by the clock is gone.
 - **Brick by Brick:** the brick you click is always the one that goes, also from the middle of the cube and when you click fast.
+- Brick by Brick sounds new: a deep thock for every tap with a note that climbs toward the burst, softer when you click fast, and a matching sound for everything else on the page.
 
 ### Fixed
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
