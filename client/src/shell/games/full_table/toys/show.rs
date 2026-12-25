@@ -126,7 +126,7 @@ fn left_cards(places: &Places) -> Rect {
     for count in 1..=3u8 {
         for k in 1..=2u8 {
             for h in 0..k {
-                let at = HandAt { place: Place::Left, h, k, places: count, count };
+                let at = HandAt { place: Place::Left, h, k, places: count, count, i: h };
                 for i in 0..5 {
                     all = all.union(places.card(at, 5, i));
                 }
@@ -143,7 +143,7 @@ fn own_cards(places: &Places) -> Rect {
     let mut all = Rect::NOTHING;
     for k in 1..=4u8 {
         for h in 0..k {
-            let at = HandAt { place: Place::Middle, h, k, places: 1, count: k };
+            let at = HandAt { place: Place::Middle, h, k, places: 1, count: k, i: h };
             for i in 0..5 {
                 all = all.union(places.card(at, 5, i));
             }
@@ -669,7 +669,7 @@ mod tests {
                     let covers = Rect::from_min_max(pos2(pile.at.x - d * 0.48, top), pos2(pile.at.x + d * 0.48, pile.at.y + d * 0.34));
                     for k in 1..=4u8 {
                         for hand in 0..k {
-                            let at = HandAt { place: Place::Middle, h: hand, k, places: 1, count: k };
+                            let at = HandAt { place: Place::Middle, h: hand, k, places: 1, count: k, i: hand };
                             for i in 0..5 {
                                 let card = places.card(at, 5, i);
                                 assert!(!covers.intersects(card), "{w}x{h}: {covers:?} on your card {card:?} of {k} hands");
@@ -726,7 +726,7 @@ mod tests {
                     let covers = Rect::from_min_max(pos2(pile.at.x - d * 0.48, top), pos2(pile.at.x + d * 0.48, pile.at.y + d * 0.34));
                     for k in 1..=2u8 {
                         for hand in 0..k {
-                            let at = HandAt { place: Place::Left, h: hand, k, places: 1, count: 1 };
+                            let at = HandAt { place: Place::Left, h: hand, k, places: 1, count: 1, i: hand };
                             for i in 0..5 {
                                 let card = places.card(at, 5, i);
                                 if covers.intersects(card) {

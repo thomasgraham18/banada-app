@@ -270,7 +270,7 @@ fn tab_face(painter: &Painter, places: &Places, c: Pos2, i: usize, tab: &TabLook
 
 /// What a side bet won stays free of the fire on the chips.
 pub(in crate::shell::games) fn keep_won(scene: &mut Scene, places: &Places, at: HandAt, tabs: &[TabLook; 3]) {
-    let c = places.hand_ring(HandAt { h: 0, ..at });
+    let c = places.hand_ring(at.first());
     for (i, won) in tabs.iter().enumerate().filter_map(|(i, t)| Some((i, t.won?))) {
         let half = vec2(places.label(places.pick(12.5, 10.5)) * 0.34 * won.chars().count() as f32, places.len(places.r * 0.24));
         let out = [-1.0, 0.0, 1.0][i] * half.x;
@@ -334,7 +334,7 @@ pub(in crate::shell::games) fn hand_ring(ui: &egui::Ui, places: &Places, at: Han
 /// The arcs that have side bets, round the first hand of a place, once the
 /// cards are out.
 pub(in crate::shell::games) fn still_tabs(ui: &egui::Ui, places: &Places, at: HandAt, tabs: &[TabLook; 3]) {
-    let c = places.hand_ring(HandAt { h: 0, ..at });
+    let c = places.hand_ring(at.first());
     for (i, tab) in tabs.iter().enumerate().filter(|(_, t)| t.full()) {
         tab_face(ui.painter(), places, c, i, tab, 0.0);
         let shape: Vec<Pos2> = tab_outline(places, c, i).into_iter().map(|p| places.at(p)).collect();
