@@ -28,8 +28,9 @@ use banada_ui::{
 use eframe::egui::{self, vec2, Align, Painter, Pos2, Rect, Sense, UiBuilder, Vec2};
 use serde_json::Value;
 
-use self::games::{Choice, Filter, Marks, Shelf, Tile};
+use self::games::{Choice, Filter, Known, Marks, Shelf, Tile, Why};
 use super::{kind_of, now_ms, screens::screen, GameRoom, ME};
+use crate::services::cuts::{cut, Cut};
 use crate::shell::{
     buddy::{self, lineup, shelved_page},
     games::{top_bar, Desk, Page, Purse, Who},
@@ -44,6 +45,8 @@ const GLOW: f32 = 24.0;
 
 #[derive(Default)]
 pub struct Lobby {
+    /// What the site last said of the hands of the day, for Igloo 21's row.
+    pub today: Option<String>,
     /// The game picked on the shelf: the one on the table.
     pub chosen: Option<Choice>,
     filter: Filter,
@@ -66,8 +69,8 @@ pub struct Lobby {
 struct Seen {
     tiles: Vec<Tile>,
     tickets: Vec<waiting::Ticket>,
-    /// Who waits at an open table, by game.
-    waits: Vec<(NightGame, String)>,
+    /// Why to play each game now.
+    why: Vec<(Choice, Why)>,
     night: Option<NightState>,
     boards: cards::Boards,
     thaw: cards::Thaw,
@@ -118,7 +121,7 @@ fn look(room: &mut GameRoom, ctx: &egui::Context, desk: &Desk, friends: &[Friend
         .chain(room.service.as_ref().and_then(|s| s.answer()).into_iter().flat_map(|a| a.rooms.clone()))
         .collect();
     let tiles = games::shown(held, room.lobby.filter);
-    let waits = rooms
+    let waits: Vec<(NightGame, String)> = rooms
         .iter()
         .filter(|r| !r.started && r.your.is_none())
         .filter_map(|r| Some((r.game, lineup::owner(friends.iter().find(|f| Some(&f.key) == r.host.as_ref())?).to_owned())))
@@ -128,7 +131,23 @@ fn look(room: &mut GameRoom, ctx: &egui::Context, desk: &Desk, friends: &[Friend
     let night = room.pretend.clone().or(night);
     let tickets = waiting::tickets(room, &rooms, desk, friends);
     let (boards, thaw) = (boards(room, ctx, desk, friends), thaw(room, desk, friends));
-    Seen { tiles, tickets, waits, night, boards, thaw }
+    let why = why(&tiles, &rooms, &waits, &tickets, room.lobby.today.as_deref(), friends);
+    Seen { tiles, tickets, why, night, boards, thaw }
+}
+
+/// Each tile's row lines, from the tables, the lineup and the site.
+fn why(tiles: &[Tile], rooms: &[RoomView], waits: &[(NightGame, String)], tickets: &[waiting::Ticket], today: Option<&str>, friends: &[Friend]) -> Vec<(Choice, Why)> {
+    let at = |there: fn(&Friend) -> bool| friends.iter().filter(|f| there(f)).map(|f| lineup::owner(f).to_owned()).collect::<Vec<_>>();
+    let (at_igloo, at_holdem) = (at(|f| f.at_table), at(|f| f.at_holdem));
+    let pot = NightGame::Igloo21;
+    let yours = tickets.iter().find(|t| t.room.game == pot && t.room.your.is_some()).map(|t| (t.title.as_str(), t.room.your.is_some_and(|s| t.room.turn.contains(&s))));
+    // The same table the ticket is for, so that the two never differ.
+    let open = waits.iter().find(|w| w.0 == pot).map(|w| {
+        let seat = tickets.iter().find(|t| t.room.game == pot && !t.room.started && t.room.your.is_none()).and_then(|t| t.notes.first());
+        (w.1.as_str(), seat.map(String::as_str))
+    });
+    let known = Known { at_igloo: &at_igloo, at_holdem: &at_holdem, today, yours, waiting: open.filter(|_| rooms.iter().any(|r| r.game == pot)) };
+    tiles.iter().map(|t| (t.choice, games::why(t.choice, &known))).collect()
 }
 
 /// The buddy of the lineup key `key`; the player's own for theirs.
@@ -242,7 +261,7 @@ fn picker(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, picker: &Picker, des
         }
     }
     let who = Who::of(desk.settings.get());
-    let marks = Marks { opened: who.opened, buddy: &who.name, on_table: room.lobby.chosen, waiting: &seen.waits, moves: desk.moves };
+    let marks = Marks { opened: who.opened, buddy: &who.name, on_table: room.lobby.chosen, why: &seen.why, moves: desk.moves };
     let pointed = games::draw(ui, fit, picker.top, picker.width, &picker.how, &seen.tiles, &marks);
     did.shelf = pointed.clicked.or(did.shelf);
     pointed.hovered
@@ -260,23 +279,14 @@ fn full(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
     let table_x = left + gap;
     let right_x = table_x + middle + gap;
 
-    // The shelf, its rows filling the height.
-    // Three games or fewer stand one to a shelf, down the page.
-    let columns = match seen.tiles.len() {
-        0..=3 => 1,
-        4 => 2,
-        _ => 3,
-    };
-    // A short shelf keeps its games together rather than spread down the page.
-    let rows = seen.tiles.len().div_ceil(columns).max(3);
-    let row = (bottom - TOP - 100.0 + 18.0) / rows as f32;
+    // The board of games, its rows filling the height.
     let size = 60.0;
     let tabs = sheet.wide([260.0, 310.0, 340.0]);
     let shelf = Picker {
         title: (TOP - 6.0 + size / 2.0, size),
         tabs: [left - tabs, TOP + 10.0, tabs, 48.0],
         top: TOP + 100.0,
-        how: Shelf { cols: columns, row, picture: row * 0.56, font: 20.0, told: true },
+        how: Shelf::full(bottom - TOP - 100.0, seen.tiles.len()),
         width: left,
     };
     let hovered = picker(room, ui, fit, &shelf, desk, seen, did);
@@ -295,7 +305,11 @@ fn full(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
         y = night_part(room, ui, at, y, width, desk, friends, seen, did) + loose / 2.0;
         // Two units short of the end, or rounding cuts the last card's edge.
         let left = bottom - TOP - y - 2.0;
-        let tall = left.clamp(2.0 * cards::LEAST_ROW + cards::GAP, 2.0 * cards::most_row(width) + cards::GAP);
+        let tall = if cut(Cut::Thaw) {
+            left.clamp(cards::LEAST_ROW, cards::most_row(width))
+        } else {
+            left.clamp(2.0 * cards::LEAST_ROW + cards::GAP, 2.0 * cards::most_row(width) + cards::GAP)
+        };
         card_row(room, ui, at, cards::Place { y, width, height: tall }, seen);
         let spare = (loose + left - tall).max(0.0);
         if (spare - loose).abs() > 1.0 {

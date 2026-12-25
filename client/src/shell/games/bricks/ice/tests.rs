@@ -349,3 +349,172 @@ fn no_brick_stays_in_hunters_wall() {
         assert!(p.y > 1.0 || (p.x - wall.x).abs() > 1.2 || (p.z - wall.z).abs() > 0.5, "{p:?} in {wall:?}");
     }
 }
+
+/// The brick the eye sees at `at`: the last one painted over it.
+fn seen(ice: &Ice, at: Pos2) -> Option<usize> {
+    let (cube, turn) = (&ice.cube, ice.cube.pose());
+    let eye = super::camera::Camera::eye();
+    let middle = |i: usize| {
+        let c = cube.cells[i].at.map(|v| v as f32);
+        turn * Vector::new(c[0], c[1] + 1.5, c[2]) + Vector::new(0.0, cube.fall + cube.y, CZ)
+    };
+    let mut order: Vec<usize> = (0..27).filter(|&i| cube.cells[i].on).collect();
+    order.sort_by(|&a, &b| middle(a).dot(eye).total_cmp(&middle(b).dot(eye)));
+    order.into_iter().rev().find(|&i| {
+        let half = if cube.cells[i].grow < 1.0 { 0.15 + 0.35 * cube.cells[i].grow } else { 0.5 };
+        let corner = |x: f32, y: f32, z: f32| ice.cam.at(middle(i) + turn * Vector::new(x, y, z) * half).at;
+        let faces = [-1.0, 1.0].into_iter().flat_map(|s| {
+            let around = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0_f32)];
+            [around.map(|(a, b)| corner(s, a, b)), around.map(|(a, b)| corner(a, s, b)), around.map(|(a, b)| corner(a, b, s))]
+        });
+        faces.into_iter().any(|quad| {
+            let sides = [0, 1, 2, 3].map(|n| {
+                let (a, b) = (quad[n], quad[(n + 1) % 4]);
+                (b - a).x * (at - a).y - (b - a).y * (at - a).x
+            });
+            sides.iter().all(|s| *s >= 0.0) || sides.iter().all(|s| *s <= 0.0)
+        })
+    })
+}
+
+impl Rig {
+    /// A press and its release at each of `at`, all in one frame, counted as
+    /// the page does. `pays`: not too fast for that.
+    fn click(&mut self, at: &[Pos2], pays: bool) {
+        let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        self.did.clear();
+        self.frame(at.iter().flat_map(|&at| [Event::PointerMoved(at), button(at, true), button(at, false)]).collect());
+        for did in std::mem::take(&mut self.did) {
+            let Did::Tapped(at) = did else { continue };
+            self.meter += u32::from(pays && !self.ice.busy() && self.flurry.is_none());
+            self.ice.hit(Some(at), pays.then(|| "+1".into()), false);
+        }
+    }
+
+    fn on(&self) -> Vec<bool> {
+        self.ice.cube.cells.iter().map(|c| c.on).collect()
+    }
+
+    /// Points all over the cube, the same ones every time.
+    fn points(&self) -> impl Iterator<Item = Pos2> + use<> {
+        let rect = self.ice.cube_rect(&self.ice.cam);
+        let mut n = 7_u32;
+        std::iter::from_fn(move || {
+            let mut roll = || {
+                n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (n >> 8) as f32 / (1 << 24) as f32
+            };
+            Some(rect.lerp_inside(vec2(roll(), roll())))
+        })
+    }
+}
+
+/// Thomas: "when I click, it should delete that block."
+#[test]
+fn the_brick_under_the_pointer_is_the_one_that_goes() {
+    let mut rig = Rig::new(1366.0, 768.0);
+    let mut points = rig.points();
+    let (mut clicks, mut tilted, mut grew) = (0, 0, 0);
+    while clicks < 1500 {
+        rig.ice.clear();
+        if rig.meter >= 19 {
+            rig.meter = 0;
+            rig.run(0.5);
+        }
+        let at = points.next().unwrap();
+        let Some(brick) = seen(&rig.ice, at) else {
+            rig.frame(Vec::new());
+            continue;
+        };
+        clicks += 1;
+        tilted += u32::from(rig.ice.cube.rx.abs() + rig.ice.cube.rz.abs() > 0.03);
+        let before = rig.on();
+        // Now and then the meter drains in the very frame of the click.
+        let drains = clicks % 5 == 0 && rig.meter > 0;
+        let back = drains.then(|| *rig.ice.cube.out.last().unwrap());
+        rig.meter -= u32::from(drains);
+        grew += u32::from(drains);
+        rig.click(&[at], true);
+        let mut want = before;
+        if let Some(back) = back {
+            want[back] = true;
+        }
+        want[brick] = false;
+        assert_eq!(rig.on(), want, "click {clicks} at {at:?} on brick {brick}");
+        // The next click comes while the cube still wobbles.
+        rig.frame(Vec::new());
+        assert_eq!(rig.on(), want, "click {clicks}: the count takes no other brick");
+    }
+    assert!(tilted > 300 && grew > 100, "{tilted} {grew}");
+}
+
+#[test]
+fn two_clicks_in_a_frame_take_two_seen_bricks() {
+    let mut rig = Rig::new(1366.0, 768.0);
+    let mut points = rig.points();
+    for _ in 0..200 {
+        rig.ice.clear();
+        rig.meter = 0;
+        rig.run(0.4);
+        let (a, b) = (points.next().unwrap(), points.next().unwrap());
+        let (Some(first), Some(second)) = (seen(&rig.ice, a), seen(&rig.ice, b)) else { continue };
+        rig.click(&[a, b], true);
+        assert!(!rig.ice.cube.cells[first].on && !rig.ice.cube.cells[second].on, "{first} and {second}");
+        assert_eq!(rig.cells_out(), 2);
+    }
+}
+
+/// Too fast to pay, in a flurry, or while a new cube falls: still that one,
+/// and it grows back.
+#[test]
+fn a_click_that_fills_nothing_still_takes_the_seen_brick() {
+    let mut rig = Rig::new(1366.0, 768.0);
+    let mut points = rig.points();
+    let mut takes = |rig: &mut Rig, pays: bool, what: &str| {
+        rig.ice.clear();
+        let (at, brick) = points.by_ref().find_map(|at| Some((at, seen(&rig.ice, at)?))).unwrap();
+        let had = rig.ice.toys.len();
+        rig.click(&[at], pays);
+        assert_eq!(rig.ice.toys.len(), had + 1, "{what}");
+        let fresh: Vec<usize> = (0..27).filter(|&i| rig.ice.cube.cells[i].grow == 0.0).collect();
+        assert_eq!(fresh, [brick], "{what} at {at:?}");
+    };
+    for _ in 0..60 {
+        takes(&mut rig, false, "too fast");
+        rig.run(0.05);
+    }
+    rig.flurry = Some(1.0);
+    for _ in 0..60 {
+        takes(&mut rig, true, "in a flurry");
+        rig.run(0.05);
+    }
+    rig.ice.cube.fall = 2.0;
+    rig.frame(Vec::new());
+    assert!(rig.ice.cube.fall > 1.0);
+    // Where it will land there is nothing to break yet.
+    rig.ice.clear();
+    let low = rig.ice.cam.see(0.0, 0.2, CZ + 2.0).at;
+    assert_eq!(seen(&rig.ice, low), None);
+    rig.click(&[low], true);
+    assert!(rig.ice.toys.is_empty());
+}
+
+#[test]
+fn in_a_gap_the_nearest_brick_goes_and_the_sparks_are_on_it() {
+    let mut rig = Rig::new(1366.0, 768.0);
+    for (i, c) in rig.ice.cube.cells.iter_mut().enumerate() {
+        c.on = c.at[1] < 1;
+        if !c.on {
+            rig.ice.cube.out.push(i);
+        }
+    }
+    rig.meter = 9;
+    rig.frame(Vec::new());
+    let gap = rig.ice.cam.see(0.0, 2.9, CZ - 1.9).at;
+    assert_eq!(seen(&rig.ice, gap), None);
+    rig.click(&[gap], true);
+    assert_eq!(rig.cells_out(), 10);
+    let gone = &rig.ice.cube.cells[*rig.ice.cube.out.last().unwrap()];
+    assert_eq!(gone.at, [1, 0, -1], "the back corner is the nearest");
+    assert!(rig.ice.fx.sparks.iter().all(|s| s.at.distance(gap) > 5.0));
+}

@@ -15,6 +15,11 @@ use crate::shell::games::{
 /// How high a small card of a friend stands for its width.
 const TALL: f32 = 1.4;
 
+/// The name of his card `i` of `round`, as it lies on the table.
+pub(super) fn his(round: u64, i: usize) -> (u64, usize, usize, usize) {
+    (round, SEATS, 0, i)
+}
+
 /// Who sits left and right of the Walrus, of `n` seats: the others in seat
 /// order around you (the two after you at his right, the two before you at
 /// his left), or everyone when you only look on.
@@ -168,7 +173,8 @@ impl Felt<'_> {
     /// hasn't shown.
     pub fn walrus_cards(&self, ui: &egui::Ui, show: &mut show::Show, answer: &Answer) {
         let p = &self.places;
-        let n = self.cloth.walrus;
+        // With one he drew in the hush, still face down.
+        let n = self.cloth.walrus + usize::from(self.cloth.down);
         if n == 0 || self.bare {
             return;
         }
@@ -176,11 +182,11 @@ impl Felt<'_> {
         let mut here = Vec::new();
         let lift = if self.cloth.open || !self.moves { 0.0 } else { show.peek_lift(self.cloth.round, show.now()) };
         for i in 0..n {
-            let known = answer.walrus.get(i).filter(|_| i != 1 || self.cloth.open).copied();
+            let known = answer.walrus.get(i).filter(|_| i < self.cloth.walrus && (i != 1 || self.cloth.open)).copied();
             if i == 1 && lift > 0.0 {
-                show.scene.peeked(ui.painter(), p, (self.cloth.round, SEATS, 0, i), p.dealer_card(n, i), lift);
+                show.scene.peeked(ui.painter(), p, his(self.cloth.round, i), p.dealer_card(n, i), lift);
                 ui.ctx().request_repaint();
-            } else if show.scene.card_covered(ui.painter(), p, (self.cloth.round, SEATS, 0, i), p.dealer_card(n, i), known, false, Cover::of(&fan, i)) {
+            } else if show.scene.card_covered(ui.painter(), p, his(self.cloth.round, i), p.dealer_card(n, i), known, false, Cover::of(&fan, i)) {
                 here.extend(known);
             }
         }

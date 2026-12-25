@@ -145,7 +145,6 @@ names. Status colours only for status, never decoration.
 | `icon_tile` | cyan line icon in a square outline | Top of a Home card |
 | `nav_entry` / `nav_item` | a mono line with a divider under it; the active one cyan with a glowing underline | Admin's and Panel's navigation |
 | `icon_button` | a bare muted icon, accent under the mouse, with a tip | Small actions |
-| `wheel::Wheel` | names on a drum between two glowing lines, smaller and dimmer away from the middle; no end | Picking a buddy's name |
 | `logo`, `script_title`, `heading` | Yellowtail, warm white, coral glow | Logo, page titles |
 | `eyebrow`, `section_label`, `mono_label` | mono capitals, cyan (labels) or muted | Over titles and groups |
 | `divider` | 1 px `LINE_SOFT` | Between list rows |
@@ -177,7 +176,7 @@ do about it in one or two short sentences, in the words of its temper.
   big filled buttons, emoji, Inter, more than one coral thing per screen (row actions are
   `secondary_button` or `small_button`).
 - Motion: hover and selection fades (`FADE`, about 0.12 s), progress, and what the player sets going
-  (folding the signpost, turning a wheel; at once with Windows' "Animation effects" off). Nothing moves on
+  (folding the signpost; at once with Windows' "Animation effects" off). Nothing moves on
   its own when nothing is happening (it would keep the CPU busy).
 - The one exception is the **buddy** (approved 2026-12-20): a short trick every few seconds, slow
   breathing while asleep, pacing during an install, and its aura (solid pieces in the buddy's own 3D

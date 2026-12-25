@@ -172,7 +172,7 @@ pub(super) fn ahead(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Ahead,
     }
 
     let Some(next) = next else {
-        let (name, words) = if d.night { ("Starborn", STARBORN_BRINGS) } else { ("", "As grown up as a buddy gets.") };
+        let (name, words) = if d.night && d.look == 0 { ("Starborn", STARBORN_BRINGS) } else { ("", "As grown up as a buddy gets.") };
         if !name.is_empty() {
             fit.words(&painter, to, ground - 34.0, Align::Max, text_strong, 21.0, 0.0, kit::pal::text(), to - from, name);
         }

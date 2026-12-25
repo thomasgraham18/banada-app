@@ -19,10 +19,10 @@ pub struct Ticket {
     /// The friend (or buddy) to show at the door.
     host: Option<Dressed>,
     game: Option<(Picture, egui::Color32)>,
-    title: String,
+    pub(super) title: String,
     what: String,
     /// What it costs to sit down, or "For fun", and why it can't be done.
-    notes: Vec<String>,
+    pub(super) notes: Vec<String>,
     /// Who sits there, once more than one does.
     with: Option<String>,
     /// The button's word, and whether it may be pressed. `None`: no button.
