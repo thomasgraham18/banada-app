@@ -151,7 +151,8 @@ pub(in crate::shell::games) fn board(ui: &egui::Ui, places: &Places, friends: bo
         ("The Walrus stands on 17", &small, rgb(0x8294c8)),
         ("Insurance pays 2 to 1", &small, rgb(0x8294c8)),
     ];
-    let room = places.len(wide - 8.0);
+    // A margin at each side, however narrow the sign has to stand.
+    let room = places.len(wide - places.pick(28.0, 18.0));
     let galleys: Vec<_> = lines
         .iter()
         .map(|&(words, font, color)| {

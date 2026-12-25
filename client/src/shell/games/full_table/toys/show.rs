@@ -440,17 +440,6 @@ mod tests {
     }
 
     #[test]
-    fn zz_debug_piles() {
-        for (w, h) in [(960.0, 660.0), (1280.0, 800.0), (1366.0, 768.0), (1720.0, 1300.0), (1920.0, 1080.0)] {
-            let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(w, h - 36.0)));
-            let d = places.pick(66.0, 46.0) * 0.92;
-            let mut heap = crate::shell::games::full_table::toys::heap::Heap::default();
-            heap.lay(&counts(5_000), walls(&places, false), d);
-            eprintln!("PILES {w}x{h}: {}", heap.piles.len());
-        }
-    }
-
-    #[test]
     fn no_chip_of_your_stack_crosses_the_rim() {
         for (w, h) in [(960.0, 660.0), (1280.0, 720.0), (1366.0, 768.0), (1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
             for friends in [false, true] {
