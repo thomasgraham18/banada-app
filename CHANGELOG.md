@@ -30,12 +30,13 @@ Semantic Versioning.
 - **One player card everywhere:** click your buddy on Home and you get the same card as for a friend, with Pet, Shh,
   Change name, Hats, How we met and All about under it. The old pop-up is gone.
 - The card also opens from the boards, a friend's buddy visiting you, the friends' tables and Game Night.
-- **No more sticker icons:** the signs, the games, the shops, Settings, the PC tools and every trophy are neon blocks now. Brick by Brick is the Banada cube.
+- **No more sticker icons:** the signs, the games, the shops, Settings, the PC tools, the treats and every trophy are neon blocks now. Brick by Brick is the Banada cube.
 - The small buttons at the foot of the sidebar are square outlines, like the start screen's, and light up in their own colour.
 - **New icons:** a neon block for each app, in its own colour. Banada is blue with an igloo, Banada Admin purple with a lookout tower, Banada Panel orange with a server.
   It stands in the corner of each window too.
 
 ### Fixed
+- **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
 - The results line above the Igloo 21 table shows your last five and no longer runs into "You win" or "You lose".
 - A single chip and small piles sit in the middle of their ring again at Igloo 21.
 - E answers Mr. Walrus's insurance question again. "No thanks" is on S, so a Space pressed in a hurry can't answer for you.

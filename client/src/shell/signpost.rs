@@ -567,7 +567,8 @@ impl App {
         let update = self.updates.available().is_some();
         let [activity, help, settings, fold] = post.quiet;
 
-        let bell = quiet_icon(ui, activity, Icon::Bell, kit::pal::amber(), "Activity", here == Under::Activity);
+        let word = post.says_help();
+        let bell = quiet_icon(ui, activity, Icon::Bell, kit::pal::amber(), "Activity", here == Under::Activity, None);
         let corner = top_corner(bell.rect);
         if unread > 0 {
             badge(ui.painter(), corner, unread);
@@ -579,11 +580,11 @@ impl App {
         }
 
         let owner = self.owner();
-        let response = quiet_icon(ui, help, Icon::Lifebuoy, kit::pal::coral(), "Request help", false);
+        let response = quiet_icon(ui, help, Icon::Lifebuoy, kit::pal::coral(), "Request help", false, word);
         self.help.popup_from(&response, &owner, egui::RectAlign::TOP_START);
         kit::guide::mark(ui, tour::HELP, help, kit::guide::Side::Above);
 
-        let response = quiet_icon(ui, settings, Icon::Sliders, kit::pal::violet(), "Settings", here == Under::Settings);
+        let response = quiet_icon(ui, settings, Icon::Sliders, kit::pal::violet(), "Settings", here == Under::Settings, None);
         if update {
             dot(ui.painter(), top_corner(response.rect));
         }
@@ -592,7 +593,7 @@ impl App {
         }
 
         let hint = if post.folded { "Unfold the sidebar (Ctrl+B)" } else { "Fold the sidebar (Ctrl+B)" };
-        if quiet_icon(ui, fold, Icon::Sidebar, kit::pal::cyan(), hint, false).clicked() {
+        if quiet_icon(ui, fold, Icon::Sidebar, kit::pal::cyan(), hint, false, None).clicked() {
             self.fold_signpost(ui.ctx());
         }
         nav
@@ -604,6 +605,13 @@ fn dot(painter: &Painter, at: Pos2) {
     painter.circle_filled(at, 3.0, kit::accent());
 }
 
+impl Post {
+    /// The word in Request help's button. Folded there are only the pictures.
+    fn says_help(&self) -> Option<&'static str> {
+        (!self.folded).then_some("HELP")
+    }
+}
+
 /// Where a small button's count or dot sits.
 fn top_corner(rect: Rect) -> Pos2 {
     rect.right_top() + vec2(-3.0, 2.0)
@@ -611,9 +619,9 @@ fn top_corner(rect: Rect) -> Pos2 {
 
 /// A small button: a thin square outline that takes `own` colour under the
 /// pointer and on its page, as the start screen's buttons do. `name` is what it
-/// is called and what its tip says. A wide one has room for a word as well,
-/// which only Request help has.
-fn quiet_icon(ui: &mut egui::Ui, rect: Rect, icon: Icon, own: Color32, name: &str, chosen: bool) -> egui::Response {
+/// is called and what its tip says. `word` stands in it beside the picture, or
+/// alone where there is no room for both.
+fn quiet_icon(ui: &mut egui::Ui, rect: Rect, icon: Icon, own: Color32, name: &str, chosen: bool, word: Option<&str>) -> egui::Response {
     let response = ui.interact(rect, ui.scope_id().with(name), Sense::click());
     let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered() || chosen, 0.12);
     let color = kit::pal::text_body().lerp_to_gamma(own, hover);
@@ -629,9 +637,9 @@ fn quiet_icon(ui: &mut egui::Ui, rect: Rect, icon: Icon, own: Color32, name: &st
     painter.rect_filled(rect, round, look.ground.gamma_multiply(0.72));
     painter.rect_stroke(rect, round, Stroke::new(if chosen { 2.0 } else { 1.0 }, look.line.lerp_to_gamma(own, hover)), StrokeKind::Inside);
     let picture = Vec2::splat((high * 0.56).min(24.0));
-    if rect.width() > high * 1.3 {
+    if let Some(word) = word {
         let font = kit::mono_bold((high * 0.38).clamp(12.0, 16.0));
-        let words = painter.layout_job(kit::spaced_job("HELP", font, color, 0.05));
+        let words = painter.layout_job(kit::spaced_job(word, font, color, 0.05));
         // The picture and the word together in the middle.
         let shown = rect.width() > high * 2.0;
         let before = if shown { picture.x + 7.0 } else { 0.0 };
@@ -686,6 +694,19 @@ mod tests {
                 if let Some(snow) = post.snow {
                     assert!(post.quiet.iter().all(|q| q.top() + 4.0 >= snow.bottom()), "{what}: icons in the snow");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn folded_the_small_buttons_are_four_squares_without_a_word() {
+        for window in windows() {
+            for folded in [true, false] {
+                let wide = if folded { FOLDED } else { width(window) };
+                let post = lay(Rect::from_min_max(pos2(0.0, 36.0), pos2(wide, window.y)), window, &ALL, true, folded);
+                let square = |r: &Rect| (r.width() - r.height()).abs() < 0.1;
+                assert_eq!(post.says_help().is_some(), !folded);
+                assert_eq!(post.quiet.iter().map(square).collect::<Vec<_>>(), [true, folded, true, true], "{window:?} folded {folded}");
             }
         }
     }
