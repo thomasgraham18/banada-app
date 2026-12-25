@@ -53,6 +53,9 @@ const SOON: f32 = 0.35;
 const ASKEW: f32 = 0.45;
 /// How far one on all fours tips its nose up in the hand (radians).
 const DROOP: f32 = 0.5;
+/// The new way of hanging in the hand, not yet approved by Thomas: `false` is
+/// the old one.
+const NEW_DANGLE: bool = true;
 
 #[derive(Default)]
 pub(super) struct Felt {
@@ -143,7 +146,7 @@ impl Felt {
         let (Some(root), Some(neck)) = (find("root"), find("at_neck")) else { return };
         let lean = ASKEW * (self.lean.now / ASKEW).tanh();
         // Held by the scruff, one on all fours hangs from it: nose up, its hind end below.
-        let droop = if model.on_all_fours(held) { DROOP * self.hangs } else { 0.0 };
+        let droop = if NEW_DANGLE && model.on_all_fours(held) { DROOP * self.hangs } else { 0.0 };
         if lean.abs() < 1e-5 && droop < 1e-4 {
             return;
         }
@@ -173,7 +176,7 @@ impl Felt {
             return;
         }
         self.kicked += passed;
-        let four = model.on_all_fours(held);
+        let four = NEW_DANGLE && model.on_all_fours(held);
         if self.limbs.is_empty() {
             self.limbs = model.limbs().into_iter().map(|l| (l, <[Spring; 2]>::default())).collect();
         }
@@ -191,7 +194,7 @@ impl Felt {
             }
             // Arms less, or it looks stiff.
             let name = &model.nodes[limb.node].name;
-            let fore = name.starts_with("arm_") || name.starts_with("foreleg_");
+            let fore = name.starts_with("arm_") || NEW_DANGLE && name.starts_with("foreleg_");
             let down = if fore && !four { 0.45 } else if four { 0.95 } else { 0.8 } * hangs;
             let mut to = plus(tip.map(|v| v / long * (1.0 - down)), [0.0, -1.0, 0.0], down);
             // Straight down is how it stands, so it also lets them go: apart, a
@@ -204,7 +207,7 @@ impl Felt {
                 (false, true) => (0.55 + 0.12 * kick, 0.1),
                 (false, false) => (0.16, 0.2 + 0.35 * kick),
             };
-            to = unit(plus(unit(to), [side * out, 0.0, ahead], hangs));
+            to = unit(plus(unit(to), [side * out, 0.0, ahead], if NEW_DANGLE { hangs } else { 0.0 }));
             let behind = touch.own([springs[0].now / long, 0.0]);
             // Dropped or pulled up, they fly up or stretch.
             let up = (springs[1].now / long).max(0.0) * 0.6;
@@ -257,6 +260,9 @@ mod tests {
 
     #[test]
     fn one_on_all_fours_dangles_while_it_is_held_still() {
+        if !NEW_DANGLE {
+            return;
+        }
         let fox = Model::read(&glb("fox", 2).unwrap()).unwrap();
         let find = |name: &str| fox.nodes.iter().position(|n| n.name == name).unwrap();
         // How much higher its shoulder is than its hip, and how far its forepaw moves in a moment.
