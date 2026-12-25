@@ -319,6 +319,8 @@ impl Rack {
             let mut child = ui.new_child(egui::UiBuilder::new().id_salt(("plinko-step", i)).max_rect(rect));
             let response = child.put(rect, edit);
             response.widget_info(|| egui::WidgetInfo::text_edit(true, &text, &text, name));
+            // The field lies over the box that has the tip.
+            let response = if editing { response } else { response.tip(&about) };
             let line = if response.hovered() || response.has_focus() { hex(CYAN) } else { hex(LINE) };
             let mut x = rect.left();
             while x < rect.right() {
