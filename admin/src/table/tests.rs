@@ -958,8 +958,8 @@ fn a_blackjack_on_an_odd_bet_pays_the_half_chip_to_an_app_that_can_take_it() {
     night.pick("a", Play::Decline);
     let done = night.pick("b", Play::Decline);
     assert_eq!(done.phase, Phase::Betting);
-    assert_eq!((done.seats[0].gain, done.seats[0].gain_halves, done.seats[0].half), (Some(37), 1, true));
-    assert_eq!((done.seats[1].gain, done.seats[1].gain_halves, done.seats[1].half), (Some(37), 0, false));
+    assert_eq!((done.seats[0].gain, done.seats[0].gain_chips, done.seats[0].gain_halves, done.seats[0].half), (Some(37), Some(37), 1, true));
+    assert_eq!((done.seats[1].gain, done.seats[1].gain_chips, done.seats[1].gain_halves, done.seats[1].half), (Some(37), None, 0, false));
     assert_eq!(exactly(&night.look("a")), (50, 125));
     assert_eq!(exactly(&night.look("b")), (50, 124));
 }
@@ -978,8 +978,10 @@ fn insurance_and_surrender_on_an_odd_bet_are_exact_too() {
     // 25 and 12½ down, 37½ back; before, 25 and 12 down, 36 back.
     assert_eq!(exactly(&night.look("a")), (75, 75));
     assert_eq!(exactly(&night.look("b")), (74, 72));
-    assert_eq!((done.seats[0].gain, done.seats[0].gain_halves), (Some(0), 0));
+    assert_eq!((done.seats[0].gain, done.seats[0].gain_chips, done.seats[0].gain_halves), (Some(0), Some(-1), 2));
     assert_eq!((done.seats[1].gain, done.seats[1].gain_halves), (Some(-1), 0));
+    // Shown as the purse moves: with chips of 11 shells each half is 5.
+    assert_eq!(done.seats[0].came().unwrap().at(11u32.into()), (false, 1u32.into()));
 
     let mut night = Night::seated(&["a", "b"]);
     rig(&[10, 7]);
@@ -990,6 +992,6 @@ fn insurance_and_surrender_on_an_odd_bet_are_exact_too() {
     let done = night.pick("b", Play::Surrender);
     assert_eq!(exactly(&night.look("a")), (51, 26), "12½ of 25 back");
     assert_eq!(exactly(&night.look("b")), (50, 26), "as it was: the odd chip is theirs");
-    assert_eq!((done.seats[0].gain, done.seats[0].gain_halves), (Some(-12), -1));
+    assert_eq!((done.seats[0].gain, done.seats[0].gain_chips, done.seats[0].gain_halves), (Some(-12), Some(-12), -1));
     assert_eq!((done.seats[1].gain, done.seats[1].gain_halves), (Some(-12), 0));
 }

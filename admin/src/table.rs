@@ -672,7 +672,8 @@ impl Game {
                     // only `gain`, is never out by more than the half.
                     let halves = 2 * gain.shells + gain.halves;
                     chair.gain = self.over.then_some(halves / 2);
-                    chair.gain_halves = if self.over { i32::try_from(halves % 2).unwrap_or(0) } else { 0 };
+                    chair.gain_chips = (self.over && round.half).then_some(gain.shells);
+                    chair.gain_halves = if self.over { i32::try_from(gain.halves).unwrap_or(0) } else { 0 };
                     chair.half = round.half;
                     if self.phase == Phase::Betting {
                         (chair.past_bet, chair.past_unit) = (spot.bet, place.unit);
