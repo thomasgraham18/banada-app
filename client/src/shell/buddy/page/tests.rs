@@ -51,7 +51,7 @@ fn nearly_yours_is_the_nearest_first_and_never_the_won() {
     let near = nearly::all(&save, &igloo, save_species(), false);
     let names: Vec<_> = near.iter().map(|n| n.name.as_str()).collect();
     assert_eq!(names[0], Feat::ParcelService.label());
-    assert_eq!(near[0].under, "One more update to go");
+    assert_eq!(near[0].under, "One more to go");
     assert_eq!(near[0].right, "9 of 10");
     assert!(!names.contains(&Feat::Regular.label()));
     assert!(near.windows(2).all(|w| w[0].near >= w[1].near && w[0].near < 1.0));
@@ -96,12 +96,13 @@ fn a_new_stage_breaks_out_of_the_ice_and_the_next_one_stays_in_it() {
 
 #[test]
 fn a_visit_is_told_in_a_line() {
-    let mut entry = Entry::default();
-    assert_eq!(doors::what_they_left(&entry), "Footprints in the snow");
+    let mut entry = Entry { who: "Kim".into(), ..Entry::default() };
+    let said = |entry: &Entry| doors::what_they_left(entry, "penguin");
+    assert_eq!(said(&entry), "Kim's penguin left footprints");
     entry.shells = banada_core::shells::Shells::from(5u32);
-    assert_eq!(doors::what_they_left(&entry), "Left 5 shells");
+    assert_eq!(said(&entry), "Kim's penguin brought 5 shells");
     entry.treat = Some(banada_core::visit::Treat::Sardine);
-    assert_eq!(doors::what_they_left(&entry), "A sardine and 5 shells");
+    assert_eq!(said(&entry), "Kim's penguin brought a sardine and 5 shells");
     assert_eq!(doors::when(100, 100 + 3 * 86_400), "3 days ago");
     // Only as many lines as there is room for, and never fewer than three.
     assert_eq!(doors::rows(100.0), 3);
@@ -113,8 +114,44 @@ fn shelves_take_what_does_not_fit_onto_the_next() {
     assert_eq!(shelves::split(1010.0, 4), (4, 1));
     assert_eq!(shelves::split(1010.0, 14), (9, 2));
     assert_eq!(shelves::split(1010.0, 0), (1, 1));
-    assert!(shelves::height(1010.0, 14, false) > shelves::height(1010.0, 4, false));
-    assert!(shelves::height(1010.0, 0, true) < shelves::height(1010.0, 0, false));
+    assert!(shelves::height(1010.0, 14, 140.0, 80.0) > shelves::height(1010.0, 4, 140.0, 80.0));
+    assert!(shelves::height(1010.0, 0, 140.0, 80.0) < shelves::height(1010.0, 4, 140.0, 80.0));
+}
+
+#[test]
+fn the_won_shelf_is_filled_with_the_latest_achievements() {
+    use won::Won;
+    let holds = ["night_crown", "tusk", "wizard", "chess_bronze"].map(str::to_owned);
+    let feats = [Feat::Unpacked, Feat::Regular, Feat::Marathon, Feat::IceLegs];
+    let trophy = |word: &str| Won::Trophy(word.to_owned());
+    // The newest two trophies, then the achievements won last.
+    let shown = won::shelved(&holds, &feats, 5);
+    assert_eq!(shown, [trophy("night_crown"), trophy("tusk"), Won::Feat(Feat::IceLegs), Won::Feat(Feat::Marathon), Won::Feat(Feat::Regular)]);
+    // More trophies where there are few achievements.
+    let shown = won::shelved(&holds, &feats[..1], 5);
+    assert_eq!(shown, [trophy("night_crown"), trophy("tusk"), trophy("chess_bronze"), Won::Feat(Feat::Unpacked)]);
+    assert_eq!(won::shelved(&[], &feats, 3).len(), 3);
+    assert!(won::shelved(&[], &[], 5).is_empty());
+}
+
+#[test]
+fn the_tiles_stand_in_one_row_on_a_wide_screen() {
+    // The column of today at 1920 by 1080 and 1720 by 1300, in units.
+    assert_eq!(tiles::per_row(1050.0, 7), 7);
+    assert_eq!(tiles::per_row(710.0, 7), 4);
+    let (mut settings, _) = SettingsStore::open(None);
+    let (mut friends, mut igloo) = (Friends::default(), IglooSave::default());
+    everything(&mut settings, &mut friends, &mut igloo, "Waffles", 41);
+    let mut buddy = BuddyUi { tab: Tab::Today, ..BuddyUi::default() };
+    let rects = crate::shell::sizes::named(egui::vec2(1920.0, 1080.0), |ui| {
+        let you = lineup::you(settings.get(), &igloo, &[], || None, None, 2_000_000_000);
+        buddy.page(ui, &mut settings, &friends, &igloo, WINTER, you, "Tom");
+    });
+    let tops: Vec<f32> = ["Bring in an update", "Play a pack", "Play for an hour", "Play a buddy game", "Win a hand", "Go visiting"]
+        .iter()
+        .map(|name| rects.iter().find(|(said, _)| said.starts_with(&format!("{name}:"))).unwrap_or_else(|| panic!("no tile {name}")).1.top())
+        .collect();
+    assert!(tops.windows(2).all(|w| (w[0] - w[1]).abs() < 0.5), "{tops:?}");
 }
 
 const SHEETS: [Tab; 2] = [Tab::Today, Tab::Collection];
@@ -280,6 +317,15 @@ fn the_open_skins_fit() {
             Shelf::default()
         });
     }
+}
+
+#[test]
+fn the_collection_fits_with_everything_won() {
+    fits_everywhere("All won", &SHEETS, |settings, friends, igloo| {
+        everything(settings, friends, igloo, "Snickerdoodle Bumble", 400);
+        settings.update(|s| (s.buddy.feats, s.buddy.hats) = (Feat::ALL.to_vec(), Hat::ALL.to_vec()));
+        WINTER
+    });
 }
 
 /// The card your own buddy opens on Home.

@@ -1,10 +1,11 @@
 //! "Nearly yours": the achievements, hats and next rank closest to being won,
-//! by how near they are.
+//! by how near they are, three in a row.
 
 use banada_core::{
     buddy::{Feat, Species, Standing},
     ranks::{self, Branch},
 };
+use banada_ui::tip::Tip as _;
 use banada_ui::{
     self as kit,
     badge::{self, Badge},
@@ -12,9 +13,9 @@ use banada_ui::{
     fit::Fit,
     text, text_strong,
 };
-use eframe::egui::{self, Align, Rect, Sense, Vec2};
+use eframe::egui::{self, pos2, vec2, Align, Rect, Sense, Stroke, Vec2};
 
-use super::{super::growth, super::shelved_feat, figures, in_words};
+use super::{super::growth, super::shelved_feat, in_words};
 use crate::{games::save::IglooSave, services::settings::BuddySave};
 
 /// What a card shows a picture of.
@@ -36,19 +37,16 @@ pub(super) struct Near {
     pub near: f32,
 }
 
-/// The words under one, and at its right.
+/// The words under one, and what the pointer says of it.
 fn told(feat: Feat, have: u32, need: u32) -> (String, String) {
     let left = need - have;
     let one = |thing: &str, things: &str| format!("{} more {} to go", in_words(left), if left == 1 { thing } else { things });
     let of = format!("{have} of {need}");
     let under = match feat {
-        Feat::ParcelService if left <= 10 => one("update", "updates"),
+        Feat::ParcelService | Feat::Wardrobe | Feat::OpenDoor | Feat::OutVisiting => format!("{} more to go", in_words(left)),
         Feat::Handy => one("tool", "tools"),
         Feat::Marathon => one("hour", "hours"),
         Feat::Regular | Feat::Furniture if left <= 10 => one("day", "days"),
-        Feat::Wardrobe => one("hat", "hats"),
-        Feat::OpenDoor => format!("{} more friend's buddy over", in_words(left)),
-        Feat::OutVisiting => format!("Visit {} more", if left == 1 { "friend".to_owned() } else { format!("{} friends", left) }),
         _ => feat.short().to_owned(),
     };
     match feat {
@@ -91,30 +89,14 @@ fn rank(igloo: &IglooSave, species: Species) -> Option<Near> {
     Some(Near { prize: Prize::Rank(standing), name: name.to_owned(), under, right: format!("{level} of {at}"), near: level as f32 / at as f32 })
 }
 
-/// How tall a card is that holds `picture` units of picture.
-const AROUND_PICTURE: f32 = 166.0;
-
-/// The room that a second line under a name takes in cards `width` wide, so
-/// that the lines of a whole row stand level.
-pub(super) fn second_line(ui: &egui::Ui, fit: Fit, width: f32, row: &[Near]) -> f32 {
-    row.iter().map(|one| fit.second_line(ui.painter(), text, 18.0, width - 44.0, &one.under)).fold(0.0, f32::max)
-}
-
-/// Card `n` of the row (its colour goes by it; the first shines) filling
-/// `rect` (units); `more`: the room kept for a second line under its name.
-pub(super) fn paint(ui: &mut egui::Ui, fit: Fit, rect: Rect, n: usize, one: &Near, more: f32) {
+/// One of them standing in `rect` (units), no box round it: its picture, its
+/// name, how near it is and what is left.
+pub(super) fn paint(ui: &mut egui::Ui, fit: Fit, rect: Rect, n: usize, one: &Near) {
     let (x, y, w, h) = (rect.left(), rect.top(), rect.width(), rect.height());
-    let color = [kit::pal::mint(), kit::pal::amber(), kit::accent(), kit::pal::violet()][n % 4];
     let painter = ui.painter().clone();
     let at = fit.rect(x, y, w, h);
-    let line = if n == 0 { color } else { kit::look().line };
-    fit.card(&painter, at, 20.0, 1.5, line, if n == 0 { 0.8 } else { 0.0 });
-
-    // The picture stands in the middle of what the words leave.
-    let h = h - more;
-    let room = (h - AROUND_PICTURE).max(40.0);
-    let (wide, tall) = (w * 0.66, room.min(190.0));
-    let picture = fit.rect(x + (w - wide) / 2.0, y + 28.0 + (room - tall) / 2.0, wide, tall);
+    let tall = (h - WORDS).clamp(60.0, 150.0);
+    let picture = fit.rect(x, y, w, tall);
     match one.prize {
         Prize::Feat(feat) => art::paint_feat(&painter, picture, feat, 1.0),
         Prize::Hat(hat) => art::paint_hat(&painter, picture, hat, true),
@@ -123,18 +105,35 @@ pub(super) fn paint(ui: &mut egui::Ui, fit: Fit, rect: Rect, n: usize, one: &Nea
             badge::paint(&painter, square, Badge::new(standing.prestige, standing.level), Some(standing.level));
         }
     }
-    let bar = y + h - 100.0;
-    fit.progress(&painter, fit.rect(x + 22.0, bar, w - 44.0, 4.0), one.near, color);
-    // How far it is stands beside the name, or over the line in a narrow card.
-    let narrow = w < 300.0;
-    let right = figures(fit, &painter, x + w - 22.0, if narrow { bar - 18.0 } else { bar + 33.0 }, Align::Max, 17.0, color, &one.right);
-    let room = if narrow { w - 44.0 } else { w - 56.0 - right.width() / fit.k };
-    fit.words(&painter, x + 22.0, bar + 33.0, Align::Min, text_strong, 23.0, 0.0, kit::pal::text(), room, &one.name);
-    fit.two_lines(&painter, x + 22.0, bar + 63.0, Align::Min, text, 18.0, kit::pal::muted(), w - 44.0, &one.under);
+    fit.words(&painter, x, y + tall + 28.0, Align::Min, text_strong, 25.0, 0.0, kit::pal::text(), w, &one.name);
+    fit.progress(&painter, fit.rect(x, y + tall + 50.0, w, 8.0), one.near, kit::accent());
+    fit.two_lines(&painter, x, y + tall + 82.0, Align::Min, text, 21.0, kit::pal::muted(), w, &one.under);
     let response = ui.interact(at, ui.scope_id().with(("nearly", n)), Sense::hover());
     let words = format!("{}: {}, {}", one.name, one.under, one.right);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
+    response.tip(one.right.as_str());
 }
+
+/// Three in a row from (x, y), thin upright lines between them.
+pub(super) fn row(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, tall: f32, near: &[Near]) {
+    const BETWEEN: f32 = 26.0;
+    let each = width / 3.0;
+    for (i, one) in near.iter().take(3).enumerate() {
+        let left = x + i as f32 * each;
+        let from = if i > 0 { BETWEEN } else { 0.0 };
+        let to = if i < 2 { BETWEEN } else { 0.0 };
+        if i > 0 {
+            let line = Stroke::new(fit.len(1.5).max(1.0), kit::look().track);
+            ui.painter().vline(fit.pos(left, 0.0).x, fit.pos(0.0, y).y..=fit.pos(0.0, y + tall).y, line);
+        }
+        paint(ui, fit, Rect::from_min_size(pos2(left + from, y), vec2(each - from - to, tall)), i, one);
+    }
+}
+
+/// What a row's words take under its picture, in units.
+const WORDS: f32 = 112.0;
+/// A row with its picture at full size.
+pub(super) const TALL: f32 = 150.0 + WORDS;
 
 /// What stands where there is nothing on its way.
 pub(super) fn nothing(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32) {

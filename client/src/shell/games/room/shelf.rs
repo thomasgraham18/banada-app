@@ -6,7 +6,6 @@
 //! until it has one it is a cup.
 
 use banada_core::{
-    open_games::{shelved, Game},
     talk::{self, EVERY_FRIEND, EVERY_GAME, NIGHT_CROWN, THREE_NIGHTS, TUSK},
 };
 use banada_ui::{self as kit, igloo_art::paint_tusk, sprite::Pose, sticker::Sticker};
@@ -115,6 +114,18 @@ pub fn paint_trophy(painter: &Painter, rect: Rect, word: &str) -> Option<String>
     Some(one.words)
 }
 
+/// `paint_trophy` for the buddy page's own shelves, where the Night Crown and
+/// the Lucky Tusk are blocks like the rest.
+pub fn paint_shelved(painter: &Painter, rect: Rect, word: &str) -> Option<String> {
+    let what = match word {
+        NIGHT_CROWN => Sticker::KeepCrown,
+        TUSK => Sticker::KeepTusk,
+        _ => return paint_trophy(painter, rect, word),
+    };
+    kit::sticker::paint_in(painter, kit::sticker::fitted(rect, what, 1.0), what, Pose::default());
+    trophy(word).map(|one| one.words)
+}
+
 /// The name under a trophy on the Collection's shelf, and the line under it.
 pub fn named(word: &str) -> Option<(&'static str, &'static str)> {
     let one = trophy(word)?;
@@ -137,21 +148,6 @@ pub fn named(word: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
-/// "Silver at Kings of the Ice, 10 wins": the next one the newest trophy
-/// short of gold leads to.
-pub fn next_to_win(holds: &[String]) -> Option<String> {
-    // Nothing leads on to a game that is put away.
-    let away = |game: &str| talk::night_game(game).is_some_and(|g| shelved(Game::Table(g)));
-    holds.iter().filter_map(|w| trophy(w)).filter(|one| !away(&one.game)).find_map(|one| {
-        let (metal, wins) = match one.metal? {
-            Metal::Bronze => ("Silver", 10),
-            Metal::Silver => ("Gold", 50),
-            Metal::Gold => return None,
-        };
-        Some(format!("{metal} at {}, {wins} wins", lines::title(&one.game)?))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,14 +167,9 @@ mod tests {
     }
 
     #[test]
-    fn a_trophy_has_a_name_and_leads_to_the_next() {
+    fn a_trophy_has_a_name() {
         assert_eq!(named("night_crown"), Some(("Night Crown", "Last Game Night")));
         assert_eq!(named("chess_bronze"), Some((lines::title("chess").unwrap(), "First win")));
         assert_eq!(named("chess_tin"), None);
-        let holds = words(&["night_crown", "fleet_gold", "chess_bronze"]);
-        // Every game with a trophy of its own is put away for now.
-        assert!(shelved(Game::Table(banada_core::gamenight_result::NightGame::Chess)));
-        assert_eq!(next_to_win(&holds), None);
-        assert_eq!(next_to_win(&words(&["fleet_gold"])), None);
     }
 }

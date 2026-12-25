@@ -569,7 +569,6 @@ fn food(treat: Treat) -> Food {
     }
 }
 
-pub use bricks::paint_ledger;
 pub use market::{name_frame, trail};
 pub use stall::{draw as draw_stall, fitted as fit_stall, on_hand as stall_on_hand, out_at_home as stall_at_home};
 

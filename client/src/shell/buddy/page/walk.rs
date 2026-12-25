@@ -9,14 +9,14 @@ use banada_core::buddy::{Moment, Stage, DAY_POINTS};
 use banada_ui::{
     self as kit,
     buddy::Dressed,
-    fit::{self, Fit},
+    fit::Fit,
     format::thousands,
     sealed::{self, Signal},
     sprite::Pose,
     sticker::{self, Sticker},
     text, text_strong,
 };
-use eframe::egui::{self, pos2, Align, Sense, Shape, Stroke, Vec2};
+use eframe::egui::{self, pos2, Align, Sense, Vec2};
 
 use super::{super::*, alone, heading, Me};
 
@@ -102,8 +102,8 @@ fn dot(fit: Fit, painter: &egui::Painter, x: f32, ground: f32, color: egui::Colo
 /// A name and a line under a mark on the line.
 #[allow(clippy::too_many_arguments)]
 fn caption(fit: Fit, painter: &egui::Painter, x: f32, ground: f32, width: f32, name: &str, under: &str, color: egui::Color32) {
-    fit.words(painter, x, ground + 36.0, Align::Center, text_strong, 21.0, 0.0, kit::pal::text(), width, name);
-    fit.words(painter, x, ground + 63.0, Align::Center, text, 17.0, 0.0, color, width, under);
+    fit.words(painter, x, ground + 39.0, Align::Center, text_strong, 24.0, 0.0, kit::pal::text(), width, name);
+    fit.words(painter, x, ground + 70.0, Align::Center, text, 20.0, 0.0, color, width, under);
 }
 
 /// The ages behind it, standing on the line from `x` over `width` units.
@@ -156,18 +156,13 @@ pub(super) fn ahead(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Ahead,
     let next = d.stage.next();
     let amber = kit::pal::amber();
     if let Some(left) = next_moment(days, points) {
-        // Halfway to the next stage. A dark globe: something is in it.
+        // Halfway to the next stage. A dim globe: something is in it.
         let x = (from + to - next.map_or(0.0, |_| tall * 0.55)) / 2.0;
-        let foot = fit.pos(x, ground - 18.0);
-        fit::pool(&painter, foot - Vec2::new(0.0, fit.len(50.0)), fit.vec(62.0, 62.0), amber.gamma_multiply(0.35));
-        sticker::stand(&painter, foot, fit.len(100.0), Sticker::SnowGlobe, Pose { alpha: 0.25, ..Pose::default() });
-        fit.text(&painter, x, ground - 76.0, Align::Center, text_strong, 32.0, amber, "?");
-        let c = fit.pos(x, ground + 1.0);
-        let r = fit.len(13.0);
-        let corners = vec![c - Vec2::new(r, 0.0), c - Vec2::new(0.0, r), c + Vec2::new(r, 0.0), c + Vec2::new(0.0, r)];
-        painter.add(Shape::convex_polygon(corners, kit::look().ground, Stroke::new(fit.len(2.5).max(1.0), amber)));
-        fit.words(&painter, x, ground + 39.0, Align::Center, text_strong, 21.0, 0.0, amber, 180.0, &days_to_go(left));
-        fit.words(&painter, x, ground + 65.0, Align::Center, text, 17.0, 0.0, kit::pal::muted(), 180.0, "A surprise");
+        let foot = fit.pos(x, ground - 14.0);
+        sticker::stand(&painter, foot, fit.len(130.0), Sticker::KeepGlobe, Pose { alpha: 0.28, ..Pose::default() });
+        fit.text(&painter, x, ground - 74.0, Align::Center, text_strong, 40.0, amber, "?");
+        dot(fit, &painter, x, ground, amber);
+        caption(fit, &painter, x, ground, 190.0, &days_to_go(left), "A surprise", kit::pal::muted());
         told(ui, fit, (x, ground), (40.0, 40.0), "moment", "Something small, later.");
     }
 
@@ -188,7 +183,7 @@ pub(super) fn ahead(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Ahead,
     let far = away(next, days, points);
     // Its words stay on the page.
     let middle = x.min(to - 90.0);
-    caption(fit, &painter, middle, ground, 2.0 * (to - middle), name, &far, amber);
+    caption(fit, &painter, middle, ground, 2.0 * (to - middle), name, &far, kit::pal::muted());
     told(ui, fit, (middle, ground + 50.0), (180.0, 56.0), "next-words", &format!("{name}, {}. {}", far.to_lowercase(), next.brings()));
 }
 

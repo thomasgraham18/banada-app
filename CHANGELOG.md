@@ -12,6 +12,8 @@ Semantic Versioning.
 ### Changed
 - **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.
 - Your buddy's About page is shorter: the picture of its icon by the clock is gone.
+- **Your buddy's Today page is calmer:** the things that earn points are pictures with a few words, without boxes. Nearly yours is three in a row, Won so far shows your latest achievements beside your trophies, and Came to the door is a plain list.
+- **The Collection is tidied:** trophies and keepsakes stand on two shelves in new block pictures, hats stand on one shelf, and the achievements fit a normal screen without scrolling.
 - Igloo 21: the Rules list the keys at the solo and friends' tables.
 
 ## [0.130.0] - 2026-12-24

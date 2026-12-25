@@ -1,5 +1,6 @@
-//! The Collection tab: trophies and keepsakes on their shelves, the hats, and
-//! the achievements, nearest first.
+//! The Collection tab: trophies and keepsakes on their shelves, the hats on
+//! theirs, and the achievements, nearest first. Nothing is boxed but the hat
+//! it wears.
 
 use banada_ui::tip::Tip as _;
 use banada_core::buddy::{Feat, Moment, Stage};
@@ -14,9 +15,9 @@ use eframe::egui::{self, pos2, vec2, Align, CursorIcon, Rect, Sense};
 use super::{
     super::{feats_shown, hats_shown},
     super::{growth, *},
-    alone, day_words, heading,
+    day_words, heading,
     shelves::{self, Art, Thing},
-    Me, TABS_Y, TABS_Y_SMALL,
+    Me,
 };
 use crate::shell::{games::room::shelf as trophies, wrapped::Shelf, Nav};
 
@@ -95,61 +96,90 @@ fn hat_state(hat: Hat, save: &BuddySave, dressed: &Dressed) -> HatState {
     }
 }
 
-/// One hat's card filling `rect` (units). True when it is to be put on or
-/// taken off.
-fn hat_card(ui: &mut egui::Ui, fit: Fit, rect: Rect, hat: Hat, me: &Me) -> bool {
+/// A hat's picture, and its place under the shelf's line.
+const HAT: f32 = 126.0;
+const HAT_LINE: f32 = 130.0;
+const HAT_NAME: f32 = 28.0;
+const HAT_NOTE: f32 = 58.0;
+/// The room between hats.
+const BETWEEN: f32 = 10.0;
+
+/// What is written under one hat.
+struct Said {
+    note: &'static str,
+    so_far: Option<String>,
+}
+
+fn said(hat: Hat, state: &HatState, me: &Me) -> Said {
+    let count = growth::progress_with_visits(hat.feat(), &me.save, me.igloo).filter(|_| *state == HatState::Locked);
+    let note = match state {
+        HatState::Worn => "Wearing it",
+        HatState::Earned => "Put it on",
+        HatState::TooSmall => "Earned \u{b7} fits once it's grown",
+        HatState::Locked => hat.todo(),
+    };
+    Said { note, so_far: count.map(|(have, need)| format!(" {have} of {need}")) }
+}
+
+/// The line under a hat's name, on as many lines as it takes to be read.
+fn note(ui: &egui::Ui, fit: Fit, width: f32, state: &HatState, said: &Said) -> std::sync::Arc<egui::Galley> {
+    let color = match state {
+        HatState::Worn => kit::pal::mint(),
+        HatState::Earned | HatState::TooSmall => kit::accent(),
+        HatState::Locked => kit::pal::muted(),
+    };
+    let font = egui::FontId::new(fit.size(19.0), text(1.0).family);
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = fit.len(width - 16.0);
+    job.halign = egui::Align::Center;
+    job.append(said.note, 0.0, egui::TextFormat::simple(font.clone(), color));
+    if let Some(so_far) = &said.so_far {
+        job.append(so_far, 0.0, egui::TextFormat::simple(font, kit::pal::amber()));
+    }
+    ui.painter().layout_job(job)
+}
+
+/// How tall hats `width` wide are, to the foot of their words.
+fn hats_tall(ui: &egui::Ui, fit: Fit, width: f32, hats: &[Hat], me: &Me) -> f32 {
+    let lines = hats.iter().map(|&hat| {
+        let state = hat_state(hat, &me.save, &me.dressed);
+        note(ui, fit, width, &state, &said(hat, &state, me)).size().y / fit.k
+    });
+    HAT_LINE + HAT_NOTE - 12.0 + lines.fold(0.0, f32::max) + 8.0
+}
+
+/// One hat in `rect` (units), standing on the shelf's line. True when it is to
+/// be put on or taken off.
+fn hat_tile(ui: &mut egui::Ui, fit: Fit, rect: Rect, hat: Hat, me: &Me) -> bool {
     let (x, y, w, h) = (rect.left(), rect.top(), rect.width(), rect.height());
     let state = hat_state(hat, &me.save, &me.dressed);
     let at = fit.rect(x, y, w, h);
     let can = matches!(state, HatState::Worn | HatState::Earned);
     let response = ui.interact(at, ui.scope_id().with(("hat", hat.word())), if can { Sense::click() } else { Sense::hover() });
     let painter = ui.painter().clone();
-    let mint = kit::pal::mint();
-    let line = match state {
-        HatState::Worn => mint,
-        HatState::Earned | HatState::TooSmall => kit::accent(),
-        HatState::Locked => kit::look().line,
-    };
     let worn = state == HatState::Worn;
-    fit.card(&painter, at, 20.0, if worn { 2.5 } else { 1.5 }, line, if worn { 1.0 } else if can && response.hovered() { 0.5 } else { 0.0 });
-
-    // What the card says of it, on as many lines as it takes to be read.
-    let count = growth::progress_with_visits(hat.feat(), &me.save, me.igloo).filter(|_| state == HatState::Locked);
-    let (note, color) = match state {
-        HatState::Worn => ("Wearing it", mint),
-        HatState::Earned => ("Put it on", kit::accent()),
-        HatState::TooSmall => ("Earned \u{b7} fits once it's grown", kit::accent()),
-        HatState::Locked => (hat.todo(), kit::pal::muted()),
-    };
-    let so_far = count.map(|(have, need)| format!(" {have} of {need}"));
-    let font = egui::FontId::new(fit.size(16.0).max(9.0), text(1.0).family);
-    let mut job = egui::text::LayoutJob::default();
-    job.wrap.max_width = fit.len(w - 16.0);
-    job.halign = egui::Align::Center;
-    job.append(note, 0.0, egui::TextFormat::simple(font.clone(), color));
-    if let Some(so_far) = &so_far {
-        job.append(so_far, 0.0, egui::TextFormat::simple(font.clone(), kit::pal::amber()));
-    }
-    let said = painter.layout_job(job);
-    // Lines beyond the first push the name and the picture up.
-    let more = (said.size().y - said.rows.first().map_or(0.0, |r| r.height())) / fit.k;
-
-    let middle = x + w / 2.0;
-    let room = h - 118.0 - more;
     if worn {
-        let dressed = me.dressed;
-        let size = fit.len((h - 126.0 - more).min(w * 0.8));
-        alone(&painter, &dressed, fit.pos(middle, y + 18.0 + room - 8.0), size, Default::default());
-    } else {
-        // As wide as the card lets it be: most hats are wider than tall.
-        let place = Rect::from_center_size(fit.pos(middle, y + 18.0 + room / 2.0), fit.vec(w * 0.8, h - 126.0 - more));
-        art::paint_hat(&painter, place, hat, state != HatState::Locked);
+        let ring = w.min(300.0);
+        fit.card(&painter, fit.rect(x + (w - ring) / 2.0, y - 8.0, ring, h + 12.0), 22.0, 2.5, kit::pal::mint(), 0.7);
     }
-    let name = if state == HatState::Locked { kit::pal::text_body() } else { kit::pal::text() };
-    fit.words(&painter, middle, y + h - 85.0 - more, Align::Center, text_strong, 21.0, 0.0, name, w - 16.0, hat.label());
-    let line = said.rows.first().map_or(0.0, |r| r.height());
-    painter.galley(pos2(fit.pos(middle, 0.0).x, fit.pos(0.0, y + h - 56.0 - more).y - line / 2.0), said, color);
-    let words = format!("{}: {note}{}", hat.label(), so_far.unwrap_or_default());
+    let over = can && response.hovered();
+    let lift = if over { 6.0 } else { 0.0 };
+    let place = fit.rect(x + 12.0, y + 4.0 - lift, w - 24.0, HAT - 4.0);
+    if state == HatState::Locked {
+        // As the player's card draws one still to be won.
+        art::paint_hat_shape(&painter, place, hat, kit::look().line.gamma_multiply(0.75));
+    } else {
+        art::paint_hat(&painter, place, hat, true);
+    }
+    let middle = x + w / 2.0;
+    let name = if over { kit::accent() } else { kit::pal::text() };
+    fit.words(&painter, middle, y + HAT_LINE + HAT_NAME, Align::Center, text_strong, 22.0, 0.0, name, w - 16.0, hat.label());
+    let said = said(hat, &state, me);
+    let galley = note(ui, fit, w, &state, &said);
+    let line = galley.rows.first().map_or(0.0, |r| r.height());
+    let color = kit::pal::muted();
+    painter.galley(pos2(fit.pos(middle, 0.0).x, fit.pos(0.0, y + HAT_LINE + HAT_NOTE).y - line / 2.0), galley, color);
+    let words = format!("{}: {}{}", hat.label(), said.note, said.so_far.unwrap_or_default());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, can, worn, &words));
     let response = response.tip(hat.how());
     can && response.on_hover_cursor(CursorIcon::PointingHand).clicked()
@@ -172,31 +202,38 @@ fn nearest_first(me: &Me) -> Vec<(Feat, f32)> {
     all
 }
 
-fn achievement(ui: &mut egui::Ui, fit: Fit, rect: Rect, feat: Feat, near: f32, me: &Me) {
+/// An achievement's name and how it is won, and the bar under them.
+const NAME: f32 = 22.0;
+const HOW: f32 = 19.0;
+const UNDER_PICTURE: f32 = 82.0;
+
+/// How tall achievements `width` wide are, with pictures `picture` tall.
+fn achievement_tall(ui: &egui::Ui, fit: Fit, width: f32, picture: f32, all: &[(Feat, f32)]) -> f32 {
+    let words = all.iter().map(|(feat, _)| {
+        fit.second_line(ui.painter(), text_strong, NAME, width, feat.label()) + fit.second_line(ui.painter(), text, HOW, width, feat.short())
+    });
+    picture + UNDER_PICTURE + words.fold(0.0, f32::max)
+}
+
+/// One achievement in `rect` (units): picture over name over how it is won.
+fn achievement(ui: &mut egui::Ui, fit: Fit, rect: Rect, picture: f32, feat: Feat, near: f32, me: &Me) {
     let (x, y, w, h) = (rect.left(), rect.top(), rect.width(), rect.height());
     let earned = near >= 1.0;
     let painter = ui.painter().clone();
     let at = fit.rect(x, y, w, h);
-    let amber = kit::pal::amber();
-    fit.card(&painter, at, 18.0, 1.5, if earned { amber } else { kit::look().line }, if earned { 0.45 } else { 0.0 });
-    let icon = Rect::from_center_size(fit.pos(x + 45.0, y + h / 2.0), fit.vec(62.0, (h - 20.0).min(66.0)));
-    art::paint_feat(&painter, icon, feat, near);
-    let tx = x + 90.0;
-    let room = w - 90.0 - 12.0;
-    let bar = !earned && near > 0.0;
-    // How it is won wraps where one line would be too small to read.
-    let font = egui::FontId::new(fit.size(16.0).max(9.0), text(1.0).family);
-    let how = painter.layout(feat.short().to_owned(), font, kit::pal::muted(), fit.len(room));
-    let lines = how.size().y / fit.k;
-    // A long name in a narrow card takes a second line too.
-    let more = fit.second_line(&painter, text_strong, 19.0, room, feat.label());
-    let tall = 26.0 + more + lines + if bar { 12.0 } else { 0.0 };
-    let from = y + (h - tall) / 2.0;
-    let name = if earned { amber } else { kit::pal::text() };
-    fit.two_lines(&painter, tx, from + 12.0, Align::Min, text_strong, 19.0, name, room, feat.label());
-    painter.galley(fit.pos(tx, from + 26.0 + more), how, kit::pal::muted());
-    if bar {
-        fit.progress(&painter, fit.rect(tx, from + tall - 4.0, room, 4.0), near, kit::accent());
+    art::paint_feat(&painter, fit.rect(x, y, w, picture), feat, near);
+    let middle = x + w / 2.0;
+    let name = match () {
+        _ if earned => kit::pal::amber(),
+        _ if near > 0.0 => kit::pal::text(),
+        _ => kit::pal::text_body(),
+    };
+    let first = y + picture + 24.0;
+    let more = fit.two_lines(&painter, middle, first, Align::Center, text_strong, NAME, name, w, feat.label());
+    let lower = fit.two_lines(&painter, middle, first + 28.0 + more, Align::Center, text, HOW, kit::pal::muted(), w, feat.short());
+    if !earned && near > 0.0 {
+        let bar = w * 0.76;
+        fit.progress(&painter, fit.rect(middle - bar / 2.0, first + 48.0 + more + lower, bar, 8.0), near, kit::accent());
     }
     let response = ui.interact(at, ui.scope_id().with(("feat", feat.word())), Sense::hover());
     let said = format!("{}: {}", feat.label(), if earned { "earned" } else { feat.short() });
@@ -209,62 +246,79 @@ fn achievement(ui: &mut egui::Ui, fit: Fit, rect: Rect, feat: Feat, near: f32, m
     response.tip(hint);
 }
 
+/// Where the first heading stands, and a shelf's picture, in units.
+const HEAD_Y: f32 = 190.0;
+const HEAD_Y_SMALL: f32 = 166.0;
+const PICTURE: f32 = 140.0;
+/// From a heading to what is under it, and from that to the next heading.
+const UNDER_HEADING: f32 = 30.0;
+const SECTION: f32 = 34.0;
+/// Between the rows of achievements.
+const ROWS: f32 = 14.0;
+
 /// Returns what was chosen and how far down the page reaches, in units.
 pub(super) fn show(buddy: &BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, settings: &mut SettingsStore, shelf: Shelf) -> (Option<Nav>, f32) {
     let fit = sheet.fit;
     let (width, height) = (sheet.size.x, sheet.size.y);
     let small = sheet.arrangement == Arrangement::Small;
     let painter = ui.painter().clone();
-    let tabs = if small { TABS_Y_SMALL } else { TABS_Y };
-    let said = format!("Everything {} has won, worn and been given.", me.save.name);
-    // Beside the tabs where there is room, else under them.
-    let beside = width >= 1100.0;
-    let (sx, sy) = if beside { (if small { 552.0 } else { 612.0 }, tabs + 24.0) } else { (0.0, tabs + 72.0) };
-    fit.words(&painter, sx, sy, Align::Min, text, 20.0, 0.0, kit::pal::muted(), width - sx, &said);
-    let top = tabs + if beside { 92.0 } else { 120.0 };
-    // A tall window gives the hats and achievements more room.
-    let spare = (height - kit::fit::SHEET.y).max(0.0);
 
-    // Trophies and keepsakes, side by side or one under the other.
+    // What there is, and how much room it takes.
     let won = trophy_things(&buddy.talk.holds);
     let kept = keepsakes(me, shelf);
-    // With nothing on either yet, they leave the room to the rest.
-    let low = small || (won.is_empty() && kept.is_empty());
-    // The shelves share the width by what stands on them.
-    let share = won.len() as f32 / (won.len() + kept.len()).max(1) as f32;
-    let trophy_width = if small { width } else { (width - 60.0) * share.clamp(0.4, 0.62) };
-    let (kx, ky, kw) = if small { (0.0, top + 40.0 + shelves::height(width, won.len(), true) + 54.0, width) } else { (trophy_width + 60.0, top, width - trophy_width - 60.0) };
-    heading(ui, fit, 0.0, top + 10.0, kit::accent(), "Trophies");
-    if let Some(next) = trophies::next_to_win(&buddy.talk.holds).filter(|_| trophy_width >= 700.0) {
-        fit.label(&painter, trophy_width, top + 10.0, Align::Max, 16.0, kit::pal::muted(), &format!("Next: {next}"));
-    }
-    heading(ui, fit, kx, ky + 10.0, kit::accent(), "Keepsakes");
-    // Deeper where the words under a thing need it.
-    let won_spill = shelves::spill(ui, fit, trophy_width, &won);
-    let kept_spill = shelves::spill(ui, fit, kw, &kept);
-    let ky = if small { ky + won_spill } else { ky };
-    let deep = |width, count, spill| shelves::height(width, count, low) + shelves::split(width, count).1 as f32 * spill;
-    let shelf_height = deep(trophy_width, won.len(), won_spill).max(if small { 0.0 } else { deep(kw, kept.len(), kept_spill) });
-    let mut nav = shelves::show(ui, fit, 0.0, top + 40.0, trophy_width, kit::pal::amber(), won, "Win a game with friends and it stands here.", low);
-    let kept_count = kept.len();
-    let chosen = shelves::show(ui, fit, kx, ky + 40.0, kw, kit::pal::violet(), kept, "What you are given and build together is kept here.", low);
+    let hats: Vec<Hat> = hats_shown(&me.save.hats).collect();
+    let feats = nearest_first(me);
+    let gap = 80.0;
+    let half = if small { width } else { (width - gap) / 2.0 };
+    let (won_words, kept_words) = (shelves::words(ui, fit, half, &won), shelves::words(ui, fit, half, &kept));
+    let won_tall = shelves::height(half, won.len(), PICTURE, won_words);
+    let kept_tall = shelves::height(half, kept.len(), PICTURE, kept_words);
+    let shelf_tall = if small { won_tall + SECTION + UNDER_HEADING + kept_tall } else { won_tall.max(kept_tall) };
+
+    let fits = (width / 145.0) as usize;
+    let hat_columns = if fits >= hats.len() { hats.len() } else { fits.clamp(2, 4) };
+    let hat_each = (width - BETWEEN * (hat_columns - 1) as f32) / hat_columns as f32;
+    let hat_tall = hats_tall(ui, fit, hat_each, &hats, me);
+    let hat_rows = hats.len().div_ceil(hat_columns);
+    let hats_all = hat_rows as f32 * (hat_tall + 18.0) - 18.0;
+
+    let columns = if small { ((width / 250.0) as usize).clamp(2, 4) } else { 8 };
+    let each = (width - BETWEEN * (columns - 1) as f32) / columns as f32;
+    let rows = feats.len().div_ceil(columns);
+    let mut picture = 103.0;
+    let least = achievement_tall(ui, fit, each, picture, &feats);
+
+    // A taller window spreads it out.
+    let head = if small { HEAD_Y_SMALL } else { HEAD_Y };
+    let end = head + 3.0 * UNDER_HEADING + 2.0 * SECTION + shelf_tall + hats_all + rows as f32 * (least + ROWS) - ROWS;
+    let spare = if small { 0.0 } else { (height - 26.0 - end).max(0.0) };
+    let air = (spare * 0.25).min(44.0);
+    picture += (spare * 0.08).min(34.0);
+    let row_gap = ROWS + (spare * 0.06).min(20.0);
+    let tall = achievement_tall(ui, fit, each, picture, &feats);
+
+    // Trophies and keepsakes, side by side or one under the other.
+    let top = head + air;
+    let (kx, ky) = if small { (0.0, top + UNDER_HEADING + won_tall + SECTION) } else { (half + gap, top) };
+    heading(ui, fit, 0.0, top, kit::accent(), "Trophies");
+    heading(ui, fit, kx, ky, kit::accent(), "Keepsakes");
+    let mut nav = shelves::show(ui, fit, 0.0, top + UNDER_HEADING, half, PICTURE, kit::pal::amber(), won, "Win a game with friends and it stands here.");
+    let chosen = shelves::show(ui, fit, kx, ky + UNDER_HEADING, half, PICTURE, kit::pal::violet(), kept, "What you are given and build together is kept here.");
     nav = chosen.or(nav);
-    let mut y = if small { ky + 40.0 + shelves::height(kw, kept_count, true) + shelves::split(kw, kept_count).1 as f32 * kept_spill + 54.0 } else { top + 40.0 + shelf_height + 50.0 };
+    let mut y = top + UNDER_HEADING + shelf_tall + SECTION + air;
 
     // Hats.
-    heading(ui, fit, 0.0, y + 10.0, kit::accent(), "Hats");
-    let hats: Vec<Hat> = hats_shown(&me.save.hats).collect();
+    heading(ui, fit, 0.0, y, kit::accent(), "Hats");
     let owned = Hat::ALL.iter().filter(|h| me.save.hats.contains(h)).count();
-    fit.label(&painter, width, y + 10.0, Align::Max, 16.0, kit::pal::muted(), &format!("{owned} of {}", hats.len()));
-    y += 38.0;
-    let fits = ((width + 18.0) / 218.0) as usize;
-    let columns = if fits >= hats.len() { hats.len() } else { fits.clamp(2, 4) };
-    let each = (width - 18.0 * (columns - 1) as f32) / columns as f32;
-    let tall = 250.0 + (spare * 0.2).min(90.0);
+    fit.label(&painter, width, y, Align::Max, 16.0, kit::pal::muted(), &format!("{owned} of {}", hats.len()));
+    y += UNDER_HEADING;
+    for row in 0..hat_rows {
+        painter.rect_filled(fit.rect(0.0, y + row as f32 * (hat_tall + 18.0) + HAT_LINE, width, 3.0), fit.len(1.5), kit::look().line);
+    }
     let mut swap = None;
     for (i, &hat) in hats.iter().enumerate() {
-        let at = pos2((i % columns) as f32 * (each + 18.0), y + (i / columns) as f32 * (tall + 18.0));
-        if hat_card(ui, fit, Rect::from_min_size(at, vec2(each, tall)), hat, me) {
+        let at = pos2((i % hat_columns) as f32 * (hat_each + BETWEEN), y + (i / hat_columns) as f32 * (hat_tall + 18.0));
+        if hat_tile(ui, fit, Rect::from_min_size(at, vec2(hat_each, hat_tall)), hat, me) {
             swap = Some(hat);
         }
     }
@@ -272,22 +326,16 @@ pub(super) fn show(buddy: &BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, s
         crate::shell::games::swap_hat(settings, hat);
         ui.ctx().request_repaint();
     }
-    y += hats.len().div_ceil(columns) as f32 * (tall + 18.0) + 26.0;
+    y += hats_all + SECTION + air;
 
     // Achievements.
-    heading(ui, fit, 0.0, y + 10.0, kit::accent(), "Achievements");
-    let all = feats_shown(&me.save.feats).count();
-    let of = format!("{} of {all} won", me.save.feats.len());
-    fit.label(&painter, width, y + 10.0, Align::Max, 16.0, kit::pal::amber(), &of);
-    y += 38.0;
-    let columns = if small { ((width / 300.0) as usize).clamp(2, 4) } else { 6 };
-    let rows = all.div_ceil(columns);
-    let each = (width - 18.0 * (columns - 1) as f32) / columns as f32;
-    let room = height - 26.0 - y - (rows - 1) as f32 * 14.0;
-    let tall = (room / rows as f32).clamp(96.0, 230.0);
-    for (i, (feat, near)) in nearest_first(me).into_iter().enumerate() {
-        let at = pos2((i % columns) as f32 * (each + 18.0), y + (i / columns) as f32 * (tall + 14.0));
-        achievement(ui, fit, Rect::from_min_size(at, vec2(each, tall)), feat, near, me);
+    heading(ui, fit, 0.0, y, kit::accent(), "Achievements");
+    let of = format!("{} of {} won", me.save.feats.len(), feats.len());
+    fit.label(&painter, width, y, Align::Max, 16.0, kit::pal::amber(), &of);
+    y += UNDER_HEADING;
+    for (i, &(feat, near)) in feats.iter().enumerate() {
+        let at = pos2((i % columns) as f32 * (each + BETWEEN), y + (i / columns) as f32 * (tall + row_gap));
+        achievement(ui, fit, Rect::from_min_size(at, vec2(each, tall)), picture, feat, near, me);
     }
-    (nav, y + rows as f32 * (tall + 14.0) - 14.0)
+    (nav, y + rows as f32 * (tall + row_gap) - row_gap)
 }

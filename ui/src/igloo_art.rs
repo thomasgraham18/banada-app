@@ -3,7 +3,7 @@
 //! pieces. All original; line colours are the tokens'.
 
 use banada_core::buddy::{Glow, Moment};
-use eframe::egui::{pos2, vec2, Color32, Id, Painter, Pos2, Rect, Stroke, Vec2};
+use eframe::egui::{vec2, Color32, Id, Painter, Pos2, Rect, Stroke, Vec2};
 
 use crate::{
     buddy::{feet, paint_buddy, Dressed, BEAR_CX, BEAR_GROUND},
@@ -385,38 +385,28 @@ pub fn paint_item(painter: &Painter, rect: Rect, item: Item) {
 
 // ------------------------------------------------------- Moment keepsakes ---
 
-/// What the buddy keeps of a moment. `glow`: its own, for the flag.
-fn keepsake(moment: Moment, glow: Glow) -> Sticker {
-    match moment {
-        Moment::Snowball => Sticker::Snowballs,
-        Moment::Stargazer => Sticker::Spyglass,
-        Moment::SnowAngel => match glow {
-            Glow::Cyan => Sticker::PennantCyan,
-            Glow::Mint => Sticker::PennantMint,
-            Glow::Amber => Sticker::PennantAmber,
-            Glow::Violet => Sticker::PennantViolet,
-        },
-        // The buddy on it is painted on top (`paint_moment`).
-        Moment::Sculptor => Sticker::Plinth,
-    }
-}
-
-/// A moment's keepsake in `rect` (60 x 44). The ice statue is of `d` itself.
+/// A moment's keepsake as the block that stands on a shelf, its foot on the
+/// bottom of `rect`. The ice statue is `d` on its plinth.
 pub fn paint_moment(painter: &Painter, rect: Rect, moment: Moment, d: &Dressed) {
-    let what = keepsake(moment, d.buddy.glow);
+    let what = match (moment, d.buddy.glow) {
+        (Moment::Snowball, _) => Sticker::KeepSnowballs,
+        (Moment::Stargazer, _) => Sticker::KeepSpyglass,
+        (Moment::SnowAngel, Glow::Cyan) => Sticker::KeepPennantCyan,
+        (Moment::SnowAngel, Glow::Mint) => Sticker::KeepPennantMint,
+        (Moment::SnowAngel, Glow::Amber) => Sticker::KeepPennantAmber,
+        (Moment::SnowAngel, Glow::Violet) => Sticker::KeepPennantViolet,
+        (Moment::Sculptor, _) => Sticker::KeepPlinth,
+    };
+    let block = sticker::fitted(rect, what, 1.0);
+    sticker::paint_in(painter, block, what, Pose::default());
     if moment != Moment::Sculptor {
-        paint_still(painter, rect, what, 1.0);
         return;
     }
-    let k = rect.height() / 44.0;
-    let foot = pos2(rect.center().x, rect.bottom() - 6.0 * k);
-    let per_unit = 38.0 * k / what.units().x;
-    sticker::place(painter, foot, per_unit, what, Pose::default());
+    // The middle of the plinth's top is this far up.
+    let per_unit = block.width() / what.units().x;
+    let top = sticker::join(block.max - vec2(block.width() / 2.0, (what.units().y - what.from_foot().y) * per_unit), per_unit, 0.0, 10.2);
     let statue = Dressed { hat: None, wear: None, ..*d };
-    let size = 31.0 * k;
-    // Its top is 8 units up.
-    let top = sticker::join(foot, per_unit, 0.0, 8.0);
-    // Ice: seen through, but less so where ink on snow is faint already.
+    let size = block.height() * 0.66;
     let alpha = if crate::look().light { 0.8 } else { 0.6 };
     paint_buddy(painter, &statue, top + vec2(0.0, feet(size)), size, Pose { alpha, ..Pose::default() });
 }
