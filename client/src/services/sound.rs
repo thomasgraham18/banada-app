@@ -4,11 +4,10 @@
 //! are one channel, `synth::RATE` samples a second. A PC without a sound card
 //! just stays silent.
 
-use std::sync::Arc;
 #[cfg(windows)]
 use std::{
     collections::HashMap,
-    sync::{Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 #[cfg(windows)]
@@ -31,6 +30,11 @@ use crate::games::pulse::synth::{self, RATE};
 #[cfg(not(windows))]
 use crate::games::pulse::synth::RATE;
 use crate::games::pulse::synth::Sound;
+
+#[cfg(not(windows))]
+mod tape;
+#[cfg(not(windows))]
+pub use tape::{Player, Stream};
 
 /// A stretch of music: its samples, the channels taking turns.
 #[derive(Default)]
@@ -78,33 +82,6 @@ fn open_with((rate, channels): (u32, u16), told: usize, how: u32) -> Option<HWAV
 
 #[cfg(windows)]
 const HEADER: u32 = size_of::<WAVEHDR>() as u32;
-
-/// No sound outside Windows: there is never a player.
-#[cfg(not(windows))]
-pub struct Player(std::convert::Infallible);
-
-#[cfg(not(windows))]
-impl Player {
-    pub fn open() -> Option<Player> {
-        None
-    }
-
-    pub fn play(&mut self, _song: &Arc<Song>, _from: f64) -> bool {
-        match self.0 {}
-    }
-
-    pub fn play_looped(&mut self, _first: &Arc<Song>, _around: &Arc<Song>) -> bool {
-        match self.0 {}
-    }
-
-    pub fn stop(&mut self) {
-        match self.0 {}
-    }
-
-    pub fn position(&self) -> Option<f64> {
-        match self.0 {}
-    }
-}
 
 /// The music: one sound output, kept open while the game is.
 #[cfg(windows)]
@@ -246,33 +223,6 @@ pub const BLOCK: usize = 441;
 /// Blocks queued at most: what is written is heard 40 ms later.
 #[cfg(windows)]
 const BLOCKS: usize = 4;
-
-/// No sound outside Windows: there is never a stream.
-#[cfg(not(windows))]
-pub struct Stream(std::convert::Infallible);
-
-#[cfg(not(windows))]
-impl Stream {
-    pub fn open() -> Option<Stream> {
-        None
-    }
-
-    pub fn free(&self) -> bool {
-        match self.0 {}
-    }
-
-    pub fn write(&mut self, _block: &[i16; 2 * BLOCK]) -> bool {
-        match self.0 {}
-    }
-
-    pub fn wait(&self) {
-        match self.0 {}
-    }
-
-    pub fn played(&mut self) -> u64 {
-        match self.0 {}
-    }
-}
 
 /// An output that never ends: small blocks of 16-bit stereo, 44100 frames a
 /// second, filled as fast as they are played. For the thread that feeds it,
