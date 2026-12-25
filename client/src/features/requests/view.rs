@@ -265,7 +265,8 @@ impl Requests {
         let beside = width - strip - gap - find >= size.px(260.0);
         let field = if beside { width - strip - gap - find } else { width - find };
         let mut picked = None;
-        ui.horizontal(|ui| {
+        // By their tops, so the box and the keys stand level.
+        ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             let response = ui
                 .allocate_ui_with_layout(vec2(field, size.px(48.0)), Layout::top_down(Align::Min), |ui| {
@@ -287,6 +288,7 @@ impl Requests {
             }
         });
         if !beside {
+            ui.add_space(size.px(8.0));
             picked = blocks::tabs(ui, size, &items, chosen);
         }
         if let Some(i) = picked {

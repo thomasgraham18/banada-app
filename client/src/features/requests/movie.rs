@@ -38,8 +38,8 @@ struct Stand {
     seat: (f32, f32),
 }
 
-const WIDE: Stand = Stand { wide: 600.0, high: 570.0, frame: (112.0, 340.0, 15.0), slab: (522.0, 32.0), popcorn: 92.0, seat: (534.0, 130.0) };
-const NARROW: Stand = Stand { wide: 270.0, high: 318.0, frame: (42.0, 172.0, 10.0), slab: (272.0, 22.0), popcorn: 40.0, seat: (243.0, 54.0) };
+const WIDE: Stand = Stand { wide: 600.0, high: 570.0, frame: (112.0, 340.0, 15.0), slab: (522.0, 32.0), popcorn: 92.0, seat: (541.0, 118.0) };
+const NARROW: Stand = Stand { wide: 270.0, high: 318.0, frame: (42.0, 172.0, 10.0), slab: (272.0, 22.0), popcorn: 40.0, seat: (248.0, 48.0) };
 
 /// How far a title has got.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -83,7 +83,7 @@ impl Requests {
     /// The whole view, under the page's header.
     pub(super) fn movie(&mut self, ui: &mut egui::Ui, size: Size, settings: &Settings, action: &mut Option<Action>) {
         let Some(title) = self.shown().cloned() else { return };
-        ui.spacing_mut().item_spacing.y = size.px(26.0);
+        ui.spacing_mut().item_spacing.y = size.px(18.0);
         let stand = if size.narrow() { &NARROW } else { &WIDE };
         if size.shape == Shape::Tiny {
             ui.vertical_centered(|ui| self.stage(ui, size, settings, &title, stand));
@@ -197,7 +197,8 @@ impl Requests {
             return;
         };
         let free = match title.kind {
-            Kind::Movie => title.status == Status::NotAsked,
+            // A no stands, as drawn: the cubes say so and nothing calls.
+            Kind::Movie => title.status == Status::NotAsked && own != Some(Stage::Declined),
             Kind::Show => open.seasons.iter().any(Season::can_request),
         };
         if !open.seasons.is_empty() {
