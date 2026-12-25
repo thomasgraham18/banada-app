@@ -186,7 +186,28 @@ const PRIMARY_HEIGHT: f32 = 42.0;
 /// How round a filled call to action is.
 const FILLED_RADIUS: u8 = 10;
 
+/// A button's hotkey: a small badge over its top left corner. A hotkey is
+/// never written in the label, which stays in the middle of its button.
+pub fn hotkey_badge(painter: &egui::Painter, corner: egui::Pos2, key: &str, ink: Color32, fill: Color32, by: f32) {
+    let galley = painter.layout_no_wrap(key.to_uppercase(), mono_bold(9.0 * by), ink);
+    let tall = (14.0 * by).max(galley.size().y);
+    let area = Rect::from_center_size(corner + vec2(1.0, 1.0) * by, vec2(tall.max(galley.size().x + 6.0 * by), tall));
+    painter.rect(area, 4.0 * by, fill, Stroke::new(1.0, ink), StrokeKind::Inside);
+    painter.galley(area.center() - galley.size() / 2.0, galley, ink);
+}
+
+/// `small_button` that also answers to a key, shown on its corner. The caller
+/// reads the key: what it does depends on the page.
+pub fn small_button_keyed(ui: &mut Ui, label: &str, key: &str, enabled: bool) -> bool {
+    button_keyed(ui, label, enabled, ButtonKind::Small, None, 1.0, Some(key))
+}
+
 fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Option<f32>, by: f32) -> bool {
+    button_keyed(ui, label, enabled, kind, wide, by, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn button_keyed(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Option<f32>, by: f32, key: Option<&str>) -> bool {
     let enabled = enabled && ui.is_enabled();
     let (font, spacing, height, pad, min_width, color, line) = match kind {
         ButtonKind::Primary => (mono_bold(14.0), 0.25, PRIMARY_HEIGHT, 24.0, 120.0, crate::pal::coral(), 1.5),
@@ -266,6 +287,9 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Optio
             paint::glow_galley(painter, pos, &galley, crate::pal::coral_glow());
         }
         painter.galley(pos, galley, ink);
+        if let Some(key) = key {
+            hotkey_badge(painter, rect.left_top(), key, color, look().ground, by);
+        }
     }
     if enabled {
         response.on_hover_cursor(CursorIcon::PointingHand).clicked()
