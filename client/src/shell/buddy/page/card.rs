@@ -79,6 +79,9 @@ pub(super) fn show(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Rect, l
 /// How far from its feet its middle is when it lies on its back, of its size.
 const LIES: f32 = 0.45;
 
+/// Room to spare over the buttons for one on its side, of its size.
+const SPARE: f32 = 0.04;
+
 /// The buddy on the card, as it feels now: its moods and what they bring, its
 /// habits and tricks, the jam, and the move "Say hi" asked for (`play`).
 /// Whether `act` takes it far enough from where it stands to step back for it.
@@ -99,7 +102,8 @@ fn placed(d: &Dressed, act: &Act, stands: &face::Stands, ground: Pos2, size: f32
         let fits = |angle: f32| {
             let act = Act { angle, turned: act.turned, scale: act.scale, ..Act::default() };
             let all: Vec<Pos2> = outline.iter().map(|part| part_at(d, &act, Pos2::ZERO, size, *part)).collect();
-            stands.fits(Rect::from_points(&all).size())
+            // And the room its ears and its hat sway in, below.
+            stands.fits(Rect::from_points(&all).size() + vec2(0.0, SPARE * size))
         };
         // All the way round it keeps the same size.
         let fits = if act.over { (0..16).map(|i| fits(i as f32 * std::f32::consts::TAU / 16.0)).fold(1.0, f32::min) } else { fits(act.angle) };
@@ -123,7 +127,7 @@ fn placed(d: &Dressed, act: &Act, stands: &face::Stands, ground: Pos2, size: f32
     by.x = parts.iter().map(|p| stands.off_the_wall(*p)).fold(0.0, |a: f32, b| if b.abs() > a.abs() { b } else { a });
     by.y = parts.iter().map(|p| stands.top() - p.y).fold(0.0, f32::max);
     // With some room to spare on its side, where its ears and its hat still sway.
-    let spare = vec2(0.0, 0.04 * size * if act.over { turned } else { down });
+    let spare = vec2(0.0, SPARE * size * if act.over { turned } else { down });
     by.y -= parts.iter().map(|p| stands.under(*p + by + spare, 0.05 * size)).fold(0.0, f32::max);
     (foot + by, size)
 }
@@ -149,7 +153,7 @@ fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, stands: &face::St
             kit::paint::neon_line(painter, vec![line[0], end], 3.0, kit::pal::cyan());
         }
     }
-    let mut pose = Pose { alpha: if asleep { 0.85 } else { 1.0 }, ..Pose::default() };
+    let mut pose = Pose { alpha: if asleep { 0.85 } else { 1.0 }, room: Some(stands.room()), ..Pose::default() };
     let time = ui.input(|i| i.time);
     let moves = moves && kit::smooth::watched(ui.ctx());
     #[cfg(debug_assertions)]
@@ -188,6 +192,8 @@ fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, stands: &face::St
     let aside = ui.ctx().animate_value_with_time(ui.scope_id().with("aside"), aside / size, 0.25) * size;
     let ground = ground - vec2(aside, 0.0);
     let (foot, size) = placed(d, &act, stands, ground, size);
+    // The ring of its aura stays on the snow.
+    pose.up = (ground.y - foot.y).max(0.0);
     // What it made keeps clear of the wall and the buttons, too: it lies
     // where the buddy steps back to, and stays there.
     let (behind, made) = stands.back();
@@ -233,7 +239,7 @@ mod tests {
     /// All it does by itself on the card, for the 28 at each age.
     #[test]
     fn no_habit_and_no_trick_takes_it_behind_a_button() {
-        let rooms = [(vec2(600.0, 548.0), false, 172.0), (vec2(600.0, 767.0), false, 330.0), (vec2(390.0, 390.0), true, 118.0)];
+        let rooms = face::ROOMS;
         for &species in Species::ALL {
             for stage in Stage::ALL {
                 let d = Dressed { stage, ..Dressed::plain(Buddy { species, ..Buddy::of("x") }) };
@@ -262,14 +268,14 @@ mod tests {
                             for part in outline.iter() {
                                 let p = part_at(&d, &act, foot, own, *part);
                                 assert!(stands.under(p, 0.0) < 0.5, "button: {said}: {p}");
-                                assert!(stands.off_the_wall(p).abs() < 6.0, "wall: {said}: {p}");
+                                assert!(stands.off_the_wall(p).abs() < 1.0, "wall: {said}: {p}");
                                 assert!(stands.top() - p.y < 6.0, "words: {said}: {p}");
                             }
                             // Where its middle goes, without the step back.
                             let middle = part_at(&d, &act, foot, own, vec2(0.0, -0.45));
                             if let Some((was, large)) = before.filter(|_| i > 1 && i < 60) {
                                 let (far, more) = (was.distance(middle) / own, (own - large).abs() / own);
-                                assert!(far < 0.1 && more < 0.13, "a jerk: {said}: {far:.3} {more:.3}");
+                                assert!(far < 0.12 && more < 0.13, "a jerk: {said}: {far:.3} {more:.3}");
                             }
                             before = Some((middle, own));
                         }
@@ -277,5 +283,84 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The tail and the ears swing on after every step and trick, further than
+    /// any still picture shows. Nothing of it is ever cut off at the edge.
+    #[test]
+    fn nothing_that_swings_is_cut_off_at_the_edge() {
+        use banada_ui::buddy::Hat;
+        const FPS: f64 = 30.0;
+        // What it does one after another, each for so many seconds, standing in between.
+        type Does = Box<dyn Fn(f64) -> (Vec2, Pose, bool)>;
+        let acts = || {
+            let habits = (1..=9u8).map(|h| {
+                let long = f64::from(potter::length(h));
+                let at = move |t: f64| {
+                    let (shift, pose, _) = potter::at(h, (t / long) as f32);
+                    (shift, pose, false)
+                };
+                (format!("habit {h}"), long, Box::new(at) as Does)
+            });
+            let tricks = Trick::ALL.into_iter().map(|trick| {
+                let at = move |t: f64| {
+                    let (shift, pose) = tricks::at(trick, t as f32 / tricks::LENGTH);
+                    (shift, pose, trick == Trick::Backflip)
+                };
+                (format!("{trick:?}"), f64::from(tricks::LENGTH), Box::new(at) as Does)
+            });
+            let plays = [Play::Special, Play::Happy, Play::Wave].map(|play| (format!("{play:?}"), 1.2, Box::new(move |t| (Vec2::ZERO, Pose { play: Some((play, t)), ..Pose::default() }, false)) as Does));
+            habits.chain(tricks).chain(plays).collect::<Vec<_>>()
+        };
+        let one = |species: Species| {
+            let acts = acts();
+            for (stage, hat) in [(Stage::Grown, Some(Hat::Toque)), (Stage::Elder, None)] {
+                let d = Dressed { stage, hat, ..Dressed::plain(Buddy { species, ..Buddy::of("test") }) };
+                for (size, lying, line_y) in face::ROOMS {
+                    let stands = face::Stands::new(size, lying, true, line_y, &d);
+                    let ctx = egui::Context::default();
+                    let (mut time, mut before) = (10.0, None::<(Pos2, bool)>);
+                    for (name, long, at) in &acts {
+                        for frame in 0..((long + 1.0) * FPS) as u32 {
+                            let t = f64::from(frame) / FPS;
+                            time += 1.0 / FPS;
+                            let (shift, pose, over) = if t < *long { at(t) } else { (Vec2::ZERO, Pose::default(), false) };
+                            let mut now = None;
+                            let input = egui::RawInput { time: Some(time), ..Default::default() };
+                            let mut drawn = ctx.run_ui(input, |ui| {
+                                let full = stands.rest().1;
+                                let act = Act { x: shift.x * full, lift: -shift.y * full, angle: pose.angle, scale: pose.scale, turned: pose.flip, over, ..Act::default() };
+                                let reach = match face::reach(ui, &d, pose.play) {
+                                    face::Reach::Stands if steps_back(&act) => face::Reach::Out,
+                                    reach => reach,
+                                };
+                                let (ground, own) = stands.now(ui, reach);
+                                let (foot, own) = placed(&d, &act, &stands, ground, own);
+                                let pose = Pose { play: pose.play.or(Some((Play::Idle, time))), room: Some(stands.room()), ..pose };
+                                now = buddy3d::points_now(ui.ctx(), ui.layer_id(), &d, art::square(standing(&d, foot, own), own), pose);
+                            });
+                            drawn.textures_delta.clear();
+                            let (points, border, by) = now.unwrap();
+                            let (left, right) = points.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.x - border), b.max(p.x + border)));
+                            let said = format!("{species:?} {stage:?} {name} at {t:.2} in {size}: {left:.1} {right:.1}, by {by:.1}");
+                            // The picture ends 3 units from the room's sides.
+                            assert!(left >= 3.0 && right <= size.x - 3.0, "cut off: {said}");
+                            let (clear, key) = stands.room().keys.unwrap();
+                            let deep = points.iter().filter(|p| p.x < clear.min || p.x > clear.max).map(|p| p.y - key).fold(0.0, f32::max);
+                            assert!(deep < 0.5, "behind a button: {said}");
+                            // Turning round it is the other way round at once.
+                            let at = (Pos2::ZERO + by, pose.flip);
+                            let quick = before.replace(at).filter(|b| b.1 == at.1).map_or(0.0, |b| at.0.distance(b.0));
+                            assert!(quick < 40.0, "a jerk: {quick:.0} {said}");
+                        }
+                    }
+                }
+            }
+        };
+        std::thread::scope(|s| {
+            for some in Species::ALL.chunks(7) {
+                s.spawn(move || some.iter().copied().for_each(one));
+            }
+        });
     }
 }

@@ -1035,7 +1035,27 @@ impl Model {
         out
     }
 
-
+    /// Each point of a picture made of these `layers`: how far right of and up
+    /// from its feet it is, in the model's units.
+    pub(crate) fn each_point(layers: &[(Arc<Model>, Vec<[f32; 4]>)], mut each: impl FnMut([f32; 2])) {
+        for (model, numbers) in layers {
+            let baked = model.baked();
+            let coats = &numbers[baked.slots.len() * 3..];
+            for corner in &baked.corners {
+                // Left out: a hat's place without the hat.
+                if coats[corner.coat as usize * COAT][3] < 0.0 {
+                    continue;
+                }
+                let mut at = [0.0f32; 2];
+                for (joint, weight) in corner.joints.iter().zip(corner.weights).filter(|(_, w)| *w > 0.0) {
+                    for (at, m) in at.iter_mut().zip(&numbers[*joint as usize * 3..]) {
+                        *at += weight * (m[0] * corner.at[0] + m[1] * corner.at[1] + m[2] * corner.at[2] + m[3]);
+                    }
+                }
+                each(at);
+            }
+        }
+    }
 
     /// A material's colours, on a part worn at `base`.
     fn ramp(&self, material: usize, base: Option<&str>, trim: bool, paint: &Paint, stance: &Stance) -> Vec<(f32, Rgb)> {

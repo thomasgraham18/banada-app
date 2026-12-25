@@ -14,7 +14,7 @@ use banada_ui::{
     buddy3d,
     fit::{self, Fit, Part},
     script,
-    sprite::{Play, Pose},
+    sprite::{Play, Pose, Room},
     sticker::Sticker,
     text, text_strong,
     tip::Tip as _,
@@ -217,6 +217,11 @@ const KEY_IN: f32 = 22.0;
 const KEY_UP: f32 = 67.0;
 const KEY_UP_LYING: f32 = 64.0;
 
+/// The rooms the tests look at, and where the words are in them: as drawn, in a
+/// window of 1366 by 768 and of 2560 by 1440 (`in_the_room`), and lying down.
+#[cfg(test)]
+pub(super) const ROOMS: [(Vec2, bool, f32); 4] = [(vec2(600.0, 548.0), false, 172.0), (vec2(600.0, 804.0), false, 255.5), (vec2(600.0, 962.0), false, 318.5), (vec2(390.0, 390.0), true, 118.0)];
+
 /// Where the buddy stands in its room and how large it is, in units or, once
 /// `on` the screen, in points.
 #[derive(Clone, Copy, Debug)]
@@ -234,6 +239,10 @@ pub(in crate::shell) struct Stands {
     /// How far to each side the walls are.
     walls: f32,
 }
+
+/// How far from the room's sides it stays with all of it: the picture ends at
+/// the line around the card, 3 units in.
+const EDGE: f32 = 5.0;
 
 /// How long the step back takes, in seconds.
 const STEP: f32 = 0.25;
@@ -275,7 +284,7 @@ impl Stands {
         // Two rows of words.
         let top = line_y + 36.0;
         let at = |up: f32| pos2(size.x / 2.0, size.y - up);
-        Stands { rest: (at(front), own), back: (at(up), own_back), top, keys: keys.then(|| (size.x / 2.0 - KEY_IN - KEY.x, size.y - if lying { KEY_UP_LYING } else { KEY_UP })), walls: size.x / 2.0 }
+        Stands { rest: (at(front), own), back: (at(up), own_back), top, keys: keys.then(|| (size.x / 2.0 - KEY_IN - KEY.x, size.y - if lying { KEY_UP_LYING } else { KEY_UP })), walls: size.x / 2.0 - EDGE }
     }
 
     fn on(self, fit: Fit) -> Stands {
@@ -305,6 +314,12 @@ impl Stands {
     pub fn fits(&self, large: Vec2) -> f32 {
         let low = self.keys.map_or(self.rest.0.y, |(_, key)| key);
         (2.0 * self.walls / large.x.max(1.0)).min((low - self.top) / large.y.max(1.0)).min(1.0)
+    }
+
+    /// The room itself, on the screen: for `Pose::room`.
+    pub fn room(&self) -> Room {
+        let around = |far: f32| egui::Rangef::point(self.rest.0.x).expand(far);
+        Room { walls: around(self.walls), keys: self.keys.map(|(beside, key)| (around(beside), key)) }
     }
 
     /// How far to the side it has to go not to be in a wall with a part of it
@@ -420,7 +435,7 @@ fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &Card
             // Asleep, it sleeps on: nobody is there to wave back.
             let play = if asleep { Some((Play::Sleep, time.unwrap_or(0.0))) } else { play };
             let (foot, own) = stands.now(ui, reach(ui, dressed, play));
-            art::paint_stage(&inside, dressed, super::standing(dressed, foot, own), own / relative, Pose { play, ..Pose::default() }, time);
+            art::paint_stage(&inside, dressed, super::standing(dressed, foot, own), own / relative, Pose { play, room: Some(stands.room()), ..Pose::default() }, time);
         }
     }
     if asleep && play.is_none() || away {
@@ -1001,7 +1016,7 @@ mod tests {
         use banada_core::buddy::{Buddy, Species, Stage};
         const SIDE: u32 = 64;
         // As drawn, in a tall window, and lying down.
-        let rooms = [(vec2(600.0, 548.0), false, 172.0), (vec2(600.0, 767.0), false, 330.0), (vec2(390.0, 390.0), true, 118.0)];
+        let rooms = ROOMS;
         let one = |species: Species| {
             let d = banada_ui::buddy::Dressed { stage: Stage::Grown, ..banada_ui::buddy::Dressed::plain(Buddy { species, ..Buddy::of("test") }) };
             for play in Play::ALL.into_iter().filter(|p| is_big(*p)) {
@@ -1027,7 +1042,7 @@ mod tests {
                             let x = ((i as u32 % SIDE) as f32 + 0.5 - SIDE as f32 / 2.0) * k;
                             let y = foot.y + ((i as u32 / SIDE) as f32 + 0.5 - feet) * k;
                             let said = format!("{species:?} {play:?} {part} in {size}: {x} {y}");
-                            assert!(x.abs() < size.x / 2.0, "wall: {said}");
+                            assert!(x.abs() < size.x / 2.0 - 3.0, "wall: {said}");
                             assert!(y < key || x.abs() < size.x / 2.0 - KEY_IN - KEY.x, "button: {said}");
                         }
                     }
@@ -1047,7 +1062,7 @@ mod tests {
     fn it_stands_clear_of_the_buttons() {
         use banada_core::buddy::{Buddy, Species, Stage};
         const SIDE: u32 = 96;
-        let rooms = [(vec2(600.0, 548.0), false, 172.0), (vec2(600.0, 767.0), false, 330.0), (vec2(390.0, 390.0), true, 118.0)];
+        let rooms = ROOMS;
         let one = |species: Species| {
             for stage in Stage::ALL {
                 let d = banada_ui::buddy::Dressed { stage, ..banada_ui::buddy::Dressed::plain(Buddy { species, ..Buddy::of("test") }) };
@@ -1064,8 +1079,9 @@ mod tests {
                         for (i, _) in pixels.as_chunks::<4>().0.iter().enumerate().filter(|(_, p)| p[3] > 127) {
                             let x = (((i as u32 % SIDE) as f32 + 0.5 - SIDE as f32 / 2.0) * k).abs();
                             let y = foot.y + ((i as u32 / SIDE) as f32 + 0.5 - feet) * k;
-                            let beside = size.x / 2.0 - if y < key { 0.0 } else { KEY_IN + KEY.x };
-                            assert!(x < beside, "{species:?} {stage:?} {clip} in {size}: {x} {y}");
+                            // Off the walls it is moved as it goes (`Pose::room`).
+                            let beside = size.x / 2.0 - KEY_IN - KEY.x;
+                            assert!(y < key || x < beside, "{species:?} {stage:?} {clip} in {size}: {x} {y}");
                         }
                     }
                 }
@@ -1100,7 +1116,7 @@ mod tests {
         use banada_core::buddy::{Buddy, Species, Stage};
         use banada_ui::buddy::{Dressed, Hat};
         const SIDE: u32 = 72;
-        let rooms = [(vec2(600.0, 548.0), false, 172.0), (vec2(600.0, 767.0), false, 330.0), (vec2(390.0, 390.0), true, 118.0)];
+        let rooms = ROOMS;
         let one = |species: Species| {
             let hats = |stage| [Hat::Toque, Hat::Scarf, Hat::ChefHat].into_iter().filter(move |_| stage != Stage::Hatchling).map(Some).chain([None]);
             for (stage, hat) in Stage::ALL.into_iter().flat_map(|stage| hats(stage).map(move |hat| (stage, hat))) {

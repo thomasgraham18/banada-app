@@ -90,12 +90,18 @@ pub(crate) struct Spot {
     pub layer: LayerId,
     /// It hangs from the hand.
     pub lifted: bool,
+    /// It is in the middle of a trick: no time to stretch or look about.
+    pub busy: bool,
+    /// In a small room its steps swing its tail less.
+    pub steady: bool,
 }
 
 /// The furthest it is moved at once, in units of its model: more, and it is
 /// just somewhere else now. And the fastest it counts for, in a second.
 const JUMP: f32 = 30.0;
 const DASH: f32 = 110.0;
+/// How much of a step a `steady` one feels.
+const STEADY: f32 = 0.4;
 
 /// Points between where it stood and stands, when it is drawn at another size.
 const NEAR: f32 = 40.0;
@@ -158,7 +164,7 @@ pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: O
     // What it does all the time, everyone does in their own time.
     let rests = matches!(clip, "idle" | "sleep");
     let t = if rests { t + f64::from(chance(seed, 0)) * 60.0 } else { t };
-    let own = (clip == "idle" && dance.is_none()).then(|| pastime(seed, now, &|clip| f.moves.length(clip))).flatten();
+    let own = (clip == "idle" && dance.is_none() && !spot.is_some_and(|s| s.busy)).then(|| pastime(seed, now, &|clip| f.moves.length(clip))).flatten();
     if let Some((doing, _)) = own {
         let (began, last, which) = lives.stirred.entry(who.to_owned()).or_insert((now, now, doing));
         *which = doing;
@@ -225,7 +231,8 @@ fn touch(ctx: &Context, spot: &Spot, stood: Option<(Pos2, f64)>) -> Touch {
     let moved = stood.map_or([0.0; 2], |(foot, since)| {
         let by = units(spot.foot - foot);
         let far = by[0].hypot(by[1]);
-        if far > JUMP { [0.0; 2] } else { by.map(|v| v * (DASH * since as f32 / far.max(1e-6)).min(1.0)) }
+        let much = if spot.steady { STEADY } else { 1.0 };
+        if far > JUMP { [0.0; 2] } else { by.map(|v| v * much * (DASH * since as f32 / far.max(1e-6)).min(1.0)) }
     });
     Touch { hand: mouse.map(|at| units(at - spot.foot)), stroked: units(went), poked: pressed, lifted: spot.lifted, moved, yaw: spot.yaw }
 }
@@ -321,7 +328,7 @@ pub fn film(f: &Figure, size: u32, paint: &crate::model::Paint, frames: &[Shot],
         if let Some([x, y]) = look {
             watch(&ctx, Pos2::new(*x, *y));
         }
-        let (own, head) = gaze(&ctx, 5, if look.is_some() { 0.0 } else { 1e6 + now }, f, &held, clip, Some(Spot { foot: foot.into(), scale, yaw, layer: LayerId::background(), lifted: shot.lifted }));
+        let (own, head) = gaze(&ctx, 5, if look.is_some() { 0.0 } else { 1e6 + now }, f, &held, clip, Some(Spot { foot: foot.into(), scale, yaw, layer: LayerId::background(), lifted: shot.lifted, busy: false, steady: false }));
         if let Some(mood) = mood {
             spirit.feel(*mood, *now);
         }
@@ -532,7 +539,7 @@ mod tests {
             let mut out = None;
             let input = eframe::egui::RawInput { time: Some(10.0 + f64::from(n) / 100.0), ..Default::default() };
             ctx.run_ui(input, |ui| {
-                let spot = Spot { foot: Pos2::new(100.0, 100.0 + side as f32 * 0.3), scale: side as f32 / 64.0, yaw: 0.0, layer: ui.layer_id(), lifted: false };
+                let spot = Spot { foot: Pos2::new(100.0, 100.0 + side as f32 * 0.3), scale: side as f32 / 64.0, yaw: 0.0, layer: ui.layer_id(), lifted: false, busy: false, steady: false };
                 out = Some(hold(ui.ctx(), "fox", [side; 2], &f, Some((play, f64::from(n) / 100.0)), ("idle", 0.0), Some(spot), None));
             })
             .textures_delta

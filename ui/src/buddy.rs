@@ -296,7 +296,8 @@ pub fn paint_buddy(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: 
     paint_body(painter, d, foot, size, pose, None);
 }
 
-fn square(foot: Pos2, size: f32) -> Rect {
+/// Where one of `size` is drawn, its drawing's lower edge at `foot`.
+pub fn square(foot: Pos2, size: f32) -> Rect {
     Rect::from_min_size(pos2(foot.x - size / 2.0, foot.y - size), Vec2::splat(size))
 }
 
