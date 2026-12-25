@@ -17,7 +17,7 @@ mod table;
 mod words;
 
 use banada_core::holdem::{Kind, HANDS_A_LEVEL};
-
+use crate::shell::presence::Scene;
 use super::{
     rules_sheet,
     tabletop::{self as tt, Top, TopRow},
@@ -47,6 +47,15 @@ pub struct Holdem {
 }
 
 impl Holdem {
+    /// Where the page is, for Discord.
+    pub(super) fn scene(&self) -> Scene {
+        if !self.friends.on_screen() {
+            return Scene::Holdem;
+        }
+        let (friends, taken) = self.friends.company();
+        Scene::HoldemFriends { friends, taken, seats: banada_core::holdem::SEATS }
+    }
+
     pub fn left(&mut self) {
         (self.list, self.rules, self.at_table) = (false, false, false);
         self.solo = Default::default();

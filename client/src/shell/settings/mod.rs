@@ -285,14 +285,14 @@ fn section(ui: &mut egui::Ui, size: Size, desk: &Desk, tab: Tab, name: &str, cho
     let square = egui::Rect::from_min_size(pos2(rect.left() + size.px(left), rect.center().y - art.y / 2.0), art);
     let picture = |painter: &egui::Painter, what: Sticker| sticker::paint_in(painter, sticker::fitted(square, what, 0.5), what, Default::default());
     match tab {
-        Tab::Look => picture(painter, Sticker::SnowGlobe),
-        Tab::Open => picture(painter, Sticker::Gate),
+        Tab::Look => picture(painter, Sticker::IconLook),
+        Tab::Open => picture(painter, Sticker::IconOpen),
         Tab::Buddy => kit::buddy3d::paint_head(painter, &buddy::of(desk.cx.settings.get()), egui::Rect::from_center_size(square.center(), vec2(art.y, art.y)), 1.0),
-        Tab::Friends => picture(painter, Sticker::LongTable),
-        Tab::Pc => picture(painter, Sticker::PlaceLighthouse),
-        Tab::Updates => picture(painter, Sticker::PlaceDepot),
-        Tab::Help => picture(painter, Sticker::Mailbox),
-        Tab::Credits => picture(painter, Sticker::CampfireA),
+        Tab::Friends => picture(painter, Sticker::IconFriends),
+        Tab::Pc => picture(painter, Sticker::IconPc),
+        Tab::Updates => picture(painter, Sticker::IconUpdates),
+        Tab::Help => picture(painter, Sticker::IconHelp),
+        Tab::Credits => picture(painter, Sticker::IconCredits),
     }
     let mut right = rect.right() - size.px(14.0);
     if new && !narrow {
@@ -348,7 +348,7 @@ fn results(ui: &mut egui::Ui, size: Size, desk: &mut Desk, list: &[Opt], find: &
     let n = tools.len() + hits.len();
     if n == 0 {
         pieces::middle(ui, size, "nothing", 520.0, |ui| {
-            pieces::nothing(ui, size, Sticker::Spyglass, "Nothing by that name", "Try another word, like \u{201c}sound\u{201d}, \u{201c}friends\u{201d} or \u{201c}size\u{201d}.");
+            pieces::nothing(ui, size, Sticker::IconCheck, "Nothing by that name", "Try another word, like \u{201c}sound\u{201d}, \u{201c}friends\u{201d} or \u{201c}size\u{201d}.");
         });
         return None;
     }

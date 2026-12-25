@@ -9,6 +9,7 @@ use std::time::Duration;
 
 mod bets;
 mod book;
+pub(super) mod practice;
 pub(in crate::shell::games) mod rare;
 pub(super) mod solo;
 pub(super) mod tonight;
@@ -24,7 +25,7 @@ use crate::{
         economy::{walrus, walrus_would_help, WALRUS_TO},
         stats,
     },
-    shell::buddy::tale,
+    shell::{buddy::tale, presence::Scene},
 };
 
 /// The week's third side bet, by this PC's clock (the friends' table goes by
@@ -90,6 +91,22 @@ pub struct Cards {
     tonight: tonight::Tonight,
     /// What they came to, once you are up.
     pub(super) slip: Option<tonight::Slip>,
+    /// The tour's rigged practice hand, while it is out.
+    practice: Option<Box<practice::Hand>>,
+}
+
+impl Cards {
+    /// Which Igloo 21 is on screen, for Discord.
+    pub(super) fn scene(&self) -> Scene {
+        match self.mode {
+            Mode::Solo => Scene::Igloo,
+            Mode::Today => Scene::Daily,
+            Mode::Friends => {
+                let (friends, taken) = self.table.company();
+                Scene::IglooFriends { friends, taken, seats: banada_core::table::SEATS }
+            }
+        }
+    }
 }
 
 /// His lines for one visit (none most of the time), and which is showing.
@@ -101,7 +118,7 @@ struct Story {
 
 impl Default for Cards {
     fn default() -> Self {
-        Cards { solo: Default::default(), daily: Default::default(), table: Default::default(), mode: Mode::Solo, story: None, rules: false, book: false, tonight: Default::default(), slip: None }
+        Cards { solo: Default::default(), daily: Default::default(), table: Default::default(), mode: Mode::Solo, story: None, rules: false, book: false, tonight: Default::default(), slip: None, practice: None }
     }
 }
 
@@ -223,7 +240,8 @@ impl Cards {
         self.hear_the_friends(&mut table);
         table.left();
         let slip = self.tonight.get_up();
-        *self = Cards { solo: self.solo.kept(), daily, table, mode: self.mode, slip, ..Cards::default() };
+        let practice = self.practice.take();
+        *self = Cards { solo: self.solo.kept(), daily, table, mode: self.mode, slip, practice, ..Cards::default() };
     }
 
     /// What the friends' table saw of your evening since it was last asked.
@@ -380,6 +398,39 @@ impl Cards {
         self.daily.home_line(ctx, settings, friends)
     }
 
+    /// Mr. Walrus lays out his practice hand.
+    pub(super) fn practise(&mut self) {
+        self.practice = Some(Box::new(practice::Hand::new()));
+    }
+
+    /// And clears it away: the next hand is real.
+    pub(super) fn practised(&mut self) {
+        self.practice = None;
+    }
+
+    pub(super) fn practising(&self) -> Option<practice::Practice> {
+        self.practice.as_ref().map(|p| p.phase())
+    }
+
+    /// Solo's page with the practice hand's table and save in place of the
+    /// player's own.
+    fn practice_page(&mut self, ui: &mut egui::Ui, stage: &Stage, desk: &mut Desk, offered: bool, time: f64) -> Option<Nav> {
+        let mut hand = self.practice.take()?;
+        hand.update(time, desk.moves);
+        std::mem::swap(&mut self.solo, &mut hand.solo);
+        let mut his = Desk { igloo: &mut hand.igloo, settings: &mut *desk.settings, notes: &mut *desk.notes, moves: desk.moves, village: &mut *desk.village };
+        let dealt = his.igloo.get().table.round.is_some();
+        let nav = self.solo_page(ui, stage, &mut his, offered, time);
+        std::mem::swap(&mut self.solo, &mut hand.solo);
+        // Deal was pressed: the rigged cards go down.
+        if !dealt && std::mem::take(&mut hand.solo.deal_pressed) {
+            hand.deal();
+        }
+        ui.ctx().request_repaint_after(Duration::from_millis(100));
+        self.practice = Some(hand);
+        nav
+    }
+
     pub(super) fn solo(&mut self) {
         if self.mode != Mode::Solo {
             self.mode = Mode::Solo;
@@ -416,6 +467,7 @@ impl Cards {
             ui.allocate_rect(page, Sense::hover());
             let stage = Stage::new(ui.ctx(), page);
             match mode {
+                Mode::Solo if self.practice.is_some() => nav = self.practice_page(ui, &stage, desk, offered, time),
                 Mode::Solo => nav = self.solo_page(ui, &stage, desk, offered, time),
                 // The full table of the hands of the day, the top row over it.
                 Mode::Today if self.daily.on_ice(desk.settings.get()) => {
@@ -423,10 +475,8 @@ impl Cards {
                     nav = self.top(ui, &stage, desk, mode, offered, desk.igloo.get().clone()).or(go);
                 }
                 Mode::Friends | Mode::Today => {
-                    let mut shown = desk.igloo.get().clone();
-                    if let Some(shells) = self.table.purse().filter(|_| mode == Mode::Friends) {
-                        shown.shells = shells;
-                    }
+                    let save = desk.igloo.get();
+                    let shown = if mode == Mode::Friends { self.table.shown(save) } else { save.clone() };
                     if mode == Mode::Friends {
                         // The full table, the top row over it.
                         let mut whole = ui.new_child(egui::UiBuilder::new().id_salt("friends").max_rect(page));
@@ -446,7 +496,11 @@ impl Cards {
         });
         if self.book {
             // The same held-back counts as the key that opened it.
-            let save = if mode == Mode::Solo { self.solo.purse(desk.igloo.get()) } else { desk.igloo.get().clone() };
+            let save = match mode {
+                Mode::Solo => self.solo.purse(desk.igloo.get()),
+                Mode::Friends => self.table.shown(desk.igloo.get()),
+                Mode::Today => desk.igloo.get().clone(),
+            };
             if book::show(ui.ctx(), &save) {
                 self.book = false;
                 ui.ctx().request_repaint();
@@ -459,6 +513,7 @@ impl Cards {
     /// be seen.
     fn top(&mut self, ui: &mut egui::Ui, stage: &Stage, desk: &mut Desk, mode: Mode, offered: bool, shown: IglooSave) -> Option<Nav> {
         let note: Option<(String, Color32)> = match mode {
+            Mode::Solo if self.solo.practice => Some((super::purse::PRACTICE.to_owned(), kit::pal::muted())),
             Mode::Solo => None,
             Mode::Friends => None,
             Mode::Today => self.daily.at_table().then(|| ("play chips here".to_owned(), kit::pal::muted())),

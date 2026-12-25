@@ -212,6 +212,15 @@ impl FriendsSide {
         self.open
     }
 
+    /// The other friends at the table, and the seats people are in (buddies
+    /// filling up don't count).
+    pub(super) fn company(&self) -> (usize, usize) {
+        let Some(answer) = self.service.answer() else { return (0, 0) };
+        let people = answer.chairs.iter().filter(|c| c.you && !c.reserved || c.real && !c.reserved);
+        let taken = people.clone().count();
+        (people.filter(|c| !c.you).count(), taken)
+    }
+
     /// Someone at the table whom the lineup doesn't have yet: said once each.
     pub fn stranger(&mut self, friends: &[Friend]) -> bool {
         let Some(answer) = self.service.answer().filter(|_| self.open) else { return false };

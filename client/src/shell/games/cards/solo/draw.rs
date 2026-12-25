@@ -39,6 +39,8 @@ struct Frame<'a> {
     desk: &'a Desk<'a>,
     money: Money,
     time: f64,
+    /// The tour's practice hand: Stand is the one move.
+    practice: bool,
 }
 
 pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &Desk, aside: Option<&str>, time: f64) -> Option<Pressed> {
@@ -48,7 +50,7 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
         solo.mind_the_bets(save);
     }
     let money = Money { unit: solo.unit(save), play: false };
-    let frame = Frame { places, save, desk, money, time };
+    let frame = Frame { places, save, desk, money, time, practice: solo.practice };
     ice::wall(ui.painter(), places);
     solo.scene.walrus(ui.painter(), places);
     ice::table(ui.painter(), places);
@@ -65,7 +67,7 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     // The printed rules fold away while a headline is up, or a hand needs
     // their room.
     let show = solo.show.as_ref().filter(|_| !betting);
-    let head = show.is_some_and(|s| s.side_head || s.stage >= At::Result && s.stage < At::Cleared) && !solo.numbered && !solo.scene.number_up();
+    let head = show.is_some_and(|s| s.side_head || s.stage >= At::Result && s.stage < At::Cleared) && !solo.numbered && !solo.scene.number_up() && !solo.owned_up;
     let crowded = show.is_some_and(|s| s.hands_at(2).len() > usize::from(!places.small) || s.hands_at(MIDDLE).len() > 2);
     // In a narrow window a hand at the right reaches the board on its own.
     let (x, _, wide) = places.board(false);
@@ -88,7 +90,7 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     let pressed = if betting { bet_screen(ui, &frame, solo) } else { hands(ui, &frame, solo) };
     // The tip: between hands.
     let mut tipped = None;
-    if (betting && !solo.dealing()) || solo.resulting() && !solo.scene.number_up() {
+    if !solo.practice && ((betting && !solo.dealing()) || solo.resulting() && !solo.scene.number_up()) {
         let chips = CHIPS[if solo.bets.up { solo.bets.picked } else { 0 }];
         if rack::tip_button(ui, places, &money.short(chips)).clicked() {
             tipped = Some(Pressed::Tip(chips, None));
@@ -175,13 +177,15 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
     let quarter = gain.shells != 0 && banada_core::shells::Shells::from(gain.shells.unsigned_abs()).times(4) >= frame.save.total();
     let big = result && (hands.len() > 1 || hands.iter().any(|h| h.doubled) || quarter);
     let blackjack = net > 0 && hands.iter().any(|h| matches!(h.outcome, Some(Outcome::Blackjack | Outcome::EvenMoney)));
-    voices::round(result, (net != 0).then_some(net > 0), voices::Ended { blackjack, bust, big }, frame.time);
+    if !solo.practice {
+        voices::round(result, (net != 0).then_some(net > 0), voices::Ended { blackjack, bust, big }, frame.time);
+    }
     let turn = show.filter(|s| !result && s.stage == At::Play).and_then(|s| {
         let h = current(s, table)?;
         let cards: Vec<_> = s.hands.get(h)?.cards.iter().map(|c| c.1).collect();
         Some((h, cards.len(), rules::total(&cards).0))
     });
-    voices::hand(turn, frame.time);
+    voices::hand(turn.filter(|_| !solo.practice), frame.time);
     if turn.is_some() && voices::HAVE {
         ui.ctx().request_repaint_after(Duration::from_secs(5));
     }
@@ -241,7 +245,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     }
 
     let faces = CHIPS.map(|v| (short(v), format!("{} chip", short(v))));
-    let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &faces[i].0, name: &faces[i].1 });
+    let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &faces[i].0, name: &faces[i].1, near: rack::near(purse.saturating_sub(bets.total()).into(), CHIPS[i]) });
     match rack::rack(ui, places, &mut solo.scene, &chips, bets.lit(), open) {
         Some(rack::Racked::Pick(i)) => pressed = Some(Press::Chip(i)),
         Some(rack::Racked::Again(_)) => pressed = Some(Press::Ring(bets.cursor)),
@@ -253,7 +257,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     // The tour: a chip first, then Deal.
     if bets.mains() == 0 && !empty {
         let chip = Rect::from_center_size(places.at(places.rack_chip(bets.picked)), Vec2::splat(places.len(places.rack_d)));
-        kit::guide::mark(ui, crate::shell::tour::CARDS, chip, kit::guide::Side::Above);
+        kit::guide::outline(ui, crate::shell::tour::CARDS, chip);
     }
     let max_name = format!("The most: {}", short(bets.most(purse)));
     let free = purse.saturating_sub(bets.total());
@@ -416,7 +420,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
             }
             solo.bets.again = false;
             if open && rested && cant.is_none() && solo.scene.box_look.swap.is_none() {
-                kit::guide::mark(ui, crate::shell::tour::CARDS, places.area(places.coral()), kit::guide::Side::Above);
+                kit::guide::mark(ui, crate::shell::tour::CARDS, places.area(places.coral()), kit::guide::Side::Right);
             }
             if let Some((t, _)) = solo.scene.box_look.swap {
                 // The chips can go down meanwhile; only the cards wait.
@@ -515,7 +519,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     }
 
     // Once the chips leave for home, the cards are on their way to the pile.
-    let swept = show.stage >= At::Home;
+    let swept = show.stage >= At::Home && !solo.practice;
     // Mr. Walrus's cards.
     let n = show.dealer.max(2);
     let fan = places.dealer_fan(n);
@@ -590,7 +594,9 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     let reads = solo.scene.count_reads();
     let small = reads.filter(|r| r.1 == 0).map(|r| r.0);
     let big = reads.is_some_and(|r| r.1 > 0);
-    if show.side_head {
+    if solo.owned_up {
+        // The practice hand's loss was taken back.
+    } else if show.side_head {
         if let Some(head) = side_head(&show, table, money, small).filter(|_| !big) {
             labels::headline(ui, places, &mut solo.scene, id * 2, at, &head, true);
         }
@@ -668,6 +674,9 @@ fn moves(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Option
     }
     if rules::can_surrender(save) {
         can.push((Turn::Surrender, Move::Surrender, "Surrender"));
+    }
+    if frame.practice {
+        can.retain(|c| c.0 == Turn::Stand);
     }
     let kinds: Vec<Move> = can.iter().map(|c| c.1).collect();
     // One arrow over Hit and Stand together: either one plays the hand out.

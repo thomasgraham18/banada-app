@@ -1,20 +1,22 @@
 ---
 name: banada-emote
-description: Use when Thomas names a move, dance or reaction for the buddies, for the emote wheel or for a moment at a table. Draft until the first six emotes are approved.
+description: Use when Thomas names a move, dance or reaction for the buddies, for the emote wheel or for a moment at a table.
 ---
 
 # A new emote
 
-> **State, December 25, 2026.** The moves are app code (`ui/src/emote.rs`) and the wheel works at the solo Igloo 21 table, on a branch that waits for its build. Read `banada-buddy-emotes.md` in project memory for what Thomas has and hasn't approved.
+> **State, December 25, 2026.** Thomas approved the first six moves ("great") and the wheel ("I love the wheel in app"). They are in the app since 0.130.0, at Igloo 21 played alone. The wheel is full: Smooth, Sweep, Easy, Bounce, Elbows, Luck, Pump and Bow. Friends seeing each other's emotes comes after 1.0.
 
 Thomas names a move. You hand back a film of real buddies doing it, one of each body type. After their yes it goes on the wheel, or plays by itself at the right moment.
 
 One emote is written once, in code, on the joints every buddy shares. No new models, no new files.
 
+When Thomas decides something new about emotes, change this file the same day. The newest word wins.
+
 ## The order of work
 
 1. **Read** `banada-buddy-emotes.md` and `banada-buddy-dancing.md` in project memory, and `ui/src/dance.rs`.
-2. **Say what the move is** in one line: the one pose or beat people know it by. If you only know its name, say so and ask what makes it that move. Don't guess at a link you couldn't open.
+2. **Say what the move is** in one line: the one pose or beat people know it by. If you only know its name, say so and ask what makes it that move. Don't guess at a link you couldn't open. Watch a clip only to see the move, never save it.
 3. **Write it** and look at stills of the key moments before you film anything.
 4. **Film it** and send it to Thomas with what you already see wrong. They are the judge of whether it is "that one".
 5. Repeat until they say yes. Change what they name and leave what they liked.
@@ -27,7 +29,7 @@ One emote is written once, in code, on the joints every buddy shares. No new mod
 - Two to five seconds. A dance lands on the beat and can go round.
 - The signature part is bigger than feels right. These are round little animals with short arms.
 - The rest of the body joins in: tail, ears, a tilt of the head, some squash on landing.
-- Table reactions are small and only for real moments: a blackjack, a bust, a big win. Idle moves are calm and rare. Everything loud belongs on the wheel, where you choose it.
+- Table reactions are small and only for real moments: a blackjack, a bust, a big win. On two legs that is a fist pump, on four an excited hop. Thomas wants more idle moves, as long as they stay calm and "not overwhelming". Everything loud belongs on the wheel, where you choose it.
 - Animated by us, by hand. No files, sound or song from a game, and not a move's real name in the app, the changelog or the repo. It gets a name of our own.
 
 ## Every body type
@@ -56,7 +58,7 @@ cargo run --release -p banada-ui --example emotes -- pump 360 yeti:2 fox:2 pengu
 - Look at stills first: the wind-up, the peak, the landing, the last frame.
 
 **Traps**
-- A paw that has to touch the face lands somewhere else on every buddy. Search for the arm's angles per buddy, as `reach` in `dance.rs` and `forehead` in the sketch do, and check it from the side too.
+- A paw that has to touch the face lands somewhere else on every buddy. Give it a line in `reaches` (above) and check it from the side too.
 - Squashing `body` hard pulls the arms off the bigger ones.
 - On four legs, turn the legs back by as much as the body turns up, and lift the body, or the feet leave the snow.
 - `root` lifts everything. `body` leaves the feet where they are.
@@ -82,7 +84,7 @@ Not covered yet: the upper arm near the shoulder. `raw` after the names in the f
 
 - `Pose::emote = Some((emote, seconds))` makes any buddy drawn with `paint_buddy` do it. It takes a second or two to work an emote out for one buddy in what it wears, on a thread of its own: `buddy3d::emote_warm` starts all of the wheel's, `emote_ready` says when one can play. Until then the buddy just stands.
 - The wheel is `client/src/shell/games/full_table/emotes.rs`: `Emotes::hear` (the right click on your buddy, and what it does now) and `Emotes::wheel`. Solo's table calls both where it draws your buddy (`cards/solo/draw.rs`, `me`). It opens with a right click on your own buddy only, because a right click on a chip takes it off the bet. Friends seeing it comes later.
-- A new emote for the wheel goes into `Emote::WHEEL`, which has eight places.
+- A new emote for the wheel goes into `Emote::WHEEL`, which has eight places, all taken. Ask Thomas which one makes room, or whether it plays by itself instead. The one that goes stays in the code.
 - The wheel is off where nothing may move (`Desk::moves`). It never touches a bet, a card or the save: the test in `cards/solo/tests.rs` holds that.
 
 ## Before you show it
@@ -91,3 +93,14 @@ Not covered yet: the upper arm near the shoulder. `raw` after the names in the f
 2. Feet on the ground whenever they should be. No arm through a belly, no head through the edge of the picture.
 3. Play it small. Would someone who knows the move name it?
 4. Say honestly what is off, and what you couldn't check yourself.
+
+## Saying how far it is
+
+Use exactly these words, and never blend them:
+
+- **Written**: the code, drawing or clip exists.
+- **Tested**: the automatic tests pass.
+- **Seen**: someone who didn't build it looked at the real thing running and compared it with what Thomas approved. Here: all body types, in the app, beside the film Thomas approved.
+- **Confirmed**: Thomas saw, heard or played it. They saw it in the app.
+
+Whoever built it never does the "seen" part. When Thomas approves something, keep that exact version with the id of the message where they said yes: that is what the app is compared with. If something they already raised comes back, find out how it slipped through, fix that too, and show them. "Done" means seen, at least. Every ask for Thomas's yes starts with what is **not checked**. Their notes, in their own words and with one of these states, are in the project's files, `banada/notes-checklist.md`: add a new one the moment they say it.

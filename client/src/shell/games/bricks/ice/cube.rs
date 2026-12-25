@@ -1,7 +1,7 @@
 //! The pink cube: 27 bricks that are knocked out one by one, the springs it
 //! wobbles on, and how it bursts and comes back.
 
-use eframe::egui::Color32;
+use eframe::egui::{Color32, Pos2};
 use rapier3d::prelude::{Rotation, Vector};
 
 use super::{camera::{Camera, CZ}, ink, world::{STEP, YAW}, Ice};
@@ -35,6 +35,46 @@ impl Default for Cube {
     fn default() -> Self {
         let cells = (0..27).map(|i| Cell { at: [i % 3 - 1, i / 9 - 1, (i / 3) % 3 - 1], on: true, grow: 1.0, color: ink::pink() }).collect();
         Cube { cells, out: Vec::new(), rx: 0.0, rz: 0.0, vx: 0.0, vz: 0.0, y: 0.0, vy: 0.0, fall: 0.0, fall_speed: 0.0, flash: 0.0 }
+    }
+}
+
+/// The cube as it was last painted, so that a click means the brick that was
+/// seen: tilted by the last hit, shaken, falling or growing back.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Shown {
+    pub cam: Camera,
+    pub turn: Rotation,
+    pub lift: f32,
+    /// How big each brick was painted, 0 for none.
+    pub size: [f32; 27],
+}
+
+impl Shown {
+    pub fn middle(&self, at: [i32; 3]) -> Vector {
+        let up = Vector::new(0.0, 1.5, 0.0);
+        self.turn * (Vector::from_array(at.map(|v| v as f32)) + up) + Vector::new(0.0, self.lift, CZ)
+    }
+
+    /// The brick seen at `at`: how far away, which, and where on the cube.
+    pub fn brick(&self, cells: &[Cell], at: Pos2) -> Option<(f32, usize, Vector)> {
+        let ray = self.cam.ray(at);
+        let hit = |(i, c): (usize, &Cell)| {
+            let size = self.size[i];
+            let (far, p) = (c.on && size > 0.0).then(|| ray.hits(self.turn, self.middle(c.at), Vector::splat(size / 2.0)))??;
+            Some((far, i, Vector::from_array(c.at.map(|v| v as f32)) + p))
+        };
+        cells.iter().enumerate().filter_map(hit).min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+
+    /// The brick in sight nearest to `at`, and where on screen it is.
+    fn nearest(&self, cells: &[Cell], at: Pos2) -> Option<(usize, Pos2)> {
+        let sides = [Vector::X, -Vector::X, Vector::Y, -Vector::Y, Vector::Z, -Vector::Z];
+        let faces = cells.iter().enumerate().flat_map(|(i, c)| {
+            sides.map(|side| (i, self.cam.at(self.middle(c.at) + self.turn * side * (self.size[i] / 2.0)).at))
+        });
+        faces
+            .filter(|&(i, face)| self.brick(cells, face).is_some_and(|(_, seen, _)| seen == i))
+            .min_by(|a, b| a.1.distance(at).total_cmp(&b.1.distance(at)))
     }
 }
 
@@ -147,8 +187,9 @@ impl Ice {
         true
     }
 
-    /// Where on the cube a press at `at` lands, in the cube's own measure.
-    pub(super) fn cube_hit(&self, at: eframe::egui::Pos2) -> Option<(f32, Vector)> {
+    /// Where on the whole cube a press at `at` lands, in the cube's own
+    /// measure, holes or not.
+    pub(super) fn cube_hit(&self, at: Pos2) -> Option<(f32, Vector)> {
         self.cam.ray(at).hits(upright_yaw(), Vector::new(0.0, 1.5, CZ), Vector::splat(1.56))
     }
 
@@ -177,11 +218,14 @@ impl Ice {
             }
         }
         let (_, i) = best?;
+        self.take_out(i, color);
+        Some(i)
+    }
+
+    fn take_out(&mut self, i: usize, color: Option<Color32>) {
         self.cube.cells[i].on = false;
         self.cube.out.push(i);
-        let at = self.cube.cells[i].at.map(|v| v as f32);
-        self.fling(Vector::from_array(at), color, 1.0);
-        Some(i)
+        self.fling(Vector::from_array(self.cube.cells[i].at.map(|v| v as f32)), color, 1.0);
     }
 
     /// A brick flies away from the cube, from the place `from` in it.
@@ -212,35 +256,46 @@ impl Ice {
     }
 
     /// The tap at `at` has been counted.
-    pub(super) fn struck(&mut self, at: Option<eframe::egui::Pos2>, paid: Option<String>, burst: bool) {
+    pub(super) fn struck(&mut self, at: Option<Pos2>, paid: Option<String>, burst: bool) {
         self.last_tap = self.clock;
         if self.cube.fall > 0.0 {
             self.cube.vy -= 0.5;
         }
-        let hit = at.and_then(|at| self.cube_hit(at));
-        let p = match hit {
-            Some((_, p)) => p,
-            None => self.near_face(),
-        };
+        // As it was painted when the button went down.
+        let view = if at.is_some() && !self.clicked.is_empty() { self.clicked.remove(0) } else { self.shown };
+        let mut p = self.near_face();
+        let mut shown = at.unwrap_or_else(|| view.cam.at(view.turn * (p + Vector::new(0.0, 1.5, 0.0)) + Vector::new(0.0, view.lift, CZ)).at);
+        // The brick under the pointer goes. In a gap it is the nearest one in
+        // sight, and the sparks are there: nothing breaks in thin air.
+        let mut brick = None;
+        if let Some((_, i, on)) = view.brick(&self.cube.cells, shown) {
+            (brick, p) = (Some(i), on);
+        } else if self.cube.fall <= 0.0 {
+            if let Some((i, face)) = view.nearest(&self.cube.cells, shown) {
+                (brick, p, shown) = (Some(i), Vector::from_array(self.cube.cells[i].at.map(|v| v as f32)), face);
+            }
+        }
         self.cube.kick(p);
         self.aim = p;
-        let shown = at.unwrap_or_else(|| self.cam.at(upright_yaw() * p + Vector::new(0.0, 1.5, CZ)).at);
         let mixed = ink::mixed();
         let spark = if self.flurry.is_some() { self.dice.pick(&mixed) } else { ink::pink() };
         self.spray(shown, spark, 7);
-        if self.flurry.is_some() {
-            // A rainbow brick pops out and the cube is whole again at once.
-            let color = self.dice.pick(&mixed);
-            if let Some(i) = self.knock(p, Some(color)) {
-                self.cube.out.retain(|&o| o != i);
-                let color = self.dice.pick(&mixed);
+        // Where the meter stands still, a rush or a tap too fast to pay, it
+        // grows back at once.
+        let rush = self.flurry.is_some();
+        let back = rush || (!burst && (paid.is_none() || self.busy()));
+        if let Some(i) = brick {
+            let color = rush.then(|| self.dice.pick(&mixed));
+            self.take_out(i, color);
+            if back {
+                self.cube.out.pop();
+                let color = if rush { self.dice.pick(&mixed) } else { self.cube.cells[i].color };
                 let c = &mut self.cube.cells[i];
                 (c.on, c.grow, c.color) = (true, 0.0, color);
             }
-        } else if burst {
+        }
+        if burst && !rush {
             while self.cube.out.len() < 20 && self.knock(p, None).is_some() {}
-        } else if paid.is_none() || self.busy() {
-            self.fling(Vector::new(p.x, 1.0, p.z), None, 0.9);
         }
         if let Some(paid) = paid {
             let words = if paid.starts_with('+') { paid } else { format!("+{paid}") };

@@ -5,6 +5,7 @@ use banada_ui::{self as kit, buddy::Dressed, fit::Fit, igloo_art, mono_bold, scr
 use eframe::egui::{self, vec2, Align, CursorIcon, Painter, Sense, Stroke, StrokeKind};
 
 use super::stand_buddy;
+use crate::services::cuts::{cut, Cut};
 
 pub enum Open {
     Boards,
@@ -46,20 +47,22 @@ pub fn most_row(width: f32) -> f32 {
 
 pub fn show(ui: &mut egui::Ui, fit: Fit, place: &Place, boards: &Boards, thaw: &Thaw) -> Option<Open> {
     let Place { y, width: w, height } = *place;
-    let h = (height - GAP) / 2.0;
+    // With Thaw & Order cut, the boards are the only card.
+    let both = !cut(Cut::Thaw);
+    let h = if both { (height - GAP) / 2.0 } else { height };
     let (first, second) = (y, y + h + GAP);
     let mut open = None;
     if card(ui, fit, [0.0, first, w, h], "Boards") {
         open = Some(Open::Boards);
     }
-    if card(ui, fit, [0.0, second, w, h], "Thaw & Order") {
+    if both && card(ui, fit, [0.0, second, w, h], "Thaw & Order") {
         open = Some(Open::Rulings);
     }
     let painter = ui.painter();
     // The words keep room beside the art.
     let k = ((h - 20.0) / ART.y).min((w - 220.0) / ART.x).max(0.4);
     let ground = 192.0;
-    for (y, name, line, color) in [(first, "Boards", &boards.line, kit::pal::amber()), (second, "Thaw & Order", &thaw.line, kit::pal::violet())] {
+    for (y, name, line, color) in [(first, "Boards", &boards.line, kit::pal::amber()), (second, "Thaw & Order", &thaw.line, kit::pal::violet())].into_iter().take(if both { 2 } else { 1 }) {
         let art = Fit::new(fit.pos(18.0, y + (h - ART.y * k) / 2.0), fit.k * k);
         if y == first {
             podium(painter, art, ground, &boards.podium);

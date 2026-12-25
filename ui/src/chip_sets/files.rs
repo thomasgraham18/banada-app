@@ -9,6 +9,9 @@ macro_rules! part {
     };
 }
 
+/// A Tactical chip's face while it can't be afforded.
+pub(super) static CLASSIFIED: &[u8] = part!("classified");
+
 pub(super) fn of(set: Option<ChipSet>, chip: usize) -> &'static Files {
     let all: &'static [Files; BIG + 1] = match set {
         None => &PLAIN,
