@@ -133,7 +133,7 @@ fn body(ui: &mut egui::Ui, size: Size, page: &mut HoursPage, settings: &mut Sett
     if months.iter().all(|&m| m == 0) {
         pieces::middle(ui, size, "nothing", 620.0, |ui| {
             let (what, title, words) = if on {
-                (Sticker::TrophyCupGold, "Nothing yet", "Play something and it shows up here. Steam, Epic, Minecraft and full-screen games all count.")
+                (Sticker::IconHours, "Nothing yet", "Play something and it shows up here. Steam, Epic, Minecraft and full-screen games all count.")
             } else {
                 (Sticker::IglooAsleep, "Counting is off", "Turn it on and Banada counts from now on.")
             };
@@ -334,7 +334,7 @@ fn by_game(ui: &mut egui::Ui, size: Size, games: &[(&str, u32)]) {
                     if i == 0 {
                         ui.spacing_mut().item_spacing.x = size.px(6.0);
                         let (rect, _) = ui.allocate_exact_size(size.fit(egui::Pos2::ZERO).vec(26.0, 24.0), egui::Sense::hover());
-                        sticker::paint_in(ui.painter(), sticker::fitted(rect, Sticker::TrophyCupGold, 0.5), Sticker::TrophyCupGold, Default::default());
+                        sticker::paint_in(ui.painter(), sticker::fitted(rect, Sticker::IconHours, 0.5), Sticker::IconHours, Default::default());
                     }
                     ui.add(egui::Label::new(RichText::new(name).font(size.font(text_strong, 18.0)).color(kit::pal::text())).truncate());
                 });
