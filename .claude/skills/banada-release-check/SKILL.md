@@ -74,6 +74,7 @@ These have a hard limit. Where it says test, the automatic test must exist and p
 | One volume (#388) | Test: every sound the app can play follows the slider and is silent at mute, one that skips it fails. A new player starts at full, with the mix unchanged |
 | The Sound panel (#389) | At six sizes it drops from its button and covers no bet and no card |
 | Plinko's music (#395) | The balance test: about 2 dB up, fire and wind unmoved, nothing clips with many chips landing |
+| Plinko's end notes (#408) | Test: every slot has its own end note, fuller the more it pays. A recording with a chip in each slot, then Thomas's ears |
 | Brick by Brick's old bricks (#374) | A minute of fast clicking on full ice: 0 bricks in sight vanish near the mouse |
 | Buddy names (#367, #368) | Test over every kind and age: no age named before it is reached, a capital on every word of a name |
 | The buddy page's tabs (#369) | At six sizes beside the picked sketch: all four are found at a glance, Today still leads |

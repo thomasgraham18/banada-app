@@ -107,6 +107,7 @@ The full rules are in the skill `banada-game-table`.
 | A bet stays in your ring, exactly the chips you put there, and you see it move to the pot. Pot, Half and Max only size a raise | 24 | |
 | Brick by Brick, when there are too many loose bricks: the ones you can't see go first, the oldest of them first. None goes in front of your eyes at the mouse (#374, later) | 25 | The oldest went first, wherever it lay |
 | Brick by Brick: a big pink neon cube that loses bricks and fills again, loose bricks to throw, Hunter on his wall | 24 | The big thing you tap. The island and trees |
+| Plinko: the number of rows stays as it is. The note a chip ends on tells you how you did: a proper payoff on the big slots, a decent note on 1x, hardly anything on 0.2 and 0.4. How it sounds waits for Thomas's ears (#408, later) | 25 | |
 | Plinko: your own chips on igloo blocks, a deep soft thock, the room goes dark and two spotlights blaze (later) | 24 | Shells and round pegs. Yellow rays |
 
 ## Icons and badges
