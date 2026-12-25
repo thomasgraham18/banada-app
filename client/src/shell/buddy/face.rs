@@ -319,7 +319,7 @@ impl Stands {
     /// The room itself, on the screen: for `Pose::room`.
     pub fn room(&self) -> Room {
         let around = |far: f32| egui::Rangef::point(self.rest.0.x).expand(far);
-        Room { walls: around(self.walls), keys: self.keys.map(|(beside, key)| (around(beside), key)) }
+        Room { walls: around(self.walls), keys: self.keys.map(|(beside, key)| (around(beside), key)), busy: false }
     }
 
     /// How far to the side it has to go not to be in a wall with a part of it
