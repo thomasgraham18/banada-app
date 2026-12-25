@@ -2,7 +2,6 @@
 //! mountain of ranks beside it (under it in a small window), and the row of
 //! prestiges along the foot.
 
-use banada_ui::tip::Tip as _;
 use std::time::Duration;
 
 use banada_core::{
