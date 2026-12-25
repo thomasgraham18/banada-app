@@ -256,6 +256,9 @@ impl Cards {
             if matches!(*word, "places" | "places-over" | "bets" | "reshuffle") {
                 self.preview_places(word, igloo);
             }
+            if word.starts_with("win-") {
+                self.preview_win(word, igloo);
+            }
             igloo.update(|s| match *word {
                 // The same hand with side bets: its flush wins 21+3.
                 "sides" => {
