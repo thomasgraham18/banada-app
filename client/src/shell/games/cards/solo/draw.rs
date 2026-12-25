@@ -219,6 +219,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     let mut pressed = None;
 
     labels::title(ui, places, "Place your bet");
+    solo.log(ui, places);
     if save.table.untouched() {
         hint(ui, places, FIRST_HAND);
     } else if gift.is_some() && bets.mains() == 0 {
