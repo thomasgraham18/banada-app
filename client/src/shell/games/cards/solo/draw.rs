@@ -27,6 +27,8 @@ pub(super) enum Pressed {
     Reply(Reply),
     /// "Ask Mr. Walrus".
     Ask,
+    /// The key to Brick by Brick of somebody cleaned out.
+    Bricks,
     /// A tip of this many chips, from the button or from where a chip was let
     /// go.
     Tip(u32, Option<Spot>),
@@ -91,6 +93,8 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     if !head && !crowded {
         ice::board(ui, places, false, 1.0);
     }
+    let down = solo.bets.mains() > 0 || solo.dealing() || solo.practice;
+    solo.cleaned = ft::cleaned::look(ui.ctx(), betting, save.total(), MIN_BET, down);
     let says = solo.scene.poked().map_or_else(|| walrus_says(&frame, solo, aside), str::to_owned);
     // The penguin walks where he speaks.
     if !says.is_empty() && solo.scene.box_look.swap.is_none() {
@@ -129,6 +133,10 @@ fn walrus_says(frame: &Frame, solo: &Solo, aside: Option<&str>) -> String {
     }
     let table = &frame.save.table;
     let Some(show) = solo.show.as_ref().filter(|_| !solo.betting()) else {
+        if let Some(cleaned) = solo.cleaned {
+            let earns = !crate::games::bricks::base_rate(frame.save).is_zero();
+            return ft::cleaned::line(cleaned, walrus_would_help(frame.save), earns).to_owned();
+        }
         return if table.untouched() { "Evening. How much are you in for?".into() } else { "Mind the cold ones.".into() };
     };
     if show.stage >= At::Result {
@@ -285,6 +293,12 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
         Some(rack::Racked::Again(_)) => pressed = Some(Press::Ring(bets.cursor)),
         Some(rack::Racked::Side(chip, side)) => pressed = Some(Press::Quick(bets.cursor, side, chip)),
         None => {}
+    }
+    if solo.cleaned.is_some() {
+        ft::cleaned::times(ui, places, &CHIPS, save.total(), crate::games::bricks::base_rate(save));
+        if open && ft::cleaned::key(ui, places) {
+            return Some(Pressed::Bricks);
+        }
     }
     // The arrows move the glow from hand to hand.
     let arrow = [(egui::Key::ArrowLeft, false), (egui::Key::ArrowRight, true)].into_iter().find(|a| open && rack::typed(ui, a.0));

@@ -209,7 +209,7 @@ pub(in crate::shell::games) fn with_letters(ui: &egui::Ui, places: &Places, rect
 }
 
 /// A key's letter in its little box, its middle at `c`.
-fn kbd(painter: &egui::Painter, places: &Places, c: Pos2, words: &str, color: Color32, fill: Color32) {
+pub(super) fn kbd(painter: &egui::Painter, places: &Places, c: Pos2, words: &str, color: Color32, fill: Color32) {
     let size = places.label(places.pick(10.0, 8.5));
     let galley = painter.layout_no_wrap(words.to_uppercase(), kit::mono_bold(size), color);
     let area = Rect::from_center_size(c, kbd_size(painter, places, words));

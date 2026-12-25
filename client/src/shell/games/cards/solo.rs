@@ -101,6 +101,8 @@ pub(super) struct Solo {
     /// The last results, the latest last: above, under or at nothing, and how
     /// each is written.
     history: Vec<(i8, String)>,
+    /// Is this the cleaned-out moment (`full_table::cleaned`)?
+    pub(super) cleaned: Option<crate::shell::games::full_table::cleaned::Cleaned>,
     /// When the player last answered about insurance.
     pub answered: f64,
     /// "On the house", just now.
@@ -159,6 +161,7 @@ impl Default for Solo {
             sides_shown: 0,
             numbered: false,
             untold: false,
+            cleaned: None,
             #[cfg(test)]
             hold: false,
         }
@@ -865,6 +868,9 @@ impl Cards {
             }
             ui.ctx().request_repaint();
         }
+        if pressed == Some(draw::Pressed::Bricks) && nav.is_none() {
+            return Some(Nav::Go(Page::Bricks));
+        }
         if let Some(pressed) = pressed.filter(|_| nav.is_none() && self.mode == Mode::Solo) {
             self.pressed(desk, pressed, time);
             ui.ctx().request_repaint();
@@ -900,6 +906,8 @@ impl Cards {
                 self.solo.emotes.stop();
                 self.deal_bets(desk, rules::fresh_seed);
             }
+            // Taken by the page, which turns to Brick by Brick.
+            Pressed::Bricks => {}
             Pressed::Ask => self.ask(desk),
             Pressed::Tip(chips, from) => self.tip(desk, chips, from, time),
             Pressed::Gift => {
