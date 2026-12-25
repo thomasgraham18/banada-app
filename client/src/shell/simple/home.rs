@@ -1,42 +1,41 @@
-//! The simple Banada's one screen, painted as `layout` says.
+//! The simple Banada's one screen, painted as `layout` says: the words and
+//! the buttons at the side of the little world (`world`).
 
 use crate::services::voices;
-use banada_core::buddy::{Buddy, Species};
-use banada_ui::{
-    self as kit,
-    buddy::Dressed,
-    sticker::{self, Sticker},
-};
+use banada_ui as kit;
 use eframe::egui::{
-    self, epaint::{Mesh, TextShape}, pos2, text::LayoutJob, vec2, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Sense, Shape, Stroke,
-    StrokeKind, Vec2,
+    self,
+    epaint::{Mesh, Shadow},
+    pos2,
+    text::LayoutJob,
+    vec2, Align2, Color32, CursorIcon, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Vec2,
 };
 
 use super::{
-    layout::{self, Button, Figure, Home, Line, Link, Stage, Working, WIDE},
-    words, Gate,
+    layout::{self, Button, Figure, Home, Line, Link, Stage, Tool, Word, Working, KEY_EDGE},
+    vox::Rng,
+    words,
+    world::{Wanted, World},
+    Gate,
 };
-use crate::features::SignState;
+use crate::{
+    features::SignState,
+    shell::games::{Key, Lit},
+};
 
-pub const BG: Color32 = Color32::from_rgb(0x06, 0x0a, 0x1d);
-pub const CYAN: Color32 = Color32::from_rgb(0x7f, 0xf0, 0xff);
-pub const PINK: Color32 = Color32::from_rgb(0xff, 0x7f, 0xc4);
-pub const CORAL: Color32 = Color32::from_rgb(0xff, 0x8a, 0x73);
-pub const MINT: Color32 = Color32::from_rgb(0x5e, 0xf2, 0xb8);
-pub const AMBER: Color32 = Color32::from_rgb(0xff, 0xb4, 0x68);
-pub const VIOLET: Color32 = Color32::from_rgb(0xb9, 0xa0, 0xff);
+pub use super::vox::{AMBER, CYAN, LINE, MINT, VIOLET, WARM};
+pub const BG: Color32 = Color32::from_rgb(0x07, 0x0b, 0x1f);
+pub const CORAL: Color32 = Color32::from_rgb(0xff, 0x8a, 0x7a);
+/// The edge under the big button, and both when it can't be pressed.
+const CORAL_EDGE: Color32 = Color32::from_rgb(0xa9, 0x4d, 0x4d);
+const DULL: Color32 = Color32::from_rgb(0xa5, 0x5f, 0x58);
+const DULL_EDGE: Color32 = Color32::from_rgb(0x6d, 0x34, 0x34);
 pub const WHITE: Color32 = Color32::from_rgb(0xf3, 0xf5, 0xff);
-pub const SOFT: Color32 = Color32::from_rgb(0xc3, 0xcb, 0xee);
-pub const MUTED: Color32 = Color32::from_rgb(0xa3, 0xac, 0xd6);
-pub const INK: Color32 = Color32::from_rgb(0x0a, 0x0d, 0x22);
-const LINE: Color32 = Color32::from_rgb(0x4b, 0x54, 0x86);
-const CABLE: Color32 = Color32::from_rgb(0x56, 0x60, 0x9a);
-const PANEL: Color32 = Color32::from_rgb(0x08, 0x0c, 0x22);
-const DARK_TUBE: Color32 = Color32::from_rgb(0x4a, 0x3a, 0x68);
-
-pub fn write(painter: &Painter, at: Pos2, align: Align2, words: &str, font: FontId, color: Color32) -> Rect {
-    painter.text(at, align, words, font, color)
-}
+pub const TEXT: Color32 = Color32::from_rgb(0xdf, 0xe8, 0xff);
+pub const SOFT: Color32 = Color32::from_rgb(0xb6, 0xc0, 0xea);
+pub const INK: Color32 = BG;
+/// A key's cap, at rest and under the pointer.
+const CAP: [Color32; 2] = [Color32::from_rgb(0x0a, 0x11, 0x30), Color32::from_rgb(0x12, 0x1d, 0x44)];
 
 /// A soft round light (or shade): `color` in the middle, fading from `from`
 /// of the way out to nothing at the edge.
@@ -61,155 +60,6 @@ pub fn pool(painter: &Painter, center: Pos2, size: Vec2, color: Color32, from: f
     painter.add(Shape::mesh(mesh));
 }
 
-/// The neon glow around an outline, `spread` units out: a ring of colour
-/// that fades as it goes, one smooth mesh.
-pub fn halo(painter: &Painter, s: &Stage, rect: Rect, radius: f32, color: Color32, spread: f32, strength: f32) {
-    const CORNER: u32 = 12;
-    const RINGS: u32 = 8;
-    let radius = (radius * s.k).min(rect.height() / 2.0);
-    let inner = rect.shrink(radius);
-    // Round the outline: each corner's middle, and the way out from it.
-    let mut around = Vec::new();
-    let corners = [inner.right_bottom(), inner.left_bottom(), inner.left_top(), inner.right_top()];
-    for (quarter, corner) in corners.into_iter().enumerate() {
-        for i in 0..=CORNER {
-            let (sin, cos) = ((quarter as f32 + i as f32 / CORNER as f32) * std::f32::consts::FRAC_PI_2).sin_cos();
-            around.push((corner, vec2(cos, sin)));
-        }
-    }
-    let mut mesh = Mesh::default();
-    for ring in 0..=RINGS {
-        let part = ring as f32 / RINGS as f32;
-        let shade = color.gamma_multiply(strength * (1.0 - part).powi(2));
-        for (corner, out) in &around {
-            mesh.colored_vertex(*corner + *out * (radius + spread * s.k * part), shade);
-        }
-    }
-    let n = around.len() as u32;
-    for ring in 0..RINGS {
-        for i in 0..n {
-            let (a, b) = (ring * n + i, ring * n + (i + 1) % n);
-            mesh.add_triangle(a, a + n, b + n);
-            mesh.add_triangle(a, b + n, b);
-        }
-    }
-    painter.add(Shape::mesh(mesh));
-}
-
-/// The made-up sky's points, as the drawings roll them.
-fn roll(i: f64) -> f32 {
-    let v = (i * 127.1 + 3.0).sin() * 43758.5;
-    (v - v.floor()) as f32
-}
-
-pub fn stars(painter: &Painter, s: &Stage, dx: f32, count: u32, strength: f32) {
-    let color = Color32::from_rgb(0xcf, 0xe6, 0xff);
-    // As high up a tall window as the drawings' sky.
-    let high = 560.0 + s.drop();
-    for i in 0..count {
-        let i = f64::from(i);
-        let size = 2.0 + roll(i + 7.0) * 2.5;
-        let at = s.at(roll(i) * WIDE + dx + size / 2.0, 50.0 + roll(i + 99.0) * high + size / 2.0);
-        painter.circle_filled(at, size * s.k / 2.0, color.gamma_multiply(strength * (0.3 + roll(i + 5.0) * 0.7)));
-    }
-}
-
-/// The village's houses: the picture, the middle and the width.
-const VILLAGE: [(Sticker, f32, f32); 11] = [
-    (Sticker::GreatSpruce, 30.0, 170.0),
-    (Sticker::Lighthouse, 150.0, 190.0),
-    (Sticker::LittleCyan, 345.0, 215.0),
-    (Sticker::Harbour, 590.0, 240.0),
-    (Sticker::Spruce, 760.0, 110.0),
-    (Sticker::Spruce, 1000.0, 120.0),
-    (Sticker::Hut, 1130.0, 240.0),
-    (Sticker::MarketStall, 1345.0, 200.0),
-    (Sticker::Spruce, 1490.0, 110.0),
-    (Sticker::LittleAmber, 1640.0, 225.0),
-    (Sticker::GreatSpruce, 1815.0, 190.0),
-];
-
-/// A picture's place: its middle at `x`, its bottom at `base`, `width` wide.
-fn standing(s: &Stage, what: Sticker, x: f32, base: f32, width: f32) -> Rect {
-    let height = width * what.size().y / what.size().x;
-    s.area(x - width / 2.0, base - height, width, height)
-}
-
-/// The line of the snow, as the drawings' curve.
-fn ridge_points(s: &Stage, y: f32, dx: f32) -> Vec<Pos2> {
-    let curve = |p: [(f32, f32); 4], t: f32| {
-        let u = 1.0 - t;
-        let mix = |a: f32, b: f32, c: f32, d: f32| u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d;
-        (mix(p[0].0, p[1].0, p[2].0, p[3].0), mix(p[0].1, p[1].1, p[2].1, p[3].1))
-    };
-    let parts = [
-        [(-10.0, y + 16.0), (300.0, y - 22.0), (620.0, y + 6.0), (960.0, y - 6.0)],
-        [(960.0, y - 6.0), (1300.0, y - 18.0), (1600.0, y + 20.0), (1930.0, y - 14.0)],
-    ];
-    let mut points = Vec::new();
-    for part in parts {
-        for i in 0..=40 {
-            let (x, y) = curve(part, i as f32 / 40.0);
-            points.push(s.at(x + dx, y));
-        }
-    }
-    points
-}
-
-/// The snow under the village, down to the bottom of the window.
-fn ridge(painter: &Painter, s: &Stage, dx: f32, base: f32) {
-    let points = ridge_points(s, base - 12.0, dx);
-    let mut mesh = Mesh::default();
-    for p in &points {
-        mesh.colored_vertex(*p, Color32::from_rgb(0x07, 0x0c, 0x22));
-        mesh.colored_vertex(pos2(p.x, s.rect.bottom()), Color32::from_rgb(0x07, 0x0c, 0x22));
-    }
-    for i in 0..points.len() as u32 - 1 {
-        let a = 2 * i;
-        mesh.add_triangle(a, a + 1, a + 2);
-        mesh.add_triangle(a + 2, a + 1, a + 3);
-    }
-    painter.add(Shape::mesh(mesh));
-    painter.add(Shape::line(points, Stroke::new(2.5 * s.k, Color32::from_rgb(0x39, 0x43, 0x7a).gamma_multiply(0.8))));
-}
-
-/// The sky and the village with the power out, `dx` across, its ground at
-/// `800 + drop`.
-pub fn dark_world(painter: &Painter, s: &Stage, dx: f32, houses: f32, drop: f32) {
-    // A wide window gets a second village beside the first.
-    let copies = ((s.width - dx.min(0.0)) / WIDE).ceil().max(1.0) as i32;
-    for n in 0..copies {
-        let across = WIDE * n as f32;
-        stars(painter, s, dx + across, 55, 0.55);
-        for (what, x, width) in VILLAGE {
-            sticker::paint_unlit(painter, standing(s, what, x + across + houses, 800.0 + drop, width), what);
-        }
-        ridge(painter, s, dx + across, 800.0 + drop);
-    }
-}
-
-fn ice_dragon() -> Dressed {
-    Dressed::plain(Buddy { species: Species::Dragon, ..Buddy::of("somebody in the ice") })
-}
-
-/// The block with somebody in it.
-fn ice(painter: &Painter, figure: Figure) {
-    let width = figure.width;
-    let height = width * Sticker::IceBlock0.size().y / Sticker::IceBlock0.size().x;
-    let rect = Rect::from_min_size(figure.foot - vec2(width / 2.0, height), vec2(width, height));
-    pool(painter, rect.center(), rect.size() * 1.35, CYAN.gamma_multiply(0.38), 0.55);
-    sticker::paint(painter, rect, Sticker::IceBlock0);
-    let inside = Rect::from_min_size(rect.min + vec2(0.165 * rect.width(), 0.345 * rect.height()), Vec2::splat(rect.width() * 0.52));
-    let shade = Color32::from_rgb(0x36, 0x6c, 0xb0).gamma_multiply(0.82);
-    kit::buddy3d::paint_shape(painter, &ice_dragon(), inside, shade, kit::sprite::Pose::default());
-    for eye in [0.417, 0.537] {
-        let at = rect.min + vec2(eye * rect.width(), 0.515 * rect.height());
-        pool(painter, at, Vec2::splat(rect.width() * 0.11), Color32::WHITE.gamma_multiply(0.6), 0.2);
-        painter.circle_filled(at, rect.width() * 0.023, Color32::from_rgb(0xea, 0xff, 0xff));
-    }
-    sticker::paint_in(painter, rect, Sticker::IceBlock0, kit::sprite::Pose { alpha: 0.22, ..Default::default() });
-}
-
 /// Mr. Walrus, sitting on `figure`'s foot, about its width with his flippers.
 pub fn walrus(painter: &Painter, figure: Figure, moves: bool) {
     let time = painter.ctx().input(|i| i.time);
@@ -222,8 +72,13 @@ pub fn walrus(painter: &Painter, figure: Figure, moves: bool) {
 }
 
 pub fn draw(painter: &Painter, line: &Line) {
+    draw_at(painter, line, Vec2::ZERO);
+}
+
+/// The same, moved with the key it is on.
+fn draw_at(painter: &Painter, line: &Line, by: Vec2) {
     let galley = painter.layout_job(line.job.clone());
-    painter.galley(line.at, galley, WHITE);
+    painter.galley(line.at + by, galley, WHITE);
 }
 
 /// Something to press, named for those who can't see it.
@@ -234,61 +89,6 @@ pub fn press(ui: &egui::Ui, rect: Rect, name: &str) -> egui::Response {
         ui.painter().rect_stroke(rect.expand(4.0), 10, Stroke::new(2.0, WHITE), StrokeKind::Outside);
     }
     response.on_hover_cursor(CursorIcon::PointingHand)
-}
-
-/// An underlined link.
-fn link(ui: &egui::Ui, s: &Stage, link: &Link, color: Color32, name: &str) -> bool {
-    let response = press(ui, link.hit, name);
-    draw(ui.painter(), &link.label);
-    let thick = if response.hovered() { 3.0 } else { 2.0 };
-    let rect = link.label.rect;
-    ui.painter().hline(rect.x_range(), rect.bottom() + 1.0 * s.k, Stroke::new(thick * s.k, color));
-    response.clicked()
-}
-
-/// The script's words, glowing, with their middle at `at`.
-pub fn neon_script(painter: &Painter, at: Pos2, words: &str, size: f32, clip: Option<f32>) {
-    let galley = painter.layout_no_wrap(words.to_owned(), kit::script(size), Color32::from_rgb(0xff, 0xf3, 0xea));
-    let pos = at - galley.size() / 2.0;
-    let painter = match clip {
-        Some(right) => painter.with_clip_rect(painter.clip_rect().intersect(Rect::everything_left_of(right))),
-        None => painter.clone(),
-    };
-    let glow = Color32::from_rgb(0xff, 0x6a, 0x50);
-    for (radius, alpha) in [(size * 0.075, 0.025), (size * 0.045, 0.045), (size * 0.026, 0.07), (size * 0.012, 0.14)] {
-        for i in 0..16 {
-            let (sin, cos) = (i as f32 / 16.0 * std::f32::consts::TAU).sin_cos();
-            painter.galley_with_override_text_color(pos + vec2(cos, sin) * radius, galley.clone(), glow.gamma_multiply(alpha));
-        }
-    }
-    painter.galley(pos, galley, Color32::from_rgb(0xff, 0xf3, 0xea));
-}
-
-/// The same with the tubes off: only their outline.
-fn dark_script(painter: &Painter, s: &Stage, at: Pos2, words: &str, size: f32) {
-    let galley = painter.layout_no_wrap(words.to_owned(), kit::script(size), WHITE);
-    let pos = at - galley.size() / 2.0;
-    for i in 0..16 {
-        let (sin, cos) = (i as f32 / 16.0 * std::f32::consts::TAU).sin_cos();
-        painter.add(TextShape::new(pos + vec2(cos, sin) * 2.6 * s.k, galley.clone(), WHITE).with_override_text_color(Color32::from_rgb(0x58, 0x47, 0x6f)));
-    }
-    painter.add(TextShape::new(pos, galley, WHITE).with_override_text_color(Color32::from_rgb(0x0b, 0x10, 0x29)));
-}
-
-pub fn cable(painter: &Painter, s: &Stage, x: f32, from: f32, to: f32) {
-    painter.rect_filled(s.area(x, from, 3.0, to - from), 0, CABLE);
-}
-
-/// The box of the sign, lit in pink or dark.
-pub fn sign_box(painter: &Painter, s: &Stage, rect: Rect, radius: f32, lit: bool) {
-    if lit {
-        halo(painter, s, rect, radius, PINK, 16.0, 0.55);
-        halo(painter, s, rect, radius, PINK, 80.0, 0.11);
-    }
-    let edge = if lit { PINK } else { DARK_TUBE };
-    painter.rect(rect, (radius * s.k) as u8, PANEL, Stroke::new(5.0 * s.k, edge), StrokeKind::Inside);
-    let inner = rect.shrink(17.0 * s.k);
-    painter.rect_stroke(inner, ((radius - 14.0) * s.k) as u8, Stroke::new(1.5 * s.k, edge.gamma_multiply(0.33)), StrokeKind::Middle);
 }
 
 /// What the screen shows.
@@ -339,105 +139,157 @@ pub struct Shown {
     pub help: egui::Response,
 }
 
-pub fn show(ui: &mut egui::Ui, view: &View) -> Shown {
+pub fn show(ui: &mut egui::Ui, view: &View, world: &mut World) -> Shown {
     let rect = ui.available_rect_before_wrap();
     ui.allocate_rect(rect, Sense::hover());
     let painter = ui.painter_at(rect);
     let measure = |job: LayoutJob| painter.layout_job(job).size();
     let page = layout::home(rect, view, &measure);
-    let s = page.stage;
     painter.rect_filled(rect, 0, BG);
-    dark_world(&painter, &s, 0.0, 0.0, page.drop);
-    // Shade behind the words, so the village doesn't fight them.
-    let words = [page.friend.words(), page.button.as_ref().map(|b| b.rect), page.under.as_ref().map(|u| u.rect)];
-    for area in words.into_iter().flatten() {
-        pool(&painter, area.center(), area.size() * 1.6, BG.gamma_multiply(0.85), 0.5);
-    }
-    if let Some(button) = &page.button {
-        pool(&painter, pos2(button.rect.center().x, button.rect.bottom() + 230.0 * s.k), vec2(1300.0, 220.0) * s.k, CORAL.gamma_multiply(0.13), 0.0);
-    }
+    sky(&painter, rect, &page);
+    let share = layout::working(view).unwrap_or(1.0);
+    world.show(ui, &painter, page.fit, &Wanted { share, ice: page.ice.is_some(), moves: view.moves });
 
-    let mut action = sign(ui, &painter, &page, view);
-    action = pictures(ui, &painter, &page).or(action);
-
-    if let Some((at, size)) = page.logo {
-        neon_script(&painter, at, "Banada", size, None);
+    script(&painter, &page.logo, "Banada");
+    script(&painter, &page.word, "Minecraft");
+    let mut action = main(ui, &painter, &page, view);
+    for tool in &page.tools {
+        if place(ui, &painter, &page.stage, tool) {
+            action = Some(Action::Open(tool.n));
+        }
     }
-    let button = |button: &Button, words: &str, edge: Color32| -> egui::Response {
-        let response = press(ui, button.rect, words);
-        let fill = if response.hovered() { Color32::from_rgb(0x10, 0x18, 0x38) } else { BG };
-        painter.rect(button.rect, (14.0 * s.k) as u8, fill, Stroke::new((2.0 * s.k).max(1.0), edge), StrokeKind::Inside);
-        draw(&painter, &button.label);
-        response
-    };
-    let help = button(&page.help, "Request help", CYAN);
-    if button(&page.settings, "Settings", LINE).clicked() {
+    if quiet(ui, &painter, &page.stage, &page.settings, "Settings", 13.0, CYAN).clicked() {
         action = Some(Action::Settings);
     }
-
+    let help = quiet(ui, &painter, &page.stage, &page.help, "Request help", 13.0, CYAN);
     action = friend(ui, &painter, &page, view).or(action);
+    if matches!(action, Some(Action::WhoIsIt)) {
+        world.act("nod", ui.input(|i| i.time));
+    }
     Shown { action, help }
 }
 
-/// The hanging sign and what is under it.
-fn sign(ui: &egui::Ui, painter: &Painter, page: &Home, view: &View) -> Option<Action> {
-    let working = layout::working(view);
-    let lit = working.is_none_or(|p| p >= 1.0) && view.gate != Gate::Owner;
-    let (s, board) = (&page.stage, &page.board);
-    let at = |x: f32, y: f32| board.rect.min + vec2(x, y) * board.k;
-    for x in [180.0, 897.0] {
-        let cable = Rect::from_min_max(pos2(at(x, 0.0).x, s.rect.top()), pos2(at(x + 3.0, 0.0).x, board.rect.top() + 2.0 * board.k));
-        painter.rect_filled(cable, 0, CABLE);
-    }
-    // The sign's own units.
-    let sk = Stage { k: board.k, ..*s };
-    sign_box(painter, &sk, board.rect, 44.0, lit);
-    let middle = at(535.0, 176.0);
-    let size = 250.0 * board.k;
-    if lit {
-        neon_script(painter, middle, "Minecraft", size, None);
-    } else {
-        dark_script(painter, &sk, middle, "Minecraft", size);
-        if let Some(share) = working.filter(|p| *p > 0.0) {
-            neon_script(painter, middle, "Minecraft", size, Some(at(5.0 + 1070.0 * share, 0.0).x));
+/// Small square stars, none of them behind words.
+fn sky(painter: &Painter, rect: Rect, page: &Home) {
+    let written = [Some(page.logo.rect), Some(page.word.rect), Some(page.settings.rect.union(page.help.rect)), page.button.as_ref().map(|b| b.rect), page.under.as_ref().map(|u| u.rect), page.working.as_ref().map(|w| w.rect), page.friend.words()];
+    let mut dice = Rng(4);
+    let mut mesh = Mesh::default();
+    for _ in 0..(rect.width() * rect.height() / 16000.0) as usize {
+        let at = rect.min + vec2(dice.next() * rect.width(), dice.next() * rect.height() * 0.62).floor();
+        let size = if dice.next() < 0.13 { 3.0 } else { 2.0 };
+        let strength = 0.14 + 0.42 * dice.next();
+        if !written.iter().flatten().any(|r| r.expand2(vec2(90.0, 20.0)).contains(at)) {
+            mesh.add_colored_rect(Rect::from_min_size(at, Vec2::splat(size)), Color32::from_rgb(200, 215, 255).gamma_multiply(strength));
         }
     }
+    painter.add(Shape::mesh(mesh));
+}
+
+/// A name in script.
+pub fn script(painter: &Painter, word: &Word, words: &str) {
+    painter.text(word.at, Align2::CENTER_CENTER, words, kit::script(word.size), WARM);
+}
+
+/// The big button and the line under it, or how the download goes.
+fn main(ui: &egui::Ui, painter: &Painter, page: &Home, view: &View) -> Option<Action> {
+    let s = &page.stage;
     if let Some(drawn) = &page.working {
-        return while_working(ui, painter, &sk, drawn, view);
+        return while_working(ui, painter, s, drawn, view);
     }
     let mut action = None;
     if let Some(button) = &page.button {
-        for x in [260.0, 817.0] {
-            let cable = Rect::from_min_max(pos2(at(x, 0.0).x, board.rect.bottom()), pos2(at(x + 3.0, 0.0).x, button.rect.top() + 2.0));
-            painter.rect_filled(cable, 0, CABLE);
-        }
-        let radius = (34.0 * board.k) as u8;
         if view.gate == Gate::Owner {
-            painter.rect(button.rect, radius, BG, Stroke::new((3.0 * board.k).max(1.5), AMBER), StrokeKind::Inside);
+            painter.rect(button.rect, 18.0 * s.k, CAP[0], Stroke::new((2.0 * s.k).max(1.5), AMBER), StrokeKind::Inside);
+            draw(painter, &button.label);
         } else {
             let ready = !(view.in_browser && view.gate == Gate::SignIn || view.gate == Gate::Open && view.state == Some(SignState::Loading));
-            let fill = if ready { CORAL } else { CORAL.gamma_multiply(0.45) };
-            halo(painter, &sk, button.rect, 34.0, CORAL, 26.0, if ready { 0.45 } else { 0.1 });
-            halo(painter, &sk, button.rect, 34.0, CORAL, 90.0, if ready { 0.07 } else { 0.0 });
-            let name = button.label.job.text.clone();
-            let response = press(ui, button.rect, &name);
-            let fill = if ready && response.hovered() { fill.lerp_to_gamma(Color32::WHITE, 0.12) } else { fill };
-            painter.rect_filled(button.rect, radius, fill);
-            if ready && response.clicked() {
+            if go(ui, painter, s, button, ready) {
                 action = Some(Action::Press);
             }
         }
-        draw(painter, &button.label);
     }
     if let Some(under) = &page.under {
         draw(painter, under);
     }
     if let Some(cancel) = &page.cancel {
-        if link(ui, s, cancel, CYAN, "Cancel") {
+        if link(ui, painter, cancel, CYAN, "Cancel") {
             action = Some(Action::CancelSignIn);
         }
     }
     action
+}
+
+/// The page's one filled button: coral on a darker edge, which it sinks onto.
+pub fn go(ui: &egui::Ui, painter: &Painter, s: &Stage, button: &Button, ready: bool) -> bool {
+    let response = press(ui, button.rect, &button.label.job.text);
+    let sunk = if ready { kit::feel::press(ui, &response).clamp(-0.3, 1.0) } else { 0.0 };
+    let (edge, round) = (8.0 * s.k, 18.0 * s.k);
+    let cap = button.rect.translate(vec2(0.0, edge * sunk));
+    if ready {
+        let glow = Shadow { offset: [0, 0], blur: (34.0 * s.k) as u8, spread: 0, color: Color32::from_rgb(0xff, 0x6a, 0x5c).gamma_multiply(0.4 * (1.0 - sunk.max(0.0))) };
+        painter.add(glow.as_shape(cap, round));
+    }
+    let under = Rect::from_min_max(cap.min, pos2(cap.max.x, button.rect.bottom() + edge));
+    painter.rect_filled(under, round, if ready { CORAL_EDGE } else { DULL_EDGE });
+    let fill = if ready { CORAL } else { DULL };
+    painter.rect_filled(cap, round, if ready && response.hovered() { fill.lerp_to_gamma(Color32::WHITE, 0.12) } else { fill });
+    draw_at(painter, &button.label, vec2(0.0, edge * sunk));
+    ready && response.clicked()
+}
+
+/// A dark key on an edge of its colour.
+pub fn key(ui: &egui::Ui, painter: &Painter, s: &Stage, button: &Button, color: Color32, name: &str) -> bool {
+    let response = press(ui, button.rect, name);
+    let key = Key { rect: button.rect, round: 15.0 * s.k, depth: KEY_EDGE * s.k, edge: (2.0 * s.k).max(1.5), color, lit: Lit::None, enabled: true, dead: None, fill: CAP };
+    let cap = key.paint(ui, s.k, &response, response.id);
+    draw_at(painter, &button.label, cap.min - button.rect.min);
+    response.clicked()
+}
+
+/// Everything else that is pressed: a thin line that takes its colour under
+/// the pointer.
+fn quiet(ui: &egui::Ui, painter: &Painter, s: &Stage, button: &Button, name: &str, round: f32, color: Color32) -> Response {
+    let response = press(ui, button.rect, name);
+    let hot = response.hovered();
+    let down = vec2(0.0, if response.is_pointer_button_down_on() { 2.0 } else { 0.0 });
+    let edge = Stroke::new(1.0, if hot { color } else { LINE });
+    painter.rect(button.rect.translate(down), round * s.k, BG.gamma_multiply(0.8), edge, StrokeKind::Inside);
+    let galley = painter.layout_job(button.label.job.clone());
+    let shape = egui::epaint::TextShape::new(button.label.at + down, galley, TEXT);
+    painter.add(if hot { shape.with_override_text_color(color) } else { shape });
+    response
+}
+
+/// The four places' pictures, in lines on a square of 30.
+type Lines = &'static [(&'static [(f32, f32)], bool)];
+const PLACES: [(Color32, Lines); 4] = [
+    (AMBER, &[(&[(4.0, 9.0), (15.0, 4.0), (26.0, 9.0), (26.0, 21.0), (15.0, 26.0), (4.0, 21.0)], true), (&[(4.0, 9.0), (15.0, 14.0), (26.0, 9.0)], false), (&[(15.0, 14.0), (15.0, 26.0)], false)]),
+    (VIOLET, &[(&[(4.0, 8.0), (26.0, 8.0), (26.0, 24.0), (4.0, 24.0)], true), (&[(4.0, 8.0), (15.0, 17.0), (26.0, 8.0)], false)]),
+    (CYAN, &[(&[(4.0, 5.0), (26.0, 5.0), (26.0, 20.0), (4.0, 20.0)], true), (&[(15.0, 20.0), (15.0, 25.0)], false), (&[(9.0, 25.5), (21.0, 25.5)], false)]),
+    (
+        MINT,
+        &[
+            (&[(4.0, 6.0), (26.0, 6.0), (26.0, 24.0), (4.0, 24.0)], true),
+            (&[(4.0, 11.0), (26.0, 11.0)], false),
+            (&[(9.0, 6.0), (12.0, 11.0)], false),
+            (&[(16.0, 6.0), (19.0, 11.0)], false),
+            (&[(12.5, 14.5), (18.0, 17.5), (12.5, 20.5)], true),
+        ],
+    ),
+];
+
+/// One of the four other places.
+fn place(ui: &egui::Ui, painter: &Painter, s: &Stage, tool: &Tool) -> bool {
+    let (color, lines) = PLACES[tool.n];
+    let response = quiet(ui, painter, s, &tool.button, &tool.button.label.job.text, 15.0, color);
+    let unit = tool.icon.width() / 30.0;
+    let down = if response.is_pointer_button_down_on() { 2.0 } else { 0.0 };
+    let stroke = Stroke::new((1.8 * unit).max(1.2), color);
+    for (points, closed) in lines {
+        let points = points.iter().map(|(x, y)| tool.icon.min + vec2(*x, *y) * unit + vec2(0.0, down)).collect();
+        painter.add(if *closed { Shape::closed_line(points, stroke) } else { Shape::line(points, stroke) });
+    }
+    response.clicked()
 }
 
 /// No button while it works: how long, and whether to start it after.
@@ -446,55 +298,35 @@ fn while_working(ui: &egui::Ui, painter: &Painter, s: &Stage, drawn: &Working, v
     draw(painter, &drawn.small);
     let response = ui.interact(drawn.hit, ui.scope_id().with("simple-start-after"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, view.start_after, drawn.label.job.text.clone()));
+    let on = ui.ctx().animate_bool_with_time(response.id, view.start_after, 0.12);
     let track = drawn.track;
-    let half = track.height() / 2.0;
-    if view.start_after {
-        halo(painter, s, track, 17.0, MINT, 16.0, 0.35);
-    }
-    painter.rect_filled(track, half as u8, if view.start_after { MINT } else { LINE });
-    let knob = if view.start_after { track.right() - half } else { track.left() + half };
-    painter.circle_filled(pos2(knob, track.center().y), half * 0.76, Color32::from_rgb(0x06, 0x16, 0x2a));
+    let color = LINE.lerp_to_gamma(MINT, on);
+    let round = track.height() * 0.3;
+    painter.rect(track, round, CAP[0].lerp_to_gamma(Color32::from_rgb(0x0f, 0x2f, 0x3a), on), Stroke::new((2.0 * s.k).max(1.5), color), StrokeKind::Inside);
+    let inside = track.shrink(track.height() * 0.2);
+    let x = egui::lerp(inside.left()..=inside.right() - inside.height(), on);
+    painter.rect_filled(Rect::from_min_size(pos2(x, inside.top()), Vec2::splat(inside.height())), round * 0.5, color);
     draw(painter, &drawn.label);
     if response.has_focus() {
-        painter.rect_stroke(drawn.hit, 8, Stroke::new(2.0, WHITE), StrokeKind::Outside);
+        painter.rect_stroke(drawn.hit.expand(4.0), 8, Stroke::new(2.0, WHITE), StrokeKind::Outside);
     }
     response.clicked().then_some(Action::StartAfter(!view.start_after))
 }
 
-/// The four places under the snow line.
-fn pictures(ui: &egui::Ui, painter: &Painter, page: &Home) -> Option<Action> {
-    let all = [Sticker::PlaceDepot, Sticker::Mailbox, Sticker::Spyglass, Sticker::IceWindow];
-    let mut action = None;
-    for picture in &page.pictures {
-        let what = all[picture.n];
-        let response = press(ui, picture.area, &picture.name.job.text);
-        let lift = if response.hovered() || response.has_focus() { 8.0 * page.stage.k } else { 0.0 };
-        let size = vec2(picture.width, picture.width * what.size().y / what.size().x);
-        let at = picture.foot - vec2(size.x / 2.0, size.y + lift);
-        sticker::paint(painter, Rect::from_min_size(at, size), what);
-        let color = if lift > 0.0 { CYAN } else { WHITE };
-        let galley = painter.layout_job(picture.name.job.clone());
-        painter.galley_with_override_text_color(picture.name.at, galley, color);
-        if response.clicked() {
-            action = Some(Action::Open(picture.n));
-        }
-    }
-    action
+/// An underlined link.
+fn link(ui: &egui::Ui, painter: &Painter, link: &Link, color: Color32, name: &str) -> bool {
+    let response = press(ui, link.hit, name);
+    draw(painter, &link.label);
+    let rect = link.label.rect;
+    // A grey one shows its line only under the pointer.
+    let line = if response.hovered() { color } else { color.gamma_multiply(if color == SOFT { 0.0 } else { 0.47 }) };
+    painter.hline(rect.x_range(), rect.bottom() + 1.0, Stroke::new(1.0, line));
+    response.clicked()
 }
 
-/// Mr. Walrus's corner.
+/// Mr. Walrus's words, and the way to the ice.
 fn friend(ui: &egui::Ui, painter: &Painter, page: &Home, view: &View) -> Option<Action> {
-    let (s, friend) = (&page.stage, &page.friend);
-    let below = friend.walrus.foot - vec2(friend.walrus.width * 0.15, 30.0 * s.k);
-    let (size, shade) = match view.walrus {
-        Walrus::Offer { .. } => (vec2(1100.0, 330.0), 0.18),
-        _ => (vec2(620.0, 200.0), 0.15),
-    };
-    pool(painter, below, size * s.k, CYAN.gamma_multiply(shade), 0.0);
-    if let Some(block) = friend.ice {
-        ice(painter, block);
-    }
-    walrus(painter, friend.walrus, view.moves);
+    let friend = &page.friend;
     for line in [&friend.who, &friend.said, &friend.small].into_iter().flatten() {
         draw(painter, line);
     }
@@ -508,19 +340,14 @@ fn friend(ui: &egui::Ui, painter: &Painter, page: &Home, view: &View) -> Option<
         voices::tag(voices::TOUR, &format!("{line:?}"), voices::Line::Said(line), ui.input(|i| i.time));
     }
     match &view.walrus {
-        Walrus::Greets | Walrus::Quiet => link(ui, s, &friend.link, CYAN, words::WHO_IS_IT).then_some(Action::WhoIsIt),
-        Walrus::Away(name) => link(ui, s, &friend.link, CYAN, &words::bring_back(name)).then_some(Action::BringBack),
+        Walrus::Greets | Walrus::Quiet => link(ui, painter, &friend.link, CYAN, words::WHO_IS_IT).then_some(Action::WhoIsIt),
+        Walrus::Away(name) => link(ui, painter, &friend.link, CYAN, &words::bring_back(name)).then_some(Action::BringBack),
         Walrus::Offer { .. } => {
             let mut action = None;
             if let Some(crack) = &friend.crack {
-                let response = press(ui, crack.rect, words::CRACK);
-                halo(painter, s, crack.rect, 14.0, CYAN, 22.0, 0.3);
-                let fill = if response.hovered() { Color32::from_rgb(0x10, 0x1c, 0x3c) } else { BG };
-                painter.rect(crack.rect, (14.0 * s.k) as u8, fill, Stroke::new((3.0 * s.k).max(1.5), CYAN), StrokeKind::Inside);
-                draw(painter, &crack.label);
-                action = response.clicked().then_some(Action::Crack);
+                action = key(ui, painter, &page.stage, crack, CYAN, words::CRACK).then_some(Action::Crack);
             }
-            if link(ui, s, &friend.link, SOFT, words::NOT_NOW) {
+            if link(ui, painter, &friend.link, SOFT, words::NOT_NOW) {
                 action = Some(Action::NotNow);
             }
             action

@@ -88,7 +88,7 @@ impl SendFiles {
             pieces::label(ui, size, &format!("On the way to {owner}"));
             // The sled does the carrying.
             let sled = |painter: &egui::Painter, rect: Rect| {
-                let what = Sticker::Sled;
+                let what = Sticker::IconSend;
                 let high = size.px(62.0);
                 let wide = high * what.size().x / what.size().y;
                 let at = Rect::from_min_size(pos2(rect.center().x - wide / 2.0, rect.bottom() - high), vec2(wide, high));
@@ -197,7 +197,7 @@ fn drop_zone(ui: &mut egui::Ui, size: Size, high: Option<f32>) -> bool {
     let hovering = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
     let width = ui.available_width();
     let pad = size.px(22.0);
-    let what = Sticker::Mailbox;
+    let what = Sticker::IconSend;
     let art_high = size.px(match high {
         None => 88.0,
         Some(_) if size.narrow() => 120.0,

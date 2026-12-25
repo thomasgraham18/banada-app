@@ -38,7 +38,12 @@ pub fn solo(save: &mut IglooSave, before: &Table) {
 /// The book as it was before this table ended, for the screen: until the
 /// result is said, the count would tell what is still to be turned over.
 pub fn unsaid(shown: &mut IglooSave, table: &Table) {
-    for rare in on(table) {
+    take_out(shown, &on(table));
+}
+
+/// The book without `found`, which `note` has counted and nothing told yet.
+pub fn take_out(shown: &mut IglooSave, found: &[Rare]) {
+    for rare in found {
         if let Some(times) = shown.rare_hands.get_mut(rare.word()) {
             *times = times.saturating_sub(1);
         }

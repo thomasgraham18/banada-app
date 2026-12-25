@@ -113,7 +113,6 @@ pub struct Look {
     pub run: Color32,
     pub bricks: Color32,
     pub holdem: Color32,
-    pub pink: Color32,
     /// How strong the neon glow is: 0 draws none (ink on snow).
     pub glow: f32,
     /// A light ground: drawings are inked instead of lit.
@@ -149,7 +148,6 @@ pub const ARCTIC: Look = Look {
     run: Color32::from_rgb(0x6f, 0xa4, 0xff),
     bricks: Color32::from_rgb(0xf2, 0xe6, 0x5a),
     holdem: Color32::from_rgb(0x9b, 0xe1, 0x5d),
-    pink: Color32::from_rgb(0xff, 0x6f, 0xb5),
     glow: 1.0,
     light: false,
 };
@@ -183,7 +181,6 @@ pub const BLACK: Look = Look {
     run: Color32::from_rgb(0x6f, 0xa4, 0xff),
     bricks: Color32::from_rgb(0xf2, 0xe6, 0x5a),
     holdem: Color32::from_rgb(0x9b, 0xe1, 0x5d),
-    pink: Color32::from_rgb(0xff, 0x6f, 0xb5),
     glow: 1.0,
     light: false,
 };
@@ -216,7 +213,6 @@ pub const HEARTH: Look = Look {
     run: Color32::from_rgb(0x6f, 0xa4, 0xff),
     bricks: Color32::from_rgb(0xf2, 0xe6, 0x5a),
     holdem: Color32::from_rgb(0x9b, 0xe1, 0x5d),
-    pink: Color32::from_rgb(0xff, 0x6f, 0xb5),
     glow: 0.9,
     light: false,
 };
@@ -249,7 +245,6 @@ pub const AURORA: Look = Look {
     run: Color32::from_rgb(0x6f, 0xa4, 0xff),
     bricks: Color32::from_rgb(0xf2, 0xe6, 0x5a),
     holdem: Color32::from_rgb(0x9b, 0xe1, 0x5d),
-    pink: Color32::from_rgb(0xff, 0x6f, 0xb5),
     glow: 1.0,
     light: false,
 };
@@ -282,7 +277,6 @@ pub const DAYLIGHT: Look = Look {
     run: Color32::from_rgb(0x2b, 0x4f, 0xc0),
     bricks: Color32::from_rgb(0x9a, 0x42, 0x00),
     holdem: Color32::from_rgb(0x7a, 0x2a, 0x94),
-    pink: Color32::from_rgb(0x9d, 0x17, 0x5c),
     glow: 0.0,
     light: true,
 };
@@ -419,10 +413,6 @@ pub mod pal {
     pub fn holdem() -> Color32 {
         look().holdem
     }
-    /// Plinko there.
-    pub fn pink() -> Color32 {
-        look().pink
-    }
     /// Text on a filled status colour.
     pub fn on_fill() -> Color32 {
         look().on_fill
@@ -472,7 +462,7 @@ mod tests {
         }
         for theme in Theme::ALL {
             let look = theme.look();
-            for colour in [look.cards, look.run, look.bricks, look.holdem, look.pink] {
+            for colour in [look.cards, look.run, look.bricks, look.holdem] {
                 let (a, b) = (light(colour), light(look.ground));
                 let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
                 assert!(ratio >= 4.5, "{theme:?} {colour:?}: {ratio}");

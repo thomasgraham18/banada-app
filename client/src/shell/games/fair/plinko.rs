@@ -92,7 +92,7 @@ pub(super) fn odds_view(ui: &mut egui::Ui, fit: Fit, area: Rect, small: bool) ->
         painter.rect_filled(track, track.height() / 2.0, kit::look().track);
         // The rarest still shows.
         let along = ((share / MOST) as f32 * track.width()).clamp(fit.len(3.0).max(1.0), track.width());
-        painter.rect_filled(track.with_max_x(track.left() + along), track.height() / 2.0, pal::pink());
+        painter.rect_filled(track.with_max_x(track.left() + along), track.height() / 2.0, kit::accent());
         fit.words(&painter, right - figure, middle, Align::Max, mono, size + 1.0, 0.0, pal::warm_white(), figure - 20.0, &percent(share));
         fit.words(&painter, right, middle, Align::Max, mono, size + 1.0, 0.0, pal::muted(), figure, &count(ways));
         response.tip(said);

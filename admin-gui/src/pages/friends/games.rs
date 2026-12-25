@@ -133,7 +133,7 @@ pub fn draw(app: &App, ui: &mut egui::Ui, state: &mut FriendsUi, data: &Data, ac
 /// (testers and the owner's PCs play it early).
 fn plinko(choice: &Choice) -> panes::Game<'static> {
     let line = if choice.plinko { "Open to everyone" } else { "Closed" };
-    panes::Game { picture: Sticker::IceBlock0, name: "Plinko", line, open: choice.plinko, fixed: false, dim: false }
+    panes::Game { picture: Sticker::Plinko, name: "Plinko", line, open: choice.plinko, fixed: false, dim: false }
 }
 
 fn tiles(app: &App, ui: &mut egui::Ui, k: K, choice: &Choice, data: &Data, acts: &mut Vec<Act>) {

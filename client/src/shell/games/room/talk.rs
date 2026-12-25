@@ -7,7 +7,7 @@ use eframe::egui::{self, RichText};
 
 use super::lines;
 use crate::{
-    services::{notify::Level, talk::News},
+    services::{cuts::{cut, Cut}, notify::Level, talk::News},
     shell::{
         buddy::{self, lineup},
         App, Page,
@@ -140,7 +140,8 @@ impl App {
         let now = now_secs();
         let News { moments, away } = self.friends.talk();
         let name = settings.account.as_ref().map_or("A friend", |a| a.name.as_str());
-        let all = rulings(moments, self.friends.others(), &buddy::key(settings), name);
+        // Cut: no ruling means no Home line, no list and nobody in court.
+        let all = if cut(Cut::Thaw) { Vec::new() } else { rulings(moments, self.friends.others(), &buddy::key(settings), name) };
         let ids: Vec<u64> = all.iter().map(|r| r.id).collect();
         let mut seen = settings.talk.clone();
         // Nothing comes up where nobody is looking.

@@ -1,12 +1,18 @@
-//! The games on the shelf, "Pick a game": every game that isn't held, standing
-//! on lit lines.
+//! The games on the shelf, "Pick a game": every game that isn't held, as a
+//! board of rows. A row says why to play now, only with what is really known,
+//! and its block plays while pointed at (Thomas, December 25).
 
 use banada_ui::tip::Tip as _;
 use std::collections::BTreeSet;
 
+use banada_ui::{
+    sprite::Pose,
+    sticker::{self, moving::Kind, Sticker},
+};
+
 use banada_core::{gamenight_result::NightGame, rooms::GameKind};
 use banada_ui::{self as kit, fit::Fit, text, text_strong};
-use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Painter, Rect, Response, Sense};
+use eframe::egui::{self, emath::Rot2, vec2, Align, Color32, CursorIcon, Painter, Rect, Response, Sense, Shape, Stroke};
 
 use super::super::{kind_of, kinds, look_of};
 use crate::shell::{
@@ -58,8 +64,6 @@ pub type Picture = fn(&Painter, Rect, Color32);
 pub struct Tile {
     pub choice: Choice,
     pub name: &'static str,
-    /// What it is, in a few words.
-    pub short: &'static str,
     pub color: Color32,
     pub picture: Picture,
 }
@@ -107,19 +111,26 @@ const ORDER: [Choice; 13] = [
 fn tile(choice: Choice) -> Option<Tile> {
     match choice {
         Choice::Page(page) => {
-            let (name, short, picture): (_, _, Picture) = match page {
-                Page::Igloo21 => ("Igloo 21", "Blackjack", pictures::igloo21),
-                Page::Holdem => ("Igloo Hold'em", "Poker", pictures::holdem),
-                Page::Plinko => ("Plinko", "Chips, solo", pictures::plinko),
-                Page::PolarPulse => ("Polar Pulse", "Ride the beat, solo", pictures::polar_pulse),
-                Page::SnowRun => ("Snow Run", "Endless slide, solo", pictures::snow_run),
+            let (name, picture): (_, Picture) = match page {
+                Page::Igloo21 => ("Igloo 21", pictures::igloo21),
+                Page::Holdem => ("Igloo Hold'em", pictures::holdem),
+                Page::Plinko => ("Plinko", pictures::plinko),
+                Page::PolarPulse => ("Polar Pulse", pictures::polar_pulse),
+                Page::SnowRun => ("Snow Run", pictures::snow_run),
                 _ => return None,
             };
-            Some(Tile { choice, name, short, color: place_color(page), picture })
+            // The name in its picture's colour.
+            let color = match page {
+                Page::Igloo21 => kit::pal::mint(),
+                Page::Holdem => kit::pal::violet(),
+                _ => place_color(page),
+            };
+            Some(Tile { choice, name, color, picture })
         }
         Choice::Table(game) => {
             let (kind, look) = (kind_of(game)?, look_of(game)?);
-            Some(Tile { choice, name: kind.name, short: look.short, color: (look.color)(), picture: look.picture })
+            let color = if game == NightGame::Igloo21 { kit::pal::coral() } else { (look.color)() };
+            Some(Tile { choice, name: kind.name, color, picture: look.picture })
         }
     }
 }
@@ -145,26 +156,100 @@ pub fn shown(held: &BTreeSet<NightGame>, plinko: bool, filter: Filter) -> Vec<Ti
     tiles
 }
 
-/// How the shelf is drawn: units.
+/// How the board is drawn: units.
 pub struct Shelf {
-    pub cols: usize,
-    /// A row's height and its picture's, above the line.
+    /// A row's height and its block's side.
     pub row: f32,
-    pub picture: f32,
-    pub font: f32,
-    /// The full arrangement writes what each game is under its name.
-    pub told: bool,
+    pub art: f32,
+    /// The name, what is going on, and what goes with that.
+    pub fonts: [f32; 3],
 }
 
-/// What the shelf needs to know of each game.
+impl Shelf {
+    /// The full page's rows, sized to what there is room for.
+    pub fn full(room: f32, games: usize) -> Shelf {
+        // Room is kept for four, so that a new game doesn't move the others.
+        let row = (room / games.max(4) as f32).min(250.0);
+        let by = (row / 250.0).max(0.6);
+        Shelf { row, art: 158.0 * by, fonts: [29.0, 25.0, 22.0].map(|f| f * by.max(0.75)) }
+    }
+
+    pub fn small() -> Shelf {
+        Shelf { row: 122.0, art: 100.0, fonts: [21.0, 18.0, 17.0] }
+    }
+}
+
+/// Why to play a game now. A line with nothing real to say is left out.
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
+pub struct Why {
+    pub now: Option<String>,
+    /// Someone is there, or it's your turn.
+    pub hot: bool,
+    pub more: Option<String>,
+}
+
+/// What is known of the games, to say why to play one.
+#[derive(Default)]
+pub struct Known<'a> {
+    /// Friends sitting at Igloo 21's table and at Hold'em's.
+    pub at_igloo: &'a [String],
+    pub at_holdem: &'a [String],
+    /// What the site last said of the hands of the day.
+    pub today: Option<&'a str>,
+    /// Your own table of the pot game, in a word or two.
+    pub yours: Option<(&'a str, bool)>,
+    /// Who waits at an open table of the pot game, and what a seat takes.
+    pub waiting: Option<(&'a str, Option<&'a str>)>,
+}
+
+/// "Alex is at the table".
+fn at_table(who: &[String]) -> Option<String> {
+    match who {
+        [] => None,
+        [one] => Some(format!("{one} is at the table")),
+        [one, two] => Some(format!("{one} and {two} are at the table")),
+        many => Some(format!("{} friends are at the table", many.len())),
+    }
+}
+
+pub fn why(choice: Choice, known: &Known) -> Why {
+    match choice {
+        Choice::Page(Page::Igloo21) => match (at_table(known.at_igloo), known.today) {
+            (Some(there), today) => Why { now: Some(there), hot: true, more: today.map(str::to_owned) },
+            (None, today) => Why { now: today.map(str::to_owned), ..Why::default() },
+        },
+        Choice::Page(Page::Holdem) => {
+            let now = at_table(known.at_holdem);
+            Why { hot: now.is_some(), now, more: None }
+        }
+        Choice::Table(NightGame::Igloo21) => match (known.yours, known.waiting) {
+            (Some((yours, hot)), _) => Why { now: Some(yours.to_owned()), hot, more: None },
+            (None, Some((who, seat))) => Why { now: Some(format!("{who} is waiting")), hot: true, more: seat.map(str::to_owned) },
+            (None, None) => Why::default(),
+        },
+        _ => Why::default(),
+    }
+}
+
+/// The icon a game's block is, when it comes in pieces.
+fn block(choice: Choice) -> Option<Sticker> {
+    match choice {
+        Choice::Page(Page::Igloo21) => Some(Sticker::Igloo21),
+        Choice::Page(Page::Holdem) => Some(Sticker::Holdem),
+        Choice::Page(Page::Plinko) => Some(Sticker::Plinko),
+        Choice::Table(NightGame::Igloo21) => Some(Sticker::Igloo21Pot),
+        _ => None,
+    }
+}
+
+/// What the board needs to know of each game.
 pub struct Marks<'a> {
     pub opened: Opened,
     /// The buddy's name, for when a closed one opens.
     pub buddy: &'a str,
     /// The game on the table.
     pub on_table: Option<Choice>,
-    /// Who waits at an open table of a game.
-    pub waiting: &'a [(NightGame, String)],
+    pub why: &'a [(Choice, Why)],
     pub moves: bool,
 }
 
@@ -175,58 +260,70 @@ pub struct Pointed {
     pub hovered: Option<Choice>,
 }
 
-/// The tiles in rows, the first at `(0, y)`, `width` units wide.
+/// The rows, the first at `(0, y)`, `width` units wide.
 pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, how: &Shelf, tiles: &[Tile], marks: &Marks) -> Pointed {
     let mut pointed = Pointed::default();
-    let each = width / how.cols as f32;
     let painter = ui.painter().clone();
-    for row in 0..tiles.len().div_ceil(how.cols) {
-        fit.neon_line(&painter, 0.0, width, y + row as f32 * how.row + how.picture, 2.5, kit::pal::run().gamma_multiply(0.9));
-    }
-    let place = |i: usize| ((i % how.cols) as f32 * each + 6.0, y + (i / how.cols) as f32 * how.row);
-    let (wide, tall) = (each - 12.0, how.row - 18.0);
     let opened = |choice: Choice| !matches!(choice, Choice::Page(page) if !marks.opened.has(page));
-    let responses: Vec<Response> = tiles
-        .iter()
-        .enumerate()
-        .map(|(i, one)| {
-            let (left, top) = place(i);
-            let sense = if opened(one.choice) { Sense::click() } else { Sense::hover() };
-            ui.interact(fit.rect(left, top, wide, tall), ui.scope_id().with(("shelf", one.name)), sense)
-        })
-        .collect();
-    // The outline follows the pointer, so that it always matches the table.
-    pointed.hovered = tiles.iter().zip(&responses).find(|(t, r)| r.hovered() && opened(t.choice)).map(|(t, _)| t.choice).filter(|c| marks.on_table != Some(*c));
-    let marked = pointed.hovered.or(marks.on_table);
-    for (i, (one, response)) in tiles.iter().zip(responses).enumerate() {
-        let (left, top) = place(i);
-        let cell = response.rect;
+    for (i, one) in tiles.iter().enumerate() {
+        let top = y + i as f32 * how.row;
         let open = opened(one.choice);
+        let sense = if open { Sense::click() } else { Sense::hover() };
+        let id = ui.scope_id().with(("shelf", one.name));
+        let response: Response = ui.interact(fit.rect(0.0, top, width, how.row - 4.0), id, sense);
+        let cell = response.rect;
         let on = marks.on_table == Some(one.choice);
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, open, on, one.name));
-        let color = if open { one.color } else { one.color.gamma_multiply(0.35) };
-        if marked == Some(one.choice) {
-            kit::fit::soft(&painter, cell, fit.len(20.0), one.color.gamma_multiply(0.14 * kit::look().glow), fit.len(24.0), true);
-            fit.card(&painter, cell, 20.0, 2.5, one.color, 1.0);
+        let over = open && response.hovered();
+        if over && !on {
+            pointed.hovered = Some(one.choice);
         }
-        // It stands on the line, a little over it.
-        let art = fit.rect(left + wide * 0.09, top + 16.0, wide * 0.82, how.picture - 10.0);
+        if over || on {
+            lit(&painter, cell, fit.len(5.0), one.color);
+        }
+        painter.hline(cell.x_range(), fit.pos(0.0, top + how.row - 2.0).y, Stroke::new(fit.len(1.0).max(1.0), kit::look().line));
+
+        // Since when it has been pointed at.
+        let now = ui.input(|i| i.time);
+        let since = ui.data_mut(|d| {
+            if !over {
+                d.remove::<f64>(id);
+                return None;
+            }
+            Some(now - *d.get_temp_mut_or_insert_with(id, || now))
+        });
+        let art = fit.rect(16.0, top + (how.row - how.art) / 2.0 - 2.0, how.art, how.art);
         let art = art.shrink(press_give(ui, &response, open && marks.moves) * fit.k);
-        stand(&painter, art, one, open);
-        let middle = left + wide / 2.0;
-        let under = top + how.picture + 14.0 + how.font * 0.7;
-        if how.told {
-            let more = fit.two_lines(&painter, middle, under, Align::Center, text_strong, how.font, color, wide - 16.0, one.name);
-            let color = kit::pal::muted().gamma_multiply(if open { 1.0 } else { 0.5 });
-            fit.two_lines(&painter, middle, under + how.font * 0.7 + 12.0 + more, Align::Center, text, 17.0, color, wide - 16.0, one.short);
-        } else {
-            fit.words(&painter, middle, under, Align::Center, text_strong, how.font, 0.0, color, wide - 16.0, one.name);
+        let played = since.filter(|_| marks.moves).is_some_and(|t| {
+            let moving = play(&painter, art, one.choice, t);
+            if moving.unwrap_or(false) {
+                kit::smooth::next(ui.ctx());
+            }
+            moving.is_some()
+        });
+        if !played {
+            (one.picture)(&painter, art, Color32::from_white_alpha(if open { 255 } else { 90 }));
         }
-        if let Some((_, who)) = marks.waiting.iter().find(|w| one.choice == Choice::Table(w.0)) {
-            // Just over the drawing, which stands low in a tall narrow tile.
-            let drawn = top + 6.0 + how.picture - (how.picture - 10.0).min(wide * 0.82);
-            tag(&painter, fit, left + wide - 6.0, (drawn - 16.0).max(top + 4.0), wide - 12.0, &format!("{who} waits"));
+
+        let why = marks.why.iter().find(|w| w.0 == one.choice && open).map(|w| w.1.clone()).unwrap_or_default();
+        let [name, now_size, more_size] = how.fonts;
+        let left = 16.0 + how.art + 22.0;
+        let most = width - left - 8.0;
+        let color = if open { one.color } else { one.color.gamma_multiply(0.35) };
+        // Long names wrap; the words are never made smaller.
+        let lay = |words: &Option<String>, size: f32, color: Color32| words.as_ref().map(|w| painter.layout(w.clone(), fit.font(text, size), color, fit.len(most)));
+        let now_color = if why.hot { kit::pal::mint() } else { kit::pal::text() };
+        let said: Vec<_> = [lay(&why.now, now_size, now_color), lay(&why.more, more_size, kit::pal::muted())].into_iter().flatten().collect();
+        let tall = name * 1.35 + said.iter().map(|g| g.size().y / fit.k).sum::<f32>();
+        let mut line = top + (how.row - tall) / 2.0 - 2.0;
+        fit.words(&painter, left, line + name * 0.675, Align::Min, text_strong, name, 0.0, color, most, one.name);
+        line += name * 1.35;
+        for galley in said {
+            let height = galley.size().y / fit.k;
+            painter.galley(fit.pos(left, line), galley, color);
+            line += height;
         }
+
         if !open {
             if let Choice::Page(page) = one.choice {
                 response.tip(Opened::when(page, marks.buddy));
@@ -238,28 +335,78 @@ pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, how: &Shelf, tiles:
     pointed
 }
 
-/// A game's drawing standing on the bottom of `art`: the pictures centre
-/// themselves, so each gets a box of its own shape there.
-fn stand(painter: &Painter, art: Rect, one: &Tile, open: bool) {
-    let side = art.height().min(art.width());
-    let art = Rect::from_min_max(pos2(art.left(), art.bottom() - side), art.max);
-    let alpha = if open { 255 } else { 90 };
-    (one.picture)(painter, art, Color32::from_white_alpha(alpha));
+/// The light on the row picked or pointed at: a bar at its left, fading off.
+fn lit(painter: &Painter, cell: Rect, bar: f32, color: Color32) {
+    let mut wash = egui::Mesh::default();
+    let (from, to) = (color.gamma_multiply(0.16), Color32::TRANSPARENT);
+    for (at, shade) in [(cell.left_top(), from), (cell.right_top(), to), (cell.right_bottom(), to), (cell.left_bottom(), from)] {
+        wash.colored_vertex(at, shade);
+    }
+    wash.add_triangle(0, 1, 2);
+    wash.add_triangle(0, 2, 3);
+    painter.add(Shape::mesh(wash));
+    painter.rect_filled(Rect::from_min_size(cell.min, vec2(bar, cell.height())), 0.0, color);
 }
 
-/// "Alex waits", its right top corner at `(right, top)`.
-fn tag(painter: &Painter, fit: Fit, right: f32, top: f32, most: f32, words: &str) {
-    let mint = kit::pal::mint();
-    let font = fit.font(kit::mono_bold, 14.0);
-    let mut job = kit::spaced_job(words, font, mint, 0.06);
-    job.wrap = egui::text::TextWrapping { max_width: fit.len(most - 18.0), max_rows: 1, break_anywhere: true, ..Default::default() };
-    let galley = painter.layout_job(job);
-    let size = galley.size() + vec2(fit.len(18.0), fit.len(10.0));
-    let at = fit.pos(right, top);
-    let plate = Rect::from_min_size(pos2(at.x - size.x, at.y), size);
-    painter.rect_filled(plate, fit.len(8.0), kit::look().ground);
-    fit.card(painter, plate, 8.0, 1.5, mint, 0.6);
-    painter.galley(plate.center() - galley.size() / 2.0, galley, mint);
+/// The block in its pieces, `t` seconds after the pointer came: cards fan out,
+/// stacks hop, and Plinko's chip falls. `None`: it has no pieces, or is too
+/// small to show them. Else whether anything is still moving.
+fn play(painter: &Painter, rect: Rect, choice: Choice, t: f64) -> Option<bool> {
+    let what = block(choice)?;
+    let moving = sticker::moving::moving(what)?;
+    // Narrower than this an icon is its simpler drawing, which has no pieces.
+    if rect.width() < 64.0 {
+        return None;
+    }
+    let square = sticker::fitted(rect, what, 0.5);
+    let side = square.width();
+    let t = t as f32;
+    sticker::paint_in(painter, square, moving.base, Pose::default());
+    let cards: Vec<f32> = moving.pieces.iter().filter(|p| p.kind == Kind::Card).map(|p| p.at[0]).collect();
+    let middle = cards.iter().sum::<f32>() / cards.len().max(1) as f32;
+    let (mut card, mut stack, mut going) = (0, 0, false);
+    for piece in moving.pieces {
+        let (mut shift, mut angle, mut alpha) = (vec2(0.0, 0.0), 0.0, 1.0);
+        match piece.kind {
+            Kind::Card => {
+                let p = ((t - 0.07 * card as f32) / 0.3).clamp(0.0, 1.0);
+                card += 1;
+                going |= p < 1.0;
+                // A little past, and back.
+                let u = p - 1.0;
+                let eased = 1.0 + 2.7 * u * u * u + 1.7 * u * u;
+                let way = if piece.at[0] < middle { -1.0 } else { 1.0 };
+                shift = vec2(way * 0.05, -0.08) * eased;
+                angle = way * 0.21 * eased;
+            }
+            Kind::Stack => {
+                let p = ((t - 0.09 * stack as f32) / 0.55).clamp(0.0, 1.0);
+                stack += 1;
+                going |= p < 1.0;
+                shift.y = keys(p, &[(0.0, 0.0), (0.4, -0.1), (0.72, 0.012), (1.0, 0.0)]);
+            }
+            Kind::Drop => {
+                let p = (t / 1.5).fract();
+                going = true;
+                shift.x = keys(p, &[(0.0, 0.0), (0.08, 0.0), (0.22, 0.04), (0.44, -0.04), (0.66, 0.02), (0.9, -0.05), (1.0, -0.05)]);
+                shift.y = keys(p, &[(0.0, -0.06), (0.08, -0.06), (0.22, 0.06), (0.3, 0.02), (0.44, 0.17), (0.52, 0.13), (0.66, 0.27), (0.74, 0.23), (0.9, 0.36), (1.0, 0.36)]);
+                alpha = keys(p, &[(0.0, 0.0), (0.08, 1.0), (0.9, 1.0), (1.0, 0.0)]);
+            }
+        }
+        // Turned about its own middle; a sticker turns about its foot.
+        let mid = square.min + vec2(piece.at[0], piece.at[1]) * side;
+        let foot = square.min + what.foot() * square.size();
+        let by = mid + shift * side + Rot2::from_angle(angle) * (foot - mid) - foot;
+        sticker::paint_in(painter, square.translate(by), piece.picture, Pose { angle, alpha, ..Pose::default() });
+    }
+    Some(going)
+}
+
+/// The value at `p` along the points `(place, value)`.
+fn keys(p: f32, points: &[(f32, f32)]) -> f32 {
+    let after = points.iter().position(|k| k.0 >= p).unwrap_or(points.len() - 1).max(1);
+    let ((a, from), (b, to)) = (points[after - 1], points[after]);
+    from + (to - from) * ((p - a) / (b - a)).clamp(0.0, 1.0)
 }
 
 #[cfg(test)]
@@ -275,6 +422,23 @@ mod tests {
         // The owner's order (2026-12-24), then the ones put away.
         let names: Vec<&str> = shown(&BTreeSet::new(), false, Filter::All).iter().map(|t| t.name).take(4).collect();
         assert_eq!(names, ["Igloo 21", "Igloo 21 for the pot", "Igloo Hold'em", "Kings of the Ice"]);
+    }
+
+    #[test]
+    fn a_row_says_only_what_is_known() {
+        let nothing = Known::default();
+        for choice in [Choice::Page(Page::Igloo21), Choice::Page(Page::Holdem), Choice::Table(NightGame::Igloo21)] {
+            assert_eq!(why(choice, &nothing), Why::default());
+        }
+        let two = ["Alex".to_owned(), "Jo".to_owned()];
+        let known = Known { at_igloo: &two, at_holdem: &two[..1], today: Some("Today's ten hands are ready"), waiting: Some(("Kim", Some("Costs 40"))), ..Known::default() };
+        let solo = why(Choice::Page(Page::Igloo21), &known);
+        assert_eq!((solo.now.as_deref(), solo.hot, solo.more.as_deref()), (Some("Alex and Jo are at the table"), true, Some("Today's ten hands are ready")));
+        assert_eq!(why(Choice::Page(Page::Holdem), &known).now.as_deref(), Some("Alex is at the table"));
+        let pot = why(Choice::Table(NightGame::Igloo21), &known);
+        assert_eq!((pot.now.as_deref(), pot.more.as_deref()), (Some("Kim is waiting"), Some("Costs 40")));
+        let mine = why(Choice::Table(NightGame::Igloo21), &Known { yours: Some(("Your move", true)), ..known });
+        assert_eq!((mine.now.as_deref(), mine.more), (Some("Your move"), None));
     }
 
     #[test]

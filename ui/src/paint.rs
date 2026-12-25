@@ -370,9 +370,9 @@ pub fn icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             line(vec![p(2.0, 10.0), p(6.0, 10.0), p(8.5, 4.0), p(11.5, 16.0), p(14.0, 10.0), p(18.0, 10.0)]);
         }
         Icon::Sliders => {
-            for (y, knob) in [(5.0, 13.0), (10.0, 6.5), (15.0, 11.0)] {
-                line(vec![p(3.0, y), p(17.0, y)]);
-                painter.circle_filled(p(knob, y), 2.4 * scale, color);
+            for (y, knob) in [(5.0, 13.0), (10.0, 7.0), (15.0, 12.0)] {
+                line(vec![p(2.5, y), p(17.5, y)]);
+                painter.rect_filled(Rect::from_center_size(p(knob, y), Vec2::splat(4.2 * scale)), 0.0, color);
             }
         }
         Icon::Wrench => {
@@ -405,23 +405,22 @@ pub fn icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             }
         }
         Icon::Lifebuoy => {
-            painter.circle_stroke(p(10.0, 10.0), 7.5 * scale, stroke);
-            painter.circle_stroke(p(10.0, 10.0), 3.2 * scale, stroke);
+            for r in [7.5, 3.0] {
+                closed(vec![p(10.0 - r, 10.0 - r), p(10.0 + r, 10.0 - r), p(10.0 + r, 10.0 + r), p(10.0 - r, 10.0 + r)]);
+            }
             for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                line(vec![p(10.0 + 2.3 * x, 10.0 + 2.3 * y), p(10.0 + 5.3 * x, 10.0 + 5.3 * y)]);
+                line(vec![p(10.0 + 3.0 * x, 10.0 + 3.0 * y), p(10.0 + 7.5 * x, 10.0 + 7.5 * y)]);
             }
         }
         Icon::Bell => {
-            let mut dome = vec![p(4.8, 13.2), p(4.8, 9.2)];
-            dome.extend((0..=16).map(|i| {
-                let (sin, cos) = (i as f32 / 16.0 * std::f32::consts::PI).sin_cos();
-                p(10.0 - 5.2 * cos, 8.4 - 5.2 * sin)
-            }));
-            dome.extend([p(15.2, 13.2), p(16.6, 15.0), p(3.4, 15.0)]);
-            closed(dome);
-            line(vec![p(8.2, 17.6), p(11.8, 17.6)]);
+            closed(vec![
+                p(5.0, 13.0), p(5.0, 6.0), p(7.5, 6.0), p(7.5, 3.5), p(12.5, 3.5), p(12.5, 6.0), p(15.0, 6.0), p(15.0, 13.0),
+                p(17.0, 13.0), p(17.0, 15.5), p(3.0, 15.5), p(3.0, 13.0),
+            ]);
+            line(vec![p(8.2, 18.0), p(11.8, 18.0)]);
         }
         Icon::Sidebar => {
+            painter.rect_filled(Rect::from_min_max(p(2.5, 4.0), p(7.5, 16.0)), 0.0, color.gamma_multiply(0.45));
             closed(vec![p(2.5, 4.0), p(17.5, 4.0), p(17.5, 16.0), p(2.5, 16.0)]);
             line(vec![p(7.5, 4.0), p(7.5, 16.0)]);
         }
