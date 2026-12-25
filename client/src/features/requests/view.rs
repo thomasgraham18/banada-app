@@ -222,7 +222,7 @@ impl Requests {
             None => {}
             Some(titles) if titles.is_empty() => {
                 ui.add_space(size.px(36.0));
-                pieces::nothing(ui, size, Sticker::Spyglass, "Nothing by that name", "Check the spelling, or try the original title.");
+                pieces::nothing(ui, size, Sticker::IconCheck, "Nothing by that name", "Check the spelling, or try the original title.");
                 ui.add_space(size.px(60.0));
             }
             Some(titles) => {

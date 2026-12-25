@@ -7,6 +7,8 @@
 //! from the same picture (`finish::recolor_sticker`).
 
 mod files;
+pub mod moving;
+mod small;
 
 use eframe::egui::{
     emath::Rot2,
@@ -73,6 +75,9 @@ pub fn join(foot: Pos2, per_unit: f32, right: f32, up: f32) -> Pos2 {
 /// In place of a finish: the picture as a faint blue plan of the thing.
 const GHOST: u8 = u8::MAX;
 
+/// Or only its shape, in white, to be inked.
+const SHAPE: u8 = GHOST - 1;
+
 /// Drawn towards blue by its own brightness, so it reads as not there yet.
 fn ghost(rgba: &mut [u8]) {
     for p in rgba.as_chunks_mut::<4>().0 {
@@ -82,20 +87,27 @@ fn ghost(rgba: &mut [u8]) {
     }
 }
 
-fn texture(ctx: &Context, what: Sticker, coat: u8) -> TextureHandle {
-    let id = Id::unique(("sticker", what, coat));
+/// Narrower than this, a neon icon is its simpler drawing (`small.rs`).
+const SMALL: f32 = 64.0;
+
+/// `wide`: how wide it is drawn, in points.
+fn texture(ctx: &Context, what: Sticker, coat: u8, wide: f32) -> TextureHandle {
+    let small = small::small(what).filter(|_| wide < SMALL);
+    let id = Id::unique(("sticker", what, coat, small.is_some()));
     if let Some(texture) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
         return texture;
     }
-    let mut picture = eframe::icon_data::from_png_bytes(what.made().png).expect("a sticker is a PNG");
+    let mut picture = eframe::icon_data::from_png_bytes(small.unwrap_or(what.made().png)).expect("a sticker is a PNG");
     if coat == GHOST {
         ghost(&mut picture.rgba);
+    } else if coat == SHAPE {
+        picture.rgba.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p[..3].fill(255));
     } else if coat > 0 {
         finish::recolor_sticker(&mut picture.rgba, picture.width, coat);
     }
     let image = ColorImage::from_rgba_unmultiplied([picture.width as usize, picture.height as usize], &picture.rgba);
     let options = TextureOptions { mipmap_mode: Some(TextureFilter::Linear), ..TextureOptions::LINEAR };
-    let texture = ctx.load_texture(format!("sticker-{what:?}-{coat}"), image, options);
+    let texture = ctx.load_texture(format!("sticker-{what:?}-{coat}-{}", small.is_some()), image, options);
     ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
     texture
 }
@@ -116,6 +128,13 @@ pub fn paint(painter: &Painter, rect: Rect, what: Sticker) {
 /// Standing with its foot at `foot`, a unit `per_unit` points long.
 pub fn place(painter: &Painter, foot: Pos2, per_unit: f32, what: Sticker, pose: Pose) {
     paint_in(painter, what.placed(foot, per_unit), what, pose);
+}
+
+/// Like `place`, bent sideways: its foot stays, and every point goes `lean`
+/// times its height to the left.
+pub fn bent(painter: &Painter, foot: Pos2, per_unit: f32, what: Sticker, lean: f32) {
+    let warp = |p: Pos2| pos2(p.x + lean * (p.y - foot.y), p.y);
+    paint_warped(painter, what.placed(foot, per_unit), what, Color32::WHITE, warp);
 }
 
 /// Standing with the bottom middle of its picture at `at`, `height` tall.
@@ -142,7 +161,7 @@ pub fn paint_in(painter: &Painter, rect: Rect, what: Sticker, pose: Pose) {
 /// ground, a reflection), its pixels multiplied by `tint`.
 pub(crate) fn paint_warped(painter: &Painter, rect: Rect, what: Sticker, tint: Color32, warp: impl Fn(Pos2) -> Pos2) {
     let coat = finish::current(painter.ctx());
-    let texture = texture(painter.ctx(), what, coat.map_or(0, |c| c.n));
+    let texture = texture(painter.ctx(), what, coat.map_or(0, |c| c.n), rect.width());
     painter.add(quad(&texture, rect, tint, &warp));
     // Banadium's light doesn't show on what is only its shadow.
     let lit = tint.r() > 0 || tint.g() > 0 || tint.b() > 0;
@@ -214,8 +233,14 @@ fn ice_light(painter: &Painter, rect: Rect, what: Sticker, tint: Color32, warp: 
 
 /// The faint blue plan of a thing over `rect`.
 pub(crate) fn paint_ghost(painter: &Painter, rect: Rect, what: Sticker, alpha: f32) {
-    let texture = texture(painter.ctx(), what, GHOST);
+    let texture = texture(painter.ctx(), what, GHOST, rect.width());
     painter.add(quad(&texture, rect, Color32::WHITE.gamma_multiply(alpha), &|p| p));
+}
+
+/// Its shape alone over `rect`, in one colour.
+pub(crate) fn paint_shape(painter: &Painter, rect: Rect, what: Sticker, color: Color32) {
+    let texture = texture(painter.ctx(), what, SHAPE, rect.width());
+    painter.add(quad(&texture, rect, color, &|p| p));
 }
 
 fn quad(texture: &TextureHandle, rect: Rect, tint: Color32, warp: &impl Fn(Pos2) -> Pos2) -> Shape {

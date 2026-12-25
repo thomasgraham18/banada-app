@@ -6,7 +6,7 @@ const SIZES = [[960, 660], [1366, 768], [1720, 1300], [1920, 1080], [3440, 1440]
 
 // Runs in the page. Text is judged at the size it is really shown.
 function faults() {
-  const pg = document.querySelector('.pg'), k = pg.getBoundingClientRect().width / pg.offsetWidth, found = [], hints = [], name = e => `"${(e.innerText || e.className).trim().replace(/\s+/g, ' ').slice(0, 34)}"`;
+  const pg = document.querySelector('.pg'), top = document.querySelector('.veil') ?? pg, k = top.getBoundingClientRect().width / top.offsetWidth, found = [], hints = [], name = e => `"${(e.innerText || e.className).trim().replace(/\s+/g, ' ').slice(0, 34)}"`;
   if (pg.scrollWidth > pg.clientWidth + 1) found.push('the page is wider than its window');
   const over = document.querySelector('.veil'), root = over ?? pg, seen = e => { const b = e.getBoundingClientRect(); return b.width && b.height && getComputedStyle(e).visibility !== 'hidden'; };
   const calls = [...root.querySelectorAll('.go')].filter(seen); if (calls.length > 1) found.push(`${calls.length} coral buttons, one is the most`);

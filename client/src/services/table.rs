@@ -96,7 +96,7 @@ pub mod fake {
 
     /// The states there is a picture of.
     #[cfg(feature = "ui-testing")]
-    pub const STATES: [&str; 13] = ["empty", "seated", "betting", "asking", "picking", "ready", "split", "over", "bonus", "full", "off", "rich", "rich-betting"];
+    pub const STATES: [&str; 16] = ["empty", "seated", "betting", "asking", "picking", "ready", "split", "over", "bonus", "full", "off", "rich", "rich-betting", "win-huge", "win-flip", "win-rare"];
 
     /// What `Service::fake` asks.
     pub type Site = live::Site<Answer>;
@@ -202,6 +202,34 @@ pub mod fake {
                 }
                 answer.owed = vec![Settled { round: DONE, staked: BET, back: 2 * BET, bonus, at: 0 }];
             }
+            // A big win, as his turn begins: nobody has bet on the next
+            // round, so its clock isn't running.
+            "win-huge" | "win-flip" | "win-rare" => {
+                use Outcome::{Lose, Win};
+                answer.over = true;
+                // His cards, and yours: each hand, whether doubled, and how
+                // it ended.
+                type Mine<'a> = &'a [(&'a [u8], bool, Outcome)];
+                let (walrus, mine): (&[u8], Mine) = match state {
+                    // Twelve hundred, and he goes over.
+                    "win-huge" => (&[5, 12, 8], &[(&[4, 5, 21], true, Win), (&[20, 2, 22], true, Win), (&[6, 16, 37], true, Win)]),
+                    // Six hundred riding, and he draws twice.
+                    "win-flip" => (&[5, 2, 3, 17], &[(&[4, 18, 35], true, Win), (&[7, 34], false, Lose)]),
+                    // Three sevens against nineteen.
+                    _ => (&[9, 34], &[(&[6, 19, 45], false, Win)]),
+                };
+                answer.walrus = walrus.iter().copied().map(Card).collect();
+                seats[0].hands = vec![hand(&[12, 18], Some(Lose))];
+                seats[1].hands = vec![hand(&[6, 19, 16], Some(Win))];
+                seats[2].hands = mine.iter().map(|&(cards, doubled, outcome)| Hand { doubled, ..hand(cards, Some(outcome)) }).collect();
+                seats[3].hands = vec![hand(&[35, 8], Some(Win))];
+                seats[4].hands = vec![hand(&[13, 43, 3], Some(Lose))];
+                for (i, bet) in [(1, 25), (2, 200), (3, 100)] {
+                    seats[i].past_bet = bet;
+                    seats[i].gain = Some(i64::from(bet));
+                }
+                seats[2].gain = Some(mine.iter().map(|&(_, doubled, outcome)| if doubled { 400 } else { 200 } * if outcome == Lose { -1 } else { 1 }).sum());
+            }
             "full" => {
                 seats = (0..SEATS).map(friend).collect();
                 answer.me = None;
@@ -226,6 +254,12 @@ pub mod fake {
                 let beside: i64 = mine.sides.iter().map(|s| s.gain()).sum();
                 mine.gain = mine.gain.map(|gain| gain + beside);
             }
+        }
+        if state.starts_with("win-") {
+            let mine = &answer.seats[2];
+            let staked = mine.hands.iter().map(|h| if h.doubled { 400 } else { 200 }).sum::<u32>() + mine.sides.iter().map(|s| s.chips).sum::<u32>();
+            let back = u32::try_from(i64::from(staked) + mine.gain.unwrap_or(0)).unwrap_or(0);
+            answer.owed = vec![Settled { round: DONE, staked, back, bonus: false, at: 0 }];
         }
         answer
     }
