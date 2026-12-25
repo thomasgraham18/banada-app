@@ -498,7 +498,7 @@ impl Cards {
     /// be seen.
     fn top(&mut self, ui: &mut egui::Ui, stage: &Stage, desk: &mut Desk, mode: Mode, offered: bool, shown: IglooSave) -> Option<Nav> {
         let note: Option<(String, Color32)> = match mode {
-            Mode::Solo if self.solo.practice => Some(("practice".to_owned(), kit::pal::muted())),
+            Mode::Solo if self.solo.practice => Some((super::purse::PRACTICE.to_owned(), kit::pal::muted())),
             Mode::Solo => None,
             Mode::Friends => None,
             Mode::Today => self.daily.at_table().then(|| ("play chips here".to_owned(), kit::pal::muted())),

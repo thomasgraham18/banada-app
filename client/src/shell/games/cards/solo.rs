@@ -66,6 +66,8 @@ pub(super) struct Solo {
     pub practice: bool,
     /// Deal was pressed on the practice table.
     pub deal_pressed: bool,
+    /// He has owned up to it: no result stands any more.
+    pub owned_up: bool,
     pub bets: Bets,
     /// The third side bet the bet screen last showed: what is dealt, even if
     /// Monday has come since.
@@ -130,6 +132,7 @@ impl Default for Solo {
         Solo {
             practice: false,
             deal_pressed: false,
+            owned_up: false,
             bets: Bets::default(),
             third: super::third_now(),
             owes: false,
@@ -240,6 +243,12 @@ impl Solo {
     /// Is what lies on the table still on its way to what the save says?
     pub fn busy(&self, table: &Table) -> bool {
         self.unsaved || self.show.as_ref().is_some_and(|s| s.stage < show::Stage::Result && s.next(table).is_some())
+    }
+
+    /// The shells are back: the headline and the loss go.
+    pub(super) fn own_up(&mut self) {
+        self.owned_up = true;
+        self.history.clear();
     }
 
     /// The hand is told: its result is up, or was.

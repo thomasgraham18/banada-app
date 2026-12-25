@@ -299,6 +299,14 @@ impl TourUi {
         };
         let window = ui.ctx().content_rect().size();
         let short = window.y < 760.0;
+        // The strip grows with a large window, as the pages over it do.
+        let k = (window.x / 1366.0).min(window.y / 800.0).clamp(1.0, 1.8);
+        // What the buttons need beside the words.
+        let beside = k * match scene.practice.filter(|_| step == Step::Cards && !scene.done) {
+            Some(Practice::Rigged) => 420.0,
+            Some(_) => 300.0,
+            None => 270.0,
+        };
         let mut press = None;
         egui::Panel::bottom("shell-tour")
             .frame(egui::Frame::new().fill(kit::look().ground).inner_margin(Margin::symmetric(space::L as i8, space::S as i8)))
@@ -308,9 +316,9 @@ impl TourUi {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
-                            let side = if short { vec2(84.0, 76.0) } else { vec2(112.0, 100.0) };
+                            let side = if short { vec2(84.0, 76.0) } else { vec2(112.0, 100.0) * k };
                             let (walrus, _) = ui.allocate_exact_size(side, Sense::hover());
-                            let foot = pos2(walrus.center().x, walrus.bottom() - 6.0);
+                            let foot = pos2(walrus.center().x, walrus.bottom() - 6.0 * k);
                             kit::igloo_art::paint_host(ui.painter(), clip, time - since, scene.moves, foot, side.y * 0.042);
                             if scene.moves && kit::smooth::watched(ui.ctx()) {
                                 kit::smooth::next(ui.ctx());
@@ -318,21 +326,21 @@ impl TourUi {
                             ui.add_space(space::M);
                             // Buttons beside the words, or under them where
                             // there is no room for both.
-                            if ui.available_width() > 640.0 {
-                                let words_room = ui.available_width() - 250.0;
+                            if ui.available_width() > beside + 390.0 * k {
+                                let words_room = ui.available_width() - beside;
                                 ui.allocate_ui_with_layout(vec2(words_room, side.y), Layout::top_down(Align::Min), |ui| {
                                     ui.set_width(words_room);
-                                    say(ui, scene, short);
+                                    say(ui, scene, short, k);
                                 });
                                 ui.allocate_ui_with_layout(vec2(ui.available_width(), side.y), Layout::right_to_left(Align::Center), |ui| {
-                                    buttons(ui, scene, Side::Above, &mut press);
+                                    buttons(ui, scene, Side::Above, k, &mut press);
                                 });
                             } else {
                                 ui.vertical(|ui| {
-                                    say(ui, scene, short);
+                                    say(ui, scene, short, k);
                                     ui.add_space(space::XS);
                                     // Under the words an arrow from above would hide them.
-                                    ui.horizontal_wrapped(|ui| buttons(ui, scene, Side::Left, &mut press));
+                                    ui.horizontal_wrapped(|ui| buttons(ui, scene, Side::Left, k, &mut press));
                                 });
                             }
                         });
@@ -343,14 +351,14 @@ impl TourUi {
     }
 }
 
-fn say(ui: &mut egui::Ui, scene: &Scene, short: bool) {
-    ui.spacing_mut().item_spacing.y = if short { 2.0 } else { 5.0 };
+fn say(ui: &mut egui::Ui, scene: &Scene, short: bool, k: f32) {
+    ui.spacing_mut().item_spacing.y = if short { 2.0 } else { 5.0 * k };
     let step = scene.tour.step;
     let who = match step.number() {
         Some(n) => format!("Mr. Walrus · step {n} of 4"),
         None => "Mr. Walrus".to_owned(),
     };
-    kit::mono_label(ui, &who, 11.0, kit::pal::violet(), 0.22);
+    kit::mono_label(ui, &who, 11.0 * k, kit::pal::violet(), 0.22);
     let words = match scene.practice.filter(|_| step == Step::Cards && !scene.done) {
         Some(at) => practice_words(at),
         None => words(step, scene.done, scene.name, scene.owner, scene.paid_before, scene.laid),
@@ -359,17 +367,18 @@ fn say(ui: &mut egui::Ui, scene: &Scene, short: bool) {
     if voices::held(ui.input(|i| i.time)) {
         ui.set_opacity(0.0);
     }
-    let size = kit::walrus::units(&words.said, if short { 13.5 } else { 15.0 });
+    let size = kit::walrus::units(&words.said, if short { 13.5 } else { 15.0 * k });
     ui.add(egui::Label::new(kit::walrus::job(&words.said, size, f32::INFINITY)).wrap());
     for task in words.task {
-        ui.add(egui::Label::new(RichText::new(task).font(text_strong(14.0)).color(kit::pal::cyan())).wrap());
+        ui.add(egui::Label::new(RichText::new(task).font(text_strong(14.0 * k)).color(kit::pal::cyan())).wrap());
     }
 }
 
 /// Laid out right to left where they sit beside the words, so the thing to
 /// press is added first and stands at the far end.
-fn buttons(ui: &mut egui::Ui, scene: &Scene, arrow: Side, press: &mut Option<Press>) {
-    ui.spacing_mut().item_spacing.x = space::M;
+fn buttons(ui: &mut egui::Ui, scene: &Scene, arrow: Side, k: f32, press: &mut Option<Press>) {
+    // Wide enough apart that a link never touches the glow round the button.
+    ui.spacing_mut().item_spacing.x = 24.0 * k;
     let step = scene.tour.step;
     let main = match (step, scene.done) {
         (Step::Welcome, _) => Some(("Show me", Press::Next)),
@@ -388,22 +397,22 @@ fn buttons(ui: &mut egui::Ui, scene: &Scene, arrow: Side, press: &mut Option<Pre
         }),
     };
     if let Some((label, what)) = main {
-        if kit::guide::button(ui, BAR, arrow, |ui| kit::secondary_button(ui, label, true)) {
+        if kit::guide::button(ui, BAR, arrow, |ui| kit::secondary_button_scaled(ui, label, true, k)) {
             *press = Some(what);
         }
     }
     let practising = step == Step::Cards && !scene.done && scene.practice.is_some_and(|p| p != Practice::Rigged);
-    if practising && quiet_link(ui, "Skip practice") {
+    if practising && quiet_link(ui, "Skip practice", k) {
         *press = Some(Press::RealHand);
     }
-    if !matches!(step, Step::End | Step::Skipped) && quiet_link(ui, "Skip the tour") {
+    if !matches!(step, Step::End | Step::Skipped) && quiet_link(ui, "Skip the tour", k) {
         *press = Some(Press::Skip);
     }
 }
 
-fn quiet_link(ui: &mut egui::Ui, words: &str) -> bool {
+fn quiet_link(ui: &mut egui::Ui, words: &str, k: f32) -> bool {
     let link = ui.add(
-        egui::Label::new(RichText::new(words).font(mono(12.0)).color(kit::pal::muted()))
+        egui::Label::new(RichText::new(words).font(mono(12.0 * k)).color(kit::pal::muted()))
             .selectable(false)
             .sense(Sense::click()),
     );

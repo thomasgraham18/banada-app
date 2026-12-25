@@ -67,7 +67,7 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     // The printed rules fold away while a headline is up, or a hand needs
     // their room.
     let show = solo.show.as_ref().filter(|_| !betting);
-    let head = show.is_some_and(|s| s.side_head || s.stage >= At::Result && s.stage < At::Cleared) && !solo.numbered && !solo.scene.number_up();
+    let head = show.is_some_and(|s| s.side_head || s.stage >= At::Result && s.stage < At::Cleared) && !solo.numbered && !solo.scene.number_up() && !solo.owned_up;
     let crowded = show.is_some_and(|s| s.hands_at(2).len() > usize::from(!places.small) || s.hands_at(MIDDLE).len() > 2);
     // In a narrow window a hand at the right reaches the board on its own.
     let (x, _, wide) = places.board(false);
@@ -90,7 +90,7 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     let pressed = if betting { bet_screen(ui, &frame, solo) } else { hands(ui, &frame, solo) };
     // The tip: between hands.
     let mut tipped = None;
-    if (betting && !solo.dealing()) || solo.resulting() && !solo.scene.number_up() {
+    if !solo.practice && ((betting && !solo.dealing()) || solo.resulting() && !solo.scene.number_up()) {
         let chips = CHIPS[if solo.bets.up { solo.bets.picked } else { 0 }];
         if rack::tip_button(ui, places, &money.short(chips)).clicked() {
             tipped = Some(Pressed::Tip(chips, None));
@@ -257,7 +257,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     // The tour: a chip first, then Deal.
     if bets.mains() == 0 && !empty {
         let chip = Rect::from_center_size(places.at(places.rack_chip(bets.picked)), Vec2::splat(places.len(places.rack_d)));
-        kit::guide::mark(ui, crate::shell::tour::CARDS, chip, kit::guide::Side::Above);
+        kit::guide::outline(ui, crate::shell::tour::CARDS, chip);
     }
     let max_name = format!("The most: {}", short(bets.most(purse)));
     let free = purse.saturating_sub(bets.total());
@@ -420,7 +420,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
             }
             solo.bets.again = false;
             if open && rested && cant.is_none() && solo.scene.box_look.swap.is_none() {
-                kit::guide::mark(ui, crate::shell::tour::CARDS, places.area(places.coral()), kit::guide::Side::Above);
+                kit::guide::mark(ui, crate::shell::tour::CARDS, places.area(places.coral()), kit::guide::Side::Right);
             }
             if let Some((t, _)) = solo.scene.box_look.swap {
                 // The chips can go down meanwhile; only the cards wait.
@@ -594,7 +594,9 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     let reads = solo.scene.count_reads();
     let small = reads.filter(|r| r.1 == 0).map(|r| r.0);
     let big = reads.is_some_and(|r| r.1 > 0);
-    if show.side_head {
+    if solo.owned_up {
+        // The practice hand's loss was taken back.
+    } else if show.side_head {
         if let Some(head) = side_head(&show, table, money, small).filter(|_| !big) {
             labels::headline(ui, places, &mut solo.scene, id * 2, at, &head, true);
         }

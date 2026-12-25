@@ -83,6 +83,7 @@ impl Hand {
             return;
         }
         self.rigged = true;
+        self.solo.own_up();
         let unit = self.igloo.get().table_unit;
         let back: Shells = in_shells(RIGGED_BET.into(), unit);
         self.igloo.update(|s| s.shells += back);
