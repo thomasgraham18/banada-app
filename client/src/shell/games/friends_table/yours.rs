@@ -684,7 +684,9 @@ impl FriendsTable {
         let free = answer.seats.iter().any(|c| c.key.is_empty() || c.show || c.gone);
         let line = if free { who } else { format!("All five seats are taken. You can watch. {who}") };
         if felt.bare || !free {
-            felt::paragraph(ui, &p, p.cx, p.rack - p.pick(16.0, 14.0), if felt.bare { p.pick(640.0, 520.0) } else { p.pick(600.0, 370.0) }, &line, kit::pal::text());
+            // Under the clock, where one runs.
+            let under = if felt.bare || answer.over { 0.0 } else { p.move_clock().bottom() + p.pick(10.0, 8.0) };
+            felt::paragraph(ui, &p, p.cx, (p.rack - p.pick(16.0, 14.0)).max(under), if felt.bare { p.pick(640.0, 520.0) } else { p.pick(600.0, 370.0) }, &line, kit::pal::text());
         }
         let coral = p.coral();
         let mut pot = Rect::from_min_size(pos2(coral.right() + p.pick(14.0, 10.0), coral.top()), vec2(p.pick(240.0, 170.0), coral.height()));

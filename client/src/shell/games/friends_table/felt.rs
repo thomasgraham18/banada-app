@@ -126,9 +126,11 @@ fn anchor(places: &Places, slot: Option<usize>) -> Pos2 {
 }
 
 /// Where a friend's buddy has its feet.
-fn feet(places: &Places, slot: Option<usize>) -> Pos2 {
+fn feet(places: &Places, slot: Option<usize>, full: bool) -> Pos2 {
     // Looking on at a full table, the fifth stands where you would.
-    slot.map_or_else(|| places.me(true).0, |i| places.seat(i).buddy)
+    // There it has a name and a clock under it: high enough for those.
+    let low = places.cy + places.ry - places.rim - places.pick(62.0, 46.0);
+    slot.map_or_else(|| { let me = places.me(true).0; pos2(me.x, if full { me.y.min(low) } else { me.y }) }, |i| places.seat(i).buddy)
 }
 
 /// A friend's small cards, in units: a row for one hand, two across after a
@@ -143,7 +145,12 @@ pub(super) fn friend_cards(places: &Places, slot: Option<usize>, counts: &[usize
     let at = top + vec2(0.0, places.pick(31.0, 21.0));
     let cw = places.pick(27.0_f32, 18.0);
     let (ch, cell, gap) = (cw * TALL, places.pick(60.0_f32, 40.0), places.pick(4.0, 3.0));
+    // Two hands stand a total apart: the first one's lies between them.
+    let apart = cell + places.pick(32.0, 26.0);
     let rows = counts.len().div_ceil(2);
+    // Beside you, out from the middle too: clear of your own cards after a
+    // split of four.
+    let out = places.pick(30.0, 24.0) * match slot { Some(1) => -1.0, Some(2) => 1.0, _ => 0.0 };
     // The lowest row ends over the pile. A near seat's rows go down instead,
     // out of the way of the far seat above it.
     let near = matches!(slot, Some(0 | 3));
@@ -155,7 +162,7 @@ pub(super) fn friend_cards(places: &Places, slot: Option<usize>, counts: &[usize
             let step = (cw * 0.45).min((cell - gap - cw) / n.saturating_sub(1).max(1) as f32);
             let wide = cw + step * n.saturating_sub(1) as f32;
             let across = if h + 1 == counts.len() && h % 2 == 0 { 0.0 } else { (h % 2) as f32 - 0.5 };
-            let x = at.x + across * cell - wide / 2.0;
+            let x = at.x + out + across * apart - wide / 2.0;
             let y = top_y + (h / 2) as f32 * (ch + gap);
             (0..n).map(|i| Rect::from_min_size(pos2(x + step * i as f32, y), vec2(cw, ch))).collect()
         })
@@ -339,7 +346,8 @@ impl Felt<'_> {
         }
 
         // The buddy, the name, and what goes on.
-        let foot = feet(p, slot);
+        let full = answer.seats.iter().all(|c| !c.key.is_empty() && !c.show && !c.gone);
+        let foot = feet(p, slot, full);
         if let Some(d) = &face.buddy {
             let size = p.pick(96.0, 62.0);
             let came = gain.and_then(|_| chair.way(super::says::round_unit(answer, chair)));
