@@ -226,6 +226,8 @@ pub(in crate::shell) struct Stands {
     /// While it makes a big move: a step back, so that it never goes behind
     /// the buttons or through a wall.
     back: (Pos2, f32),
+    /// The lowest the words above it reach.
+    top: f32,
 }
 
 /// How long the step back takes, in seconds.
@@ -265,13 +267,15 @@ impl Stands {
         } else {
             (own.min(sides), front)
         };
+        // Two rows of words.
+        let top = line_y + 36.0;
         let at = |up: f32| pos2(size.x / 2.0, size.y - up);
-        Stands { rest: (at(front), own), back: (at(up), own_back) }
+        Stands { rest: (at(front), own), back: (at(up), own_back), top }
     }
 
     fn on(self, fit: Fit) -> Stands {
         let on = |(foot, own): (Pos2, f32)| (fit.pos(foot.x, foot.y), fit.len(own));
-        Stands { rest: on(self.rest), back: on(self.back) }
+        Stands { rest: on(self.rest), back: on(self.back), top: fit.pos(0.0, self.top).y }
     }
 
     pub fn rest(&self) -> (Pos2, f32) {
@@ -282,16 +286,47 @@ impl Stands {
         self.back
     }
 
-    /// `t`: how far it has stepped back, 0 to 1.
-    fn at(&self, t: f32) -> (Pos2, f32) {
-        (self.rest.0.lerp(self.back.0, t), egui::lerp(self.rest.1..=self.back.1, t))
+    /// The lowest the words above it reach.
+    pub fn top(&self) -> f32 {
+        self.top
     }
 
-    /// Where it is now, stepping back smoothly for a `big` move and forth
-    /// again after it.
-    pub fn now(&self, ui: &egui::Ui, big: bool) -> (Pos2, f32) {
-        self.at(ui.ctx().animate_bool_with_time_and_easing(ui.scope_id().with("steps-back"), big, STEP, step))
+    /// Its size there for a jump `up` squares high: small enough to stay under
+    /// the words, too.
+    fn jump(&self, up: f32) -> f32 {
+        self.back.1.min((self.back.0.y - self.top) / up.max(0.1))
     }
+
+    /// Where it is now, stepping back smoothly for a big move and forth again
+    /// after it.
+    pub fn now(&self, ui: &egui::Ui, reach: Reach) -> (Pos2, f32) {
+        let t = |what: &str, on| ui.ctx().animate_bool_with_time_and_easing(ui.scope_id().with(what), on, STEP, step);
+        let between = |a: (Pos2, f32), b: (Pos2, f32), t: f32| (a.0.lerp(b.0, t), egui::lerp(a.1..=b.1, t));
+        let back = between(self.rest, self.back, t("steps-back", reach != Reach::Stands));
+        let jumps = t("jumps", matches!(reach, Reach::Jumps(_)));
+        if jumps <= 0.0 && !matches!(reach, Reach::Jumps(_)) {
+            return back;
+        }
+        // One jump right after another: from its height to the next one's.
+        let id = ui.scope_id().with("how-high");
+        let up = match reach {
+            Reach::Jumps(up) => up,
+            _ => ui.data(|d| d.get_temp(id)).unwrap_or(1.0),
+        };
+        ui.data_mut(|d| d.insert_temp(id, up));
+        let up = ui.ctx().animate_value_with_time(id, up, STEP);
+        between(back, (self.back.0, self.jump(up)), jumps)
+    }
+}
+
+/// How far what it does takes it from where it stands.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(in crate::shell) enum Reach {
+    Stands,
+    /// To the sides or down.
+    Out,
+    /// Up, too: so many squares.
+    Jumps(f32),
 }
 
 /// Slow at both ends.
@@ -304,9 +339,13 @@ fn is_big(play: Play) -> bool {
     !matches!(play, Play::Idle | Play::Sleep | Play::Walk)
 }
 
-/// Whether it is at a big move, or at something of its own like a stretch.
-pub(super) fn reaches(ui: &egui::Ui, d: &art::Dressed, play: Option<(Play, f64)>) -> bool {
-    play.is_some_and(|(play, _)| is_big(play)) || buddy3d::reaches(ui.ctx(), d)
+/// What `play`, or something of its own like a stretch, takes.
+pub(super) fn reach(ui: &egui::Ui, d: &art::Dressed, play: Option<(Play, f64)>) -> Reach {
+    match play {
+        Some((play, _)) if is_big(play) => Reach::Jumps(buddy3d::sweep(d, play).up),
+        _ if buddy3d::reaches(ui.ctx(), d) => Reach::Out,
+        _ => Reach::Stands,
+    }
 }
 
 /// The neon name, the buddy, and what is pressed in the big room.
@@ -352,7 +391,7 @@ fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &Card
         None => {
             // Asleep, it sleeps on: nobody is there to wave back.
             let play = if asleep { Some((Play::Sleep, time.unwrap_or(0.0))) } else { play };
-            let (foot, own) = stands.now(ui, reaches(ui, dressed, play));
+            let (foot, own) = stands.now(ui, reach(ui, dressed, play));
             art::paint_stage(&inside, dressed, super::standing(dressed, foot, own), own / relative, Pose { play, ..Pose::default() }, time);
         }
     }
@@ -940,6 +979,7 @@ mod tests {
             for play in Play::ALL.into_iter().filter(|p| is_big(*p)) {
                 let length = buddy3d::length(&d, play);
                 let mut looked = 0;
+                let up = buddy3d::sweep(&d, play).up;
                 for part in 1..4 {
                     let t = length * f64::from(part) / 4.0;
                     // Only once it has stepped back: a short one repeats.
@@ -950,7 +990,8 @@ mod tests {
                     let (pixels, square) = buddy3d::picture(&d, SIDE, false, Some((play, t))).unwrap();
                     let feet = buddy3d::square_foot(&d, square);
                     for (size, lying, line_y) in rooms {
-                        let (foot, own) = Stands::new(size, lying, true, line_y, &d).back();
+                        let stands = Stands::new(size, lying, true, line_y, &d);
+                        let (foot, own) = (stands.back.0, stands.jump(up));
                         let k = own / square;
                         let key = size.y - if lying { KEY_UP_LYING } else { KEY_UP };
                         // The middle of each of its pixels.
@@ -1012,6 +1053,41 @@ mod tests {
                                 let x = ((i as u32 % SIDE) as f32 + 0.5 - SIDE as f32 / 2.0) * k;
                                 let y = foot.y + ((i as u32 / SIDE) as f32 + 0.5 - feet) * k;
                                 assert!(y < key || x.abs() < size.x / 2.0 - KEY_IN - KEY.x, "{species:?} {stage:?} {play:?} {part} in {size}: {x} {y}");
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        std::thread::scope(|s| {
+            for some in Species::ALL.chunks(7) {
+                s.spawn(move || some.iter().copied().for_each(one));
+            }
+        });
+    }
+
+    /// The 28 at each age, bare and in what stands highest.
+    #[test]
+    fn no_jump_covers_the_words() {
+        use banada_core::buddy::{Buddy, Species, Stage};
+        use banada_ui::buddy::{Dressed, Hat};
+        const SIDE: u32 = 72;
+        let rooms = [(vec2(600.0, 548.0), false, 172.0), (vec2(600.0, 767.0), false, 330.0), (vec2(390.0, 390.0), true, 118.0)];
+        let one = |species: Species| {
+            let hats = |stage| [Hat::Toque, Hat::Scarf, Hat::ChefHat].into_iter().filter(move |_| stage != Stage::Hatchling).map(Some).chain([None]);
+            for (stage, hat) in Stage::ALL.into_iter().flat_map(|stage| hats(stage).map(move |hat| (stage, hat))) {
+                let d = Dressed { stage, hat, ..Dressed::plain(Buddy { species, ..Buddy::of("test") }) };
+                for play in Play::ALL.into_iter().filter(|p| is_big(*p)) {
+                    let high = buddy3d::sweep(&d, play).up;
+                    for part in 0..6 {
+                        let (pixels, square) = buddy3d::picture(&d, SIDE, false, Some((play, buddy3d::length(&d, play) * f64::from(part) / 6.0))).unwrap();
+                        let first = pixels.as_chunks::<4>().0.iter().position(|p| p[3] > 127).unwrap() as u32 / SIDE;
+                        let up = (buddy3d::square_foot(&d, square) - first as f32) / square;
+                        for (size, lying, line_y) in rooms {
+                            for keys in [true, false] {
+                                let stands = Stands::new(size, lying, keys, line_y, &d);
+                                let (foot, own) = (stands.back.0, stands.jump(high));
+                                assert!(foot.y - up * own >= stands.top - 0.5, "{species:?} {stage:?} {hat:?} {play:?} {part} in {size}: {}", foot.y - up * own);
                             }
                         }
                     }

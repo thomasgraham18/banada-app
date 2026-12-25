@@ -882,12 +882,15 @@ pub fn wide(d: &Dressed) -> (f32, f32) {
     wide
 }
 
+/// Each row's height and reach.
+type Skirt = Arc<[(f32, f32)]>;
+
 /// How far it reaches to either side of its feet while it stands, sleeps or
 /// walks on the spot, with all it wears: row by row,
 /// how high over its feet the row's underside is and how far out it reaches, in
 /// squares.
-pub fn skirt(d: &Dressed) -> Arc<[(f32, f32)]> {
-    static KNOWN: LazyLock<Mutex<HashMap<String, Arc<[(f32, f32)]>>>> = LazyLock::new(Default::default);
+pub fn skirt(d: &Dressed) -> Skirt {
+    static KNOWN: LazyLock<Mutex<HashMap<String, Skirt>>> = LazyLock::new(Default::default);
     let who = who(d);
     if let Some(skirt) = KNOWN.lock().get(&who) {
         return skirt.clone();
@@ -905,7 +908,7 @@ pub fn skirt(d: &Dressed) -> Arc<[(f32, f32)]> {
         }
         made = Some((square_foot(d, square), square));
     }
-    let skirt: Arc<[(f32, f32)]> = made.map_or_else(Vec::new, |(feet, square)| {
+    let skirt: Skirt = made.map_or_else(Vec::new, |(feet, square)| {
         rows.iter().enumerate().filter(|(_, out)| **out > 0.0).map(|(y, out)| ((feet - y as f32 - 1.0) / square, *out)).collect()
     }).into();
     KNOWN.lock().insert(who, skirt.clone());
@@ -933,6 +936,42 @@ pub fn roams(d: &Dressed) -> f32 {
         Crab | Mammoth => 0.82,
         Griffin | Sloth => 0.86,
     }
+}
+
+/// How far a move takes it from its feet, in squares.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Sweep {
+    /// Looking to the right.
+    pub left: f32,
+    pub right: f32,
+    pub up: f32,
+}
+
+/// How far `play` takes it, with all it wears. Drawn a few times when it is
+/// first asked for.
+pub fn sweep(d: &Dressed, play: Play) -> Sweep {
+    static KNOWN: LazyLock<Mutex<HashMap<(String, Play), Sweep>>> = LazyLock::new(Default::default);
+    let who = (who(d), play);
+    if let Some(sweep) = KNOWN.lock().get(&who) {
+        return *sweep;
+    }
+    const SIDE: u32 = 64;
+    const LOOKS: u32 = 12;
+    let mut sweep = Sweep::default();
+    for look in 0..LOOKS {
+        let t = length(d, play) * (f64::from(look) + 0.5) / f64::from(LOOKS);
+        let Some((rgba, square)) = picture(d, SIDE, false, Some((play, t))) else { continue };
+        let feet = square_foot(d, square);
+        for (i, _) in rgba.as_chunks::<4>().0.iter().enumerate().filter(|(_, p)| p[3] > 60) {
+            let x = (i as u32 % SIDE) as f32 - SIDE as f32 / 2.0;
+            let up = feet - (i as u32 / SIDE) as f32;
+            sweep = Sweep { left: sweep.left.max(-x / square), right: sweep.right.max((x + 1.0) / square), up: sweep.up.max(up / square) };
+        }
+    }
+    // Between two of them it may be a little further still.
+    sweep.up += 0.06;
+    KNOWN.lock().insert(who, sweep);
+    sweep
 }
 
 /// Where a place on it is in its square (0 to 1), standing still.

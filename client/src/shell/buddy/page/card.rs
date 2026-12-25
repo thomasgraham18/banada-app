@@ -117,8 +117,27 @@ fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, stands: &face::St
     act.x = act.x.clamp(-0.03 * size, 0.03 * size);
     // What it holds stays where it is; the buddy steps back for a big move.
     let (stood, full_size) = (ground, size);
-    let big = act.angle.abs() > 0.3 || act.lift > 0.0 || pose.dance.is_some() || face::reaches(ui, d, pose.play);
-    let (ground, size) = stands.now(ui, big);
+    let reach = match face::reach(ui, d, pose.play) {
+        _ if pose.dance.is_some() => face::Reach::Jumps(buddy3d::tall(d) + 0.25),
+        face::Reach::Stands if act.angle.abs() > 0.3 || act.lift > 0.0 => face::Reach::Out,
+        reach => reach,
+    };
+    let (ground, size) = stands.now(ui, reach);
+    // A trick stays under the words above it, too.
+    // On its side it is lower, and it needs that lift to clear the buttons.
+    let high = buddy3d::tall(d) * act.angle.cos().max(0.0) + 0.5 * act.angle.sin().abs();
+    let act = Act { lift: act.lift.min((ground.y - stands.top() - size * high).max(0.0)), ..act };
+    // A move that takes it past the parcel or the lantern beside it: it goes
+    // to the other side first, as far as the wall lets it.
+    let holds = matches!(buddy.mood, Mood::Update(_) | Mood::ServerAsleep) && !asleep;
+    let aside = pose.play.filter(|(play, _)| holds && *play == Play::Special).map_or(0.0, |(play, _)| {
+        let kit::buddy3d::Sweep { left, right, .. } = buddy3d::sweep(d, play);
+        let prop = stood.x + full_size * 0.33 - ground.x;
+        let wall = ground.x - painter.clip_rect().left() - left * size - 0.02 * size;
+        (right * size - prop).min(wall).max(0.0)
+    });
+    let aside = ui.ctx().animate_value_with_time(ui.scope_id().with("aside"), aside / size, 0.25) * size;
+    let ground = ground - vec2(aside, 0.0);
     // On its back it lies to one side of its feet: it keeps to the middle.
     let lies = vec2(LIES, 0.06);
     let ground = ground - lies * size * act.angle.sin().max(0.0).powi(2);
