@@ -297,7 +297,10 @@ fn play(
     let (now, moves) = (scene.now(), scene.moves());
     let poker = places.poker;
     let tall = scene.roomy && !friends && poker.is_none();
-    let room = if tall { column(places) } else { walls(places, friends) };
+    let mut room = if tall { column(places) } else { walls(places, friends) };
+    let row = scene.row.filter(|_| !tall && !friends && poker.is_none());
+    room.off.extend(row);
+    let column = (tall, row);
     let d = poker.map_or_else(|| chip_size(places, &room), |p| p.felt_d);
     // Once the chips are worth ten times as much, so is each of the stack's.
     let times = poker.map_or(1, |_| (scene.flights.values.first().copied().unwrap_or(5) / WORTH[0]).max(1));
@@ -309,12 +312,12 @@ fn play(
         }
         None => counts(owns / times),
     };
-    if heap.column != tall && !heap.piles.is_empty() && moves {
+    if heap.column != column && !heap.piles.is_empty() && moves {
         heap.shift(&owns, room, d);
     } else {
         heap.lay(&owns, room, d);
     }
-    heap.column = tall;
+    heap.column = column;
     heap.ring = poker.filter(|_| ring_open).map(|p| (p.ring, p.r));
     if heap.chips() == 0 {
         return None;

@@ -164,6 +164,9 @@ pub(super) struct Scene {
     heap: toys::Heap,
     /// Nothing lies on the left place: the stack has the whole column.
     pub roomy: bool,
+    /// The outermost bet of a row of split hands, where it comes near the
+    /// stack: no pile, lit edge and all, stands against it.
+    pub row: Option<Rect>,
     /// Empty chips say how long until they are back, so their inner dashes
     /// make way.
     pub timed: bool,

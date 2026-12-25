@@ -376,6 +376,22 @@ fn the_tip_button_keeps_clear_of_the_arch() {
     }
 }
 
+/// Six split hands: no pile, lit edge and all, stands against the outermost bet.
+#[test]
+fn no_pile_stands_against_a_split_rows_first_bet() {
+    for (w, h) in [(960.0, 625.0), (1280.0, 765.0), (1720.0, 1265.0), (1920.0, 1045.0)] {
+        let p = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(w, h)));
+        for count in 4..=8u8 {
+            let k = count.div_ceil(3);
+            let at = HandAt { place: Place::Left, h: 0, k, places: 3, count, i: 0 };
+            let ring = p.hand_ring(at);
+            let near = ring.x - p.r - p.tall_stack().0;
+            let kept = p.row_by_the_column(&[at]);
+            assert!(near > 8.0 || kept.is_some_and(|r| r.contains(ring) && r.left() < ring.x - p.r - 8.0), "{w}x{h}, {count}: {near}");
+        }
+    }
+}
+
 /// #8 (Thomas; it came back once): three dealt hands, or even three cards in
 /// each, don't put the printed rules away, and no hand's number touches them.
 #[test]
@@ -401,6 +417,7 @@ fn three_ordinary_hands_leave_the_rules_board_up() {
             let board = stands.unwrap_or_else(|| panic!("{w}x{h}, {n} cards: no rules, {:?} beside {:?}, card box {:?}, felt from {} to {}", p.board_rect(false), &hands[..2], crate::shell::games::full_table::shoe::bounds(&p), p.yb, p.cx + p.rx));
             assert!(hands.iter().all(|h| !h.expand(7.0).intersects(board)), "{w}x{h}: {board:?} by {hands:?}");
             assert!(board.width() >= 125.0 && board.right() <= p.cx + p.rx, "{w}x{h}: {board:?}");
+            assert!(board.top() >= p.yb + 7.5, "{w}x{h}: {board:?} on the table's edge at {}", p.yb);
         }
     }
 }

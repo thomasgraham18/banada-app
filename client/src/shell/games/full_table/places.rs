@@ -603,6 +603,14 @@ impl Places {
         hands.iter().all(|&at| self.hand_fan(at, 6).x0 > edge && self.hand_x(at) - self.r > edge)
     }
 
+    /// Where a row of split hands comes near that column: what its outermost
+    /// bet takes, with a gap for the lit edge of a pile.
+    pub fn row_by_the_column(&self, hands: &[HandAt]) -> Option<Rect> {
+        let first = *hands.iter().filter(|&&at| self.packed(at)).min_by(|a, b| self.hand_x(**a).total_cmp(&self.hand_x(**b)))?;
+        let taken = Rect::from_center_size(self.hand_ring(first), Vec2::splat(2.0 * self.r + self.pick(28.0, 20.0)));
+        (taken.left() < self.tall_stack().0).then_some(taken)
+    }
+
     /// The middle of a hand's bet ring.
     pub fn hand_ring(&self, at: HandAt) -> Pos2 {
         pos2(self.hand_x(at), self.spot - self.lift(at.place))
@@ -911,13 +919,15 @@ impl Places {
         if !self.shoeless && lifted.intersects(shoe) {
             lifted.min.x = shoe.right() + 4.0;
         }
-        // A little short of room up there, it is a little lower itself.
-        let short = self.yb - 2.0 - lifted.top();
-        if (0.0..own.height() * 0.08).contains(&short) {
+        // It keeps off the rim up there. A little short of room, it is a little
+        // smaller all round.
+        let short = self.yb + self.pick(10.0, 8.0) - lifted.top();
+        if (0.0..own.height() * 0.18).contains(&short) {
             lifted.min.y += short;
+            lifted.min.x = lifted.min.x.max(lifted.max.x - own.width() * lifted.height() / own.height());
         }
         // The wider of the two: its words shrink with it.
-        let fits = |area: &Rect| area.width() >= 125.0 && area.top() >= self.yb - 2.0 && met(*area).is_empty();
+        let fits = |area: &Rect| area.width() >= 125.0 && area.top() >= self.yb + self.pick(9.9, 7.9) && met(*area).is_empty();
         [beside, lifted].into_iter().filter(fits).reduce(|a, b| if b.width() > a.width() { b } else { a })
     }
 

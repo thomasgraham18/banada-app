@@ -169,9 +169,10 @@ impl WinUtil {
             right -= size.px(28.0);
         }
         if on {
-            let mark = painter.layout_no_wrap("✓".to_owned(), size.font(text, 17.0), color);
-            right -= mark.size().x;
-            painter.galley(pos2(right, rect.center().y - mark.size().y / 2.0), mark, color);
+            // Drawn, not written: the app's letters have no tick.
+            right -= size.px(14.0);
+            let at = |x: f32, y: f32| pos2(right + size.px(x), rect.center().y + size.px(y));
+            painter.add(egui::Shape::line(vec![at(1.0, 0.5), at(5.0, 4.5), at(12.0, -4.5)], Stroke::new(size.px(2.4).max(1.5), color)));
             right -= size.px(8.0);
         }
         let mut job = egui::text::LayoutJob::simple_singleline(app.name.clone(), size.font(text, 17.0), color);

@@ -225,8 +225,8 @@ pub struct Heap {
     pub ring: Option<(Pos2, f32)>,
     /// A pile's height where it is not `TALL`: 0 for the usual.
     pub high: u64,
-    /// Laid out as the tall column.
-    pub column: bool,
+    /// Laid out as the tall column, or clear of this bet of a split row.
+    pub column: (bool, Option<Rect>),
     /// The room left last time, and the piles as they lay in it.
     aside: Option<(Walls, Vec<Pile>)>,
     /// What was last laid out.

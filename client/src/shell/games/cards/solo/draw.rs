@@ -66,6 +66,10 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
             s.hands.iter().all(|h| h.spot != 0) && (empty || s.stage < At::Cleared) && places.leaves_the_column(&at)
         })
     };
+    solo.scene.row = solo.show.as_ref().filter(|s| s.stage < At::Cleared).and_then(|s| {
+        let at: Vec<_> = (0..s.hands.len()).map(|h| s.at(h)).collect();
+        places.row_by_the_column(&at)
+    });
     full_table::felt_toys(ui, places, &mut solo.scene, false);
     solo.scene.box_look = solo.swap.look(&save.table, betting, time);
     solo.scene.shoe(ui.painter(), places);
