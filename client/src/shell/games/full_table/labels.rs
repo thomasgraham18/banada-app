@@ -427,6 +427,9 @@ fn boxed_words(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most)
     }
     let galley = painter.layout_job(job);
     let rect = Rect::from_min_size(places.at(corner), galley.size() + 2.0 * pad);
+    if crate::shell::sound_panel::covers(ui.ctx(), rect) {
+        return;
+    }
     let round = places.len(12.0);
     let shapes = vec![
         Shape::rect_filled(rect, round, rgba(0x070b_1fe6)),

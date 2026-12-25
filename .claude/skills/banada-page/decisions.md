@@ -170,8 +170,8 @@ The full rules are in the skill `banada-game-sounds`.
 | Voices are human. Mr. Walrus speaks plain words with one light British accent, always | 24 | Beeps, 8-bit, made-up noises at the table |
 | Buddies speak real English, from written lines, some only for certain buddies. The player picks their buddy's voice. In 1.0. Driftish stays in the app only until the new voices are approved. Hunter keeps his "hooah" (#370, later) | 25 | Driftish |
 | The click on the felt is a knock, close to the sound Thomas loves today, and never louder than the rest (#375, #387, later) | 25 | |
-| One volume for the whole app, with a slider and a mute, in Settings and from the table (#388, later) | 25 | Only on or off for the room |
-| At the table that button is called "Sound". A small neon panel with rounded corners drops out of it on a small neck and never covers the whole table. Its inside waits for Thomas's pick (#389, later) | 25 | "Room sound" |
+| One volume for the whole app, with a slider and a mute, in Settings and from the table. It starts full, and nobody starts muted (#388, later) | 25 | Only on or off for the room |
+| At the table that button is called "Sound". A small neon panel with rounded corners drops out of it on a small neck and never covers the whole table. Inside: a thick bar that fills, the percent, a mute key, and the switch for the room sound (#389, later) | 25 | "Room sound" |
 | Two voices never talk at the same time | 24 | |
 | Every new sound is heard by Thomas from the app itself before a build | 25 | |
 

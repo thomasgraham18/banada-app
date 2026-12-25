@@ -1052,7 +1052,7 @@ fn odds_link(ui: &mut egui::Ui, settings: &Settings) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::shell) mod tests {
     #[test]
     fn a_friends_cards_are_their_deck_or_plain() {
         let mine = Look { deck: Some(Deck::Kraken), aurora: true, court: None, chips: None };

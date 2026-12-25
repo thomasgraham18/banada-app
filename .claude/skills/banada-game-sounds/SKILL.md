@@ -69,7 +69,7 @@ The page Thomas approved and the app they play are two different things. Check t
 - Volumes are those of the approved page at the usual volume notch. Change one there only when Thomas asks.
 - Clicks: `client/src/services/clicks.rs`. Brick by Brick: `brick_sounds.rs`. Sounds written in our own code may be in the repo.
 - **Recorded or bought files never go into the public repo**, unless their licence is free like the cards'. They lie in the release PC's sounds folder under `igloo21`, are listed in `client/sounds.txt`, and `client/build.rs` packs them in. Copies for building in the cloud: `/mnt/project-files/banada/sounds/app` (`BANADA_SOUNDS`).
-- **One volume for the whole app** (decided December 25, not built yet): a slider and a mute, in Settings and from the table's "Sound" button. Every sound obeys it. It starts full, which leaves today's mix as it is, and nobody starts muted.
+- **One volume for the whole app**, with a mute, in Settings and in the panel under a table's "Sound" key (`shell/sound_panel.rs`). It lives in `services/sound.rs`, the only file that may reach a sound output: play everything through its `Player`, `Stream` or `play_once`. It starts full, which leaves the mix as it is.
 - The song follows Table music in Settings, the effects Card and chip sounds, the room Igloo room sound. New sounds go under one of these.
 - Listen to the whole mix without a sound card: `BANADA_SOUNDS=... cargo test -p client app_mix -- --ignored` writes a sound file.
 - A recording of the running app without a sound card: `BANADA_UI_TEST_TAPE` and `scripts/ui_tape.py` (`agent.md`, "The app's own sound").

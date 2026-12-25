@@ -10,6 +10,7 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- **Sound at the tables:** the Sound key at the top of every table drops a small panel with one volume for all of Banada, a mute and the room sound. The same volume is in Settings.
 - **Buddy names**: more unkind words are turned down.
 - **This PC**: a chosen app shows a real tick.
 - In very tall, narrow windows your chip stack stands up the left, not along the bottom.

@@ -141,7 +141,7 @@ impl Holdem {
             modes: if offered && !tight { &[("Solo", "Solo"), ("Friends' table", "Friends")] } else { &[] },
             chosen: usize::from(side == Side::Friends),
             right: Some(if learning { "Skip" } else { "Rules" }),
-            also: tt::room_sound(desk.settings),
+            also: tt::SOUND,
             extra: (playing && (among || !self.solo.leaving())).then_some("Leave game"),
             save: &shown,
             note: note.map(|n| (n, kit::pal::muted())),
@@ -169,8 +169,7 @@ impl Holdem {
                 ui.ctx().request_repaint();
             }
             Some(Top::Also(_)) => {
-                tt::turn_room_sound(desk.settings);
-                ui.ctx().request_repaint();
+                crate::shell::sound_panel::pressed(ui.ctx());
             }
             Some(Top::Extra) => {
                 if among {
