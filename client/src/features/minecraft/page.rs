@@ -676,7 +676,9 @@ fn press_area(ui: &mut egui::Ui, fit: Fit, place: Rect, seen: &Seen, action: &mu
         Press::Working { .. } => 135.0,
         Press::Playing | Press::Buttons(_) => CTA,
     };
-    let top = place.bottom() - (body + under).max(CTA + 30.0);
+    // Room is left under the lowest of it, however much there is, so that a
+    // button under its reason is never cut by the window's foot.
+    let top = place.bottom() - (body + under).max(CTA) - 30.0;
     let mut y = top;
     match &seen.press {
         Press::Say(_) => {}

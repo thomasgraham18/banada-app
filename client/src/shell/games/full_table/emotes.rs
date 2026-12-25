@@ -16,6 +16,7 @@
 //! short move a round at most, after the result, never while you decide.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
+use banada_ui::tip::Tip as _;
 
 use banada_ui as kit;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Id, Order, Pos2, Rect, Sense, Stroke};
@@ -199,7 +200,8 @@ impl Emotes {
         }
         if self.open.is_none() {
             let id = ui.scope_id().with("emote-buddy");
-            let over = ui.interact(rect, id, Sense::hover()).on_hover_text("Right-click for emotes");
+            let over = ui.interact(rect, id, Sense::hover());
+            let over = over.tip("Right-click for emotes");
             let pressed = ui.input(|i| i.pointer.secondary_pressed().then(|| i.pointer.interact_pos()).flatten());
             let ours = |p: Pos2| ui.ctx().layer_id_at(p).is_none_or(|l| l == ui.layer_id());
             if pressed.is_some_and(|p| rect.contains(p) && ours(p)) && ui.is_enabled() {

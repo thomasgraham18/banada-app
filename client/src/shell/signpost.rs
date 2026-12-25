@@ -28,8 +28,10 @@ const LEAST_SIGN: f32 = 28.0;
 const LEAST_GAP: f32 = 4.0;
 /// A buddy smaller than this is left out.
 const LEAST_BUDDY: f32 = 60.0;
-/// Narrower than this, Request help is only its word.
-const PICTURED: f32 = 225.0;
+/// Narrower than this, the small buttons give Request help its room.
+const ROOMY: f32 = 225.0;
+/// The least Request help takes with its lifebuoy beside its word.
+const HELP_WIDE: f32 = 62.0;
 /// How far a sign's point reaches, as a share of its height.
 const POINT: f32 = 0.4;
 /// Seconds it takes to fold or unfold.
@@ -183,15 +185,21 @@ fn lay(area: Rect, window: Vec2, apart: &[bool], buddy: bool, folded: bool) -> P
     let first = if folded { 12.0 } else { s.first };
 
     // The quiet icons: a row at the foot, or one over the other when folded.
-    let size = if folded { vec2(area.width(), 32.0) } else { Vec2::splat(s.quiet) };
+    let roomy = area.width() >= ROOMY;
+    // Its word grows with the window, so the least it takes grows too.
+    let help = if roomy { s.quiet * 2.25 } else { HELP_WIDE + (s.quiet - 32.0).max(0.0) * 4.0 };
+    let help = help.max(s.quiet * 1.6);
+    // The other three are squares, a little smaller where the row is narrow.
+    let square = if roomy { s.quiet } else { s.quiet.min((area.width() - help - 20.0) / 3.0).floor() };
+    let size = if folded { vec2(area.width(), 32.0) } else { Vec2::splat(square) };
     let quiet_high = if folded { 4.0 * size.y + 6.0 } else { s.quiet_up + s.quiet };
     let quiet = std::array::from_fn(|i| {
         let i = i as f32;
         if folded {
             return Rect::from_min_size(pos2(area.left(), area.bottom() - quiet_high + i * size.y), size).shrink2(vec2((size.x - size.y) / 2.0 + 2.0, 2.0));
         }
-        // Request help has its word, and its picture too where there is room.
-        let word = s.quiet * if area.width() < PICTURED { 0.6 } else { 1.25 };
+        // Request help has its lifebuoy and its word.
+        let word = help - size.x;
         let gap = ((area.width() - 4.0 * size.x - word) / 5.0).clamp(0.0, 12.0);
         let from = area.center().x - (4.0 * size.x + word + 3.0 * gap) / 2.0;
         let after = if i > 1.0 { word } else { 0.0 };
@@ -583,7 +591,8 @@ impl App {
 
         let word = post.says_help();
         let bell = quiet_icon(ui, activity, Icon::Bell, kit::pal::amber(), "Activity", here == Under::Activity, None);
-        let corner = top_corner(bell.rect);
+        // Unfolded, Help stands right beside it: the count stays over the bell.
+        let corner = top_corner(bell.rect) - vec2(if word.is_some() { 5.0 } else { 0.0 }, 0.0);
         if unread > 0 {
             badge(ui.painter(), corner, unread);
         } else if busy {
@@ -633,8 +642,7 @@ fn top_corner(rect: Rect) -> Pos2 {
 
 /// A small button: a thin square outline that takes `own` colour under the
 /// pointer and on its page, as the start screen's buttons do. `name` is what it
-/// is called and what its tip says. `word` stands in it beside the picture, or
-/// alone where there is no room for both.
+/// is called and what its tip says. `word` stands in it beside the picture.
 fn quiet_icon(ui: &mut egui::Ui, rect: Rect, icon: Icon, own: Color32, name: &str, chosen: bool, word: Option<&str>) -> egui::Response {
     let response = ui.interact(rect, ui.scope_id().with(name), Sense::click());
     let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered() || chosen, 0.12);
@@ -655,12 +663,9 @@ fn quiet_icon(ui: &mut egui::Ui, rect: Rect, icon: Icon, own: Color32, name: &st
         let font = kit::mono_bold((high * 0.38).clamp(12.0, 16.0));
         let words = painter.layout_job(kit::spaced_job(word, font, color, 0.05));
         // The picture and the word together in the middle.
-        let shown = rect.width() > high * 2.0;
-        let before = if shown { picture.x + 7.0 } else { 0.0 };
+        let before = picture.x + 5.0;
         let left = rect.center().x - (before + words.size().x) / 2.0;
-        if shown {
-            paint::icon(painter, Rect::from_min_size(pos2(left, rect.center().y - picture.y / 2.0), picture), icon, color);
-        }
+        paint::icon(painter, Rect::from_min_size(pos2(left, rect.center().y - picture.y / 2.0), picture), icon, color);
         painter.galley(pos2(left + before, rect.center().y - words.size().y / 2.0), words, color);
     } else {
         paint::icon(painter, Rect::from_center_size(rect.center(), picture), icon, color);
@@ -705,6 +710,12 @@ mod tests {
                 assert!(last <= under || post.room.bottom() <= under + 0.1, "{what}: signs to {last}, {under} under them");
                 assert!(window.y < 600.0 || last <= post.room.bottom() + 1.0, "{what}: the signs scroll");
                 assert!(post.quiet.iter().all(|q| q.bottom() <= window.y), "{what}: icons off the foot");
+                assert!(folded || post.quiet[1].width() >= HELP_WIDE - 0.1, "{what}: no room for the lifebuoy beside Help {}", post.quiet[1].width());
+                // The lifebuoy, the gap and HELP, with air at both ends.
+                let high = post.quiet[1].height();
+                let inside = (high * 0.56).min(24.0) + 5.0 + 2.65 * (high * 0.38).clamp(12.0, 16.0);
+                assert!(folded || post.quiet[1].width() >= inside + 6.0, "{what}: Help touches its edge");
+                assert!(folded || post.quiet.windows(2).all(|w| w[0].right() <= w[1].left() + 0.1), "{what}: small buttons touch");
                 if let Some(snow) = post.snow {
                     assert!(post.quiet.iter().all(|q| q.top() + 4.0 >= snow.bottom()), "{what}: icons in the snow");
                 }

@@ -9,6 +9,7 @@ mod sites;
 mod yard;
 
 use crate::services::place_sounds;
+use banada_ui::tip::Tip as _;
 use std::time::Duration;
 
 use banada_core::{song::Song, village::{Decor, Goal, Project}};
@@ -81,11 +82,7 @@ pub fn keep_clear(ui: &egui::Ui, what: &'static str, rect: Rect) {
 fn who_hung_it(ui: &egui::Ui, lamp: Rect) {
     let response = ui.interact(lamp, ui.scope_id().with("lantern"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Lantern"));
-    egui::Popup::menu(&response).show(|ui| {
-        ui.set_max_width(260.0);
-        ui.label(egui::RichText::new("Mr. Walrus").color(kit::accent()));
-        ui.label(egui::RichText::new(WHO_HUNG_IT).font(kit::walrus::font(13.0)).color(kit::walrus::ink()));
-    });
+    response.note_on_click(kit::pal::amber(), "Mr. Walrus", WHO_HUNG_IT, kit::walrus::font(13.0), kit::walrus::ink());
 }
 
 /// Who has which plot, with the list of them brought up to date.

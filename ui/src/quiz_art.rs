@@ -1,5 +1,5 @@
 //! The pictures of the four questions before a buddy hatches: the things to
-//! choose as 3D stickers, the rest path for path from the approved boards
+//! choose as neon blocks (reference/neon-village/quiz.js), the rest path for path from the approved boards
 //! ("Buddy personality quiz").
 
 use banada_core::quiz::Grab;
@@ -45,7 +45,7 @@ impl Thing {
             Thing::Mitten => Sticker::QuizMitten,
             Thing::Rod => Sticker::QuizRod,
             Thing::Compass => Sticker::QuizCompass,
-            Thing::Cocoa => Sticker::QuizCocoa,
+            Thing::Cocoa => Sticker::Cocoa,
         }
     }
 

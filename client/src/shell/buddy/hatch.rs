@@ -19,6 +19,7 @@ use banada_ui::{
 use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Key, Layout, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
 use super::{
+    quiz,
     face, lines,
     met::{self, centred_row},
     room,
@@ -215,11 +216,19 @@ impl Hatch {
             .frame(egui::Frame::new().fill(kit::look().ground))
             .show(ui, |ui| {
                 kit::page_scroll(ui, |ui| {
-                    ui.vertical_centered(|ui| {
-                        kit::eyebrow(ui, "Out of the ice");
-                        ui.add_space(space::S);
-                        kit::script_title(ui, "Three shapes in the ice", 54.0);
-                        ui.add_space(space::S);
+                    // In the middle of the window, by last frame's height, and
+                    // larger in a big one.
+                    let room = ui.ctx().content_rect().size();
+                    let k = quiz::grown(room);
+                    let id = ui.scope_id().with("three-shapes");
+                    let was: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
+                    ui.add_space(((ui.clip_rect().height() - was) / 2.0 - kit::PAGE_MARGIN_TOP).max(0.0));
+                    let start = ui.cursor().top();
+                    let thawed = ui.vertical_centered(|ui| {
+                        kit::mono_label(ui, "OUT OF THE ICE", 12.0 * k, kit::accent(), 0.25);
+                        ui.add_space(space::S * k);
+                        kit::script_title(ui, "Three shapes in the ice", 54.0 * k);
+                        ui.add_space(space::S * k);
                         let Some(shapes) = self.shapes.clone() else {
                             if self.failed {
                                 ui.label(RichText::new("Can't reach the village right now.").font(text(16.0)).color(kit::pal::text()));
@@ -236,11 +245,17 @@ impl Hatch {
                             }
                             return None;
                         };
-                        ui.label(RichText::new("Press and hold one until it thaws. The others will wait for somebody else.").font(text(16.0)).color(kit::pal::text()));
-                        ui.add_space(space::M);
-                        self.blocks(ui, &shapes, glow, moves)
+                        ui.label(RichText::new("Press and hold one until it thaws. The others will wait for somebody else.").font(text(16.0 * k)).color(kit::pal::text()));
+                        ui.add_space(space::M * k);
+                        self.blocks(ui, &shapes, glow, moves, k)
                     })
-                    .inner
+                    .inner;
+                    let tall = ui.cursor().top() - start;
+                    if (tall - was).abs() > 0.5 {
+                        ui.data_mut(|d| d.insert_temp(id, tall));
+                        ui.ctx().request_repaint();
+                    }
+                    thawed
                 })
             })
             .inner;
@@ -250,16 +265,16 @@ impl Hatch {
         Some(Step::Thawed(species))
     }
 
-    fn blocks(&mut self, ui: &mut egui::Ui, shapes: &[Species], like: Buddy, moves: bool) -> Option<Species> {
-        const GAP: f32 = 32.0;
+    fn blocks(&mut self, ui: &mut egui::Ui, shapes: &[Species], like: Buddy, moves: bool, k: f32) -> Option<Species> {
+        let gap = 32.0 * k;
         let time = ui.input(|i| i.time);
         let key = ui.input(|i| i.key_down(Key::Space) || i.key_down(Key::Enter));
         let width = ui.available_width();
-        let side = ((width - GAP * (SHAPES as f32 - 1.0)) / SHAPES as f32).clamp(150.0, 260.0);
+        let side = ((width - gap * (SHAPES as f32 - 1.0)) / SHAPES as f32).clamp(150.0, 260.0 * k);
         let mut thawed = None;
         let mut holding = None;
         centred_row(ui, "hatch-shapes", |ui| {
-            ui.spacing_mut().item_spacing.x = GAP;
+            ui.spacing_mut().item_spacing.x = gap;
             for (i, &species) in shapes.iter().enumerate() {
                 ui.vertical(|ui| {
                     ui.set_width(side);
@@ -296,14 +311,14 @@ impl Hatch {
                     let dim = Pose { alpha: 0.3 + 0.5 * progress, angle: shake, ..Pose::default() };
                     let shape = Dressed { stage: Stage::Hatchling, ..Dressed::plain(Buddy { species, ..like }) };
                     art::paint_ice(painter, rect.shrink(side * 0.08), cracked.min(2), Pose { angle: shake, ..Pose::default() });
-                    let inside = Color32::from_rgb(0x1f, 0x4d, 0x8a);
-                    buddy3d::paint_shape(painter, &shape, Rect::from_center_size(rect.center() + vec2(0.0, side * 0.04), Vec2::splat(side * 0.46)), inside, dim);
-                    ui.add_space(space::S);
+                    let inside = Color32::from_rgb(0x9f, 0xd8, 0xff);
+                    buddy3d::paint_shape(painter, &shape, Rect::from_center_size(rect.center() + vec2(0.0, side * 0.11), Vec2::splat(side * 0.4)), inside, dim);
+                    ui.add_space(space::S * k);
                     let said = format!("\u{201c}{}\u{201d}", hint(species));
                     // Under the middle of its block.
                     ui.vertical_centered(|ui| {
-                        ui.label(RichText::new(said).font(kit::walrus::font(13.5)).color(kit::walrus::ink()));
-                        kit::mono_label(ui, "Mr. Walrus", 11.0, kit::pal::muted(), 0.2);
+                        ui.label(RichText::new(said).font(kit::walrus::font(13.5 * k)).color(kit::walrus::ink()));
+                        kit::mono_label(ui, "Mr. Walrus", 11.0 * k, kit::pal::muted(), 0.2);
                     });
                 });
             }

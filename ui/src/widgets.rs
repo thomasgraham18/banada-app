@@ -281,6 +281,11 @@ pub fn primary_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     button(ui, label, enabled, ButtonKind::Primary, None, 1.0)
 }
 
+/// `primary_button`, `by` times its usual size.
+pub fn primary_button_scaled(ui: &mut Ui, label: &str, enabled: bool, by: f32) -> bool {
+    button(ui, label, enabled, ButtonKind::Primary, None, by)
+}
+
 /// Any other action: outlined in cyan, glowing under the mouse.
 pub fn secondary_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     button(ui, label, enabled, ButtonKind::Secondary, None, 1.0)
@@ -570,8 +575,13 @@ pub fn badge(ui: &mut Ui, label: &str, tone: Tone) -> Response {
 
 /// A badge in any of the design's colours.
 pub fn tag(ui: &mut Ui, label: &str, color: Color32) -> Response {
-    let galley = ui.painter().layout_job(spaced_job(&tag_case(label), mono(11.0), color, 0.12));
-    let size = galley.size() + vec2(16.0, 6.0);
+    tag_scaled(ui, label, color, 1.0)
+}
+
+/// `tag`, `by` times its usual size.
+pub fn tag_scaled(ui: &mut Ui, label: &str, color: Color32, by: f32) -> Response {
+    let galley = ui.painter().layout_job(spaced_job(&tag_case(label), mono(11.0 * by), color, 0.12));
+    let size = galley.size() + vec2(16.0, 6.0) * by;
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     if crate::neon::on() {
         crate::neon::small_outline(ui.painter(), rect, 6, 1.0, color, 0.35);
