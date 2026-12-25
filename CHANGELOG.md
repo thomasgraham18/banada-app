@@ -10,6 +10,7 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- At Igloo 21 a side bet's win stays up almost two seconds longer, while the hand goes on.
 - **Buddy names**: more unkind words are turned down.
 - **This PC**: a chosen app shows a real tick.
 - A blackjack on an odd bet of 1-shell chips pays the half shell, rounded your way (25 pays 38).

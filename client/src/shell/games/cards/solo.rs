@@ -115,6 +115,8 @@ pub(super) struct Solo {
     reveal: count::Reveal,
     /// The chips of this hand's side bet wins that were counted up already.
     sides_shown: u64,
+    /// A side bet's win stays up until then, after the hand has moved on.
+    side_stays: f64,
     /// This hand's result is the big number: there is no headline.
     numbered: bool,
     /// The page was left while he counted or turned slowly: the result is
@@ -155,6 +157,7 @@ impl Default for Solo {
             hand: 0,
             reveal: Default::default(),
             sides_shown: 0,
+            side_stays: f64::MIN,
             numbered: false,
             untold: false,
             cleaned: None,
@@ -328,6 +331,7 @@ impl Solo {
             self.show = Some(Show::counting());
             (self.ready_at, self.result_at, self.owes) = (0.0, None, true);
             (self.sides_shown, self.numbered, self.untold) = (0, false, false);
+            self.side_stays = f64::MIN;
             self.skipping = false;
             self.scene.flights.clear();
             self.scene.drop_count();
@@ -512,7 +516,10 @@ impl Solo {
             Step::Sides if fly::counted_sides(&show) && table.rounds().any(|r| matches!(r.stake, Stake::Shells(_))) => {
                 wait = self.count_sides(&before, &show, table) - time + SIDES_STAND;
             }
-            Step::SidesSaid => self.scene.drop_count(),
+            Step::SidesSaid => {
+                self.scene.drop_count();
+                self.side_stays = time + SIDE_LINGERS;
+            }
             // Told at once, unless a count tells it.
             Step::Result if show.told => {
                 self.result_at = Some(time);
@@ -550,6 +557,12 @@ impl Solo {
             self.clear_table(save);
         }
         wait
+    }
+
+    /// Is a side bet's win to be said? While it holds the hand, and a while
+    /// on under your keys, until the result takes its place.
+    fn side_up(&self, show: &Show, time: f64) -> bool {
+        show.side_head || show.stage == At::Play && time < self.side_stays
     }
 
     /// Write the result down among the recent ones.
