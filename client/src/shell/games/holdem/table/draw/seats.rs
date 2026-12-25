@@ -103,7 +103,8 @@ impl Table {
                     }
                     let turn = self.on_turn(input, chair);
                     let clock = input.clock.filter(|c| c.chair == chair).map(|c| spot::Clock { left: c.left, low: c.secs <= 5 });
-                    if !open_hands {
+                    // Nobody bets before a game, and its words stand there.
+                    if !open_hands && !cardless {
                         spot::seat_ring(ui.painter(), places, at, turn, clock);
                     }
                     if !cardless {

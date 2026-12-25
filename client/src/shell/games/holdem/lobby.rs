@@ -71,7 +71,7 @@ fn kinds(save: &IglooSave) -> Vec<(String, bool, Act)> {
     let chips = ("Chips".to_owned(), true, Act::Kind(Kind::Chips));
     let bets = money::BUY_INS.into_iter().map(|n| {
         let kind = Kind::Shells(n);
-        let words = if pot::terms(save, n).1 { stake_time(n).1.to_owned() } else { format!("Bet {}", pot::price(save, n).short()) };
+        let words = if pot::terms(save, n).1 { stake_time(n).1.trim_start_matches("a ").trim_start_matches("an ").to_owned() } else { format!("Bet {}", pot::price(save, n).short()) };
         (words, money::can_buy(save, kind), Act::Kind(kind))
     });
     std::iter::once(chips).chain(bets).collect()
@@ -154,7 +154,7 @@ impl FriendsSide {
                 let (unit, free) = terms(save, n);
                 // Counting the player's own seat.
                 let paid = (seated + usize::from(me.is_none())).min(SEATS);
-                if free { pot::TROPHY.to_owned() } else { pot::limit_words(save, n, unit, paid, paid == SEATS).unwrap_or_default() }
+                if free { "Too little of today's winnings limit is left.".to_owned() } else { pot::limit_words(save, n, unit, paid, paid == SEATS).unwrap_or_default() }
             }
         };
         let price = match kind {

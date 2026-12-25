@@ -118,7 +118,10 @@ pub fn limit_words(save: &IglooSave, chips: u32, unit: Shells, paid: usize, all_
     // While others can still sit down, look at a full table.
     let most = shares(chips, if all_in { paid.clamp(2, MOST_SEATS) } else { MOST_SEATS })[0];
     let short = in_shells(most.into(), unit).saturating_sub(put(chips, unit, false)) > room;
-    short.then(|| format!("Today's limit: at most {} shells more than your bet.", room.words()))
+    short.then(|| match room.is_zero() {
+        true => "You've won today's limit. A win gives your bet back.".to_owned(),
+        false => format!("Today's limit: at most {} shells more than your bet.", room.words()),
+    })
 }
 
 /// What a finished game did to the player's purse.
