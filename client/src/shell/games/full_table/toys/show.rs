@@ -25,7 +25,7 @@ fn walls(places: &Places, friends: bool) -> Walls {
         if poker.tall {
             off.push(places.hands_key());
         }
-        return Walls { parts, tidy, off, edge: edge(places) };
+        return Walls { parts, tidy, off, edge: edge(places), close: false };
     }
     let p = |big, little| places.pick(big, little);
     let left = places.cx - places.rx + 8.0;
