@@ -141,9 +141,10 @@ pub(in crate::shell::games) fn board(ui: &egui::Ui, places: &Places, friends: bo
         return;
     }
     let painter = ui.painter();
-    let (x, top, wide) = places.board(friends);
-    let head = kit::mono_bold(places.label(places.pick(16.0, 11.5)));
-    let small = kit::mono_bold(places.label(places.pick(13.0, 9.5)));
+    let stands = places.board_rect(friends);
+    let wide = stands.width();
+    let (head, small) = places.board_type();
+    let (head, small) = (kit::mono_bold(head), kit::mono_bold(small));
     let spacing = places.pick(0.1, 0.06);
     let lines = [
         ("Blackjack pays 3 to 2", &head, ink::BODY),
@@ -166,10 +167,10 @@ pub(in crate::shell::games) fn board(ui: &egui::Ui, places: &Places, friends: bo
         .collect();
     let (pad, gap) = (places.len(places.pick(11.0, 7.0)), places.len(places.pick(7.0, 4.0)));
     let tall = galleys.iter().map(|g| g.size().y).sum::<f32>() + 2.0 * gap + 2.0 * pad;
-    let area = egui::Rect::from_min_size(places.at(pos2(x - wide / 2.0, top)), vec2(places.len(wide), tall));
+    let area = places.area(stands);
     let round = places.len(12.0);
     painter.rect(area, round, rgba(0x0b17_3899).gamma_multiply(alpha), Stroke::new(places.len(1.0), rgb(0x4b567f).gamma_multiply(alpha)), egui::StrokeKind::Inside);
-    let mut y = area.top() + pad;
+    let mut y = area.center().y - (tall - 2.0 * pad) / 2.0;
     for galley in galleys {
         let size = galley.size();
         painter.galley(pos2(area.center().x - size.x / 2.0, y), galley, ink::BODY);

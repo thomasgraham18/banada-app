@@ -28,7 +28,7 @@ pub(super) mod places;
 pub(super) mod rack;
 pub(super) mod shoe;
 pub(super) mod spot;
-mod sweep;
+pub(super) mod sweep;
 mod why;
 
 /// How long a refusal is said, in seconds.
