@@ -620,7 +620,7 @@ impl Places {
         let x = self.cx + side * out;
         let at = |dy: f32| pos2(x, cards_y + dy);
         Seat {
-            cards: if far { at(-self.pick(30.0, if narrow { 4.0 } else { 10.0 })) } else { at(self.pick(70.0, if narrow { 56.0 } else { 32.0 })) },
+            cards: if far { at(-self.pick(18.0, if narrow { -6.0 } else { 0.0 })) } else { at(self.pick(70.0, if narrow { 56.0 } else { 32.0 })) },
             chip: if far { at(self.pick(106.0, 72.0)) } else { at(self.pick(210.0, 126.0)) },
             buddy: if far {
                 pos2(self.cx + side * (self.rx - self.pick(58.0, 38.0)), cards_y + self.pick(106.0, 74.0))
@@ -710,6 +710,33 @@ impl Places {
             x = -(self.rx - 105.0);
         }
         (self.cx + x, top, self.pick(270.0, 172.0))
+    }
+
+    /// The type of the rules board: its first line's and the others'.
+    pub fn board_type(&self) -> (f32, f32) {
+        (self.label(self.pick(16.0, 11.5)), self.label(self.pick(13.0, 9.5)))
+    }
+
+    /// What the rules board covers, in units. It keeps off the card box: with
+    /// friends it stands beside it, narrower, and otherwise below it.
+    pub fn board_rect(&self, friends: bool) -> Rect {
+        let (x, top, wide) = self.board(friends);
+        let (head, small) = self.board_type();
+        let tall = 1.3 * (head + 2.0 * small) / self.s + 2.0 * self.pick(7.0, 4.0) + 2.0 * self.pick(11.0, 7.0);
+        let mut area = Rect::from_min_size(pos2(x - wide / 2.0, top), vec2(wide, tall));
+        let shoe = super::shoe::bounds(self);
+        let meets = area.left() < shoe.right() && area.right() > shoe.left() && area.top() < shoe.bottom() && area.bottom() > shoe.top();
+        if !self.shoeless && meets {
+            let left = shoe.right() + 4.0;
+            let right = (left + wide).min(self.cx + self.rx - 4.0);
+            if friends && right - left >= 130.0 {
+                area.min.x = left;
+                area.max.x = right;
+            } else {
+                area = area.translate(vec2(0.0, shoe.bottom() + 4.0 - area.top()));
+            }
+        }
+        area
     }
 
     /// Everything a hand or a bet can cover, for tests.
