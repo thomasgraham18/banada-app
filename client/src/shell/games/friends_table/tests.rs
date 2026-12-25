@@ -125,6 +125,29 @@ fn place_your_bet_waits_for_the_old_cards_to_be_swept_away() {
 }
 
 #[test]
+fn a_clock_with_the_result_time_on_top_waits_for_the_bets() {
+    let mut other = Rig::new("over");
+    for _ in 0..50 {
+        if other.table.service.answer().is_some() {
+            break;
+        }
+        other.frames(1);
+    }
+    let mut over = other.table.service.answer().expect("the site answered").clone();
+    over.left_ms = 24_000;
+    let mut rig = Rig::new("over");
+    let site = std::sync::Arc::new(std::sync::Mutex::new(over));
+    rig.table.service = Service::fake(held_site(site));
+    let said = rig.frames(70);
+    let clock = |table: &FriendsTable| table.service.answer().and_then(|a| table.clock(a)).map(|c| c.2);
+    assert!(said.contains("YOU WIN 90"), "{said}");
+    assert_eq!(clock(&rig.table), None, "no clock standing still under the result");
+    let said = rig.frames(100);
+    assert!(said.contains("PLACE YOUR BET"), "{said}");
+    assert_eq!(clock(&rig.table), Some(15));
+}
+
+#[test]
 fn a_result_stands_for_its_moment_and_then_the_bets_show() {
     let mut rig = Rig::new("over");
     let said = rig.frames(70);

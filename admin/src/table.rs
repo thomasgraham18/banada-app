@@ -35,7 +35,7 @@ use banada_core::{
     hands::{Play, Word},
     table::{
         Answer, Ask, Chair, Emote, Phase, Reaction, Settled, ASK_SECS, AWAY_SECS, BET_SECS, CARD_MS, HOLD_SECS, MAX_BET, MIN_BET,
-        OWED_DAYS, OWED_KEPT, PICK_SECS, REACT_EVERY_MS, REACT_SHOW_MS, SEATS, SIT_OUT, WALRUS_MS,
+        OWED_DAYS, OWED_KEPT, PICK_SECS, REACT_EVERY_MS, REACT_SHOW_MS, RESULT_MS, SEATS, SIT_OUT, WALRUS_MS,
     },
     update::to_hex,
 };
@@ -128,7 +128,7 @@ pub struct Game {
     bonus: bool,
     /// Cards drawn that no clock has made time for yet.
     unseen: u64,
-    /// The apps are still laying the last round until then.
+    /// The apps are still laying and showing the last round until then.
     laid: u64,
     reactions: u32,
     owed: Owed,
@@ -444,7 +444,7 @@ impl Game {
             self.unsaved = true;
         }
         self.forget_old(at_secs);
-        self.laid = at + self.walrus.len() as u64 * WALRUS_MS + self.unseen * CARD_MS;
+        self.laid = at + self.walrus.len() as u64 * WALRUS_MS + self.unseen * CARD_MS + RESULT_MS;
         (self.over, self.bonus, self.unseen, self.beat) = (true, bonus, 0, 0);
         self.phase = Phase::Betting;
         self.deadline = None;
