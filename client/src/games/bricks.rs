@@ -935,6 +935,35 @@ pub struct Away {
     pub gain: Gain,
 }
 
+/// What a haul brought, job by job, for Home to count up.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Haul {
+    /// Everything that was paid: the rows add up to it.
+    pub total: Shells,
+    pub rows: Vec<(&'static str, Shells)>,
+}
+
+/// `gain` by who brought it: the crew's share of what they made, in the
+/// crew's order, and the daily bonus. Only for showing: all of it has been
+/// paid already.
+pub fn haul_of(save: &BrickSave, gain: Gain) -> Haul {
+    let rates: Vec<(Crew, Shells)> = Crew::ALL.into_iter().map(|c| (c, crew_rate(save, c))).filter(|(_, r)| !r.is_zero()).collect();
+    let sum: Shells = rates.iter().map(|r| r.1).sum();
+    let mut rows: Vec<(&'static str, Shells)> = rates.iter().map(|(c, r)| (c.label(), gain.made.part((f64::from(r.ratio(sum)) * 1e6) as u64, 1_000_000))).collect();
+    // What rounding left goes to the biggest earner, so that the rows add up.
+    if let Some(most) = (0..rows.len()).max_by_key(|i| rows[*i].1) {
+        let others: Shells = rows.iter().enumerate().filter(|(i, _)| *i != most).map(|(_, r)| r.1).sum();
+        rows[most].1 = gain.made.saturating_sub(others);
+    } else if !gain.made.is_zero() {
+        rows.push(("Your crew", gain.made));
+    }
+    rows.retain(|r| !r.1.is_zero());
+    if !gain.bonus.is_zero() {
+        rows.push(("Daily bonus", gain.bonus));
+    }
+    Haul { total: gain.made + gain.bonus, rows }
+}
+
 /// Banada is back, at `now` (seconds since 1970), after being closed or in the
 /// tray. Flurry and visitors don't count for the time away.
 pub fn back(save: &mut IglooSave, now: u64) -> Option<Away> {
