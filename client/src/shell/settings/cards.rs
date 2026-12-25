@@ -155,7 +155,9 @@ fn seen_by(ui: &mut egui::Ui, size: Size, desk: &mut Desk) {
         if !cut(Cut::PcCard) {
             seen(ui, size, s.share_pc_card, Sticker::IconPc, "842 out of 1000", "Ryzen 7, RTX 4070, 32 GB, SSD");
         }
-        seen(ui, size, !s.skip_games_talk, Sticker::SnowWalrus, "Lost four hands in a row to Kim", "Mr. Walrus, in Thaw & Order");
+        if !cut(Cut::Thaw) {
+            seen(ui, size, !s.skip_games_talk, Sticker::SnowWalrus, "Lost four hands in a row to Kim", "Mr. Walrus, in Thaw & Order");
+        }
         ui.spacing_mut().item_spacing.y = size.px(12.0);
     }
     ui.add_space(size.px(20.0) - ui.spacing().item_spacing.y);

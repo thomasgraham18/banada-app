@@ -17,9 +17,12 @@ pub enum Cut {
     SpotifyJam,
     /// "Play in voice" on the music player.
     PlayInVoice,
+    /// Thaw & Order: its card in the game room, Home's line, the "in court"
+    /// marks and its Settings switch. Thomas, December 25.
+    Thaw,
 }
 
-const CUT: &[Cut] = &[Cut::PcChores, Cut::PcCard, Cut::PackActivity, Cut::SharingPage, Cut::SpotifyJam, Cut::PlayInVoice];
+const CUT: &[Cut] = &[Cut::PcChores, Cut::PcCard, Cut::PackActivity, Cut::SharingPage, Cut::SpotifyJam, Cut::PlayInVoice, Cut::Thaw];
 
 pub fn cut(what: Cut) -> bool {
     CUT.contains(&what)

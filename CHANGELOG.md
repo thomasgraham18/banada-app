@@ -27,6 +27,7 @@ Semantic Versioning.
 - **New level badges:** a neon face for every prestige, in a square frame that gets richer the further you go and lights up at levels 10, 25 and 50. After the last prestige, what's in the envelope has a badge of its own.
 - The game room is down to Igloo 21, Igloo Hold'em and Brick by Brick. The other games are put away for
   more work; your trophies and saves are kept.
+- Thaw & Order is put away for now: its card in the game room, its line on Home and its switch in Settings. Nothing you have is lost.
 - **One player card everywhere:** click your buddy on Home and you get the same card as for a friend, with Pet, Shh,
   Change name, Hats, How we met and All about under it. The old pop-up is gone.
 - The card also opens from the boards, a friend's buddy visiting you, the friends' tables and Game Night.

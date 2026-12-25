@@ -14,7 +14,7 @@ use super::{
     games::{self, Choice, Shelf},
     night_part, options, picker, scene, tickets, waiting, Did, Picker, Seen, CLICK, GLOW,
 };
-use crate::shell::{games::Desk, Nav};
+use crate::{services::cuts::{cut, Cut}, shell::{games::Desk, Nav}};
 use super::super::{kind_of, GameRoom};
 
 /// The small page: everything in one column that scrolls, over the dock.
@@ -56,7 +56,7 @@ pub(super) fn show(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &
             y = tickets(ui, at, y, width, true, &seen.tickets, 1, did) + 16.0;
         }
         y = night_part(room, ui, at, y, width, desk, friends, seen, did);
-        let tall = 2.0 * cards::LEAST_ROW + 20.0;
+        let tall = if cut(Cut::Thaw) { cards::LEAST_ROW } else { 2.0 * cards::LEAST_ROW + cards::GAP };
         card_row(room, ui, at, cards::Place { y, width, height: tall }, seen);
         y += tall;
         ui.allocate_rect(at.rect(0.0, -10.0, width, y + 36.0), Sense::hover());
