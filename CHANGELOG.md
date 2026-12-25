@@ -11,6 +11,7 @@ Semantic Versioning.
 
 ### Added
 - **Buddy names**: more unkind words are turned down.
+- **A new shell:** your shells are a pink and violet scallop now, everywhere they show.
 - **This PC**: a chosen app shows a real tick.
 - In very tall, narrow windows your chip stack stands up the left, not along the bottom.
 - Your chip stack no longer stands under the left hand's bets.
