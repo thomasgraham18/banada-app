@@ -12,15 +12,15 @@ use super::{Nav, Page};
 /// Draw it, with `here` lit; for the left of `pieces::top`. `winutil`: its
 /// page, where there is one. What was pressed, if anything.
 pub fn bar(ui: &mut egui::Ui, size: Size, here: Page, winutil: Option<Page>) -> Option<Nav> {
-    let mut tools = vec![("Check my PC", Sticker::Spyglass, Page::CheckPc)];
+    let mut tools = vec![("Check my PC", Sticker::IconCheck, Page::CheckPc)];
     // Disk space clears folders of this PC: not for a pretend friend.
     if !crate::services::pretend::on() {
-        tools.push(("Disk space", Sticker::IceBlock0, Page::Space));
+        tools.push(("Disk space", Sticker::IconDisk, Page::Space));
     }
     if let Some(page) = winutil {
-        tools.push(("WinUtil", Sticker::HatGoggles, page));
+        tools.push(("WinUtil", Sticker::IconWinutil, page));
     }
-    tools.push(("Game hours", Sticker::TrophyCupGold, Page::Hours));
+    tools.push(("Game hours", Sticker::IconHours, Page::Hours));
     let names: Vec<(&str, Sticker)> = tools.iter().map(|t| (t.0, t.1)).collect();
     let chosen = tools.iter().position(|t| t.2 == here).unwrap_or(usize::MAX);
 
