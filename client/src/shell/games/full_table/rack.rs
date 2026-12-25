@@ -581,8 +581,8 @@ mod corner_tests {
             let answers = places.answers();
             let input = egui::RawInput { screen_rect: Some(places.rect), ..Default::default() };
             let mut out = ctx.run_ui(input, |ui| {
-                for (&which, &rect) in all.iter().zip(&moves) {
-                    move_button(ui, &places, rect, which, "Move", false, true);
+                for ((&which, &rect), name) in all.iter().zip(&moves).zip(["Hit", "Stand", "Double", "Split", "Surrender"]) {
+                    move_button(ui, &places, rect, which, name, false, true);
                 }
                 answer_button(ui, &places, answers[0], "No thanks", "", true, false);
                 answer_button(ui, &places, answers[1], "Insurance", "12 more", true, true);
