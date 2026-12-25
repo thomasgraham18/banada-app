@@ -54,7 +54,7 @@ tomorrow to see what the crew got done. The cat supervises.
   <img src="assets/readme/brick-by-brick.webp" alt="Brick by Brick: a glowing cube with loose bricks around it, buddies watching, and a cat on a half-built wall" width="100%">
 </p>
 
-<!-- SOUND: ten minutes by the fire: Igloo 21, then Plinko -->
+<!-- SOUND: an evening by the fire: Igloo 21, then Plinko -->
 
 You play with shells. They wash up again when you run out, they can't be bought, and they can't be cashed in.
 
@@ -74,14 +74,13 @@ Your friends live down the path. A lit door means they're in. Send your buddy ov
 leave the window open and see who turns up.
 
 <p align="center">
-  <img src="assets/readme/village.webp" alt="The village at night: your igloo in front, three friends' igloos across the snow with their doors lit, and a lantern where the paths meet" width="100%">
+  <img src="assets/readme/village.webp" alt="The village at night: your igloo in front, four friends' igloos across the snow with their doors lit, and a lantern where the paths meet" width="100%">
 </p>
 
 And when it's time to play something else:
 
 - **Minecraft** is one button. The pack installs itself and stays up to date.
 - **Mods** for other games go in with a click, and come out again just as cleanly.
-- **Movies** you'd like to see, you just ask for.
 - **Something broken?** Press Help, and a friend can come and have a look.
 
 ## Under the ice
@@ -90,7 +89,7 @@ For the ones who take the back off things.
 
 - Written in **Rust**, with [egui](https://github.com/emilk/egui) for the window. No browser hiding inside.
 - The look is our own: thin neon lines on a dark night, with one bright button at a time.
-- The village runs from a PC at home. App updates and packs are signed, and every file is checked before it goes near a game.
+- App updates and packs are signed, and every file is checked before it goes near a game.
 - Mr. Walrus doesn't cheat. At the friends' table every round is sealed before you bet, and your own Banada checks it afterwards.
 - No ads and no trackers. What is sent and what stays on your PC is in [PRIVACY.md](PRIVACY.md).
 - Found a hole in the ice? [SECURITY.md](SECURITY.md) says who to tell.
