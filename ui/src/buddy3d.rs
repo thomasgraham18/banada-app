@@ -313,11 +313,15 @@ pub(crate) struct Picture {
     pub held: Held,
 }
 
+/// The soft shadow under card and table buddies, not yet approved by Thomas:
+/// `false` takes it away.
+const SOFT_UNDER: bool = true;
+
 /// The soft shadow a buddy stands on where no scene lays one (the card, a
 /// table): its feet at `ground`, `size` its square's side, `up` how far off the
 /// ground it is held. The higher, the smaller and fainter.
 pub fn paint_contact(painter: &Painter, ground: Pos2, size: f32, up: f32) {
-    if smooth::graphics() == Graphics::Potato {
+    if !SOFT_UNDER || smooth::graphics() == Graphics::Potato {
         return;
     }
     let near = 1.0 / (1.0 + up.max(0.0) / size.max(1.0) * 1.5);
