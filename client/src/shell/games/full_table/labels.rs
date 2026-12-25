@@ -297,7 +297,8 @@ fn bubble_fit(painter: &egui::Painter, places: &Places, says: &str, corner: Pos2
         job.wrap.max_rows = 8;
         let high = painter.layout_job(job).size().y + 2.0 * bubble_pad(places).y;
         if high <= room || wide >= widest {
-            return (pos2(corner.x, corner.y.min(bottom - high / places.s)), wide);
+            // Half a point clear, so rounding never lays it on the box.
+            return (pos2(corner.x, corner.y.min(bottom - (high + 0.5) / places.s)), wide);
         }
         wide = (wide + 12.0).min(widest);
     }

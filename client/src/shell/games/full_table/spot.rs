@@ -61,6 +61,12 @@ pub(in crate::shell::games) enum At {
     Tab(u8),
 }
 
+/// How far out arc `i`'s name stands while it is in the arc. The outer two
+/// write across a slanted arc, so theirs sit nearer its middle.
+fn name_at(i: usize) -> f32 {
+    if i == 1 { 1.9 } else { 1.83 }
+}
+
 /// The point `r` ring radii from `c`, `t` radians round arc `i` from its
 /// middle, in units.
 fn round(places: &Places, c: Pos2, i: usize, t: f32, r: f32) -> Pos2 {
@@ -244,7 +250,7 @@ fn tab_face(painter: &Painter, places: &Places, c: Pos2, i: usize, tab: &TabLook
     painter.add(draw::closed(screen(&tab_outline(places, c, i)), places.len(width), edge));
     // The name stands in its arc until chips lie there, then just outside it.
     let full = tab.full();
-    let at = round(places, c, i, 0.0, if full { OUT + 0.28 } else { 1.9 });
+    let at = round(places, c, i, 0.0, if full { OUT + 0.28 } else { name_at(i) });
     let align = match i {
         0 if full => Align2::RIGHT_CENTER,
         2 if full => Align2::LEFT_CENTER,
@@ -278,7 +284,7 @@ pub(in crate::shell::games) fn name_over(painter: &Painter, places: &Places, sce
     if !scene.auras.hot() {
         return;
     }
-    let at = round(places, c, i, 0.0, if full { OUT + 0.28 } else { 1.9 });
+    let at = round(places, c, i, 0.0, if full { OUT + 0.28 } else { name_at(i) });
     let style = mono(places, places.pick(12.5, 10.5), 0.02, false);
     let align = if full && i == 0 { Align2::RIGHT_CENTER } else { Align2::CENTER_CENTER };
     let write = |off: Vec2, color| line(painter, places, at.x + off.x, at.y + off.y, align, if full { 140.0 } else { places.r * 1.5 }, name, &style, color);
@@ -449,4 +455,33 @@ pub(in crate::shell::games) fn friend_ring(painter: &Painter, places: &Places, c
     let fade = |c: Color32| c.gamma_multiply(0.55);
     painter.add(draw::filled(points.clone(), fade(rgb(0x0a1433))));
     painter.add(draw::closed(points, places.len(places.pick(1.2, 1.0)), fade(rgb(0x7482b4))));
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::*;
+
+    #[test]
+    fn a_side_bets_name_stands_clear_inside_its_arc() {
+        let ctx = egui::Context::default();
+        crate::shell::games::kit::setup(&ctx);
+        for (w, h) in [(960.0, 624.0), (960.0, 1164.0), (1920.0, 1044.0)] {
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(w, h)));
+                let c = places.ring(Place::Right);
+                let style = mono(&places, places.pick(12.5, 10.5), 0.02, false);
+                for (i, name) in [(0, "Pairs"), (2, "Bounty")] {
+                    let size = ui.painter().layout_no_wrap(name.into(), style.font.clone(), ink::BODY).size() / places.s;
+                    let at = round(&places, c, i, 0.0, name_at(i));
+                    // The capitals' box, a point of air round it.
+                    let half = vec2(size.x / 2.0 + 1.0, size.y * 0.3 + 1.0);
+                    for corner in [vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0)] {
+                        let p = at + half * corner;
+                        assert!(inside(&tab_outline(&places, c, i), p), "{w}x{h} {name}: {p:?} is on the edge");
+                    }
+                }
+            });
+            out.textures_delta.clear();
+        }
+    }
 }

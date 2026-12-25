@@ -79,9 +79,24 @@ fn unit(places: &Places) -> f32 {
     }
 }
 
+/// What the standing box covers, in units: its corners as the camera sees
+/// them, with its glow and the card waiting on its lip.
+pub(super) fn bounds(places: &Places) -> Rect {
+    let corners = [-W, W].into_iter().flat_map(|w| [[BACK, 0.0, w], [LIP, 0.0, w], [LIP, SILL, w], [KNEE, HF, w], [BACK, HB, w]]);
+    let lip = [[LIP + 24.0, 1.0, -26.0], [LIP + 24.0, 1.0, 26.0]];
+    let glow = 8.0 * 0.95;
+    let mut seen = Rect::NOTHING;
+    for p in corners.chain(lip) {
+        // As `Pen::shoe` places it.
+        let v = places.shoe + (project(p) * 0.95 + vec2(0.0, -10.0)) * unit(places);
+        seen.extend_with(v);
+    }
+    seen.expand(glow * unit(places))
+}
+
 /// How high the box reaches, in units from the room's top.
 pub(super) fn top(places: &Places) -> f32 {
-    places.shoe.y - 115.0 * unit(places)
+    bounds(places).top()
 }
 
 /// Where a card leaves the box, in units.
