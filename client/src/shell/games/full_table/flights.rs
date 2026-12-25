@@ -61,6 +61,9 @@ pub(in crate::shell::games) enum Knock {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(in crate::shell::games) struct Flight {
     pub amount: u64,
+    /// What it says instead, where the whole chips of `amount` can't: a pile
+    /// with a half chip in it.
+    pub says: Option<banada_core::shells::Shells>,
     pub from: Spot,
     pub to: Spot,
     /// The chips' widths as they leave and as they arrive.
@@ -79,7 +82,7 @@ pub(in crate::shell::games) struct Flight {
 
 impl Flight {
     pub fn new(amount: u64, from: Spot, to: Spot, start: f64) -> Flight {
-        Flight { amount, from, to, from_width: Width::BET, to_width: Width::BET, onto: None, knock: Knock::None, start, long: FLY, quiet: false }
+        Flight { amount, says: None, from, to, from_width: Width::BET, to_width: Width::BET, onto: None, knock: Knock::None, start, long: FLY, quiet: false }
     }
     pub fn widths(mut self, from: Width, to: Width) -> Flight {
         (self.from_width, self.to_width) = (from, to);
@@ -185,6 +188,12 @@ impl Flights {
         if self.moves {
             self.knocks.push(Hit { pile, at, width, color, time });
         }
+    }
+
+    /// What the flying piles are and say.
+    #[cfg(test)]
+    pub fn said(&self) -> Vec<(u64, Option<banada_core::shells::Shells>)> {
+        self.flying.iter().map(|f| (f.amount, f.says)).collect()
     }
 
     /// How much of what is on `pile` hasn't landed yet.
@@ -308,7 +317,7 @@ impl Flights {
             let mut pile = chips::stack(f.amount, &self.values);
             pile.drain(..pile.len().saturating_sub(3));
             let at = places.at(spot);
-            let shapes = chips::pile(painter, self.set, at, places.len(d), places.small, &pile, &say(f.amount));
+            let shapes = chips::pile(painter, self.set, at, places.len(d), places.small, &pile, &f.says.map_or_else(|| say(f.amount), |s| s.short()));
             let about = at + vec2(0.0, places.len(0.03 * d));
             draw::paint(painter, shapes, Xf { scale: vec2(size, size), ..Xf::about(about) });
         }
