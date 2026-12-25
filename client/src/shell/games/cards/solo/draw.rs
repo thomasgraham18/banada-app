@@ -54,6 +54,12 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     ice::wall(ui.painter(), places);
     solo.scene.walrus(ui.painter(), places);
     ice::table(ui.painter(), places);
+    // The stack stands up the whole left side until a hand or a bet comes there.
+    solo.scene.roomy = {
+        let left = &solo.bets.on[0];
+        let empty = left.main == 0 && left.sides.iter().all(|&n| n == 0);
+        solo.show.as_ref().map_or(empty, |s| s.hands.iter().all(|h| h.spot != 0) && (empty || s.stage < At::Cleared))
+    };
     full_table::felt_toys(ui, places, &mut solo.scene, false);
     solo.scene.box_look = solo.swap.look(&save.table, betting, time);
     solo.scene.shoe(ui.painter(), places);
