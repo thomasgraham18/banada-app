@@ -5,6 +5,8 @@ description: Use when building, changing or checking any Banada game screen (Igl
 
 # A game table Thomas is happy with
 
+> **State, December 25, 2026.** Written from Thomas's notes, not yet used on a real job. Correct it after the first one, then remove this line.
+
 Thomas taught us all of this on Igloo 21, one note at a time. A new game starts from here, so they never have to say it twice.
 
 This is the record of their decisions about game screens. When they decide something new, change this file the same day. The newest word wins.
@@ -135,5 +137,6 @@ See it without playing: `scripts/ui_test.py` with `do "solo places"`, `"solo han
 
 1. All six sizes, used and not fresh, alone and with friends, picture by picture.
 2. At each one: is every chip on the felt, every word free, every ring centred, and only one key glowing?
-3. Play it badly: hit Space and the mouse as fast as you can, drag things off the table, resize in the middle of a round, close it and come back. Shells add up every time.
-4. Say what you couldn't check: sound, real Windows, a real graphics card, two real people.
+3. What can be measured gets a test against the real shape, not only a picture: every chip inside the felt's true outline, no word covered, at all six sizes.
+4. Play it badly: hit Space and the mouse as fast as you can, drag things off the table, resize in the middle of a round, close it and come back. Shells add up every time.
+5. Say what you couldn't check: sound, real Windows, a real graphics card, two real people.

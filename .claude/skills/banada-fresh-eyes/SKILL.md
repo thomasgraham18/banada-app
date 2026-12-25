@@ -5,6 +5,8 @@ description: Use for the big review round before Banada 1.0, or when Thomas asks
 
 # Fresh eyes on Banada
 
+> **State, December 25, 2026.** Written from Thomas's notes, not yet used on a real job. Correct it after the first one, then remove this line.
+
 Someone who didn't build it goes through Banada and says honestly what is wrong. What is broken gets fixed. What is a matter of taste goes to Thomas, in one short list.
 
 This is not the check before a build: that is `banada-release-check`, and it still comes after this. Nothing here is permission to release.

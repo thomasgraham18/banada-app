@@ -5,6 +5,8 @@ description: Use when drawing or changing an icon, an igloo, a village or shop t
 
 # Blocky neon art
 
+> **State, December 25, 2026.** Written from Thomas's notes, not yet used on a real job. Correct it after the first one, then remove this line.
+
 Thomas names a thing. You hand back a picture of it built from neon blocks, that looks as if it was drawn on the same day as the rest.
 
 Thomas calls the look "Minecraft blocky neon" and "neon line square cute". It is locked for 1.0: the last change of look. If they float another one, say so kindly and offer it for after 1.0.

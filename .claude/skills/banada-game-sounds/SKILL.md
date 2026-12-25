@@ -58,7 +58,7 @@ The page Thomas approved and the app they play are two different things. Check t
 
 1. **The right files.** Compare the checksums of the approved clips with the ones packed into the build. A name that exists proves nothing: it can be an older take.
 2. **Every clip the game can play**, chips and cards too, not only the new ones: look for a spike far above what is around it.
-3. **The app's own sound.** Record a big win, a slow card and a plain round from the app's mixer (last line below), look at that recording, and send it to Thomas. They hear it before the build goes out.
+3. **The app's own sound.** Record a big win, a slow card and a plain round from the app's mixer (last line below), look at that recording, and send it to Thomas. They hear it before the build goes out. No rule about sound counts as checked until then: a measurement can find a fault, only their ear can say it's right.
 4. **If Thomas names a sound, find that one.** Play the moment they describe, match it to its clip, and show it is gone with a before and after. Everything outside that spot stays as it was. Don't change a neighbour and hope.
 
 ## In the app
