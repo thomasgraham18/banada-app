@@ -617,7 +617,12 @@ mod tests {
     #[test]
     fn the_packed_voices_are_sounds() {
         for clip in CLIPS {
-            assert!(decode(clip.2).is_some_and(|song| song.seconds() > 0.05), "{} {}", clip.0, clip.1);
+            let song = decode(clip.2);
+            assert!(song.as_ref().is_some_and(|song| song.seconds() > 0.05), "{} {}", clip.0, clip.1);
+            // And it is found again when it is played, to be levelled.
+            let most = |song: &Song| song.pcm.iter().map(|s| f32::from(s.unsigned_abs())).fold(0.0, f32::max);
+            let (as_it_is, played) = (most(&song.unwrap()), most(&levelled(clip.2).unwrap()));
+            assert!((played - (as_it_is * trim(clip.1)).min(32_767.0)).abs() <= 2.0, "{} {}", clip.0, clip.1);
         }
         for &species in Species::ALL.iter().filter(|_| HAVE) {
             assert!(Cast::default().pick(CLIPS, of(species), Line::Hello).is_some(), "{species:?}");

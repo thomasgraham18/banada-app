@@ -71,7 +71,7 @@ fn named(what: What) -> String {
 fn loudness(pcm: &[f32]) -> Vec<[f32; 4]> {
     let mut low = [[0.0f32; 3]; 3];
     let keep = BANDS.map(|hz| 1.0 - (-TAU * hz / RATE as f32).exp());
-    pcm.chunks_exact(RATE as usize / 4 * 2)
+    pcm.as_chunks::<{ RATE as usize / 4 * 2 }>().0.iter()
         .map(|part| {
             let mut power = [0.0f32; 4];
             for pair in part.as_chunks::<2>().0 {
