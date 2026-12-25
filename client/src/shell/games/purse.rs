@@ -134,6 +134,12 @@ impl Treats {
     }
 }
 
+/// The least width it is still itself in: the words over the number, beside
+/// the shell.
+pub(super) fn least(ui: &egui::Ui, sizes: &Sizes) -> f32 {
+    shell_wide(sizes.shell) + sizes.gap + line(ui, sizes, f32::INFINITY, "YOUR SHELLS", Color32::WHITE).size().x
+}
+
 /// The shell, `middle` high, left of the number at `number`, and the number's
 /// words for screen readers, tests and the pointer over `all`.
 fn counted(ui: &mut egui::Ui, sizes: &Sizes, shells: &Rolled, number: Rect, middle: f32, all: Rect) {

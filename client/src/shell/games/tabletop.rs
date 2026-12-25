@@ -609,6 +609,11 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
         x += switch_wide + gap;
     }
 
+    // In a very small window the purse's own words come before the doorway.
+    // (Each key can give up 8, below.)
+    let give = 8.0 * (brief.len() + usize::from(row.right.is_some()) + usize::from(row.book.is_some())) as f32;
+    let least = short - give + also_wide(&brief) + right + extra + button_gap + purse::least(ui, &sizes);
+    let door = [door[0], door[1].min(edge - least)];
     let x = x.max(door[1]);
     // Room for the three keys beside the whole purse.
     let space = edge - x - button_gap - wants - right - extra;

@@ -514,10 +514,11 @@ impl Places {
         (self.pick(740.0, 500.0) + self.e).min(self.act - self.pick(58.0, 49.0))
     }
 
-    /// The thin clock over the moves.
+    /// The thin clock over the moves: clear of the letters on their corners,
+    /// also with the seconds beside it.
     pub fn move_clock(&self) -> Rect {
         let w = self.pick(388.0, 308.0);
-        Rect::from_min_size(pos2(self.cx - w / 2.0, self.up() - self.pick(10.0, 8.0)), vec2(w, 4.0))
+        Rect::from_min_size(pos2(self.cx - w / 2.0, self.up() - self.pick(21.0, 19.0)), vec2(w, 4.0))
     }
 
     /// How far the outer places stand above the middle one.
@@ -893,18 +894,19 @@ impl Places {
 
     /// Where the solo table's rules board stands clear of `hands`: its own
     /// place, or narrower, or lifted over them. `None`: there is no room.
+    /// (`hands`: their cards and the number on each, `labels::badge_room`.)
     pub fn board_clear(&self, hands: &[Rect]) -> Option<Rect> {
         let mut area = self.board_rect(false);
-        let met = |area: Rect| hands.iter().filter(|h| h.expand(4.0).intersects(area)).copied().collect::<Vec<_>>();
+        let met = |area: Rect| hands.iter().filter(|h| h.expand(7.5).intersects(area)).copied().collect::<Vec<_>>();
         let reach = met(area).iter().map(|h| h.right() + 8.0).fold(area.left(), f32::max);
-        if area.right() - reach >= 135.0 {
+        if area.right() - reach >= 125.0 {
             area.min.x = reach;
         }
         let over = met(area);
         if over.is_empty() {
             return Some(area);
         }
-        let top = over.iter().map(|h| h.top() - 6.0).fold(f32::MAX, f32::min) - area.height();
+        let top = over.iter().map(|h| h.top() - 8.0).fold(f32::MAX, f32::min) - area.height();
         let mut lifted = area.translate(vec2(0.0, top - area.top()));
         // Up there it stands beside the card box, not on it.
         let shoe = super::shoe::bounds(self);

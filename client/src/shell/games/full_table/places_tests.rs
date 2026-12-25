@@ -377,15 +377,29 @@ fn the_tip_button_keeps_clear_of_the_arch() {
 }
 
 /// #8 (Thomas; it came back once): three dealt hands, or even three cards in
-/// each, don't put the printed rules away.
+/// each, don't put the printed rules away, and no hand's number touches them.
 #[test]
 fn three_ordinary_hands_leave_the_rules_board_up() {
     for (w, h) in [(960.0, 625.0), (960.0, 1265.0), (1280.0, 765.0), (1366.0, 733.0), (1720.0, 1265.0), (1920.0, 1045.0), (3440.0, 1405.0)] {
         let p = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(w, h)));
         for n in [2, 3] {
-            let hands: Vec<Rect> = (0..3).map(|i| p.hand_fan(HandAt::of(&[2, 1, 0], i), n).rect_all()).collect();
-            let board = p.board_clear(&hands).unwrap_or_else(|| panic!("{w}x{h}, {n} cards: no rules"));
-            assert!(hands.iter().all(|h| !h.intersects(board)), "{w}x{h}");
+            // With the number on each: a ten and more.
+            let cards = [crate::games::blackjack::Card(9), crate::games::blackjack::Card(3), crate::games::blackjack::Card(2)];
+            let hands: Vec<Rect> = (0..3)
+                .flat_map(|i| {
+                    let fan = p.hand_fan(HandAt::of(&[2, 1, 0], i), n);
+                    [fan.rect_all(), crate::shell::games::full_table::labels::badge_room(&p, &fan, &cards[..n])]
+                })
+                .collect();
+            let stands = p.board_clear(&hands);
+            // In the smallest window a third card takes its room, and in a
+            // narrow tall one there is none between the card box and a hand's
+            // number: it folds away rather than be touched.
+            if stands.is_none() && w < 1000.0 && (n == 3 || h > 1000.0) {
+                continue;
+            }
+            let board = stands.unwrap_or_else(|| panic!("{w}x{h}, {n} cards: no rules, {:?} beside {:?}, card box {:?}, felt from {} to {}", p.board_rect(false), &hands[..2], crate::shell::games::full_table::shoe::bounds(&p), p.yb, p.cx + p.rx));
+            assert!(hands.iter().all(|h| !h.expand(7.0).intersects(board)), "{w}x{h}: {board:?} by {hands:?}");
             assert!(board.width() >= 125.0 && board.right() <= p.cx + p.rx, "{w}x{h}: {board:?}");
         }
     }

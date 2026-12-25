@@ -111,6 +111,14 @@ fn walls(places: &Places, friends: bool) -> Walls {
         parts[1].max.x = places.cx - p(300.0, 196.0);
         tidy = parts[1].max.x.max(tidy);
         off.push(own_cards(places));
+        // But neat piles stand together: with room for five of them below the
+        // far friend, none stands up beside Restack.
+        let far = (0..2).map(|i| places.seat(i).buddy.y).fold(f32::MAX, f32::min);
+        off.push(Rect::from_min_max(pos2(left, top), pos2(tidy, far)));
+        let below = Walls { parts: parts.clone(), tidy, off: off.clone(), close: !friends, edge: edge(places) };
+        if Heap::holds(&below, chip_size(places, &below)) < 5 {
+            off.pop();
+        }
     }
     Walls {
         parts,
@@ -1105,7 +1113,11 @@ mod tests {
             let room = walls(&places, true);
             let mut heap = Heap::default();
             heap.lay(&counts(4_635), room.clone(), chip_size(&places, &room));
-            assert!(heap.piles.len() >= 10, "{w}x{h}: {} piles", heap.piles.len());
+            // (A tall window has less room on the left: one group there.)
+            assert!(heap.piles.len() >= if h > w * 0.7 { 5 } else { 10 }, "{w}x{h}: {} piles", heap.piles.len());
+            let far = (0..2).map(|i| places.seat(i).buddy.y).fold(f32::MAX, f32::min);
+            let up = heap.piles.iter().filter(|p| p.at.y < far).count();
+            assert!(up == 0 || up == heap.piles.len(), "{w}x{h}: {up} of {} up beside Restack", heap.piles.len());
             let edge = places.cx - places.pick(300.0, 196.0);
             assert!(heap.piles.iter().all(|p| p.at.x < edge), "{w}x{h}");
         }

@@ -82,7 +82,12 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     let show = solo.show.as_ref().filter(|_| !betting);
     let head = show.is_some_and(|s| s.side_head || s.stage >= At::Result && s.stage < At::Cleared) && !solo.numbered && !solo.scene.number_up() && !solo.owned_up;
     let dealt: Vec<Rect> = show.map_or_else(Vec::new, |s| {
-        (0..s.hands.len()).filter(|&h| !s.hands[h].cards.is_empty()).map(|h| places.hand_fan(s.at(h), s.hands[h].cards.len()).rect_all()).collect()
+        let dealt = (0..s.hands.len()).filter(|&h| !s.hands[h].cards.is_empty());
+        dealt.flat_map(|h| {
+            let fan = places.hand_fan(s.at(h), s.hands[h].cards.len());
+            let cards: Vec<_> = s.hands[h].cards.iter().map(|c| c.1).collect();
+            [fan.rect_all(), labels::badge_room(places, &fan, &cards)]
+        }).collect()
     });
     if let Some(stands) = places.board_clear(&dealt).filter(|_| !head) {
         ice::board_in(ui, places, stands, 1.0);

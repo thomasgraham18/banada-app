@@ -111,6 +111,17 @@ pub(in crate::shell::games) fn total_badge(ui: &egui::Ui, places: &Places, fan: 
     top::named(ui, area, &format!("{name} {}", words.replace('/', " or ")));
 }
 
+/// What a hand's total covers, in units, at its widest ("10/20").
+pub(in crate::shell::games) fn badge_room(places: &Places, fan: &Fan, cards: &[Card]) -> Rect {
+    // Two figures fit the least width; "8/18" is about twice as wide. In a
+    // small window the words shrink less than the table.
+    let (total, soft) = rules::total(cards);
+    let wide = if soft && total < 21 { places.pick(62.0, 50.0) } else { places.pick(34.0, 27.0) };
+    let kept = places.font(places.pick(17.0, 13.5)) / places.len(places.pick(17.0, 13.5));
+    let wide = wide * kept;
+    Rect::from_center_size(pos2(badge_x(places, fan, wide), fan.top + places.pick(2.0, 1.0)), vec2(wide, places.pick(28.0, 22.0) * kept))
+}
+
 /// The badge's middle, `wide` units of it: on the last card's corner, moved
 /// out where it would reach over that card's rank.
 pub(in crate::shell::games) fn badge_x(places: &Places, fan: &Fan, wide: f32) -> f32 {
