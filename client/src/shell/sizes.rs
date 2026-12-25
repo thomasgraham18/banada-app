@@ -129,6 +129,8 @@ struct Line {
     size: f32,
     /// Where its ink is, and what it is clipped to.
     ink: Rect,
+    /// The same row by row: words after a wrapped line go on beside its last.
+    rows: Vec<Rect>,
     clip: Rect,
     layer: LayerId,
     /// Something solid was painted over it.
@@ -263,10 +265,13 @@ impl Window {
             if line.size < LEAST_TEXT {
                 wrong.push(format!("{said:?} is under {LEAST_TEXT} points"));
             }
-            let seen = line.ink.intersect(line.clip);
+            let over = |a: &Rect, b: &Rect| {
+                let both = a.intersect(*b);
+                both.width() > HAIR && both.height() > HAIR
+            };
+            let seen: Vec<Rect> = line.rows.iter().map(|r| r.intersect(line.clip)).collect();
             for other in frame.lines[i + 1..].iter().filter(|o| o.layer == line.layer && o.words != *said) {
-                let both = seen.intersect(other.ink.intersect(other.clip));
-                if both.width() > HAIR && both.height() > HAIR {
+                if other.rows.iter().any(|r| seen.iter().any(|s| over(s, &r.intersect(other.clip)))) {
                     wrong.push(format!("{said:?} overlaps {:?}", other.words));
                 }
             }
@@ -361,7 +366,17 @@ fn add(lines: &mut Vec<Line>, first: usize, layer: LayerId, clip: Rect, shape: &
             // A glow or a shadow draws the same words again, a little off.
             let near = ink.height().max(8.0) * 0.3;
             if !lines[first..].iter().any(|l| l.words == words && l.ink.center().distance(ink.center()) < near) {
-                lines.push(Line { words, size, ink, clip, layer, covered: false });
+                let rows = if text.angle == 0.0 {
+                    // The letters alone: a link's underline may come near the next row.
+                    let of = |r: &egui::epaint::text::PlacedRow| {
+                        let letters = r.visuals.mesh.vertices[r.visuals.glyph_vertex_range.clone()].iter().map(|v| v.pos);
+                        letters.fold(Rect::NOTHING, |all, at| all.union(Rect::from_min_max(at, at))).translate(text.pos.to_vec2() + r.pos.to_vec2())
+                    };
+                    text.galley.rows.iter().map(of).filter(|r| r.is_positive()).collect()
+                } else {
+                    vec![ink]
+                };
+                lines.push(Line { words, size, ink, rows, clip, layer, covered: false });
             }
         }
         _ => {}
@@ -382,6 +397,20 @@ mod tests {
                         ui.label(format!("Line {i}"));
                     }
                     assert!(!ui.button("The last button").clicked());
+                });
+            });
+        });
+    }
+
+    #[test]
+    fn a_link_inside_a_paragraph_is_no_overlap() {
+        fits("a paragraph with a link", |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.set_max_width(300.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Some words that are long enough to go on over more than one line, then");
+                    ui.hyperlink_to("an address", "https://example.com");
+                    ui.label("and some more words after it, which go on over the lines under that.");
                 });
             });
         });

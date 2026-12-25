@@ -354,7 +354,7 @@ fn walrus_job(places: &Places, says: &str) -> LayoutJob {
 
 /// The same bubble somewhere else: its top left and the most it is wide.
 pub(in crate::shell::games) fn bubble_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, at: (Pos2, f32), says: &str) {
-    boxed_words(ui, places, scene, at, says, walrus_job(places, says));
+    boxed_words(ui, places, scene, at, says, walrus_job(places, says), bubble_pad(places));
 }
 
 /// The same box with a buddy's words in it, in the table's own letters.
@@ -362,7 +362,7 @@ pub(in crate::shell::games) fn buddy_bubble_at(ui: &egui::Ui, places: &Places, s
     let font = sans(places, places.pick(15.0, 12.0)).font;
     let mut job = kit::spaced_job(says, font.clone(), ink::TEXT, 0.0);
     job.sections.iter_mut().for_each(|s| s.format.line_height = Some(font.size * 1.25));
-    boxed_words(ui, places, scene, at, says, job);
+    boxed_words(ui, places, scene, at, says, job, bubble_pad(places));
 }
 
 /// A buddy's words centred on `mid`'s x, their top there, or their foot when
@@ -372,13 +372,17 @@ pub(in crate::shell::games) fn chat_bubble(ui: &egui::Ui, places: &Places, scene
     let mut job = kit::spaced_job(says, font.clone(), ink::TEXT, 0.0);
     job.sections.iter_mut().for_each(|s| s.format.line_height = Some(font.size * 1.25));
     let most = places.pick(220.0, 172.0);
-    let pad = places.pick(13.0, 9.0) + 1.0;
+    let mut pad = bubble_pad(places) / places.s;
+    if places.poker.is_some_and(|p| p.tall) {
+        // Between the felt's edge and the ring beside the name.
+        pad.x -= 3.0;
+    }
     let mut probe = job.clone();
-    probe.wrap.max_width = places.len(most - 2.0 * pad).max(1.0);
-    let size = ui.painter().layout_job(probe).size() / places.s + vec2(2.0 * pad, 2.0 * (places.pick(9.0, 6.0) + 1.0));
+    probe.wrap.max_width = places.len(most - 2.0 * pad.x).max(1.0);
+    let size = ui.painter().layout_job(probe).size() / places.s + 2.0 * pad;
     let x = (mid.x - size.x / 2.0).min(right - size.x).max(left);
     let y = if above { mid.y - size.y } else { mid.y };
-    boxed_words(ui, places, scene, (pos2(x, y), most), says, job);
+    boxed_words(ui, places, scene, (pos2(x, y), most), says, job, pad * places.s);
 }
 
 /// Narrow the job as far as it takes no more lines, so that no word is left
@@ -401,9 +405,8 @@ fn balance(painter: &egui::Painter, job: &mut LayoutJob) {
     job.wrap.max_width = high.ceil();
 }
 
-fn boxed_words(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most): (Pos2, f32), says: &str, mut job: LayoutJob) {
+fn boxed_words(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most): (Pos2, f32), says: &str, mut job: LayoutJob, pad: Vec2) {
     let painter = ui.painter();
-    let pad = bubble_pad(places);
     job.wrap.max_width = (places.len(most) - 2.0 * pad.x).max(1.0);
     // As many lines as the words take (the story's are long).
     job.wrap.max_rows = 8;

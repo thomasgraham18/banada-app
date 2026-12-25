@@ -93,11 +93,23 @@ pub struct Put {
     pub higher: f32,
 }
 
+/// On the ground: turned over in the picture by `turn` (clockwise, radians), it
+/// is laid back `back` around its feet, its top away from you. The picture is
+/// drawn before it is turned over, so only the laying is in it, unless `whole`.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Lies {
+    pub turn: f32,
+    pub back: f32,
+    pub whole: bool,
+}
+
 /// How it stands: which way it faces and what its joints do.
 #[derive(Clone, Default)]
 pub struct Stance<'a> {
     /// Turned to its left (radians); 0 looks straight at you.
     pub yaw: f32,
+    /// It lies down, seen from above (`Lies`).
+    pub lies: Lies,
     /// A clip and how many seconds into it. One the moves don't have is left out.
     pub clip: Option<(&'a Moves, &'a str, f32)>,
     /// On top of the clip.
@@ -797,15 +809,20 @@ impl Model {
         }
     }
 
-    fn view(yaw: f32) -> Mat {
-        mul(&turned([TILT, 0.0, 0.0]), &turned([0.0, yaw, 0.0]))
+    fn view(yaw: f32, lies: Lies) -> Mat {
+        let view = mul(&turned([TILT, 0.0, 0.0]), &turned([0.0, yaw, 0.0]));
+        if lies.back == 0.0 {
+            return view;
+        }
+        let laid = mul(&turned([-lies.back, 0.0, 0.0]), &mul(&turned([0.0, 0.0, -lies.turn]), &view));
+        if lies.whole { laid } else { mul(&turned([0.0, 0.0, lies.turn]), &laid) }
     }
 
     /// Where a joint or place of this name is, in the model's units from its
     /// feet: right and up, as seen.
     pub fn spot(&self, name: &str, stance: &Stance) -> Option<[f32; 2]> {
         let i = self.nodes.iter().position(|n| n.name == name)?;
-        let [x, y, _] = at(&Self::view(stance.yaw), {
+        let [x, y, _] = at(&Self::view(stance.yaw, stance.lies), {
             let m = self.places(stance)[i];
             [m[3][0], m[3][1], m[3][2]]
         });
@@ -818,7 +835,7 @@ impl Model {
         let fine = fineness(scale);
         let (w, h) = (wide * fine, high * fine);
         let mut canvas = Canvas { fine, w, h, depth: vec![f32::MIN; w * h], colour: vec![[0; 4]; w * h], border: vec![false; w * h] };
-        let (view, places) = (Self::view(stance.yaw), self.places(stance));
+        let (view, places) = (Self::view(stance.yaw, stance.lies), self.places(stance));
         let screen = Screen { k: scale * fine as f32, foot: foot.map(|v| v * fine as f32), fat: self.size };
         self.draw(&mut canvas, paint, &screen, &view, &places, stance);
         for (thing, put) in &stance.worn {
@@ -847,9 +864,9 @@ impl Model {
 
     /// `points` for the graphics card: in the picture's own pixels, for it in
     /// `held`, `scale` pixels to a unit, its feet at `foot`.
-    pub(crate) fn stars(&self, look: &LookAt, yaw: f32, held: &Held, scale: f32, foot: [f32; 2]) -> Vec<Stroke> {
+    pub(crate) fn stars(&self, look: &LookAt, yaw: f32, lies: Lies, held: &Held, scale: f32, foot: [f32; 2]) -> Vec<Stroke> {
         let screen = Screen { k: scale, foot, fat: self.size };
-        self.strokes(look, &screen, 1.0, &Self::view(yaw), &self.placed(held))
+        self.strokes(look, &screen, 1.0, &Self::view(yaw, lies), &self.placed(held))
     }
 
     /// Which vertex (of which part and mesh) each point goes with: the nearest
@@ -1024,7 +1041,7 @@ impl Model {
     /// All of `render`'s picture for the graphics card: it and what it wears,
     /// each with its numbers, for `held` (from `hold`).
     pub(crate) fn layers(self: &Arc<Self>, paint: &Paint, stance: &Stance, held: &Held, worn: &[(Arc<Model>, Put)]) -> Vec<(Arc<Model>, Vec<[f32; 4]>)> {
-        let (view, places) = (Self::view(stance.yaw), self.placed(held));
+        let (view, places) = (Self::view(stance.yaw, stance.lies), self.placed(held));
         let mut out = vec![(self.clone(), self.numbers(paint, &view, &places, stance))];
         for (thing, put) in worn {
             if let Some(m) = self.wearing(&places, *put) {

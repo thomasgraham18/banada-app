@@ -203,17 +203,20 @@ fn board(ui: &mut egui::Ui, page: &tt::Stage, desk: &Desk, friends: &[Friend], a
         tt::gap(ui, page, 8.0);
         let name = name_of(holder, desk, friends).name;
         let line = if name == "You" { "You hold the Lucky Tusk.".to_owned() } else { format!("{name} holds the Lucky Tusk.") };
-        tusk_line(ui, page, &line);
+        tusk_line(ui, page, &line, 1.0);
     }
 }
 
-/// A line about the tusk, with it drawn in front.
-fn tusk_line(ui: &mut egui::Ui, page: &tt::Stage, line: &str) {
+/// A line about the tusk, with it drawn in front. `come`: how much of the way
+/// there it has come, sliding in along its own line.
+fn tusk_line(ui: &mut egui::Ui, page: &tt::Stage, line: &str, come: f32) {
     let k = page.u;
     let style = tt::Type::body(page, 17.0);
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0 * k), Sense::hover());
-    let at = tt::words(ui.painter(), row.center() + vec2(10.0 * k, 0.0), Align2::CENTER_CENTER, row.width() - 30.0 * k, line, &style, kit::pal::text());
-    igloo_art::paint_tusk(ui.painter(), pos2(at.left() - 12.0 * k, row.bottom() - 3.0 * k), 22.0 * k);
+    let at = tt::words(ui.painter(), row.center() + vec2(14.0 * k, 0.0), Align2::CENTER_CENTER, row.width() - 30.0 * k, line, &style, kit::pal::text());
+    let there = at.left() - 19.0 * k;
+    let x = egui::lerp(there - 120.0 * k..=there, 1.0 - (1.0 - come).powi(3));
+    igloo_art::paint_tusk(ui.painter(), pos2(x, row.bottom() - 3.0 * k), 22.0 * k);
     ui.ctx().accesskit_node_builder(ui.scope_id().with(("tusk", line)), |node| node.set_label(line));
 }
 
@@ -240,7 +243,6 @@ fn outcome(end: &GameEnd, me: &str, sum: Option<Sum>) -> (String, String) {
 pub(super) fn result(side: &mut FriendsSide, ui: &mut egui::Ui, page: &tt::Stage, desk: &mut Desk, friends: &[Friend], answer: &Answer, end: &GameEnd, since: f64, time: f64) {
     let me = buddy::key(desk.settings.get());
     let (title, line) = outcome(end, &me, side.paid.filter(|p| p.0 == end.game).map(|p| p.1));
-    let k = page.u;
     tt::title(ui, page, &title);
     tt::say(ui, page, &line, 18.0, kit::pal::mint());
     // The tusk goes to whoever won a game with three or more friends.
@@ -254,15 +256,10 @@ pub(super) fn result(side: &mut FriendsSide, ui: &mut egui::Ui, page: &tt::Stage
             (false, true) => "You still hold the Lucky Tusk.".to_owned(),
             (false, false) => format!("{name} still holds the Lucky Tusk."),
         };
-        if won && desk.moves && time - since < TUSK_MOVES {
-            let part = ((time - since) / TUSK_MOVES) as f32;
-            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0 * k), Sense::hover());
-            let x = egui::lerp(row.left() + 40.0 * k..=row.center().x - 70.0 * k, 1.0 - (1.0 - part).powi(3));
-            let hop = (part * std::f32::consts::PI).sin() * 24.0 * k;
-            igloo_art::paint_tusk(ui.painter(), pos2(x, row.bottom() - 3.0 * k - hop), 22.0 * k);
+        let come = if won && desk.moves { ((time - since) / TUSK_MOVES).clamp(0.0, 1.0) as f32 } else { 1.0 };
+        tusk_line(ui, page, &line, come);
+        if come < 1.0 {
             ui.ctx().request_repaint_after(Duration::from_millis(16));
-        } else {
-            tusk_line(ui, page, &line);
         }
     }
     tt::gap(ui, page, 8.0);

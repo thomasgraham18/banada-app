@@ -30,6 +30,7 @@ fn wave(t: f32) -> Stance<'static> {
     Stance {
         from: None,
         yaw: -0.2 + 0.25 * a.sin(),
+        lies: Default::default(),
         without: &[],
         worn: Vec::new(),
         scarf: None,
