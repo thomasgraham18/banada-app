@@ -219,6 +219,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     let mut pressed = None;
 
     labels::title(ui, places, "Place your bet");
+    solo.log(ui, places);
     if save.table.untouched() {
         hint(ui, places, FIRST_HAND);
     } else if gift.is_some() && bets.mains() == 0 {
@@ -338,8 +339,8 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     solo.scene.burn(ui, places, &read);
     for at in (0..3).filter(|&at| at == MIDDLE || bets.on[at].main > 0) {
         // In a small window your stack burns up to the left hand's first arc.
-        for i in usize::from(at != 0 || !places.small)..2 {
-            spot::name_over(ui.painter(), places, &solo.scene, places.ring(place_at(at)), i, SideKind::slots(third)[i].name(), bets.on[at].sides[i] > 0);
+        for (i, &side) in bets.on[at].sides.iter().enumerate().take(2).skip(usize::from(at != 0 || !places.small)) {
+            spot::name_over(ui.painter(), places, &solo.scene, places.ring(place_at(at)), i, SideKind::slots(third)[i].name(), side > 0);
         }
     }
 

@@ -7,10 +7,15 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- **Brick by Brick looks new:** everything fits one window, with keys for every buy and questions as cards over the ice.
+  Every click knocks a brick out of the cube, and the loose ones can be stacked, thrown and juggled.
+
+## [0.120.0] - 2026-12-24
+
 <!-- release: big -->
 
 ### Changed
-- **Brick by Brick looks new:** everything fits one window, with keys for every buy and questions as cards over the ice.
 - **Mr. Walrus talks in his own lettering,** the same as Ask Mr. Walrus, wherever he speaks.
 - **New chips at Igloo 21:** cut ice with a ribbon of northern lights, a sign for each value and a clear ice 1K.
 - **Igloo 21's betting screen has room:** the chips stand clear of the bets and the outer hands spread out.

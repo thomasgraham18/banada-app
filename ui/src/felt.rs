@@ -245,13 +245,13 @@ pub fn paint(c: &Cloth, size: [u32; 2]) -> Option<Vec<u8>> {
         }
     }
     let rim = layer(&sunk(c))?;
-    for (dst, src) in out.chunks_exact_mut(4).zip(rim.chunks_exact(4)) {
+    for (dst, src) in out.as_chunks_mut::<4>().0.iter_mut().zip(rim.as_chunks::<4>().0) {
         over(dst, DARK, f32::from(src[3]) / 255.0);
     }
 
     let filled = layer(&name(c, false))?;
     // The suits are calmer in the middle, clear of the letters, and woven.
-    let mut woven: Vec<f32> = layer(&suits(c))?.chunks_exact(4).map(|p| f32::from(p[3]) / 255.0).collect();
+    let mut woven: Vec<f32> = layer(&suits(c))?.as_chunks::<4>().0.iter().map(|p| f32::from(p[3]) / 255.0).collect();
     let (mx, my) = (c.cx, c.focus - 90.0 * c.q);
     let thread = (1.6 * px).round().max(2.0) as usize;
     for y in 0..h {
@@ -270,7 +270,7 @@ pub fn paint(c: &Cloth, size: [u32; 2]) -> Option<Vec<u8>> {
             woven[i] *= (1.0 - calm) * (1.0 - cleared) * (1.0 - gap);
         }
     }
-    let line: Vec<f32> = layer(&name(c, true))?.chunks_exact(4).zip(filled.chunks_exact(4)).map(|(s, f)| f32::from(s[3]) / 255.0 * (1.0 - f32::from(f[3]) / 255.0)).collect();
+    let line: Vec<f32> = layer(&name(c, true))?.as_chunks::<4>().0.iter().zip(filled.as_chunks::<4>().0).map(|(s, f)| f32::from(s[3]) / 255.0 * (1.0 - f32::from(f[3]) / 255.0)).collect();
     // Each light line has a dark copy a pixel above it: it looks sewn in.
     let shift = (px * c.q).round().max(1.0) as usize;
     let sewn = |out: &mut [u8], alphas: &[f32], under: f32, light: f32| {
@@ -287,7 +287,7 @@ pub fn paint(c: &Cloth, size: [u32; 2]) -> Option<Vec<u8>> {
     sewn(&mut out, &woven, (SUITS_ALPHA * 2.4).min(1.0), SUITS_ALPHA);
     sewn(&mut out, &line, (NAME_ALPHA * 2.0).min(1.0), NAME_ALPHA);
 
-    for (dst, m) in out.chunks_exact_mut(4).zip(mask.chunks_exact(4)) {
+    for (dst, m) in out.as_chunks_mut::<4>().0.iter_mut().zip(mask.as_chunks::<4>().0) {
         let a = u16::from(m[3]);
         dst.iter_mut().for_each(|v| *v = ((u16::from(*v) * a + 127) / 255) as u8);
     }
