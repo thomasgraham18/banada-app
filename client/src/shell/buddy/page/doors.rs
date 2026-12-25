@@ -4,7 +4,7 @@
 use banada_core::visit::Treat;
 use banada_ui::tip::Tip as _;
 use banada_ui::{
-    self as kit,
+    self as kit, boxed,
     buddy::{self as art, Dressed},
     fit::{Button, Fit, Part},
     sprite::Pose,
@@ -178,21 +178,26 @@ pub(super) fn show(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, w: f32, h: f32, 
 fn whole(ctx: &egui::Context, k: f32, me: &Me, hidden: bool, open: &mut bool) -> Option<Nav> {
     let screen = ctx.content_rect();
     let width = (640.0 * k).min(screen.width() - 80.0);
-    let modal = egui::Modal::new(egui::Id::unique("guestbook")).show(ctx, |ui| {
-        ui.set_width(width);
-        kit::section_label(ui, "Guestbook");
-        ui.add_space(kit::space::S);
-        let tall = (screen.height() - 220.0).max(160.0);
-        let nav = egui::ScrollArea::vertical().max_height(tall).auto_shrink([false, true]).show(ui, |ui| {
-            let count = me.igloo.guestbook.len();
-            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width() - kit::SCROLL_BAR_WIDTH, count as f32 * ROW * k), Sense::hover());
-            let fit = Fit::new(rect.min, k);
-            lines(ui, fit, 0.0, 0.0, rect.width() / k, ROW, count, me, hidden)
+    let color = kit::accent();
+    let modal = egui::Modal::new(egui::Id::unique("guestbook"))
+        .frame(boxed::frame(color, boxed::ROUND_BIG).inner_margin(egui::Margin { left: 34, right: 34, top: 22, bottom: 30 }))
+        .backdrop_color(kit::look().ground.gamma_multiply(0.75))
+        .show(ctx, |ui| {
+            ui.set_width(width);
+            ui.vertical_centered(|ui| kit::script_title(ui, "Guestbook", 46.0));
+            ui.add_space(kit::space::S);
+            let tall = (screen.height() - 260.0).max(160.0);
+            let nav = egui::ScrollArea::vertical().max_height(tall).auto_shrink([false, true]).show(ui, |ui| {
+                let count = me.igloo.guestbook.len();
+                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width() - kit::SCROLL_BAR_WIDTH, count as f32 * ROW * k), Sense::hover());
+                let fit = Fit::new(rect.min, k);
+                lines(ui, fit, 0.0, 0.0, rect.width() / k, ROW, count, me, hidden)
+            });
+            ui.add_space(kit::space::M);
+            let close = ui.vertical_centered(|ui| boxed::quiet(ui, "Close", true)).inner;
+            (nav.inner, close)
         });
-        ui.add_space(kit::space::S);
-        let close = kit::small_button(ui, "Close", true);
-        (nav.inner, close)
-    });
+    boxed::lip(&ctx.layer_painter(modal.response.layer_id), modal.response.rect, color, boxed::ROUND_BIG);
     let done = modal.should_close();
     let (nav, close) = modal.inner;
     if close || done {

@@ -5,7 +5,7 @@ use banada_ui::tip::Tip as _;
 use banada_core::winutil::{App, Item, Kind, Lists, Undo};
 use eframe::emath::GuiRounding;
 use banada_ui::{
-    self as kit,
+    self as kit, boxed,
     pieces::{self, Glyph, Press, Size, Tick},
     sticker::Sticker,
     text, text_strong,
@@ -446,17 +446,38 @@ fn dropdown(ui: &mut Ui, size: Size, item: &Item, options: &[String], current: O
     let width = ui.available_width();
     let shown = egui::ComboBox::from_id_salt(&item.key)
         .width(width)
+        .height(320.0)
         .truncate()
         .selected_text(RichText::new(&label).font(size.font(text, 17.0)).color(kit::pal::text()))
+        .popup_style((|style: &mut egui::Style| {
+            let card = boxed::frame(kit::accent(), boxed::ROUND);
+            style.visuals.window_fill = card.fill;
+            style.visuals.window_stroke = card.stroke;
+            style.visuals.menu_corner_radius = card.corner_radius;
+            style.visuals.popup_shadow = card.shadow;
+            style.spacing.menu_margin = egui::Margin { left: 7, right: 7, top: 7, bottom: 12 };
+            style.spacing.item_spacing.y = 1.0;
+        })
+        .into())
         .show_ui(ui, |ui| {
+            let wide = ui.available_width();
             // WinUtil's own "Default" means the same as leaving it.
             let all = std::iter::once(("", "Leave as it is".to_owned())).chain(options.iter().filter(|o| *o != "Default").map(|o| (o.as_str(), nice(o))));
             for (value, words) in all {
-                if ui.selectable_label(current == value, words).clicked() && current != value {
+                if boxed::row(ui, &words, wide, current == value).clicked() && current != value {
                     picked = Some(value.to_owned());
                 }
             }
         });
+    if shown.inner.is_some() {
+        // The thicker edge, over the list egui has just drawn.
+        let id = shown.response.id.with("popup");
+        if let Some(rect) = ui.ctx().memory(|m| m.area_rect(id)) {
+            let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, id));
+            boxed::lip(&painter, rect, kit::accent(), boxed::ROUND);
+            boxed::point(&painter, rect, shown.response.rect, kit::accent());
+        }
+    }
     shown.response.widget_info(|| WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{}: {label}", item.name)));
     picked
 }

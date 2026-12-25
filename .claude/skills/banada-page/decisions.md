@@ -25,6 +25,7 @@ Dates are Halifax time, December 2026. This is what Thomas decided, not what is 
 | Tooltips are glowing cards in the colour of what they explain, never a wall of text. Rules cards have the same style (#313, #316) | 24 | Plain grey boxes |
 | A short tip is centred with even space all round | 24 | |
 | Whatever Mr. Walrus says, anywhere in the app, is written in the same lettering as the "Ask Mr. Walrus" button. Only the lettering is the same: the button itself, which tells you your best move, is only at the blackjack table (#317) | 24 | |
+| Small boxes (pop-ups, menus, lists to choose from, windows over a page) are rounded cards with a glowing coloured edge and a thicker lip under it, from `ui/src/boxed.rs`. Request help says in plain words that the other person can see and use the PC, and how to stop it | 25 | Square dark boxes with a hairline |
 | Nothing half-finished is visible to friends | 24 | |
 | The mouse is a white pixel mitten: it points, opens over what you can pick up, closes when you hold it. The open one hangs low, so a chip's number stays readable. Settings > Look turns it off | 25 | Windows' own mouse, and its four arrows over chips |
 
