@@ -1,6 +1,6 @@
 //! UI-testing builds only: the village's `do` commands (`test_control`).
 
-use banada_core::village::{Decor, News, Once, Project};
+use banada_core::village::{Decor, Goal, News, Once, Project};
 
 use super::{buddy, App};
 use crate::{
@@ -83,7 +83,7 @@ impl App {
     }
 
     /// `decor <key|all|none>`: own and set out. `village built|empty`: the
-    /// projects, every one or none (the made-up site's pots go too).
+    /// projects and goals, every one or none (the made-up site's pots go too).
     /// `village pot <project> <n>`: one pot.
     pub(super) fn test_village<'a>(&mut self, what: &str, word: Option<&str>, mut more: impl Iterator<Item = &'a str>) -> Result<(), String> {
         let word = word.unwrap_or_default();
@@ -98,7 +98,8 @@ impl App {
                 (news.pots, news.built) = Default::default();
             }
             self.friends.village_changed();
-            self.games.igloo.update(|s| s.village.built = built);
+            let raised = if built.is_empty() { Vec::new() } else { Goal::ALL.to_vec() };
+            self.games.igloo.update(|s| (s.village.built, s.village.raised) = (built, raised));
         } else {
             let thing = Decor::ALL.iter().copied().find(|d| d.word() == word);
             if thing.is_none() && !["all", "none"].contains(&word) {

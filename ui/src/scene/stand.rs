@@ -255,26 +255,28 @@ impl<'a> Stage<'a> {
         let post = foot + vec2(out * high * 0.85, -high * 0.04);
         let top = foot.y - high * 1.35;
         let lamp = Rect::from_min_size(pos2(foot.x + out * high * 0.42 - high * 0.19, top + high * 0.07), Vec2::splat(high * 0.38));
-        let lamp = Rect::from_min_size(lamp.min, vec2(lamp.width(), lamp.width() * 448.0 / 292.0));
+        let hung = Sticker::SquareLantern.size();
+        let lamp = Rect::from_min_size(lamp.min, vec2(lamp.width(), lamp.width() * hung.y / hung.x));
         self.patch(post, high * 0.3);
         // Behind whoever stands under it.
         self.add(at.moved(0.0, -4.0), move |painter| {
-            let ink = Color32::from_rgb(0x1d, 0x2c, 0x66);
-            let wood = Color32::from_rgb(0xa8, 0x74, 0x4e);
+            let ink = Color32::from_rgb(0xff, 0xf3, 0xe0);
+            let dark = Color32::from_rgb(0x3a, 0x26, 0x30);
+            let wood = Color32::from_rgb(0xe0, 0x92, 0x5a);
             let thick = (high * 0.055).max(2.0);
-            let arm = mesh::quadratic(pos2(post.x, top + high * 0.22), pos2(post.x, top), pos2(lamp.center().x, top));
+            let arm = vec![pos2(post.x, top), pos2(lamp.center().x, top)];
             let line = |points: Vec<Pos2>, width: f32, color: Color32| painter.add(PathShape::line(points, PathStroke::new(width, color)));
-            let stem = vec![post, pos2(post.x, top + high * 0.2)];
-            for (width, color) in [(thick + 2.0, ink), (thick - 1.0, wood)] {
+            let stem = vec![post, pos2(post.x, top - thick / 2.0)];
+            for (width, color) in [(thick + 1.0, wood), (thick - 2.0, dark)] {
                 line(stem.clone(), width, color);
                 line(arm.clone(), width, color);
             }
             line(vec![pos2(lamp.center().x, top), pos2(lamp.center().x, lamp.top() + lamp.height() * 0.08)], 2.0, ink);
-            sticker::paint_warped(painter, lamp, Sticker::HatLantern, Color32::WHITE, |p| p);
+            sticker::paint_warped(painter, lamp, Sticker::SquareLantern, Color32::WHITE, |p| p);
             let mound = |width: f32, height: f32, color: Color32| painter.add(mesh::soft_ellipse(post, vec2(width, height), color, 0.9, 1.2));
             mound(high * 0.13, high * 0.04, Color32::from_rgb(214, 232, 255));
         });
-        let glow = at.moved(0.0, -(foot.y - lamp.center().y) / self.layout.scale);
+        let glow = at.moved((lamp.center().x - foot.x) / self.layout.scale, -(foot.y - lamp.center().y) / self.layout.scale);
         self.lights.glow(self.layout, glow, at.width * 0.8, light::FIRE, 0.4, 1.0);
         lamp
     }
