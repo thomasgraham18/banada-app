@@ -64,7 +64,10 @@ impl Ice {
     }
 
     pub(super) fn what(&self, at: Pos2) -> What {
-        let cube = self.cube_hit(at);
+        // The cube is there where a brick of it is seen; its gaps too, as far
+        // as nothing else is seen in them.
+        let seen = self.shown.brick(&self.cube.cells, at).map(|(far, ..)| far);
+        let cube = seen.or_else(|| self.cube_hit(at).map(|_| f32::INFINITY));
         let brick = self.brick_at(at);
         if let Some((i, _)) = brick {
             // In the middle of a juggle.
@@ -72,7 +75,7 @@ impl Ice {
                 return What::Brick(self.toys[i].id);
             }
         }
-        if let Some((far, _)) = cube {
+        if let Some(far) = cube {
             let tapping = self.clock - self.last_tap < 1.0 && at.distance(self.tap_at) < 0.55 * self.cam.u;
             if tapping || brick.is_none_or(|(i, t)| t > far || self.toys[i].air) {
                 return What::Cube;
@@ -102,6 +105,7 @@ impl Ice {
         match self.what(at) {
             What::Cube => {
                 (self.tap_at, self.last_tap) = (at, self.clock);
+                self.clicked.push(self.shown);
                 self.did.push(Did::Tapped(at));
             }
             What::Brick(id) => self.take(id, at),

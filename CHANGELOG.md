@@ -9,12 +9,38 @@ Semantic Versioning.
 
 <!-- release: big -->
 
+### Added
+- **Chips you can't afford yet** at Igloo 21 are empty spots with a ring that fills as you get closer, and the chip drops in once it's yours. The Tactical set keeps them classified, with a black bar over the number.
+- **Your Discord profile tells on you:** it says which Banada game you're at, with a picture for each and a line from
+  Mr. Walrus about your streaks, your blackjacks and who's at the table. A Get Banada button sits under it. The
+  switch in Settings still turns it all off.
+- **Big wins at the friends' table:** your own wins count up and burn there too, Mr. Walrus turns his card slowly when a lot of yours is riding, and rare hands you win with friends go in your book.
+- **A practice hand on the tour:** Mr. Walrus's first hand of Igloo 21 with you is on his own shells, and nothing of yours is on it.
+
 ### Changed
 - **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.
-- Your buddy's About page is shorter: the picture of its icon by the clock is gone.
 - **Your buddy's Today page is calmer:** the things that earn points are pictures with a few words, without boxes. Nearly yours is three in a row, Won so far shows your latest achievements beside your trophies, and Came to the door is a plain list.
 - **The Collection is tidied:** trophies and keepsakes stand on two shelves in new block pictures, hats stand on one shelf, and the achievements fit a normal screen without scrolling.
 - Igloo 21: the Rules list the keys at the solo and friends' tables.
+- **No more sticker icons:** the signs, the games, the shops, Settings, the PC tools, the treats and every trophy are neon blocks now. Brick by Brick is the Banada cube.
+- **Your buddy by the Windows clock** looks out of an ice cube, so Banada is easier to spot there.
+- The small buttons at the foot of the sidebar are square outlines, like the start screen's, and light up in their own colour.
+- Thaw & Order is put away for now: its card in the game room, its line on Home and its switch in Settings. Nothing you have is lost.
+- **A new player card for your buddy and every friend:** the buddy stands in a tall neon room, with level, shells, hats and
+  how you met in little rooms under it. A sleeping friend's buddy really sleeps, and Prestige got a button worth pressing.
+  The card's old back with best games and PC details is gone.
+- **Name your buddy anything:** type the name yourself, or take one of three ideas. Mr. Walrus turns down the rude ones.
+- **The simple first screen looks new:** a little neon block world stands beside the button and builds itself while Minecraft downloads. Drag it to turn it, click a block to make it hop. Somebody is still stuck in the ice.
+- **The tour points in neon cubes:** two hopping chevrons of little blocks and a thin mint outline in place of the big green arrow. They settle down after a few seconds.
+- Your buddy's About page is shorter: the picture of its icon by the clock is gone.
+- **Brick by Brick:** the brick you click is always the one that goes, also from the middle of the cube and when you click fast.
+- Brick by Brick sounds new: a deep thock for every tap with a note that climbs toward the burst, softer when you click fast, and a matching sound for everything else on the page.
+- **Mods looks new:** every game is on one wall, each with its own shelf of crates, and the mod you pick has a card with its buttons beside them. Drag a crate onto the card to install it.
+- The game room's list of games is now a board: each game says who is there or waiting when someone is, and its block moves when you point at it.
+- **Build on the Minecraft island** while the pack downloads: left click breaks a block, right click places it, middle click picks one. The igloo made room, and the trees, flag and fire are blocks too.
+
+### Fixed
+- **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
 
 ## [0.130.0] - 2026-12-24
 
@@ -35,18 +61,12 @@ Semantic Versioning.
 - **Emotes at Igloo 21:** right-click your buddy at the solo table for a wheel of eight moves, from a fist pump to a spin and a bow. Click one, or hold, slide and let go.
 
 ### Changed
+- **New level badges:** a neon face for every prestige, in a square frame that gets richer the further you go and lights up at levels 10, 25 and 50. After the last prestige, what's in the envelope has a badge of its own.
 - The game room is down to Igloo 21, Igloo Hold'em and Brick by Brick. The other games are put away for
   more work; your trophies and saves are kept.
 - **One player card everywhere:** click your buddy on Home and you get the same card as for a friend, with Pet, Shh,
   Change name, Hats, How we met and All about under it. The old pop-up is gone.
 - The card also opens from the boards, a friend's buddy visiting you, the friends' tables and Game Night.
-- **No more sticker icons:** the signs, the games, the shops, Settings, the PC tools and every trophy are neon blocks now. Brick by Brick is the Banada cube.
-- The small buttons at the foot of the sidebar are square outlines, like the start screen's, and light up in their own colour.
-- **A new player card, the same one everywhere:** your buddy in a tall neon room, with its level, shells, hats and how you
-  met in little rooms under it. It opens from Home, the boards, the friends' tables, Game Night and a visiting buddy. A
-  sleeping friend's buddy really sleeps, and Prestige got a button worth pressing.
-- **Name your buddy anything:** type the name yourself, or take one of three ideas. Mr. Walrus turns down the rude ones.
-- **New level badges:** a neon face for every prestige, in a square frame that gets richer the further you go and lights up at levels 10, 25 and 50. After the last prestige, what's in the envelope has a badge of its own.
 - **New icons:** a neon block for each app, in its own colour. Banada is blue with an igloo, Banada Admin purple with a lookout tower, Banada Panel orange with a server.
   It stands in the corner of each window too.
 

@@ -2,7 +2,11 @@
 //! would have put round the board is handed to the game to draw, and done here
 //! when it is asked for.
 
-use banada_core::{buddy::Friend, rooms::RoomView};
+use banada_core::{
+    buddy::Friend,
+    gamenight_result::NightGame,
+    rooms::{igloo21, RoomView},
+};
 use eframe::egui;
 
 use super::{
@@ -20,6 +24,13 @@ impl GameRoom {
         let room = self.room(self.at.as_ref()?.0)?;
         let whole = room.started && room.view.is_some() && screen(room.game).is_some_and(|s| s.1.whole_window());
         whole.then_some(room.id)
+    }
+
+    /// The round of Igloo 21 for the pot on screen, and of how many.
+    pub(in crate::shell::games) fn pot_round(&self) -> Option<(u32, u32)> {
+        let room = self.room(self.whole_table()?).filter(|r| r.game == NightGame::Igloo21 && !r.over)?;
+        let view: igloo21::View = serde_json::from_value(room.view?).ok()?;
+        Some((view.round.max(1), igloo21::ROUNDS))
     }
 
     /// Leaving, while a seat at `room` can be given up.

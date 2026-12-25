@@ -8,6 +8,15 @@ const mix=(a,b,t)=>'#'+hx(a).map((v,i)=>Math.round(v+(hx(b)[i]-v)*t).toString(16
 const circle=(r,n=20)=>Array.from({length:n},(_,i)=>[Math.cos(i/n*2*Math.PI)*r,Math.sin(i/n*2*Math.PI)*r]);
 const spade=k=>[[0,.55],[.2,.32],[.42,.1],[.46,-.1],[.34,-.25],[.18,-.24],[.06,-.14],[.16,-.45],[-.16,-.45],[-.06,-.14],[-.18,-.24],[-.34,-.25],[-.46,-.1],[-.42,.1],[-.2,.32]].map(p=>p.map(v=>v*k));
 const heart=k=>[[0,-.45],[-.4,-.05],[-.45,.18],[-.34,.34],[-.18,.36],[0,.2],[.18,.36],[.34,.34],[.45,.18],[.4,-.05]].map(p=>p.map(v=>v*k));
+// a square on the side that looks right
+const side=(D,x,z,y,s,f)=>D.poly([[x,y-s,z+s],[x,y+s,z+s],[x,y+s,z-s],[x,y-s,z-s]],f);
+// a fish that swims up and to the right: snout, body, fin, tail
+const fish=(D,c,t,spots)=>{const b=D.big,f={f:[.95,.5,.72],glow:1};
+  D.box(.32,.68,.5-t*.7,.5+t*.7,-.12,.1,c,f);D.box(.26,.74,.5-t,.5+t,.1,.62,c,f);
+  D.box(.42,.58,.5+t,.66+t,.2,.5,c,f);D.box(.38,.62,.5-t*.5,.5+t*.5,.62,.84,c,f);D.box(.42,.58,.5-t*1.15,.5+t*1.15,.84,1.06,c,f);
+  const e=b?.095:.13;side(D,.74,.22,.5+t*.3,e,C.warm);side(D,.74,.2,.5+t*.3,e*.5,C.navy);
+  if(b&&spots)for(const [z,y] of [[.5,.62],[.42,.4],[.56,.36]])side(D,.74,z,y,.04,'#a02848');
+  if(b&&!spots)D.poly([[.74,.5-t*.5,.58],[.74,.5-t*.25,.58],[.74,.5-t*.25,.36],[.74,.5-t*.5,.36]],'#d8fff0');};
 const DRIP=[.3,.55,.3,.75,.5,.3];
 
 const DRAW={
@@ -63,7 +72,7 @@ const DRAW={
   plinko(D){const c=C.ice,b=D.big;D.box(-.06,1.06,0,.1,.42,.86,c,{f:[.6,.42,.26],glow:1});D.box(0,1,.1,1.3,.5,.66,c,{f:[.6,.16,.26],glow:1});
     const n=b?5:3,S=b?[C.gold,C.violet,C.mint,C.violet,C.gold]:[C.gold,C.mint,C.gold];for(let i=0;i<n;i++)D.quad([(i+.1)/n,(i+.9)/n],[.14,b?.28:.34],.66,S[i]);
     const p=b?.05:.085,peg=(u,v)=>D.box(u-p,u+p,v-p,v+p,.66,.66+p,C.snow,{f:[.98,.85,.5],fill:'#d4eeff',k:.5});
-    if(b){for(const u of [.14,.38,.62,.86])peg(u,.46);for(const u of [.26,.5,.74])peg(u,.7);for(const u of [.38,.62])peg(u,.94);D.box(.71,.93,1,1.22,.68,.76,C.gold,{lit:1});}
+    if(b){for(const u of [.14,.38,.62,.86])peg(u,.46);for(const u of [.26,.5,.74])peg(u,.7);for(const u of [.38,.62])peg(u,.94);D.part('drop',()=>D.box(.71,.93,1,1.22,.68,.76,C.gold,{lit:1}));}
     else{for(const u of [.22,.78])peg(u,.56);peg(.36,.98);D.box(.56,.88,.84,1.16,.68,.78,C.gold,{lit:1});}},
   // the stall: a counter, posts, and a stepped awning in stripes with snow on it
   market(D){const c=C.mint,b=D.big,w=C.amber;
@@ -81,6 +90,13 @@ const DRAW={
     q(.13,.03,.13,C.violet);q(.53,.03,.13,C.gold);q(.13,.03,.53,C.mint);q(.53,.03,.53,C.coral);if(b){q(.2,.32,.5,C.gold);q(.5,.32,.2,C.pink);}
     D.glass(.06,.94,0,.86,.06,.94,g);
     D.box(.0,1,.86,1.04,0,1,C.amber,{f:[.62,.45,.26],glow:1});D.box(.34,.66,1.04,1.18,.34,.66,C.amber,{f:[.7,.5,.3]});},
+  // the treats
+  sardine(D){fish(D,C.mint,.19,0)},
+  salmon(D){fish(D,'#ff7f8c',.32,1)},
+  jelly(D){const v=C.violet,g=C.mint,b=D.big,f={f:[.95,.8,.5],glow:1},l={f:[.9,.7,.45]};
+    for(const [x,z,c] of [[.12,.12,v],[.66,.12,g],[.12,.66,g],[.66,.66,v]]){D.box(x,x+.2,.18,.45,z,z+.2,c,l);D.box(x+.05,x+.25,0,.18,z+.05,z+.25,c,l);}
+    D.box(0,1,.45,1.02,0,1,v,f);D.box(.14,.86,1.02,1.2,.14,.86,v,f);
+    const e=b?.09:.12;for(const u of [.28,.72]){D.quad([u-e,u+e],[.74-e,.74+e],1,C.warm);D.quad([u-e*.1,u+e*.7],[.74-e*.5,.74+e*.3],1,C.navy);}},
   // ---- Settings and tools ----
   // a snow globe with corners
   look(D){const b=D.big,v=C.violet;D.box(0,1,0,.22,0,1,v,{f:[.6,.42,.24],glow:1});D.under(.08,.92,.22,.98,.08,.92);D.poly([[.08,.22,.08],[.92,.22,.08],[.92,.22,.92],[.08,.22,.92]],mix(C.navy,C.snow,.85));
@@ -218,16 +234,20 @@ const METAL={gold:C.gold,silver:C.silver,bronze:C.bronze};
 for(const m in METAL)for(const g of ['cup',...Object.keys(EMBLEM)])DRAW[`trophy-${g}-${m}`]=D=>DRAW.trophy(D,METAL[m],g);
 
 let uid=0;
-function icon(name,px,small=0){
+// Pieces that can move are drawn through `D.part`. `only`: 'base' is the icon without them, a number one piece alone.
+function icon(name,px,small=0,only=null,kinds=[]){
   const at=small||px,big=at>=64,w=big?5:256/at*1.35,edge=big?w+10:w+256/at*1.5,pad=big?14:edge/2+1;
+  let part=null,on=null,count=0;
+  const skip=()=>on!==null&&!(on==='base'?part===null:part===on);
   let s=100,ox=0,oy=0,bb=[1e9,1e9,-1e9,-1e9],seg=[],under='',lit='',hot='';
   const P=(x,y,z)=>{const p=[ox+(x-z)*K*s,oy+((x+z)/2-y)*s];bb=[Math.min(bb[0],p[0]),Math.min(bb[1],p[1]),Math.max(bb[2],p[0]),Math.max(bb[3],p[1])];return p};
   const pt=a=>a.map(p=>P(...p).map(v=>v.toFixed(2)).join()).join(' ');
-  const line=(a,c,k=1,o=1,close=0)=>{const t=`<poly${close?'gon':'line'} points="${pt(a)}" fill="none" stroke="${c}" stroke-width="${(w*k).toFixed(2)}"${o<1?` stroke-opacity="${o}"`:''} stroke-linejoin="round" stroke-linecap="round"/>`;seg.push(t);return t};
-  const poly=(a,f,o=1)=>{const t=`<polygon points="${pt(a)}" fill="${f}"${o<1?` fill-opacity="${o}"`:''}/>`;seg.push(t);return t};
+  const line=(a,c,k=1,o=1,close=0)=>{if(skip())return'';const t=`<poly${close?'gon':'line'} points="${pt(a)}" fill="none" stroke="${c}" stroke-width="${(w*k).toFixed(2)}"${o<1?` stroke-opacity="${o}"`:''} stroke-linejoin="round" stroke-linecap="round"/>`;seg.push(t);return t};
+  const poly=(a,f,o=1)=>{if(skip())return'';const t=`<polygon points="${pt(a)}" fill="${f}"${o<1?` fill-opacity="${o}"`:''}/>`;seg.push(t);return t};
   const faces=(x0,x1,y0,y1,z0,z1)=>[[[x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1]],[[x0,y1,z1],[x1,y1,z1],[x1,y0,z1],[x0,y0,z1]],[[x1,y1,z1],[x1,y1,z0],[x1,y0,z0],[x1,y0,z1]]];
   const D={big,poly,line,
-    under(x0,x1,y0,y1,z0,z1){under+=`<polygon points="${pt([[x0,y1,z1],[x0,y1,z0],[x1,y1,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1]])}" fill="${C.navy}" stroke="${C.navy}" stroke-width="${edge.toFixed(1)}" stroke-linejoin="round"/>`},
+    part(kind,draw){const was=part;part=count++;kinds[part]=kind;draw();part=was},
+    under(x0,x1,y0,y1,z0,z1){if(skip())return;under+=`<polygon points="${pt([[x0,y1,z1],[x0,y1,z0],[x1,y1,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1]])}" fill="${C.navy}" stroke="${C.navy}" stroke-width="${edge.toFixed(1)}" stroke-linejoin="round"/>`},
     edges(x0,x1,y0,y1,z0,z1,c,k=1,glow){faces(x0,x1,y0,y1,z0,z1).forEach(q=>{const t=line(q,c,k,1,1);if(glow)lit+=t})},
     box(x0,x1,y0,y1,z0,z1,c,o={}){D.under(x0,x1,y0,y1,z0,z1);faces(x0,x1,y0,y1,z0,z1).forEach((q,i)=>{const t=poly(q,mix(C.navy,o.fill||c,o.lit?[1,.9,.7][i]:(o.f||[.3,.19,.11])[i]));if(o.lit)hot+=t});D.edges(x0,x1,y0,y1,z0,z1,c,(o.k||1)*(big?.85:1),o.glow)},
     joint(x0,x1,y0,y1,z0,z1,n,c,left){const h=(y1-y0)/n;for(let j=0;j<n;j++){if(j){line([[x1,y0+h*j,z1],[x1,y0+h*j,z0]],c,.45,.6)}const m=4;for(let i=1;i<m;i++){const u=(i+(j%2?.0:-.5))/m;if(u>0)line([[x1,y0+h*j,z1+(z0-z1)*u],[x1,y0+h*(j+1),z1+(z0-z1)*u]],c,.45,.6)}}},
@@ -242,16 +262,17 @@ function icon(name,px,small=0){
     arrow(up){const p=[[.4,0],[.4,.36],[.16,.36],[.16,.5],[.28,.5],[.28,.61],[.4,.61],[.4,.72]],q=[...p,...p.map(([u,v])=>[1-u,v]).reverse()].map(([u,v])=>[u,up?.12+v:.84-v,1]);hot+=poly(q,C.warm)},
     // a bent pipe
     tube(a,c){const k=big?3.6:2.6;under+=`<polyline points="${pt(a)}" fill="none" stroke="${C.navy}" stroke-width="${(w*k+edge-w).toFixed(1)}" stroke-linejoin="round" stroke-linecap="round"/>`;line(a,c,k);line(a,mix(C.navy,c,.5),k-2)},
-    words(x,y,z,t,size,f){const[a,b]=P(x,y,z);seg.push(`<text transform="matrix(${K} .5 0 1 ${a.toFixed(1)} ${b.toFixed(1)})" text-anchor="middle" dy=".36em" font-family="DM Mono" font-weight="500" font-size="${(size/100*s*.62).toFixed(1)}" fill="${f}">${t}</text>`)},
+    words(x,y,z,t,size,f){if(skip())return;const[a,b]=P(x,y,z);seg.push(`<text transform="matrix(${K} .5 0 1 ${a.toFixed(1)} ${b.toFixed(1)})" text-anchor="middle" dy=".36em" font-family="DM Mono" font-weight="500" font-size="${(size/100*s*.62).toFixed(1)}" fill="${f}">${t}</text>`)},
     shape(x,y,z,p,f){poly(p.map(([u,v])=>[x+u,y+v,z]),f)},
-    card(x,y,z,rank,suit,red,cw,ch){const ink=red?'#e0304f':C.navy,d=.05;D.under(x-cw/2,x+cw/2,y,y+ch,z-d,z);faces(x-cw/2,x+cw/2,y,y+ch,z-d,z).forEach((q,i)=>poly(q,mix(C.navy,C.warm,[1,.94,.6][i])));D.edges(x-cw/2,x+cw/2,y,y+ch,z-d,z,C.warm,.7);
-      if(rank){D.words(x-.07,y+ch-.15,z,rank,40,ink);D.shape(x+.04,y+.18,z,suit(.26),ink)}else D.shape(x,y+ch/2,z,suit(cw*.9),ink)},
-    back(x,y,z,cw,ch){const d=.05;D.box(x-cw/2,x+cw/2,y,y+ch,z-d,z,C.pink,{f:[.7,.42,.25]});D.shape(x,y+ch/2,z,[[0,ch*.28],[cw*.26,0],[0,-ch*.28],[-cw*.26,0]],mix(C.pink,'#ffffff',.6))},
-    stack(x,y,z,n,c,r=.115,h=.085){for(let i=0;i<n;i++)D.box(x-r,x+r,y+i*h,y+(i+1)*h-.006,z-r,z+r,c,{f:[.65,.45,.28],k:.75})},
+    card(x,y,z,rank,suit,red,cw,ch){D.part('card',()=>{const ink=red?'#e0304f':C.navy,d=.05;D.under(x-cw/2,x+cw/2,y,y+ch,z-d,z);faces(x-cw/2,x+cw/2,y,y+ch,z-d,z).forEach((q,i)=>poly(q,mix(C.navy,C.warm,[1,.94,.6][i])));D.edges(x-cw/2,x+cw/2,y,y+ch,z-d,z,C.warm,.7);
+      if(rank){D.words(x-.07,y+ch-.15,z,rank,40,ink);D.shape(x+.04,y+.18,z,suit(.26),ink)}else D.shape(x,y+ch/2,z,suit(cw*.9),ink)})},
+    back(x,y,z,cw,ch){D.part('card',()=>{const d=.05;D.box(x-cw/2,x+cw/2,y,y+ch,z-d,z,C.pink,{f:[.7,.42,.25]});D.shape(x,y+ch/2,z,[[0,ch*.28],[cw*.26,0],[0,-ch*.28],[-cw*.26,0]],mix(C.pink,'#ffffff',.6))})},
+    stack(x,y,z,n,c,r=.115,h=.085){D.part('stack',()=>{for(let i=0;i<n;i++)D.box(x-r,x+r,y+i*h,y+(i+1)*h-.006,z-r,z+r,c,{f:[.65,.45,.28],k:.75})})},
     glass(x0,x1,y0,y1,z0,z1,c){const f=faces(x0,x1,y0,y1,z0,z1);poly(f[1],c,.16);poly(f[2],c,.1);D.edges(x0,x1,y0,y1,z0,z1,c,1,1);if(big)line([[x0+.1,y1-.12,z1],[x0+.1,y0+.35,z1]],'#ffffff',1.1,.75)},
   };
-  const go=()=>{seg=[];under=lit=hot='';bb=[1e9,1e9,-1e9,-1e9];DRAW[name](D)};
+  const go=()=>{seg=[];under=lit=hot='';count=0;bb=[1e9,1e9,-1e9,-1e9];DRAW[name](D)};
   go();const[a,b,c,d]=bb,k=Math.min((256-2*pad)/(c-a),(256-2*pad)/(d-b));s*=k;ox=128-(a+c)/2*k;oy=128-(b+d)/2*k;go();
+  if(only!==null){on=only;go()}
   const id='n'+uid++;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="${px}" height="${px}">${big?`<defs><filter id="${id}" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6"/></filter></defs>`:''}${under}${big?`<g filter="url(#${id})" opacity=".55">${lit}</g>`:''}${seg.join('')}${big&&hot?`<g filter="url(#${id})" opacity=".45">${hot}</g>`:''}</svg>`;
 }

@@ -404,7 +404,7 @@ impl Daily {
         let mut pressed = None;
         labels::title(ui, places, "Place your bet");
         let faces = CHIPS.map(|v| (thousands(v), format!("{v} chip")));
-        let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &faces[i].0, name: &faces[i].1 });
+        let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &faces[i].0, name: &faces[i].1, near: rack::near(u64::from(answer.chips).saturating_sub(n.into()), CHIPS[i]) });
         if let Some(rack::Racked::Pick(i) | rack::Racked::Again(i)) = rack::rack(ui, places, &mut self.felt.scene, &chips, if self.up { self.chip } else { usize::MAX }, open) {
             pressed = Some(Press::Chip(i));
         }

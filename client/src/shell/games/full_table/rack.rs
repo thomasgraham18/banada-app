@@ -10,6 +10,7 @@ use super::{
     draw::{self, ink, rgb, rgba, Xf},
     keys,
     labels::{mono, sans},
+    lock,
     motion,
     places::{Move, Places},
     Scene,
@@ -157,6 +158,13 @@ pub(in crate::shell::games) struct RackChip<'a> {
     pub label: &'a str,
     /// "60M chip"; ", picked" is added to the picked one's.
     pub name: &'a str,
+    /// How much of its price is left to bet: under 1 it can't be afforded.
+    pub near: f32,
+}
+
+/// How much of a chip worth `price` the `left` chips are.
+pub(in crate::shell::games) fn near(left: u64, price: u32) -> f32 {
+    (left as f64 / f64::from(price.max(1))) as f32
 }
 
 /// What was done with the rack.
@@ -193,22 +201,28 @@ fn kbd(painter: &egui::Painter, places: &Places, c: Pos2, words: &str, color: Co
 
 /// The chips of the rack, and what was done with one by the pointer or by its
 /// number. `picked`: the one lifted (none: any number past the last).
+/// One that can't be afforded only shakes.
 pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &mut Scene, chips_shown: &[RackChip], picked: usize, enabled: bool) -> Option<Racked> {
     let mut clicked = None;
     scene.faces = chips_shown.iter().map(|c| c.label.to_owned()).collect();
     for (i, chip) in chips_shown.iter().enumerate() {
         let d = places.len(places.rack_d);
         let centre = places.at(places.rack_chip(i));
-        let on = i == picked;
-        let name = if on { format!("{}, picked", chip.name) } else { chip.name.to_owned() };
+        let shut = chip.near < 1.0;
+        let free = scene.locks.step(i, chip.near, scene.now, scene.moves);
+        let on = i == picked && !shut;
+        let name = if shut { format!("{}, not enough shells yet", chip.name) } else if on { format!("{}, picked", chip.name) } else { chip.name.to_owned() };
         let round = Rect::from_center_size(centre, Vec2::splat(d));
         let response = press(ui, id(("chip", i)), round, &name, enabled);
         // Only the chip itself is it, not its square's corners.
         let near = |p: Option<Pos2>| p.is_none_or(|p| p.distance(centre) <= d / 2.0 + 1.0);
         let over = enabled && response.hovered() && near(response.hover_pos());
+        let shows = over || response.has_focus();
+        let peek = scene.motion.glide(motion::key("peek", i), pos2(if shows { 1.0 } else { 0.0 }, 0.0), 0.18, draw::EASE).x;
         let down = over && response.is_pointer_button_down_on();
         // The picked chip stands out of the rack; the small table's less.
         let (lift, scale) = match () {
+            _ if free < 1.0 => (0.0, 1.0),
             _ if on => places.pick((-12.0, 1.18), (-6.0, 1.14)),
             _ if down => (-2.0, 0.95),
             _ if over => (-6.0, 1.0),
@@ -216,7 +230,7 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
         };
         let at = scene.motion.glide(motion::key("rack", i), pos2(lift, scale), 0.16, LIFT);
         let mut shapes = Vec::new();
-        if on {
+        if on && free >= 1.0 {
             // A dark drop under it, then a glow of its own colour.
             let drop = centre + vec2(0.0, places.len(10.0));
             shapes.push(Shape::from(Shadow { offset: [0, 0], blur: places.len(8.0).min(255.0) as u8, spread: 0, color: Color32::from_black_alpha(160) }.as_shape(Rect::from_center_size(drop, Vec2::splat(d * 0.86)), d)));
@@ -225,17 +239,30 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
                 shapes.push(Shape::from(glow.as_shape(Rect::from_center_size(centre, Vec2::splat(d * 0.94)), d)));
             }
         }
-        shapes.extend(chips::face(ui.painter(), scene.look.chips, centre, d, i, chip.label));
+        let shaken = scene.motion.shake(motion::key("locked", i));
+        let alpha = if enabled { 1.0 } else { 0.3 };
+        if free < 1.0 {
+            scene.motion.busy_until(if free > 0.0 || !shut { scene.now + 0.1 } else { 0.0 });
+            let mut painter = ui.painter().clone();
+            painter.multiply_opacity(alpha);
+            let c = centre + vec2(places.len(shaken), 0.0);
+            lock::Shut { set: scene.look.chips, chip: i, words: chip.label, c, d, near: chip.near, free, peek }.paint(&painter);
+        } else {
+            shapes.extend(chips::face(ui.painter(), scene.look.chips, centre, d, i, chip.label));
+        }
         if response.has_focus() {
             shapes.push(draw::closed(draw::ellipse(centre, d / 2.0 + places.len(4.0), d / 2.0 + places.len(4.0)), places.len(2.0), FOCUS));
         }
-        let alpha = if enabled { 1.0 } else { 0.3 };
         draw::paint(ui.painter(), shapes, Xf { scale: Vec2::splat(at.y), shift: vec2(0.0, places.len(at.x)), alpha, ..Xf::about(centre) });
         if enabled {
-            kbd(ui.painter(), places, centre + vec2(0.0, d / 2.0 + places.len(places.pick(5.5, 3.0))), &(i + 1).to_string(), ink::BODY, ink::GROUND);
+            kbd(ui.painter(), places, centre + vec2(0.0, d / 2.0 + places.len(places.pick(5.5, 3.0))), &(i + 1).to_string(), if shut { ink::BODY.gamma_multiply(0.4) } else { ink::BODY }, ink::GROUND);
         }
         let key = NUMBERS.get(i).and_then(|&n| enabled.then(|| number_typed(ui, n)).flatten());
         if key.is_some() || response.clicked() && enabled && near(response.interact_pointer_pos()) {
+            if shut {
+                scene.motion.nudge(motion::key("locked", i));
+                continue;
+            }
             clicked = Some(match key {
                 Some(Some(side)) => Racked::Side(i, side),
                 Some(None) if on => Racked::Again(i),

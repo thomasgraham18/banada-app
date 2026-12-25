@@ -1,18 +1,24 @@
-//! "Click here": a neon green glow round the thing to press, and a big green
-//! arrow at it. Whoever runs a tutorial says which keys are wanted this frame
+//! "Click here": a thin mint outline round the thing to press, and two
+//! chevrons of loose neon cubes hopping at it. Whoever runs a tutorial says which keys are wanted this frame
 //! ([`want`]); a widget that can be one of them says where it is ([`mark`]),
 //! so the two never drift apart, at any window size or scroll.
 
 use eframe::egui::{self, pos2, vec2, Align, Color32, Context, Id, LayerId, Order, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2};
 
-/// How long the arrow is, and how wide its head, in a full-sized window.
-const LONG: f32 = 66.0;
-const WIDE: f32 = 58.0;
+/// One cube's step, and so how long and wide the chevrons are, in a
+/// full-sized window.
+const CUBE: f32 = 9.5;
+const LONG: f32 = 6.0 * CUBE;
+const WIDE: f32 = 5.0 * CUBE;
 /// Between the arrow's tip and the thing.
 const GAP: f32 = 12.0;
 /// How far the arrow dips toward the thing, and how long one dip takes.
 const BOB: f32 = 10.0;
 const BEAT: f64 = 0.9;
+/// It hops this long, then stands still and a little dimmer.
+const HOPS: f64 = 6.0 * BEAT;
+/// What a page leaves free beside a thing for the arrow to stand in.
+pub const ROOM: f32 = LONG + BOB + GAP;
 
 /// Which side of the thing the arrow stands on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -35,12 +41,12 @@ impl Side {
     }
 }
 
-/// The green: bright on the dark themes, deep enough to read on snow.
-pub fn green() -> Color32 {
+/// Mint on the dark themes, deep enough to read on snow.
+fn tint() -> Color32 {
     if crate::look().glow > 0.0 {
-        Color32::from_rgb(0x39, 0xff, 0x14)
+        crate::tokens::MINT
     } else {
-        Color32::from_rgb(0x0b, 0x8a, 0x1f)
+        Color32::from_rgb(0x0a, 0x7a, 0x5e)
     }
 }
 
@@ -51,8 +57,28 @@ struct Wanted {
     moves: bool,
     /// Already pointed at this frame: one arrow to a key.
     shown: Vec<&'static str>,
-    /// Already brought into view once.
-    scrolled: Vec<&'static str>,
+    /// Where each was last, and what showed of its page then. The first of the
+    /// two is as it was when it was last brought into view.
+    placed: Vec<Placed>,
+    /// When each was first pointed at.
+    since: Vec<(&'static str, f64)>,
+}
+
+#[derive(Clone, Copy)]
+struct Placed {
+    key: &'static str,
+    brought: Option<(Rect, Vec2)>,
+    rect: Rect,
+    clip: Rect,
+}
+
+/// Where `key` was last drawn, and what shows of the page it is on: for a
+/// test that it can be seen.
+pub fn last(ctx: &Context, key: &str) -> Option<(Rect, Rect)> {
+    ctx.data_mut(|d| {
+        let wanted: &mut Wanted = d.get_temp_mut_or_default(store());
+        wanted.placed.iter().find(|p| p.key == key).map(|p| (p.rect, p.clip))
+    })
 }
 
 fn store() -> Id {
@@ -67,7 +93,8 @@ pub fn want(ctx: &Context, keys: &[&'static str], moves: bool) {
         (wanted.pass, wanted.moves) = (pass, moves);
         wanted.keys = keys.to_vec();
         wanted.shown.clear();
-        wanted.scrolled.retain(|k| keys.contains(k));
+        wanted.placed.retain(|p| keys.contains(&p.key));
+        wanted.since.retain(|(k, _)| keys.contains(k));
     });
 }
 
@@ -84,20 +111,42 @@ pub fn wanted(ctx: &Context, key: &str) -> bool {
 /// `rect` is where `key` is. Glows and gets the arrow if it is wanted now;
 /// `side` is where the arrow would rather stand.
 pub fn mark(ui: &Ui, key: &'static str, rect: Rect, side: Side) {
+    point(ui, key, rect, Some(side));
+}
+
+/// The outline alone, where an arrow on any side would lie on words.
+pub fn outline(ui: &Ui, key: &'static str, rect: Rect) {
+    point(ui, key, rect, None);
+}
+
+fn point(ui: &Ui, key: &'static str, rect: Rect, side: Option<Side>) {
     let ctx = ui.ctx();
     let pass = ctx.cumulative_pass_nr();
-    let Some((moves, scroll)) = ctx.data_mut(|d| {
+    let now = ui.input(|i| i.time);
+    let Some((moves, scroll, since)) = ctx.data_mut(|d| {
         let wanted: &mut Wanted = d.get_temp_mut_or_default(store());
         if wanted.pass != pass || !wanted.keys.contains(&key) || wanted.shown.contains(&key) {
             return None;
         }
         wanted.shown.push(key);
-        let hidden = !ui.clip_rect().expand(1.0).contains_rect(rect);
-        let scroll = hidden && !wanted.scrolled.contains(&key);
-        if scroll {
-            wanted.scrolled.push(key);
-        }
-        Some((wanted.moves, scroll))
+        // Brought into view once, and again only if it is hidden because the
+        // room for the page changed (the window, or Mr. Walrus's strip under
+        // it). A player who scrolls away is left alone.
+        let clip = ui.clip_rect();
+        let hidden = !clip.expand(1.0).contains_rect(rect);
+        let brought = wanted.placed.iter().find(|p| p.key == key).and_then(|p| p.brought);
+        let scroll = hidden && brought.is_none_or(|(was, size)| was != clip || size != rect.size());
+        let brought = if scroll { Some((clip, rect.size())) } else { brought };
+        wanted.placed.retain(|p| p.key != key);
+        wanted.placed.push(Placed { key, brought, rect, clip });
+        let since = match wanted.since.iter().find(|s| s.0 == key) {
+            Some(&(_, at)) => at,
+            None => {
+                wanted.since.push((key, now));
+                now
+            }
+        };
+        Some((wanted.moves, scroll, since))
     }) else {
         return;
     };
@@ -108,28 +157,31 @@ pub fn mark(ui: &Ui, key: &'static str, rect: Rect, side: Side) {
     if scroll {
         ui.scroll_to_rect(rect, Some(Align::Center));
     }
-    let moves = moves && crate::smooth::watched(ctx);
+    let calm = now - since >= HOPS;
+    let moves = moves && !calm && crate::smooth::watched(ctx);
     if moves {
         crate::smooth::next(ctx);
     }
-    let time = ui.input(|i| i.time);
-    let beat = if moves { (0.5 - 0.5 * (time / BEAT * std::f64::consts::TAU).cos()) as f32 } else { 1.0 };
+    // 0 at the top of a hop, 1 at rest against the thing.
+    let beat = if moves { (0.5 - 0.5 * ((now - since) / BEAT * std::f64::consts::TAU).cos()) as f32 } else { 1.0 };
+    let lit = if calm { 0.75 } else { 1.0 };
     let screen = ctx.content_rect();
     let painter = ctx.layer_painter(LayerId::new(Order::Foreground, store()));
     let k = (screen.height() / 900.0).clamp(0.75, 1.0);
     let seen = ui.clip_rect().intersect(screen);
 
     if seen.intersects(rect) {
-        glow(&painter, rect.intersect(seen).expand(4.0), beat);
-        let side = place(rect, screen, side, (LONG + BOB + GAP) * k);
+        glow(&painter, rect.intersect(seen).expand(4.0), lit);
+        let Some(side) = side else { return };
+        let side = place(rect, screen, side, ROOM * k);
         let tip = edge(rect.expand(4.0), side) + side.out() * (GAP * k + BOB * k * (1.0 - beat));
-        arrow(&painter, tip, side, k);
+        chevrons(&painter, tip, side, k, lit);
     } else {
         // Scrolled out of sight: at the edge of what shows, pointing after it.
         let side = if rect.center().y > seen.center().y { Side::Above } else { Side::Below };
         let x = rect.center().x.clamp(seen.left() + WIDE, (seen.right() - WIDE).max(seen.left() + WIDE));
         let y = if side == Side::Above { seen.bottom() - GAP } else { seen.top() + GAP };
-        arrow(&painter, pos2(x, y) + side.out() * BOB * k * (1.0 - beat), side, k);
+        chevrons(&painter, pos2(x, y) + side.out() * BOB * k * (1.0 - beat), side, k, lit);
     }
 }
 
@@ -165,34 +217,50 @@ fn edge(rect: Rect, side: Side) -> Pos2 {
     }
 }
 
-fn glow(painter: &egui::Painter, rect: Rect, beat: f32) {
-    let color = green();
+fn glow(painter: &egui::Painter, rect: Rect, lit: f32) {
+    let color = tint().gamma_multiply(lit);
     let corner = 10.0_f32.min(rect.height() / 2.0);
-    for i in 1..=8 {
-        let d = i as f32 * 2.0;
-        let alpha = (0.34 * (1.0 - i as f32 / 9.0)) * (0.45 + 0.55 * beat);
-        painter.rect_stroke(rect.expand(d), corner + d, Stroke::new(2.0, color.gamma_multiply(alpha)), StrokeKind::Middle);
+    for (wide, alpha) in [(7.0, 0.10), (4.0, 0.22)] {
+        painter.rect_stroke(rect.expand(1.0), corner, Stroke::new(wide, color.gamma_multiply(alpha)), StrokeKind::Middle);
     }
-    painter.rect_filled(rect, corner, color.gamma_multiply(0.06 + 0.08 * beat));
-    painter.rect_stroke(rect, corner, Stroke::new(3.0, color), StrokeKind::Outside);
+    painter.rect_stroke(rect.expand(1.0), corner, Stroke::new(1.5, color), StrokeKind::Middle);
 }
 
-/// A fat arrow with its point at `tip`, coming from `side`.
-fn arrow(painter: &egui::Painter, tip: Pos2, side: Side, k: f32) {
+/// Two chevrons of loose cubes, the far one dimmer, the near one's point at
+/// `tip`, coming from `side`.
+fn chevrons(painter: &egui::Painter, tip: Pos2, side: Side, k: f32, lit: f32) {
     let out = side.out();
     let across = vec2(-out.y, out.x);
-    let at = |along: f32, off: f32| tip + out * (along * k) + across * (off * k);
-    let (neck, half, stem) = (LONG * 0.5, WIDE / 2.0, WIDE * 0.22);
-    let head = vec![tip, at(neck, half), at(neck, -half)];
-    let shaft = vec![at(neck - 1.0, stem), at(LONG, stem), at(LONG, -stem), at(neck - 1.0, -stem)];
-    let outline = vec![tip, at(neck, half), at(neck, stem), at(LONG, stem), at(LONG, -stem), at(neck, -stem), at(neck, -half)];
-    // A dark rim keeps it readable over anything.
-    painter.add(Shape::closed_line(outline.clone(), Stroke::new(8.0 * k, crate::look().ground)));
-    for i in [3.0, 2.0, 1.0] {
-        painter.add(Shape::closed_line(outline.clone(), Stroke::new((8.0 + i * 5.0) * k, green().gamma_multiply(0.07))));
+    let size = CUBE * k;
+    let ground = crate::look().ground;
+    let color = tint();
+    let mix = |t: f32| {
+        let m = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u8;
+        Color32::from_rgb(m(ground.r(), color.r()), m(ground.g(), color.g()), m(ground.b(), color.b()))
+    };
+    let face = size * 0.78;
+    // How far a cube's sides reach back, up and to the right.
+    let e = vec2(size * 0.32, -size * 0.32);
+    // (steps from the tip, steps across), and how brightly each is lit.
+    let chevron = |from: i32, lit: f32| [(from, 0, lit), (from + 1, -1, lit), (from + 1, 1, lit), (from + 2, -2, lit), (from + 2, 2, lit)];
+    let cubes: Vec<(Rect, f32)> = chevron(0, lit)
+        .into_iter()
+        .chain(chevron(3, lit * 0.5))
+        .map(|(a, s, lit)| (Rect::from_center_size(tip + out * ((a as f32 + 0.5) * size) + across * (s as f32 * size), Vec2::splat(face)), lit))
+        .collect();
+    for &(r, lit) in &cubes {
+        painter.rect_stroke(r.translate(e * 0.5).expand(size * 0.25), 4.0, Stroke::new(size * 0.6, color.gamma_multiply(0.05 * lit)), StrokeKind::Middle);
     }
-    painter.add(Shape::convex_polygon(head, green(), Stroke::NONE));
-    painter.add(Shape::convex_polygon(shaft, green(), Stroke::NONE));
+    // The sides first: every front face stands before every side.
+    for &(r, lit) in &cubes {
+        let line = Stroke::new(1.3 * k, mix(0.9 * lit));
+        painter.add(Shape::convex_polygon(vec![r.left_top(), r.left_top() + e, r.right_top() + e, r.right_top()], mix(0.42 * lit), line));
+        painter.add(Shape::convex_polygon(vec![r.right_top(), r.right_top() + e, r.right_bottom() + e, r.right_bottom()], mix(0.12 * lit), line));
+    }
+    for &(r, lit) in &cubes {
+        painter.rect_filled(r, 0.0, mix(0.34 * lit));
+        painter.rect_stroke(r, 0.0, Stroke::new(2.0 * k, mix(lit)), StrokeKind::Middle);
+    }
 }
 
 #[cfg(test)]
