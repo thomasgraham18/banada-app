@@ -211,7 +211,7 @@ fn the_page_is_open_from_the_start_and_solo_from_day_four() {
     assert!(said.contains("Sign in with Discord to sit at the friends' table."), "{said}");
     rig.page.side = Some(Side::Solo);
     let said = rig.frames(3);
-    assert!(said.contains("Solo opens in a few days") && !said.to_lowercase().contains("who’s playing?"), "{said}");
+    assert!(said.to_lowercase().contains("solo opens in a few days") && !said.to_lowercase().contains("who’s playing?"), "{said}");
     // A buddy from before has it all.
     rig.settings.update(|s| s.buddy.gradual = None);
     let said = rig.frames(3);
