@@ -311,7 +311,7 @@ fn heap(painter: &Painter, rect: Rect) {
 }
 
 /// A board with its point to the right.
-fn board(rect: Rect) -> Vec<Pos2> {
+pub(super) fn board(rect: Rect) -> Vec<Pos2> {
     let (r, point) = (rect.height() * 0.09, rect.height() * POINT);
     let shoulder = rect.right() - point;
     vec![
@@ -337,8 +337,9 @@ struct Light {
     chosen: f32,
 }
 
-/// A sign's board, picture and words.
-fn paint_sign(painter: &Painter, post: &Post, rect: Rect, sign: &Sign, light: Light, dressed: Option<&kit::buddy::Dressed>, framed: bool) {
+/// A sign's board, picture and words. `frame`: the one around its words, and
+/// the time that moves it.
+fn paint_sign(painter: &Painter, post: &Post, rect: Rect, sign: &Sign, light: Light, dressed: Option<&kit::buddy::Dressed>, frame: Option<(kit::Item, Option<f64>)>) {
     let look = kit::look();
     let s = &post.sizes;
     // The night's own blue in every theme; by day a white board.
@@ -370,18 +371,31 @@ fn paint_sign(painter: &Painter, post: &Post, rect: Rect, sign: &Sign, light: Li
     if !post.folded {
         let color = look.text_body.lerp_to_gamma(look.text, (0.35 + light.hover + light.chosen).min(1.0));
         let mut from = art.right() + if high < 50.0 { 6.0 } else { 9.0 };
-        from += if framed { 7.0 } else { 0.0 };
         let room = rect.right() - high * POINT * 0.6 - from;
-        let font = kit::text_strong((s.text * shrunk).max(12.0));
-        let words = paint::text_elided(painter, pos2(from, rect.center().y), &sign.label, font, color, room);
-        if framed {
-            super::games::name_frame(painter, words);
+        if let Some((frame, time)) = frame {
+            // A frame has an edge of its own, so it may come a little closer.
+            from -= 4.0;
+            let tag = kit::tag_frame::Tag::fitted(painter, frame, &sign.label, vec2(room + 4.0, high * 0.8));
+            tag.paint(painter, pos2(from, rect.center().y - tag.size().y / 2.0), time);
+        } else {
+            let font = kit::text_strong((s.text * shrunk).max(12.0));
+            paint::text_elided(painter, pos2(from, rect.center().y), &sign.label, font, color, room);
         }
     }
     if sign.count > 0 {
         let corner = if post.folded { rect.right_top() + vec2(-10.0, 3.0) } else { rect.right_top() + vec2(-high * 0.52, 2.0) };
         badge(painter, corner, sign.count);
     }
+}
+
+/// The time that moves a name tag frame; asks for its next picture, a few
+/// times a second. `None`: nothing should move.
+pub(super) fn frame_time(ui: &egui::Ui, moves: bool) -> Option<f64> {
+    if !moves || !kit::smooth::watched(ui.ctx()) {
+        return None;
+    }
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(125));
+    Some((ui.input(|i| i.time) * 8.0).floor() / 8.0)
 }
 
 /// How many, in a red spot.
@@ -405,7 +419,7 @@ pub fn paint_still(painter: &Painter, area: Rect, window: Vec2, signs: &[Sign], 
         dim.set_opacity(0.35 + 0.65 * on);
         // The one being lit flares.
         let chosen = if sign.page == Page::Home { on } else { on * (1.0 - on) * 4.0 };
-        paint_sign(&dim, &post, *rect, sign, Light { hover: 0.0, chosen }, Some(dressed), false);
+        paint_sign(&dim, &post, *rect, sign, Light { hover: 0.0, chosen }, Some(dressed), None);
     }
 }
 
@@ -522,7 +536,7 @@ impl App {
         let mut nav = None;
         let here = self.under(self.page);
         let dressed = buddy::of(self.settings.get());
-        let framed = self.games.igloo.get().uses(kit::Item::TagFrame);
+        let frame = self.games.name_tag(self.page).map(|frame| (frame, frame_time(ui, self.buddy.moves())));
         for (sign, rect) in signs.iter().zip(&post.signs) {
             let rect = rect.translate(vec2(0.0, down));
             let under = self.under(sign.page);
@@ -531,7 +545,7 @@ impl App {
             let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), FADE);
             let chosen = ui.ctx().animate_bool_with_time(response.id.with("chosen"), under == here, FADE * 1.5);
             let shown = rect.translate(vec2(if post.folded { 0.0 } else { 5.0 * hover }, 0.0));
-            paint_sign(ui.painter(), post, shown, sign, Light { hover, chosen }, Some(&dressed), framed && sign.art == Art::Head);
+            paint_sign(ui.painter(), post, shown, sign, Light { hover, chosen }, Some(&dressed), frame.filter(|_| sign.art == Art::Head));
             if response.has_focus() {
                 kit::notch::focus_outline(ui, &board(shown.expand(4.0)));
             }

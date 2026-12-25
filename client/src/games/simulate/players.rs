@@ -697,7 +697,7 @@ impl Player {
         if self.opened.1 {
             let today = date(day);
             for (slot, item) in self.items.iter_mut().zip(Item::ALL.iter()) {
-                if market::released(*item, &today) {
+                if market::released(*item, &today) && !market::retired(*item) {
                     first(slot, market::price(*item).into());
                 }
             }

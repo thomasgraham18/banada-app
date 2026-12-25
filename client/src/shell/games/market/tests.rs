@@ -1,75 +1,199 @@
-use super::*;
-use crate::services::{notify::Notifications, village::Village};
+use banada_core::{
+    manifest::Sha256,
+    stall::{Picture, Place},
+    village::{Goal, Project},
+};
+use banada_ui::{chip_sets::ChipSet, decks::Deck};
 
-fn fits(what: &str, tab: Tab, item: Option<Item>, trying: Option<u8>, month: &str, set: impl Fn(&mut IglooSave)) {
-    let mut settings = crate::shell::games::tests::settings();
-    settings.update(|s| (s.buddy.name, s.buddy.days) = ("Bartholomew Snowdrop".into(), 40));
-    let mut igloo = Igloo::open(None, "x");
-    igloo.update(|s| set(s));
-    let (mut notes, mut village) = (Notifications::default(), Village::default());
-    let mut market = Market { tab, looking_at: item, trying, month: Some(month.into()), ..Default::default() };
-    crate::shell::sizes::fits(what, |ui| {
-        let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: true, village: &mut village };
-        market.show(ui, &mut desk, &Default::default());
-    });
+use super::{told::{Act, Deed}, *};
+use crate::{
+    games::stall as own_things,
+    services::{notify::Notifications, settings::SettingsStore, stall::Entry, village::Village},
+};
+
+/// A name as long as a buddy may have.
+const LONG: &str = "Bartholomew Snowdrop";
+
+struct Rig {
+    settings: SettingsStore,
+    igloo: Igloo,
+    notes: Notifications,
+    village: Village,
+    shelf: Shelf,
 }
 
+impl Rig {
+    fn new(set: impl Fn(&mut IglooSave)) -> Rig {
+        let mut settings = crate::shell::games::tests::settings();
+        settings.update(|s| (s.buddy.name, s.buddy.days) = (LONG.into(), 40));
+        let mut igloo = Igloo::open(None, "x");
+        igloo.update(|s| set(s));
+        Rig { settings, igloo, notes: Notifications::default(), village: Village::default(), shelf: Shelf::default() }
+    }
+
+    fn desk(&mut self) -> (Desk<'_>, &Shelf) {
+        (Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true, village: &mut self.village }, &self.shelf)
+    }
+
+    fn fits(&mut self, what: &str, mut market: Market) {
+        crate::shell::sizes::fits(what, |ui| {
+            let (mut desk, shelf) = self.desk();
+            market.show(ui, &mut desk, shelf);
+        });
+    }
+}
+
+fn at(tab: Tab, pick: Option<Pick>, month: &str) -> Market {
+    Market { tab, pick, month: Some(month.into()), ..Default::default() }
+}
+
+/// Everything there is, and shells for the rest.
 fn everything(s: &mut IglooSave) {
     s.shells = Shells::PURSE;
     s.owned = Item::ALL.to_vec();
     s.out = Item::ALL.to_vec();
+    (s.decks, s.deck) = (Deck::ALL.to_vec(), Some(Deck::Campfire));
+    (s.chip_sets, s.chip_set) = (ChipSet::ALL.to_vec(), Some(ChipSet::Campfire));
+    crate::games::village::test_everything(&mut s.village);
+    s.village.built = Project::ALL.to_vec();
+    s.village.raised = Goal::ALL.to_vec();
+    s.today.wished = true;
+    s.village.last_wish = Some(0);
+    for thing in Thing::all() {
+        s.finishes.insert(thing.key(), finishes::Finished { best: 2, shown: 1 });
+    }
 }
 
 #[test]
-fn what_is_for_sale_fits_every_window() {
+fn every_tab_fits_every_window_with_nothing_bought() {
     for tab in Tab::ALL {
-        fits(&format!("{} with nothing", tab.label()), tab, None, None, "2027-03", |s| s.shells = 0u32.into());
+        Rig::new(|s| s.shells = 0u32.into()).fits(&format!("{tab:?} with nothing"), at(tab, None, "2027-03"));
     }
 }
 
 #[test]
-fn what_is_owned_fits_every_window() {
-    fits("a finish tried on", Tab::Corner, Some(Item::Snowman), Some(1), "2026-12", everything);
-    fits("the floe's colours", Tab::Games, Some(Item::FloeColours), None, "2027-03", everything);
-    fits("something worn", Tab::Wear, Some(Item::Earmuffs), None, "2027-03", everything);
-}
-
-#[test]
-fn the_card_decks_fit_every_window() {
-    use banada_ui::decks::Deck;
-
-    for (what, deck, have) in [("a deck to buy", Some(Deck::BuddyCourt), false), ("a deck in use", Some(Deck::Campfire), true), ("the plain cards", None, false)] {
-        let mut settings = crate::shell::games::tests::settings();
-        settings.update(|s| (s.buddy.name, s.buddy.days) = ("Bartholomew Snowdrop".into(), 40));
-        let mut igloo = Igloo::open(None, "x");
-        if have {
-            igloo.update(|s| (s.shells, s.decks, s.deck) = (Shells::PURSE, Deck::ALL.to_vec(), deck));
-        }
-        let (mut notes, mut village) = (Notifications::default(), Village::default());
-        let mut market = Market { on_cards: true, deck, ..Default::default() };
-        crate::shell::sizes::fits(what, |ui| {
-            let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: true, village: &mut village };
-            market.show(ui, &mut desk, &Default::default());
-        });
+fn every_tab_fits_every_window_with_everything_bought() {
+    for tab in Tab::ALL {
+        Rig::new(everything).fits(&format!("{tab:?} with everything"), at(tab, None, "2027-03"));
     }
 }
 
 #[test]
-fn the_chip_sets_fit_every_window() {
-    use banada_ui::chip_sets::ChipSet;
+fn what_is_looked_at_fits_every_window() {
+    let owned = [
+        ("something worn", Tab::Wear, Pick::Item(Item::Earmuffs)),
+        ("a name tag", Tab::Wear, Pick::Item(Item::FrameDragon)),
+        ("the floe's colours", Tab::Games, Pick::Item(Item::FloeColours)),
+        ("the wish of today", Tab::Together, Pick::Project(Project::Wish)),
+    ];
+    for (what, tab, pick) in owned {
+        Rig::new(everything).fits(what, at(tab, Some(pick), "2027-03"));
+    }
+    Rig::new(everything).fits("a finish tried on", Market { trying: Some(3), ..at(Tab::Corner, Some(Pick::Item(Item::Snowman)), "2026-12") });
+    let poor = [
+        ("a deck", Tab::Games, Pick::Deck(Some(Deck::BuddyCourt))),
+        ("a set of chips", Tab::Games, Pick::Chips(Some(ChipSet::Tactical))),
+        ("a pot", Tab::Together, Pick::Project(Project::GreatSpruce)),
+        ("a firework", Tab::Together, Pick::Once(banada_core::village::Once::Firework)),
+    ];
+    for (what, tab, pick) in poor {
+        Rig::new(|s| s.shells = 3u32.into()).fits(what, at(tab, Some(pick), "2027-03"));
+    }
+}
 
-    for (what, set, have) in [("a set to buy", Some(ChipSet::Tactical), false), ("a set in use", Some(ChipSet::Campfire), true), ("the plain chips", None, false)] {
-        let mut settings = crate::shell::games::tests::settings();
-        settings.update(|s| (s.buddy.name, s.buddy.days) = ("Bartholomew Snowdrop".into(), 40));
-        let mut igloo = Igloo::open(None, "x");
-        if have {
-            igloo.update(|s| (s.shells, s.chip_sets, s.chip_set) = (Shells::PURSE, ChipSet::ALL.to_vec(), set));
+/// One of the owner's own things, with as many words as it may have.
+fn sleigh() -> Entry {
+    let mut thing = own_things::tests::thing("sleigh", Place::Ground, 1);
+    thing.name = "The Extremely Long Sleigh Of Sams".into();
+    thing.about = "So long that it has to be parked in two goes, and the back half still says it was never told where the front half went. Ask Sam. Sam knows.".into();
+    thing.price = Shells::from(4_000_000_000u32);
+    thing.sha256 = Sha256::of_bytes(b"sleigh");
+    Entry { thing, picture: Some(std::sync::Arc::new(Picture { width: 64, height: 24, rgba: vec![255; 64 * 24 * 4] })) }
+}
+
+#[test]
+fn the_owners_own_things_fit_every_window() {
+    for shells in [0u32, u32::MAX] {
+        let mut rig = Rig::new(|s| s.shells = shells.into());
+        rig.shelf.entries.push(sleigh());
+        rig.fits("a long name and many words", at(Tab::New, Some(Pick::Stall("sleigh".into())), "2027-03"));
+    }
+}
+
+#[test]
+fn every_tab_has_two_rows_and_nothing_stands_in_two_slots() {
+    let mut rig = Rig::new(everything);
+    let shelf = Shelf::default();
+    let now = Now { today: "2027-03-10", week: rules::week_of("2027-03-10") };
+    let (desk, _) = rig.desk();
+    for tab in Tab::ALL {
+        let rows = pick::rows(tab, &desk, &shelf, now);
+        let all: Vec<&Pick> = rows.iter().flat_map(|r| &r.picks).collect();
+        assert!(rows.iter().all(|r| !r.picks.is_empty()) || tab == Tab::New, "{tab:?}");
+        for (i, pick) in all.iter().enumerate() {
+            assert!(!all[i + 1..].contains(pick), "{tab:?}: {pick:?} twice");
         }
-        let (mut notes, mut village) = (Notifications::default(), Village::default());
-        let mut market = Market { on_chips: true, chip_set: set, ..Default::default() };
-        crate::shell::sizes::fits(what, |ui| {
-            let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: true, village: &mut village };
-            market.show(ui, &mut desk, &Default::default());
-        });
+    }
+    // All that is sold or kept has a tab of its own, besides New.
+    let everywhere: Vec<Pick> = Tab::ALL[1..].iter().flat_map(|t| pick::rows(*t, &desk, &shelf, now)).flat_map(|r| r.picks).collect();
+    for item in Item::ALL.iter().filter(|i| rules::released(**i, now.today)) {
+        assert!(everywhere.contains(&Pick::Item(*item)), "{item:?} can't be found by whoever has it");
+    }
+}
+
+#[test]
+fn what_left_the_shop_is_only_there_for_whoever_has_it() {
+    let kept = [Item::TagFrame, Item::CardBacks, Item::IceChips, Item::FloeColours, Item::RunTrail];
+    let shelf = Shelf::default();
+    let now = Now { today: "2027-03-10", week: rules::week_of("2027-03-10") };
+    let there = |rig: &mut Rig| -> Vec<Pick> {
+        let (desk, _) = rig.desk();
+        Tab::ALL.iter().flat_map(|t| pick::rows(*t, &desk, &shelf, now)).flat_map(|r| r.picks).collect()
+    };
+    let without = there(&mut Rig::new(|_| {}));
+    assert!(kept.iter().all(|i| !without.contains(&Pick::Item(*i))));
+    let mut rig = Rig::new(|s| s.owned = kept.to_vec());
+    let with = there(&mut rig);
+    for item in kept {
+        let pick = Pick::Item(item);
+        assert!(with.contains(&pick));
+        let (mut desk, _) = rig.desk();
+        let told = told::of(&pick, &desk, &shelf, now, None, 0);
+        assert!(matches!(told.deed, Deed::Key { act: Act::Toggle, on: false, .. }), "{item:?} can be used");
+        Act::Toggle.go(&pick, &mut desk, &shelf, now);
+        assert!(desk.igloo.get().uses(item));
+    }
+}
+
+/// Pressing the button does what it says, for each kind of thing.
+#[test]
+fn the_button_buys_uses_and_puts_away() {
+    let mut rig = Rig::new(|s| s.shells = Shells::PURSE);
+    rig.shelf.entries.push(sleigh());
+    let shelf = rig.shelf.clone();
+    let today = "2027-03-10";
+    let kinds = [
+        Pick::Item(Item::Earmuffs),
+        Pick::Item(Item::Snowman),
+        Pick::Item(Item::FrameNightOps),
+        Pick::Decor(banada_core::village::Decor::Chair),
+        Pick::Deck(Some(Deck::Campfire)),
+        Pick::Chips(Some(ChipSet::Campfire)),
+        Pick::Stall("sleigh".into()),
+    ];
+    for pick in kinds {
+        let (mut desk, _) = rig.desk();
+        // A week it isn't resting.
+        let week = (0..4).map(|w| rules::week_of(today) + w).find(|week| pick.has(&desk, &shelf, Now { today, week: *week }) == pick::Has::No).unwrap();
+        let now = Now { today, week };
+        for (expected, after) in [(Act::Buy, pick::Has::InUse), (Act::Toggle, pick::Has::Yours), (Act::Toggle, pick::Has::InUse)] {
+            let act = match told::of(&pick, &desk, &shelf, now, None, 0).deed {
+                Deed::Go { act, enabled: true, .. } | Deed::Key { act, .. } => act,
+                _ => panic!("{pick:?} has no button"),
+            };
+            assert_eq!(act, expected, "{pick:?}");
+            act.go(&pick, &mut desk, &shelf, now);
+            assert_eq!(pick.has(&desk, &shelf, now), after, "{pick:?} after {expected:?}");
+        }
     }
 }

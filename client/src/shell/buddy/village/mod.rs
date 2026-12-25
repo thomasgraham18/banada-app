@@ -15,10 +15,10 @@ use banada_core::{song::Song, village::{Decor, Goal, Project}};
 use banada_ui::{
     self as kit,
     scene::{self, spots::Spot, Alive, Backdrop, Built, Dusting, Growth, Layout, Stage},
-    village_art::{self, Piece},
+    sticker::Sticker, wares,
     Item,
 };
-use eframe::egui::{self, vec2, Color32, Rect};
+use eframe::egui::{self, vec2, Rect};
 
 use super::{
     at_home::{AtDoor, Stand},
@@ -180,7 +180,7 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     };
     let shift = |at: egui::Pos2| at + frame.depth.at(at.y);
     view.backdrop.paint_alive(ui.painter(), layout, built, if awake { 1.0 } else { 0.35 }, &frame);
-    moon_finish(ui, layout, igloo, frame.depth.at(layout.scene.top()), time);
+    moon(ui, layout, igloo, frame.depth.at(layout.scene.top()), time);
 
     let (swing, swinging) = sites::bell(seen.friends.came_at());
     let painter = ui.painter().clone();
@@ -335,15 +335,12 @@ fn home_line(me: &lineup::Place, buddy: &str, awake: bool) -> String {
     }
 }
 
-/// The finish bought for the moon lies over the one in the sky.
-fn moon_finish(ui: &egui::Ui, layout: &Layout, igloo: &IglooSave, by: egui::Vec2, time: Option<f64>) {
-    let coat = crate::games::finishes::shown(&igloo.finishes, crate::games::finishes::Thing::Decor(Decor::Moon));
-    if coat == 0 || !igloo.village.uses(Decor::Moon) {
+/// The moon that was bought, where the sky's own light for it is, in its finish.
+fn moon(ui: &egui::Ui, layout: &Layout, igloo: &IglooSave, by: egui::Vec2, time: Option<f64>) {
+    if !igloo.village.uses(Decor::Moon) {
         return;
     }
     let middle = layout.scene.min + by + scene::MOON.to_vec2() * layout.scale;
-    kit::finish::paint(ui.painter(), coat, time, |painter| {
-        let k = layout.scale * 2.0;
-        village_art::paint_at(painter, Piece::Decor(Decor::Moon), middle + vec2(-1.0, 38.0) * k, k, Color32::TRANSPARENT, Default::default());
-    });
+    let coat = crate::games::finishes::shown(&igloo.finishes, crate::games::finishes::Thing::Decor(Decor::Moon));
+    kit::finish::paint(ui.painter(), coat, time, |painter| wares::paint_around(painter, Sticker::Moon, middle, 104.0 * layout.scale, 1.0));
 }

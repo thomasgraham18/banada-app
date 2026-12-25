@@ -26,7 +26,6 @@ mod pulse_view;
 mod purse;
 pub mod room;
 mod row;
-mod village;
 
 use banada_ui::tip::Tip as _;
 use banada_core::shells::Shells;
@@ -122,6 +121,12 @@ impl Desk<'_> {
 }
 
 impl Games {
+    /// The frame around the buddy's name on its sign: the one looked at in the
+    /// Snow Market (`here`: that page is open), or the one that is out.
+    pub fn name_tag(&self, here: Page) -> Option<Item> {
+        self.market.frame_looked_at().filter(|_| here == Page::SnowMarket).or_else(|| self.igloo.get().frame())
+    }
+
     /// The Snow Market opens at its Village tab next.
     pub fn show_village(&mut self) {
         self.market.show_village();
@@ -571,7 +576,7 @@ fn food(treat: Treat) -> Food {
 }
 
 pub use bricks::paint_ledger;
-pub use market::{name_frame, trail};
+pub use market::trail;
 pub use stall::{draw as draw_stall, fitted as fit_stall, on_hand as stall_on_hand, out_at_home as stall_at_home};
 
 /// The pages the buddy's things are on. The menu has a tile for each after
@@ -944,11 +949,6 @@ fn shimmer(ui: &egui::Ui, desk: &Desk) -> Option<f64> {
     (desk.moves && kit::smooth::watched(ui.ctx())).then(|| ui.input(|i| i.time))
 }
 
-/// Draw `thing` as it is in the player's igloo: in the finish that is on it.
-fn finished<R>(painter: &Painter, desk: &Desk, thing: Thing, time: Option<f64>, draw: impl FnOnce(&Painter) -> R) -> R {
-    kit::finish::paint(painter, finishes::shown(&desk.igloo.get().finishes, thing), time, draw)
-}
-
 /// Equal boxes in rows; `draw` gets each one's place.
 fn grid<T>(ui: &mut egui::Ui, items: &[T], min: f32, most: usize, height: f32, mut draw: impl FnMut(&mut egui::Ui, Rect, usize, &T)) {
     let width = ui.available_width();
@@ -1118,6 +1118,8 @@ mod tests {
                             market::buy(s, *item, week, "2030-01-15");
                         }
                     }
+                    // What left the shop is still there for whoever has it.
+                    s.owned.extend(Item::ALL.iter().filter(|i| market::retired(**i)));
                 });
                 assert_eq!(games.igloo.get().owned.len(), Item::ALL.len());
             }

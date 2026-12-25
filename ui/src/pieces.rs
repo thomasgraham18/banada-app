@@ -579,6 +579,79 @@ fn coral(ui: &mut Ui, size: Size, words: &str, enabled: bool, stretch: bool) -> 
     pointer(response, enabled).clicked()
 }
 
+/// The page's one main button where its place is fixed: coral on a thick edge
+/// it sinks onto, with an amount of shells if pressing it spends them.
+pub struct Go<'a> {
+    pub words: &'a str,
+    pub shells: Option<&'a str>,
+    /// Its name for screen readers.
+    pub name: &'a str,
+    pub enabled: bool,
+}
+
+impl Go<'_> {
+    /// How high it is with its edge, in units.
+    pub fn height(size: Size) -> f32 {
+        if size.narrow() { 60.0 } else { 66.0 }
+    }
+
+    /// With its top middle at `at`, at least `least` units wide and at most
+    /// `most`.
+    pub fn show(self, ui: &mut Ui, size: Size, at: Pos2, least: f32, most: f32) -> bool {
+        const EDGE: f32 = 6.0;
+        let (pad, units, gap) = if size.narrow() { (26.0, 19.0, 10.0) } else { (34.0, 22.0, 14.0) };
+        let enabled = self.enabled && ui.is_enabled();
+        let ground = look().ground;
+        let (cap_color, edge) = match enabled {
+            true => (pal::coral(), pal::coral().lerp_to_gamma(ground, 0.36)),
+            false => (pal::coral().lerp_to_gamma(ground, 0.38), pal::coral().lerp_to_gamma(ground, 0.6)),
+        };
+        let ink = pal::on_fill();
+        let shell = if self.shells.is_some() { size.fit(Pos2::ZERO).vec(32.0, 24.0) } else { Vec2::ZERO };
+        let between = if self.shells.is_some() { size.px(gap) * 2.0 } else { 0.0 };
+        let room = size.px(most - 2.0 * pad) - shell.x - between;
+        let lay = |units: f32| {
+            let font = size.font(mono_bold, units);
+            let words = ui.painter().layout_job(spaced_job(&self.words.to_uppercase(), font.clone(), ink, 0.08));
+            let amount = self.shells.map(|a| ui.painter().layout_job(spaced_job(a, font, ink, 0.08)));
+            let wide = words.size().x + amount.as_ref().map_or(0.0, |a| a.size().x);
+            (words, amount, wide)
+        };
+        let mut laid = lay(units);
+        if laid.2 > room {
+            laid = lay(units * room.max(1.0) / laid.2 * 0.97);
+        }
+        let (words, amount, text_wide) = laid;
+        let inside = text_wide + shell.x + between;
+        let wide = (inside + 2.0 * size.px(pad)).clamp(size.px(least), size.px(most).max(size.px(least)));
+        let cap = Rect::from_min_size(at - vec2(wide / 2.0, 0.0), vec2(wide, size.px(Go::height(size) - EDGE)));
+        let whole = Rect::from_min_max(cap.min, cap.max + vec2(0.0, size.px(EDGE)));
+        let response = ui.interact(whole, ui.scope_id().with(("go", self.words)), if enabled { Sense::click() } else { Sense::hover() });
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, self.name));
+        let sunk = if enabled { size.px(EDGE) * crate::feel::press(ui, &response).clamp(-0.2, 1.0) } else { 0.0 };
+        let hot = enabled && response.hovered();
+        let cap = cap.translate(vec2(0.0, sunk));
+        let round = size.px(15.0);
+        let painter = ui.painter();
+        if enabled {
+            shine(painter, size, whole, 15.0, pal::coral_glow(), if hot { (0.7, 32.0) } else { (0.5, 26.0) }, (0.0, 0.0));
+        }
+        painter.rect_filled(Rect::from_min_max(cap.min, whole.max), round, edge);
+        painter.rect_filled(cap, round, if hot { cap_color.lerp_to_gamma(Color32::WHITE, 0.08) } else { cap_color });
+        let mut x = cap.center().x - inside / 2.0;
+        let middle = cap.center().y;
+        painter.galley(pos2(x, middle - words.size().y / 2.0), words.clone(), ink);
+        if let Some(amount) = amount {
+            x += words.size().x + between / 2.0;
+            sticker::paint(painter, Rect::from_min_size(pos2(x, middle - shell.y / 2.0), shell), Sticker::Shell);
+            x += shell.x + between / 2.0;
+            painter.galley(pos2(x, middle - amount.size().y / 2.0), amount, ink);
+        }
+        focus_ring(painter, size, whole, &response);
+        pointer(response, enabled).clicked()
+    }
+}
+
 /// Words that are pressed, with no outline (`link`).
 pub struct Link<'a> {
     words: &'a str,
@@ -778,10 +851,20 @@ pub fn places_width(ui: &Ui, size: Size, names: &[(&str, Sticker)]) -> f32 {
 
 /// One of a few, side by side in an outline. The one newly pressed.
 pub fn choice(ui: &mut Ui, size: Size, names: &[&str], chosen: usize) -> Option<usize> {
-    let (pad, spacing) = if size.narrow() { (12.0, 0.02) } else { (18.0, 0.07) };
-    let strip = Strip { height: 42.0, radius: 13.0, pad: (pad, pad), gap: 0.0, picture: Vec2::ZERO, units: 15.0, spacing };
     let items: Vec<Item> = names.iter().map(|&name| Item { name, picture: None }).collect();
-    strip.show(ui, size, &items, chosen)
+    choice_strip(size).show(ui, size, &items, chosen)
+}
+
+fn choice_strip(size: Size) -> Strip {
+    let (pad, spacing) = if size.narrow() { (12.0, 0.02) } else { (18.0, 0.07) };
+    Strip { height: 42.0, radius: 13.0, pad: (pad, pad), gap: 0.0, picture: Vec2::ZERO, units: 15.0, spacing }
+}
+
+/// How wide `choice` is in one row.
+pub fn choice_width(ui: &Ui, size: Size, names: &[&str]) -> f32 {
+    let strip = choice_strip(size);
+    let words = |name: &&str| ui.painter().layout_job(spaced_job(&name.to_uppercase(), size.font(mono_bold, strip.units), Color32::PLACEHOLDER, strip.spacing)).size().x;
+    names.iter().map(|name| words(name) + 2.0 * size.px(strip.pad.0)).sum()
 }
 
 /// A search field as wide as there is room, with a cross to empty it. `hint`
