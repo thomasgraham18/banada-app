@@ -30,6 +30,7 @@ Semantic Versioning.
   Change name, Hats, How we met and All about under it. The old pop-up is gone.
 - The card also opens from the boards, a friend's buddy visiting you, the friends' tables and Game Night.
 - **New icons:** a neon block for each app, in its own colour. Banada is blue with an igloo, Banada Admin purple with a lookout tower, Banada Panel orange with a server.
+  It stands in the corner of each window too.
 
 ### Fixed
 - The results line above the Igloo 21 table shows your last five and no longer runs into "You win" or "You lose".
