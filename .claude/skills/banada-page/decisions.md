@@ -135,7 +135,7 @@ The full rules are in the skill `banada-game-table`.
 | Names are typed in a neon box, with a filter | 24 | The scroll wheel |
 | An age your buddy hasn't reached is never named to a friend anywhere in the app. It says when ("In 44 days") with "A surprise" under it (#367). Ages already reached keep their names. Banada Admin names them all | 25 | "Elder griffin" under the last block |
 | The name of an animal or an age has its capitals where it stands alone as a title or label: "Elder Griffin" (#368). In the middle of a sentence it is an ordinary word: "a griffin" | 25 | "Elder griffin" |
-| On the buddy page Story, Collection and About get some color, so they are noticed beside Today, without upsetting the balance of the neon. Which color waits for Thomas's pick (#369, later) | 25 | Grey tabs |
+| Tabs and small switches in one outlined bar: each word has its own quiet color (cyan, violet, amber, mint, in that order). Only the chosen one is outlined with a soft glow in its color, never filled in. Where the options mean something the color does too: mint for yes, amber for maybe or replace, coral for no (#369) | 25 | Grey words beside one filled in cyan |
 
 ## Pages
 

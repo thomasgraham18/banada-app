@@ -185,9 +185,12 @@ pub(super) fn ahead(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Ahead,
     let days = me.save.days.max(1);
     let next = d.stage.next();
     let amber = kit::pal::amber();
-    if let Some(left) = next_moment(days, points) {
+    let starborn = d.night && d.look == 0;
+    let still_to_come = next_moment(days, points);
+    if let Some(left) = still_to_come {
         // Halfway to the next stage. A dim globe: something is in it.
-        let x = (from + to - next.map_or(0.0, |_| tall * 0.55)) / 2.0;
+        // A Starborn's own words keep the right half to themselves.
+        let x = if starborn { from + (to - from) * 0.25 } else { (from + to - next.map_or(0.0, |_| tall * 0.55)) / 2.0 };
         let foot = fit.pos(x, ground - 14.0);
         sticker::stand(&painter, foot, fit.len(130.0), Sticker::KeepGlobe, Pose { alpha: 0.28, ..Pose::default() });
         fit.text(&painter, x, ground - 74.0, Align::Center, text_strong, 40.0, amber, "?");
@@ -197,10 +200,15 @@ pub(super) fn ahead(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Ahead,
     }
 
     let Some(next) = next else {
-        let (name, words) = if d.night && d.look == 0 { ("Starborn", STARBORN_BRINGS) } else { ("", "As grown up as a buddy gets.") };
-        if !name.is_empty() {
-            fit.words(&painter, to, ground - 34.0, Align::Max, text_strong, 21.0, 0.0, kit::pal::text(), to - from, name);
+        if starborn {
+            fit.words(&painter, to, ground - 34.0, Align::Max, text_strong, 21.0, 0.0, kit::pal::text(), to - from, "Starborn");
         }
+        // Nothing is said of the end while a surprise is still to come.
+        let words = match (starborn, still_to_come) {
+            (true, _) => STARBORN_BRINGS,
+            (false, None) => "As grown up as a buddy gets.",
+            (false, Some(_)) => return,
+        };
         fit.words(&painter, to, ground + 36.0, Align::Max, text, 19.0, 0.0, kit::pal::text_body(), (to - from) * 0.5, words);
         return;
     };

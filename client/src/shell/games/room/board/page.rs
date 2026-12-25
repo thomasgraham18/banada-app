@@ -277,7 +277,7 @@ impl Side {
         } else {
             let second = if self.pick.is_empty() { "Game Nights won" } else { "Wins all time" };
             let names = ["Wins this month", second];
-            if let Some(i) = fit.segmented(ui, fit.rect(x, y - 26.0, SWITCH, 52.0), &names, usize::from(self.ever)) {
+            if let Some(i) = fit.segmented(ui, fit.rect(x, y - 26.0, SWITCH, 52.0), &names, &kit::fit::tab_colors(), usize::from(self.ever)) {
                 self.ever = i == 1;
                 ui.ctx().request_repaint();
             }
