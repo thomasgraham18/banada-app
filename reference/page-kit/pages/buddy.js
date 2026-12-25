@@ -41,7 +41,7 @@ function today(s, { narrow, w, h, vast }) {
     <div>${title}${doing(s)}</div>${section('Nearly yours', near(s))}
     ${section(s.fresh ? 'The walk to young fox' : 'The walk to elder', `<div class="walk flat">${ages}${ahead}</div>`)}
     <div class="pair">${section('Won so far', won(s), s.fresh ? '' : '<span class="lab c-amber">5 of 16</span>')}${section('Came to the door', door(s))}</div>`;
-  const tall = h - 176, cw = Math.min(tall * 451 / 932, vast ? 520 : 540), ch = cw * 932 / 451, ground = Math.min(ch * .555, 540);
+  const tall = h - 176, cw = Math.min(tall * 451 / 932, vast ? 520 : 540), ch = cw * 932 / 451, ground = ch * .555;
   return `<div class="day${w - cw < 1100 ? ' tight' : ''}" style="--card:${cw}px;--ch:${ch}px;--ground:${ground}px;--left:${vast ? 540 : 380}px"><div class="line"></div>
     <div class="side"><div class="up">${section('Won so far', won(s), s.fresh ? '' : '<span class="lab c-amber">5 of 16</span>')}</div><div class="walk">${ages}</div><div class="down">${section('Came to the door', door(s))}</div></div>
     <img class="tallcard" src="${s.fresh ? artAt('kit/card-kit') : artAt('kit/card-tall')}" alt="Biscuit's card">
