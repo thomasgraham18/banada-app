@@ -401,7 +401,11 @@ impl Felt<'_> {
         let before = mark.as_ref().map_or(0.0, levels::RankMark::width);
         let left_of = room_at - rank - before;
         let wide = rank + before + left_of.min(name.size().x);
-        let start = p.at(middle) - vec2(wide / 2.0, 0.0);
+        // Never onto the rim: a long name moves in from it.
+        let inside = p.rx - p.pick(20.0, 14.0);
+        let (left, right) = (p.at(pos2(p.cx - inside, middle.y)).x, p.at(pos2(p.cx + inside, middle.y)).x);
+        let mut start = p.at(middle) - vec2(wide / 2.0, 0.0);
+        start.x = start.x.min(right - wide).max(left);
         if let Some(standing) = face.standing.as_ref().filter(|_| rank > 0.0) {
             levels::rank_tag(painter, start, tag_high, standing, face.buddy.as_ref().map(Dressed::branch));
         }

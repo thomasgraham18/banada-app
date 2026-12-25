@@ -103,12 +103,22 @@ pub(in crate::shell::games) fn total_badge(ui: &egui::Ui, places: &Places, fan: 
     let galley = painter.layout_no_wrap(words.clone(), font, shade(text));
     let (least, high, pad) = places.pick((32.0, 28.0, 7.0), (25.0, 22.0, 5.0));
     let wide = places.len(least).max(galley.size().x + places.len(2.0 * pad + 4.0));
-    let centre = places.at(pos2(fan.x0 + fan.all() - places.pick(3.0, 2.0), fan.top + places.pick(2.0, 1.0)));
+    let centre = places.at(pos2(badge_x(places, fan, wide / places.len(1.0)), fan.top + places.pick(2.0, 1.0)));
     let area = Rect::from_center_size(centre, vec2(wide, places.len(high).max(galley.size().y)));
     painter.rect(area, area.height() / 2.0, shade(fill), Stroke::new(places.len(2.0), ink::GROUND), StrokeKind::Inside);
     painter.galley(area.center() - galley.size() / 2.0, galley, shade(text));
     top::named(ui, area, &format!("{name} {}", words.replace('/', " or ")));
 }
+
+/// The badge's middle, `wide` units of it: on the last card's corner, moved
+/// out where it would reach over that card's rank.
+pub(in crate::shell::games) fn badge_x(places: &Places, fan: &Fan, wide: f32) -> f32 {
+    let right = fan.x0 + fan.all();
+    (right - places.pick(3.0, 2.0)).max(right - fan.w * (1.0 - RANK) + wide / 2.0)
+}
+
+/// How much of a card's width its corner rank takes ("10" the widest).
+pub(in crate::shell::games) const RANK: f32 = 0.6;
 
 /// A small tag under a hand, its middle at `c` (units): "Win", "insured 25".
 pub(in crate::shell::games) fn tag(ui: &egui::Ui, places: &Places, c: Pos2, words: &str, tone: Tone) {
