@@ -7,6 +7,11 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Your Discord profile tells on you:** it says which Banada game you're at, with a picture for each and a line from
+  Mr. Walrus about your streaks, your blackjacks and who's at the table. A Get Banada button sits under it. The
+  switch in Settings still turns it all off.
+
 ### Changed
 - **Brick by Brick looks new:** everything fits one window, with keys for every buy and questions as cards over the ice.
   Every click knocks a brick out of the cube, and the loose ones can be stacked, thrown and juggled.

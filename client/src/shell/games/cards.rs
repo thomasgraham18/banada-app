@@ -25,7 +25,7 @@ use crate::{
         economy::{walrus, walrus_would_help, WALRUS_TO},
         stats,
     },
-    shell::buddy::tale,
+    shell::{buddy::tale, presence::Scene},
 };
 
 /// The week's third side bet, by this PC's clock (the friends' table goes by
@@ -91,6 +91,20 @@ pub struct Cards {
     tonight: tonight::Tonight,
     /// What they came to, once you are up.
     pub(super) slip: Option<tonight::Slip>,
+}
+
+impl Cards {
+    /// Which Igloo 21 is on screen, for Discord.
+    pub(super) fn scene(&self) -> Scene {
+        match self.mode {
+            Mode::Solo => Scene::Igloo,
+            Mode::Today => Scene::Daily,
+            Mode::Friends => {
+                let (friends, taken) = self.table.company();
+                Scene::IglooFriends { friends, taken, seats: banada_core::table::SEATS }
+            }
+        }
+    }
 }
 
 /// His lines for one visit (none most of the time), and which is showing.

@@ -26,6 +26,7 @@ pub mod room;
 mod row;
 mod village;
 
+use crate::shell::presence::Scene;
 use banada_ui::tip::Tip as _;
 use banada_core::shells::Shells;
 use std::time::Duration;
@@ -243,6 +244,21 @@ impl Games {
             );
         }
         again
+    }
+
+    /// Where the player is on `page`, for Discord. A game that is held back
+    /// is never named.
+    pub(super) fn discord_scene(&self, page: Page) -> Scene {
+        match page {
+            Page::Igloo21 => self.cards.scene(),
+            Page::Holdem => self.holdem.scene(),
+            Page::Bricks => {
+                let bricks = &self.igloo.get().bricks;
+                Scene::Bricks { winter: bricks.night.max(1), laid: bricks.laid }
+            }
+            Page::GameNight => self.room.pot_round().map_or(Scene::App, |(round, rounds)| Scene::Pot { round, rounds }),
+            _ => Scene::App,
+        }
     }
 
     /// Brick by Brick's haul that hasn't been looked at.

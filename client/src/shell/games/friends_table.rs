@@ -217,6 +217,15 @@ impl FriendsTable {
         self.open
     }
 
+    /// The other people at the table, and the seats people are in.
+    pub(super) fn company(&self) -> (usize, usize) {
+        let Some(answer) = self.service.answer() else { return (0, 0) };
+        let there = |(i, c): &(usize, &Chair)| !c.gone && !c.show && (!c.key.is_empty() || c.you || answer.me == Some(*i));
+        let taken = answer.seats.iter().enumerate().filter(there).count();
+        let others = answer.seats.iter().enumerate().filter(there).filter(|(i, c)| !c.you && answer.me != Some(*i)).count();
+        (others, taken)
+    }
+
     /// Someone at the table whom the lineup doesn't have yet: said once each.
     pub fn stranger(&mut self, friends: &[Friend]) -> bool {
         let Some(answer) = self.service.answer().filter(|_| self.open) else { return false };
