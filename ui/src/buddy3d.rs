@@ -780,7 +780,6 @@ pub fn reach(d: &Dressed) -> [f32; 2] {
     const SIDE: u32 = 72;
     let reach = picture(d, SIDE, true, None).and_then(|(rgba, square)| {
         let [left, top, right, _] = solid(&rgba, SIDE as usize)?;
-        let square = square as f32;
         let middle = SIDE as f32 / 2.0;
         Some([(middle - left as f32).max(right as f32 - middle) / square, square_foot(d, square) / square - top as f32 / square])
     });

@@ -77,7 +77,7 @@ pub fn play(scene: Scene, notch: u8) -> Page {
     let share = card_sounds::level(notch) / card_sounds::level(card_sounds::USUAL_NOTCH);
     let mut mixed: Frames = Vec::new();
     if let Some(band) = &mut band {
-        let own = Some(share).filter(|_| igloo);
+        let own = igloo.then_some(share);
         band.set(mixer::Levels { song: own, room: Some(share), hits: own });
         // The song's loudest stretch comes some way in.
         band.render(&mut vec![0.0; 2 * mixer::frames(9.0) as usize]);

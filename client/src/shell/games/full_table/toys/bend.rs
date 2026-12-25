@@ -153,7 +153,7 @@ fn clip(poly: &[Pos2], a: Vec2, b: f32) -> Vec<Pos2> {
 fn cut(mesh: &Mesh, a: Vec2, b: f32) -> Mesh {
     let mut out = Mesh::with_texture(mesh.texture_id);
     let side = |v: &Vertex| a.dot(v.pos.to_vec2()) - b;
-    for tri in mesh.indices.chunks_exact(3) {
+    for tri in mesh.indices.as_chunks::<3>().0 {
         let corners = [0, 1, 2].map(|i| mesh.vertices[tri[i] as usize]);
         let mut kept: Vec<Vertex> = Vec::with_capacity(4);
         for i in 0..3 {

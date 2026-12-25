@@ -184,7 +184,7 @@ pub(in crate::shell::games) fn whole_chips(gain: rules::Gain) -> u64 {
 
 /// What a paid pile of `pile` chips is really worth, where a half chip is in it.
 pub(in crate::shell::games) fn exact_pile(round: &Round, hand: usize, pile: u32, unit: banada_core::shells::Shells) -> Option<banada_core::shells::Shells> {
-    if !round.half || stake_of(round) % 2 == 0 || pile != home(round, hand) {
+    if !round.half || stake_of(round).is_multiple_of(2) || pile != home(round, hand) {
         return None;
     }
     let whole = match round.hands.get(hand)?.outcome {
