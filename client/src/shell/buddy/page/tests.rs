@@ -134,7 +134,7 @@ fn fits_everywhere(what: &str, tabs: &[Tab], setup: impl Fn(&mut SettingsStore, 
         };
         crate::shell::sizes::fits(&format!("{what}, {}", tab.label()), |ui| {
             let you = lineup::you(settings.get(), &igloo, &[], || None, None, 2_000_000_000);
-            buddy.page(ui, &mut settings, &friends, &igloo, shelf, you);
+            buddy.page(ui, &mut settings, &friends, &igloo, shelf, you, "Tom");
         });
     }
 }
@@ -254,9 +254,9 @@ fn the_other_states_of_the_about_tab_fit() {
     });
 }
 
-/// The card your own buddy opens on Home, with its row of buttons.
+/// The card your own buddy opens on Home.
 #[test]
-fn your_own_card_and_its_buttons_fit() {
+fn your_own_card_fits_over_home() {
     let (mut settings, _) = SettingsStore::open(None);
     let (mut friends, mut igloo) = (Friends::default(), IglooSave::default());
     everything(&mut settings, &mut friends, &mut igloo, "Snickerdoodle Bumble", 400);

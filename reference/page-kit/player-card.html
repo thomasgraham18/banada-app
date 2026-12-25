@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Player card drawing</title>
+<meta name="claude:search" content="A clickable drawing of the player card in the Banada desktop app: your own buddy or a friend, in a small neon room, any window size. Dark navy with neon outlines and sticker pictures.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="kit.css">
+<style>
+:root{color-scheme:dark;scrollbar-gutter:stable}body{margin:0;background:#04071a;color:#dfe8ff;font:500 16px/1.5 "DM Sans",system-ui,sans-serif}
+main{max-width:1960px;margin:0 auto;padding:16px 18px 40px}
+#controls{display:flex;flex-wrap:wrap;gap:8px 28px;margin-bottom:14px}.grp{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.grp span{color:#8a96c8;margin-right:4px}
+.grp button{font:inherit;color:#b6c0ea;background:none;border:1px solid #5d6792;border-radius:10px;min-height:40px;padding:4px 13px;cursor:pointer}.grp button:hover{border-color:#7ff0ff}.grp button[aria-pressed=true]{border-color:#7ff0ff;color:#7ff0ff}
+#frame{overflow:hidden;margin:0 auto;border-radius:8px;outline:1px solid #5d6792}
+.plain main{max-width:none;padding:0}.plain #controls{display:none}.plain #frame{outline:0;border-radius:0;width:100vw;height:100vh}
+.pc{position:relative;background:#070b1f;color:var(--text)}
+.b{width:600px;flex:none;border:3px solid var(--g);border-radius:22px;overflow:hidden}.b>svg{position:absolute;left:0;top:0}
+.nm{position:absolute;left:0;right:0;top:66px;text-align:center;font:400 74px/1 Yellowtail,cursive;color:var(--warm);white-space:nowrap;padding:4px 10px 8px;text-shadow:0 0 4px #ff6a5c99,0 0 14px #ff6a5c,0 0 30px #ff6a5c80}
+.say{position:absolute;left:0;right:0;top:158px;text-align:center}.who{font-size:18px;line-height:1.55}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:currentColor;margin-right:9px}
+.corner{position:absolute!important;top:18px;width:44px;height:44px;border:1px solid var(--line)!important;border-radius:12px!important;display:grid;place-items:center;color:var(--muted)!important;background:#070b1f!important;z-index:1}.corner.left{left:18px}.corner.right{right:18px}.corner:hover{color:var(--cyan)!important;border-color:var(--cyan)!important}
+.side{position:absolute;top:478px;z-index:1}.side .key{font-size:17px!important;min-width:100px;height:44px}
+.floor{position:absolute;left:0;right:0;top:0;height:505px;pointer-events:none}.bud{position:absolute;bottom:0;left:50%;transform:translateX(-50%);cursor:pointer;pointer-events:auto;transform-origin:50% 100%}
+.bud.breathe{animation:breathe 3.4s ease-in-out infinite}@keyframes breathe{0%,100%{transform:translateX(-50%)}50%{transform:translateX(-50%) scale(1.015,.98)}}.bud.hop{animation:hop .5s ease-out 2}@keyframes hop{0%,100%{transform:translateX(-50%) scale(1.04,.95)}45%{transform:translate(-50%,-22px) scale(.98,1.03)}}
+/* The badge stands in the left end of the back wall, with the same room left, above and below. */
+.win .cube.level{padding-left:88px}.win .level .emb{position:absolute;left:calc(9.96px + 44px - 38px);top:12.65px;width:76px;height:76px}.level>div{text-align:center}
+/* Under the room. Nothing under 17 units: that is 11 px in the smallest window. */
+.low{margin-top:548px;padding:16px 25px 0}.r1,.r2{display:grid;gap:12px}.r1{grid-template-columns:329px 203px}.r1.half{grid-template-columns:1fr 1fr}.r2{margin-top:12px;gap:9px}.r2.six{grid-template-columns:repeat(6,1fr)}.r2.four{grid-template-columns:148px 104px 104px 1fr;gap:10px}
+.win .cube{position:relative;overflow:hidden;border:2px solid var(--g);border-radius:12px;display:flex;align-items:center;justify-content:center;gap:12px;width:100%}
+.cube>svg{position:absolute;inset:0;width:100%;height:100%}.cube .back{fill:var(--g);opacity:.08}.cube g{fill:none;stroke:var(--g);stroke-width:1.3;opacity:.5}.cube>*:not(svg){position:relative}
+.win .cube.dark{border-color:#34406f}.cube.dark .back{fill:none}.cube.dark g{stroke:#34406f}.win .cube.on{border-color:var(--cyan);box-shadow:0 0 14px #7ff0ff66}.cube.on .back{fill:var(--cyan);opacity:.2}button.cube:hover .back{opacity:.2}button.cube:not(.dark):hover img.hat{transform:scale(1.1) rotate(-4deg)}
+.hat{object-fit:contain;width:54px;height:48px;transition:transform .14s}.dark .hat{filter:brightness(0) invert(.32) sepia(1) hue-rotate(195deg) saturate(1.6);opacity:.75}.cup{height:54px;width:38px;margin:0 -4px}
+.fact{text-align:center}.fact b{font-weight:700;font-size:18px}.num{font:500 27px/1.15 "DM Mono";color:var(--warm);white-space:nowrap}.num.l{font-size:32px}.cp{color:var(--muted);font-size:17px;line-height:1.25;white-space:nowrap}.crown{color:var(--amber);font:500 17px/1.2 "DM Mono";letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.lt{font:700 30px/1.1 "DM Sans";white-space:nowrap}.lt.sm{font-size:24px}
+.lk{display:flex;justify-content:center;gap:12px 24px;align-items:center;margin-top:14px;min-height:28px;font-size:18px;color:var(--body);white-space:nowrap}.lk.apart{justify-content:space-between}.lk .link{min-height:28px}
+.r2.three{grid-template-columns:repeat(3,1fr);gap:11px}.idea{font:400 31px/1.3 Yellowtail,cursive;color:var(--warm);white-space:nowrap;padding:0 6px}.says{font-size:20px;color:var(--text)}.win .cube .says{white-space:nowrap}
+.namebox{cursor:text}.win .namebox{border-width:3px;box-shadow:0 0 16px color-mix(in srgb,var(--g) 38%,transparent)}.win .namebox.no{--g:var(--coral)}.namebox svg{position:absolute!important}.namebox input{all:unset;position:relative;width:440px;text-align:center;font:400 52px/1.3 Yellowtail,cursive;color:var(--warm);caret-color:var(--g)}.namebox input::placeholder{color:#5d6792}.win .namebox input:focus-visible{outline:0}.namebox .count{position:absolute!important;right:20px;bottom:14px;font:500 17px/1 "DM Mono";color:var(--muted)}
+/* Asleep */
+.zs{position:absolute;left:50%;bottom:204px;width:0;height:0}.zs svg{position:absolute;left:calc(58px + var(--i)*34px);bottom:calc(var(--i)*36px);width:calc(24px + var(--i)*9px);height:calc(24px + var(--i)*9px);overflow:visible;fill:none;stroke:var(--cyan);stroke-width:3.4;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 0 4px var(--cyan));opacity:.9;animation:zz 3.6s ease-in-out calc(var(--i)*.55s) infinite both}
+@keyframes zz{0%{opacity:0;transform:translate(-14px,20px) rotate(-10deg) scale(.7)}30%,65%{opacity:.95}50%{transform:translate(0,0) rotate(6deg)}100%{opacity:0;transform:translate(10px,-22px) rotate(-6deg) scale(1.08)}}
+/* The milestone: the only button that shines by itself. */
+.grand{position:relative;width:100%;margin:0 25px}.grand .go{width:100%;min-height:62px;font-size:25px!important;letter-spacing:.2em;background:linear-gradient(100deg,#ff8a7a,#ffc46b 28%,#ff8fc0 55%,#ffc46b 78%,#ff8a7a)!important;background-size:240% 100%!important;animation:sheen 5s linear infinite;box-shadow:0 6px 0 #a9584d,0 0 22px #ffb36bcc,0 0 60px #ff7fb877;overflow:visible}
+@keyframes sheen{to{background-position:-240% 0}}.grand .run{position:absolute;inset:-6px -6px auto;width:calc(100% + 12px);height:80px;overflow:visible;pointer-events:none}.grand .run rect{x:1px;y:1px;width:calc(100% - 2px);height:calc(100% - 2px);rx:19px;fill:none;stroke:#fff3e0;stroke-width:3;stroke-linecap:round;stroke-dasharray:14 36;filter:drop-shadow(0 0 5px #ffb36b);animation:lap 4s linear infinite}
+.grand i{position:absolute;top:0;width:6px;height:6px;border-radius:2px;background:#ffe2a0;box-shadow:0 0 8px #ffb36b;animation:spark 2.8s ease-out infinite;pointer-events:none}@keyframes spark{0%{opacity:0;transform:translateY(8px) scale(.6)}20%{opacity:1}100%{opacity:0;transform:translate(var(--d),-62px) rotate(140deg) scale(.4)}}
+.peak{box-shadow:0 0 26px #ffb36b55}.win .peak .r1 .cube:first-child{--g:var(--amber);box-shadow:0 0 18px #ffb36b66}
+.burst{position:absolute;left:50%;top:330px;z-index:2;pointer-events:none}.burst i{position:absolute;width:12px;height:12px;border-radius:3px;animation:burst 1.4s cubic-bezier(.1,.8,.3,1) both}@keyframes burst{0%{opacity:0;transform:scale(.3)}12%{opacity:1}100%{opacity:0;transform:translate(var(--x),var(--y)) rotate(260deg) scale(.7)}}
+@media(prefers-reduced-motion:reduce){.grand i,.grand .run,.burst{display:none}}
+.kr{display:flex;justify-content:center;align-items:center;gap:14px;padding:18px 0 24px}.kr .go{min-height:56px;font-size:18px!important;padding:0 22px!important}.kr .key{font-size:17px!important;height:52px;min-width:96px;padding:0 14px!important}.go .price img{height:24px;width:32px}.fish{height:27px;width:42px;margin-right:9px}
+.crowd{flex:1;display:flex;align-items:flex-end;justify-content:center;gap:clamp(20px,3%,54px);padding-bottom:90px}.crowd button{display:grid;justify-items:center;gap:14px}.crowd button:hover img{transform:translateY(-6px)}.crowd img{transition:transform .15s}
+</style></head><body><main><div id="controls"></div><div id="frame"><div id="win"></div></div></main>
+<script src="kit.js"></script><script src="frame.js"></script><script src="pages/badges.js"></script><script src="pages/player-card.js"></script></body></html>

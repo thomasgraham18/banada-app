@@ -19,6 +19,10 @@ Semantic Versioning.
 - **Your buddy by the Windows clock** looks out of an ice cube, so Banada is easier to spot there.
 - The small buttons at the foot of the sidebar are square outlines, like the start screen's, and light up in their own colour.
 - Thaw & Order is put away for now: its card in the game room, its line on Home and its switch in Settings. Nothing you have is lost.
+- **A new player card for your buddy and every friend:** the buddy stands in a tall neon room, with level, shells, hats and
+  how you met in little rooms under it. A sleeping friend's buddy really sleeps, and Prestige got a button worth pressing.
+  The card's old back with best games and PC details is gone.
+- **Name your buddy anything:** type the name yourself, or take one of three ideas. Mr. Walrus turns down the rude ones.
 
 ### Fixed
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
