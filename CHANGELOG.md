@@ -49,6 +49,7 @@ Semantic Versioning.
 - Downloads shows a picture or the first lines of a text file before you fetch it, and marks what was put up in the last week. Banada Admin makes these when it publishes.
 
 ### Changed
+- In Plinko, a chip that lands on 1x now ends on a soft low note. 0.2 and 0.4 stay quiet.
 - **Mr. Walrus is a real 3D figure now**, everywhere he shows up: soft skin, a woven vest, ivory tusks, gold buttons, and eyes with lids that blink, wink and look around. No dark outline and no sticker edge. He moves just as he did.
 - **Igloo Hold'em has a new table**, solo and with friends: Mr. Walrus deals, the chips fly, you size a raise
   by laying chips in your ring, and the friends' table has the Rules and the room's sound too.
