@@ -18,6 +18,7 @@ Semantic Versioning.
 - A click anywhere else puts your chip down, and the Deal button just says Deal and the amount.
 
 ### Added
+- **Emotes at Igloo 21:** right-click your buddy at the solo table for a wheel of eight moves, from a fist pump to a spin and a bow. Click one, or hold, slide and let go.
 - **Your chips catch fire** at Igloo 21: neon, lightning and black fire the more you put down, gold fire and northern
   lights on a winning streak. Its switch is in Settings, under Movement.
 - **Your own stack at Igloo 21:** your shells stand on the felt as chips. Pick them up, drag them, stack them, spill them, and Restack when you're done.

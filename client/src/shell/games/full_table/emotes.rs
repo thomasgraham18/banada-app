@@ -70,7 +70,7 @@ pub(in crate::shell::games) fn key_at(middle: Pos2, r: f32, i: usize) -> Pos2 {
 }
 
 impl Emotes {
-    #[cfg(test)]
+    /// Is the wheel up? Then no key is for the table.
     pub fn is_open(&self) -> bool {
         self.open.is_some()
     }
@@ -79,6 +79,12 @@ impl Emotes {
     #[cfg(test)]
     pub fn picked(&self) -> Option<Emote> {
         self.waits.or(self.plays.map(|p| p.0))
+    }
+
+    /// Something else has begun (a deal): what it does winds down, into how it
+    /// stands, and a pick still being worked out is forgotten.
+    pub fn stop(&mut self) {
+        (self.open, self.waits, self.plays) = (None, None, None);
     }
 
     /// Hears a right click on your buddy, drawn in `rect`, and says what it

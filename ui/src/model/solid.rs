@@ -228,10 +228,10 @@ impl Solids {
     pub fn deepest(&self, model: &Model, stance: &Stance) -> Option<(f32, &'static str, String)> {
         let places = model.places(stance);
         let mut most: Option<(f32, &'static str, String)> = None;
-        for side in 0..LIMBS.len() {
+        for (side, limb) in LIMBS.iter().enumerate() {
             for (deep, egg) in self.inside(side, &places) {
                 if deep > most.as_ref().map_or(0.0, |m| m.0) {
-                    most = Some((deep, LIMBS[side][0], model.nodes[egg.joint].name.clone()));
+                    most = Some((deep, limb[0], model.nodes[egg.joint].name.clone()));
                 }
             }
         }

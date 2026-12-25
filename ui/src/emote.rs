@@ -306,7 +306,7 @@ pub fn pose(emote: Emote, t: f32, four: bool, reach: &[[f32; 4]; 2]) -> (Vec<(&'
             p.turn(front, -at(0) * out, 0.0, -at(1) * s * out);
             p.turn(fore, -at(2) * out, 0.0, 0.0);
             p.joint(front).stretch[1] = 1.0 + at(3) * out;
-            p.turn(back, 0.25 * on, 0.0, 0.3 * s * on * -1.0);
+            p.turn(back, 0.25 * on, 0.0, -0.3 * s * on);
             p.turn(back_fore, -0.4 * on, 0.0, 0.0);
             p.joint("body").lift = -1.1 * on - 0.5 * bob * on;
             p.squash(0.07 * on + 0.04 * bob * on);
@@ -417,7 +417,7 @@ pub fn pose(emote: Emote, t: f32, four: bool, reach: &[[f32; 4]; 2]) -> (Vec<(&'
             p.squash(0.1 * chin);
             p.turn("body", 0.1 * side, 0.0, 0.14 * sway * over + 0.15 * wide - 0.1 * chin);
             p.turn("head", -0.15 * over + 0.1 * chin, -0.3 * side - 0.3 * chin, -0.1 * sway * over + 0.2 * chin);
-            p.turn("leg_r", -1.0 * knee, 0.0, 0.0);
+            p.turn("leg_r", -knee, 0.0, 0.0);
             p.turn("leg_r_2", 1.1 * knee, 0.0, 0.0);
             p.turn("leg_l", -0.3 * chin, 0.0, 0.25 * wide);
             p.turn("leg_l_2", 0.5 * chin, 0.0, 0.0);

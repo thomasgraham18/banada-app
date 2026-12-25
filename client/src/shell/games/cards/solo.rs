@@ -574,7 +574,11 @@ impl Cards {
                 self.solo.helped = false;
                 self.solo.dropped(dropped, desk.igloo.get());
             }
-            Pressed::Deal => self.deal_bets(desk, rules::fresh_seed),
+            Pressed::Deal => {
+                // Cards are coming: your buddy stands for them.
+                self.solo.emotes.stop();
+                self.deal_bets(desk, rules::fresh_seed);
+            }
             Pressed::Ask => self.ask(desk),
             Pressed::Tip(chips, from) => self.tip(desk, chips, from, time),
             Pressed::Gift => {
