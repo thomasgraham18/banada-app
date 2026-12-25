@@ -489,7 +489,7 @@ impl Solo {
             n => worth(money, n.unsigned_abs()),
         };
         self.history.push((net.signum() as i8, format!("{sign}{amount}")));
-        if self.history.len() > 8 {
+        if self.history.len() > 5 {
             self.history.remove(0);
         }
     }

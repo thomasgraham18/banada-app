@@ -200,6 +200,9 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
     let left = places.rect.left() + places.len(8.0) + wide / 2.0;
     top_mid.x = top_mid.x.max(left).min(places.rect.right() - wide / 2.0 - places.len(8.0));
     let area = Rect::from_min_size(top_mid - vec2(wide / 2.0, 0.0), vec2(wide, high));
+    // For the results line, which keeps out from under it.
+    let frame = ui.ctx().cumulative_frame_nr();
+    ui.data_mut(|d| d.insert_temp(headline_id(), (frame, area)));
     let round = places.len(14.0);
     let mut shapes = Vec::new();
     let (edge, edge_wide, fill) = match tone {
@@ -315,6 +318,21 @@ fn boxed_words(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most)
     top::named(ui, rect, says);
 }
 
+fn headline_id() -> egui::Id {
+    egui::Id::unique("full-table-headline")
+}
+
+/// The results line's box, moved under the headline drawn this frame if the
+/// two would meet: a long amount makes either of them wide.
+fn clear_of_headline(ui: &egui::Ui, places: &Places, area: Rect) -> Rect {
+    let frame = ui.ctx().cumulative_frame_nr();
+    let head = ui.data(|d| d.get_temp::<(u64, Rect)>(headline_id())).filter(|h| h.0 == frame);
+    match head {
+        Some((_, head)) if head.expand(places.len(8.0)).intersects(area) => area.translate(vec2(0.0, head.bottom() + places.len(8.0) - area.top())),
+        _ => area,
+    }
+}
+
 /// The recent results, the latest last: a circle each and "last +150M".
 /// `nets`: above, under or at nothing; `last`: how the last one is written.
 pub(in crate::shell::games) fn log(ui: &egui::Ui, places: &Places, nets: &[i8], last: &str) {
@@ -331,6 +349,7 @@ pub(in crate::shell::games) fn log(ui: &egui::Ui, places: &Places, nets: &[i8], 
     let high = words.size().y.max(places.len(dot)) + 2.0 * pad.y;
     let room = places.area(places.log());
     let area = Rect::from_min_size(pos2((room.right() - wide).max(places.rect.left() + places.len(6.0)), room.top()), vec2(wide, high));
+    let area = clear_of_headline(ui, places, area);
     painter.rect(area, places.len(12.0), rgba(0x070b_1fe6), Stroke::new(places.len(1.0), ink::LINE), StrokeKind::Inside);
     let mut x = area.left() + pad.x + places.len(dot) / 2.0;
     for &net in nets {
@@ -351,6 +370,33 @@ pub(in crate::shell::games) fn log(ui: &egui::Ui, places: &Places, nets: &[i8], 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Thomas, 0.120.0: the results line ran into "You win" and "You lose".
+    #[test]
+    fn the_results_line_keeps_clear_of_the_headline() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        for (w, h) in [(960.0, 624.0), (1280.0, 684.0), (1366.0, 732.0), (1720.0, 1264.0), (1920.0, 1044.0), (3440.0, 1404.0)] {
+            let mut scene = Scene::default();
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(w, h)));
+                for (i, title) in ["You lose", "You win 888.8 quintillion"].into_iter().enumerate() {
+                    scene.begin(1.0, false, &[5]);
+                    let head = Head::new(title.to_owned(), String::new(), if i == 0 { Tone::Lose } else { Tone::Win });
+                    headline(ui, &places, &mut scene, i as u64, places.headline(false), &head, true);
+                    log(ui, &places, &[1, -1, 0, 1, -1], "−888.8 quintillion");
+                    let drawn = ui.data(|d| d.get_temp::<(u64, Rect)>(headline_id())).map(|h| h.1);
+                    let room = places.area(places.log());
+                    let painter = ui.painter();
+                    let words = painter.layout_no_wrap("x".into(), kit::mono_bold(places.label(places.pick(12.0, 10.5))), ink::MUTED);
+                    let line = Rect::from_min_size(pos2(room.right() - 10.0, room.top()), vec2(10.0, words.size().y));
+                    let at = clear_of_headline(ui, &places, line);
+                    assert!(drawn.is_some_and(|d| !d.intersects(at)), "{w}x{h} {title}: {drawn:?} {at:?}");
+                }
+            });
+            out.textures_delta.clear();
+        }
+    }
 
     #[test]
     fn his_long_lines_end_above_the_card_box() {

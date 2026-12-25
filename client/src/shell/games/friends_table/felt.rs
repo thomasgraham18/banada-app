@@ -6,6 +6,7 @@
 use banada_ui::{self as kit, sprite::Play as Move_};
 
 use super::*;
+use crate::shell::buddy::lineup;
 use crate::shell::games::{
     full_table::{ice, labels, rack, spot, Cover, Move, Pile, Places, Width},
     tabletop::{self as top, Type, LEAST_LABEL, LEAST_WORDS},
@@ -335,6 +336,13 @@ impl Felt<'_> {
         let y = foot.y + p.pick(5.0, 2.0);
         let (big, little) = (p.pick(14.0, 12.0), p.pick(13.0, 11.0));
         self.name(ui, face, pos2(foot.x, y + big * 0.65), room, fade(if playing { kit::pal::mint() } else { kit::pal::warm_white() }), i);
+        // Buddy and name open the friend's card.
+        if face.named && answer.me != Some(i) {
+            let size = p.len(p.pick(96.0, 62.0));
+            let under = p.at(pos2(foot.x, y + big * 1.3));
+            let whole = Rect::from_min_max(p.at(foot) - vec2(size * 0.4, size * 0.8), pos2(p.at(foot).x + size * 0.4, under.y));
+            lineup::opens_card(ui, whole, &chair.key, &face.owner);
+        }
 
         let mut lines = on_it(chair, gain, None);
         // With cards out: ready or still picking, never what was picked.
@@ -379,14 +387,16 @@ impl Felt<'_> {
         let wide = rank + before + left_of.min(name.size().x);
         let start = p.at(middle) - vec2(wide / 2.0, 0.0);
         if let Some(standing) = face.standing.as_ref().filter(|_| rank > 0.0) {
-            levels::rank_tag(painter, start, tag_high, standing);
+            levels::rank_tag(painter, start, tag_high, standing, face.buddy.as_ref().map(Dressed::branch));
         }
         let bar = mark.and_then(|m| m.paint(painter, start + vec2(rank, 0.0)));
         levels::classified_hover(ui, bar);
         kit::paint::text_elided(painter, start + vec2(rank + before, 0.0), &face.pal, font, color, left_of);
-        // Whose it is: told to who asks.
-        let whole = Rect::from_center_size(p.at(middle), vec2(room_at, name.size().y));
-        ui.interact(whole, ui.scope_id().with(("whose", seat)), Sense::hover()).tip(&face.owner);
+        // Whose it is: told to who asks. A friend's is in `opens_card`.
+        if !face.named {
+            let whole = Rect::from_center_size(p.at(middle), vec2(room_at, name.size().y));
+            ui.interact(whole, ui.scope_id().with(("whose", seat)), Sense::hover()).tip(&face.owner);
+        }
     }
 
     /// Your buddy at the left, where it stands while there is room for it.

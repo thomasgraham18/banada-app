@@ -325,6 +325,10 @@ fn say(ui: &mut egui::Ui, scene: &Scene, short: bool) {
     };
     kit::mono_label(ui, &who, 11.0, kit::pal::violet(), 0.22);
     let words = words(step, scene.done, scene.name, scene.owner, scene.paid_before, scene.laid);
+    // While somebody else is speaking his words wait with him.
+    if voices::held(ui.input(|i| i.time)) {
+        ui.set_opacity(0.0);
+    }
     let size = kit::walrus::units(&words.said, if short { 13.5 } else { 15.0 });
     ui.add(egui::Label::new(kit::walrus::job(&words.said, size, f32::INFINITY)).wrap());
     for task in words.task {

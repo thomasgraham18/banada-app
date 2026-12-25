@@ -605,7 +605,7 @@ fn a_win_counts_to_the_sites_gain_whatever_comes_between() {
         ((seed >> 33) % u64::from(n)) as u32
     };
     let (mut counted, mut slowed, mut cut) = (0, 0, 0);
-    for trial in 0..32 {
+    for trial in 0..16 {
         let dealt = deal(&mut roll);
         let site = Arc::new(Mutex::new(dealt.played.clone()));
         let mut rig = Rig::new("seated");

@@ -6,7 +6,6 @@
 use banada_ui as kit;
 use eframe::egui::{self, epaint::Shadow, pos2, vec2, Color32, Id, Pos2, Rect, Response, Shape, Stroke, StrokeKind};
 
-use super::{draw::rgb, places::Places};
 
 /// The flicker's length.
 const FLICKER: f64 = 0.8;
@@ -32,13 +31,13 @@ fn flicker(t: f32) -> f32 {
 
 /// Whether a key is one of those that light up.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Lit {
+pub(in crate::shell::games) enum Lit {
     None,
     Comes,
 }
 
-/// One key, in points.
-pub(super) struct Key {
+/// One key, in points. Card tables and Brick by Brick press the same one.
+pub(in crate::shell::games) struct Key {
     pub rect: Rect,
     pub round: f32,
     /// How far the cap stands over its edge.
@@ -51,6 +50,8 @@ pub(super) struct Key {
     /// Its colour when it can't be pressed, at full strength; `None`: its own,
     /// faint.
     pub dead: Option<Color32>,
+    /// The cap's own colour, at rest and under the pointer.
+    pub fill: [Color32; 2],
 }
 
 /// When a lit key was first seen, and the last frame it was.
@@ -61,8 +62,8 @@ struct Seen {
 }
 
 impl Key {
-    /// Draws it. Returns where its cap is, for the words.
-    pub fn paint(&self, ui: &egui::Ui, places: &Places, response: &Response, id: Id) -> Rect {
+    /// Draws it, `unit` points to a unit. Returns where its cap is, for the words.
+    pub fn paint(&self, ui: &egui::Ui, unit: f32, response: &Response, id: Id) -> Rect {
         let p = if self.enabled { kit::feel::press(ui, response).clamp(-0.3, 1.0) } else { 0.0 };
         let sunk = self.depth * p;
         let cap = self.rect.translate(vec2(0.0, sunk));
@@ -88,14 +89,14 @@ impl Key {
         let color = self.dead.filter(|_| !self.enabled).unwrap_or(self.color);
         if glowing {
             for (blur, strong) in GLOW {
-                let shadow = Shadow { offset: [0, 0], blur: places.len(blur).min(255.0) as u8, spread: 0, color: self.color.gamma_multiply(strong * shows) };
+                let shadow = Shadow { offset: [0, 0], blur: (blur * unit).min(255.0) as u8, spread: 0, color: self.color.gamma_multiply(strong * shows) };
                 painter.add(Shape::from(shadow.as_shape(cap, self.round)));
             }
         }
         // The edge it stands on, then the cap.
         let under = Rect::from_min_max(cap.min, pos2(cap.max.x, self.rect.max.y + self.depth));
         painter.rect_filled(under, self.round, color.gamma_multiply(alpha));
-        let fill = if self.enabled && response.hovered() { rgb(0x142150) } else { rgb(0x0a1130) };
+        let fill = self.fill[usize::from(self.enabled && response.hovered())];
         painter.rect_filled(cap, self.round, fill);
         painter.rect_stroke(cap, self.round, Stroke::new(self.edge, color.gamma_multiply(alpha * 0.9)), StrokeKind::Inside);
         if let Some(since) = since.filter(|s| *s > FLICKER) {
