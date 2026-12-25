@@ -174,6 +174,7 @@ pub fn paint(ui: &mut egui::Ui, guest: &Guest, crown: bool, host: &Dressed, mood
         dance: act.dance,
         emote: None,
         calm: false,
+        room: None,
     };
     let foot = standing(&dressed, pos2(x + act.x * k, ground.y - act.lift * k), size);
     art::paint_stage(ui.painter(), &dressed, foot, SIZE * k, pose, alive(ui, &dressed, moves));
