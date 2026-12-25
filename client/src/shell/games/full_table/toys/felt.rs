@@ -5,7 +5,7 @@
 use eframe::egui::{self, pos2, vec2, CursorIcon, Rect, Sense};
 
 use super::bend::Grip;
-use super::knock::note_at;
+use super::knock::part_at;
 use crate::services::card_sounds::{self, Cue};
 use crate::shell::games::full_table::{Clip, Places, Scene};
 
@@ -32,8 +32,9 @@ pub(in crate::shell::games) fn felt(ui: &mut egui::Ui, places: &Places, scene: &
     let knocked = ui.interact(places.area(table), ui.scope_id().with("felt"), Sense::click());
     if let Some(p) = pointer.filter(|_| mine(&knocked) && !up) {
         let at = ((p - places.rect.min) / places.s).to_pos2();
-        let loud = scene.knocks.knock(at, now);
-        card_sounds::knock(note_at(places, at), loud);
+        let soft = scene.knocks.knock(at, now);
+        let (step, near) = part_at(places, at);
+        card_sounds::knock(step, near, soft);
     }
 
     // A card's corner: the cards of the last frame, the later lying over.

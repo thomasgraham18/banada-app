@@ -96,7 +96,7 @@ pub fn play(scene: Scene, notch: u8) -> Page {
                 match what {
                     Do::Card(cue) => card_sounds::play(cue, now),
                     Do::Chips(what, count, force) => chip_sounds::handled(what, count, force),
-                    Do::Knock => card_sounds::knock(110.0, 0.35),
+                    Do::Knock => card_sounds::knock(2, true, 1.0),
                     Do::Click => buttons(ctx),
                     Do::Say(who, line) => voices::say(who, line, now),
                     Do::Brick(cue) => brick_sounds::play(cue),
