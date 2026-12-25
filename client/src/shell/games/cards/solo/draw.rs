@@ -422,15 +422,15 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
                 // The chips can go down meanwhile; only the cards wait.
                 rack::coral(ui, places, "Reshuffling", "", false);
                 ft::shoe::progress(ui, places, places.area(places.coral()), t);
-            } else if {
+            } else {
                 // Space never deals a bet that can't be seen in its ring: a
                 // press while the chips still fly only lands them.
                 if solo.scene.flights.betting(solo.scene.now()) && rack::space_typed(ui) {
                     solo.scene.compress(0.08);
                 }
-                rack::go(ui, places, &words, &under, bets.up, open && rested && cant.is_none())
-            } {
-                return Some(Pressed::Deal);
+                if rack::go(ui, places, &words, &under, bets.up, open && rested && cant.is_none()) {
+                    return Some(Pressed::Deal);
+                }
             }
         }
     }
