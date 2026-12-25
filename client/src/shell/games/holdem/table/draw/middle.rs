@@ -257,6 +257,12 @@ impl Table {
         if extra > 0 {
             let at = pos2(places.at(top).x, all.bottom() + places.len(places.pick(12.0, 8.0)));
             let style = labels::mono(places, places.pick(13.0, 11.5), 0.02, false);
+            if self.scene.auras.hot() {
+                for k in 0..8 {
+                    let off = egui::Vec2::angled(k as f32 * std::f32::consts::TAU / 8.0) * 1.6;
+                    tt::words(ui.painter(), at + off, Align2::CENTER_CENTER, places.len(160.0), says::NOT_BET, &style, ink::GROUND);
+                }
+            }
             let r = tt::words(ui.painter(), at, Align2::CENTER_CENTER, places.len(160.0), says::NOT_BET, &style, ink::AMBER);
             tt::named(ui, r, says::NOT_BET);
         }
@@ -288,13 +294,22 @@ impl Table {
     }
 
     /// What the fire over your stack may not reach: your ring while nothing
-    /// lies in it, the cards, the seats and the printed box. In a tall window
+    /// lies in it, the cards, the table's own too, the seats and the printed box. In a tall window
     /// they stand right over your stack.
     pub(super) fn over_the_fire(&self, places: &Places, laid: u32, me: usize) -> Vec<Rect> {
-        let mut all = vec![places.my_card(0).union(places.my_card(1)), places.hands_key(), places.print_box()];
+        let mut all = vec![places.my_card(0).union(places.my_card(1)), places.hands_key(), places.print_box(), places.board_card(0).union(places.board_card(4))];
+        // A tip still flickers a little way in; and all of your ring's fire
+        // stays low, so none of it shows above the note over the ring.
+        all[3].max.y += places.pick(40.0, 26.0);
+        all[3].min.x = all[3].min.x.min(places.your_ring_box().min.x);
         all[0].max.y = places.makes().y + places.pick(15.0, 11.0);
         if self.show.bet(me) + self.show.sent() + laid == 0 {
             all.push(places.your_ring_box());
+        }
+        if laid > 0 {
+            // "Not bet yet", under your chips' number.
+            let (top, half) = (places.my_chips(), places.pick(60.0, 42.0));
+            all.push(Rect::from_min_max(top + vec2(-half, places.pick(20.0, 14.0)), top + vec2(half, places.pick(44.0, 31.0))));
         }
         for at in 0..SEATS - 1 {
             let [a, b] = places.seat_cards(at, false);
