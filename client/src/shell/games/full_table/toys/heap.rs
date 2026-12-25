@@ -77,6 +77,22 @@ impl Walls {
         self.on_felt(held, d, high)
     }
 
+    /// Where what is held at `from` heads for, the pointer at `p`: under it
+    /// wherever that is in your area, else along the arm it is already in.
+    fn heading(&self, from: Pos2, p: Pos2, d: f32, high: f32) -> Pos2 {
+        let near = self.inside(p, d, high);
+        if near.distance(p) < 0.5 {
+            return near;
+        }
+        self.parts
+            .iter()
+            .map(|r| Self::room(*r, d))
+            .filter(|r| r.expand(1.0).contains(from))
+            .map(|r| p.clamp(r.min, r.max.max(r.min)))
+            .min_by(|a, b| a.distance_sq(p).total_cmp(&b.distance_sq(p)))
+            .map_or(near, |q| self.on_felt(q, d, high))
+    }
+
     /// From `from` towards `to`, `reach` at most. The nearest place to the
     /// pointer can flip from one arm of the L to the other: what is held then
     /// slides there round the corner and does not jump.
@@ -489,7 +505,7 @@ impl Heap {
             h.speed = vec2(0.0, 0.0);
         }
         let high = h.chips.len().saturating_sub(1) as f32 * lift;
-        let held_in = self.walls.inside(at, d, high);
+        let held_in = self.walls.heading(h.at, at, d, high);
         // No further than the pointer went, and a quick slide besides.
         let reach = at.distance(h.aim) + CATCH_UP * d * dt.min(0.05);
         let next = self.walls.slide(h.at, held_in, d, reach);
@@ -810,8 +826,12 @@ mod tests {
             assert!(at.distance(last) < 40.0, "{last:?} to {at:?} at {p:?}");
             last = at;
         }
-        for i in 0..20 {
-            h.drag(pos2(500.0, 200.0), 2.0 + 0.016 * i as f64);
+        // Past the end of the other arm's side, it stays on its own.
+        let at = h.held.as_ref().unwrap().at;
+        assert!(at.x < 200.0, "it stays in its arm: {at:?}");
+        // Level with the other arm, it rounds the corner into it.
+        for i in 0..40 {
+            h.drag(pos2(500.0, 100.0), 2.0 + 0.016 * i as f64);
         }
         let at = h.held.as_ref().unwrap().at;
         assert!(at.x > 300.0, "it ends up along the other arm: {at:?}");
