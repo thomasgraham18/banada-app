@@ -80,6 +80,17 @@ Things that went wrong before: legs hung on `root` slide, closed eyes sink into 
 - Its head small: by the Windows clock, in the open ice cube, at 16 to 32 pixels.
 - A buddy that was hatched before this version is still the same animal.
 
+## Saying how far it is
+
+Use exactly these words, and never blend them:
+
+- **Written**: the code, drawing or clip exists.
+- **Tested**: the automatic tests pass.
+- **Seen**: someone who didn't build it looked at the real thing running and compared it with what Thomas approved. Here: every age, moving, dressed, in the app, beside the approved film.
+- **Confirmed**: Thomas saw, heard or played it. They saw it in a build of their own.
+
+Whoever built it never does the "seen" part. When Thomas approves something, keep that exact version with the id of the message where they said yes: that is what the app is compared with. If something they already raised comes back, find out how it slipped through, fix that too, and show them. "Done" means seen, at least. Every ask for Thomas's yes starts with what is **not checked**. Their notes, in their own words and with one of these states, are in the project's files, `banada/notes-checklist.md`: add a new one the moment they say it.
+
 ## Never
 
 - Start a stage before Thomas's yes to the one before.

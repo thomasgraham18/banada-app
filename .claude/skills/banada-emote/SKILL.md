@@ -93,3 +93,14 @@ Not covered yet: the upper arm near the shoulder. `raw` after the names in the f
 2. Feet on the ground whenever they should be. No arm through a belly, no head through the edge of the picture.
 3. Play it small. Would someone who knows the move name it?
 4. Say honestly what is off, and what you couldn't check yourself.
+
+## Saying how far it is
+
+Use exactly these words, and never blend them:
+
+- **Written**: the code, drawing or clip exists.
+- **Tested**: the automatic tests pass.
+- **Seen**: someone who didn't build it looked at the real thing running and compared it with what Thomas approved. Here: all body types, in the app, beside the film Thomas approved.
+- **Confirmed**: Thomas saw, heard or played it. They saw it in the app.
+
+Whoever built it never does the "seen" part. When Thomas approves something, keep that exact version with the id of the message where they said yes: that is what the app is compared with. If something they already raised comes back, find out how it slipped through, fix that too, and show them. "Done" means seen, at least. Every ask for Thomas's yes starts with what is **not checked**. Their notes, in their own words and with one of these states, are in the project's files, `banada/notes-checklist.md`: add a new one the moment they say it.

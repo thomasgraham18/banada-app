@@ -5,7 +5,7 @@ description: Use when building, changing or checking any Banada game screen (Igl
 
 # A game table Thomas is happy with
 
-> **State, December 25, 2026.** Written from Thomas's notes, not yet used on a real job. Correct it after the first one, then remove this line.
+> **State, December 25, 2026.** Written from Thomas's notes, not yet used on a real job. It counts once it has been used and corrected; then remove this line.
 
 Thomas taught us all of this on Igloo 21, one note at a time. A new game starts from here, so they never have to say it twice.
 
@@ -20,7 +20,7 @@ The drawing kit's guide, `reference/page-kit/GUIDE.md`, has how a key and a tip 
 3. **A fresh pair of eyes plays it** at every size before Thomas does, and writes notes as they would. Up to three rounds.
 4. **Thomas says yes to the whole table.** Nothing of it goes to main before that.
 5. **Build it one to one**, from the shared table code, and compare app and page side by side.
-6. **Go through every note Thomas gave**, one by one, in the running app: done, not done, or can't be checked here.
+6. **Somebody who built none of it goes through every note Thomas gave**, one by one, in the running app, and writes a result for each: seen, not right, or can't be checked here. Page and app are compared in the same state, with the same shells and the same chips.
 
 **The six sizes**: 960x660, 1280x800, 1366x768, 1720x1300, 1920x1080, 3440x1440. "It needs to be just as perfect at every resolution."
 
@@ -140,3 +140,14 @@ See it without playing: `scripts/ui_test.py` with `do "solo places"`, `"solo han
 3. What can be measured gets a test against the real shape, not only a picture: every chip inside the felt's true outline, no word covered, at all six sizes.
 4. Play it badly: hit Space and the mouse as fast as you can, drag things off the table, resize in the middle of a round, close it and come back. Shells add up every time.
 5. Say what you couldn't check: sound, real Windows, a real graphics card, two real people.
+
+## Saying how far it is
+
+Use exactly these words, and never blend them:
+
+- **Written**: the code, drawing or clip exists.
+- **Tested**: the automatic tests pass.
+- **Seen**: someone who didn't build it looked at the real thing running and compared it with what Thomas approved. Here: the whole table, used and not fresh, at all six sizes, alone and with friends, beside the approved page in the same state.
+- **Confirmed**: Thomas saw, heard or played it. They played it.
+
+Whoever built it never does the "seen" part. When Thomas approves something, keep that exact version with the id of the message where they said yes: that is what the app is compared with. If something they already raised comes back, find out how it slipped through, fix that too, and show them. "Done" means seen, at least. Every ask for Thomas's yes starts with what is **not checked**. Their notes, in their own words and with one of these states, are in the project's files, `banada/notes-checklist.md`: add a new one the moment they say it.

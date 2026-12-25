@@ -72,6 +72,17 @@ With the ElevenLabs connector, `creative_generate_speech`, and the model and voi
 
 Tell Thomas when they can hear it in the app itself: only in the next build.
 
+## Saying how far it is
+
+Use exactly these words, and never blend them:
+
+- **Written**: the code, drawing or clip exists.
+- **Tested**: the automatic tests pass.
+- **Seen**: someone who didn't build it looked at the real thing running and compared it with what Thomas approved. Here nobody but Thomas can: we can't hear. The most a clip can be without them is tested.
+- **Confirmed**: Thomas saw, heard or played it. They heard it in the app itself. A yes to the clip doesn't confirm the app.
+
+Whoever built it never does the "seen" part. When Thomas approves something, keep that exact version with the id of the message where they said yes: that is what the app is compared with. If something they already raised comes back, find out how it slipped through, fix that too, and show them. "Done" means seen, at least. Every ask for Thomas's yes starts with what is **not checked**. Their notes, in their own words and with one of these states, are in the project's files, `banada/notes-checklist.md`: add a new one the moment they say it.
+
 ## Never
 
 - Put a clip, a voice id or a line that is meant as a surprise into the repo, the changelog or a commit message. The repo is public and the clips may not be in it.

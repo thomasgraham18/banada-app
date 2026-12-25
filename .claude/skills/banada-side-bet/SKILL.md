@@ -18,7 +18,7 @@ When Thomas decides something new about side bets, change this file the same day
 3. **Show Thomas one table**: what wins, what it pays, how often it hits, the house's share. Recommend one and say in a sentence what it feels like to play. Draw its tooltip card too.
 4. **After their yes, build it** (below).
 5. **Have the money read by a second pair of eyes** (Opus): only the paying, the settling and the server part.
-6. **Show it working**, then merge as `agent.md` says.
+6. **Show it working**, looked at by someone who didn't build it, then merge as `agent.md` says.
 
 ## A good bet
 
@@ -84,6 +84,17 @@ The table's own rules are in the skill `banada-game-table`. For a side bet that 
 - `cargo economy`: nothing broken, and the shells of a normal player hardly move.
 - In the app: `scripts/ui_test.py`, `do "solo sides"` and `do "table bonus"`, at the smallest window too.
 - By hand: a win, a loss, a push of the main hand with a side win, a split, and closing the app in the middle of a round. Shells before and after must add up each time.
+
+## Saying how far it is
+
+Use exactly these words, and never blend them:
+
+- **Written**: the code, drawing or clip exists.
+- **Tested**: the automatic tests pass.
+- **Seen**: someone who didn't build it looked at the real thing running and compared it with what Thomas approved. Here: a win, a loss and a push at the table alone and with friends, with the shells added up.
+- **Confirmed**: Thomas saw, heard or played it. They played it.
+
+Whoever built it never does the "seen" part. When Thomas approves something, keep that exact version with the id of the message where they said yes: that is what the app is compared with. If something they already raised comes back, find out how it slipped through, fix that too, and show them. "Done" means seen, at least. Every ask for Thomas's yes starts with what is **not checked**. Their notes, in their own words and with one of these states, are in the project's files, `banada/notes-checklist.md`: add a new one the moment they say it.
 
 ## Never
 

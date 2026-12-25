@@ -5,7 +5,7 @@ description: Use when drawing or changing an icon, an igloo, a village or shop t
 
 # Blocky neon art
 
-> **State, December 25, 2026.** Written from Thomas's notes, not yet used on a real job. Correct it after the first one, then remove this line.
+> **State, December 25, 2026.** Written from Thomas's notes, not yet used on a real job. It counts once it has been used and corrected; then remove this line.
 
 Thomas names a thing. You hand back a picture of it built from neon blocks, that looks as if it was drawn on the same day as the rest.
 
@@ -83,7 +83,7 @@ Keep a sign's meaning everywhere it shows.
 2. **Keep the idea, redo the look.** Thomas likes the ideas of what is sold. Nobody loses a thing they bought.
 3. **Draw three or four examples first.** Show old next to new on one sheet, at the sizes they are really seen, on the page they belong to. Mark the ideas that are yours.
 4. **After their yes, draw the rest** and show the whole sheet.
-5. **Put it in the app** and compare a picture of the app with the drawing, at the six window sizes in the skill `banada-game-table`.
+5. **Put it in the app.** Then someone who didn't draw it compares the app with the approved sheet, at the six window sizes in the skill `banada-game-table`.
 
 ## Checks
 
@@ -92,6 +92,17 @@ Keep a sign's meaning everywhere it shows.
 - On the light theme too, and dark next to lit for things that switch off.
 - It stands on the ground: no gap, no hard shadow, no edge cut off.
 - An idea from Minecraft is fine, its textures are not. Draw every block yourself.
+
+## Saying how far it is
+
+Use exactly these words, and never blend them:
+
+- **Written**: the code, drawing or clip exists.
+- **Tested**: the automatic tests pass.
+- **Seen**: someone who didn't build it looked at the real thing running and compared it with what Thomas approved. Here: in the app, at its real sizes, beside the approved sheet.
+- **Confirmed**: Thomas saw, heard or played it. A yes to the sheet doesn't confirm the app.
+
+Whoever built it never does the "seen" part. When Thomas approves something, keep that exact version with the id of the message where they said yes: that is what the app is compared with. If something they already raised comes back, find out how it slipped through, fix that too, and show them. "Done" means seen, at least. Every ask for Thomas's yes starts with what is **not checked**. Their notes, in their own words and with one of these states, are in the project's files, `banada/notes-checklist.md`: add a new one the moment they say it.
 
 ## Never
 

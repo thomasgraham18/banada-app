@@ -58,7 +58,7 @@ The page Thomas approved and the app they play are two different things. Check t
 
 1. **The right files.** Compare the checksums of the approved clips with the ones packed into the build. A name that exists proves nothing: it can be an older take.
 2. **Every clip the game can play**, chips and cards too, not only the new ones: look for a spike far above what is around it.
-3. **The app's own sound.** Record a big win, a slow card and a plain round from the app's mixer (last line below), look at that recording, and send it to Thomas. They hear it before the build goes out. No rule about sound counts as checked until then: a measurement can find a fault, only their ear can say it's right.
+3. **The app's own sound.** Record a big win, a slow card and a plain round from the app's mixer (`app_mix`, below) and look at it. Then a short recording of the app itself on Thomas's Windows PC goes to them, before they are asked for a yes. If no sound changed, the ask says so. "You'll hear it when you play" is not a check. No rule about sound counts as checked until then: a measurement can find a fault, only their ear can say it's right.
 4. **If Thomas names a sound, find that one.** Play the moment they describe, match it to its clip, and show it is gone with a before and after. Everything outside that spot stays as it was. Don't change a neighbour and hope.
 
 ## In the app
@@ -69,3 +69,14 @@ The page Thomas approved and the app they play are two different things. Check t
 - **Recorded or bought files never go into the public repo**, unless their licence is free like the cards'. They lie in the release PC's sounds folder under `igloo21`, are listed in `client/sounds.txt`, and `client/build.rs` packs them in. Copies for building in the cloud: `/mnt/project-files/banada/sounds/app` (`BANADA_SOUNDS`).
 - The song follows Table music in Settings, the effects Card and chip sounds, the room Igloo room sound. New sounds go under one of these.
 - Listen to the whole mix without a sound card: `BANADA_SOUNDS=... cargo test -p client app_mix -- --ignored` writes a sound file.
+
+## Saying how far it is
+
+Use exactly these words, and never blend them:
+
+- **Written**: the code, drawing or clip exists.
+- **Tested**: the automatic tests pass.
+- **Seen**: someone who didn't build it looked at the real thing running and compared it with what Thomas approved. Here nobody but Thomas can: we can't hear. The most a sound can be without them is tested, whatever a measurement says.
+- **Confirmed**: Thomas saw, heard or played it. They heard a recording of the app itself, or played it.
+
+Whoever built it never does the "seen" part. When Thomas approves something, keep that exact version with the id of the message where they said yes: that is what the app is compared with. If something they already raised comes back, find out how it slipped through, fix that too, and show them. "Done" means seen, at least. Every ask for Thomas's yes starts with what is **not checked**. Their notes, in their own words and with one of these states, are in the project's files, `banada/notes-checklist.md`: add a new one the moment they say it.

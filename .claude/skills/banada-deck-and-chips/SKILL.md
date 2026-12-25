@@ -15,7 +15,7 @@ When Thomas decides something new about cards or chips, change this file the sam
 2. **Say the idea in one line per part**: ground and edge, back, the one picture, the chip's rim and middle. If Thomas gave their own idea, build theirs, not a tidier one.
 3. **Draw both together** (below), next to each other on the table. Drawing only. For chips read [chips.md](chips.md) first: it is the recipe Thomas called perfect.
 4. **Show Thomas** the page. Change what they say and show it again. A remark about one chip usually holds for the whole set.
-5. **After their yes, build it** (below), then compare a screenshot of the app with the drawing.
+5. **After their yes, build it** (below), then have someone who didn't build it compare the app with the drawing.
 6. **Price it**, run the economy, and report the day a daily player can afford it.
 
 ## What stays the same in every theme
@@ -87,6 +87,17 @@ Start from the day a friend who plays daily should be able to buy it, then find 
 - `cargo test -p client --bin banada -- games::decks market`.
 - In the app, a debug build with `BANADA_BUDDY_PREVIEW="market deck-<word>"` and `"market chips-<word>"`. Both also work with a table's preview words: `solo bets`, `solo hand`, `table-asking`.
 - With your own eyes: can you tell all five chips apart in a pile without the numbers? All four suits on a covered card? Does it still look like the theme at the size it is played at?
+
+## Saying how far it is
+
+Use exactly these words, and never blend them:
+
+- **Written**: the code, drawing or clip exists.
+- **Tested**: the automatic tests pass.
+- **Seen**: someone who didn't build it looked at the real thing running and compared it with what Thomas approved. Here: in the app, at playing size and in a pile, beside the approved drawing.
+- **Confirmed**: Thomas saw, heard or played it. A yes to the drawing doesn't confirm the app.
+
+Whoever built it never does the "seen" part. When Thomas approves something, keep that exact version with the id of the message where they said yes: that is what the app is compared with. If something they already raised comes back, find out how it slipped through, fix that too, and show them. "Done" means seen, at least. Every ask for Thomas's yes starts with what is **not checked**. Their notes, in their own words and with one of these states, are in the project's files, `banada/notes-checklist.md`: add a new one the moment they say it.
 
 ## Never
 
