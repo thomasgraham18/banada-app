@@ -118,6 +118,8 @@ The full rules are in the skill `banada-game-table`.
 | A buddy's aura is a soft light along its edge and one thing of its own, such as a ribbon. Nothing spins round it | 24 | Spinning rings and hearts |
 | One player card everywhere, a tall neon room with small rooms under it | 24 | Pop-ups |
 | Names are typed in a neon box, with a filter | 24 | The scroll wheel |
+| An age your buddy hasn't reached is never named to a friend anywhere in the app. It says when ("In 44 days") with "A surprise" under it (#367). Ages already reached keep their names. Banada Admin names them all | 25 | "Elder griffin" under the last block |
+| The name of an animal or an age has its capitals where it stands alone as a title or label: "Elder Griffin" (#368). In the middle of a sentence it is an ordinary word: "a griffin" | 25 | "Elder griffin" |
 
 ## Pages
 

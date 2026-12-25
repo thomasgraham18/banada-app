@@ -617,7 +617,7 @@ fn put_on(settings: &mut SettingsStore, item: Item) {
 /// What this buddy likes best: the same on every PC it is on.
 fn favourite(settings: &Settings) -> Treat {
     let b = buddy::of(settings).buddy;
-    economy::favourite(&[b.species.label(), b.glow.label(), b.accent.label(), b.temper.label()].join(" "))
+    economy::favourite(&[&b.species.taste(), b.glow.label(), b.accent.label(), b.temper.label()].join(" "))
 }
 
 fn food(treat: Treat) -> Food {

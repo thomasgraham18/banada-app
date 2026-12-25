@@ -289,7 +289,7 @@ fn uncapital(words: &str) -> String {
 
 /// "Sam's grown fox. Nosy by nature."
 fn who_line(whose: String, d: &Dressed) -> String {
-    format!("{whose} {}. {} by nature.", d.age_name().to_lowercase(), d.buddy.temper.label())
+    format!("{whose} {}. {} by nature.", d.age_in_words(), d.buddy.temper.label())
 }
 
 /// "260 h" from the minutes played; `None`: not yet.

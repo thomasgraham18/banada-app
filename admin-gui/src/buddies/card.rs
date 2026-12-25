@@ -125,7 +125,7 @@ pub fn draw(ui: &mut egui::Ui, s: &Shown, rect: Rect, draft: &mut Draft, state: 
             Stage::Fledgling if look.alien => "young alien".to_owned(),
             Stage::Grown if look.alien => "grown alien".to_owned(),
             Stage::Elder if look.alien => "elder alien".to_owned(),
-            _ => dressed.age_name().to_lowercase(),
+            _ => dressed.age_in_words(),
         };
         let words = if s.pretend { format!("A pretend {age}.") } else { format!("{}\u{2019}s {age}. {} by nature.", s.who, look.temper.label()) };
         k.line(ui.painter(), pos2(says_at.center().x, says_at.top() + k.l(17.0)), Align::Center, banada_ui::text_medium, 16.5, 0.0, style::TX, says_at.width(), &words);
