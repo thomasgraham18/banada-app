@@ -7,13 +7,15 @@ description: Use when Thomas names a theme for a new card deck, a new chip set, 
 
 Thomas gives a theme. You hand back a deck and a matching chip set that look like that theme at a glance, play as clearly as the plain ones, and cost a fair number of shells.
 
+When Thomas decides something new about cards or chips, change this file the same day. The newest word wins.
+
 ## The order of work
 
 1. **Read** project memory: `banada-card-themes.md` (what they loved, dropped and why, prices, where the drawings are) and `banada-shell-economy.md`. Look at the decks and sets there are, so the new one isn't a second version of one of them.
 2. **Say the idea in one line per part**: ground and edge, back, the one picture, the chip's rim and middle. If Thomas gave their own idea, build theirs, not a tidier one.
 3. **Draw both together** (below), next to each other on the table. Drawing only. For chips read [chips.md](chips.md) first: it is the recipe Thomas called perfect.
 4. **Show Thomas** the page. Change what they say and show it again. A remark about one chip usually holds for the whole set.
-5. **After their yes, build it** (below), then compare a screenshot of the app with the drawing.
+5. **After their yes, build it** (below), then have someone who didn't build it compare the app with the drawing.
 6. **Price it**, run the economy, and report the day a daily player can afford it.
 
 ## What stays the same in every theme
@@ -27,14 +29,17 @@ People play for shells with these, so reading them comes before the theme.
 - The back can't be mistaken for a face, or for the back of another deck.
 
 **Chips**
-- Five values, always the same colours in the same order: mint, sky, amber, pink, violet. A set changes the drawing, never which colour is which. A quiet set may dull them, but they must stay five different colours in a stack.
-- Each set has its own special chip, worth ten of the largest: the one thing that theme is about. Only Tactical's is black and red.
+- Five values, always the same colours in the same order: mint, sky, amber, pink, violet. A set changes the drawing, never which colour is which. The five are the same in Igloo 21, Hold'em, Plinko and every game after them. A quiet set may dull them, but they must stay five different colours in a stack.
+- Each set has its own special chip, worth ten of the largest: the one thing that theme is about. Only Tactical's is black and red. Plinko drops it on a free pour, and it lies in your own pile.
 - The table writes the number, the set doesn't. Leave its place calm, and check it at the smallest size it is played at (44 pixels across).
+- A chip a friend can't afford shows as an empty spot with a ring that fills, "Classified" for Tactical. Check that the new set works with it: `client/src/shell/games/full_table/lock.rs` (on `claude/project-thread-bk9bq8` until it is merged).
+- Your pile mixes all colours, spread out. Look at the set like that too.
 - Chips are stacked, tilted, tossed and dragged. Draw the side too, and look at it as a pile and lying at an angle.
 
 **Taste, from what Thomas has said**
 - One strong idea. No Banada or igloo logo on a chip or card.
-- Tactical and matte is part of the look they like: little colour, plain numbers.
+- Tactical and matte is part of the look they like: little colour, plain numbers. But "plain black is boring": quiet still needs something to look at.
+- White and gold was refused for the biggest chip.
 - Figures are Banada's own buddies and Mr. Walrus, never a new character. No real brands, films or games by name or by copied art.
 
 ## Drawing it
@@ -58,7 +63,7 @@ In the project's files under `banada/`:
 - `ui/src/chip_sets.rs`: a `ChipSet` variant, `ALL`, `deck` (it shares that deck's word, name and price), `about`, in `number` how the number is written, and in `face` how its light moves.
 - The pictures: draw the set in `drawing/`, bake it into `ui/assets/chips`, and add its files to `ui/src/chip_sets/files.rs`. Keep the drawing here, so the set can be changed later.
 
-**Buying**: `client/src/games/decks.rs`, only the price. The Cards and Chips tabs, the economy report and the friends' table take it from `ALL`.
+**Buying**: `client/src/games/decks.rs`, only the price. The Cards and Chips tabs (Thomas wants them together under one Games tab, being redrawn), the economy report and the friends' table take it from `ALL`.
 
 **Changelog**: one line under Added, naming both.
 
@@ -82,6 +87,17 @@ Start from the day a friend who plays daily should be able to buy it, then find 
 - `cargo test -p client --bin banada -- games::decks market`.
 - In the app, a debug build with `BANADA_BUDDY_PREVIEW="market deck-<word>"` and `"market chips-<word>"`. Both also work with a table's preview words: `solo bets`, `solo hand`, `table-asking`.
 - With your own eyes: can you tell all five chips apart in a pile without the numbers? All four suits on a covered card? Does it still look like the theme at the size it is played at?
+
+## Saying how far it is
+
+Use exactly these words, and never blend them:
+
+- **Written**: the code, drawing or clip exists.
+- **Tested**: the automatic tests pass.
+- **Seen**: someone who didn't build it looked at the real thing running and compared it with what Thomas approved. Here: in the app, at playing size and in a pile, beside the approved drawing.
+- **Confirmed**: Thomas saw, heard or played it. A yes to the drawing doesn't confirm the app.
+
+Whoever built it never does the "seen" part. When Thomas approves something, keep that exact version with the id of the message where they said yes: that is what the app is compared with. If something they already raised comes back, find out how it slipped through, fix that too, and show them. "Done" means seen, at least. Every ask for Thomas's yes starts with what is **not checked**. Their notes, in their own words and with one of these states, are in the project's files, `banada/notes-checklist.md`: add a new one the moment they say it.
 
 ## Never
 

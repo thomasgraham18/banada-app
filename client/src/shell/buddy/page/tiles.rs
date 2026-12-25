@@ -77,15 +77,15 @@ fn wins(what: Helps, save: &BuddySave, igloo: &IglooSave) -> Option<Feat> {
 
 fn tile(help: &Help, save: &BuddySave, igloo: &IglooSave) -> Tile {
     let (title, under, sticker, goes) = match help.what {
-        Helps::TurnedUp => ("You turned up", "Done", Sticker::Gate, None),
-        Helps::Brought => ("Bring in an update", "Or a new pack", Sticker::PlaceDepot, Some(Page::Home)),
-        Helps::Pack => ("Play a pack", "For 10 minutes", Sticker::Hut, Some(Page::Home)),
-        Helps::Hour => ("Play for an hour", "Any game counts", Sticker::SnowFort, Some(Page::Home)),
+        Helps::TurnedUp => ("You turned up", "Done", Sticker::IconOpen, None),
+        Helps::Brought => ("Bring in an update", "Or a new pack", Sticker::IconUpdates, Some(Page::Home)),
+        Helps::Pack => ("Play a pack", "For 10 minutes", Sticker::SignMinecraft, Some(Page::Home)),
+        Helps::Hour => ("Play for an hour", "Any game counts", Sticker::IconHours, Some(Page::Home)),
         Helps::BuddyGame => ("Play a buddy game", "For 3 minutes", Sticker::Holdem, Some(Page::GameNight)),
         Helps::CardHand => ("Win a hand", "At Igloo 21", Sticker::Igloo21, Some(Page::Igloo21)),
-        Helps::Tool => ("Use a tool", "Check my PC, Repair", Sticker::Spyglass, Some(Page::CheckPc)),
+        Helps::Tool => ("Use a tool", "Check my PC, Repair", Sticker::IconCheck, Some(Page::CheckPc)),
         Helps::Slide => ("Slide 100 m", "In Snow Run", Sticker::SnowRun, Some(Page::SnowRun)),
-        Helps::Visit => ("Go visiting", "Or get a visitor", Sticker::Mailbox, Some(Page::Home)),
+        Helps::Visit => ("Go visiting", "Or get a visitor", Sticker::IconHelp, Some(Page::Home)),
     };
     let done = help.done >= help.of.max(1);
     let wins = (!done).then(|| wins(help.what, save, igloo)).flatten();

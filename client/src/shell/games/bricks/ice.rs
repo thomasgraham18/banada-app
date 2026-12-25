@@ -93,6 +93,9 @@ pub(super) struct Ice {
     world: world::World,
     toys: Vec<toys::Toy>,
     cube: cube::Cube,
+    /// The cube as last painted, and as it was at each click of this frame.
+    shown: cube::Shown,
+    clicked: Vec<cube::Shown>,
     buds: Vec<buds::Friend>,
     hunter: hunter::Hunter,
     blocks: Vec<Block>,
@@ -164,6 +167,7 @@ impl Ice {
     /// What the page says this frame.
     fn begin(&mut self, area: Rect, now: &Now) {
         (self.moves, self.night) = (now.moves, now.night);
+        self.clicked.clear();
         let cam = &self.cam;
         if !self.started || cam.area != area || cam.k != now.unit || cam.head != now.head {
             self.resize(area, now.unit, now.head);
@@ -204,6 +208,7 @@ impl Ice {
         block.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Cut a brick"));
         // A click that no pointer made.
         if block.clicked() && !block.clicked_by(PointerButton::Primary) {
+            self.clicked.push(self.shown);
             self.did.push(Did::Tapped(rect.center()));
         }
         block

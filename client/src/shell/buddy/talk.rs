@@ -498,6 +498,11 @@ impl Voice {
         }
     }
 
+    /// What it is saying, as last looked at.
+    pub fn now(&self) -> Option<&str> {
+        self.saying.as_ref().map(|(words, _)| words.as_str())
+    }
+
     /// The small talk to show now. `hold`: it stays while its menu is open.
     pub fn saying(&mut self, now: Instant, hold: bool) -> Option<&str> {
         if !hold && self.saying.as_ref().is_some_and(|(_, until)| now >= *until) {

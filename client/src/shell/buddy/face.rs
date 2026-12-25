@@ -1,0 +1,851 @@
+//! The player card's face: a buddy in its tall neon room, and under it the
+//! little rooms with its level, shells and the rest. One card for your own
+//! buddy and every friend's. Yours can also show how you met, or the box its
+//! name is typed in, in the same place and just as tall.
+//!
+//! `show` draws it into any place on a sheet: standing, with whatever height
+//! there is to spare going to the big room, or lying down with the room at
+//! the left. The drawing is reference/page-kit/player-card.html.
+
+use banada_core::{buddy::{Standing, NAME_CHARS}, naming, ranks, shells::Shells, visit::Treat};
+use banada_ui::{
+    self as kit,
+    buddy::{self as art, Hat},
+    buddy3d,
+    fit::{self, Fit, Part},
+    script,
+    sprite::{Play, Pose},
+    sticker::Sticker,
+    text, text_strong,
+    tip::Tip as _,
+};
+use eframe::egui::{self, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Key, Rect, Sense, Stroke, StrokeKind, Vec2};
+
+use super::{
+    names::NAMES,
+    profile::{CardData, Foot, How, OwnFoot, Pressed, SendFoot},
+    room::{self, Air, Kind, Line},
+};
+use crate::{
+    games::visits,
+    shell::games::{levels, room::shelf},
+};
+
+/// The card as drawn, in units, with everything on it.
+pub(in crate::shell) const CARD: Vec2 = Vec2::new(600.0, 934.0);
+/// The big room's height at least, and lying down its width.
+const ROOM: f32 = 548.0;
+/// Lying down: how tall it is, and the least it is wide.
+#[cfg(test)]
+pub(in crate::shell) const LYING: Vec2 = Vec2::new(870.0, 390.0);
+const BESIDE: f32 = 390.0;
+/// The first row of little rooms, the second, and what is between things.
+const FIRST: f32 = 112.0;
+const SECOND: f32 = 90.0;
+const GAP: f32 = 12.0;
+/// The line of words under them, with the room over it.
+const WORDS: f32 = 42.0;
+/// The buttons, with the room over them.
+const BUTTONS: f32 = 82.0;
+/// What a click on the buddy plays, one after the other.
+const MOVES: [Play; 3] = [Play::Happy, Play::Special, Play::Wave];
+/// How long the burst lasts after Prestige is pressed.
+const BURST: f64 = 1.5;
+/// What Mr. Walrus says of a name he won't have.
+const NO: [&str; 4] = ["Not in my village.", "I have heard worse. Still no.", "No. Think of the children.", "That stays outside."];
+
+/// What is under the big room.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Side {
+    Rooms,
+    Met,
+    Names,
+}
+
+#[cfg(test)]
+impl Side {
+    pub const ALL: [Side; 3] = [Side::Rooms, Side::Met, Side::Names];
+}
+
+/// The card on `side`, for the tests and pictures.
+#[cfg(any(test, debug_assertions))]
+pub(super) fn turn(ctx: &egui::Context, key: &str, side: Side, name: &str) {
+    let mut state = State::of(ctx, key);
+    (state.side, state.name, state.fresh) = (side, name.to_owned(), side == Side::Names);
+    ctx.data_mut(|d| d.insert_temp(state_id(), state));
+}
+
+/// What the card remembers while it is open.
+#[derive(Clone)]
+struct State {
+    /// Whose card.
+    key: String,
+    side: Side,
+    /// What the buddy does, and since when.
+    play: Play,
+    since: f64,
+    clicks: usize,
+    /// What is typed in the name box, and whether it has just opened.
+    name: String,
+    fresh: bool,
+    /// Which of the names are suggested.
+    ideas: usize,
+    /// "Buy many" takes most of the shells: asked first.
+    asking: bool,
+    burst: Option<f64>,
+}
+
+fn state_id() -> egui::Id {
+    egui::Id::unique("player-card-face")
+}
+
+impl State {
+    fn of(ctx: &egui::Context, key: &str) -> State {
+        ctx.data(|d| d.get_temp::<State>(state_id())).filter(|s| s.key == key).unwrap_or_else(|| State {
+            key: key.to_owned(),
+            side: Side::Rooms,
+            play: Play::Wave,
+            since: ctx.input(|i| i.time),
+            clicks: 0,
+            name: String::new(),
+            fresh: false,
+            ideas: 0,
+            asking: false,
+            burst: None,
+        })
+    }
+
+    fn type_name(&mut self, now: &str) {
+        (self.side, self.name, self.fresh, self.ideas) = (Side::Names, now.to_owned(), true, first_idea());
+    }
+
+    fn cheer(&mut self, now: f64) {
+        (self.play, self.since) = (Play::Happy, now);
+    }
+}
+
+/// The card closed: the next one starts afresh.
+pub(super) fn forget(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<State>(state_id()));
+}
+
+/// Escape while a name is typed goes back to the little rooms. True: it did.
+pub(super) fn leave_names(ctx: &egui::Context, key: &str) -> bool {
+    let mut state = State::of(ctx, key);
+    let left = state.side == Side::Names && ctx.input(|i| i.key_pressed(Key::Escape));
+    if left {
+        state.side = Side::Rooms;
+        ctx.data_mut(|d| d.insert_temp(state_id(), state));
+    }
+    left
+}
+
+/// Whether there is a second row: your hats, or what a friend has.
+fn has_second(data: &CardData) -> bool {
+    data.mine.is_some() || data.standing.is_some_and(|s| s.purse > Shells::ZERO)
+}
+
+/// How tall the standing card is, in units: shorter without a second row or
+/// buttons.
+pub(super) fn tall(data: &CardData, foot: &Foot) -> f32 {
+    let less = if has_second(data) { 0.0 } else { SECOND + GAP };
+    CARD.y - less - if matches!(foot, Foot::None) { BUTTONS } else { 0.0 }
+}
+
+/// The card, filling `at` (units on `fit`'s sheet). Returns what was pressed.
+pub(in crate::shell) fn show(ui: &mut egui::Ui, fit: Fit, at: Rect, lying: bool, data: &CardData, foot: &Foot, mut how: How) -> Option<Pressed> {
+    let mut state = State::of(ui.ctx(), &data.key);
+    let now = ui.input(|i| i.time);
+    let moves = how.moves && kit::smooth::lively() && ui.style().animation_time > 0.0;
+    let mut pressed = None;
+    let rect = fit.rect(at.left(), at.top(), at.width(), at.height());
+    // Its own units: standing it is always 600 wide.
+    let fit = Fit::new(rect.min, if lying { fit.k } else { fit.k * at.width() / CARD.x });
+    let (w, h) = (rect.width() / fit.k, rect.height() / fit.k);
+    let away = data.online.as_ref().is_some_and(|(here, _)| !here);
+    let glow = art::glow_color(data.dressed.buddy.glow);
+    let peak = matches!(foot, Foot::Own(own) if own.prestige_ready);
+    let round = fit.len(22.0);
+    let look = kit::look();
+
+    ui.scope_builder(egui::UiBuilder::new().id_salt(("player-card", &data.key)).max_rect(rect), |ui| {
+        let painter = ui.painter().clone();
+        let shine = if peak { kit::pal::amber().gamma_multiply(0.55) } else { glow.gamma_multiply(if away { 0.1 } else { 0.28 }) };
+        fit::soft(&painter, rect, round, shine.gamma_multiply(look.glow), fit.len(30.0), false);
+        painter.rect_filled(rect, round, look.ground);
+
+        // The big room, and beside or under it the rest.
+        let (room_w, room_h) = if lying { ((w - 760.0).max(BESIDE), h) } else { (w, h - (tall(data, foot) - ROOM)) };
+        let r = round.min(255.0) as u8;
+        let corners = if lying { CornerRadius { nw: r, sw: r, ..CornerRadius::ZERO } } else { CornerRadius { nw: r, ne: r, ..CornerRadius::ZERO } };
+        room::big(&painter, fit, room_w, if lying { h } else { room_h - 3.0 }, glow, away, corners);
+        if lying {
+            painter.vline(fit.pos(room_w, 0.0).x, rect.y_range(), Stroke::new(fit.len(3.0).max(1.0), glow));
+        }
+        in_the_room(ui, fit, vec2(room_w, room_h), lying, data, &mut how, &mut state, moves, &mut pressed);
+
+        let (x, y, wide) = if lying { (room_w + 24.0, ((h - (FIRST + GAP + SECOND + WORDS + BUTTONS - 14.0)) / 2.0).max(14.0), w - room_w - 48.0) } else { (28.0, room_h + 19.0, w - 56.0) };
+        let mut y = y;
+        match state.side {
+            Side::Met => met(ui, fit, x, y, wide, data, glow, &mut state),
+            Side::Names => names(ui, fit, x, y, wide, glow, &mut state, &mut pressed, data, foot),
+            Side::Rooms => rooms(ui, fit, x, y, wide, data, foot, if away { glow.gamma_multiply(0.6) } else { glow }, peak, &mut state, &mut pressed),
+        }
+        y += FIRST + WORDS + 14.0 + if has_second(data) { GAP + SECOND } else { 0.0 };
+        buttons(ui, fit, x, y + 6.0, wide, data, foot, &mut state, &mut pressed, moves.then_some(now));
+
+        painter.rect_stroke(rect, round, Stroke::new(fit.len(3.0).max(1.0), glow.gamma_multiply(if away { 0.6 } else { 1.0 })), StrokeKind::Inside);
+        if let Some(since) = state.burst {
+            let t = ((now - since) / BURST) as f32;
+            if t < 1.0 {
+                room::burst(&ui.ctx().layer_painter(ui.layer_id()), fit, room_w / 2.0, room_h * 0.6, t);
+                ui.ctx().request_repaint();
+            } else {
+                state.burst = None;
+                pressed = Some(Pressed::Levels);
+            }
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(state_id(), state));
+    pressed
+}
+
+/// The neon name, the buddy, and what is pressed in the big room.
+#[allow(clippy::too_many_arguments)]
+fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &CardData, how: &mut How, state: &mut State, moves: bool, pressed: &mut Option<Pressed>) {
+    let painter = ui.painter().clone();
+    let middle = size.x / 2.0;
+    // A room taller than drawn has a larger buddy and name in it.
+    let grown = if lying { 0.7 } else { (size.y / ROOM).min(1.4) };
+    let typed = state.name.trim();
+    let name = if state.side == Side::Names && !typed.is_empty() && !naming::refused(typed) { typed } else { &data.name };
+    // What a very tall room has over that goes above the name and below it.
+    let over = if lying { 0.0 } else { (size.y - ROOM * grown) * 0.4 };
+    let name_y = if lying { 72.0 } else { 107.0 * grown + over };
+    fit.title(&painter, middle, name_y, Align::Center, 74.0 * grown.min(1.15), size.x * 0.72 - 10.0, name);
+
+    let line_y = if lying { 118.0 } else { 172.0 * grown + over };
+    if let Some((here, words)) = &data.online {
+        let color = if *here { kit::pal::mint() } else { kit::pal::muted() };
+        let said = fit.words(&painter, middle + 9.0, line_y, Align::Center, text, 18.0, 0.0, color, size.x * 0.72 - 30.0, words);
+        painter.circle_filled(pos2(said.left() - fit.len(14.0), said.center().y), fit.len(5.0), color);
+    } else if let Some(said) = data.mine.as_ref().and_then(|m| m.said.as_ref()) {
+        let most = size.x * 0.72 - 16.0;
+        fit.two_lines(&painter, middle, line_y, Align::Center, text, 18.0, kit::pal::mint(), most, said);
+    }
+
+    // The buddy, its feet on the floor.
+    let ground = size.y - if lying { 34.0 } else { 40.0 };
+    let dressed = &data.dressed;
+    let relative = dressed.relative_size();
+    // Young ones stay a little smaller; the largest stay clear of the words
+    // while they wave.
+    let age = ((relative - 0.5) / 0.7).clamp(0.0, 1.0);
+    let tall = ground - line_y - 26.0;
+    let own = fit.len((tall * (0.8 + 0.2 * age).min(0.915) / buddy3d::tall(dressed).max(0.92)).min(size.x * 0.7));
+    let foot = fit.pos(middle, ground);
+    let clip = ui.max_rect().shrink(fit.len(3.0)).intersect(ui.clip_rect());
+    let inside = painter.with_clip_rect(clip.intersect(fit.rect(0.0, 0.0, size.x, size.y)));
+    let away = data.online.as_ref().is_some_and(|(here, _)| !here);
+    let time = super::alive(ui, dressed, how.moves);
+    let play = time.and_then(|t| {
+        let into = t - state.since;
+        (into >= 0.0 && into < buddy3d::length(dressed, state.play)).then_some((state.play, into))
+    });
+    let asleep = away || data.mine.as_ref().is_some_and(|m| m.asleep);
+    match how.buddy.as_mut() {
+        Some(paint) => paint(ui, &inside, foot, own / relative, play),
+        None => {
+            // Asleep, it sleeps on: nobody is there to wave back.
+            let play = if asleep { Some((Play::Sleep, time.unwrap_or(0.0))) } else { play };
+            art::paint_stage(&inside, dressed, super::standing(dressed, foot, own), own / relative, Pose { play, ..Pose::default() }, time);
+        }
+    }
+    if asleep && play.is_none() || away {
+        let up = own / fit.k * buddy3d::tall(dressed).min(1.0);
+        room::zs(&painter, fit, middle + own / fit.k * 0.24, ground - up * 0.82, moves.then(|| ui.input(|i| i.time)));
+        if moves {
+            ui.ctx().request_repaint();
+        }
+    }
+    // Clear of the buttons beside it.
+    let clear = if data.mine.is_some() { size.x - 2.0 * 132.0 } else { size.x };
+    let hit = Rect::from_center_size(foot - vec2(0.0, own * 0.45), vec2((own * 0.8).min(fit.len(clear)), own * 0.9));
+    let say = if data.mine.is_some() { "Pet" } else { "Say hi" };
+    let response = ui.interact(hit, ui.scope_id().with("say-hi"), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, if data.mine.is_some() { "Pet it" } else { "Say hi" }));
+    let mut petted = false;
+    if !away && response.on_hover_cursor(CursorIcon::PointingHand).tip_in(kit::pal::mint(), say).clicked() {
+        state.play = MOVES[state.clicks % MOVES.len()];
+        state.clicks += 1;
+        state.since = ui.input(|i| i.time);
+        petted = data.mine.is_some();
+    }
+
+    if let Some(mine) = &data.mine {
+        let y = size.y - if lying { 64.0 } else { 67.0 };
+        let mint = kit::pal::mint();
+        if room::button(ui, fit, Rect::from_min_size(pos2(22.0, y), vec2(100.0, 44.0)), Kind::Key(mint), "Pet", &[Part::Words("Pet")], true).clicked() {
+            state.cheer(ui.input(|i| i.time));
+            petted = true;
+        }
+        let (word, tip) = if mine.quiet { ("Talk", format!("Let {} talk again", data.name)) } else { ("Shh", format!("{} only speaks up when it matters", data.name)) };
+        let hush = room::button(ui, fit, Rect::from_min_size(pos2(size.x - 122.0, y), vec2(100.0, 44.0)), Kind::Key(kit::pal::violet()), word, &[Part::Words(word)], true);
+        if hush.tip_in(kit::pal::violet(), tip).clicked() {
+            *pressed = Some(Pressed::Hush(!mine.quiet));
+        }
+        if room::corner(ui, fit, 18.0, 18.0, "Change name", room::pencil) {
+            if state.side == Side::Names {
+                state.side = Side::Rooms;
+            } else {
+                state.type_name(&data.name);
+            }
+        }
+    }
+    if how.closes && room::corner(ui, fit, size.x - 62.0, 18.0, "Close", |p, r, c| kit::pieces::glyph(p, r, kit::pieces::Glyph::Cross, c)) {
+        *pressed = Some(Pressed::Close);
+    }
+    if petted {
+        *pressed = Some(Pressed::Pet);
+    }
+}
+
+/// A little room, and what pointing at it and pressing it does: `None` when
+/// it is only looked at.
+#[allow(clippy::too_many_arguments)]
+fn cube(ui: &mut egui::Ui, fit: Fit, at: Rect, air: Air, name: &str, press: bool) -> (Rect, egui::Response) {
+    let place = fit.rect(at.left(), at.top(), at.width(), at.height());
+    let response = ui.interact(place, ui.scope_id().with(("little-room", name)), if press { Sense::click() } else { Sense::hover() });
+    response.widget_info(|| egui::WidgetInfo::labeled(if press { egui::Role::Button } else { egui::Role::Label }, true, name));
+    let back = room::little(ui.painter(), fit, at, air, press && response.hovered(), 2.0);
+    if response.has_focus() {
+        ui.painter().rect_stroke(place.expand(fit.len(2.0)), fit.len(12.0), Stroke::new(1.5, kit::look().accent_hover), StrokeKind::Outside);
+    }
+    (back, if press { response.on_hover_cursor(CursorIcon::PointingHand) } else { response })
+}
+
+/// "70.2" and "billion shells", or "112,051" and "shells".
+fn amount(shells: Shells) -> (String, String) {
+    let words = shells.words();
+    match words.split_once(' ') {
+        Some((number, name)) => (number.to_owned(), format!("{name} shells")),
+        None => (words, if shells == 1 { "shell".to_owned() } else { "shells".to_owned() }),
+    }
+}
+
+/// The level's words: "Level 23", its prestige, and the rank or the unit.
+fn level_words(standing: &Standing, data: &CardData) -> (String, Option<String>, String) {
+    let branch = data.dressed.branch();
+    if standing.prestige >= Standing::PRESTIGES {
+        let who = standing.envelope.map_or_else(|| branch.rank(ranks::level_of(standing)), |e| e.unit(branch));
+        return ("Prestige Master".to_owned(), None, format!("{who}, level {}", standing.master));
+    }
+    let prestige = (standing.prestige > 0).then(|| format!("PRESTIGE {}", standing.prestige));
+    (format!("Level {}", standing.level), prestige, branch.rank(standing.level).to_owned())
+}
+
+/// The little rooms and the line of words under them.
+#[allow(clippy::too_many_arguments)]
+fn rooms(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, data: &CardData, foot: &Foot, glow: Color32, peak: bool, state: &mut State, pressed: &mut Option<Pressed>) {
+    let own = data.mine.is_some();
+    let leads = |tag: &str| data.tags.contains(&tag);
+    let lit = Air::Lit(glow);
+    let days = data.days.max(1);
+    let days_label = if days == 1 { "day together" } else { "days together" };
+    let mut right = Rect::from_min_size(pos2(x, y), vec2(wide, FIRST));
+
+    if let Some(standing) = &data.standing {
+        let first = ((wide - GAP) * 0.6184).round();
+        let at = Rect::from_min_size(pos2(x, y), vec2(first, FIRST));
+        right = right.with_min_x(x + first + GAP);
+        let press = matches!(foot, Foot::Own(_));
+        let air = if peak { Air::Lit(kit::pal::amber()) } else { lit };
+        let (back, response) = cube(ui, fit, at, air, &levels::words(standing), press);
+        // The badge: the same room left of it, above and below.
+        let side = 71.0;
+        let gap = (back.height() - side) / 2.0;
+        badge(ui, fit, Rect::from_min_size(back.min + Vec2::splat(gap), Vec2::splat(side)), standing, data.dressed.branch());
+        let (title, prestige, rank) = level_words(standing, data);
+        let mut lines = vec![Line { words: &title, of: text_strong, units: if title.len() > 9 { 24.0 } else { 30.0 }, color: kit::pal::text(), tall: if title.len() > 9 { 27.0 } else { 33.0 } }];
+        if let Some(prestige) = &prestige {
+            lines.push(Line::crown(prestige));
+        }
+        lines.push(Line::small(&rank));
+        if leads("Highest level") && prestige.is_none() {
+            lines.push(Line::crown("HIGHEST LEVEL"));
+        }
+        room::lines(ui.painter(), fit, back.with_min_x(back.left() + gap + side + 6.0), &lines);
+        let response = match () {
+            _ if leads("Highest level") => response.tip_in(kit::pal::amber(), "Highest level in the group"),
+            _ if press => response.tip("All about levels"),
+            _ => response,
+        };
+        if response.clicked() {
+            *pressed = Some(Pressed::Levels);
+        }
+    }
+
+    // Your shells, a friend's, or how long you know each other.
+    let shells = data.shells.or(data.standing.map(|s| s.purse).filter(|p| *p > Shells::ZERO));
+    match shells {
+        Some(shells) => {
+            let (number, of) = amount(shells);
+            let (back, response) = cube(ui, fit, right, lit, &shells.count(), own);
+            let mut lines = vec![Line::number(&number, 32.0), Line::small(&of)];
+            if leads("Richest") {
+                lines.push(Line::crown("RICHEST"));
+            }
+            room::lines(ui.painter(), fit, back, &lines);
+            if own {
+                // Every digit, a click away as at every purse.
+                if response.clicked() {
+                    kit::roll::switch(ui.ctx());
+                }
+                let hint = kit::roll::hint(ui.ctx());
+                response.tip_amount(kit::pal::amber(), &kit::roll::written(ui.ctx(), shells), "shells", hint);
+            } else if leads("Richest") {
+                response.tip_in(kit::pal::amber(), "Richest in the group");
+            }
+        }
+        None => {
+            let number = days.to_string();
+            let (back, _) = cube(ui, fit, right, lit, &format!("{number} {days_label}"), false);
+            room::lines(ui.painter(), fit, back, &[Line::number(&number, 32.0), Line::small(days_label)]);
+        }
+    }
+
+    let second = y + FIRST + GAP;
+    let words_y = if has_second(data) { second + SECOND + 28.0 } else { y + FIRST + 28.0 };
+    let painter = ui.painter().clone();
+    if let Some(mine) = &data.mine {
+        let hats: Vec<Hat> = super::unlocks::hats_shown(&mine.hats).collect();
+        let each = (wide - 9.0 * (hats.len().max(1) - 1) as f32) / hats.len().max(1) as f32;
+        for (i, hat) in hats.into_iter().enumerate() {
+            let at = Rect::from_min_size(pos2(x + i as f32 * (each + 9.0), second), vec2(each, SECOND));
+            let (has, on) = (mine.hats.contains(&hat), mine.wearing == Some(hat));
+            let press = has && !mine.young;
+            let air = if on { Air::On } else if has { lit } else { Air::Dark };
+            let (back, response) = cube(ui, fit, at, air, hat.label(), press);
+            let side = back.width().min(63.0) * if press && response.hovered() { 1.1 } else { 1.0 };
+            let place = Rect::from_center_size(back.center(), Vec2::splat(side));
+            let place = fit.rect(place.left(), place.top(), side, side);
+            if has {
+                art::paint_hat(ui.painter(), place, hat, true);
+            } else {
+                art::paint_hat_shape(ui.painter(), place, hat, kit::look().line.gamma_multiply(0.75));
+            }
+            let (color, words) = match () {
+                _ if !has => (kit::pal::muted(), hat.how()),
+                _ if mine.young => (kit::pal::muted(), "Yours. It fits once it's grown"),
+                _ if on => (kit::pal::cyan(), "Wearing it"),
+                _ => (kit::pal::cyan(), "Put it on"),
+            };
+            if response.tip_titled(color, hat.label(), words).clicked() {
+                *pressed = Some(Pressed::Hat(hat));
+            }
+        }
+        let played = data.played.as_ref().map(|p| format!(", {p} played")).unwrap_or_default();
+        let together = format!("{}{played}", kit::plural(days as usize, "day"));
+        let left = fit.words(&painter, x, words_y, Align::Min, text, 18.0, 0.0, kit::pal::text_body(), wide * 0.4, &together);
+        let about = format!("All about {}", data.name);
+        let about_wide = (room::wide(&painter, fit, text, 18.0, &about)).min(wide * 0.42);
+        if room::link(ui, fit, x + wide, words_y, Align::Max, wide * 0.42, false, &about) {
+            *pressed = Some(Pressed::About);
+        }
+        if mine.met.is_some() {
+            let from = (left.right() - fit.origin.x) / fit.k;
+            let to = x + wide - about_wide;
+            if room::link(ui, fit, (from + to) / 2.0, words_y, Align::Center, to - from - 20.0, false, "How we met") {
+                state.side = Side::Met;
+            }
+        }
+        return;
+    }
+
+    if let Some(standing) = data.standing.as_ref().filter(|_| has_second(data)) {
+        let share = (wide - 30.0) / 510.0;
+        let mut left = x;
+        let mut next = |w: f32| {
+            let at = Rect::from_min_size(pos2(left, second), vec2(w * share, SECOND));
+            left += w * share + 10.0;
+            at
+        };
+        // Their trophies, the newest three, or that there are none.
+        let mut holds: Vec<&str> = data.holds.iter().map(String::as_str).collect();
+        if data.tusk && !holds.contains(&banada_core::talk::TUSK) {
+            holds.insert(0, banada_core::talk::TUSK);
+        }
+        let shown = &holds[..holds.len().min(3)];
+        let (back, response) = cube(ui, fit, next(148.0), lit, &kit::plural(holds.len(), "trophy").replace("trophys", "trophies"), false);
+        if shown.is_empty() {
+            room::lines(ui.painter(), fit, back, &[Line::number("0", 27.0), Line::small("trophies")]);
+        } else {
+            let each = 38.0_f32.min(back.width() / shown.len() as f32);
+            let from = back.center().x - each * shown.len() as f32 / 2.0;
+            let said: Vec<String> = shown.iter().enumerate().filter_map(|(i, word)| shelf::paint_trophy(ui.painter(), fit.rect(from + each * i as f32, back.center().y - 27.0, each, 54.0), word)).collect();
+            response.tip(said.join("\n"));
+        }
+        let mut fact = |ui: &mut egui::Ui, w: f32, number: String, label: &str| {
+            let (back, response) = cube(ui, fit, next(w), lit, &format!("{number} {label}"), false);
+            room::lines(ui.painter(), fit, back, &[Line::number(&number, 27.0), Line::small(label)]);
+            response
+        };
+        let winter = standing.winter.max(1);
+        let response = fact(ui, 104.0, winter.to_string(), if winter == 1 { "winter" } else { "winters" });
+        response.tip_titled(kit::pal::amber(), "Brick by Brick", kit::plural(standing.landmarks as usize, "landmark"));
+        fact(ui, 104.0, kit::format::thousands(days), if days == 1 { "day" } else { "days" });
+        let all = super::feats_shown(&data.feats).count();
+        let response = fact(ui, 154.0, format!("{}/{all}", data.feats.len()), "achievements");
+        if leads("Most things") {
+            response.tip_in(kit::pal::amber(), "Most things in the group");
+        }
+    }
+
+    // How sending went, in the place of who it is: nothing moves for it.
+    if let Foot::Friend(SendFoot { send: (.., Some(why)), .. }) = foot {
+        fit.words(&painter, x + wide / 2.0, words_y, Align::Center, text, 18.0, 0.0, kit::pal::amber(), wide, why);
+        return;
+    }
+    match data.lately.first() {
+        Some(lately) => {
+            let who = fit.words(&painter, x, words_y, Align::Min, text, 18.0, 0.0, kit::pal::text_body(), wide * 0.55, &data.line);
+            let room = x + wide - (who.right() - fit.origin.x) / fit.k - 24.0;
+            let galley = kit::fit::line(&painter, fit.len(room), fit.size(17.0), fit.font(text, 18.0), 0.0, kit::pal::text_body(), lately);
+            let place = egui::Align2::RIGHT_CENTER.anchor_size(fit.pos(x + wide, words_y), galley.size());
+            let more = galley.elided || data.lately.len() > 1;
+            painter.galley(place.min, galley, kit::pal::text_body());
+            let response = ui.interact(place, ui.scope_id().with("lately"), Sense::hover());
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, lately));
+            if more {
+                response.tip(data.lately.join("\n"));
+            }
+        }
+        None => {
+            fit.words(&painter, x + wide / 2.0, words_y, Align::Center, text, 18.0, 0.0, kit::pal::text_body(), wide, &data.line);
+        }
+    }
+}
+
+/// The level's badge, without its number: that stands beside it.
+fn badge(ui: &egui::Ui, fit: Fit, at: Rect, standing: &Standing, branch: ranks::Branch) {
+    let rect = fit.rect(at.left(), at.top(), at.width(), at.height());
+    levels::emblem(ui.painter(), rect, standing, branch, false);
+}
+
+/// How you met: four rooms, only for you.
+#[allow(clippy::too_many_arguments)]
+fn met(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, data: &CardData, glow: Color32, state: &mut State) {
+    let each = (wide - GAP) / 2.0;
+    const TALL: f32 = 101.0;
+    if let Some(met) = data.mine.as_ref().and_then(|m| m.met.as_ref()) {
+        for (i, (what, word)) in met.iter().enumerate() {
+            let at = Rect::from_min_size(pos2(x + (i % 2) as f32 * (each + GAP), y + (i / 2) as f32 * (TALL + GAP)), vec2(each, TALL));
+            let (back, _) = cube(ui, fit, at, Air::Lit(glow), &format!("{what}: {word}"), false);
+            room::lines(ui.painter(), fit, back, &[Line { words: what, of: text_strong, units: 18.0, color: kit::pal::text(), tall: 24.0 }, Line::small(word)]);
+        }
+    }
+    let words_y = y + FIRST + GAP + SECOND + 28.0;
+    fit.words(ui.painter(), x, words_y, Align::Min, text, 18.0, 0.0, kit::pal::muted(), wide * 0.6, "Only you can see this.");
+    if room::link(ui, fit, x + wide, words_y, Align::Max, wide * 0.3, false, "Back") {
+        state.side = Side::Rooms;
+    }
+}
+
+/// The name that would be kept: what is typed, when it is a new one that
+/// friends can read.
+fn named(typed: &str, now: &str) -> Option<String> {
+    let name = typed.trim();
+    (!name.is_empty() && name != now && !naming::refused(name)).then(|| name.to_owned())
+}
+
+/// The box a name is typed in, `at` in units, as wide and tall as that. The
+/// first time it takes the keyboard, with the old name ready to be typed over.
+/// True: Enter was pressed in it.
+pub(super) fn name_box(ui: &mut egui::Ui, fit: Fit, at: Rect, glow: Color32, name: &mut String, fresh: &mut bool) -> bool {
+    let refused = naming::refused(name);
+    let color = if refused { kit::pal::coral() } else { glow };
+    let place = fit.rect(at.left(), at.top(), at.width(), at.height());
+    fit::soft(ui.painter(), place, fit.len(12.0), color.gamma_multiply(0.38 * kit::look().glow), fit.len(20.0), false);
+    let back = room::little(ui.painter(), fit, at, Air::Lit(color), false, 3.0);
+    // A long name is written smaller, with room for the letters' slant.
+    let units = at.height() * 0.46;
+    let most = back.width() - 70.0;
+    let units = units * (most / (room::wide(ui.painter(), fit, script, units, name) + 26.0)).min(1.0);
+    let font = script(fit.size(units));
+    let tall = ui.fonts_mut(|f| f.row_height(&font));
+    let room = fit.rect(back.center().x - most / 2.0, back.top(), most, back.height());
+    let field = Rect::from_center_size(room.center(), vec2(room.width(), tall));
+    let id = ui.scope_id().with("name-box");
+    // Anywhere in the box is in the field.
+    if ui.interact(place, id.with("box"), Sense::click()).on_hover_cursor(CursorIcon::Text).clicked() {
+        ui.memory_mut(|m| m.request_focus(id));
+    }
+    // The last letter leans out of its own width, where the field would cut it.
+    let lean = fit.len(units * 0.3);
+    let written = font.clone();
+    let mut leaning = move |ui: &egui::Ui, words: &dyn egui::TextBuffer, _: f32| {
+        let galley = ui.painter().layout_no_wrap(words.as_str().to_owned(), written.clone(), kit::pal::warm_white());
+        let mut wider = egui::Galley::clone(&galley);
+        wider.rect.max.x += lean;
+        std::sync::Arc::new(wider)
+    };
+    let edit = egui::TextEdit::singleline(name)
+        .id(id)
+        .font(font)
+        .text_color(kit::pal::warm_white())
+        .hint_text(egui::RichText::new("A name").color(kit::look().line))
+        .align(egui::Align2::CENTER_CENTER)
+        .frame(egui::Frame::NONE)
+        .margin(egui::Margin::ZERO)
+        .layouter(&mut leaning)
+        .desired_width(field.width());
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(field));
+    let response = child.add(edit);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Name"));
+    if response.changed() {
+        *name = naming::typed(name);
+    }
+    if std::mem::take(fresh) {
+        response.request_focus();
+        let mut typing = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
+        typing.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(name.chars().count()))));
+        typing.store(ui.ctx(), id);
+    }
+    let count = format!("{} / {NAME_CHARS}", name.chars().count());
+    fit.words(ui.painter(), back.right() - 8.0, back.bottom() - 13.0, Align::Max, kit::mono, 17.0, 0.0, kit::pal::muted(), 90.0, &count);
+    // A field of one line lets go of the keyboard at Enter.
+    response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
+}
+
+/// Mr. Walrus on a name he won't have, or three to pick from. `at` in units.
+/// Returns the one picked.
+pub(super) fn under_the_box(ui: &mut egui::Ui, fit: Fit, at: Rect, glow: Color32, name: &str, ideas: usize) -> Option<&'static str> {
+    if naming::refused(name) {
+        let words = NO[name.chars().count() % NO.len()];
+        let back = room::little(ui.painter(), fit, at, Air::Lit(glow), false, 2.0);
+        let wide = room::wide(ui.painter(), fit, text, 20.0, words);
+        let from = back.center().x - (wide + 72.0) / 2.0;
+        kit::igloo_art::paint_walrus_face(ui.painter(), fit.rect(from, back.center().y - 32.0, 64.0, 64.0), Pose::default());
+        let said = fit.words(ui.painter(), from + 76.0, back.center().y, Align::Min, text, 20.0, 0.0, kit::pal::text(), back.right() - from - 80.0, words);
+        ui.interact(said, ui.scope_id().with("walrus-says"), Sense::hover()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
+        return None;
+    }
+    let each = (at.width() - 22.0) / 3.0;
+    let mut picked = None;
+    for i in 0..3 {
+        let idea = idea(ideas + i);
+        let place = Rect::from_min_size(pos2(at.left() + i as f32 * (each + 11.0), at.top()), vec2(each, at.height()));
+        let (back, response) = cube(ui, fit, place, Air::Lit(glow), idea, true);
+        fit.words(ui.painter(), back.center().x, back.center().y, Align::Center, script, (at.height() * 0.58).min(31.0), 0.0, kit::pal::warm_white(), back.width() - 8.0, idea);
+        if response.clicked() {
+            picked = Some(idea);
+        }
+    }
+    picked
+}
+
+/// The `n`th suggestion: all the names, in an order that looks like none.
+fn idea(n: usize) -> &'static str {
+    // 57 and 196 share no factor, so every name comes by once.
+    NAMES[(n * 57 + 11) % NAMES.len()]
+}
+
+/// Somewhere among the suggestions.
+pub(super) fn first_idea() -> usize {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    now.map_or(0, |d| d.subsec_millis() as usize)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn names(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, glow: Color32, state: &mut State, pressed: &mut Option<Pressed>, data: &CardData, foot: &Foot) {
+    // Without a foot the buttons come where the words are.
+    let low = matches!(foot, Foot::None);
+    let (first, second) = if low { (102.0, 60.0) } else { (FIRST, SECOND) };
+    let entered = name_box(ui, fit, Rect::from_min_size(pos2(x, y), vec2(wide, first)), glow, &mut state.name, &mut state.fresh);
+    let under = Rect::from_min_size(pos2(x, y + first + GAP), vec2(wide, second));
+    if let Some(idea) = under_the_box(ui, fit, under, glow, &state.name, state.ideas) {
+        state.name = idea.to_owned();
+    }
+    let words_y = y + FIRST + GAP + SECOND + 28.0;
+    if !low && room::link(ui, fit, x + wide / 2.0, words_y, Align::Center, wide, true, "Never mind") {
+        state.side = Side::Rooms;
+    }
+    if entered {
+        call_it(ui, state, data, pressed);
+    }
+}
+
+fn call_it(ui: &egui::Ui, state: &mut State, data: &CardData, pressed: &mut Option<Pressed>) {
+    if let Some(name) = named(&state.name, &data.name) {
+        *pressed = Some(Pressed::Name(name));
+        state.side = Side::Rooms;
+        state.cheer(ui.input(|i| i.time));
+    } else {
+        ui.memory_mut(|m| m.request_focus(ui.scope_id().with("name-box")));
+    }
+}
+
+/// A button of the foot: its kind, name, what is on it, whether it can be
+/// pressed, and its tip (a colour, a title or none, the words).
+type Choice<'a> = (Kind, &'a str, &'a [Part<'a>], bool, Option<(Color32, String, String)>);
+
+/// Buttons side by side in the middle of `wide`: how wide each is by its
+/// words. Returns which was pressed.
+fn row(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, all: &[Choice]) -> Option<usize> {
+    let size = |kind: Kind, parts: &[Part]| match kind {
+        Kind::Call => vec2(room::parts_wide(ui.painter(), fit, parts, 18.0) + 44.0, 56.0),
+        Kind::Key(_) => vec2((room::parts_wide(ui.painter(), fit, parts, 17.0) + 28.0).max(96.0), 52.0),
+    };
+    let sizes: Vec<Vec2> = all.iter().map(|b| size(b.0, b.2)).collect();
+    const BETWEEN: f32 = 14.0;
+    let between = BETWEEN * (all.len() - 1) as f32;
+    let used: f32 = sizes.iter().map(|s| s.x).sum();
+    // Long words: every button gives a little.
+    let share = ((wide - between) / used).min(1.0);
+    let mut at = x + (wide - used * share - between) / 2.0;
+    let mut hit = None;
+    for (i, ((kind, name, parts, enabled, tip), size)) in all.iter().zip(sizes).enumerate() {
+        let place = Rect::from_min_size(pos2(at, y + (56.0 - size.y) / 2.0), vec2(size.x * share, size.y));
+        let mut response = room::button(ui, fit, place, *kind, name, parts, *enabled);
+        if let Some((color, title, words)) = tip {
+            response = match (title.is_empty(), enabled) {
+                (_, false) => response.tip_off(words),
+                (true, _) => response.tip_in(*color, words),
+                _ => response.tip_titled(*color, title, words),
+            };
+        }
+        if response.clicked() {
+            hit = Some(i);
+        }
+        at += size.x * share + BETWEEN;
+    }
+    hit
+}
+
+#[allow(clippy::too_many_arguments)]
+fn buttons(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, data: &CardData, foot: &Foot, state: &mut State, pressed: &mut Option<Pressed>, time: Option<f64>) {
+    if state.side == Side::Names {
+        let name = state.name.trim().to_owned();
+        let good = named(&name, &data.name).is_some();
+        let words = format!("Call it {}", if name.is_empty() || naming::refused(&name) { "that" } else { &name });
+        let call = [Part::Words(&words)];
+        let shuffle = [Part::Words("Shuffle")];
+        let leave = [Part::Words("Never mind")];
+        let mut all: Vec<Choice> = vec![(Kind::Call, &words, &call, good, None), (Kind::Key(kit::pal::violet()), "Shuffle", &shuffle, true, None)];
+        let low = matches!(foot, Foot::None);
+        if low {
+            all.push((Kind::Key(kit::accent()), "Never mind", &leave, true, None));
+        }
+        match row(ui, fit, x, if low { y - 88.0 } else { y }, wide, &all) {
+            Some(0) => call_it(ui, state, data, pressed),
+            Some(1) => state.ideas += 3,
+            Some(_) => state.side = Side::Rooms,
+            None => {}
+        }
+        return;
+    }
+    match foot {
+        Foot::None => {}
+        Foot::Own(own) => mine(ui, fit, x, y, wide, own, state, pressed, time),
+        Foot::Friend(f) => {
+            let (name, can, _) = &f.send;
+            let words = if name.starts_with("Send ") { format!("Send {} over", f.mine) } else { name.clone() };
+            let call = [Part::Words(&words)];
+            // A treat that can't go now keeps its place.
+            let prices = [Treat::Sardine, Treat::Salmon].map(|t| (t, visits::price(t).to_string()));
+            let fish = [Sticker::Sardine, Sticker::Salmon];
+            let parts: Vec<[Part; 2]> = prices.iter().zip(fish).map(|((_, price), fish)| [Part::Picture(fish, 25.0), Part::Words(price)]).collect();
+            let left = match f.treats_left {
+                0 => "No treats left this week".to_owned(),
+                n => format!("{} left this week", kit::plural(n, "treat")),
+            };
+            let of = |i: usize| f.treats.as_ref().map(|t| &t[i]);
+            let says = |i: usize| of(i).map_or(["Bring a sardine", "Bring a salmon"][i], |t| t.1.as_str());
+            let tip = |i: usize, color| Some((color, ["Bring a sardine", "Bring a salmon"][i].to_owned(), left.clone()));
+            let (cyan, pink) = (kit::pal::cyan(), kit::look().cards);
+            let mut all: Vec<Choice> = vec![(Kind::Call, name, &call, *can, None)];
+            if f.takes {
+                all.push((Kind::Key(cyan), says(0), &parts[0], of(0).is_some_and(|t| t.2), tip(0, cyan)));
+                all.push((Kind::Key(pink), says(1), &parts[1], of(1).is_some_and(|t| t.2), tip(1, pink)));
+            }
+            match row(ui, fit, x, y, wide, &all) {
+                Some(0) => *pressed = Some(Pressed::Send(None)),
+                Some(i) => *pressed = Some(Pressed::Send(Some(prices[i - 1].0))),
+                None => {}
+            }
+        }
+    }
+}
+
+/// Level up and buying many; at the top, Prestige.
+#[allow(clippy::too_many_arguments)]
+fn mine(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, own: &OwnFoot, state: &mut State, pressed: &mut Option<Pressed>, time: Option<f64>) {
+    let shell = || Part::Picture(Sticker::Shell, 24.0);
+    let amber = kit::pal::amber();
+    if own.prestige_ready {
+        if room::prestige(ui, fit, Rect::from_min_size(pos2(x, y - 3.0), vec2(wide, 62.0)), time) && state.burst.is_none() {
+            let now = ui.input(|i| i.time);
+            state.cheer(now);
+            match time {
+                Some(_) => state.burst = Some(now),
+                None => *pressed = Some(Pressed::Levels),
+            }
+        }
+        if time.is_some() {
+            kit::smooth::next(ui.ctx());
+        }
+        return;
+    }
+    let buy = format!("Buy {}", own.most);
+    if state.asking && own.leaves.is_some() {
+        let price = own.most_price.words();
+        let (yes, no) = ([Part::Words(&buy), shell(), Part::Words(&price)], [Part::Words("Not now")]);
+        let leaves = own.leaves.map(|l| (kit::pal::coral(), String::new(), format!("Leaves you {}", l.count())));
+        match row(ui, fit, x, y, wide, &[(Kind::Call, "Buy them all", &yes, true, leaves), (Kind::Key(amber), "Not now", &no, true, None)]) {
+            Some(0) => (*pressed, state.asking) = (Some(Pressed::BuyMost), false),
+            Some(_) => state.asking = false,
+            None => {}
+        }
+        return;
+    }
+    state.asking = false;
+    let price = own.price.map_or_else(String::new, |p| p.words());
+    let up = [Part::Words("Level up"), shell(), Part::Words(&price)];
+    let many = [Part::Words(&buy)];
+    let mut all: Vec<Choice> = vec![(Kind::Call, "Level up", &up, own.affordable, own.next_rank.clone().map(|r| (amber, String::new(), r)))];
+    // One level to buy is what "Level up" does already.
+    if own.most > 1 {
+        all.push((Kind::Key(amber), "Buy as many as I can", &many, true, Some((amber, String::new(), own.most_price.count()))));
+    }
+    match row(ui, fit, x, y, wide, &all) {
+        Some(0) => {
+            *pressed = Some(Pressed::LevelUp);
+            state.cheer(ui.input(|i| i.time));
+        }
+        Some(_) if own.leaves.is_some() => state.asking = true,
+        Some(_) => *pressed = Some(Pressed::BuyMost),
+        None => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_name_is_suggested_once_before_one_comes_back() {
+        let mut all: Vec<&str> = (0..NAMES.len()).map(idea).collect();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(all.len(), NAMES.len());
+        assert!(NAMES.iter().all(|n| !naming::refused(n) && naming::typed(n) == *n));
+    }
+
+    #[test]
+    fn a_name_is_kept_only_when_it_is_new_and_kind() {
+        assert_eq!(named(" Tuna ", "Waffles").as_deref(), Some("Tuna"));
+        for typed in ["", "  ", "Waffles", "Dumbo"] {
+            assert_eq!(named(typed, "Waffles"), None, "{typed}");
+        }
+    }
+}

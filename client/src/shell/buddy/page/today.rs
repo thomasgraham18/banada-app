@@ -8,7 +8,7 @@ use banada_ui::{
 };
 use eframe::egui::{self, pos2, vec2, Rect};
 
-use super::{super::{lineup::You, profile, *}, card, doors, link, nearly, tiles, walk, won, Me, TABS_Y};
+use super::{super::{lineup::You, *}, card, doors, nearly, tiles, walk, won, Me, TABS_Y};
 use crate::shell::{Nav, Page};
 
 /// The card's height in the full arrangement of the drawings, in units; a
@@ -90,7 +90,7 @@ fn full(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, settings
     buddy.all_guests = all;
 
     let rect = Rect::from_min_size(pos2(card_x, top), vec2(card_w, bottom - top));
-    nav = card::show(buddy, ui, fit, rect, profile::Shape::Standing, me, settings, you).or(nav);
+    nav = card::show(buddy, ui, fit, rect, false, me, settings, you).or(nav);
 
     // Today.
     let size = 72.0;
@@ -169,13 +169,8 @@ fn small(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, setting
     let fit = sheet.fit;
     let width = sheet.size.x;
     let painter = ui.painter().clone();
-    // The card lying down has no Rename of its own: it goes beside the tabs.
     let rect = Rect::from_min_size(pos2(0.0, LYING_Y), vec2(width, LYING_TALL));
-    let mut nav = card::show(buddy, ui, fit, rect, profile::Shape::LyingDown, me, settings, you);
-    if link(ui, fit, width, 104.0, kit::accent(), "Rename") {
-        buddy.open_rename(&me.save.name);
-        ui.ctx().request_repaint();
-    }
+    let mut nav = card::show(buddy, ui, fit, rect, true, me, settings, you);
 
     tiles::count(ui, fit, -2.0, TITLE_Y - 4.0, width + 2.0, 54.0, "", me);
     let mut all = tiles::all(&me.save, me.igloo);

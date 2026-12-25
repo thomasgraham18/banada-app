@@ -78,8 +78,12 @@ impl SendFiles {
             // Said once where it is the same for all of them.
             let mut said: Vec<&str> = waiting.iter().filter_map(|i| i.problem.as_deref()).collect();
             said.dedup();
+            let any = !said.is_empty();
             for problem in said {
                 words(ui, size, problem, 17.0, kit::pal::text());
+            }
+            if any {
+                ui.add_space(size.px(16.0));
             }
             ui.scope(|ui| {
                 ui.set_max_width(size.px(560.0));
@@ -301,7 +305,7 @@ fn drop_zone(ui: &mut egui::Ui, size: Size) -> bool {
     let hovering = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
     let width = ui.available_width();
     let pad = size.px(26.0);
-    let what = Sticker::FilesSend;
+    let what = Sticker::IconSend;
     let art_high = size.px(if size.narrow() { 110.0 } else { 170.0 });
     let art = vec2(art_high * what.size().x / what.size().y, art_high);
     let gap = size.px(8.0);

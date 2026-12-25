@@ -19,6 +19,7 @@ use crate::{
     aura::Aura,
     buddy::{most_extra, or_default, possible_days, Buddy, Card, Feat, Made, Reroll, EXTRA_A_DAY, NAME_CHARS},
     identity::clean_name,
+    naming,
     pc::days_since_1970,
 };
 
@@ -401,7 +402,7 @@ impl Keep {
     pub fn cleaned(mut self, now: u64) -> Option<Keep> {
         const MOST: u32 = 9_999_999;
         let name: String = clean_name(&self.name)?.chars().take(NAME_CHARS).collect();
-        self.name = name.trim().to_owned();
+        self.name = naming::shown(name.trim().to_owned());
         self.styled = self.styled.min(now);
         self.days = self.days.min(possible_days(now));
         self.extra = self.extra.min(most_extra(self.days));
@@ -434,7 +435,7 @@ impl Keep {
         self.hats_set = self.hats_set.min(now);
         self.residents.truncate(MAX_RESIDENTS);
         self.residents.retain_mut(|r| {
-            r.name = clean_name(&r.name).map_or_else(String::new, |n| n.chars().take(NAME_CHARS).collect::<String>().trim().to_owned());
+            r.name = clean_name(&r.name).map_or_else(String::new, |n| naming::shown(n.chars().take(NAME_CHARS).collect::<String>().trim().to_owned()));
             r.buddy.aura = r.buddy.aura.map(Aura::tidy);
             !r.name.is_empty()
         });

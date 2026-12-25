@@ -43,15 +43,15 @@ pub(super) fn list(desk: &Desk) -> Vec<Door> {
         };
         (words, kit::pal::violet())
     });
-    let mut doors = vec![Door { page: Page::CheckPc, name: "Check my PC", what: Sticker::Spyglass, words: "Why a game crashes or an install fails.", status: check }];
+    let mut doors = vec![Door { page: Page::CheckPc, name: "Check my PC", what: Sticker::IconCheck, words: "Why a game crashes or an install fails.", status: check }];
     // Disk space clears folders of this PC: not for a pretend friend.
     if !crate::services::pretend::on() {
-        doors.push(Door { page: Page::Space, name: "Disk space", what: Sticker::IceBlock0, words: "What fills your drives, and what you can clear.", status: disk });
+        doors.push(Door { page: Page::Space, name: "Disk space", what: Sticker::IconDisk, words: "What fills your drives, and what you can clear.", status: disk });
     }
     if let Some(page) = desk.around.winutil {
-        doors.push(Door { page, name: "WinUtil", what: Sticker::HatGoggles, words: "Install apps, tweak and fix Windows.", status: None });
+        doors.push(Door { page, name: "WinUtil", what: Sticker::IconWinutil, words: "Install apps, tweak and fix Windows.", status: None });
     }
-    doors.push(Door { page: Page::Hours, name: "Game hours", what: Sticker::TrophyCupGold, words: "How long you've played each game.", status: hours });
+    doors.push(Door { page: Page::Hours, name: "Game hours", what: Sticker::IconHours, words: "How long you've played each game.", status: hours });
     doors
 }
 

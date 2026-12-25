@@ -1006,7 +1006,8 @@ fn settle<B: Bank + ?Sized>(bank: &mut B, round: &mut Round) {
 
 /// Put a hand on the table as it would look in the middle of a game (tests
 /// and debug pictures).
-#[cfg(any(test, debug_assertions))]
+/// In a release only Mr. Walrus's tour uses it, for his rigged practice hand
+/// on a throwaway table (`client/.../cards/practice.rs`): never a real hand.
 pub fn set_up<B: Bank + ?Sized>(bank: &mut B, stake: Stake, dealer: &[u8], hands: &[&[u8]]) {
     let cards = |c: &[u8]| c.iter().map(|c| Card(*c)).collect::<Vec<_>>();
     let table = bank.table_mut();

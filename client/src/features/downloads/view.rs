@@ -196,7 +196,12 @@ impl Downloads {
         let art = Rect::from_min_max(pos2(middle - wide / 2.0 + size.px(8.0), foot - object), pos2(middle + wide / 2.0 - size.px(8.0), foot));
         match self.texture(ui.ctx(), thing) {
             Some(texture) => {
-                let high = object * 0.82;
+                let mut high = object * 0.82;
+                if look.new {
+                    // Picked, it rises: never up into its "NEW".
+                    let badge = painter.layout_no_wrap("NEW".to_owned(), size.font(kit::mono_bold, 14.5), kit::pal::amber()).size().y;
+                    high = high.min(foot - rect.top() - badge - size.px(4.0) - size.px(8.0).max(4.0));
+                }
                 let frame = vec2((object * 1.12).min(art.width()), high);
                 let at = Rect::from_min_size(pos2(middle - frame.x / 2.0, foot - high), frame);
                 framed(painter, size, at, &texture);
