@@ -516,6 +516,55 @@ mod tests {
         assert!(found.is_empty(), "{}", found.join("\n"));
     }
 
+    /// However your chips change, no three piles side by side look the same.
+    #[test]
+    fn no_row_of_one_colour_after_any_change() {
+        let sizes = [(960.0, 660.0), (1280.0, 800.0), (1366.0, 768.0), (1720.0, 1300.0), (1920.0, 1080.0), (3440.0, 1440.0), (700.0, 1100.0), (1000.0, 1400.0), (1240.0, 1000.0)];
+        let mut found = Vec::new();
+        for (w, h) in sizes {
+            let rect = Rect::from_min_size(Pos2::ZERO, vec2(w, h - 36.0));
+            for table in ["poker", "alone", "friends"] {
+                let places = match table {
+                    "poker" => Places::poker(rect),
+                    "alone" => Places::long(rect),
+                    _ => Places::friends(rect),
+                };
+                let d = places.poker.map_or(places.pick(66.0, 46.0) * 0.92, |p| p.felt_d);
+                let owns = |chips: u64| match places.poker {
+                    Some(p) => poker_counts(chips, if p.tall { 60 } else { 130 }),
+                    None => counts(chips),
+                };
+                let room = || walls(&places, table == "friends");
+                let mut heap = crate::shell::games::full_table::toys::heap::Heap::default();
+                heap.high = if places.poker.is_some() { 7 } else { 0 };
+                let changes = [3_950, 3_650, 3_950, 980, 860, 980, 1_340, 40, 6_000, 5, 2_000, 700, 1_000, 600, 40_000, 39_000, 5_000];
+                for (n, chips) in changes.into_iter().enumerate() {
+                    heap.lay(&owns(chips), room(), d);
+                    if heap.rows_of_one_colour() > 0 {
+                        found.push(format!("{w}x{h} {table}, change {n} to {chips}: {:?}", heap.piles));
+                    }
+                    // A chip taken off a pile and put back: from now on the
+                    // piles stay where they are and only the change moves.
+                    let pile = &heap.piles[n % heap.piles.len()];
+                    let top = pile.at - vec2(0.0, (pile.chips.len() - 1) as f32 * heap.lift());
+                    let back = pile.at;
+                    if heap.grab(top, 0.0) {
+                        heap.drag(top + vec2(d, 0.0), 1.0);
+                        heap.drag(back, 2.0);
+                        heap.release(3.0);
+                    }
+                    if n % 6 == 5 {
+                        heap.restack();
+                        if heap.rows_of_one_colour() > 0 {
+                            found.push(format!("{w}x{h} {table}, restacked at {chips}: {:?}", heap.piles));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(found.is_empty(), "{} times\n{}", found.len(), found.join("\n"));
+    }
+
     /// The words round a bet stand clear of your stack, at every place.
     #[test]
     fn no_pile_lies_on_a_side_bets_name() {
