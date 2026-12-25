@@ -17,6 +17,10 @@ Semantic Versioning.
 - **New tooltips** everywhere: glowing cards in the colour of what they explain, and a shared card for
   side bets that shows each winning hand as little cards.
 
+### Changed
+- The game room is down to Igloo 21, Igloo Hold'em and Brick by Brick. The other games are put away for
+  more work; your trophies and saves are kept.
+
 ## [0.110.0] - 2026-12-24
 
 <!-- release: big -->
