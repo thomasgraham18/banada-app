@@ -295,7 +295,7 @@ impl Solo {
     /// bets go down, and without what comes back until it has flown home.
     pub fn purse(&self, save: &IglooSave) -> IglooSave {
         let mut shown = save.clone();
-        if self.show.as_ref().is_some_and(|s| s.stage < show::Stage::Result) {
+        if self.show.as_ref().is_some_and(|s| !s.told && s.stage < show::Stage::Landed) {
             rare::unsaid(&mut shown, &save.table);
         }
         let (mut more, mut less) = (0u64, 0u64);
@@ -583,8 +583,9 @@ impl Solo {
         lands
     }
 
-    fn called(&self, _save: &IglooSave) -> Option<(&'static str, String)> {
-        None
+    /// The rare hand to call out over this round's win.
+    fn called(&self, save: &IglooSave) -> Option<(&'static str, String)> {
+        rare::called(save, &rare::on(&save.table)).map(|c| (c.name, c.under))
     }
 
     /// Is there a count or a hush a press would end?

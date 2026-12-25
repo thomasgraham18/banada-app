@@ -59,8 +59,6 @@ pub struct Called {
 
 /// What to call out for `found` (from `on`), once `note` has counted them:
 /// the rarest, and the next one in passing.
-// The count-up over the result paints this.
-#[allow(dead_code)]
 pub fn called(save: &IglooSave, found: &[Rare]) -> Option<Called> {
     let first = *found.first()?;
     let mut under = match save.found(first) {

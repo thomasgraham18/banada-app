@@ -55,17 +55,18 @@ impl Cards {
 
     /// The page's scene buttons: `win-good`, `win-big`, `win-huge` and
     /// `win-flip` (his card turned slowly) lie there as his turn begins,
-    /// `win-blackjack` and `win-side` (a pair on the side) from the deal.
+    /// `win-rare` (three sevens) too, `win-blackjack` and `win-side` (a pair on the side) from the deal.
     pub(in crate::shell::games) fn preview_win(&mut self, word: &str, igloo: &mut Igloo) {
         // (Cards are a rank from 0, the ace, and 13 more a suit.)
-        type Scene<'a> = (&'a [(u8, u32)], &'a [u8], &'a [[u8; 2]]);
+        type Scene<'a> = (&'a [(u8, u32)], &'a [u8], &'a [&'a [u8]]);
         let (bets, dealer, hands): Scene = match word {
-            "win-good" => (&[(1, 100)], &[35, 6], &[[9, 34]]),
-            "win-big" => (&[(2, 75), (1, 200)], &[31, 22], &[[38, 21], [9, 33]]),
-            "win-huge" => (&[(2, 200), (1, 200), (0, 150)], &[31, 22], &[[38, 21], [36, 22], [7, 48]]),
-            "win-flip" => (&[(2, 200), (1, 200), (0, 200)], &[31, 22], &[[38, 21], [36, 22], [7, 48]]),
-            "win-blackjack" => (&[(1, 200)], &[34, 7], &[[13, 51]]),
-            "win-side" => (&[(1, 50)], &[34, 5], &[[7, 20]]),
+            "win-good" => (&[(1, 100)], &[35, 6], &[&[9, 34]]),
+            "win-big" => (&[(2, 75), (1, 200)], &[31, 22], &[&[38, 21], &[9, 33]]),
+            "win-huge" => (&[(2, 200), (1, 200), (0, 150)], &[31, 22], &[&[38, 21], &[36, 22], &[7, 48]]),
+            "win-flip" => (&[(2, 200), (1, 200), (0, 200)], &[31, 22], &[&[38, 21], &[36, 22], &[7, 48]]),
+            "win-blackjack" => (&[(1, 200)], &[34, 7], &[&[13, 51]]),
+            "win-side" => (&[(1, 50)], &[34, 5], &[&[7, 20]]),
+            "win-rare" => (&[(1, 200)], &[9, 8], &[&[6, 19, 45]]),
             _ => return,
         };
         let dealt = word == "win-blackjack" || word == "win-side";
@@ -73,12 +74,11 @@ impl Cards {
         // has to draw.
         let lay = |s: &mut IglooSave, seed: u64| {
             s.table = Table::shuffled(seed);
-            let cards: Vec<&[u8]> = hands.iter().map(|h| h.as_slice()).collect();
-            rules::set_up(s, Stake::Shells(bets[0].1), dealer, &cards[..1]);
+            rules::set_up(s, Stake::Shells(bets[0].1), dealer, &hands[..1]);
             let Some(first) = s.table.round.clone() else { return };
             s.table.beside = bets[1..]
                 .iter()
-                .zip(&cards[1..])
+                .zip(&hands[1..])
                 .map(|(bet, cards)| {
                     let mut round = first.clone();
                     round.stake = Stake::Shells(bet.1);
@@ -109,6 +109,7 @@ impl Cards {
             while word != "win-side" && s.table.playing() {
                 rules::stand(s);
             }
+            rare::note(s, &rare::on(&s.table));
         });
         self.solo.changed(false);
         let mut show = Show::counting();

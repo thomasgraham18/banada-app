@@ -63,15 +63,19 @@ pub(super) fn level(notch: u8) -> f32 {
 }
 
 /// Igloo 21 is mixed to the page it was approved on: how loud each sound is
-/// there at the usual notch. The other notches scale as everywhere.
+/// there at the usual notch, where the browser's limiter lifts all it is given
+/// a little (as `mixer` does). The other notches scale as everywhere.
 fn igloo_gain(cue: Cue, notch: u8) -> f32 {
     let usual = match cue {
         Cue::Deal | Cue::Turn => 0.3,
         Cue::Bet | Cue::Win | Cue::Sweep => 0.35,
         Cue::Burst | Cue::Land | Cue::Shuffle => 0.45,
     };
-    usual * level(notch) / level(USUAL_NOTCH)
+    (usual * LIFT * level(notch) / level(USUAL_NOTCH)).min(1.0)
 }
+
+/// 1.6 dB.
+const LIFT: f32 = 1.2;
 
 /// Two of one sound closer than this are heard as one.
 const APART: f64 = 0.045;
@@ -206,10 +210,10 @@ mod tests {
 
     #[test]
     fn at_the_igloo_the_usual_notch_is_the_pages_mix() {
-        assert_eq!(igloo_gain(Cue::Deal, USUAL_NOTCH), 0.3);
-        assert_eq!(igloo_gain(Cue::Burst, USUAL_NOTCH), 0.45);
-        assert!((igloo_gain(Cue::Bet, 4) - 0.35 / level(USUAL_NOTCH)).abs() < 1e-6);
-        assert!(Cue::ALL.iter().all(|&cue| igloo_gain(cue, 4) <= 1.0 + 1e-6), "the samples would clip");
+        assert_eq!(igloo_gain(Cue::Deal, USUAL_NOTCH), 0.3 * LIFT);
+        assert_eq!(igloo_gain(Cue::Burst, USUAL_NOTCH), 0.45 * LIFT);
+        assert!((igloo_gain(Cue::Bet, 4) - 0.35 * LIFT / level(USUAL_NOTCH)).abs() < 1e-6);
+        assert!(Cue::ALL.iter().all(|&cue| igloo_gain(cue, 4) <= 1.0), "the samples would clip");
     }
 
     #[test]
