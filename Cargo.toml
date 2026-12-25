@@ -50,6 +50,10 @@ opt-level = 2
 [profile.dev.package.parry3d]
 opt-level = 2
 
+# Unpacking minutes of music.
+[profile.dev.package.lewton]
+opt-level = 2
+
 # Shells arithmetic and card shuffles: the economy suite does millions.
 [profile.dev.package.banada-core]
 opt-level = 2
