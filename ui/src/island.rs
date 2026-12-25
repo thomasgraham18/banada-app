@@ -1,13 +1,14 @@
 //! The Minecraft page's island: blocks in the look of the Minecraft sticker,
-//! painted as shapes. It stands as far built as the download is, and a block
-//! may be dug out for fun (it comes back).
+//! painted as shapes. It stands as far built as the download is, and it is
+//! dug and built on for fun, with the game's own clicks: left breaks, right
+//! places, middle picks. What was done stays until the page is left.
 //!
 //! Positions are the approved drawing's own points (`BOX` is what shows of
 //! them); `View` puts them on the screen.
 
 use std::sync::Arc;
 
-use eframe::egui::{self, pos2, vec2, Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2};
+use eframe::egui::{self, pos2, vec2, Color32, Painter, PointerButton, Pos2, Rect, Shape, Stroke, Vec2};
 
 use crate::pal;
 
@@ -33,9 +34,19 @@ const LAND: [[u8; SIDE]; SIDE] = [
 pub const BOX: Rect = Rect { min: pos2(90.0, 15.0), max: pos2(810.0, 525.0) };
 /// The column the first block is laid in, where the player's buddy stands.
 const FIRST: (usize, usize) = (4, 5);
-/// Dug blocks come back this long after the last one.
-const BACK: f64 = 5.0;
+/// As high as a column may get.
+const CAP: u8 = 7;
+/// Seconds: a block falling into place, then giving a little.
+const FALL: f64 = 0.33;
+/// Seconds from a press until its block is down and heard.
+const LANDS: f64 = 0.11;
 const CHIP: f64 = 0.7;
+const SHAKE: f64 = 0.55;
+/// A button held acts again after the first, then after each next; sweeping
+/// onto another column, no sooner than the last.
+const FIRST_AGAIN: f64 = 0.42;
+const AGAIN: f64 = 0.2;
+const SWEEP: f64 = 0.09;
 
 /// Where the drawing's points go: fitted into the middle of a place.
 #[derive(Clone, Copy, Debug)]
@@ -65,7 +76,8 @@ impl View {
 }
 
 /// The middle of the top of the block `high - 1` in column (x, y).
-fn at(x: f32, y: f32, high: f32) -> Pos2 {
+fn at(x: usize, y: usize, high: f32) -> Pos2 {
+    let (x, y) = (x as f32, y as f32);
     ORIGIN + vec2((x - y) * HW, (x + y) * HH - high * CH)
 }
 
@@ -90,67 +102,167 @@ pub fn order() -> Vec<Block> {
     all
 }
 
-/// The island as it stands: how high each column is.
-#[derive(Clone, PartialEq, Eq, Debug)]
+/// What a block is made of.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Snow,
+    Earth,
+    Ice,
+    Stone,
+    Wood,
+    Lamp,
+}
+
+impl Kind {
+    /// Top, left side, right side.
+    fn faces(self) -> [Color32; 3] {
+        match self {
+            Kind::Snow => [rgb(0xf3_f8ff), rgb(0xa8_735c), rgb(0x8a_5a4b)],
+            Kind::Earth => [rgb(0xb9_8468), rgb(0xa8_735c), rgb(0x8a_5a4b)],
+            Kind::Ice => [rgb(0xc9_f6ff), rgb(0x7f_d3ee), rgb(0x5c_b0db)],
+            Kind::Stone => [rgb(0xc3_cbe6), rgb(0x8d_97bf), rgb(0x74_7eaa)],
+            Kind::Wood => [rgb(0xe8_bd8d), rgb(0xa8_735c), rgb(0x8a_5a4b)],
+            Kind::Lamp => [rgb(0xff_f0bf), rgb(0xff_c873), rgb(0xf2_a24f)],
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Default, Debug)]
+struct Column {
+    /// Laid by the download.
+    base: u8,
+    /// Of those, dug out.
+    gone: u8,
+    /// Put down on top of them by hand.
+    put: Vec<Kind>,
+}
+
+impl Column {
+    fn grown(&self) -> u8 {
+        self.base.saturating_sub(self.gone)
+    }
+}
+
+/// What the pointer is on: `dig` is the column under it, `put` the column a new
+/// block would go on (the same one on a top, beside it on a side).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Aim {
+    pub dig: Option<(usize, usize)>,
+    pub put: Option<(usize, usize)>,
+}
+
+/// The island's blocks as they stand.
+#[derive(Clone, Default, PartialEq, Debug)]
 pub struct Land {
-    tall: [[u8; SIDE]; SIDE],
+    cols: [[Column; SIDE]; SIDE],
+    /// Blocks the download has laid.
+    built: usize,
 }
 
 impl Land {
-    /// `share` of the blocks built (at least the first), less those `dug`.
-    pub fn new(share: f32, dug: &[(usize, usize)]) -> Land {
+    /// `share` of the blocks built, at least the first.
+    pub fn new(share: f32) -> Land {
+        let mut land = Land::default();
+        land.build(share);
+        land
+    }
+
+    /// The download has come this far: lay the island's own blocks, under
+    /// whatever was put down. A share that fell starts the island over.
+    /// Returns the blocks to see come down; a great many at once just stand.
+    pub fn build(&mut self, share: f32) -> Vec<Block> {
         let order = order();
         let count = ((order.len() as f32 * share.clamp(0.0, 1.0)).round() as usize).max(1);
-        let mut tall = [[0u8; SIDE]; SIDE];
-        for b in order.iter().take(count) {
-            tall[b.y][b.x] = tall[b.y][b.x].max(b.level + 1);
+        if count < self.built {
+            *self = Land::default();
         }
-        for &(x, y) in dug {
-            if tall[y][x] > 1 || LAND[y][x] == 1 {
-                tall[y][x] = LAND[y][x] - 1;
+        let quiet = self.built == 0 || count - self.built > 8;
+        let mut fell = Vec::new();
+        for b in &order[self.built..count] {
+            let column = &mut self.cols[b.y][b.x];
+            column.base = column.base.max(b.level + 1);
+            if !quiet && column.grown() > 0 {
+                fell.push(Block { level: column.grown() - 1, ..*b });
             }
         }
-        Land { tall }
+        self.built = count;
+        fell
     }
 
     pub fn tall(&self, x: usize, y: usize) -> u8 {
-        self.tall.get(y).and_then(|row| row.get(x)).copied().unwrap_or(0)
+        self.cols.get(y).and_then(|row| row.get(x)).map_or(0, |c| c.grown() + c.put.len() as u8)
     }
 
     pub fn blocks(&self) -> usize {
-        self.tall.iter().flatten().map(|&h| usize::from(h)).sum()
+        self.heights().iter().flatten().map(|&h| usize::from(h)).sum()
     }
 
-    /// Where something in column (x, y), whole or part way, has its feet.
-    pub fn stand(&self, x: f32, y: f32) -> Pos2 {
-        let high = self.tall(x.round() as usize, y.round() as usize).max(1);
-        at(x, y, f32::from(high))
+    fn heights(&self) -> [[u8; SIDE]; SIDE] {
+        std::array::from_fn(|y| std::array::from_fn(|x| self.tall(x, y)))
     }
 
-    /// The columns that stand, back to front: the order they are painted in.
-    fn columns(&self) -> Vec<(usize, usize, u8)> {
-        let mut all: Vec<_> = (0..SIDE).flat_map(|y| (0..SIDE).map(move |x| (x, y))).map(|(x, y)| (x, y, self.tall[y][x])).filter(|c| c.2 > 0).collect();
-        all.sort_by_key(|&(x, y, _)| (x + y, x));
-        all
+    /// What the block at `level` of column (x, y) is. Snow lies only on top,
+    /// like it does out there.
+    pub fn kind_at(&self, x: usize, y: usize, level: u8) -> Kind {
+        let column = &self.cols[y][x];
+        let grown = column.grown();
+        let top = level + 1 == self.tall(x, y);
+        match level.checked_sub(grown) {
+            Some(n) => match column.put.get(usize::from(n)) {
+                Some(Kind::Snow) if !top => Kind::Earth,
+                Some(&kind) => kind,
+                None => Kind::Snow,
+            },
+            None if LAND[y][x] == 1 => Kind::Ice,
+            None if level == 0 => Kind::Stone,
+            None if top => Kind::Snow,
+            None => Kind::Earth,
+        }
     }
 
-    /// The column whose top block the drawing's point `p` is on.
-    pub fn pointed(&self, p: Pos2) -> Option<(usize, usize)> {
-        for &(x, y, high) in self.columns().iter().rev() {
-            for level in (0..high).rev() {
-                let c = at(x as f32, y as f32, f32::from(level) + 1.0);
-                if inside(&hexagon(c, CH), p) {
-                    return (level + 1 == high).then_some((x, y));
+    /// Where something in column (x, y) has its feet.
+    pub fn stand(&self, x: usize, y: usize) -> Pos2 {
+        at(x, y, f32::from(self.tall(x, y).max(1)))
+    }
+
+    /// Which block the drawing's point `p` is on, front ones first.
+    pub fn target(&self, p: Pos2) -> Option<Aim> {
+        for d in (0..2 * SIDE - 1).rev() {
+            for x in (0..SIDE).rev() {
+                let Some(y) = d.checked_sub(x).filter(|&y| y < SIDE) else { continue };
+                let high = self.tall(x, y);
+                if d > 12 && high == 0 {
+                    continue;
                 }
+                let c = at(x, y, f32::from(high));
+                if !inside(&hexagon(c, f32::from(high) * CH), p) {
+                    continue;
+                }
+                let top = p.y - c.y <= HH * (1.0 - (p.x - c.x).abs() / HW);
+                let side = if p.x < c.x { (x, y + 1) } else { (x + 1, y) };
+                let put = if top { Some((x, y)) } else { (side.0 < SIDE && side.1 < SIDE).then_some(side) };
+                return Some(Aim { dig: (high > 0).then_some((x, y)), put });
             }
         }
         None
     }
 
-    /// The top of column (x, y), to hover and click.
-    pub fn top(&self, (x, y): (usize, usize)) -> Rect {
-        let c = at(x as f32, y as f32, f32::from(self.tall(x, y)));
-        Rect::from_center_size(c, vec2(2.0 * HW, 2.0 * HH))
+    /// May no more go on column (x, y)? Not beyond the front of the sea, not
+    /// into the sign, and whoever stands there keeps their head in the picture.
+    fn blocked(&self, (x, y): (usize, usize), things: &[Thing]) -> bool {
+        if x >= SIDE || y >= SIDE || x + y > 12 {
+            return true;
+        }
+        let high = self.tall(x, y) + 1;
+        let head = things.iter().find(|t| (t.spot.x, t.spot.y) == (x, y)).map_or(HH, |t| t.spot.h + 30.0);
+        high > CAP || at(x, y, f32::from(high)).y - head < BOX.top()
+    }
+
+    /// The columns that stand, back to front: the order they are painted in.
+    fn columns(&self) -> Vec<(usize, usize, u8)> {
+        let mut all: Vec<_> = (0..SIDE).flat_map(|y| (0..SIDE).map(move |x| (x, y))).map(|(x, y)| (x, y, self.tall(x, y))).filter(|c| c.2 > 0).collect();
+        all.sort_by_key(|&(x, y, _)| (x + y, x));
+        all
     }
 }
 
@@ -246,35 +358,6 @@ const FOAM: Color32 = rgb(0x1e_3660);
 /// The rim's glow while the server sleeps.
 const ASLEEP: Color32 = rgb(0x6f_7fc0);
 
-/// Top, left side, right side.
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
-    Snow,
-    Earth,
-    Ice,
-    Stone,
-}
-
-impl Kind {
-    fn of(x: usize, y: usize, level: u8, top: bool) -> Kind {
-        match () {
-            _ if LAND[y][x] == 1 => Kind::Ice,
-            _ if level == 0 => Kind::Stone,
-            _ if top => Kind::Snow,
-            _ => Kind::Earth,
-        }
-    }
-
-    fn faces(self) -> [Color32; 3] {
-        match self {
-            Kind::Snow => [rgb(0xf3_f8ff), rgb(0xa8_735c), rgb(0x8a_5a4b)],
-            Kind::Earth => [rgb(0xb9_8468), rgb(0xa8_735c), rgb(0x8a_5a4b)],
-            Kind::Ice => [rgb(0xc9_f6ff), rgb(0x7f_d3ee), rgb(0x5c_b0db)],
-            Kind::Stone => [rgb(0xc3_cbe6), rgb(0x8d_97bf), rgb(0x74_7eaa)],
-        }
-    }
-}
-
 fn polygon(painter: &Painter, view: View, points: &[Pos2], fill: Color32) {
     painter.add(Shape::convex_polygon(points.iter().map(|&p| view.pos(p)).collect(), fill, Stroke::NONE));
 }
@@ -295,6 +378,8 @@ const GLOW_FROM: f32 = 11.0;
 const GLOW_STEP: f32 = 3.0;
 const GLOW_ALPHA: [f32; 5] = [0.32, 0.23, 0.15, 0.09, 0.04];
 
+type Heights = [[[u8; SIDE]; SIDE]; 2];
+
 /// The island's outlines, worked out again only when a block comes or goes.
 #[derive(Clone)]
 struct Lines {
@@ -304,14 +389,15 @@ struct Lines {
 }
 
 impl Lines {
-    fn of(ctx: &egui::Context, land: &Land, shapes: &[Vec<Pos2>], foam: &[Vec<Pos2>]) -> Arc<Lines> {
+    /// Kept under `heights`: the columns as they are outlined, and as they stand.
+    fn of(ctx: &egui::Context, heights: Heights, shapes: &[Vec<Pos2>], foam: &[Vec<Pos2>]) -> Arc<Lines> {
         let id = egui::Id::unique("island-lines");
-        if let Some((_, lines)) = ctx.data(|d| d.get_temp::<(Land, Arc<Lines>)>(id)).filter(|kept| kept.0 == *land) {
+        if let Some((_, lines)) = ctx.data(|d| d.get_temp::<(Heights, Arc<Lines>)>(id)).filter(|kept| kept.0 == heights) {
             return lines;
         }
         let glow = (0..GLOW_ALPHA.len()).map(|i| union(&shapes.iter().map(|s| grown(s, GLOW_FROM + i as f32 * GLOW_STEP)).collect::<Vec<_>>())).collect();
         let lines = Arc::new(Lines { rim: union(shapes), foam: union(foam), glow });
-        ctx.data_mut(|d| d.insert_temp(id, (land.clone(), lines.clone())));
+        ctx.data_mut(|d| d.insert_temp(id, (heights, lines.clone())));
         lines
     }
 }
@@ -324,81 +410,74 @@ fn grown(shape: &[Pos2], by: f32) -> Vec<Pos2> {
     [vec2(0.0, -end), vec2(by, -side), vec2(by, side), vec2(0.0, end), vec2(-by, side), vec2(-by, -side)].into_iter().zip(shape).map(|(out, &p)| p + out).collect()
 }
 
-/// The island itself. `awake`: its rim glows mint; else a dull blue. `lit`:
-/// the column whose top lights up under the pointer.
-pub fn paint(painter: &Painter, view: View, land: &Land, awake: bool, lit: Option<(usize, usize)>) {
-    let columns = land.columns();
-    let shapes: Vec<Vec<Pos2>> = columns.iter().map(|&(x, y, h)| hexagon(at(x as f32, y as f32, f32::from(h)), f32::from(h) * CH).to_vec()).collect();
-    let foam: Vec<Vec<Pos2>> = columns
-        .iter()
-        .map(|&(x, y, _)| {
-            let c = at(x as f32, y as f32, 0.0);
-            vec![c + vec2(0.0, -HH - 12.0), c + vec2(HW + 24.0, 0.0), c + vec2(0.0, HH + 12.0), c + vec2(-HW - 24.0, 0.0)]
-        })
-        .collect();
-    let lines = Lines::of(painter.ctx(), land, &shapes, &foam);
-    round(painter, view, &lines.foam, 6.0, FOAM.gamma_multiply(0.7));
-    for shape in &foam {
-        polygon(painter, view, shape, FOAM);
-    }
-    let glow = if awake { pal::mint() } else { ASLEEP };
-    if awake {
-        let strength = crate::look().glow;
-        for (ring, alpha) in lines.glow.iter().zip(GLOW_ALPHA) {
-            round(painter, view, ring, GLOW_STEP, glow.gamma_multiply(alpha * strength));
-        }
-    }
-    round(painter, view, &lines.rim, 19.0, glow);
-    round(painter, view, &lines.rim, 10.0, SEAM);
-    for shape in &shapes {
-        polygon(painter, view, shape, SEAM);
-    }
-    for (x, y, high) in columns {
-        for level in 0..high {
-            cube(painter, view, x, y, level, level + 1 == high, lit == Some((x, y)));
-        }
-    }
-}
-
-fn cube(painter: &Painter, view: View, x: usize, y: usize, level: u8, top: bool, lit: bool) {
-    let c = at(x as f32, y as f32, f32::from(level) + 1.0);
-    let kind = Kind::of(x, y, level, top);
+/// A block, or a small one in the hand: the middle of its top at `c`.
+fn cube(painter: &Painter, view: View, c: Pos2, kind: Kind, (size, width): (f32, f32), lit: bool) {
     let [mut up, left, right] = kind.faces();
-    if top && lit {
+    if lit {
         up = pal::cyan();
     }
-    let [n, e, s, w] = [c + vec2(0.0, -HH), c + vec2(HW, 0.0), c + vec2(0.0, HH), c + vec2(-HW, 0.0)];
-    let down = vec2(0.0, CH);
+    let p = |x: f32, y: f32| c + vec2(x, y) * size;
+    let [n, e, s, w] = [p(0.0, -HH), p(HW, 0.0), p(0.0, HH), p(-HW, 0.0)];
+    let down = vec2(0.0, CH * size);
     polygon(painter, view, &[w, s, s + down, w + down], left);
     polygon(painter, view, &[s, e, e + down, s + down], right);
     polygon(painter, view, &[n, e, s, w], up);
-    if kind == Kind::Snow {
+    let mark = |points: &[Pos2], wide: f32, color: Color32| line(painter, view, points, wide * size, color);
+    match kind {
         // The snow hangs over the edge in steps: how far down each step's two
         // ends reach under the middle.
-        for (side, color) in [(-1.0, rgb(0xdb_eafe)), (1.0, rgb(0xb9_d4f6))] {
-            let edge = |d: f32| c + vec2(side * d, HH - d * HH / HW);
-            for (from, to, a, b) in [(0.0, 12.0, 36.0, 30.0), (12.0, 24.0, 36.0, 30.0), (24.0, 36.0, 23.0, 17.0), (36.0, HW, 25.0, 8.0)] {
-                polygon(painter, view, &[edge(from), edge(to), c + vec2(side * to, b), c + vec2(side * from, a)], color);
+        Kind::Snow => {
+            for (side, color) in [(-1.0, rgb(0xdb_eafe)), (1.0, rgb(0xb9_d4f6))] {
+                let edge = |d: f32| p(side * d, HH - d * HH / HW);
+                for (from, to, a, b) in [(0.0, 12.0, 36.0, 30.0), (12.0, 24.0, 36.0, 30.0), (24.0, 36.0, 23.0, 17.0), (36.0, HW, 25.0, 8.0)] {
+                    polygon(painter, view, &[edge(from), edge(to), p(side * to, b), p(side * from, a)], color);
+                }
             }
         }
-    }
-    if kind == Kind::Ice {
-        for (from, by) in [(vec2(-18.0, 1.0), vec2(16.0, -8.0)), (vec2(2.0, 7.0), vec2(12.0, -6.0))] {
-            line(painter, view, &[c + from, c + from + by], 3.0, Color32::WHITE);
+        Kind::Ice => {
+            mark(&[p(-18.0, 1.0), p(-2.0, -7.0)], 3.0, Color32::WHITE);
+            mark(&[p(2.0, 7.0), p(14.0, 1.0)], 3.0, Color32::WHITE);
         }
+        Kind::Wood => {
+            mark(&[p(0.0, -13.0), p(25.0, 0.0), p(0.0, 13.0), p(-25.0, 0.0), p(0.0, -13.0)], 2.6, rgb(0xc0_8b5f));
+            let grain = Color32::from_rgba_unmultiplied(0x6f, 0x46, 0x3a, 0x88);
+            for (x, y, long) in [(-32.0, 14.0, 18.0), (-16.0, 24.0, 20.0), (14.0, 24.0, 14.0), (31.0, 18.0, 20.0)] {
+                mark(&[p(x, y), p(x, y + long)], 3.0, grain);
+            }
+        }
+        Kind::Lamp => {
+            for side in [-1.0, 1.0] {
+                mark(&[p(side * 36.0, 14.0), p(side * 11.0, 27.0), p(side * 11.0, 46.0), p(side * 36.0, 33.0), p(side * 36.0, 14.0)], 3.0, rgb(0xff_f4cf));
+            }
+        }
+        Kind::Earth | Kind::Stone => {}
     }
-    round(painter, view, &[vec![w, n, e, e + down, s + down, w + down]], 2.2, SEAM);
-    line(painter, view, &[w, s, e], 2.2, SEAM);
-    line(painter, view, &[s, s + down], 2.2, SEAM);
+    round(painter, view, &[vec![w, n, e, e + down, s + down, w + down]], width, SEAM);
+    line(painter, view, &[w, s, e], width, SEAM);
+    line(painter, view, &[s, s + down], width, SEAM);
 }
 
-/// Something that stands on the island: in which column (part way is between
-/// two), how large in the drawing, how far its picture reaches under its
-/// column's middle, and how much of the island has to stand for it.
+/// Warm light round a point, fading to nothing.
+pub fn halo(painter: &Painter, view: View, at: Pos2, radius: f32, alpha: f32) {
+    const AROUND: u32 = 32;
+    let warm = Color32::from_rgb(255, 184, 96);
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(view.pos(at), warm.gamma_multiply(alpha));
+    for i in 0..AROUND {
+        let turn = i as f32 / AROUND as f32 * std::f32::consts::TAU;
+        mesh.colored_vertex(view.pos(at + vec2(turn.cos(), turn.sin()) * radius), Color32::TRANSPARENT);
+        mesh.add_triangle(0, 1 + i, 1 + (i + 1) % AROUND);
+    }
+    painter.add(Shape::mesh(mesh));
+}
+
+/// Something that stands on the island: in which column, how large in the
+/// drawing, how far its picture reaches under its column's middle, and how
+/// much of the island has to stand for it.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Spot {
-    pub x: f32,
-    pub y: f32,
+    pub x: usize,
+    pub y: usize,
     pub w: f32,
     pub h: f32,
     pub dy: f32,
@@ -406,7 +485,7 @@ pub struct Spot {
 }
 
 impl Spot {
-    pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Spot {
+    pub const fn new(x: usize, y: usize, w: f32, h: f32) -> Spot {
         Spot { x, y, w, h, dy: 10.0, from: 0.0 }
     }
 
@@ -418,29 +497,49 @@ impl Spot {
         Spot { from: share, ..self }
     }
 
-    /// Where its picture goes: standing on the bottom middle of this.
-    pub fn place(&self, land: &Land) -> Rect {
-        let foot = land.stand(self.x, self.y) + vec2(0.0, self.dy);
+    /// The middle of the ground it stands on, `high` blocks up.
+    pub fn ground(&self, high: f32) -> Pos2 {
+        at(self.x, self.y, high)
+    }
+
+    /// Where its picture goes, `high` blocks up: standing on the bottom middle
+    /// of this.
+    pub fn place(&self, high: f32) -> Rect {
+        let foot = self.ground(high) + vec2(0.0, self.dy);
         Rect::from_min_max(foot - vec2(self.w / 2.0, self.h), foot + vec2(self.w / 2.0, 0.0))
     }
 
-    pub fn shadow(&self, painter: &Painter, view: View, land: &Land) {
-        let c = view.pos(land.stand(self.x, self.y) + vec2(0.0, 4.0));
+    /// Where the pointer is on the thing itself. Its feet and the tile round
+    /// them belong to the block.
+    pub fn body(&self, land: &Land) -> Rect {
+        let c = land.stand(self.x, self.y);
+        Rect::from_min_max(c - vec2(self.w * 0.32, self.h * 0.92), c + vec2(self.w * 0.32, -12.0))
+    }
+
+    /// Its shadow, `wide` across in the drawing.
+    pub fn shadow(&self, painter: &Painter, view: View, high: f32, wide: f32) {
+        let c = view.pos(self.ground(high) + vec2(0.0, 4.0));
         let color = Color32::from_rgba_unmultiplied(0x24, 0x35, 0x6f, 82);
-        painter.add(Shape::ellipse_filled(c, vec2(self.w * 0.36, self.w * 0.11) * view.k, color));
+        painter.add(Shape::ellipse_filled(c, vec2(wide * 0.36, wide * 0.11) * view.k, color));
     }
+}
 
-    /// Where its name goes: the top of it with the whole island built.
-    pub fn name_at(&self) -> Pos2 {
-        let spot = self.place(&Land::new(1.0, &[]));
-        pos2(spot.center().x, spot.top())
-    }
+/// Something on the island as the pointer meets it: who, where, and the block
+/// a tree or fire gives.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Thing {
+    pub who: String,
+    pub spot: Spot,
+    pub gives: Option<Kind>,
+}
 
-    /// Does it stand on column (x, y)? A big thing covers its neighbours too.
-    pub fn covers(&self, (x, y): (usize, usize)) -> bool {
-        let near = if self.w > 200.0 { 1.6 } else { 0.6 };
-        (self.x - x as f32).abs() < near && (self.y - y as f32).abs() < near
-    }
+/// A sound to make, `after` seconds from now.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Heard {
+    /// Broken out; else put down or picked.
+    pub dug: bool,
+    pub kind: Kind,
+    pub after: f64,
 }
 
 /// A chip flying off a dug block.
@@ -452,56 +551,363 @@ struct Chip {
     born: f64,
 }
 
-/// The blocks dug out, for as long as they stay out. Kept in memory only.
-#[derive(Default)]
-pub struct Digs {
-    out: Vec<(usize, usize)>,
-    last: f64,
-    chips: Vec<Chip>,
+/// A button held down on the island.
+#[derive(Clone, Copy, Debug)]
+struct Held {
+    right: bool,
+    aim: Option<Aim>,
+    since: f64,
+    wait: f64,
 }
 
-impl Digs {
-    /// Dig column (x, y)'s top block out of `land` at `now` seconds. `chips`:
-    /// with the pieces flying.
-    pub fn dig(&mut self, land: &Land, (x, y): (usize, usize), now: f64, chips: bool) {
-        let high = land.tall(x, y);
-        if high == 0 || self.out.contains(&(x, y)) {
-            return;
+/// Someone riding their column up and down.
+#[derive(Debug)]
+struct Rider {
+    who: String,
+    high: f32,
+    speed: f32,
+}
+
+/// The island in play: its blocks, what is in the hand and what is moving.
+/// Kept in memory only, for as long as the page is shown.
+#[derive(Default)]
+pub struct Isle {
+    pub land: Land,
+    pub hand: Option<Kind>,
+    /// Picked with the middle button: it stays, whatever is broken after.
+    picked: bool,
+    used: bool,
+    held: Option<Held>,
+    falls: Vec<(Block, f64)>,
+    chips: Vec<Chip>,
+    /// Where a block went into the sea, and when.
+    rings: Vec<(Pos2, f64)>,
+    shakes: Vec<(String, f64)>,
+    riders: Vec<Rider>,
+    /// egui's pass the page was last drawn in, and the time.
+    pass: u64,
+    last: f64,
+}
+
+impl Isle {
+    /// The page is drawn in egui's pass `pass`. If it missed one, it was left
+    /// meanwhile, and the island is new again.
+    pub fn visit(&mut self, pass: u64) {
+        if pass > self.pass + 1 {
+            *self = Isle::default();
         }
-        self.out.push((x, y));
+        self.pass = pass;
+    }
+
+    /// The download has come this far (see `Land::build`). `moves`: blocks
+    /// are seen to fall.
+    pub fn build(&mut self, share: f32, now: f64, moves: bool) {
+        let count = ((order().len() as f32 * share.clamp(0.0, 1.0)).round() as usize).max(1);
+        if count < self.land.built {
+            *self = Isle { pass: self.pass, last: self.last, ..Isle::default() };
+        }
+        let fell = self.land.build(share);
+        if moves {
+            self.falls.extend(fell.into_iter().map(|b| (b, now)));
+        } else {
+            (self.falls, self.chips, self.rings, self.shakes) = Default::default();
+        }
+        self.falls.retain(|f| now - f.1 < FALL);
+        self.chips.retain(|c| now - c.born < CHIP);
+        self.rings.retain(|r| now - r.1 < CHIP);
+        self.shakes.retain(|s| now - s.1 < SHAKE);
+    }
+
+    /// Is anything still moving?
+    pub fn moving(&self) -> bool {
+        !(self.falls.is_empty() && self.chips.is_empty() && self.rings.is_empty() && self.shakes.is_empty())
+    }
+
+    pub fn shake(&mut self, who: &str, now: f64) {
+        self.shakes.retain(|s| s.0 != who);
+        self.shakes.push((who.to_owned(), now));
+    }
+
+    /// How far into its shake `who` is, 0 to 1.
+    pub fn shaken(&self, who: &str, now: f64) -> Option<f32> {
+        self.shakes.iter().find(|s| s.0 == who).map(|s| ((now - s.1) / SHAKE) as f32).filter(|t| *t < 1.0)
+    }
+
+    /// How high each of `things` is this frame: on its block, or on the way
+    /// there on a little spring. The flag: some are still on the way.
+    pub fn settle(&mut self, things: &[Thing], now: f64, moves: bool) -> (Vec<f32>, bool) {
+        let d = (((now - self.last) / 0.016) as f32).clamp(0.0, 3.0);
         self.last = now;
-        if chips {
-            let color = Kind::of(x, y, high - 1, true).faces()[0];
-            let from = at(x as f32, y as f32, f32::from(high));
-            self.chips.extend((0..9).map(|i| Chip {
+        self.riders.retain(|r| things.iter().any(|t| t.who == r.who));
+        let mut moving = false;
+        let highs = things
+            .iter()
+            .map(|thing| {
+                let ground = f32::from(self.land.tall(thing.spot.x, thing.spot.y).max(1));
+                let n = self.riders.iter().position(|r| r.who == thing.who).unwrap_or_else(|| {
+                    self.riders.push(Rider { who: thing.who.clone(), high: ground, speed: 0.0 });
+                    self.riders.len() - 1
+                });
+                let rider = &mut self.riders[n];
+                rider.speed = (rider.speed + (ground - rider.high) * 0.16 * d) * 0.74_f32.powf(d);
+                rider.high += rider.speed * d;
+                if !moves || (ground - rider.high).abs() < 0.004 && rider.speed.abs() < 0.004 {
+                    (rider.high, rider.speed) = (ground, 0.0);
+                } else {
+                    moving = true;
+                }
+                rider.high
+            })
+            .collect();
+        (highs, moving)
+    }
+
+    /// The thing whose body is under the pointer, the front one first. A tall
+    /// column in front hides it.
+    pub fn over(&self, p: Pos2, things: &[Thing]) -> Option<usize> {
+        let ahead = self.land.target(p).and_then(|a| a.dig).filter(|&(x, y)| self.land.tall(x, y) > 2);
+        (0..things.len())
+            .filter(|&n| {
+                let s = things[n].spot;
+                s.body(&self.land).contains(p) && ahead.is_none_or(|(x, y)| x + y <= s.x + s.y)
+            })
+            .max_by_key(|&n| things[n].spot.x + things[n].spot.y)
+    }
+
+    /// The column whose top lights up: the one a left click would break.
+    pub fn lit(&self, p: Pos2, things: &[Thing]) -> Option<(usize, usize)> {
+        self.land.target(p).and_then(|a| a.dig).filter(|_| self.over(p, things).is_none())
+    }
+
+    /// Would a click at `p` do something?
+    pub fn clickable(&self, p: Pos2, things: &[Thing]) -> bool {
+        self.over(p, things).is_some() || self.land.target(p).is_some_and(|a| a.dig.is_some() || a.put.is_some())
+    }
+
+    fn burst(&mut self, from: Pos2, color: Color32, pieces: u8, born: f64, moves: bool) {
+        if moves {
+            self.chips.extend((0..pieces).map(|i| Chip {
                 at: from,
-                by: vec2((i as f32 - 4.0) * 17.0, 50.0 + ((i * 37) % 60) as f32),
+                by: vec2((f32::from(i) - f32::from(pieces - 1) / 2.0) * 17.0, f32::from(u16::from(i) * 37 % 60) - 30.0),
                 color: if i % 3 == 0 { pal::cyan() } else { color },
-                born: now,
+                born,
             }));
         }
     }
 
-    /// What is out at `now`.
-    pub fn out(&mut self, now: f64) -> &[(usize, usize)] {
-        if now - self.last >= BACK {
-            self.out.clear();
+    fn dig(&mut self, (x, y): (usize, usize), things: &[Thing], now: f64, moves: bool) -> Option<Heard> {
+        let high = self.land.tall(x, y);
+        let who = things.iter().find(|t| (t.spot.x, t.spot.y) == (x, y));
+        // Nobody's last block is taken from under them.
+        if high == 0 || high == 1 && who.is_some() {
+            if let Some(who) = who.filter(|_| moves) {
+                self.shake(&who.who, now);
+            }
+            return None;
         }
-        self.chips.retain(|c| now - c.born < CHIP);
-        &self.out
+        let kind = self.land.kind_at(x, y, high - 1);
+        let column = &mut self.land.cols[y][x];
+        if column.put.pop().is_none() {
+            column.gone += 1;
+        }
+        self.falls.retain(|f| (f.0.x, f.0.y, f.0.level) != (x, y, high - 1));
+        self.burst(at(x, y, f32::from(high)), kind.faces()[0], 9, now, moves);
+        Some(Heard { dug: true, kind, after: 0.0 })
     }
 
-    /// Seconds until the blocks are back, while any are out.
-    pub fn back_in(&self, now: f64) -> Option<f64> {
-        (!self.out.is_empty()).then(|| (BACK - (now - self.last)).max(0.0))
+    fn put(&mut self, (x, y): (usize, usize), kind: Kind, things: &[Thing], now: f64, moves: bool) -> Option<Heard> {
+        if self.land.blocked((x, y), things) {
+            return None;
+        }
+        let level = self.land.tall(x, y);
+        self.land.cols[y][x].put.push(kind);
+        let after = if moves { LANDS } else { 0.0 };
+        if moves {
+            self.falls.push((Block { x, y, level }, now));
+            let foot = at(x, y, f32::from(level) + 1.0) + vec2(0.0, CH);
+            if level == 0 {
+                self.rings.push((foot, now + after));
+            } else {
+                self.burst(foot, rgb(0xdb_eafe), 5, now + after, moves);
+            }
+        }
+        Some(Heard { dug: false, kind, after })
     }
 
-    /// Draw the flying chips. True while any fly.
-    pub fn paint(&self, painter: &Painter, view: View, now: f64) -> bool {
-        for chip in &self.chips {
+    /// One break or one block down, at what is aimed at.
+    fn act(&mut self, aim: Option<Aim>, right: bool, things: &[Thing], now: f64, moves: bool) -> Option<Heard> {
+        self.used = true;
+        let aim = aim?;
+        if right {
+            let kind = *self.hand.get_or_insert(Kind::Snow);
+            self.put(aim.put?, kind, things, now, moves)
+        } else {
+            let heard = self.dig(aim.dig?, things, now, moves)?;
+            if !self.picked {
+                self.hand = Some(heard.kind);
+            }
+            Some(heard)
+        }
+    }
+
+    /// What the middle button takes from `p`: that very block, or what a tree
+    /// or fire gives.
+    fn pick(&mut self, p: Pos2, things: &[Thing]) -> Option<Heard> {
+        let kind = match self.over(p, things) {
+            Some(n) => things[n].gives,
+            None => self.land.target(p).and_then(|a| a.dig).map(|(x, y)| {
+                let high = self.land.tall(x, y);
+                let c = at(x, y, f32::from(high));
+                let down = p.y - c.y - HH * (1.0 - (p.x - c.x).abs() / HW);
+                let under = (down / CH).floor().max(0.0) as u8;
+                self.land.kind_at(x, y, (high - 1).saturating_sub(under))
+            }),
+        }?;
+        (self.hand, self.used, self.picked) = (Some(kind), true, true);
+        Some(Heard { dug: false, kind, after: 0.0 })
+    }
+
+    /// A button goes down at `p` (the drawing's points).
+    pub fn press(&mut self, button: PointerButton, p: Pos2, things: &[Thing], now: f64, moves: bool) -> Option<Heard> {
+        let right = match button {
+            PointerButton::Primary => false,
+            PointerButton::Secondary => true,
+            PointerButton::Middle => return self.pick(p, things),
+            _ => return None,
+        };
+        if let Some(n) = self.over(p, things) {
+            let Thing { who, spot, gives } = &things[n];
+            if moves {
+                self.shake(who, now);
+            }
+            let kind = (*gives).filter(|_| !right)?;
+            let c = self.land.stand(spot.x, spot.y);
+            self.burst(c - vec2(0.0, spot.h * 0.6), if kind == Kind::Lamp { rgb(0xff_c24f) } else { rgb(0xf3_f8ff) }, 9, now, moves);
+            if !self.picked {
+                (self.hand, self.used) = (Some(kind), true);
+            }
+            return Some(Heard { dug: true, kind, after: 0.0 });
+        }
+        let heard = self.act(self.land.target(p), right, things, now, moves);
+        self.held = Some(Held { right, aim: self.land.target(p), since: now, wait: FIRST_AGAIN });
+        heard
+    }
+
+    /// Every frame: a button still down acts again, and sweeping onto another
+    /// column acts there. `down`: whether the left or (true) right one is.
+    pub fn hold(&mut self, p: Option<Pos2>, down: impl Fn(bool) -> bool, things: &[Thing], now: f64, moves: bool) -> Option<Heard> {
+        let held = self.held.filter(|h| down(h.right));
+        self.held = held;
+        let (held, p) = (held?, p?);
+        let aim = self.land.target(p);
+        let swept = aim != held.aim && now - held.since > SWEEP && self.over(p, things).is_none();
+        if !swept && now - held.since < held.wait {
+            return None;
+        }
+        let heard = self.act(if swept { aim } else { held.aim }, held.right, things, now, moves);
+        self.held = Some(Held { aim: self.land.target(p), since: now, wait: if swept { FIRST_AGAIN } else { AGAIN }, ..held });
+        heard
+    }
+
+    /// Seconds until a held button acts again.
+    pub fn again_in(&self, now: f64) -> Option<f64> {
+        self.held.map(|h| (h.wait - (now - h.since)).max(0.0))
+    }
+
+    /// How far above its place a falling block is (below it: it gives).
+    fn fallen(&self, block: Block, now: f64) -> f32 {
+        let Some(born) = self.falls.iter().find(|f| f.0 == block).map(|f| f.1) else { return 0.0 };
+        let t = (now - born) as f32 * 1000.0;
+        if t < 130.0 {
+            -60.0 * (1.0 - (t / 130.0).powi(2))
+        } else if t < 330.0 {
+            5.0 * ((t - 130.0) / 200.0 * std::f32::consts::PI).sin()
+        } else {
+            0.0
+        }
+    }
+
+    /// The island and what stands on it. `awake`: its rim glows mint; else a
+    /// dull blue. `lit`: the column whose top lights up. Blocks from the third
+    /// level up and `things` hide each other, back to front: `thing` draws one.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint(&self, painter: &Painter, view: View, now: f64, awake: bool, lit: Option<(usize, usize)>, things: &[Thing], mut thing: impl FnMut(usize)) {
+        let columns = self.land.columns();
+        let foam: Vec<Vec<Pos2>> = columns
+            .iter()
+            .map(|&(x, y, _)| {
+                let c = at(x, y, 0.0);
+                vec![c + vec2(0.0, -HH - 12.0), c + vec2(HW + 24.0, 0.0), c + vec2(0.0, HH + 12.0), c + vec2(-HW - 24.0, 0.0)]
+            })
+            .collect();
+        // The outline waits for a block to land before it takes it in.
+        let mut outlined = self.land.heights();
+        for &(x, y, _) in &columns {
+            while outlined[y][x] > 0 && self.fallen(Block { x, y, level: outlined[y][x] - 1 }, now) < 0.0 {
+                outlined[y][x] -= 1;
+            }
+        }
+        let shapes: Vec<Vec<Pos2>> = columns
+            .iter()
+            .filter(|&&(x, y, _)| outlined[y][x] > 0)
+            .map(|&(x, y, _)| hexagon(at(x, y, f32::from(outlined[y][x])), f32::from(outlined[y][x]) * CH).to_vec())
+            .collect();
+        let lines = Lines::of(painter.ctx(), [outlined, self.land.heights()], &shapes, &foam);
+        round(painter, view, &lines.foam, 6.0, FOAM.gamma_multiply(0.7));
+        for shape in &foam {
+            polygon(painter, view, shape, FOAM);
+        }
+        let glow = if awake { pal::mint() } else { ASLEEP };
+        if awake {
+            let strength = crate::look().glow;
+            for (ring, alpha) in lines.glow.iter().zip(GLOW_ALPHA) {
+                round(painter, view, ring, GLOW_STEP, glow.gamma_multiply(alpha * strength));
+            }
+        }
+        round(painter, view, &lines.rim, 19.0, glow);
+        round(painter, view, &lines.rim, 10.0, SEAM);
+        for shape in &shapes {
+            polygon(painter, view, shape, SEAM);
+        }
+        let mut lamps = Vec::new();
+        let mut block = |x: usize, y: usize, level: u8| {
+            let c = at(x, y, f32::from(level) + 1.0) + vec2(0.0, self.fallen(Block { x, y, level }, now));
+            let kind = self.land.kind_at(x, y, level);
+            cube(painter, view, c, kind, (1.0, 2.2), lit == Some((x, y)) && level + 1 == self.land.tall(x, y));
+            if kind == Kind::Lamp {
+                lamps.push(c + vec2(0.0, 12.0));
+            }
+        };
+        for &(x, y, high) in &columns {
+            for level in 0..high.min(2) {
+                block(x, y, level);
+            }
+        }
+        // (how near, the block or else the thing's number)
+        let mut items: Vec<(f32, Result<Block, usize>)> = columns
+            .iter()
+            .flat_map(|&(x, y, high)| (2..high).map(move |level| ((x + y) as f32 + f32::from(level) * 0.01, Ok(Block { x, y, level }))))
+            .chain(things.iter().enumerate().map(|(n, t)| ((t.spot.x + t.spot.y) as f32 + 0.5, Err(n))))
+            .collect();
+        items.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, item) in items {
+            match item {
+                Ok(b) => block(b.x, b.y, b.level),
+                Err(n) => thing(n),
+            }
+        }
+        for at in lamps {
+            halo(painter, view, at, 130.0, 0.26);
+        }
+        for &(c, born) in self.rings.iter().filter(|r| r.1 <= now) {
+            let t = ((now - born) / CHIP).clamp(0.0, 1.0) as f32;
+            let radius = vec2(14.0 + 50.0 * t, 7.0 + 25.0 * t) * view.k;
+            painter.add(Shape::ellipse_stroke(view.pos(c), radius, Stroke::new(3.0 * view.k, pal::cyan().gamma_multiply(1.0 - t))));
+        }
+        for chip in self.chips.iter().filter(|c| c.born <= now) {
             let t = ((now - chip.born) / CHIP).clamp(0.0, 1.0) as f32;
-            let c = view.pos(chip.at + chip.by * t * t);
-            let turn = eframe::egui::emath::Rot2::from_angle(t * t * 3.5);
+            let c = view.pos(chip.at + chip.by * t + vec2(0.0, 90.0 * t * t));
+            let turn = eframe::egui::emath::Rot2::from_angle(3.5 * t);
             let half = 5.5 * view.k;
             let corners = [vec2(-half, -half), vec2(half, -half), vec2(half, half), vec2(-half, half)];
             let alpha = 1.0 - t * t;
@@ -511,15 +917,58 @@ impl Digs {
                 Stroke::new(2.0 * view.k, SEAM.gamma_multiply(alpha)),
             ));
         }
-        !self.chips.is_empty()
+    }
+
+    /// The block in the hand, small beside the pointer, once the island has
+    /// been used.
+    pub fn paint_hand(&self, painter: &Painter, view: View, p: Pos2) {
+        let Some(kind) = self.hand.filter(|_| self.used) else { return };
+        const SIZE: f32 = 0.42;
+        let c = p + vec2(34.0, 20.0);
+        let shade = Color32::from_rgba_unmultiplied(0x05, 0x08, 0x18, 34);
+        let outline = hexagon(c, CH).map(|q| c + (q - c) * SIZE);
+        for grow in [9.0, 6.0, 3.0] {
+            let out: Vec<Pos2> = outline.iter().map(|&q| q + (q - (c + vec2(0.0, CH * SIZE / 2.0))).normalized() * grow).collect();
+            polygon(painter, view, &out, shade);
+        }
+        cube(painter, view, c, kind, (SIZE, 1.8), false);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui::PointerButton::{Middle, Primary, Secondary};
+
     use super::*;
 
     const WHOLE: usize = 96;
+
+    fn whole() -> Isle {
+        let mut isle = Isle::default();
+        isle.build(1.0, 0.0, false);
+        isle
+    }
+
+    /// The middle of a column's top, to point at.
+    fn top(isle: &Isle, x: usize, y: usize) -> Pos2 {
+        at(x, y, f32::from(isle.land.tall(x, y)))
+    }
+
+    /// One press and let go.
+    fn click(isle: &mut Isle, button: PointerButton, p: Pos2, things: &[Thing]) -> Option<Heard> {
+        let heard = isle.press(button, p, things, 1.0, false);
+        isle.hold(None, |_| false, things, 1.0, false);
+        heard
+    }
+
+    fn tap(isle: &mut Isle, button: PointerButton, (x, y): (usize, usize), things: &[Thing]) -> Option<Heard> {
+        let p = top(isle, x, y);
+        click(isle, button, p, things)
+    }
+
+    fn standing(x: usize, y: usize) -> Vec<Thing> {
+        vec![Thing { who: "Jo".into(), spot: Spot::new(x, y, 118.0, 128.0), gives: None }]
+    }
 
     #[test]
     fn built_around_the_first_block_from_the_bottom() {
@@ -534,46 +983,178 @@ mod tests {
 
     #[test]
     fn as_much_stands_as_is_built() {
-        assert_eq!(Land::new(0.0, &[]).blocks(), 1);
-        assert_eq!(Land::new(0.02, &[]).blocks(), 2);
-        assert_eq!(Land::new(0.5, &[]).blocks(), WHOLE / 2);
-        let whole = Land::new(1.0, &[]);
+        assert_eq!(Land::new(0.0).blocks(), 1);
+        assert_eq!(Land::new(0.02).blocks(), 2);
+        assert_eq!(Land::new(0.5).blocks(), WHOLE / 2);
+        let whole = Land::new(1.0);
         assert_eq!(whole.blocks(), WHOLE);
         assert!((0..SIDE).all(|y| (0..SIDE).all(|x| whole.tall(x, y) == LAND[y][x])));
+        let mut land = Land::default();
         let mut last = 0;
         for share in 0..=20 {
-            let now = Land::new(share as f32 / 20.0, &[]).blocks();
-            assert!(now >= last);
-            last = now;
+            land.build(share as f32 / 20.0);
+            assert!(land.blocks() >= last);
+            last = land.blocks();
         }
+        // A few at a time are seen to come down; a great leap just stands.
+        let mut land = Land::new(0.5);
+        assert_eq!(land.build(0.53).len(), 3);
+        assert!(land.build(1.0).is_empty());
     }
 
     #[test]
-    fn a_dug_column_loses_its_top_block_and_gets_it_back() {
-        let mut digs = Digs::default();
-        let whole = Land::new(1.0, &[]);
-        digs.dig(&whole, (4, 4), 1.0, true);
-        digs.dig(&whole, (0, 6), 2.0, false);
-        digs.dig(&whole, (0, 0), 2.0, true);
-        assert_eq!(digs.out(3.0), [(4, 4), (0, 6)], "the sea can't be dug");
-        let land = Land::new(1.0, digs.out(3.0));
-        assert_eq!((land.tall(4, 4), land.tall(0, 6)), (1, 0));
-        assert_eq!(digs.back_in(3.0), Some(4.0));
-        assert!(digs.out(6.9).len() == 2 && digs.out(7.0).is_empty());
-        assert_eq!(digs.back_in(8.0), None);
+    fn left_breaks_and_the_hand_takes_it_until_one_is_picked() {
+        let mut isle = whole();
+        let heard = tap(&mut isle, Primary, (4, 4), &[]).unwrap();
+        assert_eq!((heard.dug, heard.kind, isle.land.tall(4, 4), isle.hand), (true, Kind::Snow, 1, Some(Kind::Snow)));
+        tap(&mut isle, Primary, (4, 6), &[]);
+        tap(&mut isle, Primary, (4, 6), &[]);
+        assert_eq!((isle.land.tall(4, 6), isle.hand), (0, Some(Kind::Stone)));
+        // Picked: it stays in the hand.
+        tap(&mut isle, Middle, (2, 7), &[]);
+        assert_eq!(isle.hand, Some(Kind::Ice));
+        tap(&mut isle, Primary, (5, 3), &[]);
+        assert_eq!(isle.hand, Some(Kind::Ice));
+        // A side's own level is what is picked.
+        click(&mut isle, Middle, at(1, 6, 2.0) + vec2(-20.0, 50.0), &[]);
+        assert_eq!(isle.hand, Some(Kind::Stone));
     }
 
     #[test]
-    fn the_pointer_finds_the_top_it_is_on() {
-        let land = Land::new(1.0, &[]);
+    fn right_places_on_a_top_and_beside_a_side() {
+        let mut isle = whole();
+        tap(&mut isle, Secondary, (4, 4), &[]);
+        assert_eq!((isle.land.tall(4, 4), isle.hand), (3, Some(Kind::Snow)));
+        // The left face of (4, 6) is toward (4, 7), the right one of (7, 4) toward the sea's edge.
+        click(&mut isle, Secondary, at(4, 6, 2.0) + vec2(-20.0, 30.0), &[]);
+        assert_eq!(isle.land.tall(4, 7), 1);
+        click(&mut isle, Secondary, at(3, 7, 1.0) + vec2(20.0, 30.0), &[]);
+        assert_eq!(isle.land.tall(4, 7), 2);
+        assert_eq!(click(&mut isle, Secondary, at(7, 4, 1.0) + vec2(20.0, 30.0), &[]), None, "off the island's grid");
+    }
+
+    #[test]
+    fn snow_turns_to_earth_under_another() {
+        let mut isle = whole();
+        tap(&mut isle, Secondary, (4, 4), &[]);
+        assert_eq!((isle.land.kind_at(4, 4, 1), isle.land.kind_at(4, 4, 2)), (Kind::Earth, Kind::Snow));
+        tap(&mut isle, Secondary, (4, 4), &[]);
+        assert_eq!((isle.land.kind_at(4, 4, 2), isle.land.kind_at(4, 4, 3)), (Kind::Earth, Kind::Snow));
+    }
+
+    #[test]
+    fn a_column_gets_no_higher_than_fits() {
+        let mut isle = whole();
+        for _ in 0..12 {
+            tap(&mut isle, Secondary, (4, 4), &[]);
+        }
+        assert_eq!(isle.land.tall(4, 4), CAP);
+        // The back corner reaches the top of the drawing sooner.
+        for _ in 0..12 {
+            tap(&mut isle, Secondary, (1, 0), &[]);
+        }
+        assert!(isle.land.tall(1, 0) < CAP);
+        // Whoever stands there keeps their head in the picture.
+        let jo = standing(3, 3);
+        for _ in 0..12 {
+            let c = at(3, 3, f32::from(isle.land.tall(3, 3)));
+            let aim = isle.land.target(c);
+            isle.act(aim, true, &jo, 1.0, false);
+        }
+        assert!(at(3, 3, f32::from(isle.land.tall(3, 3))).y - jo[0].spot.h - 30.0 >= BOX.top());
+        assert!(isle.land.tall(3, 3) < CAP);
+        assert!(isle.land.blocked((7, 6), &[]), "beyond the front of the sea");
+    }
+
+    #[test]
+    fn nobody_loses_the_last_block_under_them() {
+        let mut isle = whole();
+        let jo = standing(5, 1);
+        for _ in 0..3 {
+            isle.act(Some(Aim { dig: Some((5, 1)), put: None }), false, &jo, 1.0, true);
+        }
+        assert_eq!(isle.land.tall(5, 1), 1);
+        assert!(isle.shaken("Jo", 1.1).is_some());
+    }
+
+    #[test]
+    fn the_download_grows_under_what_was_put_and_dug_stays_dug() {
+        let mut isle = Isle::default();
+        isle.build(0.02, 0.0, false);
+        let jo = [];
+        tap(&mut isle, Secondary, (4, 5), &jo);
+        assert_eq!((isle.land.tall(4, 5), isle.land.kind_at(4, 5, 1)), (2, Kind::Snow));
+        isle.build(1.0, 0.0, false);
+        assert_eq!((isle.land.tall(4, 5), isle.land.kind_at(4, 5, 1), isle.land.kind_at(4, 5, 2)), (3, Kind::Earth, Kind::Snow));
+        tap(&mut isle, Primary, (2, 2), &jo);
+        isle.build(1.0, 600.0, false);
+        assert_eq!(isle.land.tall(2, 2), 1, "it does not come back");
+    }
+
+    #[test]
+    fn a_new_island_after_leaving_or_when_the_download_starts_over() {
+        let mut isle = Isle::default();
+        isle.visit(10);
+        isle.build(1.0, 0.0, false);
+        tap(&mut isle, Secondary, (4, 4), &[]);
+        isle.visit(11);
+        assert_eq!(isle.land.tall(4, 4), 3);
+        isle.build(0.5, 0.0, false);
+        assert_eq!((isle.land.blocks(), isle.hand), (WHOLE / 2, None));
+        tap(&mut isle, Secondary, (4, 5), &[]);
+        isle.visit(13);
+        assert_eq!((isle.land.blocks(), isle.hand), (0, None));
+    }
+
+    #[test]
+    fn held_it_repeats_and_sweeping_acts_on_the_next() {
+        let mut isle = whole();
+        let p = top(&isle, 4, 4);
+        isle.press(Secondary, p, &[], 0.0, false);
+        let down = |right: bool| right;
+        assert_eq!(isle.hold(Some(p), down, &[], 0.05, false), None);
+        // The new block has come up under the pointer: that is no sweep.
+        assert_eq!(isle.hold(Some(p), down, &[], 0.3, false), None);
+        assert!(isle.hold(Some(p), down, &[], 0.43, false).is_some());
+        assert_eq!(isle.hold(Some(p), down, &[], 0.55, false), None);
+        assert!(isle.hold(Some(p), down, &[], 0.64, false).is_some());
+        let (next, before) = (top(&isle, 2, 6), isle.land.tall(2, 6));
+        assert_eq!(isle.hold(Some(next), down, &[], 0.7, false), None);
+        assert!(isle.hold(Some(next), down, &[], 0.75, false).is_some());
+        assert_eq!(isle.land.tall(2, 6), before + 1);
+        assert_eq!(isle.hold(Some(next), |_| false, &[], 5.0, false), None);
+        assert_eq!(isle.again_in(5.0), None);
+    }
+
+    #[test]
+    fn a_tree_gives_wood_and_a_tower_hides_what_is_behind_it() {
+        let mut isle = whole();
+        let tree = vec![Thing { who: "great".into(), spot: Spot::new(3, 0, 100.0, 140.0), gives: Some(Kind::Wood) }];
+        let body = tree[0].spot.body(&isle.land).center();
+        assert_eq!(isle.over(body, &tree), Some(0));
+        let heard = click(&mut isle, Primary, body, &tree).unwrap();
+        assert_eq!((heard.kind, isle.hand, isle.land.blocks()), (Kind::Wood, Some(Kind::Wood), WHOLE));
+        for _ in 0..5 {
+            let (x, y) = (4, 1);
+            let c = at(x, y, f32::from(isle.land.tall(x, y)));
+            let aim = isle.land.target(c);
+            isle.act(aim, true, &tree, 1.0, false);
+        }
+        assert_eq!(isle.over(body, &tree), None);
+    }
+
+    #[test]
+    fn the_pointer_finds_the_top_and_the_side_it_is_on() {
+        let land = Land::new(1.0);
         for (x, y) in [(4, 4), (2, 0), (3, 7), (7, 4)] {
-            assert_eq!(land.pointed(land.top((x, y)).center()), Some((x, y)));
+            assert_eq!(land.target(land.stand(x, y)).unwrap().dig, Some((x, y)));
         }
         // A taller column in front hides the one behind it.
-        assert_eq!(land.pointed(land.top((1, 0)).center()), Some((2, 0)));
-        // The side of a block with another on it is no top.
-        assert_eq!(land.pointed(at(4.0, 6.0, 1.0) + vec2(-20.0, 30.0)), None);
-        assert_eq!(land.pointed(pos2(100.0, 20.0)), None);
+        assert_eq!(land.target(land.stand(1, 0)).unwrap().dig, Some((2, 0)));
+        assert_eq!(land.target(at(4, 6, 1.0) + vec2(-20.0, 30.0)), Some(Aim { dig: Some((4, 6)), put: Some((4, 7)) }));
+        // Sea takes a block too.
+        assert_eq!(land.target(at(0, 7, 0.0)).unwrap().put, Some((0, 7)));
+        assert_eq!(land.target(pos2(100.0, 20.0)), None);
     }
 
     #[test]
@@ -586,8 +1167,8 @@ mod tests {
             assert_eq!(loops[0].len(), 4, "{loops:?}");
         }
         assert_eq!(union(&[square(0.0, 0.0), square(40.0, 0.0)]).len(), 2);
-        let land = Land::new(1.0, &[]);
-        let shapes: Vec<_> = land.columns().iter().map(|&(x, y, h)| hexagon(at(x as f32, y as f32, f32::from(h)), f32::from(h) * CH).to_vec()).collect();
+        let land = Land::new(1.0);
+        let shapes: Vec<_> = land.columns().iter().map(|&(x, y, h)| hexagon(at(x, y, f32::from(h)), f32::from(h) * CH).to_vec()).collect();
         assert_eq!(union(&shapes).len(), 1);
     }
 
@@ -597,12 +1178,5 @@ mod tests {
         assert_eq!(view.k, 2.0);
         assert_eq!(view.pos(BOX.min), pos2(100.0, 0.0));
         assert_eq!(view.back(view.pos(pos2(300.0, 200.0))), pos2(300.0, 200.0));
-    }
-
-    #[test]
-    fn a_big_thing_covers_more_ground() {
-        assert!(Spot::new(2.0, 2.3, 262.0, 168.0).covers((3, 1)));
-        assert!(!Spot::new(2.0, 2.0, 90.0, 80.0).covers((3, 2)));
-        assert!(Spot::new(3.7, 3.7, 86.0, 80.0).covers((4, 4)));
     }
 }
