@@ -94,7 +94,7 @@ fn tile(help: &Help, save: &BuddySave, igloo: &IglooSave) -> Tile {
     let done = help.done >= help.of.max(1);
     let wins = (!done).then(|| wins(help.what, save, igloo)).flatten();
     let under = match wins {
-        Some(_) => "Wins a prize",
+        Some(_) => "A prize",
         None if done => "Done",
         None => under,
     };

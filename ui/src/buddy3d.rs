@@ -817,7 +817,7 @@ pub(crate) fn head_in(d: &Dressed, side: u32, room: f32) -> Option<Vec<u8>> {
 }
 
 /// Where the feet are in a `picture`, from its top.
-pub(crate) fn square_foot(d: &Dressed, square: f32) -> f32 {
+pub fn square_foot(d: &Dressed, square: f32) -> f32 {
     square * (room(d) + FEET)
 }
 
@@ -854,6 +854,29 @@ pub fn wide(d: &Dressed) -> (f32, f32) {
     });
     KNOWN.lock().insert(who, wide);
     wide
+}
+
+/// How far to either side of its feet it reaches in any of its moves but
+/// walking, at any age, in squares. Measured once: drawing them all takes too
+/// long to do while somebody looks. The card's test holds it against them.
+pub fn roams(d: &Dressed) -> f32 {
+    use banada_core::buddy::Species::*;
+    match d.buddy.species {
+        Puffin => 0.54,
+        Phoenix => 0.56,
+        Otter => 0.58,
+        Bear | Owl => 0.62,
+        Hare => 0.64,
+        Narwhal | Nessie | Penguin | Seal => 0.66,
+        Lynx | Minotaur => 0.68,
+        Trex => 0.72,
+        Fenrir | Gremlin | Kraken | Megalodon | Yeti => 0.74,
+        Cerberus | Dragon | Reindeer => 0.76,
+        Mothman | Sabertooth => 0.78,
+        Fox => 0.80,
+        Crab | Mammoth => 0.82,
+        Griffin | Sloth => 0.86,
+    }
 }
 
 /// Where a place on it is in its square (0 to 1), standing still.

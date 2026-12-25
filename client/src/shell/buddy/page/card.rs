@@ -76,6 +76,9 @@ pub(super) fn show(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Rect, l
     })
 }
 
+/// How far from its feet its middle is when it lies on its back, of its size.
+const LIES: f32 = 0.45;
+
 /// The buddy on the card, as it feels now: its moods and what they bring, its
 /// habits and tricks, the jam, and the move "Say hi" asked for (`play`).
 /// `ground`: where it stands; `full`: a grown one's size.
@@ -110,20 +113,29 @@ fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, ground: Pos2, ful
         pose.play = buddy.act(time, d, size).play;
     }
     pose.play = play.or(pose.play);
-    // The buttons are right beside it.
-    act.x = act.x.clamp(-0.12 * size, 0.12 * size);
+    // The walls and the buttons are right beside it.
+    act.x = act.x.clamp(-0.03 * size, 0.03 * size);
+    // On its back it lies to one side of its feet: it keeps to the middle.
+    let stood = ground;
+    let lying = act.angle.sin().max(0.0).powi(2);
+    let ground = stood - vec2(LIES, 0.06) * size * lying;
+    // What it made keeps clear of the wall, too.
+    let home = match act.extra {
+        Some(potter::Extra::Angel(_)) => stood - vec2(LIES, 0.06) * size,
+        Some(potter::Extra::Snowball { .. }) => stood - vec2(0.2 * size, 0.0),
+        _ => stood,
+    };
     let extra = |under: bool| {
         if let Some(extra) = act.extra.filter(|e| matches!(e, potter::Extra::Angel(_)) == under) {
-            potter::paint(painter, extra, ground, pos2(ground.x + act.x, ground.y), size, act.turned);
+            potter::paint(painter, extra, home, pos2(ground.x + act.x, ground.y), size, act.turned);
         }
     };
     extra(true);
-    // A parcel and the lantern stand further back in the room, clear of the
-    // buttons at its front.
+    // A parcel and the lantern stand a little further back in the room.
     let back = matches!(buddy.mood, Mood::Update(_) | Mood::ServerAsleep);
     let prop = |up: f32| paint_prop(painter, buddy.mood, buddy.visitor.as_ref(), ground - vec2(0.0, up), size, (size / 126.0).max(0.8), false);
     if back && !asleep {
-        prop((full * 0.17).max(30.0));
+        prop(full * 0.05);
     }
     art::paint_stage(painter, d, standing(d, pos2(ground.x + act.x, ground.y - act.lift), size), full, pose, alive(ui, d, moves));
     extra(false);

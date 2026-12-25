@@ -210,6 +210,35 @@ pub(in crate::shell) fn show(ui: &mut egui::Ui, fit: Fit, at: Rect, lying: bool,
     pressed
 }
 
+/// The buttons beside the buddy: how wide and tall, and how far from the
+/// room's sides and its foot.
+const KEY: Vec2 = vec2(100.0, 44.0);
+const KEY_IN: f32 = 22.0;
+const KEY_UP: f32 = 67.0;
+const KEY_UP_LYING: f32 = 64.0;
+
+/// How large the buddy is in a room of `size`, and how far down its feet
+/// stand, in units. `tall` and `roams` are its own. It never touches the walls,
+/// whatever move it makes, nor goes behind the buttons (`keys`): it stands a
+/// little behind them, as far as it bends below its feet.
+fn stands(size: Vec2, lying: bool, keys: bool, line_y: f32, relative: f32, tall: f32, roams: f32) -> (f32, f32) {
+    /// How far a stretch reaches below the feet, of its size.
+    const BENDS: f32 = 0.07;
+    // Young ones stay a little smaller; the largest stay clear of the words
+    // while they wave.
+    let age = ((relative - 0.5) / 0.7).clamp(0.0, 1.0);
+    let of_room = (0.8 + 0.2 * age).min(0.915) / tall.max(0.92);
+    let sides = (size.x * 0.7).min((size.x / 2.0 - 12.0) / roams);
+    let front = if lying { 34.0 } else { 40.0 };
+    let floor = size.y - line_y - 26.0;
+    if !keys {
+        return (((floor - front) * of_room).min(sides), size.y - front);
+    }
+    let up = if lying { KEY_UP_LYING } else { KEY_UP } + 4.0;
+    let own = ((floor - up) * of_room / (1.0 + BENDS * of_room)).min(sides);
+    (own, size.y - up - BENDS * own)
+}
+
 /// The neon name, the buddy, and what is pressed in the big room.
 #[allow(clippy::too_many_arguments)]
 fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &CardData, how: &mut How, state: &mut State, moves: bool, pressed: &mut Option<Pressed>) {
@@ -234,15 +263,10 @@ fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &Card
         fit.two_lines(&painter, middle, line_y, Align::Center, text, 18.0, kit::pal::mint(), most, said);
     }
 
-    // The buddy, its feet on the floor.
-    let ground = size.y - if lying { 34.0 } else { 40.0 };
     let dressed = &data.dressed;
     let relative = dressed.relative_size();
-    // Young ones stay a little smaller; the largest stay clear of the words
-    // while they wave.
-    let age = ((relative - 0.5) / 0.7).clamp(0.0, 1.0);
-    let tall = ground - line_y - 26.0;
-    let own = fit.len((tall * (0.8 + 0.2 * age).min(0.915) / buddy3d::tall(dressed).max(0.92)).min(size.x * 0.7));
+    let (own, ground) = stands(size, lying, data.mine.is_some(), line_y, relative, buddy3d::tall(dressed), buddy3d::roams(dressed));
+    let own = fit.len(own);
     let foot = fit.pos(middle, ground);
     let clip = ui.max_rect().shrink(fit.len(3.0)).intersect(ui.clip_rect());
     let inside = painter.with_clip_rect(clip.intersect(fit.rect(0.0, 0.0, size.x, size.y)));
@@ -283,14 +307,14 @@ fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &Card
     }
 
     if let Some(mine) = &data.mine {
-        let y = size.y - if lying { 64.0 } else { 67.0 };
+        let y = size.y - if lying { KEY_UP_LYING } else { KEY_UP };
         let mint = kit::pal::mint();
-        if room::button(ui, fit, Rect::from_min_size(pos2(22.0, y), vec2(100.0, 44.0)), Kind::Key(mint), "Pet", &[Part::Words("Pet")], true).clicked() {
+        if room::button(ui, fit, Rect::from_min_size(pos2(KEY_IN, y), KEY), Kind::Key(mint), "Pet", &[Part::Words("Pet")], true).clicked() {
             state.cheer(ui.input(|i| i.time));
             petted = true;
         }
         let (word, tip) = if mine.quiet { ("Talk", format!("Let {} talk again", data.name)) } else { ("Shh", format!("{} only speaks up when it matters", data.name)) };
-        let hush = room::button(ui, fit, Rect::from_min_size(pos2(size.x - 122.0, y), vec2(100.0, 44.0)), Kind::Key(kit::pal::violet()), word, &[Part::Words(word)], true);
+        let hush = room::button(ui, fit, Rect::from_min_size(pos2(size.x - KEY_IN - KEY.x, y), KEY), Kind::Key(kit::pal::violet()), word, &[Part::Words(word)], true);
         if hush.tip_in(kit::pal::violet(), tip).clicked() {
             *pressed = Some(Pressed::Hush(!mine.quiet));
         }
@@ -831,6 +855,44 @@ fn mine(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, own: &OwnFoot, s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every animal in every move: its head and tail never go behind Pet or
+    /// Shh, nor through a wall.
+    #[test]
+    fn no_move_takes_it_behind_a_button_or_through_a_wall() {
+        use banada_core::buddy::{Buddy, Species, Stage};
+        const SIDE: u32 = 64;
+        // As drawn, in a tall window, and lying down.
+        let rooms = [(vec2(600.0, 548.0), false, 172.0), (vec2(600.0, 767.0), false, 330.0), (vec2(390.0, 390.0), true, 118.0)];
+        let one = |species: Species| {
+            let d = banada_ui::buddy::Dressed { stage: Stage::Grown, ..banada_ui::buddy::Dressed::plain(Buddy { species, ..Buddy::of("test") }) };
+            for play in Play::ALL.into_iter().filter(|p| *p != Play::Walk) {
+                for part in 1..4 {
+                    let t = buddy3d::length(&d, play) * f64::from(part) / 4.0;
+                    let (pixels, square) = buddy3d::picture(&d, SIDE, false, Some((play, t))).unwrap();
+                    let feet = buddy3d::square_foot(&d, square);
+                    for (size, lying, line_y) in rooms {
+                        let (own, ground) = stands(size, lying, true, line_y, d.relative_size(), buddy3d::tall(&d), buddy3d::roams(&d));
+                        let k = own / square;
+                        let key = size.y - if lying { KEY_UP_LYING } else { KEY_UP };
+                        // The middle of each of its pixels.
+                        for (i, _) in pixels.as_chunks::<4>().0.iter().enumerate().filter(|(_, p)| p[3] > 127) {
+                            let x = ((i as u32 % SIDE) as f32 + 0.5 - SIDE as f32 / 2.0) * k;
+                            let y = ground + ((i as u32 / SIDE) as f32 + 0.5 - feet) * k;
+                            let said = format!("{species:?} {play:?} {part} in {size}: {x} {y}");
+                            assert!(x.abs() < size.x / 2.0, "wall: {said}");
+                            assert!(y < key || x.abs() < size.x / 2.0 - KEY_IN - KEY.x, "button: {said}");
+                        }
+                    }
+                }
+            }
+        };
+        std::thread::scope(|s| {
+            for some in Species::ALL.chunks(7) {
+                s.spawn(move || some.iter().copied().for_each(one));
+            }
+        });
+    }
 
     #[test]
     fn every_name_is_suggested_once_before_one_comes_back() {
