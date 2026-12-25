@@ -119,6 +119,21 @@ fn split_hands_beside_other_places_keep_apart_and_on_the_table() {
     }
 }
 
+/// In a packed row every hand's cards are one size, and up to five of them
+/// each show their number whole.
+#[test]
+fn a_packed_row_has_one_card_size_and_shows_every_number() {
+    for p in rooms() {
+        for spots in [&[2, 1, 1, 0][..], &[2, 1, 1, 1, 1, 0]] {
+            let fans: Vec<_> = (0..spots.len()).flat_map(|h| (2..=5).map(move |n| (h, n))).map(|(h, n)| p.hand_fan(HandAt::of(spots, h), n)).collect();
+            for fan in &fans {
+                assert!((fan.w - fans[0].w).abs() < 0.01, "{spots:?}: {} and {}", fan.w, fans[0].w);
+                assert!(fan.step >= fan.w * 0.55, "{spots:?}: {} of {}", fan.step, fan.w);
+            }
+        }
+    }
+}
+
 /// The tall stack stays beside hands that keep clear of it and falls back
 /// when a split row reaches it, at any size.
 #[test]
