@@ -485,6 +485,7 @@ impl FriendsSide {
                 }
             }
             Some(Seat {
+                key: friends.iter().find(|f| f.key == chair.key && !chair.you).map(|f| f.key.clone()).unwrap_or_default(),
                 name: face.name.clone(),
                 look,
                 gesture: since.tell,
