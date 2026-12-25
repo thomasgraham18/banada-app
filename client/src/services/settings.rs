@@ -384,39 +384,6 @@ pub struct VillagePlot {
     pub back: String,
 }
 
-/// When Igloo 21's "By the book" line shows.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Book {
-    /// For a new player's first hands, and after three lost in a row until the
-    /// next win.
-    Losing,
-    Always,
-    Never,
-}
-
-impl Settings {
-    pub fn book(&self) -> Book {
-        match () {
-            _ if self.skip_book => Book::Never,
-            _ if self.book_always => Book::Always,
-            _ => Book::Losing,
-        }
-    }
-
-    pub fn set_book(&mut self, book: Book) {
-        (self.skip_book, self.book_always) = (book == Book::Never, book == Book::Always);
-    }
-
-    /// Is the line up, for a player whose counts are `stats`?
-    pub fn book_shows(&self, stats: &banada_core::stats::Stats) -> bool {
-        match self.book() {
-            Book::Losing => stats.book_wanted(),
-            Book::Always => true,
-            Book::Never => false,
-        }
-    }
-}
-
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -426,6 +393,8 @@ pub struct Settings {
     pub graphics: Graphics,
     /// Nothing moves while another window is in use.
     pub rest_when_away: bool,
+    /// No fire on the chips at Igloo 21.
+    pub plain_chips: bool,
     /// How big everything is (Ctrl + and -).
     pub zoom: Zoom,
     /// Your shells are written as "46.4 billion" (a click on them).
@@ -671,6 +640,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         theme: take(&mut fields, "theme"),
         graphics: take(&mut fields, "graphics"),
         rest_when_away: take(&mut fields, "rest_when_away"),
+        plain_chips: take(&mut fields, "plain_chips"),
         zoom: take(&mut fields, "zoom"),
         shells_in_words: take(&mut fields, "shells_in_words"),
         start_page: take(&mut fields, "start_page"),

@@ -237,15 +237,39 @@ pub fn hands(save: &mut IglooSave, day: u32) -> Shells {
 #[cfg(feature = "ui-testing")]
 pub static TEST_UNIT: std::sync::Mutex<Option<Shells>> = std::sync::Mutex::new(None);
 
+/// The top bet's share of the purse, in percent.
+const BET_SHARE: u64 = 5;
+
 /// Shells a chip at Igloo 21 against Mr. Walrus: the top bet (`MAX_BET`
-/// chips) is one hour of the village's own work, and never under 200 shells.
-/// Two figures kept, rounded down.
+/// chips) is one hour of the village's own work (two figures kept, rounded
+/// down) or about `BET_SHARE` percent of the purse, whichever is more, and
+/// never under 200 shells. Asked between rounds only: a round keeps the chip
+/// it was dealt with.
 pub fn bet_unit(save: &IglooSave) -> Shells {
     #[cfg(feature = "ui-testing")]
     if let Some(unit) = *TEST_UNIT.lock().unwrap_or_else(|e| e.into_inner()) {
         return unit;
     }
-    two_figures(bricks::minutes_of_work(save, 60).div_rem(u64::from(MAX_BET)).0)
+    let village = two_figures(bricks::minutes_of_work(save, 60).div_rem(u64::from(MAX_BET)).0);
+    village.max(purse_chip(save.shells, save.last_chip))
+}
+
+/// The chip that follows the purse. It goes up in clear steps, and comes down
+/// from `last` only once the top bet would be a quarter over its share, so
+/// that chips don't change after every round.
+fn purse_chip(purse: Shells, last: Shells) -> Shells {
+    // Winnings may go past a full purse; the bets don't grow with that.
+    let own = purse.min(Shells::PURSE).part(BET_SHARE, 100 * u64::from(MAX_BET));
+    let step = chip_step(own);
+    if last > step && last <= own.part(5, 4) { last } else { step }
+}
+
+/// 1, 1.5, 2, 3, 5 or 7.5 with noughts behind it: the largest up to `most`,
+/// and never under 1.
+fn chip_step(most: Shells) -> Shells {
+    let tens = most.to_string().len() as u32 - 1;
+    let steps = [75u32, 50, 30, 20, 15, 10].map(|n| Shells::pow10(tens).times(n.into()).div_rem(10).0);
+    steps.into_iter().find(|s| *s <= most).unwrap_or_default().max(Shells::from(1u32))
 }
 
 /// Two figures kept, rounded down, and never under 1.
@@ -290,6 +314,9 @@ pub fn table_bet(save: &mut IglooSave, round: u64, amount: u32, fun: bool) -> bo
     if save.held.is_some() || !save.shells.pay(in_shells(shells.into(), unit)) {
         return false;
     }
+    if !fun {
+        save.last_chip = unit;
+    }
     save.held = Some(Held { round, shells, unit });
     true
 }
@@ -302,6 +329,12 @@ pub fn table_more(save: &mut IglooSave, round: u64, more: u32) -> bool {
     }
     held.shells = held.shells.saturating_add(more);
     true
+}
+
+/// A tip for Mr. Walrus: shells spent, never more than there are. No card, bet
+/// or odds is touched.
+pub fn tip(save: &mut IglooSave, shells: Shells) -> bool {
+    save.shells.pay(shells)
 }
 
 /// What was just put down never left: it couldn't be saved.
@@ -736,6 +769,55 @@ mod tests {
         // Another PC's bet on it, told to this one too, moves nothing here.
         table_heard(&mut s, &answer(Phase::Betting, 8, None, &[(7, 25, 50, false)]), true);
         assert_eq!((money(&s).0, s.late.len()), (100, 0));
+    }
+
+    #[test]
+    fn the_top_bet_follows_the_purse_in_steps() {
+        let top = |s: &IglooSave| in_shells(MAX_BET.into(), bet_unit(s));
+        // Under 4,000 shells it is the least there is; then a twentieth.
+        let mut s = IglooSave { shells: 5_999u32.into(), ..IglooSave::default() };
+        assert_eq!(top(&s), 200u32);
+        s.shells = 1_000_000u32.into();
+        assert_eq!(top(&s), 40_000u32);
+        // Kept while the purse sinks a little, and never more than a sixteenth of it.
+        s.last_chip = bet_unit(&s);
+        s.shells = 700_000u32.into();
+        assert_eq!(top(&s), 40_000u32);
+        s.shells = 630_000u32.into();
+        assert_eq!(top(&s), 30_000u32);
+        // A chip from a richer day doesn't stay.
+        s.last_chip = Shells::pow10(9);
+        assert_eq!(top(&s), 30_000u32);
+        // The village's hour still counts when it is more.
+        s.bricks.crew = [100; 6];
+        let hour = bricks::minutes_of_work(&s, 60);
+        assert!(top(&s) > 30_000u32 && top(&s) <= hour);
+        // Every purse: the share is kept to, and never less than half of it.
+        for tens in 4..74 {
+            for part in 1..=10u32 {
+                let purse = Shells::pow10(tens).times(part.into());
+                let (chip, most) = (purse_chip(purse, Shells::ZERO), purse.part(BET_SHARE, 100));
+                assert!(chip.times(200) <= most.max(200u32.into()) && chip.times(400) >= most, "{purse}: {chip}");
+                for last in [chip.times(2), chip.times(3), Shells::MAX] {
+                    assert!(purse_chip(purse, last).times(160) <= most.max(200u32.into()), "{purse}: {last}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_win_raises_the_next_rounds_chip_not_this_ones() {
+        let mut s = IglooSave { shells: 1_000_000u32.into(), ..IglooSave::default() };
+        assert!(table_bet(&mut s, 7, 200, false));
+        let held = s.held.unwrap();
+        assert_eq!((held.unit, s.last_chip), (200u32.into(), 200u32.into()));
+        s.shells = 9_000_000u32.into();
+        assert!(table_more(&mut s, 7, 200));
+        assert_eq!(s.shells, 9_000_000u32 - 40_000, "doubled in the round's own chips");
+        assert_eq!(bet_unit(&s), 2_000u32);
+        // A bet for fun leaves it alone.
+        s.held = None;
+        assert!(table_bet(&mut s, 8, 200, true) && s.last_chip == 200u32);
     }
 
     #[test]

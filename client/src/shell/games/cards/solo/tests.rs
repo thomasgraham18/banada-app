@@ -3,7 +3,7 @@
 //! the save.
 
 use super::super::*;
-use super::{move_words, show::Stage as At, PlaceBet, Show};
+use super::{show::Stage as At, PlaceBet, Show};
 
 /// Three places of two split hands each.
 fn six_hands(s: &mut IglooSave) {
@@ -11,7 +11,7 @@ fn six_hands(s: &mut IglooSave) {
     let first = s.table.round.clone().unwrap();
     s.table.beside = vec![first.clone(), first];
     s.table.spots = vec![2, 1, 0];
-    rules::set_sides(s, [5, 10, 25]);
+    rules::set_sides(s, [5, 10, 25], SideKind::Bounty);
 }
 
 #[test]
@@ -112,7 +112,7 @@ fn a_few_hundred_rounds_end_the_same_however_they_were_laid() {
         let mut save = IglooSave { shells: 100_000u32.into(), ..Default::default() };
         let spots: &[u8] = [&[1u8][..], &[2, 1], &[2, 1, 0], &[0], &[2, 0]][roll(5) as usize];
         let bets: Vec<(u32, [u32; 3])> = spots.iter().map(|_| (5 + 5 * roll(8) as u32, std::array::from_fn(|_| if roll(3) == 0 { 5 } else { 0 }))).collect();
-        rules::deal_at_home_places(&mut save, &bets, spots, || seed).unwrap();
+        rules::deal_at_home_places(&mut save, &bets, spots, SideKind::Bounty, || seed).unwrap();
         three += u32::from(spots.len() == 3);
         let mut show = Show::default();
         let lay = |show: &mut Show, save: &IglooSave| {
@@ -170,13 +170,6 @@ fn a_few_hundred_rounds_end_the_same_however_they_were_laid() {
     assert!(splits > 10 && insured > 5 && three > 50, "{splits} {insured} {three}");
 }
 
-#[test]
-fn giving_up_says_what_comes_back() {
-    let money = Money { unit: 12_000_000u32.into(), play: false };
-    let [double, split, back] = move_words(Stake::Shells(25), money);
-    assert_eq!((double.as_str(), split.as_str(), back.as_str()), ("bet 300M more, one card", "300M more, two hands", "get 156M back"));
-}
-
 /// The words painted on one frame of solo's page.
 fn painted(cards: &mut Cards, igloo: &mut Igloo, settings: &mut SettingsStore) -> Vec<String> {
     fn read(shape: &egui::Shape, out: &mut Vec<String>) {
@@ -203,30 +196,138 @@ fn painted(cards: &mut Cards, igloo: &mut Igloo, settings: &mut SettingsStore) -
     words
 }
 
-/// The move the line names, if it is up.
-fn line(words: &[String]) -> Option<String> {
-    let at = words.iter().position(|w| w == "By the book:")?;
-    words.get(at + 1).cloned()
+#[test]
+fn the_walrus_answers_only_when_asked_and_by_the_book() {
+    let mut settings = super::super::super::tests::settings();
+    let mut friends = crate::services::friends::Friends::default();
+    for (state, answer) in [("hand", Some("I’d take a card.")), ("pair", Some("I’d stand.")), ("insurance", Some("No thanks, if it were me.")), ("lost", None)] {
+        let (mut cards, mut igloo, mut notes) = (Cards::default(), Igloo::open(None, "x"), Notifications::default());
+        igloo.update(|s| s.shells = 10_000u32.into());
+        cards.preview(&[state], &mut igloo, &mut settings, &mut friends);
+        let words = painted(&mut cards, &mut igloo, &mut settings);
+        assert!(!words.iter().any(|w| w.starts_with("By the book")), "{state}: {words:?}");
+        assert_eq!(words.iter().any(|w| w == "Ask Mr. Walrus"), answer.is_some(), "{state}: {words:?}");
+        assert_eq!(cards.solo.asked, None, "{state}");
+        let desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: false, village: &mut Default::default() };
+        cards.ask(&desk);
+        assert_eq!(cards.solo.asked, answer, "{state}");
+    }
 }
 
 #[test]
-fn the_book_line_is_up_while_a_move_can_be_pressed_and_can_be_switched_off() {
-    let mut settings = super::super::super::tests::settings();
-    let mut friends = crate::services::friends::Friends::default();
-    let mut up = |state: &str, off: bool| {
-        let (mut cards, mut igloo) = (Cards::default(), Igloo::open(None, "x"));
-        igloo.update(|s| s.shells = 10_000u32.into());
-        settings.update(|s| s.skip_book = off);
-        cards.preview(&[state], &mut igloo, &mut settings, &mut friends);
-        line(&painted(&mut cards, &mut igloo, &mut settings))
+fn a_right_click_on_your_buddy_opens_the_emote_wheel_and_a_click_picks_one() {
+    use crate::shell::games::full_table::emotes;
+    use egui::{Event, PointerButton};
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let (mut cards, mut igloo) = (Cards::default(), Igloo::open(None, "x"));
+    let (mut settings, mut notes) = (super::super::super::tests::settings(), Notifications::default());
+    igloo.update(|s| s.shells = Shells::pow10(6));
+    let screen = Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0));
+    let mut time = 10.0;
+    let mut frame = |cards: &mut Cards, events: Vec<Event>, moves: bool| {
+        time += 0.5;
+        let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves, village: &mut Default::default() };
+        let input = egui::RawInput { screen_rect: Some(screen), time: Some(time), events, ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            cards.show(ui, &mut desk, &[], false);
+        });
+        out.textures_delta.clear();
     };
-    // A ten and a four against a nine.
-    assert_eq!(up("hand", false).as_deref(), Some("Hit"));
-    assert_eq!(up("pair", false).as_deref(), Some("Stand"));
-    assert_eq!(up("insurance", false).as_deref(), Some("No thanks"));
-    assert_eq!(up("even", false).as_deref(), Some("No thanks"));
-    assert_eq!(up("lost", false), None);
-    for state in ["hand", "insurance"] {
-        assert_eq!(up(state, true), None, "{state}, switched off");
+    let button = |pos: Pos2, button: PointerButton, pressed: bool| Event::PointerButton { pos, button, pressed, modifiers: Default::default() };
+    let click = |cards: &mut Cards, frame: &mut dyn FnMut(&mut Cards, Vec<Event>, bool), at: Pos2, which: PointerButton, moves: bool| {
+        frame(cards, vec![Event::PointerMoved(at), button(at, which, true)], moves);
+        frame(cards, vec![button(at, which, false)], moves);
+    };
+    frame(&mut cards, vec![], true);
+    frame(&mut cards, vec![], true);
+    let buddy = cards.solo.emotes.rect.expect("your buddy is drawn").center();
+
+    // Where nothing may move there is no wheel.
+    click(&mut cards, &mut frame, buddy, PointerButton::Secondary, false);
+    assert!(!cards.solo.emotes.is_open());
+    // Nor from a right click beside the buddy.
+    click(&mut cards, &mut frame, screen.center(), PointerButton::Secondary, true);
+    assert!(!cards.solo.emotes.is_open());
+
+    // On it: it opens, and stays open when the button is let go.
+    click(&mut cards, &mut frame, buddy, PointerButton::Secondary, true);
+    assert!(cards.solo.emotes.is_open());
+    let (middle, r, _) = emotes::ring(screen, buddy);
+    for i in 0..8 {
+        assert!(screen.shrink(20.0).contains(emotes::key_at(middle, r, i)), "key {i} is on the screen");
     }
+    // A click on a key picks it and closes the wheel.
+    click(&mut cards, &mut frame, emotes::key_at(middle, r, 2), PointerButton::Primary, true);
+    assert!(!cards.solo.emotes.is_open());
+    assert_eq!(cards.solo.emotes.picked(), Some(kit::emote::Emote::WHEEL[2]));
+
+    // Held, slid to a key and let go picks too; a click beside the keys closes it.
+    frame(&mut cards, vec![], true);
+    frame(&mut cards, vec![Event::PointerMoved(buddy), button(buddy, PointerButton::Secondary, true)], true);
+    let key = emotes::key_at(middle, r, 5);
+    frame(&mut cards, vec![Event::PointerMoved(key)], true);
+    frame(&mut cards, vec![button(key, PointerButton::Secondary, false)], true);
+    assert!(!cards.solo.emotes.is_open());
+    assert_eq!(cards.solo.emotes.picked(), Some(kit::emote::Emote::WHEEL[5]));
+    frame(&mut cards, vec![], true);
+    click(&mut cards, &mut frame, buddy, PointerButton::Secondary, true);
+    assert!(cards.solo.emotes.is_open());
+    click(&mut cards, &mut frame, middle, PointerButton::Primary, true);
+    assert!(!cards.solo.emotes.is_open());
+    // Nothing was bet or dealt by any of it.
+    assert!(cards.solo.betting() && cards.solo.bets.on.iter().all(|b| b.main == 0));
+}
+
+#[test]
+fn no_key_reaches_the_table_under_the_emote_wheel_and_a_deal_ends_an_emote() {
+    use crate::shell::games::full_table::emotes;
+    use egui::{Event, Key, PointerButton};
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let (mut cards, mut igloo) = (Cards::default(), Igloo::open(None, "x"));
+    let (mut settings, mut notes) = (super::super::super::tests::settings(), Notifications::default());
+    igloo.update(|s| s.shells = Shells::pow10(6));
+    cards.solo.bets.on[1] = PlaceBet { main: 125, sides: [0, 0, 0] };
+    cards.solo.bets.keep(economy::bet_unit(igloo.get()));
+    let screen = Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0));
+    let mut time = 10.0;
+    let mut frame = |cards: &mut Cards, events: Vec<Event>| {
+        time += 0.5;
+        let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: true, village: &mut Default::default() };
+        let input = egui::RawInput { screen_rect: Some(screen), time: Some(time), events, ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            cards.show(ui, &mut desk, &[], false);
+        });
+        out.textures_delta.clear();
+    };
+    let button = |pos: Pos2, button: PointerButton, pressed: bool| Event::PointerButton { pos, button, pressed, modifiers: Default::default() };
+    let key_event = |key: Key, pressed: bool| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+    frame(&mut cards, vec![]);
+    frame(&mut cards, vec![]);
+    let buddy = cards.solo.emotes.rect.expect("your buddy is drawn").center();
+    frame(&mut cards, vec![Event::PointerMoved(buddy), button(buddy, PointerButton::Secondary, true)]);
+    frame(&mut cards, vec![button(buddy, PointerButton::Secondary, false)]);
+    assert!(cards.solo.emotes.is_open());
+    // Space would deal: not under the wheel.
+    frame(&mut cards, vec![key_event(Key::Space, true), key_event(Key::Space, false)]);
+    frame(&mut cards, vec![]);
+    assert!(cards.solo.emotes.is_open() && cards.solo.betting() && !cards.solo.dealing());
+    // Escape closes the wheel and nothing else.
+    frame(&mut cards, vec![key_event(Key::Escape, true), key_event(Key::Escape, false)]);
+    assert!(!cards.solo.emotes.is_open() && cards.solo.betting());
+    // Pick one, then deal: the buddy stands for the cards.
+    frame(&mut cards, vec![]);
+    frame(&mut cards, vec![Event::PointerMoved(buddy), button(buddy, PointerButton::Secondary, true)]);
+    frame(&mut cards, vec![button(buddy, PointerButton::Secondary, false)]);
+    let (middle, r, _) = emotes::ring(screen, buddy);
+    let at = emotes::key_at(middle, r, 6);
+    frame(&mut cards, vec![Event::PointerMoved(at), button(at, PointerButton::Primary, true)]);
+    frame(&mut cards, vec![button(at, PointerButton::Primary, false)]);
+    assert_eq!(cards.solo.emotes.picked(), Some(kit::emote::Emote::WHEEL[6]));
+    frame(&mut cards, vec![]);
+    frame(&mut cards, vec![key_event(Key::Space, true), key_event(Key::Space, false)]);
+    frame(&mut cards, vec![]);
+    assert!(cards.solo.dealing() || !cards.solo.betting(), "Space deals again once the wheel is shut");
+    assert_eq!(cards.solo.emotes.picked(), None);
 }

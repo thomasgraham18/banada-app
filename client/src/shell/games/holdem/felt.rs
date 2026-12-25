@@ -314,7 +314,7 @@ impl Felt {
         let foot = stage.at(x0, stage.pick(342.0, 218.0));
         // Never up over what the seats did: a very long one hangs lower.
         let top = stage.at(x0, stage.pick(244.0, 160.0)).y;
-        bubble(ui, stage, foot, Align2::LEFT_BOTTOM, top, stage.pick(200.0, 170.0), scene.walrus, stage.pick(16.0, 14.0), kit::look().line);
+        bubble(ui, stage, foot, Align2::LEFT_BOTTOM, top, stage.pick(200.0, 170.0), scene.walrus, stage.pick(16.0, 14.0), kit::look().line, true);
 
         let at = stage.at(x0, stage.pick(484.0, 332.0));
         let small = Type::body(stage, stage.pick(15.0, 12.0));
@@ -738,7 +738,7 @@ impl Felt {
                 let y = if open { stage.pick(244.0, 92.0) } else { stage.pick(100.0, 56.0) };
                 ((x.min(left + stage.span() - most), y), most)
             };
-            bubble(ui, stage, stage.at(corner.0, corner.1), Align2::LEFT_TOP, 0.0, most, words, stage.pick(16.0, 13.0), kit::accent());
+            bubble(ui, stage, stage.at(corner.0, corner.1), Align2::LEFT_TOP, 0.0, most, words, stage.pick(16.0, 13.0), kit::accent(), false);
         }
     }
 }
@@ -746,18 +746,23 @@ impl Felt {
 /// Words in a thin box `most` units wide at most; `align` says which corner
 /// `at` is. It starts no higher than `top` (points).
 #[allow(clippy::too_many_arguments)]
-fn bubble(ui: &egui::Ui, stage: &tt::Stage, at: Pos2, align: Align2, top: f32, most: f32, words: &str, units: f32, edge: Color32) {
+fn bubble(ui: &egui::Ui, stage: &tt::Stage, at: Pos2, align: Align2, top: f32, most: f32, words: &str, units: f32, edge: Color32, walrus: bool) {
     let painter = ui.painter();
-    let style = Type::body(stage, units);
+    let mut style = Type::body(stage, units);
+    let mut ink = kit::pal::text();
+    if walrus {
+        style.font = kit::walrus::font(stage.font(kit::walrus::units(words, units - 1.5)));
+        ink = kit::walrus::ink();
+    }
     let pad = vec2(0.8, 0.5) * style.font.size;
     // Measured first, so that the box fits the words.
     let room = stage.len(most) - 2.0 * pad.x;
-    let size = painter.layout(words.to_owned(), style.font.clone(), kit::pal::text(), room).size();
+    let size = painter.layout(words.to_owned(), style.font.clone(), ink, room).size();
     let rect = align.anchor_size(at, size + 2.0 * pad);
     let rect = rect.translate(vec2(0.0, (top - rect.top()).max(0.0)));
     painter.rect_filled(rect, kit::radius::BUTTON, kit::look().ground);
     painter.rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
-    tt::paragraph(painter, rect.min + pad, Align2::LEFT_TOP, size.x + 1.0, 5, words, &style, kit::pal::text());
+    tt::paragraph(painter, rect.min + pad, Align2::LEFT_TOP, size.x + 1.0, 8, words, &style, ink);
     tt::named(ui, rect, words);
 }
 

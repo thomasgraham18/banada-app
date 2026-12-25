@@ -507,8 +507,8 @@ void main() {
 }
 ";
 
-struct Program {
-    id: glow::Program,
+pub(crate) struct Program {
+    pub id: glow::Program,
     spots: HashMap<&'static str, glow::UniformLocation>,
 }
 
@@ -519,6 +519,12 @@ const NAMES: &[&str] = &[
 
 impl Program {
     unsafe fn new(gl: &glow::Context, vertex: &str, fragment: &str) -> Result<Program, String> {
+        // SAFETY: the caller's.
+        unsafe { Program::named(gl, vertex, fragment, NAMES) }
+    }
+
+    /// `names`: what it is told, those of them it has.
+    pub(crate) unsafe fn named(gl: &glow::Context, vertex: &str, fragment: &str, names: &[&'static str]) -> Result<Program, String> {
         unsafe {
             let version = ShaderVersion::get(gl);
             if !version.is_new_shader_interface() {
@@ -543,12 +549,12 @@ impl Program {
             if !gl.get_program_link_status(id) {
                 return Err(gl.get_program_info_log(id));
             }
-            let spots = NAMES.iter().filter_map(|n| Some((*n, gl.get_uniform_location(id, n)?))).collect();
+            let spots = names.iter().filter_map(|n| Some((*n, gl.get_uniform_location(id, n)?))).collect();
             Ok(Program { id, spots })
         }
     }
 
-    fn at(&self, name: &str) -> Option<&glow::UniformLocation> {
+    pub(crate) fn at(&self, name: &str) -> Option<&glow::UniformLocation> {
         self.spots.get(name)
     }
 }
@@ -632,7 +638,7 @@ unsafe fn stroke_list(gl: &glow::Context) -> Result<(glow::VertexArray, glow::Bu
     }
 }
 
-unsafe fn linear(gl: &glow::Context) -> Result<glow::Texture, String> {
+pub(crate) unsafe fn linear(gl: &glow::Context) -> Result<glow::Texture, String> {
     unsafe {
         let t = texture(gl)?;
         for what in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {

@@ -64,6 +64,7 @@ impl Rig {
         kit::setup(&ctx);
         let (mut settings, mut friends, mut daily) = (super::super::tests::settings(), Friends::default(), Daily::default());
         daily.preview(state, &mut settings, &mut friends);
+        daily.bet = table::Bet::of(50);
         let mut igloo = Igloo::open(None, "x");
         igloo.update(|s| s.shells = 100u32.into());
         Rig { ctx, daily, igloo, settings, notes: Notifications::default(), friends, time: 5.0 }
@@ -118,7 +119,7 @@ fn a_hand_on_the_table_hides_the_walrus_card_until_it_ends() {
     assert!(said.contains("HAND 3 OF 10") && said.contains("STAND\n"), "{said}");
     assert_eq!(rig.daily.hands.answer().and_then(|a| a.round.as_ref()).map(|r| r.dealer.len()), Some(1));
     let said = rig.play(Play::Stand);
-    assert!(said.contains("NEXT HAND") && said.contains("WALRUS "), "{said}");
+    assert!(said.contains("NEXT HAND") && said.contains("YOU LOSE"), "{said}");
 }
 
 #[test]
@@ -196,7 +197,8 @@ fn the_score_counts_only_what_has_come_home() {
 #[test]
 fn the_bet_goes_back_click_by_click_and_stays_within_the_site() {
     let mut daily = Daily::default();
-    assert_eq!((daily.bet.n, daily.chip), (50, 1));
+    assert_eq!((daily.bet.n, daily.chip), (0, 1));
+    daily.bet = table::Bet::of(50);
     // Each click on a chip or the ring is one step back.
     for press in [table::Press::Chip(2), table::Press::Ring, table::Press::Double, table::Press::Max] {
         daily.press(press, MAX_BET);

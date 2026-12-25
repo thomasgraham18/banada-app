@@ -11,7 +11,7 @@ Thomas gives a theme. You hand back a deck and a matching chip set that look lik
 
 1. **Read** project memory: `banada-card-themes.md` (what they loved, dropped and why, prices, where the drawings are) and `banada-shell-economy.md`. Look at the decks and sets there are, so the new one isn't a second version of one of them.
 2. **Say the idea in one line per part**: ground and edge, back, the one picture, the chip's rim and middle. If Thomas gave their own idea, build theirs, not a tidier one.
-3. **Draw both together** (below), next to each other on the table. Drawing only.
+3. **Draw both together** (below), next to each other on the table. Drawing only. For chips read [chips.md](chips.md) first: it is the recipe Thomas called perfect.
 4. **Show Thomas** the page. Change what they say and show it again. A remark about one chip usually holds for the whole set.
 5. **After their yes, build it** (below), then compare a screenshot of the app with the drawing.
 6. **Price it**, run the economy, and report the day a daily player can afford it.
@@ -28,8 +28,8 @@ People play for shells with these, so reading them comes before the theme.
 
 **Chips**
 - Five values, always the same colours in the same order: mint, sky, amber, pink, violet. A set changes the drawing, never which colour is which. A quiet set may dull them, but they must stay five different colours in a stack.
-- The big chip, worth ten of the largest, is matte black with red in every set. A set only puts its own small picture in the middle.
-- The table writes the number, the set doesn't. Leave its place calm.
+- Each set has its own special chip, worth ten of the largest: the one thing that theme is about. Only Tactical's is black and red.
+- The table writes the number, the set doesn't. Leave its place calm, and check it at the smallest size it is played at (44 pixels across).
 - Chips are stacked, tilted, tossed and dragged. Draw the side too, and look at it as a pile and lying at an angle.
 
 **Taste, from what Thomas has said**
@@ -41,14 +41,12 @@ People play for shells with these, so reading them comes before the theme.
 
 In the project's files under `banada/`:
 
-- `card-themes/source/make.js`: the decks as SVG, one entry a deck in its list of themes. `chip-sets/site/`: `cards.js`, `chips.js` and the page that shows sets beside their decks.
-- Work on a copy, add the new theme to both, and draw: the back, A J Q K 10 7 2 in different suits, a covered hand, all five chips and the big one, a pile of each, and a hand on the table's felt.
+- `card-themes/source/make.js`: the decks as SVG, one entry a deck in its list of themes. `chip-sets/site/`: `cards.js` and the page that shows sets beside their decks. Its `chips.js` holds the old, flat chips: new ones come from this skill's `drawing/`.
+- Work on a copy, add the new theme to both, and draw: the back, A J Q K 10 7 2 in different suits, a covered hand, all five chips and the special one, a pile of each, and a hand on the table's felt.
 - `chip-sets/make_hook.py` puts decks and sets behind switches on the playable table drawing. That page may belong to another thread: ask before you change it.
 - Publish the page as a private artifact and link it.
 
 ## Building it
-
-First check that `ui/src/chip_sets.rs` is on main. If it isn't, the chip sets are still waiting on a branch: `banada-card-themes.md` says which. Do the deck alone, or build on that branch if its thread agrees. Don't bring its code to main yourself.
 
 **The deck**
 - `ui/src/decks.rs`: a `Deck` variant, its place in `ALL` (cheapest first), `word`, `label`, `about`, its colours in `ink`, its ground in `ground_of`, its faces in `face_svg`, its back in `back_svg`. The compiler points at each match you missed.
@@ -57,8 +55,8 @@ First check that `ui/src/chip_sets.rs` is on main. If it isn't, the chip sets ar
 - A figure: `Who`, stood on the card by `stand_on`. It follows the 3D model.
 
 **The chips**
-- `ui/src/chip_sets.rs`: a `ChipSet` variant, `ALL`, `deck` (it shares that deck's word, name and price), `about`, and in `words` the number's colour and height.
-- `ui/src/chip_sets/art.rs`: `face` (a box of 512), `side` (a strip of 1440 by 64, once round) and `patch`, the big chip's picture.
+- `ui/src/chip_sets.rs`: a `ChipSet` variant, `ALL`, `deck` (it shares that deck's word, name and price), `about`, in `number` how the number is written, and in `face` how its light moves.
+- The pictures: draw the set in `drawing/`, bake it into `ui/assets/chips`, and add its files to `ui/src/chip_sets/files.rs`. Keep the drawing here, so the set can be changed later.
 
 **Buying**: `client/src/games/decks.rs`, only the price. The Cards and Chips tabs, the economy report and the friends' table take it from `ALL`.
 
@@ -82,7 +80,7 @@ Start from the day a friend who plays daily should be able to buy it, then find 
 
 - `BANADA_DECK_SHEET=/tmp/decks.png cargo test -p banada-ui decks` and `BANADA_CHIP_SHEET=/tmp/chips.png cargo test -p banada-ui chip_sets` draw everything on one sheet. Open it and compare the new row with the rest.
 - `cargo test -p client --bin banada -- games::decks market`.
-- In the app, a debug build with `BANADA_BUDDY_PREVIEW="market deck-<word>"` and `"market chips-<word>"`. `deck-<word>` also works with a table's preview word.
+- In the app, a debug build with `BANADA_BUDDY_PREVIEW="market deck-<word>"` and `"market chips-<word>"`. Both also work with a table's preview words: `solo bets`, `solo hand`, `table-asking`.
 - With your own eyes: can you tell all five chips apart in a pile without the numbers? All four suits on a covered card? Does it still look like the theme at the size it is played at?
 
 ## Never

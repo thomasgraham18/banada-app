@@ -433,7 +433,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "banada-admin"
-version = "0.110.0"
+version = "0.120.0"
 dependencies = [
  "banada-core",
  "base64 0.22.1",
@@ -456,7 +456,7 @@ dependencies = [
 
 [[package]]
 name = "banada-admin-gui"
-version = "0.110.0"
+version = "0.120.0"
 dependencies = [
  "banada-admin",
  "banada-core",
@@ -476,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "banada-core"
-version = "0.110.0"
+version = "0.120.0"
 dependencies = [
  "dirs",
  "ed25519-dalek",
@@ -509,12 +509,13 @@ dependencies = [
 
 [[package]]
 name = "banada-ui"
-version = "0.110.0"
+version = "0.120.0"
 dependencies = [
  "banada-core",
  "eframe",
  "epaint",
  "gltf",
+ "image",
  "miniz_oxide 0.9.1",
  "png",
  "resvg",
@@ -796,7 +797,7 @@ checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 
 [[package]]
 name = "client"
-version = "0.110.0"
+version = "0.120.0"
 dependencies = [
  "banada-admin",
  "banada-core",
@@ -2166,12 +2167,23 @@ checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
 dependencies = [
  "bytemuck",
  "byteorder-lite",
+ "image-webp",
  "moxcms",
  "num-traits",
  "png",
  "tiff",
  "zune-core",
  "zune-jpeg",
+]
+
+[[package]]
+name = "image-webp"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c8d2831f3eb9706eeac62164959a288f12c047a3c53b353c6c00d5d60eb5c7f"
+dependencies = [
+ "byteorder-lite",
+ "quick-error",
 ]
 
 [[package]]
@@ -2434,7 +2446,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "mccp-core"
-version = "0.110.0"
+version = "0.120.0"
 dependencies = [
  "flate2",
  "reqwest",
@@ -2450,7 +2462,7 @@ dependencies = [
 
 [[package]]
 name = "mccp-panel"
-version = "0.110.0"
+version = "0.120.0"
 dependencies = [
  "banada-ui",
  "eframe",

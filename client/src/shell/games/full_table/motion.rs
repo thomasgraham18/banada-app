@@ -10,7 +10,9 @@ use std::{
 };
 
 use banada_ui as kit;
-use eframe::egui::{pos2, vec2, Id, Pos2};
+#[cfg(test)]
+use eframe::egui::pos2;
+use eframe::egui::{vec2, Id, Pos2};
 
 use super::draw::{bezier, Xf, EASE, SOFT};
 
@@ -147,7 +149,7 @@ impl Motion {
         let born = self.thing(id, centre, false).born + after;
         let Some(t) = self.part(born, SLIDE) else { return Xf::about(centre) };
         let p = if kit::smooth::lively() { thrown(t) } else { bezier(SOFT, t) };
-        let away = pos2(shoe.x - 20.0, shoe.y + 14.0) - centre;
+        let away = shoe - centre;
         Xf { shift: away * (1.0 - p), angle: (-28.0_f32).to_radians() * (1.0 - p), scale: vec2(1.0, 1.0) * (0.45 + 0.55 * p), alpha: (t / 0.1).min(1.0), ..Xf::about(centre) }
     }
 
@@ -184,13 +186,6 @@ impl Motion {
         }
     }
 
-    /// How much of something that fades in over `long` seconds shows, from
-    /// when it first appears.
-    pub fn fade(&mut self, id: Id, long: f64) -> f32 {
-        let born = self.thing(id, Pos2::ZERO, false).born;
-        self.part(born, long).map_or(1.0, |t| bezier(EASE, t))
-    }
-
     /// Shake it.
     pub fn nudge(&mut self, id: Id) {
         let now = self.now;
@@ -220,7 +215,7 @@ mod tests {
         let (card, at, shoe) = (key("card", 1), pos2(100.0, 200.0), pos2(400.0, 50.0));
         motion.begin(10.0, true);
         let start = motion.deal(card, at, shoe);
-        assert_eq!((start.alpha, start.point(at)), (0.0, pos2(380.0, 64.0)));
+        assert_eq!((start.alpha, start.point(at)), (0.0, shoe));
         motion.begin(10.2, true);
         assert!(motion.deal(card, at, shoe).alpha == 1.0 && motion.moving());
         motion.begin(10.5, true);

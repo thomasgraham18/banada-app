@@ -1376,6 +1376,7 @@ impl eframe::App for App {
             self.settings.update(|s| s.shells_in_words = on);
         }
         kit::roll::set_in_words(ui.ctx(), self.settings.get().shells_in_words);
+        kit::fire::set(!self.settings.get().plain_chips);
         kit::smooth::rest_when_away(self.settings.get().rest_when_away);
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);
@@ -1679,6 +1680,8 @@ impl eframe::App for App {
             }
             ctx.request_repaint();
         }
+
+        self.games.night_slip(&ctx, self.page);
 
         match nav {
             Some(Nav::Go(page)) => self.go(page),

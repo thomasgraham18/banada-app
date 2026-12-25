@@ -507,10 +507,19 @@ impl App {
             // The crown of the hands of the day on the player and a friend.
             "solo" => {
                 self.need_buddy()?;
-                let words = ["hand", "lost", "pushed", "bust", "blackjack", "split", "both", "four", "insurance", "even", "surrendered", "sides", "beside", "pair", "places", "places-over", "bets"];
+                let words = ["hand", "lost", "pushed", "bust", "blackjack", "split", "both", "four", "insurance", "even", "surrendered", "sides", "beside", "pair", "places", "places-over", "bets", "reshuffle"];
                 let word = one_of(first, &words, str::to_owned, "state")?;
                 self.games.test_solo(word, &mut self.settings, &mut self.friends);
                 self.go(Page::Igloo21);
+                self.test_state()
+            }
+            // What rides (0 to 3 top bets), the run (0 to 3), and `beat`; no
+            // numbers: as the table says.
+            "aura" => {
+                let level = first.map(|w| number(Some(w), 3usize)).transpose()?;
+                let run = words.next().map(|w| number(Some(w), 3usize)).transpose()?;
+                let beat = words.next() == Some("beat");
+                *crate::shell::games::AURA.lock().unwrap_or_else(|e| e.into_inner()) = level.map(|m| (m.min(3), run.unwrap_or(0).min(3), beat));
                 self.test_state()
             }
             "unit" => {

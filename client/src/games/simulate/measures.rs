@@ -3,7 +3,7 @@
 //! `sections`.
 
 use banada_core::{shells::Shells, village::Decor};
-use banada_ui::{decks::Deck, finish::MOST, Item};
+use banada_ui::{chip_sets::ChipSet, decks::Deck, finish::MOST, Item};
 
 use super::{
     headline::Number,
@@ -104,7 +104,7 @@ fn who(year: &Year) -> Section {
 }
 
 fn income(year: &Year) -> Section {
-    let shares = |by: &[Shells; 9], total: Shells| Source::ALL.iter().map(|s| format!("{:.1}%", percent(by[*s as usize], total))).collect::<Vec<_>>();
+    let shares = |by: &[Shells; 10], total: Shells| Source::ALL.iter().map(|s| format!("{:.1}%", percent(by[*s as usize], total))).collect::<Vec<_>>();
     let mut head = vec!["Player"];
     head.extend(Source::ALL.iter().map(|s| s.label()));
     let whole = year.now.iter().map(|p| {
@@ -119,7 +119,7 @@ fn income(year: &Year) -> Section {
         let p = year.player(id);
         let rows = (1..=12).map(|month| {
             let (from, to) = (p.at((month - 1) * 30).cloned().unwrap_or_default(), p.at(month * 30).cloned().unwrap_or_default());
-            let by: [Shells; 9] = std::array::from_fn(|i| to.by[i].saturating_sub(from.by[i]));
+            let by: [Shells; 10] = std::array::from_fn(|i| to.by[i].saturating_sub(from.by[i]));
             let mut row = vec![month.to_string()];
             row.extend(shares(&by, to.earned.saturating_sub(from.earned)));
             row
@@ -189,6 +189,7 @@ fn affording(year: &Year) -> Section {
     };
     let items = Item::ALL.iter().enumerate().map(|(i, item)| row(item.label().into(), market::price(*item).to_string(), &|p| p.items[i])).collect();
     let decks = Deck::ALL.iter().enumerate().map(|(i, &deck)| row(deck.label().into(), decks::price(deck).short(), &|p| p.decks[i])).collect();
+    let chips = ChipSet::ALL.iter().enumerate().map(|(i, &set)| row(set.label().into(), decks::chips_price(set).short(), &|p| p.chips[i])).collect();
     let decor = Decor::ALL.iter().enumerate().map(|(i, thing)| row(thing.word().into(), village::price(*thing).to_string(), &|p| p.decor[i])).collect();
     let cheapest = Thing::all().map(Thing::price).min().unwrap_or(0);
     let tiers = (0..usize::from(MOST)).map(|n| row(banada_ui::finish::name(n as u8 + 1).to_string(), finishes::finish_price(cheapest, n as u8 + 1).short(), &|p| p.tiers[n])).collect();
@@ -236,6 +237,7 @@ fn affording(year: &Year) -> Section {
         tables: vec![
             table("Snow Market things", &head, items),
             table("Card decks", &head, decks),
+            table("Chip sets", &head, chips),
             table("Village decorations", &head, decor),
             table("Finishes (the cheapest thing in each finish)", &head, tiers),
             table("Ledger pages (the day each was signed)", &head, pages.into()),

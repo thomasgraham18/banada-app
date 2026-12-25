@@ -1,0 +1,97 @@
+//! Your own shells as chips on your side of the felt: how many of each colour.
+//! Only for show and for play: nothing here is a bet.
+
+/// The big chip's colour, after the rack's five.
+pub(in crate::shell::games) const BIG: usize = 5;
+/// What each colour is worth, in chips of the table's unit, the least first.
+/// The big one is worth ten of the largest.
+const WORTH: [u64; 6] = [5, 10, 25, 50, 100, 1000];
+const MOST_BIG: u64 = 30;
+/// Never more chips than this.
+const MOST: u64 = 130;
+/// A pile's height before a colour takes another.
+pub(super) const TALL: u64 = 10;
+
+/// How many chips of each colour to lay out for `chips` table units' worth of
+/// shells, the big ones first. More shells are never drawn as fewer big chips.
+pub(super) fn counts(chips: u64) -> Vec<(usize, u64)> {
+    if chips < WORTH[0] {
+        return Vec::new();
+    }
+    let want = MOST.min(((chips as f64).powf(1.5) / 2500.0).round() as u64);
+    let mut count = [0u64; 6];
+    count[BIG] = MOST_BIG.min(chips / WORTH[BIG]);
+    let mut left = chips % WORTH[BIG];
+    for colour in (0..BIG).rev() {
+        count[colour] = left / WORTH[colour];
+        left %= WORTH[colour];
+    }
+    // Change chips down until there are enough, always topping up the colour
+    // there is fewest of, so the spread stays mixed.
+    while count.iter().sum::<u64>() < want {
+        let mut order: Vec<usize> = (0..BIG).collect();
+        order.sort_by_key(|&c| count[c]);
+        if !order.into_iter().any(|c| feed(&mut count, c)) {
+            break;
+        }
+    }
+    (0..=BIG)
+        .rev()
+        .filter(|&c| count[c] > 0)
+        .map(|c| (c, count[c]))
+        .collect()
+}
+
+/// One more of `colour`, by breaking a larger chip into it.
+fn feed(count: &mut [u64; 6], colour: usize) -> bool {
+    // The chip that is broken, and what it becomes.
+    let (from, parts): (usize, &[(usize, u64)]) = match colour {
+        0 => (1, &[(0, 2)]),
+        1 => (2, &[(1, 2), (0, 1)]),
+        2 => (3, &[(2, 2)]),
+        3 => (4, &[(3, 2)]),
+        _ => (BIG, &[(4, 10)]),
+    };
+    // A few big ones are always kept.
+    let has = if from == BIG {
+        count[BIG] >= 4
+    } else {
+        count[from] > 0 || feed(count, from)
+    };
+    if has {
+        count[from] -= 1;
+        for &(c, n) in parts {
+            count[c] += n;
+        }
+    }
+    has
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_stack_is_worth_what_you_have_in_whole_chips() {
+        assert!(counts(4).is_empty());
+        for chips in (5..40_000).step_by(5) {
+            let c = counts(chips);
+            let worth: u64 = c.iter().map(|&(colour, n)| WORTH[colour] * n).sum();
+            // Past thirty big ones the rest is not drawn.
+            if chips / 1000 <= MOST_BIG {
+                assert_eq!(worth, chips, "{c:?}");
+            }
+            assert!(
+                c.iter().map(|&(_, n)| n).sum::<u64>() <= MOST + 40,
+                "{chips}: {c:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_rich_player_has_a_mixed_heap() {
+        let c = counts(30_000);
+        assert_eq!(c.len(), 6, "{c:?}");
+        assert!(c.iter().map(|&(_, n)| n).sum::<u64>() >= MOST);
+    }
+}

@@ -65,7 +65,7 @@ fn read(shape: &egui::Shape, words: &mut String) {
 
 #[test]
 fn a_lost_round_says_so_and_the_next_can_be_dealt() {
-    // A hand that the walrus wins if the player just stands.
+    // A hand that the you lose if the player just stands.
     let lost = |seed: &u64| {
         let mut s = IglooSave { shells: 1000u32.into(), ..Default::default() };
         rules::deal(&mut s, Stake::Shells(25), || *seed).unwrap();
@@ -82,27 +82,27 @@ fn a_lost_round_says_so_and_the_next_can_be_dealt() {
         let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
         // Nothing is put down yet.
         let words = rig.frames(0.1, moves);
-        assert!(words.contains("DEAL\n") && words.contains("put a chip on your bet"), "{words}");
+        assert!(words.contains("DEAL\n") && words.contains("PLACE YOUR BET"), "{words}");
         rig.deal(seed);
         let words = rig.frames(3.0, moves);
-        assert!(words.contains("STAND\n") && !words.contains("WALRUS WINS") && !words.contains("DEAL "), "{words}");
+        assert!(words.contains("STAND\n") && !words.contains("YOU LOSE") && !words.contains("DEAL "), "{words}");
         rig.with(|cards, desk, _| cards.act(desk, rules::stand));
         if moves {
             // Not a word before the walrus has turned its card over.
-            assert!(!rig.frames(0.1, moves).contains("WALRUS WINS"));
+            assert!(!rig.frames(0.1, moves).contains("YOU LOSE"));
         }
         // Long enough for the cards and the result, not for it to go.
         let words = rig.frames(if moves { 2.4 } else { 0.5 }, moves);
-        for want in ["WALRUS WINS", "His ", "-25", "975"] {
+        for want in ["YOU LOSE", "last −25", "975"] {
             assert!(words.contains(want), "{want}: {words}");
         }
         assert!(!words.contains("STAND\n") && !words.contains("DEAL "), "nothing to press: {words}");
         // It goes by itself, and the next bet can be put down.
-        let words = rig.frames(3.0, moves);
-        assert!(!words.contains("WALRUS WINS") && words.contains("DEAL ") && words.contains("same as last time · win +25"), "{words}");
+        let words = rig.frames(8.0, moves);
+        assert!(!words.contains("YOU LOSE") && words.contains("REPEAT\n"), "{words}");
         rig.deal(1);
         assert_eq!(rig.cards.solo.problem, None);
-        assert!(!rig.frames(0.1, true).contains("WALRUS WINS"));
+        assert!(!rig.frames(0.1, true).contains("YOU LOSE"));
     }
 }
 
@@ -125,13 +125,14 @@ fn a_save_from_elsewhere_doesnt_bring_the_result_back() {
         }
     };
     saved(&mut rig);
-    assert!(rig.frames(12.0, true).contains("DEAL "));
+    let words = rig.frames(18.0, true);
+    assert!(words.contains("REPEAT\n"), "{words}");
     let mut unsettled = 0;
     for _ in 0..200 {
         rig.igloo.update(|s| s.shells += Shells::from(1u32));
         unsettled += u32::from(!rig.igloo.settled());
         let words = rig.frames(0.05, true);
-        assert!(words.contains("PLACE YOUR BET") && words.contains("DEAL ") && !words.contains("YOU HAVE"), "{words}");
+        assert!(words.contains("PLACE YOUR BET") && words.contains("REPEAT\n") && !words.contains("YOU HAVE"), "{words}");
     }
     assert!(unsettled > 0, "no frame was drawn while a save was on its way");
     saved(&mut rig);
@@ -151,17 +152,18 @@ fn insurance_is_asked_and_settled_on_the_page() {
     });
     let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
     let words = rig.frames(1.0, true);
-    assert!(words.contains("INSURANCE\n") && words.contains("costs 12 and pays 24 shells if he has blackjack") && words.contains("NO THANKS") && !words.contains("STAND\n"), "{words}");
+    assert!(words.contains("INSURANCE\n") && words.contains("12 more") && words.contains("NO THANKS"), "{words}");
     assert!(!words.contains("HAS BLACKJACK") && !words.contains("an ace and a ten:"), "no hint of what is under the ace");
     rig.with(|cards, desk, _| cards.act(desk, rules::insure));
-    let words = rig.frames(2.4, true);
-    for want in ["WALRUS WINS", "blackjack. Insurance paid 24 shells."] {
+    let words = rig.frames(4.0, true);
+    // Insurance won back what the hand lost.
+    for want in ["YOU LOSE", "last −1"] {
         assert!(words.contains(want), "{want}: {words}");
     }
     // The chips fly home and the purse counts up to what was saved.
     // (The digits' own roll is slow in frames made by hand, so the number the
     // purse is given is what is looked at.)
-    let came = (0..60).any(|_| {
+    let came = (0..120).any(|_| {
         rig.frames(0.1, true);
         rig.cards.solo.purse(rig.igloo.get()).shells == 999
     });
@@ -175,43 +177,35 @@ fn insurance_and_surrender_have_their_words() {
         rules::set_up(&mut s, Stake::Shells(bet), dealer, &[&[9, 32]]);
         s.table.round.as_mut().unwrap().insured = insured;
         end(&mut s);
-        let round = s.table.round.as_ref().unwrap();
-        let money = Money { unit: Shells::ZERO, play: false };
-        (headline_words(round, money), change(round.hand_gain(), Shells::ZERO))
+        let head = solo::words::head_of(&s.table, Money { unit: Shells::ZERO, play: false });
+        (head.title, head.amount, head.under)
     };
-    let said = ending(&[0, 25], 50, 100, rules::stand);
-    assert_eq!((said.0 .0.as_str(), said.1.as_str()), ("Even", ""));
-    assert_eq!(said.0 .1, "His ace and ten: blackjack. Insurance paid 100 shells.");
-    let said = ending(&[0, 7], 12, 25, rules::stand);
-    assert_eq!((said.0 .0.as_str(), said.1.as_str()), ("Walrus wins", "-37 shells"));
-    assert!(said.0 .1.ends_with("Insurance lost 12 shells."), "{}", said.0 .1);
-    let said = ending(&[9, 25], 0, 25, rules::surrender);
-    assert_eq!((said.0, said.1.as_str()), (("Surrendered".to_owned(), "You get 13 back.".to_owned()), "-12 shells"));
+    let said = |title: &str, amount: &str| (title.to_owned(), amount.to_owned(), String::new());
+    // Insurance won back what the hand lost.
+    assert_eq!(ending(&[0, 25], 50, 100, rules::stand), said("Even", ""));
+    assert_eq!(ending(&[0, 7], 12, 25, rules::stand), said("You lose", "37"));
+    assert_eq!(ending(&[9, 25], 0, 25, rules::surrender), said("Surrendered", "12"));
 }
 
 #[test]
 fn every_result_has_its_words() {
     let shells = Stake::Shells(25);
-    for (stake, dealer, hands, title, sentence, paid) in [
-        (shells, vec![8, 25], vec![vec![9, 33]], "Walrus wins", "His 19 beats your 18.", "-25 shells"),
-        (shells, vec![8, 24], vec![vec![9, 33, 50]], "Walrus wins", "Your 28 went over 21.", "-25 shells"),
-        (shells, vec![0, 25], vec![vec![9, 33]], "Walrus wins", "His ace and ten: blackjack.", "-25 shells"),
-        (shells, vec![8, 3, 25], vec![vec![9, 33]], "You win 25", "He went over with 23.", "+25 shells"),
-        (shells, vec![7, 25], vec![vec![9, 34]], "You win 25", "Your 19 beats his 18.", "+25 shells"),
-        (shells, vec![7, 25], vec![vec![9, 33]], "Push", "18 each. Your bet comes back.", ""),
-        (shells, vec![7, 25], vec![vec![13, 11]], "Blackjack! You win 37", "Your ace and ten beat his 18.", "+37 shells"),
-        (Stake::Sardine, vec![7, 25], vec![vec![13, 11]], "Blackjack!", "Your sardine becomes a salmon.", "-1 sardine, +1 salmon"),
-        (Stake::Salmon, vec![7, 25], vec![vec![9, 34], vec![9, 34]], "You win 2 salmon", "He has 18.", "+2 salmon"),
-        (shells, vec![7, 25], vec![vec![9, 34], vec![9, 32]], "Even", "He has 18.", ""),
+    for (stake, dealer, hands, title, amount, under) in [
+        (shells, vec![8, 25], vec![vec![9, 33]], "You lose", "25", ""),
+        (shells, vec![8, 24], vec![vec![9, 33, 50]], "Bust", "25", ""),
+        (shells, vec![0, 25], vec![vec![9, 33]], "You lose", "25", ""),
+        (shells, vec![0, 25], vec![vec![4, 30, 0]], "You lose", "25", "His blackjack beats 21"),
+        (shells, vec![8, 3, 25], vec![vec![9, 33]], "You win 25", "", ""),
+        (shells, vec![7, 25], vec![vec![9, 33]], "Push", "", ""),
+        (shells, vec![7, 25], vec![vec![13, 11]], "You win 37", "", ""),
+        (shells, vec![7, 25], vec![vec![9, 34], vec![9, 32]], "Even", "", ""),
     ] {
-        let mut s = IglooSave { shells: 100u32.into(), sardines: 5, salmon: 5, ..Default::default() };
+        let mut s = IglooSave { shells: 100u32.into(), ..Default::default() };
         let hands: Vec<&[u8]> = hands.iter().map(Vec::as_slice).collect();
         rules::set_up(&mut s, stake, &dealer, &hands);
         hands.iter().for_each(|_| rules::stand(&mut s));
-        let round = s.table.round.as_ref().unwrap();
-        let money = Money { unit: Shells::ZERO, play: false };
-        let got = headline_words(round, money);
-        assert_eq!((got.0.as_str(), got.1.as_str(), change(round.hand_gain(), Shells::ZERO).as_str()), (title, sentence, paid));
+        let got = solo::words::head_of(&s.table, Money { unit: Shells::ZERO, play: false });
+        assert_eq!((got.title.as_str(), got.amount.as_str(), got.under.as_str()), (title, amount, under), "{dealer:?}");
     }
 }
 
@@ -225,8 +219,8 @@ fn the_nearest_bet_stays_within_the_tables_and_the_purse() {
 }
 
 #[test]
-fn a_reopened_page_says_same_only_for_the_same_shells() {
-    for (unit, same) in [(90_000u32, true), (130_000, false)] {
+fn a_reopened_page_is_empty_and_offers_the_last_bet_in_todays_chips() {
+    for unit in [90_000u32, 130_000] {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
         let mut igloo = Igloo::open(None, "x");
@@ -237,14 +231,10 @@ fn a_reopened_page_says_same_only_for_the_same_shells() {
             s.table_unit = unit.into();
         });
         let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
-        // This village makes a chip worth less than either.
+        // Nothing is put down: the last bet is a press away, at today's chip.
         let words = rig.frames(1.0, true);
-        assert!(words.contains("DEAL ") && !words.contains("WALRUS WINS"), "a finished hand goes straight to betting: {words}");
-        let now = economy::bet_unit(rig.igloo.get());
-        let chips = nearest_bet(rules::in_shells(25, unit.into()), now, MAX_BET.min(rules::chips_in(rig.igloo.get().shells, now)));
-        assert_eq!(rig.cards.solo.bets.on[1].main, chips);
-        let really = rules::in_shells(chips.into(), now) == rules::in_shells(25, unit.into());
-        assert_eq!(words.contains("same as last time"), really, "{unit} {same}: {words}");
+        assert!(words.contains("REPEAT\n") && !words.contains("YOU LOSE"), "a finished hand goes straight to betting: {words}");
+        assert_eq!(rig.cards.solo.bets.total(), 0);
     }
 }
 
@@ -273,42 +263,31 @@ fn a_press_hurries_the_result_but_not_at_once() {
         let mut out = rig.ctx.run_ui(input, |ui| drop(cards.show(ui, &mut desk, &[], false)));
         out.textures_delta.clear();
     };
-    assert!(rig.frames(0.1, false).contains("WALRUS WINS"));
+    assert!(rig.frames(0.1, false).contains("YOU LOSE"));
     space(&mut rig);
-    assert!(rig.frames(0.3, false).contains("WALRUS WINS"), "too soon to skip");
+    assert!(rig.frames(0.3, false).contains("YOU LOSE"), "too soon to skip");
     space(&mut rig);
     let words = rig.frames(0.1, false);
-    assert!(!words.contains("WALRUS WINS") && words.contains("PLACE YOUR BET"), "{words}");
+    assert!(!words.contains("YOU LOSE") && words.contains("PLACE YOUR BET"), "{words}");
 }
 
 #[test]
 fn the_amounts_shown_are_the_rules_own() {
     let money = Money { unit: 12_000_000u32.into(), play: false };
     // An odd number of chips: the half is rounded as the rules round it.
-    let stake = Stake::Shells(25);
-    assert_eq!(signed(if_it_ends(stake, Outcome::Win), money), "+300M");
-    assert_eq!(signed(if_it_ends(stake, Outcome::Blackjack), money), "+444M");
-    assert_eq!(signed(if_it_ends(stake, Outcome::Lose), money), "-300M");
-    assert_eq!(insurance_pays(stake, 12), 24);
-    let mut s = IglooSave { shells: 1_000_000_000u32.into(), table_unit: 12_000_000u32.into(), ..Default::default() };
-    rules::set_up(&mut s, stake, &[8, 25], &[&[9, 31]]);
-    let [double, _, back] = solo::words::move_words(stake, money);
-    assert_eq!((double.as_str(), back.as_str()), ("bet 300M more, one card", "get 156M back"));
-    // What the button says is what comes back.
+    let mut s = IglooSave { shells: 1_000_000_000u32.into(), table_unit: money.unit, ..Default::default() };
+    rules::set_up(&mut s, Stake::Shells(25), &[8, 25], &[&[9, 31]]);
     let before = s.shells;
     rules::surrender(&mut s);
     assert_eq!(s.shells, before + rules::in_shells(13, money.unit));
-    let round = s.table.round.as_ref().unwrap();
-    assert_eq!(headline_words(round, money).1, "You get 156M back.");
-    let treat = if_it_ends(Stake::Sardine, Outcome::Blackjack);
-    assert_eq!(signed(treat, money), "-1 sardine, +1 salmon");
-    assert_eq!(signed(if_it_ends(stake, Outcome::Blackjack), Money::PLAY), "+37");
+    let head = solo::words::head_of(&s.table, money);
+    assert_eq!((head.title.as_str(), head.amount.as_str()), ("Surrendered", "144M"));
 }
 
 #[test]
 fn nothing_hints_at_the_result_before_the_cards_lie_there() {
     // One hand the player wins and one the walrus does, by standing.
-    for (won, plate) in [(true, "YOU WIN"), (false, "WALRUS WINS")] {
+    for (won, plate) in [(true, "YOU WIN"), (false, "YOU LOSE")] {
         let seed = (1..)
             .find(|seed| {
                 let mut s = IglooSave { shells: 1000u32.into(), ..Default::default() };
@@ -378,4 +357,98 @@ fn solo_fits_every_window() {
             })
         });
     }
+}
+
+/// R puts the last bet back, also when it is pressed while the last hand
+/// still lies there.
+#[test]
+fn repeat_pressed_over_a_result_is_kept() {
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let folder = std::env::temp_dir().join(format!("banada-igloo21-repeat-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut igloo = Igloo::open(Some(folder), "x");
+    igloo.update(|save| save.shells = 1000u32.into());
+    let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
+    rig.frames(1.0, false);
+    rig.deal(2);
+    rig.frames(0.2, false);
+    rig.with(|cards, desk, _| cards.act(desk, rules::stand));
+    // Till the result is up (saving takes its own time).
+    for _ in 0..100 {
+        if rig.frames(0.1, false).contains("YOU ") {
+            break;
+        }
+    }
+    rig.time += 0.05;
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1500.0, 900.0))),
+        time: Some(rig.time),
+        events: vec![egui::Event::Key { key: egui::Key::R, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }],
+        ..Default::default()
+    };
+    let mut desk = Desk { igloo: &mut rig.igloo, settings: &mut rig.settings, notes: &mut rig.notes, moves: false, village: &mut Default::default() };
+    let cards = &mut rig.cards;
+    let mut out = rig.ctx.run_ui(input, |ui| drop(cards.show(ui, &mut desk, &[], false)));
+    out.textures_delta.clear();
+    // The result stands, the table clears, and only then the chips go down.
+    for _ in 0..8 {
+        rig.frames(0.5, false);
+    }
+    assert!(rig.cards.solo.bets.total() > 0, "the bet is back on the table");
+}
+
+/// The "last" line is what the purse really gained or lost, side bets and
+/// insurance included, over many random rounds.
+#[test]
+fn last_is_the_purse_after_less_the_purse_before() {
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let folder = std::env::temp_dir().join(format!("banada-igloo21-last-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut igloo = Igloo::open(Some(folder), "x");
+    igloo.update(|save| save.shells = 1_000_000u32.into());
+    let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
+    let mut insured = 0;
+    for seed in 1..=300u64 {
+        rig.cards = Cards::default();
+        let before = rig.igloo.get().shells;
+        rig.with(|cards, desk, _| {
+            cards.solo.bets.on[1].main = 20;
+            cards.solo.bets.on[1].sides = [10, 5, 5];
+            if seed % 3 == 0 {
+                cards.solo.bets.on[2].main = 15;
+                cards.solo.bets.on[2].sides = [5, 0, 10];
+            }
+            cards.solo.bets.keep(economy::bet_unit(desk.igloo.get()));
+            cards.deal_bets(desk, || seed);
+        });
+        for _ in 0..40 {
+            if !rig.igloo.get().table.playing() {
+                break;
+            }
+            insured += u32::from(seed % 2 == 0 && rules::can_insure(rig.igloo.get()));
+            rig.with(|cards, desk, _| {
+                cards.act(desk, |s| {
+                    if s.table.current().is_some_and(|r| r.asks) {
+                        if seed % 2 == 0 && rules::can_insure(s) { rules::insure(s) } else { rules::decline(s) }
+                    } else if seed % 4 == 0 {
+                        rules::hit(s)
+                    } else {
+                        rules::stand(s)
+                    }
+                })
+            });
+        }
+        let save = rig.igloo.get();
+        assert!(!save.table.playing(), "seed {seed}");
+        let net = solo::words::net_of(&save.table);
+        let chips = rules::in_shells(net.unsigned_abs(), save.table_unit);
+        let after = save.shells;
+        match net {
+            0.. => assert_eq!(after, before + chips, "seed {seed}"),
+            _ => assert_eq!(after + chips, before, "seed {seed}"),
+        }
+    }
+    assert!(insured > 0);
 }

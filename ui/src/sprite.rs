@@ -40,6 +40,10 @@ pub struct Pose {
     /// For a buddy: how many beats into its dance (`dance`); it dances
     /// instead of what `play` says. Only where the graphics card draws it.
     pub dance: Option<f64>,
+    /// For a buddy: the emote it does and how many seconds into it (`emote`),
+    /// instead of `play` and `dance`, once it is worked out for this buddy
+    /// (`buddy3d::emote_ready`).
+    pub emote: Option<(crate::emote::Emote, f64)>,
 }
 
 /// A buddy's moves, as its model has them.
@@ -76,7 +80,7 @@ impl Play {
 
 impl Default for Pose {
     fn default() -> Self {
-        Pose { flip: false, angle: 0.0, scale: Vec2::splat(1.0), alpha: 1.0, play: None, lifted: false, up: 0.0, dance: None }
+        Pose { flip: false, angle: 0.0, scale: Vec2::splat(1.0), alpha: 1.0, play: None, lifted: false, up: 0.0, dance: None, emote: None }
     }
 }
 
@@ -169,6 +173,13 @@ pub fn text_width(words: &str, family: &str, weight: u16, size: f32) -> f32 {
         escape(words)
     );
     parse(&svg).and_then(|tree| tree.root().bounding_box()).map_or(0.0, |b| b.width())
+}
+
+/// The box round what an SVG draws: left, top, right, bottom.
+pub(crate) fn ink_box(svg: &str) -> Option<[f32; 4]> {
+    let tree = parse(svg)?;
+    let b = tree.root().bounding_box()?;
+    Some([b.left(), b.top(), b.right(), b.bottom()])
 }
 
 /// Text made safe for inside an SVG. Characters XML can't hold are dropped.
