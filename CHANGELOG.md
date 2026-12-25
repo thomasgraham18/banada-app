@@ -99,6 +99,8 @@ Semantic Versioning.
 - At Igloo 21 and Hold'em, a very large shell count stays on one line in the smallest window.
 - Hold'em's fire goes quiet when you leave a big win, and its Fair games link opens Hold'em's page.
 - A buddy can be called Cummings or Peniston.
+- At Igloo Hold'em, your own buddy, a friend's buddy at the solo table and the names of the month's winners open their player card too, and the game waits while you read one.
+- A big win's rings of light and flying chips stay on the felt at Igloo Hold'em, and run under the cards and buddies. At Igloo 21 the rings stay on the felt too.
 - The first-start questions and every block of ice are drawn in neon blocks, no more old sticker art.
 - The first-start questions and the three blocks of ice stand in the middle and grow with a big window.
 - At the smallest size, the lantern note, the bell's count and the shell total in the game room keep clear of their neighbours.

@@ -143,9 +143,15 @@ impl Table {
         let Some(who) = input.me.and_then(|c| input.chairs.get(c)).and_then(Chair::who) else { return };
         if let Some(d) = &who.look {
             let alpha = if who.away { 0.42 } else { 1.0 };
-            self.paint(ui, places, places.my_picture(), who, d, false, alpha);
+            let held = lineup::your_buddy(ui, places.area(places.my_picture()), self.scene.moves());
+            // In your hand it is over everything: the keys are painted later.
+            let mut over = ui.painter().clone();
+            if held != Default::default() {
+                over.set_layer_id(egui::LayerId::new(egui::Order::Middle, Id::unique("poker-my-buddy")));
+            }
+            self.paint(&over, places, places.my_picture(), who, d, false, alpha, held);
             if who.tusk {
-                self.tusk(ui, places, places.my_picture());
+                self.tusk(&over, places, places.my_picture().translate(held.0 / places.s));
             }
         }
         if let Some((words, since)) = &who.said {
@@ -155,22 +161,24 @@ impl Table {
         }
     }
 
-    /// `who`'s buddy standing in `picture`.
+    /// `who`'s buddy standing in `picture`, or as far from it as the mouse has
+    /// taken it (`lineup::your_buddy`).
     #[allow(clippy::too_many_arguments)]
-    fn paint(&self, ui: &egui::Ui, places: &Places, picture: Rect, who: &Who, d: &Dressed, flip: bool, alpha: f32) {
+    fn paint(&self, painter: &egui::Painter, places: &Places, picture: Rect, who: &Who, d: &Dressed, flip: bool, alpha: f32, (by, lifted): (egui::Vec2, bool)) {
         let (foot, size) = places.poker_painted(picture);
         let grown = places.len(size) * (0.65 + 0.35 * d.relative_size().min(1.0));
         let stands = crate::shell::buddy::standing(d, places.at(foot), grown);
-        let (stands, mut pose) = acting(ui.ctx(), self.scene.moves(), self.scene.now(), who.gesture, who.reaction, stands, grown, places.s);
+        let (stands, mut pose) = acting(painter.ctx(), self.scene.moves(), self.scene.now(), who.gesture, who.reaction, stands, grown, places.s);
         pose.flip = flip;
         pose.alpha *= alpha;
-        art::paint_buddy(ui.painter(), d, stands, grown, pose);
+        (pose.lifted, pose.up) = (lifted, (-by.y).max(0.0));
+        art::paint_buddy(painter, d, stands + by, grown, pose);
     }
 
     /// The Lucky Tusk beside the buddy who holds it.
-    fn tusk(&self, ui: &egui::Ui, places: &Places, picture: Rect) {
+    fn tusk(&self, painter: &egui::Painter, places: &Places, picture: Rect) {
         let at = picture.right_bottom() - vec2(places.pick(16.0, 10.0), places.pick(30.0, 20.0));
-        banada_ui::igloo_art::paint_tusk(ui.painter(), places.at(at), places.len(places.pick(22.0, 15.0)));
+        banada_ui::igloo_art::paint_tusk(painter, places.at(at), places.len(places.pick(22.0, 15.0)));
     }
 
     /// Is `chair` to play, with everything before it on the table?
@@ -198,13 +206,16 @@ impl Table {
         let dim = gone || who.away || matches!(input.phase, Phase::Hand) && self.show.folded(chair);
         let picture = places.seat_picture(at);
         if let Some(d) = &who.look {
-            self.paint(ui, places, picture, who, d, picture.center().x < places.cx, if dim { 0.42 } else { 1.0 });
+            self.paint(ui.painter(), places, picture, who, d, picture.center().x < places.cx, if dim { 0.42 } else { 1.0 }, Default::default());
             if who.tusk {
-                self.tusk(ui, places, picture);
+                self.tusk(ui.painter(), places, picture);
             }
         }
-        if let Some(key) = &who.key {
-            lineup::opens_card(ui, places.area(picture), key, &who.name);
+        // Buddy and name open the friend's card, as at the other tables.
+        if let Some((key, whose)) = &who.card {
+            let name = places.seat_name(at);
+            let whole = Rect::from_min_max(picture.min, pos2(picture.right(), picture.bottom().max(name.top() + places.pick(20.0, 16.0))));
+            lineup::opens_card(ui, places.area(whole), key, whose);
         }
         if let Some(note) = who.note.filter(|_| !gone) {
             let style = labels::sans(places, places.pick(12.0, 11.0));
