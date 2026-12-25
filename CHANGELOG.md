@@ -62,7 +62,7 @@ Semantic Versioning.
 - **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.
 - **Your buddy's Today page is calmer:** the things that earn points are pictures with a few words, without boxes. Nearly yours is three in a row, Won so far shows your latest achievements beside your trophies, and Came to the door is a plain list.
 - **The Collection is tidied:** trophies and keepsakes stand on two shelves in new block pictures, hats stand on one shelf, and the achievements fit a normal screen without scrolling.
-- Igloo 21: the Rules list the keys at the solo and friends' tables.
+- The Rules list every key at Igloo 21, Hold'em and Plinko.
 - **Your buddy reacts at Igloo 21 by itself,** alone and at the friends' table: a fist pump or happy hops when you win, a spin and a bow for a blackjack, a smile for a small win, sometimes a shrug when you lose. Its temper decides how often, and between hands it looks about, stretches and scratches.
 - **Files looks new:** everything to download stands on neon shelves as a block for its kind, newest first, and what you click comes up large beside them. A folder lists its files, each with its own Get. Send files loads your files as blocks on a ledge.
 - **Movies & shows looks new:** a title you press gets the whole page, with its poster on the ice, four cubes for how far it has got, a block for each season and a row of others under it.
@@ -96,6 +96,8 @@ Semantic Versioning.
 - At Igloo 21 and Hold'em, a very large shell count stays on one line in the smallest window, in figures and in words.
 - Hold'em's fire goes quiet when you leave a big win, and its Fair games link opens Hold'em's page.
 - A buddy can be called Cummings or Peniston.
+- Mr. Walrus's longer lines at Igloo 21 are level with the Ask button, and in the smallest window your last result stays beside them.
+- "Find a setting" finds Report a problem and Credits too.
 - The first-start questions and every block of ice are drawn in neon blocks, no more old sticker art.
 - The first-start questions and the three blocks of ice stand in the middle and grow with a big window.
 - At the smallest size, the lantern note, the bell's count and the shell total in the game room keep clear of their neighbours.

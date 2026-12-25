@@ -338,8 +338,10 @@ fn bubble_fit(painter: &egui::Painter, places: &Places, says: &str, corner: Pos2
         job.wrap.max_rows = 8;
         let high = painter.layout_job(job).size().y + 2.0 * bubble_pad(places).y;
         if high <= room || wide >= widest {
+            // Two lines are level with "Ask Mr. Walrus" too: they grow both ways.
+            let level = (places.ask().center().y - high / places.s / 2.0).max(under);
             // Half a point clear, so rounding never lays it on the box.
-            return (pos2(corner.x, corner.y.min(bottom - (high + 0.5) / places.s)), wide);
+            return (pos2(corner.x, corner.y.min(level).min(bottom - (high + 0.5) / places.s)), wide);
         }
         wide = (wide + 12.0).min(widest);
     }
@@ -464,12 +466,17 @@ pub(in crate::shell::games) fn log(ui: &egui::Ui, places: &Places, nets: &[i8], 
     let font = kit::mono_bold(places.label(places.pick(12.0, 10.5)));
     let words = painter.layout_no_wrap(format!("last {last}"), font, ink::MUTED);
     let pad = vec2(places.len(places.pick(12.0, 8.0)), places.len(places.pick(8.0, 5.0)));
-    let dots = nets.len() as f32 * places.len(dot + gap);
-    let wide = dots + places.len(6.0) + words.size().x + 2.0 * pad.x;
     let high = words.size().y.max(places.len(dot)) + 2.0 * pad.y;
     let room = places.area(places.log());
-    let area = Rect::from_min_size(pos2((room.right() - wide).max(places.rect.left() + places.len(6.0)), room.top()), vec2(wide, high));
-    let area = clear_of_headline(ui, places, area);
+    let area = |shown: usize| {
+        let wide = shown as f32 * places.len(dot + gap) + places.len(6.0) + words.size().x + 2.0 * pad.x;
+        Rect::from_min_size(pos2((room.right() - wide).max(places.rect.left() + places.len(6.0)), room.top()), vec2(wide, high))
+    };
+    // Beside a headline it shows fewer rounds and stays level with his words;
+    // under it only when not even the last one fits.
+    let level = (1..=nets.len()).rev().find(|&n| clear_of_headline(ui, places, area(n)) == area(n));
+    let nets = &nets[nets.len() - level.unwrap_or(nets.len())..];
+    let area = clear_of_headline(ui, places, area(nets.len()));
     painter.rect(area, places.len(12.0), rgba(0x070b_1fe6), Stroke::new(places.len(1.0), ink::LINE), StrokeKind::Inside);
     let mut x = area.left() + pad.x + places.len(dot) / 2.0;
     for &net in nets {
