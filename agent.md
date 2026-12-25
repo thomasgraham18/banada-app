@@ -498,6 +498,8 @@ A release build with it fails to compile, and the app refuses to start unless ev
 - `EGUI_INSPECTION=127.0.0.1:5719`: the port; loopback only.
 - `BANADA_SERVER_URL`, `BANADA_UPDATE_URL`, `BANADA_TEST_CONTENT_PUBKEY`, `BANADA_TEST_PUBKEY`: loopback
   addresses and test keys, compiled into the client. The script sets all of these.
+- `BANADA_PRETEND_FOLDER`: a name compiled in for a test copy handed to the owner, so that `--pretend-friend` keeps its data
+  beside `%LOCALAPPDATA%\BanadaPretend`, not in it. No release sets it.
 
 **Not covered:** the tray, Windows pop-ups and file dialogs, the installer, sound, real Discord sign-in,
 help sessions, anything read from Windows (Linux shows stand-ins, and times are UTC), and how it feels.
