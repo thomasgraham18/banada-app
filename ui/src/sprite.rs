@@ -443,10 +443,6 @@ fn in_pixels(size: Vec2, ppp: f32) -> [u32; 2] {
 }
 
 /// The size in pixels that a picture in `rect` is made at.
-pub(crate) fn pixels(painter: &Painter, rect: Rect) -> [u32; 2] {
-    area(painter, 0.0, rect).1
-}
-
 pub(crate) fn has(ctx: &Context, key: &str, size: [u32; 2]) -> bool {
     let cache: Cache = ctx.data_mut(|d| d.get_temp_mut_or_default::<Cache>(Id::unique("banada-sprites")).clone());
     let has = cache.lock().contains_key(&(key.to_owned(), size));

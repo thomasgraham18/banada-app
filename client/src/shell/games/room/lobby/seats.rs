@@ -61,6 +61,10 @@ pub fn show(ui: &egui::Ui, fit: Fit, top: f32, width: f32, state: &NightState, n
                 let size = fit.len(BUDDY) * (0.65 + 0.35 * d.relative_size().min(1.0)).min(each / BUDDY);
                 let foot = buddy::standing(&d, fit.pos(middle, top + ground), size);
                 art::paint_buddy(painter, &d, foot, size, kit::sprite::Pose { alpha, ..Default::default() });
+                if let Some(f) = friend.filter(|_| !you) {
+                    let ground = fit.pos(middle, top + ground);
+                    lineup::opens_card(ui, egui::Rect::from_min_max(pos2(ground.x - size * 0.4, ground.y - size * 0.8), pos2(ground.x + size * 0.4, ground.y)), &f.key, lineup::owner(f));
+                }
             }
             let color = if you { kit::accent() } else { kit::pal::warm_white() };
             let galley = kit::fit::line(painter, fit.len(NAME.min(each - 8.0)), kit::fit::LEAST_TEXT, fit.font(text_strong, 16.0), 0.0, color.gamma_multiply(alpha), name);

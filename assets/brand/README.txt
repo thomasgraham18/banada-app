@@ -9,7 +9,7 @@ app with something standing on it.
   banada-discord-1024.png      Discord picture, on a night sky
   source/                      the code that draws them all
 Mr. Walrus (mr-walrus/) and the Sleepy Bear were Banada's icon before and are kept.
-The Neon Script B is still the mark in the title bar.
+The Neon Script B was the mark in the title bar before; the cubes are there now.
 
 Banada media pack: Sleepy Bear and Neon Script B
 Line Igloo style. Redrawn 2026-12-21 (media kit 2).

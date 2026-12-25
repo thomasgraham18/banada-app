@@ -55,6 +55,9 @@ const BIG_DRAWN: f32 = 1.12;
 /// longer than others.
 const SIDES_STAND: f64 = 1.2;
 const HUGE_STANDS: f64 = 0.9;
+/// Between the steps a press hurries through, and the longest any flight or
+/// sweep still takes then.
+const SKIP_BEAT: f64 = 0.13;
 
 /// Solo's table between frames. The bets stay for the next visit; the rest is
 /// found again from the save.
@@ -80,6 +83,9 @@ pub(super) struct Solo {
     show: Option<Show>,
     /// When the next step may be taken.
     ready_at: f64,
+    /// A press asked for the next bet: what is left of this hand goes by in
+    /// fast-forward.
+    skipping: bool,
     /// Since when the result has stood.
     result_at: Option<f64>,
     /// When the table last became clear for a bet.
@@ -133,6 +139,7 @@ impl Default for Solo {
             swap: Default::default(),
             show: None,
             ready_at: 0.0,
+            skipping: false,
             result_at: None,
             cleared_at: f64::MIN,
             answered: -REST,
@@ -313,6 +320,7 @@ impl Solo {
             self.show = Some(Show::counting());
             (self.ready_at, self.result_at, self.owes) = (0.0, None, true);
             (self.sides_shown, self.numbered, self.untold) = (0, false, false);
+            self.skipping = false;
             self.scene.flights.clear();
             self.scene.drop_count();
         }
@@ -436,6 +444,13 @@ impl Solo {
             let wait = self.take(step, save, time);
             let long = self.show.as_ref().is_some_and(|s| s.hands.len() > 1);
             fly::after(&mut self.ready_at, step, wait, time, desk.moves, long);
+            if self.skipping {
+                self.ready_at = time + SKIP_BEAT;
+                self.scene.compress(SKIP_BEAT);
+                if step == Step::Clear {
+                    self.skipping = false;
+                }
+            }
         }
         ctx.request_repaint_after(Duration::from_secs_f64((self.ready_at - time).max(0.0)));
     }
@@ -483,6 +498,8 @@ impl Solo {
                 }
             }
             Step::Home => {
+                // His cards and yours go to the discard pile with the chips.
+                self.scene.sweep();
                 let home = self.scene.home();
                 self.scene.home_count(home);
             }
@@ -516,7 +533,7 @@ impl Solo {
             n => worth(money, n.unsigned_abs()),
         };
         self.history.push((net.signum() as i8, format!("{sign}{amount}")));
-        if self.history.len() > 8 {
+        if self.history.len() > 5 {
             self.history.remove(0);
         }
     }
@@ -641,12 +658,19 @@ impl Solo {
         self.scene.quiet_turn(self.his(last));
     }
 
-    /// A press while the result is up: on to the next bet.
+    /// A press while the result is up: on to the next bet, fast-forwarded and
+    /// not cut. The same steps are taken, only closer together.
     fn hurry(&mut self, save: &IglooSave, time: f64) {
-        let Some(show) = &mut self.show else { return };
-        show.forward(&save.table, Some(Step::Clear));
-        self.scene.flights.clear();
-        self.take(Step::Clear, save, time);
+        // Without movement it is all there at once.
+        if !self.scene.moves() {
+            let Some(show) = &mut self.show else { return };
+            show.forward(&save.table, Some(Step::Clear));
+            self.scene.flights.clear();
+            self.take(Step::Clear, save, time);
+        } else if !std::mem::replace(&mut self.skipping, true) {
+            self.ready_at = time;
+            self.scene.compress(SKIP_BEAT);
+        }
     }
 
     /// Chips dragged and let go: the same bet as a click, or a bet taken off.
@@ -805,10 +829,13 @@ impl Cards {
         let rushing = !self.rules && self.solo.rushing();
         let up = !self.solo.practice && self.solo.resulting() && !self.rules && self.solo.result_at.is_some_and(|since| time - since >= SKIP_AFTER);
         // (A tip is not a press on the table.)
+        let space = ui.input(|i| i.key_pressed(egui::Key::Space));
         if (rushing || up) && !matches!(pressed, Some(draw::Pressed::Tip(..))) && hurried(ui, under_row(page, stage)) {
             if rushing {
                 self.solo.rush(time);
             } else {
+                // Space brings the same bet back; a click only moves on.
+                self.solo.bets.again |= space;
                 self.solo.hurry(desk.igloo.get(), time);
             }
             ui.ctx().request_repaint();

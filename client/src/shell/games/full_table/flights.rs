@@ -21,6 +21,8 @@ use super::{
 pub(in crate::shell::games) const FLY: f32 = 430.0;
 /// A landing: the pile's squash and the ring over the ice.
 const SQUASH: f64 = 0.3;
+/// A bet put back lies this long before Space can deal it.
+const SEEN: f64 = 0.12;
 const BURST: f64 = 0.46;
 /// How high a flight's middle lies over the higher of its ends.
 const ARC: f32 = 46.0;
@@ -161,6 +163,21 @@ impl Flights {
         for f in self.flying.iter_mut().filter(|f| f.quiet && now < f.lands()) {
             f.start = now - f64::from(f.long) / 1000.0 - 1e-6;
         }
+    }
+
+    /// A press: whatever is still in the air lands within `within` seconds,
+    /// flying on from where it is.
+    pub fn compress(&mut self, now: f64, within: f64) {
+        for f in self.flying.iter_mut().filter(|f| f.lands() > now + within) {
+            let p = ((now - f.start) / (f.lands() - f.start)).max(0.0);
+            let long = within / (1.0 - p);
+            (f.start, f.long) = (now - p * long, (long * 1000.0) as f32);
+        }
+    }
+
+    /// Is a bet still on its way to its ring or arc, or only just there?
+    pub fn betting(&self, now: f64) -> bool {
+        self.flying.iter().any(|f| matches!(f.onto, Some(Pile::Bet(_) | Pile::Side(..))) && now < f.lands() + SEEN)
     }
 
     /// Knock a pile that lies at `at` (a side bet won).

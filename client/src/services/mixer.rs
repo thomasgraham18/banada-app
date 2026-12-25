@@ -405,7 +405,7 @@ impl Mixer {
 
     /// The next frames, left and right taking turns.
     pub fn render(&mut self, out: &mut [f32]) {
-        for pair in out.chunks_exact_mut(2) {
+        for pair in out.as_chunks_mut::<2>().0 {
             let now = self.now;
             let mut song = [0.0; 2];
             for band in &mut self.bands {

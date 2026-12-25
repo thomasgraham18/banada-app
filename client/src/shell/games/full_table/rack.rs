@@ -31,9 +31,8 @@ pub(in crate::shell::games) fn keys_off(ctx: &egui::Context, off: bool) {
 
 /// Was `key` just typed, for the table? Taken if so.
 pub(in crate::shell::games) fn typed(ui: &egui::Ui, key: Letter) -> bool {
-    let off = ui.ctx().data(|d| d.get_temp::<bool>(Id::unique("full-table-keys-off"))).unwrap_or(false);
     // Space on a button the keyboard is on presses that button.
-    if off || !ui.is_enabled() || key == Letter::Space && ui.memory(|m| m.focused().is_some()) {
+    if !listening(ui) || key == Letter::Space && ui.memory(|m| m.focused().is_some()) {
         return false;
     }
     ui.input_mut(|i| {
@@ -42,6 +41,96 @@ pub(in crate::shell::games) fn typed(ui: &egui::Ui, key: Letter) -> bool {
         });
         found.map(|at| i.events.remove(at)).is_some()
     })
+}
+
+/// Are the keys the table's just now? Not while something lies over it, nor
+/// while something is being typed.
+fn listening(ui: &egui::Ui) -> bool {
+    let off = ui.ctx().data(|d| d.get_temp::<bool>(Id::unique("full-table-keys-off"))).unwrap_or(false);
+    // Nor under the player card.
+    !off && crate::shell::buddy::lineup::asked_card(ui.ctx()).is_none() && ui.is_enabled() && !ui.ctx().egui_wants_keyboard_input()
+}
+
+/// The side bet a held key stands for, by the arcs' places from left to right:
+/// Shift, Ctrl and Alt. `None` with none of them, or more than one (AltGr is
+/// Ctrl and Alt).
+fn side_of(m: egui::Modifiers) -> Option<usize> {
+    let held = [m.shift, m.ctrl || m.command, m.alt];
+    let mut on = held.iter().enumerate().filter(|h| *h.1).map(|h| h.0);
+    on.next().filter(|_| on.next().is_none())
+}
+
+/// The side bet lit because its key is held down.
+pub(in crate::shell::games) fn held_side(ui: &egui::Ui) -> Option<usize> {
+    listening(ui).then(|| side_of(ui.input(|i| i.modifiers))).flatten()
+}
+
+/// A number key just typed: which chip, and the side bet held with it. The key
+/// is known by its place on the keyboard: Shift+1 types "!", and layouts differ.
+fn number_typed(ui: &egui::Ui, n: Letter) -> Option<Option<usize>> {
+    if !listening(ui) {
+        return None;
+    }
+    ui.input_mut(|i| {
+        let found = i.events.iter().enumerate().find_map(|(at, e)| match e {
+            egui::Event::Key { key, physical_key, pressed: true, repeat: false, modifiers } if physical_key.unwrap_or(*key) == n => {
+                let held = [modifiers.shift, modifiers.ctrl || modifiers.command, modifiers.alt];
+                let side = side_of(*modifiers);
+                (side.is_some() || !held.contains(&true)).then_some((at, side))
+            }
+            _ => None,
+        });
+        found.map(|(at, side)| {
+            i.events.remove(at);
+            side
+        })
+    })
+}
+
+/// How long Space rests before it may stand, and how long Stand has been there.
+const SPACE_QUIET: f64 = 0.5;
+const STAND_SETTLES: f64 = 0.3;
+
+#[derive(Clone, Copy)]
+struct Spaced {
+    last: f64,
+    /// This frame's press came after enough quiet.
+    fresh: bool,
+}
+
+/// Note every press of Space, before anything takes it: call once a frame,
+/// ahead of the table. A burst of presses must never stand on a new hand.
+pub(in crate::shell::games) fn watch_space(ui: &egui::Ui) {
+    let (now, pressed) = ui.input(|i| {
+        let pressed = i.events.iter().any(|e| matches!(e, egui::Event::Key { key: Letter::Space, pressed: true, .. }));
+        (i.time, pressed)
+    });
+    let id = Id::unique("full-table-space");
+    let last = ui.data(|d| d.get_temp::<Spaced>(id)).map_or(f64::NEG_INFINITY, |s| s.last);
+    let kept = if pressed { Spaced { last: now, fresh: now - last >= SPACE_QUIET } } else { Spaced { last, fresh: false } };
+    ui.data_mut(|d| d.insert_temp(id, kept));
+}
+
+/// Space as Stand's second key. `ready`: the cards have landed and Stand can
+/// be pressed.
+fn space_stands(ui: &egui::Ui, ready: bool) -> bool {
+    let id = Id::unique("full-table-stand");
+    let (now, frame) = (ui.input(|i| i.time), ui.ctx().cumulative_frame_nr());
+    // (since, the last frame it was ready)
+    let seen = ui.data(|d| d.get_temp::<(f64, u64)>(id)).filter(|s| frame <= s.1 + 1);
+    if !ready {
+        ui.data_mut(|d| d.remove::<(f64, u64)>(id));
+        return false;
+    }
+    let since = seen.map_or(now, |s| s.0);
+    ui.data_mut(|d| d.insert_temp(id, (since, frame)));
+    let fresh = ui.data(|d| d.get_temp::<Spaced>(Id::unique("full-table-space"))).is_some_and(|s| s.fresh);
+    fresh && now - since >= STAND_SETTLES && typed(ui, Letter::Space)
+}
+
+/// Was Space just typed, for the table? Taken if so.
+pub(in crate::shell::games) fn space_typed(ui: &egui::Ui) -> bool {
+    typed(ui, Letter::Space)
 }
 
 /// R: the last bet again. Pressed while a hand is still on the table it is
@@ -70,6 +159,18 @@ pub(in crate::shell::games) struct RackChip<'a> {
     pub name: &'a str,
 }
 
+/// What was done with the rack.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in crate::shell::games) enum Racked {
+    /// A chip clicked, or its number typed: it is picked up.
+    Pick(usize),
+    /// Its number typed again: it goes on the bet.
+    Again(usize),
+    /// Its number with a side bet's key held: it goes there, and the picked
+    /// chip stays the one it was.
+    Side(usize, usize),
+}
+
 /// The number keys of the rack's chips.
 const NUMBERS: [Letter; 5] = [Letter::Num1, Letter::Num2, Letter::Num3, Letter::Num4, Letter::Num5];
 
@@ -90,9 +191,9 @@ fn kbd(painter: &egui::Painter, places: &Places, c: Pos2, words: &str, color: Co
     painter.galley(c - galley.size() / 2.0, galley, color);
 }
 
-/// The chips of the rack. Returns the one clicked, by the pointer or by its
-/// number.
-pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &mut Scene, chips_shown: &[RackChip], picked: usize, enabled: bool) -> Option<usize> {
+/// The chips of the rack, and what was done with one by the pointer or by its
+/// number. `picked`: the one lifted (none: any number past the last).
+pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &mut Scene, chips_shown: &[RackChip], picked: usize, enabled: bool) -> Option<Racked> {
     let mut clicked = None;
     scene.faces = chips_shown.iter().map(|c| c.label.to_owned()).collect();
     for (i, chip) in chips_shown.iter().enumerate() {
@@ -133,12 +234,16 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
         if enabled {
             kbd(ui.painter(), places, centre + vec2(0.0, d / 2.0 + places.len(places.pick(5.5, 3.0))), &(i + 1).to_string(), ink::BODY, ink::GROUND);
         }
-        let key = NUMBERS.get(i).is_some_and(|&n| enabled && typed(ui, n));
-        if key || response.clicked() && enabled && near(response.interact_pointer_pos()) {
-            clicked = Some(i);
+        let key = NUMBERS.get(i).and_then(|&n| enabled.then(|| number_typed(ui, n)).flatten());
+        if key.is_some() || response.clicked() && enabled && near(response.interact_pointer_pos()) {
+            clicked = Some(match key {
+                Some(Some(side)) => Racked::Side(i, side),
+                Some(None) if on => Racked::Again(i),
+                _ => Racked::Pick(i),
+            });
             // Picked up. A click on the picked chip puts it down, which is
             // heard where it lands.
-            if !on {
+            if matches!(clicked, Some(Racked::Pick(_))) && !on {
                 card_sounds::play(Cue::Bet, ui.input(|i| i.time));
             }
         }
@@ -288,7 +393,8 @@ fn filled(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str, under: &s
 }
 
 /// Every key of the card tables, in one place (besides 1 to 5 for the chips
-/// and Space for Deal and "No thanks"): the key and what is written on it.
+/// and Space for Deal, and for Stand after a rest): the key and what is
+/// written on it.
 mod letter {
     use eframe::egui::Key;
     pub const HIT: (Key, &str) = (Key::W, "W");
@@ -297,7 +403,8 @@ mod letter {
     pub const SPLIT: (Key, &str) = (Key::A, "A");
     pub const SURRENDER: (Key, &str) = (Key::X, "X");
     pub const INSURE: (Key, &str) = (Key::E, "E");
-    pub const NO_THANKS: (Key, &str) = (Key::Space, "Space");
+    /// Never Space: spammed between hands, it must not answer him.
+    pub const NO_THANKS: (Key, &str) = (Key::S, "S");
     pub const ASK: (Key, &str) = (Key::E, "E");
     /// Undo, Clear, ×2 and Max, in the order they are drawn.
     pub const RACK: [(Key, &str); 4] = [(Key::Z, "Z"), (Key::C, "C"), (Key::X, "X"), (Key::F, "F")];
@@ -321,8 +428,25 @@ fn letter_of(which: Move) -> (Letter, &'static str) {
 pub(in crate::shell::games) fn move_button(ui: &mut egui::Ui, places: &Places, rect: Rect, which: Move, name: &str, split_offered: bool, enabled: bool) -> bool {
     let lit = if which.big() || split_offered && which != Move::Split { keys::Lit::None } else { keys::Lit::Comes };
     let (key, letter) = letter_of(which);
+    // S at once; Space only after a rest.
+    let spaced = which == Move::Stand && space_stands(ui, enabled && ui.is_enabled());
     let typed = enabled && typed(ui, key);
-    framed(ui, places, rect, move_color(which), which.big(), lit, name, "", letter, enabled) || typed
+    let pressed = framed(ui, places, rect, move_color(which), which.big(), lit, name, "", letter, enabled);
+    if which == Move::Stand {
+        second_key(ui, places, rect, "Space", move_color(which), enabled);
+    }
+    pressed || typed || spaced
+}
+
+/// A key's other letter, in its top right corner.
+fn second_key(ui: &egui::Ui, places: &Places, rect: Rect, words: &str, color: Color32, enabled: bool) {
+    let area = places.area(rect);
+    let painter = ui.painter();
+    let size = kbd_size(painter, places, words);
+    let inset = places.len(places.pick(8.0, 5.0));
+    let at = pos2(area.right() - inset - size.x / 2.0, area.top() + inset + size.y / 2.0);
+    let color = color.gamma_multiply(if enabled { 1.0 } else { 0.34 });
+    kbd(painter, places, at, words, color, Color32::TRANSPARENT);
 }
 
 /// An answer to the insurance or even money question. `offer`: it is the thing
@@ -387,21 +511,24 @@ fn framed(ui: &mut egui::Ui, places: &Places, rect: Rect, color: Color32, big: b
     response.clicked() && enabled
 }
 
-/// "Ask Mr. Walrus", level with his words.
-pub(in crate::shell::games) fn ask_button(ui: &mut egui::Ui, places: &Places) -> bool {
+/// "Ask Mr. Walrus", level with his words. `keyed`: E is his; not while he is
+/// the one asking, when E answers him.
+pub(in crate::shell::games) fn ask_button(ui: &mut egui::Ui, places: &Places, keyed: bool) -> bool {
     let area = places.area(places.ask());
     let response = press(ui, id("ask"), area, "Ask Mr. Walrus", true);
-    let typed = typed(ui, letter::ASK.0);
+    let typed = keyed && typed(ui, letter::ASK.0);
     let painter = ui.painter();
     let edge = if response.hovered() { ink::AMBER } else { ink::LINE };
     painter.rect(area, places.len(11.0), rgba(0x070b_1fe6), Stroke::new(places.len(1.0).max(1.0), edge), StrokeKind::Inside);
     let mut style = mono(places, places.pick(13.0, 11.0), 0.0, false);
     // The lettering his words share.
     style.font = kit::walrus::font(style.font.size);
-    let cap = places.len(places.pick(23.0, 17.0));
+    let cap = if keyed { places.len(places.pick(23.0, 17.0)) } else { 0.0 };
     let at = pos2(area.center().x + cap / 2.0, area.center().y);
     let said = top::words(painter, at, Align2::CENTER_CENTER, area.width() - cap - places.len(10.0), "Ask Mr. Walrus", &style, ink::WARM);
-    kbd(painter, places, pos2(said.left() - cap / 2.0 - places.len(2.0), area.center().y), letter::ASK.1, ink::WARM, Color32::TRANSPARENT);
+    if keyed {
+        kbd(painter, places, pos2(said.left() - cap / 2.0 - places.len(2.0), area.center().y), letter::ASK.1, ink::WARM, Color32::TRANSPARENT);
+    }
     if response.has_focus() {
         painter.rect_stroke(area.expand(3.0), places.len(11.0), Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
     }
