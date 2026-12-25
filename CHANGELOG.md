@@ -92,6 +92,7 @@ Semantic Versioning.
 - Your buddy at Igloo 21 and a visitor on the buddy page open their player card when clicked.
 - A picked-up buddy dangles and kicks, and you can pick yours up on the player card, the buddy page and at Igloo 21 too.
 - Buddies cast a shadow you can see: a longer one on Home, and a soft one on the player card and at Igloo 21.
+- The snowball, snow angel, ice carving and spyglass are drawn properly instead of as outlines.
 - Brick by Brick writes every large price the same short way, such as 13M, and says it right when one friend lives in the Guest igloo.
 - Each pair of Mittens in Brick by Brick adds at least one shell a tap, for a young buddy too.
 - Mr. Walrus's tour points more clearly: the Pantry keeps its tabs and your shells on screen, and no pointer lies over a key's letter or the bricks.
