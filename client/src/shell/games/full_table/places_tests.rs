@@ -167,7 +167,7 @@ fn nothing_lies_on_the_card_box_the_rules_board_or_the_discard_tray() {
         if !p.page().contains_rect(board) {
             found.push(format!("{size}: board {board:?} off the page"));
         }
-        let tray = crate::shell::games::full_table::sweep::spot(&p);
+        let tray = crate::shell::games::full_table::sweep::covered(&p);
         if friends {
             if meet(tray, board) {
                 found.push(format!("{size}: tray {tray:?} on board {board:?}"));
@@ -188,10 +188,10 @@ fn nothing_lies_on_the_card_box_the_rules_board_or_the_discard_tray() {
             // split into four, and the left place split.
             let tables: [&[usize]; 5] = [&[1], &[0, 1, 2], &[1, 1, 1, 1], &[0, 0, 1, 2], &[0, 1, 2, 2]];
             for spots in tables {
-                for hand in 0..spots.len() {
-                    for r in with_total(&p, HandAt::of(spots, hand), 3) {
+                for (hand, cards) in (0..spots.len()).flat_map(|h| (2..=6).map(move |n| (h, n))) {
+                    for r in with_total(&p, HandAt::of(spots, hand), cards) {
                         if meet(r, tray) {
-                            found.push(format!("{size} {spots:?}: hand {hand} {r:?} on tray {tray:?}"));
+                            found.push(format!("{size} {spots:?}: hand {hand} of {cards} cards {r:?} on the pile {tray:?}"));
                         }
                     }
                 }
