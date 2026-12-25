@@ -9,6 +9,8 @@ Thomas called the big-win sounds of Igloo 21 "literally perfect" and "addicting"
 
 You can't hear them. Say so, measure what can be measured, and let Thomas's ear decide.
 
+When Thomas decides something new about sound, change this file the same day. The newest word wins.
+
 ## What makes it feel good
 
 - **One key and one beat for everything.** C major, 75 beats a minute. Every tick, landing and layer is a note of the song's own chords, so nothing can clash.
@@ -23,8 +25,13 @@ You can't hear them. Say so, measure what can be measured, and let Thomas's ear 
 
 - Dreamy, warm, a round low bass, rich sounds. Hypnotizing: a song that never seems to start again.
 - Notes above about 1.8 kHz are harsh to them.
-- Never a swish followed by a sharp crack: they hear a whip. A card should sound like a card, so build on the real recordings in `client/assets/sounds/cards`.
-- Music sits well under the cards. When in doubt, 2 dB lower.
+- **No crack, anywhere.** Thomas hears a whip, and it came back after they had said so: "unacceptable". That goes for a swish with a sharp end and for a fire's crackle too. A fire is a low, warm burn without pops. Take a crack out, don't make it softer.
+- A card should sound like a card, so build on the real recordings in `assets/sounds/cards`. The slow card turn they approved is a soft lift and a low, flat tap.
+- **Button clicks are our own**, written in code, the same click and thock everywhere, Brick by Brick too. The recorded keyboard clicks leave the app. The recipe is in the project's files, `banada/plinko/source/sound.js`: `tap()`, `press1()` and `BUTTON`.
+- For Plinko they picked the "big thock": a low, bassy key with weight that doesn't tire you, also on good headphones. Every chip plays its own little tune.
+- What is heard often must not tire: lower, softer, shorter than feels right the first time.
+- No beeping, bleeping voices.
+- Music is "perfect background noise": it sits well under the cards. When in doubt, 2 dB lower.
 - The gold standard for feel is Balatro. Never open, copy or ask for its files. Look, names and sounds are our own.
 
 ## The order of work
@@ -41,12 +48,23 @@ You can't hear them. Say so, measure what can be measured, and let Thomas's ear 
 - **Songs** come from ElevenLabs music (600 credits each). Always keep 5,000 credits for the voices and never buy more. Ask for a mood, a tempo and a key, never for an artist or a game.
 - **A long song from a short one:** `long_song.py` cuts the approved bars on the bar line and lays them out again with parts that leave and come back, 48 bars in all. No new credits, and it stays the song they liked.
 - **Loops** are cut to the sample on the bar line, at 44.1 kHz. A layer is exactly four bars (12.8 s).
+- **Which music where:** the song belongs to Igloo 21. Other places use the soft tracks there are (`client/src/services/table_music.rs`), whose maker must stay in the credits. It can be switched off in Settings, and stops when the friend's own music plays.
 - **Check:** no jump at the seam, peak under -1 dB, loudness beside the approved ones (the song is about -18 LUFS), and no swish-then-crack.
+
+## Checks before a build
+
+The page Thomas approved and the app they play are two different things. Check the app.
+
+1. **The right files.** Compare the checksums of the approved clips with the ones packed into the build. A name that exists proves nothing: it can be an older take.
+2. **Every clip the game can play**, chips and cards too, not only the new ones: look for sharp, bright starts.
+3. **The app's own sound.** Record a big win, a slow card and a plain round from the app's mixer (last line below), look at that recording, and send it to Thomas. They hear it before the build goes out.
+4. **If Thomas names a sound, find that one.** Play the moment they describe, match it to its clip, and show it is gone with a before and after. Don't change a neighbour and hope.
 
 ## In the app
 
 - `client/src/services/mixer.rs` mixes, `igloo_sound.rs` is Igloo 21's band: `hit(sound, when)`, `bed(level, seconds)`, `stakes(top bets)`, `burn(on)`. A count is sent ahead of time, so every tick is heard with its chip.
 - Volumes are those of the approved page at the usual volume notch. Change one there only when Thomas asks.
-- **None of these files go into the public repo.** They lie in the release PC's sounds folder under `igloo21`, are listed in `client/sounds.txt`, and `client/build.rs` packs them in. Copies for building in the cloud: `/mnt/project-files/banada/sounds/app` (`BANADA_SOUNDS`).
+- Clicks: `client/src/services/clicks.rs`. Brick by Brick: `brick_sounds.rs`. Sounds written in our own code may be in the repo.
+- **Recorded or bought files never go into the public repo**, unless their licence is free like the cards'. They lie in the release PC's sounds folder under `igloo21`, are listed in `client/sounds.txt`, and `client/build.rs` packs them in. Copies for building in the cloud: `/mnt/project-files/banada/sounds/app` (`BANADA_SOUNDS`).
 - The song follows Table music in Settings, the effects Card and chip sounds, the room Igloo room sound. New sounds go under one of these.
 - Listen to the whole mix without a sound card: `BANADA_SOUNDS=... cargo test -p client app_mix -- --ignored` writes a sound file.

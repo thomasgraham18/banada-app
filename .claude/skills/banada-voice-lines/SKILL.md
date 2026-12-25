@@ -9,6 +9,8 @@ Thomas says who is talking and the mood or the moment. You hand back clips to li
 
 You can't hear them. Say so, check what can be checked, and let Thomas's ear decide.
 
+When Thomas decides something new about voices, change this file the same day. The newest word wins.
+
 ## The order of work
 
 1. **Read** project memory: `banada-voice-casting.md` (every voice, its id, its fixed recipe, what was refused), `banada-buddy-language.md` and `banada-story.md`. For the sound side `banada-sounds.md`.
@@ -33,16 +35,19 @@ If they ask for a change, keep the file name, so nothing has to be wired again.
 - Names, game names and bet sizes stay plain.
 - Fast, like a person mumbling. No beeps, no "tiki" syllables, no narrator or advert voice.
 - Short: one to three seconds. A long line only for a moment that carries it.
+- Sounds without words are short British words instead, said the way that character would.
+- What a new friend hears first, in the tour, is English they can follow.
 - Reactions are warm and teasing, never mean. No guilt when someone loses, no pushing to bet more.
 - A pure laugh or hum carries no accent. Give it a few mumbled words.
-- The words on screen stay plainly spelled. Only the text for the voice is respelled.
+- The words on screen stay plainly spelled. Only the text for the voice is respelled. Mr. Walrus's words on screen always go through `ui/src/walrus.rs`, which gives them his lettering.
 - New story facts need Thomas's yes before they are recorded, even as a joke.
 
 ## Recording
 
 With the ElevenLabs connector, `creative_generate_speech`, and the model and voice ids from memory. Never pick a voice from the library for someone who has one. If a voice is gone, stop and tell Thomas.
 
-- **Credits.** Look at what is left first (`account_get_usage`). Speech has cost about half a credit a letter. Never buy, upgrade or open an upgrade link, not even when credits run out: tell Thomas and stop. Only clips made on a paid month may go into the app.
+- **Credits.** Look at what is left first (`account_get_usage`). Speech has cost about half a credit a letter. Keep 5,000 in hand for voices, whatever else is being made. Never buy, upgrade or open an upgrade link, not even when credits run out: tell Thomas and stop. Only clips made on a paid month may go into the app.
+- **ElevenLabs' own default voices end on December 31, 2026.** If memory says somebody speaks with one, record what is still to be said before that day.
 - **Tag every line**, not only the first: `[warm jolly British accent, amused]`. Without it the accent drifts, and that has happened twice.
 - About five lines a take, with `[long pause]` between them. A single word on its own drifts: say it as the last word of a sentence and cut that off.
 - Never repeat a call because it seems slow. It charges again.
@@ -58,7 +63,7 @@ With the ElevenLabs connector, `creative_generate_speech`, and the model and voi
 ## Into the app
 
 1. `client/src/services/voices.rs`: a `Line`, its names in `Line::names`, and when it plays. A `voice` and `line` play through `say`, `walrus`, `hunter` or `tag`. Several names are takes that go in turn.
-2. Say it at the moment itself, from the page or the table, and rarely: most lines come one time in several, never the same twice running, never over another voice. The rules are in `Cast`. A sound people hear every hand becomes a sound they switch off.
+2. Say it at the moment itself, from the page or the table, and rarely: most lines come one time in several, never the same twice running, never over another voice. One voice speaks at a time: a line of the tour waits for whoever is talking, and its words appear when it starts. The rules are in `Cast`. A sound people hear every hand becomes a sound they switch off.
 3. It obeys the voice volume and the off switches in Settings by itself if it goes through these functions.
 4. List every new clip in `client/sounds.txt`. The release stops if one is missing.
 5. Copy the clips into the sounds folder of the PC that builds releases (`agent.md`, "Sounds that may not be public") and compare them with the originals. A build without them is silent.

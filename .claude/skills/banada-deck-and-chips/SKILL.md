@@ -7,6 +7,8 @@ description: Use when Thomas names a theme for a new card deck, a new chip set, 
 
 Thomas gives a theme. You hand back a deck and a matching chip set that look like that theme at a glance, play as clearly as the plain ones, and cost a fair number of shells.
 
+When Thomas decides something new about cards or chips, change this file the same day. The newest word wins.
+
 ## The order of work
 
 1. **Read** project memory: `banada-card-themes.md` (what they loved, dropped and why, prices, where the drawings are) and `banada-shell-economy.md`. Look at the decks and sets there are, so the new one isn't a second version of one of them.
@@ -27,14 +29,17 @@ People play for shells with these, so reading them comes before the theme.
 - The back can't be mistaken for a face, or for the back of another deck.
 
 **Chips**
-- Five values, always the same colours in the same order: mint, sky, amber, pink, violet. A set changes the drawing, never which colour is which. A quiet set may dull them, but they must stay five different colours in a stack.
-- Each set has its own special chip, worth ten of the largest: the one thing that theme is about. Only Tactical's is black and red.
+- Five values, always the same colours in the same order: mint, sky, amber, pink, violet. A set changes the drawing, never which colour is which. The five are the same in Igloo 21, Hold'em, Plinko and every game after them. A quiet set may dull them, but they must stay five different colours in a stack.
+- Each set has its own special chip, worth ten of the largest: the one thing that theme is about. Only Tactical's is black and red. Plinko drops it on a free pour, and it lies in your own pile.
 - The table writes the number, the set doesn't. Leave its place calm, and check it at the smallest size it is played at (44 pixels across).
+- A chip a friend can't afford shows as an empty spot with a ring that fills, "Classified" for Tactical. Check that the new set works with it: `client/src/shell/games/full_table/lock.rs` (on `claude/project-thread-bk9bq8` until it is merged).
+- Your pile mixes all colours, spread out. Look at the set like that too.
 - Chips are stacked, tilted, tossed and dragged. Draw the side too, and look at it as a pile and lying at an angle.
 
 **Taste, from what Thomas has said**
 - One strong idea. No Banada or igloo logo on a chip or card.
-- Tactical and matte is part of the look they like: little colour, plain numbers.
+- Tactical and matte is part of the look they like: little colour, plain numbers. But "plain black is boring": quiet still needs something to look at.
+- White and gold was refused for the biggest chip.
 - Figures are Banada's own buddies and Mr. Walrus, never a new character. No real brands, films or games by name or by copied art.
 
 ## Drawing it
@@ -58,7 +63,7 @@ In the project's files under `banada/`:
 - `ui/src/chip_sets.rs`: a `ChipSet` variant, `ALL`, `deck` (it shares that deck's word, name and price), `about`, in `number` how the number is written, and in `face` how its light moves.
 - The pictures: draw the set in `drawing/`, bake it into `ui/assets/chips`, and add its files to `ui/src/chip_sets/files.rs`. Keep the drawing here, so the set can be changed later.
 
-**Buying**: `client/src/games/decks.rs`, only the price. The Cards and Chips tabs, the economy report and the friends' table take it from `ALL`.
+**Buying**: `client/src/games/decks.rs`, only the price. The Cards and Chips tabs (Thomas wants them together under one Games tab, being redrawn), the economy report and the friends' table take it from `ALL`.
 
 **Changelog**: one line under Added, naming both.
 

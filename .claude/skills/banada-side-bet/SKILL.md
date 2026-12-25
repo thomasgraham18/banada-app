@@ -9,6 +9,8 @@ Thomas names an idea ("something with sevens"). You hand back a bet with exact o
 
 This is shells, so it is money: count everything exactly, and never pay anything twice.
 
+When Thomas decides something new about side bets, change this file the same day. The newest word wins.
+
 ## The order of work
 
 1. **Read** project memory: `banada-side-bets.md`, `banada-igloo21-best.md` (bets that were designed, chosen and rejected, with their odds), `banada-tooltips.md`. Then `SideKind` in `core/src/blackjack.rs`.
@@ -16,17 +18,17 @@ This is shells, so it is money: count everything exactly, and never pay anything
 3. **Show Thomas one table**: what wins, what it pays, how often it hits, the house's share. Recommend one and say in a sentence what it feels like to play. Draw its tooltip card too.
 4. **After their yes, build it** (below).
 5. **Have the money read by a second pair of eyes** (Opus): only the paying, the settling and the server part.
-6. **Show it working**, then merge as `agent.md` says. If the table itself is waiting for Thomas's yes, this waits with it.
+6. **Show it working**, then merge as `agent.md` says.
 
 ## A good bet
 
-- The house keeps **3.7 to 4.7%**, like the others. Below that shells leak out, above it feels mean. King's Bounty once kept 13% and had to be brought down.
+- The house keeps **3.7 to 4.7%**, like the others. Today: Match 3.67, 21+3 3.7, Pairs 4.1, Suited 4.17, Bust 4.27, Bounty 4.3, Lucky 4.65. Below that shells leak out, above it feels mean. King's Bounty once kept 13% and had to be brought down.
 - It hits often enough to be fun: about one hand in seven to one in four, or a rare bet with a prize worth telling a friend about.
 - Four to seven winning lines, best first, whole numbers, all "to 1". The top prize is 25 to 500.
 - One sentence explains it. If it needs a second one, simplify the bet.
 - It is decided by the cards as dealt, if at all possible. A bet on the dealer's finished hand (Bust) needs him to draw out when he otherwise wouldn't, and may not be told to a player while others can still act on it.
 - It works for one hand. A bet that needs three hands is useless at the friends' table.
-- 5 to 25 chips, shells only, beside a normal bet.
+- 5 to 25 chips, shells only, never fish, beside a normal bet.
 - Counting cards stays possible. Thomas wants no measures against it and no hints either. Check how much a perfect counter gains, so you know, and tell them if it is much more than King's Bounty's 2.7% of the bet per deal.
 
 ## The odds
@@ -40,7 +42,7 @@ Eight decks, 416 cards, counted card by card, never by playing many random hands
 
 ## Building it
 
-The third spot changes every Monday, the same bet for everyone. If `SideKind::WEEKLY` isn't on main yet, that work is still on a branch: `banada-igloo21-best.md` says which. Agree with that thread first.
+Pairs and 21+3 are always there. The third spot changes every Monday, the same bet for everyone, and goes round the five in `SideKind::WEEKLY`.
 
 | Where | What |
 |---|---|
@@ -56,6 +58,17 @@ The third spot changes every Monday, the same bet for everyone. If `SideKind::WE
 **The weekly turn.** Which bet a week gets is worked out from its place in `WEEKLY` and how long that list is. Adding one changes the coming weeks for everybody, and may change this week's. Print the next eight Mondays before and after and tell Thomas. Never let the bet change in the middle of a week in which friends are playing.
 
 **App and site must agree.** The site decides the friends' table's bet, so the site server has to be restarted with the release that brings it. An app that isn't updated must lose nothing: chips meant for another bet are not taken. An unknown name from a newer site must read as "none", not as an error.
+
+## On the table
+
+The table's own rules are in the skill `banada-game-table`. For a side bet that means:
+
+- Its name stands in its ring, and moves outside once chips lie there. Chips sit in the middle of the ring and never cover a word.
+- Purple marks the ring under the pointer and a ring with chips.
+- A chip on a side bet without a main bet first lays the smallest main bet.
+- Shift, Ctrl or Alt with a chip's number lays it on the left, middle or right one. Max fills the main bet first, then that hand's side bets.
+- Each hand has its own side bets, and up to 25 chips on each.
+- The card with the hands comes after the pointer has rested there about a second.
 
 ## The tooltip card
 
