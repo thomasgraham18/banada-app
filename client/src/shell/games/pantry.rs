@@ -283,6 +283,7 @@ impl Pantry {
         // On the tour the buddy has its say first, in its own voice.
         if desk.settings.get().buddy.tour.is_none() {
             voices::hunter(Line::Gabagool, 6, time);
+            voices::ellie(Line::Churu, 6, time);
         }
         voices::say(voices::of(buddy::of(desk.settings.get()).buddy.species), Line::Fed, time);
         self.doing = Some((Doing::Eating(treat, from), time));

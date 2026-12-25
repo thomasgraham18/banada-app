@@ -39,6 +39,7 @@ Semantic Versioning.
 - **Build on the Minecraft island** while the pack downloads: left click breaks a block, right click places it, middle click picks one. The igloo made room, and the trees, flag and fire are blocks too.
 
 ### Fixed
+- **Voices that had nowhere to play now do:** Ellie Mae pipes up at treat time and over a spring she has found, and Mr. Walrus has a few more things to say at his tables and when your buddy levels up.
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
 - The sharp crack in Igloo 21's room sound and in the campfire on Home is gone. The rest of the fire sounds as it did.
 - The chips that burst out on a blackjack at Igloo 21 fly every way now, not in two clumps.

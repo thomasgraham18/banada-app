@@ -336,7 +336,7 @@ impl BuddyUi {
         let (time, species) = (ui.input(|i| i.time), dressed.buddy.species);
         let voice = voices::of(species);
         let guest_penguin = moment.guest.as_ref().is_some_and(|g| Dressed::from_card(&g.card).buddy.species == Species::Penguin);
-        voices::home(species == Species::Penguin || guest_penguin, time);
+        voices::home(species == Species::Penguin || guest_penguin, crate::services::local_hour(), time);
         if let Some(said) = keeper {
             // She keeps the place: while she speaks, the buddy waits.
             tagged = true;

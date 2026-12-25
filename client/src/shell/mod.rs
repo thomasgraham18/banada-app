@@ -1827,6 +1827,7 @@ impl eframe::App for App {
             }
             Some(Nav::LevelUp(levels)) => {
                 self.games.igloo.update(|s| crate::games::levels::buy(s, levels));
+                voices::walrus(voices::Line::LevelUp, 4, ctx.input(|i| i.time));
                 ctx.request_repaint();
             }
             Some(Nav::Wave(visit)) => {
